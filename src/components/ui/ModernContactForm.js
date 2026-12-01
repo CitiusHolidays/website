@@ -68,6 +68,12 @@ const INPUT_FIELDS = [
   },
 ];
 
+const FIELD_CLASS =
+  "min-h-14 w-full rounded-xl border bg-public-paper px-12 py-4 text-base text-public-ink transition-[border-color,box-shadow,background-color] duration-200 focus:bg-public-surface focus:outline-none";
+const FIELD_IDLE_CLASS =
+  "border-public-ink/15 focus:border-public-orange-ink focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--color-public-orange)_22%,transparent)]";
+const FIELD_ERROR_CLASS = "border-red-700 focus:border-red-700";
+
 function resizeMessageInput(event) {
   const textarea = event.target;
   textarea.style.height = "auto";
@@ -81,11 +87,11 @@ function floatingLabelStyle({ error, focused, raised, textarea = false }) {
   const raisedTransform = textarea
     ? "translate3d(-8px, -40px, 0) scale(0.85)"
     : "translate3d(-8px, calc(-50% - 40px), 0) scale(0.85)";
-  let color = "#6B7280";
+  let color = "var(--color-public-muted)";
   if (error) {
-    color = "#EF4444";
+    color = "#b91c1c";
   } else if (focused) {
-    color = "#F58220";
+    color = "var(--color-public-orange-ink)";
   }
   return {
     color,
@@ -379,7 +385,7 @@ function ContactEnquiryForm({ form, initialValues }) {
   return (
     <form
       aria-busy={buttonState === "processing"}
-      className="space-y-6"
+      className="space-y-7"
       hidden={submitted}
       noValidate
       onSubmit={onSubmit}
@@ -402,11 +408,11 @@ function ContactEnquiryForm({ form, initialValues }) {
 
       {initialValues?.destination ? (
         <div>
-          <label className="mb-2 block text-gray-700 text-sm" htmlFor="destination">
+          <label className="mb-2 block font-medium text-public-ink text-sm" htmlFor="destination">
             Destination
           </label>
           <input
-            className="min-h-12 w-full rounded-lg border-2 border-gray-300 bg-white px-4 py-3 text-gray-800 focus:border-orange-500 focus:outline-none"
+            className="min-h-14 w-full rounded-xl border border-public-ink/15 bg-public-paper px-4 py-3 text-base text-public-ink transition-[border-color,box-shadow] duration-200 focus:border-public-orange-ink focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--color-public-orange)_22%,transparent)] focus:outline-none"
             disabled={buttonState === "processing"}
             id="destination"
             maxLength={80}
@@ -424,12 +430,13 @@ function ContactEnquiryForm({ form, initialValues }) {
           <div className="relative" key={field.name}>
             <div className="absolute top-1/2 left-4 z-10 -translate-y-1/2 transform">
               <field.icon
-                className={`size-5 ${errors[field.name] ? "text-red-500" : "text-gray-400"}`}
+                aria-hidden="true"
+                className={`size-5 ${errors[field.name] ? "text-red-700" : "text-public-muted"}`}
               />
             </div>
 
             <label
-              className="pointer-events-none absolute top-1/2 left-12 text-gray-500 transition-[color,transform] duration-[160ms] ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
+              className="pointer-events-none absolute top-1/2 left-12 text-base transition-[color,transform] duration-[160ms] ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
               htmlFor={field.name}
               style={floatingLabelStyle({
                 error: Boolean(errors[field.name]),
@@ -445,11 +452,7 @@ function ContactEnquiryForm({ form, initialValues }) {
               aria-invalid={errors[field.name] ? "true" : "false"}
               aria-label={field.label}
               autoComplete={field.autoComplete}
-              className={`w-full rounded-lg border-2 bg-white px-12 py-4 text-gray-800 transition-[border-color,box-shadow] duration-200 focus:outline-none ${
-                errors[field.name]
-                  ? "border-red-500 focus:border-red-500"
-                  : "border-gray-300 focus:border-orange-500"
-              }`}
+              className={`${FIELD_CLASS} ${errors[field.name] ? FIELD_ERROR_CLASS : FIELD_IDLE_CLASS}`}
               disabled={buttonState === "processing"}
               id={field.name}
               name={field.name}
@@ -461,7 +464,7 @@ function ContactEnquiryForm({ form, initialValues }) {
             />
             {errors[field.name] ? (
               <p
-                className="mt-1 ml-1 flex items-center gap-1 text-red-500 text-sm"
+                className="mt-2 ml-1 flex items-center gap-1 text-red-700 text-sm"
                 id={`${field.name}-error`}
               >
                 <AlertCircle size={14} /> {errors[field.name]}
@@ -474,12 +477,13 @@ function ContactEnquiryForm({ form, initialValues }) {
       <div className="relative">
         <div className="absolute top-5 left-4 z-10">
           <MessageSquare
-            className={`size-5 ${errors.message ? "text-red-500" : "text-gray-400"}`}
+            aria-hidden="true"
+            className={`size-5 ${errors.message ? "text-red-700" : "text-public-muted"}`}
           />
         </div>
 
         <label
-          className="pointer-events-none absolute top-5 left-12 text-gray-500 transition-[color,transform] duration-[160ms] ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
+          className="pointer-events-none absolute top-5 left-12 text-base transition-[color,transform] duration-[160ms] ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
           htmlFor="message"
           style={floatingLabelStyle({
             error: Boolean(errors.message),
@@ -495,11 +499,7 @@ function ContactEnquiryForm({ form, initialValues }) {
           aria-describedby={errors.message ? "message-error" : undefined}
           aria-invalid={errors.message ? "true" : "false"}
           aria-label="Message"
-          className={`w-full resize-none rounded-lg border-2 bg-white px-12 py-4 text-gray-800 transition-[border-color,box-shadow] duration-200 focus:outline-none ${
-            errors.message
-              ? "border-red-500 focus:border-red-500"
-              : "border-gray-300 focus:border-orange-500"
-          }`}
+          className={`${FIELD_CLASS} resize-none ${errors.message ? FIELD_ERROR_CLASS : FIELD_IDLE_CLASS}`}
           disabled={buttonState === "processing"}
           id="message"
           name="message"
@@ -512,19 +512,19 @@ function ContactEnquiryForm({ form, initialValues }) {
           value={formValues.message}
         />
         {errors.message ? (
-          <p className="mt-1 ml-1 flex items-center gap-1 text-red-500 text-sm" id="message-error">
+          <p className="mt-2 ml-1 flex items-center gap-1 text-red-700 text-sm" id="message-error">
             <AlertCircle size={14} /> {errors.message}
           </p>
         ) : null}
       </div>
 
       <div>
-        <label className="flex cursor-pointer items-start gap-3 text-gray-700 text-sm">
+        <label className="flex cursor-pointer items-start gap-3 text-public-ink/85 text-sm leading-6">
           <input
             aria-describedby={errors.consent ? "consent-help consent-error" : "consent-help"}
             aria-invalid={errors.consent ? "true" : "false"}
             checked={formValues.consent}
-            className="mt-0.5 size-5 shrink-0 accent-orange-500"
+            className="mt-0.5 size-5 shrink-0 accent-[var(--color-public-orange-ink)]"
             disabled={buttonState === "processing"}
             name="consent"
             onChange={updateFormValue}
@@ -535,14 +535,14 @@ function ContactEnquiryForm({ form, initialValues }) {
           </span>
         </label>
         {errors.consent ? (
-          <p className="mt-1 ml-8 flex items-center gap-1 text-red-500 text-sm" id="consent-error">
+          <p className="mt-1 ml-8 flex items-center gap-1 text-red-700 text-sm" id="consent-error">
             <AlertCircle size={14} /> {errors.consent}
           </p>
         ) : null}
       </div>
 
       {errors.form || errors.turnstile ? (
-        <p className="mt-1 ml-1 flex items-center gap-1 text-red-500 text-sm">
+        <p className="mt-1 ml-1 flex items-center gap-1 text-red-700 text-sm">
           <AlertCircle size={14} /> {errors.form || errors.turnstile}
         </p>
       ) : null}
@@ -565,10 +565,12 @@ export default function ModernContactForm({ initialValues }) {
   const form = useModernContactForm(initialValues);
 
   return (
-    <div className="mx-auto w-full max-w-md">
-      <div className="mb-8">
-        <h2 className="mb-2 font-bold text-3xl text-blue-900">Let&apos;s Start a Conversation</h2>
-        <p className="text-gray-600">
+    <div className="w-full">
+      <div className="mb-10">
+        <h2 className="font-heading font-semibold text-2xl text-public-ink tracking-[-0.01em] sm:text-3xl">
+          Let&apos;s Start a Conversation
+        </h2>
+        <p className="mt-3 max-w-[52ch] text-pretty text-public-muted leading-7">
           Tell us about your travel or event needs, and we&apos;ll reply with a proposal or next
           steps.
         </p>

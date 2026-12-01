@@ -36,9 +36,12 @@ export async function signInWithEmail({ email, password, callbackURL }) {
   });
 }
 
-export async function signInWithGoogle(callbackURL = "/") {
+// `errorCallbackURL` brings a failed or cancelled Google sign-in back to the Citius error page
+// instead of Better Auth's built-in one.
+export async function signInWithGoogle(callbackURL = "/", errorCallbackURL = "/auth/error") {
   return await signIn.social({
     callbackURL,
+    errorCallbackURL,
     provider: "google",
   });
 }

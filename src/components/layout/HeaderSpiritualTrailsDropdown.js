@@ -68,7 +68,7 @@ export function SpiritualTrailsDropdown({ isScrolled }) {
         aria-expanded={open}
         aria-label="Spiritual Trails"
         className={`group relative flex items-center gap-1 overflow-hidden rounded-full px-4 py-2 font-medium text-sm transition-colors duration-200 ${
-          isScrolled ? "text-slate-300 hover:text-white" : "text-white hover:text-white"
+          isScrolled ? "text-white/85 hover:text-white" : "text-white hover:text-white"
         }`}
         onClick={toggle}
         ref={triggerRef}

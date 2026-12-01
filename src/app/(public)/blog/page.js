@@ -1,9 +1,10 @@
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import JournalByline from "@/components/blog/JournalByline";
+import JournalCard from "@/components/blog/JournalCard";
+import JournalAmbient from "@/components/blog/JournalCover";
 import JournalMeta from "@/components/blog/JournalMeta";
 import JournalPlate from "@/components/blog/JournalPlate";
-import JournalTalkToTeam from "@/components/blog/JournalTalkToTeam";
 import {
   formatJournalDate,
   getExcerpt,
@@ -13,7 +14,14 @@ import {
   JOURNAL_NAME,
   splitJournalIndex,
 } from "@/components/blog/journalContent";
-import { journalFont } from "@/components/blog/journalFont";
+import PublicPlanningCta from "@/components/ui/PublicPlanningCta";
+import {
+  PUBLIC_APP_BLUE,
+  PUBLIC_DOODLE_LAYER,
+  PUBLIC_FRAME,
+  PUBLIC_PAPER_TEXTURE,
+  PUBLIC_SECTION_TITLE,
+} from "@/components/ui/publicFrame";
 import { cachedSanityFetch } from "@/sanity/cachedFetch";
 
 // Every published story: the Journal is small, so the index shows the latest twelve in full and
@@ -49,151 +57,114 @@ export const metadata = {
   title: JOURNAL_NAME,
 };
 
-const STRETCHED_LINK =
-  "after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-public-orange-ink focus-visible:after:outline-offset-4";
-
+/**
+ * The newest story as the issue's cover: its artwork whole, large, on a full-bleed wash of its own
+ * light in Citius blue, and the title set beneath it on the blue band. The title link covers both.
+ */
 function LeadStory({ post }) {
   const excerpt = getExcerpt(post);
   const hasPlate = Boolean(post.mainImage?.asset);
   return (
-    <article
-      aria-labelledby="journal-lead-title"
-      className="group relative grid gap-10 lg:grid-cols-12 lg:items-center lg:gap-12"
-    >
-      <div className={hasPlate ? "lg:col-span-7" : "lg:col-span-10"}>
-        <h2
-          className="font-(family-name:--font-journal) max-w-[20ch] text-balance font-medium text-[2.5rem] text-public-ink leading-[1.04] tracking-[-0.015em] sm:text-5xl lg:text-[4rem]"
-          id="journal-lead-title"
-        >
-          <Link
-            className={`transition-colors duration-200 group-hover:text-public-blue ${STRETCHED_LINK}`}
-            href={`/blog/${post.slug.current}`}
-          >
-            {post.title}
-          </Link>
-        </h2>
-        {excerpt ? (
-          <p className="font-(family-name:--font-journal) mt-6 max-w-[52ch] text-pretty text-public-ink text-xl leading-[1.5] sm:text-[1.375rem]">
-            {excerpt}
-          </p>
+    <article aria-labelledby="journal-lead-title" className="group relative isolate">
+      <div
+        className={`${PUBLIC_FRAME} grid gap-10 pt-10 pb-16 md:grid-cols-12 md:items-center md:gap-10 lg:gap-14 lg:pt-14 lg:pb-24`}
+      >
+        {hasPlate ? (
+          <div className="relative isolate flex justify-center md:col-span-6">
+            <div aria-hidden="true" className="absolute -inset-12 -z-10 sm:-inset-20">
+              <JournalAmbient fade image={post.mainImage} />
+            </div>
+            <JournalPlate
+              alt={getImageAlt(post.mainImage)}
+              className="public-enter rounded-[0.4rem] shadow-[0_4px_8px_rgb(6_16_48/0.3),0_48px_80px_-36px_rgb(6_16_48/0.85)] transition-transform duration-500 ease-out [--public-enter-delay:120ms] fine-hover:group-hover:-translate-y-1.5 motion-reduce:transition-none"
+              image={post.mainImage}
+              maxHeightClass="[--plate-max-h:58svh] md:[--plate-max-h:min(30rem,64svh)]"
+              priority
+              sizes="(max-width: 767px) 92vw, 46vw"
+              width={1400}
+            />
+          </div>
         ) : null}
-        <div className="mt-8 flex flex-wrap items-center gap-x-8 gap-y-4">
-          <JournalByline author={post.author} />
-          <JournalMeta className="text-public-muted" post={post} />
-        </div>
-        <span
-          aria-hidden="true"
-          className="mt-8 inline-flex items-center gap-2 font-semibold text-public-blue"
-        >
-          Read the story
-          <ArrowRight className="size-4 transition-transform duration-200 fine-hover:group-hover:translate-x-1 motion-reduce:transition-none" />
-        </span>
-      </div>
-      {hasPlate ? (
-        <div className="flex justify-center lg:col-span-5 lg:justify-end">
-          <JournalPlate
-            alt={getImageAlt(post.mainImage)}
-            className="public-media-edge"
-            image={post.mainImage}
-            maxHeightClass="[--plate-max-h:36rem]"
-            priority
-            sizes="(max-width: 1023px) 100vw, 40vw"
-            width={1200}
-          />
-        </div>
-      ) : null}
-    </article>
-  );
-}
-
-function ContentsEntry({ post }) {
-  const excerpt = getExcerpt(post, 150);
-  const hasPlate = Boolean(post.mainImage?.asset);
-  return (
-    <li>
-      <article className="group relative grid gap-6 sm:grid-cols-[minmax(0,1fr)_13rem] sm:items-start sm:gap-10 lg:grid-cols-[minmax(0,1fr)_17rem]">
-        <div className="sm:order-1">
-          <h3 className="font-(family-name:--font-journal) max-w-[26ch] text-balance font-medium text-[1.75rem] text-public-ink leading-[1.12] sm:text-[2rem]">
+        <div className={hasPlate ? "md:col-span-6" : "md:col-span-12"}>
+          <h2
+            className="text-balance font-heading font-semibold text-[clamp(1.75rem,3vw,2.75rem)] text-white leading-[1.1] tracking-[-0.025em]"
+            id="journal-lead-title"
+          >
             <Link
-              className={`transition-colors duration-200 group-hover:text-public-blue ${STRETCHED_LINK}`}
+              className="transition-colors duration-200 after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-citius-orange focus-visible:after:-outline-offset-4 fine-hover:group-hover:text-[#ffd6a3]"
               href={`/blog/${post.slug.current}`}
             >
               {post.title}
             </Link>
-          </h3>
-          {excerpt ? (
-            <p className="mt-3 max-w-[60ch] text-pretty text-base text-public-ink/85 leading-relaxed">
-              {excerpt}
-            </p>
-          ) : null}
-          <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-public-muted text-sm">
-            {post.author?.name ? <span>{post.author.name}</span> : null}
-            {post.author?.name ? (
-              <span aria-hidden="true" className="size-1 rounded-full bg-current opacity-60" />
+          </h2>
+          <div className="mt-6">
+            {excerpt ? (
+              <p className="max-w-[48ch] text-pretty text-base text-white/80 leading-7 sm:text-lg sm:leading-8">
+                {excerpt}
+              </p>
             ) : null}
-            <JournalMeta post={post} />
+            <JournalMeta className="mt-5 text-white/70" post={post} />
+            <div className="mt-8 flex flex-wrap items-center justify-between gap-x-8 gap-y-5">
+              <JournalByline author={post.author} tone="night" />
+              <span
+                aria-hidden="true"
+                className="inline-flex min-h-11 items-center gap-2 rounded-full bg-citius-orange px-5 font-semibold text-public-night text-sm transition-colors duration-200 fine-hover:group-hover:bg-[#ffa53d]"
+              >
+                Read the story
+                <ArrowRight className="size-4 transition-transform duration-200 fine-hover:group-hover:translate-x-0.5 motion-reduce:transition-none" />
+              </span>
+            </div>
           </div>
         </div>
-        {hasPlate ? (
-          <div className="sm:order-2 sm:flex sm:justify-end">
-            <JournalPlate
-              alt={getImageAlt(post.mainImage)}
-              className="public-media-edge"
-              image={post.mainImage}
-              maxHeightClass="[--plate-max-h:16rem] sm:[--plate-max-h:13rem]"
-              sizes="(max-width: 639px) 100vw, 272px"
-              width={720}
-            />
-          </div>
-        ) : null}
-      </article>
-    </li>
+      </div>
+    </article>
   );
 }
 
 function Archive({ posts }) {
   return (
-    <section aria-labelledby="journal-archive-title" className="mt-24 lg:mt-32">
-      <h2
-        className="font-(family-name:--font-journal) font-medium text-3xl text-public-ink sm:text-4xl"
-        id="journal-archive-title"
-      >
-        Earlier stories
-      </h2>
-      <div className="mt-8 grid gap-10 md:grid-cols-2">
-        {groupPostsByYear(posts).map((group) => (
-          <section aria-labelledby={`journal-archive-${group.year}`} key={group.year}>
-            <h3
-              className="font-semibold text-public-muted text-sm tabular-nums"
-              id={`journal-archive-${group.year}`}
-            >
-              {group.year}
-            </h3>
-            <ul className="mt-3 space-y-3">
-              {group.items.map((post) => {
-                const date = getJournalDate(post);
-                return (
-                  <li
-                    className="flex flex-wrap items-baseline justify-between gap-x-6"
-                    key={post._id}
-                  >
-                    <Link
-                      className="font-(family-name:--font-journal) text-lg text-public-ink underline-offset-4 hover:text-public-blue hover:underline focus-visible:outline-2 focus-visible:outline-public-orange-ink focus-visible:outline-offset-2"
-                      href={`/blog/${post.slug.current}`}
-                    >
-                      {post.title}
-                    </Link>
-                    {date ? (
-                      <time className="text-public-muted text-sm tabular-nums" dateTime={date}>
-                        {formatJournalDate(date)}
-                      </time>
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        ))}
+    <section
+      aria-labelledby="journal-archive-title"
+      className="border-public-ink/10 border-t bg-public-surface py-20 text-public-ink lg:py-26"
+    >
+      <div className={`${PUBLIC_FRAME} grid gap-10 lg:grid-cols-12`}>
+        <h2 className={`${PUBLIC_SECTION_TITLE} lg:col-span-4`} id="journal-archive-title">
+          Earlier stories
+        </h2>
+        <div className="grid gap-12 lg:col-span-8">
+          {groupPostsByYear(posts).map((group) => (
+            <section aria-labelledby={`journal-archive-${group.year}`} key={group.year}>
+              <h3
+                className="font-heading font-semibold text-public-orange-ink text-sm tabular-nums"
+                id={`journal-archive-${group.year}`}
+              >
+                {group.year}
+              </h3>
+              <ul className="mt-3 border-public-ink/12 border-t">
+                {group.items.map((post) => {
+                  const date = getJournalDate(post);
+                  return (
+                    <li className="border-public-ink/12 border-b" key={post._id}>
+                      <Link
+                        className="flex min-h-14 flex-wrap items-baseline justify-between gap-x-6 gap-y-1 py-3 transition-colors duration-200 hover:text-public-blue focus-visible:outline-2 focus-visible:outline-public-orange-ink focus-visible:outline-offset-2"
+                        href={`/blog/${post.slug.current}`}
+                      >
+                        <span className="font-heading font-medium text-base text-public-night">
+                          {post.title}
+                        </span>
+                        {date ? (
+                          <time className="text-public-muted text-sm tabular-nums" dateTime={date}>
+                            {formatJournalDate(date)}
+                          </time>
+                        ) : null}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
+        </div>
       </div>
     </section>
   );
@@ -204,55 +175,73 @@ export default async function JournalIndexPage() {
   const { archive, contents, lead } = splitJournalIndex(posts);
 
   return (
-    <div className={`${journalFont.variable} bg-public-paper`}>
-      <header className="bg-public-night pt-36 pb-16 text-white lg:pt-44 lg:pb-20">
-        <div className="mx-auto grid max-w-7xl gap-8 px-4 sm:px-6 lg:grid-cols-12 lg:items-end lg:px-8">
-          <h1 className="font-(family-name:--font-journal) font-medium text-[3.75rem] leading-[0.95] tracking-[-0.025em] sm:text-8xl lg:col-span-8 lg:text-[7.5rem]">
+    <div className="bg-public-paper text-public-ink">
+      <section
+        aria-labelledby="journal-title"
+        className={`relative isolate overflow-hidden ${PUBLIC_APP_BLUE} text-white`}
+      >
+        <div aria-hidden="true" className={`${PUBLIC_DOODLE_LAYER} -z-20`} />
+        <div className={`${PUBLIC_FRAME} pt-28 text-center sm:pt-36 lg:pt-40`}>
+          <h1
+            className="public-enter mx-auto max-w-[22ch] text-balance font-heading font-medium text-[clamp(2.1rem,4.2vw,3.6rem)] leading-[1.08] tracking-[-0.03em]"
+            id="journal-title"
+          >
             {JOURNAL_NAME}
           </h1>
-          <p className="max-w-[44ch] text-pretty text-lg text-white/85 leading-relaxed lg:col-span-4 lg:justify-self-end">
+          <p className="public-enter mx-auto mt-5 max-w-[50ch] text-pretty text-base text-white/80 leading-7 [--public-enter-delay:80ms] sm:text-lg sm:leading-8">
             {JOURNAL_INTRO}
           </p>
         </div>
-      </header>
 
-      <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8 lg:py-24">
-        {lead ? (
-          <LeadStory post={lead} />
-        ) : (
-          <section aria-labelledby="journal-empty-title" className="max-w-2xl">
-            <h2
-              className="font-(family-name:--font-journal) font-medium text-4xl text-public-ink"
-              id="journal-empty-title"
-            >
-              The first story is on its way
-            </h2>
-            <p className="mt-4 text-lg text-public-ink/85 leading-relaxed">
-              Our directors write here when they have something worth sharing from the road.
-            </p>
-          </section>
-        )}
+        <div className="mt-4 sm:mt-6">
+          {lead ? (
+            <LeadStory post={lead} />
+          ) : (
+            <div className={`${PUBLIC_FRAME} pt-10 pb-20`}>
+              <div className="max-w-2xl border-white/20 border-t pt-10">
+                <h2 className="font-heading font-semibold text-3xl">
+                  The first story is on its way
+                </h2>
+                <p className="mt-4 text-lg text-white/80 leading-8">
+                  Our directors write here when they have something worth sharing from the road.
+                </p>
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
 
-        {contents.length > 0 ? (
-          <section aria-labelledby="journal-contents-title" className="mt-24 lg:mt-36">
-            <h2
-              className="font-(family-name:--font-journal) font-medium text-3xl text-public-ink sm:text-4xl"
-              id="journal-contents-title"
-            >
-              More from the Journal
+      {contents.length > 0 ? (
+        <section
+          aria-labelledby="journal-contents-title"
+          className="relative isolate overflow-hidden pt-20 pb-20 lg:pt-28 lg:pb-26"
+        >
+          <div
+            aria-hidden="true"
+            className={`${PUBLIC_PAPER_TEXTURE} -z-10 opacity-40 [mask-image:linear-gradient(to_bottom,black,transparent_70%)]`}
+          />
+          <div className={PUBLIC_FRAME}>
+            <h2 className={PUBLIC_SECTION_TITLE} id="journal-contents-title">
+              More stories
             </h2>
-            <ul className="mt-10 space-y-16 lg:space-y-20">
+            <ul className="mt-12 grid gap-x-8 gap-y-14 md:grid-cols-2 xl:grid-cols-3">
               {contents.map((post) => (
-                <ContentsEntry key={post._id} post={post} />
+                <li key={post._id}>
+                  <JournalCard post={post} />
+                </li>
               ))}
             </ul>
-          </section>
-        ) : null}
+          </div>
+        </section>
+      ) : null}
 
-        {archive.length > 0 ? <Archive posts={archive} /> : null}
-      </div>
+      {archive.length > 0 ? <Archive posts={archive} /> : null}
 
-      <JournalTalkToTeam />
+      <PublicPlanningCta
+        body="Pilgrimages, group tours, and company events, planned from our offices in Mumbai, Bengaluru, and Kolkata. Tell us who is travelling and when."
+        cta="Talk to the team"
+        title="Planning a journey like this?"
+      />
     </div>
   );
 }

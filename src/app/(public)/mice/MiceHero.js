@@ -1,0 +1,122 @@
+import { UserRound } from "lucide-react";
+import PublicContactCta from "@/components/ui/PublicContactCta";
+import PublicPhotoHero from "@/components/ui/PublicPhotoHero";
+import { MICE_PROPOSAL_CONTACT_HREF } from "@/lib/public/contactIntent";
+import AlpineScene from "./AlpineScene";
+
+/**
+ * The MICE hero shows the thing a client gets back. A painted alpine valley (generated, so it claims no
+ * real trip) fills the screen; a sample proposal sits low in the centre with the headline under it.
+ * The card borrows the customer app's trip plan: title and meta, then one numbered stop per day
+ * joined by a hairline. Pricing follows the CRM (land, airfare and visa per person). The figures are
+ * illustrative.
+ */
+
+// On short screens (a 1000×600 laptop window) the full card pushes the headline and the button
+// below the fold, so the card keeps two days and the per-person price and drops the rest.
+const SHORT_SCREEN_HIDDEN = "[@media(max-height:760px)]:hidden";
+
+const ITINERARY = [
+  { day: 1, plan: "Arrive Zurich, coach to Lucerne" },
+  { day: 2, plan: "Mount Pilatus and a lake cruise" },
+  { day: 3, plan: "Glacier 3000 day excursion" },
+];
+
+const COSTS = [
+  { amount: "₹1,85,000", label: "Land" },
+  { amount: "₹68,000", label: "Airfare" },
+  { amount: "₹9,500", label: "Visa" },
+];
+
+function PlanTimeline() {
+  return (
+    <ol className="mt-4">
+      {ITINERARY.map((step) => (
+        <li className={`flex gap-3 ${step.day > 2 ? SHORT_SCREEN_HIDDEN : ""}`} key={step.day}>
+          <div aria-hidden="true" className="flex w-6 shrink-0 flex-col items-center">
+            <span className="grid size-6 place-items-center rounded-full border-2 border-white/80 font-semibold text-[11px] tabular-nums">
+              {step.day}
+            </span>
+            <span className="my-1 w-px flex-1 bg-white/22" />
+          </div>
+          <div className="pb-3.5">
+            <p className="font-semibold leading-6">Day {step.day}</p>
+            <p className="text-white/70 leading-5">{step.plan}</p>
+          </div>
+        </li>
+      ))}
+      <li className={`flex items-center gap-3 ${SHORT_SCREEN_HIDDEN}`}>
+        <span
+          aria-hidden="true"
+          className="size-6 shrink-0 rounded-full border-2 border-white/35 border-dashed"
+        />
+        <p className="text-white/50">4 more days, ending in Interlaken</p>
+      </li>
+    </ol>
+  );
+}
+
+function ProposalCard() {
+  return (
+    <figure className="public-enter mx-auto w-full max-w-[20rem] rounded-[1.5rem] bg-[#121726]/75 p-4 pb-12 text-left text-[13px] text-white shadow-[0_40px_90px_-30px_rgb(0_0_0/0.8)] ring-1 ring-white/12 backdrop-blur-xl [--public-enter-delay:60ms] [mask-image:linear-gradient(to_bottom,black_80%,transparent)]">
+      <figcaption className="sr-only">
+        A sample of the proposal we send back. The figures are illustrative.
+      </figcaption>
+      <p className="font-heading font-semibold text-xl leading-tight tracking-[-0.02em]">
+        Switzerland
+      </p>
+      <p className="mt-1 text-white/55 text-xs">6 nights · 30 travellers · from Mumbai</p>
+
+      <PlanTimeline />
+
+      <dl className="mt-4 rounded-xl bg-citius-orange/14 px-3 py-2.5">
+        <div className="flex items-baseline justify-between">
+          <dt className="font-medium text-citius-orange">Per person</dt>
+          <dd className="font-heading font-semibold text-base text-citius-orange tabular-nums">
+            ₹2,62,500
+          </dd>
+        </div>
+        <div
+          className={`mt-1 flex flex-wrap gap-x-2.5 text-[11px] text-white/55 ${SHORT_SCREEN_HIDDEN}`}
+        >
+          {COSTS.map((row) => (
+            <div className="flex gap-1" key={row.label}>
+              <dt>{row.label}</dt>
+              <dd className="tabular-nums">{row.amount}</dd>
+            </div>
+          ))}
+        </div>
+      </dl>
+
+      <p
+        className={`mt-3 flex items-center gap-2 text-[11px] text-white/55 ${SHORT_SCREEN_HIDDEN}`}
+      >
+        <UserRound aria-hidden="true" className="size-3 text-citius-lime" />A tour manager travels
+        with the group
+      </p>
+    </figure>
+  );
+}
+
+export default function MiceHero() {
+  return (
+    <PublicPhotoHero
+      action={
+        <PublicContactCta
+          className="public-enter mt-7 border-citius-orange bg-citius-orange text-public-night [--public-enter-delay:120ms] fine-hover:hover:border-[#ffa53d] fine-hover:hover:bg-[#ffa53d]"
+          href={MICE_PROPOSAL_CONTACT_HREF}
+          size="compact"
+        >
+          Request a proposal
+        </PublicContactCta>
+      }
+      image={{ alt: "", src: "/images/mice/alpine-valley.webp" }}
+      muted="We'll send back the plan."
+      scene={<AlpineScene />}
+      title="Tell us the trip."
+      titleId="mice-title"
+    >
+      <ProposalCard />
+    </PublicPhotoHero>
+  );
+}

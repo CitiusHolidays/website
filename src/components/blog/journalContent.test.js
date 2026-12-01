@@ -17,8 +17,10 @@ const {
   getImageDimensions,
   getJournalDate,
   getJournalUpdatedDate,
+  getLeadParagraph,
   getPlateImage,
   getReadingMinutes,
+  getStoryContents,
   groupPostsByYear,
   isTrailSlug,
   readingMinutesFromWords,
@@ -275,5 +277,60 @@ describe("Structured data", () => {
     const serialized = serializeJsonLd({ headline: "</script><script>alert(1)</script>" });
     expect(serialized).not.toContain("</script>");
     expect(JSON.parse(serialized).headline).toBe("</script><script>alert(1)</script>");
+  });
+});
+
+describe("Story contents", () => {
+  const heading = (text, key, style = "h2") => ({ ...block(text, style), _key: key });
+
+  test("Lists body h1 and h2 headings with unique anchor ids", () => {
+    const contents = getStoryContents([
+      heading("About Malta", "a"),
+      block("Intro"),
+      heading("Why Malta?", "b", "h1"),
+      heading("Travel tips", "c"),
+      heading("Travel tips", "d"),
+      heading("Small print", "e", "h3"),
+    ]);
+    expect(contents).toEqual([
+      { id: "about-malta", key: "a", title: "About Malta" },
+      { id: "why-malta", key: "b", title: "Why Malta?" },
+      { id: "travel-tips", key: "c", title: "Travel tips" },
+      { id: "travel-tips-2", key: "d", title: "Travel tips" },
+    ]);
+  });
+
+  test("Stays empty for stories with fewer than three sections", () => {
+    expect(getStoryContents([heading("One", "a"), heading("Two", "b")])).toEqual([]);
+    expect(getStoryContents(null)).toEqual([]);
+  });
+});
+
+describe("Lead paragraph", () => {
+  const keyed = (key, text, extra = {}) => ({ ...block(text), _key: key, ...extra });
+
+  test("Skips empty paragraphs, headings, images and list items", () => {
+    const blocks = [
+      keyed("empty", "   "),
+      { ...block("About Malta", "h2"), _key: "heading" },
+      { ...IMAGE, _key: "picture" },
+      keyed("item", "A list item", { listItem: "bullet" }),
+      keyed("lead", "Malta, a small archipelago"),
+      keyed("next", "Second paragraph"),
+    ];
+    expect(getLeadParagraph(blocks)).toEqual({ dropCap: true, key: "lead" });
+  });
+
+  test("Sets no drop cap when the paragraph opens on a quote mark or an emoji", () => {
+    expect(getLeadParagraph([keyed("quote", "\u201cWhy travel?\u201d")])).toEqual({
+      dropCap: false,
+      key: "quote",
+    });
+    expect(getLeadParagraph([keyed("emoji", "\u{1F30A} Blue waters")])?.dropCap).toBe(false);
+  });
+
+  test("Returns null when there is no paragraph with text", () => {
+    expect(getLeadParagraph([keyed("empty", "")])).toBeNull();
+    expect(getLeadParagraph(undefined)).toBeNull();
   });
 });

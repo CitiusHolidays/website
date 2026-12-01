@@ -13,7 +13,7 @@ function getReducedMotionSnapshot(): boolean {
 }
 
 /** The server cannot read the visitor's preference, so hydration starts from full motion. */
-export function getReducedMotionServerSnapshot(): boolean {
+function getReducedMotionServerSnapshot(): boolean {
   return false;
 }
 

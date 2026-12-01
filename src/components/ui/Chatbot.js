@@ -6,18 +6,46 @@ import { usePathname } from "next/navigation";
 import { useRef, useState } from "react";
 import { PUBLIC_EASE_OUT } from "@/lib/publicInteractionMotion";
 import { CompassIcon, useAnimatedIconTrigger } from "./AnimatedLucideIcons";
-import { ChatbotWindow } from "./ChatbotWindow";
+
+/**
+ * The chat window carries the conversation client and the Markdown renderer, which is most of the
+ * public site's script. Nothing on a page needs it until someone reaches for the launcher, so it
+ * loads on the first sign of intent (pointer over, focus, or press) and then stays mounted, closed,
+ * so the conversation survives closing and reopening. The loaded component is held in state rather
+ * than rendered through a lazy boundary: a lazy boundary suspends on first mount, and React holds a
+ * suspended reveal back for about 300ms, which delayed the window opening.
+ */
+let chatbotWindowRequest = null;
+const loadChatbotWindow = () => {
+  chatbotWindowRequest ??= import("./ChatbotWindow").then((module) => module.ChatbotWindow);
+  return chatbotWindowRequest;
+};
 
 export default function Chatbot() {
   const [isOpen, setIsOpen] = useState(false);
+  const [ChatbotWindow, setChatbotWindow] = useState(null);
   const compassIconRef = useRef(null);
   const openerRef = useRef(null);
   const compassIconTrigger = useAnimatedIconTrigger(compassIconRef);
   const shouldReduceMotion = !!useReducedMotion();
   const pathname = usePathname();
   const avoidsMobileBottomBar = pathname === "/pilgrimage";
-  const openChat = () => setIsOpen(true);
+  const preloadWindow = () => {
+    loadChatbotWindow().then((loadedWindow) => setChatbotWindow(() => loadedWindow));
+  };
+  const openChat = () => {
+    preloadWindow();
+    setIsOpen(true);
+  };
   const closeChat = () => setIsOpen(false);
+  const handleFocus = (event) => {
+    preloadWindow();
+    compassIconTrigger.onFocus(event);
+  };
+  const handlePointerEnter = (event) => {
+    preloadWindow();
+    compassIconTrigger.onPointerEnter(event);
+  };
 
   return (
     <>
@@ -36,11 +64,15 @@ export default function Chatbot() {
           opacity: 0,
           transform: shouldReduceMotion ? "none" : "translate3d(0, 8px, 0) scale(0.98)",
         }}
+        onBlur={compassIconTrigger.onBlur}
         onClick={openChat}
+        onFocus={handleFocus}
+        onPointerDown={preloadWindow}
+        onPointerEnter={handlePointerEnter}
+        onPointerLeave={compassIconTrigger.onPointerLeave}
         ref={openerRef}
         tabIndex={isOpen ? -1 : undefined}
         transition={{ duration: shouldReduceMotion ? 0 : 0.2, ease: PUBLIC_EASE_OUT }}
-        {...compassIconTrigger}
       >
         <span className="relative flex size-10 items-center justify-center rounded-full bg-white/10">
           <CompassIcon aria-hidden="true" ref={compassIconRef} size={20} />
@@ -52,12 +84,14 @@ export default function Chatbot() {
         <span className="hidden font-semibold text-sm sm:block">Plan with Concierge</span>
       </m.button>
 
-      <ChatbotWindow
-        avoidsMobileBottomBar={avoidsMobileBottomBar}
-        isOpen={isOpen}
-        onClose={closeChat}
-        openerRef={openerRef}
-      />
+      {ChatbotWindow ? (
+        <ChatbotWindow
+          avoidsMobileBottomBar={avoidsMobileBottomBar}
+          isOpen={isOpen}
+          onClose={closeChat}
+          openerRef={openerRef}
+        />
+      ) : null}
     </>
   );
 }

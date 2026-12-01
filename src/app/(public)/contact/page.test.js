@@ -8,12 +8,15 @@ mock.module("next/navigation", () => ({
   },
 }));
 mock.module("./page.client", () => ({ default: () => null }));
+mock.module("@/components/ui/ModernContactForm", () => ({ default: () => null }));
+
+const { getContactIntentPrefill } = await import("@/lib/public/contactIntent");
 
 const { default: ContactPage } = await import("./page.js");
 
 async function renderContent(query) {
-  const boundary = ContactPage({ searchParams: Promise.resolve(query) });
-  const content = boundary.props.children;
+  const page = ContactPage({ searchParams: Promise.resolve(query) });
+  const content = page.props.form.props.children;
   return await content.type(content.props);
 }
 
@@ -32,6 +35,14 @@ describe("Contact page intents", () => {
     const element = await renderContent({ intent: "mice-proposal" });
 
     expect(redirects).toEqual([]);
-    expect(element.props.contactIntent).toBe("mice-proposal");
+    expect(element.props.initialValues).toEqual(getContactIntentPrefill("mice-proposal"));
+  });
+
+  test("Puts the whole page in the static shell with the general enquiry form as the fallback", () => {
+    const page = ContactPage({ searchParams: Promise.resolve({}) });
+
+    expect(page.props.form.props.fallback.props.initialValues).toEqual(
+      getContactIntentPrefill(null)
+    );
   });
 });

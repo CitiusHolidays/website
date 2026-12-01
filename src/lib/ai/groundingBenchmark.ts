@@ -33,7 +33,7 @@ export const GROUNDING_BENCHMARK_CASES: readonly GroundingBenchmarkCase[] = [
   {
     allowedUncertainty:
       "The adapter may not infer live availability, prices, or operational commitments.",
-    expected: ["Citius Holidays", "We Inspire to Travel", "99768"],
+    expected: ["Citius Holidays", "We Inspire to Travel", "147284"],
     id: "company-trust",
     kind: "fact",
     lookup: "profile",

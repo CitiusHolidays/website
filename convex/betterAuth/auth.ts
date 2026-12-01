@@ -307,6 +307,8 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
         }
       }),
     },
+    // Send `/api/auth/error` on to the site's own error page rather than Better Auth's default.
+    onAPIError: { errorURL: `${baseURL}/auth/error` },
     // expo() lets the installed apps exchange sessions through their URL schemes; the issuer and
     // Convex token path stay the same as the web, so identities match (ADR 0009).
     plugins: [
