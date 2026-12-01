@@ -39,6 +39,13 @@
   --color-public-green: oklch(0.761 0.174 129.577);
   --color-public-lime: oklch(0.82 0.176 120.498);
 
+  /* The logo's own colours, sampled from src/static/logos/logo.webp. Public pages only. */
+  --color-citius-blue: #1a4387;
+  --color-citius-blue-deep: #10295a;
+  --color-citius-orange: #f7941d;
+  --color-citius-green: #75bf44;
+  --color-citius-lime: #b8d432;
+
   /* Sacred Bharat editions compose reviewed public tokens; they are not a parallel brand palette. */
   --color-sacred-temple: color-mix(
     in oklch,
@@ -93,7 +100,10 @@
       opacity, color, background-color, border-color, box-shadow !important;
   }
 
-  .public-enter {
+  .public-enter,
+  .public-glide,
+  .public-hover,
+  .public-stamp {
     animation: none !important;
   }
 }
@@ -115,6 +125,48 @@
   }
 }
 
+/* A shape slides in from the side it is anchored to. Set --public-glide-from (e.g. -48px). */
+.public-glide {
+  animation: public-glide 900ms cubic-bezier(0.23, 1, 0.32, 1) backwards;
+  animation-delay: var(--public-enter-delay, 0ms);
+}
+
+@keyframes public-glide {
+  from {
+    opacity: 0;
+    translate: var(--public-glide-from, -48px) 0;
+  }
+}
+
+/* Hovers in place like the app's launch planes: 4px up and down, 1.6s each way. */
+.public-hover {
+  animation: public-hover 1600ms ease-in-out infinite alternate;
+  animation-delay: var(--public-hover-delay, 0ms);
+}
+
+@keyframes public-hover {
+  from {
+    translate: 0 -4px;
+  }
+
+  to {
+    translate: 0 4px;
+  }
+}
+
+/* An ink stamp pressed onto paper: starts large and faint, lands at its resting size. */
+.public-stamp {
+  animation: public-stamp 260ms cubic-bezier(0.23, 1, 0.32, 1) backwards;
+  animation-delay: var(--public-enter-delay, 0ms);
+}
+
+@keyframes public-stamp {
+  from {
+    opacity: 0;
+    scale: 1.35;
+  }
+}
+
 html {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -124,6 +176,17 @@ html,
 body {
   max-width: 100vw;
   overflow-x: hidden;
+}
+
+/*
+ * `hidden` turns <body> into a scroll container that never scrolls, so `position: sticky` inside
+ * it cannot stick. Public pages (trail tabs, Journal rail, contact column) clip instead, which
+ * hides horizontal overflow without creating a scroll container. Scoped so authenticated
+ * surfaces keep their current baseline.
+ */
+html:has(.public-site),
+html:has(.public-site) body {
+  overflow-x: clip;
 }
 
 body {

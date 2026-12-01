@@ -2,36 +2,69 @@ import { PortableText } from "@portabletext/react";
 import Image from "next/image";
 import { safePublicHref } from "@/lib/publicHref";
 import { JOURNAL_PLATE_FIT_CLASS, journalPlateFitStyle } from "./JournalPlate";
-import { cleanText, getImageAlt, getPlateImage, withoutRepeatedTitle } from "./journalContent";
+import styles from "./journal.module.css";
+import {
+  cleanText,
+  getImageAlt,
+  getLeadParagraph,
+  getPlateImage,
+  withoutRepeatedTitle,
+} from "./journalContent";
 
-const HEADING_SPACE = "mt-14 mb-4 text-balance font-(family-name:--font-journal) text-public-ink";
+const HEADING_BASE = "scroll-mt-28 text-balance font-heading text-public-night first:mt-0";
+const SECTION_HEADING = `${HEADING_BASE} mt-14 mb-4 font-semibold text-[1.625rem] leading-[1.15] tracking-[-0.025em] md:text-[1.875rem]`;
 
-function createComponents(postTitle) {
+function createComponents(postTitle, headingIds, lead) {
+  const sectionId = (value) => (value?._key ? headingIds.get(value._key) : undefined);
   return {
     block: {
+      // A pull-quote: set large in Poppins under an orange quotation mark, reaching past the measure.
       blockquote: ({ children }) => (
-        <blockquote className="font-(family-name:--font-journal) my-10 border-public-orange-ink border-l-4 pl-6 text-[1.375rem] text-public-ink italic leading-[1.45]">
+        <blockquote className="relative my-14 border-public-ink/10 border-y py-8 font-heading font-medium text-[clamp(1.375rem,2.4vw,1.75rem)] text-public-night leading-[1.35] tracking-[-0.02em] lg:mr-[-6rem]">
+          <span
+            aria-hidden="true"
+            className="-mb-3 block font-heading font-semibold text-[4.5rem] text-citius-orange leading-[0.8]"
+          >
+            &ldquo;
+          </span>
           {children}
         </blockquote>
       ),
       // Editors sometimes use H1 inside the body; the page title is the only h1.
-      h1: ({ children }) => (
-        <h2 className={`${HEADING_SPACE} font-medium text-3xl leading-tight md:text-[2.125rem]`}>
+      h1: ({ children, value }) => (
+        <h2 className={SECTION_HEADING} id={sectionId(value)}>
           {children}
         </h2>
       ),
-      h2: ({ children }) => (
-        <h2 className={`${HEADING_SPACE} font-medium text-3xl leading-tight md:text-[2.125rem]`}>
+      h2: ({ children, value }) => (
+        <h2 className={SECTION_HEADING} id={sectionId(value)}>
           {children}
         </h2>
       ),
       h3: ({ children }) => (
-        <h3 className={`${HEADING_SPACE} font-medium text-2xl leading-snug`}>{children}</h3>
+        <h3
+          className={`${HEADING_BASE} mt-10 mb-3 font-semibold text-[1.3125rem] leading-snug tracking-[-0.015em]`}
+        >
+          {children}
+        </h3>
       ),
       h4: ({ children }) => (
-        <h4 className="mt-10 mb-3 font-semibold text-lg text-public-ink">{children}</h4>
+        <h4 className="mt-8 mb-2 font-heading font-semibold text-lg text-public-night leading-snug">
+          {children}
+        </h4>
       ),
-      normal: ({ children }) => <p className="mt-6 text-pretty first:mt-0">{children}</p>,
+      normal: ({ children, value }) => {
+        if (lead && value?._key === lead.key) {
+          return (
+            <p
+              className={`mt-6 text-pretty text-public-ink text-xl leading-[1.65] first:mt-0 sm:text-[1.375rem] ${lead.dropCap ? styles.dropCap : ""}`}
+            >
+              {children}
+            </p>
+          );
+        }
+        return <p className="mt-6 text-pretty first:mt-0">{children}</p>;
+      },
     },
     list: {
       bullet: ({ children }) => (
@@ -73,10 +106,10 @@ function createComponents(postTitle) {
         }
         const caption = cleanText(value?.caption);
         return (
-          <figure className="my-12">
+          <figure className="my-14">
             <Image
               alt={getImageAlt(value, postTitle)}
-              className={`public-media-edge mx-auto object-contain [--plate-max-h:80svh] ${JOURNAL_PLATE_FIT_CLASS}`}
+              className={`public-media-edge mx-auto object-contain [--plate-max-h:80svh] ${JOURNAL_PLATE_FIT_CLASS} ${styles.reveal}`}
               height={plate.height}
               sizes="(max-width: 767px) 100vw, 720px"
               src={plate.src}
@@ -95,13 +128,20 @@ function createComponents(postTitle) {
   };
 }
 
-/** The story body, set for long reading: full ink, 18–20px, 1.6 leading, about 68 characters a line. */
-export default function JournalPortableText({ postTitle, value }) {
+const NO_HEADING_IDS = new Map();
+
+/**
+ * The story body, set for long reading in Inter: 17–18px, 1.75 leading, about 68 characters a line.
+ * The first paragraph is set a step larger as the story's lead and opens on a Poppins drop cap. `headingIds` maps a section
+ * heading's block key to the anchor id the contents list links to.
+ */
+export default function JournalPortableText({ headingIds = NO_HEADING_IDS, postTitle, value }) {
+  const blocks = withoutRepeatedTitle(value, postTitle);
   return (
-    <div className="font-(family-name:--font-journal) max-w-[68ch] text-[1.125rem] text-public-ink leading-[1.6] sm:text-[1.25rem]">
+    <div className="max-w-[68ch] text-[1.0625rem] text-public-ink/90 leading-[1.75] sm:text-lg">
       <PortableText
-        components={createComponents(postTitle)}
-        value={withoutRepeatedTitle(value, postTitle)}
+        components={createComponents(postTitle, headingIds, getLeadParagraph(blocks))}
+        value={blocks}
       />
     </div>
   );

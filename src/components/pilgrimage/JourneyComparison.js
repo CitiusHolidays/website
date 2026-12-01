@@ -1,15 +1,18 @@
 "use client";
 
-import { ArrowRight, CheckCircle, Clock, Footprints, Mountain, Plane, Users } from "lucide-react";
-import { m } from "motion/react";
-import Link from "next/link";
+import { MountainSnow, Plane } from "lucide-react";
+import AnimatedSection from "@/components/layout/AnimatedSection";
+import {
+  PUBLIC_FRAME,
+  PUBLIC_PAPER_TEXTURE,
+  PUBLIC_SECTION_TITLE,
+} from "@/components/ui/publicFrame";
 import { cn } from "@/lib/utils";
 
 const comparisonData = [
   {
     aerial: "2N/3D",
     aerialDesc: "Weekend retreat",
-    icon: Clock,
     label: "Duration",
     yatra: "14 Days",
     yatraDesc: "Complete immersion",
@@ -17,7 +20,6 @@ const comparisonData = [
   {
     aerial: "32,000 ft (flight)",
     aerialDesc: "Comfortable altitude",
-    icon: Mountain,
     label: "Max Altitude",
     yatra: "5,650m (trek)",
     yatraDesc: "Physical challenge",
@@ -25,7 +27,6 @@ const comparisonData = [
   {
     aerial: "Minimal - Road & air",
     aerialDesc: "No walking required",
-    icon: Footprints,
     label: "Physical Effort",
     yatra: "High - Trekking",
     yatraDesc: "3 days of Kora",
@@ -33,7 +34,6 @@ const comparisonData = [
   {
     aerial: "Seniors, families, busy professionals",
     aerialDesc: "All ages welcome",
-    icon: Users,
     label: "Ideal For",
     yatra: "Fit yatris, adventurers",
     yatraDesc: "Ages 15-70, fit",
@@ -41,228 +41,131 @@ const comparisonData = [
   {
     aerial: "Aerial darshan + Temple",
     aerialDesc: "Divine sight from sky",
-    icon: Plane,
     label: "Experience",
     yatra: "Full Kora + Lake dip",
     yatraDesc: "Complete pilgrimage",
   },
 ];
 
-function ComparisonRow({ item, index }) {
+function ColumnHead({ icon: Icon, children }) {
   return (
-    <m.div
-      className="grid grid-cols-1 gap-3 border-brand-light border-b py-4 last:border-0 md:grid-cols-12 md:gap-4 md:py-5"
-      initial={{ opacity: 0, y: 20 }}
-      transition={{ delay: index * 0.1, duration: 0.5 }}
-      viewport={{ once: true }}
-      whileInView={{ opacity: 1, y: 0 }}
-    >
-      {/* Feature Label */}
-      <div className="flex items-center gap-3 md:col-span-3">
-        <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-citius-blue/10">
-          <item.icon className="size-5 text-citius-blue" />
-        </div>
-        <span className="font-heading font-medium text-brand-dark text-sm md:text-base">
-          {item.label}
+    <th className="px-4 pt-7 pb-5 text-left align-bottom sm:px-6" scope="col">
+      <span className="flex items-center gap-3">
+        <span
+          aria-hidden="true"
+          className="grid size-10 shrink-0 place-items-center rounded-full bg-citius-orange"
+        >
+          <Icon className="size-5 text-public-night" strokeWidth={2} />
         </span>
-      </div>
+        <span className="font-heading font-semibold text-lg text-white tracking-[-0.02em]">
+          {children}
+        </span>
+      </span>
+    </th>
+  );
+}
 
-      {/* 14-Day Yatra */}
-      <div className="rounded-xl border border-citius-blue/10 bg-citius-blue/5 p-4 md:col-span-4">
-        <p className="mb-1 font-heading font-semibold text-citius-blue text-sm md:text-base">
-          {item.yatra}
-        </p>
-        <p className="text-brand-muted text-xs md:text-sm">{item.yatraDesc}</p>
-      </div>
+function ComparisonTable() {
+  return (
+    <div className="mt-12 hidden overflow-x-auto rounded-[1.75rem] bg-public-night text-white shadow-[0_36px_70px_-34px_rgb(4_12_48/0.55)] ring-1 ring-white/8 sm:block lg:mt-16">
+      <table className="w-full min-w-[36rem] border-collapse text-left">
+        <caption className="sr-only">14-Day Yatra compared with the 2N/3D Aerial programme</caption>
+        <thead>
+          <tr className="border-white/12 border-b">
+            <th className="w-[24%] px-4 pt-7 pb-5 sm:px-6" scope="col">
+              <span className="sr-only">Feature</span>
+            </th>
+            <ColumnHead icon={MountainSnow}>14-Day Yatra</ColumnHead>
+            <ColumnHead icon={Plane}>2N/3D Aerial</ColumnHead>
+          </tr>
+        </thead>
+        <tbody>
+          {comparisonData.map((row) => (
+            <tr className="border-white/8 border-b align-top last:border-b-0" key={row.label}>
+              <th className="px-4 py-5 font-medium text-sm text-white/60 sm:px-6" scope="row">
+                {row.label}
+              </th>
+              <td className="px-4 py-5 sm:px-6">
+                <p className="font-medium text-white">{row.yatra}</p>
+                <p className="mt-1 text-sm text-white/60">{row.yatraDesc}</p>
+              </td>
+              <td className="px-4 py-5 sm:px-6">
+                <p className="font-medium text-white">{row.aerial}</p>
+                <p className="mt-1 text-sm text-white/60">{row.aerialDesc}</p>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
-      {/* Aerial Darshan */}
-      <div className="rounded-xl border border-citius-orange/10 bg-citius-orange/5 p-4 md:col-span-4">
-        <p className="mb-1 font-heading font-semibold text-public-orange-ink text-sm md:text-base">
-          {item.aerial}
+/** Phones get the same rows as stacked pairs, so nothing scrolls sideways. */
+function ComparisonStack() {
+  return (
+    <div className="mt-10 rounded-[1.75rem] bg-public-night p-5 text-white shadow-[0_36px_70px_-34px_rgb(4_12_48/0.55)] sm:hidden">
+      <div aria-hidden="true" className="grid grid-cols-2 gap-4 border-white/12 border-b pb-4">
+        <p className="flex items-center gap-2 font-heading font-semibold text-sm">
+          <MountainSnow className="size-4 text-citius-orange" />
+          14-Day Yatra
         </p>
-        <p className="text-brand-muted text-xs md:text-sm">{item.aerialDesc}</p>
+        <p className="flex items-center gap-2 font-heading font-semibold text-sm">
+          <Plane className="size-4 text-citius-orange" />
+          2N/3D Aerial
+        </p>
       </div>
-    </m.div>
+      <dl>
+        {comparisonData.map((row) => (
+          <div className="border-white/8 border-b py-4 last:border-b-0 last:pb-0" key={row.label}>
+            <dt className="font-medium text-white/60 text-xs">{row.label}</dt>
+            <dd className="mt-2 grid grid-cols-2 gap-4">
+              <p>
+                <span className="sr-only">14-Day Yatra: </span>
+                <span className="block font-medium text-sm">{row.yatra}</span>
+                <span className="mt-0.5 block text-white/60 text-xs">{row.yatraDesc}</span>
+              </p>
+              <p>
+                <span className="sr-only">2N/3D Aerial: </span>
+                <span className="block font-medium text-sm">{row.aerial}</span>
+                <span className="mt-0.5 block text-white/60 text-xs">{row.aerialDesc}</span>
+              </p>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }
 
 export default function JourneyComparison({ className }) {
   return (
-    <section className={cn("bg-white py-16 md:py-24", className)}>
-      <div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
-        {/* Section Header */}
-        <m.div
-          className="mb-10 text-center md:mb-16"
-          initial={{ opacity: 0, y: 20 }}
-          viewport={{ once: true }}
-          whileInView={{ opacity: 1, y: 0 }}
-        >
-          <h2 className="mb-4 font-heading text-3xl text-brand-dark leading-tight md:text-4xl lg:text-5xl">
-            Two Ways to <span className="text-citius-blue italic">Kailash</span>
+    <AnimatedSection
+      aria-labelledby="journey-comparison-title"
+      className={cn(
+        "relative isolate overflow-hidden bg-public-paper py-20 text-public-ink lg:py-26",
+        className
+      )}
+    >
+      <div
+        aria-hidden="true"
+        className={`${PUBLIC_PAPER_TEXTURE} -z-10 [mask-image:linear-gradient(to_bottom,transparent,black_20%,black_70%,transparent)]`}
+      />
+      <div className={PUBLIC_FRAME}>
+        <div className="grid gap-6 lg:grid-cols-12 lg:items-end">
+          <h2 className={`${PUBLIC_SECTION_TITLE} lg:col-span-6`} id="journey-comparison-title">
+            How the two compare
           </h2>
-          <p className="mx-auto max-w-2xl font-sans text-base text-brand-muted leading-relaxed md:text-lg">
-            Compare the 14-day yatra and 2-night aerial darshan. Both reach Kailash and Mansarovar —
-            the difference is duration, physical effort, and how you travel.
+          <p className="max-w-[48ch] text-pretty text-base text-public-ink/78 leading-7 lg:col-span-5 lg:col-start-8">
+            Both reach Mount Kailash and Lake Mansarovar. The difference is how many days you have,
+            how much walking you can do, and how you travel. The mountain itself is never climbed;
+            it is approached on foot or seen from the air.
           </p>
-        </m.div>
-
-        {/* Mobile Cards */}
-        <div className="mb-8 space-y-4 md:hidden">
-          {/* 14-Day Card */}
-          <Link
-            className="block rounded-2xl bg-linear-to-br from-citius-blue to-citius-blue/90 p-5 text-white shadow-md transition-[filter] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-citius-blue focus-visible:outline-offset-2"
-            href="/pilgrimage/kailash-mansarovar-14day"
-          >
-            <m.div
-              initial={{ opacity: 0, x: -20 }}
-              viewport={{ once: true }}
-              whileInView={{ opacity: 1, x: 0 }}
-            >
-              <h3 className="mb-1 font-heading text-lg">14-Day Yatra</h3>
-              <p className="mb-3 text-white/80 text-xs">
-                Complete pilgrimage with Kora , tap for full page
-              </p>
-              <div className="flex items-center justify-end">
-                <span className="flex items-center gap-1 rounded-full bg-white px-3 py-1.5 font-medium text-citius-blue text-xs">
-                  Open trail <ArrowRight className="size-3" />
-                </span>
-              </div>
-            </m.div>
-          </Link>
-
-          {/* Aerial Card */}
-          <Link
-            className="block rounded-2xl bg-linear-to-br from-citius-orange to-citius-orange/90 p-5 text-white shadow-md transition-[filter] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-citius-orange focus-visible:outline-offset-2"
-            href="/pilgrimage/kailash-aerial-3day"
-          >
-            <m.div
-              initial={{ opacity: 0, x: 20 }}
-              viewport={{ once: true }}
-              whileInView={{ opacity: 1, x: 0 }}
-            >
-              <h3 className="mb-1 font-heading text-lg">2N/3D Aerial</h3>
-              <p className="mb-3 text-white/80 text-xs">
-                Divine darshan without trek , tap for full page
-              </p>
-              <div className="flex items-center justify-end">
-                <span className="flex items-center gap-1 rounded-full bg-white px-3 py-1.5 font-medium text-public-orange-ink text-xs">
-                  Open trail <ArrowRight className="size-3" />
-                </span>
-              </div>
-            </m.div>
-          </Link>
         </div>
 
-        {/* Desktop Comparison Table */}
-        <div className="hidden md:block">
-          {/* Table Header — full-card links to trail detail pages */}
-          <div className="mb-4 grid grid-cols-12 gap-4">
-            <div className="col-span-3" />
-            <div className="col-span-4 text-center">
-              <Link
-                className="block rounded-xl bg-citius-blue px-6 py-4 text-white shadow-md transition-[filter,box-shadow] hover:shadow-lg hover:brightness-110 focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-2"
-                href="/pilgrimage/kailash-mansarovar-14day"
-              >
-                <h3 className="font-heading font-semibold text-lg">14-Day Yatra</h3>
-                <p className="mt-1 text-sm text-white/80">The Complete Journey</p>
-                <span className="mt-2 inline-flex items-center justify-center gap-1 font-medium text-white/90 text-xs">
-                  View full itinerary <ArrowRight className="size-3.5" />
-                </span>
-              </Link>
-            </div>
-            <div className="col-span-4 text-center">
-              <Link
-                className="block rounded-xl bg-citius-orange px-6 py-4 text-brand-dark shadow-md transition-[filter,box-shadow] hover:shadow-lg hover:brightness-110 focus-visible:outline-2 focus-visible:outline-citius-blue focus-visible:outline-offset-2"
-                href="/pilgrimage/kailash-aerial-3day"
-              >
-                <h3 className="font-heading font-semibold text-lg">2N/3D Aerial</h3>
-                <p className="mt-1 text-sm text-white/80">Sky Path Darshan</p>
-                <span className="mt-2 inline-flex items-center justify-center gap-1 font-medium text-white/90 text-xs">
-                  View full itinerary <ArrowRight className="size-3.5" />
-                </span>
-              </Link>
-            </div>
-          </div>
-
-          {/* Comparison Card */}
-          <div className="rounded-2xl border border-brand-light bg-white p-6 shadow-brand-dark/5 shadow-lg md:p-8">
-            {comparisonData.map((item, index) => (
-              <ComparisonRow index={index} item={item} key={item.label} />
-            ))}
-          </div>
-        </div>
-
-        {/* Package Highlights */}
-        <m.div
-          className="mt-10 grid gap-4 md:mt-14 md:grid-cols-2 md:gap-6"
-          initial={{ opacity: 0, y: 20 }}
-          transition={{ delay: 0.3 }}
-          viewport={{ once: true }}
-          whileInView={{ opacity: 1, y: 0 }}
-        >
-          {/* 14-Day Highlights */}
-          <div className="rounded-2xl border border-citius-blue/10 bg-citius-blue/5 p-5 md:p-6">
-            <h4 className="mb-4 flex items-center gap-2 font-heading text-base text-citius-blue md:text-lg">
-              <CheckCircle className="size-5" />
-              14-Day Yatra Includes
-            </h4>
-            <ul className="space-y-2 text-brand-dark/80 text-sm">
-              <li className="flex items-start gap-2">
-                <span className="mt-2 size-1.5 shrink-0 rounded-full bg-citius-blue" />
-                Complete 53km Kora (circumambulation)
-              </li>
-              <li className="flex items-start gap-2">
-                <span className="mt-2 size-1.5 shrink-0 rounded-full bg-citius-blue" />
-                Holy dip in Lake Mansarovar
-              </li>
-              <li className="flex items-start gap-2">
-                <span className="mt-2 size-1.5 shrink-0 rounded-full bg-citius-blue" />
-                Pashupatinath Temple darshan
-              </li>
-              <li className="flex items-start gap-2">
-                <span className="mt-2 size-1.5 shrink-0 rounded-full bg-citius-blue" />
-                Drolma La Pass crossing (5,650m)
-              </li>
-            </ul>
-            <div className="mt-4 border-citius-blue/20 border-t pt-4">
-              <p className="font-semibold text-citius-blue text-sm">
-                Contact us for current rates and availability
-              </p>
-            </div>
-          </div>
-
-          {/* Aerial Highlights */}
-          <div className="rounded-2xl border border-citius-orange/10 bg-citius-orange/5 p-5 md:p-6">
-            <h4 className="mb-4 flex items-center gap-2 font-heading text-base text-public-orange-ink md:text-lg">
-              <CheckCircle className="size-5" />
-              Aerial Darshan Includes
-            </h4>
-            <ul className="space-y-2 text-brand-dark/80 text-sm">
-              <li className="flex items-start gap-2">
-                <span className="mt-2 size-1.5 shrink-0 rounded-full bg-citius-orange" />
-                Chartered flight with window seat guarantee
-              </li>
-              <li className="flex items-start gap-2">
-                <span className="mt-2 size-1.5 shrink-0 rounded-full bg-citius-orange" />
-                Aerial views of Kailash & Mansarovar
-              </li>
-              <li className="flex items-start gap-2">
-                <span className="mt-2 size-1.5 shrink-0 rounded-full bg-citius-orange" />
-                Bageshwari Temple pooja & hawan
-              </li>
-              <li className="flex items-start gap-2">
-                <span className="mt-2 size-1.5 shrink-0 rounded-full bg-citius-orange" />
-                Lucknow-Nepalgunj transport in Innova
-              </li>
-            </ul>
-            <div className="mt-4 border-citius-orange/20 border-t pt-4">
-              <p className="font-semibold text-public-orange-ink text-sm">
-                Contact us for current rates and availability
-              </p>
-            </div>
-          </div>
-        </m.div>
+        <ComparisonTable />
+        <ComparisonStack />
       </div>
-    </section>
+    </AnimatedSection>
   );
 }

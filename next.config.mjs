@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { yearsInBusiness } from "./src/data/yearsInBusiness.mjs";
 import {
   buildContentSecurityPolicy,
   CONTENT_SECURITY_POLICY_REPORT_ONLY_HEADER,
@@ -30,6 +31,7 @@ const nextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   env: {
+    NEXT_PUBLIC_CITIUS_YEARS_IN_BUSINESS: String(yearsInBusiness()),
     NEXT_PUBLIC_CONVEX_SITE_URL: process.env.NEXT_PUBLIC_CONVEX_SITE_URL,
     NEXT_PUBLIC_CONVEX_URL: process.env.NEXT_PUBLIC_CONVEX_URL,
   },

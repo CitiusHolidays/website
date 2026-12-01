@@ -5,7 +5,7 @@ import { useEffect, useReducer, useRef } from "react";
 import { signInWithEmail, signInWithGoogle, signUpWithEmail } from "@/lib/auth-client";
 import { formatAuthApiError } from "@/lib/auth-errors";
 import { resolveAuthReturnPath } from "@/lib/auth-return-path";
-import { verificationCallbackHref } from "@/lib/auth-sign-in-targets";
+import { authRecoveryHref, verificationCallbackHref } from "@/lib/auth-sign-in-targets";
 import { AuthLoginForm, AuthOtherSignIn, AuthVerificationNotice } from "./AuthLoginForm";
 import AuthShell from "./AuthShell";
 
@@ -139,7 +139,7 @@ export function AuthLoginCredentials({
   const handleGoogleSignIn = async () => {
     dispatch({ patch: { isLoading: true }, type: "patch" });
     try {
-      await signInWithGoogle(destination);
+      await signInWithGoogle(destination, authRecoveryHref("/auth/error", variant));
     } catch {
       dispatch({
         patch: {

@@ -6,7 +6,6 @@ export interface PublicOffice {
   dialPhone: string;
   displayPhone: string;
   id: "bengaluru" | "kolkata" | "mumbai";
-  mapEmbedUrl: string;
 }
 
 const PUBLIC_OFFICES = {
@@ -21,8 +20,6 @@ const PUBLIC_OFFICES = {
     dialPhone: "+919900814292",
     displayPhone: "+91 99008 14292",
     id: "bengaluru",
-    mapEmbedUrl:
-      "https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3887.265385803619!2d77.6521246!3d13.0187647!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x3bae170035730c9f%3A0xc369a6eb1011ce3c!2sPachies!5e0!3m2!1sen!2sin!4v1751708405258!5m2!1sen!2sin",
   },
   kolkata: {
     address: {
@@ -33,8 +30,6 @@ const PUBLIC_OFFICES = {
     dialPhone: "+919831082929",
     displayPhone: "+91 98310 82929",
     id: "kolkata",
-    mapEmbedUrl:
-      "https://www.google.com/maps/embed?pb=!1m14!1m8!1m3!1d7371.453129369134!2d88.38764907014604!3d22.514440031478962!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x3a02715301f75725%3A0xf1aa2145e95e1dca!2sCitius%20Holidays%20Private%20Limited!5e0!3m2!1sen!2sin!4v1752329121013!5m2!1sen!2sin",
   },
   mumbai: {
     address: {
@@ -45,7 +40,6 @@ const PUBLIC_OFFICES = {
     dialPhone: "+919920993259",
     displayPhone: "+91 9920993259",
     id: "mumbai",
-    mapEmbedUrl: "https://www.google.com/maps?q=19.2183687,72.9705434&z=17&output=embed",
   },
 } as const satisfies Record<PublicOffice["id"], PublicOffice>;
 

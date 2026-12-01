@@ -17,7 +17,7 @@ describe("Canonical public facts adapter", () => {
       id: "src/data/publicCompanyFacts.ts",
       version: CANONICAL_PUBLIC_FACTS_VERSION,
     });
-    expect(profile.stats).toContainEqual({ label: "Travellers Served", value: 99_768 });
+    expect(profile.stats).toContainEqual({ label: "Travellers Served", value: 147_284 });
     expect(services.services).toHaveLength(11);
     expect(services.services.map((service) => service.title)).toEqual([
       "MICE",

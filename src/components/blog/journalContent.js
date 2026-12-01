@@ -131,6 +131,70 @@ export function withoutRepeatedTitle(blocks, title) {
   return blocks;
 }
 
+const STARTS_WITH_LETTER_PATTERN = /^\p{L}/u;
+
+/**
+ * The story's opening paragraph: the first plain paragraph (not a list item) that has text. Imported
+ * stories often begin with empty paragraphs, which a CSS `:first-of-type` would pick instead.
+ * `dropCap` is true only when the paragraph opens on a letter, never on a quote mark or an emoji.
+ */
+export function getLeadParagraph(blocks) {
+  if (!Array.isArray(blocks)) {
+    return null;
+  }
+  for (const block of blocks) {
+    if (block?._type !== "block" || (block.style ?? "normal") !== "normal" || block.listItem) {
+      continue;
+    }
+    const text = blockToPlainText(block).trim();
+    if (text && block._key) {
+      return { dropCap: STARTS_WITH_LETTER_PATTERN.test(text), key: block._key };
+    }
+  }
+  return null;
+}
+
+const CONTENTS_STYLES = new Set(["h1", "h2"]);
+const MIN_CONTENTS_ENTRIES = 3;
+const NON_SLUG_RUN_PATTERN = /[^a-z0-9]+/g;
+const EDGE_DASH_PATTERN = /^-+|-+$/g;
+const WHITESPACE_RUN_PATTERN = /\s+/g;
+
+function headingSlug(text) {
+  return String(text ?? "")
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(NON_SLUG_RUN_PATTERN, "-")
+    .replace(EDGE_DASH_PATTERN, "")
+    .slice(0, 60);
+}
+
+/**
+ * The story's section headings (body h1/h2, both rendered as h2) with stable, unique anchor ids.
+ * Returns an empty list for short stories: a contents list under three entries adds nothing.
+ */
+export function getStoryContents(blocks) {
+  if (!Array.isArray(blocks)) {
+    return [];
+  }
+  const used = new Map();
+  const entries = [];
+  for (const item of blocks) {
+    if (!(item?._type === "block" && CONTENTS_STYLES.has(item.style))) {
+      continue;
+    }
+    const title = blockToPlainText(item).replace(WHITESPACE_RUN_PATTERN, " ").trim();
+    const base = headingSlug(title);
+    if (!(title && base && item._key)) {
+      continue;
+    }
+    const count = used.get(base) ?? 0;
+    used.set(base, count + 1);
+    entries.push({ id: count ? `${base}-${count + 1}` : base, key: item._key, title });
+  }
+  return entries.length >= MIN_CONTENTS_ENTRIES ? entries : [];
+}
+
 /** Shorten text at a word boundary and close it with an ellipsis. */
 function truncateAtWord(text, maxLength) {
   const clean = String(text ?? "")

@@ -51,7 +51,7 @@ These exceptions are preservation boundaries, not approval to copy the patterns:
 
 | Owning follow-up | Current debt |
 | --- | --- |
-| Public motion repair | Spiritual Hero `letter-spacing`; contact floating-label `top` and `font-size`; Team Member `max-height` |
+| Public motion repair | No remaining public layout-animation debt: the Spiritual Hero no longer animates `letter-spacing`, the contact floating label moves by transform, and Team Member bios clamp lines instead of animating `max-height`. |
 | Staff motion repair | No remaining dashboard disclosure layout-animation debt; geometry is discrete and only the state cue transitions. |
 
 Each owning repair should remove its listed debt. Do not add new layout, root-variable, or

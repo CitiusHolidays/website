@@ -1,154 +1,148 @@
-"use client";
+import { ArrowRight, MountainSnow, Plane } from "lucide-react";
+import Link from "next/link";
+import PublicBannerCard, {
+  BANNER_CARD_PRIMARY,
+  BANNER_CARD_SECONDARY,
+  BANNER_CARD_TITLE,
+} from "@/components/ui/PublicBannerCard";
+import PublicContactCta from "@/components/ui/PublicContactCta";
+import PublicEngravedHero, {
+  ENGRAVED_HERO_PRIMARY,
+  ENGRAVED_HERO_SECONDARY,
+} from "@/components/ui/PublicEngravedHero";
+import { PUBLIC_FRAME } from "@/components/ui/publicFrame";
+import { getTrailBySlug } from "@/data/trails";
+import { PILGRIMAGE_CONTACT_HREFS } from "@/lib/public/contactIntent";
+import KailashScene from "./KailashScene";
 
-import { AnimatePresence, m, useReducedMotion } from "motion/react";
-import Image from "next/image";
-import { useState } from "react";
-import { useSlideshowPlayback } from "./useSlideshowPlayback";
-
-const images = [
+const routes = [
   {
-    alt: "Inner Peace",
-    src: "/gallery/spiritual/yoga-silhouette.webp",
-    subtitle: "Stillness before the mountain",
-    title: "Seek Stillness",
+    banner: "/images/pilgrimage/route-yatra.webp",
+    href: "/pilgrimage/kailash-mansarovar-14day",
+    icon: MountainSnow,
+    id: "yatra",
+    includes: [
+      "Complete 53km Kora (circumambulation)",
+      "Holy dip in Lake Mansarovar",
+      "Pashupatinath Temple darshan",
+      "Drolma La Pass crossing (5,650m)",
+    ],
+    subtitle: "The complete journey, on foot around the mountain",
+    tagline: getTrailBySlug("kailash-mansarovar-14day")?.tagline,
+    title: "14-Day Yatra",
   },
   {
-    // Provenance is unverified; this remains atmospheric decoration, not documentary evidence.
-    alt: "",
-    src: "/gallery/spiritual/varanasi-sunset.webp",
-    subtitle: "Evening aarti on the Ganges",
-    title: "Varanasi at dusk",
-  },
-  {
-    alt: "Ancient Wisdom",
-    src: "/gallery/spiritual/scriptures.webp",
-    subtitle: "Echoes of the eternal",
-    title: "Timeless Wisdom",
-  },
-  {
-    alt: "Shiva's Drum",
-    src: "/gallery/spiritual/damru-hand.webp",
-    subtitle: "The dance of creation and dissolution",
-    title: "Cosmic Rhythm",
+    banner: "/images/pilgrimage/route-aerial.webp",
+    href: "/pilgrimage/kailash-aerial-3day",
+    icon: Plane,
+    id: "aerial",
+    includes: [
+      "Chartered flight with window seat guarantee",
+      "Aerial views of Kailash & Mansarovar",
+      "Bageshwari Temple pooja & hawan",
+      "Lucknow-Nepalgunj transport in Innova",
+    ],
+    subtitle: "Darshan from a chartered flight, no trekking",
+    tagline: getTrailBySlug("kailash-aerial-3day")?.tagline,
+    title: "2N/3D Aerial",
   },
 ];
 
-const transitionConfig = { duration: 1.5, ease: [0.4, 0, 0.2, 1] };
-
-export default function SpiritualHero() {
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const shouldReduceMotion = !!useReducedMotion();
-  const advance = () => setCurrentIndex((previous) => (previous + 1) % images.length);
-  const { isPlaying, sectionRef, togglePlayback } = useSlideshowPlayback({
-    intervalMs: 6000,
-    itemCount: images.length,
-    onAdvance: advance,
-  });
-  const selectSlide = (event) => {
-    const nextIndex = Number(event.currentTarget.dataset.slideIndex);
-    if (Number.isInteger(nextIndex)) {
-      setCurrentIndex(nextIndex);
-    }
-  };
-
+function RouteCard({ route }) {
   return (
-    <section
-      className="relative min-h-[100dvh] w-full overflow-hidden bg-public-night py-24 md:min-h-[700px]"
-      ref={sectionRef}
+    <PublicBannerCard
+      actions={
+        <>
+          <Link className={BANNER_CARD_PRIMARY} href={route.href}>
+            View itinerary
+            <ArrowRight aria-hidden="true" className="size-4" />
+            <span className="sr-only">for the {route.title}</span>
+          </Link>
+          <Link className={BANNER_CARD_SECONDARY} href={PILGRIMAGE_CONTACT_HREFS.enquiry}>
+            Ask about dates
+          </Link>
+        </>
+      }
+      banner={route.banner}
+      icon={route.icon}
+      sizes="(max-width: 767px) 100vw, 640px"
+      title={
+        <h2 className={BANNER_CARD_TITLE} id={`route-${route.id}`}>
+          {route.title}
+        </h2>
+      }
     >
-      {/* Background Slideshow */}
-      <AnimatePresence initial={false}>
-        <m.div
-          animate={{ opacity: 0.6, scale: 1 }}
-          className="absolute inset-0 z-0"
-          exit={{ opacity: 0 }}
-          initial={{ opacity: 0, scale: 1.1 }}
-          key={`img-${currentIndex}`}
-          transition={transitionConfig}
-        >
-          <Image
-            alt={images[currentIndex].alt}
-            className="object-cover"
-            fill
-            priority
-            sizes="100vw"
-            src={images[currentIndex].src}
-          />
-        </m.div>
-      </AnimatePresence>
-
-      {/* Atmospheric Gradients */}
-      <div className="absolute inset-0 z-10 bg-linear-to-b from-public-night/60 via-transparent to-public-night" />
-      <div className="absolute inset-0 z-10 bg-linear-to-r from-public-night/40 via-transparent to-transparent" />
-
-      {/* Content */}
-      <div className="relative z-20 flex min-h-[calc(100dvh-12rem)] items-center justify-center px-6 md:min-h-[calc(700px-12rem)]">
-        <div className="max-w-4xl text-center">
-          <AnimatePresence initial={false} mode="popLayout">
-            <m.div
-              animate={{ opacity: 1, transform: "translate3d(0, 0, 0)" }}
-              exit={{
-                opacity: 0,
-                transform: shouldReduceMotion ? "none" : "translate3d(0, -30px, 0)",
-              }}
-              initial={{
-                opacity: 0,
-                transform: shouldReduceMotion ? "none" : "translate3d(0, 30px, 0)",
-              }}
-              key={`text-${currentIndex}`}
-              transition={transitionConfig}
-            >
-              <h1 className="mb-6 font-bold font-heading text-5xl text-white tracking-tight md:text-8xl">
-                {images[currentIndex].title}
-              </h1>
-
-              <p className="px-4 font-sans text-white/80 text-xl italic md:text-3xl">
-                {images[currentIndex].subtitle}
-              </p>
-            </m.div>
-          </AnimatePresence>
-        </div>
-      </div>
-
-      {/* Navigation Indicators */}
-      <div className="absolute right-[max(1rem,var(--safe-area-inset-right))] bottom-[max(1rem,var(--safe-area-inset-bottom))] z-20 flex items-center gap-3 md:right-12 md:bottom-12">
-        <button
-          aria-pressed={isPlaying}
-          className="material-floating min-h-11 rounded-full border border-white/30 bg-public-night/55 px-4 font-medium text-white text-xs backdrop-blur-sm transition-colors hover:bg-public-night/75 focus-visible:outline focus-visible:outline-2 focus-visible:outline-public-orange focus-visible:outline-offset-2"
-          onClick={togglePlayback}
-          type="button"
-        >
-          {isPlaying ? "Pause slideshow" : "Play slideshow"}
-        </button>
-        {images.map((image, idx) => (
-          <button
-            aria-current={idx === currentIndex ? "true" : undefined}
-            aria-label={`Go to slide ${idx + 1}`}
-            className="group grid min-h-11 min-w-11 place-items-center rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-public-orange focus-visible:outline-offset-2"
-            data-slide-index={idx}
-            key={image.src}
-            onClick={selectSlide}
-            type="button"
-          >
-            <span
-              aria-hidden
-              className={`h-1 rounded-full transition-[width,background-color] duration-500 motion-reduce:transition-none ${
-                idx === currentIndex
-                  ? "w-12 bg-public-orange"
-                  : "w-4 bg-white/20 fine-hover:group-hover:bg-white/40"
-              }`}
-              data-slide-indicator-bar
-            />
-          </button>
-        ))}
-      </div>
-
-      {/* Side Label */}
-      <div className="absolute top-1/2 left-12 z-20 hidden origin-left -translate-y-1/2 -rotate-90 md:block">
-        <p className="whitespace-nowrap font-heading text-white/20 text-xs uppercase tracking-[1em]">
-          Citius Spiritual Trails
+      {route.tagline ? (
+        <p className="mt-1.5 font-medium text-citius-orange text-sm tabular-nums">
+          {route.tagline}
         </p>
-      </div>
-    </section>
+      ) : null}
+      <p className="mt-2 text-pretty text-[0.95rem] text-white/70 leading-7">{route.subtitle}</p>
+      <ul className="mt-5 grid flex-1 gap-2.5 border-white/10 border-t pt-5 text-sm text-white/80 leading-6">
+        {route.includes.map((item) => (
+          <li className="flex items-start gap-3" key={item}>
+            <span
+              aria-hidden="true"
+              className="mt-2.5 size-1.5 shrink-0 rounded-full bg-citius-orange"
+            />
+            {item}
+          </li>
+        ))}
+      </ul>
+    </PublicBannerCard>
+  );
+}
+
+/**
+ * The Spiritual Trails hero: a low-poly WebGL Mount Kailash with the kora traced round its base,
+ * over a flat picture of the same view that is the first paint and the reduced-motion fallback.
+ * The two 2026 programmes rise over the lake as cards; each card's banner is a crop of a real
+ * photograph from the spiritual gallery.
+ */
+export default function SpiritualHero() {
+  return (
+    <>
+      <PublicEngravedHero
+        actions={
+          <>
+            <PublicContactCta
+              className={ENGRAVED_HERO_PRIMARY}
+              href="#journey-details"
+              size="compact"
+            >
+              Compare the two
+            </PublicContactCta>
+            <a className={ENGRAVED_HERO_SECONDARY} href="#all-trails">
+              All routes
+            </a>
+          </>
+        }
+        body="Walk the kora around the mountain over 14 days, or see Kailash and Mansarovar from a chartered flight in two nights."
+        // The scene's sky and the picture's top row are already the page blue, and the summit sits
+        // high enough that a gradient over it would wash it out.
+        fade={false}
+        image={{
+          alt: "Mount Kailash at dawn above Lake Mansarovar",
+          aspect: "2400/1600",
+          // A still of the 3D scene itself (kora marker hidden), so the first paint, the
+          // reduced-motion view and the live scene show the same mountain.
+          mobilePosition: "object-[50%_100%]",
+          src: "/images/pilgrimage/trails-kailash-3d.webp",
+        }}
+        scene={<KailashScene />}
+        title="Two ways to Kailash."
+        titleId="pilgrimage-title"
+      />
+
+      <section aria-label="The 2026 Kailash programmes" className="relative z-10 pb-4">
+        <div className={`${PUBLIC_FRAME} -mt-28 sm:-mt-36`}>
+          <ul className="mx-auto grid max-w-[64rem] gap-5 md:grid-cols-2 lg:gap-6">
+            {routes.map((route) => (
+              <RouteCard key={route.id} route={route} />
+            ))}
+          </ul>
+        </div>
+      </section>
+    </>
   );
 }

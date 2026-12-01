@@ -1,7 +1,5 @@
 "use client";
 
-import { ArrowRight, Heart, Phone, Shield, Sparkles, Sunrise } from "lucide-react";
-import { m } from "motion/react";
 import Link from "next/link";
 import AnimatedSection from "@/components/layout/AnimatedSection";
 import JourneyComparison from "@/components/pilgrimage/JourneyComparison";
@@ -10,252 +8,170 @@ import SpiritualHero from "@/components/pilgrimage/SpiritualHero";
 import SpiritualTrailsHub from "@/components/pilgrimage/SpiritualTrailsHub";
 import TestimonialsSection from "@/components/pilgrimage/TestimonialsSection";
 import GalleryGridSmall from "@/components/ui/GalleryGridSmall";
+import PublicPlanningCta from "@/components/ui/PublicPlanningCta";
+import { PUBLIC_FRAME } from "@/components/ui/publicFrame";
+import { PUBLIC_COMPANY_STATS } from "@/data/publicCompanyFacts";
 import { getTrailsForHub, groupTrailsForHub } from "@/data/trails";
 import { PILGRIMAGE_CONTACT_HREFS } from "@/lib/public/contactIntent";
+
+const careCommitments = [
+  {
+    desc: "Rituals, stops, and pacing planned around traditional yatra practice.",
+    title: "Tradition-led planning",
+  },
+  {
+    desc: "Experienced guides, medical support, and acclimatization protocols at every step.",
+    title: "Safety first",
+  },
+  {
+    desc: "Quality accommodation, pure vegetarian meals, and coordinated ground transport.",
+    title: "Comfort and care",
+  },
+  {
+    desc: "Guides explain the history and significance of each site along the route.",
+    title: "Site briefings",
+  },
+];
+
+const yearsInBusiness = PUBLIC_COMPANY_STATS.find(
+  (stat) => stat.label === "Years in Business"
+)?.value;
+
+const trustFacts = [
+  {
+    desc: `Yatra logistics and route planning from a company that has run group travel for ${yearsInBusiness} years.`,
+    stat: "1000+",
+    statLabel: "Yatris served",
+    title: `${yearsInBusiness} years operating`,
+  },
+  {
+    desc: "Emergency protocols, medical support, oxygen cylinders, and trained guides at every altitude.",
+    stat: "100%",
+    statLabel: "Safety record",
+    title: "Safety protocols",
+  },
+  {
+    desc: "Rituals performed in traditional form. Sites approached with guidance on local custom.",
+    stat: "14",
+    statLabel: "Days on the full yatra",
+    title: "Traditional practice",
+  },
+];
+
+const YATRA_BRIEF = [
+  "Who is travelling, and their ages",
+  "The 14-day yatra or the aerial darshan",
+  "The month you hope to travel",
+];
+
+function TrustSection() {
+  return (
+    <AnimatedSection
+      aria-labelledby="trust-title"
+      className="bg-public-night py-20 text-white lg:py-26"
+    >
+      <div className={PUBLIC_FRAME}>
+        <h2
+          className="text-balance font-heading font-semibold text-[clamp(2rem,3.8vw,3.35rem)] leading-[1.04] tracking-[-0.035em]"
+          id="trust-title"
+        >
+          How we run a yatra
+        </h2>
+
+        <ul className="mt-12 grid gap-5 md:grid-cols-3 lg:mt-16">
+          {trustFacts.map((item) => (
+            <li
+              className="rounded-[1.75rem] bg-white/[0.04] p-7 ring-1 ring-white/10"
+              key={item.title}
+            >
+              <p className="font-heading font-semibold text-5xl text-citius-orange tabular-nums tracking-[-0.04em] md:text-6xl">
+                {item.stat}
+              </p>
+              <p className="mt-2 text-sm text-white/60">{item.statLabel}</p>
+              <h3 className="mt-6 font-heading font-semibold text-lg text-white">{item.title}</h3>
+              <p className="mt-2 text-pretty text-sm text-white/70 leading-6">{item.desc}</p>
+            </li>
+          ))}
+        </ul>
+
+        <ul className="mt-14 grid gap-x-10 gap-y-8 border-white/15 border-t pt-10 sm:grid-cols-2 lg:mt-20 lg:grid-cols-4">
+          {careCommitments.map((item) => (
+            <li key={item.title}>
+              <h3 className="font-heading font-semibold text-base text-white">{item.title}</h3>
+              <p className="mt-2 text-pretty text-sm text-white/70 leading-6">{item.desc}</p>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </AnimatedSection>
+  );
+}
+
+function GallerySection({ images }) {
+  return (
+    <AnimatedSection
+      aria-labelledby="sacred-gallery-title"
+      className="bg-public-night py-20 text-white lg:py-26"
+    >
+      <div className={PUBLIC_FRAME}>
+        <div className="grid gap-6 lg:grid-cols-12 lg:items-end">
+          <h2
+            className="text-balance font-heading font-semibold text-[clamp(2rem,3.8vw,3.35rem)] leading-[1.04] tracking-[-0.035em] lg:col-span-6"
+            id="sacred-gallery-title"
+          >
+            Photos from past yatras
+          </h2>
+          <p className="max-w-[44ch] text-pretty text-base text-white/70 leading-7 lg:col-span-5 lg:col-start-8">
+            Prayer, rest stops, and the Himalayan route, from previous departures.
+          </p>
+        </div>
+        <div className="gallery-light mt-12 lg:mt-16">
+          <GalleryGridSmall images={images} />
+        </div>
+      </div>
+    </AnimatedSection>
+  );
+}
 
 export default function PilgrimagePageClient({ images }) {
   const hubGroups = groupTrailsForHub(getTrailsForHub());
 
   return (
-    <div className="bg-public-surface">
-      {/* Hero Section */}
+    <div className="bg-public-paper pb-[calc(4.75rem+var(--safe-area-inset-bottom,0px))] md:pb-0">
       <SpiritualHero />
 
-      {/* Introduction Section */}
-      <section className="relative overflow-hidden bg-public-paper py-16 md:py-32">
-        {/* Subtle background texture */}
-        <div className="pointer-events-none absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/natural-paper.png')] opacity-[0.03]" />
-
-        <AnimatedSection className="relative z-10 mx-auto max-w-6xl px-4 text-center">
-          <m.div
-            className="mb-10 md:mb-16"
-            initial={{ opacity: 0, y: 20 }}
-            viewport={{ once: true }}
-            whileInView={{ opacity: 1, y: 0 }}
-          >
-            <h2 className="mb-4 font-heading text-3xl text-public-ink leading-tight md:mb-6 md:text-5xl lg:text-6xl">
-              The 2026 Kailash <br className="hidden md:block" />
-              <span className="text-public-blue italic">Mansarovar Collection</span>
-            </h2>
-            <p className="mx-auto max-w-3xl font-sans text-lg text-public-muted leading-relaxed md:text-xl">
-              Flagship yatra and aerial darshan , plus specialised routes and programmes opening
-              soon. Explore every trail below for galleries, dates, inclusions, and booking.
-            </p>
-            <div className="mx-auto mt-6 h-px w-16 bg-citius-orange/30 md:mt-10 md:w-24" />
-          </m.div>
-
-          <div className="grid items-start gap-8 text-left md:gap-16 lg:grid-cols-2">
-            <m.div
-              className="space-y-5 font-sans text-lg text-public-muted leading-relaxed md:space-y-6 md:text-xl"
-              initial={{ opacity: 0, x: -30 }}
-              viewport={{ once: true }}
-              whileInView={{ opacity: 1, x: 0 }}
-            >
-              <p>
-                For centuries, the Kailash Mansarovar Yatra has drawn seekers from across the world.
-                Mount Kailash is closed to climbers — approached only on foot or by air for darshan.
-              </p>
-              <p>
-                <strong className="font-semibold text-brand-dark">Citius Spiritual Trails</strong>{" "}
-                offers two programmes for 2026: the full 14-day yatra or a 2-night aerial darshan.
-                Both routes reach the same sacred sites — choose based on time, fitness, and travel
-                preference.
-              </p>
-              <div className="pt-4">
-                <p className="font-heading text-citius-blue text-xl italic">
-                  &ldquo;The mountain does not judge your path. It only reflects your
-                  devotion.&rdquo;
-                </p>
-              </div>
-            </m.div>
-
-            <div className="grid gap-4 md:gap-5">
-              {[
-                {
-                  desc: "Rituals, stops, and pacing planned around traditional yatra practice.",
-                  icon: Sparkles,
-                  title: "Tradition-led planning",
-                },
-                {
-                  desc: "Experienced guides, medical support, and acclimatization protocols at every step.",
-                  icon: Shield,
-                  title: "Safety First",
-                },
-                {
-                  desc: "Quality accommodation, pure vegetarian meals, and coordinated ground transport.",
-                  icon: Heart,
-                  title: "Comfort & Care",
-                },
-                {
-                  desc: "Guides explain the history and significance of each site along the route.",
-                  icon: Sunrise,
-                  title: "Site briefings",
-                },
-              ].map((item, idx) => (
-                <m.div
-                  className="group flex gap-4 rounded-2xl border border-brand-light bg-white p-5 shadow-sm transition-[border-color,box-shadow] hover:border-citius-orange/20 hover:shadow-md md:gap-5 md:p-6"
-                  initial={{ opacity: 0, x: 20 }}
-                  key={item.title}
-                  transition={{ delay: idx * 0.1 }}
-                  viewport={{ once: true }}
-                  whileInView={{ opacity: 1, x: 0 }}
-                >
-                  <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-brand-light transition-colors group-hover:bg-citius-orange/10 md:h-12 md:w-12">
-                    <item.icon className="size-5 text-public-orange-ink md:h-6 md:w-6" />
-                  </div>
-                  <div>
-                    <h3 className="mb-1 font-heading font-semibold text-base text-citius-blue md:text-lg">
-                      {item.title}
-                    </h3>
-                    <p className="text-public-muted text-sm leading-relaxed md:text-base">
-                      {item.desc}
-                    </p>
-                  </div>
-                </m.div>
-              ))}
-            </div>
-          </div>
-        </AnimatedSection>
-      </section>
-
-      {/* Journey Comparison */}
-      <div id="journey-details">
+      <div className="scroll-mt-20" id="journey-details">
         <JourneyComparison />
       </div>
 
-      <SpiritualTrailsHub groups={hubGroups} />
-
-      {/* Sacred Sites Visual */}
       <SacredSitesVisual />
 
-      {/* Testimonials */}
+      <SpiritualTrailsHub groups={hubGroups} />
+
+      <TrustSection />
+
       <TestimonialsSection />
 
-      {/* Why Citius - Trust Section */}
-      <section className="bg-white py-16 md:py-24">
-        <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-          <m.div
-            className="mb-12 text-center md:mb-16"
-            initial={{ opacity: 0, y: 20 }}
-            viewport={{ once: true }}
-            whileInView={{ opacity: 1, y: 0 }}
-          >
-            <h2 className="mb-4 font-heading text-3xl text-public-ink md:text-4xl lg:text-5xl">
-              Your Trust, <span className="text-public-blue italic">Our Commitment</span>
-            </h2>
-          </m.div>
+      <GallerySection images={images} />
 
-          <div className="grid gap-6 md:grid-cols-3 md:gap-8">
-            {[
-              {
-                desc: "Yatra logistics and route planning backed by 15+ years of Himalayan pilgrimage operations.",
-                stat: "1000+",
-                statLabel: "Yatris served",
-                title: "15+ Years Operating",
-              },
-              {
-                desc: "Emergency protocols, medical support, oxygen cylinders, and trained guides at every altitude.",
-                stat: "100%",
-                statLabel: "Safety record",
-                title: "Safety Protocols",
-              },
-              {
-                desc: "Rituals performed in traditional form. Sites approached with guidance on local custom.",
-                stat: "14",
-                statLabel: "Days on the full yatra",
-                title: "Traditional Practice",
-              },
-            ].map((item, idx) => (
-              <m.div
-                className="rounded-2xl border border-brand-light bg-brand-light/50 p-6 text-center transition-colors hover:border-citius-orange/30 md:p-8"
-                initial={{ opacity: 0, y: 20 }}
-                key={item.title}
-                transition={{ delay: idx * 0.1 }}
-                viewport={{ once: true }}
-                whileInView={{ opacity: 1, y: 0 }}
-              >
-                <div className="mx-auto mb-4 flex size-16 items-center justify-center rounded-full bg-citius-blue/10">
-                  <span className="font-bold font-heading text-2xl text-citius-blue">
-                    {item.stat}
-                  </span>
-                </div>
-                <p className="mb-2 text-public-muted text-sm">{item.statLabel}</p>
-                <h3 className="mb-2 font-heading text-citius-blue text-lg md:text-xl">
-                  {item.title}
-                </h3>
-                <p className="text-public-muted text-sm leading-relaxed">{item.desc}</p>
-              </m.div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Gallery Section */}
-      <AnimatedSection className="bg-public-night px-4 py-16 text-white md:py-32">
-        <div className="mx-auto max-w-6xl">
-          <div className="mb-10 flex flex-col items-start justify-between gap-6 text-center md:mb-14 md:flex-row md:items-end md:text-left">
-            <div className="w-full md:w-auto">
-              <h2 className="font-heading text-3xl leading-tight md:text-5xl">
-                Glimpses of <br className="hidden md:block" />
-                <span className="text-public-orange">the Sacred</span>
-              </h2>
-            </div>
-            <p className="mx-auto max-w-md font-sans text-base text-white/60 md:mx-0 md:text-lg">
-              Photos from previous yatras — devotion, rest stops, and the Himalayan route.
-            </p>
-          </div>
-          <div className="gallery-light">
-            <GalleryGridSmall images={images} />
-          </div>
-          <p className="mt-8 text-center text-sm text-white/40">Photos from previous departures.</p>
-        </div>
-      </AnimatedSection>
-
-      {/* Final CTA Section */}
-      <section className="bg-linear-to-b from-public-paper to-public-surface py-16 md:py-24">
-        <div className="mx-auto max-w-4xl px-4 text-center">
-          <m.div
-            className="rounded-3xl border border-brand-light bg-white p-8 shadow-2xl shadow-brand-dark/10 md:p-12"
-            initial={{ opacity: 0, y: 30 }}
-            viewport={{ once: true }}
-            whileInView={{ opacity: 1, y: 0 }}
-          >
-            <div className="mx-auto mb-6 flex size-16 items-center justify-center rounded-full bg-citius-orange/10">
-              <Phone className="size-7 text-public-orange-ink" />
-            </div>
-            <h2 className="mb-4 font-heading text-2xl text-public-ink md:text-4xl">
-              Plan Your 2026 Yatra
-            </h2>
-            <p className="mx-auto mb-8 max-w-xl font-sans text-base text-public-muted md:text-lg">
-              Speak with a yatra specialist to compare the 14-day route and aerial darshan
-              programme. We&apos;ll walk you through dates, inclusions, and fitness requirements.
-            </p>
-            <div className="flex flex-col justify-center gap-4 sm:flex-row">
-              <Link
-                className="inline-flex items-center justify-center gap-2 rounded-full bg-citius-orange px-8 py-4 font-heading text-brand-dark text-sm tracking-wider shadow-citius-orange/20 shadow-xl transition-[translate,box-shadow] duration-300 fine-hover:hover:-translate-y-0.5 hover:shadow-citius-orange/40"
-                href="/contact"
-              >
-                Request Detailed Brochure
-                <ArrowRight className="size-4" />
-              </Link>
-            </div>
-            <p className="mt-6 text-public-muted text-xs">
-              Early registration recommended. 2026 departures filling fast.
-            </p>
-          </m.div>
-        </div>
-      </section>
+      <PublicPlanningCta
+        body="Talk to a yatra specialist about the 14-day route and the aerial darshan. We'll go through dates, inclusions, and the fitness each one needs."
+        cta="Ask for the brochure"
+        details={YATRA_BRIEF}
+        href={PILGRIMAGE_CONTACT_HREFS.enquiry}
+        title="Planning your yatra?"
+      />
 
       {/* Sticky Mobile CTA */}
-      <div className="safe-area-bottom-bar fixed right-0 bottom-0 left-0 z-50 flex gap-3 border-brand-light border-t bg-white pt-3 shadow-lg md:hidden">
+      <div className="safe-area-bottom-bar fixed right-0 bottom-0 left-0 z-50 flex gap-3 border-white/10 border-t bg-public-night/95 pt-3 backdrop-blur-md md:hidden">
         <Link
-          className="flex-1 rounded-full bg-brand-dark py-3 text-center font-medium text-sm text-white"
+          className="flex min-h-11 flex-1 items-center justify-center rounded-full border border-white/25 py-3 text-center font-medium text-sm text-white focus-visible:outline-2 focus-visible:outline-public-orange focus-visible:outline-offset-2"
           href={PILGRIMAGE_CONTACT_HREFS.callback}
         >
           Request Callback
         </Link>
         <Link
-          className="flex-1 rounded-full bg-citius-orange py-3 text-center font-medium text-brand-dark text-sm"
+          className="flex min-h-11 flex-1 items-center justify-center rounded-full bg-public-orange py-3 text-center font-semibold text-public-night text-sm focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-2"
           href={PILGRIMAGE_CONTACT_HREFS.enquiry}
         >
           Enquire

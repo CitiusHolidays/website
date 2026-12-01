@@ -1,3 +1,5 @@
+import { yearsInBusiness } from "./yearsInBusiness.mjs";
+
 export const PUBLIC_COMPANY_FACTS_VERSION = "2026-08-12";
 
 export const PUBLIC_COMPANY_PROFILE = {
@@ -7,11 +9,16 @@ export const PUBLIC_COMPANY_PROFILE = {
   promise: "We Inspire to Travel",
 } as const;
 
+// `next.config.mjs` works the years out once per build and inlines the result, so the server
+// render and the browser always agree; outside Next (tests, scripts) it is worked out directly.
+const YEARS_IN_BUSINESS =
+  Number(process.env.NEXT_PUBLIC_CITIUS_YEARS_IN_BUSINESS) || yearsInBusiness();
+
 export const PUBLIC_COMPANY_STATS = [
-  { label: "Years in Business", value: 15 },
-  { label: "Global Destinations", value: 75 },
-  { label: "Corporate Partners", value: 52 },
-  { label: "Travellers Served", value: 99_768 },
+  { label: "Years in Business", value: YEARS_IN_BUSINESS },
+  { label: "Global Destinations", value: 105 },
+  { label: "Corporate Partners", value: 76 },
+  { label: "Travellers Served", value: 147_284 },
 ] as const;
 
 export const PUBLIC_COMPANY_STRENGTHS = [

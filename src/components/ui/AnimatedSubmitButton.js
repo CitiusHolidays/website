@@ -1,23 +1,40 @@
 "use client";
 
-import { AnimatePresence, m, useReducedMotion, useTime, useTransform } from "motion/react";
+import {
+  AnimatePresence,
+  domMax,
+  LazyMotion,
+  m,
+  useReducedMotion,
+  useTime,
+  useTransform,
+} from "motion/react";
 import {
   contextualIconMotion,
   PUBLIC_PRESS_TRANSITION,
   publicPressTarget,
 } from "@/lib/publicInteractionMotion";
 
-const Badge = ({ state }) => (
-  <m.div
-    animate={{ transform: "translateX(0) scale(1)" }}
-    className="bg-public-orange-ink text-public-surface"
-    style={styles.badge}
-    transition={{ duration: 0.15, ease: [0.23, 1, 0.32, 1] }}
-  >
-    <Icon state={state} />
-    <Label state={state} />
-  </m.div>
-);
+const EASE = [0.23, 1, 0.32, 1];
+
+// The pill resizes with a layout (transform) animation when the icon arrives or leaves, so it
+// opens out only when there is a state to show. Children animate position so text never stretches.
+function Badge({ state }) {
+  const shouldReduceMotion = useReducedMotion();
+  return (
+    <m.div
+      className="bg-citius-orange text-public-night transition-colors duration-200 fine-hover:hover:bg-[#ffa53d]"
+      layout
+      style={styles.badge}
+      transition={{ layout: shouldReduceMotion ? { duration: 0 } : { duration: 0.22, ease: EASE } }}
+    >
+      <AnimatePresence initial={false}>
+        {state === "idle" ? null : <Icon key="icon" state={state} />}
+      </AnimatePresence>
+      <Label state={state} />
+    </m.div>
+  );
+}
 
 const Icon = ({ state }) => {
   const shouldReduceMotion = useReducedMotion();
@@ -27,12 +44,12 @@ const Icon = ({ state }) => {
 
   return (
     <m.span
-      animate={{
-        opacity: state === "idle" ? 0 : 1,
-        transform: state === "idle" ? "scaleX(0.95)" : "scaleX(1)",
-      }}
+      animate={{ opacity: 1, transform: "scale(1)" }}
+      exit={{ opacity: 0, transform: "scale(0.6)" }}
+      initial={{ opacity: 0, transform: "scale(0.6)" }}
+      layout="position"
       style={styles.iconContainer}
-      transition={{ duration: 0.15, ease: [0.23, 1, 0.32, 1] }}
+      transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.18, ease: EASE }}
     >
       <AnimatePresence initial={false}>
         <m.span
@@ -130,7 +147,7 @@ const secondLineAnimation = {
 };
 
 const Label = ({ state }) => (
-  <m.span style={{ position: "relative" }}>
+  <m.span layout="position" style={{ position: "relative" }}>
     <AnimatePresence initial={false} mode="sync">
       <m.div
         animate={{
@@ -183,8 +200,7 @@ const styles = {
     height: 20,
     justifyContent: "center",
     position: "relative",
-    transformOrigin: "left center",
-    width: 20,
+    width: ICON_SIZE,
   },
 };
 
@@ -205,7 +221,10 @@ export default function AnimatedSubmitButton({ state, isSubmitting }) {
       type="submit"
       whileTap={publicPressTarget(shouldReduceMotion)}
     >
-      <Badge state={state} />
+      {/* The site loads domAnimation; this pill also needs layout animation for its resize. */}
+      <LazyMotion features={domMax}>
+        <Badge state={state} />
+      </LazyMotion>
     </m.button>
   );
 }

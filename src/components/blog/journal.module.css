@@ -1,0 +1,108 @@
+/*
+ * Citius Journal motion and type details. Every effect here is a CSS scroll-driven animation:
+ * no script, no scroll listener, and the finished composition is the resting state wherever the
+ * browser lacks view timelines or the reader prefers reduced motion.
+ */
+
+/* Reading progress: an orange rule across the very top, tied to how far the story body has been read. */
+.progress {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 60;
+  height: 3px;
+  pointer-events: none;
+  background: #f7941d;
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+}
+
+@supports (animation-timeline: view()) {
+  .story {
+    timeline-scope: --journal-story;
+  }
+
+  .storyBody {
+    view-timeline: --journal-story block;
+  }
+
+  .progress {
+    animation: journal-progress linear both;
+    animation-timeline: --journal-story;
+    animation-range: contain 0% contain 100%;
+  }
+}
+
+@supports not (animation-timeline: view()) {
+  .progress {
+    display: none;
+  }
+}
+
+@keyframes journal-progress {
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/*
+ * A cover opens out as it scrolls into view, as if the page were being turned towards the reader.
+ * The top and sides open; the bottom inset stays negative throughout so the shadow cast below the
+ * plate is never cut, even while the reveal is part-way through at first paint.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .reveal {
+      animation: journal-reveal linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 100%;
+    }
+
+    .rise {
+      animation: journal-rise linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 90%;
+    }
+  }
+}
+
+@keyframes journal-reveal {
+  from {
+    clip-path: inset(9% 7% -50% round 0.75rem);
+    scale: 0.94;
+  }
+
+  to {
+    clip-path: inset(-50% round 0);
+    scale: 1;
+  }
+}
+
+@keyframes journal-rise {
+  from {
+    opacity: 0.4;
+    translate: 0 28px;
+  }
+
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+/*
+ * The story opens on a drop cap in Poppins, in Citius blue. The paragraph contains its own float so
+ * a one-line opening never pushes the cap into the paragraphs after it.
+ */
+.dropCap {
+  display: flow-root;
+}
+
+.dropCap::first-letter {
+  float: left;
+  margin: 0.14em 0.6rem 0 0;
+  font-family: var(--font-heading), sans-serif;
+  font-size: 4.1em;
+  font-weight: 600;
+  line-height: 0.78;
+  color: #1a4387;
+}
