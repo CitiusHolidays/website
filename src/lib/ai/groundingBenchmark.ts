@@ -59,11 +59,11 @@ export const GROUNDING_BENCHMARK_CASES: readonly GroundingBenchmarkCase[] = [
   {
     allowedUncertainty:
       "Destination descriptions indicate public editorial fit, not live inventory or a guaranteed programme.",
-    expected: ["Vietnam (Phu Quoc & Da Nang)", "international"],
+    expected: ["Bali", "international"],
     id: "destination-name",
     kind: "fact",
     lookup: "destination",
-    query: "What does the site say about Vietnam for MICE?",
+    query: "What does the site say about Bali for an incentive trip?",
     source: {
       id: "src/data/publicDestinations.ts",
       version: GROUNDING_BENCHMARK_VERSION,
