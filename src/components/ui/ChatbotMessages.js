@@ -422,7 +422,6 @@ export function ChatbotSuggestions({ onSelectPrompt }) {
                   alt=""
                   className="object-cover transition-transform duration-300 ease-out fine-hover:group-hover:scale-[1.04] motion-reduce:transition-none"
                   fill
-                  placeholder="blur"
                   sizes="112px"
                   src={image}
                 />
