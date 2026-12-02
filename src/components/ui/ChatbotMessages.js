@@ -11,9 +11,16 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { m, useReducedMotion } from "motion/react";
+import Image from "next/image";
 import { useEffect, useState } from "react";
 import { MessageResponse } from "@/components/ai-elements/message";
 import { PUBLIC_EASE_OUT } from "@/lib/publicInteractionMotion";
+import Bali from "@/static/destinations/bali.webp";
+import Japan from "@/static/destinations/japan.webp";
+import Kerala from "@/static/destinations/kerala.webp";
+import Ladakh from "@/static/destinations/ladakh.webp";
+import Switzerland from "@/static/destinations/switzerland.webp";
+import Udaipur from "@/static/destinations/udaipur.webp";
 
 const REQUEST_REFERENCE_PATTERN = /\sReference:\s([A-Za-z0-9][A-Za-z0-9._:-]{0,79})$/;
 
@@ -190,6 +197,20 @@ export function ChatbotAnnouncement({
   );
 }
 
+// Generated illustrations of each place, shared with the home destination board.
+const CHATBOT_PLACES = [
+  { image: Ladakh, name: "Ladakh" },
+  { image: Kerala, name: "Kerala" },
+  { image: Udaipur, name: "Udaipur" },
+  { image: Japan, name: "Japan" },
+  { image: Bali, name: "Bali" },
+  { image: Switzerland, name: "Switzerland" },
+];
+
+function placePrompt(name) {
+  return `I'm thinking about ${name}. Ask me a few questions, then suggest how Citius could plan it.`;
+}
+
 const TOOL_LABELS = {
   getCitiusContactOptions: "Citius contact details",
   getCitiusProfile: "Citius company facts",
@@ -330,6 +351,41 @@ function ResponseActions({ message, onRegenerate, onRetry }) {
   );
 }
 
+// A slow sky wash behind the empty state: two soft light pools drift on the
+// compositor (transform only) and hold still when reduced motion is on.
+export function ChatbotSkyWash() {
+  const shouldReduceMotion = !!useReducedMotion();
+  const drift = (from, to, duration) =>
+    shouldReduceMotion
+      ? {}
+      : {
+          animate: { transform: [from, to] },
+          transition: {
+            duration,
+            ease: "easeInOut",
+            repeat: Number.POSITIVE_INFINITY,
+            repeatType: "mirror",
+          },
+        };
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-96 overflow-hidden [mask-image:linear-gradient(180deg,black_50%,transparent)]"
+    >
+      <m.div
+        className="absolute -top-24 -right-16 size-72 rounded-full bg-[radial-gradient(circle,color-mix(in_oklch,var(--color-public-blue)_30%,transparent)_0%,transparent_68%)]"
+        style={{ transform: "translate3d(0, 0, 0)" }}
+        {...drift("translate3d(0, 0, 0)", "translate3d(-36px, 28px, 0)", 14)}
+      />
+      <m.div
+        className="absolute top-10 -left-20 size-64 rounded-full bg-[radial-gradient(circle,color-mix(in_oklch,var(--color-public-orange)_30%,transparent)_0%,transparent_68%)]"
+        style={{ transform: "translate3d(0, 0, 0)" }}
+        {...drift("translate3d(0, 0, 0)", "translate3d(40px, -18px, 0)", 17)}
+      />
+    </div>
+  );
+}
+
 export function ChatbotSuggestions({ onSelectPrompt }) {
   const entrance = useChatbotEntrance();
   const selectPrompt = (event) => onSelectPrompt(event.currentTarget.dataset.prompt);
@@ -340,10 +396,44 @@ export function ChatbotSuggestions({ onSelectPrompt }) {
       initial={entrance.initial}
       transition={entrance.transition}
     >
-      <div className="grid flex-1 place-items-center py-10">
-        <p className="text-balance text-center font-heading font-semibold text-[1.6rem] text-public-ink leading-tight tracking-[-0.025em]">
+      <div className="flex flex-1 flex-col justify-center gap-4 py-6">
+        <p className="px-1 font-heading font-semibold text-[1.6rem] text-public-ink leading-tight tracking-[-0.025em]">
           Where to next?
         </p>
+        <ul className="-mx-3 flex snap-x snap-mandatory scroll-px-3 gap-2.5 overflow-x-auto px-3 [scrollbar-width:none] sm:-mx-4 sm:scroll-px-4 sm:px-4 [&::-webkit-scrollbar]:hidden">
+          {CHATBOT_PLACES.map(({ image, name }, index) => (
+            <m.li
+              animate={entrance.animate}
+              className="shrink-0 snap-start"
+              initial={entrance.initial}
+              key={name}
+              transition={{
+                ...entrance.transition,
+                delay: entrance.transition.duration && index * 0.04,
+              }}
+            >
+              <button
+                className="group relative block h-36 w-28 overflow-hidden rounded-2xl bg-public-night text-left focus-visible:outline-2 focus-visible:outline-public-blue focus-visible:outline-offset-2"
+                data-prompt={placePrompt(name)}
+                onClick={selectPrompt}
+                type="button"
+              >
+                <Image
+                  alt=""
+                  className="object-cover transition-transform duration-300 ease-out fine-hover:group-hover:scale-[1.04] motion-reduce:transition-none"
+                  fill
+                  placeholder="blur"
+                  sizes="112px"
+                  src={image}
+                />
+                <span className="absolute inset-0 bg-[linear-gradient(180deg,transparent_45%,color-mix(in_oklch,var(--color-public-night)_80%,transparent)_100%)]" />
+                <span className="absolute inset-x-2.5 bottom-2 font-semibold text-[13px] text-white leading-tight">
+                  {name}
+                </span>
+              </button>
+            </m.li>
+          ))}
+        </ul>
       </div>
       <ul>
         {CHATBOT_SUGGESTIONS.map(({ icon: Icon, prompt, rest, verb }) => (

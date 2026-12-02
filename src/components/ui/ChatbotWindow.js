@@ -7,7 +7,12 @@ import { ControlledDialog, ControlledDialogTitle } from "@/components/ui/applica
 import { PUBLIC_EASE_OUT } from "@/lib/publicInteractionMotion";
 import { PlusIcon, useAnimatedIconTrigger, XIcon } from "./AnimatedLucideIcons";
 import { ChatbotComposer } from "./ChatbotComposer";
-import { ChatbotAnnouncement, ChatbotMessageList, ChatbotSuggestions } from "./ChatbotMessages";
+import {
+  ChatbotAnnouncement,
+  ChatbotMessageList,
+  ChatbotSkyWash,
+  ChatbotSuggestions,
+} from "./ChatbotMessages";
 import { ConciergeContactHandoff } from "./ConciergeContactHandoff";
 import TurnstileWidget from "./TurnstileWidget";
 import { useChatbotConversation } from "./useChatbotConversation";
@@ -145,7 +150,7 @@ export function ChatbotWindow({ avoidsMobileBottomBar = false, isOpen, onClose, 
       initialFocus={closeButtonRef}
       onOpenChange={handleOpenChange}
       open={isOpen}
-      popupClassName={`safe-area-fixed-panel pointer-events-auto fixed z-50 flex w-[calc(100vw-1rem)] max-w-[440px] origin-bottom-right flex-col overflow-hidden rounded-[28px] bg-public-paper shadow-[0_40px_90px_-30px_color-mix(in_oklch,var(--color-public-night)_55%,transparent),0_0_0_1px_color-mix(in_oklch,var(--color-public-ink)_9%,transparent)] transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] data-[starting-style]:opacity-0 data-[starting-style]:[transform:translateY(12px)_scale(0.98)] data-[ending-style]:opacity-0 data-[ending-style]:[transform:translateY(12px)_scale(0.98)] motion-reduce:data-[starting-style]:[transform:none] motion-reduce:data-[ending-style]:[transform:none] ${
+      popupClassName={`safe-area-fixed-panel pointer-events-auto fixed isolate z-50 flex w-[calc(100vw-1rem)] max-w-[440px] origin-bottom-right flex-col overflow-hidden rounded-[28px] bg-public-paper shadow-[0_40px_90px_-30px_color-mix(in_oklch,var(--color-public-night)_55%,transparent),0_0_0_1px_color-mix(in_oklch,var(--color-public-ink)_9%,transparent)] transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] data-[starting-style]:opacity-0 data-[starting-style]:[transform:translateY(12px)_scale(0.98)] data-[ending-style]:opacity-0 data-[ending-style]:[transform:translateY(12px)_scale(0.98)] motion-reduce:data-[starting-style]:[transform:none] motion-reduce:data-[ending-style]:[transform:none] ${
         avoidsMobileBottomBar ? "mobile-bottom-bar-offset" : ""
       } ${chatPanelHeightClass(isMinimized, avoidsMobileBottomBar)}`}
       popupFinalFocus={openerRef}
@@ -163,6 +168,7 @@ export function ChatbotWindow({ avoidsMobileBottomBar = false, isOpen, onClose, 
       triggerless
       viewportClassName="pointer-events-none fixed inset-0 z-50"
     >
+      {messages.length === 0 && !isMinimized ? <ChatbotSkyWash /> : null}
       <ChatbotPanelHeader
         closeButtonRef={closeButtonRef}
         isMinimized={isMinimized}
