@@ -13,6 +13,9 @@ import {
 } from "../ui/AnimatedLucideIcons";
 
 const PANEL_ID = "public-sign-in-disclosure";
+// The public header names who each sign-in is for. Product names such as Citius Connect stay on
+// the sign-in pages and inside the products themselves (docs/BRAND_ARCHITECTURE.md).
+const PUBLIC_SIGN_IN_LABELS = { employee: "Staff sign in", guest: "Guest sign in" };
 
 function SignInTargetLink({ className, iconSize, item, onClick }) {
   const iconRef = useRef(null);
@@ -84,14 +87,15 @@ export function SignInDropdown({ isScrolled, variant = "desktop", onSelect }) {
   const items = VISIBLE_SIGN_IN_TARGETS.map((target) => ({
     ...target,
     icon: target.id === "employee" ? BriefcaseBusinessIcon : UserIcon,
+    label: PUBLIC_SIGN_IN_LABELS[target.id] ?? target.label,
   }));
 
   if (variant === "mobile") {
     return (
-      <nav aria-label="Sign in" className="grid w-full grid-cols-2 gap-2">
+      <nav aria-label="Sign in" className="grid w-full grid-cols-1 gap-2 min-[375px]:grid-cols-2">
         {items.map((item) => (
           <SignInTargetLink
-            className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-white/15 px-3 py-2 text-center font-semibold text-sm text-white transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-public-orange focus-visible:outline-offset-2"
+            className="flex min-h-11 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-white/15 px-2 py-2 text-center font-semibold text-sm text-white transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-public-orange focus-visible:outline-offset-2"
             iconSize={18}
             item={item}
             key={item.id}

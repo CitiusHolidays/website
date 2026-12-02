@@ -1,14 +1,13 @@
 "use client";
 
 import {
-  ArrowUpRight,
   Building2,
   Check,
   Compass,
   FileText,
+  LoaderCircle,
   Mountain,
   RefreshCw,
-  Sparkles,
   TriangleAlert,
 } from "lucide-react";
 import { m, useReducedMotion } from "motion/react";
@@ -21,27 +20,31 @@ const REQUEST_REFERENCE_PATTERN = /\sReference:\s([A-Za-z0-9][A-Za-z0-9._:-]{0,7
 const CHATBOT_SUGGESTIONS = [
   {
     icon: Building2,
-    label: "Shape a leadership retreat",
     prompt:
       "Help me shortlist destinations for a leadership offsite in Q4, with good hotels and local programme add-ons.",
+    rest: "a leadership offsite",
+    verb: "Plan",
   },
   {
     icon: Compass,
-    label: "Explore a destination",
     prompt:
       "I want to explore a destination with Citius. Ask me the most useful questions before you suggest where to go.",
+    rest: "the right destination",
+    verb: "Find",
   },
   {
     icon: Mountain,
-    label: "Plan a pilgrimage route",
     prompt:
       "What should I know before planning Kailash Mansarovar or another pilgrimage route with Citius?",
+    rest: "for a pilgrimage",
+    verb: "Prepare",
   },
   {
     icon: FileText,
-    label: "Prepare an advisor brief",
     prompt:
       "Help me prepare a concise travel brief that I can confirm before sending it to a Citius advisor.",
+    rest: "a brief for an advisor",
+    verb: "Draft",
   },
 ];
 
@@ -58,26 +61,17 @@ function splitErrorReference(message) {
 
 function CuratingIndicator() {
   return (
-    <div className="flex items-center gap-3 text-slate-600 text-sm">
-      <span
-        aria-hidden="true"
-        className="flex size-8 items-center justify-center rounded-full bg-[#eef2f6]"
-      >
-        <Sparkles className="size-3.5 text-citius-blue" />
+    <div className="flex items-center gap-2 text-public-muted text-sm">
+      <span aria-hidden="true" className="flex items-center gap-1">
+        {[0, 0.2, 0.4].map((delay) => (
+          <span
+            className="chatbot-curating-dot size-1.5 rounded-full bg-public-blue"
+            key={delay}
+            style={{ "--chatbot-curating-delay": `${delay}s` }}
+          />
+        ))}
       </span>
-      <span>
-        <span className="block font-medium text-slate-800">Preparing your answer</span>
-        <span className="mt-0.5 flex items-center gap-1.5 text-xs">
-          {[0, 0.2, 0.4].map((delay) => (
-            <span
-              className="chatbot-curating-dot size-1 rounded-full bg-slate-400"
-              key={delay}
-              style={{ "--chatbot-curating-delay": `${delay}s` }}
-            />
-          ))}
-          Using Citius travel guidance
-        </span>
-      </span>
+      Thinking
     </div>
   );
 }
@@ -205,18 +199,45 @@ const TOOL_LABELS = {
 
 function ActivityRow({ complete, label }) {
   return (
-    <div className="my-2 flex items-center gap-2 rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-2 text-slate-600 text-xs">
-      <span
-        aria-hidden="true"
-        className={`flex size-5 shrink-0 items-center justify-center rounded-full ${
-          complete ? "bg-emerald-100 text-emerald-700" : "bg-blue-100 text-citius-blue"
-        }`}
-      >
-        {complete ? <Check className="size-3" /> : <Sparkles className="size-3" />}
-      </span>
+    <li className="flex items-center gap-2.5 text-[13px] text-public-ink/80 leading-5">
+      {complete ? (
+        <span className="grid size-4 shrink-0 place-items-center rounded-full bg-public-blue text-white">
+          <Check aria-hidden="true" className="size-2.5" strokeWidth={3} />
+        </span>
+      ) : (
+        <LoaderCircle
+          aria-hidden="true"
+          className="size-4 shrink-0 animate-spin text-public-blue motion-reduce:animate-none"
+        />
+      )}
       {label}
-    </div>
+    </li>
   );
+}
+
+function ActivityCard({ children }) {
+  return (
+    <ul className="my-1 w-fit max-w-full space-y-2 rounded-2xl bg-public-surface px-3.5 py-3 shadow-[0_0_0_1px_color-mix(in_oklch,var(--color-public-ink)_8%,transparent)]">
+      {children}
+    </ul>
+  );
+}
+
+const ACTIVITY_PART_TYPES = new Set(["reasoning", "status", "tool"]);
+
+// Consecutive tool, reasoning, and status parts read as one checklist card.
+function groupAssistantParts(parts) {
+  const groups = [];
+  for (const part of parts) {
+    const isActivity = ACTIVITY_PART_TYPES.has(part.type);
+    const previous = groups.at(-1);
+    if (isActivity && previous?.kind === "activity") {
+      previous.parts.push(part);
+    } else {
+      groups.push({ kind: isActivity ? "activity" : "content", parts: [part] });
+    }
+  }
+  return groups;
 }
 
 function ErrorCopy({ text }) {
@@ -234,7 +255,7 @@ function ErrorCopy({ text }) {
 function AssistantStructuredPart({ part }) {
   if (part.type === "text") {
     return (
-      <MessageResponse className="chatbot-formatted break-words text-[15px] text-slate-800 leading-6 [&_h3]:mt-4 [&_h3]:mb-1.5 [&_h3]:font-semibold [&_h3]:text-[15px] [&_h3]:text-slate-950 [&_h3]:first:mt-0 [&_li]:mb-1 [&_ol]:my-2 [&_p:last-child]:mb-0 [&_p]:mb-2.5 [&_ul]:my-2">
+      <MessageResponse className="chatbot-formatted break-words text-[15px] text-public-ink leading-6 [&_h3]:mt-4 [&_h3]:mb-1.5 [&_h3]:font-heading [&_h3]:font-semibold [&_h3]:text-[15px] [&_h3]:first:mt-0 [&_li]:mb-1 [&_ol]:my-2 [&_ol]:pl-5 [&_p:last-child]:mb-0 [&_p]:mb-2.5 [&_ul]:my-2 [&_ul]:pl-4">
         {part.text}
       </MessageResponse>
     );
@@ -271,14 +292,17 @@ function AssistantStructuredPart({ part }) {
 function ResponseActions({ message, onRegenerate, onRetry }) {
   if (message.terminalState === "complete") {
     return (
-      <button
-        className="mt-3 inline-flex min-h-9 items-center gap-2 rounded-full px-3 text-slate-600 text-xs transition-colors hover:bg-slate-100 hover:text-slate-950 focus-visible:outline-2 focus-visible:outline-citius-blue focus-visible:outline-offset-2"
-        onClick={onRegenerate}
-        type="button"
-      >
-        <RefreshCw aria-hidden="true" className="size-3.5" />
-        Regenerate response
-      </button>
+      <div className="mt-1.5 -ml-1.5 flex">
+        <button
+          aria-label="Regenerate response"
+          className="inline-flex size-8 items-center justify-center rounded-full text-public-muted transition-colors duration-150 ease-out fine-hover:hover:bg-public-ink/5 fine-hover:hover:text-public-ink focus-visible:outline-2 focus-visible:outline-public-blue focus-visible:outline-offset-2"
+          onClick={onRegenerate}
+          title="Regenerate response"
+          type="button"
+        >
+          <RefreshCw aria-hidden="true" className="size-3.5" />
+        </button>
+      </div>
     );
   }
 
@@ -292,10 +316,10 @@ function ResponseActions({ message, onRegenerate, onRetry }) {
   }
 
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-2 border-slate-200 border-t pt-3 text-xs">
-      <span className="text-slate-600">{copy}</span>
+    <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+      <span className="text-public-muted">{copy}</span>
       <button
-        className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-slate-900 px-3 font-medium text-white transition-colors hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-citius-blue focus-visible:outline-offset-2"
+        className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-public-night px-3 font-medium text-white transition-colors duration-150 ease-out fine-hover:hover:bg-public-blue focus-visible:outline-2 focus-visible:outline-public-blue focus-visible:outline-offset-2"
         onClick={onRetry}
         type="button"
       >
@@ -310,71 +334,63 @@ export function ChatbotSuggestions({ onSelectPrompt }) {
   const entrance = useChatbotEntrance();
   const selectPrompt = (event) => onSelectPrompt(event.currentTarget.dataset.prompt);
   return (
-    <m.div animate={entrance.animate} initial={entrance.initial} transition={entrance.transition}>
-      <div className="rounded-[22px] bg-[#0e2238] px-5 py-4 text-white shadow-[0_20px_60px_rgba(14,34,56,0.16)]">
-        <p className="max-w-sm text-pretty text-sm text-white/80 leading-6">
-          Start with a destination, a date, or a rough idea. The Concierge will help you turn it
-          into a clear travel brief.
-        </p>
-        <p className="mt-3 inline-flex items-center gap-2 text-white/60 text-xs">
-          <Sparkles aria-hidden="true" className="size-3" />
-          Private to this browser tab
+    <m.div
+      animate={entrance.animate}
+      className="flex flex-1 flex-col px-3 pb-1 sm:px-4"
+      initial={entrance.initial}
+      transition={entrance.transition}
+    >
+      <div className="grid flex-1 place-items-center py-10">
+        <p className="text-balance text-center font-heading font-semibold text-[1.6rem] text-public-ink leading-tight tracking-[-0.025em]">
+          Where to next?
         </p>
       </div>
-
-      <div className="mt-5 space-y-2">
-        {CHATBOT_SUGGESTIONS.map(({ prompt, label, icon: Icon }) => (
-          <button
-            className="group flex min-h-14 w-full items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-left text-slate-800 text-sm shadow-[0_1px_0_rgba(15,23,42,0.04)] transition-[border-color,box-shadow,transform] hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md focus-visible:outline-2 focus-visible:outline-citius-blue focus-visible:outline-offset-2 motion-reduce:hover:translate-y-0"
-            data-prompt={prompt}
-            key={prompt}
-            onClick={selectPrompt}
-            type="button"
-          >
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-[#eef2f6] text-citius-blue">
-              <Icon aria-hidden="true" className="size-4" />
-            </span>
-            <span className="min-w-0 flex-1 break-words font-medium">{label}</span>
-            <ArrowUpRight
-              aria-hidden="true"
-              className="size-4 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 motion-reduce:transition-none"
-            />
-          </button>
+      <ul>
+        {CHATBOT_SUGGESTIONS.map(({ icon: Icon, prompt, rest, verb }) => (
+          <li key={prompt}>
+            <button
+              className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-[14px] transition-colors duration-150 ease-out fine-hover:hover:bg-public-ink/[0.045] focus-visible:outline-2 focus-visible:outline-public-blue focus-visible:-outline-offset-2"
+              data-prompt={prompt}
+              onClick={selectPrompt}
+              type="button"
+            >
+              <Icon aria-hidden="true" className="size-4 shrink-0 text-public-blue" />
+              <span className="min-w-0 truncate text-public-muted">
+                <span className="font-semibold text-public-ink">{verb}</span> {rest}
+              </span>
+            </button>
+          </li>
         ))}
-      </div>
-      <p className="mx-auto mt-4 max-w-sm text-center text-slate-500 text-xs leading-5">
-        Do not include passport, payment, or other sensitive personal information.
-      </p>
+      </ul>
     </m.div>
   );
 }
 
 function AssistantMessage({ isLoading, isLast, message, onRegenerate, onRetry }) {
+  if (isLoading && !hasVisibleText(message)) {
+    const parts = message?.parts || [];
+    if (!parts.some((part) => ACTIVITY_PART_TYPES.has(part.type))) {
+      return <CuratingIndicator />;
+    }
+  }
   return (
-    <div className="flex items-start gap-3">
-      <span
-        aria-hidden="true"
-        className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-xl bg-[#0e2238] text-white"
-      >
-        <Compass className="size-4" />
-      </span>
-      <div className="min-w-0 flex-1 pt-1">
-        <p className="mb-2 font-semibold text-slate-600 text-xs">Citius Concierge</p>
-        {isLoading && !hasVisibleText(message) ? (
-          <CuratingIndicator />
-        ) : (
-          <>
-            {(message.parts || []).map((part) => (
-              <div className="min-w-0" key={getMessagePartKey(message, part)}>
-                <AssistantStructuredPart part={part} />
-              </div>
+    <div className="min-w-0 space-y-2.5">
+      {groupAssistantParts(message.parts || []).map((group) =>
+        group.kind === "activity" ? (
+          <ActivityCard key={getMessagePartKey(message, group.parts[0])}>
+            {group.parts.map((part) => (
+              <AssistantStructuredPart key={getMessagePartKey(message, part)} part={part} />
             ))}
-            {isLast ? (
-              <ResponseActions message={message} onRegenerate={onRegenerate} onRetry={onRetry} />
-            ) : null}
-          </>
-        )}
-      </div>
+          </ActivityCard>
+        ) : (
+          <div className="min-w-0" key={getMessagePartKey(message, group.parts[0])}>
+            <AssistantStructuredPart part={group.parts[0]} />
+          </div>
+        )
+      )}
+      {isLast ? (
+        <ResponseActions message={message} onRegenerate={onRegenerate} onRetry={onRetry} />
+      ) : null}
     </div>
   );
 }
@@ -401,7 +417,7 @@ export function ChatbotMessageList({ messages, isLoading, errorMessage, onRetry,
           transition={entrance.transition}
         >
           {message.role === "user" ? (
-            <div className="ml-auto max-w-[88%] rounded-[20px] rounded-br-md bg-[#0e2238] px-4 py-3 text-[15px] text-white leading-6 shadow-sm">
+            <div className="ml-auto w-fit max-w-[85%] rounded-[20px] rounded-br-md bg-public-night px-4 py-2.5 text-[15px] text-white leading-6">
               {(message.parts || []).map((part) =>
                 part.type === "text" ? (
                   <p
@@ -436,7 +452,7 @@ export function ChatbotMessageList({ messages, isLoading, errorMessage, onRetry,
       {errorMessage && !hasStructuredError ? (
         <m.div
           animate={entrance.animate}
-          className="rounded-2xl border border-red-200 bg-red-50 p-4"
+          className="rounded-[18px] bg-red-50 p-4 shadow-[0_0_0_1px_var(--color-red-200)]"
           initial={entrance.initial}
           transition={entrance.transition}
         >

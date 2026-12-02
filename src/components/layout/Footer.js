@@ -1,6 +1,7 @@
 import { createLucideIcon } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
+import { PUBLIC_DOODLE_LAYER } from "@/components/ui/publicFrame";
 import { getPublicOffices } from "@/data/publicContacts";
 
 import Logo from "@/static/logos/logo.webp";
@@ -82,7 +83,11 @@ export default async function Footer() {
 
   const currentYear = new Date().getFullYear();
   return (
-    <footer className="bg-[url('/gallery/bgfooter.webp')] bg-brand-dark bg-center bg-cover text-brand-light bg-blend-multiply">
+    <footer className="relative isolate overflow-hidden bg-brand-dark text-brand-light">
+      {/* The doodles are drawn at low alpha; two plain layers make the lines read on the dark
+          ground, where a multiply blend would darken them into it. */}
+      <div aria-hidden="true" className={`${PUBLIC_DOODLE_LAYER} -z-10`} />
+      <div aria-hidden="true" className={`${PUBLIC_DOODLE_LAYER} -z-10`} />
       <div className="mx-auto grid max-w-7xl grid-cols-1 gap-12 px-4 py-16 sm:grid-cols-2 sm:px-6 md:grid-cols-4 lg:px-8">
         <div>
           <Image alt="Citius Logo" className="mb-2 h-auto" height={48} src={Logo} width={140} />

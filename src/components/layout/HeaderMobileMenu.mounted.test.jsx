@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import { HeaderMobileMenu } from "./HeaderMobileMenu";
 
 const noop = () => undefined;
+const TOUCH_TARGET = /\bmin-h-1[1-4]\b/;
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   url: "https://citiusholidays.com/",
 });
@@ -128,12 +129,18 @@ describe("HeaderMobileMenu", () => {
     expect(dialog.querySelector('nav[aria-label="Primary"]')).not.toBeNull();
     expect(blog.getAttribute("aria-current")).toBe("page");
     expect(blog.getAttribute("data-active")).toBe("true");
-    expect(blog.className).toContain("min-h-11");
+    // Touch targets stay at least 44 CSS pixels (min-h-11 or taller).
+    expect(blog.className).toMatch(TOUCH_TARGET);
     expect(dialog.querySelector("details").open).toBe(false);
     expect(sticky.className).toContain("shrink-0");
     expect(sticky.querySelector('a[href="/contact"]').textContent).toContain("Plan your trip");
     expect(sticky.querySelector('a[href="/account"]')).not.toBeNull();
     expect(sticky.querySelector('a[href="/portal"]')).not.toBeNull();
+    const offices = dialog.querySelectorAll('a[href^="tel:"]');
+    expect(offices).toHaveLength(3);
+    expect([...offices].map((office) => office.getAttribute("href"))).toContain(
+      "tel:+919831082929"
+    );
 
     await view.unmount();
   });
@@ -156,8 +163,9 @@ describe("HeaderMobileMenu", () => {
     const actions = view.container.querySelector('nav[aria-label="Sign in"]');
 
     expect(actions.className).toContain("grid-cols-2");
-    expect(actions.querySelector('a[href="/auth/guest"]')).not.toBeNull();
-    expect(actions.querySelector('a[href="/auth/connect"]')).not.toBeNull();
+    expect(actions.querySelector('a[href="/auth/guest"]').textContent).toContain("Guest sign in");
+    expect(actions.querySelector('a[href="/auth/connect"]').textContent).toContain("Staff sign in");
+    expect(view.container.textContent).not.toContain("Citius Connect");
 
     await view.unmount();
   });

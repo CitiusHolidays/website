@@ -1,6 +1,6 @@
 "use client";
 
-import { Compass, Minus, Trash2 } from "lucide-react";
+import { Minus, Trash2 } from "lucide-react";
 import { m, useReducedMotion } from "motion/react";
 import { useRef, useState } from "react";
 import { ControlledDialog, ControlledDialogTitle } from "@/components/ui/application-dialog";
@@ -19,7 +19,7 @@ function HeaderAction({ children, iconRef, label, onClick, reference }) {
   return (
     <button
       aria-label={label}
-      className="inline-flex size-10 items-center justify-center rounded-full text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-950 focus-visible:outline-2 focus-visible:outline-citius-blue focus-visible:outline-offset-2"
+      className="inline-flex size-10 items-center justify-center rounded-full text-public-muted transition-colors duration-150 ease-out fine-hover:hover:bg-public-ink/5 fine-hover:hover:text-public-ink focus-visible:outline-2 focus-visible:outline-public-blue focus-visible:outline-offset-2"
       onClick={onClick}
       ref={reference}
       title={label}
@@ -42,20 +42,10 @@ function ChatbotPanelHeader({
   const closeIconRef = useRef(null);
   const expandIconRef = useRef(null);
   return (
-    <header className="flex flex-shrink-0 items-center justify-between border-slate-200 border-b bg-white px-3 py-3 sm:px-4">
-      <div className="flex min-w-0 items-center gap-3">
-        <span
-          aria-hidden="true"
-          className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-[#0e2238] text-white shadow-sm"
-        >
-          <Compass className="size-5" />
-        </span>
-        <div className="min-w-0">
-          <ControlledDialogTitle className="truncate font-heading font-semibold text-[15px] text-slate-950 tracking-[-0.01em]">
-            Citius Concierge
-          </ControlledDialogTitle>
-        </div>
-      </div>
+    <header className="flex flex-shrink-0 items-center justify-between gap-3 px-3 py-2">
+      <ControlledDialogTitle className="min-w-0 truncate pl-2 font-heading font-semibold text-[15px] text-public-ink tracking-[-0.01em]">
+        Citius Concierge
+      </ControlledDialogTitle>
       <div className="flex shrink-0 items-center gap-0.5">
         {messages.length > 0 ? (
           <HeaderAction label="Clear conversation" onClick={onClear}>
@@ -151,11 +141,11 @@ export function ChatbotWindow({ avoidsMobileBottomBar = false, isOpen, onClose, 
 
   return (
     <ControlledDialog
-      backdropClassName="pointer-events-auto fixed inset-0 bg-slate-950/5 backdrop-blur-[1px] sm:bg-transparent sm:backdrop-blur-none"
+      backdropClassName="pointer-events-auto fixed inset-0 bg-public-night/10 sm:bg-transparent"
       initialFocus={closeButtonRef}
       onOpenChange={handleOpenChange}
       open={isOpen}
-      popupClassName={`safe-area-fixed-panel pointer-events-auto fixed z-50 flex w-[calc(100vw-1rem)] max-w-[440px] origin-bottom-right flex-col overflow-hidden rounded-[28px] border border-slate-200 bg-[#f8f7f4] shadow-[0_28px_90px_rgba(15,23,42,0.22)] transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] data-[starting-style]:opacity-0 data-[starting-style]:[transform:translateY(12px)_scale(0.98)] data-[ending-style]:opacity-0 data-[ending-style]:[transform:translateY(12px)_scale(0.98)] motion-reduce:data-[starting-style]:[transform:none] motion-reduce:data-[ending-style]:[transform:none] ${
+      popupClassName={`safe-area-fixed-panel pointer-events-auto fixed z-50 flex w-[calc(100vw-1rem)] max-w-[440px] origin-bottom-right flex-col overflow-hidden rounded-[28px] bg-public-paper shadow-[0_40px_90px_-30px_color-mix(in_oklch,var(--color-public-night)_55%,transparent),0_0_0_1px_color-mix(in_oklch,var(--color-public-ink)_9%,transparent)] transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] data-[starting-style]:opacity-0 data-[starting-style]:[transform:translateY(12px)_scale(0.98)] data-[ending-style]:opacity-0 data-[ending-style]:[transform:translateY(12px)_scale(0.98)] motion-reduce:data-[starting-style]:[transform:none] motion-reduce:data-[ending-style]:[transform:none] ${
         avoidsMobileBottomBar ? "mobile-bottom-bar-offset" : ""
       } ${chatPanelHeightClass(isMinimized, avoidsMobileBottomBar)}`}
       popupFinalFocus={openerRef}
@@ -196,7 +186,11 @@ export function ChatbotWindow({ avoidsMobileBottomBar = false, isOpen, onClose, 
             className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain"
             ref={messagesContainerRef}
           >
-            <div className={messages.length === 0 ? "p-4 sm:p-5" : "p-4 sm:p-5"}>
+            <div
+              className={
+                messages.length === 0 ? "flex min-h-full flex-col" : "px-4 pt-2 pb-6 sm:px-5"
+              }
+            >
               {messages.length === 0 ? <ChatbotSuggestions onSelectPrompt={setInput} /> : null}
               <ChatbotMessageList
                 errorMessage={errorMessage}

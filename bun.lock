@@ -14,6 +14,7 @@
         "@dnd-kit/sortable": "^10.0.0",
         "@dnd-kit/utilities": "^3.2.2",
         "@openrouter/ai-sdk-provider": "^3.1.0",
+        "@pavlonekrasov/liquid-glass-web": "1.0.1",
         "@portabletext/react": "^8.0.1",
         "@react-email/components": "^1.0.12",
         "@react-email/render": "^2.2.0",
@@ -37,7 +38,6 @@
         "dompurify": "3.4.17",
         "effect": "4.1.2",
         "exceljs": "^4.4.0",
-        "glisse": "1.0.1",
         "lucide-react": "^1.69.0",
         "motion": "14.9.1",
         "motion-plus": "^1.5.1",
@@ -601,6 +601,8 @@
     "@oxlint/binding-win32-x64-msvc": ["@oxlint/binding-win32-x64-msvc@1.91.0", "", { "os": "win32", "cpu": "x64" }, "sha512-DmpK0PthG66Bcz5Y4JqNbzXltzyLQtg3ofYpd25+ejm7kQYUM78VL1uIP/ZFct2781mwUyBX37LatFPCTVp35A=="],
 
     "@oxlint/plugins": ["@oxlint/plugins@1.91.0", "", {}, "sha512-Fh+SOBxMu7/pbSk84WG4BN6npcxxlF4jWNQJ+S4IUNyvSVeQwOVTFQMD/Dx2EqBQ1lVeCADcJ+0rzT1BKQ9cUA=="],
+
+    "@pavlonekrasov/liquid-glass-web": ["@pavlonekrasov/liquid-glass-web@1.0.1", "", { "peerDependencies": { "motion": ">=11.0.0", "react": ">=18.0.0", "react-dom": ">=18.0.0" } }, "sha512-8+j54B/ayk6AMQMivzjb8XNEW252JgAgq+V9iPU+c/HTSqX6MgWmjwAjuJuyM5OoKDC+gwH53mq0dnmABiP4fw=="],
 
     "@playwright/test": ["@playwright/test@1.65.0", "", { "dependencies": { "playwright": "1.65.0" }, "bin": { "playwright": "cli.js" } }, "sha512-iGURLGuKDLakSEl7Pgfv8h7f+XLT+V861Wfhz0zlEl5nyFuKUopdkFBPKqTllTUp06aOwPuH8iuUEb3yp3MpbQ=="],
 
@@ -1443,8 +1445,6 @@
     "get-symbol-description": ["get-symbol-description@1.1.0", "", { "dependencies": { "call-bound": "^1.0.3", "es-errors": "^1.3.0", "get-intrinsic": "^1.2.6" } }, "sha512-w9UMqWwJxHNOvoNzSJ2oPF5wvYcvP7jUvYzhp67yEhTi17ZDBBC1z9pTdGuzjD+EFIqLSYRweZjqfiPzQ06Ebg=="],
 
     "get-tsconfig": ["get-tsconfig@4.14.3", "", { "dependencies": { "resolve-pkg-maps": "^1.0.0" } }, "sha512-++QEw4DIY7WGoukz+/+A/8dGYPT9l9yIadnmSgZ8Rjr3YVSVDipQSO9CdnJo9ePqFqUUqh+wk9uIaoiAwsiPkA=="],
-
-    "glisse": ["glisse@1.0.1", "", { "peerDependencies": { "react": ">=18", "react-dom": ">=18" } }, "sha512-djfrne87v1drsvJch9tjfJUr/jQeziP1Y/skYRyfNHJ8NgVql2f83Hi5EvD/x36OeHi9kTxdMo3RigP/r3CzPA=="],
 
     "glob": ["glob@7.2.3", "", { "dependencies": { "fs.realpath": "^1.0.0", "inflight": "^1.0.4", "inherits": "2", "minimatch": "^3.1.1", "once": "^1.3.0", "path-is-absolute": "^1.0.0" } }, "sha512-nFR0zLpU2YCaRxwoCJvL6UvCH2JFyFVIvwTLsIf21AuHlMskA1hhTdk+LlYJtOlYt9v6dvszD2BGRqBL+iQK9Q=="],
 

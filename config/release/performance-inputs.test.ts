@@ -93,7 +93,7 @@ describe("Performance dependency inputs", () => {
       "src/app/globals.css",
       "src/app/(public)/sacred-bharat/001/page.js",
       "src/app/(public)/sacred-bharat/page.js",
-      "src/components/pages/HeroVideo.js",
+      "src/components/home/WindowStage.js",
     ]) {
       expect(publicRuntime).toContain(path);
     }
