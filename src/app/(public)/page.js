@@ -1,17 +1,11 @@
-import HomeHeroClient from "@/components/pages/HomeHeroClient";
-import HomeMainClient from "@/components/pages/HomeMainClient";
+import Home from "@/components/home/Home";
 
 export const generateMetadata = () => ({
   description:
-    "MICE, corporate, and leisure travel planned by Citius Holidays. Offices in Mumbai, Kolkata, and Bangalore.",
+    "Holidays, corporate travel, conferences, incentive trips and pilgrimages, planned by Citius Holidays in Mumbai, Kolkata and Bangalore.",
   title: "Citius | We Inspire to Travel",
 });
 
 export default function HomePage() {
-  return (
-    <>
-      <HomeHeroClient />
-      <HomeMainClient />
-    </>
-  );
+  return <Home />;
 }

@@ -15,6 +15,11 @@ const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || "";
 
 const CONCIERGE_HANDOFF_EASE = [0.22, 1, 0.36, 1];
 
+// The Concierge panel restyles the shared handoff fields from its container, so the Sacred Bharat
+// surface keeps its own field treatment.
+const CONCIERGE_FIELD_CLASSES =
+  "[&_form]:px-2 [&_form]:pb-3 [&_label]:text-public-ink [&_input:not([type=checkbox])]:rounded-xl [&_input:not([type=checkbox])]:border-0 [&_input:not([type=checkbox])]:bg-public-surface [&_input:not([type=checkbox])]:shadow-[0_0_0_1px_color-mix(in_oklch,var(--color-public-ink)_12%,transparent)] [&_input:not([type=checkbox])]:focus-visible:shadow-[0_0_0_2px_color-mix(in_oklch,var(--color-public-blue)_55%,transparent)] [&_input:not([type=checkbox])]:focus-visible:outline-none [&_input[type=checkbox]]:accent-public-blue";
+
 export const CONCIERGE_HANDOFF_LAYOUT_SPRING = {
   damping: 33.161_255_787_892_26,
   stiffness: 304.617_419_786_708_64,
@@ -423,7 +428,11 @@ function InboundHandoffForm({
       ) : null}
       <HandoffFormStatus status={status} />
       <button
-        className="min-h-11 w-full rounded-xl bg-citius-blue px-4 font-medium text-sm text-white disabled:opacity-60"
+        className={
+          isSacredBharat
+            ? "min-h-11 w-full rounded-xl bg-citius-blue px-4 font-medium text-sm text-white disabled:opacity-60"
+            : "min-h-11 w-full rounded-full bg-public-blue px-4 font-semibold text-sm text-white transition-colors duration-150 ease-out fine-hover:hover:bg-public-night focus-visible:outline-2 focus-visible:outline-public-blue focus-visible:outline-offset-2 disabled:opacity-60"
+        }
         disabled={status.state === "sending"}
         type="submit"
       >
@@ -551,36 +560,57 @@ function InboundContactHandoff({ sacredBharatContext, source, successMessage, tr
 
   return (
     <m.div
-      className={`${
+      className={
         isSacredBharat
-          ? "rounded-2xl border border-brand-light bg-white p-4 shadow-sm"
-          : "border-brand-border/50 border-t bg-white px-4 py-3"
-      } ${
-        isSacredBharat
-          ? "shrink-0"
-          : "max-h-[55dvh] min-h-0 shrink overflow-y-auto overscroll-contain"
-      }`}
+          ? "shrink-0 rounded-2xl border border-brand-light bg-white p-4 shadow-sm"
+          : `${CONCIERGE_FIELD_CLASSES} max-h-[55dvh] min-h-0 shrink overflow-y-auto overscroll-contain px-3 pt-1 pb-0.5 sm:px-4`
+      }
       layout={shouldReduceMotion ? false : "position"}
       transition={CONCIERGE_HANDOFF_LAYOUT_SPRING}
     >
-      <button
-        aria-controls={formRegionId}
-        aria-expanded={expanded}
-        className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-brand-border px-3 text-left font-medium text-citius-blue text-sm hover:bg-slate-50"
-        onClick={toggleExpanded}
-        type="button"
-        {...triggerIconMotion}
-      >
-        <span className="inline-flex items-center gap-2">
-          <PhoneCallIcon aria-hidden="true" ref={phoneIconRef} size={16} /> {triggerLabel}
-        </span>
-        <ChevronDownIcon
-          aria-hidden="true"
-          className={`transition-transform duration-150 ${expanded ? "rotate-180" : ""}`}
-          ref={chevronIconRef}
-          size={16}
-        />
-      </button>
+      {isSacredBharat ? (
+        <button
+          aria-controls={formRegionId}
+          aria-expanded={expanded}
+          className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-brand-border px-3 text-left font-medium text-citius-blue text-sm hover:bg-slate-50"
+          onClick={toggleExpanded}
+          type="button"
+          {...triggerIconMotion}
+        >
+          <span className="inline-flex items-center gap-2">
+            <PhoneCallIcon aria-hidden="true" ref={phoneIconRef} size={16} /> {triggerLabel}
+          </span>
+          <ChevronDownIcon
+            aria-hidden="true"
+            className={`transition-transform duration-150 ${expanded ? "rotate-180" : ""}`}
+            ref={chevronIconRef}
+            size={16}
+          />
+        </button>
+      ) : (
+        <button
+          aria-controls={formRegionId}
+          aria-expanded={expanded}
+          className="inline-flex min-h-9 items-center gap-2 rounded-full px-2.5 font-medium text-public-muted text-xs transition-colors duration-150 ease-out fine-hover:hover:bg-public-ink/5 fine-hover:hover:text-public-ink focus-visible:outline-2 focus-visible:outline-public-blue focus-visible:outline-offset-2 aria-expanded:text-public-ink"
+          onClick={toggleExpanded}
+          type="button"
+          {...triggerIconMotion}
+        >
+          <PhoneCallIcon
+            aria-hidden="true"
+            className="text-public-muted"
+            ref={phoneIconRef}
+            size={14}
+          />
+          {triggerLabel}
+          <ChevronDownIcon
+            aria-hidden="true"
+            className={`text-public-muted transition-transform duration-150 ${expanded ? "rotate-180" : ""}`}
+            ref={chevronIconRef}
+            size={14}
+          />
+        </button>
+      )}
       <AnimatePresence initial={false}>
         {expanded ? (
           <HandoffFormPresence key="contact-form" motion={disclosureMotion}>

@@ -56,8 +56,8 @@ const PUBLIC_RUNTIME_PERFORMANCE_ROOTS = [
   "src/app/(public)/pilgrimage/page.js",
   "src/app/(public)/sacred-bharat/001/page.js",
   "src/app/(public)/sacred-bharat/page.js",
-  "src/components/pages/HeroVideo.js",
-  "src/components/pages/HomeHeroClient.js",
+  "src/components/home/Home.js",
+  "src/components/home/WindowStage.js",
   "src/lib/publicMediaPolicy.ts",
 ] as const;
 

@@ -102,7 +102,7 @@ inventory was seen locally on `/`, `/about`, `/services`, `/contact` and `/polic
 
 | Route | Purpose and data | States | Links out | Evidence |
 | --- | --- | --- | --- | --- |
-| `/` | Home; static data (`src/data/publicServices`, `publicCompanyFacts`, `trendingDestinations`) | Lazy sections show skeletons (`HomeMainClient.js:48-59`); no error state | `/contact`, `/services` | Seen locally |
+| `/` | Home (`src/components/home/Home.js`): window-seat hero film, destination board, services, trails band, proof and clients; static data (`homeDestinations.js`, `publicCompanyFacts`) | Hero shows a local poster until the film may play (`WindowStage.js`); no error state | `/contact`, `/services`, `/pilgrimage`, destination guides | Seen locally |
 | `/about` | Company story; static | Static | Ends with the standard "Planning a trip or event?" call to action → `/contact` (`src/components/ui/PublicPlanningCta.js`) | Seen locally |
 | `/services` | Blue hero (`ServicesHero.js`), then one row per service from `publicServices.ts`; static | Static | Rows with their own page link to it; the page ends with the standard planning call to action → `/contact` | Seen locally |
 | `/mice` | MICE pitch; Sanity images with static fallback (`mice/page.client.js:92`) | Fallback images when Sanity is empty; a Sanity failure is unhandled | `/contact?intent=mice-proposal`, `/gallery` | Code-verified only (500 locally, no Sanity) |

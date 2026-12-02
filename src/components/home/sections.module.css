@@ -1,0 +1,605 @@
+/*
+ * Home sections below the window. Interactions here are CSS only, so the lower page ships no
+ * JavaScript of its own: the service photo follows the hovered or focused row, and the place guide
+ * switches regions and places with native radio groups.
+ */
+
+/*
+ * Services: each row is a native radio. The photo beside the list shows the checked row, and on a
+ * mouse the hovered row's photo fades in over it.
+ */
+.photo {
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 320ms cubic-bezier(0.23, 1, 0.32, 1),
+    visibility 0s linear 320ms;
+}
+
+.services:has(li:nth-child(1) input:checked) .photo:nth-child(1),
+.services:has(li:nth-child(2) input:checked) .photo:nth-child(2),
+.services:has(li:nth-child(3) input:checked) .photo:nth-child(3),
+.services:has(li:nth-child(4) input:checked) .photo:nth-child(4) {
+  visibility: visible;
+  opacity: 1;
+  transition-delay: 0s;
+}
+
+.serviceRow {
+  padding-inline: 1rem;
+  margin-inline: -1rem;
+  border-radius: 1rem;
+  transition:
+    background-color 220ms ease-out,
+    box-shadow 220ms ease-out;
+}
+
+.serviceRow:has(input:checked) {
+  background-color: var(--color-public-surface);
+  box-shadow:
+    0 0 0 1px color-mix(in oklch, var(--color-public-ink) 7%, transparent),
+    0 18px 40px -28px
+    color-mix(in oklch, var(--color-public-night) 45%, transparent);
+}
+
+.serviceRow:has(input:focus-visible) {
+  outline: 2px solid var(--color-public-orange);
+  outline-offset: 2px;
+}
+
+/* Below the sticky photo's breakpoint, the checked row opens to show its photo inline. */
+.rowPhoto {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 360ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.serviceRow:has(input:checked) .rowPhoto {
+  grid-template-rows: 1fr;
+}
+
+@media (min-width: 64rem) {
+  .rowPhoto {
+    display: none;
+  }
+}
+
+.serviceIcon {
+  box-shadow: inset 0 0 0 1px
+    color-mix(in oklch, var(--color-public-ink) 8%, transparent);
+  transition:
+    background-color 220ms ease-out,
+    color 220ms ease-out;
+}
+
+.serviceRow:has(input:checked) .serviceIcon {
+  color: white;
+  background-color: var(--color-public-blue);
+  box-shadow: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .services:has(li:nth-child(1):hover input) .photo:nth-child(1),
+  .services:has(li:nth-child(2):hover input) .photo:nth-child(2),
+  .services:has(li:nth-child(3):hover input) .photo:nth-child(3),
+  .services:has(li:nth-child(4):hover input) .photo:nth-child(4) {
+    z-index: 1;
+    visibility: visible;
+    opacity: 1;
+    transition-delay: 0s;
+  }
+
+  .serviceRow:hover:not(:has(input:checked)) {
+    background-color: color-mix(
+      in oklch,
+      var(--color-public-surface) 60%,
+      transparent
+    );
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .photo,
+  .serviceRow,
+  .serviceIcon,
+  .rowPhoto {
+    transition: none;
+  }
+}
+
+/* Destination board: a native radio group picks the list. */
+.board [data-region="india"] {
+  display: none;
+}
+
+.board:has(input[value="india"]:checked) [data-region="india"] {
+  display: grid;
+}
+
+.board:has(input[value="india"]:checked) [data-region="abroad"] {
+  display: none;
+}
+
+/*
+ * Place guide: every place sits in the stage, and the radio checked in the picker decides which
+ * one shows. Hidden places are visibility: hidden, so their links leave the tab order.
+ */
+.feature {
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 420ms cubic-bezier(0.23, 1, 0.32, 1),
+    visibility 0s linear 420ms;
+}
+
+.featureImage {
+  transform: scale(1.04);
+  transition: transform 900ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+[data-region]:has(.pick:nth-of-type(1) input:checked) .feature:nth-of-type(1),
+[data-region]:has(.pick:nth-of-type(2) input:checked) .feature:nth-of-type(2),
+[data-region]:has(.pick:nth-of-type(3) input:checked) .feature:nth-of-type(3),
+[data-region]:has(.pick:nth-of-type(4) input:checked) .feature:nth-of-type(4),
+[data-region]:has(.pick:nth-of-type(5) input:checked) .feature:nth-of-type(5),
+[data-region]:has(.pick:nth-of-type(6) input:checked) .feature:nth-of-type(6) {
+  visibility: visible;
+  opacity: 1;
+  transition:
+    opacity 420ms cubic-bezier(0.23, 1, 0.32, 1),
+    visibility 0s;
+}
+
+[data-region]:has(.pick:nth-of-type(1) input:checked)
+  .feature:nth-of-type(1)
+  .featureImage,
+[data-region]:has(.pick:nth-of-type(2) input:checked)
+  .feature:nth-of-type(2)
+  .featureImage,
+[data-region]:has(.pick:nth-of-type(3) input:checked)
+  .feature:nth-of-type(3)
+  .featureImage,
+[data-region]:has(.pick:nth-of-type(4) input:checked)
+  .feature:nth-of-type(4)
+  .featureImage,
+[data-region]:has(.pick:nth-of-type(5) input:checked)
+  .feature:nth-of-type(5)
+  .featureImage,
+[data-region]:has(.pick:nth-of-type(6) input:checked)
+  .feature:nth-of-type(6)
+  .featureImage {
+  transform: scale(1);
+}
+
+.pick {
+  transition:
+    background-color 200ms ease-out,
+    box-shadow 200ms ease-out;
+}
+
+.pick:has(input:checked) {
+  color: white;
+  background-color: var(--color-public-night);
+  box-shadow: inset 0 0 0 2px var(--color-public-orange);
+}
+
+.pick:has(input:focus-visible) {
+  outline: 2px solid var(--color-public-orange-ink);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pick:not(:has(input:checked)):hover {
+    background-color: color-mix(
+      in oklch,
+      var(--color-public-ink) 6%,
+      transparent
+    );
+  }
+}
+
+@media (min-width: 64rem) {
+  .pick:has(input:checked) {
+    background-color: rgb(255 255 255 / 0.14);
+  }
+
+  .pick:has(input:focus-visible) {
+    outline-color: var(--color-public-orange);
+  }
+}
+
+@media (min-width: 64rem) and (hover: hover) and (pointer: fine) {
+  .pick:not(:has(input:checked)):hover {
+    background-color: rgb(255 255 255 / 0.08);
+  }
+}
+
+/* Phone picker: places ease up to full size as they scroll into the rail (scroll-driven, CSS only). */
+@supports (animation-timeline: view()) {
+  @media (max-width: 63.99rem) and (prefers-reduced-motion: no-preference) {
+    .pick {
+      animation: pickArrive linear both;
+      animation-timeline: view(inline);
+      animation-range: entry 0% entry 100%;
+    }
+  }
+}
+
+@keyframes pickArrive {
+  from {
+    opacity: 0.4;
+    transform: scale(0.92);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .feature,
+  .featureImage,
+  .pick {
+    transition: none;
+  }
+
+  .featureImage {
+    transform: none;
+  }
+}
+
+.segment {
+  transition:
+    background-color 200ms ease-out,
+    color 200ms ease-out;
+}
+
+input:checked + .segment {
+  color: var(--color-public-surface);
+  background-color: var(--color-public-night);
+}
+
+input:focus-visible + .segment {
+  outline: 2px solid var(--color-public-orange-ink);
+  outline-offset: 2px;
+}
+
+/* Boarding pass: paper-coloured notches at both ends of the tear line. */
+.pass {
+  --notch: 1.1rem;
+}
+
+.notch {
+  position: absolute;
+  width: calc(var(--notch) * 2);
+  height: calc(var(--notch) * 2);
+  background-color: var(--color-public-paper);
+  border-radius: 999px;
+}
+
+/* The notches sit on the stub's leading edge: its top edge when stacked, its left edge side by side. */
+.notchStart {
+  top: calc(var(--notch) * -1);
+  left: calc(var(--notch) * -1);
+}
+
+.notchEnd {
+  top: calc(var(--notch) * -1);
+  right: calc(var(--notch) * -1);
+}
+
+@media (min-width: 1024px) {
+  .notchEnd {
+    top: auto;
+    right: auto;
+    bottom: calc(var(--notch) * -1);
+    left: calc(var(--notch) * -1);
+  }
+}
+
+/* Award stamps sit at slight, fixed angles, as if pressed by hand. */
+/* Proof band: an open passport spread with the four awards stamped across it. */
+.passport {
+  position: relative;
+  padding: clamp(1.5rem, 4vw, 3rem) clamp(1rem, 3vw, 2.5rem);
+  rotate: -2deg;
+}
+
+.pages {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  overflow: hidden;
+  border-radius: 1.1rem;
+  box-shadow:
+    0 40px 80px -30px rgb(0 0 0 / 0.65),
+    0 0 0 1px color-mix(in oklch, var(--color-public-ink) 12%, transparent);
+}
+
+.page {
+  position: relative;
+  background-color: var(--color-public-paper);
+}
+
+.page:first-child {
+  background-image: linear-gradient(
+    to right,
+    transparent 70%,
+    color-mix(in oklch, var(--color-public-ink) 9%, transparent)
+  );
+}
+
+.page:nth-child(2) {
+  background-image: linear-gradient(
+    to left,
+    transparent 70%,
+    color-mix(in oklch, var(--color-public-ink) 11%, transparent)
+  );
+}
+
+.spine {
+  position: absolute;
+  inset-block: 0;
+  left: 50%;
+  width: 2px;
+  background: color-mix(in oklch, var(--color-public-ink) 22%, transparent);
+  translate: -50% 0;
+}
+
+.guilloche {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  stroke: color-mix(in oklch, var(--color-public-blue) 16%, transparent);
+}
+
+.stamps {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: clamp(1rem, 3vw, 2.25rem) clamp(1.25rem, 5vw, 4rem);
+  align-items: center;
+  justify-items: center;
+}
+
+.stamp {
+  --ink: var(--color-public-blue);
+  position: relative;
+  display: grid;
+  gap: 0.4rem;
+  place-content: center;
+  width: 100%;
+  max-width: 13rem;
+  padding: 1rem;
+  color: var(--ink);
+  text-align: center;
+  text-wrap: balance;
+}
+
+.stampTitle {
+  font-family: var(--font-heading);
+  font-size: clamp(0.78rem, 1.5vw, 0.95rem);
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+.stampYears {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.5rem;
+  justify-content: center;
+  font-size: clamp(0.72rem, 1.3vw, 0.82rem);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Double ring. */
+.ring {
+  aspect-ratio: 1;
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 0 4px var(--color-public-paper),
+    inset 0 0 0 5.5px var(--ink);
+  rotate: -8deg;
+}
+
+/* Serrated frame. */
+.frame {
+  --ink: var(--color-public-orange-ink);
+  aspect-ratio: 5 / 4;
+  border: 2.5px dashed var(--ink);
+  border-radius: 0.4rem;
+  box-shadow:
+    inset 0 0 0 5px var(--color-public-paper),
+    inset 0 0 0 6.5px var(--ink);
+  rotate: 5deg;
+}
+
+/* Oval. */
+.oval {
+  --ink: color-mix(
+    in oklch,
+    var(--color-public-green) 45%,
+    var(--color-public-night)
+  );
+  aspect-ratio: 7 / 5;
+  padding-inline: 1.4rem;
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+  rotate: 4deg;
+}
+
+/* Octagon, drawn by an SVG so the corners stay crisp. */
+.octagon {
+  --ink: var(--color-public-night);
+  aspect-ratio: 1;
+  padding: 1.5rem;
+  rotate: -5deg;
+}
+
+.octagonLine {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  stroke: var(--ink);
+}
+
+@media (min-width: 1024px) {
+  /* The ring and frame lean over the spine like a real stamp hitting both pages. */
+  .ring {
+    translate: 18% 6%;
+  }
+
+  .frame {
+    translate: -14% -4%;
+  }
+
+  .oval {
+    translate: 10% -6%;
+  }
+}
+
+/*
+ * Boarding pass arrivals: both planes sit at the end of their dotted routes. Where scroll-driven
+ * animation runs and motion is welcome, they fly the routes as the pass scrolls into view. The
+ * keyframes sample each SVG curve in container units, so position and heading match the drawn
+ * route at any width. Generated from the two path definitions in BoardingPass.js.
+ */
+.arrivals {
+  container-type: size;
+  view-timeline: --home-arrive block;
+}
+
+.flight {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+}
+
+.flightOrange {
+  rotate: atan2(96.12cqh, 36.01cqw);
+  translate: 44cqw 92cqh;
+}
+
+.flightGreen {
+  rotate: atan2(108.08cqh, -30.02cqw);
+  translate: 58cqw 92cqh;
+}
+
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .flight {
+      animation: linear both;
+      animation-timeline: --home-arrive;
+      animation-range: entry 10% contain 55%;
+    }
+
+    .flightOrange {
+      animation-name: arrive-orange;
+    }
+
+    .flightGreen {
+      animation-name: arrive-green;
+    }
+  }
+}
+
+@keyframes arrive-orange {
+  0% {
+    translate: -2cqw 6cqh;
+    rotate: atan2(6cqh, 60cqw);
+    opacity: 0;
+  }
+  10% {
+    translate: 8.78cqw 12.07cqh;
+    rotate: atan2(55.42cqh, 53.59cqw);
+    opacity: 1;
+  }
+  20% {
+    translate: 17.45cqw 24.33cqh;
+    rotate: atan2(86.78cqh, 48.6cqw);
+  }
+  30% {
+    translate: 24.45cqw 38.79cqh;
+    rotate: atan2(104.38cqh, 44.76cqw);
+  }
+  40% {
+    translate: 30.08cqw 52.93cqh;
+    rotate: atan2(111.98cqh, 41.88cqw);
+  }
+  50% {
+    translate: 34.56cqw 65.34cqh;
+    rotate: atan2(112.88cqh, 39.75cqw);
+  }
+  60% {
+    translate: 38.07cqw 75.39cqh;
+    rotate: atan2(109.82cqh, 38.23cqw);
+  }
+  70% {
+    translate: 40.71cqw 82.93cqh;
+    rotate: atan2(105.1cqh, 37.18cqw);
+  }
+  80% {
+    translate: 42.55cqw 88.07cqh;
+    rotate: atan2(100.46cqh, 36.5cqw);
+  }
+  90% {
+    translate: 43.64cqw 91.03cqh;
+    rotate: atan2(97.18cqh, 36.12cqw);
+  }
+  100% {
+    translate: 44cqw 92cqh;
+    rotate: atan2(96.12cqh, 36.01cqw);
+  }
+}
+
+@keyframes arrive-green {
+  0% {
+    translate: 102cqw 2cqh;
+    rotate: atan2(12cqh, -60cqw);
+    opacity: 0;
+  }
+  10% {
+    translate: 91.24cqw 8.85cqh;
+    rotate: atan2(57.94cqh, -53.38cqw);
+    opacity: 1;
+  }
+  20% {
+    translate: 82.64cqw 21.41cqh;
+    rotate: atan2(88.03cqh, -47.82cqw);
+  }
+  30% {
+    translate: 75.82cqw 36.05cqh;
+    rotate: atan2(105.94cqh, -43.2cqw);
+  }
+  40% {
+    translate: 70.45cqw 50.48cqh;
+    rotate: atan2(114.91cqh, -39.42cqw);
+  }
+  50% {
+    translate: 66.28cqw 63.31cqh;
+    rotate: atan2(117.75cqh, -36.37cqw);
+  }
+  60% {
+    translate: 63.12cqw 73.89cqh;
+    rotate: atan2(116.83cqh, -33.99cqw);
+  }
+  70% {
+    translate: 60.8cqw 81.98cqh;
+    rotate: atan2(114.1cqh, -32.21cqw);
+  }
+  80% {
+    translate: 59.22cqw 87.62cqh;
+    rotate: atan2(111.07cqh, -30.97cqw);
+  }
+  90% {
+    translate: 58.3cqw 90.92cqh;
+    rotate: atan2(108.82cqh, -30.24cqw);
+  }
+  100% {
+    translate: 58cqw 92cqh;
+    rotate: atan2(108.08cqh, -30.02cqw);
+  }
+}

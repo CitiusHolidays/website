@@ -194,7 +194,7 @@ describe("Mounted AI clients", () => {
     );
     expect(
       [...container.querySelectorAll("button")].some(
-        (button) => button.textContent === "Regenerate response"
+        (button) => button.getAttribute("aria-label") === "Regenerate response"
       )
     ).toBe(true);
 

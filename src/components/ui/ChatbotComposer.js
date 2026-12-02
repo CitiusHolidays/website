@@ -27,9 +27,9 @@ export function ChatbotComposer({
   };
 
   return (
-    <div className="flex-shrink-0 border-slate-200 border-t bg-[#f8f7f4] px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-4 sm:pt-4">
+    <div className="flex-shrink-0 px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-4">
       <form
-        className="rounded-[20px] border border-slate-300 bg-white p-2 shadow-[0_8px_30px_rgba(15,23,42,0.08)] transition-[border-color,box-shadow] focus-within:border-citius-blue focus-within:shadow-[0_8px_30px_rgba(32,91,141,0.12)]"
+        className="rounded-[22px] bg-public-surface p-2 shadow-[0_0_0_1px_color-mix(in_oklch,var(--color-public-ink)_11%,transparent),0_12px_30px_-18px_color-mix(in_oklch,var(--color-public-night)_40%,transparent)] transition-shadow duration-200 ease-out focus-within:shadow-[0_0_0_2px_color-mix(in_oklch,var(--color-public-blue)_55%,transparent),0_12px_30px_-18px_color-mix(in_oklch,var(--color-public-night)_40%,transparent)] motion-reduce:transition-none"
         onSubmit={onSubmit}
       >
         <label className="sr-only" htmlFor="citius-concierge-message">
@@ -37,24 +37,21 @@ export function ChatbotComposer({
         </label>
         <textarea
           aria-label="Chat message"
-          className="block min-h-11 w-full resize-none overflow-y-auto bg-transparent px-2 py-2 text-[16px] text-slate-900 leading-6 placeholder:text-slate-400 focus:outline-none sm:text-[15px]"
+          className="block min-h-11 w-full resize-none overflow-y-auto bg-transparent px-2.5 py-2 text-[16px] text-public-ink leading-6 placeholder:text-public-muted/80 focus:outline-none sm:text-[15px]"
           disabled={isLoading}
           id="citius-concierge-message"
           onChange={onInputChange}
           onKeyDown={handleKeyDown}
-          placeholder="Tell us what you are imagining…"
+          placeholder="Ask anything about your trip…"
           rows={inputRows}
           style={{ maxHeight: inputRows > 1 ? `${inputRows * 24 + 20}px` : "44px" }}
           value={input}
         />
-        <div className="flex items-center justify-between gap-3 border-slate-100 border-t px-1 pt-2">
-          <p className="hidden text-[11px] text-slate-400 sm:block">
-            Enter to send · Shift + Enter for a new line
-          </p>
-          <p className="text-[11px] text-slate-400 sm:hidden">Keep personal documents private</p>
+        <div className="flex items-center justify-between gap-3 pl-2.5">
+          <p className="text-[11px] text-public-muted">No passport or payment details, please</p>
           {isLoading ? (
             <button
-              className="inline-flex min-h-11 items-center gap-2 rounded-full bg-slate-900 px-4 font-medium text-sm text-white transition-colors hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-citius-blue focus-visible:outline-offset-2"
+              className="inline-flex min-h-10 items-center gap-2 rounded-full bg-public-night px-4 font-medium text-sm text-white transition-colors duration-150 ease-out fine-hover:hover:bg-public-blue focus-visible:outline-2 focus-visible:outline-public-blue focus-visible:outline-offset-2"
               onClick={onCancel}
               type="button"
             >
@@ -63,12 +60,12 @@ export function ChatbotComposer({
             </button>
           ) : (
             <button
-              className="inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-[#0e2238] text-white shadow-sm transition-[background-color,transform] hover:bg-citius-blue focus-visible:outline-2 focus-visible:outline-citius-blue focus-visible:outline-offset-2 active:scale-[0.97] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:active:scale-100"
+              className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-public-blue text-white transition-[background-color,transform] duration-150 ease-out fine-hover:hover:bg-public-night focus-visible:outline-2 focus-visible:outline-public-blue focus-visible:outline-offset-2 active:scale-[0.96] disabled:cursor-not-allowed disabled:bg-public-ink/8 disabled:text-public-muted/70 disabled:active:scale-100 motion-reduce:active:scale-100"
               disabled={!input.trim()}
               type="submit"
               {...sendIconTrigger}
             >
-              <SendIcon aria-hidden="true" ref={sendIconRef} size={20} />
+              <SendIcon aria-hidden="true" ref={sendIconRef} size={18} />
               <span className="sr-only">Send message</span>
             </button>
           )}
