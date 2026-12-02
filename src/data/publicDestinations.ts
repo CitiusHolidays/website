@@ -1,4 +1,4 @@
-export const PUBLIC_DESTINATIONS_VERSION = "2026-08-12";
+export const PUBLIC_DESTINATIONS_VERSION = "2026-12-02";
 
 export type PublicDestinationRegion = "domestic" | "international";
 
@@ -6,55 +6,46 @@ export interface PublicDestination {
   description: string;
   id: string;
   name: string;
-  percentage: number;
-  rank: number;
   region: PublicDestinationRegion;
 }
 
+// The destinations the public site features. The home page and Citius Concierge both read this
+// list, so the places a visitor sees and the places the Concierge can describe stay the same.
+// Descriptions are editorial fit, not live inventory or a guaranteed programme.
 const PUBLIC_INTERNATIONAL_DESTINATIONS = [
   {
     description:
-      "Japan pairs bullet-train connectivity with convention venues in Tokyo, Osaka, and Kyoto. Hybrid-ready halls, temple gardens, kaiseki dining, and seasonal festivals suit high-profile conferences and executive retreats.",
+      "A skyline built for big events, desert dunes an hour away, and a short flight from most Indian cities. Large convention venues, beach resorts and evening dhow cruises suit conferences, incentive trips and family holidays alike.",
+    id: "dubai",
+    name: "Dubai",
+    region: "international",
+  },
+  {
+    description:
+      "A compact city where convention centres, gardens, food streets and theme parks sit minutes apart. Easy for first-time travellers and large groups, with plenty for families once the meetings end.",
+    id: "singapore",
+    name: "Singapore",
+    region: "international",
+  },
+  {
+    description:
+      "Terraced rice fields, cliffside temples and beach villas across the island. Bali suits relaxed incentive trips, wellness retreats and honeymoons, with resorts that can host a gala dinner on the sand.",
+    id: "bali",
+    name: "Bali",
+    region: "international",
+  },
+  {
+    description:
+      "Lakes, alpine villages and mountain railways that are part of the trip, not just the transfer. A favourite for summer holidays and premium incentive groups, with Zurich, Lucerne and Interlaken as easy bases.",
+    id: "switzerland",
+    name: "Switzerland",
+    region: "international",
+  },
+  {
+    description:
+      "Bullet trains link Tokyo, Kyoto and Osaka, so one trip can take in neon cities, old temples and autumn gardens. Punctual trains and attentive service make it a strong pick for executive retreats.",
     id: "japan",
     name: "Japan",
-    percentage: 100,
-    rank: 1,
-    region: "international",
-  },
-  {
-    description:
-      "Phu Quoc’s island resorts and Da Nang’s beachfront hotels deliver strong MICE capacity with direct flights and growing luxury inventory. Expect incentive-friendly beaches, golf, and vibrant dining—ideal for teams that want tropical energy with improving event infrastructure.",
-    id: "vietnam",
-    name: "Vietnam (Phu Quoc & Da Nang)",
-    percentage: 95,
-    rank: 2,
-    region: "international",
-  },
-  {
-    description:
-      "Sri Lanka blends Colombo's convention hotels with tea-country escapes and coastal incentives. Favourable seasonality, warm hospitality, and diverse backdrops — from heritage sites to wildlife — work well for conferences with pre- and post-event extensions.",
-    id: "sri-lanka",
-    name: "Sri Lanka",
-    percentage: 90,
-    rank: 3,
-    region: "international",
-  },
-  {
-    description:
-      "Phuket remains a proven incentives hub: integrated resorts, large ballrooms, and island-hopping add-ons. It works well for sales kick-offs and reward trips where beach time, wellness, and nightlife are part of the programme design.",
-    id: "phuket",
-    name: "Phuket",
-    percentage: 85,
-    rank: 4,
-    region: "international",
-  },
-  {
-    description:
-      "KL pairs the Petronas-era skyline with efficient international access and strong-value five-star inventory. Convention-adjacent hotels, multicultural dining, and easy side trips to highlands or cultural districts keep programmes flexible for diverse delegate profiles.",
-    id: "kuala-lumpur",
-    name: "Kuala Lumpur",
-    percentage: 80,
-    rank: 5,
     region: "international",
   },
 ] as const satisfies readonly PublicDestination[];
@@ -62,47 +53,37 @@ const PUBLIC_INTERNATIONAL_DESTINATIONS = [
 const PUBLIC_DOMESTIC_DESTINATIONS = [
   {
     description:
-      "A beachside MICE favourite where upscale resorts pair large conference facilities with work–leisure add-ons — waterfront ballrooms, water sports, yoga by the sea, and evening entertainment.",
+      "Lake palaces, heritage hotels and sunset boat rides on Lake Pichola. Udaipur suits destination weddings, leadership offsites and anyone who wants Rajasthan at a gentler pace.",
+    id: "udaipur",
+    name: "Udaipur",
+    region: "domestic",
+  },
+  {
+    description:
+      "Houseboats on the backwaters, tea estates in Munnar and quiet beaches at Kovalam and Varkala. A slower trip that suits families, wellness breaks and small incentive groups.",
+    id: "kerala",
+    name: "Kerala",
+    region: "domestic",
+  },
+  {
+    description:
+      "Beach resorts with conference halls, water sports by day and live music at night. Goa is a natural fit for beach offsites and long family weekends.",
     id: "goa",
     name: "Goa",
-    percentage: 100,
-    rank: 1,
     region: "domestic",
   },
   {
     description:
-      "Mussoorie offers cool-climate offsites above the Doon Valley—heritage hotels, ridge-line views, and nature walks that suit leadership retreats and compact strategy meets without the heat of the plains.",
-    id: "mussoorie",
-    name: "Mussoorie",
-    percentage: 95,
-    rank: 2,
+      "High passes, monasteries and the deep blue of Pangong Lake. Best from May to September, Ladakh suits adventurous groups and road trips, with a day or two set aside to acclimatise.",
+    id: "ladakh",
+    name: "Ladakh",
     region: "domestic",
   },
   {
     description:
-      "India’s tech capital delivers scale: large convention hotels, startup energy, and reliable connectivity for product launches, hack weeks, and enterprise summits—with strong F&B and after-hours culture for delegate networking.",
-    id: "bangalore",
-    name: "Bangalore",
-    percentage: 90,
-    rank: 3,
-    region: "domestic",
-  },
-  {
-    description:
-      "Kashmir suits premium small groups with lakeside stays, houseboat experiences, and alpine scenery — strong for incentive trips where the setting carries the programme.",
-    id: "kashmir",
-    name: "Kashmir",
-    percentage: 85,
-    rank: 4,
-    region: "domestic",
-  },
-  {
-    description:
-      "Shillong’s rolling hills and mild weather suit creative offsites and cultural immersion across the Northeast—think music, local crafts, and outdoor team moments with a distinctly different Indian landscape.",
-    id: "shillong",
-    name: "Shillong",
-    percentage: 80,
-    rank: 5,
+      "White sand at Radhanagar, clear water for snorkelling and diving, and island-hopping by ferry from Port Blair. A good choice for honeymoons, family holidays and small reward trips.",
+    id: "andaman",
+    name: "Andaman Islands",
     region: "domestic",
   },
 ] as const satisfies readonly PublicDestination[];

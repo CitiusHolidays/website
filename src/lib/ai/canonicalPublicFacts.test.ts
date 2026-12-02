@@ -42,7 +42,7 @@ describe("Canonical public facts adapter", () => {
 
   test("Uses the same contact and destination records as public UI surfaces", () => {
     const contacts = getCanonicalContactOptions("Bengaluru");
-    const destinations = searchCanonicalOfferings("Vietnam", "international");
+    const destinations = searchCanonicalOfferings("Bali", "international");
 
     expect(contacts.offices).toEqual([
       {
@@ -54,7 +54,7 @@ describe("Canonical public facts adapter", () => {
     ]);
     expect(contacts.source.id).toBe("src/data/publicContacts.ts");
     expect(destinations.destinations).toContainEqual(
-      expect.objectContaining({ name: "Vietnam (Phu Quoc & Da Nang)", region: "international" })
+      expect.objectContaining({ name: "Bali", region: "international" })
     );
     expect(destinations.sources.map((source) => source.id)).toContain(
       "src/data/publicDestinations.ts"
