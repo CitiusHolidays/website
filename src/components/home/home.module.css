@@ -5,17 +5,27 @@
  * film sits inside an aircraft window, the window holds for a moment, then the stage releases and
  * the two paper planes fly out of it.
  *
- * Performance contract: the window is never scaled with `transform`. Chromium rasterises a
- * transform-animated layer at the animation's largest scale, and on phones the zoomed window, its
- * trim and the pane details ran the GPU out of tile memory: blank tiles, a missing header and a
- * broken window on scroll-up. Instead a scroll-driven animation moves registered custom properties
- * (--win-k zoom, --win-x/--win-y offset) and every length of the window, its trim, shadows and pane
- * details is multiplied by --win-k, so the browser lays the window out at its true on-screen size
- * each frame and draws it once at screen resolution. Only the film is transformed: it is one
- * composited layer that is never redrawn, counter-scaled per keyframe (--film-*) so its apparent
- * size changes smoothly instead of wobbling. No filter, backdrop-filter or blend mode sits over the
- * film. Without scroll-timeline support, or with reduced motion, the page shows the still
- * composition: a full-bleed opening followed by a static window section.
+ * Performance contract: the zoom runs in two phases that meet at the same frame.
+ *
+ * 1. Opening (contain 0% to 17%, before the blind moves): the window is laid out once at the
+ *    handover size and the panel and film play a compositor transform (panel-zoom-*, film-zoom-*)
+ *    down to that size. The window is then largest and fills the screen, so redrawing it every frame
+ *    is what made the first scroll lag; a transform costs no redraw. The transform's largest scale
+ *    stays under about 1.9 and the animation is finished from then on, so Chromium goes back to
+ *    drawing the panel at screen resolution.
+ * 2. Rest of the zoom: the window is never scaled with `transform`. Chromium rasterises a
+ *    transform-animated layer at the animation's largest scale, and scaling the whole zoom that way
+ *    ran phones out of GPU tile memory: blank tiles, a missing header and a broken window on
+ *    scroll-up. Instead the zoom moves registered custom properties (--win-k zoom, --win-x/--win-y
+ *    offset) and every length of the window, its trim, shadows and pane details is multiplied by
+ *    --win-k, so the browser lays the window out at its true on-screen size each frame. The film is
+ *    one composited layer that is never redrawn, counter-scaled per keyframe (--film-*) so its
+ *    apparent size changes smoothly instead of wobbling.
+ *
+ * window-zoom-* holds the handover frame through phase 1, and the transform keyframes end on
+ * identity at that frame, so the two phases join without a jump. No filter, backdrop-filter or blend
+ * mode sits over the film. Without scroll-timeline support, or with reduced motion, the page shows
+ * the still composition: a full-bleed opening followed by a static window section.
  *
  * Geometry variables (mobile first). The generated keyframes at the end use the same numbers:
  * --cx/--cy window centre, --w/--h window size, --s0 start zoom that makes the window cover the
@@ -673,22 +683,44 @@
     }
 
     /* The zoom animates the --win-* and --film-* properties, which the window's sizes, shadows
-       and film transform read. */
+       and film transform read. The opening is a compositor transform on the panel and film, held
+       layout underneath (see the contract at the top). The compiled shorthand gives a list of
+       animations a 0s duration, which detaches them from the scroll timeline, so the duration is
+       set explicitly. */
     .panel {
-      animation: window-zoom-mobile linear both;
+      animation:
+        window-zoom-mobile linear both,
+        panel-zoom-mobile linear backwards;
+      animation-duration: auto;
       animation-timeline: --home-track;
-      animation-range: contain 0% contain 68%;
+      animation-range:
+        contain 0% contain 68%,
+        contain 0% contain 17%;
+    }
+
+    .videoLayer {
+      animation: film-zoom-mobile linear backwards;
+      animation-timeline: --home-track;
+      animation-range: contain 0% contain 17%;
     }
 
     @media (min-width: 768px) {
       .panel {
-        animation-name: window-zoom-tablet;
+        animation-name: window-zoom-tablet, panel-zoom-tablet;
+      }
+
+      .videoLayer {
+        animation-name: film-zoom-tablet;
       }
     }
 
     @media (min-width: 1024px) {
       .panel {
-        animation-name: window-zoom-desktop;
+        animation-name: window-zoom-desktop, panel-zoom-desktop;
+      }
+
+      .videoLayer {
+        animation-name: film-zoom-desktop;
       }
     }
 
@@ -839,51 +871,7 @@
 
 /* GENERATED:START (scratch gen-keyframes.mjs) */
 @keyframes window-zoom-desktop {
-  0% {
-    --win-x: 21vw;
-    --win-y: -5svh;
-    --win-k: 4.2;
-    --film-x: 0vw;
-    --film-y: 0svh;
-    --film-s: 0.244;
-  }
-
-  5% {
-    --win-x: 18.9525vw;
-    --win-y: -4.5125svh;
-    --win-k: 3.6516;
-    --film-x: 0vw;
-    --film-y: -0.1335svh;
-    --film-s: 0.2807;
-  }
-
-  10% {
-    --win-x: 17.01vw;
-    --win-y: -4.05svh;
-    --win-k: 3.1977;
-    --film-x: 0vw;
-    --film-y: -0.2971svh;
-    --film-s: 0.3205;
-  }
-
-  15% {
-    --win-x: 15.1725vw;
-    --win-y: -3.6125svh;
-    --win-k: 2.8203;
-    --film-x: 0vw;
-    --film-y: -0.492svh;
-    --film-s: 0.3634;
-  }
-
-  20% {
-    --win-x: 13.44vw;
-    --win-y: -3.2svh;
-    --win-k: 2.5054;
-    --film-x: 0vw;
-    --film-y: -0.7184svh;
-    --film-s: 0.4091;
-  }
-
+  0%,
   25% {
     --win-x: 11.8125vw;
     --win-y: -2.8125svh;
@@ -1029,51 +1017,7 @@
   }
 }
 @keyframes window-zoom-mobile {
-  0% {
-    --win-x: 0vw;
-    --win-y: -16svh;
-    --win-k: 3.2;
-    --film-x: 0vw;
-    --film-y: 0svh;
-    --film-s: 0.3203;
-  }
-
-  5% {
-    --win-x: 0vw;
-    --win-y: -14.44svh;
-    --win-k: 2.8569;
-    --film-x: 0vw;
-    --film-y: -0.546svh;
-    --film-s: 0.3588;
-  }
-
-  10% {
-    --win-x: 0vw;
-    --win-y: -12.96svh;
-    --win-k: 2.5655;
-    --film-x: 0vw;
-    --film-y: -0.8478svh;
-    --film-s: 0.3995;
-  }
-
-  15% {
-    --win-x: 0vw;
-    --win-y: -11.56svh;
-    --win-k: 2.3172;
-    --film-x: 0vw;
-    --film-y: -0.1693svh;
-    --film-s: 0.4423;
-  }
-
-  20% {
-    --win-x: 0vw;
-    --win-y: -10.24svh;
-    --win-k: 2.1052;
-    --film-x: 0vw;
-    --film-y: 0svh;
-    --film-s: 0.4869;
-  }
-
+  0%,
   25% {
     --win-x: 0vw;
     --win-y: -9svh;
@@ -1219,51 +1163,7 @@
   }
 }
 @keyframes window-zoom-tablet {
-  0% {
-    --win-x: 23vw;
-    --win-y: -2svh;
-    --win-k: 3.6;
-    --film-x: 0vw;
-    --film-y: 0svh;
-    --film-s: 0.2847;
-  }
-
-  5% {
-    --win-x: 20.7575vw;
-    --win-y: -1.805svh;
-    --win-k: 3.1773;
-    --film-x: 0.7058vw;
-    --film-y: -0.0614svh;
-    --film-s: 0.3226;
-  }
-
-  10% {
-    --win-x: 18.63vw;
-    --win-y: -1.62svh;
-    --win-k: 2.8223;
-    --film-x: 0.9162vw;
-    --film-y: -0.1346svh;
-    --film-s: 0.3632;
-  }
-
-  15% {
-    --win-x: 16.6175vw;
-    --win-y: -1.445svh;
-    --win-k: 2.5231;
-    --film-x: 0.3562vw;
-    --film-y: -0.22svh;
-    --film-s: 0.4063;
-  }
-
-  20% {
-    --win-x: 14.72vw;
-    --win-y: -1.28svh;
-    --win-k: 2.27;
-    --film-x: 0vw;
-    --film-y: -0.3172svh;
-    --film-s: 0.4515;
-  }
-
+  0%,
   25% {
     --win-x: 12.9375vw;
     --win-y: -1.125svh;
@@ -1688,4 +1588,160 @@
     transform: translate(86cqw, 78cqh) rotate(98.1deg);
   }
 }
+@keyframes panel-zoom-desktop {
+  0% {
+    transform: translate(9.1875vw, -2.1875svh) scale(1.8736);
+  }
+
+  20% {
+    transform: translate(7.14vw, -1.7svh) scale(1.6289);
+  }
+
+  40% {
+    transform: translate(5.1975vw, -1.2375svh) scale(1.4265);
+  }
+
+  60% {
+    transform: translate(3.36vw, -0.8svh) scale(1.2581);
+  }
+
+  80% {
+    transform: translate(1.6275vw, -0.3875svh) scale(1.1176);
+  }
+
+  100% {
+    transform: translate(0vw, 0svh) scale(1);
+  }
+}
+
+@keyframes film-zoom-desktop {
+  0% {
+    transform: translate(0vw, 0svh) scale(0.547);
+  }
+
+  20% {
+    transform: translate(0vw, -0.2993svh) scale(0.6292);
+  }
+
+  40% {
+    transform: translate(0vw, -0.666svh) scale(0.7185);
+  }
+
+  60% {
+    transform: translate(0vw, -1.1029svh) scale(0.8146);
+  }
+
+  80% {
+    transform: translate(0vw, -1.6104svh) scale(0.9171);
+  }
+
+  100% {
+    transform: translate(0vw, -2.1875svh) scale(1.0249);
+  }
+}
+
+@keyframes panel-zoom-mobile {
+  0% {
+    transform: translate(0vw, -7svh) scale(1.6635);
+  }
+
+  20% {
+    transform: translate(0vw, -5.44svh) scale(1.4851);
+  }
+
+  40% {
+    transform: translate(0vw, -3.96svh) scale(1.3336);
+  }
+
+  60% {
+    transform: translate(0vw, -2.56svh) scale(1.2046);
+  }
+
+  80% {
+    transform: translate(0vw, -1.24svh) scale(1.0943);
+  }
+
+  100% {
+    transform: translate(0vw, 0svh) scale(1);
+  }
+}
+
+@keyframes film-zoom-mobile {
+  0% {
+    transform: translate(0vw, 0svh) scale(0.6162);
+  }
+
+  20% {
+    transform: translate(0vw, -1.0503svh) scale(0.6902);
+  }
+
+  40% {
+    transform: translate(0vw, -1.6309svh) scale(0.7685);
+  }
+
+  60% {
+    transform: translate(0vw, -0.3257svh) scale(0.8509);
+  }
+
+  80% {
+    transform: translate(0vw, 0svh) scale(0.9366);
+  }
+
+  100% {
+    transform: translate(0vw, 0svh) scale(1.0249);
+  }
+}
+
+@keyframes panel-zoom-tablet {
+  0% {
+    transform: translate(10.0625vw, -0.875svh) scale(1.7514);
+  }
+
+  20% {
+    transform: translate(7.82vw, -0.68svh) scale(1.5458);
+  }
+
+  40% {
+    transform: translate(5.6925vw, -0.495svh) scale(1.373);
+  }
+
+  60% {
+    transform: translate(3.68vw, -0.32svh) scale(1.2275);
+  }
+
+  80% {
+    transform: translate(1.7825vw, -0.155svh) scale(1.1044);
+  }
+
+  100% {
+    transform: translate(0vw, 0svh) scale(1);
+  }
+}
+
+@keyframes film-zoom-tablet {
+  0% {
+    transform: translate(0vw, 0svh) scale(0.5852);
+  }
+
+  20% {
+    transform: translate(1.4508vw, -0.1262svh) scale(0.6631);
+  }
+
+  40% {
+    transform: translate(1.8832vw, -0.2767svh) scale(0.7466);
+  }
+
+  60% {
+    transform: translate(0.7322vw, -0.4522svh) scale(0.8351);
+  }
+
+  80% {
+    transform: translate(0vw, -0.652svh) scale(0.9281);
+  }
+
+  100% {
+    transform: translate(0vw, -0.875svh) scale(1.0251);
+  }
+}
+
 /* GENERATED:END */
