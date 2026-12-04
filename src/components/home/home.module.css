@@ -5,18 +5,79 @@
  * film sits inside an aircraft window, the window holds for a moment, then the stage releases and
  * the two paper planes fly out of it.
  *
- * Performance contract: every scroll-linked animation here is a CSS scroll-driven animation of
- * `transform` or `opacity` only, so Chromium runs it on the compositor. The window "clip" is an
- * `overflow: hidden` rounded box that scales; the film inside is counter-scaled per keyframe so its
- * apparent size changes smoothly instead of wobbling. No filter, backdrop-filter or blend mode sits
- * over the film. Without scroll-timeline support, or with reduced motion, the page shows the still
- * composition: a full-bleed opening followed by a static window section.
+ * Performance contract: the zoom runs in two phases that meet at the same frame.
+ *
+ * 1. Opening (contain 0% to 40.8%, the first 60% of the zoom): the window is laid out once at the
+ *    handover size and the panel and film play a compositor transform (panel-zoom-*, film-zoom-*)
+ *    down to that size. The window is then largest and fills the screen, so resizing and redrawing
+ *    it every frame is what made the first swipe lag; a transform costs no relayout or redraw. The
+ *    blind still moves inside the held layout, which is safe because --win-k does not change. The
+ *    transform's largest scale stays under 3.4 and the animation is finished from then on, so
+ *    Chromium goes back to drawing the panel at screen resolution; measured on a phone profile this
+ *    stays inside the tile budget.
+ * 2. Rest of the zoom: the window is never scaled with `transform`. Chromium rasterises a
+ *    transform-animated layer at the animation's largest scale, and scaling the whole zoom that way
+ *    ran phones out of GPU tile memory: blank tiles, a missing header and a broken window on
+ *    scroll-up. Instead the zoom moves registered custom properties (--win-k zoom, --win-x/--win-y
+ *    offset) and every length of the window, its trim, shadows and pane details is multiplied by
+ *    --win-k, so the browser lays the window out at its true on-screen size each frame. The film is
+ *    one composited layer that is never redrawn, counter-scaled per keyframe (--film-*) so its
+ *    apparent size changes smoothly instead of wobbling.
+ *
+ * window-zoom-* starts at the handover, so through phase 1 its backwards fill holds the handover
+ * frame without re-evaluating a keyframe every frame, and the transform keyframes end on identity at
+ * that frame, so the two phases join without a jump. No filter, backdrop-filter or blend
+ * mode sits over the film. Without scroll-timeline support, or with reduced motion, the page shows
+ * the still composition: a full-bleed opening followed by a static window section.
  *
  * Geometry variables (mobile first). The generated keyframes at the end use the same numbers:
- * --cx/--cy window centre, --w/--h window size, --s0 start scale that makes the window cover the
+ * --cx/--cy window centre, --w/--h window size, --s0 start zoom that makes the window cover the
  * viewport, --tx0/--ty0 the start offset that centres it, --track the sticky track height, --park
  * the fraction of the track after which the window sits fully below the floating header.
  */
+
+@property --win-k {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+
+@property --win-x {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+@property --win-y {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+@property --film-s {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+
+@property --film-x {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+@property --film-y {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+/* How far the pull-down shade is drawn: 0 rolled up out of sight, 1 at rest. */
+@property --blind {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
 
 .track {
   --w: 60vw;
@@ -125,42 +186,59 @@
   }
 }
 
+/* The trim panel holds the reveal, which holds the pane. The zoom resizes them for real: every
+   length is its parked size times --win-k, around a centre offset by --win-x/--win-y. Outside the
+   live stage --win-k is 1, so the static window uses the same rules at their parked size. */
+.panel {
+  --win-k: var(--s0);
+  --win-x: var(--tx0);
+  --win-y: var(--ty0);
+  --film-s: calc(1 / var(--s0));
+}
+
 .panel,
 .bezel,
 .windowBox {
   position: absolute;
-  transform: translate(var(--tx0), var(--ty0)) scale(var(--s0));
-  transform-origin: center;
-  will-change: transform;
 }
 
 .windowBox {
-  top: calc(var(--cy) - var(--h) / 2);
-  left: calc(var(--cx) - var(--w) / 2);
-  width: var(--w);
-  height: var(--h);
+  top: calc(var(--bezel) * var(--win-k));
+  left: calc(var(--bezel) * var(--win-k));
+  width: calc(var(--w) * var(--win-k));
+  height: calc(var(--h) * var(--win-k));
   overflow: hidden;
   background-color: var(--color-public-night);
-  border-radius: var(--r);
+  border-radius: calc(var(--r) * var(--win-k));
 }
 
 /* The moulded trim panel of the cabin sidewall, raised slightly off the wall. */
 .panel {
-  top: calc(var(--cy) - var(--h) / 2 - var(--bezel) - var(--pad-y));
-  left: calc(var(--cx) - var(--w) / 2 - var(--bezel) - var(--pad-x));
-  width: calc(var(--w) + (var(--bezel) + var(--pad-x)) * 2);
-  height: calc(var(--h) + (var(--bezel) + var(--pad-y)) * 2);
-  border-radius: calc(var(--r) + var(--bezel) + var(--pad-x));
+  top: calc(
+    var(--cy) +
+    var(--win-y) -
+    (var(--h) / 2 + var(--bezel) + var(--pad-y)) *
+    var(--win-k)
+  );
+  left: calc(
+    var(--cx) +
+    var(--win-x) -
+    (var(--w) / 2 + var(--bezel) + var(--pad-x)) *
+    var(--win-k)
+  );
+  width: calc((var(--w) + (var(--bezel) + var(--pad-x)) * 2) * var(--win-k));
+  height: calc((var(--h) + (var(--bezel) + var(--pad-y)) * 2) * var(--win-k));
+  border-radius: calc((var(--r) + var(--bezel) + var(--pad-x)) * var(--win-k));
 }
 
 /* The window reveal: the trim slopes inward to the pane, shadowed under its top lip and lit along
    the bottom, with a crisp inner edge where it meets the glass. */
 .bezel {
-  top: calc(var(--cy) - var(--h) / 2 - var(--bezel));
-  left: calc(var(--cx) - var(--w) / 2 - var(--bezel));
-  width: calc(var(--w) + var(--bezel) * 2);
-  height: calc(var(--h) + var(--bezel) * 2);
-  border-radius: calc(var(--r) + var(--bezel));
+  top: calc(var(--pad-y) * var(--win-k));
+  left: calc(var(--pad-x) * var(--win-k));
+  width: calc((var(--w) + var(--bezel) * 2) * var(--win-k));
+  height: calc((var(--h) + var(--bezel) * 2) * var(--win-k));
+  border-radius: calc((var(--r) + var(--bezel)) * var(--win-k));
 }
 
 .panel,
@@ -173,11 +251,13 @@
       100%
   );
   box-shadow:
-    0 40px 80px -48px
+    0 calc(40px * var(--win-k)) calc(80px * var(--win-k))
+    calc(-48px * var(--win-k))
     color-mix(in oklch, var(--color-public-night) 55%, transparent),
-    0 2px 0 0 color-mix(in oklch, var(--color-public-surface) 90%, transparent)
-    inset,
-    0 0 0 1px color-mix(in oklch, var(--color-public-ink) 7%, transparent);
+    0 calc(2px * var(--win-k)) 0 0
+    color-mix(in oklch, var(--color-public-surface) 90%, transparent) inset,
+    0 0 0 calc(1px * var(--win-k))
+    color-mix(in oklch, var(--color-public-ink) 7%, transparent);
 }
 
 .bezel,
@@ -192,21 +272,27 @@
     var(--color-public-surface) 100%
   );
   box-shadow:
-    inset 0 3px 6px
+    inset 0 calc(3px * var(--win-k)) calc(6px * var(--win-k))
     color-mix(in oklch, var(--color-public-night) 22%, transparent),
-    inset 0 -2px 0
+    inset 0 calc(-2px * var(--win-k)) 0
     color-mix(in oklch, var(--color-public-surface) 80%, transparent),
-    0 0 0 1px color-mix(in oklch, var(--color-public-ink) 10%, transparent);
+    0 0 0 calc(1px * var(--win-k))
+    color-mix(in oklch, var(--color-public-ink) 10%, transparent);
 }
 
-/* The film layer is one viewport in size, centred on the window, and counter-scaled. */
+/* The film layer is one viewport in size, centred on the window, and counter-scaled. It is its own
+   composited layer, so the zoom only moves it; its pixels are drawn once. */
 .videoLayer {
   position: absolute;
-  top: calc(var(--h) / 2 - max(50svh, var(--stage-min) / 2));
-  left: calc(var(--w) / 2 - 50vw);
+  top: calc(var(--h) * var(--win-k) / 2 - max(50svh, var(--stage-min) / 2));
+  left: calc(var(--w) * var(--win-k) / 2 - 50vw);
   width: 100vw;
   height: max(100svh, var(--stage-min));
-  transform: scale(calc(1 / var(--s0)));
+  transform: translate(
+      calc(var(--film-x) * var(--win-k)),
+      calc(var(--film-y) * var(--win-k))
+    )
+    scale(calc(var(--film-s) * var(--win-k)));
   transform-origin: center;
   will-change: transform;
 }
@@ -224,18 +310,19 @@
   );
 }
 
-/* Recessed inner edge of the pane. It scales with the box, so it is offscreen at the start. */
+/* Recessed inner edge of the pane. It grows with the window, so it is offscreen at the start. */
 .pane {
   position: absolute;
   inset: 0;
   pointer-events: none;
   border-radius: inherit;
   box-shadow:
-    inset 0 18px 30px -12px
+    inset 0 calc(18px * var(--win-k)) calc(30px * var(--win-k))
+    calc(-12px * var(--win-k))
     color-mix(in oklch, var(--color-public-night) 72%, transparent),
-    inset 0 0 0 3px
+    inset 0 0 0 calc(3px * var(--win-k))
     color-mix(in oklch, var(--color-public-night) 55%, transparent),
-    inset 0 0 0 5px
+    inset 0 0 0 calc(5px * var(--win-k))
     color-mix(in oklch, var(--color-public-surface) 22%, transparent);
 }
 
@@ -260,10 +347,10 @@
   position: absolute;
   inset: 5% 7%;
   content: "";
-  border: 1.5px solid
+  border: calc(1.5px * var(--win-k)) solid
     color-mix(in oklch, var(--color-public-surface) 30%, transparent);
   border-radius: 46% / 30%;
-  box-shadow: inset 0 0 0 1px
+  box-shadow: inset 0 0 0 calc(1px * var(--win-k))
     color-mix(in oklch, var(--color-public-night) 18%, transparent);
 }
 
@@ -271,12 +358,12 @@
   position: absolute;
   bottom: 11%;
   left: 50%;
-  width: 7px;
-  height: 7px;
+  width: calc(7px * var(--win-k));
+  height: calc(7px * var(--win-k));
   content: "";
   background: color-mix(in oklch, var(--color-public-night) 55%, transparent);
   border-radius: 999px;
-  box-shadow: 0 0 0 1.5px
+  box-shadow: 0 0 0 calc(1.5px * var(--win-k))
     color-mix(in oklch, var(--color-public-surface) 45%, transparent);
   translate: -50% 0;
 }
@@ -289,8 +376,9 @@
   background:
     repeating-linear-gradient(
       to bottom,
-      transparent 0 7px,
-      color-mix(in oklch, var(--color-public-ink) 5%, transparent) 7px 8px
+      transparent 0 calc(7px * var(--win-k)),
+      color-mix(in oklch, var(--color-public-ink) 5%, transparent)
+        calc(7px * var(--win-k)) calc(8px * var(--win-k))
     ),
     linear-gradient(
       to bottom,
@@ -301,18 +389,19 @@
       ),
       var(--color-public-surface) 88%
     );
-  border-bottom: 6px solid
+  border-bottom: calc(6px * var(--win-k)) solid
     color-mix(in oklch, var(--color-public-ink) 13%, var(--color-public-paper));
-  box-shadow: 0 12px 22px -10px
+  box-shadow: 0 calc(12px * var(--win-k)) calc(22px * var(--win-k))
+    calc(-10px * var(--win-k))
     color-mix(in oklch, var(--color-public-night) 70%, transparent);
 }
 
 .blind::after {
   position: absolute;
-  bottom: -14px;
+  bottom: calc(-14px * var(--win-k));
   left: 50%;
   width: 26%;
-  height: 12px;
+  height: calc(12px * var(--win-k));
   content: "";
   background: linear-gradient(
     to bottom,
@@ -320,7 +409,8 @@
     color-mix(in oklch, var(--color-public-ink) 26%, var(--color-public-paper))
   );
   border-radius: 0 0 999px 999px;
-  box-shadow: 0 4px 8px -3px
+  box-shadow: 0 calc(4px * var(--win-k)) calc(8px * var(--win-k))
+    calc(-3px * var(--win-k))
     color-mix(in oklch, var(--color-public-night) 55%, transparent);
   translate: -50% 0;
 }
@@ -581,6 +671,9 @@
     }
 
     .blind.liveOnly {
+      transform: translateY(
+        calc((1 - var(--blind)) * (-100% - 16px * var(--win-k)))
+      );
       animation: blind-draw linear both;
       animation-timeline: --home-track;
       animation-range: contain 20% contain 64%;
@@ -592,41 +685,45 @@
       animation-range: contain 40% contain 64%;
     }
 
-    .panel,
-    .windowBox,
-    .bezel {
-      animation: window-close-mobile linear both;
+    /* The zoom animates the --win-* and --film-* properties, which the window's sizes, shadows
+       and film transform read. The opening is a compositor transform on the panel and film over
+       the handover layout, which window-zoom's backwards fill holds (see the contract at the top). The compiled shorthand gives a list of
+       animations a 0s duration, which detaches them from the scroll timeline, so the duration is
+       set explicitly. */
+    .panel {
+      animation:
+        window-zoom-mobile linear both,
+        panel-zoom-mobile linear backwards;
+      animation-duration: auto;
       animation-timeline: --home-track;
-      animation-range: contain 0% contain 68%;
+      animation-range:
+        contain 40.8% contain 68%,
+        contain 0% contain 40.8%;
     }
 
     .videoLayer {
-      animation: window-view-mobile linear both;
+      animation: film-zoom-mobile linear backwards;
       animation-timeline: --home-track;
-      animation-range: contain 0% contain 68%;
+      animation-range: contain 0% contain 40.8%;
     }
 
     @media (min-width: 768px) {
-      .panel,
-      .windowBox,
-      .bezel {
-        animation-name: window-close-tablet;
+      .panel {
+        animation-name: window-zoom-tablet, panel-zoom-tablet;
       }
 
       .videoLayer {
-        animation-name: window-view-tablet;
+        animation-name: film-zoom-tablet;
       }
     }
 
     @media (min-width: 1024px) {
-      .panel,
-      .windowBox,
-      .bezel {
-        animation-name: window-close-desktop;
+      .panel {
+        animation-name: window-zoom-desktop, panel-zoom-desktop;
       }
 
       .videoLayer {
-        animation-name: window-view-desktop;
+        animation-name: film-zoom-desktop;
       }
     }
 
@@ -686,11 +783,11 @@
 
 @keyframes blind-draw {
   from {
-    transform: translateY(calc(-100% - 16px));
+    --blind: 0;
   }
 
   to {
-    transform: none;
+    --blind: 1;
   }
 }
 
@@ -776,394 +873,250 @@
 }
 
 /* GENERATED:START (scratch gen-keyframes.mjs) */
-@keyframes window-close-desktop {
+@keyframes window-zoom-desktop {
   0% {
-    transform: translate(21vw, -5svh) scale(4.2);
+    --win-x: 3.36vw;
+    --win-y: -0.8svh;
+    --win-k: 1.2581;
+    --film-x: 0vw;
+    --film-y: 0svh;
+    --film-s: 0.697;
   }
-  5% {
-    transform: translate(18.9525vw, -4.5125svh) scale(3.6516);
+
+  12.5% {
+    --win-x: 2.5725vw;
+    --win-y: -0.6125svh;
+    --win-k: 1.1922;
+    --film-x: 0vw;
+    --film-y: 0svh;
+    --film-s: 0.697;
   }
-  10% {
-    transform: translate(17.01vw, -4.05svh) scale(3.1977);
-  }
-  15% {
-    transform: translate(15.1725vw, -3.6125svh) scale(2.8203);
-  }
-  20% {
-    transform: translate(13.44vw, -3.2svh) scale(2.5054);
-  }
+
   25% {
-    transform: translate(11.8125vw, -2.8125svh) scale(2.2417);
+    --win-x: 1.89vw;
+    --win-y: -0.45svh;
+    --win-k: 1.1379;
+    --film-x: 0vw;
+    --film-y: 0svh;
+    --film-s: 0.697;
   }
-  30% {
-    transform: translate(10.29vw, -2.45svh) scale(2.0202);
+
+  37.5% {
+    --win-x: 1.3125vw;
+    --win-y: -0.3125svh;
+    --win-k: 1.0938;
+    --film-x: 0vw;
+    --film-y: 0svh;
+    --film-s: 0.697;
   }
-  35% {
-    transform: translate(8.8725vw, -2.1125svh) scale(1.8337);
-  }
-  40% {
-    transform: translate(7.56vw, -1.8svh) scale(1.6764);
-  }
-  45% {
-    transform: translate(6.3525vw, -1.5125svh) scale(1.5436);
-  }
+
   50% {
-    transform: translate(5.25vw, -1.25svh) scale(1.4316);
+    --win-x: 0.84vw;
+    --win-y: -0.2svh;
+    --win-k: 1.0591;
+    --film-x: 0vw;
+    --film-y: 0svh;
+    --film-s: 0.697;
   }
-  55% {
-    transform: translate(4.2525vw, -1.0125svh) scale(1.3372);
+
+  62.5% {
+    --win-x: 0.4725vw;
+    --win-y: -0.1125svh;
+    --win-k: 1.0328;
+    --film-x: 0vw;
+    --film-y: 0svh;
+    --film-s: 0.7032;
   }
-  60% {
-    transform: translate(3.36vw, -0.8svh) scale(1.2581);
-  }
-  65% {
-    transform: translate(2.5725vw, -0.6125svh) scale(1.1922);
-  }
-  70% {
-    transform: translate(1.89vw, -0.45svh) scale(1.1379);
-  }
+
   75% {
-    transform: translate(1.3125vw, -0.3125svh) scale(1.0938);
+    --win-x: 0.21vw;
+    --win-y: -0.05svh;
+    --win-k: 1.0145;
+    --film-x: 0vw;
+    --film-y: 0svh;
+    --film-s: 0.7125;
   }
-  80% {
-    transform: translate(0.84vw, -0.2svh) scale(1.0591);
+
+  87.5% {
+    --win-x: 0.0525vw;
+    --win-y: -0.0125svh;
+    --win-k: 1.0036;
+    --film-x: 0vw;
+    --film-y: 0svh;
+    --film-s: 0.7181;
   }
-  85% {
-    transform: translate(0.4725vw, -0.1125svh) scale(1.0328);
-  }
-  90% {
-    transform: translate(0.21vw, -0.05svh) scale(1.0145);
-  }
-  95% {
-    transform: translate(0.0525vw, -0.0125svh) scale(1.0036);
-  }
+
   100% {
-    transform: translate(0vw, 0svh) scale(1);
+    --win-x: 0vw;
+    --win-y: 0svh;
+    --win-k: 1;
+    --film-x: 0vw;
+    --film-y: 0svh;
+    --film-s: 0.72;
   }
 }
-@keyframes window-view-desktop {
+@keyframes window-zoom-mobile {
   0% {
-    transform: translate(0vw, 0svh) scale(0.244);
+    --win-x: 0vw;
+    --win-y: -2.56svh;
+    --win-k: 1.2045;
+    --film-x: 0vw;
+    --film-y: 0svh;
+    --film-s: 0.6907;
   }
-  5% {
-    transform: translate(0vw, -0.1335svh) scale(0.2807);
+
+  12.5% {
+    --win-x: 0vw;
+    --win-y: -1.96svh;
+    --win-k: 1.1531;
+    --film-x: 0vw;
+    --film-y: 0svh;
+    --film-s: 0.715;
   }
-  10% {
-    transform: translate(0vw, -0.2971svh) scale(0.3205);
-  }
-  15% {
-    transform: translate(0vw, -0.492svh) scale(0.3634);
-  }
-  20% {
-    transform: translate(0vw, -0.7184svh) scale(0.4091);
-  }
+
   25% {
-    transform: translate(0vw, -0.9758svh) scale(0.4572);
+    --win-x: 0vw;
+    --win-y: -1.44svh;
+    --win-k: 1.1104;
+    --film-x: 0vw;
+    --film-y: 0svh;
+    --film-s: 0.7367;
   }
-  30% {
-    transform: translate(0vw, -1.2623svh) scale(0.5074);
+
+  37.5% {
+    --win-x: 0vw;
+    --win-y: -1svh;
+    --win-k: 1.0754;
+    --film-x: 0vw;
+    --film-y: 0svh;
+    --film-s: 0.7555;
   }
-  35% {
-    transform: translate(0vw, -1.5747svh) scale(0.559);
-  }
-  40% {
-    transform: translate(0vw, -1.9089svh) scale(0.6114);
-  }
-  45% {
-    transform: translate(0vw, -1.9337svh) scale(0.6574);
-  }
+
   50% {
-    transform: translate(0vw, -0.8464svh) scale(0.6796);
+    --win-x: 0vw;
+    --win-y: -0.64svh;
+    --win-k: 1.0476;
+    --film-x: 0vw;
+    --film-y: 0svh;
+    --film-s: 0.7713;
   }
-  55% {
-    transform: translate(0vw, 0svh) scale(0.697);
+
+  62.5% {
+    --win-x: 0vw;
+    --win-y: -0.36svh;
+    --win-k: 1.0265;
+    --film-x: 0vw;
+    --film-y: 0svh;
+    --film-s: 0.7837;
   }
-  60% {
-    transform: translate(0vw, 0svh) scale(0.697);
-  }
-  65% {
-    transform: translate(0vw, 0svh) scale(0.697);
-  }
-  70% {
-    transform: translate(0vw, 0svh) scale(0.697);
-  }
+
   75% {
-    transform: translate(0vw, 0svh) scale(0.697);
+    --win-x: 0vw;
+    --win-y: -0.16svh;
+    --win-k: 1.0117;
+    --film-x: 0vw;
+    --film-y: 0svh;
+    --film-s: 0.7927;
   }
-  80% {
-    transform: translate(0vw, 0svh) scale(0.697);
+
+  87.5% {
+    --win-x: 0vw;
+    --win-y: -0.04svh;
+    --win-k: 1.0029;
+    --film-x: 0vw;
+    --film-y: 0svh;
+    --film-s: 0.7982;
   }
-  85% {
-    transform: translate(0vw, 0svh) scale(0.7032);
-  }
-  90% {
-    transform: translate(0vw, 0svh) scale(0.7125);
-  }
-  95% {
-    transform: translate(0vw, 0svh) scale(0.7181);
-  }
+
   100% {
-    transform: translate(0vw, 0svh) scale(0.72);
+    --win-x: 0vw;
+    --win-y: 0svh;
+    --win-k: 1;
+    --film-x: 0vw;
+    --film-y: 0svh;
+    --film-s: 0.8;
   }
 }
-@keyframes window-close-mobile {
+@keyframes window-zoom-tablet {
   0% {
-    transform: translate(0vw, -16svh) scale(3.2);
+    --win-x: 3.68vw;
+    --win-y: -0.32svh;
+    --win-k: 1.2275;
+    --film-x: 0vw;
+    --film-y: 0svh;
+    --film-s: 0.6231;
   }
-  5% {
-    transform: translate(0vw, -14.44svh) scale(2.8569);
+
+  12.5% {
+    --win-x: 2.8175vw;
+    --win-y: -0.245svh;
+    --win-k: 1.1699;
+    --film-x: 0vw;
+    --film-y: 0svh;
+    --film-s: 0.6448;
   }
-  10% {
-    transform: translate(0vw, -12.96svh) scale(2.5655);
-  }
-  15% {
-    transform: translate(0vw, -11.56svh) scale(2.3172);
-  }
-  20% {
-    transform: translate(0vw, -10.24svh) scale(2.1052);
-  }
+
   25% {
-    transform: translate(0vw, -9svh) scale(1.9237);
+    --win-x: 2.07vw;
+    --win-y: -0.18svh;
+    --win-k: 1.1222;
+    --film-x: 0vw;
+    --film-y: 0svh;
+    --film-s: 0.6641;
   }
-  30% {
-    transform: translate(0vw, -7.84svh) scale(1.7682);
+
+  37.5% {
+    --win-x: 1.4375vw;
+    --win-y: -0.125svh;
+    --win-k: 1.0834;
+    --film-x: 0vw;
+    --film-y: 0svh;
+    --film-s: 0.6808;
   }
-  35% {
-    transform: translate(0vw, -6.76svh) scale(1.6347);
-  }
-  40% {
-    transform: translate(0vw, -5.76svh) scale(1.52);
-  }
-  45% {
-    transform: translate(0vw, -4.84svh) scale(1.4217);
-  }
+
   50% {
-    transform: translate(0vw, -4svh) scale(1.3375);
+    --win-x: 0.92vw;
+    --win-y: -0.08svh;
+    --win-k: 1.0526;
+    --film-x: 0vw;
+    --film-y: 0svh;
+    --film-s: 0.6947;
   }
-  55% {
-    transform: translate(0vw, -3.24svh) scale(1.2656);
+
+  62.5% {
+    --win-x: 0.5175vw;
+    --win-y: -0.045svh;
+    --win-k: 1.0292;
+    --film-x: 0vw;
+    --film-y: 0svh;
+    --film-s: 0.7057;
   }
-  60% {
-    transform: translate(0vw, -2.56svh) scale(1.2045);
-  }
-  65% {
-    transform: translate(0vw, -1.96svh) scale(1.1531);
-  }
-  70% {
-    transform: translate(0vw, -1.44svh) scale(1.1104);
-  }
+
   75% {
-    transform: translate(0vw, -1svh) scale(1.0754);
+    --win-x: 0.23vw;
+    --win-y: -0.02svh;
+    --win-k: 1.0129;
+    --film-x: 0vw;
+    --film-y: 0svh;
+    --film-s: 0.7136;
   }
-  80% {
-    transform: translate(0vw, -0.64svh) scale(1.0476);
+
+  87.5% {
+    --win-x: 0.0575vw;
+    --win-y: -0.005svh;
+    --win-k: 1.0032;
+    --film-x: 0vw;
+    --film-y: 0svh;
+    --film-s: 0.7184;
   }
-  85% {
-    transform: translate(0vw, -0.36svh) scale(1.0265);
-  }
-  90% {
-    transform: translate(0vw, -0.16svh) scale(1.0117);
-  }
-  95% {
-    transform: translate(0vw, -0.04svh) scale(1.0029);
-  }
+
   100% {
-    transform: translate(0vw, 0svh) scale(1);
-  }
-}
-@keyframes window-view-mobile {
-  0% {
-    transform: translate(0vw, 0svh) scale(0.3203);
-  }
-  5% {
-    transform: translate(0vw, -0.546svh) scale(0.3588);
-  }
-  10% {
-    transform: translate(0vw, -0.8478svh) scale(0.3995);
-  }
-  15% {
-    transform: translate(0vw, -0.1693svh) scale(0.4423);
-  }
-  20% {
-    transform: translate(0vw, 0svh) scale(0.4869);
-  }
-  25% {
-    transform: translate(0vw, 0svh) scale(0.5328);
-  }
-  30% {
-    transform: translate(0vw, 0svh) scale(0.5797);
-  }
-  35% {
-    transform: translate(0vw, 0svh) scale(0.615);
-  }
-  40% {
-    transform: translate(0vw, 0svh) scale(0.615);
-  }
-  45% {
-    transform: translate(0vw, 0svh) scale(0.615);
-  }
-  50% {
-    transform: translate(0vw, 0svh) scale(0.6355);
-  }
-  55% {
-    transform: translate(0vw, 0svh) scale(0.6641);
-  }
-  60% {
-    transform: translate(0vw, 0svh) scale(0.6907);
-  }
-  65% {
-    transform: translate(0vw, 0svh) scale(0.715);
-  }
-  70% {
-    transform: translate(0vw, 0svh) scale(0.7367);
-  }
-  75% {
-    transform: translate(0vw, 0svh) scale(0.7555);
-  }
-  80% {
-    transform: translate(0vw, 0svh) scale(0.7713);
-  }
-  85% {
-    transform: translate(0vw, 0svh) scale(0.7837);
-  }
-  90% {
-    transform: translate(0vw, 0svh) scale(0.7927);
-  }
-  95% {
-    transform: translate(0vw, 0svh) scale(0.7982);
-  }
-  100% {
-    transform: translate(0vw, 0svh) scale(0.8);
-  }
-}
-@keyframes window-close-tablet {
-  0% {
-    transform: translate(23vw, -2svh) scale(3.6);
-  }
-  5% {
-    transform: translate(20.7575vw, -1.805svh) scale(3.1773);
-  }
-  10% {
-    transform: translate(18.63vw, -1.62svh) scale(2.8223);
-  }
-  15% {
-    transform: translate(16.6175vw, -1.445svh) scale(2.5231);
-  }
-  20% {
-    transform: translate(14.72vw, -1.28svh) scale(2.27);
-  }
-  25% {
-    transform: translate(12.9375vw, -1.125svh) scale(2.0555);
-  }
-  30% {
-    transform: translate(11.27vw, -0.98svh) scale(1.8732);
-  }
-  35% {
-    transform: translate(9.7175vw, -0.845svh) scale(1.7181);
-  }
-  40% {
-    transform: translate(8.28vw, -0.72svh) scale(1.5859);
-  }
-  45% {
-    transform: translate(6.9575vw, -0.605svh) scale(1.4733);
-  }
-  50% {
-    transform: translate(5.75vw, -0.5svh) scale(1.3774);
-  }
-  55% {
-    transform: translate(4.6575vw, -0.405svh) scale(1.2961);
-  }
-  60% {
-    transform: translate(3.68vw, -0.32svh) scale(1.2275);
-  }
-  65% {
-    transform: translate(2.8175vw, -0.245svh) scale(1.1699);
-  }
-  70% {
-    transform: translate(2.07vw, -0.18svh) scale(1.1222);
-  }
-  75% {
-    transform: translate(1.4375vw, -0.125svh) scale(1.0834);
-  }
-  80% {
-    transform: translate(0.92vw, -0.08svh) scale(1.0526);
-  }
-  85% {
-    transform: translate(0.5175vw, -0.045svh) scale(1.0292);
-  }
-  90% {
-    transform: translate(0.23vw, -0.02svh) scale(1.0129);
-  }
-  95% {
-    transform: translate(0.0575vw, -0.005svh) scale(1.0032);
-  }
-  100% {
-    transform: translate(0vw, 0svh) scale(1);
-  }
-}
-@keyframes window-view-tablet {
-  0% {
-    transform: translate(0vw, 0svh) scale(0.2847);
-  }
-  5% {
-    transform: translate(0.7058vw, -0.0614svh) scale(0.3226);
-  }
-  10% {
-    transform: translate(0.9162vw, -0.1346svh) scale(0.3632);
-  }
-  15% {
-    transform: translate(0.3562vw, -0.22svh) scale(0.4063);
-  }
-  20% {
-    transform: translate(0vw, -0.3172svh) scale(0.4515);
-  }
-  25% {
-    transform: translate(0vw, -0.4257svh) scale(0.4987);
-  }
-  30% {
-    transform: translate(0vw, -0.5445svh) scale(0.5472);
-  }
-  35% {
-    transform: translate(0vw, -0.2848svh) scale(0.5887);
-  }
-  40% {
-    transform: translate(0vw, 0svh) scale(0.5945);
-  }
-  45% {
-    transform: translate(0vw, 0svh) scale(0.5945);
-  }
-  50% {
-    transform: translate(0vw, 0svh) scale(0.5945);
-  }
-  55% {
-    transform: translate(0vw, 0svh) scale(0.5992);
-  }
-  60% {
-    transform: translate(0vw, 0svh) scale(0.6231);
-  }
-  65% {
-    transform: translate(0vw, 0svh) scale(0.6448);
-  }
-  70% {
-    transform: translate(0vw, 0svh) scale(0.6641);
-  }
-  75% {
-    transform: translate(0vw, 0svh) scale(0.6808);
-  }
-  80% {
-    transform: translate(0vw, 0svh) scale(0.6947);
-  }
-  85% {
-    transform: translate(0vw, 0svh) scale(0.7057);
-  }
-  90% {
-    transform: translate(0vw, 0svh) scale(0.7136);
-  }
-  95% {
-    transform: translate(0vw, 0svh) scale(0.7184);
-  }
-  100% {
-    transform: translate(0vw, 0svh) scale(0.72);
+    --win-x: 0vw;
+    --win-y: 0svh;
+    --win-k: 1;
+    --film-x: 0vw;
+    --film-y: 0svh;
+    --film-s: 0.72;
   }
 }
 @keyframes plane-orange-desktop {
@@ -1446,4 +1399,328 @@
     transform: translate(86cqw, 78cqh) rotate(98.1deg);
   }
 }
+@keyframes panel-zoom-desktop {
+  0% {
+    transform: translate(17.64vw, -4.2svh) scale(3.3384);
+  }
+
+  8.3333% {
+    transform: translate(15.5925vw, -3.7125svh) scale(2.9025);
+  }
+
+  16.6667% {
+    transform: translate(13.65vw, -3.25svh) scale(2.5417);
+  }
+
+  25% {
+    transform: translate(11.8125vw, -2.8125svh) scale(2.2417);
+  }
+
+  33.3333% {
+    transform: translate(10.08vw, -2.4svh) scale(1.9914);
+  }
+
+  41.6667% {
+    transform: translate(8.4525vw, -2.0125svh) scale(1.7818);
+  }
+
+  50% {
+    transform: translate(6.93vw, -1.65svh) scale(1.6058);
+  }
+
+  58.3333% {
+    transform: translate(5.5125vw, -1.3125svh) scale(1.4575);
+  }
+
+  66.6667% {
+    transform: translate(4.2vw, -1svh) scale(1.3325);
+  }
+
+  75% {
+    transform: translate(2.9925vw, -0.7125svh) scale(1.2269);
+  }
+
+  83.3333% {
+    transform: translate(1.89vw, -0.45svh) scale(1.1379);
+  }
+
+  91.6667% {
+    transform: translate(0.8925vw, -0.2125svh) scale(1.0629);
+  }
+
+  100% {
+    transform: translate(0vw, 0svh) scale(1);
+  }
+}
+
+@keyframes film-zoom-desktop {
+  0% {
+    transform: translate(0vw, 0svh) scale(0.307);
+  }
+
+  8.3333% {
+    transform: translate(0vw, -0.168svh) scale(0.3531);
+  }
+
+  16.6667% {
+    transform: translate(0vw, -0.3738svh) scale(0.4032);
+  }
+
+  25% {
+    transform: translate(0vw, -0.619svh) scale(0.4572);
+  }
+
+  33.3333% {
+    transform: translate(0vw, -0.9038svh) scale(0.5147);
+  }
+
+  41.6667% {
+    transform: translate(0vw, -1.2277svh) scale(0.5752);
+  }
+
+  50% {
+    transform: translate(0vw, -1.5881svh) scale(0.6384);
+  }
+
+  58.3333% {
+    transform: translate(0vw, -1.9811svh) scale(0.7033);
+  }
+
+  66.6667% {
+    transform: translate(0vw, -2.4016svh) scale(0.7692);
+  }
+
+  75% {
+    transform: translate(0vw, -2.4328svh) scale(0.8271);
+  }
+
+  83.3333% {
+    transform: translate(0vw, -1.0649svh) scale(0.855);
+  }
+
+  91.6667% {
+    transform: translate(0vw, 0svh) scale(0.8769);
+  }
+
+  100% {
+    transform: translate(0vw, 0svh) scale(0.8769);
+  }
+}
+
+@keyframes panel-zoom-mobile {
+  0% {
+    transform: translate(0vw, -13.44svh) scale(2.6567);
+  }
+
+  8.3333% {
+    transform: translate(0vw, -11.88svh) scale(2.3719);
+  }
+
+  16.6667% {
+    transform: translate(0vw, -10.4svh) scale(2.1299);
+  }
+
+  25% {
+    transform: translate(0vw, -9svh) scale(1.9238);
+  }
+
+  33.3333% {
+    transform: translate(0vw, -7.68svh) scale(1.7478);
+  }
+
+  41.6667% {
+    transform: translate(0vw, -6.44svh) scale(1.5971);
+  }
+
+  50% {
+    transform: translate(0vw, -5.28svh) scale(1.468);
+  }
+
+  58.3333% {
+    transform: translate(0vw, -4.2svh) scale(1.3572);
+  }
+
+  66.6667% {
+    transform: translate(0vw, -3.2svh) scale(1.2619);
+  }
+
+  75% {
+    transform: translate(0vw, -2.28svh) scale(1.1803);
+  }
+
+  83.3333% {
+    transform: translate(0vw, -1.44svh) scale(1.1104);
+  }
+
+  91.6667% {
+    transform: translate(0vw, -0.68svh) scale(1.0507);
+  }
+
+  100% {
+    transform: translate(0vw, 0svh) scale(1);
+  }
+}
+
+@keyframes film-zoom-mobile {
+  0% {
+    transform: translate(0vw, 0svh) scale(0.3858);
+  }
+
+  8.3333% {
+    transform: translate(0vw, -0.6577svh) scale(0.4322);
+  }
+
+  16.6667% {
+    transform: translate(0vw, -1.0212svh) scale(0.4812);
+  }
+
+  25% {
+    transform: translate(0vw, -0.2039svh) scale(0.5328);
+  }
+
+  33.3333% {
+    transform: translate(0vw, 0svh) scale(0.5865);
+  }
+
+  41.6667% {
+    transform: translate(0vw, 0svh) scale(0.6418);
+  }
+
+  50% {
+    transform: translate(0vw, 0svh) scale(0.6982);
+  }
+
+  58.3333% {
+    transform: translate(0vw, 0svh) scale(0.7408);
+  }
+
+  66.6667% {
+    transform: translate(0vw, 0svh) scale(0.7408);
+  }
+
+  75% {
+    transform: translate(0vw, 0svh) scale(0.7408);
+  }
+
+  83.3333% {
+    transform: translate(0vw, 0svh) scale(0.7655);
+  }
+
+  91.6667% {
+    transform: translate(0vw, 0svh) scale(0.7999);
+  }
+
+  100% {
+    transform: translate(0vw, 0svh) scale(0.8319);
+  }
+}
+
+@keyframes panel-zoom-tablet {
+  0% {
+    transform: translate(19.32vw, -1.68svh) scale(2.9328);
+  }
+
+  8.3333% {
+    transform: translate(17.0775vw, -1.485svh) scale(2.5884);
+  }
+
+  16.6667% {
+    transform: translate(14.95vw, -1.3svh) scale(2.2992);
+  }
+
+  25% {
+    transform: translate(12.9375vw, -1.125svh) scale(2.0555);
+  }
+
+  33.3333% {
+    transform: translate(11.04vw, -0.96svh) scale(1.8493);
+  }
+
+  41.6667% {
+    transform: translate(9.2575vw, -0.805svh) scale(1.6745);
+  }
+
+  50% {
+    transform: translate(7.59vw, -0.66svh) scale(1.526);
+  }
+
+  58.3333% {
+    transform: translate(6.0375vw, -0.525svh) scale(1.3997);
+  }
+
+  66.6667% {
+    transform: translate(4.6vw, -0.4svh) scale(1.292);
+  }
+
+  75% {
+    transform: translate(3.2775vw, -0.285svh) scale(1.2002);
+  }
+
+  83.3333% {
+    transform: translate(2.07vw, -0.18svh) scale(1.1221);
+  }
+
+  91.6667% {
+    transform: translate(0.9775vw, -0.085svh) scale(1.0559);
+  }
+
+  100% {
+    transform: translate(0vw, 0svh) scale(1);
+  }
+}
+
+@keyframes film-zoom-tablet {
+  0% {
+    transform: translate(0vw, 0svh) scale(0.3495);
+  }
+
+  8.3333% {
+    transform: translate(0.8664vw, -0.0754svh) scale(0.396);
+  }
+
+  16.6667% {
+    transform: translate(1.1246vw, -0.1652svh) scale(0.4458);
+  }
+
+  25% {
+    transform: translate(0.4372vw, -0.27svh) scale(0.4987);
+  }
+
+  33.3333% {
+    transform: translate(0vw, -0.3894svh) scale(0.5542);
+  }
+
+  41.6667% {
+    transform: translate(0vw, -0.5225svh) scale(0.6122);
+  }
+
+  50% {
+    transform: translate(0vw, -0.6684svh) scale(0.6717);
+  }
+
+  58.3333% {
+    transform: translate(0vw, -0.3496svh) scale(0.7226);
+  }
+
+  66.6667% {
+    transform: translate(0vw, 0svh) scale(0.7297);
+  }
+
+  75% {
+    transform: translate(0vw, 0svh) scale(0.7297);
+  }
+
+  83.3333% {
+    transform: translate(0vw, 0svh) scale(0.7297);
+  }
+
+  91.6667% {
+    transform: translate(0vw, 0svh) scale(0.7355);
+  }
+
+  100% {
+    transform: translate(0vw, 0svh) scale(0.7649);
+  }
+}
+
 /* GENERATED:END */

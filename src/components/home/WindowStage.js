@@ -181,50 +181,52 @@ export default function WindowStage() {
 
         <div className={styles.stage} ref={stageRef}>
           <div aria-hidden="true" className={styles.wall} />
-          <div aria-hidden="true" className={styles.panel} />
-          <div aria-hidden="true" className={styles.bezel} />
-          <div aria-hidden="true" className={styles.windowBox}>
-            <div className={styles.videoLayer}>
-              <Image
-                alt=""
-                className="object-cover"
-                fill
-                placeholder="blur"
-                preload
-                sizes="100vw"
-                src={Kashmir}
-              />
-              <video
-                className={cn(
-                  "absolute inset-0 size-full object-cover transition-opacity duration-500 ease-out motion-reduce:transition-none",
-                  hasFrame ? "opacity-100" : "opacity-0"
-                )}
-                loop
-                muted
-                onPause={() => setIsPlaying(false)}
-                onPlay={() => setIsPlaying(true)}
-                onPlaying={() => setHasFrame(true)}
-                playsInline
-                preload="none"
-                ref={videoRef}
-                tabIndex={-1}
-              >
-                {loadMedia
-                  ? SOURCES.map((source) => (
-                      <source
-                        key={source.src}
-                        media={source.media}
-                        src={source.src}
-                        type="video/mp4"
-                      />
-                    ))
-                  : null}
-              </video>
-              <div className={styles.videoShade} />
+          <div aria-hidden="true" className={styles.panel}>
+            <div className={styles.bezel}>
+              <div className={styles.windowBox}>
+                <div className={styles.videoLayer}>
+                  <Image
+                    alt=""
+                    className="object-cover"
+                    fill
+                    placeholder="blur"
+                    preload
+                    sizes="100vw"
+                    src={Kashmir}
+                  />
+                  <video
+                    className={cn(
+                      "absolute inset-0 size-full object-cover transition-opacity duration-500 ease-out motion-reduce:transition-none",
+                      hasFrame ? "opacity-100" : "opacity-0"
+                    )}
+                    loop
+                    muted
+                    onPause={() => setIsPlaying(false)}
+                    onPlay={() => setIsPlaying(true)}
+                    onPlaying={() => setHasFrame(true)}
+                    playsInline
+                    preload="none"
+                    ref={videoRef}
+                    tabIndex={-1}
+                  >
+                    {loadMedia
+                      ? SOURCES.map((source) => (
+                          <source
+                            key={source.src}
+                            media={source.media}
+                            src={source.src}
+                            type="video/mp4"
+                          />
+                        ))
+                      : null}
+                  </video>
+                  <div className={styles.videoShade} />
+                </div>
+                <div className={cn(styles.glass, styles.liveOnly)} />
+                <div className={cn(styles.blind, styles.liveOnly)} />
+                <div className={styles.pane} />
+              </div>
             </div>
-            <div className={cn(styles.glass, styles.liveOnly)} />
-            <div className={cn(styles.blind, styles.liveOnly)} />
-            <div className={styles.pane} />
           </div>
 
           <div className={cn(styles.heroCopy, styles.heroOut)} ref={heroCopyRef}>
