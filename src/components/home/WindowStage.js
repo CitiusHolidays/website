@@ -38,17 +38,6 @@ function filmAllowed(intent, zones) {
   return scrollStageActive() ? zones.top || zones.park : zones.half;
 }
 
-// Past the zoom, the window stops being animated so the browser redraws it at its real size
-// instead of holding tiles drawn for the zoom's largest scale. Below the zone counts as settled too.
-function markSettled(stage, entry) {
-  if (!(stage && entry)) {
-    return;
-  }
-  const settled =
-    entry.isIntersecting || entry.boundingClientRect.bottom <= (entry.rootBounds?.top ?? 0);
-  stage.toggleAttribute("data-settled", settled);
-}
-
 function scrollStageActive() {
   return (
     globalThis.CSS?.supports?.("animation-timeline: view()") === true &&
@@ -62,7 +51,6 @@ export default function WindowStage() {
   const zoneTopRef = useRef(null);
   const zoneHeroRef = useRef(null);
   const zoneParkRef = useRef(null);
-  const zoneSettledRef = useRef(null);
   const videoRef = useRef(null);
   const syncRef = useRef(null);
   const heroCopyRef = useRef(null);
@@ -113,7 +101,6 @@ export default function WindowStage() {
 
     let nearObserver = null;
     let lineObserver = null;
-    let settledObserver = null;
     if ("IntersectionObserver" in globalThis) {
       nearObserver = new globalThis.IntersectionObserver(
         ([entry]) => {
@@ -139,11 +126,6 @@ export default function WindowStage() {
       for (const zone of [zoneTopRef, zoneHeroRef, zoneParkRef]) {
         lineObserver.observe(zone.current);
       }
-      settledObserver = new globalThis.IntersectionObserver(
-        ([entry]) => markSettled(stageRef.current, entry),
-        TOP_LINE
-      );
-      settledObserver.observe(zoneSettledRef.current);
     } else {
       zones.near = true;
       zones.half = true;
@@ -156,7 +138,6 @@ export default function WindowStage() {
     return () => {
       nearObserver?.disconnect();
       lineObserver?.disconnect();
-      settledObserver?.disconnect();
       document.removeEventListener("visibilitychange", sync);
       reducedMotion.removeEventListener?.("change", sync);
       connection?.removeEventListener?.("change", sync);
@@ -197,11 +178,6 @@ export default function WindowStage() {
         <span aria-hidden="true" className={cn(styles.zone, styles.zoneTop)} ref={zoneTopRef} />
         <span aria-hidden="true" className={cn(styles.zone, styles.zoneHero)} ref={zoneHeroRef} />
         <span aria-hidden="true" className={cn(styles.zone, styles.zonePark)} ref={zoneParkRef} />
-        <span
-          aria-hidden="true"
-          className={cn(styles.zone, styles.zoneSettled)}
-          ref={zoneSettledRef}
-        />
 
         <div className={styles.stage} ref={stageRef}>
           <div aria-hidden="true" className={styles.wall} />
