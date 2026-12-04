@@ -6,7 +6,7 @@ import { join } from "node:path";
 // transform: Chromium rasterises a transform-animated layer at the animation's largest scale, and
 // dropped tiles showed up as a blank header and a broken window on scroll-up. So most of the zoom
 // resizes the window for real through animated custom properties. Redrawing the full-screen window
-// every frame made the first scroll lag, though, so the opening plays a small compositor transform
+// every frame made the first scroll lag, though, so the opening plays a bounded compositor transform
 // over a held layout and hands over to the resize at the same frame. These checks keep that split:
 // a bounded, finished transform for the opening and no transform scaling anywhere else.
 
@@ -18,13 +18,10 @@ const BREAKPOINTS = [
   ["tablet", "0.72"],
   ["desktop", "0.72"],
 ] as const;
-// The opening ends at this keyframe of window-zoom, which is this point of the track.
-const HANDOVER_STEP = "25%";
-const HANDOVER_AT = 17;
-const HANDOVER_RANGE = `contain ${HANDOVER_AT}%`;
-// The blind starts at contain 20%; the opening must be over by then.
-const BLIND_START = 20;
-const MAX_OPENING_SCALE = 1.9;
+// The opening transform ends, and the resize starts, at this point of the track.
+const HANDOVER_RANGE = "contain 40.8%";
+// The largest opening scale measured inside the phone tile budget is desktop's 3.34.
+const MAX_OPENING_SCALE = 3.4;
 
 const ZOOM_TARGET = /([^{}]+)\{[^{}]*animation(?:-name)?:\s*window-zoom-/g;
 const COMMENT = /\/\*[\s\S]*?\*\//g;
@@ -84,7 +81,7 @@ describe("home window stage rendering contract", () => {
     }
   });
 
-  test("the opening transform is bounded, finishes before the blind and stays attached to scroll", () => {
+  test("the opening transform is bounded, ends at the handover and stays attached to scroll", () => {
     const [panel] = ruleBody(".panel").filter((body) => body.includes("panel-zoom-mobile"));
     const [film] = ruleBody(".videoLayer").filter((body) => body.includes("film-zoom-mobile"));
     for (const body of [panel, film]) {
@@ -95,7 +92,9 @@ describe("home window stage rendering contract", () => {
     }
     // The compiled shorthand otherwise gives the list a 0s duration, which detaches it from scroll.
     expect(panel).toContain("animation-duration: auto;");
-    expect(HANDOVER_AT).toBeLessThan(BLIND_START);
+    // The resize starts where the transform ends, so its backwards fill holds the handover layout
+    // through the opening.
+    expect(panel).toContain(`${HANDOVER_RANGE} contain 68%,`);
     for (const [name] of BREAKPOINTS) {
       const scales = frames(`panel-zoom-${name}`).map(({ body }) => transformOf(body).s);
       expect(scales.length).toBeGreaterThan(1);
@@ -106,8 +105,8 @@ describe("home window stage rendering contract", () => {
   test("the opening hands over to the resize at the same frame", () => {
     for (const [name] of BREAKPOINTS) {
       const zoom = frames(`window-zoom-${name}`);
-      // The layout holds the handover frame for the whole opening.
-      expect(zoom[0].selector.replace(/\s+/g, " ")).toBe(`0%, ${HANDOVER_STEP}`);
+      // The resize's first frame is the handover frame, held through the opening.
+      expect(zoom[0].selector).toBe("0%");
       const held = zoom[0].body;
       const panelEnd = transformOf(frames(`panel-zoom-${name}`).at(-1)?.body ?? "");
       expect(panelEnd).toEqual({ s: 1, x: 0, y: 0 });
