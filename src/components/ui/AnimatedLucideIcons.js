@@ -9,6 +9,12 @@ const SPRING_TRANSITION = { damping: 20, stiffness: 260, type: "spring" };
 const MENU_LINE_ROTATIONS = [45, 0, -45];
 const MENU_LINE_OFFSETS = [6, 0, -6];
 
+// A finger "enters" a control on every tap, so only a mouse hover previews the animation. On touch
+// the icon would otherwise start on the tap and stay mid-animation once the finger lifts.
+function isHoverPointer(event) {
+  return !event?.pointerType || event.pointerType === "mouse";
+}
+
 function useIconAnimation(ref, onPointerEnter, onPointerLeave) {
   const controls = useAnimation();
   const shouldReduceMotion = !!useReducedMotion();
@@ -28,7 +34,7 @@ function useIconAnimation(ref, onPointerEnter, onPointerLeave) {
     controls,
     onPointerEnter: (event) => {
       onPointerEnter?.(event);
-      if (!isControlledRef.current) {
+      if (!isControlledRef.current && isHoverPointer(event)) {
         startAnimation();
       }
     },
@@ -75,7 +81,10 @@ function IconSvg({ children, size, strokeWidth = 2, ...props }) {
 }
 
 export function useAnimatedIconTrigger(...iconRefs) {
-  const start = () => {
+  const start = (event) => {
+    if (!isHoverPointer(event)) {
+      return;
+    }
     for (const iconRef of iconRefs) {
       iconRef?.current?.startAnimation();
     }

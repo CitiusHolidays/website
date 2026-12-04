@@ -125,18 +125,23 @@
   }
 }
 
-.panel,
-.bezel,
-.windowBox {
+/* One transformed box carries the whole window: the trim panel holds the reveal, which holds the
+   pane. Nesting them keeps the zoom to a single composited layer, so a phone rasterises the frame
+   once instead of three times at the zoom's peak scale. */
+.panel {
   position: absolute;
   transform: translate(var(--tx0), var(--ty0)) scale(var(--s0));
   transform-origin: center;
-  will-change: transform;
+}
+
+.bezel,
+.windowBox {
+  position: absolute;
 }
 
 .windowBox {
-  top: calc(var(--cy) - var(--h) / 2);
-  left: calc(var(--cx) - var(--w) / 2);
+  top: var(--bezel);
+  left: var(--bezel);
   width: var(--w);
   height: var(--h);
   overflow: hidden;
@@ -156,8 +161,8 @@
 /* The window reveal: the trim slopes inward to the pane, shadowed under its top lip and lit along
    the bottom, with a crisp inner edge where it meets the glass. */
 .bezel {
-  top: calc(var(--cy) - var(--h) / 2 - var(--bezel));
-  left: calc(var(--cx) - var(--w) / 2 - var(--bezel));
+  top: var(--pad-y);
+  left: var(--pad-x);
   width: calc(var(--w) + var(--bezel) * 2);
   height: calc(var(--h) + var(--bezel) * 2);
   border-radius: calc(var(--r) + var(--bezel));
@@ -208,7 +213,6 @@
   height: max(100svh, var(--stage-min));
   transform: scale(calc(1 / var(--s0)));
   transform-origin: center;
-  will-change: transform;
 }
 
 /* Darkens the film for the white headline. A gradient, never a filter on the video. */
@@ -408,6 +412,12 @@
   height: calc((var(--track) - 100svh) * 0.14);
 }
 
+/* From the end of the zoom (68% of the track's scroll range) to the end of the track. */
+.zoneSettled {
+  top: calc((var(--track) - 100svh) * 0.68);
+  height: calc(var(--track) - (var(--track) - 100svh) * 0.68);
+}
+
 .zonePark {
   top: calc((var(--track) - 100svh) * var(--park));
   height: calc(
@@ -592,9 +602,7 @@
       animation-range: contain 40% contain 64%;
     }
 
-    .panel,
-    .windowBox,
-    .bezel {
+    .panel {
       animation: window-close-mobile linear both;
       animation-timeline: --home-track;
       animation-range: contain 0% contain 68%;
@@ -607,9 +615,7 @@
     }
 
     @media (min-width: 768px) {
-      .panel,
-      .windowBox,
-      .bezel {
+      .panel {
         animation-name: window-close-tablet;
       }
 
@@ -619,14 +625,31 @@
     }
 
     @media (min-width: 1024px) {
-      .panel,
-      .windowBox,
-      .bezel {
+      .panel {
         animation-name: window-close-desktop;
       }
 
       .videoLayer {
         animation-name: window-view-desktop;
+      }
+    }
+
+    /* Once the window has settled, hold the zoom's final frame without the animation. Chrome
+       rasterises an animated layer at the animation's peak scale; dropping the animation lets
+       it redraw the parked window at its real size, which frees most of the tile memory. */
+    .stage[data-settled] .panel {
+      transform: none;
+      animation: none;
+    }
+
+    .stage[data-settled] .videoLayer {
+      transform: scale(0.8);
+      animation: none;
+    }
+
+    @media (min-width: 768px) {
+      .stage[data-settled] .videoLayer {
+        transform: scale(0.72);
       }
     }
 

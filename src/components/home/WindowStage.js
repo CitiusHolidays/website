@@ -38,6 +38,17 @@ function filmAllowed(intent, zones) {
   return scrollStageActive() ? zones.top || zones.park : zones.half;
 }
 
+// Past the zoom, the window stops being animated so the browser redraws it at its real size
+// instead of holding tiles drawn for the zoom's largest scale. Below the zone counts as settled too.
+function markSettled(stage, entry) {
+  if (!(stage && entry)) {
+    return;
+  }
+  const settled =
+    entry.isIntersecting || entry.boundingClientRect.bottom <= (entry.rootBounds?.top ?? 0);
+  stage.toggleAttribute("data-settled", settled);
+}
+
 function scrollStageActive() {
   return (
     globalThis.CSS?.supports?.("animation-timeline: view()") === true &&
@@ -51,6 +62,7 @@ export default function WindowStage() {
   const zoneTopRef = useRef(null);
   const zoneHeroRef = useRef(null);
   const zoneParkRef = useRef(null);
+  const zoneSettledRef = useRef(null);
   const videoRef = useRef(null);
   const syncRef = useRef(null);
   const heroCopyRef = useRef(null);
@@ -101,6 +113,7 @@ export default function WindowStage() {
 
     let nearObserver = null;
     let lineObserver = null;
+    let settledObserver = null;
     if ("IntersectionObserver" in globalThis) {
       nearObserver = new globalThis.IntersectionObserver(
         ([entry]) => {
@@ -126,6 +139,11 @@ export default function WindowStage() {
       for (const zone of [zoneTopRef, zoneHeroRef, zoneParkRef]) {
         lineObserver.observe(zone.current);
       }
+      settledObserver = new globalThis.IntersectionObserver(
+        ([entry]) => markSettled(stageRef.current, entry),
+        TOP_LINE
+      );
+      settledObserver.observe(zoneSettledRef.current);
     } else {
       zones.near = true;
       zones.half = true;
@@ -138,6 +156,7 @@ export default function WindowStage() {
     return () => {
       nearObserver?.disconnect();
       lineObserver?.disconnect();
+      settledObserver?.disconnect();
       document.removeEventListener("visibilitychange", sync);
       reducedMotion.removeEventListener?.("change", sync);
       connection?.removeEventListener?.("change", sync);
@@ -178,53 +197,60 @@ export default function WindowStage() {
         <span aria-hidden="true" className={cn(styles.zone, styles.zoneTop)} ref={zoneTopRef} />
         <span aria-hidden="true" className={cn(styles.zone, styles.zoneHero)} ref={zoneHeroRef} />
         <span aria-hidden="true" className={cn(styles.zone, styles.zonePark)} ref={zoneParkRef} />
+        <span
+          aria-hidden="true"
+          className={cn(styles.zone, styles.zoneSettled)}
+          ref={zoneSettledRef}
+        />
 
         <div className={styles.stage} ref={stageRef}>
           <div aria-hidden="true" className={styles.wall} />
-          <div aria-hidden="true" className={styles.panel} />
-          <div aria-hidden="true" className={styles.bezel} />
-          <div aria-hidden="true" className={styles.windowBox}>
-            <div className={styles.videoLayer}>
-              <Image
-                alt=""
-                className="object-cover"
-                fill
-                placeholder="blur"
-                preload
-                sizes="100vw"
-                src={Kashmir}
-              />
-              <video
-                className={cn(
-                  "absolute inset-0 size-full object-cover transition-opacity duration-500 ease-out motion-reduce:transition-none",
-                  hasFrame ? "opacity-100" : "opacity-0"
-                )}
-                loop
-                muted
-                onPause={() => setIsPlaying(false)}
-                onPlay={() => setIsPlaying(true)}
-                onPlaying={() => setHasFrame(true)}
-                playsInline
-                preload="none"
-                ref={videoRef}
-                tabIndex={-1}
-              >
-                {loadMedia
-                  ? SOURCES.map((source) => (
-                      <source
-                        key={source.src}
-                        media={source.media}
-                        src={source.src}
-                        type="video/mp4"
-                      />
-                    ))
-                  : null}
-              </video>
-              <div className={styles.videoShade} />
+          <div aria-hidden="true" className={styles.panel}>
+            <div className={styles.bezel}>
+              <div className={styles.windowBox}>
+                <div className={styles.videoLayer}>
+                  <Image
+                    alt=""
+                    className="object-cover"
+                    fill
+                    placeholder="blur"
+                    preload
+                    sizes="100vw"
+                    src={Kashmir}
+                  />
+                  <video
+                    className={cn(
+                      "absolute inset-0 size-full object-cover transition-opacity duration-500 ease-out motion-reduce:transition-none",
+                      hasFrame ? "opacity-100" : "opacity-0"
+                    )}
+                    loop
+                    muted
+                    onPause={() => setIsPlaying(false)}
+                    onPlay={() => setIsPlaying(true)}
+                    onPlaying={() => setHasFrame(true)}
+                    playsInline
+                    preload="none"
+                    ref={videoRef}
+                    tabIndex={-1}
+                  >
+                    {loadMedia
+                      ? SOURCES.map((source) => (
+                          <source
+                            key={source.src}
+                            media={source.media}
+                            src={source.src}
+                            type="video/mp4"
+                          />
+                        ))
+                      : null}
+                  </video>
+                  <div className={styles.videoShade} />
+                </div>
+                <div className={cn(styles.glass, styles.liveOnly)} />
+                <div className={cn(styles.blind, styles.liveOnly)} />
+                <div className={styles.pane} />
+              </div>
             </div>
-            <div className={cn(styles.glass, styles.liveOnly)} />
-            <div className={cn(styles.blind, styles.liveOnly)} />
-            <div className={styles.pane} />
           </div>
 
           <div className={cn(styles.heroCopy, styles.heroOut)} ref={heroCopyRef}>

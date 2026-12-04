@@ -72,7 +72,10 @@ export default function Header() {
     setUserMenuOpen(false);
     window.location.href = "/";
   };
-  const openMobileMenu = () => setIsOpen(true);
+  const openMobileMenu = () => {
+    menuIconRef.current?.stopAnimation();
+    setIsOpen(true);
+  };
   const closeMobileMenu = () => setIsOpen(false);
 
   return (
@@ -150,8 +153,9 @@ export default function Header() {
               aria-label={isOpen ? "Close menu" : "Open menu"}
               className="grid min-h-11 min-w-11 place-items-center rounded-full text-white transition-colors hover:bg-white/10 xl:hidden"
               onClick={openMobileMenu}
+              onPointerEnter={menuIconTrigger.onPointerEnter}
+              onPointerLeave={menuIconTrigger.onPointerLeave}
               type="button"
-              {...menuIconTrigger}
             >
               <MenuIcon aria-hidden="true" ref={menuIconRef} size={24} />
             </button>

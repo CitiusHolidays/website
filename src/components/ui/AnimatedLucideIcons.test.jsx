@@ -50,4 +50,28 @@ describe("Animated Lucide trigger coverage", () => {
     expect(calls).toEqual(["start:first", "start:second", "stop:first", "stop:second"]);
     await act(async () => root.unmount());
   });
+
+  test("a tap never starts the hover animation, so the icon cannot stick mid-animation", async () => {
+    const calls = [];
+    const ref = {
+      current: {
+        startAnimation: () => calls.push("start"),
+        stopAnimation: () => calls.push("stop"),
+      },
+    };
+    let trigger;
+    const receiveTrigger = (nextTrigger) => {
+      trigger = nextTrigger;
+    };
+    const root = createRoot(document.createElement("div"));
+    await act(async () => root.render(<TriggerProbe firstRef={ref} onReady={receiveTrigger} />));
+
+    trigger.onPointerEnter({ pointerType: "touch" });
+    trigger.onPointerEnter({ pointerType: "pen" });
+    expect(calls).toEqual([]);
+
+    trigger.onPointerEnter({ pointerType: "mouse" });
+    expect(calls).toEqual(["start"]);
+    await act(async () => root.unmount());
+  });
 });
