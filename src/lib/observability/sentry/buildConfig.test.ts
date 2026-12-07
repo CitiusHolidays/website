@@ -52,6 +52,37 @@ describe("Sentry DSN and environment", () => {
     }
   });
 
+  test("Accepts only DNS host names whose DSN survives URL parsing unchanged", () => {
+    for (const value of [
+      // Not a host name at all, or an IP address in a form URL parsing would rewrite.
+      "https://key@example.123/1",
+      "https://key@127.1/1",
+      "https://key@127.0.0.1/1",
+      "https://key@0x7f.0.0.1/1",
+      "https://key@2130706433/1",
+      "https://key@1.2.3/1",
+      // Malformed labels, and a default port that URL parsing drops.
+      "https://key@-sentry.example.com/1",
+      "https://key@sentry-.example.com/1",
+      "https://key@sentry..example.com/1",
+      `https://key@${"a".repeat(64)}.example.com/1`,
+      "https://key@sentry.example.com:443/1",
+      "http://key@sentry.example.com:80/1",
+    ]) {
+      expect(parseSentryDsn(value), value).toBeUndefined();
+    }
+    for (const value of [
+      "https://key@sentry.example.com/1",
+      "http://key@localhost:9000/1",
+      "https://key@o1.ingest.us.sentry.io/4500000000000011",
+      "https://key@sentry-1.example.co.in:8443/relay/2",
+    ]) {
+      const parsed = parseSentryDsn(value);
+      expect(parsed?.dsn, value).toBe(value);
+      expect(new URL(parsed?.dsn ?? "").href).toBe(value);
+    }
+  });
+
   test("Maps VERCEL_ENV to a Sentry environment and defaults to development", () => {
     expect(resolveSentryEnvironment("production")).toBe("production");
     expect(resolveSentryEnvironment("preview")).toBe("preview");

@@ -80,20 +80,23 @@ const SEVERITY_LEVELS = new Set<SeverityLevel>([
 // A query string attached to any token, absolute or relative: `profile?email=a@b.c`,
 // `/trips?id=1`, `?token=x`. A bare trailing `?` ends a sentence and is kept.
 const QUERY_IN_TOKEN = /\?[^\s"'<>]+/g;
-// A fragment on a token that looks like a URL or path (`/a#b`, `doc.html#x`, `a=b#c`). React's
-// `error #418` style codes stand alone and are kept.
-const FRAGMENT_IN_PATH = /((?:^|[\s("'=])[^\s"'<>#]*[/.=][^\s"'<>#]*)#[^\s"'<>]*/g;
-// A bare fragment carrying parameters, such as an OAuth `#access_token=...`.
-const PARAMETER_FRAGMENT = /(^|[\s("'])#[^\s"'<>]*=[^\s"'<>]*/g;
+// Free text splits into tokens at these runs; fragments are judged one token at a time.
+const TOKEN_SEPARATORS = /([\s"'<>]+)/;
+// What may precede a `#` that starts its own token, as in `(#418)`.
+const OPENING_PUNCTUATION = /^[([{]*$/;
 const BEARER_TOKEN = /\bbearer\s+[A-Za-z0-9._~+/=-]+/gi;
 const JWT = /\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*/g;
 const SECRET_ASSIGNMENT =
   /\b(api[_-]?key|authorization|cookie|passw(?:or)?d|secret|session|signature|token)(["']?\s*[:=]\s*["']?)(?!bearer\b|\[)[^\s"',;&]+/gi;
-const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
-const HAS_EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
+// The tunnel feeds these patterns text from the open internet, so each one is linear: a match
+// may start only where its run of characters starts (the captured `$1` is the character before
+// it), never inside a run it would then rescan. No lookbehind: older Safari cannot parse it.
+const EMAIL = /(^|[^A-Z0-9._%+-])[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
+const HAS_EMAIL = /(^|[^A-Z0-9._%+-])[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
 // Convex document ids: lowercase base32, mixing letters and digits.
 const CONVEX_ID = /\b(?=[a-z0-9]*\d)(?=[a-z0-9]*[a-z])[a-z0-9]{28,40}\b/g;
-const LONG_TOKEN = /\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{32,}\b/g;
+const LONG_TOKEN =
+  /(^|[^A-Za-z0-9_-])(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{32,}(?![A-Za-z0-9_-])/g;
 // Passport, visa, and similar document numbers: one or two letters then 6-9 digits.
 const DOCUMENT_NUMBER = /\b[A-Za-z]{1,2}\d{6,9}\b/g;
 const IPV4 = /\b\d{1,3}(?:\.\d{1,3}){3}\b/g;
@@ -109,8 +112,12 @@ const MAX_PHONE_DIGITS = 15;
 
 // Next.js client build output, as the browser reports it or after the SDK's `app://` rewrite.
 // Only these keep their exact path, so uploaded source maps still match.
-const BUILD_ASSET =
+const CLIENT_BUILD_ASSET =
   /^(?:https?:\/\/[a-z0-9.-]+(?::\d{1,5})?|app:\/\/)?\/_next\/static\/[\w.~@+()[\]%/-]+$/i;
+// Next.js server build output (Node and edge) after the server SDK's DistDirRewriteFrames
+// integration rewrites the absolute `.next` path to `app:///_next`. The build plugin uploads the
+// `server` directory's source maps, so these keep their exact path too.
+const SERVER_BUILD_ASSET = /^app:\/\/\/_next\/server\/[\w.~@+()[\]%/-]+$/;
 const HEX_16 = /^[0-9a-f]{16}$/;
 const HEX_32 = /^[0-9a-f]{32}$/;
 const DEBUG_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -121,18 +128,40 @@ function truncate(value: string, limit: number) {
   return value.length > limit ? `${value.slice(0, limit)}${TRUNCATION_MARK}` : value;
 }
 
-function stripUrlQueries(value: string) {
+/**
+ * Removes URL fragments from free text in one linear pass over its tokens. A `#` attached to a
+ * word or path (`/trips#notes`, `profile#Priya-Sharma`, `doc.html#x`, `a=b#c`) starts a
+ * fragment that runs to the end of the token. A token that starts with `#` is kept, so React's
+ * `error #418` codes survive, unless it carries parameters, as an OAuth `#access_token=...` does.
+ */
+function stripFragments(value: string) {
+  if (!value.includes("#")) {
+    return value;
+  }
   return value
-    .replace(QUERY_IN_TOKEN, "")
-    .replace(FRAGMENT_IN_PATH, "$1")
-    .replace(PARAMETER_FRAGMENT, "$1");
+    .split(TOKEN_SEPARATORS)
+    .map((token, index) => {
+      const hash = token.indexOf("#");
+      // Odd entries are the separators the split captured.
+      if (index % 2 === 1 || hash === -1) {
+        return token;
+      }
+      const before = token.slice(0, hash);
+      const standalone = OPENING_PUNCTUATION.test(before) && !token.includes("=", hash);
+      return standalone ? token : before;
+    })
+    .join("");
+}
+
+function stripUrlQueries(value: string) {
+  return stripFragments(value.replace(QUERY_IN_TOKEN, ""));
 }
 
 function redactIdentifiers(value: string) {
   return value
-    .replace(EMAIL, "[email]")
+    .replace(EMAIL, "$1[email]")
     .replace(CONVEX_ID, "[id]")
-    .replace(LONG_TOKEN, "[token]")
+    .replace(LONG_TOKEN, "$1[token]")
     .replace(DOCUMENT_NUMBER, "[document]")
     .replace(IPV4, "[ip]")
     .replace(GROUPED_PHONE, (match, prefix: string, candidate: string) => {
@@ -167,9 +196,16 @@ export function sanitizeUrl(value: string) {
   return truncate(redactIdentifiers(withoutQuery(value)), MAX_TEXT_LENGTH);
 }
 
-/** A Next.js client build asset path, which is kept byte-exact for source-map matching. */
-function isBuildAssetPath(value: string) {
-  return BUILD_ASSET.test(value) && !value.includes("..") && !HAS_EMAIL.test(value);
+/**
+ * Which build output an event's frames come from. The browser and the tunnel accept only client
+ * build assets; only the server SDKs' own capture path accepts server build assets.
+ */
+export type SentryBuildSide = "client" | "server";
+
+/** A Next.js build asset path of that side, which is kept byte-exact for source-map matching. */
+function isBuildAssetPath(value: string, side: SentryBuildSide) {
+  const pattern = side === "server" ? SERVER_BUILD_ASSET : CLIENT_BUILD_ASSET;
+  return pattern.test(value) && !value.includes("..") && !HAS_EMAIL.test(value);
 }
 
 function text(value: string | undefined, limit = MAX_SHORT_TEXT_LENGTH) {
@@ -199,20 +235,20 @@ function listOf<Item>(value: Item[] | undefined): Item[] {
 }
 
 /** Frame paths: build assets stay exact without their query; anything else is sanitized. */
-function framePath(value: string | undefined) {
+function framePath(value: string | undefined, side: SentryBuildSide) {
   if (!isRuntimeString(value)) {
     return;
   }
   const path = withoutQuery(value);
-  return isBuildAssetPath(path) ? path : sanitizeUrl(value);
+  return isBuildAssetPath(path, side) ? path : sanitizeUrl(value);
 }
 
-function scrubFrame(frame: StackFrame): StackFrame {
+function scrubFrame(frame: StackFrame, side: SentryBuildSide): StackFrame {
   return {
-    abs_path: framePath(frame.abs_path),
+    abs_path: framePath(frame.abs_path, side),
     colno: finite(frame.colno),
     debug_id: matching(frame.debug_id, DEBUG_ID),
-    filename: framePath(frame.filename),
+    filename: framePath(frame.filename, side),
     function: text(frame.function),
     in_app: flag(frame.in_app),
     lineno: finite(frame.lineno),
@@ -236,13 +272,19 @@ function scrubMechanism(mechanism: Exception["mechanism"]): Exception["mechanism
   };
 }
 
-function scrubException(exception: Exception, maxFrames: number): Exception {
+function scrubException(exception: Exception, limits: EventLimits): Exception {
   const frames = listOf(exception.stacktrace?.frames).filter(isRuntimeObject);
   return {
     mechanism: scrubMechanism(exception.mechanism),
     module: text(exception.module),
     stacktrace:
-      frames.length > 0 ? { frames: frames.slice(-maxFrames).map(scrubFrame) } : undefined,
+      frames.length > 0
+        ? {
+            frames: frames
+              .slice(-limits.maxFrames)
+              .map((frame) => scrubFrame(frame, limits.buildSide)),
+          }
+        : undefined,
     type: text(exception.type),
     value: text(exception.value, MAX_TEXT_LENGTH),
   };
@@ -354,14 +396,17 @@ function scrubRequest(request: Event["request"]): Event["request"] {
   };
 }
 
-function scrubDebugMeta(debugMeta: Event["debug_meta"]): Event["debug_meta"] {
+function scrubDebugMeta(
+  debugMeta: Event["debug_meta"],
+  side: SentryBuildSide
+): Event["debug_meta"] {
   const images = listOf(debugMeta?.images).flatMap((image) => {
     if (!(isRuntimeObject(image) && image.type === "sourcemap")) {
       return [];
     }
     const codeFile = isRuntimeString(image.code_file) ? withoutQuery(image.code_file) : "";
     const debugId = matching(image.debug_id, DEBUG_ID);
-    return debugId && isBuildAssetPath(codeFile)
+    return debugId && isBuildAssetPath(codeFile, side)
       ? [{ code_file: codeFile, debug_id: debugId, type: "sourcemap" as const }]
       : [];
   });
@@ -376,9 +421,16 @@ export function eventByteLength(event: Event) {
 
 interface EventLimits {
   breadcrumbs: boolean;
+  buildSide: SentryBuildSide;
   maxExceptions: number;
   maxFrames: number;
 }
+
+/**
+ * Sent on every event: Sentry must not infer the sender's IP address. The SDK sets this from
+ * `dataCollection`; the scrubbed event is rebuilt, so it is set again here, for the tunnel too.
+ */
+const SDK_SETTINGS = { infer_ip: "never" } as const;
 
 function buildEvent(event: Event, limits: EventLimits): ErrorEvent {
   const exceptions = listOf(event.exception?.values).filter(isRuntimeObject);
@@ -396,7 +448,7 @@ function buildEvent(event: Event, limits: EventLimits): ErrorEvent {
   return {
     breadcrumbs: breadcrumbs.length > 0 ? breadcrumbs : undefined,
     contexts: scrubContexts(event.contexts),
-    debug_meta: scrubDebugMeta(event.debug_meta),
+    debug_meta: scrubDebugMeta(event.debug_meta, limits.buildSide),
     dist: identifier(event.dist),
     environment: identifier(event.environment),
     event_id: matching(event.event_id, HEX_32),
@@ -405,7 +457,7 @@ function buildEvent(event: Event, limits: EventLimits): ErrorEvent {
         ? {
             values: exceptions
               .slice(-limits.maxExceptions)
-              .map((exception) => scrubException(exception, limits.maxFrames)),
+              .map((exception) => scrubException(exception, limits)),
           }
         : undefined,
     fingerprint: fingerprint.length > 0 ? fingerprint : undefined,
@@ -415,9 +467,11 @@ function buildEvent(event: Event, limits: EventLimits): ErrorEvent {
     platform: identifier(event.platform),
     release: identifier(event.release),
     request: scrubRequest(event.request),
-    sdk: isRuntimeObject(event.sdk)
-      ? { name: identifier(event.sdk.name), version: identifier(event.sdk.version) }
-      : undefined,
+    sdk: {
+      name: isRuntimeObject(event.sdk) ? identifier(event.sdk.name) : undefined,
+      settings: SDK_SETTINGS,
+      version: isRuntimeObject(event.sdk) ? identifier(event.sdk.version) : undefined,
+    },
     tags: scrubTags(event.tags),
     timestamp: finite(event.timestamp),
     transaction: isRuntimeString(event.transaction) ? sanitizeUrl(event.transaction) : undefined,
@@ -433,13 +487,15 @@ function buildEvent(event: Event, limits: EventLimits): ErrorEvent {
  */
 export function scrubEvent(
   event: Event,
-  maxEventBytes = SENTRY_MAX_EVENT_BYTES
+  maxEventBytes = SENTRY_MAX_EVENT_BYTES,
+  buildSide: SentryBuildSide = "client"
 ): ErrorEvent | null {
   if (!isRuntimeObject(event) || event.type !== undefined) {
     return null;
   }
   const full = buildEvent(event, {
     breadcrumbs: true,
+    buildSide,
     maxExceptions: MAX_EXCEPTIONS,
     maxFrames: MAX_FRAMES,
   });
@@ -448,13 +504,19 @@ export function scrubEvent(
   }
   const quiet = buildEvent(event, {
     breadcrumbs: false,
+    buildSide,
     maxExceptions: MAX_EXCEPTIONS,
     maxFrames: MAX_FRAMES,
   });
   if (eventByteLength(quiet) <= maxEventBytes) {
     return quiet;
   }
-  const trimmed = buildEvent(event, { breadcrumbs: false, maxExceptions: 1, maxFrames: 20 });
+  const trimmed = buildEvent(event, {
+    breadcrumbs: false,
+    buildSide,
+    maxExceptions: 1,
+    maxFrames: 20,
+  });
   return eventByteLength(trimmed) <= maxEventBytes ? trimmed : null;
 }
 
@@ -519,11 +581,12 @@ export function createSourceRateLimiter(
  */
 export function createBeforeSend(
   rateLimiter: SourceRateLimiter,
+  buildSide: SentryBuildSide = "client",
   maxEventBytes = SENTRY_MAX_EVENT_BYTES
 ) {
   return (event: Event): ErrorEvent | null => {
     const source = eventSource(event);
-    const scrubbed = scrubEvent(event, maxEventBytes);
+    const scrubbed = scrubEvent(event, maxEventBytes, buildSide);
     if (!(scrubbed && rateLimiter.allow(source))) {
       return null;
     }

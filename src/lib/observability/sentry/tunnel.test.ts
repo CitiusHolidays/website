@@ -157,7 +157,32 @@ describe("Sentry tunnel", () => {
     expect(event.exception.values[0].value).toBe("Booking failed for [email]");
     expect(event.user).toBeUndefined();
     expect(event.tags).toEqual({ redaction_policy_version: SENTRY_REDACTION_POLICY_VERSION });
+    // Sentry must not infer the visitor's IP, even though the browser's event did not say so.
+    expect(event.sdk).toEqual({ settings: { infer_ip: "never" } });
     expect(forwarded.body).not.toContain("traveller@example.com");
+  });
+
+  test("Never vouches for server build paths: a browser envelope loses server debug images", async () => {
+    const upstream = recordingFetch();
+    const serverChunk = "app:///_next/server/chunks/ssr/page.js";
+    const payload = JSON.stringify({
+      debug_meta: {
+        images: [
+          {
+            code_file: serverChunk,
+            debug_id: "c3a5b1d2-0000-4000-8000-000000000001",
+            type: "sourcemap",
+          },
+        ],
+      },
+      exception: { values: [{ type: "Error", value: "x" }] },
+    });
+    await relaySentryEnvelope(post(envelope(EVENT_HEADERS, [[{ type: "event" }, payload]])), {
+      allowedDsn,
+      fetch: upstream.fetch,
+    });
+    const event = JSON.parse(forwardedEnvelope(upstream.calls[0]).items[0]?.payload ?? "{}");
+    expect(event.debug_meta).toBeUndefined();
   });
 
   test("Relays only the browser DSN: the server DSN and other projects are refused", async () => {
@@ -293,10 +318,28 @@ describe("Sentry tunnel", () => {
     expect(accepted.status).toBe(200);
     expect(upstream.calls).toHaveLength(1);
 
-    const chunk = "x".repeat(16_384);
-    const oversized = streamedPost(streamOf(Array.from({ length: 5 }, () => chunk)));
-    const refused = await relaySentryEnvelope(oversized, { allowedDsn, fetch: upstream.fetch });
+    // The oversized body never ends: the relay must stop at the cap and cancel the stream, not
+    // wait for the end or for the (here very long) body deadline.
+    let cancelled = false;
+    const endless = new ReadableStream<Uint8Array>({
+      cancel() {
+        cancelled = true;
+      },
+      start(controller) {
+        for (let index = 0; index < 5; index += 1) {
+          controller.enqueue(new TextEncoder().encode("x".repeat(16_384)));
+        }
+      },
+    });
+    const started = Date.now();
+    const refused = await relaySentryEnvelope(streamedPost(endless), {
+      allowedDsn,
+      bodyTimeoutMs: 60_000,
+      fetch: upstream.fetch,
+    });
     expect(refused.status).toBe(413);
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(cancelled).toBe(true);
     expect(upstream.calls).toHaveLength(1);
   });
 

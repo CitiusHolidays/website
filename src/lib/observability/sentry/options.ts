@@ -114,8 +114,13 @@ export const SENTRY_DATA_COLLECTION = {
  * non-error item that still appears.
  */
 export function buildSentryOptions(settings: SentryRuntimeSettings): SentryInitOptions {
-  const beforeSend = createBeforeSend(createSourceRateLimiter(SENTRY_PER_SOURCE_EVENTS_PER_MINUTE));
-  const added = [envelopeGuardIntegration()];
+  // Only the server SDKs keep exact server build paths; the browser keeps client chunk paths.
+  const buildSide = settings.runtime === "server" ? "server" : "client";
+  const beforeSend = createBeforeSend(
+    createSourceRateLimiter(SENTRY_PER_SOURCE_EVENTS_PER_MINUTE),
+    buildSide
+  );
+  const added = [envelopeGuardIntegration(buildSide)];
   if (settings.runtime === "browser") {
     added.push(settings.breadcrumbsIntegration(BROWSER_BREADCRUMBS));
   }

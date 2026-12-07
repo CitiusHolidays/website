@@ -94,6 +94,46 @@ describe("redactText", () => {
     );
   });
 
+  test("Strips fragments on extensionless relative paths, keeping standalone React error codes", () => {
+    expect(redactText("See profile#Priya-Sharma for details")).toBe("See profile for details");
+    expect(redactText("open trips/2026#guest-list now")).toBe("open trips/2026 now");
+    expect(redactText('href="account#Priya"')).toBe('href="account"');
+    expect(redactText("Minified React error #418; see (#423) and [#425]")).toBe(
+      "Minified React error #418; see (#423) and [#425]"
+    );
+    expect(redactText("state (#id_token=abc) lost")).toBe("state ( lost");
+  });
+
+  test("Redacts 128 KiB of adversarial text in linear time", () => {
+    // Each input made a pattern rescan the rest of the input from every position: fragment-free
+    // paths, dotted or dashed runs with no email or token in them, and long letter runs.
+    const adversarialInputs = [
+      (size: number) => "a/".repeat(size / 2),
+      (size: number) => "a.".repeat(size / 2),
+      (size: number) => "a-".repeat(size / 2),
+      (size: number) => "1-".repeat(size / 2),
+      (size: number) => `${"a.".repeat(size / 2)}@`,
+      (size: number) => "a".repeat(size),
+    ];
+    const fastest = (input: string) =>
+      Math.min(
+        ...Array.from({ length: 3 }, () => {
+          const start = performance.now();
+          redactText(input);
+          sanitizeUrl(input);
+          return performance.now() - start;
+        })
+      );
+    for (const makeInput of adversarialInputs) {
+      const small = fastest(makeInput(32_768));
+      const large = fastest(makeInput(131_072));
+      // A generous ceiling: the quadratic patterns took seconds here.
+      expect(large).toBeLessThan(250);
+      // Four times the input may cost about four times the time, never sixteen.
+      expect(large).toBeLessThan(small * 8 + 25);
+    }
+  });
+
   test("Redacts bearer tokens, JWTs, and secret assignments", () => {
     expect(redactText("Authorization: Bearer abc.def-ghi")).toBe("Authorization: Bearer [token]");
     expect(redactText("jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.c2lnbmF0dXJl here")).toBe(
@@ -183,7 +223,11 @@ describe("scrubEvent", () => {
       "tags",
     ]);
     expect(scrubbed?.release).toBe("a".repeat(40));
-    expect(scrubbed?.sdk).toEqual({ name: "sentry.javascript.nextjs", version: "11.23.0" });
+    expect(scrubbed?.sdk).toEqual({
+      name: "sentry.javascript.nextjs",
+      settings: { infer_ip: "never" },
+      version: "11.23.0",
+    });
   });
 
   test("Keeps only allowlisted keys of allowlisted contexts", () => {
@@ -329,6 +373,56 @@ describe("scrubEvent", () => {
     });
   });
 
+  test("Keeps server build paths and their debug images exact on the server capture path only", () => {
+    const debugId = "c3a5b1d2-0000-4000-8000-000000000001";
+    // As the Node SDK reports it after DistDirRewriteFrames (checked against 11.23.0).
+    const serverChunk = "app:///_next/server/chunks/ssr/[root-of-the-server]__0a1b2c._.js";
+    const event = errorEvent({
+      debug_meta: { images: [{ code_file: serverChunk, debug_id: debugId, type: "sourcemap" }] },
+      exception: {
+        values: [
+          {
+            stacktrace: { frames: [{ filename: serverChunk, function: "render", lineno: 10 }] },
+            type: "Error",
+            value: "Itinerary render failed",
+          },
+        ],
+      },
+    });
+    const server = scrubEvent(event, SENTRY_MAX_EVENT_BYTES, "server");
+    expect(server?.exception?.values?.[0]?.stacktrace?.frames?.[0]?.filename).toBe(serverChunk);
+    expect(server?.debug_meta).toEqual({
+      images: [{ code_file: serverChunk, debug_id: debugId, type: "sourcemap" }],
+    });
+    // The browser and the tunnel never vouch for server paths: no server debug image survives.
+    expect(scrubEvent(event)?.debug_meta).toBeUndefined();
+    // The server side does not keep client chunks or arbitrary server paths exact either.
+    const other = scrubEvent(
+      errorEvent({
+        debug_meta: {
+          images: [
+            { code_file: "/var/task/priya@example.com/x.js", debug_id: debugId, type: "sourcemap" },
+          ],
+        },
+      }),
+      SENTRY_MAX_EVENT_BYTES,
+      "server"
+    );
+    expect(other?.debug_meta).toBeUndefined();
+  });
+
+  test("Stamps sdk.settings.infer_ip never on every event, even one without SDK info", () => {
+    expect(scrubEvent(errorEvent())?.sdk?.settings).toEqual({ infer_ip: "never" });
+    expect(
+      scrubEvent(
+        fromAny({
+          ...errorEvent(),
+          sdk: { name: "x", settings: { infer_ip: "auto" }, version: "1" },
+        })
+      )?.sdk?.settings
+    ).toEqual({ infer_ip: "never" });
+  });
+
   test("Drops UI breadcrumbs exactly as the browser SDK records them", () => {
     // The shape of the Breadcrumbs integration's DOM handler: the element path in `message`,
     // including the aria-label a staff screen sets to a traveller's name.
@@ -408,7 +502,7 @@ describe("scrubEvent", () => {
     expect<object | null>(scrubEvent(malformed)).toEqual({
       contexts: {},
       fingerprint: ["[email]"],
-      sdk: { name: undefined, version: undefined },
+      sdk: { name: undefined, settings: { infer_ip: "never" }, version: undefined },
       tags: { redaction_policy_version: SENTRY_REDACTION_POLICY_VERSION },
     });
   });

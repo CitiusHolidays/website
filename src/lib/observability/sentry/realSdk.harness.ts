@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import path from "node:path";
 import { isRuntimeString } from "@/lib/runtimeValues";
 import { buildSentryOptions } from "./options";
 
@@ -11,6 +12,7 @@ import { buildSentryOptions } from "./options";
  * Usage: <bundle> <scenario> <browser|node|edge> <dsn>
  *   breadcrumbs  browser: a click on a control whose aria-label names a traveller, a navigation
  *                with a query string, then an error
+ *   debugIds     node/edge: an error in a server build chunk that carries a source-map debug ID
  *   sizes        an error whose scrubbed size sweeps across the 16 KiB cap, on one client
  *   trace        an error inside an incoming sampled `sentry-trace`/`baggage` trace, then a
  *                Next.js request error carrying the same headers
@@ -18,6 +20,9 @@ import { buildSentryOptions } from "./options";
  */
 
 const HARNESS_OUTPUT_MARK = "SENTRY_HARNESS_RESULT ";
+// A Turbopack server chunk name and the debug ID the build plugin would inject for it.
+const SERVER_CHUNK = "[root-of-the-server]__0a1b2c._.js";
+const SERVER_DEBUG_ID = "c3a5b1d2-0000-4000-8000-000000000001";
 const harnessDsn = process.argv[4] ?? "";
 const TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
 const PARENT_SPAN_ID = "00f067aa0ba902b7";
@@ -134,8 +139,33 @@ async function breadcrumbs(sentry: SentrySdk) {
     "",
     "/portal/trips/jx7b8k2m9q4w6e1r3t5y8u0i2o4p6a8s?guest=priya@example.com#notes"
   );
+  // What the SDK collected, before any scrubber runs: collection itself must skip the click.
+  const recorded = sentry
+    .getIsolationScope()
+    .getScopeData()
+    .breadcrumbs.map((breadcrumb) => breadcrumb.category ?? "");
   sentry.captureException(new Error("Booking table failed"));
   await sentry.flush(2000);
+  return { recordedCategories: recorded.join(",") };
+}
+
+/**
+ * A server error in a build chunk with a debug ID, as the build plugin injects it: the server
+ * SDK rewrites the `.next` path to `app:///_next`, and the event must keep that path and its
+ * source-map debug image so Sentry can symbolicate it.
+ */
+async function debugIds(sentry: SentrySdk, runtime: string) {
+  const chunk = path.join(process.cwd(), ".next", "server", "chunks", "ssr", SERVER_CHUNK);
+  process.env._sentryRewriteFramesDistDir = ".next";
+  Object.defineProperty(globalThis, "_sentryDebugIds", {
+    configurable: true,
+    value: { [`Error\n    at inject (${chunk}:1:1)`]: SERVER_DEBUG_ID },
+  });
+  sentry.init(siteOptions(sentry, runtime));
+  const error = new Error("Itinerary render failed");
+  error.stack = `Error: Itinerary render failed\n    at render (${chunk}:10:5)`;
+  sentry.captureException(error);
+  await sentry.flush(3000);
   return {};
 }
 
@@ -199,6 +229,7 @@ async function main() {
   const sentry = await import("@sentry/nextjs");
   const scenarios = new Map<string, () => Promise<HarnessResult["facts"]>>([
     ["breadcrumbs", () => breadcrumbs(sentry)],
+    ["debugIds", () => debugIds(sentry, runtime)],
     ["raw", () => raw(sentry)],
     ["sizes", () => sizes(sentry, runtime)],
     ["trace", () => trace(sentry, runtime)],

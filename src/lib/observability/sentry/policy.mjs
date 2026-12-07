@@ -7,7 +7,7 @@
  */
 
 /** Stamped on every event as the `redaction_policy_version` tag. */
-export const SENTRY_REDACTION_POLICY_VERSION = "2026-12-06.2";
+export const SENTRY_REDACTION_POLICY_VERSION = "2026-12-07.1";
 
 /** Larger events are trimmed, then dropped if still too large. */
 export const SENTRY_MAX_EVENT_BYTES = 16_384;
@@ -30,10 +30,19 @@ const ENVIRONMENTS = new Set(["development", "preview", "production"]);
  * allowlist all hold the same string.
  *
  *   protocol :// public key @ host [:port] / [path/] numeric project id
+ *
+ * The host must be a DNS name: dot-separated labels of lower-case letters, digits, and inner
+ * hyphens, ending in a label that has a letter. IP addresses are refused outright (WHATWG URL
+ * parsing would turn `127.1` or `0x7f.1` into another host, and `example.123` is no host at
+ * all), so a self-hosted Sentry needs a DNS name. Finally the rebuilt DSN must survive
+ * `new URL()` unchanged, which also refuses a default port such as `https://...:443`.
  */
 const DSN_PATTERN =
   /^(https?):\/\/(\w+)@([a-z0-9-]+(?:\.[a-z0-9-]+)*)(?::([1-9]\d{0,4}))?\/((?:[\w.~-]+\/)*)(\d+)$/;
 const DOT_SEGMENT = /^\.+$/;
+const HOST_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const HAS_LETTER = /[a-z]/;
+const MAX_HOST_LENGTH = 253;
 const MAX_PORT = 65_535;
 
 /**
@@ -44,6 +53,34 @@ const MAX_PORT = 65_535;
 export function resolveSentryEnvironment(vercelEnv) {
   const value = vercelEnv?.trim() ?? "";
   return ENVIRONMENTS.has(value) ? value : "development";
+}
+
+/**
+ * A DNS host name, never an IP address in any notation.
+ *
+ * @param {string} host
+ */
+function isDnsHost(host) {
+  const labels = host.split(".");
+  return (
+    host.length <= MAX_HOST_LENGTH &&
+    labels.every((label) => HOST_LABEL.test(label)) &&
+    HAS_LETTER.test(labels.at(-1) ?? "")
+  );
+}
+
+/**
+ * True when the URL parser reads the DSN back exactly as written: no rewritten host, port, or
+ * path, and no password.
+ *
+ * @param {string} dsn
+ */
+function isCanonicalUrl(dsn) {
+  try {
+    return new URL(dsn).href === dsn;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -69,13 +106,21 @@ export function parseSentryDsn(value) {
   }
   const [, protocol, publicKey, host, port = "", pathWithSlash = "", projectId] = match;
   const path = pathWithSlash.slice(0, -1);
-  if (Number(port) > MAX_PORT || path.split("/").some((segment) => DOT_SEGMENT.test(segment))) {
+  if (
+    !isDnsHost(host) ||
+    Number(port) > MAX_PORT ||
+    path.split("/").some((segment) => DOT_SEGMENT.test(segment))
+  ) {
     return;
   }
   const hostAndPort = port ? `${host}:${port}` : host;
   const prefix = path ? `/${path}` : "";
+  const dsn = `${protocol}://${publicKey}@${hostAndPort}${prefix}/${projectId}`;
+  if (!isCanonicalUrl(dsn)) {
+    return;
+  }
   return {
-    dsn: `${protocol}://${publicKey}@${hostAndPort}${prefix}/${projectId}`,
+    dsn,
     envelopeUrl: `${protocol}://${hostAndPort}${prefix}/api/${projectId}/envelope/`,
     projectId,
     publicKey,

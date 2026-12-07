@@ -135,7 +135,10 @@ describe("Real Sentry SDK with this site's options", () => {
   test(
     "Browser: DOM breadcrumbs are never recorded, so a traveller's name in an aria-label cannot leave",
     async () => {
-      const { envelopes } = await runHarness("browser", "breadcrumbs");
+      const { envelopes, facts } = await runHarness("browser", "breadcrumbs");
+      // The SDK's isolation scope, read before any scrubber runs, holds the navigation only:
+      // the click is never collected, so the scrubber is not what keeps the name out.
+      expect(facts).toEqual({ recordedCategories: "navigation" });
       expect(envelopes).toHaveLength(1);
       const [envelope] = envelopes;
       expect(envelope?.text).not.toContain("Priya");
@@ -182,9 +185,33 @@ describe("Real Sentry SDK with this site's options", () => {
           ).toBe(true);
           expect(eventPayload(envelope).sdk).toEqual({
             name: "sentry.javascript.nextjs",
+            settings: { infer_ip: "never" },
             version: "11.23.0",
           });
         }
+      },
+      CHILD_TEST_TIMEOUT_MS
+    );
+  }
+
+  for (const runtime of ["node", "edge"] as const) {
+    test(
+      `${runtime}: a server build chunk keeps its exact path and source-map debug image`,
+      async () => {
+        const { envelopes } = await runHarness(runtime, "debugIds");
+        expect(envelopes).toHaveLength(1);
+        const event = eventPayload(envelopes[0]);
+        const chunk = "app:///_next/server/chunks/ssr/[root-of-the-server]__0a1b2c._.js";
+        expect(event.exception.values[0].stacktrace.frames.at(-1).filename).toBe(chunk);
+        expect(event.debug_meta).toEqual({
+          images: [
+            {
+              code_file: chunk,
+              debug_id: "c3a5b1d2-0000-4000-8000-000000000001",
+              type: "sourcemap",
+            },
+          ],
+        });
       },
       CHILD_TEST_TIMEOUT_MS
     );

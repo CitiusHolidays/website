@@ -55,10 +55,13 @@ turns monitoring off with a build warning instead of failing the build.
 
 One DSN parser (`parseSentryDsn` in `src/lib/observability/sentry/policy.mjs`) serves build
 validation, `Sentry.init`, and the tunnel allowlist, so all three hold the same canonical string.
-It accepts only `http(s)://<public key>@<lower-case host>[:port]/[path/]<numeric project id>` and
+It accepts only `http(s)://<public key>@<DNS host>[:port]/[path/]<numeric project id>` and
 refuses anything the SDK would reject or quietly rewrite: a password, a query or fragment, a
-non-numeric project id, an upper-case or IPv6 host, an out-of-range port, or a dot path segment.
-A refused DSN is never published to the browser.
+non-numeric project id, an upper-case host, an out-of-range or default port (`:443` on `https`),
+or a dot path segment. The host must be a DNS name whose last label has a letter, so IP addresses
+in any form (`127.0.0.1`, `127.1`, `[::1]`) and non-hosts like `example.123` are refused; a
+self-hosted Sentry needs a DNS name. The rebuilt DSN must also come back from `new URL()`
+unchanged. A refused DSN is never published to the browser.
 
 ### Same-origin tunnel and CSP
 
@@ -91,7 +94,7 @@ it.
 The SDK's managed tunnel (`tunnelRoute`) is turned off: it is deprecated in Sentry 11 and its
 forwarder passes the client IP and referrer to Sentry.
 
-## Privacy policy (redaction policy `2026-12-06.2`)
+## Privacy policy (redaction policy `2026-12-07.1`)
 
 Sentry 11 removed `sendDefaultPii`; its replacement, `dataCollection`, collects cookies, headers,
 query strings, and user details by default. Every `dataCollection` setting is turned off except the
@@ -103,17 +106,26 @@ rather than deleting known-bad fields, so a field a later SDK adds is dropped by
   identifiers (`event_id`, release, dist, environment, platform), timestamp, and the SDK name and
   version; `user`, `server_name`, `extra`, `modules`, `threads`, spans, the SDK's integration and
   package lists, and every other field are dropped;
+- every event, from the SDKs and through the tunnel, carries `sdk.settings.infer_ip: "never"`, so
+  Sentry does not attach the sender's IP address;
 - contexts and tags are allowlisted per key, and each kept value is checked for its expected shape
   and redacted: `app` (`app_memory`, `app_start_time`), `browser` and `os` (`name`, `version`),
   `nextjs` (`request_path`, `route_type`, `router_kind`, `router_path`, paths without queries),
   `react` and `runtime` versions, and `trace` (`span_id`, `trace_id` as hex ids only); tags
   `boundary`, `source`, and `turbopack`, plus the `redaction_policy_version` tag on every event;
-- stack frames keep exact file paths only for recognized Next.js client build assets
-  (`/_next/static/...`, without a query), so private source maps still match; every other path,
-  including server chunk paths, and every function and module name is sanitized like free text;
-  debug images are kept only as `{code_file, debug_id, type: "sourcemap"}` for those build assets;
+- stack frames keep exact file paths only for recognized Next.js build assets, without a query,
+  so private source maps still match: client chunks (`/_next/static/...`) everywhere, and server
+  chunks (`app:///_next/server/...`, as the server SDK rewrites the `.next` path) only on the
+  Node and edge SDKs' own capture path, never through the browser or the tunnel; every other path
+  and every function and module name is sanitized like free text; debug images are kept only as
+  `{code_file, debug_id, type: "sourcemap"}` for those same build assets;
 - strips query strings and fragments from absolute, relative, and document-relative URLs, both in
-  URL fields and inside free text such as messages and exception values;
+  URL fields and inside free text such as messages and exception values. In free text, a `#`
+  attached to a word or path (`profile#Priya-Sharma`) starts a fragment that is removed; a token
+  that starts with `#`, like React's `error #418`, is kept unless it carries parameters
+  (`#access_token=...`);
+- every free-text pattern runs in linear time, because the tunnel feeds it text from the open
+  internet;
 - redacts emails, phone numbers, passport-like document numbers, long digit runs, IP addresses,
   bearer tokens and JWTs, secret assignments, and Convex document ids in messages, exception values,
   tags, fingerprints, and breadcrumb messages;

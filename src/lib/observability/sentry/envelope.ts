@@ -1,7 +1,7 @@
 import type { ErrorEvent, Event, init } from "@sentry/nextjs";
 import { isRuntimeObject, isRuntimeString } from "@/lib/runtimeValues";
 import { SENTRY_MAX_EVENT_BYTES } from "./policy.mjs";
-import { scrubEvent } from "./scrub";
+import { type SentryBuildSide, scrubEvent } from "./scrub";
 
 /**
  * The last check before anything leaves for Sentry, shared by the SDK envelope guard and the
@@ -91,10 +91,11 @@ export function serializeEventEnvelope(headers: EventEnvelopeHeaders, event: Err
 export function fitEventToEnvelope(
   headers: EventEnvelopeHeaders,
   event: Event,
-  maxBytes = SENTRY_MAX_EVENT_BYTES
+  maxBytes = SENTRY_MAX_EVENT_BYTES,
+  buildSide: SentryBuildSide = "client"
 ) {
   const framing = utf8ByteLength(serializeEventEnvelope(headers, { type: undefined })) - 2;
-  const scrubbed = scrubEvent(event, maxBytes - framing);
+  const scrubbed = scrubEvent(event, maxBytes - framing, buildSide);
   return scrubbed && utf8ByteLength(serializeEventEnvelope(headers, scrubbed)) <= maxBytes
     ? scrubbed
     : null;
@@ -106,7 +107,11 @@ export function fitEventToEnvelope(
  * client reports, attachments, transactions, spans, replays, logs, and anything a later SDK
  * adds are removed.
  */
-function guardOutgoingEnvelope(envelope: MutableEnvelope, maxBytes = SENTRY_MAX_EVENT_BYTES) {
+function guardOutgoingEnvelope(
+  envelope: MutableEnvelope,
+  buildSide: SentryBuildSide,
+  maxBytes: number
+) {
   const headerDsn = envelope[0].dsn;
   const headers = sanitizeEnvelopeHeaders(
     envelope[0],
@@ -119,7 +124,7 @@ function guardOutgoingEnvelope(envelope: MutableEnvelope, maxBytes = SENTRY_MAX_
   // is passed on.
   const event =
     isRuntimeObject(payload) && !ArrayBuffer.isView(payload)
-      ? fitEventToEnvelope(headers, payload as Event, maxBytes)
+      ? fitEventToEnvelope(headers, payload as Event, maxBytes, buildSide)
       : null;
   envelope[0] = headers;
   envelope[1].splice(
@@ -134,11 +139,16 @@ function guardOutgoingEnvelope(envelope: MutableEnvelope, maxBytes = SENTRY_MAX_
  * `beforeEnvelope`, which the SDK (11.23.0, `Client.sendEnvelope`) emits with the same envelope
  * object it then hands to its transport; a real-SDK test pins that behaviour.
  */
-export function envelopeGuardIntegration(maxBytes = SENTRY_MAX_EVENT_BYTES): SentryIntegration {
+export function envelopeGuardIntegration(
+  buildSide: SentryBuildSide = "client",
+  maxBytes = SENTRY_MAX_EVENT_BYTES
+): SentryIntegration {
   return {
     name: "CitiusEnvelopeGuard",
     setup(client) {
-      client.on("beforeEnvelope", (envelope) => guardOutgoingEnvelope(envelope, maxBytes));
+      client.on("beforeEnvelope", (envelope) =>
+        guardOutgoingEnvelope(envelope, buildSide, maxBytes)
+      );
     },
   };
 }
