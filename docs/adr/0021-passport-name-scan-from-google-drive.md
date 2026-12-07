@@ -126,7 +126,11 @@ row's outcome when one request fails.
 
 **Attempts.** Each start or restart bumps the run's `attempt`. Every scheduled step and write
 carries it, and a step from an older attempt does nothing. Queries expose `stalled` when an active
-run's heartbeat is more than five minutes old, and the portal offers "Restart scan".
+run's heartbeat is more than five minutes old, and the portal offers "Restart scan". A batch marks
+each file with its attempt as it begins reading it and clears the mark with the outcome. A file
+still marked when the next batch claims it never finished (its read hung or killed the worker), so
+it fails as `read_interrupted` and is not read again until it changes in Drive: one bad file cannot
+stop every restart. A file whose read throws is recorded as `ocr_failed` and the batch goes on.
 
 **Reconciling reruns.** Rows store the Drive file's version (or modified time). A changed file is
 read again and its review reset, including a row already applied; a file gone from the folder is
@@ -137,7 +141,10 @@ rows nobody applied are reclaimed first, and files that still do not fit are cou
 **Budgets.** Files the listing says are over 10 MB are refused as `too_large_for_drive_ocr` before
 any download or copy, and streamed reads stop at the same cap. Every Google request has a 20-second
 `AbortController` timeout (reported as `google_unavailable`). Listings read at most five pages. A
-batch starts no new file after four minutes, leaving time to delete the temporary Doc.
+batch starts no new file after four minutes, leaving time to delete the temporary Doc, and none
+after Drive answers `drive_rate_limited` (the next batch waits 30 seconds). Exported OCR text over
+256 KB is refused as `ocr_failed`, and the MRZ pattern is bounded to TD3 lengths and only tried on
+lines short enough to be MRZ, so hostile text cannot make name extraction slow.
 
 **Maintenance job.** `maintain_google_drive` (`jobs.maintain_google_drive`, every 15 minutes,
 standard state on, initialised by the same catalog migration) retries pending revokes and deletes
@@ -174,14 +181,20 @@ those records and deletes with the account that created the Doc; the record is c
 Google confirms the delete or answers 404. A record whose account is no longer connected is kept
 and shown to Admins: "N temporary copies left in <account> — delete them in Drive". The app-property
 listing sweep and the per-row `tempDocNotDeleted` flag were removed; a run's `cleanupPending` is
-the count of its records.
+the count of its records. A delete Drive refuses backs off like the revoke queue (`attempts`,
+`nextAttemptAt`, `exhausted`): cleanup selects due, non-exhausted records through the index before
+taking its batch, so refused Docs never crowd out the rest, and after 20 tries a record is shown to
+Admins to delete by hand. Once an Admin has deleted Docs in Drive, they say so in Settings
+(confirm-gated) and the records are cleared: every record of an account the CRM is not connected
+as, or only the given-up ones of the connected account. Settings reads these per account through
+the index, bounded in accounts and records.
 
 **Generated labels instead of redacted file names.** File names never leave the Drive action.
 Recording a listing takes only Drive ids, versions, sizes and each file's ordinal in Drive-name
 order, and the portal shows "Passport 12 of 42" with a link built from the Drive file id for staff
 the folder is shared with. Staff-edited names go through the same server-side validator as OCR
-names (letters in any script, spaces, hyphens, apostrophes, length cap) before any write to a
-result, a traveller or an activity message.
+names (NFC-normalized; letters and combining marks in any script, spaces, hyphens, apostrophes,
+length cap) before any write to a result, a traveller or an activity message.
 
 **Binding re-checks authority.** The listing step re-checks the starter's current authority (scan
 authority, office grant and, for a move, the rebind role) and that the Job Card still exists before

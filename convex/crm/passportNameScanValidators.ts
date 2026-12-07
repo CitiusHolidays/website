@@ -19,6 +19,9 @@ export const scanFileFailureValidator = v.union(
   v.literal("google_unavailable"),
   v.literal("no_name_found"),
   v.literal("ocr_failed"),
+  // Reading this file was under way when the scan stalled or its worker died; a restart skips it
+  // so one bad file cannot stop the scan again. A new version of the file is read.
+  v.literal("read_interrupted"),
   v.literal("too_large_for_drive_ocr"),
   v.literal("unsupported_type")
 );
@@ -173,6 +176,8 @@ export const passportNameScanTables = {
      */
     ordinal: v.number(),
     possiblyTruncated: v.optional(v.boolean()),
+    /** The attempt that began reading this queued file; cleared when its outcome is recorded. */
+    readingAttempt: v.optional(v.number()),
     /** The file is no longer in the folder: hidden from review and apply. */
     removedFromFolder: v.optional(v.boolean()),
     /** Bumps whenever the row is reset or read; an apply must name the revision it reviewed. */
@@ -214,9 +219,15 @@ export const passportNameScanTables = {
    */
   passportNameScanTempDocs: {
     accountEmail: v.string(),
+    /** Cleanup deletes Drive refused; the job backs off after each, like the revoke queue. */
+    attempts: v.number(),
     createdAt: v.number(),
     driveFileId: v.string(),
+    /** Automatic cleanup gave up: an Admin deletes the Doc in Drive by hand. */
+    exhausted: v.boolean(),
     generation: v.number(),
+    /** When the cleanup job may next try deleting it. */
+    nextAttemptAt: v.number(),
     runId: v.id("passportNameScanRuns"),
   },
 };

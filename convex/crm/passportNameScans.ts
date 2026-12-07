@@ -3,7 +3,12 @@ import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internalMutation, internalQuery, mutation, query } from "../_generated/server";
-import { connectionStateValidator, googleDriveConnectionState } from "./googleDriveConnection";
+import {
+  connectionStateValidator,
+  googleDriveConnectionState,
+  MAX_AUTOMATIC_REVOKE_ATTEMPTS,
+  nextRevokeAttemptAt,
+} from "./googleDriveConnection";
 import { jobCardRecordGrant, PERMISSIONS, type PortalAccess, requireStaff } from "./lib";
 import { parseDriveFolderId } from "./lib/driveFolderLink";
 import { DRIVE_OCR_MIME_TYPES, MAX_OCR_SOURCE_BYTES } from "./lib/googleDriveApi";
@@ -739,11 +744,51 @@ export const getRunForListing = internalQuery({
   returns: v.union(v.null(), v.object({ folderId: v.string() })),
 });
 
-/** Whether a batch's attempt is still the run's current scanning attempt. */
-export const isAttemptCurrent = internalQuery({
-  args: attemptArgs,
-  handler: async (ctx, args) => (await currentRun(ctx, args, "scanning")) !== null,
+/**
+ * Whether a batch's attempt is still the run's current scanning attempt, asked just before a
+ * file is read. When it is, the queued row is marked as being read by this attempt, so a read
+ * that never finishes (the worker hung or died) is skipped by the next batch instead of
+ * stopping every restart on the same file.
+ */
+export const beginFileRead = internalMutation({
+  args: { ...attemptArgs, resultId: v.id("passportNameScanResults") },
+  handler: async (ctx, args) => {
+    const run = await currentRun(ctx, args, "scanning");
+    if (!run) {
+      return false;
+    }
+    const result = await ctx.db.get("passportNameScanResults", args.resultId);
+    if (result?.runId === run._id && result.ocrStatus === "queued") {
+      await ctx.db.patch("passportNameScanResults", result._id, { readingAttempt: args.attempt });
+    }
+    return true;
+  },
   returns: v.boolean(),
+});
+
+/** Clears the reading mark of a read that finished after its attempt ended: not interrupted. */
+async function releaseFileRead(
+  ctx: MutationCtx,
+  result: Doc<"passportNameScanResults"> | null,
+  attempt: number
+) {
+  if (result?.ocrStatus === "queued" && result.readingAttempt === attempt) {
+    await ctx.db.patch("passportNameScanResults", result._id, { readingAttempt: undefined });
+  }
+}
+
+/** A batch superseded mid-read lets go of the file, so the newer attempt reads it. */
+export const abandonFileRead = internalMutation({
+  args: { ...attemptArgs, resultId: v.id("passportNameScanResults") },
+  handler: async (ctx, args) => {
+    await releaseFileRead(
+      ctx,
+      await ctx.db.get("passportNameScanResults", args.resultId),
+      args.attempt
+    );
+    return null;
+  },
+  returns: v.null(),
 });
 
 /** Recomputes a run's counts from its rows; removed files are left out. */
@@ -851,6 +896,7 @@ const FRESH_READ = {
   givenNames: undefined,
   mrzChecksumValid: undefined,
   possiblyTruncated: undefined,
+  readingAttempt: undefined,
   removedFromFolder: undefined,
   reviewStatus: "pending" as const,
   source: undefined,
@@ -877,7 +923,9 @@ function listedRowUpdate(row: Doc<"passportNameScanResults">, file: ListedFile, 
   if (
     status.ocrStatus === "queued" &&
     row.ocrStatus === "failed" &&
-    row.reviewStatus === "pending"
+    row.reviewStatus === "pending" &&
+    // A file whose read never finished is not retried until it changes in Drive.
+    row.failureCode !== "read_interrupted"
   ) {
     return { ...listed, ...status };
   }
@@ -896,7 +944,11 @@ function markRemovedRows(
   return gone.map((row) => {
     const unqueue =
       row.ocrStatus === "queued"
-        ? { failureCode: "file_not_accessible" as const, ocrStatus: "failed" as const }
+        ? {
+            failureCode: "file_not_accessible" as const,
+            ocrStatus: "failed" as const,
+            readingAttempt: undefined,
+          }
         : {};
     return ctx.db.patch("passportNameScanResults", row._id, {
       ...unqueue,
@@ -1052,10 +1104,29 @@ export const claimBatch = internalMutation({
     }
     const now = Date.now();
     await ctx.db.patch("passportNameScanRuns", run._id, { heartbeatAt: now, updatedAt: now });
-    const rows = await ctx.db
+    const queued = await ctx.db
       .query("passportNameScanResults")
       .withIndex("by_runId_and_ocrStatus", (q) => q.eq("runId", run._id).eq("ocrStatus", "queued"))
       .take(PASSPORT_NAME_SCAN_BATCH_SIZE);
+    // Batches of one attempt run one after another, and each records every file it began. A
+    // file still marked as being read was never finished: its read hung or killed the worker.
+    // It fails here so the scan moves on; a new version of the file in Drive is read again.
+    const interrupted = queued.filter((row) => row.readingAttempt !== undefined);
+    if (interrupted.length > 0) {
+      await Promise.all(
+        interrupted.map((row) =>
+          ctx.db.patch("passportNameScanResults", row._id, {
+            failureCode: "read_interrupted",
+            ocrStatus: "failed",
+            readingAttempt: undefined,
+            reviewRevision: row.reviewRevision + 1,
+            updatedAt: now,
+          })
+        )
+      );
+      await refreshRunCounts(ctx, run);
+    }
+    const rows = queued.filter((row) => row.readingAttempt === undefined);
     return rows.map((row) => ({
       driveFileId: row.driveFileId,
       mimeType: row.driveMimeType ?? "application/octet-stream",
@@ -1087,11 +1158,16 @@ export const recordTempDoc = internalMutation({
     generation: v.number(),
   },
   handler: async (ctx, args) => {
+    const now = Date.now();
     const tempDocId = await ctx.db.insert("passportNameScanTempDocs", {
       accountEmail: args.accountEmail,
-      createdAt: Date.now(),
+      attempts: 0,
+      createdAt: now,
       driveFileId: args.driveFileId,
+      exhausted: false,
       generation: args.generation,
+      // Older than any scan step before the cleanup job may touch it.
+      nextAttemptAt: now + TEMP_DOC_STALE_MS,
       runId: args.runId,
     });
     return { current: (await currentRun(ctx, args, "scanning")) !== null, tempDocId };
@@ -1115,17 +1191,60 @@ export const forgetTempDocs = internalMutation({
 });
 
 /**
- * Leftover temporary Docs the given account created, older than any scan step: the cleanup
- * job deletes exactly these ids, with that account. Docs another account created are left for
- * an Admin to delete in that account's Drive.
+ * Records one cleanup pass: Docs Drive confirmed deleted (or already gone) are forgotten; the
+ * rest back off like the revoke queue, and after the last automatic try are shown to Admins to
+ * delete by hand.
+ */
+export const settleTempDocCleanup = internalMutation({
+  args: {
+    deleted: v.array(v.id("passportNameScanTempDocs")),
+    failed: v.array(v.id("passportNameScanTempDocs")),
+  },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    const [deleted, failed] = await Promise.all([
+      Promise.all(args.deleted.map((id) => ctx.db.get("passportNameScanTempDocs", id))),
+      Promise.all(args.failed.map((id) => ctx.db.get("passportNameScanTempDocs", id))),
+    ]);
+    await Promise.all([
+      ...deleted.flatMap((row) =>
+        row ? [ctx.db.delete("passportNameScanTempDocs", row._id)] : []
+      ),
+      ...failed.flatMap((row) => {
+        if (!row) {
+          return [];
+        }
+        const attempts = row.attempts + 1;
+        return [
+          ctx.db.patch("passportNameScanTempDocs", row._id, {
+            attempts,
+            exhausted: attempts >= MAX_AUTOMATIC_REVOKE_ATTEMPTS,
+            nextAttemptAt: nextRevokeAttemptAt(attempts, now),
+          }),
+        ];
+      }),
+    ]);
+    return null;
+  },
+  returns: v.null(),
+});
+
+/**
+ * Leftover temporary Docs the given account created that are due for cleanup: past any scan
+ * step, not backed off, not given up on. The index selects only those before the bounded take,
+ * so Docs Drive keeps refusing never crowd out the rest. The cleanup job deletes exactly these
+ * ids, with that account; Docs another account created are left for an Admin.
  */
 export const leftoverTempDocsFor = internalQuery({
   args: { accountEmail: v.string(), limit: v.number(), now: v.number() },
   handler: async (ctx, args) => {
     const stale = await ctx.db
       .query("passportNameScanTempDocs")
-      .withIndex("by_accountEmail_and_createdAt", (q) =>
-        q.eq("accountEmail", args.accountEmail).lt("createdAt", args.now - TEMP_DOC_STALE_MS)
+      .withIndex("by_accountEmail_and_exhausted_and_nextAttemptAt", (q) =>
+        q
+          .eq("accountEmail", args.accountEmail)
+          .eq("exhausted", false)
+          .lte("nextAttemptAt", args.now)
       )
       .take(args.limit);
     return stale.map((row) => ({ driveFileId: row.driveFileId, tempDocId: row._id }));
@@ -1167,6 +1286,8 @@ export const recordFileOutcome = internalMutation({
       ctx.db.get("passportNameScanResults", args.resultId),
     ]);
     if (!(run && result && result.runId === run._id && result.ocrStatus === "queued")) {
+      // The read finished after its attempt ended: not interrupted, so a rescan reads it again.
+      await releaseFileRead(ctx, result, args.attempt);
       return null;
     }
     const now = Date.now();
@@ -1194,6 +1315,7 @@ export const recordFileOutcome = internalMutation({
         mrzChecksumValid: outcome.mrzChecksumValid,
         ocrStatus: "done",
         possiblyTruncated: outcome.possiblyTruncated,
+        readingAttempt: undefined,
         reviewRevision,
         source: outcome.source,
         suggestedTravellerId: suggested ?? undefined,
@@ -1205,6 +1327,7 @@ export const recordFileOutcome = internalMutation({
       await ctx.db.patch("passportNameScanResults", result._id, {
         failureCode: outcome.kind === "failure" ? outcome.failureCode : "no_name_found",
         ocrStatus: "failed",
+        readingAttempt: undefined,
         reviewRevision,
         updatedAt: now,
       });

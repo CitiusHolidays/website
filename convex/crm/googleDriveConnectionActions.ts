@@ -116,12 +116,19 @@ interface QueuedGrant {
   revocationId: Id<"googleDriveRevocations">;
 }
 
-/** One revoke attempt for one queued grant, recorded whatever Google says. */
-async function attemptRevocation(ctx: ActionCtx, grant: QueuedGrant) {
+/**
+ * One revoke attempt for one queued grant, recorded whatever Google says. Null when nothing was
+ * attempted: without ENCRYPTION_KEY the grant cannot be read, nothing reaches Google, and the row
+ * keeps its attempts and schedule.
+ */
+async function tryRevocation(ctx: ActionCtx, grant: QueuedGrant) {
   let revoked = false;
   try {
     revoked = await revokeToken(fetch, decryptRefreshToken(grant.encryptedRefreshToken));
-  } catch {
+  } catch (error) {
+    if (error instanceof EncryptionConfigurationError) {
+      return null;
+    }
     revoked = false;
   }
   await ctx.runMutation(internal.crm.googleDriveConnection.settleRevocation, {
@@ -129,6 +136,10 @@ async function attemptRevocation(ctx: ActionCtx, grant: QueuedGrant) {
     revoked,
   });
   return revoked;
+}
+
+async function attemptRevocation(ctx: ActionCtx, grant: QueuedGrant) {
+  return (await tryRevocation(ctx, grant)) === true;
 }
 
 /**
@@ -141,8 +152,12 @@ export async function revokePendingGrants(ctx: ActionCtx, adminRetry: boolean) {
     { adminRetry, now: Date.now() }
   );
   // Each grant is independent and the batch is small and bounded.
-  const outcomes = await Promise.all(pending.map((grant) => attemptRevocation(ctx, grant)));
-  return { attempted: outcomes.length, revoked: outcomes.filter(Boolean).length };
+  const outcomes = await Promise.all(pending.map((grant) => tryRevocation(ctx, grant)));
+  return {
+    attempted: outcomes.filter((outcome) => outcome !== null).length,
+    notConfigured: outcomes.some((outcome) => outcome === null),
+    revoked: outcomes.filter((outcome) => outcome === true).length,
+  };
 }
 
 const SIGN_IN_REFUSALS = {
@@ -343,7 +358,11 @@ export const retryRevocations = action({
   args: {},
   handler: async (ctx): Promise<{ attempted: number; revoked: number }> => {
     await requireAdmin(ctx);
-    return await revokePendingGrants(ctx, true);
+    const { attempted, notConfigured, revoked } = await revokePendingGrants(ctx, true);
+    if (notConfigured) {
+      throw new ConvexError(NOT_CONFIGURED);
+    }
+    return { attempted, revoked };
   },
   returns: v.object({ attempted: v.number(), revoked: v.number() }),
 });

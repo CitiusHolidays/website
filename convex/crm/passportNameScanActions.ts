@@ -180,7 +180,11 @@ async function readOneFile(
             });
           return { current: recorded.current, ref: recorded.tempDocId };
         },
-        stillCurrent: () => ctx.runQuery(internal.crm.passportNameScans.isAttemptCurrent, args),
+        stillCurrent: () =>
+          ctx.runMutation(internal.crm.passportNameScans.beginFileRead, {
+            ...args,
+            resultId: file.resultId,
+          }),
       }
     );
   } catch (error) {
@@ -244,9 +248,16 @@ export const processBatch = internalAction({
         break;
       }
       // biome-ignore lint/performance/noAwaitInLoops: files are read one at a time to stay inside Drive's rate limits, and each read checks the attempt first.
-      const outcome = await readOneFile(ctx, args, token, file);
+      const outcome = await readOneFile(ctx, args, token, file).catch(
+        // One file that breaks the reader fails on its own; the rest of the batch goes on.
+        (): FileRead => ({ failureCode: "ocr_failed", kind: "failure" })
+      );
       if (outcome.kind === "superseded") {
-        // A newer attempt owns the run: stop without recording or scheduling anything.
+        // A newer attempt owns the run: let go of the file and stop without recording anything.
+        await ctx.runMutation(internal.crm.passportNameScans.abandonFileRead, {
+          ...args,
+          resultId: file.resultId,
+        });
         return null;
       }
       read += 1;
@@ -259,6 +270,10 @@ export const processBatch = internalAction({
         outcome,
         resultId: file.resultId,
       });
+      if (rateLimited) {
+        // Drive asked to slow down: the rest stay queued for the batch after the pause.
+        break;
+      }
     }
     console.log(
       `Passport name scan batch: ${read} of ${queued.length} files, ${failures.length} failed${failures.length ? ` (${failures.join(",")})` : ""}`

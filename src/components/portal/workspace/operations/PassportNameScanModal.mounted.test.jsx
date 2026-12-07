@@ -37,7 +37,14 @@ mock.module("convex/react", () => ({
     const result = stored instanceof Function ? stored(args) : stored;
     return result instanceof Error ? Promise.reject(result) : Promise.resolve(result);
   },
-  useQuery: (reference, args) => (args === "skip" ? undefined : queryResults.get(reference)),
+  // Like Convex, a query the server refused comes back as an error state.
+  useQuery_experimental: ({ args, query }) => {
+    const result = args === "skip" ? undefined : queryResults.get(query);
+    if (result instanceof Error) {
+      return { error: result, status: "error" };
+    }
+    return result === undefined ? { status: "pending" } : { data: result, status: "success" };
+  },
 }));
 
 mock.module("@/components/portal/PortalToast", () => ({
@@ -48,11 +55,14 @@ mock.module("@/components/portal/PortalToast", () => ({
   }),
 }));
 
-// Confirms straight away, running the action the modal asked to confirm.
+// Confirms straight away, running the action the modal asked to confirm. A test can hold the
+// answer open with `confirmGate.wait` to act while the question is on screen.
+const confirmGate = { wait: null };
 mock.module("@/components/portal/PortalConfirmDialog", () => ({
   usePortalConfirm: () => ({
     confirm: async (request) => {
       confirmCalls.push(request);
+      await confirmGate.wait;
       await request.onConfirm?.();
       return true;
     },
@@ -88,6 +98,7 @@ beforeEach(() => {
   mutationCalls.length = 0;
   toastCalls.length = 0;
   confirmCalls.length = 0;
+  confirmGate.wait = null;
 });
 afterEach(() => document.body.replaceChildren());
 afterAll(() => dom.window.close());
@@ -157,16 +168,20 @@ const results = [
   },
 ];
 
-async function mountModal(onClose = () => undefined) {
+async function mountModal(onClose = () => undefined, jobCards = JOB_CARDS) {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
-  await act(async () =>
-    root.render(<PassportNameScanModal jobCards={JOB_CARDS} onClose={onClose} open />)
-  );
+  const render = () =>
+    root.render(<PassportNameScanModal jobCards={jobCards} onClose={onClose} open />);
+  await act(async () => render());
   await flushDialog();
   return {
     dialog: document.querySelector('[role="dialog"]'),
+    /** Renders again, as a new query result would. */
+    rerender: async () => {
+      await act(async () => render());
+    },
     unmount: async () => {
       await act(async () => root.unmount());
       container.remove();
@@ -456,6 +471,111 @@ describe("PassportNameScanModal", () => {
     await act(async () => new Promise((resolve) => setTimeout(resolve, 2000)));
     expect(view.dialog.textContent).toContain("no progress for several minutes");
     expect(button(view.dialog, "Restart scan")).toBeDefined();
+    await view.unmount();
+  });
+
+  test("a running scan whose heartbeat is already past the threshold shows as stalled at once", async () => {
+    queryResults.set("getScanAvailability", { connection: "connected" });
+    queryResults.set("getLatestScan", { results: [], run: run(), travellers });
+    const view = await mountModal();
+    // A while after the modal last checked the clock, the next result is a run the server still
+    // calls running, last heard from just over the threshold ago.
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 1000)));
+    queryResults.set("getLatestScan", {
+      results: [],
+      run: run({
+        heartbeatAt: Date.now() - 5 * 60 * 1000 - 100,
+        processedFiles: 4,
+        status: "scanning",
+        totalFiles: 10,
+      }),
+      travellers,
+    });
+    await view.rerender();
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(view.dialog.textContent).toContain("no progress for several minutes");
+    await view.unmount();
+  });
+
+  test("a Job Card the server refuses shows a plain message in the modal instead of crashing", async () => {
+    queryResults.set(
+      "getScanAvailability",
+      new Error("[CONVEX Q] Uncaught ConvexError: FORBIDDEN")
+    );
+    queryResults.set("getLatestScan", new Error("[CONVEX Q] Uncaught ConvexError: FORBIDDEN"));
+    const view = await mountModal();
+    expect(view.dialog.querySelector('[role="alert"]').textContent).toContain(
+      "cannot read passport names for this Job Card"
+    );
+    expect(view.dialog.querySelector("#passport-name-scan-job-card")).not.toBeNull();
+    await view.unmount();
+  });
+
+  test("explains an empty Job Card list", async () => {
+    const view = await mountModal(() => undefined, []);
+    expect(view.dialog.textContent).toContain("No Job Cards are in the passport list on screen");
+    await view.unmount();
+  });
+
+  test("asks a second question in the same Apply when the resent row needs another confirmation", async () => {
+    queryResults.set("getScanAvailability", { connection: "connected" });
+    queryResults.set("getLatestScan", { results: [results[0]], run: run(), travellers });
+    queryResults.set("applyNames:result", (args) => ({
+      outcomes: args.items.map((item) => {
+        if (!item.reconfirm) {
+          return { outcome: "refused", reason: "traveller_already_named", resultId: item.resultId };
+        }
+        return item.confirmClear
+          ? { outcome: "applied", resultId: item.resultId }
+          : { outcome: "refused", reason: "would_clear_name", resultId: item.resultId };
+      }),
+    }));
+    const view = await mountModal();
+    await act(async () => button(view.dialog, "Apply selected names").click());
+    expect(confirmCalls.map((call) => call.message)).toEqual([
+      expect.stringContaining("another row already named"),
+      expect.stringContaining("would clear a name"),
+    ]);
+    expect(
+      mutationCalls.map((call) => [call.args.items[0].reconfirm, call.args.items[0].confirmClear])
+    ).toEqual([
+      [undefined, undefined],
+      [true, undefined],
+      [true, true],
+    ]);
+    await view.unmount();
+  });
+
+  test("an edit made while a confirmation is open is kept after confirming", async () => {
+    queryResults.set("getScanAvailability", { connection: "connected" });
+    const other = { ...results[0], driveFileId: "drive-other", id: "result-other", ordinal: 2 };
+    queryResults.set("getLatestScan", { results: [results[0], other], run: run(), travellers });
+    queryResults.set("applyNames:result", (args) => ({
+      outcomes: args.items.map((item) =>
+        item.reconfirm || item.resultId === "result-other"
+          ? { outcome: "applied", resultId: item.resultId }
+          : { outcome: "refused", reason: "traveller_already_named", resultId: item.resultId }
+      ),
+    }));
+    let answer = () => undefined;
+    confirmGate.wait = new Promise((resolve) => {
+      answer = resolve;
+    });
+    const view = await mountModal();
+    const surname = () => view.dialog.querySelector('[aria-label="Surname from Passport 2 of 2"]');
+    // Untick the second row so the first Apply sends only the first.
+    await act(async () =>
+      view.dialog.querySelector('[aria-label="Apply the name read from Passport 2 of 2"]').click()
+    );
+    await act(async () => button(view.dialog, "Apply selected names").click());
+    expect(confirmCalls).toHaveLength(1);
+    await act(async () => setValue(surname(), "VERMA-KAPOOR"));
+    await act(async () => {
+      answer();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(mutationCalls.map((call) => call.args.items[0].reconfirm)).toEqual([undefined, true]);
+    expect(surname().value).toBe("VERMA-KAPOOR");
     await view.unmount();
   });
 

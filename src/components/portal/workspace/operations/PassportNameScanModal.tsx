@@ -1,7 +1,7 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
-import { useMutation, useQuery } from "convex/react";
+import { type UseQueryResult, useMutation, useQuery_experimental } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { Loader2 } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
@@ -452,6 +452,12 @@ function JobCardPicker({
           </option>
         ))}
       </select>
+      {jobCards.length === 0 ? (
+        <p className="mt-1 text-brand-muted text-xs" role="status">
+          No Job Cards are in the passport list on screen. Clear the search or filters so the
+          travellers of the Job Card to scan are listed, then open this again.
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -546,10 +552,8 @@ function useStalled(run: ScanRunSummary | undefined, running: boolean) {
       return;
     }
     const wait = heartbeatAt + SCAN_STALL_MS - Date.now();
-    if (wait < 0) {
-      return;
-    }
-    const timer = setTimeout(() => setCheckedAt(Date.now()), wait + 1000);
+    // Already past the threshold (the heartbeat was old when it arrived): re-check at once.
+    const timer = setTimeout(() => setCheckedAt(Date.now()), wait < 0 ? 0 : wait + 1000);
     return () => clearTimeout(timer);
   }, [heartbeatAt]);
   if (heartbeatAt === undefined) {
@@ -669,6 +673,9 @@ function FolderStarter({
 
 type LatestScan = NonNullable<FunctionReturnType<typeof api.crm.passportNameScans.getLatestScan>>;
 
+/** Refusals staff can confirm: naming a traveller another row named, and clearing a name. */
+const CONFIRMABLE_REASONS = 2;
+
 function ScanReview({
   onRescan,
   running,
@@ -716,34 +723,46 @@ function ScanReview({
     announceApplyOutcomes(toast, outcomes);
     return outcomes;
   };
-  const confirmAndResend = async (outcomes: ApplyOutcome[]) => {
+  // Each refusal staff can confirm (naming a traveller again, clearing a name) is asked once; a
+  // row refused for the other reason after the first answer is asked again in the same Apply.
+  const confirmAndResend = async (
+    outcomes: ApplyOutcome[],
+    sent: Record<string, ScanReviewDraft | undefined>,
+    asksLeft: number
+  ) => {
     const confirmable = confirmableRefusals(outcomes);
-    if (confirmable.length === 0) {
+    if (confirmable.length === 0 || asksLeft === 0) {
       return;
     }
     const patches = new Map(confirmable.map((entry) => [entry.resultId, entry.patch]));
-    const confirmed = { ...drafts };
-    // A confirmation covers the values staff are confirming now, at this revision, and no others.
+    const confirmed: Record<string, ScanReviewDraft | undefined> = {};
+    // A confirmation covers the values staff sent, at this revision, and no others.
     for (const row of results) {
       const patch = patches.get(row.id);
       if (patch) {
-        confirmed[row.id] = withConfirmation(row, drafts[row.id], patch);
+        confirmed[row.id] = withConfirmation(row, sent[row.id], patch);
       }
     }
-    await confirm({
+    const resend = { ...sent, ...confirmed };
+    let resent: ApplyOutcome[] = [];
+    const accepted = await confirm({
       confirmLabel: "Apply anyway",
       message: confirmationMessage(confirmable),
       onConfirm: async () => {
-        setDrafts(confirmed);
-        await sendApply(
+        // Only the confirmed rows change; edits made to other rows meanwhile are kept.
+        setDrafts((current) => ({ ...current, ...confirmed }));
+        resent = await sendApply(
           applyItems(
             results.filter((row) => patches.has(row.id)),
-            confirmed
+            resend
           )
         );
       },
       title: "Apply these names?",
     });
+    if (accepted) {
+      await confirmAndResend(resent, resend, asksLeft - 1);
+    }
   };
   const handleApply = async () => {
     if (items.length === 0) {
@@ -752,7 +771,7 @@ function ScanReview({
     setApplying(true);
     const outcomes = await sendApply(items);
     setApplying(false);
-    await confirmAndResend(outcomes);
+    await confirmAndResend(outcomes, drafts, CONFIRMABLE_REASONS);
   };
 
   return (
@@ -779,14 +798,56 @@ function ScanReview({
   );
 }
 
-function JobCardScan({ jobCardId }: { jobCardId: string }) {
+const SCAN_ACCESS_REFUSED =
+  "You cannot read passport names for this Job Card. It needs passport upload access to the Job Card; ask an Operations Head if you should have it.";
+const SCAN_LOAD_FAILED =
+  "The scan for this Job Card could not be loaded. Close this and try again.";
+
+/**
+ * The server's refusal of a scan query (access removed, or never held), as a message shown in
+ * the modal instead of an error thrown into the page.
+ */
+function scanQueryRefusal(...states: UseQueryResult<unknown>[]) {
+  const failed = states.find((state) => state.status === "error");
+  if (failed?.status !== "error") {
+    return null;
+  }
+  return failed.error.message.includes("FORBIDDEN") ? SCAN_ACCESS_REFUSED : SCAN_LOAD_FAILED;
+}
+
+/** The Job Card's scan availability and latest scan; a refusal comes back as a message. */
+function useJobCardScanQueries(jobCardId: string) {
+  const availabilityState = useQuery_experimental({
+    args: { jobCardId },
+    query: api.crm.passportNameScans.getScanAvailability,
+  });
+  const scanState = useQuery_experimental({
+    args: { jobCardId },
+    query: api.crm.passportNameScans.getLatestScan,
+  });
+  return {
+    availability: availabilityState.status === "success" ? availabilityState.data : undefined,
+    refusal: scanQueryRefusal(availabilityState, scanState),
+    scan: scanState.status === "success" ? scanState.data : undefined,
+  };
+}
+
+type ScanAvailability = FunctionReturnType<typeof api.crm.passportNameScans.getScanAvailability>;
+
+function JobCardScanView({
+  availability,
+  jobCardId,
+  scan,
+}: {
+  availability: ScanAvailability | undefined;
+  jobCardId: string;
+  scan: LatestScan | null | undefined;
+}) {
   // Untouched, the field shows the folder this Job Card is linked to.
   const [folderInput, setFolderInput] = useState<string | null>(null);
   const [showFolderForm, setShowFolderForm] = useState(false);
   // A new scan starts a fresh review: the key below drops edits made against the last one.
   const [reviewEpoch, setReviewEpoch] = useState(0);
-  const availability = useQuery(api.crm.passportNameScans.getScanAvailability, { jobCardId });
-  const scan = useQuery(api.crm.passportNameScans.getLatestScan, { jobCardId });
 
   const run: ScanRunSummary | undefined = scan?.run;
   const boundFolderId = availability?.boundFolderId ?? null;
@@ -802,7 +863,6 @@ function JobCardScan({ jobCardId }: { jobCardId: string }) {
     setShowFolderForm(false);
     setReviewEpoch((epoch) => epoch + 1);
   };
-
   return (
     <>
       <ScanNotices
@@ -830,6 +890,18 @@ function JobCardScan({ jobCardId }: { jobCardId: string }) {
       ) : null}
     </>
   );
+}
+
+function JobCardScan({ jobCardId }: { jobCardId: string }) {
+  const { availability, refusal, scan } = useJobCardScanQueries(jobCardId);
+  if (refusal) {
+    return (
+      <p className={ERROR_CLASS} role="alert">
+        {refusal}
+      </p>
+    );
+  }
+  return <JobCardScanView availability={availability} jobCardId={jobCardId} scan={scan} />;
 }
 
 function ScanBody({

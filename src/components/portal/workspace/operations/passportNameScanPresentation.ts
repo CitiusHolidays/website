@@ -135,6 +135,10 @@ const FILE_FAILURE_MESSAGES = new Map([
   ["google_unavailable", "Google Drive did not respond for this file. Scan again."],
   ["no_name_found", "No passport name found. Check the scan shows the photo page."],
   ["ocr_failed", UNREADABLE_FILE],
+  [
+    "read_interrupted",
+    "Reading this file stopped the scan, so it was skipped. Replace it in Drive to read it again.",
+  ],
   ["too_large_for_drive_ocr", "Too large for Drive to read (over 10 MB). Upload a smaller scan."],
   ["unsupported_type", "Not a JPEG, PNG, GIF or PDF, so it was not read."],
 ]);

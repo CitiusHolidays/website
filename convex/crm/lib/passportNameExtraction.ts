@@ -35,7 +35,13 @@ const WHITESPACE = /\s+/g;
 const LINE_BREAK = /\r?\n/;
 // Characters OCR commonly returns for the MRZ filler "<".
 const FILLER_LOOKALIKES = /[«‹〈{[(]/g;
-const MRZ_LINE_ONE = /P[A-Z0-9<][A-Z0-9<]{3}[A-Z0-9<]*<<[A-Z0-9<]*/;
+// A line is read as MRZ only when it could be one: at most both TD3 lines joined, plus a little
+// OCR noise, and holding the "<<" every name field has. Longer lines are never parsed, which keeps
+// the pattern below linear however long the OCR text is.
+const MAX_MRZ_CANDIDATE_LENGTH = TD3_LINE_LENGTH * 2 + 8;
+// "P", the document subtype, the issuing state, then the 39-character name field holding the "<<"
+// between surname and given names. Every quantifier is bounded to TD3 dimensions.
+const MRZ_LINE_ONE = /P[A-Z0-9<][A-Z0-9<]{3}[A-Z0-9<]{0,37}<<[A-Z0-9<]{0,83}/;
 const DIGIT = /[0-9]/g;
 // Line two is mostly digits; a line-one candidate with more than this many is not line one.
 const MAX_DIGITS_IN_LINE_ONE = 2;
@@ -146,13 +152,17 @@ interface MrzLines {
   lineTwo: string | null;
 }
 
+function couldBeMrzLineOne(line: string) {
+  return line.length <= MAX_MRZ_CANDIDATE_LENGTH && line.includes("<<");
+}
+
 function findMrzLines(text: string): MrzLines | null {
   const lines = text
     .split(LINE_BREAK)
     .map(compact)
     .filter((line) => line.length > 0);
   for (let index = 0; index < lines.length; index += 1) {
-    const match = MRZ_LINE_ONE.exec(lines[index]);
+    const match = couldBeMrzLineOne(lines[index]) ? MRZ_LINE_ONE.exec(lines[index]) : null;
     if (
       !match ||
       (match[0].slice(0, TD3_LINE_LENGTH).match(DIGIT)?.length ?? 0) > MAX_DIGITS_IN_LINE_ONE
@@ -165,7 +175,9 @@ function findMrzLines(text: string): MrzLines | null {
     if (rest.length >= TD3_LINE_LENGTH * 2 - 4) {
       return { lineOne: rest.slice(0, TD3_LINE_LENGTH), lineTwo: rest.slice(TD3_LINE_LENGTH) };
     }
-    const next = lines.slice(index + 1).find((line) => MRZ_LINE_TWO_CHARS.test(line));
+    const next = lines
+      .slice(index + 1)
+      .find((line) => line.length <= MAX_MRZ_CANDIDATE_LENGTH && MRZ_LINE_TWO_CHARS.test(line));
     return { lineOne: rest, lineTwo: next ?? null };
   }
   return null;
@@ -334,7 +346,7 @@ function combine(mrz: MrzName, checksumValid: boolean, visual: VisualName | null
 
 // A stored name holds letters (any script), spaces, hyphens and apostrophes only: never a digit
 // or symbol. A part that is not empty holds at least one letter.
-const NAME_PART = /^[\p{L}' -]*$/u;
+const NAME_PART = /^[\p{L}\p{M}' -]*$/u;
 const HAS_LETTER = /\p{L}/u;
 
 /** The traveller name limit: a passport full name longer than this is refused. */
@@ -355,8 +367,9 @@ function validNamePart(part: string) {
  * within the traveller limit. Returns the normalized parts and full name.
  */
 export function checkPassportName(givenNames: string, surname: string): PassportNameCheck {
-  const given = normalizeNamePart(givenNames);
-  const family = normalizeNamePart(surname);
+  // One form for one name: a decomposed "é" and a precomposed one compare and store alike.
+  const given = normalizeNamePart(givenNames.normalize("NFC"));
+  const family = normalizeNamePart(surname.normalize("NFC"));
   if (!(validNamePart(given) && validNamePart(family))) {
     return { ok: false, reason: "invalid_name" };
   }

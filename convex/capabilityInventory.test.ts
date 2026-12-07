@@ -18,7 +18,7 @@ interface Capability {
 }
 
 const CONVEX_ROOT = dirname(fileURLToPath(import.meta.url));
-const EXPECTED_CAPABILITY_HASH = "e2db8682820990f07f55256d35433edd515691388a3a2b64d620175b6712dc2a";
+const EXPECTED_CAPABILITY_HASH = "8b0dcdb2cf8f4adf9b80617637922d10e19c3cbdafa1b821f7f69d64571ccd6a";
 const ALLOWED_REGISTRATION_FACTORIES = new Set(["crm/commercialFiles.ts:mutationWithAccess"]);
 
 const ADMIN_ONLY_CAPABILITIES = new Set(["crm/postTourReports.archive"]);
@@ -166,6 +166,7 @@ describe("Convex capability inventory", () => {
         ({ classification, kind, module, name }) => `${module}.${name}:${kind}:${classification}`
       );
     expect(publicEntries).toEqual([
+      "crm/googleDriveConnection.clearLeftoverTempDocs:mutation:admin-only",
       "crm/googleDriveConnection.getConnectionStatus:query:admin-only",
       "crm/googleDriveConnectionActions.disconnect:action:admin-only",
       "crm/googleDriveConnectionActions.retryRevocations:action:admin-only",

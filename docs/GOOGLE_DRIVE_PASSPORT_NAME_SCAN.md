@@ -63,8 +63,8 @@ The deployment must already have `ENCRYPTION_KEY` (the refresh token is encrypte
 auth origin (`BETTER_AUTH_URL`, `SITE_URL` or `NEXT_PUBLIC_APP_URL`), which decides where Google's
 callback sends the Admin back to. `CONVEX_SITE_URL` is provided by Convex. Never put these values
 in Vercel or the browser; they are listed under `convexRuntime` in
-`config/environment.manifest.json`. Without the client ID, the client secret or `ENCRYPTION_KEY`
-the portal shows "Google Drive is not set up for this CRM yet", offers no Connect button, and
+`config/environment.manifest.json`. Without the client ID, the client secret, `ENCRYPTION_KEY` or
+`CONVEX_SITE_URL` the portal shows "Google Drive is not set up for this CRM yet", offers no Connect button, and
 refuses to start a scan.
 
 Deploy the backend that contains ADR 0021 to that deployment through the normal release path in
@@ -142,7 +142,7 @@ Tour Managers and external tour managers never do.
 
 | Message | Cause | Fix |
 | --- | --- | --- |
-| Not set up for this CRM yet | Client ID, client secret or `ENCRYPTION_KEY` missing on this deployment | Step 5 |
+| Not set up for this CRM yet | Client ID, client secret, `ENCRYPTION_KEY` or `CONVEX_SITE_URL` missing on this deployment. Queued revokes wait, without using up their retries, until it is set | Step 5 |
 | No CRM Google account is connected | Nobody has connected yet, or it was disconnected | Step 6 |
 | Needs reconnecting | Google refused the saved token (`invalid_grant`): password change, revoked access, or the 7-day Testing expiry | Step 6 again; publish or make the app Internal (step 3) |
 | Being disconnected | A disconnect or refused sign-in is waiting for Google to confirm the revoke | Retry removing access in Settings; it also retries on its own |
@@ -154,6 +154,7 @@ Tour Managers and external tour managers never do.
 | Not a JPEG, PNG, GIF or PDF | Another file type in the folder | Convert it, or ignore the row |
 | More than 300 files | Folder holds more than one scan records; the rest are counted, not read | Split the folder |
 | Restart scan | The background work stopped for five minutes | Press Restart scan |
+| Reading this file stopped the scan, so it was skipped | The file was being read when the scan stalled; after a restart it is skipped so it cannot stop the scan again | Replace the file in Drive (a new version is read), then scan again |
 
 Every temporary OCR Doc is recorded (its Drive id, the account and connection generation that
 created it) before it is exported. When Drive will not delete one, the record stays and the portal
@@ -162,7 +163,9 @@ shows "Temporary copy cleanup pending" apart from the names read. The `maintain_
 and clears a record only once Google confirms the delete (or says the Doc is gone). A Doc left in
 an account that is no longer connected stays recorded, and Settings shows "N temporary copies left
 in <account> — delete them in Drive": sign in as that account and delete the Docs named
-`citius-passport-name-scan-temp`. Logs show only counts and failure codes.
+`citius-passport-name-scan-temp`, then press "I've deleted these in Drive" and confirm to clear the
+records. A Doc Drive refuses to delete is retried with a growing wait; after 20 tries Settings lists
+it the same way for the connected account. Logs show only counts and failure codes.
 
 ## Evidence states
 

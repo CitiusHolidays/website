@@ -22,10 +22,11 @@ Test files:
    `generation`; `invalid_grant` marks only the generation that failed. *I: "invalid_grant marks
    only the connection generation that failed".*
 3. **Revoke pending is derived, not stored.** The state is `revoke_pending` exactly while the
-   `googleDriveRevocations` queue is non-empty; scans and connecting are refused meanwhile. *I: "a
-   failed revoke stays queued, blocks scans and connecting, and is retried until Google
-   confirms"; S: "while Google has not confirmed a revoke, connecting waits and an Admin can
-   retry".*
+   `googleDriveRevocations` queue is non-empty, even while connected (Google revokes a user's
+   whole grant); scans and connecting are refused meanwhile. *I: "a failed revoke stays queued,
+   blocks scans and connecting, and is retried until Google confirms"; "a revoke queued while
+   connected pauses scans: revoke_pending comes before connected"; S: "while Google has not
+   confirmed a revoke, connecting waits and an Admin can retry".*
 4. **No connect while a revoke is pending or in flight.** Starting a sign-in is refused with the
    "finishing the disconnect from Google … myaccount.google.com/permissions" message. *I:
    "connecting is refused while a disconnect's revoke is in flight" (paused fake revoke).*
@@ -56,8 +57,17 @@ Test files:
     listed for Admins as "revoke by hand at Google"; Retry still tries it. *I: "a grant whose
     automatic retries ran out is shown for a manual revoke, then cleared by Retry"; S: "lists grants
     whose automatic revokes ran out, to revoke by hand at Google".*
-12. **Only an exact Admin manages the connection.** *I: "only an exact Admin starts, reads or
-    removes the connection"; "only an exact Admin retries revokes".*
+12. **Only an exact Admin manages the connection.** Directors and signed-out callers are refused
+    every connection endpoint, including clearing leftover Doc records. *I: "only an exact Admin
+    starts, reads or removes the connection"; "only an exact Admin retries revokes"; "Directors and
+    signed-out callers are refused every Admin-only connection endpoint".*
+12a. **Configured means every value a sign-in needs.** The OAuth client ID and secret,
+    `ENCRYPTION_KEY` and `CONVEX_SITE_URL` must all be set. Without `ENCRYPTION_KEY` a queued
+    revoke is not attempted and keeps its attempts and schedule; Retry says Drive is not set up.
+    *I: "reports not configured, without crashing, when the client env vars are missing"; "reports
+    not configured, and refuses to start, when ENCRYPTION_KEY is missing"; "not configured without
+    the backend address Google returns the sign-in to"; "without ENCRYPTION_KEY a queued revoke is
+    not attempted, keeps its attempts, and Retry says so".*
 
 ## Temporary OCR Docs
 
@@ -69,9 +79,22 @@ Test files:
     after Google confirms the delete or answers 404. There is no Drive listing sweep. *I: "a Doc
     Drive would not delete stays recorded until the cleanup job deletes it with its account"; A:
     "deletes a recorded Doc by id, counts one already gone as deleted, and reports a refusal".*
-15. **A Doc in a disconnected account is kept and shown.** *I: "a Doc left in an account that is no
-    longer connected is kept and shown to Admins"; S: "tells an Admin how many temporary copies are
-    left in an account that is no longer connected".*
+14a. **Cleanup backs off and gives up like the revoke queue.** A Doc Drive refuses to delete
+    waits longer before each try (`attempts`, `nextAttemptAt`); the job selects due, non-exhausted
+    rows through `by_accountEmail_and_exhausted_and_nextAttemptAt` before its bounded batch, so
+    refused Docs never starve the rest. After 20 tries it is shown to Admins to delete by hand.
+    *I: "Docs Drive keeps refusing back off, so a deletable Doc behind them is still cleaned up";
+    S: "clears leftover copies only after the Admin confirms deleting them in Drive".*
+15. **A Doc in a disconnected account is kept and shown.** Settings reads leftovers per account
+    through the index, at most 10 accounts and 200 Docs each. *I: "a Doc left in an account that
+    is no longer connected is kept and shown to Admins"; "leftover Docs are read per account
+    through the index, bounded in accounts and Docs"; S: "tells an Admin how many temporary copies
+    are left in an account that is no longer connected".*
+15a. **An exact Admin clears leftover records after deleting the Docs in Drive.** Confirm-gated.
+    For an account the CRM is not connected as, every record is cleared; for the connected account,
+    only the ones cleanup gave up on (the job still owns the rest). *I: "an exact Admin clears a
+    disconnected account's leftover Docs after deleting them in Drive"; S: "clears leftover copies
+    only after the Admin confirms deleting them in Drive".*
 16. **A superseded attempt never exports.** The attempt is checked before the copy and again before
     the export. *I: "an attempt superseded while its Doc is created never exports it, and the Doc is
     deleted"; A: "creates no Doc when the work is no longer wanted"; "deletes, without exporting, a
@@ -88,27 +111,39 @@ Test files:
     are never stored or logged. *I: "reads names, records per-file failures, and stores names
     only".*
 19. **One validator for every name write.** OCR names and staff-edited names pass the same
-    server-side check (letters in any script, space, hyphen, apostrophe, length cap) before any
-    write to a result, traveller or activity message. *X: "normalizes a name of letters, spaces,
-    hyphens and apostrophes in any script"; "refuses document numbers, dates, MRZ text, contact
-    details and markup"; "requires a name and caps its length"; I: "staff-edited names that are not
-    names reach no table and no activity message"; "an OCR result that is not a name is recorded as
-    no name found, never stored".*
+    server-side check (NFC-normalized; letters and combining marks in any script, space, hyphen,
+    apostrophe, length cap) before any write to a result, traveller or activity message. *X:
+    "normalizes a name of letters, spaces, hyphens and apostrophes in any script"; "accepts
+    combining marks, so Devanagari and decomposed Latin names are names"; "refuses document
+    numbers, dates, MRZ text, contact details and markup"; "requires a name and caps its length"; I:
+    "staff-edited names that are not names reach no table and no activity message"; "an OCR result
+    that is not a name is recorded as no name found, never stored".*
+19a. **Hostile OCR text is bounded.** Exported text over 256 KB is refused as `ocr_failed` (apart
+    from the 10 MB source cap), and only lines short enough to be MRZ and holding `<<` meet the
+    bounded MRZ pattern, so a 1 MB line is read in milliseconds. *A: "refuses exported text too
+    long to be a passport page, and deletes the Doc"; X: "a 1 MB line built to make the MRZ pattern
+    backtrack is read quickly"; "a real MRZ next to a 1 MB noise line is still read".*
 
 ## Authority and binding
 
-20. **Scan authority.** Starting, restarting and reading need `manage:visa` from an office role
-    and the office grant; never a Tour Manager or external tour manager. *I: "refuses Tour Manager,
-    external tour manager, and staff without manage:visa"; "restarting is refused without scan
-    authority".*
+20. **Scan authority.** Starting, restarting, reading, applying and dismissing need `manage:visa`
+    from an office role and the office grant on that Job Card; never a Tour Manager or external
+    tour manager, and never the Tour Manager grant of someone who also holds an office role. *I:
+    "refuses Tour Manager, external tour manager, and staff without manage:visa"; "restarting is
+    refused without scan authority"; "an Operations executive is refused every scan endpoint on a
+    Job Card they do not own"; "Operations plus Tour Manager, assigned only as Tour Manager, cannot
+    scan that Job Card".*
 21. **Binding re-checks current authority and the Job Card.** The listing re-checks the starter's
     authority (and the rebind role for a move) and that the Job Card exists before binding. *I: "a
-    starter who loses passport authority before the listing fails the run".*
+    starter who loses passport authority before the listing fails the run"; "a Job Card deleted
+    before the listing fails the run and binds nothing"; "a starter who loses rebind authority
+    during a folder move keeps the old folder bound".*
 22. **One folder, one Job Card.** *I: "binds the folder at the first scan and refuses it for another
     Job Card"; "moving a Job Card to another folder needs an Admin or Operations Head"; "the worker
     re-checks the binding before reading a batch".*
-23. **Deleting a Job Card releases its binding in the same transaction.** *I: "deleting a Job Card
-    releases its folder for another Job Card".*
+23. **Deleting a Job Card releases its binding in the same transaction.** The binding is gone
+    before any scheduled cascade step runs. *I: "deleting a Job Card releases its folder for
+    another Job Card".*
 
 ## Listing
 
@@ -133,10 +168,13 @@ Test files:
     "edits made against an earlier revision are dropped once the file is read again"; M: "reviews
     names, lets staff edit and match them, and applies only ticked rows".*
 28. **Confirmations cover the submitted values only.** `reconfirm` and `confirmClear` travel only
-    for the exact revision, traveller and names staff confirmed. *P: "apply carries the confirmations
-    staff gave for these exact values, and only those"; "changing the traveller or a name after
-    confirming voids the confirmation"; M: "asks before naming an already-named traveller again,
-    then resends with that confirmation".*
+    for the exact revision, traveller and names staff confirmed. A row refused for the second
+    reason after the first answer is asked about in the same Apply, and confirming changes only the
+    confirmed rows' drafts. *P: "apply carries the confirmations staff gave for these exact values,
+    and only those"; "changing the traveller or a name after confirming voids the confirmation"; M:
+    "asks before naming an already-named traveller again, then resends with that confirmation";
+    "asks a second question in the same Apply when the resent row needs another confirmation"; "an
+    edit made while a confirmation is open is kept after confirming".*
 29. **Application attribution survives a reset.** Who applied a row to which traveller is kept in
     `passportNameScanApplications`, apart from the review state. *I: "who applied a row survives a
     re-read, so another row naming that traveller needs reconfirming"; M: "says which traveller a
@@ -151,11 +189,26 @@ Test files:
 
 31. **Work from an old attempt does nothing.** *I: "a stalled scan can be restarted, and work from
     the old attempt does nothing".*
+31a. **A file whose read never finishes cannot stop the scan again.** A queued row is marked with
+    the attempt that began reading it; the next batch fails a row still marked as
+    `read_interrupted`, and later listings do not re-queue it until the file changes in Drive. A
+    read that finishes after its attempt ended clears the mark. A file whose read throws is
+    recorded as `ocr_failed` and the batch goes on. *I: "a file whose read never finishes is
+    skipped after a restart, and the rest are read"; "an attempt superseded while its Doc is
+    created never exports it, and the Doc is deleted".*
+31b. **A rate-limited batch stops.** After Drive answers `drive_rate_limited` the batch sends no
+    further file; the rest wait for the paused next batch. *I: "a batch sends no further file after
+    Drive asks to slow down".*
 32. **Stall is re-evaluated on a timer; the server decides.** Queries expose `heartbeatAt`; the
-    modal re-checks at the threshold, and restart re-checks on the server. *M: "re-checks a running
-    scan at the stall threshold without waiting for the server"; P: "the modal's stall threshold
-    matches the server's"; I: "a stalled scan can be restarted, and work from the old attempt does
-    nothing".*
+    modal re-checks at the threshold, at once if a heartbeat arrives already past it, and restart
+    re-checks on the server. *M: "re-checks a running scan at the stall threshold without waiting
+    for the server"; "a running scan whose heartbeat is already past the threshold shows as stalled
+    at once"; P: "the modal's stall threshold matches the server's"; I: "a stalled scan can be
+    restarted, and work from the old attempt does nothing".*
+32a. **A refused Job Card is a message, not a crash.** If the server refuses the scan queries, the
+    modal says so in place; an empty Job Card list explains itself. *M: "a Job Card the server
+    refuses shows a plain message in the modal instead of crashing"; "explains an empty Job Card
+    list".*
 33. **Retention purges runs, rows and applications after 30 days; temp-doc records are never
     purged by retention.** *I: "purges scans 30 days after they last started, with their rows, and keeps temp-Doc records";
     "retention and Drive cleanup run once the catalog migration initialises them".*

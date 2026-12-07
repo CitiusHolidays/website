@@ -10,6 +10,7 @@ import {
   getAccountEmail,
   listFolderFiles,
   MAX_OCR_SOURCE_BYTES,
+  MAX_OCR_TEXT_BYTES,
   missingGrantedScopes,
   ocrFileText,
   readCappedBytes,
@@ -132,6 +133,19 @@ describe("listFolderFiles", () => {
     expect(result.files.some((file) => file.id === "sub" || file.id === "elsewhere")).toBe(false);
   });
 
+  test("lists a file Drive repeats across pages once", async () => {
+    const fake = createFakeGoogleDrive();
+    fake.addFolder("folder-1");
+    for (let index = 0; index < 150; index += 1) {
+      fake.addFile("folder-1", { id: `f${index}`, mimeType: "image/png", name: `${index}.png` });
+    }
+    fake.state.listingOverlap = true;
+    const result = await listFolderFiles(fake.fetch, TOKEN, "folder-1", 300);
+    const ids = result.files.map((entry) => entry.id);
+    expect(ids).toHaveLength(150);
+    expect(new Set(ids).size).toBe(150);
+  });
+
   test("stops at the cap and says there were more", async () => {
     const fake = createFakeGoogleDrive();
     fake.addFolder("folder-1");
@@ -225,6 +239,18 @@ describe("ocrFileText", () => {
     expect(
       fake.calls.filter((call) => call.startsWith("POST") && call.endsWith("/copy"))
     ).toHaveLength(1);
+  });
+
+  test("refuses exported text too long to be a passport page, and deletes the Doc", async () => {
+    const fake = createFakeGoogleDrive();
+    fake.addFile("folder-1", { ...file, ocrText: "A".repeat(MAX_OCR_TEXT_BYTES + 1) });
+    expect(MAX_OCR_TEXT_BYTES).toBe(256 * 1024);
+    expect(await ocrFileText(fake.fetch, TOKEN, file, hooksFor().hooks)).toEqual({
+      failure: "ocr_failed",
+      ok: false,
+      tempDoc: { deleted: true, ref: "temp-doc-1" },
+    });
+    expect(fake.liveTempDocs()).toEqual([]);
   });
 
   test("deletes the temporary Doc even when the export fails", async () => {

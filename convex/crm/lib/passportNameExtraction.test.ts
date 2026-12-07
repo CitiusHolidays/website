@@ -303,6 +303,28 @@ describe("final name check", () => {
   });
 });
 
+describe("hostile OCR text", () => {
+  test("a 1 MB line built to make the MRZ pattern backtrack is read quickly", () => {
+    for (const line of [
+      "P".repeat(1024 * 1024),
+      "P<".repeat(512 * 1024),
+      "PA".repeat(512 * 1024),
+      `P<IND${"A<".repeat(512 * 1024)}`,
+    ]) {
+      const started = performance.now();
+      expect(extractPassportName(line)).toEqual({ failure: "no_name_found", ok: false });
+      expect(performance.now() - started).toBeLessThan(250);
+    }
+  });
+
+  test("a real MRZ next to a 1 MB noise line is still read", () => {
+    const started = performance.now();
+    const result = extractPassportName(`${"P".repeat(1024 * 1024)}\n${ICAO_SPECIMEN}`);
+    expect(performance.now() - started).toBeLessThan(250);
+    expect(result).toMatchObject({ givenNames: "ANNA MARIA", ok: true, surname: "ERIKSSON" });
+  });
+});
+
 describe("passportFullName", () => {
   test("joins given names then surname, collapsing whitespace", () => {
     expect(passportFullName("  asha   kiran ", "verma")).toBe("ASHA KIRAN VERMA");
@@ -335,6 +357,15 @@ describe("checkPassportName", () => {
     ]) {
       expect(checkPassportName(given, surname)).toEqual({ ok: false, reason: "invalid_name" });
     }
+  });
+
+  test("accepts combining marks, so Devanagari and decomposed Latin names are names", () => {
+    // Devanagari vowel signs and the virama are combining marks, not letters.
+    expect(checkPassportName("आशा", "वर्मा")).toMatchObject({ ok: true, surname: "वर्मा" });
+    // A decomposed "é" (e + U+0301) is stored precomposed, like the typed one.
+    const decomposed = checkPassportName("Rene\u0301e", "Le\u0301ger");
+    expect(decomposed).toMatchObject({ givenNames: "RENÉE", ok: true, surname: "LÉGER" });
+    expect(decomposed).toEqual(checkPassportName("Renée", "Léger"));
   });
 
   test("requires a name and caps its length", () => {

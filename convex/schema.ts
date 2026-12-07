@@ -2192,7 +2192,11 @@ export default defineSchema({
     .index("by_startedAt", ["startedAt"]),
   passportNameScanTempDocs: defineTable(passportNameScanTables.passportNameScanTempDocs)
     .index("by_runId", ["runId"])
-    .index("by_accountEmail_and_createdAt", ["accountEmail", "createdAt"]),
+    .index("by_accountEmail_and_exhausted_and_nextAttemptAt", [
+      "accountEmail",
+      "exhausted",
+      "nextAttemptAt",
+    ]),
 
   paymentTerms: defineTable({
     createdAt: v.number(),

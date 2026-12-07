@@ -101,6 +101,8 @@ interface FakeDriveState {
   grantedScope: string;
   invalidGrant: boolean;
   listingFault?: FakeListingFault;
+  /** Each page after the first repeats the previous page's last file, as a changing folder can. */
+  listingOverlap?: boolean;
   /** Called while a temporary Doc is created; tests use it to supersede the attempt. */
   onCopy?: () => void;
   /** Called while an export is answered; tests use it to move the clock forward. */
@@ -240,7 +242,8 @@ export function createFakeGoogleDrive() {
     const all = [...files.values()].filter((file) => file.parent === folderId);
     const pageSize = Number(url.searchParams.get("pageSize") ?? "100");
     const start = Number(url.searchParams.get("pageToken") ?? "0");
-    const page = all.slice(start, start + pageSize);
+    const from = state.listingOverlap && start > 0 ? start - 1 : start;
+    const page = all.slice(from, start + pageSize);
     const body: FakeJsonObject = {
       files: page.map((file) => ({
         id: file.id,
@@ -393,6 +396,10 @@ export function createFakeGoogleDrive() {
     },
     addFolder(folderId: string) {
       folders.add(folderId);
+    },
+    /** A temporary Doc already in the account, copied from `sourceId` (whose behavior applies). */
+    addTempDoc(docId: string, sourceId: string) {
+      docs.set(docId, { accountEmail: state.accountEmail, createdTime: Date.now(), sourceId });
     },
     calls,
     fetch: fetchImpl,

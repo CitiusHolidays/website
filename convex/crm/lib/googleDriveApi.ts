@@ -36,6 +36,11 @@ const DELETE_ATTEMPTS = 3;
 export const GOOGLE_REQUEST_TIMEOUT_MS = 20_000;
 /** Drive OCR is refused for a source file larger than this, before any download. */
 export const MAX_OCR_SOURCE_BYTES = 10 * 1024 * 1024;
+/**
+ * Exported OCR text larger than this is refused rather than parsed: a passport page is a few KB
+ * of text, and the name parser should never see megabytes.
+ */
+export const MAX_OCR_TEXT_BYTES = 256 * 1024;
 /** A listing page larger than this is refused rather than parsed. */
 export const MAX_LISTING_PAGE_BYTES = 1024 * 1024;
 
@@ -425,6 +430,8 @@ export async function listFolderFiles(
   const timed = withRequestTimeout(fetchImpl);
   await requireFolder(timed, accessToken, folderId);
   const files: DriveFolderFile[] = [];
+  // Drive can repeat a file across pages when the folder changes mid-listing; one row per file.
+  const seen = new Set<string>();
   let pageToken = "";
   let pages = 0;
   do {
@@ -438,7 +445,8 @@ export async function listFolderFiles(
     const page = await readListingPage(response);
     for (const entry of page.files) {
       const file = folderFileFrom(entry);
-      if (file) {
+      if (file && !seen.has(file.id)) {
+        seen.add(file.id);
         files.push(file);
       }
     }
@@ -599,6 +607,18 @@ export interface OcrHooks<Ref> {
   stillCurrent: () => Promise<boolean>;
 }
 
+/** Reads exported OCR text, or null when it is too long to be a passport page. */
+async function readOcrText(response: Response) {
+  try {
+    return new TextDecoder().decode(await readCappedBytes(response, MAX_OCR_TEXT_BYTES));
+  } catch (error) {
+    if (error instanceof GoogleDriveError && error.code === "too_large_for_drive_ocr") {
+      return null;
+    }
+    throw error;
+  }
+}
+
 async function exportPlainText(
   fetchImpl: FetchLike,
   accessToken: string,
@@ -610,8 +630,9 @@ async function exportPlainText(
       bearer(accessToken)
     );
     if (exported.ok) {
-      const bytes = await readCappedBytes(exported, MAX_OCR_SOURCE_BYTES);
-      return { ok: true, text: new TextDecoder().decode(bytes) };
+      const text = await readOcrText(exported);
+      // Text too long to be a passport page is unreadable, not "too large to upload".
+      return text === null ? { failure: "ocr_failed", ok: false } : { ok: true, text };
     }
     const failure = await driveFailureFor(exported);
     return { failure: failure === "unexpected_response" ? "ocr_failed" : failure, ok: false };

@@ -108,9 +108,10 @@ panel.
 - **Passport Name Scan temporary copies.** Each temporary Google Doc the scan creates for OCR is
   recorded (`passportNameScanTempDocs`: Drive file id, the account and connection generation that
   created it, the run, the time) before it is exported. The record is deleted only once Google
-  confirms the Doc is gone (or answers 404), never by retention, so a copy is never forgotten. A
-  copy left in an account that is no longer connected stays recorded and is shown to Admins in
-  Settings to delete by hand in Drive.
+  confirms the Doc is gone (or answers 404), or an exact Admin confirms in Settings that they
+  deleted it in Drive; never by retention, so a copy is never forgotten. A copy left in an account
+  that is no longer connected, or one Drive refused to delete on 20 automatic tries, stays recorded
+  and is shown to Admins in Settings to delete by hand in Drive.
 
 ## Running the dry-run reports
 

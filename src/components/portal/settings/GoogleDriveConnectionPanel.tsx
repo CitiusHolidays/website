@@ -1,7 +1,7 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
-import { useAction, useConvexAuth, useQuery } from "convex/react";
+import { useAction, useConvexAuth, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { Loader2 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
@@ -160,17 +160,55 @@ function ManualRevocations({ status }: { status: ConnectionStatus }) {
   );
 }
 
-/** Temporary OCR copies left in an account the CRM is no longer connected as. */
+type LeftoverTempDocRow = ConnectionStatus["leftoverTempDocs"][number];
+
+function leftoverDescription(row: LeftoverTempDocRow) {
+  const count = `${row.count}${row.more ? " or more" : ""}`;
+  const copies = row.count === 1 && !row.more ? "copy" : "copies";
+  return row.connected
+    ? `${count} temporary ${copies} in ${row.accountEmail} that Drive would not delete after repeated tries — delete them in Drive by hand`
+    : `${count} temporary ${copies} left in ${row.accountEmail} — delete them in Drive`;
+}
+
+/**
+ * Temporary OCR copies an Admin deletes in Drive: left in an account the CRM is no longer
+ * connected as, or that Drive would not delete. Once deleted, the Admin clears their records.
+ */
 function LeftoverTempDocs({ status }: { status: ConnectionStatus }) {
+  const clearLeftovers = useMutation(api.crm.googleDriveConnection.clearLeftoverTempDocs);
+  const toast = usePortalToast();
+  const { confirm } = usePortalConfirm();
   if (status.leftoverTempDocs.length === 0) {
     return null;
   }
+  const handleCleared = async (row: LeftoverTempDocRow) => {
+    await confirm({
+      confirmLabel: "Clear the records",
+      message: `Have you deleted these temporary copies in ${row.accountEmail}'s Drive? The CRM stops listing them and will not look for them again.`,
+      onConfirm: async () => {
+        const { cleared } = await clearLeftovers({ accountEmail: row.accountEmail });
+        toast.success(
+          `${cleared} temporary ${cleared === 1 ? "copy" : "copies"} cleared from the list.`
+        );
+      },
+      title: "Deleted in Drive?",
+    });
+  };
   return (
-    <ul className="space-y-1 rounded-md border border-orange-100 bg-orange-50 p-3 text-orange-700">
+    <ul className="space-y-2 rounded-md border border-orange-100 bg-orange-50 p-3 text-orange-700">
       {status.leftoverTempDocs.map((row) => (
-        <li key={row.accountEmail}>
-          {row.count} temporary {row.count === 1 ? "copy" : "copies"} left in {row.accountEmail} —
-          delete them in Drive (they are named citius-passport-name-scan-temp).
+        <li className="space-y-1" key={row.accountEmail}>
+          <p>
+            {leftoverDescription(row)} (they are named citius-passport-name-scan-temp), then say so
+            here.
+          </p>
+          <Button
+            className="portal-small-btn border-brand-border bg-white text-brand-dark hover:bg-brand-light/70"
+            onClick={() => handleCleared(row)}
+            type="button"
+          >
+            I&apos;ve deleted these in Drive
+          </Button>
         </li>
       ))}
     </ul>

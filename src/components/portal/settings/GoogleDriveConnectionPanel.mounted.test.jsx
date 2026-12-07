@@ -21,7 +21,10 @@ mock.module("next/navigation", () => ({
 mock.module("@convex/_generated/api", () => ({
   api: {
     crm: {
-      googleDriveConnection: { getConnectionStatus: "getConnectionStatus" },
+      googleDriveConnection: {
+        clearLeftoverTempDocs: "clearLeftoverTempDocs",
+        getConnectionStatus: "getConnectionStatus",
+      },
       googleDriveConnectionActions: {
         disconnect: "disconnect",
         retryRevocations: "retryRevocations",
@@ -37,6 +40,10 @@ mock.module("convex/react", () => ({
     return Promise.resolve(actionResults.get(reference));
   },
   useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
+  useMutation: (reference) => (args) => {
+    actionCalls.push({ args, reference });
+    return Promise.resolve(actionResults.get(reference));
+  },
   useQuery: () => connectionStatus,
 }));
 
@@ -208,13 +215,50 @@ describe("GoogleDriveConnectionPanel", () => {
   test("tells an Admin how many temporary copies are left in an account that is no longer connected", async () => {
     connectionStatus = {
       ...NOTHING_PENDING,
-      leftoverTempDocs: [{ accountEmail: "old-drive@citius.example", count: 3 }],
+      leftoverTempDocs: [
+        { accountEmail: "old-drive@citius.example", connected: false, count: 3, more: false },
+      ],
       state: "not_connected",
     };
     const view = await mountPanel();
     expect(view.container.textContent).toContain(
       "3 temporary copies left in old-drive@citius.example — delete them in Drive"
     );
+    await view.unmount();
+  });
+
+  test("clears leftover copies only after the Admin confirms deleting them in Drive", async () => {
+    connectionStatus = {
+      ...NOTHING_PENDING,
+      accountEmail: "crm-drive@citius.example",
+      connectedAt: 1,
+      leftoverTempDocs: [
+        { accountEmail: "crm-drive@citius.example", connected: true, count: 200, more: true },
+        { accountEmail: "old-drive@citius.example", connected: false, count: 1, more: false },
+      ],
+      scopes: [],
+      state: "connected",
+    };
+    actionResults.set("clearLeftoverTempDocs", { cleared: 1 });
+    const view = await mountPanel();
+    const text = view.container.textContent;
+    expect(text).toContain(
+      "200 or more temporary copies in crm-drive@citius.example that Drive would not delete after repeated tries"
+    );
+    expect(text).toContain("1 temporary copy left in old-drive@citius.example");
+    const buttons = [...view.container.querySelectorAll("button")].filter((item) =>
+      item.textContent.includes("deleted these in Drive")
+    );
+    expect(buttons).toHaveLength(2);
+    await act(async () => buttons[1].click());
+    await flush();
+    expect(document.body.textContent).toContain("Have you deleted these temporary copies");
+    expect(actionCalls).toEqual([]);
+    await act(async () => findButton(document.body, "Clear the records").click());
+    await flush();
+    expect(actionCalls).toEqual([
+      { args: { accountEmail: "old-drive@citius.example" }, reference: "clearLeftoverTempDocs" },
+    ]);
     await view.unmount();
   });
 

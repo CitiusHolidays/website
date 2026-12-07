@@ -67,6 +67,7 @@ describe("Mounted portal operations views", () => {
       useMutation: () => noopMutation,
       usePaginatedQuery: () => ({ results: [], status: "LoadingFirstPage" }),
       useQuery: () => undefined,
+      useQuery_experimental: () => ({ status: "pending" }),
     }));
     const { JobCardsView } = await import("./operations/JobCardsView");
     const view = await mount(

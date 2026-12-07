@@ -199,6 +199,7 @@ describe("Passport Name Scan review rows", () => {
   test("speaks plainly about failures and warnings, with a safe fallback", () => {
     expect(fileFailureMessage("too_large_for_drive_ocr")).toContain("smaller scan");
     expect(fileFailureMessage("something_new")).toBe("Drive could not read this file.");
+    expect(fileFailureMessage("read_interrupted")).toContain("Replace it in Drive");
     expect(runFailureMessage("folder_not_found")).toContain("Share the folder");
     expect(runFailureMessage(undefined)).toBe("The scan stopped unexpectedly. Scan again.");
     expect(warningMessage("possibly_truncated")).toContain("cut short");

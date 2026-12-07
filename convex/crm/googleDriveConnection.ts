@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { internalMutation, internalQuery, query } from "../_generated/server";
+import { internalMutation, internalQuery, mutation, query } from "../_generated/server";
 import { checkOAuthState, OAUTH_STATE_TTL_MS } from "./lib/googleDriveOAuthState";
 import { requireOperationalAdmin } from "./lib/operationalAdminAccess";
 import { isExternalTourManagerStaff } from "./lib/staffAccess";
@@ -29,18 +29,25 @@ export const SIGN_IN_IN_FLIGHT_MS = 10 * 60 * 1000;
 const SIGN_IN_ROWS_READ = 20;
 const REVOCATION_BATCH = 10;
 const REVOCATIONS_SHOWN = 50;
-const TEMP_DOCS_SHOWN = 500;
+/** Accounts with leftover temporary Docs listed in Settings, each read through the index. */
+const LEFTOVER_ACCOUNTS_SHOWN = 10;
+/** Leftover Docs counted per account; more show as "at least". Also the most cleared per press. */
+const TEMP_DOCS_COUNTED = 200;
 /** Automatic retries stop here; the row is then shown to Admins as "revoke at Google". */
 export const MAX_AUTOMATIC_REVOKE_ATTEMPTS = 20;
 const REVOKE_BACKOFF_BASE_MS = 15 * 60 * 1000;
 const REVOKE_BACKOFF_MAX_MS = 24 * 60 * 60 * 1000;
 
-/** Both OAuth client values and the key that encrypts the stored token must be set. */
+/**
+ * Both OAuth client values, the key that encrypts the stored token, and the backend address
+ * Google returns the sign-in to must be set.
+ */
 export function googleDriveConfigured() {
   return Boolean(
     process.env.GOOGLE_DRIVE_CLIENT_ID?.trim() &&
       process.env.GOOGLE_DRIVE_CLIENT_SECRET?.trim() &&
-      process.env.ENCRYPTION_KEY?.trim()
+      process.env.ENCRYPTION_KEY?.trim() &&
+      process.env.CONVEX_SITE_URL?.trim()
   );
 }
 
@@ -78,29 +85,76 @@ export async function googleDriveConnectionState(ctx: QueryCtx | MutationCtx) {
   if (!googleDriveConfigured()) {
     return "not_configured" as const;
   }
+  // A queued revoke comes first, even while connected: Google revokes a user's whole grant, so
+  // revoking an old grant of the connected account can cut off the one in use.
+  if (await revokeQueued(ctx)) {
+    return "revoke_pending" as const;
+  }
   const connection = await loadGoogleDriveConnection(ctx);
   if (connection?.status === "connected") {
     return "connected" as const;
-  }
-  if (await revokeQueued(ctx)) {
-    return "revoke_pending" as const;
   }
   return connection?.status === "needs_reconnect"
     ? ("needs_reconnect" as const)
     : ("not_connected" as const);
 }
 
-/** Temporary OCR Docs left in accounts the CRM can no longer delete them with. */
+function connectedAccount(connection: Doc<"googleDriveConnections"> | null) {
+  return connection?.status === "connected" ? connection.accountEmail : undefined;
+}
+
+/**
+ * One account's temporary Docs an Admin must delete by hand: every Doc of an account the CRM is
+ * not connected as, and only those cleanup gave up on for the connected account. Bounded.
+ */
+function manualTempDocs(ctx: QueryCtx | MutationCtx, accountEmail: string, connected: boolean) {
+  return ctx.db
+    .query("passportNameScanTempDocs")
+    .withIndex("by_accountEmail_and_exhausted_and_nextAttemptAt", (q) =>
+      connected
+        ? q.eq("accountEmail", accountEmail).eq("exhausted", true)
+        : q.eq("accountEmail", accountEmail)
+    )
+    .take(TEMP_DOCS_COUNTED);
+}
+
+/** The next account, in index order, with any temporary Doc recorded. */
+async function nextTempDocAccount(ctx: QueryCtx, after: string | undefined) {
+  const row = await ctx.db
+    .query("passportNameScanTempDocs")
+    .withIndex("by_accountEmail_and_exhausted_and_nextAttemptAt", (q) =>
+      after === undefined ? q : q.gt("accountEmail", after)
+    )
+    .first();
+  return row?.accountEmail;
+}
+
+/**
+ * Temporary OCR Docs an Admin must delete in Drive, per account. Walks the index one account at
+ * a time, so the read is bounded in accounts and in Docs per account.
+ */
 async function leftoverTempDocs(ctx: QueryCtx, connection: Doc<"googleDriveConnections"> | null) {
-  const deletableWith = connection?.status === "connected" ? connection.accountEmail : undefined;
-  const rows = await ctx.db.query("passportNameScanTempDocs").take(TEMP_DOCS_SHOWN);
-  const counts = new Map<string, number>();
-  for (const row of rows) {
-    if (row.accountEmail !== deletableWith) {
-      counts.set(row.accountEmail, (counts.get(row.accountEmail) ?? 0) + 1);
+  const deletableWith = connectedAccount(connection);
+  const leftovers: Array<{
+    accountEmail: string;
+    connected: boolean;
+    count: number;
+    more: boolean;
+  }> = [];
+  let accountEmail: string | undefined;
+  for (let index = 0; index < LEFTOVER_ACCOUNTS_SHOWN; index += 1) {
+    // biome-ignore lint/performance/noAwaitInLoops: each account starts where the last ended in the index.
+    accountEmail = await nextTempDocAccount(ctx, accountEmail);
+    if (accountEmail === undefined) {
+      break;
+    }
+    const connected = accountEmail === deletableWith;
+    const count = (await manualTempDocs(ctx, accountEmail, connected)).length;
+    if (count > 0) {
+      leftovers.push({ accountEmail, connected, count, more: count >= TEMP_DOCS_COUNTED });
     }
   }
-  return [...counts].map(([accountEmail, count]) => ({ accountEmail, count }));
+  return leftovers;
 }
 
 export const getConnectionStatus = query({
@@ -137,8 +191,19 @@ export const getConnectionStatus = query({
     accountEmail: v.optional(v.string()),
     connectedAt: v.optional(v.number()),
     connectedByName: v.optional(v.string()),
-    /** Temporary OCR Docs left in an account that is no longer connected, per account. */
-    leftoverTempDocs: v.array(v.object({ accountEmail: v.string(), count: v.number() })),
+    /**
+     * Temporary OCR Docs an Admin deletes in Drive, per account: left in an account that is no
+     * longer connected, or (`connected`) ones Drive refused to delete on every automatic try.
+     */
+    leftoverTempDocs: v.array(
+      v.object({
+        accountEmail: v.string(),
+        connected: v.boolean(),
+        count: v.number(),
+        /** More than `count` are recorded. */
+        more: v.boolean(),
+      })
+    ),
     /** Grants whose automatic revoke retries ran out: an Admin revokes them at Google. */
     manualRevocations: v.array(
       v.object({ accountEmail: v.optional(v.string()), id: v.id("googleDriveRevocations") })
@@ -149,6 +214,24 @@ export const getConnectionStatus = query({
     signInInProgress: v.boolean(),
     state: connectionStateValidator,
   }),
+});
+
+/**
+ * An exact Admin says they deleted one account's leftover temporary Docs in Drive, so their
+ * records are cleared: all of them for an account the CRM is not connected as, and only the ones
+ * cleanup gave up on for the connected account (the cleanup job still owns the rest). Bounded
+ * per press; any left stay listed.
+ */
+export const clearLeftoverTempDocs = mutation({
+  args: { accountEmail: v.string() },
+  handler: async (ctx, args) => {
+    await requireOperationalAdmin(ctx);
+    const connected = connectedAccount(await loadGoogleDriveConnection(ctx)) === args.accountEmail;
+    const rows = await manualTempDocs(ctx, args.accountEmail, connected);
+    await Promise.all(rows.map((row) => ctx.db.delete("passportNameScanTempDocs", row._id)));
+    return { cleared: rows.length };
+  },
+  returns: v.object({ cleared: v.number() }),
 });
 
 /** For actions: the calling exact Admin's staff id, or FORBIDDEN. */

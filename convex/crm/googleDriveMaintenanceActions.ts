@@ -14,14 +14,15 @@ import { deleteTempDoc } from "./lib/googleDriveApi";
 
 /**
  * Recorded leftover Docs deleted per run, together. Each request has its own timeout, so a run
- * stays well inside the action limit; a delete Google refuses is tried again next run.
+ * stays well inside the action limit; a delete Google refuses backs off and is tried again later.
  */
 const TEMP_DOCS_PER_RUN = 25;
 
 /**
  * Deletes recorded temporary Docs, by id only, with the account that created them. A record is
- * cleared only when Drive confirms the delete or says the Doc is gone. Docs another account
- * created stay recorded; Settings tells an Admin to delete them in that account's Drive.
+ * cleared only when Drive confirms the delete or says the Doc is gone, or when an Admin says they
+ * deleted it by hand. Docs another account created stay recorded, as do Docs Drive refused to
+ * delete on every automatic try; Settings tells an Admin to delete them in Drive.
  */
 async function cleanUpTempDocs(ctx: ActionCtx) {
   const token = await driveAccessToken(ctx);
@@ -41,8 +42,9 @@ async function cleanUpTempDocs(ctx: ActionCtx) {
     }))
   );
   const deleted = outcomes.filter((outcome) => outcome.deleted).map((outcome) => outcome.tempDocId);
-  if (deleted.length > 0) {
-    await ctx.runMutation(internal.crm.passportNameScans.forgetTempDocs, { tempDocIds: deleted });
+  const failed = outcomes.filter((outcome) => !outcome.deleted).map((outcome) => outcome.tempDocId);
+  if (docs.length > 0) {
+    await ctx.runMutation(internal.crm.passportNameScans.settleTempDocCleanup, { deleted, failed });
   }
   return { deleted: deleted.length, found: docs.length };
 }
