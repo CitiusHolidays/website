@@ -36,10 +36,8 @@ const DELETE_ATTEMPTS = 3;
 export const GOOGLE_REQUEST_TIMEOUT_MS = 20_000;
 /** Drive OCR is refused for a source file larger than this, before any download. */
 export const MAX_OCR_SOURCE_BYTES = 10 * 1024 * 1024;
-/** App-private Drive properties on every temporary Doc, so leftovers can be found and deleted. */
-export const TEMP_DOC_PROPERTY = "citiusPassportOcr";
-const TEMP_DOC_CREATED_PROPERTY = "citiusPassportOcrCreatedAt";
-const TEMP_DOC_RESULT_PROPERTY = "citiusPassportOcrResult";
+/** A listing page larger than this is refused rather than parsed. */
+export const MAX_LISTING_PAGE_BYTES = 1024 * 1024;
 
 /** Drive OCR reads these (Google Drive Help, "Convert PDF and photo files to text"). */
 export const DRIVE_OCR_MIME_TYPES = new Set([
@@ -55,6 +53,7 @@ export type GoogleDriveFailure =
   | "google_unavailable"
   | "insufficient_scope"
   | "invalid_grant"
+  | "listing_incomplete"
   | "not_a_folder"
   | "ocr_failed"
   | "rate_limited"
@@ -113,8 +112,8 @@ export function withRequestTimeout(
 
 /*
  * Google's JSON is decoded here, at the boundary, into the few fields the scan uses. Unknown
- * fields are ignored; a body that does not match decodes to the empty shape, so callers treat it
- * as missing data rather than trusting it.
+ * fields are ignored. Most bodies that do not match decode to the empty shape, so callers treat
+ * them as missing data; a folder listing is stricter and fails closed (see `listFolderFiles`).
  */
 const DriveErrorBody = Schema.Struct({
   error: Schema.optional(
@@ -140,33 +139,21 @@ const FolderBody = Schema.Struct({
   mimeType: Schema.optional(Schema.String),
   trashed: Schema.optional(Schema.Boolean),
 });
+// Every listed entry must carry an id and a type: a page that drops either is not trusted.
 const ListingBody = Schema.Struct({
-  files: Schema.optional(
-    Schema.Array(
-      Schema.Struct({
-        id: Schema.optional(Schema.String),
-        mimeType: Schema.optional(Schema.String),
-        modifiedTime: Schema.optional(Schema.String),
-        name: Schema.optional(Schema.String),
-        size: Schema.optional(Schema.String),
-        version: Schema.optional(Schema.String),
-      })
-    )
+  files: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      mimeType: Schema.String,
+      modifiedTime: Schema.optional(Schema.String),
+      name: Schema.optional(Schema.String),
+      size: Schema.optional(Schema.String),
+      version: Schema.optional(Schema.String),
+    })
   ),
   nextPageToken: Schema.optional(Schema.String),
 });
-const TempDocListingBody = Schema.Struct({
-  files: Schema.optional(
-    Schema.Array(
-      Schema.Struct({
-        appProperties: Schema.optional(
-          Schema.Struct({ [TEMP_DOC_RESULT_PROPERTY]: Schema.optional(Schema.String) })
-        ),
-        id: Schema.optional(Schema.String),
-      })
-    )
-  ),
-});
+const decodeListingPage = Schema.decodeUnknownOption(Schema.fromJsonString(ListingBody));
 const CreatedFileBody = Schema.Struct({ id: Schema.optional(Schema.String) });
 
 async function responseText(response: Response) {
@@ -187,9 +174,7 @@ const readDriveError = jsonBodyDecoder(DriveErrorBody, {});
 const readTokenBody = jsonBodyDecoder(TokenBody, {});
 const readAboutBody = jsonBodyDecoder(AboutBody, {});
 const readFolderBody = jsonBodyDecoder(FolderBody, {});
-const readListingBody = jsonBodyDecoder(ListingBody, {});
 const readCreatedFileBody = jsonBodyDecoder(CreatedFileBody, {});
-const readTempDocListingBody = jsonBodyDecoder(TempDocListingBody, {});
 
 /** Maps a failed Drive response to a content-free failure code. */
 export async function driveFailureFor(response: Response): Promise<GoogleDriveFailure> {
@@ -357,15 +342,15 @@ export interface DriveFolderFile {
 }
 
 function folderFileFrom(entry: {
-  id?: string;
-  mimeType?: string;
+  id: string;
+  mimeType: string;
   modifiedTime?: string;
   name?: string;
   size?: string;
   version?: string;
 }): DriveFolderFile | null {
   const { id, mimeType, modifiedTime, name, size, version } = entry;
-  if (!(id && mimeType) || mimeType === FOLDER_MIME_TYPE) {
+  if (mimeType === FOLDER_MIME_TYPE) {
     return null;
   }
   return {
@@ -409,9 +394,27 @@ function folderListingUrl(folderId: string, pageToken: string) {
   return url.toString();
 }
 
+/** One listing page, read under a byte cap and decoded strictly, or `listing_incomplete`. */
+async function readListingPage(response: Response) {
+  let bytes: Uint8Array;
+  try {
+    bytes = await readCappedBytes(response, MAX_LISTING_PAGE_BYTES);
+  } catch (error) {
+    throw new GoogleDriveError("listing_incomplete", { cause: error });
+  }
+  const page = decodeListingPage(new TextDecoder().decode(bytes));
+  if (Option.isNone(page)) {
+    throw new GoogleDriveError("listing_incomplete");
+  }
+  return page.value;
+}
+
 /**
- * Lists the folder's own files (not subfolders, not recursive), up to `cap`. `moreThanCap` says
- * the folder holds more files than were returned.
+ * Lists the folder's own files (not subfolders, not recursive), up to `cap`, following
+ * `nextPageToken` page by page. Fails closed: a page Drive refuses, or one that is too large,
+ * truncated or malformed, throws rather than returning a shorter list. `complete` is true only
+ * when every page was read and the folder fits under the cap; only then may a caller treat a
+ * file missing from the list as gone. `moreThanCap` says the folder holds more than was returned.
  */
 export async function listFolderFiles(
   fetchImpl: FetchLike,
@@ -432,8 +435,8 @@ export async function listFolderFiles(
       folderListingUrl(folderId, pageToken),
       bearer(accessToken)
     );
-    const page = await readListingBody(response);
-    for (const entry of page.files ?? []) {
+    const page = await readListingPage(response);
+    for (const entry of page.files) {
       const file = folderFileFrom(entry);
       if (file) {
         files.push(file);
@@ -441,37 +444,21 @@ export async function listFolderFiles(
     }
     pageToken = page.nextPageToken ?? "";
   } while (pageToken && files.length <= cap && pages < MAX_LIST_PAGES);
-  return { files: files.slice(0, cap), moreThanCap: files.length > cap || Boolean(pageToken) };
+  const moreThanCap = files.length > cap || Boolean(pageToken);
+  return { complete: !moreThanCap, files: files.slice(0, cap), moreThanCap };
 }
 
-export interface TempDocTag {
-  createdAt: number;
-  resultId: string;
-}
+const TEMP_DOC_METADATA = JSON.stringify({
+  mimeType: GOOGLE_DOC_MIME_TYPE,
+  name: TEMP_DOC_NAME,
+  parents: ["root"],
+});
 
-function tempDocMetadata(tag: TempDocTag) {
-  return JSON.stringify({
-    appProperties: {
-      [TEMP_DOC_CREATED_PROPERTY]: String(tag.createdAt),
-      [TEMP_DOC_PROPERTY]: "1",
-      [TEMP_DOC_RESULT_PROPERTY]: tag.resultId,
-    },
-    mimeType: GOOGLE_DOC_MIME_TYPE,
-    name: TEMP_DOC_NAME,
-    parents: ["root"],
-  });
-}
-
-async function copyAsGoogleDoc(
-  fetchImpl: FetchLike,
-  accessToken: string,
-  fileId: string,
-  tag: TempDocTag
-) {
+async function copyAsGoogleDoc(fetchImpl: FetchLike, accessToken: string, fileId: string) {
   const url = `${DRIVE_URL}/files/${encodeURIComponent(fileId)}/copy?ocrLanguage=${OCR_LANGUAGE}&supportsAllDrives=true&fields=id`;
   return await fetchImpl(url, {
     ...bearer(accessToken, { "Content-Type": "application/json" }),
-    body: tempDocMetadata(tag),
+    body: TEMP_DOC_METADATA,
     method: "POST",
   });
 }
@@ -515,12 +502,7 @@ export async function readCappedBytes(response: Response, cap: number) {
  * The documented fallback when Drive refuses to copy a file the app did not create: read the
  * bytes (drive.readonly) and import them as a new Google Doc the app owns (drive.file).
  */
-async function importAsGoogleDoc(
-  fetchImpl: FetchLike,
-  accessToken: string,
-  file: DriveFolderFile,
-  tag: TempDocTag
-) {
+async function importAsGoogleDoc(fetchImpl: FetchLike, accessToken: string, file: DriveFolderFile) {
   const download = await fetchImpl(
     `${DRIVE_URL}/files/${encodeURIComponent(file.id)}?alt=media&supportsAllDrives=true`,
     bearer(accessToken)
@@ -535,7 +517,7 @@ async function importAsGoogleDoc(
         "Content-Type": "application/json; charset=UTF-8",
         "X-Upload-Content-Type": file.mimeType,
       }),
-      body: tempDocMetadata(tag),
+      body: TEMP_DOC_METADATA,
       method: "POST",
     }),
   ]);
@@ -550,19 +532,14 @@ async function importAsGoogleDoc(
   });
 }
 
-async function createTempDoc(
-  fetchImpl: FetchLike,
-  accessToken: string,
-  file: DriveFolderFile,
-  tag: TempDocTag
-) {
-  let response = await copyAsGoogleDoc(fetchImpl, accessToken, file.id, tag);
+async function createTempDoc(fetchImpl: FetchLike, accessToken: string, file: DriveFolderFile) {
+  let response = await copyAsGoogleDoc(fetchImpl, accessToken, file.id);
   if (!response.ok) {
     const failure = await driveFailureFor(response);
     if (failure !== "file_not_accessible" && failure !== "insufficient_scope") {
       throw new GoogleDriveError(failure);
     }
-    response = await importAsGoogleDoc(fetchImpl, accessToken, file, tag);
+    response = await importAsGoogleDoc(fetchImpl, accessToken, file);
   }
   if (!response.ok) {
     throw new GoogleDriveError(await driveFailureFor(response));
@@ -574,8 +551,11 @@ async function createTempDoc(
   return id;
 }
 
-/** Permanently deletes (no trash) a temporary Doc the app created. Retries; never throws. */
-async function deleteTempDoc(fetchImpl: FetchLike, accessToken: string, fileId: string) {
+/**
+ * Permanently deletes (no trash) a temporary Doc the app created. Retries; never throws. True
+ * when Drive confirms the delete or says the Doc is already gone (404).
+ */
+async function deleteDriveDoc(fetchImpl: FetchLike, accessToken: string, fileId: string) {
   for (let attempt = 0; attempt < DELETE_ATTEMPTS; attempt += 1) {
     try {
       // biome-ignore lint/performance/noAwaitInLoops: retries of one delete are sequential by design.
@@ -593,9 +573,31 @@ async function deleteTempDoc(fetchImpl: FetchLike, accessToken: string, fileId: 
   return false;
 }
 
-export type DriveOcrResult =
-  | { ok: true; tempDocDeleted: boolean; text: string }
-  | { failure: GoogleDriveFailure; ok: false; tempDocDeleted: boolean };
+export interface TempDocOutcome<Ref> {
+  /** Drive confirmed the delete, or that the Doc is already gone. */
+  deleted: boolean;
+  ref: Ref;
+}
+
+export type DriveOcrResult<Ref> =
+  | { ok: true; tempDoc: TempDocOutcome<Ref>; text: string }
+  | {
+      failure: GoogleDriveFailure | "superseded";
+      ok: false;
+      /** Null when no temporary Doc was created. */
+      tempDoc: TempDocOutcome<Ref> | null;
+    };
+
+/** How the caller follows one OCR: checks it is still wanted, and records the temporary Doc. */
+export interface OcrHooks<Ref> {
+  /**
+   * Records a temporary Doc's id before its text is read, so cleanup can find it by id. Returns
+   * the record and whether the work is still wanted.
+   */
+  recordTempDoc: (docId: string) => Promise<{ current: boolean; ref: Ref }>;
+  /** Whether the work is still wanted; asked before the Drive call that creates the Doc. */
+  stillCurrent: () => Promise<boolean>;
+}
 
 async function exportPlainText(
   fetchImpl: FetchLike,
@@ -620,61 +622,42 @@ async function exportPlainText(
 
 /**
  * Runs Drive's built-in OCR on one file: copy it into the CRM account's Drive as a Google Doc
- * (Drive OCRs images and PDFs on conversion), export the Doc as plain text, then always delete
- * the temporary Doc, whatever the export did. The text stays in the caller's memory only.
- * Failing to create the temporary Doc throws; anything after that is reported in the result.
+ * (Drive OCRs images and PDFs on conversion), record the Doc's id, export it as plain text, then
+ * always delete it, whatever the export did. The work is abandoned as `superseded` when the
+ * hooks say it is no longer wanted, before the copy or before the export. The text stays in the
+ * caller's memory only. Failing to create the temporary Doc throws.
  */
-export async function ocrFileText(
+export async function ocrFileText<Ref>(
   fetchImpl: FetchLike,
   accessToken: string,
   file: DriveFolderFile,
-  tag: TempDocTag
-): Promise<DriveOcrResult> {
+  hooks: OcrHooks<Ref>
+): Promise<DriveOcrResult<Ref>> {
   if ((file.size ?? 0) > MAX_OCR_SOURCE_BYTES) {
     throw new GoogleDriveError("too_large_for_drive_ocr");
   }
+  if (!(await hooks.stillCurrent())) {
+    return { failure: "superseded", ok: false, tempDoc: null };
+  }
   const timed = withRequestTimeout(fetchImpl);
-  const tempId = await createTempDoc(timed, accessToken, file, tag);
-  // The delete waits for the export. `exportPlainText` never throws, so the delete always runs.
-  return await exportPlainText(timed, accessToken, tempId).then(async (outcome) => ({
-    ...outcome,
-    tempDocDeleted: await deleteTempDoc(timed, accessToken, tempId),
-  }));
+  const tempId = await createTempDoc(timed, accessToken, file);
+  let recorded: { current: boolean; ref: Ref };
+  try {
+    recorded = await hooks.recordTempDoc(tempId);
+  } catch (error) {
+    // Unrecorded, the Doc could never be found again: delete it now, then report the failure.
+    await deleteDriveDoc(timed, accessToken, tempId);
+    throw error;
+  }
+  const outcome = recorded.current
+    ? await exportPlainText(timed, accessToken, tempId)
+    : ({ failure: "superseded", ok: false } as const);
+  // `exportPlainText` never throws, so the delete always runs.
+  const tempDoc = { deleted: await deleteDriveDoc(timed, accessToken, tempId), ref: recorded.ref };
+  return { ...outcome, tempDoc };
 }
 
-function staleTempDocsUrl(createdBefore: number, limit: number) {
-  const url = new URL(`${DRIVE_URL}/files`);
-  url.searchParams.set(
-    "q",
-    `appProperties has { key='${TEMP_DOC_PROPERTY}' and value='1' } and createdTime < '${new Date(createdBefore).toISOString()}'`
-  );
-  url.searchParams.set("fields", "files(id,appProperties)");
-  url.searchParams.set("pageSize", String(limit));
-  return url.toString();
-}
-
-/**
- * Temporary OCR Docs this app created before `createdBefore` and never deleted: one bounded
- * page. Drive's `appProperties` are private to this app, so only its own Docs match.
- */
-export async function listStaleTempDocs(
-  fetchImpl: FetchLike,
-  accessToken: string,
-  createdBefore: number,
-  limit: number
-) {
-  const response = await driveOk(
-    withRequestTimeout(fetchImpl),
-    staleTempDocsUrl(createdBefore, limit),
-    bearer(accessToken)
-  );
-  const body = await readTempDocListingBody(response);
-  return (body.files ?? []).flatMap((entry) =>
-    entry.id ? [{ id: entry.id, resultId: entry.appProperties?.[TEMP_DOC_RESULT_PROPERTY] }] : []
-  );
-}
-
-/** Deletes one leftover temporary Doc; true when Drive confirms it is gone. */
-export async function deleteStaleTempDoc(fetchImpl: FetchLike, accessToken: string, docId: string) {
-  return await deleteTempDoc(withRequestTimeout(fetchImpl), accessToken, docId);
+/** Deletes one recorded temporary Doc; true when Drive confirms it is gone. */
+export async function deleteTempDoc(fetchImpl: FetchLike, accessToken: string, docId: string) {
+  return await deleteDriveDoc(withRequestTimeout(fetchImpl), accessToken, docId);
 }

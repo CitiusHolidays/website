@@ -1343,12 +1343,14 @@ export default defineSchema({
     "by_key",
     ["key"]
   ),
-  googleDriveOAuthStates: defineTable(passportNameScanTables.googleDriveOAuthStates)
-    .index("by_stateDigest", ["stateDigest"])
-    .index("by_expiresAt", ["expiresAt"]),
-  googleDriveRevocations: defineTable(passportNameScanTables.googleDriveRevocations)
-    .index("by_nextAttemptAt", ["nextAttemptAt"])
-    .index("by_accountEmail", ["accountEmail"]),
+  googleDriveOAuthStates: defineTable(passportNameScanTables.googleDriveOAuthStates).index(
+    "by_stateDigest",
+    ["stateDigest"]
+  ),
+  googleDriveRevocations: defineTable(passportNameScanTables.googleDriveRevocations).index(
+    "by_exhausted_and_nextAttemptAt",
+    ["exhausted", "nextAttemptAt"]
+  ),
 
   hotels: defineTable({
     checkInDate: v.optional(v.string()),
@@ -2173,19 +2175,24 @@ export default defineSchema({
 
   // Passport Name Scan (ADR 0021): names read from a Drive folder, held for staff review and
   // purged 30 days after the scan last started. Names only; no other passport data.
+  passportNameScanApplications: defineTable(passportNameScanTables.passportNameScanApplications)
+    .index("by_resultId", ["resultId"])
+    .index("by_runId", ["runId"])
+    .index("by_jobCardId_and_travellerId", ["jobCardId", "travellerId"]),
   passportNameScanFolderBindings: defineTable(passportNameScanTables.passportNameScanFolderBindings)
     .index("by_folderId", ["folderId"])
     .index("by_jobCardId", ["jobCardId"]),
   passportNameScanResults: defineTable(passportNameScanTables.passportNameScanResults)
     .index("by_runId_and_driveFileId", ["runId", "driveFileId"])
-    .index("by_runId_and_ocrStatus", ["runId", "ocrStatus"])
-    .index("by_tempDocNotDeleted_and_updatedAt", ["tempDocNotDeleted", "updatedAt"])
-    .index("by_jobCardId_and_appliedTravellerId", ["jobCardId", "appliedTravellerId"]),
+    .index("by_runId_and_ocrStatus", ["runId", "ocrStatus"]),
   passportNameScanRuns: defineTable(passportNameScanTables.passportNameScanRuns)
     .index("by_jobCardId_and_folderId", ["jobCardId", "folderId"])
     .index("by_jobCardId_and_status", ["jobCardId", "status"])
     .index("by_jobCardId_and_startedAt", ["jobCardId", "startedAt"])
     .index("by_startedAt", ["startedAt"]),
+  passportNameScanTempDocs: defineTable(passportNameScanTables.passportNameScanTempDocs)
+    .index("by_runId", ["runId"])
+    .index("by_accountEmail_and_createdAt", ["accountEmail", "createdAt"]),
 
   paymentTerms: defineTable({
     createdAt: v.number(),

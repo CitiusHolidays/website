@@ -27,20 +27,24 @@ interface FakeFile {
 }
 
 interface FakeDoc {
-  appProperties: Record<string, string>;
+  /** The account the CRM was connected as when the Doc was created. */
+  accountEmail: string;
   createdTime: number;
   sourceId: string;
+}
+
+/** A listing page the fake answers wrongly, by page number from 1. */
+export interface FakeListingFault {
+  kind: "error" | "malformed" | "oversized" | "truncated";
+  page: number;
 }
 
 const AUTH = "Bearer fake-access-token";
 const FOLDER = "application/vnd.google-apps.folder";
 const LIST_PARENT = /^'([^']+)' in parents/;
-const APP_PROPERTY_QUERY = /appProperties has \{ key='([^']+)' and value='([^']+)' \}/;
-const CREATED_BEFORE = /createdTime < '([^']+)'/;
 const COPY_PATH = /^\/files\/([^/]+)\/copy$/;
 const EXPORT_PATH = /^\/files\/([^/]+)\/export$/;
 const FILE_PATH = /^\/files\/([^/]+)$/;
-const SESSION_PATH = /\/session\/([^/]+)$/;
 const DOWNLOAD_CHUNK = 1024 * 1024;
 
 /** A JSON response body as Google would send it. */
@@ -58,15 +62,6 @@ function json(status: number, body: FakeJsonObject, headers: Record<string, stri
 
 function driveError(status: number, reason: string, message = reason) {
   return json(status, { error: { code: status, errors: [{ reason }], message } });
-}
-
-function appPropertiesFrom(body: RequestInit["body"]) {
-  try {
-    const parsed: { appProperties?: Record<string, string> } = JSON.parse(String(body ?? "{}"));
-    return parsed.appProperties ?? {};
-  } catch {
-    return {};
-  }
 }
 
 function bodyText(body: RequestInit["body"]) {
@@ -96,8 +91,18 @@ function streamOf(totalBytes: number) {
 
 interface FakeDriveState {
   accountEmail: string;
+  /** The account lookup (`/about`) fails, as it would if Google answered with an error. */
+  accountLookupFails: boolean;
+  /**
+   * Awaited before each request is answered, with its URL; tests use it to change the CRM's
+   * state while a request is in flight.
+   */
+  beforeRequest?: (url: string) => Promise<void> | void;
   grantedScope: string;
   invalidGrant: boolean;
+  listingFault?: FakeListingFault;
+  /** Called while a temporary Doc is created; tests use it to supersede the attempt. */
+  onCopy?: () => void;
   /** Called while an export is answered; tests use it to move the clock forward. */
   onExport?: () => void;
   revoked: string[];
@@ -108,15 +113,17 @@ export function createFakeGoogleDrive() {
   const folders = new Set<string>();
   const files = new Map<string, FakeFile>();
   const docs = new Map<string, FakeDoc>();
-  const uploads = new Map<string, Record<string, string>>();
+  let uploads = 0;
   const calls: string[] = [];
   const signals: Array<AbortSignal | undefined> = [];
   const issued = new Set<string>();
   const revoked: string[] = [];
   let docCounter = 0;
   let grantCounter = 0;
+  let revokeGate: Promise<void> | null = null;
   const state: FakeDriveState = {
     accountEmail: "crm-drive@citius.example",
+    accountLookupFails: false,
     grantedScope:
       "https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file",
     invalidGrant: false,
@@ -124,10 +131,11 @@ export function createFakeGoogleDrive() {
     revokeFails: false,
   };
 
-  function newDoc(sourceId: string, appProperties: Record<string, string>) {
+  function newDoc(sourceId: string) {
     docCounter += 1;
     const id = `temp-doc-${docCounter}`;
-    docs.set(id, { appProperties, createdTime: Date.now(), sourceId });
+    docs.set(id, { accountEmail: state.accountEmail, createdTime: Date.now(), sourceId });
+    state.onCopy?.();
     return id;
   }
 
@@ -171,7 +179,7 @@ export function createFakeGoogleDrive() {
     return new Response(null, { status: 200 });
   }
 
-  function copy(fileId: string, init: RequestInit | undefined) {
+  function copy(fileId: string) {
     const file = files.get(fileId);
     if (!file) {
       return driveError(404, "notFound");
@@ -185,7 +193,7 @@ export function createFakeGoogleDrive() {
     if (file.behavior === "copy_denied") {
       return driveError(403, "appNotAuthorizedToFile");
     }
-    return json(200, { id: newDoc(fileId, appPropertiesFrom(init?.body)) });
+    return json(200, { id: newDoc(fileId) });
   }
 
   function exportDoc(docId: string) {
@@ -213,24 +221,21 @@ export function createFakeGoogleDrive() {
     return new Response(null, { status: 204 });
   }
 
-  function listTempDocs(query: string, url: URL) {
-    const [, key = "", value = ""] = APP_PROPERTY_QUERY.exec(query) ?? [];
-    const before = Date.parse(CREATED_BEFORE.exec(query)?.[1] ?? "");
-    const pageSize = Number(url.searchParams.get("pageSize") ?? "100");
-    const matches = [...docs.entries()]
-      .filter(([, doc]) => doc.appProperties[key] === value)
-      .filter(([, doc]) => Number.isNaN(before) || doc.createdTime < before)
-      .slice(0, pageSize);
-    return json(200, {
-      files: matches.map(([id, doc]) => ({ appProperties: doc.appProperties, id })),
-    });
+  function faultyPage(fault: FakeListingFault, body: FakeJsonObject) {
+    switch (fault.kind) {
+      case "error":
+        return driveError(500, "backendError");
+      case "malformed":
+        return json(200, { ...body, files: [{ name: "no-id-or-type" }] });
+      case "oversized":
+        return new Response(" ".repeat(1024 * 1024 + 1), { status: 200 });
+      default:
+        return new Response(JSON.stringify(body).slice(0, 40), { status: 200 });
+    }
   }
 
   function list(url: URL) {
     const query = url.searchParams.get("q") ?? "";
-    if (APP_PROPERTY_QUERY.test(query)) {
-      return listTempDocs(query, url);
-    }
     const folderId = LIST_PARENT.exec(query)?.[1] ?? "";
     const all = [...files.values()].filter((file) => file.parent === folderId);
     const pageSize = Number(url.searchParams.get("pageSize") ?? "100");
@@ -248,6 +253,10 @@ export function createFakeGoogleDrive() {
     };
     if (start + pageSize < all.length) {
       body.nextPageToken = String(start + pageSize);
+    }
+    const fault = state.listingFault;
+    if (fault && fault.page === Math.floor(start / pageSize) + 1) {
+      return faultyPage(fault, body);
     }
     return json(200, body);
   }
@@ -273,14 +282,16 @@ export function createFakeGoogleDrive() {
     const method = init?.method ?? "GET";
     const path = url.pathname.replace("/drive/v3", "");
     if (path === "/about") {
-      return json(200, { user: { emailAddress: state.accountEmail } });
+      return state.accountLookupFails
+        ? driveError(500, "backendError")
+        : json(200, { user: { emailAddress: state.accountEmail } });
     }
     if (path === "/files" && method === "GET") {
       return list(url);
     }
     const copyMatch = COPY_PATH.exec(path);
     if (copyMatch && method === "POST") {
-      return copy(decodeURIComponent(copyMatch[1]), init);
+      return copy(decodeURIComponent(copyMatch[1]));
     }
     const exportMatch = EXPORT_PATH.exec(path);
     if (exportMatch) {
@@ -305,8 +316,8 @@ export function createFakeGoogleDrive() {
     if (url.searchParams.get("uploadType") !== "resumable") {
       return driveError(400, "badRequest");
     }
-    const sessionId = `session-${uploads.size + 1}`;
-    uploads.set(sessionId, appPropertiesFrom(init?.body));
+    uploads += 1;
+    const sessionId = `session-${uploads}`;
     return new Response(null, {
       headers: {
         Location: `https://www.googleapis.com/upload/drive/v3/files/session/${sessionId}`,
@@ -315,10 +326,9 @@ export function createFakeGoogleDrive() {
     });
   }
 
-  function uploadBytes(url: URL, init: RequestInit | undefined) {
-    const sessionId = SESSION_PATH.exec(url.pathname)?.[1] ?? "";
+  function uploadBytes(init: RequestInit | undefined) {
     const sourceId = bodyText(init?.body).replace("bytes-of-", "");
-    return json(200, { id: newDoc(sourceId, uploads.get(sessionId) ?? {}) });
+    return json(200, { id: newDoc(sourceId) });
   }
 
   // The code under test always passes a URL string.
@@ -337,7 +347,7 @@ export function createFakeGoogleDrive() {
       return driveError(401, "authError");
     }
     if (url.pathname.startsWith("/upload/drive/v3/files/session/")) {
-      return uploadBytes(url, init);
+      return uploadBytes(init);
     }
     if (url.pathname.startsWith("/upload/drive/v3/files")) {
       return upload(url, init);
@@ -345,9 +355,15 @@ export function createFakeGoogleDrive() {
     return drive(url, init);
   }
 
-  // A thrown route error becomes a rejected promise, as a network failure would.
-  const fetchImpl = (input: string, init?: RequestInit) =>
-    new Promise<Response>((resolve) => resolve(route(input, init)));
+  // A thrown route error becomes a rejected promise, as a network failure would. A revoke waits
+  // while revokes are paused, so a test can act while one is in flight.
+  const fetchImpl = async (input: string, init?: RequestInit) => {
+    if (revokeGate && input.startsWith("https://oauth2.googleapis.com/revoke")) {
+      await revokeGate;
+    }
+    await state.beforeRequest?.(input);
+    return route(input, init);
+  };
 
   return {
     addFile(
@@ -380,9 +396,23 @@ export function createFakeGoogleDrive() {
     },
     calls,
     fetch: fetchImpl,
-    /** The app-private properties each live temporary Doc was created with. */
-    liveTempDocProperties: () => [...docs.values()].map((doc) => doc.appProperties),
+    /** Each live temporary Doc and the account it was created in. */
+    liveTempDocAccounts: () =>
+      [...docs.entries()].map(([id, doc]) => ({ accountEmail: doc.accountEmail, id })),
     liveTempDocs: () => [...docs.keys()],
+    /** A listed file's Drive name, which the CRM never stores; tests use it to find rows. */
+    nameOf: (fileId: string) => files.get(fileId)?.name ?? fileId,
+    /** Holds every revoke request until the returned function is called. */
+    pauseRevokes() {
+      let open: () => void = () => undefined;
+      revokeGate = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      return () => {
+        revokeGate = null;
+        open();
+      };
+    },
     removeFile(fileId: string) {
       files.delete(fileId);
     },

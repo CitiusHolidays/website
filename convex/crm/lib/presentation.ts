@@ -123,9 +123,18 @@ export async function deleteJobCardCascade(
     sourceId: String(jobCardId),
     sourceType: "jobCard",
   });
+  // A Job Card reads passport names from one Drive folder (ADR 0021). Releasing the binding in
+  // the same transaction lets a new Job Card scan that folder; a deleted card never holds it.
+  const passportScanFolder = await ctx.db
+    .query("passportNameScanFolderBindings")
+    .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
+    .first();
   await Promise.all([
     deleteEntityNotifications(ctx, "jobCard", jobCardId),
     ctx.db.delete("jobCards", jobCardId),
+    passportScanFolder
+      ? ctx.db.delete("passportNameScanFolderBindings", passportScanFolder._id)
+      : null,
     ctx.scheduler.runAfter(0, internal.crm.jobCardDeletion.continueJobCardCascade, {
       jobCardId: String(jobCardId),
       operationId,

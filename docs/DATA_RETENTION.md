@@ -16,7 +16,7 @@ anonymised until an Admin has reviewed that job's dry-run report and switched it
 | Traveller feedback | 3 years | `purge_old_feedback`, `jobs.purge_old_feedback` | Deletes the response and its photos in storage |
 | Field passport views (`fieldPassportAccessAudit`) | 1 year after the trip | `purge_field_passport_audit`, `jobs.purge_field_passport_audit` | Deletes the audit row (this job already existed and stays on) |
 | Customer app sign-in requests (`customerAppSignInLinks`) | 1 day | `purge_customer_app_sign_in_links`, `jobs.purge_customer_app_sign_in_links` | Deletes the request (address, device and link digests) and the link's Better Auth verification row, which holds the address; on by default |
-| Passport Name Scans (`passportNameScanRuns`, `passportNameScanResults`) | 30 days after the scan last started | `purge_passport_name_scans`, `jobs.purge_passport_name_scans` | Deletes the scan's result rows (redacted file label, Drive file id, the name read, warnings) and then the run; runs by default once the catalog migration initialises it (ADR 0021) |
+| Passport Name Scans (`passportNameScanRuns`, `passportNameScanResults`, `passportNameScanApplications`) | 30 days after the scan last started | `purge_passport_name_scans`, `jobs.purge_passport_name_scans` | Deletes the scan's result rows (ordinal, Drive file id, the name read, warnings), their application records, and then the run; runs by default once the catalog migration initialises it (ADR 0021) |
 
 Only the Operations Head and Admin read the field passport view log
 (`crm/fieldPassports:listFieldPassportAccess`), shown on the Job Card as the **Passport views**
@@ -91,10 +91,12 @@ panel.
   so an extended trip keeps its rows longer. A trip that has lost its dates keeps its rows and is
   looked at again after 30 days. A row whose Job Card is gone keeps the close it recorded.
 
-- **Passport Name Scans.** A scan keeps only what staff need to review it: a file label with digit
-  runs, dates and machine-readable runs masked (never the raw Drive file name), the Drive file id
-  and version, the surname and given names read, where they came from, warning codes and the review state.
-  Passport numbers, dates, nationality and the OCR text are never stored (ADR 0021). Names staff
+- **Passport Name Scans.** A scan keeps only what staff need to review it: the file's place in
+  the folder (shown as "Passport 12 of 42"), the Drive file id and version, the surname and given
+  names read, where they came from, warning codes, the review state and revision, and who applied
+  a row to which traveller (`passportNameScanApplications`, kept apart from the review state so a
+  re-read keeps it). Drive file names, passport numbers, dates, nationality and the OCR text are
+  never stored (ADR 0021). Names staff
   apply live on in the traveller row under that row's own rule. Scanning the same folder again
   reuses the scan and restarts its 30 days, counted as exact time from the start, not office
   dates. This job's standard state is on, like the sign-in request
@@ -103,6 +105,12 @@ panel.
   so that migration is a required release step (see the Google Drive runbook). Pausing it keeps
   scans until it is switched back on. A scan with more than 500 rows keeps its run row until a later page deletes the rest
   (`rows_deleted_run_kept`).
+- **Passport Name Scan temporary copies.** Each temporary Google Doc the scan creates for OCR is
+  recorded (`passportNameScanTempDocs`: Drive file id, the account and connection generation that
+  created it, the run, the time) before it is exported. The record is deleted only once Google
+  confirms the Doc is gone (or answers 404), never by retention, so a copy is never forgotten. A
+  copy left in an account that is no longer connected stays recorded and is shown to Admins in
+  Settings to delete by hand in Drive.
 
 ## Running the dry-run reports
 

@@ -31,6 +31,7 @@ import {
   shouldApplyCementScope,
 } from "./lib";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
+import { checkPassportName } from "./lib/passportNameExtraction";
 import {
   assertListSearchReady,
   buildTravellerListSearchText,
@@ -934,34 +935,31 @@ async function writeTravellerEdit(
   await scheduleCrmMetricSync(ctx, "travellers", String(traveller._id));
 }
 
-export const TRAVELLER_NAME_MAX_LENGTH = 120;
-
 /**
  * Sets a traveller's given name, surname and full name through the same write as a traveller
  * edit. Used by the Passport Name Scan after a staff member confirms a name; the caller has
- * already checked traveller and passport authority on this traveller's Job Card.
+ * already checked traveller and passport authority on this traveller's Job Card. The names pass
+ * the passport name validator before the traveller or the activity message is written.
  */
 export async function applyTravellerNames(
   ctx: MutationCtx,
   access: PortalAccess,
   traveller: Doc<"travellers">,
   job: Doc<"jobCards">,
-  names: { fullName: string; givenName: string; surname: string }
+  names: { givenNames: string; surname: string }
 ) {
-  const fullName = names.fullName.trim();
-  if (!fullName) {
-    throw new ConvexError("Traveller name is required");
+  const checked = checkPassportName(names.givenNames, names.surname);
+  if (!checked.ok) {
+    throw new ConvexError("Traveller name is not a valid passport name");
   }
-  if (fullName.length > TRAVELLER_NAME_MAX_LENGTH) {
-    throw new ConvexError("Traveller name is too long");
-  }
+  const { fullName } = checked;
   await writeTravellerEdit(
     ctx,
     traveller,
     {
       fullName,
-      givenName: names.givenName.trim(),
-      surname: names.surname.trim(),
+      givenName: checked.givenNames,
+      surname: checked.surname,
       updatedAt: Date.now(),
     },
     { jobCode: job.jobCode, travelBatchReference: traveller.travelBatchReference }

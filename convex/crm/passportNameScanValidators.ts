@@ -2,7 +2,9 @@ import { v } from "convex/values";
 
 /**
  * Tables and validators for the Passport Name Scan (ADR 0021). Rows hold names only: never a
- * passport number, date, nationality, sex, MRZ text or OCR text.
+ * passport number, date, nationality, sex, MRZ text, OCR text or Drive file name. The invariants
+ * these tables serve are listed, with the tests that enforce them, in
+ * docs/passport-name-scan-invariants.md.
  */
 
 export const PASSPORT_NAME_SCAN_FILE_CAP = 300;
@@ -10,8 +12,6 @@ export const PASSPORT_NAME_SCAN_BATCH_SIZE = 3;
 export const PASSPORT_NAME_SCAN_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 /** An active scan with no progress for this long is stalled and may be restarted. */
 export const PASSPORT_NAME_SCAN_STALL_MS = 5 * 60 * 1000;
-/** Shown file names are cut to this many characters after redaction. */
-export const PASSPORT_NAME_SCAN_FILE_LABEL_MAX = 80;
 
 export const scanFileFailureValidator = v.union(
   v.literal("drive_rate_limited"),
@@ -24,12 +24,16 @@ export const scanFileFailureValidator = v.union(
 );
 
 export const scanRunFailureValidator = v.union(
+  // The scan's starter lost the authority to bind this folder, or the Job Card was deleted.
+  v.literal("access_changed"),
   v.literal("drive_rate_limited"),
   v.literal("folder_bound_elsewhere"),
   v.literal("folder_binding_changed"),
   v.literal("folder_not_found"),
   v.literal("google_unavailable"),
   v.literal("insufficient_scope"),
+  // Drive sent a listing page that was malformed, truncated or too large: nothing was recorded.
+  v.literal("listing_incomplete"),
   v.literal("needs_reconnect"),
   v.literal("not_a_folder"),
   v.literal("not_configured"),
@@ -71,58 +75,79 @@ export const scanNameWarningValidator = v.union(
   v.literal("possibly_truncated")
 );
 
+/**
+ * The stored connection status. The connection row is never deleted: disconnecting clears the
+ * token and moves it to the revoke queue. "Disconnecting" is not a stored status: it is a
+ * non-empty revoke queue, which blocks every new sign-in until Google confirms each revoke.
+ */
 export const googleDriveConnectionStatusValidator = v.union(
+  v.literal("disconnected"),
   v.literal("connected"),
-  v.literal("needs_reconnect"),
-  // An Admin disconnected but Google has not confirmed the revoke: scans stay blocked and the
-  // encrypted token is kept only to retry the revoke.
-  v.literal("revoke_pending")
+  v.literal("needs_reconnect")
 );
 
 export const googleDriveRevocationReasonValidator = v.union(
-  // A different Google account replaced this one.
-  v.literal("replaced"),
-  // A fresh grant the CRM obtained but refused to store (stale state or demoted Admin).
+  // An Admin disconnected the account.
+  v.literal("disconnected"),
+  // A fresh grant the CRM refused to store: missing scope, account lookup failed, the sign-in
+  // went stale, or the Admin who started it lost Admin.
   v.literal("refused_grant")
 );
 
 export const passportNameScanTables = {
-  // The one Google account the CRM reads Drive through. A singleton keyed "crm".
+  /**
+   * The one Google account the CRM reads Drive through: a singleton keyed "crm", never deleted.
+   * `generation` only grows. It bumps on every status change, and a sign-in saves only at the
+   * generation it started from.
+   */
   googleDriveConnections: {
-    accountEmail: v.string(),
-    connectedAt: v.number(),
-    connectedBy: v.id("staffUsers"),
+    accountEmail: v.optional(v.string()),
+    connectedAt: v.optional(v.number()),
+    connectedBy: v.optional(v.id("staffUsers")),
     /** AES-256-GCM (ENCRYPTION_KEY) of the refresh token; never returned to a browser. */
-    encryptedRefreshToken: v.string(),
+    encryptedRefreshToken: v.optional(v.string()),
+    generation: v.number(),
     key: v.literal("crm"),
     needsReconnectSince: v.optional(v.number()),
-    /** Bumped by every write; writers compare-and-set against the revision they read. */
-    revision: v.number(),
-    revokeAttempts: v.optional(v.number()),
-    revokeNextAttemptAt: v.optional(v.number()),
-    revokeRequestedAt: v.optional(v.number()),
-    scopes: v.array(v.string()),
+    scopes: v.optional(v.array(v.string())),
     status: googleDriveConnectionStatusValidator,
   },
-  // A pending OAuth state: SHA-256 digest only, bound to the Admin who started it.
+  /**
+   * A sign-in: the SHA-256 digest of its OAuth state, the Admin who started it and the connection
+   * generation it saw. Once Google's callback consumes it, the row stays until the sign-in's
+   * outcome is recorded, and no other sign-in may start meanwhile.
+   */
   googleDriveOAuthStates: {
+    consumedAt: v.optional(v.number()),
     createdAt: v.number(),
-    /** The connection (and its revision) this sign-in will replace; absent when none existed. */
-    expectedConnectionId: v.optional(v.id("googleDriveConnections")),
-    expectedRevision: v.optional(v.number()),
     expiresAt: v.number(),
+    generation: v.number(),
     staffId: v.id("staffUsers"),
     stateDigest: v.string(),
   },
-  // Google grants the CRM no longer uses, kept encrypted only until Google confirms the revoke.
+  /** Grants the CRM no longer uses, kept encrypted only until Google confirms the revoke. */
   googleDriveRevocations: {
-    accountEmail: v.string(),
+    /** Absent when Google issued the grant but the account lookup failed. */
+    accountEmail: v.optional(v.string()),
     attempts: v.number(),
     createdAt: v.number(),
     encryptedRefreshToken: v.string(),
+    /** Automatic retries stopped: an Admin revokes it at Google, then presses Retry. */
+    exhausted: v.boolean(),
     lastAttemptAt: v.optional(v.number()),
     nextAttemptAt: v.number(),
     reason: googleDriveRevocationReasonValidator,
+  },
+  /** Who applied a result row to which traveller, kept apart from the row's review state. */
+  passportNameScanApplications: {
+    appliedAt: v.number(),
+    appliedBy: v.id("staffUsers"),
+    jobCardId: v.id("jobCards"),
+    resultId: v.id("passportNameScanResults"),
+    /** The row's review revision the staff member reviewed. */
+    reviewRevision: v.number(),
+    runId: v.id("passportNameScanRuns"),
+    travellerId: v.id("travellers"),
   },
   // Which Drive folder a Job Card reads passports from. A folder belongs to one Job Card only.
   passportNameScanFolderBindings: {
@@ -132,39 +157,37 @@ export const passportNameScanTables = {
     jobCardId: v.id("jobCards"),
   },
   passportNameScanResults: {
-    appliedAt: v.optional(v.number()),
-    appliedBy: v.optional(v.id("staffUsers")),
-    appliedTravellerId: v.optional(v.id("travellers")),
     createdAt: v.number(),
     driveFileId: v.string(),
     driveMimeType: v.optional(v.string()),
     /** Drive's version (or modified time) when the file was last read; a change re-reads it. */
     driveRevision: v.optional(v.string()),
     failureCode: v.optional(scanFileFailureValidator),
-    /** The Drive file name with digit runs, dates and MRZ-like text replaced; never the raw name. */
-    fileLabel: v.string(),
     givenNames: v.optional(v.string()),
     jobCardId: v.id("jobCards"),
     mrzChecksumValid: v.optional(v.boolean()),
     ocrStatus: scanOcrStatusValidator,
+    /**
+     * The file's place, from 1, in the folder ordered by Drive name. The portal shows
+     * "Passport 12 of 42"; the file name itself never leaves the Drive action.
+     */
+    ordinal: v.number(),
     possiblyTruncated: v.optional(v.boolean()),
     /** The file is no longer in the folder: hidden from review and apply. */
     removedFromFolder: v.optional(v.boolean()),
+    /** Bumps whenever the row is reset or read; an apply must name the revision it reviewed. */
+    reviewRevision: v.number(),
     reviewStatus: scanReviewStatusValidator,
     runId: v.id("passportNameScanRuns"),
     source: v.optional(scanNameSourceValidator),
     suggestedTravellerId: v.optional(v.id("travellers")),
     surname: v.optional(v.string()),
-    /** Drive refused to delete the temporary OCR Doc; the cleanup job retries it. */
-    tempDocNotDeleted: v.optional(v.boolean()),
     updatedAt: v.number(),
     warnings: v.array(scanNameWarningValidator),
   },
   passportNameScanRuns: {
     /** Each start or restart gets a new attempt; work carrying an older attempt does nothing. */
     attempt: v.number(),
-    /** Temporary OCR Docs Drive has not yet confirmed deleted. */
-    cleanupPending: v.number(),
     completedAt: v.optional(v.number()),
     createdAt: v.number(),
     createdBy: v.id("staffUsers"),
@@ -179,12 +202,21 @@ export const passportNameScanTables = {
     /** Files in the folder that did not fit under the per-scan cap and were not recorded. */
     omittedFiles: v.number(),
     processedFiles: v.number(),
-    /** The starter may move this Job Card to a new folder (Admin or Operations Head). */
-    rebindAllowed: v.optional(v.boolean()),
     /** Start of the latest scan of this folder; retention counts 30 days from here. */
     startedAt: v.number(),
     status: scanRunStatusValidator,
     totalFiles: v.number(),
     updatedAt: v.number(),
+  },
+  /**
+   * Every temporary OCR Doc, recorded with the account that created it before its text is read.
+   * The row goes only when that account's delete succeeds or Google says the Doc is gone.
+   */
+  passportNameScanTempDocs: {
+    accountEmail: v.string(),
+    createdAt: v.number(),
+    driveFileId: v.string(),
+    generation: v.number(),
+    runId: v.id("passportNameScanRuns"),
   },
 };

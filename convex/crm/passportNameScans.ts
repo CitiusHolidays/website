@@ -7,13 +7,12 @@ import { connectionStateValidator, googleDriveConnectionState } from "./googleDr
 import { jobCardRecordGrant, PERMISSIONS, type PortalAccess, requireStaff } from "./lib";
 import { parseDriveFolderId } from "./lib/driveFolderLink";
 import { DRIVE_OCR_MIME_TYPES, MAX_OCR_SOURCE_BYTES } from "./lib/googleDriveApi";
-import { normalizeNamePart, passportFullName } from "./lib/passportNameExtraction";
+import { checkPassportName } from "./lib/passportNameExtraction";
 import { suggestTravellerForPassportName } from "./lib/passportNameMatching";
-import { redactedFileLabel } from "./lib/passportScanFileLabel";
+import { portalAccessForStaff } from "./lib/staffAccess";
 import {
   PASSPORT_NAME_SCAN_BATCH_SIZE,
   PASSPORT_NAME_SCAN_FILE_CAP,
-  PASSPORT_NAME_SCAN_FILE_LABEL_MAX,
   PASSPORT_NAME_SCAN_STALL_MS,
   scanFileFailureValidator,
   scanNameSourceValidator,
@@ -27,13 +26,14 @@ import {
   canRebindPassportScanFolder,
   canScanPassportNamesInStaffWorkspace,
 } from "./passportPolicy";
-import { applyTravellerNames, TRAVELLER_NAME_MAX_LENGTH } from "./travellers";
+import { applyTravellerNames } from "./travellers";
 
 /**
  * Passport Name Scan (ADR 0021): read names from a Google Drive folder of passport scans for one
  * Job Card, suggest the matching traveller, and apply only the names a staff member confirms.
  * Authority is the passport upload authority on that Job Card, checked on the server for every
- * call; nothing the browser sends is authority.
+ * call; nothing the browser sends is authority. The invariants this module keeps, and the tests
+ * that enforce them, are in docs/passport-name-scan-invariants.md.
  *
  * A folder is bound to one Job Card at its first successful listing, and a Job Card to one
  * folder. Every scheduled step carries the run's `attempt`; a step from an older attempt does
@@ -43,8 +43,13 @@ import { applyTravellerNames, TRAVELLER_NAME_MAX_LENGTH } from "./travellers";
 const MAX_TRAVELLERS_FOR_MATCH = 1000;
 /** The most names one apply call takes; the portal sends smaller batches. */
 export const MAX_APPLY_ITEMS = 100;
+/** Applications read for one run: a few per row at most. */
+const MAX_APPLICATIONS_PER_RUN = PASSPORT_NAME_SCAN_FILE_CAP * 4;
+const MAX_APPLICATIONS_PER_ROW = 50;
 const RATE_LIMIT_PAUSE_MS = 30 * 1000;
 const ACTIVE_STATUSES = ["listing", "scanning"] as const;
+/** A temporary Doc older than this is left over: no scan step runs this long. */
+export const TEMP_DOC_STALE_MS = 30 * 60 * 1000;
 
 const NOT_CONFIGURED = "Google Drive is not set up for the CRM yet. Ask an Admin.";
 const NOT_CONNECTED =
@@ -52,13 +57,31 @@ const NOT_CONNECTED =
 const NEEDS_RECONNECT =
   "The CRM Google account needs to be reconnected. Ask an Admin to reconnect it in Settings, Integrations.";
 const DISCONNECTING =
-  "The CRM Google account is being disconnected. Ask an Admin to finish or reconnect it in Settings, Integrations.";
+  "The CRM Google account is being disconnected. Ask an Admin to finish it in Settings, Integrations.";
 const FOLDER_BOUND_ELSEWHERE =
   "This Drive folder is already linked to another Job Card. Use the folder that holds this Job Card's passports.";
 const REBIND_REFUSED =
   "This Job Card already reads passports from a different Drive folder. Only an Admin or Operations Head can switch it.";
 const BINDING_LOST =
   "This scan's Drive folder is no longer linked to this Job Card. Scan the Job Card's folder again.";
+
+/** Scan and rebind authority of `access` on one existing Job Card. */
+async function authorityOn(
+  ctx: QueryCtx | MutationCtx,
+  access: PortalAccess,
+  job: Doc<"jobCards">
+) {
+  const linkedQuery = job.queryId ? await ctx.db.get("queries", job.queryId) : null;
+  const grant = jobCardRecordGrant(access, job, linkedQuery);
+  return {
+    canRebind:
+      access.permissions.includes(PERMISSIONS.MANAGE_VISA) &&
+      canRebindPassportScanFolder(access, grant),
+    canScan:
+      access.permissions.includes(PERMISSIONS.MANAGE_VISA) &&
+      canScanPassportNamesInStaffWorkspace(access, grant),
+  };
+}
 
 async function scanAuthority(
   ctx: QueryCtx | MutationCtx,
@@ -69,12 +92,11 @@ async function scanAuthority(
   if (!job) {
     throw new ConvexError("FORBIDDEN");
   }
-  const linkedQuery = job.queryId ? await ctx.db.get("queries", job.queryId) : null;
-  const grant = jobCardRecordGrant(access, job, linkedQuery);
-  if (!canScanPassportNamesInStaffWorkspace(access, grant)) {
+  const { canRebind, canScan } = await authorityOn(ctx, access, job);
+  if (!canScan) {
     throw new ConvexError("FORBIDDEN");
   }
-  return { canRebind: canRebindPassportScanFolder(access, grant), job };
+  return { canRebind, job };
 }
 
 /** The caller's passport upload authority on one Job Card, or FORBIDDEN. */
@@ -182,8 +204,7 @@ async function beginScan(
     throw new ConvexError(FOLDER_BOUND_ELSEWHERE);
   }
   const jobBinding = await bindingForJobCard(ctx, job._id);
-  const rebind = Boolean(jobBinding && jobBinding.folderId !== folderId);
-  if (rebind && !canRebind) {
+  if (jobBinding && jobBinding.folderId !== folderId && !canRebind) {
     throw new ConvexError(REBIND_REFUSED);
   }
   const { staffId } = access;
@@ -220,7 +241,6 @@ async function beginScan(
     createdBy: staffId,
     failureCode: undefined,
     heartbeatAt: now,
-    rebindAllowed: rebind || undefined,
     startedAt: now,
     status: "listing" as const,
     updatedAt: now,
@@ -235,7 +255,6 @@ async function beginScan(
     runId = await ctx.db.insert("passportNameScanRuns", {
       ...started,
       attempt,
-      cleanupPending: 0,
       createdAt: now,
       failedFiles: 0,
       folderId,
@@ -288,10 +307,13 @@ export const restartScan = mutation({
 });
 
 const scanRunView = v.object({
+  /** Temporary OCR Docs of this run that Drive has not yet confirmed deleted. */
   cleanupPending: v.number(),
   completedAt: v.optional(v.number()),
   failedFiles: v.number(),
   failureCode: v.optional(scanRunFailureValidator),
+  /** The portal re-evaluates "stalled" on a timer from here; the server check still decides. */
+  heartbeatAt: v.number(),
   id: v.id("passportNameScanRuns"),
   moreThanCap: v.boolean(),
   namedFiles: v.number(),
@@ -304,19 +326,24 @@ const scanRunView = v.object({
 });
 
 const scanResultView = v.object({
+  /** The traveller this row was applied to at its current review revision. */
   appliedTravellerId: v.optional(v.id("travellers")),
+  /** Staff with Drive access open the file from this id; the file name is never stored. */
+  driveFileId: v.string(),
   failureCode: v.optional(scanFileFailureValidator),
-  fileLabel: v.string(),
   givenNames: v.optional(v.string()),
   id: v.id("passportNameScanResults"),
   mrzChecksumValid: v.optional(v.boolean()),
   ocrStatus: scanOcrStatusValidator,
+  ordinal: v.number(),
   possiblyTruncated: v.optional(v.boolean()),
+  /** The traveller an earlier review of this row applied, before the file was read again. */
+  previouslyAppliedTravellerId: v.optional(v.id("travellers")),
+  reviewRevision: v.number(),
   reviewStatus: scanReviewStatusValidator,
   source: v.optional(scanNameSourceValidator),
   suggestedTravellerId: v.optional(v.id("travellers")),
   surname: v.optional(v.string()),
-  tempDocNotDeleted: v.optional(v.boolean()),
   warnings: v.array(scanNameWarningValidator),
 });
 
@@ -326,6 +353,44 @@ async function runRows(ctx: QueryCtx | MutationCtx, runId: Id<"passportNameScanR
     .query("passportNameScanResults")
     .withIndex("by_runId_and_driveFileId", (q) => q.eq("runId", runId))
     .take(PASSPORT_NAME_SCAN_FILE_CAP);
+}
+
+async function runApplications(ctx: QueryCtx | MutationCtx, runId: Id<"passportNameScanRuns">) {
+  return await ctx.db
+    .query("passportNameScanApplications")
+    .withIndex("by_runId", (q) => q.eq("runId", runId))
+    .take(MAX_APPLICATIONS_PER_RUN);
+}
+
+async function runTempDocCount(ctx: QueryCtx, runId: Id<"passportNameScanRuns">) {
+  const docs = await ctx.db
+    .query("passportNameScanTempDocs")
+    .withIndex("by_runId", (q) => q.eq("runId", runId))
+    .take(PASSPORT_NAME_SCAN_FILE_CAP);
+  return docs.length;
+}
+
+/** For each row: the traveller applied at its current revision, and the last one before it. */
+function applicationsByRow(
+  rows: Doc<"passportNameScanResults">[],
+  applications: Doc<"passportNameScanApplications">[]
+) {
+  const revisions = new Map(rows.map((row) => [row._id, row.reviewRevision]));
+  const byRow = new Map<
+    Id<"passportNameScanResults">,
+    { current?: Id<"travellers">; previous?: Id<"travellers"> }
+  >();
+  const ordered = [...applications].sort((left, right) => left.appliedAt - right.appliedAt);
+  for (const application of ordered) {
+    const entry = byRow.get(application.resultId) ?? {};
+    if (application.reviewRevision === revisions.get(application.resultId)) {
+      entry.current = application.travellerId;
+    } else {
+      entry.previous = application.travellerId;
+    }
+    byRow.set(application.resultId, entry);
+  }
+  return byRow;
 }
 
 /** The latest scan for a Job Card with its rows and the Job Card's travellers to match against. */
@@ -341,38 +406,44 @@ export const getLatestScan = query({
     if (!run) {
       return null;
     }
-    const [rows, travellers] = await Promise.all([
+    const [rows, applications, cleanupPending, travellers] = await Promise.all([
       runRows(ctx, run._id),
+      runApplications(ctx, run._id),
+      runTempDocCount(ctx, run._id),
       ctx.db
         .query("travellers")
         .withIndex("by_jobCardId", (q) => q.eq("jobCardId", job._id))
         .take(MAX_TRAVELLERS_FOR_MATCH),
     ]);
+    const applied = applicationsByRow(rows, applications);
     return {
       results: rows
         .filter((row) => !row.removedFromFolder)
-        .sort((left, right) => left.fileLabel.localeCompare(right.fileLabel))
+        .sort((left, right) => left.ordinal - right.ordinal)
         .map((row) => ({
-          appliedTravellerId: row.appliedTravellerId,
+          appliedTravellerId: applied.get(row._id)?.current,
+          driveFileId: row.driveFileId,
           failureCode: row.failureCode,
-          fileLabel: row.fileLabel,
           givenNames: row.givenNames,
           id: row._id,
           mrzChecksumValid: row.mrzChecksumValid,
           ocrStatus: row.ocrStatus,
+          ordinal: row.ordinal,
           possiblyTruncated: row.possiblyTruncated,
+          previouslyAppliedTravellerId: applied.get(row._id)?.previous,
+          reviewRevision: row.reviewRevision,
           reviewStatus: row.reviewStatus,
           source: row.source,
           suggestedTravellerId: row.suggestedTravellerId,
           surname: row.surname,
-          tempDocNotDeleted: row.tempDocNotDeleted,
           warnings: row.warnings,
         })),
       run: {
-        cleanupPending: run.cleanupPending,
+        cleanupPending,
         completedAt: run.completedAt,
         failedFiles: run.failedFiles,
         failureCode: run.failureCode,
+        heartbeatAt: run.heartbeatAt,
         id: run._id,
         moreThanCap: run.moreThanCap,
         namedFiles: run.namedFiles,
@@ -401,10 +472,12 @@ export const getLatestScan = query({
 
 const refusalReasonValidator = v.union(
   v.literal("duplicate_traveller"),
+  v.literal("invalid_name"),
   v.literal("name_required"),
   v.literal("name_too_long"),
   v.literal("not_in_scan"),
   v.literal("not_pending"),
+  v.literal("review_changed"),
   v.literal("traveller_already_named"),
   v.literal("traveller_not_on_job_card"),
   v.literal("would_clear_name")
@@ -412,10 +485,12 @@ const refusalReasonValidator = v.union(
 
 type RefusalReason =
   | "duplicate_traveller"
+  | "invalid_name"
   | "name_required"
   | "name_too_long"
   | "not_in_scan"
   | "not_pending"
+  | "review_changed"
   | "traveller_already_named"
   | "traveller_not_on_job_card"
   | "would_clear_name";
@@ -431,6 +506,7 @@ interface ApplyItem {
   givenNames: string;
   reconfirm?: boolean;
   resultId: string;
+  reviewRevision: number;
   surname: string;
   travellerId: string;
 }
@@ -452,11 +528,12 @@ function duplicateTravellers(items: ApplyItem[]) {
 
 /**
  * Applies the names a staff member confirmed. Every row is re-checked on the server: the row must
- * belong to this scan, be read and still pending review, and name a traveller on the scan's Job
- * Card that no other row of the request names. A traveller already named by another applied row,
- * or a name that would clear a stored given name or surname, needs the row's explicit
- * confirmation. The caller must hold passport upload and traveller edit authority there.
- * Re-applying the same row with the same names changes nothing.
+ * belong to this scan, still be at the review revision the staff member reviewed, be read and
+ * pending review, and name a traveller on the scan's Job Card that no other row of the request
+ * names. The names pass the passport name validator before anything is written. A traveller an
+ * earlier application from another row named, or a name that would clear a stored given name or
+ * surname, needs the row's explicit confirmation. The caller must hold passport upload and
+ * traveller edit authority there. Re-applying the same row with the same names changes nothing.
  */
 export const applyNames = mutation({
   args: {
@@ -466,6 +543,7 @@ export const applyNames = mutation({
         givenNames: v.string(),
         reconfirm: v.optional(v.boolean()),
         resultId: v.string(),
+        reviewRevision: v.number(),
         surname: v.string(),
         travellerId: v.string(),
       })
@@ -474,7 +552,7 @@ export const applyNames = mutation({
   },
   handler: async (ctx, args) => {
     const access = await requireStaff(ctx, PERMISSIONS.MANAGE_TRAVELLERS);
-    if (!access.permissions.includes(PERMISSIONS.MANAGE_VISA)) {
+    if (!(access.permissions.includes(PERMISSIONS.MANAGE_VISA) && access.staffId)) {
       throw new ConvexError("FORBIDDEN");
     }
     if (args.items.length > MAX_APPLY_ITEMS) {
@@ -501,16 +579,12 @@ export const applyNames = mutation({
         continue;
       }
       // biome-ignore lint/performance/noAwaitInLoops: each row is authorized and written in order.
-      outcomes.push(await applyOne(ctx, { access, item, job, run }));
+      outcomes.push(await applyOne(ctx, { access, appliedBy: access.staffId, item, job, run }));
     }
     return { outcomes };
   },
   returns: v.object({ outcomes: v.array(applyOutcomeValidator) }),
 });
-
-function namesMatch(row: Doc<"passportNameScanResults">, givenNames: string, surname: string) {
-  return row.givenNames === givenNames && row.surname === surname;
-}
 
 /** A stored name part the new name would leave empty. */
 function clearsStoredName(traveller: Doc<"travellers">, givenNames: string, surname: string) {
@@ -520,30 +594,39 @@ function clearsStoredName(traveller: Doc<"travellers">, givenNames: string, surn
   );
 }
 
+async function rowApplications(ctx: MutationCtx, resultId: Id<"passportNameScanResults">) {
+  return await ctx.db
+    .query("passportNameScanApplications")
+    .withIndex("by_resultId", (q) => q.eq("resultId", resultId))
+    .take(MAX_APPLICATIONS_PER_ROW);
+}
+
+/** Whether another row ever applied this traveller, even if that row was read again since. */
 async function namedByAnotherRow(
   ctx: MutationCtx,
   result: Doc<"passportNameScanResults">,
   travellerId: Id<"travellers">
 ) {
-  const applied = await ctx.db
-    .query("passportNameScanResults")
-    .withIndex("by_jobCardId_and_appliedTravellerId", (q) =>
-      q.eq("jobCardId", result.jobCardId).eq("appliedTravellerId", travellerId)
+  const applications = await ctx.db
+    .query("passportNameScanApplications")
+    .withIndex("by_jobCardId_and_travellerId", (q) =>
+      q.eq("jobCardId", result.jobCardId).eq("travellerId", travellerId)
     )
-    .take(2);
-  return applied.some((row) => row._id !== result._id);
+    .take(MAX_APPLICATIONS_PER_ROW);
+  return applications.some((application) => application.resultId !== result._id);
 }
 
 async function applyOne(
   ctx: MutationCtx,
   input: {
     access: PortalAccess;
+    appliedBy: Id<"staffUsers">;
     item: ApplyItem;
     job: Doc<"jobCards">;
     run: Doc<"passportNameScanRuns">;
   }
 ): Promise<ApplyOutcome> {
-  const { access, item, job, run } = input;
+  const { access, appliedBy, item, job, run } = input;
   const refuse = (reason: RefusalReason): ApplyOutcome => ({
     outcome: "refused",
     reason,
@@ -559,44 +642,55 @@ async function applyOne(
   if (!(traveller && traveller.jobCardId === run.jobCardId)) {
     return refuse("traveller_not_on_job_card");
   }
-  const givenNames = normalizeNamePart(item.givenNames);
-  const surname = normalizeNamePart(item.surname);
+  // The names are validated before any write: result, traveller or activity message.
+  const names = checkPassportName(item.givenNames, item.surname);
+  if (!names.ok) {
+    return refuse(names.reason);
+  }
+  if (item.reviewRevision !== result.reviewRevision) {
+    return refuse("review_changed");
+  }
   if (result.reviewStatus === "applied") {
+    const current = (await rowApplications(ctx, result._id)).find(
+      (application) => application.reviewRevision === result.reviewRevision
+    );
     const replay =
-      result.appliedTravellerId === traveller._id && namesMatch(result, givenNames, surname);
+      current?.travellerId === traveller._id &&
+      result.givenNames === names.givenNames &&
+      result.surname === names.surname;
     return replay ? { outcome: "already_applied", resultId: item.resultId } : refuse("not_pending");
   }
   if (!(result.ocrStatus === "done" && result.reviewStatus === "pending")) {
     return refuse("not_pending");
   }
-  const fullName = passportFullName(givenNames, surname);
-  if (!fullName) {
-    return refuse("name_required");
-  }
-  if (fullName.length > TRAVELLER_NAME_MAX_LENGTH) {
-    return refuse("name_too_long");
-  }
   if (!item.reconfirm && (await namedByAnotherRow(ctx, result, traveller._id))) {
     return refuse("traveller_already_named");
   }
-  if (!item.confirmClear && clearsStoredName(traveller, givenNames, surname)) {
+  if (!item.confirmClear && clearsStoredName(traveller, names.givenNames, names.surname)) {
     return refuse("would_clear_name");
   }
   await applyTravellerNames(ctx, access, traveller, job, {
-    fullName,
-    givenName: givenNames,
-    surname,
+    givenNames: names.givenNames,
+    surname: names.surname,
   });
   const now = Date.now();
-  await ctx.db.patch("passportNameScanResults", result._id, {
-    appliedAt: now,
-    appliedBy: access.staffId,
-    appliedTravellerId: traveller._id,
-    givenNames,
-    reviewStatus: "applied",
-    surname,
-    updatedAt: now,
-  });
+  await Promise.all([
+    ctx.db.patch("passportNameScanResults", result._id, {
+      givenNames: names.givenNames,
+      reviewStatus: "applied",
+      surname: names.surname,
+      updatedAt: now,
+    }),
+    ctx.db.insert("passportNameScanApplications", {
+      appliedAt: now,
+      appliedBy,
+      jobCardId: run.jobCardId,
+      resultId: result._id,
+      reviewRevision: result.reviewRevision,
+      runId: run._id,
+      travellerId: traveller._id,
+    }),
+  ]);
   return { outcome: "applied", resultId: item.resultId };
 }
 
@@ -621,7 +715,8 @@ export const dismissResult = mutation({
 });
 
 // ---------------------------------------------------------------------------------------------
-// Internal pipeline. Actions in `passportNameScanActions` call these; they carry no OCR text.
+// Internal pipeline. Actions in `passportNameScanActions` call these; they carry no OCR text
+// and no Drive file names.
 
 const attemptArgs = { attempt: v.number(), runId: v.id("passportNameScanRuns") };
 
@@ -644,8 +739,15 @@ export const getRunForListing = internalQuery({
   returns: v.union(v.null(), v.object({ folderId: v.string() })),
 });
 
+/** Whether a batch's attempt is still the run's current scanning attempt. */
+export const isAttemptCurrent = internalQuery({
+  args: attemptArgs,
+  handler: async (ctx, args) => (await currentRun(ctx, args, "scanning")) !== null,
+  returns: v.boolean(),
+});
+
 /** Recomputes a run's counts from its rows; removed files are left out. */
-export async function refreshRunCounts(
+async function refreshRunCounts(
   ctx: MutationCtx,
   run: Doc<"passportNameScanRuns">,
   extra: Partial<Doc<"passportNameScanRuns">> = {}
@@ -653,7 +755,6 @@ export async function refreshRunCounts(
   const rows = await runRows(ctx, run._id);
   const listed = rows.filter((row) => !row.removedFromFolder);
   const counts = {
-    cleanupPending: rows.filter((row) => row.tempDocNotDeleted).length,
     failedFiles: listed.filter((row) => row.ocrStatus === "failed").length,
     namedFiles: listed.filter((row) => row.ocrStatus === "done").length,
     processedFiles: listed.filter((row) => row.ocrStatus !== "queued").length,
@@ -678,18 +779,36 @@ async function failCurrentRun(
   });
 }
 
+/** The scan starter's authority on the run's Job Card now, or null when either is gone. */
+async function starterAuthorityNow(ctx: MutationCtx, run: Doc<"passportNameScanRuns">) {
+  const [staff, job] = await Promise.all([
+    ctx.db.get("staffUsers", run.createdBy),
+    ctx.db.get("jobCards", run.jobCardId),
+  ]);
+  if (!(staff?.active && job)) {
+    return null;
+  }
+  return await authorityOn(ctx, portalAccessForStaff(staff), job);
+}
+
 /**
- * Binds the run's folder to its Job Card at the first successful listing, re-checking what
- * `startScan` checked: the folder must not belong to another Job Card, and moving the Job Card
- * to a new folder needs the rebind authority recorded when the scan started.
+ * Binds the run's folder to its Job Card at the first successful listing. Re-checks, now, what
+ * `startScan` checked when the scan started: the Job Card still exists, the starter still holds
+ * passport upload authority there (office grant and `manage:visa`), the folder belongs to no
+ * other Job Card, and moving the Job Card to a new folder still has the starter's rebind
+ * authority (Admin or Operations Head).
  */
 async function bindFolder(ctx: MutationCtx, run: Doc<"passportNameScanRuns">, now: number) {
+  const authority = await starterAuthorityNow(ctx, run);
+  if (!authority?.canScan) {
+    return "access_changed" as const;
+  }
   const folderBinding = await bindingForFolder(ctx, run.folderId);
   if (folderBinding) {
     return folderBinding.jobCardId === run.jobCardId ? "ok" : ("folder_bound_elsewhere" as const);
   }
   const jobBinding = await bindingForJobCard(ctx, run.jobCardId);
-  if (jobBinding && !run.rebindAllowed) {
+  if (jobBinding && !authority.canRebind) {
     return "folder_binding_changed" as const;
   }
   if (jobBinding) {
@@ -712,7 +831,7 @@ async function bindFolder(ctx: MutationCtx, run: Doc<"passportNameScanRuns">, no
 interface ListedFile {
   id: string;
   mimeType: string;
-  name: string;
+  ordinal: number;
   revision?: string;
   size?: number;
 }
@@ -727,11 +846,8 @@ function initialStatus(file: ListedFile) {
   return { failureCode: undefined, ocrStatus: "queued" as const };
 }
 
-/** A row read again from scratch: names, suggestion and any earlier apply are cleared. */
+/** A row read again from scratch: names, suggestion and review state are cleared. */
 const FRESH_READ = {
-  appliedAt: undefined,
-  appliedBy: undefined,
-  appliedTravellerId: undefined,
   givenNames: undefined,
   mrzChecksumValid: undefined,
   possiblyTruncated: undefined,
@@ -745,41 +861,67 @@ const FRESH_READ = {
 
 /** What one listing does to one existing row, or null when the row stays as it is. */
 function listedRowUpdate(row: Doc<"passportNameScanResults">, file: ListedFile, now: number) {
-  const label = {
-    driveMimeType: file.mimeType,
-    fileLabel: redactedFileLabel(file.name, PASSPORT_NAME_SCAN_FILE_LABEL_MAX),
-    updatedAt: now,
-  };
+  const listed = { driveMimeType: file.mimeType, ordinal: file.ordinal, updatedAt: now };
   const status = initialStatus(file);
   if (row.removedFromFolder || row.driveRevision !== file.revision) {
-    // The file came back or changed in Drive: read it again and review it again.
-    return { ...FRESH_READ, ...label, ...status, driveRevision: file.revision };
+    // The file came back or changed in Drive: read it again and review it again. Who applied
+    // it before stays in its applications.
+    return {
+      ...FRESH_READ,
+      ...listed,
+      ...status,
+      driveRevision: file.revision,
+      reviewRevision: row.reviewRevision + 1,
+    };
   }
   if (
     status.ocrStatus === "queued" &&
     row.ocrStatus === "failed" &&
     row.reviewStatus === "pending"
   ) {
-    return { ...label, ...status };
+    return { ...listed, ...status };
   }
-  return row.fileLabel === label.fileLabel ? null : label;
+  return row.ordinal === file.ordinal && row.driveMimeType === file.mimeType ? null : listed;
+}
+
+/**
+ * Marks the rows a complete listing no longer has as removed. A removed file is never read again,
+ * so a row still queued is failed as inaccessible.
+ */
+function markRemovedRows(
+  ctx: MutationCtx,
+  gone: Doc<"passportNameScanResults">[],
+  now: number
+): Promise<unknown>[] {
+  return gone.map((row) => {
+    const unqueue =
+      row.ocrStatus === "queued"
+        ? { failureCode: "file_not_accessible" as const, ocrStatus: "failed" as const }
+        : {};
+    return ctx.db.patch("passportNameScanResults", row._id, {
+      ...unqueue,
+      removedFromFolder: true,
+      updatedAt: now,
+    });
+  });
 }
 
 /**
  * Records a folder listing against the run's rows. New files get a row while the run is under
  * the cap; a file that changed in Drive is read and reviewed again; a file that failed is
- * retried; a file gone from the folder is marked removed and hidden. Rows for removed files that
- * were never applied make room for new files. Files that still do not fit are counted in
- * `omittedFiles`, never silently dropped.
+ * retried. Only a complete listing (every page read, under the cap) may mark a file gone from
+ * the folder as removed, or delete a removed row nobody applied to make room for a new file.
+ * Files that do not fit are counted in `omittedFiles`, never silently dropped.
  */
 export const recordListing = internalMutation({
   args: {
     ...attemptArgs,
+    complete: v.boolean(),
     files: v.array(
       v.object({
         id: v.string(),
         mimeType: v.string(),
-        name: v.string(),
+        ordinal: v.number(),
         revision: v.optional(v.string()),
         size: v.optional(v.number()),
       })
@@ -797,15 +939,17 @@ export const recordListing = internalMutation({
       await failCurrentRun(ctx, run, binding);
       return null;
     }
-    const rows = await runRows(ctx, run._id);
+    const [rows, applications] = await Promise.all([
+      runRows(ctx, run._id),
+      runApplications(ctx, run._id),
+    ]);
     const byFileId = new Map(rows.map((row) => [row.driveFileId, row]));
     const listedIds = new Set(args.files.map((file) => file.id));
+    const everApplied = new Set(applications.map((application) => application.resultId));
     const writes: Promise<unknown>[] = [];
-    // Removed rows nobody applied can be deleted to make room for new files.
-    const reclaimable = rows.filter(
-      (row) =>
-        !listedIds.has(row.driveFileId) && row.reviewStatus !== "applied" && !row.tempDocNotDeleted
-    );
+    const reclaimable = args.complete
+      ? rows.filter((row) => !(listedIds.has(row.driveFileId) || everApplied.has(row._id)))
+      : [];
     const reclaimed = new Set<Id<"passportNameScanResults">>();
     let rowCount = rows.length;
     let omittedFiles = 0;
@@ -835,9 +979,10 @@ export const recordListing = internalMutation({
           driveFileId: file.id,
           driveMimeType: file.mimeType,
           driveRevision: file.revision,
-          fileLabel: redactedFileLabel(file.name, PASSPORT_NAME_SCAN_FILE_LABEL_MAX),
           jobCardId: run.jobCardId,
+          ordinal: file.ordinal,
           ...initialStatus(file),
+          reviewRevision: 1,
           reviewStatus: "pending",
           runId: run._id,
           updatedAt: now,
@@ -845,22 +990,12 @@ export const recordListing = internalMutation({
         })
       );
     }
-    const gone = rows.filter(
-      (row) => !(listedIds.has(row.driveFileId) || row.removedFromFolder || reclaimed.has(row._id))
-    );
-    for (const row of gone) {
-      // A removed file is never read again, so it must not stay queued.
-      const unqueue =
-        row.ocrStatus === "queued"
-          ? { failureCode: "file_not_accessible" as const, ocrStatus: "failed" as const }
-          : {};
-      writes.push(
-        ctx.db.patch("passportNameScanResults", row._id, {
-          ...unqueue,
-          removedFromFolder: true,
-          updatedAt: now,
-        })
+    if (args.complete) {
+      const gone = rows.filter(
+        (row) =>
+          !(listedIds.has(row.driveFileId) || row.removedFromFolder || reclaimed.has(row._id))
       );
+      writes.push(...markRemovedRows(ctx, gone, now));
     }
     await Promise.all(writes);
     const { queued } = await refreshRunCounts(ctx, run);
@@ -939,6 +1074,67 @@ export const claimBatch = internalMutation({
   ),
 });
 
+/**
+ * Records a temporary OCR Doc the moment Drive creates it, before its text is read, with the
+ * account and connection generation that created it. Always recorded, whatever the attempt;
+ * returns whether the attempt is still current.
+ */
+export const recordTempDoc = internalMutation({
+  args: {
+    ...attemptArgs,
+    accountEmail: v.string(),
+    driveFileId: v.string(),
+    generation: v.number(),
+  },
+  handler: async (ctx, args) => {
+    const tempDocId = await ctx.db.insert("passportNameScanTempDocs", {
+      accountEmail: args.accountEmail,
+      createdAt: Date.now(),
+      driveFileId: args.driveFileId,
+      generation: args.generation,
+      runId: args.runId,
+    });
+    return { current: (await currentRun(ctx, args, "scanning")) !== null, tempDocId };
+  },
+  returns: v.object({ current: v.boolean(), tempDocId: v.id("passportNameScanTempDocs") }),
+});
+
+/** Forgets temporary Docs Drive confirmed deleted (or already gone). Nothing else clears them. */
+export const forgetTempDocs = internalMutation({
+  args: { tempDocIds: v.array(v.id("passportNameScanTempDocs")) },
+  handler: async (ctx, args) => {
+    const rows = await Promise.all(
+      args.tempDocIds.map((id) => ctx.db.get("passportNameScanTempDocs", id))
+    );
+    await Promise.all(
+      rows.flatMap((row) => (row ? [ctx.db.delete("passportNameScanTempDocs", row._id)] : []))
+    );
+    return null;
+  },
+  returns: v.null(),
+});
+
+/**
+ * Leftover temporary Docs the given account created, older than any scan step: the cleanup
+ * job deletes exactly these ids, with that account. Docs another account created are left for
+ * an Admin to delete in that account's Drive.
+ */
+export const leftoverTempDocsFor = internalQuery({
+  args: { accountEmail: v.string(), limit: v.number(), now: v.number() },
+  handler: async (ctx, args) => {
+    const stale = await ctx.db
+      .query("passportNameScanTempDocs")
+      .withIndex("by_accountEmail_and_createdAt", (q) =>
+        q.eq("accountEmail", args.accountEmail).lt("createdAt", args.now - TEMP_DOC_STALE_MS)
+      )
+      .take(args.limit);
+    return stale.map((row) => ({ driveFileId: row.driveFileId, tempDocId: row._id }));
+  },
+  returns: v.array(
+    v.object({ driveFileId: v.string(), tempDocId: v.id("passportNameScanTempDocs") })
+  ),
+});
+
 export const fileOutcomeValidator = v.union(
   v.object({
     givenNames: v.string(),
@@ -947,17 +1143,18 @@ export const fileOutcomeValidator = v.union(
     possiblyTruncated: v.boolean(),
     source: scanNameSourceValidator,
     surname: v.string(),
-    tempDocNotDeleted: v.boolean(),
     warnings: v.array(scanNameWarningValidator),
   }),
   v.object({
     failureCode: scanFileFailureValidator,
     kind: v.literal("failure"),
-    tempDocNotDeleted: v.boolean(),
   })
 );
 
-/** Records one file's names (or failure) and suggests a traveller; never sees OCR text. */
+/**
+ * Records one file's names (or failure) and suggests a traveller; never sees OCR text. A name
+ * the passport name validator refuses is recorded as no name found, never stored.
+ */
 export const recordFileOutcome = internalMutation({
   args: {
     ...attemptArgs,
@@ -974,13 +1171,16 @@ export const recordFileOutcome = internalMutation({
     }
     const now = Date.now();
     const { outcome } = args;
-    if (outcome.kind === "name") {
+    const names =
+      outcome.kind === "name" ? checkPassportName(outcome.givenNames, outcome.surname) : null;
+    const reviewRevision = result.reviewRevision + 1;
+    if (outcome.kind === "name" && names?.ok) {
       const travellers = await ctx.db
         .query("travellers")
         .withIndex("by_jobCardId", (q) => q.eq("jobCardId", run.jobCardId))
         .take(MAX_TRAVELLERS_FOR_MATCH);
       const suggested = suggestTravellerForPassportName(
-        outcome,
+        { givenNames: names.givenNames, surname: names.surname },
         travellers.map((traveller) => ({
           fullName: traveller.fullName,
           givenName: traveller.givenName,
@@ -990,22 +1190,22 @@ export const recordFileOutcome = internalMutation({
       );
       await ctx.db.patch("passportNameScanResults", result._id, {
         failureCode: undefined,
-        givenNames: outcome.givenNames,
+        givenNames: names.givenNames,
         mrzChecksumValid: outcome.mrzChecksumValid,
         ocrStatus: "done",
         possiblyTruncated: outcome.possiblyTruncated,
+        reviewRevision,
         source: outcome.source,
         suggestedTravellerId: suggested ?? undefined,
-        surname: outcome.surname,
-        tempDocNotDeleted: outcome.tempDocNotDeleted || result.tempDocNotDeleted || undefined,
+        surname: names.surname,
         updatedAt: now,
         warnings: outcome.warnings,
       });
     } else {
       await ctx.db.patch("passportNameScanResults", result._id, {
-        failureCode: outcome.failureCode,
+        failureCode: outcome.kind === "failure" ? outcome.failureCode : "no_name_found",
         ocrStatus: "failed",
-        tempDocNotDeleted: outcome.tempDocNotDeleted || result.tempDocNotDeleted || undefined,
+        reviewRevision,
         updatedAt: now,
       });
     }

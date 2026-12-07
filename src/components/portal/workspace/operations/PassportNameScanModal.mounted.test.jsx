@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, tes
 import { JSDOM } from "jsdom";
 import { act } from "react";
 
-// Synthetic names and file names only.
+// Synthetic names and Drive file ids only.
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   pretendToBeVisual: true,
   url: "https://citiusholidays.com/portal/passport",
@@ -104,6 +104,7 @@ function run(overrides = {}) {
   return {
     cleanupPending: 0,
     failedFiles: 1,
+    heartbeatAt: Date.now(),
     id: "run-1",
     moreThanCap: false,
     namedFiles: 2,
@@ -119,11 +120,13 @@ function run(overrides = {}) {
 
 const results = [
   {
-    fileLabel: "asha.jpg",
+    driveFileId: "drive-asha",
     givenNames: "ASHA KIRAN",
     id: "result-asha",
     mrzChecksumValid: true,
     ocrStatus: "done",
+    ordinal: 1,
+    reviewRevision: 1,
     reviewStatus: "pending",
     source: "mrz",
     suggestedTravellerId: "traveller-asha",
@@ -131,18 +134,22 @@ const results = [
     warnings: [],
   },
   {
+    driveFileId: "drive-big",
     failureCode: "too_large_for_drive_ocr",
-    fileLabel: "big.png",
     id: "result-big",
     ocrStatus: "failed",
+    ordinal: 2,
+    reviewRevision: 1,
     reviewStatus: "pending",
     warnings: [],
   },
   {
-    fileLabel: "unknown.png",
+    driveFileId: "drive-unknown",
     givenNames: "ROHIT",
     id: "result-unknown",
     ocrStatus: "done",
+    ordinal: 3,
+    reviewRevision: 4,
     reviewStatus: "pending",
     source: "visual",
     surname: "VERMA",
@@ -266,19 +273,26 @@ describe("PassportNameScanModal", () => {
     expect(dialog.textContent).toContain("No machine-readable lines");
     expect(dialog.textContent).toContain("Suggested match");
 
-    const ashaBox = dialog.querySelector('[aria-label="Apply the name read from asha.jpg"]');
-    const unknownBox = dialog.querySelector('[aria-label="Apply the name read from unknown.png"]');
+    const ashaBox = dialog.querySelector('[aria-label="Apply the name read from Passport 1 of 3"]');
+    const unknownBox = dialog.querySelector(
+      '[aria-label="Apply the name read from Passport 3 of 3"]'
+    );
     expect(ashaBox.checked).toBe(true);
     expect(unknownBox.checked).toBe(false);
     expect(unknownBox.disabled).toBe(true);
-    expect(dialog.querySelector('[aria-label="Apply the name read from big.png"]')).toBeNull();
+    expect(
+      dialog.querySelector('[aria-label="Apply the name read from Passport 2 of 3"]')
+    ).toBeNull();
     expect(button(dialog, "Apply selected names").textContent).toContain("(1)");
 
     await act(async () =>
-      setValue(dialog.querySelector('[aria-label="Given names from asha.jpg"]'), "ASHA K")
+      setValue(dialog.querySelector('[aria-label="Given names from Passport 1 of 3"]'), "ASHA K")
     );
     await act(async () =>
-      setValue(dialog.querySelector('[aria-label="Traveller for unknown.png"]'), "traveller-rohit")
+      setValue(
+        dialog.querySelector('[aria-label="Traveller for Passport 3 of 3"]'),
+        "traveller-rohit"
+      )
     );
     expect(unknownBox.checked).toBe(true);
     expect(button(dialog, "Apply selected names").textContent).toContain("(2)");
@@ -291,12 +305,14 @@ describe("PassportNameScanModal", () => {
             {
               givenNames: "ASHA K",
               resultId: "result-asha",
+              reviewRevision: 1,
               surname: "VERMA",
               travellerId: "traveller-asha",
             },
             {
               givenNames: "ROHIT",
               resultId: "result-unknown",
+              reviewRevision: 4,
               surname: "VERMA",
               travellerId: "traveller-rohit",
             },
@@ -311,6 +327,35 @@ describe("PassportNameScanModal", () => {
     await view.unmount();
   });
 
+  test("labels each row by its place in the folder and links it to Drive, never by file name", async () => {
+    queryResults.set("getScanAvailability", { connection: "connected" });
+    queryResults.set("getLatestScan", { results, run: run(), travellers });
+    const view = await mountModal();
+    const links = [...view.dialog.querySelectorAll("a")];
+    expect(links.map((link) => link.textContent)).toEqual([
+      "Passport 1 of 3 (opens in Google Drive)",
+      "Passport 2 of 3 (opens in Google Drive)",
+      "Passport 3 of 3 (opens in Google Drive)",
+    ]);
+    expect(links[0].getAttribute("href")).toBe("https://drive.google.com/file/d/drive-asha/view");
+    expect(links[0].getAttribute("rel")).toBe("noopener noreferrer");
+    await view.unmount();
+  });
+
+  test("says which traveller a re-read row was applied to before", async () => {
+    queryResults.set("getScanAvailability", { connection: "connected" });
+    queryResults.set("getLatestScan", {
+      results: [{ ...results[0], previouslyAppliedTravellerId: "traveller-rohit" }],
+      run: run(),
+      travellers,
+    });
+    const view = await mountModal();
+    expect(view.dialog.textContent).toContain(
+      "Applied to Rohit Verma before this file was read again."
+    );
+    await view.unmount();
+  });
+
   test("an incomplete read with a suggested match starts unticked and asks for a check", async () => {
     queryResults.set("getScanAvailability", { connection: "connected" });
     queryResults.set("getLatestScan", {
@@ -319,7 +364,9 @@ describe("PassportNameScanModal", () => {
       travellers,
     });
     const view = await mountModal();
-    const box = view.dialog.querySelector('[aria-label="Apply the name read from asha.jpg"]');
+    const box = view.dialog.querySelector(
+      '[aria-label="Apply the name read from Passport 1 of 1"]'
+    );
     expect(box.checked).toBe(false);
     expect(box.disabled).toBe(false);
     expect(view.dialog.textContent).toContain("Check this name before ticking it.");
@@ -330,8 +377,9 @@ describe("PassportNameScanModal", () => {
   test("applies in bounded batches and keeps each row's outcome when one batch fails", async () => {
     const many = Array.from({ length: 30 }, (_, index) => ({
       ...results[0],
-      fileLabel: `scan-${String(index).padStart(2, "0")}.jpg`,
+      driveFileId: `drive-${index}`,
       id: `result-${index}`,
+      ordinal: index + 1,
       suggestedTravellerId: `traveller-${index}`,
     }));
     queryResults.set("getScanAvailability", { connection: "connected" });
@@ -386,6 +434,28 @@ describe("PassportNameScanModal", () => {
     expect(view.dialog.textContent).toContain("no progress for several minutes");
     await act(async () => button(view.dialog, "Restart scan").click());
     expect(mutationCalls).toEqual([{ args: { runId: "run-1" }, reference: "restartScan" }]);
+    await view.unmount();
+  });
+
+  test("re-checks a running scan at the stall threshold without waiting for the server", async () => {
+    queryResults.set("getScanAvailability", { connection: "connected" });
+    queryResults.set("getLatestScan", {
+      results: [],
+      // The server last said "not stalled"; the heartbeat crosses the threshold in a moment.
+      run: run({
+        heartbeatAt: Date.now() - 5 * 60 * 1000 + 800,
+        processedFiles: 4,
+        status: "scanning",
+        totalFiles: 10,
+      }),
+      travellers,
+    });
+    const view = await mountModal();
+    expect(view.dialog.textContent).not.toContain("no progress for several minutes");
+    // The modal re-checks a second after the threshold.
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 2000)));
+    expect(view.dialog.textContent).toContain("no progress for several minutes");
+    expect(button(view.dialog, "Restart scan")).toBeDefined();
     await view.unmount();
   });
 

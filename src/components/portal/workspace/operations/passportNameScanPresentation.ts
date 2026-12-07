@@ -12,31 +12,62 @@ export type ScanConnectionState =
 
 export interface ScanResultRow {
   appliedTravellerId?: string;
+  /** Staff with Drive access open the file from its id; its name is never stored. */
+  driveFileId: string;
   failureCode?: string;
-  /** A display label with digits, dates and machine-readable runs already masked by the server. */
-  fileLabel: string;
   givenNames?: string;
   id: string;
   mrzChecksumValid?: boolean;
   ocrStatus: "done" | "failed" | "queued";
+  /** The file's place in the folder, ordered by Drive name: "Passport 12 of 42". */
+  ordinal: number;
   possiblyTruncated?: boolean;
+  /** The traveller an earlier review applied, before the file was read again. */
+  previouslyAppliedTravellerId?: string;
+  /** Bumps whenever the row is read again; an apply names the revision it reviewed. */
+  reviewRevision: number;
   reviewStatus: "applied" | "dismissed" | "pending";
   source?: "mrz" | "mrz+visual" | "visual";
   suggestedTravellerId?: string;
   surname?: string;
-  tempDocNotDeleted?: boolean;
   warnings: string[];
 }
 
-export interface ScanReviewDraft {
+/** Confirmations staff gave, valid only for the exact values (and revision) they saw. */
+export interface ReviewConfirmation {
   /** Staff confirmed clearing a name part the traveller already has. */
   confirmClear?: boolean;
-  givenNames?: string;
   /** Staff confirmed naming a traveller another applied row already named. */
   reconfirm?: boolean;
+  values: string;
+}
+
+export interface ScanReviewDraft {
+  confirmation?: ReviewConfirmation;
+  givenNames?: string;
+  /** The review revision these edits were made against; a re-read row drops them. */
+  reviewRevision: number;
   selected?: boolean;
   surname?: string;
   travellerId?: string;
+}
+
+export type ScanReviewDraftPatch = Omit<ScanReviewDraft, "confirmation" | "reviewRevision">;
+
+/**
+ * How long a running scan may go without progress before it counts as stalled. Matches the
+ * server's PASSPORT_NAME_SCAN_STALL_MS; the server re-checks before any restart.
+ */
+export const SCAN_STALL_MS = 5 * 60 * 1000;
+
+/** The row's display label: its place in the folder, never the Drive file name. */
+export function passportLabel(row: Pick<ScanResultRow, "ordinal">, total: number) {
+  return `Passport ${row.ordinal} of ${Math.max(total, row.ordinal)}`;
+}
+
+/** Opens the file in Drive for staff the folder is shared with. */
+export function driveFileUrl(driveFileId: string) {
+  return `https://drive.google.com/file/d/${encodeURIComponent(driveFileId)}/view`;
 }
 
 export interface EffectiveReviewRow {
@@ -64,6 +95,10 @@ const UNREADABLE_FILE = "Drive could not read this file.";
 
 // Server failure codes arrive as strings; an unknown code falls back to a general message.
 const RUN_FAILURE_MESSAGES = new Map([
+  [
+    "access_changed",
+    "Access to this Job Card changed before the folder was read, or the Job Card was deleted. Start the scan again.",
+  ],
   ["drive_rate_limited", "Google asked the CRM to slow down. Wait a minute and scan again."],
   [
     "folder_bound_elsewhere",
@@ -78,6 +113,10 @@ const RUN_FAILURE_MESSAGES = new Map([
     "The CRM Google account cannot see that folder. Share the folder with the CRM account and scan again.",
   ],
   ["google_unavailable", "Google Drive did not respond. Scan again in a minute."],
+  [
+    "listing_incomplete",
+    "Google sent the folder listing only in part, so nothing was read. Scan again.",
+  ],
   [
     "insufficient_scope",
     "The CRM Google account does not have Drive access. Ask an Admin to reconnect it.",
@@ -120,11 +159,13 @@ const NOT_APPLIED = "not_applied";
 
 const APPLY_REFUSALS = new Map([
   ["duplicate_traveller", "Another ticked row names the same traveller. Keep one."],
+  ["invalid_name", "Use letters, spaces, hyphens and apostrophes only."],
   ["name_required", "Enter a surname or given names."],
   ["name_too_long", "That name is too long."],
   [NOT_APPLIED, "Not applied. Try again."],
   ["not_in_scan", "This row is no longer part of the scan."],
   ["not_pending", "This row was already applied or dismissed, or was not read."],
+  ["review_changed", "This passport was re-read; review again."],
   ["traveller_already_named", "Another row already named this traveller."],
   ["traveller_not_on_job_card", "That traveller is not on this Job Card."],
   ["would_clear_name", "This would clear a name the traveller already has."],
@@ -167,15 +208,30 @@ function isIncompleteRead(row: ScanResultRow) {
   );
 }
 
+/** The draft for the row's current review revision; edits against an earlier one are dropped. */
+function currentDraft(row: ScanResultRow, draft: ScanReviewDraft | undefined) {
+  return draft?.reviewRevision === row.reviewRevision ? draft : undefined;
+}
+
+/** A staff edit to a row, made against the revision the staff member is looking at. */
+export function updateDraft(
+  row: ScanResultRow,
+  draft: ScanReviewDraft | undefined,
+  patch: ScanReviewDraftPatch
+): ScanReviewDraft {
+  return { ...currentDraft(row, draft), ...patch, reviewRevision: row.reviewRevision };
+}
+
 /**
  * The row as the review table shows it: the server's reading, overlaid with what the staff
- * member changed. Only a complete read with a suggested match starts ticked; nothing is applied
- * until staff press Apply.
+ * member changed against its current revision. Only a complete read with a suggested match
+ * starts ticked; nothing is applied until staff press Apply.
  */
 export function effectiveReviewRow(
   row: ScanResultRow,
-  draft: ScanReviewDraft | undefined
+  rawDraft: ScanReviewDraft | undefined
 ): EffectiveReviewRow {
+  const draft = currentDraft(row, rawDraft);
   const selectable = isReviewable(row);
   const incomplete = isIncompleteRead(row);
   const travellerId = draft?.travellerId ?? row.suggestedTravellerId ?? "";
@@ -195,8 +251,39 @@ export interface ApplyItem {
   givenNames: string;
   reconfirm?: boolean;
   resultId: string;
+  reviewRevision: number;
   surname: string;
   travellerId: string;
+}
+
+/** The exact values a confirmation covers: the revision, traveller and both name parts. */
+function confirmationValues(row: ScanResultRow, effective: EffectiveReviewRow) {
+  return JSON.stringify([
+    row.reviewRevision,
+    effective.travellerId,
+    effective.givenNames,
+    effective.surname,
+  ]);
+}
+
+/**
+ * Records a confirmation staff gave for the row's values as they are now. A later edit to the
+ * traveller or either name, or a re-read of the file, voids it; confirmations given for the same
+ * values add up.
+ */
+export function withConfirmation(
+  row: ScanResultRow,
+  rawDraft: ScanReviewDraft | undefined,
+  patch: Pick<ReviewConfirmation, "confirmClear" | "reconfirm">
+): ScanReviewDraft {
+  const draft = currentDraft(row, rawDraft);
+  const values = confirmationValues(row, effectiveReviewRow(row, draft));
+  const kept = draft?.confirmation?.values === values ? draft.confirmation : undefined;
+  return {
+    ...draft,
+    confirmation: { ...kept, ...patch, values },
+    reviewRevision: row.reviewRevision,
+  };
 }
 
 /** The apply request for every ticked row that has a traveller chosen. */
@@ -209,18 +296,22 @@ export function applyItems(
     if (!effective.selected) {
       return [];
     }
-    const draft = drafts[row.id];
     const item: ApplyItem = {
       givenNames: effective.givenNames,
       resultId: row.id,
+      reviewRevision: row.reviewRevision,
       surname: effective.surname,
       travellerId: effective.travellerId,
     };
-    // Confirmations travel only when staff gave them.
-    if (draft?.confirmClear) {
+    // Confirmations travel only when staff gave them for exactly these values.
+    const confirmation = currentDraft(row, drafts[row.id])?.confirmation;
+    if (confirmation?.values !== confirmationValues(row, effective)) {
+      return [item];
+    }
+    if (confirmation.confirmClear) {
       item.confirmClear = true;
     }
-    if (draft?.reconfirm) {
+    if (confirmation.reconfirm) {
       item.reconfirm = true;
     }
     return [item];
@@ -287,7 +378,7 @@ export function mergeApplyResults(
 }
 
 export interface ConfirmableRefusal {
-  patch: Pick<ScanReviewDraft, "confirmClear" | "reconfirm">;
+  patch: Pick<ReviewConfirmation, "confirmClear" | "reconfirm">;
   resultId: string;
 }
 

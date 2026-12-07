@@ -2,14 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { createFakeGoogleDrive } from "../../../test-helpers/fakeGoogleDrive";
 import {
   buildAuthorizationUrl,
-  deleteStaleTempDoc,
+  deleteTempDoc,
   driveFailureFor,
   exchangeAuthorizationCode,
   GOOGLE_DRIVE_SCOPES,
   GoogleDriveError,
   getAccountEmail,
   listFolderFiles,
-  listStaleTempDocs,
   MAX_OCR_SOURCE_BYTES,
   missingGrantedScopes,
   ocrFileText,
@@ -21,7 +20,21 @@ import {
 
 const TOKEN = "fake-access-token";
 const CLIENT = { clientId: "client-id", clientSecret: "client-secret" };
-const TAG = { createdAt: 1_700_000_000_000, resultId: "result-1" };
+
+/** Hooks that record each temporary Doc id and answer whether the work is still wanted. */
+function hooksFor(options: { current?: boolean; stillCurrent?: boolean } = {}) {
+  const recorded: string[] = [];
+  return {
+    hooks: {
+      recordTempDoc: (docId: string) => {
+        recorded.push(docId);
+        return Promise.resolve({ current: options.current ?? true, ref: docId });
+      },
+      stillCurrent: () => Promise.resolve(options.stillCurrent ?? true),
+    },
+    recorded,
+  };
+}
 
 async function failureCode(promise: Promise<unknown>) {
   try {
@@ -115,7 +128,7 @@ describe("listFolderFiles", () => {
     fake.addFile("other", { id: "elsewhere", mimeType: "image/png", name: "x.png" });
     const result = await listFolderFiles(fake.fetch, TOKEN, "folder-1", 300);
     expect(result.files).toHaveLength(150);
-    expect(result.moreThanCap).toBe(false);
+    expect(result).toMatchObject({ complete: true, moreThanCap: false });
     expect(result.files.some((file) => file.id === "sub" || file.id === "elsewhere")).toBe(false);
   });
 
@@ -127,7 +140,7 @@ describe("listFolderFiles", () => {
     }
     const result = await listFolderFiles(fake.fetch, TOKEN, "folder-1", 3);
     expect(result.files).toHaveLength(3);
-    expect(result.moreThanCap).toBe(true);
+    expect(result).toMatchObject({ complete: false, moreThanCap: true });
   });
 
   test("reads at most five pages however large the cap", async () => {
@@ -141,7 +154,7 @@ describe("listFolderFiles", () => {
       fake.calls.filter((call) => call === "GET www.googleapis.com/drive/v3/files")
     ).toHaveLength(5);
     expect(result.files).toHaveLength(500);
-    expect(result.moreThanCap).toBe(true);
+    expect(result).toMatchObject({ complete: false, moreThanCap: true });
   });
 
   test("returns each file's Drive revision and size", async () => {
@@ -151,6 +164,34 @@ describe("listFolderFiles", () => {
     fake.updateFile("f1", { ocrText: "changed" });
     const [file] = (await listFolderFiles(fake.fetch, TOKEN, "folder-1", 10)).files;
     expect(file).toMatchObject({ id: "f1", revision: "2", size: 2048 });
+  });
+
+  test.each([
+    ["error", "google_unavailable"],
+    ["malformed", "listing_incomplete"],
+    ["oversized", "listing_incomplete"],
+    ["truncated", "listing_incomplete"],
+  ] as const)(
+    "fails closed when the second page is %s (%s), never returning a shorter list",
+    async (kind, expected) => {
+      const fake = createFakeGoogleDrive();
+      fake.addFolder("folder-1");
+      for (let index = 0; index < 150; index += 1) {
+        fake.addFile("folder-1", { id: `f${index}`, mimeType: "image/png", name: `${index}.png` });
+      }
+      fake.state.listingFault = { kind, page: 2 };
+      expect(await failureCode(listFolderFiles(fake.fetch, TOKEN, "folder-1", 300))).toBe(expected);
+    }
+  );
+
+  test("fails closed on a malformed first page instead of reading it as an empty folder", async () => {
+    const fake = createFakeGoogleDrive();
+    fake.addFolder("folder-1");
+    fake.addFile("folder-1", { id: "f1", mimeType: "image/png", name: "a.png" });
+    fake.state.listingFault = { kind: "malformed", page: 1 };
+    expect(await failureCode(listFolderFiles(fake.fetch, TOKEN, "folder-1", 300))).toBe(
+      "listing_incomplete"
+    );
   });
 
   test("reports a missing folder and a file that is not a folder", async () => {
@@ -168,14 +209,18 @@ describe("listFolderFiles", () => {
 describe("ocrFileText", () => {
   const file = { id: "f1", mimeType: "image/jpeg", name: "scan.jpg" };
 
-  test("copies, exports and always deletes the temporary Doc", async () => {
+  test("copies, records the Doc before exporting it, and always deletes it", async () => {
     const fake = createFakeGoogleDrive();
     fake.addFile("folder-1", { ...file, ocrText: "P<UTOERIKSSON<<ANNA<MARIA" });
-    expect(await ocrFileText(fake.fetch, TOKEN, file, TAG)).toEqual({
+    const { hooks, recorded } = hooksFor();
+    const recordedAtExport: string[][] = [];
+    fake.state.onExport = () => recordedAtExport.push([...recorded]);
+    expect(await ocrFileText(fake.fetch, TOKEN, file, hooks)).toEqual({
       ok: true,
-      tempDocDeleted: true,
+      tempDoc: { deleted: true, ref: "temp-doc-1" },
       text: "P<UTOERIKSSON<<ANNA<MARIA",
     });
+    expect(recordedAtExport).toEqual([["temp-doc-1"]]);
     expect(fake.liveTempDocs()).toEqual([]);
     expect(
       fake.calls.filter((call) => call.startsWith("POST") && call.endsWith("/copy"))
@@ -185,10 +230,10 @@ describe("ocrFileText", () => {
   test("deletes the temporary Doc even when the export fails", async () => {
     const fake = createFakeGoogleDrive();
     fake.addFile("folder-1", { ...file, behavior: "export_fails" });
-    expect(await ocrFileText(fake.fetch, TOKEN, file, TAG)).toEqual({
+    expect(await ocrFileText(fake.fetch, TOKEN, file, hooksFor().hooks)).toEqual({
       failure: "google_unavailable",
       ok: false,
-      tempDocDeleted: true,
+      tempDoc: { deleted: true, ref: "temp-doc-1" },
     });
     expect(fake.liveTempDocs()).toEqual([]);
   });
@@ -196,15 +241,56 @@ describe("ocrFileText", () => {
   test("reports a temporary Doc it could not delete after retries", async () => {
     const fake = createFakeGoogleDrive();
     fake.addFile("folder-1", { ...file, behavior: "delete_fails", ocrText: "text" });
-    const result = await ocrFileText(fake.fetch, TOKEN, file, TAG);
-    expect(result).toEqual({ ok: true, tempDocDeleted: false, text: "text" });
+    const result = await ocrFileText(fake.fetch, TOKEN, file, hooksFor().hooks);
+    expect(result).toEqual({
+      ok: true,
+      tempDoc: { deleted: false, ref: "temp-doc-1" },
+      text: "text",
+    });
     expect(fake.calls.filter((call) => call.startsWith("DELETE"))).toHaveLength(3);
+  });
+
+  test("creates no Doc when the work is no longer wanted", async () => {
+    const fake = createFakeGoogleDrive();
+    fake.addFile("folder-1", { ...file, ocrText: "text" });
+    expect(
+      await ocrFileText(fake.fetch, TOKEN, file, hooksFor({ stillCurrent: false }).hooks)
+    ).toEqual({
+      failure: "superseded",
+      ok: false,
+      tempDoc: null,
+    });
+    expect(fake.calls).toEqual([]);
+  });
+
+  test("deletes, without exporting, a Doc whose work ended while Drive created it", async () => {
+    const fake = createFakeGoogleDrive();
+    fake.addFile("folder-1", { ...file, ocrText: "text" });
+    expect(await ocrFileText(fake.fetch, TOKEN, file, hooksFor({ current: false }).hooks)).toEqual({
+      failure: "superseded",
+      ok: false,
+      tempDoc: { deleted: true, ref: "temp-doc-1" },
+    });
+    expect(fake.calls.some((call) => call.endsWith("/export"))).toBe(false);
+    expect(fake.liveTempDocs()).toEqual([]);
+  });
+
+  test("deletes a Doc it cannot record at once, then reports the failure", async () => {
+    const fake = createFakeGoogleDrive();
+    fake.addFile("folder-1", { ...file, ocrText: "text" });
+    const hooks = {
+      recordTempDoc: () => Promise.reject(new Error("record failed")),
+      stillCurrent: () => Promise.resolve(true),
+    };
+    expect(await failureCode(ocrFileText(fake.fetch, TOKEN, file, hooks))).toBe("other");
+    expect(fake.calls.some((call) => call.endsWith("/export"))).toBe(false);
+    expect(fake.liveTempDocs()).toEqual([]);
   });
 
   test("maps Request Too Large to too_large_for_drive_ocr", async () => {
     const fake = createFakeGoogleDrive();
     fake.addFile("folder-1", { ...file, behavior: "too_large" });
-    expect(await failureCode(ocrFileText(fake.fetch, TOKEN, file, TAG))).toBe(
+    expect(await failureCode(ocrFileText(fake.fetch, TOKEN, file, hooksFor().hooks))).toBe(
       "too_large_for_drive_ocr"
     );
   });
@@ -212,19 +298,47 @@ describe("ocrFileText", () => {
   test("maps Drive rate limits to rate_limited", async () => {
     const fake = createFakeGoogleDrive();
     fake.addFile("folder-1", { ...file, behavior: "rate_limited" });
-    expect(await failureCode(ocrFileText(fake.fetch, TOKEN, file, TAG))).toBe("rate_limited");
+    expect(await failureCode(ocrFileText(fake.fetch, TOKEN, file, hooksFor().hooks))).toBe(
+      "rate_limited"
+    );
   });
 
   test("falls back to download and import when Drive refuses the copy", async () => {
     const fake = createFakeGoogleDrive();
     fake.addFile("folder-1", { ...file, behavior: "copy_denied", ocrText: "imported text" });
-    expect(await ocrFileText(fake.fetch, TOKEN, file, TAG)).toEqual({
+    const { hooks, recorded } = hooksFor();
+    expect(await ocrFileText(fake.fetch, TOKEN, file, hooks)).toEqual({
       ok: true,
-      tempDocDeleted: true,
+      tempDoc: { deleted: true, ref: "temp-doc-1" },
       text: "imported text",
     });
+    expect(recorded).toEqual(["temp-doc-1"]);
     expect(fake.calls.some((call) => call.includes("/upload/drive/v3/files"))).toBe(true);
     expect(fake.liveTempDocs()).toEqual([]);
+  });
+});
+
+describe("deleteTempDoc", () => {
+  test("deletes a recorded Doc by id, counts one already gone as deleted, and reports a refusal", async () => {
+    const fake = createFakeGoogleDrive();
+    fake.addFile("folder-1", {
+      behavior: "delete_fails",
+      id: "f1",
+      mimeType: "image/png",
+      name: "",
+      ocrText: "t",
+    });
+    await ocrFileText(
+      fake.fetch,
+      TOKEN,
+      { id: "f1", mimeType: "image/png", name: "" },
+      hooksFor().hooks
+    );
+    expect(await deleteTempDoc(fake.fetch, TOKEN, "temp-doc-1")).toBe(false);
+    fake.updateFile("f1", { behavior: "ok" });
+    expect(await deleteTempDoc(fake.fetch, TOKEN, "temp-doc-1")).toBe(true);
+    expect(fake.liveTempDocs()).toEqual([]);
+    expect(await deleteTempDoc(fake.fetch, TOKEN, "temp-doc-1")).toBe(true);
   });
 });
 
@@ -244,10 +358,10 @@ describe("request budgets", () => {
     await refreshAccessToken(fake.fetch, { ...CLIENT, refreshToken: "fake-refresh-token" });
     await getAccountEmail(fake.fetch, TOKEN);
     await listFolderFiles(fake.fetch, TOKEN, "folder-1", 10);
-    await ocrFileText(fake.fetch, TOKEN, { id: "f1", mimeType: "image/png", name: "" }, TAG);
-    await ocrFileText(fake.fetch, TOKEN, { id: "f2", mimeType: "image/png", name: "" }, TAG);
-    await listStaleTempDocs(fake.fetch, TOKEN, Date.now(), 10);
-    await deleteStaleTempDoc(fake.fetch, TOKEN, "temp-doc-1");
+    const { hooks } = hooksFor();
+    await ocrFileText(fake.fetch, TOKEN, { id: "f1", mimeType: "image/png", name: "" }, hooks);
+    await ocrFileText(fake.fetch, TOKEN, { id: "f2", mimeType: "image/png", name: "" }, hooks);
+    await deleteTempDoc(fake.fetch, TOKEN, "temp-doc-1");
     await revokeToken(fake.fetch, "fake-refresh-token");
     expect(fake.signals.length).toBeGreaterThan(10);
     expect(fake.signals.every((signal) => signal instanceof AbortSignal)).toBe(true);
@@ -267,7 +381,7 @@ describe("request budgets", () => {
     const fake = createFakeGoogleDrive();
     const big = { id: "f1", mimeType: "image/png", name: "", size: MAX_OCR_SOURCE_BYTES + 1 };
     fake.addFile("folder-1", { ...big, ocrText: "text" });
-    expect(await failureCode(ocrFileText(fake.fetch, TOKEN, big, TAG))).toBe(
+    expect(await failureCode(ocrFileText(fake.fetch, TOKEN, big, hooksFor().hooks))).toBe(
       "too_large_for_drive_ocr"
     );
     expect(fake.calls).toEqual([]);
@@ -281,7 +395,7 @@ describe("request budgets", () => {
       behavior: "copy_denied",
       downloadSize: MAX_OCR_SOURCE_BYTES + 1,
     });
-    expect(await failureCode(ocrFileText(fake.fetch, TOKEN, file, TAG))).toBe(
+    expect(await failureCode(ocrFileText(fake.fetch, TOKEN, file, hooksFor().hooks))).toBe(
       "too_large_for_drive_ocr"
     );
     expect(fake.calls.some((call) => call.startsWith("PUT"))).toBe(false);
@@ -292,49 +406,6 @@ describe("request budgets", () => {
     const response = new Response("small", { headers: { "Content-Length": "999" } });
     expect(await failureCode(readCappedBytes(response, 10))).toBe("too_large_for_drive_ocr");
     expect(await readCappedBytes(new Response("abc"), 10)).toEqual(new TextEncoder().encode("abc"));
-  });
-});
-
-describe("temporary Doc cleanup", () => {
-  test("tags every temporary Doc with app properties on the copy and import paths", async () => {
-    const fake = createFakeGoogleDrive();
-    const seen: Record<string, string>[] = [];
-    fake.state.onExport = () => seen.push(...fake.liveTempDocProperties());
-    fake.addFile("folder-1", { id: "f1", mimeType: "image/png", name: "", ocrText: "t" });
-    fake.addFile("folder-1", {
-      behavior: "copy_denied",
-      id: "f2",
-      mimeType: "image/png",
-      name: "",
-      ocrText: "t",
-    });
-    await ocrFileText(fake.fetch, TOKEN, { id: "f1", mimeType: "image/png", name: "" }, TAG);
-    await ocrFileText(fake.fetch, TOKEN, { id: "f2", mimeType: "image/png", name: "" }, TAG);
-    const expected = {
-      citiusPassportOcr: "1",
-      citiusPassportOcrCreatedAt: String(TAG.createdAt),
-      citiusPassportOcrResult: "result-1",
-    };
-    expect(seen).toEqual([expected, expected]);
-  });
-
-  test("finds leftover temporary Docs by their app property and deletes them", async () => {
-    const fake = createFakeGoogleDrive();
-    fake.addFile("folder-1", {
-      behavior: "delete_fails",
-      id: "f1",
-      mimeType: "image/png",
-      name: "",
-      ocrText: "t",
-    });
-    await ocrFileText(fake.fetch, TOKEN, { id: "f1", mimeType: "image/png", name: "" }, TAG);
-    expect(fake.liveTempDocs()).toHaveLength(1);
-    expect(await listStaleTempDocs(fake.fetch, TOKEN, Date.now() - 60_000, 50)).toEqual([]);
-    const stale = await listStaleTempDocs(fake.fetch, TOKEN, Date.now() + 60_000, 50);
-    expect(stale).toEqual([{ id: "temp-doc-1", resultId: "result-1" }]);
-    fake.updateFile("f1", { behavior: "ok" });
-    expect(await deleteStaleTempDoc(fake.fetch, TOKEN, "temp-doc-1")).toBe(true);
-    expect(fake.liveTempDocs()).toEqual([]);
   });
 });
 

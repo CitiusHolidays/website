@@ -5,8 +5,12 @@ import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
 import { modules } from "../test.setup";
+import { MAX_AUTOMATIC_REVOKE_ATTEMPTS } from "./googleDriveConnection";
 import { mrzCheckDigit } from "./lib/passportNameExtraction";
-import { PASSPORT_NAME_SCAN_RETENTION_MS } from "./passportNameScanValidators";
+import {
+  PASSPORT_NAME_SCAN_RETENTION_MS,
+  PASSPORT_NAME_SCAN_STALL_MS,
+} from "./passportNameScanValidators";
 
 // Synthetic data only: made-up names, document numbers and dates; no real passport.
 const ISSUER = "https://passport-name-scan.test";
@@ -239,14 +243,17 @@ function addStandardFolder() {
   });
 }
 
-async function latest(h: Harness, who: StaffKey = "ops-head") {
-  const scan = await h.as(who).query(api.crm.passportNameScans.getLatestScan, {
-    jobCardId: h.ids.jobA,
-  });
+async function latest(
+  h: Harness,
+  who: StaffKey = "ops-head",
+  jobCardId: Id<"jobCards"> = h.ids.jobA
+) {
+  const scan = await h.as(who).query(api.crm.passportNameScans.getLatestScan, { jobCardId });
   if (!scan) {
     throw new Error("expected a scan");
   }
-  const byFile = Object.fromEntries(scan.results.map((row) => [row.fileLabel, row]));
+  // Rows carry Drive file ids, never file names; the fake knows each synthetic file's name.
+  const byFile = Object.fromEntries(scan.results.map((row) => [fake.nameOf(row.driveFileId), row]));
   return { ...scan, byFile };
 }
 
@@ -274,53 +281,109 @@ async function connectionRows(h: Harness) {
   return await h.t.run((ctx) => ctx.db.query("googleDriveConnections").collect());
 }
 
+async function revocations(h: Harness) {
+  return await h.t.run((ctx) => ctx.db.query("googleDriveRevocations").collect());
+}
+
+async function connectionStatus(h: Harness) {
+  return await h.as("admin").query(api.crm.googleDriveConnection.getConnectionStatus, {});
+}
+
+function complete(h: Harness, state: string) {
+  return h.t.action(internal.crm.googleDriveConnectionActions.completeConnection, {
+    code: "good-code",
+    state,
+  });
+}
+
+function disconnect(h: Harness) {
+  return h.as("admin").action(api.crm.googleDriveConnectionActions.disconnect, {});
+}
+
 async function maintain(h: Harness) {
   await h.t.action(internal.crm.googleDriveMaintenanceActions.maintain, {});
 }
+
+/**
+ * Waits while concurrent work (an action held at a paused fake request) reaches a state. Polls on
+ * real timers, so the action's own I/O runs in between; fake time moves only a few ms per poll.
+ */
+async function waitFor(check: () => Promise<boolean>) {
+  await vi.waitFor(
+    async () => {
+      if (!(await check())) {
+        throw new Error("the concurrent step has not happened yet");
+      }
+    },
+    { interval: 5, timeout: 5000 }
+  );
+}
+
+async function tempDocRows(h: Harness) {
+  return await h.t.run((ctx) => ctx.db.query("passportNameScanTempDocs").collect());
+}
+
+async function bindingRows(h: Harness) {
+  return await h.t.run((ctx) => ctx.db.query("passportNameScanFolderBindings").collect());
+}
+
+async function removedRows(h: Harness) {
+  const rows = await h.t.run((ctx) => ctx.db.query("passportNameScanResults").collect());
+  return rows.filter((row) => row.removedFromFolder);
+}
+
+/** Holds an action at one Google request until the test resumes it. */
+interface PausePoint {
+  reached: boolean;
+  resume?: () => void;
+}
+
+/** What a second sign-in saw while the first was finishing. */
+interface SignInObservation {
+  start?: string;
+  status?: Awaited<ReturnType<typeof connectionStatus>>;
+}
+
+const NOTHING_PENDING = {
+  leftoverTempDocs: [],
+  manualRevocations: [],
+  pendingRevocations: 0,
+  signInInProgress: false,
+};
 
 describe("Google Drive connection", () => {
   test("an Admin connects; the refresh token is stored encrypted and never returned", async () => {
     const h = await seed();
     await connect(h);
-    const status = await h.as("admin").query(api.crm.googleDriveConnection.getConnectionStatus, {});
+    const status = await connectionStatus(h);
     expect(status).toMatchObject({
       accountEmail: "crm-drive@citius.example",
       connectedByName: "Synthetic admin",
       state: "connected",
     });
     expect(JSON.stringify(status)).not.toContain("fake-refresh-token");
-    const [row] = await h.t.run((ctx) => ctx.db.query("googleDriveConnections").collect());
-    expect(row.encryptedRefreshToken).not.toContain("fake-refresh-token");
-    expect(Buffer.from(row.encryptedRefreshToken, "base64").toString("utf8")).not.toContain(
-      "fake-refresh-token"
-    );
-    // The OAuth state row is gone once used.
+    const [row] = await connectionRows(h);
+    expect(row).toMatchObject({ generation: 1, status: "connected" });
+    const ciphertext = row.encryptedRefreshToken ?? "";
+    expect(ciphertext).not.toContain("fake-refresh-token");
+    expect(Buffer.from(ciphertext, "base64").toString("utf8")).not.toContain("fake-refresh-token");
+    // The OAuth state row is gone once the sign-in settles.
     expect(await h.t.run((ctx) => ctx.db.query("googleDriveOAuthStates").collect())).toEqual([]);
   });
 
   test("a state works once", async () => {
     const h = await seed();
     const state = await startOAuth(h);
-    const complete = () =>
-      h.t.action(internal.crm.googleDriveConnectionActions.completeConnection, {
-        code: "good-code",
-        state,
-      });
-    expect(await complete()).toBe("connected");
-    expect(await complete()).toBe("forbidden");
+    expect(await complete(h, state)).toBe("connected");
+    expect(await complete(h, state)).toBe("forbidden");
   });
 
   test("a state expires after ten minutes", async () => {
     const h = await seed();
     const state = await startOAuth(h);
     vi.setSystemTime(Date.now() + 10 * 60 * 1000);
-    expect(
-      await h.t.action(internal.crm.googleDriveConnectionActions.completeConnection, {
-        code: "good-code",
-        state,
-      })
-    ).toBe("expired");
-    expect(await h.t.run((ctx) => ctx.db.query("googleDriveConnections").collect())).toEqual([]);
+    expect(await complete(h, state)).toBe("expired");
+    expect(await connectionRows(h)).toEqual([]);
   });
 
   test("a state is refused when the Admin who started it no longer holds Admin", async () => {
@@ -329,23 +392,13 @@ describe("Google Drive connection", () => {
     await h.t.run((ctx) =>
       ctx.db.patch("staffUsers", h.ids.staffIds.admin, { roles: ["Operations Head"] })
     );
-    expect(
-      await h.t.action(internal.crm.googleDriveConnectionActions.completeConnection, {
-        code: "good-code",
-        state,
-      })
-    ).toBe("forbidden");
+    expect(await complete(h, state)).toBe("forbidden");
     expect(fake.calls.some((call) => call.includes("/token"))).toBe(false);
   });
 
   test("an unknown state never reaches Google", async () => {
     const h = await seed();
-    expect(
-      await h.t.action(internal.crm.googleDriveConnectionActions.completeConnection, {
-        code: "good-code",
-        state: "made-up-state",
-      })
-    ).toBe("forbidden");
+    expect(await complete(h, "made-up-state")).toBe("forbidden");
     expect(fake.calls).toEqual([]);
   });
 
@@ -365,9 +418,7 @@ describe("Google Drive connection", () => {
   test("reports not configured, without crashing, when the client env vars are missing", async () => {
     const h = await seed();
     vi.stubEnv("GOOGLE_DRIVE_CLIENT_ID", "");
-    expect(
-      await h.as("admin").query(api.crm.googleDriveConnection.getConnectionStatus, {})
-    ).toEqual({ pendingRevocations: 0, state: "not_configured" });
+    expect(await connectionStatus(h)).toEqual({ ...NOTHING_PENDING, state: "not_configured" });
     await expect(startOAuth(h)).rejects.toThrow("not set up");
     expect(
       await h.as("ops-head").query(api.crm.passportNameScans.getScanAvailability, {
@@ -379,9 +430,7 @@ describe("Google Drive connection", () => {
   test("reports not configured, and refuses to start, when ENCRYPTION_KEY is missing", async () => {
     const h = await seed();
     vi.stubEnv("ENCRYPTION_KEY", "");
-    expect(
-      await h.as("admin").query(api.crm.googleDriveConnection.getConnectionStatus, {})
-    ).toEqual({ pendingRevocations: 0, state: "not_configured" });
+    expect(await connectionStatus(h)).toEqual({ ...NOTHING_PENDING, state: "not_configured" });
     await expect(startOAuth(h)).rejects.toThrow("not set up");
     expect(
       await h.as("ops-head").query(api.crm.passportNameScans.getScanAvailability, {
@@ -398,6 +447,11 @@ describe("Google Drive connection", () => {
 
   test("the callback route redirects to Settings with a content-free outcome", async () => {
     const h = await seed();
+    const denied = await h.t.fetch(
+      `/google-drive/oauth/callback?state=${encodeURIComponent(await startOAuth(h))}&error=access_denied`,
+      { method: "GET" }
+    );
+    expect(denied.headers.get("Location")).toContain("googleDrive=denied");
     const state = await startOAuth(h);
     const response = await h.t.fetch(
       `/google-drive/oauth/callback?state=${encodeURIComponent(state)}&code=good-code`,
@@ -409,67 +463,69 @@ describe("Google Drive connection", () => {
       "https://crm.citius.test/portal/settings?tab=integrations&googleDrive=connected"
     );
     expect(location).not.toContain(state);
-    const denied = await h.t.fetch(
-      `/google-drive/oauth/callback?state=${encodeURIComponent(await startOAuth(h))}&error=access_denied`,
-      { method: "GET" }
-    );
-    expect(denied.headers.get("Location")).toContain("googleDrive=denied");
   });
 
-  test("disconnect revokes the grant at Google and deletes the connection", async () => {
+  test("disconnect revokes the grant at Google and keeps a forgotten connection row", async () => {
     const h = await seed();
     await connect(h);
-    expect(await h.as("admin").action(api.crm.googleDriveConnectionActions.disconnect, {})).toEqual(
-      { revoked: true }
-    );
+    expect(await disconnect(h)).toEqual({ revoked: true });
     expect(fake.state.revoked).toEqual(["fake-refresh-token"]);
-    expect(
-      await h.as("admin").query(api.crm.googleDriveConnection.getConnectionStatus, {})
-    ).toEqual({ pendingRevocations: 0, state: "not_connected" });
+    expect(await connectionStatus(h)).toEqual({ ...NOTHING_PENDING, state: "not_connected" });
+    const rows = await connectionRows(h);
+    expect(rows).toMatchObject([{ generation: 2, status: "disconnected" }]);
+    expect(rows[0].accountEmail).toBeUndefined();
+    expect(rows[0].encryptedRefreshToken).toBeUndefined();
   });
 });
 
 describe("Google Drive connection lifecycle", () => {
-  test("a failed revoke keeps the grant, blocks scans, and is retried until Google confirms", async () => {
+  test("a failed revoke stays queued, blocks scans and connecting, and is retried until Google confirms", async () => {
     const h = await seed();
     await connect(h);
     addStandardFolder();
     fake.state.revokeFails = true;
-    expect(await h.as("admin").action(api.crm.googleDriveConnectionActions.disconnect, {})).toEqual(
-      { revoked: false }
-    );
-    const [pending] = await connectionRows(h);
-    expect(pending).toMatchObject({ revokeAttempts: 1, status: "revoke_pending" });
-    expect(pending.encryptedRefreshToken).not.toContain("fake-refresh-token");
-    expect(
-      await h.as("admin").query(api.crm.googleDriveConnection.getConnectionStatus, {})
-    ).toMatchObject({ revokeAttempts: 1, state: "revoke_pending" });
+    expect(await disconnect(h)).toEqual({ revoked: false });
+    const [queued] = await revocations(h);
+    expect(queued).toMatchObject({
+      accountEmail: "crm-drive@citius.example",
+      attempts: 1,
+      exhausted: false,
+      reason: "disconnected",
+    });
+    expect(queued.encryptedRefreshToken).not.toContain("fake-refresh-token");
+    expect(await connectionStatus(h)).toMatchObject({
+      pendingRevocations: 1,
+      state: "revoke_pending",
+    });
     await expect(
       h.as("ops-head").mutation(api.crm.passportNameScans.startScan, {
         folder: FOLDER_LINK,
         jobCardId: h.ids.jobA,
       })
     ).rejects.toThrow("being disconnected");
+    await expect(startOAuth(h)).rejects.toThrow("myaccount.google.com/permissions");
 
     fake.state.revokeFails = false;
     expect(
       await h.as("admin").action(api.crm.googleDriveConnectionActions.retryRevocations, {})
     ).toEqual({ attempted: 1, revoked: 1 });
     expect(fake.state.revoked).toEqual(["fake-refresh-token"]);
-    expect(await connectionRows(h)).toEqual([]);
+    expect(await revocations(h)).toEqual([]);
+    expect(await connectionStatus(h)).toEqual({ ...NOTHING_PENDING, state: "not_connected" });
+    await connect(h);
   });
 
   test("the maintenance job retries a pending revoke after its backoff", async () => {
     const h = await seed();
     await connect(h);
     fake.state.revokeFails = true;
-    await h.as("admin").action(api.crm.googleDriveConnectionActions.disconnect, {});
+    await disconnect(h);
     fake.state.revokeFails = false;
     await maintain(h);
-    expect(await connectionRows(h)).toHaveLength(1);
+    expect(await revocations(h)).toHaveLength(1);
     vi.setSystemTime(Date.now() + 16 * 60 * 1000);
     await maintain(h);
-    expect(await connectionRows(h)).toEqual([]);
+    expect(await revocations(h)).toEqual([]);
     expect(fake.state.revoked).toEqual(["fake-refresh-token"]);
   });
 
@@ -482,87 +538,196 @@ describe("Google Drive connection lifecycle", () => {
     }
   });
 
-  test("a sign-in finished after the connection changed is refused and its grant revoked", async () => {
+  test("connecting is refused while a disconnect's revoke is in flight", async () => {
     const h = await seed();
-    const staleState = await startOAuth(h);
     await connect(h);
-    fake.state.accountEmail = "other-drive@citius.example";
-    expect(
-      await h.t.action(internal.crm.googleDriveConnectionActions.completeConnection, {
-        code: "good-code",
-        state: staleState,
-      })
-    ).toBe("superseded");
-    const [row] = await connectionRows(h);
-    expect(row).toMatchObject({ accountEmail: "crm-drive@citius.example", revision: 1 });
-    expect(fake.state.revoked).toEqual(["fake-refresh-token-2"]);
+    const release = fake.pauseRevokes();
+    const disconnecting = disconnect(h);
+    await waitFor(async () => (await revocations(h)).length === 1);
+    await expect(startOAuth(h)).rejects.toThrow("Still finishing the disconnect");
+    expect(await connectionStatus(h)).toMatchObject({
+      pendingRevocations: 1,
+      state: "revoke_pending",
+    });
+    release();
+    expect(await disconnecting).toEqual({ revoked: true });
+    // Only now can the same account connect again, so the revoke never hit the new grant.
+    await connect(h);
+    expect(fake.state.revoked).toEqual(["fake-refresh-token"]);
+    expect(await connectionRows(h)).toMatchObject([{ generation: 3, status: "connected" }]);
+    addStandardFolder();
+    await runScan(h);
+    expect((await latest(h)).run.status).toBe("completed");
   });
 
-  test("a refused grant Google does not confirm revoking is queued and retried", async () => {
+  test("a sign-in Google answers after a disconnect is refused, and both grants are revoked", async () => {
     const h = await seed();
-    const staleState = await startOAuth(h);
     await connect(h);
-    fake.state.accountEmail = "other-drive@citius.example";
+    await h.t.mutation(internal.crm.googleDriveConnection.markNeedsReconnect, { generation: 1 });
+    const state = await startOAuth(h);
+    const gate: PausePoint = { reached: false };
+    const resumed = new Promise<void>((resolve) => {
+      gate.resume = resolve;
+    });
+    fake.state.beforeRequest = async (url) => {
+      if (url.includes("/drive/v3/about")) {
+        gate.reached = true;
+        await resumed;
+      }
+    };
+    const completing = complete(h, state);
+    await waitFor(async () => gate.reached);
+    // Google has issued the new grant; an Admin disconnects before the CRM saves it.
+    const release = fake.pauseRevokes();
+    const disconnecting = disconnect(h);
+    await waitFor(async () => (await revocations(h)).length === 1);
+    gate.resume?.();
+    await waitFor(async () => (await revocations(h)).length === 2);
+    release();
+    expect(await completing).toBe("superseded");
+    expect(await disconnecting).toEqual({ revoked: true });
+    expect([...fake.state.revoked].sort()).toEqual(["fake-refresh-token", "fake-refresh-token-2"]);
+    expect(await revocations(h)).toEqual([]);
+    expect(await connectionRows(h)).toMatchObject([{ generation: 3, status: "disconnected" }]);
+  });
+
+  test("a grant missing a scope is refused and goes through the revoke queue", async () => {
+    const h = await seed();
+    fake.state.grantedScope = "https://www.googleapis.com/auth/drive.file";
     fake.state.revokeFails = true;
-    await h.t.action(internal.crm.googleDriveConnectionActions.completeConnection, {
-      code: "good-code",
-      state: staleState,
-    });
-    const [queued] = await h.t.run((ctx) => ctx.db.query("googleDriveRevocations").collect());
-    expect(queued).toMatchObject({
-      accountEmail: "other-drive@citius.example",
-      reason: "refused_grant",
-    });
-    expect(queued.encryptedRefreshToken).not.toContain("fake-refresh-token");
-    fake.state.revokeFails = false;
-    await maintain(h);
-    expect(fake.state.revoked).toEqual(["fake-refresh-token-2"]);
-    expect(await h.t.run((ctx) => ctx.db.query("googleDriveRevocations").collect())).toEqual([]);
-  });
-
-  test("the save re-checks that the starting Admin is still an active exact Admin", async () => {
-    const h = await seed();
-    await h.t.run((ctx) =>
-      ctx.db.patch("staffUsers", h.ids.staffIds.admin, { roles: ["Operations Head"] })
-    );
-    expect(
-      await h.t.mutation(internal.crm.googleDriveConnection.saveConnection, {
-        accountEmail: "crm-drive@citius.example",
-        encryptedRefreshToken: "synthetic-ciphertext",
-        scopes: [],
-        staffId: h.ids.staffIds.admin,
-      })
-    ).toEqual({ reason: "admin_changed", revokeFreshGrant: true, saved: false });
+    expect(await complete(h, await startOAuth(h))).toBe("missing_scopes");
     expect(await connectionRows(h)).toEqual([]);
-  });
-
-  test("replacing the account queues the old grant; reconnecting the same account keeps it", async () => {
-    const h = await seed();
-    await connect(h);
-    await connect(h);
-    // Same account: revoking the old token would revoke the new grant too.
-    expect(fake.state.revoked).toEqual([]);
-    fake.state.accountEmail = "other-drive@citius.example";
-    await connect(h);
-    expect(await h.t.run((ctx) => ctx.db.query("googleDriveRevocations").collect())).toMatchObject([
-      { accountEmail: "crm-drive@citius.example", reason: "replaced" },
-    ]);
+    expect(await revocations(h)).toMatchObject([{ attempts: 1, reason: "refused_grant" }]);
+    expect(await connectionStatus(h)).toMatchObject({ state: "revoke_pending" });
+    fake.state.revokeFails = false;
+    vi.setSystemTime(Date.now() + 16 * 60 * 1000);
     await maintain(h);
-    expect(fake.state.revoked).toEqual(["fake-refresh-token-2"]);
-    const [row] = await connectionRows(h);
-    expect(row).toMatchObject({ accountEmail: "other-drive@citius.example", revision: 3 });
+    expect(fake.state.revoked).toEqual(["fake-refresh-token"]);
+    expect(await revocations(h)).toEqual([]);
   });
 
-  test("invalid_grant marks only the connection revision that failed", async () => {
+  test("a grant whose account Google cannot name is refused and revoked", async () => {
+    const h = await seed();
+    fake.state.accountLookupFails = true;
+    expect(await complete(h, await startOAuth(h))).toBe("google_error");
+    expect(fake.state.revoked).toEqual(["fake-refresh-token"]);
+    expect(await connectionRows(h)).toEqual([]);
+    expect(await revocations(h)).toEqual([]);
+  });
+
+  test("a grant finished after its Admin was demoted is refused and revoked", async () => {
+    const h = await seed();
+    const state = await startOAuth(h);
+    fake.state.beforeRequest = async (url) => {
+      if (url.includes("/drive/v3/about")) {
+        await h.t.run((ctx) =>
+          ctx.db.patch("staffUsers", h.ids.staffIds.admin, { roles: ["Operations Head"] })
+        );
+      }
+    };
+    expect(await complete(h, state)).toBe("forbidden");
+    expect(fake.state.revoked).toEqual(["fake-refresh-token"]);
+    expect(await connectionRows(h)).toEqual([]);
+    expect(await revocations(h)).toEqual([]);
+  });
+
+  test("one sign-in at a time: a newer start replaces an unused one, a finishing one blocks", async () => {
+    const h = await seed();
+    const first = await startOAuth(h);
+    const second = await startOAuth(h);
+    expect(await complete(h, first)).toBe("forbidden");
+    expect(fake.calls.some((call) => call.includes("/token"))).toBe(false);
+    const seen: SignInObservation = {};
+    fake.state.beforeRequest = async (url) => {
+      if (url.includes("/drive/v3/about")) {
+        seen.start = await startOAuth(h).then(
+          () => "started",
+          (error: Error) => error.message
+        );
+        seen.status = await connectionStatus(h);
+      }
+    };
+    expect(await complete(h, second)).toBe("connected");
+    expect(seen.start).toContain("still finishing");
+    expect(seen.status).toMatchObject({ signInInProgress: true });
+    await expect(startOAuth(h)).rejects.toThrow("already connected");
+    expect(await connectionStatus(h)).toMatchObject({ signInInProgress: false });
+  });
+
+  test("invalid_grant marks only the connection generation that failed", async () => {
     const h = await seed();
     await connect(h);
-    const [first] = await connectionRows(h);
+    await h.t.mutation(internal.crm.googleDriveConnection.markNeedsReconnect, { generation: 0 });
+    expect(await connectionRows(h)).toMatchObject([{ generation: 1, status: "connected" }]);
+    await h.t.mutation(internal.crm.googleDriveConnection.markNeedsReconnect, { generation: 1 });
+    expect(await connectionRows(h)).toMatchObject([{ generation: 2, status: "needs_reconnect" }]);
+  });
+
+  test("a grant whose automatic retries ran out is shown for a manual revoke, then cleared by Retry", async () => {
+    const h = await seed();
     await connect(h);
-    await h.t.mutation(internal.crm.googleDriveConnection.markNeedsReconnect, {
-      connectionId: first._id,
-      revision: first.revision,
+    fake.state.revokeFails = true;
+    await disconnect(h);
+    const [queued] = await revocations(h);
+    for (let attempt = 1; attempt < MAX_AUTOMATIC_REVOKE_ATTEMPTS; attempt += 1) {
+      await h.t.mutation(internal.crm.googleDriveConnection.settleRevocation, {
+        revocationId: queued._id,
+        revoked: false,
+      });
+    }
+    expect(await revocations(h)).toMatchObject([
+      { attempts: MAX_AUTOMATIC_REVOKE_ATTEMPTS, exhausted: true },
+    ]);
+    expect(await connectionStatus(h)).toMatchObject({
+      manualRevocations: [{ accountEmail: "crm-drive@citius.example" }],
+      state: "revoke_pending",
     });
-    expect(await connectionRows(h)).toMatchObject([{ revision: 2, status: "connected" }]);
+    const revokeCalls = () => fake.calls.filter((call) => call.includes("/revoke")).length;
+    const before = revokeCalls();
+    vi.setSystemTime(Date.now() + 3 * 24 * 60 * 60 * 1000);
+    await maintain(h);
+    expect(revokeCalls()).toBe(before);
+    // The Admin revokes the CRM's access at Google by hand; Retry then clears the row.
+    fake.state.revokeFails = false;
+    expect(
+      await h.as("admin").action(api.crm.googleDriveConnectionActions.retryRevocations, {})
+    ).toEqual({ attempted: 1, revoked: 1 });
+    expect(await connectionStatus(h)).toEqual({ ...NOTHING_PENDING, state: "not_connected" });
+  });
+
+  test("the automatic retry selects due, unexhausted grants before taking its batch", async () => {
+    const h = await seed();
+    const now = Date.now();
+    const row = (fields: { attempts: number; exhausted: boolean; nextAttemptAt: number }) => ({
+      ...fields,
+      createdAt: 0,
+      encryptedRefreshToken: "synthetic-ciphertext",
+      reason: "disconnected" as const,
+    });
+    const dueId = await h.t.run(async (ctx) => {
+      await Promise.all(
+        Array.from({ length: 12 }, () =>
+          ctx.db.insert(
+            "googleDriveRevocations",
+            row({ attempts: 20, exhausted: true, nextAttemptAt: 0 })
+          )
+        )
+      );
+      await ctx.db.insert(
+        "googleDriveRevocations",
+        row({ attempts: 2, exhausted: false, nextAttemptAt: now + 60_000 })
+      );
+      return await ctx.db.insert(
+        "googleDriveRevocations",
+        row({ attempts: 3, exhausted: false, nextAttemptAt: now - 1 })
+      );
+    });
+    const automatic = await h.t.query(internal.crm.googleDriveConnection.pendingRevocations, {
+      adminRetry: false,
+      now,
+    });
+    expect(automatic.map((grant) => grant.revocationId)).toEqual([dueId]);
+    expect((await connectionStatus(h)).manualRevocations).toHaveLength(12);
   });
 });
 
@@ -665,15 +830,35 @@ describe("scan run", () => {
     expect(scan.byFile["broken.gif"]).toMatchObject({ failureCode: "google_unavailable" });
     // Every temporary Doc was deleted, including the one whose export failed.
     expect(fake.liveTempDocs()).toEqual([]);
-    expect(Object.values(scan.byFile).some((row) => row.tempDocNotDeleted)).toBe(false);
+    expect(scan.run.cleanupPending).toBe(0);
+    expect(await tempDocRows(h)).toEqual([]);
+    // Rows are labelled by their place in the folder, ordered by Drive name inside the action.
+    expect(scan.results.map((row) => [row.ordinal, fake.nameOf(row.driveFileId)])).toEqual([
+      [1, "asha.jpg"],
+      [2, "big.png"],
+      [3, "blank.pdf"],
+      [4, "broken.gif"],
+      [5, "notes.docx"],
+      [6, "rohit.png"],
+    ]);
 
     const stored = await h.t.run(async (ctx) =>
       JSON.stringify([
         await ctx.db.query("passportNameScanRuns").collect(),
         await ctx.db.query("passportNameScanResults").collect(),
+        await ctx.db.query("passportNameScanTempDocs").collect(),
       ])
     );
-    for (const forbidden of [DOCUMENT_NUMBER, BIRTH, EXPIRY, "<", "REPUBLIC", "INDIA", "IND"]) {
+    const fileNames = ["asha.jpg", "rohit.png", "notes.docx", "blank.pdf"];
+    for (const forbidden of [
+      DOCUMENT_NUMBER,
+      BIRTH,
+      EXPIRY,
+      "<",
+      "REPUBLIC",
+      "INDIA",
+      ...fileNames,
+    ]) {
       expect(stored).not.toContain(forbidden);
     }
     const logged = JSON.stringify(logs.flatMap((spy) => spy.mock.calls));
@@ -785,6 +970,7 @@ describe("apply", () => {
         {
           givenNames: " asha  kiran ",
           resultId: scan.byFile["asha.jpg"].id,
+          reviewRevision: scan.byFile["asha.jpg"].reviewRevision,
           surname: "verma",
           travellerId: h.ids.asha,
         },
@@ -812,6 +998,7 @@ describe("apply", () => {
     const item = {
       givenNames: "ASHA KIRAN",
       resultId: scan.byFile["asha.jpg"].id,
+      reviewRevision: scan.byFile["asha.jpg"].reviewRevision,
       surname: "VERMA",
       travellerId: h.ids.asha,
     };
@@ -831,6 +1018,7 @@ describe("apply", () => {
         {
           givenNames: "ROHIT",
           resultId: scan.byFile["rohit.png"].id,
+          reviewRevision: scan.byFile["rohit.png"].reviewRevision,
           surname: "VERMA",
           travellerId: h.ids.other,
         },
@@ -853,10 +1041,17 @@ describe("apply", () => {
     const { h, runId, scan } = await scanned();
     const result = await h.as("ops-head").mutation(api.crm.passportNameScans.applyNames, {
       items: [
-        { givenNames: "A", resultId: "not-an-id", surname: "B", travellerId: h.ids.asha },
+        {
+          givenNames: "A",
+          resultId: "not-an-id",
+          reviewRevision: 1,
+          surname: "B",
+          travellerId: h.ids.asha,
+        },
         {
           givenNames: "  ",
           resultId: scan.byFile["rohit.png"].id,
+          reviewRevision: scan.byFile["rohit.png"].reviewRevision,
           surname: "",
           travellerId: h.ids.rohit,
         },
@@ -872,6 +1067,7 @@ describe("apply", () => {
       {
         givenNames: "ASHA",
         resultId: scan.byFile["asha.jpg"].id,
+        reviewRevision: scan.byFile["asha.jpg"].reviewRevision,
         surname: "VERMA",
         travellerId: h.ids.asha,
       },
@@ -901,17 +1097,39 @@ describe("apply", () => {
 });
 
 describe("retention", () => {
-  test("purges scans 30 days after they last started, with their rows", async () => {
+  test("purges scans 30 days after they last started, with their rows, and keeps temp-Doc records", async () => {
     const h = await seed();
     await connect(h);
     addStandardFolder();
-    await runScan(h);
+    const runId = await runScan(h);
+    const asha = (await latest(h)).byFile["asha.jpg"];
+    await h.as("ops-head").mutation(api.crm.passportNameScans.applyNames, {
+      items: [
+        {
+          givenNames: "ASHA KIRAN",
+          resultId: asha.id,
+          reviewRevision: asha.reviewRevision,
+          surname: "VERMA",
+          travellerId: h.ids.asha,
+        },
+      ],
+      runId,
+    });
+    // A temporary Doc Drive never confirmed deleting is never forgotten by retention.
+    await h.t.run((ctx) =>
+      ctx.db.insert("passportNameScanTempDocs", {
+        accountEmail: "crm-drive@citius.example",
+        createdAt: Date.now(),
+        driveFileId: "temp-doc-unconfirmed",
+        generation: 1,
+        runId,
+      })
+    );
     vi.setSystemTime(Date.now() + PASSPORT_NAME_SCAN_RETENTION_MS + 1000);
     const now = Date.now();
     await h.t.run((ctx) =>
       ctx.db.insert("passportNameScanRuns", {
         attempt: 1,
-        cleanupPending: 0,
         createdAt: now,
         createdBy: h.ids.staffIds["ops-head"],
         failedFiles: 0,
@@ -931,10 +1149,14 @@ describe("retention", () => {
     const result = await h.t.mutation(internal.crm.passportNameScanRetention.purgeExpired, {});
     expect(result.counts).toEqual({ deleted: 1 });
     const remaining = await h.t.run(async (ctx) => ({
+      applications: await ctx.db.query("passportNameScanApplications").collect(),
       results: await ctx.db.query("passportNameScanResults").collect(),
       runs: await ctx.db.query("passportNameScanRuns").collect(),
+      tempDocs: await ctx.db.query("passportNameScanTempDocs").collect(),
     }));
     expect(remaining.results).toEqual([]);
+    expect(remaining.applications).toEqual([]);
+    expect(remaining.tempDocs.map((row) => row.driveFileId)).toEqual(["temp-doc-unconfirmed"]);
     expect(remaining.runs.map((run) => run.folderId)).toEqual(["folderRECENTRECENT00"]);
   });
 });
@@ -992,6 +1214,7 @@ describe("folder binding", () => {
           {
             givenNames: "ASHA KIRAN",
             resultId: first.byFile["asha.jpg"].id,
+            reviewRevision: first.byFile["asha.jpg"].reviewRevision,
             surname: "VERMA",
             travellerId: h.ids.asha,
           },
@@ -1024,31 +1247,42 @@ describe("folder binding", () => {
 });
 
 describe("file labels", () => {
-  test("stores a redacted label, never the raw Drive file name", async () => {
+  test("rows carry an ordinal and the Drive file id; the raw file name never leaves the action", async () => {
     const h = await seed();
     await connect(h);
     fake.addFolder(FOLDER);
     fake.addFile(FOLDER, {
-      id: "file-labelled",
+      id: "file-second",
       mimeType: "image/jpeg",
       name: "Z7654321 Asha 01-01-1990 P<INDVERMA<<ASHA.jpg",
       ocrText: syntheticMrz("VERMA<<ASHA"),
     });
+    fake.addFile(FOLDER, {
+      id: "file-first",
+      mimeType: "image/jpeg",
+      name: "A1112223 Rohit passport.jpg",
+      ocrText: syntheticMrz("VERMA<<ROHIT"),
+    });
     await runScan(h);
-    expect((await latest(h)).results.map((row) => row.fileLabel)).toEqual(["Z• Asha •"]);
+    expect((await latest(h)).results.map((row) => [row.ordinal, row.driveFileId])).toEqual([
+      [1, "file-first"],
+      [2, "file-second"],
+    ]);
     const stored = await h.t.run(async (ctx) =>
-      JSON.stringify(await ctx.db.query("passportNameScanResults").collect())
+      JSON.stringify([
+        await ctx.db.query("passportNameScanRuns").collect(),
+        await ctx.db.query("passportNameScanResults").collect(),
+        await ctx.db.query("passportNameScanTempDocs").collect(),
+      ])
     );
-    for (const forbidden of ["7654321", "1990", "P<IND", "<<"]) {
+    for (const forbidden of ["7654321", "1112223", "1990", "P<IND", "<<", "passport.jpg"]) {
       expect(stored).not.toContain(forbidden);
     }
   });
 });
 
 describe("temporary Doc cleanup", () => {
-  test("a temporary copy Drive would not delete is reported, then removed by the cleanup job", async () => {
-    const h = await seed();
-    await connect(h);
+  function addStuckFile() {
     fake.addFolder(FOLDER);
     fake.addFile(FOLDER, {
       behavior: "delete_fails",
@@ -1057,11 +1291,21 @@ describe("temporary Doc cleanup", () => {
       name: "stuck.jpg",
       ocrText: syntheticMrz("VERMA<<ASHA"),
     });
+  }
+
+  test("a Doc Drive would not delete stays recorded until the cleanup job deletes it with its account", async () => {
+    const h = await seed();
+    await connect(h);
+    addStuckFile();
     await runScan(h);
     const scan = await latest(h);
     expect(scan.run).toMatchObject({ cleanupPending: 1, namedFiles: 1, status: "completed" });
-    expect(scan.byFile["stuck.jpg"]).toMatchObject({ ocrStatus: "done", tempDocNotDeleted: true });
-    expect(fake.liveTempDocs()).toHaveLength(1);
+    expect(scan.byFile["stuck.jpg"]).toMatchObject({ ocrStatus: "done" });
+    const [recorded] = await tempDocRows(h);
+    expect(recorded).toMatchObject({ accountEmail: "crm-drive@citius.example", generation: 1 });
+    expect(fake.liveTempDocs()).toEqual([recorded.driveFileId]);
+    // The connected account can delete it, so Admins have nothing to do by hand.
+    expect((await connectionStatus(h)).leftoverTempDocs).toEqual([]);
     fake.updateFile("file-stuck", { behavior: "ok" });
     // Too recent: a scan step may still own it.
     await maintain(h);
@@ -1069,9 +1313,62 @@ describe("temporary Doc cleanup", () => {
     vi.setSystemTime(Date.now() + 31 * 60 * 1000);
     await maintain(h);
     expect(fake.liveTempDocs()).toEqual([]);
-    const after = await latest(h);
-    expect(after.run.cleanupPending).toBe(0);
-    expect(after.byFile["stuck.jpg"].tempDocNotDeleted).toBeUndefined();
+    expect(await tempDocRows(h)).toEqual([]);
+    expect((await latest(h)).run.cleanupPending).toBe(0);
+  });
+
+  test("a Doc left in an account that is no longer connected is kept and shown to Admins", async () => {
+    const h = await seed();
+    await connect(h);
+    addStuckFile();
+    await runScan(h);
+    await disconnect(h);
+    fake.state.accountEmail = "other-drive@citius.example";
+    await connect(h);
+    fake.updateFile("file-stuck", { behavior: "ok" });
+    vi.setSystemTime(Date.now() + 31 * 60 * 1000);
+    await maintain(h);
+    // Never deleted with another account: the record stays until it is deleted in that Drive.
+    expect(fake.liveTempDocAccounts()).toEqual([
+      { accountEmail: "crm-drive@citius.example", id: "temp-doc-1" },
+    ]);
+    expect(await tempDocRows(h)).toHaveLength(1);
+    expect((await connectionStatus(h)).leftoverTempDocs).toEqual([
+      { accountEmail: "crm-drive@citius.example", count: 1 },
+    ]);
+  });
+
+  test("an attempt superseded while its Doc is created never exports it, and the Doc is deleted", async () => {
+    const h = await seed();
+    await connect(h);
+    fake.addFolder(FOLDER);
+    fake.addFile(FOLDER, {
+      id: "file-asha",
+      mimeType: "image/jpeg",
+      name: "asha.jpg",
+      ocrText: syntheticMrz("VERMA<<ASHA<KIRAN"),
+    });
+    const { runId } = await h.as("ops-head").mutation(api.crm.passportNameScans.startScan, {
+      folder: FOLDER_LINK,
+      jobCardId: h.ids.jobA,
+    });
+    await runListingOnly(h);
+    let restarted = false;
+    fake.state.beforeRequest = async (url) => {
+      if (restarted || !new URL(url).pathname.endsWith("/copy")) {
+        return;
+      }
+      // The scan is restarted while Drive creates the first attempt's temporary Doc.
+      restarted = true;
+      vi.setSystemTime(Date.now() + 6 * 60 * 1000);
+      await h.as("ops-head").mutation(api.crm.passportNameScans.restartScan, { runId });
+    };
+    await h.t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(fake.calls.filter((call) => call.endsWith("/copy"))).toHaveLength(2);
+    expect(fake.calls.filter((call) => call.endsWith("/export"))).toHaveLength(1);
+    expect(fake.liveTempDocs()).toEqual([]);
+    expect(await tempDocRows(h)).toEqual([]);
+    expect((await latest(h)).run).toMatchObject({ namedFiles: 1, status: "completed" });
   });
 });
 
@@ -1143,6 +1440,7 @@ describe("apply checks", () => {
         givenNames: string;
         reconfirm?: boolean;
         resultId: string;
+        reviewRevision: number;
         surname: string;
         travellerId: Id<"travellers">;
       }>
@@ -1159,12 +1457,14 @@ describe("apply checks", () => {
       {
         givenNames: "ASHA",
         resultId: scan.byFile["blank.pdf"].id,
+        reviewRevision: scan.byFile["blank.pdf"].reviewRevision,
         surname: "VERMA",
         travellerId: h.ids.asha,
       },
       {
         givenNames: "ROHIT",
         resultId: scan.byFile["rohit.png"].id,
+        reviewRevision: scan.byFile["rohit.png"].reviewRevision,
         surname: "VERMA",
         travellerId: h.ids.rohit,
       },
@@ -1180,6 +1480,7 @@ describe("apply checks", () => {
     const item = {
       givenNames: "ASHA KIRAN",
       resultId: scan.byFile["asha.jpg"].id,
+      reviewRevision: scan.byFile["asha.jpg"].reviewRevision,
       surname: "VERMA",
       travellerId: h.ids.asha,
     };
@@ -1199,12 +1500,14 @@ describe("apply checks", () => {
       {
         givenNames: "ASHA KIRAN",
         resultId: scan.byFile["asha.jpg"].id,
+        reviewRevision: scan.byFile["asha.jpg"].reviewRevision,
         surname: "VERMA",
         travellerId: h.ids.asha,
       },
       {
         givenNames: "ROHIT",
         resultId: scan.byFile["rohit.png"].id,
+        reviewRevision: scan.byFile["rohit.png"].reviewRevision,
         surname: "VERMA",
         travellerId: h.ids.asha,
       },
@@ -1223,11 +1526,16 @@ describe("apply checks", () => {
     const first = {
       givenNames: "ASHA KIRAN",
       resultId: scan.byFile["asha.jpg"].id,
+      reviewRevision: scan.byFile["asha.jpg"].reviewRevision,
       surname: "VERMA",
       travellerId: h.ids.asha,
     };
     await apply([first]);
-    const second = { ...first, resultId: scan.byFile["asha-copy.jpg"].id };
+    const second = {
+      ...first,
+      resultId: scan.byFile["asha-copy.jpg"].id,
+      reviewRevision: scan.byFile["asha-copy.jpg"].reviewRevision,
+    };
     expect((await apply([second])).outcomes).toEqual([
       { outcome: "refused", reason: "traveller_already_named", resultId: second.resultId },
     ]);
@@ -1244,6 +1552,7 @@ describe("apply checks", () => {
     const item = {
       givenNames: "",
       resultId: scan.byFile["asha.jpg"].id,
+      reviewRevision: scan.byFile["asha.jpg"].reviewRevision,
       surname: "VERMA",
       travellerId: h.ids.asha,
     };
@@ -1274,12 +1583,15 @@ describe("attempts and stalled scans", () => {
       h.as("ops-head").mutation(api.crm.passportNameScans.restartScan, { runId });
     await expect(restart()).rejects.toThrow("not stalled");
     vi.setSystemTime(Date.now() + 6 * 60 * 1000);
-    expect((await latest(h)).run).toMatchObject({ stalled: true, status: "scanning" });
+    const stalled = (await latest(h)).run;
+    expect(stalled).toMatchObject({ stalled: true, status: "scanning" });
+    // The portal re-evaluates "stalled" from the heartbeat on a timer.
+    expect(Date.now() - stalled.heartbeatAt).toBeGreaterThan(PASSPORT_NAME_SCAN_STALL_MS);
     expect((await restart()).runId).toBe(runId);
     const stale = (await latest(h)).byFile["asha.jpg"].id;
     await h.t.mutation(internal.crm.passportNameScans.recordFileOutcome, {
       attempt: 1,
-      outcome: { failureCode: "ocr_failed", kind: "failure", tempDocNotDeleted: false },
+      outcome: { failureCode: "ocr_failed", kind: "failure" },
       resultId: stale,
       runId,
     });
@@ -1320,6 +1632,7 @@ describe("re-scans against the current folder", () => {
         {
           givenNames: "ASHA KIRAN",
           resultId: first.byFile["asha.jpg"].id,
+          reviewRevision: first.byFile["asha.jpg"].reviewRevision,
           surname: "VERMA",
           travellerId: h.ids.asha,
         },
@@ -1336,6 +1649,7 @@ describe("re-scans against the current folder", () => {
       reviewStatus: "pending",
     });
     expect(second.byFile["asha.jpg"].appliedTravellerId).toBeUndefined();
+    expect(second.byFile["asha.jpg"].previouslyAppliedTravellerId).toBe(h.ids.asha);
     expect(second.byFile["blank.pdf"]).toBeUndefined();
     expect(second.run.totalFiles).toBe(5);
     await expect(
@@ -1344,6 +1658,7 @@ describe("re-scans against the current folder", () => {
           {
             givenNames: "X",
             resultId: first.byFile["blank.pdf"].id,
+            reviewRevision: first.byFile["blank.pdf"].reviewRevision,
             surname: "Y",
             travellerId: h.ids.rohit,
           },
@@ -1371,9 +1686,18 @@ describe("re-scans against the current folder", () => {
     const appliedIds = await h.t.run(async (ctx) => {
       const rows = await ctx.db.query("passportNameScanResults").take(5);
       await Promise.all(
-        rows.map((row) =>
-          ctx.db.patch("passportNameScanResults", row._id, { reviewStatus: "applied" })
-        )
+        rows.flatMap((row) => [
+          ctx.db.patch("passportNameScanResults", row._id, { reviewStatus: "applied" }),
+          ctx.db.insert("passportNameScanApplications", {
+            appliedAt: Date.now(),
+            appliedBy: h.ids.staffIds["ops-head"],
+            jobCardId: row.jobCardId,
+            resultId: row._id,
+            reviewRevision: row.reviewRevision,
+            runId: row.runId,
+            travellerId: h.ids.asha,
+          }),
+        ])
       );
       return rows.map((row) => row.driveFileId);
     });
@@ -1432,5 +1756,293 @@ describe("request budgets", () => {
       .filter((line) => line.startsWith("Passport name scan batch"));
     expect(batches[0]).toContain("2 of 3 files");
     expect((await latest(h)).run).toMatchObject({ namedFiles: 3, status: "completed" });
+  });
+});
+
+describe("binding authority at listing time", () => {
+  test("a starter who loses passport authority before the listing fails the run", async () => {
+    const h = await seed();
+    await connect(h);
+    addStandardFolder();
+    await h.as("operations").mutation(api.crm.passportNameScans.startScan, {
+      folder: FOLDER_LINK,
+      jobCardId: h.ids.jobA,
+    });
+    await h.t.run((ctx) =>
+      ctx.db.patch("staffUsers", h.ids.staffIds.operations, { roles: ["Accounts"] })
+    );
+    await h.t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect((await latest(h)).run).toMatchObject({
+      failureCode: "access_changed",
+      status: "failed",
+    });
+    expect(await bindingRows(h)).toEqual([]);
+    expect(fake.calls.some((call) => call.endsWith("/copy"))).toBe(false);
+  });
+
+  test("deleting a Job Card releases its folder for another Job Card", async () => {
+    const h = await seed();
+    await connect(h);
+    addStandardFolder();
+    await runScan(h);
+    await expect(
+      h.as("ops-head").mutation(api.crm.passportNameScans.startScan, {
+        folder: FOLDER_LINK,
+        jobCardId: h.ids.jobB,
+      })
+    ).rejects.toThrow("already linked to another Job Card");
+    await h.as("admin").mutation(api.crm.jobCards.remove, { jobCardId: h.ids.jobA });
+    await h.t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await bindingRows(h)).toEqual([]);
+    await runScan(h, FOLDER_LINK, "ops-head", h.ids.jobB);
+    expect((await latest(h, "ops-head", h.ids.jobB)).run.status).toBe("completed");
+    expect((await bindingRows(h)).map((row) => [row.folderId, row.jobCardId])).toEqual([
+      [FOLDER, h.ids.jobB],
+    ]);
+  });
+});
+
+describe("listing fails closed", () => {
+  async function scannedOverTwoPages() {
+    const h = await seed();
+    await connect(h);
+    fake.addFolder(FOLDER);
+    for (let index = 0; index < 120; index += 1) {
+      const id = String(index).padStart(3, "0");
+      fake.addFile(FOLDER, { id: `text-${id}`, mimeType: "text/plain", name: `note-${id}.txt` });
+    }
+    await runScan(h);
+    expect(await removedRows(h)).toEqual([]);
+    return h;
+  }
+
+  test.each([
+    ["error", "google_unavailable"],
+    ["malformed", "listing_incomplete"],
+    ["oversized", "listing_incomplete"],
+    ["truncated", "listing_incomplete"],
+  ] as const)(
+    "a second page that is %s fails the run (%s) and marks nothing removed",
+    async (kind, failureCode) => {
+      const h = await scannedOverTwoPages();
+      fake.removeFile("text-000");
+      fake.state.listingFault = { kind, page: 2 };
+      await runScan(h);
+      expect((await latest(h)).run).toMatchObject({ failureCode, status: "failed" });
+      expect(await removedRows(h)).toEqual([]);
+    }
+  );
+
+  test("a complete listing over two pages marks a file gone from the folder as removed", async () => {
+    const h = await scannedOverTwoPages();
+    fake.removeFile("text-000");
+    await runScan(h);
+    expect((await latest(h)).run).toMatchObject({ status: "completed", totalFiles: 119 });
+    expect((await removedRows(h)).map((row) => row.driveFileId)).toEqual(["text-000"]);
+  });
+
+  test("a capped listing marks nothing removed and counts the files that did not fit", async () => {
+    const h = await seed();
+    await connect(h);
+    fake.addFolder(FOLDER);
+    const old = ["old-a", "old-b", "old-c"];
+    const addOld = () => {
+      for (const id of old) {
+        fake.addFile(FOLDER, { id, mimeType: "text/plain", name: `${id}.txt` });
+      }
+    };
+    addOld();
+    await runScan(h);
+    // Drive now returns 300 other files first; the old files are still there, past the cap.
+    for (const id of old) {
+      fake.removeFile(id);
+    }
+    for (let index = 0; index < 300; index += 1) {
+      const id = String(index).padStart(3, "0");
+      fake.addFile(FOLDER, { id: `new-${id}`, mimeType: "text/plain", name: `new-${id}.txt` });
+    }
+    addOld();
+    await runScan(h);
+    const scan = await latest(h);
+    expect(scan.run).toMatchObject({ moreThanCap: true, omittedFiles: 3, status: "completed" });
+    expect(old.every((id) => scan.results.some((row) => row.driveFileId === id))).toBe(true);
+    expect(await removedRows(h)).toEqual([]);
+  });
+});
+
+describe("review revisions", () => {
+  async function scanned() {
+    const h = await seed();
+    await connect(h);
+    addStandardFolder();
+    fake.addFile(FOLDER, {
+      id: "file-asha-copy",
+      mimeType: "image/jpeg",
+      name: "asha-copy.jpg",
+      ocrText: syntheticMrz("VERMA<<ASHA<KIRAN"),
+    });
+    const runId = await runScan(h);
+    const apply = (
+      row: { id: string; reviewRevision: number },
+      fields: { givenNames: string; reconfirm?: boolean; travellerId: Id<"travellers"> }
+    ) =>
+      h.as("ops-head").mutation(api.crm.passportNameScans.applyNames, {
+        items: [
+          { ...fields, resultId: row.id, reviewRevision: row.reviewRevision, surname: "VERMA" },
+        ],
+        runId,
+      });
+    return { apply, h };
+  }
+
+  test("a review made before the file was read again is refused; the fresh review applies", async () => {
+    const { apply, h } = await scanned();
+    const reviewerA = (await latest(h)).byFile["asha.jpg"];
+    fake.updateFile("file-asha", { ocrText: syntheticMrz("VERMA<<ASHA") });
+    await runScan(h);
+    const reviewerB = (await latest(h)).byFile["asha.jpg"];
+    expect(reviewerB.reviewRevision).toBeGreaterThan(reviewerA.reviewRevision);
+    expect(
+      (await apply(reviewerA, { givenNames: "ASHA KIRAN", travellerId: h.ids.asha })).outcomes
+    ).toEqual([{ outcome: "refused", reason: "review_changed", resultId: reviewerA.id }]);
+    expect(await h.t.run((ctx) => ctx.db.get("travellers", h.ids.asha))).toMatchObject({
+      fullName: "Asha Verma",
+    });
+    expect(
+      (await apply(reviewerB, { givenNames: "ASHA", travellerId: h.ids.asha })).outcomes
+    ).toEqual([{ outcome: "applied", resultId: reviewerB.id }]);
+  });
+
+  test("two reviewers of one revision: the second replays the same names or is refused", async () => {
+    const { apply, h } = await scanned();
+    const row = (await latest(h)).byFile["asha.jpg"];
+    await apply(row, { givenNames: "ASHA KIRAN", travellerId: h.ids.asha });
+    expect(
+      (await apply(row, { givenNames: "ASHA KIRAN", travellerId: h.ids.asha })).outcomes
+    ).toEqual([{ outcome: "already_applied", resultId: row.id }]);
+    expect((await apply(row, { givenNames: "ASHA", travellerId: h.ids.asha })).outcomes).toEqual([
+      { outcome: "refused", reason: "not_pending", resultId: row.id },
+    ]);
+  });
+
+  test("who applied a row survives a re-read, so another row naming that traveller needs reconfirming", async () => {
+    const { apply, h } = await scanned();
+    await apply((await latest(h)).byFile["asha.jpg"], {
+      givenNames: "ASHA KIRAN",
+      travellerId: h.ids.asha,
+    });
+    fake.updateFile("file-asha", { ocrText: syntheticMrz("VERMA<<ASHA") });
+    await runScan(h);
+    const scan = await latest(h);
+    expect(scan.byFile["asha.jpg"]).toMatchObject({
+      previouslyAppliedTravellerId: h.ids.asha,
+      reviewStatus: "pending",
+    });
+    expect(scan.byFile["asha.jpg"].appliedTravellerId).toBeUndefined();
+    const copy = scan.byFile["asha-copy.jpg"];
+    expect(
+      (await apply(copy, { givenNames: "ASHA KIRAN", travellerId: h.ids.asha })).outcomes
+    ).toEqual([{ outcome: "refused", reason: "traveller_already_named", resultId: copy.id }]);
+    expect(
+      (await apply(copy, { givenNames: "ASHA KIRAN", reconfirm: true, travellerId: h.ids.asha }))
+        .outcomes
+    ).toEqual([{ outcome: "applied", resultId: copy.id }]);
+  });
+});
+
+describe("names only", () => {
+  // Synthetic non-name data: document numbers, dates, MRZ text, contact details, an overlong run.
+  const NON_NAMES = [
+    { givenNames: "Z1234567", surname: "VERMA" },
+    { givenNames: "ASHA", surname: "900101" },
+    { givenNames: "P<INDVERMA<<ASHA", surname: "VERMA" },
+    { givenNames: "ASHA", surname: "asha@passport-name-scan.test" },
+    { givenNames: "ASHA", surname: "https://passport-name-scan.test/x" },
+    { givenNames: "ASHA", surname: "Q".repeat(200) },
+  ];
+  const FORBIDDEN = ["Z1234567", "900101", "P<IND", "asha@", "test/x", "QQQQQQQQQQ"];
+
+  async function storedText(h: Harness) {
+    return await h.t.run(async (ctx) =>
+      JSON.stringify([
+        await ctx.db.query("passportNameScanResults").collect(),
+        await ctx.db.query("passportNameScanApplications").collect(),
+        await ctx.db.query("travellers").collect(),
+        await ctx.db.query("activityLogs").collect(),
+      ])
+    );
+  }
+
+  test("staff-edited names that are not names reach no table and no activity message", async () => {
+    const h = await seed();
+    await connect(h);
+    addStandardFolder();
+    const runId = await runScan(h);
+    const row = (await latest(h)).byFile["asha.jpg"];
+    const results = await Promise.all(
+      NON_NAMES.map((names) =>
+        h.as("ops-head").mutation(api.crm.passportNameScans.applyNames, {
+          items: [
+            {
+              ...names,
+              resultId: row.id,
+              reviewRevision: row.reviewRevision,
+              travellerId: h.ids.asha,
+            },
+          ],
+          runId,
+        })
+      )
+    );
+    expect(results.map((result) => result.outcomes[0].reason)).toEqual([
+      "invalid_name",
+      "invalid_name",
+      "invalid_name",
+      "invalid_name",
+      "invalid_name",
+      "name_too_long",
+    ]);
+    const stored = await storedText(h);
+    for (const forbidden of FORBIDDEN) {
+      expect(stored).not.toContain(forbidden);
+    }
+    expect(await h.t.run((ctx) => ctx.db.get("travellers", h.ids.asha))).toMatchObject({
+      fullName: "Asha Verma",
+    });
+  });
+
+  test("an OCR result that is not a name is recorded as no name found, never stored", async () => {
+    const h = await seed();
+    await connect(h);
+    addStandardFolder();
+    const { runId } = await h.as("ops-head").mutation(api.crm.passportNameScans.startScan, {
+      folder: FOLDER_LINK,
+      jobCardId: h.ids.jobA,
+    });
+    await runListingOnly(h);
+    const row = (await latest(h)).byFile["asha.jpg"];
+    await h.t.mutation(internal.crm.passportNameScans.recordFileOutcome, {
+      attempt: 1,
+      outcome: {
+        givenNames: "Z1234567 900101",
+        kind: "name",
+        mrzChecksumValid: true,
+        possiblyTruncated: false,
+        source: "mrz",
+        surname: "https://passport-name-scan.test/x",
+        warnings: [],
+      },
+      resultId: row.id,
+      runId,
+    });
+    expect((await latest(h)).byFile["asha.jpg"]).toMatchObject({
+      failureCode: "no_name_found",
+      ocrStatus: "failed",
+    });
+    const stored = await storedText(h);
+    for (const forbidden of FORBIDDEN) {
+      expect(stored).not.toContain(forbidden);
+    }
+    await h.t.finishAllScheduledFunctions(vi.runAllTimers);
   });
 });

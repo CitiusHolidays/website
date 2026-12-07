@@ -28,17 +28,16 @@ state belongs to that Admin, the callback checks the Admin is still an active ex
 connection is recorded as theirs. The refresh token is encrypted with `ENCRYPTION_KEY` (AES-256-GCM,
 `convex/lib/encryption.ts`) in the `googleDriveConnections` singleton with the account email,
 granted scopes, time and Admin. Tokens never leave the server; the callback redirects back to
-Settings with a one-word outcome only. Disconnect revokes the grant at Google and deletes the row
-only once Google confirms (see "Connection lifecycle" below). Google answering `invalid_grant` marks
-the connection `needs_reconnect`. Missing `GOOGLE_DRIVE_CLIENT_ID`, `GOOGLE_DRIVE_CLIENT_SECRET` or
+Settings with a one-word outcome only. Disconnect revokes the grant at Google; the connection row
+is kept and only forgets the account (see "Simplified after the second review" below). Google
+answering `invalid_grant` marks the connection `needs_reconnect`. Missing `GOOGLE_DRIVE_CLIENT_ID`, `GOOGLE_DRIVE_CLIENT_SECRET` or
 `ENCRYPTION_KEY` shows "not set up", offers no Connect button, and never fails a page.
 
 **Drive's own OCR, no new provider.** Each file is copied into the CRM account's Drive as a Google
 Doc with the English OCR hint (`files.copy`, `ocrLanguage=en`), exported as `text/plain`, and the
-temporary Doc is permanently deleted in a `finally` step (three attempts; a failure is recorded as
-`tempDocNotDeleted` and counted on the run as `cleanupPending`). Every temporary Doc carries the app
-properties `citiusPassportOcr=1`, its creation time and its result row, set when it is created on
-both the copy and the import path, so a later job can find it. If Drive refuses the copy for scope reasons, the file is
+temporary Doc is permanently deleted in a `finally` step. Each temporary Doc is recorded before it
+is exported, and cleanup works only from those records (see "Simplified after the second review"
+below). If Drive refuses the copy for scope reasons, the file is
 downloaded with `drive.readonly` and re-uploaded as a converted Doc under `drive.file`, which the CRM
 then owns and deletes. JPEG, PNG, GIF and PDF are read; anything else is `unsupported_type`. Drive's
 "too large" answer becomes `too_large_for_drive_ocr` and tells staff to upload a smaller scan;
@@ -100,12 +99,12 @@ can still be bound by anyone with scan authority on this Job Card, even if it ho
 passports. Sharing discipline (one folder per Job Card, shared only with the CRM account) remains
 the control for that.
 
-**File labels.** The raw Drive file name is never stored. The row keeps a display label with every
+**File labels.** *Superseded by "Simplified after the second review".* The raw Drive file name is never stored. The row keeps a display label with every
 run of four or more digits, date-like text and machine-readable runs of `<` replaced by `•`, cut to
 80 characters. The parser refuses any name part that still holds digits or characters other than
 letters, spaces, hyphens and apostrophes after normalisation (`no_name_found`).
 
-**Connection lifecycle.** The connection carries a `revision` that every save, delete,
+**Connection lifecycle.** *Superseded by "Simplified after the second review".* The connection carries a `revision` that every save, delete,
 `needs_reconnect` mark and disconnect checks and bumps (compare-and-set). Disconnect sets
 `revoke_pending`, which blocks scans and keeps the encrypted token; the row is deleted only once
 Google confirms the revoke. An Admin can retry from Settings, and `maintain_google_drive` retries
@@ -141,10 +140,69 @@ any download or copy, and streamed reads stop at the same cap. Every Google requ
 batch starts no new file after four minutes, leaving time to delete the temporary Doc.
 
 **Maintenance job.** `maintain_google_drive` (`jobs.maintain_google_drive`, every 15 minutes,
-standard state on, initialised by the same catalog migration) retries pending revokes, then lists
-tagged temporary Docs older than 30 minutes, deletes up to 25 together (a refused delete waits for
-the next run), and clears the matching `tempDocNotDeleted` flags. The portal shows "Temporary copy
-cleanup pending" separately from the names read.
+standard state on, initialised by the same catalog migration) retries pending revokes and deletes
+recorded temporary Docs older than 30 minutes. The portal shows "Temporary copy cleanup pending"
+separately from the names read. (The Drive listing sweep by app property was dropped; see below.)
+
+## Simplified after the second review (Dec 2026)
+
+A second review found that each guard added to the OAuth, revoke and cleanup paths opened a new
+race. These paths were simplified by removing the race-prone parts rather than guarding them. The
+contract is frozen as a numbered list, each item naming the test that enforces it, in
+[`docs/passport-name-scan-invariants.md`](../passport-name-scan-invariants.md).
+
+**One connection row, serialized changes.** `googleDriveConnections` holds one row that is never
+deleted. Its `generation` only grows: it bumps on every save, disconnect and `needs_reconnect`
+mark. Its status is `disconnected`, `connected` or `needs_reconnect`; "revoke pending" is not a
+stored status but is derived from a non-empty `googleDriveRevocations` queue, so it cannot drift
+from the queue. Starting a sign-in records the generation it saw and is refused while connected,
+while any revoke is queued ("Still finishing the disconnect from Google; retry, or revoke the CRM's
+access at myaccount.google.com/permissions"), and while another sign-in is in flight (one at a
+time, for ten minutes). The save step stores the grant only if the Admin is still an active exact
+Admin, the generation is unchanged and nothing is queued; every other outcome after Google
+exchanged the code (missing scope, account lookup failure, stale generation, demoted Admin) puts
+the new grant on the same durable revoke queue in the same transaction. This removes the
+same-account reconnect versus retry-revoke interleaving and the connect, disconnect, late-save
+case. "Connect a different account" was deleted: changing accounts is disconnect, then connect.
+Revoke retries select due, non-exhausted rows before taking their bounded batch; a grant whose 20
+automatic attempts ran out is shown to Admins as "revoke by hand at Google".
+
+**Temporary Docs are recorded, not searched for.** Before exporting a temporary Doc, the scan
+records its Drive file id with the connection generation, account and run in
+`passportNameScanTempDocs`. If recording fails, the Doc is deleted at once. Cleanup works only from
+those records and deletes with the account that created the Doc; the record is cleared only when
+Google confirms the delete or answers 404. A record whose account is no longer connected is kept
+and shown to Admins: "N temporary copies left in <account> — delete them in Drive". The app-property
+listing sweep and the per-row `tempDocNotDeleted` flag were removed; a run's `cleanupPending` is
+the count of its records.
+
+**Generated labels instead of redacted file names.** File names never leave the Drive action.
+Recording a listing takes only Drive ids, versions, sizes and each file's ordinal in Drive-name
+order, and the portal shows "Passport 12 of 42" with a link built from the Drive file id for staff
+the folder is shared with. Staff-edited names go through the same server-side validator as OCR
+names (letters in any script, spaces, hyphens, apostrophes, length cap) before any write to a
+result, a traveller or an activity message.
+
+**Binding re-checks authority.** The listing step re-checks the starter's current authority (scan
+authority, office grant and, for a move, the rebind role) and that the Job Card still exists before
+binding; otherwise the run fails with `access_changed`. Deleting a Job Card releases its folder
+binding in the same transaction.
+
+**Listings fail closed.** Each listing page is byte-capped and decoded strictly; a malformed,
+oversized or truncated page fails the run (`listing_incomplete`) and a Google error fails it
+(`google_unavailable`) rather than producing an empty result. Rows are marked removed only after a
+complete listing (no cap hit, no page error).
+
+**Apply binds to the reviewed revision.** Each result row has a `reviewRevision` that bumps
+whenever the row is read again. Apply sends the revision staff reviewed, and a mismatch is refused
+with "This passport was re-read; review again." The portal keeps confirmations only for the exact
+values and revision they were given for. Who applied a row to which traveller is kept in
+`passportNameScanApplications`, apart from the review state, so the reconfirmation check survives a
+re-read.
+
+**Stalls.** Queries expose the run's `heartbeatAt`; the portal re-checks with a timer at the
+five-minute threshold, and the server re-checks before any restart. A batch checks its attempt
+before each Drive call, not only before writes.
 
 ## Consequences
 

@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { extractPassportName, mrzCheckDigit, passportFullName } from "./passportNameExtraction";
+import {
+  checkPassportName,
+  extractPassportName,
+  mrzCheckDigit,
+  PASSPORT_FULL_NAME_MAX_LENGTH,
+  passportFullName,
+} from "./passportNameExtraction";
 
 // All fixtures are synthetic: the ICAO 9303 specimen ("Utopia", ANNA MARIA ERIKSSON) and
 // constructed Indian-style records with made-up names, numbers and dates.
@@ -301,5 +307,39 @@ describe("passportFullName", () => {
   test("joins given names then surname, collapsing whitespace", () => {
     expect(passportFullName("  asha   kiran ", "verma")).toBe("ASHA KIRAN VERMA");
     expect(passportFullName("ASHA", "")).toBe("ASHA");
+  });
+});
+
+describe("checkPassportName", () => {
+  test("normalizes a name of letters, spaces, hyphens and apostrophes in any script", () => {
+    expect(checkPassportName("  anna   maria ", "d'souza-rao")).toEqual({
+      fullName: "ANNA MARIA D'SOUZA-RAO",
+      givenNames: "ANNA MARIA",
+      ok: true,
+      surname: "D'SOUZA-RAO",
+    });
+    expect(checkPassportName("Zoë", "Müller")).toMatchObject({ ok: true, surname: "MÜLLER" });
+    expect(checkPassportName("", "VERMA")).toMatchObject({ fullName: "VERMA", ok: true });
+  });
+
+  test("refuses document numbers, dates, MRZ text, contact details and markup", () => {
+    for (const [given, surname] of [
+      ["Z1234567", "VERMA"],
+      ["ASHA", "900101"],
+      ["P<INDVERMA<<ASHA", "VERMA"],
+      ["ASHA", "asha@passport-name-scan.test"],
+      ["ASHA", "https://passport-name-scan.test"],
+      ["<b>ASHA</b>", "VERMA"],
+      ["-", "VERMA"],
+      ["ASHA", "' '"],
+    ]) {
+      expect(checkPassportName(given, surname)).toEqual({ ok: false, reason: "invalid_name" });
+    }
+  });
+
+  test("requires a name and caps its length", () => {
+    expect(checkPassportName("  ", "")).toEqual({ ok: false, reason: "name_required" });
+    const long = "A".repeat(PASSPORT_FULL_NAME_MAX_LENGTH);
+    expect(checkPassportName(long, "B")).toEqual({ ok: false, reason: "name_too_long" });
   });
 });

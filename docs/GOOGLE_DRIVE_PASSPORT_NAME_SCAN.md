@@ -68,12 +68,12 @@ the portal shows "Google Drive is not set up for this CRM yet", offers no Connec
 refuses to start a scan.
 
 Deploy the backend that contains ADR 0021 to that deployment through the normal release path in
-`RELEASE.md`. The schema changes are additive (six new tables).
+`RELEASE.md`. The schema changes are additive (eight new tables).
 
 ## 5a. Initialise the two new scheduled jobs (target-bound)
 
 The release adds two scheduled jobs: `purge_passport_name_scans` (the 30-day retention purge) and
-`maintain_google_drive` (retrying unconfirmed revokes and deleting leftover temporary OCR Docs).
+`maintain_google_drive` (retrying unconfirmed revokes and deleting recorded temporary OCR Docs).
 On a target whose control plane is already active, a control added after activation has no stored
 state and resolves **Paused**. Neither job runs until it is initialised. After the deploy, run the
 catalog migration on the same named deployment, with the expected target identity, environment
@@ -96,19 +96,20 @@ Docs are not cleaned up.
 3. Google returns to Settings with "Google Drive is connected." and the account email.
 
 The request is valid for ten minutes and works once, and only for the Admin who started it while
-they are still an active exact Admin. If the connection changed while they were at Google (someone
-else connected or disconnected), the new sign-in is refused, Google's new grant is revoked, and
-Settings says the connection changed.
+they are still an active exact Admin. One sign-in runs at a time. If the connection changed while
+they were at Google (someone else connected or disconnected), the new sign-in is refused, Google's
+new grant is queued for revoking, and Settings says the connection changed.
 
-"Connect a different account" replaces the connection and queues the old account's grant for
-revoking. Reconnecting the same account keeps it: Google revokes a whole grant at once, so revoking
-the old token would also revoke the new one.
+To change accounts, **Disconnect** first, wait until nothing is pending, then connect the other
+account. Connecting is refused while the CRM is connected, while Google has not confirmed a revoke,
+and while another sign-in is finishing.
 
-**Disconnect** asks Google to revoke the grant. The saved token is deleted only once Google
-confirms. Until then the connection shows **Disconnecting**, scans are refused, the token stays
-encrypted for retrying, and the `maintain_google_drive` job retries with growing gaps (15 minutes
-up to a day, 20 tries). **Retry removing access** in Settings tries again at once. If Google never
-confirms, remove "Citius CRM" from the CRM account's Google security page.
+**Disconnect** forgets the account at once and asks Google to revoke the grant. Until Google
+confirms, the connection shows **Disconnecting**, scans and connecting are refused, the token stays
+encrypted on the revoke queue for retrying, and the `maintain_google_drive` job retries with
+growing gaps (15 minutes up to a day, 20 tries). **Retry removing access** in Settings tries again
+at once. A grant whose automatic tries ran out is listed with its account: remove "Citius CRM" at
+myaccount.google.com/permissions, signed in as that account, then press Retry removing access.
 
 ## 7. Staff use it
 
@@ -116,8 +117,12 @@ confirms, remove "Citius CRM" from the CRM account's Google security page.
 2. In **Passport Documents**, press **Read names from Google Drive**, choose the Job Card, paste the
    folder link and press **Read names**. The first successful scan links that folder to the Job
    Card. A folder can be linked to only one Job Card; moving a Job Card to a different folder needs
-   an Admin or Operations Head. Later scans start with the linked folder filled in.
+   an Admin or Operations Head. Deleting a Job Card frees its folder. Later scans start with the
+   linked folder filled in.
 3. Review each row: accept or change the suggested traveller, correct the name, or dismiss the row.
+   Rows are labelled "Passport 12 of 42" in Drive-name order; the label opens the file in Drive for
+   staff the folder is shared with. File names are never stored. Names may hold letters in any
+   script, spaces, hyphens and apostrophes only.
    A read that is missing a name part, may be cut short, or whose check digits did not prove it is
    never ticked for you. Tick the rows to keep and press **Apply selected names**. Names are sent in
    batches of 25; a batch that fails marks only its own rows "Not applied. Try again."
@@ -126,7 +131,9 @@ confirms, remove "Citius CRM" from the CRM account's Google security page.
 
 A scan whose background work stops for five minutes shows **Restart scan**. Scanning the folder
 again reads only new and changed files and hides files that left the folder; a changed file is
-read and reviewed again.
+read and reviewed again, and an Apply made against the earlier reading is refused with "This
+passport was re-read; review again." A listing Google answers only in part fails the scan rather
+than hiding files.
 
 Only staff with `manage:visa` from an office role and office access to the Job Card see the button.
 Tour Managers and external tour managers never do.
@@ -138,7 +145,9 @@ Tour Managers and external tour managers never do.
 | Not set up for this CRM yet | Client ID, client secret or `ENCRYPTION_KEY` missing on this deployment | Step 5 |
 | No CRM Google account is connected | Nobody has connected yet, or it was disconnected | Step 6 |
 | Needs reconnecting | Google refused the saved token (`invalid_grant`): password change, revoked access, or the 7-day Testing expiry | Step 6 again; publish or make the app Internal (step 3) |
-| Being disconnected | A disconnect or replacement is waiting for Google to confirm the revoke | Retry removing access in Settings; it also retries on its own |
+| Being disconnected | A disconnect or refused sign-in is waiting for Google to confirm the revoke | Retry removing access in Settings; it also retries on its own |
+| The listing was incomplete | A page of the folder listing was cut short or unreadable | Scan again |
+| Access changed | The person who started the scan lost passport authority, or the Job Card was deleted, before the folder was listed | Start it again with the right access |
 | Cannot see that folder | Folder not shared with the CRM account, or a wrong link | Share it, then scan again |
 | Already linked to another Job Card | The folder holds another trip's passports | Use this Job Card's own folder |
 | Too large for Drive to read | Over 10 MB, refused before download, or Drive's OCR refused it | Upload a smaller scan |
@@ -146,12 +155,14 @@ Tour Managers and external tour managers never do.
 | More than 300 files | Folder holds more than one scan records; the rest are counted, not read | Split the folder |
 | Restart scan | The background work stopped for five minutes | Press Restart scan |
 
-Every temporary OCR Doc is tagged with the `citiusPassportOcr` app property when it is created.
-When Drive will not delete one, the scan row keeps a flag and the portal shows "Temporary copy
-cleanup pending" apart from the names read. The `maintain_google_drive` job (every 15 minutes)
-finds tagged Docs older than 30 minutes, deletes up to 25 a run, and clears the flags. The Docs sit
-in the CRM account's own Drive (named `citius-passport-name-scan-temp`) and can also be deleted by
-hand. Logs show only counts and failure codes.
+Every temporary OCR Doc is recorded (its Drive id, the account and connection generation that
+created it) before it is exported. When Drive will not delete one, the record stays and the portal
+shows "Temporary copy cleanup pending" apart from the names read. The `maintain_google_drive` job
+(every 15 minutes) deletes recorded Docs older than 30 minutes with the account that created them,
+and clears a record only once Google confirms the delete (or says the Doc is gone). A Doc left in
+an account that is no longer connected stays recorded, and Settings shows "N temporary copies left
+in <account> — delete them in Drive": sign in as that account and delete the Docs named
+`citius-passport-name-scan-temp`. Logs show only counts and failure codes.
 
 ## Evidence states
 

@@ -332,27 +332,51 @@ function combine(mrz: MrzName, checksumValid: boolean, visual: VisualName | null
   };
 }
 
-// A stored name holds letters, spaces, hyphens and apostrophes only: never a digit or symbol.
+// A stored name holds letters (any script), spaces, hyphens and apostrophes only: never a digit
+// or symbol. A part that is not empty holds at least one letter.
 const NAME_PART = /^[\p{L}' -]*$/u;
+const HAS_LETTER = /\p{L}/u;
 
-function isNamePart(value: string) {
-  return NAME_PART.test(normalizeNamePart(value));
+/** The traveller name limit: a passport full name longer than this is refused. */
+export const PASSPORT_FULL_NAME_MAX_LENGTH = 120;
+
+export type PassportNameCheck =
+  | { fullName: string; givenNames: string; ok: true; surname: string }
+  | { ok: false; reason: "invalid_name" | "name_required" | "name_too_long" };
+
+function validNamePart(part: string) {
+  return NAME_PART.test(part) && (part === "" || HAS_LETTER.test(part));
 }
 
 /**
- * The last gate before a name leaves this module: a candidate with a digit or any other
- * non-name character (OCR noise, a misread number) is no name at all.
+ * The one name validator, on the server, for names read by OCR and names a staff member edited
+ * alike. Nothing reaches a result row, a traveller or an activity message without passing it:
+ * letters of any script, spaces, hyphens and apostrophes only, a name present, and the full name
+ * within the traveller limit. Returns the normalized parts and full name.
+ */
+export function checkPassportName(givenNames: string, surname: string): PassportNameCheck {
+  const given = normalizeNamePart(givenNames);
+  const family = normalizeNamePart(surname);
+  if (!(validNamePart(given) && validNamePart(family))) {
+    return { ok: false, reason: "invalid_name" };
+  }
+  const fullName = passportFullName(given, family);
+  if (!fullName) {
+    return { ok: false, reason: "name_required" };
+  }
+  if (fullName.length > PASSPORT_FULL_NAME_MAX_LENGTH) {
+    return { ok: false, reason: "name_too_long" };
+  }
+  return { fullName, givenNames: given, ok: true, surname: family };
+}
+
+/**
+ * The last gate before a name leaves this module: a candidate the name validator refuses (OCR
+ * noise, a misread number) is no name at all.
  */
 export function extractPassportName(ocrText: string): PassportNameExtraction {
   const candidate = extractCandidateName(ocrText);
-  if (
-    candidate.ok &&
-    !(
-      isNamePart(candidate.surname) &&
-      isNamePart(candidate.givenNames) &&
-      passportFullName(candidate.givenNames, candidate.surname)
-    )
-  ) {
+  if (candidate.ok && !checkPassportName(candidate.givenNames, candidate.surname).ok) {
     return { failure: "no_name_found", ok: false };
   }
   return candidate;

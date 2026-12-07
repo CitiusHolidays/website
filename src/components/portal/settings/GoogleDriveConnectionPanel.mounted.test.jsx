@@ -98,12 +98,19 @@ async function mountPanel() {
   };
 }
 
+const NOTHING_PENDING = {
+  leftoverTempDocs: [],
+  manualRevocations: [],
+  pendingRevocations: 0,
+  signInInProgress: false,
+};
+
 const findButton = (root, text) =>
   [...root.querySelectorAll("button")].find((item) => item.textContent.includes(text));
 
 describe("GoogleDriveConnectionPanel", () => {
   test("says Drive is not set up, without a connect button, when the client is missing", async () => {
-    connectionStatus = { state: "not_configured" };
+    connectionStatus = { ...NOTHING_PENDING, state: "not_configured" };
     const view = await mountPanel();
     expect(view.container.textContent).toContain("Not set up");
     expect(view.container.textContent).toContain("not set up for this CRM yet");
@@ -112,9 +119,10 @@ describe("GoogleDriveConnectionPanel", () => {
     await view.unmount();
   });
 
-  test("shows the connected account and Google's outcome, never a token", async () => {
+  test("shows the connected account and Google's outcome, never a token, and no second connect", async () => {
     currentSearch = "tab=integrations&googleDrive=connected";
     connectionStatus = {
+      ...NOTHING_PENDING,
       accountEmail: "crm-drive@citius.example",
       connectedAt: Date.UTC(2026, 11, 1, 9, 30),
       connectedByName: "Synthetic Admin",
@@ -126,12 +134,15 @@ describe("GoogleDriveConnectionPanel", () => {
     expect(text).toContain("Google Drive is connected.");
     expect(text).toContain("crm-drive@citius.example");
     expect(text).toContain("by Synthetic Admin");
-    expect(findButton(view.container, "Connect a different account")).toBeDefined();
+    // Changing accounts means disconnecting first.
+    expect(findButton(view.container, "Connect")).toBeUndefined();
+    expect(findButton(view.container, "Disconnect")).toBeDefined();
     await view.unmount();
   });
 
   test("asks for reconnection and confirms before disconnecting", async () => {
     connectionStatus = {
+      ...NOTHING_PENDING,
       accountEmail: "crm-drive@citius.example",
       connectedAt: 1,
       connectedByName: "Synthetic Admin",
@@ -141,6 +152,7 @@ describe("GoogleDriveConnectionPanel", () => {
     const view = await mountPanel();
     expect(view.container.textContent).toContain("Needs reconnecting");
     expect(view.container.textContent).toContain("Connect again to resume");
+    expect(findButton(view.container, "Connect Google Drive")).toBeDefined();
     await act(async () => findButton(view.container, "Disconnect").click());
     await flush();
     expect(document.body.textContent).toContain("Disconnect the CRM Google account?");
@@ -149,46 +161,74 @@ describe("GoogleDriveConnectionPanel", () => {
     await view.unmount();
   });
 
-  test("while Google has not confirmed a revoke, scans pause and an Admin can retry", async () => {
-    connectionStatus = {
-      accountEmail: "crm-drive@citius.example",
-      connectedAt: 1,
-      connectedByName: "Synthetic Admin",
-      pendingRevocations: 0,
-      revokeAttempts: 2,
-      scopes: [],
-      state: "revoke_pending",
-    };
+  test("starts the Google sign-in when nothing is connected or pending", async () => {
+    connectionStatus = { ...NOTHING_PENDING, state: "not_connected" };
+    actionResults.set("startConnection", { authorizationUrl: "about:blank" });
+    const view = await mountPanel();
+    await act(async () => findButton(view.container, "Connect Google Drive").click());
+    expect(actionCalls).toEqual([{ args: {}, reference: "startConnection" }]);
+    await view.unmount();
+  });
+
+  test("while Google has not confirmed a revoke, connecting waits and an Admin can retry", async () => {
+    connectionStatus = { ...NOTHING_PENDING, pendingRevocations: 1, state: "revoke_pending" };
     actionResults.set("retryRevocations", { attempted: 1, revoked: 1 });
     const view = await mountPanel();
     const text = view.container.textContent;
     expect(text).toContain("Disconnecting");
-    expect(text).toContain("has not confirmed removing the CRM's access yet after 2 tries");
-    expect(text).toContain("crm-drive@citius.example");
+    expect(text).toContain("Still finishing the disconnect from Google");
+    expect(text).toContain("myaccount.google.com/permissions");
+    expect(text).toContain("1 Google sign-in is waiting");
+    expect(findButton(view.container, "Connect")).toBeUndefined();
     expect(findButton(view.container, "Disconnect")).toBeUndefined();
     await act(async () => findButton(view.container, "Retry removing access").click());
     expect(actionCalls).toEqual([{ args: {}, reference: "retryRevocations" }]);
     await view.unmount();
   });
 
-  test("counts earlier sign-ins still waiting for Google to confirm their revoke", async () => {
+  test("lists grants whose automatic revokes ran out, to revoke by hand at Google", async () => {
     connectionStatus = {
-      accountEmail: "other-drive@citius.example",
-      connectedAt: 1,
-      connectedByName: "Synthetic Admin",
+      ...NOTHING_PENDING,
+      manualRevocations: [
+        { accountEmail: "old-drive@citius.example", id: "revocation-1" },
+        { id: "revocation-2" },
+      ],
       pendingRevocations: 2,
-      scopes: [],
-      state: "connected",
+      state: "revoke_pending",
     };
     const view = await mountPanel();
-    expect(view.container.textContent).toContain("2 earlier Google sign-ins are waiting");
+    const text = view.container.textContent;
+    expect(text).toContain("Revoke it by hand at myaccount.google.com/permissions");
+    expect(text).toContain("old-drive@citius.example");
+    expect(text).toContain("an account Google did not name");
     expect(findButton(view.container, "Retry removing access")).toBeDefined();
+    await view.unmount();
+  });
+
+  test("tells an Admin how many temporary copies are left in an account that is no longer connected", async () => {
+    connectionStatus = {
+      ...NOTHING_PENDING,
+      leftoverTempDocs: [{ accountEmail: "old-drive@citius.example", count: 3 }],
+      state: "not_connected",
+    };
+    const view = await mountPanel();
+    expect(view.container.textContent).toContain(
+      "3 temporary copies left in old-drive@citius.example — delete them in Drive"
+    );
+    await view.unmount();
+  });
+
+  test("waits while another Google sign-in is finishing", async () => {
+    connectionStatus = { ...NOTHING_PENDING, signInInProgress: true, state: "not_connected" };
+    const view = await mountPanel();
+    expect(view.container.textContent).toContain("A Google sign-in is still finishing");
+    expect(findButton(view.container, "Connect")).toBeUndefined();
     await view.unmount();
   });
 
   test("explains a sign-in that finished after the connection changed", async () => {
     currentSearch = "tab=integrations&googleDrive=superseded";
-    connectionStatus = { pendingRevocations: 0, state: "not_connected" };
+    connectionStatus = { ...NOTHING_PENDING, state: "not_connected" };
     const view = await mountPanel();
     expect(view.container.textContent).toContain("changed while you were signing in");
     await view.unmount();

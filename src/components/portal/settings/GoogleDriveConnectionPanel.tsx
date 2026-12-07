@@ -16,7 +16,9 @@ import { Badge, Panel } from "../workspace/portalWorkspaceListUi";
 /**
  * Settings, Integrations: the CRM's one Google Drive connection (ADR 0021). An exact Admin
  * connects the dedicated CRM Google account, sees which account is connected, and disconnects
- * it. Tokens never reach the browser; Google sends the Admin back here with a plain outcome.
+ * it. To change accounts, an Admin disconnects first: connecting waits while the CRM is
+ * connected, while Google has not confirmed a revoke, and while another sign-in is finishing.
+ * Tokens never reach the browser; Google sends the Admin back here with a plain outcome.
  */
 
 // The callback's one-word outcome arrives in the URL; anything else shows nothing.
@@ -36,7 +38,7 @@ const CALLBACK_FAILURES = new Map([
   ["not_configured", "Google Drive is not set up for this CRM yet."],
   [
     "superseded",
-    "The Google Drive connection changed while you were signing in, so that sign-in was not kept. Start again.",
+    "The Google Drive connection changed while you were signing in, so that sign-in was not kept and Google is asked to remove its access. Start again once the page shows nothing pending.",
   ],
 ]);
 
@@ -75,9 +77,7 @@ type ConnectionStatus = FunctionReturnType<
   typeof api.crm.googleDriveConnection.getConnectionStatus
 >;
 
-function attemptsText(attempts: number | undefined) {
-  return attempts ? ` after ${attempts} ${attempts === 1 ? "try" : "tries"}` : "";
-}
+const GOOGLE_PERMISSIONS_PAGE = "myaccount.google.com/permissions";
 
 function ConnectionNotices({ status }: { status: ConnectionStatus }) {
   const { state } = status;
@@ -92,10 +92,9 @@ function ConnectionNotices({ status }: { status: ConnectionStatus }) {
   if (state === "revoke_pending") {
     return (
       <p className="rounded-md border border-orange-100 bg-orange-50 p-3 text-orange-700">
-        Google has not confirmed removing the CRM&apos;s access yet
-        {attemptsText(status.revokeAttempts)}. Passport name scans are paused and the CRM keeps
-        trying. Try again now, or remove the CRM&apos;s access from the Google account&apos;s
-        security page.
+        Still finishing the disconnect from Google. Passport name scans are paused, and connecting
+        waits until Google confirms the CRM&apos;s access was removed. Retry removing access below,
+        or revoke the CRM&apos;s access at {GOOGLE_PERMISSIONS_PAGE}.
       </p>
     );
   }
@@ -107,6 +106,18 @@ function ConnectionNotices({ status }: { status: ConnectionStatus }) {
     );
   }
   return null;
+}
+
+function SignInNotice({ status }: { status: ConnectionStatus }) {
+  if (!status.signInInProgress) {
+    return null;
+  }
+  return (
+    <p className="text-brand-muted" role="status">
+      A Google sign-in is still finishing. Connecting is possible again once it ends, within ten
+      minutes.
+    </p>
+  );
 }
 
 function ConnectionDetails({ status }: { status: ConnectionStatus }) {
@@ -128,12 +139,49 @@ function ConnectionDetails({ status }: { status: ConnectionStatus }) {
   );
 }
 
+/** Grants Google never confirmed revoking after every automatic retry: an Admin revokes them. */
+function ManualRevocations({ status }: { status: ConnectionStatus }) {
+  if (status.manualRevocations.length === 0) {
+    return null;
+  }
+  return (
+    <div className="space-y-1 rounded-md border border-red-100 bg-red-50 p-3 text-red-700">
+      <p>
+        Google did not confirm removing the CRM&apos;s access after repeated tries. Revoke it by
+        hand at {GOOGLE_PERMISSIONS_PAGE}, signed in as:
+      </p>
+      <ul className="list-disc pl-5">
+        {status.manualRevocations.map((row) => (
+          <li key={row.id}>{row.accountEmail ?? "an account Google did not name"}</li>
+        ))}
+      </ul>
+      <p>Then press Retry removing access.</p>
+    </div>
+  );
+}
+
+/** Temporary OCR copies left in an account the CRM is no longer connected as. */
+function LeftoverTempDocs({ status }: { status: ConnectionStatus }) {
+  if (status.leftoverTempDocs.length === 0) {
+    return null;
+  }
+  return (
+    <ul className="space-y-1 rounded-md border border-orange-100 bg-orange-50 p-3 text-orange-700">
+      {status.leftoverTempDocs.map((row) => (
+        <li key={row.accountEmail}>
+          {row.count} temporary {row.count === 1 ? "copy" : "copies"} left in {row.accountEmail} —
+          delete them in Drive (they are named citius-passport-name-scan-temp).
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function PendingRevocations({ status }: { status: ConnectionStatus }) {
   const retryRevocations = useAction(api.crm.googleDriveConnectionActions.retryRevocations);
   const toast = usePortalToast();
   const [retrying, setRetrying] = useState(false);
-  const pending = status.state === "revoke_pending" || status.pendingRevocations > 0;
-  if (!pending) {
+  if (status.pendingRevocations === 0) {
     return null;
   }
   const handleRetry = async () => {
@@ -152,13 +200,11 @@ function PendingRevocations({ status }: { status: ConnectionStatus }) {
   };
   return (
     <div className="space-y-2">
-      {status.pendingRevocations > 0 ? (
-        <p className="text-brand-muted">
-          {status.pendingRevocations} earlier Google{" "}
-          {status.pendingRevocations === 1 ? "sign-in is" : "sign-ins are"} waiting for Google to
-          confirm the CRM&apos;s access was removed.
-        </p>
-      ) : null}
+      <p className="text-brand-muted">
+        {status.pendingRevocations} Google{" "}
+        {status.pendingRevocations === 1 ? "sign-in is" : "sign-ins are"} waiting for Google to
+        confirm the CRM&apos;s access was removed.
+      </p>
       <Button
         className="portal-small-btn border-brand-border bg-brand-light text-brand-dark hover:bg-brand-light/70"
         disabled={retrying}
@@ -171,14 +217,19 @@ function PendingRevocations({ status }: { status: ConnectionStatus }) {
   );
 }
 
-function ConnectionActions({ connected }: { connected: boolean }) {
+function ConnectionActions({
+  canConnect,
+  canDisconnect,
+}: {
+  canConnect: boolean;
+  canDisconnect: boolean;
+}) {
   const startConnection = useAction(api.crm.googleDriveConnectionActions.startConnection);
   const disconnect = useAction(api.crm.googleDriveConnectionActions.disconnect);
   const toast = usePortalToast();
   const { confirm } = usePortalConfirm();
   const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState("");
-  const connectLabel = connected ? "Connect a different account" : "Connect Google Drive";
 
   const handleConnect = async () => {
     setConnecting(true);
@@ -204,7 +255,7 @@ function ConnectionActions({ connected }: { connected: boolean }) {
           toast.success(
             revoked
               ? "Google Drive disconnected."
-              : "Google has not confirmed removing the CRM's access yet. Scans are paused and the CRM keeps trying."
+              : "Disconnected. Google has not confirmed removing the CRM's access yet; the CRM keeps trying, and connecting waits for it."
           );
         } catch (err) {
           toast.error(formatConvexError(err, "Unable to disconnect Google Drive."));
@@ -214,6 +265,9 @@ function ConnectionActions({ connected }: { connected: boolean }) {
     });
   };
 
+  if (!(canConnect || canDisconnect)) {
+    return null;
+  }
   return (
     <>
       {error ? (
@@ -222,22 +276,24 @@ function ConnectionActions({ connected }: { connected: boolean }) {
         </p>
       ) : null}
       <div className="flex flex-wrap gap-2">
-        <Button
-          className="portal-small-btn inline-flex items-center gap-1 bg-citius-blue text-white hover:bg-citius-blue/90"
-          disabled={connecting}
-          onClick={handleConnect}
-          type="button"
-        >
-          {connecting ? (
-            <>
-              <Loader2 aria-hidden="true" className="size-3 animate-spin" />
-              Opening Google…
-            </>
-          ) : (
-            connectLabel
-          )}
-        </Button>
-        {connected ? (
+        {canConnect ? (
+          <Button
+            className="portal-small-btn inline-flex items-center gap-1 bg-citius-blue text-white hover:bg-citius-blue/90"
+            disabled={connecting}
+            onClick={handleConnect}
+            type="button"
+          >
+            {connecting ? (
+              <>
+                <Loader2 aria-hidden="true" className="size-3 animate-spin" />
+                Opening Google…
+              </>
+            ) : (
+              "Connect Google Drive"
+            )}
+          </Button>
+        ) : null}
+        {canDisconnect ? (
           <Button
             className="portal-small-btn border-red-200 text-red-600 hover:bg-red-50"
             onClick={handleDisconnect}
@@ -267,8 +323,12 @@ export function GoogleDriveConnectionPanel() {
   }
 
   const badge = STATE_BADGES[status.state];
-  const connected = status.state === "connected" || status.state === "needs_reconnect";
-  const hasAccount = connected || status.state === "revoke_pending";
+  // One sign-in at a time, and never while connected or while a revoke is still pending.
+  const canConnect =
+    (status.state === "not_connected" || status.state === "needs_reconnect") &&
+    status.pendingRevocations === 0 &&
+    !status.signInInProgress;
+  const canDisconnect = status.state === "connected" || status.state === "needs_reconnect";
 
   return (
     <Panel
@@ -279,9 +339,12 @@ export function GoogleDriveConnectionPanel() {
       <div className="space-y-4 text-sm">
         <CallbackOutcome />
         <ConnectionNotices status={status} />
-        {hasAccount ? <ConnectionDetails status={status} /> : null}
+        <SignInNotice status={status} />
+        {status.accountEmail ? <ConnectionDetails status={status} /> : null}
+        <ManualRevocations status={status} />
+        <LeftoverTempDocs status={status} />
         <PendingRevocations status={status} />
-        {status.state === "not_configured" ? null : <ConnectionActions connected={connected} />}
+        <ConnectionActions canConnect={canConnect} canDisconnect={canDisconnect} />
       </div>
     </Panel>
   );

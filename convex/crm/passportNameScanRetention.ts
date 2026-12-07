@@ -13,9 +13,11 @@ import {
 import { PASSPORT_NAME_SCAN_RETENTION_MS } from "./passportNameScanValidators";
 
 /**
- * Passport Name Scan runs and their result rows (ADR 0021) are working data for one review: the
- * names staff confirm are written to the traveller. This daily job deletes a scan 30 days after
- * it last started, with its rows, a bounded page at a time. A scan with more rows than one page
+ * Passport Name Scan runs, their result rows and their application records (ADR 0021) are
+ * working data for one review: the names staff confirm are written to the traveller. This daily
+ * job deletes a scan 30 days after it last started, with its rows and applications, a bounded
+ * page at a time. Temporary Doc records are not purged here: each stays until Drive confirms
+ * the Doc deleted. A scan with more rows than one page
  * holds keeps its run row until a later page has deleted the rest.
  */
 export const PASSPORT_NAME_SCAN_RETENTION_BATCH_SIZE = 4;
@@ -32,17 +34,29 @@ async function plan(ctx: QueryCtx, asOf: number, cursor: string | null): Promise
     .paginate({ cursor, numItems: PASSPORT_NAME_SCAN_RETENTION_BATCH_SIZE });
   const decisions = await Promise.all(
     page.page.map(async (run) => {
-      const rows = await ctx.db
-        .query("passportNameScanResults")
-        .withIndex("by_runId_and_driveFileId", (q) => q.eq("runId", run._id))
-        .take(PASSPORT_NAME_SCAN_RESULTS_PER_RUN_PAGE + 1);
-      const complete = rows.length <= PASSPORT_NAME_SCAN_RESULTS_PER_RUN_PAGE;
+      const [rows, applications] = await Promise.all([
+        ctx.db
+          .query("passportNameScanResults")
+          .withIndex("by_runId_and_driveFileId", (q) => q.eq("runId", run._id))
+          .take(PASSPORT_NAME_SCAN_RESULTS_PER_RUN_PAGE + 1),
+        ctx.db
+          .query("passportNameScanApplications")
+          .withIndex("by_runId", (q) => q.eq("runId", run._id))
+          .take(PASSPORT_NAME_SCAN_RESULTS_PER_RUN_PAGE + 1),
+      ]);
+      const complete =
+        rows.length <= PASSPORT_NAME_SCAN_RESULTS_PER_RUN_PAGE &&
+        applications.length <= PASSPORT_NAME_SCAN_RESULTS_PER_RUN_PAGE;
       const pageRows = rows.slice(0, PASSPORT_NAME_SCAN_RESULTS_PER_RUN_PAGE);
+      const pageApplications = applications.slice(0, PASSPORT_NAME_SCAN_RESULTS_PER_RUN_PAGE);
       return {
         apply: async (writer: MutationCtx) => {
-          await Promise.all(
-            pageRows.map((row) => writer.db.delete("passportNameScanResults", row._id))
-          );
+          await Promise.all([
+            ...pageRows.map((row) => writer.db.delete("passportNameScanResults", row._id)),
+            ...pageApplications.map((application) =>
+              writer.db.delete("passportNameScanApplications", application._id)
+            ),
+          ]);
           if (complete) {
             await writer.db.delete("passportNameScanRuns", run._id);
           }

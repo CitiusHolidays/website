@@ -140,7 +140,6 @@ import type * as crm_lib_operationalControls from "../crm/lib/operationalControl
 import type * as crm_lib_operationalTargetIdentity from "../crm/lib/operationalTargetIdentity.js";
 import type * as crm_lib_passportNameExtraction from "../crm/lib/passportNameExtraction.js";
 import type * as crm_lib_passportNameMatching from "../crm/lib/passportNameMatching.js";
-import type * as crm_lib_passportScanFileLabel from "../crm/lib/passportScanFileLabel.js";
 import type * as crm_lib_portalFileDownloadLimit from "../crm/lib/portalFileDownloadLimit.js";
 import type * as crm_lib_portalFileDownloadPolicy from "../crm/lib/portalFileDownloadPolicy.js";
 import type * as crm_lib_postTourReportAccess from "../crm/lib/postTourReportAccess.js";
@@ -521,7 +520,6 @@ declare const fullApi: ApiFromModules<{
   "crm/lib/operationalTargetIdentity": typeof crm_lib_operationalTargetIdentity;
   "crm/lib/passportNameExtraction": typeof crm_lib_passportNameExtraction;
   "crm/lib/passportNameMatching": typeof crm_lib_passportNameMatching;
-  "crm/lib/passportScanFileLabel": typeof crm_lib_passportScanFileLabel;
   "crm/lib/portalFileDownloadLimit": typeof crm_lib_portalFileDownloadLimit;
   "crm/lib/portalFileDownloadPolicy": typeof crm_lib_portalFileDownloadPolicy;
   "crm/lib/postTourReportAccess": typeof crm_lib_postTourReportAccess;

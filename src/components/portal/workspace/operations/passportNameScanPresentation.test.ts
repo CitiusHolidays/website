@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { PASSPORT_NAME_SCAN_STALL_MS } from "@convex/crm/passportNameScanValidators";
 import {
   APPLY_BATCH_SIZE,
   type ApplyItem,
@@ -7,27 +8,41 @@ import {
   CONNECTION_MESSAGES,
   confirmableRefusals,
   confirmationMessage,
+  driveFileUrl,
   effectiveReviewRow,
   fileFailureMessage,
   mergeApplyResults,
+  passportLabel,
   planApplyBatches,
   runFailureMessage,
+  SCAN_STALL_MS,
   type ScanResultRow,
+  type ScanReviewDraft,
+  type ScanReviewDraftPatch,
+  updateDraft,
   warningMessage,
+  withConfirmation,
 } from "./passportNameScanPresentation";
 
 const named: ScanResultRow = {
-  fileLabel: "asha.jpg",
+  driveFileId: "drive-file-asha",
   givenNames: "ASHA KIRAN",
   id: "result-asha",
   mrzChecksumValid: true,
   ocrStatus: "done",
+  ordinal: 1,
+  reviewRevision: 2,
   reviewStatus: "pending",
   source: "mrz",
   suggestedTravellerId: "traveller-asha",
   surname: "VERMA",
   warnings: [],
 };
+
+const draft = (patch: ScanReviewDraftPatch = {}): ScanReviewDraft => ({
+  reviewRevision: 2,
+  ...patch,
+});
 
 describe("Passport Name Scan review rows", () => {
   test("a suggested match starts ticked with the read name", () => {
@@ -41,11 +56,23 @@ describe("Passport Name Scan review rows", () => {
     });
   });
 
+  test("a row is labelled by its place in the folder and opens from its Drive id", () => {
+    expect(passportLabel({ ordinal: 12 }, 42)).toBe("Passport 12 of 42");
+    // A count still loading never shows a place past the total.
+    expect(passportLabel({ ordinal: 12 }, 3)).toBe("Passport 12 of 12");
+    expect(driveFileUrl("abc/def?x")).toBe("https://drive.google.com/file/d/abc%2Fdef%3Fx/view");
+  });
+
+  test("the modal's stall threshold matches the server's", () => {
+    expect(SCAN_STALL_MS).toBe(PASSPORT_NAME_SCAN_STALL_MS);
+  });
+
   test("a row with no match starts unticked and cannot be ticked until a traveller is chosen", () => {
     const unmatched = { ...named, suggestedTravellerId: undefined };
-    expect(effectiveReviewRow(unmatched, { selected: true }).selected).toBe(false);
+    expect(effectiveReviewRow(unmatched, draft({ selected: true })).selected).toBe(false);
     expect(
-      effectiveReviewRow(unmatched, { selected: true, travellerId: "traveller-rohit" }).selected
+      effectiveReviewRow(unmatched, draft({ selected: true, travellerId: "traveller-rohit" }))
+        .selected
     ).toBe(true);
   });
 
@@ -55,7 +82,7 @@ describe("Passport Name Scan review rows", () => {
       { ...named, reviewStatus: "applied" as const },
       { ...named, reviewStatus: "dismissed" as const },
     ]) {
-      expect(effectiveReviewRow(row, { selected: true })).toMatchObject({
+      expect(effectiveReviewRow(row, draft({ selected: true }))).toMatchObject({
         selectable: false,
         selected: false,
       });
@@ -77,42 +104,96 @@ describe("Passport Name Scan review rows", () => {
         travellerId: "traveller-asha",
       });
       // Staff can still tick it deliberately.
-      expect(effectiveReviewRow(row, { selected: true }).selected).toBe(true);
+      expect(effectiveReviewRow(row, draft({ selected: true })).selected).toBe(true);
     }
   });
 
-  test("apply carries the confirmations staff gave, and only those", () => {
-    expect(applyItems([named], { "result-asha": { confirmClear: true, reconfirm: true } })).toEqual(
-      [
-        {
-          confirmClear: true,
-          givenNames: "ASHA KIRAN",
-          reconfirm: true,
-          resultId: "result-asha",
-          surname: "VERMA",
-          travellerId: "traveller-asha",
-        },
-      ]
+  test("edits made against an earlier revision are dropped once the file is read again", () => {
+    const edited = updateDraft(named, undefined, { givenNames: "Asha", selected: false });
+    expect(edited.reviewRevision).toBe(2);
+    expect(effectiveReviewRow(named, edited)).toMatchObject({
+      givenNames: "Asha",
+      selected: false,
+    });
+    const reread = { ...named, reviewRevision: 3 };
+    expect(effectiveReviewRow(reread, edited)).toMatchObject({
+      givenNames: "ASHA KIRAN",
+      selected: true,
+    });
+    expect(applyItems([reread], { "result-asha": edited })).toEqual([
+      {
+        givenNames: "ASHA KIRAN",
+        resultId: "result-asha",
+        reviewRevision: 3,
+        surname: "VERMA",
+        travellerId: "traveller-asha",
+      },
+    ]);
+    // A later edit starts from the new revision, not the stale draft.
+    expect(updateDraft(reread, edited, { surname: "Verma" })).toEqual({
+      reviewRevision: 3,
+      surname: "Verma",
+    });
+  });
+
+  test("apply carries the confirmations staff gave for these exact values, and only those", () => {
+    const confirmed = withConfirmation(
+      named,
+      withConfirmation(named, undefined, { reconfirm: true }),
+      { confirmClear: true }
     );
+    expect(applyItems([named], { "result-asha": confirmed })).toEqual([
+      {
+        confirmClear: true,
+        givenNames: "ASHA KIRAN",
+        reconfirm: true,
+        resultId: "result-asha",
+        reviewRevision: 2,
+        surname: "VERMA",
+        travellerId: "traveller-asha",
+      },
+    ]);
     expect(applyItems([named], {})[0]).not.toHaveProperty("reconfirm");
     expect(applyItems([named], {})[0]).not.toHaveProperty("confirmClear");
   });
 
-  test("apply sends staff edits for ticked rows only", () => {
+  test("changing the traveller or a name after confirming voids the confirmation", () => {
+    const confirmed = withConfirmation(named, undefined, { reconfirm: true });
+    for (const patch of [
+      { travellerId: "traveller-rohit" },
+      { givenNames: "Asha" },
+      { surname: "Varma" },
+    ]) {
+      const [sent] = applyItems([named], { "result-asha": updateDraft(named, confirmed, patch) });
+      expect(sent).not.toHaveProperty("reconfirm");
+    }
+    // A re-read of the file voids it too.
+    const [reread] = applyItems([{ ...named, reviewRevision: 3 }], { "result-asha": confirmed });
+    expect(reread).not.toHaveProperty("reconfirm");
+    // The confirmation stays tied to the values it was given for: editing back to exactly those
+    // values, at the same revision, is what staff confirmed.
+    const restored = updateDraft(named, updateDraft(named, confirmed, { givenNames: "Asha" }), {
+      givenNames: "ASHA KIRAN",
+    });
+    expect(applyItems([named], { "result-asha": restored })[0]).toHaveProperty("reconfirm", true);
+  });
+
+  test("apply sends staff edits for ticked rows only, with the revision reviewed", () => {
     const other = { ...named, id: "result-other", suggestedTravellerId: undefined };
     expect(
       applyItems([named, other], {
-        "result-asha": { givenNames: "Asha", travellerId: "traveller-rohit" },
+        "result-asha": draft({ givenNames: "Asha", travellerId: "traveller-rohit" }),
       })
     ).toEqual([
       {
         givenNames: "Asha",
         resultId: "result-asha",
+        reviewRevision: 2,
         surname: "VERMA",
         travellerId: "traveller-rohit",
       },
     ]);
-    expect(applyItems([named], { "result-asha": { selected: false } })).toEqual([]);
+    expect(applyItems([named], { "result-asha": draft({ selected: false }) })).toEqual([]);
   });
 
   test("speaks plainly about failures and warnings, with a safe fallback", () => {
@@ -121,12 +202,15 @@ describe("Passport Name Scan review rows", () => {
     expect(runFailureMessage("folder_not_found")).toContain("Share the folder");
     expect(runFailureMessage(undefined)).toBe("The scan stopped unexpectedly. Scan again.");
     expect(warningMessage("possibly_truncated")).toContain("cut short");
+    expect(applyRefusalMessage("review_changed")).toBe("This passport was re-read; review again.");
+    expect(applyRefusalMessage("invalid_name")).toContain("letters, spaces, hyphens");
   });
 });
 
 const item = (index: number, travellerId = `traveller-${index}`): ApplyItem => ({
   givenNames: "SYNTHETIC",
   resultId: `result-${index}`,
+  reviewRevision: 1,
   surname: "TRAVELLER",
   travellerId,
 });
@@ -196,6 +280,8 @@ describe("Applying names in batches", () => {
     expect(applyRefusalMessage("would_clear_name")).toContain("clear a name");
     expect(applyRefusalMessage("traveller_already_named")).toContain("already named");
     expect(runFailureMessage("folder_bound_elsewhere")).toContain("another Job Card");
+    expect(runFailureMessage("listing_incomplete")).toContain("only in part");
+    expect(runFailureMessage("access_changed")).toContain("Start the scan again");
     expect(runFailureMessage("revoke_pending")).toBe(CONNECTION_MESSAGES.revoke_pending);
     expect(fileFailureMessage("too_large_for_drive_ocr")).toContain("10 MB");
   });

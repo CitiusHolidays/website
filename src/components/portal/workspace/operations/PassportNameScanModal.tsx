@@ -4,7 +4,7 @@ import { api } from "@convex/_generated/api";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { Loader2 } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import { Button } from "@/components/ui/application-button";
@@ -20,16 +20,22 @@ import {
   CONNECTION_MESSAGES,
   confirmableRefusals,
   confirmationMessage,
+  driveFileUrl,
   effectiveReviewRow,
   fileFailureMessage,
   mergeApplyResults,
+  passportLabel,
   planApplyBatches,
   runFailureMessage,
+  SCAN_STALL_MS,
   type ScanConnectionState,
   type ScanResultRow,
   type ScanReviewDraft,
+  type ScanReviewDraftPatch,
   sourceLabel,
+  updateDraft,
   warningMessage,
+  withConfirmation,
 } from "./passportNameScanPresentation";
 
 /**
@@ -134,28 +140,65 @@ function ScanProgress({ processed, total }: { processed: number; total: number }
   );
 }
 
+/** The row's generated label, linked to the file in Drive for staff the folder is shared with. */
+function FileCell({ label, row }: { label: string; row: ScanResultRow }) {
+  return (
+    <a
+      className="text-citius-blue underline hover:text-citius-blue/80"
+      href={driveFileUrl(row.driveFileId)}
+      rel="noopener noreferrer"
+      target="_blank"
+    >
+      {label}
+      <span className="sr-only"> (opens in Google Drive)</span>
+    </a>
+  );
+}
+
+function PreviouslyApplied({
+  row,
+  travellers,
+}: {
+  row: ScanResultRow;
+  travellers: ScanTraveller[];
+}) {
+  if (!row.previouslyAppliedTravellerId || row.reviewStatus === "applied") {
+    return null;
+  }
+  const traveller = travellers.find((entry) => entry.id === row.previouslyAppliedTravellerId);
+  return (
+    <p className="text-brand-muted">
+      Applied to {traveller?.fullName ?? "a traveller"} before this file was read again.
+    </p>
+  );
+}
+
 function ReviewRow({
   draft,
   onDismiss,
   onDraftChange,
   refusal,
   row,
+  total,
   travellers,
 }: {
   draft: ScanReviewDraft | undefined;
   onDismiss: (resultId: string) => void;
-  onDraftChange: (resultId: string, patch: ScanReviewDraft) => void;
+  onDraftChange: (row: ScanResultRow, patch: ScanReviewDraftPatch) => void;
   refusal: string | undefined;
   row: ScanResultRow;
+  total: number;
   travellers: ScanTraveller[];
 }) {
   const effective = effectiveReviewRow(row, draft);
-  const fileName = row.fileLabel;
+  const fileName = passportLabel(row, total);
   if (row.ocrStatus === "queued") {
     return (
       <tr className="border-brand-border border-t align-top">
         <td className="p-2" />
-        <td className="break-all p-2 text-brand-dark">{fileName}</td>
+        <td className="p-2 text-brand-dark">
+          <FileCell label={fileName} row={row} />
+        </td>
         <td className="p-2 text-brand-muted" colSpan={4}>
           Waiting to be read
         </td>
@@ -166,7 +209,9 @@ function ReviewRow({
     return (
       <tr className="border-brand-border border-t align-top">
         <td className="p-2" />
-        <td className="break-all p-2 text-brand-dark">{fileName}</td>
+        <td className="p-2 text-brand-dark">
+          <FileCell label={fileName} row={row} />
+        </td>
         <td className="p-2 text-red-600" colSpan={4}>
           {fileFailureMessage(row.failureCode)}
         </td>
@@ -176,7 +221,7 @@ function ReviewRow({
   const applied = row.reviewStatus === "applied";
   const dismissed = row.reviewStatus === "dismissed";
   const editable = effective.selectable;
-  const set = (patch: ScanReviewDraft) => onDraftChange(row.id, patch);
+  const set = (patch: ScanReviewDraftPatch) => onDraftChange(row, patch);
   return (
     <tr className="border-brand-border border-t align-top">
       <td className="p-2">
@@ -189,8 +234,8 @@ function ReviewRow({
           type="checkbox"
         />
       </td>
-      <td className="break-all p-2 text-brand-dark">
-        {fileName}
+      <td className="p-2 text-brand-dark">
+        <FileCell label={fileName} row={row} />
         {row.source ? (
           <div className="mt-1">
             <Badge
@@ -242,6 +287,7 @@ function ReviewRow({
       <td className="space-y-1 p-2 text-xs">
         {applied ? <Badge label="Applied" tone="green" /> : null}
         {dismissed ? <Badge label="Dismissed" tone="gray" /> : null}
+        <PreviouslyApplied row={row} travellers={travellers} />
         {editable && effective.incomplete ? (
           <p className="text-orange-700">Check this name before ticking it.</p>
         ) : null}
@@ -279,7 +325,7 @@ function ReviewTable({
 }: {
   drafts: Record<string, ScanReviewDraft | undefined>;
   onDismiss: (resultId: string) => void;
-  onDraftChange: (resultId: string, patch: ScanReviewDraft) => void;
+  onDraftChange: (row: ScanResultRow, patch: ScanReviewDraftPatch) => void;
   refusals: Record<string, string | undefined>;
   results: ScanResultRow[];
   travellers: ScanTraveller[];
@@ -319,6 +365,7 @@ function ReviewTable({
               onDraftChange={onDraftChange}
               refusal={refusals[row.id]}
               row={row}
+              total={results.length}
               travellers={travellers}
             />
           ))}
@@ -331,6 +378,7 @@ function ReviewTable({
 interface ScanRunSummary {
   cleanupPending: number;
   failureCode?: string;
+  heartbeatAt: number;
   id: string;
   moreThanCap: boolean;
   namedFiles: number;
@@ -485,6 +533,31 @@ function StalledScan({ onRestarted, run }: { onRestarted: () => void; run: ScanR
   );
 }
 
+/**
+ * Whether a running scan has gone without progress past the stall threshold. The query's own flag
+ * only changes when the run changes, so a timer re-checks at the threshold; the server re-checks
+ * before any restart.
+ */
+function useStalled(run: ScanRunSummary | undefined, running: boolean) {
+  const heartbeatAt = running ? run?.heartbeatAt : undefined;
+  const [checkedAt, setCheckedAt] = useState(() => Date.now());
+  useEffect(() => {
+    if (heartbeatAt === undefined) {
+      return;
+    }
+    const wait = heartbeatAt + SCAN_STALL_MS - Date.now();
+    if (wait < 0) {
+      return;
+    }
+    const timer = setTimeout(() => setCheckedAt(Date.now()), wait + 1000);
+    return () => clearTimeout(timer);
+  }, [heartbeatAt]);
+  if (heartbeatAt === undefined) {
+    return false;
+  }
+  return Boolean(run?.stalled) || checkedAt - heartbeatAt > SCAN_STALL_MS;
+}
+
 function ScanSummary({
   onRestarted,
   run,
@@ -493,10 +566,11 @@ function ScanSummary({
   run: ScanRunSummary | undefined;
 }) {
   const running = run?.status === "listing" || run?.status === "scanning";
+  const stalled = useStalled(run, running);
   return (
     <div aria-live="polite" className="space-y-2">
       {running ? <ScanProgress processed={run.processedFiles} total={run.totalFiles} /> : null}
-      {running && run.stalled ? <StalledScan onRestarted={onRestarted} run={run} /> : null}
+      {running && stalled ? <StalledScan onRestarted={onRestarted} run={run} /> : null}
       {run?.status === "completed" ? (
         <p className="text-brand-dark text-sm">
           Read {run.namedFiles} of {run.totalFiles} files.
@@ -614,8 +688,9 @@ function ScanReview({
 
   const results: ScanResultRow[] = scan.results;
   const items = applyItems(results, drafts);
-  const handleDraftChange = (resultId: string, patch: ScanReviewDraft) =>
-    setDrafts((current) => ({ ...current, [resultId]: { ...current[resultId], ...patch } }));
+  // Edits are kept against the revision staff saw; a re-read row starts its review again.
+  const handleDraftChange = (row: ScanResultRow, patch: ScanReviewDraftPatch) =>
+    setDrafts((current) => ({ ...current, [row.id]: updateDraft(row, current[row.id], patch) }));
   const handleDismiss = async (resultId: string) => {
     try {
       await dismissResult({ resultId });
@@ -648,8 +723,12 @@ function ScanReview({
     }
     const patches = new Map(confirmable.map((entry) => [entry.resultId, entry.patch]));
     const confirmed = { ...drafts };
-    for (const [resultId, patch] of patches) {
-      confirmed[resultId] = { ...drafts[resultId], ...patch };
+    // A confirmation covers the values staff are confirming now, at this revision, and no others.
+    for (const row of results) {
+      const patch = patches.get(row.id);
+      if (patch) {
+        confirmed[row.id] = withConfirmation(row, drafts[row.id], patch);
+      }
     }
     await confirm({
       confirmLabel: "Apply anyway",

@@ -22,9 +22,9 @@ import { decryptRefreshToken, encryptRefreshToken } from "./lib/googleDriveToken
 
 /**
  * Connecting and disconnecting the CRM Google account (ADR 0021). Exact Admins only. The
- * refresh token is encrypted with ENCRYPTION_KEY before it is stored and is never returned. A
- * grant is deleted only after Google confirms its revoke; until then it waits, encrypted, for a
- * retry by an Admin or the Google Drive maintenance job.
+ * refresh token is encrypted with ENCRYPTION_KEY before it is stored and is never returned. Every
+ * grant the CRM will not keep goes through one revoke queue (see `googleDriveConnection`) and is
+ * deleted only after Google confirms the revoke.
  */
 
 const NOT_CONFIGURED = "Google Drive is not set up for this CRM yet.";
@@ -51,29 +51,37 @@ export type DriveTokenFailure =
   | "not_connected"
   | "unexpected_error";
 
-type ConnectionSecret = {
-  connectionId: Id<"googleDriveConnections">;
+export interface DriveToken {
+  /** The account the token acts as; temporary Docs are recorded against it. */
+  accountEmail: string;
+  generation: number;
+  ok: true;
+  token: string;
+}
+
+interface ConnectionSecret {
+  accountEmail: string;
   encryptedRefreshToken: string;
-  revision: number;
-  status: "connected" | "needs_reconnect" | "revoke_pending";
-} | null;
+  generation: number;
+  status: "connected" | "needs_reconnect";
+}
 
 /**
  * A fresh access token for the connected CRM account. A refresh Google refuses marks exactly the
- * connection revision that was read for reconnecting, never a newer one.
+ * connection generation that was read for reconnecting, never a newer one.
  */
 export async function driveAccessToken(
   ctx: ActionCtx
-): Promise<{ ok: true; token: string } | { failure: DriveTokenFailure; ok: false }> {
+): Promise<DriveToken | { failure: DriveTokenFailure; ok: false }> {
   const client = oauthClient();
   if (!client) {
     return { failure: "not_configured", ok: false };
   }
-  const secret: ConnectionSecret = await ctx.runQuery(
+  const secret: ConnectionSecret | null = await ctx.runQuery(
     internal.crm.googleDriveConnection.getConnectionSecret,
     {}
   );
-  if (!secret || secret.status === "revoke_pending") {
+  if (!secret) {
     return { failure: "not_connected", ok: false };
   }
   if (secret.status === "needs_reconnect") {
@@ -85,15 +93,14 @@ export async function driveAccessToken(
       clientSecret: client.clientSecret,
       refreshToken: decryptRefreshToken(secret.encryptedRefreshToken),
     });
-    return { ok: true, token };
+    return { accountEmail: secret.accountEmail, generation: secret.generation, ok: true, token };
   } catch (error) {
     if (error instanceof EncryptionConfigurationError) {
       return { failure: "not_configured", ok: false };
     }
     if (error instanceof GoogleDriveError && error.code === "invalid_grant") {
       await ctx.runMutation(internal.crm.googleDriveConnection.markNeedsReconnect, {
-        connectionId: secret.connectionId,
-        revision: secret.revision,
+        generation: secret.generation,
       });
       return { failure: "needs_reconnect", ok: false };
     }
@@ -104,75 +111,67 @@ export async function driveAccessToken(
   }
 }
 
-async function revokeEncrypted(encryptedRefreshToken: string) {
+interface QueuedGrant {
+  encryptedRefreshToken: string;
+  revocationId: Id<"googleDriveRevocations">;
+}
+
+/** One revoke attempt for one queued grant, recorded whatever Google says. */
+async function attemptRevocation(ctx: ActionCtx, grant: QueuedGrant) {
+  let revoked = false;
   try {
-    return await revokeToken(fetch, decryptRefreshToken(encryptedRefreshToken));
+    revoked = await revokeToken(fetch, decryptRefreshToken(grant.encryptedRefreshToken));
   } catch {
-    return false;
+    revoked = false;
   }
+  await ctx.runMutation(internal.crm.googleDriveConnection.settleRevocation, {
+    revocationId: grant.revocationId,
+    revoked,
+  });
+  return revoked;
 }
 
 /**
- * One pass over grants waiting for a revoke: a pending disconnect and up to a batch of earlier
- * grants. `includeNotDue` (an Admin's Retry) ignores the backoff and the automatic attempt limit.
+ * One pass over the revoke queue. The automatic job takes eligible rows only; an Admin's Retry
+ * (`adminRetry`) takes any, so a grant revoked by hand at Google clears (Google answers 400).
  */
-export async function revokePendingGrants(ctx: ActionCtx, includeNotDue: boolean) {
-  const pending: {
-    disconnect: {
-      connectionId: Id<"googleDriveConnections">;
-      encryptedRefreshToken: string;
-      revision: number;
-    } | null;
-    queued: Array<{ encryptedRefreshToken: string; id: Id<"googleDriveRevocations"> }>;
-  } = await ctx.runQuery(internal.crm.googleDriveConnection.pendingRevocations, {
-    includeNotDue,
-    now: Date.now(),
-  });
-  // Each grant is independent: revoke and settle them together (the batch is small and bounded).
-  const settleDisconnect = async () => {
-    if (!pending.disconnect) {
-      return [];
-    }
-    const { encryptedRefreshToken, ...target } = pending.disconnect;
-    const done = await revokeEncrypted(encryptedRefreshToken);
-    await ctx.runMutation(internal.crm.googleDriveConnection.settleDisconnect, {
-      ...target,
-      revoked: done,
-    });
-    return [done];
-  };
-  const settleQueued = pending.queued.map(async (row) => {
-    const done = await revokeEncrypted(row.encryptedRefreshToken);
-    await ctx.runMutation(internal.crm.googleDriveConnection.settleQueuedRevocation, {
-      revocationId: row.id,
-      revoked: done,
-    });
-    return done;
-  });
-  const [disconnected, queued] = await Promise.all([settleDisconnect(), Promise.all(settleQueued)]);
-  const outcomes = [...disconnected, ...queued];
+export async function revokePendingGrants(ctx: ActionCtx, adminRetry: boolean) {
+  const pending: QueuedGrant[] = await ctx.runQuery(
+    internal.crm.googleDriveConnection.pendingRevocations,
+    { adminRetry, now: Date.now() }
+  );
+  // Each grant is independent and the batch is small and bounded.
+  const outcomes = await Promise.all(pending.map((grant) => attemptRevocation(ctx, grant)));
   return { attempted: outcomes.length, revoked: outcomes.filter(Boolean).length };
 }
+
+const SIGN_IN_REFUSALS = {
+  connected: "Google Drive is already connected. Disconnect it before connecting an account.",
+  revoke_pending:
+    "Still finishing the disconnect from Google. Retry removing access, or revoke the CRM's access at myaccount.google.com/permissions, then connect again.",
+  sign_in_in_progress: "A Google sign-in is still finishing. Try again in a few minutes.",
+} as const;
+
+type SignInStart =
+  | { ok: true }
+  | { ok: false; reason: "connected" | "revoke_pending" | "sign_in_in_progress" };
 
 export const startConnection = action({
   args: {},
   handler: async (ctx): Promise<{ authorizationUrl: string }> => {
-    const staffId: Id<"staffUsers"> | null = await ctx.runQuery(
-      internal.crm.googleDriveConnection.requireConnectionAdmin,
-      {}
-    );
-    if (!staffId) {
-      throw new ConvexError("FORBIDDEN");
-    }
+    const staffId = await requireAdmin(ctx);
     const client = oauthClient();
     if (!client) {
       throw new ConvexError(NOT_CONFIGURED);
     }
     const state = newOAuthStateToken();
-    await ctx.runMutation(internal.crm.googleDriveConnection.recordOAuthState, {
-      staffId,
-      stateDigest: await oauthStateDigest(state),
-    });
+    const started: SignInStart = await ctx.runMutation(
+      internal.crm.googleDriveConnection.beginSignIn,
+      { staffId, stateDigest: await oauthStateDigest(state) }
+    );
+    if (!started.ok) {
+      throw new ConvexError(SIGN_IN_REFUSALS[started.reason]);
+    }
     return { authorizationUrl: buildAuthorizationUrl({ ...client, state }) };
   },
   returns: v.object({ authorizationUrl: v.string() }),
@@ -189,17 +188,16 @@ type CallbackOutcome =
   | "superseded";
 
 type StateCheck =
-  | {
-      expectedConnectionId?: Id<"googleDriveConnections">;
-      expectedRevision?: number;
-      ok: true;
-      staffId: Id<"staffUsers">;
-    }
-  | { ok: false; reason: "admin_changed" | "expired_state" | "unknown_state" };
+  | { ok: true; signInId: Id<"googleDriveOAuthStates"> }
+  | { ok: false; reason: "admin_changed" | "denied" | "expired_state" | "unknown_state" };
 
-type SaveOutcome =
+type SettleOutcome =
   | { saved: true }
-  | { reason: "admin_changed" | "superseded"; revokeFreshGrant: boolean; saved: false };
+  | {
+      outcome: "account_unknown" | "admin_changed" | "missing_scopes" | "superseded";
+      revocationId: Id<"googleDriveRevocations">;
+      saved: false;
+    };
 
 const callbackOutcomeValidator = v.union(
   v.literal("connected"),
@@ -212,26 +210,34 @@ const callbackOutcomeValidator = v.union(
   v.literal("superseded")
 );
 
-/** Revokes a grant the CRM will not keep; if Google does not confirm, queues it for retrying. */
-async function discardFreshGrant(
-  ctx: ActionCtx,
-  grant: { accountEmail: string; refreshToken: string }
-) {
-  if (await revokeToken(fetch, grant.refreshToken)) {
-    return;
+const REFUSED_OUTCOME = {
+  account_unknown: "google_error",
+  admin_changed: "forbidden",
+  missing_scopes: "missing_scopes",
+  superseded: "superseded",
+} as const;
+
+function stateRefusalOutcome(reason: Extract<StateCheck, { ok: false }>["reason"]) {
+  if (reason === "expired_state") {
+    return "expired" as const;
   }
-  await ctx.runMutation(internal.crm.googleDriveConnection.queueRevocation, {
-    accountEmail: grant.accountEmail,
-    encryptedRefreshToken: encryptRefreshToken(grant.refreshToken),
-    reason: "refused_grant",
-  });
+  return reason === "denied" ? ("denied" as const) : ("forbidden" as const);
+}
+
+/** Google's account email for a fresh grant, or undefined when the lookup fails. */
+async function accountEmailOf(accessToken: string) {
+  try {
+    return await getAccountEmail(fetch, accessToken);
+  } catch {
+    // Without an account the grant is refused, and the caller queues it for revoking.
+  }
 }
 
 /**
- * Runs from the OAuth callback route. The state is consumed first, so a replayed or expired
- * callback never reaches Google. The grant is stored only if the starting Admin is still an
- * active exact Admin and the connection has not changed since the sign-in started; otherwise the
- * fresh grant is revoked. Returns a content-free outcome for the redirect.
+ * Runs from the OAuth callback route. The state is consumed first, so a replayed, expired or
+ * superseded callback never reaches Google. Once Google issues a grant, the grant is either
+ * stored or refused, and every refused grant goes through the durable revoke queue. Returns a
+ * content-free outcome for the redirect.
  */
 export const completeConnection = internalAction({
   args: {
@@ -240,57 +246,66 @@ export const completeConnection = internalAction({
     state: v.string(),
   },
   handler: async (ctx, args): Promise<CallbackOutcome> => {
-    const check: StateCheck = await ctx.runMutation(
-      internal.crm.googleDriveConnection.consumeOAuthState,
-      {
-        stateDigest: await oauthStateDigest(args.state),
-      }
-    );
-    if (!check.ok) {
-      return check.reason === "expired_state" ? "expired" : "forbidden";
-    }
-    if (args.googleError || !args.code) {
-      return "denied";
-    }
     const client = oauthClient();
     if (!client) {
       return "not_configured";
     }
-    try {
-      const grant = await exchangeAuthorizationCode(fetch, { ...client, code: args.code });
-      if (missingGrantedScopes(grant.scopes).length > 0) {
-        await revokeToken(fetch, grant.refreshToken);
-        return "missing_scopes";
+    const check: StateCheck = await ctx.runMutation(
+      internal.crm.googleDriveConnection.consumeOAuthState,
+      {
+        hasCode: Boolean(args.code && !args.googleError),
+        stateDigest: await oauthStateDigest(args.state),
       }
-      const accountEmail = await getAccountEmail(fetch, grant.accessToken);
-      const saved: SaveOutcome = await ctx.runMutation(
-        internal.crm.googleDriveConnection.saveConnection,
-        {
-          accountEmail,
-          encryptedRefreshToken: encryptRefreshToken(grant.refreshToken),
-          expectedConnectionId: check.expectedConnectionId,
-          expectedRevision: check.expectedRevision,
-          scopes: grant.scopes,
-          staffId: check.staffId,
-        }
-      );
-      if (saved.saved) {
-        return "connected";
-      }
-      if (saved.revokeFreshGrant) {
-        await discardFreshGrant(ctx, { accountEmail, refreshToken: grant.refreshToken });
-      }
-      return saved.reason === "admin_changed" ? "forbidden" : "superseded";
-    } catch (error) {
-      if (error instanceof EncryptionConfigurationError) {
-        return "not_configured";
-      }
-      if (error instanceof GoogleDriveError) {
-        console.error(`Google Drive connection failed: ${error.code}`);
-        return "google_error";
-      }
-      throw error;
+    );
+    if (!check.ok) {
+      return stateRefusalOutcome(check.reason);
     }
+    const release = () =>
+      ctx.runMutation(internal.crm.googleDriveConnection.releaseSignIn, {
+        signInId: check.signInId,
+      });
+    let grant: { accessToken: string; refreshToken: string; scopes: string[] };
+    try {
+      grant = await exchangeAuthorizationCode(fetch, { ...client, code: args.code ?? "" });
+    } catch (error) {
+      await release();
+      console.error(
+        `Google Drive connection failed: ${error instanceof GoogleDriveError ? error.code : "unexpected"}`
+      );
+      return "google_error";
+    }
+    let encryptedRefreshToken: string;
+    try {
+      encryptedRefreshToken = encryptRefreshToken(grant.refreshToken);
+    } catch {
+      // Without the key the grant cannot be queued, so revoke it directly, best effort.
+      await revokeToken(fetch, grant.refreshToken);
+      await release();
+      return "not_configured";
+    }
+    const missingScopes = missingGrantedScopes(grant.scopes).length > 0;
+    const accountEmail = missingScopes ? undefined : await accountEmailOf(grant.accessToken);
+    let refusal: "account_unknown" | "missing_scopes" | undefined;
+    if (missingScopes) {
+      refusal = "missing_scopes";
+    } else if (!accountEmail) {
+      refusal = "account_unknown";
+    }
+    const settled: SettleOutcome = await ctx.runMutation(
+      internal.crm.googleDriveConnection.settleSignIn,
+      {
+        accountEmail,
+        encryptedRefreshToken,
+        refusal,
+        scopes: grant.scopes,
+        signInId: check.signInId,
+      }
+    );
+    if (settled.saved) {
+      return "connected";
+    }
+    await attemptRevocation(ctx, { encryptedRefreshToken, revocationId: settled.revocationId });
+    return REFUSED_OUTCOME[settled.outcome];
   },
   returns: callbackOutcomeValidator,
 });
@@ -303,31 +318,22 @@ async function requireAdmin(ctx: ActionCtx) {
   if (!staffId) {
     throw new ConvexError("FORBIDDEN");
   }
+  return staffId;
 }
 
 /**
- * Disconnects the CRM account. Scans stop at once (`revoke_pending`); the stored grant is deleted
- * only when Google confirms the revoke. Calling it again retries a pending revoke.
+ * Disconnects the CRM account. Scans stop at once and the account is forgotten; its grant waits
+ * in the revoke queue until Google confirms the revoke, and connecting waits for that.
  */
 export const disconnect = action({
   args: {},
   handler: async (ctx): Promise<{ revoked: boolean }> => {
     await requireAdmin(ctx);
-    const pending: {
-      connectionId: Id<"googleDriveConnections">;
-      encryptedRefreshToken: string;
-      revision: number;
-    } | null = await ctx.runMutation(internal.crm.googleDriveConnection.beginDisconnect, {});
-    if (!pending) {
-      return { revoked: true };
-    }
-    const revoked = await revokeEncrypted(pending.encryptedRefreshToken);
-    await ctx.runMutation(internal.crm.googleDriveConnection.settleDisconnect, {
-      connectionId: pending.connectionId,
-      revision: pending.revision,
-      revoked,
-    });
-    return { revoked };
+    const queued: QueuedGrant | null = await ctx.runMutation(
+      internal.crm.googleDriveConnection.beginDisconnect,
+      {}
+    );
+    return { revoked: queued ? await attemptRevocation(ctx, queued) : true };
   },
   returns: v.object({ revoked: v.boolean() }),
 });
