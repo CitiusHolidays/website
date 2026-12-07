@@ -30,6 +30,7 @@ export const operationalControlKeyValidator = v.union(
   v.literal("jobs.purge_inactive_customer_accounts"),
   v.literal("jobs.purge_office_check_ins"),
   v.literal("jobs.purge_old_feedback"),
+  v.literal("jobs.purge_passport_name_scans"),
   v.literal("jobs.purge_passport_scans"),
   v.literal("jobs.purge_unconverted_enquiries"),
   v.literal("jobs.reconcile_crm_metrics"),
@@ -72,6 +73,7 @@ export type OperationalControlKey =
   | "jobs.purge_inactive_customer_accounts"
   | "jobs.purge_office_check_ins"
   | "jobs.purge_old_feedback"
+  | "jobs.purge_passport_name_scans"
   | "jobs.purge_passport_scans"
   | "jobs.purge_unconverted_enquiries"
   | "jobs.reconcile_crm_metrics"
@@ -107,6 +109,7 @@ export const LEGACY_OPERATIONAL_CONTROL_REPLACEMENTS = {
     "jobs.purge_customer_app_sign_in_links",
     "jobs.purge_field_passport_audit",
     "jobs.purge_office_check_ins",
+    "jobs.purge_passport_name_scans",
     "jobs.reconcile_crm_metrics",
     "jobs.reconcile_list_search",
     "jobs.reconcile_proposal_links",
@@ -399,6 +402,17 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     enforcement: "Scheduled-job action gateway",
     key: "jobs.purge_field_passport_audit",
     label: "Field passport audit retention",
+    standardEnabled: true,
+  },
+  {
+    availability: "available",
+    category: "Infrastructure",
+    dependencies: [],
+    description:
+      "Delete Passport Name Scans (names read from a Google Drive folder, held for review) 30 days after each scan last started.",
+    enforcement: "Scheduled-job action gateway",
+    key: "jobs.purge_passport_name_scans",
+    label: "Passport Name Scan retention",
     standardEnabled: true,
   },
   {

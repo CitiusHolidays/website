@@ -132,6 +132,10 @@ _Avoid_: Guests travelling with, Client contact, a minor or a traveller on anoth
 A separate, auditable fact that a parent or guardian consented for a Minor. Today Operations record it as the "Parental consent received" mark on the Minor's Traveller row; a future guardian tick at trip-invite acceptance will be a distinct source. It exists only while the Traveller is a Minor.
 _Avoid_: Inferring consent from a Guardian link, a matching email or Promotional email permission
 
+**Passport Name Scan**:
+A staff-started read of one Job Card's Google Drive folder of passport scans that extracts each Traveller's surname and given names only, through the CRM's own connected Google account and Drive's built-in OCR. It suggests a matching Traveller but never changes one: a person confirms each name before it is applied. It stores names, never passport numbers, dates or OCR text, and is deleted 30 days after it last ran (ADR 0021).
+_Avoid_: Passport upload, passport scan storage, OCR of passport numbers or dates, auto-applying names, creating Travellers from a scan
+
 **Customer Document Intake**:
 The time-limited, customer-facing workflow through which one Traveller submits requested sensitive travel documents to the Citius CRM without receiving staff portal access.
 _Avoid_: Commercial Files upload, open public upload, granting a customer CRM credentials

@@ -918,6 +918,62 @@ export const create = mutation({
   returns: travellerIdResultValidator,
 });
 
+/**
+ * The write every traveller edit shares: rebuild the list search text from the edited row, patch
+ * it, and queue the search and metric refreshes. Callers check authority first.
+ */
+async function writeTravellerEdit(
+  ctx: MutationCtx,
+  traveller: Doc<"travellers">,
+  patch: RuntimeObject,
+  searchContext: { jobCode: string | undefined; travelBatchReference: string | undefined }
+) {
+  patch.listSearchText = buildTravellerListSearchText({ ...traveller, ...patch }, searchContext);
+  await patchWithE2eOwnership(ctx, "travellers", traveller._id, patch);
+  await markListSearchDirty(ctx, "travellers", String(traveller._id));
+  await scheduleCrmMetricSync(ctx, "travellers", String(traveller._id));
+}
+
+export const TRAVELLER_NAME_MAX_LENGTH = 120;
+
+/**
+ * Sets a traveller's given name, surname and full name through the same write as a traveller
+ * edit. Used by the Passport Name Scan after a staff member confirms a name; the caller has
+ * already checked traveller and passport authority on this traveller's Job Card.
+ */
+export async function applyTravellerNames(
+  ctx: MutationCtx,
+  access: PortalAccess,
+  traveller: Doc<"travellers">,
+  job: Doc<"jobCards">,
+  names: { fullName: string; givenName: string; surname: string }
+) {
+  const fullName = names.fullName.trim();
+  if (!fullName) {
+    throw new ConvexError("Traveller name is required");
+  }
+  if (fullName.length > TRAVELLER_NAME_MAX_LENGTH) {
+    throw new ConvexError("Traveller name is too long");
+  }
+  await writeTravellerEdit(
+    ctx,
+    traveller,
+    {
+      fullName,
+      givenName: names.givenName.trim(),
+      surname: names.surname.trim(),
+      updatedAt: Date.now(),
+    },
+    { jobCode: job.jobCode, travelBatchReference: traveller.travelBatchReference }
+  );
+  await createActivity(ctx, access, {
+    action: "updated",
+    entityId: traveller._id,
+    entityType: "traveller",
+    message: `${fullName} name confirmed from passport scan`,
+  });
+}
+
 export const update = mutation({
   args: {
     ...guestContactArgs,
@@ -1003,17 +1059,10 @@ export const update = mutation({
       : null;
     patch.travelBatchCode = nextTravelBatch?.batchCode ?? "";
     patch.travelBatchReference = nextTravelBatch?.batchReference ?? "";
-    patch.listSearchText = buildTravellerListSearchText(
-      { ...traveller, ...patch },
-      {
-        jobCode: job.jobCode,
-        travelBatchReference: nextTravelBatch?.batchReference,
-      }
-    );
-
-    await patchWithE2eOwnership(ctx, "travellers", travellerId, patch);
-    await markListSearchDirty(ctx, "travellers", String(travellerId));
-    await scheduleCrmMetricSync(ctx, "travellers", String(travellerId));
+    await writeTravellerEdit(ctx, traveller, patch, {
+      jobCode: job.jobCode,
+      travelBatchReference: nextTravelBatch?.batchReference,
+    });
 
     await syncTravellerVisaRecord(ctx, args, access, travellerId, patch, now);
 

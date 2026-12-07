@@ -8,6 +8,7 @@ import { PortalTabs } from "@/components/portal/PortalTabs";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import { QueryRowActions } from "@/components/portal/QueryRowActions";
 import { SelectableDataTable } from "@/components/portal/SelectableDataTable";
+import { GoogleDriveConnectionPanel } from "@/components/portal/settings/GoogleDriveConnectionPanel";
 import { OperationalControlsPanel } from "@/components/portal/settings/OperationalControlsPanel";
 import { isExactAdmin } from "@/components/portal/settings/operationalControlViewModel";
 import type { PortalGridColumn } from "@/lib/portal/portalDataGrid";
@@ -40,14 +41,21 @@ const LazyStaffWorkbookImportPanel = dynamic(
 
 const STAFF_TAB = "staff";
 const LIVE_CONTROLS_TAB = "live-controls";
+const INTEGRATIONS_TAB = "integrations";
 
-function settingsTabs(canUseLiveControls: boolean, staffCount: number | undefined) {
+function settingsTabs(isAdmin: boolean, staffCount: number | undefined) {
   const tabs = [
     { count: staffCount, id: STAFF_TAB, label: "Staff" },
     { id: "dropdowns", label: "Dropdown values" },
     { id: "workbook", label: "Leave workbook" },
   ];
-  return canUseLiveControls ? [...tabs, { id: LIVE_CONTROLS_TAB, label: "Live controls" }] : tabs;
+  return isAdmin
+    ? [
+        ...tabs,
+        { id: LIVE_CONTROLS_TAB, label: "Live controls" },
+        { id: INTEGRATIONS_TAB, label: "Integrations" },
+      ]
+    : tabs;
 }
 
 function onboardingBadge(row: StaffRow): StaffBadge {
@@ -388,7 +396,8 @@ export function SettingsView({
   // renders its loading state from that, so keep it and leave the tab count off until then.
   const loadedStaff: StaffRow[] | undefined = Array.isArray(staff) ? staff : undefined;
   const tabs = settingsTabs(canUseLiveControls, loadedStaff?.length);
-  // An unknown tab, or Live controls for anyone but an exact Admin, falls back to Staff.
+  // An unknown tab, or Live controls or Integrations for anyone but an exact Admin, falls back to
+  // Staff.
   const tab = resolveTabId(
     tabs.map((item) => item.id),
     searchParams.get("tab"),
@@ -412,6 +421,7 @@ export function SettingsView({
       ) : null}
       {tab === "workbook" ? <WorkbookTab /> : null}
       {tab === LIVE_CONTROLS_TAB && canUseLiveControls ? <OperationalControlsPanel /> : null}
+      {tab === INTEGRATIONS_TAB && canUseLiveControls ? <GoogleDriveConnectionPanel /> : null}
     </PortalTabs>
   );
 }

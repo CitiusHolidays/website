@@ -52,6 +52,7 @@ const recipeIdValidator = v.union(
   v.literal("scheduled_job:purge_inactive_customer_accounts"),
   v.literal("scheduled_job:purge_office_check_ins"),
   v.literal("scheduled_job:purge_old_feedback"),
+  v.literal("scheduled_job:purge_passport_name_scans"),
   v.literal("scheduled_job:purge_passport_scans"),
   v.literal("scheduled_job:purge_unconverted_enquiries"),
   v.literal("scheduled_job:reconcile_crm_metrics"),

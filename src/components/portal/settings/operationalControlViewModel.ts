@@ -28,6 +28,7 @@ export const OPERATIONAL_CONTROL_KEYS = [
   "jobs.purge_inactive_customer_accounts",
   "jobs.purge_office_check_ins",
   "jobs.purge_old_feedback",
+  "jobs.purge_passport_name_scans",
   "jobs.purge_passport_scans",
   "jobs.purge_unconverted_enquiries",
   "jobs.reconcile_crm_metrics",

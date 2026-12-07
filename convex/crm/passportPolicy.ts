@@ -34,6 +34,25 @@ export function canReadPassportInStaffWorkspace(
 }
 
 /**
+ * The Passport Name Scan reads passports from Google Drive for one Job Card, so it needs the
+ * same authority as uploading a passport there: office access to the Job Card and passport write
+ * authority (`manage:visa`) from an office role. The Tour Manager role and an external tour
+ * manager's login are refused whatever else they hold.
+ */
+export function canScanPassportNamesInStaffWorkspace(
+  access: Pick<PortalAccess, "externalTourManager" | "roles">,
+  grant: JobCardRecordGrant | null
+) {
+  if (access.externalTourManager === true) {
+    return false;
+  }
+  return (
+    grant === "office" &&
+    holdsPermissionOutsideTourManagerRole(access.roles, PERMISSIONS.MANAGE_VISA)
+  );
+}
+
+/**
  * The field passport audit log (who opened which passport in the app) is read only by the
  * Operations Head and Admin (director decision, 7 Nov 2026), with office access to the Job Card.
  * A Director, an Operations executive or any other passport reader is refused.

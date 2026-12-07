@@ -43,6 +43,7 @@ describe("Production Test Lab recipe orchestration", () => {
       "scheduled_job:purge_inactive_customer_accounts",
       "scheduled_job:purge_office_check_ins",
       "scheduled_job:purge_old_feedback",
+      "scheduled_job:purge_passport_name_scans",
       "scheduled_job:purge_passport_scans",
       "scheduled_job:purge_unconverted_enquiries",
       "scheduled_job:reconcile_crm_metrics",

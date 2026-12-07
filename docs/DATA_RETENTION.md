@@ -16,6 +16,7 @@ anonymised until an Admin has reviewed that job's dry-run report and switched it
 | Traveller feedback | 3 years | `purge_old_feedback`, `jobs.purge_old_feedback` | Deletes the response and its photos in storage |
 | Field passport views (`fieldPassportAccessAudit`) | 1 year after the trip | `purge_field_passport_audit`, `jobs.purge_field_passport_audit` | Deletes the audit row (this job already existed and stays on) |
 | Customer app sign-in requests (`customerAppSignInLinks`) | 1 day | `purge_customer_app_sign_in_links`, `jobs.purge_customer_app_sign_in_links` | Deletes the request (address, device and link digests) and the link's Better Auth verification row, which holds the address; on by default |
+| Passport Name Scans (`passportNameScanRuns`, `passportNameScanResults`) | 30 days after the scan last started | `purge_passport_name_scans`, `jobs.purge_passport_name_scans` | Deletes the scan's result rows (file name, Drive file id, the name read, warnings) and then the run; on by default (ADR 0021) |
 
 Only the Operations Head and Admin read the field passport view log
 (`crm/fieldPassports:listFieldPassportAccess`), shown on the Job Card as the **Passport views**
@@ -90,6 +91,16 @@ panel.
   so an extended trip keeps its rows longer. A trip that has lost its dates keeps its rows and is
   looked at again after 30 days. A row whose Job Card is gone keeps the close it recorded.
 
+- **Passport Name Scans.** A scan keeps only what staff need to review it: the Drive file name and
+  id, the surname and given names read, where they came from, warning codes and the review state.
+  Passport numbers, dates, nationality and the OCR text are never stored (ADR 0021). Names staff
+  apply live on in the traveller row under that row's own rule. Scanning the same folder again
+  reuses the scan and restarts its 30 days, counted as exact time from the start, not office
+  dates. This job is on by default, like the sign-in request
+  job, because the data exists only for one review; pausing it keeps scans until it is switched
+  back on. A scan with more than 500 rows keeps its run row until a later page deletes the rest
+  (`rows_deleted_run_kept`).
+
 ## Running the dry-run reports
 
 Every rule has an internal dry-run query, `<module>:dryRun`, with
@@ -120,6 +131,7 @@ pages (default 50, at most 200). If `isDone` is false, run it again with the ret
 | `purge_old_feedback` | `crm/retention/feedback:dryRun` | 50 | `deleted_traveller_feedback` |
 | `purge_field_passport_audit` | `crm/fieldPassportAuditRetention:dryRun` | 100 | `deleted`, `kept_trip_recent`, `kept_undated` |
 | `purge_customer_app_sign_in_links` | `crm/customerAppSignInRetention:dryRun` | 200 | `deleted` |
+| `purge_passport_name_scans` | `crm/passportNameScanRetention:dryRun` | 4 runs (up to 500 rows each) | `deleted`, `rows_deleted_run_kept` |
 
 Name the exact deployment before running anything against it. A dry run on Development or a
 Preview is not evidence for Production; Production needs its own explicit approval and its own

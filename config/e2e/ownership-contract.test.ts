@@ -16,6 +16,9 @@ const REVIEWED_NON_E2E_INSERT_OWNERS = [
   // Granting app access inserts a staff login, like staff.ts; browser E2E runs never grant it.
   "convex/crm/externalTourManagerProfiles.ts",
   "convex/crm/flightImports.ts",
+  // The Google Drive connection and Passport Name Scan write only after an Admin connects a real
+  // Google account (ADR 0021); browser E2E deployments have none, so they refuse before inserting.
+  "convex/crm/googleDriveConnection.ts",
   "convex/crm/inboundQueryIntents.ts",
   "convex/crm/invoiceCommands.ts",
   "convex/crm/jobCardChecklistCommands.ts",
@@ -33,6 +36,7 @@ const REVIEWED_NON_E2E_INSERT_OWNERS = [
   "convex/crm/notificationUnreadProjection.ts",
   "convex/crm/officeCheckInAdmin.ts",
   "convex/crm/ops.ts",
+  "convex/crm/passportNameScans.ts",
   "convex/crm/pnrCommands.ts",
   "convex/crm/productionTestLab.ts",
   "convex/crm/proposalAttachments.ts",

@@ -430,6 +430,8 @@ export interface PortalJobCardOption {
 }
 
 export interface PassportDocumentsViewProps {
+  /** Office manage:visa holders read passport names from a Drive folder (ADR 0021). */
+  canScanPassportNames?: boolean;
   /** False for Tour Manager-only users: scans open in the tour manager app during the trip instead. */
   canViewPassportScans: boolean;
   deleteItem: PortalDeleteHandler;

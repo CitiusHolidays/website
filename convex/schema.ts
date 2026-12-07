@@ -4,6 +4,7 @@ import { fieldPassportVariantValidator } from "./crm/fieldPassportOpenPolicy";
 import { leaveTypeValidator } from "./crm/leavePolicy";
 import { staffRoleValidator } from "./crm/lib/rolePolicy";
 import { officeCheckInTables } from "./crm/officeCheckInValidators";
+import { passportNameScanTables } from "./crm/passportNameScanValidators";
 import {
   contractingStatusValidator,
   inboundSourceValidator,
@@ -131,6 +132,7 @@ const productionTestRecipeIdValidator = v.union(
   v.literal("scheduled_job:purge_inactive_customer_accounts"),
   v.literal("scheduled_job:purge_office_check_ins"),
   v.literal("scheduled_job:purge_old_feedback"),
+  v.literal("scheduled_job:purge_passport_name_scans"),
   v.literal("scheduled_job:purge_passport_scans"),
   v.literal("scheduled_job:purge_unconverted_enquiries"),
   v.literal("scheduled_job:reconcile_crm_metrics"),
@@ -1335,6 +1337,15 @@ export default defineSchema({
     .index("by_flightGroupId", ["flightGroupId"])
     .index("by_jobCardId_importKey", ["jobCardId", "importKey"]),
 
+  // Passport Name Scan (ADR 0021): the CRM's one Google account, and pending OAuth states.
+  googleDriveConnections: defineTable(passportNameScanTables.googleDriveConnections).index(
+    "by_key",
+    ["key"]
+  ),
+  googleDriveOAuthStates: defineTable(passportNameScanTables.googleDriveOAuthStates)
+    .index("by_stateDigest", ["stateDigest"])
+    .index("by_expiresAt", ["expiresAt"]),
+
   hotels: defineTable({
     checkInDate: v.optional(v.string()),
     checkOutDate: v.optional(v.string()),
@@ -2155,6 +2166,17 @@ export default defineSchema({
     .index("by_travellerId", ["travellerId"])
     .index("by_passportNumberHash", ["passportNumberHash"])
     .index("by_storageId", ["storageId"]),
+
+  // Passport Name Scan (ADR 0021): names read from a Drive folder, held for staff review and
+  // purged 30 days after the scan last started. Names only; no other passport data.
+  passportNameScanResults: defineTable(passportNameScanTables.passportNameScanResults)
+    .index("by_runId_and_driveFileId", ["runId", "driveFileId"])
+    .index("by_runId_and_ocrStatus", ["runId", "ocrStatus"]),
+  passportNameScanRuns: defineTable(passportNameScanTables.passportNameScanRuns)
+    .index("by_jobCardId_and_folderId", ["jobCardId", "folderId"])
+    .index("by_jobCardId_and_status", ["jobCardId", "status"])
+    .index("by_jobCardId_and_startedAt", ["jobCardId", "startedAt"])
+    .index("by_startedAt", ["startedAt"]),
 
   paymentTerms: defineTable({
     createdAt: v.number(),
