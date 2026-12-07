@@ -28,14 +28,17 @@ state belongs to that Admin, the callback checks the Admin is still an active ex
 connection is recorded as theirs. The refresh token is encrypted with `ENCRYPTION_KEY` (AES-256-GCM,
 `convex/lib/encryption.ts`) in the `googleDriveConnections` singleton with the account email,
 granted scopes, time and Admin. Tokens never leave the server; the callback redirects back to
-Settings with a one-word outcome only. Disconnect revokes the grant at Google, then deletes the row.
-Google answering `invalid_grant` marks the connection `needs_reconnect`. Missing
-`GOOGLE_DRIVE_CLIENT_ID` or `GOOGLE_DRIVE_CLIENT_SECRET` shows "not set up" and never fails a page.
+Settings with a one-word outcome only. Disconnect revokes the grant at Google and deletes the row
+only once Google confirms (see "Connection lifecycle" below). Google answering `invalid_grant` marks
+the connection `needs_reconnect`. Missing `GOOGLE_DRIVE_CLIENT_ID`, `GOOGLE_DRIVE_CLIENT_SECRET` or
+`ENCRYPTION_KEY` shows "not set up", offers no Connect button, and never fails a page.
 
 **Drive's own OCR, no new provider.** Each file is copied into the CRM account's Drive as a Google
 Doc with the English OCR hint (`files.copy`, `ocrLanguage=en`), exported as `text/plain`, and the
 temporary Doc is permanently deleted in a `finally` step (three attempts; a failure is recorded as
-`tempDocNotDeleted` and counted on the run). If Drive refuses the copy for scope reasons, the file is
+`tempDocNotDeleted` and counted on the run as `cleanupPending`). Every temporary Doc carries the app
+properties `citiusPassportOcr=1`, its creation time and its result row, set when it is created on
+both the copy and the import path, so a later job can find it. If Drive refuses the copy for scope reasons, the file is
 downloaded with `drive.readonly` and re-uploaded as a converted Doc under `drive.file`, which the CRM
 then owns and deletes. JPEG, PNG, GIF and PDF are read; anything else is `unsupported_type`. Drive's
 "too large" answer becomes `too_large_for_drive_ocr` and tells staff to upload a smaller scan;
@@ -68,17 +71,80 @@ sync, activity log). The scan never creates a traveller.
 
 **Runs.** A run lists the folder itself (not subfolders), at most 300 files, and says when there are
 more. Files are read in background batches of three with subscribable progress. A Job Card has one
-active run; a run with no progress for 15 minutes counts as stalled. Scanning the same folder again
-reuses its run and rows, re-reads only rows that failed and are still pending, and restarts the
-retention clock.
+active run; a run with no progress for five minutes counts as stalled (see "Attempts" below).
+Scanning the same folder again reuses its run and rows, reconciles them against the current
+listing, and restarts the retention clock.
 
 **Matching.** A traveller is suggested only when exactly one on the Job Card scores at least 0.75.
 Nothing is applied automatically: staff accept the suggestion, pick another traveller, edit the
 name, or dismiss the row, then press "Apply selected names".
 
 **Retention.** Runs and their rows are deleted 30 days after the run last started, by the daily
-`purge_passport_name_scans` job under Live Feature Controls (on by default, like the other purge
-jobs).
+`purge_passport_name_scans` job under Live Feature Controls. Its standard state is on. On a target
+whose control plane is already active, a new control has no stored state and resolves Paused, so
+the release runs `migrateOperationalControlCatalog`, the path earlier jobs used, which initialises
+it to Normal Behavior. The migration is a required release step, not an option.
+
+## Hardening after review (Dec 2026)
+
+An independent review of the first implementation found thirteen gaps. The decisions below close
+them.
+
+**Folder binding.** A Drive folder is bound to one Job Card in `passportNameScanFolderBindings`
+(unique by folder, one per Job Card). The first successful listing binds the folder. A folder bound
+to another Job Card is refused with "already linked to another Job Card", naming nothing about that
+trip. Moving a Job Card to a different folder needs an Admin or Operations Head with the office
+grant; the move deletes the old binding. The listing and every batch re-check the binding before
+reading, and apply refuses once the binding is lost. **Residual:** a folder no Job Card has claimed
+can still be bound by anyone with scan authority on this Job Card, even if it holds another trip's
+passports. Sharing discipline (one folder per Job Card, shared only with the CRM account) remains
+the control for that.
+
+**File labels.** The raw Drive file name is never stored. The row keeps a display label with every
+run of four or more digits, date-like text and machine-readable runs of `<` replaced by `•`, cut to
+80 characters. The parser refuses any name part that still holds digits or characters other than
+letters, spaces, hyphens and apostrophes after normalisation (`no_name_found`).
+
+**Connection lifecycle.** The connection carries a `revision` that every save, delete,
+`needs_reconnect` mark and disconnect checks and bumps (compare-and-set). Disconnect sets
+`revoke_pending`, which blocks scans and keeps the encrypted token; the row is deleted only once
+Google confirms the revoke. An Admin can retry from Settings, and `maintain_google_drive` retries
+with backoff from 15 minutes to a day, at most 20 times. The OAuth state records the connection id
+and revision it expects. The save re-checks that the starting Admin is still an active exact Admin
+and that the connection has not changed; otherwise the new grant is revoked (or queued in
+`googleDriveRevocations` if Google does not confirm) and nothing is stored. Replacing the account
+queues the old grant for revoking the same way. Reconnecting the same account does not revoke the
+old token: Google revokes a whole grant per user and client, so that would revoke the new one too.
+
+**Applying.** Only a row read successfully and still pending review applies; an applied row
+replays only for the same traveller and names. Two rows naming the same traveller in one request
+are refused, and naming a traveller another applied row already named needs an explicit
+`reconfirm` that the portal sends only after staff confirm. A read missing a surname or given
+names, possibly cut short, or without proven check digits is never preselected. Apply refuses to
+clear a stored surname or given name unless the row carries `confirmClear`, again set only after a
+confirmation. The portal sends at most 25 rows per request (the server accepts 100) and keeps each
+row's outcome when one request fails.
+
+**Attempts.** Each start or restart bumps the run's `attempt`. Every scheduled step and write
+carries it, and a step from an older attempt does nothing. Queries expose `stalled` when an active
+run's heartbeat is more than five minutes old, and the portal offers "Restart scan".
+
+**Reconciling reruns.** Rows store the Drive file's version (or modified time). A changed file is
+read again and its review reset, including a row already applied; a file gone from the folder is
+marked removed and hidden from review and apply. A run never stores more than 300 rows: removed
+rows nobody applied are reclaimed first, and files that still do not fit are counted in
+`omittedFiles` and reported, never dropped silently.
+
+**Budgets.** Files the listing says are over 10 MB are refused as `too_large_for_drive_ocr` before
+any download or copy, and streamed reads stop at the same cap. Every Google request has a 20-second
+`AbortController` timeout (reported as `google_unavailable`). Listings read at most five pages. A
+batch starts no new file after four minutes, leaving time to delete the temporary Doc.
+
+**Maintenance job.** `maintain_google_drive` (`jobs.maintain_google_drive`, every 15 minutes,
+standard state on, initialised by the same catalog migration) retries pending revokes, then lists
+tagged temporary Docs older than 30 minutes, deletes up to 25 together (a refused delete waits for
+the next run), and clears the matching `tempDocNotDeleted` flags. The portal shows "Temporary copy
+cleanup pending" separately from the names read.
 
 ## Consequences
 

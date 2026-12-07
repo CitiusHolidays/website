@@ -53,6 +53,21 @@ export function canScanPassportNamesInStaffWorkspace(
 }
 
 /**
+ * A Job Card reads passport names from one Drive folder, bound at its first scan. Moving the Job
+ * Card to a different folder is an Admin or Operations Head decision, on top of the scan authority
+ * itself, so a mistyped or reused link cannot quietly pull another trip's passports in.
+ */
+export function canRebindPassportScanFolder(
+  access: Pick<PortalAccess, "externalTourManager" | "roles">,
+  grant: JobCardRecordGrant | null
+) {
+  return (
+    canScanPassportNamesInStaffWorkspace(access, grant) &&
+    (access.roles.includes("Admin") || access.roles.includes("Operations Head"))
+  );
+}
+
+/**
  * The field passport audit log (who opened which passport in the app) is read only by the
  * Operations Head and Admin (director decision, 7 Nov 2026), with office access to the Job Card.
  * A Director, an Operations executive or any other passport reader is refused.

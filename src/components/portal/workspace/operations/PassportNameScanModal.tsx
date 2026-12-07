@@ -5,6 +5,7 @@ import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { Loader2 } from "lucide-react";
 import { type FormEvent, useState } from "react";
+import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import { Button } from "@/components/ui/application-button";
 import { ControlledDialog, ControlledDialogTitle } from "@/components/ui/application-dialog";
@@ -12,11 +13,17 @@ import { PORTAL_Z } from "@/lib/portal/zIndex";
 import { formatConvexError } from "../portalWorkspaceListHelpers";
 import { Badge } from "../portalWorkspaceListUi";
 import {
+  type ApplyItem,
+  type ApplyOutcome,
   applyItems,
   applyRefusalMessage,
   CONNECTION_MESSAGES,
+  confirmableRefusals,
+  confirmationMessage,
   effectiveReviewRow,
   fileFailureMessage,
+  mergeApplyResults,
+  planApplyBatches,
   runFailureMessage,
   type ScanConnectionState,
   type ScanResultRow,
@@ -51,11 +58,13 @@ const SECONDARY_BUTTON =
   "portal-small-btn border-brand-border bg-brand-light text-brand-dark hover:bg-brand-light/70";
 
 function FolderForm({
+  bound,
   folder,
   onFolderChange,
   onSubmit,
   starting,
 }: {
+  bound: { canRebind: boolean; folderId: string } | null;
   folder: string;
   onFolderChange: (value: string) => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
@@ -86,6 +95,14 @@ function FolderForm({
         Share the folder with the CRM Google account first. Up to 300 files in the folder itself are
         read; subfolders are skipped.
       </p>
+      {bound ? (
+        <p className="text-brand-muted text-xs">
+          This Job Card is linked to the folder shown.
+          {bound.canRebind
+            ? " Scanning a different folder moves the link to it."
+            : " Only an Admin or Operations Head can move it to a different folder."}
+        </p>
+      ) : null}
     </form>
   );
 }
@@ -133,7 +150,7 @@ function ReviewRow({
   travellers: ScanTraveller[];
 }) {
   const effective = effectiveReviewRow(row, draft);
-  const fileName = row.driveFileName;
+  const fileName = row.fileLabel;
   if (row.ocrStatus === "queued") {
     return (
       <tr className="border-brand-border border-t align-top">
@@ -225,6 +242,9 @@ function ReviewRow({
       <td className="space-y-1 p-2 text-xs">
         {applied ? <Badge label="Applied" tone="green" /> : null}
         {dismissed ? <Badge label="Dismissed" tone="gray" /> : null}
+        {editable && effective.incomplete ? (
+          <p className="text-orange-700">Check this name before ticking it.</p>
+        ) : null}
         {row.warnings.map((warning) => (
           <p className="text-orange-700" key={warning}>
             {warningMessage(warning)}
@@ -309,21 +329,22 @@ function ReviewTable({
 }
 
 interface ScanRunSummary {
+  cleanupPending: number;
   failureCode?: string;
+  id: string;
   moreThanCap: boolean;
   namedFiles: number;
+  omittedFiles: number;
   processedFiles: number;
+  stalled: boolean;
   status: "completed" | "failed" | "listing" | "scanning";
   totalFiles: number;
 }
 
 type ScanToast = ReturnType<typeof usePortalToast>;
 
-function announceApplyOutcomes(
-  toast: ScanToast,
-  outcomes: Array<{ outcome: string; resultId: string }>,
-  refusedCount: number
-) {
+function announceApplyOutcomes(toast: ScanToast, outcomes: ApplyOutcome[]) {
+  const refusedCount = outcomes.filter((outcome) => outcome.outcome === "refused").length;
   const appliedCount = outcomes.length - refusedCount;
   if (appliedCount > 0) {
     toast.success(
@@ -418,17 +439,75 @@ function ScanNotices({
   );
 }
 
-function ScanSummary({ run }: { run: ScanRunSummary | undefined }) {
+function capNotice(run: ScanRunSummary) {
+  if (run.omittedFiles > 0) {
+    return ` ${run.omittedFiles} more ${run.omittedFiles === 1 ? "file was" : "files were"} not read because a scan records at most 300. Split the folder and scan the rest.`;
+  }
+  return run.moreThanCap
+    ? " The folder holds more than 300 files; only the first 300 were read. Split the folder and scan the rest."
+    : "";
+}
+
+function StalledScan({ onRestarted, run }: { onRestarted: () => void; run: ScanRunSummary }) {
+  const restartScan = useMutation(api.crm.passportNameScans.restartScan);
+  const [restarting, setRestarting] = useState(false);
+  const [error, setError] = useState("");
+  const handleRestart = async () => {
+    setRestarting(true);
+    setError("");
+    try {
+      await restartScan({ runId: run.id });
+      onRestarted();
+    } catch (err) {
+      setError(formatConvexError(err, "Unable to restart the scan. Try again."));
+    }
+    setRestarting(false);
+  };
+  return (
+    <div className="space-y-2 rounded-md border border-orange-100 bg-orange-50 p-3 text-sm">
+      <p className="text-orange-700">
+        This scan has made no progress for several minutes. Restart it to read the remaining files.
+      </p>
+      <Button
+        className={SECONDARY_BUTTON}
+        disabled={restarting}
+        onClick={handleRestart}
+        type="button"
+      >
+        Restart scan
+      </Button>
+      {error ? (
+        <p className="text-red-600" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function ScanSummary({
+  onRestarted,
+  run,
+}: {
+  onRestarted: () => void;
+  run: ScanRunSummary | undefined;
+}) {
   const running = run?.status === "listing" || run?.status === "scanning";
   return (
-    <div aria-live="polite">
+    <div aria-live="polite" className="space-y-2">
       {running ? <ScanProgress processed={run.processedFiles} total={run.totalFiles} /> : null}
+      {running && run.stalled ? <StalledScan onRestarted={onRestarted} run={run} /> : null}
       {run?.status === "completed" ? (
         <p className="text-brand-dark text-sm">
           Read {run.namedFiles} of {run.totalFiles} files.
-          {run.moreThanCap
-            ? " The folder holds more than 300 files; only the first 300 were read. Split the folder and scan the rest."
-            : ""}
+          {capNotice(run)}
+        </p>
+      ) : null}
+      {run && run.cleanupPending > 0 ? (
+        <p className="text-brand-muted text-xs" role="status">
+          Temporary copy cleanup pending: {run.cleanupPending}{" "}
+          {run.cleanupPending === 1 ? "copy" : "copies"} in the CRM Google account could not be
+          deleted yet. The CRM retries automatically; the names read are not affected.
         </p>
       ) : null}
     </div>
@@ -469,11 +548,13 @@ function ScanFooter({
 }
 
 function FolderStarter({
+  bound,
   folder,
   jobCardId,
   onFolderChange,
   onStarted,
 }: {
+  bound: { canRebind: boolean; folderId: string } | null;
   folder: string;
   jobCardId: string;
   onFolderChange: (value: string) => void;
@@ -497,6 +578,7 @@ function FolderStarter({
   return (
     <>
       <FolderForm
+        bound={bound}
         folder={folder}
         onFolderChange={onFolderChange}
         onSubmit={handleStart}
@@ -523,10 +605,10 @@ function ScanReview({
   scan: LatestScan;
 }) {
   const toast = usePortalToast();
+  const { confirm } = usePortalConfirm();
   const applyNames = useMutation(api.crm.passportNameScans.applyNames);
   const dismissResult = useMutation(api.crm.passportNameScans.dismissResult);
   const [applying, setApplying] = useState(false);
-  const [error, setError] = useState("");
   const [drafts, setDrafts] = useState<Record<string, ScanReviewDraft | undefined>>({});
   const [refusals, setRefusals] = useState<Record<string, string | undefined>>({});
 
@@ -541,34 +623,61 @@ function ScanReview({
       toast.error(formatConvexError(err, "Unable to dismiss this row."));
     }
   };
+  // Bounded requests sent together; each row keeps its own outcome even if a request fails.
+  const sendApply = async (toSend: ApplyItem[]) => {
+    const { batches, localRefusals } = planApplyBatches(toSend);
+    const settled = await Promise.allSettled(
+      batches.map((batch) => applyNames({ items: batch, runId: scan.run.id }))
+    );
+    const outcomes = [...localRefusals, ...mergeApplyResults(batches, settled)];
+    setRefusals((current) => {
+      const next = { ...current };
+      for (const outcome of outcomes) {
+        next[outcome.resultId] =
+          outcome.outcome === "refused" ? applyRefusalMessage(outcome.reason) : undefined;
+      }
+      return next;
+    });
+    announceApplyOutcomes(toast, outcomes);
+    return outcomes;
+  };
+  const confirmAndResend = async (outcomes: ApplyOutcome[]) => {
+    const confirmable = confirmableRefusals(outcomes);
+    if (confirmable.length === 0) {
+      return;
+    }
+    const patches = new Map(confirmable.map((entry) => [entry.resultId, entry.patch]));
+    const confirmed = { ...drafts };
+    for (const [resultId, patch] of patches) {
+      confirmed[resultId] = { ...drafts[resultId], ...patch };
+    }
+    await confirm({
+      confirmLabel: "Apply anyway",
+      message: confirmationMessage(confirmable),
+      onConfirm: async () => {
+        setDrafts(confirmed);
+        await sendApply(
+          applyItems(
+            results.filter((row) => patches.has(row.id)),
+            confirmed
+          )
+        );
+      },
+      title: "Apply these names?",
+    });
+  };
   const handleApply = async () => {
     if (items.length === 0) {
       return;
     }
     setApplying(true);
-    setError("");
-    try {
-      const { outcomes } = await applyNames({ items, runId: scan.run.id });
-      const refused = outcomes.filter((outcome) => outcome.outcome === "refused");
-      setRefusals(
-        Object.fromEntries(
-          refused.map((outcome) => [outcome.resultId, applyRefusalMessage(outcome.reason)])
-        )
-      );
-      announceApplyOutcomes(toast, outcomes, refused.length);
-    } catch (err) {
-      setError(formatConvexError(err, "Unable to apply these names. Try again."));
-    }
+    const outcomes = await sendApply(items);
     setApplying(false);
+    await confirmAndResend(outcomes);
   };
 
   return (
     <>
-      {error ? (
-        <p className={ERROR_CLASS} role="alert">
-          {error}
-        </p>
-      ) : null}
       {results.length > 0 ? (
         <ReviewTable
           drafts={drafts}
@@ -592,7 +701,8 @@ function ScanReview({
 }
 
 function JobCardScan({ jobCardId }: { jobCardId: string }) {
-  const [folder, setFolder] = useState("");
+  // Untouched, the field shows the folder this Job Card is linked to.
+  const [folderInput, setFolderInput] = useState<string | null>(null);
   const [showFolderForm, setShowFolderForm] = useState(false);
   // A new scan starts a fresh review: the key below drops edits made against the last one.
   const [reviewEpoch, setReviewEpoch] = useState(0);
@@ -600,6 +710,11 @@ function JobCardScan({ jobCardId }: { jobCardId: string }) {
   const scan = useQuery(api.crm.passportNameScans.getLatestScan, { jobCardId });
 
   const run: ScanRunSummary | undefined = scan?.run;
+  const boundFolderId = availability?.boundFolderId ?? null;
+  const folder = folderInput ?? boundFolderId ?? "";
+  const bound = boundFolderId
+    ? { canRebind: availability?.canRebind ?? false, folderId: boundFolderId }
+    : null;
   const running = run?.status === "listing" || run?.status === "scanning";
   const connected = availability?.connection === "connected";
   const folderFormVisible =
@@ -618,13 +733,14 @@ function JobCardScan({ jobCardId }: { jobCardId: string }) {
       />
       {folderFormVisible ? (
         <FolderStarter
+          bound={bound}
           folder={folder}
           jobCardId={jobCardId}
-          onFolderChange={setFolder}
+          onFolderChange={setFolderInput}
           onStarted={handleStarted}
         />
       ) : null}
-      <ScanSummary run={run} />
+      <ScanSummary onRestarted={handleStarted} run={run} />
       {scan ? (
         <ScanReview
           key={reviewEpoch}

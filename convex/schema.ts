@@ -125,6 +125,7 @@ const productionTestRecipeIdValidator = v.union(
   v.literal("scheduled_job:cleanup_portal_rate_limits"),
   v.literal("scheduled_job:cleanup_sacred_bharat_rate_limits"),
   v.literal("scheduled_job:issue_pending_booking_invoices"),
+  v.literal("scheduled_job:maintain_google_drive"),
   v.literal("scheduled_job:purge_activity_logs"),
   v.literal("scheduled_job:purge_commercial_files"),
   v.literal("scheduled_job:purge_customer_app_sign_in_links"),
@@ -1345,6 +1346,9 @@ export default defineSchema({
   googleDriveOAuthStates: defineTable(passportNameScanTables.googleDriveOAuthStates)
     .index("by_stateDigest", ["stateDigest"])
     .index("by_expiresAt", ["expiresAt"]),
+  googleDriveRevocations: defineTable(passportNameScanTables.googleDriveRevocations)
+    .index("by_nextAttemptAt", ["nextAttemptAt"])
+    .index("by_accountEmail", ["accountEmail"]),
 
   hotels: defineTable({
     checkInDate: v.optional(v.string()),
@@ -2169,9 +2173,14 @@ export default defineSchema({
 
   // Passport Name Scan (ADR 0021): names read from a Drive folder, held for staff review and
   // purged 30 days after the scan last started. Names only; no other passport data.
+  passportNameScanFolderBindings: defineTable(passportNameScanTables.passportNameScanFolderBindings)
+    .index("by_folderId", ["folderId"])
+    .index("by_jobCardId", ["jobCardId"]),
   passportNameScanResults: defineTable(passportNameScanTables.passportNameScanResults)
     .index("by_runId_and_driveFileId", ["runId", "driveFileId"])
-    .index("by_runId_and_ocrStatus", ["runId", "ocrStatus"]),
+    .index("by_runId_and_ocrStatus", ["runId", "ocrStatus"])
+    .index("by_tempDocNotDeleted_and_updatedAt", ["tempDocNotDeleted", "updatedAt"])
+    .index("by_jobCardId_and_appliedTravellerId", ["jobCardId", "appliedTravellerId"]),
   passportNameScanRuns: defineTable(passportNameScanTables.passportNameScanRuns)
     .index("by_jobCardId_and_folderId", ["jobCardId", "folderId"])
     .index("by_jobCardId_and_status", ["jobCardId", "status"])

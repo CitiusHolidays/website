@@ -13,6 +13,7 @@ export const scheduledJobValidator = v.union(
   v.literal("cleanup_portal_rate_limits"),
   v.literal("cleanup_sacred_bharat_rate_limits"),
   v.literal("issue_pending_booking_invoices"),
+  v.literal("maintain_google_drive"),
   v.literal("purge_activity_logs"),
   v.literal("purge_commercial_files"),
   v.literal("purge_customer_app_sign_in_links"),
@@ -40,6 +41,7 @@ export const SCHEDULED_JOBS = [
   "cleanup_portal_rate_limits",
   "cleanup_sacred_bharat_rate_limits",
   "issue_pending_booking_invoices",
+  "maintain_google_drive",
   "purge_activity_logs",
   "purge_commercial_files",
   "purge_customer_app_sign_in_links",
@@ -69,6 +71,7 @@ const CONTROL_KEY_BY_JOB = {
   cleanup_portal_rate_limits: "jobs.cleanup_portal_rate_limits",
   cleanup_sacred_bharat_rate_limits: "jobs.cleanup_sacred_bharat_rate_limits",
   issue_pending_booking_invoices: "jobs.issue_pending_booking_invoices",
+  maintain_google_drive: "jobs.maintain_google_drive",
   purge_activity_logs: "jobs.purge_activity_logs",
   purge_commercial_files: "jobs.purge_commercial_files",
   purge_customer_app_sign_in_links: "jobs.purge_customer_app_sign_in_links",
@@ -116,6 +119,10 @@ const MUTATION_BY_JOB = {
   issue_pending_booking_invoices: {
     mutation: internal.bookingInvoices.issuePendingBookingInvoicesWhenConfigured,
     mutationName: "bookingInvoices:issuePendingBookingInvoicesWhenConfigured",
+  },
+  maintain_google_drive: {
+    mutation: internal.crm.googleDriveMaintenance.runMaintenance,
+    mutationName: "crm/googleDriveMaintenance:runMaintenance",
   },
   purge_activity_logs: {
     mutation: internal.crm.retention.activityLogs.purgeExpired,
@@ -297,6 +304,12 @@ export const purgeCustomerAppSignInLinks = internalAction({
 export const purgeFieldPassportAudit = internalAction({
   args: {},
   handler: controlledScheduledHandler("purge_field_passport_audit"),
+  returns: scheduledJobResult,
+});
+
+export const maintainGoogleDrive = internalAction({
+  args: {},
+  handler: controlledScheduledHandler("maintain_google_drive"),
   returns: scheduledJobResult,
 });
 

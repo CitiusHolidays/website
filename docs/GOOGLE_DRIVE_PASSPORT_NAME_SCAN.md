@@ -63,11 +63,30 @@ The deployment must already have `ENCRYPTION_KEY` (the refresh token is encrypte
 auth origin (`BETTER_AUTH_URL`, `SITE_URL` or `NEXT_PUBLIC_APP_URL`), which decides where Google's
 callback sends the Admin back to. `CONVEX_SITE_URL` is provided by Convex. Never put these values
 in Vercel or the browser; they are listed under `convexRuntime` in
-`config/environment.manifest.json`. Without them the portal shows "Google Drive is not set up for
-this CRM yet" and nothing else changes.
+`config/environment.manifest.json`. Without the client ID, the client secret or `ENCRYPTION_KEY`
+the portal shows "Google Drive is not set up for this CRM yet", offers no Connect button, and
+refuses to start a scan.
 
 Deploy the backend that contains ADR 0021 to that deployment through the normal release path in
-`RELEASE.md`. The schema changes are additive (four new tables).
+`RELEASE.md`. The schema changes are additive (six new tables).
+
+## 5a. Initialise the two new scheduled jobs (target-bound)
+
+The release adds two scheduled jobs: `purge_passport_name_scans` (the 30-day retention purge) and
+`maintain_google_drive` (retrying unconfirmed revokes and deleting leftover temporary OCR Docs).
+On a target whose control plane is already active, a control added after activation has no stored
+state and resolves **Paused**. Neither job runs until it is initialised. After the deploy, run the
+catalog migration on the same named deployment, with the expected target identity, environment
+and source revision (see [Operational controls](OPERATIONAL_CONTROLS.md)):
+
+```sh
+bunx convex run crm/settings:migrateOperationalControlCatalog '{"commandId":"<new id>","expectedTargetDeployment":"<target id>","expectedTargetEnvironment":"<environment>","expectedTargetRevision":"<source revision>","reason":"Initialise Passport Name Scan jobs"}'
+```
+
+It sets each missing key to Normal Behavior, which runs both jobs. An Admin can instead set them
+in **Settings, Live Feature Controls** ("Passport Name Scan retention" and "Google Drive
+cleanup"). Until one of these happens, scans older than 30 days are kept and leftover temporary
+Docs are not cleaned up.
 
 ## 6. An Admin connects the account
 
@@ -76,17 +95,38 @@ Deploy the backend that contains ADR 0021 to that deployment through the normal 
    Untick nothing: a grant missing a scope is refused and revoked.
 3. Google returns to Settings with "Google Drive is connected." and the account email.
 
-The request is valid for ten minutes and works once. "Connect a different account" replaces the
-connection. **Disconnect** revokes the grant at Google and deletes the saved token; if Google does
-not confirm the revoke, remove "Citius CRM" from the CRM account's Google security page.
+The request is valid for ten minutes and works once, and only for the Admin who started it while
+they are still an active exact Admin. If the connection changed while they were at Google (someone
+else connected or disconnected), the new sign-in is refused, Google's new grant is revoked, and
+Settings says the connection changed.
+
+"Connect a different account" replaces the connection and queues the old account's grant for
+revoking. Reconnecting the same account keeps it: Google revokes a whole grant at once, so revoking
+the old token would also revoke the new one.
+
+**Disconnect** asks Google to revoke the grant. The saved token is deleted only once Google
+confirms. Until then the connection shows **Disconnecting**, scans are refused, the token stays
+encrypted for retrying, and the `maintain_google_drive` job retries with growing gaps (15 minutes
+up to a day, 20 tries). **Retry removing access** in Settings tries again at once. If Google never
+confirms, remove "Citius CRM" from the CRM account's Google security page.
 
 ## 7. Staff use it
 
 1. Share the Job Card's passport folder with the CRM account (Viewer is enough).
 2. In **Passport Documents**, press **Read names from Google Drive**, choose the Job Card, paste the
-   folder link and press **Read names**.
+   folder link and press **Read names**. The first successful scan links that folder to the Job
+   Card. A folder can be linked to only one Job Card; moving a Job Card to a different folder needs
+   an Admin or Operations Head. Later scans start with the linked folder filled in.
 3. Review each row: accept or change the suggested traveller, correct the name, or dismiss the row.
-   Tick the rows to keep and press **Apply selected names**.
+   A read that is missing a name part, may be cut short, or whose check digits did not prove it is
+   never ticked for you. Tick the rows to keep and press **Apply selected names**. Names are sent in
+   batches of 25; a batch that fails marks only its own rows "Not applied. Try again."
+4. The portal asks before it names a traveller that another row already named, or clears a
+   surname or given name the traveller already has.
+
+A scan whose background work stops for five minutes shows **Restart scan**. Scanning the folder
+again reads only new and changed files and hides files that left the folder; a changed file is
+read and reviewed again.
 
 Only staff with `manage:visa` from an office role and office access to the Job Card see the button.
 Tour Managers and external tour managers never do.
@@ -95,16 +135,22 @@ Tour Managers and external tour managers never do.
 
 | Message | Cause | Fix |
 | --- | --- | --- |
-| Not set up for this CRM yet | Client ID or secret missing on this deployment | Step 5 |
+| Not set up for this CRM yet | Client ID, client secret or `ENCRYPTION_KEY` missing on this deployment | Step 5 |
 | No CRM Google account is connected | Nobody has connected yet, or it was disconnected | Step 6 |
 | Needs reconnecting | Google refused the saved token (`invalid_grant`): password change, revoked access, or the 7-day Testing expiry | Step 6 again; publish or make the app Internal (step 3) |
+| Being disconnected | A disconnect or replacement is waiting for Google to confirm the revoke | Retry removing access in Settings; it also retries on its own |
 | Cannot see that folder | Folder not shared with the CRM account, or a wrong link | Share it, then scan again |
-| Too large for Drive to read | Drive's OCR refused the file size | Upload a smaller scan (2 MB or less works best) |
+| Already linked to another Job Card | The folder holds another trip's passports | Use this Job Card's own folder |
+| Too large for Drive to read | Over 10 MB, refused before download, or Drive's OCR refused it | Upload a smaller scan |
 | Not a JPEG, PNG, GIF or PDF | Another file type in the folder | Convert it, or ignore the row |
-| More than 300 files | Folder holds more than one scan can read | Split the folder |
+| More than 300 files | Folder holds more than one scan records; the rest are counted, not read | Split the folder |
+| Restart scan | The background work stopped for five minutes | Press Restart scan |
 
-The run records `cleanupFailures` when Drive would not delete a temporary OCR Doc after three
-tries. Those Docs sit in the CRM account's own Drive (named `citius-passport-name-scan-temp`) and can be deleted by
+Every temporary OCR Doc is tagged with the `citiusPassportOcr` app property when it is created.
+When Drive will not delete one, the scan row keeps a flag and the portal shows "Temporary copy
+cleanup pending" apart from the names read. The `maintain_google_drive` job (every 15 minutes)
+finds tagged Docs older than 30 minutes, deletes up to 25 a run, and clears the flags. The Docs sit
+in the CRM account's own Drive (named `citius-passport-name-scan-temp`) and can also be deleted by
 hand. Logs show only counts and failure codes.
 
 ## Evidence states

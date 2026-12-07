@@ -45,6 +45,7 @@ const recipeIdValidator = v.union(
   v.literal("scheduled_job:cleanup_portal_rate_limits"),
   v.literal("scheduled_job:cleanup_sacred_bharat_rate_limits"),
   v.literal("scheduled_job:issue_pending_booking_invoices"),
+  v.literal("scheduled_job:maintain_google_drive"),
   v.literal("scheduled_job:purge_activity_logs"),
   v.literal("scheduled_job:purge_commercial_files"),
   v.literal("scheduled_job:purge_customer_app_sign_in_links"),

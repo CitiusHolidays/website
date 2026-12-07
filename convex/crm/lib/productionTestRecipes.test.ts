@@ -36,6 +36,7 @@ describe("Production Test Lab recipe orchestration", () => {
       "scheduled_job:cleanup_portal_rate_limits",
       "scheduled_job:cleanup_sacred_bharat_rate_limits",
       "scheduled_job:issue_pending_booking_invoices",
+      "scheduled_job:maintain_google_drive",
       "scheduled_job:purge_activity_logs",
       "scheduled_job:purge_commercial_files",
       "scheduled_job:purge_customer_app_sign_in_links",

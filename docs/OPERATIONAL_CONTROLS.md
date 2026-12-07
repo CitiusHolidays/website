@@ -26,7 +26,7 @@ The catalog contains 38 independently recoverable controls:
   affects payment completion or invoice issue — see
   [Booking emails and invoices](BOOKING_EMAILS_AND_INVOICES.md);
 - document-preview preparation; and
-- twenty-two individual scheduled jobs. The seven data retention jobs are off by default; see
+- twenty-five individual scheduled jobs. The seven data retention jobs are off by default; see
   [the data retention schedule](DATA_RETENTION.md).
 
 A control added to the catalog after the control plane was activated has no stored state on that
@@ -92,7 +92,7 @@ already has automated test coverage. The initial recipes are:
 - Razorpay new-order creation;
 - document-preview preparation;
 - Sacred Bharat publication; and
-- all twenty-two scheduled-job registrations.
+- all twenty-five scheduled-job registrations.
 
 Effect v4 owns recipe sequencing, typed probe failures, controlled service layers, independent
 continuation, timeout/interruption, and cleanup. Each recipe checks the corresponding live gates,

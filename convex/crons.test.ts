@@ -61,6 +61,11 @@ const EXPECTED_CRONS = {
     name: "operationalScheduledJobs:issuePendingBookingInvoices",
     schedule: { hours: 1, type: "interval" },
   },
+  "maintain google drive": {
+    args: [{}],
+    name: "operationalScheduledJobs:maintainGoogleDrive",
+    schedule: { minutes: 15, type: "interval" },
+  },
   "purge activity logs after a year": {
     args: [{}],
     name: "operationalScheduledJobs:purgeActivityLogs",
@@ -149,7 +154,7 @@ const EXPECTED_CRONS = {
 } satisfies Record<string, SerializedCron>;
 
 describe("Convex cron registry", () => {
-  test("Registers the exact twenty-four internal jobs, arguments, and schedules", () => {
+  test("Registers the exact twenty-five internal jobs, arguments, and schedules", () => {
     // SAFETY: Convex Crons stores its serializable registry on this runtime-owned field.
     const registry = fromPartial<typeof crons & { crons: Record<string, SerializedCron> }>(
       crons
@@ -157,7 +162,7 @@ describe("Convex cron registry", () => {
 
     expect(Object.keys(registry).sort()).toEqual(Object.keys(EXPECTED_CRONS).sort());
     expect(registry).toEqual(EXPECTED_CRONS);
-    expect(new Set(Object.keys(registry)).size).toBe(24);
+    expect(new Set(Object.keys(registry)).size).toBe(25);
     expect(Object.values(registry).every((job) => !job.name.startsWith("api."))).toBe(true);
   });
 
@@ -186,8 +191,8 @@ describe("Convex cron registry", () => {
       )
     );
 
-    expect(dispatches).toHaveLength(24);
-    expect(new Set(dispatches).size).toBe(24);
+    expect(dispatches).toHaveLength(25);
+    expect(new Set(dispatches).size).toBe(25);
     expect(dispatches.every((name) => name.includes(":"))).toBe(true);
   });
 

@@ -12,6 +12,7 @@ const dom = new JSDOM("<!doctype html><html><body></body></html>", {
 const queryResults = new Map();
 const mutationCalls = [];
 const toastCalls = [];
+const confirmCalls = [];
 
 mock.module("@convex/_generated/api", () => ({
   api: {
@@ -21,6 +22,7 @@ mock.module("@convex/_generated/api", () => ({
         dismissResult: "dismissResult",
         getLatestScan: "getLatestScan",
         getScanAvailability: "getScanAvailability",
+        restartScan: "restartScan",
         startScan: "startScan",
       },
     },
@@ -30,7 +32,9 @@ mock.module("@convex/_generated/api", () => ({
 mock.module("convex/react", () => ({
   useMutation: (reference) => (args) => {
     mutationCalls.push({ args, reference });
-    const result = queryResults.get(`${reference}:result`);
+    const stored = queryResults.get(`${reference}:result`);
+    // A function answers each call on its own, so one batch can fail while another succeeds.
+    const result = stored instanceof Function ? stored(args) : stored;
     return result instanceof Error ? Promise.reject(result) : Promise.resolve(result);
   },
   useQuery: (reference, args) => (args === "skip" ? undefined : queryResults.get(reference)),
@@ -41,6 +45,17 @@ mock.module("@/components/portal/PortalToast", () => ({
     error: (message) => toastCalls.push(["error", message]),
     info: (message) => toastCalls.push(["info", message]),
     success: (message) => toastCalls.push(["success", message]),
+  }),
+}));
+
+// Confirms straight away, running the action the modal asked to confirm.
+mock.module("@/components/portal/PortalConfirmDialog", () => ({
+  usePortalConfirm: () => ({
+    confirm: async (request) => {
+      confirmCalls.push(request);
+      await request.onConfirm?.();
+      return true;
+    },
   }),
 }));
 
@@ -72,6 +87,7 @@ beforeEach(() => {
   queryResults.clear();
   mutationCalls.length = 0;
   toastCalls.length = 0;
+  confirmCalls.length = 0;
 });
 afterEach(() => document.body.replaceChildren());
 afterAll(() => dom.window.close());
@@ -86,11 +102,14 @@ const travellers = [
 
 function run(overrides = {}) {
   return {
+    cleanupPending: 0,
     failedFiles: 1,
     id: "run-1",
     moreThanCap: false,
     namedFiles: 2,
+    omittedFiles: 0,
     processedFiles: 3,
+    stalled: false,
     startedAt: 1,
     status: "completed",
     totalFiles: 3,
@@ -100,7 +119,7 @@ function run(overrides = {}) {
 
 const results = [
   {
-    driveFileName: "asha.jpg",
+    fileLabel: "asha.jpg",
     givenNames: "ASHA KIRAN",
     id: "result-asha",
     mrzChecksumValid: true,
@@ -112,15 +131,15 @@ const results = [
     warnings: [],
   },
   {
-    driveFileName: "big.png",
     failureCode: "too_large_for_drive_ocr",
+    fileLabel: "big.png",
     id: "result-big",
     ocrStatus: "failed",
     reviewStatus: "pending",
     warnings: [],
   },
   {
-    driveFileName: "unknown.png",
+    fileLabel: "unknown.png",
     givenNames: "ROHIT",
     id: "result-unknown",
     ocrStatus: "done",
@@ -289,6 +308,123 @@ describe("PassportNameScanModal", () => {
     ]);
     expect(dialog.textContent).toContain("That traveller is not on this Job Card.");
     expect(toastCalls).toContainEqual(["success", "1 name applied to travellers."]);
+    await view.unmount();
+  });
+
+  test("an incomplete read with a suggested match starts unticked and asks for a check", async () => {
+    queryResults.set("getScanAvailability", { connection: "connected" });
+    queryResults.set("getLatestScan", {
+      results: [{ ...results[0], possiblyTruncated: true }],
+      run: run(),
+      travellers,
+    });
+    const view = await mountModal();
+    const box = view.dialog.querySelector('[aria-label="Apply the name read from asha.jpg"]');
+    expect(box.checked).toBe(false);
+    expect(box.disabled).toBe(false);
+    expect(view.dialog.textContent).toContain("Check this name before ticking it.");
+    expect(button(view.dialog, "Apply selected names").disabled).toBe(true);
+    await view.unmount();
+  });
+
+  test("applies in bounded batches and keeps each row's outcome when one batch fails", async () => {
+    const many = Array.from({ length: 30 }, (_, index) => ({
+      ...results[0],
+      fileLabel: `scan-${String(index).padStart(2, "0")}.jpg`,
+      id: `result-${index}`,
+      suggestedTravellerId: `traveller-${index}`,
+    }));
+    queryResults.set("getScanAvailability", { connection: "connected" });
+    queryResults.set("getLatestScan", { results: many, run: run(), travellers });
+    queryResults.set("applyNames:result", (args) =>
+      args.items.length === 25
+        ? new Error("Connection lost")
+        : {
+            outcomes: args.items.map((item) => ({ outcome: "applied", resultId: item.resultId })),
+          }
+    );
+    const view = await mountModal();
+    await act(async () => button(view.dialog, "Apply selected names").click());
+    expect(mutationCalls.map((call) => call.args.items.length)).toEqual([25, 5]);
+    expect(view.dialog.textContent.split("Not applied. Try again.").length - 1).toBe(25);
+    expect(toastCalls).toContainEqual(["success", "5 names applied to travellers."]);
+    expect(toastCalls).toContainEqual([
+      "error",
+      "25 names were not applied. See the notes in the table.",
+    ]);
+    await view.unmount();
+  });
+
+  test("asks before naming an already-named traveller again, then resends with that confirmation", async () => {
+    queryResults.set("getScanAvailability", { connection: "connected" });
+    queryResults.set("getLatestScan", { results: [results[0]], run: run(), travellers });
+    queryResults.set("applyNames:result", (args) => ({
+      outcomes: args.items.map((item) =>
+        item.reconfirm
+          ? { outcome: "applied", resultId: item.resultId }
+          : { outcome: "refused", reason: "traveller_already_named", resultId: item.resultId }
+      ),
+    }));
+    const view = await mountModal();
+    await act(async () => button(view.dialog, "Apply selected names").click());
+    expect(confirmCalls).toHaveLength(1);
+    expect(confirmCalls[0].message).toContain("another row already named");
+    expect(mutationCalls.map((call) => call.args.items[0].reconfirm)).toEqual([undefined, true]);
+    expect(view.dialog.textContent).not.toContain("Another row already named this traveller.");
+    await view.unmount();
+  });
+
+  test("a stalled scan offers Restart scan", async () => {
+    queryResults.set("getScanAvailability", { connection: "connected" });
+    queryResults.set("getLatestScan", {
+      results: [],
+      run: run({ processedFiles: 4, stalled: true, status: "scanning", totalFiles: 10 }),
+      travellers,
+    });
+    queryResults.set("restartScan:result", { runId: "run-2" });
+    const view = await mountModal();
+    expect(view.dialog.textContent).toContain("no progress for several minutes");
+    await act(async () => button(view.dialog, "Restart scan").click());
+    expect(mutationCalls).toEqual([{ args: { runId: "run-1" }, reference: "restartScan" }]);
+    await view.unmount();
+  });
+
+  test("shows temporary copy cleanup and files left out apart from the read summary", async () => {
+    queryResults.set("getScanAvailability", { connection: "connected" });
+    queryResults.set("getLatestScan", {
+      results,
+      run: run({ cleanupPending: 2, moreThanCap: true, omittedFiles: 7 }),
+      travellers,
+    });
+    const view = await mountModal();
+    expect(view.dialog.textContent).toContain("Read 2 of 3 files.");
+    expect(view.dialog.textContent).toContain("7 more files were not read");
+    const cleanup = view.dialog.querySelector('[role="status"]');
+    expect(cleanup.textContent).toContain("Temporary copy cleanup pending: 2 copies");
+    await view.unmount();
+  });
+
+  test("prefills the Job Card's linked folder and says who may move it", async () => {
+    queryResults.set("getScanAvailability", {
+      boundFolderId: "folderLINKEDLINKED0000",
+      canRebind: false,
+      connection: "connected",
+    });
+    queryResults.set("getLatestScan", null);
+    const view = await mountModal();
+    expect(view.dialog.querySelector("#passport-name-scan-folder").value).toBe(
+      "folderLINKEDLINKED0000"
+    );
+    expect(view.dialog.textContent).toContain("Only an Admin or Operations Head can move it");
+    await view.unmount();
+  });
+
+  test("says the account is being disconnected while a revoke is pending", async () => {
+    queryResults.set("getScanAvailability", { connection: "revoke_pending" });
+    queryResults.set("getLatestScan", null);
+    const view = await mountModal();
+    expect(view.dialog.textContent).toContain("being disconnected");
+    expect(view.dialog.querySelector("#passport-name-scan-folder")).toBeNull();
     await view.unmount();
   });
 

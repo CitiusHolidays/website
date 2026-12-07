@@ -23,6 +23,7 @@ export const operationalControlKeyValidator = v.union(
   v.literal("jobs.cleanup_portal_rate_limits"),
   v.literal("jobs.cleanup_sacred_bharat_rate_limits"),
   v.literal("jobs.issue_pending_booking_invoices"),
+  v.literal("jobs.maintain_google_drive"),
   v.literal("jobs.purge_activity_logs"),
   v.literal("jobs.purge_commercial_files"),
   v.literal("jobs.purge_customer_app_sign_in_links"),
@@ -66,6 +67,7 @@ export type OperationalControlKey =
   | "jobs.cleanup_portal_rate_limits"
   | "jobs.cleanup_sacred_bharat_rate_limits"
   | "jobs.issue_pending_booking_invoices"
+  | "jobs.maintain_google_drive"
   | "jobs.purge_activity_logs"
   | "jobs.purge_commercial_files"
   | "jobs.purge_customer_app_sign_in_links"
@@ -105,6 +107,7 @@ export const LEGACY_OPERATIONAL_CONTROL_REPLACEMENTS = {
     "jobs.cleanup_portal_rate_limits",
     "jobs.cleanup_sacred_bharat_rate_limits",
     "jobs.issue_pending_booking_invoices",
+    "jobs.maintain_google_drive",
     "jobs.purge_commercial_files",
     "jobs.purge_customer_app_sign_in_links",
     "jobs.purge_field_passport_audit",
@@ -413,6 +416,17 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     enforcement: "Scheduled-job action gateway",
     key: "jobs.purge_passport_name_scans",
     label: "Passport Name Scan retention",
+    standardEnabled: true,
+  },
+  {
+    availability: "available",
+    category: "Infrastructure",
+    dependencies: [],
+    description:
+      "Every 15 minutes, retry revoking Google grants the CRM no longer uses and delete temporary OCR Docs a Passport Name Scan could not delete.",
+    enforcement: "Scheduled-job action gateway",
+    key: "jobs.maintain_google_drive",
+    label: "Google Drive cleanup",
     standardEnabled: true,
   },
   {

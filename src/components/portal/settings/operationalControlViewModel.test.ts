@@ -33,7 +33,7 @@ describe("Live feature control view model", () => {
   });
 
   test("exposes all independently recoverable control keys", () => {
-    expect(OPERATIONAL_CONTROL_KEYS).toHaveLength(40);
+    expect(OPERATIONAL_CONTROL_KEYS).toHaveLength(41);
     expect(OPERATIONAL_CONTROL_KEYS).toContain("jobs.purge_customer_app_sign_in_links");
     expect(OPERATIONAL_CONTROL_KEYS).toContain("jobs.purge_passport_scans");
     expect(OPERATIONAL_CONTROL_KEYS).toContain("email.auth.staff_setup");

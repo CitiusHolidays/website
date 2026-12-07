@@ -59,6 +59,9 @@ const DIGITS_IN_NUMERIC_FIELD = new Map([
   ["Z", "2"],
 ]);
 const NON_LATIN = /[^A-Za-z' -]/g;
+// Letters of any script, combining marks, spaces, hyphens, apostrophes and the "/" between a
+// bilingual label's halves are name text; anything else (a digit, "#", "@") is not.
+const NOT_NAME_TEXT = /[^\p{L}\p{M}\s'/-]/u;
 const PLAUSIBLE_NAME = /^[A-Z][A-Z' -]*[A-Z]$|^[A-Z]$/;
 const SURNAME_LABEL = /\bsurname\b/i;
 const GIVEN_NAME_LABEL = /\bgiven\s*names?\b(\s*\(s\))?/i;
@@ -212,12 +215,18 @@ function parseMrzName(lineOne: string): MrzName | null {
 }
 
 function cleanVisualValue(value: string) {
+  // A digit or symbol means OCR misread the value (or it is not a name): refuse, never strip.
+  if (NOT_NAME_TEXT.test(value)) {
+    return null;
+  }
   const latin = normalizeNamePart(value.replace(NON_LATIN, " "));
   if (!latin || latin.length > MAX_NAME_LENGTH || LABEL_WORDS.test(latin)) {
     return null;
   }
   return PLAUSIBLE_NAME.test(latin) ? latin : null;
 }
+
+const MISREAD = Symbol("misread");
 
 function valueAfterLabel(lines: string[], index: number, label: RegExp) {
   const line = lines[index];
@@ -232,6 +241,10 @@ function valueAfterLabel(lines: string[], index: number, label: RegExp) {
     }
   }
   for (const candidate of lines.slice(index + 1, index + 3)) {
+    // The value line itself was misread: do not borrow the next field's value instead.
+    if (NOT_NAME_TEXT.test(candidate)) {
+      return MISREAD;
+    }
     const value = cleanVisualValue(candidate);
     if (value) {
       return value;
@@ -250,8 +263,8 @@ function parseVisualName(text: string): VisualName | null {
     .split(LINE_BREAK)
     .map((line) => line.trim())
     .filter((line) => line.length > 0);
-  let surname = "";
-  let givenNames = "";
+  let surname: string | typeof MISREAD = "";
+  let givenNames: string | typeof MISREAD = "";
   for (let index = 0; index < lines.length; index += 1) {
     if (!surname && SURNAME_LABEL.test(lines[index])) {
       surname = valueAfterLabel(lines, index, SURNAME_LABEL) ?? "";
@@ -259,6 +272,10 @@ function parseVisualName(text: string): VisualName | null {
     if (!givenNames && GIVEN_NAME_LABEL.test(lines[index])) {
       givenNames = valueAfterLabel(lines, index, GIVEN_NAME_LABEL) ?? "";
     }
+  }
+  // A misread printed field makes the whole printed name untrustworthy.
+  if (surname === MISREAD || givenNames === MISREAD) {
+    return null;
   }
   return surname || givenNames ? { givenNames, surname } : null;
 }
@@ -315,7 +332,33 @@ function combine(mrz: MrzName, checksumValid: boolean, visual: VisualName | null
   };
 }
 
+// A stored name holds letters, spaces, hyphens and apostrophes only: never a digit or symbol.
+const NAME_PART = /^[\p{L}' -]*$/u;
+
+function isNamePart(value: string) {
+  return NAME_PART.test(normalizeNamePart(value));
+}
+
+/**
+ * The last gate before a name leaves this module: a candidate with a digit or any other
+ * non-name character (OCR noise, a misread number) is no name at all.
+ */
 export function extractPassportName(ocrText: string): PassportNameExtraction {
+  const candidate = extractCandidateName(ocrText);
+  if (
+    candidate.ok &&
+    !(
+      isNamePart(candidate.surname) &&
+      isNamePart(candidate.givenNames) &&
+      passportFullName(candidate.givenNames, candidate.surname)
+    )
+  ) {
+    return { failure: "no_name_found", ok: false };
+  }
+  return candidate;
+}
+
+function extractCandidateName(ocrText: string): PassportNameExtraction {
   const visual = parseVisualName(ocrText);
   const lines = findMrzLines(ocrText);
   const mrz = lines ? parseMrzName(lines.lineOne) : null;

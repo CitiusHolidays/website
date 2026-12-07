@@ -34,6 +34,10 @@ const CALLBACK_FAILURES = new Map([
     "Google did not grant Drive access. Connect again and allow every permission Google asks for.",
   ],
   ["not_configured", "Google Drive is not set up for this CRM yet."],
+  [
+    "superseded",
+    "The Google Drive connection changed while you were signing in, so that sign-in was not kept. Start again.",
+  ],
 ]);
 
 const STATE_BADGES = {
@@ -41,6 +45,7 @@ const STATE_BADGES = {
   needs_reconnect: { label: "Needs reconnecting", tone: "orange" },
   not_configured: { label: "Not set up", tone: "gray" },
   not_connected: { label: "Not connected", tone: "gray" },
+  revoke_pending: { label: "Disconnecting", tone: "orange" },
 } as const;
 
 function CallbackOutcome() {
@@ -70,12 +75,27 @@ type ConnectionStatus = FunctionReturnType<
   typeof api.crm.googleDriveConnection.getConnectionStatus
 >;
 
-function ConnectionNotices({ state }: { state: ConnectionStatus["state"] }) {
+function attemptsText(attempts: number | undefined) {
+  return attempts ? ` after ${attempts} ${attempts === 1 ? "try" : "tries"}` : "";
+}
+
+function ConnectionNotices({ status }: { status: ConnectionStatus }) {
+  const { state } = status;
   if (state === "not_configured") {
     return (
       <p className="text-brand-muted">
-        Google Drive is not set up for this CRM yet. A developer adds the Google client ID and
-        secret to the backend first (see the Google Drive runbook).
+        Google Drive is not set up for this CRM yet. A developer adds the Google client ID, client
+        secret and the backend encryption key (ENCRYPTION_KEY) first (see the Google Drive runbook).
+      </p>
+    );
+  }
+  if (state === "revoke_pending") {
+    return (
+      <p className="rounded-md border border-orange-100 bg-orange-50 p-3 text-orange-700">
+        Google has not confirmed removing the CRM&apos;s access yet
+        {attemptsText(status.revokeAttempts)}. Passport name scans are paused and the CRM keeps
+        trying. Try again now, or remove the CRM&apos;s access from the Google account&apos;s
+        security page.
       </p>
     );
   }
@@ -105,6 +125,49 @@ function ConnectionDetails({ status }: { status: ConnectionStatus }) {
         copies.
       </dd>
     </dl>
+  );
+}
+
+function PendingRevocations({ status }: { status: ConnectionStatus }) {
+  const retryRevocations = useAction(api.crm.googleDriveConnectionActions.retryRevocations);
+  const toast = usePortalToast();
+  const [retrying, setRetrying] = useState(false);
+  const pending = status.state === "revoke_pending" || status.pendingRevocations > 0;
+  if (!pending) {
+    return null;
+  }
+  const handleRetry = async () => {
+    setRetrying(true);
+    try {
+      const { attempted, revoked } = await retryRevocations({});
+      if (attempted > 0 && revoked === attempted) {
+        toast.success("Google confirmed removing the CRM's access.");
+      } else {
+        toast.error("Google has not confirmed yet. The CRM keeps trying.");
+      }
+    } catch (err) {
+      toast.error(formatConvexError(err, "Unable to retry. Try again."));
+    }
+    setRetrying(false);
+  };
+  return (
+    <div className="space-y-2">
+      {status.pendingRevocations > 0 ? (
+        <p className="text-brand-muted">
+          {status.pendingRevocations} earlier Google{" "}
+          {status.pendingRevocations === 1 ? "sign-in is" : "sign-ins are"} waiting for Google to
+          confirm the CRM&apos;s access was removed.
+        </p>
+      ) : null}
+      <Button
+        className="portal-small-btn border-brand-border bg-brand-light text-brand-dark hover:bg-brand-light/70"
+        disabled={retrying}
+        onClick={handleRetry}
+        type="button"
+      >
+        {retrying ? "Retrying…" : "Retry removing access"}
+      </Button>
+    </div>
   );
 }
 
@@ -141,7 +204,7 @@ function ConnectionActions({ connected }: { connected: boolean }) {
           toast.success(
             revoked
               ? "Google Drive disconnected."
-              : "Google Drive disconnected here. Google did not confirm the revoke; remove access from the Google account's security page."
+              : "Google has not confirmed removing the CRM's access yet. Scans are paused and the CRM keeps trying."
           );
         } catch (err) {
           toast.error(formatConvexError(err, "Unable to disconnect Google Drive."));
@@ -205,6 +268,7 @@ export function GoogleDriveConnectionPanel() {
 
   const badge = STATE_BADGES[status.state];
   const connected = status.state === "connected" || status.state === "needs_reconnect";
+  const hasAccount = connected || status.state === "revoke_pending";
 
   return (
     <Panel
@@ -214,8 +278,9 @@ export function GoogleDriveConnectionPanel() {
     >
       <div className="space-y-4 text-sm">
         <CallbackOutcome />
-        <ConnectionNotices state={status.state} />
-        {connected ? <ConnectionDetails status={status} /> : null}
+        <ConnectionNotices status={status} />
+        {hasAccount ? <ConnectionDetails status={status} /> : null}
+        <PendingRevocations status={status} />
         {status.state === "not_configured" ? null : <ConnectionActions connected={connected} />}
       </div>
     </Panel>

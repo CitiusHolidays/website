@@ -24,6 +24,7 @@ mock.module("@convex/_generated/api", () => ({
       googleDriveConnection: { getConnectionStatus: "getConnectionStatus" },
       googleDriveConnectionActions: {
         disconnect: "disconnect",
+        retryRevocations: "retryRevocations",
         startConnection: "startConnection",
       },
     },
@@ -106,6 +107,7 @@ describe("GoogleDriveConnectionPanel", () => {
     const view = await mountPanel();
     expect(view.container.textContent).toContain("Not set up");
     expect(view.container.textContent).toContain("not set up for this CRM yet");
+    expect(view.container.textContent).toContain("ENCRYPTION_KEY");
     expect(findButton(view.container, "Connect")).toBeUndefined();
     await view.unmount();
   });
@@ -144,6 +146,51 @@ describe("GoogleDriveConnectionPanel", () => {
     expect(document.body.textContent).toContain("Disconnect the CRM Google account?");
     expect(document.body.textContent).toContain("Hold to disconnect");
     expect(actionCalls).toEqual([]);
+    await view.unmount();
+  });
+
+  test("while Google has not confirmed a revoke, scans pause and an Admin can retry", async () => {
+    connectionStatus = {
+      accountEmail: "crm-drive@citius.example",
+      connectedAt: 1,
+      connectedByName: "Synthetic Admin",
+      pendingRevocations: 0,
+      revokeAttempts: 2,
+      scopes: [],
+      state: "revoke_pending",
+    };
+    actionResults.set("retryRevocations", { attempted: 1, revoked: 1 });
+    const view = await mountPanel();
+    const text = view.container.textContent;
+    expect(text).toContain("Disconnecting");
+    expect(text).toContain("has not confirmed removing the CRM's access yet after 2 tries");
+    expect(text).toContain("crm-drive@citius.example");
+    expect(findButton(view.container, "Disconnect")).toBeUndefined();
+    await act(async () => findButton(view.container, "Retry removing access").click());
+    expect(actionCalls).toEqual([{ args: {}, reference: "retryRevocations" }]);
+    await view.unmount();
+  });
+
+  test("counts earlier sign-ins still waiting for Google to confirm their revoke", async () => {
+    connectionStatus = {
+      accountEmail: "other-drive@citius.example",
+      connectedAt: 1,
+      connectedByName: "Synthetic Admin",
+      pendingRevocations: 2,
+      scopes: [],
+      state: "connected",
+    };
+    const view = await mountPanel();
+    expect(view.container.textContent).toContain("2 earlier Google sign-ins are waiting");
+    expect(findButton(view.container, "Retry removing access")).toBeDefined();
+    await view.unmount();
+  });
+
+  test("explains a sign-in that finished after the connection changed", async () => {
+    currentSearch = "tab=integrations&googleDrive=superseded";
+    connectionStatus = { pendingRevocations: 0, state: "not_connected" };
+    const view = await mountPanel();
+    expect(view.container.textContent).toContain("changed while you were signing in");
     await view.unmount();
   });
 });

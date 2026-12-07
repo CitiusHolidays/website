@@ -274,6 +274,29 @@ describe("no name", () => {
   });
 });
 
+describe("final name check", () => {
+  test("refuses an MRZ name with a digit the lookalike map does not cover", () => {
+    expect(extractPassportName(mrzText("VERMA<<R7HIT"))).toEqual({
+      failure: "no_name_found",
+      ok: false,
+    });
+  });
+
+  test("refuses a printed name holding a digit or symbol", () => {
+    for (const text of [
+      "Surname\nVERMA2\nGiven Name(s)\nASHA",
+      "Surname\nVERMA\nGiven Name(s)\nASHA#",
+    ]) {
+      expect(extractPassportName(text)).toEqual({ failure: "no_name_found", ok: false });
+    }
+  });
+
+  test("keeps hyphens, apostrophes and spaces", () => {
+    const result = extractPassportName("Surname\nD'SOUZA-RAO\nGiven Name(s)\nANNA MARIA");
+    expect(result).toMatchObject({ givenNames: "ANNA MARIA", ok: true, surname: "D'SOUZA-RAO" });
+  });
+});
+
 describe("passportFullName", () => {
   test("joins given names then surname, collapsing whitespace", () => {
     expect(passportFullName("  asha   kiran ", "verma")).toBe("ASHA KIRAN VERMA");

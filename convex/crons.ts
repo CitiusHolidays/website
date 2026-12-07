@@ -130,6 +130,15 @@ crons.cron(
   {}
 );
 
+// Every 15 minutes: retry pending Google grant revokes and delete leftover temporary OCR Docs
+// (ADR 0021).
+crons.interval(
+  "maintain google drive",
+  { minutes: 15 },
+  scheduledJob("operationalScheduledJobs:maintainGoogleDrive"),
+  {}
+);
+
 // Data retention schedule (crm/retention/*). Each job is off until the owner switches it on.
 // 19:15 UTC is 00:45 IST, after the IST date changes.
 crons.cron(

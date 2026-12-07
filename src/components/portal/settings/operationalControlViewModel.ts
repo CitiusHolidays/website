@@ -21,6 +21,7 @@ export const OPERATIONAL_CONTROL_KEYS = [
   "jobs.cleanup_portal_rate_limits",
   "jobs.cleanup_sacred_bharat_rate_limits",
   "jobs.issue_pending_booking_invoices",
+  "jobs.maintain_google_drive",
   "jobs.purge_activity_logs",
   "jobs.purge_commercial_files",
   "jobs.purge_customer_app_sign_in_links",

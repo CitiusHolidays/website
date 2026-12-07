@@ -29,7 +29,17 @@ const GOOGLE_DOC_MIME_TYPE = "application/vnd.google-apps.document";
 const OCR_LANGUAGE = "en";
 const TEMP_DOC_NAME = "citius-passport-name-scan-temp";
 const LIST_PAGE_SIZE = 100;
+// The cap is 300 files, so three pages of 100; the rest is slack for folders and shortcuts.
+const MAX_LIST_PAGES = 5;
 const DELETE_ATTEMPTS = 3;
+/** Every request to Google is aborted after this long. */
+export const GOOGLE_REQUEST_TIMEOUT_MS = 20_000;
+/** Drive OCR is refused for a source file larger than this, before any download. */
+export const MAX_OCR_SOURCE_BYTES = 10 * 1024 * 1024;
+/** App-private Drive properties on every temporary Doc, so leftovers can be found and deleted. */
+export const TEMP_DOC_PROPERTY = "citiusPassportOcr";
+const TEMP_DOC_CREATED_PROPERTY = "citiusPassportOcrCreatedAt";
+const TEMP_DOC_RESULT_PROPERTY = "citiusPassportOcrResult";
 
 /** Drive OCR reads these (Google Drive Help, "Convert PDF and photo files to text"). */
 export const DRIVE_OCR_MIME_TYPES = new Set([
@@ -55,10 +65,14 @@ export type GoogleDriveFailure =
 export class GoogleDriveError extends Error {
   readonly code: GoogleDriveFailure;
 
-  constructor(code: GoogleDriveFailure) {
+  constructor(code: GoogleDriveFailure, options?: { cause?: unknown }) {
     super(`Google Drive request failed: ${code}`);
     this.code = code;
     this.name = "GoogleDriveError";
+    // The Convex runtime's type library predates Error's `cause` option, so set it directly.
+    if (options && "cause" in options) {
+      Object.defineProperty(this, "cause", { configurable: true, value: options.cause });
+    }
   }
 }
 
@@ -75,6 +89,27 @@ const NO_FILE_ACCESS_REASONS = new Set([
   "insufficientFilePermissions",
 ]);
 const TOO_LARGE_MESSAGE = /request too large|too large/i;
+
+/**
+ * Wraps a `fetch` so every request carries an AbortSignal that fires after `timeoutMs`, covering
+ * the response body too. A request that times out surfaces as `google_unavailable`, never a hang.
+ */
+export function withRequestTimeout(
+  fetchImpl: FetchLike,
+  timeoutMs: number = GOOGLE_REQUEST_TIMEOUT_MS
+): FetchLike {
+  return async (input, init) => {
+    const signal = AbortSignal.timeout(timeoutMs);
+    try {
+      return await fetchImpl(input, { ...init, signal });
+    } catch (error) {
+      if (signal.aborted) {
+        throw new GoogleDriveError("google_unavailable", { cause: error });
+      }
+      throw error;
+    }
+  };
+}
 
 /*
  * Google's JSON is decoded here, at the boundary, into the few fields the scan uses. Unknown
@@ -111,12 +146,26 @@ const ListingBody = Schema.Struct({
       Schema.Struct({
         id: Schema.optional(Schema.String),
         mimeType: Schema.optional(Schema.String),
+        modifiedTime: Schema.optional(Schema.String),
         name: Schema.optional(Schema.String),
         size: Schema.optional(Schema.String),
+        version: Schema.optional(Schema.String),
       })
     )
   ),
   nextPageToken: Schema.optional(Schema.String),
+});
+const TempDocListingBody = Schema.Struct({
+  files: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        appProperties: Schema.optional(
+          Schema.Struct({ [TEMP_DOC_RESULT_PROPERTY]: Schema.optional(Schema.String) })
+        ),
+        id: Schema.optional(Schema.String),
+      })
+    )
+  ),
 });
 const CreatedFileBody = Schema.Struct({ id: Schema.optional(Schema.String) });
 
@@ -140,6 +189,7 @@ const readAboutBody = jsonBodyDecoder(AboutBody, {});
 const readFolderBody = jsonBodyDecoder(FolderBody, {});
 const readListingBody = jsonBodyDecoder(ListingBody, {});
 const readCreatedFileBody = jsonBodyDecoder(CreatedFileBody, {});
+const readTempDocListingBody = jsonBodyDecoder(TempDocListingBody, {});
 
 /** Maps a failed Drive response to a content-free failure code. */
 export async function driveFailureFor(response: Response): Promise<GoogleDriveFailure> {
@@ -207,7 +257,7 @@ export function buildAuthorizationUrl(input: {
 }
 
 async function postToken(fetchImpl: FetchLike, form: Record<string, string>) {
-  const response = await fetchImpl(TOKEN_URL, {
+  const response = await withRequestTimeout(fetchImpl)(TOKEN_URL, {
     body: new URLSearchParams(form).toString(),
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     method: "POST",
@@ -268,12 +318,16 @@ export async function refreshAccessToken(
 
 /** Revokes the grant at Google. A token Google no longer knows counts as revoked. */
 export async function revokeToken(fetchImpl: FetchLike, token: string) {
-  const response = await fetchImpl(REVOKE_URL, {
-    body: new URLSearchParams({ token }).toString(),
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    method: "POST",
-  });
-  return response.ok || response.status === 400;
+  try {
+    const response = await withRequestTimeout(fetchImpl)(REVOKE_URL, {
+      body: new URLSearchParams({ token }).toString(),
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      method: "POST",
+    });
+    return response.ok || response.status === 400;
+  } catch {
+    return false;
+  }
 }
 
 export function missingGrantedScopes(granted: readonly string[]) {
@@ -282,7 +336,7 @@ export function missingGrantedScopes(granted: readonly string[]) {
 
 export async function getAccountEmail(fetchImpl: FetchLike, accessToken: string) {
   const response = await driveOk(
-    fetchImpl,
+    withRequestTimeout(fetchImpl),
     `${DRIVE_URL}/about?fields=user(emailAddress)`,
     bearer(accessToken)
   );
@@ -297,20 +351,30 @@ export interface DriveFolderFile {
   id: string;
   mimeType: string;
   name: string;
+  /** Drive's version, else its modified time: a change means the file was replaced or edited. */
+  revision?: string;
   size?: number;
 }
 
 function folderFileFrom(entry: {
   id?: string;
   mimeType?: string;
+  modifiedTime?: string;
   name?: string;
   size?: string;
+  version?: string;
 }): DriveFolderFile | null {
-  const { id, mimeType, name, size } = entry;
+  const { id, mimeType, modifiedTime, name, size, version } = entry;
   if (!(id && mimeType) || mimeType === FOLDER_MIME_TYPE) {
     return null;
   }
-  return { id, mimeType, name: name ?? "", size: size ? Number(size) : undefined };
+  return {
+    id,
+    mimeType,
+    name: name ?? "",
+    revision: version ?? modifiedTime,
+    size: size ? Number(size) : undefined,
+  };
 }
 
 async function requireFolder(fetchImpl: FetchLike, accessToken: string, folderId: string) {
@@ -334,7 +398,7 @@ async function requireFolder(fetchImpl: FetchLike, accessToken: string, folderId
 function folderListingUrl(folderId: string, pageToken: string) {
   const url = new URL(`${DRIVE_URL}/files`);
   url.searchParams.set("q", `'${folderId}' in parents and trashed = false`);
-  url.searchParams.set("fields", "nextPageToken,files(id,name,mimeType,size)");
+  url.searchParams.set("fields", "nextPageToken,files(id,name,mimeType,size,version,modifiedTime)");
   url.searchParams.set("pageSize", String(LIST_PAGE_SIZE));
   url.searchParams.set("orderBy", "name");
   url.searchParams.set("supportsAllDrives", "true");
@@ -355,13 +419,16 @@ export async function listFolderFiles(
   folderId: string,
   cap: number
 ) {
-  await requireFolder(fetchImpl, accessToken, folderId);
+  const timed = withRequestTimeout(fetchImpl);
+  await requireFolder(timed, accessToken, folderId);
   const files: DriveFolderFile[] = [];
   let pageToken = "";
+  let pages = 0;
   do {
+    pages += 1;
     // biome-ignore lint/performance/noAwaitInLoops: Drive pages are sequential; each needs the previous page token.
     const response = await driveOk(
-      fetchImpl,
+      timed,
       folderListingUrl(folderId, pageToken),
       bearer(accessToken)
     );
@@ -373,28 +440,87 @@ export async function listFolderFiles(
       }
     }
     pageToken = page.nextPageToken ?? "";
-  } while (pageToken && files.length <= cap);
+  } while (pageToken && files.length <= cap && pages < MAX_LIST_PAGES);
   return { files: files.slice(0, cap), moreThanCap: files.length > cap || Boolean(pageToken) };
 }
 
-async function copyAsGoogleDoc(fetchImpl: FetchLike, accessToken: string, fileId: string) {
+export interface TempDocTag {
+  createdAt: number;
+  resultId: string;
+}
+
+function tempDocMetadata(tag: TempDocTag) {
+  return JSON.stringify({
+    appProperties: {
+      [TEMP_DOC_CREATED_PROPERTY]: String(tag.createdAt),
+      [TEMP_DOC_PROPERTY]: "1",
+      [TEMP_DOC_RESULT_PROPERTY]: tag.resultId,
+    },
+    mimeType: GOOGLE_DOC_MIME_TYPE,
+    name: TEMP_DOC_NAME,
+    parents: ["root"],
+  });
+}
+
+async function copyAsGoogleDoc(
+  fetchImpl: FetchLike,
+  accessToken: string,
+  fileId: string,
+  tag: TempDocTag
+) {
   const url = `${DRIVE_URL}/files/${encodeURIComponent(fileId)}/copy?ocrLanguage=${OCR_LANGUAGE}&supportsAllDrives=true&fields=id`;
   return await fetchImpl(url, {
     ...bearer(accessToken, { "Content-Type": "application/json" }),
-    body: JSON.stringify({
-      mimeType: GOOGLE_DOC_MIME_TYPE,
-      name: TEMP_DOC_NAME,
-      parents: ["root"],
-    }),
+    body: tempDocMetadata(tag),
     method: "POST",
   });
+}
+
+/** Reads a body, refusing (and cancelling) it as soon as it passes `cap` bytes. */
+export async function readCappedBytes(response: Response, cap: number) {
+  const declared = Number(response.headers.get("Content-Length") ?? "");
+  if (declared > cap) {
+    await response.body?.cancel();
+    throw new GoogleDriveError("too_large_for_drive_ocr");
+  }
+  const reader = response.body?.getReader();
+  if (!reader) {
+    return new Uint8Array(0);
+  }
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    // biome-ignore lint/performance/noAwaitInLoops: a stream is read one chunk after another.
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+    total += value.byteLength;
+    if (total > cap) {
+      await reader.cancel();
+      throw new GoogleDriveError("too_large_for_drive_ocr");
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
 }
 
 /**
  * The documented fallback when Drive refuses to copy a file the app did not create: read the
  * bytes (drive.readonly) and import them as a new Google Doc the app owns (drive.file).
  */
-async function importAsGoogleDoc(fetchImpl: FetchLike, accessToken: string, file: DriveFolderFile) {
+async function importAsGoogleDoc(
+  fetchImpl: FetchLike,
+  accessToken: string,
+  file: DriveFolderFile,
+  tag: TempDocTag
+) {
   const download = await fetchImpl(
     `${DRIVE_URL}/files/${encodeURIComponent(file.id)}?alt=media&supportsAllDrives=true`,
     bearer(accessToken)
@@ -403,17 +529,13 @@ async function importAsGoogleDoc(fetchImpl: FetchLike, accessToken: string, file
     throw new GoogleDriveError(await driveFailureFor(download));
   }
   const [bytes, start] = await Promise.all([
-    download.arrayBuffer(),
+    readCappedBytes(download, MAX_OCR_SOURCE_BYTES),
     fetchImpl(`${UPLOAD_URL}?uploadType=resumable&ocrLanguage=${OCR_LANGUAGE}&fields=id`, {
       ...bearer(accessToken, {
         "Content-Type": "application/json; charset=UTF-8",
         "X-Upload-Content-Type": file.mimeType,
       }),
-      body: JSON.stringify({
-        mimeType: GOOGLE_DOC_MIME_TYPE,
-        name: TEMP_DOC_NAME,
-        parents: ["root"],
-      }),
+      body: tempDocMetadata(tag),
       method: "POST",
     }),
   ]);
@@ -428,14 +550,19 @@ async function importAsGoogleDoc(fetchImpl: FetchLike, accessToken: string, file
   });
 }
 
-async function createTempDoc(fetchImpl: FetchLike, accessToken: string, file: DriveFolderFile) {
-  let response = await copyAsGoogleDoc(fetchImpl, accessToken, file.id);
+async function createTempDoc(
+  fetchImpl: FetchLike,
+  accessToken: string,
+  file: DriveFolderFile,
+  tag: TempDocTag
+) {
+  let response = await copyAsGoogleDoc(fetchImpl, accessToken, file.id, tag);
   if (!response.ok) {
     const failure = await driveFailureFor(response);
     if (failure !== "file_not_accessible" && failure !== "insufficient_scope") {
       throw new GoogleDriveError(failure);
     }
-    response = await importAsGoogleDoc(fetchImpl, accessToken, file);
+    response = await importAsGoogleDoc(fetchImpl, accessToken, file, tag);
   }
   if (!response.ok) {
     throw new GoogleDriveError(await driveFailureFor(response));
@@ -481,7 +608,8 @@ async function exportPlainText(
       bearer(accessToken)
     );
     if (exported.ok) {
-      return { ok: true, text: await exported.text() };
+      const bytes = await readCappedBytes(exported, MAX_OCR_SOURCE_BYTES);
+      return { ok: true, text: new TextDecoder().decode(bytes) };
     }
     const failure = await driveFailureFor(exported);
     return { failure: failure === "unexpected_response" ? "ocr_failed" : failure, ok: false };
@@ -499,12 +627,54 @@ async function exportPlainText(
 export async function ocrFileText(
   fetchImpl: FetchLike,
   accessToken: string,
-  file: DriveFolderFile
+  file: DriveFolderFile,
+  tag: TempDocTag
 ): Promise<DriveOcrResult> {
-  const tempId = await createTempDoc(fetchImpl, accessToken, file);
+  if ((file.size ?? 0) > MAX_OCR_SOURCE_BYTES) {
+    throw new GoogleDriveError("too_large_for_drive_ocr");
+  }
+  const timed = withRequestTimeout(fetchImpl);
+  const tempId = await createTempDoc(timed, accessToken, file, tag);
   // The delete waits for the export. `exportPlainText` never throws, so the delete always runs.
-  return await exportPlainText(fetchImpl, accessToken, tempId).then(async (outcome) => ({
+  return await exportPlainText(timed, accessToken, tempId).then(async (outcome) => ({
     ...outcome,
-    tempDocDeleted: await deleteTempDoc(fetchImpl, accessToken, tempId),
+    tempDocDeleted: await deleteTempDoc(timed, accessToken, tempId),
   }));
+}
+
+function staleTempDocsUrl(createdBefore: number, limit: number) {
+  const url = new URL(`${DRIVE_URL}/files`);
+  url.searchParams.set(
+    "q",
+    `appProperties has { key='${TEMP_DOC_PROPERTY}' and value='1' } and createdTime < '${new Date(createdBefore).toISOString()}'`
+  );
+  url.searchParams.set("fields", "files(id,appProperties)");
+  url.searchParams.set("pageSize", String(limit));
+  return url.toString();
+}
+
+/**
+ * Temporary OCR Docs this app created before `createdBefore` and never deleted: one bounded
+ * page. Drive's `appProperties` are private to this app, so only its own Docs match.
+ */
+export async function listStaleTempDocs(
+  fetchImpl: FetchLike,
+  accessToken: string,
+  createdBefore: number,
+  limit: number
+) {
+  const response = await driveOk(
+    withRequestTimeout(fetchImpl),
+    staleTempDocsUrl(createdBefore, limit),
+    bearer(accessToken)
+  );
+  const body = await readTempDocListingBody(response);
+  return (body.files ?? []).flatMap((entry) =>
+    entry.id ? [{ id: entry.id, resultId: entry.appProperties?.[TEMP_DOC_RESULT_PROPERTY] }] : []
+  );
+}
+
+/** Deletes one leftover temporary Doc; true when Drive confirms it is gone. */
+export async function deleteStaleTempDoc(fetchImpl: FetchLike, accessToken: string, docId: string) {
+  return await deleteTempDoc(withRequestTimeout(fetchImpl), accessToken, docId);
 }
