@@ -119,12 +119,12 @@ const AIRLINES = [
   { name: "LOT Polish Airlines", src: LotPolish },
 ];
 
-// Pixels per second; the companies row runs the other way.
+// Pixels per second; the middle row runs the other way.
 const SPEED = 40;
 
 const TICKERS = [
-  { id: "hotels", logos: HOTELS, title: "Hotels", velocity: SPEED },
-  { id: "companies", logos: CLIENTS, title: "Companies", velocity: -SPEED },
+  { id: "companies", logos: CLIENTS, title: "Companies", velocity: SPEED },
+  { id: "hotels", logos: HOTELS, title: "Hotels", velocity: -SPEED },
   { id: "airlines", logos: AIRLINES, title: "Airlines", velocity: SPEED },
 ];
 
@@ -148,7 +148,7 @@ export default function ClientsBoard() {
     <section aria-labelledby="home-clients-title" className="bg-public-paper py-24 lg:py-32">
       <div className={cn(PUBLIC_FRAME, "grid gap-6 lg:grid-cols-12 lg:items-end")}>
         <h2 className={`${PUBLIC_SECTION_TITLE} lg:col-span-6`} id="home-clients-title">
-          The hotels, companies and airlines we work with
+          The companies, hotels and airlines we work with
         </h2>
         <p className="max-w-[32rem] text-pretty text-lg text-public-muted leading-relaxed lg:col-span-5 lg:col-start-8">
           Companies whose conferences, incentive trips and offsites we have planned, and the hotel
