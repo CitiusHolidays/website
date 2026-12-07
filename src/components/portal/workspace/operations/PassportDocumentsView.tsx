@@ -14,6 +14,7 @@ import type { PassportDocumentsViewProps } from "../portalViewTypes";
 import { formatConvexError, openPortalFile, strong } from "../portalWorkspaceListHelpers";
 import { Badge, DeleteButton } from "../portalWorkspaceListUi";
 import { resolveUpdate } from "../workspaceStateTypes";
+import { type PassportNameScanJobCard, PassportNameScanModal } from "./PassportNameScanModal";
 import { PassportUploadModal } from "./PassportUploadModal";
 
 type PassportRow = PassportDocumentsViewProps["travellers"][number];
@@ -21,6 +22,7 @@ const MAX_PASSPORT_FILE_BYTES = 15 * 1024 * 1024;
 
 interface PassportDocumentsState {
   isUploading: boolean;
+  nameScanOpen: boolean;
   passportForm: {
     dateOfBirth: string;
     expiryDate: string;
@@ -30,6 +32,20 @@ interface PassportDocumentsState {
   uploadError: string;
   uploadTraveller: PassportRow | null;
   viewingTravellerId: string | null;
+}
+
+/** The Job Cards on screen, for the Passport Name Scan picker. The server re-checks each one. */
+function scanJobCards(rows: PassportRow[]): PassportNameScanJobCard[] {
+  const seen = new Map<string, PassportNameScanJobCard>();
+  for (const row of rows) {
+    if (row.jobCardId && !seen.has(row.jobCardId)) {
+      seen.set(row.jobCardId, {
+        id: row.jobCardId,
+        label: [row.jobCode, row.clientName].filter(Boolean).join(" · ") || "Job Card",
+      });
+    }
+  }
+  return [...seen.values()].sort((left, right) => left.label.localeCompare(right.label));
 }
 
 function passportRowLabel(row: PassportRow) {
@@ -145,6 +161,7 @@ function PassportRowActions({
 }
 
 export function PassportDocumentsView({
+  canScanPassportNames = false,
   canViewPassportScans,
   travellers,
   has,
@@ -162,6 +179,7 @@ export function PassportDocumentsView({
   const { confirm } = usePortalConfirm();
   const initialPassportState: PassportDocumentsState = {
     isUploading: false,
+    nameScanOpen: false,
     passportForm: {
       dateOfBirth: "",
       expiryDate: "",
@@ -173,8 +191,16 @@ export function PassportDocumentsView({
     viewingTravellerId: null,
   };
   const [passportState, patchPassportState] = usePatchReducer(initialPassportState);
-  const { uploadTraveller, isUploading, uploadError, passportForm, viewingTravellerId } =
-    passportState;
+  const {
+    uploadTraveller,
+    isUploading,
+    uploadError,
+    passportForm,
+    viewingTravellerId,
+    nameScanOpen,
+  } = passportState;
+  const openNameScan = () => patchPassportState({ nameScanOpen: true });
+  const closeNameScan = () => patchPassportState({ nameScanOpen: false });
   const setUploadTraveller = (value: PassportDocumentsViewProps["travellers"][number] | null) =>
     patchPassportState({ uploadTraveller: value });
   const setIsUploading = (value: boolean) => patchPassportState({ isUploading: value });
@@ -284,6 +310,17 @@ export function PassportDocumentsView({
 
   return (
     <div className="space-y-6">
+      {canScanPassportNames ? (
+        <div className="flex justify-end">
+          <Button
+            className="portal-small-btn border-brand-border bg-brand-light text-brand-dark hover:bg-brand-light/70"
+            onClick={openNameScan}
+            type="button"
+          >
+            Read names from Google Drive
+          </Button>
+        </div>
+      ) : null}
       <SelectableDataTable
         columns={[
           {
@@ -347,6 +384,13 @@ export function PassportDocumentsView({
         uploadError={uploadError}
         uploadTraveller={uploadTraveller}
       />
+      {canScanPassportNames ? (
+        <PassportNameScanModal
+          jobCards={scanJobCards(travellers)}
+          onClose={closeNameScan}
+          open={nameScanOpen}
+        />
+      ) : null}
     </div>
   );
 }

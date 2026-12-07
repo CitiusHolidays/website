@@ -32,10 +32,12 @@ const SCHEDULED_JOB_CONTROLS = [
   ["cleanup_portal_rate_limits", "jobs.cleanup_portal_rate_limits"],
   ["cleanup_sacred_bharat_rate_limits", "jobs.cleanup_sacred_bharat_rate_limits"],
   ["issue_pending_booking_invoices", "jobs.issue_pending_booking_invoices"],
+  ["maintain_google_drive", "jobs.maintain_google_drive"],
   ["purge_commercial_files", "jobs.purge_commercial_files"],
   ["purge_customer_app_sign_in_links", "jobs.purge_customer_app_sign_in_links"],
   ["purge_field_passport_audit", "jobs.purge_field_passport_audit"],
   ["purge_office_check_ins", "jobs.purge_office_check_ins"],
+  ["purge_passport_name_scans", "jobs.purge_passport_name_scans"],
   ["reconcile_crm_metrics", "jobs.reconcile_crm_metrics"],
   ["reconcile_list_search", "jobs.reconcile_list_search"],
   ["reconcile_proposal_links", "jobs.reconcile_proposal_links"],
@@ -350,7 +352,7 @@ describe("registered exact-Admin Operational Controls", () => {
     const asAdmin = t.withIdentity(identity("auth_admin", "admin@citius.test"));
     const asDirector = t.withIdentity(identity("auth_director", "director@citius.test"));
 
-    expect(await asAdmin.query(listProductionTestRecipes, {})).toHaveLength(31);
+    expect(await asAdmin.query(listProductionTestRecipes, {})).toHaveLength(33);
     const recipeIds = PRODUCTION_TEST_RECIPES.map((recipe) => recipe.id);
     const result = await asAdmin.action(runProductionTestRecipes, {
       ...RELEASE_TARGET,
@@ -586,7 +588,7 @@ describe("registered exact-Admin Operational Controls", () => {
       commandId: "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
       reason: "Retire coarse controls and initialize the precise catalog.",
     });
-    expect(migrated.initializedControlKeys).toHaveLength(39);
+    expect(migrated.initializedControlKeys).toHaveLength(41);
     const direct = await t.run(async (ctx) => ctx.db.query("operationalControlStates").collect());
     expect(direct.filter((row) => row.key === "email.auth.verification")).toHaveLength(1);
     expect(direct.find((row) => row.key === "email.auth.verification")).toMatchObject({
@@ -659,7 +661,7 @@ describe("registered exact-Admin Operational Controls", () => {
 
     const catalog = await asAdmin.query(listOperationalControls, { at: NOW.getTime() });
 
-    expect(catalog).toHaveLength(39);
+    expect(catalog).toHaveLength(41);
     expect(catalog.map((entry) => entry.key)).toEqual(
       expect.arrayContaining([
         "email.auth.verification",
@@ -670,10 +672,12 @@ describe("registered exact-Admin Operational Controls", () => {
         "jobs.cleanup_passenger_exports",
         "jobs.cleanup_portal_rate_limits",
         "jobs.cleanup_sacred_bharat_rate_limits",
+        "jobs.maintain_google_drive",
         "jobs.purge_commercial_files",
         "jobs.purge_customer_app_sign_in_links",
         "jobs.purge_field_passport_audit",
         "jobs.purge_office_check_ins",
+        "jobs.purge_passport_name_scans",
         "jobs.reconcile_crm_metrics",
         "jobs.reconcile_list_search",
         "jobs.reconcile_proposal_links",
@@ -994,14 +998,14 @@ describe("registered exact-Admin Operational Controls", () => {
       expectedRevision: 0,
       reason: "Initialize the exact local release target for source verification.",
     });
-    expect(activated.initializedControlKeys).toHaveLength(39);
+    expect(activated.initializedControlKeys).toHaveLength(41);
     const persisted = await t.run(async (ctx) => ({
       audits: await ctx.db.query("operationalControlAuditEvents").collect(),
       markers: await ctx.db.query("operationalControlPlaneState").collect(),
       states: await ctx.db.query("operationalControlStates").collect(),
     }));
     expect(persisted.markers).toHaveLength(1);
-    expect(persisted.states).toHaveLength(39);
+    expect(persisted.states).toHaveLength(41);
     expect(persisted.audits).toContainEqual(
       expect.objectContaining({ action: "plane_activated", actorName: "Release setup" })
     );
@@ -1185,7 +1189,7 @@ describe("registered exact-Admin Operational Controls", () => {
     ).rejects.toThrow("OPERATIONAL_TEST_OVERRIDE_RETIRED");
   });
 
-  test("suppresses and records every one of the twenty-three scheduled jobs at execution time", async () => {
+  test("suppresses and records every one of the twenty-five scheduled jobs at execution time", async () => {
     const t = createHarness();
     await seedStaff(t);
     await t.mutation(activateOperationalControlPlane, {
@@ -1203,7 +1207,7 @@ describe("registered exact-Admin Operational Controls", () => {
         state: "disabled" as const,
       })),
       commandId: "21212121-1010-4010-8010-101010101010",
-      reason: "Pause all twenty-three job dispatches together to prove each named execution gate.",
+      reason: "Pause all twenty-five job dispatches together to prove each named execution gate.",
       restorationAfterMs: null,
     });
 
@@ -1213,7 +1217,7 @@ describe("registered exact-Admin Operational Controls", () => {
     const receipts = await t.run(async (ctx) =>
       ctx.db.query("operationalEffectReceipts").collect()
     );
-    expect(receipts).toHaveLength(23);
+    expect(receipts).toHaveLength(25);
     expect(new Set(receipts.map((receipt) => receipt.controlKey))).toEqual(
       new Set(SCHEDULED_JOB_CONTROLS.map(([, key]) => key))
     );

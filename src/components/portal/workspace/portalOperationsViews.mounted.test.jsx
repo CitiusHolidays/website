@@ -63,8 +63,11 @@ const uploadUrl = async () => "https://example.com/upload";
 describe("Mounted portal operations views", () => {
   test("Job Cards preserves job code identity and status presentation", async () => {
     mock.module("convex/react", () => ({
+      useAction: () => noopMutation,
+      useMutation: () => noopMutation,
       usePaginatedQuery: () => ({ results: [], status: "LoadingFirstPage" }),
       useQuery: () => undefined,
+      useQuery_experimental: () => ({ status: "pending" }),
     }));
     const { JobCardsView } = await import("./operations/JobCardsView");
     const view = await mount(
@@ -414,6 +417,44 @@ describe("Mounted portal operations views", () => {
     ).toBe(true);
 
     await view.unmount();
+  });
+
+  test("Passport documents offer the Google Drive name scan only to staff allowed to run it", async () => {
+    const { PassportDocumentsView } = await import("./operations/PassportDocumentsView");
+    const props = {
+      canViewPassportScans: true,
+      deleteItem: noopDelete,
+      deleteSelected: noopBulkDelete,
+      encryptAndStorePassport: noopMutation,
+      generateUploadUrl: uploadUrl,
+      getPassportDocument: noopMutation,
+      has: manageVisa,
+      removeManyTravellers: noopMutation,
+      removePassport: noopMutation,
+      removeTraveller: noopMutation,
+      travellers: [
+        {
+          fullName: "Asha Patel",
+          hasPassportScan: false,
+          id: "trav-1",
+          jobCardId: "jc-1",
+          jobCode: "JC-0001-NS",
+          passportStatus: "Pending",
+        },
+      ],
+    };
+    const hasScanButton = (container) =>
+      [...container.querySelectorAll("button")].some((button) =>
+        button.textContent?.includes("Read names from Google Drive")
+      );
+
+    const allowed = await mount(<PassportDocumentsView {...props} canScanPassportNames />);
+    expect(hasScanButton(allowed.container)).toBe(true);
+    await allowed.unmount();
+
+    const refused = await mount(<PassportDocumentsView {...props} />);
+    expect(hasScanButton(refused.container)).toBe(false);
+    await refused.unmount();
   });
 
   test("Passport documents send Tour Manager-only users to the tour manager app for scans", async () => {

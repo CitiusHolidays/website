@@ -139,13 +139,14 @@ async function openMenu(button) {
 }
 
 describe("Settings view", () => {
-  test("opens on Staff and offers Live controls to the exact Admin only", async () => {
+  test("opens on Staff and offers Live controls and Integrations to the exact Admin only", async () => {
     const adminView = await mountSettings();
     expect(tabLabels(adminView.container)).toEqual([
       "Staff",
       "Dropdown values",
       "Leave workbook",
       "Live controls",
+      "Integrations",
     ]);
     expect(selectedTab(adminView.container)).toContain("Staff");
     expect(adminView.container.textContent).toContain("Staff access");
@@ -160,6 +161,14 @@ describe("Settings view", () => {
     ]);
     expect(selectedTab(directorView.container)).toContain("Staff");
     await directorView.unmount();
+
+    const directorIntegrations = await mountSettings({
+      access: director,
+      search: "tab=integrations",
+    });
+    expect(selectedTab(directorIntegrations.container)).toContain("Staff");
+    expect(directorIntegrations.container.textContent).not.toContain("Google Drive");
+    await directorIntegrations.unmount();
   });
 
   test("renders while the staff list is still loading", async () => {

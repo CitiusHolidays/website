@@ -6,7 +6,9 @@ import {
   portalDocumentPreviewDelivery,
   workerDocumentPreviewSourceDelivery,
 } from "./crm/documentPreviewHttp";
+import { googleDriveOAuthCallback } from "./crm/googleDriveOAuthHttp";
 import { assertE2eTargetIdentity, assertProvidedE2eSecret } from "./crm/lib/e2eAuth";
+import { GOOGLE_DRIVE_CALLBACK_PATH } from "./crm/lib/googleDriveApi";
 import { enforcePortalFileDownloadLimit } from "./crm/lib/portalFileDownloadLimit";
 import { uploadPhoto } from "./crm/postTourFeedbackHttp";
 import {
@@ -23,6 +25,8 @@ http.route({ handler: travelerFeedbackSubmit, method: "POST", path: "/traveler-f
 http.route({ handler: travelerFeedbackPhoto, method: "POST", path: "/traveler-feedback/photo" });
 
 http.route({ handler: uploadPhoto, method: "POST", path: "/post-tour-feedback/photo" });
+
+http.route({ handler: googleDriveOAuthCallback, method: "GET", path: GOOGLE_DRIVE_CALLBACK_PATH });
 
 interface E2eRequestBody {
   runId: string;

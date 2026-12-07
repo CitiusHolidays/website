@@ -61,6 +61,11 @@ const EXPECTED_CRONS = {
     name: "operationalScheduledJobs:issuePendingBookingInvoices",
     schedule: { hours: 1, type: "interval" },
   },
+  "maintain google drive": {
+    args: [{}],
+    name: "operationalScheduledJobs:maintainGoogleDrive",
+    schedule: { minutes: 15, type: "interval" },
+  },
   "purge activity logs after a year": {
     args: [{}],
     name: "operationalScheduledJobs:purgeActivityLogs",
@@ -95,6 +100,11 @@ const EXPECTED_CRONS = {
     args: [{}],
     name: "operationalScheduledJobs:purgeOldFeedback",
     schedule: { cron: "0 22 * * 0", type: "cron" },
+  },
+  "purge passport name scans": {
+    args: [{}],
+    name: "operationalScheduledJobs:purgePassportNameScans",
+    schedule: { cron: "30 20 * * *", type: "cron" },
   },
   "purge passport scans after trips": {
     args: [{}],
@@ -144,7 +154,7 @@ const EXPECTED_CRONS = {
 } satisfies Record<string, SerializedCron>;
 
 describe("Convex cron registry", () => {
-  test("Registers the exact twenty-three internal jobs, arguments, and schedules", () => {
+  test("Registers the exact twenty-five internal jobs, arguments, and schedules", () => {
     // SAFETY: Convex Crons stores its serializable registry on this runtime-owned field.
     const registry = fromPartial<typeof crons & { crons: Record<string, SerializedCron> }>(
       crons
@@ -152,7 +162,7 @@ describe("Convex cron registry", () => {
 
     expect(Object.keys(registry).sort()).toEqual(Object.keys(EXPECTED_CRONS).sort());
     expect(registry).toEqual(EXPECTED_CRONS);
-    expect(new Set(Object.keys(registry)).size).toBe(23);
+    expect(new Set(Object.keys(registry)).size).toBe(25);
     expect(Object.values(registry).every((job) => !job.name.startsWith("api."))).toBe(true);
   });
 
@@ -181,8 +191,8 @@ describe("Convex cron registry", () => {
       )
     );
 
-    expect(dispatches).toHaveLength(23);
-    expect(new Set(dispatches).size).toBe(23);
+    expect(dispatches).toHaveLength(25);
+    expect(new Set(dispatches).size).toBe(25);
     expect(dispatches.every((name) => name.includes(":"))).toBe(true);
   });
 

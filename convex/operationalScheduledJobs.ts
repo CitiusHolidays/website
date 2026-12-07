@@ -13,6 +13,7 @@ export const scheduledJobValidator = v.union(
   v.literal("cleanup_portal_rate_limits"),
   v.literal("cleanup_sacred_bharat_rate_limits"),
   v.literal("issue_pending_booking_invoices"),
+  v.literal("maintain_google_drive"),
   v.literal("purge_activity_logs"),
   v.literal("purge_commercial_files"),
   v.literal("purge_customer_app_sign_in_links"),
@@ -20,6 +21,7 @@ export const scheduledJobValidator = v.union(
   v.literal("purge_inactive_customer_accounts"),
   v.literal("purge_office_check_ins"),
   v.literal("purge_old_feedback"),
+  v.literal("purge_passport_name_scans"),
   v.literal("purge_passport_scans"),
   v.literal("purge_unconverted_enquiries"),
   v.literal("reconcile_crm_metrics"),
@@ -39,6 +41,7 @@ export const SCHEDULED_JOBS = [
   "cleanup_portal_rate_limits",
   "cleanup_sacred_bharat_rate_limits",
   "issue_pending_booking_invoices",
+  "maintain_google_drive",
   "purge_activity_logs",
   "purge_commercial_files",
   "purge_customer_app_sign_in_links",
@@ -46,6 +49,7 @@ export const SCHEDULED_JOBS = [
   "purge_inactive_customer_accounts",
   "purge_office_check_ins",
   "purge_old_feedback",
+  "purge_passport_name_scans",
   "purge_passport_scans",
   "purge_unconverted_enquiries",
   "reconcile_crm_metrics",
@@ -67,6 +71,7 @@ const CONTROL_KEY_BY_JOB = {
   cleanup_portal_rate_limits: "jobs.cleanup_portal_rate_limits",
   cleanup_sacred_bharat_rate_limits: "jobs.cleanup_sacred_bharat_rate_limits",
   issue_pending_booking_invoices: "jobs.issue_pending_booking_invoices",
+  maintain_google_drive: "jobs.maintain_google_drive",
   purge_activity_logs: "jobs.purge_activity_logs",
   purge_commercial_files: "jobs.purge_commercial_files",
   purge_customer_app_sign_in_links: "jobs.purge_customer_app_sign_in_links",
@@ -74,6 +79,7 @@ const CONTROL_KEY_BY_JOB = {
   purge_inactive_customer_accounts: "jobs.purge_inactive_customer_accounts",
   purge_office_check_ins: "jobs.purge_office_check_ins",
   purge_old_feedback: "jobs.purge_old_feedback",
+  purge_passport_name_scans: "jobs.purge_passport_name_scans",
   purge_passport_scans: "jobs.purge_passport_scans",
   purge_unconverted_enquiries: "jobs.purge_unconverted_enquiries",
   reconcile_crm_metrics: "jobs.reconcile_crm_metrics",
@@ -114,6 +120,10 @@ const MUTATION_BY_JOB = {
     mutation: internal.bookingInvoices.issuePendingBookingInvoicesWhenConfigured,
     mutationName: "bookingInvoices:issuePendingBookingInvoicesWhenConfigured",
   },
+  maintain_google_drive: {
+    mutation: internal.crm.googleDriveMaintenance.runMaintenance,
+    mutationName: "crm/googleDriveMaintenance:runMaintenance",
+  },
   purge_activity_logs: {
     mutation: internal.crm.retention.activityLogs.purgeExpired,
     mutationName: "crm/retention/activityLogs:purgeExpired",
@@ -141,6 +151,10 @@ const MUTATION_BY_JOB = {
   purge_old_feedback: {
     mutation: internal.crm.retention.feedback.purgeExpired,
     mutationName: "crm/retention/feedback:purgeExpired",
+  },
+  purge_passport_name_scans: {
+    mutation: internal.crm.passportNameScanRetention.purgeExpired,
+    mutationName: "crm/passportNameScanRetention:purgeExpired",
   },
   purge_passport_scans: {
     mutation: internal.crm.retention.passportScans.purgeExpired,
@@ -290,6 +304,18 @@ export const purgeCustomerAppSignInLinks = internalAction({
 export const purgeFieldPassportAudit = internalAction({
   args: {},
   handler: controlledScheduledHandler("purge_field_passport_audit"),
+  returns: scheduledJobResult,
+});
+
+export const maintainGoogleDrive = internalAction({
+  args: {},
+  handler: controlledScheduledHandler("maintain_google_drive"),
+  returns: scheduledJobResult,
+});
+
+export const purgePassportNameScans = internalAction({
+  args: {},
+  handler: controlledScheduledHandler("purge_passport_name_scans"),
   returns: scheduledJobResult,
 });
 

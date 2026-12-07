@@ -31,6 +31,7 @@ import {
   shouldApplyCementScope,
 } from "./lib";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
+import { checkPassportName } from "./lib/passportNameExtraction";
 import {
   assertListSearchReady,
   buildTravellerListSearchText,
@@ -918,6 +919,59 @@ export const create = mutation({
   returns: travellerIdResultValidator,
 });
 
+/**
+ * The write every traveller edit shares: rebuild the list search text from the edited row, patch
+ * it, and queue the search and metric refreshes. Callers check authority first.
+ */
+async function writeTravellerEdit(
+  ctx: MutationCtx,
+  traveller: Doc<"travellers">,
+  patch: RuntimeObject,
+  searchContext: { jobCode: string | undefined; travelBatchReference: string | undefined }
+) {
+  patch.listSearchText = buildTravellerListSearchText({ ...traveller, ...patch }, searchContext);
+  await patchWithE2eOwnership(ctx, "travellers", traveller._id, patch);
+  await markListSearchDirty(ctx, "travellers", String(traveller._id));
+  await scheduleCrmMetricSync(ctx, "travellers", String(traveller._id));
+}
+
+/**
+ * Sets a traveller's given name, surname and full name through the same write as a traveller
+ * edit. Used by the Passport Name Scan after a staff member confirms a name; the caller has
+ * already checked traveller and passport authority on this traveller's Job Card. The names pass
+ * the passport name validator before the traveller or the activity message is written.
+ */
+export async function applyTravellerNames(
+  ctx: MutationCtx,
+  access: PortalAccess,
+  traveller: Doc<"travellers">,
+  job: Doc<"jobCards">,
+  names: { givenNames: string; surname: string }
+) {
+  const checked = checkPassportName(names.givenNames, names.surname);
+  if (!checked.ok) {
+    throw new ConvexError("Traveller name is not a valid passport name");
+  }
+  const { fullName } = checked;
+  await writeTravellerEdit(
+    ctx,
+    traveller,
+    {
+      fullName,
+      givenName: checked.givenNames,
+      surname: checked.surname,
+      updatedAt: Date.now(),
+    },
+    { jobCode: job.jobCode, travelBatchReference: traveller.travelBatchReference }
+  );
+  await createActivity(ctx, access, {
+    action: "updated",
+    entityId: traveller._id,
+    entityType: "traveller",
+    message: `${fullName} name confirmed from passport scan`,
+  });
+}
+
 export const update = mutation({
   args: {
     ...guestContactArgs,
@@ -1003,17 +1057,10 @@ export const update = mutation({
       : null;
     patch.travelBatchCode = nextTravelBatch?.batchCode ?? "";
     patch.travelBatchReference = nextTravelBatch?.batchReference ?? "";
-    patch.listSearchText = buildTravellerListSearchText(
-      { ...traveller, ...patch },
-      {
-        jobCode: job.jobCode,
-        travelBatchReference: nextTravelBatch?.batchReference,
-      }
-    );
-
-    await patchWithE2eOwnership(ctx, "travellers", travellerId, patch);
-    await markListSearchDirty(ctx, "travellers", String(travellerId));
-    await scheduleCrmMetricSync(ctx, "travellers", String(travellerId));
+    await writeTravellerEdit(ctx, traveller, patch, {
+      jobCode: job.jobCode,
+      travelBatchReference: nextTravelBatch?.batchReference,
+    });
 
     await syncTravellerVisaRecord(ctx, args, access, travellerId, patch, now);
 

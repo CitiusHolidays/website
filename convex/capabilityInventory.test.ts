@@ -18,12 +18,14 @@ interface Capability {
 }
 
 const CONVEX_ROOT = dirname(fileURLToPath(import.meta.url));
-const EXPECTED_CAPABILITY_HASH = "f159fded138ad0c31a6e25cea20ab6430386596429156d85db559fb03d43344a";
+const EXPECTED_CAPABILITY_HASH = "8b0dcdb2cf8f4adf9b80617637922d10e19c3cbdafa1b821f7f69d64571ccd6a";
 const ALLOWED_REGISTRATION_FACTORIES = new Set(["crm/commercialFiles.ts:mutationWithAccess"]);
 
 const ADMIN_ONLY_CAPABILITIES = new Set(["crm/postTourReports.archive"]);
 
 const ADMIN_ONLY_MODULES = new Set([
+  "crm/googleDriveConnection",
+  "crm/googleDriveConnectionActions",
   "crm/leaveApprovers",
   "crm/leavePolicy",
   "crm/officeCheckInAdmin",
@@ -145,6 +147,37 @@ describe("Convex capability inventory", () => {
       "crm/fieldSync.listLatestHeadcounts:query:public-product",
       "crm/fieldSync.pushHeadcountStop:mutation:public-product",
       "crm/fieldSync.recordAnnouncement:mutation:public-product",
+    ]);
+  });
+
+  test("keeps the Google Drive connection Admin-only and Passport Name Scan workers internal", () => {
+    const modules = new Set([
+      "crm/googleDriveConnection",
+      "crm/googleDriveConnectionActions",
+      "crm/googleDriveMaintenance",
+      "crm/googleDriveMaintenanceActions",
+      "crm/passportNameScanActions",
+      "crm/passportNameScanRetention",
+      "crm/passportNameScans",
+    ]);
+    const publicEntries = discoverCapabilities()
+      .filter(({ kind, module }) => modules.has(module) && !kind.startsWith("internal"))
+      .map(
+        ({ classification, kind, module, name }) => `${module}.${name}:${kind}:${classification}`
+      );
+    expect(publicEntries).toEqual([
+      "crm/googleDriveConnection.clearLeftoverTempDocs:mutation:admin-only",
+      "crm/googleDriveConnection.getConnectionStatus:query:admin-only",
+      "crm/googleDriveConnectionActions.disconnect:action:admin-only",
+      "crm/googleDriveConnectionActions.retryRevocations:action:admin-only",
+      "crm/googleDriveConnectionActions.startConnection:action:admin-only",
+      // Each Passport Name Scan entry point checks Manage Visa plus a Job Card grant itself.
+      "crm/passportNameScans.applyNames:mutation:public-product",
+      "crm/passportNameScans.dismissResult:mutation:public-product",
+      "crm/passportNameScans.getLatestScan:query:public-product",
+      "crm/passportNameScans.getScanAvailability:query:public-product",
+      "crm/passportNameScans.restartScan:mutation:public-product",
+      "crm/passportNameScans.startScan:mutation:public-product",
     ]);
   });
 

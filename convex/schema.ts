@@ -4,6 +4,7 @@ import { fieldPassportVariantValidator } from "./crm/fieldPassportOpenPolicy";
 import { leaveTypeValidator } from "./crm/leavePolicy";
 import { staffRoleValidator } from "./crm/lib/rolePolicy";
 import { officeCheckInTables } from "./crm/officeCheckInValidators";
+import { passportNameScanTables } from "./crm/passportNameScanValidators";
 import {
   contractingStatusValidator,
   inboundSourceValidator,
@@ -124,6 +125,7 @@ const productionTestRecipeIdValidator = v.union(
   v.literal("scheduled_job:cleanup_portal_rate_limits"),
   v.literal("scheduled_job:cleanup_sacred_bharat_rate_limits"),
   v.literal("scheduled_job:issue_pending_booking_invoices"),
+  v.literal("scheduled_job:maintain_google_drive"),
   v.literal("scheduled_job:purge_activity_logs"),
   v.literal("scheduled_job:purge_commercial_files"),
   v.literal("scheduled_job:purge_customer_app_sign_in_links"),
@@ -131,6 +133,7 @@ const productionTestRecipeIdValidator = v.union(
   v.literal("scheduled_job:purge_inactive_customer_accounts"),
   v.literal("scheduled_job:purge_office_check_ins"),
   v.literal("scheduled_job:purge_old_feedback"),
+  v.literal("scheduled_job:purge_passport_name_scans"),
   v.literal("scheduled_job:purge_passport_scans"),
   v.literal("scheduled_job:purge_unconverted_enquiries"),
   v.literal("scheduled_job:reconcile_crm_metrics"),
@@ -1335,6 +1338,20 @@ export default defineSchema({
     .index("by_flightGroupId", ["flightGroupId"])
     .index("by_jobCardId_importKey", ["jobCardId", "importKey"]),
 
+  // Passport Name Scan (ADR 0021): the CRM's one Google account, and pending OAuth states.
+  googleDriveConnections: defineTable(passportNameScanTables.googleDriveConnections).index(
+    "by_key",
+    ["key"]
+  ),
+  googleDriveOAuthStates: defineTable(passportNameScanTables.googleDriveOAuthStates).index(
+    "by_stateDigest",
+    ["stateDigest"]
+  ),
+  googleDriveRevocations: defineTable(passportNameScanTables.googleDriveRevocations).index(
+    "by_exhausted_and_nextAttemptAt",
+    ["exhausted", "nextAttemptAt"]
+  ),
+
   hotels: defineTable({
     checkInDate: v.optional(v.string()),
     checkOutDate: v.optional(v.string()),
@@ -2155,6 +2172,31 @@ export default defineSchema({
     .index("by_travellerId", ["travellerId"])
     .index("by_passportNumberHash", ["passportNumberHash"])
     .index("by_storageId", ["storageId"]),
+
+  // Passport Name Scan (ADR 0021): names read from a Drive folder, held for staff review and
+  // purged 30 days after the scan last started. Names only; no other passport data.
+  passportNameScanApplications: defineTable(passportNameScanTables.passportNameScanApplications)
+    .index("by_resultId", ["resultId"])
+    .index("by_runId", ["runId"])
+    .index("by_jobCardId_and_travellerId", ["jobCardId", "travellerId"]),
+  passportNameScanFolderBindings: defineTable(passportNameScanTables.passportNameScanFolderBindings)
+    .index("by_folderId", ["folderId"])
+    .index("by_jobCardId", ["jobCardId"]),
+  passportNameScanResults: defineTable(passportNameScanTables.passportNameScanResults)
+    .index("by_runId_and_driveFileId", ["runId", "driveFileId"])
+    .index("by_runId_and_ocrStatus", ["runId", "ocrStatus"]),
+  passportNameScanRuns: defineTable(passportNameScanTables.passportNameScanRuns)
+    .index("by_jobCardId_and_folderId", ["jobCardId", "folderId"])
+    .index("by_jobCardId_and_status", ["jobCardId", "status"])
+    .index("by_jobCardId_and_startedAt", ["jobCardId", "startedAt"])
+    .index("by_startedAt", ["startedAt"]),
+  passportNameScanTempDocs: defineTable(passportNameScanTables.passportNameScanTempDocs)
+    .index("by_runId", ["runId"])
+    .index("by_accountEmail_and_exhausted_and_nextAttemptAt", [
+      "accountEmail",
+      "exhausted",
+      "nextAttemptAt",
+    ]),
 
   paymentTerms: defineTable({
     createdAt: v.number(),

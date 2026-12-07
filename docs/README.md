@@ -28,6 +28,7 @@ provider or production proof.
 - [Notification email delivery](NOTIFICATION_EMAIL_DELIVERY.md) - delivery semantics and ledger.
 - [Commercial File retention](COMMERCIAL_FILE_RETENTION.md) - bounded purge and retry operations.
 - [Data retention schedule](DATA_RETENTION.md) - the retention jobs (off by default), dry-run reports and how to switch each on.
+- [Google Drive for Passport Name Scan](GOOGLE_DRIVE_PASSPORT_NAME_SCAN.md) - connecting the CRM Google account, consent screen, redirect URI and env vars (ADR 0021).
 - [Spreadsheet operations](SPREADSHEET_OPERATIONS.md) - bounded import/export states, replay, and cleanup.
 - [Portal operation-status UX](PORTAL_OPERATION_STATUS_UX.md) - visible state, retry, accessibility, privacy, and evidence matrix.
 - [Production Test Lab and Live Feature Controls](OPERATIONAL_CONTROLS.md) - exact-Admin testing, live-control, restoration, Undo, and rollout contracts.
