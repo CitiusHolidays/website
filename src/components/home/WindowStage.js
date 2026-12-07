@@ -5,11 +5,14 @@ import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import PublicContactCta from "@/components/ui/PublicContactCta";
 import { PUBLIC_FRAME } from "@/components/ui/publicFrame";
+import { PUBLIC_COMPANY_STATS } from "@/data/publicCompanyFacts";
 import { heroMediaDecision } from "@/lib/publicMediaPolicy";
 import { cn } from "@/lib/utils";
 import Japan from "@/static/places/japan.webp";
 import Kashmir from "@/static/places/kashmir.webp";
 import styles from "./home.module.css";
+
+const YEARS = PUBLIC_COMPANY_STATS.find((stat) => stat.label === "Years in Business")?.value;
 
 const SOURCES = [
   { media: "(max-width: 768px)", src: "/hero-sm.mp4" },
@@ -240,7 +243,7 @@ export default function WindowStage() {
                 </h1>
                 <p className="mt-4 max-w-[30rem] text-pretty text-[0.9375rem] text-white/88 leading-relaxed sm:text-base">
                   Holidays, corporate travel, conferences, incentive trips and pilgrimages, planned
-                  by our teams in Mumbai, Kolkata and Bangalore since 2016.
+                  by our teams in Mumbai, Kolkata and Bangalore for {YEARS} years.
                 </p>
                 <PublicContactCta className="mt-6 sm:mt-7">Plan your trip</PublicContactCta>
               </div>
