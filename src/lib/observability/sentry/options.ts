@@ -1,4 +1,5 @@
-import type { init } from "@sentry/nextjs";
+import type { breadcrumbsIntegration, init } from "@sentry/nextjs";
+import { envelopeGuardIntegration } from "./envelope";
 import {
   SENTRY_ERROR_SAMPLE_RATE,
   SENTRY_PER_SOURCE_EVENTS_PER_MINUTE,
@@ -15,27 +16,53 @@ import { createBeforeSend, createSourceRateLimiter } from "./scrub";
 
 type SentryInitOptions = NonNullable<Parameters<typeof init>[0]>;
 
-export type SentryRuntime = "browser" | "server";
-
-export interface SentryRuntimeSettings {
+interface SharedRuntimeSettings {
   dsn: string;
   environment: string;
   release: string | undefined;
-  runtime: SentryRuntime;
 }
+
+interface BrowserRuntimeSettings extends SharedRuntimeSettings {
+  /** The SDK's factory, passed in so this module never imports the SDK at runtime. */
+  breadcrumbsIntegration: typeof breadcrumbsIntegration;
+  runtime: "browser";
+}
+
+interface ServerRuntimeSettings extends SharedRuntimeSettings {
+  runtime: "server";
+}
+
+export type SentryRuntimeSettings = BrowserRuntimeSettings | ServerRuntimeSettings;
 
 /**
  * Integrations that record more than errors: page and navigation tracing, session health
  * pings, Session Replay, and the user Feedback widget. None is wanted, even when a later SDK
- * version adds one to the defaults.
+ * version adds one to the defaults. The default `Breadcrumbs` integration is replaced in the
+ * browser by one configured with BROWSER_BREADCRUMBS.
  */
 const EXCLUDED_INTEGRATIONS = new Set([
+  "Breadcrumbs",
   "BrowserSession",
   "BrowserTracing",
   "Feedback",
   "Replay",
   "ReplayCanvas",
 ]);
+
+/**
+ * Browser breadcrumbs: navigation only. DOM breadcrumbs (`ui.click`, `ui.input`) describe the
+ * element touched, including its `aria-label`, and staff screens label controls with a
+ * traveller's name. Console, fetch, and XHR breadcrumbs carry free text and URLs, and `sentry`
+ * breadcrumbs repeat earlier error messages. The scrubber drops all of these again.
+ */
+export const BROWSER_BREADCRUMBS = {
+  console: false,
+  dom: false,
+  fetch: false,
+  history: true,
+  sentry: false,
+  xhr: false,
+} as const;
 
 /**
  * Browser noise with no diagnostic value: the ResizeObserver loop notice is a spec-defined
@@ -78,24 +105,35 @@ export const SENTRY_DATA_COLLECTION = {
   userInfo: false,
 } satisfies SentryInitOptions["dataCollection"];
 
+/**
+ * Tracing is off by omission: neither `tracesSampleRate` nor `tracesSampler` is set, so the
+ * SDK's `hasSpansEnabled` is false and no span is ever sampled, not even under an incoming
+ * `sentry-trace` header that says "sampled". Setting `tracesSampleRate: 0` would not do this:
+ * it enables tracing and lets a sampled parent through. `traceLifecycle: "static"` also stops
+ * the server SDK adding its span-streaming integration, and the envelope guard drops any
+ * non-error item that still appears.
+ */
 export function buildSentryOptions(settings: SentryRuntimeSettings): SentryInitOptions {
   const beforeSend = createBeforeSend(createSourceRateLimiter(SENTRY_PER_SOURCE_EVENTS_PER_MINUTE));
+  const added = [envelopeGuardIntegration()];
+  if (settings.runtime === "browser") {
+    added.push(settings.breadcrumbsIntegration(BROWSER_BREADCRUMBS));
+  }
   return {
     beforeSend,
-    // Performance monitoring is off, so a transaction is never sent.
     beforeSendTransaction: () => null,
     dataCollection: SENTRY_DATA_COLLECTION,
     denyUrls: settings.runtime === "browser" ? EXTENSION_URLS : undefined,
     dsn: settings.dsn,
     environment: settings.environment,
     ignoreErrors: IGNORED_ERRORS,
-    integrations: withoutExcludedIntegrations,
+    integrations: (defaults) => [...withoutExcludedIntegrations(defaults), ...added],
     maxBreadcrumbs: 30,
     release: settings.release,
     sampleRate: SENTRY_ERROR_SAMPLE_RATE,
     sendClientReports: false,
+    traceLifecycle: "static",
     tracePropagationTargets: [],
-    tracesSampleRate: 0,
     tunnel: settings.runtime === "browser" ? SENTRY_TUNNEL_PATH : undefined,
   };
 }

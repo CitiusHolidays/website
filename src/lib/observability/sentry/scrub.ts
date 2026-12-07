@@ -1,12 +1,27 @@
-import type { Breadcrumb, Event, Exception, StackFrame } from "@sentry/nextjs";
-import { isRuntimeBoolean, isRuntimeNumber, isRuntimeString } from "@/lib/runtimeValues";
+import type {
+  Breadcrumb,
+  ErrorEvent,
+  Event,
+  Exception,
+  SeverityLevel,
+  StackFrame,
+} from "@sentry/nextjs";
+import {
+  isRuntimeBoolean,
+  isRuntimeNumber,
+  isRuntimeObject,
+  isRuntimeString,
+} from "@/lib/runtimeValues";
 import { SENTRY_MAX_EVENT_BYTES, SENTRY_REDACTION_POLICY_VERSION } from "./policy.mjs";
 
 /**
- * The one write-time scrubber every Sentry runtime (browser, Node, edge) runs in `beforeSend`.
- * See docs/ERROR_MONITORING_READINESS.md for the privacy allowlist it implements: only bounded
- * diagnostics leave the process, and anything that can hold a person's data is dropped or
- * redacted first.
+ * The one scrubber every path to Sentry runs: `beforeSend` in the browser, Node, and edge SDKs,
+ * the envelope guard after the SDK has finished enriching an event, and the same-origin tunnel
+ * for envelopes posted by browsers. See docs/ERROR_MONITORING_READINESS.md for the policy.
+ *
+ * It builds a new event from an allowlist instead of deleting known-bad fields, so a field a
+ * later SDK version adds is dropped until someone reviews it. Every kept field is type-checked
+ * at runtime, because the tunnel feeds it JSON from the open internet.
  */
 
 const MAX_TEXT_LENGTH = 1024;
@@ -14,31 +29,68 @@ const MAX_SHORT_TEXT_LENGTH = 256;
 const MAX_BREADCRUMBS = 30;
 const MAX_EXCEPTIONS = 5;
 const MAX_FRAMES = 50;
-const MAX_TAGS = 30;
+const MAX_FINGERPRINT_PARTS = 10;
 const TRUNCATION_MARK = "…[truncated]";
 
 /** Request headers that may leave the process. Everything else, including cookies, is dropped. */
 const SAFE_REQUEST_HEADERS = new Set(["user-agent"]);
 
-/**
- * Contexts that describe the runtime, never the person. Only their scalar values are kept.
- * `nextjs` carries the route kind and path of a server error; its path is sanitized like a URL.
- */
-const SAFE_CONTEXTS = new Set(["app", "browser", "nextjs", "os", "react", "runtime", "trace"]);
+type ContextValueKind = "hex16" | "hex32" | "number" | "path" | "text";
 
 /**
- * Breadcrumb categories whose message is free text written by application or library code.
- * Their messages are dropped entirely; the breadcrumb still records that something was logged.
+ * Contexts that describe the runtime, never the person, and the keys kept from each. Anything
+ * not listed, including whole contexts such as `device`, `culture`, and `cloud_resource`, is
+ * dropped.
  */
-const MESSAGE_FREE_CATEGORIES = new Set(["console"]);
+const SAFE_CONTEXT_KEYS = {
+  app: { app_memory: "number", app_start_time: "text" },
+  browser: { name: "text", version: "text" },
+  nextjs: { request_path: "path", route_type: "text", router_kind: "text", router_path: "path" },
+  os: { name: "text", version: "text" },
+  react: { version: "text" },
+  runtime: { name: "text", version: "text" },
+  trace: { span_id: "hex16", trace_id: "hex32" },
+} as const satisfies Readonly<Record<string, Readonly<Record<string, ContextValueKind>>>>;
 
-const ABSOLUTE_URL_QUERY = /\b(https?:\/\/[^\s?#"'<>]+)[?#][^\s"'<>]*/gi;
-const RELATIVE_PATH_QUERY = /((?:^|[\s("'=])\/[^\s?#"'<>]*)[?#][^\s"'<>]*/g;
+type TagValueKind = "boolean" | "text";
+
+/** Tags this site sets or the Next.js SDK sets about the build. Every other tag is dropped. */
+const SAFE_TAG_KEYS = {
+  boundary: "text",
+  source: "text",
+  turbopack: "boolean",
+} as const satisfies Readonly<Record<string, TagValueKind>>;
+
+/**
+ * Breadcrumbs this site records itself use this category prefix. Only those and navigation
+ * breadcrumbs are kept; UI, console, fetch, XHR, and SDK breadcrumbs are dropped.
+ */
+const OWN_BREADCRUMB_PREFIX = "citius.";
+const UI_BREADCRUMB_PREFIX = "ui.";
+
+const SEVERITY_LEVELS = new Set<SeverityLevel>([
+  "debug",
+  "error",
+  "fatal",
+  "info",
+  "log",
+  "warning",
+]);
+
+// A query string attached to any token, absolute or relative: `profile?email=a@b.c`,
+// `/trips?id=1`, `?token=x`. A bare trailing `?` ends a sentence and is kept.
+const QUERY_IN_TOKEN = /\?[^\s"'<>]+/g;
+// A fragment on a token that looks like a URL or path (`/a#b`, `doc.html#x`, `a=b#c`). React's
+// `error #418` style codes stand alone and are kept.
+const FRAGMENT_IN_PATH = /((?:^|[\s("'=])[^\s"'<>#]*[/.=][^\s"'<>#]*)#[^\s"'<>]*/g;
+// A bare fragment carrying parameters, such as an OAuth `#access_token=...`.
+const PARAMETER_FRAGMENT = /(^|[\s("'])#[^\s"'<>]*=[^\s"'<>]*/g;
 const BEARER_TOKEN = /\bbearer\s+[A-Za-z0-9._~+/=-]+/gi;
 const JWT = /\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*/g;
 const SECRET_ASSIGNMENT =
   /\b(api[_-]?key|authorization|cookie|passw(?:or)?d|secret|session|signature|token)(["']?\s*[:=]\s*["']?)(?!bearer\b|\[)[^\s"',;&]+/gi;
 const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
+const HAS_EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
 // Convex document ids: lowercase base32, mixing letters and digits.
 const CONVEX_ID = /\b(?=[a-z0-9]*\d)(?=[a-z0-9]*[a-z])[a-z0-9]{28,40}\b/g;
 const LONG_TOKEN = /\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{32,}\b/g;
@@ -55,12 +107,25 @@ const QUERY_START = /[?#]/;
 const MIN_PHONE_DIGITS = 10;
 const MAX_PHONE_DIGITS = 15;
 
+// Next.js client build output, as the browser reports it or after the SDK's `app://` rewrite.
+// Only these keep their exact path, so uploaded source maps still match.
+const BUILD_ASSET =
+  /^(?:https?:\/\/[a-z0-9.-]+(?::\d{1,5})?|app:\/\/)?\/_next\/static\/[\w.~@+()[\]%/-]+$/i;
+const HEX_16 = /^[0-9a-f]{16}$/;
+const HEX_32 = /^[0-9a-f]{32}$/;
+const DEBUG_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Release names, environments, SDK names and versions: one token, no spaces.
+const IDENTIFIER_TOKEN = /^[\w.:@+-]{1,200}$/;
+
 function truncate(value: string, limit: number) {
   return value.length > limit ? `${value.slice(0, limit)}${TRUNCATION_MARK}` : value;
 }
 
 function stripUrlQueries(value: string) {
-  return value.replace(ABSOLUTE_URL_QUERY, "$1").replace(RELATIVE_PATH_QUERY, "$1");
+  return value
+    .replace(QUERY_IN_TOKEN, "")
+    .replace(FRAGMENT_IN_PATH, "$1")
+    .replace(PARAMETER_FRAGMENT, "$1");
 }
 
 function redactIdentifiers(value: string) {
@@ -78,9 +143,9 @@ function redactIdentifiers(value: string) {
 }
 
 /**
- * Redacts free text: query strings and fragments, bearer and JWT tokens, secret assignments,
- * email addresses, Convex ids, long tokens, document numbers, IP addresses, phone numbers, and
- * long digit runs. The result is bounded in length.
+ * Redacts free text: query strings and fragments on absolute, relative, and document-relative
+ * URLs, bearer and JWT tokens, secret assignments, email addresses, Convex ids, long tokens,
+ * document numbers, IP addresses, phone numbers, and long digit runs. The result is bounded.
  */
 export function redactText(value: string, limit = MAX_TEXT_LENGTH) {
   const redacted = redactIdentifiers(
@@ -92,174 +157,304 @@ export function redactText(value: string, limit = MAX_TEXT_LENGTH) {
   return truncate(redacted, limit);
 }
 
-/** Drops the query string and fragment of a URL or path, and redacts identifiers in what is left. */
-export function sanitizeUrl(value: string) {
-  const end = value.search(QUERY_START);
-  return truncate(redactIdentifiers(end === -1 ? value : value.slice(0, end)), MAX_TEXT_LENGTH);
-}
-
-/**
- * Drops only the query string and fragment. Used for stack-frame and debug-image file names,
- * which must stay byte-exact otherwise so uploaded source maps still match.
- */
 function withoutQuery(value: string) {
   const end = value.search(QUERY_START);
   return end === -1 ? value : value.slice(0, end);
 }
 
+/** Drops the query string and fragment of a URL or path, and redacts identifiers in what is left. */
+export function sanitizeUrl(value: string) {
+  return truncate(redactIdentifiers(withoutQuery(value)), MAX_TEXT_LENGTH);
+}
+
+/** A Next.js client build asset path, which is kept byte-exact for source-map matching. */
+function isBuildAssetPath(value: string) {
+  return BUILD_ASSET.test(value) && !value.includes("..") && !HAS_EMAIL.test(value);
+}
+
+function text(value: string | undefined, limit = MAX_SHORT_TEXT_LENGTH) {
+  return isRuntimeString(value) ? redactText(value, limit) : undefined;
+}
+
+function finite(value: number | undefined) {
+  return isRuntimeNumber(value) && Number.isFinite(value) ? value : undefined;
+}
+
+function flag(value: boolean | undefined) {
+  return isRuntimeBoolean(value) ? value : undefined;
+}
+
+function identifier(value: string | undefined) {
+  return isRuntimeString(value) && IDENTIFIER_TOKEN.test(value) && !HAS_EMAIL.test(value)
+    ? value
+    : undefined;
+}
+
+function matching(value: string | undefined, pattern: RegExp) {
+  return isRuntimeString(value) && pattern.test(value) ? value : undefined;
+}
+
+function listOf<Item>(value: Item[] | undefined): Item[] {
+  return Array.isArray(value) ? value : [];
+}
+
+/** Frame paths: build assets stay exact without their query; anything else is sanitized. */
+function framePath(value: string | undefined) {
+  if (!isRuntimeString(value)) {
+    return;
+  }
+  const path = withoutQuery(value);
+  return isBuildAssetPath(path) ? path : sanitizeUrl(value);
+}
+
 function scrubFrame(frame: StackFrame): StackFrame {
   return {
-    abs_path: frame.abs_path === undefined ? undefined : withoutQuery(frame.abs_path),
-    colno: frame.colno,
-    debug_id: frame.debug_id,
-    filename: frame.filename === undefined ? undefined : withoutQuery(frame.filename),
-    function: frame.function === undefined ? undefined : truncate(frame.function, 256),
-    in_app: frame.in_app,
-    instruction_addr: frame.instruction_addr,
-    lineno: frame.lineno,
-    module: frame.module,
-    platform: frame.platform,
+    abs_path: framePath(frame.abs_path),
+    colno: finite(frame.colno),
+    debug_id: matching(frame.debug_id, DEBUG_ID),
+    filename: framePath(frame.filename),
+    function: text(frame.function),
+    in_app: flag(frame.in_app),
+    lineno: finite(frame.lineno),
+    module: text(frame.module),
+    platform: identifier(frame.platform),
+  };
+}
+
+function scrubMechanism(mechanism: Exception["mechanism"]): Exception["mechanism"] {
+  if (!(isRuntimeObject(mechanism) && isRuntimeString(mechanism.type))) {
+    return undefined;
+  }
+  return {
+    exception_id: finite(mechanism.exception_id),
+    handled: flag(mechanism.handled),
+    is_exception_group: flag(mechanism.is_exception_group),
+    parent_id: finite(mechanism.parent_id),
+    source: text(mechanism.source),
+    synthetic: flag(mechanism.synthetic),
+    type: truncate(mechanism.type, MAX_SHORT_TEXT_LENGTH),
   };
 }
 
 function scrubException(exception: Exception, maxFrames: number): Exception {
-  const frames = exception.stacktrace?.frames;
+  const frames = listOf(exception.stacktrace?.frames).filter(isRuntimeObject);
   return {
-    mechanism: exception.mechanism
-      ? {
-          handled: exception.mechanism.handled,
-          synthetic: exception.mechanism.synthetic,
-          type: exception.mechanism.type,
-        }
-      : undefined,
-    module: exception.module,
-    stacktrace: frames ? { frames: frames.slice(-maxFrames).map(scrubFrame) } : undefined,
-    type: exception.type === undefined ? undefined : truncate(exception.type, 256),
-    value: exception.value === undefined ? undefined : redactText(exception.value),
+    mechanism: scrubMechanism(exception.mechanism),
+    module: text(exception.module),
+    stacktrace:
+      frames.length > 0 ? { frames: frames.slice(-maxFrames).map(scrubFrame) } : undefined,
+    type: text(exception.type),
+    value: text(exception.value, MAX_TEXT_LENGTH),
   };
 }
 
-function scrubBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb {
-  const keepMessage =
-    breadcrumb.message !== undefined &&
-    !(breadcrumb.category && MESSAGE_FREE_CATEGORIES.has(breadcrumb.category));
-  return {
-    category: breadcrumb.category,
-    level: breadcrumb.level,
-    message: keepMessage ? redactText(breadcrumb.message ?? "", MAX_SHORT_TEXT_LENGTH) : undefined,
-    timestamp: breadcrumb.timestamp,
-    type: breadcrumb.type,
-  };
+function breadcrumbPath(value: string | undefined) {
+  return isRuntimeString(value) ? sanitizeUrl(value) : undefined;
 }
 
-function scrubContexts(contexts: NonNullable<Event["contexts"]>) {
+function scrubBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb | undefined {
+  const category = isRuntimeString(breadcrumb.category) ? breadcrumb.category : "";
+  // Defense in depth: UI breadcrumbs describe the element clicked or typed into, including its
+  // aria-label, which can be a person's name. The browser SDK is configured not to record them.
+  if (category.startsWith(UI_BREADCRUMB_PREFIX)) {
+    return undefined;
+  }
+  const shared = {
+    category,
+    level: breadcrumb.level && SEVERITY_LEVELS.has(breadcrumb.level) ? breadcrumb.level : undefined,
+    timestamp: finite(breadcrumb.timestamp),
+    type: identifier(breadcrumb.type),
+  };
+  if (category === "navigation") {
+    const data = isRuntimeObject(breadcrumb.data) ? breadcrumb.data : {};
+    return {
+      ...shared,
+      data: { from: breadcrumbPath(data.from), to: breadcrumbPath(data.to) },
+    };
+  }
+  if (category.startsWith(OWN_BREADCRUMB_PREFIX)) {
+    return { ...shared, message: text(breadcrumb.message) };
+  }
+  return undefined;
+}
+
+function contextValue(value: boolean | number | string | undefined, kind: ContextValueKind) {
+  switch (kind) {
+    case "hex16":
+      return isRuntimeString(value) ? matching(value, HEX_16) : undefined;
+    case "hex32":
+      return isRuntimeString(value) ? matching(value, HEX_32) : undefined;
+    case "number":
+      return isRuntimeNumber(value) ? finite(value) : undefined;
+    case "path":
+      return isRuntimeString(value) ? sanitizeUrl(value) : undefined;
+    default:
+      return isRuntimeString(value) ? text(value) : undefined;
+  }
+}
+
+function scrubContexts(contexts: Event["contexts"]) {
   const kept: NonNullable<Event["contexts"]> = {};
-  for (const [name, context] of Object.entries(contexts)) {
-    if (!(context && SAFE_CONTEXTS.has(name))) {
+  if (!isRuntimeObject(contexts)) {
+    return kept;
+  }
+  for (const [name, keys] of Object.entries(SAFE_CONTEXT_KEYS)) {
+    const context = contexts[name];
+    if (!isRuntimeObject(context)) {
       continue;
     }
-    const scalars: Record<string, boolean | number | string> = {};
-    for (const [key, value] of Object.entries(context)) {
-      if (isRuntimeString(value)) {
-        scalars[key] =
-          key.includes("path") || key.includes("url") ? sanitizeUrl(value) : redactText(value);
-      } else if (isRuntimeNumber(value) || isRuntimeBoolean(value)) {
-        scalars[key] = value;
+    const values: Record<string, number | string> = {};
+    for (const [key, kind] of Object.entries(keys)) {
+      const raw = context[key];
+      const value =
+        isRuntimeString(raw) || isRuntimeNumber(raw) || isRuntimeBoolean(raw)
+          ? contextValue(raw, kind)
+          : undefined;
+      if (value !== undefined) {
+        values[key] = value;
       }
     }
-    kept[name] = scalars;
+    kept[name] = values;
   }
   return kept;
 }
 
-function scrubTags(tags: NonNullable<Event["tags"]>) {
+function scrubTags(tags: Event["tags"]) {
   const kept: NonNullable<Event["tags"]> = {};
-  for (const [key, value] of Object.entries(tags).slice(0, MAX_TAGS)) {
-    kept[key] = isRuntimeString(value) ? redactText(value, 200) : value;
+  if (isRuntimeObject(tags)) {
+    for (const [key, kind] of Object.entries(SAFE_TAG_KEYS)) {
+      const value = tags[key];
+      if (kind === "boolean" && isRuntimeBoolean(value)) {
+        kept[key] = value;
+      } else if (kind === "text" && isRuntimeString(value)) {
+        kept[key] = redactText(value, 200);
+      }
+    }
   }
   kept.redaction_policy_version = SENTRY_REDACTION_POLICY_VERSION;
   return kept;
 }
 
-function scrubRequest(request: NonNullable<Event["request"]>): NonNullable<Event["request"]> {
+function scrubRequest(request: Event["request"]): Event["request"] {
+  if (!isRuntimeObject(request)) {
+    return undefined;
+  }
   const headers: Record<string, string> = {};
-  for (const [name, value] of Object.entries(request.headers ?? {})) {
-    if (SAFE_REQUEST_HEADERS.has(name.toLowerCase())) {
-      headers[name.toLowerCase()] = truncate(value, MAX_SHORT_TEXT_LENGTH);
+  if (isRuntimeObject(request.headers)) {
+    for (const [name, value] of Object.entries(request.headers)) {
+      if (SAFE_REQUEST_HEADERS.has(name.toLowerCase()) && isRuntimeString(value)) {
+        headers[name.toLowerCase()] = truncate(value, MAX_SHORT_TEXT_LENGTH);
+      }
     }
   }
   return {
     headers,
-    method: request.method,
-    url: request.url === undefined ? undefined : sanitizeUrl(request.url),
+    method: identifier(request.method),
+    url: isRuntimeString(request.url) ? sanitizeUrl(request.url) : undefined,
   };
 }
 
-/** Byte length of what would be serialized, without SDK-internal metadata that never leaves. */
+function scrubDebugMeta(debugMeta: Event["debug_meta"]): Event["debug_meta"] {
+  const images = listOf(debugMeta?.images).flatMap((image) => {
+    if (!(isRuntimeObject(image) && image.type === "sourcemap")) {
+      return [];
+    }
+    const codeFile = isRuntimeString(image.code_file) ? withoutQuery(image.code_file) : "";
+    const debugId = matching(image.debug_id, DEBUG_ID);
+    return debugId && isBuildAssetPath(codeFile)
+      ? [{ code_file: codeFile, debug_id: debugId, type: "sourcemap" as const }]
+      : [];
+  });
+  return images.length > 0 ? { images } : undefined;
+}
+
+/** Byte length of the event as the SDK serializes it, without SDK-internal metadata. */
 export function eventByteLength(event: Event) {
   const { sdkProcessingMetadata: _internal, ...sent } = event;
   return new TextEncoder().encode(JSON.stringify(sent)).length;
 }
 
-function rebuildEvent<EventType extends Event>(
-  event: EventType,
-  maxFrames: number,
-  maxExceptions: number
-) {
-  const exceptions = event.exception?.values;
-  return Object.assign(event, {
-    breadcrumbs: event.breadcrumbs?.slice(-MAX_BREADCRUMBS).map(scrubBreadcrumb),
-    contexts: event.contexts ? scrubContexts(event.contexts) : undefined,
-    debug_meta: event.debug_meta
-      ? {
-          images: event.debug_meta.images?.map((image) =>
-            "code_file" in image && image.code_file
-              ? { ...image, code_file: withoutQuery(image.code_file) }
-              : image
-          ),
-        }
+interface EventLimits {
+  breadcrumbs: boolean;
+  maxExceptions: number;
+  maxFrames: number;
+}
+
+function buildEvent(event: Event, limits: EventLimits): ErrorEvent {
+  const exceptions = listOf(event.exception?.values).filter(isRuntimeObject);
+  const breadcrumbs = limits.breadcrumbs
+    ? listOf(event.breadcrumbs)
+        .filter(isRuntimeObject)
+        .slice(-MAX_BREADCRUMBS)
+        .flatMap((breadcrumb) => scrubBreadcrumb(breadcrumb) ?? [])
+    : [];
+  const fingerprint = listOf(event.fingerprint)
+    .filter(isRuntimeString)
+    .slice(0, MAX_FINGERPRINT_PARTS)
+    .map((part) => redactText(part, MAX_SHORT_TEXT_LENGTH));
+  const logMessage = isRuntimeObject(event.logentry) ? event.logentry.message : undefined;
+  return {
+    breadcrumbs: breadcrumbs.length > 0 ? breadcrumbs : undefined,
+    contexts: scrubContexts(event.contexts),
+    debug_meta: scrubDebugMeta(event.debug_meta),
+    dist: identifier(event.dist),
+    environment: identifier(event.environment),
+    event_id: matching(event.event_id, HEX_32),
+    exception:
+      exceptions.length > 0
+        ? {
+            values: exceptions
+              .slice(-limits.maxExceptions)
+              .map((exception) => scrubException(exception, limits.maxFrames)),
+          }
+        : undefined,
+    fingerprint: fingerprint.length > 0 ? fingerprint : undefined,
+    level: event.level && SEVERITY_LEVELS.has(event.level) ? event.level : undefined,
+    logentry: isRuntimeString(logMessage) ? { message: redactText(logMessage) } : undefined,
+    message: isRuntimeString(event.message) ? redactText(event.message) : undefined,
+    platform: identifier(event.platform),
+    release: identifier(event.release),
+    request: scrubRequest(event.request),
+    sdk: isRuntimeObject(event.sdk)
+      ? { name: identifier(event.sdk.name), version: identifier(event.sdk.version) }
       : undefined,
-    exception: exceptions
-      ? {
-          values: exceptions
-            .slice(-maxExceptions)
-            .map((exception) => scrubException(exception, maxFrames)),
-        }
-      : undefined,
-    extra: undefined,
-    fingerprint: event.fingerprint?.map((part) => redactText(part, MAX_SHORT_TEXT_LENGTH)),
-    logentry: event.logentry?.message ? { message: redactText(event.logentry.message) } : undefined,
-    message: event.message === undefined ? undefined : redactText(event.message),
-    modules: undefined,
-    request: event.request ? scrubRequest(event.request) : undefined,
-    server_name: undefined,
-    spans: undefined,
-    tags: scrubTags(event.tags ?? {}),
-    threads: undefined,
-    transaction: event.transaction === undefined ? undefined : sanitizeUrl(event.transaction),
-    user: undefined,
-  });
+    tags: scrubTags(event.tags),
+    timestamp: finite(event.timestamp),
+    transaction: isRuntimeString(event.transaction) ? sanitizeUrl(event.transaction) : undefined,
+    type: undefined,
+  };
 }
 
 /**
- * Scrubs an event in place and returns it, or returns null when it cannot be brought under the
- * size cap. Oversized events lose their breadcrumbs first, then all but the newest exception and
- * the older stack frames; an event still over the cap is dropped, never sent oversized.
+ * Builds the scrubbed copy of an error event, or returns null when it is not an error event or
+ * cannot be brought under the size cap. Oversized events lose their breadcrumbs first, then all
+ * but the newest exception and the older stack frames; an event still over the cap is dropped,
+ * never sent oversized.
  */
-export function scrubEvent<EventType extends Event>(
-  event: EventType,
+export function scrubEvent(
+  event: Event,
   maxEventBytes = SENTRY_MAX_EVENT_BYTES
-): EventType | null {
-  const scrubbed = rebuildEvent(event, MAX_FRAMES, MAX_EXCEPTIONS);
-  if (eventByteLength(scrubbed) <= maxEventBytes) {
-    return scrubbed;
+): ErrorEvent | null {
+  if (!isRuntimeObject(event) || event.type !== undefined) {
+    return null;
   }
-  scrubbed.breadcrumbs = undefined;
-  if (eventByteLength(scrubbed) <= maxEventBytes) {
-    return scrubbed;
+  const full = buildEvent(event, {
+    breadcrumbs: true,
+    maxExceptions: MAX_EXCEPTIONS,
+    maxFrames: MAX_FRAMES,
+  });
+  if (eventByteLength(full) <= maxEventBytes) {
+    return full;
   }
-  const trimmed = rebuildEvent(scrubbed, 20, 1);
-  trimmed.breadcrumbs = undefined;
+  const quiet = buildEvent(event, {
+    breadcrumbs: false,
+    maxExceptions: MAX_EXCEPTIONS,
+    maxFrames: MAX_FRAMES,
+  });
+  if (eventByteLength(quiet) <= maxEventBytes) {
+    return quiet;
+  }
+  const trimmed = buildEvent(event, { breadcrumbs: false, maxExceptions: 1, maxFrames: 20 });
   return eventByteLength(trimmed) <= maxEventBytes ? trimmed : null;
 }
 
@@ -319,13 +514,14 @@ export function createSourceRateLimiter(
 
 /**
  * The `beforeSend` hook: scrub, enforce the size cap, then the per-source rate cap. Only events
- * that pass all three are counted against the cap.
+ * that pass all three are counted against the cap. The envelope guard checks the size again
+ * after the SDK adds its own metadata.
  */
 export function createBeforeSend(
   rateLimiter: SourceRateLimiter,
   maxEventBytes = SENTRY_MAX_EVENT_BYTES
 ) {
-  return <EventType extends Event>(event: EventType): EventType | null => {
+  return (event: Event): ErrorEvent | null => {
     const source = eventSource(event);
     const scrubbed = scrubEvent(event, maxEventBytes);
     if (!(scrubbed && rateLimiter.allow(source))) {

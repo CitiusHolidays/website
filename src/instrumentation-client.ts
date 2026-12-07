@@ -14,6 +14,7 @@ function startSentry(dsn: string) {
     .then(([sentry, { buildSentryOptions }]) => {
       sentry.init(
         buildSentryOptions({
+          breadcrumbsIntegration: sentry.breadcrumbsIntegration,
           dsn,
           environment: process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT ?? "development",
           release: process.env.NEXT_PUBLIC_SENTRY_RELEASE,

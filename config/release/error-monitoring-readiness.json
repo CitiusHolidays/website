@@ -11,7 +11,7 @@
   "policy": {
     "maxEventBytes": 16384,
     "perSourceEventsPerMinute": 10,
-    "redactionPolicyVersion": "2026-12-06.1",
+    "redactionPolicyVersion": "2026-12-06.2",
     "retentionDays": 30,
     "sampleRate": 1,
     "sourceMaps": "private-provider-only"

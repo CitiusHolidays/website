@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Event } from "@sentry/nextjs";
+import { fromAny, fromPartial } from "@total-typescript/shoehorn";
 import { SENTRY_MAX_EVENT_BYTES, SENTRY_REDACTION_POLICY_VERSION } from "./policy.mjs";
 import {
   createBeforeSend,
@@ -77,6 +78,22 @@ describe("redactText", () => {
     );
   });
 
+  test("Strips query strings and fragments from relative and document-relative URLs", () => {
+    expect(redactText("GET profile?guest=Priya%20Sharma&tab=2 failed")).toBe("GET profile failed");
+    expect(redactText("fetch(./trips?name=Priya) and (../export.csv?ids=4,5)")).toBe(
+      "fetch(./trips and (../export.csv"
+    );
+    expect(redactText("redirected to ?token=abc&next=/portal")).toBe("redirected to ");
+    expect(redactText("open docs/itinerary.html#priya-sharma then a=b#c")).toBe(
+      "open docs/itinerary.html then a=b"
+    );
+    expect(redactText("callback #access_token=abc&state=Priya")).toBe("callback ");
+    // Standalone fragments and sentence punctuation are not URLs.
+    expect(redactText("Minified React error #418; is this fine?")).toBe(
+      "Minified React error #418; is this fine?"
+    );
+  });
+
   test("Redacts bearer tokens, JWTs, and secret assignments", () => {
     expect(redactText("Authorization: Bearer abc.def-ghi")).toBe("Authorization: Bearer [token]");
     expect(redactText("jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.c2lnbmF0dXJl here")).toBe(
@@ -135,83 +152,264 @@ describe("scrubEvent", () => {
     });
   });
 
-  test("Drops the user, server name, extra data, and contexts outside the allowlist", () => {
+  test("Builds the event from an allowlist: unknown top-level fields and SDK lists are dropped", () => {
     const scrubbed = scrubEvent(
-      errorEvent({
-        contexts: {
-          booking: { travellerEmail: "traveller@example.com" },
-          browser: { name: "Chrome", version: "140" },
-          nextjs: { request_path: "/account/trips/jd7f3k2m9x8q1w5e4r6t0y2u3i4o5p6a?tab=1" },
-          profile: { profile_id: "1" },
-        },
+      fromAny({
+        ...errorEvent(),
+        environment: "preview",
         extra: { formValues: { phone: "+91 98765 43210" } },
+        modules: { react: "19" },
+        release: "a".repeat(40),
+        sdk: {
+          integrations: ["Breadcrumbs", "GlobalHandlers"],
+          name: "sentry.javascript.nextjs",
+          packages: [{ name: "npm:@sentry/nextjs", version: "11.23.0" }],
+          version: "11.23.0",
+        },
         server_name: "ip-10-0-0-1",
+        travellerNotes: "Priya Sharma, passport K1234567",
         user: { email: "traveller@example.com", id: "user-1", ip_address: "203.0.113.4" },
       })
     );
-    expect(scrubbed?.user).toBeUndefined();
-    expect(scrubbed?.server_name).toBeUndefined();
-    expect(scrubbed?.extra).toBeUndefined();
-    expect(scrubbed?.contexts).toEqual({
+    const sentKeys = Object.entries(scrubbed ?? {})
+      .filter(([, value]) => value !== undefined)
+      .map(([key]) => key);
+    expect(sentKeys.sort()).toEqual([
+      "contexts",
+      "environment",
+      "exception",
+      "release",
+      "sdk",
+      "tags",
+    ]);
+    expect(scrubbed?.release).toBe("a".repeat(40));
+    expect(scrubbed?.sdk).toEqual({ name: "sentry.javascript.nextjs", version: "11.23.0" });
+  });
+
+  test("Keeps only allowlisted keys of allowlisted contexts", () => {
+    const scrubbed = scrubEvent(
+      errorEvent({
+        contexts: {
+          app: { app_memory: 1024, app_name: "citius", app_start_time: "2026-12-06T10:00:00Z" },
+          booking: { travellerEmail: "traveller@example.com" },
+          browser: { name: "Chrome", traveller: "Priya Sharma", version: "140" },
+          cloud_resource: { "cloud.region": "bom1" },
+          culture: { locale: "en-IN", timezone: "Asia/Kolkata" },
+          device: { arch: "arm64", free_memory: 1 },
+          nextjs: {
+            extra_note: "Priya Sharma",
+            request_path: "/account/trips/jd7f3k2m9x8q1w5e4r6t0y2u3i4o5p6a?tab=1",
+            route_type: "render",
+          },
+          os: { build: "priya-macbook", kernel_version: "Darwin priya.local", name: "macOS" },
+          trace: { op: "Priya", span_id: "bc629fc3b4aae9e7", trace_id: "not-a-trace-id" },
+        },
+      })
+    );
+    expect<object | undefined>(scrubbed?.contexts).toEqual({
+      app: { app_memory: 1024, app_start_time: "2026-12-06T10:00:00Z" },
       browser: { name: "Chrome", version: "140" },
-      nextjs: { request_path: "/account/trips/[id]" },
+      nextjs: { request_path: "/account/trips/[id]", route_type: "render" },
+      os: { name: "macOS" },
+      trace: { span_id: "bc629fc3b4aae9e7" },
     });
   });
 
-  test("Redacts exception values and keeps frame locations exact without query strings", () => {
+  test("Keeps only allowlisted tags, redacts their values, and stamps the policy version", () => {
+    const scrubbed = scrubEvent(
+      errorEvent({
+        tags: {
+          boundary: "portal for traveller@example.com",
+          lead: "traveller@example.com",
+          source: "react-boundary",
+          traveller: "Priya Sharma",
+          turbopack: true,
+          "user.email": "traveller@example.com",
+        },
+      })
+    );
+    expect(scrubbed?.tags).toEqual({
+      boundary: "portal for [email]",
+      redaction_policy_version: SENTRY_REDACTION_POLICY_VERSION,
+      source: "react-boundary",
+      turbopack: true,
+    });
+  });
+
+  test("Redacts exception values and keeps build-asset frame paths exact without the query", () => {
     const scrubbed = scrubEvent(errorEvent());
     const exception = scrubbed?.exception?.values?.[0];
     expect(exception?.value).toBe("Failed for [email]");
     expect(exception?.stacktrace?.frames?.[0]).toEqual({
-      abs_path: undefined,
       colno: 4,
-      debug_id: undefined,
       filename: "https://citiusholidays.com/_next/static/chunks/app.js",
       function: "render",
       in_app: true,
-      instruction_addr: undefined,
       lineno: 12,
-      module: undefined,
-      platform: undefined,
     });
   });
 
-  test("Keeps breadcrumb messages redacted, drops breadcrumb data and console text", () => {
+  test("Sanitizes frame function names and every path that is not a build asset", () => {
+    const frames = [
+      {
+        abs_path: "app:///_next/static/chunks/pages/trips-0a1b2c3d.js?dpl=abc",
+        filename: "app:///_next/static/chunks/pages/trips-0a1b2c3d.js?dpl=abc",
+        function: "loadTraveller(traveller@example.com)",
+        module: "trips.priya@example.com",
+      },
+      {
+        abs_path: "/home/priya.sharma@example.com/app/server.js",
+        filename: "https://citiusholidays.com/portal/trips/jd7f3k2m9x8q1w5e4r6t0y2u3i4o5p6a?x=1",
+        function: "Object.<anonymous>",
+      },
+      { filename: "https://citiusholidays.com/_next/static/../../users/priya.js" },
+    ];
+    const scrubbed = scrubEvent(
+      errorEvent({ exception: { values: [{ stacktrace: { frames }, type: "Error" }] } })
+    );
+    expect(scrubbed?.exception?.values?.[0]?.stacktrace?.frames).toEqual([
+      {
+        abs_path: "app:///_next/static/chunks/pages/trips-0a1b2c3d.js",
+        filename: "app:///_next/static/chunks/pages/trips-0a1b2c3d.js",
+        function: "loadTraveller([email])",
+        module: "[email]",
+      },
+      {
+        abs_path: "/home/[email]/app/server.js",
+        filename: "https://citiusholidays.com/portal/trips/[id]",
+        function: "Object.<anonymous>",
+      },
+      { filename: "https://citiusholidays.com/_next/static/../../users/priya.js" },
+    ]);
+  });
+
+  test("Keeps debug images only as exact build-asset source maps, with no other fields", () => {
+    const debugId = "0f3e8a1c-6b2d-4e5f-9a7b-1c2d3e4f5a6b";
+    const scrubbed = scrubEvent(
+      errorEvent({
+        debug_meta: {
+          images: [
+            {
+              code_file: "app:///_next/static/chunks/app-0a1b2c3d.js?dpl=abc",
+              debug_id: debugId,
+              type: "sourcemap",
+            },
+            fromAny({
+              code_file: "app:///_next/static/chunks/main.js",
+              code_id: "priya@example.com",
+              debug_file: "/Users/priya/build.map",
+              debug_id: debugId,
+              image_addr: "0x0",
+              type: "sourcemap",
+            }),
+            {
+              code_file: "/home/priya.sharma@example.com/server.js",
+              debug_id: debugId,
+              type: "sourcemap",
+            },
+            {
+              code_file: "app:///_next/static/chunks/x.js",
+              debug_id: "not-a-uuid",
+              type: "sourcemap",
+            },
+            { code_file: "wasm.wasm", code_id: "abc", debug_id: debugId, type: "wasm" },
+          ],
+        },
+      })
+    );
+    expect(scrubbed?.debug_meta).toEqual({
+      images: [
+        {
+          code_file: "app:///_next/static/chunks/app-0a1b2c3d.js",
+          debug_id: debugId,
+          type: "sourcemap",
+        },
+        { code_file: "app:///_next/static/chunks/main.js", debug_id: debugId, type: "sourcemap" },
+      ],
+    });
+  });
+
+  test("Drops UI breadcrumbs exactly as the browser SDK records them", () => {
+    // The shape of the Breadcrumbs integration's DOM handler: the element path in `message`,
+    // including the aria-label a staff screen sets to a traveller's name.
+    const scrubbed = scrubEvent(
+      errorEvent({
+        breadcrumbs: [
+          {
+            category: "ui.click",
+            message:
+              'body > div.workspace > button[aria-label="Remove Priya Sharma from Goa trip"]',
+            timestamp: 1_796_618_233.104,
+            type: "default",
+          },
+          {
+            category: "ui.input",
+            message: 'input[name="traveller"][aria-label="Priya Sharma"]',
+            timestamp: 1_796_618_233.2,
+          },
+        ],
+      })
+    );
+    expect(scrubbed?.breadcrumbs).toBeUndefined();
+    expect(JSON.stringify(scrubbed)).not.toContain("Priya");
+  });
+
+  test("Keeps navigation breadcrumbs as paths only, plus the site's own breadcrumbs", () => {
     const scrubbed = scrubEvent(
       errorEvent({
         breadcrumbs: [
           {
             category: "navigation",
-            data: { from: "/a?x=1", to: "/account?token=2" },
-            message: "Opened /account?token=2 for traveller@example.com",
+            data: {
+              from: "/portal/travel-schedule?guest=Priya",
+              to: "/portal/trips/jd7f3k2m9x8q1w5e4r6t0y2u3i4o5p6a?guest=priya@example.com#notes",
+            },
+            message: "Opened trip for traveller@example.com",
             timestamp: 1,
           },
+          { category: "console", level: "log", message: "phone +91 98765 43210", timestamp: 2 },
           {
-            category: "console",
-            level: "log",
-            message: "user phone +91 98765 43210",
-            timestamp: 2,
+            category: "fetch",
+            data: { url: "/api/trips?guest=Priya" },
+            timestamp: 3,
+            type: "http",
           },
+          { category: "sentry.event", message: "Error: Failed for Priya", timestamp: 4 },
+          { category: "citius.export", level: "info", message: "Export for a@b.co", timestamp: 5 },
         ],
       })
     );
     expect(scrubbed?.breadcrumbs).toEqual([
       {
         category: "navigation",
-        level: undefined,
-        message: "Opened /account for [email]",
+        data: { from: "/portal/travel-schedule", to: "/portal/trips/[id]" },
         timestamp: 1,
-        type: undefined,
       },
-      { category: "console", level: "log", message: undefined, timestamp: 2, type: undefined },
+      { category: "citius.export", level: "info", message: "Export for [email]", timestamp: 5 },
     ]);
   });
 
-  test("Stamps the redaction policy version and redacts tag values", () => {
-    const scrubbed = scrubEvent(errorEvent({ tags: { lead: "traveller@example.com" } }));
-    expect(scrubbed?.tags).toEqual({
-      lead: "[email]",
-      redaction_policy_version: SENTRY_REDACTION_POLICY_VERSION,
+  test("Never sends a non-error event", () => {
+    expect(scrubEvent(fromPartial<Event>({ ...errorEvent(), type: "transaction" }))).toBeNull();
+    expect(scrubEvent(fromPartial<Event>({ ...errorEvent(), type: "feedback" }))).toBeNull();
+  });
+
+  test("Survives malformed input without throwing", () => {
+    const malformed: Event = fromAny({
+      breadcrumbs: { 0: "x" },
+      contexts: 3,
+      debug_meta: { images: "none" },
+      exception: { values: "boom" },
+      fingerprint: [1, "Priya@example.com"],
+      request: "GET /",
+      sdk: [],
+      tags: ["a"],
+    });
+    expect<object | null>(scrubEvent(malformed)).toEqual({
+      contexts: {},
+      fingerprint: ["[email]"],
+      sdk: { name: undefined, version: undefined },
+      tags: { redaction_policy_version: SENTRY_REDACTION_POLICY_VERSION },
     });
   });
 
@@ -222,8 +420,8 @@ describe("scrubEvent", () => {
       lineno: index,
     }));
     const breadcrumbs = Array.from({ length: 100 }, (_, index) => ({
-      category: "ui.click",
-      message: `clicked button number ${index} ${"x".repeat(200)}`,
+      category: "citius.step",
+      message: `step ${index} ${"x".repeat(200)}`,
       timestamp: index,
     }));
     const oversized: Event = {
@@ -246,8 +444,8 @@ describe("scrubEvent", () => {
   });
 
   test("Drops an event that cannot be brought under the cap", () => {
-    const fingerprint = Array.from({ length: 200 }, (_, index) => `${"part".repeat(50)}${index}`);
-    expect(scrubEvent(errorEvent({ fingerprint }), 2048)).toBeNull();
+    // Even trimmed to one exception and twenty frames, the event is over a 200-byte cap.
+    expect(scrubEvent(errorEvent(), 200)).toBeNull();
   });
 });
 

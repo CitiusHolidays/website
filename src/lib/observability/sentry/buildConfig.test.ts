@@ -1,13 +1,29 @@
 import { describe, expect, test } from "bun:test";
 import { resolveSentryBuildPlan, sentryBuildOptions } from "./buildConfig.mjs";
-import { normalizeSentryDsn, resolveSentryEnvironment } from "./policy.mjs";
+import { normalizeSentryDsn, parseSentryDsn, resolveSentryEnvironment } from "./policy.mjs";
 
 const DSN = "https://0123456789abcdef@o123.ingest.sentry.io/4567";
 const REVISION = "a".repeat(40);
 
 describe("Sentry DSN and environment", () => {
-  test("Accepts only well-formed DSNs", () => {
+  test("Parses a DSN into one canonical string and its envelope endpoint", () => {
+    expect(parseSentryDsn(` ${DSN} `)).toEqual({
+      dsn: DSN,
+      envelopeUrl: "https://o123.ingest.sentry.io/api/4567/envelope/",
+      projectId: "4567",
+      publicKey: "0123456789abcdef",
+    });
+    const relayed = "http://key@relay.internal:9000/sentry/proxy/42";
+    expect(parseSentryDsn(relayed)).toEqual({
+      dsn: relayed,
+      envelopeUrl: "http://relay.internal:9000/sentry/proxy/api/42/envelope/",
+      projectId: "42",
+      publicKey: "key",
+    });
     expect(normalizeSentryDsn(` ${DSN} `)).toBe(DSN);
+  });
+
+  test("Rejects every DSN the SDK would reject or quietly rewrite", () => {
     for (const value of [
       undefined,
       "",
@@ -16,7 +32,22 @@ describe("Sentry DSN and environment", () => {
       "https://o1.ingest.sentry.io/1",
       "ftp://k@h/1",
       "https://k@h/",
+      // The SDK drops a password, keeps `1` of `1?x=1` or `12a`, and fetch lowercases a host.
+      "https://key:secret@o1.ingest.sentry.io/1",
+      "https://key@o1.ingest.sentry.io/1?x=1",
+      "https://key@o1.ingest.sentry.io/1#x",
+      "https://key@o1.ingest.sentry.io/12a",
+      "https://key@o1.ingest.sentry.io/abc",
+      "https://key@O1.Ingest.Sentry.io/1",
+      "https://key@o1.ingest.sentry.io:0443/1",
+      "https://key@o1.ingest.sentry.io:70000/1",
+      "https://key@o1.ingest.sentry.io/../1",
+      "https://key@o1.ingest.sentry.io//1",
+      "https://key@[::1]/1",
+      "https://ke-y@o1.ingest.sentry.io/1",
+      "https://@o1.ingest.sentry.io/1",
     ]) {
+      expect(parseSentryDsn(value), String(value)).toBeUndefined();
       expect(normalizeSentryDsn(value), String(value)).toBeUndefined();
     }
   });
@@ -47,6 +78,16 @@ describe("Sentry build plan", () => {
     // The browser bundle gets an empty string, so its Sentry imports are compiled out.
     expect(plan.browserDsn).toBe("");
     expect(resolveSentryBuildPlan({ NEXT_PUBLIC_SENTRY_DSN: ` ${DSN} ` }).browserDsn).toBe(DSN);
+  });
+
+  test("Never publishes a DSN to the browser that the SDK would rewrite", () => {
+    const plan = resolveSentryBuildPlan({
+      NEXT_PUBLIC_SENTRY_DSN: "https://key:secret@o1.ingest.sentry.io/1",
+      SENTRY_DSN: "https://key@o1.ingest.sentry.io/1?x=1",
+    });
+    expect(plan.browserDsn).toBe("");
+    expect(plan.enabled).toBe(false);
+    expect(plan.invalidDsnKeys).toEqual(["NEXT_PUBLIC_SENTRY_DSN", "SENTRY_DSN"]);
   });
 
   test("Plans a source-map upload only when token, org, and project are all set", () => {
