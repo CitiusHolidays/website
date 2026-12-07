@@ -2,6 +2,7 @@
 
 import { Inter, Poppins } from "next/font/google";
 import PublicRouteError from "@/components/layout/PublicRouteError";
+import { useReportBoundaryError } from "@/lib/observability/reportBoundaryError";
 
 import "./globals.css";
 
@@ -19,6 +20,7 @@ const poppins = Poppins({
 });
 
 export default function GlobalError({ error, retry }) {
+  useReportBoundaryError(error, "global");
   return (
     <html className={poppins.variable} lang="en">
       <body className={`${inter.variable} bg-public-night font-sans text-white`}>

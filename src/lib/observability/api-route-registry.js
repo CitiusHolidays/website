@@ -59,6 +59,11 @@ const ROUTE_DEFINITIONS = {
     methods: ["POST"],
     responseMode: "json",
   },
+  "/api/monitoring/synthetic-error": {
+    family: "observability",
+    methods: ["POST"],
+    responseMode: "json",
+  },
   "/api/portal/exports/[operationId]": {
     family: "staff-files",
     methods: ["GET"],

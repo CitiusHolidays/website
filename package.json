@@ -97,6 +97,7 @@
     "@react-email/render": "^2.2.0",
     "@sanity/client": "^8.14.1",
     "@sanity/image-url": "^2.1.1",
+    "@sentry/nextjs": "11.23.0",
     "@silurus/ooxml": "0.89.7",
     "@streamdown/cjk": "^1.0.4",
     "@streamdown/code": "^2.0.0",

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "status": "provider_selection_required",
-  "provider": null,
+  "status": "ownership_required",
+  "provider": "sentry (@sentry/nextjs 11.23.0)",
   "ownership": {
     "costOwner": null,
     "incidentOwner": null,
@@ -9,12 +9,12 @@
     "privacyOwner": null
   },
   "policy": {
-    "maxEventBytes": null,
-    "perSourceEventsPerMinute": null,
-    "redactionPolicyVersion": null,
-    "retentionDays": null,
-    "sampleRate": null,
-    "sourceMaps": "undecided"
+    "maxEventBytes": 16384,
+    "perSourceEventsPerMinute": 10,
+    "redactionPolicyVersion": "2026-12-07.1",
+    "retentionDays": 30,
+    "sampleRate": 1,
+    "sourceMaps": "private-provider-only"
   },
   "previewEvidence": null
 }

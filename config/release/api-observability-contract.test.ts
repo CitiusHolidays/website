@@ -36,6 +36,7 @@ describe("API observability inventory", () => {
       "e2e",
       "engagement",
       "inbound",
+      "observability",
       "payments",
       "security",
       "staff-attendance",

@@ -11,6 +11,7 @@ const SYNTHETIC_CHECKS = [
 ] as const;
 
 export type ErrorMonitoringReadinessStatus =
+  | "ownership_required"
   | "preview_configuration_ready"
   | "preview_verified"
   | "provider_selection_required";
@@ -111,6 +112,37 @@ function parsePreviewEvidence(value: JsonValue): ErrorMonitoringReadiness["previ
   return { syntheticChecks, target };
 }
 
+/**
+ * Each status names the next missing step: a provider, then owners, then Preview evidence. A
+ * status may not claim more than its decisions support, nor lag behind once they are complete.
+ */
+function assertStatusRequirements(
+  status: ErrorMonitoringReadinessStatus,
+  providerAndPolicyChosen: boolean,
+  ownersNamed: boolean,
+  hasPreviewEvidence: boolean
+) {
+  const beforePreview = status === "provider_selection_required" || status === "ownership_required";
+  if (beforePreview && hasPreviewEvidence) {
+    throw new Error(`${status} readiness cannot contain Preview evidence`);
+  }
+  if (status === "ownership_required" && !providerAndPolicyChosen) {
+    throw new Error("ownership_required requires a chosen provider and a complete policy");
+  }
+  if (status === "ownership_required" && ownersNamed) {
+    throw new Error("ownership_required must advance once every owner is named");
+  }
+  if (!(beforePreview || (providerAndPolicyChosen && ownersNamed))) {
+    throw new Error(`${status} requires complete provider, ownership, and policy decisions`);
+  }
+  if (status === "preview_configuration_ready" && hasPreviewEvidence) {
+    throw new Error("preview_configuration_ready cannot claim Preview verification evidence");
+  }
+  if (status === "preview_verified" && !hasPreviewEvidence) {
+    throw new Error("preview_verified requires complete synthetic Preview evidence");
+  }
+}
+
 export function parseErrorMonitoringReadiness(value: JsonValue): ErrorMonitoringReadiness {
   record(value, "readiness");
   exactKeys(
@@ -124,6 +156,7 @@ export function parseErrorMonitoringReadiness(value: JsonValue): ErrorMonitoring
   if (
     !(
       value.status === "provider_selection_required" ||
+      value.status === "ownership_required" ||
       value.status === "preview_configuration_ready" ||
       value.status === "preview_verified"
     )
@@ -205,9 +238,8 @@ export function parseErrorMonitoringReadiness(value: JsonValue): ErrorMonitoring
 
   const previewEvidence = parsePreviewEvidence(value.previewEvidence);
 
-  const decisionComplete = Boolean(
+  const providerAndPolicyChosen = Boolean(
     provider &&
-      Object.values(ownership).every(Boolean) &&
       policy.maxEventBytes &&
       policy.perSourceEventsPerMinute &&
       policy.redactionPolicyVersion &&
@@ -215,19 +247,12 @@ export function parseErrorMonitoringReadiness(value: JsonValue): ErrorMonitoring
       policy.sampleRate !== null &&
       policy.sourceMaps !== "undecided"
   );
-  if (value.status === "provider_selection_required") {
-    if (previewEvidence) {
-      throw new Error("provider_selection_required readiness cannot contain Preview evidence");
-    }
-  } else if (!decisionComplete) {
-    throw new Error(`${value.status} requires complete provider, ownership, and policy decisions`);
-  }
-  if (value.status === "preview_configuration_ready" && previewEvidence) {
-    throw new Error("preview_configuration_ready cannot claim Preview verification evidence");
-  }
-  if (value.status === "preview_verified" && !previewEvidence) {
-    throw new Error("preview_verified requires complete synthetic Preview evidence");
-  }
+  assertStatusRequirements(
+    value.status,
+    providerAndPolicyChosen,
+    Object.values(ownership).every(Boolean),
+    previewEvidence !== null
+  );
 
   return {
     ownership,

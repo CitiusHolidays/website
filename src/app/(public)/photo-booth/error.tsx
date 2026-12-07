@@ -4,8 +4,10 @@ import Link from "next/link";
 import { useState } from "react";
 import type { BoothLanguage } from "@/lib/eventPhotoBooth/contracts";
 import { boothCopy } from "@/lib/eventPhotoBooth/visitorCopy";
+import { useReportBoundaryError } from "@/lib/observability/reportBoundaryError";
 
-export default function PhotoBoothError({ reset }: { reset: () => void }) {
+export default function PhotoBoothError({ error, reset }: { error: unknown; reset: () => void }) {
+  useReportBoundaryError(error, "photo-booth");
   const [language, setLanguage] = useState<BoothLanguage>("en");
   const copy = boothCopy(language);
   return (

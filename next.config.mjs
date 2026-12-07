@@ -1,6 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { yearsInBusiness } from "./src/data/yearsInBusiness.mjs";
 import {
+  resolveSentryBuildPlan,
+  sentryBuildOptions,
+} from "./src/lib/observability/sentry/buildConfig.mjs";
+import {
   buildContentSecurityPolicy,
   CONTENT_SECURITY_POLICY_REPORT_ONLY_HEADER,
   CSP_REPORTING_ENDPOINTS,
@@ -25,6 +29,15 @@ export function resolveReactInspectionModules(env = process.env) {
     : [];
 }
 
+// Error monitoring is configured only when a valid Sentry DSN is set; otherwise the config is
+// returned untouched and no Sentry build code is loaded. See docs/ERROR_MONITORING_READINESS.md.
+const sentryPlan = resolveSentryBuildPlan(process.env);
+if (sentryPlan.invalidDsnKeys.length > 0) {
+  console.warn(
+    `Sentry monitoring is off: ${sentryPlan.invalidDsnKeys.join(", ")} is not a valid DSN.`
+  );
+}
+
 /** @type {import('next').NextConfig} */
 // biome-ignore assist/source/useSortedKeys: Cache Components and Partial Prefetching stay adjacent for adoption review.
 const nextConfig = {
@@ -34,6 +47,9 @@ const nextConfig = {
     NEXT_PUBLIC_CITIUS_YEARS_IN_BUSINESS: String(yearsInBusiness()),
     NEXT_PUBLIC_CONVEX_SITE_URL: process.env.NEXT_PUBLIC_CONVEX_SITE_URL,
     NEXT_PUBLIC_CONVEX_URL: process.env.NEXT_PUBLIC_CONVEX_URL,
+    NEXT_PUBLIC_SENTRY_DSN: sentryPlan.browserDsn,
+    NEXT_PUBLIC_SENTRY_ENVIRONMENT: sentryPlan.environment,
+    NEXT_PUBLIC_SENTRY_RELEASE: sentryPlan.enabled ? resolveBuildRevision() : undefined,
   },
   experimental: {
     optimizePackageImports: ["lucide-react"],
@@ -242,4 +258,17 @@ const nextConfig = {
   reactCompiler: true,
 };
 
-export default nextConfig;
+/**
+ * @template Config
+ * @param {Config} config
+ * @returns {Promise<Config>}
+ */
+async function withErrorMonitoring(config) {
+  if (!sentryPlan.enabled) {
+    return config;
+  }
+  const { withSentryConfig } = await import("@sentry/nextjs/config");
+  return withSentryConfig(config, sentryBuildOptions(sentryPlan, resolveBuildRevision()));
+}
+
+export default await withErrorMonitoring(nextConfig);
