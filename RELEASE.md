@@ -33,6 +33,14 @@ Convex deployment. URL values must include `http://` or `https://` and must iden
 preview or production frontend origin. `NODE_ENV`, `VERCEL_ENV`, and local `CONVEX_DEPLOYMENT` are
 normally supplied by the platform or Convex CLI rather than entered by hand.
 
+Error monitoring keys are optional and off by default: `NEXT_PUBLIC_SENTRY_DSN` (browser),
+`SENTRY_DSN` (Next server), and the build-only trio `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, and
+`SENTRY_PROJECT` for private source-map upload (all three or none). `SENTRY_SYNTHETIC_CHECK_SECRET`
+belongs in Vercel Preview only. `NEXT_PUBLIC_SENTRY_ENVIRONMENT` and `NEXT_PUBLIC_SENTRY_RELEASE`
+are worked out by `next.config.mjs`; leave them unset. Set Sentry keys in Preview first; setting
+them in Production is the separate activation step in
+[`docs/ERROR_MONITORING_READINESS.md`](docs/ERROR_MONITORING_READINESS.md).
+
 The Vercel build entrypoint preserves the existing Preview deploy path. For a Production build, it
 requires Vercel's exact 40-character `VERCEL_GIT_COMMIT_SHA`, runs the integrated frontend build and
 Convex deployment command, then updates that selected Convex deployment's

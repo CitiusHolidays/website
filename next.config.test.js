@@ -2,8 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { getPathMatch } from "next/dist/shared/lib/router/utils/path-match";
 import nextConfig, { resolveBuildRevision, resolveReactInspectionModules } from "./next.config.mjs";
 import { buildContentSecurityPolicy } from "./src/lib/security/contentSecurityPolicy.mjs";
+import { CHILD_TEST_TIMEOUT_MS, runChild } from "./test-helpers/runChild";
 
 const REACT_INSPECTION_MODULE = "./src/lib/dev/react-inspection-client.ts";
+const EXACT_REVISION = /^[a-f0-9]{40}$/;
 
 /** Last matching rule wins for a key, as documented for next.config headers. */
 async function effectiveHeader(pathname, key) {
@@ -157,4 +159,91 @@ describe("Content Security Policy", () => {
     expect(directive(enforced, "frame-ancestors")).toEqual(["'none'"]);
     expect(directive(enforced, "upgrade-insecure-requests")).toEqual([]);
   });
+
+  test("Sends browser error reports through the same-origin tunnel, so no ingest origin is allowed", () => {
+    for (const policy of [
+      buildContentSecurityPolicy(),
+      buildContentSecurityPolicy({ enforce: true }),
+    ]) {
+      expect(policy).not.toContain("sentry");
+      expect(policy).not.toContain("ingest");
+      expect(directive(policy, "connect-src")).toContain("'self'");
+    }
+  });
+});
+
+describe("Error monitoring build wiring", () => {
+  const SENTRY_KEYS = [
+    "NEXT_PUBLIC_SENTRY_DSN",
+    "SENTRY_AUTH_TOKEN",
+    "SENTRY_DSN",
+    "SENTRY_ORG",
+    "SENTRY_PROJECT",
+  ];
+
+  async function loadConfigSummary(overrides) {
+    // Explicit values win over any .env file Bun would load, so the result never depends on a
+    // developer's local monitoring setup.
+    const cleared = Object.fromEntries(SENTRY_KEYS.map((key) => [key, ""]));
+    const env = { ...process.env, ...cleared, ...overrides };
+    const script = `const config = (await import("./next.config.mjs")).default;
+console.log(JSON.stringify({
+  environment: config.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT ?? null,
+  release: config.env.NEXT_PUBLIC_SENTRY_RELEASE ?? null,
+  rewrites: typeof config.rewrites,
+  sourceMaps: config.productionBrowserSourceMaps ?? null,
+}));`;
+    const result = await runChild(process.execPath, ["-e", script], { cwd: import.meta.dir, env });
+    expect(result.status).toBe(0);
+    return JSON.parse(result.stdout.trim().split("\n").at(-1));
+  }
+
+  test(
+    "Leaves the Next config unwrapped and source maps off without a DSN",
+    async () => {
+      expect(await loadConfigSummary({ VERCEL_ENV: "" })).toEqual({
+        environment: "development",
+        release: null,
+        rewrites: "undefined",
+        sourceMaps: null,
+      });
+    },
+    CHILD_TEST_TIMEOUT_MS
+  );
+
+  test(
+    "Upload credentials alone never turn on monitoring or source maps",
+    async () => {
+      const summary = await loadConfigSummary({
+        SENTRY_AUTH_TOKEN: "t",
+        SENTRY_ORG: "o",
+        SENTRY_PROJECT: "p",
+        VERCEL_ENV: "preview",
+      });
+      expect(summary).toEqual({
+        environment: "preview",
+        release: null,
+        rewrites: "undefined",
+        sourceMaps: null,
+      });
+    },
+    CHILD_TEST_TIMEOUT_MS
+  );
+
+  test(
+    "With a DSN but no upload credentials: tagged release, no public maps, no tunnel rewrite",
+    async () => {
+      const dsn = "https://0123456789abcdef@o123.ingest.sentry.io/4567";
+      const summary = await loadConfigSummary({
+        NEXT_PUBLIC_SENTRY_DSN: dsn,
+        SENTRY_DSN: dsn,
+        VERCEL_ENV: "preview",
+      });
+      expect(summary.environment).toBe("preview");
+      expect(summary.release).toMatch(EXACT_REVISION);
+      expect(summary.sourceMaps).toBeNull();
+      expect(summary.rewrites).toBe("undefined");
+    },
+    CHILD_TEST_TIMEOUT_MS
+  );
 });

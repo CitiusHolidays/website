@@ -1,6 +1,18 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fromPartial } from "@total-typescript/shoehorn";
+import {
+  SENTRY_ERROR_SAMPLE_RATE,
+  SENTRY_MAX_EVENT_BYTES,
+  SENTRY_PER_SOURCE_EVENTS_PER_MINUTE,
+  SENTRY_REDACTION_POLICY_VERSION,
+} from "../../src/lib/observability/sentry/policy.mjs";
 import { parseErrorMonitoringReadiness } from "./error-monitoring-readiness";
 import readinessJson from "./error-monitoring-readiness.json";
+
+const ROOT = join(import.meta.dir, "../..");
+const EXACT_VERSION = /^\d+\.\d+\.\d+$/;
 
 const completeDecision = {
   ...readinessJson,
@@ -22,12 +34,52 @@ const completeDecision = {
 };
 
 describe("Error-monitoring readiness", () => {
-  test("Keeps the checked-in state honest while provider decisions are outstanding", () => {
-    expect(parseErrorMonitoringReadiness(readinessJson)).toMatchObject({
+  test("Keeps the checked-in state honest: provider and policy chosen, owners still unnamed", () => {
+    const readiness = parseErrorMonitoringReadiness(readinessJson);
+    expect(readiness).toMatchObject({
       previewEvidence: null,
-      provider: null,
-      status: "provider_selection_required",
+      provider: "sentry (@sentry/nextjs 11.23.0)",
+      status: "ownership_required",
     });
+    expect(Object.values(readiness.ownership)).toEqual([null, null, null, null]);
+  });
+
+  test("Names the exact Sentry version installed and the policy the code enforces", () => {
+    // SAFETY: This test controls the asserted value at the framework boundary below.
+    const packageJson = fromPartial<{ dependencies?: Record<string, string> }>(
+      JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"))
+    );
+    const version = packageJson.dependencies?.["@sentry/nextjs"];
+    expect(version).toMatch(EXACT_VERSION);
+    expect(readinessJson.provider).toBe(`sentry (@sentry/nextjs ${version})`);
+    expect(readinessJson.policy).toMatchObject({
+      maxEventBytes: SENTRY_MAX_EVENT_BYTES,
+      perSourceEventsPerMinute: SENTRY_PER_SOURCE_EVENTS_PER_MINUTE,
+      redactionPolicyVersion: SENTRY_REDACTION_POLICY_VERSION,
+      sampleRate: SENTRY_ERROR_SAMPLE_RATE,
+      sourceMaps: "private-provider-only",
+    });
+  });
+
+  test("ownership_required needs a chosen provider and policy, and must advance once owners exist", () => {
+    expect(() =>
+      parseErrorMonitoringReadiness({
+        ...readinessJson,
+        policy: { ...readinessJson.policy, sourceMaps: "undecided" },
+      })
+    ).toThrow("chosen provider and a complete policy");
+    expect(() => parseErrorMonitoringReadiness({ ...readinessJson, provider: null })).toThrow(
+      "chosen provider and a complete policy"
+    );
+    expect(() =>
+      parseErrorMonitoringReadiness({ ...completeDecision, status: "ownership_required" })
+    ).toThrow("must advance once every owner is named");
+    expect(
+      parseErrorMonitoringReadiness({
+        ...readinessJson,
+        ownership: { ...readinessJson.ownership, privacyOwner: "Privacy" },
+      }).status
+    ).toBe("ownership_required");
   });
 
   test("Requires complete ownership and policy before configuration can be called ready", () => {
@@ -37,6 +89,9 @@ describe("Error-monitoring readiness", () => {
         provider: "provider",
         status: "preview_configuration_ready",
       })
+    ).toThrow("complete provider, ownership, and policy");
+    expect(() =>
+      parseErrorMonitoringReadiness({ ...readinessJson, status: "preview_verified" })
     ).toThrow("complete provider, ownership, and policy");
     expect(
       parseErrorMonitoringReadiness({
