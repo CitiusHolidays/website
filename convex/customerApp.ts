@@ -514,6 +514,7 @@ export const previewInvite = query({
         ? {
             cover: destinationCover(dates.batch?.destination || job.destination),
             destination: dates.batch?.destination || job.destination || "Destination to follow",
+            groupCode: dates.batch?.batchCode ?? null,
             travelEndDate: dates.travelEndDate,
             travelStartDate: dates.travelStartDate,
           }
@@ -534,6 +535,7 @@ export const previewInvite = query({
         v.object({
           cover: destinationCoverValidator,
           destination: v.string(),
+          groupCode: v.union(v.string(), v.null()),
           travelEndDate: v.union(v.string(), v.null()),
           travelStartDate: v.union(v.string(), v.null()),
         })
