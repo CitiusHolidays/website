@@ -256,6 +256,23 @@ describe("customer app trip invites", () => {
     expect(rows.find((row) => row.travellerId === ids.child)?.isMinor).toBe(true);
   });
 
+  test("once the trip is open, the invite preview names the traveller's group", async () => {
+    vi.useFakeTimers({ now: NOW });
+    const t = harness();
+    const ids = await seed(t);
+    await startPilot(t, ids.jobCardId);
+    const raw = await invite(t, ids.jobCardId, ids.parent, 5);
+
+    const preview = await asCustomer(t, "asha").query(api.customerApp.previewInvite, {
+      referenceNow: NOW,
+      token: raw,
+    });
+    expect(preview).toMatchObject({
+      status: "valid",
+      trip: { destination: "Bali", groupCode: "B01" },
+    });
+  });
+
   test("a claimed trip stays hidden until the pilot starts, then shows only the guardian's own view", async () => {
     vi.useFakeTimers({ now: NOW });
     const t = harness();
