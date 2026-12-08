@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { PRERENDER_CHECK_ENV } from "./prerender-check";
+import { TARGET_NEUTRAL_QUALITY_GATES } from "./run-target-neutral-quality";
 
 const root = resolve(import.meta.dir, "../..");
 const workflow = readFileSync(resolve(root, ".github/workflows/hosted-quality.yml"), "utf8");
@@ -16,6 +17,7 @@ const TEMPLATE_DOLLAR = String.fromCodePoint(36);
 const BUN_VERSION_PATTERN = /bun-version:\s*(\S+)/g;
 const TRIGGER_BLOCK_PATTERN = /^on:\n((?:[ #].*\n|\n)*)/m;
 const SECRET_NAME_PATTERN = /SECRET|KEY|TOKEN|PASSWORD|DEPLOYMENT/;
+const SHARD_GATES_PATTERN = /^ {12}gates: (\S+)$/gm;
 const DEPLOY_JOB_CONDITION_PATTERN = /^ {2}(\w+):\n(?: {4}.*\n)*? {4}if: >-\n((?: {6}.*\n)+)/gm;
 
 describe("Credential-free hosted quality workflow", () => {
@@ -87,6 +89,26 @@ describe("Credential-free hosted quality workflow", () => {
       expect(sharedQuality).not.toContain(excluded);
     }
     expect(sharedQuality).toContain('export const PINNED_BUN_VERSION = "1.4.4"');
+  });
+
+  test("Runs every gate in exactly one parallel shard behind one Required quality check", () => {
+    const shards = [...workflow.matchAll(SHARD_GATES_PATTERN)].map((match) => match[1] ?? "");
+    expect(shards.length).toBeGreaterThan(1);
+    const sharded = shards.flatMap((gates) => gates.split(","));
+    expect(sharded.toSorted()).toEqual(
+      TARGET_NEUTRAL_QUALITY_GATES.map((gate) => gate.id).toSorted()
+    );
+    expect(workflow).toContain(
+      `run: bun run quality:target-neutral --only ${TEMPLATE_DOLLAR}{{ matrix.gates }}`
+    );
+    expect(workflow).toContain("fail-fast: false");
+
+    const required = workflow.slice(workflow.indexOf("  target-neutral:\n"));
+    expect(required).toContain("name: Required quality");
+    expect(required).toContain("needs: quality-shard");
+    expect(required).toContain(`if: ${TEMPLATE_DOLLAR}{{ !cancelled() }}`);
+    expect(required).toContain(`SHARDS: ${TEMPLATE_DOLLAR}{{ needs.quality-shard.result }}`);
+    expect(required).toContain(`test "${TEMPLATE_DOLLAR}{SHARDS}" = "success"`);
   });
 
   test("Builds and prerenders every route with public values only", () => {

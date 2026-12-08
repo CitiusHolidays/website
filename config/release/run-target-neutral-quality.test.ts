@@ -3,6 +3,7 @@ import {
   assertPinnedBunVersion,
   PINNED_BUN_VERSION,
   runTargetNeutralQuality,
+  selectTargetNeutralQualityGates,
   TARGET_NEUTRAL_QUALITY_GATES,
 } from "./run-target-neutral-quality";
 
@@ -39,5 +40,30 @@ describe("Required target-neutral quality suite", () => {
     expect(result).toEqual({ failedGate: "all-tests", ok: false });
     expect(visited.at(-1)).toBe("all-tests");
     expect(visited).not.toContain("coverage");
+  });
+
+  test("runs only the named gates, in the stable order, and rejects unknown names", () => {
+    expect(selectTargetNeutralQualityGates()).toBe(TARGET_NEUTRAL_QUALITY_GATES);
+    expect(selectTargetNeutralQualityGates("convex-types,lint-all").map((gate) => gate.id)).toEqual(
+      ["lint-all", "convex-types"]
+    );
+    expect(() => selectTargetNeutralQualityGates("lint-all,lint")).toThrow(
+      "Unknown quality gate: lint"
+    );
+    expect(() => selectTargetNeutralQualityGates("")).toThrow("Unknown quality gate");
+
+    const visited: string[] = [];
+    const lines: string[] = [];
+    const result = runTargetNeutralQuality(
+      (gate) => {
+        visited.push(gate.id);
+        return 0;
+      },
+      (line) => lines.push(line),
+      selectTargetNeutralQualityGates("coverage")
+    );
+    expect(result).toEqual({ failedGate: null, ok: true });
+    expect(visited).toEqual(["coverage"]);
+    expect(lines.at(-1)).toBe("Selected target-neutral quality gates passed: coverage.");
   });
 });
