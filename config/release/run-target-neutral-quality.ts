@@ -1,5 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
+import { isRuntimeString } from "../../src/lib/runtimeValues";
+import { formatCliHelp, parseCliArguments } from "../commands/cli";
 
 export interface TargetNeutralQualityGate {
   args: string[];
@@ -28,6 +30,33 @@ export const TARGET_NEUTRAL_QUALITY_GATES: readonly TargetNeutralQualityGate[] =
   },
 ] as const;
 
+const QUALITY_CLI = {
+  command: "bun run quality:target-neutral",
+  description:
+    "Run the required target-neutral quality gates in order, or only the named ones (hosted CI runs them as parallel shards).",
+  options: [
+    {
+      description: "Comma-separated gate ids to run, for example lint-all,app-types",
+      name: "only",
+      type: "string",
+    },
+  ],
+} as const;
+
+/** The named gates in their stable order; every gate when `only` is absent. Unknown ids fail. */
+export function selectTargetNeutralQualityGates(only?: string) {
+  if (only === undefined) {
+    return TARGET_NEUTRAL_QUALITY_GATES;
+  }
+  const ids = only.split(",").map((id) => id.trim());
+  const known = new Set(TARGET_NEUTRAL_QUALITY_GATES.map((gate) => gate.id));
+  const unknown = ids.filter((id) => !known.has(id));
+  if (ids.length === 0 || unknown.length > 0) {
+    throw new Error(`Unknown quality gate: ${unknown.join(", ") || "(none)"}`);
+  }
+  return TARGET_NEUTRAL_QUALITY_GATES.filter((gate) => ids.includes(gate.id));
+}
+
 export function assertPinnedBunVersion(version: string | undefined) {
   if (version !== PINNED_BUN_VERSION) {
     throw new Error(
@@ -38,9 +67,10 @@ export function assertPinnedBunVersion(version: string | undefined) {
 
 export function runTargetNeutralQuality(
   runGate: (gate: TargetNeutralQualityGate) => number,
-  write: (line: string) => void = console.log
+  write: (line: string) => void = console.log,
+  gates: readonly TargetNeutralQualityGate[] = TARGET_NEUTRAL_QUALITY_GATES
 ) {
-  for (const gate of TARGET_NEUTRAL_QUALITY_GATES) {
+  for (const gate of gates) {
     write(`Running ${gate.label}...`);
     if (runGate(gate) !== 0) {
       write(`Failed: ${gate.label}`);
@@ -48,24 +78,39 @@ export function runTargetNeutralQuality(
     }
     write(`Passed: ${gate.label}`);
   }
-  write("All required target-neutral quality gates passed.");
+  write(
+    gates.length === TARGET_NEUTRAL_QUALITY_GATES.length
+      ? "All required target-neutral quality gates passed."
+      : `Selected target-neutral quality gates passed: ${gates.map((gate) => gate.id).join(", ")}.`
+  );
   return { failedGate: null, ok: true };
 }
 
 if (import.meta.main) {
   try {
-    assertPinnedBunVersion(process.versions.bun);
-    const root = resolve(import.meta.dir, "../..");
-    const result = runTargetNeutralQuality((gate) =>
-      spawnSync(gate.command, gate.args, {
-        cwd: root,
-        stdio: "inherit",
-      }).status === 0
-        ? 0
-        : 1
-    );
-    if (!result.ok) {
-      process.exitCode = 1;
+    const parsed = parseCliArguments(process.argv.slice(2), QUALITY_CLI);
+    if (parsed.help) {
+      console.log(formatCliHelp(QUALITY_CLI));
+    } else {
+      assertPinnedBunVersion(process.versions.bun);
+      const gates = selectTargetNeutralQualityGates(
+        isRuntimeString(parsed.values.only) ? parsed.values.only : undefined
+      );
+      const root = resolve(import.meta.dir, "../..");
+      const result = runTargetNeutralQuality(
+        (gate) =>
+          spawnSync(gate.command, gate.args, {
+            cwd: root,
+            stdio: "inherit",
+          }).status === 0
+            ? 0
+            : 1,
+        console.log,
+        gates
+      );
+      if (!result.ok) {
+        process.exitCode = 1;
+      }
     }
   } catch (error) {
     console.error(error instanceof Error ? error.message : "Target-neutral quality failed");
