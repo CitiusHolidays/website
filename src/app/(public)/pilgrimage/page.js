@@ -1,11 +1,20 @@
+import { socialMetadata } from "@/data/socialCards";
 import { getTrailsForHub } from "@/data/trails";
 import { cachedSanityFetch } from "@/sanity/cachedFetch";
 import PilgrimagePageClient from "./page.client";
 
+const DESCRIPTION =
+  "2026 Kailash Mansarovar yatra and aerial darshan programmes. Route details, dates, inclusions, and booking from Citius Spiritual Trails.";
+const TITLE = "Spiritual Trails - Kailash Mansarovar Yatra";
+
 export const generateMetadata = () => ({
-  description:
-    "2026 Kailash Mansarovar yatra and aerial darshan programmes. Route details, dates, inclusions, and booking from Citius Spiritual Trails.",
-  title: "Spiritual Trails - Kailash Mansarovar Yatra",
+  description: DESCRIPTION,
+  title: TITLE,
+  ...socialMetadata("pilgrimage", {
+    description: DESCRIPTION,
+    path: "/pilgrimage",
+    title: TITLE,
+  }),
 });
 
 const IMAGE_ASSET = `asset->{

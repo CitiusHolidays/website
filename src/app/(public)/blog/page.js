@@ -22,6 +22,7 @@ import {
   PUBLIC_PAPER_TEXTURE,
   PUBLIC_SECTION_TITLE,
 } from "@/components/ui/publicFrame";
+import { socialMetadata } from "@/data/socialCards";
 import { cachedSanityFetch } from "@/sanity/cachedFetch";
 
 // Every published story: the Journal is small, so the index shows the latest twelve in full and
@@ -48,13 +49,12 @@ const JOURNAL_INTRO =
 export const metadata = {
   alternates: { canonical: "https://www.citiusholidays.com/blog" },
   description: JOURNAL_INTRO,
-  openGraph: {
-    description: JOURNAL_INTRO,
-    title: JOURNAL_NAME,
-    type: "website",
-    url: "https://www.citiusholidays.com/blog",
-  },
   title: JOURNAL_NAME,
+  ...socialMetadata("blog", {
+    description: JOURNAL_INTRO,
+    path: "/blog",
+    title: JOURNAL_NAME,
+  }),
 };
 
 /**

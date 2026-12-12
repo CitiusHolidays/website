@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import ModernContactForm from "@/components/ui/ModernContactForm";
+import { socialMetadata } from "@/data/socialCards";
 import {
   ACCOUNT_DELETION_HREF,
   getContactIntentPrefill,
@@ -10,10 +11,18 @@ import {
 } from "@/lib/public/contactIntent";
 import ContactPageClient from "./page.client";
 
+const DESCRIPTION =
+  "Contact Citius for any inquiries or bookings. Our team is here to help you with your travel needs.";
+const TITLE = "Contact Citius | Get in Touch";
+
 export const generateMetadata = () => ({
-  description:
-    "Contact Citius for any inquiries or bookings. Our team is here to help you with your travel needs.",
-  title: "Contact Citius | Get in Touch",
+  description: DESCRIPTION,
+  title: TITLE,
+  ...socialMetadata("contact", {
+    description: DESCRIPTION,
+    path: "/contact",
+    title: "Contact Citius Holidays | Get in touch",
+  }),
 });
 
 const GENERAL_ENQUIRY = getContactIntentPrefill(null, "");
