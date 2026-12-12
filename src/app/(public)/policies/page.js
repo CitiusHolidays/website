@@ -1,11 +1,19 @@
 import { Suspense } from "react";
+import { socialMetadata } from "@/data/socialCards";
 import PolicyContent from "./page.client";
 import { resolvePolicyView } from "./policyView";
 
+const DESCRIPTION =
+  "Billing Policy, Payment Gateway Policy, and Terms & Conditions for Citius Holidays.";
+
 export const metadata = {
-  description:
-    "Billing Policy, Payment Gateway Policy, and Terms & Conditions for Citius Holidays.",
+  description: DESCRIPTION,
   title: "Policies & Terms",
+  ...socialMetadata("home", {
+    description: DESCRIPTION,
+    path: "/policies",
+    title: "Policies & Terms",
+  }),
 };
 
 async function PoliciesPageContent({ searchParams }) {

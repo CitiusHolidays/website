@@ -1,5 +1,6 @@
 import { Inter, Poppins } from "next/font/google";
 import RuntimeInsights from "@/components/layout/RuntimeInsights";
+import { socialMetadata } from "@/data/socialCards";
 
 import "./globals.css";
 
@@ -15,38 +16,20 @@ const poppins = Poppins({
   weight: ["400", "500", "600", "700"],
 });
 
+const DESCRIPTION =
+  "Citius Holidays plans MICE programmes, corporate travel, leisure trips, and pilgrimage routes across India and abroad.";
+
 export const metadata = {
-  description:
-    "Citius Holidays plans MICE programmes, corporate travel, leisure trips, and pilgrimage routes across India and abroad.",
+  description: DESCRIPTION,
   metadataBase: new URL("https://www.citiusholidays.com"),
-  openGraph: {
-    description:
-      "MICE, corporate, leisure, and pilgrimage travel planned by Citius Holidays. Offices in Mumbai, Kolkata, and Bangalore.",
-    images: [
-      {
-        alt: "Citius Holidays travel across Santorini",
-        height: 630,
-        url: "/social/citius-holidays-social-card.jpg",
-        width: 1200,
-      },
-    ],
-    locale: "en_US",
-    siteName: "Citius Holidays",
-    title: "Citius Holidays — MICE, Corporate & Leisure Travel",
-    type: "website",
-    url: "https://www.citiusholidays.com",
-  },
   title: {
     default: "Citius Holidays — MICE, Corporate & Leisure Travel",
     template: "%s | Citius Holidays",
   },
-  twitter: {
-    card: "summary_large_image",
-    description:
-      "MICE, corporate, leisure, and pilgrimage travel planned by Citius Holidays. Offices in Mumbai, Kolkata, and Bangalore.",
-    images: ["/social/citius-holidays-social-card.jpg"],
+  ...socialMetadata("home", {
+    description: DESCRIPTION,
     title: "Citius Holidays — MICE, Corporate & Leisure Travel",
-  },
+  }),
 };
 
 export default async function RootLayout({ children }) {
