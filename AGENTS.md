@@ -1,82 +1,61 @@
-# Repository contract
+# Citius Holidays website
 
-Read `CONTEXT-MAP.md`, the relevant glossary, and the matching branch in
-`docs/agents/task-routing.md` before changing behavior. The router preserves the
-settled rules without loading an implementation-history cache into every task.
+Before changing behavior, read `CONTEXT-MAP.md` and only the matching rows of
+`docs/agents/task-routing.md`. They point to the owning doc for each area.
 
-## Global boundaries
+## Boundaries
 
-- Preserve the Staff Workspace and Customer Account as distinct visual,
-  behavioral, and authorization baselines. Shared internals do not authorize a
-  redesign or convergence.
-- Keep local checks, publication, preview/production deployment, migrations,
-  database writes, and authenticated live proof as separate evidence states.
-  Identify the exact target before target-bound work and obtain fresh explicit
-  authority for Production or another high-impact external action.
-- GitHub Issues are the canonical ticket/spec record. Local `.scratch/`
-  artifacts are implementation evidence and handoffs. Use `docs/PLAN_MAP.md` for
-  historical pointers; do not recreate a second plan system.
-- Preserve unrelated working-tree changes. A document, generated output, or
-  passing build is not authority to overwrite user work or mutate an external
-  system.
-- When prose and executable policy disagree, report the conflict and resolve it
-  at the owning source with focused tests. Do not silently choose the broader
-  permission, mutation, or migration behavior.
-- Use `DESIGN.md` for UI ownership and `docs/VERIFICATION.md` for command/proof
-  vocabulary. Shared foundations never authorize cross-surface convergence.
+- The Staff Workspace and Customer Account stay separate in look, behavior and
+  authorization. Sharing code between them does not mean merging them.
+- GitHub Issues hold tickets and specs. `.scratch/` holds local evidence. Do not
+  start a second plan system.
+- Keep unrelated working-tree changes.
+- If docs and code policy disagree, report it and fix the owning source with
+  tests. Never pick the broader permission, mutation or migration on your own.
 
-## When to ask and when to act
+## Ask or act
 
-- Take reversible steps without asking, then show the result: edits on a
-  branch, local builds, tests, a local dev server, a pull request. When running
-  something would answer a question, run it rather than asking. Do not ask for a
-  rubber stamp.
-- Verify on a local dev server, not on Vercel previews. Previews sit behind
-  Vercel Authentication and cannot sign in to the portal.
-- Stop before one-way steps: production data or users, secrets, anything
-  published outside the repository, and merging a pull request (a merge to
-  `main` deploys to Production). Save questions for those and for product or
-  taste calls. Ask one question at a time, with a recommendation.
-- An approved one-way step covers that work, including subagents; quote the
-  approval to them. Come back only when the step turns out different from what
-  was approved.
+- Do reversible work without asking, then show the result: branch edits, local
+  builds, tests, a pull request. If running something answers a question, run it.
+- Stop before anything that touches Production (data, users, migrations,
+  deploys), secrets, anything published outside the repository, and merging (a
+  merge to `main` deploys to Production). Know the exact target first.
+- Save questions for those and for product or taste calls. Ask one at a time,
+  with a recommendation. An approval covers that whole piece of work, including
+  subagents (quote it to them), unless the work turns out different.
 
-## Task routing
+## Checks
 
-Use the trigger matrix and root-rule trace in
-`docs/agents/task-routing.md`. It routes auth, Convex, Next.js, commercial and
-leave workflows, portal UI/motion, spreadsheets, roles/access, release/deploy,
-public-site work, TypeScript/Effect, and issue-tracker tasks to their durable
-owners.
+- Serve the latest code on the local dev server at `:3000`, verify there, and
+  say which URL you checked. Do not use Vercel previews, which cannot sign in to
+  the portal.
+- `bun run` commands: `typecheck`, `convex:typecheck`, `lint` then
+  `lint:ratchet`, `test`, `deadcode` then `deadcode:ratchet`, and `verify:local`
+  for the full local pass.
+- Before calling a change done, `bun run doctor -- --verbose` must report
+  100/100, including after merging `main`. Fix real findings in the same change.
+  Record proven false positives in `docs/agents/react-doctor-triage.md`.
+- Before any push: `bun run quality:target-neutral`, in full.
+- Report local checks, pushes, deploys, migrations and live proof separately.
+  `docs/VERIFICATION.md` says what each command proves.
 
-## Health Stack
+## Design
 
-`package.json` owns the repository commands:
+`DESIGN.md` owns UI rules. These decisions are settled, and changing one needs
+the owner's OK, even for performance or during a redesign:
 
-- App and source types: `bun run typecheck`
-- Convex types: `bun run convex:typecheck`
-- Lint and baseline: `bun run lint` then `bun run lint:ratchet`
-- Tests: `bun run test`
-- Dead code: `bun run deadcode` then `bun run deadcode:ratchet`
-- React health: `bun run doctor -- --verbose` must report 100/100 with no issues
-  before any change is called done, including after merging `main`. Fix true
-  positives in the same change. Exceptions are only for verified false positives
-  or deliberately ordered integration tests, recorded with evidence in
-  `docs/agents/react-doctor-triage.md`.
-- Complete target-neutral evidence: `bun run verify:local`
+- Header: liquid glass, lit top rim off, with the lighter version on touch
+  devices.
+- Logo backing matches the header's hover color, never a white box.
+- The footer keeps its texture.
+- Each page has its own signature treatment. The engraving hero, its banner
+  cards and the forced dark top stay on Contact. MICE uses board option C and
+  Services option G.
+- Home uses the video hero. The concierge panel follows AI chat UI references.
 
-`bun run typecheck` refreshes ignored Next route types before TypeScript. For an
-assessment-only pass, `bun node_modules/@typescript/native/bin/tsc --noEmit
---project tsconfig.json` avoids that generation but cannot prove current Next
-route types. These checks do not
-replace deployment, migration, environment, or live proof in `RELEASE.md`.
-
-## Agent references
-
-GitHub Issues own issues and specs. See `docs/agents/issue-tracker.md` and
-`docs/agents/triage-labels.md`. This repository has multiple bounded contexts;
-start at `CONTEXT-MAP.md`, then use the relevant glossary and ADRs. See
-`docs/agents/domain.md`.
+For a redesign, a new page, or after one rejection, show a numbered board of
+similar surfaces from the owner's bookmarks and wait for picks before building.
+Shown work is awaiting the owner's pick, not approved.
 
 <!-- convex-ai-start -->
 
