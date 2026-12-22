@@ -4,8 +4,11 @@ import { api } from "@convex/_generated/api";
 import { ChevronDown, FileText, Paperclip } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
+import { usePortalServerAccess } from "@/components/portal/PortalAccessContext";
 import { formatDisplayDate } from "@/lib/formatDate";
+import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
 import { buildJobCardCommandCenter } from "@/lib/portal/jobCardCommandCenter";
+import { isExternalTourManager } from "@/lib/portal/permissions";
 import { displayPortalTerm } from "@/lib/portal/productTerminology";
 import { useTrackedQuery as useQuery } from "@/lib/portal/trackedConvexSubscriptions";
 import { JobCardAppPilot } from "./JobCardAppPilot";
@@ -145,7 +148,18 @@ function JobCardTourContext({ commercialFiles, job, query, proposal }) {
   );
 }
 
+/**
+ * Whether the server answers this person's read of the customer app invites. It refuses everyone
+ * else outright, and an unanswered refusal would replace the whole page with an error.
+ */
+function canReadCustomerInvites(access) {
+  return (
+    !isExternalTourManager(access) && Boolean(access?.permissions?.includes(P.VIEW_TRAVELLERS))
+  );
+}
+
 export default function JobCardCommandCenter({ jobCardId }) {
+  const access = usePortalServerAccess();
   const payload = useQuery(api.crm.jobCards.getCommandCenter, { jobCardId });
   const [tasksOpen, setTasksOpen] = useState(false);
   const toggleTasks = () => setTasksOpen((open) => !open);
@@ -198,7 +212,9 @@ export default function JobCardCommandCenter({ jobCardId }) {
         </div>
       </section>
       <JobCardAppPilot jobCardId={String(jobCardId)} />
-      <JobCardCustomerInvites jobCardId={String(jobCardId)} />
+      {canReadCustomerInvites(access) ? (
+        <JobCardCustomerInvites jobCardId={String(jobCardId)} />
+      ) : null}
       <JobCardFieldUpdates jobCardId={String(jobCardId)} />
       <JobCardPassportViews jobCardId={String(jobCardId)} />
       <JobCardReadinessMap sections={model.readinessSections} />
