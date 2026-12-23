@@ -36,6 +36,8 @@ const nextConfig = {
     NEXT_PUBLIC_CONVEX_URL: process.env.NEXT_PUBLIC_CONVEX_URL,
   },
   experimental: {
+    // Upgrades are the owner's call: keep `next dev` from adding upgrade instructions to AGENTS.md.
+    agentUpgrade: false,
     optimizePackageImports: ["lucide-react"],
   },
   generateBuildId: async () => resolveBuildRevision(),
