@@ -279,6 +279,40 @@ configuration alone does not establish those project associations.
 11. After production activation, verify auth, one read/write CRM smoke path, mail, payment webhook
    health, AI terminal states, logs, and scheduled jobs without using destructive test data.
 
+## Releasing the fix for stuck staff emails
+
+From 22 October 2026 every CRM email to two or more people stayed in the queue, and website enquiries
+were refused. Every command that names `--prod` acts on live data: run it only with the owner's yes
+for that step.
+
+1. Take a Convex backup. Pick a time when staff may get up to a day's emails at once.
+2. Merge. No index or schema change is part of it.
+   From this moment no email that waited 24 hours or more can be sent: sending checks that first.
+   Emails younger than 24 hours leave by themselves within a minute, about two a second. Older ones
+   lie still in the queue until step 4, and nothing is lost if that waits.
+3. Send one enquiry through `/contact`, marked as a test. Good: the form thanks you, and the enquiry
+   is in the CRM. If "Inbound mailbox copy" was switched off as a stop-gap, switch it on first, in
+   Settings, Live Feature Controls.
+4. Count what is left; this only reads, and shows numbers only:
+
+   ```bash
+   bunx convex run --prod crm/notificationEmailRepair:countStuckEmails '{}'
+   ```
+
+   `oldWaiting` are emails that will be dropped, `doubledEvents` are summaries that will be joined.
+   `freshWaiting` goes to 0 by itself. Show the numbers to the owner and go on only with a yes:
+
+   ```bash
+   bunx convex run --prod crm/notificationEmailRepair:repairStuckEmails '{"confirm": "drop the old emails"}'
+   ```
+
+   Good: under `after`, `"doubledEvents": 0` and `"oldWaiting": 0`. It sends nothing, and running it
+   again is safe. Without the exact words it changes nothing.
+5. Look at the Convex log. Good: no more `unique() query returned more than one result`.
+
+If it goes wrong, roll back the site only. Do not put the old Convex code back: it would double the
+summaries again and refuse website enquiries.
+
 ## Releasing the redesigned Staff Workspace
 
 One merge of the redesign goes live with these steps. Every command that names `--prod` acts on live

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id, TableNames } from "./_generated/dataModel";
 import { actor, addTraveller, NOW, harness as plainHarness, seed } from "./crm/appTrip.fixture";
+import { NOTIFICATION_MAX_WAIT_MS } from "./crm/notificationEmailOutbox";
 import { sendCustomerMessage } from "./lib/customerMessages";
 import { hashTripInviteToken } from "./lib/customerTripInvites";
 import schema from "./schema";
@@ -333,6 +334,18 @@ describe("sending", () => {
 });
 
 describe("when an email does not go out", () => {
+  test("an email that could not leave for a day is dropped, and the row says so", async () => {
+    const { meera, press, rowOf, t } = await trip();
+    const sent = catchEmails();
+    await press("s1", [meera], 1);
+    vi.setSystemTime(Date.now() + NOTIFICATION_MAX_WAIT_MS);
+    await dispatchAll(t);
+    expect(sent).toHaveLength(0);
+    expect(await rowOf(meera)).toMatchObject({
+      delivery: { failure: "waited_too_long", status: "failed" },
+    });
+  });
+
   test("a refused email shows as failed and can be sent again", async () => {
     const { meera, press, rowOf, t } = await trip();
     const sent = catchEmails(422);

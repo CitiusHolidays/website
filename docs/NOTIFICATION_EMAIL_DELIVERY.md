@@ -50,6 +50,30 @@ addresses, recipient hashes, message content, provider status, or provider respo
 Department heads, Admin, Directors, and Director Cement receive this oversight permission; ordinary
 department roles do not.
 
+### One summary per event, and the day limit
+
+The recipients of one event are queued one after another, because they share its summary row. Side by
+side, each finds no row and adds its own; from 22 October to December 2026 that made every email to
+two or more people get stuck. Every write to a summary first joins rows that share its event, so a
+doubled one mends itself when one of its emails moves.
+
+An email that was never tried leaves within 24 hours (`NOTIFICATION_MAX_WAIT_MS`) or not at all.
+Claiming it is the only way to send, and that checks the limit first: a late email becomes `skipped`
+with `waited_too_long`, and its address is removed. Emails that were tried keep the rule of the
+idempotency window.
+
+`crm/notificationEmailRepair:countStuckEmails` counts what is stuck and only reads.
+`repairStuckEmails` drops late emails and joins doubled summaries; it sends nothing. RELEASE.md has
+the steps.
+
+### A website enquiry never waits for its emails
+
+`submitIntentInternal` saves the enquiry, then runs its bell and emails in a transaction of their own
+inside the same mutation. When they fail, only they are undone: the enquiry stays, its effects read
+`failed`, the Convex log has `inbound_enquiry_notification_failed` with the enquiry's id, and they are
+tried once more a minute later. When the site refuses an enquiry with a 503, its log has
+`inbound_enquiry_refused` with a reason and the Convex request id. Neither line holds personal data.
+
 ## Customer booking email
 
 The same outbox, ledger, idempotency keys and pacing deliver customer booking confirmation,

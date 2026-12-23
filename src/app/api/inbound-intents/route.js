@@ -15,7 +15,7 @@ import {
   verifyTurnstileToken,
 } from "@/lib/contact/turnstile";
 import { isJsonObject, readJsonBodyWithinLimit } from "@/lib/http/readJsonBody";
-import { withApiRequestLogging } from "@/lib/observability/api-log";
+import { requestIdFor, withApiRequestLogging } from "@/lib/observability/api-log";
 import { normalizeSacredBharatIntentContext } from "@/lib/sacredBharat/inboundIntent";
 import { isRuntimeObject, isRuntimeString, propertiesWhen } from "../../../lib/runtimeValues";
 
@@ -55,6 +55,26 @@ function jsonResponse(payload, status, headers = {}) {
     headers: { "Content-Type": "application/json", ...headers },
     status,
   });
+}
+
+const CONVEX_REQUEST_ID = /\[Request ID: ([a-z0-9]+)\]/i;
+
+/**
+ * The visitor gets the same short answer for every fault, so the log says which one it was. It holds
+ * no message text: that may quote what the visitor typed.
+ */
+function unavailable(reason, { cause, requestId, source } = {}) {
+  console.error(
+    JSON.stringify({
+      convexRequestId: CONVEX_REQUEST_ID.exec(cause?.message ?? "")?.[1],
+      errorName: cause?.name,
+      event: "inbound_enquiry_refused",
+      reason,
+      requestId,
+      source,
+    })
+  );
+  return jsonResponse({ error: "Enquiry service is temporarily unavailable." }, 503);
 }
 
 function reject(message = "Unable to submit your enquiry. Please try again later.", status = 400) {
@@ -233,7 +253,10 @@ async function botProtectionRejection(body, value, request, turnstileVerifier) {
   return captcha.ok ? null : reject("Security verification failed. Please refresh and try again.");
 }
 
-async function prepareInboundIntentSubmission(request, { checkRateLimit, turnstileVerifier }) {
+async function prepareInboundIntentSubmission(
+  request,
+  { checkRateLimit, requestId, turnstileVerifier }
+) {
   if (!isAllowedSiteOrigin(request)) {
     return { ok: false, response: reject("Forbidden.", 403) };
   }
@@ -241,7 +264,7 @@ async function prepareInboundIntentSubmission(request, { checkRateLimit, turnsti
   if (!gateway) {
     return {
       ok: false,
-      response: jsonResponse({ error: "Enquiry service is temporarily unavailable." }, 503),
+      response: unavailable("gateway_not_configured", { requestId }),
     };
   }
   if (
@@ -250,7 +273,7 @@ async function prepareInboundIntentSubmission(request, { checkRateLimit, turnsti
   ) {
     return {
       ok: false,
-      response: jsonResponse({ error: "Enquiry service is temporarily unavailable." }, 503),
+      response: unavailable("turnstile_not_configured", { requestId }),
     };
   }
   const bodyResult = await readJsonBodyWithinLimit(request, MAX_BODY_BYTES);
@@ -305,11 +328,13 @@ export async function handleInboundIntentRequest(
   {
     checkRateLimit = checkContactRateLimit,
     fetchMutationImpl = fetchMutation,
+    requestId = requestIdFor(request),
     turnstileVerifier = verifyTurnstileToken,
   } = {}
 ) {
   const prepared = await prepareInboundIntentSubmission(request, {
     checkRateLimit,
+    requestId,
     turnstileVerifier,
   });
   if (!prepared.ok) {
@@ -362,14 +387,14 @@ export async function handleInboundIntentRequest(
       },
       result.status === "created" ? 201 : 200
     );
-  } catch {
+  } catch (cause) {
     // Keep provider, URL, secret, and Convex details out of the public error.
-    return jsonResponse({ error: "Enquiry service is temporarily unavailable." }, 503);
+    return unavailable("gateway_call_failed", { cause, requestId, source: value.source });
   }
 }
 
 export async function POST(request) {
-  return await withApiRequestLogging(request, "/api/inbound-intents", () =>
-    handleInboundIntentRequest(request)
+  return await withApiRequestLogging(request, "/api/inbound-intents", ({ requestId }) =>
+    handleInboundIntentRequest(request, { requestId })
   );
 }

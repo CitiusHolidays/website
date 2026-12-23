@@ -26,6 +26,8 @@ import { type DeliveryStatus, recordNotificationDeliveryOutcome } from "./notifi
 export const NOTIFICATION_PROVIDER_TIMEOUT_MS = 10_000;
 export const NOTIFICATION_LEASE_MS = 30_000;
 export const NOTIFICATION_IDEMPOTENCY_WINDOW_MS = 24 * 60 * 60 * 1000;
+/** An email nobody could try to send for this long is old news. It is dropped, never sent late. */
+export const NOTIFICATION_MAX_WAIT_MS = 24 * 60 * 60 * 1000;
 const pacing = new RateLimiter(rateLimiterComponent, {
   crmNotificationEmail: {
     capacity: 1,
@@ -105,6 +107,14 @@ async function stopJob(
   await recordJobStatus(ctx, job, status === "skipped" ? "skipped" : "exhausted", reason);
 }
 
+export function waitedTooLong(job: Pick<Job, "createdAt" | "firstAttemptAt">, now: number) {
+  return job.firstAttemptAt === undefined && now >= job.createdAt + NOTIFICATION_MAX_WAIT_MS;
+}
+
+export async function dropLateJob(ctx: MutationCtx, job: Job) {
+  await stopJob(ctx, job, "skipped", "waited_too_long");
+}
+
 function sameEnvelope(job: Job, envelope: NotificationEmailEnvelope) {
   return (
     job.eventId === envelope.eventId &&
@@ -156,73 +166,85 @@ async function reuseExistingJob(
   });
 }
 
+async function enqueueRecipient(
+  ctx: MutationCtx,
+  envelope: NotificationEmailEnvelope,
+  recipient: string,
+  staff: Doc<"staffUsers">[],
+  delayMs: number
+) {
+  const now = Date.now();
+  const idempotencyKey = await notificationEmailIdempotencyKey(envelope.eventId, recipient);
+  const existing = await ctx.db
+    .query("notificationEmailOutbox")
+    .withIndex("by_deliveryKey", (q) => q.eq("idempotencyKey", idempotencyKey))
+    .unique();
+  if (existing) {
+    await reuseExistingJob(ctx, existing, envelope);
+    return existing._id;
+  }
+  const previous = await ctx.db
+    .query("notificationEmailDeliveries")
+    .withIndex("by_deliveryKey", (q) => q.eq("idempotencyKey", idempotencyKey))
+    .unique();
+  const member = staff.find((row) => normalizeEmail(row.email) === recipient);
+  const status = previousJobStatus(previous);
+  const jobId = await ctx.db.insert("notificationEmailOutbox", {
+    attempts: previous?.attempts ?? 0,
+    body: envelope.body,
+    controlKeys: envelope.controlKeys ?? ["email.crm_workflow"],
+    createdAt: now,
+    entityId: envelope.entityId,
+    entityType: envelope.entityType,
+    eventId: envelope.eventId,
+    failureCode: status === "uncertain" ? "legacy_attempt_outcome_unknown" : undefined,
+    idempotencyKey,
+    nextAttemptAt: now + delayMs,
+    recipient: status === "pending" ? recipient : undefined,
+    recipientPurposes: [envelope.recipientPurpose ?? { kind: "event" }],
+    recipientStaffId: member?._id,
+    status,
+    title: envelope.title,
+    updatedAt: now,
+  });
+  if (status === "uncertain") {
+    await recordJobStatus(
+      ctx,
+      { attempts: previous?.attempts ?? 0, eventId: envelope.eventId, idempotencyKey },
+      "exhausted",
+      "legacy_attempt_outcome_unknown"
+    );
+  }
+  if (status === "pending") {
+    await recordJobStatus(
+      ctx,
+      { attempts: 0, eventId: envelope.eventId, idempotencyKey },
+      "queued"
+    );
+    await ctx.scheduler.runAfter(delayMs, dispatchRef, { jobId });
+    await ctx.scheduler.runAfter(delayMs + NOTIFICATION_LEASE_MS, recoverRef, { jobId });
+  }
+  return jobId;
+}
+
 export async function enqueueNotificationEmailOutbox(
   ctx: MutationCtx,
   envelope: NotificationEmailEnvelope,
   delayMs = 0
 ) {
-  const now = Date.now();
   const recipients = Array.from(new Set(envelope.recipients.map(normalizeEmail).filter(Boolean)));
   // A customer recipient is never resolved to a staff identity, even when the
   // address matches one: staff access rules must not decide customer mail.
   const staff = isCustomerPurpose(envelope.recipientPurpose)
     ? []
     : await ctx.db.query("staffUsers").collect();
-  return await Promise.all(
-    recipients.map(async (recipient) => {
-      const idempotencyKey = await notificationEmailIdempotencyKey(envelope.eventId, recipient);
-      const existing = await ctx.db
-        .query("notificationEmailOutbox")
-        .withIndex("by_deliveryKey", (q) => q.eq("idempotencyKey", idempotencyKey))
-        .unique();
-      if (existing) {
-        await reuseExistingJob(ctx, existing, envelope);
-        return existing._id;
-      }
-      const previous = await ctx.db
-        .query("notificationEmailDeliveries")
-        .withIndex("by_deliveryKey", (q) => q.eq("idempotencyKey", idempotencyKey))
-        .unique();
-      const member = staff.find((row) => normalizeEmail(row.email) === recipient);
-      const status = previousJobStatus(previous);
-      const jobId = await ctx.db.insert("notificationEmailOutbox", {
-        attempts: previous?.attempts ?? 0,
-        body: envelope.body,
-        controlKeys: envelope.controlKeys ?? ["email.crm_workflow"],
-        createdAt: now,
-        entityId: envelope.entityId,
-        entityType: envelope.entityType,
-        eventId: envelope.eventId,
-        failureCode: status === "uncertain" ? "legacy_attempt_outcome_unknown" : undefined,
-        idempotencyKey,
-        nextAttemptAt: now + delayMs,
-        recipient: status === "pending" ? recipient : undefined,
-        recipientPurposes: [envelope.recipientPurpose ?? { kind: "event" }],
-        recipientStaffId: member?._id,
-        status,
-        title: envelope.title,
-        updatedAt: now,
-      });
-      if (status === "uncertain") {
-        await recordJobStatus(
-          ctx,
-          { attempts: previous?.attempts ?? 0, eventId: envelope.eventId, idempotencyKey },
-          "exhausted",
-          "legacy_attempt_outcome_unknown"
-        );
-      }
-      if (status === "pending") {
-        await recordJobStatus(
-          ctx,
-          { attempts: 0, eventId: envelope.eventId, idempotencyKey },
-          "queued"
-        );
-        await ctx.scheduler.runAfter(delayMs, dispatchRef, { jobId });
-        await ctx.scheduler.runAfter(delayMs + NOTIFICATION_LEASE_MS, recoverRef, { jobId });
-      }
-      return jobId;
-    })
-  );
+  const jobIds: Id<"notificationEmailOutbox">[] = [];
+  // The recipients of one event share its summary. Side by side, each would find none and add its own.
+  for (const recipient of recipients) {
+    // biome-ignore lint/performance/noAwaitInLoops: sequential projection is transactional
+    jobIds.push(await enqueueRecipient(ctx, envelope, recipient, staff, delayMs));
+  }
+  return jobIds;
 }
 
 export const enqueueLegacyNotificationEmail = internalMutation({
@@ -293,6 +315,10 @@ export const claimNotificationEmail = internalMutation({
     }
     const job = withLostAttempt(stored);
     const now = Date.now();
+    if (waitedTooLong(job, now)) {
+      await dropLateJob(ctx, job);
+      return null;
+    }
     if (job.leaseExpiresAt && job.leaseExpiresAt > now) {
       return null;
     }
@@ -370,7 +396,11 @@ export const recoverNotificationEmail = internalMutation({
       return null;
     }
     const now = Date.now();
-    if (now >= (job.firstAttemptAt ?? job.createdAt) + NOTIFICATION_IDEMPOTENCY_WINDOW_MS) {
+    if (waitedTooLong(job, now)) {
+      await dropLateJob(ctx, job);
+      return null;
+    }
+    if (now >= (job.firstAttemptAt ?? now) + NOTIFICATION_IDEMPOTENCY_WINDOW_MS) {
       await stopJob(ctx, withLostAttempt(job), "uncertain", "idempotency_window_expired");
       return null;
     }

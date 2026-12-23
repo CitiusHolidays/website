@@ -50,6 +50,7 @@
           "convex/crm/metricDirty.ts",
           "convex/crm/notificationEmailLedger.convex.integration.ts",
           "convex/crm/notificationEmailLedger.ts",
+          "convex/crm/notificationEmailRepair.ts",
           "convex/crm/notificationUnreadProjection.convex.integration.ts",
           "convex/crm/notificationUnreadProjection.ts",
           "convex/crm/notificationUnreadProjectionMigration.ts",
