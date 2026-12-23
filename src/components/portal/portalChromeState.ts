@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, use } from "react";
+import { type ComponentProps, createContext, use } from "react";
 import type {
   SaveCurrentViewOptions,
   SavedViewRecord,
@@ -19,6 +19,8 @@ export type PortalSavedView = SavedViewRecord;
 export interface PortalChromeSavedViewActions {
   applySavedView?: (view: PortalSavedView) => void;
   deleteSavedView?: (view: PortalSavedView) => void | Promise<void>;
+  /** Filters or a search are on, so there is a view to save. */
+  filtersActive?: boolean;
   saveCurrentView?: (name: string, options?: SaveCurrentViewOptions) => Promise<void>;
   savedViews?: PortalSavedView[];
   toggleSavedViewFavorite?: (view: PortalSavedView) => void | Promise<void>;
@@ -29,12 +31,18 @@ export interface PortalChromeQuickAction {
   run: () => void;
 }
 
+/** `intent` goes on the control that opens the search, so its code is there by the press. */
+export interface PortalCommandSearch {
+  intent?: Pick<ComponentProps<"button">, "onFocus" | "onPointerEnter" | "onTouchStart">;
+  open: () => void;
+}
+
 export interface PortalChromeValue {
-  commandSearch: { open: () => void } | null;
+  commandSearch: PortalCommandSearch | null;
   navShortcuts?: PortalNavShortcuts;
   quickAction: PortalChromeQuickAction | null;
   savedViewActions: PortalChromeSavedViewActions | null;
-  setCommandSearch: (search: { open: () => void } | null) => void;
+  setCommandSearch: (search: PortalCommandSearch | null) => void;
   setQuickAction: (action: PortalChromeQuickAction | null) => void;
   setSavedViewActions: (actions: PortalChromeSavedViewActions | null) => void;
 }

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { getFunctionName } from "convex/server";
 import { act } from "react";
+import { dialogIsGone, dialogIsIn, questionIsIn, until } from "../../portalTestWaits";
 import { findButton, installPortalDom, typeInto } from "./officeCheckInTestHarness";
 
 const dom = installPortalDom("https://citiusholidays.com/portal/office-check-in");
@@ -134,22 +135,22 @@ async function mount(data = overview()) {
   };
 }
 
-async function settle(action) {
+/** Does it, then waits for what it should lead to. */
+async function settle(action, seen) {
   await act(() => {
     action();
   });
-  // Dialogs open through Base UI roots and move focus a few frames later.
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 350));
-  });
+  await until(seen);
 }
+
+const saved = () => toastSuccess.mock.calls.length > 0;
 
 function dialog() {
   return document.querySelector('[role="dialog"]');
 }
 
 async function openEditor(container, name = "Pune office") {
-  await settle(() => findButton(container, `Edit ${name}`).click());
+  await settle(() => findButton(container, `Edit ${name}`).click(), dialogIsIn);
   return dialog();
 }
 
@@ -193,7 +194,7 @@ describe("Office setup", () => {
   test("Saves in one click with the pre-filled reason", async () => {
     const view = await mount();
     const editor = await openEditor(view.container);
-    await settle(() => findButton(editor, "Save").click());
+    await settle(() => findButton(editor, "Save").click(), saved);
     expect(saveRule).toHaveBeenCalledTimes(1);
     expect(saveRule.mock.calls[0][0]).toEqual({
       confirmEnforcement: false,
@@ -210,6 +211,30 @@ describe("Office setup", () => {
     await view.unmount();
   });
 
+  test("Asks before Cancel discards edited settings, and closes unchanged settings at once", async () => {
+    const view = await mount();
+    const editor = await openEditor(view.container);
+    const location = inputLabelled(editor, "Office location");
+    const before = location.value;
+    await act(async () => typeInto(dom, location, "19.2183687, 72.9705434"));
+    await settle(() => findButton(editor, "Cancel").click(), questionIsIn);
+    expect(document.querySelector('[role="alertdialog"]').textContent).toContain(
+      "Discard changes?"
+    );
+    await settle(() => findButton(document, "Keep editing").click(), dialogIsIn);
+    expect(location.isConnected).toBe(true);
+    expect(location.value).toBe("19.2183687, 72.9705434");
+
+    await act(async () => typeInto(dom, location, before));
+    await settle(
+      () => findButton(editor, "Cancel").click(),
+      () => dialogIsGone()
+    );
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(location.isConnected).toBe(false);
+    await view.unmount();
+  });
+
   test("Reads pasted coordinates and fixes a swapped pair", async () => {
     const view = await mount();
     const editor = await openEditor(view.container);
@@ -221,13 +246,16 @@ describe("Office setup", () => {
 
     await act(async () => typeInto(dom, location, "151.2093, -33.8688"));
     expect(editor.textContent).toContain("These look the wrong way round.");
-    await settle(() => findButton(editor, "Use -33.8688, 151.2093").click());
+    await settle(
+      () => findButton(editor, "Use -33.8688, 151.2093").click(),
+      () => location.value === "-33.8688, 151.2093"
+    );
     expect(location.value).toBe("-33.8688, 151.2093");
 
     await act(async () => typeInto(dom, location, "19.2183687, 72.9705434"));
     expect(editor.textContent).toContain("Pin set at 19.2183687, 72.9705434.");
     expect(location.getAttribute("aria-invalid")).toBeNull();
-    await settle(() => findButton(editor, "Save").click());
+    await settle(() => findButton(editor, "Save").click(), saved);
     expect(saveRule.mock.calls[0][0].geofence).toEqual({
       latitude: 19.218_368_7,
       longitude: 72.970_543_4,
@@ -241,30 +269,42 @@ describe("Office setup", () => {
     const view = await mount();
     const editor = await openEditor(view.container);
     await act(async () => typeInto(dom, inputLabelled(editor, "Office location"), "19.21"));
-    await settle(() => findButton(editor, "Save").click());
-    expect(saveRule).not.toHaveBeenCalled();
-    expect(editor.querySelector('[role="alert"]').textContent).toContain(
-      "Paste two numbers separated by a comma"
+    await settle(
+      () => findButton(editor, "Save").click(),
+      () => document.activeElement === inputLabelled(editor, "Office location")
     );
+    expect(saveRule).not.toHaveBeenCalled();
+    expect(editor.querySelector('[role="alert"]').textContent).toBe("1 field needs attention.");
+    expect(document.activeElement).toBe(inputLabelled(editor, "Office location"));
+    expect(editor.textContent).toContain("Paste two numbers separated by a comma");
     await view.unmount();
   });
 
   test("Asks for confirmation before turning on Enforce", async () => {
     const view = await mount();
     const editor = await openEditor(view.container);
-    await settle(() => editor.querySelector('input[name="mode"][value="enforce"]').click());
+    await settle(
+      () => editor.querySelector('input[name="mode"][value="enforce"]').click(),
+      () => editor.textContent.includes("Turning on Enforce")
+    );
     expect(editor.textContent).toContain("Turning on Enforce affects everyone");
 
-    await settle(() => findButton(editor, "Save").click());
+    await settle(() => findButton(editor, "Save").click(), questionIsIn);
     const confirmDialog = document.querySelector('[data-testid="portal-confirm-dialog"]');
     expect(confirmDialog?.textContent).toContain("Turn on Enforce for Pune office?");
     expect(saveRule).not.toHaveBeenCalled();
 
-    await settle(() => document.querySelector('[data-testid="portal-confirm-cancel"]').click());
+    await settle(
+      () => document.querySelector('[data-testid="portal-confirm-cancel"]').click(),
+      dialogIsIn
+    );
     expect(saveRule).not.toHaveBeenCalled();
 
-    await settle(() => findButton(editor, "Save").click());
-    await settle(() => document.querySelector('[data-testid="portal-confirm-submit"]').click());
+    await settle(() => findButton(editor, "Save").click(), questionIsIn);
+    await settle(
+      () => document.querySelector('[data-testid="portal-confirm-submit"]').click(),
+      saved
+    );
     expect(saveRule).toHaveBeenCalledTimes(1);
     expect(saveRule.mock.calls[0][0]).toMatchObject({
       confirmEnforcement: true,
@@ -276,11 +316,14 @@ describe("Office setup", () => {
   test("Confirms again when saving an office that already enforces, as the server requires", async () => {
     const view = await mount(overview({ enforcementMode: "enforce" }));
     const editor = await openEditor(view.container);
-    await settle(() => findButton(editor, "Save").click());
+    await settle(() => findButton(editor, "Save").click(), questionIsIn);
     expect(document.querySelector('[data-testid="portal-confirm-dialog"]')?.textContent).toContain(
       "Save Pune office with Enforce on?"
     );
-    await settle(() => document.querySelector('[data-testid="portal-confirm-submit"]').click());
+    await settle(
+      () => document.querySelector('[data-testid="portal-confirm-submit"]').click(),
+      saved
+    );
     expect(saveRule.mock.calls[0][0]).toMatchObject({
       confirmEnforcement: true,
       enforcementMode: "enforce",
@@ -295,7 +338,7 @@ describe("Office setup", () => {
         : Promise.resolve(null)
     );
     const view = await mount();
-    await settle(() => findButton(view.container, "Staff (2)").click());
+    await settle(() => findButton(view.container, "Staff (2)").click(), dialogIsIn);
     const checklist = dialog();
     const box = (name) => findCheckbox(checklist, name);
     expect(checklist.textContent).toContain("Now at Thane office");
@@ -307,7 +350,12 @@ describe("Office setup", () => {
     expect(checklist.textContent).toContain("2 people to add · 1 person to remove");
     expect(checklist.textContent).toContain("can't clock in until they're assigned again");
 
-    await settle(() => findButton(checklist, "Save changes").click());
+    const save = findButton(checklist, "Save changes");
+    expect(save.querySelector("[data-label]").dataset.label).toBe("Saving…");
+    await settle(
+      () => save.click(),
+      () => checklist.textContent.includes("Not saved:")
+    );
     expect(assignStaffOffice).toHaveBeenCalledTimes(3);
     expect(assignStaffOffice.mock.calls.map(([args]) => args)).toEqual([
       {
@@ -332,7 +380,7 @@ describe("Office setup", () => {
     // Saving again retries only the person who failed.
     assignStaffOffice.mockClear();
     assignStaffOffice.mockImplementation(async () => null);
-    await settle(() => findButton(checklist, "Save changes").click());
+    await settle(() => findButton(checklist, "Save changes").click(), saved);
     expect(assignStaffOffice).toHaveBeenCalledTimes(1);
     expect(assignStaffOffice.mock.calls[0][0].staffId).toBe("staff_sam");
     expect(toastSuccess).toHaveBeenCalledWith("Staff updated for Pune office.");
@@ -341,7 +389,7 @@ describe("Office setup", () => {
 
   test("Filters the staff checklist by name", async () => {
     const view = await mount();
-    await settle(() => findButton(view.container, "Staff (2)").click());
+    await settle(() => findButton(view.container, "Staff (2)").click(), dialogIsIn);
     const checklist = dialog();
     await act(async () => typeInto(dom, checklist.querySelector('input[type="search"]'), "sam"));
     const names = [...checklist.querySelectorAll('input[type="checkbox"]')].map(

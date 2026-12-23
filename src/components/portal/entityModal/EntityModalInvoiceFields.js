@@ -1,7 +1,7 @@
 "use client";
 
-import { Input, Select } from "@/components/portal/PortalModalForm";
-import { jobCardSelectOptions } from "@/lib/portal/entityModalLinks";
+import { Input } from "@/components/portal/PortalModalForm";
+import { EntityModalJobCardField } from "./EntityModalJobCardField";
 
 export function EntityModalInvoiceFields({
   modal,
@@ -16,12 +16,10 @@ export function EntityModalInvoiceFields({
     <>
       {modal === "invoice" && (
         <>
-          <Select
-            label="Job Card"
-            onChange={handleJobCardSelect}
-            options={jobCardSelectOptions(jobCards, { required: true })}
-            required
-            value={form.jobCardId}
+          <EntityModalJobCardField
+            form={form}
+            handleJobCardSelect={handleJobCardSelect}
+            jobCards={jobCards}
           />
           <Input
             formField="invoiceNumber"

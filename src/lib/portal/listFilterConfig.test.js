@@ -70,9 +70,9 @@ describe("ListFilterConfig", () => {
     expect(ids("visa and doc")).toEqual(["b"]);
   });
 
-  test("Pipeline sales mode exposes lead stage and query type only", () => {
+  test("The sales board filters like Sales Queries; contracting's has no lead stage", () => {
     const sales = getListFilterConfig("pipeline", { pipelineMode: "sales" });
-    expect(sales.map((f) => f.field)).toEqual(["leadStage", "queryType"]);
+    expect(sales).toEqual(getListFilterConfig("queries"));
     expect(LEAD_STAGES.length).toBeGreaterThan(0);
     const contracting = getListFilterConfig("pipeline", { pipelineMode: "contracting" });
     expect(contracting.some((f) => f.field === "leadStage")).toBe(false);

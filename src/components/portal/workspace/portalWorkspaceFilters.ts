@@ -1,12 +1,16 @@
+import { withLeadStage } from "@/lib/portal/leadStageFilter";
+import { viewHasPeriodFilter } from "@/lib/portal/listFilterConfig";
 import { hasActiveListFilters } from "@/lib/portal/listFilters";
 import { EMPTY_DATE_RANGE } from "@/lib/portal/periodFilter";
 import { VIEWS_WITH_JOB_CARD_FILTER } from "@/lib/portal/pipeViewRows";
+import { isRecordKind } from "@/lib/portal/recordLink";
 import { runMutation } from "@/lib/portal/runMutation";
 import {
   currentFiltersToSavedViewInput,
   normalizeSavedViewState,
   savedViewToUrl,
 } from "@/lib/portal/savedViews";
+import type { PortalSearchInput } from "@/lib/portal/searchInput";
 import { serializeUrlFilterState } from "@/lib/portal/urlFilterState";
 import type {
   DateRangeState,
@@ -37,7 +41,7 @@ interface BuildPortalWorkspaceFiltersInput extends FilterSnapshot {
   pathname: string;
   removeSavedView: MutationLike<{ savedViewId: string }>;
   savedViews: readonly SavedViewRecord[] | null | undefined;
-  searchParams: URLSearchParams;
+  searchInput: PortalSearchInput;
   setDateRange: (value: StateUpdate<DateRangeState>) => void;
   setJobCardFilter: (value: StateUpdate<string>) => void;
   setListFilters: (value: StateUpdate<ListFiltersState>) => void;
@@ -77,6 +81,7 @@ interface UpdateSavedViewArgs {
 }
 
 interface SerializeFilterOptions {
+  preserveDeepLink?: boolean;
   preserveRouteContext?: boolean;
   preserveTab?: boolean;
   searchParams: URLSearchParams;
@@ -113,7 +118,7 @@ function normalizeWorkspaceSavedViewState(
   };
 }
 
-function serializeWorkspaceUrlFilterState(
+export function serializeWorkspaceUrlFilterState(
   filters: FilterSnapshot,
   filterConfig: SavedViewFilterConfig[] | undefined,
   options?: SerializeFilterOptions
@@ -142,7 +147,7 @@ export function buildPortalWorkspaceFilters({
   removeSavedView,
   savedViews,
   search,
-  searchParams,
+  searchInput,
   setDateRange,
   setJobCardFilter,
   setListFilters,
@@ -151,12 +156,15 @@ export function buildPortalWorkspaceFilters({
   updateSavedView,
   view,
 }: BuildPortalWorkspaceFiltersInput) {
-  const replaceFilterUrl = (nextFilters: FilterSnapshot) => {
+  const writeFilterUrl = (
+    nextFilters: FilterSnapshot,
+    preserve: Omit<SerializeFilterOptions, "searchParams">
+  ) => {
     if (!allowed || window.location.pathname !== pathname) {
       return;
     }
     const params = serializeWorkspaceUrlFilterState(nextFilters, listFilterConfig, {
-      preserveRouteContext: true,
+      ...preserve,
       searchParams: new URLSearchParams(window.location.search),
     });
     const qs = params.toString();
@@ -168,20 +176,37 @@ export function buildPortalWorkspaceFilters({
     }
   };
 
-  const filterUrlForState = (nextFilters: FilterSnapshot) => {
-    const params = serializeWorkspaceUrlFilterState(nextFilters, listFilterConfig, {
-      preserveTab: true,
-      searchParams,
-    });
-    const qs = params.toString();
-    return qs ? `${pathname}?${qs}` : pathname;
+  const replaceFilterUrl = (nextFilters: FilterSnapshot) =>
+    writeFilterUrl(nextFilters, { preserveRouteContext: true });
+
+  /** Text still waiting for its pause joins whatever filter change happens first. */
+  const settleSearch = () => {
+    const pending = searchInput.takePending();
+    if (pending === null) {
+      return search;
+    }
+    setSearch(pending);
+    return pending;
   };
+
+  /**
+   * Remove a closed dialog's deep link, unless it names the record still open in the drawer. Written in place like every other filter URL, so it cannot
+   * arrive late and undo a search typed after the dialog closed.
+   */
+  const clearDeepLinkUrl = () =>
+    writeFilterUrl(
+      { dateRange, jobCardFilter, listFilters, search: settleSearch() },
+      {
+        preserveDeepLink: isRecordKind(new URLSearchParams(window.location.search).get("open")),
+        preserveTab: true,
+      }
+    );
 
   const showJobCardFilter = VIEWS_WITH_JOB_CARD_FILTER.has(view);
   const filtersActive =
     Boolean(search.trim()) ||
-    Boolean(jobCardFilter) ||
-    Boolean(dateRange.from || dateRange.to) ||
+    (showJobCardFilter && Boolean(jobCardFilter)) ||
+    (viewHasPeriodFilter(view) && Boolean(dateRange.from || dateRange.to)) ||
     hasActiveListFilters(listFilters, listFilterConfig);
 
   const clearAllFilters = () => {
@@ -191,6 +216,7 @@ export function buildPortalWorkspaceFilters({
       listFilters: {},
       search: "",
     };
+    searchInput.reset(clearedFilters.search);
     setSearch(clearedFilters.search);
     setJobCardFilter(clearedFilters.jobCardFilter);
     setListFilters(clearedFilters.listFilters);
@@ -198,8 +224,11 @@ export function buildPortalWorkspaceFilters({
     replaceFilterUrl(clearedFilters);
   };
 
-  const setSearchWithUrl = (value: StateUpdate<string>) => {
-    const nextSearch = resolveUpdate(value, search);
+  const commitSearch = (nextSearch: string) => {
+    // Another page is already in the address bar: this text belongs to the one being left.
+    if (nextSearch === search || window.location.pathname !== pathname) {
+      return;
+    }
     setSearch(nextSearch);
     replaceFilterUrl({ dateRange, jobCardFilter, listFilters, search: nextSearch });
   };
@@ -207,16 +236,27 @@ export function buildPortalWorkspaceFilters({
   const setDateRangeWithUrl = (value: StateUpdate<DateRangeState>) => {
     const nextDateRange = resolveUpdate(value, dateRange);
     setDateRange(nextDateRange);
-    replaceFilterUrl({ dateRange: nextDateRange, jobCardFilter, listFilters, search });
+    replaceFilterUrl({
+      dateRange: nextDateRange,
+      jobCardFilter,
+      listFilters,
+      search: settleSearch(),
+    });
   };
 
   const setJobCardFilterWithUrl = (value: StateUpdate<string>) => {
     const nextJobCardFilter = resolveUpdate(value, jobCardFilter);
     setJobCardFilter(nextJobCardFilter);
-    replaceFilterUrl({ dateRange, jobCardFilter: nextJobCardFilter, listFilters, search });
+    replaceFilterUrl({
+      dateRange,
+      jobCardFilter: nextJobCardFilter,
+      listFilters,
+      search: settleSearch(),
+    });
   };
 
   const setListFilterValue = (field: string, value: string) => {
+    const nextSearch = settleSearch();
     setListFilters((current) => {
       const next = { ...current };
       if (value) {
@@ -224,12 +264,13 @@ export function buildPortalWorkspaceFilters({
       } else {
         delete next[field];
       }
-      replaceFilterUrl({ dateRange, jobCardFilter, listFilters: next, search });
+      replaceFilterUrl({ dateRange, jobCardFilter, listFilters: next, search: nextSearch });
       return next;
     });
   };
 
   const setQueryHistoryScope = (scope: "active" | "lost") => {
+    const nextSearch = settleSearch();
     setListFilters((current) => {
       const {
         salesStatus: _sales,
@@ -240,13 +281,24 @@ export function buildPortalWorkspaceFilters({
       if (scope === "lost") {
         next[view === "contracting" ? "contractingStatus" : "salesStatus"] = "Order Lost";
       }
-      replaceFilterUrl({ dateRange, jobCardFilter, listFilters: next, search });
+      replaceFilterUrl({ dateRange, jobCardFilter, listFilters: next, search: nextSearch });
+      return next;
+    });
+  };
+
+  /** One step from any stage to any other, Lost included, or to none with an empty stage. */
+  const setLeadStage = (stage: string) => {
+    const nextSearch = settleSearch();
+    setListFilters((current) => {
+      const next = withLeadStage(current, stage);
+      replaceFilterUrl({ dateRange, jobCardFilter, listFilters: next, search: nextSearch });
       return next;
     });
   };
 
   const applySavedView = (savedView: SavedViewRecord) => {
     const normalized = normalizeWorkspaceSavedViewState(savedView.filterState, listFilterConfig);
+    searchInput.reset(normalized.search);
     setSearch(normalized.search);
     setDateRange(normalized.dateRange);
     setJobCardFilter(normalized.jobCardFilter);
@@ -255,13 +307,17 @@ export function buildPortalWorkspaceFilters({
   };
 
   const saveCurrentView = async (name: string, options: SaveCurrentViewOptions = {}) => {
+    const currentSearch = settleSearch();
+    if (currentSearch !== search) {
+      replaceFilterUrl({ dateRange, jobCardFilter, listFilters, search: currentSearch });
+    }
     const input = currentWorkspaceFiltersToSavedViewInput({
       dateRange,
       filterConfig: listFilterConfig,
       jobCardFilter,
       listFilters,
       pathname,
-      search,
+      search: currentSearch,
       view,
     });
     return await runMutation({ showToast, successMessage: "Saved view created." }, () =>
@@ -304,17 +360,18 @@ export function buildPortalWorkspaceFilters({
   return {
     applySavedView,
     clearAllFilters,
+    clearDeepLinkUrl,
+    commitSearch,
     deleteSavedView,
     filtersActive,
-    filterUrlForState,
     replaceFilterUrl,
     saveCurrentView,
     savedViewLinks,
     setDateRangeWithUrl,
     setJobCardFilterWithUrl,
+    setLeadStage,
     setListFilterValue,
     setQueryHistoryScope,
-    setSearchWithUrl,
     showJobCardFilter,
     toggleSavedViewFavorite,
     toggleSavedViewPinned,

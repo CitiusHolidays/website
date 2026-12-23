@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { act } from "react";
+import { until } from "@/components/portal/portalTestWaits";
 import {
   buildConciergeHandoffPayload,
   buildSacredBharatHandoffPayload,
@@ -246,15 +247,15 @@ describe("Concierge contact handoff", () => {
       setValue("contactEmail", "traveller@example.com");
       view.container.querySelector('input[name="consent"]').click();
     });
-    await act(async () => {
+    await act(() => {
       view.container
         .querySelector("form")
         .dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
       view.container
         .querySelector("form")
         .dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
-      await new Promise((resolve) => setTimeout(resolve, 20));
     });
+    await until(() => view.container.textContent.includes("Request received"));
 
     expect(requests).toHaveLength(1);
     expect(requests[0].headers["Idempotency-Key"]).toBeTruthy();
@@ -301,12 +302,12 @@ describe("Concierge contact handoff", () => {
       setValue("contactEmail", "yatri@example.com");
       view.container.querySelector('input[name="consent"]').click();
     });
-    await act(async () => {
+    await act(() => {
       view.container
         .querySelector("form")
         .dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
-      await new Promise((resolve) => setTimeout(resolve, 20));
     });
+    await until(() => view.container.textContent.includes("Planning request received"));
 
     expect(requests).toHaveLength(1);
     expect(requests[0]).toMatchObject({
@@ -346,12 +347,12 @@ describe("Concierge contact handoff", () => {
         setValue("contactEmail", "yatri@example.com");
         view.container.querySelector('input[name="consent"]').click();
       });
-      await act(async () => {
+      await act(() => {
         view.container
           .querySelector("form")
           .dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
-        await new Promise((resolve) => setTimeout(resolve, 20));
       });
+      await until(() => view.container.textContent.includes("Your details are still here"));
     }
 
     const first = await mount(<SacredBharatContactHandoff context={context} />);

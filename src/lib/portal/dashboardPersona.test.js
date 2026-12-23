@@ -1,127 +1,74 @@
 import { describe, expect, test } from "bun:test";
 import { PORTAL_PERMISSIONS as P, ROLE_PERMISSIONS } from "./constants.js";
-import {
-  groupDashboardSections,
-  orderDashboardSections,
-  resolveDashboardPersona,
-} from "./dashboardPersona.js";
+import { homeTrendMeasure, resolveDashboardPersona, resolveHomeRows } from "./dashboardPersona.js";
 
-function personaForRole(role) {
-  const permissions = ROLE_PERMISSIONS[role] || [];
-  const has = (permission) => permissions.includes(permission);
-  return resolveDashboardPersona(has, { permissions });
+const hasFrom = (permissions) => (permission) => permissions.includes(permission);
+
+function homeFor(role) {
+  const has = hasFrom(ROLE_PERMISSIONS[role] ?? []);
+  const id = resolveDashboardPersona(has);
+  return { id, rows: resolveHomeRows(id, has) };
 }
 
-describe("DashboardPersona", () => {
-  test("Detects sales persona from the real Sales role", () => {
-    expect(personaForRole("Sales").id).toBe("sales");
-  });
+const HOMES = [
+  ["Sales", "sales", ["needs", "counts", "pipeline", "trend", "split", "attention"]],
+  ["Contracting", "contracting", ["costing", "counts", "pipeline", "attention"]],
+  ["Operations", "operations", ["departures", "queues", "attention", "counts"]],
+  ["Ticketing", "ticketing", ["departures", "queues", "attention"]],
+  ["Finance", "finance", ["overdue", "decisions", "counts", "trend", "attention", "queues"]],
+  ["HR", "hr", ["leave", "decisions", "away"]],
+  [
+    "Directors",
+    "director",
+    [
+      "decisions",
+      "counts",
+      "trend",
+      "split",
+      "departures",
+      "attention",
+      "queues",
+      "changes",
+      "workload",
+    ],
+  ],
+];
 
-  test("Detects contracting persona from the real Contracting role", () => {
-    const persona = personaForRole("Contracting");
-
-    expect(persona.id).toBe("contracting");
-    expect(persona.featuredMetricLabel).toBe("Proposals Sent");
-  });
-
-  test("Detects operations persona from the real Operations role", () => {
-    const persona = personaForRole("Operations");
-
-    expect(persona.id).toBe("operations");
-    expect(persona.sections).toContain("readiness");
-  });
-
-  test("Detects ticketing persona from the real Ticketing role", () => {
-    const persona = personaForRole("Ticketing");
-
-    expect(persona.id).toBe("ticketing");
-    expect(persona.featuredMetricLabel).toBe("Tickets Pending");
-  });
-
-  test("Detects finance persona from the real Finance role", () => {
-    const persona = personaForRole("Finance");
-
-    expect(persona.id).toBe("finance");
-    expect(persona.featuredMetricLabel).toBe("Outstanding");
-  });
-
-  test("Detects director persona from broad reporting access", () => {
-    const persona = personaForRole("Directors");
-
-    expect(persona.id).toBe("director");
-    expect(persona.sections).toContain("pipeline");
-    expect(persona.sections).toContain("queryTypes");
-  });
-
-  test("Detects HR persona from leave management access", () => {
-    const persona = personaForRole("HR");
-
-    expect(persona.id).toBe("hr");
-    expect(persona.featuredMetricLabel).toBe("Pending Approvals");
-  });
-
-  test("Uses minimal sales shell when permissions are still loading", () => {
-    const persona = resolveDashboardPersona(() => false, { permissions: [] });
-
-    expect(persona).toMatchObject({
-      id: "sales",
-      sections: ["hero", "periodPresets"],
+describe("Staff home personas", () => {
+  for (const [role, id, order] of HOMES) {
+    test(`${role} opens the ${id} home in its own order`, () => {
+      const home = homeFor(role);
+      expect(home.id).toBe(id);
+      expect(home.rows.flat()).toEqual(order);
     });
+  }
+
+  test("Accounts gets the money but not the approvals it may not read", () => {
+    const home = homeFor("Accounts");
+    expect(home.id).toBe("finance");
+    expect(home.rows.flat()).toEqual(["overdue", "counts", "trend", "attention", "queues"]);
   });
 
-  test("Orders requested sections by persona priority", () => {
-    const ordered = orderDashboardSections(["activity", "hero", "stats"], {
-      sections: ["hero", "quickActions", "stats", "activity"],
-    });
-
-    expect(ordered).toEqual(["hero", "stats", "activity"]);
+  test("A Tour Manager, who reads no queries, gets departures instead of empty sales blocks", () => {
+    const home = homeFor("Tour Manager");
+    expect(home.rows.flat()).not.toContain("needs");
+    expect(home.rows.flat()).toContain("departures");
   });
 
-  test("Puts director action queues before metrics and reporting", () => {
-    const groups = groupDashboardSections(personaForRole("Directors"), [
-      "stats",
-      "inbox",
-      "pipeline",
-      "workQueue",
-      "ticketingQueue",
-      "readiness",
-      "queryTypes",
-      "collapsible",
-    ]);
-
-    expect(groups).toMatchObject({
-      overview: ["stats"],
-      reporting: ["pipeline", "queryTypes"],
-      supporting: ["collapsible"],
-      today: ["inbox", "workQueue", "ticketingQueue", "readiness"],
-    });
-    expect(groups.today.at(-1)).toBe("readiness");
+  test("A pair keeps the block a person may read when the other one is hidden", () => {
+    const rows = resolveHomeRows("director", hasFrom([P.VIEW_TEAM]));
+    expect(rows).toEqual([["counts"], ["attention", "queues"], ["workload"]]);
   });
 
-  test("Keeps each staff persona focused on its actionable sections", () => {
-    const ticketingGroups = groupDashboardSections(personaForRole("Ticketing"), [
-      "stats",
-      "inbox",
-      "ticketingQueue",
-      "activity",
-    ]);
-    const operationsGroups = groupDashboardSections(personaForRole("Operations"), [
-      "stats",
-      "inbox",
-      "workQueue",
-      "readiness",
-      "activity",
-    ]);
-
-    expect(ticketingGroups.today).toEqual(["inbox", "ticketingQueue"]);
-    expect(operationsGroups.today).toEqual(["inbox", "workQueue", "readiness"]);
-    expect(ticketingGroups.overview).toEqual(["stats"]);
+  test("Only finance follows the money", () => {
+    expect(homeTrendMeasure("finance")).toBe("invoices");
+    expect(homeTrendMeasure("director")).toBe("confirmed");
+    expect(homeTrendMeasure("sales")).toBe("confirmed");
   });
 
-  test("Defaults to sales when only query permissions are available", () => {
-    const permissions = [P.VIEW_QUERIES, P.MANAGE_QUERIES];
-    const has = (permission) => permissions.includes(permission);
-
-    expect(resolveDashboardPersona(has, { permissions }).id).toBe("sales");
+  test("Without permissions there is no block that names a record", () => {
+    const id = resolveDashboardPersona(() => false);
+    expect(id).toBe("sales");
+    expect(resolveHomeRows(id, () => false)).toEqual([["counts"], ["attention"]]);
   });
 });

@@ -1,7 +1,7 @@
 # Office check-in: configuration needed from each office
 
 No production values are set in code. Collect the items below for each office (Mumbai/Thane,
-Bengaluru, Kolkata, and any other branch), enter them in **Office check-in → Admin**, and keep the
+Bengaluru, Kolkata, and any other branch), enter them in **Office check-in**, **Office setup**, and keep the
 office in **Report only** until the pilot exit criteria are met.
 
 ## 1. Network (for office computers, including Ethernet desktops)
@@ -12,16 +12,16 @@ Ask the office's IT contact or ISP:
   IPv4; some hand out dynamic addresses or IPv6 prefixes. Record whether each is static.
 - Backup or failover links (second ISP, 4G router) and their egress IPs.
 - Whether a **company VPN** exists, and whether remote staff on that VPN exit through the office
-  connection. If they do, the office range cannot tell them apart: add it as **Office (shared with
-  VPN)** so it counts as uncertain, and rely on location for those staff.
+  connection. If they do, the office range cannot tell them apart: add it as **Office, shared with
+  VPN** so it counts as uncertain, and rely on location for those staff.
 - Any proxy, secure web gateway or Zero Trust client (Cloudflare WARP, Zscaler, etc.) on office
-  machines. Their exit IPs belong to the provider, not the office; add them as **VPN or proxy exit**.
+  machines. Their exit IPs belong to the provider, not the office; add them as **VPN or proxy**.
 - Guest Wi-Fi that shares the office IP: anyone on it will match the office network.
 
 Use the narrowest range that covers the office. The editor refuses ranges broader than /22 (IPv4)
 or /48 (IPv6).
 
-During the pilot, **Unmatched networks seen during pilot** lists the /24 or /48 prefixes that
+During the pilot, **Unmatched networks seen during the pilot** lists the /24 or /48 prefixes that
 check-ins came from but did not match. Confirm any candidate with IT before adding it.
 
 ## 2. Location (where a location check is appropriate)
@@ -43,10 +43,10 @@ check-ins came from but did not match. Confirm any candidate with IT before addi
 
 | Rule | Use when |
 | --- | --- |
-| Office network | Staff use office desktops or office Wi-Fi and the range is not shared with a VPN. |
+| Office internet | Staff use office desktops or office Wi-Fi and the range is not shared with a VPN. |
 | Location | Staff use phones or laptops and there is no reliable office network range. |
 | Both | You need both signals. Desktop users without location will stay uncertain. |
-| Either | Desktops pass on the network, phones pass on location. Weaker than Both. |
+| Either one | Desktops pass on the network, phones pass on location. Weaker than Both. |
 
 ## 4. Deployment prerequisites (owner: release/infra)
 
@@ -63,7 +63,7 @@ check-ins came from but did not match. Confirm any candidate with IT before addi
 
 ## 5. Pilot and exit criteria
 
-1. Assign staff to their office (Admin → Staff office assignment).
+1. Assign staff to their office (**Office setup**, **Staff** beside the office).
 2. Run report-only for at least two working weeks per office, covering desktops, laptops on Wi-Fi,
    phones, VPN users and anyone who works near the boundary.
 3. Review every fail and uncertain record with managers; correct ranges, radius and accuracy.

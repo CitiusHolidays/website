@@ -12,6 +12,7 @@ const ENTITY_MODAL_SIZES = {
   assignQueryTicketing: "compact",
   assignTicketingOwner: "compact",
   expense: "wide",
+  expenseReject: "compact",
   hotel: "wide",
   invoice: "medium",
   jobCard: "full",
@@ -37,10 +38,10 @@ const ENTITY_MODAL_SIZES = {
 } satisfies Record<string, EntityModalSize>;
 
 const SIZE_CLASS = {
-  compact: "max-w-lg",
-  full: "max-w-6xl",
-  medium: "max-w-2xl",
-  wide: "max-w-4xl",
+  compact: "max-w-md",
+  full: "max-w-3xl",
+  medium: "max-w-xl",
+  wide: "max-w-2xl",
 } satisfies Record<EntityModalSize, string>;
 
 export function getEntityModalSize(modal: string | null | undefined): EntityModalSize {

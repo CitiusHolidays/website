@@ -1,3 +1,4 @@
+import type { PortalLazyViewKey } from "@/components/portal/workspace/portalLazyViews";
 import type { BoothAccess } from "@/lib/eventPhotoBooth/contracts";
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
 import {
@@ -70,12 +71,6 @@ export interface PortalPaginationControl {
   loadMore?: () => void;
 }
 
-type PortalLazyViewModule = typeof import("@/components/portal/workspace/portalLazyViews");
-export type PortalLazyViewKey = Exclude<
-  Extract<keyof PortalLazyViewModule, string>,
-  "preloadPerformanceView"
->;
-
 export interface PortalRouteDefinition {
   component: PortalLazyViewKey;
   dependencies: readonly PortalDataDependency[];
@@ -117,7 +112,7 @@ export const PORTAL_ROUTES = {
   },
   approvals: {
     component: "ApprovalsView",
-    dependencies: ["approvals", "expenses"],
+    dependencies: ["approvals"],
     family: "administration",
     paginationKey: "approvals",
     permission: P.VIEW_APPROVALS,
@@ -239,7 +234,7 @@ export const PORTAL_ROUTES = {
   },
   proposals: {
     component: "ProposalsView",
-    dependencies: ["proposals", "queries"],
+    dependencies: ["proposals"],
     family: "pilot",
     paginationKey: "proposals",
     permission: P.VIEW_PROPOSALS,
@@ -327,7 +322,7 @@ export const PORTAL_ROUTES = {
   },
   visa: {
     component: "VisaTrackingView",
-    dependencies: ["visas", "travellers", "jobCards", "travellersWithoutVisa"],
+    dependencies: ["visas", "jobCards"],
     family: "operations",
     paginationKey: "visas",
     permission: P.VIEW_VISA,
@@ -344,6 +339,23 @@ function isPortalViewId(view: string): view is PortalViewId {
 
 export function resolvePortalViewId(view: string): PortalViewId {
   return isPortalViewId(view) ? view : "dashboard";
+}
+
+const PORTAL_VIEW_PATHS = new Map([
+  ["accounts-job-cards", "/portal/accounts/job-cards"],
+  ["dashboard", "/portal"],
+]);
+
+const PORTAL_COMPONENT_BY_HREF = new Map(
+  Object.entries(PORTAL_ROUTES).map(([view, route]) => [
+    PORTAL_VIEW_PATHS.get(view) ?? `/portal/${view}`,
+    route.component,
+  ])
+);
+
+/** The lazy view a menu link opens, or undefined for portal pages that ship their own code. */
+export function getPortalViewComponentForHref(href: string): PortalLazyViewKey | undefined {
+  return PORTAL_COMPONENT_BY_HREF.get(href);
 }
 
 export function getPortalRouteDefinition(view: string): PortalRouteDefinition {

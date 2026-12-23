@@ -1,47 +1,23 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { PortalTooltip } from "@/components/portal/PortalTooltip";
 import { requestDocumentPreview } from "@/lib/portal/documentPreview";
-import { isRuntimeObject, isRuntimeString } from "../../../lib/runtimeValues";
+import { errorWords } from "@/lib/portal/errorWords";
+import { isRuntimeString } from "../../../lib/runtimeValues";
 import type { ExpensesViewProps, ProposalsViewProps, QueriesViewProps } from "./portalViewTypes";
 
 interface PortalGridRow {
-  approxMargin?: number | null;
   contractingStatus?: string;
   salesStatus?: string;
 }
 
-const MAX_QUERY_NOTES_WORDS = 30;
-const SERVER_ERROR_PATTERN = /server error called by client/i;
-const WHITESPACE_PATTERN = /\s+/;
-
+/** The name or code a row is known by. A name of ordinary length and a code never break across lines. */
 export function strong(value: ReactNode) {
-  return <strong className="font-semibold">{value}</strong>;
-}
-
-export function money(value: number | string | null | undefined) {
-  return `INR ${Number(value || 0).toLocaleString("en-IN")}`;
-}
-
-function formatNotesPreview(value: string | null | undefined, maxWords = MAX_QUERY_NOTES_WORDS) {
-  const text = String(value || "").trim();
-  if (!text) {
-    return "-";
-  }
-  const words = text.split(WHITESPACE_PATTERN).filter(Boolean);
-  const display = words.length > maxWords ? `${words.slice(0, maxWords).join(" ")}…` : text;
+  const text = isRuntimeString(value) ? value : "";
+  const keepTogether = text.length <= 24 || !text.includes(" ");
   return (
-    <PortalTooltip content={text}>
-      <span className="block max-w-[220px] whitespace-normal break-words text-brand-muted text-xs leading-snug">
-        {display}
-      </span>
-    </PortalTooltip>
+    <strong className={`font-medium ${keepTogether ? "whitespace-nowrap" : ""}`}>{value}</strong>
   );
-}
-
-export function notesPreview(value: string | null | undefined) {
-  return formatNotesPreview(value);
 }
 
 export function isQueryConfirmed(rowOrForm: PortalGridRow | null | undefined) {
@@ -49,13 +25,6 @@ export function isQueryConfirmed(rowOrForm: PortalGridRow | null | undefined) {
     rowOrForm?.salesStatus === "Order Confirmed" ||
     rowOrForm?.contractingStatus === "Order Confirmed"
   );
-}
-
-export function approximateMarginLabel(row: PortalGridRow) {
-  if (!isQueryConfirmed(row) || row.approxMargin === null) {
-    return "-";
-  }
-  return money(row.approxMargin);
 }
 
 export function openPortalFile(url: string) {
@@ -94,16 +63,5 @@ export function openFinalizedProposalPdf(
 
 // oxlint-disable-next-line anti-slop/no-unknown-parameters -- This function is the parser at the caught-error I/O boundary and validates before reading fields.
 export function formatConvexError(cause: unknown, fallback: string) {
-  if (!(cause && isRuntimeObject(cause))) {
-    return fallback;
-  }
-  const data = "data" in cause ? cause.data : undefined;
-  const message = "message" in cause ? cause.message : undefined;
-  if (isRuntimeString(data) && data.trim()) {
-    return data;
-  }
-  if (isRuntimeString(message) && !SERVER_ERROR_PATTERN.test(message)) {
-    return message;
-  }
-  return fallback;
+  return errorWords(cause) ?? fallback;
 }

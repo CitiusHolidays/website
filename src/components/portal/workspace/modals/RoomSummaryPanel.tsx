@@ -1,7 +1,5 @@
 "use client";
 
-import { Badge } from "../portalWorkspaceListUi";
-
 export function RoomSummaryPanel({
   summary,
   jobCode,
@@ -16,16 +14,18 @@ export function RoomSummaryPanel({
     return null;
   }
   return (
-    <div className="rounded-lg border border-brand-border bg-brand-light/60 p-3 text-sm">
-      <div className="font-semibold text-brand-muted text-xs uppercase tracking-wide">
+    <section className="col-span-full min-w-0">
+      <h3 className="font-medium text-brand-dark text-sm">
         {title}
-        {jobCode ? ` — ${jobCode}` : ""}
-      </div>
-      <div className="mt-2 flex flex-wrap gap-2">
+        {jobCode ? <span className="font-normal text-brand-muted"> in {jobCode}</span> : null}
+      </h3>
+      <ul className="mt-1 flex flex-wrap gap-x-6 gap-y-1 text-brand-dark text-sm tabular-nums">
         {entries.map(([roomType, count]) => (
-          <Badge key={roomType} label={`${roomType}: ${count}`} tone="blue" />
+          <li key={roomType}>
+            {roomType}: {count}
+          </li>
         ))}
-      </div>
-    </div>
+      </ul>
+    </section>
   );
 }

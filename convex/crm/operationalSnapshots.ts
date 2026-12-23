@@ -201,27 +201,33 @@ export async function loadDashboardCapacitySnapshot(
   dateRange?: PortalDateRange
 ) {
   if (!access.permissions.includes(PERMISSIONS.VIEW_TEAM)) {
-    return { jobCards: [], queries: [], staff: [] };
+    return { cut: false, jobCards: [], queries: [], staff: [] };
   }
+  // One row over the limit tells a full page from one that was cut.
   const [queryRows, jobCardRows, staff] = await Promise.all([
     access.permissions.includes(PERMISSIONS.VIEW_QUERIES)
-      ? loadCreatedAtSnapshotRows(ctx, "queries", dateRange)
+      ? loadCreatedAtSnapshotRows(ctx, "queries", dateRange, OPERATIONAL_DETAIL_LIMIT + 1)
       : Promise.resolve([]),
     access.permissions.includes(PERMISSIONS.VIEW_JOB_CARDS)
-      ? loadCreatedAtSnapshotRows(ctx, "jobCards", dateRange)
+      ? loadCreatedAtSnapshotRows(ctx, "jobCards", dateRange, OPERATIONAL_DETAIL_LIMIT + 1)
       : Promise.resolve([]),
     ctx.db.query("staffUsers").take(OPERATIONAL_DETAIL_LIMIT),
   ]);
   const scoped = applyPortalRecordScope(access, {
     invoices: [],
-    jobCards: filterRecordsByDateRange(jobCardRows, dateRange),
+    jobCards: filterRecordsByDateRange(jobCardRows.slice(0, OPERATIONAL_DETAIL_LIMIT), dateRange),
     proposals: [],
-    queries: filterRecordsByDateRange(queryRows, dateRange),
+    queries: filterRecordsByDateRange(queryRows.slice(0, OPERATIONAL_DETAIL_LIMIT), dateRange),
     tickets: [],
     travellers: [],
     visas: [],
   });
-  return { jobCards: scoped.jobCards, queries: scoped.queries, staff };
+  return {
+    cut: [queryRows, jobCardRows].some((rows) => rows.length > OPERATIONAL_DETAIL_LIMIT),
+    jobCards: scoped.jobCards,
+    queries: scoped.queries,
+    staff,
+  };
 }
 
 export async function loadDashboardActivitySnapshot(
@@ -240,87 +246,13 @@ export async function loadDashboardActivitySnapshot(
   );
 }
 
-export async function loadDashboardSummarySnapshot(
-  ctx: QueryCtx,
-  access: PortalAccess,
-  dateRange: PortalDateRange | undefined,
-  needsFallbackRows: boolean
-) {
-  const canViewApprovals = access.permissions.includes(PERMISSIONS.VIEW_APPROVALS);
-  const canViewFinance = access.permissions.includes(PERMISSIONS.VIEW_FINANCE);
-  const canViewJobCards = access.permissions.includes(PERMISSIONS.VIEW_JOB_CARDS);
-  const canViewProposals = access.permissions.includes(PERMISSIONS.VIEW_PROPOSALS);
-  const canViewQueries = access.permissions.includes(PERMISSIONS.VIEW_QUERIES);
-  const canViewTickets = access.permissions.includes(PERMISSIONS.VIEW_TICKETING);
-  const canViewTravellers = access.permissions.includes(PERMISSIONS.VIEW_TRAVELLERS);
-  const canViewVisa = access.permissions.includes(PERMISSIONS.VIEW_VISA);
-  const [
-    queryRows,
-    proposalRows,
-    jobCardRows,
-    ticketRows,
-    travellerRows,
-    visaRows,
-    invoiceRows,
-    approvalRows,
-    proposalQueryLinks,
-  ] = await Promise.all([
-    canViewQueries ? loadCreatedAtSnapshotRows(ctx, "queries", dateRange) : Promise.resolve([]),
-    needsFallbackRows && canViewProposals
-      ? loadCreatedAtSnapshotRows(ctx, "proposals", dateRange)
-      : Promise.resolve([]),
-    canViewJobCards ? loadCreatedAtSnapshotRows(ctx, "jobCards", dateRange) : Promise.resolve([]),
-    canViewTickets ? loadCreatedAtSnapshotRows(ctx, "tickets", dateRange) : Promise.resolve([]),
-    needsFallbackRows && canViewTravellers
-      ? loadCreatedAtSnapshotRows(ctx, "travellers", dateRange)
-      : Promise.resolve([]),
-    needsFallbackRows && canViewVisa
-      ? loadCreatedAtSnapshotRows(ctx, "visaRecords", dateRange)
-      : Promise.resolve([]),
-    canViewFinance ? loadCreatedAtSnapshotRows(ctx, "invoices", dateRange) : Promise.resolve([]),
-    canViewApprovals
-      ? loadCreatedAtSnapshotRows(ctx, "approvalRequests", dateRange)
-      : Promise.resolve([]),
-    needsFallbackRows && canViewProposals && canViewQueries
-      ? ctx.db.query("proposalQueryLinks").take(OPERATIONAL_RELATION_LIMIT)
-      : Promise.resolve([]),
-  ]);
-  const records = applyPortalRecordScope(access, {
-    invoices: filterRecordsByDateRange(invoiceRows, dateRange),
-    jobCards: filterRecordsByDateRange(jobCardRows, dateRange),
-    proposalQueryLinks,
-    proposals: filterRecordsByDateRange(proposalRows, dateRange),
-    queries: filterRecordsByDateRange(queryRows, dateRange),
-    tickets: filterRecordsByDateRange(ticketRows, dateRange),
-    travellers: filterRecordsByDateRange(travellerRows, dateRange),
-    visas: filterRecordsByDateRange(visaRows, dateRange),
-  });
-  const allRecords = applyPortalRecordScope(access, {
-    invoices: [],
-    jobCards: jobCardRows,
-    proposalQueryLinks,
-    proposals: proposalRows,
-    queries: queryRows,
-    tickets: ticketRows,
-    travellers: [],
-    visas: [],
-  });
-  return {
-    allJobCards: allRecords.jobCards,
-    allProposals: allRecords.proposals,
-    allQueries: allRecords.queries,
-    allTickets: allRecords.tickets,
-    approvals: canViewApprovals ? filterRecordsByDateRange(approvalRows, dateRange) : [],
-    ...records,
-  };
-}
-
 export async function loadReportsSnapshot(
   ctx: QueryCtx,
   access: PortalAccess,
   dateRange?: PortalDateRange
 ) {
   const needsCementRelations = shouldApplyCementScope(access);
+  // One row over the limit tells a full page from one that was cut.
   const [
     queryRows,
     invoiceRows,
@@ -333,8 +265,8 @@ export async function loadReportsSnapshot(
     staff,
     offices,
   ] = await Promise.all([
-    loadCreatedAtSnapshotRows(ctx, "queries", dateRange),
-    loadCreatedAtSnapshotRows(ctx, "invoices", dateRange),
+    loadCreatedAtSnapshotRows(ctx, "queries", dateRange, OPERATIONAL_DETAIL_LIMIT + 1),
+    loadCreatedAtSnapshotRows(ctx, "invoices", dateRange, OPERATIONAL_DETAIL_LIMIT + 1),
     needsCementRelations
       ? loadCreatedAtSnapshotRows(ctx, "jobCards", dateRange)
       : Promise.resolve([]),
@@ -353,23 +285,25 @@ export async function loadReportsSnapshot(
     needsCementRelations
       ? ctx.db.query("proposalQueryLinks").take(OPERATIONAL_RELATION_LIMIT)
       : Promise.resolve([]),
-    ctx.db.query("staffUsers").take(OPERATIONAL_DETAIL_LIMIT),
+    ctx.db.query("staffUsers").take(OPERATIONAL_DETAIL_LIMIT + 1),
     ctx.db.query("offices").take(OPERATIONAL_DETAIL_LIMIT),
   ]);
   const scoped = applyCementPortalScope(access, {
-    invoices: filterRecordsByDateRange(invoiceRows, dateRange),
+    invoices: filterRecordsByDateRange(invoiceRows.slice(0, OPERATIONAL_DETAIL_LIMIT), dateRange),
     jobCards: filterRecordsByDateRange(jobCardRows, dateRange),
     proposalQueryLinks,
     proposals: filterRecordsByDateRange(proposalRows, dateRange),
-    queries: filterRecordsByDateRange(queryRows, dateRange),
+    queries: filterRecordsByDateRange(queryRows.slice(0, OPERATIONAL_DETAIL_LIMIT), dateRange),
     tickets: filterRecordsByDateRange(ticketRows, dateRange),
     travellers: filterRecordsByDateRange(travellerRows, dateRange),
     visas: filterRecordsByDateRange(visaRows, dateRange),
   });
+  const isCut = (rows: unknown[]) => rows.length > OPERATIONAL_DETAIL_LIMIT;
   return {
+    cut: { headcount: isCut(staff), rows: isCut(queryRows) || isCut(invoiceRows) },
     invoices: scoped.invoices,
     offices,
     queries: scoped.queries.filter((row) => canSeeQueryRecord(access, row)),
-    staff,
+    staff: staff.slice(0, OPERATIONAL_DETAIL_LIMIT),
   };
 }

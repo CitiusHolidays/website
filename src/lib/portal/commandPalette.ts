@@ -1,6 +1,7 @@
 import type { JsonObject } from "@/lib/jsonValue";
 import { isRuntimeFunction } from "../runtimeValues";
 import { getListFilterConfig } from "./listFilterConfig.js";
+import type { PortalDialogId } from "./portalDialogs";
 import { savedViewToUrl } from "./savedViews.js";
 
 export const COMMAND_GROUP_ORDER = [
@@ -61,7 +62,7 @@ interface BuildRecentRecordCommandsInput {
 }
 
 type PermissionChecker = (permission: string) => boolean;
-type ModalOpener = (modal: string) => void;
+type ModalOpener = (modal: PortalDialogId) => void;
 
 interface BuildCreateCommandsInput {
   has?: PermissionChecker;
@@ -91,7 +92,7 @@ const CREATE_COMMAND_SPECS = [
   ["ticket", "New ticket", "manage:ticketing"],
   ["traveller", "New traveller", "manage:travellers"],
   ["expense", "New expense", "create:expenses"],
-  ["leave", "New leave request", "request:leave"],
+  ["leave_create", "New leave request", "request:leave"],
 ] as const;
 
 function commandMatches(command: PortalCommand, term: string): boolean {

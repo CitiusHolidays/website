@@ -28,8 +28,16 @@ days, and a new one for the same Traveller revokes the old. Only a Traveller rec
 whose age is not recorded, because an unset flag means "not recorded", never "adult"
 ([ADR 0018](0018-link-minors-to-a-guardian-traveller.md)); the panel says why such a row has no
 tick box. A Tour Manager-only grant sees and invites only their own groups. `channel` records how
-the link went out; sending through sent.dm (SMS or WhatsApp, also in bulk) is a later delivery step
-on the same records.
+the link went out.
+
+Operations (`manage:operations`, whole Job Card, app pilot on) can instead have the server email the
+link, to one traveller or up to 200 (`customerTripInviteEmails:send`). The server then makes the
+token: an HMAC of the invite id under the auth secret, worked out again for each delivery attempt,
+so the plain link is never stored and staff never see it. Once an attempt gets no clear answer, staff
+read "may have arrived" whatever ends that email later. When staff change or remove a traveller's
+email, their unused invite ends, because the link may be in the wrong mailbox. A change of capitals
+or spaces only, or a first address, ends nothing. Phone channels are later: WhatsApp in
+India and RCS elsewhere (owner, 22 Dec 2026), picked on the server from the number's country code.
 
 **Claiming.** A signed-in Account Holder sends the token (`customerApp:claimInvite`). It creates a
 Journey Entitlement with `role: "traveller"`, `source: "trip_invite"`, and the new fields
@@ -50,10 +58,13 @@ mark; neither overwrites the other.
 **Reads.** `customerApp:listMyTrips` and `customerApp:getMyTrip` start from the caller's own active
 entitlements and return a trip only while its Job Card's app pilot is on. A trip is addressed by its
 entitlement id, never a Job Card id. A traveller sees their own Traveller row and the minors who name
-it as a guardian: their own name, group code and status words for passport, visa and ticket (never
-files, numbers or dates; passport status is reduced to "Received" or "Pending"), the minors' names
-only, the tour managers assigned to the whole trip or to their own group (name, phone, reporting
-note), the frozen itinerary, and the field announcements sent to them or their minors. No prices
+it as a guardian: their own name and group code, the minors' names, status words for passport, visa
+and ticket for themselves and each of those minors (never files, numbers or dates; passport status is
+reduced to "Received" or "Pending"), the tour managers assigned to the whole trip or to their own group (name, phone, reporting
+note), the trip contacts marked for travellers, the published day plan (their own Travel Batch's when
+it has one, otherwise the trip's), the hotels of the trip and their own Travel Batch, the flights the
+records say are theirs, and the announcements sent to them or their minors by a tour manager or the
+office. Hotel instructions, PNRs, ticket numbers and fares are never sent. No prices
 are returned. Nobody sees another traveller's documents or messages: an entitlement without a
 Traveller row sees the trip, itinerary and trip-wide tour managers; an organizer also sees the
 announcements the tour manager sent to the whole trip, and nothing sent to a group or a few people.
@@ -68,6 +79,31 @@ invite is shown only in the app, behind the pilot; it does not add a packet to t
 source, preparation status, ticketing scope, group size). Past trips stay listed for as long as
 the entitlement and the pilot do.
 
+**Feedback.** `getMyTrip` returns `feedback: { state, closesAt }`: `closed`, `open` from the trip's last
+day in India, or `sent`. `closesAt` is null until something closes it by itself. `customerTripFeedback:send`
+takes the public form's six comments and limits, once per Traveller, and answers a repeat with the
+same client id and comments as it answered the first. Only a caller with their own Traveller row can
+send; the name and email are that row's, never the app's. Photos go to `POST /customer-app/feedback-photo`
+on the Convex site with the caller's token, through the same size, type, count, location-data and
+thumbnail rules as a link's photos, and only onto feedback the same account sent. Responses need a request, so a Job
+Card gets one with `source: "app"` whose `tokenHash` is not a hash and which is already expired: no
+link can open it. The response names its Traveller, its source and the account that sent it, the last
+only so that deleting the account can find it. Feedback writes nothing on the Traveller row, so it
+never records marketing permission.
+
+**Minors' document status.** The owner decided on 22 Dec 2026 that a parent sees their child's
+passport, visa and ticket status. So `documents` and `checklist` carry a minor's rows after the
+caller's own. They hold what the app shows travellers about themselves: status words, never files,
+numbers or dates. It reaches only a guardian named on the minor's row, on the same trip.
+
+**Checklist.** `getMyTrip` returns the Job Card's published checklist (`checklist`, absent without
+one) as one row per item for the caller and each minor in their care: `todo`, `done` or `not_needed`.
+Passport, visa and ticket items are read from the Traveller row, so they are confirmed by Citius and
+never self-certified; other Citius items are set by staff. `customerApp:setMyChecklistItem` lets the
+caller tick only the published items meant for travellers, only for themselves or those minors, and
+sending the same tick twice changes nothing. One `travellerChecklistStates` row is stored per
+Traveller and item, only while it is not `todo`, and it names no account.
+
 **Destination photos.** Each trip summary carries `cover`: a website path to a photo of its
 destination and the photo's BlurHash, matched by a whole word in the destination
 (`convex/lib/customerAppCovers.ts`), or null. The photos are Citius's own website images; ten
@@ -76,6 +112,22 @@ URLs. Only photos about 1,000 px tall or more are listed, because the app crops 
 on 3x screens; Goa, Vietnam and Mussoorie need larger photos first. The app shows the BlurHash at
 once, then a 96 px preview, then the photo at the screen's pixel width through the website's image
 optimizer at the site's own quality.
+
+**Trip photo.** Staff can put their own photo on a Job Card, one Travel Batch or a destination page
+(`convex/crm/tripPhotos.ts`). It comes before the website's photos in `cover`, in this order: Travel
+Batch, Job Card, published destination page. `cover` also carries `width`, `height` and `focus`,
+the point (0 to 1 from the top left) to keep in view when cropping; an app that does not know them
+crops from the centre. The website's own photos carry them too. Installed apps load `cover.path` through the website's image optimizer, which
+sends no session, so the photo is served from a public website path, `/trip-photo/<32 random hex
+characters>.webp`, and never from a storage URL. That is acceptable only because it shows a place:
+staff are told so, and camera data and location are removed on upload. A replaced photo gets a new
+address and its file is deleted; caches may hold a copy for up to a day.
+
+**Destination information.** `getMyTrip` returns `destinationInfo` when the Job Card names a page of
+the library and that page is published: the title, the introduction, the sections, the page's own
+`photo` when it has one (the shape of `cover`) and the note written for this trip. The field is absent otherwise, so the app shows no section. All of it is written by
+Operations; nothing is generated or guessed from the destination, and a draft is never sent. It is
+the same for everyone on the trip and names no traveller.
 
 **Sign-in.** Better Auth's email-link plugin (`magicLink`), links valid once for 10 minutes and
 stored hashed. The email points to the website's `/app/sign-in` page, which passes the token in the
@@ -139,9 +191,16 @@ registration exist; it will use Better Auth's `phoneNumber` plugin.
   another app that registers the same scheme. The token is single-use and short-lived, and the
   website page never holds a session, which bounds that exposure; the verified links remove it.
 - Consent records are kept exactly as long as the trip records they cover (owner decision, 7 Nov
-  2026). The traveller anonymisation job (`jobs.anonymise_past_travellers`, three years after the
-  trip) deletes the consents recorded for a minor and the app invites issued to a traveller when it
-  anonymises that Traveller. Account deletion
+  2026). Deleting a Traveller deletes their app invites and the consents recorded for them as a minor;
+  deleting a Job Card deletes all of its invites and consents. Deleting only the guardian keeps the
+  consent until the minor goes. The traveller anonymisation job (`jobs.anonymise_past_travellers`, three years after the
+  trip) deletes the consents recorded for a minor, the app invites issued to a traveller and the
+  traveller's checklist ticks when it anonymises that Traveller. Account deletion
   ([ADR 0019](0019-self-service-customer-account-deletion.md)) deletes the consents the account
   recorded, revokes its trip entitlements and writes the deletion tombstone into the invite it
   claimed (`claimedByAuthUserId`), which stays as Operations' record until the anonymisation job.
+- Feedback sent from the app is deleted with its photos when staff delete the Traveller or the Job Card,
+  and three years after it was sent (`jobs.purge_old_feedback`). Deleting the account that sent it
+  deletes the photos and keeps the comments without the person (owner answer, 22 Dec 2026,
+  [ADR 0019](0019-self-service-customer-account-deletion.md)). Anonymising the Traveller removes the
+  name, email and Traveller link in the same way and keeps the photos.

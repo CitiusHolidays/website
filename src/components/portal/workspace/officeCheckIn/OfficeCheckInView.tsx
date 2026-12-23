@@ -4,8 +4,8 @@ import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { DEFAULT_OFFICE_TIME_ZONE } from "@convex/crm/officeCheckInVerification";
 import { useState } from "react";
+import { PortalViewToggle } from "@/components/portal/PortalViewToggle";
 import { isExactAdmin } from "@/components/portal/settings/operationalControlViewModel";
-import { Button } from "@/components/ui/application-button";
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
 import { useTrackedQuery as useQuery } from "@/lib/portal/trackedConvexSubscriptions";
 import { Panel } from "../portalWorkspaceListUi";
@@ -65,35 +65,11 @@ function useOfficeCheckInData(shouldFetch: boolean, wantsOverview: boolean) {
   return { changeDate, changeOffice, officeFilter, overview, status, team, workDate };
 }
 
-/** Today for everyone; Office setup only for people who can administer offices. */
-function SectionSwitch({
-  onChange,
-  section,
-}: {
-  onChange: (section: Section) => void;
-  section: Section;
-}) {
+function PageTitle() {
   return (
-    <fieldset
-      aria-label="Office check-in section"
-      className="flex items-center gap-6 border-brand-border border-b"
-    >
-      {SECTIONS.map((entry) => {
-        const active = section === entry.value;
-        const choose = () => onChange(entry.value);
-        return (
-          <Button
-            aria-pressed={active}
-            className={`-mb-px min-h-11 rounded-none border-b-2 px-0 text-sm ${active ? "border-citius-blue font-semibold text-citius-blue" : "border-transparent text-brand-muted hover:text-brand-dark"}`}
-            key={entry.value}
-            onClick={choose}
-            type="button"
-          >
-            {entry.label}
-          </Button>
-        );
-      })}
-    </fieldset>
+    <h2 className="portal-page-title -mb-2 font-heading font-semibold text-brand-dark">
+      Office check-in
+    </h2>
   );
 }
 
@@ -154,11 +130,14 @@ export function OfficeCheckInView({ access, allowed, canFetch, has }: OfficeChec
   }
   if (!status) {
     return (
-      <Panel title="My day">
-        <p className="text-brand-muted text-sm" role="status">
-          Loading your check-in…
-        </p>
-      </Panel>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
+        <PageTitle />
+        <Panel title="My day">
+          <p className="text-brand-muted text-sm" role="status">
+            Loading your check-in…
+          </p>
+        </Panel>
+      </div>
     );
   }
 
@@ -171,15 +150,26 @@ export function OfficeCheckInView({ access, allowed, canFetch, has }: OfficeChec
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
-      {canAdminister ? <SectionSwitch onChange={setSection} section={section} /> : null}
-      {section === "setup" ? (
-        <OfficeSetupPanel
-          overview={data.overview}
-          timeZone={status.timeZone || DEFAULT_OFFICE_TIME_ZONE}
+      <PageTitle />
+      {/* Today for everyone; Office setup only for people who can administer offices. */}
+      {canAdminister ? (
+        <PortalViewToggle
+          label="Office check-in section"
+          onChange={setSection}
+          options={SECTIONS}
+          value={section}
         />
-      ) : (
-        <OfficeTodaySection data={data} onOpen={openDialog} status={status} />
-      )}
+      ) : null}
+      <div className="space-y-6">
+        {section === "setup" ? (
+          <OfficeSetupPanel
+            overview={data.overview}
+            timeZone={status.timeZone || DEFAULT_OFFICE_TIME_ZONE}
+          />
+        ) : (
+          <OfficeTodaySection data={data} onOpen={openDialog} status={status} />
+        )}
+      </div>
       <TeamRecordDialog
         deletion={status.deletion}
         onClose={closeDialog}

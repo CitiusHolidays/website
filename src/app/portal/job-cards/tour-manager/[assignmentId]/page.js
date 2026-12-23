@@ -25,9 +25,7 @@ export default async function PortalTourManagerAllocationPage({ params }) {
   }
   return (
     <PortalNavigationPalette>
-      <div className="mx-auto max-w-7xl">
-        <TourManagerAllocationUnavailable />
-      </div>
+      <TourManagerAllocationUnavailable />
     </PortalNavigationPalette>
   );
 }

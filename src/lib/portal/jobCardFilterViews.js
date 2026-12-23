@@ -3,7 +3,6 @@ export const VIEWS_WITH_JOB_CARD_FILTER = [
   "travellers",
   "passport",
   "visa",
-  "ticketing",
   "hotels",
   "flights",
   "tickets",

@@ -1,10 +1,11 @@
 "use client";
 
 import { PortalDateInput } from "@/components/portal/PortalDateInput";
+import { SelectableDataTableFrame } from "@/components/portal/SelectableDataTableFrame";
 import { Select } from "@/components/ui/application-select";
 import { formatDaySpan, formatWorkDate, teamStatusFor } from "@/lib/officeCheckIn/presentation";
 import { Panel } from "../portalWorkspaceListUi";
-import { ToneBadge } from "./OfficeCheckInParts";
+import { AttentionLine, ToneBadge } from "./OfficeCheckInParts";
 import type { TeamDay, TeamDayRow } from "./officeCheckInTypes";
 
 type Presence = "awaiting" | "in" | "not_in" | "out" | "rejected";
@@ -64,7 +65,9 @@ function Times({ row }: { row: TeamDayRow }) {
     <>
       {formatDaySpan(row.sessions, row.timeZone)}
       {count > 1 ? (
-        <span className="ms-2 whitespace-nowrap text-brand-muted text-xs">{count} sessions</span>
+        <span className="ms-2 whitespace-nowrap text-[length:var(--portal-meta-size)] text-brand-muted">
+          {count} sessions
+        </span>
       ) : null}
     </>
   );
@@ -79,7 +82,7 @@ function OpenButton({ onOpen, row }: { onOpen: (row: TeamDayRow) => void; row: T
   return (
     <button
       aria-label={`Open ${row.name}`}
-      className="portal-small-btn"
+      className="portal-quiet-btn"
       onClick={open}
       type="button"
     >
@@ -91,11 +94,73 @@ function OpenButton({ onOpen, row }: { onOpen: (row: TeamDayRow) => void; row: T
 function NameCell({ row, showOffice }: { row: TeamDayRow; showOffice: boolean }) {
   return (
     <div className="min-w-0">
-      <div className="break-words font-semibold text-brand-dark text-sm">{row.name}</div>
+      <div className="truncate font-medium text-brand-dark text-sm leading-5" title={row.name}>
+        {row.name}
+      </div>
       {showOffice && row.officeName ? (
-        <div className="mt-0.5 truncate text-brand-muted text-xs">{row.officeName}</div>
+        <div className="truncate text-[length:var(--portal-meta-size)] text-brand-muted leading-4">
+          {row.officeName}
+        </div>
       ) : null}
     </div>
+  );
+}
+
+const TABLE = "w-full min-w-xl table-fixed border-separate border-spacing-0 text-sm";
+const HEAD = "border-brand-border border-b py-2.5 pe-4 font-medium";
+const CELL = "h-12 border-brand-border border-b py-1 pe-4 align-middle group-last/row:border-b-0";
+
+/** The column names. They stay under the page head while the team scrolls. */
+function TeamHead() {
+  return (
+    <thead className="sticky in-data-wide:top-auto top-(--portal-column-names-top) z-20">
+      <tr className="bg-white text-[length:var(--portal-meta-size)] text-brand-muted">
+        <th className={`${HEAD} w-[42%] text-start`} scope="col">
+          Name
+        </th>
+        <th className={`${HEAD} text-start`} scope="col">
+          Status
+        </th>
+        <th className={`${HEAD} text-end`} scope="col">
+          In → out
+        </th>
+        <th className="w-24 border-brand-border border-b" scope="col">
+          <span className="sr-only">Action</span>
+        </th>
+      </tr>
+    </thead>
+  );
+}
+
+function TeamCards({
+  onOpen,
+  rows,
+  showOffice,
+}: {
+  onOpen: (row: TeamDayRow) => void;
+  rows: readonly TeamDayRow[];
+  showOffice: boolean;
+}) {
+  return (
+    <ul className="divide-y divide-brand-border border-brand-border border-y md:hidden">
+      {rows.map((row) => {
+        const status = teamStatusFor(row.checkIn);
+        return (
+          <li className="flex items-center gap-3 py-3" key={row.staffId}>
+            <div className="grid min-w-0 flex-1 gap-1.5">
+              <NameCell row={row} showOffice={showOffice} />
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <ToneBadge label={status.label} tone={status.tone} />
+                <span className="text-[length:var(--portal-meta-size)] text-brand-muted tabular-nums">
+                  <Times row={row} />
+                </span>
+              </div>
+            </div>
+            <OpenButton onOpen={onOpen} row={row} />
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -109,39 +174,29 @@ function TeamTable({
   showOffice: boolean;
 }) {
   return (
-    <>
-      <table className="hidden w-full table-fixed border-collapse text-sm sm:table">
-        <thead>
-          <tr className="border-brand-border border-b text-brand-muted text-xs">
-            <th className="w-[42%] py-2 pe-4 text-start font-normal" scope="col">
-              Name
-            </th>
-            <th className="py-2 pe-4 text-start font-normal" scope="col">
-              Status
-            </th>
-            <th className="py-2 pe-4 text-end font-normal" scope="col">
-              In → out
-            </th>
-            <th className="w-24 py-2 text-end font-normal" scope="col">
-              <span className="sr-only">Action</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-brand-border/60">
+    <SelectableDataTableFrame
+      cards={<TeamCards onOpen={onOpen} rows={rows} showOffice={showOffice} />}
+      contentKey={String(rows.length)}
+      headCopy={<TeamHead />}
+      tableClassName={TABLE}
+    >
+      <table className={TABLE}>
+        <TeamHead />
+        <tbody>
           {rows.map((row) => {
             const status = teamStatusFor(row.checkIn);
             return (
-              <tr key={row.staffId}>
-                <td className="py-2.5 pe-4 align-middle">
+              <tr className="group/row" key={row.staffId}>
+                <td className={CELL}>
                   <NameCell row={row} showOffice={showOffice} />
                 </td>
-                <td className="py-2.5 pe-4 align-middle">
+                <td className={CELL}>
                   <ToneBadge label={status.label} tone={status.tone} />
                 </td>
-                <td className="whitespace-nowrap py-2.5 pe-4 text-end align-middle text-brand-dark tabular-nums">
+                <td className={`${CELL} whitespace-nowrap text-end text-brand-dark tabular-nums`}>
                   <Times row={row} />
                 </td>
-                <td className="py-2.5 text-end align-middle">
+                <td className={`${CELL} pe-2.5! text-end`}>
                   <OpenButton onOpen={onOpen} row={row} />
                 </td>
               </tr>
@@ -149,26 +204,7 @@ function TeamTable({
           })}
         </tbody>
       </table>
-      <ul className="divide-y divide-brand-border/60 border-brand-border/60 border-y sm:hidden">
-        {rows.map((row) => {
-          const status = teamStatusFor(row.checkIn);
-          return (
-            <li className="flex items-center gap-3 py-3" key={row.staffId}>
-              <div className="grid min-w-0 flex-1 gap-1.5">
-                <NameCell row={row} showOffice={showOffice} />
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <ToneBadge label={status.label} tone={status.tone} />
-                  <span className="text-brand-muted text-xs tabular-nums">
-                    <Times row={row} />
-                  </span>
-                </div>
-              </div>
-              <OpenButton onOpen={onOpen} row={row} />
-            </li>
-          );
-        })}
-      </ul>
-    </>
+    </SelectableDataTableFrame>
   );
 }
 
@@ -203,55 +239,59 @@ export function TeamDayPanel({
   const summary = summarize(rows);
 
   return (
-    <Panel title={title}>
-      <div className="mb-3 grid grid-cols-2 items-end gap-3 sm:flex sm:flex-wrap">
-        <div className="grid min-w-0 gap-1 text-brand-dark text-sm sm:w-44">
-          <label className="font-medium" htmlFor="office-check-in-team-date">
-            Date
-          </label>
-          <PortalDateInput
-            aria-label="Date"
-            id="office-check-in-team-date"
-            name="workDate"
-            onChange={onWorkDateChange}
-            value={workDate}
-          />
-        </div>
-        {showOfficeFilter ? (
-          <div className="grid min-w-0 gap-1 text-brand-dark text-sm sm:min-w-48">
-            <label className="font-medium" htmlFor="office-check-in-team-office">
-              Office
-            </label>
-            <Select
-              aria-label="Office"
-              className="portal-input"
-              id="office-check-in-team-office"
-              onValueChange={onOfficeChange}
-              options={officeOptions}
-              value={officeId}
+    <Panel
+      action={
+        <div className="flex w-full gap-2 sm:w-auto">
+          <div className="min-w-0 flex-1 sm:w-40 sm:flex-none">
+            <PortalDateInput
+              aria-label="Date"
+              id="office-check-in-team-date"
+              name="workDate"
+              onChange={onWorkDateChange}
+              value={workDate}
             />
           </div>
-        ) : null}
-        <p className="col-span-2 text-brand-muted text-sm tabular-nums sm:pb-3" role="status">
+          {showOfficeFilter ? (
+            <div className="min-w-0 flex-1 sm:w-48 sm:flex-none">
+              <Select
+                aria-label="Office"
+                className="portal-input"
+                id="office-check-in-team-office"
+                onValueChange={onOfficeChange}
+                options={officeOptions}
+                value={officeId}
+              />
+            </div>
+          ) : null}
+        </div>
+      }
+      subtitle={
+        <span className="tabular-nums" role="status">
           {team ? <SummaryText parts={summary} /> : "Loading…"}
-        </p>
-      </div>
+        </span>
+      }
+      title={title}
+    >
       {team?.truncated ? (
-        <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900 text-xs">
-          This list is incomplete because there are more records than one view can load. Choose an
-          office to see everyone.
-        </p>
+        <div className="mb-3">
+          <AttentionLine>
+            This list is incomplete because there are more records than one view can load. Choose an
+            office to see everyone.
+          </AttentionLine>
+        </div>
       ) : null}
       {team && rows.length === 0 ? (
-        <p className="rounded-xl border border-brand-border border-dashed px-3 py-3 text-brand-muted text-sm">
+        <p className="border-brand-border border-y py-4 text-brand-muted text-sm">
           No one you oversee matches this date{officeId ? " and office" : ""}.
         </p>
       ) : (
         <TeamTable onOpen={onOpen} rows={rows} showOffice={showOffice} />
       )}
-      <p className="mt-3 text-brand-muted text-xs">
-        A check result is evidence for review, not proof of where someone was.
-      </p>
+      {team ? (
+        <p className="mt-3 text-[length:var(--portal-meta-size)] text-brand-muted">
+          A check result is evidence for review, not proof of where someone was.
+        </p>
+      ) : null}
     </Panel>
   );
 }

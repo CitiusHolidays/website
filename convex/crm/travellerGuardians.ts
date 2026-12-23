@@ -2,13 +2,17 @@ import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { propertiesWhen } from "../lib/runtimeValues";
-import { getVisibleJob } from "./jobCardVisibility";
 import type { PortalAccess } from "./lib";
 import { patchWithE2eOwnership } from "./lib/e2eOwnership";
-import { type TravellerGroupScope, travellerInGroupScope } from "./tourManagerGroupScope";
+import {
+  requireWritableJob,
+  type TravellerGroupScope,
+  travellerInGroupScope,
+} from "./tourManagerGroupScope";
 import {
   type GuardianCandidate,
   guardianSetProblem,
+  MAX_GUARDIANS,
   nameVariants,
   normalizePersonName,
   resolveGuardianReferences,
@@ -52,6 +56,31 @@ export function guardianIdsOf(traveller: Doc<"travellers">): Id<"travellers">[] 
   );
 }
 
+/** The minor's guardians as this reader may see them; one in another group is hidden. */
+export async function guardiansInScope(
+  ctx: QueryCtx,
+  traveller: Doc<"travellers">,
+  scope: TravellerGroupScope
+) {
+  const guardians = await Promise.all(
+    guardianIdsOf(traveller).map((id) => ctx.db.get("travellers", id))
+  );
+  const hidden: Doc<"travellers">[] = [];
+  const shown: Doc<"travellers">[] = [];
+  for (const guardian of guardians) {
+    if (guardian) {
+      (isShownLink(scope, traveller, guardian) ? shown : hidden).push(guardian);
+    }
+  }
+  return { hidden, shown };
+}
+
+const isShownLink = (
+  scope: TravellerGroupScope,
+  traveller: Doc<"travellers">,
+  other: Doc<"travellers">
+) => String(other.jobCardId) === String(traveller.jobCardId) && travellerInGroupScope(scope, other);
+
 /** Stores up to two guardians in the indexed slots, compacted so the first slot fills first. */
 export function guardianSlotsPatch(guardianIds: readonly Id<"travellers">[]) {
   return {
@@ -83,11 +112,11 @@ export async function resolveImportedGuardianLinksHandler(
   ctx: MutationCtx,
   args: { access: PortalAccess; jobCardId: Id<"jobCards"> }
 ) {
-  const job = await getVisibleJob(ctx, args.access, args.jobCardId);
-  if (!job) {
-    throw new ConvexError("FORBIDDEN");
-  }
-  const roster = await loadJobRoster(ctx, job._id);
+  const { job, scope } = await requireWritableJob(ctx, args.access, args.jobCardId);
+  // The sweep covers the importer's own part of the Job Card: nobody else is linked or reported.
+  const roster = (await loadJobRoster(ctx, job._id)).filter((traveller) =>
+    travellerInGroupScope(scope, traveller)
+  );
   // Only same-name travellers can match, so the roster is indexed by name once.
   const candidatesByName = new Map<string, GuardianCandidate[]>();
   for (const candidate of roster.map(toGuardianCandidate)) {
@@ -117,7 +146,12 @@ export async function resolveImportedGuardianLinksHandler(
     for (const { message } of unresolved) {
       warnings.push(warningFor(traveller, message));
     }
-    if (guardians.length > 0) {
+    // A guardian in a group the importer may not see is kept, and never replaced.
+    const hidden =
+      scope.kind === "batches"
+        ? guardianIdsOf(traveller).filter((id) => !byId.has(String(id)))
+        : [];
+    if (guardians.length > 0 && guardians.length + hidden.length <= MAX_GUARDIANS) {
       // Each patch writes a different traveller; e2e ownership records are queued per transaction.
       patches.push(
         patchWithE2eOwnership(
@@ -125,7 +159,7 @@ export async function resolveImportedGuardianLinksHandler(
           "travellers",
           traveller._id,
           {
-            ...guardianSlotsPatch(guardians),
+            ...guardianSlotsPatch([...guardians, ...hidden]),
             guardianImportReferences:
               unresolved.length > 0 ? unresolved.map(({ reference }) => reference) : undefined,
             updatedAt: now,
@@ -211,24 +245,16 @@ export async function travellerGuardianFacts(
   traveller: Doc<"travellers">,
   scope: TravellerGroupScope
 ) {
-  const visible = (other: Doc<"travellers"> | null): other is Doc<"travellers"> =>
-    other !== null &&
-    String(other.jobCardId) === String(traveller.jobCardId) &&
-    travellerInGroupScope(scope, other);
-  const guardianDocs = await Promise.all(
-    guardianIdsOf(traveller).map((id) => ctx.db.get("travellers", id))
-  );
+  const { shown } = await guardiansInScope(ctx, traveller, scope);
   const minors = traveller.isMinor === true ? [] : await minorsCoveredBy(ctx, traveller._id);
   return {
     guardianOf: minors
-      .filter(visible)
+      .filter((minor) => isShownLink(scope, traveller, minor))
       .map((minor) => ({ fullName: minor.fullName, id: minor._id })),
     guardianSheetReferences: (traveller.guardianImportReferences ?? []).map(
       (reference) => reference.name
     ),
-    guardians: guardianDocs
-      .filter(visible)
-      .map((guardian) => ({ fullName: guardian.fullName, id: guardian._id })),
+    guardians: shown.map((guardian) => ({ fullName: guardian.fullName, id: guardian._id })),
     isMinor: traveller.isMinor ?? null,
   };
 }

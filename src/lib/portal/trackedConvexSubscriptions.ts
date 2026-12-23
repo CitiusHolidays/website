@@ -8,6 +8,7 @@ import { usePaginatedQuery, useQuery } from "convex/react";
 import { type FunctionReference, getFunctionName } from "convex/server";
 import { convexToJson } from "convex/values";
 import { useEffect, useId, useSyncExternalStore } from "react";
+import { isPortalMeasurementEnabled } from "./navigationPerformance";
 
 const SAFE_FUNCTION_NAME = /^[A-Za-z0-9_/-]+:[A-Za-z0-9_-]+$/;
 const EMPTY_SUMMARY = Object.freeze({
@@ -97,18 +98,20 @@ async function digestSubscriptionArguments(serializedArgs: string) {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-function useSubscriptionRegistration<Query extends FunctionReference<"query">, Arguments>(
+export function useSubscriptionRegistration<Query extends FunctionReference<"query">, Arguments>(
   query: Query,
   args: Arguments
 ) {
   const instanceId = useId();
+  const active = args !== "skip" && isPortalMeasurementEnabled();
   let name: null | string = null;
-  try {
-    name = normalizePortalSubscriptionName(query);
-  } catch {
-    // Instrumentation never changes query execution; the source inventory owns fail-closed coverage.
+  if (active) {
+    try {
+      name = normalizePortalSubscriptionName(query);
+    } catch {
+      // Instrumentation never changes query execution; the source inventory owns fail-closed coverage.
+    }
   }
-  const active = args !== "skip";
   let serializedArgs: null | string = null;
   if (active && name) {
     try {

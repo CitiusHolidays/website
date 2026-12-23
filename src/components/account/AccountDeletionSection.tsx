@@ -26,11 +26,13 @@ const DELETED_ITEMS = [
   "Your profile, saved passport details and preferences",
   "Your Sacred Bharat profile, leaderboard entry, visits and saved temples and trails",
   "Your access to the journeys shown in this account",
+  "The photos you sent with trip feedback",
 ];
 
 const KEPT_ITEMS = [
   "Booking, payment and invoice records, for 8 years as tax rules require. They are no longer linked to you.",
   "Traveller details our operations team holds for your trips",
+  "Your trip feedback comments, without your name",
   "A note that an account was deleted and when, with no personal details",
 ];
 

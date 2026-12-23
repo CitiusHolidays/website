@@ -13,7 +13,13 @@ import {
   TICKETING_SCOPE_OPTIONS,
   TRAVEL_TYPES,
 } from "@/lib/portal/constants";
-import { getQueryTypeOptions } from "@/lib/portal/permissions";
+import { personChoice } from "@/lib/portal/entityModalLinks";
+import {
+  assignQueryTeamsButtonLabel,
+  canShowAssignQueryTeamsButton,
+  getQueryTypeOptions,
+  usesSalesInitialAssignmentForm,
+} from "@/lib/portal/permissions";
 import { propertiesWhen } from "../../../lib/runtimeValues";
 import { EntityModalFieldSection } from "./EntityModalFieldSection";
 
@@ -26,6 +32,62 @@ const TRAVEL_IN_BATCHES_OPTIONS = [
   { label: "No", value: "No" },
   { label: "Yes", value: "Yes" },
 ];
+
+/** Where a saved Query's team is changed, by the names of the buttons this person has there. */
+function savedHandoffHelp(access, form) {
+  const query = {
+    contractingOwnerId: form.staffId,
+    submittedToContractingAt: form._submittedToContractingAt,
+    ticketingOwnerId: form._ticketingOwnerId,
+    ticketingScope: form.ticketingScope,
+  };
+  if (canShowAssignQueryTeamsButton(access, query)) {
+    return `To change the Contracting SPOC or Ticketing Scope, press “${assignQueryTeamsButtonLabel(access)}” on the Query.`;
+  }
+  return usesSalesInitialAssignmentForm(access)
+    ? "The Contracting SPOC and Ticketing Scope are set. A head or director can change them with “Assign teams” on the Query."
+    : "To choose the Contracting SPOC and Ticketing Scope, press “Submit to Contracting” on the Query, then “Assign teams”.";
+}
+
+/** Who the Query goes to first. Once it exists, the Query's own buttons change them and this form only shows them. */
+function QueryHandoffFields({ contractingTeamOptions, fieldErrors, form, updateForm }) {
+  if (form.entityId) {
+    return (
+      <>
+        <Input label="Contracting SPOC" readOnly value={form._contractingOwnerName ?? ""} />
+        <Input label="Ticketing Scope" readOnly value={form.ticketingScope} />
+      </>
+    );
+  }
+  return (
+    <>
+      <Select
+        error={fieldErrors.staffId}
+        fieldKey="staffId"
+        formField="staffId"
+        label="Contracting SPOC"
+        onChange={updateForm}
+        options={[
+          { label: "Select Contracting SPOC...", value: "" },
+          ...contractingTeamOptions.map((option) => ({
+            label: option.label,
+            value: option.value,
+          })),
+        ]}
+        value={form.staffId}
+      />
+      <Select
+        error={fieldErrors.ticketingScope}
+        fieldKey="ticketingScope"
+        formField="ticketingScope"
+        label="Ticketing Scope"
+        onChange={updateForm}
+        options={TICKETING_SCOPE_SELECT_OPTIONS}
+        value={form.ticketingScope}
+      />
+    </>
+  );
+}
 
 export function EntityModalQueryFields({
   modal,
@@ -56,8 +118,27 @@ export function EntityModalQueryFields({
     return null;
   }
 
+  const salesOwner = personChoice(
+    [
+      { label: "Current user", value: "" },
+      ...team.reduce((options, member) => {
+        if (member.roles.some((role) => SALES_REP_ROLES.includes(role))) {
+          options.push({ label: member.name, value: member.id });
+        }
+        return options;
+      }, []),
+    ],
+    {
+      id:
+        form.salesOwnerStaffId ||
+        team.find((member) => member.name === form.salesOwnerName)?.id ||
+        "",
+      name: form.salesOwnerName,
+    }
+  );
+
   return (
-    <div className="space-y-6 md:col-span-2">
+    <>
       <EntityModalFieldSection
         description="Identify the client and enquiry source."
         title="Client and contact"
@@ -94,20 +175,8 @@ export function EntityModalQueryFields({
         <Select
           label="Sales Rep"
           onChange={handleSalesOwner}
-          options={[
-            { label: "Current user", value: "" },
-            ...team.reduce((options, member) => {
-              if (member.roles.some((role) => SALES_REP_ROLES.includes(role))) {
-                options.push({ label: member.name, value: member.id });
-              }
-              return options;
-            }, []),
-          ]}
-          value={
-            form.salesOwnerStaffId ||
-            team.find((member) => member.name === form.salesOwnerName)?.id ||
-            ""
-          }
+          options={salesOwner.options}
+          value={salesOwner.value}
         />
       </EntityModalFieldSection>
 
@@ -174,32 +243,18 @@ export function EntityModalQueryFields({
       </EntityModalFieldSection>
 
       <EntityModalFieldSection
-        description="Choose the initial Contracting and Ticketing handoff."
+        description={
+          form.entityId
+            ? savedHandoffHelp(access, form)
+            : "Choose the initial Contracting and Ticketing handoff."
+        }
         title="Delivery coordination"
       >
-        <Select
-          error={fieldErrors.staffId}
-          fieldKey="staffId"
-          formField="staffId"
-          label="Contracting SPOC"
-          onChange={updateForm}
-          options={[
-            { label: "Select Contracting SPOC...", value: "" },
-            ...contractingTeamOptions.map((option) => ({
-              label: option.label,
-              value: option.value,
-            })),
-          ]}
-          value={form.staffId}
-        />
-        <Select
-          error={fieldErrors.ticketingScope}
-          fieldKey="ticketingScope"
-          formField="ticketingScope"
-          label="Ticketing Scope"
-          onChange={updateForm}
-          options={TICKETING_SCOPE_SELECT_OPTIONS}
-          value={form.ticketingScope}
+        <QueryHandoffFields
+          contractingTeamOptions={contractingTeamOptions}
+          fieldErrors={fieldErrors}
+          form={form}
+          updateForm={updateForm}
         />
         <Select
           label="Travel in Series"
@@ -238,6 +293,6 @@ export function EntityModalQueryFields({
           />
         </div>
       </EntityModalFieldSection>
-    </div>
+    </>
   );
 }

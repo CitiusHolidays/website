@@ -36,9 +36,9 @@ describe("Dashboard persona metrics", () => {
       const permissions = ROLE_PERMISSIONS[role] ?? [];
       const has = (permission) => permissions.includes(permission);
       const persona = resolveDashboardPersona(has, { permissions });
-      const metrics = getVisibleDashboardMetricDefinitions(persona.id, has);
+      const metrics = getVisibleDashboardMetricDefinitions(persona, has);
 
-      expect(persona.id).toBe(expectedPersona);
+      expect(persona).toBe(expectedPersona);
       expect(metrics.length).toBeGreaterThan(0);
       expect(metrics.length).toBeLessThanOrEqual(6);
       expect(metrics.every((metric) => has(metric.permission))).toBe(true);

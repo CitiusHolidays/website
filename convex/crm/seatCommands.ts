@@ -4,7 +4,6 @@ import type { MutationCtx } from "../_generated/server";
 import type { RuntimeObject } from "../lib/runtimeValues";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import { assertJobCardChildRelations, normalizeOptionalChildId } from "./jobCardRelations";
-import { getVisibleJob } from "./jobCardVisibility";
 import {
   assertBulkDeleteMutationBatch,
   createActivity,
@@ -16,6 +15,12 @@ import {
   requireStaff,
 } from "./lib";
 import { mapInBoundedBatches } from "./paginationPolicy";
+import { assertStillAsSeen, type SeenValues, seenLink, seenText } from "./seenValues";
+import {
+  assertTravellersInGroup,
+  loadWritableJob,
+  requireWritableJob,
+} from "./tourManagerGroupScope";
 
 export const MAX_TICKETS_PER_TRAVELLER_SEAT_PROPAGATION = 64;
 
@@ -74,10 +79,11 @@ export async function handleSaveSeatAllocation(
   if (args.pnrId && !pnrId) {
     throw new ConvexError("Invalid PNR id");
   }
-  const job = await getVisibleJob(ctx, access, jobCardId);
-  if (!job) {
+  const writable = await loadWritableJob(ctx, access, jobCardId);
+  if (!writable) {
     throw new ConvexError("Job Card not found or not assigned to you");
   }
+  await assertTravellersInGroup(ctx, writable.scope, travellerId);
   await assertJobCardChildRelations(ctx, jobCardId, { pnrId, travellerId });
   const now = Date.now();
   const id = await ctx.db.insert("seatAllocations", {
@@ -116,6 +122,7 @@ export async function handleUpdateSeatAllocation(
     pnrId?: string;
     seatAllocationId: string;
     seatNumber?: string;
+    seen?: SeenValues;
     status?: "Available" | "Held" | "Assigned" | "Blocked";
     travellerId?: string;
   }
@@ -129,13 +136,18 @@ export async function handleUpdateSeatAllocation(
   if (!seat) {
     throw new ConvexError("Seat allocation not found");
   }
-  const job = await getVisibleJob(ctx, access, seat.jobCardId);
-  if (!job) {
-    throw new ConvexError("FORBIDDEN");
-  }
+  const { scope } = await requireWritableJob(ctx, access, seat.jobCardId);
+  await assertTravellersInGroup(ctx, scope, seat.travellerId, args.travellerId ?? seat.travellerId);
   if (args.seatNumber !== undefined && !args.seatNumber.trim()) {
     throw new ConvexError("Seat number is required");
   }
+  assertStillAsSeen(args, {
+    notes: seenText("Notes", seat.notes),
+    pnrId: seenLink("PNR", seat.pnrId),
+    seatNumber: seenText("Seat Number", seat.seatNumber),
+    status: seenText("Status", seat.status),
+    travellerId: seenLink("Traveller", seat.travellerId),
+  });
 
   const travellerId = normalizeOptionalChildId(ctx, "travellers", args.travellerId);
   if (args.travellerId && !travellerId) {
@@ -202,10 +214,8 @@ export async function deleteSeatAllocationRecord(
   if (!seat) {
     throw new ConvexError("Seat allocation not found");
   }
-  const job = await getVisibleJob(ctx, access, seat.jobCardId);
-  if (!job) {
-    throw new ConvexError("FORBIDDEN");
-  }
+  const { scope } = await requireWritableJob(ctx, access, seat.jobCardId);
+  await assertTravellersInGroup(ctx, scope, seat.travellerId);
   await Promise.all([
     createActivity(ctx, access, {
       action: "deleted",

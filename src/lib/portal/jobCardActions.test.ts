@@ -1,0 +1,167 @@
+import { describe, expect, test } from "bun:test";
+import { continueJobCardCascade } from "@convex/crm/jobCardDeletion";
+import { ROLE_PERMISSIONS } from "./constants";
+import {
+  type JobCardActionVisibility,
+  jobCardActionVisibility,
+  jobCardDeleteMessage,
+  jobCardOwnerToAssign,
+  nextJobCardStatus,
+} from "./jobCardActions";
+import { getPermissionsForRoles } from "./permissions";
+
+const NOTHING: JobCardActionVisibility = {
+  assignContracting: false,
+  assignOps: false,
+  assignTicketing: false,
+  canManage: false,
+  canManageTravelBatches: false,
+};
+const EVERYTHING: JobCardActionVisibility = {
+  assignContracting: true,
+  assignOps: true,
+  assignTicketing: true,
+  canManage: true,
+  canManageTravelBatches: true,
+};
+const MANAGES = { ...NOTHING, canManage: true, canManageTravelBatches: true };
+const BATCHES = { ...NOTHING, canManageTravelBatches: true };
+
+/** Written out, not computed, so a changed rule or role shows here. */
+const BY_ROLE = {
+  Accounts: MANAGES,
+  "Accounts Head": MANAGES,
+  Admin: EVERYTHING,
+  Contracting: NOTHING,
+  "Contracting Cement": NOTHING,
+  "Contracting Head": { ...NOTHING, assignContracting: true },
+  "Director Cement": EVERYTHING,
+  Directors: EVERYTHING,
+  Finance: NOTHING,
+  "Head of Ticketing": { ...NOTHING, assignTicketing: true },
+  HR: NOTHING,
+  Operations: BATCHES,
+  "Operations Cement": BATCHES,
+  "Operations Head": { ...EVERYTHING, assignTicketing: false },
+  Sales: NOTHING,
+  "Sales Cement": NOTHING,
+  "Sales Head": NOTHING,
+  Ticketing: NOTHING,
+  "Tour Manager": NOTHING,
+} satisfies Record<string, JobCardActionVisibility>;
+
+/** What staff read for each step of the deletion. A step without words here fails the test below. */
+const DELETED_WORDS = {
+  additionalServices: "additional services",
+  checklistTasks: "checklist tasks",
+  customerParentalConsents: "parental consents",
+  customerTripInvites: "app invites",
+  eventFlows: "event flows",
+  expenseEntries: "expenses with their proofs and approvals",
+  fieldAnnouncements: "announcements",
+  fieldHeadcountStops: "headcounts",
+  flightGroups: "flight groups",
+  flightSegments: "flight segments",
+  hotels: "hotels",
+  invoices: "invoices",
+  itineraries: "itineraries and day plans",
+  pnrs: "PNRs",
+  postTourFeedback: "post-tour feedback",
+  postTourFeedbackPhotos: "feedback photos",
+  postTourReports: "post-tour report",
+  roomingListEntries: "rooming entries",
+  seatAllocations: "seats",
+  tickets: "tickets",
+  tourManagerAssignments: "tour manager assignments",
+  travelBatches: "Travel in Series groups",
+  travelerFeedbackPhotos: "feedback photos",
+  travelerFeedbackRequests: "feedback links",
+  travelerFeedbackResponses: "traveller feedback",
+  travellerChecklistStates: "travellers' checklist",
+  travellerChecklists: "travellers' checklist",
+  travellers: "travellers",
+  tripContacts: "contacts",
+  tripPhotos: "trip photos",
+  vendors: "vendors",
+  visaRecords: "visa records",
+} satisfies Record<string, string>;
+
+/** The steps as the deletion itself accepts them. */
+function deletionStages() {
+  // Convex puts `exportArgs` on every registered function; its public type leaves it out.
+  const cascade: { exportArgs?: () => string; isConvexFunction: true } = continueJobCardCascade;
+  const stages: { value: string }[] = JSON.parse(cascade.exportArgs?.() ?? "").value.stage.fieldType
+    .value;
+  return stages.map((stage) => stage.value);
+}
+
+const visibilityOf = (...roles: string[]) =>
+  jobCardActionVisibility({ permissions: getPermissionsForRoles(roles), roles });
+
+describe("What each role may do to a Job Card", () => {
+  test("Covers every role there is", () => {
+    expect(Object.keys(BY_ROLE).sort()).toEqual(Object.keys(ROLE_PERMISSIONS).sort());
+  });
+
+  for (const [role, expected] of Object.entries(BY_ROLE)) {
+    test(role, () => expect(visibilityOf(role)).toEqual(expected));
+  }
+
+  test("Two roles add up, and unknown access allows nothing", () => {
+    expect(visibilityOf("Operations", "Head of Ticketing")).toEqual({
+      ...BATCHES,
+      assignTicketing: true,
+    });
+    for (const access of [undefined, null, {}]) {
+      expect(jobCardActionVisibility(access)).toEqual(NOTHING);
+    }
+  });
+});
+
+describe("The step a Job Card asks for", () => {
+  test("Moves forward only, up to Closed", () => {
+    expect(nextJobCardStatus("Open")).toBe("In Operations");
+    expect(nextJobCardStatus("In Operations")).toBe("Ready for Departure");
+    expect(nextJobCardStatus("Ready for Departure")).toBe("On Tour");
+    expect(nextJobCardStatus("On Tour")).toBe("Closed");
+    for (const status of ["Closed", "", undefined]) {
+      expect(nextJobCardStatus(status)).toBeNull();
+    }
+  });
+
+  test("Asks for the first missing owner this person may assign", () => {
+    const job = { status: "Open", ticketingRequired: true };
+    expect(jobCardOwnerToAssign(job, EVERYTHING)).toBe("Contracting");
+    expect(jobCardOwnerToAssign({ ...job, contractingOwnerId: "s-1" }, EVERYTHING)).toBe(
+      "Operations"
+    );
+    expect(jobCardOwnerToAssign(job, visibilityOf("Head of Ticketing"))).toBe("Ticketing");
+    expect(jobCardOwnerToAssign(job, visibilityOf("Finance"))).toBeUndefined();
+  });
+
+  test("Asks for no owner on a closed card, or for tickets nobody needs", () => {
+    const owned = { contractingOwnerName: "Asha", operationsOwnerName: "Dev" };
+    expect(
+      jobCardOwnerToAssign({ ...owned, status: "Open", ticketingRequired: false }, EVERYTHING)
+    ).toBeUndefined();
+    expect(jobCardOwnerToAssign({ status: "Closed" }, EVERYTHING)).toBeUndefined();
+  });
+
+  test("The delete question names the card and says it cannot be undone", () => {
+    const message = jobCardDeleteMessage("JC/AB/096/26-27");
+    expect(message).toStartWith("Delete JC/AB/096/26-27?");
+    expect(message).toEndWith("This cannot be undone.");
+  });
+
+  test("The delete question names everything the deletion removes", () => {
+    expect(new Set(deletionStages())).toEqual(new Set(Object.keys(DELETED_WORDS)));
+    const message = jobCardDeleteMessage("JC/AB/096/26-27");
+    for (const words of Object.values(DELETED_WORDS)) {
+      expect(message).toContain(words);
+    }
+    // Outside the steps: the card's files, and what goes with each traveller.
+    for (const words of ["files", "passport records", "meal preferences", "notifications"]) {
+      expect(message).toContain(words);
+    }
+  });
+});

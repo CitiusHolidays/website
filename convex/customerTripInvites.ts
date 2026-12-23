@@ -10,18 +10,20 @@ import {
   requireStaff,
 } from "./crm/lib";
 import { createActivity } from "./crm/lib/activity";
+import { normalizeEmail } from "./crm/lib/staffAccess";
 import { resolveTravellerAccess, travellerInGroupScope } from "./crm/tourManagerGroupScope";
 import {
   TRIP_INVITE_BATCH_LIMIT,
   TRIP_INVITE_HASH_PATTERN,
   TRIP_INVITE_TTL_MS,
 } from "./lib/customerTripInvites";
+import { inviteDelivery, inviteDeliveryValidator } from "./lib/tripInviteDelivery";
 
 /**
  * Staff side of customer-app trip invites (ADR 0020). Operations create one single-use invite per
  * adult Traveller; the browser makes the token and sends only its hash, then shows the link once
- * so staff can send it. Sending through sent.dm (SMS or WhatsApp) and bulk sending are a later
- * delivery step on top of the same records: `channel` says how the link went out.
+ * so staff can send it. `customerTripInviteEmails` emails the link instead, on the same records.
+ * `channel` says how the link went out.
  */
 
 const channelValidator = v.union(
@@ -33,6 +35,8 @@ const channelValidator = v.union(
 
 const inviteRowValidator = v.object({
   appAccess: v.union(v.literal("none"), v.literal("invited"), v.literal("joined")),
+  /** The latest invite's email, or null when it was not emailed. `joined` above: they opened it. */
+  delivery: v.optional(v.union(v.null(), inviteDeliveryValidator)),
   fullName: v.string(),
   invite: v.union(
     v.null(),
@@ -57,7 +61,7 @@ const inviteRowValidator = v.object({
   travellerId: v.id("travellers"),
 });
 
-function inviteBlockedReason(traveller: Doc<"travellers">) {
+export function inviteBlockedReason(traveller: Doc<"travellers">) {
   if (traveller.isMinor === true) {
     return "minor" as const;
   }
@@ -98,15 +102,127 @@ async function latestInvite(ctx: QueryCtx | MutationCtx, travellerId: Id<"travel
     .first();
 }
 
-async function activeTravellerEntitlement(
+/** The rows that open this Traveller's trip in the app now, however many ended before them. */
+function activeAccess(ctx: QueryCtx | MutationCtx, travellerId: Id<"travellers">) {
+  return ctx.db
+    .query("customerJourneyEntitlements")
+    .withIndex("by_travellerId_and_revokedAt", (q) =>
+      q.eq("travellerId", travellerId).eq("revokedAt", undefined)
+    );
+}
+
+export async function activeTravellerEntitlement(
   ctx: QueryCtx | MutationCtx,
   travellerId: Id<"travellers">
 ) {
+  return await activeAccess(ctx, travellerId).first();
+}
+
+/**
+ * The Travellers of a Job Card whose trip is open in the app, in one read: a lookup for each of 2,000
+ * Travellers, beside their invite and its email, is more than Convex allows one call. Claiming an
+ * invite sets `jobCardId` with `travellerId`, so this finds the same rows.
+ */
+async function travellersInApp(ctx: QueryCtx, jobCardId: Id<"jobCards">) {
   const rows = await ctx.db
     .query("customerJourneyEntitlements")
-    .withIndex("by_travellerId", (q) => q.eq("travellerId", travellerId))
-    .take(5);
-  return rows.find((row) => row.revokedAt === undefined) ?? null;
+    .withIndex("by_jobCardId_and_revokedAt", (q) =>
+      q.eq("jobCardId", jobCardId).eq("revokedAt", undefined)
+    )
+    .collect();
+  return new Set(rows.map((row) => row.travellerId));
+}
+
+/** All of them: claiming allows one account per Traveller, and ending access must leave none. */
+export async function activeTravellerEntitlements(ctx: MutationCtx, travellerId: Id<"travellers">) {
+  return await activeAccess(ctx, travellerId).collect();
+}
+
+/** Ends the Traveller's unused invite; its link stops working. False when they had none. */
+async function endUnusedInvite(
+  ctx: MutationCtx,
+  travellerId: Id<"travellers">,
+  endedByName: string,
+  now: number
+) {
+  const invite = await latestInvite(ctx, travellerId);
+  if (invite?.status !== "pending") {
+    return false;
+  }
+  await ctx.db.patch("customerTripInvites", invite._id, {
+    revokedAt: now,
+    revokedByName: endedByName,
+    status: "revoked",
+    updatedAt: now,
+  });
+  return true;
+}
+
+/**
+ * Call before saving a Traveller's email. The unused link may be in the mailbox of the address
+ * they had, which was perhaps never theirs, so it ends when that address changes or is removed.
+ */
+export async function endInviteOnEmailChange(
+  ctx: MutationCtx,
+  access: PortalAccess,
+  {
+    job,
+    nextEmail,
+    traveller,
+  }: {
+    job: Doc<"jobCards">;
+    nextEmail: string | undefined;
+    traveller: Doc<"travellers">;
+  }
+) {
+  const current = normalizeEmail(traveller.email);
+  if (!current || nextEmail === undefined || normalizeEmail(nextEmail) === current) {
+    return;
+  }
+  if (await endUnusedInvite(ctx, traveller._id, access.name, Date.now())) {
+    await createActivity(ctx, access, {
+      action: "customer_app_invite_revoked",
+      entityId: job._id,
+      entityType: "jobCard",
+      message: `${job.jobCode}: a customer app invite ended because the traveller's email changed`,
+    });
+  }
+}
+
+/** Makes one Traveller's invite, ending their earlier unused one. The caller checked they may. */
+export async function issueInvite(
+  ctx: MutationCtx,
+  input: {
+    channel: Doc<"customerTripInvites">["channel"];
+    clientSendId?: string;
+    createdByName: string;
+    createdByStaffId: Id<"staffUsers">;
+    now: number;
+    /** The hash of the token this invite answers to; a server-made token depends on the id. */
+    tokenHashFor: (inviteId: Id<"customerTripInvites">) => Promise<string>;
+    traveller: Doc<"travellers">;
+  }
+) {
+  const { now, traveller } = input;
+  await endUnusedInvite(ctx, traveller._id, input.createdByName, now);
+  const expiresAt = now + TRIP_INVITE_TTL_MS;
+  const inviteId = await ctx.db.insert("customerTripInvites", {
+    channel: input.channel,
+    clientSendId: input.clientSendId,
+    createdAt: now,
+    createdByName: input.createdByName,
+    createdByStaffId: input.createdByStaffId,
+    expiresAt,
+    jobCardId: traveller.jobCardId,
+    status: "pending",
+    tokenHash: "",
+    travellerId: traveller._id,
+    updatedAt: now,
+  });
+  await ctx.db.patch("customerTripInvites", inviteId, {
+    tokenHash: await input.tokenHashFor(inviteId),
+  });
+  return { expiresAt, inviteId };
 }
 
 function inviteStatus(invite: Doc<"customerTripInvites">, now: number) {
@@ -125,26 +241,27 @@ export const listForJobCard = query({
   handler: async (ctx, args) => {
     const access = await requireStaff(ctx, PERMISSIONS.VIEW_TRAVELLERS);
     const { inScope, job } = await loadInviteJob(ctx, access, args.jobCardId);
-    const travellers = await ctx.db
-      .query("travellers")
-      .withIndex("by_jobCardId", (q) => q.eq("jobCardId", job._id))
-      .take(2000);
+    const [travellers, inApp] = await Promise.all([
+      ctx.db
+        .query("travellers")
+        .withIndex("by_jobCardId", (q) => q.eq("jobCardId", job._id))
+        .take(2000),
+      travellersInApp(ctx, job._id),
+    ]);
     const rows = await Promise.all(
       travellers
         .filter((row) => !row.cancellation && inScope(row))
         .map(async (traveller) => {
-          const [invite, entitlement] = await Promise.all([
-            latestInvite(ctx, traveller._id),
-            activeTravellerEntitlement(ctx, traveller._id),
-          ]);
+          const invite = await latestInvite(ctx, traveller._id);
           let appAccess: "none" | "invited" | "joined" = "none";
-          if (entitlement) {
+          if (inApp.has(traveller._id)) {
             appAccess = "joined";
           } else if (invite && inviteStatus(invite, args.referenceNow) === "pending") {
             appAccess = "invited";
           }
           return {
             appAccess,
+            delivery: invite?.channel === "email" ? await inviteDelivery(ctx, invite._id) : null,
             fullName: traveller.fullName,
             invite: invite
               ? {
@@ -230,27 +347,13 @@ export const createInvites = mutation({
       if (reused) {
         throw new ConvexError("Each invite needs its own traveller and token");
       }
-      const previous = await latestInvite(ctx, traveller._id);
-      if (previous?.status === "pending") {
-        await ctx.db.patch("customerTripInvites", previous._id, {
-          revokedAt: now,
-          revokedByName: access.name,
-          status: "revoked",
-          updatedAt: now,
-        });
-      }
-      const expiresAt = now + TRIP_INVITE_TTL_MS;
-      const inviteId = await ctx.db.insert("customerTripInvites", {
+      const { expiresAt, inviteId } = await issueInvite(ctx, {
         channel: args.channel,
-        createdAt: now,
         createdByName: access.name,
         createdByStaffId: access.staffId,
-        expiresAt,
-        jobCardId: job._id,
-        status: "pending",
-        tokenHash: item.tokenHash,
-        travellerId: traveller._id,
-        updatedAt: now,
+        now,
+        tokenHashFor: () => Promise.resolve(item.tokenHash),
+        traveller,
       });
       created.push({ expiresAt, inviteId, travellerId: traveller._id });
     }
@@ -323,23 +426,27 @@ export const revokeTravellerAccess = mutation({
       throw new ConvexError("Traveller not found");
     }
     // Both are reads; if the Job Card check throws, the mutation fails and nothing is written.
-    const [{ inScope, job }, entitlement] = await Promise.all([
+    const [{ inScope, job }, entitlements] = await Promise.all([
       loadInviteJob(ctx, access, traveller.jobCardId),
-      activeTravellerEntitlement(ctx, traveller._id),
+      activeTravellerEntitlements(ctx, traveller._id),
     ]);
     if (!inScope(traveller)) {
       throw new ConvexError("Traveller not found");
     }
-    if (!entitlement) {
+    if (entitlements.length === 0) {
       return null;
     }
     const now = Date.now();
-    await ctx.db.patch(
-      "customerJourneyEntitlements",
-      entitlement._id,
-      entitlement.source === "trip_invite"
-        ? { revokedAt: now, updatedAt: now }
-        : { travellerId: undefined, updatedAt: now }
+    await Promise.all(
+      entitlements.map((entitlement) =>
+        ctx.db.patch(
+          "customerJourneyEntitlements",
+          entitlement._id,
+          entitlement.source === "trip_invite"
+            ? { revokedAt: now, updatedAt: now }
+            : { travellerId: undefined, updatedAt: now }
+        )
+      )
     );
     await createActivity(ctx, access, {
       action: "customer_app_access_revoked",

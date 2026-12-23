@@ -61,21 +61,48 @@ async function expectConciergeFocusLifecycle(page: import("@playwright/test").Pa
   await expect(opener).toBeFocused();
 }
 
-async function expectFooterMutedContrast(page: import("@playwright/test").Page) {
-  const footerPair = await page
-    .locator("footer .text-brand-muted-on-dark")
-    .first()
+/** The muted line under a sign-in page's title, as painted: both it and its card are part transparent. */
+function paintedAuthCopy(page: import("@playwright/test").Page) {
+  return page
+    .getByRole("heading", { level: 1 })
+    .locator("xpath=following-sibling::p[1]")
     .evaluate((element) => {
-      const surface = element.closest("footer");
-      const style = getComputedStyle(surface);
-      return {
-        background: style.backgroundColor,
-        blendMode: style.backgroundBlendMode,
-        foreground: getComputedStyle(element).color,
+      const paint = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+      const card = element.closest("section");
+      if (!(paint && card?.parentElement?.parentElement)) {
+        throw new Error("Expected the sign-in card on its page");
+      }
+      const layer = (color: string) => {
+        paint.fillStyle = color;
+        paint.fillRect(0, 0, 1, 1);
+        return `rgb(${[...paint.getImageData(0, 0, 1, 1).data].slice(0, 3).join(", ")})`;
       };
+      // The page's own dark ground is the least light the card can stand on.
+      layer(getComputedStyle(card.parentElement.parentElement).backgroundColor);
+      const background = layer(getComputedStyle(card).backgroundColor);
+      return { background, foreground: layer(getComputedStyle(element).color) };
     });
-  expect(footerPair.blendMode).toBe("multiply");
-  expect(contrastRatio(footerPair.foreground, footerPair.background)).toBeGreaterThanOrEqual(4.5);
+}
+
+async function expectFooterMutedContrast(page: import("@playwright/test").Page) {
+  // The texture is drawn as layers over the dark ground, so the ground itself has no blend.
+  const texture = page.locator('footer > [aria-hidden="true"]').first();
+  await expect(texture).toHaveCSS("background-image", /\/gallery\/bgfooter\.webp/);
+  // The page may swap the line while it is read, and a line that is gone has no colour.
+  await expect(async () => {
+    const footerPair = await page
+      .locator("footer .text-brand-muted-on-dark")
+      .first()
+      .evaluate((element) => {
+        const surface = element.closest("footer");
+        const style = getComputedStyle(surface);
+        return {
+          background: style.backgroundColor,
+          foreground: getComputedStyle(element).color,
+        };
+      });
+    expect(contrastRatio(footerPair.foreground, footerPair.background)).toBeGreaterThanOrEqual(4.5);
+  }).toPass({ timeout: 15_000 });
 }
 
 test.describe("@smoke Public interface accessibility matrix", () => {
@@ -174,17 +201,10 @@ test.describe("@smoke Public interface accessibility matrix", () => {
 
     for (const route of ["/auth/guest", "/auth/forgot-password", "/auth/email-verified"]) {
       await page.goto(route);
-      const authPair = await page
-        .locator(".text-brand-muted-on-dark")
-        .first()
-        .evaluate((element) => {
-          const surface = element.closest("aside") ?? element.parentElement;
-          return {
-            background: getComputedStyle(surface).backgroundColor,
-            foreground: getComputedStyle(element).color,
-          };
-        });
-      expect(contrastRatio(authPair.foreground, authPair.background)).toBeGreaterThanOrEqual(4.5);
+      await expect(async () => {
+        const authPair = await paintedAuthCopy(page);
+        expect(contrastRatio(authPair.foreground, authPair.background)).toBeGreaterThanOrEqual(4.5);
+      }).toPass({ timeout: 15_000 });
     }
 
     await page.setViewportSize({ height: 844, width: 390 });

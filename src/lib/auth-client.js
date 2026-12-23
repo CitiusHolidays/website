@@ -28,12 +28,20 @@ export async function signUpWithEmail({ email, password, name, phoneNumber, call
   });
 }
 
+/**
+ * `callbackURL` is only where a verification email leads when the address is not verified yet.
+ * Better Auth also navigates there after a successful sign-in, racing the form's own destination,
+ * so this answers first and turns that off.
+ */
 export async function signInWithEmail({ email, password, callbackURL }) {
-  return await signIn.email({
-    callbackURL,
-    email,
-    password,
-  });
+  return await signIn.email(
+    { callbackURL, email, password },
+    {
+      onSuccess: ({ data }) => {
+        data.redirect = false;
+      },
+    }
+  );
 }
 
 // `errorCallbackURL` brings a failed or cancelled Google sign-in back to the Citius error page

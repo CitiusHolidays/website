@@ -15,7 +15,9 @@ import {
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { publishWorkNotification } from "./lib/notifications";
 import { refreshProposalLinkProjections } from "./proposalLinkProjection";
+import { stageChangeStamps } from "./queryStatusPolicy";
 import { TICKETING_SCOPES, type TicketingScope } from "./queryValidators";
+import { assertStillAsSeen, type SeenValues, seenLink, seenText } from "./seenValues";
 
 async function loadVisibleQueryForAssignment(
   ctx: MutationCtx,
@@ -66,6 +68,7 @@ async function loadAssignableStaff(
 export interface ApplyQueryTeamAssignmentsInput {
   contractingStaffId?: string;
   queryId: string;
+  seen?: SeenValues;
   ticketingScope?: string;
   ticketingStaffId?: string;
 }
@@ -210,6 +213,19 @@ export async function applyQueryTeamAssignments(
     ticketingScope,
     ticketingStaffId,
   });
+  assertStillAsSeen(args, {
+    contractingStaffId: seenLink(
+      "Contracting SPOC",
+      current.contractingOwnerId,
+      current.contractingOwnerName
+    ),
+    ticketingScope: seenText("Ticketing Scope", current.ticketingScope),
+    ticketingStaffId: seenLink(
+      "Ticketing SPOC",
+      current.ticketingOwnerId,
+      current.ticketingOwnerName
+    ),
+  });
 
   const contracting = contractingStaffId
     ? await loadAssignableStaff(ctx, contractingStaffId, "contracting")
@@ -228,6 +244,10 @@ export async function applyQueryTeamAssignments(
   applyAssignmentOwners(queryPatch, contracting, ticketing);
   if (contracting) {
     queryPatch.contractingStatus = "Query Received";
+    Object.assign(
+      queryPatch,
+      stageChangeStamps(current, { contractingStatus: "Query Received" }, now)
+    );
   }
   if (ticketingScope) {
     queryPatch.ticketingScope = ticketingScope;

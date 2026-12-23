@@ -1,17 +1,20 @@
 "use client";
 
+import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
-import type { ChangeEvent } from "react";
-
+import { type ChangeEvent, useEffect } from "react";
+import { EntityModalFieldSection } from "@/components/portal/entityModal/EntityModalFieldSection";
 import { Select } from "@/components/portal/PortalModalForm";
 import { usePortalToast } from "@/components/portal/PortalToast";
-import { SelectableDataTable } from "@/components/portal/SelectableDataTable";
+import { useUnsavedChangesGuard } from "@/components/portal/PortalUnsavedChanges";
 import { Button } from "@/components/ui/application-button";
 import { formatCount } from "@/lib/countMessage";
 import { usePatchReducer } from "@/lib/portal/patchReducer";
-import type { PortalFlightItineraryGroup, PortalJobCardOption } from "../portalViewTypes";
+import { useTrackedPaginatedQuery as usePaginatedQuery } from "@/lib/portal/trackedConvexSubscriptions";
+import type { PortalJobCardOption } from "../portalViewTypes";
 import { formatConvexError } from "../portalWorkspaceListHelpers";
-import { Badge } from "../portalWorkspaceListUi";
+import { FlightSegmentGroups } from "./FlightSegmentGroups";
+import { type FlightImportPlan, planFlightImport } from "./flightImportPlan";
 import {
   FLIGHT_IMPORT_INITIAL,
   type FlightImportGroup,
@@ -26,6 +29,7 @@ import {
 } from "./spreadsheetModalShell";
 
 const EMPTY_FLIGHT_IMPORT_GROUPS: FlightImportGroup[] = [];
+const SAVED_FLIGHTS_PAGE = 50;
 
 export interface FlightImportModalProps {
   close: () => void;
@@ -33,51 +37,166 @@ export interface FlightImportModalProps {
     groups: FlightImportGroup[];
     jobCardId: Id<"jobCards">;
   }) => Promise<{ createdSegments: number; updatedSegments: number }>;
-  itinerary: PortalFlightItineraryGroup[];
   jobCards: PortalJobCardOption[];
   open: boolean;
+}
+
+/** Every flight group the Job Card has, not only those the page behind has loaded. */
+function useSavedFlights(jobCardId: string) {
+  const { loadMore, results, status } = usePaginatedQuery(
+    api.crm.imports.listFlightItinerary,
+    // SAFETY: jobCardId is selected from the validated Job Card options supplied to this modal.
+    jobCardId ? { jobCardId: jobCardId as Id<"jobCards"> } : "skip",
+    { initialNumItems: SAVED_FLIGHTS_PAGE }
+  );
+  useEffect(() => {
+    if (status === "CanLoadMore") {
+      loadMore(SAVED_FLIGHTS_PAGE);
+    }
+  }, [loadMore, status]);
+  return { groups: results, isLoading: Boolean(jobCardId) && status !== "Exhausted" };
+}
+
+function flightImportStatus({
+  errorCount,
+  fileName,
+  groupCount,
+  isParsing,
+  jobCardId,
+  plan,
+}: {
+  errorCount: number;
+  fileName: string;
+  groupCount: number;
+  isParsing: boolean;
+  jobCardId: string;
+  plan: FlightImportPlan | null;
+}) {
+  if (isParsing) {
+    return "Reading the file…";
+  }
+  if (!fileName) {
+    return jobCardId ? "Choose a spreadsheet." : "Choose a Job Card and a spreadsheet.";
+  }
+  if (groupCount === 0) {
+    return "No flights found in this file.";
+  }
+  if (!jobCardId) {
+    return "Choose a Job Card to see what will change.";
+  }
+  if (!plan) {
+    return "Checking the flights on this Job Card…";
+  }
+  return [
+    `${plan.createCount} to add`,
+    `${plan.updateCount} to update`,
+    plan.removed.length > 0 ? `${plan.removed.length} to remove` : "",
+    errorCount > 0 ? `${errorCount} not uploaded` : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+function RemovedFlights({ removed }: { removed: FlightImportPlan["removed"] }) {
+  if (removed.length === 0) {
+    return null;
+  }
+  return (
+    <section className="col-span-full min-w-0">
+      <h3 className="font-medium text-portal-danger text-sm">
+        {formatCount(removed.length, "saved flight")} will be removed
+      </h3>
+      <p className="mt-0.5 text-[length:var(--portal-meta-size)] text-brand-muted">
+        The file replaces these groups, and these flights are not in it.
+      </p>
+      <ul className="mt-1 text-brand-dark text-sm">
+        {removed.map(({ groupName, segment }) => (
+          <li className="border-brand-border border-t py-2 first:border-t-0" key={segment.id}>
+            {groupName}: {segment.dateLabel}, {segment.airline} {segment.flightNumber},{" "}
+            {segment.origin} to {segment.destination}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function FlightImportPreview({
+  errors,
+  groups,
+  isBusy,
+  plan,
+}: {
+  errors: Parameters<typeof ImportIssueList>[0]["rows"];
+  groups: FlightImportGroup[];
+  isBusy: boolean;
+  plan: FlightImportPlan | null;
+}) {
+  const segmentCount = groups.reduce((sum, group) => sum + group.segments.length, 0);
+  return (
+    <EntityModalFieldSection
+      columns={1}
+      description="Each group in the file replaces the saved group from the same sheet and position."
+      title="What will change"
+    >
+      <ImportSummary
+        isBusy={isBusy}
+        totals={[
+          ["Groups", groups.length],
+          ["Segments", segmentCount],
+          ["Will be added", plan ? plan.createCount : null],
+          ["Will be updated", plan ? plan.updateCount : null],
+          ["Will be removed", plan ? plan.removed.length : null],
+          ["Need correction", errors.length],
+        ]}
+      />
+      {plan ? <RemovedFlights removed={plan.removed} /> : null}
+      <ImportIssueList rows={errors} title="Rows needing correction" />
+      <FlightSegmentGroups
+        groups={groups.map((group) => ({
+          ...group,
+          segments: group.segments.map((segment) => ({
+            ...segment,
+            action: plan ? flightAction(plan, segment.importKey) : undefined,
+          })),
+        }))}
+        showActions
+      />
+    </EntityModalFieldSection>
+  );
+}
+
+function flightAction(plan: FlightImportPlan, importKey: string) {
+  return plan.updatedKeys.has(importKey) ? "Update" : "Add";
 }
 
 export function FlightImportModal({
   open,
   close,
   jobCards = [],
-  itinerary = [],
   commitFlightImport,
 }: FlightImportModalProps) {
   const toast = usePortalToast();
   const [flightState, patchFlightState] = usePatchReducer(FLIGHT_IMPORT_INITIAL);
   const { jobCardId, fileName, parsed, isParsing, isSaving, error } = flightState;
   const setJobCardId = (value: string) => patchFlightState({ jobCardId: value });
+  const savedFlights = useSavedFlights(open ? jobCardId : "");
 
   const groups = parsed?.groups || EMPTY_FLIGHT_IMPORT_GROUPS;
   const errors = parsed?.errors || [];
-  const existingSegmentKeys = new Set(
-    itinerary.reduce<string[]>((keys, group) => {
-      if (jobCardId && group.jobCardId !== jobCardId) {
-        return keys;
-      }
-      for (const segment of group.segments || []) {
-        if (segment.importKey) {
-          keys.push(segment.importKey);
-        }
-      }
-      return keys;
-    }, [])
-  );
-  const segmentCount = groups.reduce((sum, group) => sum + group.segments.length, 0);
-  const updateCount = groups.reduce(
-    (sum, group) =>
-      sum + group.segments.filter((segment) => existingSegmentKeys.has(segment.importKey)).length,
-    0
-  );
-
-  const reset = () => patchFlightState(FLIGHT_IMPORT_INITIAL);
+  const plan =
+    jobCardId && groups.length > 0 && !savedFlights.isLoading
+      ? planFlightImport(groups, savedFlights.groups)
+      : null;
 
   const closeAndReset = () => {
-    reset();
+    patchFlightState(FLIGHT_IMPORT_INITIAL);
     close();
   };
+  const { requestClose } = useUnsavedChangesGuard({
+    close: closeAndReset,
+    unsaved: Boolean(fileName) && !isSaving,
+  });
 
   const handleFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -97,7 +216,7 @@ export function FlightImportModal({
   };
 
   const handleCommit = async () => {
-    if (!jobCardId || groups.length === 0) {
+    if (!plan) {
       return;
     }
     patchFlightState({ error: "", isSaving: true });
@@ -118,117 +237,60 @@ export function FlightImportModal({
   };
 
   return (
-    <ImportModalShell close={closeAndReset} open={open} title="Import Flights">
-      <div className="space-y-4">
-        <Select
-          label="Job Card"
-          onChange={setJobCardId}
-          options={jobCardSelectOptions(jobCards, { required: true })}
-          required
-          value={jobCardId}
-        />
-        <ImportFileInput
-          accept=".xlsx,.xls"
-          fileName={fileName}
-          label="Flight spreadsheet"
-          onChange={handleFile}
-        />
-        <ImportSummary
-          isBusy={isParsing}
-          totals={[
-            ["Groups", groups.length],
-            ["Segments", segmentCount],
-            ["Create", segmentCount - updateCount],
-            ["Update", updateCount],
-            ["Errors", errors.length],
-          ]}
-        />
-        {error ? (
-          <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-red-700 text-sm">
-            {error}
-          </div>
-        ) : null}
-        {errors.length > 0 && <ImportIssueList rows={errors} title="Rows needing correction" />}
-        {groups.length > 0 && (
-          <div className="space-y-3">
-            {groups.slice(0, 8).map((group) => (
-              <div className="rounded-lg border border-brand-border bg-white" key={group.id}>
-                <div className="flex items-center justify-between border-brand-border border-b px-4 py-3">
-                  <div className="font-semibold text-citius-blue">
-                    {group.name}
-                    {group.travelBatchReference ? (
-                      <span className="ml-2 font-normal text-brand-muted">
-                        · {group.travelBatchReference}
-                      </span>
-                    ) : null}
-                  </div>
-                  <div className="text-brand-muted text-xs">
-                    {group.segments.length} segment{group.segments.length === 1 ? "" : "s"}
-                  </div>
-                </div>
-                <SelectableDataTable<FlightImportGroup["segments"][number] & { action: string }>
-                  columns={[
-                    {
-                      id: "action",
-                      label: "Action",
-                      render: (row) => (
-                        <Badge
-                          label={row.action}
-                          tone={row.action === "update" ? "blue" : "green"}
-                        />
-                      ),
-                    },
-                    { id: "date", label: "Date", render: (row) => row.dateLabel },
-                    {
-                      id: "flight",
-                      label: "Flight",
-                      render: (row) => `${row.airline} ${row.flightNumber}`,
-                    },
-                    {
-                      id: "depart",
-                      label: "Depart",
-                      render: (row) => `${row.departTime || "-"} ${row.origin}`,
-                    },
-                    {
-                      id: "arrive",
-                      label: "Arrive",
-                      render: (row) => `${row.arriveTime || "-"} ${row.destination}`,
-                    },
-                    {
-                      id: "transit",
-                      label: "Transit",
-                      render: (row) => row.transit || "-",
-                    },
-                  ]}
-                  compact
-                  empty="No segments in this group."
-                  rows={group.segments.map((segment) => ({
-                    ...segment,
-                    action: existingSegmentKeys.has(segment.importKey) ? "update" : "create",
-                  }))}
-                />
-              </div>
-            ))}
-          </div>
-        )}
-        <div className="flex justify-end gap-2">
-          <Button
-            className="portal-small-btn border-brand-border bg-brand-light text-brand-dark hover:bg-brand-light/70"
-            onClick={closeAndReset}
-            type="button"
-          >
-            Cancel
-          </Button>
-          <Button
-            className="portal-primary-btn disabled:opacity-60"
-            disabled={!jobCardId || groups.length === 0 || isSaving}
-            onClick={handleCommit}
-            type="button"
-          >
-            {isSaving ? "Uploading…" : "Upload Flights"}
-          </Button>
+    <ImportModalShell
+      actions={
+        <Button
+          className="portal-primary-btn disabled:opacity-60"
+          disabled={!plan || isSaving}
+          onClick={handleCommit}
+          type="button"
+        >
+          {isSaving ? "Uploading…" : "Upload Flights"}
+        </Button>
+      }
+      busy={isSaving}
+      close={requestClose}
+      error={error}
+      open={open}
+      status={
+        error && !parsed
+          ? null
+          : flightImportStatus({
+              errorCount: errors.length,
+              fileName,
+              groupCount: groups.length,
+              isParsing,
+              jobCardId,
+              plan,
+            })
+      }
+      title="Import Flights"
+    >
+      <fieldset className="min-w-0" disabled={isSaving}>
+        <div className="grid gap-4 md:grid-cols-2">
+          <Select
+            label="Job Card"
+            onChange={setJobCardId}
+            options={jobCardSelectOptions(jobCards, { required: true })}
+            required
+            value={jobCardId}
+          />
+          <ImportFileInput
+            fileName={fileName}
+            isReading={isParsing}
+            label="Flight spreadsheet"
+            onChange={handleFile}
+          />
         </div>
-      </div>
+      </fieldset>
+      {parsed ? (
+        <FlightImportPreview
+          errors={errors}
+          groups={groups}
+          isBusy={savedFlights.isLoading}
+          plan={plan}
+        />
+      ) : null}
     </ImportModalShell>
   );
 }

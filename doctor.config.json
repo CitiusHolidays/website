@@ -227,6 +227,20 @@
         "rules": ["react-doctor/nextjs-no-client-side-redirect"]
       },
       {
+        "files": [
+          "src/components/portal/ResponsiveDataCards.tsx",
+          "src/components/portal/SelectableDataTable.tsx"
+        ],
+        "rules": [
+          "react-doctor/click-events-have-key-events",
+          "react-doctor/no-static-element-interactions"
+        ]
+      },
+      {
+        "files": ["src/components/layout/PublicRouteError.js"],
+        "rules": ["react-doctor/nextjs-no-a-element"]
+      },
+      {
         "files": ["src/lib/auth-login-pages.js"],
         "rules": ["react-doctor/clickjacking-redirect-risk"]
       }

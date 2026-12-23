@@ -1,7 +1,8 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
-import { act } from "react";
+import { act, useState } from "react";
 import { requestDocumentPreview } from "@/lib/portal/documentPreview";
+import { aMoment, dialogIsGone, dialogIsIn, questionIsIn, until } from "../portalTestWaits";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   pretendToBeVisual: true,
@@ -10,7 +11,10 @@ const dom = new JSDOM("<!doctype html><html><body></body></html>", {
 
 let createRoot;
 let DocumentPreviewHost;
+let PortalConfirmProvider;
+let useLateWindow;
 const mountedRoots = new Set();
+const WAITING_CODE = { status: "waiting" };
 
 function createTrackedRoot(container) {
   const root = createRoot(container);
@@ -24,13 +28,9 @@ async function unmountRoot(root) {
 }
 
 async function waitForPreview(predicate) {
-  const deadline = Date.now() + 2000;
-  while (!predicate()) {
-    if (Date.now() >= deadline) {
-      throw new Error("Preview did not reach its expected visible state");
-    }
-    // biome-ignore lint/performance/noAwaitInLoops: Each probe depends on the preceding React update being flushed.
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+  await until(predicate);
+  if (!predicate()) {
+    throw new Error("Preview did not reach its expected visible state");
   }
 }
 
@@ -66,6 +66,8 @@ beforeAll(async () => {
   dom.window.matchMedia = matchMedia;
   ({ createRoot } = await import("react-dom/client"));
   ({ DocumentPreviewHost } = await import("./DocumentPreviewHost"));
+  ({ PortalConfirmProvider } = await import("../PortalConfirmDialog"));
+  ({ useLateWindow } = await import("../useLateCode"));
 });
 
 afterEach(async () => {
@@ -81,7 +83,86 @@ afterEach(async () => {
 });
 afterAll(() => dom.window.close());
 
-const flush = () => act(async () => new Promise((resolve) => setTimeout(resolve, 350)));
+/** The preview is open and shows these words. */
+const previewSays = (words) => () =>
+  dialogIsIn() && document.querySelector('[role="dialog"]').textContent.includes(words);
+
+/** The button of the portal, by its words. */
+const buttonNamed = (words) =>
+  [...document.querySelectorAll("button")].find((candidate) => candidate.textContent === words);
+
+describe("A document asked for before the viewer has loaded", () => {
+  test("Opens by a link or by a button, once the viewer is there", async () => {
+    globalThis.fetch = () =>
+      Promise.resolve(new Response("Day 1: Delhi", { headers: { "Content-Type": "text/plain" } }));
+    const { PortalDocumentPreview } = await import("./PortalDocumentPreview");
+    const container = document.createElement("div");
+    document.body.append(container);
+    const link = document.createElement("a");
+    link.href = "/api/portal/files/commercial/file-1";
+    link.textContent = "Itinerary.txt";
+    document.body.append(link);
+    const root = createTrackedRoot(container);
+    await act(async () =>
+      root.render(
+        <PortalConfirmProvider>
+          <PortalDocumentPreview />
+        </PortalConfirmProvider>
+      )
+    );
+    link.focus();
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+    act(() => {
+      link.dispatchEvent(click);
+    });
+    expect(click.defaultPrevented).toBe(true);
+    await waitForPreview(previewSays("Day 1: Delhi"));
+    expect(window.location.search).toBe("?preview=%2Fapi%2Fportal%2Ffiles%2Fcommercial%2Ffile-1");
+    await unmountRoot(root);
+  });
+
+  test("A window whose code cannot load says so, and opens on Try again", async () => {
+    const answers = [false, true];
+    const late = {
+      ahead: () => Promise.resolve(),
+      need: () => Promise.resolve(answers.shift()),
+      read: () => WAITING_CODE,
+      subscribe: () => () => undefined,
+    };
+    function Opener() {
+      const [shown, setShown] = useState(false);
+      const { openWindow } = useLateWindow(late, {
+        failure: "Search could not be loaded",
+        show: () => setShown(true),
+      });
+      return (
+        <button onClick={openWindow} type="button">
+          {shown ? "Open" : "Closed"}
+        </button>
+      );
+    }
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createTrackedRoot(container);
+    await act(async () =>
+      root.render(
+        <PortalConfirmProvider>
+          <Opener />
+        </PortalConfirmProvider>
+      )
+    );
+    await act(async () => buttonNamed("Closed").click());
+    await until(questionIsIn);
+    expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
+      "Search could not be loaded"
+    );
+    await act(async () => buttonNamed("Try again").click());
+    await until(() => buttonNamed("Open"));
+    expect(buttonNamed("Open")).toBeTruthy();
+    expect(answers).toEqual([]);
+    await unmountRoot(root);
+  });
+});
 
 describe("DocumentPreviewHost", () => {
   test("Opens private text in-app, exposes explicit download, and restores focus", async () => {
@@ -111,7 +192,7 @@ describe("DocumentPreviewHost", () => {
     act(() => {
       requestDocumentPreview({ sourceUrl: "/api/portal/files/commercial/file-1" });
     });
-    await flush();
+    await waitForPreview(previewSays("Day 1: Delhi"));
 
     const dialog = document.querySelector('[role="dialog"]');
     expect(dialog?.textContent).toContain("Sacred Bharat notes.txt");
@@ -130,7 +211,7 @@ describe("DocumentPreviewHost", () => {
 
     const close = dialog.querySelector('button[aria-label="Close document preview"]');
     await act(async () => close.click());
-    await flush();
+    await until(() => dialogIsGone(opener));
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(opener);
 
@@ -261,7 +342,7 @@ describe("DocumentPreviewHost", () => {
     document.body.append(container);
     const root = createTrackedRoot(container);
     await act(async () => root.render(<DocumentPreviewHost />));
-    await flush();
+    await waitForPreview(previewSays("Linked file"));
 
     const dialog = document.querySelector('[role="dialog"]');
     expect(dialog?.textContent).toContain("Linked file");
@@ -285,7 +366,7 @@ describe("DocumentPreviewHost", () => {
     document.body.append(container);
     const root = createTrackedRoot(container);
     await act(async () => root.render(<DocumentPreviewHost />));
-    await flush();
+    await aMoment();
 
     expect(fetchCount).toBe(0);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
@@ -319,7 +400,7 @@ describe("DocumentPreviewHost", () => {
         sourceUrl: "/api/portal/files/passport/traveller-1",
       });
     });
-    await flush();
+    await waitForPreview(previewSays("Sensitive file"));
 
     const dialog = document.querySelector('[role="dialog"]');
     expect(dialog?.textContent).toContain("Sensitive document");
@@ -347,7 +428,7 @@ describe("DocumentPreviewHost", () => {
     act(() => {
       requestDocumentPreview({ sourceUrl: "/api/portal/files/passport/traveller-1" });
     });
-    await flush();
+    await waitForPreview(() => document.querySelector('button[aria-label="Zoom in"]'));
 
     const dialog = document.querySelector('[role="dialog"]');
     expect(dialog?.querySelector('button[aria-label="Zoom in"]')).not.toBeNull();

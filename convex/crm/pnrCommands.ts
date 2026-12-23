@@ -14,6 +14,8 @@ import {
   requireStaff,
 } from "./lib";
 import { mapInBoundedBatches } from "./paginationPolicy";
+import { assertStillAsSeen, type SeenValues, seenNumber, seenText } from "./seenValues";
+import { assertPnrInGroup, requireWritableJob } from "./tourManagerGroupScope";
 
 export async function handleCreatePnr(
   ctx: MutationCtx,
@@ -67,6 +69,7 @@ export async function handleUpdatePnr(
     pnrCode?: string;
     pnrId: string;
     route?: string;
+    seen?: SeenValues;
     status?: string;
     totalSeats?: number;
   }
@@ -80,16 +83,21 @@ export async function handleUpdatePnr(
   if (!pnr) {
     throw new ConvexError("PNR not found");
   }
-  const job = await getVisibleJob(ctx, access, pnr.jobCardId);
-  if (!job) {
-    throw new ConvexError("FORBIDDEN");
-  }
+  const { scope } = await requireWritableJob(ctx, access, pnr.jobCardId);
+  await assertPnrInGroup(ctx, access, scope, pnr);
   if (args.pnrCode !== undefined && !args.pnrCode.trim()) {
     throw new ConvexError("PNR code is required");
   }
   if (args.totalSeats !== undefined && args.totalSeats < 0) {
     throw new ConvexError("Total seats cannot be negative");
   }
+  assertStillAsSeen(args, {
+    airline: seenText("Airline", pnr.airline),
+    fareType: seenText("Fare Type", pnr.fareType),
+    pnrCode: seenText("PNR", pnr.pnrCode),
+    route: seenText("Route", pnr.route),
+    totalSeats: seenNumber("Total Seats", pnr.totalSeats),
+  });
 
   const patch: RuntimeObject = { updatedAt: Date.now() };
   if (args.pnrCode !== undefined) {
@@ -127,10 +135,8 @@ export async function deletePnrRecord(ctx: MutationCtx, access: PortalAccess, pn
   if (!pnr) {
     throw new ConvexError("PNR not found");
   }
-  const job = await getVisibleJob(ctx, access, pnr.jobCardId);
-  if (!job) {
-    throw new ConvexError("FORBIDDEN");
-  }
+  const { scope } = await requireWritableJob(ctx, access, pnr.jobCardId);
+  await assertPnrInGroup(ctx, access, scope, pnr);
   await Promise.all([
     createActivity(ctx, access, {
       action: "deleted",

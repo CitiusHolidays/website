@@ -1,5 +1,16 @@
+import { isCalendarMonth } from "./travelCalendar";
+
 const FILTER_PARAM_PREFIX = "f_";
-const HOTEL_ROOMING_TABS = new Set(["hotels", "rooming", "room-count"]);
+/** The calendar view of Sales Queries; `month` belongs to it. */
+export const QUERY_CALENDAR_TAB = "calendar";
+const KEPT_TABS = new Set([
+  "hotels",
+  "rooming",
+  "room-count",
+  "schedule",
+  "pnrs",
+  QUERY_CALENDAR_TAB,
+]);
 const ENTITY_DEEP_LINKS = new Set([
   "approval",
   "assignContracting",
@@ -57,6 +68,7 @@ function serializePortalFilterParams({
   listFilters,
   deepLink = null,
   tab = null,
+  month = null,
 }) {
   const params = new URLSearchParams();
   const term = (search || "").trim();
@@ -86,10 +98,19 @@ function serializePortalFilterParams({
       params.set("queryId", deepLink.queryId);
     }
   }
-  if (HOTEL_ROOMING_TABS.has(tab)) {
+  if (KEPT_TABS.has(tab)) {
     params.set("tab", tab);
   }
+  if (month) {
+    params.set("month", month);
+  }
   return params;
+}
+
+/** The month a calendar address names, or null for "the current month". */
+export function calendarMonthParam(searchParams) {
+  const month = searchParams.get("month") || "";
+  return isCalendarMonth(month) ? month : null;
 }
 
 function recognizedDeepLink(searchParams) {
@@ -116,7 +137,8 @@ export function serializeUrlFilterState(state, filterConfig = [], options = {}) 
   const preserveTab = options.preserveRouteContext || options.preserveTab;
   const deepLink = preserveDeepLink ? recognizedDeepLink(options.searchParams) : null;
   const currentTab = options.searchParams?.get("tab") || "";
-  const tab = preserveTab && HOTEL_ROOMING_TABS.has(currentTab) ? currentTab : null;
+  const tab = preserveTab && KEPT_TABS.has(currentTab) ? currentTab : null;
+  const month = tab === QUERY_CALENDAR_TAB ? calendarMonthParam(options.searchParams) : null;
   const allowed = new Set(filterConfig.map((def) => def.field));
   const listFilters = {};
   for (const [field, value] of Object.entries(state.listFilters || {})) {
@@ -129,6 +151,7 @@ export function serializeUrlFilterState(state, filterConfig = [], options = {}) 
     deepLink: deepLink?.open ? deepLink : null,
     jobCardFilter: state.jobCardFilter,
     listFilters,
+    month,
     search: state.search,
     tab,
   });

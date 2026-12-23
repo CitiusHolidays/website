@@ -1,11 +1,9 @@
 // biome-ignore-all lint/performance/noJsxPropsBind: React Compiler memoizes the facade render adapters.
 "use client";
 
-import { m, useReducedMotion } from "motion/react";
-import type { ComponentProps, ReactElement, ReactNode, RefObject } from "react";
-import { useId } from "react";
+import type { ReactElement, ReactNode, RefObject } from "react";
+import { useId, useRef } from "react";
 import { Popover as BasePopover } from "@/components/ui/foundation/base";
-import { portalOverlayMotion } from "@/lib/portal/portalMotion";
 import { PORTAL_Z } from "@/lib/portal/zIndex";
 import { cn } from "@/lib/utils";
 
@@ -15,8 +13,11 @@ interface PortalPopoverProps {
   children: ReactNode;
   className?: string;
   contentClassName?: string;
+  /** Moves focus to the first control on open. Off by default: focus stays on the trigger. */
+  focusFirst?: boolean;
   onOpenChange: (open: boolean) => void;
   open: boolean;
+  side?: "bottom" | "right";
   sideOffset?: number;
   trigger: (props: {
     "aria-controls": string;
@@ -25,6 +26,8 @@ interface PortalPopoverProps {
     onClick: () => void;
     ref: RefObject<HTMLButtonElement | null>;
   }) => ReactElement;
+  /** Without a backdrop, one click elsewhere closes this and acts on what was clicked. */
+  withBackdrop?: boolean;
 }
 
 export function PortalPopover({
@@ -33,20 +36,17 @@ export function PortalPopover({
   children,
   className,
   contentClassName,
+  focusFirst = false,
   onOpenChange,
   open,
+  side = "bottom",
   sideOffset = 8,
   trigger,
+  withBackdrop = true,
 }: PortalPopoverProps) {
-  const shouldReduceMotion = useReducedMotion();
   const popupId = useId();
   const triggerId = useId();
-  const popupOriginClass = align === "right" ? "origin-top-right" : "origin-top-left";
-  const overlayMotion = portalOverlayMotion(
-    !!shouldReduceMotion,
-    align === "right" ? "top-right" : "top-left",
-    0.15
-  );
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   return (
     <BasePopover.Root
@@ -58,6 +58,7 @@ export function PortalPopover({
       <div className="relative">
         <BasePopover.Trigger
           id={triggerId}
+          ref={triggerRef}
           render={(baseProps, state) => {
             // SAFETY: Base UI's trigger render props are emitted for the button trigger declared by this component.
             const onClick = baseProps.onClick as () => void;
@@ -75,41 +76,32 @@ export function PortalPopover({
         />
       </div>
       <BasePopover.Portal>
-        <BasePopover.Backdrop
-          className={`fixed inset-0 ${PORTAL_Z.dropdownBackdrop} cursor-default bg-transparent data-ending-style:pointer-events-none`}
-          render={<button aria-label={`Close ${ariaLabel}`} tabIndex={-1} type="button" />}
-        />
+        {withBackdrop ? (
+          <BasePopover.Backdrop
+            className={`fixed inset-0 ${PORTAL_Z.dropdownBackdrop} cursor-default bg-transparent data-ending-style:pointer-events-none`}
+            render={<button aria-label={`Close ${ariaLabel}`} tabIndex={-1} type="button" />}
+          />
+        ) : null}
         <BasePopover.Positioner
           align={align === "right" ? "end" : "start"}
           className={PORTAL_Z.dropdown}
           collisionAvoidance={{ align: "shift", fallbackAxisSide: "none", side: "shift" }}
           collisionPadding={8}
           positionMethod="fixed"
-          side="bottom"
+          side={side}
           sideOffset={sideOffset}
         >
           <BasePopover.Popup
             aria-hidden={open ? undefined : "true"}
             aria-label={ariaLabel}
             className={cn(
-              `portal-shell max-h-[var(--available-height)] ${popupOriginClass} overflow-hidden border border-brand-border bg-white text-brand-dark shadow-xl`,
+              "portal-shell portal-pop motion-reduce-spatial max-h-[var(--available-height)] overflow-hidden border border-brand-border bg-white text-brand-dark shadow-portal",
               className
             )}
+            finalFocus={triggerRef}
             id={popupId}
             inert={open ? undefined : true}
-            initialFocus={false}
-            render={(props, state) => {
-              // SAFETY: Base UI supplies div-compatible popup props; Motion differs only in ref variance.
-              const motionProps = props as ComponentProps<typeof m.div>;
-              return (
-                <m.div
-                  {...motionProps}
-                  animate={state.open ? overlayMotion.visible : overlayMotion.hidden}
-                  initial={overlayMotion.hidden}
-                  transition={overlayMotion.transition}
-                />
-              );
-            }}
+            initialFocus={focusFirst ? undefined : false}
           >
             <div className={contentClassName}>{children}</div>
           </BasePopover.Popup>

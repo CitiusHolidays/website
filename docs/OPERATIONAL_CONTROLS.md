@@ -14,19 +14,21 @@ Preview result, and a Production result are separate evidence.
 
 ## Live Feature Controls
 
-The catalog contains 38 independently recoverable controls:
+The catalog contains 40 independently recoverable controls:
 
 - public Sacred Bharat / 001 availability;
 - inbound CRM intake, Sales bell, Sales email, and `info@citius.in` mailbox email;
 - master CRM bell and workflow-email channels;
-- Auth verification, password-reset, and staff-setup emails;
+- Auth verification, password-reset, staff-setup, and account-deleted emails;
 - Citius Concierge and Journey Planner provider requests;
 - Razorpay new-order creation (not verification, webhooks, or in-flight completion);
 - customer booking emails (confirmation, tax-invoice-ready and refund); pausing them never
   affects payment completion or invoice issue — see
   [Booking emails and invoices](BOOKING_EMAILS_AND_INVOICES.md);
+- customer app invite emails sent from the Job Card; invite links staff copy by hand still work
+  while they are paused;
 - document-preview preparation; and
-- twenty-two individual scheduled jobs. The seven data retention jobs are off by default; see
+- twenty-three individual scheduled jobs. The seven data retention jobs are off by default; see
   [the data retention schedule](DATA_RETENTION.md).
 
 A control added to the catalog after the control plane was activated has no stored state on that
@@ -92,7 +94,7 @@ already has automated test coverage. The initial recipes are:
 - Razorpay new-order creation;
 - document-preview preparation;
 - Sacred Bharat publication; and
-- all twenty-two scheduled-job registrations.
+- all twenty-three scheduled-job registrations.
 
 Effect v4 owns recipe sequencing, typed probe failures, controlled service layers, independent
 continuation, timeout/interruption, and cleanup. Each recipe checks the corresponding live gates,

@@ -1,9 +1,7 @@
 "use client";
 
 import { Check, Copy } from "lucide-react";
-import { m } from "motion/react";
 import { useEffect, useRef, useState } from "react";
-import { useMotionUITransition } from "@/components/motion-ui/ui-theme";
 
 export interface PortalCopyButtonProps {
   "aria-label"?: string;
@@ -20,7 +18,6 @@ export function PortalCopyButton({
 }: PortalCopyButtonProps) {
   const [copied, setCopied] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const snap = useMotionUITransition("snap");
 
   useEffect(
     () => () => {
@@ -47,19 +44,23 @@ export function PortalCopyButton({
   return (
     <button
       aria-label={ariaLabel ?? (label ? `Copy ${label}` : "Copy to clipboard")}
-      className={`inline-flex min-h-8 items-center gap-1.5 rounded-md border border-brand-border/80 bg-white px-2 py-1 font-medium text-brand-muted text-xs transition-colors hover:border-citius-blue/30 hover:text-citius-blue ${className}`}
+      className={`portal-press inline-flex min-h-8 items-center gap-1.5 rounded-md border border-brand-border/80 bg-white px-2 py-1 font-medium text-brand-muted text-xs hover:border-citius-blue/30 hover:text-citius-blue ${className}`}
       onClick={handleCopy}
       type="button"
     >
       {label ? <span className="text-brand-dark tabular-nums">{label}</span> : null}
-      <m.span
-        animate={{ opacity: 1, transform: "scale(1)" }}
-        initial={false}
-        key={copied ? "check" : "copy"}
-        transition={snap}
-      >
-        {copied ? <Check aria-hidden size={14} /> : <Copy aria-hidden size={14} />}
-      </m.span>
+      <span className="grid *:col-start-1 *:row-start-1 *:transition-opacity *:duration-[var(--portal-t-press)] *:ease-[var(--portal-ease-out)]">
+        <Copy
+          aria-hidden
+          className={`motion-reduce-spatial ${copied ? "opacity-0" : ""}`}
+          size={14}
+        />
+        <Check
+          aria-hidden
+          className={`motion-reduce-spatial ${copied ? "" : "opacity-0"}`}
+          size={14}
+        />
+      </span>
       <span className="sr-only">{copied ? "Copied" : "Copy"}</span>
     </button>
   );

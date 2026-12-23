@@ -3,6 +3,7 @@ import { convexTest } from "convex-test";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { api, components, internal } from "./_generated/api";
 import betterAuthSchema from "./betterAuth/schema";
+import { eraseCustomerAccount } from "./lib/accountErasure";
 import { sha256Hex, signInRecipientDigest } from "./lib/customerAppSignIn";
 import { magicLinkIdentifier } from "./lib/customerAppSignInVerification";
 import schema from "./schema";
@@ -516,6 +517,180 @@ describe("self-service account deletion", () => {
     });
   });
 
+  test("keeps the comments the account sent from the app without the person, and deletes the photos", async () => {
+    vi.useFakeTimers();
+    const t = createHarness();
+    const login = await createLogin(t, { email: "feedback@account-deletion.test", name: "A" });
+    const other = await createLogin(t, { email: "other@account-deletion.test", name: "B" });
+    const { travellerId } = await seedCustomerData(t, login);
+    await t.run(async (ctx) => {
+      const jobCardId = (await ctx.db.get("travellers", travellerId))?.jobCardId;
+      if (!jobCardId) {
+        throw new Error("No Job Card");
+      }
+      const requestId = await ctx.db.insert("travelerFeedbackRequests", {
+        createdAt: 1,
+        createdBy: "customer-app",
+        expiresAt: 1,
+        jobCardId,
+        publicTripLabel: "Citius app",
+        responseCount: 0,
+        source: "app",
+        tokenHash: `app:${jobCardId}`,
+      });
+      const comment = { food: "", hotel: "", improvements: "", itinerary: "", whatWentWell: "" };
+      const respond = async (respondentName: string, sentByAuthUserId?: string) => {
+        const responseId = await ctx.db.insert("travelerFeedbackResponses", {
+          comments: { ...comment, overall: "Synthetic comment" },
+          createdAt: 1,
+          jobCardId,
+          payloadHash: `payload ${respondentName}`,
+          photoCount: 2,
+          requestId,
+          respondentEmail: login.email,
+          respondentName,
+          responseTokenHash: `app:phone of ${respondentName}`,
+          sentByAuthUserId,
+          source: sentByAuthUserId ? "app" : undefined,
+          travellerId: sentByAuthUserId ? travellerId : undefined,
+        });
+        for (const fileName of ["one.jpg", "two.jpg"]) {
+          await ctx.db.insert("travelerFeedbackPhotos", {
+            category: "hotel",
+            createdAt: 1,
+            fileName,
+            fileSize: 1,
+            jobCardId,
+            mimeType: "image/jpeg",
+            requestId,
+            responseId,
+            storageId: await ctx.storage.store(new Blob(["synthetic-photo"])),
+            thumbnailStorageId: await ctx.storage.store(new Blob(["synthetic-thumbnail"])),
+          });
+        }
+      };
+      await respond("Mine", login.canonical);
+      await respond("Theirs", other.canonical);
+      // The same email typed into a public link is not account ownership (ADR 0019).
+      await respond("Link");
+    });
+
+    await asLogin(t, login).mutation(api.accountDeletion.deleteMyAccount, {
+      confirmation: "DELETE",
+    });
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+
+    const state = await t.run(async (ctx) => ({
+      files: (await ctx.db.system.query("_storage").collect()).length,
+      photos: (await ctx.db.query("travelerFeedbackPhotos").collect()).length,
+      receipt: await ctx.db.query("accountDeletionReceipts").first(),
+      responses: await ctx.db.query("travelerFeedbackResponses").collect(),
+    }));
+    expect(state).toMatchObject({ files: 8, photos: 4 });
+    expect(state.receipt?.erased.feedbackPhotos).toBe(2);
+    const [mine, ...others] = state.responses;
+    expect(others.map((row) => row.respondentName)).toEqual(["Theirs", "Link"]);
+    expect(others).toMatchObject([
+      { photoCount: 2, sentByAuthUserId: other.canonical, travellerId },
+      { photoCount: 2 },
+    ]);
+    // Exactly what stays: a field added to the table later has to be decided on here.
+    const { _creationTime, _id, comments, jobCardId, requestId, ...rest } = mine;
+    expect(comments.overall).toBe("Synthetic comment");
+    expect({ jobCardId, requestId }).toEqual({
+      jobCardId: others[0].jobCardId,
+      requestId: others[0].requestId,
+    });
+    expect(rest).toEqual({
+      createdAt: 1,
+      payloadHash: "removed",
+      photoCount: 0,
+      respondentEmail: "",
+      respondentName: "",
+      responseTokenHash: `removed:${_id}`,
+      source: "app",
+    });
+
+    // It still goes at the feedback's own three years.
+    await t.mutation(internal.crm.retention.feedback.purgeExpired, {});
+    expect(await t.run((ctx) => ctx.db.query("travelerFeedbackResponses").collect())).toEqual([]);
+  });
+
+  test("erasing the same account twice changes the feedback once", async () => {
+    vi.useFakeTimers();
+    const t = createHarness();
+    const login = await createLogin(t, { email: "twice@account-deletion.test", name: "A" });
+    const { travellerId } = await seedCustomerData(t, login);
+    const erase = () =>
+      t.run((ctx) =>
+        eraseCustomerAccount(ctx, {
+          betterAuthUserIds: [login.authUserId],
+          entitlements: "delete",
+          identityIds: [login.canonical],
+          loginEmails: [login.email],
+          now: Date.now(),
+          tombstone: "retention:deleted-account",
+        })
+      );
+    await t.run(async (ctx) => {
+      const jobCardId = (await ctx.db.get("travellers", travellerId))?.jobCardId;
+      if (!jobCardId) {
+        throw new Error("No Job Card");
+      }
+      const requestId = await ctx.db.insert("travelerFeedbackRequests", {
+        createdAt: 1,
+        createdBy: "customer-app",
+        expiresAt: 1,
+        jobCardId,
+        publicTripLabel: "Citius app",
+        responseCount: 0,
+        source: "app",
+        tokenHash: `app:${jobCardId}`,
+      });
+      const responseId = await ctx.db.insert("travelerFeedbackResponses", {
+        comments: {
+          food: "",
+          hotel: "",
+          improvements: "",
+          itinerary: "",
+          overall: "Synthetic comment",
+          whatWentWell: "",
+        },
+        createdAt: 1,
+        jobCardId,
+        payloadHash: "payload",
+        photoCount: 1,
+        requestId,
+        respondentEmail: login.email,
+        respondentName: "Mine",
+        responseTokenHash: "app:phone",
+        sentByAuthUserId: login.canonical,
+        source: "app",
+        travellerId,
+      });
+      await ctx.db.insert("travelerFeedbackPhotos", {
+        category: "hotel",
+        createdAt: 1,
+        fileName: "one.jpg",
+        fileSize: 1,
+        jobCardId,
+        mimeType: "image/jpeg",
+        requestId,
+        responseId,
+        storageId: await ctx.storage.store(new Blob(["synthetic-photo"])),
+        thumbnailStorageId: await ctx.storage.store(new Blob(["synthetic-thumbnail"])),
+      });
+    });
+    const responses = () => t.run((ctx) => ctx.db.query("travelerFeedbackResponses").collect());
+
+    expect(await erase()).toMatchObject({ feedbackPhotos: 1 });
+    const once = await responses();
+    expect(once).toMatchObject([{ photoCount: 0, respondentName: "", source: "app" }]);
+    expect(await erase()).toMatchObject({ feedbackPhotos: 0 });
+    expect(await responses()).toEqual(once);
+    await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+  });
+
   test("a retry after deletion returns the same receipt and changes nothing", async () => {
     const t = createHarness();
     const login = await createLogin(t, { email: "retry@account-deletion.test", name: "R" });
@@ -677,6 +852,11 @@ describe("self-service account deletion", () => {
       vi.fn((_url: string, init: { body: string }) => {
         const body = JSON.parse(init.body);
         sent.push({ subject: body.subject, to: body.to });
+        for (const part of [body.html, body.text]) {
+          expect(part.replace(/\s+/g, " ")).toContain(
+            "Your trip feedback comments stay, without your name."
+          );
+        }
         return Promise.resolve(new Response("{}", { status: 200 }));
       })
     );

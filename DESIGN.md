@@ -6,10 +6,10 @@ not a token catalog and does not authorize a redesign.
 
 | Surface | Owning authority | Source boundary | Verification |
 | --- | --- | --- | --- |
-| Citius Holidays public site | [Brand architecture](docs/BRAND_ARCHITECTURE.md), [public visual identity](docs/PUBLIC_VISUAL_IDENTITY.md), [design-taste baseline](docs/PUBLIC_DESIGN_TASTE_REVIEW.md), and [visual-world board](docs/BRAND_VISUAL_WORLD_BOARD.md) | `src/app/(public)/`, `.public-site`, and `src/app/globals.css` | `src/app/publicVisualIdentity.contract.test.ts` plus desktop, 390px, reduced-motion, dark-preference, 20px-root, and overflow review |
+| Citius Holidays public site | [Brand architecture](docs/BRAND_ARCHITECTURE.md), [public visual identity](docs/PUBLIC_VISUAL_IDENTITY.md), [design-taste baseline](docs/PUBLIC_DESIGN_TASTE_REVIEW.md), and [visual-world board](docs/BRAND_VISUAL_WORLD_BOARD.md) | `src/app/(public)/`, `.public-site`, and `src/app/globals.css` | `src/components/home/home.contract.test.ts` and `src/app/eyebrowContract.test.ts` plus desktop, 390px, reduced-motion, dark-preference, 20px-root, and overflow review |
 | Sacred Bharat | [Sacred Bharat identity kit](docs/SACRED_BHARAT_IDENTITY_KIT.md), [brand architecture](docs/BRAND_ARCHITECTURE.md), and [Sacred Bharat context](docs/sacred-bharat/CONTEXT.md) | `src/app/(public)/sacred-bharat/`, `src/components/sacredBharat/`, and public tokens | Focused Sacred Bharat tests plus responsive, keyboard, reduced-motion, cultural-content, and asset-provenance review |
 | Customer Travel Account | [Customer Travel Account context](CONTEXT.md) and the current rendered Account baseline | `src/app/(authenticated)/account/` and `src/components/account/` | Account mounted tests and authenticated desktop/mobile browser comparison against the current baseline |
-| Citius Connect Staff Workspace | [Portal workflows](docs/PORTAL_CRM_WORKFLOWS.md), [roles and access](docs/PORTAL_ROLES_AND_ACCESS.md), [role dashboard](docs/ROLE_DASHBOARD.md), and [transition policy](docs/TRANSITION_POLICY.md) | `.portal-shell`, `src/components/portal/`, `src/lib/portal/`, and `src/components/motion-ui/` adapters | Focused mounted/contract tests, React Doctor, role-aware authenticated browser checks, and the Staff Workspace performance gate |
+| Citius Connect Staff Workspace | [Shell and navigation](docs/STAFF_WORKSPACE_DESIGN.md), [lists, record drawer, forms and workflows](docs/PORTAL_CRM_WORKFLOWS.md), [roles and access](docs/PORTAL_ROLES_AND_ACCESS.md), [role dashboard](docs/ROLE_DASHBOARD.md), and [transition policy](docs/TRANSITION_POLICY.md) | `.portal-shell`, `src/components/portal/`, `src/lib/portal/`, and `src/components/motion-ui/` adapters | Focused mounted/contract tests, React Doctor, role-aware authenticated browser checks, and the Staff Workspace performance gate |
 | Authentication | [Auth/domain cutover](docs/AUTH_DOMAIN_CUTOVER.md), [brand architecture](docs/BRAND_ARCHITECTURE.md), and the owning destination's identity | `src/app/(auth)/` and `src/components/auth/` | Auth contract tests plus guest, staff, recovery, and responsive browser checks |
 
 ## Shared foundations do not merge products
@@ -23,6 +23,16 @@ Sacred Bharat language outside the CRM.
 Historical screenshots and dated reviews are evidence for their named revision,
 not proof of the current UI. Capture fresh visual evidence whenever a change can
 alter layout, hierarchy, motion, or responsive behavior.
+
+## Staff Workspace status, loading and phone rules
+
+- A status is amber only when a person has to act now. Work that is moving along is blue. Grey is a
+  status that asks for nothing: not started, not needed or finished. `src/lib/portal/statusTones.ts`
+  says which status is which.
+- A loading panel keeps the shape of the page it stands for (head, figures, table or cards), so
+  nothing moves when the page arrives.
+- On a phone the search takes a toolbar row of its own under the title, and **Filters** and **Columns**
+  the row below it. Hotels and Flights do the same, so their loading panels hold both rows.
 
 ## Authentication visual contract
 

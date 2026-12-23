@@ -7,6 +7,7 @@ import {
   leaveBalancesForDisplay,
   leaveDurationText,
   leaveProgressText,
+  leaveStage,
   missingBalancesText,
   namesAwayOn,
   rowsWaitingForApproval,
@@ -119,6 +120,29 @@ describe("leaveProgressText", () => {
       )
     ).toBe("Rejected by HR");
     expect(leaveProgressText(leaveRow({ status: "Approved" }))).toBe("");
+  });
+});
+
+describe("leaveStage", () => {
+  const headApproved = { headReviewStatus: "Approved" };
+  test.each([
+    [{ headApproverName: "Harish Wadhwani" }, "Waits for Harish W."],
+    [{ headApproverName: "Not assigned" }, "Waits for head approval"],
+    [
+      {
+        ...headApproved,
+        finalAuthorityName: "Vikramaditya Sengupta",
+        finalReviewStatus: "Pending",
+      },
+      "Head approved, waits for Vikramaditya S.",
+    ],
+    [{ ...headApproved, finalReviewStatus: "Pending" }, "Head approved, waits for final authority"],
+    [{ ...headApproved, finalReviewStatus: "Approved" }, "Head approved, waits for HR"],
+    [{ headReviewStatus: "Rejected", status: "Rejected" }, "Rejected by head"],
+    [{ status: "Approved" }, ""],
+  ])("%o reads %p, beside the whole sentence", (fields, short) => {
+    const row = leaveRow(fields);
+    expect(leaveStage(row)).toEqual({ full: leaveProgressText(row), short });
   });
 });
 

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { JSDOM } from "jsdom";
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
+import { until } from "@/components/portal/portalTestWaits";
 import { JourneyPlanResponse } from "@/components/sacredBharat/JourneyPlannerPanel";
 import { ChatbotAnnouncement, ChatbotMessageList } from "./ChatbotMessages";
 import { useChatbotConversation } from "./useChatbotConversation";
@@ -282,9 +283,7 @@ describe("Mounted AI clients", () => {
     await act(() => {
       root.render(React.createElement(JourneyPlanResponse, { message }));
     });
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
+    await until(() => container.textContent.includes("Recommended journey"));
     expect(container.querySelector("script")).toBeNull();
     expect(container.textContent).toContain("Recommended journey");
     await act(async () => root.unmount());

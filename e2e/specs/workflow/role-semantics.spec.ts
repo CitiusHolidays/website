@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { openPortalAs } from "../../helpers/auth";
 import { uniqueE2eLabel } from "../../helpers/chainState";
 import { expectConfirmDialog, holdToConfirmDelete } from "../../helpers/confirm";
@@ -10,8 +10,25 @@ import {
   modalSpinbutton,
   saveEntityModal,
 } from "../../helpers/modal";
+import { openRowMenu } from "../../helpers/records";
 import { selectOptionByMatchingLabel } from "../../helpers/select";
 import { E2E_SKIP_REASON, hasE2eCredentials } from "../../helpers/skip";
+
+/** The head's button drops "(Head)" when the approver has no department head role. */
+const HEAD_APPROVE_NAME = /^Approve(?: \(Head\))? for E2E HR$/;
+
+/** Any stage's approve button. Each one is named after the stage and the person asking. */
+function approveButtons(row: Locator) {
+  return row.getByRole("button", { name: /^Approve\b/ });
+}
+
+/** A request waiting for this person. It opens on the first five, and is not in the table below. */
+function waitingRequest(page: Page, reason: string) {
+  return page
+    .getByRole("region", { name: /^Waiting for approval/ })
+    .getByRole("listitem")
+    .filter({ hasText: reason });
+}
 
 test.describe("@workflow Exact role semantics", () => {
   test.skip(!hasE2eCredentials(), E2E_SKIP_REASON);
@@ -19,12 +36,27 @@ test.describe("@workflow Exact role semantics", () => {
   test("[queries-contracting-deny-sales-decision] Contracting user does not see Sales Decision", async ({
     browser,
   }) => {
+    const queryCode = "Q-E2E-INCOMPLETE-HANDOFF";
+    // The same query offers Sales the decision, so its absence for Contracting means something.
+    const { context: salesContext, page: salesPage } = await openPortalAs(browser, "sales");
+    await salesPage.goto("/portal/queries");
+    const salesRow = salesPage.locator("tbody tr").filter({ hasText: queryCode });
+    await expect(salesRow.getByRole("button", { name: "Sales Decision" })).toBeVisible({
+      timeout: 15_000,
+    });
+    await salesContext.close();
+
     const { context, page } = await openPortalAs(browser, "contracting");
     await page.goto("/portal/queries");
     await expect(
       page.getByRole("heading", { exact: true, level: 2, name: "All Sales Queries" })
     ).toBeVisible();
+    const row = page.locator("tbody tr").filter({ hasText: queryCode });
+    await expect(row).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole("button", { name: "Sales Decision" })).toHaveCount(0);
+    const menu = await openRowMenu(row, queryCode);
+    await expect(menu.getByRole("menuitem", { exact: true, name: "Files" })).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: "Sales Decision" })).toHaveCount(0);
     await context.close();
   });
 
@@ -51,33 +83,43 @@ test.describe("@workflow Exact role semantics", () => {
     await saveEntityModal(hrCreatePage);
     const hrPendingRow = hrCreatePage.locator("tr").filter({ hasText: reason });
     await expect(hrPendingRow).toBeVisible({ timeout: 15_000 });
-    await expect(hrPendingRow.getByRole("button", { exact: true, name: "Approve" })).toHaveCount(0);
+    await expect(approveButtons(hrPendingRow)).toHaveCount(0);
+    const hrPendingMenu = await openRowMenu(hrPendingRow, "leave for E2E HR");
+    await expect(
+      hrPendingMenu.getByRole("menuitem", { exact: true, name: "Delete leave for E2E HR" })
+    ).toBeVisible();
+    await expect(hrPendingMenu.getByRole("menuitem", { name: /^Approve\b/ })).toHaveCount(0);
     await hrCreateContext.close();
 
     const { context: headContext, page: headPage } = await openPortalAs(browser, "leave-head");
     await headPage.goto("/portal/employees-on-leave");
+    const headWaiting = waitingRequest(headPage, reason);
+    await expect(headWaiting).toBeVisible({ timeout: 15_000 });
+    await expect(approveButtons(headWaiting)).toHaveCount(1);
+    await headWaiting.getByRole("button", { name: HEAD_APPROVE_NAME }).click();
+    // Decided, it leaves the queue for the table.
     const headRow = headPage.locator("tr").filter({ hasText: reason });
-    await expect(headRow).toBeVisible({ timeout: 15_000 });
-    await headRow.getByRole("button", { exact: true, name: "Approve" }).click();
-    await expect(headRow.getByText(/^Head approved · waiting for/)).toBeVisible();
-    await expect(headRow.getByRole("button", { exact: true, name: "Approve" })).toHaveCount(0);
+    await expect(headRow.getByText(/^Head approved, waits for/)).toBeVisible();
+    await expect(headWaiting).toHaveCount(0);
+    await expect(approveButtons(headRow)).toHaveCount(0);
     await headContext.close();
 
     const { context: hrFinalContext, page: hrFinalPage } = await openPortalAs(browser, "hr");
     await hrFinalPage.goto("/portal/employees-on-leave");
     const hrFinalRow = hrFinalPage.locator("tr").filter({ hasText: reason });
-    await expect(hrFinalRow.getByRole("button", { exact: true, name: "Approve (HR)" })).toBeVisible(
-      {
-        timeout: 15_000,
-      }
-    );
-    await hrFinalRow.getByRole("button", { exact: true, name: "Approve (HR)" }).click();
-    await expect(hrFinalRow.getByRole("button", { exact: true, name: "Approve (HR)" })).toHaveCount(
-      0
-    );
-    await expect(hrFinalRow.getByRole("status", { name: /leave granted/i })).toBeVisible();
-    await hrFinalRow.getByRole("button", { name: /More actions for leave for E2E HR/i }).click();
-    await hrFinalPage.getByRole("menuitem", { name: /Delete leave for E2E HR/i }).click();
+    const hrApprove = waitingRequest(hrFinalPage, reason).getByRole("button", {
+      exact: true,
+      name: "Approve (HR) for E2E HR",
+    });
+    await expect(hrApprove).toBeVisible({ timeout: 15_000 });
+    await hrApprove.click();
+    // The badge first: while the decision saves, the button has no approve name either.
+    await expect(hrFinalRow.getByRole("img", { name: /leave granted/i })).toBeVisible();
+    await expect(approveButtons(hrFinalRow)).toHaveCount(0);
+    const hrFinalMenu = await openRowMenu(hrFinalRow, "leave for E2E HR");
+    await hrFinalMenu
+      .getByRole("menuitem", { exact: true, name: "Delete leave for E2E HR" })
+      .click();
     await expectConfirmDialog(hrFinalPage);
     await holdToConfirmDelete(hrFinalPage);
     await expect(hrFinalRow).toHaveCount(0);
@@ -85,6 +127,15 @@ test.describe("@workflow Exact role semantics", () => {
   });
 
   test("[cement-role-scope] Cement roles cannot enumerate non-Cement work", async ({ browser }) => {
+    // The non-Cement query exists and this row matches it, so its absence below means something.
+    const { context: adminContext, page: adminPage } = await openPortalAs(browser, "admin");
+    await adminPage.goto("/portal/queries");
+    await adminPage.getByRole("searchbox").first().fill("E2E Non Cement Hidden");
+    await expect(
+      adminPage.locator("tbody tr").filter({ hasText: "E2E Non Cement Hidden" })
+    ).toBeVisible({ timeout: 15_000 });
+    await adminContext.close();
+
     for (const role of ["sales-cement", "contracting-cement"] as const) {
       const { context, page } = await openPortalAs(browser, role);
       await page.goto("/portal/queries");

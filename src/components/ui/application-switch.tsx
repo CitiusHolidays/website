@@ -29,7 +29,7 @@ export function Switch({
       className={cn(
         surface === "account"
           ? "account-focus relative inline-block"
-          : "relative inline-flex h-6 w-11 items-center rounded-full bg-brand-border p-1 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-citius-blue/20 data-[disabled]:cursor-not-allowed data-[checked]:bg-citius-blue data-[disabled]:opacity-60",
+          : "relative inline-flex h-6 w-11 items-center rounded-full bg-portal-control p-1 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-citius-blue/20 data-[disabled]:cursor-not-allowed data-[checked]:bg-citius-blue data-[disabled]:opacity-60",
         className
       )}
       data-slot="switch"

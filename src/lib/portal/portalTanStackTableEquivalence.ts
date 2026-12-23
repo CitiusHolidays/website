@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   type ColumnDef,
   columnVisibilityFeature,
@@ -15,9 +15,10 @@ import {
   useTable,
 } from "@/components/ui/foundation/table";
 import { isRuntimeBoolean, isRuntimeNumber, isRuntimeString } from "../runtimeValues";
-import { shouldResetLoadedPage } from "./paginatedRows";
+import { type LoadedRowOrder, pageAfterRowsChange } from "./paginatedRows";
 import type { PortalGridColumn, PortalSortDirection, PortalSortValue } from "./portalDataGrid";
 import { preparePortalColumns } from "./portalDataGrid";
+import type { PortalPaginationControl } from "./portalRouteManifest";
 
 interface PortalTanStackRow {
   id: unknown;
@@ -96,16 +97,48 @@ export function createPortalTanStackColumns<Row extends PortalTanStackRow>(
   });
 }
 
+/** Where a table's next rows come from when the server holds more than are loaded. */
+export interface PortalTableMoreRows {
+  canLoadMore?: boolean;
+  isLoadingMore?: boolean;
+  onLoadMore?: () => void;
+}
+
+/** A list's own paging as the table's props. */
+export function moreRowsFrom(pagination: PortalPaginationControl | undefined): PortalTableMoreRows {
+  return pagination
+    ? {
+        canLoadMore: pagination.canLoadMore,
+        isLoadingMore: pagination.isLoadingMore,
+        onLoadMore: pagination.loadMore,
+      }
+    : {};
+}
+
+/** What the table's one paging button does now. A sorted list, or a part-full page, only loads. */
+export type PortalTableForwardAction = "end" | "load" | "loading" | "next";
+
 export interface PortalTanStackEquivalenceModel<Row extends PortalTanStackRow> {
   allPageRowsSelected: boolean;
   clearSelection: () => void;
   currentPage: number;
   deleteSelected: (onBulkDelete: (ids: string[]) => boolean | Promise<boolean>) => Promise<boolean>;
+  /** Moves to the next page, loading more rows first where the last page has been reached. */
+  forward: () => void;
+  forwardAction: PortalTableForwardAction;
+  /** Someone asked for more rows and the answer held none for this list. */
+  lastLoadAddedNone: boolean;
+  /** The server holds rows past the loaded ones, or is sending them now. */
+  moreToCome: boolean;
+  /** The rows on this page, counted from 1 in the whole loaded list. */
+  pageRange: { from: number; to: number };
   pageRows: Row[];
   selectedIds: string[];
   setPage: (page: number) => void;
   somePageRowsSelected: boolean;
   sort: { columnId: string; direction: PortalSortDirection } | null;
+  /** Every loaded row's id in the order the sort puts them. */
+  sortedRowIds: () => string[];
   toggleColumn: (columnId: string) => void;
   togglePageSelection: () => void;
   toggleRow: (rowId: string) => void;
@@ -116,12 +149,41 @@ export interface PortalTanStackEquivalenceModel<Row extends PortalTanStackRow> {
 
 interface UsePortalTanStackTableEquivalenceInput<Row extends PortalTanStackRow> {
   columns: readonly PortalGridColumn<Row>[];
+  /** Hands column visibility to the caller. Without it the table keeps its own, starting with all shown. */
+  columnVisibility?: {
+    onChange: (columnId: string, visible: boolean) => void;
+    value: Record<string, boolean>;
+  };
+  moreRows?: PortalTableMoreRows;
   rows: readonly Row[];
   selectable?: boolean;
 }
 
+function forwardActionFor({
+  moreRows,
+  onLastPage,
+  opensNextPage,
+}: {
+  moreRows: PortalTableMoreRows | undefined;
+  onLastPage: boolean;
+  opensNextPage: boolean;
+}): PortalTableForwardAction {
+  if (!onLastPage) {
+    return "next";
+  }
+  if (moreRows?.isLoadingMore) {
+    return "loading";
+  }
+  if (!moreRows?.canLoadMore) {
+    return "end";
+  }
+  return opensNextPage ? "next" : "load";
+}
+
 export function usePortalTanStackTableEquivalence<Row extends PortalTanStackRow>({
   columns,
+  columnVisibility,
+  moreRows,
   rows,
   selectable = false,
 }: UsePortalTanStackTableEquivalenceInput<Row>): PortalTanStackEquivalenceModel<Row> {
@@ -139,23 +201,39 @@ export function usePortalTanStackTableEquivalence<Row extends PortalTanStackRow>
     getRowId: (row) => String(row.id),
     initialState: { pagination: { pageIndex: 0, pageSize: PORTAL_PAGE_SIZE } },
     sortDescFirst: false,
+    state: columnVisibility ? { columnVisibility: columnVisibility.value } : undefined,
   });
   const getLatestTable = useEffectEvent(() => table);
-  const previousRowIdsRef = useRef<string[] | null>(null);
+  const previousOrderRef = useRef<LoadedRowOrder | null>(null);
+  const advanceRef = useRef(false);
+  const [askedAt, setAskedAt] = useState<string | null>(null);
   const rowIds = rows.map((row) => String(row.id));
   const rowIdentity = rowIds.join("\0");
+  const shownIdentity = table
+    .getSortedRowModel()
+    .rows.map((row) => row.id)
+    .join("\0");
 
   useEffect(() => {
     const currentTable = getLatestTable();
-    const previousRowIds = previousRowIdsRef.current;
+    const previous = previousOrderRef.current;
     const currentRowIds = rowIdentity ? rowIdentity.split("\0") : [];
-    if (shouldResetLoadedPage(previousRowIds, currentRowIds)) {
-      currentTable.firstPage();
-    } else {
-      const lastPageIndex = Math.max(0, currentTable.getPageCount() - 1);
-      if (currentTable.atoms.pagination.get().pageIndex > lastPageIndex) {
-        currentTable.setPageIndex(lastPageIndex);
-      }
+    const next = { loaded: currentRowIds, shown: shownIdentity ? shownIdentity.split("\0") : [] };
+    previousOrderRef.current = next;
+    if (previous?.loaded.join("\0") === rowIdentity) {
+      return;
+    }
+    const { pageIndex } = currentTable.atoms.pagination.get();
+    const nextPageIndex = pageAfterRowsChange({
+      advance: advanceRef.current,
+      next,
+      pageIndex,
+      pageSize: PORTAL_PAGE_SIZE,
+      previous,
+    });
+    advanceRef.current = false;
+    if (nextPageIndex !== pageIndex) {
+      currentTable.setPageIndex(nextPageIndex);
     }
     const currentSelection = currentTable.atoms.rowSelection.get();
     const visibleRowIds = new Set(currentRowIds);
@@ -167,16 +245,34 @@ export function usePortalTanStackTableEquivalence<Row extends PortalTanStackRow>
     if (Object.keys(nextSelection).length !== Object.keys(currentSelection).length) {
       currentTable.setRowSelection(nextSelection);
     }
-    previousRowIdsRef.current = currentRowIds;
-  }, [rowIdentity]);
+  }, [rowIdentity, shownIdentity]);
+
+  const isLoadingMore = moreRows?.isLoadingMore === true;
+  useEffect(() => {
+    // The load is over; rows that arrive on their own later must not turn the page.
+    if (!isLoadingMore) {
+      advanceRef.current = false;
+    }
+  }, [isLoadingMore]);
 
   const [sorting] = table.state.sorting;
   const totalPages = Math.max(1, table.getPageCount());
+  const currentPage = Math.min(table.state.pagination.pageIndex + 1, totalPages);
+  const opensNextPage = !sorting && rows.length > 0 && rows.length % PORTAL_PAGE_SIZE === 0;
+  const forwardAction = forwardActionFor({
+    moreRows,
+    onLastPage: currentPage >= totalPages,
+    opensNextPage,
+  });
+  const setPage = (page: number) => {
+    advanceRef.current = false;
+    table.setPageIndex(Math.min(Math.max(Math.trunc(page), 1), totalPages) - 1);
+  };
 
   return {
     allPageRowsSelected: table.getIsAllPageRowsSelected(),
     clearSelection: () => table.resetRowSelection(true),
-    currentPage: Math.min(table.state.pagination.pageIndex + 1, totalPages),
+    currentPage,
     deleteSelected: async (onBulkDelete) => {
       const selectedIds = table.getSelectedRowIds();
       if (selectedIds.length === 0) {
@@ -188,14 +284,28 @@ export function usePortalTanStackTableEquivalence<Row extends PortalTanStackRow>
       }
       return deleted;
     },
+    forward: () => {
+      if (currentPage < totalPages) {
+        setPage(currentPage + 1);
+      } else if (forwardAction === "load" || forwardAction === "next") {
+        advanceRef.current = opensNextPage;
+        setAskedAt(rowIdentity);
+        moreRows?.onLoadMore?.();
+      }
+    },
+    forwardAction,
+    lastLoadAddedNone: askedAt === rowIdentity && !isLoadingMore,
+    moreToCome: isLoadingMore || moreRows?.canLoadMore === true,
+    pageRange: {
+      from: Math.min((currentPage - 1) * PORTAL_PAGE_SIZE + 1, rows.length),
+      to: Math.min(currentPage * PORTAL_PAGE_SIZE, rows.length),
+    },
     pageRows: table.getPaginatedRowModel().rows.map((row) => row.original),
     selectedIds: table.getSelectedRowIds(),
-    setPage: (page) => {
-      const nextPage = Math.min(Math.max(Math.trunc(page), 1), totalPages);
-      table.setPageIndex(nextPage - 1);
-    },
+    setPage,
     somePageRowsSelected: table.getIsSomePageRowsSelected(),
     sort: sorting ? { columnId: sorting.id, direction: sorting.desc ? "desc" : "asc" } : null,
+    sortedRowIds: () => table.getSortedRowModel().rows.map((row) => row.id),
     toggleColumn: (columnId) => {
       const column = table.getColumn(columnId);
       if (!column?.getCanHide()) {
@@ -204,11 +314,16 @@ export function usePortalTanStackTableEquivalence<Row extends PortalTanStackRow>
       if (column.getIsSorted()) {
         column.clearSorting();
       }
-      column.toggleVisibility();
+      if (columnVisibility) {
+        columnVisibility.onChange(columnId, !column.getIsVisible());
+      } else {
+        column.toggleVisibility();
+      }
     },
     togglePageSelection: () => table.toggleAllPageRowsSelected(),
     toggleRow: (rowId) => table.getRow(rowId, true).toggleSelected(),
     toggleSort: (columnId) => {
+      advanceRef.current = false;
       table.firstPage();
       table.getColumn(columnId)?.toggleSorting(undefined, false);
     },

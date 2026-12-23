@@ -4,6 +4,7 @@ import { api } from "@convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { formatDisplayDate, formatDisplayDateTime } from "@/lib/formatDate";
 import { useTrackedPaginatedQuery, useTrackedQuery } from "@/lib/portal/trackedConvexSubscriptions";
+import { JobCardSection } from "./JobCardSection";
 
 type HeadcountDays = NonNullable<FunctionReturnType<typeof api.crm.fieldSync.listLatestHeadcounts>>;
 type HeadcountStop = HeadcountDays[number]["latest"][number];
@@ -30,33 +31,35 @@ function HeadcountStopRow({ stop }: { stop: HeadcountStop }) {
     .join(" · ");
   return (
     <li className="py-2">
-      <p className="font-sans text-brand-dark text-sm">
+      <p className="text-brand-dark text-sm">
         <span className="font-semibold">{stop.label}</span>
         <span className="text-brand-muted"> · {context}</span>
       </p>
-      <p className="font-sans text-brand-dark text-sm tabular-nums">
+      <p className="text-brand-dark text-sm tabular-nums">
         {stop.presentCount} of {stop.expectedCount} present
       </p>
-      <p className="font-sans text-brand-muted text-xs">{missingSummary(stop)}</p>
+      <p className="text-[length:var(--portal-meta-size)] text-brand-muted">
+        {missingSummary(stop)}
+      </p>
     </li>
   );
 }
 
 function HeadcountDaysList({ days }: { days: HeadcountDays }) {
   if (days.length === 0) {
-    return <p className="mt-2 font-sans text-brand-muted text-sm">No headcounts synced yet.</p>;
+    return <p className="mt-2 text-brand-muted text-sm">No headcounts synced yet.</p>;
   }
   return (
     <div className="mt-2 space-y-3">
       {days.map((entry) => (
         <div key={entry.day}>
-          <h4 className="font-sans font-semibold text-brand-dark text-sm">
+          <h5 className="font-medium text-brand-dark text-sm">
             {formatDisplayDate(entry.day)}
             <span className="font-normal text-brand-muted">
               {" "}
               · {entry.stopCount} {entry.stopCount === 1 ? "stop" : "stops"}
             </span>
-          </h4>
+          </h5>
           <ul className="divide-y divide-brand-border">
             {entry.latest.map((stop) => (
               <HeadcountStopRow key={stop.id} stop={stop} />
@@ -76,18 +79,18 @@ function AnnouncementsList({ jobCardId }: { jobCardId: string }) {
   );
   const showMore = () => loadMore(ANNOUNCEMENTS_PER_PAGE);
   if (status === "LoadingFirstPage") {
-    return <div className="mt-2 h-12 animate-pulse rounded bg-brand-light" />;
+    return <div className="mt-2 h-12 rounded bg-brand-light motion-safe:animate-pulse" />;
   }
   if (results.length === 0) {
-    return <p className="mt-2 font-sans text-brand-muted text-sm">No announcements synced yet.</p>;
+    return <p className="mt-2 text-brand-muted text-sm">No announcements synced yet.</p>;
   }
   return (
     <>
       <ul className="mt-2 divide-y divide-brand-border">
         {results.map((row) => (
           <li className="py-2" key={row.id}>
-            <p className="whitespace-pre-wrap font-sans text-brand-dark text-sm">{row.body}</p>
-            <p className="mt-1 font-sans text-brand-muted text-xs tabular-nums">
+            <p className="whitespace-pre-wrap text-brand-dark text-sm">{row.body}</p>
+            <p className="mt-1 text-[length:var(--portal-meta-size)] text-brand-muted tabular-nums">
               {formatDisplayDateTime(row.sharedAt)} · {row.authorName} ·{" "}
               {row.batchLabel || "Whole group"} · Seen by {row.seenCount} of {row.recipientCount}
             </p>
@@ -113,26 +116,21 @@ export function JobCardFieldUpdates({ jobCardId }: { jobCardId: string }) {
     return null;
   }
   return (
-    <section
-      aria-labelledby="job-card-field-updates"
-      className="rounded-lg border border-brand-border bg-white p-4"
+    <JobCardSection
+      help="Headcounts and announcements tour managers sent from the tour manager app."
+      id="field-updates"
+      title="Field updates"
     >
-      <h2 className="font-heading text-base text-brand-dark" id="job-card-field-updates">
-        Field updates
-      </h2>
-      <p className="mt-1 text-brand-muted text-sm">
-        Headcounts and announcements tour managers sent from the tour manager app.
-      </p>
-      <div className="mt-3 grid gap-4 lg:grid-cols-2">
+      <div className="grid @2xl:grid-cols-2 gap-x-10 gap-y-6">
         <div>
-          <h3 className="font-heading text-brand-dark text-sm">Latest headcounts</h3>
+          <h4 className="font-medium text-brand-dark text-sm">Latest headcounts</h4>
           <HeadcountDaysList days={headcounts} />
         </div>
         <div>
-          <h3 className="font-heading text-brand-dark text-sm">Announcements</h3>
+          <h4 className="font-medium text-brand-dark text-sm">Announcements</h4>
           <AnnouncementsList jobCardId={jobCardId} />
         </div>
       </div>
-    </section>
+    </JobCardSection>
   );
 }

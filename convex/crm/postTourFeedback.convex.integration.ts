@@ -3,6 +3,7 @@ import sharp from "sharp";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
+import { emptyPostTourReport } from "../lib/postTourReportContent";
 import schema from "../schema";
 import { modules } from "../test.setup";
 import { handlePhotoUpload } from "./postTourFeedbackHttp";
@@ -278,6 +279,125 @@ describe("post-tour staff feedback", () => {
       .actor("tour-manager")
       .query(api.crm.postTourFeedback.listJobs, { paginationOpts });
     expect(jobs.page[0]).toMatchObject({ canCompose: true, jobCardId: fixture.jobCardId });
+  });
+
+  /** Job Cards newer than the seeded one, oldest first, all closed to HR until feedback is shared. */
+  const addNewerJobs = (t: ReturnType<typeof harness>, count: number) =>
+    t.run((ctx) =>
+      Promise.all(
+        Array.from({ length: count }, (_, index) =>
+          ctx.db.insert("jobCards", {
+            clientName: "Upcoming group",
+            confirmedPax: 2,
+            createdAt: NOW + 1 + index,
+            createdBy: "another-owner",
+            jobCode: `JC-NEW-${index}`,
+            status: "Open",
+            updatedAt: NOW,
+          })
+        )
+      )
+    );
+
+  test("fills HR's first page from past the Job Cards HR may not see", async () => {
+    const t = harness();
+    const fixture = await seed(t);
+    await createFeedback(fixture);
+    const newer = await addNewerJobs(t, 45);
+    await t.run((ctx) =>
+      Promise.all(
+        [newer[2], newer[1]].map((jobCardId) =>
+          ctx.db.insert("postTourFeedback", {
+            authorAuthUserId: "tour-manager",
+            authorName: "Synthetic Tour Manager",
+            authorStaffId: fixture.staffIds["tour-manager"],
+            category: "food",
+            comment: "Shared",
+            createdAt: NOW,
+            jobCardId,
+            updatedAt: NOW,
+            vendorName: "",
+            vendorRating: null,
+          })
+        )
+      )
+    );
+    const asHr = fixture.actor("hr");
+    const codesOf = (result: { page: { jobCode: string }[] }) =>
+      result.page.map((job) => job.jobCode);
+    const first = await asHr.query(api.crm.postTourFeedback.listJobs, {
+      paginationOpts: { cursor: null, numItems: 2 },
+    });
+    expect(codesOf(first)).toEqual(["JC-NEW-2", "JC-NEW-1"]);
+    expect(first.isDone).toBe(false);
+    const second = await asHr.query(api.crm.postTourFeedback.listJobs, {
+      paginationOpts: { cursor: first.continueCursor, numItems: 2 },
+    });
+    expect(codesOf(second)).toEqual(["JC-TEST-26"]);
+    expect(second.isDone).toBe(true);
+    // A page with room to spare holds them all and knows that the list ends.
+    const all = await asHr.query(api.crm.postTourFeedback.listJobs, { paginationOpts });
+    expect(codesOf(all)).toEqual(["JC-NEW-2", "JC-NEW-1", "JC-TEST-26"]);
+    expect(all.isDone).toBe(true);
+    // Whoever sees every Job Card gets just the number asked for.
+    const asDirector = fixture.actor("director");
+    const everyJob = await asDirector.query(api.crm.postTourFeedback.listJobs, { paginationOpts });
+    expect(everyJob.page).toHaveLength(10);
+    const nextJobs = await asDirector.query(api.crm.postTourFeedback.listJobs, {
+      paginationOpts: { cursor: everyJob.continueCursor, numItems: 10 },
+    });
+    expect(nextJobs.page).toHaveLength(10);
+  });
+
+  test("stops looking for HR's Job Cards after 400 and leaves the rest to the next page", async () => {
+    const t = harness();
+    const fixture = await seed(t);
+    await createFeedback(fixture);
+    await addNewerJobs(t, 410);
+    const asHr = fixture.actor("hr");
+    const first = await asHr.query(api.crm.postTourFeedback.listJobs, { paginationOpts });
+    expect(first).toMatchObject({ isDone: false, page: [] });
+    const second = await asHr.query(api.crm.postTourFeedback.listJobs, {
+      paginationOpts: { cursor: first.continueCursor, numItems: 10 },
+    });
+    expect(second.page.map((job) => job.jobCode)).toEqual(["JC-TEST-26"]);
+  });
+
+  test("tells a report's status only to those who may open the report", async () => {
+    const t = harness();
+    const fixture = await seed(t);
+    await createFeedback(fixture);
+    const statusFor = async (person: string) => {
+      const { page } = await fixture
+        .actor(person)
+        .query(api.crm.postTourFeedback.listJobs, { paginationOpts });
+      expect(page).toHaveLength(1);
+      return page[0].reportStatus;
+    };
+    expect(await statusFor("tour-manager")).toBeUndefined();
+    const { id, revision } = await fixture
+      .actor("tour-manager")
+      .mutation(api.crm.postTourReports.saveDraft, {
+        content: emptyPostTourReport({
+          client: "Synthetic group",
+          destination: "Jaipur",
+          endDate: "2026-10-04",
+          guests: 20,
+          programme: "",
+          startDate: "2026-10-01",
+          tourManager: "Synthetic Tour Manager",
+        }),
+        expectedRevision: 0,
+        jobCardId: fixture.jobCardId,
+      });
+    expect(revision).toBe(1);
+    expect(await statusFor("tour-manager")).toBe("draft");
+    expect(await statusFor("hr")).toBeUndefined();
+    expect(await statusFor("director")).toBeUndefined();
+    await t.run((ctx) => ctx.db.patch("postTourReports", id, { status: "submitted" }));
+    expect(await statusFor("hr")).toBe("submitted");
+    await t.run((ctx) => ctx.db.patch("postTourReports", id, { status: "archived" }));
+    expect(await statusFor("hr")).toBeUndefined();
   });
 
   test("treats invalid route Job Card references as an empty staff view", async () => {

@@ -1,8 +1,9 @@
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
-import type { MutationCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { propertiesWhen } from "../lib/runtimeValues";
 import { loadSourceDocument, syncProjection } from "./metricProjection";
+import { isClearingStoredTotals } from "./metricRebuildState";
 import type { MetricSourceType } from "./metricTypes";
 
 export type MetricContextKind = "jobContext" | "queryContext";
@@ -21,6 +22,17 @@ const QUERY_CONTEXT_STAGES = ["jobCards", "proposals"] as const;
 type JobMetricDependencyStage = (typeof JOB_CONTEXT_STAGES)[number];
 type QueryMetricDependencyStage = (typeof QUERY_CONTEXT_STAGES)[number];
 type MetricDependencyStage = JobMetricDependencyStage | QueryMetricDependencyStage;
+
+/** True while any source of this type waits for its metric counts to be refreshed. */
+export async function hasPendingMetricSource(ctx: QueryCtx, sourceType: MetricSourceType) {
+  const pending = await ctx.db
+    .query("crmMetricDirty")
+    .withIndex("by_key", (q) =>
+      q.gte("key", `source:${sourceType}:`).lt("key", `source:${sourceType};`)
+    )
+    .first();
+  return pending !== null;
+}
 
 async function enqueueMetricDirty(
   ctx: MutationCtx,
@@ -244,6 +256,10 @@ async function processMetricDependencyDirty(ctx: MutationCtx, dirty: Doc<"crmMet
 }
 
 export async function processDirtyUnitHandler(ctx: MutationCtx) {
+  if (await isClearingStoredTotals(ctx)) {
+    // The queue is kept. The last clearing step starts this worker again.
+    return { changed: 0, processed: 0, scheduled: false };
+  }
   let changed = 0;
   let processed = 0;
   while (processed < DIRTY_SOURCE_BATCH_SIZE) {

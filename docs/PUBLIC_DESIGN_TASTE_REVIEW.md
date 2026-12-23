@@ -6,11 +6,10 @@ the current account/CRM work.
 This is a practical pre-flight for high-demand public surfaces. It is not a request to repaint the
 whole site or to copy an inspiration gallery. The reviewed source scope is:
 
-- `src/components/pages/HomeHeroClient.js` and `HomeMainClient.js`;
+- the Home page, now in `src/components/home/`;
 - `src/app/(public)/pilgrimage/` and `src/components/pilgrimage/` hero/media surfaces;
 - `src/app/(public)/sacred-bharat/` and its shared public layout;
-- the bounded tokens and representative-surface contract in
-  `src/app/publicVisualIdentity.contract.test.ts`.
+- the public color tokens in `src/app/globals.css`.
 
 Authenticated account and Citius Connect have separate visual contracts. Commercial-files is also
 outside this review.
@@ -25,7 +24,7 @@ outside this review.
 | Inter + Lucide default pairing | **Intentional exception** | Existing public surfaces use the approved shared sans and Lucide icons for compact, familiar controls. A future brand pass may replace individual icon treatments only with a tested equivalent; do not mass-replace icons in this slice. |
 | Glass and pill patterns | **Bounded exception** | Hero status/badge and compact controls use translucency/pills for legibility and status. Avoid adding glass cards; replace the hero badge in the future visual pass if it competes with the destination. |
 | Media edges and shadows | **Pass** | Gallery cards and the home editorial image use `.public-media-edge`, backed by one radius/shadow token pair. Full-bleed heroes intentionally remain edge-to-edge. |
-| Colour semantics and contrast | **Pass** | Public OKLCH roles and WCAG AA pairs are covered by `publicVisualIdentity.contract.test.ts`; migration scope is explicitly bounded. |
+| Colour semantics and contrast | **Pass** | Public OKLCH roles and WCAG AA pairs are recorded in [the visual identity](PUBLIC_VISUAL_IDENTITY.md); migration scope is explicitly bounded. |
 | Mobile and reduced motion | **Evidence required per release** | Run the documented 390px, 20px-root, dark-preference, reduced-motion, and overflow checks for each public visual change. |
 
 ## Design rules for the next public pass

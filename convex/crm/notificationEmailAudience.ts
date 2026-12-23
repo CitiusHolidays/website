@@ -218,7 +218,7 @@ async function recipientPurposeStillApplies(
   if (purpose.kind === "event") {
     return true;
   }
-  if (purpose.kind === "customer_booking") {
+  if (purpose.kind === "customer_booking" || purpose.kind === "customer_trip_invite") {
     return false;
   }
   if (purpose.kind === "work") {

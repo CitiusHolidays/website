@@ -9,6 +9,7 @@ import {
   notificationEmailRecipientPurposeValidator,
 } from "../lib/notificationEmailValidators";
 import { rateLimiterComponent } from "../lib/rateLimiterComponent";
+import { tripInviteEmailFailure } from "../lib/tripInviteDelivery";
 import {
   operationalControlKeyValidator,
   resolveOperationalControls,
@@ -63,9 +64,14 @@ function terminal(job: Job) {
   return !["pending", "sending"].includes(job.status);
 }
 
+/** Still "sending" when another turn begins: that attempt had its message and never reported back. */
+function withLostAttempt(job: Job): Job {
+  return job.status === "sending" && job.message ? { ...job, mayHaveArrived: true } : job;
+}
+
 async function recordJobStatus(
   ctx: MutationCtx,
-  job: Pick<Job, "attempts" | "eventId" | "idempotencyKey">,
+  job: Pick<Job, "attempts" | "eventId" | "idempotencyKey" | "mayHaveArrived">,
   status: DeliveryStatus,
   failureCode?: string
 ) {
@@ -75,6 +81,7 @@ async function recordJobStatus(
     eventId: job.eventId,
     failureCode,
     idempotencyKey: job.idempotencyKey,
+    mayHaveArrived: job.mayHaveArrived,
     recipientHash,
     status,
   });
@@ -89,6 +96,7 @@ async function stopJob(
   await ctx.db.patch("notificationEmailOutbox", job._id, {
     failureCode: reason,
     leaseExpiresAt: undefined,
+    mayHaveArrived: job.mayHaveArrived,
     message: undefined,
     recipient: undefined,
     status,
@@ -157,7 +165,7 @@ export async function enqueueNotificationEmailOutbox(
   const recipients = Array.from(new Set(envelope.recipients.map(normalizeEmail).filter(Boolean)));
   // A customer recipient is never resolved to a staff identity, even when the
   // address matches one: staff access rules must not decide customer mail.
-  const staff = isCustomerBookingPurpose(envelope.recipientPurpose)
+  const staff = isCustomerPurpose(envelope.recipientPurpose)
     ? []
     : await ctx.db.query("staffUsers").collect();
   return await Promise.all(
@@ -223,6 +231,18 @@ export const enqueueLegacyNotificationEmail = internalMutation({
   returns: v.array(v.id("notificationEmailOutbox")),
 });
 
+function isTripInvitePurpose(purpose: NotificationEmailEnvelope["recipientPurpose"]) {
+  return purpose?.kind === "customer_trip_invite";
+}
+
+function isCustomerPurpose(purpose: NotificationEmailEnvelope["recipientPurpose"]) {
+  return isCustomerBookingPurpose(purpose) || isTripInvitePurpose(purpose);
+}
+
+export function isTripInviteJob(job: Pick<Job, "recipientPurposes">) {
+  return Boolean(job.recipientPurposes?.some(isTripInvitePurpose));
+}
+
 function isCustomerBookingPurpose(purpose: NotificationEmailEnvelope["recipientPurpose"]) {
   return purpose?.kind === "customer_booking";
 }
@@ -241,6 +261,9 @@ async function customerBookingEligibilityFailure(ctx: MutationCtx, job: Job) {
 async function recipientEligibilityFailure(ctx: MutationCtx, job: Job): Promise<string | null> {
   if (isCustomerBookingJob(job)) {
     return await customerBookingEligibilityFailure(ctx, job);
+  }
+  if (isTripInviteJob(job)) {
+    return await tripInviteEmailFailure(ctx, job);
   }
   const mailboxCopy =
     job.entityType === "inboundQueryIntent" &&
@@ -264,10 +287,11 @@ async function recipientEligibilityFailure(ctx: MutationCtx, job: Job): Promise<
 export const claimNotificationEmail = internalMutation({
   args: { jobId: v.id("notificationEmailOutbox") },
   handler: async (ctx, { jobId }) => {
-    const job = await ctx.db.get("notificationEmailOutbox", jobId);
-    if (!job || terminal(job)) {
+    const stored = await ctx.db.get("notificationEmailOutbox", jobId);
+    if (!stored || terminal(stored)) {
       return null;
     }
+    const job = withLostAttempt(stored);
     const now = Date.now();
     if (job.leaseExpiresAt && job.leaseExpiresAt > now) {
       return null;
@@ -301,17 +325,26 @@ export const claimNotificationEmail = internalMutation({
       await stopJob(ctx, job, "skipped", recipientFailure);
       return null;
     }
-    const slot = await pacing.limit(ctx, "crmNotificationEmail");
-    if (!slot.ok) {
-      const delayMs = Math.max(1, Math.ceil(slot.retryAfter));
-      await ctx.db.patch("notificationEmailOutbox", jobId, { nextAttemptAt: now + delayMs });
-      await ctx.scheduler.runAfter(delayMs, dispatchRef, { jobId });
-      return null;
+    if (!job.slotReserved) {
+      // Each email takes its own later turn. Asking again instead would wake every waiting email at the
+      // same moment, for one turn, and hundreds of them would block each other.
+      const slot = await pacing.limit(ctx, "crmNotificationEmail", { reserve: true });
+      if (slot.retryAfter) {
+        const delayMs = Math.max(1, Math.ceil(slot.retryAfter));
+        await ctx.db.patch("notificationEmailOutbox", jobId, {
+          nextAttemptAt: now + delayMs,
+          slotReserved: slot.ok,
+        });
+        await ctx.scheduler.runAfter(delayMs, dispatchRef, { jobId });
+        return null;
+      }
     }
     const patch = {
       attempts: job.attempts + 1,
       firstAttemptAt: job.firstAttemptAt ?? now,
       leaseExpiresAt: now + NOTIFICATION_LEASE_MS,
+      mayHaveArrived: job.mayHaveArrived,
+      slotReserved: undefined,
       status: "sending" as const,
       updatedAt: now,
     };
@@ -338,7 +371,7 @@ export const recoverNotificationEmail = internalMutation({
     }
     const now = Date.now();
     if (now >= (job.firstAttemptAt ?? job.createdAt) + NOTIFICATION_IDEMPOTENCY_WINDOW_MS) {
-      await stopJob(ctx, job, "uncertain", "idempotency_window_expired");
+      await stopJob(ctx, withLostAttempt(job), "uncertain", "idempotency_window_expired");
       return null;
     }
     const due = Math.max(job.nextAttemptAt, job.leaseExpiresAt ?? 0);
@@ -401,14 +434,15 @@ export const completeNotificationEmail = internalMutation({
     status: v.union(v.literal("accepted"), v.literal("failed"), v.literal("skipped")),
   },
   handler: async (ctx, args) => {
-    const job = await ctx.db.get("notificationEmailOutbox", args.jobId);
+    const stored = await ctx.db.get("notificationEmailOutbox", args.jobId);
     if (
-      !(job && Number.isInteger(args.attempt)) ||
+      !(stored && Number.isInteger(args.attempt)) ||
       args.attempt < 1 ||
-      args.attempt > job.attempts
+      args.attempt > stored.attempts
     ) {
       return null;
     }
+    const job = args.ambiguous ? { ...stored, mayHaveArrived: true } : stored;
     // A real receipt for this fixed event-recipient key remains evidence even
     // after recovery claimed a newer attempt. Stale failures never undo it.
     if (args.status === "accepted") {
@@ -423,6 +457,7 @@ export const completeNotificationEmail = internalMutation({
       await ctx.db.patch("notificationEmailOutbox", job._id, {
         failureCode: args.failureCode,
         leaseExpiresAt: undefined,
+        mayHaveArrived: job.mayHaveArrived,
         nextAttemptAt: Date.now() + delayMs,
         status: "pending",
         updatedAt: Date.now(),

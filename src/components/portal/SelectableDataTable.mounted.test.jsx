@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { drawBothRowLayouts } from "@/components/portal/rowLayoutTestDom";
 import { SelectableDataTable } from "@/components/portal/SelectableDataTable";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
@@ -65,6 +66,7 @@ describe("SelectableDataTable horizontal scroll", () => {
     await act(async () =>
       root.render(<SelectableDataTable columns={columns} empty="No queries" rows={rows} />)
     );
+    await drawBothRowLayouts();
 
     const queryHeader = [...container.querySelectorAll("th button")].find((button) =>
       button.textContent.includes("Query")
@@ -185,7 +187,7 @@ describe("SelectableDataTable horizontal scroll", () => {
       );
     });
 
-    const scrollContainer = container.querySelector(".overflow-x-auto");
+    const scrollContainer = container.querySelector('[aria-label="Scrollable records table"]');
     Object.defineProperty(scrollContainer, "clientWidth", { configurable: true, value: 400 });
     Object.defineProperty(scrollContainer, "scrollWidth", { configurable: true, value: 1200 });
     Object.defineProperty(scrollContainer, "scrollLeft", {
@@ -200,9 +202,62 @@ describe("SelectableDataTable horizontal scroll", () => {
 
     expect(container.querySelector('[aria-label="Scroll table right"]')).not.toBeNull();
     const controls = container.querySelector('[data-slot="table-controls"]');
-    expect(controls.querySelector("summary").textContent).toContain("Columns");
+    expect(controls.querySelector("button").textContent).toContain("Columns");
     expect(controls.querySelector('[aria-label="Scroll table left"]')).not.toBeNull();
     expect(container.querySelectorAll('[data-slot="table-controls"]')).toHaveLength(1);
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  test("A wide table draws its column names again for the pinned row, out of the keyboard's way", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(() => {
+      root.render(
+        <SelectableDataTable
+          columns={[
+            { id: "query", kind: "identity", label: "Query", render: (row) => row.queryCode },
+            {
+              id: "client",
+              label: "Client",
+              render: (row) => row.client,
+              sortValue: (row) => row.client,
+            },
+          ]}
+          empty="No rows"
+          rows={[
+            { client: "Zulu", id: "1", queryCode: "Q-0001" },
+            { client: "Alpha", id: "2", queryCode: "Q-0002" },
+          ]}
+        />
+      );
+    });
+    const pinned = () => container.querySelector('[data-slot="pinned-column-names"]');
+    expect(pinned()).toBeNull();
+
+    const box = container.querySelector('[aria-label="Scrollable records table"]');
+    Object.defineProperty(box, "clientWidth", { configurable: true, value: 400 });
+    Object.defineProperty(box, "scrollWidth", { configurable: true, value: 1200 });
+    await act(() => {
+      box.dispatchEvent(new window.Event("scroll"));
+    });
+
+    expect(pinned().getAttribute("aria-hidden")).toBe("true");
+    expect([...pinned().querySelectorAll("th")].map((name) => name.textContent)).toEqual([
+      "Query",
+      "Client",
+    ]);
+    const sort = pinned().querySelector("button");
+    expect(sort.tabIndex).toBe(-1);
+    await act(() => {
+      sort.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    });
+    expect([...box.querySelectorAll("tbody tr")].map((row) => row.cells[0].textContent)).toEqual([
+      "Q-0002",
+      "Q-0001",
+    ]);
 
     await act(async () => root.unmount());
     container.remove();

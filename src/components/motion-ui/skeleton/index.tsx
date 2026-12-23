@@ -1,8 +1,9 @@
-"use client";
+import type { CSSProperties } from "react";
 
-import { m } from "motion/react";
-import type { CSSProperties, ReactNode } from "react";
-import { useMotionUITheme, useMotionUITransition } from "@/components/motion-ui/ui-theme";
+/*
+ * No "use client" here: a page draws its grey body on the server, and marking this file would make each
+ * such page download it at first open.
+ */
 
 function cx(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(" ");
@@ -17,30 +18,13 @@ export interface SkeletonProps {
   style?: CSSProperties;
 }
 
+/** The one way a block waits: a slow pulse, and still for staff who asked for less motion. */
 export function Skeleton({ className, style }: SkeletonProps) {
-  const ambient = useMotionUITransition("ambient");
-  const { motionMode } = useMotionUITheme();
-  const shimmering = motionMode === "full";
-
   return (
     <div
-      className={cx("relative overflow-hidden rounded-md bg-brand-light", className)}
+      className={cx("rounded-md bg-brand-light motion-safe:animate-pulse", className)}
       style={style}
-    >
-      {shimmering ? (
-        <m.div
-          animate={{ transform: "translateX(100%)" }}
-          aria-hidden
-          className="pointer-events-none absolute inset-y-0 -left-full w-full bg-linear-to-r from-transparent via-white/70 to-transparent"
-          initial={{ transform: "translateX(-100%)" }}
-          transition={{
-            duration: ambient.duration * 2.5,
-            ease: "linear",
-            repeat: Number.POSITIVE_INFINITY,
-          }}
-        />
-      ) : null}
-    </div>
+    />
   );
 }
 
@@ -49,6 +33,11 @@ export interface SkeletonTableProps {
   rowCount?: number;
 }
 
+/** The row draws its cells: a page's data holds this table several times, so a cell must be next to nothing. */
+const TABLE_ROW =
+  "grid items-center gap-6 border-brand-border border-b px-3 *:rounded-md *:bg-brand-light";
+
+/** Draws the record table's own sizes: a 40px header and 48px rows. One pulse serves every cell. */
 export function SkeletonTable({ columnCount = 4, rowCount = 4 }: SkeletonTableProps) {
   const columnKeys = placeholderKeys("column", columnCount);
   const rowKeys = placeholderKeys("row", rowCount);
@@ -56,27 +45,27 @@ export function SkeletonTable({ columnCount = 4, rowCount = 4 }: SkeletonTablePr
     <div
       aria-busy="true"
       aria-label="Loading records"
-      className="overflow-hidden rounded-2xl border border-brand-border bg-white"
+      className="overflow-hidden rounded-xl border border-brand-border bg-white motion-safe:animate-pulse"
       role="progressbar"
     >
-      <div className="grid gap-6 border-brand-border border-b bg-brand-light/80 px-4 py-3">
-        <div
-          className="grid gap-6"
-          style={{ gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))` }}
-        >
-          {columnKeys.map((columnKey) => (
-            <Skeleton className="h-3" key={`header-${columnKey}`} />
-          ))}
-        </div>
+      <div
+        className={`h-10 *:h-3 *:w-3/5 ${TABLE_ROW}`}
+        data-skeleton-row
+        style={{ gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))` }}
+      >
+        {columnKeys.map((columnKey) => (
+          <div key={columnKey} />
+        ))}
       </div>
       {rowKeys.map((rowKey) => (
         <div
-          className="grid gap-6 border-brand-border border-b px-4 py-4 last:border-b-0"
+          className={`h-12 *:h-4 last:border-b-0 ${TABLE_ROW}`}
+          data-skeleton-row
           key={rowKey}
           style={{ gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))` }}
         >
           {columnKeys.map((columnKey) => (
-            <Skeleton className="h-4" key={`${rowKey}-${columnKey}`} />
+            <div key={columnKey} />
           ))}
         </div>
       ))}
@@ -99,26 +88,5 @@ export function SkeletonMobileCards({ count = 3 }: { count?: number }) {
         </div>
       ))}
     </div>
-  );
-}
-
-export interface SkeletonRevealProps {
-  children: ReactNode;
-  loaded: boolean;
-  skeleton: ReactNode;
-}
-
-export function SkeletonReveal({ children, loaded, skeleton }: SkeletonRevealProps) {
-  if (!loaded) {
-    return <>{skeleton}</>;
-  }
-  return (
-    <m.div
-      animate={{ opacity: 1 }}
-      initial={{ opacity: 0 }}
-      transition={{ duration: 0.2, ease: "linear" }}
-    >
-      {children}
-    </m.div>
   );
 }

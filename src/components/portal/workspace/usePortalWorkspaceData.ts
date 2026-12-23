@@ -2,12 +2,13 @@ import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { useEffect, useRef, useState } from "react";
 import type { PortalAccessSnapshot } from "@/components/portal/PortalAccessContext";
+import type { QueryListArgs } from "@/components/portal/pipeline/useColumnPages";
 import { PORTAL_PERMISSIONS } from "@/lib/portal/constants";
 import {
   type CursorPaginationStatus,
   shouldContinueCursorPage,
 } from "@/lib/portal/cursorPagination";
-import { propertiesWhen } from "../../../lib/runtimeValues";
+import { hasOwnKey, propertiesWhen } from "../../../lib/runtimeValues";
 
 interface FocusedJobCardArgs {
   jobCardId?: string;
@@ -16,6 +17,7 @@ interface FocusedJobCardArgs {
 
 import { fiscalYearForDate } from "@/lib/portal/leavePolicy";
 import {
+  isPortalMeasurementEnabled,
   measurePortalNavigationWorkload,
   PORTAL_PERFORMANCE_TARGETS,
   type PortalPerformanceSubscription,
@@ -25,8 +27,13 @@ import {
 import { getDeepLinkQueryId, NOTIFICATION_INBOX_PAGE_SIZE } from "@/lib/portal/notificationTargets";
 import { mergeFocusedRow } from "@/lib/portal/paginatedRows";
 import { endOfDateOnly, parseDateOnly } from "@/lib/portal/periodFilter";
-import { canUseTeamPicker, canViewPassportScansInWorkspace } from "@/lib/portal/permissions";
 import {
+  canHeadAssignQueryTeams,
+  canUseTeamPicker,
+  canViewPassportScansInWorkspace,
+} from "@/lib/portal/permissions";
+import {
+  getDialogDataDependencies,
   getPortalDataDependencies,
   type PortalDataDependency,
 } from "@/lib/portal/portalDataDependencies";
@@ -40,7 +47,8 @@ import {
   useActiveLocalReferenceDate,
   useActiveOperationReferenceNow,
 } from "./usePortalReferenceClock";
-import type { ListFiltersState, PortalWorkspaceForm } from "./workspaceStateTypes";
+import { useRowsDuringSearch, viewerScope } from "./useRowsDuringSearch";
+import type { DateRangeState, ListFiltersState, PortalWorkspaceForm } from "./workspaceStateTypes";
 
 const P = PORTAL_PERMISSIONS;
 const TICKET_FILTER_STATUSES = [
@@ -65,7 +73,11 @@ function allowedFilterValue<const Options extends readonly string[]>(
 
 interface UsePortalWorkspaceDataInput {
   access: PortalAccessSnapshot | null | undefined;
+  /** Sales Queries shows its travel calendar instead of its list. */
+  calendarOpen?: boolean;
   canFetch: boolean | undefined;
+  /** As picked. `dateRangeArg` is what the server is asked, which leaves out an unusable period. */
+  dateRange: DateRangeState;
   dateRangeArg: { from?: string; to?: string } | undefined;
   deepLinkId: null | string;
   deepLinkOpen: null | string;
@@ -112,6 +124,7 @@ const VISA_STATUSES = [
   "Re-applied",
 ] as const;
 const LEAVE_STATUSES = ["Rejected", "Pending", "Approved"] as const;
+const TOUR_MANAGER_STATUSES = ["Available", "Assigned", "Inactive"] as const;
 
 function matchingOption<const Options extends readonly string[]>(
   value: string | undefined,
@@ -163,6 +176,8 @@ function usePaginationControl(
   };
 
   return {
+    awaitingRows:
+      status === "LoadingFirstPage" || (status === "LoadingMore" && results.length === 0),
     canLoadMore: status === "CanLoadMore",
     isLoadingMore: status === "LoadingMore",
     loadedCount: results.length,
@@ -193,10 +208,35 @@ function loadedResults<Row>(page: { results: Row[]; status: CursorPaginationStat
 /** Rows of a permission-gated list, with any focused (deep-linked) row pinned first. */
 function gatedFocusedRows<Row extends { id: string }, FocusedRow extends { id: string }>(
   shouldLoad: boolean,
-  page: { results: Row[]; status: CursorPaginationStatus },
+  rows: Row[] | undefined,
   focused: FocusedRow | null | undefined
 ) {
-  return shouldLoad ? mergeFocusedRow(loadedResults(page), focused) : undefined;
+  return shouldLoad ? mergeFocusedRow(rows, focused) : undefined;
+}
+
+/**
+ * Whose rows these are and in which view. Rows are never kept across a change here; the search and
+ * the filters are not part of it, so the last rows stay until the ones asked for arrive.
+ */
+function searchedRowsScope(context: WorkspaceQueryContext, searched: boolean, permitted: boolean) {
+  if (!(searched && permitted) || context.searchPreparing) {
+    return null;
+  }
+  return JSON.stringify({
+    ...viewerScope(context.access),
+    referenceDate: context.referenceDate,
+    view: context.view,
+  });
+}
+
+/** What a list was asked for. Rows kept from an earlier request are read with that request. */
+function rowsRequestOf({
+  dateRange,
+  jobCardFilter,
+  listFilters,
+  search,
+}: UsePortalWorkspaceDataInput) {
+  return { dateRange, jobCardFilter, listFilters, search };
 }
 
 function parseOptionalBoolean(value: string | undefined) {
@@ -215,6 +255,7 @@ interface DateBounds {
 
 interface WorkspaceRuntimeState {
   dateBounds: DateBounds;
+  dialogNeedsTeam: boolean;
   isJobCardSearchView: boolean;
   isProposalSearchView: boolean;
   isQueryListView: boolean;
@@ -224,6 +265,7 @@ interface WorkspaceRuntimeState {
   needs: (dependency: PortalDataDependency) => boolean;
   normalizedSearch: string;
   operationReferenceNow: number;
+  pageNeedsTeam: boolean;
   passengerExportModalActive: boolean;
   passengerImportModalActive: boolean;
   portalSubscriptionSummary: ReturnType<typeof usePortalSubscriptionSummary>;
@@ -319,15 +361,17 @@ function searchPreparationState({
       isTravellerSearchView &&
       searchReadiness?.tables.travellers !== true
   );
+  const searchBlocked =
+    querySearchPreparing ||
+    jobCardSearchPreparing ||
+    proposalSearchPreparing ||
+    travellerSearchPreparing;
   return {
     jobCardSearchPreparing,
     proposalSearchPreparing,
     querySearchPreparing,
-    searchPreparing:
-      querySearchPreparing ||
-      jobCardSearchPreparing ||
-      proposalSearchPreparing ||
-      travellerSearchPreparing,
+    // Lists wait for the answer, but staff are told only once the answer is "not ready".
+    searchPreparing: searchBlocked && searchReadiness !== undefined,
     travellerSearchPreparing,
   };
 }
@@ -374,12 +418,17 @@ function useWorkspaceRuntimeState(input: UsePortalWorkspaceDataInput): Workspace
   });
   return {
     dateBounds: buildDateBounds(input.dateRangeArg),
+    dialogNeedsTeam: getDialogDataDependencies(input).includes("team"),
     ...views,
     ...preparation,
     navigationReferenceNow,
     needs,
     normalizedSearch,
     operationReferenceNow,
+    pageNeedsTeam:
+      getPortalDataDependencies({ view: input.view }).has("team") &&
+      // Contracting shows its team only to those who assign it.
+      (input.view !== "contracting" || canHeadAssignQueryTeams(input.access ?? {})),
     passengerExportModalActive,
     passengerImportModalActive,
     portalSubscriptionSummary,
@@ -425,18 +474,51 @@ function shouldLoadQueries(context: WorkspaceQueryContext) {
   );
 }
 
+/** The filters both the list and the calendar send. */
+function queryListFilters(context: WorkspaceQueryContext) {
+  return {
+    ...context.dateBounds,
+    contractingStatus: context.listFilters.contractingStatus || undefined,
+    historyScope: queryHistoryScopeForView(context.view, context.listFilters),
+    leadStage: context.listFilters.leadStage || undefined,
+    needsJobCard: context.view === "accounts-job-cards" || undefined,
+    queryType: context.listFilters.queryType || undefined,
+    salesStatus: context.listFilters.salesStatus || undefined,
+    search: context.normalizedSearch || undefined,
+  };
+}
+
 function queryListArguments(context: WorkspaceQueryContext) {
-  return context.isQueryListView
-    ? {
-        ...context.dateBounds,
-        contractingStatus: context.listFilters.contractingStatus || undefined,
-        historyScope: queryHistoryScopeForView(context.view, context.listFilters),
-        leadStage: context.listFilters.leadStage || undefined,
-        queryType: context.listFilters.queryType || undefined,
-        salesStatus: context.listFilters.salesStatus || undefined,
-        search: context.normalizedSearch || undefined,
-      }
-    : {};
+  return context.isQueryListView ? queryListFilters(context) : {};
+}
+
+/**
+ * The calendar and the pipeline board load their own Queries. They need no list page, unless a
+ * dialog that picks from the listed queries is open.
+ */
+function isQueryListPaused(context: WorkspaceQueryContext) {
+  return Boolean(
+    (context.calendarOpen || context.view === "pipeline") &&
+      [context.modal, context.deepLinkOpen].every((dialog) => !dialog || dialog === "query")
+  );
+}
+
+/** The list's own filters for the calendar; null while neither may be asked for yet. */
+function queryCalendarFilters(context: WorkspaceQueryContext, shouldLoad: boolean) {
+  if (!(context.calendarOpen && shouldLoad) || context.querySearchPreparing) {
+    return null;
+  }
+  // SAFETY: these are the values the list page sends; the server refuses any other.
+  return queryListFilters(context) as (typeof api.crm.queries.travelCalendarUndated)["_args"];
+}
+
+/** The list's own filters for the board's columns; null while they may not be asked for yet. */
+function queryPipelineFilters(context: WorkspaceQueryContext, shouldLoad: boolean) {
+  if (!(context.view === "pipeline" && shouldLoad) || context.querySearchPreparing) {
+    return null;
+  }
+  // SAFETY: these are the values the list page sends; the server refuses any other.
+  return queryListFilters(context) as QueryListArgs;
 }
 
 function queryDeepLinkDetailFor(
@@ -450,26 +532,40 @@ function queryDeepLinkDetailFor(
 function useQueryWorkspaceData(context: WorkspaceQueryContext) {
   const shouldLoad = shouldLoadQueries(context);
   const listArgs = queryListArguments(context);
-  const page = usePaginatedQuery(
-    api.crm.queries.listPage,
-    shouldLoad && !context.querySearchPreparing ? listArgs : "skip",
-    { initialNumItems: PAGE_SIZE }
-  );
+  const listPaused = isQueryListPaused(context);
+  const listActive = shouldLoad && !context.querySearchPreparing && !listPaused;
+  const page = usePaginatedQuery(api.crm.queries.listPage, listActive ? listArgs : "skip", {
+    initialNumItems: PAGE_SIZE,
+  });
   const pagination = usePaginationControl(page, JSON.stringify(listArgs));
   const focusedId = resolveFocusedQueryId(context);
   const focused = useQuery(
     api.crm.queries.getDetail,
     shouldLoad && focusedId ? { queryId: focusedId } : "skip"
   );
-  const rows = gatedFocusedRows(shouldLoad, page, focused);
+  const searchedRows = useRowsDuringSearch({
+    request: rowsRequestOf(context),
+    rows: loadedResults(page),
+    scope: searchedRowsScope(context, context.isQueryListView && !listPaused, shouldLoad),
+  });
+  const rows = gatedFocusedRows(shouldLoad, searchedRows.rows, focused);
   const queryDeepLinkDetail = queryDeepLinkDetailFor(focusedId, shouldLoad, focused);
-  return { focused, focusedId, page, pagination, queryDeepLinkDetail, rows, shouldLoad };
+  return {
+    calendarFilters: queryCalendarFilters(context, shouldLoad),
+    focused,
+    focusedId,
+    listActive,
+    page,
+    pagination,
+    pipelineFilters: queryPipelineFilters(context, shouldLoad),
+    queryDeepLinkDetail,
+    rows,
+    searchedRows,
+    shouldLoad,
+  };
 }
 
 function resolveFocusedProposalId(context: WorkspaceQueryContext) {
-  if (context.deepLinkOpen === "proposal") {
-    return context.deepLinkId;
-  }
   if (context.modal === "proposal" && context.form.focusedDetailType === "proposal") {
     return String(context.form.entityId || "");
   }
@@ -571,8 +667,13 @@ function useProposalWorkspaceData(
     api.crm.proposals.getDetail,
     shouldLoad && jobCardProposalId ? { proposalId: jobCardProposalId } : "skip"
   );
+  const searchedRows = useRowsDuringSearch({
+    request: rowsRequestOf(context),
+    rows: loadedResults(page),
+    scope: searchedRowsScope(context, context.isProposalSearchView, shouldLoad),
+  });
   const rows = shouldLoad
-    ? mergeFocusedRow(mergeFocusedRow(loadedResults(page), hydratedFocused), jobCardProposal)
+    ? mergeFocusedRow(mergeFocusedRow(searchedRows.rows, hydratedFocused), jobCardProposal)
     : undefined;
   return {
     focusedId,
@@ -584,6 +685,7 @@ function useProposalWorkspaceData(
     page,
     pagination,
     rows,
+    searchedRows,
     shouldLoad,
   };
 }
@@ -655,7 +757,12 @@ function useJobCardWorkspaceData(context: WorkspaceQueryContext) {
     api.crm.jobCards.getDetail,
     shouldLoad && hasFocusedJobCardTarget(context, focusedId) ? focusedArgs : "skip"
   );
-  const rows = gatedFocusedRows(shouldLoad, page, focused);
+  const searchedRows = useRowsDuringSearch({
+    request: rowsRequestOf(context),
+    rows: loadedResults(page),
+    scope: searchedRowsScope(context, context.isJobCardSearchView, shouldLoad),
+  });
+  const rows = gatedFocusedRows(shouldLoad, searchedRows.rows, focused);
   return {
     deletionOperations,
     focused,
@@ -663,6 +770,7 @@ function useJobCardWorkspaceData(context: WorkspaceQueryContext) {
     page,
     pagination,
     rows,
+    searchedRows,
     shouldLoad,
     shouldLoadDeletionOperations,
   };
@@ -751,12 +859,22 @@ function useTravellerWorkspaceData(
     api.crm.travellers.getListRow,
     focusedTravellerArguments(context, shouldLoad)
   );
-  const rows = gatedFocusedRows(shouldLoad, page, focused);
+  const searchedRows = useRowsDuringSearch({
+    request: rowsRequestOf(context),
+    rows: loadedResults(page),
+    // Hotels keeps its travellers together with its other lists.
+    scope: searchedRowsScope(
+      context,
+      context.isTravellerSearchView && context.view !== "hotels",
+      shouldLoad
+    ),
+  });
+  const rows = gatedFocusedRows(shouldLoad, searchedRows.rows, focused);
   const roomCountSummary = useQuery(
     api.crm.travellers.getRoomCountSummary,
     roomCountSummaryArguments(context, shouldLoad, jobCardData)
   );
-  return { focused, page, pagination, roomCountSummary, rows, shouldLoad };
+  return { focused, page, pagination, roomCountSummary, rows, searchedRows, shouldLoad };
 }
 
 function useVisaWorkspaceData(context: WorkspaceQueryContext) {
@@ -808,13 +926,6 @@ function ticketingArguments<Arguments>(
   return dependencyArguments(context, dependency, P.VIEW_TICKETING, args);
 }
 
-function focusedTicketArguments(context: WorkspaceQueryContext) {
-  if (!(context.canFetch && context.deepLinkOpen === "ticket" && context.deepLinkId)) {
-    return "skip" as const;
-  }
-  return { ticketId: context.deepLinkId };
-}
-
 function useTicketWorkspaceData(context: WorkspaceQueryContext) {
   const dashboard = useQuery(
     api.crm.ticketing.dashboard,
@@ -858,10 +969,6 @@ function useTicketWorkspaceData(context: WorkspaceQueryContext) {
       view: context.view,
     })
   );
-  const focusedTicket = useQuery(
-    api.crm.ticketing.getTicketListRow,
-    focusedTicketArguments(context)
-  );
   const seatPage = usePaginatedQuery(
     api.crm.ticketing.listSeatAllocations,
     ticketingArguments(context, "seats", {
@@ -883,7 +990,6 @@ function useTicketWorkspaceData(context: WorkspaceQueryContext) {
   );
   return {
     dashboard,
-    focusedTicket,
     pnrPage,
     pnrPagination,
     pnrs: pnrPage.status === "LoadingFirstPage" ? undefined : pnrPage.results,
@@ -892,10 +998,7 @@ function useTicketWorkspaceData(context: WorkspaceQueryContext) {
     seats: seatPage.status === "LoadingFirstPage" ? undefined : seatPage.results,
     ticketPage,
     ticketPagination,
-    tickets: mergeFocusedRow(
-      ticketPage.status === "LoadingFirstPage" ? undefined : ticketPage.results,
-      focusedTicket
-    ),
+    tickets: ticketPage.status === "LoadingFirstPage" ? undefined : ticketPage.results,
   };
 }
 
@@ -925,7 +1028,11 @@ function useTravelOperationsWorkspaceData(context: WorkspaceQueryContext) {
     dependencyArguments(context, "tourManagers", P.VIEW_TOUR_MANAGERS, {
       callingStatus: context.listFilters.callingStatus || undefined,
       jobCardId: context.jobCardFilter || undefined,
-      status: matchingOption(context.listFilters.status, LEAVE_STATUSES),
+      // Another page may load this list for a form; its own status filter is not about it.
+      status:
+        context.view === "tour-managers"
+          ? matchingOption(context.listFilters.status, TOUR_MANAGER_STATUSES)
+          : undefined,
     }),
     { initialNumItems: PAGE_SIZE }
   );
@@ -950,27 +1057,8 @@ function useTravelOperationsWorkspaceData(context: WorkspaceQueryContext) {
   };
 }
 
-function resolveFocusedExpenseId(
-  context: WorkspaceQueryContext,
-  focusedApproval: (typeof api.crm.approvals.getListRow)["_returnType"] | undefined
-) {
-  if (focusedApproval?.entityType === "expense") {
-    return focusedApproval.entityId;
-  }
-  if (context.deepLinkOpen === "expense") {
-    return context.deepLinkId;
-  }
-  return null;
-}
-
 function expenseArguments(context: WorkspaceQueryContext) {
-  if (
-    !(
-      context.canFetch &&
-      context.needs("expenses") &&
-      (context.has(P.VIEW_EXPENSES) || context.deepLinkOpen === "approval")
-    )
-  ) {
+  if (!(context.canFetch && context.needs("expenses") && context.has(P.VIEW_EXPENSES))) {
     return "skip" as const;
   }
   return {
@@ -985,13 +1073,6 @@ function expenseArguments(context: WorkspaceQueryContext) {
       REIMBURSEMENT_FILTER_STATUSES
     ),
   };
-}
-
-function focusedApprovalArguments(context: WorkspaceQueryContext) {
-  if (!(context.canFetch && context.deepLinkOpen === "approval" && context.deepLinkId)) {
-    return "skip" as const;
-  }
-  return { approvalId: context.deepLinkId };
 }
 
 function useInvoiceExpenseWorkspaceData(context: WorkspaceQueryContext) {
@@ -1022,21 +1103,45 @@ function useInvoiceExpenseWorkspaceData(context: WorkspaceQueryContext) {
       view: context.view,
     })
   );
-  const focusedApproval = useQuery(api.crm.approvals.getListRow, focusedApprovalArguments(context));
-  const focusedExpenseId = resolveFocusedExpenseId(context, focusedApproval);
-  const focusedExpense = useQuery(
-    api.crm.finance.getExpenseListRow,
-    focusedExpenseId ? { expenseId: focusedExpenseId } : "skip"
-  );
   return {
     expensePage,
     expensePagination,
-    expenses: mergeFocusedRow(loadedResults(expensePage), focusedExpense),
-    focusedApproval,
+    expenses: loadedResults(expensePage),
     invoicePage,
     invoicePagination,
     invoices: loadedResults(invoicePage),
   };
+}
+
+/** The totals with their two lists, and the same again as `arrived` once nothing is left to load. */
+function financeOverviewOf<
+  Summary extends { aggregateCoverage: { complete: boolean } },
+  Details extends { outstanding: unknown; pnl: unknown },
+>(summary: Summary | undefined, details: Details) {
+  if (!summary) {
+    return {};
+  }
+  const overview = { ...summary, ...details, updating: false };
+  // The lists are only read once the totals are complete.
+  const whole = !summary.aggregateCoverage.complete || (details.outstanding && details.pnl);
+  return { arrived: whole ? overview : undefined, overview };
+}
+
+/** The totals and their two lists as they last arrived whole, while those of other dates load. */
+function useKeptFinanceOverview<Overview>(
+  context: WorkspaceQueryContext,
+  arrived: Overview | undefined
+) {
+  const { rows, updating } = useRowsDuringSearch({
+    request: context.dateRangeArg,
+    rows: arrived ? [arrived] : undefined,
+    scope: searchedRowsScope(
+      context,
+      context.view === "finance",
+      Boolean(context.canFetch && context.has(P.VIEW_FINANCE))
+    ),
+  });
+  return updating ? rows?.[0] : undefined;
 }
 
 function useFinanceOverviewWorkspaceData(context: WorkspaceQueryContext) {
@@ -1077,23 +1182,25 @@ function useFinanceOverviewWorkspaceData(context: WorkspaceQueryContext) {
       view: context.view,
     })
   );
-  const overview = summary
-    ? {
-        ...summary,
-        outstanding:
-          outstandingPage.status === "LoadingFirstPage" ? undefined : outstandingPage.results,
-        outstandingPagination,
-        pnl: pnlPage.status === "LoadingFirstPage" ? undefined : pnlPage.results,
-        pnlPagination,
-      }
-    : undefined;
-  return { detailsReady, outstandingPage, overview, pnlPage, summary };
+  const { arrived, overview } = financeOverviewOf(summary, {
+    outstanding: loadedResults(outstandingPage),
+    outstandingPagination,
+    pnl: loadedResults(pnlPage),
+    pnlPagination,
+  });
+  const keptOverview = useKeptFinanceOverview(context, arrived);
+  return {
+    detailsReady,
+    outstandingPage,
+    overview: keptOverview
+      ? { ...keptOverview, outstandingPagination, pnlPagination, updating: true }
+      : overview,
+    pnlPage,
+    summary,
+  };
 }
 
-function useApprovalReportWorkspaceData(
-  context: WorkspaceQueryContext,
-  focusedApproval: ReturnType<typeof useInvoiceExpenseWorkspaceData>["focusedApproval"]
-) {
+function useApprovalReportWorkspaceData(context: WorkspaceQueryContext) {
   const page = usePaginatedQuery(
     api.crm.approvals.list,
     context.canFetch && context.needs("approvals") && context.has(P.VIEW_APPROVALS)
@@ -1115,20 +1222,32 @@ function useApprovalReportWorkspaceData(
       : "skip"
   );
   return {
-    approvals: mergeFocusedRow(
-      page.status === "LoadingFirstPage" ? undefined : page.results,
-      focusedApproval
-    ),
+    approvals: page.status === "LoadingFirstPage" ? undefined : page.results,
     page,
     pagination,
     reports,
   };
 }
 
+/** The Team page's own list: one page at a time, and only the department being looked at. */
+function readsTeamDirectory(context: WorkspaceQueryContext) {
+  return Boolean(context.canFetch && context.pageNeedsTeam && context.has(P.VIEW_TEAM));
+}
+
+/** Every active person at once: for an open dialog, and for a page whose staff cannot see Team. */
+function readsTeamOptions(context: WorkspaceQueryContext) {
+  const pageNeedsOptions = context.pageNeedsTeam && !context.has(P.VIEW_TEAM);
+  return Boolean(
+    context.canFetch &&
+      (context.dialogNeedsTeam || pageNeedsOptions) &&
+      canUseTeamPicker(context.access)
+  );
+}
+
 function useTeamWorkspaceData(context: WorkspaceQueryContext) {
   const directoryPage = usePaginatedQuery(
     api.crm.staff.listDirectory,
-    context.canFetch && context.needs("team") && context.has(P.VIEW_TEAM)
+    readsTeamDirectory(context)
       ? { department: context.listFilters.department || undefined }
       : "skip",
     { initialNumItems: PAGE_SIZE }
@@ -1138,16 +1257,17 @@ function useTeamWorkspaceData(context: WorkspaceQueryContext) {
     JSON.stringify({ department: context.listFilters.department, view: context.view })
   );
   const directory = directoryPage.status === "LoadingFirstPage" ? undefined : directoryPage.results;
-  const picker = useQuery(
-    api.crm.staff.listTeamOptions,
-    context.canFetch &&
-      context.needs("team") &&
-      !context.has(P.VIEW_TEAM) &&
-      canUseTeamPicker(context.access)
-      ? {}
-      : "skip"
-  );
-  return { directoryPage, pagination, picker, team: directory ?? picker ?? [] };
+  const options = useQuery(api.crm.staff.listTeamOptions, readsTeamOptions(context) ? {} : "skip");
+  const canListTeam = context.has(P.VIEW_TEAM) || canUseTeamPicker(context.access);
+  const team = context.has(P.VIEW_TEAM) ? directory : options;
+  return {
+    dialogTeam: options ?? [],
+    directoryPage,
+    loading: canListTeam && !team,
+    options,
+    pagination,
+    team,
+  };
 }
 
 function useActivityWorkspaceData(context: WorkspaceQueryContext) {
@@ -1289,7 +1409,7 @@ function commercialPerformanceSubscriptions(
       ready: context.searchReadiness !== undefined,
     },
     {
-      active: queryData.shouldLoad && !context.querySearchPreparing,
+      active: queryData.listActive,
       name: "crm.queries.listPage",
       payload: queryData.page.results,
       ready: queryData.page.status !== "LoadingFirstPage",
@@ -1388,12 +1508,6 @@ function operationsPerformanceSubscriptions(
       ready: ticketData.ticketPage.status !== "LoadingFirstPage",
     },
     {
-      active: Boolean(context.canFetch && context.deepLinkOpen === "ticket" && context.deepLinkId),
-      name: "crm.ticketing.getTicketListRow",
-      payload: ticketData.focusedTicket,
-      ready: ticketData.focusedTicket !== undefined,
-    },
-    {
       active: Boolean(
         context.canFetch && context.needs("hotels") && context.has(P.VIEW_OPERATIONS)
       ),
@@ -1448,21 +1562,16 @@ function teamPerformanceSubscriptions(
 ): PortalPerformanceSubscription[] {
   return [
     {
-      active: Boolean(context.canFetch && context.needs("team") && context.has(P.VIEW_TEAM)),
+      active: readsTeamDirectory(context),
       name: "crm.staff.listDirectory",
       payload: teamData.directoryPage.results,
       ready: teamData.directoryPage.status !== "LoadingFirstPage",
     },
     {
-      active: Boolean(
-        context.canFetch &&
-          context.needs("team") &&
-          !context.has(P.VIEW_TEAM) &&
-          canUseTeamPicker(context.access)
-      ),
+      active: readsTeamOptions(context),
       name: "crm.staff.listTeamOptions",
-      payload: teamData.picker,
-      ready: teamData.picker !== undefined,
+      payload: teamData.options,
+      ready: teamData.options !== undefined,
     },
     {
       active: Boolean(
@@ -1475,32 +1584,38 @@ function teamPerformanceSubscriptions(
   ];
 }
 
-function usePortalWorkspacePerformance(
-  context: WorkspaceQueryContext,
-  data: {
-    finance: ReturnType<typeof useFinanceOverviewWorkspaceData>;
-    invoiceExpense: ReturnType<typeof useInvoiceExpenseWorkspaceData>;
-    jobCard: ReturnType<typeof useJobCardWorkspaceData>;
-    proposal: ReturnType<typeof useProposalWorkspaceData>;
-    query: ReturnType<typeof useQueryWorkspaceData>;
-    staffSupport: ReturnType<typeof useStaffSupportWorkspaceData>;
-    team: ReturnType<typeof useTeamWorkspaceData>;
-    ticket: ReturnType<typeof useTicketWorkspaceData>;
-    travelOperations: ReturnType<typeof useTravelOperationsWorkspaceData>;
-    traveller: ReturnType<typeof useTravellerWorkspaceData>;
-    visa: ReturnType<typeof useVisaWorkspaceData>;
-  }
-) {
-  const target: PortalPerformanceTarget | null =
-    PORTAL_PERFORMANCE_TARGETS.find((candidate) => candidate === context.view) ?? null;
-  const subscriptions = [
+interface WorkspacePerformanceData {
+  finance: ReturnType<typeof useFinanceOverviewWorkspaceData>;
+  invoiceExpense: ReturnType<typeof useInvoiceExpenseWorkspaceData>;
+  jobCard: ReturnType<typeof useJobCardWorkspaceData>;
+  proposal: ReturnType<typeof useProposalWorkspaceData>;
+  query: ReturnType<typeof useQueryWorkspaceData>;
+  staffSupport: ReturnType<typeof useStaffSupportWorkspaceData>;
+  team: ReturnType<typeof useTeamWorkspaceData>;
+  ticket: ReturnType<typeof useTicketWorkspaceData>;
+  traveller: ReturnType<typeof useTravellerWorkspaceData>;
+  travelOperations: ReturnType<typeof useTravelOperationsWorkspaceData>;
+  visa: ReturnType<typeof useVisaWorkspaceData>;
+}
+
+function measureWorkspaceWorkload(context: WorkspaceQueryContext, data: WorkspacePerformanceData) {
+  return measurePortalNavigationWorkload([
     ...commercialPerformanceSubscriptions(context, data.query, data.proposal),
     ...travellerPerformanceSubscriptions(context, data.jobCard, data.traveller, data.visa),
     ...operationsPerformanceSubscriptions(context, data.ticket, data.travelOperations),
     ...financePerformanceSubscriptions(context, data.invoiceExpense, data.finance),
     ...teamPerformanceSubscriptions(context, data.team, data.staffSupport),
-  ];
-  const workload = target ? measurePortalNavigationWorkload(subscriptions) : null;
+  ]);
+}
+
+function usePortalWorkspacePerformance(
+  context: WorkspaceQueryContext,
+  data: WorkspacePerformanceData
+) {
+  const target: PortalPerformanceTarget | null =
+    PORTAL_PERFORMANCE_TARGETS.find((candidate) => candidate === context.view) ?? null;
+  const workload =
+    target && isPortalMeasurementEnabled() ? measureWorkspaceWorkload(context, data) : null;
   useEffect(() => {
     if (!(target && workload) || context.portalSubscriptionSummary.logicalSubscriptions === 0) {
       return;
@@ -1513,6 +1628,86 @@ function usePortalWorkspacePerformance(
       target,
     });
   }, [context.portalSubscriptionSummary, target, workload]);
+}
+
+interface PageLists {
+  activity: ReturnType<typeof useActivityWorkspaceData>["activity"];
+  approvals: ReturnType<typeof useApprovalReportWorkspaceData>["approvals"];
+  expenses: ReturnType<typeof useInvoiceExpenseWorkspaceData>["expenses"];
+  flightItinerary: ReturnType<typeof useTravelOperationsWorkspaceData>["flightItinerary"];
+  hotels: ReturnType<typeof useTravelOperationsWorkspaceData>["hotels"];
+  invoices: ReturnType<typeof useInvoiceExpenseWorkspaceData>["invoices"];
+  jobCards: ReturnType<typeof useJobCardWorkspaceData>["rows"];
+  leaves: ReturnType<typeof useLeaveWorkspaceData>["leaves"];
+  pnrs: ReturnType<typeof useTicketWorkspaceData>["pnrs"];
+  roomCountSummary: ReturnType<typeof useTravellerWorkspaceData>["roomCountSummary"];
+  seats: ReturnType<typeof useTicketWorkspaceData>["seats"];
+  team: ReturnType<typeof useTeamWorkspaceData>["team"];
+  tickets: ReturnType<typeof useTicketWorkspaceData>["tickets"];
+  tourManagers: ReturnType<typeof useTravelOperationsWorkspaceData>["tourManagers"];
+  travellers: ReturnType<typeof useTravellerWorkspaceData>["rows"];
+  visas: ReturnType<typeof useVisaWorkspaceData>["rows"];
+}
+
+/** A list, and the permission its read needs. */
+type KeptList = [name: keyof PageLists, permission: string];
+
+/**
+ * The lists each page shows that a filter reads again, with the permission that read needs. The four
+ * lists the server searches keep their own rows. Another page may read one of these lists for a form;
+ * it keeps nothing there.
+ */
+const KEPT_PAGE_LISTS = {
+  activity: [["activity", P.VIEW_ACTIVITY]],
+  approvals: [["approvals", P.VIEW_APPROVALS]],
+  "employees-on-leave": [["leaves", P.VIEW_LEAVE]],
+  expenses: [["expenses", P.VIEW_EXPENSES]],
+  finance: [["invoices", P.VIEW_FINANCE]],
+  flights: [
+    ["flightItinerary", P.VIEW_TICKETING],
+    ["pnrs", P.VIEW_TICKETING],
+  ],
+  hotels: [
+    ["hotels", P.VIEW_OPERATIONS],
+    ["jobCards", P.VIEW_JOB_CARDS],
+    ["roomCountSummary", P.VIEW_TRAVELLERS],
+    ["travellers", P.VIEW_TRAVELLERS],
+  ],
+  "seat-allocation": [["seats", P.VIEW_TICKETING]],
+  team: [["team", P.VIEW_TEAM]],
+  tickets: [["tickets", P.VIEW_TICKETING]],
+  "tour-managers": [["tourManagers", P.VIEW_TOUR_MANAGERS]],
+  visa: [["visas", P.VIEW_VISA]],
+} satisfies Partial<Record<string, KeptList[]>>;
+
+/**
+ * Keeps the page's lists in view while another filter loads. They change together once all have
+ * arrived, so every row on the page belongs to the one request it is read with.
+ */
+function useKeptPageLists(context: WorkspaceQueryContext, lists: PageLists) {
+  const pageLists: KeptList[] = hasOwnKey(KEPT_PAGE_LISTS, context.view)
+    ? KEPT_PAGE_LISTS[context.view]
+    : [];
+  const names = pageLists.filter(([, permission]) => context.has(permission)).map(([name]) => name);
+  const arrived = names.every((name) => lists[name] !== undefined);
+  const empty = names.every((name) => {
+    const list = lists[name];
+    return Array.isArray(list) && list.length === 0;
+  });
+  // SAFETY: each name is a key of `lists`, paired with its own value.
+  const page = Object.fromEntries(names.map((name) => [name, lists[name]])) as Partial<PageLists>;
+  const loaded = empty ? [] : [page];
+  const { request, rows, updating } = useRowsDuringSearch({
+    request: rowsRequestOf(context),
+    rows: arrived ? loaded : undefined,
+    scope: searchedRowsScope(context, names.length > 0, Boolean(context.canFetch)),
+  });
+  return { lists: updating ? rows?.[0] : undefined, request, updating };
+}
+
+/** The rows, once their first page is in. A focused record alone is not the list. */
+function rowsOfLoaded<Rows>(page: { status: CursorPaginationStatus }, rows: Rows) {
+  return page.status === "LoadingFirstPage" ? undefined : rows;
 }
 
 export function usePortalWorkspaceData(input: UsePortalWorkspaceDataInput) {
@@ -1560,20 +1755,19 @@ export function usePortalWorkspaceData(input: UsePortalWorkspaceDataInput) {
     tourManagerPagination,
     tourManagers,
   } = travelOperationsData;
-  const flightOperationsPagination = combinePaginationControls(
-    pnrPagination,
-    flightItineraryPagination
-  );
+  // The schedule stands on both lists, so nothing counts as loaded before its flights are here.
+  const flightOperationsPagination = flightItineraryPagination.awaitingRows
+    ? combinePaginationControls()
+    : combinePaginationControls(pnrPagination, flightItineraryPagination);
   const hotelOperationsPagination = combinePaginationControls(hotelPagination, travellerPagination);
   const invoiceExpenseData = useInvoiceExpenseWorkspaceData(context);
-  const { expensePagination, expenses, focusedApproval, invoicePagination, invoices } =
-    invoiceExpenseData;
+  const { expensePagination, expenses, invoicePagination, invoices } = invoiceExpenseData;
   const financeOverviewData = useFinanceOverviewWorkspaceData(context);
   const { overview: financeOverview } = financeOverviewData;
-  const approvalReportData = useApprovalReportWorkspaceData(context, focusedApproval);
+  const approvalReportData = useApprovalReportWorkspaceData(context);
   const { approvals, pagination: approvalPagination, reports } = approvalReportData;
   const teamData = useTeamWorkspaceData(context);
-  const { pagination: teamPagination, team } = teamData;
+  const { dialogTeam, pagination: teamPagination, team } = teamData;
   const activityData = useActivityWorkspaceData(context);
   const { activity, emailDeliverySummaries, pagination: activityPagination } = activityData;
   const passengerOperationData = usePassengerOperationWorkspaceData(context);
@@ -1607,25 +1801,60 @@ export function usePortalWorkspaceData(input: UsePortalWorkspaceDataInput) {
     visa: visaData,
   });
 
-  return {
-    accountsJobCardCreators,
+  const pageLists = {
     activity,
     approvals,
+    expenses,
+    flightItinerary,
+    hotels,
+    invoices,
+    jobCards,
+    leaves,
+    pnrs,
+    roomCountSummary,
+    seats,
+    team,
+    tickets,
+    tourManagers,
+    travellers,
+    visas,
+  };
+  const keptPage = useKeptPageLists(context, {
+    ...pageLists,
+    jobCards: rowsOfLoaded(jobCardData.page, jobCards),
+    travellers: rowsOfLoaded(travellerData.page, travellers),
+  });
+  const shownLists = { ...pageLists, ...keptPage.lists };
+
+  // The kept rows are filtered with the request that loaded them, not with the one on its way.
+  const updatingList = [
+    queryData.searchedRows,
+    proposalData.searchedRows,
+    jobCardData.searchedRows,
+    travellerData.searchedRows,
+    keptPage,
+  ].find((list) => list.updating);
+
+  return {
+    accountsJobCardCreators,
+    activity: shownLists.activity,
+    approvals: shownLists.approvals,
+    dialogTeam,
     dropdowns,
     emailDeliverySummaries,
-    expenses,
+    expenses: shownLists.expenses,
     financeOverview,
-    flightItinerary,
+    flightItinerary: shownLists.flightItinerary,
     focusedJobCard,
     focusedProposal: hydratedFocusedProposal,
     focusedQuery,
-    hotels,
-    invoices,
+    hotels: shownLists.hotels,
+    invoices: shownLists.invoices,
     jobCardDeletionOperations,
-    jobCards,
+    jobCards: shownLists.jobCards,
     leaveBalances,
     leaveHeadApproverCandidates,
-    leaves,
+    leaves: shownLists.leaves,
     notifications,
     pagination: {
       activity: activityPagination,
@@ -1643,29 +1872,38 @@ export function usePortalWorkspaceData(input: UsePortalWorkspaceDataInput) {
       queries: queryPagination,
       seats: seatPagination,
       staff: staffPagination,
-      team: teamPagination,
+      team: { ...teamPagination, awaitingRows: teamData.loading },
       tickets: ticketPagination,
       tourManagers: tourManagerPagination,
-      travellers: travellerPagination,
+      travellers: {
+        ...travellerPagination,
+        // Passport opens for staff who may not load travellers; for them no page is on its way.
+        // Asked by permission, not by `shouldLoad`, which is also false while the browser signs in.
+        awaitingRows: context.has(P.VIEW_TRAVELLERS) && travellerPagination.awaitingRows,
+      },
       visas: visaPagination,
     },
     passengerExportOperations,
     passengerImportOperations,
-    pnrs,
+    pipelineFilters: queryData.pipelineFilters,
+    pnrs: shownLists.pnrs,
     proposals,
     queries,
+    queryCalendarFilters: queryData.calendarFilters,
     queryDeepLinkDetail,
     reports,
-    roomCountSummary,
+    roomCountSummary: shownLists.roomCountSummary,
+    rowsRequest: updatingList?.request ?? rowsRequestOf(input),
+    rowsUpdating: updatingList !== undefined,
     searchPreparing: context.searchPreparing,
-    seats,
+    seats: shownLists.seats,
     staff,
-    team,
+    team: shownLists.team ?? [],
     ticketDashboard,
-    tickets,
-    tourManagers,
-    travellers,
+    tickets: shownLists.tickets,
+    tourManagers: shownLists.tourManagers,
+    travellers: shownLists.travellers,
     travellersWithoutVisa,
-    visas,
+    visas: shownLists.visas,
   };
 }

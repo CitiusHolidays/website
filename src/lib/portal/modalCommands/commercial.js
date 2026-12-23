@@ -1,6 +1,152 @@
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
 import { toNumber } from "@/lib/portal/formUtils";
+import { allTogether, changedFields } from "@/lib/portal/recordChanges";
+import {
+  NOTHING_CHANGED,
+  saveChanges,
+  sendSeen,
+  uploadToSaved,
+  withoutBlankChoices,
+} from "./saveChanges";
 import { normalizedTicketingScope } from "./shared";
+
+const TRAVEL_DATES = allTogether("travelStartDate", "travelEndDate");
+const QUERY_TOGETHER = {
+  ...TRAVEL_DATES,
+  ...allTogether("batchingNotes", "travelInBatches"),
+  ...allTogether("salesOwnerName", "salesOwnerStaffId"),
+};
+const QUERY_CHOICES = ["queryType", "source", "travelType"];
+/** The server puts the first Query's client on a Proposal unless the form names one. */
+const PROPOSAL_TOGETHER = { queryIds: ["clientName"] };
+
+/** An amount, or null while its field is blank: a typed 0 is a price, a blank one is not. */
+const amountOrBlank = (value) => (String(value ?? "").trim() ? toNumber(value, 0) : null);
+
+function blankAsZero(values, fields) {
+  const amounts = new Set(fields);
+  return Object.fromEntries(
+    Object.entries(values).map(([field, value]) => [
+      field,
+      value === null && amounts.has(field) ? 0 : value,
+    ])
+  );
+}
+
+/**
+ * The server accepts only an active Sales Rep. A saved Query can belong to someone who has left or
+ * holds another role, so its person is sent only when changed: left out, the server keeps them.
+ */
+function changedSalesOwner(form) {
+  const kept =
+    form.entityId && !form.salesOwnerStaffId && form.salesOwnerName === form._savedSalesOwnerName;
+  return kept
+    ? {}
+    : {
+        salesOwnerName: form.salesOwnerName,
+        salesOwnerStaffId: form.salesOwnerStaffId || undefined,
+      };
+}
+
+const isInBatches = (form) => form.travelInBatches === "Yes" || form.travelInBatches === true;
+
+const queryValues = (form) => ({
+  batchingNotes: isInBatches(form) ? form.batchingNotes : "",
+  budgetAmount: toNumber(form.budgetAmount, 0),
+  clientName: form.clientName,
+  contactMobile: form.contactMobile,
+  contactPerson: form.contactPerson,
+  destination: form.destination,
+  notes: form.notes,
+  paxCount: toNumber(form.paxCount, 1),
+  queryType: form.queryType,
+  ...changedSalesOwner(form),
+  source: form.source,
+  travelEndDate: form.travelEndDate,
+  travelInBatches: isInBatches(form),
+  travelStartDate: form.travelStartDate,
+  travelType: form.travelType,
+});
+
+const jobCardValues = (form) => ({
+  clientName: form.clientName,
+  confirmedPax: toNumber(form.confirmedPax, 1),
+  destination: form.destination,
+  roomCount: toNumber(form.roomCount, 0),
+  travelEndDate: form.travelEndDate,
+  travelStartDate: form.travelStartDate,
+});
+
+const PROPOSAL_AMOUNTS = ["airfarePerPax", "landCostPerPax", "sellingPrice", "visaCostPerPax"];
+
+function linkedQueryIds({ queryId, queryIds }) {
+  if (Array.isArray(queryIds) && queryIds.length > 0) {
+    return queryIds;
+  }
+  return queryId ? [queryId] : [];
+}
+
+const proposalValues = (form) => ({
+  airfarePerPax: amountOrBlank(form.airfarePerPax),
+  clientName: form.clientName,
+  itinerarySummary: form.itinerarySummary,
+  landCostPerPax: amountOrBlank(form.landCostPerPax),
+  queryIds: linkedQueryIds(form),
+  sellingPrice: amountOrBlank(form.sellingPrice),
+  taxRate: form.taxRate === "" ? null : toNumber(form.taxRate, 0),
+  visaCostPerPax: amountOrBlank(form.visaCostPerPax),
+});
+
+const CONTRACTING_COSTS = ["contractingAirlinesCost", "contractingLandCost", "contractingVisaCost"];
+
+const contractingValues = (form) => ({
+  contractingAirlinesCost: amountOrBlank(form.contractingAirlinesCost),
+  contractingLandCost: amountOrBlank(form.contractingLandCost),
+  contractingStatus: form.contractingStatus,
+  contractingVisaCost: amountOrBlank(form.contractingVisaCost),
+});
+
+const teamValues = (form) => ({
+  contractingStaffId: String(form.staffId ?? "").trim(),
+  ticketingScope: normalizedTicketingScope(form.ticketingScope) ?? "",
+  ticketingStaffId: String(form.ticketingStaffId ?? "").trim(),
+});
+
+/** The trip as this decision settles it. Other decisions leave the trip alone. */
+function decisionTripValues(form, decision) {
+  if (!["Date/Destination Change Required", "Order Confirmed"].includes(decision)) {
+    return {};
+  }
+  const trip = {
+    destination: form.destination,
+    travelEndDate: form.travelEndDate,
+    travelStartDate: form.travelStartDate,
+  };
+  return decision === "Order Confirmed"
+    ? { ...trip, confirmedPax: toNumber(form.confirmedPax, 1) }
+    : trip;
+}
+
+/**
+ * A decision is made on the status and the trip on screen, so all of it is checked. Only what the
+ * person changed of the trip is sent.
+ */
+function decisionTrip(form, decision) {
+  const current = decisionTripValues(form, decision);
+  if (!form._opened) {
+    return { fields: current, opened: current, seen: {} };
+  }
+  const opened = {
+    ...decisionTripValues({ ...form, ...form._opened }, decision),
+    salesStatus: form.salesStatus,
+    ...form._saved,
+  };
+  const change = changedFields({ current, opened, together: TRAVEL_DATES });
+  const checked = Object.entries(opened).filter(
+    ([field, value]) => value !== undefined && (field === "salesStatus" || field in current)
+  );
+  return { fields: change?.fields ?? {}, opened, seen: { seen: Object.fromEntries(checked) } };
+}
 
 export function createCommercialModalCommands(deps) {
   return {
@@ -23,14 +169,12 @@ export function createCommercialModalCommands(deps) {
     assignOperationsOwner: async (form) =>
       await deps.assignOperationsOwner({ jobCardId: form.jobCardId, staffId: form.staffId }),
     assignQueryTeams: async (form) => {
-      const contractingStaffId = String(form.staffId ?? "").trim();
-      const ticketingStaffId = String(form.ticketingStaffId ?? "").trim();
-      await deps.assignQueryTeams({
-        contractingStaffId: contractingStaffId || undefined,
-        queryId: form.queryId,
-        ticketingScope: normalizedTicketingScope(form.ticketingScope),
-        ticketingStaffId: ticketingStaffId || undefined,
+      const written = await saveChanges(form, {
+        choices: ["contractingStaffId", "ticketingScope", "ticketingStaffId"],
+        send: (values) => deps.assignQueryTeams({ queryId: form.queryId, ...values }),
+        toValues: teamValues,
       });
+      return written ? undefined : NOTHING_CHANGED;
     },
     assignQueryTicketing: async (form) =>
       await deps.assignQueryTicketing({
@@ -40,103 +184,98 @@ export function createCommercialModalCommands(deps) {
     assignTicketingOwner: async (form) =>
       await deps.assignTicketingOwner({ jobCardId: form.jobCardId, staffId: form.staffId }),
     jobCard: async (form) => {
-      const payload = {
-        clientName: form.clientName,
-        confirmedPax: toNumber(form.confirmedPax, 1),
-        destination: form.destination,
-        roomCount: toNumber(form.roomCount, 0),
-        travelEndDate: form.travelEndDate,
-        travelStartDate: form.travelStartDate,
-      };
-      if (form.entityId) {
-        await deps.updateJobCard({ jobCardId: form.entityId, ...payload });
-      } else {
+      if (!form.entityId) {
         await deps.createJobCard({
-          ...payload,
+          ...jobCardValues(form),
           proposalId: form.proposalId || undefined,
           queryId: form.queryId,
         });
-      }
-    },
-    proposal: async (form) => {
-      const { queryIds: formQueryIds } = form;
-      let queryIds = [];
-      if (Array.isArray(formQueryIds) && formQueryIds.length > 0) {
-        queryIds = formQueryIds;
-      } else if (form.queryId) {
-        queryIds = [form.queryId];
-      }
-      let taxRatePatch = {};
-      if (form.taxRate === "") {
-        if (form.entityId) {
-          taxRatePatch = { taxRate: null };
-        }
-      } else {
-        taxRatePatch = { taxRate: toNumber(form.taxRate, 0) };
-      }
-      const payload = {
-        airfarePerPax: toNumber(form.airfarePerPax, 0),
-        clientName: form.clientName,
-        itinerarySummary: form.itinerarySummary,
-        landCostPerPax: toNumber(form.landCostPerPax, 0),
-        queryIds,
-        sellingPrice: toNumber(form.sellingPrice, 0),
-        visaCostPerPax: toNumber(form.visaCostPerPax, 0),
-        ...taxRatePatch,
-      };
-      if (form.entityId) {
-        await deps.updateProposal({ proposalId: form.entityId, ...payload });
-      } else {
-        await deps.createProposal(payload);
-      }
-    },
-    query: async (form) => {
-      const travelInBatches = form.travelInBatches === "Yes" || form.travelInBatches === true;
-      const payload = {
-        batchingNotes: travelInBatches ? form.batchingNotes : "",
-        budgetAmount: toNumber(form.budgetAmount, 0),
-        clientName: form.clientName,
-        contactMobile: form.contactMobile,
-        contactPerson: form.contactPerson,
-        destination: form.destination,
-        notes: form.notes,
-        paxCount: toNumber(form.paxCount, 1),
-        queryType: form.queryType,
-        salesOwnerName: form.salesOwnerName,
-        salesOwnerStaffId: form.salesOwnerStaffId || undefined,
-        source: form.source,
-        travelEndDate: form.travelEndDate,
-        travelInBatches,
-        travelStartDate: form.travelStartDate,
-        travelType: form.travelType,
-      };
-      if (form.entityId) {
-        await deps.updateQuery({ queryId: form.entityId, ...payload });
         return;
       }
-      const created = await deps.createQuery({
-        ...payload,
-        contractingStaffId: form.staffId || undefined,
-        ticketingScope: normalizedTicketingScope(form.ticketingScope),
+      const written = await saveChanges(form, {
+        send: (values) => deps.updateJobCard({ jobCardId: form.entityId, ...values }),
+        together: TRAVEL_DATES,
+        toValues: jobCardValues,
       });
-      if (deps.pendingQueryFiles.length > 0) {
-        await deps.uploadQueryFiles({
-          attachQueryFile: deps.attachQueryFile,
-          files: deps.pendingQueryFiles,
-          generateUploadUrl: deps.generateQueryUploadUrl,
-          queryId: created.id,
+      return written ? undefined : NOTHING_CHANGED;
+    },
+    proposal: async (form) => {
+      if (!form.entityId) {
+        const { taxRate, ...values } = blankAsZero(proposalValues(form), PROPOSAL_AMOUNTS);
+        await deps.createProposal(taxRate === null ? values : { ...values, taxRate });
+        return;
+      }
+      const written = await saveChanges(form, {
+        send: (values) =>
+          deps.updateProposal({
+            proposalId: form.entityId,
+            ...blankAsZero(values, PROPOSAL_AMOUNTS),
+          }),
+        together: PROPOSAL_TOGETHER,
+        toValues: proposalValues,
+      });
+      return written ? undefined : NOTHING_CHANGED;
+    },
+    query: async (form) => {
+      let queryId = form.entityId;
+      let written = true;
+      if (queryId) {
+        written = await saveChanges(form, {
+          choices: QUERY_CHOICES,
+          filledByServer: ["salesOwnerName"],
+          // `queryValues` leaves out a Sales Rep nobody changed.
+          openedValues: { salesOwnerName: form._savedSalesOwnerName ?? "" },
+          send: (values) => deps.updateQuery({ queryId: form.entityId, ...values }),
+          together: QUERY_TOGETHER,
+          toValues: queryValues,
+          unchecked: ["salesOwnerStaffId"],
+        });
+      } else {
+        const created = await deps.createQuery({
+          ...withoutBlankChoices(queryValues(form), QUERY_CHOICES),
+          contractingStaffId: form.staffId || undefined,
+          ticketingScope: normalizedTicketingScope(form.ticketingScope),
+        });
+        queryId = created.id;
+      }
+      // The drawer saves the same Query without choosing files.
+      const files = deps.pendingQueryFiles ?? [];
+      if (files.length > 0) {
+        await uploadToSaved({
+          form,
+          id: queryId,
+          noun: "query",
+          // The form of a saved Query names its SPOC instead of offering the choice.
+          shown: form.entityId
+            ? {}
+            : {
+                _contractingOwnerName:
+                  deps.team?.find((member) => member.id === form.staffId)?.name ?? "",
+              },
+          upload: () =>
+            deps.uploadQueryFiles({
+              attachQueryFile: deps.attachQueryFile,
+              files,
+              generateUploadUrl: deps.generateQueryUploadUrl,
+              queryId,
+            }),
         });
       }
+      return written || files.length > 0 || form._created ? undefined : NOTHING_CHANGED;
     },
     queryStatus: async (form) => {
-      const payload = { queryId: form.queryId };
-      if (deps.has(P.MANAGE_CONTRACTING)) {
-        payload.contractingStatus = form.contractingStatus;
-        payload.contractingLandCost = toNumber(form.contractingLandCost, 0);
-        payload.contractingAirlinesCost = toNumber(form.contractingAirlinesCost, 0);
-        payload.contractingVisaCost = toNumber(form.contractingVisaCost, 0);
+      if (!deps.has(P.MANAGE_CONTRACTING)) {
+        return NOTHING_CHANGED;
       }
-      await deps.updateContractingProgress(payload);
+      const written = await saveChanges(form, {
+        send: (values) =>
+          deps.updateContractingProgress({
+            queryId: form.queryId,
+            ...blankAsZero(values, CONTRACTING_COSTS),
+          }),
+        toValues: contractingValues,
+      });
+      return written ? undefined : NOTHING_CHANGED;
     },
     removeJobCardCollaborator: async (form) =>
       await deps.removeJobCardCollaborator({
@@ -156,18 +295,9 @@ export function createCommercialModalCommands(deps) {
         queryId: form.queryId,
         salesStatus: decision,
       };
-      if (decision === "Date/Destination Change Required") {
-        payload.destination = form.destination;
-        payload.travelEndDate = form.travelEndDate;
-        payload.travelStartDate = form.travelStartDate;
-      }
       if (decision === "Order Confirmed") {
-        payload.confirmedPax = toNumber(form.confirmedPax, 1);
-        payload.destination = form.destination;
         payload.proposalId = form.proposalId;
         payload.proposalRevision = Number(form.proposalRevision);
-        payload.travelEndDate = form.travelEndDate;
-        payload.travelStartDate = form.travelStartDate;
       }
       const queryRow = deps.queries.find((query) => query.id === form.queryId);
       const confirmed =
@@ -177,7 +307,10 @@ export function createCommercialModalCommands(deps) {
       if (confirmed && form.approxMargin !== "") {
         payload.approxMargin = toNumber(form.approxMargin, 0);
       }
-      await deps.applySalesDecision(payload);
+      const { fields, opened, seen } = decisionTrip(form, decision);
+      await sendSeen(form, { current: decisionTripValues(form, decision), opened }, () =>
+        deps.applySalesDecision({ ...payload, ...fields, ...seen })
+      );
     },
   };
 }

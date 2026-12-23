@@ -2,6 +2,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { act, useRef, useState } from "react";
+import { until } from "@/components/portal/portalTestWaits";
 
 const noop = () => undefined;
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
@@ -59,24 +60,22 @@ async function mount(element) {
   return { container, root };
 }
 
-async function flushDisclosure() {
-  await act(async () => new Promise((resolve) => setTimeout(resolve, 180)));
-}
-
 async function verifyDisclosure(element, triggerName) {
   const { container, root } = await mount(element);
   const trigger = container.querySelector(`button[aria-label="${triggerName}"]`);
   expect(trigger.getAttribute("aria-expanded")).toBe("false");
   trigger.focus();
   await act(async () => trigger.click());
-  await flushDisclosure();
+  await until(() => document.getElementById(trigger.getAttribute("aria-controls")));
   expect(trigger.getAttribute("aria-expanded")).toBe("true");
   const panel = document.getElementById(trigger.getAttribute("aria-controls"));
   expect(panel).not.toBeNull();
   await act(async () =>
     trigger.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" }))
   );
-  await flushDisclosure();
+  await until(
+    () => trigger.getAttribute("aria-expanded") === "false" && document.activeElement === trigger
+  );
   expect(trigger.getAttribute("aria-expanded")).toBe("false");
   expect(document.activeElement).toBe(trigger);
   await act(async () => root.unmount());

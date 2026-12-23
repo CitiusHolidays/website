@@ -1,5 +1,6 @@
 import type { Infer } from "convex/values";
 import { ConvexError, v } from "convex/values";
+import { readPhoneNumber } from "./phoneNumber";
 
 export const marketingConsentValidator = v.union(
   v.literal("not_recorded"),
@@ -22,14 +23,20 @@ interface GuestContactInput {
 }
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MAX_EMAIL_LENGTH = 254;
 const NON_DIGIT_PATTERN = /\D/g;
 const PHONE_PATTERN = /^[+\d\s().-]+$/;
+
+/** Whether a trimmed address can be written to; imported rows were never checked. */
+export function isGuestEmail(email: string) {
+  return email.length <= MAX_EMAIL_LENGTH && EMAIL_PATTERN.test(email);
+}
 
 function normalizedContacts(input: GuestContactInput, existing?: GuestContactInput) {
   const patch: GuestContactInput = {};
   if (input.email !== undefined) {
     const email = input.email.trim().toLowerCase();
-    if (email && (email.length > 254 || !EMAIL_PATTERN.test(email))) {
+    if (email && !isGuestEmail(email)) {
       throw new ConvexError("Enter a valid email address");
     }
     patch.email = email;
@@ -40,7 +47,9 @@ function normalizedContacts(input: GuestContactInput, existing?: GuestContactInp
     if (phone && (!PHONE_PATTERN.test(phone) || digits.length < 7 || digits.length > 15)) {
       throw new ConvexError("Enter a cell number with 7 to 15 digits and country code");
     }
-    patch.contactNo = phone;
+    // With its country code a new number is saved as "+" and digits; without one, as typed.
+    const reading = readPhoneNumber(phone);
+    patch.contactNo = reading.kind === "international" ? reading.number : phone;
   }
   return patch;
 }

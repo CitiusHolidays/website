@@ -1,7 +1,11 @@
 import { paginationResultValidator } from "convex/server";
-import { v } from "convex/values";
+import { type Infer, v } from "convex/values";
 import { destinationCoverValidator } from "../lib/customerAppCovers";
+import { publishedPlanFields } from "../lib/publishedPlan";
 import { JOB_CARD_STATUS } from "./jobCardConstants";
+import { leaveTypeValidator } from "./leavePolicy";
+import { officeAnnouncementValidator } from "./officeAnnouncementReads";
+import { leaveOutputValidator } from "./peopleWorkflowReturnContracts";
 import {
   contractingStatusValidator,
   leadStageValidator,
@@ -11,6 +15,7 @@ import {
   ticketingScopeValidator,
   travelTypeValidator,
 } from "./queryValidators";
+import { tripContactValidator } from "./tripContactReads";
 
 const isoDateTimeStringValidator = v.string();
 const nullableIsoDateTimeValidator = v.union(isoDateTimeStringValidator, v.null());
@@ -152,6 +157,7 @@ export const queryListRowValidator = v.object({
   contractingLandCost: v.number(),
   contractingOwnerId: v.string(),
   contractingOwnerName: v.string(),
+  contractingStageChangedAt: nullableIsoDateTimeValidator,
   contractingStatus: contractingStatusValidator,
   contractingVisaCost: v.number(),
   createdAt: isoDateTimeStringValidator,
@@ -168,6 +174,7 @@ export const queryListRowValidator = v.object({
   queryCode: v.string(),
   queryType: queryTypeValidator,
   salesOwnerName: v.string(),
+  salesStageChangedAt: nullableIsoDateTimeValidator,
   salesStatus: salesStatusValidator,
   submittedToContractingAt: nullableIsoDateTimeValidator,
   ticketingOwnerId: v.string(),
@@ -179,7 +186,58 @@ export const queryListRowValidator = v.object({
   travelType: travelTypeValidator,
 });
 
+export const queryTravelCalendarResultValidator = v.object({
+  moreExist: v.boolean(),
+  rows: v.array(
+    queryListRowValidator
+      .pick(
+        "clientName",
+        "contractingStatus",
+        "destination",
+        "id",
+        "leadStage",
+        "paxCount",
+        "queryCode",
+        "queryType",
+        "salesOwnerName",
+        "salesStatus"
+      )
+      .extend({ firstDay: v.string(), lastDay: v.string() })
+  ),
+  unreadable: v.number(),
+});
+export const queryTravelUndatedResultValidator = v.object({
+  count: v.number(),
+  moreExist: v.boolean(),
+});
 export const queryListPageResultValidator = paginationResultValidator(queryListRowValidator);
+const stageTotalValidator = v.union(
+  v.object({ count: v.number(), status: v.literal("available") }),
+  v.object({
+    reason: v.union(
+      v.literal("countsCatchingUp"),
+      v.literal("countsNotReady"),
+      v.literal("notCountedForScope"),
+      v.literal("notTracked"),
+      v.literal("tooManyRows")
+    ),
+    status: v.literal("notAvailable"),
+  })
+);
+const stageTotalsScopeValidator = v.union(v.literal("all"), v.literal("own"));
+export type StageTotal = Infer<typeof stageTotalValidator>;
+export const queryStageTotalsResultValidator = v.union(
+  v.object({
+    pipeline: v.literal("contracting"),
+    scope: stageTotalsScopeValidator,
+    stages: v.array(v.object({ stage: contractingStatusValidator, total: stageTotalValidator })),
+  }),
+  v.object({
+    pipeline: v.literal("sales"),
+    scope: stageTotalsScopeValidator,
+    stages: v.array(v.object({ stage: leadStageValidator, total: stageTotalValidator })),
+  })
+);
 export const queryGetListRowResultValidator = v.union(queryDetailRowValidator, v.null());
 export const queryIdResultValidator = v.object({ id: v.id("queries") });
 export const salesPipelineMoveResultValidator = v.object({
@@ -215,6 +273,8 @@ export const jobCardDetailRowValidator = v.object({
   paymentTerms: paymentTermsOutputValidator,
   preDepartureChecklist: preDepartureChecklistOutputValidator,
   proposalId: v.union(v.null(), v.id("proposals")),
+  /** The linked Query's code, only for a caller who can see that Query. */
+  queryCode: v.optional(v.string()),
   queryId: v.union(v.null(), v.id("queries")),
   queryType: v.string(),
   roomCount: v.number(),
@@ -381,6 +441,22 @@ export const jobCardCommandCenterResultValidator = v.object({
   hotels: v.array(v.object({ id: v.id("hotels") })),
   invoices: v.array(v.object({ balanceAmount: v.number(), id: v.id("invoices") })),
   jobCard: jobCardDetailRowValidator,
+  /** Others to call on this trip, and which of them travellers see. */
+  localContacts: v.optional(v.array(tripContactValidator)),
+  /** For Citius Connect: what Operations sent to travellers in the caller's groups. */
+  officeAnnouncements: v.optional(v.array(officeAnnouncementValidator)),
+  /** Older ones for the caller's groups may be missing from `officeAnnouncements`. */
+  officeAnnouncementsMore: v.optional(v.boolean()),
+  /** Published day plans the caller may read: the trip's first, then its Travel Batches'. */
+  plans: v.optional(
+    v.array(
+      v.object({
+        ...publishedPlanFields,
+        groupCode: v.union(v.string(), v.null()),
+        travelBatchId: v.union(v.id("travelBatches"), v.null()),
+      })
+    )
+  ),
   proposal: v.union(
     v.null(),
     v.object({
@@ -419,6 +495,8 @@ export const jobCardCommandCenterResultValidator = v.object({
   tickets: v.array(v.object({ ticketStatus: v.string() })),
   travellers: v.array(v.object({ passportStatus: v.string() })),
   visaRecords: v.array(v.object({ status: v.string() })),
+  /** For the CRM's page: false for a tour manager's grant that covers only some groups. */
+  wholeTrip: v.optional(v.boolean()),
 });
 
 const metricTrendDirectionValidator = v.union(
@@ -507,6 +585,8 @@ const dashboardMetricsValidator = v.object({
   confirmedJobs: v.number(),
   departures30d: v.number(),
   jobCardsOpen: v.number(),
+  /** Confirmed orders without a Job Card, for those who open them. */
+  jobCardsPending: v.number(),
   outstandingAmount: v.number(),
   paymentPending: v.number(),
   pendingApprovals: v.number(),
@@ -546,6 +626,8 @@ const recentActivityValidator = v.object({
 
 export const portalDashboardCapacityResultValidator = v.object({
   capacity: v.array(capacityRowValidator),
+  /** Set when only this many of the newest queries and of the newest Job Cards were counted. */
+  fromNewest: v.optional(v.number()),
   myTeam: v.array(teamMemberValidator),
 });
 
@@ -627,6 +709,25 @@ export const portalSummaryResultValidator = v.object({
   myTeam: v.array(teamMemberValidator),
   overdueInvoices: v.array(overdueInvoiceValidator),
   ownedWorkSla: ownedWorkSlaValidator,
+  /** The totals that may miss older rows. Every other total counts all the reader's rows. */
+  partialTotals: v.array(
+    v.union(
+      v.literal("activeQueries"),
+      v.literal("confirmedJobs"),
+      v.literal("departures30d"),
+      v.literal("jobCardsOpen"),
+      v.literal("jobCardsPending"),
+      v.literal("outstandingAmount"),
+      v.literal("paymentPending"),
+      v.literal("pendingApprovals"),
+      v.literal("proposalsSent"),
+      v.literal("proposalsWithContracting"),
+      v.literal("revenuePipeline"),
+      v.literal("ticketsPending"),
+      v.literal("travellers"),
+      v.literal("visaPending")
+    )
+  ),
   pipelineSnapshot: v.array(pipelineStageSnapshotValidator),
   progress: v.object({
     guestData: progressSliceValidator,
@@ -641,6 +742,141 @@ export const portalSummaryResultValidator = v.object({
   recentActivity: v.array(recentActivityValidator),
   ticketAttentionQueue: v.array(ticketAttentionValidator),
   ticketingStats: ticketingStatsValidator,
+  /** How many of the newest rows the totals named in `partialTotals` counted, if any are. */
+  totalsFromNewest: v.union(v.number(), v.null()),
   upcomingDepartures: v.array(upcomingDepartureValidator),
   urgentActions: v.array(urgentActionValidator),
+});
+
+const homeCountsValidator = v.array(v.object({ count: v.number(), name: v.string() }));
+
+export const homeDecisionsResultValidator = v.object({
+  complete: v.boolean(),
+  rows: v.array(
+    v.object({
+      amount: v.union(v.null(), v.number()),
+      createdAt: isoDateTimeStringValidator,
+      currency: v.union(v.null(), v.string()),
+      id: v.id("approvalRequests"),
+      jobCard: v.optional(v.object({ code: v.string(), id: v.optional(v.id("jobCards")) })),
+      requestCode: v.string(),
+      requestedByName: v.string(),
+      summary: v.string(),
+      type: v.string(),
+    })
+  ),
+  total: v.number(),
+});
+
+export const homeQueriesResultValidator = v.object({
+  breakdown: v.union(
+    v.null(),
+    v.object({
+      source: homeCountsValidator,
+      status: homeCountsValidator,
+      type: homeCountsValidator,
+    })
+  ),
+  complete: v.boolean(),
+  needs: v.array(
+    v.object({
+      query: queryListRowValidator,
+      reason: v.union(
+        v.literal("costing"),
+        v.literal("dates"),
+        v.literal("decision"),
+        v.literal("destination"),
+        v.literal("handoff"),
+        v.literal("revision"),
+        v.literal("send")
+      ),
+      since: nullableIsoDateTimeValidator,
+    })
+  ),
+  needsTotal: v.number(),
+  openTotal: v.number(),
+});
+
+export const homeTrendResultValidator = v.union(
+  v.null(),
+  v.object({
+    complete: v.boolean(),
+    measure: v.literal("confirmed"),
+    points: v.array(v.object({ confirmed: v.number(), month: v.string() })),
+    undated: v.number(),
+  }),
+  v.object({
+    complete: v.boolean(),
+    measure: v.literal("invoices"),
+    points: v.array(v.object({ month: v.string(), outstanding: v.number(), received: v.number() })),
+    undated: v.number(),
+  })
+);
+
+export const homeLeaveResultValidator = v.object({
+  away: v.object({
+    complete: v.boolean(),
+    rows: v.array(
+      v.object({
+        endDate: v.string(),
+        id: v.id("staffLeaveRecords"),
+        leaveType: leaveTypeValidator,
+        staffId: v.id("staffUsers"),
+        staffName: v.string(),
+        startDate: v.string(),
+      })
+    ),
+    /** People, not leave records. */
+    total: v.number(),
+    weekEnd: v.string(),
+    weekStart: v.string(),
+  }),
+  pending: v.object({
+    complete: v.boolean(),
+    decidable: v.number(),
+    rows: v.array(leaveOutputValidator),
+    total: v.number(),
+  }),
+});
+
+export const homeDeparturesResultValidator = v.object({
+  complete: v.boolean(),
+  rows: v.array(
+    v.object({
+      clientName: v.string(),
+      destination: v.string(),
+      id: v.id("jobCards"),
+      jobCode: v.string(),
+      pax: v.number(),
+      progress: v.union(
+        v.null(),
+        v.object({
+          complete: v.boolean(),
+          rooming: v.number(),
+          tickets: v.number(),
+          travellers: v.number(),
+          visas: v.number(),
+        })
+      ),
+      tourManagerName: v.string(),
+      travelStartDate: v.string(),
+    })
+  ),
+  total: v.number(),
+});
+
+export const homeOverdueResultValidator = v.object({
+  amount: v.number(),
+  complete: v.boolean(),
+  rows: v.array(
+    v.object({
+      balanceAmount: v.number(),
+      clientName: v.string(),
+      dueDate: v.string(),
+      id: v.id("invoices"),
+      invoiceNumber: v.string(),
+      jobCode: v.string(),
+    })
+  ),
+  total: v.number(),
 });

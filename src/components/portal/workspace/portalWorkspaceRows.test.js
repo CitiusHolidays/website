@@ -18,6 +18,7 @@ function workspaceRowsInput(overrides = {}) {
     listFilterConfig: [],
     listFilters: {},
     notifications: [],
+    pagination: {},
     pnrs: [],
     proposals: [],
     queries: [],
@@ -35,6 +36,23 @@ function workspaceRowsInput(overrides = {}) {
 }
 
 describe("Portal workspace rows", () => {
+  test("Finds a seat by its traveller, its number or its Job Card", () => {
+    const seats = [
+      { id: "seat_1", jobCode: "JC-1", seatNumber: "14C", travellerName: "Meera Iyer" },
+      { id: "seat_2", jobCode: "JC-2", seatNumber: "15A", travellerName: "Arjun Rao" },
+    ];
+    const found = (search) =>
+      buildPortalWorkspaceRows(
+        workspaceRowsInput({ search, seats, view: "seat-allocation" })
+      ).filteredSeats.map((row) => row.id);
+    expect([found("meera"), found("15a"), found("jc-1"), found("nobody")]).toEqual([
+      ["seat_1"],
+      ["seat_2"],
+      ["seat_1"],
+      [],
+    ]);
+  });
+
   test("Filters query rows by date, status, and search", () => {
     const rows = buildPortalWorkspaceRows(
       workspaceRowsInput({

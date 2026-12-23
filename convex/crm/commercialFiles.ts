@@ -47,12 +47,15 @@ import {
   createActivity,
   getPortalAccess,
   isExternalTourManagerAccess,
+  ownsAuthRecord,
   PERMISSIONS,
   type PortalAccess,
   requireAnyPermission,
 } from "./lib";
 import { linkedQueriesForProposal } from "./proposalRelations";
 import { enqueueProposalQueryCommercialProjections } from "./queryCommercialProjection";
+import { assertStillAsSeen, seenArgs, seenText } from "./seenValues";
+import { resolveTravellerGroupScope } from "./tourManagerGroupScope";
 
 const MAX_PAGE_SIZE = 50;
 const DEFAULT_PAGE_SIZE = 25;
@@ -313,6 +316,9 @@ async function descriptorForSource(
   };
 }
 
+/** `oneGroup`: this person has only one group of the Job Card the files hang on. */
+type ScopedSource = SourceDescriptor & { oneGroup: boolean };
+
 function policySource(source: SourceDescriptor) {
   if (source.sourceType === "query") {
     return { query: source.query, sourceType: source.sourceType } as const;
@@ -335,12 +341,45 @@ function sourceCanRead(access: PortalAccess, source: SourceDescriptor) {
   return canReadCommercialSource(access, policySource(source));
 }
 
+/** For the files of a Query or Proposal, which no group of a Job Card opens. */
 function sourceCanManage(
   access: PortalAccess,
   source: SourceDescriptor,
   teamArea: CommercialFileTeamArea
 ) {
   return canManageCommercialSource(access, policySource(source), teamArea);
+}
+
+/**
+ * A Job Card's files name no group. One group's tour manager keeps the Tour Manager area, where they
+ * add files and change only their own; every other area takes the whole Job Card.
+ */
+async function withGroupScope(
+  ctx: QueryCtx | MutationCtx,
+  access: PortalAccess,
+  source: SourceDescriptor
+): Promise<ScopedSource> {
+  const scope =
+    source.sourceType === "jobCard"
+      ? await resolveTravellerGroupScope(ctx, access, source.jobCard, source.linkedQuery)
+      : null;
+  return { ...source, oneGroup: scope?.kind === "batches" };
+}
+
+function sourceTeamAreas(access: PortalAccess, source: ScopedSource) {
+  const areas = writableTeamAreasForSource(access, policySource(source));
+  return source.oneGroup ? areas.filter((area) => area === "tourManager") : areas;
+}
+
+function canManageFile(
+  access: PortalAccess,
+  source: ScopedSource,
+  file: Pick<Doc<"commercialFiles">, "createdBy" | "teamArea">
+) {
+  return (
+    sourceTeamAreas(access, source).includes(file.teamArea) &&
+    (!source.oneGroup || ownsAuthRecord(access, file.createdBy))
+  );
 }
 
 async function canReadFileThroughChain(
@@ -387,7 +426,12 @@ async function authorizeEntryPoint(
   return { chain, source };
 }
 
-async function chainSources(ctx: QueryCtx, entryPoint: CommercialFileSourceType, entityId: string) {
+async function chainSources(
+  ctx: QueryCtx,
+  access: PortalAccess,
+  entryPoint: CommercialFileSourceType,
+  entityId: string
+) {
   const chain = await resolveCommercialChain(ctx, entryPoint, entityId);
   const [querySources, proposalSources, jobCardSources] = await Promise.all([
     Promise.all(
@@ -406,13 +450,15 @@ async function chainSources(ctx: QueryCtx, entryPoint: CommercialFileSourceType,
       )
     ),
   ]);
-  return [...querySources, ...proposalSources, ...jobCardSources].filter(
-    (source): source is SourceDescriptor => source !== null
+  return await Promise.all(
+    [...querySources, ...proposalSources, ...jobCardSources].flatMap((source) =>
+      source ? [withGroupScope(ctx, access, source)] : []
+    )
   );
 }
 
-function sourceOption(access: PortalAccess, source: SourceDescriptor) {
-  const teamAreas = writableTeamAreasForSource(access, policySource(source));
+function sourceOption(access: PortalAccess, source: ScopedSource) {
+  const teamAreas = sourceTeamAreas(access, source);
   return {
     code: source.code,
     id: source.id,
@@ -425,10 +471,10 @@ function sourceOption(access: PortalAccess, source: SourceDescriptor) {
 function rowFromRegistry(
   row: Doc<"commercialFiles">,
   access: PortalAccess,
-  source: SourceDescriptor,
+  source: ScopedSource,
   includeHistory: boolean
 ) {
-  const canManage = sourceCanManage(access, source, row.teamArea);
+  const canManage = canManageFile(access, source, row);
   const canOverride = shouldAllowHistoryOverride(access);
   const canRestore = row.lifecycle === "deleted" && (canManage || canOverride);
   const canRestoreHistory = row.lifecycle === "history" && (canManage || canOverride);
@@ -476,11 +522,11 @@ function rowFromLegacy(
     storageId: string;
     category: CommercialFileCategory;
   },
-  source: SourceDescriptor,
+  source: ScopedSource,
   access: PortalAccess
 ) {
   const teamArea = defaultTeamAreaForSource(source.sourceType);
-  const canManage = sourceCanManage(access, source, teamArea);
+  const canManage = canManageFile(access, source, { createdBy: file.createdBy, teamArea });
   return {
     attachmentId: file.id,
     canDelete: canManage,
@@ -830,7 +876,7 @@ export async function listCommercialFiles(
       writableSources: [],
     };
   }
-  const sources = await chainSources(ctx, args.entryPoint, args.entityId);
+  const sources = await chainSources(ctx, access, args.entryPoint, args.entityId);
   const writableSources = sources.flatMap((source) => {
     const option = sourceOption(access, source);
     return option.teamAreas.length > 0 ? [option] : [];
@@ -843,10 +889,10 @@ export async function listCommercialFiles(
     teamAreas: [],
   }));
 
-  const registryRows: Array<{ row: Doc<"commercialFiles">; source: SourceDescriptor }> = [];
+  const registryRows: Array<{ row: Doc<"commercialFiles">; source: ScopedSource }> = [];
   const legacyRows: Array<{
     file: Awaited<ReturnType<typeof legacyRowsForSource>>[number];
-    source: SourceDescriptor;
+    source: ScopedSource;
   }> = [];
   for (const source of sources) {
     for (const row of await registryRowsForSource(ctx, source)) {
@@ -1106,9 +1152,14 @@ export const createFile = internalMutation({
         ? (ctx.db.normalizeId("staffUsers", args.accessStaffId) ?? undefined)
         : undefined,
     };
-    const source = await descriptorForSource(ctx, args.sourceType, args.sourceId);
+    const found = await descriptorForSource(ctx, args.sourceType, args.sourceId);
+    const source = found && (await withGroupScope(ctx, access, found));
     if (
-      !(source && sourceCanRead(access, source) && sourceCanManage(access, source, args.teamArea))
+      !(
+        source &&
+        sourceCanRead(access, source) &&
+        sourceTeamAreas(access, source).includes(args.teamArea)
+      )
     ) {
       throw new ConvexError("FORBIDDEN");
     }
@@ -1227,16 +1278,17 @@ async function loadMutableFile(ctx: MutationCtx, access: PortalAccess, fileId: s
   if (!sourceCanRead(access, source)) {
     throw new ConvexError("FORBIDDEN");
   }
-  return { row, source, timestamp };
+  return { row, source: await withGroupScope(ctx, access, source), timestamp };
 }
 
 export const updateNote = mutationWithAccess({
-  args: { fileId: v.string(), note: v.optional(v.string()) },
+  args: { fileId: v.string(), note: v.optional(v.string()), ...seenArgs },
   handler: async (ctx, args, access) => {
     const { row, source, timestamp } = await loadMutableFile(ctx, access, args.fileId);
-    if (!sourceCanManage(access, source, row.teamArea) || row.lifecycle !== "active") {
+    if (!canManageFile(access, source, row) || row.lifecycle !== "active") {
       throw new ConvexError("FORBIDDEN");
     }
+    assertStillAsSeen(args, { note: seenText("Note", row.note) });
     await ctx.db.patch("commercialFiles", row._id, {
       note: args.note?.trim() || undefined,
       updatedAt: timestamp,
@@ -1257,7 +1309,7 @@ export const deleteFile = mutationWithAccess({
   args: { fileId: v.string() },
   handler: async (ctx, args, access) => {
     const { row, source, timestamp } = await loadMutableFile(ctx, access, args.fileId);
-    if (!sourceCanManage(access, source, row.teamArea) || row.lifecycle === "deleted") {
+    if (!canManageFile(access, source, row) || row.lifecycle === "deleted") {
       throw new ConvexError("FORBIDDEN");
     }
     await ctx.db.patch("commercialFiles", row._id, {
@@ -1366,7 +1418,8 @@ export const restoreFile = mutationWithAccess({
     if (
       !(
         source &&
-        (sourceCanManage(access, source, row.teamArea) || shouldAllowHistoryOverride(access))
+        (canManageFile(access, await withGroupScope(ctx, access, source), row) ||
+          shouldAllowHistoryOverride(access))
       )
     ) {
       throw new ConvexError("FORBIDDEN");

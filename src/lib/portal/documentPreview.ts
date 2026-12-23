@@ -2,8 +2,11 @@ import {
   DOCUMENT_PREVIEW_ROLLOUT_STAGES,
   documentPreviewRolloutStage,
 } from "@convex/crm/documentPreviewRollout";
+import { expectDownload } from "./pageLeave";
 
 export const DOCUMENT_PREVIEW_EVENT = "citius:document-preview";
+/** The address keeps the open document here, so a shared link and Back both work. */
+export const PREVIEW_HISTORY_PARAM = "preview";
 
 declare global {
   interface WindowEventMap {
@@ -181,10 +184,34 @@ export function fileNameFromContentDisposition(header: string | null) {
 export function requestDocumentPreview(request: DocumentPreviewRequest) {
   portalFileUrl(request.sourceUrl);
   if (!documentPreviewRolloutAllows(request)) {
+    expectDownload();
     window.location.assign(portalFileDownloadUrl(request.sourceUrl));
     return false;
   }
   return window.dispatchEvent(
     new CustomEvent<DocumentPreviewRequest>(DOCUMENT_PREVIEW_EVENT, { detail: request })
   );
+}
+
+function clickCanOpenInViewer(event: MouseEvent, anchor: HTMLAnchorElement) {
+  return (
+    event.button === 0 &&
+    !(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) &&
+    !anchor.hasAttribute("download") &&
+    anchor.pathname.startsWith(PORTAL_FILE_ROUTE_PREFIX)
+  );
+}
+
+/** A click on a link to a portal file opens the viewer instead of following the link. */
+export function openPortalFileLink(event: MouseEvent) {
+  const { target } = event;
+  const anchor = target instanceof Element ? target.closest("a") : null;
+  if (!(anchor instanceof window.HTMLAnchorElement && clickCanOpenInViewer(event, anchor))) {
+    return;
+  }
+  event.preventDefault();
+  requestDocumentPreview({
+    fileName: anchor.getAttribute("download") || anchor.textContent?.trim() || undefined,
+    sourceUrl: `${anchor.pathname}${anchor.search}`,
+  });
 }

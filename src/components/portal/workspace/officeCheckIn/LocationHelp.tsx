@@ -29,10 +29,7 @@ function HelpSteps({ platform }: { platform: LocationHelpPlatform }) {
 export function LocationHelp({ platform }: { platform: LocationHelpPlatform | null }) {
   const [first, ...others] = locationHelpOrder(platform);
   return (
-    <section
-      aria-labelledby={HEADING_ID}
-      className="grid gap-3 rounded-lg border border-brand-border bg-white px-3 py-3"
-    >
+    <section aria-labelledby={HEADING_ID} className="grid gap-3 border-brand-border border-t pt-4">
       <h3 className="font-medium text-brand-dark text-sm" id={HEADING_ID}>
         How to turn location on
       </h3>

@@ -59,6 +59,7 @@ import {
   travelBatchIdResultValidator,
   travelBatchListPageResultValidator,
 } from "./returnContracts";
+import { seenArgs } from "./seenValues";
 import {
   buildTravelBatchReference as buildTravelBatchReferenceImplementation,
   formatTravelBatchCode as formatTravelBatchCodeImplementation,
@@ -207,6 +208,7 @@ export const update = mutation({
     destination: v.optional(v.string()),
     jobCardId: v.string(),
     roomCount: v.optional(v.number()),
+    ...seenArgs,
     travelEndDate: v.optional(v.string()),
     travelStartDate: v.optional(v.string()),
   },
@@ -244,6 +246,7 @@ export const updateTravelBatch = mutation({
     operationsOwnerId: v.optional(v.string()),
     operationsOwnerName: v.optional(v.string()),
     roomCount: v.optional(v.number()),
+    ...seenArgs,
     status: v.optional(JOB_CARD_STATUS),
     ticketingOwnerId: v.optional(v.string()),
     ticketingOwnerName: v.optional(v.string()),

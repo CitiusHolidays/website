@@ -43,7 +43,7 @@ class-token violation. These are the intentional exceptions:
 | Surface | Property | Reason |
 | --- | --- | --- |
 | Header compact state | width, height, padding | The header's measured compact geometry is an approved preservation boundary pending any separately measured replacement. |
-| Auth underline and pilgrimage/Sacred Bharat progress bars | width | The changing width is the visual value itself, not an incidental layout side effect. |
+| Auth underline and the progress bars of pilgrimage, Sacred Bharat and a trip photo's upload | width | The changing width is the visual value itself, not an incidental layout side effect. |
 | Trending destination copy accordion | height | Accordion revealing rest-versus-hover copy on an `items-end` card; measured pixel height interpolates, unlike `auto` or `1fr`. |
 | Animated submit label state | position | Motion switches the old/new labels between relative and absolute positioning as a discrete state; it does not interpolate the property. |
 
@@ -70,8 +70,45 @@ full-card stage transitions.
 
 ## Portal CRM motion
 
-Portal toasts, entity/import modals, confirm dialogs, and list-toolbar filter expand use Motion with **GPU `transform` strings** only — not `x`, `y`, `scale`, or `scaleY` shorthand props on `animate` / `initial` / `exit`. Toasts enter and exit from the same bottom edge (`translateY(100%)`). JS-driven portal motion must branch on `useReducedMotion()`; do not rely on the global 1ms CSS override alone.
+Portal overlays (drawer, phone menu, dialogs, menus, popovers, tooltips) use CSS transitions on
+`opacity` and `transform` from Base UI's `data-starting-style` and `data-ending-style`, never
+keyframes, so an interrupted one turns back from where it is. They share the `--portal-t-*` durations
+and `--portal-ease-out`. Small overlays start 4px towards their trigger; dialogs open from the centre;
+an exit is never longer than its enter. An overlay keeps its contents until it has gone. Use Motion
+only where CSS cannot do the job, with full `transform` strings and a `useReducedMotion()` branch.
 
-The command palette still mounts and unmounts **without** open/close animation. Sidebar active-route
-indication is static (no `layoutId` spring). Mounted interaction tests cover the observable menu,
-dialog, toast, and reduced-motion behavior.
+| Overlay | Class | In | Out |
+| --- | --- | --- | --- |
+| Menu, popover | `.portal-pop` | 150ms | 100ms |
+| Tooltip, the reason behind an attention mark | `.portal-tip` | 125ms, fade only | at once |
+| Dialog and its scrim | `.portal-dialog`, `.portal-dialog-scrim` | 200ms | 150ms |
+| Record drawer, phone menu and their scrims | `.portal-record-*`, `.portal-menu-*` | 200ms | 150ms |
+
+`PortalDialogContents` and `PortalDialogOpenings` keep a closing dialog's contents. Toasts enter and
+leave by the bottom edge in 180ms, and have no transition while they are dragged. Select lists and the
+command palette open and close at once, and the sidebar's active marker does not travel. The Customer
+Account menu keeps its own movement: it passes `motionEasing` to `PortalActionMenu`, and staff menus do
+not.
+
+**Keyboard.** Nothing in the portal plays on a keyboard action. `data-portal-input="key"` on the root
+element removes overlay transitions and press feedback; do not test for the keyboard per component.
+`src/lib/portal/inputMode.ts` writes it. Tooltips and attention reasons follow Base UI's
+`data-instant` instead, because they may open by hover while the last input was a key. The drawer's
+`data-still` is for a record opened by its address.
+
+**Press.** Solid and outlined buttons scale to 0.97. Every other control takes the `--portal-press`
+tint. There is no third style. Inside `.portal-shell` a button, link, tab, radio, switch or summary has
+the tint without a class, and a checkbox tints its box. On a deep fill, where ink does not show, the
+tint comes from the white words. A menu or select list that opens on the press is the answer to it.
+
+**Hover.** Buttons and chips change over `--portal-t-state`. Rows, menu items, options and links in
+lists change at once.
+
+**Reduced motion.** Portal overlays carry `.motion-reduce-spatial`, so they fade and do not move. The
+copy icons carry it too, to keep their fade. Solid buttons are tinted instead of scaled.
+
+**Layout animation.** The app loads Motion's `domAnimation`, so `layout`, `layoutId` and `LayoutGroup`
+do nothing in the portal. Do not add them.
+
+`src/components/portal/portalControls.mounted.test.jsx` holds the press, overlay and keyboard rules on
+the real stylesheet.

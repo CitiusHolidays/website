@@ -52,17 +52,36 @@ export function jobCardFilterOptions(jobCards: PortalJobCardOption[] | undefined
   ];
 }
 
+/** Adds the filtered Job Card when it is not in the loaded page, so the filter never shows its id. */
+export function withSelectedJobCard(
+  jobCards: PortalJobCardOption[] | undefined,
+  selectedId: string,
+  known: Array<{ clientName?: string; id: Key; jobCode: string }> | undefined
+) {
+  if (!selectedId || jobCards?.some((job) => String(job.id) === selectedId)) {
+    return jobCards;
+  }
+  const match = known?.find((job) => String(job.id) === selectedId);
+  return match ? [...(jobCards ?? []), { ...match, id: selectedId }] : jobCards;
+}
+
+/** Rooming and Passport list travellers, so Delete there takes the whole traveller. Say so. */
+export function deleteTravellerMessage(fullName: string, listed: "passport" | "rooming entry") {
+  return `Delete traveller ${fullName}? This removes the traveller and all their records (passport, visa, ticket and rooming), not only the ${listed}. This cannot be undone.`;
+}
+
 export function passportRowAttention(row: PassportExpiryRow): PortalGridAttention | undefined {
   const info = getPassportExpiryInfo({
     expiryDate: row.passportExpiryDate,
     travelDate: row.travelStartDate || row.travelDate,
   });
   const { level } = info;
+  const repeats = ["passport-expiry"];
   if (level === "expired" || level === "critical") {
-    return { label: formatPassportExpiryLabel(info), tone: "danger" };
+    return { label: formatPassportExpiryLabel(info), repeats, tone: "danger" };
   }
   return level === "warning"
-    ? { label: formatPassportExpiryLabel(info), tone: "warning" }
+    ? { label: formatPassportExpiryLabel(info), repeats, tone: "warning" }
     : undefined;
 }
 

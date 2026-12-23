@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 const MIGRATED_MODULES = [
   "activity.ts",
   "approvals.ts",
+  "callingBoard.ts",
   "dashboard.ts",
   "expenseAttachmentActions.ts",
   "expenseAttachments.ts",

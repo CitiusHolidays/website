@@ -30,6 +30,16 @@ import {
   mapInBoundedBatches,
 } from "./paginationPolicy";
 import {
+  assertStillAsSeen,
+  type SeenValues,
+  seenArgs,
+  seenDate,
+  seenFlag,
+  seenLink,
+  seenNumber,
+  seenText,
+} from "./seenValues";
+import {
   accountsStaffListResultValidator,
   portalAccessResultValidator,
   staffDirectoryListPageResultValidator,
@@ -175,6 +185,7 @@ interface UpsertStaffArgs {
   reportingManagerName?: string;
   reportingManagerStaffId?: string;
   roles: string[];
+  seen?: SeenValues;
   staffId?: string;
 }
 
@@ -232,6 +243,65 @@ function buildStaffPayload(
     reportingManagerStaffId: options.reportingManager?._id,
     roles: options.roles,
     updatedAt: options.now,
+  };
+}
+
+function seenStaffFields(staff: Doc<"staffUsers">) {
+  return {
+    active: seenFlag("Active", staff.active),
+    confirmationDate: seenDate("Confirmation date", staff.confirmationDate),
+    department: seenText("Department", staff.department),
+    email: seenText("Email", staff.email),
+    emailAlertRoles: {
+      label: "Additional email alert roles",
+      value: staff.emailAlertRoles ?? [],
+      words: (staff.emailAlertRoles ?? []).join(", "),
+    },
+    employmentStatus: seenText("Employment status", staff.employmentStatus ?? "Confirmed"),
+    function: seenText("Function", staff.function),
+    joiningDate: seenDate("Joining date", staff.joiningDate),
+    leaveHeadApproverId: seenLink("Leave head approver", staff.leaveHeadApproverId),
+    leavePolicyGroup: seenText("Leave policy group", staff.leavePolicyGroup),
+    location: seenText("Location", staff.location),
+    marriageLeaveUsed: seenFlag("Marriage leave taken", staff.marriageLeaveUsed),
+    maternityEventsUsed: seenNumber("Maternity leave taken", staff.maternityEventsUsed ?? 0),
+    mobile: seenText("Mobile", staff.mobile),
+    name: seenText("Name", staff.name),
+    paternityEventsUsed: seenNumber("Paternity leave taken", staff.paternityEventsUsed ?? 0),
+    reportingManagerName: seenText("Reporting manager", staff.reportingManagerName),
+    reportingManagerStaffId: seenLink(
+      "Reporting manager",
+      staff.reportingManagerStaffId,
+      staff.reportingManagerName
+    ),
+    roles: { label: "Roles", value: staff.roles, words: staff.roles.join(", ") },
+  };
+}
+
+/**
+ * With `seen`, only the fields it names were changed. The others came from a form that may be old,
+ * so they are not read: a manager who has left meanwhile does not stop someone fixing a phone number.
+ */
+async function staffArgsToSave(ctx: MutationCtx, sent: UpsertStaffArgs) {
+  const { seen } = sent;
+  const staffId = sent.staffId ? ctx.db.normalizeId("staffUsers", sent.staffId) : null;
+  const stored = seen && staffId ? await ctx.db.get("staffUsers", staffId) : null;
+  if (!(seen && stored)) {
+    return { args: sent, isChanged: () => true };
+  }
+  const isChanged = (field: string) =>
+    field === "updatedAt" || (field === "emailNormalized" ? "email" : field) in seen;
+  return {
+    args: {
+      ...sent,
+      email: isChanged("email") ? sent.email : stored.email,
+      leaveHeadApproverId: isChanged("leaveHeadApproverId") ? sent.leaveHeadApproverId : undefined,
+      reportingManagerStaffId: isChanged("reportingManagerStaffId")
+        ? sent.reportingManagerStaffId
+        : undefined,
+      roles: isChanged("roles") ? sent.roles : stored.roles,
+    },
+    isChanged,
   };
 }
 
@@ -433,10 +503,12 @@ export const upsertStaff = mutation({
     reportingManagerName: v.optional(v.string()),
     reportingManagerStaffId: v.optional(v.string()),
     roles: v.array(v.string()),
+    ...seenArgs,
     staffId: v.optional(v.string()),
   },
-  handler: async (ctx, args) => {
+  handler: async (ctx, sent) => {
     const access = await requireStaff(ctx, PERMISSIONS.MANAGE_STAFF);
+    const { args, isChanged } = await staffArgsToSave(ctx, sent);
     const emailNormalized = normalizeEmail(args.email);
     if (!emailNormalized?.includes("@")) {
       throw new ConvexError("A valid email is required");
@@ -480,7 +552,12 @@ export const upsertStaff = mutation({
         throw new ConvexError("Email is already assigned to another staff member");
       }
 
-      await ctx.db.patch("staffUsers", normalizedStaffId, payload);
+      assertStillAsSeen(args, seenStaffFields(current));
+      await ctx.db.patch(
+        "staffUsers",
+        normalizedStaffId,
+        Object.fromEntries(Object.entries(payload).filter(([field]) => isChanged(field)))
+      );
 
       await recordBootstrapProvisioning(ctx, access, normalizedStaffId, "bootstrap_staff_updated");
 

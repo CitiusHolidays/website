@@ -8,11 +8,11 @@ Customer Account identity.
 
 - `sacred-bharat` the landing page renders "Sacred Bharat" without page or console errors.
 - `sacred-bharat-events` the page's `POST /api/sacred-bharat/events` gateway accepts events.
-- `sacred-bharat-trail` a trail page such as `/sacred-bharat/trails/shiva-trail` renders.
+- `sacred-bharat-trail` an old trail address such as `/sacred-bharat/trails/shiva-trail` opens `/sacred-bharat`.
 
 ## How to get to it (user POV)
 
-- Open `/sacred-bharat` from the site navigation or directly; choose a trail.
+- Open `/sacred-bharat` from the site navigation or directly.
 
 ## Driving it with agent-browser smoke
 

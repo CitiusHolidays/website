@@ -2,7 +2,7 @@ import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 import { cva, type VariantProps } from "./foundation/variants";
 
-const skeletonVariants = cva("animate-pulse", {
+const skeletonVariants = cva("motion-safe:animate-pulse", {
   defaultVariants: { surface: "staff" },
   variants: {
     surface: {

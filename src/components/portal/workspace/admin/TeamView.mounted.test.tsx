@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { act } from "react";
+import { drawBothRowLayouts } from "@/components/portal/rowLayoutTestDom";
 import type { PortalTeamDirectoryRow } from "../portalViewTypes";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
@@ -13,7 +14,9 @@ beforeAll(async () => {
   Object.assign(globalThis, {
     cancelAnimationFrame: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
     document: dom.window.document,
+    Element: dom.window.Element,
     Event: dom.window.Event,
+    getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
     HTMLElement: dom.window.HTMLElement,
     IS_REACT_ACT_ENVIRONMENT: true,
     MouseEvent: dom.window.MouseEvent,
@@ -77,11 +80,12 @@ async function mount() {
 }
 
 describe("Team Directory", () => {
-  test("shows name with role, department, location, email and mobile, with Function optional", async () => {
+  test("gives each fact its own column, with Function optional", async () => {
     const view = await mount();
     try {
       expect(view.headers()).toEqual([
-        "Name and role",
+        "Name",
+        "Role",
         "Department",
         "Location",
         "Email",
@@ -97,7 +101,11 @@ describe("Team Directory", () => {
       );
       expect(eshaRow?.lastElementChild?.textContent).toBe("-");
 
-      const toggle = view.container.querySelector<HTMLElement>('[aria-label="Function column"]');
+      const columnsButton = [...view.container.querySelectorAll("button")].find(
+        (button) => button.textContent?.trim() === "Columns"
+      );
+      await act(async () => columnsButton?.click());
+      const toggle = document.querySelector<HTMLElement>('[aria-label="Function column"]');
       expect(toggle).not.toBeNull();
       await act(async () => toggle?.click());
       expect(view.headers()).not.toContain("Function");
@@ -108,6 +116,7 @@ describe("Team Directory", () => {
 
   test("links email and mobile with accessible names in the table and the phone cards", async () => {
     const view = await mount();
+    await drawBothRowLayouts();
     try {
       const mail = [...view.container.querySelectorAll('a[href="mailto:bhavesh@citius.example"]')];
       const call = [...view.container.querySelectorAll('a[href="tel:+919820000137"]')];

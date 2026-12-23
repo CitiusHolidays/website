@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { act, useRef, useState } from "react";
+import { questionIsIn, until } from "./portalTestWaits";
 
 const REDUCED_MOTION_QUERY = /prefers-reduced-motion:\s*reduce/;
 const doNothing = () => undefined;
@@ -79,16 +80,17 @@ function deferred() {
   return { promise, reject, resolve };
 }
 
-function flushFocusFrame() {
-  return act(async () => new Promise((resolve) => setTimeout(resolve, 350)));
-}
+/** The question is gone and `node` has the focus. */
+const isBackOn = (node) => () =>
+  !document.querySelector('[role="alertdialog"]') && document.activeElement === node;
 
-function Harness({ action, danger = true, onResult }) {
+function Harness({ action, danger = true, losesWork, onResult }) {
   const { confirm } = usePortalConfirm();
   const openConfirm = async () => {
     const result = await confirm({
       confirmLabel: "Delete",
       danger,
+      losesWork,
       message: "Delete this record?",
       onConfirm: action,
       title: "Delete record",
@@ -123,7 +125,7 @@ async function verifyFallbackRestore(openerState) {
   const fallback = container.querySelector('[data-testid="confirm-fallback"]');
   trigger.focus();
   await act(async () => trigger.click());
-  await flushFocusFrame();
+  await until(questionIsIn);
 
   const backdrop = document.querySelector(".portal-confirm-backdrop");
   const pointerDown = new PointerEvent("pointerdown", { bubbles: true, cancelable: true });
@@ -145,7 +147,7 @@ async function verifyFallbackRestore(openerState) {
   act(() => {
     document.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" }));
   });
-  await flushFocusFrame();
+  await until(isBackOn(fallback));
   expect(result).toBe(false);
   expect(document.activeElement).toBe(fallback);
 
@@ -213,7 +215,7 @@ describe("Mounted portal confirmation", () => {
     const trigger = container.querySelector('[data-testid="confirm-trigger"]');
     trigger.focus();
     await act(async () => trigger.click());
-    await flushFocusFrame();
+    await until(questionIsIn);
 
     const dialog = document.querySelector('[role="alertdialog"]');
     const [cancel, confirm] = dialog.querySelectorAll("button");
@@ -225,19 +227,15 @@ describe("Mounted portal confirmation", () => {
     const [beforeGuard, afterGuard] = dialog.parentElement.querySelectorAll(
       '[data-base-ui-focus-guard][data-type="inside"]'
     );
-    await act(async () => {
-      beforeGuard.focus();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
+    act(() => beforeGuard.focus());
+    await until(() => document.activeElement === confirm);
     expect(document.activeElement).toBe(confirm);
-    await act(async () => {
-      afterGuard.focus();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
+    act(() => afterGuard.focus());
+    await until(() => document.activeElement === cancel);
     expect(document.activeElement).toBe(cancel);
 
     await act(async () => cancel.click());
-    await flushFocusFrame();
+    await until(isBackOn(trigger));
     expect(result).toBe(false);
     expect(document.activeElement).toBe(trigger);
 
@@ -266,7 +264,7 @@ describe("Mounted portal confirmation", () => {
     let trigger = container.querySelector('[data-testid="confirm-trigger"]');
     trigger.focus();
     await act(async () => trigger.click());
-    await flushFocusFrame();
+    await until(questionIsIn);
     let confirm = [...document.querySelectorAll('[role="alertdialog"] button')].at(-1);
     act(() => {
       confirm.click();
@@ -283,7 +281,7 @@ describe("Mounted portal confirmation", () => {
     });
     expect(document.querySelector('[role="alertdialog"]')).not.toBeNull();
     await act(async () => firstAttempt.resolve());
-    await flushFocusFrame();
+    await until(isBackOn(trigger));
     expect(result).toBe(true);
     expect(document.activeElement).toBe(trigger);
 
@@ -299,7 +297,7 @@ describe("Mounted portal confirmation", () => {
     });
     trigger = container.querySelector('[data-testid="confirm-trigger"]');
     await act(async () => trigger.click());
-    await flushFocusFrame();
+    await until(questionIsIn);
     confirm = [...document.querySelectorAll('[role="alertdialog"] button')].at(-1);
     await act(async () => confirm.click());
     expect(document.querySelector('[role="alert"]')?.textContent).toContain(
@@ -309,10 +307,40 @@ describe("Mounted portal confirmation", () => {
     expect(document.activeElement?.textContent).toBe("Cancel");
 
     await act(async () => document.querySelector('[role="alertdialog"] button').click());
-    await flushFocusFrame();
+    await until(isBackOn(trigger));
     expect(result).toBe(false);
     expect(document.activeElement).toBe(trigger);
 
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  test("Puts the safe choice first in one layout, and marks an action that loses work in red", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const look = async (props) => {
+      await renderHarness(root, { action: undefined, onResult: doNothing, ...props });
+      await act(async () => container.querySelector('[data-testid="confirm-trigger"]').click());
+      await until(questionIsIn);
+      const [cancel, action] = document.querySelectorAll('[role="alertdialog"] button');
+      const seen = {
+        action: action.className,
+        focused: document.activeElement === cancel,
+        layout: cancel.parentElement.className,
+      };
+      await act(async () => cancel.click());
+      await until(() => !document.querySelector('[role="alertdialog"]'));
+      return seen;
+    };
+    const discard = await look({ danger: false, losesWork: true });
+    const plain = await look({ danger: false, losesWork: false });
+    const held = await look({ danger: true });
+    expect(discard.action).toBe("portal-danger-btn");
+    expect(plain.action).toBe("portal-primary-btn");
+    expect(held.action).toContain("portal-hold-btn");
+    expect([discard.focused, plain.focused, held.focused]).toEqual([true, true, true]);
+    expect(new Set([discard.layout, plain.layout, held.layout]).size).toBe(1);
     await act(async () => root.unmount());
     container.remove();
   });
@@ -324,7 +352,7 @@ describe("Mounted portal confirmation", () => {
     await renderHarness(root, { action: undefined, onResult: doNothing });
     const trigger = container.querySelector('[data-testid="confirm-trigger"]');
     await act(async () => trigger.click());
-    await flushFocusFrame();
+    await until(questionIsIn);
     const confirm = [...document.querySelectorAll('[role="alertdialog"] button')].at(-1);
     expect(confirm.textContent).toContain("Hold to delete");
     await act(async () => root.unmount());
@@ -343,7 +371,7 @@ describe("Mounted portal confirmation", () => {
       },
     });
     await act(async () => container.querySelector('[data-testid="confirm-trigger"]').click());
-    await flushFocusFrame();
+    await until(questionIsIn);
     const hold = document.querySelector('[data-testid="portal-confirm-hold"]');
 
     act(() => {
@@ -382,12 +410,12 @@ describe("Mounted portal confirmation", () => {
     const outerTrigger = container.querySelector('[data-testid="outer-dialog-trigger"]');
     outerTrigger.focus();
     await act(async () => outerTrigger.click());
-    await flushFocusFrame();
+    await until(() => document.activeElement?.dataset.testid === "nested-remove");
     const remove = document.querySelector('[data-testid="nested-remove"]');
     expect(document.activeElement).toBe(remove);
 
     await act(async () => remove.click());
-    await flushFocusFrame();
+    await until(questionIsIn);
     const alert = document.querySelector('[role="alertdialog"]');
     const outerWhileNested = document.querySelector('[data-testid="nested-base-dialog"]');
     const cancel = alert.querySelector('[data-testid="portal-confirm-cancel"]');
@@ -398,7 +426,7 @@ describe("Mounted portal confirmation", () => {
     act(() => {
       document.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" }));
     });
-    await flushFocusFrame();
+    await until(isBackOn(remove));
     const outerDialog = document.querySelector('[data-testid="nested-base-dialog"]');
     expect(result).toBe(false);
     expect(document.querySelector('[role="alertdialog"]')).toBeNull();
@@ -414,7 +442,7 @@ describe("Mounted portal confirmation", () => {
     act(() => {
       document.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" }));
     });
-    await flushFocusFrame();
+    await until(isBackOn(outerTrigger));
     expect(document.querySelector('[data-testid="nested-base-dialog"]')).toBeNull();
     expect(document.activeElement).toBe(outerTrigger);
 

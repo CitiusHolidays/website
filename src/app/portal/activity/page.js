@@ -1,5 +1,6 @@
-import PortalWorkspace from "@/components/portal/PortalWorkspace";
+import { NotificationsLoading } from "@/components/portal/NotificationsLoading";
+import WorkspacePage from "@/components/portal/WorkspacePage";
 
 export default function PortalActivityPage() {
-  return <PortalWorkspace view="activity" />;
+  return <WorkspacePage body={<NotificationsLoading />} view="activity" />;
 }

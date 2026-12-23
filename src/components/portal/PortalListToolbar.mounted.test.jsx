@@ -1,15 +1,16 @@
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { act } from "react";
-import { createRoot } from "react-dom/client";
 import { getListFilterConfig } from "@/lib/portal/listFilterConfig";
-import PortalListToolbar from "./PortalListToolbar";
+import { createPortalSearchInput } from "@/lib/portal/searchInput";
 import { buildPortalWorkspaceFilters } from "./workspace/portalWorkspaceFilters";
 
+let createRoot;
+let PortalListToolbar;
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   url: "https://citiusholidays.com/portal/queries",
 });
-beforeAll(() => {
+beforeAll(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   globalThis.window = dom.window;
   globalThis.document = dom.window.document;
@@ -19,11 +20,18 @@ beforeAll(() => {
   globalThis.Node = dom.window.Node;
   globalThis.Event = dom.window.Event;
   globalThis.requestAnimationFrame = (callback) => setTimeout(callback, 0);
+  globalThis.cancelAnimationFrame = clearTimeout;
+  // React and Base UI look at the document when they load.
+  ({ createRoot } = await import("react-dom/client"));
+  ({ default: PortalListToolbar } = await import("./PortalListToolbar"));
 });
 afterAll(() => dom.window.close());
 
 const buttons = (container, text) =>
   [...container.querySelectorAll("button")].filter((button) => button.textContent === text);
+
+const filtersButton = (container) => container.querySelector("[data-filters-trigger]");
+const filterMenu = () => document.querySelector('[role="dialog"][aria-label="Filters"]');
 
 async function mount(props) {
   const container = document.createElement("div");
@@ -52,6 +60,7 @@ describe("Staff list filter recovery", () => {
     const setListFilters = mock();
     const createSavedView = mock();
     const listFilterConfig = getListFilterConfig("queries");
+    const searchInput = createPortalSearchInput("Cedar");
     const filters = buildPortalWorkspaceFilters({
       allowed: true,
       createSavedView,
@@ -63,7 +72,7 @@ describe("Staff list filter recovery", () => {
       removeSavedView: mock(),
       savedViews: [],
       search: "Cedar",
-      searchParams: new URLSearchParams(window.location.search),
+      searchInput,
       setDateRange,
       setJobCardFilter,
       setListFilters,
@@ -76,14 +85,16 @@ describe("Staff list filter recovery", () => {
       dateRange: {},
       filtersActive: filters.filtersActive,
       listFilterConfig,
+      listFilters: { salesStatus: "Order Confirmed" },
       onClearAllFilters: filters.clearAllFilters,
       resultCount: 0,
       search: "Cedar",
-      setSearch,
+      searchInput,
     });
-    const [toggle] = buttons(view.container, "Filters active");
+    const toggle = filtersButton(view.container);
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(view.container.textContent).toContain("0 loaded results");
+    expect(toggle.textContent).toContain("1 active");
+    expect(view.container.textContent).toContain("0 records");
     expect(buttons(view.container, "Clear filters")).toHaveLength(1);
     await act(() => buttons(view.container, "Clear filters")[0].click());
     expect(setSearch.mock.calls).toEqual([[""]]);
@@ -107,10 +118,10 @@ describe("Staff list filter recovery", () => {
       filtersActive: true,
       onClearAllFilters: clear,
       search: "Avery",
-      setSearch: mock(),
+      searchInput: createPortalSearchInput("Avery"),
       showPeriodFilter: false,
     });
-    expect(buttons(view.container, "Filters")).toHaveLength(0);
+    expect(filtersButton(view.container)).toBeNull();
     await act(() => buttons(view.container, "Clear filters")[0].click());
     expect(clear).toHaveBeenCalledTimes(1);
     await view.unmount();
@@ -127,7 +138,7 @@ describe("Staff list filter recovery", () => {
       filtersActive: false,
       onClearAllFilters: mock(),
       search: "",
-      setSearch: mock(),
+      searchInput: createPortalSearchInput(""),
       showPeriodFilter: false,
     });
     expect(buttons(view.container, "Clear filters")).toHaveLength(0);
@@ -144,15 +155,12 @@ describe("Staff list filter recovery", () => {
         listFilters: {},
         onClearAllFilters: mock(),
         search: "",
+        searchInput: createPortalSearchInput(""),
         setListFilters: mock(),
-        setSearch: mock(),
         showPeriodFilter: false,
       });
-      const [toggle] = buttons(view.container, "Filters");
-      if (toggle) {
-        await act(() => toggle.click());
-      }
-      const text = view.container.textContent ?? "";
+      await act(async () => filtersButton(view.container).click());
+      const text = filterMenu().textContent;
       await view.unmount();
       return text;
     };
@@ -162,5 +170,130 @@ describe("Staff list filter recovery", () => {
     const tourManager = await labelsFor(false);
     expect(tourManager).toContain("Calling status");
     expect(tourManager).not.toContain("Passport expiry");
+  });
+
+  test("The title row says how much is loaded, with a total only when the server gave one", async () => {
+    const amount = async (props) => {
+      const view = await mount({ searchInput: createPortalSearchInput(""), ...props });
+      const text = view.container.querySelector("h2").parentElement.textContent;
+      await view.unmount();
+      return text;
+    };
+    expect(await amount({ resultCount: 50, resultsPartial: true, resultTotal: 386 })).toBe(
+      "All Sales Queries50 of 386 loaded"
+    );
+    expect(await amount({ resultCount: 50, resultsPartial: true })).toBe(
+      "All Sales Queries50 loaded so far"
+    );
+    expect(await amount({ resultCount: null, resultsPartial: true })).toBe("All Sales Queries");
+  });
+
+  test("Each active filter has a chip that clears only that filter and keeps focus in the toolbar", async () => {
+    const setDateRange = mock();
+    const setJobCardFilter = mock();
+    const setListFilterValue = mock();
+    const view = await mount({
+      dateRange: { from: "2026-10-01", to: "2026-10-31" },
+      filtersActive: true,
+      jobCardFilter: "job-1",
+      jobCardFilterOptions: () => [{ label: "JC-0042", value: "job-1" }],
+      listFilterConfig: getListFilterConfig("tickets"),
+      listFilters: { ticketStatus: "Issued" },
+      onClearAllFilters: mock(),
+      search: "",
+      searchInput: createPortalSearchInput(""),
+      setDateRange,
+      setJobCardFilter,
+      setListFilterValue,
+      showJobCardFilter: true,
+    });
+    const chips = [...view.container.querySelectorAll('[aria-label="Active filters"] button')];
+    expect(chips.map((chip) => chip.textContent)).toEqual([
+      "01/10/2026 – 31/10/2026",
+      "Job Card: JC-0042",
+      "Ticket status: Issued",
+    ]);
+    expect(filtersButton(view.container).textContent).toContain("3 active");
+    const removeAndFindFocus = async (chip) => {
+      await act(() => chip.click());
+      return document.activeElement;
+    };
+    const [dates, jobCard, status] = chips;
+    expect(await removeAndFindFocus(dates)).toBe(filtersButton(view.container));
+    expect(await removeAndFindFocus(jobCard)).toBe(filtersButton(view.container));
+    expect(await removeAndFindFocus(status)).toBe(filtersButton(view.container));
+    expect(setDateRange.mock.calls).toEqual([[{ from: null, to: null }]]);
+    expect(setJobCardFilter.mock.calls).toEqual([[""]]);
+    expect(setListFilterValue.mock.calls).toEqual([["ticketStatus", ""]]);
+    await view.unmount();
+  });
+
+  test("A stage picked in the stage bar has a chip but no field in the filter menu", async () => {
+    const view = await mount({
+      filtersActive: true,
+      listFilterConfig: getListFilterConfig("queries"),
+      listFilters: { leadStage: "Proposal" },
+      onClearAllFilters: mock(),
+      search: "",
+      searchInput: createPortalSearchInput(""),
+    });
+    expect(view.container.textContent).toContain("Lead stage: Proposal");
+    expect(filtersButton(view.container).textContent).toBe("Filters");
+    await act(async () => filtersButton(view.container).click());
+    expect(filterMenu().textContent).toContain("Sales Decision");
+    expect(filterMenu().textContent).not.toContain("Lead stage");
+    await view.unmount();
+  });
+
+  test("Options count rows only when the whole list is loaded", async () => {
+    const optionsFor = async (resultsPartial) => {
+      const view = await mount({
+        filterSourceRows: [{ status: "Paid" }],
+        listFilterConfig: getListFilterConfig("finance"),
+        resultsPartial,
+        searchInput: createPortalSearchInput(""),
+      });
+      await act(async () => filtersButton(view.container).click());
+      const text = filterMenu().textContent;
+      await view.unmount();
+      return text;
+    };
+    expect(await optionsFor(false)).toContain("All statuses (1)");
+    expect(await optionsFor(true)).not.toContain("(1)");
+  });
+
+  test("The place for the columns menu and the view switch sit at the end of the toolbar row", async () => {
+    const view = await mount({
+      searchInput: createPortalSearchInput(""),
+      summary: <p>Stage bar</p>,
+      viewSwitch: <nav aria-label="Views">Views</nav>,
+    });
+    const search = view.container.querySelector("#portal-list-search");
+    const controls = view.container.querySelector('[data-slot="list-controls"]');
+    const row = controls.parentElement;
+    expect(row.contains(search)).toBe(true);
+    expect(controls.contains(filtersButton(view.container))).toBe(true);
+    const end = controls.lastElementChild;
+    expect(end.querySelector('[data-slot="portal-toolbar-slot"]')).toBe(end.firstElementChild);
+    expect(end.textContent).toBe("Views");
+    expect(row.textContent).not.toContain("Stage bar");
+    await view.unmount();
+  });
+
+  test("A list that is searched by one thing says so in its box and in the box's name", async () => {
+    const box = async (props) => {
+      const view = await mount({ searchInput: createPortalSearchInput(""), ...props });
+      const { placeholder, ariaLabel } = view.container.querySelector("#portal-list-search");
+      await view.unmount();
+      return [placeholder, ariaLabel];
+    };
+    expect(await box({ searchPlaceholder: "Search by place" })).toEqual([
+      "Search by place",
+      "Search by place",
+    ]);
+    expect(await box({ searchLabel: "Search inbound leads" })).toEqual([
+      "Search",
+      "Search inbound leads",
+    ]);
   });
 });

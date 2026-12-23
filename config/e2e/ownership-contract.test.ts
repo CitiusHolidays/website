@@ -21,6 +21,8 @@ const REVIEWED_NON_E2E_INSERT_OWNERS = [
   "convex/crm/jobCardChecklistCommands.ts",
   "convex/crm/jobCardDeletion.ts",
   "convex/crm/jobCardTravelBatchCommands.ts",
+  // Leave requests only read whether a balance has lapsed; the yearly lapse itself is a scheduled job.
+  "convex/crm/leaveLapse.ts",
   "convex/crm/lib/operationalControls.ts",
   "convex/crm/lib/presentation.ts",
   "convex/crm/listSearch.ts",

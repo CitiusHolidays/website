@@ -16,6 +16,8 @@ import {
   travelTypeValidator,
 } from "./crm/queryValidators";
 import { bookingInvoiceFields } from "./lib/bookingInvoiceValidators";
+import { dayPlanDayValidator } from "./lib/dayPlan";
+import { destinationGuideContentValidator } from "./lib/destinationGuide";
 import { boothAvailability, boothCounts, boothScene } from "./lib/eventPhotoBoothValidators";
 import {
   importFailureValidator,
@@ -35,6 +37,7 @@ import {
   tourExperienceSourceValidator,
 } from "./lib/teamTravelValidators";
 import { travelerCommentsValidator } from "./lib/travelerFeedbackValidators";
+import { checklistItemValidator } from "./lib/travellerChecklist";
 
 const bookingStatus = v.union(
   v.literal("pending"),
@@ -446,7 +449,11 @@ export default defineSchema({
     .index("by_bookingId_authUserId", ["bookingId", "authUserId"])
     .index("by_confirmedOfferId_authUserId", ["confirmedOfferId", "authUserId"])
     .index("by_queryId_authUserId", ["queryId", "authUserId"])
-    .index("by_travellerId", ["travellerId"]),
+    .index("by_travellerId", ["travellerId"])
+    // Ended rows are kept; `revokedAt` finds the open one.
+    .index("by_authUserId_and_revokedAt", ["authUserId", "revokedAt"])
+    .index("by_jobCardId_and_revokedAt", ["jobCardId", "revokedAt"])
+    .index("by_travellerId_and_revokedAt", ["travellerId", "revokedAt"]),
 
   // Single-use trip invites for the customer app (ADR 0020). Only a SHA-256 hash of the token is
   // stored; the link is shown to staff once. Claiming one creates a traveller entitlement that
@@ -460,6 +467,8 @@ export default defineSchema({
     ),
     claimedAt: v.optional(v.number()),
     claimedByAuthUserId: v.optional(v.string()),
+    /** The press of "send" that emailed this invite, so a double press sends once. */
+    clientSendId: v.optional(v.string()),
     createdAt: v.number(),
     createdByName: v.string(),
     createdByStaffId: v.id("staffUsers"),
@@ -474,7 +483,14 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_tokenHash", ["tokenHash"])
+    .index("by_claimedByAuthUserId", ["claimedByAuthUserId"])
+    .index("by_jobCardId_and_createdByStaffId_and_clientSendId", [
+      "jobCardId",
+      "createdByStaffId",
+      "clientSendId",
+    ])
     .index("by_travellerId_and_createdAt", ["travellerId", "createdAt"])
+    .index("by_jobCardId_and_status", ["jobCardId", "status"])
     .index("by_jobCardId_and_createdAt", ["jobCardId", "createdAt"]),
 
   // A guardian's own consent for a minor on the trip (ADR 0018, ADR 0020), append-only: a
@@ -513,6 +529,7 @@ export default defineSchema({
     source: v.literal("guardian_invite"),
   })
     .index("by_minorTravellerId_and_recordedAt", ["minorTravellerId", "recordedAt"])
+    .index("by_jobCardId", ["jobCardId"])
     .index("by_entitlementId", ["entitlementId"]),
 
   checklistTasks: defineTable({
@@ -1145,6 +1162,8 @@ export default defineSchema({
       v.literal("Pending"),
       v.literal("Reimbursed")
     ),
+    /** Why the manager or Finance rejected it; gone once it is changed or sent again. */
+    rejectionReason: v.optional(v.string()),
     submittedForApprovalAt: v.optional(v.number()),
     tourManagerName: v.optional(v.string()),
     updatedAt: v.number(),
@@ -1243,11 +1262,14 @@ export default defineSchema({
     recipientTravellerIds: v.array(v.id("travellers")),
     seenByTravellerIds: v.array(v.id("travellers")),
     sharedAt: v.number(),
+    /** Written by Operations in the CRM; without it, by a tour manager in Citius Connect. */
+    source: v.optional(v.literal("office")),
     travelBatchId: v.optional(v.id("travelBatches")),
     updatedAt: v.number(),
   })
     .index("by_jobCardId", ["jobCardId"])
     .index("by_jobCardId_and_sharedAt", ["jobCardId", "sharedAt"])
+    .index("by_jobCardId_and_source_and_sharedAt", ["jobCardId", "source", "sharedAt"])
     .index("by_authorStaffId_and_jobCardId_and_clientAnnouncementId", [
       "authorStaffId",
       "jobCardId",
@@ -1335,7 +1357,22 @@ export default defineSchema({
     .index("by_flightGroupId", ["flightGroupId"])
     .index("by_jobCardId_importKey", ["jobCardId", "importKey"]),
 
+  /** Destination information, written once by staff and reused by every trip there. */
+  destinationGuides: defineTable({
+    createdAt: v.number(),
+    createdBy: v.string(),
+    draft: destinationGuideContentValidator,
+    /** What travellers read; absent until the first publish. */
+    published: v.optional(destinationGuideContentValidator),
+    publishedAt: v.optional(v.number()),
+    revision: v.number(),
+    updatedAt: v.number(),
+    updatedByName: v.string(),
+  }).index("by_updatedAt", ["updatedAt"]),
+
   hotels: defineTable({
+    /** Shown to travellers in the customer app, with mapPlace, phone and travellerNote. */
+    address: v.optional(v.string()),
     checkInDate: v.optional(v.string()),
     checkOutDate: v.optional(v.string()),
     city: v.optional(v.string()),
@@ -1344,8 +1381,14 @@ export default defineSchema({
     earlyCheckIn: v.optional(v.boolean()),
     jobCardId: v.id("jobCards"),
     lateCheckout: v.optional(v.boolean()),
+    mapPlace: v.optional(v.string()),
     name: v.string(),
+    phone: v.optional(v.string()),
+    /** For the hotel and the office only; travellers read travellerNote. */
     specialInstructions: v.optional(v.string()),
+    /** The one Travel Batch that stays here; without it, the whole trip. */
+    travelBatchId: v.optional(v.id("travelBatches")),
+    travellerNote: v.optional(v.string()),
     updatedAt: v.number(),
   })
     .index("by_jobCardId", ["jobCardId"])
@@ -1442,7 +1485,8 @@ export default defineSchema({
     .index("by_jobCardId", ["jobCardId"])
     .index("by_status", ["status"])
     .index("by_createdAt", ["createdAt"])
-    .index("by_hasOutstandingBalance_and_createdAt", ["hasOutstandingBalance", "createdAt"]),
+    .index("by_hasOutstandingBalance_and_createdAt", ["hasOutstandingBalance", "createdAt"])
+    .index("by_hasOutstandingBalance_and_dueDate", ["hasOutstandingBalance", "dueDate"]),
 
   invoiceOutstandingProjectionReadiness: defineTable({
     cursor: v.union(v.string(), v.null()),
@@ -1459,16 +1503,33 @@ export default defineSchema({
     version: v.number(),
   }).index("by_key", ["key"]),
 
+  // The day plan of a trip, or of one Travel Batch. `frozen` rows are published versions and
+  // never change; a target has at most one row that is not frozen, its draft (crm/dayPlans).
   itineraries: defineTable({
+    changeNote: v.optional(v.union(v.string(), v.null())),
+    // Written from `days` on publishing: the text the installed apps read.
     content: v.optional(v.string()),
     createdAt: v.number(),
     createdBy: v.string(),
+    days: v.optional(v.array(dayPlanDayValidator)),
     frozen: v.boolean(),
     jobCardId: v.id("jobCards"),
+    revision: v.optional(v.number()),
     title: v.string(),
+    travelBatchId: v.optional(v.id("travelBatches")),
     updatedAt: v.number(),
+    updatedByName: v.optional(v.string()),
     version: v.number(),
-  }).index("by_jobCardId", ["jobCardId"]),
+    /** On a Travel Batch's newest version: when the group went back to the trip's plan. */
+    withdrawnAt: v.optional(v.number()),
+  })
+    .index("by_jobCardId", ["jobCardId"])
+    .index("by_jobCardId_and_travelBatchId_and_frozen_and_version", [
+      "jobCardId",
+      "travelBatchId",
+      "frozen",
+      "version",
+    ]),
 
   commandReceipts: defineTable({
     actorKey: v.string(),
@@ -1542,6 +1603,9 @@ export default defineSchema({
     createdAt: v.number(),
     createdBy: v.string(),
     destination: v.optional(v.string()),
+    /** The destination page travellers read, and one line about it for this trip alone. */
+    destinationGuideId: v.optional(v.id("destinationGuides")),
+    destinationGuideNote: v.optional(v.string()),
     // Also derived by syncJobCardTourManagerVisibility: the app logins of external tour managers
     // with an active assignment (rows with both an external profile and a staffId). Kept apart
     // from assignedTourManagerStaffIds so an external login never ends an employee's legacy
@@ -1590,12 +1654,14 @@ export default defineSchema({
     .index("by_jobCode", ["jobCode"])
     .index("by_queryId", ["queryId"])
     .index("by_proposalId", ["proposalId"])
+    .index("by_destinationGuideId_and_travelStartDate", ["destinationGuideId", "travelStartDate"])
     .index("by_createdBy", ["createdBy"])
     .index("by_contractingOwnerId", ["contractingOwnerId"])
     .index("by_operationsOwnerId", ["operationsOwnerId"])
     .index("by_ticketingOwnerId", ["ticketingOwnerId"])
     .index("by_status", ["status"])
     .index("by_createdAt", ["createdAt"])
+    .index("by_travelStartDate", ["travelStartDate"])
     .searchIndex("search_list", { searchField: "listSearchText" }),
 
   travelerFeedbackRequests: defineTable({
@@ -1612,11 +1678,14 @@ export default defineSchema({
     responseCount: v.number(),
     revokedAt: v.optional(v.number()),
     revokedBy: v.optional(v.string()),
+    /** "app": the Job Card's one request for signed-in travellers. No link opens it. */
+    source: v.optional(v.literal("app")),
     submissionWindowCount: v.optional(v.number()),
     submissionWindowStartedAt: v.optional(v.number()),
     tokenHash: v.string(),
   })
     .index("by_jobCardId", ["jobCardId"])
+    .index("by_jobCardId_and_source", ["jobCardId", "source"])
     .index("by_tokenHash", ["tokenHash"])
     .index("by_createdBy_and_createdAt", ["createdBy", "createdAt"])
     .index("by_revokedBy_and_revokedAt", ["revokedBy", "revokedAt"]),
@@ -1631,11 +1700,17 @@ export default defineSchema({
     respondentEmail: v.string(),
     respondentName: v.string(),
     responseTokenHash: v.string(),
+    /** The account that sent it from the app, so deleting the account finds it (ADR 0019). */
+    sentByAuthUserId: v.optional(v.string()),
+    source: v.optional(v.literal("app")),
+    travellerId: v.optional(v.id("travellers")),
   })
     .index("by_createdAt", ["createdAt"])
     .index("by_jobCardId", ["jobCardId"])
     .index("by_requestId", ["requestId"])
-    .index("by_responseTokenHash", ["responseTokenHash"]),
+    .index("by_responseTokenHash", ["responseTokenHash"])
+    .index("by_sentByAuthUserId", ["sentByAuthUserId"])
+    .index("by_travellerId", ["travellerId"]),
 
   travelerFeedbackPhotos: defineTable({
     category: postTourCategoryValidator,
@@ -1736,6 +1811,8 @@ export default defineSchema({
     failureCode: v.optional(v.string()),
     failureCountedStartedAt: v.optional(v.number()),
     idempotencyKey: v.string(),
+    /** As on the job: an attempt got no clear answer. */
+    mayHaveArrived: v.optional(v.boolean()),
     providerStatus: v.optional(v.number()),
     recipientHash: v.string(),
     sentAt: v.optional(v.number()),
@@ -2542,6 +2619,7 @@ export default defineSchema({
     contractingLandCost: v.optional(v.number()),
     contractingOwnerId: v.optional(v.string()),
     contractingOwnerName: v.optional(v.string()),
+    contractingStageChangedAt: v.optional(v.number()),
     contractingStatus: contractingStatusValidator,
     contractingVisaCost: v.optional(v.number()),
     createdAt: v.number(),
@@ -2585,6 +2663,7 @@ export default defineSchema({
     reassignToTeams: v.optional(v.boolean()),
     salesOwnerId: v.optional(v.string()),
     salesOwnerName: v.optional(v.string()),
+    salesStageChangedAt: v.optional(v.number()),
     salesStatus: salesStatusValidator,
     source: v.optional(querySourceValidator),
     sourceConsentAt: v.optional(v.number()),
@@ -2601,13 +2680,36 @@ export default defineSchema({
     .index("by_queryCode", ["queryCode"])
     .index("by_clientId", { fields: ["clientId"] })
     .index("by_salesStatus", ["salesStatus"])
-    .index("by_contractingStatus", ["contractingStatus"])
+    .index("by_salesStatus_and_jobCardId_and_createdAt", [
+      "salesStatus",
+      "jobCardPreview.jobCardId",
+      "createdAt",
+    ])
+    .index("by_contractingStatus_and_createdAt", ["contractingStatus", "createdAt"])
+    .index("by_leadStage_and_createdAt", ["leadStage", "createdAt"])
     .index("by_createdBy", ["createdBy"])
+    // The home reads the queries a person made for somebody else, older than its newest page.
+    .index("by_createdBy_and_salesOwnerId_and_createdAt", [
+      "createdBy",
+      "salesOwnerId",
+      "createdAt",
+    ])
     .index("by_salesOwnerId", ["salesOwnerId"])
+    .index("by_salesOwnerId_and_createdAt", ["salesOwnerId", "createdAt"])
     .index("by_contractingOwnerId", ["contractingOwnerId"])
+    .index("by_contractingOwnerId_and_createdAt", ["contractingOwnerId", "createdAt"])
+    // The rows whose owner is only a name are the ones without an id here.
+    .index("by_salesOwnerId_and_salesOwnerName", ["salesOwnerId", "salesOwnerName"])
+    .index("by_contractingOwnerId_and_contractingOwnerName", [
+      "contractingOwnerId",
+      "contractingOwnerName",
+    ])
     .index("by_ticketingOwnerId", ["ticketingOwnerId"])
+    .index("by_ticketingOwnerId_and_createdAt", ["ticketingOwnerId", "createdAt"])
     .index("by_queryType_createdAt", ["queryType", "createdAt"])
     .index("by_createdAt", ["createdAt"])
+    .index("by_travelStartDate", ["travelStartDate"])
+    .index("by_travelEndDate", ["travelEndDate"])
     .searchIndex("search_list", { searchField: "listSearchText" }),
 
   queryCommercialProjectionReadiness: defineTable({
@@ -2852,6 +2954,7 @@ export default defineSchema({
     .index("by_jobCardId", ["jobCardId"])
     .index("by_pnrId", ["pnrId"])
     .index("by_travellerId", ["travellerId"])
+    .index("by_flightGroupId_and_travellerId", ["flightGroupId", "travellerId"])
     .index("by_createdAt", ["createdAt"]),
 
   staffLeaveBalances: defineTable({
@@ -3088,6 +3191,71 @@ export default defineSchema({
     .index("by_ticketStatus", ["ticketStatus"])
     .index("by_createdAt", ["createdAt"]),
 
+  /** The checklist Operations give a trip's travellers; one per Job Card. */
+  travellerChecklists: defineTable({
+    createdAt: v.number(),
+    createdBy: v.string(),
+    draft: v.array(checklistItemValidator),
+    jobCardId: v.id("jobCards"),
+    /** What travellers read; absent until the first publish. */
+    published: v.optional(v.array(checklistItemValidator)),
+    publishedAt: v.optional(v.number()),
+    revision: v.number(),
+    updatedAt: v.number(),
+    updatedByName: v.string(),
+  }).index("by_jobCardId", ["jobCardId"]),
+
+  /** Where one traveller stands on one checklist item. No row means "todo". */
+  travellerChecklistStates: defineTable({
+    itemId: v.string(),
+    jobCardId: v.id("jobCards"),
+    setBy: v.union(v.literal("staff"), v.literal("traveller")),
+    state: v.union(v.literal("done"), v.literal("not_needed")),
+    travellerId: v.id("travellers"),
+    updatedAt: v.number(),
+  })
+    .index("by_jobCardId", ["jobCardId"])
+    .index("by_jobCardId_and_itemId", ["jobCardId", "itemId"])
+    .index("by_travellerId", ["travellerId"])
+    .index("by_travellerId_and_jobCardId_and_itemId", ["travellerId", "jobCardId", "itemId"]),
+
+  /** People to call on a trip who are not its tour managers: a local agent, an emergency number. */
+  tripContacts: defineTable({
+    createdAt: v.number(),
+    createdBy: v.string(),
+    jobCardId: v.id("jobCards"),
+    name: v.string(),
+    phone: v.string(),
+    role: v.string(),
+    shownToTravellers: v.boolean(),
+    updatedAt: v.number(),
+  }).index("by_jobCardId", ["jobCardId"]),
+
+  /**
+   * A photo staff chose for a trip, one of its Travel Batches, or a destination page. Anyone with
+   * its address can open it (/trip-photo/<publicId>.webp); a new photo gets a new address.
+   */
+  tripPhotos: defineTable({
+    createdAt: v.number(),
+    createdBy: v.string(),
+    destinationGuideId: v.optional(v.id("destinationGuides")),
+    /** The point that stays in view when a phone crops the photo, 0 to 1 from the top left. */
+    focus: v.object({ x: v.number(), y: v.number() }),
+    height: v.number(),
+    jobCardId: v.optional(v.id("jobCards")),
+    placeholder: v.string(),
+    publicId: v.string(),
+    storageId: v.id("_storage"),
+    travelBatchId: v.optional(v.id("travelBatches")),
+    updatedAt: v.number(),
+    width: v.number(),
+  })
+    .index("by_publicId", ["publicId"])
+    .index("by_storageId", ["storageId"])
+    .index("by_jobCardId", ["jobCardId"])
+    .index("by_jobCardId_and_travelBatchId", ["jobCardId", "travelBatchId"])
+    .index("by_destinationGuideId", ["destinationGuideId"]),
+
   tourManagerAssignments: defineTable({
     availabilityDate: v.optional(v.string()),
     callingStatus,
@@ -3158,7 +3326,8 @@ export default defineSchema({
     .index("by_jobCardId_and_createdAt", ["jobCardId", "createdAt"])
     .index("by_batchReference", ["batchReference"])
     .index("by_status", ["status"])
-    .index("by_createdAt", ["createdAt"]),
+    .index("by_createdAt", ["createdAt"])
+    .index("by_travelStartDate", ["travelStartDate"]),
 
   travelHubs: defineTable({
     active: v.boolean(),

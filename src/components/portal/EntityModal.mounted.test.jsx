@@ -1,9 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { act } from "react";
+import { until } from "./portalTestWaits";
 
 let createRoot;
 let EntityModal;
+let PortalConfirmProvider;
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   url: "https://citiusholidays.com/portal/queries",
@@ -36,6 +38,7 @@ beforeAll(async () => {
   dom.window.matchMedia = matchMedia;
   ({ createRoot } = await import("react-dom/client"));
   ({ EntityModal } = await import("./EntityModal"));
+  ({ PortalConfirmProvider } = await import("./PortalConfirmDialog"));
 });
 
 afterAll(() => dom.window.close());
@@ -43,7 +46,7 @@ afterAll(() => dom.window.close());
 const doNothing = () => undefined;
 const hasNoPermission = () => false;
 const submitNothing = async () => undefined;
-const settleDialog = () => new Promise((resolve) => setTimeout(resolve, 350));
+const says = (words) => () => document.body.textContent.includes(words);
 
 describe("Mounted EntityModal loading boundary", () => {
   test("Stays closed while route-scoped collections are still loading", async () => {
@@ -52,18 +55,20 @@ describe("Mounted EntityModal loading boundary", () => {
 
     await act(async () =>
       root.render(
-        <EntityModal
-          access={{}}
-          close={doNothing}
-          error=""
-          form={{}}
-          has={hasNoPermission}
-          isSaving={false}
-          modal={null}
-          patchForm={doNothing}
-          submit={submitNothing}
-          updateForm={doNothing}
-        />
+        <PortalConfirmProvider>
+          <EntityModal
+            access={{}}
+            close={doNothing}
+            error=""
+            form={{}}
+            has={hasNoPermission}
+            isSaving={false}
+            modal={null}
+            patchForm={doNothing}
+            submit={submitNothing}
+            updateForm={doNothing}
+          />
+        </PortalConfirmProvider>
       )
     );
 
@@ -90,19 +95,23 @@ describe("Mounted EntityModal loading boundary", () => {
 
     await act(async () =>
       root.render(
-        <EntityModal {...props} form={{ _focusedDetailState: "loading", entityId: "query_1" }} />
+        <PortalConfirmProvider>
+          <EntityModal {...props} form={{ _focusedDetailState: "loading", entityId: "query_1" }} />
+        </PortalConfirmProvider>
       )
     );
-    await act(settleDialog);
+    await until(says("Loading the current record"));
     expect(document.body.textContent).toContain("Loading the current record");
     expect(document.querySelector('[data-testid="portal-entity-modal-save"]')?.disabled).toBe(true);
 
     await act(async () =>
       root.render(
-        <EntityModal {...props} form={{ _focusedDetailState: "missing", entityId: "query_1" }} />
+        <PortalConfirmProvider>
+          <EntityModal {...props} form={{ _focusedDetailState: "missing", entityId: "query_1" }} />
+        </PortalConfirmProvider>
       )
     );
-    await act(settleDialog);
+    await until(says("no longer available"));
     expect(document.body.textContent).toContain("no longer available");
     expect(document.querySelector('[data-testid="portal-entity-modal-save"]')?.disabled).toBe(true);
 

@@ -33,10 +33,21 @@ function resolveInitialFocusTarget(
   return null;
 }
 
+const MENU = '[role="menu"]';
+
+/** Where focus belongs once a menu is gone: the control that opened it. */
+function resolveMenuOpener(menu: Element) {
+  return menu.id ? document.querySelector(`[aria-controls="${menu.id}"]`) : null;
+}
+
 function resolveEligibleApplicationFocusOrigin(
   candidate: EventTarget | null,
   hiddenTrigger: HTMLElement | null
 ): HTMLElement | null {
+  const menu = candidate instanceof HTMLElement ? candidate.closest(MENU) : null;
+  if (menu) {
+    return resolveEligibleApplicationFocusOrigin(resolveMenuOpener(menu), hiddenTrigger);
+  }
   if (
     !(candidate instanceof HTMLElement && candidate.isConnected) ||
     candidate === document.body ||
@@ -44,7 +55,6 @@ function resolveEligibleApplicationFocusOrigin(
     candidate === hiddenTrigger ||
     candidate.tagName === "NEXTJS-PORTAL" ||
     candidate.closest("nextjs-portal") ||
-    candidate.closest('[role="menu"]') ||
     candidate.hidden ||
     candidate.getAttribute("aria-hidden") === "true" ||
     candidate.closest('[aria-hidden="true"]') ||
@@ -94,16 +104,19 @@ function scheduleTriggerlessOpen(
     requestOpen();
   };
 
+  const openWithoutOrigin = () => {
+    captureOrigin(document.activeElement);
+    stopListening();
+    requestOpen();
+  };
+
+  // From a menu on its way out this is the menu's button, so the window need not wait for it to go.
   if (captureOrigin(document.activeElement)) {
     requestOpen();
   } else {
     listeningForOrigin = true;
     document.addEventListener("focusin", handleFocusIn);
-    fallbackTimer = window.setTimeout(() => {
-      captureOrigin(document.activeElement);
-      stopListening();
-      requestOpen();
-    }, 250);
+    fallbackTimer = window.setTimeout(openWithoutOrigin, 250);
   }
 
   return () => {
@@ -140,6 +153,8 @@ function scheduleFocusCompatibility(
 }
 
 export interface ControlledDialogProps {
+  /** Return false to keep the dialog open, for example while asking about unsaved work. */
+  allowClose?: () => boolean;
   backdropClassName?: string;
   backdropRender?: ComponentProps<typeof BaseDialog.Backdrop>["render"];
   backdropStyle?: ComponentProps<typeof BaseDialog.Backdrop>["style"];
@@ -150,6 +165,8 @@ export interface ControlledDialogProps {
   modal?: ComponentProps<typeof BaseDialog.Root>["modal"];
   onOpenChange: (open: boolean) => void;
   open: boolean;
+  /** Clicks outside do nothing; Escape and the dialog's own buttons still close it. */
+  outsideDisabled?: boolean;
   panelClassName?: string;
   panelStyle?: ComponentProps<"div">["style"];
   popupClassName?: string;
@@ -173,10 +190,17 @@ interface ApplicationDialogActions {
 
 interface ApplicationDialogChangeDetails {
   cancel: () => void;
+  event: Event;
   reason: string;
 }
 
+/** The second click of a double click on what opened the window. The window is already under it. */
+function isRestOfDoubleClick({ event, reason }: ApplicationDialogChangeDetails) {
+  return reason === "outside-press" && "detail" in event && Number(event.detail) > 1;
+}
+
 function useControlledDialogLifecycle<Actions extends ApplicationDialogActions>({
+  allowClose,
   closeDisabled,
   escapeDisabled,
   handle,
@@ -187,6 +211,7 @@ function useControlledDialogLifecycle<Actions extends ApplicationDialogActions>(
   triggerIdSuffix,
   triggerless,
 }: {
+  allowClose?: () => boolean;
   closeDisabled: boolean;
   escapeDisabled: boolean;
   handle: ApplicationDialogHandle;
@@ -205,9 +230,17 @@ function useControlledDialogLifecycle<Actions extends ApplicationDialogActions>(
   const resolveLatestInitialFocus = useEffectEvent(() => resolveInitialFocusTarget(initialFocus));
 
   const handleOpenChange = (nextOpen: boolean, details: ApplicationDialogChangeDetails) => {
-    if (!nextOpen && (closeDisabled || (escapeDisabled && details.reason === "escape-key"))) {
+    const ignored =
+      closeDisabled ||
+      (escapeDisabled && details.reason === "escape-key") ||
+      isRestOfDoubleClick(details);
+    if (!nextOpen && ignored) {
       details.cancel();
     } else if (!syncingExternalStateRef.current) {
+      if (!nextOpen && allowClose && !allowClose()) {
+        details.cancel();
+        return;
+      }
       onOpenChange(nextOpen);
     }
   };
@@ -310,6 +343,7 @@ function useControlledDialogLifecycle<Actions extends ApplicationDialogActions>(
 }
 
 export function ControlledDialog({
+  allowClose,
   backdropClassName,
   backdropRender,
   backdropStyle,
@@ -320,6 +354,7 @@ export function ControlledDialog({
   modal = true,
   onOpenChange,
   open,
+  outsideDisabled = false,
   panelClassName,
   panelStyle,
   popupClassName,
@@ -340,6 +375,7 @@ export function ControlledDialog({
     triggerId,
     triggerRef,
   } = useControlledDialogLifecycle<BaseDialog.Root.Actions>({
+    allowClose,
     closeDisabled,
     escapeDisabled,
     handle,
@@ -383,7 +419,7 @@ export function ControlledDialog({
       ) : null}
       <BaseDialog.Root
         actionsRef={actionsRef}
-        disablePointerDismissal={closeDisabled}
+        disablePointerDismissal={closeDisabled || outsideDisabled}
         handle={triggerless ? handle : undefined}
         modal={modal}
         onOpenChange={handleOpenChange}
@@ -414,7 +450,12 @@ export function ControlledDialog({
 
 export type ControlledAlertDialogProps = Omit<
   ControlledDialogProps,
-  "backdropRender" | "backdropStyle" | "popupFinalFocus" | "popupRender" | "popupStyle"
+  | "backdropRender"
+  | "backdropStyle"
+  | "outsideDisabled"
+  | "popupFinalFocus"
+  | "popupRender"
+  | "popupStyle"
 > & {
   backdropRender?: ComponentProps<typeof BaseAlertDialog.Backdrop>["render"];
   backdropStyle?: ComponentProps<typeof BaseAlertDialog.Backdrop>["style"];
@@ -424,6 +465,7 @@ export type ControlledAlertDialogProps = Omit<
 };
 
 export function ControlledAlertDialog({
+  allowClose,
   backdropClassName,
   backdropRender,
   backdropStyle,
@@ -453,6 +495,7 @@ export function ControlledAlertDialog({
     triggerId,
     triggerRef,
   } = useControlledDialogLifecycle<BaseAlertDialog.Root.Actions>({
+    allowClose,
     closeDisabled,
     escapeDisabled,
     handle,

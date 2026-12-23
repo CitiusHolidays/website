@@ -84,6 +84,30 @@ describe("UrlFilterState", () => {
     expect(serialized.get("f_unknownField")).toBeNull();
   });
 
+  test("Keeps the Sales Queries calendar and its month for every filter writer", () => {
+    const state = {
+      dateRange: { from: "", to: "" },
+      jobCardFilter: "",
+      listFilters: {},
+      search: "Kerala",
+    };
+    const write = (address, options) =>
+      serializeUrlFilterState(state, config, {
+        ...options,
+        searchParams: new URLSearchParams(address),
+      }).toString();
+    expect(write("tab=calendar&month=2027-03", { preserveRouteContext: true })).toBe(
+      "q=Kerala&tab=calendar&month=2027-03"
+    );
+    expect(write("tab=calendar&month=2027-03&open=query&id=q1", { preserveTab: true })).toBe(
+      "q=Kerala&tab=calendar&month=2027-03"
+    );
+    expect(write("tab=calendar&month=soon", { preserveTab: true })).toBe("q=Kerala&tab=calendar");
+    expect(write("tab=hotels&month=2027-03", { preserveTab: true })).toBe("q=Kerala&tab=hotels");
+    expect(write("tab=pnrs", { preserveTab: true })).toBe("q=Kerala&tab=pnrs");
+    expect(write("month=2027-03", { preserveTab: true })).toBe("q=Kerala");
+  });
+
   test("Drops unknown route context while retaining valid room count selection", () => {
     const incoming = new URLSearchParams("tab=room-count&open=madeUp&id=x");
     const serialized = serializeUrlFilterState(

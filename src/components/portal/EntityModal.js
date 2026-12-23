@@ -2,9 +2,15 @@
 
 import { EntityModalShell } from "@/components/portal/entityModal/EntityModalShell";
 import { getEntityModalTitle } from "@/components/portal/entityModal/entityModalTitles";
+import { useEntityModalEdits } from "@/components/portal/entityModal/useEntityModalEdits";
 import { useEntityModalLinking } from "@/components/portal/entityModal/useEntityModalLinking";
 import { CONTRACTING_TEAM_ROLES, TICKETING_TEAM_ROLES } from "@/lib/portal/constants";
-import { linkedPnrOptions, linkedTravellerOptions } from "@/lib/portal/entityModalLinks";
+import {
+  linkedPnrOptions,
+  linkedTravellerOptions,
+  withSavedLink,
+} from "@/lib/portal/entityModalLinks";
+import { modalFieldProblems } from "@/lib/portal/formValidation";
 import { calculateLeaveRequestImpact } from "@/lib/portal/leavePolicy";
 import { teamSelectOptions } from "@/lib/portal/permissions";
 
@@ -13,14 +19,13 @@ const EMPTY_ARRAY = [];
 export function EntityModal({
   modal,
   form,
-  updateForm,
-  patchForm,
+  updateForm: applyFieldUpdate,
+  patchForm: applyFormPatch,
   submit,
   close,
   error,
   fieldErrors = {},
   isSaving,
-  saveFlash = false,
   queries = EMPTY_ARRAY,
   proposals = EMPTY_ARRAY,
   jobCards = EMPTY_ARRAY,
@@ -29,7 +34,7 @@ export function EntityModal({
   pnrs = EMPTY_ARRAY,
   team = EMPTY_ARRAY,
   leaveBalances,
-  travellersWithoutVisa = EMPTY_ARRAY,
+  travellersWithoutVisa,
   pendingQueryFiles,
   setPendingQueryFiles,
   pendingProposalFiles,
@@ -53,6 +58,15 @@ export function EntityModal({
   access,
   leaveHeadApproverCandidates = EMPTY_ARRAY,
 }) {
+  const { edited, patchForm, updateForm } = useEntityModalEdits({
+    form,
+    modal,
+    patchForm: applyFormPatch,
+    updateForm: applyFieldUpdate,
+  });
+  const hasPendingFiles = [pendingQueryFiles, pendingProposalFiles, pendingExpenseProofFiles].some(
+    (files) => files?.length > 0
+  );
   const leaveHeadApproverOptions = [
     { label: "Use leave matrix default", value: "" },
     ...leaveHeadApproverCandidates.map((member) => ({
@@ -69,8 +83,16 @@ export function EntityModal({
   const accountsTeamOptions = teamSelectOptions(team, ["Accounts", "Accounts Head"]);
   const ticketingTeamOptions = teamSelectOptions(team, TICKETING_TEAM_ROLES);
   const tourManagerOptions = teamSelectOptions(team, ["Tour Manager"]);
-  const travellerOptions = linkedTravellerOptions(travellers, form.jobCardId);
-  const pnrOptions = linkedPnrOptions(pnrs, form.jobCardId);
+  const travellerOptions = withSavedLink(
+    linkedTravellerOptions(travellers, form.jobCardId),
+    form._savedTraveller,
+    form.travellerId
+  );
+  const pnrOptions = withSavedLink(
+    linkedPnrOptions(pnrs, form.jobCardId),
+    form._savedPnr,
+    form.pnrId
+  );
   const selectedLeaveStaff =
     team.find((member) => member.id === form.staffId) ||
     team.find((member) => member.id === access?.staffId) ||
@@ -186,16 +208,18 @@ export function EntityModal({
       detailState={form._focusedDetailState}
       error={error}
       fieldErrors={fieldErrors}
+      fieldProblems={() => modalFieldProblems(modal, form, { access, has })}
       isSaving={isSaving}
       lifecycleJobCard={lifecycleJobCard}
       lifecycleProposal={lifecycleProposal}
       lifecycleQuery={lifecycleQuery}
       modal={modal}
       primaryProps={primaryProps}
-      saveFlash={saveFlash}
       secondaryProps={secondaryProps}
+      subject={form._decidedRequest}
       submit={submit}
       title={title}
+      unsaved={edited || hasPendingFiles}
     />
   );
 }

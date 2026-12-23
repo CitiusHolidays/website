@@ -39,6 +39,7 @@ import { expenseCurrencyValidator, expenseDecisionValidator } from "./financeVal
 import { handleCreateInvoice, handleRemoveInvoice, handleUpdateInvoice } from "./invoiceCommands";
 import { handleListInvoices } from "./invoiceReads";
 import { PERMISSIONS, portalDateRangeValidator, requireStaff } from "./lib";
+import { seenArgs } from "./seenValues";
 
 export const canApproveExpenseAsManager = canApproveExpenseAsManagerImplementation;
 export const hasMaterialExpenseChange = hasMaterialExpenseChangeImplementation;
@@ -74,6 +75,7 @@ export const updateInvoice = mutation({
     invoiceId: v.string(),
     invoiceNumber: v.optional(v.string()),
     receivedAmount: v.optional(v.number()),
+    ...seenArgs,
   },
   handler: handleUpdateInvoice,
   returns: invoiceIdResultValidator,
@@ -143,6 +145,7 @@ export const updateExpense = mutation({
     notes: v.optional(v.string()),
     paidBy: v.optional(v.string()),
     particulars: v.optional(v.string()),
+    ...seenArgs,
     tourManagerName: v.optional(v.string()),
   },
   handler: (ctx, args) => handleUpdateExpense(ctx, args),

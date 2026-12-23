@@ -1,22 +1,26 @@
 // biome-ignore-all lint/performance/noJsxPropsBind: React Compiler memoizes these local handlers; useCallback is redundant and React Doctor rejects it.
 "use client";
 
-import {
-  ArrowDown,
-  ArrowUp,
-  ArrowUpDown,
-  ChevronLeft,
-  ChevronRight,
-  Columns3,
-  Trash2,
-} from "lucide-react";
-import type { AriaAttributes, Key, ReactNode } from "react";
-import { useEffect, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Trash2 } from "lucide-react";
+import type { AriaAttributes, CSSProperties, Key, MouseEvent, ReactNode } from "react";
+import { memo, useState } from "react";
+import { createPortal } from "react-dom";
 import { HoldToDeleteButton } from "@/components/motion-ui/hold-to-delete";
 import { SkeletonMobileCards, SkeletonTable } from "@/components/motion-ui/skeleton";
-import { usePortalFilterActions } from "@/components/portal/portalFilterActionsState";
+import { PortalAttentionMark } from "@/components/portal/PortalAttentionMark";
+import { PortalColumnsMenu } from "@/components/portal/PortalColumnsMenu";
+import {
+  useMainTablePaging,
+  usePortalFilterActions,
+} from "@/components/portal/portalFilterActionsState";
+import { RecordOpener } from "@/components/portal/RecordOpener";
 import { ResponsiveDataCards } from "@/components/portal/ResponsiveDataCards";
+import { SelectableDataTableFrame } from "@/components/portal/SelectableDataTableFrame";
 import { Checkbox } from "@/components/ui/application-checkbox";
+import { filterEmptyMessage } from "@/lib/portal/listFilters";
+import { showListStart } from "@/lib/portal/listHeadHeight";
+import { usePortalCardLayout, usePortalRowLayout } from "@/lib/portal/portalCardLayout";
+import { usePortalColumnChoices } from "@/lib/portal/portalColumnChoices";
 import {
   desktopPinnedColumnClass,
   type PortalGridAttention,
@@ -25,11 +29,21 @@ import {
   type PortalSortState,
   preparePortalColumns,
 } from "@/lib/portal/portalDataGrid";
+import type { PortalPaginationControl } from "@/lib/portal/portalRouteManifest";
 import {
+  moreRowsFrom,
+  type PortalTableMoreRows,
   type PortalTanStackEquivalenceModel,
   usePortalTanStackTableEquivalence,
 } from "@/lib/portal/portalTanStackTableEquivalence";
-import { isRuntimeFunction } from "../../lib/runtimeValues";
+import { usePortalToolbarSlot } from "@/lib/portal/portalToolbarSlotState";
+import {
+  focusRecordOpener,
+  followRecordOpener,
+  opensRecordFromClick,
+} from "@/lib/portal/recordRowClick";
+import { useSteadyActions, useSteadyRows, useSteadyValue } from "@/lib/portal/steadyValue";
+import { isRuntimeFunction, isRuntimeNumber, isRuntimeString } from "../../lib/runtimeValues";
 
 type PortalRowTone = NonNullable<PortalGridAttention["tone"]>;
 
@@ -44,16 +58,39 @@ interface PortalDataRow {
 interface SelectableDataTableProps<Row extends PortalDataRow> {
   canLoadMore?: boolean;
   columns: readonly PortalGridColumn<Row>[];
+  /**
+   * Remembers which columns this person shows, in this browser. Give it to a screen's main table only:
+   * it also decides whose Columns menu goes to the toolbar when a page has several tables, and which
+   * table pages through the page's own list. Pass `onLoadMore` for a list with its own next rows.
+   */
+  columnsId?: string;
+  /** Narrower side padding for a table with many columns. Rows keep the same height. */
   compact?: boolean;
   empty: string;
   entityLabel?: string;
   filtersActive?: boolean;
   isLoadingMore?: boolean;
+  /** The row whose decision is being saved is dimmed until it leaves or the save is refused. */
+  isSavingRow?: (row: Row) => boolean;
+  /** Rows drawn while the list loads. Give a full page where one is expected, so nothing jumps. */
+  loadingRows?: number;
   mobileCardIncludesActions?: boolean;
   mobileCardRender?: (row: Row) => ReactNode;
   onBulkDelete?: (ids: string[]) => boolean | Promise<boolean>;
   onLoadMore?: () => void;
+  /**
+   * Opens the record. Makes the identity cell a button and the rest of the row clickable. `order` holds
+   * the ids as a sorted table shows them; pass it on so Previous and Next follow the screen.
+   */
+  onOpenRow?: (row: Row, options: { order?: readonly string[] }) => void;
+  /** The record that is open now; its row stays marked. */
+  openRowId?: string | null;
   rowAttention?: (row: Row) => PortalGridAttention | undefined;
+  /**
+   * For a record with its own page: rows become links to it, and the identity text lets the link take
+   * the pointer, so it opens in a new tab as links do. Use this or `onOpenRow`, not both.
+   */
+  rowHref?: (row: Row) => string;
   rowLabel?: (row: Row) => string;
   rows?: readonly Row[];
   rowTone?: (row: Row) => PortalRowTone | undefined;
@@ -62,12 +99,13 @@ interface SelectableDataTableProps<Row extends PortalDataRow> {
   tableClassName?: string;
 }
 
-const ROW_TONE_CLASSES = {
-  danger: "bg-red-50/45",
-  info: "bg-citius-blue/[0.025]",
-  warning: "bg-amber-50/45",
-} satisfies Record<PortalRowTone, string>;
-
+const NO_ROWS: never[] = [];
+const SHORT_TEXT_LENGTH = 24;
+const ROW_NUMBER = new Intl.NumberFormat("en-IN");
+const PAGING_BUTTON =
+  "portal-small-btn aria-disabled:cursor-default aria-disabled:opacity-50 max-md:min-h-11";
+/** A capped cell takes some of the spare width of a large screen. */
+const CAPPED_CELL = "max-w-(--cell-max) truncate min-[1600px]:max-w-[calc(var(--cell-max)*1.75)]";
 function columnAriaSort<Row>(
   column: PortalGridColumn<Row>,
   sort: PortalSortState | null
@@ -89,7 +127,13 @@ function SortIndicator({
   direction?: PortalSortDirection;
 }) {
   if (!active) {
-    return <ArrowUpDown aria-hidden className="opacity-45" size={13} />;
+    return (
+      <ArrowUpDown
+        aria-hidden
+        className="opacity-0 pointer-coarse:opacity-45 group-hover/sort:opacity-60 group-focus-visible/sort:opacity-60"
+        size={13}
+      />
+    );
   }
   return direction === "asc" ? (
     <ArrowUp aria-hidden size={13} />
@@ -100,24 +144,32 @@ function SortIndicator({
 
 function GridHeaderCell<Row>({
   column,
+  compact,
+  copy,
   onSort,
   sort,
 }: {
   column: PortalGridColumn<Row>;
+  compact: boolean;
+  copy: boolean;
   onSort: (columnId: string) => void;
   sort: PortalSortState | null;
 }) {
-  const handleSort = () => onSort(column.id);
+  const handleSort = (event: MouseEvent<HTMLElement>) => {
+    onSort(column.id);
+    showListStart(event.currentTarget);
+  };
   return (
     <th
       aria-sort={columnAriaSort(column, sort)}
-      className={`border-brand-border border-b px-4 py-2 font-medium text-brand-muted text-xs ${column.align === "right" ? "text-right" : "text-left"} ${desktopPinnedColumnClass(column.kind, "header", column.sticky)} ${column.headerClassName || ""}`}
+      className={`h-10 whitespace-nowrap border-brand-border border-b ${compact ? "px-2.5" : "px-3"} py-0.5 font-medium text-[length:var(--portal-meta-size)] text-brand-muted ${column.align === "right" ? "text-right" : "text-left"} ${desktopPinnedColumnClass(column.kind, "header", column.sticky)} ${column.headerClassName || ""}`}
       style={column.width ? { minWidth: column.width } : undefined}
     >
       {column.sortValue || column.semanticValue ? (
         <button
-          className={`inline-flex min-h-11 items-center gap-1 rounded-md px-2 transition-colors hover:bg-citius-blue/[0.05] focus-visible:outline focus-visible:outline-2 focus-visible:outline-citius-blue focus-visible:outline-offset-2 ${column.align === "right" ? "ml-auto" : ""}`}
+          className={`group/sort -mx-1.5 inline-flex min-h-9 pointer-coarse:min-h-11 items-center gap-1 rounded-md px-1.5 hover:text-brand-dark focus-visible:outline focus-visible:outline-2 focus-visible:outline-citius-blue focus-visible:-outline-offset-2 ${column.align === "right" ? "flex-row-reverse" : ""} ${sort?.columnId === column.id ? "text-brand-dark" : ""}`}
           onClick={handleSort}
+          tabIndex={copy ? -1 : undefined}
           type="button"
         >
           {column.label}
@@ -130,27 +182,7 @@ function GridHeaderCell<Row>({
   );
 }
 
-function ColumnVisibilityToggle<Row>({
-  column,
-  hidden,
-  onToggle,
-}: {
-  column: PortalGridColumn<Row>;
-  hidden: boolean;
-  onToggle: (columnId: string) => void;
-}) {
-  const handleChange = () => onToggle(column.id);
-  return (
-    <Checkbox
-      aria-label={`${column.label} column`}
-      checked={!hidden}
-      className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-2 text-brand-dark text-sm hover:bg-brand-light"
-      onCheckedChange={handleChange}
-    >
-      {column.label}
-    </Checkbox>
-  );
-}
+const LOAD_LABELS = { load: "Load more records", loading: "Loading more…" };
 
 function LoadMoreButton({
   isLoadingMore,
@@ -165,137 +197,29 @@ function LoadMoreButton({
   return (
     <button
       aria-busy={isLoadingMore || undefined}
-      className="portal-small-btn bg-white"
-      disabled={isLoadingMore}
-      onClick={onLoadMore}
+      aria-disabled={isLoadingMore || undefined}
+      className={PAGING_BUTTON}
+      onClick={isLoadingMore ? undefined : onLoadMore}
       type="button"
     >
-      {isLoadingMore ? "Loading more…" : "Load more records"}
+      {isLoadingMore ? LOAD_LABELS.loading : LOAD_LABELS.load}
     </button>
   );
 }
 
-function TableHorizontalScrollContainer({
-  children,
-  contentKey,
-  controls,
-  scrollHints = true,
-}: {
-  children: ReactNode;
-  contentKey: string;
-  controls?: ReactNode;
-  scrollHints?: boolean;
-}) {
-  const scrollRef = useRef<HTMLElement>(null);
-  const [scrollState, setScrollState] = useState({
-    canScrollLeft: false,
-    canScrollRight: false,
-    overflow: false,
-  });
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Recheck overflow whenever paged or visible table content changes.
-  useEffect(() => {
-    const node = scrollRef.current;
-    if (!node) {
-      return;
-    }
-
-    const updateScrollState = () => {
-      const overflow = node.scrollWidth > node.clientWidth + 1;
-      setScrollState({
-        canScrollLeft: overflow && node.scrollLeft > 1,
-        canScrollRight: overflow && node.scrollLeft + node.clientWidth < node.scrollWidth - 1,
-        overflow,
-      });
-    };
-
-    updateScrollState();
-    const resizeObserver =
-      "ResizeObserver" in globalThis ? new globalThis.ResizeObserver(updateScrollState) : null;
-    resizeObserver?.observe(node);
-    node.addEventListener("scroll", updateScrollState, { passive: true });
-    window.addEventListener("resize", updateScrollState);
-
-    return () => {
-      resizeObserver?.disconnect();
-      node.removeEventListener("scroll", updateScrollState);
-      window.removeEventListener("resize", updateScrollState);
-    };
-  }, [contentKey]);
-
-  const scrollBy = (direction: "left" | "right") => {
-    const node = scrollRef.current;
-    if (!node) {
-      return;
-    }
-    const distance = Math.max(node.clientWidth * 0.7, 160);
-    const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    node.scrollBy({
-      behavior: prefersReducedMotion ? "auto" : "smooth",
-      left: direction === "left" ? -distance : distance,
-    });
-  };
-
-  return (
-    <div className="relative hidden md:block">
-      {controls || (scrollHints && scrollState.overflow) ? (
-        <div
-          className="mb-2 flex min-h-11 items-center justify-end gap-2 text-brand-muted text-xs"
-          data-slot="table-controls"
-        >
-          <span className="mr-auto">
-            {scrollHints && scrollState.overflow ? "Scroll for more columns" : null}
-          </span>
-          {controls}
-          {scrollHints && scrollState.overflow ? (
-            <div className="flex gap-1">
-              <button
-                aria-label="Scroll table left"
-                className="grid size-11 place-items-center rounded-lg border border-brand-border bg-white disabled:opacity-40"
-                disabled={!scrollState.canScrollLeft}
-                onClick={() => scrollBy("left")}
-                type="button"
-              >
-                <ChevronLeft aria-hidden size={16} />
-              </button>
-              <button
-                aria-label="Scroll table right"
-                className="grid size-11 place-items-center rounded-lg border border-brand-border bg-white disabled:opacity-40"
-                disabled={!scrollState.canScrollRight}
-                onClick={() => scrollBy("right")}
-                type="button"
-              >
-                <ChevronRight aria-hidden size={16} />
-              </button>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-      <section
-        aria-label="Scrollable records table"
-        className="overflow-x-auto rounded-lg border border-brand-border bg-white"
-        ref={scrollRef}
-        tabIndex={scrollState.overflow ? 0 : undefined}
-      >
-        {children}
-      </section>
-    </div>
-  );
-}
-
-function EmptyState({
-  isLoadingMore,
+export function ListEmptyState({
+  isLoadingMore = false,
   label,
   onClear,
   onLoadMore,
 }: {
-  isLoadingMore: boolean;
+  isLoadingMore?: boolean;
   label: string;
   onClear?: () => void;
   onLoadMore?: () => void;
 }) {
   return (
-    <div className="rounded-2xl border border-brand-border border-dashed bg-white px-6 py-12 text-center text-brand-muted text-sm">
+    <div className="rounded-xl border border-brand-border bg-white px-6 py-12 text-center text-brand-muted text-sm">
       <p>{label}</p>
       {onClear || onLoadMore ? (
         <div className="mt-4 flex flex-wrap justify-center gap-2">
@@ -311,105 +235,109 @@ function EmptyState({
   );
 }
 
-function TablePaginationFooter({
-  canLoadMore,
-  currentPage,
-  isLoadingMore,
-  loadedCount,
-  onLoadMore,
-  onPageChange,
-  pageEnd,
-  pageStart,
-  totalPages,
+/** Which rows are on screen. "Loaded so far" and "found so far" say the total is not the whole list. */
+function pageRangeText({
+  filtersActive,
+  moreToCome,
+  range,
+  total,
 }: {
-  canLoadMore: boolean;
-  currentPage: number;
-  isLoadingMore: boolean;
-  loadedCount: number;
-  onLoadMore?: () => void;
-  onPageChange: (page: number) => void;
-  pageEnd: number;
-  pageStart: number;
-  totalPages: number;
+  filtersActive: boolean;
+  moreToCome: boolean;
+  range: { from: number; to: number };
+  total: number;
+}): string {
+  const [from, to, all] = [range.from, range.to, total].map((value) => ROW_NUMBER.format(value));
+  const text = `${from}–${to} of ${all}`;
+  if (!moreToCome) {
+    return text;
+  }
+  return `${text} ${filtersActive ? "found" : "loaded"} so far`;
+}
+
+/**
+ * The table's one paging control. Buttons that cannot act stay focusable (aria-disabled), so pressing
+ * Next while rows load, or reaching the end, never drops the keyboard's place.
+ */
+function TablePaginationFooter<Row extends PortalDataRow>({
+  filtersActive,
+  table,
+  total,
+}: {
+  filtersActive: boolean;
+  table: PortalTanStackEquivalenceModel<Row>;
+  total: number;
 }) {
-  const showPagination = totalPages > 1;
-  const showLoadMore = canLoadMore || isLoadingMore;
-  if (!(showPagination || showLoadMore)) {
+  const { currentPage, forwardAction, lastLoadAddedNone, moreToCome, totalPages } = table;
+  if (totalPages <= 1 && !moreToCome && !lastLoadAddedNone) {
     return null;
   }
-
+  const loads = forwardAction === "load" || forwardAction === "loading";
+  const atEnd = forwardAction === "end";
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-      <span aria-live="polite" className="text-brand-muted text-xs" role="status">
-        {showPagination
-          ? `Showing ${pageStart}–${pageEnd} of ${loadedCount} loaded`
-          : `${loadedCount} record${loadedCount === 1 ? "" : "s"} loaded`}
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      <span
+        aria-live="polite"
+        className="mr-1 text-[length:var(--portal-meta-size)] text-brand-muted tabular-nums max-sm:mr-0 max-sm:w-full max-sm:text-right"
+        role="status"
+      >
+        {pageRangeText({ filtersActive, moreToCome, range: table.pageRange, total })}
+        {lastLoadAddedNone ? "; the last load added none" : ""}
       </span>
-      <div className="flex flex-wrap items-center justify-center gap-2">
-        {showPagination ? (
-          <>
-            <button
-              aria-label="Previous page"
-              className="portal-small-btn bg-white disabled:opacity-50"
-              disabled={currentPage <= 1}
-              onClick={() => onPageChange(currentPage - 1)}
-              type="button"
-            >
-              <ChevronLeft aria-hidden size={14} />
-              Previous
-            </button>
-            <span className="px-1 text-brand-muted text-xs tabular-nums">
-              Page {currentPage} of {totalPages}
-            </span>
-            <button
-              aria-label="Next page"
-              className="portal-small-btn bg-white disabled:opacity-50"
-              disabled={currentPage >= totalPages}
-              onClick={() => onPageChange(currentPage + 1)}
-              type="button"
-            >
-              Next
-              <ChevronRight aria-hidden size={14} />
-            </button>
-          </>
-        ) : null}
-        {showLoadMore && currentPage >= totalPages ? (
-          <LoadMoreButton isLoadingMore={isLoadingMore} onLoadMore={onLoadMore} />
-        ) : null}
-      </div>
+      {totalPages > 1 ? (
+        <button
+          aria-disabled={currentPage <= 1 || undefined}
+          aria-label="Previous page"
+          className={PAGING_BUTTON}
+          onClick={() => table.setPage(currentPage - 1)}
+          type="button"
+        >
+          <ChevronLeft aria-hidden size={14} />
+          Previous
+        </button>
+      ) : null}
+      <button
+        aria-busy={forwardAction === "loading" || undefined}
+        aria-disabled={atEnd || forwardAction === "loading" || undefined}
+        aria-label={loads ? undefined : "Next page"}
+        className={PAGING_BUTTON}
+        onClick={table.forward}
+        type="button"
+      >
+        {loads ? LOAD_LABELS[forwardAction] : "Next"}
+        {loads ? null : <ChevronRight aria-hidden size={14} />}
+      </button>
     </div>
   );
 }
 
-function LoadingPanel({ columnCount = 4 }: { columnCount?: number }) {
+function LoadingPanel({ columnCount, rowCount }: { columnCount: number; rowCount?: number }) {
   return (
     <div className="space-y-3">
       <SkeletonMobileCards />
       <div className="hidden md:block">
-        <SkeletonTable columnCount={columnCount} />
+        <SkeletonTable columnCount={columnCount} rowCount={rowCount} />
       </div>
     </div>
   );
 }
 
 function BulkActionBar({
+  disabled,
   selectedCount,
   entityLabel,
   onDeleteSelected,
   onClear,
 }: {
+  disabled: boolean;
   entityLabel: string;
   onClear: () => void;
   onDeleteSelected: () => boolean | Promise<boolean | undefined> | undefined;
   selectedCount: number;
 }) {
   const [holdKey, setHoldKey] = useState(0);
-
-  if (selectedCount === 0) {
-    return null;
-  }
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-citius-blue/15 bg-citius-blue/[0.04] px-4 py-3">
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-portal-accent-soft px-3 py-2">
       <span
         aria-atomic="true"
         aria-live="polite"
@@ -426,6 +354,7 @@ function BulkActionBar({
         <HoldToDeleteButton
           className="min-h-8 px-3.5 text-xs"
           data-testid="portal-bulk-delete-hold"
+          disabled={disabled}
           key={holdKey}
           onConfirm={() => {
             Promise.resolve(onDeleteSelected()).then((ok) => {
@@ -453,20 +382,14 @@ function selectionLabelFor<Row extends PortalDataRow>(
   return String(row.fullName || row.queryCode || row.jobCode || row.invoiceNumber || row.id);
 }
 
-function loadedPageBounds(loadedCount: number, currentPage: number, pageRowCount: number) {
-  const pageStart = loadedCount === 0 ? 0 : (currentPage - 1) * 25 + 1;
-  const pageEnd = pageRowCount === 0 ? 0 : pageStart + pageRowCount - 1;
-  return { pageEnd, pageStart };
-}
-
 function RowSelectionCheckbox({
-  className,
+  disabled,
   label,
   onToggle,
   rowId,
   selected,
 }: {
-  className: string;
+  disabled: boolean;
   label: string;
   onToggle: (rowId: string) => void;
   rowId: string;
@@ -476,70 +399,115 @@ function RowSelectionCheckbox({
     <Checkbox
       aria-label={`Select ${label}`}
       checked={selected}
-      className={className}
+      className="flex size-11 shrink-0 cursor-pointer items-center justify-center"
       data-row-id={rowId}
+      disabled={disabled}
       onCheckedChange={() => onToggle(rowId)}
     />
   );
 }
 
-function renderColumnControls<Row>(
-  hideableColumns: readonly PortalGridColumn<Row>[],
-  visibleColumnIds: ReadonlySet<string>,
-  onToggle: (columnId: string) => void
-) {
-  if (hideableColumns.length === 0) {
-    return null;
+/**
+ * Plain text never runs past two lines, and a short value breaks only in a column with its own `width`,
+ * which sets it as supporting text so two lines sit easily in a 48px row.
+ * Figures are right-aligned and are neither wrapped nor cut.
+ */
+function CellText({ cut, text, wrap }: { cut: boolean; text: string; wrap: boolean }) {
+  if (cut) {
+    return (
+      <span className="block truncate" title={text}>
+        {text}
+      </span>
+    );
+  }
+  if (wrap) {
+    return (
+      <span
+        className="wrap-anywhere line-clamp-2 text-[length:var(--portal-meta-size)] leading-[1.125rem]"
+        title={text}
+      >
+        {text}
+      </span>
+    );
+  }
+  return text.length <= SHORT_TEXT_LENGTH || !text.includes(" ") ? (
+    <span className="whitespace-nowrap">{text}</span>
+  ) : (
+    <span className="line-clamp-2 min-w-40" title={text}>
+      {text}
+    </span>
+  );
+}
+
+function cellContent<Row>(column: PortalGridColumn<Row>, row: Row): ReactNode {
+  const content = column.render(row) ?? (column.label ? "-" : null);
+  if (column.align === "right" || !(isRuntimeString(content) || isRuntimeNumber(content))) {
+    return content;
   }
   return (
-    <details className="group relative">
-      <summary className="portal-small-btn cursor-pointer list-none bg-white [&::-webkit-details-marker]:hidden">
-        <Columns3 aria-hidden size={14} />
-        Columns
-      </summary>
-      <div className="absolute top-full right-0 z-30 mt-2 min-w-52 rounded-xl border border-brand-border bg-white p-2 shadow-xl">
-        <p className="px-2 py-1 font-semibold text-brand-muted text-xs uppercase tracking-[0.08em]">
-          Optional columns
-        </p>
-        {hideableColumns.map((column) => (
-          <ColumnVisibilityToggle
-            column={column}
-            hidden={!visibleColumnIds.has(column.id)}
-            key={column.id}
-            onToggle={onToggle}
-          />
-        ))}
-      </div>
-    </details>
+    <CellText
+      cut={column.maxWidth !== undefined}
+      text={String(content)}
+      wrap={column.width !== undefined}
+    />
   );
+}
+
+function cellSize<Row>({
+  maxWidth,
+  width,
+}: PortalGridColumn<Row>): CSSProperties & { "--cell-max"?: string } {
+  return { "--cell-max": maxWidth ? `${maxWidth}px` : undefined, minWidth: width };
+}
+
+function cellClassName<Row>(column: PortalGridColumn<Row>, compact: boolean): string {
+  return [
+    "h-12 border-brand-border border-b py-[3px] text-brand-dark text-sm group-last/row:border-b-0",
+    compact ? "px-2.5" : "px-3",
+    column.align === "right" ? "whitespace-nowrap text-right tabular-nums" : "text-left",
+    column.maxWidth ? CAPPED_CELL : "",
+    desktopPinnedColumnClass(column.kind, "cell", column.sticky),
+    column.cellClassName ?? "",
+  ].join(" ");
 }
 
 function SelectableTableHead<Row extends PortalDataRow>({
   columns,
+  compact,
+  copy = false,
   selectable,
+  selectionDisabled,
   table,
 }: {
   columns: readonly PortalGridColumn<Row>[];
+  compact: boolean;
+  /** The second drawing of the names that stays on screen over a wide table; the keyboard skips it. */
+  copy?: boolean;
   selectable: boolean;
+  selectionDisabled: boolean;
   table: PortalTanStackEquivalenceModel<Row>;
 }) {
   return (
-    <thead className="bg-brand-light/80">
-      <tr>
+    <thead className="sticky in-data-wide:top-auto top-(--portal-column-names-top) z-20">
+      <tr className="bg-white">
         {selectable ? (
-          <th className="w-10 border-brand-border border-b px-4 py-3 text-left">
+          <th className="w-11 border-brand-border border-b pl-1.5">
             <Checkbox
               aria-label="Select all visible rows"
               checked={table.allPageRowsSelected}
-              className="flex size-11 cursor-pointer items-center justify-center"
+              className="flex pointer-coarse:size-11 size-10 cursor-pointer items-center justify-center"
+              disabled={selectionDisabled}
               indeterminate={table.somePageRowsSelected && !table.allPageRowsSelected}
               onCheckedChange={table.togglePageSelection}
+              tabIndex={copy ? -1 : undefined}
             />
           </th>
         ) : null}
         {columns.map((column) => (
           <GridHeaderCell
             column={column}
+            compact={compact}
+            copy={copy}
             key={column.id}
             onSort={table.toggleSort}
             sort={table.sort}
@@ -550,63 +518,250 @@ function SelectableTableHead<Row extends PortalDataRow>({
   );
 }
 
-function SelectableTableRow<Row extends PortalDataRow>({
+function TableRow<Row extends PortalDataRow>({
   columns,
   compact,
+  href,
+  onOpenRow,
   onToggleRow,
+  open,
   row,
   rowAttention,
   rowTone,
+  saving,
   selectable,
   selected,
-  selectionLabel,
-}: {
+  selectionDisabled,
+  title,
+}: Pick<SelectableDataTableProps<Row>, "rowAttention" | "rowTone"> & {
   columns: readonly PortalGridColumn<Row>[];
   compact: boolean;
+  href?: string;
+  onOpenRow?: (row: Row) => void;
   onToggleRow: (rowId: string) => void;
+  open: boolean;
   row: Row;
-  rowAttention?: (row: Row) => PortalGridAttention | undefined;
-  rowTone?: (row: Row) => PortalRowTone | undefined;
+  saving: boolean;
   selectable: boolean;
   selected: boolean;
-  selectionLabel: string;
+  selectionDisabled: boolean;
+  title: string;
 }) {
-  const attention = rowAttention?.(row);
-  const tone = attention?.tone ?? rowTone?.(row);
-  const toneClass = tone ? ROW_TONE_CLASSES[tone] : "";
+  const attention = attentionOf(row, rowAttention, rowTone);
+  const identityId = (columns.find((column) => column.kind === "identity") ?? columns[0])?.id;
+  const opens = Boolean(href || onOpenRow);
+  const openFromRow = (event: MouseEvent<HTMLTableRowElement>) => {
+    if (!opensRecordFromClick(event)) {
+      return;
+    }
+    focusRecordOpener(event.currentTarget);
+    if (href) {
+      followRecordOpener(event.currentTarget);
+    } else {
+      onOpenRow?.(row);
+    }
+  };
+  const marked = open || selected;
   return (
     <tr
-      aria-label={attention?.label}
-      className={`group transition-colors hover:bg-citius-blue/[0.04] ${toneClass}`}
-      data-attention={tone || undefined}
+      aria-current={open || undefined}
+      className={`group/row ${marked ? "bg-portal-accent-soft" : "bg-white hover:bg-brand-light"} ${opens ? "portal-press-row cursor-pointer" : ""} ${saving ? "portal-saving" : ""}`}
+      data-attention={attention?.tone}
+      onClick={opens ? openFromRow : undefined}
     >
       {selectable ? (
-        <td className="border-brand-border border-b px-4 py-3 last:border-b-0">
+        <td className="w-11 border-brand-border border-b pl-1.5 group-last/row:border-b-0">
           <RowSelectionCheckbox
-            className="flex size-11 cursor-pointer items-center justify-center"
-            label={selectionLabel}
+            disabled={selectionDisabled}
+            label={title}
             onToggle={onToggleRow}
             rowId={String(row.id)}
             selected={selected}
           />
         </td>
       ) : null}
-      {columns.map((column) => (
-        <td
-          className={`border-brand-border border-b px-4 ${compact ? "py-2" : "py-3"} text-brand-dark text-sm last:border-b-0 ${column.align === "right" ? "text-right tabular-nums" : "text-left"} ${desktopPinnedColumnClass(column.kind, "cell", column.sticky)} ${column.cellClassName || ""}`}
-          key={column.id}
-          style={column.width ? { minWidth: column.width } : undefined}
-        >
-          {column.render(row) ?? (column.label ? "-" : null)}
-        </td>
-      ))}
+      {columns.map((column) => {
+        const isIdentity = column.id === identityId;
+        return (
+          <td
+            className={`${cellClassName(column, compact)} ${isIdentity && column.sticky === "none" ? "relative" : ""}`}
+            data-kind={column.kind}
+            key={column.id}
+            style={column.width || column.maxWidth ? cellSize(column) : undefined}
+          >
+            {isIdentity && opens ? (
+              <RecordOpener
+                href={href}
+                id={String(row.id)}
+                label={title}
+                onOpen={() => onOpenRow?.(row)}
+                open={open}
+              />
+            ) : null}
+            {isIdentity && (attention || opens) ? (
+              <div
+                className={`relative flex w-fit max-w-full items-center gap-1 ${href ? "pointer-events-none [&_button]:pointer-events-auto" : ""}`}
+              >
+                <div className="min-w-0">{cellContent(column, row)}</div>
+                {attention ? <PortalAttentionMark attention={attention} /> : null}
+              </div>
+            ) : (
+              cellContent(column, row)
+            )}
+          </td>
+        );
+      })}
     </tr>
   );
+}
+
+/**
+ * A row is drawn again only when its own record, its state or the columns change. The reason for its
+ * mark is worked out inside, because a new one from outside on each draw would redraw every row.
+ */
+// SAFETY: memo() keeps the props but drops the type parameter; this puts it back.
+const SelectableTableRow = memo(TableRow) as typeof TableRow;
+
+function shownByDefault<Row>({ defaultHidden }: PortalGridColumn<Row>, cards: boolean): boolean {
+  return defaultHidden === "table" ? cards : !defaultHidden;
+}
+
+function shownColumnIds<Row>(
+  columns: readonly PortalGridColumn<Row>[],
+  choices: Readonly<Record<string, boolean>>,
+  cards: boolean
+): Record<string, boolean> {
+  return Object.fromEntries(
+    columns
+      .filter((column) => column.hideable)
+      .map((column) => [column.id, choices[column.id] ?? shownByDefault(column, cards)])
+  );
+}
+
+function emptyMessage(empty: string, filtersActive: boolean, moreToLoad: boolean): string {
+  if (!moreToLoad) {
+    return filterEmptyMessage({ defaultMessage: empty, filtersActive });
+  }
+  // The first pages can hold only records this person may not see, so "none yet" is not known.
+  return filtersActive
+    ? "Nothing in the records loaded so far matches. Load more records to keep looking, or clear the filters."
+    : "Nothing to show in the records read so far. Load more records to keep looking.";
+}
+
+/** Why the list is empty, and the way on. `loadsRows` is off for a table that cannot load rows itself. */
+function NoRows<Row extends PortalDataRow>({
+  empty,
+  filtersActive,
+  loadsRows,
+  table,
+}: {
+  empty: string;
+  filtersActive: boolean;
+  loadsRows: boolean;
+  table: PortalTanStackEquivalenceModel<Row>;
+}) {
+  const { clearAllFilters, moreToLoad = false } = usePortalFilterActions();
+  const moreToCome = loadsRows ? table.moreToCome : undefined;
+  return (
+    <ListEmptyState
+      isLoadingMore={table.forwardAction === "loading"}
+      label={emptyMessage(empty, filtersActive, moreToCome ?? moreToLoad)}
+      onClear={filtersActive ? clearAllFilters : undefined}
+      onLoadMore={moreToCome ? table.forward : undefined}
+    />
+  );
+}
+
+/** The next rows a table may ask for: its own source, or the page's list for the main table. */
+function moreRowsFor({
+  canLoadMore,
+  isLoadingMore,
+  main,
+  onLoadMore,
+  pagination,
+}: PortalTableMoreRows & {
+  main: boolean;
+  pagination: PortalPaginationControl | undefined;
+}): PortalTableMoreRows | undefined {
+  if (canLoadMore !== undefined || onLoadMore) {
+    return { canLoadMore, isLoadingMore, onLoadMore };
+  }
+  return main && pagination ? moreRowsFrom(pagination) : undefined;
+}
+
+/** Opens a row's record with the order on screen, so Next in the drawer follows a sorted list. */
+function rowOpener<Row extends PortalDataRow>(
+  onOpenRow: SelectableDataTableProps<Row>["onOpenRow"],
+  table: PortalTanStackEquivalenceModel<Row>
+): (row: Row) => void {
+  return (row) => onOpenRow?.(row, { order: table.sort ? table.sortedRowIds() : undefined });
+}
+
+/** The choice of columns, for a list that has some to choose from. */
+function columnsMenuFor<Row extends PortalDataRow>({
+  columns,
+  table,
+  visibleColumnIds,
+}: {
+  columns: PortalGridColumn<Row>[];
+  table: PortalTanStackEquivalenceModel<Row>;
+  visibleColumnIds: ReadonlySet<string>;
+}) {
+  return columns.length > 0 ? (
+    <PortalColumnsMenu
+      columns={columns}
+      onToggle={table.toggleColumn}
+      visibleColumnIds={visibleColumnIds}
+    />
+  ) : null;
+}
+
+/** What can be done with the ticked rows. Deleting is held back while the rows are changing. */
+function selectedRowsBar<Row extends PortalDataRow>({
+  entityLabel,
+  onBulkDelete,
+  rowsUpdating,
+  table,
+}: Pick<SelectableDataTableProps<Row>, "onBulkDelete"> & {
+  entityLabel: string;
+  rowsUpdating: boolean;
+  table: PortalTanStackEquivalenceModel<Row>;
+}) {
+  const selectedCount = table.selectedIds.length;
+  if (selectedCount === 0) {
+    return null;
+  }
+  return (
+    <BulkActionBar
+      disabled={rowsUpdating}
+      entityLabel={entityLabel}
+      onClear={table.clearSelection}
+      onDeleteSelected={() =>
+        rowsUpdating || !onBulkDelete ? false : table.deleteSelected(onBulkDelete)
+      }
+      selectedCount={selectedCount}
+    />
+  );
+}
+
+/** The reason a row needs attention; a list that only gives a tone gets a plain label. */
+function attentionOf<Row extends PortalDataRow>(
+  row: Row,
+  rowAttention: SelectableDataTableProps<Row>["rowAttention"],
+  rowTone: SelectableDataTableProps<Row>["rowTone"]
+): PortalGridAttention | undefined {
+  const attention = rowAttention?.(row);
+  if (attention) {
+    return attention;
+  }
+  const tone = rowTone?.(row);
+  return tone ? { label: `Attention: ${tone}`, tone } : undefined;
 }
 
 export function SelectableDataTable<Row extends PortalDataRow>({
   rows,
   columns,
+  columnsId,
   empty,
   compact = false,
   mobileCardRender,
@@ -618,127 +773,165 @@ export function SelectableDataTable<Row extends PortalDataRow>({
   mobileCardIncludesActions = false,
   tableClassName = "",
   rowAttention,
+  rowHref,
   rowTone,
-  canLoadMore = false,
-  isLoadingMore = false,
+  canLoadMore,
+  isLoadingMore,
+  isSavingRow,
+  loadingRows,
   onLoadMore,
+  onOpenRow,
+  openRowId,
   scrollHints = true,
 }: SelectableDataTableProps<Row>) {
-  const { clearAllFilters } = usePortalFilterActions();
+  const { pagination, rowsUpdating = false } = usePortalFilterActions();
+  const main = columnsId !== undefined;
+  useMainTablePaging(main);
+  const moreRows = moreRowsFor({ canLoadMore, isLoadingMore, main, onLoadMore, pagination });
+  const steadyRows = useSteadyRows(rows ?? NO_ROWS);
   const gridColumns = preparePortalColumns(columns);
+  const hideableColumns = gridColumns.filter((column) => column.hideable);
+  const { choices, choose } = usePortalColumnChoices(columnsId);
+  const cards = usePortalCardLayout();
+  const layout = usePortalRowLayout();
+  const toolbarSlot = usePortalToolbarSlot({
+    main,
+    wanted: hideableColumns.length > 0,
+  });
   const table = usePortalTanStackTableEquivalence({
     columns,
-    rows: rows || [],
+    columnVisibility: { onChange: choose, value: shownColumnIds(gridColumns, choices, cards) },
+    moreRows,
+    rows: steadyRows,
     selectable,
   });
   const visibleColumnIds = new Set(table.visibleColumnIds);
-  const visibleGridColumns = gridColumns.filter((column) => visibleColumnIds.has(column.id));
-  const { currentPage, pageRows, totalPages } = table;
-  const loadedCount = rows?.length ?? 0;
-  const { pageEnd, pageStart } = loadedPageBounds(loadedCount, currentPage, pageRows.length);
+  const visibleGridColumns = useSteadyValue(
+    gridColumns.filter((column) => visibleColumnIds.has(column.id))
+  );
+  const { pageRows } = table;
   const selectedIds = new Set(table.selectedIds);
-  const visibleResponsiveColumns = [...visibleGridColumns]
-    .filter((column) => column.mobile !== "hidden")
-    .sort((left, right) => (left.priority ?? 50) - (right.priority ?? 50));
-  const hideableColumns = gridColumns.filter((column) => column.hideable);
-  const emptyLabel =
-    filtersActive && rows?.length === 0 ? "No matches. Adjust or clear filters." : empty;
-  const loadMore = canLoadMore ? onLoadMore : undefined;
+  const { openRow, toggleRow } = useSteadyActions({
+    openRow: rowOpener(onOpenRow, table),
+    toggleRow: table.toggleRow,
+  });
+  const opener = onOpenRow ? openRow : undefined;
+  const isOpen = (row: Row) => openRowId !== undefined && String(row.id) === openRowId;
 
-  const handleBulkDelete = () => {
-    if (!onBulkDelete || table.selectedIds.length === 0) {
-      return false;
-    }
-    return table.deleteSelected(onBulkDelete);
-  };
+  const attentionFor = (row: Row) => attentionOf(row, rowAttention, rowTone);
 
-  const responsiveRowAttention = (row: Row) => {
-    const attention = rowAttention?.(row);
-    if (attention) {
-      return attention;
-    }
-    const tone = rowTone?.(row);
-    return tone ? { label: `Attention: ${tone}`, tone } : undefined;
-  };
-
-  const renderSelectionControl = (row: Row) => (
+  const renderSelectionControl = (row: Row, selected: boolean) => (
     <RowSelectionCheckbox
-      className="flex size-11 shrink-0 cursor-pointer items-center justify-center"
+      disabled={rowsUpdating}
       label={selectionLabelFor(row, rowLabel)}
-      onToggle={table.toggleRow}
+      onToggle={toggleRow}
       rowId={String(row.id)}
-      selected={selectedIds.has(String(row.id))}
+      selected={selected}
     />
   );
 
+  const columnsMenu = columnsMenuFor({
+    // A hand-written phone card lists its own facts, so the choice would change nothing there.
+    columns: cards && mobileCardRender ? [] : hideableColumns,
+    table,
+    visibleColumnIds,
+  });
+  const slottedMenu = toolbarSlot ? createPortal(columnsMenu, toolbarSlot) : null;
+
   if (!rows) {
-    return <LoadingPanel columnCount={Math.min(Math.max(columns.length, 4), 8)} />;
+    return (
+      <>
+        {slottedMenu}
+        <LoadingPanel
+          columnCount={Math.min(Math.max(visibleGridColumns.length, 4), 8)}
+          rowCount={loadingRows}
+        />
+      </>
+    );
   }
   if (rows.length === 0) {
     return (
-      <EmptyState
-        isLoadingMore={isLoadingMore}
-        label={emptyLabel}
-        onClear={filtersActive ? clearAllFilters : undefined}
-        onLoadMore={loadMore}
-      />
+      <>
+        {slottedMenu}
+        <NoRows
+          empty={empty}
+          filtersActive={filtersActive}
+          loadsRows={moreRows !== undefined}
+          table={table}
+        />
+      </>
     );
   }
 
+  const tableClasses = `portal-record-table min-w-full border-separate border-spacing-0 ${tableClassName}`;
+  const headProps = {
+    columns: visibleGridColumns,
+    compact,
+    selectable,
+    selectionDisabled: rowsUpdating,
+    table,
+  };
+
   return (
     <div className="space-y-3">
-      {selectable ? (
-        <BulkActionBar
-          entityLabel={entityLabel}
-          onClear={table.clearSelection}
-          onDeleteSelected={handleBulkDelete}
-          selectedCount={table.selectedIds.length}
-        />
-      ) : null}
-      <ResponsiveDataCards
-        appendColumnActions={!mobileCardIncludesActions}
-        columns={visibleResponsiveColumns}
-        mobileCardRender={mobileCardRender}
-        rowAttention={responsiveRowAttention}
-        rows={pageRows}
-        selectionControl={selectable ? renderSelectionControl : undefined}
-      />
-      <TableHorizontalScrollContainer
-        contentKey={`${pageRows.length}:${visibleGridColumns.length}`}
-        controls={renderColumnControls(hideableColumns, visibleColumnIds, table.toggleColumn)}
+      {slottedMenu}
+      <SelectableDataTableFrame
+        bulkBar={
+          selectable ? selectedRowsBar({ entityLabel, onBulkDelete, rowsUpdating, table }) : null
+        }
+        cards={
+          layout === "table" ? null : (
+            <ResponsiveDataCards
+              appendColumnActions={!mobileCardIncludesActions}
+              columns={visibleGridColumns}
+              isOpen={isOpen}
+              isSaving={isSavingRow}
+              isSelected={(row) => selectedIds.has(String(row.id))}
+              mobileCardRender={mobileCardRender}
+              onOpenRow={opener}
+              rowAttention={attentionFor}
+              rowHref={rowHref}
+              rows={pageRows}
+              rowTitle={(row) => selectionLabelFor(row, rowLabel)}
+              selectionControl={selectable ? renderSelectionControl : undefined}
+            />
+          )
+        }
+        contentKey={`${layout}:${pageRows.length}:${table.visibleColumnIds.join()}`}
+        controls={toolbarSlot ? null : columnsMenu}
+        headCopy={<SelectableTableHead {...headProps} copy />}
         scrollHints={scrollHints}
+        tableClassName={tableClasses}
+        waiting={rowsUpdating && main}
       >
-        <table className={`min-w-full border-collapse ${tableClassName}`}>
-          <SelectableTableHead columns={visibleGridColumns} selectable={selectable} table={table} />
-          <tbody>
-            {pageRows.map((row) => (
-              <SelectableTableRow
-                columns={visibleGridColumns}
-                compact={compact}
-                key={row.id}
-                onToggleRow={table.toggleRow}
-                row={row}
-                rowAttention={rowAttention}
-                rowTone={rowTone}
-                selectable={selectable}
-                selected={selectedIds.has(String(row.id))}
-                selectionLabel={selectable ? selectionLabelFor(row, rowLabel) : ""}
-              />
-            ))}
-          </tbody>
-        </table>
-      </TableHorizontalScrollContainer>
-      <TablePaginationFooter
-        canLoadMore={canLoadMore}
-        currentPage={currentPage}
-        isLoadingMore={isLoadingMore}
-        loadedCount={loadedCount}
-        onLoadMore={loadMore}
-        onPageChange={table.setPage}
-        pageEnd={pageEnd}
-        pageStart={pageStart}
-        totalPages={totalPages}
-      />
+        {layout === "cards" ? null : (
+          <table className={tableClasses}>
+            <SelectableTableHead {...headProps} />
+            <tbody>
+              {pageRows.map((row) => (
+                <SelectableTableRow
+                  columns={visibleGridColumns}
+                  compact={compact}
+                  href={rowHref?.(row)}
+                  key={row.id}
+                  onOpenRow={opener}
+                  onToggleRow={toggleRow}
+                  open={isOpen(row)}
+                  row={row}
+                  rowAttention={rowAttention}
+                  rowTone={rowTone}
+                  saving={isSavingRow?.(row) ?? false}
+                  selectable={selectable}
+                  selected={selectedIds.has(String(row.id))}
+                  selectionDisabled={rowsUpdating}
+                  title={selectionLabelFor(row, rowLabel)}
+                />
+              ))}
+            </tbody>
+          </table>
+        )}
+      </SelectableDataTableFrame>
+      <TablePaginationFooter filtersActive={filtersActive} table={table} total={rows.length} />
     </div>
   );
 }

@@ -10,7 +10,7 @@ import type { PortalJobCardOption } from "../portalViewTypes";
 import { formatConvexError } from "../portalWorkspaceListHelpers";
 import { Badge } from "../portalWorkspaceListUi";
 import { jobCardSelectOptions, PASSENGER_EXPORT_INITIAL } from "./spreadsheetModalRuntime";
-import { ImportModalShell, ImportSummary } from "./spreadsheetModalShell";
+import { ImportModalShell } from "./spreadsheetModalShell";
 
 type ExportKind = "passport" | "passenger" | "rooming" | "traveller" | "visa";
 
@@ -124,6 +124,32 @@ function exportStatusMessage(operation: ExportOperation) {
   return "The export did not complete. Retry when ready.";
 }
 
+function ExportState({
+  operation,
+  statusLabel,
+}: {
+  operation?: ExportOperation;
+  statusLabel: string;
+}) {
+  return (
+    <div aria-live="polite" className="border-brand-border border-t pt-4">
+      <Badge label={statusLabel} tone={exportStatusTone(operation)} />
+      <p className="mt-2 text-brand-dark text-sm tabular-nums">
+        {operation
+          ? exportStatusMessage(operation)
+          : "No spreadsheet has been generated for this Job Card yet."}
+      </p>
+    </div>
+  );
+}
+
+function exportStatusTone(operation?: ExportOperation) {
+  if (operation?.status === "failed" || operation?.stalled) {
+    return "red";
+  }
+  return operation?.status === "completed" ? "green" : "gray";
+}
+
 function generateButtonLabel(isBusy: boolean, operation?: ExportOperation) {
   if (isBusy) {
     return "Exporting…";
@@ -153,7 +179,6 @@ export function PassengerExportModal({
 }: PassengerExportModalProps) {
   const [exportState, patchExportState] = usePatchReducer(PASSENGER_EXPORT_INITIAL);
   const { jobCardId, isExporting, error } = exportState;
-  const selectedJob = jobCards.find((job) => String(job.id) === String(jobCardId));
   const recentOperation = exportOperations?.find(
     (operation) =>
       operation.exportKind === exportKind && String(operation.jobCardId) === String(jobCardId)
@@ -200,72 +225,48 @@ export function PassengerExportModal({
   const isBusy = Boolean(isRunning || isExporting);
   const actionLabel = generateButtonLabel(isBusy, recentOperation);
 
+  const isReady = recentOperation?.status === "completed";
+
   return (
-    <ImportModalShell close={closeAndReset} open={open} subtitle={subtitle} title={title}>
-      <div className="space-y-4">
-        <Select
-          label="Job Card"
-          onChange={handleJobCardChange}
-          options={jobCardSelectOptions(jobCards, { required: true })}
-          required
-          value={jobCardId}
-        />
-        <ImportSummary
-          isBusy={isBusy}
-          totals={[
-            ["Status", statusLabel],
-            ["Rows processed", recentOperation?.rowsProcessed ?? 0],
-            ["Job", selectedJob?.jobCode || "-"],
-          ]}
-        />
-        {recentOperation && (
-          <div
-            aria-live="polite"
-            className="flex items-center justify-between gap-3 rounded-lg border border-brand-border bg-brand-light/40 px-4 py-3 text-sm"
-          >
-            <div>
-              <p className="font-semibold text-brand-dark">{statusLabel}</p>
-              <p className="mt-1 text-brand-muted">{exportStatusMessage(recentOperation)}</p>
-            </div>
-            <Badge
-              label={statusLabel}
-              tone={recentOperation.status === "failed" ? "red" : "gray"}
-            />
-          </div>
-        )}
-        {error ? (
-          <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-red-700 text-sm">
-            {error}
-          </div>
-        ) : null}
-        <div className="flex flex-wrap justify-end gap-2">
+    <ImportModalShell
+      actions={
+        <>
           <Button
-            className="portal-small-btn border-brand-border bg-brand-light text-brand-dark hover:bg-brand-light/70"
-            onClick={closeAndReset}
-            type="button"
-          >
-            Cancel
-          </Button>
-          {recentOperation?.status === "completed" && (
-            <Button
-              className="portal-small-btn border-brand-border bg-white text-brand-dark hover:bg-brand-light/70"
-              disabled={isExporting}
-              onClick={handleDownload}
-              type="button"
-            >
-              Download Spreadsheet
-            </Button>
-          )}
-          <Button
-            className="portal-primary-btn disabled:opacity-60"
+            className={isReady ? "portal-outline-btn" : "portal-primary-btn disabled:opacity-60"}
             disabled={!jobCardId || isRunning || isExporting}
             onClick={handleGenerate}
             type="button"
           >
             {actionLabel}
           </Button>
-        </div>
-      </div>
+          {isReady ? (
+            <Button
+              className="portal-primary-btn disabled:opacity-60"
+              disabled={isExporting}
+              onClick={handleDownload}
+              type="button"
+            >
+              Download Spreadsheet
+            </Button>
+          ) : null}
+        </>
+      }
+      close={closeAndReset}
+      error={error}
+      open={open}
+      size="compact"
+      subtitle={subtitle}
+      title={title}
+    >
+      <Select
+        help={jobCardId ? "" : "Choose the Job Card to export."}
+        label="Job Card"
+        onChange={handleJobCardChange}
+        options={jobCardSelectOptions(jobCards, { required: true })}
+        required
+        value={jobCardId}
+      />
+      {jobCardId ? <ExportState operation={recentOperation} statusLabel={statusLabel} /> : null}
     </ImportModalShell>
   );
 }

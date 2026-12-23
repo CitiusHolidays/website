@@ -27,7 +27,7 @@ import {
   type WorkbookCellValue,
   type WorkbookRow,
   type WorkbookRows,
-  workbookRowsFromArrayBuffer,
+  workbookRowsFromFile,
 } from "./workbookAdapter";
 
 type HeaderMap = Map<string, number>;
@@ -232,36 +232,32 @@ function sheetRows(rowArrays: WorkbookRow[] | undefined): WorkbookRow[] {
   return rowArrays ?? [];
 }
 
-async function workbookFromFile(file: Blob): Promise<WorkbookRows> {
-  return workbookRowsFromArrayBuffer(await file.arrayBuffer());
-}
-
 export async function parsePassengerWorkbookFile(
-  file: Blob
+  file: File
 ): Promise<TravellerWorkbookParseResult> {
-  return parsePassengerWorkbook(await workbookFromFile(file));
+  return parsePassengerWorkbook(await workbookRowsFromFile(file));
 }
 
-export async function parseFlightWorkbookFile(file: Blob): Promise<FlightWorkbookParseResult> {
-  return parseFlightWorkbook(await workbookFromFile(file));
+export async function parseFlightWorkbookFile(file: File): Promise<FlightWorkbookParseResult> {
+  return parseFlightWorkbook(await workbookRowsFromFile(file));
 }
 
 export async function parseTravellerMasterWorkbookFile(
-  file: Blob
+  file: File
 ): Promise<TravellerWorkbookParseResult> {
-  return parseTravellerMasterWorkbook(await workbookFromFile(file));
+  return parseTravellerMasterWorkbook(await workbookRowsFromFile(file));
 }
 
-export async function parseRoomingWorkbookFile(file: Blob): Promise<TravellerWorkbookParseResult> {
-  return parseRoomingWorkbook(await workbookFromFile(file));
+export async function parseRoomingWorkbookFile(file: File): Promise<TravellerWorkbookParseResult> {
+  return parseRoomingWorkbook(await workbookRowsFromFile(file));
 }
 
-export async function parsePassportWorkbookFile(file: Blob): Promise<TravellerWorkbookParseResult> {
-  return parsePassportWorkbook(await workbookFromFile(file));
+export async function parsePassportWorkbookFile(file: File): Promise<TravellerWorkbookParseResult> {
+  return parsePassportWorkbook(await workbookRowsFromFile(file));
 }
 
-export async function parseVisaWorkbookFile(file: Blob): Promise<TravellerWorkbookParseResult> {
-  return parseVisaWorkbook(await workbookFromFile(file));
+export async function parseVisaWorkbookFile(file: File): Promise<TravellerWorkbookParseResult> {
+  return parseVisaWorkbook(await workbookRowsFromFile(file));
 }
 
 function formatDateObject(value: Date): string {

@@ -107,28 +107,6 @@ describe("NotificationTargets", () => {
     }
   });
 
-  test("Resolves approval deep links to expense modal data", () => {
-    const resolved = resolveDeepLink(
-      { id: "approval123", open: "approval", queryId: null },
-      {
-        approvals: [
-          {
-            entityId: "expense456",
-            entityType: "expense",
-            id: "approval123",
-          },
-        ],
-      }
-    );
-
-    expect(resolved).toEqual({
-      entityId: "expense456",
-      modal: "expense",
-      queryId: null,
-      status: "resolved",
-    });
-  });
-
   test("Builds proposal edit prefill with multi-query links", () => {
     const initial = buildModalInitial(
       "proposal",
@@ -201,12 +179,6 @@ describe("NotificationTargets", () => {
     expect(isDeepLinkDataReady("ticket", { tickets: [] })).toBe(true);
   });
 
-  test("ResolveDeepLink returns missing when approval row is not found", () => {
-    expect(
-      resolveDeepLink({ id: "gone", open: "approval", queryId: null }, { approvals: [] })
-    ).toEqual({ status: "missing" });
-  });
-
   test("BuildModalInitial returns null when deep-linked row is missing", () => {
     expect(
       buildModalInitial("query", { entityId: "missing", queryId: null }, { queries: [] })
@@ -220,7 +192,7 @@ describe("NotificationTargets", () => {
   });
 
   test("ResolveDeepLink reports missing targets when id is absent", () => {
-    expect(resolveDeepLink({ id: null, open: "approval" }, { approvals: [] })).toEqual({
+    expect(resolveDeepLink({ id: null, open: "jobCard" }, { queries: [] })).toEqual({
       status: "missing",
     });
     expect(

@@ -24,6 +24,14 @@ import {
   requireStaff,
 } from "./lib/staffAccess";
 import { boundedPaginationOptions, mapInBoundedBatches } from "./paginationPolicy";
+import {
+  assertStillAsSeen,
+  seenArgs,
+  seenFlag,
+  seenNumber,
+  seenText,
+  withStoredValues,
+} from "./seenValues";
 
 const profileInputValidator = v.object(externalTourManagerFields);
 type ProfileInput = Infer<typeof profileInputValidator>;
@@ -316,10 +324,60 @@ export const create = mutation({
 });
 
 export const update = mutation({
-  args: { ...externalTourManagerFields, active: v.boolean(), profileId: v.string() },
-  handler: async (ctx, args) => {
+  args: {
+    ...externalTourManagerFields,
+    active: v.boolean(),
+    profileId: v.string(),
+    ...seenArgs,
+  },
+  handler: async (ctx, sent) => {
     const access = await requireHeadOrAdmin(ctx, ["Operations Head"]);
-    const profile = await getExternalTourManagerProfile(ctx, args.profileId);
+    const profile = await getExternalTourManagerProfile(ctx, sent.profileId);
+    const {
+      active,
+      destinations,
+      email,
+      experienceSummary,
+      experienceYears,
+      name,
+      phone,
+      reportedPastTours,
+      reportedPastToursNote,
+      reportedPastToursSource,
+    } = profile;
+    assertStillAsSeen(sent, {
+      active: seenFlag("Use for new assignments", active),
+      destinations: {
+        label: "Destinations handled",
+        value: destinations,
+        words: destinations.join(", "),
+      },
+      email: seenText("Email", email),
+      experienceSummary: seenText("Tour experience", experienceSummary),
+      experienceYears: seenNumber("Years of experience", experienceYears),
+      name: seenText("Full name", name),
+      phone: seenText("Phone", phone),
+      reportedPastTours: seenNumber("Past tours", reportedPastTours),
+      reportedPastToursNote: seenText("Source and context", reportedPastToursNote),
+      reportedPastToursSource: {
+        label: "History source",
+        value: reportedPastToursSource,
+        words:
+          reportedPastToursSource === "staff_recorded" ? "Staff recorded" : "Tour manager reported",
+      },
+    });
+    const args = withStoredValues(sent, {
+      active,
+      destinations,
+      email,
+      experienceSummary,
+      experienceYears,
+      name,
+      phone,
+      reportedPastTours,
+      reportedPastToursNote,
+      reportedPastToursSource,
+    });
     const identity = checkedProfile(args);
     await assertUniqueIdentity(ctx, identity, profile._id);
     const login = await linkedLogin(ctx, profile);

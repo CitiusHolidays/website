@@ -1,0 +1,246 @@
+import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
+import { JSDOM } from "jsdom";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
+
+const noop = () => undefined;
+const dom = new JSDOM("<!doctype html><html><body></body></html>", {
+  url: "https://citiusholidays.com/portal/finance",
+});
+
+let FinanceView;
+let PortalToastProvider;
+
+beforeAll(async () => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  globalThis.window = dom.window;
+  for (const key of [
+    "document",
+    "HTMLElement",
+    "Element",
+    "Node",
+    "Event",
+    "MouseEvent",
+    "PointerEvent",
+    "KeyboardEvent",
+    "MutationObserver",
+  ]) {
+    globalThis[key] = dom.window[key];
+  }
+  globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
+  globalThis.requestAnimationFrame = (callback) => setTimeout(callback, 0);
+  globalThis.cancelAnimationFrame = clearTimeout;
+  [{ PortalToastProvider }, { FinanceView }] = await Promise.all([
+    import("@/components/portal/PortalToast"),
+    import("./FinanceView"),
+  ]);
+});
+
+let unmount = noop;
+afterEach(async () => {
+  await unmount();
+  window.localStorage.clear();
+});
+afterAll(() => dom.window.close());
+
+const loadPnl = mock(noop);
+const loadOutstanding = mock(noop);
+const loadInvoices = mock(noop);
+const overview = {
+  aggregateCoverage: { complete: true },
+  fundProjections: {
+    advancePipeline: 3500,
+    expectedCollections: 1000,
+    pendingExpenseApprovals: 250,
+    pendingReimbursements: 125,
+  },
+  outstanding: [
+    {
+      clientName: "Acme Group",
+      dueAmount: 1000,
+      dueDate: "2026-07-14",
+      id: "inv-1",
+      jobCode: "JC-0001-NS",
+      status: "Overdue",
+    },
+  ],
+  outstandingPagination: { canLoadMore: true, loadMore: loadOutstanding },
+  pnl: [
+    {
+      clientName: "Acme Group",
+      expense: 1000,
+      id: "job-1",
+      jobCode: "JC-0001-NS",
+      marginPercent: 80,
+      profit: 4000,
+      revenue: 5000,
+    },
+  ],
+  pnlPagination: { canLoadMore: true, loadMore: loadPnl },
+  summary: { approvedExpenses: 1000, clientOutstanding: 1000, totalRevenue: 5000 },
+};
+const invoice = {
+  balanceAmount: 1000,
+  clientName: "Acme Group",
+  dueDate: "2026-07-14",
+  expectedAmount: 5000,
+  id: "inv-1",
+  invoiceNumber: "INV-001",
+  jobCardId: "job-1",
+  jobCode: "JC-0001-NS",
+  receivedAmount: 4000,
+  status: "Part Paid",
+};
+
+async function mount({ permissions = [P.VIEW_FINANCE, P.MANAGE_FINANCE], ...first } = {}) {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const draw = (props) =>
+    act(async () =>
+      root.render(
+        <PortalToastProvider>
+          <FinanceView
+            deleteItem={noop}
+            has={(permission) => permissions.includes(permission)}
+            invoicePagination={{ canLoadMore: true, loadedCount: 50, loadMore: loadInvoices }}
+            openModal={noop}
+            overview={overview}
+            removeInvoice={noop}
+            rows={[invoice]}
+            {...first}
+            {...props}
+          />
+        </PortalToastProvider>
+      )
+    );
+  await draw({});
+  unmount = async () => {
+    await act(async () => root.unmount());
+    container.remove();
+    unmount = noop;
+  };
+  const tabs = () => [...container.querySelectorAll('[role="tab"]')];
+  return {
+    choose: (label) =>
+      act(async () =>
+        tabs()
+          .find((tab) => tab.textContent === label)
+          .click()
+      ),
+    container,
+    draw,
+    loadMore: () => {
+      const buttons = [...container.querySelectorAll("button")].filter(
+        (button) => button.textContent === "Load more records"
+      );
+      expect(buttons).toHaveLength(1);
+      act(() => buttons[0].click());
+    },
+    selected: () => tabs().find((tab) => tab.getAttribute("aria-selected") === "true").textContent,
+    table: () => container.querySelector("table"),
+  };
+}
+
+describe("Finance", () => {
+  test("totals stand above what is owed", async () => {
+    const { container, selected, table } = await mount();
+    expect(container.querySelector('[aria-label="Finance totals"]').textContent).toBe(
+      "Total revenueINR\u00a05,000Client outstandingINR\u00a01,000Approved expensesINR\u00a01,000" +
+        "Advance pipelineINR 3,500" +
+        "Pending reimbursementsINR\u00a0125Expense approvals dueINR\u00a0250"
+    );
+    expect(selected()).toBe("Outstanding payments");
+    expect(table().textContent).toContain("Acme Group");
+    expect(table().textContent).toContain("14/07/2026");
+  });
+
+  test("the smaller facts of the box keep their lines while the totals load", async () => {
+    const { container } = await mount({ loading: true, overview: undefined });
+    const facts = container.querySelectorAll('[aria-label="Fund projections"] dt');
+    expect([...facts].map((fact) => fact.textContent)).toEqual([
+      "Advance pipeline",
+      "Pending reimbursements",
+      "Expense approvals due",
+    ]);
+  });
+
+  test("other currencies stand beside the INR amounts, and leave no margin", async () => {
+    const usd = [{ amount: 500, currency: "USD" }];
+    const { choose, container, table } = await mount({
+      overview: {
+        ...overview,
+        fundProjections: {
+          ...overview.fundProjections,
+          pendingReimbursements: 0,
+          pendingReimbursementsOtherCurrencies: usd,
+        },
+        pnl: [
+          { ...overview.pnl[0], expenseOtherCurrencies: usd },
+          { ...overview.pnl[0], clientName: "INR Group", id: "job-2" },
+        ],
+        summary: { ...overview.summary, approvedExpensesOtherCurrencies: usd },
+      },
+    });
+    const totals = container.querySelector('[aria-label="Finance totals"]').textContent;
+    expect(totals).toContain("Approved expensesINR\u00a01,000+ USD\u00a0500");
+    expect(totals).toContain("Pending reimbursementsUSD\u00a0500");
+    await choose("Tour-wise P&L");
+    const [mixed, inr] = [...table().querySelectorAll("tbody tr")].map((row) => row.textContent);
+    expect(mixed).toContain("INR\u00a01,000 +\u00a0USD\u00a0500");
+    expect(mixed).toContain("INR 4,000 before\u00a0USD");
+    expect(mixed).not.toContain("%");
+    expect(inr).toContain("INR 4,00080%");
+  });
+
+  test("each table loads its own next page", async () => {
+    const { choose, loadMore } = await mount();
+    loadMore();
+    expect(loadOutstanding).toHaveBeenCalledTimes(1);
+    await choose("Invoices");
+    loadMore();
+    expect(loadInvoices).toHaveBeenCalledTimes(1);
+    await choose("Tour-wise P&L");
+    loadMore();
+    expect(loadPnl).toHaveBeenCalledTimes(1);
+  });
+
+  test("a filter that reaches only invoices shows them, and clearing it goes back", async () => {
+    const { choose, container, draw, selected } = await mount();
+    await choose("Tour-wise P&L");
+    await draw({ filtersActive: true, invoicesFiltered: true });
+    expect(selected()).toBe("Invoices");
+    await choose("Outstanding payments");
+    expect(container.textContent).toContain("The search and other filters apply to Invoices.");
+    await draw({});
+    expect(selected()).toBe("Tour-wise P&L");
+  });
+
+  test("an invoice is edited with its own values", async () => {
+    const openModal = mock(noop);
+    const { choose, table } = await mount({ openModal });
+    await choose("Invoices");
+    act(() => table().querySelector('[aria-label="Edit INV-001"]').click());
+    expect(openModal.mock.calls[0]).toEqual([
+      "invoice",
+      {
+        _linkedRecordId: "job-1",
+        _linkedRecordLabel: "JC-0001-NS",
+        dueDate: "2026-07-14",
+        entityId: "inv-1",
+        expectedAmount: "5000",
+        invoiceNumber: "INV-001",
+        jobCardId: "job-1",
+        receivedAmount: "4000",
+      },
+    ]);
+  });
+
+  test("view-only staff get no invoice actions", async () => {
+    const { choose, table } = await mount({ permissions: [P.VIEW_FINANCE] });
+    await choose("Invoices");
+    expect(table().textContent).toContain("INV-001");
+    expect(table().textContent).not.toContain("Action");
+  });
+});

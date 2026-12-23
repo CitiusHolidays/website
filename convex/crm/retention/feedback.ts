@@ -1,9 +1,8 @@
 import { makeFunctionReference } from "convex/server";
-import type { Doc } from "../../_generated/dataModel";
-import type { MutationCtx, QueryCtx } from "../../_generated/server";
+import type { QueryCtx } from "../../_generated/server";
 import { internalMutation, internalQuery } from "../../_generated/server";
+import { deleteFeedbackResponse } from "../lib/feedbackResponseDeletion";
 import {
-  deleteStorageWhenUnreferenced,
   type RetentionPlan,
   reportRetentionPage,
   retentionContinuationArgs,
@@ -17,32 +16,16 @@ import { RETENTION_PERIODS, retentionCutoff } from "../lib/retentionSchedule";
 /**
  * Traveller feedback (director decision, 7 Nov 2026) is deleted three years after it was
  * submitted: the response (name, email, comments) and its photos, files and thumbnails in
- * storage. The feedback link (`travelerFeedbackRequests`) holds no personal data and stays with
+ * storage, whether it came through a link or from the customer app. The feedback request
+ * (`travelerFeedbackRequests`) holds no personal data and stays with
  * the Job Card. Tour managers' post-tour vendor feedback is not traveller feedback and is not
  * touched here. Run by `jobs.purge_old_feedback`, which is off until the owner switches it on.
  */
 const PAGE_SIZE = 50;
-// A response holds at most TRAVELER_MAX_PHOTOS (8) photos.
-const PHOTO_LIMIT = 32;
 
 const continuePurgeRef = makeFunctionReference<"mutation", { asOf: number; cursor: string }>(
   "crm/retention/feedback:continuePurge"
 );
-
-async function deleteResponse(ctx: MutationCtx, response: Doc<"travelerFeedbackResponses">) {
-  const photos = await ctx.db
-    .query("travelerFeedbackPhotos")
-    .withIndex("by_responseId", (q) => q.eq("responseId", response._id))
-    .take(PHOTO_LIMIT);
-  await Promise.all(
-    photos.map(async (photo) => {
-      await ctx.db.delete("travelerFeedbackPhotos", photo._id);
-      await deleteStorageWhenUnreferenced(ctx, photo.storageId);
-      await deleteStorageWhenUnreferenced(ctx, photo.thumbnailStorageId);
-    })
-  );
-  await ctx.db.delete("travelerFeedbackResponses", response._id);
-}
 
 async function plan(ctx: QueryCtx, asOf: number, cursor: string | null): Promise<RetentionPlan> {
   const cutoff = retentionCutoff(asOf, RETENTION_PERIODS.feedback);
@@ -53,7 +36,9 @@ async function plan(ctx: QueryCtx, asOf: number, cursor: string | null): Promise
   return {
     continueCursor: page.isDone ? null : page.continueCursor,
     decisions: page.page.map((response) => ({
-      apply: async (writer) => await deleteResponse(writer, response),
+      apply: async (writer) => {
+        await deleteFeedbackResponse(writer, response);
+      },
       outcome: "deleted_traveller_feedback",
     })),
   };

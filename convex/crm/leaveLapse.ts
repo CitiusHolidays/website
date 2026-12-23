@@ -145,7 +145,7 @@ async function startLapseRun(
   return lapseRunResult(run, true);
 }
 
-async function hasLapseEntry(
+export async function hasLapseEntry(
   ctx: { db: MutationCtx["db"] },
   staffId: Id<"staffUsers">,
   fiscalYear: string,

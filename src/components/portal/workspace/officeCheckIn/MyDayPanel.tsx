@@ -27,7 +27,13 @@ import { AwayLocationNote } from "./AwayLocationNote";
 import { AwayReasonPicker } from "./AwayReasonPicker";
 import { DeleteSessionForm } from "./DeleteSessionForm";
 import { LocationHelp } from "./LocationHelp";
-import { DayStatusBadge, OfficeDialog, OutcomeBadge, SignalList } from "./OfficeCheckInParts";
+import {
+  AttentionLine,
+  DayStatusBadge,
+  OfficeDialog,
+  OutcomeBadge,
+  SignalList,
+} from "./OfficeCheckInParts";
 import type { CheckInRecord, MyCheckInStatus } from "./officeCheckInTypes";
 
 type ClockPhase = "idle" | "locating" | "sending";
@@ -131,7 +137,7 @@ function ClockButton({
       aria-busy={busy || undefined}
       aria-describedby={describedBy}
       aria-disabled={busy || undefined}
-      className="portal-primary-btn min-h-12 w-full px-6 text-base aria-disabled:cursor-progress aria-disabled:opacity-80 sm:w-auto sm:min-w-48 sm:justify-self-start"
+      className="portal-primary-btn min-h-12! w-full px-6 text-base aria-disabled:cursor-progress aria-disabled:opacity-80 sm:w-auto sm:min-w-48 sm:justify-self-start"
       onClick={handlePress}
       type="button"
     >
@@ -160,7 +166,7 @@ function reviewNote(record: CheckInRecord) {
 function TimeFigure({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <dt className="text-brand-muted text-xs">{label}</dt>
+      <dt className="text-[length:var(--portal-meta-size)] text-brand-muted">{label}</dt>
       <dd className="mt-0.5 font-heading font-semibold text-2xl text-brand-dark tabular-nums">
         {value}
       </dd>
@@ -217,9 +223,13 @@ function TodayRecord({ record, timeZone }: { record: CheckInRecord; timeZone: st
         />
       ) : null}
       <AwayLocationNote record={record} timeZone={timeZone} viewer="self" />
-      {note ? <p className="text-brand-muted text-xs">{note}</p> : null}
+      {note ? (
+        <p className="text-[length:var(--portal-meta-size)] text-brand-muted">{note}</p>
+      ) : null}
       {record.correctedAt ? (
-        <p className="text-brand-muted text-xs">A manager corrected these times.</p>
+        <p className="text-[length:var(--portal-meta-size)] text-brand-muted">
+          A manager corrected these times.
+        </p>
       ) : null}
     </div>
   );
@@ -247,7 +257,7 @@ function TodaySessions({
   }
   return (
     <div className="grid gap-1">
-      <p className="text-brand-muted text-xs" id={SESSIONS_LABEL_ID}>
+      <p className="text-[length:var(--portal-meta-size)] text-brand-muted" id={SESSIONS_LABEL_ID}>
         Today's sessions
       </p>
       <ul aria-labelledby={SESSIONS_LABEL_ID} className="grid gap-1">
@@ -259,7 +269,7 @@ function TodaySessions({
               <span className="text-brand-dark text-sm tabular-nums">{span}</span>
               <button
                 aria-label={`Delete session ${span}`}
-                className="portal-small-btn"
+                className="portal-quiet-btn"
                 onClick={remove}
                 type="button"
               >
@@ -350,13 +360,26 @@ function DayAction({
         phase={clock.phase}
       />
       {showLocationNote ? (
-        <p className="max-w-prose text-brand-muted text-xs" id={LOCATION_NOTE_ID}>
+        <p
+          className="max-w-prose text-[length:var(--portal-meta-size)] text-brand-muted"
+          id={LOCATION_NOTE_ID}
+        >
           Your browser asks for your location once, when you press the button. It isn't tracked
           after that.
         </p>
       ) : null}
     </div>
   );
+}
+
+/** Whether I'm in, and since when. The badge beside it says whether the check-in counts. */
+function dayHeadline({ timeZone, today }: MyCheckInStatus) {
+  if (!today) {
+    return "Not clocked in yet";
+  }
+  return today.status === "open"
+    ? `In since ${formatOfficeTime(today.clockInAt, timeZone)}`
+    : `Out since ${formatOfficeTime(today.clockOutAt, timeZone)}`;
 }
 
 /** "Pune office" rather than "Pune office, Pune" when the name already says the city. */
@@ -375,39 +398,37 @@ export function MyDayPanel({ status }: { status: MyCheckInStatus }) {
   // Only Admin may delete their own sessions; Directors never delete their own.
   const onDelete = status.deletion === "erase" ? setDeleting : null;
   const closeDelete = () => setDeleting(null);
-  const dayStatus = dayStatusFor(status.today);
   const officeName = status.office ? officeLabel(status.office) : "No office assigned";
   return (
-    <Panel
-      action={<DayStatusBadge status={dayStatus} />}
-      subtitle={`${officeName} · ${formatWorkDate(status.workDate)}`}
-      title="My day"
-    >
-      <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+    <Panel subtitle={`${officeName} · ${formatWorkDate(status.workDate)}`} title="My day">
+      <div className="grid gap-6 md:grid-cols-2 md:gap-8">
         <div className="grid content-start gap-4">
-          {status.office ? (
-            <div className="grid gap-1">
-              <p className="text-pretty text-brand-dark text-sm">
-                {describeRule(status.rule.requirement)}
-              </p>
-              <p className="text-brand-muted text-xs">
-                {describeEnforcement(status.rule.enforcementMode)}
-              </p>
-            </div>
-          ) : null}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <p className="font-heading font-semibold text-2xl text-brand-dark tabular-nums">
+              {dayHeadline(status)}
+            </p>
+            {status.today ? <DayStatusBadge status={dayStatusFor(status.today)} /> : null}
+          </div>
           <DayAction clock={clock} status={status} />
-          <div aria-live="polite" className="-mt-2 text-sm" role="status">
+          <div aria-live="polite" className="text-sm empty:-mt-4" role="status">
             {clock.feedback?.tone === "info" ? (
               <p className="text-brand-dark">{clock.feedback.message}</p>
             ) : null}
           </div>
           {clock.feedback?.tone === "error" ? (
-            <p
-              className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-red-700 text-sm"
-              role="alert"
-            >
+            <p className="portal-form-alert" role="alert">
               {clock.feedback.message}
             </p>
+          ) : null}
+          {status.office ? (
+            <div className="grid gap-1">
+              <p className="text-pretty text-[length:var(--portal-meta-size)] text-brand-dark">
+                {describeRule(status.rule.requirement)}
+              </p>
+              <p className="text-[length:var(--portal-meta-size)] text-brand-muted">
+                {describeEnforcement(status.rule.enforcementMode)}
+              </p>
+            </div>
           ) : null}
           {status.today && asksWhereWorking(status.today) ? (
             <AwayReasonPicker session={status.today} />
@@ -416,13 +437,13 @@ export function MyDayPanel({ status }: { status: MyCheckInStatus }) {
             <LocationHelp platform={clock.feedback.locationHelp.platform} />
           ) : null}
           {status.openFromEarlierDay && !status.today ? (
-            <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900 text-xs">
+            <AttentionLine>
               Your check-in from {formatWorkDate(status.openFromEarlierDay.workDate)} has no
               clock-out. A manager can add the time.
-            </p>
+            </AttentionLine>
           ) : null}
         </div>
-        <div className="min-w-0 border-brand-border/70 border-t pt-4 md:border-s md:border-t-0 md:ps-6 md:pt-0">
+        <div className="min-w-0 border-brand-border border-t pt-5 md:border-s md:border-t-0 md:ps-8 md:pt-0">
           {status.today ? (
             <div className="grid gap-4">
               <TodayRecord record={status.today} timeZone={status.timeZone} />
@@ -430,10 +451,12 @@ export function MyDayPanel({ status }: { status: MyCheckInStatus }) {
             </div>
           ) : (
             <p className="text-brand-muted text-sm">
-              Not clocked in yet. Your times and the result show here after you clock in.
+              Your times and the result show here after you clock in.
             </p>
           )}
-          <p className="mt-4 text-brand-muted text-xs">Times in {status.timeZone}.</p>
+          <p className="mt-4 text-[length:var(--portal-meta-size)] text-brand-muted">
+            Times in {status.timeZone}.
+          </p>
         </div>
       </div>
       <DeleteOwnSessionDialog

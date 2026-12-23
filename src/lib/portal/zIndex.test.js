@@ -6,9 +6,20 @@ describe("Portal z-index stack", () => {
     expect(PORTAL_Z_INDEX.toolbar).toBeLessThan(PORTAL_Z_INDEX.chrome);
   });
 
+  test("The panel's edge covers a stuck toolbar and stays below the sidebar", () => {
+    expect(PORTAL_Z_INDEX.panelEdge).toBeGreaterThan(PORTAL_Z_INDEX.toolbar);
+    expect(PORTAL_Z_INDEX.panelEdge).toBeLessThan(PORTAL_Z_INDEX.chrome);
+  });
+
   test("Header dropdowns sit above toolbar chrome layer", () => {
     expect(PORTAL_Z_INDEX.dropdownBackdrop).toBeGreaterThan(PORTAL_Z_INDEX.chrome);
     expect(PORTAL_Z_INDEX.dropdown).toBeGreaterThan(PORTAL_Z_INDEX.dropdownBackdrop);
+  });
+
+  test("The record drawer covers the phone header and stays below menus and dialogs", () => {
+    expect(PORTAL_Z_INDEX.recordDrawer).toBeGreaterThan(PORTAL_Z_INDEX.chrome);
+    expect(PORTAL_Z_INDEX.recordDrawer).toBeLessThan(PORTAL_Z_INDEX.dropdown);
+    expect(PORTAL_Z_INDEX.recordDrawer).toBeLessThan(PORTAL_Z_INDEX.entityModal);
   });
 
   test("Command palette sits above dropdowns but below mobile drawer", () => {

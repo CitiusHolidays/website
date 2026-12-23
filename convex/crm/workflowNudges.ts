@@ -185,6 +185,7 @@ const capacityStaffValidator = v.object({
 });
 
 const capacityOverviewResultValidator = v.object({
+  aggregateCoverage: v.object({ complete: v.boolean() }),
   counts: v.object({
     activeJobCards: v.number(),
     activeSalesQueries: v.number(),
@@ -620,6 +621,7 @@ export const getCapacityOverview = query({
       0
     );
     return {
+      aggregateCoverage: { complete: aggregate.complete },
       counts: {
         activeJobCards: values["jobCards.open"] ?? 0,
         activeSalesQueries: values["queries.active"] ?? 0,

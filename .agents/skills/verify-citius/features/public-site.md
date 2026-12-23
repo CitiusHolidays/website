@@ -26,11 +26,11 @@ Preconditions:
 - **Desktop routes.** Warm, then run: `agent-browser --session citius-browser-smoke-public open
   $BROWSER_SMOKE_BASE_URL/` then `bun scripts/browser-smoke.ts --profiles public --cases
   public-home,pilgrimage,kailash-trail-mobile --strict`. Each line reads `passed  <id>`; `public-home`
-  sees "Your next great journey", `pilgrimage` sees "Seek Stillness", the trail sees "Kailash
+  sees "we plan the whole trip", `pilgrimage` sees "Two ways to Kailash", the trail sees "Kailash
   Mansarovar Yatra 2026".
 - **Mobile home.** Fresh session: `agent-browser --session citius-browser-smoke-public close`, then
   `bun scripts/browser-smoke.ts --profiles public --cases public-home-mobile --strict`. Reads `passed`.
-- **Instant navigation (Playwright).** `bun run test:e2e:public-instant`. All three routes pass. Needs
+- **Instant navigation (Playwright).** `bun run test:e2e:public-instant`. All three tests pass. Needs
   the pinned Playwright browser installed.
 - **Proof.** `… | tee .scratch/verify-citius/evidence/public-smoke.txt`; copy `.scratch/browser-smoke/`
   into the evidence directory when anything failed.

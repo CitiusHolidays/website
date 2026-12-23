@@ -18,13 +18,18 @@ provider or production proof.
 
 ## Change Citius Connect
 
-- [Portal CRM workflows](PORTAL_CRM_WORKFLOWS.md) - operational flow reference.
+- [Portal CRM workflows](PORTAL_CRM_WORKFLOWS.md) - operational flow reference; also lists, the record drawer, forms, the Job Card page and its Traveller app tab, and Destination pages.
+- [Staff Workspace design](STAFF_WORKSPACE_DESIGN.md) - the frame: sidebar, phone bar and menu sheet, Due soon.
 - [Portal roles and access](PORTAL_ROLES_AND_ACCESS.md) - policy-led role guide.
 - [Portal permissions architecture](PORTAL_PERMISSIONS_ARCHITECTURE.md) - authority design.
 - [Tour manager app field API](CITIUS_CONNECT_FIELD_API.md) - group-scoped travellers, field passports, headcount and announcement sync.
 - [Staff Workspace performance](STAFF_WORKSPACE_PERFORMANCE.md) - bounded reads, replay safety, and budgets.
 - [Convex return contracts](CONVEX_RETURN_CONTRACTS.md) - public function result rules.
-- [Role dashboard](ROLE_DASHBOARD.md) - persona and KPI contract.
+- [Role dashboard](ROLE_DASHBOARD.md) - what each home shows, and the KPI contract.
+- [Internal tour reports and guest contacts](POST_TOUR_FEEDBACK.md) and [traveller feedback](TRAVELER_FEEDBACK.md) - the two halves of Post-tour feedback.
+- [Team travel](TEAM_TRAVEL.md) - Travel schedule and external tour managers.
+- [Office check-in: director guide](office-check-in/DIRECTOR_GUIDE.md) and [configuration](office-check-in/OFFICE_CONFIGURATION.md) - setting up offices and reading results.
+- [Customer app invites and trip view](adr/0020-customer-app-trip-invites.md) - what travellers get in the app, and why.
 - [Notification email delivery](NOTIFICATION_EMAIL_DELIVERY.md) - delivery semantics and ledger.
 - [Commercial File retention](COMMERCIAL_FILE_RETENTION.md) - bounded purge and retry operations.
 - [Data retention schedule](DATA_RETENTION.md) - the retention jobs (off by default), dry-run reports and how to switch each on.

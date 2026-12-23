@@ -118,7 +118,9 @@ read and no customer authorization. When customer invites and the customer app a
 - A minor never receives an Account, invite or Journey Entitlement of their own.
 - A guardian's traveller entitlement must name the guardian's own Traveller row. The guardian's
   confirmed-trip projection may then include the minors that name that Traveller in either
-  guardian slot, as read-only journey facts with name only. Both guardians see the same minor.
+  guardian slot, as read-only journey facts: the minor's name and, by the owner's decision of 22 Dec
+  2026, status words for passport, visa and ticket. A guardian may tick the minor's own checklist items ([ADR 0020](0020-customer-app-trip-invites.md)).
+  Both guardians see the same minor.
 - The projection exposes no Sensitive Travel Documents for minors and no photo gallery (event,
   post-tour or traveller-feedback photos) of a minor.
 - Parental consent is a separate, auditable fact (see Parental consent above); linking a guardian

@@ -3,8 +3,9 @@ import type { MutationCtx } from "../_generated/server";
 import type { RuntimeObject } from "../lib/runtimeValues";
 import { scheduleFinanceMetricSync } from "./financeMetricSync";
 import { hasOutstandingInvoiceBalance } from "./invoiceOutstandingPolicy";
-import { getVisibleJob } from "./jobCardVisibility";
 import { createActivity, deleteEntityNotifications, PERMISSIONS, requireStaff } from "./lib";
+import { assertStillAsSeen, type SeenValues, seenDate, seenMoney, seenText } from "./seenValues";
+import { assertInGroup, loadWritableJob, requireWritableJob } from "./tourManagerGroupScope";
 
 function invoicePaymentStatus(
   balanceAmount: number,
@@ -38,9 +39,12 @@ export async function handleCreateInvoice(
   if (!jobCardId) {
     throw new ConvexError("Invalid Job Card id");
   }
-  if (!(await getVisibleJob(ctx, access, jobCardId))) {
+  const writable = await loadWritableJob(ctx, access, jobCardId);
+  if (!writable) {
     throw new ConvexError("Job Card not found or not assigned to you");
   }
+  // An invoice names no group: it bills the whole trip.
+  assertInGroup(writable.scope, {});
   const now = Date.now();
   const receivedAmount = args.receivedAmount ?? 0;
   const balanceAmount = Math.max(args.expectedAmount - receivedAmount, 0);
@@ -78,6 +82,7 @@ export async function handleUpdateInvoice(
     invoiceId: string;
     invoiceNumber?: string;
     receivedAmount?: number;
+    seen?: SeenValues;
   }
 ) {
   const access = await requireStaff(ctx, PERMISSIONS.MANAGE_FINANCE);
@@ -89,12 +94,17 @@ export async function handleUpdateInvoice(
   if (!invoice) {
     throw new ConvexError("Invoice not found");
   }
-  if (!(await getVisibleJob(ctx, access, invoice.jobCardId))) {
-    throw new ConvexError("FORBIDDEN");
-  }
+  const { scope } = await requireWritableJob(ctx, access, invoice.jobCardId);
+  assertInGroup(scope, {});
   if (args.invoiceNumber !== undefined && !args.invoiceNumber.trim()) {
     throw new ConvexError("Invoice number is required");
   }
+  assertStillAsSeen(args, {
+    dueDate: seenDate("Due Date", invoice.dueDate),
+    expectedAmount: seenMoney("Expected Amount", invoice.expectedAmount),
+    invoiceNumber: seenText("Invoice Number", invoice.invoiceNumber),
+    receivedAmount: seenMoney("Received Amount", invoice.receivedAmount),
+  });
 
   const expectedAmount = args.expectedAmount ?? invoice.expectedAmount;
   const receivedAmount = args.receivedAmount ?? invoice.receivedAmount;
@@ -137,9 +147,8 @@ export async function handleRemoveInvoice(ctx: MutationCtx, args: { invoiceId: s
   if (!invoice) {
     throw new ConvexError("Invoice not found");
   }
-  if (!(await getVisibleJob(ctx, access, invoice.jobCardId))) {
-    throw new ConvexError("FORBIDDEN");
-  }
+  const { scope } = await requireWritableJob(ctx, access, invoice.jobCardId);
+  assertInGroup(scope, {});
   await Promise.all([
     createActivity(ctx, access, {
       action: "deleted",

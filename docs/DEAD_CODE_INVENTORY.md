@@ -18,9 +18,7 @@ intentional review.
 
 ## Initial classification
 
-The current reviewed inventory contains 183 findings: 122 unused exports, 28
-unused exported types, 5 unused files, 11 development dependencies, 9
-unresolved command-path references, 5 dependencies, and 3 duplicate exports.
+The reviewed findings are counted by kind in the baseline file.
 The first run also exposed 59 real unlisted imports: `jsdom` in mounted tests and
 `dompurify` in the assistant sanitizer. Those packages are now direct, exact
 dependencies. The mounted-test runtime now owns exact `jsdom@30.1.3` directly;

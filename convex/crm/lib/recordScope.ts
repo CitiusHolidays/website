@@ -269,6 +269,18 @@ export interface JobCardVisibilityRecord {
   tourManagerName?: string | null;
 }
 
+/** The actor's roles alone open every Job Card, whatever the record or its linked query says. */
+export function canSeeEveryJobCard(access: PortalAccess) {
+  if (isExternalTourManagerAccess(access) || shouldApplyCementScope(access)) {
+    return false;
+  }
+  return (
+    canSeeDepartmentRecords(access, ["Contracting Head", "Operations Head", "Head of Ticketing"]) ||
+    hasRole(access, "Accounts") ||
+    hasRole(access, "Finance")
+  );
+}
+
 /**
  * How the actor reaches a Job Card. "office" covers department, ownership, collaborator and
  * linked-query access. "tourManager" means the only route is a Tour Manager assignment (or the
@@ -287,6 +299,9 @@ export function jobCardRecordGrant(
     // tour manager's login: only their own staff-id assignment, narrowed to their group.
     return ownsTourManagerJobCard(access, job) ? "tourManager" : null;
   }
+  if (canSeeEveryJobCard(access)) {
+    return "office";
+  }
   const queryType = linkedQuery?.queryType ?? job.queryType ?? "";
   if (shouldApplyCementScope(access)) {
     if (!isCementQueryType(queryType)) {
@@ -295,12 +310,6 @@ export function jobCardRecordGrant(
     if (canSeeAllCementRecords(access)) {
       return "office";
     }
-  } else if (
-    canSeeDepartmentRecords(access, ["Contracting Head", "Operations Head", "Head of Ticketing"]) ||
-    hasRole(access, "Accounts") ||
-    hasRole(access, "Finance")
-  ) {
-    return "office";
   }
   if (
     ownsAuthRecord(access, job.createdBy) ||

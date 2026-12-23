@@ -1,5 +1,6 @@
-import PortalWorkspace from "@/components/portal/PortalWorkspace";
+import { HomeBodyLoading } from "@/components/portal/PageLoadingPanels";
+import WorkspacePage from "@/components/portal/WorkspacePage";
 
 export default function PortalPage() {
-  return <PortalWorkspace view="dashboard" />;
+  return <WorkspacePage body={<HomeBodyLoading />} view="dashboard" />;
 }

@@ -24,6 +24,8 @@ interface Visit {
 const WorkContext = createContext<{
   byHref: Record<string, WorkState>;
   startVisit: (href: string) => void;
+  /** Who the server says is signed in, once it has said so. */
+  viewerKey?: string;
 }>({ byHref: {}, startVisit: () => undefined });
 
 export function PortalNavWorkProvider({
@@ -127,7 +129,11 @@ export function PortalNavWorkProvider({
     };
     acknowledgeVisit();
   };
-  return <WorkContext value={{ byHref: state?.byHref ?? {}, startVisit }}>{children}</WorkContext>;
+  return (
+    <WorkContext value={{ byHref: state?.byHref ?? {}, startVisit, viewerKey: state?.viewerKey }}>
+      {children}
+    </WorkContext>
+  );
 }
 
 export function usePortalNavWork() {
@@ -135,7 +141,8 @@ export function usePortalNavWork() {
 }
 
 function WorkloadCount({ state }: { state?: WorkState }) {
-  if (!state || (state.complete && state.count === 0)) {
+  // Nothing counted yet is not a number, and a placeholder would look like it is still loading.
+  if (!state || state.count === 0) {
     return null;
   }
   let value: string | number;
@@ -143,15 +150,13 @@ function WorkloadCount({ state }: { state?: WorkState }) {
   if (state.complete) {
     value = state.count;
     label = `${state.count} work items need attention`;
-  } else if (state.count === 0) {
-    value = "…";
-    label = "Work count incomplete; more records have not been counted";
   } else {
-    value = `≥${state.count}`;
+    value = `${state.count}+`;
     label = `At least ${state.count} work items need attention; more records have not been counted`;
   }
   return (
-    <span title={label}>
+    // The page beside it states how many records its list has loaded, which is a different number.
+    <span title={`Work to do, not the size of the list: ${label}`}>
       <span aria-hidden>{value}</span>
       <span className="sr-only">{label}</span>
     </span>
@@ -168,7 +173,7 @@ export function PortalNavWorkIndicator({
   const { byHref } = usePortalNavWork();
   const state = hrefs.length === 1 ? byHref[hrefs[0]] : undefined;
   const newActivity = hrefs.some((href) => byHref[href]?.newActivity);
-  const count = showCount && state && (state.count > 0 || !state.complete) ? state.count : null;
+  const count = showCount && state && state.count > 0 ? state.count : null;
   if (!newActivity && count === null) {
     return null;
   }
@@ -177,7 +182,7 @@ export function PortalNavWorkIndicator({
       <WorkloadCount state={showCount ? state : undefined} />
       {newActivity ? (
         <span>
-          <span aria-hidden className="block size-1.5 rounded-full bg-[#ef8b2c]" />
+          <span aria-hidden className="block size-1.5 rounded-full bg-citius-blue" />
           <span className="sr-only">New activity</span>
         </span>
       ) : null}

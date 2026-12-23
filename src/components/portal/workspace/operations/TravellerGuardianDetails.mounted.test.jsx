@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { JSDOM } from "jsdom";
 import { renderToStaticMarkup } from "react-dom/server";
-import { TravellerGuardianDetails, TravellerMobileCard } from "./TravellersView";
+import { travellerGuardianDetails } from "./travellerList/travellerGuardianDetails";
 
 const plain = (markup) =>
   markup
@@ -10,21 +11,7 @@ const plain = (markup) =>
 const text = (row) =>
   plain(
     renderToStaticMarkup(
-      <TravellerGuardianDetails row={{ fullName: "Synthetic", id: "t1", ...row }} />
-    )
-  );
-const mobileCard = (row) =>
-  plain(
-    renderToStaticMarkup(
-      <TravellerMobileCard
-        row={{
-          fullName: "Synthetic",
-          id: "t1",
-          jobCode: "JC/1",
-          visaStatus: "Not Required",
-          ...row,
-        }}
-      />
+      <div>{travellerGuardianDetails({ fullName: "Synthetic", id: "t1", ...row })}</div>
     )
   );
 const consent = {
@@ -34,6 +21,18 @@ const consent = {
 };
 
 describe("Traveller guardian cell", () => {
+  test("Minor is a fact, in grey; a consent still owed stays amber", () => {
+    const badges = new JSDOM(
+      renderToStaticMarkup(
+        <div>{travellerGuardianDetails({ fullName: "Synthetic", id: "t1", isMinor: true })}</div>
+      )
+    ).window.document;
+    const classOf = (label) =>
+      [...badges.querySelectorAll("span")].find((badge) => badge.textContent === label).className;
+    expect(classOf("Minor")).toContain("text-brand-muted");
+    expect(classOf("Consent pending")).not.toContain("text-brand-muted");
+  });
+
   test("Names both guardians on a minor, or says none is linked", () => {
     expect(
       text({
@@ -74,7 +73,7 @@ describe("Traveller guardian cell", () => {
       })
     ).toBe("Guardian of Kavya Iyer, Rohan Iyer");
     expect(text({ isMinor: false })).toBe("Adult");
-    expect(text({ isMinor: null })).toBe("-");
+    expect(text({ isMinor: null })).toBe("");
   });
 
   test("Shows parental consent as received or pending on minors only", () => {
@@ -83,18 +82,9 @@ describe("Traveller guardian cell", () => {
     );
     expect(text({ isMinor: true, parentalConsent: null })).toContain("Consent pending");
     expect(text({ isMinor: false, parentalConsent: null })).toBe("Adult");
-    expect(text({ isMinor: null, parentalConsent: null })).toBe("-");
+    expect(text({ isMinor: null, parentalConsent: null })).toBe("");
     expect(
       text({ guardianOf: [{ fullName: "Kavya Iyer", id: "m1" }], isMinor: false })
-    ).not.toContain("Consent");
-  });
-
-  test("Shows the consent state on the mobile card for minors only", () => {
-    expect(mobileCard({ isMinor: true, parentalConsent: consent })).toContain("Consent received");
-    expect(mobileCard({ isMinor: true, parentalConsent: null })).toContain("Consent pending");
-    expect(mobileCard({ isMinor: false, parentalConsent: null })).not.toContain("Consent");
-    expect(
-      mobileCard({ guardianOf: [{ fullName: "Kavya Iyer", id: "m1" }], isMinor: false })
     ).not.toContain("Consent");
   });
 });

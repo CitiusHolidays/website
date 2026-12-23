@@ -9,6 +9,7 @@ import {
   modalField,
   saveEntityModal,
 } from "../helpers/modal";
+import { openRowMenu } from "../helpers/records";
 import { selectOptionByMatchingLabel } from "../helpers/select";
 import { E2E_SKIP_REASON, hasE2eCredentials } from "../helpers/skip";
 import { portalPages } from "../pages";
@@ -35,7 +36,9 @@ test.describe("@workflow Convex delete assertion", () => {
     await expect(row).toBeVisible({ timeout: 15_000 });
     expect(convexTravellerExists({ fullName: travellerName })).toBe(true);
 
-    await row.getByRole("button", { name: /delete/i }).click();
+    // Exact names: this traveller's own name contains "Delete".
+    const menu = await openRowMenu(row, travellerName);
+    await menu.getByRole("menuitem", { exact: true, name: `Delete ${travellerName}` }).click();
     await expectConfirmDialog(page);
     await holdToConfirmDelete(page);
     await expect(page.getByText(travellerName)).toHaveCount(0, { timeout: 15_000 });

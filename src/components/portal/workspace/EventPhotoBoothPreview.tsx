@@ -1,6 +1,7 @@
 "use client";
 
-import { type ChangeEvent, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Select } from "@/components/portal/PortalModalForm";
 import { Button } from "@/components/ui/application-button";
 import type { BoothLanguage, BoothScene } from "@/lib/eventPhotoBooth/contracts";
 import {
@@ -8,132 +9,160 @@ import {
   loadBoothLogo,
   renderBoothPhoto,
 } from "@/lib/eventPhotoBooth/imageEngine";
+import { mapMutationError } from "@/lib/portal/runMutation";
 
-function PreviewCanvases({ scene, language }: { scene: BoothScene; language: BoothLanguage }) {
+const LANGUAGE_OPTIONS = [
+  { label: "English", value: "en" },
+  { label: "हिन्दी", value: "hi" },
+];
+/** Typing redraws both pictures once it pauses, not on every key. */
+const REDRAW_DELAY_MS = 200;
+
+type PreviewImages = [artwork: HTMLImageElement, logo: HTMLImageElement];
+
+/** Whether the element is on screen. The pictures are full size, so nothing loads before it is. */
+function useOnScreen() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [onScreen, setOnScreen] = useState(false);
+  useEffect(() => {
+    const element = ref.current;
+    if (!(element && "IntersectionObserver" in window)) {
+      return;
+    }
+    const observer = new IntersectionObserver((entries) =>
+      setOnScreen(entries.some((entry) => entry.isIntersecting))
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return { onScreen, ref };
+}
+
+/** Loads the artwork once per scene and draws both formats at their real export size. */
+function useBoothPreview(scene: BoothScene, language: BoothLanguage, onScreen: boolean) {
   const portrait = useRef<HTMLCanvasElement>(null);
   const story = useRef<HTMLCanvasElement>(null);
-  const [error, setError] = useState("");
-  const [ready, setReady] = useState(false);
+  const loaded = useRef<{ images: Promise<PreviewImages>; key: string } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [drawn, setDrawn] = useState({ imagesKey: "", key: "" });
+  const [failure, setFailure] = useState({ imagesKey: "", text: "" });
+  const { artworkUrl } = scene;
+  const caption = scene.caption[language];
+  const title = scene.title[language];
+  const imagesKey = `${attempt}:${artworkUrl}`;
+  const key = JSON.stringify([imagesKey, language, title, caption]);
+  const current = drawn.key === key;
+  const isRedraw = drawn.imagesKey === imagesKey;
+
   useEffect(() => {
+    if (!onScreen || current) {
+      return;
+    }
     let active = true;
-    async function render() {
+    const draw = async () => {
       try {
-        const [artwork, logo] = await Promise.all([
-          loadBoothArtwork(scene.artworkUrl),
-          loadBoothLogo(),
-          document.fonts.ready,
-        ]);
+        if (loaded.current?.key !== imagesKey) {
+          loaded.current = {
+            images: Promise.all([loadBoothArtwork(artworkUrl), loadBoothLogo()]),
+            key: imagesKey,
+          };
+        }
+        const [[artwork, logo]] = await Promise.all([loaded.current.images, document.fonts.ready]);
         if (!(active && portrait.current && story.current)) {
           return;
         }
-        const options = {
-          artwork,
-          caption: scene.caption[language],
-          language,
-          logo,
-          mode: "frame" as const,
-          title: scene.title[language],
-        };
+        const options = { artwork, caption, language, logo, mode: "frame" as const, title };
         renderBoothPhoto({ ...options, canvas: portrait.current, format: "portrait" });
         renderBoothPhoto({ ...options, canvas: story.current, format: "story" });
-        setReady(true);
-      } catch (failure) {
+        setDrawn({ imagesKey, key });
+      } catch (error) {
         if (active) {
-          setError(
-            failure instanceof Error ? failure.message : "Unable to load scene previews. Try again."
-          );
+          setFailure({
+            imagesKey,
+            text: mapMutationError(error, "Unable to load scene previews. Try again."),
+          });
         }
       }
-    }
-    render();
+    };
+    const timer = setTimeout(draw, isRedraw ? REDRAW_DELAY_MS : 0);
     return () => {
       active = false;
+      clearTimeout(timer);
     };
-  }, [scene.artworkUrl, scene.title, scene.caption, language]);
+  }, [artworkUrl, caption, current, imagesKey, isRedraw, key, language, onScreen, title]);
+
+  return {
+    error: failure.imagesKey === imagesKey ? failure.text : "",
+    isLoading: !isRedraw,
+    portrait,
+    reload: () => setAttempt((value) => value + 1),
+    story,
+    title,
+  };
+}
+
+export function EventPhotoBoothPreview({ scene }: { scene: BoothScene }) {
+  const [language, setLanguage] = useState<BoothLanguage>("en");
+  const { onScreen, ref } = useOnScreen();
+  const { error, isLoading, portrait, reload, story, title } = useBoothPreview(
+    scene,
+    language,
+    onScreen
+  );
+  const changeLanguage = (value: string) => setLanguage(value === "hi" ? "hi" : "en");
+  const pictureClass = `h-auto w-full rounded-lg border border-brand-border bg-brand-light transition-opacity ${isLoading ? "opacity-40" : ""}`;
   return (
-    <div>
+    <div
+      className="@4xl:sticky @4xl:top-[calc(var(--portal-chrome-height)+1rem)] min-w-0 max-w-xl @4xl:self-start border-brand-border border-t @4xl:border-t-0 @4xl:pt-0 pt-5"
+      ref={ref}
+    >
+      <h3 className="sr-only">Visitor preview</h3>
+      <div className="flex items-end justify-between gap-3">
+        <div className="w-44">
+          <Select
+            label="Preview language"
+            onChange={changeLanguage}
+            options={LANGUAGE_OPTIONS}
+            value={language}
+          />
+        </div>
+        <Button onClick={reload} type="button" variant="outline">
+          Reload previews
+        </Button>
+      </div>
       {error ? (
-        <p className="text-red-800 text-sm" role="alert">
+        <p className="portal-form-alert mt-4" role="alert">
           {error}
         </p>
       ) : null}
-      {ready || error ? null : (
-        <p className="text-brand-muted text-sm" role="status">
-          Preparing both previews…
-        </p>
-      )}
-      <div className="mt-3 grid max-w-xl items-start gap-4 sm:grid-cols-2">
-        <figure className="max-w-64">
+      <div aria-busy={isLoading && !error} className="mt-4 grid grid-cols-2 items-start gap-4">
+        <figure className="min-w-0">
           <canvas
-            aria-label={`${scene.title[language]} 4:5 portrait preview`}
-            className="h-auto w-full rounded-lg border border-brand-border"
+            aria-label={`${title} 4:5 portrait preview`}
+            className={pictureClass}
             height={1350}
             ref={portrait}
+            role="img"
             width={1080}
           />
-          <figcaption className="mt-2 text-brand-muted text-sm">
+          <figcaption className="mt-2 text-[length:var(--portal-meta-size)] text-brand-muted">
             4:5 portrait · 1080 × 1350
           </figcaption>
         </figure>
-        <figure className="max-w-64">
+        <figure className="min-w-0">
           <canvas
-            aria-label={`${scene.title[language]} 9:16 Story preview`}
-            className="h-auto w-full rounded-lg border border-brand-border"
+            aria-label={`${title} 9:16 Story preview`}
+            className={pictureClass}
             height={1920}
             ref={story}
+            role="img"
             width={1080}
           />
-          <figcaption className="mt-2 text-brand-muted text-sm">
+          <figcaption className="mt-2 text-[length:var(--portal-meta-size)] text-brand-muted">
             9:16 Story · 1080 × 1920
           </figcaption>
         </figure>
       </div>
-    </div>
-  );
-}
-
-export function EventPhotoBoothPreview({ scene }: { scene: BoothScene }) {
-  const [open, setOpen] = useState(false);
-  const [language, setLanguage] = useState<BoothLanguage>("en");
-  const [retry, setRetry] = useState(0);
-  const toggle = () => setOpen((value) => !value);
-  const changeLanguage = (event: ChangeEvent<HTMLSelectElement>) =>
-    setLanguage(event.target.value === "hi" ? "hi" : "en");
-  const refresh = () => setRetry((value) => value + 1);
-  const previewKey = JSON.stringify([scene, language, retry]);
-  return (
-    <div className="mt-5 border-brand-border border-t pt-4">
-      <Button
-        aria-expanded={open}
-        className="min-h-11"
-        onClick={toggle}
-        type="button"
-        variant="outline"
-      >
-        {open ? "Hide previews" : "Preview both formats"}
-      </Button>
-      {open ? (
-        <div className="mt-4 space-y-3">
-          <div className="flex flex-wrap items-end gap-3">
-            <label className="space-y-1 text-sm">
-              Preview language
-              <select
-                aria-label="Preview language"
-                className="block min-h-11 rounded-lg border border-brand-border bg-white px-3"
-                onChange={changeLanguage}
-                value={language}
-              >
-                <option value="en">English</option>
-                <option value="hi">हिन्दी</option>
-              </select>
-            </label>
-            <Button className="min-h-11" onClick={refresh} type="button" variant="bare">
-              Reload previews
-            </Button>
-          </div>
-          <PreviewCanvases key={previewKey} language={language} scene={scene} />
-        </div>
-      ) : null}
     </div>
   );
 }

@@ -1,5 +1,6 @@
-import PortalWorkspace from "@/components/portal/PortalWorkspace";
+import { PanelBodyLoading } from "@/components/portal/PageLoadingPanels";
+import WorkspacePage from "@/components/portal/WorkspacePage";
 
 export default function OfficeCheckInPage() {
-  return <PortalWorkspace view="office-check-in" />;
+  return <WorkspacePage body={<PanelBodyLoading />} view="office-check-in" />;
 }

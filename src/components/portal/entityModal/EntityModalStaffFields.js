@@ -2,6 +2,7 @@
 
 import { Input, MultiSelect, Select } from "@/components/portal/PortalModalForm";
 import { PORTAL_ROLES } from "@/lib/portal/constants";
+import { personChoice } from "@/lib/portal/entityModalLinks";
 import { EntityModalFieldSection } from "./EntityModalFieldSection";
 
 function staffOptionsExcluding(team, excludedId) {
@@ -18,6 +19,7 @@ export function EntityModalStaffFields({
   modal,
   form,
   updateForm,
+  patchForm,
 
   team,
 
@@ -25,6 +27,18 @@ export function EntityModalStaffFields({
 }) {
   const handleMarriageLeaveUsed = (value) => updateForm("marriageLeaveUsed", value === "Yes");
   const handleStaffActive = (value) => updateForm("staffActive", value === "Active");
+  const handleReportingManager = (staffId) =>
+    patchForm({
+      reportingManagerName: team.find((member) => member.id === staffId)?.name || "",
+      reportingManagerStaffId: staffId,
+    });
+  const reportingManager = personChoice(
+    [
+      { label: "Select reporting manager...", value: "" },
+      ...staffOptionsExcluding(team, form.staffId),
+    ],
+    { id: form.reportingManagerStaffId, name: form.reportingManagerName }
+  );
   if (modal !== "staff") {
     return null;
   }
@@ -63,14 +77,11 @@ export function EntityModalStaffFields({
           value={form.staffFunction}
         />
         <Select
-          formField="reportingManagerStaffId"
+          fieldKey="reportingManagerStaffId"
           label="Reporting manager"
-          onChange={updateForm}
-          options={[
-            { label: form.reportingManagerName || "Select reporting manager...", value: "" },
-            ...staffOptionsExcluding(team, form.staffId),
-          ]}
-          value={form.reportingManagerStaffId}
+          onChange={handleReportingManager}
+          options={reportingManager.options}
+          value={reportingManager.value}
         />
         <Input
           formField="confirmationDate"

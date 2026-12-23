@@ -1,9 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import {
-  desktopActionColumnClass,
-  desktopPinnedColumnClass,
-  preparePortalColumns,
-} from "@/lib/portal/portalDataGrid";
+import { desktopPinnedColumnClass, preparePortalColumns } from "@/lib/portal/portalDataGrid";
+
+const OWN_COLOUR = /amber|red|blue|group-hover/u;
 
 describe("Responsive data cards", () => {
   test("Models mobile presentation from typed column metadata", () => {
@@ -23,14 +21,23 @@ describe("Responsive data cards", () => {
   });
 
   test("Pins only columns explicitly modeled as actions", () => {
-    expect(desktopActionColumnClass("action", "header")).toContain("sticky right-0");
-    expect(desktopActionColumnClass("data", "cell")).toBe("");
-    expect(desktopActionColumnClass(undefined, "cell")).toBe("");
+    expect(desktopPinnedColumnClass("action", "header")).toContain("sticky -right-px");
+    expect(desktopPinnedColumnClass("data", "cell")).toBe("");
+    expect(desktopPinnedColumnClass(undefined, "cell")).toBe("");
   });
 
   test("Pins record identity to the left without using the action treatment", () => {
     expect(desktopPinnedColumnClass("identity", "header")).toContain("sticky left-0");
     expect(desktopPinnedColumnClass("identity", "cell")).toContain("sticky left-0");
     expect(desktopPinnedColumnClass("status", "cell")).toBe("");
+    expect(desktopPinnedColumnClass("identity", "cell", "none")).toBe("");
+  });
+
+  test("Pinned cells take the row background, so no row state needs a pinned colour of its own", () => {
+    for (const kind of ["identity", "action"]) {
+      const className = desktopPinnedColumnClass(kind, "cell");
+      expect(className).toContain("bg-inherit");
+      expect(className).not.toMatch(OWN_COLOUR);
+    }
   });
 });

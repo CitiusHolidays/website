@@ -1,9 +1,10 @@
 "use client";
 
+import { formatMoney } from "@convex/lib/money";
 import {
+  FormFact,
   Input,
   MultiSelect,
-  money,
   proposalCostPerPax,
   Textarea,
 } from "@/components/portal/PortalModalForm";
@@ -31,14 +32,23 @@ export function EntityModalProposalFields({
     selectedQueryIds,
     form.entityId
   );
+  const costPerPax = proposalCostPerPax(
+    form.landCostPerPax,
+    form.airfarePerPax,
+    form.visaCostPerPax
+  );
+  // The server stores a new proposal under its Query's client, whatever the form sends.
+  const clientComesFromQuery = !form.entityId && selectedQueryIds.length > 0;
+  const paxCount = Math.max(Number(form.paxCount) || 1, 1);
 
   return (
     <>
       {modal === "proposal" && (
-        <div className="space-y-6 md:col-span-2">
+        <>
           <EntityModalFieldSection title="Linked trip">
             <MultiSelect
               disabled={disabled}
+              fieldKey="queryIds"
               label="Linked Queries"
               onChange={handleProposalQuerySelect}
               options={linkedQueryOptions.map((q) => ({
@@ -49,8 +59,10 @@ export function EntityModalProposalFields({
             />
             <Input
               formField="clientName"
+              help={clientComesFromQuery ? "Taken from the linked Query." : ""}
               label="Client Name"
               onChange={updateForm}
+              readOnly={clientComesFromQuery}
               value={form.clientName}
             />
           </EntityModalFieldSection>
@@ -93,22 +105,11 @@ export function EntityModalProposalFields({
               type="number"
               value={form.taxRate}
             />
-            <div className="border-brand-border border-t py-3 text-sm">
-              <div className="font-medium text-brand-muted text-xs">Cost Price (CP) per person</div>
-              <div className="mt-1 font-semibold text-brand-dark">
-                {money(
-                  proposalCostPerPax(form.landCostPerPax, form.airfarePerPax, form.visaCostPerPax)
-                )}
-              </div>
-              <div className="mt-1 text-brand-muted text-xs">
-                Trip total:{" "}
-                {money(
-                  proposalCostPerPax(form.landCostPerPax, form.airfarePerPax, form.visaCostPerPax) *
-                    Math.max(Number(form.paxCount) || 1, 1)
-                )}{" "}
-                ({Math.max(Number(form.paxCount) || 1, 1)} pax)
-              </div>
-            </div>
+            <FormFact
+              detail={`Trip total: ${formatMoney(costPerPax * paxCount)} (${paxCount} pax)`}
+              label="Cost Price (CP) per person"
+              value={formatMoney(costPerPax)}
+            />
           </EntityModalFieldSection>
           <EntityModalFieldSection title="Itinerary">
             <Textarea
@@ -118,7 +119,7 @@ export function EntityModalProposalFields({
               value={form.itinerarySummary}
             />
           </EntityModalFieldSection>
-        </div>
+        </>
       )}
     </>
   );

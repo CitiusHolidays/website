@@ -242,7 +242,8 @@ describe("Mounted live feature control sections", () => {
     expect(view.container.textContent).toContain("exact state");
     expect(view.container.textContent).toContain("preview-control-check");
     expect(view.container.textContent).toContain("Inbound Sales email unavailable");
-    expect(view.container.firstElementChild?.className).toContain("sticky");
+    // In the page's flow, so an open review never covers a control or a field.
+    expect(view.container.firstElementChild?.className).not.toContain("sticky");
     expect(view.container.firstElementChild?.getAttribute("aria-busy")).toBe("false");
     expect(
       [...view.container.querySelectorAll("button")].every((button) =>

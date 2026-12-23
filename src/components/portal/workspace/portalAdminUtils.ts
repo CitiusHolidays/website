@@ -2,11 +2,16 @@ import { LEAVE_TYPES } from "@/lib/portal/constants";
 import type { PortalGridAttention } from "@/lib/portal/portalDataGrid";
 import type { PortalLeaveBalanceRow } from "./portalViewTypes";
 
-export function decisionRowAttention(status: string | undefined): PortalGridAttention | undefined {
+/** `statusColumn` is the list's column that shows this same status. */
+export function decisionRowAttention(
+  status: string | undefined,
+  statusColumn: string
+): PortalGridAttention | undefined {
+  const repeats = [statusColumn];
   if (status === "Rejected") {
-    return { label: "Rejected: review required", tone: "danger" };
+    return { label: "Rejected: review required", repeats, tone: "danger" };
   }
-  return status === "Pending" ? { label: "Pending decision", tone: "warning" } : undefined;
+  return status === "Pending" ? { label: "Pending decision", repeats, tone: "warning" } : undefined;
 }
 
 export function leaveBalanceRowsForDisplay(leaveBalances: PortalLeaveBalanceRow[] | undefined) {

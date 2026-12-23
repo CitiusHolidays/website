@@ -111,6 +111,9 @@ describe("Account deletion", () => {
     expect(text).toContain("Sacred Bharat profile");
     expect(text).toContain("What we keep");
     expect(text).toContain("for 8 years");
+    const listed = [...view.container.querySelectorAll("ul")].map((list) => list.textContent);
+    expect(listed[0]).toContain("The photos you sent with trip feedback");
+    expect(listed[1]).toContain("Your trip feedback comments, without your name");
     expect(text).toContain("This can't be undone.");
 
     const input = view.container.querySelector('input[name="confirmation"]');

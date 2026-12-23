@@ -20,6 +20,8 @@ import {
   classifyImportError,
   type ImportBatchResult,
   publicImportErrorMessage,
+  resumeImportBatch,
+  rowIndexOf,
   stableImportBatchId,
   summarizeImportBatchResults,
 } from "./importWorkerPolicy";
@@ -229,6 +231,18 @@ function recordSuccessfulRow(
   }
 }
 
+function failedRowResult(row: InternalPassengerImportRow, message: string) {
+  return {
+    disposition: "failed" as const,
+    fullName: row.fullName.trim(),
+    // The report finds the row by the id it was sent with.
+    id: row.id,
+    message,
+    sourceRowNumber: row.sourceRowNumber,
+    sourceSheet: row.sourceSheet,
+  };
+}
+
 function recordFailedRow(
   result: ImportBatchResult,
   batchId: string,
@@ -245,14 +259,7 @@ function recordFailedRow(
     result.remaining -= 1;
   }
   result.errors.push({ id: rowId, kind, message });
-  result.rowResults = (result.rowResults ?? []).concat({
-    disposition: "failed",
-    fullName: row.fullName.trim(),
-    id: rowId,
-    message,
-    sourceRowNumber: row.sourceRowNumber,
-    sourceSheet: row.sourceSheet,
-  });
+  result.rowResults = (result.rowResults ?? []).concat(failedRowResult(row, message));
 }
 
 async function commitPreparedRow(
@@ -356,16 +363,28 @@ async function processClaimedBatch(
     return claimBatch(attempt + 1);
   };
   const claim = await claimBatch(1);
+  const earlier: StoredPassengerImportBatch =
+    claim.mode === "process"
+      ? null
+      : await ctx.runQuery(internal.crm.imports.getPassengerImportBatchResult, {
+          batchId,
+          jobCardId,
+          operationId,
+          replay: claim.mode === "replay",
+        });
+  // No row that failed is taken for a saved one: the report gets those again, too.
+  const failedBefore = (errors: ImportBatchResult["errors"]) =>
+    errors.flatMap(({ id, message }) => {
+      const row = batch[rowIndexOf(batchId, id)];
+      return row ? [failedRowResult(row, message)] : [];
+    });
   if (claim.mode === "replay") {
-    const replay: StoredPassengerImportBatch = await ctx.runQuery(
-      internal.crm.imports.getPassengerImportBatchResult,
-      { batchId, jobCardId }
-    );
-    if (replay?.status !== "completed") {
+    if (earlier?.status !== "completed") {
       throw new ConvexError("Completed passenger import receipt has no completed batch ledger");
     }
-    return replay;
+    return { ...earlier, rowResults: failedBefore(earlier.errors) };
   }
+  const resumed = earlier && resumeImportBatch(earlier, batch.length);
 
   const preview: PassengerImportPreview = await ctx.runQuery(
     internal.crm.imports.previewPassengerImportRows,
@@ -379,8 +398,12 @@ async function processClaimedBatch(
       preview.rows.flatMap((row) => (row.travellerId ? [[row.id, row.travellerId]] : []))
     ),
   };
-  const result = emptyBatchResult(batchId, batch.length);
+  const result = resumed ? resumed.result : emptyBatchResult(batchId, batch.length);
+  result.rowResults = failedBefore(result.errors);
   for (const [rowIndex, row] of batch.entries()) {
+    if (resumed && !resumed.rowIndexes.has(rowIndex)) {
+      continue;
+    }
     // biome-ignore lint/performance/noAwaitInLoops: dependent identity matches must commit in source order.
     await commitPreparedRow(ctx, access, jobCardId, batchId, rowIndex, row, state, result);
   }

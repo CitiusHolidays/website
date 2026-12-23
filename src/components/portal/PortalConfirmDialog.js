@@ -3,6 +3,7 @@
 import { AnimatePresence, m } from "motion/react";
 import { createContext, use, useEffect, useId, useRef, useState } from "react";
 import { HoldToDeleteButton } from "@/components/motion-ui/hold-to-delete";
+import { PortalDialogContents } from "@/components/portal/PortalDialogPresence";
 import {
   ControlledAlertDialog,
   ControlledAlertDialogClose,
@@ -10,12 +11,15 @@ import {
   ControlledAlertDialogTitle,
 } from "@/components/ui/application-dialog";
 import { DESTRUCTIVE_HOLD_SECONDS } from "@/lib/portal/destructiveSafetyPolicy";
+import { mapMutationError } from "@/lib/portal/runMutation";
 import { PORTAL_Z } from "@/lib/portal/zIndex";
 
 /**
  * @typedef {object} PortalConfirmOptions
+ * @property {string} [cancelLabel]
  * @property {string} [confirmLabel]
- * @property {boolean} [danger]
+ * @property {boolean} [danger] Deletes something: the action must be held.
+ * @property {boolean} [losesWork] Throws away unsaved work: the action is a red outline.
  * @property {string} message
  * @property {() => unknown | Promise<unknown>} [onConfirm]
  * @property {string} title
@@ -33,7 +37,7 @@ const FOCUSABLE_SELECTOR =
   'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
 function visibleError(error) {
-  return error?.data || error?.message || "Unable to complete this action. Try again.";
+  return mapMutationError(error, "Unable to complete this action. Try again.");
 }
 
 function canReceiveRestoredFocus(element) {
@@ -41,6 +45,60 @@ function canReceiveRestoredFocus(element) {
     return false;
   }
   return !("disabled" in element && element.disabled === true);
+}
+
+/** An option leaves with its list, so focus returns to the control that opened the list. */
+function lastingOrigin(element) {
+  const list = element?.closest('[role="listbox"]');
+  if (!list?.id) {
+    return element;
+  }
+  const opener = Array.from(document.querySelectorAll("[aria-controls]")).find(
+    (candidate) => candidate.getAttribute("aria-controls") === list.id
+  );
+  return opener ?? element;
+}
+
+/** The safe choice on the left, focused first; the action at the far end, whatever it does. */
+function ConfirmActions({ cancelRef, onConfirm, state }) {
+  const { cancelLabel, confirmLabel, danger, error, losesWork, pending } = state;
+  const idleLabel = danger ? `Hold to ${confirmLabel.toLowerCase()}` : confirmLabel;
+  const label = pending ? `${confirmLabel}…` : idleLabel;
+  return (
+    <div className="portal-confirm-actions flex flex-wrap justify-between gap-2 border-brand-border border-t px-6 py-3 max-sm:px-4 max-sm:*:flex-1">
+      <ControlledAlertDialogClose
+        className="portal-outline-btn"
+        data-testid="portal-confirm-cancel"
+        disabled={pending}
+        ref={cancelRef}
+        type="button"
+      >
+        {cancelLabel}
+      </ControlledAlertDialogClose>
+      {danger ? (
+        <HoldToDeleteButton
+          className="portal-hold-btn"
+          data-testid="portal-confirm-hold"
+          disabled={pending}
+          holdSeconds={DESTRUCTIVE_HOLD_SECONDS}
+          key={error ? `retry-${error}` : "hold"}
+          onConfirm={onConfirm}
+        >
+          {label}
+        </HoldToDeleteButton>
+      ) : (
+        <button
+          className={losesWork ? "portal-danger-btn" : "portal-primary-btn"}
+          data-testid="portal-confirm-submit"
+          disabled={pending}
+          onClick={onConfirm}
+          type="button"
+        >
+          {label}
+        </button>
+      )}
+    </div>
+  );
 }
 
 export function PortalConfirmProvider({ children }) {
@@ -68,16 +126,35 @@ export function PortalConfirmProvider({ children }) {
     resolve?.(result);
   };
 
-  const confirm = ({ title, message, confirmLabel = "Confirm", danger = false, onConfirm }) =>
+  const confirm = ({
+    cancelLabel = "Cancel",
+    confirmLabel = "Confirm",
+    danger = false,
+    losesWork = false,
+    message,
+    onConfirm,
+    title,
+  }) =>
     new Promise((resolve) => {
       resolverRef.current?.(false);
       resolverRef.current = resolve;
-      originRef.current =
-        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      originRef.current = lastingOrigin(
+        document.activeElement instanceof HTMLElement ? document.activeElement : null
+      );
       fallbackRootRef.current =
         originRef.current?.closest?.('[role="dialog"], [role="alertdialog"]') ?? null;
       actionInFlightRef.current = false;
-      setState({ confirmLabel, danger, error: "", message, onConfirm, pending: false, title });
+      setState({
+        cancelLabel,
+        confirmLabel,
+        danger,
+        error: "",
+        losesWork,
+        message,
+        onConfirm,
+        pending: false,
+        title,
+      });
     });
 
   const runConfirmAction = async () => {
@@ -137,77 +214,48 @@ export function PortalConfirmProvider({ children }) {
     <PortalConfirmContext.Provider value={{ active: isOpen, confirm }}>
       <div className="contents">{children}</div>
       <ControlledAlertDialog
-        backdropClassName="portal-confirm-backdrop absolute inset-0 bg-brand-dark/55"
+        backdropClassName="portal-confirm-backdrop portal-dialog-scrim motion-reduce-spatial absolute inset-0 bg-[var(--portal-scrim)]"
         backdropRender={<div onPointerDown={retainFocusOnBackdropPointerDown} />}
         closeDisabled={Boolean(state?.pending)}
         initialFocus={cancelRef}
         onOpenChange={handleOpenChange}
         open={isOpen}
-        popupClassName="relative w-full max-w-md rounded-2xl border border-brand-border bg-white p-6 shadow-xl"
+        popupClassName="portal-shell portal-dialog motion-reduce-spatial relative max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-xl border border-brand-border bg-white shadow-portal"
         popupFinalFocus={resolveFinalFocus}
         popupRender={<div data-testid="portal-confirm-dialog" />}
         triggerless
         viewportClassName={`fixed inset-0 ${PORTAL_Z.confirm} grid place-items-center p-4`}
       >
-        {state ? (
-          <>
-            <ControlledAlertDialogTitle className="font-heading font-semibold text-citius-blue text-lg">
-              {state.title}
-            </ControlledAlertDialogTitle>
-            <ControlledAlertDialogDescription className="mt-2 text-brand-muted text-sm">
-              {state.message}
-            </ControlledAlertDialogDescription>
-            <AnimatePresence>
-              {state.error ? (
-                <m.p
-                  animate={{ opacity: 1 }}
-                  className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-red-700 text-sm"
-                  exit={{ opacity: 0 }}
-                  id={errorId}
-                  initial={{ opacity: 0 }}
-                  key="portal-confirm-error"
-                  role="alert"
-                >
-                  {state.error}
-                </m.p>
-              ) : null}
-            </AnimatePresence>
-            <div className="mt-6 flex flex-wrap justify-end gap-2">
-              <ControlledAlertDialogClose
-                className="portal-small-btn min-h-11"
-                data-testid="portal-confirm-cancel"
-                disabled={state.pending}
-                ref={cancelRef}
-                type="button"
-              >
-                Cancel
-              </ControlledAlertDialogClose>
-              {state.danger ? (
-                <HoldToDeleteButton
-                  data-testid="portal-confirm-hold"
-                  disabled={state.pending}
-                  holdSeconds={DESTRUCTIVE_HOLD_SECONDS}
-                  key={state.error ? `retry-${state.error}` : "hold"}
-                  onConfirm={handleConfirm}
-                >
-                  {state.pending
-                    ? `${state.confirmLabel}…`
-                    : `Hold to ${state.confirmLabel.toLowerCase()}`}
-                </HoldToDeleteButton>
-              ) : (
-                <button
-                  className="portal-primary-btn min-h-11"
-                  data-testid="portal-confirm-submit"
-                  disabled={state.pending}
-                  onClick={handleConfirm}
-                  type="button"
-                >
-                  {state.pending ? `${state.confirmLabel}…` : state.confirmLabel}
-                </button>
-              )}
-            </div>
-          </>
-        ) : null}
+        <PortalDialogContents open={isOpen}>
+          {state ? (
+            <>
+              <div className="px-6 pt-5 pb-6 max-sm:px-4">
+                <ControlledAlertDialogTitle className="text-pretty font-heading font-semibold text-[length:var(--portal-page-title-size)] text-brand-dark leading-tight tracking-tight">
+                  {state.title}
+                </ControlledAlertDialogTitle>
+                <ControlledAlertDialogDescription className="mt-2 whitespace-pre-line text-pretty text-brand-muted text-sm leading-relaxed">
+                  {state.message}
+                </ControlledAlertDialogDescription>
+                <AnimatePresence>
+                  {state.error ? (
+                    <m.p
+                      animate={{ opacity: 1 }}
+                      className="portal-form-alert mt-4"
+                      exit={{ opacity: 0 }}
+                      id={errorId}
+                      initial={{ opacity: 0 }}
+                      key="portal-confirm-error"
+                      role="alert"
+                    >
+                      {state.error}
+                    </m.p>
+                  ) : null}
+                </AnimatePresence>
+              </div>
+              <ConfirmActions cancelRef={cancelRef} onConfirm={handleConfirm} state={state} />
+            </>
+          ) : null}
+        </PortalDialogContents>
       </ControlledAlertDialog>
     </PortalConfirmContext.Provider>
   );

@@ -4,68 +4,122 @@ import { useId } from "react";
 import { PortalDateInput } from "@/components/portal/PortalDateInput";
 import { getFilterDateRangeError, normalizeDateRange } from "@/lib/portal/periodFilter";
 
-const FILTER_INPUT_BASE =
-  "portal-period-select !rounded-xl !bg-white !w-[min(9.5rem,calc(100vw-6rem))] !min-w-0 !max-w-[9.5rem]";
-const FILTER_INPUT_COMPACT = `${FILTER_INPUT_BASE} !h-11`;
-const FILTER_INPUT_DEFAULT = `${FILTER_INPUT_BASE} !h-11`;
+const FILTER_INPUT_STACKED = "portal-period-select";
+// On a phone the text is 16px, and DD/MM/YYYY needs more than the width it gets beside its label.
+const FILTER_INPUT = `${FILTER_INPUT_STACKED} sm:!w-[9.5rem]`;
 
 const TOOLBAR_ROW_CLASS = "grid grid-cols-1 items-start gap-2 sm:flex sm:flex-wrap sm:items-start";
 
+function rangeLabels(subject) {
+  return subject
+    ? {
+        from: `${subject} from`,
+        fromName: `Filter ${subject} from date`,
+        to: `${subject} to`,
+        toName: `Filter ${subject} to date`,
+      }
+    : { from: "From", fromName: "Filter from date", to: "To", toName: "Filter to date" };
+}
+
+function DateBound({ error, errorId, id, classes, label, name, onChange, value }) {
+  return (
+    <label className={classes.label} htmlFor={id}>
+      <span className="font-medium text-brand-muted text-xs">{label}</span>
+      <PortalDateInput
+        aria-describedby={errorId}
+        aria-invalid={error}
+        aria-label={name}
+        id={id}
+        inputClassName={classes.input}
+        onChange={onChange}
+        value={value || ""}
+      />
+    </label>
+  );
+}
+
+function RangeProblem({ className, id, message }) {
+  return message ? (
+    <p className={className} id={id} role="alert">
+      {message}
+    </p>
+  ) : null;
+}
+
+function layoutClasses({ inlineError, stacked }) {
+  if (stacked) {
+    return {
+      input: FILTER_INPUT_STACKED,
+      label: "grid min-w-0 gap-1",
+      root: "min-w-0",
+      row: "grid items-start gap-3 min-[390px]:grid-cols-2",
+    };
+  }
+  return {
+    input: FILTER_INPUT,
+    // One label width below sm, so both fields start and end together.
+    label: "grid min-w-0 grid-cols-[2.5rem_minmax(0,1fr)] items-center gap-2 sm:flex",
+    root: `min-w-0 max-w-full ${inlineError ? "w-full sm:w-auto" : "space-y-1"}`,
+    row: TOOLBAR_ROW_CLASS,
+  };
+}
+
+/**
+ * `stacked` puts the two fields side by side under their labels, for the filter menu. `onClear` replaces
+ * what "Clear dates" does, for a page where no dates are a choice of their own.
+ */
 export function PortalDateRangeFilter({
   dateRange,
   setDateRange,
-  compact = false,
   inlineError = false,
+  onClear = null,
+  stacked = false,
+  subject = "",
 }) {
   const fromId = useId();
   const toId = useId();
   const normalized = normalizeDateRange(dateRange);
   const hasRange = Boolean(normalized.from || normalized.to);
   const rangeError = getFilterDateRangeError(normalized);
+  const inlineMessage = inlineError ? rangeError : null;
+  const inlineErrorId = `${toId}-error`;
 
   const updateFrom = (from) =>
     setDateRange((current) => normalizeDateRange({ ...current, from: from || null }));
   const updateTo = (to) =>
     setDateRange((current) => normalizeDateRange({ ...current, to: to || null }));
-  const clearRange = () => setDateRange({ from: null, to: null });
+  const clearRange = onClear ?? (() => setDateRange({ from: null, to: null }));
 
-  const inputClassName = compact ? FILTER_INPUT_COMPACT : FILTER_INPUT_DEFAULT;
+  const labels = rangeLabels(subject);
+  const classes = layoutClasses({ inlineError, stacked });
 
   return (
-    <div className={`min-w-0 max-w-full ${inlineError ? "w-full sm:w-auto" : "space-y-1"}`}>
-      <div className={TOOLBAR_ROW_CLASS}>
-        <label className="flex min-w-0 items-center gap-2" htmlFor={fromId}>
-          <span className="font-medium text-brand-muted text-xs">From</span>
-          <PortalDateInput
-            aria-label="Filter from date"
-            id={fromId}
-            inputClassName={inputClassName}
-            onChange={updateFrom}
-            value={normalized.from || ""}
-          />
-        </label>
+    <div className={classes.root}>
+      <div className={classes.row}>
+        <DateBound
+          classes={classes}
+          id={fromId}
+          label={labels.from}
+          name={labels.fromName}
+          onChange={updateFrom}
+          value={normalized.from}
+        />
         <div className="min-w-0">
-          <label className="flex min-w-0 items-center gap-2" htmlFor={toId}>
-            <span className="font-medium text-brand-muted text-xs">To</span>
-            <PortalDateInput
-              aria-describedby={rangeError && inlineError ? `${toId}-error` : undefined}
-              aria-invalid={Boolean(rangeError)}
-              aria-label="Filter to date"
-              id={toId}
-              inputClassName={inputClassName}
-              onChange={updateTo}
-              value={normalized.to || ""}
-            />
-          </label>
-          {rangeError && inlineError ? (
-            <p
-              className="mt-1 max-w-full font-medium text-[11px] text-red-600 sm:ml-6"
-              id={`${toId}-error`}
-              role="alert"
-            >
-              {rangeError}
-            </p>
-          ) : null}
+          <DateBound
+            classes={classes}
+            error={Boolean(rangeError)}
+            errorId={inlineMessage ? inlineErrorId : undefined}
+            id={toId}
+            label={labels.to}
+            name={labels.toName}
+            onChange={updateTo}
+            value={normalized.to}
+          />
+          <RangeProblem
+            className={`mt-1 max-w-full font-medium text-red-600 text-xs ${stacked ? "" : "ml-12 sm:ml-6"}`}
+            id={inlineErrorId}
+            message={inlineMessage}
+          />
         </div>
         {hasRange ? (
           <button
@@ -77,11 +131,10 @@ export function PortalDateRangeFilter({
           </button>
         ) : null}
       </div>
-      {rangeError && !inlineError ? (
-        <p className="font-medium text-red-600 text-xs" role="alert">
-          {rangeError}
-        </p>
-      ) : null}
+      <RangeProblem
+        className="font-medium text-red-600 text-xs"
+        message={inlineError ? null : rangeError}
+      />
     </div>
   );
 }

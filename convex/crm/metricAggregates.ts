@@ -1,11 +1,13 @@
 import { makeFunctionReference } from "convex/server";
 import { ConvexError, v } from "convex/values";
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { internalMutation } from "../_generated/server";
+import { internalMutation, internalQuery } from "../_generated/server";
 import type { PortalDateRange } from "./lib";
 import {
   enqueueDirtySourcesHandler,
+  enqueueMetricContextDirty,
+  enqueueMetricSourceDirty,
   processDirtyUnitHandler,
   scheduleMetricDirtyWorker,
 } from "./metricDirty";
@@ -17,12 +19,19 @@ import {
   syncProjection,
 } from "./metricProjection";
 import {
+  isClearingStoredTotals,
+  isMetricRebuildRunning,
+  loadMetricRebuild,
+  scheduleRebuildStep,
+} from "./metricRebuildState";
+import {
   type AggregatePeriodType,
   METRIC_SOURCE_TYPES,
   type MetricSourceType,
   type MetricValues,
   metricSourceTypeValidator,
 } from "./metricTypes";
+import { mapInBoundedBatches } from "./paginationPolicy";
 
 export interface AggregateSegment {
   from?: string;
@@ -168,6 +177,23 @@ export function buildAggregateSegments(
   return segments;
 }
 
+/**
+ * One record at a time. Records of the same month add to the same stored total, so two of them side by
+ * side would both read the old total and one change would be lost.
+ */
+async function syncPageInOrder(
+  ctx: MutationCtx,
+  sourceType: MetricSourceType,
+  sources: { _creationTime: number; _id: string }[]
+) {
+  const results = await mapInBoundedBatches(
+    sources,
+    (source) => syncProjection(ctx, sourceType, String(source._id), source),
+    1
+  );
+  return results.filter((result) => result.changed).length;
+}
+
 async function loadSourcePage(
   ctx: MutationCtx,
   sourceType: MetricSourceType,
@@ -202,9 +228,59 @@ async function loadSourcePage(
   }
 }
 
+export async function countSourcePage(
+  ctx: MutationCtx,
+  sourceType: MetricSourceType,
+  cursor: string | null
+) {
+  const page = await loadSourcePage(ctx, sourceType, cursor);
+  const changed = await syncPageInOrder(ctx, sourceType, page.page);
+  return {
+    changed,
+    continueCursor: page.continueCursor,
+    isDone: page.isDone,
+    processed: page.page.length,
+  };
+}
+
+/** Takes records that no longer exist out of the totals. */
+export async function dropGoneRecordsPage(
+  ctx: MutationCtx,
+  sourceType: MetricSourceType,
+  cursor: string | null,
+  numItems = RECONCILE_PAGE_SIZE
+) {
+  const page = await ctx.db
+    .query("crmMetricProjections")
+    .withIndex("by_sourceType", (q) => q.eq("sourceType", sourceType))
+    .paginate({ cursor, numItems });
+  // One at a time, for the same reason as syncPageInOrder.
+  const removals = await mapInBoundedBatches(
+    page.page,
+    async (projection) => {
+      if (await loadSourceDocument(ctx, sourceType, projection.sourceId)) {
+        return false;
+      }
+      await removeProjection(ctx, projection);
+      return true;
+    },
+    1
+  );
+  return {
+    continueCursor: page.continueCursor,
+    deleted: removals.filter(Boolean).length,
+    isDone: page.isDone,
+    processed: page.page.length,
+  };
+}
+
 export const syncEntity = internalMutation({
   args: { sourceId: v.string(), sourceType: metricSourceTypeValidator },
   handler: async (ctx, args) => {
+    if (await isClearingStoredTotals(ctx)) {
+      await enqueueMetricSourceDirty(ctx, args.sourceType, args.sourceId);
+      return { changed: false, deleted: false };
+    }
     const source = await loadSourceDocument(ctx, args.sourceType, args.sourceId);
     return await syncProjection(ctx, args.sourceType, args.sourceId, source);
   },
@@ -229,14 +305,15 @@ export const syncJobInvoicePage = internalMutation({
     jobCardId: v.id("jobCards"),
   },
   handler: async (ctx, args) => {
+    if (await isClearingStoredTotals(ctx)) {
+      await enqueueMetricContextDirty(ctx, "jobContext", args.jobCardId);
+      return { changed: 0, isDone: true, processed: 0 };
+    }
     const page = await ctx.db
       .query("invoices")
       .withIndex("by_jobCardId", (q) => q.eq("jobCardId", args.jobCardId))
       .paginate({ cursor: args.cursor, numItems: RECONCILE_PAGE_SIZE });
-    const results = await Promise.all(
-      page.page.map((invoice) => syncProjection(ctx, "invoices", String(invoice._id), invoice))
-    );
-    const changed = results.filter((result) => result.changed).length;
+    const changed = await syncPageInOrder(ctx, "invoices", page.page);
     if (!page.isDone) {
       // SAFETY: this internal function is declared in this module; generated API types update after codegen.
       await ctx.scheduler.runAfter(0, syncJobInvoicePageRef, {
@@ -249,38 +326,40 @@ export const syncJobInvoicePage = internalMutation({
   returns: v.object({ changed: v.number(), isDone: v.boolean(), processed: v.number() }),
 });
 
-async function loadMetricReadiness(ctx: QueryCtx | MutationCtx) {
+export async function loadMetricReadiness(ctx: QueryCtx | MutationCtx) {
   return await ctx.db
     .query("crmMetricReadiness")
     .withIndex("by_key", (q) => q.eq("key", READINESS_KEY))
     .unique();
 }
 
-async function loadMetricPublication(ctx: QueryCtx | MutationCtx) {
+export async function loadMetricPublication(ctx: QueryCtx | MutationCtx) {
   return await ctx.db
     .query("crmMetricPublications")
     .withIndex("by_key", (q) => q.eq("key", READINESS_KEY))
     .unique();
 }
 
-async function startMetricReconciliation(ctx: MutationCtx, force = false) {
+/** When a recount that has stopped is given up, or null when none is running. */
+export function reconciliationActiveUntil(readiness: Doc<"crmMetricReadiness"> | null) {
+  if (
+    !readiness ||
+    readiness.metricVersion !== METRIC_VERSION ||
+    readiness.generation === readiness.lastCompletedGeneration
+  ) {
+    return null;
+  }
+  const activeUntil = readiness.updatedAt + METRIC_RECONCILIATION_STALE_MS;
+  return Date.now() < activeUntil ? activeUntil : null;
+}
+
+/** Starts a new count. Pages of an earlier one stop at their next step. */
+export async function beginMetricGeneration(
+  ctx: MutationCtx,
+  current: Doc<"crmMetricReadiness"> | null,
+  forget: { lastCompletedGeneration?: undefined; lastCompletedMetricVersion?: undefined } = {}
+) {
   const now = Date.now();
-  const current = await loadMetricReadiness(ctx);
-  const reconciliationActive = Boolean(
-    current &&
-      current.metricVersion === METRIC_VERSION &&
-      current.generation !== current.lastCompletedGeneration &&
-      now - current.updatedAt < 60 * 60 * 1000
-  );
-  if (reconciliationActive) {
-    return { alreadyRunning: true, generation: current?.generation ?? 0, scheduled: 0 };
-  }
-  const currentComplete = Boolean(
-    current?.lastCompletedGeneration && current.lastCompletedMetricVersion === METRIC_VERSION
-  );
-  if (currentComplete && !force) {
-    return { alreadyRunning: false, generation: current?.generation ?? 0, scheduled: 0 };
-  }
   const generation = (current?.generation ?? 0) + 1;
   const nextState = {
     completedSourceTypes: [],
@@ -289,12 +368,33 @@ async function startMetricReconciliation(ctx: MutationCtx, force = false) {
     metricVersion: METRIC_VERSION,
     startedAt: now,
     updatedAt: now,
+    ...forget,
   };
   if (current) {
     await ctx.db.patch("crmMetricReadiness", current._id, nextState);
   } else {
     await ctx.db.insert("crmMetricReadiness", nextState);
   }
+  return generation;
+}
+
+async function startMetricReconciliation(ctx: MutationCtx, force = false) {
+  const [current, rebuild] = await Promise.all([loadMetricReadiness(ctx), loadMetricRebuild(ctx)]);
+  if (rebuild && isMetricRebuildRunning(rebuild)) {
+    // A rebuild the owner started counts everything already. This helps it on if a step failed.
+    await scheduleRebuildStep(ctx, rebuild.processed);
+    return { alreadyRunning: true, generation: current?.generation ?? 0, scheduled: 1 };
+  }
+  if (reconciliationActiveUntil(current) !== null) {
+    return { alreadyRunning: true, generation: current?.generation ?? 0, scheduled: 0 };
+  }
+  const currentComplete = Boolean(
+    current?.lastCompletedGeneration && current.lastCompletedMetricVersion === METRIC_VERSION
+  );
+  if (currentComplete && !force) {
+    return { alreadyRunning: false, generation: current?.generation ?? 0, scheduled: 0 };
+  }
+  const generation = await beginMetricGeneration(ctx, current);
   // SAFETY: this internal function is declared in this module; generated API types update after codegen.
   await ctx.scheduler.runAfter(0, reconcileSourcePageRef, {
     cursor: null,
@@ -341,11 +441,7 @@ export const reconcileSourcePage = internalMutation({
         stale: true,
       };
     }
-    const page = await loadSourcePage(ctx, args.sourceType, args.cursor);
-    const results = await Promise.all(
-      page.page.map((source) => syncProjection(ctx, args.sourceType, String(source._id), source))
-    );
-    const changed = results.filter((result) => result.changed).length;
+    const page = await countSourcePage(ctx, args.sourceType, args.cursor);
     if (page.isDone) {
       // SAFETY: this internal function is declared in this module; generated API types update after codegen.
       await ctx.scheduler.runAfter(0, sweepProjectionPageRef, {
@@ -363,7 +459,7 @@ export const reconcileSourcePage = internalMutation({
         sourceType: args.sourceType,
       });
     }
-    return { changed, isDone: page.isDone, processed: page.page.length };
+    return { changed: page.changed, isDone: page.isDone, processed: page.processed };
   },
   returns: v.object({
     changed: v.number(),
@@ -374,7 +470,8 @@ export const reconcileSourcePage = internalMutation({
   }),
 });
 
-async function markReconciliationSourceComplete(
+/** Notes that a kind of record is counted. After the last one the totals are published. */
+export async function markReconciliationSourceComplete(
   ctx: MutationCtx,
   generation: number,
   metricVersion: number,
@@ -387,7 +484,7 @@ async function markReconciliationSourceComplete(
     state.metricVersion !== metricVersion ||
     metricVersion !== METRIC_VERSION
   ) {
-    return { complete: false, stale: true };
+    return { nextSourceType: undefined };
   }
   const existing = await ctx.db
     .query("crmMetricReadinessSourceCompletions")
@@ -408,8 +505,15 @@ async function markReconciliationSourceComplete(
     .withIndex("by_generation", (q) => q.eq("generation", generation))
     .collect();
   const completedSourceTypes = completions.map((row) => row.sourceType).sort();
-  const complete = METRIC_SOURCE_TYPES.every((required) => completedSourceTypes.includes(required));
-  if (complete) {
+  const nextSourceType = METRIC_SOURCE_TYPES.find(
+    (candidate) => !completedSourceTypes.includes(candidate)
+  );
+  if (nextSourceType) {
+    await ctx.db.patch("crmMetricReadiness", state._id, {
+      completedSourceTypes,
+      updatedAt: Date.now(),
+    });
+  } else {
     const now = Date.now();
     const publication = await loadMetricPublication(ctx);
     if (!publication) {
@@ -433,25 +537,8 @@ async function markReconciliationSourceComplete(
       lastCompletedMetricVersion: metricVersion,
       updatedAt: now,
     });
-  } else {
-    await ctx.db.patch("crmMetricReadiness", state._id, {
-      completedSourceTypes,
-      updatedAt: Date.now(),
-    });
-    const nextSourceType = METRIC_SOURCE_TYPES.find(
-      (candidate) => !completedSourceTypes.includes(candidate)
-    );
-    if (nextSourceType) {
-      // SAFETY: this internal function is declared in this module; generated API types update after codegen.
-      await ctx.scheduler.runAfter(0, reconcileSourcePageRef, {
-        cursor: null,
-        generation,
-        metricVersion,
-        sourceType: nextSourceType,
-      });
-    }
   }
-  return { complete, stale: false };
+  return { nextSourceType };
 }
 
 export const sweepProjectionPage = internalMutation({
@@ -475,28 +562,23 @@ export const sweepProjectionPage = internalMutation({
         stale: true,
       };
     }
-    const page = await ctx.db
-      .query("crmMetricProjections")
-      .withIndex("by_sourceType", (q) => q.eq("sourceType", args.sourceType))
-      .paginate({ cursor: args.cursor, numItems: RECONCILE_PAGE_SIZE });
-    const deletionResults = await Promise.all(
-      page.page.map(async (projection) => {
-        const source = await loadSourceDocument(ctx, args.sourceType, projection.sourceId);
-        if (source) {
-          return false;
-        }
-        await removeProjection(ctx, projection);
-        return true;
-      })
-    );
-    const deleted = deletionResults.filter(Boolean).length;
+    const page = await dropGoneRecordsPage(ctx, args.sourceType, args.cursor);
     if (page.isDone) {
-      await markReconciliationSourceComplete(
+      const { nextSourceType } = await markReconciliationSourceComplete(
         ctx,
         args.generation,
         args.metricVersion,
         args.sourceType
       );
+      if (nextSourceType) {
+        // SAFETY: this internal function is declared in this module; generated API types update after codegen.
+        await ctx.scheduler.runAfter(0, reconcileSourcePageRef, {
+          cursor: null,
+          generation: args.generation,
+          metricVersion: args.metricVersion,
+          sourceType: nextSourceType,
+        });
+      }
     } else {
       // SAFETY: this internal function is declared in this module; generated API types update after codegen.
       await ctx.scheduler.runAfter(0, sweepProjectionPageRef, {
@@ -506,7 +588,7 @@ export const sweepProjectionPage = internalMutation({
         sourceType: args.sourceType,
       });
     }
-    return { deleted, isDone: page.isDone, processed: page.page.length };
+    return { deleted: page.deleted, isDone: page.isDone, processed: page.processed };
   },
   returns: v.object({
     deleted: v.number(),
@@ -533,6 +615,50 @@ export const reconcileAll = internalMutation({
   returns: v.object({ alreadyRunning: v.boolean(), generation: v.number(), scheduled: v.number() }),
 });
 
+function recountState(readiness: Doc<"crmMetricReadiness"> | null) {
+  if (readiness?.metricVersion !== METRIC_VERSION) {
+    return "never started" as const;
+  }
+  if (readiness.generation === readiness.lastCompletedGeneration) {
+    return "finished" as const;
+  }
+  return reconciliationActiveUntil(readiness) === null
+    ? ("stopped" as const)
+    : ("running" as const);
+}
+
+/**
+ * Whether the newest recount went through every record. `reconcileAll` cannot say: its
+ * `alreadyRunning` is false for one that ended and also for one that broke off an hour ago.
+ */
+export const recountProgress = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const readiness = await loadMetricReadiness(ctx);
+    return {
+      generation: readiness?.generation ?? 0,
+      /** When it started, or when it last finished a kind of record. */
+      lastStepAt: readiness ? new Date(readiness.updatedAt).toISOString() : null,
+      sourcesDone: readiness?.completedSourceTypes.length ?? 0,
+      sourcesTotal: METRIC_SOURCE_TYPES.length,
+      state: recountState(readiness),
+    };
+  },
+  returns: v.object({
+    generation: v.number(),
+    lastStepAt: v.union(v.string(), v.null()),
+    sourcesDone: v.number(),
+    sourcesTotal: v.number(),
+    /** Stopped: no kind of record was finished for an hour. Only a new forced recount ends it. */
+    state: v.union(
+      v.literal("finished"),
+      v.literal("never started"),
+      v.literal("running"),
+      v.literal("stopped")
+    ),
+  }),
+});
+
 async function loadSegment(ctx: QueryCtx, scope: string, segment: AggregateSegment) {
   const limit = segment.periodType === "day" ? MAX_DAY_BUCKETS : MAX_MONTH_BUCKETS;
   const rows = await ctx.db
@@ -557,23 +683,33 @@ async function loadSegment(ctx: QueryCtx, scope: string, segment: AggregateSegme
   return rows;
 }
 
+/** What every scope's totals share. A read of many scopes loads it once and passes it on. */
+export async function loadMetricPublicationState(ctx: QueryCtx) {
+  const [publication, oldestDirty] = await Promise.all([
+    loadMetricPublication(ctx),
+    ctx.db.query("crmMetricDirty").withIndex("by_updatedAt").first(),
+  ]);
+  return { oldestDirty, publication };
+}
+
+type MetricPublicationState = Awaited<ReturnType<typeof loadMetricPublicationState>>;
+
+/** The stored totals of a scope. While `complete` is false there are no values, never a part of them. */
 export async function loadMetricTotals(
   ctx: QueryCtx,
   scope: string,
   dateRange: PortalDateRange | null | undefined,
-  referenceNow?: number
+  {
+    publicationState,
+    referenceNow,
+  }: { publicationState?: MetricPublicationState; referenceNow?: number } = {}
 ) {
-  const [publication, oldestDirty, rows] = await Promise.all([
-    loadMetricPublication(ctx),
-    ctx.db.query("crmMetricDirty").withIndex("by_updatedAt").first(),
+  const [{ oldestDirty, publication }, rows] = await Promise.all([
+    publicationState ?? loadMetricPublicationState(ctx),
     Promise.all(
       buildAggregateSegments(dateRange).map((segment) => loadSegment(ctx, scope, segment))
     ).then((segments) => segments.flat()),
   ]);
-  const values: MetricValues = {};
-  for (const row of rows) {
-    mergeValues(values, row.values ?? {});
-  }
   const stableReadiness = publication
     ? {
         completedSourceTypes: [...METRIC_SOURCE_TYPES],
@@ -587,6 +723,12 @@ export async function loadMetricTotals(
       }
     : null;
   const readinessSummary = summarizeMetricReadiness(stableReadiness, referenceNow, oldestDirty);
+  const values: MetricValues = {};
+  if (readinessSummary.complete) {
+    for (const row of rows) {
+      mergeValues(values, row.values ?? {});
+    }
+  }
   return {
     bucketCount: rows.length,
     complete: readinessSummary.complete,
@@ -596,6 +738,23 @@ export async function loadMetricTotals(
   };
 }
 
+/** Adds up the stored totals of several scopes. Only true while `loadMetricTotals` is complete. */
+export async function sumMetricScopes(
+  ctx: QueryCtx,
+  scopes: readonly string[],
+  dateRange: PortalDateRange | null | undefined
+) {
+  const segments = buildAggregateSegments(dateRange);
+  const rows = await mapInBoundedBatches(scopes, (scope) =>
+    Promise.all(segments.map((segment) => loadSegment(ctx, scope, segment)))
+  );
+  const values: MetricValues = {};
+  for (const row of rows.flat(2)) {
+    mergeValues(values, row.values ?? {});
+  }
+  return values;
+}
+
 export async function loadMetricCoverage(
   ctx: QueryCtx,
   scope: string,
@@ -603,7 +762,7 @@ export async function loadMetricCoverage(
   referenceNow?: number
 ) {
   const [totals, readiness] = await Promise.all([
-    loadMetricTotals(ctx, scope, dateRange, referenceNow),
+    loadMetricTotals(ctx, scope, dateRange, { referenceNow }),
     loadMetricReadiness(ctx),
   ]);
   return {

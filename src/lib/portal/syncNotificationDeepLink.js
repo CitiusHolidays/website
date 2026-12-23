@@ -4,6 +4,7 @@ import {
   isDeepLinkDataReady,
   resolveDeepLink,
 } from "@/lib/portal/notificationTargets";
+import { isRecordKind } from "@/lib/portal/recordLink";
 import { serializeUrlFilterState } from "@/lib/portal/urlFilterState";
 
 function focusedQueryRows(targetId, detail) {
@@ -51,11 +52,8 @@ export function syncNotificationDeepLink({
     return;
   }
 
-  // The inbound-leads workspace owns this deep link and loads its own
-  // staff-scoped record. Do not route it through the generic entity-modal
-  // resolver, which has no public-lead collection and would report a false
-  // "record not found" error.
-  if (open === "inboundIntent") {
+  // The record drawer reads its own record. The resolver below knows only the workspace's lists.
+  if (isRecordKind(open)) {
     return;
   }
 
@@ -90,7 +88,8 @@ export function syncNotificationDeepLink({
     toast.error("Record not found or you may not have access.");
     const params = serializeUrlFilterState(
       { dateRange, jobCardFilter, listFilters, search },
-      listFilterConfig
+      listFilterConfig,
+      { preserveTab: true, searchParams }
     );
     const qs = params.toString();
     window.history.replaceState(window.history.state, "", qs ? `${pathname}?${qs}` : pathname);
@@ -111,7 +110,8 @@ export function syncNotificationDeepLink({
     toast.error("Record not found or you may not have access.");
     const params = serializeUrlFilterState(
       { dateRange, jobCardFilter, listFilters, search },
-      listFilterConfig
+      listFilterConfig,
+      { preserveTab: true, searchParams }
     );
     const qs = params.toString();
     window.history.replaceState(window.history.state, "", qs ? `${pathname}?${qs}` : pathname);

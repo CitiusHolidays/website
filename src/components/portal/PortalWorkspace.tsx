@@ -1,8 +1,9 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
-import { DocumentPreviewHost } from "@/components/portal/document-preview/DocumentPreviewHost";
+import { type ReactNode, Suspense, use, useEffect, useState } from "react";
+import { SAVE_VIEW_FAILURE, saveViewDialog } from "@/components/portal/commandWindows";
+import { PortalDocumentPreview } from "@/components/portal/document-preview/PortalDocumentPreview";
 import {
   PortalChromeQuickActionSync,
   PortalChromeSavedViewsSync,
@@ -10,8 +11,12 @@ import {
 import { PortalCommandPaletteRoot } from "@/components/portal/PortalCommandPalette";
 import { PortalFilterActionsProvider } from "@/components/portal/PortalFilterActions";
 import { usePortalPaletteNavGroups } from "@/components/portal/PortalNavigationPalette";
+import { PipelineBoardProvider } from "@/components/portal/pipeline/PipelineBoardProvider";
+import { PipelineBoardContext } from "@/components/portal/pipeline/pipelineBoardContext";
 import { type PortalSavedView, usePortalChrome } from "@/components/portal/portalChromeState";
-import SaveViewDialog from "@/components/portal/SaveViewDialog";
+import { PageBodyLoadingContext } from "@/components/portal/portalLoadingStore";
+import { RecordDrawerProvider } from "@/components/portal/record/RecordDrawerProvider";
+import { useLateWindow } from "@/components/portal/useLateCode";
 import { usePortalNotificationDeepLink } from "@/components/portal/usePortalNotificationDeepLink";
 import { usePortalWorkspaceState } from "@/components/portal/usePortalWorkspaceState";
 import { PortalWorkspaceSpreadsheetModals } from "@/components/portal/workspace/modals/PortalWorkspaceSpreadsheetModals";
@@ -33,10 +38,19 @@ import { portalHomeHref } from "@/lib/portal/permissions";
 const P = PORTAL_PERMISSIONS;
 const EMPTY_SAVED_VIEWS: PortalSavedView[] = [];
 
-export default function PortalWorkspace(props: { view?: string }) {
+export default function PortalWorkspace({
+  bodyLoading = null,
+  view,
+}: {
+  /** What stands below the head until the page's own code is here. */
+  bodyLoading?: ReactNode;
+  view?: string;
+}) {
   return (
     <Suspense fallback={<LoadingPanel />}>
-      <PortalWorkspaceInner {...props} />
+      <PageBodyLoadingContext value={bodyLoading}>
+        <PortalWorkspaceInner view={view} />
+      </PageBodyLoadingContext>
     </Suspense>
   );
 }
@@ -72,11 +86,34 @@ function useHomeRedirect(view: string, gate: string, access: Parameters<typeof p
 }
 
 function PortalWorkspaceViews({ workspace }: { workspace: PortalWorkspaceModel }) {
+  const { header } = workspace.chrome;
+  const { rowsUpdating } = header;
+  const { pagination, placesPagination } = workspace.route;
   return (
-    <PortalFilterActionsProvider clearAllFilters={workspace.chrome.header.clearAllFilters}>
-      {renderPortalRoute(workspace.route)}
-      <WorkspacePagination pagination={workspace.route.pagination} />
+    <PortalFilterActionsProvider
+      clearAllFilters={header.clearAllFilters}
+      pagination={pagination}
+      rowsUpdating={rowsUpdating}
+    >
+      <div aria-busy={rowsUpdating || undefined}>{renderPortalRoute(workspace.route)}</div>
+      {placesPagination ? null : (
+        <WorkspacePagination
+          countInTitle={header.viewResultCount !== null}
+          pagination={pagination}
+        />
+      )}
     </PortalFilterActionsProvider>
+  );
+}
+
+/** The page's content and the record drawer beside it, which steps through the board's own order. */
+function WorkspaceRecords({ workspace }: { workspace: PortalWorkspaceModel }) {
+  const board = use(PipelineBoardContext);
+  const record = board ? { ...workspace.record, boardRows: board.rows } : workspace.record;
+  return (
+    <RecordDrawerProvider workspace={record}>
+      <PortalWorkspaceViews workspace={workspace} />
+    </RecordDrawerProvider>
   );
 }
 
@@ -85,7 +122,10 @@ function PortalWorkspaceLayout({ workspace }: { workspace: PortalWorkspaceModel 
   const { navShortcuts } = usePortalChrome();
   const [saveDialogOpen, setSaveDialogOpen] = useState(false);
   const [savingView, setSavingView] = useState(false);
-  const openSaveDialog = () => setSaveDialogOpen(true);
+  const { code: SaveViewDialog, openWindow: openSaveDialog } = useLateWindow(saveViewDialog, {
+    failure: SAVE_VIEW_FAILURE,
+    show: () => setSaveDialogOpen(true),
+  });
   const closeSaveDialog = () => setSaveDialogOpen(false);
   const deleteSavedView = async (savedView: PortalSavedView) => {
     await workspace.chrome.savedViews.deleteSavedView(savedView.id);
@@ -114,10 +154,11 @@ function PortalWorkspaceLayout({ workspace }: { workspace: PortalWorkspaceModel 
       onSaveView={openSaveDialog}
       workspace={{ ...workspace.chrome.palette, navGroups, navShortcuts }}
     >
-      <div className="mx-auto max-w-[1500px]">
+      <div>
         <PortalChromeSavedViewsSync
           applySavedView={workspace.chrome.savedViews.applySavedView}
           deleteSavedView={deleteSavedView}
+          filtersActive={workspace.chrome.header.filtersActive}
           saveCurrentView={saveCurrentView}
           savedViews={workspace.chrome.savedViews.savedViews || EMPTY_SAVED_VIEWS}
           toggleSavedViewFavorite={toggleSavedViewFavorite}
@@ -125,17 +166,21 @@ function PortalWorkspaceLayout({ workspace }: { workspace: PortalWorkspaceModel 
         {workspace.chrome.palette.has(P.MANAGE_QUERIES) ? (
           <PortalChromeQuickActionSync label="New query" onSelect={createQuery} />
         ) : null}
-        <PortalWorkspaceHeader workspace={workspace.chrome.header} />
-        <PortalWorkspaceViews workspace={workspace} />
+        <PipelineBoardProvider workspace={workspace.chrome.header}>
+          <PortalWorkspaceHeader workspace={workspace.chrome.header} />
+          <WorkspaceRecords workspace={workspace} />
+        </PipelineBoardProvider>
         <PortalWorkspaceSpreadsheetModals workspace={workspace.modal} />
       </div>
-      <SaveViewDialog
-        onClose={closeSaveDialog}
-        onSave={saveDialogView}
-        open={saveDialogOpen}
-        saving={savingView}
-      />
-      <DocumentPreviewHost />
+      {SaveViewDialog ? (
+        <SaveViewDialog
+          onClose={closeSaveDialog}
+          onSave={saveDialogView}
+          open={saveDialogOpen}
+          saving={savingView}
+        />
+      ) : null}
+      <PortalDocumentPreview />
     </PortalCommandPaletteRoot>
   );
 }

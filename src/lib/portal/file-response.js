@@ -1,4 +1,5 @@
 import { isRuntimeString } from "../runtimeValues";
+import { errorAsSent } from "./errorWords";
 
 const DEFAULT_FILE_NAME = "download";
 const DEFAULT_MIME_TYPE = "application/octet-stream";
@@ -78,5 +79,5 @@ export function portalFileErrorResponse(error) {
   } else if (message.includes("not found") || message.includes("not available")) {
     status = 404;
   }
-  return jsonResponse({ error: message }, { status });
+  return jsonResponse({ error: errorAsSent(error) ?? "Unable to access file" }, { status });
 }

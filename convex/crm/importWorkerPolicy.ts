@@ -1,18 +1,32 @@
+import { ConvexError } from "convex/values";
 import type { RuntimeObject, RuntimeValue } from "../lib/runtimeValues";
-import { isRuntimeObject } from "../lib/runtimeValues";
+import { isRuntimeObject, isRuntimeString } from "../lib/runtimeValues";
+
 export const IMPORT_WORKER_CONCURRENCY = 3;
 const RETRYABLE_IMPORT_ERROR_PATTERN =
   /timeout|timed out|temporar|unavailable|rate.?limit|conflict|network|connection|retry/i;
 const WHITESPACE_PATTERN = /\s+/g;
 
+/** Every row refused for its group reads the same, whatever it matched or named. */
+export const ROW_OUTSIDE_GROUP_MESSAGE =
+  "This row cannot be saved for your group. Ask Operations of this trip.";
+
 export type ImportFailureKind = "retryable" | "terminal";
 
 export function classifyImportError(cause: unknown): ImportFailureKind {
+  // The person's group can change, and then the same sheet must save the row.
+  if (publicImportErrorMessage(cause) === ROW_OUTSIDE_GROUP_MESSAGE) {
+    return "retryable";
+  }
   const message = cause instanceof Error ? cause.message : String(cause ?? "");
   return RETRYABLE_IMPORT_ERROR_PATTERN.test(message) ? "retryable" : "terminal";
 }
 
+/** A refusal's own words are in its `data`; a backend can put the function's name before `message`. */
 export function publicImportErrorMessage(cause: unknown) {
+  if (cause instanceof ConvexError && isRuntimeString(cause.data)) {
+    return cause.data;
+  }
   const message = cause instanceof Error ? cause.message : String(cause ?? "Import failed");
   return message.replace(WHITESPACE_PATTERN, " ").trim().slice(0, 240) || "Import failed";
 }
@@ -114,6 +128,32 @@ export interface ImportBatchResult {
   }>;
   status: string;
   updated: number;
+}
+
+/** The place in its batch of the row an error id names; not a number when it names none. */
+export const rowIndexOf = (batchId: string, errorId: string) =>
+  Number(errorId.slice(`${batchId}:row:`.length) || Number.NaN);
+
+/**
+ * An earlier try of the same batch, ready to go on: what was saved stays counted, and only the rows
+ * that failed for a passing reason are left. Null when the receipt does not say which those are.
+ */
+export function resumeImportBatch(earlier: ImportBatchResult, rowCount: number) {
+  const rowIndexes = new Set<number>();
+  for (const { id, kind } of earlier.errors) {
+    if (kind === "retryable") {
+      const index = rowIndexOf(earlier.batchId, id);
+      if (!(Number.isSafeInteger(index) && index >= 0 && index < rowCount)) {
+        return null;
+      }
+      rowIndexes.add(index);
+    }
+  }
+  if (rowIndexes.size !== earlier.remaining || earlier.accepted !== rowCount) {
+    return null;
+  }
+  const errors = earlier.errors.filter(({ kind }) => kind === "terminal");
+  return { result: { ...earlier, errors, failed: errors.length }, rowIndexes };
 }
 
 interface ImportBatchSummary {

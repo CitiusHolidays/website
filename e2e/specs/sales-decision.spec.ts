@@ -1,8 +1,15 @@
 import { expect, test } from "@playwright/test";
 import { openPortalAs } from "../helpers/auth";
 import { uniqueE2eLabel } from "../helpers/chainState";
-import { expectEntityModalOpen, modalCombobox, saveEntityModal } from "../helpers/modal";
-import { selectOptionByMatchingLabel } from "../helpers/select";
+import {
+  cancelEntityModal,
+  expectEntityModalOpen,
+  modalCombobox,
+  modalField,
+  saveEntityModal,
+} from "../helpers/modal";
+import { listCell, showListColumn } from "../helpers/records";
+import { selectedOptionLabel, selectOptionByMatchingLabel } from "../helpers/select";
 import { E2E_SKIP_REASON, hasE2eCredentials } from "../helpers/skip";
 import { portalPages } from "../pages";
 
@@ -21,7 +28,8 @@ test.describe("@critical Sales decision under discussion", () => {
     await saveEntityModal(salesPage);
     const queryRow = queries.queryRow(clientName);
     await expect(queryRow).toBeVisible({ timeout: 15_000 });
-    await expect(queryRow.getByText(/submitted:/i)).toBeVisible();
+    await showListColumn(salesPage, "Submitted");
+    await expect(await listCell(queryRow, "Submitted")).toHaveText(/^\d{2}\/\d{2}\/\d{4}/);
     await salesContext.close();
 
     const { context: contractingContext, page: contractingPage } = await openPortalAs(
@@ -41,15 +49,35 @@ test.describe("@critical Sales decision under discussion", () => {
 
     const { context, page } = await openPortalAs(browser, "sales");
     await page.goto("/portal/queries");
-    await page
-      .locator("tr")
-      .filter({ hasText: clientName })
-      .getByRole("button", { name: "Sales Decision" })
-      .click();
+    const row = page.locator("tr").filter({ hasText: clientName });
+    // A new query already counts as under discussion, so another decision comes first: only then does
+    // recording "Under Discussion" change what is saved.
+    await row.getByRole("button", { name: "Sales Decision" }).click();
+    await expectEntityModalOpen(page);
+    await selectOptionByMatchingLabel(
+      modalCombobox(page, "Sales Decision"),
+      "Date/Destination Change Required"
+    );
+    await modalField(page, /^Destination$/).fill("Tbilisi");
+    await saveEntityModal(page);
+    await expect(row.getByRole("img", { name: /negotiation stage/i })).toBeVisible({
+      timeout: 15_000,
+    });
+
+    await row.getByRole("button", { name: "Sales Decision" }).click();
     await expectEntityModalOpen(page);
     await selectOptionByMatchingLabel(modalCombobox(page, "Sales Decision"), "Under Discussion");
     await saveEntityModal(page);
-    await expect(page.getByText(/discussion/i).first()).toBeVisible({ timeout: 15_000 });
+    // Not page text: the client's own name contains "Discussion".
+    await expect(row.getByRole("img", { name: /proposal stage/i })).toBeVisible({
+      timeout: 15_000,
+    });
+    await row.getByRole("button", { name: "Sales Decision" }).click();
+    await expectEntityModalOpen(page);
+    await expect
+      .poll(() => selectedOptionLabel(modalCombobox(page, "Sales Decision")))
+      .toBe("Under Discussion");
+    await cancelEntityModal(page);
     await context.close();
   });
 });

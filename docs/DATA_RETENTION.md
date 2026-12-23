@@ -9,7 +9,7 @@ anonymised until an Admin has reviewed that job's dry-run report and switched it
 | --- | --- | --- | --- |
 | Office access logs (`activityLogs`) | 1 year | `purge_activity_logs`, `jobs.purge_activity_logs` | Deletes the log rows |
 | Website enquiries that never became a Query | 2 years | `purge_unconverted_enquiries`, `jobs.purge_unconverted_enquiries` | Deletes `pending` and `dismissed` inbound intents and their bell rows |
-| Customer accounts | Until deleted, or 3 years idle | `purge_inactive_customer_accounts`, `jobs.purge_inactive_customer_accounts` | Deletes the sign-in, sessions, live verification tokens, profile (and its archived duplicates), identity links and journey entitlements; detaches bookings and strips their identity documents |
+| Customer accounts | Until deleted, or 3 years idle | `purge_inactive_customer_accounts`, `jobs.purge_inactive_customer_accounts` | Deletes the sign-in, sessions, live verification tokens, profile (and its archived duplicates), identity links and journey entitlements; detaches bookings and strips their identity documents; keeps trip feedback comments without the person and deletes their photos |
 | Bookings and invoices | 8 years | `retire_financial_records`, `jobs.retire_financial_records` | Anonymises website bookings; deletes CRM invoices |
 | Traveller records | 3 years after the trip | `anonymise_past_travellers`, `jobs.anonymise_past_travellers` | Anonymises the traveller; keeps the row |
 | Passport scans | 90 days after the trip | `purge_passport_scans`, `jobs.purge_passport_scans` | Deletes the scan file and the encrypted passport details |
@@ -45,16 +45,17 @@ panel.
 - **Travellers.** The row stays, so passenger, room and meal counts, tickets, visa outcomes and
   invoices still add up. The name becomes `Anonymised traveller`. Removed: contact number, email,
   gender, given name and surname, special requests, companions, hotel allocation, biometric
-  appointment, the traveller's own guardian links, the minor flag and unresolved guardian names,
-  import key and import names (dealer, RSO, SO, description), the marketing consent note, and the
-  passport expiry copy. Passport details and scans still left are deleted; meal preference rows are
-  deleted; rooming, seat and visa notes are cleared; the traveller's bell rows are deleted.
+  appointment, the traveller's own guardian links, the minor flag with its "Parental consent
+  received" mark, unresolved guardian names, import key and import names (dealer, RSO, SO,
+  description), the marketing consent note, and the passport expiry copy. Passport details and scans
+  still left are deleted; meal preference rows are deleted; rooming, seat and visa notes and the
+  rooming "sharing with" text are cleared; the traveller's bell rows are deleted.
   `foodPreference` and `roomType` are required fields that feed the Job Card's meal and room
   counts, so they stay. Tickets keep their number as a financial reference. A minor on a later
   Travel Batch keeps its link to an anonymised guardian until the minor's own trip is past the
   period. Customer app records go with the trip records they cover (ADR 0020): the parental
-  consents recorded for a minor and the app invites issued to a traveller are deleted when that
-  traveller is anonymised. A parent who deletes their account takes their consent records with it.
+  consents recorded for a minor, the app invites issued to a traveller and the traveller's checklist
+  ticks are deleted when that traveller is anonymised. A parent who deletes their account takes their consent records with it.
 - **Passport scans.** The whole `passportDetails` row goes: the encrypted payload, number hash,
   last four digits, expiry date and file name. The last four digits only help staff recognise the
   right passport while it is in use; once the scan is gone there is nothing to recognise. The
@@ -82,7 +83,11 @@ panel.
   checkout traveller details.
 - **Enquiries.** Converted intents are never touched. The `crmHandoffEvents` row holds no personal
   data and stays for the handoff counts.
-- **Feedback.** Traveller feedback responses and their photo files and thumbnails. The feedback
+- **Feedback.** Traveller feedback responses and their photo files and thumbnails, from a link or from
+  the customer app. When the traveller who sent it from the app is anonymised first, the response loses
+  their name, email and link, and keeps its comments and photos until its own date. When the account
+  that sent it is deleted, by the customer or as inactive, the comments stay in the same way and the
+  photos are deleted at once (owner answer, 22 Dec 2026). The feedback
   link (`travelerFeedbackRequests`) holds no personal data and stays. Tour managers' post-tour
   vendor feedback is not covered.
 - **Field passport views.** Each row stores the trip's passport window close (`tripClosesAt`) and

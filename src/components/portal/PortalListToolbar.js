@@ -1,15 +1,15 @@
 "use client";
 
-import { ChevronDown, Filter } from "lucide-react";
-import { AnimatePresence, m, useReducedMotion } from "motion/react";
-import { useState } from "react";
-import { PortalDateRangeFilter } from "@/components/portal/PortalDateRangeFilter";
-import { PortalListFilters } from "@/components/portal/PortalListFilters";
-import { PortalSearchField } from "@/components/portal/PortalSearchField";
+import { X } from "lucide-react";
+import { useRef } from "react";
+import { PortalFilterChips } from "@/components/portal/PortalFilterChips";
+import { PortalFilterMenu } from "@/components/portal/PortalFilterMenu";
+import { PortalPageSearchField } from "@/components/portal/PortalPageSearchField";
+import { PortalToolbarSlot } from "@/components/portal/PortalToolbarSlot";
 import { Button } from "@/components/ui/application-button";
-import { Select } from "@/components/ui/application-select";
-import { getViewFilterSearchKeys } from "@/lib/portal/listFilterConfig";
-import { enrichJobCardFilterOptions, filterScopeRows } from "@/lib/portal/listFilters";
+import { activeListFilters } from "@/lib/portal/activeListFilters";
+import { listAmount } from "@/lib/portal/listAmount";
+import { measureListHead } from "@/lib/portal/listHeadHeight";
 import { PORTAL_Z } from "@/lib/portal/zIndex";
 
 const EMPTY_JOB_CARDS = [];
@@ -17,29 +17,29 @@ const EMPTY_LIST_FILTER_CONFIG = [];
 const EMPTY_LIST_FILTERS = {};
 const EMPTY_FILTER_SOURCE_ROWS = [];
 
-function countFilterControls({ showPeriodFilter, listFilterConfig, showJobCardFilter }) {
-  return (showPeriodFilter ? 2 : 0) + listFilterConfig.length + (showJobCardFilter ? 1 : 0);
-}
-
-function ToolbarTitleRow({ actions, resultCount, resultsPartial, title }) {
+/**
+ * The title, how much of the list is loaded, and the page's main action. As tall as a button even without
+ * one, so the toolbar sits at the same height on every page.
+ */
+function TitleRow({ actions, amount, title, updating }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+    <div className="flex min-h-(--portal-toolbar-height) items-center justify-between gap-3">
+      <div className="flex min-w-0 flex-col gap-x-3 md:flex-row md:items-baseline">
         <h2 className="portal-page-title text-balance font-heading font-semibold text-brand-dark">
           {title}
         </h2>
-        {resultCount === null ? null : (
-          <span className="shrink-0 text-brand-muted text-sm tabular-nums">
-            {resultCount} loaded {resultCount === 1 ? "result" : "results"}
-            {resultsPartial ? "; more available" : ""}
+        {amount ? (
+          <span
+            aria-busy={updating || undefined}
+            className="truncate text-brand-muted text-xs tabular-nums md:text-sm"
+          >
+            {amount}
+            {updating ? " · updating" : ""}
           </span>
-        )}
+        ) : null}
       </div>
       {actions ? (
-        <div
-          className="flex shrink-0 flex-wrap items-center gap-2"
-          data-testid="portal-list-toolbar-actions"
-        >
+        <div className="flex shrink-0 items-center gap-2" data-testid="portal-list-toolbar-actions">
           {actions}
         </div>
       ) : null}
@@ -47,195 +47,100 @@ function ToolbarTitleRow({ actions, resultCount, resultsPartial, title }) {
   );
 }
 
-function ToolbarFiltersToggle({ filtersActive, filtersOpen, onToggleFilters }) {
+function ClearFiltersButton({ onClear }) {
   return (
     <Button
-      aria-expanded={filtersOpen}
-      className={`portal-toolbar-btn h-11 border border-brand-border bg-white text-brand-dark transition-[scale,color,background-color,border-color] duration-150 ease-[var(--portal-ease-out)] hover:border-citius-blue/30 active:scale-[0.96] ${
-        filtersOpen ? "border-citius-blue text-citius-blue" : ""
-      }`}
-      onClick={onToggleFilters}
+      className="portal-toolbar-btn shrink-0 whitespace-nowrap text-citius-blue hover:bg-portal-accent-soft"
+      onClick={onClear}
       type="button"
     >
-      <Filter aria-hidden size={14} />
-      {filtersActive ? "Filters active" : "Filters"}
-      <ChevronDown
-        aria-hidden
-        className={`transition-transform duration-200 ease-[var(--portal-ease-out)] ${filtersOpen ? "rotate-180" : ""}`}
-        size={14}
-      />
+      <X aria-hidden className="md:hidden" size={16} />
+      <span className="sr-only md:not-sr-only">
+        Clear<span className="@max-3xl:sr-only"> filters</span>
+      </span>
     </Button>
   );
 }
 
-function ToolbarControlsRow({
-  collapsibleFilters,
-  commandPalette,
-  filtersActive,
-  filtersOpen,
-  hasFilterControls,
+/**
+ * Search, filters and view controls. From a tablet up they share one row that never wraps, and the
+ * chips give way first. On a phone the search keeps most of the row, so the controls beside it take a
+ * row of their own when they need more than is left.
+ */
+function ControlsRow({
+  chips,
+  filterMenu,
   onClearAllFilters,
-  onSearchChange,
-  onToggleFilters,
-  search,
+  searchInput,
+  searchLabel,
+  searchPlaceholder,
   showSearch,
+  viewSwitch,
 }) {
+  const rowRef = useRef(null);
+  // The control that was used goes away with its filter; the next one must not start at the page top.
+  const keepFocusHere = () => {
+    const row = rowRef.current;
+    (row?.querySelector("[data-filters-trigger]") ?? row?.querySelector("input"))?.focus();
+  };
+  const clearAll = () => {
+    onClearAllFilters();
+    keepFocusHere();
+  };
   return (
-    <div className="mt-4 flex min-w-0 flex-wrap items-center gap-2">
+    <div
+      className="@container flex min-w-0 flex-wrap items-center gap-2 md:flex-nowrap"
+      ref={rowRef}
+    >
       {showSearch ? (
-        <PortalSearchField
-          className="min-w-[8rem]"
+        <PortalPageSearchField
+          className="h-[var(--portal-toolbar-height)]"
           id="portal-list-search"
-          label="Search this page"
-          onChange={onSearchChange}
-          placeholder="Search"
-          value={search}
-          wrapperClassName="min-w-0 flex-1 sm:max-w-72"
+          label={searchPlaceholder || searchLabel}
+          placeholder={searchPlaceholder || "Search"}
+          searchInput={searchInput}
+          wrapperClassName="min-w-0 grow basis-full md:min-w-40 md:max-w-72 md:grow md:basis-0"
         />
       ) : null}
-      {collapsibleFilters && hasFilterControls ? (
-        <ToolbarFiltersToggle
-          filtersActive={filtersActive}
-          filtersOpen={filtersOpen}
-          onToggleFilters={onToggleFilters}
-        />
-      ) : null}
-
-      {onClearAllFilters && filtersActive ? (
-        <Button
-          className="portal-small-btn h-11 shrink-0 whitespace-nowrap bg-white transition-transform duration-150 ease-[var(--portal-ease-out)] active:scale-[0.96]"
-          onClick={onClearAllFilters}
-          type="button"
-        >
-          Clear filters
-        </Button>
-      ) : null}
-
-      {commandPalette}
+      <div
+        className="flex min-w-0 grow items-center gap-2 max-md:not-has-[button,a]:hidden md:contents"
+        data-slot="list-controls"
+      >
+        {filterMenu}
+        <PortalFilterChips filters={chips} onRemoved={keepFocusHere} />
+        {onClearAllFilters ? <ClearFiltersButton onClear={clearAll} /> : null}
+        {/* Empty until the table moves its Columns menu in; then it must not leave a gap at the edge. */}
+        <div className="ms-auto flex not-has-[button,a]:hidden shrink-0 items-center gap-2">
+          <PortalToolbarSlot />
+          {viewSwitch}
+        </div>
+      </div>
     </div>
   );
 }
 
-function ToolbarHeader({
-  actions,
-  collapsibleFilters,
-  commandPalette,
-  filtersActive,
-  filtersOpen,
-  hasFilterControls,
-  onClearAllFilters,
-  onSearchChange,
-  onToggleFilters,
-  resultCount,
-  resultsPartial,
-  search,
-  showSearch,
-  title,
-}) {
-  return (
-    <>
-      <ToolbarTitleRow
-        actions={actions}
-        resultCount={resultCount}
-        resultsPartial={resultsPartial}
-        title={title}
-      />
-      <ToolbarControlsRow
-        collapsibleFilters={collapsibleFilters}
-        commandPalette={commandPalette}
-        filtersActive={filtersActive}
-        filtersOpen={filtersOpen}
-        hasFilterControls={hasFilterControls}
-        onClearAllFilters={onClearAllFilters}
-        onSearchChange={onSearchChange}
-        onToggleFilters={onToggleFilters}
-        search={search}
-        showSearch={showSearch}
-      />
-    </>
-  );
-}
-
-function ToolbarFilterRow({
-  dateRange,
-  filterSearchKeys,
-  filterSourceRows,
-  jobCardFilter,
-  jobCardOptions,
-  listFilterConfig,
-  listFilters,
-  search,
-  setDateRange,
-  setJobCardFilter,
-  setListFilterValue,
-  shouldReduceMotion,
-  showJobCardFilter,
-  showPeriodFilter,
-  view,
-}) {
-  return (
-    <m.div
-      animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, transform: "scaleY(1)" }}
-      className="min-w-0 overflow-visible"
-      exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, transform: "scaleY(0.96)" }}
-      initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, transform: "scaleY(0.96)" }}
-      key="filters"
-      style={{ transformOrigin: "top" }}
-      transition={
-        shouldReduceMotion ? { duration: 0 } : { duration: 0.18, ease: [0.23, 1, 0.32, 1] }
-      }
-    >
-      <div className="mt-3 flex min-w-0 flex-wrap items-start gap-3 border-brand-border border-t pt-3">
-        {showPeriodFilter ? (
-          <PortalDateRangeFilter
-            compact
-            dateRange={dateRange}
-            inlineError
-            setDateRange={setDateRange}
-          />
-        ) : null}
-        {showJobCardFilter ? (
-          <div className="relative shrink-0">
-            <label className="sr-only" htmlFor="portal-list-job-card-filter">
-              Job Card
-            </label>
-            <Select
-              aria-label="Filter by job card"
-              className="portal-toolbar-control portal-period-select h-11 w-auto min-w-[11rem] max-w-full appearance-none rounded-xl border border-brand-border bg-white px-3 text-sm outline-none transition-[border-color,box-shadow] duration-150 ease-[var(--portal-ease-out)] focus:border-citius-blue focus:ring-2 focus:ring-citius-blue/10"
-              id="portal-list-job-card-filter"
-              onValueChange={setJobCardFilter}
-              options={jobCardOptions}
-              value={jobCardFilter}
-            />
-          </div>
-        ) : null}
-        <PortalListFilters
-          config={listFilterConfig}
-          jobCardFilter={jobCardFilter}
-          onChange={setListFilterValue}
-          rows={filterSourceRows}
-          search={search}
-          searchKeys={filterSearchKeys}
-          values={listFilters}
-          view={view}
-        />
-      </div>
-    </m.div>
-  );
-}
-
+/**
+ * The page head every staff list shares: a title row, an optional summary such as a stage bar, and
+ * one toolbar row. The page's table moves its Columns menu into that row by itself.
+ */
 export default function PortalListToolbar({
   title,
   search,
-  setSearch,
+  searchInput,
+  /** Names the search field for a page that already had a name for it. */
+  searchLabel = "Search this page",
+  /** What this list can be searched by. Shown in the empty field, and its name too. */
+  searchPlaceholder = "",
   showSearch = true,
   dateRange,
+  /** Which date the period filter reads, where it could be taken for another one. */
+  dateRangeSubject = "",
   setDateRange,
   showPeriodFilter = true,
   listFilterConfig = EMPTY_LIST_FILTER_CONFIG,
   listFilters = EMPTY_LIST_FILTERS,
   setListFilterValue,
-  filterSourceRows = EMPTY_FILTER_SOURCE_ROWS,
+  filterSourceRows = /** @type {unknown[] | null} */ (EMPTY_FILTER_SOURCE_ROWS),
   showJobCardFilter = false,
   jobCardFilter = "",
   setJobCardFilter,
@@ -243,88 +148,76 @@ export default function PortalListToolbar({
   jobCardFilterOptions,
   filtersActive = false,
   onClearAllFilters,
-  commandPalette,
   actions,
   view = "",
   resultCount = /** @type {number | null} */ (null),
+  /** Only a total the server counted for exactly this list. */
+  resultTotal = /** @type {number | null} */ (null),
   resultsPartial = false,
-  defaultFiltersOpen = false,
+  resultsUpdating = false,
+  summary = /** @type {import('react').ReactNode} */ (null),
+  viewSwitch = /** @type {import('react').ReactNode} */ (null),
 }) {
-  const shouldReduceMotion = useReducedMotion();
-  const filterControlCount = countFilterControls({
-    listFilterConfig,
-    showJobCardFilter,
-    showPeriodFilter,
+  const jobCardOptions = showJobCardFilter ? jobCardFilterOptions(jobCards) : null;
+  const active = activeListFilters({
+    config: listFilterConfig,
+    dateRange: showPeriodFilter ? dateRange : undefined,
+    dateRangeSubject,
+    jobCardLabel:
+      jobCardFilter && jobCardOptions
+        ? (jobCardOptions.find((option) => option.value === jobCardFilter)?.label ?? "1 selected")
+        : "",
+    setDateRange,
+    setJobCardFilter,
+    setListFilterValue,
+    values: listFilters,
   });
-  const collapsibleFilters = filterControlCount > 3;
-  const [filtersOpen, setFiltersOpen] = useState(defaultFiltersOpen || !collapsibleFilters);
-  const showFilterRow = filterControlCount > 0 && (!collapsibleFilters || filtersOpen);
-  const filterSearchKeys = getViewFilterSearchKeys(view);
-  const scopedFilterRows = filterScopeRows(filterSourceRows, {
-    jobCardFilter: "",
-    search,
-    searchKeys: filterSearchKeys,
-    view,
-  });
-  const jobCardOptions = showJobCardFilter
-    ? enrichJobCardFilterOptions({
-        config: listFilterConfig,
-        filterValues: listFilters,
-        options: jobCardFilterOptions(jobCards),
-        rows: scopedFilterRows,
-      })
-    : [];
-
-  const hasFilterControls =
-    showPeriodFilter ||
-    showJobCardFilter ||
-    listFilterConfig.length > 0 ||
-    Boolean(onClearAllFilters);
-  const toggleFilters = () => setFiltersOpen((open) => !open);
-  const handleSearchChange = (event) => setSearch(event.target.value);
+  const menuConfig = listFilterConfig.filter((definition) => !definition.control);
+  const hasFilterMenu = showPeriodFilter || showJobCardFilter || menuConfig.length > 0;
 
   return (
     <div
-      className={`sticky top-[var(--portal-chrome-height)] ${PORTAL_Z.toolbar} mb-4 border-brand-border border-b bg-white py-4`}
+      className={`portal-list-head top-[var(--portal-chrome-height)] lg:sticky ${PORTAL_Z.toolbar} -mt-3 mb-4 grid gap-3 border-brand-border border-b bg-white py-3`}
+      ref={measureListHead}
     >
-      <ToolbarHeader
+      <TitleRow
         actions={actions}
-        collapsibleFilters={collapsibleFilters}
-        commandPalette={commandPalette}
-        filtersActive={filtersActive}
-        filtersOpen={filtersOpen}
-        hasFilterControls={hasFilterControls}
-        onClearAllFilters={onClearAllFilters}
-        onSearchChange={handleSearchChange}
-        onToggleFilters={toggleFilters}
-        resultCount={resultCount}
-        resultsPartial={resultsPartial}
-        search={search}
-        showSearch={showSearch}
+        amount={listAmount({ count: resultCount, partial: resultsPartial, total: resultTotal })}
         title={title}
+        updating={resultsUpdating}
       />
-
-      <AnimatePresence initial={false}>
-        {showFilterRow ? (
-          <ToolbarFilterRow
-            dateRange={dateRange}
-            filterSearchKeys={filterSearchKeys}
-            filterSourceRows={filterSourceRows}
-            jobCardFilter={jobCardFilter}
-            jobCardOptions={jobCardOptions}
-            listFilterConfig={listFilterConfig}
-            listFilters={listFilters}
-            search={search}
-            setDateRange={setDateRange}
-            setJobCardFilter={setJobCardFilter}
-            setListFilterValue={setListFilterValue}
-            shouldReduceMotion={shouldReduceMotion}
-            showJobCardFilter={showJobCardFilter}
-            showPeriodFilter={showPeriodFilter}
-            view={view}
-          />
-        ) : null}
-      </AnimatePresence>
+      {summary}
+      <ControlsRow
+        chips={active}
+        filterMenu={
+          hasFilterMenu ? (
+            <PortalFilterMenu
+              activeCount={active.filter((filter) => filter.menu).length}
+              config={menuConfig}
+              dateRange={dateRange}
+              dateRangeSubject={dateRangeSubject}
+              jobCardFilter={jobCardFilter}
+              jobCardOptions={jobCardOptions}
+              rows={filterSourceRows}
+              search={search}
+              setDateRange={setDateRange}
+              setJobCardFilter={setJobCardFilter}
+              setListFilterValue={setListFilterValue}
+              // Counts of the rows loaded so far would read as counts of the whole list.
+              showCounts={filterSourceRows !== null && !resultsPartial}
+              showPeriodFilter={showPeriodFilter}
+              values={listFilters}
+              view={view}
+            />
+          ) : null
+        }
+        onClearAllFilters={filtersActive ? onClearAllFilters : null}
+        searchInput={searchInput}
+        searchLabel={searchLabel}
+        searchPlaceholder={searchPlaceholder}
+        showSearch={showSearch}
+        viewSwitch={viewSwitch}
+      />
     </div>
   );
 }

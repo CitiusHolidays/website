@@ -4,7 +4,6 @@ import type { MutationCtx } from "../_generated/server";
 import type { RuntimeObject } from "../lib/runtimeValues";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import { assertJobCardChildRelations, normalizeOptionalChildId } from "./jobCardRelations";
-import { getVisibleJob } from "./jobCardVisibility";
 import {
   assertBulkDeleteMutationBatch,
   createActivity,
@@ -17,10 +16,16 @@ import {
 } from "./lib";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { mapInBoundedBatches } from "./paginationPolicy";
+import { assertStillAsSeen, type SeenValues, seenLink, seenText } from "./seenValues";
 import {
   adjustPnrIssuedSeatsOnStatusChange,
   applyTicketStatusTransitionEffects,
 } from "./ticketStatusPolicy";
+import {
+  assertTravellersInGroup,
+  loadWritableJob,
+  requireWritableJob,
+} from "./tourManagerGroupScope";
 
 function updatedRelation<Value>(next: Value | null | undefined, current: Value | undefined) {
   return next === undefined ? current : next;
@@ -65,10 +70,12 @@ export async function handleCreateTicket(
     throw new ConvexError("Invalid PNR id");
   }
   const access = await requireStaff(ctx, PERMISSIONS.MANAGE_TICKETING);
-  const job = await getVisibleJob(ctx, access, jobCardId);
-  if (!job) {
+  const writable = await loadWritableJob(ctx, access, jobCardId);
+  if (!writable) {
     throw new ConvexError("Job Card not found or not assigned to you");
   }
+  const { job, scope } = writable;
+  await assertTravellersInGroup(ctx, scope, travellerId);
   await assertJobCardChildRelations(ctx, jobCardId, { pnrId, travellerId });
   const now = Date.now();
   const id = await insertWithE2eOwnership(ctx, "tickets", {
@@ -116,6 +123,7 @@ export async function handleUpdateTicket(
     pnrId?: string;
     seatNumber?: string;
     seatPreference?: string;
+    seen?: SeenValues;
     ticketId: string;
     ticketNumber?: string;
     ticketStatus?:
@@ -139,10 +147,25 @@ export async function handleUpdateTicket(
   if (!ticket) {
     throw new ConvexError("Ticket not found");
   }
-  const job = await getVisibleJob(ctx, access, ticket.jobCardId);
-  if (!job) {
-    throw new ConvexError("FORBIDDEN");
-  }
+  const { job, scope } = await requireWritableJob(ctx, access, ticket.jobCardId);
+  await assertTravellersInGroup(
+    ctx,
+    scope,
+    ticket.travellerId,
+    args.travellerId ?? ticket.travellerId
+  );
+  assertStillAsSeen(args, {
+    cabinClass: seenText("Cabin Class", ticket.cabinClass),
+    mealPreference: seenText("Meal Preference", ticket.mealPreference),
+    paymentType: seenText("Payment Type", ticket.paymentType),
+    pnrId: seenLink("PNR", ticket.pnrId),
+    seatNumber: seenText("Seat Number", ticket.seatNumber),
+    seatPreference: seenText("Seat Preference", ticket.seatPreference),
+    ticketNumber: seenText("Ticket Number", ticket.ticketNumber),
+    ticketStatus: seenText("Ticket Status", ticket.ticketStatus),
+    ticketType: seenText("Ticket Type", ticket.ticketType),
+    travellerId: seenLink("Traveller", ticket.travellerId),
+  });
 
   const travellerId = normalizeOptionalChildId(ctx, "travellers", args.travellerId);
   const pnrId = normalizeOptionalChildId(ctx, "pnrs", args.pnrId);
@@ -238,10 +261,8 @@ export async function handleUpdateTicketStatus(
   if (!ticket) {
     throw new ConvexError("Ticket not found");
   }
-  const job = await getVisibleJob(ctx, access, ticket.jobCardId);
-  if (!job) {
-    throw new ConvexError("FORBIDDEN");
-  }
+  const { job, scope } = await requireWritableJob(ctx, access, ticket.jobCardId);
+  await assertTravellersInGroup(ctx, scope, ticket.travellerId);
   await assertJobCardChildRelations(ctx, ticket.jobCardId, {
     pnrId: ticket.pnrId,
     travellerId: ticket.travellerId,
@@ -281,10 +302,8 @@ export async function deleteTicketRecord(
   if (!ticket) {
     throw new ConvexError("Ticket not found");
   }
-  const job = await getVisibleJob(ctx, access, ticket.jobCardId);
-  if (!job) {
-    throw new ConvexError("FORBIDDEN");
-  }
+  const { scope } = await requireWritableJob(ctx, access, ticket.jobCardId);
+  await assertTravellersInGroup(ctx, scope, ticket.travellerId);
   await assertJobCardChildRelations(ctx, ticket.jobCardId, {
     pnrId: ticket.pnrId,
     travellerId: ticket.travellerId,

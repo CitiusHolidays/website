@@ -1,14 +1,6 @@
-import { isRuntimeFunction, isRuntimeObject, isRuntimeString } from "../runtimeValues";
+import { isRuntimeFunction, isRuntimeObject } from "../runtimeValues";
+import { errorWords } from "./errorWords";
 
-function mutationErrorMessage(error, fallback) {
-  if (!isRuntimeObject(error)) {
-    return fallback;
-  }
-  if (isRuntimeString(error.data) && error.data) {
-    return error.data;
-  }
-  return isRuntimeString(error.message) && error.message ? error.message : fallback;
-}
 /**
  * Wrap portal mutations with toast + error mapping.
  * Signature is always (options, fn) — options first, mutation callback second.
@@ -65,7 +57,7 @@ export async function runMutation(options, fn) {
     onSuccess?.(result);
     return result;
   } catch (err) {
-    const message = mutationErrorMessage(
+    const message = mapMutationError(
       err,
       label ? `Unable to ${label.toLowerCase()}` : "Unable to complete this action"
     );
@@ -75,6 +67,7 @@ export async function runMutation(options, fn) {
   }
 }
 
+/** What a person reads about a failure: its own words, or `fallback` when it has none for people. */
 export function mapMutationError(err, fallback = "Unable to complete this action") {
-  return err?.data || err?.message || fallback;
+  return errorWords(err) ?? fallback;
 }

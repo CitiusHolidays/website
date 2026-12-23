@@ -7,7 +7,7 @@ const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   pretendToBeVisual: true,
   url: "https://citius.test",
 });
-let createRoot, PostTourReportForm, root;
+let createRoot, PostTourReportForm, ReportDocument, root;
 const noSubmit = () => {
   throw new Error("Draft save must not submit");
 };
@@ -25,12 +25,25 @@ beforeAll(async () => {
     "Event",
     "MouseEvent",
     "MutationObserver",
+    "HTMLButtonElement",
+    "KeyboardEvent",
+    "navigator",
+    "requestAnimationFrame",
+    "cancelAnimationFrame",
   ]) {
     globalThis[name] = dom.window[name] ?? dom.window;
   }
   globalThis.getComputedStyle = dom.window.getComputedStyle;
+  globalThis.PointerEvent = dom.window.MouseEvent;
+  const ignore = () => null;
+  globalThis.ResizeObserver = class {
+    disconnect = ignore;
+    observe = ignore;
+    unobserve = ignore;
+  };
   ({ createRoot } = await import("react-dom/client"));
   ({ PostTourReportForm } = await import("./StructuredPostTourReport"));
+  ({ ReportDocument } = await import("./ReportDocument"));
 });
 afterEach(async () => {
   if (root) {
@@ -59,7 +72,7 @@ function fixture(key) {
     viewerName: "Synthetic Operations",
   };
 }
-async function mount(workspace, onSaveDraft, extra = {}) {
+async function mount(workspace, onSaveDraft) {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -71,7 +84,6 @@ async function mount(workspace, onSaveDraft, extra = {}) {
         report={null}
         viewerKey={workspace.viewerKey}
         workspace={workspace}
-        {...extra}
       />
     )
   );
@@ -97,16 +109,33 @@ async function fill(node, value) {
     );
   });
 }
+async function choose(trigger, label) {
+  await act(async () => {
+    trigger.click();
+    await new Promise((done) => setTimeout(done, 20));
+  });
+  const option = [...document.querySelectorAll('[role="option"]')].find(
+    (row) => row.textContent === label
+  );
+  await act(async () => {
+    option.click();
+    await new Promise((done) => setTimeout(done, 20));
+  });
+}
 test("supplier 1–2 reveals only its required follow-up; good and N.A. ratings remove it", async () => {
   const host = await mount(fixture("supplier"), async () => ({ id: "report", revision: 1 }));
-  expect(host.querySelectorAll('[data-report-section="4"] textarea')).toHaveLength(0);
-  await fill(host.querySelector('[data-report-section="4"] select'), "2");
-  expect(host.querySelectorAll('[data-report-section="4"] textarea')).toHaveLength(1);
-  expect(host.querySelector('[data-report-section="4"] textarea').required).toBe(true);
-  await fill(host.querySelector('[data-report-section="4"] select'), "4");
-  expect(host.querySelectorAll('[data-report-section="4"] textarea')).toHaveLength(0);
-  await fill(host.querySelector('[data-report-section="4"] select'), "na");
-  expect(host.querySelectorAll('[data-report-section="4"] textarea')).toHaveLength(0);
+  const followUps = () => host.querySelectorAll('[data-report-section="4"] textarea');
+  const hotel = () => host.querySelector('[data-report-section="4"] [role="combobox"]');
+  expect(followUps()).toHaveLength(0);
+  await choose(hotel(), "2");
+  expect(followUps()).toHaveLength(1);
+  expect(followUps()[0].required).toBe(true);
+  await choose(hotel(), "4");
+  expect(followUps()).toHaveLength(0);
+  await choose(hotel(), "1 · Poor");
+  expect(followUps()).toHaveLength(1);
+  await choose(hotel(), "N.A.");
+  expect(followUps()).toHaveLength(0);
 });
 test("failed save restores editing and keeps the exact draft, then retries using the same expected identity", async () => {
   const calls = [];
@@ -196,10 +225,19 @@ test("submitted read-only view shows the stored snapshot without save or submiss
     submittedAt: Date.UTC(2026, 9, 21),
     updatedAt: 1,
   };
-  const host = await mount(workspace, noSubmit, { readOnly: true, report });
-  expect(control(host, "Client / Company").value).toBe("Submitted client snapshot");
-  expect(host.querySelector("form > fieldset").disabled).toBe(true);
-  expect(button(host, "Save draft")).toBeUndefined();
-  expect(button(host, "Submit report")).toBeUndefined();
+  const host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(() =>
+    root.render(
+      <ReportDocument content={content} report={report} viewerName={workspace.viewerName} />
+    )
+  );
+  const client = [...host.querySelectorAll("dt")].find(
+    (row) => row.textContent === "Client / Company"
+  );
+  expect(client.nextElementSibling.textContent).toBe("Submitted client snapshot");
+  expect(host.querySelector("form, input, textarea, button")).toBeNull();
   expect(host.textContent).toContain("Server-derived manager");
+  expect(host.textContent).not.toContain(workspace.viewerName);
 });

@@ -1,7 +1,12 @@
 import { api } from "@convex/_generated/api";
-import { useTrackedQuery as useQuery } from "@/lib/portal/trackedConvexSubscriptions";
+import { useHomeRead } from "@/components/portal/dashboard/useHomeRead";
 import { propertiesWhen } from "../../../lib/runtimeValues";
+import { useActiveLocalReferenceDate } from "./usePortalReferenceClock";
 
+/**
+ * The totals every home shares. A coverage read that fails only leaves its notice out. Each home opens the reads for its own blocks in
+ * `useHomeData`.
+ */
 export function useDashboardSummary(
   allowed: boolean | undefined,
   canFetch: boolean | undefined,
@@ -9,18 +14,21 @@ export function useDashboardSummary(
   referenceNow: number,
   shouldLoad: boolean
 ) {
-  const args = canFetch && allowed && shouldLoad ? { dateRange, referenceNow } : "skip";
-  const summary = useQuery(api.crm.dashboard.getPortalSummary, args);
-  const coverage = useQuery(api.crm.dashboard.getPortalMetricCoverage, args);
-  const sectionArgs = args === "skip" ? "skip" : { dateRange };
-  const people = useQuery(api.crm.dashboard.getPortalDashboardCapacity, sectionArgs);
-  const recentActivity = useQuery(api.crm.dashboard.getPortalDashboardActivity, sectionArgs);
-  return summary
-    ? {
-        ...summary,
-        ...propertiesWhen(coverage, () => ({ aggregateCoverage: coverage })),
-        ...people,
-        ...propertiesWhen(recentActivity, () => ({ recentActivity })),
-      }
-    : summary;
+  const open = Boolean(canFetch && allowed && shouldLoad);
+  const referenceDate = useActiveLocalReferenceDate(open);
+  const summary = useHomeRead(
+    api.crm.dashboard.getPortalSummary,
+    open ? { dateRange, referenceDate, referenceNow } : "skip"
+  );
+  const { data: coverage } = useHomeRead(
+    api.crm.dashboard.getPortalMetricCoverage,
+    open ? { dateRange, referenceNow } : "skip"
+  );
+  return {
+    ...summary,
+    data: summary.data && {
+      ...summary.data,
+      ...propertiesWhen(coverage, () => ({ aggregateCoverage: coverage })),
+    },
+  };
 }

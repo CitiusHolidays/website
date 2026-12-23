@@ -1,6 +1,62 @@
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
 import { toNumber } from "@/lib/portal/formUtils";
+import { allTogether } from "@/lib/portal/recordChanges";
 import { getExpenseSplitTotal } from "@/lib/portal/workflow";
+import { NOTHING_CHANGED, saveChanges, uploadToSaved, withoutBlankChoices } from "./saveChanges";
+
+const LEAVE_DAYS = allTogether("startDate", "endDate", "leaveType");
+/** The parts of one expense and their currency: a part means nothing without the others. */
+const EXPENSE_AMOUNT = allTogether("cardAmount", "cashAmount", "epayAmount", "currency");
+const REPORTING_MANAGER = allTogether("reportingManagerName", "reportingManagerStaffId");
+
+const expenseValues = (form) => ({
+  cardAmount: toNumber(form.cardAmount, 0),
+  cashAmount: toNumber(form.cashAmount, 0),
+  category: form.category,
+  currency: form.currency,
+  epayAmount: toNumber(form.epayAmount, 0),
+  expenseDate: form.expenseDate,
+  notes: form.notes,
+  paidBy: form.paidBy,
+  particulars: form.particulars,
+  tourManagerName: form.tourManagerName,
+});
+
+const invoiceValues = (form) => ({
+  dueDate: form.dueDate,
+  expectedAmount: toNumber(form.expectedAmount, 0),
+  invoiceNumber: form.invoiceNumber,
+  receivedAmount: toNumber(form.receivedAmount, 0),
+});
+
+const leaveValues = (form) => ({
+  endDate: form.endDate,
+  leaveType: form.leaveType,
+  reason: form.reason,
+  startDate: form.startDate,
+});
+
+const staffValues = (form) => ({
+  active: Boolean(form.staffActive),
+  confirmationDate: form.confirmationDate,
+  department: form.department,
+  email: form.staffEmail,
+  emailAlertRoles: form.emailAlertRoles || [],
+  employmentStatus: form.employmentStatus,
+  function: form.staffFunction,
+  joiningDate: form.joiningDate,
+  leaveHeadApproverId: form.leaveHeadApproverId || "",
+  leavePolicyGroup: form.leavePolicyGroup,
+  location: form.location,
+  marriageLeaveUsed: Boolean(form.marriageLeaveUsed),
+  maternityEventsUsed: toNumber(form.maternityEventsUsed, 0),
+  mobile: form.mobile,
+  name: form.staffName,
+  paternityEventsUsed: toNumber(form.paternityEventsUsed, 0),
+  reportingManagerName: form.reportingManagerName || "",
+  reportingManagerStaffId: form.reportingManagerStaffId || "",
+  roles: form.staffRoles,
+});
 
 export function createAdministrationModalCommands(deps) {
   return {
@@ -11,94 +67,98 @@ export function createAdministrationModalCommands(deps) {
         status: form.approvalStatus,
       }),
     expense: async (form) => {
-      const payload = {
-        amount: getExpenseSplitTotal({
-          cardAmount: form.cardAmount,
-          cashAmount: form.cashAmount,
-          epayAmount: form.epayAmount,
-        }),
-        cardAmount: toNumber(form.cardAmount, 0),
-        cashAmount: toNumber(form.cashAmount, 0),
-        category: form.category,
-        currency: form.currency,
-        epayAmount: toNumber(form.epayAmount, 0),
-        expenseDate: form.expenseDate,
-        notes: form.notes,
-        paidBy: form.paidBy,
-        particulars: form.particulars,
-        tourManagerName: form.tourManagerName,
-      };
-      const result = form.entityId
-        ? await deps.updateExpense({ expenseId: form.entityId, ...payload })
-        : await deps.createExpense({
-            ...payload,
-            jobCardId: form.expenseType === "jobCard" ? form.jobCardId : undefined,
-          });
-      const expenseId = form.entityId || result?.id;
-      if (expenseId && deps.pendingExpenseProofFiles.length > 0) {
-        await deps.uploadExpenseProofFiles({
-          attachExpenseProof: deps.attachExpenseProof,
-          expenseId,
-          files: deps.pendingExpenseProofFiles.slice(0, 1),
-          generateUploadUrl: deps.generateExpenseUploadUrl,
+      let expenseId = form.entityId;
+      let written = true;
+      if (expenseId) {
+        written = await saveChanges(form, {
+          choices: ["currency"],
+          filledByServer: ["particulars", "tourManagerName"],
+          send: (values) => deps.updateExpense({ expenseId: form.entityId, ...values }),
+          together: EXPENSE_AMOUNT,
+          toValues: expenseValues,
+        });
+      } else {
+        const created = await deps.createExpense({
+          ...withoutBlankChoices(expenseValues(form), ["currency"]),
+          amount: getExpenseSplitTotal(form),
+          jobCardId: form.expenseType === "jobCard" ? form.jobCardId : undefined,
+        });
+        expenseId = created?.id;
+      }
+      const files = (deps.pendingExpenseProofFiles ?? []).slice(0, 1);
+      if (expenseId && files.length > 0) {
+        await uploadToSaved({
+          form,
+          id: expenseId,
+          noun: "expense",
+          upload: () =>
+            deps.uploadExpenseProofFiles({
+              attachExpenseProof: deps.attachExpenseProof,
+              expenseId,
+              files,
+              generateUploadUrl: deps.generateExpenseUploadUrl,
+            }),
         });
       }
+      return written || files.length > 0 || form._created ? undefined : NOTHING_CHANGED;
+    },
+    expenseReject: async (form) => {
+      const rejection = {
+        decisionNote: form.decisionNote,
+        expenseId: form.expenseId,
+        status: "Rejected",
+      };
+      if (form.rejectAs === "manager") {
+        await deps.decideExpenseManager(rejection);
+      } else {
+        await deps.decideExpenseFinance({ ...rejection, reimbursementStatus: "Not Submitted" });
+      }
+      return "Expense rejected.";
     },
     invoice: async (form) => {
-      const payload = {
-        dueDate: form.dueDate,
-        expectedAmount: toNumber(form.expectedAmount, 0),
-        invoiceNumber: form.invoiceNumber,
-        receivedAmount: toNumber(form.receivedAmount, 0),
-      };
-      if (form.entityId) {
-        await deps.updateInvoice({ invoiceId: form.entityId, ...payload });
-      } else {
-        await deps.createInvoice({ jobCardId: form.jobCardId, ...payload });
+      if (!form.entityId) {
+        await deps.createInvoice({ jobCardId: form.jobCardId, ...invoiceValues(form) });
+        return;
       }
+      const written = await saveChanges(form, {
+        send: (values) => deps.updateInvoice({ invoiceId: form.entityId, ...values }),
+        toValues: invoiceValues,
+      });
+      return written ? undefined : NOTHING_CHANGED;
     },
     leave_create: async (form) => {
-      const payload = {
-        endDate: form.endDate,
-        leaveType: form.leaveType,
-        reason: form.reason,
-        startDate: form.startDate,
-      };
       if (form.entityId) {
-        await deps.updateLeave({ leaveId: form.entityId, ...payload });
-      } else if (deps.has(P.MANAGE_LEAVE)) {
+        const written = await saveChanges(form, {
+          choices: ["leaveType"],
+          send: (values) => deps.updateLeave({ leaveId: form.entityId, ...values }),
+          together: LEAVE_DAYS,
+          toValues: leaveValues,
+        });
+        return written ? undefined : NOTHING_CHANGED;
+      }
+      const leave = withoutBlankChoices(leaveValues(form), ["leaveType"]);
+      if (deps.has(P.MANAGE_LEAVE)) {
         await deps.createLeave({
           staffId: form.staffId,
-          ...payload,
+          ...leave,
           status: form.status || "Pending",
         });
       } else {
-        await deps.createLeave(payload);
+        await deps.createLeave(leave);
       }
     },
     staff: async (form) => {
-      const result = await deps.upsertStaff({
-        active: Boolean(form.staffActive),
-        confirmationDate: form.confirmationDate,
-        department: form.department,
-        email: form.staffEmail,
-        emailAlertRoles: form.emailAlertRoles || [],
-        employmentStatus: form.employmentStatus,
-        function: form.staffFunction,
-        joiningDate: form.joiningDate,
-        leaveHeadApproverId: form.leaveHeadApproverId || undefined,
-        leavePolicyGroup: form.leavePolicyGroup,
-        location: form.location,
-        marriageLeaveUsed: Boolean(form.marriageLeaveUsed),
-        maternityEventsUsed: toNumber(form.maternityEventsUsed, 0),
-        mobile: form.mobile,
-        name: form.staffName,
-        paternityEventsUsed: toNumber(form.paternityEventsUsed, 0),
-        reportingManagerName: form.reportingManagerName || undefined,
-        reportingManagerStaffId: form.reportingManagerStaffId || undefined,
-        roles: form.staffRoles,
-        staffId: form.staffId || undefined,
-      });
+      const values = withoutBlankChoices(staffValues(form), ["employmentStatus"]);
+      if (form.staffId) {
+        const written = await saveChanges(form, {
+          // The command takes a whole staff record. The server writes only the fields in `seen`.
+          send: ({ seen }) => deps.upsertStaff({ ...values, seen, staffId: form.staffId }),
+          together: REPORTING_MANAGER,
+          toValues: staffValues,
+        });
+        return written ? undefined : NOTHING_CHANGED;
+      }
+      const result = await deps.upsertStaff(values);
       return result?.created
         ? `Staff added. A verification email was sent to ${form.staffEmail}. They must verify their email before receiving a password setup link.`
         : undefined;

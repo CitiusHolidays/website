@@ -1,7 +1,8 @@
 "use client";
 
 import { Input, Select, Textarea } from "@/components/portal/PortalModalForm";
-import { jobCardSelectOptions, travelBatchSelectOptions } from "@/lib/portal/entityModalLinks";
+import { jobCardSelectOptions, personChoice } from "@/lib/portal/entityModalLinks";
+import { EntityModalTravelBatchSelect } from "./EntityModalTravelBatchSelect";
 
 export function EntityModalTourManagerFields({
   modal,
@@ -17,11 +18,19 @@ export function EntityModalTourManagerFields({
   handleStaffSelect,
 }) {
   const handleTourManager = (value) => handleStaffSelect("staffId", value);
+  const tourManager = personChoice(
+    [
+      { label: "Select tour manager…", value: "" },
+      ...tourManagerOptions.map(({ label, value }) => ({ label, value })),
+    ],
+    { id: form.staffId, name: form.entityId ? form.tourManagerName : "" }
+  );
   return (
     <>
       {modal === "tourManager" && (
         <>
           <Select
+            fieldKey="jobCardId"
             label="Job Card"
             onChange={handleJobCardSelect}
             options={jobCardSelectOptions(jobCards, { required: true })}
@@ -29,23 +38,15 @@ export function EntityModalTourManagerFields({
             value={form.jobCardId}
           />
           {form.jobCardId ? (
-            <Select
-              formField="travelBatchId"
-              label="Travel in Series"
-              onChange={updateForm}
-              options={travelBatchSelectOptions(jobCards, form.jobCardId)}
-              value={form.travelBatchId || ""}
-            />
+            <EntityModalTravelBatchSelect form={form} updateForm={updateForm} />
           ) : null}
           <Select
+            fieldKey="staffId"
             label="Tour Manager"
             onChange={handleTourManager}
-            options={[
-              { label: "Select tour manager…", value: "" },
-              ...tourManagerOptions.map((o) => ({ label: o.label, value: o.value })),
-            ]}
+            options={tourManager.options}
             required
-            value={form.staffId}
+            value={tourManager.value}
           />
           <Input
             formField="staffEmail"

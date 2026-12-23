@@ -77,13 +77,14 @@ describe("Query row actions", () => {
     expect(actionText(props.primaryAction)).toBe("Submit to Contracting");
     expect(props.overflowActions.map(actionText)).toEqual([
       "Files",
+      "Copy query code",
       "Edit query",
       "Reference Itinerary",
       "Sales Decision",
       "Assign contracting",
       null,
     ]);
-    expect(describeAction(props.overflowActions[3]).className).toBe("portal-small-btn");
+    expect(describeAction(props.overflowActions[4]).className).toBe("portal-small-btn");
     props.primaryAction.props.onClick();
     expect(submitted).toEqual([{ queryId: "query-1" }]);
   });
@@ -98,6 +99,7 @@ describe("Query row actions", () => {
     expect(actionText(props.primaryAction)).toBe("Sales Decision");
     expect(props.overflowActions.map((action) => (action ? (action.key ?? "") : null))).toEqual([
       "commercial-files",
+      "copy",
       "edit",
       "reference-itinerary",
       null,
@@ -108,7 +110,7 @@ describe("Query row actions", () => {
     expect(opened.map(([modal]) => modal)).toEqual(["salesDecision"]);
   });
 
-  test("Gives a head without query management only Assign teams, plus Files", () => {
+  test("Gives a head without query management only Assign teams, plus Files and the code", () => {
     const { opened, props } = renderActions({
       permissions: [],
       roles: ["Contracting Head"],
@@ -116,16 +118,16 @@ describe("Query row actions", () => {
     });
     expect(describeAction(props.primaryAction)?.className).toBe("portal-primary-btn");
     expect(actionText(props.primaryAction)).toBe("Assign teams");
-    expect(props.overflowActions.map(actionText)).toEqual(["Files"]);
+    expect(props.overflowActions.map(actionText)).toEqual(["Files", "Copy query code"]);
     props.primaryAction.props.onClick();
     expect(opened).toEqual([["assignQueryTeams", { queryId: "query-1" }]]);
   });
 
-  test("Offers only Files when no workflow step is available", () => {
+  test("Offers only Files and the code when no workflow step is available", () => {
     const { opened, props } = renderActions({ permissions: [], roles: ["Sales"], row: {} });
     expect("primaryAction" in props).toBe(false);
     expect(props.label).toBe("Q-1");
-    expect(props.overflowActions.map(actionText)).toEqual(["Files"]);
+    expect(props.overflowActions.map(actionText)).toEqual(["Files", "Copy query code"]);
     props.overflowActions[0].props.onClick();
     expect(opened).toEqual([["commercialFiles", { entityId: "query-1", entryPoint: "query" }]]);
   });

@@ -206,6 +206,7 @@ describe("ProcessImportRows failed count", () => {
             visaRequired: false,
           },
         ],
+        scope: { kind: "jobCard" },
       });
 
       expect(result.created).toBe(1);
@@ -393,7 +394,7 @@ describe("Passenger import operation receipts", () => {
     expect(
       await fromAny<any, unknown>(claimPassengerImportOperationBatch)._handler(ctx, claim)
     ).toEqual({
-      mode: "process",
+      mode: "resume",
     });
     const beforeConflict = structuredClone(tables);
     await expect(
@@ -802,6 +803,7 @@ describe("ProcessImportRows Travel Batch context", () => {
         byPassportHash: new Map(),
       },
       rows: [{ ...baseRow, travelBatchReference: "JC-0001 / B01" }],
+      scope: { kind: "jobCard" },
     });
 
     expect(result).toMatchObject({ created: 1, failed: 0, updated: 0 });
@@ -833,6 +835,7 @@ describe("ProcessImportRows Travel Batch context", () => {
         byPassportHash: new Map(),
       },
       rows: [baseRow],
+      scope: { kind: "jobCard" },
     });
 
     expect(result).toMatchObject({ created: 1, failed: 0, updated: 0 });
@@ -870,6 +873,7 @@ describe("ProcessImportRows Travel Batch context", () => {
           byPassportHash: new Map(),
         },
         rows: [{ ...baseRow, travelBatchId: "travelBatches_2" }],
+        scope: { kind: "jobCard" },
       });
 
       expect(result).toMatchObject({ created: 0, failed: 1, updated: 0 });

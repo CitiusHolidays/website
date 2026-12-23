@@ -36,6 +36,31 @@ describe("PortalNavLinkPending", () => {
     await act(async () => root.unmount());
   });
 
+  test("Marks the link it sits in, so the pressed link shows it is on its way", async () => {
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const link = (pending) =>
+      act(async () =>
+        root.render(
+          <a href="/portal/queries">
+            All Sales Queries
+            <PortalNavLinkPendingIndicator label="All Sales Queries" pending={pending} />
+          </a>
+        )
+      );
+    // The style sheet fills any link of the shell that holds this mark.
+    const filled = () => container.querySelector("a:has([data-nav-pending])");
+
+    await link(false);
+    expect(filled()).toBeNull();
+    await link(true);
+    expect(filled()?.textContent).toContain("Loading All Sales Queries");
+    await link(false);
+    expect(filled()).toBeNull();
+
+    await act(async () => root.unmount());
+  });
+
   test("Renders nothing after the navigation settles", async () => {
     const container = document.createElement("div");
     const root = createRoot(container);

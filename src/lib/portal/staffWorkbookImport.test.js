@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { parseStaffWorkbook, workbookFromSheets } from "./staffWorkbookImport";
+import {
+  parseStaffWorkbook,
+  parseStaffWorkbookFile,
+  workbookFromSheets,
+} from "./staffWorkbookImport";
+import { workbookArrayBufferFromSheets } from "./workbookAdapter";
 
 describe("Staff workbook import parsing", () => {
   test("Parses leave approval matrix staff rows from workbook headers", () => {
@@ -55,5 +60,36 @@ describe("Staff workbook import parsing", () => {
       },
     ]);
     expect(result.skipped).toEqual([]);
+  });
+
+  test("Reads an .xlsx file whatever the case of its extension", async () => {
+    const bytes = await workbookArrayBufferFromSheets({
+      Staff: [
+        ["Name", "Email", "Job Role"],
+        ["Synthetic One", "one@citius.test", "Sales"],
+      ],
+    });
+    const result = await parseStaffWorkbookFile(new File([bytes], "Matrix.XLSX"));
+    expect(result.rows.map((row) => row.email)).toEqual(["one@citius.test"]);
+  });
+
+  test("Says in plain words why a wrong file cannot be used", async () => {
+    const problem = (content, name) =>
+      parseStaffWorkbookFile(new File([content], name)).then(
+        () => "accepted",
+        (error) => error.message
+      );
+    const other = await workbookArrayBufferFromSheets({ Sheet1: [["Hotel", "City"]] });
+    const [csv, xls, renamed, unrelated] = await Promise.all([
+      problem("Name,Email,Job Role", "staff.csv"),
+      problem("old", "staff.xls"),
+      problem("Name,Email,Job Role", "staff.xlsx"),
+      problem(other, "hotels.xlsx"),
+    ]);
+    expect(csv).toContain("staff.csv is not an Excel workbook (.xlsx)");
+    expect(xls).toContain("staff.xls is not an Excel workbook (.xlsx)");
+    expect(renamed).toContain("staff.xlsx could not be read as an Excel workbook");
+    expect(renamed).not.toContain("zip");
+    expect(unrelated).toContain("hotels.xlsx has no staff rows");
   });
 });
