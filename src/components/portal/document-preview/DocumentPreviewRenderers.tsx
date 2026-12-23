@@ -780,6 +780,11 @@ async function loadDocxViewer(
     resourceLimits: RESOURCE_LIMITS,
     workerTimeoutMs: OOXML_WORKER_TIMEOUT_MS,
   });
+  // The viewer opens a damaged file as a page of its own with a technical note; staff get our message.
+  if (document.partFailures.length > 0) {
+    document.destroy();
+    throw new Error("The main part of this Word file is damaged.");
+  }
   const viewer = DocxScrollViewer.fromDocument(container, document, {
     background: "#e9edf2",
     enableHyperlinks: false,
