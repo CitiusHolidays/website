@@ -8,7 +8,8 @@ import { NOTIFICATION_MAX_WAIT_MS } from "./notificationEmailOutbox";
 
 const NOW = new Date("2026-12-23T10:00:00Z").getTime();
 const OLD = NOW - NOTIFICATION_MAX_WAIT_MS;
-const FRESH = OLD + 1;
+// A minute inside the limit: the test clock moves on a little with every commit.
+const FRESH = OLD + 60_000;
 const repair = internal.crm.notificationEmailRepair;
 const confirm = "drop the old emails";
 
