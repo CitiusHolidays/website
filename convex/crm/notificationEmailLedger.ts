@@ -168,6 +168,29 @@ function summaryCountsFromRow(row: Doc<"notificationEmailEventSummaries"> | null
   } satisfies DeliverySummaryCounts;
 }
 
+/**
+ * An event has one summary. Main stored one per recipient until December 2026, so rows that share an
+ * event are joined here, the moment one of its emails moves: the first keeps the added-up counts.
+ */
+export async function loadEventSummary(ctx: MutationCtx, eventId: string) {
+  const rows = await ctx.db
+    .query("notificationEmailEventSummaries")
+    .withIndex("by_eventId", (q) => q.eq("eventId", eventId))
+    .take(100);
+  const [joined] = joinEventSummaries(rows);
+  if (!joined || rows.length === 1) {
+    return joined ?? null;
+  }
+  const { _creationTime, _id, ...counts } = joined;
+  await ctx.db.patch("notificationEmailEventSummaries", _id, counts);
+  await Promise.all(
+    rows
+      .filter((row) => row._id !== _id)
+      .map((row) => ctx.db.delete("notificationEmailEventSummaries", row._id))
+  );
+  return joined;
+}
+
 async function applyDeliverySummaryProjection(
   ctx: MutationCtx,
   existing: DeliveryProjectionSource | null,
@@ -190,10 +213,7 @@ async function applyDeliverySummaryProjection(
 
   await Promise.all(
     deltas.map(async (delta) => {
-      const summary = await ctx.db
-        .query("notificationEmailEventSummaries")
-        .withIndex("by_eventId", (q) => q.eq("eventId", delta.eventId))
-        .unique();
+      const summary = await loadEventSummary(ctx, delta.eventId);
       if (!summary && delta.total <= 0) {
         throw new ConvexError("NOTIFICATION_EMAIL_SUMMARY_MISSING");
       }

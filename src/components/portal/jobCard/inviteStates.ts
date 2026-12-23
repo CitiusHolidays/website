@@ -60,6 +60,7 @@ const FAILURE_WORDS = {
   not_accepted: "The email service did not accept it. Check the address",
   not_set_up: "Not sent: email is not set up",
   paused: "Not sent: invite emails were switched off",
+  waited_too_long: "Not sent: it waited more than a day. Send it again",
 } satisfies Record<Failure, string>;
 
 function groupOf({ appAccess, delivery, inviteBlockedReason }: InviteRow, skip?: SkipReason) {

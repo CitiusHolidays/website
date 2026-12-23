@@ -898,7 +898,10 @@ describe("Decisions on the spot", () => {
 
   test("An approval says each thing once: what for, who asked, how much and how long", async () => {
     const today = new Date();
-    const createdAt = new Date(today.getTime() - 117 * 86_400_000).toISOString();
+    // Noon in India, 117 dates before the viewer's own: the same count at any hour, in any time zone.
+    const createdAt = new Date(
+      Date.UTC(today.getFullYear(), today.getMonth(), today.getDate() - 117, 6, 30)
+    ).toISOString();
     const summary = "Transport expense for 14,990";
     answerWith({
       ...FULL,

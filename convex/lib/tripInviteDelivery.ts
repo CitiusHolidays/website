@@ -63,7 +63,8 @@ export const inviteDeliveryValidator = v.object({
     v.literal("no_longer_valid"),
     v.literal("not_accepted"),
     v.literal("not_set_up"),
-    v.literal("paused")
+    v.literal("paused"),
+    v.literal("waited_too_long")
   ),
   status: v.union(v.literal("sending"), v.literal("sent"), v.literal("failed")),
   updatedAt: v.number(),
@@ -78,6 +79,7 @@ const FAILURES = new Map([
   ["provider_not_configured", "not_set_up"],
   ["provider_unavailable", "may_have_arrived"],
   ["recipient_access_changed", "no_longer_valid"],
+  ["waited_too_long", "waited_too_long"],
 ] as const);
 
 /** What happened to an invite's email, from the delivery ledger; null when it was not emailed. */

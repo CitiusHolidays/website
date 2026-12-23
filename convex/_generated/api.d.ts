@@ -171,6 +171,7 @@ import type * as crm_notificationEmailDetails from "../crm/notificationEmailDeta
 import type * as crm_notificationEmailLedger from "../crm/notificationEmailLedger.js";
 import type * as crm_notificationEmailOutbox from "../crm/notificationEmailOutbox.js";
 import type * as crm_notificationEmailProvider from "../crm/notificationEmailProvider.js";
+import type * as crm_notificationEmailRepair from "../crm/notificationEmailRepair.js";
 import type * as crm_notificationEmails from "../crm/notificationEmails.js";
 import type * as crm_notificationPaths from "../crm/notificationPaths.js";
 import type * as crm_notificationReads from "../crm/notificationReads.js";
@@ -573,6 +574,7 @@ declare const fullApi: ApiFromModules<{
   "crm/notificationEmailLedger": typeof crm_notificationEmailLedger;
   "crm/notificationEmailOutbox": typeof crm_notificationEmailOutbox;
   "crm/notificationEmailProvider": typeof crm_notificationEmailProvider;
+  "crm/notificationEmailRepair": typeof crm_notificationEmailRepair;
   "crm/notificationEmails": typeof crm_notificationEmails;
   "crm/notificationPaths": typeof crm_notificationPaths;
   "crm/notificationReads": typeof crm_notificationReads;

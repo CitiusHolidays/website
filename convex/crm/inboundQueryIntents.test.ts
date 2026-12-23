@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { fromAny, fromPartial } from "@total-typescript/shoehorn";
-import type { FunctionReference } from "convex/server";
+import { type FunctionReference, getFunctionName } from "convex/server";
 import type { RuntimeObject, RuntimeValue } from "../lib/runtimeValues";
 import { isRuntimeObject } from "../lib/runtimeValues";
 import {
@@ -9,6 +9,7 @@ import {
   getForSales,
   getPendingIntent,
   list,
+  publishIntentNotification,
   submitIntentGateway,
   submitIntentInternal,
 } from "./inboundQueryIntents";
@@ -209,11 +210,15 @@ function makeContext(
     auth: { getUserIdentity: async () => identity },
     db,
     runMutation: async (
-      _reference: FunctionReference<"query" | "mutation" | "action", "public" | "internal">,
+      reference: FunctionReference<"query" | "mutation" | "action", "public" | "internal">,
       args: RuntimeObject
-    ) =>
+    ) => {
+      const called = getFunctionName(reference).endsWith(":publishIntentNotification")
+        ? publishIntentNotification
+        : submitIntentInternal;
       // SAFETY: This test controls the asserted value at the framework boundary below.
-      await fromAny<any, unknown>(submitIntentInternal)._handler(ctx, args),
+      return await fromAny<any, unknown>(called)._handler(ctx, args);
+    },
     scheduler: {
       runAfter: (
         delay: number,

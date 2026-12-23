@@ -3,6 +3,7 @@ import { makeFunctionReference } from "convex/server";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Doc, Id } from "../_generated/dataModel";
+import type { MutationCtx } from "../_generated/server";
 import schema from "../schema";
 import { modules } from "../test.setup";
 import { publishWorkflowNotification } from "./lib/notifications";
@@ -10,6 +11,7 @@ import {
   enqueueNotificationEmailOutbox,
   NOTIFICATION_IDEMPOTENCY_WINDOW_MS,
   NOTIFICATION_LEASE_MS,
+  NOTIFICATION_MAX_WAIT_MS,
 } from "./notificationEmailOutbox";
 
 const claim = makeFunctionReference<
@@ -51,6 +53,9 @@ const message = {
   text: "Original",
 };
 
+// The tests run on fake timers; a slow read needs a real one.
+const realSetTimeout = globalThis.setTimeout;
+
 function harness() {
   const t = convexTest({ modules, schema, transactionLimits: true });
   rateLimiterTest.register(t, "rateLimiter");
@@ -66,6 +71,58 @@ async function enqueue(t: ReturnType<typeof harness>, recipients = ["spoc@exampl
       title: "Assigned to you",
     })
   );
+}
+
+/**
+ * On a real backend a read answers later, so work started side by side reads before any of it has
+ * written. convex-test answers at once and hides that.
+ */
+function withSlowReads(ctx: MutationCtx): MutationCtx {
+  const query: MutationCtx["db"]["query"] = (table) => {
+    const rows = ctx.db.query(table);
+    const withIndex = rows.withIndex.bind(rows);
+    return Object.assign(rows, {
+      withIndex: (...args: Parameters<typeof withIndex>) => {
+        const range = withIndex(...args);
+        const take = range.take.bind(range);
+        const unique = range.unique.bind(range);
+        return Object.assign(range, {
+          take: (limit: number) => answerLater(take(limit)),
+          unique: () => answerLater(unique()),
+        });
+      },
+    });
+  };
+  return { ...ctx, db: { ...ctx.db, query } };
+}
+
+async function answerLater<T>(read: Promise<T>) {
+  const answer = await read;
+  await new Promise((resolve) => {
+    realSetTimeout(resolve, 5);
+  });
+  return answer;
+}
+
+async function summaries(t: ReturnType<typeof harness>) {
+  return await t.run((ctx) => ctx.db.query("notificationEmailEventSummaries").collect());
+}
+
+/** Two rows of one, as main made them for two recipients until December 2026. */
+async function splitSummary(t: ReturnType<typeof harness>) {
+  await t.run(async (ctx) => {
+    for (const row of await ctx.db.query("notificationEmailEventSummaries").collect()) {
+      await ctx.db.delete("notificationEmailEventSummaries", row._id);
+    }
+    const one = { exhausted: 0, queued: 1, retrying: 0, sending: 0, sent: 0, skipped: 0, total: 1 };
+    for (const updatedAt of [1, 2]) {
+      await ctx.db.insert("notificationEmailEventSummaries", {
+        ...one,
+        eventId: "event-1",
+        updatedAt,
+      });
+    }
+  });
 }
 
 beforeEach(() => {
@@ -104,6 +161,88 @@ describe("durable notification email lifecycle", () => {
         })
       )
     ).rejects.toThrow("PAYLOAD_CONFLICT");
+  });
+
+  test("keeps one summary for an event with two recipients, and both leave the queue", async () => {
+    const t = harness();
+    const ids = await t.run((ctx) =>
+      enqueueNotificationEmailOutbox(withSlowReads(ctx), {
+        body: "Original event facts",
+        eventId: "event-1",
+        recipients: ["spoc@example.invalid", "head@example.invalid"],
+        title: "Assigned to you",
+      })
+    );
+    expect(await summaries(t)).toMatchObject([{ eventId: "event-1", queued: 2, total: 2 }]);
+    for (const [attempt, jobId] of ids.entries()) {
+      vi.setSystemTime(Date.now() + attempt * NOTIFICATION_LEASE_MS);
+      expect(await t.mutation(claim, { jobId })).toMatchObject({ status: "sending" });
+      await t.mutation(complete, {
+        attempt: 1,
+        jobId,
+        providerEmailId: `receipt-${attempt}`,
+        retryable: false,
+        status: "accepted",
+      });
+    }
+    expect(await summaries(t)).toMatchObject([
+      { eventId: "event-1", queued: 0, sent: 2, total: 2 },
+    ]);
+  });
+
+  test("a website enquiry can email two Sales people and the info mailbox", async () => {
+    const t = harness();
+    await t.run(async (ctx) => {
+      for (const name of ["one", "two"]) {
+        await ctx.db.insert("staffUsers", {
+          active: true,
+          createdAt: Date.now(),
+          email: `${name}@example.invalid`,
+          emailNormalized: `${name}@example.invalid`,
+          name,
+          roles: ["Sales"],
+          updatedAt: Date.now(),
+        });
+      }
+    });
+    await t.run((ctx) =>
+      publishWorkflowNotification(withSlowReads(ctx), {
+        additionalEmailRecipients: ["info@example.invalid"],
+        bellTargets: { kind: "roles", roles: ["Sales"] },
+        content: { body: "New inbound lead from Website", title: "New website enquiry" },
+        emailTargets: { kind: "roles", roles: ["Sales"] },
+      })
+    );
+    expect(await summaries(t)).toMatchObject([{ queued: 3, total: 3 }]);
+  });
+
+  test("joins an event's doubled summaries as soon as one of its emails moves", async () => {
+    const t = harness();
+    const [jobId] = await enqueue(t, ["spoc@example.invalid", "head@example.invalid"]);
+    await splitSummary(t);
+    if (!jobId) {
+      throw new Error("Fixture missing job");
+    }
+    expect(await t.mutation(claim, { jobId })).toMatchObject({ status: "sending" });
+    expect(await summaries(t)).toMatchObject([{ queued: 1, sending: 1, total: 2 }]);
+  });
+
+  test("never sends an email that waited a day, whoever asks first", async () => {
+    const t = harness();
+    const [claimed, recovered] = await enqueue(t, ["spoc@example.invalid", "head@example.invalid"]);
+    await splitSummary(t);
+    vi.setSystemTime(Date.now() + NOTIFICATION_MAX_WAIT_MS);
+    if (!(claimed && recovered)) {
+      throw new Error("Fixture missing jobs");
+    }
+    expect(await t.mutation(claim, { jobId: claimed })).toBeNull();
+    await t.mutation(recover, { jobId: recovered });
+    const rows = await t.run((ctx) => ctx.db.query("notificationEmailOutbox").collect());
+    for (const row of rows) {
+      expect(row).toMatchObject({ attempts: 0, failureCode: "waited_too_long", status: "skipped" });
+      expect(row.recipient).toBeUndefined();
+    }
+    expect(await summaries(t)).toMatchObject([{ queued: 0, skipped: 2, total: 2 }]);
   });
 
   test("allows one concurrent claimant and freezes one immutable render across recovery", async () => {
