@@ -613,3 +613,43 @@ describe("a preview is held to every field passport check", () => {
     ).rejects.toThrow("PORTAL_FILE_RATE_LIMITED");
   });
 });
+
+describe("passport scan upload", () => {
+  test("stores the encrypted scan with a content type and serves the uploaded file back", async () => {
+    freezeClockAt(IN_WINDOW);
+    const f = await seed();
+    const opsHead = f.actor("ops-head");
+    const upload = async (bytes: Buffer, fileName: string, mimeType: string) => {
+      const tempStorageId = await f.t.run((ctx) =>
+        ctx.storage.store(new Blob([new Uint8Array(bytes)], { type: mimeType }))
+      );
+      await opsHead.action(api.crm.passportActions.encryptAndStorePassport, {
+        fileName,
+        fileSize: bytes.byteLength,
+        mimeType,
+        tempStorageId,
+        travellerId: f.ids.pdf,
+      });
+      return tempStorageId;
+    };
+    const storedFiles = () => f.t.run((ctx) => ctx.db.system.query("_storage").collect());
+
+    await upload(Buffer.from("synthetic first scan"), "first-scan.jpg", "image/jpeg");
+    const [firstStored] = await storedFiles();
+    // Convex's Node runner sends an untyped Blob with an empty Content-Type, and storage refuses it.
+    expect(firstStored?.contentType).toBe("application/octet-stream");
+
+    await upload(SYNTHETIC_PDF, "second-scan.pdf", "application/pdf");
+    // Only the newest encrypted scan is left: both plain uploads and the replaced scan are gone.
+    const files = await storedFiles();
+    expect(files).toHaveLength(1);
+    expect(files[0]?._id).not.toBe(firstStored?._id);
+    expect(files[0]?.contentType).toBe("application/octet-stream");
+
+    const download = await opsHead.action(api.crm.passportActions.getPassportFile, {
+      travellerId: f.ids.pdf,
+    });
+    expect(download).toMatchObject({ fileName: "second-scan.pdf", mimeType: "application/pdf" });
+    expect(Buffer.from(download.bytes).equals(SYNTHETIC_PDF)).toBe(true);
+  });
+});
