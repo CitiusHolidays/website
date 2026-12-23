@@ -72,11 +72,11 @@ describe("Package and test discovery contract", () => {
       readFileSync(resolve(root, ".github/workflows/hosted-quality.yml"), "utf8")
     ).not.toContain("bun-version-file");
     expect(packageJson.scripts.doctor).toBe("react-doctor");
-    expect(packageJson.devDependencies["react-doctor"]).toBe("0.9.22");
+    expect(packageJson.devDependencies["react-doctor"]).toBe("0.9.23");
     expect(packageJson.dependencies.effect).toBe("4.1.2");
     expect(packageJson.devDependencies.oxlint).toBe("1.91.0");
     expect(packageJson.devDependencies["@oxlint/plugins"]).toBe("1.91.0");
-    expect(packageJson.devDependencies["@typescript/native"]).toBe("npm:typescript@7.0.2");
+    expect(packageJson.devDependencies["@typescript/native"]).toBe("npm:typescript@7.1.2");
     expect(packageJson.devDependencies.typescript).toBe("6.0.3");
     expect(packageJson.scripts.lint).toBe("ultracite check && bun run lint:anti-slop");
     expect(packageJson.scripts["lint:all"]).toBe(
@@ -86,9 +86,9 @@ describe("Package and test discovery contract", () => {
       "bun node_modules/oxlint/bin/oxlint --config oxlint.config.ts ."
     );
     expect(packageJson.devDependencies.husky).toBe("9.1.7");
-    expect(packageJson.devDependencies["lint-staged"]).toBe("17.6.0");
-    expect(packageJson.devDependencies.knip).toBe("6.44.1");
-    expect(packageJson.devDependencies.jsdom).toBe("30.1.3");
+    expect(packageJson.devDependencies["lint-staged"]).toBe("17.7.1");
+    expect(packageJson.devDependencies.knip).toBe("6.57.0");
+    expect(packageJson.devDependencies.jsdom).toBe("31.3.0");
     expect(packageJson.dependencies["isomorphic-dompurify"]).toBeUndefined();
     expect(existsSync(resolve(root, "src/lib/email/send.js"))).toBe(false);
     expect(readFileSync(resolve(root, "doctor.config.json"), "utf8")).not.toContain(

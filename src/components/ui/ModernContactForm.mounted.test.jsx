@@ -177,10 +177,10 @@ describe("Mounted contact intent", () => {
     const nameLabel = container.querySelector('label[for="name"]');
     const message = container.querySelector('textarea[name="message"]');
     const messageLabel = container.querySelector('label[for="message"]');
-    expect(nameLabel.style.transform).toBe("translate3d(0, -50%, 0) scale(1)");
+    expect(nameLabel.style.transform).toBe("translate3d(0px, -50%, 0px) scale(1)");
     expect(nameLabel.className).toContain("transition-[color,transform]");
     expect(nameLabel.className).toContain("duration-[160ms]");
-    expect(messageLabel.style.transform).toBe("translate3d(0, 0, 0) scale(1)");
+    expect(messageLabel.style.transform).toBe("translate3d(0px, 0px, 0px) scale(1)");
 
     await act(async () => name.focus());
     expect(nameLabel.style.transform).toContain("calc(-50% - 40px)");
@@ -196,7 +196,7 @@ describe("Mounted contact intent", () => {
     expect(nameLabel.style.transform).toContain("calc(-50% - 40px)");
 
     await act(async () => message.focus());
-    expect(messageLabel.style.transform).toBe("translate3d(-8px, -40px, 0) scale(0.85)");
+    expect(messageLabel.style.transform).toBe("translate3d(-8px, -40px, 0px) scale(0.85)");
     await act(async () => root.unmount());
     container.remove();
   });

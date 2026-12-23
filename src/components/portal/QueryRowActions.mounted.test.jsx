@@ -403,7 +403,7 @@ describe("QueryRowActions", () => {
     expect(popup?.className).toContain("duration-150");
     popup?.setAttribute("data-starting-style", "");
     expect(popup?.style.opacity).toBe("1");
-    expect(popup?.style.transform).toBe("translateY(0) scale(1)");
+    expect(popup?.style.transform).toBe("translateY(0px) scale(1)");
     expect(popup?.style.transition).toBe(`opacity 150ms ${easing}, transform 150ms ${easing}`);
 
     await act(async () => root.unmount());
