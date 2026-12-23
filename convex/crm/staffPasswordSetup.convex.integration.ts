@@ -165,9 +165,9 @@ describe("Pre-registered staff address", () => {
     expect(
       (await post(t, "/reset-password", { newPassword: "set-through-link", token })).status
     ).toBe(200);
-    expect((await t.run((ctx) => ctx.db.get("staffUsers", staffId)))?.passwordSetByLinkAt).toBe(
-      Date.now()
-    );
+    const setAt = (await t.run((ctx) => ctx.db.get("staffUsers", staffId)))?.passwordSetByLinkAt;
+    // A transaction starts after the last commit, so on this frozen clock it runs up to 1 ms late.
+    expect([0, 1]).toContain(Number(setAt) - Date.now());
     await verifyAddress(t);
     await t.action(internal.crm.staffAction.sendPasswordSetupAfterVerification, { email: EMAIL });
 

@@ -64,6 +64,8 @@ export const sacredBharatLeaderboardRanks = new TableAggregate<{
   Namespace: LeaderboardNamespace;
   TableName: "sacredBharatLeaderboardSummaries";
 }>(component, {
+  // The stored tree has no name. Giving it one would start a second, empty tree.
+  name: undefined,
   namespace: (summary) => (leaderboardSummaryIsEligible(summary) ? "eligible" : "hidden"),
   sortKey: leaderboardRankKey,
 });

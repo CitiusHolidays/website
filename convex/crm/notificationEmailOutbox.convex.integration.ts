@@ -345,9 +345,13 @@ describe("durable notification email lifecycle", () => {
       await t.run((ctx) => ctx.db.query("notificationEmailOutbox").collect())
     ).filter((job) => job.status === "pending");
     const turns = waiting.map((job) => job.nextAttemptAt - start).sort((a, b) => a - b);
-    expect(turns).toEqual(Array.from({ length: 39 }, (_, index) => (index + 1) * 550));
+    // A transaction starts after the last commit, so on this frozen clock a claim runs up to 1 ms late.
+    expect(turns).toHaveLength(39);
+    for (const [index, turn] of turns.entries()) {
+      expect([0, 1]).toContain(turn - (index + 1) * 550);
+    }
 
-    vi.setSystemTime(start + 39 * 550);
+    vi.setSystemTime(start + 39 * 550 + 1);
     const second = await Promise.all(waiting.map((job) => t.mutation(claim, { jobId: job._id })));
     expect(second.every((job) => job?.attempts === 1 && !job.slotReserved)).toBe(true);
   });
@@ -461,7 +465,8 @@ test("rechecks assignment after a frozen attempt instead of emailing a former SP
   await expect(t.query(details, { jobId })).rejects.toThrow(
     "NOTIFICATION_EMAIL_RECIPIENT_ACCESS_CHANGED"
   );
-  vi.setSystemTime(Date.now() + NOTIFICATION_LEASE_MS);
+  // The claim ran up to 1 ms after this frozen clock, and its lease with it.
+  vi.setSystemTime(Date.now() + NOTIFICATION_LEASE_MS + 1);
   expect(await t.mutation(claim, { jobId })).toBeNull();
   expect(await t.run((ctx) => ctx.db.get("notificationEmailOutbox", jobId))).toMatchObject({
     failureCode: "recipient_access_changed",
