@@ -75,7 +75,8 @@ export function consumePortalFileDownload(userId, now = Date.now()) {
 }
 
 /**
- * Who a token from `getToken` belongs to: the same id the shared Convex limit counts by.
+ * Who a token from `getToken` belongs to: the same person the shared Convex limit counts by issuer
+ * and id.
  *
  * Only for the local limiter. The token came straight from our own auth service, and Convex checks
  * its signature before it gives out a file, so reading it here decides nothing about access.
