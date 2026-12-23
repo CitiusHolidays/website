@@ -15,13 +15,9 @@ const dom = new JSDOM(
   `<!doctype html><html><head><style>${css}</style></head><body></body></html>`,
   { pretendToBeVisual: true, url: "https://citiusholidays.com/portal" }
 );
+const TINT = "inset 0 0 0 999px var(--portal-press)";
 const noop = () => undefined;
 const parts = {};
-/** jsdom names a shadow nobody set like this; browsers say "none". */
-const UNSET_SHADOW = "currentcolor none";
-const REST = { boxShadow: "none", transform: "none" };
-/** The press tint as the page itself computes it. */
-let TINT;
 let copied;
 let view;
 
@@ -59,7 +55,6 @@ beforeAll(async () => {
       },
     },
   });
-  TINT = computedShadow("inset 0 0 0 999px var(--portal-press)");
   // Base UI picks its layout effects when it loads, so the document has to exist first.
   Object.assign(
     parts,
@@ -88,17 +83,6 @@ afterEach(async () => {
 });
 
 afterAll(() => dom.window.close());
-
-/** What a shadow reads as once the portal's variables and colours are worked out. */
-function computedShadow(value) {
-  const probe = document.createElement("div");
-  probe.className = "portal-shell";
-  probe.style.boxShadow = value;
-  document.body.append(probe);
-  const { boxShadow } = getComputedStyle(probe);
-  probe.remove();
-  return boxShadow;
-}
 
 async function mount(element) {
   const container = document.createElement("div");
@@ -132,7 +116,7 @@ function held(control, shows = control) {
   for (const node of chain) {
     node.removeAttribute("data-down");
   }
-  return { boxShadow: boxShadow === UNSET_SHADOW ? "none" : boxShadow, transform };
+  return { boxShadow, transform };
 }
 
 const click = (control) =>
@@ -151,12 +135,9 @@ async function appears(find) {
 }
 
 describe("A held control answers", () => {
+  const REST = { boxShadow: "none", transform: "none" };
   const SOLID = ["primary", "outline", "small", "danger"];
   const FLAT = ["toolbar-btn", "filter-chip", "stage-button", "record-icon-btn", "quiet-btn"];
-
-  test("The tint is a real shadow", () => {
-    expect(TINT).toContain("0px 0px 0px 999px inset");
-  });
 
   test("Solid and outlined buttons shrink a little for a pointer and stay still for a key", async () => {
     await mount(
@@ -421,8 +402,6 @@ describe("Words and icons that change in place", () => {
   });
 
   test("A toast under the finger has no transition to trail behind it", () => {
-    // Toasts mount outside .portal-shell and read its variables from the root, as on a portal page.
-    document.documentElement.dataset.portal = "";
     const area = document.createElement("div");
     area.className = "portal-toast-safe-area";
     const toast = document.createElement("div");
@@ -434,6 +413,5 @@ describe("Words and icons that change in place", () => {
     toast.dataset.swiping = "true";
     expect(getComputedStyle(toast).transition).toBe("none");
     area.remove();
-    delete document.documentElement.dataset.portal;
   });
 });

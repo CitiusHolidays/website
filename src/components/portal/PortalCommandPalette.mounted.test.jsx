@@ -205,7 +205,7 @@ describe("PortalCommandPalette", () => {
     expect(viewport.style.left).toBe("256px");
     expect(viewport.style.top).toBe("68px");
     expect(viewport.style.bottom).toBe("0px");
-    expect(viewport.style.width).toBe("calc(-256px + 100vw)");
+    expect(viewport.style.width).toBe("calc(100vw - 256px)");
     expect(viewport.style.zIndex).toBe("55");
     expect(backdrop.style.position).toBe("absolute");
     expect(backdrop.style.inset).toBe("0px");
@@ -214,7 +214,7 @@ describe("PortalCommandPalette", () => {
     expect(panel.style.left).toBe("256px");
     expect(panel.style.paddingInline).toBe("0.75rem");
     expect(panel.style.top).toBe("calc(calc(var(--portal-chrome-height) + 4.5rem) + 0.75rem)");
-    expect(panel.style.width).toBe("calc(-256px + 100vw)");
+    expect(panel.style.width).toBe("calc(100vw - 256px)");
     expect(panel.style.zIndex).toBe("55");
     expect(groupNames(dialog)).toEqual(["Navigate", "Create", "Recent", "Saved views", "Actions"]);
 

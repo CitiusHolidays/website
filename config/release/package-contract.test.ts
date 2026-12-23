@@ -109,7 +109,7 @@ describe("Package and test discovery contract", () => {
     expect(packageJson.devDependencies.husky).toBe("9.1.7");
     expect(packageJson.devDependencies["lint-staged"]).toBe("17.7.1");
     expect(packageJson.devDependencies.knip).toBe("6.57.0");
-    expect(packageJson.devDependencies.jsdom).toBe("31.3.0");
+    expect(packageJson.devDependencies.jsdom).toBe("30.1.3");
     expect(packageJson.dependencies["isomorphic-dompurify"]).toBeUndefined();
     expect(existsSync(resolve(root, "src/lib/email/send.js"))).toBe(false);
     expect(readFileSync(resolve(root, "doctor.config.json"), "utf8")).not.toContain(
