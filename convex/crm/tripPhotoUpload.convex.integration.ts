@@ -107,18 +107,28 @@ describe("a photo staff upload", () => {
 
   test("From a 12 megapixel phone is made smaller and fits the limits", async () => {
     const f = await setup();
-    const taken = await sharp({
+    // Making noise is slow, so one sixteenth of the picture is made and repeated to fill it.
+    const { data, info } = await sharp({
       create: {
         background: RED,
         channels: 3,
-        height: 3024,
+        height: 756,
         noise: { mean: 128, sigma: 12, type: "gaussian" },
-        width: 4032,
+        width: 1008,
       },
     })
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const taken = await sharp(data, { raw: info })
+      .extend({ bottom: 2268, extendWith: "repeat", right: 3024 })
       .withMetadata({ orientation: 6 })
       .jpeg({ quality: 80 })
       .toBuffer();
+    expect(await sharp(taken).metadata()).toMatchObject({
+      height: 3024,
+      orientation: 6,
+      width: 4032,
+    });
     expect(taken.byteLength).toBeGreaterThan(1_500_000);
     expect(taken.byteLength).toBeLessThan(4_500_000);
     expect(await f.upload(taken)).toMatchObject({ height: 2600, width: 1950 });
