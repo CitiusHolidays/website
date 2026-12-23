@@ -142,7 +142,8 @@ async function seedBooking(
  * Convex runs it right after the payment transaction commits.
  */
 async function runScheduledFollowUps(t: Harness) {
-  vi.advanceTimersByTime(0);
+  // The payment ran up to 1 ms after this frozen clock, and what it scheduled with it.
+  vi.advanceTimersByTime(1);
   await t.finishInProgressScheduledFunctions();
 }
 
@@ -759,7 +760,7 @@ describe("invoice access", () => {
     expect(detail?.invoice).toEqual({
       downloadPath: `/api/account/journeys/${bookingId}/invoice`,
       invoiceNumber: "WEB/2627/00001",
-      issuedAt: "2026-11-07T04:00:00.000Z",
+      issuedAt: "2026-11-07T04:00:00.001Z",
       status: "issued",
     });
   });

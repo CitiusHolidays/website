@@ -276,8 +276,9 @@ describe("ticking", () => {
   test("a traveller ticks and unticks their own item, and sending it twice changes nothing", async () => {
     const f = await setup();
     await f.publish();
+    vi.setSystemTime(NOW + 1000);
     const first = await f.tick("packing");
-    expect(first).toEqual({ state: "done", updatedAt: NOW });
+    expect(first).toEqual({ state: "done", updatedAt: NOW + 1000 });
     vi.setSystemTime(NOW + 60_000);
     expect(await f.tick("packing")).toEqual(first);
     expect(await f.storedRows()).toHaveLength(1);

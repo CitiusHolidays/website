@@ -186,13 +186,18 @@ describe("destination information", () => {
     await choose(saved.id, " Snow is likely. ");
     expect(await infoFor()).toBeUndefined();
 
+    vi.setSystemTime(NOW + 60_000);
     const published = await f.ops.mutation(api.crm.destinationGuides.publish, {
       expectedRevision: saved.revision,
       guideId: saved.id,
       shown: true,
     });
     const { matches: _matches, ...shown } = content;
-    expect(await infoFor()).toEqual({ ...shown, tripNote: "Snow is likely.", updatedAt: NOW });
+    expect(await infoFor()).toEqual({
+      ...shown,
+      tripNote: "Snow is likely.",
+      updatedAt: NOW + 60_000,
+    });
 
     // A later draft waits for its own publish, and an old copy cannot overwrite it.
     const edit = (expectedRevision: number) =>
@@ -279,6 +284,7 @@ describe("destination information", () => {
       });
       return { ...(await read()), revision };
     };
+    vi.setSystemTime(NOW + 60_000);
     const without = await publish(saved.revision, true);
     expect(without.info).toMatchObject({ title: "Kashmir" });
     expect(without.info).not.toHaveProperty("photo");
@@ -293,7 +299,7 @@ describe("destination information", () => {
       width: 1000,
     };
     const { matches: _matches, ...words } = content;
-    const info = { ...words, photo: pages, tripNote: null, updatedAt: NOW };
+    const info = { ...words, photo: pages, tripNote: null, updatedAt: NOW + 60_000 };
     expect(await read()).toEqual({ cover: pages, info });
 
     // A trip with a photo of its own keeps it, and the page still brings its own.

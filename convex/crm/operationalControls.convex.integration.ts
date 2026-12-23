@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Id } from "../_generated/dataModel";
 import type { ScheduledJob } from "../operationalScheduledJobs";
 import schema from "../schema";
+import { seedEarlier } from "../seedClock.fixture";
 import { modules } from "../test.setup";
 import type { OperationalControlKey } from "./lib/operationalControls";
 import { PRODUCTION_TEST_RECIPES, type ProductionTestRecipeId } from "./lib/productionTestRecipes";
@@ -247,6 +248,7 @@ function createHarness() {
 }
 
 async function seedStaff(t: ReturnType<typeof createHarness>) {
+  const backToNow = seedEarlier();
   await t.run(async (ctx) => {
     for (const fixture of [
       {
@@ -274,6 +276,7 @@ async function seedStaff(t: ReturnType<typeof createHarness>) {
       });
     }
   });
+  backToNow();
 }
 
 function identity(subject: string, email: string) {

@@ -341,7 +341,7 @@ describe("field passport audit retention", () => {
     t.mutation(internal.crm.fieldPassportAuditRetention.purgeExpired, {});
 
   test("keeps audit rows for a year after the trip, longer if the trip is extended", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers({ now: NOW, shouldAdvanceTime: true });
     const t = harness();
     const f = await seed(t);
     await readOnce(t, f);
@@ -370,7 +370,7 @@ describe("field passport audit retention", () => {
   });
 
   test("never purges rows of a trip that has lost its dates", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers({ now: NOW, shouldAdvanceTime: true });
     const t = harness();
     const f = await seed(t);
     await readOnce(t, f);
@@ -390,7 +390,7 @@ describe("field passport audit retention", () => {
   });
 
   test("a row whose Job Card is gone is kept a year after the close it recorded", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers({ now: NOW, shouldAdvanceTime: true });
     const t = harness();
     const f = await seed(t);
     const actorStaffId = f.staffIds.get("tm-batch");
@@ -418,7 +418,7 @@ describe("field passport audit retention", () => {
   });
 
   test("the dry run counts what the job would do without writing, behind the secret", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers({ now: NOW, shouldAdvanceTime: true });
     process.env.MIGRATION_SECRET = "synthetic-retention-secret";
     try {
       const t = harness();
@@ -445,7 +445,7 @@ describe("field passport audit retention", () => {
   });
 
   test("only the Operations Head and Admin read the audit log", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers({ now: NOW, shouldAdvanceTime: true });
     const t = harness();
     const f = await seed(t);
     await readOnce(t, f);
@@ -481,7 +481,7 @@ describe("field passport audit retention", () => {
 
 describe("field passports", () => {
   test("own group, inside the trip window, writes one audit row per read", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers({ now: NOW, shouldAdvanceTime: true });
     const t = harness();
     const f = await seed(t);
     await f.assign("tm-batch", f.ids.batchA);
@@ -551,7 +551,7 @@ describe("field passports", () => {
   });
 
   test("office roles use the Staff Workspace, not the field path", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers({ now: NOW, shouldAdvanceTime: true });
     vi.setSystemTime(Date.parse("2026-11-10T06:00:00Z"));
     const t = harness();
     const f = await seed(t);
@@ -564,7 +564,7 @@ describe("field passports", () => {
   });
 
   test("a traveller with no scan is reported, not audited", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers({ now: NOW, shouldAdvanceTime: true });
     vi.setSystemTime(Date.parse("2026-11-10T06:00:00Z"));
     const t = harness();
     const f = await seed(t);
@@ -866,7 +866,7 @@ describe("expense idempotency", () => {
 
 describe("review fixes: name matches never borrow someone else's assignment", () => {
   test("a staff namesake of an assigned Tour Manager gets no Job Card, roster or passport", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers({ now: NOW, shouldAdvanceTime: true });
     vi.setSystemTime(Date.parse("2026-11-10T06:00:00Z"));
     const t = harness();
     const f = await seed(t);
@@ -888,7 +888,7 @@ describe("review fixes: name matches never borrow someone else's assignment", ()
   });
 
   test("an external profile's name grants a staff namesake nothing", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers({ now: NOW, shouldAdvanceTime: true });
     vi.setSystemTime(Date.parse("2026-11-10T06:00:00Z"));
     const t = harness();
     const f = await seed(t);
@@ -927,7 +927,7 @@ describe("review fixes: name matches never borrow someone else's assignment", ()
   });
 
   test("a legacy name-only assignment keeps the roster but never opens field passports", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers({ now: NOW, shouldAdvanceTime: true });
     vi.setSystemTime(Date.parse("2026-11-10T06:00:00Z"));
     const t = harness();
     const f = await seed(t);
@@ -1102,7 +1102,7 @@ describe("review fixes: visa, ticket, seat and command center follow the group",
 
 describe("review fixes: field passport window and file type", () => {
   test("a batch with only a start date uses its own pair, not the Job Card end", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers({ now: NOW, shouldAdvanceTime: true });
     vi.setSystemTime(Date.parse("2026-11-20T06:00:00Z"));
     const t = harness();
     const f = await seed(t);

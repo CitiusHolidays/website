@@ -2,6 +2,7 @@ import { convexTest } from "convex-test";
 import { api } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import schema from "../schema";
+import { seedEarlier } from "../seedClock.fixture";
 import { modules } from "../test.setup";
 
 // Synthetic data only. One trip open in the phone apps, with two Travel Batches: Asha travels in
@@ -33,7 +34,8 @@ export function actor(t: ReturnType<typeof harness>, key: Actor) {
 }
 
 export async function seed(t: ReturnType<typeof harness>, { pilot = true } = {}) {
-  return await t.run(async (ctx) => {
+  const backToNow = seedEarlier();
+  const seeded = await t.run(async (ctx) => {
     const link = (key: Actor) =>
       ctx.db.insert("authIdentityLinks", {
         canonicalAuthUserId: `${ISSUER}|${key}`,
@@ -156,6 +158,8 @@ export async function seed(t: ReturnType<typeof harness>, { pilot = true } = {})
       tripOf: { asha: asha.tripId, ravi: ravi.tripId },
     };
   });
+  backToNow();
+  return seeded;
 }
 
 /** The trip as one of its travellers reads it in the customer app. */
