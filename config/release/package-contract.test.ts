@@ -52,11 +52,11 @@ describe("Package and test discovery contract", () => {
   test("Keeps the standalone Sanity Studio on its reviewed runtime contract", () => {
     const { dependencies, scripts } = readBlogPackageJson();
 
-    expect(dependencies.sanity).toBe("6.22.0");
-    expect(dependencies["@sanity/sdk"]).toBe("^3.12.0");
-    expect(dependencies["@sanity/vision"]).toBe("6.22.0");
+    expect(dependencies.sanity).toBe("7.1.0");
+    expect(dependencies["@sanity/sdk"]).toBe("^3.22.0");
+    expect(dependencies["@sanity/vision"]).toBe("7.1.0");
     expect(dependencies.react).toBe("19.3.1");
-    expect(dependencies["styled-components"]).toBe("6.6.0");
+    expect(dependencies["styled-components"]).toBe("6.7.0");
     expect(scripts.build).toBe("sanity build");
     expect(scripts.build).not.toContain("bun --bun");
   });
