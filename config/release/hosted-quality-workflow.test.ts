@@ -88,7 +88,7 @@ describe("Credential-free hosted quality workflow", () => {
     ]) {
       expect(sharedQuality).not.toContain(excluded);
     }
-    expect(sharedQuality).toContain('export const PINNED_BUN_VERSION = "1.4.4"');
+    expect(sharedQuality).toContain('export const PINNED_BUN_VERSION = "1.5.0"');
   });
 
   test("Runs every gate in exactly one parallel shard behind one Required quality check", () => {

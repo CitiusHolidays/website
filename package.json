@@ -139,7 +139,7 @@
     "@playwright/test": "^1.65.0",
     "@tailwindcss/postcss": "^4.3.4",
     "@total-typescript/shoehorn": "^0.1.2",
-    "@types/bun": "^1.4.4",
+    "@types/bun": "^1.5.0",
     "@types/jsdom": "^30.0.0",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
@@ -161,9 +161,9 @@
     "vite": "8.3.6",
     "vitest": "^5.1.0"
   },
-  "packageManager": "bun@1.4.4",
+  "packageManager": "bun@1.5.0",
   "engines": {
-    "bun": "1.4.4",
+    "bun": "1.5.0",
     "node": ">=22.12 <27"
   }
 }
