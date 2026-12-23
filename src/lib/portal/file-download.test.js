@@ -3,6 +3,7 @@ import {
   consumePortalFileDownload,
   PORTAL_FILE_DOWNLOAD_LIMIT,
   PORTAL_FILE_DOWNLOAD_WINDOW_MS,
+  portalFileTokenIdentity,
 } from "./file-download";
 
 describe("Portal file download limiter", () => {
@@ -49,5 +50,29 @@ describe("Portal file download limiter", () => {
       remaining: null,
       retryAfterSeconds: null,
     });
+  });
+});
+
+describe("Portal file download identity", () => {
+  const tokenFor = (payload) =>
+    `header.${Buffer.from(JSON.stringify(payload)).toString("base64url")}.signature`;
+
+  test("Reads the person from the token without asking Convex", () => {
+    expect(portalFileTokenIdentity(tokenFor({ name: "Zoë Ñandú", sub: "auth-user-1" }))).toBe(
+      "auth-user-1"
+    );
+  });
+
+  test("Leaves an unreadable token to the Convex limit", () => {
+    for (const token of [
+      undefined,
+      "",
+      "not-a-token",
+      "a.b.c",
+      tokenFor({}),
+      tokenFor({ sub: 7 }),
+    ]) {
+      expect(portalFileTokenIdentity(token)).toBeNull();
+    }
   });
 });
