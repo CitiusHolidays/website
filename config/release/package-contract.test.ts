@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fromPartial } from "@total-typescript/shoehorn";
+import { build } from "bun";
 
 const root = resolve(import.meta.dir, "../..");
 
@@ -47,6 +48,20 @@ describe("Package and test discovery contract", () => {
       parse5: "8.1.1",
       unzipper: "0.12.5",
     });
+  });
+
+  test("Bundles the workbook code that ships in the site and in Convex", async () => {
+    const { logs, success } = await build({
+      entrypoints: [
+        resolve(root, "convex/crm/passengerExportWorkbook.ts"),
+        resolve(root, "src/lib/portal/workbookAdapter.ts"),
+      ],
+      target: "node",
+      throw: false,
+    });
+
+    expect(logs.map((log) => log.message)).toEqual([]);
+    expect(success).toBe(true);
   });
 
   test("Keeps the standalone Sanity Studio on its reviewed runtime contract", () => {

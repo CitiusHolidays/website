@@ -28,6 +28,9 @@ use different export shapes, and the graph legitimately contains Undici 7 and
   `brace-expansion` 1.1.22, 2.1.7, and 5.0.12; Undici 7.30.5 and 8.14.1.
 - Override `cross-spawn@7.1.2`, `domutils@4.1.2`, `parse5@8.1.1` and
   `unzipper@0.12.5`, which reach the graph only through other packages.
+- Patch `unzipper@0.12.5` (`patches/`): its S3 reader requires
+  `@aws-sdk/client-s3` without declaring it, which stops `next build` and the
+  Convex bundle. The patched reader throws; nothing here uses it.
 - Verify reproducibility with `bun install --frozen-lockfile` and enforce the
   result with `bun audit --audit-level=high`.
 - Keep the separate `citius-blog` Sanity Studio independent; this decision

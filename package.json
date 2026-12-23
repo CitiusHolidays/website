@@ -170,5 +170,8 @@
   "engines": {
     "bun": "1.5.0",
     "node": ">=22.12 <27"
+  },
+  "patchedDependencies": {
+    "unzipper@0.12.5": "patches/unzipper@0.12.5.patch"
   }
 }

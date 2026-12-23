@@ -86,6 +86,9 @@
       },
     },
   },
+  "patchedDependencies": {
+    "unzipper@0.12.5": "patches/unzipper@0.12.5.patch",
+  },
   "overrides": {
     "cross-spawn": "7.1.2",
     "dompurify": "3.5.2",
