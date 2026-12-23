@@ -219,8 +219,9 @@ describe("staff and feedback from the app", () => {
     await expect(setOpen(t, "sales", jobCardId, false)).rejects.toThrow("FORBIDDEN");
     await expect(setOpen(t, "tm", jobCardId, false)).rejects.toThrow("FORBIDDEN");
 
+    vi.setSystemTime(LAST_DAY + 1000);
     expect(await setOpen(t, "ops-head", jobCardId, false)).toEqual({
-      closedAt: LAST_DAY,
+      closedAt: LAST_DAY + 1000,
       inApp: true,
     });
     expect(await feedbackOf(t, "asha", tripOf.asha)).toEqual({ closesAt: null, state: "closed" });

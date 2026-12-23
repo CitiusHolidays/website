@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import type { Doc } from "../_generated/dataModel";
 import schema from "../schema";
+import { seedEarlier } from "../seedClock.fixture";
 import { modules } from "../test.setup";
 
 // Synthetic data only.
@@ -18,6 +19,7 @@ afterEach(() => vi.useRealTimers());
 
 async function sentProposal(fields: Partial<Doc<"proposals">> = {}) {
   const t = convexTest({ modules, schema, transactionLimits: true });
+  const backToNow = seedEarlier();
   const { proposalId, queryIds } = await t.run(async (ctx) => {
     const email = "admin@proposal-save.test";
     await ctx.db.insert("staffUsers", {
@@ -76,6 +78,7 @@ async function sentProposal(fields: Partial<Doc<"proposals">> = {}) {
     });
     return { proposalId: id, queryIds: queries };
   });
+  backToNow();
   const admin = t.withIdentity({
     email: "admin@proposal-save.test",
     issuer: ISSUER,
