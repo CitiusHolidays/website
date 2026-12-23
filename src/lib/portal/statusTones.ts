@@ -33,6 +33,7 @@ export type StatusDomain =
   | "tourManager"
   | "visa";
 
+/** `warning` is drawn amber and means a person has to act now; a stage that is running is `progress`. */
 export type SemanticTone = "danger" | "info" | "neutral" | "positive" | "progress" | "warning";
 
 export type BadgeTone = "amber" | "blue" | "gray" | "green" | "purple" | "red";
@@ -104,7 +105,7 @@ function inferCrossCuttingPresentation(status: string): StatusPresentation | nul
     return presentation("warning", `${normalized}: owner assignment required`);
   }
   if (lower === "overdue" || lower.startsWith("overdue ")) {
-    return presentation("danger", "Overdue: action required urgently");
+    return presentation("warning", "Overdue: action required urgently");
   }
   if (lower === "blocked" || lower.startsWith("blocked ")) {
     return presentation("danger", "Blocked: review required before proceeding");
@@ -131,7 +132,7 @@ const DOMAIN_STATUS_MAP = {
   calling: {
     Done: presentation("positive", "Calling complete"),
     "No response": presentation("warning", "No response: follow-up calling required"),
-    Pending: presentation("warning", "Calling pending"),
+    Pending: presentation("neutral", "Calling pending"),
   },
   dashboardReadiness: {
     "Docs pending": presentation("warning", "Documents pending before departure"),
@@ -147,9 +148,9 @@ const DOMAIN_STATUS_MAP = {
   invoice: {
     Draft: presentation("neutral", "Draft invoice: not generated yet"),
     Generated: presentation("progress", "Generated: payment not received"),
-    Overdue: presentation("danger", "Overdue: payment required urgently"),
+    Overdue: presentation("warning", "Overdue: payment required urgently"),
     Paid: presentation("positive", "Paid: invoice settled"),
-    "Part Paid": presentation("warning", "Part paid: balance outstanding"),
+    "Part Paid": presentation("progress", "Part paid: balance outstanding"),
   },
   jobCard: {
     Closed: presentation("neutral", "Closed: job card completed"),
@@ -183,7 +184,7 @@ const DOMAIN_STATUS_MAP = {
     "Order Lost": presentation("danger", "Order lost: no further work"),
     "Proposal in progress": presentation("progress", "Proposal in progress: costing underway"),
     "Proposal sent": WITH_SALES_PRESENTATION,
-    "Query Received": presentation("warning", "Query received: contracting not started"),
+    "Query Received": presentation("neutral", "Query received: contracting not started"),
   },
   queryLeadStage: {
     Confirmation: presentation("positive", "Confirmation stage: order nearing completion"),
@@ -222,13 +223,13 @@ const DOMAIN_STATUS_MAP = {
   visa: {
     "Appointment Scheduled": presentation("progress", "Appointment scheduled: submission pending"),
     Approved: presentation("positive", "Approved: visa granted"),
-    Awaiting: presentation("warning", "Awaiting: embassy decision pending"),
+    Awaiting: presentation("progress", "Awaiting: embassy decision pending"),
     "Checklist Shared": presentation("progress", "Checklist shared: documents gathering"),
-    "Documents Pending": presentation("warning", "Documents pending: traveller action required"),
+    "Documents Pending": presentation("progress", "Documents pending: traveller action required"),
     "Documents Verified": presentation("progress", "Documents verified: submission next"),
     "Not Required": presentation("neutral", "Not required: visa not needed"),
-    "Not Started": presentation("warning", "Not started: visa process pending"),
-    "Re-applied": presentation("warning", "Re-applied: follow embassy outcome", "purple"),
+    "Not Started": presentation("neutral", "Not started: visa process pending"),
+    "Re-applied": presentation("progress", "Re-applied: follow embassy outcome", "purple"),
     Rejected: presentation("danger", "Rejected: visa blocked"),
     Submitted: presentation("progress", "Submitted: awaiting embassy decision"),
   },
@@ -250,7 +251,7 @@ const LEGACY_STATUS_ALIASES = {
   Lost: presentation("danger", "Lost: closed without success"),
   Negotiation: presentation("progress", "Negotiation stage: terms under review", "purple"),
   Open: presentation("progress", "Open: work started"),
-  Overdue: presentation("danger", "Overdue: action required urgently"),
+  Overdue: presentation("warning", "Overdue: action required urgently"),
   Paid: presentation("positive", "Paid: settled"),
   Pending: presentation("warning", "Pending: awaiting action"),
   Proposal: presentation("progress", "Proposal stage: commercial work underway"),

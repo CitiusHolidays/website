@@ -1,14 +1,16 @@
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { MAX_TOUR_MANAGER_ASSIGNMENTS_PER_JOB_CARD } from "./jobCardVisibility";
+import { loadDecidingQuery, MAX_TOUR_MANAGER_ASSIGNMENTS_PER_JOB_CARD } from "./jobCardVisibility";
 import {
   type JobCardRecordGrant,
   jobCardRecordGrant,
+  ownsAuthRecord,
   ownsNamedRecord,
   type QueryVisibilityRecord,
 } from "./lib/recordScope";
-import type { PortalAccess } from "./lib/staffAccess";
+import { PERMISSIONS } from "./lib/rolePolicy";
+import { type PortalAccess, requireStaff } from "./lib/staffAccess";
 
 /**
  * Which travellers on one Job Card the actor may see. Office access is the whole Job Card.
@@ -186,6 +188,22 @@ export async function resolveTravellerGroupScope(
   return (await resolveTravellerAccess(ctx, access, job, linkedQuery))?.scope ?? null;
 }
 
+/**
+ * Operations with the whole Job Card in view: what a trip's travellers see is written, and counted,
+ * for every group, so a tour manager's grant for one group is not enough.
+ */
+export async function requireWholeTrip(ctx: QueryCtx | MutationCtx, rawJobCardId: string) {
+  const access = await requireStaff(ctx, PERMISSIONS.MANAGE_OPERATIONS);
+  const jobCardId = ctx.db.normalizeId("jobCards", rawJobCardId);
+  const job = jobCardId ? await ctx.db.get("jobCards", jobCardId) : null;
+  const linkedQuery = job ? await loadDecidingQuery(ctx, access, job) : null;
+  const scope = job ? await resolveTravellerGroupScope(ctx, access, job, linkedQuery) : null;
+  if (!job || scope?.kind !== "jobCard") {
+    throw new ConvexError("Job Card not found or not assigned to you");
+  }
+  return { access, job };
+}
+
 export function travellerInGroupScope(
   scope: TravellerGroupScope,
   traveller: { travelBatchId?: Id<"travelBatches"> | string | null }
@@ -225,7 +243,7 @@ export function createTravellerScopeReader(
         if (!job) {
           return null;
         }
-        const linkedQuery = job.queryId ? await ctx.db.get("queries", job.queryId) : null;
+        const linkedQuery = await loadDecidingQuery(ctx, access, job);
         const resolved = await resolveTravellerAccess(ctx, access, job, linkedQuery);
         return resolved ? { ...resolved, job } : null;
       })();
@@ -249,4 +267,129 @@ export function createTravellerScopeReader(
     },
     load,
   };
+}
+
+/**
+ * Staff writes on a Job Card follow the scope its lists are read with: the group a row is in now
+ * and the group it would go to must both be the writer's. Who has the whole Job Card passes every
+ * check below without a read. Everybody else gets the same plain refusal, before anything about
+ * the row is said, so the checks run before `assertStillAsSeen` and before the first write.
+ */
+const refuse = (): never => {
+  throw new ConvexError("FORBIDDEN");
+};
+
+/** The Job Card and how much of it the caller may write, or null when they cannot see it. */
+export async function loadWritableJob(
+  ctx: QueryCtx | MutationCtx,
+  access: PortalAccess,
+  jobCardId: Id<"jobCards">
+) {
+  const job = await ctx.db.get("jobCards", jobCardId);
+  if (!job) {
+    return null;
+  }
+  const linkedQuery = await loadDecidingQuery(ctx, access, job);
+  const scope = await resolveTravellerGroupScope(ctx, access, job, linkedQuery);
+  return scope ? { job, scope } : null;
+}
+
+/** `loadWritableJob` for an existing row: a Job Card the caller cannot see is refused. */
+export async function requireWritableJob(
+  ctx: QueryCtx | MutationCtx,
+  access: PortalAccess,
+  jobCardId: Id<"jobCards">
+) {
+  return (await loadWritableJob(ctx, access, jobCardId)) ?? refuse();
+}
+
+/** For what belongs to every group: the Job Card's own fields, owners, Travel Batches and plan. */
+export async function assertWholeJobCard(
+  ctx: QueryCtx | MutationCtx,
+  access: PortalAccess,
+  job: Doc<"jobCards">,
+  linkedQuery: QueryVisibilityRecord | null
+) {
+  const scope = await resolveTravellerGroupScope(ctx, access, job, linkedQuery);
+  if (scope?.kind !== "jobCard") {
+    refuse();
+  }
+}
+
+/** Every row must name a group of the writer's. A row that names none is the whole Job Card's. */
+export function assertInGroup(
+  scope: TravellerGroupScope,
+  ...rows: readonly ({ travelBatchId?: string | null } | null)[]
+) {
+  if (!rows.every((row) => travellerInGroupScope(scope, row ?? {}))) {
+    refuse();
+  }
+}
+
+/** The same for rows that name a traveller, by the traveller's group. Takes ids as they were sent. */
+export async function assertTravellersInGroup(
+  ctx: QueryCtx | MutationCtx,
+  scope: TravellerGroupScope,
+  ...travellerIds: readonly (string | null | undefined)[]
+) {
+  if (scope.kind === "jobCard") {
+    return;
+  }
+  const travellers = await Promise.all(
+    [...new Set(travellerIds)].map((raw) => {
+      const id = raw ? ctx.db.normalizeId("travellers", raw) : null;
+      return id ? ctx.db.get("travellers", id) : null;
+    })
+  );
+  assertInGroup(scope, ...travellers);
+}
+
+/** More tickets or seats than this on one PNR are not checked one by one: the PNR is refused. */
+const MAX_PNR_ROWS_CHECKED = 500;
+
+/**
+ * A PNR names no group. It is the writer's when they made it and every ticket and seat on it is of
+ * their group. Who put a ticket there says nothing: anybody can move an own traveller onto a PNR.
+ */
+export async function isPnrInGroup(
+  ctx: QueryCtx | MutationCtx,
+  access: PortalAccess,
+  scope: TravellerGroupScope,
+  { _id: pnrId, createdBy }: Pick<Doc<"pnrs">, "_id" | "createdBy">
+) {
+  if (scope.kind === "jobCard") {
+    return true;
+  }
+  if (!ownsAuthRecord(access, createdBy)) {
+    return false;
+  }
+  const [tickets, seats] = await Promise.all([
+    ctx.db
+      .query("tickets")
+      .withIndex("by_pnrId", (q) => q.eq("pnrId", pnrId))
+      .take(MAX_PNR_ROWS_CHECKED + 1),
+    ctx.db
+      .query("seatAllocations")
+      .withIndex("by_pnrId", (q) => q.eq("pnrId", pnrId))
+      .take(MAX_PNR_ROWS_CHECKED + 1),
+  ]);
+  if (Math.max(tickets.length, seats.length) > MAX_PNR_ROWS_CHECKED) {
+    return false;
+  }
+  const travellerIds = new Set([...tickets, ...seats].map((row) => row.travellerId));
+  const travellers = await Promise.all(
+    [...travellerIds].map((id) => (id ? ctx.db.get("travellers", id) : null))
+  );
+  return travellers.every((traveller) => travellerInGroupScope(scope, traveller ?? {}));
+}
+
+export async function assertPnrInGroup(
+  ctx: MutationCtx,
+  access: PortalAccess,
+  scope: TravellerGroupScope,
+  pnr: Doc<"pnrs">
+) {
+  if (!(await isPnrInGroup(ctx, access, scope, pnr))) {
+    refuse();
+  }
 }

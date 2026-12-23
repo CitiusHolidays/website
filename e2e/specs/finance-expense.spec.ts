@@ -3,6 +3,7 @@ import { openPortalAs } from "../helpers/auth";
 import { uniqueE2eLabel } from "../helpers/chainState";
 import { fillPortalDate, isoDate } from "../helpers/date";
 import { expectEntityModalOpen, modalField, saveEntityModal } from "../helpers/modal";
+import { listCell, showListColumn } from "../helpers/records";
 import { selectOptionByMatchingLabel } from "../helpers/select";
 import { E2E_SKIP_REASON, hasE2eCredentials } from "../helpers/skip";
 
@@ -26,9 +27,12 @@ test.describe("@smoke Finance expense flow", () => {
     await modalField(page, "Card Amount").fill("100");
     await saveEntityModal(page);
 
+    await showListColumn(page, "Paid by");
     const row = page.locator("tr").filter({ hasText: paidBy });
-    await expect(row).toBeVisible({ timeout: 15_000 });
-    await expect(row.getByRole("button", { name: /submit for approval/i })).toBeVisible();
+    await expect(await listCell(row, "Paid by")).toHaveText(paidBy);
+    await expect(
+      row.getByRole("button", { exact: true, name: "Submit for approval" })
+    ).toBeVisible();
     await context.close();
   });
 });

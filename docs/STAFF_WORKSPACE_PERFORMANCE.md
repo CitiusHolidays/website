@@ -40,7 +40,13 @@ conditions:
 | First content | Milliseconds until the first empty-state or row content is rendered |
 | Resource transfer | Browser resource transfer bytes for the route navigation |
 
-Every active portal `useQuery` and `usePaginatedQuery` instance is registered at the shared wrapper.
+Counting runs only while `globalThis.__CITIUS_PORTAL_MEASURE__` is `true`. The browser harness sets it
+with an init script before any page code runs; staff sessions never hash arguments, serialise query
+payloads or re-render for the counters. A lab script that reads
+`globalThis.__CITIUS_PORTAL_PERFORMANCE__` must set the same flag.
+
+While it is on, every active portal `useQuery` and `usePaginatedQuery` instance is registered at the
+shared wrapper.
 The browser registry distinguishes exact argument sets with an in-memory SHA-256 digest, but
 publishes only safe module/function labels and aggregate counts. Digests and arguments never enter
 the performance snapshot. React Strict Mode re-registration of the same instance is idempotent;
@@ -59,16 +65,44 @@ Cold and warm navigation use separate route-ready and resource-transfer ceilings
 
 | Route | Application payload | Logical subscriptions | Route ready (cold / warm) | First content | Resource transfer (cold / warm) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Queries | 60,000 bytes | 5 | 1,250 / 750 ms | 2,500 ms | 225,000 / 35,000 bytes |
-| Proposals | 100,000 bytes | 6 | 1,250 / 750 ms | 2,500 ms | 225,000 / 35,000 bytes |
-| Job Cards | 30,000 bytes | 6 | 1,250 / 750 ms | 2,500 ms | 225,000 / 35,000 bytes |
-| Contracting | 100,000 bytes | 6 | 1,250 / 750 ms | 2,500 ms | 225,000 / 35,000 bytes |
-| Finance | 180,000 bytes | 10 | 1,250 / 750 ms | 2,500 ms | 225,000 / 35,000 bytes |
-| Tickets | 120,000 bytes | 6 | 1,250 / 750 ms | 2,500 ms | 225,000 / 35,000 bytes |
-| Hotels / Rooming | 180,000 bytes | 9 | 1,250 / 750 ms | 2,500 ms | 225,000 / 35,000 bytes |
-| Visa Tracking | 180,000 bytes | 9 | 1,250 / 750 ms | 2,500 ms | 225,000 / 35,000 bytes |
+| Queries | 60,000 bytes | 8 | 1,250 / 750 ms | 2,500 ms | 225,000 / 35,000 bytes |
+| Proposals | 100,000 bytes | 7 | 1,250 / 750 ms | 2,500 ms | 225,000 / 35,000 bytes |
+| Job Cards | 30,000 bytes | 7 | 1,250 / 750 ms | 2,500 ms | 225,000 / 35,000 bytes |
+| Contracting | 100,000 bytes | 7 | 1,250 / 750 ms | 2,500 ms | 225,000 / 35,000 bytes |
+| Finance | 180,000 bytes | 11 | 1,250 / 750 ms | 2,500 ms | 225,000 / 35,000 bytes |
+| Tickets | 120,000 bytes | 8 | 1,250 / 750 ms | 2,500 ms | 225,000 / 35,000 bytes |
+| Hotels / Rooming | 180,000 bytes | 10 | 1,250 / 750 ms | 2,500 ms | 225,000 / 35,000 bytes |
+| Visa Tracking | 180,000 bytes | 8 | 1,250 / 750 ms | 2,500 ms | 225,000 / 35,000 bytes |
 
 Every route has a duplicate-subscription limit of zero.
+
+### Why the subscription limits are what they are
+
+Each limit is exactly what the page needs for the role that measures it, with no spare room.
+`src/components/portal/workspace/liveReads.mounted.test.jsx` opens every page and fails when a read is
+added, or when a limit and the reads differ.
+
+Six reads are on every page: the person's access, their event photo booth access, the notification
+bell, the work counts, the latest records and the saved views of the menu. All six are on screen or
+decide what is, and change while a page stays open. Each page adds its own:
+
+| Route | Reads of its own |
+| --- | --- |
+| Queries | the list; the totals per stage in the stage bar |
+| Proposals | the list |
+| Job Cards | the list |
+| Contracting | the list |
+| Finance | invoices, totals, outstanding, profit and loss; Job Cards for the filter and new invoices |
+| Tickets | the list; Job Cards for the travel date column and the filter |
+| Hotels / Rooming | hotels, rooming, room count; Job Cards for the room count and the filter |
+| Visa Tracking | the list; Job Cards for the filter |
+
+The earlier limits, 5 to 10, no longer matched the pages: the menu's reads had been added since and
+the browser check stopped before it could compare them. Before the limits were set again, these reads
+were taken off: Due soon on every page (now read now and then, see
+[Due soon](STAFF_WORKSPACE_DESIGN.md#due-soon)), the Queries list on Proposals and the travellers on
+Visa Tracking (only their forms use them, and load them), and the team on Contracting for people who
+cannot assign it. Raise a limit only for a read that must be live, and say here which one.
 
 Candidate replacements are also compared with the last accepted baseline. Payload may increase by
 15% or 2,000 bytes, first content by 25% or 250 ms, logical subscriptions by 10% or one,

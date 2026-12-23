@@ -42,7 +42,7 @@ test.describe("@smoke Passport upload modal shell", () => {
       ? page.locator("tr").filter({ hasText: travellerName })
       : uploadRows.first();
     if (!travellerName) {
-      travellerName = ((await row.locator("td").first().textContent()) || "").trim();
+      travellerName = ((await row.locator('td[data-kind="identity"]').textContent()) || "").trim();
       expect(travellerName).not.toBe("");
     }
 

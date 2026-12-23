@@ -218,6 +218,21 @@ describe("Dashboard summary slices", () => {
     ]);
   });
 
+  test("Counts an older query without a stage, or with the retired one, where the Pipeline does", () => {
+    const counts = buildPipelineSnapshot([
+      { contractingStatus: "Order Confirmed", salesStatus: "Order Confirmed" },
+      { leadStage: "Closed", salesStatus: "Order Lost" },
+      { contractingStatus: "Proposal sent", salesStatus: "Proposal in discussion" },
+    ]).map(({ count, stage }) => [stage, count]);
+    expect(Object.fromEntries(counts)).toEqual({
+      Confirmation: 1,
+      Inquiry: 0,
+      Lost: 1,
+      Negotiation: 0,
+      Proposal: 1,
+    });
+  });
+
   test("Returns the oldest eight overdue invoices with job-card client names", () => {
     const invoices = Array.from({ length: 10 }, (_, index) => ({
       _id: `invoice_${index}`,
@@ -792,12 +807,14 @@ describe("GetPortalSummary response shape", () => {
         "myTeam",
         "overdueInvoices",
         "ownedWorkSla",
+        "partialTotals",
         "pipelineSnapshot",
         "progress",
         "queriesByType",
         "recentActivity",
         "ticketAttentionQueue",
         "ticketingStats",
+        "totalsFromNewest",
         "upcomingDepartures",
         "urgentActions",
       ].sort()

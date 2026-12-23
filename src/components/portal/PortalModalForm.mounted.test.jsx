@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { act } from "react";
-import { createRoot } from "react-dom/client";
 
 const noop = () => undefined;
 let Input;
@@ -9,6 +8,7 @@ let MultiSelect;
 let QueryFilePicker;
 let Select;
 let Textarea;
+let createRoot;
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   url: "https://citiusholidays.com/portal/queries",
@@ -27,6 +27,8 @@ beforeAll(async () => {
   globalThis.cancelAnimationFrame = (frame) => clearTimeout(frame);
   dom.window.requestAnimationFrame = globalThis.requestAnimationFrame;
   dom.window.cancelAnimationFrame = globalThis.cancelAnimationFrame;
+  // React checks what the page can do as it loads, so it comes after the DOM.
+  ({ createRoot } = await import("react-dom/client"));
   ({ Input, MultiSelect, QueryFilePicker, Select, Textarea } = await import("./PortalModalForm"));
 });
 
@@ -105,6 +107,165 @@ describe("Mounted portal modal form contracts", () => {
 
     await act(async () => root.unmount());
     container.remove();
+  });
+
+  test("Gives text, date, select, and long text one field style and keeps errors out of the name", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const shared = { error: "Check this.", onChange: noop, value: "" };
+    await act(async () =>
+      root.render(
+        <>
+          <Input {...shared} label="Client" />
+          <Input {...shared} label="Travel date" type="date" />
+          <Select {...shared} label="Source" options={[{ label: "Any", value: "" }]} />
+          <Textarea {...shared} help="Say what changed." label="Notes" maxWords={3} />
+        </>
+      )
+    );
+
+    const controls = [...container.querySelectorAll(".portal-field")];
+    expect(controls).toHaveLength(4);
+    for (const control of controls) {
+      const label = container.querySelector(`label[for="${control.id}"]`);
+      expect(label?.textContent).not.toContain("Check this.");
+    }
+    const dateLabel = [...container.querySelectorAll("label")].find((label) =>
+      label.textContent.includes("Travel date")
+    );
+    expect(dateLabel.querySelector("input")).toBeNull();
+    const describedBy = container.querySelector("textarea").getAttribute("aria-describedby");
+    const description = describedBy
+      .split(" ")
+      .map((id) => document.getElementById(id)?.textContent)
+      .join(" ");
+    expect(description).toBe("Say what changed. Check this. 0/3 words");
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  test("Gives fixed text the lines it needs, and keeps what can be typed on one", async () => {
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const name = "JC/KS/073/26-27 - Dakshin Cement Works East Zone Dealers";
+    await act(async () =>
+      root.render(
+        <>
+          <Input label="Job Card" readOnly value={name} />
+          <Input label="Hotel Name" onChange={noop} value={name} />
+          <Input label="Airfare per Person" readOnly type="number" value="100" />
+        </>
+      )
+    );
+    const [jobCard, hotel, airfare] = container.querySelectorAll(".portal-field");
+    expect([jobCard.tagName, jobCard.rows, jobCard.readOnly]).toEqual(["TEXTAREA", 1, true]);
+    expect(jobCard.value).toBe(name);
+    expect(container.querySelector(`label[for="${jobCard.id}"]`)?.textContent).toContain(
+      "Job Card"
+    );
+    expect([hotel.tagName, airfare.tagName]).toEqual(["INPUT", "INPUT"]);
+    await act(async () => root.unmount());
+  });
+
+  test("A long list opens short, with what is selected, and grows in the form instead of scrolling", async () => {
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const options = Array.from({ length: 30 }, (_, index) => `Q-${index} Client ${index}`);
+    let value = [options[20]];
+    const show = (list = options) =>
+      act(async () =>
+        root.render(
+          <MultiSelect
+            label="Queries"
+            onChange={(next) => {
+              value = next;
+            }}
+            options={list}
+            value={value}
+          />
+        )
+      );
+    const boxes = () => [...container.querySelectorAll('[role="checkbox"]')];
+    const names = () => boxes().map((box) => box.getAttribute("aria-label"));
+    const toggle = async (name) => {
+      await act(async () => boxes()[names().indexOf(name)].click());
+      await show();
+    };
+    const button = () => container.querySelector("button[aria-expanded]");
+    const find = async (text) => {
+      const field = container.querySelector('input[type="search"]');
+      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(
+        field,
+        text
+      );
+      await act(async () => field.dispatchEvent(new dom.window.Event("input", { bubbles: true })));
+    };
+
+    await show();
+    expect(container.textContent).toContain(`Selected: ${options[20]}`);
+    expect(names()).toEqual([...options.slice(0, 8), options[20]]);
+    expect(container.innerHTML).not.toContain("overflow-y");
+
+    // Clearing the tick keeps the row, and the focus on it, in place.
+    await toggle(options[20]);
+    expect(value).toEqual([]);
+    expect(names()).toContain(options[20]);
+
+    expect(button().textContent).toBe("Show all 30");
+    await act(async () => button().click());
+    expect(names()).toEqual(options);
+    await act(async () => button().click());
+    expect(boxes()).toHaveLength(9);
+
+    await find("client 27");
+    expect(names()).toEqual([options[27]]);
+    expect(container.querySelector('[role="status"]').textContent).toBe("1 match");
+    await toggle(options[27]);
+    expect(value).toEqual([options[27]]);
+    await find("");
+    expect(names()).toEqual([...options.slice(0, 8), options[20], options[27]]);
+    await find("zebra");
+    expect(container.textContent).toContain("Nothing here matches “zebra”.");
+    expect(container.textContent).toContain(`Selected: ${options[27]}`);
+
+    const enter = new dom.window.KeyboardEvent("keydown", {
+      bubbles: true,
+      cancelable: true,
+      key: "Enter",
+    });
+    await act(async () => container.querySelector('input[type="search"]').dispatchEvent(enter));
+    expect(enter.defaultPrevented).toBe(true);
+
+    await show(options.slice(0, 24));
+    expect(boxes()).toHaveLength(24);
+    expect(container.querySelector('input[type="search"]')).toBeNull();
+    await act(async () => root.unmount());
+  });
+
+  test("Says when a chosen record is not in the list instead of showing its database id", async () => {
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const options = [{ label: "Select job card…", value: "" }];
+    await act(async () =>
+      root.render(
+        <>
+          <Select
+            label="Job Card"
+            onChange={noop}
+            options={options}
+            value="tn7ezqz7z2xrhw1ddn9sxn5wvd8mh4q4"
+          />
+          <Select label="Category" onChange={noop} options={options} value="Old category" />
+        </>
+      )
+    );
+
+    const [jobCard, category] = container.querySelectorAll('[role="combobox"]');
+    expect(jobCard.textContent).toBe("Current record (not in this list)");
+    expect(category.textContent).toBe("Old category");
+    await act(async () => root.unmount());
   });
 
   test("Keeps DD/MM/YYYY editing plus the native calendar input", async () => {

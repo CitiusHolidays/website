@@ -22,6 +22,7 @@ export function PortalNavLinkPendingIndicator({
   return (
     <span
       className="ml-auto inline-flex items-center gap-1.5"
+      data-nav-pending
       data-testid="portal-nav-link-pending"
     >
       <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-brand-muted/45" />

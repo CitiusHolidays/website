@@ -1,8 +1,10 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internalQuery, type QueryCtx } from "../_generated/server";
+import { formatMoney } from "../lib/money";
 import type { RuntimeValue } from "../lib/runtimeValues";
 import { isRuntimeNumber } from "../lib/runtimeValues";
+import { getApprovalExpense } from "./expensePolicy";
 import { normalizeEmail } from "./lib/staffAccess";
 import { notificationRecipientCanAccess } from "./notificationEmailAudience";
 import { linkedQueriesForProposal } from "./proposalRelations";
@@ -55,11 +57,11 @@ function formatDateRange(startDate: RuntimeValue, endDate: RuntimeValue) {
   return start || end;
 }
 
-function formatAmount(value: RuntimeValue, currency = "INR") {
+function formatAmount(value: RuntimeValue, currency?: string) {
   if (!isRuntimeNumber(value)) {
     return "";
   }
-  return `${currency} ${value.toLocaleString("en-IN")}`;
+  return formatMoney(value, currency);
 }
 
 function formatPercent(value: RuntimeValue) {
@@ -467,7 +469,7 @@ async function expenseDetails(ctx: QueryCtx, entityId: string): Promise<DetailSe
   addRow(rows, "Tour manager", expense.tourManagerName);
   addRow(rows, "Expense date", formatDate(expense.expenseDate));
   addRow(rows, "Particulars", expense.particulars);
-  addRow(rows, "Amount", formatAmount(expense.amount, expense.currency ?? "INR"));
+  addRow(rows, "Amount", formatAmount(expense.amount, expense.currency));
   addRow(rows, "Paid by", expense.paidBy);
   addRow(rows, "Approval status", expense.approvalStatus);
   addRow(rows, "Reimbursement status", expense.reimbursementStatus);
@@ -485,12 +487,14 @@ async function approvalDetails(ctx: QueryCtx, entityId: string): Promise<DetailS
     return null;
   }
 
+  const expense = await getApprovalExpense(ctx, approval);
+
   const rows: DetailRow[] = [];
   addRow(rows, "Approval", approval.requestCode);
   addRow(rows, "Type", approval.type);
   addRow(rows, "Status", approval.status);
   addRow(rows, "Summary", approval.summary);
-  addRow(rows, "Amount", formatAmount(approval.amount));
+  addRow(rows, "Amount", formatAmount(approval.amount, expense?.currency));
   addRow(rows, "Requested by", approval.requestedByName);
   addRow(rows, "Decision by", approval.decidedByName);
   addRow(rows, "Decision note", approval.decisionNote);

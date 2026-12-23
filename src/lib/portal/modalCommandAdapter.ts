@@ -15,6 +15,7 @@ export const MODAL_COMMAND_IDS = [
   "assignQueryTicketing",
   "assignTicketingOwner",
   "expense",
+  "expenseReject",
   "hotel",
   "invoice",
   "jobCard",

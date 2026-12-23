@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useEffect, useReducer, useRef, useState } from "react";
+import { PortalDialogContents } from "@/components/portal/PortalDialogPresence";
 import { Button } from "@/components/ui/application-button";
 import { ControlledDialog, ControlledDialogTitle } from "@/components/ui/application-dialog";
 import { Input } from "@/components/ui/application-field";
@@ -25,10 +26,13 @@ import {
   type DocumentPreviewRequest,
   fileNameFromContentDisposition,
   isSensitivePortalFileUrl,
+  openPortalFileLink,
+  PREVIEW_HISTORY_PARAM,
   portalFileDownloadUrl,
   portalFilePreviewUrl,
   requestDocumentPreview,
 } from "@/lib/portal/documentPreview";
+import { mapMutationError } from "@/lib/portal/runMutation";
 import { PORTAL_Z } from "@/lib/portal/zIndex";
 import {
   isRuntimeBoolean,
@@ -78,7 +82,6 @@ interface LoadedDocument {
 }
 
 const PREPARING_POLL_MS = 1500;
-const PREVIEW_HISTORY_PARAM = "preview";
 
 interface PreviewPayloadJsonObject {
   [key: string]: PreviewPayloadJson;
@@ -137,15 +140,6 @@ function previewError(status: number, payload?: { error?: string; errorCode?: st
     return "This file appears corrupt, so it cannot be previewed. Download remains available.";
   }
   return payload?.error || "Preview is unavailable for this file. Download remains available.";
-}
-
-function clickCanOpenInViewer(event: MouseEvent, anchor: HTMLAnchorElement) {
-  return (
-    event.button === 0 &&
-    !(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) &&
-    !anchor.hasAttribute("download") &&
-    anchor.pathname.startsWith("/api/portal/files/")
-  );
 }
 
 function closeDocumentPreview(
@@ -329,11 +323,12 @@ async function fetchPreview(
   };
 }
 
-function useDocumentPreviewController() {
+function useDocumentPreviewController(firstRequest: DocumentPreviewRequest | null) {
   const [state, dispatch] = useReducer(documentPreviewReducer, CLOSED_PREVIEW_STATE);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const errorSummaryRef = useRef<HTMLDivElement>(null);
   const pollTimerRef = useRef<number | null>(null);
+  const firstRequestRef = useRef(firstRequest);
   const { loadState, request, retryNonce } = state;
 
   const close = () => closeDocumentPreview(pollTimerRef, dispatch);
@@ -385,23 +380,14 @@ function useDocumentPreviewController() {
         closePreview();
       }
     };
-    const interceptPortalFileLink = (event: MouseEvent) => {
-      const { target } = event;
-      const anchor = target instanceof Element ? target.closest("a") : null;
-      if (!(anchor instanceof window.HTMLAnchorElement && clickCanOpenInViewer(event, anchor))) {
-        return;
-      }
-      event.preventDefault();
-      requestDocumentPreview({
-        fileName: anchor.getAttribute("download") || anchor.textContent?.trim() || undefined,
-        sourceUrl: `${anchor.pathname}${anchor.search}`,
-      });
-    };
     window.addEventListener(DOCUMENT_PREVIEW_EVENT, handleRequest);
     window.addEventListener("popstate", handlePopState);
-    document.addEventListener("click", interceptPortalFileLink, true);
+    document.addEventListener("click", openPortalFileLink, true);
     const linkedSource = new URL(window.location.href).searchParams.get(PREVIEW_HISTORY_PARAM);
-    if (linkedSource) {
+    if (firstRequestRef.current) {
+      requestDocumentPreview(firstRequestRef.current);
+      firstRequestRef.current = null;
+    } else if (linkedSource) {
       try {
         requestDocumentPreview({ historyMode: "none", sourceUrl: linkedSource });
       } catch {
@@ -411,7 +397,7 @@ function useDocumentPreviewController() {
     return () => {
       window.removeEventListener(DOCUMENT_PREVIEW_EVENT, handleRequest);
       window.removeEventListener("popstate", handlePopState);
-      document.removeEventListener("click", interceptPortalFileLink, true);
+      document.removeEventListener("click", openPortalFileLink, true);
     };
   }, []);
 
@@ -450,7 +436,7 @@ function useDocumentPreviewController() {
           dispatch({
             patch: {
               loadState: "unavailable",
-              message: error instanceof Error ? error.message : previewError(500),
+              message: mapMutationError(error, previewError(500)),
             },
             type: "patch",
           });
@@ -838,7 +824,12 @@ function DocumentPreviewBody({
   );
 }
 
-export function DocumentPreviewHost() {
+/** `firstRequest` is the document asked for while this viewer was still loading. */
+export function DocumentPreviewHost({
+  firstRequest = null,
+}: {
+  firstRequest?: DocumentPreviewRequest | null;
+}) {
   const {
     close,
     closeButtonRef,
@@ -847,7 +838,7 @@ export function DocumentPreviewHost() {
     handleRendererError,
     handleWarning,
     state,
-  } = useDocumentPreviewController();
+  } = useDocumentPreviewController(firstRequest);
   const { activeSearchQuery, controller, loaded, request, searchResult, selectionDetail, warning } =
     state;
 
@@ -870,7 +861,7 @@ export function DocumentPreviewHost() {
 
   return (
     <ControlledDialog
-      backdropClassName="absolute inset-0 bg-slate-950/75"
+      backdropClassName="portal-dialog-scrim motion-reduce-spatial absolute inset-0 bg-slate-950/75"
       initialFocus={closeButtonRef}
       onOpenChange={(open) => {
         if (!open) {
@@ -878,44 +869,46 @@ export function DocumentPreviewHost() {
         }
       }}
       open={request !== null}
-      popupClassName="relative flex h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-[1800px] flex-col overflow-hidden rounded-2xl border border-slate-600 bg-slate-950 shadow-2xl max-sm:h-[100dvh] max-sm:w-full max-sm:rounded-none"
+      popupClassName="portal-shell portal-dialog motion-reduce-spatial relative flex h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-[1800px] flex-col overflow-hidden rounded-2xl border border-slate-600 bg-slate-950 shadow-2xl max-sm:h-[100dvh] max-sm:w-full max-sm:rounded-none"
       triggerless
       viewportClassName={`fixed inset-0 ${PORTAL_Z.nestedModal} grid place-items-center p-4 max-sm:p-0`}
     >
-      {request ? (
-        <>
-          <DocumentPreviewHeader
-            canSearch={canSearch}
-            close={close}
-            closeButtonRef={closeButtonRef}
-            dispatch={dispatch}
-            fileName={fileName}
-            navigation={navigation}
-            runSearch={runSearch}
-            sensitive={sensitive}
-            state={state}
-            stepSearch={stepSearch}
-          />
-          <DocumentPreviewStatus
-            controller={controller}
-            searchResult={searchResult}
-            searchResultLabel={searchResultLabel}
-            selectionDetail={selectionDetail}
-            stepSearch={stepSearch}
-            warning={warning}
-          />
-          <DocumentPreviewBody
-            activeSearchQuery={activeSearchQuery}
-            dispatch={dispatch}
-            errorSummaryRef={errorSummaryRef}
-            handleRendererError={handleRendererError}
-            handleWarning={handleWarning}
-            kind={kind}
-            objectUrl={objectUrl}
-            state={state}
-          />
-        </>
-      ) : null}
+      <PortalDialogContents open={request !== null}>
+        {request ? (
+          <>
+            <DocumentPreviewHeader
+              canSearch={canSearch}
+              close={close}
+              closeButtonRef={closeButtonRef}
+              dispatch={dispatch}
+              fileName={fileName}
+              navigation={navigation}
+              runSearch={runSearch}
+              sensitive={sensitive}
+              state={state}
+              stepSearch={stepSearch}
+            />
+            <DocumentPreviewStatus
+              controller={controller}
+              searchResult={searchResult}
+              searchResultLabel={searchResultLabel}
+              selectionDetail={selectionDetail}
+              stepSearch={stepSearch}
+              warning={warning}
+            />
+            <DocumentPreviewBody
+              activeSearchQuery={activeSearchQuery}
+              dispatch={dispatch}
+              errorSummaryRef={errorSummaryRef}
+              handleRendererError={handleRendererError}
+              handleWarning={handleWarning}
+              kind={kind}
+              objectUrl={objectUrl}
+              state={state}
+            />
+          </>
+        ) : null}
+      </PortalDialogContents>
     </ControlledDialog>
   );
 }

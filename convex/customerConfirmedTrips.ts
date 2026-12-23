@@ -7,6 +7,7 @@ import { mutation, query } from "./_generated/server";
 import { canSeeQueryRecord, PERMISSIONS, requireStaff } from "./crm/lib";
 import { canonicalAuthUserId } from "./lib/authIdentity";
 import { upsertConfirmedJourneyEntitlement } from "./lib/customerIdentityAccess";
+import { latestPublishedPlan } from "./lib/publishedPlan";
 
 const CONFIRMED_TRIP_PAGE_SIZE = 20;
 
@@ -48,19 +49,6 @@ const confirmedTripPacketValidator = v.object({
   travelStartDate: v.string(),
 });
 
-async function latestFrozenItinerary(ctx: QueryCtx, jobCardId: Id<"jobCards">) {
-  const rows = await ctx.db
-    .query("itineraries")
-    .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
-    .collect();
-  return (
-    rows
-      .filter((row) => row.frozen)
-      .sort((left, right) => right.version - left.version || right.updatedAt - left.updatedAt)[0] ??
-    null
-  );
-}
-
 async function packetForQuery(
   ctx: QueryCtx,
   queryRow: Doc<"queries">,
@@ -83,7 +71,7 @@ async function packetForQuery(
   if (!offer) {
     return null;
   }
-  const itinerary = jobCard ? await latestFrozenItinerary(ctx, jobCard._id) : null;
+  const itinerary = jobCard ? await latestPublishedPlan(ctx, jobCard._id) : null;
   const organizerFacts =
     entitlement.role === "organizer"
       ? {

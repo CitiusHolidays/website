@@ -6,6 +6,8 @@ import { useMutation } from "convex/react";
 import { Check, Loader2, Search } from "lucide-react";
 import { type ChangeEvent, useId, useState } from "react";
 import { usePortalToast } from "@/components/portal/PortalToast";
+import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
+import { SteadyLabel } from "@/components/portal/SteadyLabel";
 import { ControlledDialogClose, ControlledDialogTitle } from "@/components/ui/application-dialog";
 import { formatConvexError } from "../portalWorkspaceListHelpers";
 import { DialogBody, DialogFooter, FIELD_HINT, OfficeDialog } from "./OfficeCheckInParts";
@@ -46,7 +48,7 @@ function ResultMark({ result }: { result: SaveResult | undefined }) {
   }
   if (result.kind === "saving") {
     return (
-      <span className="flex items-center gap-1 text-brand-muted text-xs">
+      <span className="flex items-center gap-1 text-[length:var(--portal-meta-size)] text-brand-muted">
         <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
         Saving…
       </span>
@@ -54,13 +56,17 @@ function ResultMark({ result }: { result: SaveResult | undefined }) {
   }
   if (result.kind === "done") {
     return (
-      <span className="flex items-center gap-1 text-emerald-700 text-xs">
+      <span className="flex items-center gap-1 text-[length:var(--portal-meta-size)] text-portal-success">
         <Check aria-hidden="true" className="size-3.5" />
         Saved
       </span>
     );
   }
-  return <span className="block text-red-700 text-xs">Not saved: {result.error}</span>;
+  return (
+    <span className="block text-[length:var(--portal-meta-size)] text-portal-danger">
+      Not saved: {result.error}
+    </span>
+  );
 }
 
 function StaffRow({
@@ -89,7 +95,7 @@ function StaffRow({
   return (
     <li>
       <label
-        className="flex min-h-12 cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-brand-light/70"
+        className="flex min-h-12 cursor-pointer items-center gap-3 px-1 py-1.5 hover:bg-brand-light"
         htmlFor={id}
       >
         <input
@@ -103,7 +109,10 @@ function StaffRow({
         <span className="min-w-0 flex-1">
           <span className="block break-words text-brand-dark text-sm">{member.name}</span>
           {subline ? (
-            <span className="block text-brand-muted text-xs" id={`${id}-office`}>
+            <span
+              className="block text-[length:var(--portal-meta-size)] text-brand-muted"
+              id={`${id}-office`}
+            >
               {subline}
             </span>
           ) : null}
@@ -142,6 +151,7 @@ function StaffChecklist({
   const pending = staffChanges(staff, office.id, ticked).filter(
     (change) => results.get(change.member.id)?.kind !== "done"
   );
+  useReportUnsavedChanges(pending.length > 0);
   const adding = pending.filter((change) => change.officeId !== null).length;
   const removing = pending.length - adding;
   const failed = [...results.values()].filter((result) => result.kind === "failed").length;
@@ -215,7 +225,7 @@ function StaffChecklist({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <DialogBody>
-        <ControlledDialogTitle className="font-heading font-semibold text-citius-blue text-lg">
+        <ControlledDialogTitle className="text-pretty font-heading font-semibold text-[length:var(--portal-page-title-size)] text-brand-dark leading-tight">
           Staff at {office.name}
         </ControlledDialogTitle>
         <p className="mt-1 text-brand-muted text-sm">
@@ -244,11 +254,12 @@ function StaffChecklist({
           {ticked.size} ticked · {staff.length} active staff
         </p>
         {visible.length === 0 ? (
-          <p className="mt-3 rounded-xl border border-brand-border border-dashed px-3 py-3 text-brand-muted text-sm">
-            No one matches “{query.trim()}”.
-          </p>
+          <p className="mt-3 text-brand-muted text-sm">No one matches “{query.trim()}”.</p>
         ) : (
-          <ul aria-label="Active staff" className="mt-2 grid gap-0.5">
+          <ul
+            aria-label="Active staff"
+            className="mt-2 divide-y divide-brand-border border-brand-border border-y"
+          >
             {visible.map((member) => (
               <StaffRow
                 checked={ticked.has(member.id)}
@@ -263,7 +274,7 @@ function StaffChecklist({
           </ul>
         )}
       </DialogBody>
-      <div className="border-brand-border/70 border-t px-5 pt-3 sm:px-6" role="status">
+      <div className="border-brand-border border-t px-4 pt-3 sm:px-6" role="status">
         <p className="text-brand-dark text-sm tabular-nums">{summary}</p>
         {removing > 0 ? (
           <p className={`${FIELD_HINT} mt-0.5`}>
@@ -282,7 +293,7 @@ function StaffChecklist({
           onClick={save}
           type="button"
         >
-          {saving ? "Saving…" : "Save changes"}
+          <SteadyLabel label="Save changes" saving={saving} />
         </button>
       </DialogFooter>
     </div>

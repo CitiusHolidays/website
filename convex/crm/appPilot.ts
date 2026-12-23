@@ -12,6 +12,7 @@ import {
 } from "./lib";
 import { createActivity } from "./lib/activity";
 import { patchWithE2eOwnership } from "./lib/e2eOwnership";
+import { resolveTravellerGroupScope, type TravellerGroupScope } from "./tourManagerGroupScope";
 
 /**
  * Per-trip app pilot (owner decision, 7 Nov 2026). Citius pilots the apps trip by trip: nothing
@@ -103,12 +104,17 @@ async function loadVisibleJobCard(
   const jobCardId = ctx.db.normalizeId("jobCards", rawJobCardId);
   const job = jobCardId ? await ctx.db.get("jobCards", jobCardId) : null;
   const linkedQuery = job?.queryId ? await ctx.db.get("queries", job.queryId) : null;
-  return job && canSeeJobCardRecord(access, job, linkedQuery) ? job : null;
+  const scope = job ? await resolveTravellerGroupScope(ctx, access, job, linkedQuery) : null;
+  return job && scope ? { canManage: canSwitch(access, job, scope), job } : null;
 }
 
-function pilotState(access: PortalAccess, job: Doc<"jobCards">) {
+/** The switch opens or closes the app for every group, so it takes the whole Job Card. */
+const canSwitch = (access: PortalAccess, job: Doc<"jobCards">, scope: TravellerGroupScope) =>
+  scope.kind === "jobCard" && canManageAppPilot(access, job);
+
+function pilotState(canManage: boolean, job: Doc<"jobCards">) {
   return {
-    canManage: canManageAppPilot(access, job),
+    canManage,
     changedAt: job.appPilot?.changedAt ?? null,
     changedByName: job.appPilot?.changedByName ?? null,
     enabled: isAppPilotOn(job),
@@ -118,8 +124,8 @@ function pilotState(access: PortalAccess, job: Doc<"jobCards">) {
 /** The pilot state for a Job Card the caller can see in the Staff Workspace, else null. */
 export async function handleGetAppPilot(ctx: QueryCtx, args: { jobCardId: string }) {
   const access = await requireStaff(ctx, PERMISSIONS.VIEW_JOB_CARDS);
-  const job = await loadVisibleJobCard(ctx, access, args.jobCardId);
-  return job ? pilotState(access, job) : null;
+  const visible = await loadVisibleJobCard(ctx, access, args.jobCardId);
+  return visible && pilotState(visible.canManage, visible.job);
 }
 
 /** Starts or stops the pilot. Repeating the current state changes and logs nothing. */
@@ -128,12 +134,13 @@ export async function handleSetAppPilot(
   args: { enabled: boolean; jobCardId: string }
 ) {
   const access = await requireStaff(ctx, PERMISSIONS.VIEW_JOB_CARDS);
-  const job = await loadVisibleJobCard(ctx, access, args.jobCardId);
-  if (!(job && canManageAppPilot(access, job))) {
+  const visible = await loadVisibleJobCard(ctx, access, args.jobCardId);
+  if (!visible?.canManage) {
     throw new ConvexError("FORBIDDEN");
   }
+  const { job } = visible;
   if (isAppPilotOn(job) === args.enabled) {
-    return pilotState(access, job);
+    return pilotState(true, job);
   }
   const now = Date.now();
   const appPilot = {
@@ -153,5 +160,5 @@ export async function handleSetAppPilot(
         : `${job.jobCode}: tour manager app pilot stopped`,
     }),
   ]);
-  return pilotState(access, { ...job, appPilot });
+  return pilotState(true, { ...job, appPilot });
 }

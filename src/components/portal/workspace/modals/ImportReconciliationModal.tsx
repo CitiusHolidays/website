@@ -1,12 +1,21 @@
 "use client";
 
+import { X } from "lucide-react";
 import { useState } from "react";
+import { PortalDialogContents } from "@/components/portal/PortalDialogPresence";
 import { Button } from "@/components/ui/application-button";
 import { ControlledDialog, ControlledDialogTitle } from "@/components/ui/application-dialog";
 import { downloadPassengerImportReportCsv } from "@/lib/portal/importReconciliation";
 import { PORTAL_Z } from "@/lib/portal/zIndex";
 
 const PAGE_SIZE = 50;
+
+function dispositionClass(disposition: PassengerImportReportDisposition) {
+  if (disposition === "failed") {
+    return "font-medium text-portal-danger";
+  }
+  return disposition === "warning" ? "font-medium text-portal-attention" : "";
+}
 
 export type PassengerImportReportDisposition = "created" | "failed" | "updated" | "warning";
 
@@ -61,95 +70,105 @@ export function ImportReconciliationModal({
 
   return (
     <ControlledDialog
-      backdropClassName="absolute inset-0 bg-slate-950/50"
+      backdropClassName="portal-dialog-scrim motion-reduce-spatial absolute inset-0 bg-[var(--portal-scrim)]"
       backdropRender={<Button aria-label="Close reconciliation report" type="button" />}
       escapeDisabled
       onOpenChange={handleOpenChange}
       open={open}
-      popupClassName="relative z-10 flex max-h-[min(90vh,48rem)] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-brand-border bg-white shadow-xl"
+      popupClassName="portal-shell portal-dialog motion-reduce-spatial relative z-10 flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden overscroll-contain rounded-xl border border-brand-border bg-white shadow-portal max-sm:fixed max-sm:inset-0 max-sm:h-[100dvh] max-sm:max-h-[100dvh] max-sm:max-w-none max-sm:rounded-none max-sm:border-0"
       popupRender={<div />}
       triggerless
-      viewportClassName={`fixed inset-0 ${PORTAL_Z.confirm} flex items-center justify-center p-4`}
+      viewportClassName={`fixed inset-0 ${PORTAL_Z.confirm} grid place-items-center p-4 sm:p-6`}
     >
-      {open ? (
-        <>
-          <header className="border-brand-border/70 border-b px-5 py-4">
-            <ControlledDialogTitle className="font-heading font-semibold text-brand-dark text-lg">
-              Import reconciliation
-            </ControlledDialogTitle>
-            <p className="mt-1 text-brand-muted text-sm tabular-nums">
-              {jobCode ? `${jobCode} · ` : ""}
-              Created {summary?.created ?? 0}, updated {summary?.updated ?? 0}, failed{" "}
-              {summary?.failed ?? 0} of {summary?.total ?? rows.length}.
-            </p>
-            {roomSummaryText ? (
-              <p className="mt-2 text-brand-muted text-xs">Room summary: {roomSummaryText}</p>
-            ) : null}
-          </header>
+      <PortalDialogContents open={open}>
+        {open ? (
+          <>
+            <header className="flex shrink-0 items-start justify-between gap-4 border-brand-border border-b py-4 pr-3 pl-6 max-sm:pr-2 max-sm:pl-4">
+              <div className="min-w-0 pt-1 text-[length:var(--portal-meta-size)] text-brand-muted tabular-nums">
+                <ControlledDialogTitle className="font-heading font-semibold text-[length:var(--portal-page-title-size)] text-brand-dark leading-tight tracking-tight">
+                  Import reconciliation
+                </ControlledDialogTitle>
+                <p className="mt-1">
+                  {jobCode ? `${jobCode} · ` : ""}
+                  Created {summary?.created ?? 0}, updated {summary?.updated ?? 0}, failed{" "}
+                  {summary?.failed ?? 0} of {summary?.total ?? rows.length}.
+                </p>
+                {roomSummaryText ? <p className="mt-1">Room summary: {roomSummaryText}</p> : null}
+              </div>
+              <Button
+                aria-label="Close dialog"
+                className="portal-record-icon-btn"
+                onClick={onClose}
+                type="button"
+              >
+                <X aria-hidden="true" size={18} />
+              </Button>
+            </header>
 
-          <div className="min-h-0 flex-1 overflow-auto px-5 py-3">
-            <table className="w-full text-left text-sm">
-              <thead className="sticky top-0 bg-white text-brand-muted text-xs uppercase">
-                <tr>
-                  <th className="py-2 pr-3">Row</th>
-                  <th className="py-2 pr-3">Traveller</th>
-                  <th className="py-2 pr-3">Disposition</th>
-                  <th className="py-2">Message</th>
-                </tr>
-              </thead>
-              <tbody>
-                {pageRows.map((row) => (
-                  <tr
-                    className="border-brand-border/50 border-t"
-                    key={`${row.rowNumber}-${row.travellerName}-${row.disposition}`}
-                  >
-                    <td className="py-2 pr-3 tabular-nums">{row.rowNumber}</td>
-                    <td className="py-2 pr-3">{row.travellerName || "—"}</td>
-                    <td className="py-2 pr-3 capitalize">{row.disposition}</td>
-                    <td className="py-2 text-brand-muted">{row.message || "—"}</td>
+            <div className="min-h-0 flex-1 overflow-auto overscroll-contain px-6 max-sm:px-4">
+              <table className="w-full text-left text-sm">
+                <thead className="sticky top-0 bg-white text-[length:var(--portal-meta-size)] text-brand-muted">
+                  <tr className="h-10">
+                    <th className="pr-3 font-medium">Row</th>
+                    <th className="pr-3 font-medium">Traveller</th>
+                    <th className="pr-3 font-medium">Disposition</th>
+                    <th className="font-medium">Message</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="text-brand-dark">
+                  {pageRows.map((row) => (
+                    <tr
+                      className="border-brand-border border-t align-top"
+                      key={`${row.rowNumber}-${row.travellerName}-${row.disposition}`}
+                    >
+                      <td className="py-2.5 pr-3 tabular-nums">{row.rowNumber}</td>
+                      <td className="py-2.5 pr-3">{row.travellerName || "—"}</td>
+                      <td className={`py-2.5 pr-3 capitalize ${dispositionClass(row.disposition)}`}>
+                        {row.disposition}
+                      </td>
+                      <td className="py-2.5 text-brand-muted">{row.message || "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
 
-          <footer className="flex flex-wrap items-center justify-between gap-3 border-brand-border/70 border-t px-5 py-4">
-            <div className="flex items-center gap-2 text-brand-muted text-xs tabular-nums">
-              <Button
-                className="rounded border border-brand-border px-2 py-1 disabled:opacity-40"
-                disabled={page <= 0}
-                onClick={previousPage}
-                type="button"
-              >
-                Previous
-              </Button>
-              <span>
-                Page {page + 1} of {pageCount}
-              </span>
-              <Button
-                className="rounded border border-brand-border px-2 py-1 disabled:opacity-40"
-                disabled={page + 1 >= pageCount}
-                onClick={nextPage}
-                type="button"
-              >
-                Next
-              </Button>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                className="portal-small-btn border-brand-border bg-brand-light text-brand-dark hover:bg-brand-light/70"
-                onClick={downloadReport}
-                type="button"
-              >
-                Download CSV
-              </Button>
-              <Button className="portal-primary-btn" onClick={onClose} type="button">
-                Done
-              </Button>
-            </div>
-          </footer>
-        </>
-      ) : null}
+            <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-brand-border border-t px-6 py-3 max-sm:px-4 max-sm:pb-[max(0.75rem,var(--safe-area-inset-bottom))]">
+              {pageCount > 1 ? (
+                <div className="flex items-center gap-2 text-[length:var(--portal-meta-size)] text-brand-muted tabular-nums max-sm:w-full max-sm:justify-between">
+                  <Button
+                    className="portal-small-btn disabled:opacity-50"
+                    disabled={page <= 0}
+                    onClick={previousPage}
+                    type="button"
+                  >
+                    Previous
+                  </Button>
+                  <span>
+                    Page {page + 1} of {pageCount}
+                  </span>
+                  <Button
+                    className="portal-small-btn disabled:opacity-50"
+                    disabled={page + 1 >= pageCount}
+                    onClick={nextPage}
+                    type="button"
+                  >
+                    Next
+                  </Button>
+                </div>
+              ) : null}
+              <div className="ml-auto flex gap-2 max-sm:grid max-sm:w-full max-sm:grid-cols-2">
+                <Button className="portal-outline-btn" onClick={downloadReport} type="button">
+                  Download CSV
+                </Button>
+                <Button className="portal-primary-btn" onClick={onClose} type="button">
+                  Done
+                </Button>
+              </div>
+            </footer>
+          </>
+        ) : null}
+      </PortalDialogContents>
     </ControlledDialog>
   );
 }

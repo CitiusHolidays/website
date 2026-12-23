@@ -38,6 +38,29 @@ export function applyCrmCreatedAtIndexRange(
   return filters.createdAtTo === undefined ? range : range.lte("createdAt", filters.createdAtTo);
 }
 
+type DateUpperBoundBuilder<Field extends string> = IndexRange & {
+  lt: (fieldName: Field, value: string) => IndexRange;
+};
+
+type DateIndexRangeBuilder<Field extends string> = DateUpperBoundBuilder<Field> & {
+  gte: (fieldName: Field, value: string) => DateUpperBoundBuilder<Field>;
+};
+
+/** Half-open range over a stored YYYY-MM-DD string: `from` is included, `before` is not. */
+export interface CrmDateRange {
+  before?: string;
+  from: string;
+}
+
+export function applyCrmDateIndexRange<Field extends string>(
+  range: DateIndexRangeBuilder<Field>,
+  field: Field,
+  { before, from }: CrmDateRange
+): IndexRange {
+  const lowerBound = range.gte(field, from);
+  return before === undefined ? lowerBound : lowerBound.lt(field, before);
+}
+
 /**
  * Applies filters to the indexed source query before Convex advances the
  * pagination cursor. This keeps an active filter from being evaluated only

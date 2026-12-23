@@ -339,8 +339,11 @@ describe("per-trip app pilot", () => {
 
     await t.run((ctx) => ctx.db.patch("jobCards", jobCardId, { destination: "Bali, Indonesia" }));
     const bali = {
+      focus: { x: 0.6, y: 0.47 },
+      height: 1536,
       path: "/images/event-photo-booth/bali.webp",
       placeholder: "UjHoE?t6V@oKL4NHn~fP?dRlaxj@x^ayaya#",
+      width: 1024,
     };
     expect(await covers()).toEqual([bali, bali, bali]);
   });

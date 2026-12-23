@@ -23,7 +23,7 @@ kit keeps the experience recognisable while protecting the parent/sub-brand boun
 | Lime/green | `--color-public-lime` / `--color-public-green` | Success or completion states only; never as a large text block |
 
 Use the public OKLCH tokens rather than new one-off hex values. The contrast pairs and migration
-scope are tested in `src/app/publicVisualIdentity.contract.test.ts`.
+scope are in [the public visual identity](PUBLIC_VISUAL_IDENTITY.md).
 
 Social Editions may use `--color-sacred-temple` and `--color-sacred-monsoon`; both are compositions
 of the reviewed public OKLCH tokens in `globals.css`, not independent brand colors. Exported Story

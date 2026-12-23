@@ -1,7 +1,9 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { drawBothRowLayouts } from "@/components/portal/rowLayoutTestDom";
+import { until } from "./portalTestWaits";
 
 let QueryRowActions;
 let PortalActionMenu;
@@ -10,6 +12,14 @@ function renderIneligibleTrigger(props) {
   return (
     <button {...props} type="button">
       Ineligible trigger
+    </button>
+  );
+}
+
+function renderAccountTrigger(props) {
+  return (
+    <button {...props} type="button">
+      Your account
     </button>
   );
 }
@@ -38,23 +48,25 @@ beforeAll(async () => {
 
 afterAll(() => dom.window.close());
 
+const menuIsIn = () => document.querySelector('[role="menuitem"]');
+
 async function press(button) {
-  await act(async () => {
+  await act(() => {
     button?.focus();
     button?.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "ArrowDown" }));
-    await new Promise((resolve) => setTimeout(resolve, 20));
   });
+  await until(menuIsIn);
 }
 
 async function primaryPointer(button) {
-  await act(async () => {
+  await act(() => {
     button?.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0 }));
     button?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
     button?.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, button: 0 }));
     button?.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0 }));
     button?.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
-    await new Promise((resolve) => setTimeout(resolve, 20));
   });
+  await until(menuIsIn);
 }
 
 describe("QueryRowActions", () => {
@@ -94,19 +106,11 @@ describe("QueryRowActions", () => {
     expect(document.querySelector('[role="menu"]')).not.toBeNull();
     expect(container.querySelector("dialog")).toBeNull();
     const visiblePopup = document.querySelector('[data-slot="portal-action-menu-popup"]');
-    expect(visiblePopup?.className).toContain("opacity-100");
-    expect(visiblePopup?.className).not.toContain("data-[starting-style]:opacity-0");
-    expect(visiblePopup?.className).not.toContain("data-[ending-style]:opacity-0");
-    expect(visiblePopup?.className).not.toContain("data-[starting-style]:scale-");
-    expect(visiblePopup?.className).not.toContain("data-[ending-style]:scale-");
-    expect(visiblePopup?.className).toContain("duration-150");
-    expect(visiblePopup?.className).toContain("motion-reduce:!transition-none");
-    visiblePopup?.setAttribute("data-starting-style", "");
-    expect(visiblePopup?.style.display).not.toBe("none");
-    expect(visiblePopup?.style.opacity).toBe("1");
-    expect(visiblePopup?.style.transform).toBe("translateY(0) scale(1)");
-    expect(visiblePopup?.style.transition).not.toBe("none");
-    expect(visiblePopup?.style.transition).toContain("150ms");
+    expect(visiblePopup?.classList.contains("portal-pop")).toBe(true);
+    expect(visiblePopup?.classList.contains("motion-reduce-spatial")).toBe(true);
+    expect(visiblePopup?.style.opacity).toBe("");
+    expect(visiblePopup?.style.transform).toBe("");
+    expect(visiblePopup?.style.transition).toBe("");
     for (const selector of [
       '[data-slot="portal-action-menu-backdrop"]',
       '[data-slot="portal-action-menu-positioner"]',
@@ -134,8 +138,16 @@ describe("QueryRowActions", () => {
     await press(moreButton);
     await act(async () => {
       document.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" }));
-      await new Promise((resolve) => setTimeout(resolve, 180));
+      await Promise.resolve();
     });
+    const menuIsOut = () => {
+      const popup = document.querySelector('[data-slot="portal-action-menu-popup"]');
+      return (
+        moreButton?.getAttribute("aria-expanded") === "false" &&
+        (!popup || popup.style.display === "none")
+      );
+    };
+    await until(menuIsOut);
     expect(moreButton?.getAttribute("aria-expanded")).toBe("false");
     const retainedBackdrop = document.querySelector('[data-slot="portal-action-menu-backdrop"]');
     const retainedPositioner = document.querySelector(
@@ -152,18 +164,13 @@ describe("QueryRowActions", () => {
     if (retainedPopup) {
       expect(retainedPopup.getAttribute("data-closed")).not.toBeNull();
       expect(retainedPopup.style.display).toBe("none");
-      expect(retainedPopup.style.opacity).toBe("0");
-      expect(retainedPopup.style.pointerEvents).toBe("none");
-      expect(retainedPopup.style.transition).toContain("120ms");
       expect(retainedPopup.className).toContain("data-[closed]:pointer-events-none");
     }
 
     await press(moreButton);
     const editItem = document.querySelector('[role="menuitem"][aria-label="Edit query"]');
-    await act(async () => {
-      editItem?.click();
-      await new Promise((resolve) => setTimeout(resolve, 200));
-    });
+    await act(async () => editItem?.click());
+    await until(() => menuIsOut() && document.activeElement === moreButton);
     expect(overflowClicked).toBe(true);
     expect(moreButton?.getAttribute("aria-expanded")).toBe("false");
     expect(document.activeElement).toBe(moreButton);
@@ -201,6 +208,7 @@ describe("QueryRowActions", () => {
       )
     );
 
+    await drawBothRowLayouts();
     const moreButtons = container.querySelectorAll('button[aria-label="More actions for Q-2002"]');
     expect(moreButtons.length).toBe(2);
     const mobileActions = container.querySelector('[data-slot="mobile-query-actions"]');
@@ -229,6 +237,29 @@ describe("QueryRowActions", () => {
     container.remove();
   });
 
+  test("Delete comes last in the menu, apart from the other actions", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const actions = [
+      <button className="portal-danger-btn" key="delete" type="button">
+        Delete
+      </button>,
+      <button className="portal-small-btn" key="edit" type="button">
+        Edit
+      </button>,
+    ];
+    await act(async () =>
+      root.render(<QueryRowActions label="Q-4004" overflowActions={actions} />)
+    );
+    await press(container.querySelector('button[aria-label="More actions for Q-4004"]'));
+    const items = [...document.querySelectorAll('[role="menuitem"]')];
+    expect(items.map((item) => item.textContent)).toEqual(["Edit", "Delete"]);
+    expect(items.map((item) => item.hasAttribute("data-apart"))).toEqual([false, true]);
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
   test("Opens the controlled desktop and mobile menus from a full primary-pointer sequence", async () => {
     const container = document.createElement("div");
     document.body.append(container);
@@ -252,6 +283,7 @@ describe("QueryRowActions", () => {
       )
     );
 
+    await drawBothRowLayouts();
     const moreButtons = container.querySelectorAll('button[aria-label="More actions for Q-3003"]');
     expect(moreButtons.length).toBe(2);
     await Array.from(moreButtons).reduce(async (previous, moreButton) => {
@@ -268,6 +300,40 @@ describe("QueryRowActions", () => {
 
     await act(async () => root.unmount());
     container.remove();
+  });
+
+  test("Knows a button and a link inside a component, so the menu gives each its own keys", async () => {
+    const DeleteAction = (props) => (
+      <button {...props} type="button">
+        Delete
+      </button>
+    );
+    const OpenAction = (props) => <a {...props}>Open</a>;
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const complaints = spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await act(async () =>
+        root.render(
+          <QueryRowActions
+            label="P-1001"
+            overflowActions={[
+              <OpenAction href="/portal/proposals" key="open" />,
+              <DeleteAction className="portal-danger-btn" key="delete" />,
+            ]}
+          />
+        )
+      );
+      await press(container.querySelector('button[aria-label="More actions for P-1001"]'));
+      await until(() => document.querySelectorAll('[role="menuitem"]').length === 2);
+      expect(document.querySelectorAll('[role="menuitem"]')).toHaveLength(2);
+      expect(complaints.mock.calls.map(([message]) => String(message).split("\n")[0])).toEqual([]);
+    } finally {
+      complaints.mockRestore();
+      await act(async () => root.unmount());
+      container.remove();
+    }
   });
 
   test("Skips outside-focus compatibility when the trigger is no longer eligible", async () => {
@@ -300,10 +366,45 @@ describe("QueryRowActions", () => {
     await act(async () => {
       backdrop?.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0 }));
       backdrop?.click();
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await Promise.resolve();
     });
+    await until(() => trigger?.getAttribute("aria-expanded") === "false");
     expect(trigger?.getAttribute("aria-expanded")).toBe("false");
     expect(document.activeElement).not.toBe(trigger);
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  test("The Customer Account menu keeps its own movement, inline", async () => {
+    const easing = "cubic-bezier(0.16, 1, 0.3, 1)";
+    function AccountMenu() {
+      const [open, setOpen] = useState(false);
+      return (
+        <PortalActionMenu
+          aria-label="Account menu"
+          motionEasing={easing}
+          onOpenChange={setOpen}
+          open={open}
+          trigger={renderAccountTrigger}
+        >
+          <button type="button">Settings</button>
+        </PortalActionMenu>
+      );
+    }
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () => root.render(<AccountMenu />));
+    await press(container.querySelector("button"));
+    const popup = document.querySelector('[data-slot="portal-action-menu-popup"]');
+    expect(popup?.classList.contains("portal-pop")).toBe(false);
+    expect(popup?.className).toContain("motion-reduce:!transition-none");
+    expect(popup?.className).toContain("duration-150");
+    popup?.setAttribute("data-starting-style", "");
+    expect(popup?.style.opacity).toBe("1");
+    expect(popup?.style.transform).toBe("translateY(0) scale(1)");
+    expect(popup?.style.transition).toBe(`opacity 150ms ${easing}, transform 150ms ${easing}`);
 
     await act(async () => root.unmount());
     container.remove();

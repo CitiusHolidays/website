@@ -22,20 +22,32 @@ function optionalStaffId(value: Id<"staffUsers"> | undefined): Id<"staffUsers"> 
   return value ?? "";
 }
 
+const reviewsForFinance = ({ permissions }: PortalAccess) =>
+  permissions.includes(PERMISSIONS.APPROVE_EXPENSES) ||
+  permissions.includes(PERMISSIONS.MANAGE_FINANCE);
+
+/**
+ * Why an expense was rejected is written to the person who claimed it. Whoever may approve or review
+ * it reads it too; anyone else who sees the expense sees only that it was rejected.
+ */
+function readableRejectionReason(access: PortalAccess, expense: Doc<"expenseEntries">) {
+  const mayRead =
+    isExpenseCreator(access, expense) ||
+    canApproveExpenseAsManager(access, expense) ||
+    reviewsForFinance(access);
+  return mayRead ? valueOr(expense.rejectionReason, "") : "";
+}
+
 function expensePermissions(
   access: PortalAccess,
   expense: Doc<"expenseEntries">,
   hasApprovalHistory: boolean
 ) {
-  const permissionSet = new Set(access.permissions);
-  const canApproveFinancePermission =
-    permissionSet.has(PERMISSIONS.APPROVE_EXPENSES) ||
-    permissionSet.has(PERMISSIONS.MANAGE_FINANCE);
   return {
     canApproveFinance:
       valueOr(expense.managerReviewStatus, "Pending") === "Approved" &&
       valueOr(expense.financeReviewStatus, "Pending") === "Pending" &&
-      canApproveFinancePermission,
+      reviewsForFinance(access),
     canApproveManager:
       Boolean(expense.submittedForApprovalAt) &&
       valueOr(expense.managerReviewStatus, "Pending") === "Pending" &&
@@ -58,32 +70,110 @@ function presentProofAttachment(proofAttachment: Doc<"attachments"> | null) {
   };
 }
 
-export async function presentExpenseListRow(
+/**
+ * The row scope of the expenses read: the Job Card of an expense this person may see (null for an
+ * office expense), or null when the read leaves the expense out.
+ */
+export async function expenseListScope(
   ctx: QueryCtx,
   access: PortalAccess,
   expense: Doc<"expenseEntries">
-) {
-  const canManageAll = canManageAllExpenses(access);
+): Promise<{ job: Doc<"jobCards"> | null } | null> {
   if (isExternalTourManagerAccess(access) && !isExpenseCreator(access, expense)) {
     return null;
   }
-  const [job, proofAttachment, hasApprovalHistory] = await Promise.all([
-    expense.jobCardId ? getVisibleJob(ctx, access, expense.jobCardId) : null,
-    expense.proofAttachmentId ? ctx.db.get("attachments", expense.proofAttachmentId) : null,
-    hasExpenseApprovalHistory(ctx, expense._id),
-  ]);
-  if (expense.jobCardId && !job) {
-    return null;
+  if (expense.jobCardId) {
+    const job = await getVisibleJob(ctx, access, expense.jobCardId);
+    return job ? { job } : null;
   }
   if (
-    !(expense.jobCardId || canManageAll) &&
+    !canManageAllExpenses(access) &&
     expense.createdBy !== access.authUserId &&
     String(expense.managerApproverStaffId ?? "") !== String(access.staffId ?? "")
   ) {
     return null;
   }
+  return { job: null };
+}
+
+/** An expense without a Job Card is an office expense. */
+const expenseJobCode = (job: Doc<"jobCards"> | null) => valueOr(job?.jobCode, "Office");
+
+function presentExpenseFacts(
+  expense: Doc<"expenseEntries">,
+  job: Doc<"jobCards"> | null,
+  proofAttachment: Doc<"attachments"> | null
+) {
+  return {
+    jobCode: expenseJobCode(job),
+    particulars: valueOr(expense.particulars, ""),
+    proofAttachment: presentProofAttachment(proofAttachment),
+  };
+}
+
+/**
+ * Approvals are open to staff who may not read expenses, so an approval answers for its expense only
+ * where the expenses read would list that expense to the same person.
+ */
+function approvalExpenseScope(ctx: QueryCtx, access: PortalAccess, expense: Doc<"expenseEntries">) {
+  return access.permissions.includes(PERMISSIONS.VIEW_EXPENSES)
+    ? expenseListScope(ctx, access, expense)
+    : null;
+}
+
+/**
+ * The Job Card of an approval, for the home: the number the Approvals page shows to the same person,
+ * and the id only for who may open Job Cards. Undefined where that page says "No access".
+ */
+export async function presentApprovalJobCard(
+  ctx: QueryCtx,
+  access: PortalAccess,
+  expense: Doc<"expenseEntries">
+) {
+  const scope = await approvalExpenseScope(ctx, access, expense);
+  if (!scope) {
+    return;
+  }
+  const { job } = scope;
+  return {
+    code: expenseJobCode(job),
+    id: job && access.permissions.includes(PERMISSIONS.VIEW_JOB_CARDS) ? job._id : undefined,
+  };
+}
+
+/** What an approval shows of its expense. */
+export async function presentApprovalExpense(
+  ctx: QueryCtx,
+  access: PortalAccess,
+  expense: Doc<"expenseEntries">
+) {
+  const scope = await approvalExpenseScope(ctx, access, expense);
+  if (!scope) {
+    return;
+  }
+  const proofAttachment = expense.proofAttachmentId
+    ? await ctx.db.get("attachments", expense.proofAttachmentId)
+    : null;
+  return presentExpenseFacts(expense, scope.job, proofAttachment);
+}
+
+export async function presentExpenseListRow(
+  ctx: QueryCtx,
+  access: PortalAccess,
+  expense: Doc<"expenseEntries">
+) {
+  const scope = await expenseListScope(ctx, access, expense);
+  if (!scope) {
+    return null;
+  }
+  const { job } = scope;
+  const [proofAttachment, hasApprovalHistory] = await Promise.all([
+    expense.proofAttachmentId ? ctx.db.get("attachments", expense.proofAttachmentId) : null,
+    hasExpenseApprovalHistory(ctx, expense._id),
+  ]);
   const permissions = expensePermissions(access, expense, hasApprovalHistory);
   return {
+    ...presentExpenseFacts(expense, job, proofAttachment),
     amount: expense.amount,
     approvalStatus: expense.approvalStatus === "Needs Info" ? "Pending" : expense.approvalStatus,
     ...permissions,
@@ -100,16 +190,14 @@ export async function presentExpenseListRow(
     financeReviewStatus: valueOr(expense.financeReviewStatus, "Pending"),
     id: expense._id,
     jobCardId: valueOr(expense.jobCardId, null),
-    jobCode: valueOr(job?.jobCode, "Office"),
     managerApproverStaffId: optionalStaffId(expense.managerApproverStaffId),
     managerReviewedAt: optionalIso(expense.managerReviewedAt),
     managerReviewedByName: valueOr(expense.managerReviewedByName, ""),
     managerReviewStatus: valueOr(expense.managerReviewStatus, "Pending"),
     notes: valueOr(expense.notes, ""),
     paidBy: expense.paidBy,
-    particulars: valueOr(expense.particulars, ""),
-    proofAttachment: presentProofAttachment(proofAttachment),
     reimbursementStatus: expense.reimbursementStatus,
+    rejectionReason: readableRejectionReason(access, expense),
     submittedForApprovalAt: optionalIso(expense.submittedForApprovalAt),
     tourManagerName: valueOr(expense.tourManagerName, ""),
   };

@@ -2,7 +2,14 @@
 
 import type { AwayReason, SignalOutcome } from "@convex/crm/officeCheckInVerification";
 import { MapPin, Wifi } from "lucide-react";
-import { type ChangeEvent, type ReactNode, type RefObject, useId } from "react";
+import { type ChangeEvent, type ReactNode, useId, useRef } from "react";
+import { useFieldMessage } from "@/components/portal/formChecksContext";
+import { PortalDialogContents } from "@/components/portal/PortalDialogPresence";
+import { FieldMessage } from "@/components/portal/PortalForm";
+import {
+  UnsavedChangesProvider,
+  useUnsavedChangesGuard,
+} from "@/components/portal/PortalUnsavedChanges";
 import { ControlledDialog } from "@/components/ui/application-dialog";
 import {
   checkBadgeFor,
@@ -19,7 +26,7 @@ import { Badge } from "../portalWorkspaceListUi";
 import type { VerificationRecord } from "./officeCheckInTypes";
 
 export const FIELD_LABEL = "font-medium text-brand-dark text-sm";
-export const FIELD_HINT = "text-brand-muted text-xs";
+export const FIELD_HINT = "text-brand-muted text-[length:var(--portal-meta-size)]";
 
 // Badges keep their words on one line; a two-line "Awaiting / review" pill reads as two labels.
 export function ToneBadge({ label, tone }: { label: string; tone: StatusTone }) {
@@ -111,37 +118,23 @@ export function SignalList({
   );
 }
 
-export function FieldError({ id, message }: { id: string; message: string | null }) {
-  if (!message) {
-    return null;
-  }
-  return (
-    <p className="mt-1 text-red-700 text-xs" id={id}>
-      {message}
-    </p>
-  );
-}
+const TEXTAREA_CLASS = "portal-input portal-field min-h-20! py-2.5!";
 
-const TEXTAREA_CLASS =
-  "min-h-20 w-full rounded-xl border border-brand-border bg-white px-3 py-2 text-base text-brand-dark outline-none transition-[border-color,box-shadow] focus-visible:border-citius-blue focus-visible:ring-2 focus-visible:ring-citius-blue/15 aria-[invalid=true]:border-red-400 sm:text-sm";
-
-/** Required audit reason. Validated on submit; the error is linked to the field. */
+/** Required audit reason. The form names its problem "reason". */
 export function ReasonField({
-  error,
   help = "Saved in the history with your name.",
-  inputRef,
   onChange,
   placeholder = "For example: confirmed with the branch manager",
   value,
 }: {
-  error: string | null;
   help?: string;
-  inputRef: RefObject<HTMLTextAreaElement | null>;
   onChange: (value: string) => void;
   placeholder?: string;
   value: string;
 }) {
   const id = useId();
+  const fieldId = `${id}-reason`;
+  const error = useFieldMessage(fieldId);
   const handleChange = (event: ChangeEvent<HTMLTextAreaElement>) =>
     onChange(event.currentTarget.value);
   return (
@@ -153,18 +146,18 @@ export function ReasonField({
         aria-describedby={error ? `${id}-reason-help ${id}-reason-error` : `${id}-reason-help`}
         aria-invalid={error ? true : undefined}
         className={TEXTAREA_CLASS}
-        id={`${id}-reason`}
+        data-field-key="reason"
+        id={fieldId}
         maxLength={500}
         name="reason"
         onChange={handleChange}
         placeholder={placeholder}
-        ref={inputRef}
         value={value}
       />
       <p className={FIELD_HINT} id={`${id}-reason-help`}>
         {help}
       </p>
-      <FieldError id={`${id}-reason-error`} message={error} />
+      <FieldMessage fieldId={fieldId} id={`${id}-reason-error`} />
     </div>
   );
 }
@@ -174,11 +167,21 @@ export function ServerError({ message }: { message: string }) {
     return null;
   }
   return (
-    <p
-      className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-red-700 text-sm"
-      role="alert"
-    >
+    <p className="portal-form-alert" role="alert">
       {message}
+    </p>
+  );
+}
+
+/** One line that needs the reader's attention: a small mark and its reason. */
+export function AttentionLine({ children }: { children: ReactNode }) {
+  return (
+    <p className="flex items-start gap-2.5 text-pretty text-brand-dark text-sm">
+      <span
+        aria-hidden="true"
+        className="mt-1.5 size-2 shrink-0 rounded-full bg-portal-attention-mark"
+      />
+      <span className="min-w-0">{children}</span>
     </p>
   );
 }
@@ -205,18 +208,24 @@ export function OfficeDialog({
       onClose();
     }
   };
+  const popupRef = useRef<HTMLDivElement>(null);
+  const { allowClose, report } = useUnsavedChangesGuard({ close: onClose, open, popupRef });
   const width = size === "lg" ? "max-w-2xl" : "max-w-lg";
   return (
     <ControlledDialog
-      backdropClassName="absolute inset-0 bg-brand-dark/55"
+      allowClose={allowClose}
+      backdropClassName="portal-dialog-scrim motion-reduce-spatial absolute inset-0 bg-[var(--portal-scrim)]"
       closeDisabled={busy}
       escapeDisabled={busy}
       onOpenChange={handleOpenChange}
       open={open}
-      popupClassName={`relative flex max-h-[calc(100dvh-2rem)] w-full ${width} flex-col overflow-hidden rounded-2xl border border-brand-border bg-white shadow-xl`}
+      popupClassName={`portal-shell portal-dialog motion-reduce-spatial relative flex max-h-[calc(100dvh-2rem)] w-full ${width} flex-col overflow-hidden rounded-xl border border-brand-border bg-white shadow-portal`}
+      popupRef={popupRef}
       viewportClassName={`fixed inset-0 ${PORTAL_Z.entityModal} grid place-items-center p-4`}
     >
-      {children}
+      <PortalDialogContents open={open}>
+        <UnsavedChangesProvider report={report}>{children}</UnsavedChangesProvider>
+      </PortalDialogContents>
     </ControlledDialog>
   );
 }
@@ -224,7 +233,7 @@ export function OfficeDialog({
 /** Scrolling content area of an `OfficeDialog`. */
 export function DialogBody({ children }: { children: ReactNode }) {
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-5 pb-4 sm:px-6">
+    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:p-6">
       {children}
     </div>
   );
@@ -233,7 +242,7 @@ export function DialogBody({ children }: { children: ReactNode }) {
 /** Pinned action row of an `OfficeDialog`; actions trail, the primary last. */
 export function DialogFooter({ children }: { children: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center justify-end gap-2 border-brand-border/70 border-t px-5 py-3 sm:px-6">
+    <div className="flex flex-wrap items-center justify-end gap-2 border-brand-border border-t px-4 py-3 sm:px-6">
       {children}
     </div>
   );

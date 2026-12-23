@@ -5,6 +5,7 @@ import { type AppSurface, isAppPilotOn, requireAppPilotForSurface } from "./appP
 import { getVisibleJob } from "./jobCardVisibility";
 import {
   canSeeJobCardRecord,
+  canSeeQueryRecord,
   PERMISSIONS,
   publicJobCard,
   publicTravelBatch,
@@ -173,7 +174,9 @@ async function loadVisibleJobCardRow(
   if (!canSeeJobCardRecord(access, job, linkedQuery)) {
     return null;
   }
-  return { job, linkedQuery };
+  const queryCode =
+    linkedQuery && canSeeQueryRecord(access, linkedQuery) ? linkedQuery.queryCode : undefined;
+  return { job, linkedQuery, queryCode };
 }
 
 export async function handleJobCardGetListRow(
@@ -184,7 +187,7 @@ export async function handleJobCardGetListRow(
   }
 ) {
   const visible = await loadVisibleJobCardRow(ctx, args);
-  return visible ? publicJobCard(visible.job, visible.linkedQuery) : null;
+  return visible ? publicJobCard(visible.job, visible.linkedQuery, visible.queryCode) : null;
 }
 
 /** `getDetail`: the list row; the tour manager app surface also needs the trip's pilot on. */
@@ -197,7 +200,7 @@ export async function handleJobCardGetDetail(
     return null;
   }
   requireAppPilotForSurface(visible.job, args.surface);
-  return publicJobCard(visible.job, visible.linkedQuery);
+  return publicJobCard(visible.job, visible.linkedQuery, visible.queryCode);
 }
 
 /**

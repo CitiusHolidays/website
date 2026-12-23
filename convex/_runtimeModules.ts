@@ -24,6 +24,7 @@ import "./betterAuth/adapter";
 import "./betterAuth/auth";
 import "./crm/activity";
 import "./crm/approvals";
+import "./crm/callingBoard";
 import "./crm/dashboard";
 import "./crm/expenseAttachments";
 import "./crm/finance";

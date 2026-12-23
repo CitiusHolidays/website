@@ -10,7 +10,7 @@ const ROLE_ROUTES: Array<{
   href: string;
   role: E2eRoleProfileKey;
 }> = [
-  { heading: /My work today/i, href: "/portal", role: "admin" },
+  { heading: /^Good (morning|afternoon|evening)/i, href: "/portal", role: "admin" },
   { heading: /All Sales Queries/i, href: "/portal/queries", role: "sales" },
   { heading: /^Proposals$/i, href: "/portal/proposals", role: "contracting" },
   { heading: /^Job Cards$/i, href: "/portal/job-cards", role: "operations" },
@@ -48,7 +48,7 @@ test.describe("@smoke @mobile-quality Authenticated portal", () => {
   test.skip(!hasE2eCredentials(), E2E_SKIP_REASON);
 
   for (const scenario of ROLE_ROUTES) {
-    test(`[mobile-${scenario.role}] Route supports navigation, account menu, and no overflow`, async ({
+    test(`[mobile-${scenario.role}] Route supports the bottom bar, its menu, and no overflow`, async ({
       browser,
     }) => {
       const { context, page } = await openPortalAs(browser, scenario.role);
@@ -57,17 +57,16 @@ test.describe("@smoke @mobile-quality Authenticated portal", () => {
       await expect(page.getByRole("heading", { name: scenario.heading }).first()).toBeVisible();
       await expectNoHorizontalPageOverflow(page);
 
-      const navigationTrigger = page.getByRole("button", { name: "Open portal navigation" });
-      await navigationTrigger.click();
-      await expect(page.getByRole("dialog", { name: "Navigation" })).toBeVisible();
+      const more = page
+        .getByRole("navigation", { name: "Main pages" })
+        .getByRole("button", { name: /^More/ });
+      await more.click();
+      const menu = page.getByRole("dialog", { name: "Menu" });
+      await expect(menu).toBeVisible();
+      await expect(menu.getByRole("button", { name: "Sign out" })).toBeVisible();
       await page.keyboard.press("Escape");
-      await expect(navigationTrigger).toBeFocused();
-
-      const accountTrigger = page.getByRole("button", { name: /Open account menu for/i });
-      await accountTrigger.click();
-      await expect(accountTrigger).toHaveAttribute("aria-expanded", "true");
-      await page.keyboard.press("Escape");
-      await expect(accountTrigger).toBeFocused();
+      await expect(menu).toBeHidden();
+      await expect(more).toBeFocused();
       await expectNoHorizontalPageOverflow(page);
       await context.close();
     });

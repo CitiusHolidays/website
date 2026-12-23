@@ -1,13 +1,13 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { PortalDialogOpenings } from "@/components/portal/PortalDialogPresence";
 import { SPREADSHEET_MODALS, type SpreadsheetModalId } from "@/lib/portal/workspaceContract";
 import type { PortalSpreadsheetModalWorkspaceSlice } from "./portalSpreadsheetModalTypes";
 import {
   PASSENGER_EXPORT_MODAL_CONFIGS,
   PASSENGER_IMPORT_MODAL_CONFIGS,
 } from "./spreadsheetModalConfigs";
-import { travelBatchEntityModalKey } from "./travelBatchEntityModalKey";
 
 export type { PortalSpreadsheetModalWorkspaceSlice } from "./portalSpreadsheetModalTypes";
 
@@ -54,18 +54,27 @@ function entityModalCollections(workspace: PortalSpreadsheetModalWorkspaceSlice)
     pnrs: workspace.pnrs ?? [],
     proposals: workspace.proposals ?? [],
     queries: workspace.queries ?? [],
-    team: workspace.team ?? [],
+    team: workspace.dialogTeam ?? [],
     travellers: workspace.travellers ?? [],
-    travellersWithoutVisa: workspace.travellersWithoutVisa ?? [],
+    travellersWithoutVisa: workspace.travellersWithoutVisa,
     visas: workspace.visas ?? [],
   };
 }
 
+/** Every form, import and export of the workspace, one at a time. Each opening is a new one. */
 export function PortalWorkspaceSpreadsheetModals({
   workspace,
 }: {
   workspace: PortalSpreadsheetModalWorkspaceSlice;
 }) {
+  return (
+    <PortalDialogOpenings openKey={workspace.modal}>
+      <WorkspaceModal workspace={workspace} />
+    </PortalDialogOpenings>
+  );
+}
+
+function WorkspaceModal({ workspace }: { workspace: PortalSpreadsheetModalWorkspaceSlice }) {
   const { modal } = workspace;
   const collections = entityModalCollections(workspace);
   const { jobCards } = collections;
@@ -77,10 +86,7 @@ export function PortalWorkspaceSpreadsheetModals({
         <CommercialFilesModal close={workspace.closeModal} form={workspace.form} modal={modal} />
       ) : null}
       {shouldLoadEntityModalBridge(modal) ? (
-        <TravelBatchEntityModalBridge
-          key={travelBatchEntityModalKey(modal, workspace.form)}
-          workspace={{ ...workspace, ...collections }}
-        />
+        <TravelBatchEntityModalBridge workspace={{ ...workspace, ...collections }} />
       ) : null}
       {PASSENGER_IMPORT_MODAL_CONFIGS.map((config) =>
         modal === config.modal ? (
@@ -100,7 +106,6 @@ export function PortalWorkspaceSpreadsheetModals({
         <FlightImportModal
           close={workspace.closeModal}
           commitFlightImport={workspace.commitFlightImport}
-          itinerary={flightItinerary}
           jobCards={jobCards}
           open
         />

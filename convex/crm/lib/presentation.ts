@@ -89,7 +89,7 @@ function optionalRuntimeString(value: RuntimeValue) {
   return isRuntimeString(value) ? value : undefined;
 }
 
-function optionalIsoTimestamp(value: number | null | undefined) {
+export function optionalIsoTimestamp(value: number | null | undefined) {
   return value ? new Date(value).toISOString() : null;
 }
 
@@ -159,9 +159,11 @@ type JobCardPresentationRecord = JobCardVisibilityRecord & {
   updatedAt: number;
 };
 
+/** `queryCode` is the linked Query's code, passed only for a caller who can see that Query. */
 export function publicJobCard(
   job: JobCardPresentationRecord,
-  linkedQuery?: QueryVisibilityRecord | null
+  linkedQuery?: QueryVisibilityRecord | null,
+  queryCode?: string
 ): Infer<typeof jobCardDetailRowValidator> {
   const ticketingScope = job.ticketingScope ?? linkedQuery?.ticketingScope ?? "";
   const ticketingRequired = resolveTicketingRequired(job, linkedQuery, ticketingScope);
@@ -182,6 +184,7 @@ export function publicJobCard(
     paymentTerms: normalizePaymentTermsOutput(job.paymentTerms),
     preDepartureChecklist: normalizePreDepartureChecklistOutput(job.preDepartureChecklist),
     proposalId: job.proposalId ?? null,
+    ...propertiesWhen(queryCode, () => ({ queryCode })),
     queryId: job.queryId ?? null,
     queryType: job.queryType ?? "",
     roomCount: job.roomCount ?? 0,
@@ -278,6 +281,7 @@ type QueryPresentationRecord = QueryVisibilityRecord & {
   contactPerson?: string;
   contractingAirlinesCost?: number;
   contractingLandCost?: number;
+  contractingStageChangedAt?: number;
   contractingStatus: ContractingStatus;
   contractingVisaCost?: number;
   createdAt: number;
@@ -292,6 +296,7 @@ type QueryPresentationRecord = QueryVisibilityRecord & {
   queryCode: string;
   queryType: QueryType;
   salesOwnerName?: string;
+  salesStageChangedAt?: number;
   salesStatus: SalesStatus;
   source?: string;
   submittedToContractingAt?: number | null;

@@ -62,4 +62,31 @@ describe("DashboardQuickActions", () => {
     await act(async () => root.unmount());
     container.remove();
   });
+
+  test("The ticketing home leads with Issue ticket; others keep the usual order", async () => {
+    const leads = async (personaId, allowed) => {
+      const openModal = mock(() => undefined);
+      const container = document.createElement("div");
+      document.body.append(container);
+      const root = createRoot(container);
+      await act(async () =>
+        root.render(
+          <DashboardQuickActions
+            has={(permission) => allowed.includes(permission)}
+            openModal={openModal}
+            personaId={personaId}
+          />
+        )
+      );
+      const first = container.querySelector("button");
+      await act(async () => first.click());
+      await act(async () => root.unmount());
+      container.remove();
+      return [first.textContent.trim(), openModal.mock.lastCall[0]];
+    };
+    const both = [P.MANAGE_PROPOSALS, P.MANAGE_TICKETING];
+    expect(await leads("ticketing", both)).toEqual(["Issue ticket", "ticket"]);
+    expect(await leads("operations", both)).toEqual(["Create proposal", "proposal"]);
+    expect(await leads("ticketing", [P.MANAGE_PROPOSALS])).toEqual(["Create proposal", "proposal"]);
+  });
 });

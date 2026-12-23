@@ -1,139 +1,94 @@
 "use client";
 
-import { PortalCopyButton } from "@/components/motion-ui/copy-button";
+import { useRouter, useSearchParams } from "next/navigation";
+import { PortalTabs } from "@/components/portal/PortalTabs";
+import { useRecordDrawer } from "@/components/portal/record/recordDrawerContext";
 import { SelectableDataTable } from "@/components/portal/SelectableDataTable";
-import { TicketingFlightItinerary } from "@/components/portal/ticketing/TicketingFlightItinerary";
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
+import { resolveTabId } from "@/lib/portal/portalTabs";
+import { moreRowsFrom } from "@/lib/portal/portalTanStackTableEquivalence";
 import type { PnrViewProps, PortalPnrListRow } from "../portalViewTypes";
-import { DeleteButton, EditButton, Panel } from "../portalWorkspaceListUi";
+import { FlightSchedule } from "./flightSchedule/FlightSchedule";
+import { pnrColumns } from "./ticketList/pnrColumns";
 
-type PnrRow = PortalPnrListRow;
+/** One table page, so the list keeps its size when the rows arrive. */
+const LOADING_ROWS = 25;
+const TABS = [
+  { id: "schedule", label: "Schedule" },
+  { id: "pnrs", label: "PNRs" },
+] as const;
+const TAB_IDS = TABS.map((item) => item.id);
 
-function PnrRowActions({
-  deleteItem,
-  openModal,
-  removePnr,
-  row,
-}: Pick<PnrViewProps, "deleteItem" | "openModal" | "removePnr"> & { row: PnrRow }) {
-  const edit = () => {
-    openModal("pnr", {
-      airline: row.airline,
-      entityId: String(row.id),
-      fareType: row.fareType,
-      jobCardId: row.jobCardId,
-      pnrCode: row.pnrCode,
-      route: row.route,
-      totalSeats: String(row.totalSeats ?? ""),
-    });
-  };
-  const remove = () => {
-    deleteItem(row.pnrCode, removePnr, { pnrId: String(row.id) });
-  };
-  return (
-    <div className="flex flex-wrap gap-2">
-      <EditButton onClick={edit} />
-      <DeleteButton label={row.pnrCode} onClick={remove} />
-    </div>
-  );
+function pnrRowLabel(row: PortalPnrListRow) {
+  return row.pnrCode;
 }
 
 export function PnrView({
+  allPnrs,
   rows,
+  filtersActive = false,
   itinerary,
   openModal,
+  pnrPagination,
   has,
   deleteItem,
   deleteSelected,
   removePnr,
   removeManyPnrs,
+  scheduleFiltered = filtersActive,
+  search = "",
+  status = "",
 }: PnrViewProps) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const tab = resolveTabId(TAB_IDS, searchParams.get("tab"), "schedule");
+  const setTab = (nextTab: string) => {
+    // The address bar already holds a search committed by this same click; useSearchParams lags it.
+    const params = new URLSearchParams(window.location.search);
+    params.set("tab", nextTab);
+    router.replace(`${window.location.pathname}?${params.toString()}`, { scroll: false });
+  };
+  const { current, openRecord } = useRecordDrawer();
   const canManage = has(P.MANAGE_TICKETING);
+  const handleBulkDelete = async (ids: string[]) => {
+    await deleteSelected(ids.length, "PNR", removeManyPnrs, () => ({ pnrIds: ids }));
+    return true;
+  };
 
   return (
-    <div className="space-y-5">
-      <Panel title="Flight Itinerary">
-        <TicketingFlightItinerary rows={itinerary} />
-      </Panel>
-      <Panel title="PNR Records">
-        <SelectableDataTable
-          columns={[
-            {
-              id: "pnr",
-              kind: "identity",
-              label: "PNR",
-              render: (row: PnrRow) => (
-                <div className="flex items-center gap-2">
-                  <span className="font-bold font-mono text-citius-blue tracking-[0.14em]">
-                    {row.pnrCode}
-                  </span>
-                  <PortalCopyButton aria-label={`Copy PNR ${row.pnrCode}`} value={row.pnrCode} />
-                </div>
-              ),
-              sortValue: (row: PnrRow) => row.pnrCode,
-            },
-            {
-              id: "job",
-              label: "Job",
-              render: (row: PnrRow) => row.jobCode,
-              sortValue: (row: PnrRow) => row.jobCode || "",
-            },
-            {
-              id: "client",
-              label: "Client",
-              render: (row: PnrRow) => row.clientName,
-              sortValue: (row: PnrRow) => row.clientName || "",
-            },
-            {
-              id: "airline",
-              label: "Airline",
-              render: (row: PnrRow) => row.airline,
-            },
-            {
-              id: "route",
-              label: "Route",
-              render: (row: PnrRow) => row.route,
-            },
-            {
-              id: "fare",
-              label: "Fare",
-              render: (row: PnrRow) => row.fareType || "-",
-            },
-            {
-              id: "seats",
-              label: "Seats",
-              render: (row: PnrRow) => `${row.issuedSeats ?? 0}/${row.totalSeats ?? 0}`,
-            },
-            {
-              id: "action",
-              kind: "action",
-              label: "Action",
-              render: (row: PnrRow) =>
-                canManage && (
-                  <PnrRowActions
-                    deleteItem={deleteItem}
-                    openModal={openModal}
-                    removePnr={removePnr}
-                    row={row}
-                  />
-                ),
-            },
-          ]}
+    <PortalTabs
+      ariaLabel="Flights and PNRs"
+      items={TABS}
+      onValueChange={setTab}
+      panelClassName="mt-4 grid-cols-[minmax(0,1fr)]"
+      value={tab}
+    >
+      {tab === "schedule" ? (
+        <FlightSchedule
+          filtersActive={scheduleFiltered}
+          groups={itinerary}
+          pnrs={allPnrs ?? []}
+          search={search}
+          status={status}
+        />
+      ) : (
+        <SelectableDataTable<PortalPnrListRow>
+          {...moreRowsFrom(pnrPagination)}
+          columns={pnrColumns({ deleteItem, has, openModal, removePnr })}
+          columnsId="pnrs"
+          compact
           empty="No PNRs yet."
           entityLabel="PNR"
-          onBulkDelete={
-            canManage
-              ? async (ids) => {
-                  await deleteSelected(ids.length, "PNR", removeManyPnrs, () => ({
-                    pnrIds: ids,
-                  }));
-                  return true;
-                }
-              : undefined
-          }
+          filtersActive={filtersActive}
+          loadingRows={LOADING_ROWS}
+          onBulkDelete={canManage ? handleBulkDelete : undefined}
+          onOpenRow={(row, options) => openRecord({ id: String(row.id), kind: "pnr" }, options)}
+          openRowId={current?.kind === "pnr" ? current.id : null}
+          rowLabel={pnrRowLabel}
           rows={rows}
           selectable={canManage}
         />
-      </Panel>
-    </div>
+      )}
+    </PortalTabs>
   );
 }

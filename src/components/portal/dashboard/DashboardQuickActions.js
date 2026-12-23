@@ -6,8 +6,11 @@ import { PortalActionMenu } from "@/components/portal/PortalActionMenu";
 import { Button } from "@/components/ui/application-button";
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
 
-export function DashboardQuickActions({ has, openModal }) {
-  const actions = [
+/** What each home leads with, where it is not the first thing on the list. */
+const FIRST_ACTION = { ticketing: "Issue ticket" };
+
+export function DashboardQuickActions({ has, openModal, personaId = "" }) {
+  const allowed = [
     {
       label: "Create query",
       onClick: () => openModal("query"),
@@ -24,11 +27,18 @@ export function DashboardQuickActions({ has, openModal }) {
       permission: P.MANAGE_JOB_CARDS,
     },
     {
+      label: "Issue ticket",
+      onClick: () => openModal("ticket"),
+      permission: P.MANAGE_TICKETING,
+    },
+    {
       label: "Add expense",
       onClick: () => openModal("expense"),
       permission: P.CREATE_EXPENSES,
     },
   ].filter((item) => has(item.permission));
+  const isFirst = (item) => item.label === FIRST_ACTION[personaId];
+  const actions = [...allowed.filter(isFirst), ...allowed.filter((item) => !isFirst(item))];
 
   const [menuOpen, setMenuOpen] = useState(false);
   const renderTrigger = (props) => (

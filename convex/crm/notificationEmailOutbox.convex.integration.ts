@@ -192,6 +192,27 @@ describe("durable notification email lifecycle", () => {
     expect(await t.mutation(claim, { jobId: second })).toMatchObject({ attempts: 1 });
   });
 
+  test("gives every email of a large batch its own turn, so none has to ask twice", async () => {
+    const t = harness();
+    const start = Date.now();
+    const jobIds = await enqueue(
+      t,
+      Array.from({ length: 40 }, (_, index) => `staff-${index}@example.invalid`)
+    );
+    const first = await Promise.all(jobIds.map((jobId) => t.mutation(claim, { jobId })));
+    expect(first.filter(Boolean)).toHaveLength(1);
+
+    const waiting = (
+      await t.run((ctx) => ctx.db.query("notificationEmailOutbox").collect())
+    ).filter((job) => job.status === "pending");
+    const turns = waiting.map((job) => job.nextAttemptAt - start).sort((a, b) => a - b);
+    expect(turns).toEqual(Array.from({ length: 39 }, (_, index) => (index + 1) * 550));
+
+    vi.setSystemTime(start + 39 * 550);
+    const second = await Promise.all(waiting.map((job) => t.mutation(claim, { jobId: job._id })));
+    expect(second.every((job) => job?.attempts === 1 && !job.slotReserved)).toBe(true);
+  });
+
   test.each(["inactive", "changed-address"])(
     "does not send when staff become %s",
     async (change) => {

@@ -24,6 +24,8 @@ import {
 import { patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { buildJobCardListSearchText, markListSearchDirty } from "./listSearch";
 import { enqueueQueryCommercialProjections } from "./queryCommercialProjection";
+import { assertStillAsSeen, type SeenValues, seenDate, seenNumber, seenText } from "./seenValues";
+import { assertWholeJobCard } from "./tourManagerGroupScope";
 
 export async function handleJobCardUpdate(
   ctx: MutationCtx,
@@ -33,6 +35,7 @@ export async function handleJobCardUpdate(
     destination?: string;
     jobCardId: string;
     roomCount?: number;
+    seen?: SeenValues;
     travelEndDate?: string;
     travelStartDate?: string;
   }
@@ -56,9 +59,18 @@ export async function handleJobCardUpdate(
   if (!(canEditOperationsRecord(access, job) || canEditContractingRecord(access, job))) {
     throw new ConvexError("Only assigned SPOCs, collaborators, and heads can edit this Job Card");
   }
+  await assertWholeJobCard(ctx, access, job, linkedQuery);
   if (args.confirmedPax !== undefined && args.confirmedPax < 1) {
     throw new ConvexError("Confirmed pax must be greater than zero");
   }
+  assertStillAsSeen(args, {
+    clientName: seenText("Client", job.clientName),
+    confirmedPax: seenNumber("Confirmed Pax", job.confirmedPax || 1),
+    destination: seenText("Destination", job.destination),
+    roomCount: seenNumber("Room Count", job.roomCount ?? 0),
+    travelEndDate: seenDate("Travel End", job.travelEndDate),
+    travelStartDate: seenDate("Travel Start", job.travelStartDate),
+  });
   assertDateRangeOrder(
     args.travelStartDate ?? job.travelStartDate,
     args.travelEndDate ?? job.travelEndDate,
@@ -128,6 +140,7 @@ export async function handleJobCardUpdateStatus(
       "Only assigned Operations SPOC, collaborators, and heads can update status"
     );
   }
+  await assertWholeJobCard(ctx, access, job, linkedQuery);
   await patchWithE2eOwnership(ctx, "jobCards", id, {
     status: args.status,
     ...editorPatch(access),
@@ -181,6 +194,7 @@ export async function handleAddCollaborator(
   if (!(canEditOperationsRecord(access, job) || canEditContractingRecord(access, job))) {
     throw new ConvexError("Only assigned SPOCs and heads can add collaborators");
   }
+  await assertWholeJobCard(ctx, access, job, linkedQuery);
   const collaborators = new Set((job.collaboratorStaffIds ?? []).map(String));
   collaborators.add(String(staffId));
   await Promise.all([
@@ -237,6 +251,7 @@ export async function handleRemoveCollaborator(
   if (!(canEditOperationsRecord(access, job) || canEditContractingRecord(access, job))) {
     throw new ConvexError("Only assigned SPOCs and heads can remove collaborators");
   }
+  await assertWholeJobCard(ctx, access, job, linkedQuery);
   await patchWithE2eOwnership(ctx, "jobCards", jobCardId, {
     collaboratorStaffIds: (job.collaboratorStaffIds ?? []).filter(
       (id) => String(id) !== String(staffId)
@@ -276,9 +291,7 @@ export async function handleAssignOperationsOwner(
     throw new ConvexError("Job Card not found");
   }
   const linkedQuery = job.queryId ? await ctx.db.get("queries", job.queryId) : null;
-  if (!canSeeJobCardRecord(access, job, linkedQuery)) {
-    throw new ConvexError("FORBIDDEN");
-  }
+  await assertWholeJobCard(ctx, access, job, linkedQuery);
   const ownerName = staff.name.trim();
   await Promise.all([
     patchWithE2eOwnership(ctx, "jobCards", jobCardId, {
@@ -339,9 +352,7 @@ export async function handleAssignContractingOwner(
     throw new ConvexError("Job Card not found");
   }
   const linkedQuery = job.queryId ? await ctx.db.get("queries", job.queryId) : null;
-  if (!canSeeJobCardRecord(access, job, linkedQuery)) {
-    throw new ConvexError("FORBIDDEN");
-  }
+  await assertWholeJobCard(ctx, access, job, linkedQuery);
   const ownerName = staff.name.trim();
   await Promise.all([
     patchWithE2eOwnership(ctx, "jobCards", jobCardId, {
@@ -400,9 +411,7 @@ export async function handleJobCardRemove(
     throw new ConvexError("Job Card not found");
   }
   const linkedQuery = job.queryId ? await ctx.db.get("queries", job.queryId) : null;
-  if (!canSeeJobCardRecord(access, job, linkedQuery)) {
-    throw new ConvexError("FORBIDDEN");
-  }
+  await assertWholeJobCard(ctx, access, job, linkedQuery);
   await createActivity(ctx, access, {
     action: "deleted",
     entityId: id,

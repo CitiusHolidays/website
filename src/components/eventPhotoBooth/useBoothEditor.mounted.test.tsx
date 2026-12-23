@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, mock, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { act } from "react";
+import { aMoment, until } from "@/components/portal/portalTestWaits";
 import { DEFAULT_BOOTH_SCENES } from "@/lib/eventPhotoBooth/contracts";
 import { DEFAULT_TRANSFORM } from "@/lib/eventPhotoBooth/imageGeometry";
 import type { useBoothEditor } from "./useBoothEditor";
@@ -16,18 +17,34 @@ let holdSource = false;
 let renderCount = 0;
 let encodeCount = 0;
 let lastDrawnX = 0;
+/** The pause before a photo is encoded, held so a slow machine cannot end it between two inputs. */
+let heldPauses: Map<object, () => void> | null = null;
+const { clearTimeout: stopTimer, setTimeout: startTimer } = globalThis;
 const scenes = DEFAULT_BOOTH_SCENES.map((scene) => ({
   ...scene,
   artworkUrl: `/images/event-photo-booth/${scene.id}.webp`,
 }));
+const EXPORT_PAUSE_MS = 200;
 const metrics = { flush: () => undefined, record: () => undefined };
 
 beforeAll(async () => {
   Object.assign(globalThis, {
-    cancelAnimationFrame: clearTimeout,
+    cancelAnimationFrame: stopTimer,
+    clearTimeout: (timer: ReturnType<typeof setTimeout>) => {
+      heldPauses?.delete(timer);
+      stopTimer(timer);
+    },
     document: dom.window.document,
     IS_REACT_ACT_ENVIRONMENT: true,
-    requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(callback, 0),
+    requestAnimationFrame: (callback: FrameRequestCallback) => startTimer(callback, 0),
+    setTimeout: (callback: () => void, delay?: number) => {
+      if (!(heldPauses && delay === EXPORT_PAUSE_MS)) {
+        return startTimer(callback, delay);
+      }
+      const pause = {};
+      heldPauses.set(pause, callback);
+      return pause;
+    },
     window: dom.window,
   });
   Object.defineProperty(document, "fonts", { value: { ready: Promise.resolve() } });
@@ -68,13 +85,10 @@ beforeAll(async () => {
   ({ useBoothEditor: useEditor } = await import("./useBoothEditor"));
 });
 afterAll(() => {
+  Object.assign(globalThis, { clearTimeout: stopTimer, setTimeout: startTimer });
   mock.restore();
   dom.window.close();
 });
-const settle = () =>
-  act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 260));
-  });
 
 test("Live placement defers export; failed or cancelled replacements retain the last usable file", async () => {
   let editor: ReturnType<typeof useBoothEditor> | undefined;
@@ -100,7 +114,7 @@ test("Live placement defers export; failed or cancelled replacements retain the 
   const root = createRoot(document.createElement("div"));
   await act(() => root.render(<Harness />));
   await act(() => current().selectPhoto(new File(["photo"], "photo.jpg")));
-  await settle();
+  await until(() => current().ready !== null);
   const original = current().ready;
   expect(original?.destination).toBe("Paris");
   expect(original?.format).toBe("portrait");
@@ -108,19 +122,23 @@ test("Live placement defers export; failed or cancelled replacements retain the 
   // Rapid placement changes redraw the same canvas without encoding every input.
   const canvas = current().previewCanvas.current;
   const initialEncodes = encodeCount;
+  heldPauses = new Map();
   for (let step = 1; step <= 5; step += 1) {
     options.transform = { ...DEFAULT_TRANSFORM, x: step / 10 };
     // biome-ignore lint/performance/noAwaitInLoops: exercise successive user input before export settles.
     await act(() => root.render(<Harness />));
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
+    await until(() => lastDrawnX === step / 10);
     expect(current().previewCanvas.current).toBe(canvas);
     expect(current().canExport).toBe(false);
     expect(lastDrawnX).toBe(step / 10);
     expect(encodeCount).toBe(initialEncodes);
   }
-  await settle();
+  // Each input dropped the pause before it, so one photo is left to encode.
+  const [encode, ...earlier] = heldPauses.values();
+  heldPauses = null;
+  expect(earlier).toEqual([]);
+  await act(() => encode?.());
+  await until(() => current().canExport);
   expect(current().canExport).toBe(true);
   expect(encodeCount).toBe(initialEncodes + 1);
   expect(await current().ready?.file.text()).toBe("0.5");
@@ -130,7 +148,7 @@ test("Live placement defers export; failed or cancelled replacements retain the 
   options.scene = scenes[3];
   options.format = "story";
   await act(() => root.render(<Harness />));
-  await settle();
+  await until(() => current().error);
   expect(current().error).toBe("renderError");
   expect(current().ready).toBe(adjusted);
   expect(current().previousResult).toBe(true);
@@ -140,7 +158,7 @@ test("Live placement defers export; failed or cancelled replacements retain the 
   holdArtwork = true;
   options.scene = scenes[4];
   await act(() => root.render(<Harness />));
-  await settle();
+  await until(() => heldArtwork !== null);
   expect(current().rendering).toBe(true);
   expect(current().busy).toBe(true);
   const beforeCancel = renderCount;
@@ -158,7 +176,7 @@ test("Live placement defers export; failed or cancelled replacements retain the 
 
   holdArtwork = false;
   await act(() => current().retryPreview());
-  await settle();
+  await until(() => current().ready?.destination === "Ayodhya");
   expect(current().ready?.destination).toBe("Ayodhya");
   expect(current().ready?.format).toBe("story");
   expect(current().previousResult).toBe(false);
@@ -167,18 +185,19 @@ test("Live placement defers export; failed or cancelled replacements retain the 
   // Renaming a published scene changes the export name, not its stable metrics identity.
   options.scene = { ...scenes[3], id: "paris" };
   await act(() => root.render(<Harness />));
-  await settle();
+  await until(() => current().ready?.sceneId === "paris");
   expect(current().ready?.file.name).toBe("citius-kashi-story.png");
   expect(current().ready?.sceneId).toBe("paris");
   options.scene = { ...options.scene, title: { en: "../../", hi: "काशी" } };
   await act(() => root.render(<Harness />));
-  await settle();
+  await until(() => current().ready?.file.name !== "citius-kashi-story.png");
   expect(current().ready?.file.name).toBe("citius-destination-story.png");
 
+  heldArtwork = null;
   holdArtwork = true;
   options.scene = scenes[5];
   await act(() => root.render(<Harness />));
-  await settle();
+  await until(() => heldArtwork !== null);
   await act(() => current().reset());
   await act(() => {
     heldArtwork?.(document.createElement("img"));
@@ -232,7 +251,7 @@ test("Losing access mid-operation clears progress, rejects late completions, and
   await act(() => {
     heldSource?.();
   });
-  await settle();
+  await aMoment();
   expect(current().hasPhoto).toBe(false);
   expect(current().ready).toBeNull();
 
@@ -241,7 +260,7 @@ test("Losing access mid-operation clears progress, rejects late completions, and
   expect(current().phase).toBeNull();
   expect(current().busy).toBe(false);
   await act(() => current().selectPhoto(new File(["photo"], "photo.jpg")));
-  await settle();
+  await until(() => current().ready !== null);
   expect(current().hasPhoto).toBe(true);
   expect(current().ready?.destination).toBe("Paris");
   await act(() => root.unmount());

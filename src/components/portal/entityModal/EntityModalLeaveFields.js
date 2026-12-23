@@ -1,7 +1,9 @@
 "use client";
 
-import { Input, Select } from "@/components/portal/PortalModalForm";
+import { FormNote, Input, Select } from "@/components/portal/PortalModalForm";
 import { LEAVE_TYPES, PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
+import { linkedRecordName } from "@/lib/portal/entityModalLinks";
+import { EntityModalFieldSection } from "./EntityModalFieldSection";
 
 function leaveBalanceRowsForDisplay(leaveBalanceRows) {
   if (leaveBalanceRows === null) {
@@ -33,6 +35,52 @@ function leaveBalanceRowsForDisplay(leaveBalanceRows) {
   });
 }
 
+function LeaveBalances({ rows }) {
+  if (rows === null) {
+    return <p className="col-span-full text-brand-muted text-sm">Loading leave balances...</p>;
+  }
+  return (
+    <dl className="col-span-full grid grid-cols-2 gap-x-6 gap-y-3.5 sm:grid-cols-3">
+      {rows.map((row) => (
+        <div className="min-w-0" key={row.leaveType}>
+          <dt className="text-[length:var(--portal-meta-size)] text-brand-muted">
+            {row.leaveType}
+          </dt>
+          <dd className="mt-0.5 font-semibold text-brand-dark text-sm tabular-nums">{row.value}</dd>
+          {row.detail ? (
+            <dd className="text-[length:var(--portal-meta-size)] text-brand-muted tabular-nums">
+              {row.detail}
+            </dd>
+          ) : null}
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** Whose leave it is. HR chooses when recording it; nobody can move it to someone else later. */
+function LeaveEmployeeField({ form, has, team, updateForm }) {
+  if (!has(P.MANAGE_LEAVE)) {
+    return null;
+  }
+  const options = team.map((member) => ({
+    label: `${member.name} (${member.department || "General"})`,
+    value: member.id,
+  }));
+  return form.entityId ? (
+    <Input label="Employee" readOnly value={linkedRecordName(options, form, form.staffId)} />
+  ) : (
+    <Select
+      formField="staffId"
+      label="Employee"
+      onChange={updateForm}
+      options={options}
+      required
+      value={form.staffId}
+    />
+  );
+}
+
 export function EntityModalLeaveFields({
   modal,
   form,
@@ -51,86 +99,52 @@ export function EntityModalLeaveFields({
     <>
       {modal === "leave_create" && (
         <>
-          {has(P.MANAGE_LEAVE) && (
+          <EntityModalFieldSection title="Dates and reason">
+            <LeaveEmployeeField form={form} has={has} team={team} updateForm={updateForm} />
             <Select
-              formField="staffId"
-              label="Employee"
+              formField="leaveType"
+              label="Leave Type"
               onChange={updateForm}
-              options={team.map((t) => ({
-                label: `${t.name} (${t.department || "General"})`,
-                value: t.id,
-              }))}
-              required={!form.entityId}
-              value={form.staffId}
+              options={LEAVE_TYPES}
+              value={form.leaveType}
             />
-          )}
-          <Select
-            formField="leaveType"
-            label="Leave Type"
-            onChange={updateForm}
-            options={LEAVE_TYPES}
-            value={form.leaveType}
-          />
-          <Input
-            formField="startDate"
-            label="Start Date"
-            onChange={updateForm}
-            required
-            type="date"
-            value={form.startDate}
-          />
-          <Input
-            formField="endDate"
-            label="End Date"
-            onChange={updateForm}
-            required
-            type="date"
-            value={form.endDate}
-          />
-          <Input
-            formField="reason"
-            label="Reason for Leave"
-            onChange={updateForm}
-            placeholder="e.g. Annual Leave, Medical, Personal"
-            required
-            value={form.reason}
-          />
-          <div className="rounded-xl border border-brand-border bg-brand-light/70 px-4 py-3 md:col-span-2">
-            <div className="mb-3 font-semibold text-citius-blue text-sm">Leave balances</div>
-            {balanceRowsForDisplay === null ? (
-              <div className="text-brand-muted text-sm">Loading leave balances...</div>
-            ) : (
-              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                {balanceRowsForDisplay.map((row) => (
-                  <div
-                    className="rounded-lg border border-brand-border bg-white px-3 py-2"
-                    key={row.leaveType}
-                  >
-                    <div className="font-medium text-brand-muted text-xs">{row.leaveType}</div>
-                    <div className="mt-1 font-semibold text-brand-dark text-lg">{row.value}</div>
-                    {row.detail ? (
-                      <div className="mt-1 text-brand-muted text-xs">{row.detail}</div>
-                    ) : null}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-          {leaveImpact ? (
-            <div
-              className={`rounded-xl border px-4 py-3 text-sm md:col-span-2 ${
-                leaveImpact.allowed
-                  ? "border-green-200 bg-green-50 text-green-800"
-                  : "border-red-200 bg-red-50 text-red-800"
-              }`}
-            >
-              {leaveImpact.allowed
-                ? `${leaveImpact.days} day(s). Balance after approval: ${Number(
-                    leaveImpact.balanceAfter || 0
-                  ).toFixed(1)}.`
-                : leaveImpact.reason}
-            </div>
-          ) : null}
+            <Input
+              formField="startDate"
+              label="Start Date"
+              onChange={updateForm}
+              required
+              type="date"
+              value={form.startDate}
+            />
+            <Input
+              formField="endDate"
+              label="End Date"
+              onChange={updateForm}
+              required
+              type="date"
+              value={form.endDate}
+            />
+            <Input
+              formField="reason"
+              label="Reason for Leave"
+              onChange={updateForm}
+              placeholder="e.g. Annual Leave, Medical, Personal"
+              required
+              value={form.reason}
+            />
+          </EntityModalFieldSection>
+          <EntityModalFieldSection title="Leave balances">
+            <LeaveBalances rows={balanceRowsForDisplay} />
+            {leaveImpact ? (
+              <FormNote tone={leaveImpact.allowed ? "success" : "danger"}>
+                {leaveImpact.allowed
+                  ? `${leaveImpact.days} day(s). Balance after approval: ${Number(
+                      leaveImpact.balanceAfter || 0
+                    ).toFixed(1)}.`
+                  : leaveImpact.reason}
+              </FormNote>
+            ) : null}
+          </EntityModalFieldSection>
         </>
       )}
     </>

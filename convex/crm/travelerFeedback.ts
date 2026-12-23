@@ -4,6 +4,7 @@ import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internalMutation, internalQuery, mutation, query } from "../_generated/server";
+import { appFeedbackRequest, createAppFeedbackRequest } from "../lib/appTripFeedback";
 import { postTourCategoryValidator } from "../lib/postTourFeedbackValidators";
 import {
   TRAVELER_FEEDBACK_CATEGORIES,
@@ -16,8 +17,14 @@ import {
   travelerFeedbackRequestValidator,
   travelerFeedbackResponseValidator,
 } from "../lib/travelerFeedbackValidators";
+import { isAppPilotOn } from "./appPilot";
+import { getVisibleJob } from "./jobCardVisibility";
 import { createActivity } from "./lib/activity";
-import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
+import {
+  type E2eOwnershipActor,
+  insertWithE2eOwnership,
+  patchWithE2eOwnership,
+} from "./lib/e2eOwnership";
 import { canSeeJobCardRecord } from "./lib/recordScope";
 import { PERMISSIONS } from "./lib/rolePolicy";
 import {
@@ -27,6 +34,7 @@ import {
   requireStaffSession,
 } from "./lib/staffAccess";
 import { boundedPaginationOptions } from "./paginationPolicy";
+import { loadWritableJob, resolveTravellerGroupScope } from "./tourManagerGroupScope";
 
 type DatabaseCtx = MutationCtx | QueryCtx;
 type Comments = Infer<typeof travelerCommentsValidator>;
@@ -66,14 +74,14 @@ async function canReadResponsesFor(ctx: DatabaseCtx, access: PortalAccess, job: 
   return canSeeJobCardRecord(access, job, linkedQuery);
 }
 
-async function requireVisibleJob(ctx: DatabaseCtx, jobCardId: Id<"jobCards">, manage = false) {
+/** A link names no group: whoever opens it writes about the trip, so it takes the whole Job Card. */
+async function requireLinkManager(ctx: DatabaseCtx, jobCardId: Id<"jobCards">) {
   const access = await requireStaff(ctx, PERMISSIONS.VIEW_JOB_CARDS);
-  const job = await ctx.db.get("jobCards", jobCardId);
-  const linkedQuery = job?.queryId ? await ctx.db.get("queries", job.queryId) : null;
-  if (!(job && canSeeJobCardRecord(access, job, linkedQuery)) || (manage && !canManage(access))) {
+  const writable = canManage(access) ? await loadWritableJob(ctx, access, jobCardId) : null;
+  if (writable?.scope.kind !== "jobCard") {
     throw new ConvexError("FORBIDDEN");
   }
-  return { access, job };
+  return { access, job: writable.job };
 }
 
 async function activeRequest(ctx: DatabaseCtx, tokenHash: string) {
@@ -136,18 +144,15 @@ async function consumeRequestWindow(
   );
 }
 
-function checkedSubmission(args: {
-  comments: Comments;
-  respondentEmail?: string;
-  respondentName?: string;
-}) {
+/** The six comments trimmed, with at least one of them written and none too long. */
+export function checkedComments(raw: Comments) {
   const comments: Comments = {
-    food: args.comments.food.trim(),
-    hotel: args.comments.hotel.trim(),
-    improvements: args.comments.improvements.trim(),
-    itinerary: args.comments.itinerary.trim(),
-    overall: args.comments.overall.trim(),
-    whatWentWell: args.comments.whatWentWell.trim(),
+    food: raw.food.trim(),
+    hotel: raw.hotel.trim(),
+    improvements: raw.improvements.trim(),
+    itinerary: raw.itinerary.trim(),
+    overall: raw.overall.trim(),
+    whatWentWell: raw.whatWentWell.trim(),
   };
   const values = Object.values(comments);
   if (!values.some(Boolean)) {
@@ -156,12 +161,25 @@ function checkedSubmission(args: {
   if (values.some((value) => value.length > 2000)) {
     throw new ConvexError("Keep each comment to 2,000 characters or fewer.");
   }
+  return comments;
+}
+
+export function isFeedbackEmail(value: string) {
+  return value.length <= 254 && EMAIL_PATTERN.test(value);
+}
+
+function checkedSubmission(args: {
+  comments: Comments;
+  respondentEmail?: string;
+  respondentName?: string;
+}) {
+  const comments = checkedComments(args.comments);
   const respondentName = args.respondentName?.trim() ?? "";
   const respondentEmail = args.respondentEmail?.trim().toLowerCase() ?? "";
   if (respondentName.length > 120) {
     throw new ConvexError("Keep your name to 120 characters or fewer.");
   }
-  if (respondentEmail && (respondentEmail.length > 254 || !EMAIL_PATTERN.test(respondentEmail))) {
+  if (respondentEmail && !isFeedbackEmail(respondentEmail)) {
     throw new ConvexError("Enter a valid email address, or leave it blank.");
   }
   return { comments, respondentEmail, respondentName };
@@ -175,7 +193,7 @@ export const issueRequest = internalMutation({
     tokenHash: v.string(),
   },
   handler: async (ctx, args) => {
-    const { access, job } = await requireVisibleJob(ctx, args.jobCardId, true);
+    const { access, job } = await requireLinkManager(ctx, args.jobCardId);
     if (!(access.authUserId && TRAVELER_FEEDBACK_HASH_PATTERN.test(args.tokenHash))) {
       throw new ConvexError("FORBIDDEN");
     }
@@ -230,10 +248,16 @@ export const issueRequest = internalMutation({
 export const listRequests = query({
   args: { jobCardId: v.id("jobCards"), paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
-    await requireVisibleJob(ctx, args.jobCardId);
+    const access = await requireStaff(ctx, PERMISSIONS.VIEW_JOB_CARDS);
+    if (!(await getVisibleJob(ctx, access, args.jobCardId))) {
+      throw new ConvexError("FORBIDDEN");
+    }
     const result = await ctx.db
       .query("travelerFeedbackRequests")
-      .withIndex("by_jobCardId", (q) => q.eq("jobCardId", args.jobCardId))
+      // Links only: the app's own request is not one staff can copy or revoke.
+      .withIndex("by_jobCardId_and_source", (q) =>
+        q.eq("jobCardId", args.jobCardId).eq("source", undefined)
+      )
       .order("desc")
       .paginate(boundedPaginationOptions(args.paginationOpts));
     return {
@@ -259,11 +283,8 @@ export const getRequestAccess = query({
     if (!(jobCardId && access.permissions.includes(PERMISSIONS.VIEW_JOB_CARDS))) {
       return { canManage: false };
     }
-    const job = await ctx.db.get("jobCards", jobCardId);
-    const linkedQuery = job?.queryId ? await ctx.db.get("queries", job.queryId) : null;
-    return {
-      canManage: Boolean(job && canManage(access) && canSeeJobCardRecord(access, job, linkedQuery)),
-    };
+    const writable = canManage(access) ? await loadWritableJob(ctx, access, jobCardId) : null;
+    return { canManage: writable?.scope.kind === "jobCard" };
   },
   returns: v.object({ canManage: v.boolean() }),
 });
@@ -272,10 +293,10 @@ export const revokeRequest = mutation({
   args: { requestId: v.id("travelerFeedbackRequests") },
   handler: async (ctx, args) => {
     const request = await ctx.db.get("travelerFeedbackRequests", args.requestId);
-    if (!request) {
+    if (!request || request.source === "app") {
       throw new ConvexError("FORBIDDEN");
     }
-    const { access, job } = await requireVisibleJob(ctx, request.jobCardId, true);
+    const { access, job } = await requireLinkManager(ctx, request.jobCardId);
     if (!request.revokedAt) {
       const recent = await ctx.db
         .query("travelerFeedbackRequests")
@@ -303,6 +324,68 @@ export const revokeRequest = mutation({
     return { success: true };
   },
   returns: v.object({ success: v.boolean() }),
+});
+
+const appFeedbackState = v.object({
+  /** When staff closed it, or null while travellers can send from the trip's last day. */
+  closedAt: v.union(v.number(), v.null()),
+  /** False: the trip is not open in the app, so nobody can send yet. */
+  inApp: v.boolean(),
+});
+
+async function requireAppFeedbackJob(ctx: DatabaseCtx, rawJobCardId: string) {
+  const access = await requireStaff(ctx, PERMISSIONS.MANAGE_OPERATIONS);
+  const jobCardId = ctx.db.normalizeId("jobCards", rawJobCardId);
+  const job = jobCardId ? await getVisibleJob(ctx, access, jobCardId) : null;
+  const linkedQuery = job?.queryId ? await ctx.db.get("queries", job.queryId) : null;
+  const scope = job ? await resolveTravellerGroupScope(ctx, access, job, linkedQuery) : null;
+  // It opens and closes for the whole trip, so a grant for one group is not enough.
+  if (!job || scope?.kind !== "jobCard") {
+    throw new ConvexError("Job Card not found or not assigned to you");
+  }
+  return { access, job };
+}
+
+/** Whether travellers can send feedback from the customer app, for the Job Card. */
+export const getAppFeedback = query({
+  args: { jobCardId: v.string() },
+  handler: async (ctx, args) => {
+    const { job } = await requireAppFeedbackJob(ctx, args.jobCardId);
+    const request = await appFeedbackRequest(ctx, job._id);
+    return { closedAt: request?.revokedAt ?? null, inApp: isAppPilotOn(job) };
+  },
+  returns: appFeedbackState,
+});
+
+/** Closes or reopens feedback from the app. Links and what was already sent are not affected. */
+export const setAppFeedbackOpen = mutation({
+  args: { jobCardId: v.string(), open: v.boolean() },
+  handler: async (ctx, args) => {
+    const { access, job } = await requireAppFeedbackJob(ctx, args.jobCardId);
+    const inApp = isAppPilotOn(job);
+    const request = await appFeedbackRequest(ctx, job._id);
+    const isOpen = request?.revokedAt === undefined;
+    if (isOpen === args.open) {
+      return { closedAt: request?.revokedAt ?? null, inApp };
+    }
+    const closedAt = args.open ? undefined : Date.now();
+    if (request) {
+      // Without `revokedBy`, so it does not use up the hourly limit on revoking links.
+      await patchWithE2eOwnership(ctx, "travelerFeedbackRequests", request._id, {
+        revokedAt: closedAt,
+      });
+    } else {
+      await createAppFeedbackRequest(ctx, job._id, closedAt);
+    }
+    await createActivity(ctx, access, {
+      action: "updated",
+      entityId: job._id,
+      entityType: "jobCard",
+      message: `${job.jobCode} feedback from the app ${args.open ? "reopened" : "closed"}`,
+    });
+    return { closedAt: closedAt ?? null, inApp };
+  },
+  returns: appFeedbackState,
 });
 
 export const openForm = internalMutation({
@@ -394,70 +477,85 @@ export const authorizePhoto = internalMutation({
   returns: v.object({ success: v.boolean() }),
 });
 
+/** A photo after processing: its cleaned file and thumbnail are stored, its row is not yet. */
+export const processedPhotoValidator = v.object({
+  category: postTourCategoryValidator,
+  contentDigest: v.string(),
+  fileName: v.string(),
+  fileSize: v.number(),
+  mimeType: v.string(),
+  storageId: v.id("_storage"),
+  thumbnailStorageId: v.id("_storage"),
+});
+
+/**
+ * Adds a processed photo to a response, up to the maximum. The same photo again changes nothing.
+ * `actor` owns the rows in an E2E run; without one, the signed-in caller does.
+ */
+export async function attachPhoto(
+  ctx: MutationCtx,
+  response: Doc<"travelerFeedbackResponses">,
+  photo: Infer<typeof processedPhotoValidator>,
+  actor?: E2eOwnershipActor
+) {
+  if (
+    !TRAVELER_FEEDBACK_HASH_PATTERN.test(photo.contentDigest) ||
+    photo.fileSize < 1 ||
+    photo.fileSize > TRAVELER_PHOTO_MAX_BYTES ||
+    !["image/jpeg", "image/png", "image/webp"].includes(photo.mimeType)
+  ) {
+    throw new ConvexError("Invalid photo.");
+  }
+  const existing = await ctx.db
+    .query("travelerFeedbackPhotos")
+    .withIndex("by_responseId_contentDigest", (q) =>
+      q.eq("responseId", response._id).eq("contentDigest", photo.contentDigest)
+    )
+    .unique();
+  if (existing) {
+    return { photoCount: response.photoCount, success: true };
+  }
+  if (response.photoCount >= TRAVELER_MAX_PHOTOS) {
+    throw new ConvexError("You have already added the maximum of 8 photos.");
+  }
+  await insertWithE2eOwnership(
+    ctx,
+    "travelerFeedbackPhotos",
+    {
+      category: photo.category,
+      contentDigest: photo.contentDigest,
+      createdAt: Date.now(),
+      fileName: photo.fileName,
+      fileSize: photo.fileSize,
+      jobCardId: response.jobCardId,
+      mimeType: photo.mimeType,
+      requestId: response.requestId,
+      responseId: response._id,
+      storageId: photo.storageId,
+      thumbnailStorageId: photo.thumbnailStorageId,
+    },
+    actor
+  );
+  const photoCount = response.photoCount + 1;
+  await patchWithE2eOwnership(
+    ctx,
+    "travelerFeedbackResponses",
+    response._id,
+    { photoCount },
+    actor
+  );
+  return { photoCount, success: true };
+}
+
 export const savePhoto = internalMutation({
   args: {
-    category: postTourCategoryValidator,
-    contentDigest: v.string(),
-    fileName: v.string(),
-    fileSize: v.number(),
-    mimeType: v.string(),
+    ...processedPhotoValidator.fields,
     responseTokenHash: v.string(),
-    storageId: v.id("_storage"),
-    thumbnailStorageId: v.id("_storage"),
     tokenHash: v.string(),
   },
-  handler: async (ctx, args) => {
-    const { request, response } = await responseForUpload(
-      ctx,
-      args.tokenHash,
-      args.responseTokenHash
-    );
-    if (
-      !TRAVELER_FEEDBACK_HASH_PATTERN.test(args.contentDigest) ||
-      args.fileSize < 1 ||
-      args.fileSize > TRAVELER_PHOTO_MAX_BYTES ||
-      !["image/jpeg", "image/png", "image/webp"].includes(args.mimeType)
-    ) {
-      throw new ConvexError("Invalid photo.");
-    }
-    const existing = await ctx.db
-      .query("travelerFeedbackPhotos")
-      .withIndex("by_responseId_contentDigest", (q) =>
-        q.eq("responseId", response._id).eq("contentDigest", args.contentDigest)
-      )
-      .unique();
-    if (existing) {
-      return { photoCount: response.photoCount, success: true };
-    }
-    if (response.photoCount >= TRAVELER_MAX_PHOTOS) {
-      throw new ConvexError("You have already added the maximum of 8 photos.");
-    }
-    await insertWithE2eOwnership(
-      ctx,
-      "travelerFeedbackPhotos",
-      {
-        category: args.category,
-        contentDigest: args.contentDigest,
-        createdAt: Date.now(),
-        fileName: args.fileName,
-        fileSize: args.fileSize,
-        jobCardId: request.jobCardId,
-        mimeType: args.mimeType,
-        requestId: request._id,
-        responseId: response._id,
-        storageId: args.storageId,
-        thumbnailStorageId: args.thumbnailStorageId,
-      },
-      { authUserId: request.createdBy }
-    );
-    await patchWithE2eOwnership(
-      ctx,
-      "travelerFeedbackResponses",
-      response._id,
-      { photoCount: response.photoCount + 1 },
-      { authUserId: request.createdBy }
-    );
-    return { photoCount: response.photoCount + 1, success: true };
+  handler: async (ctx, { responseTokenHash, tokenHash, ...photo }) => {
+    const { request, response } = await responseForUpload(ctx, tokenHash, responseTokenHash);
+    return await attachPhoto(ctx, response, photo, { authUserId: request.createdBy });
   },
   returns: v.object({ photoCount: v.number(), success: v.boolean() }),
 });
@@ -508,6 +606,7 @@ export const listResponses = query({
             mimeType: photo.mimeType,
           })),
           respondentName: response.respondentName,
+          source: response.source,
         };
       })
     );

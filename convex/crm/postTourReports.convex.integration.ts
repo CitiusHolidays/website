@@ -385,3 +385,31 @@ test("assigned Operations equivalents retain Cement scope and a matching custome
       .query(api.crm.postTourReports.workspace, { reportId: saved.id })
   ).rejects.toThrow("FORBIDDEN");
 });
+
+test("deleting a Job Card deletes its reports and their notifications", async () => {
+  const f = await fixture();
+  const archivedId = await f.submit();
+  const submitted = await f
+    .actor("admin")
+    .query(api.crm.postTourReports.workspace, { reportId: archivedId });
+  await f.actor("admin").mutation(api.crm.postTourReports.archive, {
+    expectedRevision: submitted?.report?.revision ?? 0,
+    reportId: archivedId,
+  });
+  await f.save();
+  const kept = await f.t.run((ctx) => ctx.db.query("postTourReports").collect());
+  expect(kept.map((report) => report.status).sort()).toEqual(["archived", "draft"]);
+
+  const deletion = await f
+    .actor("director")
+    .mutation(api.crm.jobCards.remove, { jobCardId: f.jobId });
+  await f.t.finishAllScheduledFunctions(() => vi.runAllTimers());
+  await f.t.run(async (ctx) => {
+    expect(await ctx.db.query("postTourReports").collect()).toEqual([]);
+    expect(await ctx.db.query("notifications").collect()).toEqual([]);
+    expect(await ctx.db.get("jobCards", f.jobId)).toBeNull();
+    expect(await ctx.db.get("jobCardDeletionOperations", deletion.operationId)).toMatchObject({
+      status: "complete",
+    });
+  });
+});

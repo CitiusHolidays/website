@@ -25,6 +25,49 @@ export const navShortcutListResultValidator = v.object({
   tickets: v.array(shortcutValidator),
 });
 
+const dueRowFields = {
+  clientName: v.string(),
+  code: v.string(),
+  date: v.string(),
+  href: v.string(),
+  overdue: v.boolean(),
+};
+export const dueRowValidator = v.union(
+  v.object({
+    ...dueRowFields,
+    destination: v.string(),
+    id: v.union(v.id("jobCards"), v.id("travelBatches")),
+    jobCardId: v.id("jobCards"),
+    kind: v.literal("departure"),
+  }),
+  v.object({
+    ...dueRowFields,
+    destination: v.string(),
+    id: v.id("queries"),
+    kind: v.literal("query"),
+  }),
+  v.object({
+    ...dueRowFields,
+    balanceAmount: v.number(),
+    id: v.id("invoices"),
+    jobCode: v.string(),
+    kind: v.literal("invoice"),
+  })
+);
+export const dueGapValidator = v.union(v.literal("scanLimit"), v.literal("unreadableDate"));
+export const dueSourceValidator = v.union(
+  v.literal("departures"),
+  v.literal("queries"),
+  v.literal("invoices")
+);
+export const dueSoonResultValidator = v.object({
+  complete: v.boolean(),
+  gaps: v.array(dueGapValidator),
+  moreExist: v.boolean(),
+  rows: v.array(dueRowValidator),
+  sources: v.array(dueSourceValidator),
+});
+
 export const reportsOverviewResultValidator = v.object({
   aggregateCoverage: v.object({
     bucketCount: v.number(),
@@ -37,11 +80,14 @@ export const reportsOverviewResultValidator = v.object({
     freshnessMinutes: v.number(),
     updatedAt: v.union(v.string(), v.null()),
   }),
+  /** Which parts counted only the first `detailRowLimit` records, with more behind them. */
+  cut: v.object({ headcount: v.boolean(), totals: v.boolean() }),
   locationHeadcount: v.array(v.object({ count: v.number(), id: v.string(), location: v.string() })),
   revenueByType: v.array(
     v.object({ count: v.number(), queryType: v.string(), revenue: v.number() })
   ),
   summary: v.object({
+    confirmedOnly: v.boolean(),
     confirmedQueries: v.number(),
     confirmedRevenue: v.number(),
     lostQueries: v.number(),

@@ -187,6 +187,81 @@ describe("PortalToast public contract", () => {
     container.remove();
   });
 
+  describe("stands clear of what is at the foot of the screen", () => {
+    const SCREEN_HEIGHT = 800;
+    const TOAST_HEIGHT = 50;
+    const { prototype } = dom.window.HTMLElement;
+    const measured = Object.getOwnPropertyDescriptor(prototype, "offsetHeight");
+    const at = (top, bottom) => ({ bottom, height: bottom - top, left: 0, right: 1000, top });
+    const clearance = () =>
+      document
+        .querySelector("[data-sonner-toaster]")
+        .style.getPropertyValue("--portal-toast-clearance");
+
+    beforeAll(() => {
+      dom.window.innerHeight = SCREEN_HEIGHT;
+      Object.defineProperty(prototype, "offsetHeight", {
+        configurable: true,
+        get: () => TOAST_HEIGHT,
+      });
+      prototype.getBoundingClientRect = function getBoundingClientRect() {
+        if (this.matches("[data-sonner-toaster]")) {
+          return at(SCREEN_HEIGHT - 16, SCREEN_HEIGHT - 16);
+        }
+        return this.dataset.at ? at(...this.dataset.at.split(" ").map(Number)) : at(0, 0);
+      };
+    });
+    afterAll(() => {
+      Object.defineProperty(prototype, "offsetHeight", measured);
+      Reflect.deleteProperty(prototype, "getBoundingClientRect");
+    });
+
+    async function draw(html) {
+      const node = document.createElement("div");
+      node.innerHTML = html;
+      await act(async () => document.body.append(node));
+      await settle();
+      return node;
+    }
+    async function showToast() {
+      const view = await mountHarness();
+      await act(async () => view.container.querySelector("button").click());
+      await settle();
+      return view;
+    }
+    const pageBar = (place) =>
+      `<main class="portal-content-panel"><div class="sticky bottom-0" data-at="${place}"><button>Save</button></div></main>`;
+
+    test("above a bar that comes while it shows, and back when the bar has gone", async () => {
+      const { root } = await showToast();
+      expect(clearance()).toBe("");
+      const page = await draw(pageBar("730 792"));
+      expect(clearance()).toBe("78px");
+      await act(async () => page.remove());
+      await settle();
+      expect(clearance()).toBe("");
+      await act(async () => root.unmount());
+    });
+
+    test("in its usual place when the bar is higher up the page", async () => {
+      await draw(pageBar("300 362"));
+      const { root } = await showToast();
+      expect(clearance()).toBe("");
+      await act(async () => root.unmount());
+    });
+
+    test("above an open window's last row of buttons, whatever the page behind it has", async () => {
+      await draw(pageBar("600 792"));
+      await draw(
+        `<div class="portal-dialog" data-open=""><p class="border-t" data-at="500 780"><button>Row</button></p>
+          <div class="border-t" data-at="700 800"><span>Choose a Job Card.</span><button>Cancel</button></div></div>`
+      );
+      const { root } = await showToast();
+      expect(clearance()).toBe("108px");
+      await act(async () => root.unmount());
+    });
+  });
+
   test("Caps active toasts at five, queues overflow, and reveals it after dismissal", async () => {
     const { container, root } = await mountHarness();
     const [info, success, error] = container.querySelectorAll("button");

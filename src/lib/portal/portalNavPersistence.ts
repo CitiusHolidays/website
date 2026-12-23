@@ -1,13 +1,42 @@
 import { isRuntimeString } from "../runtimeValues";
 export const PORTAL_NAV_PERSISTENCE_KEYS = {
-  collapsedShortcuts: "portal-nav-collapsed-shortcuts",
+  collapsedPanels: "portal-nav-panel-collapsed",
   expandedGroups: "portal-nav-expanded-groups",
+  expandedSections: "portal-nav-expanded-sections",
   expandedShortcuts: "portal-nav-expanded-shortcuts",
 } as const;
 
+/** The desktop sidebar's area panel, the only entry `collapsedPanels` holds today. */
+export const PORTAL_AREA_PANEL = "panel";
+
+/** Due soon, the only entry `expandedSections` holds today. */
+export const PORTAL_DUE_SOON_SECTION = "due-soon";
+
+/** `panel` is the rail with its area panel open, `rail` is the rail alone, `plain` has no rail. */
+export type PortalSidebarForm = "panel" | "plain" | "rail";
+
+/** The sidebar last drawn in this browser, so the next page load starts at its width. */
+export const PORTAL_SIDEBAR_COOKIE = "portal-sidebar";
+const PORTAL_SIDEBAR_COOKIE_SECONDS = 31_536_000;
+
+export function readPortalSidebarForm(value: string | undefined): PortalSidebarForm {
+  return value === "rail" || value === "plain" ? value : "panel";
+}
+
+/** Holds a layout word and nothing about the person. Only portal pages receive it. */
+export function portalSidebarCookie(form: PortalSidebarForm): string {
+  return `${PORTAL_SIDEBAR_COOKIE}=${form}; Path=/portal; Max-Age=${PORTAL_SIDEBAR_COOKIE_SECONDS}; SameSite=Lax`;
+}
+
+export function rememberPortalSidebar(form: PortalSidebarForm) {
+  // biome-ignore lint/suspicious/noDocumentCookie: the Cookie Store API is missing from older Safari and Firefox.
+  document.cookie = portalSidebarCookie(form);
+}
+
 export interface PortalNavPreferences {
-  collapsedShortcuts: Set<string>;
+  collapsedPanels: Set<string>;
   expandedGroups: Set<string>;
+  expandedSections: Set<string>;
   expandedShortcuts: Set<string>;
 }
 
@@ -22,8 +51,9 @@ interface StorageWriter {
 type PortalNavStorage = StorageReader & StorageWriter;
 
 const SERVER_PORTAL_NAV_PREFERENCES: PortalNavPreferences = {
-  collapsedShortcuts: new Set(),
+  collapsedPanels: new Set(),
   expandedGroups: new Set(),
+  expandedSections: new Set(),
   expandedShortcuts: new Set(),
 };
 const PORTAL_NAV_STORAGE_KEYS = new Set<string>(Object.values(PORTAL_NAV_PERSISTENCE_KEYS));
@@ -47,8 +77,9 @@ function readStoredSet(storage: StorageReader, key: string): Set<string> {
 
 export function createInitialPortalNavPreferences(): PortalNavPreferences {
   return {
-    collapsedShortcuts: new Set(),
+    collapsedPanels: new Set(),
     expandedGroups: new Set(),
+    expandedSections: new Set(),
     expandedShortcuts: new Set(),
   };
 }
@@ -68,8 +99,9 @@ export function readPortalNavPreferences(storage: StorageReader | null): PortalN
     return createInitialPortalNavPreferences();
   }
   return {
-    collapsedShortcuts: readStoredSet(storage, PORTAL_NAV_PERSISTENCE_KEYS.collapsedShortcuts),
+    collapsedPanels: readStoredSet(storage, PORTAL_NAV_PERSISTENCE_KEYS.collapsedPanels),
     expandedGroups: readStoredSet(storage, PORTAL_NAV_PERSISTENCE_KEYS.expandedGroups),
+    expandedSections: readStoredSet(storage, PORTAL_NAV_PERSISTENCE_KEYS.expandedSections),
     expandedShortcuts: readStoredSet(storage, PORTAL_NAV_PERSISTENCE_KEYS.expandedShortcuts),
   };
 }

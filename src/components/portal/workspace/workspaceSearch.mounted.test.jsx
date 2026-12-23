@@ -53,6 +53,7 @@ beforeAll(() => {
     "MouseEvent",
     "HTMLInputElement",
     "InputEvent",
+    "KeyboardEvent",
     "MutationObserver",
   ]) {
     globalThis[key] = key === "window" ? dom.window : dom.window[key];
@@ -73,6 +74,7 @@ beforeAll(() => {
   }));
   mock.module("convex/react", () => ({
     useAction: () => mutation,
+    useConvex: () => undefined,
     useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
     useMutation: () => mutation,
     usePaginatedQuery: (reference, args) => ({
@@ -109,7 +111,9 @@ async function mountWorkspace(initialUrl = "/portal/queries") {
   const { PortalAccessProvider } = await import("@/components/portal/PortalAccessContext");
   const { PortalToastProvider } = await import("@/components/portal/PortalToast");
   const { PortalConfirmProvider } = await import("@/components/portal/PortalConfirmDialog");
-  const { default: PortalListToolbar } = await import("@/components/portal/PortalListToolbar");
+  const { PortalWorkspaceHeader } = await import(
+    "@/components/portal/workspace/PortalWorkspaceHeader"
+  );
   const { usePortalWorkspaceState } = await import("@/components/portal/usePortalWorkspaceState");
   const { QueriesView } = await import("@/components/portal/workspace/QueriesView");
   const { PORTAL_PERMISSIONS: P } = await import("@/lib/portal/constants");
@@ -121,15 +125,7 @@ async function mountWorkspace(initialUrl = "/portal/queries") {
     const { header } = model.chrome;
     return (
       <>
-        <PortalListToolbar
-          dateRange={header.dateRange}
-          filtersActive={header.filtersActive}
-          onClearAllFilters={header.clearAllFilters}
-          search={header.search}
-          setDateRange={header.setDateRangeWithUrl}
-          setSearch={header.setSearchWithUrl}
-          title="Queries"
-        />
+        <PortalWorkspaceHeader workspace={header} />
         <QueriesView {...model.route.content.props} />
       </>
     );
@@ -183,6 +179,10 @@ async function enterSearch(container, value) {
         inputType: "insertText",
       })
     );
+  });
+  // Enter commits typed text without waiting for the pause.
+  await act(() => {
+    input.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter" }));
   });
 }
 
@@ -327,8 +327,8 @@ test("Rapid search and history-scope changes retain the latest Query filters", a
   const workspace = await mountWorkspace();
   try {
     await enterSearch(workspace.container, "Alpha");
-    const lost = [...workspace.container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Lost queries"
+    const lost = [...workspace.container.querySelectorAll("button")].find((button) =>
+      button.textContent.startsWith("Lost")
     );
     await act(async () => lost.click());
     await enterSearch(workspace.container, "Bravo");
@@ -343,10 +343,8 @@ test("Rapid search and history-scope changes retain the latest Query filters", a
     });
     expect(workspace.container.textContent).toContain("Q-LOST-BRAVO");
     expect(workspace.container.textContent).not.toContain("Q-BRAVO");
-    const active = [...workspace.container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Active queries"
-    );
-    await act(async () => active.click());
+    expect(lost.getAttribute("aria-pressed")).toBe("true");
+    await act(async () => lost.click());
     await workspace.flushRoutes();
     await workspace.render();
     expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({ q: "Bravo" });

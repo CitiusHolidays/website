@@ -11,8 +11,10 @@ import {
   jobCardIdResultValidator,
   pnrIdResultValidator,
   pnrListPageResultValidator,
+  pnrListRowResultValidator,
   seatAllocationIdResultValidator,
   seatAllocationListPageResultValidator,
+  seatAllocationListRowResultValidator,
   ticketIdResultValidator,
   ticketingDashboardResultValidator,
   ticketListPageResultValidator,
@@ -30,14 +32,15 @@ import {
   handleRemovePnr,
   handleUpdatePnr,
 } from "./pnrCommands";
-import { handleListPnrs } from "./pnrReads";
+import { handleGetPnrListRow, handleListPnrs } from "./pnrReads";
 import {
   handleRemoveManySeatAllocations,
   handleRemoveSeatAllocation,
   handleSaveSeatAllocation,
   handleUpdateSeatAllocation,
 } from "./seatCommands";
-import { handleListSeatAllocations } from "./seatReads";
+import { handleGetSeatListRow, handleListSeatAllocations } from "./seatReads";
+import { seenArgs } from "./seenValues";
 import {
   handleCreateTicket,
   handleRemoveManyTickets,
@@ -82,6 +85,12 @@ export const listPnrs = query({
   returns: pnrListPageResultValidator,
 });
 
+export const getPnrListRow = query({
+  args: { pnrId: v.string() },
+  handler: handleGetPnrListRow,
+  returns: pnrListRowResultValidator,
+});
+
 export const createPnr = mutation({
   args: {
     airline: v.string(),
@@ -102,6 +111,7 @@ export const updatePnr = mutation({
     pnrCode: v.optional(v.string()),
     pnrId: v.string(),
     route: v.optional(v.string()),
+    ...seenArgs,
     status: v.optional(v.string()),
     totalSeats: v.optional(v.number()),
   },
@@ -151,6 +161,7 @@ export const updateTicket = mutation({
     pnrId: v.optional(v.string()),
     seatNumber: v.optional(v.string()),
     seatPreference: v.optional(v.string()),
+    ...seenArgs,
     ticketId: v.string(),
     ticketNumber: v.optional(v.string()),
     ticketStatus: v.optional(ticketStatusValidator),
@@ -196,6 +207,12 @@ export const listSeatAllocations = query({
   returns: seatAllocationListPageResultValidator,
 });
 
+export const getSeatListRow = query({
+  args: { seatAllocationId: v.string() },
+  handler: handleGetSeatListRow,
+  returns: seatAllocationListRowResultValidator,
+});
+
 export const saveSeatAllocation = mutation({
   args: {
     jobCardId: v.string(),
@@ -215,6 +232,7 @@ export const updateSeatAllocation = mutation({
     pnrId: v.optional(v.string()),
     seatAllocationId: v.string(),
     seatNumber: v.optional(v.string()),
+    ...seenArgs,
     status: v.optional(seatStatusValidator),
     travellerId: v.optional(v.string()),
   },

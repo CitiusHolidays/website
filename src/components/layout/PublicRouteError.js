@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { isRuntimeString } from "@/lib/runtimeValues";
 
 /**
@@ -9,6 +8,9 @@ import { isRuntimeString } from "@/lib/runtimeValues";
  * so it carries its own night surface: the public header's white links sit on it the same way they
  * sit on every public hero. Without that header it fills the viewport. It always offers a retry
  * and a way home.
+ *
+ * The way home is a plain link: it loads the site anew after a failure, and `next/link` here would be
+ * sent twice more with every page, as the root and global boundaries each carry their own copy.
  */
 export default function PublicRouteError({ error, retry, underPublicHeader = false }) {
   // Server Component failures arrive as Error instances carrying a log-matching digest.
@@ -38,12 +40,12 @@ export default function PublicRouteError({ error, retry, underPublicHeader = fal
           >
             Try again
           </button>
-          <Link
+          <a
             className="inline-flex min-h-11 items-center justify-center rounded-full border border-white/30 px-6 font-semibold text-sm text-white transition-colors hover:border-white/60 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-public-orange-ink focus-visible:outline-offset-4"
             href="/"
           >
             Back to Citius Holidays
-          </Link>
+          </a>
         </div>
         {digest ? (
           <p className="mt-8 text-white/60 text-xs">

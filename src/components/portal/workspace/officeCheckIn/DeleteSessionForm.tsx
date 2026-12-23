@@ -2,8 +2,11 @@
 
 import { api } from "@convex/_generated/api";
 import { useMutation } from "convex/react";
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, useState } from "react";
+import { PortalForm } from "@/components/portal/PortalForm";
 import { usePortalToast } from "@/components/portal/PortalToast";
+import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
+import { SteadyLabel } from "@/components/portal/SteadyLabel";
 import { ControlledDialogClose, ControlledDialogTitle } from "@/components/ui/application-dialog";
 import {
   DELETE_SESSION_COPY,
@@ -46,21 +49,14 @@ export function DeleteSessionForm({
   const toast = usePortalToast();
   const deleteCheckIn = useMutation(api.crm.officeCheckIns.deleteCheckIn);
   const [reason, setReason] = useState("");
-  const [reasonError, setReasonError] = useState<string | null>(null);
+  useReportUnsavedChanges(Boolean(reason.trim()));
   const [serverError, setServerError] = useState("");
   const [busy, setBusy] = useState(false);
-  const reasonRef = useRef<HTMLTextAreaElement | null>(null);
   const span = formatSessionSpan(session, timeZone);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy) {
-      return;
-    }
-    const problem = deleteReasonProblem(reason, deletion);
-    setReasonError(problem);
-    if (problem) {
-      reasonRef.current?.focus();
       return;
     }
     setBusy(true);
@@ -87,10 +83,14 @@ export function DeleteSessionForm({
   };
 
   return (
-    <form className="flex min-h-0 flex-1 flex-col" noValidate onSubmit={submit}>
+    <PortalForm
+      className="flex min-h-0 flex-1 flex-col"
+      onSubmit={submit}
+      problems={() => ({ reason: deleteReasonProblem(reason, deletion) })}
+    >
       <DialogBody>
         <div className="mb-4">
-          <ControlledDialogTitle className="font-heading font-semibold text-citius-blue text-lg">
+          <ControlledDialogTitle className="text-pretty font-heading font-semibold text-[length:var(--portal-page-title-size)] text-brand-dark leading-tight">
             Delete session?
           </ControlledDialogTitle>
           <p className="mt-1 text-brand-muted text-sm">{subtitle}</p>
@@ -99,9 +99,7 @@ export function DeleteSessionForm({
         <p className="mt-2 text-brand-dark text-sm">{DELETE_SESSION_COPY[deletion]}</p>
         <div className="mt-4">
           <ReasonField
-            error={reasonError}
             help={REASON_HELP[deletion]}
-            inputRef={reasonRef}
             onChange={setReason}
             placeholder="For example: test clock-in"
             value={reason}
@@ -127,9 +125,9 @@ export function DeleteSessionForm({
           disabled={busy}
           type="submit"
         >
-          {busy ? "Deleting…" : "Delete session"}
+          <SteadyLabel label="Delete session" saving={busy} savingLabel="Deleting…" />
         </button>
       </DialogFooter>
-    </form>
+    </PortalForm>
   );
 }

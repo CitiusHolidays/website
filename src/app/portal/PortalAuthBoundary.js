@@ -1,12 +1,14 @@
 import { anyApi } from "convex/server";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import PortalShell from "@/components/portal/PortalShell";
+import { PortalSurface } from "@/components/portal/PortalSurface";
 import { ConvexClientProvider } from "@/components/providers/ConvexClientProvider";
 import PortalMotionThemeProvider from "@/components/providers/PortalMotionThemeProvider";
 import ReducedMotionProvider from "@/components/providers/ReducedMotionProvider";
 import { fetchAuthMutation, getToken, requireAuth } from "@/lib/auth-server";
+import { PORTAL_SIDEBAR_COOKIE, readPortalSidebarForm } from "@/lib/portal/portalNavPersistence";
 import { RETURN_PATH_HEADER } from "@/lib/requestReturnPath";
 
 // All request-derived identity, authorization, and CRM work stays behind this
@@ -37,6 +39,10 @@ export default async function PortalAuthBoundary({ children }) {
     redirect("/account?portal=unauthorized");
   }
 
+  const rememberedSidebar = readPortalSidebarForm(
+    (await cookies()).get(PORTAL_SIDEBAR_COOKIE)?.value
+  );
+
   // The browser starts on the token this request already holds, so Convex
   // connects and tables start loading without first fetching a session and a
   // fresh token. The page is private and never cached (next.config.mjs).
@@ -44,7 +50,8 @@ export default async function PortalAuthBoundary({ children }) {
     <ConvexClientProvider initialToken={token}>
       <ReducedMotionProvider>
         <PortalMotionThemeProvider>
-          <PortalShell access={access} user={user}>
+          <PortalSurface />
+          <PortalShell access={access} rememberedSidebar={rememberedSidebar} user={user}>
             {children}
           </PortalShell>
         </PortalMotionThemeProvider>

@@ -28,6 +28,9 @@ const DEEP_LINK_KEYS = [
 
 const HEADER_KEYS = [
   "access",
+  "allowed",
+  "calendarOpen",
+  "canFetch",
   "clearAllFilters",
   "dateRange",
   "error",
@@ -42,12 +45,17 @@ const HEADER_KEYS = [
   "openModal",
   "pagination",
   "periodFiltered",
+  "pipelineFilters",
+  "pipelineMode",
+  "roomCountSummary",
+  "rowsUpdating",
   "search",
+  "searchInput",
   "searchPreparing",
   "setDateRangeWithUrl",
   "setJobCardFilterWithUrl",
+  "setLeadStage",
   "setListFilterValue",
-  "setSearchWithUrl",
   "showJobCardFilter",
   "team",
   "ticketDashboard",
@@ -81,6 +89,7 @@ const MODAL_KEYS = [
   "closeModal",
   "commitFlightImport",
   "commitPassengerImport",
+  "dialogTeam",
   "error",
   "fieldErrors",
   "flightItinerary",
@@ -114,12 +123,10 @@ const MODAL_KEYS = [
   "removeFinalizedPdf",
   "removeProposalAttachment",
   "removeQueryAttachment",
-  "saveFlash",
   "setPendingExpenseProofFiles",
   "setPendingProposalFiles",
   "setPendingQueryFiles",
   "submit",
-  "team",
   "travellers",
   "travellersWithoutVisa",
   "updateForm",
@@ -147,6 +154,8 @@ export interface PortalWorkspaceModel {
     view: string;
   };
   modal: PortalSpreadsheetModalWorkspaceSlice;
+  /** Everything a record document may need; see `src/components/portal/record/recordTypes.ts`. */
+  record: PortalWorkspaceImplementationState;
   route: PortalRouteModel;
 }
 
@@ -163,6 +172,7 @@ export function createPortalWorkspaceModel(
     },
     lifecycle: { gate: workspace.gate, view: workspace.view },
     modal: pickFields(workspace, MODAL_KEYS),
+    record: workspace,
     route: createPortalRouteModel(workspace.view, workspace),
   };
 }

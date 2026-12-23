@@ -7,9 +7,19 @@ export interface ListFiltersState {
 
 export type PortalWorkspaceForm = Partial<PortalFormState> & {
   _creationNotificationQueryId?: string;
+  /** The approval a decision window is about, in the words of its row. Only shown, never sent. */
+  _decidedRequest?: string;
   _confirmedOfferQueryId?: string;
   _confirmedOfferState?: "loading" | "missing" | "ready";
   _focusedDetailState?: "loading" | "missing" | "ready";
+  _linkedProposalCode?: string;
+  /** The linked record a field shows when the loaded list does not hold it. */
+  _linkedRecordId?: string;
+  _linkedRecordLabel?: string;
+  /** What each field held before this person first changed it. Saving sends only what differs. */
+  _opened?: Record<string, JsonValue>;
+  /** What the server said its fields hold now, after it refused a change. */
+  _saved?: Record<string, JsonValue>;
   entryPoint?: "jobCard" | "proposal" | "query";
   focusedDetailType?: "jobCard" | "proposal" | "query";
   proposalRevision?: number;
@@ -116,6 +126,5 @@ export function resetWorkspaceView(viewRef: { current: string }, view: string) {
     pendingExpenseProofFiles: [],
     pendingProposalFiles: [],
     pendingQueryFiles: [],
-    saveFlash: false,
   };
 }

@@ -1,0 +1,106 @@
+import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
+import { createRequire } from "node:module";
+import { JSDOM } from "jsdom";
+
+const dom = new JSDOM("<!doctype html><html><body></body></html>", {
+  url: "https://citius.test/portal/leave",
+});
+const VIEW_TEXT = "The leave requests";
+let createRoot;
+let hydrateRoot;
+let LeaveView;
+let codeArrives;
+let mounted = [];
+
+const pause = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+/** Milliseconds until this is so; React's own clock runs, as it would without `act`. */
+async function timeUntil(isSo) {
+  const start = performance.now();
+  while (!isSo() && performance.now() - start < 1000) {
+    // biome-ignore lint/performance/noAwaitInLoops: It looks again and again until it is so.
+    await pause(5);
+  }
+  return performance.now() - start;
+}
+
+beforeAll(async () => {
+  for (const key of ["document", "Element", "Event", "HTMLElement", "Node"]) {
+    globalThis[key] = dom.window[key];
+  }
+  globalThis.window = dom.window;
+  // The bundler swaps `next/dynamic` for this implementation in the App Router.
+  const appDynamic = createRequire(import.meta.url)("next/dist/shared/lib/app-dynamic");
+  mock.module("next/dynamic", () => ({ default: appDynamic.default }));
+  const codeCame = new Promise((resolve) => {
+    codeArrives = resolve;
+  });
+  mock.module("@/components/portal/workspace/admin/LeaveView", async () => {
+    await codeCame;
+    return { LeaveView: ({ note }) => <p>{`${VIEW_TEXT} ${note}`}</p> };
+  });
+  ({ createRoot, hydrateRoot } = await import("react-dom/client"));
+  ({ LeaveView } = await import("@/components/portal/workspace/portalLazyViews"));
+});
+
+afterEach(() => {
+  for (const { container, root } of mounted) {
+    root.unmount();
+    container.remove();
+  }
+  mounted = [];
+});
+
+afterAll(() => {
+  mock.restore();
+  dom.window.close();
+});
+
+function open(html) {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const page = <LeaveView note="of June" />;
+  const errors = [];
+  let root;
+  if (html) {
+    container.innerHTML = html;
+    root = hydrateRoot(container, page, { onRecoverableError: (error) => errors.push(error) });
+  } else {
+    root = createRoot(container);
+    root.render(page);
+  }
+  mounted.push({ container, root });
+  return { container, errors, text: () => container.textContent };
+}
+
+test("A page answers the press with its loading panel, and is there as soon as its code is", async () => {
+  const page = open();
+  expect(await timeUntil(() => page.container.childElementCount > 0)).toBeLessThan(100);
+  expect(page.text()).not.toContain(VIEW_TEXT);
+  codeArrives();
+  // React would hold a Suspense boundary's content back until 300 ms after its fallback showed.
+  expect(await timeUntil(() => page.text().includes(VIEW_TEXT))).toBeLessThan(150);
+  expect(page.text()).toBe(`${VIEW_TEXT} of June`);
+});
+
+test("With its code there, a page opens without its loading panel", async () => {
+  const { flushSync } = await import("react-dom");
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  mounted.push({ container, root });
+  flushSync(() => root.render(<LeaveView note="of July" />));
+  expect(container.textContent).toBe(`${VIEW_TEXT} of July`);
+});
+
+test("A page that came as HTML from the server keeps it", async () => {
+  const { renderToReadableStream } = await import("react-dom/server");
+  const stream = await renderToReadableStream(<LeaveView note="of May" />);
+  await stream.allReady;
+  const html = await new Response(stream).text();
+  expect(html).toContain(`${VIEW_TEXT} of May`);
+  const page = open(html.replace("of May", "of June"));
+  const drawn = page.container.querySelector("p");
+  await pause(50);
+  expect(page.errors).toEqual([]);
+  expect(page.container.querySelector("p")).toBe(drawn);
+});

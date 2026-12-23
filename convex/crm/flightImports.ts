@@ -10,6 +10,7 @@ import {
   compactPageItems,
   mapInBoundedBatches,
 } from "./paginationPolicy";
+import { assertInGroup, loadWritableJob } from "./tourManagerGroupScope";
 
 export const flightSegmentInput = v.object({
   airline: v.string(),
@@ -117,10 +118,11 @@ export async function commitFlightImportForTest(
   if (!jobCardId) {
     throw new Error("Invalid Job Card id");
   }
-  const job = await getVisibleJob(ctx, access, jobCardId);
-  if (!job) {
+  const writable = await loadWritableJob(ctx, access, jobCardId);
+  if (!writable) {
     throw new Error("FORBIDDEN");
   }
+  const { job, scope } = writable;
   const now = Date.now();
   let createdGroups = 0;
   let updatedGroups = 0;
@@ -129,6 +131,9 @@ export async function commitFlightImportForTest(
 
   for (const group of args.groups) {
     const importKey = groupImportKey(group.sourceSheet, group.groupIndex);
+    if (group.travelBatchId?.trim()) {
+      assertInGroup(scope, { travelBatchId: group.travelBatchId.trim() });
+    }
     const summary = summarizeGroup(group);
     // biome-ignore lint/performance/noAwaitInLoops: each group replaces one ordered itinerary atomically.
     const travelBatchId = await resolveImportTravelBatchId(ctx, jobCardId, group);
@@ -138,6 +143,7 @@ export async function commitFlightImportForTest(
         q.eq("jobCardId", jobCardId).eq("importKey", importKey)
       )
       .first();
+    assertInGroup(scope, { travelBatchId }, ...(existingGroup ? [existingGroup] : []));
     let flightGroupId: Id<"flightGroups">;
     const groupFields = {
       airline: summary.airline,

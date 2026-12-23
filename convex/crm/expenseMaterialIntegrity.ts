@@ -69,6 +69,7 @@ export function resetExpenseApprovalPatch(expense: Doc<"expenseEntries">, now: n
     managerReviewedByName: undefined,
     managerReviewStatus: "Pending" as const,
     reimbursementStatus: "Not Submitted" as const,
+    rejectionReason: undefined,
     submittedForApprovalAt: undefined,
     updatedAt: now,
   };

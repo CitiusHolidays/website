@@ -74,7 +74,7 @@ describe("private guest contacts", () => {
       jobCardId,
     });
     expect(await actor.query(api.crm.travellers.getListRow, { travellerId: id })).toMatchObject({
-      contactNo: "+91 99999 00001",
+      contactNo: "+919999900001",
       email: "asha@example.test",
       marketingConsent: "not_recorded",
     });

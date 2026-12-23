@@ -11,28 +11,6 @@ export function resolveDeepLink({ open, id, queryId }, collections) {
     return { status: "none" };
   }
 
-  if (open === "approval") {
-    if (!id) {
-      return { status: "missing" };
-    }
-    if (collections.approvals === undefined) {
-      return { status: "loading" };
-    }
-    const approval = collections.approvals.find((row) => row.id === id);
-    if (!approval) {
-      return { status: "missing" };
-    }
-    if (approval.entityType === "expense") {
-      return {
-        entityId: approval.entityId,
-        modal: "expense",
-        queryId: null,
-        status: "resolved",
-      };
-    }
-    return { status: "missing" };
-  }
-
   if (open === "jobCard" && queryId && !id) {
     if (collections.queries === undefined) {
       return { status: "loading" };

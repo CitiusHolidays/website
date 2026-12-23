@@ -63,7 +63,10 @@ export function Field({
       ) : null}
       {error ? (
         <BaseField.Error
-          className={cn("mt-1 text-xs", surface === "account" ? "text-[#9b3d32]" : "text-red-700")}
+          className={cn(
+            "mt-1 text-xs",
+            surface === "account" ? "text-[#9b3d32]" : "text-portal-danger"
+          )}
           match
           role="alert"
         >

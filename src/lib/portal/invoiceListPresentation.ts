@@ -1,3 +1,4 @@
+import { indiaCalendarDate } from "@convex/crm/referenceTimePolicy";
 import type { PortalGridAttention } from "./portalDataGrid";
 
 const ISO_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -23,16 +24,21 @@ export function invoiceDueDatePresentation(
   };
 }
 
+/** Late from the day after the due date in India, as on the Outstanding tab and the home. */
 export function getInvoiceAttention(
   invoice: InvoiceAttentionInput,
-  todayIso = new Date().toISOString().slice(0, 10)
+  todayIso = indiaCalendarDate(Date.now())
 ): PortalGridAttention | undefined {
   if (!(Number(invoice.balanceAmount) > 0)) {
     return;
   }
   const due = invoiceDueDatePresentation(invoice.dueDate);
   if (due.sortValue && due.sortValue < todayIso) {
-    return { label: `Overdue: due ${due.display}`, tone: "danger" };
+    return { label: `Overdue: due ${due.display}`, tone: "warning" };
   }
-  return { label: `Outstanding balance: due ${due.display}`, tone: "warning" };
+  // Without a due date nobody can tell whether it is late, so that one still asks for a look.
+  return {
+    label: `Outstanding balance: due ${due.display}`,
+    tone: due.sortValue ? "neutral" : "warning",
+  };
 }

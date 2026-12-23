@@ -1,5 +1,6 @@
+import { LeaveBodyLoading } from "@/components/portal/PageLoadingPanels";
 import PortalWorkspace from "@/components/portal/PortalWorkspace";
 
 export default function EmployeesOnLeavePage() {
-  return <PortalWorkspace view="employees-on-leave" />;
+  return <PortalWorkspace bodyLoading={<LeaveBodyLoading />} view="employees-on-leave" />;
 }

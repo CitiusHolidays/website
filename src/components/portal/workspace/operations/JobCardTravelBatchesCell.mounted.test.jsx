@@ -47,6 +47,7 @@ async function mount({ canManage = true, travelBatchCount = 2 } = {}) {
         canManage={canManage}
         job={{ id: "job-1", travelBatchCount }}
         openModal={(...args) => opened.push(args)}
+        today="2026-01-10"
       />
     )
   );
@@ -102,6 +103,7 @@ describe("Job Card travel series cell", () => {
     await expand(container);
     expect(container.textContent).toContain("B-1");
     expect(container.textContent).toContain("Goa · 3 pax · 2 rooms");
+    expect(container.querySelector('[title="01/02/2026"]').textContent).toBe("1 Feb");
     expect(container.textContent).not.toContain("No series");
 
     await act(async () => findButton(container, "Load more series").click());

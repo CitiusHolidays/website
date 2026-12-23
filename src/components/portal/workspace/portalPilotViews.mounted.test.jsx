@@ -4,15 +4,19 @@ import { JSDOM } from "jsdom";
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { PortalToastProvider } from "@/components/portal/PortalToast";
+import { drawBothRowLayouts } from "@/components/portal/rowLayoutTestDom";
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
+import { selectedLeadStage } from "@/lib/portal/leadStageFilter";
 import { getListFilterConfig } from "@/lib/portal/listFilterConfig";
 import { pipeViewRows } from "@/lib/portal/pipeViewRows";
 import { queryHistoryScopeForView } from "@/lib/portal/queryHistory";
+import { createPortalSearchInput } from "@/lib/portal/searchInput";
 import { parseUrlFilterState } from "@/lib/portal/urlFilterState";
 import { ContractingView } from "./ContractingView";
 import { ProposalsView } from "./ProposalsView";
 import { buildPortalWorkspaceFilters } from "./portalWorkspaceFilters";
 import { QueriesView } from "./QueriesView";
+import { StageBar } from "./stageBar/StageBar";
 
 let queryRecords = [];
 let queryArgs;
@@ -134,6 +138,7 @@ describe("Mounted portal pilot views", () => {
           salesStatus: "Proposal in discussion",
         });
         const [search, setSearch] = useState("Acme");
+        const [searchInput] = useState(() => createPortalSearchInput("Acme"));
         const [dateRange, setDateRange] = useState({ from: "2026-10-01", to: "2026-10-31" });
         controller = buildPortalWorkspaceFilters({
           allowed: true,
@@ -146,7 +151,7 @@ describe("Mounted portal pilot views", () => {
           removeSavedView: noopMutation,
           savedViews: [],
           search,
-          searchParams: new URLSearchParams(window.location.search),
+          searchInput,
           setDateRange,
           setJobCardFilter: noop,
           setListFilters,
@@ -175,7 +180,6 @@ describe("Mounted portal pilot views", () => {
           deleteItem: noopMutation,
           has: denyPermission,
           historyScope: queryHistoryScopeForView(surface, listFilters),
-          onHistoryScopeChange: controller.setQueryHistoryScope,
           openModal: noop,
           removeQuery: noopMutation,
           rows: pipeViewRows(data.queries, {
@@ -189,21 +193,41 @@ describe("Mounted portal pilot views", () => {
           }),
         };
         return surface === "queries" ? (
-          <QueriesView
-            {...shared}
-            getFinalizedPdfUrl={noopUrl}
-            getQueryAttachmentUrl={noopUrl}
-            submitToContracting={noopMutation}
-          />
+          <>
+            <StageBar
+              label="Lead stage"
+              onSelect={controller.setLeadStage}
+              selected={selectedLeadStage(listFilters)}
+              stages={["Proposal", "Lost"]}
+            />
+            <QueriesView
+              {...shared}
+              getFinalizedPdfUrl={noopUrl}
+              getQueryAttachmentUrl={noopUrl}
+              submitToContracting={noopMutation}
+            />
+          </>
         ) : (
-          <ContractingView {...shared} canAssign={false} proposals={[]} team={[]} />
+          <ContractingView
+            {...shared}
+            canAssign={false}
+            onHistoryScopeChange={controller.setQueryHistoryScope}
+            proposals={[]}
+            team={[]}
+          />
         );
       }
       const view = await mount(<QueryHistory />);
-      const history = view.container.querySelector('fieldset[aria-label="Query history"]');
-      const buttons = [...history.querySelectorAll("button")];
-      const active = buttons.find((button) => button.textContent.trim() === "Active queries");
-      const archive = buttons.find((button) => button.textContent.trim() === "Lost queries");
+      const staged = surface === "queries";
+      const controls = view.container.querySelector(
+        `fieldset[aria-label="${staged ? "Lead stage" : "Query history"}"]`
+      );
+      const control = (name) =>
+        [...controls.querySelectorAll("button")].find((button) =>
+          button.textContent.trim().startsWith(name)
+        );
+      const active = control(staged ? "Proposal" : "Active queries");
+      const archive = control(staged ? "Lost" : "Lost queries");
       expect(active.getAttribute("aria-pressed")).toBe("true");
       expect(queryArgs).toMatchObject({
         historyScope: "active",
@@ -211,7 +235,8 @@ describe("Mounted portal pilot views", () => {
         search: "Acme",
       });
       expect(view.container.textContent).toContain("Q-ACTIVE");
-      expect(view.container.textContent).toContain("Q-STAGE");
+      // The stage bar shows a picked stage, so the list holds only that stage.
+      expect(view.container.textContent.includes("Q-STAGE")).toBe(!staged);
       expect(view.container.textContent).not.toContain("Q-LOST");
       await act(async () => archive.click());
       expect(archive.getAttribute("aria-pressed")).toBe("true");
@@ -245,8 +270,9 @@ describe("Mounted portal pilot views", () => {
         pathname,
         view: surface,
       });
-      await act(async () => active.click());
-      expect(active.getAttribute("aria-pressed")).toBe("true");
+      // Pressing the picked stage again picks none, which is the active list.
+      await act(async () => (staged ? archive : active).click());
+      expect(archive.getAttribute("aria-pressed")).toBe("false");
       expect(view.container.textContent).toContain("Q-ACTIVE");
       expect(view.container.textContent).toContain("Q-STAGE");
       expect(view.container.textContent).not.toContain("Q-LOST");
@@ -265,6 +291,11 @@ describe("Mounted portal pilot views", () => {
     });
   }
   test("Queries preserves the Sales submit action and typed query identity", async () => {
+    // The files are behind Columns, so this person has turned them on.
+    window.localStorage.setItem(
+      "portal-columns:queries",
+      '{"itinerary":true,"proposal-document":true}'
+    );
     const submitted = [];
     const submitToContracting = async (args) => submitted.push(args);
     const view = await mount(
@@ -309,6 +340,7 @@ describe("Mounted portal pilot views", () => {
     expect(submitted).toEqual([{ queryId: "query-1" }]);
 
     await view.unmount();
+    window.localStorage.clear();
   });
 
   test("Queries reserves prominent attention treatment for real exceptions", async () => {
@@ -351,6 +383,8 @@ describe("Mounted portal pilot views", () => {
       />
     );
 
+    // The phone card spells the reason out; the table keeps it in the mark's tooltip.
+    await drawBothRowLayouts();
     expect(view.container.textContent).not.toContain("No open exception");
     expect(view.container.textContent).toContain("Contracting SPOC unassigned");
     expect(view.container.querySelectorAll('[data-attention="warning"]')).toHaveLength(2);
@@ -358,7 +392,7 @@ describe("Mounted portal pilot views", () => {
     await view.unmount();
   });
 
-  test("Contracting preserves Contracting SPOC and With Sales handoff presentation", async () => {
+  test("Contracting preserves Contracting SPOC presentation", async () => {
     const view = await mount(
       <ContractingView
         access={{ roles: ["Contracting"] }}
@@ -406,14 +440,13 @@ describe("Mounted portal pilot views", () => {
 
     expect(view.container.textContent).toContain("Contracting SPOC");
     expect(view.container.textContent).toContain("Cora Contracting");
-    expect(view.container.textContent).toContain("With Sales");
-    expect(view.container.textContent).toContain("Travel in Series");
-    expect(view.container.textContent).toContain("Batch A then Batch B");
+    // Travel in Series starts hidden; ContractingView.mounted.test.jsx reads it through Columns.
+    expect(view.container.textContent).not.toContain("Batch A then Batch B");
 
     await view.unmount();
   });
 
-  test("Proposals preserves With Sales and Proposal Doc presentation", async () => {
+  test("Proposals preserves With Sales presentation", async () => {
     const view = await mount(
       <ProposalsView
         deleteItem={noopMutation}
@@ -440,7 +473,8 @@ describe("Mounted portal pilot views", () => {
 
     expect(view.container.textContent).toContain("P-0001");
     expect(view.container.textContent).toContain("With Sales");
-    expect(view.container.textContent).toContain("acme-final.pdf");
+    // Proposal Doc starts hidden; ProposalsView.mounted.test.jsx reads it through Columns.
+    expect(view.container.textContent).not.toContain("acme-final.pdf");
     expect(view.container.textContent).not.toContain("Upload PDF");
 
     await view.unmount();

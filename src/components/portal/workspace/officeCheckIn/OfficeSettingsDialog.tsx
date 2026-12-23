@@ -11,9 +11,13 @@ import {
 } from "@convex/crm/officeCheckInVerification";
 import { useMutation } from "convex/react";
 import { ChevronRight } from "lucide-react";
-import { type ChangeEvent, type FormEvent, useId, useRef, useState } from "react";
+import { type ChangeEvent, type FormEvent, useId, useState } from "react";
+import { useFieldMessage } from "@/components/portal/formChecksContext";
 import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
+import { FieldMessage, PortalForm } from "@/components/portal/PortalForm";
 import { usePortalToast } from "@/components/portal/PortalToast";
+import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
+import { SteadyLabel } from "@/components/portal/SteadyLabel";
 import { ControlledDialogClose, ControlledDialogTitle } from "@/components/ui/application-dialog";
 import { Select } from "@/components/ui/application-select";
 import {
@@ -22,6 +26,8 @@ import {
   REQUIREMENT_CHOICES,
 } from "@/lib/officeCheckIn/presentation";
 import {
+  addressField,
+  addressNameField,
   checkRuleDraft,
   draftFromRule,
   formatCoordinates,
@@ -33,6 +39,7 @@ import {
 } from "@/lib/officeCheckIn/ruleDraft";
 import { formatConvexError } from "../portalWorkspaceListHelpers";
 import {
+  AttentionLine,
   DialogBody,
   DialogFooter,
   FIELD_HINT,
@@ -54,23 +61,30 @@ function initialDraft(office: OverviewOffice): RuleDraft {
 }
 
 function TextField({
+  fieldKey,
   hint,
   inputMode,
   label,
+  maxLength,
   mono = false,
   onChange,
   placeholder,
   value,
 }: {
+  /** Names the field for `checkRuleDraft`. */
+  fieldKey: string;
   hint?: string;
   inputMode?: "decimal" | "numeric" | "text";
   label: string;
+  maxLength?: number;
   mono?: boolean;
   onChange: (value: string) => void;
   placeholder?: string;
   value: string;
 }) {
   const id = useId();
+  const message = useFieldMessage(id);
+  const describedBy = [hint && `${id}-hint`, message && `${id}-message`].filter(Boolean).join(" ");
   const handleChange = (event: ChangeEvent<HTMLInputElement>) =>
     onChange(event.currentTarget.value);
   return (
@@ -79,11 +93,14 @@ function TextField({
         {label}
       </label>
       <input
-        aria-describedby={hint ? `${id}-hint` : undefined}
+        aria-describedby={describedBy || undefined}
+        aria-invalid={message ? true : undefined}
         autoComplete="off"
-        className={`${INPUT} ${mono ? "font-mono" : ""} tabular-nums`}
+        className={`${INPUT} ${mono ? "font-mono" : ""} tabular-nums aria-[invalid=true]:border-portal-danger`}
+        data-field-key={fieldKey}
         id={id}
         inputMode={inputMode}
+        maxLength={maxLength}
         onChange={handleChange}
         placeholder={placeholder}
         spellCheck={false}
@@ -94,6 +111,7 @@ function TextField({
           {hint}
         </p>
       ) : null}
+      <FieldMessage fieldId={id} id={`${id}-message`} />
     </div>
   );
 }
@@ -102,6 +120,9 @@ function TextField({
 function LocationField({ onChange, value }: { onChange: (value: string) => void; value: string }) {
   const id = useId();
   const parsed = parseCoordinates(value);
+  // Numbers that cannot be read already say why as they are typed.
+  const saysWhy = parsed.kind === "invalid" || parsed.kind === "swapped";
+  const message = useFieldMessage(id);
   const handleChange = (event: ChangeEvent<HTMLInputElement>) =>
     onChange(event.currentTarget.value);
   const applySwapped = () => {
@@ -115,10 +136,11 @@ function LocationField({ onChange, value }: { onChange: (value: string) => void;
         Office location
       </label>
       <input
-        aria-describedby={`${id}-hint ${id}-status`}
-        aria-invalid={parsed.kind === "invalid" || parsed.kind === "swapped" ? true : undefined}
+        aria-describedby={`${id}-hint ${id}-status${message && !saysWhy ? ` ${id}-message` : ""}`}
+        aria-invalid={saysWhy || message ? true : undefined}
         autoComplete="off"
-        className={`${INPUT} font-mono tabular-nums aria-[invalid=true]:border-red-400`}
+        className={`${INPUT} font-mono tabular-nums aria-[invalid=true]:border-portal-danger`}
+        data-field-key="location"
         id={id}
         onChange={handleChange}
         placeholder="19.2183687, 72.9705434"
@@ -143,16 +165,19 @@ function LocationField({ onChange, value }: { onChange: (value: string) => void;
             </a>
           </p>
         ) : null}
-        {parsed.kind === "invalid" ? <p className="text-red-700">{parsed.message}</p> : null}
+        {parsed.kind === "invalid" ? <p className="text-portal-danger">{parsed.message}</p> : null}
         {parsed.kind === "swapped" ? (
           <div className="flex flex-wrap items-center gap-2">
-            <p className="text-red-700">These look the wrong way round. Latitude comes first.</p>
+            <p className="text-portal-danger">
+              These look the wrong way round. Latitude comes first.
+            </p>
             <button className="portal-small-btn" onClick={applySwapped} type="button">
               Use {formatCoordinates(parsed.latitude, parsed.longitude)}
             </button>
           </div>
         ) : null}
       </div>
+      {saysWhy ? null : <FieldMessage fieldId={id} id={`${id}-message`} />}
     </div>
   );
 }
@@ -172,18 +197,25 @@ function AddressRow({
   const setLabel = (value: string) => onChange(entry.key, { label: value });
   const remove = () => onRemove(entry.key);
   return (
-    <li className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
+    <li className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
       <TextField
+        fieldKey={addressField(entry.key)}
         label={`Address ${index + 1}`}
         mono
         onChange={setCidr}
         placeholder="203.0.113.10"
         value={entry.cidr}
       />
-      <TextField label="Name" onChange={setLabel} placeholder="Main line" value={entry.label} />
+      <TextField
+        fieldKey={addressNameField(entry.key)}
+        label="Name"
+        onChange={setLabel}
+        placeholder="Main line"
+        value={entry.label}
+      />
       <button
         aria-label={`Remove address ${index + 1}`}
-        className="portal-small-btn min-h-11 justify-self-start"
+        className="portal-small-btn min-h-11 self-start justify-self-start sm:mt-6.5"
         onClick={remove}
         type="button"
       >
@@ -254,7 +286,7 @@ function ModeField({
         />
         <span>
           {ENFORCEMENT_LABELS.report_only}
-          <span className="block text-brand-muted text-xs">
+          <span className="block text-[length:var(--portal-meta-size)] text-brand-muted">
             Results are recorded for review. Nothing is blocked. Use this for the pilot.
           </span>
         </span>
@@ -270,17 +302,17 @@ function ModeField({
         />
         <span>
           {ENFORCEMENT_LABELS.enforce}
-          <span className="block text-brand-muted text-xs">
+          <span className="block text-[length:var(--portal-meta-size)] text-brand-muted">
             Check-ins that don't pass wait for a manager's review before they count.
           </span>
         </span>
       </label>
       {mode === "enforce" && savedMode !== "enforce" ? (
-        <p className="mt-1 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900 text-xs">
+        <AttentionLine>
           Turning on Enforce affects everyone assigned to this office. Location and internet results
           are evidence, not proof, so some honest check-ins will need review. You'll be asked to
           confirm when you save.
-        </p>
+        </AttentionLine>
       ) : null}
     </fieldset>
   );
@@ -293,6 +325,8 @@ function RequirementField({
   onChange: (value: RuleDraft["requirement"]) => void;
   value: RuleDraft["requirement"];
 }) {
+  const id = useId();
+  const message = useFieldMessage(id);
   const choose = (event: ChangeEvent<HTMLInputElement>) => {
     const requirement = CHECK_IN_REQUIREMENTS.find(
       (candidate) => candidate === event.currentTarget.value
@@ -302,7 +336,12 @@ function RequirementField({
     }
   };
   return (
-    <fieldset className="grid gap-1">
+    <fieldset
+      aria-describedby={message ? `${id}-message` : undefined}
+      className="grid gap-1"
+      data-field-key="requirement"
+      id={id}
+    >
       <legend className="mb-1 font-heading font-semibold text-base text-brand-dark">
         What should we check?
       </legend>
@@ -321,13 +360,16 @@ function RequirementField({
           />
           <span>
             <span className="font-medium">{choice.label}</span>
-            <span className="block text-brand-muted text-xs">{choice.help}</span>
+            <span className="block text-[length:var(--portal-meta-size)] text-brand-muted">
+              {choice.help}
+            </span>
           </span>
         </label>
       ))}
       <p className={`${FIELD_HINT} mt-1`}>
         Staff can't choose a different check when they clock in.
       </p>
+      <FieldMessage fieldId={id} id={`${id}-message`} />
     </fieldset>
   );
 }
@@ -350,8 +392,9 @@ function useOfficeSettings(office: OverviewOffice, onDone: () => void) {
   const toast = usePortalToast();
   const { confirm } = usePortalConfirm();
   const saveRule = useMutation(api.crm.officeCheckInAdmin.saveRule);
-  const [draft, setDraft] = useState(() => initialDraft(office));
-  const [problems, setProblems] = useState<string[]>([]);
+  const [startingDraft] = useState(() => initialDraft(office));
+  const [draft, setDraft] = useState(startingDraft);
+  useReportUnsavedChanges(JSON.stringify(draft) !== JSON.stringify(startingDraft));
   const [serverError, setServerError] = useState("");
   const [saving, setSaving] = useState(false);
   const savedMode = office.rule?.enforcementMode ?? null;
@@ -395,25 +438,18 @@ function useOfficeSettings(office: OverviewOffice, onDone: () => void) {
     setSaving(false);
   };
 
-  /** Returns false when the form has problems, so the caller can move focus to them. */
   const submit = async () => {
-    if (saving) {
-      return true;
+    const { submission } = checkRuleDraft(draft, office.rule);
+    if (saving || !submission) {
+      return;
     }
     setServerError("");
-    const checked = checkRuleDraft(draft, office.rule);
-    setProblems(checked.problems);
-    if (!checked.submission) {
-      return false;
-    }
-    await save(checked.submission);
-    return true;
+    await save(submission);
   };
 
   return {
     addAddress,
     draft,
-    problems,
     removeAddress,
     savedMode,
     saving,
@@ -435,8 +471,6 @@ function OfficeSettingsForm({
 }) {
   const settings = useOfficeSettings(office, onDone);
   const { draft } = settings;
-  const problemsRef = useRef<HTMLDivElement | null>(null);
-  const reasonId = useId();
   const usesLocation = draft.requirement !== "" && requiresLocation(draft.requirement);
   const usesNetwork = draft.requirement !== "" && requiresNetwork(draft.requirement);
   const addresses = draft.networks.filter((entry) => entry.cidr.trim() || entry.label.trim());
@@ -444,20 +478,19 @@ function OfficeSettingsForm({
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     onBusyChange(true);
-    const ok = await settings.submit();
+    await settings.submit();
     onBusyChange(false);
-    if (!ok) {
-      queueMicrotask(() => problemsRef.current?.focus());
-    }
   };
-  const setReason = (event: ChangeEvent<HTMLInputElement>) =>
-    settings.update({ reason: event.currentTarget.value });
 
   return (
-    <form className="flex min-h-0 flex-1 flex-col" noValidate onSubmit={handleSubmit}>
+    <PortalForm
+      className="flex min-h-0 flex-1 flex-col"
+      onSubmit={handleSubmit}
+      problems={() => checkRuleDraft(draft, office.rule).problems}
+    >
       <DialogBody>
         <div className="mb-5">
-          <ControlledDialogTitle className="font-heading font-semibold text-citius-blue text-lg">
+          <ControlledDialogTitle className="text-pretty font-heading font-semibold text-[length:var(--portal-page-title-size)] text-brand-dark leading-tight">
             Edit {office.name}
           </ControlledDialogTitle>
           <p className="mt-1 text-brand-muted text-sm">
@@ -474,16 +507,14 @@ function OfficeSettingsForm({
           />
 
           {usesLocation ? (
-            <section
-              aria-label="Location"
-              className="grid gap-4 border-brand-border/70 border-t pt-5"
-            >
+            <section aria-label="Location" className="grid gap-4 border-brand-border border-t pt-5">
               <LocationField
                 onChange={(location) => settings.update({ location })}
                 value={draft.location}
               />
               <div className="max-w-xs">
                 <TextField
+                  fieldKey="radius"
                   hint="How far from the pin still counts as the office."
                   inputMode="numeric"
                   label="Radius (metres)"
@@ -497,7 +528,7 @@ function OfficeSettingsForm({
           {usesNetwork ? (
             <section
               aria-label="Office internet"
-              className="grid gap-3 border-brand-border/70 border-t pt-5"
+              className="grid gap-3 border-brand-border border-t pt-5"
             >
               <div>
                 <h3 className={FIELD_LABEL}>Office internet addresses</h3>
@@ -529,7 +560,7 @@ function OfficeSettingsForm({
             </section>
           ) : null}
 
-          <details className="group border-brand-border/70 border-t pt-4">
+          <details className="group border-brand-border border-t pt-4">
             <summary className="flex min-h-10 cursor-pointer list-none items-center gap-1.5 font-medium text-brand-dark text-sm [&::-webkit-details-marker]:hidden">
               <ChevronRight
                 aria-hidden="true"
@@ -540,6 +571,7 @@ function OfficeSettingsForm({
             <div className="mt-3 grid gap-5 ps-5">
               <div className="grid gap-4 sm:grid-cols-2">
                 <TextField
+                  fieldKey="accuracy"
                   hint="Location readings less precise than this are marked uncertain."
                   inputMode="numeric"
                   label="Accuracy limit (metres)"
@@ -547,6 +579,7 @@ function OfficeSettingsForm({
                   value={draft.accuracy}
                 />
                 <TextField
+                  fieldKey="timeZone"
                   hint="Sets the work date and the times people see."
                   label="Time zone"
                   onChange={(timeZone) => settings.update({ timeZone })}
@@ -579,38 +612,17 @@ function OfficeSettingsForm({
             </div>
           </details>
 
-          <div className="grid gap-1.5 border-brand-border/70 border-t pt-5">
-            <label className={FIELD_LABEL} htmlFor={reasonId}>
-              Reason for the change
-            </label>
-            <input
-              aria-describedby={`${reasonId}-hint`}
-              className={INPUT}
-              id={reasonId}
+          <div className="border-brand-border border-t pt-5">
+            <TextField
+              fieldKey="reason"
+              hint="Saved in the history with your name."
+              label="Reason for the change"
               maxLength={500}
-              onChange={setReason}
+              onChange={(reason) => settings.update({ reason })}
               value={draft.reason}
             />
-            <p className={FIELD_HINT} id={`${reasonId}-hint`}>
-              Saved in the history with your name.
-            </p>
           </div>
 
-          {settings.problems.length > 0 ? (
-            <div
-              className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-red-700 text-sm"
-              ref={problemsRef}
-              role="alert"
-              tabIndex={-1}
-            >
-              <p className="font-medium">Fix these before saving:</p>
-              <ul className="mt-1 list-disc ps-5">
-                {settings.problems.map((problem) => (
-                  <li key={problem}>{problem}</li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
           <ServerError message={settings.serverError} />
         </div>
       </DialogBody>
@@ -628,10 +640,10 @@ function OfficeSettingsForm({
           disabled={settings.saving}
           type="submit"
         >
-          {settings.saving ? "Saving…" : "Save"}
+          <SteadyLabel label="Save" saving={settings.saving} />
         </button>
       </DialogFooter>
-    </form>
+    </PortalForm>
   );
 }
 

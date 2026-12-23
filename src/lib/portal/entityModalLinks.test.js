@@ -5,6 +5,7 @@ import {
   applyStaffLink,
   linkedPnrOptions,
   linkedTravellerOptions,
+  reconcileLinkedSelections,
   reconcileTravelBatchSelection,
   travelBatchSelectOptions,
 } from "./entityModalLinks";
@@ -130,33 +131,53 @@ describe("EntityModalLinks", () => {
     });
   });
 
-  test("Clears stale travel batch when job card changes", () => {
-    const jobCards = [
-      {
-        id: "job_1",
-        travelBatches: [{ batchReference: "JC-0001 / B01", id: "batch_1" }],
-      },
-      { id: "job_2", travelBatches: [] },
-    ];
+  test("Changing the Job Card leaves the Travel Batch; nothing else does", () => {
+    const form = { jobCardId: "job_1", travelBatchId: "batch_1" };
+    expect(reconcileTravelBatchSelection(form, { ...form, jobCardId: "job_2" })).toEqual({
+      travelBatchId: "",
+    });
+    expect(reconcileTravelBatchSelection(form, { ...form, notes: "Aisle" })).toEqual({});
     expect(
-      reconcileTravelBatchSelection({ jobCardId: "job_2", travelBatchId: "batch_1" }, jobCards)
-    ).toEqual({ travelBatchId: "" });
+      reconcileTravelBatchSelection(form, { jobCardId: "job_2", travelBatchId: "batch_2" })
+    ).toEqual({});
   });
 
-  test("Builds travel batch select options for the selected job card", () => {
-    expect(
-      travelBatchSelectOptions(
-        [
-          {
-            id: "job_1",
-            travelBatches: [{ batchCode: "B01", batchReference: "JC-0001 / B01", id: "batch_1" }],
-          },
-        ],
-        "job_1"
-      )
-    ).toEqual([
-      { label: "Unbatched", value: "" },
-      { label: "JC-0001 / B01", value: "batch_1" },
+  test("A traveller or PNR missing from its list stays linked until the Job Card changes", () => {
+    const form = { jobCardId: "job_1", pnrId: "pnr_9", travellerId: "traveller_9" };
+    const lists = {
+      pnrs: [{ id: "pnr_1", jobCardId: "job_1" }],
+      travellers: [{ id: "traveller_9", jobCardId: "job_2" }],
+    };
+    expect(reconcileLinkedSelections(form, form, { pnrs: [], travellers: [] })).toEqual({});
+    expect(reconcileLinkedSelections(form, form, lists)).toEqual({});
+    // The traveller is known to be on the new Job Card, so only the PNR is left behind.
+    expect(reconcileLinkedSelections(form, { ...form, jobCardId: "job_2" }, lists)).toEqual({
+      pnrId: "",
+    });
+  });
+
+  test("Series options name a saved series that is loading or on a later page", () => {
+    const batches = [{ batchCode: "B01", batchReference: "JC-0001 / B01", id: "batch_1" }];
+    const form = { jobCardId: "job_1", travelBatchId: "" };
+    const unbatched = { label: "Unbatched", value: "" };
+    const first = { label: "JC-0001 / B01", value: "batch_1" };
+    expect(travelBatchSelectOptions(batches, form)).toEqual([unbatched, first]);
+    expect(travelBatchSelectOptions([], form, { loading: true })).toEqual([
+      unbatched,
+      { disabled: true, label: "Loading series…", value: "loading" },
     ]);
+    const saved = {
+      ...form,
+      _savedTravelBatch: { id: "batch_9", label: "JC-0001 / B09" },
+      travelBatchId: "batch_9",
+    };
+    expect(travelBatchSelectOptions(batches, saved)).toEqual([
+      unbatched,
+      first,
+      { disabled: true, label: "JC-0001 / B09", value: "batch_9" },
+    ]);
+    expect(
+      travelBatchSelectOptions([], { ...saved, _savedTravelBatch: undefined }, { loading: true })
+    ).toEqual([unbatched, { disabled: true, label: "Loading series…", value: "batch_9" }]);
   });
 });

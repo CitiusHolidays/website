@@ -2,6 +2,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { isCementQueryType } from "./lib";
 import type { AggregatePeriodType, MetricSourceType, MetricValues } from "./metricTypes";
+import { resolveSalesPipelineStage } from "./salesPipelinePolicy";
 
 interface MetricSourceRecord {
   _creationTime: number;
@@ -9,7 +10,9 @@ interface MetricSourceRecord {
   approvalStatus?: string;
   balanceAmount?: number;
   budgetAmount?: number;
+  contractingStatus?: string;
   createdAt?: number;
+  currency?: string;
   dueDate?: string;
   expectedAmount?: number;
   foodPreference?: string;
@@ -18,6 +21,7 @@ interface MetricSourceRecord {
   issuedSeats?: number;
   jobCardId?: Id<"jobCards">;
   leadStage?: string;
+  managerReviewStatus?: string;
   passportStatus?: string;
   paxCount?: number;
   queryId?: Id<"queries">;
@@ -27,6 +31,7 @@ interface MetricSourceRecord {
   roomType?: string;
   salesStatus?: string;
   status?: string;
+  submittedForApprovalAt?: number;
   ticketStatus?: string;
   ticketType?: string;
   totalSeats?: number;
@@ -48,6 +53,16 @@ function addValue(values: MetricValues, key: string, amount: number | undefined)
   }
 }
 
+/** INR, or no currency, keeps the plain key. Any other currency has a total of its own. */
+export function expenseMetricKey(metric: string, currency?: string) {
+  return currency && currency !== "INR" ? `${metric}.${currency}` : metric;
+}
+
+/** A draft waits for nobody. The expense list calls exactly these rows "Not submitted". */
+function waitsForApproval(expense: MetricSourceRecord) {
+  return Boolean(expense.submittedForApprovalAt) || expense.managerReviewStatus === "Approved";
+}
+
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: this exhaustive source-to-metric mapping is intentionally centralized
 export function buildMetricValues(
   sourceType: MetricSourceType,
@@ -63,7 +78,7 @@ export function buildMetricValues(
   if (sourceType === "queries") {
     const status = String(source.salesStatus ?? "");
     const type = String(source.queryType ?? "Unknown");
-    const stage = String(source.leadStage || "Inquiry");
+    const stage = resolveSalesPipelineStage(source);
     const budget = Number(source.budgetAmount ?? 0);
     const pax = Math.max(Number(source.paxCount ?? 0), 0);
     const opportunityBudget = budget * (pax > 0 ? pax : 1);
@@ -173,14 +188,15 @@ export function buildMetricValues(
       addValue(values, "invoices.overdue", 1);
     }
   } else if (sourceType === "expenseEntries") {
-    const amount = Number(source.amount ?? 0);
+    const addExpense = (metric: string) =>
+      addValue(values, expenseMetricKey(metric, source.currency), Number(source.amount ?? 0));
     if (source.approvalStatus === "Approved") {
-      addValue(values, "expenseEntries.approved", amount);
+      addExpense("expenseEntries.approved");
       if (source.reimbursementStatus === "Pending") {
-        addValue(values, "expenseEntries.pendingReimbursement", amount);
+        addExpense("expenseEntries.pendingReimbursement");
       }
-    } else if (source.approvalStatus === "Pending") {
-      addValue(values, "expenseEntries.pendingApproval", amount);
+    } else if (source.approvalStatus === "Pending" && waitsForApproval(source)) {
+      addExpense("expenseEntries.pendingApproval");
     }
   } else if (sourceType === "approvalRequests" && source.status === "Pending") {
     addValue(values, "approvals.pending", 1);
@@ -210,6 +226,8 @@ export function mergeValues(target: MetricValues, source: MetricValues, multipli
   return target;
 }
 
+const MAX_DOUBLED_PERIODS = 50;
+
 async function applyBucketDelta(
   ctx: MutationCtx,
   scope: string,
@@ -221,13 +239,20 @@ async function applyBucketDelta(
   if (Object.keys(values).length === 0) {
     return;
   }
-  const existing = await ctx.db
+  // Two records saved at the same moment could each store the same new period. Readers add such rows
+  // up, so they become one row with the same total.
+  const [existing, ...doubled] = await ctx.db
     .query("crmMetricBuckets")
     .withIndex("by_scope_period", (q) =>
       q.eq("scope", scope).eq("periodType", periodType).eq("periodKey", periodKey)
     )
-    .unique();
-  const nextValues = mergeValues({ ...existing?.values }, values, multiplier);
+    .take(MAX_DOUBLED_PERIODS);
+  const storedValues: MetricValues = { ...existing?.values };
+  for (const row of doubled) {
+    mergeValues(storedValues, row.values ?? {});
+  }
+  await Promise.all(doubled.map((row) => ctx.db.delete("crmMetricBuckets", row._id)));
+  const nextValues = mergeValues(storedValues, values, multiplier);
   if (existing) {
     await ctx.db.patch("crmMetricBuckets", existing._id, {
       updatedAt: Date.now(),

@@ -1,16 +1,28 @@
 import { paginationOptsValidator } from "convex/server";
 import { ConvexError, v } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
-import { type MutationCtx, mutation, query } from "../_generated/server";
-import { matchesExpenseApprovalRequest, matchesManagerApprovedSnapshot } from "./expensePolicy";
+import { type MutationCtx, mutation, type QueryCtx, query } from "../_generated/server";
+import { expenseRejectionReason } from "./expenseLifecycle";
+import {
+  getApprovalExpense,
+  matchesExpenseApprovalRequest,
+  matchesManagerApprovedSnapshot,
+} from "./expensePolicy";
+import { presentApprovalExpense } from "./expenseReads";
+import { assertMayDecideExpense } from "./expenseScope";
 import { scheduleCrmMetricSync, scheduleFinanceMetricSync } from "./financeMetricSync";
 import {
   createActivity,
   PERMISSIONS,
+  type PortalAccess,
   publishWorkflowNotification,
   requireAnyPermission,
 } from "./lib";
-import { applyCrmCursorFilters, boundedPaginationOptions } from "./paginationPolicy";
+import {
+  applyCrmCursorFilters,
+  boundedPaginationOptions,
+  mapInBoundedBatches,
+} from "./paginationPolicy";
 import {
   approvalIdResultValidator,
   approvalListPageResultValidator,
@@ -23,15 +35,22 @@ const decisionValidator = v.union(
   v.literal("Needs Info")
 );
 
-function publicApproval(approval: Doc<"approvalRequests">) {
+async function publicApproval(
+  ctx: QueryCtx,
+  access: PortalAccess,
+  approval: Doc<"approvalRequests">
+) {
+  const expense = await getApprovalExpense(ctx, approval);
   return {
     amount: approval.amount ?? 0,
     createdAt: new Date(approval.createdAt).toISOString(),
+    currency: expense ? (expense.currency ?? "INR") : undefined,
     decidedAt: approval.decidedAt ? new Date(approval.decidedAt).toISOString() : null,
     decidedByName: approval.decidedByName ?? "",
     decisionNote: approval.decisionNote ?? "",
     entityId: approval.entityId,
     entityType: approval.entityType,
+    expense: expense ? await presentApprovalExpense(ctx, access, expense) : undefined,
     id: approval._id,
     requestCode: approval.requestCode,
     requestedByName: approval.requestedByName ?? approval.requestedBy,
@@ -70,7 +89,8 @@ async function requireCurrentExpenseApproval(ctx: MutationCtx, approval: Doc<"ap
 function expenseDecisionPatch(
   status: "Approved" | "Needs Info" | "Rejected",
   access: { authUserId?: string; name: string },
-  now: number
+  now: number,
+  decisionNote: string | undefined
 ) {
   if (status === "Approved") {
     return {
@@ -98,6 +118,7 @@ function expenseDecisionPatch(
     financeReviewedByName: access.name,
     financeReviewStatus: "Rejected" as const,
     reimbursementStatus: "Not Submitted" as const,
+    rejectionReason: expenseRejectionReason(status, decisionNote),
     updatedAt: now,
   };
 }
@@ -109,7 +130,7 @@ export const list = query({
     type: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    await requireAnyPermission(ctx, [
+    const access = await requireAnyPermission(ctx, [
       PERMISSIONS.VIEW_APPROVALS,
       PERMISSIONS.APPROVE_EXPENSES,
       PERMISSIONS.MANAGE_FINANCE,
@@ -120,7 +141,9 @@ export const list = query({
     ).paginate(boundedPaginationOptions(args.paginationOpts));
     return {
       ...page,
-      page: page.page.map(publicApproval),
+      page: await mapInBoundedBatches(page.page, (approval) =>
+        publicApproval(ctx, access, approval)
+      ),
     };
   },
   returns: approvalListPageResultValidator,
@@ -129,14 +152,14 @@ export const list = query({
 export const getListRow = query({
   args: { approvalId: v.string() },
   handler: async (ctx, args) => {
-    await requireAnyPermission(ctx, [
+    const access = await requireAnyPermission(ctx, [
       PERMISSIONS.VIEW_APPROVALS,
       PERMISSIONS.APPROVE_EXPENSES,
       PERMISSIONS.MANAGE_FINANCE,
     ]);
     const approvalId = ctx.db.normalizeId("approvalRequests", args.approvalId);
     const approval = approvalId ? await ctx.db.get("approvalRequests", approvalId) : null;
-    return approval ? publicApproval(approval) : null;
+    return approval ? await publicApproval(ctx, access, approval) : null;
   },
   returns: approvalListRowResultValidator,
 });
@@ -169,13 +192,18 @@ export const decide = mutation({
     if (approval.status !== "Pending") {
       throw new ConvexError("Approval request is no longer pending");
     }
+    const expense = await getApprovalExpense(ctx, approval);
+    if (expense) {
+      await assertMayDecideExpense(ctx, access, expense);
+    }
     const expenseContext = await requireCurrentExpenseApproval(ctx, approval);
     const now = Date.now();
+    const note = args.decisionNote?.trim() || "";
     await ctx.db.patch("approvalRequests", approvalId, {
       decidedAt: now,
       decidedBy: access.authUserId ?? "unknown",
       decidedByName: access.name,
-      decisionNote: args.decisionNote?.trim() || "",
+      decisionNote: note,
       status: args.status,
       updatedAt: now,
     });
@@ -184,7 +212,7 @@ export const decide = mutation({
       await ctx.db.patch(
         "expenseEntries",
         expenseContext.expenseId,
-        expenseDecisionPatch(args.status, access, now)
+        expenseDecisionPatch(args.status, access, now, args.decisionNote)
       );
       await scheduleFinanceMetricSync(ctx, "expenseEntries", expenseContext.expenseId);
     }
@@ -200,7 +228,7 @@ export const decide = mutation({
       await publishWorkflowNotification(ctx, {
         bellTargets: { kind: "matching", matches: matchesRequester },
         content: {
-          body: `${approval.requestCode}: ${approval.summary}`,
+          body: `${approval.requestCode}: ${approval.summary}${note ? `. ${args.status === "Rejected" ? "Reason" : "Note"}: ${note}` : ""}`,
           entityId: approvalId,
           entityType: "approval",
           title: `Approval ${args.status}`,

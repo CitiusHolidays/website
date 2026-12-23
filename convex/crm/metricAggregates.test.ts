@@ -227,9 +227,28 @@ describe("Bounded CRM metric aggregates", () => {
       buildMetricValues("expenseEntries", {
         amount: 500,
         approvalStatus: "Pending",
-        reimbursementStatus: "Not Submitted",
+        reimbursementStatus: "Pending",
+        submittedForApprovalAt: 1000,
       })
     ).toEqual({ "expenseEntries.pendingApproval": 500 });
+    expect(
+      buildMetricValues("expenseEntries", {
+        amount: 500,
+        approvalStatus: "Pending",
+        reimbursementStatus: "Not Submitted",
+      })
+    ).toEqual({});
+    expect(
+      buildMetricValues("expenseEntries", {
+        amount: 90,
+        approvalStatus: "Approved",
+        currency: "USD",
+        reimbursementStatus: "Pending",
+      })
+    ).toEqual({
+      "expenseEntries.approved.USD": 90,
+      "expenseEntries.pendingReimbursement.USD": 90,
+    });
     expect(
       buildMetricValues(
         "invoices",
@@ -290,6 +309,9 @@ describe("Bounded CRM metric aggregates", () => {
       {
         db: {
           query: (table: string) => {
+            if (table === "dataMigrationRegistry") {
+              return { withIndex: () => ({ unique: () => null }) };
+            }
             expect(table).toBe("invoices");
             const builder = {
               paginate: (options: { cursor: string | null; numItems: number }) => {
@@ -349,6 +371,9 @@ describe("Bounded CRM metric aggregates", () => {
           },
           patch: (_table: string, _id: string, patch: RuntimeObject) => Object.assign(state, patch),
           query: (table: string) => {
+            if (table === "dataMigrationRegistry") {
+              return { withIndex: () => ({ unique: () => null }) };
+            }
             if (table !== "crmMetricReadiness") {
               throw new Error("a stale metric page must not project source rows");
             }

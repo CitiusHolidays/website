@@ -2,6 +2,7 @@
 
 import {
   ContractingCostFields,
+  FormNote,
   Input,
   isQueryConfirmed,
   Select,
@@ -13,6 +14,7 @@ import {
   SALES_DECISION_OPTIONS,
 } from "@/lib/portal/constants";
 import { proposalLinkedQueryIds } from "@/lib/portal/proposalLinks";
+import { EntityModalFieldSection } from "./EntityModalFieldSection";
 
 function salesDecisionProfitPerPax(form) {
   const selling = Number(form.sellingPricePerPax) || 0;
@@ -66,10 +68,10 @@ export function EntityModalWorkflowFields({
       {modal === "queryStatus" && (
         <>
           {has(P.MANAGE_QUERIES) && !has(P.MANAGE_CONTRACTING) && (
-            <p className="text-brand-muted text-sm">
+            <FormNote>
               Sales outcomes are recorded from the Queries list using{" "}
               <strong>Sales Decision</strong> (proposal discussion, revision, confirm, or lost).
-            </p>
+            </FormNote>
           )}
           {has(P.MANAGE_CONTRACTING) && (
             <Select
@@ -135,76 +137,86 @@ export function EntityModalWorkflowFields({
                 type="date"
                 value={form.travelEndDate}
               />
-              <div className="rounded-xl border border-brand-border bg-brand-light/70 px-4 py-3 text-brand-muted text-sm md:col-span-2">
+              <FormNote>
                 Contracting and ticketing teams will be notified to prepare a revised proposal for
                 the changed dates or destination.
-              </div>
+              </FormNote>
             </>
           )}
           {form.salesDecision === "Order Confirmed" && (
             <>
-              <Select
-                label="Accepted Proposal"
-                onChange={handleSalesDecisionProposalSelect}
-                options={[
-                  { label: "Select proposal…", value: "" },
-                  ...linkedProposalOptions(proposals, form.queryId),
-                ]}
-                required
-                value={form.proposalId}
-              />
-              <Input
-                formField="confirmedPax"
-                label="Confirmed Pax"
-                onChange={updateForm}
-                type="number"
-                value={form.confirmedPax}
-              />
-              <Input
-                formField="destination"
-                label="Destination"
-                onChange={updateForm}
-                value={form.destination}
-              />
-              <Input
-                formField="travelStartDate"
-                label="Travel Start Date"
-                onChange={updateForm}
-                type="date"
-                value={form.travelStartDate}
-              />
-              <Input
-                formField="travelEndDate"
-                label="Travel End Date"
-                onChange={updateForm}
-                type="date"
-                value={form.travelEndDate}
-              />
-              <Input
-                label="Land Cost per Person"
-                readOnly
-                type="number"
-                value={form.landCostPerPax}
-              />
-              <Input label="Airfare per Person" readOnly type="number" value={form.airfarePerPax} />
-              <Input
-                label="Visa Cost per Person"
-                readOnly
-                type="number"
-                value={form.visaCostPerPax}
-              />
-              <Input
-                label="Selling Price per Person (pre-tax)"
-                readOnly
-                type="number"
-                value={form.sellingPricePerPax}
-              />
-              <Input
-                label="Profit per Person (pre-tax)"
-                readOnly
-                type="number"
-                value={String(salesDecisionProfitPerPax(form))}
-              />
+              <EntityModalFieldSection columns={1} title="Confirmed trip">
+                <Select
+                  fieldKey="proposalId"
+                  label="Accepted Proposal"
+                  onChange={handleSalesDecisionProposalSelect}
+                  options={[
+                    { label: "Select proposal…", value: "" },
+                    ...linkedProposalOptions(proposals, form.queryId),
+                  ]}
+                  required
+                  value={form.proposalId}
+                />
+                <Input
+                  formField="confirmedPax"
+                  label="Confirmed Pax"
+                  onChange={updateForm}
+                  type="number"
+                  value={form.confirmedPax}
+                />
+                <Input
+                  formField="destination"
+                  label="Destination"
+                  onChange={updateForm}
+                  value={form.destination}
+                />
+                <Input
+                  formField="travelStartDate"
+                  label="Travel Start Date"
+                  onChange={updateForm}
+                  type="date"
+                  value={form.travelStartDate}
+                />
+                <Input
+                  formField="travelEndDate"
+                  label="Travel End Date"
+                  onChange={updateForm}
+                  type="date"
+                  value={form.travelEndDate}
+                />
+              </EntityModalFieldSection>
+              <EntityModalFieldSection columns={1} readOnly title="Commercial amounts">
+                <Input
+                  label="Land Cost per Person"
+                  readOnly
+                  type="number"
+                  value={form.landCostPerPax}
+                />
+                <Input
+                  label="Airfare per Person"
+                  readOnly
+                  type="number"
+                  value={form.airfarePerPax}
+                />
+                <Input
+                  label="Visa Cost per Person"
+                  readOnly
+                  type="number"
+                  value={form.visaCostPerPax}
+                />
+                <Input
+                  label="Selling Price per Person (pre-tax)"
+                  readOnly
+                  type="number"
+                  value={form.sellingPricePerPax}
+                />
+                <Input
+                  label="Profit per Person (pre-tax)"
+                  readOnly
+                  type="number"
+                  value={String(salesDecisionProfitPerPax(form))}
+                />
+              </EntityModalFieldSection>
             </>
           )}
           {(form.salesDecision === "Order Confirmed" || isQueryConfirmed(form)) && (

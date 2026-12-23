@@ -66,6 +66,28 @@ describe("CRM list source planners", () => {
     expect(searchCalls).toEqual([]);
   });
 
+  test("Reads a pipeline stage from its own index, before the Query Type", () => {
+    const contracting = makePlannerCtx();
+    buildQueryListSource(contracting.ctx, {
+      contractingStatus: "Query Received",
+      createdAtFrom: 100,
+      queryType: "MICE",
+    });
+    expect(contracting.indexCalls).toEqual([
+      { indexName: "by_contractingStatus_and_createdAt", table: "queries" },
+    ]);
+    expect(contracting.rangeCalls).toEqual([
+      { field: "contractingStatus", operation: "eq", value: "Query Received" },
+      { field: "createdAt", operation: "gte", value: 100 },
+    ]);
+
+    const sales = makePlannerCtx();
+    buildQueryListSource(sales.ctx, { leadStage: "Proposal", queryType: "MICE" });
+    expect(sales.indexCalls).toEqual([
+      { indexName: "by_leadStage_and_createdAt", table: "queries" },
+    ]);
+  });
+
   test("Uses date-only storage ranges and leaves search relevance ordering intact", () => {
     const datePlan = makePlannerCtx();
     buildQueryListSource(datePlan.ctx, { createdAtFrom: 100 });

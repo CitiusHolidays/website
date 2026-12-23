@@ -28,6 +28,7 @@ mock.module("@/lib/portal/staffWorkbookImport", () => ({
     rows: [{ email: "one@citius.test" }, { email: "two@citius.test" }],
     skipped: skippedByReader,
   }),
+  STAFF_WORKBOOK_ACCEPT: ".xlsx",
 }));
 mock.module("convex/react", () => ({
   useConvex: () => ({

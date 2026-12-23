@@ -47,11 +47,11 @@ test.describe("@review signed-in screenshot gaps", () => {
       await expect(page.locator("[data-portal-route-component='QueriesView']")).toBeVisible();
       await expect(page.locator("tbody tr").first()).toBeVisible();
       await screenshot(page, testInfo, "queries-desktop");
-      await page.getByRole("button", { name: /Open command palette/ }).click();
+      await page.getByRole("button", { name: /^Search commands \(/ }).click();
       await expect(page.getByRole("combobox", { name: "Search portal commands" })).toBeVisible();
       await screenshot(page, testInfo, "commands-desktop");
       await page.keyboard.press("Escape");
-      await page.locator("summary").filter({ hasText: "Columns" }).click();
+      await page.getByRole("button", { exact: true, name: "Columns" }).first().click();
       await screenshot(page, testInfo, "columns-desktop");
       await page.keyboard.press("Escape");
       await page.getByRole("button", { name: /Open account menu for/ }).click();
@@ -60,7 +60,7 @@ test.describe("@review signed-in screenshot gaps", () => {
       await page.keyboard.press("Escape");
       await page.setViewportSize({ height: 844, width: 390 });
       await screenshot(page, testInfo, "queries-phone");
-      await page.getByRole("button", { name: /Open command palette/ }).click();
+      await page.getByRole("button", { exact: true, name: "Search" }).click();
       await expect(page.getByRole("combobox", { name: "Search portal commands" })).toBeVisible();
       await screenshot(page, testInfo, "commands-phone");
     } finally {
@@ -78,7 +78,7 @@ test.describe("@review signed-in screenshot gaps", () => {
           .locator("[data-portal-route-component='TicketDashboardView']")
           .filter({ visible: true })
       ).toBeVisible();
-      await expect(page.getByText("FIT Tickets", { exact: true })).toBeVisible();
+      await expect(page.getByText("FIT tickets", { exact: true })).toBeVisible();
       await screenshot(page, testInfo, "ticketing-overview-desktop");
       await page.setViewportSize({ height: 844, width: 390 });
       await screenshot(page, testInfo, "ticketing-overview-phone");
@@ -133,7 +133,7 @@ test.describe("@review signed-in screenshot gaps", () => {
       role: "operations",
     },
     {
-      action: "Save Seat",
+      action: "Add seat",
       component: "SeatView",
       id: "seat",
       path: "/portal/seat-allocation",

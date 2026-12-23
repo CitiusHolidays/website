@@ -1,4 +1,5 @@
 import { formatDisplayDate } from "@/lib/formatDate";
+import { type ShortTextValue, shortPersonName, shortTravelDates } from "@/lib/portal/shortText";
 import { leaveBalanceRowsForDisplay } from "../portalAdminUtils";
 import type { PortalLeaveBalanceRow, PortalLeaveListRow } from "../portalViewTypes";
 
@@ -63,9 +64,12 @@ export function namesAwayOn(rows: readonly LeaveListRow[], day: string): string[
   return [...names.values()];
 }
 
-export function awayTodaySummary(names: readonly string[]): string {
+/** `partial`: only some of the leave is in hand, so an empty answer says what it covers. */
+export function awayTodaySummary(names: readonly string[], { partial = false } = {}): string {
   if (names.length === 0) {
-    return "No one is on approved leave today.";
+    return partial
+      ? "No one in the records shown so far is on approved leave today."
+      : "No one is on approved leave today.";
   }
   if (names.length <= NAMES_SHOWN_BEFORE_MORE + 1) {
     return nameList.format(names);
@@ -104,6 +108,27 @@ export function leaveProgressText(row: LeaveListRow): string {
     return withName("Head approved · waiting for final authority", row.finalAuthorityName);
   }
   return "Head approved · waiting for HR";
+}
+
+function waitsFor(name: string | undefined, stage: string) {
+  return `waits for ${shortPersonName(approverName(name)).short || stage}`;
+}
+
+/** The same in a list's short words, beside the whole sentence: "Head approved, waits for Meera P." */
+export function leaveStage(row: LeaveListRow): ShortTextValue {
+  const full = leaveProgressText(row);
+  if (row.status === "Approved" || row.status === "Rejected") {
+    return { full, short: full };
+  }
+  if (row.headReviewStatus !== "Approved") {
+    const waits = waitsFor(row.headApproverName, "head approval");
+    return { full, short: `W${waits.slice(1)}` };
+  }
+  const next =
+    row.finalReviewStatus === "Pending"
+      ? waitsFor(row.finalAuthorityName, "final authority")
+      : "waits for HR";
+  return { full, short: `Head approved, ${next}` };
 }
 
 export interface LeaveApprovalAction {
@@ -148,6 +173,12 @@ export function leaveDateRange(row: LeaveListRow): string {
   return `${start} – ${formatDisplayDate(row.endDate)}`;
 }
 
+/** The dates for a list, short beside whole. */
+export function leaveDates(row: LeaveListRow, today: string): ShortTextValue | null {
+  const end = row.endDate === row.startDate ? undefined : row.endDate;
+  return shortTravelDates(row.startDate, end, today);
+}
+
 export function leaveDurationText(row: LeaveListRow): string {
   const days = leaveDayCount(row);
   if (days === null) {
@@ -182,6 +213,14 @@ export function leaveBalancesForDisplay(
     }
   }
   return display;
+}
+
+/** The words under every balance when they are the same, so they are said once. */
+export function sharedBalanceDetail(shown: LeaveBalanceDisplay["shown"]): string {
+  const details = new Set(
+    shown.filter((row) => row.leaveType !== "Leave Without Pay").map((row) => row.detail)
+  );
+  return details.size === 1 ? ([...details][0] ?? "") : "";
 }
 
 export function missingBalancesText(missing: readonly string[]): string {

@@ -16,11 +16,6 @@ const loadMoreCalls = [];
 let responder = "more";
 
 const DETAIL_RESPONSES = {
-  "crm/approvals:getListRow": {
-    entityId: "expense-from-approval",
-    entityType: "expense",
-    id: "a-1",
-  },
   "crm/finance:getFinanceOverview": { aggregateCoverage: { complete: true } },
   "crm/queries:getDetail": { confirmedOffer: { proposalId: "offer-proposal" }, id: "q-focused" },
 };
@@ -125,9 +120,7 @@ const BASE = {
 const SCENARIOS = {
   "accounts job cards": { view: "accounts-job-cards" },
   activity: { view: "activity" },
-  "approval deep link without expense permission": {
-    deepLinkId: "a-1",
-    deepLinkOpen: "approval",
+  "approvals without expense permission": {
     has: only("view:approvals"),
     view: "approvals",
   },
@@ -136,12 +129,12 @@ const SCENARIOS = {
     view: "contracting",
   },
   "deep links without permissions": {
-    deepLinkId: "tk-1",
-    deepLinkOpen: "ticket",
+    deepLinkId: "jc-1",
+    deepLinkOpen: "jobCard",
     has: NONE,
     view: "dashboard",
   },
-  "expense deep link": { deepLinkId: "e-1", deepLinkOpen: "expense", view: "expenses" },
+  expenses: { view: "expenses" },
   finance: { view: "finance" },
   flights: { view: "flights" },
   "hotels with room counts": { view: "hotels" },
@@ -180,7 +173,24 @@ const SCENARIOS = {
     modal: "addProposalCollaborator",
     view: "proposals",
   },
-  "proposal deep link": { deepLinkId: "p-1", deepLinkOpen: "proposal", view: "proposals" },
+  "proposal modal focus": {
+    form: { entityId: "p-1", focusedDetailType: "proposal" },
+    modal: "proposal",
+    view: "proposals",
+  },
+  "queries calendar": { calendarOpen: true, listFilters: FILTERS, view: "queries" },
+  "queries calendar searching": { calendarOpen: true, search: "goa", view: "queries" },
+  "queries calendar with a proposal dialog": {
+    calendarOpen: true,
+    modal: "proposal",
+    view: "queries",
+  },
+  "queries calendar with a query open": {
+    calendarOpen: true,
+    deepLinkId: "q-1",
+    deepLinkOpen: "query",
+    view: "queries",
+  },
   "queries searching": { search: "  beach  ", view: "queries" },
   "queries without fetch": { canFetch: false, view: "queries" },
   "query modal focus": {
@@ -197,11 +207,12 @@ const SCENARIOS = {
     view: "team",
   },
   ticketing: { view: "ticketing" },
-  "tickets with focused ticket": { deepLinkId: "tk-1", deepLinkOpen: "ticket", view: "tickets" },
-  "tour managers": { listFilters: { ...FILTERS, status: "Pending" }, view: "tour-managers" },
+  tickets: { view: "tickets" },
+  "tour managers": { listFilters: { ...FILTERS, status: "Assigned" }, view: "tour-managers" },
   "traveller deep link": { deepLinkId: "t-1", deepLinkOpen: "traveller", view: "travellers" },
   "travellers searching": { search: "anna", view: "travellers" },
   "visa create": { modal: "visa_create", view: "visa" },
+  "visa tracking": { view: "visa" },
 };
 
 function summarizeReturn(data) {

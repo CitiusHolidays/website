@@ -4,6 +4,7 @@ import { api } from "@convex/_generated/api";
 import { useConvexAuth } from "convex/react";
 import { canViewFieldPassportAccessLog } from "@/lib/portal/permissions";
 import { useTrackedPaginatedQuery, useTrackedQuery } from "@/lib/portal/trackedConvexSubscriptions";
+import { JobCardSection } from "./JobCardSection";
 
 const VIEWS_PER_PAGE = 20;
 
@@ -30,25 +31,25 @@ function PassportViewsList({ jobCardId }: { jobCardId: string }) {
   );
   const showMore = () => loadMore(VIEWS_PER_PAGE);
   if (status === "LoadingFirstPage") {
-    return <div className="mt-3 h-12 animate-pulse rounded bg-brand-light" />;
+    return <div className="h-12 rounded bg-brand-light motion-safe:animate-pulse" />;
   }
   if (results.length === 0) {
     return (
-      <p className="mt-3 font-sans text-brand-muted text-sm">
+      <p className="text-brand-muted text-sm">
         No passports have been opened in the tour manager app for this Job Card.
       </p>
     );
   }
   return (
     <>
-      <ul className="mt-3 divide-y divide-brand-border">
+      <ul className="divide-y divide-brand-border">
         {results.map((row) => (
           <li className="py-2" key={row.id}>
-            <p className="font-sans text-brand-dark text-sm">
+            <p className="text-brand-dark text-sm">
               <span className="font-semibold">{row.actorName}</span> opened{" "}
               <span className="font-semibold">{row.travellerName}</span>’s passport
             </p>
-            <p className="mt-1 font-sans text-brand-muted text-xs tabular-nums">
+            <p className="mt-1 text-[length:var(--portal-meta-size)] text-brand-muted tabular-nums">
               {formatPassportViewTime(row.accessedAt)}
               {row.batchLabel ? ` · ${row.batchLabel}` : ""}
             </p>
@@ -82,18 +83,12 @@ export function JobCardPassportViews({ jobCardId }: { jobCardId: string }) {
     return null;
   }
   return (
-    <section
-      aria-labelledby="job-card-passport-views"
-      className="rounded-lg border border-brand-border bg-white p-4"
+    <JobCardSection
+      help="Who opened which traveller’s passport in the tour manager app, newest first. Records are kept for one year after the trip."
+      id="passport-views"
+      title="Passport views"
     >
-      <h2 className="font-heading text-base text-brand-dark" id="job-card-passport-views">
-        Passport views
-      </h2>
-      <p className="mt-1 text-brand-muted text-sm">
-        Who opened which traveller’s passport in the tour manager app, newest first.
-      </p>
-      <p className="mt-1 text-brand-muted text-xs">Records are kept for one year after the trip.</p>
       <PassportViewsList jobCardId={jobCardId} />
-    </section>
+    </JobCardSection>
   );
 }

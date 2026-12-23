@@ -5,6 +5,7 @@ import {
   PortalChromeContext,
   type PortalChromeQuickAction,
   type PortalChromeSavedViewActions,
+  type PortalCommandSearch,
   type PortalNavShortcuts,
   type PortalSavedView,
   usePortalChrome,
@@ -18,6 +19,7 @@ interface PortalChromeProviderProps {
 interface PortalChromeSavedViewsSyncProps {
   applySavedView: NonNullable<PortalChromeSavedViewActions["applySavedView"]>;
   deleteSavedView: NonNullable<PortalChromeSavedViewActions["deleteSavedView"]>;
+  filtersActive: boolean;
   saveCurrentView: NonNullable<PortalChromeSavedViewActions["saveCurrentView"]>;
   savedViews: PortalSavedView[];
   toggleSavedViewFavorite: NonNullable<PortalChromeSavedViewActions["toggleSavedViewFavorite"]>;
@@ -30,7 +32,7 @@ interface PortalChromeQuickActionSyncProps {
 
 export function PortalChromeProvider({ navShortcuts, children }: PortalChromeProviderProps) {
   const [quickAction, setQuickAction] = useState<PortalChromeQuickAction | null>(null);
-  const [commandSearch, setCommandSearch] = useState<{ open: () => void } | null>(null);
+  const [commandSearch, setCommandSearch] = useState<PortalCommandSearch | null>(null);
   const [savedViewActions, setSavedViewActions] = useState<PortalChromeSavedViewActions | null>(
     null
   );
@@ -47,6 +49,7 @@ export function PortalChromeProvider({ navShortcuts, children }: PortalChromePro
 }
 
 export function PortalChromeSavedViewsSync({
+  filtersActive,
   savedViews,
   applySavedView,
   saveCurrentView,
@@ -68,7 +71,9 @@ export function PortalChromeSavedViewsSync({
       toggleSavedViewFavorite,
     };
   }, [applySavedView, deleteSavedView, saveCurrentView, toggleSavedViewFavorite]);
-  const [stableActions] = useState<Omit<PortalChromeSavedViewActions, "savedViews">>(() => ({
+  const [stableActions] = useState<
+    Omit<PortalChromeSavedViewActions, "filtersActive" | "savedViews">
+  >(() => ({
     applySavedView: (...args) => handlersRef.current.applySavedView(...args),
     deleteSavedView: (...args) => handlersRef.current.deleteSavedView(...args),
     saveCurrentView: (...args) => handlersRef.current.saveCurrentView(...args),
@@ -77,11 +82,12 @@ export function PortalChromeSavedViewsSync({
 
   useEffect(() => {
     setSavedViewActions({
+      filtersActive,
       savedViews,
       ...stableActions,
     });
     return () => setSavedViewActions(null);
-  }, [savedViews, setSavedViewActions, stableActions]);
+  }, [filtersActive, savedViews, setSavedViewActions, stableActions]);
 
   return null;
 }

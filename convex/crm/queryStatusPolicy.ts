@@ -1,17 +1,50 @@
 import { ConvexError } from "convex/values";
-import type { RuntimeObject } from "../lib/runtimeValues";
+import { propertiesWhen, type RuntimeObject } from "../lib/runtimeValues";
+import { resolveContractingPipelineColumn } from "./contractingPipelinePolicy";
 import { queryRequiresTicketingWork } from "./jobCardNotifications";
 import type {
   ContractingProgress,
   ContractingStatus,
   LeadStage,
+  LeadStageStorage,
   LostReason,
   QueryStatusArgs,
   SalesDecision,
   SalesStatus,
 } from "./queryValidators";
+import { resolveSalesPipelineStage } from "./salesPipelinePolicy";
 
-type QueryStatusPatch = RuntimeObject;
+interface PipelineStatusFields {
+  contractingStatus?: ContractingStatus;
+  leadStage?: LeadStageStorage;
+  salesStatus?: SalesStatus;
+}
+
+type QueryStatusPatch = RuntimeObject & PipelineStatusFields;
+
+/**
+ * When a write moves a Query to another board column, the time it entered that column. A write that
+ * leaves the column unchanged returns no stamp for that board, so re-submitting never resets it.
+ */
+export function stageChangeStamps(
+  current: PipelineStatusFields,
+  changes: PipelineStatusFields,
+  now: number
+) {
+  const next = { ...current, ...changes };
+  return {
+    ...propertiesWhen(
+      resolveContractingPipelineColumn(current) !== resolveContractingPipelineColumn(next),
+      () => ({ contractingStageChangedAt: now })
+    ),
+    ...propertiesWhen(
+      resolveSalesPipelineStage(current) !== resolveSalesPipelineStage(next),
+      () => ({
+        salesStageChangedAt: now,
+      })
+    ),
+  };
+}
 
 export interface SalesDecisionCommand {
   approxMargin?: number;
@@ -31,7 +64,8 @@ export interface SalesDecisionCommand {
 export interface ContractingProgressCommand {
   contractingAirlinesCost?: number;
   contractingLandCost?: number;
-  contractingStatus: ContractingProgress;
+  /** Left out, the status stays as it is. */
+  contractingStatus?: ContractingProgress;
   contractingVisaCost?: number;
   queryId: string;
 }
@@ -186,10 +220,10 @@ export function buildContractingProgressPatch({
   args: ContractingProgressCommand;
   now: number;
 }): QueryStatusPatch {
-  const patch: QueryStatusPatch = {
-    contractingStatus: args.contractingStatus,
-    updatedAt: now,
-  };
+  const patch: QueryStatusPatch = { updatedAt: now };
+  if (args.contractingStatus !== undefined) {
+    patch.contractingStatus = args.contractingStatus;
+  }
   if (args.contractingLandCost !== undefined) {
     patch.contractingLandCost = Math.max(args.contractingLandCost, 0);
   }

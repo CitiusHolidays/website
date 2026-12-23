@@ -7,6 +7,7 @@ import * as betterAuth_schema from "./betterAuth/schema";
 import * as bookings from "./bookings";
 import * as crm_activity from "./crm/activity";
 import * as crm_approvals from "./crm/approvals";
+import * as crm_callingBoard from "./crm/callingBoard";
 import * as crm_closedLeadStageMigration from "./crm/closedLeadStageMigration";
 import * as crm_dashboard from "./crm/dashboard";
 import * as crm_expenseAttachments from "./crm/expenseAttachments";
@@ -74,6 +75,7 @@ export const __convexExportSurface = [
   crm_approvals.list,
   crm_approvals.decide,
   crm_approvals.remove,
+  crm_callingBoard.forTourManagers,
   crm_dashboard.getPortalSummary,
   crm_expenseAttachments.verifyExpenseAccess,
   crm_expenseAttachments.verifyExpenseProofMutationAccess,
@@ -184,6 +186,7 @@ export const __convexExportSurface = [
   crm_lib.portalDateRangeValidator,
   crm_lib.resolvePortalDateRange,
   crm_lib.filterRecordsByDateRange,
+  crm_navShortcuts.dueSoon,
   crm_navShortcuts.list,
   crm_navShortcuts.workState,
   crm_navShortcuts.acknowledgeActivity,
@@ -222,6 +225,7 @@ export const __convexExportSurface = [
   crm_proposals.clearFinalizedPdf,
   crm_proposals.getFinalizedPdfRecord,
   crm_queries.create,
+  crm_queries.stageTotals,
   crm_queries.update,
   crm_queries.assignContracting,
   crm_queries.assignQueryTeams,
@@ -231,6 +235,8 @@ export const __convexExportSurface = [
   crm_queries.applySalesDecision,
   crm_queries.updateContractingProgress,
   crm_queries.remove,
+  crm_queries.travelCalendar,
+  crm_queries.travelCalendarUndated,
   crm_queryAttachments.publicQueryAttachment,
   crm_queryAttachments.listForQuery,
   crm_queryAttachments.getAttachmentRecord,

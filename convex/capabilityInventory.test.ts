@@ -18,7 +18,7 @@ interface Capability {
 }
 
 const CONVEX_ROOT = dirname(fileURLToPath(import.meta.url));
-const EXPECTED_CAPABILITY_HASH = "f159fded138ad0c31a6e25cea20ab6430386596429156d85db559fb03d43344a";
+const EXPECTED_CAPABILITY_HASH = "eca864709b9efc13c2c074ec3fc606d042fe610d3af73aa8bba9eff854557f6f";
 const ALLOWED_REGISTRATION_FACTORIES = new Set(["crm/commercialFiles.ts:mutationWithAccess"]);
 
 const ADMIN_ONLY_CAPABILITIES = new Set(["crm/postTourReports.archive"]);
@@ -215,7 +215,7 @@ describe("Convex capability inventory", () => {
     const travel = capabilities.filter(
       ({ module }) => module === "crm/staffTravel" || module === "crm/externalTourManagerProfiles"
     );
-    expect(travel).toHaveLength(15);
+    expect(travel).toHaveLength(16);
     expect(travel.every(({ classification }) => classification === "public-product")).toBe(true);
     for (const [module, names] of [
       ["crm/staffTravel", ["create", "update", "cancel"]],
@@ -321,8 +321,8 @@ describe("Convex capability inventory", () => {
   test("Classifies scoped traveller feedback functions separately from private storage helpers", () => {
     const capabilities = discoverCapabilities();
     const feedback = capabilities.filter(({ module }) => module.startsWith("crm/travelerFeedback"));
-    expect(feedback).toHaveLength(15);
-    for (const name of ["listRequests", "getRequestAccess", "listResponses"]) {
+    expect(feedback).toHaveLength(18);
+    for (const name of ["listRequests", "getRequestAccess", "getAppFeedback", "listResponses"]) {
       expect(feedback).toContainEqual({
         classification: "public-product",
         kind: "query",
@@ -358,12 +358,14 @@ describe("Convex capability inventory", () => {
       module: "crm/travelerFeedback",
       name: "photoRecord",
     });
-    expect(feedback).toContainEqual({
-      classification: "public-product",
-      kind: "mutation",
-      module: "crm/travelerFeedback",
-      name: "revokeRequest",
-    });
+    for (const name of ["revokeRequest", "setAppFeedbackOpen"]) {
+      expect(feedback).toContainEqual({
+        classification: "public-product",
+        kind: "mutation",
+        module: "crm/travelerFeedback",
+        name,
+      });
+    }
     expect(feedback).toContainEqual({
       classification: "internal",
       kind: "internalAction",

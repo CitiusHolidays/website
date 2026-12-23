@@ -1,44 +1,21 @@
 "use client";
 
+import { useRecordDrawer } from "@/components/portal/record/recordDrawerContext";
 import { SelectableDataTable } from "@/components/portal/SelectableDataTable";
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
 import type { PortalSeatListRow, SeatViewProps } from "../portalViewTypes";
-import { DeleteButton, EditButton, StatusBadge } from "../portalWorkspaceListUi";
+import { seatColumns } from "./ticketList/seatColumns";
 
-type SeatRow = PortalSeatListRow;
+/** One table page, so the list keeps its size when the rows arrive. */
+const LOADING_ROWS = 25;
 
-function SeatRowActions({
-  deleteItem,
-  openModal,
-  removeSeatAllocation,
-  row,
-}: Pick<SeatViewProps, "deleteItem" | "openModal" | "removeSeatAllocation"> & { row: SeatRow }) {
-  const edit = () => {
-    openModal("seat", {
-      entityId: String(row.id),
-      jobCardId: row.jobCardId,
-      notes: row.notes,
-      pnrId: row.pnrId || "",
-      seatNumber: row.seatNumber,
-      seatStatus: row.status,
-      travellerId: row.travellerId || "",
-    });
-  };
-  const remove = () => {
-    deleteItem(`seat ${row.seatNumber}`, removeSeatAllocation, {
-      seatAllocationId: String(row.id),
-    });
-  };
-  return (
-    <div className="flex flex-wrap gap-2">
-      <EditButton onClick={edit} />
-      <DeleteButton label={`seat ${row.seatNumber}`} onClick={remove} />
-    </div>
-  );
+function seatRowLabel(row: PortalSeatListRow) {
+  return `seat ${row.seatNumber}`;
 }
 
 export function SeatView({
   rows,
+  filtersActive = false,
   openModal,
   has,
   deleteItem,
@@ -46,69 +23,28 @@ export function SeatView({
   removeSeatAllocation,
   removeManySeatAllocations,
 }: SeatViewProps) {
+  const { current, openRecord } = useRecordDrawer();
   const canManage = has(P.MANAGE_TICKETING);
+  const handleBulkDelete = async (ids: string[]) => {
+    await deleteSelected(ids.length, "seat", removeManySeatAllocations, () => ({
+      seatAllocationIds: ids,
+    }));
+    return true;
+  };
 
   return (
-    <SelectableDataTable
-      columns={[
-        {
-          id: "seat",
-          kind: "identity",
-          label: "Seat",
-          render: (row: SeatRow) => <span className="font-bold font-mono">{row.seatNumber}</span>,
-          sortValue: (row: SeatRow) => row.seatNumber,
-        },
-        {
-          id: "traveller",
-          label: "Traveller",
-          render: (row: SeatRow) => row.travellerName || "Unassigned",
-          sortValue: (row: SeatRow) => row.travellerName || "",
-        },
-        {
-          id: "job",
-          label: "Job",
-          render: (row: SeatRow) => row.jobCode,
-          sortValue: (row: SeatRow) => row.jobCode || "",
-        },
-        {
-          id: "status",
-          kind: "status",
-          label: "Status",
-          render: (row: SeatRow) => <StatusBadge domain="seat" status={row.status} />,
-          sortValue: (row: SeatRow) => row.status || "",
-        },
-        {
-          id: "notes",
-          label: "Notes",
-          render: (row: SeatRow) => row.notes || "-",
-        },
-        {
-          id: "action",
-          kind: "action",
-          label: "Action",
-          render: (row: SeatRow) =>
-            canManage && (
-              <SeatRowActions
-                deleteItem={deleteItem}
-                openModal={openModal}
-                removeSeatAllocation={removeSeatAllocation}
-                row={row}
-              />
-            ),
-        },
-      ]}
+    <SelectableDataTable<PortalSeatListRow>
+      columns={seatColumns({ deleteItem, has, openModal, removeSeatAllocation })}
+      columnsId="seat-allocation"
+      compact
       empty="No stored seat allocations yet."
       entityLabel="seat"
-      onBulkDelete={
-        canManage
-          ? async (ids) => {
-              await deleteSelected(ids.length, "seat", removeManySeatAllocations, () => ({
-                seatAllocationIds: ids,
-              }));
-              return true;
-            }
-          : undefined
-      }
+      filtersActive={filtersActive}
+      loadingRows={LOADING_ROWS}
+      onBulkDelete={canManage ? handleBulkDelete : undefined}
+      onOpenRow={(row, options) => openRecord({ id: String(row.id), kind: "seat" }, options)}
+      openRowId={current?.kind === "seat" ? current.id : null}
+      rowLabel={seatRowLabel}
       rows={rows}
       selectable={canManage}
     />

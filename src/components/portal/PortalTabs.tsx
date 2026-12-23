@@ -4,6 +4,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { useEffect, useRef } from "react";
 import { Tabs } from "@/components/ui/foundation/base";
 import { isRuntimeNumber } from "../../lib/runtimeValues";
+import { SEGMENT_TRACK, SEGMENT_TRACK_WIDE, segmentStyle } from "./segmentStyle";
 
 export interface PortalTabItem {
   count?: number;
@@ -14,13 +15,19 @@ export interface PortalTabItem {
 
 interface PortalTabsProps {
   ariaLabel: string;
+  /** True while what a tab opened has the whole page: its head leads back, so the tabs step aside. */
+  barHidden?: boolean;
   children: ReactNode;
   className?: string;
   items: readonly PortalTabItem[];
+  /** "line": the main parts of a record's own page, under its name. "segment": views inside a page. */
+  look?: "line" | "segment";
   onValueChange: (value: string) => void;
   panelClassName?: string;
   selectionMode?: "automatic" | "manual";
   value: string;
+  /** Shares the whole width between the tabs, for a switch inside a narrow panel. */
+  wide?: boolean;
 }
 
 function PortalTabButton({ disabled = false, ...props }: ComponentProps<typeof Tabs.Tab>) {
@@ -38,60 +45,68 @@ function PortalTabButton({ disabled = false, ...props }: ComponentProps<typeof T
   return <Tabs.Tab disabled={disabled} ref={ref} {...props} />;
 }
 
+/** The line runs from edge to edge of the page, and on a phone the tabs share its width. */
+const LINE_TRACK =
+  "-mx-4 flex gap-6 border-brand-border border-b px-4 max-md:gap-0 max-md:px-0 sm:-mx-6 sm:px-6";
+const LINE_TAB =
+  "portal-press relative -mb-px inline-flex min-h-11 items-center justify-center border-b-2 font-medium text-sm max-md:flex-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-citius-blue focus-visible:-outline-offset-2 data-disabled:cursor-not-allowed data-disabled:opacity-50";
+
+function lineTabStyle(selected: boolean) {
+  return `${LINE_TAB} ${
+    selected
+      ? "border-citius-blue text-citius-blue"
+      : "border-transparent text-brand-muted hover:text-brand-dark"
+  }`;
+}
+
 export function PortalTabs({
   ariaLabel,
+  barHidden = false,
   children,
   className = "",
   items,
+  look = "segment",
   onValueChange,
   panelClassName = "mt-4",
   selectionMode = "automatic",
   value,
+  wide = false,
 }: PortalTabsProps) {
   const handleValueChange = (nextValue: string) => onValueChange(nextValue);
+  const segmentTrack = wide ? SEGMENT_TRACK_WIDE : SEGMENT_TRACK;
 
   return (
     <Tabs.Root className={className} onValueChange={handleValueChange} value={value}>
       <Tabs.List
         activateOnFocus={selectionMode === "automatic"}
         aria-label={ariaLabel}
-        className="relative inline-flex max-w-full gap-1 overflow-x-auto rounded-xl border border-brand-border/80 bg-white p-1 shadow-brand-dark/[0.025] shadow-sm"
+        className={look === "line" ? LINE_TRACK : segmentTrack}
+        hidden={barHidden}
         loopFocus
       >
         {items.map((item) => {
           const selected = value === item.id;
           return (
             <PortalTabButton
-              className={`relative min-h-11 shrink-0 rounded-lg px-3.5 font-semibold text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-citius-blue focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50 data-disabled:cursor-not-allowed data-disabled:opacity-50 ${
-                selected
-                  ? "text-white"
-                  : "text-brand-muted hover:bg-brand-light hover:text-brand-dark"
-              }`}
+              className={
+                look === "line" ? lineTabStyle(selected) : `${segmentStyle(selected)} px-3 text-sm`
+              }
               data-tab-id={item.id}
               disabled={item.disabled}
               key={item.id}
               value={item.id}
             >
-              {selected ? (
-                <span className="absolute inset-0 rounded-lg bg-citius-blue shadow-[0_6px_16px_rgba(16,42,131,0.18)] ring-2 ring-citius-blue ring-offset-2" />
+              {item.label}
+              {isRuntimeNumber(item.count) ? (
+                <span className="ml-1.5 text-[length:var(--portal-meta-size)] text-brand-muted tabular-nums">
+                  {item.count}
+                </span>
               ) : null}
-              <span className="relative z-10 inline-flex items-center">
-                {item.label}
-                {isRuntimeNumber(item.count) ? (
-                  <span
-                    className={`ml-2 rounded-full px-1.5 py-0.5 text-xs tabular-nums ${
-                      selected ? "bg-white/16 text-white" : "bg-brand-light text-brand-muted"
-                    }`}
-                  >
-                    {item.count}
-                  </span>
-                ) : null}
-              </span>
             </PortalTabButton>
           );
         })}
       </Tabs.List>
-      <div className={`relative grid ${panelClassName}`}>
+      <div className={`relative grid grid-cols-1 ${panelClassName}`}>
         {items.map((item) => {
           const selected = value === item.id;
           return (

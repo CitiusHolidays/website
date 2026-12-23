@@ -5,8 +5,9 @@ import type { PaginationStatus } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { useState } from "react";
 import { PortalTooltip } from "@/components/portal/PortalTooltip";
+import { ShortText } from "@/components/portal/ShortText";
 import { Button } from "@/components/ui/application-button";
-import { formatDisplayDate } from "@/lib/formatDate";
+import { shortTravelDates } from "@/lib/portal/shortText";
 import { useTrackedPaginatedQuery as usePaginatedQuery } from "@/lib/portal/trackedConvexSubscriptions";
 import {
   buildTravelBatchModalInitial,
@@ -23,12 +24,15 @@ function TravelBatchRow({
   canManage,
   job,
   openModal,
+  today,
 }: {
   batch: TravelBatch;
   canManage: boolean;
   job: PortalJobCardListRow;
   openModal: PortalModalOpener;
+  today: string;
 }) {
+  const dates = shortTravelDates(batch.travelStartDate, batch.travelEndDate, today);
   const edit = () => {
     openModal(
       TRAVEL_BATCH_MODAL,
@@ -41,10 +45,7 @@ function TravelBatchRow({
       <div className="text-brand-muted">
         {batch.destination || "—"} · {batch.confirmedPax} pax · {batch.roomCount || 0} rooms
       </div>
-      <div className="text-brand-muted">
-        {batch.travelStartDate ? formatDisplayDate(batch.travelStartDate) : "—"}
-        {batch.travelEndDate ? ` – ${formatDisplayDate(batch.travelEndDate)}` : ""}
-      </div>
+      <div className="text-brand-muted">{dates ? <ShortText {...dates} /> : "—"}</div>
       <PortalTooltip content={formatTravelBatchOwnerSummary(batch)}>
         <div className="text-brand-muted">
           {formatTravelBatchOwnerSummary(batch)}
@@ -78,6 +79,7 @@ function TravelBatchSeries({
   onLoadMore,
   openModal,
   status,
+  today,
 }: {
   batches: TravelBatch[];
   canManage: boolean;
@@ -85,6 +87,7 @@ function TravelBatchSeries({
   onLoadMore: () => void;
   openModal: PortalModalOpener;
   status: PaginationStatus;
+  today: string;
 }) {
   const loadingFirstPage = status === "LoadingFirstPage";
   return (
@@ -100,6 +103,7 @@ function TravelBatchSeries({
           job={job}
           key={batch.id}
           openModal={openModal}
+          today={today}
         />
       ))}
       {status === "CanLoadMore" ? (
@@ -118,10 +122,13 @@ export function JobCardTravelBatchesCell({
   job,
   openModal,
   canManage,
+  today,
 }: {
   canManage: boolean;
   job: PortalJobCardListRow;
   openModal: PortalModalOpener;
+  /** The viewer's date, YYYY-MM-DD. */
+  today: string;
 }) {
   const [expanded, setExpanded] = useState(false);
   const batchPage = usePaginatedQuery(
@@ -138,29 +145,35 @@ export function JobCardTravelBatchesCell({
     );
   };
   return (
-    <div className="min-w-[220px] space-y-1.5 text-xs">
-      <Button
-        aria-expanded={expanded}
-        className="portal-small-btn"
-        onClick={toggleExpanded}
-        type="button"
-      >
-        {travelBatchToggleLabel(expanded, job.travelBatchCount)}
-      </Button>
-      {expanded ? (
-        <TravelBatchSeries
-          batches={batchPage.results}
-          canManage={canManage}
-          job={job}
-          onLoadMore={loadMore}
-          openModal={openModal}
-          status={batchPage.status}
-        />
-      ) : null}
-      {canManage ? (
-        <Button className="portal-small-btn mt-1" onClick={addBatch} type="button">
-          + Series
+    <div className="text-[length:var(--portal-meta-size)]">
+      <div className="flex items-center gap-1">
+        <Button
+          aria-expanded={expanded}
+          className="portal-small-btn"
+          onClick={toggleExpanded}
+          type="button"
+        >
+          {travelBatchToggleLabel(expanded, job.travelBatchCount)}
         </Button>
+        {canManage ? (
+          // A phone card has Add Travel Batch in its More menu, so it lists only the series.
+          <Button className="portal-small-btn max-md:hidden!" onClick={addBatch} type="button">
+            + Series
+          </Button>
+        ) : null}
+      </div>
+      {expanded ? (
+        <div className="space-y-1.5 px-2.5 py-1.5 max-md:px-0">
+          <TravelBatchSeries
+            batches={batchPage.results}
+            canManage={canManage}
+            job={job}
+            onLoadMore={loadMore}
+            openModal={openModal}
+            status={batchPage.status}
+            today={today}
+          />
+        </div>
       ) : null}
     </div>
   );

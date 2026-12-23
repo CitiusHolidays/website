@@ -28,6 +28,8 @@ export const notificationEmailRecipientPurposeValidator = v.union(
   // The purchaser of a public website Booking. Never a staff member, even when
   // the address happens to match one.
   v.object({ kind: v.literal("customer_booking") }),
+  // A traveller invited to the customer app. Never a staff member either.
+  v.object({ kind: v.literal("customer_trip_invite") }),
   v.object({ key: notificationWorkKeyValidator, kind: v.literal("work") }),
   v.object({ kind: v.literal("roles"), roles: v.array(v.string()) }),
   v.object({
@@ -55,12 +57,16 @@ export const notificationEmailOutboxFields = {
   firstAttemptAt: v.optional(v.number()),
   idempotencyKey: v.string(),
   leaseExpiresAt: v.optional(v.number()),
+  /** An attempt got no clear answer, so the recipient may have the email whatever comes after. */
+  mayHaveArrived: v.optional(v.boolean()),
   message: v.optional(notificationEmailMessageValidator),
   nextAttemptAt: v.number(),
   providerEmailId: v.optional(v.string()),
   recipient: v.optional(v.string()),
   recipientPurposes: v.optional(v.array(notificationEmailRecipientPurposeValidator)),
   recipientStaffId: v.optional(v.id("staffUsers")),
+  /** Its turn at the provider is taken: `nextAttemptAt` is that turn. */
+  slotReserved: v.optional(v.boolean()),
   status: v.union(
     v.literal("pending"),
     v.literal("sending"),

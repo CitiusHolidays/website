@@ -1,7 +1,9 @@
 // biome-ignore-all lint/performance/noJsxPropsBind: mounted test callbacks are intentionally local.
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
+import { ConvexError } from "convex/values";
 import { JSDOM } from "jsdom";
 import { act, useState } from "react";
+import { aMoment, dialogIsGone, dialogIsIn, questionIsIn, until } from "../../portalTestWaits";
 
 const fileRow = {
   attachmentId: "attachment-1",
@@ -43,10 +45,14 @@ const queryResult = {
 };
 const asyncNoop = async () => undefined;
 let currentQueryResult = queryResult;
+let currentAction = asyncNoop;
+/** Answers whichever command is sent, for example with a refusal. */
+let answerCommand = asyncNoop;
+const currentMutation = (args) => answerCommand(args);
 
 mock.module("convex/react", () => ({
-  useAction: () => asyncNoop,
-  useMutation: () => asyncNoop,
+  useAction: () => currentAction,
+  useMutation: () => currentMutation,
   usePaginatedQuery: () => ({ results: [], status: "Exhausted" }),
   useQuery: () => currentQueryResult,
 }));
@@ -98,11 +104,20 @@ beforeAll(async () => {
 
 afterEach(() => {
   currentQueryResult = queryResult;
+  currentAction = asyncNoop;
+  answerCommand = asyncNoop;
   document.body.replaceChildren();
 });
 afterAll(() => dom.window.close());
 
-const flushDialog = () => act(async () => new Promise((resolve) => setTimeout(resolve, 350)));
+const fieldLabelled = (scope, text) => {
+  const label = [...scope.querySelectorAll("label")].find(
+    (candidate) => candidate.textContent.trim() === text
+  );
+  return label ? document.getElementById(label.htmlFor) : null;
+};
+const buttonNamed = (scope, text) =>
+  [...scope.querySelectorAll("button")].find((button) => button.textContent.trim() === text);
 
 function Harness({ onClose }) {
   const [modal, setModal] = useState(null);
@@ -128,7 +143,7 @@ function Harness({ onClose }) {
 }
 
 describe("CommercialFilesModal", () => {
-  test("Preserves geometry and outside-only dismissal around a nested confirmation", async () => {
+  test("Preserves geometry and dismissal around a nested confirmation", async () => {
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
@@ -140,11 +155,11 @@ describe("CommercialFilesModal", () => {
     const opener = container.querySelector('[data-testid="commercial-opener"]');
     opener.focus();
     await act(async () => opener.click());
-    await flushDialog();
+    await until(dialogIsIn);
 
     const dialog = document.querySelector('[role="dialog"]');
-    expect(dialog?.className).toContain("max-w-6xl");
-    expect(dialog?.className).toContain("max-h-[92vh]");
+    expect(dialog?.className).toContain("max-w-4xl");
+    expect(dialog?.className).toContain("max-h-[90vh]");
     expect(dialog?.className).toContain("max-sm:h-[100dvh]");
     expect(dialog?.parentElement.className).toContain("z-[80]");
     expect(dialog?.hasAttribute("data-starting-style")).toBe(false);
@@ -153,7 +168,7 @@ describe("CommercialFilesModal", () => {
     expect(dialog?.textContent).toContain("Uploaded by Sales - E2E Sales");
     expect(dialog?.contains(document.activeElement)).toBe(true);
 
-    const uploadNote = dialog.querySelector('input[aria-label="Upload note (optional)"]');
+    const uploadNote = fieldLabelled(dialog, "Upload note (optional)");
     expect(uploadNote?.type).toBe("text");
     act(() => {
       uploadNote.value = "Draft upload note";
@@ -176,16 +191,9 @@ describe("CommercialFilesModal", () => {
     await act(async () => saveNoteButton.click());
     expect(dialog.querySelector('input[aria-label="Edit note for itinerary.pdf"]')).toBeNull();
 
-    act(() => {
-      document.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" }));
-    });
-    await flushDialog();
-    expect(closeCount).toBe(0);
-    expect(document.querySelector('[role="dialog"]')).toBe(dialog);
-
     const deleteButton = dialog.querySelector('button[aria-label="Delete itinerary.pdf"]');
     await act(async () => deleteButton.click());
-    await flushDialog();
+    await until(questionIsIn);
     const alert = document.querySelector('[role="alertdialog"]');
     expect(alert?.textContent).toContain("Delete commercial file");
     expect(document.activeElement?.textContent).toBe("Cancel");
@@ -193,30 +201,251 @@ describe("CommercialFilesModal", () => {
     act(() => {
       document.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" }));
     });
-    await flushDialog();
+    await until(dialogIsIn);
     expect(document.querySelector('[role="alertdialog"]')).toBeNull();
     expect(document.querySelector('[role="dialog"]')).toBe(dialog);
     expect(dialog.contains(document.activeElement)).toBe(true);
     expect(deleteButton.getAttribute("data-tabindex")).toBe("0");
 
-    const backdrop = document.querySelector('[class*="bg-slate-950/65"]');
+    const backdrop = document.querySelector('[class*="--portal-scrim"]');
     act(() => {
       backdrop.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
       backdrop.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
-    await flushDialog();
+    await until(() => dialogIsGone(opener));
     expect(closeCount).toBe(1);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(opener);
 
     await act(async () => opener.click());
-    await flushDialog();
+    await until(dialogIsIn);
     const reopenedDialog = document.querySelector('[role="dialog"]');
-    const reopenedUploadNote = reopenedDialog.querySelector(
-      'input[aria-label="Upload note (optional)"]'
-    );
+    const reopenedUploadNote = fieldLabelled(reopenedDialog, "Upload note (optional)");
     expect(reopenedUploadNote.value).toBe("");
 
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  test("A refused note is told beside the note, once, and Save note then keeps it", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () => root.render(<Harness onClose={() => undefined} />));
+    await act(async () => container.querySelector('[data-testid="commercial-opener"]').click());
+    await until(dialogIsIn);
+    const dialog = document.querySelector('[role="dialog"]');
+    await act(async () =>
+      dialog.querySelector('button[aria-label="Edit note for itinerary.pdf"]').click()
+    );
+    const note = dialog.querySelector('input[aria-label="Edit note for itinerary.pdf"]');
+    act(() => {
+      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(
+        note,
+        "Mine"
+      );
+      note.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const sent = [];
+    const message = "“Note” is now Theirs. Check it, then save again to keep it.";
+    answerCommand = ({ seen }) => {
+      sent.push(seen);
+      return sent.length === 1
+        ? Promise.reject(new ConvexError({ message, now: { note: "Theirs" } }))
+        : Promise.resolve();
+    };
+    await act(async () => buttonNamed(dialog, "Save note").click());
+    expect(dialog.querySelector('[role="alert"]')?.textContent).toBe(message);
+    expect(document.querySelectorAll("[data-sonner-toast]")).toHaveLength(0);
+    expect(note.value).toBe("Mine");
+    await act(async () => buttonNamed(dialog, "Save note").click());
+    expect(sent).toEqual([{ note: "" }, { note: "Theirs" }]);
+    expect(document.body.textContent).not.toContain(message);
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  test("Asks before closing over an edited file note, but not over an untouched one", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const closes = [];
+    await act(async () => root.render(<Harness onClose={() => closes.push("closed")} />));
+    await act(async () => container.querySelector('[data-testid="commercial-opener"]').click());
+    await until(dialogIsIn);
+    const dialog = document.querySelector('[role="dialog"]');
+    const close = dialog.querySelector('[aria-label="Close Commercial Files"]');
+    const clickInAlert = async (label) => {
+      const alert = document.querySelector('[role="alertdialog"]');
+      const button = [...alert.querySelectorAll("button")].find(
+        (candidate) => candidate.textContent.trim() === label
+      );
+      await act(async () => button.click());
+      await until(dialogIsIn);
+    };
+
+    await act(async () =>
+      dialog.querySelector('button[aria-label="Edit note for itinerary.pdf"]').click()
+    );
+    const note = dialog.querySelector('input[aria-label="Edit note for itinerary.pdf"]');
+    const setValue = Object.getOwnPropertyDescriptor(
+      dom.window.HTMLInputElement.prototype,
+      "value"
+    ).set;
+    act(() => {
+      setValue.call(note, "Supplier revisions");
+      note.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => close.click());
+    await until(questionIsIn);
+    expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
+      "Discard changes?"
+    );
+    await clickInAlert("Keep editing");
+    expect(closes).toEqual([]);
+    expect(note.value).toBe("Supplier revisions");
+
+    act(() => {
+      setValue.call(note, "");
+      note.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => close.click());
+    await until(() => dialogIsGone());
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(closes).toEqual(["closed"]);
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  test("Escape closes it and gives focus back, but asks first over a note that is not saved", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const closes = [];
+    await act(async () => root.render(<Harness onClose={() => closes.push("closed")} />));
+    const opener = container.querySelector('[data-testid="commercial-opener"]');
+    const pressEscape = () =>
+      act(() => {
+        document.activeElement.dispatchEvent(
+          new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Escape" })
+        );
+      });
+    opener.focus();
+    await act(async () => opener.click());
+    await until(dialogIsIn);
+    pressEscape();
+    await until(() => dialogIsGone(opener));
+    expect(closes).toEqual(["closed"]);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(opener);
+
+    await act(async () => opener.click());
+    await until(dialogIsIn);
+    await act(async () =>
+      buttonNamed(document.querySelector('[role="dialog"]'), "Add files").click()
+    );
+    const note = document.querySelector('[placeholder="Optional note or description"]');
+    act(() => {
+      note.focus();
+      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(
+        note,
+        "Supplier revisions"
+      );
+      note.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    pressEscape();
+    await until(questionIsIn);
+    expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
+      "Discard changes?"
+    );
+    pressEscape();
+    await until(dialogIsIn);
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(note.isConnected).toBe(true);
+    expect(note.value).toBe("Supplier revisions");
+    expect(closes).toEqual(["closed"]);
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  test("Keeps a chosen file while the upload form is closed, and asks before losing it", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const closes = [];
+    await act(async () => root.render(<Harness onClose={() => closes.push("closed")} />));
+    await act(async () => container.querySelector('[data-testid="commercial-opener"]').click());
+    await until(dialogIsIn);
+    const dialog = document.querySelector('[role="dialog"]');
+    const input = dialog.querySelector('input[type="file"]');
+    expect(input.closest("[hidden]")).not.toBeNull();
+
+    const toggle = buttonNamed(dialog, "Add files");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => toggle.click());
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(input.closest("[hidden]")).toBeNull();
+    Object.defineProperty(input, "files", {
+      configurable: true,
+      value: [new dom.window.File(["x"], "rates.pdf", { type: "application/pdf" })],
+    });
+    await act(async () => input.dispatchEvent(new dom.window.Event("change", { bubbles: true })));
+    expect(dialog.textContent).toContain("1 file ready to add to Q-0043, Sales");
+
+    await act(async () => buttonNamed(dialog, "Hide upload").click());
+    await act(async () => buttonNamed(dialog, "Done").click());
+    await until(questionIsIn);
+    const question = document.querySelector('[role="alertdialog"]');
+    expect(question?.textContent).toContain("Discard changes?");
+    expect(closes).toEqual([]);
+    await act(async () => buttonNamed(question, "Discard changes").click());
+    await until(() => dialogIsGone());
+    expect(closes).toEqual(["closed"]);
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  test("Stays open while files upload, and says so when an upload fails", async () => {
+    let failUpload;
+    currentAction = () =>
+      new Promise((_resolve, reject) => {
+        failUpload = reject;
+      });
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const closes = [];
+    await act(async () => root.render(<Harness onClose={() => closes.push("closed")} />));
+    await act(async () => container.querySelector('[data-testid="commercial-opener"]').click());
+    const dialog = () => document.querySelector('[role="dialog"]');
+    await until(dialog);
+    await act(async () => buttonNamed(dialog(), "Add files").click());
+    const input = dialog().querySelector('input[type="file"]');
+    Object.defineProperty(input, "files", {
+      configurable: true,
+      value: [new dom.window.File(["x"], "rates.pdf", { type: "application/pdf" })],
+    });
+    await act(async () => input.dispatchEvent(new dom.window.Event("change", { bubbles: true })));
+    await act(async () => buttonNamed(dialog(), "Upload files").click());
+    expect(buttonNamed(dialog(), "Uploading…")).toBeDefined();
+
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" }));
+    });
+    await aMoment();
+    expect(closes).toEqual([]);
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(buttonNamed(dialog(), "Done").disabled).toBe(true);
+    expect(dialog().querySelector('[aria-label="Close Commercial Files"]').disabled).toBe(true);
+
+    await act(async () => failUpload(new Error("Unable to upload rates.pdf. Try again.")));
+    expect(dialog().querySelector('[role="alert"]')?.textContent).toBe(
+      "Unable to upload rates.pdf. Try again."
+    );
+    expect(buttonNamed(dialog(), "Done").disabled).toBe(false);
     await act(async () => root.unmount());
     container.remove();
   });
@@ -247,13 +476,13 @@ describe("CommercialFilesModal", () => {
     const root = createRoot(container);
     await act(async () => root.render(<Harness onClose={() => undefined} />));
     await act(async () => container.querySelector('[data-testid="commercial-opener"]').click());
-    await flushDialog();
+    await until(dialogIsIn);
 
     const dialog = document.querySelector('[role="dialog"]');
     expect(dialog?.textContent).toContain(
       "You have read-only access to the linked sources. Files can still be viewed or downloaded below."
     );
-    expect(dialog?.querySelector('input[aria-label="Upload note (optional)"]')).toBeNull();
+    expect(fieldLabelled(dialog, "Upload note (optional)")).toBeNull();
     expect([...dialog.querySelectorAll("h3")].map((heading) => heading.textContent)).toEqual([
       "Sales · Q-0043",
       "Contracting · P-0012",
@@ -263,4 +492,84 @@ describe("CommercialFilesModal", () => {
     await act(async () => root.unmount());
     container.remove();
   });
+
+  test("Asks before a new source, team area or category clears the chosen files, then returns to that list", async () => {
+    const proposal = {
+      code: "P-0007",
+      id: "proposal-1",
+      label: "P-0007",
+      sourceType: "proposal",
+      teamAreas: ["contracting", "sales"],
+    };
+    currentQueryResult = { ...queryResult, writableSources: [proposal, sourceOption] };
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () => root.render(<Harness onClose={asyncNoop} />));
+    await act(async () => container.querySelector('[data-testid="commercial-opener"]').click());
+    await until(dialogIsIn);
+    const dialog = document.querySelector('[role="dialog"]');
+    await act(async () => buttonNamed(dialog, "Add files").click());
+
+    const question = () => document.querySelector('[role="alertdialog"]');
+    const options = () => [...document.querySelectorAll('[role="option"]')];
+    const focused = () => document.activeElement?.getAttribute("data-field-label") ?? "nothing";
+    const choose = async (label, option) => {
+      const field = fieldLabelled(dialog, label);
+      await act(async () => {
+        field.focus();
+        field.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "ArrowDown" }));
+        await Promise.resolve();
+      });
+      const findChoice = () =>
+        options().find((candidate) => candidate.textContent.trim() === option);
+      await until(findChoice);
+      const choice = findChoice();
+      act(() => {
+        choice.focus();
+        choice.click();
+      });
+      await until(() => field.getAttribute("aria-expanded") === "false");
+    };
+    const chooseFile = async () => {
+      const input = dialog.querySelector('input[type="file"]');
+      Object.defineProperty(input, "files", {
+        configurable: true,
+        value: [new dom.window.File(["x"], "rates.pdf", { type: "application/pdf" })],
+      });
+      await act(async () => input.dispatchEvent(new dom.window.Event("change", { bubbles: true })));
+    };
+    const answer = async (name) => {
+      await until(question);
+      expect(question()?.textContent).toContain("Discard chosen files?");
+      await act(async () => buttonNamed(question(), name).click());
+      await until(() => !question());
+    };
+
+    await choose("Upload source", "P-0007");
+    expect(question()).toBeNull();
+    const changes = [
+      ["Upload team area", "Sales", "Contracting"],
+      ["Upload category", "Proposal Doc (PDF)", "Working File"],
+      ["Upload source", "Q-0043", "P-0007"],
+    ];
+    for (const [label, next, before] of changes) {
+      // biome-ignore lint/performance/noAwaitInLoops: each question must be answered before the next.
+      await chooseFile();
+      await choose(label, next);
+      await answer("Keep files");
+      expect(dialog.textContent).toContain("rates.pdf");
+      expect(fieldLabelled(dialog, label).textContent).toContain(before);
+      await until(() => focused() === label);
+      expect(focused()).toBe(label);
+      await choose(label, next);
+      await answer("Discard files");
+      expect(dialog.textContent).not.toContain("rates.pdf");
+      expect(fieldLabelled(dialog, label).textContent).toContain(next);
+      await until(() => focused() === label);
+      expect(focused()).toBe(label);
+    }
+    await act(async () => root.unmount());
+    container.remove();
+  }, 30_000);
 });

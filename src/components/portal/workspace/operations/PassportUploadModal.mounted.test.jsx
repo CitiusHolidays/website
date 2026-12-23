@@ -2,6 +2,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { act, useState } from "react";
+import { aMoment, dialogIsGone, dialogIsIn, questionIsIn, until } from "../../portalTestWaits";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   pretendToBeVisual: true,
@@ -10,6 +11,7 @@ const dom = new JSDOM("<!doctype html><html><body></body></html>", {
 
 let createRoot;
 let PassportUploadModal;
+let PortalConfirmProvider;
 
 beforeAll(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -30,12 +32,11 @@ beforeAll(async () => {
   dom.window.cancelAnimationFrame = globalThis.cancelAnimationFrame;
   ({ createRoot } = await import("react-dom/client"));
   ({ PassportUploadModal } = await import("./PassportUploadModal"));
+  ({ PortalConfirmProvider } = await import("@/components/portal/PortalConfirmDialog"));
 });
 
 afterEach(() => document.body.replaceChildren());
 afterAll(() => dom.window.close());
-
-const flushDialog = () => act(async () => new Promise((resolve) => setTimeout(resolve, 350)));
 
 function Harness({ isUploading, onClose }) {
   const [traveller, setTraveller] = useState(null);
@@ -69,11 +70,17 @@ function Harness({ isUploading, onClose }) {
 }
 
 async function openPassport(root, isUploading, onClose) {
-  await act(async () => root.render(<Harness isUploading={isUploading} onClose={onClose} />));
+  await act(async () =>
+    root.render(
+      <PortalConfirmProvider>
+        <Harness isUploading={isUploading} onClose={onClose} />
+      </PortalConfirmProvider>
+    )
+  );
   const opener = document.querySelector('[data-testid="passport-opener"]');
   opener.focus();
   await act(async () => opener.click());
-  await flushDialog();
+  await until(dialogIsIn);
   return { dialog: document.querySelector('[role="dialog"]'), opener };
 }
 
@@ -102,13 +109,13 @@ describe("PassportUploadModal", () => {
     act(() => {
       document.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" }));
     });
-    await flushDialog();
+    await aMoment();
     const backdrop = document.querySelector('[class*="bg-slate-950/65"]');
     act(() => {
       backdrop.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
       backdrop.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
-    await flushDialog();
+    await aMoment();
     expect(closeCount).toBe(0);
     expect(document.querySelector('[role="dialog"]')).toBe(view.dialog);
 
@@ -116,10 +123,56 @@ describe("PassportUploadModal", () => {
       (button) => button.textContent === "Cancel"
     );
     await act(async () => cancel.click());
-    await flushDialog();
+    await until(() => dialogIsGone(view.opener));
     expect(closeCount).toBe(1);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(view.opener);
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  test("Asks before closing with a chosen scan or a half-typed date", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    let closeCount = 0;
+    const { dialog } = await openPassport(root, false, () => {
+      closeCount += 1;
+    });
+    const cancel = [...dialog.querySelectorAll("button")].find(
+      (button) => button.textContent === "Cancel"
+    );
+    const input = dialog.querySelector("#passport-file-input");
+    Object.defineProperty(input, "files", {
+      configurable: true,
+      value: [{ name: "passport.pdf" }],
+    });
+    await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+    await act(async () => cancel.click());
+    await until(questionIsIn);
+    expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
+      "Discard changes?"
+    );
+    await act(async () => document.querySelector('[data-testid="portal-confirm-cancel"]').click());
+    await until(dialogIsIn);
+    expect(closeCount).toBe(0);
+    expect(document.querySelector('[role="dialog"]')).toBe(dialog);
+
+    Object.defineProperty(input, "files", { configurable: true, value: [] });
+    await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+    const expiry = dialog.querySelector("#passport-expiry");
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(
+      expiry,
+      "12/0"
+    );
+    await act(async () => expiry.dispatchEvent(new Event("input", { bubbles: true })));
+    await act(async () => cancel.click());
+    await until(questionIsIn);
+    await act(async () => document.querySelector('[data-testid="portal-confirm-submit"]').click());
+    await until(() => dialogIsGone());
+    expect(closeCount).toBe(1);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
 
     await act(async () => root.unmount());
     container.remove();
@@ -142,7 +195,7 @@ describe("PassportUploadModal", () => {
     expect(submit.disabled).toBe(true);
 
     await act(async () => close.click());
-    await flushDialog();
+    await until(() => dialogIsGone(view.opener));
     expect(closeCount).toBe(1);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(view.opener);

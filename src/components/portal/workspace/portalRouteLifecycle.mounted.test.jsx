@@ -9,6 +9,7 @@ import {
   resolvePortalRoutePagination,
 } from "@/lib/portal/portalRouteManifest";
 import { PortalLoadingAnnouncement } from "../PortalLoadingAnnouncement";
+import { aMoment, until } from "../portalTestWaits";
 import { WorkspacePagination } from "./PortalWorkspaceHeader";
 import {
   createPortalRouteModel,
@@ -140,6 +141,37 @@ describe("Mounted portal route lifecycle", () => {
     container.remove();
   });
 
+  test("Separate page mounts focus the new heading going forward, not on a return to a seen entry", async () => {
+    let entry = "first";
+    window.navigation = {
+      get currentEntry() {
+        return { key: entry };
+      },
+    };
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const visit = async (view, key, focused) => {
+      entry = key;
+      await act(async () =>
+        root.render(<PortalRouteAccessibility gate="ready" key={key} view={view} />)
+      );
+      await (focused ? until(() => document.activeElement === focused()) : aMoment());
+    };
+    const heading = () => container.querySelector("h1");
+    await visit("visa", "first");
+    await visit("tickets", "second", heading);
+    expect(document.activeElement).toBe(container.querySelector("h1"));
+    await visit("visa", "first");
+    expect(document.activeElement).toBe(document.body);
+    await visit("expenses", "third", heading);
+    expect(document.activeElement).toBe(container.querySelector("h1"));
+
+    window.navigation = undefined;
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
   test("Renders loading and denied gates before ready route content", async () => {
     const loading = await mount(
       <>
@@ -210,20 +242,44 @@ describe("Mounted portal route lifecycle", () => {
       <PortalRouteLifecycleBoundary gate="ready" view="reports">
         <Suspense fallback={<span>Loading report route</span>}>
           {renderPortalRoute(
-            createPortalRouteModel("reports", { pagination: {}, reports: report })
+            createPortalRouteModel("reports", {
+              dateRange: { from: null, to: null },
+              pagination: {},
+              reports: report,
+              rowsRequest: { listFilters: {} },
+              search: "",
+            })
           )}
         </Suspense>
       </PortalRouteLifecycleBoundary>
     );
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    await until(() => mounted.container.textContent.includes("Pipeline Budget"));
 
     expect(mounted.container.textContent).toContain("Pipeline Budget");
-    expect(mounted.container.textContent).toContain("Confirmed Revenue");
-    expect(mounted.container.textContent).toContain("Revenue by query type");
+    expect(mounted.container.textContent).toContain("Total revenue");
+    expect(mounted.container.textContent).toContain("Pipeline budget by query type");
     expect(
       mounted.container.querySelector('[data-portal-route-component="ReportsView"]')
     ).not.toBeNull();
     await mounted.unmount();
+  });
+
+  test("Names the row behind a decision form only while that form saves", () => {
+    const savingRowOn = (view, workspace) =>
+      createPortalRouteModel(view, {
+        dateRange: {},
+        pagination: {},
+        rowsRequest: { listFilters: {} },
+        ...workspace,
+      }).content.props.formSavingRowId;
+    const approval = { form: { approvalId: "apr-1" }, modal: "approvalDecide" };
+    const expense = { form: { expenseId: "exp-1" }, modal: "expenseReject" };
+    expect(savingRowOn("approvals", { ...approval, isSaving: true })).toBe("apr-1");
+    expect(savingRowOn("dashboard", { ...approval, isSaving: true })).toBe("apr-1");
+    expect(savingRowOn("expenses", { ...expense, isSaving: true })).toBe("exp-1");
+    expect(savingRowOn("expenses", { ...expense, isSaving: false })).toBeUndefined();
+    const editing = { form: { expenseId: "exp-1" }, isSaving: true, modal: "expense" };
+    expect(savingRowOn("expenses", editing)).toBeUndefined();
   });
 
   test("Keeps deep-link subscriptions and active pagination inside the ready lifecycle", async () => {

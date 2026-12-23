@@ -3,11 +3,12 @@
 import { api } from "@convex/_generated/api";
 import type { ProductionTestRecipeId } from "@convex/crm/lib/productionTestRecipes";
 import { useAction, useConvexAuth, useMutation, usePaginatedQuery, useQuery } from "convex/react";
-import { ShieldCheck } from "lucide-react";
 import { useRef, useState } from "react";
 import { usePortalToast } from "@/components/portal/PortalToast";
+import { SEGMENT_TRACK, segmentStyle } from "@/components/portal/segmentStyle";
 import { cn } from "@/lib/utils";
 import { formatConvexError } from "../workspace/portalWorkspaceListHelpers";
+import { Badge } from "../workspace/portalWorkspaceListUi";
 import {
   ChangeSetReviewPanel,
   LatestChangeReceipt,
@@ -352,23 +353,14 @@ function latestReceiptChangeSet(panel: OperationalPanel) {
 
 function PanelTabs({ onSelect, tab }: { onSelect: (tab: PanelTab) => void; tab: PanelTab }) {
   return (
-    <div
-      aria-label="Feature control views"
-      className="my-5 flex flex-wrap gap-1 rounded-full bg-brand-light p-1"
-      role="tablist"
-    >
+    <div aria-label="Feature control views" className={`my-4 ${SEGMENT_TRACK}`} role="tablist">
       {PANEL_TABS.map((entry) => {
         const selected = tab === entry.id;
         return (
           <button
             aria-controls={`operational-panel-${entry.id}`}
             aria-selected={selected}
-            className={cn(
-              "min-h-11 rounded-full px-4 font-semibold text-sm focus-visible:outline-2 focus-visible:outline-citius-blue focus-visible:outline-offset-2",
-              selected
-                ? "bg-white text-brand-dark shadow-sm"
-                : "text-brand-muted hover:text-brand-dark"
-            )}
+            className={`${segmentStyle(selected)} px-3 text-sm`}
             id={`operational-tab-${entry.id}`}
             key={entry.id}
             onClick={() => onSelect(entry.id)}
@@ -383,26 +375,36 @@ function PanelTabs({ onSelect, tab }: { onSelect: (tab: PanelTab) => void; tab: 
   );
 }
 
-function PanelHeader({ onReview, stagedCount }: { onReview: () => void; stagedCount: number }) {
+function PanelHeader({
+  onReview,
+  reviewing,
+  stagedCount,
+}: {
+  onReview: () => void;
+  /** The open review has its own filled button. */
+  reviewing: boolean;
+  stagedCount: number;
+}) {
   return (
     <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
       <div>
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="font-heading font-semibold text-brand-dark text-lg">
+          <h2 className="font-heading font-semibold text-base text-brand-dark">
             Live feature controls
           </h2>
-          <span className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-brand-light px-3 text-brand-muted text-xs">
-            <ShieldCheck aria-hidden="true" className="size-3.5" />
-            Admin only
-          </span>
+          <Badge label="Admin only" />
         </div>
-        <p className="mt-1 max-w-3xl text-brand-muted text-sm">
+        <p className="mt-0.5 max-w-3xl text-[length:var(--portal-meta-size)] text-brand-muted">
           Pause or restore individual live features. Stage any number of changes, review them
           together, then apply the complete set immediately.
         </p>
       </div>
       {stagedCount > 0 ? (
-        <button className="portal-primary-btn min-h-11" onClick={onReview} type="button">
+        <button
+          className={cn("min-h-11", reviewing ? "portal-outline-btn" : "portal-primary-btn")}
+          onClick={onReview}
+          type="button"
+        >
           Review {stagedCount} staged {stagedCount === 1 ? "change" : "changes"}
         </button>
       ) : null}
@@ -419,16 +421,6 @@ function ControlsTab({ panel }: { panel: OperationalPanel }) {
         changeSet={latestReceiptChangeSet(panel)}
         controlLabels={panel.controlLabels}
       />
-      <OperationalControlCatalog
-        controlLabels={panel.controlLabels}
-        controls={panel.visibleControls}
-        filter={panel.filter}
-        onFilterChange={panel.setFilter}
-        onSearchChange={panel.setSearch}
-        onStage={panel.stageControl}
-        search={panel.search}
-        staged={panel.staged}
-      />
       {panel.reviewing && panel.stagedRows.length > 0 && panel.targetIdentity ? (
         <ChangeSetReviewPanel
           allControls={controls}
@@ -444,6 +436,16 @@ function ControlsTab({ panel }: { panel: OperationalPanel }) {
           restoration={panel.restoration}
         />
       ) : null}
+      <OperationalControlCatalog
+        controlLabels={panel.controlLabels}
+        controls={panel.visibleControls}
+        filter={panel.filter}
+        onFilterChange={panel.setFilter}
+        onSearchChange={panel.setSearch}
+        onStage={panel.stageControl}
+        search={panel.search}
+        staged={panel.staged}
+      />
     </>
   );
 }
@@ -527,14 +529,18 @@ export function OperationalControlsPanel() {
   };
   if (panel.controls === undefined) {
     return (
-      <section className="rounded-2xl border border-brand-border/70 bg-white/95 p-5" role="status">
+      <section className="text-brand-muted text-sm" role="status">
         Loading feature controls…
       </section>
     );
   }
   return (
-    <section className="rounded-2xl border border-brand-border/70 bg-white/95 p-4 shadow-[0_12px_34px_rgba(16,42,131,0.045)] md:p-5">
-      <PanelHeader onReview={reviewStaged} stagedCount={panel.staged.size} />
+    <section>
+      <PanelHeader
+        onReview={reviewStaged}
+        reviewing={panel.reviewing && tab === "controls"}
+        stagedCount={panel.staged.size}
+      />
 
       <OperationalTargetBanner identity={panel.targetIdentity} />
 

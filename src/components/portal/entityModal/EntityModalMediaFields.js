@@ -1,9 +1,8 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
-import { FileText, Paperclip } from "lucide-react";
-
 import {
+  FileRow,
   FinalizedProposalPdfPanel,
   formatDate,
   formatFileSize,
@@ -30,51 +29,39 @@ function LinkedCommercialFiles({ files }) {
     return null;
   }
   return (
-    <div className="mt-5 border-brand-border border-t pt-4">
-      <h3 className="font-heading font-semibold text-brand-dark text-sm">
+    <section
+      aria-labelledby="linked-commercial-files"
+      className="mt-6 border-brand-border border-t pt-6"
+    >
+      <h3
+        className="font-heading font-semibold text-base text-brand-dark"
+        id="linked-commercial-files"
+      >
         Linked commercial files
       </h3>
-      <p className="mt-1 text-brand-muted text-xs">
+      <p className="mt-0.5 text-[length:var(--portal-meta-size)] text-brand-muted">
         Read-only files shared from linked Queries and Proposals.
       </p>
-      <ul className="mt-3 space-y-2">
+      <ul className="mt-2">
         {files.map((file) => {
           const href =
             file.fileKind === "proposalDoc"
               ? `/api/portal/files/proposal-finalized/${encodeURIComponent(file.sourceId)}`
               : `/api/portal/files/${file.sourceType}/${encodeURIComponent(file.attachmentId)}`;
           return (
-            <li
-              className="flex items-center justify-between gap-3 rounded-xl border border-brand-border bg-white px-4 py-3"
+            <FileRow
               key={`${file.sourceType}:${file.attachmentId}`}
+              meta={`${file.sourceLabel} · ${formatFileSize(file.fileSize)} · ${formatDate(file.createdAt)}`}
+              name={file.fileName}
             >
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  {file.fileKind === "proposalDoc" ? (
-                    <FileText className="shrink-0 text-citius-blue" size={14} />
-                  ) : (
-                    <Paperclip className="shrink-0 text-citius-blue" size={14} />
-                  )}
-                  <span className="truncate font-medium text-brand-text">{file.fileName}</span>
-                </div>
-                <div className="mt-1 text-brand-muted text-xs">
-                  {file.sourceLabel} · {formatFileSize(file.fileSize)} ·{" "}
-                  {formatDate(file.createdAt)}
-                </div>
-              </div>
-              <a
-                className="portal-small-btn shrink-0"
-                href={href}
-                rel="noopener noreferrer"
-                target="_blank"
-              >
+              <a className="portal-small-btn" href={href} rel="noopener noreferrer" target="_blank">
                 View
               </a>
-            </li>
+            </FileRow>
           );
         })}
       </ul>
-    </div>
+    </section>
   );
 }
 

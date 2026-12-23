@@ -178,7 +178,7 @@ export async function handleDashboard(ctx: QueryCtx, args: DashboardArgs) {
   const workRange = dashboardWorkRange(args.dateRange, referenceNow);
   const scope = ticketingMetricScope(access);
   const [aggregate, rows] = await Promise.all([
-    scope ? loadMetricTotals(ctx, scope, args.dateRange, referenceNow) : null,
+    scope ? loadMetricTotals(ctx, scope, args.dateRange, { referenceNow }) : null,
     collectTicketingDashboardRows(ctx, workRange),
   ]);
   const visible = await visibleDashboardRows(ctx, access, rows.tickets, rows.pnrs);

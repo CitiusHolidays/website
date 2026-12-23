@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, use, useEffect, useRef, useState } from "react";
-import { toast as sonnerToast, Toaster } from "@/components/ui/foundation/toast";
+import { toast as sonnerToast, Toaster, useSonner } from "@/components/ui/foundation/toast";
 import { PORTAL_Z, PORTAL_Z_INDEX } from "@/lib/portal/zIndex";
 
 /**
@@ -31,12 +31,17 @@ const PORTAL_TOAST_ICONS = {
   info: null,
   success: null,
 };
+const TOAST_GAP = 8;
+/** How far up the toasts stand to clear a bar with buttons; `standClear` sets it. */
+const TOAST_CLEARANCE = "--portal-toast-clearance";
+/** Clears the phone's bottom bar; from 1024px there is none and its height is 0. */
+const PORTAL_TOAST_BOTTOM = `max(1rem, var(--safe-area-inset-bottom), calc(var(--portal-bottom-bar-height, 0px) + 0.5rem), var(${TOAST_CLEARANCE}, 0px))`;
 const PORTAL_TOAST_OFFSET = {
-  bottom: "max(1rem, var(--safe-area-inset-bottom))",
+  bottom: PORTAL_TOAST_BOTTOM,
   right: "max(1rem, var(--safe-area-inset-right))",
 };
 const PORTAL_TOAST_MOBILE_OFFSET = {
-  bottom: "max(1rem, var(--safe-area-inset-bottom))",
+  bottom: PORTAL_TOAST_BOTTOM,
   left: "max(1rem, var(--safe-area-inset-left))",
   right: "max(1rem, var(--safe-area-inset-right))",
 };
@@ -52,6 +57,71 @@ const PORTAL_TOAST_OPTIONS = {
   },
   unstyled: true,
 };
+
+const OPEN_WINDOW = ":is(.portal-dialog, .portal-record-drawer)[data-open]";
+const PAGE_BAR = ".portal-content-panel .sticky[class*='bottom-']";
+
+/** The bars that can be at the foot of the screen: each open window's last row of buttons, else the page's. */
+function barsAtTheFoot() {
+  const dialogs = [...document.querySelectorAll(OPEN_WINDOW)];
+  return dialogs.length > 0
+    ? dialogs.flatMap((dialog) => [...dialog.querySelectorAll(".border-t:has(button)")].slice(-1))
+    : [...document.querySelectorAll(PAGE_BAR)];
+}
+
+/** Puts the toasts above a bar they would cover from their usual place, and back when it has gone. */
+function standClear() {
+  const toaster = document.querySelector(".portal-toast-safe-area");
+  if (!toaster) {
+    return;
+  }
+  toaster.style.removeProperty(TOAST_CLEARANCE);
+  const { bottom, left, right } = toaster.getBoundingClientRect();
+  const toasts = [...toaster.children];
+  const tallest = Math.max(0, ...toasts.map((toast) => toast.offsetHeight));
+  const top = bottom - tallest - TOAST_GAP * toasts.length;
+  const covered = barsAtTheFoot()
+    .map((bar) => bar.getBoundingClientRect())
+    .filter(
+      (bar) =>
+        bar.height > 0 &&
+        bar.left < right &&
+        bar.right > left &&
+        bar.top < bottom &&
+        bar.bottom > top
+    );
+  if (covered.length > 0) {
+    const clearance = window.innerHeight - Math.min(...covered.map((bar) => bar.top)) + TOAST_GAP;
+    toaster.style.setProperty(TOAST_CLEARANCE, `${clearance}px`);
+  }
+}
+
+/** Watches the page only while a toast is on it. */
+function ToastClearance() {
+  const { toasts } = useSonner();
+  const showing = toasts.some((toast) => toast.toasterId === TOASTER_ID);
+
+  useEffect(() => {
+    if (!showing) {
+      return;
+    }
+    standClear();
+    const observer = new window.MutationObserver(standClear);
+    observer.observe(document.body, { childList: true, subtree: true });
+    const events = ["resize", "scroll", "transitionend"];
+    for (const event of events) {
+      window.addEventListener(event, standClear, { capture: true, passive: true });
+    }
+    return () => {
+      observer.disconnect();
+      for (const event of events) {
+        window.removeEventListener(event, standClear, true);
+      }
+    };
+  }, [showing]);
+
+  return null;
+}
 
 function createToastId() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -142,11 +212,12 @@ export function PortalToastProvider({ children }) {
   return (
     <PortalToastContext.Provider value={api}>
       {children}
+      <ToastClearance />
       <Toaster
         className={`portal-toast-safe-area ${PORTAL_Z.toast}`}
         containerAriaLabel="Portal notifications"
         expand={false}
-        gap={8}
+        gap={TOAST_GAP}
         icons={PORTAL_TOAST_ICONS}
         id={TOASTER_ID}
         mobileOffset={PORTAL_TOAST_MOBILE_OFFSET}

@@ -17,6 +17,9 @@ export interface SelectProps {
   "aria-label"?: string;
   autoComplete?: string;
   className?: string;
+  /** Lets a form find the list by its field's name and speak of it by its label. */
+  "data-field-key"?: string;
+  "data-field-label"?: string;
   defaultOpen?: boolean;
   disabled?: boolean;
   form?: string;
@@ -38,6 +41,8 @@ export function Select({
   "aria-label": ariaLabel,
   autoComplete,
   className,
+  "data-field-key": fieldKey,
+  "data-field-label": fieldLabel,
   defaultOpen,
   disabled,
   form,
@@ -77,7 +82,17 @@ export function Select({
       triggerRef.current?.focus();
     }
   };
-  const handleValueChange = (nextValue: string | null) => {
+  const handleValueChange = (
+    nextValue: string | null,
+    details: BaseSelect.Root.ChangeEventDetails
+  ) => {
+    // When the list changes, the library clears a value that is no longer in it. A saved link can sit
+    // outside a list that is loading, filtered or one page long, so only a person may change it.
+    const missing = value !== "" && !options.some((option) => option.value === value);
+    if (missing && details.reason === "none" && details.event.type === "base-ui") {
+      details.cancel();
+      return;
+    }
     restoreFocusAfterCommitRef.current = true;
     onValueChange(nextValue ?? "");
   };
@@ -117,13 +132,15 @@ export function Select({
           "relative inline-flex items-center justify-between text-left disabled:cursor-not-allowed disabled:opacity-60",
           className
         )}
+        data-field-key={fieldKey}
+        data-field-label={fieldLabel}
         data-slot="select-trigger"
         id={id}
         onMouseDown={handleTriggerMouseDown}
         ref={triggerRef}
       >
         <BaseSelect.Value>{selectedLabel}</BaseSelect.Value>
-        <BaseSelect.Icon className={cn("ml-2 shrink-0 text-brand-muted/60", iconClassName)}>
+        <BaseSelect.Icon className={cn("ml-2 shrink-0 text-brand-muted", iconClassName)}>
           <ChevronDown aria-hidden size={16} />
         </BaseSelect.Icon>
       </BaseSelect.Trigger>
@@ -135,7 +152,7 @@ export function Select({
         >
           <BaseSelect.Popup
             className={cn(
-              "max-h-[min(20rem,var(--available-height))] min-w-[var(--anchor-width)] overflow-y-auto rounded-xl border border-brand-border bg-white p-1 shadow-xl outline-none data-[closed]:hidden",
+              "max-h-[min(20rem,var(--available-height))] min-w-[var(--anchor-width)] overflow-y-auto rounded-xl border border-brand-border bg-white p-1 shadow-portal outline-none data-[closed]:hidden",
               popupClassName
             )}
             data-slot="select-popup"

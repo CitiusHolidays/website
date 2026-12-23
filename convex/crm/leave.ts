@@ -16,6 +16,7 @@ import {
   resolveLeaveHeadApproverId,
   resolveLeaveHrCopyStaffId,
 } from "./leaveApprovers";
+import { hasLapseEntry } from "./leaveLapse";
 import {
   calculateLeaveDecision,
   fiscalYearForDate,
@@ -58,6 +59,7 @@ import {
   leaveListPageResultValidator,
 } from "./peopleWorkflowReturnContracts";
 import { assertReferenceDate } from "./referenceTimePolicy";
+import { assertStillAsSeen, seenArgs, seenDate, seenText } from "./seenValues";
 
 const leaveStatusValidator = v.union(
   v.literal("Pending"),
@@ -151,14 +153,19 @@ async function upsertLeaveBalance(
   }
   const now = Date.now();
   const usedDays = Math.max((base.usedDays ?? 0) + deltaUsedDays, 0);
-  const availableDays = Math.max(
-    (base.openingDays ?? 0) +
-      (base.accruedDays ?? 0) +
-      (base.carriedForwardDays ?? 0) -
-      usedDays -
-      (base.encashableDays ?? 0),
-    0
-  );
+  // The lapse empties the balance without touching its other figures, so adding those up again
+  // would hand back days that are gone.
+  const lapsed = await hasLapseEntry(ctx, staff._id, fiscalYear, leaveType);
+  const availableDays = lapsed
+    ? 0
+    : Math.max(
+        (base.openingDays ?? 0) +
+          (base.accruedDays ?? 0) +
+          (base.carriedForwardDays ?? 0) -
+          usedDays -
+          (base.encashableDays ?? 0),
+        0
+      );
   const patch = {
     accruedDays: base.accruedDays ?? 0,
     availableDays,
@@ -180,6 +187,18 @@ async function upsertLeaveBalance(
   });
 }
 
+/** The approved days this leave still holds: its usage entry, unless that was taken back. */
+async function activeLeaveUsage(ctx: MutationCtx, leaveId: Id<"staffLeaveRecords">) {
+  const entries = await ctx.db
+    .query("staffLeaveLedger")
+    .withIndex("by_leaveRecordId", (q) => q.eq("leaveRecordId", leaveId))
+    .collect();
+  const usages = entries.filter((entry) => entry.entryType === "usage");
+  const reversals = entries.filter((entry) => entry.entryType === "reversal").length;
+  const [latest] = usages.slice(-1);
+  return latest && usages.length > reversals ? latest : null;
+}
+
 async function ledgerUsageForApprovedLeave(
   ctx: MutationCtx,
   access: PortalAccess,
@@ -188,11 +207,7 @@ async function ledgerUsageForApprovedLeave(
 ) {
   const leaveType = ensureLeaveType(leave.leaveType ?? "Casual");
   const fiscalYear = fiscalYearForDate(leave.startDate);
-  const existing = await ctx.db
-    .query("staffLeaveLedger")
-    .withIndex("by_leaveRecordId", (q) => q.eq("leaveRecordId", leave._id))
-    .collect();
-  if (existing.some((entry) => entry.entryType === "usage")) {
+  if (await activeLeaveUsage(ctx, leave._id)) {
     return;
   }
   const days = inclusiveLeaveDays(leave.startDate, leave.endDate);
@@ -210,7 +225,36 @@ async function ledgerUsageForApprovedLeave(
   await upsertLeaveBalance(ctx, staff, fiscalYear, leaveType, days);
 }
 
-async function canSeeLeave(
+/**
+ * Gives back the days an approved leave took. It takes back the entry that was written, not what
+ * the record says now, so the days return to the year and type they came from.
+ */
+async function reverseLeaveUsage(
+  ctx: MutationCtx,
+  access: PortalAccess,
+  leaveId: Id<"staffLeaveRecords">,
+  staff: Doc<"staffUsers">,
+  reason: string
+) {
+  const usage = await activeLeaveUsage(ctx, leaveId);
+  if (!usage) {
+    return;
+  }
+  await insertWithE2eOwnership(ctx, "staffLeaveLedger", {
+    createdAt: Date.now(),
+    createdBy: access.authUserId ?? "system",
+    days: usage.days,
+    entryType: "reversal",
+    fiscalYear: usage.fiscalYear,
+    leaveRecordId: leaveId,
+    leaveType: usage.leaveType,
+    note: reason,
+    staffId: usage.staffId,
+  });
+  await upsertLeaveBalance(ctx, staff, usage.fiscalYear, usage.leaveType, -usage.days);
+}
+
+export async function canSeeLeave(
   ctx: QueryCtx,
   access: PortalAccess,
   leave: Doc<"staffLeaveRecords">,
@@ -260,7 +304,7 @@ function leaveFinalReviewStatus(
   return finalAuthorityId ? "Pending" : "Approved";
 }
 
-async function loadVisibleLeaveListRow(
+export async function loadVisibleLeaveListRow(
   ctx: QueryCtx,
   access: PortalAccess,
   leave: Doc<"staffLeaveRecords">,
@@ -858,6 +902,7 @@ export const update = mutation({
     leaveId: v.string(),
     leaveType: v.optional(leaveTypeValidator),
     reason: v.optional(v.string()),
+    ...seenArgs,
     startDate: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
@@ -883,6 +928,12 @@ export const update = mutation({
       "Leave start date",
       "Leave end date"
     );
+    assertStillAsSeen(args, {
+      endDate: seenDate("End Date", leave.endDate),
+      leaveType: seenText("Leave Type", leave.leaveType || "Casual"),
+      reason: seenText("Reason for Leave", leave.reason),
+      startDate: seenDate("Start Date", leave.startDate),
+    });
     const patch: RuntimeObject = {};
     patch.updatedAt = Date.now();
     if (args.leaveType !== undefined) {
@@ -898,6 +949,19 @@ export const update = mutation({
       patch.reason = args.reason.trim();
     }
     await patchWithE2eOwnership(ctx, "staffLeaveRecords", leaveId, patch);
+    const [changed, staff] = await Promise.all([
+      ctx.db.get("staffLeaveRecords", leaveId),
+      ctx.db.get("staffUsers", leave.staffId),
+    ]);
+    const movesDays =
+      changed &&
+      (changed.leaveType !== leave.leaveType ||
+        changed.startDate !== leave.startDate ||
+        changed.endDate !== leave.endDate);
+    if (staff && movesDays && (await activeLeaveUsage(ctx, leaveId))) {
+      await reverseLeaveUsage(ctx, access, leaveId, staff, "Approved leave changed");
+      await ledgerUsageForApprovedLeave(ctx, access, changed, staff);
+    }
     await createActivity(ctx, access, {
       action: "updated",
       entityId: leaveId,
@@ -929,10 +993,11 @@ export const remove = mutation({
       throw new ConvexError("Leave record not found");
     }
 
-    const [staff] = await Promise.all([
-      ctx.db.get("staffUsers", leave.staffId),
-      ctx.db.delete("staffLeaveRecords", leaveId),
-    ]);
+    const staff = await ctx.db.get("staffUsers", leave.staffId);
+    if (staff) {
+      await reverseLeaveUsage(ctx, access, leaveId, staff, "Approved leave deleted");
+    }
+    await ctx.db.delete("staffLeaveRecords", leaveId);
 
     await createActivity(ctx, access, {
       action: "deleted",

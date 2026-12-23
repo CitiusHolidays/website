@@ -43,6 +43,7 @@ export function getEntityModalTitle(modal, form, has, access) {
       assignQueryTicketing: "Assign Ticketing SPOC",
       assignTicketingOwner: "Assign Ticketing SPOC",
       expense: editOrCreateTitle(form.entityId, "Edit Expense", "Add Expense"),
+      expenseReject: "Reject expense",
       hotel: editOrCreateTitle(form.entityId, "Edit Hotel", "Add Hotel"),
       invoice: editOrCreateTitle(form.entityId, "Edit Invoice", "Generate Invoice"),
       jobCard: editOrCreateTitle(form.entityId, "Edit Job Card", "Open Job Card"),

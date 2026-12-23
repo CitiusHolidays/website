@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { DashboardUpcomingDepartures } from "@/components/portal/dashboard/DashboardWorkQueue";
 import { StatusBadge } from "@/components/portal/workspace/portalWorkspaceListUi";
 import { getStatusPresentation } from "@/lib/portal/statusTones";
 
@@ -39,7 +38,7 @@ async function mount(element) {
 }
 
 function badgeMeaning(container) {
-  return container.querySelector('[role="status"]')?.getAttribute("aria-label") ?? "";
+  return container.querySelector('[data-slot="portal-badge"]')?.getAttribute("aria-label") ?? "";
 }
 
 describe("Mounted status tone parity", () => {
@@ -47,23 +46,7 @@ describe("Mounted status tone parity", () => {
     const readiness = "Docs pending";
     const expected = getStatusPresentation("dashboardReadiness", readiness);
 
-    const dashboard = await mount(
-      <DashboardUpcomingDepartures
-        dateRange={{ from: "", to: "" }}
-        departures={[
-          {
-            clientName: "Acme Tours",
-            id: "job-1",
-            jobCode: "JC-0001-NS",
-            pax: 12,
-            readiness,
-            tourManagerName: "Priya",
-            travelStartDate: "2026-08-01",
-          },
-        ]}
-        hasJobCards
-      />
-    );
+    const dashboard = await mount(<StatusBadge domain="dashboardReadiness" status={readiness} />);
     expect(dashboard.container.textContent).toContain(readiness);
     expect(badgeMeaning(dashboard.container)).toBe(expected.meaning);
     await dashboard.unmount();

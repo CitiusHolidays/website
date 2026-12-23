@@ -14,6 +14,14 @@ import {
   requireStaff,
 } from "./lib/staffAccess";
 import { boundedPaginationOptions, mapInBoundedBatches } from "./paginationPolicy";
+import {
+  assertStillAsSeen,
+  seenArgs,
+  seenDate,
+  seenLink,
+  seenText,
+  withStoredValues,
+} from "./seenValues";
 
 function canManageOthers(access: PortalAccess) {
   return (
@@ -21,6 +29,22 @@ function canManageOthers(access: PortalAccess) {
     access.roles.includes("HR") ||
     access.roles.includes("Operations Head")
   );
+}
+
+/** The trip's Job Card when this person may open it, and whether it has one they may not. */
+async function linkedJob(
+  ctx: MutationCtx | QueryCtx,
+  access: PortalAccess,
+  jobCardId: Id<"jobCards"> | undefined
+) {
+  if (!jobCardId) {
+    return { hidden: false, job: null };
+  }
+  const job = access.permissions.includes(PERMISSIONS.VIEW_JOB_CARDS)
+    ? await getVisibleJob(ctx, access, jobCardId)
+    : null;
+  // A Job Card that is gone is not hidden.
+  return { hidden: !job && (await ctx.db.get("jobCards", jobCardId)) !== null, job };
 }
 
 async function travelOutput(
@@ -33,10 +57,7 @@ async function travelOutput(
   if (!staff?.active) {
     return null;
   }
-  const job =
-    row.jobCardId && access.permissions.includes(PERMISSIONS.VIEW_JOB_CARDS)
-      ? await getVisibleJob(ctx, access, row.jobCardId)
-      : null;
+  const { hidden, job } = await linkedJob(ctx, access, row.jobCardId);
   return {
     canManage: row.staffId === access.staffId || canManageOthers(access),
     createdAt: row.createdAt,
@@ -45,6 +66,7 @@ async function travelOutput(
     id: row._id,
     isCurrent:
       row.status === "planned" && row.startDate <= referenceDate && row.endDate >= referenceDate,
+    jobCardHidden: hidden || undefined,
     jobCardId: job?._id ?? null,
     jobCode: job?.jobCode ?? "",
     personName: staff.name,
@@ -107,6 +129,26 @@ export const listMine = query({
     return { ...result, page: page.filter((row) => row !== null) };
   },
   returns: paginationResultValidator(staffTravelOutputValidator),
+});
+
+/**
+ * One trip of `list` or `listMine`, for an address whose trip is not among the loaded rows: a planned
+ * trip that has not ended, or the person's own.
+ */
+export const getListRow = query({
+  args: { referenceDate: v.string(), travelId: v.string() },
+  handler: async (ctx, args) => {
+    const access = await requireStaff(ctx);
+    checkedTravelDates(args.referenceDate, args.referenceDate);
+    const id = ctx.db.normalizeId("staffTravelPlans", args.travelId);
+    const row = id ? await ctx.db.get("staffTravelPlans", id) : null;
+    const listed =
+      row &&
+      (row.staffId === access.staffId ||
+        (row.status === "planned" && row.endDate >= args.referenceDate));
+    return listed ? await travelOutput(ctx, access, row, args.referenceDate) : null;
+  },
+  returns: v.union(staffTravelOutputValidator, v.null()),
 });
 
 export const listPeople = query({
@@ -173,19 +215,14 @@ async function checkedJob(
     return existing;
   }
   if (!rawId) {
-    return;
+    // A page that cannot show the Job Card sends "" for it, so that does not take the link off.
+    return (await linkedJob(ctx, access, existing)).hidden ? existing : undefined;
   }
   if (rawId === existing) {
     return existing;
   }
   const id = ctx.db.normalizeId("jobCards", rawId);
-  if (
-    !(
-      id &&
-      access.permissions.includes(PERMISSIONS.VIEW_JOB_CARDS) &&
-      (await getVisibleJob(ctx, access, id))
-    )
-  ) {
+  if (!(id && (await linkedJob(ctx, access, id)).job)) {
     throw new ConvexError("Job Card not found or not assigned to you");
   }
   return id;
@@ -255,12 +292,33 @@ export const create = mutation({
 });
 
 export const update = mutation({
-  args: { ...travelFields, travelId: v.id("staffTravelPlans") },
-  handler: async (ctx, args) => {
-    const { access, record } = await editableTravel(ctx, args.travelId);
+  args: { ...travelFields, ...seenArgs, travelId: v.id("staffTravelPlans") },
+  handler: async (ctx, sent) => {
+    const { access, record } = await editableTravel(ctx, sent.travelId);
     if (record.status === "cancelled") {
       throw new ConvexError("This travel plan is cancelled. Record a new plan instead.");
     }
+    if (sent.seen) {
+      const staff = await ctx.db.get("staffUsers", record.staffId);
+      if (!staff?.active) {
+        // No list shows the trips of someone who left, so a refusal must not tell them either.
+        throw new ConvexError("FORBIDDEN");
+      }
+      // A Job Card this person may not open reads as none in the form, and must not be named here.
+      const { hidden, job } = await linkedJob(ctx, access, record.jobCardId);
+      assertStillAsSeen(sent, {
+        destination: seenText("Destination", record.destination),
+        endDate: seenDate("Through", record.endDate),
+        jobCardId: seenLink("Job Card", hidden ? "" : record.jobCardId, job?.jobCode),
+        startDate: seenDate("From", record.startDate),
+      });
+    }
+    const args = withStoredValues(sent, {
+      destination: record.destination,
+      endDate: record.endDate,
+      jobCardId: record.jobCardId,
+      startDate: record.startDate,
+    });
     checkedTravelDates(args.startDate, args.endDate);
     await patchWithE2eOwnership(
       ctx,

@@ -102,7 +102,8 @@ export function buildJobCardCommandCenter(payload = {}) {
         : [
             {
               dueDate: task.dueDate ? formatDisplayDate(task.dueDate) : "",
-              id: task._id,
+              dueOn: task.dueDate ?? "",
+              id: task._id ?? task.legacyKey,
               label: task.title,
               severity: task.dueDate ? "warning" : "info",
             },

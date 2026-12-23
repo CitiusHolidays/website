@@ -1,4 +1,5 @@
 import { ConvexError } from "convex/values";
+import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import type { RuntimeObject } from "../lib/runtimeValues";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
@@ -10,6 +11,7 @@ import {
   editorPatch,
   nextCode,
   PERMISSIONS,
+  type PortalAccess,
   requestedProposalQueryIds,
   requireStaff,
 } from "./lib";
@@ -27,6 +29,8 @@ import {
   syncProposalQueryLinks,
 } from "./proposalRelations";
 import { enqueueQueryCommercialProjections } from "./queryCommercialProjection";
+import { stageChangeStamps } from "./queryStatusPolicy";
+import { assertStillAsSeen, type SeenValues, seenMoney, seenNumber, seenText } from "./seenValues";
 
 interface CreateProposalArgs {
   airfarePerPax?: number;
@@ -42,7 +46,31 @@ interface CreateProposalArgs {
 
 interface UpdateProposalArgs extends Omit<CreateProposalArgs, "taxRate"> {
   proposalId: string;
+  seen?: SeenValues;
   taxRate?: number | null;
+}
+
+function seenProposalFields(
+  access: PortalAccess,
+  proposal: Doc<"proposals">,
+  linkedQueries: Doc<"queries">[]
+) {
+  // The form shows only the linked Queries this person may see; saving keeps the others.
+  const shownQueries = linkedQueries.filter((query) => canSeeQueryRecord(access, query));
+  return {
+    airfarePerPax: seenMoney("Airfare/Pax", proposal.airfarePerPax),
+    clientName: seenText("Client Name", proposal.clientName),
+    itinerarySummary: seenText("Itinerary Summary", proposal.itinerarySummary),
+    landCostPerPax: seenMoney("Land Cost/Pax", proposal.landCostPerPax),
+    queryIds: {
+      label: "Linked Queries",
+      value: shownQueries.map((query) => String(query._id)),
+      words: shownQueries.map((query) => query.queryCode).join(", "),
+    },
+    sellingPrice: seenMoney("Selling Price", proposal.sellingPrice),
+    taxRate: seenNumber("Tax (%)", proposal.taxRate),
+    visaCostPerPax: seenMoney("Visa Cost/Pax", proposal.visaCostPerPax),
+  };
 }
 
 function computeProposalCostPrice(
@@ -58,6 +86,75 @@ function normalizeTaxRate(value: number) {
     throw new ConvexError("Tax rate must be a non-negative number");
   }
   return value;
+}
+
+const COST_PARTS = ["landCostPerPax", "airfarePerPax", "visaCostPerPax"] as const;
+
+function linksSameQueries(current: Doc<"queries">[], next: Doc<"queries">[]) {
+  const currentIds = new Set(current.map((query) => String(query._id)));
+  return (
+    currentIds.size === next.length && next.every((query) => currentIds.has(String(query._id)))
+  );
+}
+
+/** The cost is added up again only when a part changed: an older proposal can have a cost and no parts. */
+function changedProposalCost(proposal: Doc<"proposals">, args: UpdateProposalArgs) {
+  const parts: Pick<Partial<Doc<"proposals">>, (typeof COST_PARTS)[number]> = {};
+  for (const part of COST_PARTS) {
+    if (args[part] !== undefined && args[part] !== (proposal[part] ?? 0)) {
+      parts[part] = args[part];
+    }
+  }
+  if (Object.keys(parts).length === 0) {
+    return parts;
+  }
+  const next = { ...proposal, ...parts };
+  return {
+    ...parts,
+    costPrice: computeProposalCostPrice(
+      next.landCostPerPax ?? 0,
+      next.airfarePerPax ?? 0,
+      next.visaCostPerPax ?? 0
+    ),
+    pricingEnteredAt: Date.now(),
+  };
+}
+
+/**
+ * What a save really changes. Forms send fields nobody touched, and a cost part an older proposal
+ * does not have as 0, so each one is compared with the stored value.
+ */
+function changedProposalFields(
+  proposal: Doc<"proposals">,
+  args: UpdateProposalArgs,
+  linkedClientName: string | undefined
+) {
+  const changes: Partial<Doc<"proposals">> = {};
+  const clientName = args.clientName?.trim() ?? linkedClientName;
+  if (clientName !== undefined && clientName !== proposal.clientName.trim()) {
+    changes.clientName = clientName;
+  }
+  const itinerarySummary = args.itinerarySummary?.trim();
+  if (
+    itinerarySummary !== undefined &&
+    itinerarySummary !== (proposal.itinerarySummary?.trim() ?? "")
+  ) {
+    changes.itinerarySummary = itinerarySummary;
+  }
+  if (args.taxRate !== undefined) {
+    const taxRate = args.taxRate === null ? undefined : normalizeTaxRate(args.taxRate);
+    if (taxRate !== proposal.taxRate) {
+      changes.taxRate = taxRate;
+    }
+  }
+  if (args.sellingPrice !== undefined) {
+    const sellingPrice = Math.max(args.sellingPrice, 0);
+    if (sellingPrice !== (proposal.sellingPrice ?? 0)) {
+      changes.sellingPrice = sellingPrice;
+      changes.pricingEnteredAt = Date.now();
+    }
+  }
+  return { ...changes, ...changedProposalCost(proposal, args) };
 }
 
 export async function handleCreateProposal(ctx: MutationCtx, args: CreateProposalArgs) {
@@ -128,6 +225,11 @@ export async function handleCreateProposal(ctx: MutationCtx, args: CreateProposa
               patchWithE2eOwnership(ctx, "queries", linkedQuery._id, {
                 contractingStatus: "Proposal in progress",
                 updatedAt: now,
+                ...stageChangeStamps(
+                  linkedQuery,
+                  { contractingStatus: "Proposal in progress" },
+                  now
+                ),
               }),
             ]
           : []
@@ -158,7 +260,6 @@ export async function handleCreateProposal(ctx: MutationCtx, args: CreateProposa
   return { id, proposalCode };
 }
 
-// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: updates preserve pricing, access, and normalized relation invariants in one transaction.
 export async function handleUpdateProposal(ctx: MutationCtx, args: UpdateProposalArgs) {
   const access = await requireStaff(ctx, PERMISSIONS.MANAGE_PROPOSALS);
   const proposalId = ctx.db.normalizeId("proposals", args.proposalId);
@@ -178,21 +279,18 @@ export async function handleUpdateProposal(ctx: MutationCtx, args: UpdateProposa
       "Only assigned Contracting or Ticketing SPOC, collaborators, and heads can edit this proposal"
     );
   }
+  assertStillAsSeen(args, seenProposalFields(access, proposal, currentLinkedQueries));
 
   const patch: RuntimeObject = editorPatch(access);
-  patch.proposalRevision = (proposal.proposalRevision ?? 1) + 1;
-  if (proposal.status === "Sent") {
-    patch.sentToSalesAt = undefined;
-    patch.status = "Draft";
-  }
   const requestedQueryIds = requestedProposalQueryIds(args);
   let nextLinkedQueries: typeof currentLinkedQueries | null = null;
+  let linkedClientName: string | undefined;
   if (requestedQueryIds !== null) {
     const requestedLinkedQueries = await resolveLinkedQueries(ctx, access, requestedQueryIds);
     const inaccessibleLinkedQueries = currentLinkedQueries.filter(
       (linkedQuery) => !canSeeQueryRecord(access, linkedQuery)
     );
-    nextLinkedQueries = mergeProposalLinkedQueriesForUpdate(
+    const mergedLinkedQueries = mergeProposalLinkedQueriesForUpdate(
       access,
       currentLinkedQueries,
       requestedLinkedQueries
@@ -201,52 +299,25 @@ export async function handleUpdateProposal(ctx: MutationCtx, args: UpdateProposa
       (linkedQuery) => String(linkedQuery._id) === String(proposal.queryId)
     );
     const primaryQuery = inaccessiblePrimaryQuery ?? requestedLinkedQueries[0] ?? null;
-    patch.queryId = primaryQuery?._id;
-    Object.assign(patch, proposalLinkedQuerySummary(nextLinkedQueries));
-    if (primaryQuery) {
-      patch.clientName = primaryQuery.clientName;
+    linkedClientName = primaryQuery?.clientName;
+    if (
+      primaryQuery?._id !== proposal.queryId ||
+      !linksSameQueries(currentLinkedQueries, mergedLinkedQueries)
+    ) {
+      nextLinkedQueries = mergedLinkedQueries;
+      patch.queryId = primaryQuery?._id;
+      Object.assign(patch, proposalLinkedQuerySummary(mergedLinkedQueries));
     }
   }
-  if (args.clientName !== undefined) {
-    patch.clientName = args.clientName.trim();
+  const changes = changedProposalFields(proposal, args, linkedClientName);
+  if (nextLinkedQueries === null && Object.keys(changes).length === 0) {
+    return { id: proposalId };
   }
-  if (args.landCostPerPax !== undefined) {
-    patch.landCostPerPax = args.landCostPerPax;
-  }
-  if (args.airfarePerPax !== undefined) {
-    patch.airfarePerPax = args.airfarePerPax;
-  }
-  if (args.visaCostPerPax !== undefined) {
-    patch.visaCostPerPax = args.visaCostPerPax;
-  }
-  if (args.sellingPrice !== undefined) {
-    patch.sellingPrice = Math.max(args.sellingPrice, 0);
-    patch.pricingEnteredAt = Date.now();
-  }
-  if (args.itinerarySummary !== undefined) {
-    patch.itinerarySummary = args.itinerarySummary.trim();
-  }
-  if (args.taxRate === null) {
-    patch.taxRate = undefined;
-  } else if (args.taxRate !== undefined) {
-    patch.taxRate = normalizeTaxRate(args.taxRate);
-  }
-
-  // SAFETY: patch values are assigned from numeric mutation arguments above before pricing is recomputed.
-  const landCostPerPax =
-    (patch.landCostPerPax as number | undefined) ?? proposal.landCostPerPax ?? 0;
-  // SAFETY: patch.airfarePerPax is assigned only from the numeric airfarePerPax argument above.
-  const airfarePerPax = (patch.airfarePerPax as number | undefined) ?? proposal.airfarePerPax ?? 0;
-  // SAFETY: patch.visaCostPerPax is assigned only from the numeric visaCostPerPax argument above.
-  const visaCostPerPax =
-    (patch.visaCostPerPax as number | undefined) ?? proposal.visaCostPerPax ?? 0;
-  if (
-    args.landCostPerPax !== undefined ||
-    args.airfarePerPax !== undefined ||
-    args.visaCostPerPax !== undefined
-  ) {
-    patch.costPrice = computeProposalCostPrice(landCostPerPax, airfarePerPax, visaCostPerPax);
-    patch.pricingEnteredAt = Date.now();
+  Object.assign(patch, changes);
+  patch.proposalRevision = (proposal.proposalRevision ?? 1) + 1;
+  if (proposal.status === "Sent") {
+    patch.sentToSalesAt = undefined;
+    patch.status = "Draft";
   }
   patch.listSearchText = buildProposalListSearchText({ ...proposal, ...patch });
 

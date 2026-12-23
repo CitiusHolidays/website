@@ -8,14 +8,21 @@ import {
 } from "@convex/crm/fileValidation";
 import { useAction } from "convex/react";
 import { anyApi } from "convex/server";
-import { Upload } from "lucide-react";
-import { useState } from "react";
-import { formatFileSize } from "@/components/portal/PortalModalForm";
+import { type ChangeEvent, useId, useState } from "react";
+import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
+import {
+  FileField,
+  FileRow,
+  formatFileSize,
+  Input,
+  Select,
+} from "@/components/portal/PortalModalForm";
 import { usePortalToast } from "@/components/portal/PortalToast";
+import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
 import { Button } from "@/components/ui/application-button";
-import { Input as StaffInput } from "@/components/ui/application-field";
-import { Select } from "@/components/ui/application-select";
-import { hasOwnKey, isRuntimeObject, isRuntimeString } from "../../../../lib/runtimeValues";
+import { formatCount } from "@/lib/countMessage";
+import { mapMutationError } from "@/lib/portal/runMutation";
+import { hasOwnKey } from "../../../../lib/runtimeValues";
 import type {
   CommercialFileCategory,
   CommercialFileSourceOption,
@@ -50,20 +57,6 @@ function mimeTypeForFile(file: File) {
     : "application/octet-stream";
 }
 
-function errorMessage(cause: unknown, fallback: string) {
-  if (cause && isRuntimeObject(cause)) {
-    const data = "data" in cause ? cause.data : undefined;
-    const message = "message" in cause ? cause.message : undefined;
-    if (isRuntimeString(data)) {
-      return data;
-    }
-    if (isRuntimeString(message)) {
-      return message;
-    }
-  }
-  return fallback;
-}
-
 async function runCommercialUploads(
   files: File[],
   uploadOne: (file: File) => Promise<void>,
@@ -82,29 +75,51 @@ async function runCommercialUploads(
     onSuccess();
     return "";
   } catch (uploadError) {
-    return errorMessage(uploadError, "Upload failed.");
+    return mapMutationError(uploadError, "Upload failed.");
   } finally {
     onSettled();
   }
 }
 
+interface UploadChoice {
+  label: string;
+  onChange: (value: string) => void;
+  options: { label: string; value: string }[];
+  value: string;
+}
+
 export function CommercialFileUploadEditor({
+  destination,
+  onUploadingChange,
   proposalDocAllowed,
   selectedSource,
   selectedTeamArea,
+  sourceChoice,
+  teamChoice,
 }: {
+  /** The record and team area the files go to, in words. */
+  destination: string;
+  /** The window around the form stays open while this is true. */
+  onUploadingChange: (uploading: boolean) => void;
   proposalDocAllowed: boolean;
   selectedSource: CommercialFileSourceOption;
   selectedTeamArea: CommercialFileTeamArea;
+  sourceChoice: UploadChoice;
+  teamChoice: UploadChoice;
 }) {
   const toast = usePortalToast();
+  const { confirm } = usePortalConfirm();
+  const fileInputId = useId();
+  const noteInputId = useId();
   const generateUploadUrl = useAction(anyApi.crm.commercialFileActions.generateUploadUrl);
   const uploadFile = useAction(anyApi.crm.commercialFileActions.uploadFile);
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [note, setNote] = useState("");
-  const [uploadCategory, setUploadCategory] = useState<CommercialFileCategory>("workingFile");
+  const [chosenCategory, setChosenCategory] = useState<CommercialFileCategory>("workingFile");
+  const uploadCategory = proposalDocAllowed ? chosenCategory : "workingFile";
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  useReportUnsavedChanges(!busy && (pendingFiles.length > 0 || Boolean(note.trim())));
 
   const handleFilesSelected = (files: File[]) => {
     const invalid = files.find((file) => file.size > MAX_FILE_BYTES);
@@ -147,6 +162,7 @@ export function CommercialFileUploadEditor({
       return;
     }
     setBusy(true);
+    onUploadingChange(true);
     setError("");
     const uploadError = await runCommercialUploads(
       pendingFiles,
@@ -187,104 +203,126 @@ export function CommercialFileUploadEditor({
         );
         setNote("");
       },
-      () => setBusy(false)
+      () => {
+        setBusy(false);
+        onUploadingChange(false);
+      }
     );
     if (uploadError) {
       setError(uploadError);
     }
   };
 
+  /** Files are chosen for one place and kind, so another place or kind starts without them. */
+  const changeChoice = async ({ label, onChange, value }: UploadChoice, next: string) => {
+    if (next === value) {
+      return;
+    }
+    if (pendingFiles.length > 0) {
+      const files = formatCount(pendingFiles.length, "chosen file");
+      const discard = await confirm({
+        cancelLabel: "Keep files",
+        confirmLabel: "Discard files",
+        losesWork: true,
+        message: `Changing the ${label.toLowerCase()} clears ${files} not uploaded yet.`,
+        title: "Discard chosen files?",
+      });
+      if (!discard) {
+        return;
+      }
+    }
+    setPendingFiles([]);
+    setError("");
+    onChange(next);
+  };
+  const categoryChoice: UploadChoice = {
+    label: "Upload category",
+    onChange: (value) => setChosenCategory(value === "proposalDoc" ? value : "workingFile"),
+    options: [
+      { label: "Working File", value: "workingFile" },
+      ...(proposalDocAllowed ? [{ label: "Proposal Doc (PDF)", value: "proposalDoc" }] : []),
+    ],
+    value: uploadCategory,
+  };
+
   return (
     <>
-      <div className="flex items-center gap-2 font-semibold text-brand-dark text-sm">
-        <Upload size={15} /> Add to a Team File Area
-      </div>
-      <div className="mt-3 grid gap-3 md:grid-cols-2">
+      {[sourceChoice, teamChoice, categoryChoice].map((choice) => (
         <Select
-          aria-label="Upload category"
-          className="h-11 rounded-xl border border-brand-border bg-white px-3 text-sm"
-          onValueChange={(value) => {
-            setPendingFiles([]);
-            const category = (["workingFile", "proposalDoc"] as const).find(
-              (candidate) => candidate === value
-            );
-            if (category) {
-              setUploadCategory(category);
-            }
+          disabled={busy}
+          key={choice.label}
+          label={choice.label}
+          onChange={(value: string) => changeChoice(choice, value)}
+          options={choice.options}
+          value={choice.value}
+        />
+      ))}
+      <Input
+        id={noteInputId}
+        label="Upload note (optional)"
+        onChange={setNote}
+        placeholder="Optional note or description"
+        value={note}
+      />
+      <div className="col-span-full min-w-0">
+        <FileField
+          accept={uploadCategory === "proposalDoc" ? ".pdf,application/pdf" : FILE_ACCEPT}
+          // The input is emptied after each choice; its own "No file chosen" would contradict the list.
+          className={`portal-file-input mt-2 ${pendingFiles.length > 0 ? "text-transparent!" : ""}`}
+          disabled={busy}
+          help="Working Files accept PDF, Office documents, images, and text up to 15 MB each. Proposal Docs are PDF-only."
+          inputId={fileInputId}
+          label={uploadCategory === "workingFile" ? "Files" : "File"}
+          multiple={uploadCategory === "workingFile"}
+          onChange={(event: ChangeEvent<HTMLInputElement>) => {
+            handleFilesSelected(Array.from(event.target.files || []));
+            event.target.value = "";
           }}
-          options={[
-            { label: "Working File", value: "workingFile" },
-            ...(proposalDocAllowed ? [{ label: "Proposal Doc (PDF)", value: "proposalDoc" }] : []),
-          ]}
-          value={uploadCategory}
         />
-        <label className="flex h-11 cursor-pointer items-center justify-center rounded-xl border border-citius-blue border-dashed bg-white px-3 font-semibold text-citius-blue text-sm hover:bg-citius-blue/[0.04]">
-          <input
-            accept={uploadCategory === "proposalDoc" ? ".pdf,application/pdf" : FILE_ACCEPT}
-            className="sr-only"
-            multiple={uploadCategory === "workingFile"}
-            onChange={(event) => {
-              handleFilesSelected(Array.from(event.target.files || []));
-              event.target.value = "";
-            }}
-            type="file"
-          />
-          Choose file{uploadCategory === "workingFile" ? "s" : ""}
-        </label>
-      </div>
-      {pendingFiles.length > 0 ? (
-        <div className="mt-3 rounded-lg border border-brand-border bg-white p-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-            <span className="font-medium">
-              {pendingFiles.length} file{pendingFiles.length === 1 ? "" : "s"} ready
-            </span>
-            <Button
-              className="text-brand-muted text-xs hover:underline"
-              onClick={() => setPendingFiles([])}
-              type="button"
-            >
-              Clear
-            </Button>
-          </div>
-          <div className="mt-2 space-y-1 text-brand-muted text-xs">
+        {pendingFiles.length > 0 ? (
+          <ul className="mt-2">
             {pendingFiles.map((file) => (
-              <div className="flex justify-between gap-3" key={`${file.name}-${file.lastModified}`}>
-                <span className="truncate">{file.name}</span>
-                <span>{formatFileSize(file.size)}</span>
-              </div>
+              <FileRow
+                key={`${file.name}-${file.lastModified}`}
+                meta={formatFileSize(file.size)}
+                name={file.name}
+              >
+                {null}
+              </FileRow>
             ))}
-          </div>
-        </div>
-      ) : null}
-      <div className="mt-3 grid gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
-        <StaffInput
-          aria-label="Upload note (optional)"
-          className="h-11 rounded-xl border border-brand-border bg-white px-3 text-sm"
-          onChange={(event) => setNote(event.target.value)}
-          placeholder="Optional note or description"
-          value={note}
-        />
-        <Button
-          className="portal-primary-btn"
-          disabled={busy || pendingFiles.length === 0}
-          onClick={handleUpload}
-          type="button"
-        >
-          {busy ? "Uploading…" : "Upload files"}
-        </Button>
+          </ul>
+        ) : null}
       </div>
-      <p className="mt-2 text-brand-muted text-xs">
-        Working Files accept PDF, Office documents, images, and text up to 15 MB each. Proposal Docs
-        are PDF-only.
-      </p>
       {error ? (
-        <div
-          className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-red-700 text-sm"
-          role="alert"
-        >
+        <div className="portal-form-alert col-span-full" role="alert">
           {error}
         </div>
       ) : null}
+      <div className="col-span-full flex flex-wrap items-center justify-end gap-x-4 gap-y-3">
+        {pendingFiles.length > 0 ? (
+          <p className="mr-auto min-w-0 text-[length:var(--portal-meta-size)] text-brand-muted tabular-nums">
+            {formatCount(pendingFiles.length, "file")} ready to add to {destination}
+          </p>
+        ) : null}
+        <div className="flex gap-2 max-sm:grid max-sm:w-full max-sm:grid-cols-2">
+          <Button
+            className="portal-outline-btn disabled:opacity-60"
+            disabled={busy || pendingFiles.length === 0}
+            onClick={() => setPendingFiles([])}
+            type="button"
+          >
+            Clear
+          </Button>
+          <Button
+            className="portal-primary-btn disabled:opacity-60"
+            disabled={busy || pendingFiles.length === 0}
+            onClick={handleUpload}
+            type="button"
+          >
+            {busy ? "Uploading…" : "Upload files"}
+          </Button>
+        </div>
+      </div>
     </>
   );
 }

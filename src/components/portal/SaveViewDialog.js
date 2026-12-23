@@ -1,23 +1,46 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
-import { usePortalOverlayFrame } from "@/components/portal/usePortalOverlayFrame";
+import { X } from "lucide-react";
+import { useRef, useState } from "react";
+import { MultiStateButton } from "@/components/motion-ui/multi-state-button";
+import { usePortalConfirmActive } from "@/components/portal/PortalConfirmDialog";
+import { PortalDialogContents } from "@/components/portal/PortalDialogPresence";
+import { PortalForm } from "@/components/portal/PortalForm";
+import { Input } from "@/components/portal/PortalModalForm";
+import { useUnsavedChangesGuard } from "@/components/portal/PortalUnsavedChanges";
+import { Button } from "@/components/ui/application-button";
 import {
   ControlledDialog,
   ControlledDialogClose,
   ControlledDialogTitle,
 } from "@/components/ui/application-dialog";
+import { PORTAL_Z } from "@/lib/portal/zIndex";
 
 export default function SaveViewDialog({ open, onClose, onSave, saving = false }) {
   const [name, setName] = useState("");
-  const inputId = useId();
+  const [error, setError] = useState("");
   const inputRef = useRef(null);
-  const { backdropStyle, frameStyle, panelStyle } = usePortalOverlayFrame({ open });
-  const handleNameChange = (event) => setName(event.target.value);
+  const popupRef = useRef(null);
+  const confirmActive = usePortalConfirmActive();
+
+  const closeAndReset = () => {
+    setName("");
+    setError("");
+    onClose();
+  };
+  const { allowClose } = useUnsavedChangesGuard({
+    close: closeAndReset,
+    open,
+    popupRef,
+    unsaved: Boolean(name.trim()),
+  });
+  const handleNameChange = (value) => {
+    setError("");
+    setName(value);
+  };
   const handleOpenChange = (nextOpen) => {
     if (!nextOpen) {
-      setName("");
-      onClose();
+      closeAndReset();
     }
   };
 
@@ -27,61 +50,81 @@ export default function SaveViewDialog({ open, onClose, onSave, saving = false }
     if (!trimmed || saving) {
       return;
     }
-    await onSave(trimmed, { isFavorite: true });
-    setName("");
-    onClose();
+    setError("");
+    try {
+      await onSave(trimmed, { isFavorite: true });
+      closeAndReset();
+    } catch {
+      setError("This view was not saved. Try again.");
+    }
   };
 
   return (
     <ControlledDialog
-      backdropClassName="portal-command-backdrop"
-      backdropStyle={backdropStyle}
-      closeDisabled={saving}
+      allowClose={allowClose}
+      backdropClassName="portal-entity-modal-backdrop portal-dialog-scrim motion-reduce-spatial absolute inset-0 bg-[var(--portal-scrim)]"
+      closeDisabled={confirmActive || saving}
       initialFocus={inputRef}
+      modal={!confirmActive}
       onOpenChange={handleOpenChange}
       open={open}
-      panelClassName="portal-save-view-panel"
-      panelStyle={panelStyle}
-      popupClassName="material-floating portal-command-surface pointer-events-auto mx-auto w-full max-w-md rounded-xl border border-brand-border/80 bg-white/95 p-4 shadow-2xl backdrop-blur-xl"
-      popupRender={<form onSubmit={submit} />}
-      viewportClassName="portal-command-overlay"
-      viewportStyle={frameStyle}
+      popupClassName="portal-shell portal-dialog motion-reduce-spatial pointer-events-auto relative flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden overscroll-contain rounded-xl border border-brand-border bg-white shadow-portal max-sm:fixed max-sm:inset-0 max-sm:h-[100dvh] max-sm:max-h-[100dvh] max-sm:max-w-none max-sm:rounded-none max-sm:border-0"
+      popupRef={popupRef}
+      popupRender={<PortalForm aria-busy={saving || undefined} onSubmit={submit} />}
+      viewportClassName={`fixed inset-0 ${PORTAL_Z.entityModal} grid place-items-center p-4 sm:p-6`}
     >
-      <ControlledDialogTitle className="font-heading font-semibold text-base text-citius-blue">
-        Save current view
-      </ControlledDialogTitle>
-      <label
-        className="mt-3 block font-medium text-brand-muted text-xs"
-        htmlFor={`${inputId}-name`}
-      >
-        View name
-      </label>
-      <input
-        aria-label="View name"
-        className="portal-toolbar-control mt-1 w-full rounded-lg border border-brand-border px-3 text-sm outline-none transition-[border-color,box-shadow] duration-150 ease-out focus:border-citius-blue focus:ring-2 focus:ring-citius-blue/10"
-        id={`${inputId}-name`}
-        maxLength={80}
-        onChange={handleNameChange}
-        placeholder="e.g. My open queries"
-        ref={inputRef}
-        value={name}
-      />
-      <div className="mt-4 flex justify-end gap-2">
-        <ControlledDialogClose
-          className="portal-outline-btn transition-transform duration-150 ease-out active:scale-[0.96]"
-          disabled={saving}
-          type="button"
-        >
-          Cancel
-        </ControlledDialogClose>
-        <button
-          className="portal-primary-btn transition-transform duration-150 ease-out active:scale-[0.96]"
-          disabled={!name.trim() || saving}
-          type="submit"
-        >
-          Save
-        </button>
-      </div>
+      <PortalDialogContents open={open}>
+        <div className="flex shrink-0 items-start justify-between gap-4 border-brand-border border-b py-4 pr-3 pl-6 max-sm:pr-2 max-sm:pl-4">
+          <div className="min-w-0 pt-1">
+            <ControlledDialogTitle className="font-heading font-semibold text-[length:var(--portal-page-title-size)] text-brand-dark leading-tight tracking-tight">
+              Save current view
+            </ControlledDialogTitle>
+            <p className="mt-1 text-[length:var(--portal-meta-size)] text-brand-muted">
+              Keeps this page's search and filters under Pinned views.
+            </p>
+          </div>
+          <ControlledDialogClose
+            render={
+              <Button
+                aria-label="Close dialog"
+                className="portal-record-icon-btn"
+                disabled={saving}
+                type="button"
+              />
+            }
+          >
+            <X aria-hidden="true" size={18} />
+          </ControlledDialogClose>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-6 max-sm:px-4 max-sm:py-5">
+          <Input
+            error={error}
+            label="View name"
+            maxLength={80}
+            onChange={handleNameChange}
+            placeholder="e.g. My open queries"
+            ref={inputRef}
+            value={name}
+          />
+        </div>
+        <div className="flex shrink-0 justify-end gap-2 border-brand-border border-t bg-white px-6 py-3 max-sm:grid max-sm:grid-cols-2 max-sm:px-4 max-sm:pb-[max(0.75rem,var(--safe-area-inset-bottom))]">
+          <ControlledDialogClose
+            render={<Button className="portal-outline-btn" disabled={saving} type="button" />}
+          >
+            Cancel
+          </ControlledDialogClose>
+          <MultiStateButton
+            className="portal-primary-btn disabled:opacity-60"
+            disabled={!name.trim()}
+            idleIcon={false}
+            savingLabel="Saving…"
+            state={saving ? "saving" : "idle"}
+            type="submit"
+          >
+            Save
+          </MultiStateButton>
+        </div>
+      </PortalDialogContents>
     </ControlledDialog>
   );
 }

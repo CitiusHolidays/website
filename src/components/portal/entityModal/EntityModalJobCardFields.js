@@ -1,17 +1,16 @@
 "use client";
 
-import { Input, Select } from "@/components/portal/PortalModalForm";
+import { FormNote, Input, Select } from "@/components/portal/PortalModalForm";
+import { linkedRecordName, withLinkedRecord } from "@/lib/portal/entityModalLinks";
+import { EntityModalFieldSection } from "./EntityModalFieldSection";
 
 const OFFER_NOTICES = {
   loading: {
-    className:
-      "rounded-xl border border-brand-border bg-brand-light/60 px-4 py-3 text-brand-muted text-sm md:col-span-2",
     text: "Loading the immutable Confirmed Offer…",
   },
   missing: {
-    className:
-      "rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-red-800 text-sm md:col-span-2",
     text: "This Query has no Confirmed Offer. Sales must confirm an exact handed-off Proposal revision before Accounts can open a Job Card.",
+    tone: "danger",
   },
 };
 
@@ -30,13 +29,14 @@ function confirmedQueryOptions(queries) {
   ];
 }
 
-function confirmedProposalLabel(proposals, proposalId) {
+function confirmedProposalLabel(proposals, { _linkedProposalCode, proposalId }) {
   const confirmedProposal = proposals.find(
     (proposal) => String(proposal.id) === String(proposalId)
   );
-  return confirmedProposal
-    ? `${confirmedProposal.proposalCode} - revision ${confirmedProposal.proposalRevision}`
-    : proposalId;
+  if (confirmedProposal) {
+    return `${confirmedProposal.proposalCode} - revision ${confirmedProposal.proposalRevision}`;
+  }
+  return proposalId ? _linkedProposalCode || "Current record (not in this list)" : "";
 }
 
 /** Shown only while a new Job Card waits on, or lacks, the query's Confirmed Offer. */
@@ -45,16 +45,17 @@ function ConfirmedOfferNotice({ form, state }) {
     return null;
   }
   const notice = OFFER_NOTICES[state];
-  return <div className={notice.className}>{notice.text}</div>;
+  return <FormNote tone={notice.tone}>{notice.text}</FormNote>;
 }
 
 function JobCardCommercialFields({ form }) {
   const creationOfferReady = form._confirmedOfferState === "ready";
   return (
-    <>
-      <div className="rounded-xl border border-brand-border bg-brand-light/60 px-4 py-3 text-brand-muted text-sm md:col-span-2">
-        Commercial amounts come from the Confirmed Offer and cannot be changed on the Job Card.
-      </div>
+    <EntityModalFieldSection
+      description="Commercial amounts come from the Confirmed Offer and cannot be changed on the Job Card."
+      readOnly
+      title="Commercial amounts"
+    >
       <Input
         label="Land Cost per Person"
         readOnly
@@ -88,7 +89,7 @@ function JobCardCommercialFields({ form }) {
           value={creationOfferReady ? (form.approxMargin ?? "") : ""}
         />
       )}
-    </>
+    </EntityModalFieldSection>
   );
 }
 
@@ -105,55 +106,73 @@ export function EntityModalJobCardFields({
   }
   return (
     <>
-      <Select
-        label="Confirmed Query"
-        onChange={handleJobQuerySelect}
-        options={confirmedQueryOptions(queries)}
-        required={!form.entityId}
-        value={form.queryId}
-      />
-      <Input
-        label="Confirmed Proposal"
-        readOnly
-        value={confirmedProposalLabel(proposals, form.proposalId)}
-      />
-      <ConfirmedOfferNotice form={form} state="loading" />
-      <ConfirmedOfferNotice form={form} state="missing" />
-      <Input formField="clientName" label="Client" onChange={updateForm} value={form.clientName} />
-      <Input
-        formField="confirmedPax"
-        label="Confirmed Pax"
-        onChange={updateForm}
-        type="number"
-        value={form.confirmedPax}
-      />
-      <Input
-        formField="roomCount"
-        label="Room Count"
-        onChange={updateForm}
-        type="number"
-        value={form.roomCount}
-      />
-      <Input
-        formField="destination"
-        label="Destination"
-        onChange={updateForm}
-        value={form.destination}
-      />
-      <Input
-        formField="travelStartDate"
-        label="Travel Start"
-        onChange={updateForm}
-        type="date"
-        value={form.travelStartDate}
-      />
-      <Input
-        formField="travelEndDate"
-        label="Travel End"
-        onChange={updateForm}
-        type="date"
-        value={form.travelEndDate}
-      />
+      <EntityModalFieldSection title="Confirmed offer">
+        {form.entityId ? (
+          <Input
+            label="Confirmed Query"
+            readOnly
+            value={linkedRecordName(confirmedQueryOptions(queries), form, form.queryId)}
+          />
+        ) : (
+          <Select
+            fieldKey="queryId"
+            label="Confirmed Query"
+            onChange={handleJobQuerySelect}
+            options={withLinkedRecord(confirmedQueryOptions(queries), form, form.queryId)}
+            required
+            value={form.queryId}
+          />
+        )}
+        <Input
+          label="Confirmed Proposal"
+          readOnly
+          value={confirmedProposalLabel(proposals, form)}
+        />
+        <ConfirmedOfferNotice form={form} state="loading" />
+        <ConfirmedOfferNotice form={form} state="missing" />
+      </EntityModalFieldSection>
+      <EntityModalFieldSection title="Trip">
+        <Input
+          formField="clientName"
+          label="Client"
+          onChange={updateForm}
+          value={form.clientName}
+        />
+        <Input
+          formField="confirmedPax"
+          label="Confirmed Pax"
+          onChange={updateForm}
+          type="number"
+          value={form.confirmedPax}
+        />
+        <Input
+          formField="roomCount"
+          label="Room Count"
+          onChange={updateForm}
+          type="number"
+          value={form.roomCount}
+        />
+        <Input
+          formField="destination"
+          label="Destination"
+          onChange={updateForm}
+          value={form.destination}
+        />
+        <Input
+          formField="travelStartDate"
+          label="Travel Start"
+          onChange={updateForm}
+          type="date"
+          value={form.travelStartDate}
+        />
+        <Input
+          formField="travelEndDate"
+          label="Travel End"
+          onChange={updateForm}
+          type="date"
+          value={form.travelEndDate}
+        />
+      </EntityModalFieldSection>
       <JobCardCommercialFields form={form} />
     </>
   );

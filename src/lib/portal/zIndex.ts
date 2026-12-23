@@ -1,8 +1,9 @@
 /**
  * Portal UI stacking order (low -> high).
- * Header-attached dropdowns sit in the header (chrome) stacking context, so list
- * toolbars must stay below chrome. Command palette / save-view dialogs portal to
- * document.body and use PORTAL_Z_INDEX for inline styles. Toasts sit above modals
+ * Chrome is the sidebar on desktop, and the header and bottom bar on phones. List toolbars stay below the
+ * content panel's edge, which stays below chrome. Command palette / save-view dialogs portal to
+ * document.body and use PORTAL_Z_INDEX for inline styles. The record drawer covers the phone
+ * header and bottom bar and stays below menus and every dialog opened from it. Toasts sit above modals
  * so validation errors remain visible; confirm dialogs stay on top.
  */
 export const PORTAL_Z = {
@@ -16,6 +17,8 @@ export const PORTAL_Z = {
   mobileBackdrop: "z-50",
   mobileDrawer: "z-[60]",
   nestedModal: "z-[90]",
+  panelEdge: "z-[35]",
+  recordDrawer: "z-[42]",
   skipLinkFocus: "z-[100]",
   toast: "z-[95]",
   toolbar: "z-30",
@@ -35,6 +38,8 @@ export const PORTAL_Z_INDEX = {
   mobileBackdrop: 50,
   mobileDrawer: 60,
   nestedModal: 90,
+  panelEdge: 35,
+  recordDrawer: 42,
   skipLinkFocus: 100,
   toast: 95,
   toolbar: 30,

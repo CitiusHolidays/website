@@ -27,8 +27,8 @@ Preconditions:
 - Signed-in steps only: an approved, seeded, non-production target (below).
 
 - **Gate.** `agent-browser open $BROWSER_SMOKE_BASE_URL/portal`, `agent-browser wait --load networkidle`,
-  `agent-browser get url` → `/auth/connect`. curl shows 200 because the gate is client-side; only the
-  browser result counts.
+  `agent-browser get url` → `/auth/connect`. curl shows 200 because the shell streams before the
+  server's gate redirects; only the browser result counts.
 - **Sign-in page.** `bun scripts/browser-smoke.ts --profiles public --cases staff-sign-in --strict` reads
   `passed  staff-sign-in`; `agent-browser snapshot -i` lists the handles above.
 - **Role routes (signed in).** Sign each seeded profile into its own agent-browser session, export

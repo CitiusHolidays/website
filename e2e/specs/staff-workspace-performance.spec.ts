@@ -112,10 +112,10 @@ async function readPrivacySafeSample(
       if (!(snapshot?.firstContentAt && snapshot.routeReadyAt)) {
         return null;
       }
-      // SAFETY: getEntriesByType("resource") returns PerformanceResourceTiming entries in browsers.
+      // This runs in the browser, so it cannot use anything the spec imports.
       const routeResourceTransferBytes = performance
         .getEntriesByType("resource")
-        .map((entry) => fromPartial<PerformanceResourceTiming>(entry))
+        .filter((entry) => entry instanceof PerformanceResourceTiming)
         .reduce((total, entry) => total + entry.transferSize, 0);
       return {
         applicationPayloadBytes: snapshot.applicationPayloadBytes,
@@ -137,15 +137,35 @@ async function readPrivacySafeSample(
   );
 }
 
+/**
+ * The menu's own link to the page, with its area chosen when that holds several pages. Home shows
+ * the same pages as shortcuts, but only the menu preloads them and starts the measurement.
+ */
+async function showScenarioLink(
+  page: import("@playwright/test").Page,
+  scenario: PerformanceScenario
+) {
+  const areas = page.getByRole("navigation", { name: "Workspace areas" });
+  const link = areas
+    .locator(`a[href="${scenario.href}"]`)
+    .or(page.locator(`a.portal-nav-link[href="${scenario.href}"]`))
+    .filter({ visible: true });
+  const area = areas.getByRole("button", { name: new RegExp(`^${scenario.group}`) });
+  await expect(link.or(area).first()).toBeVisible();
+  if (!(await link.isVisible())) {
+    await area.click();
+  }
+  await expect(link).toBeVisible();
+  // The name goes on to say how much work is waiting.
+  await expect(link).toHaveAccessibleName(new RegExp(`^${scenario.link}`));
+  return link;
+}
+
 async function openScenarioLink(
   page: import("@playwright/test").Page,
   scenario: PerformanceScenario
 ) {
-  const link = page.getByRole("link", { exact: true, name: scenario.link }).first();
-  if (!(await link.isVisible())) {
-    await page.getByRole("button", { exact: true, name: scenario.group }).first().click();
-  }
-  await expect(link).toBeVisible();
+  const link = await showScenarioLink(page, scenario);
   await link.click();
   await expect(page).toHaveURL(new RegExp(`${scenario.href.replaceAll("/", "\\/")}(?:\\?.*)?$`));
   await expect(
@@ -171,6 +191,10 @@ test.describe("@performance Authenticated Staff Workspace performance", () => {
     }, testInfo) => {
       const coldObservationStartedAtUnixMs = Date.now();
       const { context, page } = await openPortalAs(browser, scenario.role);
+      // Staff sessions skip payload and subscription counting; the page counts only when asked.
+      await context.addInitScript(() => {
+        globalThis.__CITIUS_PORTAL_MEASURE__ = true;
+      });
       await page.goto("/portal");
       await resetBrowserMetrics(page);
       await openScenarioLink(page, scenario);
@@ -178,10 +202,7 @@ test.describe("@performance Authenticated Staff Workspace performance", () => {
 
       const warmObservationStartedAtUnixMs = Date.now();
       await page.goto("/portal");
-      const warmLink = page.getByRole("link", { exact: true, name: scenario.link }).first();
-      if (!(await warmLink.isVisible())) {
-        await page.getByRole("button", { exact: true, name: scenario.group }).first().click();
-      }
+      const warmLink = await showScenarioLink(page, scenario);
       await resetBrowserMetrics(page);
       await warmLink.hover();
       await page.evaluate(async (target) => {

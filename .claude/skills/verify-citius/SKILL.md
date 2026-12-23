@@ -150,8 +150,8 @@ the owner run their own servers.
   `SACRED_BHARAT_EVENT_GATEWAY_SECRET` is configured. That 503 is the intended unconfigured response;
   configuring the secret makes browsing write analytics events to the dev deployment. Report the case
   as failed for that reason; do not configure the secret just to turn it green.
-- `/portal` returns HTTP 200 to curl; the Staff gate is client-side (`PortalAuthBoundary`). Prove it in
-  a browser: the URL settles on `/auth/connect`.
+- `/portal` returns HTTP 200 to curl: the shell streams first and the server's gate
+  (`PortalAuthBoundary`) sends the redirect after it. Prove it in a browser: the URL settles on `/auth/connect`.
 - Better Auth runs on the Convex deployment with that deployment's `SITE_URL` (`http://localhost:3000`
   for the owner's dev target). Anonymous pages work on any port; a real sign-in from another port may
   be refused as an untrusted origin. Signed-in proof belongs to the isolated E2E target.

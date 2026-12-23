@@ -1,0 +1,39 @@
+"use client";
+
+import { api } from "@convex/_generated/api";
+import { homeTrendMeasure } from "@/lib/portal/dashboardPersona";
+import { useHomeRead } from "./useHomeRead";
+
+/** Opens only the reads whose blocks this home shows. */
+export function useHomeData({ blocks, dateRange, personaId, today }) {
+  const when = (id, args) => (blocks.has(id) ? args : "skip");
+  const lane = blocks.has("costing") ? "contracting" : "sales";
+  const showsQueries = blocks.has("needs") || blocks.has("costing");
+  const queries = useHomeRead(api.crm.dashboard.getHomeQueries, showsQueries ? { lane } : "skip");
+  const decisions = useHomeRead(api.crm.dashboard.getHomeDecisions, when("decisions", {}));
+  const overdue = useHomeRead(
+    api.crm.dashboard.getHomeOverdue,
+    when("overdue", { referenceDate: today })
+  );
+  const departures = useHomeRead(
+    api.crm.dashboard.getHomeDepartures,
+    when("departures", { referenceDate: today })
+  );
+  const leave = useHomeRead(
+    api.crm.dashboard.getHomeLeave,
+    blocks.has("leave") || blocks.has("away") ? { referenceDate: today } : "skip"
+  );
+  const trend = useHomeRead(
+    api.crm.dashboard.getHomeTrend,
+    when("trend", { measure: homeTrendMeasure(personaId), referenceDate: today })
+  );
+  const changes = useHomeRead(
+    api.crm.dashboard.getPortalDashboardActivity,
+    when("changes", { dateRange })
+  );
+  const workload = useHomeRead(
+    api.crm.dashboard.getPortalDashboardCapacity,
+    when("workload", { dateRange })
+  );
+  return { changes, decisions, departures, leave, overdue, queries, trend, workload };
+}

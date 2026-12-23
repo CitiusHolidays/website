@@ -19,21 +19,21 @@
       "path": "/",
       "profile": "public",
       "viewport": "desktop",
-      "expectText": "Your next great journey"
+      "expectText": "we plan the whole trip"
     },
     {
       "id": "public-home-mobile",
       "path": "/",
       "profile": "public",
       "viewport": "mobile",
-      "expectText": "Your next great journey"
+      "expectText": "we plan the whole trip"
     },
     {
       "id": "pilgrimage",
       "path": "/pilgrimage",
       "profile": "public",
       "viewport": "desktop",
-      "expectText": "Seek Stillness"
+      "expectText": "Two ways to Kailash"
     },
     {
       "id": "kailash-trail-mobile",
@@ -69,7 +69,10 @@
       "path": "/portal",
       "profile": "admin",
       "viewport": "desktop",
-      "expectText": "My work today"
+      "expectAnyText": [
+        "Waiting for your decision",
+        "No approvals are waiting."
+      ]
     },
     {
       "id": "admin-team",

@@ -29,3 +29,14 @@ export async function handleListPnrs(
 }
 
 import type { QueryCtx } from "../_generated/server";
+
+export async function handleGetPnrListRow(ctx: QueryCtx, args: { pnrId: string }) {
+  const access = await requireStaff(ctx, PERMISSIONS.VIEW_TICKETING);
+  const pnrId = ctx.db.normalizeId("pnrs", args.pnrId);
+  const pnr = pnrId ? await ctx.db.get("pnrs", pnrId) : null;
+  if (!pnr) {
+    return null;
+  }
+  const job = await getVisibleJob(ctx, access, pnr.jobCardId);
+  return job ? publicPnr(pnr, job) : null;
+}

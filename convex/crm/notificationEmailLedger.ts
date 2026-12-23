@@ -311,6 +311,7 @@ export interface NotificationDeliveryOutcomeInput {
   eventId: string;
   failureCode?: string;
   idempotencyKey: string;
+  mayHaveArrived?: boolean;
   providerStatus?: number;
   recipientHash: string;
   status: DeliveryStatus;
@@ -347,6 +348,7 @@ export async function recordNotificationDeliveryOutcome(
     attempts: Math.max(existing?.attempts ?? 0, args.attempts),
     eventId: args.eventId,
     failureCode: args.failureCode,
+    mayHaveArrived: args.mayHaveArrived ?? existing?.mayHaveArrived,
     providerStatus: args.providerStatus,
     recipientHash: args.recipientHash,
     status: args.status,
@@ -597,6 +599,31 @@ const summaryResultValidator = v.object({
   summaries: v.array(summaryValidator),
 });
 
+/** One summary an event. Rows that share an event are parts of its count, so their counts add up. */
+function joinEventSummaries(rows: Doc<"notificationEmailEventSummaries">[]) {
+  const byEvent = new Map<string, Doc<"notificationEmailEventSummaries">>();
+  for (const row of rows) {
+    const joined = byEvent.get(row.eventId);
+    byEvent.set(
+      row.eventId,
+      joined
+        ? {
+            ...joined,
+            exhausted: joined.exhausted + row.exhausted,
+            queued: joined.queued + row.queued,
+            retrying: joined.retrying + row.retrying,
+            sending: joined.sending + row.sending,
+            sent: joined.sent + row.sent,
+            skipped: joined.skipped + row.skipped,
+            total: joined.total + row.total,
+            updatedAt: Math.max(joined.updatedAt, row.updatedAt),
+          }
+        : row
+    );
+  }
+  return [...byEvent.values()];
+}
+
 /**
  * Delivery summaries are intentionally restricted to department heads and
  * directors/admin. They never expose recipient identifiers or provider bodies.
@@ -637,14 +664,14 @@ export const listDeliverySummary = query({
       ? await ctx.db
           .query("notificationEmailEventSummaries")
           .withIndex("by_eventId", (q) => q.eq("eventId", eventId))
-          .take(1)
+          .take(100)
       : await ctx.db
           .query("notificationEmailEventSummaries")
           .withIndex("by_updatedAt")
           .order("desc")
           .take(Math.min(100, limit * 4));
     const authorizedCandidates = await Promise.all(
-      candidates.map(async (summary) => {
+      joinEventSummaries(candidates).map(async (summary) => {
         if (summary.total <= 0) {
           return null;
         }

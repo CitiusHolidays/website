@@ -416,6 +416,12 @@ export const PORTAL_NAV_GROUPS = [
         label: "Post-tour feedback",
         page: "post-tour-feedback",
       },
+      {
+        href: "/portal/destination-pages",
+        label: "Destination pages",
+        page: "destination-pages",
+        permission: P.MANAGE_OPERATIONS,
+      },
     ],
     label: "Job Cards",
   },

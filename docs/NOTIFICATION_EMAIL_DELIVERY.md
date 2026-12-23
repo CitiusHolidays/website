@@ -59,6 +59,29 @@ eligible only while their booking exists, and render their message from the book
 the staff notification template. Their event identities are `<kind>/<bookingId>`. See
 [Booking emails and invoices](BOOKING_EMAILS_AND_INVOICES.md).
 
+## Customer app invite email
+
+`customerTripInviteEmails:send` emails travellers their invite to the customer app
+([ADR 0020](adr/0020-customer-app-trip-invites.md)) through the same outbox, with the
+`customer_trip_invite` recipient purpose, the `email.customer_trip_invite` control and the event
+identity `customer_trip_invite/<inviteId>`. It leaves through `sendCustomerMessage`
+(`convex/lib/customerMessages.ts`), which takes `{ channel, to, template, variables }`; only
+`email` is set up, and the phone channels answer `not_set_up` and queue nothing.
+
+- **The link is never stored.** Its secret is an HMAC of the invite id under `BETTER_AUTH_SECRET`,
+  worked out again for each attempt. The frozen message holds the words `ADDED-WHEN-SENT` in its
+  place until the provider call, so nothing has to be cleaned up afterwards. Changing the auth
+  secret while emails wait drops them; links already sent keep working.
+- Every attempt checks again that the invite is unused and not replaced, and that the traveller is
+  travelling, an adult and still at that address. Otherwise the job is skipped with
+  `invite_no_longer_valid`.
+- Operations see sending, sent or failed, with a reason, per traveller. A failed one is sent again
+  as a new invite, which ends the earlier link.
+- An attempt without a clear answer (a timeout, a provider 5xx, an unreadable receipt, or a worker that
+  never reported back) sets `mayHaveArrived` on the job and its ledger row. It stays set, so a job
+  that later ends as skipped or refused still reads "may have arrived".
+- Changing or removing the traveller's email ends their unused invite (`endInviteOnEmailChange`).
+
 ## Environment transition
 
 `RESEND_API_KEY` is canonical in both Next.js and Convex environments.

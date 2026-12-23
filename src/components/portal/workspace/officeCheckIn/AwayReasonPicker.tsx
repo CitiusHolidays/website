@@ -102,20 +102,24 @@ export function AwayReasonPicker({ session }: { session: CheckInRecord }) {
   return (
     <fieldset
       aria-labelledby={PROMPT_ID}
-      className={`grid min-w-0 gap-3 rounded-lg border px-3 py-3 ${
-        chosen ? "border-brand-border bg-white" : "border-amber-200 bg-amber-50"
-      }`}
+      className="grid min-w-0 gap-3 border-brand-border border-t pt-4"
     >
       <div className="grid gap-0.5">
-        <p className="font-medium text-brand-dark text-sm" id={PROMPT_ID}>
+        <p className="flex items-center gap-2.5 font-medium text-brand-dark text-sm" id={PROMPT_ID}>
+          {chosen ? null : (
+            <span
+              aria-hidden="true"
+              className="size-2 shrink-0 rounded-full bg-portal-attention-mark"
+            />
+          )}
           {chosen ? "Where you're working today" : "Where are you working today?"}
         </p>
-        <p className="text-brand-muted text-xs">
+        <p className="text-[length:var(--portal-meta-size)] text-brand-muted">
           {chosen
             ? "Your manager sees this with your check-in. You can change it."
             : "We couldn't confirm you're at the office. Choose one so your manager knows."}
         </p>
-        <p className="text-brand-muted text-xs">
+        <p className="text-[length:var(--portal-meta-size)] text-brand-muted">
           On tour and Sales call share your location at that moment with the people who oversee you,
           so they can check it. It is kept with this check-in for 3 months.
         </p>
@@ -130,9 +134,9 @@ export function AwayReasonPicker({ session }: { session: CheckInRecord }) {
               aria-busy={busy || undefined}
               aria-disabled={phase.kind !== "idle" || undefined}
               aria-pressed={selected}
-              className={`${
-                selected ? "portal-primary-btn" : "portal-outline-btn"
-              } min-h-11 px-4 text-sm aria-disabled:cursor-progress aria-disabled:opacity-80`}
+              className={`portal-outline-btn aria-disabled:cursor-progress aria-disabled:opacity-80 ${
+                selected ? "border-citius-blue bg-portal-accent-soft text-citius-blue" : ""
+              }`}
               key={reason}
               onClick={pressed}
               type="button"
@@ -143,7 +147,7 @@ export function AwayReasonPicker({ session }: { session: CheckInRecord }) {
         })}
       </div>
       {error ? (
-        <p className="text-red-700 text-sm" role="alert">
+        <p className="text-portal-danger text-sm" role="alert">
           {error}
         </p>
       ) : null}

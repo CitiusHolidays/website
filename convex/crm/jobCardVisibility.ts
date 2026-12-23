@@ -3,8 +3,19 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { canSeeJobCardRecord } from "./lib";
 import { type E2eOwnershipActor, patchWithE2eOwnership } from "./lib/e2eOwnership";
-import { personNameKey } from "./lib/recordScope";
+import { canSeeEveryJobCard, personNameKey } from "./lib/recordScope";
 import type { PortalAccess } from "./lib/staffAccess";
+
+/** The query behind a Job Card, read only when it can decide whether the actor sees the Job Card. */
+export async function loadDecidingQuery(
+  ctx: MutationCtx | QueryCtx,
+  access: PortalAccess,
+  job: Pick<Doc<"jobCards">, "queryId">
+) {
+  return job.queryId && !canSeeEveryJobCard(access)
+    ? await ctx.db.get("queries", job.queryId)
+    : null;
+}
 
 export async function getVisibleJob(
   ctx: MutationCtx | QueryCtx,
@@ -15,8 +26,7 @@ export async function getVisibleJob(
   if (!job) {
     return null;
   }
-  const linkedQuery = job.queryId ? await ctx.db.get("queries", job.queryId) : null;
-  return canSeeJobCardRecord(access, job, linkedQuery) ? job : null;
+  return canSeeJobCardRecord(access, job, await loadDecidingQuery(ctx, access, job)) ? job : null;
 }
 
 /**

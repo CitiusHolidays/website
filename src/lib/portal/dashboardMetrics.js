@@ -52,7 +52,7 @@ const METRICS = {
   revenuePipeline: {
     format: "money",
     icon: "money",
-    label: "Revenue pipeline",
+    label: "Total revenue",
     permission: P.VIEW_FINANCE,
     valueKey: "revenuePipeline",
   },

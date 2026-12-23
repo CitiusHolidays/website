@@ -29,7 +29,7 @@ The following entries replace references that used to resolve under `plans/`:
 | Legacy pointer | Replacement |
 | --- | --- |
 | `plans/001-land-ts-migration-branch.md` | [`docs/prd/typescript-effect-migration.md`](prd/typescript-effect-migration.md) and [`docs/adr/0004-typescript-first-effect-adoption.md`](adr/0004-typescript-first-effect-adoption.md) |
-| `plans/002-razorpay-webhook-error-responses.md` | [`docs/BOOKING_PAYMENT_TRANSITIONS.md`](BOOKING_PAYMENT_TRANSITIONS.md) and the payment/webhook contract tests under `src/app/api/payments/` and `convex/` |
+| `plans/002-razorpay-webhook-error-responses.md` | [`docs/BOOKING_PAYMENT_TRANSITIONS.md`](BOOKING_PAYMENT_TRANSITIONS.md) and the payment/webhook contract tests under `src/app/api/verify-payment/`, `src/app/api/webhooks/razorpay/` and `convex/` |
 | `plans/003-workspace-anyrecord-phase1.md` | [`docs/PORTAL_CRM_WORKFLOWS.md`](PORTAL_CRM_WORKFLOWS.md), [`docs/CONVEX_RETURN_CONTRACTS.md`](CONVEX_RETURN_CONTRACTS.md), and the current portal workspace contracts |
 | `plans/004-effect-adoption-audit.md` | [`docs/adr/0004-typescript-first-effect-adoption.md`](adr/0004-typescript-first-effect-adoption.md) and the guardrails in [`AGENTS.md`](../AGENTS.md) |
 | `plans/005-portal-workspace-contract-tests.md` | [`docs/prd/portal-crm-motion-craft.md`](prd/portal-crm-motion-craft.md), [`docs/PORTAL_PERMISSIONS_ARCHITECTURE.md`](PORTAL_PERMISSIONS_ARCHITECTURE.md), and focused `src/lib/portal` tests |

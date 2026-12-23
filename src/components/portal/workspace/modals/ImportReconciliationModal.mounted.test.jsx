@@ -2,6 +2,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { act, useState } from "react";
+import { aMoment, dialogIsGone, dialogIsIn, until } from "../../portalTestWaits";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   pretendToBeVisual: true,
@@ -34,8 +35,6 @@ beforeAll(async () => {
 
 afterEach(() => document.body.replaceChildren());
 afterAll(() => dom.window.close());
-
-const flushDialog = () => act(async () => new Promise((resolve) => setTimeout(resolve, 350)));
 
 function Harness({ onClose }) {
   const [open, setOpen] = useState(false);
@@ -81,11 +80,11 @@ describe("ImportReconciliationModal", () => {
     const opener = container.querySelector('[data-testid="reconciliation-opener"]');
     opener.focus();
     await act(async () => opener.click());
-    await flushDialog();
+    await until(dialogIsIn);
 
     const dialog = document.querySelector('[role="dialog"]');
     expect(dialog?.className).toContain("max-w-3xl");
-    expect(dialog?.className).toContain("max-h-[min(90vh,48rem)]");
+    expect(dialog?.className).toContain("max-sm:h-[100dvh]");
     expect(dialog?.parentElement.className).toContain("z-[100]");
     expect(dialog?.textContent).toContain("Import reconciliation");
     expect(dialog?.textContent).toContain("JC-0001-NS");
@@ -96,7 +95,7 @@ describe("ImportReconciliationModal", () => {
     act(() => {
       document.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" }));
     });
-    await flushDialog();
+    await aMoment();
     expect(closeCount).toBe(0);
     expect(document.querySelector('[role="dialog"]')).toBe(dialog);
 
@@ -105,19 +104,19 @@ describe("ImportReconciliationModal", () => {
       backdrop.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
       backdrop.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
-    await flushDialog();
+    await until(() => dialogIsGone(opener));
     expect(closeCount).toBe(1);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(opener);
 
     await act(async () => opener.click());
-    await flushDialog();
+    await until(dialogIsIn);
     const reopened = document.querySelector('[role="dialog"]');
     const done = [...reopened.querySelectorAll("button")].find(
       (button) => button.textContent === "Done"
     );
     await act(async () => done.click());
-    await flushDialog();
+    await until(() => dialogIsGone(opener));
     expect(closeCount).toBe(2);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(opener);

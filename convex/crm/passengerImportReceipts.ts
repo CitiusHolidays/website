@@ -108,7 +108,7 @@ export async function claimPassengerImportOperationBatchHandler(
     ) {
       return { mode: "wait" as const };
     }
-    return { mode: "process" as const };
+    return { mode: "resume" as const };
   }
   const now = Date.now();
   await insertWithE2eOwnership(
@@ -135,18 +135,36 @@ export async function claimPassengerImportOperationBatchHandler(
   return { mode: "process" as const };
 }
 
+/**
+ * The same sheet gives the same batch id to everybody, and what one person may save another may not.
+ * So each person's import keeps its own receipt.
+ */
+const receiptId = (batchId: string, operationId: Id<"passengerImportOperations">) =>
+  `${batchId}:${operationId}`;
+
 export async function getPassengerImportBatchResultHandler(
   ctx: QueryCtx,
-  args: { batchId: string; jobCardId: Id<"jobCards"> }
+  args: {
+    batchId: string;
+    jobCardId: Id<"jobCards">;
+    operationId: Id<"passengerImportOperations">;
+    replay: boolean;
+  }
 ) {
   const jobCardId = ctx.db.normalizeId("jobCards", args.jobCardId);
   if (!jobCardId) {
     throw new ConvexError("Invalid Job Card id");
   }
-  const batch = await ctx.db
-    .query("crmImportBatches")
-    .withIndex("by_batchId", (q) => q.eq("batchId", args.batchId))
-    .unique();
+  const stored = (batchId: string) =>
+    ctx.db
+      .query("crmImportBatches")
+      .withIndex("by_batchId", (q) => q.eq("batchId", batchId))
+      .unique();
+  // Older receipts stand under the batch id alone. They answer only for a batch this person
+  // finished, never for one that stopped on the way.
+  const batch =
+    (await stored(receiptId(args.batchId, args.operationId))) ??
+    (args.replay ? await stored(args.batchId) : null);
   if (!batch) {
     return null;
   }
@@ -155,7 +173,7 @@ export async function getPassengerImportBatchResultHandler(
   }
   return {
     accepted: batch.accepted,
-    batchId: batch.batchId,
+    batchId: args.batchId,
     created: batch.created,
     errors: batch.errors.map((error) => ({
       ...error,
@@ -196,9 +214,10 @@ export async function finalizePassengerImportBatchHandler(
   if (!(operation && String(operation.jobCardId) === String(jobCardId))) {
     throw new ConvexError("Passenger import operation does not match the selected Job Card");
   }
+  const batchId = receiptId(args.batchId, args.operationId);
   const existingBatch = await ctx.db
     .query("crmImportBatches")
-    .withIndex("by_batchId", (q) => q.eq("batchId", args.batchId))
+    .withIndex("by_batchId", (q) => q.eq("batchId", batchId))
     .unique();
   if (existingBatch && String(existingBatch.jobCardId) !== String(jobCardId)) {
     throw new ConvexError("Passenger import batch belongs to a different Job Card");
@@ -207,7 +226,7 @@ export async function finalizePassengerImportBatchHandler(
   const document = {
     accepted: args.accepted,
     attemptCount: (existingBatch?.attemptCount ?? 0) + 1,
-    batchId: args.batchId,
+    batchId,
     completedAt: args.status === "completed" ? now : undefined,
     created: args.created,
     errors: args.errors,

@@ -11,11 +11,6 @@ import { DESTRUCTIVE_HOLD_EASING } from "@/lib/portal/destructiveSafetyPolicy";
 const FOCUS_RING =
   "outline-none focus-visible:ring-2 focus-visible:ring-citius-blue focus-visible:ring-offset-2 focus-visible:ring-offset-white";
 
-/** Scale reached at the end of a full-motion hold. Success mode multiplies
- *  back by its reciprocal so the button springs to its resting size without
- *  disturbing the completed progress wipe underneath. */
-const HELD_SCALE = 0.8;
-
 function cx(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(" ");
 }
@@ -184,8 +179,8 @@ export interface HoldToDeleteButtonProps {
 
 /** The finished destructive hold button: a resting light pill whose
  *  label is wiped left-to-right by an opaque danger fill as the hold
- *  advances, paired with a slow scale-down. One fill, no competing ring - the
- *  sole progress signal. Drives itself off `useHoldToDelete`. */
+ *  advances. One fill, no competing ring - the sole progress signal. The press
+ *  itself is the class name's, like any other button's. Drives itself off `useHoldToDelete`. */
 export function HoldToDeleteButton({
   holdSeconds = 2,
   mode = "callback",
@@ -201,10 +196,7 @@ export function HoldToDeleteButton({
   const { motionMode } = useMotionUITheme();
   const still = motionMode === "off";
   const calm = motionMode === "calm";
-  const motionAllowed = motionMode === "full";
   const successTransition = useMotionUITransition("ui");
-  const restoreTransition = useMotionUITransition("snap");
-  const successScale = useMotionValue(1);
   const [confirmed, setConfirmed] = useState(false);
   const { progress, holdHandlers } = useHoldToDelete({
     holdSeconds,
@@ -212,19 +204,11 @@ export function HoldToDeleteButton({
     onConfirm: () => {
       if (mode === "success") {
         setConfirmed(true);
-        animate(successScale, motionAllowed ? 1 / HELD_SCALE : 1, {
-          ...restoreTransition,
-        });
       }
       onConfirm?.();
     },
   });
 
-  // Every derived animation reads `progress`. The scale-down is a transform,
-  // so it drops under reduced motion; the fill wipe is functional feedback and
-  // survives it.
-  const holdScale = useTransform(progress, [0, 1], [1, motionAllowed ? HELD_SCALE : 1]);
-  const buttonScale = useTransform(() => holdScale.get() * successScale.get());
   // Left-to-right reveal of the destructive fill layer. clip-path keeps the
   // fill a single opaque layer - no alpha haze.
   const fillClip = useTransform(progress, [0, 1], ["inset(0 100% 0 0)", "inset(0 0% 0 0)"]);
@@ -252,7 +236,7 @@ export function HoldToDeleteButton({
   const interactiveHandlers = interactive ? holdHandlers : undefined;
 
   return (
-    <m.button
+    <button
       aria-describedby={ariaDescribedby}
       aria-disabled={!interactive || undefined}
       data-testid={dataTestId}
@@ -268,7 +252,6 @@ export function HoldToDeleteButton({
         FOCUS_RING,
         className
       )}
-      style={{ scale: buttonScale }}
     >
       {/* Base label, visible over the un-filled (secondary) portion. */}
       <span
@@ -304,7 +287,7 @@ export function HoldToDeleteButton({
           </m.span>
         ) : null}
       </AnimatePresence>
-    </m.button>
+    </button>
   );
 }
 

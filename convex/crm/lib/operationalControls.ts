@@ -11,6 +11,7 @@ export const operationalControlKeyValidator = v.union(
   v.literal("email.auth.verification"),
   v.literal("email.crm_workflow"),
   v.literal("email.customer_booking"),
+  v.literal("email.customer_trip_invite"),
   v.literal("files.document_preview_preparation"),
   v.literal("inbound.crm_intake"),
   v.literal("inbound.info_mailbox_email"),
@@ -53,6 +54,7 @@ export type OperationalControlKey =
   | "email.auth.verification"
   | "email.crm_workflow"
   | "email.customer_booking"
+  | "email.customer_trip_invite"
   | "files.document_preview_preparation"
   | "inbound.crm_intake"
   | "inbound.info_mailbox_email"
@@ -306,6 +308,17 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     enforcement: "Booking email outbox claim",
     key: "email.customer_booking",
     label: "Customer booking emails",
+    standardEnabled: true,
+  },
+  {
+    availability: "available",
+    category: "CRM",
+    dependencies: [],
+    description:
+      "Email travellers their invite to the Citius Holidays app from the Job Card through Resend. Invite links staff copy by hand still work while paused; an email claimed while paused is skipped, not resent later.",
+    enforcement: "Send command and trip invite email outbox claim",
+    key: "email.customer_trip_invite",
+    label: "Customer app invite emails",
     standardEnabled: true,
   },
   {

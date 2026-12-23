@@ -2,7 +2,7 @@ import { type Browser, expect, type Page, type TestInfo, test } from "@playwrigh
 import { E2E_ROLE_PROFILE_KEYS } from "../fixtures/staffProfiles";
 import { openPortalAs } from "../helpers/auth";
 import { uniqueE2eLabel } from "../helpers/chainState";
-import { entityModal, modalCombobox, modalField, saveEntityModal } from "../helpers/modal";
+import { modalCombobox, modalField, saveEntityModal } from "../helpers/modal";
 import { selectedOptionLabel, selectOptionByMatchingLabel } from "../helpers/select";
 import { E2E_SKIP_REASON, hasE2eCredentials } from "../helpers/skip";
 import { QueriesPage } from "../pages/queriesPage";
@@ -11,8 +11,39 @@ function inbox(page: Page) {
   return page.getByRole("region", { name: "Your notifications" });
 }
 
+/** The same notice several times in a row is one closed row. Opens each, so every update is in reach. */
+async function openRuns(page: Page) {
+  const closed = inbox(page).locator('li > button[aria-expanded="false"]');
+  while ((await closed.count()) > 0) {
+    await closed.first().click();
+  }
+}
+
+/** How many updates the Unread button counts. It names no number when there are none. */
+async function unreadCount(page: Page) {
+  const label = await inbox(page)
+    .getByRole("button", { name: /^Unread(?: · \d+)?$/ })
+    .textContent();
+  return Number(label?.match(/\d+/)?.[0] ?? 0);
+}
+
 function contractingLink(page: Page) {
   return page.locator('a.portal-nav-link[href="/portal/contracting"]').filter({ visible: true });
+}
+
+/** The page list follows the page, so Contracting shows only once its area, Enquiries, is chosen. */
+async function showContractingLink(page: Page) {
+  const link = contractingLink(page);
+  const area = page.getByRole("button", { name: /^Enquiries/ });
+  await expect(area).toBeVisible();
+  if (!(await link.isVisible())) {
+    await area.click();
+  }
+  await expect(link).toBeVisible();
+}
+
+function phoneMenuButton(page: Page) {
+  return page.getByRole("button", { name: /^More\s?(, holds the current page)?$/ });
 }
 
 async function createQuery(page: Page, clientName: string, ticketingScope = "Not required") {
@@ -38,6 +69,7 @@ async function expectExactAudience(browser: Browser, code: string) {
     try {
       await openInbox(page);
       await inbox(page).getByRole("button", { exact: true, name: "All" }).click();
+      await openRuns(page);
       const update = inbox(page).getByRole("button").filter({ hasText: code });
       await expect(update, `${role} query-intake audience`).toHaveCount(
         recipients.has(role) ? 1 : 0
@@ -53,6 +85,7 @@ async function takeTicketingWork(browser: Browser, code: string, testInfo: TestI
   try {
     await openInbox(page);
     await inbox(page).getByRole("button", { exact: true, name: "All" }).click();
+    await openRuns(page);
     await inbox(page).getByRole("button").filter({ hasText: code }).click();
     await expect(page).toHaveURL(/open=assignQueryTeams/);
     await selectOptionByMatchingLabel(modalCombobox(page, "Ticketing SPOC"), "E2E Ticketing Head");
@@ -96,12 +129,9 @@ test.describe("@workflow notification inbox and sidebar activity", () => {
     contracting.page.on("pageerror", (error) => pageErrors.push(error.message));
     try {
       await openInbox(contracting.page);
-      const unreadBefore = await inbox(contracting.page).locator("li").count();
+      const unreadBefore = await unreadCount(contracting.page);
       const link = contractingLink(contracting.page);
-      if (!(await link.isVisible())) {
-        await contracting.page.getByRole("button", { name: /^Enquiries/ }).click();
-      }
-      await expect(link).toBeVisible();
+      await showContractingLink(contracting.page);
 
       const firstCode = await createQuery(
         sales.page,
@@ -111,12 +141,13 @@ test.describe("@workflow notification inbox and sidebar activity", () => {
       await expectExactAudience(browser, firstCode);
       await expect(link.getByText("New activity", { exact: true })).toBeVisible();
       const countBefore = await link
-        .locator("[title$='work items need attention']")
+        .locator("[title*='work items need attention']")
         .getAttribute("title");
       expect(countBefore).toMatch(/\d+ work items need attention/);
       await link.hover();
       await expect(link.getByText("New activity", { exact: true })).toBeVisible();
       await contracting.page.reload();
+      await showContractingLink(contracting.page);
       await expect(link.getByText("New activity", { exact: true })).toBeVisible();
       await contracting.page.screenshot({
         path: testInfo.outputPath("inbox-sidebar-new-desktop.png"),
@@ -125,7 +156,7 @@ test.describe("@workflow notification inbox and sidebar activity", () => {
       await link.click();
       await expect(contracting.page).toHaveURL(/\/portal\/contracting$/);
       await expect(link.getByText("New activity", { exact: true })).toHaveCount(0);
-      await expect(link.locator("[title$='work items need attention']")).toHaveAttribute(
+      await expect(link.locator("[title*='work items need attention']")).toHaveAttribute(
         "title",
         countBefore ?? ""
       );
@@ -137,6 +168,7 @@ test.describe("@workflow notification inbox and sidebar activity", () => {
         })
       ).toBeVisible();
 
+      await showContractingLink(contracting.page);
       const secondCode = await createQuery(sales.page, uniqueE2eLabel("E2E Cedar Follow-up"));
       await expect(link.getByText("New activity", { exact: true })).toBeVisible();
       await expect(
@@ -145,6 +177,7 @@ test.describe("@workflow notification inbox and sidebar activity", () => {
           name: `Unread · ${unreadBefore + 2}`,
         })
       ).toBeVisible();
+      await openRuns(contracting.page);
       const firstUpdate = inbox(contracting.page)
         .getByRole("button")
         .filter({ hasText: firstCode });
@@ -166,20 +199,28 @@ test.describe("@workflow notification inbox and sidebar activity", () => {
 
       await openInbox(hr.page);
       await inbox(hr.page).getByRole("button", { exact: true, name: "All" }).click();
+      await openRuns(hr.page);
       await expect(inbox(hr.page).getByRole("button").filter({ hasText: firstCode })).toHaveCount(
         0
       );
       await expect(inbox(hr.page).getByRole("button").filter({ hasText: secondCode })).toHaveCount(
         0
       );
+      // HR's sidebar lists every page HR may open, so a page missing from it is not merely folded away.
+      await expect(
+        hr.page.locator('a.portal-nav-link[href="/portal/approvals"]').filter({ visible: true })
+      ).toBeVisible();
+      await expect(hr.page.getByRole("button", { name: /^Enquiries/ })).toHaveCount(0);
       await expect(hr.page.locator('a.portal-nav-link[href="/portal/contracting"]')).toHaveCount(0);
 
       await firstUpdate.click();
       await expect(contracting.page).toHaveURL(/\/portal\/queries\?open=query&id=/);
-      await expect(entityModal(contracting.page)).toBeVisible();
-      await expect(modalField(contracting.page, "Notes")).toHaveValue(
-        "Synthetic local acceptance enquiry. Preserve these notes."
-      );
+      const record = contracting.page.getByTestId("portal-record-drawer");
+      await expect(record).toBeVisible();
+      await expect(record.getByText(firstCode, { exact: true })).toBeVisible();
+      await expect(
+        record.locator("dt", { hasText: /^Notes$/ }).locator("xpath=following-sibling::dd[1]")
+      ).toHaveText("Synthetic local acceptance enquiry. Preserve these notes.");
       await contracting.page.screenshot({
         path: testInfo.outputPath("inbox-query-deep-link-desktop.png"),
       });
@@ -190,6 +231,7 @@ test.describe("@workflow notification inbox and sidebar activity", () => {
           name: `Unread · ${unreadBefore + 1}`,
         })
       ).toBeVisible();
+      await openRuns(contracting.page);
       await expect(
         inbox(contracting.page).getByRole("button").filter({ hasText: firstCode })
       ).toHaveCount(0);
@@ -197,6 +239,7 @@ test.describe("@workflow notification inbox and sidebar activity", () => {
         inbox(contracting.page).getByRole("button").filter({ hasText: secondCode })
       ).toHaveCount(1);
       await inbox(contracting.page).getByRole("button", { exact: true, name: "All" }).click();
+      await openRuns(contracting.page);
       await expect(
         inbox(contracting.page).getByRole("button").filter({ hasText: firstCode })
       ).toContainText("Read");
@@ -207,24 +250,26 @@ test.describe("@workflow notification inbox and sidebar activity", () => {
 
       await contracting.page.setViewportSize({ height: 844, width: 390 });
       await contracting.page.screenshot({ path: testInfo.outputPath("inbox-all-phone.png") });
-      await contracting.page.getByRole("button", { name: "Open portal navigation" }).click();
-      await expect(contracting.page.getByRole("dialog", { name: "Navigation" })).toHaveCSS(
+      await phoneMenuButton(contracting.page).click();
+      await expect(contracting.page.getByRole("dialog", { name: "Menu" })).toHaveCSS(
         "opacity",
         "1"
       );
-      await expect(contracting.page.getByRole("dialog", { name: "Navigation" })).toHaveCSS(
+      await expect(contracting.page.getByRole("dialog", { name: "Menu" })).toHaveCSS(
         "transform",
         /^(?:none|matrix\(1, 0, 0, 1, 0, 0\))$/
       );
+      await showContractingLink(contracting.page);
       await expect(link.getByText("New activity", { exact: true })).toBeVisible();
       await contracting.page.screenshot({
         path: testInfo.outputPath("sidebar-count-activity-phone.png"),
       });
       await link.click();
       await expect(contracting.page).toHaveURL(/\/portal\/contracting$/);
-      await contracting.page.getByRole("button", { name: "Open portal navigation" }).click();
+      await phoneMenuButton(contracting.page).click();
+      await showContractingLink(contracting.page);
       await expect(link.getByText("New activity", { exact: true })).toHaveCount(0);
-      await expect(link.locator("[title$='work items need attention']")).toBeVisible();
+      await expect(link.locator("[title*='work items need attention']")).toBeVisible();
       await takeTicketingWork(browser, firstCode, testInfo);
       expect(pageErrors).toEqual([]);
     } finally {

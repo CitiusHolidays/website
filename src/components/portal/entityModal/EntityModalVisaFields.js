@@ -21,6 +21,7 @@ export function EntityModalVisaFields({
       {modal === "visa" && (
         <>
           <Select
+            fieldKey="visaRecordId"
             label="Visa Record"
             onChange={handleVisaRecordSelect}
             options={visas.map((v) => ({
@@ -50,11 +51,15 @@ export function EntityModalVisaFields({
       {modal === "visa_create" && (
         <>
           <Select
+            fieldKey="travellerId"
             label="Traveller"
             onChange={handleTravellerSelect}
             options={[
-              { label: "Select Traveller", value: "" },
-              ...travellersWithoutVisa.map((t) => ({
+              {
+                label: travellersWithoutVisa ? "Select Traveller" : "Loading travellers…",
+                value: "",
+              },
+              ...(travellersWithoutVisa ?? []).map((t) => ({
                 label: `${t.fullName} (${t.jobCode} - ${t.clientName})`,
                 value: t.id,
               })),

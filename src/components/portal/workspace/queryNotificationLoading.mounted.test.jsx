@@ -51,7 +51,7 @@ const retained = {
   salesStatus: "Order Lost",
 };
 
-async function mountNotification(open = "query", id = "lost-123", has = () => true) {
+async function mountNotification(open = "salesDecision", id = "lost-123", has = () => true) {
   const { usePortalWorkspaceData } = await import("./usePortalWorkspaceData");
   const { usePortalNotificationDeepLink } = await import("../usePortalNotificationDeepLink");
   const { createPortalWorkspaceModel } = await import("./portalWorkspaceModel");
@@ -139,15 +139,15 @@ test("A query notification survives the active list arriving before its archived
   await view.render();
   expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({
     id: "lost-123",
-    open: "query",
+    open: "salesDecision",
   });
   expect(view.errors).toEqual([]);
   detail = retained;
   await view.render();
   expect(view.opened).toEqual([
     {
-      initial: expect.objectContaining({ clientName: "Acme", entityId: "lost-123" }),
-      modal: "query",
+      initial: expect.objectContaining({ queryId: "lost-123" }),
+      modal: "salesDecision",
     },
   ]);
   await view.render();
@@ -155,7 +155,7 @@ test("A query notification survives the active list arriving before its archived
   await view.unmount();
 });
 
-for (const open of ["query", "salesDecision", "assignQueryTeams"]) {
+for (const open of ["salesDecision", "assignQueryTeams"]) {
   for (const first of ["list", "detail"]) {
     test(`${open} waits for authorized detail when ${first} resolves first and opens once`, async () => {
       list = { results: [], status: "LoadingFirstPage" };
@@ -172,7 +172,7 @@ for (const open of ["query", "salesDecision", "assignQueryTeams"]) {
         open,
       });
       expect(view.errors).toEqual([]);
-      const expectedId = open === "query" ? { entityId: "lost-123" } : { queryId: "lost-123" };
+      const expectedId = { queryId: "lost-123" };
       expect(view.opened).toEqual(
         first === "detail" ? [{ initial: expect.objectContaining(expectedId), modal: open }] : []
       );
@@ -238,7 +238,7 @@ test("A late old Query detail cannot release a new notification target or reopen
 test("An intentionally skipped unauthorized Query detail settles as unavailable", async () => {
   list = { results: [retained], status: "Exhausted" };
   detail = undefined;
-  const view = await mountNotification("query", "lost-123", () => false);
+  const view = await mountNotification("salesDecision", "lost-123", () => false);
   expect(view.opened).toEqual([]);
   expect(view.errors).toEqual(["Record not found or you may not have access."]);
   expect(window.location.search).toBe("");
@@ -248,9 +248,23 @@ test("An intentionally skipped unauthorized Query detail settles as unavailable"
 test("A global query permission failure propagates from the actual workspace data hook", async () => {
   list = { results: [retained], status: "Exhausted" };
   detail = new Error("FORBIDDEN");
-  await expect(mountNotification("query", "lost-123")).rejects.toThrow("FORBIDDEN");
+  await expect(mountNotification("salesDecision", "lost-123")).rejects.toThrow("FORBIDDEN");
+  expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({
+    id: "lost-123",
+    open: "salesDecision",
+  });
+});
+
+test("A link to a query is left to the record drawer: no form, no error, and the address stays", async () => {
+  list = { results: [retained], status: "Exhausted" };
+  detail = retained;
+  const view = await mountNotification("query", "lost-123");
+  await view.render();
+  expect(view.opened).toEqual([]);
+  expect(view.errors).toEqual([]);
   expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({
     id: "lost-123",
     open: "query",
   });
+  await view.unmount();
 });

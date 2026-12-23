@@ -7,6 +7,8 @@ import {
   canSeeQueryRecord,
   type PortalAccess,
 } from "./lib";
+import { canSeeEveryJobCard, canSeeJobCardRecord } from "./lib/recordScope";
+import { ALL_ROLES } from "./lib/rolePolicy";
 
 function access(overrides: Partial<PortalAccess>): PortalAccess {
   return {
@@ -119,5 +121,28 @@ describe("Sales flow record visibility", () => {
     };
 
     expect(canSeeQueryRecord(viewer, query)).toBe(true);
+  });
+});
+
+describe("Seeing every Job Card", () => {
+  // Nothing on this Job Card belongs to the viewer.
+  const strangersJob = { createdBy: "auth_other", queryType: "MICE" };
+  const pairs = ALL_ROLES.flatMap((first) => ALL_ROLES.map((second) => [first, second]));
+
+  test("is true for exactly the roles that open a stranger's Job Card without its query", () => {
+    for (const roles of pairs) {
+      const viewer = access({ authUserId: "auth_viewer", roles });
+      expect({ every: canSeeEveryJobCard(viewer), roles }).toEqual({
+        every: canSeeJobCardRecord(viewer, strangersJob, null),
+        roles,
+      });
+    }
+  });
+
+  test("is never true for an external tour manager's login or a Cement role", () => {
+    for (const role of ALL_ROLES) {
+      expect(canSeeEveryJobCard(access({ externalTourManager: true, roles: [role] }))).toBe(false);
+    }
+    expect(canSeeEveryJobCard(access({ roles: ["Accounts", "Sales Cement"] }))).toBe(false);
   });
 });

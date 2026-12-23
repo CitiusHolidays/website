@@ -63,5 +63,17 @@ describe("Portal data grid presentation contract", () => {
         { hideable: true, id: "action", kind: "action", label: "Action", render: () => "Open" },
       ])
     ).toThrow("Critical portal grid column cannot be hidden: action");
+    expect(() =>
+      preparePortalColumns([
+        { defaultHidden: true, id: "client", kind: "identity", label: "Client", render: () => "A" },
+      ])
+    ).toThrow("Critical portal grid column cannot be hidden: client");
+  });
+
+  test("A default-hidden column can always be shown again", () => {
+    const [column] = preparePortalColumns([
+      { defaultHidden: true, id: "owner", label: "Owner", render: () => "Nina" },
+    ]);
+    expect(column?.hideable).toBe(true);
   });
 });

@@ -1,9 +1,14 @@
-import { paginationOptsValidator, paginationResultValidator } from "convex/server";
+import {
+  type PaginationOptions,
+  paginationOptsValidator,
+  paginationResultValidator,
+} from "convex/server";
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internalMutation, internalQuery, mutation, query } from "../_generated/server";
 import {
+  POST_TOUR_FEEDBACK_CATEGORIES,
   POST_TOUR_MAX_PHOTOS,
   POST_TOUR_PHOTO_MAX_BYTES,
   postTourCategoryValidator,
@@ -13,7 +18,8 @@ import {
 } from "../lib/postTourFeedbackValidators";
 import { createActivity } from "./lib/activity";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
-import { canSeeJobCardRecord } from "./lib/recordScope";
+import { canPreparePostTourReport } from "./lib/postTourReportAccess";
+import { canSeeEveryJobCard, canSeeJobCardRecord } from "./lib/recordScope";
 import { PERMISSIONS } from "./lib/rolePolicy";
 import {
   isDirectorOrAdmin,
@@ -21,6 +27,13 @@ import {
   type PortalAccess,
   requireStaffSession,
 } from "./lib/staffAccess";
+import {
+  CRM_LIST_MAX_PAGE_SIZE,
+  CRM_LIST_MAX_ROWS_READ,
+  compactPageItems,
+  mapInBoundedBatches,
+} from "./paginationPolicy";
+import { assertStillAsSeen, seenArgs, seenNumber, seenText, withStoredValues } from "./seenValues";
 
 type DatabaseCtx = QueryCtx | MutationCtx;
 
@@ -224,30 +237,122 @@ export const list = query({
   returns: paginationResultValidator(postTourFeedbackValidator),
 });
 
+/**
+ * How far a Job Card's internal tour report is, as `postTourReports.workspace` would show it: a
+ * draft is known only to those who prepare it and to Admin.
+ */
+async function visibleReportStatus(ctx: QueryCtx, access: PortalAccess, job: Doc<"jobCards">) {
+  const withStatus = (status: "draft" | "submitted") =>
+    ctx.db
+      .query("postTourReports")
+      .withIndex("by_jobCardId_status", (q) => q.eq("jobCardId", job._id).eq("status", status))
+      .first();
+  if (await withStatus("draft")) {
+    const canRead =
+      access.roles.includes("Admin") || (await canPreparePostTourReport(ctx, access, job));
+    return canRead ? ("draft" as const) : undefined;
+  }
+  return (await withStatus("submitted")) ? ("submitted" as const) : undefined;
+}
+
+/** The Job Card as its reader may see it, or null. Each one is worked out once a request. */
+function jobReader(ctx: QueryCtx, access: PortalAccess) {
+  const known = new Map<Id<"jobCards">, ReturnType<typeof readJob>>();
+  const readJob = async (job: Doc<"jobCards">) => {
+    const compose = await canCompose(ctx, access, job);
+    return (await canReadJobContext(ctx, access, job, compose))
+      ? { ...safeJob(job), canCompose: compose }
+      : null;
+  };
+  return (job: Doc<"jobCards">) => {
+    const row = known.get(job._id) ?? readJob(job);
+    known.set(job._id, row);
+    return row;
+  };
+}
+
+/**
+ * How many of the newest Job Cards hold `wanted` that the reader may see. It stops at the last one
+ * wanted, or after `CRM_LIST_MAX_ROWS_READ`.
+ */
+async function newestJobsHolding(
+  ctx: QueryCtx,
+  wanted: number,
+  read: ReturnType<typeof jobReader>
+) {
+  let scanned = 0;
+  let found = 0;
+  let batch: Doc<"jobCards">[] = [];
+  /** True once the page is full; `scanned` then ends at the row that filled it. */
+  const countBatch = async () => {
+    const rows = await mapInBoundedBatches(batch, read);
+    batch = [];
+    for (const row of rows) {
+      scanned += 1;
+      found += row ? 1 : 0;
+      if (found === wanted) {
+        return true;
+      }
+    }
+    return false;
+  };
+  for await (const job of ctx.db.query("jobCards").withIndex("by_createdAt").order("desc")) {
+    batch.push(job);
+    const atLimit = scanned + batch.length === CRM_LIST_MAX_ROWS_READ;
+    if ((batch.length === wanted || atLimit) && ((await countBatch()) || atLimit)) {
+      return scanned;
+    }
+  }
+  // One more than there are, so the page also finds that the list ends here.
+  return (await countBatch()) ? scanned : scanned + 1;
+}
+
+/**
+ * The Job Cards to read for one page. Most staff may see only some of them here, so a page of just
+ * the number asked for can come back empty. The first page reads on until it is full. A later page
+ * starts at a cursor that cannot be read ahead from, so it takes the largest page instead.
+ */
+async function jobPageOptions(
+  ctx: QueryCtx,
+  access: PortalAccess,
+  options: PaginationOptions,
+  read: ReturnType<typeof jobReader>
+): Promise<PaginationOptions> {
+  const seesAll =
+    access.permissions.includes(PERMISSIONS.VIEW_JOB_CARDS) && canSeeEveryJobCard(access);
+  const wanted = Math.max(1, Math.min(options.numItems, CRM_LIST_MAX_PAGE_SIZE));
+  if (seesAll || options.endCursor) {
+    return { ...options, numItems: wanted };
+  }
+  return {
+    ...options,
+    numItems: options.cursor ? CRM_LIST_MAX_PAGE_SIZE : await newestJobsHolding(ctx, wanted, read),
+  };
+}
+
 export const listJobs = query({
   args: { paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
     const access = await requireStaffSession(ctx);
+    const read = jobReader(ctx, access);
     const result = await ctx.db
       .query("jobCards")
       .withIndex("by_createdAt")
       .order("desc")
-      .paginate(args.paginationOpts);
-    return {
-      ...result,
-      page: (
-        await Promise.all(
-          result.page.map(async (job) => {
-            const compose = await canCompose(ctx, access, job);
-            return (await canReadJobContext(ctx, access, job, compose))
-              ? { ...safeJob(job), canCompose: compose }
-              : null;
-          })
-        )
-      ).filter((job) => job !== null),
-    };
+      .paginate(await jobPageOptions(ctx, access, args.paginationOpts, read));
+    const rows = await mapInBoundedBatches(result.page, async (job) => {
+      const row = await read(job);
+      return row && { ...row, reportStatus: await visibleReportStatus(ctx, access, job) };
+    });
+    return { ...result, page: compactPageItems(rows) };
   },
-  returns: paginationResultValidator(postTourJobValidator.extend({ canCompose: v.boolean() })),
+  returns: paginationResultValidator(
+    postTourJobValidator.extend({
+      canCompose: v.boolean(),
+      /** Absent while there is no report, or none this reader may know of. */
+      reportStatus: v.optional(v.union(v.literal("draft"), v.literal("submitted"))),
+    })
+  ),
 });
 
 export const getJobContext = query({
@@ -310,9 +415,21 @@ export const create = mutation({
 });
 
 export const update = mutation({
-  args: { ...contentArgs, feedbackId: v.id("postTourFeedback") },
-  handler: async (ctx, args) => {
-    const { access, job, record } = await editableFeedback(ctx, args.feedbackId);
+  args: { ...contentArgs, feedbackId: v.id("postTourFeedback"), ...seenArgs },
+  handler: async (ctx, sent) => {
+    const { access, job, record } = await editableFeedback(ctx, sent.feedbackId);
+    const { category, comment, vendorName, vendorRating } = record;
+    assertStillAsSeen(sent, {
+      category: {
+        label: "Feedback category",
+        value: category,
+        words: POST_TOUR_FEEDBACK_CATEGORIES.find((item) => item.value === category)?.label,
+      },
+      comment: seenText("Comments", comment),
+      vendorName: seenText("Hotel or restaurant", vendorName),
+      vendorRating: seenNumber("Vendor rating", vendorRating),
+    });
+    const args = withStoredValues(sent, { category, comment, vendorName, vendorRating });
     await patchWithE2eOwnership(
       ctx,
       "postTourFeedback",

@@ -3,6 +3,9 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { useEffect, useRef } from "react";
+import { PortalPageMessage } from "@/components/portal/PortalPageMessage";
+import { boardStage } from "@/components/portal/pipeline/boardStage";
+import type { PipelineMode } from "@/components/portal/pipeline/pipelineModel";
 import type { PortalWorkspaceImplementationState } from "@/components/portal/usePortalWorkspaceState";
 import { buttonVariants } from "@/components/ui/application-button-variants";
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
@@ -11,12 +14,14 @@ import {
   canHeadAssignQueryTeams,
   canViewPassportScansInWorkspace,
 } from "@/lib/portal/permissions";
+import { getHistoryEntryKey } from "@/lib/portal/portalHistoryEntry";
 import {
   getPortalRouteAccessibilityMetadata,
   getPortalRouteDefinition,
   resolvePortalRoutePagination,
 } from "@/lib/portal/portalRouteManifest";
 import { queryHistoryScopeForView } from "@/lib/portal/queryHistory";
+import { queryViewHrefs } from "@/lib/portal/queryViews";
 import { LoadingPanel } from "./portalAdminHelpers";
 import {
   AccountsJobCardView,
@@ -49,22 +54,72 @@ import {
 } from "./portalLazyViews";
 import type { ActivityLogControls, PortalPaginationSlice } from "./portalViewTypes";
 
+/** One list for "none", so rows drawn from it are not drawn again for a new empty one. */
+const NO_JOB_CARDS: never[] = [];
+const NO_ACCESS = {};
+
+/** The two forms that decide a row still on screen behind them, and the field that names it. */
+const DECISION_FORM_ROWS = { approvalDecide: "approvalId", expenseReject: "expenseId" } as const;
+
+function formSavingRowId({
+  form,
+  isSaving,
+  modal,
+}: PortalWorkspaceImplementationState): string | undefined {
+  if (!isSaving || (modal !== "approvalDecide" && modal !== "expenseReject")) {
+    return;
+  }
+  return form[DECISION_FORM_ROWS[modal]];
+}
+
 export interface PortalRouteModel {
   component: string;
   content: ReactNode;
   family: string;
   pagination: PortalPaginationSlice | undefined;
+  /** Each tab shows its own paging control, or needs none. */
+  placesPagination: boolean;
   view: string;
+}
+
+interface PortalNavigationMemory {
+  historyPathname: string | null;
+  readyView: string | null;
+  shownEntries: Set<string>;
+}
+
+/**
+ * Every portal page mounts its own PortalWorkspace, so what came before is kept outside the
+ * component: the last view that was ready, the history entries already shown, and the path a
+ * `popstate` led to (for browsers without history entry keys).
+ */
+const navigation: PortalNavigationMemory = {
+  historyPathname: null,
+  readyView: null,
+  shownEntries: new Set(),
+};
+
+/** Records this page as shown. True when it is a new one, not the first and not a Back or Forward. */
+function isForwardNavigation(view: string) {
+  const { historyPathname, readyView, shownEntries } = navigation;
+  const entry = getHistoryEntryKey();
+  const returned =
+    (entry !== null && shownEntries.has(entry)) || historyPathname === window.location.pathname;
+  navigation.readyView = view;
+  navigation.historyPathname = null;
+  if (entry) {
+    shownEntries.add(entry);
+  }
+  return readyView !== null && !returned;
 }
 
 export function PortalRouteAccessibility({ gate, view }: { gate: string; view: string }) {
   const metadata = getPortalRouteAccessibilityMetadata(view);
-  const previousReadyViewRef = useRef(view);
-  const historyNavigationRef = useRef(false);
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     const markHistoryNavigation = () => {
-      historyNavigationRef.current = true;
+      navigation.historyPathname = window.location.pathname;
     };
     window.addEventListener("popstate", markHistoryNavigation);
     return () => window.removeEventListener("popstate", markHistoryNavigation);
@@ -72,24 +127,20 @@ export function PortalRouteAccessibility({ gate, view }: { gate: string; view: s
 
   useEffect(() => {
     document.title = metadata.documentTitle;
-    if (gate !== "ready" || previousReadyViewRef.current === view) {
+    if (gate !== "ready" || navigation.readyView === view) {
       return;
     }
 
-    previousReadyViewRef.current = view;
-    if (historyNavigationRef.current) {
-      historyNavigationRef.current = false;
+    if (!isForwardNavigation(view)) {
       return;
     }
 
-    const frame = requestAnimationFrame(() => {
-      document.getElementById(metadata.headingId)?.focus({ preventScroll: true });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [gate, metadata.documentTitle, metadata.headingId, view]);
+    // By ref, not by id: the router keeps the previous page mounted but hidden, with the same id.
+    requestAnimationFrame(() => headingRef.current?.focus({ preventScroll: true }));
+  }, [gate, metadata.documentTitle, view]);
 
   return (
-    <h1 className="sr-only" id={metadata.headingId} tabIndex={-1}>
+    <h1 className="sr-only" id={metadata.headingId} ref={headingRef} tabIndex={-1}>
       {metadata.headingText}
     </h1>
   );
@@ -114,21 +165,24 @@ export function PortalRouteLifecycleBoundary({
   }
   if (gate === "denied") {
     return (
-      <div
-        className="rounded-2xl border border-brand-border bg-white p-8 shadow-sm"
-        data-portal-route-family={route.family}
-      >
-        <div className="font-heading font-semibold text-citius-blue text-xl">
-          You do not have access to this page
-        </div>
-        <p className="mt-2 text-brand-muted text-sm">Your staff role does not include this page.</p>
-        {view === "dashboard" ? null : (
+      <PortalPageMessage
+        actions={
           // The dashboard itself redirects a login without it to its first page (PortalWorkspace).
-          <Link className={`${buttonVariants({ variant: "primary" })} mt-6`} href="/portal">
-            Go to your workspace
-          </Link>
-        )}
-      </div>
+          view === "dashboard" ? null : (
+            <Link
+              className={buttonVariants({ variant: "primary" })}
+              href="/portal"
+              prefetch={false}
+            >
+              Go to your workspace
+            </Link>
+          )
+        }
+        body="Your staff role does not include this page."
+        data-portal-route-family={route.family}
+        heading="div"
+        title="You do not have access to this page"
+      />
     );
   }
   return (
@@ -152,11 +206,63 @@ function activityLogControls(
     filters: workspace.listFilters,
     filtersActive: workspace.filtersActive,
     pagination: workspace.pagination.activity,
-    rows: workspace.filteredActivity,
+    rows: workspace.filteredActivity ?? [],
     search: workspace.search,
+    searchInput: workspace.searchInput,
     setDateRange: workspace.setDateRangeWithUrl,
     setFilter: workspace.setListFilterValue,
-    setSearch: workspace.setSearchWithUrl,
+  };
+}
+
+/** The filters that reach a table which does not follow every filter of its page. */
+function partialFilters({ dateRange, jobCardFilter, search }: PortalWorkspaceImplementationState) {
+  const dates = Boolean(dateRange.from || dateRange.to);
+  const datesAndJobCard = dates || Boolean(jobCardFilter);
+  const searching = Boolean(search.trim());
+  return {
+    dates,
+    datesAndJobCard,
+    datesAndSearch: dates || searching,
+    hotels: datesAndJobCard || searching,
+  };
+}
+
+/** The Job Cards that date the tickets, for staff who may read them. */
+function ticketJobCards({ has, jobCards }: PortalWorkspaceImplementationState) {
+  return has(P.VIEW_JOB_CARDS) ? (jobCards ?? NO_JOB_CARDS) : undefined;
+}
+
+/** On Finance, the search and every filter but the dates reach the invoices and nothing else. */
+function invoicesFiltered({
+  jobCardFilter,
+  listFilters,
+  search,
+}: Pick<PortalWorkspaceImplementationState, "jobCardFilter" | "listFilters" | "search">) {
+  return Boolean(jobCardFilter || search.trim() || Object.values(listFilters).some(Boolean));
+}
+
+/** A filter opens the schedule's earlier flights, so kept flights go by the one that loaded them. */
+function scheduleFiltered({ rowsRequest }: PortalWorkspaceImplementationState) {
+  const { from, to } = rowsRequest.dateRange;
+  return Boolean(from || to) || invoicesFiltered(rowsRequest);
+}
+
+/** What the board shows of its filters, and the pipeline and stage it can change them to. */
+function pipelineBoardFilters(workspace: PortalWorkspaceImplementationState) {
+  const { pick, picked, totalsHidden } = boardStage(workspace);
+  return {
+    filtersActive: workspace.filtersActive,
+    listHref: queryViewHrefs(workspace).list,
+    onPickStage: pick,
+    pickedStage: picked,
+    setMode: (mode: PipelineMode) => {
+      if (picked && mode !== workspace.pipelineMode) {
+        // The other pipeline has other stages, and could not show or clear this one.
+        pick("");
+      }
+      workspace.setPipelineMode(mode);
+    },
+    totalsHidden,
   };
 }
 
@@ -166,14 +272,17 @@ function selectPortalRouteContent(
 ): ReactNode {
   const { component } = getPortalRouteDefinition(view);
   const queryHistoryScope = queryHistoryScopeForView(view, workspace.listFilters);
+  const listedHistoryScope = queryHistoryScopeForView(view, workspace.rowsRequest.listFilters);
   switch (component) {
     case "AccountsJobCardView":
       return (
         <AccountsJobCardView
-          access={workspace.access ?? {}}
-          creators={workspace.accountsJobCardCreators || []}
+          access={workspace.access ?? NO_ACCESS}
+          creators={workspace.accountsJobCardCreators}
+          filtersActive={workspace.filtersActive}
           jobCards={workspace.filteredJobCards}
           openModal={workspace.openModal}
+          pagination={resolvePortalRoutePagination(view, workspace.pagination)}
           rows={workspace.filteredAccountsQueries}
           setJobCardCreatorAccess={workspace.setJobCardCreatorAccess}
         />
@@ -188,6 +297,7 @@ function selectPortalRouteContent(
           notifications={workspace.periodFiltered.notifications}
           notificationsLoading={workspace.notifications === undefined}
           removeNotification={workspace.removeNotification}
+          showsEmailDelivery={workspace.has(P.VIEW_EMAIL_DELIVERY_STATUS)}
         />
       );
     case "ApprovalsView":
@@ -195,6 +305,9 @@ function selectPortalRouteContent(
         <ApprovalsView
           decideApproval={workspace.decideApproval}
           deleteItem={workspace.deleteItem}
+          filtersActive={workspace.filtersActive}
+          formSavingRowId={formSavingRowId(workspace)}
+          getExpenseAttachmentUrl={workspace.getExpenseAttachmentUrl}
           has={workspace.has}
           openModal={workspace.openModal}
           removeApproval={workspace.removeApproval}
@@ -204,7 +317,7 @@ function selectPortalRouteContent(
     case "ContractingView":
       return (
         <ContractingView
-          access={workspace.access ?? {}}
+          access={workspace.access ?? NO_ACCESS}
           canAssign={canHeadAssignQueryTeams(workspace.access ?? {})}
           deleteItem={workspace.deleteItem}
           filtersActive={workspace.filtersActive}
@@ -212,32 +325,37 @@ function selectPortalRouteContent(
           getQueryAttachmentUrl={workspace.getQueryAttachmentUrl}
           has={workspace.has}
           historyScope={queryHistoryScope}
-          loading={workspace.queries === undefined}
+          listedHistoryScope={listedHistoryScope}
+          loading={workspace.filteredContractingQueries === undefined}
           onHistoryScopeChange={workspace.setQueryHistoryScope}
           openModal={workspace.openModal}
           removeQuery={workspace.removeQuery}
           rows={workspace.filteredContractingQueries}
-          team={workspace.team || []}
+          team={workspace.pagination.team.awaitingRows ? undefined : workspace.team}
         />
       );
     case "DashboardView":
       return (
         <DashboardView
-          access={workspace.access ?? {}}
+          access={workspace.access ?? NO_ACCESS}
           dateRange={{ from: workspace.dateRange.from ?? null, to: workspace.dateRange.to ?? null }}
+          decideApproval={workspace.decideApproval}
+          decideLeave={workspace.decideLeave}
+          formSavingRowId={formSavingRowId(workspace)}
           has={workspace.has}
-          loading={workspace.summary === undefined}
           openModal={workspace.openModal}
           setDateRange={workspace.setDateRangeWithUrl}
+          submitToContracting={workspace.submitToContracting}
           summary={workspace.summary}
         />
       );
     case "LeaveView":
       return (
         <LeaveView
-          access={workspace.access ?? {}}
+          access={workspace.access ?? NO_ACCESS}
           decideLeave={workspace.decideLeave}
           deleteItem={workspace.deleteItem}
+          filtersActive={workspace.filtersActive}
           has={workspace.has}
           leaveBalances={workspace.leaveBalances}
           openModal={workspace.openModal}
@@ -253,6 +371,7 @@ function selectPortalRouteContent(
           decideExpenseManager={workspace.decideExpenseManager}
           deleteItem={workspace.deleteItem}
           filtersActive={workspace.filtersActive}
+          formSavingRowId={formSavingRowId(workspace)}
           getExpenseAttachmentUrl={workspace.getExpenseAttachmentUrl}
           has={workspace.has}
           openModal={workspace.openModal}
@@ -266,8 +385,14 @@ function selectPortalRouteContent(
       return (
         <FinanceView
           deleteItem={workspace.deleteItem}
+          detailsFiltered={partialFilters(workspace).dates}
+          filtersActive={workspace.filtersActive}
           has={workspace.has}
-          loading={workspace.invoices === undefined || workspace.financeOverview === undefined}
+          invoicePagination={workspace.pagination.invoices}
+          invoicesFiltered={invoicesFiltered(workspace)}
+          loading={
+            workspace.filteredInvoices === undefined || workspace.financeOverview === undefined
+          }
           openModal={workspace.openModal}
           overview={workspace.financeOverview}
           removeInvoice={workspace.removeInvoice}
@@ -277,14 +402,20 @@ function selectPortalRouteContent(
     case "PnrView":
       return (
         <PnrView
+          allPnrs={workspace.pnrs}
           deleteItem={workspace.deleteItem}
           deleteSelected={workspace.deleteSelected}
+          filtersActive={workspace.filtersActive}
           has={workspace.has}
-          itinerary={workspace.periodFiltered.flightItinerary}
+          itinerary={workspace.itineraryRows}
           openModal={workspace.openModal}
+          pnrPagination={workspace.pagination.pnrs}
           removeManyPnrs={workspace.removeManyPnrs}
           removePnr={workspace.removePnr}
           rows={workspace.filteredPnrs}
+          scheduleFiltered={scheduleFiltered(workspace)}
+          search={workspace.rowsRequest.search}
+          status={workspace.rowsRequest.listFilters.status}
         />
       );
     case "HotelRoomingView":
@@ -295,11 +426,13 @@ function selectPortalRouteContent(
           filtersActive={workspace.filtersActive}
           has={workspace.has}
           hotels={workspace.filteredHotels}
-          jobCardFilter={workspace.jobCardFilter}
-          jobCards={workspace.jobCards || []}
+          hotelsFiltered={partialFilters(workspace).hotels}
+          hotelsPagination={workspace.pagination.hotels}
+          jobCardFilter={workspace.rowsRequest.jobCardFilter}
+          jobCards={workspace.jobCards || NO_JOB_CARDS}
           loading={
-            workspace.hotels === undefined ||
-            workspace.travellers === undefined ||
+            workspace.filteredHotels === undefined ||
+            workspace.filteredRoomingTravellers === undefined ||
             workspace.roomCountSummary === undefined
           }
           openModal={workspace.openModal}
@@ -307,14 +440,23 @@ function selectPortalRouteContent(
           removeManyHotels={workspace.removeManyHotels}
           removeManyTravellers={workspace.removeManyTravellers}
           removeTraveller={workspace.removeTraveller}
+          roomCountFiltered={partialFilters(workspace).datesAndJobCard}
           roomCountPagination={workspace.pagination.jobCards}
           roomCountSummary={workspace.roomCountSummary}
+          roomingPagination={workspace.pagination.travellers}
           roomingRows={workspace.filteredRoomingTravellers}
           setJobCardFilter={workspace.setJobCardFilterWithUrl}
         />
       );
     case "InboundLeadsView":
-      return <InboundLeadsView allowed={workspace.allowed} canFetch={workspace.canFetch} />;
+      return (
+        <InboundLeadsView
+          access={workspace.access}
+          allowed={Boolean(workspace.allowed)}
+          canFetch={Boolean(workspace.canFetch)}
+          covered={Boolean(workspace.modal)}
+        />
+      );
     case "OfficeCheckInView":
       return (
         <OfficeCheckInView
@@ -331,12 +473,11 @@ function selectPortalRouteContent(
     case "JobCardsView":
       return (
         <JobCardsView
-          access={workspace.access ?? {}}
+          access={workspace.access ?? NO_ACCESS}
           deleteItem={workspace.deleteItem}
           filtersActive={workspace.filtersActive}
-          has={workspace.has}
           jobCardDeletionOperations={workspace.jobCardDeletionOperations}
-          loading={workspace.jobCards === undefined}
+          loading={workspace.filteredJobCards === undefined}
           openModal={workspace.openModal}
           removeJobCard={workspace.removeJobCard}
           rows={workspace.filteredJobCards}
@@ -365,21 +506,21 @@ function selectPortalRouteContent(
         <PipelineView
           canMoveContractingPipeline={workspace.canMoveContractingPipeline}
           canMoveSalesPipeline={workspace.canMoveSalesPipeline}
+          {...pipelineBoardFilters(workspace)}
           mode={workspace.pipelineMode}
           moveContractingPipelineStage={workspace.moveContractingPipelineStage}
           moveSalesPipelineStage={workspace.moveSalesPipelineStage}
-          rows={workspace.filteredPipelineQueries}
-          setMode={workspace.setPipelineMode}
         />
       );
     case "ProposalsView":
       return (
         <ProposalsView
           deleteItem={workspace.deleteItem}
+          filtersActive={workspace.filtersActive}
           getFinalizedPdfUrl={workspace.getFinalizedPdfUrl}
           getProposalAttachmentUrl={workspace.getProposalAttachmentUrl}
           has={workspace.has}
-          loading={workspace.proposals === undefined}
+          loading={workspace.filteredProposals === undefined}
           openModal={workspace.openModal}
           removeProposal={workspace.removeProposal}
           rows={workspace.filteredProposals}
@@ -389,15 +530,16 @@ function selectPortalRouteContent(
     case "QueriesView":
       return (
         <QueriesView
-          access={workspace.access ?? {}}
+          access={workspace.access ?? NO_ACCESS}
+          calendar={workspace.queryCalendar}
+          createdRange={workspace.dateRange}
           deleteItem={workspace.deleteItem}
           filtersActive={workspace.filtersActive}
           getFinalizedPdfUrl={workspace.getFinalizedPdfUrl}
           getQueryAttachmentUrl={workspace.getQueryAttachmentUrl}
           has={workspace.has}
-          historyScope={queryHistoryScope}
-          loading={workspace.queries === undefined}
-          onHistoryScopeChange={workspace.setQueryHistoryScope}
+          historyScope={listedHistoryScope}
+          loading={workspace.filteredQueries === undefined}
           openModal={workspace.openModal}
           removeQuery={workspace.removeQuery}
           rows={workspace.filteredQueries}
@@ -405,12 +547,15 @@ function selectPortalRouteContent(
         />
       );
     case "ReportsView":
-      return <ReportsView report={workspace.reports} />;
+      return (
+        <ReportsView report={workspace.reports} revenueFiltered={partialFilters(workspace).dates} />
+      );
     case "SeatView":
       return (
         <SeatView
           deleteItem={workspace.deleteItem}
           deleteSelected={workspace.deleteSelected}
+          filtersActive={workspace.filtersActive}
           has={workspace.has}
           openModal={workspace.openModal}
           removeManySeatAllocations={workspace.removeManySeatAllocations}
@@ -421,7 +566,7 @@ function selectPortalRouteContent(
     case "SettingsView":
       return (
         <SettingsView
-          access={workspace.access ?? {}}
+          access={workspace.access ?? NO_ACCESS}
           deleteItem={workspace.deleteItem}
           dropdowns={workspace.dropdowns || {}}
           openModal={workspace.openModal}
@@ -432,14 +577,16 @@ function selectPortalRouteContent(
         />
       );
     case "TeamView":
-      return <TeamView rows={workspace.filteredTeam} />;
+      return <TeamView filtersActive={workspace.filtersActive} rows={workspace.filteredTeam} />;
     case "TicketDashboardView":
       return (
         <TicketDashboardView
+          dateRange={workspace.dateRange}
           deleteItem={workspace.deleteItem}
           deleteSelected={workspace.deleteSelected}
           has={workspace.has}
           openModal={workspace.openModal}
+          previewFiltered={partialFilters(workspace).dates}
           removeManyTickets={workspace.removeManyTickets}
           removeTicket={workspace.removeTicket}
           summary={workspace.ticketDashboard}
@@ -450,8 +597,10 @@ function selectPortalRouteContent(
         <TicketsView
           deleteItem={workspace.deleteItem}
           deleteSelected={workspace.deleteSelected}
+          filtersActive={workspace.filtersActive}
           has={workspace.has}
-          loading={workspace.tickets === undefined}
+          jobCards={ticketJobCards(workspace)}
+          loading={workspace.filteredAllTickets === undefined}
           openModal={workspace.openModal}
           removeManyTickets={workspace.removeManyTickets}
           removeTicket={workspace.removeTicket}
@@ -462,28 +611,30 @@ function selectPortalRouteContent(
       return (
         <TourManagersView
           assignments={workspace.periodFiltered.tourManagers}
+          callingBoard={workspace.callingBoard}
           canAssign={canAssignTourManagers(workspace.access ?? {})}
           deleteItem={workspace.deleteItem}
           deleteSelected={workspace.deleteSelected}
+          filtersActive={workspace.filtersActive}
           has={workspace.has}
+          loadedRowsFiltered={partialFilters(workspace).datesAndSearch}
           openModal={workspace.openModal}
           removeManyTourManagers={workspace.removeManyTourManagers}
           removeTourManager={workspace.removeTourManager}
           rows={workspace.filteredTourManagers}
-          travellers={workspace.periodFiltered.travellers}
           updateCallingStatus={workspace.updateCallingStatus}
         />
       );
     case "TravellersView":
       return (
         <TravellersView
-          countRows={workspace.periodFiltered.travellers}
+          countRows={workspace.travellerCountRows}
           deleteItem={workspace.deleteItem}
           deleteSelected={workspace.deleteSelected}
           filtersActive={workspace.filtersActive}
           has={workspace.has}
           jobCardFilter={workspace.jobCardFilter}
-          jobCards={workspace.jobCards || []}
+          jobCards={workspace.jobCards || NO_JOB_CARDS}
           openModal={workspace.openModal}
           removeManyTravellers={workspace.removeManyTravellers}
           removeTraveller={workspace.removeTraveller}
@@ -498,7 +649,7 @@ function selectPortalRouteContent(
           deleteSelected={workspace.deleteSelected}
           filtersActive={workspace.filtersActive}
           has={workspace.has}
-          loading={workspace.visas === undefined}
+          loading={workspace.filteredVisas === undefined}
           openModal={workspace.openModal}
           removeManyVisas={workspace.removeManyVisas}
           removeVisa={workspace.removeVisa}
@@ -519,11 +670,15 @@ export function createPortalRouteModel(
     component: definition.component,
     content: selectPortalRouteContent(view, workspace),
     family: definition.family,
-    // The activity log pages inside its own section, not under the personal inbox.
+    // The activity log pages inside its own section, not under the personal inbox. The travel
+    // calendar shows a month at a time and has no pages. The pipeline board pages by column, and
+    // Finance pages each of its tables.
     pagination:
-      definition.component === "ActivityView"
+      ["ActivityView", "FinanceView", "PipelineView"].includes(definition.component) ||
+      workspace.calendarOpen
         ? undefined
         : resolvePortalRoutePagination(view, workspace.pagination),
+    placesPagination: ["AccountsJobCardView", "HotelRoomingView"].includes(definition.component),
     view,
   });
 }

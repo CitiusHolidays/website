@@ -3,8 +3,10 @@
 import type { Id } from "@convex/_generated/dataModel";
 import type { ChangeEvent } from "react";
 import { useEffect, useState } from "react";
-import { Select } from "@/components/portal/PortalModalForm";
+import { EntityModalFieldSection } from "@/components/portal/entityModal/EntityModalFieldSection";
+import { FormNote, Select } from "@/components/portal/PortalModalForm";
 import { usePortalToast } from "@/components/portal/PortalToast";
+import { useUnsavedChangesGuard } from "@/components/portal/PortalUnsavedChanges";
 import { SelectableDataTable } from "@/components/portal/SelectableDataTable";
 import { Button } from "@/components/ui/application-button";
 import { formatCount } from "@/lib/countMessage";
@@ -35,6 +37,7 @@ import {
 } from "./spreadsheetModalShell";
 
 const EMPTY_PASSENGER_IMPORT_ROWS: SpreadsheetImportPreviewRow[] = [];
+const VISIBLE_ROWS = 50;
 
 export interface PassengerImportModalProps {
   close: () => void;
@@ -100,11 +103,20 @@ export interface PassengerImportModalProps {
   uploadLabel?: string;
 }
 
-function importActionTone(action: string) {
-  if (action === "update") {
-    return "blue";
+const IMPORT_ACTION = {
+  checking: { label: "Checking…", tone: "gray" },
+  create: { label: "Add", tone: "green" },
+  update: { label: "Update", tone: "blue" },
+  upsert: { label: "Add or update", tone: "gray" },
+} as const;
+
+type ImportAction = keyof typeof IMPORT_ACTION;
+
+function previewAction(action: string | undefined, isPreviewing: boolean): ImportAction {
+  if (isPreviewing) {
+    return "checking";
   }
-  return action === "create" ? "green" : "orange";
+  return action === "create" || action === "update" ? action : "upsert";
 }
 
 function usePassengerImportModal({
@@ -179,13 +191,17 @@ function usePassengerImportModal({
     reset();
     close();
   };
+  const { requestClose } = useUnsavedChangesGuard({
+    close: closeAndReset,
+    unsaved: Boolean(fileName) && !(isSaving || reconciliation),
+  });
 
   useEffect(() => {
     let cancelled = false;
     async function runPreview() {
       const importRows = (parsed?.rows || []).map(toPassengerImportInput);
       if (!(open && jobCardId) || importRows.length === 0) {
-        dispatchImport({ patch: { preview: null }, type: "patch" });
+        dispatchImport({ patch: { isPreviewing: false, preview: null }, type: "patch" });
         return;
       }
       dispatchImport({ patch: { error: "", isPreviewing: true }, type: "patch" });
@@ -301,12 +317,9 @@ function usePassengerImportModal({
     setReconciliation(null);
     closeAndReset();
   };
-  const commitLabel = isSaving ? importProgress?.label || "Uploading…" : uploadLabel;
 
   return {
-    closeAndReset,
     closeReconciliation,
-    commitLabel,
     createCount,
     emptyLabel,
     error,
@@ -322,12 +335,14 @@ function usePassengerImportModal({
     jobCardId,
     jobCards,
     open,
+    parsed,
     preview,
     previewById,
     previewRoomSummary,
     recentOperation,
     recentOperationJob,
     reconciliation,
+    requestClose,
     rows,
     selectedJob,
     setJobCardId,
@@ -335,20 +350,25 @@ function usePassengerImportModal({
     skipped,
     title,
     updateCount,
+    uploadLabel,
   };
 }
 
-type PassengerImportPreviewTableRow = SpreadsheetImportPreviewRow & { action: string };
+type PassengerImportPreviewTableRow = Omit<SpreadsheetImportPreviewRow, "action"> & {
+  action: ImportAction;
+};
+type PassengerImportView = ReturnType<typeof usePassengerImportModal>;
 type PassengerImportOperation = NonNullable<PassengerImportModalProps["operations"]>[number];
 
 const PASSENGER_IMPORT_COLUMNS: PortalGridColumn<PassengerImportPreviewTableRow>[] = [
   {
     id: "action",
     label: "Action",
-    render: (row) => <Badge label={row.action} tone={importActionTone(row.action)} />,
+    render: (row) => <Badge {...IMPORT_ACTION[row.action]} />,
   },
   {
     id: "passenger",
+    kind: "identity",
     label: "Passenger",
     render: (row) => strong(row.fullName),
   },
@@ -376,28 +396,44 @@ const PASSENGER_IMPORT_COLUMNS: PortalGridColumn<PassengerImportPreviewTableRow>
   },
 ];
 
-function importSummaryTotals({
+function readyStatus({
   createCount,
-  errorCount,
-  hasPreview,
-  readyCount,
-  skippedCount,
+  errors,
+  preview,
+  rows,
+  skipped,
   updateCount,
-}: {
-  createCount: number;
-  errorCount: number;
-  hasPreview: boolean;
-  readyCount: number;
-  skippedCount: number;
-  updateCount: number;
-}): [string, number | string][] {
+}: Pick<
+  PassengerImportView,
+  "createCount" | "errors" | "preview" | "rows" | "skipped" | "updateCount"
+>) {
+  const notUploaded = skipped.length + errors.length;
   return [
-    ["Ready", readyCount],
-    ["Create", hasPreview ? createCount : "-"],
-    ["Update", hasPreview ? updateCount : "-"],
-    ["Skipped", skippedCount],
-    ["Errors", errorCount],
-  ];
+    preview
+      ? `${createCount} to add, ${updateCount} to update`
+      : `${rows.length} to add or update; the check against the Job Card failed`,
+    notUploaded > 0 ? `${notUploaded} not uploaded` : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+/** What is still needed before the upload, or what the upload will do. */
+function passengerImportStatus(view: PassengerImportView) {
+  const { emptyLabel, fileName, isParsing, isPreviewing, jobCardId, parsed, rows } = view;
+  if (isParsing) {
+    return "Reading the file…";
+  }
+  if (!fileName) {
+    return jobCardId ? "Choose a spreadsheet." : "Choose a Job Card and a spreadsheet.";
+  }
+  if (rows.length === 0) {
+    return parsed ? emptyLabel : "";
+  }
+  if (!jobCardId) {
+    return "Choose a Job Card to see what will change.";
+  }
+  return isPreviewing ? "Checking the travellers on this Job Card…" : readyStatus(view);
 }
 
 function RecentImportOperation({
@@ -413,60 +449,22 @@ function RecentImportOperation({
   return (
     <div
       aria-live="polite"
-      className="rounded-lg border border-brand-border bg-white px-3 py-2 text-brand-muted text-sm tabular-nums"
+      className="col-span-full text-[length:var(--portal-meta-size)] text-brand-muted tabular-nums"
     >
-      <div className="font-semibold text-brand-dark">
+      <div className="font-medium text-brand-dark text-sm">
         {jobCode || "Recent import"}: {operation.status}
       </div>
-      <div className="mt-1">
+      <div className="mt-0.5">
         {operation.completedBatches} of {formatCount(operation.batchTotal, "batch", "batches")}{" "}
         complete · {formatCount(operation.processed, "row")} processed ·{" "}
         {formatCount(operation.failed, "row")} failed
       </div>
       {operation.stalled ? (
-        <div className="mt-1 text-amber-800">
+        <div className="mt-0.5 text-portal-attention">
           Progress paused. Re-select the same file to resume safely.
         </div>
       ) : null}
     </div>
-  );
-}
-
-function ImportErrorMessage({ error }: { error: string }) {
-  return error ? (
-    <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-red-700 text-sm">
-      {error}
-    </div>
-  ) : null;
-}
-
-function ImportBatchProgress({
-  progress,
-}: {
-  progress: ReturnType<typeof usePassengerImportModal>["importProgress"];
-}) {
-  return progress ? (
-    <div
-      className="rounded-lg border border-brand-border bg-white px-3 py-2 text-brand-muted text-sm tabular-nums"
-      data-testid="passenger-import-batch-progress"
-    >
-      {progress.label || `Importing batch ${progress.current} of ${progress.total}…`}
-    </div>
-  ) : null;
-}
-
-function PassengerImportIssues({
-  errors,
-  skipped,
-}: {
-  errors: ReturnType<typeof usePassengerImportModal>["errors"];
-  skipped: ReturnType<typeof usePassengerImportModal>["skipped"];
-}) {
-  return (
-    <>
-      {errors.length > 0 && <ImportIssueList rows={errors} title="Rows needing correction" />}
-      {skipped.length > 0 && <ImportIssueList rows={skipped.slice(0, 8)} title="Skipped rows" />}
-    </>
   );
 }
 
@@ -475,131 +473,139 @@ function PassengerImportPreviewTable({
   isPreviewing,
   previewById,
   rows,
-}: {
-  emptyLabel: string;
-  isPreviewing: boolean;
-  previewById: Map<string, SpreadsheetImportPreviewRow & { action?: string }>;
-  rows: SpreadsheetImportPreviewRow[];
-}) {
+}: Pick<PassengerImportView, "emptyLabel" | "isPreviewing" | "previewById" | "rows">) {
   if (rows.length === 0) {
     return null;
   }
-  const fallbackAction = isPreviewing ? "checking" : "upsert";
   return (
-    <SelectableDataTable<PassengerImportPreviewTableRow>
-      columns={PASSENGER_IMPORT_COLUMNS}
-      compact
-      empty={emptyLabel}
-      rows={rows.slice(0, 50).map((row: SpreadsheetImportPreviewRow) => ({
-        ...row,
-        action: previewById.get(String(row.id))?.action || fallbackAction,
-      }))}
-    />
+    <div className="col-span-full min-w-0 space-y-2">
+      {rows.length > VISIBLE_ROWS ? (
+        <FormNote>
+          Showing the first {VISIBLE_ROWS} of {rows.length} rows. All of them are uploaded.
+        </FormNote>
+      ) : null}
+      <SelectableDataTable<PassengerImportPreviewTableRow>
+        columns={PASSENGER_IMPORT_COLUMNS}
+        compact
+        empty={emptyLabel}
+        rows={rows.slice(0, VISIBLE_ROWS).map((row) => ({
+          ...row,
+          action: previewAction(previewById.get(String(row.id))?.action, isPreviewing),
+        }))}
+      />
+    </div>
+  );
+}
+
+function PassengerImportPreview({ view }: { view: PassengerImportView }) {
+  const { createCount, errors, isPreviewing, preview, rows, skipped, updateCount } = view;
+  const isKnown = Boolean(preview) && !isPreviewing;
+  return (
+    <EntityModalFieldSection
+      columns={1}
+      description="Rows are matched to the travellers already on the Job Card."
+      title="What will change"
+    >
+      <ImportSummary
+        isBusy={isPreviewing}
+        totals={[
+          ["Ready", rows.length],
+          ["Will be added", isKnown ? createCount : null],
+          ["Will be updated", isKnown ? updateCount : null],
+          ["Skipped", skipped.length],
+          ["Need correction", errors.length],
+        ]}
+      />
+      <ImportIssueList rows={errors} title="Rows needing correction" />
+      <ImportIssueList rows={skipped} title="Skipped rows" />
+      {view.showRoomSummary ? (
+        <RoomSummaryPanel jobCode={view.selectedJob?.jobCode} summary={view.previewRoomSummary} />
+      ) : null}
+      <PassengerImportPreviewTable
+        emptyLabel={view.emptyLabel}
+        isPreviewing={isPreviewing}
+        previewById={view.previewById}
+        rows={rows}
+      />
+    </EntityModalFieldSection>
+  );
+}
+
+function PassengerImportProgress({
+  progress,
+}: {
+  progress: NonNullable<PassengerImportView["importProgress"]>;
+}) {
+  return (
+    <div data-testid="passenger-import-batch-progress">
+      {progress.label || `Importing batch ${progress.current} of ${progress.total}…`}
+    </div>
   );
 }
 
 export function PassengerImportModal(props: PassengerImportModalProps) {
-  const {
-    closeAndReset,
-    closeReconciliation,
-    commitLabel,
-    createCount,
-    emptyLabel,
-    error,
-    errors,
-    fileLabel,
-    fileName,
-    handleCommit,
-    handleFile,
-    importProgress,
-    isParsing,
-    isPreviewing,
-    isSaving,
-    jobCardId,
-    jobCards,
-    open,
-    preview,
-    previewById,
-    previewRoomSummary,
-    recentOperation,
-    recentOperationJob,
-    reconciliation,
-    rows,
-    selectedJob,
-    setJobCardId,
-    showRoomSummary,
-    skipped,
-    title,
-    updateCount,
-  } = usePassengerImportModal(props);
+  const view = usePassengerImportModal(props);
+  const { importProgress, isPreviewing, isSaving, jobCardId, reconciliation, requestClose, rows } =
+    view;
   const commitBlocked = !jobCardId || rows.length === 0 || isPreviewing || isSaving;
 
   return (
-    <ImportModalShell close={closeAndReset} open={open} title={title}>
-      <div className="space-y-4">
-        <Select
-          label="Job Card"
-          onChange={setJobCardId}
-          options={jobCardSelectOptions(jobCards, { required: true })}
-          required
-          value={jobCardId}
+    <ImportModalShell
+      actions={
+        <Button
+          className="portal-primary-btn disabled:opacity-60"
+          disabled={commitBlocked}
+          onClick={view.handleCommit}
+          type="button"
+        >
+          {isSaving ? "Uploading…" : view.uploadLabel}
+        </Button>
+      }
+      busy={isSaving}
+      close={requestClose}
+      error={view.error}
+      inFront={
+        <ImportReconciliationModal
+          jobCode={reconciliation?.jobCode}
+          onClose={view.closeReconciliation}
+          open={Boolean(reconciliation)}
+          roomSummaryText={reconciliation?.roomSummaryText}
+          rows={reconciliation?.rows ?? []}
+          summary={reconciliation?.summary}
         />
-        <ImportFileInput
-          accept=".xlsx,.xls"
-          fileName={fileName}
-          label={fileLabel}
-          onChange={handleFile}
-        />
-        <ImportSummary
-          isBusy={isParsing || isPreviewing}
-          totals={importSummaryTotals({
-            createCount,
-            errorCount: errors.length,
-            hasPreview: Boolean(preview),
-            readyCount: rows.length,
-            skippedCount: skipped.length,
-            updateCount,
-          })}
-        />
-        <RecentImportOperation jobCode={recentOperationJob?.jobCode} operation={recentOperation} />
-        <ImportErrorMessage error={error} />
-        <PassengerImportIssues errors={errors} skipped={skipped} />
-        {showRoomSummary && Object.keys(previewRoomSummary).length > 0 && (
-          <RoomSummaryPanel jobCode={selectedJob?.jobCode} summary={previewRoomSummary} />
-        )}
-        <ImportBatchProgress progress={importProgress} />
-        <PassengerImportPreviewTable
-          emptyLabel={emptyLabel}
-          isPreviewing={isPreviewing}
-          previewById={previewById}
-          rows={rows}
-        />
-        <div className="flex justify-end gap-2">
-          <Button
-            className="portal-small-btn border-brand-border bg-brand-light text-brand-dark hover:bg-brand-light/70"
-            onClick={closeAndReset}
-            type="button"
-          >
-            Cancel
-          </Button>
-          <Button
-            className="portal-primary-btn disabled:opacity-60"
-            disabled={commitBlocked}
-            onClick={handleCommit}
-            type="button"
-          >
-            {commitLabel}
-          </Button>
+      }
+      open={view.open}
+      status={
+        importProgress ? (
+          <PassengerImportProgress progress={importProgress} />
+        ) : (
+          passengerImportStatus(view)
+        )
+      }
+      title={view.title}
+    >
+      <fieldset className="min-w-0" disabled={isSaving}>
+        <div className="grid gap-4 md:grid-cols-2">
+          <Select
+            label="Job Card"
+            onChange={view.setJobCardId}
+            options={jobCardSelectOptions(view.jobCards, { required: true })}
+            required
+            value={jobCardId}
+          />
+          <ImportFileInput
+            fileName={view.fileName}
+            isReading={view.isParsing}
+            label={view.fileLabel}
+            onChange={view.handleFile}
+          />
+          <RecentImportOperation
+            jobCode={view.recentOperationJob?.jobCode}
+            operation={view.recentOperation}
+          />
         </div>
-      </div>
-      <ImportReconciliationModal
-        jobCode={reconciliation?.jobCode}
-        onClose={closeReconciliation}
-        open={Boolean(reconciliation)}
-        roomSummaryText={reconciliation?.roomSummaryText}
-        rows={reconciliation?.rows ?? []}
-        summary={reconciliation?.summary}
-      />
+      </fieldset>
+      {view.parsed ? <PassengerImportPreview view={view} /> : null}
     </ImportModalShell>
   );
 }

@@ -9,17 +9,31 @@ export type PortalSortValue = boolean | number | string | null | undefined;
 
 export interface PortalGridAttention {
   label: string;
-  tone?: "danger" | "info" | "warning";
+  /** Columns that state this same fact, so a phone card writes it once. */
+  repeats?: readonly string[];
+  /** `neutral` is a note worth reading that asks for nothing yet. */
+  tone?: "danger" | "info" | "neutral" | "warning";
 }
 
 export interface PortalGridColumn<Row> {
   align?: PortalGridAlignment;
   cellClassName?: string;
+  /**
+   * Starts hidden, in the table and on phone cards alike. The column stays in the Columns menu, so this
+   * also makes it hideable. `"table"` is only for a fact that another cell of the table already shows:
+   * the table hides the column and a card lists it on a line of its own.
+   */
+  defaultHidden?: boolean | "table";
   headerClassName?: string;
   hideable?: boolean;
   id: string;
   kind?: PortalGridColumnKind;
   label: string;
+  /**
+   * Widest the desktop cell may grow, in pixels, or 1.75 times that from 1600px. Longer text is cut with
+   * an ellipsis. Not for money.
+   */
+  maxWidth?: number;
   mobile?: PortalGridMobilePresentation;
   mobileLabel?: string;
   priority?: number;
@@ -27,6 +41,7 @@ export interface PortalGridColumn<Row> {
   semanticValue?: (row: Row) => PortalSortValue;
   sortValue?: (row: Row) => PortalSortValue;
   sticky?: PortalGridSticky;
+  /** Narrowest the cell may get, in pixels. Plain text then wraps to a second line before that. */
   width?: number;
 }
 
@@ -86,11 +101,13 @@ export function preparePortalColumns<Row>(
     usedIds.add(id);
     const kind = column.kind ?? "data";
     const mobile = column.mobile ?? defaultMobilePresentation(kind);
-    if ((kind === "identity" || kind === "action") && (column.hideable || mobile === "hidden")) {
+    const hideable = column.hideable || Boolean(column.defaultHidden);
+    if ((kind === "identity" || kind === "action") && (hideable || mobile === "hidden")) {
       throw new Error(`Critical portal grid column cannot be hidden: ${id}`);
     }
     return {
       ...column,
+      hideable,
       id,
       kind,
       mobile,
@@ -100,37 +117,23 @@ export function preparePortalColumns<Row>(
   });
 }
 
-export function desktopActionColumnClass(
-  kind: PortalGridColumnKind | undefined,
-  surface: "cell" | "header"
-): string {
-  if (kind !== "action") {
-    return "";
-  }
-  return surface === "header"
-    ? "sticky right-0 z-20 min-w-48 bg-brand-light shadow-[-12px_0_16px_-16px_rgba(16,42,131,0.35)]"
-    : "sticky right-0 z-10 min-w-48 bg-white shadow-[-12px_0_16px_-16px_rgba(16,42,131,0.35)] group-hover:bg-[#fbfcff] group-data-[attention=warning]:bg-amber-50 group-data-[attention=danger]:bg-red-50 group-data-[attention=info]:bg-blue-50";
-}
+/**
+ * Pinned cells take the row's own background, so hover, selection and the open row need no colour of
+ * their own here. A hairline appears only while other columns are scrolled underneath.
+ */
+const PINNED_CLASSES = {
+  left: "sticky left-0 min-w-32 bg-inherit group-data-[more-left]/table:shadow-[inset_-1px_0_0_var(--color-brand-border)]",
+  // One pixel past the edge: a cell of fractional width leaves its last pixel to the text under it.
+  right:
+    "sticky -right-px bg-inherit group-data-[more-right]/table:shadow-[inset_1px_0_0_var(--color-brand-border)]",
+} as const;
 
 export function desktopPinnedColumnClass(
   kind: PortalGridColumnKind | undefined,
   surface: "cell" | "header",
-  sticky?: PortalGridSticky
+  sticky: PortalGridSticky = defaultSticky(kind ?? "data")
 ): string {
-  let resolvedSticky = sticky ?? "none";
-  if (!sticky && kind === "action") {
-    resolvedSticky = "right";
-  }
-  if (!sticky && kind === "identity") {
-    resolvedSticky = "left";
-  }
-  if (resolvedSticky === "right") {
-    return desktopActionColumnClass("action", surface);
-  }
-  if (resolvedSticky !== "left") {
-    return "";
-  }
-  return surface === "header"
-    ? "sticky left-0 z-20 min-w-32 bg-brand-light shadow-[12px_0_16px_-16px_rgba(16,42,131,0.35)]"
-    : "sticky left-0 z-10 min-w-32 bg-white shadow-[12px_0_16px_-16px_rgba(16,42,131,0.35)] group-hover:bg-[#fbfcff] group-data-[attention=warning]:bg-amber-50 group-data-[attention=danger]:bg-red-50 group-data-[attention=info]:bg-blue-50";
+  return sticky === "none"
+    ? ""
+    : `${PINNED_CLASSES[sticky]} ${surface === "header" ? "z-20" : "z-10"}`;
 }

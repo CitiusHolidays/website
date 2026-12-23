@@ -1,9 +1,13 @@
 import { describe, expect, test } from "bun:test";
+import { ConvexError } from "convex/values";
 import { preparePassengerRows } from "./importRows";
 import {
   classifyImportError,
   IMPORT_WORKER_CONCURRENCY,
   mapWithConcurrency,
+  publicImportErrorMessage,
+  ROW_OUTSIDE_GROUP_MESSAGE,
+  resumeImportBatch,
   stableImportBatchId,
   summarizeImportBatchResults,
 } from "./importWorkerPolicy";
@@ -23,6 +27,43 @@ describe("Bounded import worker policy", () => {
 
     expect(peak).toBe(IMPORT_WORKER_CONCURRENCY);
     expect(results).toEqual(batches.map((item) => item * 2));
+  });
+
+  test("Shows a refused row in the words it was refused with, and tries it again", () => {
+    const refusal = new ConvexError("Uncaught ConvexError: at crm/imports.ts");
+    refusal.data = ROW_OUTSIDE_GROUP_MESSAGE;
+    expect(publicImportErrorMessage(refusal)).toBe(ROW_OUTSIDE_GROUP_MESSAGE);
+    expect(classifyImportError(refusal)).toBe("retryable");
+  });
+
+  test("Goes on with the rows that failed for a passing reason, and with no others", () => {
+    const failure = (row: number | string, kind: "retryable" | "terminal") => ({
+      id: `batch:row:${row}`,
+      kind,
+      message: "x",
+    });
+    const earlier = {
+      accepted: 4,
+      batchId: "batch",
+      created: 1,
+      errors: [failure(1, "terminal"), failure(3, "retryable")],
+      failed: 2,
+      processed: 3,
+      remaining: 1,
+      roomSummary: { Twin: 2 },
+      rowResults: [],
+      status: "retryable",
+      updated: 1,
+    };
+    const resumed = resumeImportBatch(earlier, 4);
+    expect([...(resumed?.rowIndexes ?? [])]).toEqual([3]);
+    expect(resumed?.result).toMatchObject({ created: 1, failed: 1, processed: 3, updated: 1 });
+    // A receipt that does not add up is not trusted: every row is tried.
+    expect(resumeImportBatch({ ...earlier, remaining: 2 }, 4)).toBeNull();
+    expect(resumeImportBatch(earlier, 5)).toBeNull();
+    for (const row of ["", "x", 9]) {
+      expect(resumeImportBatch({ ...earlier, errors: [failure(row, "retryable")] }, 4)).toBeNull();
+    }
   });
 
   test("Uses stable content identities while excluding randomized encrypted payloads", () => {

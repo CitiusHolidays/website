@@ -30,7 +30,7 @@ const MAX_FIELD_TRAVELLERS_PER_JOB_CARD = 2000;
 const CLIENT_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
 const DAY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 const MAX_STOP_LABEL_LENGTH = 120;
-const MAX_ANNOUNCEMENT_LENGTH = 4000;
+export const MAX_ANNOUNCEMENT_LENGTH = 4000;
 const DEFAULT_HEADCOUNT_DAYS = 7;
 const MAX_HEADCOUNT_DAYS = 14;
 // One stop holds up to 2 x 2000 traveller ids (~160 KB), so the office read stays far below
@@ -44,7 +44,7 @@ const pushResultFields = {
   ignoredTravellerIds: v.number(),
 };
 
-function requireClientId(raw: string, label: string) {
+export function requireClientId(raw: string, label: string) {
   const value = raw.trim();
   if (!CLIENT_ID_PATTERN.test(value)) {
     throw new ConvexError(
@@ -78,21 +78,21 @@ function requireTimestamp(value: number, label: string) {
   return value;
 }
 
-function requireRecorder(access: PortalAccess) {
+export function requireRecorder(access: PortalAccess) {
   if (!access.staffId) {
     throw new ConvexError("Field sync needs a staff record for the signed-in user");
   }
   return access.staffId;
 }
 
-function requireIdListSize(ids: readonly string[]) {
+export function requireIdListSize(ids: readonly string[]) {
   if (ids.length > MAX_FIELD_TRAVELLERS_PER_JOB_CARD) {
     throw new ConvexError("Too many travellers in one push");
   }
 }
 
-async function loadWritableJobCard(
-  ctx: MutationCtx,
+export async function loadWritableJobCard(
+  ctx: QueryCtx | MutationCtx,
   access: PortalAccess,
   rawJobCardId: string
 ): Promise<{ jobCardId: Id<"jobCards">; scope: TravellerGroupScope }> {
@@ -109,13 +109,13 @@ async function loadWritableJobCard(
   if (!scope) {
     throw new ConvexError("FORBIDDEN");
   }
-  // Pushes come only from the tour manager app, so the trip's app pilot must be on.
+  // What is written here is read in the two phone apps, so the trip's app pilot must be on.
   requireAppPilotOn(job);
   return { jobCardId, scope };
 }
 
-async function resolveScopedBatch(
-  ctx: MutationCtx,
+export async function resolveScopedBatch(
+  ctx: QueryCtx | MutationCtx,
   rawBatchId: string | undefined,
   jobCardId: Id<"jobCards">,
   scope: TravellerGroupScope
@@ -137,7 +137,7 @@ async function resolveScopedBatch(
   return batch._id;
 }
 
-async function loadScopedTravellers(
+export async function loadScopedTravellers(
   ctx: QueryCtx | MutationCtx,
   jobCardId: Id<"jobCards">,
   scope: TravellerGroupScope,
@@ -157,11 +157,11 @@ async function loadScopedTravellers(
   );
 }
 
-const isTravelling = (traveller: Doc<"travellers">) =>
+export const isTravelling = (traveller: Doc<"travellers">) =>
   !(traveller.cancellation || traveller.lastMinuteDrop);
 
 /** Keeps known ids in input order, once each. */
-function knownIds(raw: readonly string[], known: ReadonlyMap<string, Id<"travellers">>) {
+export function knownIds(raw: readonly string[], known: ReadonlyMap<string, Id<"travellers">>) {
   const unique = [...new Set(raw.map((id) => id.trim()))];
   const ids = unique.flatMap((id) => {
     const match = known.get(id);
@@ -169,6 +169,39 @@ function knownIds(raw: readonly string[], known: ReadonlyMap<string, Id<"travell
   });
   return { ids, ignored: unique.length - ids.length };
 }
+
+/**
+ * What was recorded for travellers the writer no longer leads. It is theirs no more, so a later push
+ * neither changes nor drops it. A deleted traveller is not kept.
+ */
+async function recordedForOthers(
+  ctx: MutationCtx,
+  scope: TravellerGroupScope,
+  jobCardId: Id<"jobCards">,
+  recorded: readonly Id<"travellers">[]
+) {
+  if (scope.kind === "jobCard") {
+    return new Set<Id<"travellers">>();
+  }
+  const travellers = await loadRowsByIdInBatches(
+    ctx,
+    "travellers",
+    recorded,
+    MAX_FIELD_TRAVELLERS_PER_JOB_CARD * 2
+  );
+  return new Set(
+    travellers
+      .filter(
+        (traveller) => traveller.jobCardId === jobCardId && !travellerInGroupScope(scope, traveller)
+      )
+      .map(({ _id }) => _id)
+  );
+}
+
+/** A push waiting on the phone can still name a group its writer has lost since. */
+const namesLostGroup = (scope: TravellerGroupScope, rawBatchId: string | undefined) =>
+  Boolean(rawBatchId?.trim()) &&
+  !travellerInGroupScope(scope, { travelBatchId: rawBatchId?.trim() });
 
 const isStale = (existing: { clientUpdatedAt?: number }, incoming: number | undefined) =>
   incoming !== undefined &&
@@ -194,13 +227,6 @@ export const pushHeadcountStop = mutation({
     const startedAt = requireTimestamp(args.startedAt, "A headcount start time");
     requireIdListSize(args.presentTravellerIds);
     const { jobCardId, scope } = await loadWritableJobCard(ctx, access, args.jobCardId);
-    const travelBatchId = await resolveScopedBatch(ctx, args.travelBatchId, jobCardId, scope);
-    const travellers = await loadScopedTravellers(ctx, jobCardId, scope, travelBatchId);
-    const present = knownIds(
-      args.presentTravellerIds,
-      new Map(travellers.map((traveller) => [String(traveller._id), traveller._id]))
-    );
-    const label = args.label.trim().slice(0, MAX_STOP_LABEL_LENGTH) || "Stop";
     const existing = await ctx.db
       .query("fieldHeadcountStops")
       .withIndex("by_recordedByStaffId_and_jobCardId_and_clientStopId", (q) =>
@@ -210,6 +236,18 @@ export const pushHeadcountStop = mutation({
           .eq("clientStopId", clientStopId)
       )
       .unique();
+    if (existing && namesLostGroup(scope, args.travelBatchId)) {
+      // Answered, not refused, so the phone can let go of it.
+      const { size } = new Set(args.presentTravellerIds);
+      return { applied: false, id: existing._id, ignoredTravellerIds: size };
+    }
+    const travelBatchId = await resolveScopedBatch(ctx, args.travelBatchId, jobCardId, scope);
+    const travellers = await loadScopedTravellers(ctx, jobCardId, scope, travelBatchId);
+    const present = knownIds(
+      args.presentTravellerIds,
+      new Map(travellers.map((traveller) => [String(traveller._id), traveller._id]))
+    );
+    const label = args.label.trim().slice(0, MAX_STOP_LABEL_LENGTH) || "Stop";
     const now = Date.now();
     const fields = {
       clientUpdatedAt: args.clientUpdatedAt,
@@ -229,7 +267,25 @@ export const pushHeadcountStop = mutation({
       if (isStale(existing, args.clientUpdatedAt)) {
         return { applied: false, id: existing._id, ignoredTravellerIds: present.ignored };
       }
-      await patchWithE2eOwnership(ctx, "fieldHeadcountStops", existing._id, fields);
+      const others = await recordedForOthers(ctx, scope, jobCardId, [
+        ...existing.expectedTravellerIds,
+        ...existing.presentTravellerIds,
+      ]);
+      const withOthers = (own: Id<"travellers">[], recorded: Id<"travellers">[]) => [
+        ...own,
+        ...recorded.filter((travellerId) => others.has(travellerId)),
+      ];
+      await patchWithE2eOwnership(ctx, "fieldHeadcountStops", existing._id, {
+        ...fields,
+        expectedTravellerIds: withOthers(
+          fields.expectedTravellerIds,
+          existing.expectedTravellerIds
+        ),
+        presentTravellerIds: withOthers(present.ids, existing.presentTravellerIds),
+        // A stop that also holds another group's count names no single group.
+        travelBatchId:
+          others.size > 0 && existing.travelBatchId !== travelBatchId ? undefined : travelBatchId,
+      });
       return { applied: true, id: existing._id, ignoredTravellerIds: present.ignored };
     }
     const id = await insertWithE2eOwnership(ctx, "fieldHeadcountStops", {
@@ -269,20 +325,20 @@ export const recordAnnouncement = mutation({
     requireIdListSize(args.recipientTravellerIds);
     requireIdListSize(args.seenByTravellerIds);
     const { jobCardId, scope } = await loadWritableJobCard(ctx, access, args.jobCardId);
-    // The Job Card scope is already checked; the batch check and the idempotency read are
-    // independent, and the mutation still fails if the batch is out of scope.
-    const [travelBatchId, existing] = await Promise.all([
-      resolveScopedBatch(ctx, args.travelBatchId, jobCardId, scope),
-      ctx.db
-        .query("fieldAnnouncements")
-        .withIndex("by_authorStaffId_and_jobCardId_and_clientAnnouncementId", (q) =>
-          q
-            .eq("authorStaffId", authorStaffId)
-            .eq("jobCardId", jobCardId)
-            .eq("clientAnnouncementId", clientAnnouncementId)
-        )
-        .unique(),
-    ]);
+    const existing = await ctx.db
+      .query("fieldAnnouncements")
+      .withIndex("by_authorStaffId_and_jobCardId_and_clientAnnouncementId", (q) =>
+        q
+          .eq("authorStaffId", authorStaffId)
+          .eq("jobCardId", jobCardId)
+          .eq("clientAnnouncementId", clientAnnouncementId)
+      )
+      .unique();
+    if (existing && namesLostGroup(scope, args.travelBatchId)) {
+      const { size } = new Set(args.seenByTravellerIds);
+      return { applied: false, id: existing._id, ignoredTravellerIds: size };
+    }
+    const travelBatchId = await resolveScopedBatch(ctx, args.travelBatchId, jobCardId, scope);
     const now = Date.now();
     if (existing) {
       if (
@@ -291,10 +347,13 @@ export const recordAnnouncement = mutation({
       ) {
         throw new ConvexError("An announcement's text and audience cannot change after it is sent");
       }
+      const others = await recordedForOthers(ctx, scope, jobCardId, existing.recipientTravellerIds);
       const seenUpdate = knownIds(
         args.seenByTravellerIds,
         new Map(
-          existing.recipientTravellerIds.map((travellerId) => [String(travellerId), travellerId])
+          existing.recipientTravellerIds
+            .filter((travellerId) => !others.has(travellerId))
+            .map((travellerId) => [String(travellerId), travellerId])
         )
       );
       if (isStale(existing, args.clientUpdatedAt)) {
@@ -302,7 +361,10 @@ export const recordAnnouncement = mutation({
       }
       await patchWithE2eOwnership(ctx, "fieldAnnouncements", existing._id, {
         clientUpdatedAt: args.clientUpdatedAt,
-        seenByTravellerIds: seenUpdate.ids,
+        seenByTravellerIds: [
+          ...seenUpdate.ids,
+          ...existing.seenByTravellerIds.filter((travellerId) => others.has(travellerId)),
+        ],
         updatedAt: now,
       });
       return { applied: true, id: existing._id, ignoredTravellerIds: seenUpdate.ignored };
@@ -497,6 +559,8 @@ const announcementRowValidator = v.object({
   authorName: v.string(),
   batchLabel: v.string(),
   body: v.string(),
+  /** Sent by Operations from the CRM: nobody on the trip marks who has seen it. */
+  fromOffice: v.optional(v.boolean()),
   id: v.id("fieldAnnouncements"),
   recipientCount: v.number(),
   seenCount: v.number(),
@@ -528,6 +592,7 @@ export const listAnnouncements = query({
         authorName: row.authorName,
         batchLabel: row.travelBatchId ? (labels.get(String(row.travelBatchId)) ?? "") : "",
         body: row.body,
+        fromOffice: row.source === "office",
         id: row._id,
         recipientCount: row.recipientTravellerIds.length,
         seenCount: row.seenByTravellerIds.length,

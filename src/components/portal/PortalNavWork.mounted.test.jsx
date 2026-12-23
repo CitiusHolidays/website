@@ -146,7 +146,7 @@ test("leaving and returning requires readiness again, including failed data load
   await view.close();
 });
 
-test("a capped scan does not present an unknown zero as an empty workload", async () => {
+test("a capped scan that counted nothing shows no number and claims no empty workload", async () => {
   const partial = state([]);
   partial.byHref["/portal/queries"] = {
     complete: false,
@@ -155,8 +155,24 @@ test("a capped scan does not present an unknown zero as an empty workload", asyn
     newActivity: false,
   };
   const view = await mount(partial);
-  expect(view.node.textContent).toContain("Work count incomplete");
-  expect(view.node.textContent).toContain("…");
-  expect(view.node.textContent).not.toContain("0 work items need attention");
+  expect(view.node.querySelector("[title]")).toBeNull();
+  expect(view.node.textContent).not.toContain("…");
+  expect(view.node.textContent).not.toContain("0");
+  await view.close();
+});
+
+test("a partial count reads N+ and says it counts work, not the rows a list has loaded", async () => {
+  const partial = state();
+  partial.byHref["/portal/queries"] = {
+    complete: false,
+    count: 93,
+    eventIds: [],
+    newActivity: false,
+  };
+  const view = await mount(partial);
+  expect(view.node.querySelector("[aria-hidden]").textContent).toBe("93+");
+  const { title } = view.node.querySelector("[title]");
+  expect(title).toContain("At least 93 work items need attention");
+  expect(title).toContain("not the size of the list");
   await view.close();
 });

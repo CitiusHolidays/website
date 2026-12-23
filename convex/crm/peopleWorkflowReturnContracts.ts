@@ -1,5 +1,7 @@
 import { paginationResultValidator } from "convex/server";
 import { v } from "convex/values";
+import { expenseOutputValidator } from "./financeTicketingReturnContracts";
+import { expenseCurrencyValidator } from "./financeValidators";
 import { leaveTypeValidator } from "./leavePolicy";
 
 const isoDateTimeValidator = v.string();
@@ -11,11 +13,15 @@ const reviewStatusValidator = v.union(
 const approvalOutputValidator = v.object({
   amount: v.number(),
   createdAt: isoDateTimeValidator,
+  // Only for an expense approval whose expense still exists.
+  currency: v.optional(expenseCurrencyValidator),
   decidedAt: v.union(isoDateTimeValidator, v.null()),
   decidedByName: v.string(),
   decisionNote: v.string(),
   entityId: v.string(),
   entityType: v.string(),
+  // Absent for staff the expenses read would not list this expense to.
+  expense: v.optional(expenseOutputValidator.pick("jobCode", "particulars", "proofAttachment")),
   id: v.id("approvalRequests"),
   requestCode: v.string(),
   requestedByName: v.string(),
@@ -34,7 +40,7 @@ export const approvalListRowResultValidator = v.union(approvalOutputValidator, v
 export const approvalIdResultValidator = v.object({ id: v.id("approvalRequests") });
 export const countResultValidator = v.number();
 
-const leaveOutputValidator = v.object({
+export const leaveOutputValidator = v.object({
   canApproveFinal: v.boolean(),
   canApproveHead: v.boolean(),
   canApproveHr: v.boolean(),

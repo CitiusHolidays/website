@@ -1,17 +1,10 @@
 "use client";
 
-import {
-  Activity,
-  Check,
-  ChevronDown,
-  CircleAlert,
-  FlaskConical,
-  RotateCcw,
-  ShieldCheck,
-} from "lucide-react";
+import { Check, ChevronDown, CircleAlert, RotateCcw } from "lucide-react";
 import { type ChangeEvent, useId, useState } from "react";
 import { PortalSearchField } from "@/components/portal/PortalSearchField";
 import { cn } from "@/lib/utils";
+import { Badge } from "../workspace/portalWorkspaceListUi";
 import type {
   ControlStatusFilter,
   OperationalAuditEvent,
@@ -146,13 +139,13 @@ export function OperationalTargetBanner({
 }) {
   if (!identity) {
     return (
-      <div className="rounded-xl border border-brand-border bg-brand-light p-4 text-brand-muted text-sm">
+      <div className="border-brand-border border-y py-3 text-brand-muted text-sm">
         Confirming the deployment target…
       </div>
     );
   }
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-4 rounded-xl border border-citius-blue/20 bg-citius-blue/[0.035] px-4 py-1.5 text-sm">
+    <div className="flex flex-wrap items-center justify-between gap-x-4 border-brand-border border-y text-sm">
       <p className="flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1">
         <span className="text-brand-muted">Changes apply to</span>
         <span className="font-semibold text-brand-dark capitalize">
@@ -169,7 +162,7 @@ export function OperationalTargetBanner({
           rev {shortRevision(identity.targetRevision)}
         </span>
       </p>
-      <details className="text-xs">
+      <details className="text-[length:var(--portal-meta-size)]">
         <summary className="flex min-h-11 cursor-pointer items-center text-brand-muted">
           Full revision
         </summary>
@@ -207,14 +200,14 @@ function ControlSwitch({
         aria-hidden="true"
         className={cn(
           "absolute top-2 left-1 h-7 w-12 rounded-full border transition-colors",
-          checked ? "border-citius-blue bg-citius-blue" : "border-brand-border bg-slate-200"
+          checked ? "border-citius-blue bg-citius-blue" : "border-portal-control bg-brand-light"
         )}
       />
       <span
         aria-hidden="true"
         className={cn(
-          "absolute top-2.5 left-1.5 size-6 rounded-full bg-white shadow-sm transition-transform",
-          checked && "translate-x-5"
+          "absolute top-2.5 left-1.5 size-6 rounded-full transition-transform",
+          checked ? "translate-x-5 bg-white" : "bg-portal-control"
         )}
       />
     </button>
@@ -223,18 +216,18 @@ function ControlSwitch({
 
 function statusChip(control: OperationalControlRow, staged?: PersistedControlState) {
   if (staged) {
-    return { label: `Staged: ${stateLabel(staged)}`, tone: "bg-citius-blue/10 text-citius-blue" };
+    return { label: `Staged: ${stateLabel(staged)}`, tone: "blue" };
   }
   if (control.blockedBy.length > 0) {
-    return { label: "Blocked by another control", tone: "bg-amber-100 text-amber-900" };
+    return { label: "Blocked by another control", tone: "amber" };
   }
   if (control.expiresAt !== undefined) {
-    return { label: "Temporary", tone: "bg-violet-100 text-violet-900" };
+    return { label: "Temporary", tone: "blue" };
   }
   if (control.configuredState === "paused") {
-    return { label: "Paused", tone: "bg-slate-200 text-slate-800" };
+    return { label: "Paused", tone: "gray" };
   }
-  return { label: "Available", tone: "bg-emerald-100 text-emerald-900" };
+  return { label: "Available", tone: "green" };
 }
 
 function OperationalControlRowItem({
@@ -254,23 +247,21 @@ function OperationalControlRowItem({
   const toggle = () => onStage(control, checked ? "disabled" : "enabled");
   const normal = () => onStage(control, "default");
   return (
-    <div className="grid gap-3 px-4 py-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
+    <div className="grid gap-3 py-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <h4 className="font-semibold text-brand-dark text-sm">{control.label}</h4>
-          <span className={cn("rounded-full px-2.5 py-1 font-medium text-xs", chip.tone)}>
-            {chip.label}
-          </span>
+          <Badge label={chip.label} tone={chip.tone} />
         </div>
         <p className="mt-1 text-brand-muted text-sm">{control.description}</p>
         {control.blockedBy.length > 0 ? (
-          <p className="mt-1 text-amber-900 text-xs">
+          <p className="mt-1 text-[length:var(--portal-meta-size)] text-portal-attention">
             Configured as {stateLabel(configured)}, but unavailable until{" "}
             {control.blockedBy.map((key) => labelsByKey.get(key) ?? key).join(", ")} is available.
           </p>
         ) : null}
-        <details className="mt-2 text-xs">
-          <summary className="flex min-h-11 cursor-pointer items-center text-brand-muted">
+        <details className="text-[length:var(--portal-meta-size)]">
+          <summary className="flex min-h-11 cursor-pointer items-center text-brand-muted md:min-h-9">
             Technical details
           </summary>
           <p className="mt-1 text-brand-muted">
@@ -288,7 +279,7 @@ function OperationalControlRowItem({
       </div>
       <div className="flex items-center justify-end gap-2">
         <button
-          className="portal-small-btn inline-flex min-h-11 items-center gap-1.5"
+          className="portal-quiet-btn min-h-11 gap-1.5 disabled:text-brand-muted disabled:opacity-60"
           disabled={configured === "default"}
           onClick={normal}
           type="button"
@@ -357,14 +348,14 @@ function OperationalControlGroup({
         <button
           aria-controls={panelId}
           aria-expanded={expanded}
-          className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-citius-blue focus-visible:outline-offset-2"
+          className="flex min-h-12 w-full items-center justify-between gap-3 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-citius-blue focus-visible:outline-offset-2"
           onClick={() => onToggle(category)}
           type="button"
         >
           <span>{category}</span>
           <span
             className={cn(
-              "flex items-center gap-2 font-normal font-sans text-xs",
+              "flex items-center gap-2 font-normal font-sans text-[length:var(--portal-meta-size)]",
               needsAttention ? "text-brand-dark" : "text-brand-muted"
             )}
           >
@@ -377,7 +368,7 @@ function OperationalControlGroup({
         </button>
       </h3>
       <div
-        className="mt-1 divide-y divide-brand-border overflow-hidden rounded-xl border border-brand-border"
+        className="divide-y divide-brand-border border-brand-border border-t ps-4"
         hidden={!expanded}
         id={panelId}
       >
@@ -458,7 +449,7 @@ export function OperationalControlCatalog({
         />
         <label>
           <span className="sr-only">Filter feature controls</span>
-          <select className="portal-input min-h-11 w-full" onChange={handleFilter} value={filter}>
+          <select className="portal-input" onChange={handleFilter} value={filter}>
             <option value="all">All controls</option>
             <option value="paused">Paused</option>
             <option value="blocked">Blocked</option>
@@ -468,7 +459,7 @@ export function OperationalControlCatalog({
         </label>
       </div>
       {grouped.size > 0 ? (
-        <div className="space-y-3">
+        <div className="divide-y divide-brand-border border-brand-border border-y">
           {Array.from(grouped.entries()).map(([category, rows]) => (
             <OperationalControlGroup
               category={category}
@@ -483,12 +474,20 @@ export function OperationalControlCatalog({
           ))}
         </div>
       ) : (
-        <p className="rounded-xl border border-brand-border p-6 text-center text-brand-muted text-sm">
+        <p className="border-brand-border border-y py-4 text-brand-muted text-sm">
           No controls match this view.
         </p>
       )}
     </div>
   );
+}
+
+const REVIEW_CLASS =
+  "scroll-mt-20 scroll-mb-24 rounded-xl border border-portal-control p-4 md:scroll-my-6 md:p-5";
+
+/** A review opens in the page's flow, so it covers nothing; bring it into view where it opened. */
+function showOnOpen(node: HTMLElement | null) {
+  node?.scrollIntoView?.({ block: "nearest" });
 }
 
 export function ChangeSetReviewPanel({
@@ -517,29 +516,21 @@ export function ChangeSetReviewPanel({
   restoration: RestorationChoice;
 }) {
   return (
-    <section
-      aria-busy={pending}
-      className="sticky bottom-4 z-20 rounded-xl border-2 border-citius-blue/25 bg-citius-blue/[0.035] p-4 shadow-xl backdrop-blur md:p-5"
-    >
-      <div className="flex items-start gap-3">
-        <ShieldCheck aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-citius-blue" />
-        <div>
-          <h3 className="font-heading font-semibold text-brand-dark text-lg">Review and apply</h3>
-          <p className="mt-1 text-brand-muted text-sm">
-            These {changes.length} changes are applied together. If any revision is stale, nothing
-            changes.
-          </p>
-        </div>
-      </div>
-      <div className="mt-4 divide-y divide-brand-border overflow-hidden rounded-lg border border-brand-border bg-white">
+    <section aria-busy={pending} className={REVIEW_CLASS} ref={showOnOpen}>
+      <h3 className="font-heading font-semibold text-base text-brand-dark">Review and apply</h3>
+      <p className="mt-0.5 text-[length:var(--portal-meta-size)] text-brand-muted">
+        These {changes.length} changes are applied together. If any revision is stale, nothing
+        changes.
+      </p>
+      <div className="mt-3 divide-y divide-brand-border border-brand-border border-y">
         {changes.map(({ control, state }) => {
           const affectedControls =
             state === "disabled"
               ? allControls.filter((candidate) => candidate.dependencies.includes(control.key))
               : [];
           return (
-            <div className="px-3 py-2 text-sm" key={control.key}>
-              <div className="flex items-center justify-between gap-3">
+            <div className="py-2.5 text-sm" key={control.key}>
+              <div className="flex flex-wrap items-center justify-between gap-x-3">
                 <span className="font-medium text-brand-dark">{control.label}</span>
                 <span className="text-brand-muted">
                   {stateLabel(persistedStateForConfiguredState(control.configuredState))} →{" "}
@@ -547,12 +538,12 @@ export function ChangeSetReviewPanel({
                 </span>
               </div>
               {control.dependencies.length > 0 ? (
-                <p className="mt-1 text-brand-muted text-xs">
+                <p className="mt-1 text-[length:var(--portal-meta-size)] text-brand-muted">
                   Requires {control.dependencies.map((key) => controlLabels.get(key)).join(", ")}.
                 </p>
               ) : null}
               {affectedControls.length > 0 ? (
-                <p className="mt-1 text-amber-900 text-xs">
+                <p className="mt-1 text-[length:var(--portal-meta-size)] text-portal-attention">
                   This also makes {affectedControls.map((entry) => entry.label).join(", ")}{" "}
                   unavailable.
                 </p>
@@ -561,26 +552,26 @@ export function ChangeSetReviewPanel({
           );
         })}
       </div>
-      <div className="mt-4 rounded-lg border border-brand-border bg-white p-3 text-sm">
-        <p className="font-semibold text-brand-dark">Apply to this exact target</p>
-        <p className="mt-1 break-all text-brand-muted text-xs">
+      <div className="mt-4 text-sm">
+        <p className="font-medium text-brand-dark">Apply to this exact target</p>
+        <p className="mt-1 break-all text-[length:var(--portal-meta-size)] text-brand-muted">
           {identity.targetEnvironment} · {identity.targetDeployment} · {identity.targetRevision}
         </p>
       </div>
       <div className="mt-4 grid gap-4 md:grid-cols-[minmax(0,1fr)_14rem]">
         <label className="text-brand-dark text-sm">
-          <span className="font-semibold">Why are you making this change?</span>
+          <span className="font-medium">Why are you making this change?</span>
           <textarea
-            className="portal-input mt-2 min-h-28 w-full resize-y"
+            className="portal-input portal-field mt-1.5 min-h-28! resize-y py-2.5!"
             onChange={(event) => onReasonChange(event.target.value)}
             placeholder="Required. Add the operational context someone will need later."
             value={reason}
           />
         </label>
         <label className="text-brand-dark text-sm">
-          <span className="font-semibold">Restore the previous state</span>
+          <span className="font-medium">Restore the previous state</span>
           <select
-            className="portal-input mt-2 min-h-11 w-full"
+            className="portal-input mt-1.5"
             onChange={(event) => {
               if (isRestorationChoice(event.target.value)) {
                 onRestorationChange(event.target.value);
@@ -593,7 +584,7 @@ export function ChangeSetReviewPanel({
             <option value="2h">After 2 hours</option>
             <option value="24h">After 24 hours</option>
           </select>
-          <p className="mt-2 text-brand-muted text-xs">
+          <p className="mt-2 text-[length:var(--portal-meta-size)] text-brand-muted">
             Automatic restoration returns every changed control to the exact state shown on the
             left.
           </p>
@@ -601,7 +592,7 @@ export function ChangeSetReviewPanel({
       </div>
       <div className="mt-4 flex flex-wrap justify-end gap-2">
         <button
-          className="portal-small-btn min-h-11"
+          className="portal-outline-btn min-h-11"
           disabled={pending}
           onClick={onCancel}
           type="button"
@@ -609,7 +600,7 @@ export function ChangeSetReviewPanel({
           Keep editing
         </button>
         <button
-          className="portal-primary-btn min-h-11"
+          className="portal-primary-btn min-h-11 disabled:opacity-60"
           disabled={pending || reason.trim().length === 0}
           onClick={onApply}
           type="button"
@@ -623,12 +614,12 @@ export function ChangeSetReviewPanel({
 
 function resultTone(status: ProductionTestResult["status"]) {
   if (status === "passed") {
-    return "bg-emerald-100 text-emerald-900";
+    return "green";
   }
   if (status === "skipped") {
-    return "bg-amber-100 text-amber-900";
+    return "gray";
   }
-  return "bg-red-100 text-red-900";
+  return "red";
 }
 
 type ChangeSetResultTone = "failed" | "success";
@@ -637,18 +628,10 @@ function changeSetResultTone(status: OperationalChangeSet["status"]): ChangeSetR
   return status === "restoration_failed" ? "failed" : "success";
 }
 
-const RESULT_TONE_CLASSES = {
-  failed: {
-    card: "border-red-300 bg-red-50",
-    icon: "text-red-800",
-    list: "border-red-200",
-  },
-  success: {
-    card: "border-emerald-300 bg-emerald-50",
-    icon: "text-emerald-800",
-    list: "border-emerald-200",
-  },
-} satisfies Record<ChangeSetResultTone, Record<"card" | "icon" | "list", string>>;
+const RESULT_ICON_CLASSES = {
+  failed: "text-portal-danger",
+  success: "text-portal-success",
+} satisfies Record<ChangeSetResultTone, string>;
 
 export function LatestChangeReceipt({
   changeSet,
@@ -661,66 +644,64 @@ export function LatestChangeReceipt({
     return null;
   }
   const tone = changeSetResultTone(changeSet.status);
-  const toneClasses = RESULT_TONE_CLASSES[tone];
   const ResultIcon = tone === "failed" ? CircleAlert : Check;
   const reversed = changeSet.status === "restored" || changeSet.status === "undone";
   return (
-    <section
-      className={cn("rounded-xl border p-4", toneClasses.card)}
-      data-result-tone={tone}
-      role="status"
-    >
-      <div className="flex items-start gap-3">
-        <ResultIcon aria-hidden="true" className={cn("mt-0.5 size-5 shrink-0", toneClasses.icon)} />
+    <section className="flex items-start gap-3" data-result-tone={tone} role="status">
+      <ResultIcon
+        aria-hidden="true"
+        className={cn("mt-0.5 size-5 shrink-0", RESULT_ICON_CLASSES[tone])}
+      />
+      <div className="min-w-0 flex-1">
         <div className="min-w-0">
-          <h3 className="font-heading font-semibold text-brand-dark text-lg">
+          <h3 className="font-heading font-semibold text-base text-brand-dark">
             {changeSetActivityLabel(changeSet.status)}
           </h3>
-          <p className="mt-1 text-brand-muted text-sm">
+          <p className="mt-0.5 text-[length:var(--portal-meta-size)] text-brand-muted">
             Most recent result · {changeSet.resolvedByName ?? changeSet.appliedByName} ·{" "}
             {formatTimestamp(changeSet.restoredAt ?? changeSet.appliedAt)}
           </p>
           {tone === "failed" ? (
-            <p className="mt-2 text-red-900 text-sm">
+            <p className="mt-2 text-portal-danger text-sm">
               Automatic restoration changed nothing. Check these controls and apply a new change if
               they still need restoring.
             </p>
           ) : null}
         </div>
-      </div>
-      <ul className={cn("mt-3 space-y-1 rounded-lg border bg-white p-3 text-sm", toneClasses.list)}>
-        {changeSet.changes.map((change) => (
-          <li key={change.key}>
-            {controlLabels.get(change.key) ?? change.key}:{" "}
-            {stateLabel(reversed ? change.after.state : change.before.state)} →{" "}
-            {stateLabel(reversed ? change.before.state : change.after.state)}
-          </li>
-        ))}
-      </ul>
-      <p className="mt-3 whitespace-pre-wrap text-brand-muted text-sm">{changeSet.reason}</p>
-      {changeSet.resolutionReason ? (
-        <p className="mt-2 whitespace-pre-wrap text-brand-muted text-sm">
-          {changeSet.resolutionReason}
-        </p>
-      ) : null}
-      <p className="mt-2 text-brand-muted text-xs">
-        {targetSummary(changeSet)}
-        {changeSet.status === "applied" && changeSet.restorationAt
-          ? ` · Restores ${formatTimestamp(changeSet.restorationAt)}`
-          : ""}
-      </p>
-      <details className="mt-1 text-xs">
-        <summary className="flex min-h-11 cursor-pointer items-center text-brand-muted">
-          Record IDs
-        </summary>
-        <p className="break-all text-brand-muted">
-          Full revision {changeSet.targetRevision} · Change set {changeSet._id} · Audit{" "}
-          {changeSet.auditEventId}
-          {changeSet.resolutionAuditEventId
-            ? ` · Resolution audit ${changeSet.resolutionAuditEventId}`
+        <ul className="mt-2 space-y-1 text-brand-dark text-sm">
+          {changeSet.changes.map((change) => (
+            <li key={change.key}>
+              {controlLabels.get(change.key) ?? change.key}:{" "}
+              {stateLabel(reversed ? change.after.state : change.before.state)} →{" "}
+              {stateLabel(reversed ? change.before.state : change.after.state)}
+            </li>
+          ))}
+        </ul>
+        <p className="mt-2 whitespace-pre-wrap text-brand-muted text-sm">{changeSet.reason}</p>
+        {changeSet.resolutionReason ? (
+          <p className="mt-2 whitespace-pre-wrap text-brand-muted text-sm">
+            {changeSet.resolutionReason}
+          </p>
+        ) : null}
+        <p className="mt-2 text-[length:var(--portal-meta-size)] text-brand-muted">
+          {targetSummary(changeSet)}
+          {changeSet.status === "applied" && changeSet.restorationAt
+            ? ` · Restores ${formatTimestamp(changeSet.restorationAt)}`
             : ""}
         </p>
-      </details>
+        <details className="mt-1 text-[length:var(--portal-meta-size)]">
+          <summary className="flex min-h-11 cursor-pointer items-center text-brand-muted">
+            Record IDs
+          </summary>
+          <p className="break-all text-brand-muted">
+            Full revision {changeSet.targetRevision} · Change set {changeSet._id} · Audit{" "}
+            {changeSet.auditEventId}
+            {changeSet.resolutionAuditEventId
+              ? ` · Resolution audit ${changeSet.resolutionAuditEventId}`
+              : ""}
+          </p>
+        </details>
+      </div>
     </section>
   );
 }
@@ -739,20 +720,22 @@ function TestRecipeChoice({
   return (
     <label
       className={cn(
-        "flex min-w-0 cursor-pointer gap-3 rounded-lg border p-3 transition-colors focus-within:border-citius-blue focus-within:ring-2 focus-within:ring-citius-blue/20 hover:border-citius-blue/45 hover:bg-white motion-reduce:transition-none",
-        checked ? "border-citius-blue/40 bg-white" : "border-brand-border bg-white/70"
+        "flex min-w-0 gap-3 rounded-lg py-2 transition-colors motion-reduce:transition-none",
+        disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:bg-brand-light"
       )}
     >
       <input
         checked={checked}
-        className="mt-1 size-4 accent-citius-blue"
+        className="mt-0.5 size-4 shrink-0 accent-citius-blue"
         disabled={disabled}
         onChange={() => onToggle(recipe.id)}
         type="checkbox"
       />
       <span>
-        <span className="font-semibold text-brand-dark text-sm">{recipe.label}</span>
-        <span className="mt-1 block text-brand-muted text-xs">{recipe.description}</span>
+        <span className="font-medium text-brand-dark text-sm">{recipe.label}</span>
+        <span className="mt-0.5 block text-[length:var(--portal-meta-size)] text-brand-muted">
+          {recipe.description}
+        </span>
       </span>
     </label>
   );
@@ -806,8 +789,12 @@ function ActiveRunRecovery({
     return null;
   }
   return (
-    <section className="rounded-xl border border-amber-300 bg-amber-50 p-4" role="status">
-      <h3 className="font-heading font-semibold text-brand-dark text-lg">
+    <section className="border-brand-border border-b pb-6" role="status">
+      <h3 className="flex items-center gap-2.5 font-heading font-semibold text-base text-brand-dark">
+        <span
+          aria-hidden="true"
+          className="size-2 shrink-0 rounded-full bg-portal-attention-mark"
+        />
         Recover an active test run
       </h3>
       <p className="mt-1 text-brand-muted text-sm">
@@ -817,7 +804,7 @@ function ActiveRunRecovery({
       <div className="mt-3 flex flex-wrap gap-2">
         {activeRuns.map((run) => (
           <button
-            className="portal-primary-btn min-h-11"
+            className="portal-primary-btn min-h-11 disabled:opacity-60"
             disabled={pending}
             key={run._id}
             onClick={() => onResume(run._id)}
@@ -877,15 +864,12 @@ function RecipeCatalog({
   return (
     <div className="mt-4 space-y-4">
       {recipes === undefined ? (
-        <p
-          className="rounded-lg border border-brand-border bg-white/70 p-4 text-brand-muted text-sm"
-          role="status"
-        >
+        <p className="text-brand-muted text-sm" role="status">
           Loading available checks…
         </p>
       ) : null}
       {recipes?.length === 0 ? (
-        <p className="rounded-lg border border-brand-border bg-white/70 p-4 text-brand-muted text-sm">
+        <p className="text-brand-muted text-sm">
           No Production Test Lab checks are available for this source revision.
         </p>
       ) : null}
@@ -895,7 +879,7 @@ function RecipeCatalog({
             Major feature checks
           </h4>
           <RecipeChoiceGrid
-            className="mt-2 grid gap-3 md:grid-cols-2 xl:grid-cols-3"
+            className="mt-2 grid gap-x-8 gap-y-1 md:grid-cols-2"
             disabled={disabled}
             onToggle={onToggle}
             recipes={majorRecipes}
@@ -904,15 +888,15 @@ function RecipeCatalog({
         </section>
       ) : null}
       {scheduledRecipes.length > 0 ? (
-        <details className="rounded-lg border border-brand-border bg-white/55 p-3">
+        <details className="border-brand-border border-y py-1">
           <summary className="flex min-h-11 cursor-pointer items-center font-semibold text-brand-dark text-sm">
             Scheduled job checks ({scheduledRecipes.length})
           </summary>
-          <p className="mb-3 text-brand-muted text-xs">
+          <p className="mb-3 text-[length:var(--portal-meta-size)] text-brand-muted">
             Open this list when you need to validate a specific background job boundary.
           </p>
           <RecipeChoiceGrid
-            className="grid gap-3 md:grid-cols-2 xl:grid-cols-3"
+            className="grid gap-x-8 gap-y-1 md:grid-cols-2"
             disabled={disabled}
             onToggle={onToggle}
             recipes={scheduledRecipes}
@@ -926,20 +910,22 @@ function RecipeCatalog({
 
 function LatestResultRow({ result }: { result: ProductionTestResult }) {
   return (
-    <div className="p-3">
+    <div className="py-3">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-semibold text-brand-dark text-sm">{result.label}</span>
-        <span
-          className={cn("rounded-full px-2.5 py-1 font-medium text-xs", resultTone(result.status))}
-        >
-          {result.status[0]?.toUpperCase()}
-          {result.status.slice(1)}
+        <Badge
+          label={`${result.status[0]?.toUpperCase()}${result.status.slice(1)}`}
+          tone={resultTone(result.status)}
+        />
+        <span className="text-[length:var(--portal-meta-size)] text-brand-muted">
+          Cleanup {result.cleanup}
         </span>
-        <span className="text-brand-muted text-xs">Cleanup {result.cleanup}</span>
-        <span className="text-brand-muted text-xs">{result.durationMs} ms</span>
+        <span className="text-[length:var(--portal-meta-size)] text-brand-muted">
+          {result.durationMs} ms
+        </span>
       </div>
       <p className="mt-1 text-brand-muted text-sm">{result.detail}</p>
-      <ol className="mt-2 space-y-1 text-brand-muted text-xs">
+      <ol className="mt-2 space-y-1 text-[length:var(--portal-meta-size)] text-brand-muted">
         {result.steps.map((step) => (
           <li key={step.id}>
             {step.label}: {step.status} — {step.detail}
@@ -947,7 +933,7 @@ function LatestResultRow({ result }: { result: ProductionTestResult }) {
         ))}
       </ol>
       {result.recordedEffects.length > 0 ? (
-        <ul className="mt-2 space-y-1 break-words text-brand-muted text-xs [overflow-wrap:anywhere]">
+        <ul className="mt-2 space-y-1 break-words text-[length:var(--portal-meta-size)] text-brand-muted [overflow-wrap:anywhere]">
           {result.recordedEffects.map((effect) => (
             <li key={effect}>{effect}</li>
           ))}
@@ -963,8 +949,8 @@ function LatestResults({ results }: { results: ProductionTestResult[] | null }) 
   }
   return (
     <section aria-live="polite">
-      <h3 className="font-heading font-semibold text-brand-dark text-lg">Latest result</h3>
-      <div className="mt-2 divide-y divide-brand-border overflow-hidden rounded-xl border border-brand-border">
+      <h3 className="font-heading font-semibold text-base text-brand-dark">Latest result</h3>
+      <div className="mt-2 divide-y divide-brand-border border-brand-border border-y">
         {results.map((result) => (
           <LatestResultRow key={result.recipeId} result={result} />
         ))}
@@ -976,19 +962,19 @@ function LatestResults({ results }: { results: ProductionTestResult[] | null }) 
 function TestHistoryRun({ run }: { run: ProductionTestRun }) {
   const results = run.results ?? [];
   return (
-    <details className="p-3">
+    <details className="py-3">
       <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-3">
         <span className="font-medium text-brand-dark text-sm">
           {results.length} checks by {run.actorName}
         </span>
-        <span className="flex items-center gap-2 text-brand-muted text-xs">
+        <span className="flex items-center gap-2 text-[length:var(--portal-meta-size)] text-brand-muted">
           {formatTimestamp(run.completedAt)} <ChevronDown aria-hidden="true" className="size-4" />
         </span>
       </summary>
-      <p className="text-brand-muted text-xs">
+      <p className="text-[length:var(--portal-meta-size)] text-brand-muted">
         {run.targetEnvironment} · {run.targetDeployment} · {run.targetRevision}
       </p>
-      <p className="mt-1 text-brand-muted text-xs">
+      <p className="mt-1 text-[length:var(--portal-meta-size)] text-brand-muted">
         Duration {Math.max(0, (run.completedAt ?? run.startedAt) - run.startedAt)} ms
         {run.note ? ` · ${run.note}` : ""}
       </p>
@@ -1017,7 +1003,7 @@ function TestHistory({
   return (
     <section>
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <h3 className="font-heading font-semibold text-brand-dark text-lg">Test history</h3>
+        <h3 className="font-heading font-semibold text-base text-brand-dark">Test history</h3>
         <PortalSearchField
           label="Search Test Lab history"
           onChange={(event) => setTestSearch(event.target.value)}
@@ -1026,11 +1012,11 @@ function TestHistory({
           wrapperClassName="min-w-64"
         />
       </div>
-      <div className="mt-2 divide-y divide-brand-border overflow-hidden rounded-xl border border-brand-border">
+      <div className="mt-2 divide-y divide-brand-border border-brand-border border-y">
         {completedHistory.length > 0 ? (
           completedHistory.map((run) => <TestHistoryRun key={run._id} run={run} />)
         ) : (
-          <p className="p-4 text-brand-muted text-sm">No Test Lab runs yet.</p>
+          <p className="py-4 text-brand-muted text-sm">No Test Lab runs yet.</p>
         )}
       </div>
       {canLoadMore ? (
@@ -1074,21 +1060,16 @@ export function ProductionTestLab({
   const recipesLoading = recipes === undefined;
   const controlsLocked = pending || activeRuns.length > 0 || recipesLoading;
   return (
-    <div aria-busy={pending || recipesLoading} className="space-y-6">
+    <div aria-busy={pending || recipesLoading} className="space-y-8">
       <ActiveRunRecovery activeRuns={activeRuns} onResume={onResume} pending={pending} />
-      <div className="rounded-xl border border-citius-blue/25 bg-citius-blue/[0.035] p-4 md:p-5">
-        <div className="flex items-start gap-3">
-          <FlaskConical aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-citius-blue" />
-          <div>
-            <h3 className="font-heading font-semibold text-brand-dark text-lg">
-              Production Test Lab
-            </h3>
-            <p className="mt-1 max-w-3xl text-brand-muted text-sm">
-              Check major feature contracts without sending email, creating leads or bookings,
-              calling providers, uploading files, or running scheduled jobs.
-            </p>
-          </div>
-        </div>
+      <div>
+        <h3 className="font-heading font-semibold text-base text-brand-dark">
+          Production Test Lab
+        </h3>
+        <p className="mt-0.5 max-w-3xl text-[length:var(--portal-meta-size)] text-brand-muted">
+          Check major feature contracts without sending email, creating leads or bookings, calling
+          providers, uploading files, or running scheduled jobs.
+        </p>
         <RecipeCatalog
           disabled={controlsLocked}
           onToggle={onToggle}
@@ -1096,9 +1077,9 @@ export function ProductionTestLab({
           selected={selected}
         />
         <label className="mt-4 block text-brand-dark text-sm">
-          <span className="font-semibold">Test note (optional)</span>
+          <span className="font-medium">Test note (optional)</span>
           <textarea
-            className="portal-input mt-2 min-h-20 w-full resize-y"
+            className="portal-input portal-field mt-1.5 min-h-20! resize-y py-2.5!"
             disabled={controlsLocked}
             onChange={(event) => onNoteChange(event.target.value)}
             placeholder="Add context for this run if someone reviewing the history will need it."
@@ -1107,7 +1088,7 @@ export function ProductionTestLab({
         </label>
         <div className="mt-4 flex justify-end">
           <button
-            className="portal-primary-btn min-h-11"
+            className="portal-primary-btn min-h-11 disabled:opacity-60"
             disabled={controlsLocked || selected.size === 0}
             onClick={onRun}
             type="button"
@@ -1167,10 +1148,7 @@ function OperationalAuditEvents({
   );
   return (
     <section>
-      <div className="flex items-center gap-2">
-        <Activity aria-hidden="true" className="size-5 text-citius-blue" />
-        <h3 className="font-heading font-semibold text-brand-dark text-lg">Activity events</h3>
-      </div>
+      <h3 className="font-heading font-semibold text-base text-brand-dark">Activity events</h3>
       <p className="mt-1 text-brand-muted text-sm">
         Each Apply, automatic restoration, failed restoration, Undo, and release setup action is
         preserved as a separate event.
@@ -1182,26 +1160,26 @@ function OperationalAuditEvents({
         value={search}
         wrapperClassName="mt-3"
       />
-      <div className="mt-2 divide-y divide-brand-border overflow-hidden rounded-xl border border-brand-border">
+      <div className="mt-2 divide-y divide-brand-border border-brand-border border-y">
         {visibleAudits.length > 0 ? (
           visibleAudits.map((event) => (
-            <article className="p-3" key={event._id}>
+            <article className="py-3" key={event._id}>
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <p className="font-semibold text-brand-dark text-sm">
                     {auditActivityLabel(event.action)}
                   </p>
-                  <p className="mt-1 text-brand-muted text-xs">
+                  <p className="mt-1 text-[length:var(--portal-meta-size)] text-brand-muted">
                     {event.actorName} · {formatTimestamp(event.createdAt)}
                   </p>
                 </div>
-                <span className="rounded-full bg-brand-light px-2.5 py-1 text-brand-muted text-xs">
+                <span className="text-[length:var(--portal-meta-size)] text-brand-muted">
                   Immutable event
                 </span>
               </div>
               <p className="mt-2 whitespace-pre-wrap text-brand-muted text-sm">{event.reason}</p>
               {event.changes.length > 0 ? (
-                <ul className="mt-2 space-y-1 text-brand-muted text-xs">
+                <ul className="mt-2 space-y-1 text-[length:var(--portal-meta-size)] text-brand-muted">
                   {event.changes.map((change) => (
                     <li key={change.key}>
                       {controlLabels.get(change.key)}: {stateLabel(change.before.state)} →{" "}
@@ -1211,13 +1189,15 @@ function OperationalAuditEvents({
                 </ul>
               ) : null}
               {event.initializedControlKeys && event.initializedControlKeys.length > 0 ? (
-                <p className="mt-2 text-brand-muted text-xs">
+                <p className="mt-2 text-[length:var(--portal-meta-size)] text-brand-muted">
                   Prepared:{" "}
                   {event.initializedControlKeys.map((key) => controlLabels.get(key)).join(", ")}.
                 </p>
               ) : null}
-              <p className="mt-2 break-all text-brand-muted text-xs">{targetSummary(event)}</p>
-              <details className="text-xs">
+              <p className="mt-2 break-all text-[length:var(--portal-meta-size)] text-brand-muted">
+                {targetSummary(event)}
+              </p>
+              <details className="text-[length:var(--portal-meta-size)]">
                 <summary className="flex min-h-11 cursor-pointer items-center text-brand-muted">
                   Record IDs
                 </summary>
@@ -1230,7 +1210,7 @@ function OperationalAuditEvents({
             </article>
           ))
         ) : (
-          <p className="p-4 text-brand-muted text-sm">No activity events match this search.</p>
+          <p className="py-4 text-brand-muted text-sm">No activity events match this search.</p>
         )}
       </div>
       {canLoadMore ? (
@@ -1277,10 +1257,7 @@ function OperationalChangeHistory({
   );
   return (
     <section>
-      <div className="flex items-center gap-2">
-        <Activity aria-hidden="true" className="size-5 text-citius-blue" />
-        <h3 className="font-heading font-semibold text-brand-dark text-lg">Change history</h3>
-      </div>
+      <h3 className="font-heading font-semibold text-base text-brand-dark">Change history</h3>
       <div className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_13rem]">
         <PortalSearchField
           label="Search change history"
@@ -1291,7 +1268,7 @@ function OperationalChangeHistory({
         <label>
           <span className="sr-only">Filter change history</span>
           <select
-            className="portal-input min-h-11 w-full"
+            className="portal-input"
             onChange={(event) => setStatus(event.target.value)}
             value={status}
           >
@@ -1303,17 +1280,17 @@ function OperationalChangeHistory({
           </select>
         </label>
       </div>
-      <div className="mt-2 divide-y divide-brand-border overflow-hidden rounded-xl border border-brand-border">
+      <div className="mt-2 divide-y divide-brand-border border-brand-border border-y">
         {visibleChangeSets.length > 0 ? (
           visibleChangeSets.map((changeSet) => (
-            <div className="p-3" key={changeSet._id}>
+            <div className="py-3" key={changeSet._id}>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <p className="font-semibold text-brand-dark text-sm">
                     {changeSetActivityLabel(changeSet.status)} · {changeSet.changeCount}{" "}
                     {changeSet.changeCount === 1 ? "change" : "changes"}
                   </p>
-                  <p className="mt-1 text-brand-muted text-xs">
+                  <p className="mt-1 text-[length:var(--portal-meta-size)] text-brand-muted">
                     {changeSet.appliedByName} · {formatTimestamp(changeSet.appliedAt)}
                   </p>
                 </div>
@@ -1335,7 +1312,7 @@ function OperationalChangeHistory({
                   {changeSet.resolvedByName}: {changeSet.resolutionReason}
                 </p>
               ) : null}
-              <details className="mt-2 text-xs">
+              <details className="mt-2 text-[length:var(--portal-meta-size)]">
                 <summary className="flex min-h-11 cursor-pointer items-center text-brand-muted">
                   Review before and after
                 </summary>
@@ -1364,7 +1341,7 @@ function OperationalChangeHistory({
             </div>
           ))
         ) : (
-          <p className="p-4 text-brand-muted text-sm">No live changes yet.</p>
+          <p className="py-4 text-brand-muted text-sm">No live changes yet.</p>
         )}
       </div>
       {canLoadMore ? (
@@ -1402,10 +1379,7 @@ function OperationalEffectHistory({
   );
   return (
     <section>
-      <div className="flex items-center gap-2">
-        <Check aria-hidden="true" className="size-5 text-citius-blue" />
-        <h3 className="font-heading font-semibold text-brand-dark text-lg">What the system did</h3>
-      </div>
+      <h3 className="font-heading font-semibold text-base text-brand-dark">What the system did</h3>
       <PortalSearchField
         label="Search what the system did"
         onChange={(event) => setSearch(event.target.value)}
@@ -1413,15 +1387,15 @@ function OperationalEffectHistory({
         value={search}
         wrapperClassName="mt-3"
       />
-      <div className="mt-2 divide-y divide-brand-border overflow-hidden rounded-xl border border-brand-border">
+      <div className="mt-2 divide-y divide-brand-border border-brand-border border-y">
         {visibleReceipts.length > 0 ? (
           visibleReceipts.map((receipt) => (
-            <div className="p-3 text-sm" key={receipt._id}>
+            <div className="py-3 text-sm" key={receipt._id}>
               <div className="flex items-center justify-between gap-3">
                 <span className="font-medium text-brand-dark">
                   {controlLabels.get(receipt.controlKey) ?? receipt.controlKey}
                 </span>
-                <span className="text-brand-muted text-xs">
+                <span className="text-[length:var(--portal-meta-size)] text-brand-muted">
                   {formatTimestamp(receipt.createdAt)}
                 </span>
               </div>
@@ -1431,7 +1405,7 @@ function OperationalEffectHistory({
             </div>
           ))
         ) : (
-          <p className="p-4 text-brand-muted text-sm">No effect receipts yet.</p>
+          <p className="py-4 text-brand-muted text-sm">No effect receipts yet.</p>
         )}
       </div>
       {canLoadMore ? (
@@ -1469,14 +1443,14 @@ export function OperationalActivity({
   receipts: OperationalReceipt[];
 }) {
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <OperationalAuditEvents
         audits={audits}
         canLoadMore={canLoadMoreAudits}
         controlLabels={controlLabels}
         onLoadMore={onLoadMoreAudits}
       />
-      <div className="grid gap-6 xl:grid-cols-2">
+      <div className="grid gap-8 xl:grid-cols-2">
         <OperationalChangeHistory
           canLoadMore={canLoadMoreChanges}
           changeSets={changeSets}
@@ -1513,21 +1487,13 @@ export function UndoReviewPanel({
   reason: string;
 }) {
   return (
-    <section
-      aria-busy={pending}
-      className="sticky bottom-4 z-20 mt-6 rounded-xl border-2 border-amber-300 bg-amber-50 p-4 shadow-xl"
-    >
-      <div className="flex gap-3">
-        <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-amber-800" />
-        <div>
-          <h3 className="font-heading font-semibold text-brand-dark text-lg">Review undo</h3>
-          <p className="mt-1 text-brand-muted text-sm">
-            This restores the controls below to their state immediately before this change. Undo is
-            one-shot and is unavailable after a newer change touches the same controls.
-          </p>
-        </div>
-      </div>
-      <ul className="mt-3 rounded-lg border border-amber-200 bg-white p-3 text-sm">
+    <section aria-busy={pending} className={REVIEW_CLASS} ref={showOnOpen}>
+      <h3 className="font-heading font-semibold text-base text-brand-dark">Review undo</h3>
+      <p className="mt-0.5 text-[length:var(--portal-meta-size)] text-brand-muted">
+        This restores the controls below to their state immediately before this change. Undo is
+        one-shot and is unavailable after a newer change touches the same controls.
+      </p>
+      <ul className="mt-3 space-y-1 border-brand-border border-y py-2.5 text-sm">
         {changeSet.changes.map((change) => (
           <li key={change.key}>
             {controlLabels.get(change.key) ?? change.key}: {stateLabel(change.after.state)} →{" "}
@@ -1535,14 +1501,14 @@ export function UndoReviewPanel({
           </li>
         ))}
       </ul>
-      <p className="mt-3 break-all text-brand-muted text-xs">
+      <p className="mt-3 break-all text-[length:var(--portal-meta-size)] text-brand-muted">
         Apply to {changeSet.targetEnvironment} · {changeSet.targetDeployment} ·{" "}
         {changeSet.targetRevision}
       </p>
       <label className="mt-4 block text-brand-dark text-sm">
-        <span className="font-semibold">Why are you undoing this change?</span>
+        <span className="font-medium">Why are you undoing this change?</span>
         <textarea
-          className="portal-input mt-2 min-h-24 w-full resize-y"
+          className="portal-input portal-field mt-1.5 min-h-24! resize-y py-2.5!"
           onChange={(event) => onReasonChange(event.target.value)}
           placeholder="Required for the activity history"
           value={reason}
@@ -1550,7 +1516,7 @@ export function UndoReviewPanel({
       </label>
       <div className="mt-4 flex justify-end gap-2">
         <button
-          className="portal-small-btn min-h-11"
+          className="portal-outline-btn min-h-11"
           disabled={pending}
           onClick={onCancel}
           type="button"
@@ -1558,7 +1524,7 @@ export function UndoReviewPanel({
           Cancel
         </button>
         <button
-          className="portal-primary-btn min-h-11"
+          className="portal-primary-btn min-h-11 disabled:opacity-60"
           disabled={pending || reason.trim().length === 0}
           onClick={onConfirm}
           type="button"

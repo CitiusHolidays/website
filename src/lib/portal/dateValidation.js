@@ -29,15 +29,3 @@ export function getDateRangeError(
   }
   return null;
 }
-
-/**
- * @param {string | null | undefined} start
- * @param {string | null | undefined} end
- * @param {{ startLabel?: string, endLabel?: string }} [labels]
- */
-export function assertDateRangeOrder(start, end, labels = {}) {
-  const message = getDateRangeError(start, end, labels);
-  if (message) {
-    throw new Error(message);
-  }
-}

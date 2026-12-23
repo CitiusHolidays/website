@@ -42,6 +42,8 @@ export const travelerFeedbackResponseValidator = v.object({
   job: postTourJobValidator,
   photos: v.array(travelerFeedbackPhotoValidator),
   respondentName: v.string(),
+  /** Present when a signed-in traveller sent it from the customer app. */
+  source: v.optional(v.literal("app")),
 });
 
 export const travelerFeedbackRequestValidator = v.object({

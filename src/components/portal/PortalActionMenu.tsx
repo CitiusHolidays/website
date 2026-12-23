@@ -14,6 +14,7 @@ import {
 } from "react";
 import { Menu as BaseMenu } from "@/components/ui/foundation/base";
 import { PORTAL_Z } from "@/lib/portal/zIndex";
+import { isRuntimeString } from "@/lib/runtimeValues";
 import { cn } from "@/lib/utils";
 
 interface PortalActionMenuProps {
@@ -26,9 +27,11 @@ interface PortalActionMenuProps {
   headerClassName?: string;
   menuClassName?: string;
   menuStyle?: CSSProperties & Partial<Record<`--${string}`, string | number>>;
+  /** The Customer Account's own movement. Staff menus leave it out and move as every portal overlay does. */
   motionEasing?: string;
   onOpenChange: (open: boolean) => void;
   open: boolean;
+  side?: "bottom" | "top";
   sideOffset?: number;
   trigger: (props: {
     "aria-controls": string;
@@ -47,6 +50,29 @@ interface PortalActionMenuItemProps {
   label?: string;
 }
 
+const MENU_ORIGIN = {
+  bottom: { left: "origin-top-left", right: "origin-top-right" },
+  top: { left: "origin-bottom-left", right: "origin-bottom-right" },
+} as const;
+
+const WINDOW = '[role="dialog"], [role="alertdialog"]';
+
+/** A window opened from the menu has the focus while the menu still fades. It is not taken away again. */
+function windowTookFocus(trigger: HTMLElement | null) {
+  const focused = document.activeElement?.closest(WINDOW);
+  return Boolean(focused && !focused.contains(trigger));
+}
+
+function easedMenuStyle(open: boolean, easing: string): CSSProperties {
+  const duration = open ? 150 : 120;
+  return {
+    opacity: open ? 1 : 0,
+    pointerEvents: open ? undefined : "none",
+    transform: open ? "translateY(0) scale(1)" : "translateY(6px) scale(0.98)",
+    transition: `opacity ${duration}ms ${easing}, transform ${duration}ms ${easing}`,
+  };
+}
+
 export function PortalActionMenuItem({ children }: PortalActionMenuItemProps) {
   return children;
 }
@@ -60,9 +86,11 @@ function BaseMenuItems({ children }: { children: ReactNode }) {
     const itemOptions =
       child.type === PortalActionMenuItem ? (child.props as PortalActionMenuItemProps) : undefined;
     const item = itemOptions ? itemOptions.children : child;
-    // SAFETY: isValidElement above guarantees props is an object whose optional type field can be inspected.
-    const nativeButton =
-      item.type === "button" || (item.props as { type?: unknown }).type === "button";
+    // An element says what it is. A component does not: with an address it draws a link, else a button.
+    // SAFETY: isValidElement above guarantees props is an object whose optional href can be inspected.
+    const nativeButton = isRuntimeString(item.type)
+      ? item.type === "button"
+      : (item.props as { href?: unknown }).href === undefined;
     return (
       <BaseMenu.Item
         closeOnClick={itemOptions?.closeOnClick}
@@ -84,10 +112,11 @@ export function PortalActionMenu({
   header,
   headerClassName = "border-brand-border border-b px-4 py-3",
   menuClassName = "",
-  motionEasing = "var(--portal-ease-out)",
+  motionEasing,
   menuStyle,
   onOpenChange,
   open,
+  side = "bottom",
   sideOffset = 8,
   trigger,
 }: PortalActionMenuProps) {
@@ -95,7 +124,7 @@ export function PortalActionMenu({
   const triggerId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const outsideFocusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const menuOriginClass = align === "right" ? "origin-top-right" : "origin-top-left";
+  const menuOriginClass = MENU_ORIGIN[side][align];
 
   return (
     <BaseMenu.Root
@@ -166,29 +195,27 @@ export function PortalActionMenu({
           collisionPadding={8}
           data-slot="portal-action-menu-positioner"
           positionMethod="fixed"
-          side="bottom"
+          side={side}
           sideOffset={sideOffset}
         >
           <BaseMenu.Popup
             aria-label={ariaLabel}
             className={cn(
-              `max-h-[var(--available-height)] ${menuOriginClass} motion-reduce:!transform-none motion-reduce:!transition-none overflow-hidden rounded-2xl border border-brand-border bg-white text-brand-dark opacity-100 shadow-xl transition-[opacity,transform] duration-150 ease-[var(--portal-ease-out)] data-[closed]:pointer-events-none`,
+              "portal-shell max-h-[var(--available-height)] overflow-hidden rounded-xl border border-brand-border bg-white text-brand-dark shadow-portal data-[closed]:pointer-events-none",
+              motionEasing
+                ? `${menuOriginClass} motion-reduce:!transform-none motion-reduce:!transition-none opacity-100 transition-[opacity,transform] duration-150 ease-[var(--portal-ease-out)]`
+                : "portal-pop motion-reduce-spatial",
               fitContent ? "w-max max-w-[calc(100vw-16px)]" : "w-[min(260px,calc(100vw-16px))]",
               menuClassName
             )}
             data-slot="portal-action-menu-popup"
-            finalFocus={triggerRef}
+            finalFocus={() => (windowTookFocus(triggerRef.current) ? false : triggerRef.current)}
             id={menuId}
-            style={(state) => {
-              const duration = state.open ? 150 : 120;
-              return {
-                ...menuStyle,
-                opacity: state.open ? 1 : 0,
-                pointerEvents: state.open ? undefined : "none",
-                transform: state.open ? "translateY(0) scale(1)" : "translateY(6px) scale(0.98)",
-                transition: `opacity ${duration}ms ${motionEasing}, transform ${duration}ms ${motionEasing}`,
-              };
-            }}
+            style={
+              motionEasing
+                ? ({ open: isOpen }) => ({ ...menuStyle, ...easedMenuStyle(isOpen, motionEasing) })
+                : menuStyle
+            }
           >
             {header ? <div className={headerClassName}>{header}</div> : null}
             <div className={`${contentClassName} overflow-y-auto`}>

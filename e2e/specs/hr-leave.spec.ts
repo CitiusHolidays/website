@@ -33,7 +33,7 @@ test.describe("@smokE HR leave submit", () => {
 
     const row = page.locator("tr").filter({ hasText: reason });
     await expect(row).toBeVisible({ timeout: 15_000 });
-    await expect(row.getByRole("status", { name: /leave approval required/i })).toBeVisible();
+    await expect(row.getByRole("img", { name: /leave approval required/i })).toBeVisible();
     await context.close();
   });
 });

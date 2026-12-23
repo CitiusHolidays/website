@@ -3,8 +3,12 @@
 import { api } from "@convex/_generated/api";
 import { useMutation } from "convex/react";
 import { ChevronRight, Plus } from "lucide-react";
-import { type ChangeEvent, type FormEvent, useId, useRef, useState } from "react";
+import { type ComponentProps, type FormEvent, type ReactNode, useId, useState } from "react";
+import { useFieldMessage } from "@/components/portal/formChecksContext";
+import { FieldMessage, PortalForm } from "@/components/portal/PortalForm";
 import { usePortalToast } from "@/components/portal/PortalToast";
+import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
+import { SteadyLabel } from "@/components/portal/SteadyLabel";
 import { ControlledDialogClose, ControlledDialogTitle } from "@/components/ui/application-dialog";
 import {
   describeOfficeCheck,
@@ -21,8 +25,8 @@ import {
   DialogFooter,
   FIELD_HINT,
   FIELD_LABEL,
-  FieldError,
   OfficeDialog,
+  ServerError,
   ToneBadge,
 } from "./OfficeCheckInParts";
 import { OfficeSettingsDialog } from "./OfficeSettingsDialog";
@@ -32,7 +36,7 @@ import type { OfficeCheckInOverview, OverviewOffice } from "./officeCheckInTypes
 const OFFICE_CODE_PATTERN = /^[A-Z0-9-]{2,12}$/;
 const INPUT = "portal-input text-base sm:text-sm";
 
-function OfficeCard({
+function OfficeRow({
   office,
   onEdit,
   onStaff,
@@ -46,35 +50,33 @@ function OfficeCard({
   const staff = () => onStaff(office.id);
   const mode = office.rule ? ENFORCEMENT_LABELS[office.rule.enforcementMode] : null;
   return (
-    <li className="grid content-between gap-4 rounded-xl border border-brand-border/80 bg-white p-4">
-      <div className="grid gap-1">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <h3 className="min-w-0 break-words font-semibold text-brand-dark text-sm" id={nameId}>
-            {office.name}
-          </h3>
-          <div className="flex flex-wrap gap-1.5">
-            {office.active ? null : <ToneBadge label="Inactive" tone="gray" />}
-            {mode ? (
-              <ToneBadge
-                label={mode}
-                tone={office.rule?.enforcementMode === "enforce" ? "blue" : "gray"}
-              />
-            ) : (
-              <ToneBadge label="Not set up" tone="amber" />
-            )}
-          </div>
-        </div>
-        <p className="text-brand-muted text-xs">
+    <li className="grid gap-x-6 gap-y-2 py-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_9rem_8.5rem] md:items-center">
+      <div className="min-w-0">
+        <h3 className="break-words font-medium text-brand-dark text-sm" id={nameId}>
+          {office.name}
+        </h3>
+        <p className="text-[length:var(--portal-meta-size)] text-brand-muted">
           {[office.code, office.city].filter(Boolean).join(" · ")}
         </p>
-        <p className="mt-1 text-brand-dark text-sm">
-          {describeOfficeCheck(office.rule?.requirement ?? "not_configured")}
-        </p>
       </div>
-      <div className="flex flex-wrap gap-2">
+      <p className="text-brand-dark text-sm">
+        {describeOfficeCheck(office.rule?.requirement ?? "not_configured")}
+      </p>
+      <div className="flex flex-wrap gap-1.5">
+        {office.active ? null : <ToneBadge label="Inactive" tone="gray" />}
+        {mode ? (
+          <ToneBadge
+            label={mode}
+            tone={office.rule?.enforcementMode === "enforce" ? "blue" : "gray"}
+          />
+        ) : (
+          <ToneBadge label="Not set up" tone="amber" />
+        )}
+      </div>
+      <div className="flex flex-wrap gap-1 max-md:-ms-2.5 md:-me-2.5 md:justify-end">
         <button
           aria-describedby={nameId}
-          className="portal-small-btn tabular-nums"
+          className="portal-quiet-btn mr-0! tabular-nums"
           onClick={staff}
           type="button"
         >
@@ -82,7 +84,7 @@ function OfficeCard({
         </button>
         <button
           aria-label={`Edit ${office.name}`}
-          className="portal-small-btn"
+          className="portal-quiet-btn mr-0!"
           onClick={edit}
           type="button"
         >
@@ -90,6 +92,47 @@ function OfficeCard({
         </button>
       </div>
     </li>
+  );
+}
+
+function OfficeField({
+  fieldKey,
+  hint,
+  label,
+  mono = false,
+  onChange,
+  ...input
+}: {
+  fieldKey: "city" | "code" | "name";
+  hint?: string;
+  label: ReactNode;
+  mono?: boolean;
+  onChange: (value: string) => void;
+} & Omit<ComponentProps<"input">, "onChange">) {
+  const id = useId();
+  const message = useFieldMessage(id);
+  const describedBy = [hint && `${id}-hint`, message && `${id}-message`].filter(Boolean).join(" ");
+  return (
+    <div className="grid content-start gap-1.5">
+      <label className={FIELD_LABEL} htmlFor={id}>
+        {label}
+      </label>
+      <input
+        {...input}
+        aria-describedby={describedBy || undefined}
+        aria-invalid={message ? true : undefined}
+        className={`${INPUT} aria-[invalid=true]:border-portal-danger ${mono ? "font-mono uppercase" : ""}`}
+        data-field-key={fieldKey}
+        id={id}
+        onChange={(event) => onChange(event.currentTarget.value)}
+      />
+      {hint ? (
+        <p className={FIELD_HINT} id={`${id}-hint`}>
+          {hint}
+        </p>
+      ) : null}
+      <FieldMessage fieldId={id} id={`${id}-message`} />
+    </div>
   );
 }
 
@@ -105,23 +148,17 @@ function AddOfficeForm({
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   const [city, setCity] = useState("");
-  const [problem, setProblem] = useState<string | null>(null);
+  useReportUnsavedChanges(Boolean(name || code || city));
+  const [serverError, setServerError] = useState("");
   const [saving, setSaving] = useState(false);
-  const id = useId();
-  const nameRef = useRef<HTMLInputElement | null>(null);
+  const normalizedCode = code.trim().toUpperCase();
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (saving) {
       return;
     }
-    const normalizedCode = code.trim().toUpperCase();
-    if (name.trim().length < 2 || !OFFICE_CODE_PATTERN.test(normalizedCode)) {
-      setProblem("Enter a name and a short code of 2–12 letters, digits or dashes.");
-      nameRef.current?.focus();
-      return;
-    }
-    setProblem(null);
+    setServerError("");
     setSaving(true);
     onBusyChange(true);
     try {
@@ -133,64 +170,59 @@ function AddOfficeForm({
       toast.success(`${name.trim()} added. Now choose what it checks.`);
       onCreated(officeId);
     } catch (error) {
-      setProblem(formatConvexError(error, "Couldn't add the office. Try again."));
+      setServerError(formatConvexError(error, "Couldn't add the office. Try again."));
     }
     setSaving(false);
     onBusyChange(false);
   };
-  const onText = (setter: (value: string) => void) => (event: ChangeEvent<HTMLInputElement>) =>
-    setter(event.currentTarget.value);
-
   return (
-    <form className="flex min-h-0 flex-1 flex-col" noValidate onSubmit={submit}>
+    <PortalForm
+      className="flex min-h-0 flex-1 flex-col"
+      onSubmit={submit}
+      problems={() => ({
+        code: OFFICE_CODE_PATTERN.test(normalizedCode)
+          ? null
+          : "Enter a short code of 2–12 letters, digits or dashes.",
+        name: name.trim().length < 2 ? "Enter a name of 2 letters or more." : null,
+      })}
+    >
       <DialogBody>
-        <ControlledDialogTitle className="font-heading font-semibold text-citius-blue text-lg">
+        <ControlledDialogTitle className="text-pretty font-heading font-semibold text-[length:var(--portal-page-title-size)] text-brand-dark leading-tight">
           Add an office
         </ControlledDialogTitle>
         <div className="mt-5 grid gap-4">
-          <div className="grid gap-1.5">
-            <label className={FIELD_LABEL} htmlFor={`${id}-name`}>
-              Name
-            </label>
-            <input
-              aria-describedby={problem ? `${id}-problem` : undefined}
-              aria-invalid={problem ? true : undefined}
-              className={INPUT}
-              id={`${id}-name`}
-              onChange={onText(setName)}
-              placeholder="Thane office"
-              ref={nameRef}
-              value={name}
+          <OfficeField
+            fieldKey="name"
+            label="Name"
+            onChange={setName}
+            placeholder="Thane office"
+            value={name}
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <OfficeField
+              autoCapitalize="characters"
+              fieldKey="code"
+              hint="Shown in the history."
+              label="Short code"
+              maxLength={12}
+              mono
+              onChange={setCode}
+              placeholder="THN"
+              spellCheck={false}
+              value={code}
+            />
+            <OfficeField
+              fieldKey="city"
+              label={
+                <>
+                  City <span className="font-normal text-brand-muted">(optional)</span>
+                </>
+              }
+              onChange={setCity}
+              value={city}
             />
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="grid content-start gap-1.5">
-              <label className={FIELD_LABEL} htmlFor={`${id}-code`}>
-                Short code
-              </label>
-              <input
-                aria-describedby={`${id}-code-hint`}
-                autoCapitalize="characters"
-                className={`${INPUT} font-mono uppercase`}
-                id={`${id}-code`}
-                maxLength={12}
-                onChange={onText(setCode)}
-                placeholder="THN"
-                spellCheck={false}
-                value={code}
-              />
-              <p className={FIELD_HINT} id={`${id}-code-hint`}>
-                Shown in the history.
-              </p>
-            </div>
-            <div className="grid content-start gap-1.5">
-              <label className={FIELD_LABEL} htmlFor={`${id}-city`}>
-                City <span className="font-normal text-brand-muted">(optional)</span>
-              </label>
-              <input className={INPUT} id={`${id}-city`} onChange={onText(setCity)} value={city} />
-            </div>
-          </div>
-          <FieldError id={`${id}-problem`} message={problem} />
+          <ServerError message={serverError} />
         </div>
       </DialogBody>
       <DialogFooter>
@@ -203,10 +235,10 @@ function AddOfficeForm({
           disabled={saving}
           type="submit"
         >
-          {saving ? "Adding…" : "Add office"}
+          <SteadyLabel label="Add office" saving={saving} savingLabel="Adding…" />
         </button>
       </DialogFooter>
-    </form>
+    </PortalForm>
   );
 }
 
@@ -238,7 +270,7 @@ function RecentChanges({
     return <p className="text-brand-muted text-sm">No changes recorded yet.</p>;
   }
   return (
-    <ul className="divide-y divide-brand-border/60">
+    <ul className="divide-y divide-brand-border">
       {overview.recentAudit.map((event) => (
         <li className="grid gap-0.5 py-2.5 text-sm" key={event.id}>
           <span className="text-brand-dark">
@@ -248,7 +280,9 @@ function RecentChanges({
             · {event.actorName}: {event.summary}
           </span>
           {event.reason ? (
-            <span className="text-brand-muted text-xs">Reason: {event.reason}</span>
+            <span className="text-[length:var(--portal-meta-size)] text-brand-muted">
+              Reason: {event.reason}
+            </span>
           ) : null}
         </li>
       ))}
@@ -272,17 +306,19 @@ function UnmatchedNetworks({ overview }: { overview: OfficeCheckInOverview }) {
     return <p className="text-brand-muted text-sm">None yet. They appear after people check in.</p>;
   }
   return (
-    <ul className="divide-y divide-brand-border/60">
+    <ul className="divide-y divide-brand-border">
       {overview.unmatchedNetworks.map((entry) => (
         <li className="grid gap-0.5 py-2.5 text-sm" key={`${entry.officeId}|${entry.prefix}`}>
           <span className="flex flex-wrap items-baseline justify-between gap-x-3">
-            <span className="break-all font-mono text-brand-dark text-xs">{entry.prefix}</span>
-            <span className="text-brand-muted text-xs tabular-nums">
+            <span className="break-all font-mono text-[length:var(--portal-meta-size)] text-brand-dark">
+              {entry.prefix}
+            </span>
+            <span className="text-[length:var(--portal-meta-size)] text-brand-muted tabular-nums">
               Seen {entry.count} {entry.count === 1 ? "time" : "times"}, last{" "}
               {formatWorkDate(entry.lastWorkDate)}
             </span>
           </span>
-          <span className="text-brand-muted text-xs">
+          <span className="text-[length:var(--portal-meta-size)] text-brand-muted">
             {officeNames.get(entry.officeId) ?? "Unknown office"} · {shortReasons(entry.reasons)}
           </span>
         </li>
@@ -299,8 +335,8 @@ function HistorySection({
   timeZone: string;
 }) {
   return (
-    <details className="group rounded-2xl border border-brand-border/70 bg-white/95 px-4 py-2 md:px-5">
-      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 font-heading font-semibold text-brand-dark text-sm [&::-webkit-details-marker]:hidden">
+    <details className="group border-brand-border border-t pt-2">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 font-heading font-semibold text-base text-brand-dark [&::-webkit-details-marker]:hidden">
         <ChevronRight
           aria-hidden="true"
           className="size-4 text-brand-muted transition-transform group-open:rotate-90"
@@ -334,7 +370,7 @@ function HistorySection({
   );
 }
 
-/** Office setup: each office as a card, with its settings and staff behind one dialog each. */
+/** Office setup: each office as a row, with its settings and staff behind one dialog each. */
 export function OfficeSetupPanel({
   overview,
   timeZone,
@@ -364,7 +400,7 @@ export function OfficeSetupPanel({
   const closeEdit = () => setEditingId(null);
   const closeStaff = () => setStaffId(null);
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
+    <div className="space-y-6">
       <Panel
         action={
           <button className="portal-small-btn shrink-0" onClick={openAdd} type="button">
@@ -376,13 +412,13 @@ export function OfficeSetupPanel({
         title="Offices"
       >
         {overview.offices.length === 0 ? (
-          <p className="rounded-xl border border-brand-border border-dashed px-3 py-3 text-brand-muted text-sm">
+          <p className="text-brand-muted text-sm">
             No offices yet. Add the first office, then choose what it checks.
           </p>
         ) : (
-          <ul className="grid grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-2 xl:grid-cols-3">
+          <ul className="divide-y divide-brand-border border-brand-border border-y">
             {overview.offices.map((office) => (
-              <OfficeCard
+              <OfficeRow
                 key={office.id}
                 office={office}
                 onEdit={setEditingId}

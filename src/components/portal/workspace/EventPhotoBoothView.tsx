@@ -33,10 +33,23 @@ export function EventPhotoBoothView({
   const loadMoreStaff = () => staff.loadMore(STAFF_PAGE_SIZE);
 
   if (!(allowed && canFetch)) {
-    return <p role="status">Event management access is unavailable.</p>;
+    return (
+      <p className="text-brand-muted text-sm" role="status">
+        Event management access is unavailable.
+      </p>
+    );
   }
   if (!state) {
-    return <p role="status">Loading event controls…</p>;
+    return (
+      <>
+        <h2 className="portal-page-title font-heading font-semibold text-brand-dark">
+          Event Photo Booth
+        </h2>
+        <p className="mt-3 text-brand-muted text-sm" role="status">
+          Loading event controls…
+        </p>
+      </>
+    );
   }
   return (
     <EventPhotoBoothEditor

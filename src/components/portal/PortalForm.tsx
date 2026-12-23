@@ -1,0 +1,73 @@
+"use client";
+
+import { type ComponentProps, type ReactNode, useRef } from "react";
+import type { NamedProblems } from "@/lib/portal/fieldProblems";
+import { FormChecksContext, useFieldMessage } from "./formChecksContext";
+import { type FormChecks, useFormChecks } from "./useFormChecks";
+
+/** Gives the fields inside it their messages, and reads out how many need attention. */
+export function FormChecksProvider({
+  checks,
+  children,
+}: {
+  checks: FormChecks;
+  children: ReactNode;
+}) {
+  const { attempt, byId, found, loose } = checks;
+  const open = loose.length > 0 || Object.keys(byId).length > 0;
+  return (
+    <FormChecksContext value={byId}>
+      {/* First, so that it never adds a gap after the last field. */}
+      {open ? (
+        <p
+          className={loose.length > 0 ? "portal-form-alert" : "sr-only"}
+          key={attempt}
+          role="alert"
+        >
+          {loose.length > 0
+            ? loose.join(" ")
+            : `${found} ${found === 1 ? "field needs" : "fields need"} attention.`}
+        </p>
+      ) : null}
+      {children}
+    </FormChecksContext>
+  );
+}
+
+/** The message line for a control that is not one of the shared fields. */
+export function FieldMessage({ fieldId, id }: { fieldId: string; id: string }) {
+  const message = useFieldMessage(fieldId);
+  return message ? (
+    <p className="mt-1.5 text-[length:var(--portal-meta-size)] text-portal-danger" id={id}>
+      {message}
+    </p>
+  ) : null;
+}
+
+interface PortalFormProps extends ComponentProps<"form"> {
+  /** Rules the fields cannot state themselves, by field name (`data-field-key`). */
+  problems?: () => NamedProblems;
+}
+
+/**
+ * The form of the Staff Workspace. Saving checks every field, writes what each needs under it and
+ * moves to the first; `onSubmit` runs only when nothing needs attention. The browser's own message
+ * bubbles never show. Use this in place of `<form>`.
+ */
+export function PortalForm({ children, onSubmit, problems, ...props }: PortalFormProps) {
+  const rootRef = useRef<HTMLFormElement>(null);
+  const { check, checks } = useFormChecks({ problems, rootRef, values: children });
+  const submit: PortalFormProps["onSubmit"] = (event) => {
+    rootRef.current = event.currentTarget;
+    if (check()) {
+      onSubmit?.(event);
+    } else {
+      event.preventDefault();
+    }
+  };
+  return (
+    <form {...props} noValidate onSubmit={submit}>
+      <FormChecksProvider checks={checks}>{children}</FormChecksProvider>
+    </form>
+  );
+}

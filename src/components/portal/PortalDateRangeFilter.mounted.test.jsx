@@ -84,7 +84,7 @@ describe("Mounted PortalDateRangeFilter", () => {
     container.remove();
   });
 
-  test("Stacks controls at narrow widths while retaining bounded desktop input widths", async () => {
+  test("Gives both fields the whole row on a phone and a bounded width from sm up", async () => {
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
@@ -99,9 +99,11 @@ describe("Mounted PortalDateRangeFilter", () => {
     expect(container.querySelector(".overflow-x-auto")).toBeNull();
 
     for (const textInput of container.querySelectorAll('input[type="text"]')) {
-      expect(textInput.className).toContain("!w-[min(9.5rem,calc(100vw-6rem))]");
-      expect(textInput.className).toContain("!min-w-0");
-      expect(textInput.className).toContain("!max-w-[9.5rem]");
+      expect(textInput.className).toContain("sm:!w-[9.5rem]");
+      // The shared field already has 8px corners; nothing here may round it differently.
+      expect(textInput.className).toContain("rounded-lg");
+      expect(textInput.className).not.toContain("rounded-xl");
+      expect(textInput.closest("label").className).toContain("grid-cols-[2.5rem_minmax(0,1fr)]");
     }
 
     const clearButton = [...container.querySelectorAll("button")].find((button) =>

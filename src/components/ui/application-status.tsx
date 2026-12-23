@@ -22,10 +22,10 @@ const badgeVariants = cva("inline-flex items-center", {
       staff: "rounded-full border border-brand-border bg-white px-2.5 py-1 text-xs",
     },
     tone: {
-      danger: "text-red-700",
+      danger: "text-portal-danger",
       neutral: "text-brand-muted",
-      success: "text-emerald-700",
-      warning: "text-amber-700",
+      success: "text-portal-success",
+      warning: "text-portal-attention",
     },
   },
 });
@@ -50,7 +50,7 @@ function getStatusDotClass(surface: BadgeProps["surface"], tone: BadgeProps["ton
   if (surface === "account") {
     return tone === "success" ? "bg-[var(--account-success)]" : "bg-[var(--account-gold)]";
   }
-  return tone === "success" ? "bg-emerald-600" : "bg-current";
+  return tone === "success" ? "bg-portal-success" : "bg-current";
 }
 
 export function Status({ children, className, surface, tone, ...props }: BadgeProps) {

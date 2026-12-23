@@ -52,13 +52,24 @@ export interface PortalPerformanceSubscription {
 }
 
 interface PortalPerformanceGlobal {
+  __CITIUS_PORTAL_MEASURE__?: boolean;
   __CITIUS_PORTAL_PERFORMANCE__?: PortalNavigationSnapshot | null;
   __CITIUS_PORTAL_PRELOADS__?: Partial<Record<PortalPerformanceTarget, Promise<unknown>>>;
 }
 
 const SAFE_SUBSCRIPTION_NAME = /^[A-Za-z0-9._-]+$/;
+const firstContentListeners = new Set<(target: PortalPerformanceTarget) => void>();
 let activeNavigation: PortalNavigationSnapshot | null = null;
 let lastNavigation: PortalNavigationSnapshot | null = null;
+
+/**
+ * Counting subscriptions and payload bytes serialises live query data, so staff sessions never do it.
+ * The performance harness sets this flag before any page script runs.
+ */
+export function isPortalMeasurementEnabled() {
+  // SAFETY: only the performance harness writes this namespaced flag.
+  return (globalThis as PortalPerformanceGlobal).__CITIUS_PORTAL_MEASURE__ === true;
+}
 
 function now() {
   return performance === undefined ? Date.now() : performance.now();
@@ -201,10 +212,21 @@ export function trackPortalNavigationPreload(
   };
 }
 
+/** Told each time a measured page shows its list, whether or not anything is being measured. */
+export function subscribePortalFirstContent(listener: (target: PortalPerformanceTarget) => void) {
+  firstContentListeners.add(listener);
+  return () => {
+    firstContentListeners.delete(listener);
+  };
+}
+
 export function markPortalNavigationFirstContent(
   target: PortalPerformanceTarget,
   firstContent: PortalFirstContent
 ) {
+  for (const listener of firstContentListeners) {
+    listener(target);
+  }
   if (
     !activeNavigation ||
     activeNavigation.target !== target ||

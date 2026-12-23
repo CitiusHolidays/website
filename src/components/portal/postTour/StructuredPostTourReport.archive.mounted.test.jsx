@@ -121,6 +121,13 @@ test("loading, missing and not-yet-prepared workspaces explain themselves", asyn
   expect(host.textContent).toContain("No submitted report yet.");
 });
 
+test("a submitted report opens to read, even for someone who could prepare it", async () => {
+  const host = await mount(workspace({ report: report("report-1", { status: "submitted" }) }));
+  expect(host.querySelector("form")).toBeNull();
+  expect(host.querySelector('article[aria-label="Internal post-tour report"]')).not.toBeNull();
+  expect(host.textContent).toContain("All CRM staff can read this snapshot.");
+});
+
 test("archive and restore confirm first, then send the expected revision", async () => {
   const host = await mount(
     workspace({

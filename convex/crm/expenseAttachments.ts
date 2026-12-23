@@ -7,6 +7,7 @@ import {
   invalidateDocumentPreviewSource,
   scheduleDocumentPreviewPreparation,
 } from "./documentPreviewLifecycle";
+import { isUnsentExpenseDraft } from "./expenseLifecycle";
 import {
   invalidatePendingExpenseApprovals,
   proofChangeResetPatch,
@@ -114,12 +115,14 @@ export const saveExpenseProof = internalMutation({
     });
     await scheduleDocumentPreviewPreparation(ctx, "expenseAttachment", String(attachmentId));
     const now = Date.now();
-    const proofChanged = (expense.proofDigest ?? "") !== args.contentDigest;
-    if (proofChanged) {
+    const resetsReview =
+      (expense.proofDigest ?? "") !== args.contentDigest &&
+      !(await isUnsentExpenseDraft(ctx, expense));
+    if (resetsReview) {
       await invalidatePendingExpenseApprovals(ctx, args.expenseId, now);
     }
     await ctx.db.patch("expenseEntries", args.expenseId, {
-      ...propertiesWhen(proofChanged, () =>
+      ...propertiesWhen(resetsReview, () =>
         proofChangeResetPatch(expense, args.contentDigest, now)
       ),
       proofAttachmentId: attachmentId,
@@ -154,12 +157,14 @@ export const deleteExpenseProof = internalMutation({
       const { expense } = await requireMutableExpenseProof(ctx, expenseId);
       if (expense?.proofAttachmentId === args.attachmentId) {
         const now = Date.now();
-        const proofChanged = Boolean(expense.proofDigest || row.storageId);
-        if (proofChanged) {
+        const resetsReview =
+          Boolean(expense.proofDigest || row.storageId) &&
+          !(await isUnsentExpenseDraft(ctx, expense));
+        if (resetsReview) {
           await invalidatePendingExpenseApprovals(ctx, expenseId, now);
         }
         await ctx.db.patch("expenseEntries", expenseId, {
-          ...propertiesWhen(proofChanged, () => proofChangeResetPatch(expense, "", now)),
+          ...propertiesWhen(resetsReview, () => proofChangeResetPatch(expense, "", now)),
           proofAttachmentId: undefined,
           proofDigest: "",
           updatedAt: now,

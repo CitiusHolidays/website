@@ -2,9 +2,16 @@ import type { Infer } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import type { notificationWorkKeyValidator } from "../lib/notificationEmailValidators";
-import { canSeeJobCardRecord, canSeeQueryRecord } from "./lib/recordScope";
+import { canSeeQueryRecord } from "./lib/recordScope";
 import { type PortalAccess, portalAccessForStaff } from "./lib/staffAccess";
 import { classifyPassportExpiryUrgency } from "./passportExpiry";
+import {
+  resolveTravellerGroupScope,
+  type TravellerGroupScope,
+  travellerInGroupScope,
+} from "./tourManagerGroupScope";
+
+const WHOLE_JOB_CARD: TravellerGroupScope = { kind: "jobCard" };
 
 export type NotificationWorkKey = Infer<typeof notificationWorkKeyValidator>;
 
@@ -200,13 +207,14 @@ async function workStillPending(ctx: QueryCtx, key: NotificationWorkKey, work: W
         work.invoice.dueDate < new Date().toISOString().slice(0, 10)
     );
   }
-  return await departureWorkPending(ctx, key, work.job);
+  return await departureWorkPending(ctx, key, work.job, WHOLE_JOB_CARD);
 }
 
 async function departureWorkPending(
   ctx: QueryCtx,
   key: NotificationWorkKey,
-  job?: Doc<"jobCards"> | null
+  job: Doc<"jobCards"> | null | undefined,
+  scope: TravellerGroupScope
 ) {
   const today = new Date().toISOString().slice(0, 10);
   if (!(job?.travelStartDate && job.travelStartDate >= today)) {
@@ -222,6 +230,9 @@ async function departureWorkPending(
   for await (const traveller of ctx.db
     .query("travellers")
     .withIndex("by_jobCardId", (q) => q.eq("jobCardId", job._id))) {
+    if (!travellerInGroupScope(scope, traveller)) {
+      continue;
+    }
     if (
       key === "departure_14d_visa_not_ready" &&
       !["Approved", "Not Required"].includes(traveller.visaStatus)
@@ -247,6 +258,48 @@ async function departureWorkPending(
   return false;
 }
 
+/**
+ * Whether the work is of somebody's own group. A ticket is by its traveller, and one without a
+ * traveller needs the whole Job Card. A departure is when a traveller of the group holds it up.
+ */
+async function isWorkInGroup(
+  ctx: QueryCtx,
+  key: NotificationWorkKey,
+  work: WorkContext,
+  scope: TravellerGroupScope
+) {
+  switch (key) {
+    case "ticket_attention":
+    case "ticket_attention_status": {
+      const travellerId = work.ticket?.travellerId;
+      const traveller = travellerId ? await ctx.db.get("travellers", travellerId) : null;
+      return travellerInGroupScope(scope, traveller ?? {});
+    }
+    case "departure_14d_ticket_not_ready":
+    case "departure_14d_visa_not_ready":
+    case "passport_expiry_blocks_departure":
+      return await departureWorkPending(ctx, key, work.job, scope);
+    default:
+      return true;
+  }
+}
+
+async function canSeeWork(
+  ctx: QueryCtx,
+  key: NotificationWorkKey,
+  work: WorkContext,
+  access: PortalAccess
+) {
+  if (!work.job) {
+    return Boolean(work.query && canSeeQueryRecord(access, work.query));
+  }
+  // Somebody whose group cannot be told is not told about the work. The others still are.
+  const scope = await resolveTravellerGroupScope(ctx, access, work.job, work.query).catch(
+    () => null
+  );
+  return scope?.kind === "jobCard" || (scope && (await isWorkInGroup(ctx, key, work, scope)));
+}
+
 // The same exact staff audience is used at publication and before recovered sends.
 // Additional email roles never grant responsibility for this work.
 export async function notificationWorkAudience(
@@ -264,24 +317,20 @@ export async function notificationWorkAudience(
   }
   const { financeHead, heads, owners } = intendedWorkRecipients(key, work);
   const staff = await ctx.db.query("staffUsers").collect();
-  return staff.filter((member) => {
-    if (!member.active || member.roles.length === 0) {
-      return false;
-    }
-    const intended =
-      owners.has(member._id) ||
-      Boolean(member.authUserId && owners.has(member.authUserId)) ||
-      member.roles.some((role) => heads.has(role)) ||
-      (financeHead && member.function?.trim().toLowerCase() === "finance head");
-    if (!intended) {
-      return false;
-    }
-    if (key === "post_tour_submission") {
-      return true;
-    }
-    const access: PortalAccess = portalAccessForStaff(member);
-    return work.job
-      ? canSeeJobCardRecord(access, work.job, work.query)
-      : Boolean(work.query && canSeeQueryRecord(access, work.query));
-  });
+  const intended = staff.filter(
+    (member) =>
+      member.active &&
+      member.roles.length > 0 &&
+      (owners.has(member._id) ||
+        Boolean(member.authUserId && owners.has(member.authUserId)) ||
+        member.roles.some((role) => heads.has(role)) ||
+        (financeHead && member.function?.trim().toLowerCase() === "finance head"))
+  );
+  if (key === "post_tour_submission") {
+    return intended;
+  }
+  const seen = await Promise.all(
+    intended.map((member) => canSeeWork(ctx, key, work, portalAccessForStaff(member)))
+  );
+  return intended.filter((_, index) => seen[index]);
 }

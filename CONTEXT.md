@@ -8,6 +8,10 @@ This glossary names business concepts in the Citius CRM portal so implementation
 The internal Citius application experience used by staff to carry out CRM and travel-operations work. Its current layout and presentation are the canonical baseline and it is never exposed to customers. Shared-component adoption may standardize implementation internals but must preserve its visible composition and workflow behavior.
 _Avoid_: Customer-facing account, marketing site, forcing customer presentation patterns onto staff workflows, treating foundation adoption as permission to redesign the workspace
 
+**Due soon**:
+The few departures, open queries and unpaid invoices a staff member may see whose date comes next, listed in the Staff Workspace navigation. Only an invoice can be overdue.
+_Avoid_: A task list, a reminder, notifications, the full list of departures or invoices
+
 **Customer Travel Account**:
 The authenticated customer-facing experience for viewing journeys and managing personal or account information. Its current layout and presentation are the canonical baseline. It may share implementation foundations with the Staff Workspace, but it remains visually distinct and grants no staff CRM access.
 _Avoid_: Staff Workspace, public marketing site, treating shared interface foundations as shared permissions or identical presentation, redesigning the account merely to adopt shared primitives
@@ -180,13 +184,25 @@ _Avoid_: Tax-inclusive profit, using Profit per Person as Approx. Margin
 The operational record opened by Accounts after Sales confirms an order. Its number identifies the Sales-owned booking across Sales, Contracting, Ticketing, and Operations dashboards.
 _Avoid_: Creating a Job Card before order confirmation, using the Accounts creator as the commercial owner
 
+**Traveller app**:
+The tab of a Job Card with everything its travellers see of the trip in the Citius customer app. **Travellers see this trip** is its switch: off, the trip shows in nobody's app, the tour managers' included.
+_Avoid_: Customer Travel Account, tour manager app, a separate application for staff
+
+**Day Plan**:
+The trip's days and stops as Operations write them for travellers and tour managers, for the whole trip or one Travel Batch. Only a published version is read outside the office, and it never changes.
+_Avoid_: Proposal itinerary, Reference Itinerary, editing a published version
+
+**Destination Page**:
+What travellers read about a place, written once by Operations and reused by every trip there. A Job Card shows one only when Operations choose it, with a note for that trip alone if they want.
+_Avoid_: Public website page, a page per Job Card, picking one automatically
+
 **Office Check-in**:
 A staff member's clock-in and clock-out for one work date at their assigned office, with the verification evidence recorded at each step. It shows who is in the office and whether the Branch Verification Rule was met; it is not payroll, timesheets, or continuous location tracking.
 _Avoid_: Attendance system, proof of presence, tracking, treating a failed or uncertain signal as proof of absence
 
 **Away Reason**:
-What a staff member says they are doing when their own clock-in check did not pass: On tour, On market visit, or Out of office. It is their statement, shown to their overseers beside the evidence; it never admits a held check-in. On tour and On market visit carry an Away Location: the exact point read from their device when they answered, which overseers can open in Google Maps to check.
-_Avoid_: Treating the answer or its location as proof, saving On tour or On market visit without a fresh location, writing the point into the audit trail, asking when the office has no rule, answering for someone else
+What a staff member says they are doing when their own clock-in check did not pass: On tour, Sales call, or Work from home. It is their statement, shown to their overseers beside the evidence; it never admits a held check-in. On tour and Sales call carry an Away Location: the exact point read from their device when they answered, which overseers can open in Google Maps to check.
+_Avoid_: Treating the answer or its location as proof, saving On tour or Sales call without a fresh location, writing the point into the audit trail, asking when the office has no rule, answering for someone else
 
 **Branch Verification Rule**:
 The Admin-configured rule for one office naming which signals a check-in must satisfy (office network, location, both, or either) and whether the office is in Report only or Enforce mode. The server evaluates every named signal; the staff member does not choose a method.

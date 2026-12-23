@@ -1,6 +1,22 @@
 # Citius Connect role dashboard
 
-The portal home is an action-first morning workspace. `DashboardView` keeps urgent and owned work ahead of supporting KPIs and reporting, while `dashboardPersona.js` decides which sections each permission set can see.
+The portal home (`/portal`) is one set of parts in a different order for each kind of staff member. `dashboardPersona.js` picks the persona from permissions and owns the order (`HOME_ROWS`); a block the person may not read is left out, along with its subscription.
+
+| Persona | Order |
+| --- | --- |
+| Sales | own queries that need them, totals, pipeline, trend and open queries, follow-ups, departures |
+| Contracting | queries waiting for costing, totals, pipeline, follow-ups, changes |
+| Operations | departures, queues and follow-ups, totals, changes |
+| Ticketing | departures, queues and follow-ups, changes |
+| Finance | overdue balances, decisions, totals, received against outstanding, follow-ups |
+| HR | leave requests, decisions, who is away |
+| Director/Admin | decisions, totals, trend and pipeline, departures, follow-ups and queues, changes and workload |
+
+`useHomeData.js` opens only the reads whose blocks are shown. The bounded reads are in `convex/crm/dashboardHomeReads.ts`. Each queue shows three rows or cards with its true count beside the heading, and "See all" opens the full list. Departures open in place instead ("Show 2 more"), because the Job Cards page is not in their order: the server sends the next six, and when more leave the section says "6 of 9 shown" beside **All Job Cards**. Follow-ups come from several lists, so their "See all" opens the rest in place, and their count has a plus sign when the summary sent as many as it can (eight follow-ups or five assignments). A decision appears on the home only for someone who can take it on its own page, through the same command and confirmation. Approve is a button in the row; the other choices are in the row's menu, and the window they open names the request.
+
+An approval's row names its Job Card, or "Office", by the rule of the Approvals page (`presentApprovalJobCard`): a person who gets "No access" there gets no number here. The number is a link only for a person who may open Job Cards. The request number is in the drawer and in the names of the buttons.
+
+A card of a group that leaves soon gives the day, the client, the Job Card number, the first place and the pax, then only what is still missing: visas, rooms, tickets, travellers or a tour manager. When nothing is missing it has one green line. A count that was cut keeps its plus sign.
 
 ## Primary metric contract
 
@@ -12,18 +28,32 @@ The portal home is an action-first morning workspace. `DashboardView` keeps urge
 - resolves to a filtered portal drill-down that preserves the selected date range; and
 - excludes query-type reporting, which remains a secondary reporting surface.
 
+A total's remark is short: an arrow and a number for a change, "83 unpaid invoices" for an amount. The whole sentence and the whole amount are in its title and are what a screen reader reads.
+
 The metric grid rejects more than six entries instead of silently truncating them.
+
+Directors, Admin and Heads read stored totals, which count every record. For everyone else the summary reads the newest 240 rows of each record type and then keeps their own. `partialTotals` names every total that may miss older rows, `totalsFromNewest` is set beside it, and the page says so. `getHomeQueries` counts a person's own queries by index and is not cut this way.
+
+Three figures have no stored total and are counted from rows for every role:
+
+- "Job Cards Pending" is the Job Card queue page's own read, up to 100 orders.
+- "Proposal with Contracting" adds the older queries that still wait to be costed to the newest 240, up to 100 of each status.
+- "Departures in 30 days" is the total of the departures list on the same home. It holds every group that leaves in that time, so a period does not change it. When that list could not be loaded, the total is the summary's own.
+
+A queue that reached its limit shows a plus sign, such as "100+". "Team workload" counts the newest 240 queries and Job Cards and says so when there are more.
 
 ## Freshness and dates
 
-`DashboardCoverageNotice` remains visible whenever aggregate coverage is incomplete or stale. It states that values may be partial and shows the last successful completion when available. The shared period controls retain the portal's DD/MM/YYYY display rules, and the action/period row uses a stable grid layout so changing the range does not reposition quick actions at desktop widths.
+`DashboardCoverageNotice` remains visible whenever aggregate coverage is incomplete or stale. It states that values may be partial and shows the last successful completion when available. "Data as of" and "Period" are written only while they matter: the data is stale, a total is cut, or a total does not follow the period. The line under the greeting keeps its height when it is empty. The shared period controls retain the portal's DD/MM/YYYY display rules, and the action/period row uses a stable grid layout so changing the range does not reposition quick actions at desktop widths.
+
+The period is All time, 30d, MTD or Custom. The From and To boxes show only for Custom, and are there from the start when the page opens with dates that are no preset. A preset closes them, and **Clear dates** goes back to All time. The phone's period window works the same way. While a period is on, the heading of the totals names it ("Totals, last 30 days").
 
 ## Verification
 
 The dashboard contract is covered by:
 
 - pure persona and permission tests;
-- mounted KPI-grid tests for every major persona family;
+- mounted tests of each home's order, permissions, subscriptions, loading, empty and decision states;
 - mounted partial/stale aggregate-notice tests;
 - Convex summary and drill-down path parity tests; and
 - signed-in desktop and 390px browser checks when least-privilege role sessions are available.

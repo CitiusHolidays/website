@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { JSDOM } from "jsdom";
 import { Suspense } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -32,6 +33,7 @@ let currentAccess = salesAccess;
 let currentLoginUser = null;
 let requireAuthRedirect = null;
 let requestedPath = "/portal";
+let sidebarCookie;
 const returnPaths = [];
 const redirectUrls = [];
 let tokenAcquisitions = 0;
@@ -51,6 +53,10 @@ mock.module("next/navigation", () => ({
 }));
 
 mock.module("next/headers", () => ({
+  cookies: () => ({
+    get: (name) =>
+      name === "portal-sidebar" && sidebarCookie ? { name, value: sidebarCookie } : undefined,
+  }),
   headers: () => new Headers({ "x-citius-return-path": requestedPath }),
 }));
 
@@ -123,6 +129,7 @@ mock.module("@/components/providers/PortalMotionThemeProvider", () => ({
 
 const { default: PortalLayout } = await import("./layout.js");
 const { default: PortalAuthBoundary } = await import("./PortalAuthBoundary.js");
+const { default: PortalEntry } = await import("./PortalEntry");
 const { default: PortalLoadingShell } = await import("@/components/portal/PortalLoadingShell");
 const { default: AuthLoginLoadingShell } = await import("@/components/auth/AuthLoginLoadingShell");
 const { createAuthLoginPage } = await import("@/lib/auth-login-pages");
@@ -134,6 +141,7 @@ beforeEach(() => {
   currentLoginUser = null;
   requireAuthRedirect = null;
   requestedPath = "/portal";
+  sidebarCookie = undefined;
   returnPaths.length = 0;
   redirectUrls.length = 0;
   tokenAcquisitions = 0;
@@ -144,14 +152,14 @@ beforeEach(() => {
 
 async function getRenderedShellProps() {
   const boundary = await PortalAuthBoundary({ children: null });
-  return boundary.props.children.props.children.props.children.props;
+  return boundary.props.children.props.children.props.children.at(-1).props;
 }
 
 describe("Portal layout guard", () => {
   test("Streams a generic shell while request-time portal auth resolves", () => {
     const layout = PortalLayout({ children: null });
 
-    expect(layout.type).toBe(Suspense);
+    expect(layout.type).toBe(PortalEntry);
     expect(layout.props.fallback.type).toBe(PortalLoadingShell);
     expect(layout.props.children.type).toBe(PortalAuthBoundary);
 
@@ -160,6 +168,27 @@ describe("Portal layout guard", () => {
     expect(markup).toContain("Loading Citius Connect");
     expect(markup).not.toContain("sales@citiusholidays.com");
     expect(markup).not.toContain("VIEW_QUERIES");
+  });
+
+  test("Shows the workspace on arrival instead of 300 ms after the shell", () => {
+    const markup = renderToStaticMarkup(
+      <PortalEntry fallback={<p>shell</p>}>
+        <p>workspace</p>
+      </PortalEntry>
+    );
+    expect(markup).toContain('Object.defineProperty(window,"$RT"');
+    expect(markup).toContain("<p>workspace</p>");
+
+    // The hold lives in React's own streaming script. When an upgrade renames or drops it, this
+    // fails: look again at whether PortalEntry is still needed.
+    const react = readFileSync(
+      new URL(
+        "../../../node_modules/next/dist/compiled/react-dom/cjs/react-dom-server.node.production.js",
+        import.meta.url
+      ),
+      "utf8"
+    );
+    expect(react).toContain("$RT+300-a");
   });
 
   test("Keeps the streamed shell independent from auth and CRM modules", () => {
@@ -196,6 +225,24 @@ describe("Portal layout guard", () => {
   test("Seeds the browser's Convex connection with this request's token", async () => {
     const boundary = await PortalAuthBoundary({ children: null });
     expect(boundary.props.initialToken).toBe("request-token");
+  });
+
+  test("Draws the sidebar this browser had last, from its cookie", async () => {
+    expect((await getRenderedShellProps()).rememberedSidebar).toBe("panel");
+    sidebarCookie = "rail";
+    expect((await getRenderedShellProps()).rememberedSidebar).toBe("rail");
+  });
+
+  test("Sets the loading shell's sidebar before the first paint", () => {
+    const { window } = new JSDOM(renderToStaticMarkup(<PortalLoadingShell />), {
+      beforeParse: ({ document }) => {
+        document.cookie = "portal-sidebar=rail; Path=/portal";
+      },
+      runScripts: "dangerously",
+      url: "https://citiusholidays.com/portal/queries",
+    });
+    expect(window.document.querySelector(".portal-shell").dataset.sidebar).toBe("rail");
+    window.close();
   });
 
   test("Still redirects a signed-out request when its identity sync is refused", async () => {

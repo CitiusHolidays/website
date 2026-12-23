@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { act, useState } from "react";
+import { dialogIsGone, dialogIsIn, questionIsIn, until } from "../portalTestWaits";
 
 const REDUCED_MOTION_QUERY = /prefers-reduced-motion:\s*reduce/;
 const doNothing = () => undefined;
@@ -10,6 +11,7 @@ let createRoot;
 let ConvexProvider;
 let ConvexReactClient;
 let EntityModal;
+let PortalConfirmProvider;
 let convexClient;
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
@@ -52,16 +54,13 @@ beforeAll(async () => {
     logger: false,
   });
   ({ EntityModal } = await import("../EntityModal"));
+  ({ PortalConfirmProvider } = await import("../PortalConfirmDialog"));
 });
 
 afterAll(async () => {
   await convexClient.close();
   dom.window.close();
 });
-
-function flushDialogFrame() {
-  return act(async () => new Promise((resolve) => setTimeout(resolve, 350)));
-}
 
 function Harness({
   fieldErrors = {},
@@ -72,7 +71,6 @@ function Harness({
   onClose,
   onSubmit,
   onUpdateForm = doNothing,
-  saveFlash = false,
 }) {
   const [modal, setModal] = useState(null);
   const close = () => {
@@ -98,7 +96,6 @@ function Harness({
         pendingExpenseProofFiles={[]}
         pendingQueryFiles={[]}
         queries={queries}
-        saveFlash={saveFlash}
         setPendingQueryFiles={doNothing}
         submit={onSubmit}
         updateForm={onUpdateForm}
@@ -111,7 +108,9 @@ function renderHarness(root, props) {
   return act(async () =>
     root.render(
       <ConvexProvider client={convexClient}>
-        <Harness {...props} />
+        <PortalConfirmProvider>
+          <Harness {...props} />
+        </PortalConfirmProvider>
       </ConvexProvider>
     )
   );
@@ -131,7 +130,7 @@ async function verifyEntityClose(closeMethod) {
   const trigger = container.querySelector('[data-testid="entity-trigger"]');
   trigger.focus();
   await act(async () => trigger.click());
-  await flushDialogFrame();
+  await until(dialogIsIn);
 
   act(() => {
     if (closeMethod === "outside") {
@@ -142,13 +141,122 @@ async function verifyEntityClose(closeMethod) {
       document.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" }));
     }
   });
-  await flushDialogFrame();
+  await until(() => dialogIsGone(trigger));
   expect(closes).toBe(1);
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   expect(document.activeElement).toBe(trigger);
 
   await act(async () => root.unmount());
   container.remove();
+}
+
+function DraftHarness({ onClose, pendingQueryFiles }) {
+  const [modal, setModal] = useState("query");
+  const [form, setForm] = useState({ clientName: "Cedar Labs" });
+  const closeAfterSave = () => {
+    setModal(null);
+    setForm({ clientName: "Cedar Labs" });
+  };
+  const close = () => {
+    onClose();
+    closeAfterSave();
+  };
+  const reopen = () => setModal("query");
+  const updateForm = (field, value) => setForm((current) => ({ ...current, [field]: value }));
+  const patchForm = (patch) => setForm((current) => ({ ...current, ...patch }));
+  return (
+    <>
+      <button data-testid="after-save" onClick={closeAfterSave} type="button">
+        Saved
+      </button>
+      <button data-testid="reopen" onClick={reopen} type="button">
+        Reopen
+      </button>
+      <EntityModal
+        access={{}}
+        close={close}
+        error=""
+        form={form}
+        has={hasNoPermission}
+        isSaving={false}
+        modal={modal}
+        patchForm={patchForm}
+        pendingExpenseProofFiles={[]}
+        pendingQueryFiles={pendingQueryFiles}
+        setPendingQueryFiles={doNothing}
+        submit={doNothing}
+        updateForm={updateForm}
+      />
+    </>
+  );
+}
+
+async function openDraft({ pendingQueryFiles = [] } = {}) {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  let closes = 0;
+  const recordClose = () => {
+    closes += 1;
+  };
+  await act(async () =>
+    root.render(
+      <ConvexProvider client={convexClient}>
+        <PortalConfirmProvider>
+          <DraftHarness onClose={recordClose} pendingQueryFiles={pendingQueryFiles} />
+        </PortalConfirmProvider>
+      </ConvexProvider>
+    )
+  );
+  await until(dialogIsIn);
+  const dialog = () => document.querySelector('[role="dialog"]');
+  const field = () =>
+    [...dialog().querySelectorAll("input")].find((input) => input.value.startsWith("Cedar Labs"));
+  const press = (selector) => act(async () => document.querySelector(selector).click());
+  const closeWith = {
+    cancel: () => press('[data-testid="portal-entity-modal-cancel"]'),
+    escape: () => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" }));
+    },
+    header: () => press('[aria-label="Close dialog"]'),
+    outside: async () => {
+      const backdrop = document.querySelector(".portal-entity-modal-backdrop");
+      backdrop.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      // A browser moves focus off the field between the press and the click.
+      document.activeElement.blur();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      backdrop.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    },
+  };
+  return {
+    close: async (method) => {
+      await act(async () => closeWith[method]());
+      await until(() => dialogIsGone() || questionIsIn());
+    },
+    closeAfterSave: async () => {
+      await press('[data-testid="after-save"]');
+      await until(() => dialogIsGone());
+    },
+    closes: () => closes,
+    dialog,
+    edit: async (value) => {
+      const input = field();
+      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(
+        input,
+        value
+      );
+      await act(async () => input.dispatchEvent(new Event("input", { bubbles: true })));
+    },
+    field,
+    reopen: async () => {
+      await press('[data-testid="reopen"]');
+      await until(dialogIsIn);
+    },
+    unmount: async () => {
+      await act(async () => root.unmount());
+      container.remove();
+    },
+  };
 }
 
 describe("Mounted entity modal shell", () => {
@@ -164,17 +272,52 @@ describe("Mounted entity modal shell", () => {
     };
     await renderHarness(root, validationProps);
     await act(async () => container.querySelector('[data-testid="entity-trigger"]').click());
-    await flushDialogFrame();
+    await until(dialogIsIn);
     await renderHarness(root, {
       ...validationProps,
       fieldErrors: { category: "Select Category." },
     });
-    await flushDialogFrame();
+    await until(() => document.activeElement?.getAttribute("aria-invalid") === "true");
 
     const invalid = document.querySelector('[role="combobox"][aria-invalid="true"]');
     expect(invalid?.textContent).toContain("Select category");
     expect(document.activeElement).toBe(invalid);
     expect(document.querySelector("#portal-entity-modal-error")).toBeNull();
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  test("Starts in the first field that can be typed in, not in a fixed Job Card", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    await renderHarness(root, {
+      form: { entityId: "hotels_1", hotelName: "Shinjuku Garden Hotel", jobCardId: "jobCards_1" },
+      modalType: "hotel",
+      onClose: doNothing,
+      onSubmit: doNothing,
+    });
+    await act(async () => container.querySelector('[data-testid="entity-trigger"]').click());
+    await until(dialogIsIn);
+    expect(document.activeElement.value).toBe("Shinjuku Garden Hotel");
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  test("Totals an expense in the currency chosen on the form", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const expenseProps = { modalType: "expense", onClose: doNothing, onSubmit: doNothing };
+    const form = { cardAmount: "300", cashAmount: "200", expenseType: "office" };
+    await renderHarness(root, { ...expenseProps, form: { ...form, currency: "USD" } });
+    await act(async () => container.querySelector('[data-testid="entity-trigger"]').click());
+    await until(dialogIsIn);
+    expect(document.body.textContent).toContain("Total AmountUSD 500");
+
+    await renderHarness(root, { ...expenseProps, form });
+    expect(document.body.textContent).toContain("Total AmountINR 500");
 
     await act(async () => root.unmount());
     container.remove();
@@ -188,7 +331,7 @@ describe("Mounted entity modal shell", () => {
     const trigger = container.querySelector('[data-testid="entity-trigger"]');
     trigger.focus();
     await act(async () => trigger.click());
-    await flushDialogFrame();
+    await until(dialogIsIn);
 
     const dialog = document.querySelector('[role="dialog"]');
     expect(dialog).not.toBeNull();
@@ -199,7 +342,7 @@ describe("Mounted entity modal shell", () => {
       "Create Proposal"
     );
     expect(dialog.tagName).toBe("FORM");
-    expect(dialog.className).toContain("max-w-6xl");
+    expect(dialog.className).toContain("max-w-3xl");
     expect(dialog.className).toContain("max-h-[90vh]");
     expect(dialog.className).toContain("max-sm:h-[100dvh]");
     expect(dialog.className).toContain("pointer-events-auto");
@@ -210,25 +353,97 @@ describe("Mounted entity modal shell", () => {
       "Add costs, tax, itinerary details, and the Proposal Doc."
     );
     expect(dialog.textContent).not.toContain("Proposal details");
+    expect([...dialog.querySelectorAll("fieldset > legend")].map((h) => h.textContent)).toEqual([
+      "Linked trip",
+      "Costs and selling price",
+      "Itinerary",
+    ]);
 
     const [beforeGuard, afterGuard] = dialog.parentElement.querySelectorAll(
       '[data-base-ui-focus-guard][data-type="inside"]'
     );
     const cancel = dialog.querySelector('[data-testid="portal-entity-modal-cancel"]');
     const save = dialog.querySelector('[data-testid="portal-entity-modal-save"]');
-    await act(async () => {
-      beforeGuard.focus();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
+    act(() => beforeGuard.focus());
+    await until(() => document.activeElement === save);
     expect(document.activeElement).toBe(save);
-    await act(async () => {
-      afterGuard.focus();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
+    act(() => afterGuard.focus());
+    await until(() => ![save, afterGuard].includes(document.activeElement));
     expect(dialog.contains(document.activeElement)).toBe(true);
     expect(cancel.className).toContain("max-sm:w-full");
     expect(save.className).toContain("max-sm:w-full");
 
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  test("Fills a phone screen for every size of form", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    await renderHarness(root, {
+      modalType: "approvalDecide",
+      onClose: doNothing,
+      onSubmit: doNothing,
+    });
+    await act(async () => container.querySelector('[data-testid="entity-trigger"]').click());
+    await until(dialogIsIn);
+    const dialog = document.querySelector('[data-testid="portal-entity-modal"]');
+    expect(dialog.className).toContain("max-w-md");
+    expect(dialog.className).toContain("max-sm:h-[100dvh]");
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  test("The window for a decision names its request and says that a note is required", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const request = "APR-0216 · Transport expense · Asha · USD 14,990";
+    await renderHarness(root, {
+      form: { _decidedRequest: request, approvalStatus: "Rejected", decisionNote: "" },
+      modalType: "approvalDecide",
+      onClose: doNothing,
+      onSubmit: doNothing,
+    });
+    await act(async () => container.querySelector('[data-testid="entity-trigger"]').click());
+    await until(dialogIsIn);
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(document.getElementById(dialog.getAttribute("aria-describedby")).textContent).toBe(
+      request
+    );
+    expect(dialog.textContent).toContain("A note is required.");
+    expect(dialog.textContent).not.toContain("when needed");
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  test("The window that rejects an expense says so, and its button keeps its width while it saves", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const props = { modalType: "expenseReject", onClose: doNothing, onSubmit: doNothing };
+    await renderHarness(root, props);
+    await act(async () => container.querySelector('[data-testid="entity-trigger"]').click());
+    await until(dialogIsIn);
+    const dialog = document.querySelector('[role="dialog"]');
+    const button = dialog.querySelector('[data-testid="portal-entity-modal-save"]');
+    // Every label lies in the button, shown or waiting, and the widest one sets the width.
+    const labels = () =>
+      [...button.querySelectorAll("span > span")].map(
+        (label) => label.textContent || label.dataset.label
+      );
+    expect(document.getElementById(dialog.getAttribute("aria-labelledby")).textContent).toBe(
+      "Reject expense"
+    );
+    expect(button.textContent).toBe("Reject");
+    const atRest = labels();
+    expect(atRest).toContain("Rejecting…");
+    await renderHarness(root, { ...props, isSaving: true });
+    expect(button.textContent).toBe("Rejecting…");
+    expect(labels()).toEqual(atRest);
     await act(async () => root.unmount());
     container.remove();
   });
@@ -245,7 +460,7 @@ describe("Mounted entity modal shell", () => {
     const trigger = container.querySelector('[data-testid="entity-trigger"]');
     trigger.focus();
     await act(async () => trigger.click());
-    await flushDialogFrame();
+    await until(dialogIsIn);
 
     const dialog = document.querySelector('[data-testid="portal-entity-modal"]');
     expect(dialog.getAttribute("tabindex")).toBe("-1");
@@ -260,6 +475,64 @@ describe("Mounted entity modal shell", () => {
     await verifyEntityClose("escape");
   });
 
+  for (const closeMethod of ["escape", "outside", "cancel", "header"]) {
+    test(`Asks before ${closeMethod} discards an edited form and keeps it by default`, async () => {
+      const view = await openDraft();
+      await view.edit("Cedar Labs Mumbai");
+      await view.close(closeMethod);
+      const alert = document.querySelector('[role="alertdialog"]');
+      expect(alert?.textContent).toContain("Discard changes?");
+      expect(document.activeElement?.textContent).toBe("Keep editing");
+
+      act(() => {
+        document.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" }));
+      });
+      await until(dialogIsIn);
+      expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+      expect(view.closes()).toBe(0);
+      expect(view.field().value).toBe("Cedar Labs Mumbai");
+      expect(view.dialog().contains(document.activeElement)).toBe(true);
+
+      await view.close(closeMethod);
+      await act(async () =>
+        document.querySelector('[data-testid="portal-confirm-submit"]').click()
+      );
+      await until(() => dialogIsGone());
+      expect(view.closes()).toBe(1);
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      await view.unmount();
+    });
+  }
+
+  test("Closes at once when an edit was undone, and asks when only a file was chosen", async () => {
+    const view = await openDraft();
+    await view.edit("Cedar Labs Mumbai");
+    await view.edit("Cedar Labs");
+    await view.close("escape");
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(view.closes()).toBe(1);
+    await view.unmount();
+
+    const withFile = await openDraft({ pendingQueryFiles: [{ name: "brief.pdf", size: 10 }] });
+    await withFile.close("escape");
+    expect(document.querySelector('[role="alertdialog"]')).not.toBeNull();
+    expect(withFile.closes()).toBe(0);
+    await withFile.unmount();
+  });
+
+  test("Never asks when a saved form closes, and starts the next record clean", async () => {
+    const view = await openDraft();
+    await view.edit("Cedar Labs Mumbai");
+    await view.closeAfterSave();
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await view.reopen();
+    await view.close("escape");
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await view.unmount();
+  });
+
   test("Preserves form submission and saving guards", async () => {
     const container = document.createElement("div");
     document.body.append(container);
@@ -271,7 +544,7 @@ describe("Mounted entity modal shell", () => {
     };
     await renderHarness(root, { isSaving: true, onClose: doNothing, onSubmit });
     await act(async () => container.querySelector('[data-testid="entity-trigger"]').click());
-    await flushDialogFrame();
+    await until(dialogIsIn);
     const dialog = document.querySelector('[role="dialog"]');
     const save = dialog.querySelector('[data-testid="portal-entity-modal-save"]');
     expect(save.disabled).toBe(true);
@@ -302,7 +575,7 @@ describe("Mounted entity modal shell", () => {
     };
     await renderHarness(root, props);
     await act(async () => container.querySelector('[data-testid="entity-trigger"]').click());
-    await flushDialogFrame();
+    await until(dialogIsIn);
     const verifyPending = async (state) => {
       await renderHarness(root, { ...props, ...state });
       const dialog = document.querySelector('[role="dialog"]');
@@ -327,7 +600,6 @@ describe("Mounted entity modal shell", () => {
       expect(document.querySelector('[role="dialog"]')).not.toBeNull();
     };
     await verifyPending({ isSaving: true });
-    await verifyPending({ saveFlash: true });
     await renderHarness(root, props);
     expect(document.querySelector('[role="dialog"] input').matches(":disabled")).toBe(false);
     await act(async () =>
@@ -352,7 +624,7 @@ describe("Mounted entity modal shell", () => {
       onUpdateForm: (...args) => changes.push(args),
     });
     await act(async () => container.querySelector('[data-testid="entity-trigger"]').click());
-    await flushDialogFrame();
+    await until(dialogIsIn);
     const choices = [...document.querySelectorAll('[role="dialog"] [role="checkbox"]')];
     expect(choices.length).toBeGreaterThan(20);
     expect(choices.every((choice) => choice.getAttribute("aria-disabled") === "true")).toBe(true);
@@ -375,7 +647,7 @@ describe("Mounted entity modal shell", () => {
       onUpdateForm: (field, value) => updates.push([field, value]),
     });
     await act(async () => container.querySelector('[data-testid="entity-trigger"]').click());
-    await flushDialogFrame();
+    await until(dialogIsIn);
 
     const category = Array.from(document.querySelectorAll('[role="combobox"]')).find((control) =>
       control.textContent.includes("Select category")
@@ -384,11 +656,14 @@ describe("Mounted entity modal shell", () => {
       category.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
       category.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0 }));
       category.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await Promise.resolve();
     });
-    const option = Array.from(document.body.querySelectorAll('[role="option"]')).find((candidate) =>
-      candidate.textContent.includes("F&B")
-    );
+    const findOption = () =>
+      Array.from(document.body.querySelectorAll('[role="option"]')).find((candidate) =>
+        candidate.textContent.includes("F&B")
+      );
+    await until(findOption);
+    const option = findOption();
     expect(option).not.toBeNull();
     expect(option.closest('[data-slot="select-popup"]')?.parentElement.className).toContain(
       "pointer-events-auto"
@@ -412,7 +687,7 @@ describe("Mounted entity modal shell", () => {
       onSubmit: doNothing,
     });
     await act(async () => container.querySelector('[data-testid="entity-trigger"]').click());
-    await flushDialogFrame();
+    await until(dialogIsIn);
 
     const dialog = document.querySelector('[role="dialog"]');
     expect(dialog?.textContent).toContain("Identify the client and enquiry source.");

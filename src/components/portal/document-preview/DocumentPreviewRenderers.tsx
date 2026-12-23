@@ -221,7 +221,7 @@ function AccessibleSpreadsheetDocument({
     formulaStatuses.map((entry) => [`${entry.sheetName}!${entry.cell.toUpperCase()}`, entry.status])
   );
   if (sheets.length === 0) {
-    return <p>Spreadsheet structure is preparing.</p>;
+    return <p>The text of this spreadsheet is not ready yet.</p>;
   }
   const unsupportedStatuses = formulaStatuses.filter((entry) => entry.status === "unsupported");
   return (
@@ -979,7 +979,7 @@ function OoxmlRenderer({
             markdown={accessibleText}
           />
         ) : (
-          <p>{accessibleText || "Document text is preparing."}</p>
+          <p>{accessibleText || "The text of this document is not ready yet."}</p>
         )}
       </article>
     </section>

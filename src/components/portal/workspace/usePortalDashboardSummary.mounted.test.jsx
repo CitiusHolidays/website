@@ -2,10 +2,18 @@ import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { fakeConvex, readName } from "../dashboard/homeReads.fixture";
+import { localIsoDate } from "./usePortalReferenceClock";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>");
-const queryResults = [undefined, undefined, undefined, undefined];
-let queryCall = 0;
+const convex = fakeConvex();
+const argsOf = {};
+const client = {
+  watchQuery: (reference, args) => {
+    argsOf[readName(reference)] = args;
+    return convex.client.watchQuery(reference, args);
+  },
+};
 
 beforeAll(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -14,12 +22,9 @@ beforeAll(() => {
   globalThis.HTMLElement = dom.window.HTMLElement;
   globalThis.Node = dom.window.Node;
   mock.module("convex/react", () => ({
+    useConvex: () => client,
     usePaginatedQuery: () => ({ results: [], status: "Exhausted" }),
-    useQuery: () => {
-      const result = queryResults[queryCall % 4];
-      queryCall += 1;
-      return result;
-    },
+    useQuery: () => undefined,
   }));
 });
 
@@ -29,7 +34,7 @@ afterAll(() => {
 });
 
 describe("UseDashboardSummary", () => {
-  test("Composes coverage, people, and activity as each independent query arrives", async () => {
+  test("Composes coverage when its independent query arrives", async () => {
     const { useDashboardSummary } = await import("./usePortalDashboardSummary");
     const container = document.createElement("div");
     const root = createRoot(container);
@@ -39,31 +44,30 @@ describe("UseDashboardSummary", () => {
       return <output>{JSON.stringify(summary)}</output>;
     }
 
-    queryResults[0] = {
+    const totals = {
       aggregateCoverage: { state: "pending" },
       metrics: { activeQueries: 2 },
       recentActivity: [],
     };
-    queryCall = 0;
+    convex.answer("getPortalSummary", totals);
     await act(async () => root.render(<Probe revision={1} />));
-    expect(JSON.parse(container.textContent)).toEqual(queryResults[0]);
+    expect(JSON.parse(container.textContent)).toEqual({ data: totals });
 
-    queryResults[1] = { complete: true, state: "ready" };
-    queryResults[2] = { capacity: [{ role: "Sales" }], myTeam: [{ id: "staff_1" }] };
-    queryCall = 0;
-    await act(async () => root.render(<Probe revision={2} />));
-    expect(JSON.parse(container.textContent)).toMatchObject({
+    await act(async () =>
+      convex.answer("getPortalMetricCoverage", { complete: true, state: "ready" })
+    );
+    expect(JSON.parse(container.textContent).data).toMatchObject({
       aggregateCoverage: { complete: true, state: "ready" },
-      capacity: [{ role: "Sales" }],
       metrics: { activeQueries: 2 },
-      myTeam: [{ id: "staff_1" }],
       recentActivity: [],
     });
 
-    queryResults[3] = [{ action: "created", id: "activity_1" }];
-    queryCall = 0;
-    await act(async () => root.render(<Probe revision={3} />));
-    expect(JSON.parse(container.textContent).recentActivity).toEqual(queryResults[3]);
+    // Nothing else is opened here: each home opens the reads for its own blocks.
+    expect(convex.asked.sort()).toEqual(["getPortalMetricCoverage", "getPortalSummary"]);
+
+    // The totals share the day the lists use; the coverage read takes no day.
+    expect(argsOf.getPortalSummary.referenceDate).toBe(localIsoDate(Date.now()));
+    expect(argsOf.getPortalMetricCoverage).toEqual({ referenceNow: 1 });
 
     await act(async () => root.unmount());
   });

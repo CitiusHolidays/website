@@ -1,4 +1,5 @@
 import { JSDOM } from "jsdom";
+import { act } from "react";
 
 const REDUCED_MOTION_QUERY = /prefers-reduced-motion:\s*reduce/;
 const doNothing = () => undefined;
@@ -70,4 +71,14 @@ export function findButton(root, text) {
   return [...root.querySelectorAll("button")].find(
     (button) => button.textContent.trim() === text || button.getAttribute("aria-label") === text
   );
+}
+
+/** Waits for the open dialog, however slow the machine, and returns it. */
+export async function openDialog(deadline = Date.now() + 5000) {
+  const dialog = document.querySelector('[role="dialog"]');
+  if (dialog || Date.now() > deadline) {
+    return dialog;
+  }
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+  return openDialog(deadline);
 }

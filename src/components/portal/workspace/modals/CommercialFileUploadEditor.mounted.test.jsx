@@ -25,6 +25,7 @@ const dom = new JSDOM("<!doctype html><html><body></body></html>", {
 });
 const originalFetch = globalThis.fetch;
 let CommercialFileUploadEditor;
+let PortalConfirmProvider;
 let PortalToastProvider;
 let createRoot;
 let root;
@@ -48,6 +49,7 @@ beforeAll(async () => {
   globalThis.requestAnimationFrame = (callback) => setTimeout(callback, 0);
   globalThis.cancelAnimationFrame = (frame) => clearTimeout(frame);
   ({ createRoot } = await import("react-dom/client"));
+  ({ PortalConfirmProvider } = await import("@/components/portal/PortalConfirmDialog"));
   ({ PortalToastProvider } = await import("@/components/portal/PortalToast"));
   ({ CommercialFileUploadEditor } = await import("./CommercialFileUploadEditor"));
 });
@@ -75,6 +77,13 @@ function stubStorage() {
   );
 }
 
+const choice = (label, value) => ({
+  label,
+  onChange: () => undefined,
+  options: [{ label: value, value }],
+  value,
+});
+
 async function mountEditor() {
   const container = document.createElement("div");
   document.body.append(container);
@@ -82,17 +91,23 @@ async function mountEditor() {
   await act(async () =>
     root.render(
       <PortalToastProvider>
-        <CommercialFileUploadEditor
-          proposalDocAllowed={false}
-          selectedSource={{
-            code: "Q-0043",
-            id: "query-1",
-            label: "Q-0043",
-            sourceType: "query",
-            teamAreas: ["sales"],
-          }}
-          selectedTeamArea="sales"
-        />
+        <PortalConfirmProvider>
+          <CommercialFileUploadEditor
+            destination="Q-0043, Sales"
+            onUploadingChange={() => undefined}
+            proposalDocAllowed={false}
+            selectedSource={{
+              code: "Q-0043",
+              id: "query-1",
+              label: "Q-0043",
+              sourceType: "query",
+              teamAreas: ["sales"],
+            }}
+            selectedTeamArea="sales"
+            sourceChoice={choice("Upload source", "Q-0043")}
+            teamChoice={choice("Upload team area", "Sales")}
+          />
+        </PortalConfirmProvider>
       </PortalToastProvider>
     )
   );

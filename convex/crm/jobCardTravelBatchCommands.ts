@@ -15,6 +15,15 @@ import {
   requireAnyPermission,
 } from "./lib";
 import {
+  assertStillAsSeen,
+  type SeenValues,
+  seenDate,
+  seenLink,
+  seenNumber,
+  seenText,
+} from "./seenValues";
+import { assertWholeJobCard } from "./tourManagerGroupScope";
+import {
   formatTravelBatchCode,
   loadTravelBatchCount,
   nextTravelBatchIdentity,
@@ -98,6 +107,7 @@ export async function handleCreateTravelBatch(ctx: MutationCtx, args: CreateTrav
       "Only assigned SPOCs, collaborators, and heads can create Travel Batches"
     );
   }
+  await assertWholeJobCard(ctx, access, job, linkedQuery);
   const confirmedPax = args.confirmedPax ?? job.confirmedPax;
   if (confirmedPax < 1) {
     throw new ConvexError("Confirmed pax must be greater than zero");
@@ -147,6 +157,7 @@ export async function handleUpdateTravelBatch(
     operationsOwnerId?: string;
     operationsOwnerName?: string;
     roomCount?: number;
+    seen?: SeenValues;
     status?: string;
     ticketingOwnerId?: string;
     ticketingOwnerName?: string;
@@ -181,9 +192,33 @@ export async function handleUpdateTravelBatch(
       "Only assigned SPOCs, collaborators, and heads can update Travel Batches"
     );
   }
+  await assertWholeJobCard(ctx, access, job, linkedQuery);
   if (args.confirmedPax !== undefined && args.confirmedPax < 1) {
     throw new ConvexError("Confirmed pax must be greater than zero");
   }
+  assertStillAsSeen(args, {
+    confirmedPax: seenNumber("Confirmed Pax", batch.confirmedPax),
+    contractingOwnerId: seenLink(
+      "Contracting SPOC",
+      batch.contractingOwnerId,
+      batch.contractingOwnerName
+    ),
+    contractingOwnerName: seenText("Contracting SPOC", batch.contractingOwnerName),
+    destination: seenText("Destination", batch.destination),
+    operationsOwnerId: seenLink(
+      "Operations SPOC",
+      batch.operationsOwnerId,
+      batch.operationsOwnerName
+    ),
+    operationsOwnerName: seenText("Operations SPOC", batch.operationsOwnerName),
+    roomCount: seenNumber("Room Count", batch.roomCount ?? 0),
+    status: seenText("Status", batch.status),
+    ticketingOwnerId: seenLink("Ticketing SPOC", batch.ticketingOwnerId, batch.ticketingOwnerName),
+    ticketingOwnerName: seenText("Ticketing SPOC", batch.ticketingOwnerName),
+    tourManagerName: seenText("Tour Manager", batch.tourManagerName),
+    travelEndDate: seenDate("Travel End", batch.travelEndDate),
+    travelStartDate: seenDate("Travel Start", batch.travelStartDate),
+  });
   assertDateRangeOrder(
     args.travelStartDate ?? batch.travelStartDate,
     args.travelEndDate ?? batch.travelEndDate,

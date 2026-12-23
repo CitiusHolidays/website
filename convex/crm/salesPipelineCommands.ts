@@ -11,6 +11,7 @@ import {
   PERMISSIONS,
   requireStaff,
 } from "./lib";
+import { stageChangeStamps } from "./queryStatusPolicy";
 import {
   assertSalesPipelineBoardMove,
   resolveSalesPipelineStage,
@@ -64,6 +65,7 @@ export async function handleMoveSalesPipelineStage(
   await ctx.db.patch("queries", queryId, {
     leadStage: args.targetStage,
     updatedAt: now,
+    ...stageChangeStamps(current, { leadStage: args.targetStage }, now),
   });
   await scheduleCrmMetricSync(ctx, "queries", String(queryId));
 

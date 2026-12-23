@@ -1,18 +1,20 @@
 "use client";
 
+import { usePortalFilterActions } from "@/components/portal/portalFilterActionsState";
 import { SelectableDataTable } from "@/components/portal/SelectableDataTable";
 import { Button } from "@/components/ui/application-button";
-import { estimateRoomCount } from "../portalOperationsHelpers";
+import type { PortalGridColumn } from "@/lib/portal/portalDataGrid";
+import { estimateRoomCount, withSelectedJobCard } from "../portalOperationsHelpers";
 import type {
   PortalJobCardOption,
   PortalPaginationSlice,
   PortalRoomCountSummary,
 } from "../portalViewTypes";
-import { strong } from "../portalWorkspaceListHelpers";
-import { Badge, DashboardSectionHeading, Panel } from "../portalWorkspaceListUi";
-import { JobCardFilterPanel } from "./JobCardFilterPanel";
+import { DashboardSectionHeading } from "../portalWorkspaceListUi";
+import { CountLine } from "./CountLine";
 
 export interface RoomCountViewProps {
+  filtersActive?: boolean;
   jobCardFilter: string;
   jobCards: PortalJobCardOption[];
   pagination?: PortalPaginationSlice;
@@ -31,6 +33,10 @@ type JobRoomBreakdownRow = NonNullable<PortalRoomCountSummary["jobBreakdown"]>[n
   estimatedRooms: number;
   roomBreakdown: string;
 };
+
+function count(value: number) {
+  return value.toLocaleString("en-IN");
+}
 
 function roomTypeCountRows(summary: PortalRoomCountSummary | undefined): RoomTypeCountRow[] {
   return (summary?.roomTypes || []).map((row) => ({
@@ -54,19 +60,10 @@ function jobRoomBreakdownRows(
       (sum, roomType) => sum + estimateRoomCount(roomType.roomType, roomType.assignments),
       0
     ),
-    roomBreakdown:
-      row.roomTypes.map((roomType) => `${roomType.roomType}: ${roomType.assignments}`).join(", ") ||
-      "-",
+    roomBreakdown: row.roomTypes
+      .map((roomType) => `${roomType.roomType}: ${roomType.assignments}`)
+      .join(", "),
   }));
-}
-
-function RoomCountTotal({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="rounded-lg border border-brand-border bg-white px-3 py-2">
-      <p className="font-semibold text-brand-muted text-xs">{label}</p>
-      <p className="font-heading font-semibold text-brand-dark text-xl tabular-nums">{value}</p>
-    </div>
-  );
 }
 
 /** Explains that the Job Card Breakdown covers only the loaded set, and offers to load more. */
@@ -78,15 +75,15 @@ function PartialBreakdownNotice({
   scope?: string;
 }) {
   return (
-    <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-amber-950 text-sm">
-      <span>
+    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-brand-muted text-sm">
+      <p className="min-w-0 max-w-prose">
         {scope === "all-visible"
-          ? "Totals cover all records available to your role; the Job Card Breakdown is limited to the bounded loaded set."
-          : "Counts and the Job Card Breakdown currently cover the bounded loaded Job Card set available to you."}
-      </span>
+          ? "The breakdown covers only the Job Cards loaded so far. The counts above cover them all."
+          : "The breakdown and the counts above cover only the Job Cards loaded so far."}
+      </p>
       {pagination?.canLoadMore ? (
         <Button
-          className="portal-small-btn"
+          className="portal-small-btn max-md:min-h-11"
           disabled={pagination.isLoadingMore}
           onClick={pagination.loadMore}
           type="button"
@@ -98,119 +95,159 @@ function PartialBreakdownNotice({
   );
 }
 
+function JobCardBreakdown({
+  rows,
+  setJobCardFilter,
+}: Pick<RoomCountViewProps, "setJobCardFilter"> & { rows: JobRoomBreakdownRow[] }) {
+  return (
+    <SelectableDataTable<JobRoomBreakdownRow>
+      columns={[
+        {
+          id: "job",
+          kind: "identity",
+          label: "Job Card",
+          render: (row) => (
+            <Button
+              aria-label={`Show only ${row.jobCode}`}
+              className="min-h-9 whitespace-nowrap font-medium text-citius-blue underline-offset-2 hover:underline max-md:min-h-11"
+              onClick={() => setJobCardFilter(String(row.id))}
+              type="button"
+            >
+              {row.jobCode}
+            </Button>
+          ),
+          sortValue: (row) => row.jobCode,
+        },
+        {
+          id: "client",
+          label: "Client",
+          maxWidth: 280,
+          render: (row) => row.clientName || null,
+          sortValue: (row) => row.clientName || "",
+        },
+        {
+          align: "right",
+          id: "rooming-rows",
+          label: "Rooming Rows",
+          render: (row) => count(row.assignments),
+          sortValue: (row) => row.assignments,
+        },
+        {
+          align: "right",
+          id: "est-rooms",
+          label: "Est. Rooms",
+          render: (row) => count(row.estimatedRooms),
+          sortValue: (row) => row.estimatedRooms,
+        },
+        {
+          id: "room-types",
+          label: "Room Types",
+          maxWidth: 360,
+          render: (row) => row.roomBreakdown || null,
+        },
+      ]}
+      compact
+      empty="No job card room counts yet."
+      rows={rows}
+    />
+  );
+}
+
+const ROOM_TYPE_COLUMNS: PortalGridColumn<RoomTypeCountRow>[] = [
+  { id: "room-type", kind: "identity", label: "Room Type", render: (row) => row.roomType },
+  {
+    align: "right",
+    id: "rooming-rows",
+    label: "Rooming Rows",
+    render: (row) => count(row.assignments),
+  },
+  {
+    align: "right",
+    id: "estimated-rooms",
+    label: "Estimated Rooms",
+    render: (row) => count(row.estimatedRooms),
+  },
+];
+
+/** What the two totals cover, in the summary's own terms. */
+function totalsNote(
+  summary: PortalRoomCountSummary,
+  selectedJob: PortalJobCardOption | undefined,
+  datesChosen: boolean
+) {
+  if (selectedJob) {
+    const client = selectedJob.clientName ? ` · ${selectedJob.clientName}` : "";
+    return `Showing room count for ${selectedJob.jobCode}${client}`;
+  }
+  // A page of Job Cards that is the last one holds every Job Card this person can open.
+  const coversAll = summary.scope === "all-visible" || summary.breakdownComplete;
+  const records = coversAll
+    ? "of all records available to your role"
+    : "of the Job Cards loaded so far";
+  return datesChosen ? `${records}, in the chosen dates` : records;
+}
+
 export function RoomCountView({
+  filtersActive = false,
   summary,
   jobCards,
   jobCardFilter,
   pagination,
   setJobCardFilter,
 }: RoomCountViewProps) {
-  const selectedJob = jobCards.find((job) => job.id === jobCardFilter);
+  const { rowsUpdating } = usePortalFilterActions();
+  const selectedJob = withSelectedJobCard(jobCards, jobCardFilter, summary?.jobBreakdown)?.find(
+    (job) => String(job.id) === jobCardFilter
+  );
   const roomTypeRows = roomTypeCountRows(summary);
   const totalAssignments = summary?.totalAssignments ?? 0;
   const totalEstimatedRooms = roomTypeRows.reduce((sum, row) => sum + row.estimatedRooms, 0);
   const jobBreakdownRows = jobRoomBreakdownRows(summary, jobCardFilter);
 
   return (
-    <Panel subtitle="Filter by Job Card and review rooming counts by room type." title="Room Count">
-      <JobCardFilterPanel
-        ariaLabel="Filter room count by job card"
-        jobCardFilter={jobCardFilter}
-        jobCards={jobCards}
-        setJobCardFilter={setJobCardFilter}
-      >
-        <div className="grid grid-cols-2 gap-2 sm:min-w-64">
-          <RoomCountTotal label="Rooming rows" value={totalAssignments} />
-          <RoomCountTotal label="Est. rooms" value={totalEstimatedRooms} />
-        </div>
-      </JobCardFilterPanel>
-
-      {summary?.complete ? null : (
-        <div
-          className="mb-4 rounded-xl border border-brand-border bg-brand-light/50 px-4 py-3 text-brand-muted text-sm"
-          role="status"
-        >
-          Room Count aggregates are preparing. Counts will appear after the bounded reconciliation
-          finishes.
-        </div>
+    <div className={`space-y-4 ${rowsUpdating ? "portal-waiting" : ""}`}>
+      {summary ? (
+        <CountLine
+          counts={[
+            { label: "Rooming rows", value: count(totalAssignments) },
+            { label: "Est. rooms", value: count(totalEstimatedRooms) },
+          ]}
+          label="Room count"
+          note={totalsNote(summary, selectedJob, filtersActive && !jobCardFilter)}
+        />
+      ) : (
+        // Holds the line's place, so the table does not move when the counts arrive.
+        <div aria-hidden className="min-h-9" />
       )}
 
-      {!jobCardFilter && summary?.breakdownComplete === false ? (
-        <PartialBreakdownNotice pagination={pagination} scope={summary.scope} />
+      {summary && !summary.complete ? (
+        <p className="text-portal-attention text-sm" role="status">
+          Room Count aggregates are preparing. Counts will appear after the bounded reconciliation
+          finishes.
+        </p>
       ) : null}
 
-      {selectedJob ? (
-        <div className="mb-3 text-brand-muted text-sm">
-          Showing room count for <strong className="text-brand-dark">{selectedJob.jobCode}</strong>
-          {selectedJob.clientName ? ` · ${selectedJob.clientName}` : ""}
-        </div>
-      ) : null}
+      <div className="max-w-2xl">
+        <SelectableDataTable<RoomTypeCountRow>
+          columns={ROOM_TYPE_COLUMNS}
+          compact
+          empty="No rooming rows found for this job card."
+          filtersActive={filtersActive}
+          rows={summary && roomTypeRows}
+        />
+      </div>
 
-      <SelectableDataTable
-        columns={[
-          {
-            id: "room-type",
-            label: "Room Type",
-            render: (row: RoomTypeCountRow) => <Badge label={row.roomType} tone="blue" />,
-          },
-          {
-            id: "rooming-rows",
-            label: "Rooming Rows",
-            render: (row: RoomTypeCountRow) => row.assignments,
-          },
-          {
-            id: "estimated-rooms",
-            label: "Estimated Rooms",
-            render: (row: RoomTypeCountRow) => row.estimatedRooms,
-          },
-        ]}
-        compact
-        empty="No rooming rows found for this job card."
-        rows={roomTypeRows}
-      />
-
-      {!jobCardFilter && jobBreakdownRows.length > 0 ? (
-        <div className="mt-5">
-          <DashboardSectionHeading
-            detail="Counts are grouped from rooming assignments."
-            title="Job Card Breakdown"
-          />
-          <div className="mt-3">
-            <SelectableDataTable
-              columns={[
-                {
-                  id: "job",
-                  label: "Job",
-                  render: (row: JobRoomBreakdownRow) => strong(row.jobCode),
-                },
-                {
-                  id: "client",
-                  label: "Client",
-                  render: (row: JobRoomBreakdownRow) => row.clientName,
-                },
-                {
-                  id: "rooming-rows",
-                  label: "Rooming Rows",
-                  render: (row: JobRoomBreakdownRow) => row.assignments,
-                },
-                {
-                  id: "est-rooms",
-                  label: "Est. Rooms",
-                  render: (row: JobRoomBreakdownRow) => row.estimatedRooms,
-                },
-                {
-                  id: "room-types",
-                  label: "Room Types",
-                  render: (row: JobRoomBreakdownRow) => row.roomBreakdown || "-",
-                },
-              ]}
-              compact
-              empty="No job card room counts yet."
-              rows={jobBreakdownRows}
-            />
-          </div>
-        </div>
+      {!jobCardFilter && (jobBreakdownRows.length > 0 || summary?.breakdownComplete === false) ? (
+        <section className="space-y-3 pt-2">
+          <DashboardSectionHeading title="Job Card Breakdown" />
+          {summary?.breakdownComplete === false ? (
+            <PartialBreakdownNotice pagination={pagination} scope={summary.scope} />
+          ) : null}
+          {jobBreakdownRows.length > 0 ? (
+            <JobCardBreakdown rows={jobBreakdownRows} setJobCardFilter={setJobCardFilter} />
+          ) : null}
+        </section>
       ) : null}
-    </Panel>
+    </div>
   );
 }

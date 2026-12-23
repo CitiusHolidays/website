@@ -8,9 +8,19 @@ export function EntityModalApprovalFields({ modal, form, updateForm }) {
       {modal === "approvalDecide" && (
         <Textarea
           formField="decisionNote"
+          help="Explain what details are needed or why this is rejected."
           label="Decision Note"
           onChange={updateForm}
-          placeholder="Explain what details are needed or why this is rejected"
+          required
+          value={form.decisionNote}
+        />
+      )}
+      {modal === "expenseReject" && (
+        <Textarea
+          formField="decisionNote"
+          help="The person who claimed it reads this."
+          label="Reason"
+          onChange={updateForm}
           required
           value={form.decisionNote}
         />

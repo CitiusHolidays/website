@@ -78,3 +78,29 @@ export function getContractingAttention(
     };
   }
 }
+
+const CLOSED_STATUSES = new Set(["Order Confirmed", "Order Lost", "Rejected"]);
+
+interface ContractingWaitInput {
+  contractingStatus?: string;
+  createdAt?: string;
+  salesStatus?: string;
+  submittedToContractingAt?: string | null;
+}
+
+export function isContractingClosed(row: ContractingWaitInput): boolean {
+  return (
+    CLOSED_STATUSES.has(row.contractingStatus ?? "") || CLOSED_STATUSES.has(row.salesStatus ?? "")
+  );
+}
+
+/**
+ * When the work came in that Contracting still has to do, counted as Home counts it. Null once the
+ * proposal is with Sales or the order is closed: then nothing waits for Contracting.
+ */
+export function contractingWaitingSince(row: ContractingWaitInput): string | null {
+  if (isContractingClosed(row) || row.contractingStatus === "Proposal sent") {
+    return null;
+  }
+  return row.submittedToContractingAt || row.createdAt || null;
+}

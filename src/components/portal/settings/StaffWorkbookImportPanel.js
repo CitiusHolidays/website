@@ -6,21 +6,12 @@ import { Loader2 } from "lucide-react";
 import { useReducer } from "react";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import { Checkbox } from "@/components/ui/application-checkbox";
-import { parseStaffWorkbookFile } from "@/lib/portal/staffWorkbookImport";
-import { isRuntimeObject, isRuntimeString } from "@/lib/runtimeValues";
+import { mapMutationError } from "@/lib/portal/runMutation";
+import { parseStaffWorkbookFile, STAFF_WORKBOOK_ACCEPT } from "@/lib/portal/staffWorkbookImport";
+import { Badge } from "../workspace/portalWorkspaceListUi";
 
 const ACCEPTABLE_ACTIONS = new Set(["created", "updated"]);
 const EMPTY_ROWS = [];
-
-function importErrorMessage(error, fallback) {
-  if (!isRuntimeObject(error)) {
-    return fallback;
-  }
-  if (isRuntimeString(error.data) && error.data) {
-    return error.data;
-  }
-  return isRuntimeString(error.message) && error.message ? error.message : fallback;
-}
 
 const AFTER_FIELD_LABELS = [
   ["roles", "Roles"],
@@ -39,13 +30,6 @@ const ACTION_LABELS = {
   skipped: "Skipped",
   unchanged: "No change",
   updated: "Changed",
-};
-
-const ACTION_TONE_CLASSES = {
-  blue: "bg-sky-50 text-sky-800 border-sky-200",
-  gray: "bg-stone-100 text-stone-700 border-stone-200",
-  green: "bg-emerald-50 text-emerald-800 border-emerald-200",
-  orange: "bg-amber-50 text-amber-900 border-amber-200",
 };
 
 function defaultAcceptedEmails(previewRows) {
@@ -76,28 +60,20 @@ function actionTone(action) {
   if (action === "unchanged") {
     return "gray";
   }
-  return "orange";
+  return "amber";
 }
 
 function ActionBadge({ action }) {
-  const tone = actionTone(action);
-  const toneClass = ACTION_TONE_CLASSES[tone];
-  return (
-    <span
-      className={`inline-flex rounded-full border px-2 py-0.5 font-semibold text-xs ${toneClass}`}
-    >
-      {ACTION_LABELS[action] || action}
-    </span>
-  );
+  return <Badge label={ACTION_LABELS[action] || action} tone={actionTone(action)} />;
 }
 
 function SummaryTiles({ isBusy, totals }) {
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+    <div className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-5">
       {totals.map(([label, value]) => (
-        <div className="rounded-lg border border-brand-border bg-white px-4 py-3" key={label}>
-          <div className="font-medium text-brand-muted text-xs">{label}</div>
-          <div className="mt-1 font-semibold text-2xl text-citius-blue tabular-nums">
+        <div key={label}>
+          <div className="text-[length:var(--portal-meta-size)] text-brand-muted">{label}</div>
+          <div className="mt-0.5 font-heading font-semibold text-2xl text-brand-dark tabular-nums">
             {isBusy === true && value === "-" ? "…" : String(value)}
           </div>
         </div>
@@ -111,9 +87,15 @@ function IssueList({ title, rows }) {
     return null;
   }
   return (
-    <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
-      <div className="font-semibold text-amber-900 text-sm">{title}</div>
-      <div className="mt-2 space-y-1 text-amber-800 text-sm">
+    <div className="border-brand-border border-t pt-4">
+      <div className="flex items-center gap-2.5 font-medium text-brand-dark text-sm">
+        <span
+          aria-hidden="true"
+          className="size-2 shrink-0 rounded-full bg-portal-attention-mark"
+        />
+        {title}
+      </div>
+      <div className="mt-1.5 space-y-1 ps-4.5 text-brand-muted text-sm">
         {rows.map((row) => (
           <div
             key={row.id || `${row.sourceSheet}:${row.sourceRowNumber}:${row.reason || row.message}`}
@@ -133,7 +115,7 @@ function PreviewRowCard({ row, accepted, onToggle }) {
   const handleToggle = (checked) => onToggle(row.emailNormalized, checked);
 
   return (
-    <div className="rounded-lg border border-brand-border bg-brand-light/30 p-3 text-sm">
+    <div className="py-3 text-sm">
       <div className="flex flex-wrap items-start gap-3">
         <Checkbox
           aria-label={`Accept ${row.email || row.name || "row"}`}
@@ -147,19 +129,21 @@ function PreviewRowCard({ row, accepted, onToggle }) {
         <div className="min-w-0 flex-1 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <ActionBadge action={row.action} />
-            <span className="font-semibold text-citius-blue">{row.name || row.email}</span>
+            <span className="font-semibold text-brand-dark">{row.name || row.email}</span>
             <span className="text-brand-muted">{row.email}</span>
             {row.sourceSheet ? (
-              <span className="text-brand-muted text-xs">
+              <span className="text-[length:var(--portal-meta-size)] text-brand-muted">
                 {row.sourceSheet} row {row.sourceRowNumber}
               </span>
             ) : null}
           </div>
-          {row.message ? <div className="text-amber-800">{row.message}</div> : null}
+          {row.message ? <div className="text-portal-attention">{row.message}</div> : null}
           {(row.changes || []).length > 0 && (
-            <div className="rounded-md border border-sky-200 bg-sky-50/80 px-3 py-2">
-              <div className="font-semibold text-sky-900 text-xs">Changed fields</div>
-              <ul className="mt-1 space-y-1 text-sky-950">
+            <div>
+              <div className="text-[length:var(--portal-meta-size)] text-brand-muted">
+                Changed fields
+              </div>
+              <ul className="mt-0.5 space-y-1 text-brand-dark">
                 {row.changes.map((change) => (
                   <li key={change.field}>
                     <span className="font-medium">
@@ -173,22 +157,24 @@ function PreviewRowCard({ row, accepted, onToggle }) {
               </ul>
             </div>
           )}
-          <details className="text-xs" open={row.action === "created"}>
+          <details
+            className="text-[length:var(--portal-meta-size)]"
+            open={row.action === "created"}
+          >
             <summary className="flex min-h-11 cursor-pointer items-center text-brand-muted">
               Show all fields
             </summary>
-            <div className="grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-x-6 gap-y-3 pb-1 text-sm sm:grid-cols-2 lg:grid-cols-3">
               {AFTER_FIELD_LABELS.map(([field, label]) => (
-                <div
-                  className={`rounded-md border px-2.5 py-1.5 ${
-                    changedFields.has(field)
-                      ? "border-sky-200 bg-white"
-                      : "border-brand-border/70 bg-white/70"
-                  }`}
-                  key={field}
-                >
-                  <div className="font-medium text-brand-muted text-xs">{label}</div>
-                  <div className="mt-0.5 text-brand-dark">{formatFieldValue(after[field])}</div>
+                <div key={field}>
+                  <div className="text-[length:var(--portal-meta-size)] text-brand-muted">
+                    {label}
+                  </div>
+                  <div
+                    className={`mt-0.5 text-brand-dark ${changedFields.has(field) ? "font-semibold" : ""}`}
+                  >
+                    {formatFieldValue(after[field])}
+                  </div>
                 </div>
               ))}
             </div>
@@ -317,7 +303,7 @@ function useStaffWorkbookImportController() {
       dispatch({ preview: result, type: "previewSuccess" });
     } catch (err) {
       dispatch({
-        error: importErrorMessage(err, "Unable to preview staff workbook updates."),
+        error: mapMutationError(err, "Unable to preview staff workbook updates."),
         type: "previewFailure",
       });
     }
@@ -337,7 +323,7 @@ function useStaffWorkbookImportController() {
       }
     } catch (err) {
       dispatch({
-        error: err?.message || "Unable to read leave matrix workbook.",
+        error: mapMutationError(err, "Unable to read leave matrix workbook."),
         type: "parseFailure",
       });
     }
@@ -382,10 +368,10 @@ function useStaffWorkbookImportController() {
       await runPreview(parsedRows, { clearApplyResult: false });
     } catch (err) {
       dispatch({
-        error:
-          err?.data ||
-          err?.message ||
-          "Unable to apply staff updates. Review the workbook and try again.",
+        error: mapMutationError(
+          err,
+          "Unable to apply staff updates. Review the workbook and try again."
+        ),
         type: "applyFailure",
       });
     }
@@ -470,12 +456,12 @@ function WorkbookImportNotices({ acceptedCount, applyResult, error, previewSumma
         </div>
       ) : null}
       {error ? (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-red-700 text-sm">
+        <div className="portal-form-alert" role="alert">
           {error}
         </div>
       ) : null}
       {applyResult?.summary ? (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-emerald-900 text-sm">
+        <div className="font-medium text-portal-success text-sm">
           Last apply: {applyResult.summary.created} created, {applyResult.summary.updated} updated,{" "}
           {applyResult.summary.unchanged} unchanged, {applyResult.summary.skipped} skipped.
         </div>
@@ -499,15 +485,15 @@ function WorkbookImportStatus({
   const previewSkippedRows = previewSkippedIssues(previewRows);
   return (
     <>
-      <SummaryTiles
-        isBusy={isParsing || isPreviewing}
-        totals={workbookTotals({ parsed, parsedRows, parserSkipped, previewSummary })}
-      />
       <WorkbookImportNotices
         acceptedCount={acceptedCount}
         applyResult={applyResult}
         error={error}
         previewSummary={previewSummary}
+      />
+      <SummaryTiles
+        isBusy={isParsing || isPreviewing}
+        totals={workbookTotals({ parsed, parsedRows, parserSkipped, previewSummary })}
       />
       {parserSkipped.length > 0 ? (
         <IssueList
@@ -537,7 +523,7 @@ function WorkbookImportReview({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="font-semibold text-citius-blue text-sm">Review changes</div>
+        <div className="font-heading font-semibold text-base text-brand-dark">Review changes</div>
         {applicableRows.length > 0 ? (
           <Checkbox
             aria-label={`Accept all created/updated rows (${applicableRows.length})`}
@@ -550,7 +536,7 @@ function WorkbookImportReview({
           </Checkbox>
         ) : null}
       </div>
-      <div className="max-h-[32rem] space-y-3 overflow-y-auto pr-1">
+      <div className="max-h-[32rem] divide-y divide-brand-border overflow-y-auto border-brand-border border-y pr-1">
         {previewRows.map((row) => (
           <PreviewRowCard
             accepted={acceptedEmails.has(row.emailNormalized)}
@@ -579,17 +565,12 @@ function WorkbookImportActions({
   return (
     <div className="flex flex-wrap justify-end gap-2">
       {parsed || preview || fileName ? (
-        <button
-          className="portal-small-btn border-brand-border bg-brand-light text-brand-dark hover:bg-brand-light/70"
-          disabled={busy}
-          onClick={handleReset}
-          type="button"
-        >
+        <button className="portal-outline-btn" disabled={busy} onClick={handleReset} type="button">
           Reset
         </button>
       ) : null}
       <button
-        className="portal-small-btn bg-citius-blue text-white hover:bg-citius-blue/90 disabled:opacity-60"
+        className="portal-primary-btn disabled:opacity-60"
         disabled={busy || !parsedRows.length || acceptedCount === 0}
         onClick={handleApply}
         type="button"
@@ -634,13 +615,13 @@ export function StaffWorkbookImportPanel({ onClose }) {
   } = useStaffWorkbookImportController();
 
   return (
-    <section className="rounded-lg border border-brand-border bg-white p-5 shadow-sm md:p-6">
+    <section>
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="font-heading font-semibold text-citius-blue text-lg md:text-xl">
+          <h2 className="font-heading font-semibold text-base text-brand-dark">
             Leave matrix workbook
           </h2>
-          <p className="mt-1 text-brand-muted text-sm">
+          <p className="mt-0.5 max-w-3xl text-[length:var(--portal-meta-size)] text-brand-muted">
             Upload the staff leave matrix workbook to review new or changed staff records and
             approver routing before applying.
           </p>
@@ -657,18 +638,27 @@ export function StaffWorkbookImportPanel({ onClose }) {
         ) : null}
       </div>
 
-      <div className="space-y-4">
-        <label className="block rounded-lg border border-brand-border border-dashed bg-brand-light/40 p-4">
-          <span className="font-semibold text-citius-blue text-sm">Leave matrix spreadsheet</span>
+      <div className="space-y-6">
+        <label className="block">
+          <span className="font-medium text-brand-dark text-sm">Leave matrix spreadsheet</span>
+          <span
+            className="mt-0.5 block text-[length:var(--portal-meta-size)] text-brand-muted"
+            id="staff-workbook-format"
+          >
+            Excel workbook (.xlsx). Save an older .xls or a .csv file as .xlsx first.
+          </span>
           <input
-            accept=".xlsx,.xls,.csv"
-            className="mt-2 block w-full text-brand-dark text-sm file:mr-3 file:rounded-md file:border-0 file:bg-citius-blue file:px-3 file:py-2 file:font-semibold file:text-sm file:text-white disabled:opacity-60"
+            accept={STAFF_WORKBOOK_ACCEPT}
+            aria-describedby="staff-workbook-format"
+            className="portal-file-input mt-1.5 disabled:opacity-60"
             disabled={busy}
             onChange={handleFile}
             type="file"
           />
           {fileName ? (
-            <span className="mt-2 block text-brand-muted text-xs">{fileName}</span>
+            <span className="mt-2 block text-[length:var(--portal-meta-size)] text-brand-muted">
+              {fileName}
+            </span>
           ) : null}
         </label>
 
