@@ -5,6 +5,7 @@ import { components, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import betterAuthSchema from "../betterAuth/schema";
 import schema from "../schema";
+import { seedEarlier } from "../seedClock.fixture";
 import { modules } from "../test.setup";
 
 const betterAuthModules = import.meta.glob("../betterAuth/**/*.ts");
@@ -638,7 +639,9 @@ describe("traveller retention (anonymise 3 years after the trip)", () => {
 
   test("strips personal fields but keeps the row, the counts and the financial links", async () => {
     const t = harness();
+    const backToNow = seedEarlier();
     const f = await seedTravellers(t);
+    backToNow();
     const result = await t.mutation(internal.crm.retention.travellers.purgeExpired, {});
     expect(result).toEqual({
       counts: { anonymised: 2, kept_trip_recent: 2, kept_undated: 1 },
@@ -990,7 +993,9 @@ describe("booking and invoice retention (8 years)", () => {
 
   test("anonymises old bookings, deletes old invoices, keeps amounts and anything newer", async () => {
     const t = harness();
+    const backToNow = seedEarlier();
     const f = await seedFinance(t);
+    backToNow();
     await runAll(t);
     const state = await t.run(async (ctx) => ({
       entitlements: (await ctx.db.query("customerJourneyEntitlements").collect()).map(
@@ -1088,6 +1093,8 @@ describe("inactive customer account retention (3 years)", () => {
       staff?: boolean;
     } = {}
   ) {
+    // Profiles are scanned by creation time, so the account is written "back then".
+    vi.setSystemTime(OLD);
     const email = `${key}@customer.test`;
     const user = await t.mutation(components.betterAuth.adapter.create, {
       input: {
@@ -1122,8 +1129,6 @@ describe("inactive customer account retention (3 years)", () => {
         model: "session",
       },
     });
-    // Profiles are scanned by creation time, so they are written "back then".
-    vi.setSystemTime(OLD);
     const ids = await t.run(async (ctx) => {
       const profileId = await ctx.db.insert("userProfiles", {
         authUserId: canonical,

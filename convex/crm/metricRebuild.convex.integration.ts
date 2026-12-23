@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
+import { seedEarlier } from "../seedClock.fixture";
 import { type MetricHarness, metricHarness, NOW } from "./metric.fixture";
 import { METRIC_VERSION } from "./metricAggregates";
 import { METRIC_SOURCE_TYPES } from "./metricTypes";
@@ -36,6 +37,7 @@ const loseScheduled = ({ t }: MetricHarness) =>
   });
 
 async function seeded(invoices = 2) {
+  const backToNow = seedEarlier();
   const h = metricHarness();
   const [admin, jobCardId] = await Promise.all([h.admin(), h.job(), h.expense(), h.enquiry()]);
   const ids: Id<"invoices">[] = [];
@@ -43,6 +45,7 @@ async function seeded(invoices = 2) {
     ids.push(await h.invoice(jobCardId));
   }
   await h.recount();
+  backToNow();
   const revenue = async () => {
     const { aggregateCoverage, summary } = await admin.query(
       api.crm.finance.getFinanceOverview,
@@ -216,7 +219,8 @@ describe("Refusals", () => {
     await h.t.mutation(internal.crm.metricAggregates.sweepProjectionPage, page);
     await expect(start(h)).rejects.toThrow("is running");
     await loseScheduled(h);
-    vi.setSystemTime(NOW + 60 * 60 * 1000);
+    // A step ran up to 1 ms after this frozen clock.
+    vi.setSystemTime(NOW + 60 * 60 * 1000 + 1);
     expect(await start(h)).toMatchObject({ started: true });
     // A page of the stopped recount that still arrives counts nothing.
     expect(
@@ -255,8 +259,10 @@ describe("Whether the forced recount of a release ended", () => {
       sourcesTotal: 10,
       state: "never started",
     });
+    const backToNow = seedEarlier();
     await Promise.all([h.job(), h.expense(), h.enquiry()]);
     await h.recount();
+    backToNow();
     expect(await progress()).toMatchObject({ generation: 1, sourcesDone: 10, state: "finished" });
 
     const { generation } = await h.t.mutation(reconcileAll, { force: true });
@@ -281,7 +287,8 @@ describe("Whether the forced recount of a release ended", () => {
       alreadyRunning: true,
     });
 
-    vi.setSystemTime(NOW + 60 * 60 * 1000);
+    // A step ran up to 1 ms after this frozen clock.
+    vi.setSystemTime(NOW + 60 * 60 * 1000 + 1);
     // What the release step used to rely on: both look as if it had ended.
     expect(await h.t.mutation(reconcileAll, {})).toMatchObject({ alreadyRunning: false });
     expect(await h.audit()).toMatchObject(clean);

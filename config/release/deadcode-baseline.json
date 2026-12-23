@@ -71,6 +71,6 @@
     "unresolved|scripts/browser-smoke.test.ts|{\"name\":\"scripts/browser-smoke.ts\"}"
   ],
   "generatedAt": "2026-11-09T07:55:37.405Z",
-  "knipVersion": "6.44.1",
+  "knipVersion": "6.57.0",
   "schemaVersion": 1
 }

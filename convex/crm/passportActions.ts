@@ -186,7 +186,10 @@ export const encryptAndStorePassport = action({
     try {
       const fileBytes = new Uint8Array(await fileBlob.arrayBuffer());
       const encryptedBuffer = encryptPassportPayload(Buffer.from(fileBytes));
-      encryptedStorageId = await ctx.storage.store(new Blob([new Uint8Array(encryptedBuffer)]));
+      // Convex storage refuses a file without a type when a Node action stores it.
+      encryptedStorageId = await ctx.storage.store(
+        new Blob([new Uint8Array(encryptedBuffer)], { type: "application/octet-stream" })
+      );
 
       const { encryptedPayload, lastFour } = encryptPassportDetailsPayload(args);
 

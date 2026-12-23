@@ -373,7 +373,8 @@ test.each([
         await ctx.db.patch("staffUsers", personId(f, "dualHead"), { roles: ["Admin"] });
       }
     });
-    vi.setSystemTime(NOW + NOTIFICATION_LEASE_MS);
+    // The claim ran up to 1 ms after this frozen clock, and its lease with it.
+    vi.setSystemTime(NOW + NOTIFICATION_LEASE_MS + 1);
     expect(await f.t.mutation(claim, { jobId: job._id })).toBeNull();
     expect(await f.t.run((ctx) => ctx.db.get("notificationEmailOutbox", job._id))).toMatchObject({
       failureCode: "recipient_access_changed",

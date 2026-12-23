@@ -21,9 +21,9 @@ describe("Required target-neutral quality suite", () => {
   });
 
   test("rejects local runtime drift from the hosted Bun version", () => {
-    expect(PINNED_BUN_VERSION).toBe("1.4.4");
-    expect(() => assertPinnedBunVersion("1.4.4")).not.toThrow();
-    expect(() => assertPinnedBunVersion("1.4.3")).toThrow("requires Bun 1.4.4");
+    expect(PINNED_BUN_VERSION).toBe("1.5.0");
+    expect(() => assertPinnedBunVersion("1.5.0")).not.toThrow();
+    expect(() => assertPinnedBunVersion("1.4.4")).toThrow("requires Bun 1.5.0");
     expect(() => assertPinnedBunVersion(undefined)).toThrow("received unknown");
   });
 

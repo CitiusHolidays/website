@@ -371,11 +371,16 @@ async function chooseFile(file = new File(["x"], "guests.xlsx")) {
   await settle();
 }
 
-/** The browser here does not say that it is online, and no link is made offline. */
-async function makeLink() {
+/** The browser here does not say that it is online, and the pages take that for offline. */
+async function goOnline() {
   Object.defineProperty(navigator, "onLine", { configurable: true, value: true });
   cleanups.push(() => Reflect.deleteProperty(navigator, "onLine"));
   await act(async () => window.dispatchEvent(new Event("online")));
+}
+
+/** No link is made offline. */
+async function makeLink() {
+  await goOnline();
   await press("Make 1 link");
   await until(() => document.body.textContent.includes("shown only now"));
 }
@@ -597,10 +602,13 @@ const GUARDED = [
   },
   {
     change: async () => {
+      // Offline alone makes the page ask. Here it has to ask because the save was refused.
+      await goOnline();
       await until(planStop);
       await act(async () => planStop().click());
       await type("What happens");
-      await until(() => document.body.textContent.includes("Not saved. Try again."));
+      await until(() => document.body.textContent.includes("Your changes are still here."));
+      expect(document.body.textContent).toContain("Your changes are still here.");
     },
     file: "travellerApp/parts/day-plan/usePlanDesk.ts",
     show: () => <TravellerAppPart part="DayPlanPart" />,

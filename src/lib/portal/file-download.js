@@ -2,8 +2,9 @@ import {
   PORTAL_FILE_DOWNLOAD_LIMIT as SHARED_DOWNLOAD_LIMIT,
   PORTAL_FILE_DOWNLOAD_WINDOW_MS as SHARED_DOWNLOAD_WINDOW_MS,
 } from "@convex/crm/lib/portalFileDownloadPolicy";
-import { fetchAuthAction, getServerUser, getToken } from "@/lib/auth-server";
+import { fetchAuthAction, getToken } from "@/lib/auth-server";
 import { portalFileErrorResponse, portalFileResponse } from "@/lib/portal/file-response";
+import { isRuntimeString } from "../runtimeValues";
 
 export const PORTAL_FILE_DOWNLOAD_LIMIT = SHARED_DOWNLOAD_LIMIT;
 export const PORTAL_FILE_DOWNLOAD_WINDOW_MS = SHARED_DOWNLOAD_WINDOW_MS;
@@ -15,7 +16,7 @@ export const PORTAL_FILE_DOWNLOAD_WINDOW_MS = SHARED_DOWNLOAD_WINDOW_MS;
  *
  * This process-local guard provides fast edge feedback. The Convex actions
  * independently consume the shared per-identity limit before reading bytes,
- * so direct action calls and identity-lookup failures cannot bypass the cap.
+ * so direct action calls and unreadable tokens cannot bypass the cap.
  */
 const downloadWindows = new Map();
 
@@ -73,6 +74,22 @@ export function consumePortalFileDownload(userId, now = Date.now()) {
   };
 }
 
+/**
+ * Who a token from `getToken` belongs to: the same person the shared Convex limit counts by issuer
+ * and id.
+ *
+ * Only for the local limiter. The token came straight from our own auth service, and Convex checks
+ * its signature before it gives out a file, so reading it here decides nothing about access.
+ */
+export function portalFileTokenIdentity(token) {
+  try {
+    const { sub } = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8"));
+    return isRuntimeString(sub) ? sub : null;
+  } catch {
+    return null;
+  }
+}
+
 function rateLimitResponse(rateLimit) {
   const headers = new Headers({
     "Cache-Control": "private, no-store, max-age=0",
@@ -90,26 +107,19 @@ function rateLimitResponse(rateLimit) {
 /**
  * Shared route handler for portal file downloads.
  *
- * Passing the request token through avoids performing token exchange twice.
- * `getServerUser` is only used to identify an authenticated principal for the
- * limiter; the Convex action remains the source of truth for file access.
+ * Passing the request token through avoids performing token exchange twice, and the limiter reads
+ * the person from it, so a download asks Convex twice (token, file) and not three times.
+ * The Convex action remains the source of truth for file access.
  */
 export async function downloadPortalFile({ action, args }) {
   let token;
-  let user = null;
   try {
     token = await getToken();
-    if (token) {
-      user = await getServerUser({ token });
-    }
   } catch {
     // Let the authenticated Convex action produce the canonical auth error.
-    // A transient identity lookup must not turn a valid action into a bypass
-    // of its record-level permission checks.
-    user = null;
   }
 
-  const userId = user?.id ?? user?.email ?? null;
+  const userId = token ? portalFileTokenIdentity(token) : null;
   if (userId) {
     const rateLimit = consumePortalFileDownload(userId);
     if (!rateLimit.allowed) {

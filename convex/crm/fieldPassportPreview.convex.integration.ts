@@ -2,9 +2,10 @@ import { convexTest } from "convex-test";
 import sharp from "sharp";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import { encryptBuffer } from "../lib/encryption";
 import schema from "../schema";
+import { seedEarlier } from "../seedClock.fixture";
 import { modules } from "../test.setup";
 
 // Synthetic data only: generated images and a generated PDF header, never a real passport.
@@ -361,8 +362,10 @@ describe("one audit row per open", () => {
 
   test("an open lasts under ten minutes from its first call, then the openId starts a new one", async () => {
     freezeClockAt(IN_WINDOW);
+    const backToNow = seedEarlier();
     const f = await seed();
     await f.storeScan(f.ids.photo, await syntheticCameraJpeg(1200, 800), "image/jpeg");
+    backToNow();
     const read = (variant: "full" | "preview") =>
       f.actor("tm").action(api.crm.fieldPassportActions.getFieldPassportFile, {
         openId: "open-b",
@@ -520,7 +523,8 @@ describe("the rate limit counts opens", () => {
 
 describe("a preview is held to every field passport check", () => {
   test("another Tour Manager, an office role, outside the window, pilot off", async () => {
-    freezeClockAt(IN_WINDOW);
+    // Convex time never goes back, so the times below only go forward.
+    freezeClockAt(Date.parse("2026-11-08T18:29:00Z"));
     const f = await seed();
     await f.storeScan(f.ids.photo, await syntheticCameraJpeg(1200, 800), "image/jpeg");
     await f.storeScan(f.ids.pdf, SYNTHETIC_PDF, "application/pdf");
@@ -531,6 +535,11 @@ describe("a preview is held to every field passport check", () => {
         variant: "preview",
       });
 
+    // Batchless trip 10-12 Nov: closed before 9 Nov 00:00 IST and after 13 Nov 24:00 IST.
+    await expect(preview("tm", f.ids.photo)).rejects.toThrow("day before the trip starts");
+    await expect(preview("tm", f.ids.pdf)).rejects.toThrow("day before the trip starts");
+
+    vi.setSystemTime(IN_WINDOW);
     for (const travellerId of [f.ids.photo, f.ids.pdf]) {
       // No own assignment on the Job Card.
       await expect(preview("tm-other", travellerId)).rejects.toThrow("FORBIDDEN");
@@ -538,17 +547,19 @@ describe("a preview is held to every field passport check", () => {
       await expect(preview("ops-head", travellerId)).rejects.toThrow("FORBIDDEN");
     }
 
-    // Batchless trip 10-12 Nov: closed before 9 Nov 00:00 IST and after 13 Nov 24:00 IST.
-    vi.setSystemTime(Date.parse("2026-11-08T18:29:00Z"));
-    await expect(preview("tm", f.ids.photo)).rejects.toThrow("day before the trip starts");
-    await expect(preview("tm", f.ids.pdf)).rejects.toThrow("day before the trip starts");
-    vi.setSystemTime(Date.parse("2026-11-13T18:31:00Z"));
-    await expect(preview("tm", f.ids.photo)).rejects.toThrow("day after it ends");
-
-    vi.setSystemTime(IN_WINDOW);
-    await f.t.run((ctx) => ctx.db.patch("jobCards", f.ids.jobCardId, { appPilot: undefined }));
+    const switchPilot = (appPilot: Doc<"jobCards">["appPilot"]) =>
+      f.t.run(async (ctx) => {
+        const before = (await ctx.db.get("jobCards", f.ids.jobCardId))?.appPilot;
+        await ctx.db.patch("jobCards", f.ids.jobCardId, { appPilot });
+        return before;
+      });
+    const pilot = await switchPilot(undefined);
     await expect(preview("tm", f.ids.photo)).rejects.toThrow("APP_PILOT_OFF");
     await expect(preview("tm", f.ids.pdf)).rejects.toThrow("APP_PILOT_OFF");
+    await switchPilot(pilot);
+
+    vi.setSystemTime(Date.parse("2026-11-13T18:31:00Z"));
+    await expect(preview("tm", f.ids.photo)).rejects.toThrow("day after it ends");
     expect(await f.audit()).toEqual([]);
   });
 
@@ -600,5 +611,45 @@ describe("a preview is held to every field passport check", () => {
         variant: "preview",
       })
     ).rejects.toThrow("PORTAL_FILE_RATE_LIMITED");
+  });
+});
+
+describe("passport scan upload", () => {
+  test("stores the encrypted scan with a content type and serves the uploaded file back", async () => {
+    freezeClockAt(IN_WINDOW);
+    const f = await seed();
+    const opsHead = f.actor("ops-head");
+    const upload = async (bytes: Buffer, fileName: string, mimeType: string) => {
+      const tempStorageId = await f.t.run((ctx) =>
+        ctx.storage.store(new Blob([new Uint8Array(bytes)], { type: mimeType }))
+      );
+      await opsHead.action(api.crm.passportActions.encryptAndStorePassport, {
+        fileName,
+        fileSize: bytes.byteLength,
+        mimeType,
+        tempStorageId,
+        travellerId: f.ids.pdf,
+      });
+      return tempStorageId;
+    };
+    const storedFiles = () => f.t.run((ctx) => ctx.db.system.query("_storage").collect());
+
+    await upload(Buffer.from("synthetic first scan"), "first-scan.jpg", "image/jpeg");
+    const [firstStored] = await storedFiles();
+    // Convex's Node runner sends an untyped Blob with an empty Content-Type, and storage refuses it.
+    expect(firstStored?.contentType).toBe("application/octet-stream");
+
+    await upload(SYNTHETIC_PDF, "second-scan.pdf", "application/pdf");
+    // Only the newest encrypted scan is left: both plain uploads and the replaced scan are gone.
+    const files = await storedFiles();
+    expect(files).toHaveLength(1);
+    expect(files[0]?._id).not.toBe(firstStored?._id);
+    expect(files[0]?.contentType).toBe("application/octet-stream");
+
+    const download = await opsHead.action(api.crm.passportActions.getPassportFile, {
+      travellerId: f.ids.pdf,
+    });
+    expect(download).toMatchObject({ fileName: "second-scan.pdf", mimeType: "application/pdf" });
+    expect(Buffer.from(download.bytes).equals(SYNTHETIC_PDF)).toBe(true);
   });
 });
