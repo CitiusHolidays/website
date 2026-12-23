@@ -74,8 +74,8 @@ describe("Package and test discovery contract", () => {
     expect(packageJson.scripts.doctor).toBe("react-doctor");
     expect(packageJson.devDependencies["react-doctor"]).toBe("0.9.23");
     expect(packageJson.dependencies.effect).toBe("4.1.2");
-    expect(packageJson.devDependencies.oxlint).toBe("1.91.0");
-    expect(packageJson.devDependencies["@oxlint/plugins"]).toBe("1.91.0");
+    expect(packageJson.devDependencies.oxlint).toBe("1.99.0");
+    expect(packageJson.devDependencies["@oxlint/plugins"]).toBe("1.99.0");
     expect(packageJson.devDependencies["@typescript/native"]).toBe("npm:typescript@7.1.2");
     expect(packageJson.devDependencies.typescript).toBe("6.0.3");
     expect(packageJson.scripts.lint).toBe("ultracite check && bun run lint:anti-slop");
