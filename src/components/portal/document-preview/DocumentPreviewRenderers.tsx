@@ -46,6 +46,8 @@ interface DocumentPreviewRendererProps {
   onWarning: (message: string) => void;
 }
 
+/** Numbers and dates keep one form for everyone, whatever language the browser is set to. */
+const REGIONAL_FORMAT = "en-US";
 const RESOURCE_LIMITS = {
   maxArchiveEntries: 4096,
   maxArchiveEntryBytes: 64 * 1024 * 1024,
@@ -773,8 +775,9 @@ async function loadDocxViewer(
   const { DocxDocument, DocxScrollViewer } = await import("@silurus/ooxml/docx");
   const document = await DocxDocument.load(bytes.slice(0), {
     mode: "worker",
+    // No `fonts`: the viewer then contacts no font service (it used to be useGoogleFonts: false).
+    regionalFormat: REGIONAL_FORMAT,
     resourceLimits: RESOURCE_LIMITS,
-    useGoogleFonts: false,
     workerTimeoutMs: OOXML_WORKER_TIMEOUT_MS,
   });
   const viewer = DocxScrollViewer.fromDocument(container, document, {
@@ -805,8 +808,9 @@ async function loadPptxViewer(
   const { PptxPresentation, PptxScrollViewer } = await import("@silurus/ooxml/pptx");
   const presentation = await PptxPresentation.load(bytes.slice(0), {
     mode: "worker",
+    // No `fonts`: the viewer then contacts no font service (it used to be useGoogleFonts: false).
+    regionalFormat: REGIONAL_FORMAT,
     resourceLimits: RESOURCE_LIMITS,
-    useGoogleFonts: false,
     workerTimeoutMs: OOXML_WORKER_TIMEOUT_MS,
   });
   const viewer = PptxScrollViewer.fromPresentation(container, presentation, {
@@ -851,8 +855,9 @@ async function loadXlsxViewer(
   const { XlsxViewer, XlsxWorkbook } = await import("@silurus/ooxml/xlsx");
   const workbook = await XlsxWorkbook.load(prepared.bytes, {
     mode: "worker",
+    // No `fonts`: the viewer then contacts no font service (it used to be useGoogleFonts: false).
+    regionalFormat: REGIONAL_FORMAT,
     resourceLimits: RESOURCE_LIMITS,
-    useGoogleFonts: false,
     workerTimeoutMs: OOXML_WORKER_TIMEOUT_MS,
   });
   const viewer = XlsxViewer.fromWorkbook(container, workbook, {

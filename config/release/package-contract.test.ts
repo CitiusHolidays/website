@@ -31,16 +31,22 @@ describe("Package and test discovery contract", () => {
 
     expect(dependencies.next).toBe("16.5.3");
     expect(devDependencies["@next/playwright"]).toBe(dependencies.next);
-    expect(dependencies.sharp).toBe("0.35.5");
+    expect(dependencies.sharp).toBe("0.35.6");
     expect(overrides.sharp).toBe(dependencies.sharp);
     expect(dependencies.next).not.toContain("preview");
     expect(dependencies["next-sanity"]).toBeUndefined();
     expect(dependencies["@sanity/client"]).toBeDefined();
     expect(dependencies["@portabletext/react"]).toBeDefined();
     expect(dependencies.groq).toBeUndefined();
-    expect(dependencies["brace-expansion"]).toBe("1.1.21");
-    expect(dependencies.undici).toBe("7.30.2");
-    expect(dependencies.dompurify).toBe("3.4.17");
+    expect(dependencies["brace-expansion"]).toBe("1.1.22");
+    expect(dependencies.undici).toBe("7.30.5");
+    expect(dependencies.dompurify).toBe("3.5.2");
+    expect(overrides).toMatchObject({
+      "cross-spawn": "7.1.2",
+      domutils: "4.1.2",
+      parse5: "8.1.1",
+      unzipper: "0.12.5",
+    });
   });
 
   test("Keeps the standalone Sanity Studio on its reviewed runtime contract", () => {
@@ -73,7 +79,7 @@ describe("Package and test discovery contract", () => {
     ).not.toContain("bun-version-file");
     expect(packageJson.scripts.doctor).toBe("react-doctor");
     expect(packageJson.devDependencies["react-doctor"]).toBe("0.9.23");
-    expect(packageJson.dependencies.effect).toBe("4.1.2");
+    expect(packageJson.dependencies.effect).toBe("4.2.1");
     expect(packageJson.devDependencies.oxlint).toBe("1.99.0");
     expect(packageJson.devDependencies["@oxlint/plugins"]).toBe("1.99.0");
     expect(packageJson.devDependencies["@typescript/native"]).toBe("npm:typescript@7.1.2");

@@ -61,7 +61,7 @@ release scanners and codemods.
 
 Use [Rat Stack's agent guide](https://ratstack.sh/llms.txt) for discovery and its
 [source at `16db4de8`](https://github.com/joelhooks/rat-stack/tree/16db4de8b861c1fd0414b27481294a52769eef9c)
-as a reference. Citius now pins stable Effect `4.1.2`. Check
+as a reference. Citius now pins stable Effect `4.2.1`. Check
 installed `node_modules/effect/src` and `ai-docs` before borrowing APIs. This ADR,
 repository instructions, and existing Next.js/Convex architecture remain authoritative.
 

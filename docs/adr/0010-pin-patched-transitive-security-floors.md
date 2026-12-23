@@ -22,10 +22,12 @@ use different export shapes, and the graph legitimately contains Undici 7 and
 
 ## Decision
 
-- Pin `brace-expansion@1.1.21` and `undici@7.30.2` as explicit security floors
+- Pin `brace-expansion@1.1.22` and `undici@7.30.5` as explicit security floors
   in the root manifest.
 - Keep the compatible patched lock resolutions for every installed major:
-  `brace-expansion` 1.1.21, 2.1.7, and 5.0.12; Undici 7.30.2 and 8.12.4.
+  `brace-expansion` 1.1.22, 2.1.7, and 5.0.12; Undici 7.30.5 and 8.14.1.
+- Override `cross-spawn@7.1.2`, `domutils@4.1.2`, `parse5@8.1.1` and
+  `unzipper@0.12.5`, which reach the graph only through other packages.
 - Verify reproducibility with `bun install --frozen-lockfile` and enforce the
   result with `bun audit --audit-level=high`.
 - Keep the separate `citius-blog` Sanity Studio independent; this decision
@@ -35,5 +37,10 @@ use different export shapes, and the graph legitimately contains Undici 7 and
 
 The production application no longer installs the Sanity Studio/CLI through a
 reader-only dependency, and high or critical advisories fail the release gate.
+ExcelJS's streaming reader (`stream.xlsx.WorkbookReader`) does not work with
+`unzipper` 0.12. Nothing here uses it: workbooks are loaded whole
+(`workbook.xlsx.load`) and only written as a stream. Replace the override
+before anyone starts to use that reader.
+
 When Bun can refresh compatible nested versions reliably, the direct security
 floors may be removed only after a frozen install and audit remain clean.
