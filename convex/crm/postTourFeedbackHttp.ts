@@ -2,6 +2,7 @@ import { ConvexError } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { type ActionCtx, httpAction } from "../_generated/server";
+import { readBoundedBody } from "../lib/boundedBody";
 import { POST_TOUR_PHOTO_MAX_BYTES } from "../lib/postTourFeedbackValidators";
 import { isRuntimeString } from "../lib/runtimeValues";
 
@@ -10,37 +11,14 @@ const IMAGE_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 class PhotoTooLargeError extends Error {}
 
 async function boundedPhotoBody(request: Request) {
-  const declaredSize = Number(request.headers.get("content-length"));
-  if (declaredSize > POST_TOUR_PHOTO_MAX_BYTES) {
+  const body = await readBoundedBody(request, POST_TOUR_PHOTO_MAX_BYTES);
+  if (!body) {
     throw new PhotoTooLargeError();
   }
-  const reader = request.body?.getReader();
-  if (!reader) {
+  if (!body.size) {
     throw new ConvexError("Choose a photo to upload.");
   }
-  const chunks: ArrayBuffer[] = [];
-  let size = 0;
-  try {
-    while (true) {
-      // biome-ignore lint/performance/noAwaitInLoops: stream reads must remain sequential to enforce the byte limit before accepting another chunk.
-      const chunk = await reader.read();
-      if (chunk.done) {
-        break;
-      }
-      size += chunk.value.byteLength;
-      if (size > POST_TOUR_PHOTO_MAX_BYTES) {
-        await reader.cancel();
-        throw new PhotoTooLargeError();
-      }
-      chunks.push(new Uint8Array(chunk.value).buffer);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  if (!size) {
-    throw new ConvexError("Choose a photo to upload.");
-  }
-  return new Blob(chunks);
+  return body;
 }
 
 export async function handlePhotoUpload(ctx: ActionCtx, request: Request) {

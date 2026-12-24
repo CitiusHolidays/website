@@ -81,6 +81,8 @@ export const __convexExportSurface = [
   crm_expenseAttachments.verifyExpenseProofMutationAccess,
   crm_expenseAttachments.getAttachmentRecord,
   crm_expenseAttachments.saveExpenseProof,
+  crm_expenseAttachments.startProofUpload,
+  crm_expenseAttachments.finishProofUpload,
   crm_expenseAttachments.deleteExpenseProof,
   crm_finance.listInvoices,
   crm_finance.createInvoice,

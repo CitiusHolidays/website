@@ -4,6 +4,7 @@ import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { type ActionCtx, httpAction } from "../_generated/server";
 import { APP_FEEDBACK_ERRORS } from "../lib/appTripFeedback";
+import { readBoundedBody } from "../lib/boundedBody";
 import { hasOwnKey, isRuntimeObject, isRuntimeString } from "../lib/runtimeValues";
 import {
   TRAVELER_FEEDBACK_CATEGORIES,
@@ -40,33 +41,14 @@ interface UnparsedTravelerSubmission {
 }
 
 async function boundedBody(request: Request, maxBytes: number) {
-  if (Number(request.headers.get("content-length")) > maxBytes) {
-    throw new FeedbackBodyTooLarge();
-  }
-  const reader = request.body?.getReader();
-  if (!reader) {
+  if (!request.body) {
     throw new ConvexError("Add your feedback before submitting.");
   }
-  const chunks: ArrayBuffer[] = [];
-  let size = 0;
-  try {
-    while (true) {
-      // biome-ignore lint/performance/noAwaitInLoops: Read sequentially to reject oversized bodies before buffering another chunk.
-      const chunk = await reader.read();
-      if (chunk.done) {
-        break;
-      }
-      size += chunk.value.byteLength;
-      if (size > maxBytes) {
-        await reader.cancel();
-        throw new FeedbackBodyTooLarge();
-      }
-      chunks.push(new Uint8Array(chunk.value).buffer);
-    }
-  } finally {
-    reader.releaseLock();
+  const body = await readBoundedBody(request, maxBytes);
+  if (!body) {
+    throw new FeedbackBodyTooLarge();
   }
-  return new Blob(chunks);
+  return body;
 }
 
 async function requestHash(request: Request) {
