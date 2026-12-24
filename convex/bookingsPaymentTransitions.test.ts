@@ -313,17 +313,16 @@ describe("ConfirmBookingByOrderId transitions", () => {
       trips: [baseTrip({ availableSeats: 1 })],
     });
 
-    await expect(
+    const result = await confirmBookingByOrderIdHandler(
       // SAFETY: This test controls the asserted value at the framework boundary below.
-      confirmBookingByOrderIdHandler(
-        fromAny<never, unknown>(ctx),
-        captureArgs("pay_late", "payment.captured")
-      )
-    ).rejects.toThrow("No seats available for confirmation");
+      fromAny<never, unknown>(ctx),
+      captureArgs("pay_late", "payment.captured")
+    );
 
+    expect(result).toMatchObject({ paymentHold: "seats_unavailable", success: false });
     expect(tables.bookings[0]?.status).toBe("failed");
     expect(tables.trips[0]?.availableSeats).toBe(1);
-    expect(tables.bookingPaymentEvents).toHaveLength(0);
+    expect(tables.bookingPaymentEvents).toHaveLength(1);
   });
 
   test("Serialized concurrent capture retries debit inventory once", async () => {

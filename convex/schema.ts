@@ -16,6 +16,7 @@ import {
   travelTypeValidator,
 } from "./crm/queryValidators";
 import { bookingInvoiceFields } from "./lib/bookingInvoiceValidators";
+import { paymentHoldReasonValidator } from "./lib/bookingPaymentHold";
 import { dayPlanDayValidator } from "./lib/dayPlan";
 import { destinationGuideContentValidator } from "./lib/destinationGuide";
 import { boothAvailability, boothCounts, boothScene } from "./lib/eventPhotoBoothValidators";
@@ -352,6 +353,8 @@ export default defineSchema({
     paymentId: v.optional(v.string()),
     providerEventId: v.string(),
     reason: v.string(),
+    // The amount of this one refund, for refund events (minor units).
+    refundAmount: v.optional(v.number()),
     statusAfter: bookingStatus,
     statusBefore: bookingStatus,
     transition: v.union(
@@ -362,6 +365,7 @@ export default defineSchema({
     ),
   })
     .index("by_providerEventId", ["providerEventId"])
+    .index("by_paymentId", ["paymentId"])
     .index("by_bookingId_createdAt", ["bookingId", "createdAt"]),
 
   // One GST tax invoice per confirmed website booking payment. Issued rows are
@@ -387,6 +391,19 @@ export default defineSchema({
     inventoryDebitedEventId: v.optional(v.string()),
     legacyBookingId: v.optional(v.string()),
     notes: v.optional(v.string()),
+    // The latest captured payment that could not be given a booking although its amount was
+    // right. Its money is with Citius until `refundedAmount` reaches `paidAmount`.
+    paymentHold: v.optional(
+      v.object({
+        detectedAt: v.number(),
+        paidAmount: v.optional(v.number()),
+        paidCurrency: v.optional(v.string()),
+        paymentId: v.optional(v.string()),
+        providerEventId: v.string(),
+        reason: paymentHoldReasonValidator,
+        refundedAmount: v.number(),
+      })
+    ),
     // The latest captured payment whose amount or currency did not match what the booking
     // owes. The booking stays unconfirmed; staff reconcile or refund it with Razorpay.
     paymentMismatch: v.optional(

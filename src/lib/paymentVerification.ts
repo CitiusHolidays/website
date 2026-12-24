@@ -24,7 +24,9 @@ export interface ConfirmedBookingResult {
     id?: unknown;
     status?: unknown;
   };
+  paymentHold?: string;
   paymentMismatch?: boolean;
+  paymentRefunded?: boolean;
   success?: boolean;
 }
 
@@ -63,8 +65,10 @@ export type VerifyPaymentResult =
         | "invalid_payload"
         | "mutation_unavailable"
         | "not_found"
+        | "payment_held"
         | "payment_incomplete"
         | "payment_mismatch"
+        | "payment_refunded"
         | "provider_unavailable";
       error: string;
       ok: false;
@@ -131,6 +135,28 @@ export function getPaymentMutationSecret(env = process.env) {
   // a payment mutation call. Do not trim a configured secret: the exact value
   // must still be passed to Convex for equality checking.
   return isRuntimeString(secret) && secret.trim().length > 0 ? secret : null;
+}
+
+const PAYMENT_REFUNDED: VerifyPaymentResult = {
+  code: "payment_refunded",
+  error:
+    "This payment has been refunded, so your booking is not confirmed. Please contact us if you would still like to travel.",
+  ok: false,
+  status: 409,
+};
+
+/** A payment Citius has but could not turn into a booking. Say so, and never invite a second one. */
+function heldPaymentResult(reason: string): VerifyPaymentResult {
+  const problem =
+    reason === "seats_unavailable"
+      ? "this trip sold out before we could confirm your booking"
+      : "could not confirm your booking";
+  return {
+    code: "payment_held",
+    error: `We received your payment, but ${problem}. You do not need to pay again. Our team will contact you.`,
+    ok: false,
+    status: 409,
+  };
 }
 
 export async function verifyPaymentRequest({
@@ -212,6 +238,9 @@ export async function verifyPaymentRequest({
       status: 400,
     };
   }
+  if (payment.status === "refunded") {
+    return PAYMENT_REFUNDED;
+  }
   if (!SUCCESSFUL_PAYMENT_STATUSES.has(payment.status)) {
     return {
       code: "payment_incomplete",
@@ -250,6 +279,13 @@ export async function verifyPaymentRequest({
       ok: false,
       status: 409,
     };
+  }
+
+  if (confirmed?.paymentRefunded && !confirmed.success) {
+    return PAYMENT_REFUNDED;
+  }
+  if (confirmed?.paymentHold && !confirmed.success) {
+    return heldPaymentResult(confirmed.paymentHold);
   }
 
   if (!confirmed?.success) {

@@ -86,7 +86,11 @@ export interface BookingTransitionResult {
   id?: string;
   ignored?: boolean;
   message?: string;
+  /** Why the payment is with staff instead of on a booking. */
+  paymentHold?: string;
   paymentMismatch?: boolean;
+  /** The payment had already been refunded in full, so it confirms nothing. */
+  paymentRefunded?: boolean;
   status?: string;
   success?: boolean;
 }
@@ -110,6 +114,7 @@ export interface RazorpayWebhookDeps {
     serverSecret: string;
   }) => Promise<BookingTransitionResult>;
   markRefundedByPaymentId: (args: {
+    orderId?: string;
     paymentId: string;
     providerEventId: string;
     reason: string;
@@ -360,6 +365,16 @@ async function handlePaymentCaptured(
     );
     return { action: "payment.amount_mismatch", received: true };
   }
+  if (result?.paymentHold) {
+    // Acknowledged too: the case is recorded for staff, and a retry could not change it.
+    console.error(
+      `Razorpay capture ${paymentId} for order ${orderId} is held for staff: ${result.paymentHold}`
+    );
+    return { action: "payment.held", received: true };
+  }
+  if (result?.paymentRefunded) {
+    return { action: "payment.already_refunded", received: true };
+  }
   return { action: "payment.captured", received: true };
 }
 
@@ -383,6 +398,7 @@ async function handlePaymentFailed(
 
 async function handleRefundCreated(
   refund: RazorpayRefundEntity | undefined,
+  payment: RazorpayPaymentEntity | undefined,
   deps: RazorpayWebhookDeps
 ): Promise<RazorpayWebhookResult> {
   const { amount, paymentId, refundId } = requireRefundEntity("refund.created", refund);
@@ -396,6 +412,9 @@ async function handleRefundCreated(
   };
   if (amount !== undefined) {
     refundArgs.refundAmount = amount;
+  }
+  if (payment?.id === paymentId && payment.order_id) {
+    refundArgs.orderId = payment.order_id;
   }
   await runPaymentMutation("mark Razorpay payment refunded", () =>
     deps.markRefundedByPaymentId(refundArgs)
@@ -417,7 +436,10 @@ export async function processRazorpayWebhookEvent(
     ["payment.authorized", () => handlePaymentAuthorized(paymentEntity, deps)],
     ["payment.captured", () => handlePaymentCaptured(paymentEntity, deps)],
     ["payment.failed", () => handlePaymentFailed(paymentEntity, deps)],
-    ["refund.created", () => handleRefundCreated(payload?.payload?.refund?.entity, deps)],
+    [
+      "refund.created",
+      () => handleRefundCreated(payload?.payload?.refund?.entity, paymentEntity, deps),
+    ],
   ]);
   const handleEvent = handlers.get(event);
   return handleEvent ? await handleEvent() : { action: "ignored", event, received: true };

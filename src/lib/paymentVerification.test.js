@@ -289,6 +289,60 @@ describe("VerifyPaymentRequest", () => {
     });
   }
 
+  for (const [reason, error] of [
+    [
+      "seats_unavailable",
+      "We received your payment, but this trip sold out before we could confirm your booking. You do not need to pay again. Our team will contact you.",
+    ],
+    [
+      "trip_missing",
+      "We received your payment, but could not confirm your booking. You do not need to pay again. Our team will contact you.",
+    ],
+  ]) {
+    test(`Tells the customer the truth about a payment held for ${reason}`, async () => {
+      const result = await withPaymentSecret(() =>
+        verifyPaymentRequest({
+          body: signedBody,
+          confirmBooking: () => Promise.resolve({ paymentHold: reason, success: false }),
+          fetchPayment: capturedPayment(),
+          verifySignature: () => true,
+        })
+      );
+      expect(result).toEqual({ code: "payment_held", error, ok: false, status: 409 });
+    });
+  }
+
+  test("A second payment for a booking already confirmed still reports the confirmed booking", async () => {
+    const result = await withPaymentSecret(() =>
+      verifyPaymentRequest({
+        body: signedBody,
+        confirmBooking: () =>
+          Promise.resolve({ alreadyConfirmed: true, paymentHold: "second_payment", success: true }),
+        fetchPayment: capturedPayment(),
+        verifySignature: () => true,
+      })
+    );
+    expect(result.ok).toBe(true);
+  });
+
+  for (const [label, payment, confirmed] of [
+    ["the booking service", {}, { paymentRefunded: true, success: false }],
+    ["Razorpay", { status: "refunded" }, { success: true }],
+  ]) {
+    test(`Says a payment was refunded when ${label} reports it`, async () => {
+      const result = await withPaymentSecret(() =>
+        verifyPaymentRequest({
+          body: signedBody,
+          confirmBooking: () => Promise.resolve(confirmed),
+          fetchPayment: capturedPayment(payment),
+          verifySignature: () => true,
+        })
+      );
+      expect(result).toMatchObject({ code: "payment_refunded", ok: false, status: 409 });
+      expect(result.error).toContain("has been refunded");
+    });
+  }
+
   test("Does not confirm a payment that Razorpay attributes to another order", async () => {
     let confirmCalls = 0;
     const result = await withPaymentSecret(() =>
