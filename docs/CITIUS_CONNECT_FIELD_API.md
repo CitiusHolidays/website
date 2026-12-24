@@ -119,6 +119,31 @@ the announcement list with seen-by counts.
   the same `clientRef` on another Job Card is rejected. Callers without `clientRef` keep today's
   behavior.
 
+## Receipts in parts
+
+A receipt can go up in parts when the line is too slow for one upload address (two minutes for the
+whole file). `generateUploadUrl` and `attachProof` stay as they are, and both ways make the same
+checks (`convex/crm/expenseProofFile.ts`, `requireExpenseProofUploader`).
+
+1. `crm/expenseAttachments:startProofUpload` `{ expenseId, fileName, fileSize, mimeType, sha256,
+   replaces? }` starts an upload or picks it up again: the same person, expense and file always get
+   the same one. It answers `open` (with `uploadId`, `partBytes`, `missingParts`, `expiresAt`),
+   `finished` (this very file is already the receipt) or `hasReceipt` (another receipt is there;
+   start again with its `attachmentId` as `replaces` once the person agrees).
+2. `POST /upload-part` on the Convex site address takes one part as raw bytes, with the Convex token
+   as bearer and the headers `X-Upload-Id` and `X-Upload-Part` (from 0). Parts may come in any order
+   and more than once. A 409 means other bytes are already kept for that part: go on with the next
+   one, finishing decides by the file's hash.
+3. `crm/expenseAttachments:finishProofUpload` `{ uploadId }` joins, checks, stores and attaches in
+   one transaction. It answers `finished`, `incomplete` (with `missingParts`), `hasReceipt`, or
+   `damaged`: the hash was wrong and everything was deleted, so start again.
+
+The limits are in `convex/lib/partUploads.ts`: 32 KiB a part, 8 MiB a file (`UPLOAD_TOO_LARGE_FOR_PARTS`
+above it: use the upload address), 20 open uploads and 40 MiB per person (`UPLOAD_LIMIT_REACHED`).
+Parts are deleted when the upload finishes, three days after it began, and with their expense or the
+person's account. They wait unencrypted, so passport scans must not go this way; the list of purposes
+is closed to keep them out.
+
 ## Field passports
 
 The CRM passport path (`crm/passport:getPassportMetadata`, `crm/passportActions:*`, document

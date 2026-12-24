@@ -26,6 +26,7 @@ import {
 } from "./lib/importContractValidators";
 import { notificationEmailOutboxFields } from "./lib/notificationEmailValidators";
 import { operationalEffectReceiptFields } from "./lib/operationalEffectReceiptValidators";
+import { partUploadPurposeValidator, partUploadStatusValidator } from "./lib/partUploadValidators";
 import {
   postTourCategoryValidator,
   postTourRatingValidator,
@@ -886,6 +887,33 @@ export default defineSchema({
   })
     .index("by_batchId", ["batchId"])
     .index("by_jobCardId", ["jobCardId"]),
+
+  /** A file arriving in parts; see `lib/partUploads`. */
+  partUploads: defineTable({
+    expiresAt: v.number(),
+    fileName: v.string(),
+    fileSize: v.number(),
+    mimeType: v.string(),
+    ownerAuthUserId: v.string(),
+    partBytes: v.number(),
+    purpose: partUploadPurposeValidator,
+    replaces: v.optional(v.id("attachments")),
+    /** Of the whole file, as the phone announced it. */
+    sha256: v.string(),
+    status: partUploadStatusValidator,
+  })
+    .index("by_ownerAuthUserId_and_status_and_expiresAt", [
+      "ownerAuthUserId",
+      "status",
+      "expiresAt",
+    ])
+    .index("by_purpose_expenseId", ["purpose.expenseId"]),
+
+  partUploadParts: defineTable({
+    bytes: v.bytes(),
+    partIndex: v.number(),
+    uploadId: v.id("partUploads"),
+  }).index("by_uploadId_and_partIndex", ["uploadId", "partIndex"]),
 
   passengerImportOperations: defineTable({
     batchTotal: v.number(),

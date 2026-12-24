@@ -81,6 +81,9 @@ the Traveller link gone, a new account linked to the same Traveller can send fee
 feedback photos are staff-authored and photos from a public feedback link come with a typed email,
 which is not account authorship, so both stay.
 
+**Uploads in parts** (`partUploads`, `partUploadParts`): the account's unfinished files and the notes
+of its finished ones go in the same transaction; the parts themselves follow at once in batches.
+
 **A still-valid token cannot bring the account back.** A Convex token outlives its deleted session
 for a few minutes. `establishCanonicalIdentityLink`, which the customer write paths that act for
 the signed-in identity go through (profile, bookings, Sacred Bharat, groups), refuses with

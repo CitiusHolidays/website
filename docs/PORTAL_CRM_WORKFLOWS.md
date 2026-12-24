@@ -509,7 +509,7 @@ Unused Casual/Sick leave lapses automatically on 31 March IST through `convex/cr
 
 Every staff user with a portal role can view and create expenses. Tour Managers can manage their own expenses. Finance can approve expenses. A create may carry an optional `clientRef`; a retried create from the same author with the same reference returns the first expense instead of a duplicate.
 
-Expense files use Convex storage and authenticated same-origin portal file routes. The same pattern applies to query/proposal files and Proposal Docs. Browser-visible Convex storage URLs should not be exposed for portal documents.
+Expense files use Convex storage and authenticated same-origin portal file routes. The same pattern applies to query/proposal files and Proposal Docs. Browser-visible Convex storage URLs should not be exposed for portal documents. The phone app can also send a receipt in parts; see [Receipts in parts](CITIUS_CONNECT_FIELD_API.md#receipts-in-parts).
 
 An expense amount is shown in the currency stored on the expense, everywhere it appears: lists, the form total, approvals, notification text and emails. A missing currency means INR. An approval stores only the amount, so its currency is read from the linked expense. Finance totals keep one total per currency (`INR 40,000 + USD 500`) and never convert. A Job Card's profit is its revenue less its approved INR expenses, marked "before USD" where another currency was spent, and it has no margin.
 

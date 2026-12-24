@@ -1,6 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internalMutation, internalQuery } from "../_generated/server";
+import { discardExpensePartUploads } from "../lib/partUploads";
 import { sacredBharatLeaderboardRanks } from "../lib/sacredBharatLeaderboardRank";
 import { assertE2eSecret, assertE2eTargetIdentity } from "./lib/e2eAuth";
 import { E2E_CLEANUP_TABLE_ORDER, type E2eCleanupTableName } from "./lib/e2eOwnership";
@@ -316,6 +317,10 @@ export const cleanupPage = internalMutation({
           );
           await ctx.db.delete(tableName, summaryId);
         } else {
+          if (tableName === "expenseEntries") {
+            // SAFETY: documentId was normalized against expenseEntries in this branch.
+            await discardExpensePartUploads(ctx, documentId as Id<"expenseEntries">);
+          }
           // SAFETY: tableName and documentId were normalized as a correlated dynamic Convex table/ID pair.
           await ctx.db.delete(tableName as never, documentId as never);
         }

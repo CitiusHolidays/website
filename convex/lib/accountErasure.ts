@@ -8,6 +8,7 @@ import { ACCOUNT_DELETION_ERRORS } from "./accountDeletionContract";
 import { withoutIdentityDocuments } from "./bookingTravellerDocuments";
 import { signInRecipientDigest } from "./customerAppSignIn";
 import { deleteSignInVerifications } from "./customerAppSignInVerification";
+import { discardPartUpload } from "./partUploads";
 import { isRuntimeObject, isRuntimeString } from "./runtimeValues";
 
 /** Better Auth's stored value for an unused email sign-in link. */
@@ -425,6 +426,25 @@ async function eraseTripFeedback(ctx: MutationCtx, target: AccountErasureTarget)
   return photoCounts.reduce((total, count) => total + count, 0);
 }
 
+/** Files the account was still sending in parts, and the notes of those that arrived. */
+async function erasePartUploads(ctx: MutationCtx, target: AccountErasureTarget) {
+  const rows = bounded(
+    (
+      await Promise.all(
+        target.identityIds.map((ownerAuthUserId) =>
+          ctx.db
+            .query("partUploads")
+            .withIndex("by_ownerAuthUserId_and_status_and_expiresAt", (q) =>
+              q.eq("ownerAuthUserId", ownerAuthUserId)
+            )
+            .take(MAX_ROWS_PER_STORE + 1)
+        )
+      )
+    ).flat()
+  );
+  await Promise.all(rows.map((row) => discardPartUpload(ctx, row)));
+}
+
 /** The customer app's sign-in link requests for the account's addresses (digests only). */
 async function eraseSignInLinkRows(ctx: MutationCtx, target: AccountErasureTarget) {
   const digests = await Promise.all(
@@ -547,6 +567,7 @@ export async function eraseCustomerAccount(
     eraseIdentityLinks(ctx, target),
     eraseSignInLinkRows(ctx, target),
     eraseTripFeedback(ctx, target),
+    erasePartUploads(ctx, target),
   ]);
   // The Better Auth login goes last, only once every app-owned row is bounded and resolved, so a
   // too-large refusal never starts the component's writes. Sign-in links the app sent hold the
