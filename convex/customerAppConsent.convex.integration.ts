@@ -356,6 +356,37 @@ describe("consent choices that arrive late or out of order", () => {
     await expect(close()).rejects.toThrow("ACCOUNT_DELETED");
   });
 
+  test("a deleted child leaves nothing behind on the guardian's trip, and the close is final", async () => {
+    const { child, t, trip } = await family();
+    const sibling = await childOf(t, trip, { fullName: "Mira Testguest" });
+    const landed = { requestId: requestId(), seenTurn: 0 };
+    await guardian(t, trip, child).send("granted", landed);
+    // Only closed, never counted: this leaves a turn and no consent row.
+    const other = { requestId: requestId(), seenTurn: 0 };
+    await guardian(t, trip, sibling).close(other);
+    const turns = () =>
+      t.run(
+        async (ctx) =>
+          (await ctx.db.get("customerJourneyEntitlements", trip.tripOf.asha))?.consentTurns
+      );
+    expect(await turns()).toEqual({ [child]: 1, [sibling]: 1 });
+
+    const office = actor(t, "ops-head");
+    await office.mutation(api.crm.travellers.remove, { travellerId: child });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await turns()).toEqual({ [sibling]: 1 });
+    await expect(guardian(t, trip, child).close(landed)).rejects.toThrow(
+      TRIP_INVITE_ERRORS.consentNotGuardian
+    );
+
+    await office.mutation(api.crm.jobCards.remove, { jobCardId: trip.jobCardId });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await turns()).toEqual({});
+    await expect(guardian(t, trip, sibling).close(other)).rejects.toThrow(
+      TRIP_INVITE_ERRORS.consentNotGuardian
+    );
+  });
+
   test("nobody else can ask about, close or make a choice", async () => {
     const { child, t, trip } = await family();
     const asha = guardian(t, trip, child);

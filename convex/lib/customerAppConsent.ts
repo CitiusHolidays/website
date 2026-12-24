@@ -76,6 +76,33 @@ async function moveTurn(
   return turn;
 }
 
+/**
+ * Takes deleted children off the guardians' grants on their trip. It goes by the trip, not by the
+ * consent rows: a choice that was only closed moved the turn and left no row.
+ */
+export async function forgetConsentTurns(
+  ctx: MutationCtx,
+  jobCardId: Id<"jobCards">,
+  childIds: readonly Id<"travellers">[]
+) {
+  const entitlements = await ctx.db
+    .query("customerJourneyEntitlements")
+    .withIndex("by_jobCardId_and_revokedAt", (q) => q.eq("jobCardId", jobCardId))
+    .collect();
+  await Promise.all(
+    entitlements.map(async ({ _id, consentTurns }) => {
+      if (!(consentTurns && childIds.some((childId) => consentTurns[childId] !== undefined))) {
+        return;
+      }
+      const kept = { ...consentTurns };
+      for (const childId of childIds) {
+        delete kept[childId];
+      }
+      await ctx.db.patch("customerJourneyEntitlements", _id, { consentTurns: kept });
+    })
+  );
+}
+
 export function requireConsentVersion(version: string) {
   if (!PARENTAL_CONSENT_TEXT_VERSIONS.some((known) => known === version)) {
     throw new ConvexError(TRIP_INVITE_ERRORS.consentVersion);

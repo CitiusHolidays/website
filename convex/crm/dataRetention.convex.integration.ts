@@ -793,6 +793,7 @@ describe("traveller retention (anonymise 3 years after the trip)", () => {
       const entitlementId = await ctx.db.insert("customerJourneyEntitlements", {
         authUserId: "synthetic-parent-auth",
         capabilities: ["view_confirmed_trip"],
+        consentTurns: { [f.laterMinor]: 3, [f.minor]: 2 },
         createdAt: NOW,
         jobCardId: f.endedJob,
         role: "traveller",
@@ -850,10 +851,12 @@ describe("traveller retention (anonymise 3 years after the trip)", () => {
 
     const state = await t.run(async (ctx) => ({
       consents: await ctx.db.query("customerParentalConsents").collect(),
+      entitlement: await ctx.db.query("customerJourneyEntitlements").first(),
       invites: await ctx.db.query("customerTripInvites").collect(),
       ticks: await ctx.db.query("travellerChecklistStates").collect(),
     }));
     expect(state.consents.map((row) => row.minorTravellerId)).toEqual([f.laterMinor]);
+    expect(state.entitlement?.consentTurns).toEqual({ [f.laterMinor]: 3 });
     expect(state.invites.map((row) => row.travellerId)).toEqual([f.recent]);
     expect(state.ticks.map((row) => row.travellerId)).toEqual([f.laterMinor]);
   });
