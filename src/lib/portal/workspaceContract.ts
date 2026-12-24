@@ -111,6 +111,7 @@ export const INITIAL_FORM = {
   expenseType: "jobCard",
   extensionOfTour: "No",
   fareType: "",
+  flightGroupId: "",
   foodPreference: "Veg",
   fullName: "",
   gender: "",

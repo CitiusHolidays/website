@@ -9,6 +9,7 @@ import {
   TICKET_TYPES,
 } from "@/lib/portal/constants";
 import { EntityModalFieldSection } from "./EntityModalFieldSection";
+import { EntityModalPnrSelect } from "./EntityModalFlightSelect";
 import { EntityModalJobCardField } from "./EntityModalJobCardField";
 
 export function EntityModalTicketFields({
@@ -42,12 +43,10 @@ export function EntityModalTicketFields({
               options={travellerOptions}
               value={form.travellerId}
             />
-            <Select
-              fieldKey="pnrId"
-              label="PNR"
-              onChange={handlePnrSelect}
-              options={pnrOptions}
-              value={form.pnrId}
+            <EntityModalPnrSelect
+              form={form}
+              handlePnrSelect={handlePnrSelect}
+              pnrOptions={pnrOptions}
             />
           </EntityModalFieldSection>
           <EntityModalFieldSection title="Ticket">

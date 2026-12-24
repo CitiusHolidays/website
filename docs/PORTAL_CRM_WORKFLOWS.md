@@ -348,6 +348,8 @@ Room type labels are canonicalized as Single, Twin, Double, Triple, Child with B
 
 Flight import/export uses a flight itinerary workbook grouped by job card and optional Travel Batch. `commitFlightImport` upserts flight groups and segments using import keys so repeated imports update existing rows instead of blindly duplicating them.
 
+A PNR can name the flight it books (`pnrs.flightGroupId`): one of its Job Card's imported itineraries, chosen in the PNR form and optional (`convex/crm/bookingFlights.ts`). Choosing fills Airline and Route only where they are empty or were filled by an earlier choice. Another Job Card clears the flight. A saved flight that cannot be chosen any more stays selected and named. The ticket and seat forms show the flight of the chosen PNR and do not change it. What travellers read does not use it yet: see "What travellers read from a Job Card".
+
 Passenger-family exports run as durable operations. The UI shows running, completed, failed, or
 expired state and requests the private download only after the operation is complete.
 

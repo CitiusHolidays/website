@@ -56,6 +56,7 @@ export function pnrFormFields(row: PortalPnrListRow) {
     airline: row.airline,
     entityId: String(row.id),
     fareType: row.fareType,
+    flightGroupId: row.flightGroupId || "",
     jobCardId: row.jobCardId,
     pnrCode: row.pnrCode,
     route: row.route,

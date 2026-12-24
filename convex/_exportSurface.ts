@@ -268,6 +268,7 @@ export const __convexExportSurface = [
   crm_staffWorkbookUpdates.applyStaffWorkbookUpdates,
   crm_ticketing.dashboard,
   crm_ticketing.listPnrs,
+  crm_ticketing.listBookingFlights,
   crm_ticketing.createPnr,
   crm_ticketing.updatePnr,
   crm_ticketing.listTickets,

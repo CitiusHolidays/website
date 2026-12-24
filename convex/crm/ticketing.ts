@@ -6,6 +6,7 @@
 import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 import { internalMutation, mutation, query } from "../_generated/server";
+import { bookingFlightsResultValidator, handleListBookingFlights } from "./bookingFlights";
 import {
   deletedCountResultValidator,
   jobCardIdResultValidator,
@@ -91,10 +92,18 @@ export const getPnrListRow = query({
   returns: pnrListRowResultValidator,
 });
 
+/** The flights of one Job Card for the PNR, ticket and seat forms, and what one PNR has of them. */
+export const listBookingFlights = query({
+  args: { jobCardId: v.string(), pnrId: v.optional(v.string()) },
+  handler: handleListBookingFlights,
+  returns: bookingFlightsResultValidator,
+});
+
 export const createPnr = mutation({
   args: {
     airline: v.string(),
     fareType: v.optional(v.string()),
+    flightGroupId: v.optional(v.string()),
     jobCardId: v.string(),
     pnrCode: v.string(),
     route: v.string(),
@@ -108,6 +117,7 @@ export const updatePnr = mutation({
   args: {
     airline: v.optional(v.string()),
     fareType: v.optional(v.string()),
+    flightGroupId: v.optional(v.string()),
     pnrCode: v.optional(v.string()),
     pnrId: v.string(),
     route: v.optional(v.string()),

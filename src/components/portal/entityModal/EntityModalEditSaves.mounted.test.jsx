@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { getFunctionName } from "convex/server";
 import { act, createRef, useImperativeHandle, useState } from "react";
 import {
   CONTRACTING_TEAM_ROLES,
@@ -43,6 +44,18 @@ const EVERY_ROLE = [
   "Tour Manager",
 ];
 const pair = (row) => [1, 2].map(row);
+const BOOKING = {
+  flights: pair((n) => ({
+    airline: `Air ${n}`,
+    canChoose: true,
+    id: id(`flight${n}`),
+    legs: [],
+    name: `Group ${n}`,
+    route: `BOM-DX${n}`,
+  })),
+  pnrFlightId: id("flight1"),
+  travellerCount: 2,
+};
 const LISTS = {
   jobCards: pair((n) => ({
     clientName: `Client ${n}`,
@@ -200,6 +213,7 @@ const SAVED = {
     airline: "Air",
     entityId: id("pnr1"),
     fareType: "Group",
+    flightGroupId: id("flight1"),
     pnrCode: "PNR1",
     route: "BOM-DXB",
     totalSeats: "14",
@@ -390,10 +404,14 @@ beforeAll(async () => {
       status: "Exhausted",
     }),
     useQueries: () => ({}),
-    useQuery: (_reference, args) =>
-      args === "skip"
-        ? undefined
-        : [1, 2, 3].map((n) => ({ fullName: `Guardian ${n}`, id: id(`guardian${n}`) })),
+    useQuery: (reference, args) => {
+      if (args === "skip") {
+        return;
+      }
+      return getFunctionName(reference) === "crm/ticketing:listBookingFlights"
+        ? BOOKING
+        : [1, 2, 3].map((n) => ({ fullName: `Guardian ${n}`, id: id(`guardian${n}`) }));
+    },
   }));
   // A native select holds its options in the page while closed, so the test can read them all.
   mock.module("@/components/ui/application-select", () => ({

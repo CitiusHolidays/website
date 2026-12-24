@@ -1,5 +1,6 @@
 "use client";
 
+import { flightStops } from "@/lib/portal/bookingFlights";
 import { INITIAL_FORM } from "@/lib/portal/workspaceContract";
 
 function jobCardSelectOptions(jobCards, { required = false, allowUnassigned = false } = {}) {
@@ -319,6 +320,34 @@ function withoutLastLink(form, lastLink, patch) {
   return next;
 }
 
+const flightFill = (flight) =>
+  flight ? { airline: flight.airline, route: flightStops(flight) } : {};
+
+/**
+ * Choosing a flight fills in Airline and Route where they are blank or still hold what the last
+ * flight filled in, and never over what a person typed. `_flightFill` is what flights have filled
+ * in so far; a saved PNR opens without it, and there it is what its saved flight would fill in.
+ * Without a flight a new PNR loses those values again, and a saved one keeps them.
+ */
+function applyFlightLink(form, flights, flightGroupId) {
+  const flightWith = (id) => flights.find((flight) => flight.id === id);
+  const last = form._flightFill ?? flightFill(flightWith(form.flightGroupId));
+  const next = flightFill(flightWith(flightGroupId));
+  const patch = { flightGroupId: flightGroupId || "" };
+  const filled = {};
+  for (const field of ["airline", "route"]) {
+    const open = !form[field] || form[field] === last[field];
+    const value = next[field] || (form.entityId && form[field]) || "";
+    if (open) {
+      patch[field] = value;
+    }
+    if (open && value) {
+      filled[field] = value;
+    }
+  }
+  return { ...patch, _flightFill: filled };
+}
+
 const changesJobCard = (previous, next) => (previous.jobCardId || "") !== (next.jobCardId || "");
 
 /** A Travel Batch belongs to one Job Card, so choosing another Job Card always leaves it. */
@@ -337,6 +366,9 @@ function reconcileLinkedSelections(previous, next, { pnrs, travellers }) {
     return {};
   }
   const patch = reconcileTravelBatchSelection(previous, next);
+  if (next.flightGroupId) {
+    Object.assign(patch, applyFlightLink(next, [], ""));
+  }
   for (const [field, rows] of [
     ["travellerId", travellers],
     ["pnrId", pnrs],
@@ -350,6 +382,7 @@ function reconcileLinkedSelections(previous, next, { pnrs, travellers }) {
 }
 
 export {
+  applyFlightLink,
   applyJobCardLink,
   applyPnrLink,
   applyProposalQueryLink,

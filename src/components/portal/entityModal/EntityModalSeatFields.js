@@ -1,6 +1,7 @@
 "use client";
 
 import { Input, Select, Textarea } from "@/components/portal/PortalModalForm";
+import { EntityModalPnrSelect } from "./EntityModalFlightSelect";
 import { EntityModalJobCardField } from "./EntityModalJobCardField";
 
 export function EntityModalSeatFields({
@@ -33,12 +34,10 @@ export function EntityModalSeatFields({
             options={travellerOptions}
             value={form.travellerId}
           />
-          <Select
-            fieldKey="pnrId"
-            label="PNR"
-            onChange={handlePnrSelect}
-            options={pnrOptions}
-            value={form.pnrId}
+          <EntityModalPnrSelect
+            form={form}
+            handlePnrSelect={handlePnrSelect}
+            pnrOptions={pnrOptions}
           />
           <Input
             formField="seatNumber"

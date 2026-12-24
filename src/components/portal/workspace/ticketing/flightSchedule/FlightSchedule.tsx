@@ -6,7 +6,7 @@ import { SkeletonMobileCards, SkeletonTable } from "@/components/motion-ui/skele
 import { usePortalFilterActions } from "@/components/portal/portalFilterActionsState";
 import { ListEmptyState } from "@/components/portal/SelectableDataTable";
 import { Button } from "@/components/ui/application-button";
-import { formatDisplayDate } from "@/lib/formatDate";
+import { flightDayText } from "@/lib/portal/bookingFlights";
 import { filterEmptyMessage } from "@/lib/portal/listFilters";
 import { usePortalColumnChoices } from "@/lib/portal/portalColumnChoices";
 import type { PortalFlightItineraryGroup, PortalPnrListRow } from "../../portalViewTypes";
@@ -16,11 +16,6 @@ import { type FlightDay, flightDays, flightLines, matchFlightLines } from "./fli
 
 const LOADING_ROWS = 12;
 const COLUMN_LABELS = ["Time", "Flight", "Route", "Group", "Pax", "PNR status"];
-const weekday = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "short" });
-
-function dayHeading({ day, label }: FlightDay) {
-  return day ? `${weekday.format(new Date(`${day}T00:00:00Z`))} ${formatDisplayDate(day)}` : label;
-}
 
 function counted(count: number, one: string) {
   return `${count.toLocaleString("en-IN")} ${count === 1 ? one : `${one}s`}`;
@@ -35,7 +30,7 @@ function FlightDaySection({
   entry: FlightDay;
   moreToLoad: boolean;
 }) {
-  const heading = dayHeading(entry);
+  const heading = flightDayText(entry.day, entry.label);
   return (
     <section aria-label={heading} className="last:-mb-px">
       <div className="flex items-baseline gap-3 border-brand-border border-b bg-brand-light px-2.5 py-1.5">

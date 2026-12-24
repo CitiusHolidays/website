@@ -123,7 +123,7 @@ export function flightDate(label: string, tripStart: string | undefined): string
   return real && close ? date.toISOString().slice(0, 10) : null;
 }
 
-const isOwnSeat = (status: Doc<"seatAllocations">["status"]) =>
+export const isOwnSeat = (status: Doc<"seatAllocations">["status"]) =>
   status === "Assigned" || status === "Held";
 
 /**
