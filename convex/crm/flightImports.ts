@@ -1,7 +1,8 @@
 import { v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { resolveImportTravelBatchId } from "./importProcessor";
+import { assertBookedChangesAccepted } from "./bookedFlightChanges";
+import { flightGroupImportKey, resolveImportTravelBatchId } from "./importProcessor";
 import { getVisibleJob } from "./jobCardVisibility";
 import { createActivity, PERMISSIONS, type PortalAccess, requireStaff } from "./lib";
 import {
@@ -41,6 +42,8 @@ export const flightGroupInput = v.object({
 });
 
 export interface CommitFlightImportArgs {
+  /** The keys of the booked flights this person has seen change (`listBookedFlightChanges`). */
+  acceptedChanges?: string[];
   groups: Array<{
     id?: string;
     sourceSheet: string;
@@ -69,10 +72,6 @@ export interface CommitFlightImportArgs {
   jobCardId: Id<"jobCards">;
 }
 
-function groupImportKey(sheet: string, groupIndex: number) {
-  return `${sheet.trim().toLowerCase()}|${groupIndex}`;
-}
-
 function flightSegmentImportKey(
   group: { sourceSheet: string; groupIndex: number },
   segment: CommitFlightImportArgs["groups"][number]["segments"][number]
@@ -81,7 +80,7 @@ function flightSegmentImportKey(
     return segment.importKey;
   }
   const segmentIndex = segment.segmentIndex ?? 0;
-  return `${groupImportKey(group.sourceSheet, group.groupIndex)}|${segmentIndex}`;
+  return `${flightGroupImportKey(group.sourceSheet, group.groupIndex)}|${segmentIndex}`;
 }
 
 function summarizeGroup(group: CommitFlightImportArgs["groups"][number]) {
@@ -123,6 +122,7 @@ export async function commitFlightImportForTest(
     throw new Error("FORBIDDEN");
   }
   const { job, scope } = writable;
+  await assertBookedChangesAccepted(ctx, writable, args.groups, args.acceptedChanges ?? []);
   const now = Date.now();
   let createdGroups = 0;
   let updatedGroups = 0;
@@ -130,7 +130,7 @@ export async function commitFlightImportForTest(
   let updatedSegments = 0;
 
   for (const group of args.groups) {
-    const importKey = groupImportKey(group.sourceSheet, group.groupIndex);
+    const importKey = flightGroupImportKey(group.sourceSheet, group.groupIndex);
     if (group.travelBatchId?.trim()) {
       assertInGroup(scope, { travelBatchId: group.travelBatchId.trim() });
     }

@@ -28,6 +28,7 @@ import type * as crm_activity from "../crm/activity.js";
 import type * as crm_appPilot from "../crm/appPilot.js";
 import type * as crm_approvals from "../crm/approvals.js";
 import type * as crm_attachmentStorage from "../crm/attachmentStorage.js";
+import type * as crm_bookedFlightChanges from "../crm/bookedFlightChanges.js";
 import type * as crm_bookingFlights from "../crm/bookingFlights.js";
 import type * as crm_callingBoard from "../crm/callingBoard.js";
 import type * as crm_callingBoardPolicy from "../crm/callingBoardPolicy.js";
@@ -441,6 +442,7 @@ declare const fullApi: ApiFromModules<{
   "crm/appPilot": typeof crm_appPilot;
   "crm/approvals": typeof crm_approvals;
   "crm/attachmentStorage": typeof crm_attachmentStorage;
+  "crm/bookedFlightChanges": typeof crm_bookedFlightChanges;
   "crm/bookingFlights": typeof crm_bookingFlights;
   "crm/callingBoard": typeof crm_callingBoard;
   "crm/callingBoardPolicy": typeof crm_callingBoardPolicy;
