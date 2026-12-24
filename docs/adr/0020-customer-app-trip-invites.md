@@ -55,6 +55,23 @@ Traveller, account, entitlement, consent text version (`2026-11-07`) and server 
 `source: "guardian_invite"`. It never writes `travellers.parentalConsent`, which is the Operations
 mark; neither overwrites the other.
 
+Granting needs a current text version. Withdrawing works with any version, and what the app sent is
+kept, cut to 64 characters. The last choice must win although a call can arrive minutes late, twice
+or after a newer one from a second phone, and phone clocks cannot be trusted. So each guardian and
+child have a `consentTurn` (`customerJourneyEntitlements.consentTurns`) that every counted choice
+moves on by one. `getMyTrip` returns it, the app sends it back in `choice` with a random `requestId`
+per tap, and a choice counts only while its turn is still the current one: it can override only what
+that phone had already shown. An id that replaces an earlier id was rejected because one phone does
+not know the other's ids, and an expiry because it needs a clock. The answer (`counted` or
+`not_counted`) is final and carries the consent as it stands. After a lost answer
+`customerApp:closeParentalConsentChoice` says whether the choice counted and, if not, moves the turn
+so that it never can; nothing is stored for an id the server never saw. A choice that changes nothing
+is recorded too, because the guardian made it and its retry must find the same answer. A call without
+`choice` (older apps) counts when it arrives and returns null; one that changes nothing adds no row
+but moves the turn. The invite's tick has no turn, so it never turns consent back on after a
+withdrawal on the same trip; the guardian gives it again on the consent screen. A new entitlement
+starts with no consent, so the tick counts on a first claim and on a trip taken away and claimed again.
+
 **Reads.** `customerApp:listMyTrips` and `customerApp:getMyTrip` start from the caller's own active
 entitlements and return a trip only while its Job Card's app pilot is on. A trip is addressed by its
 entitlement id, never a Job Card id. A traveller sees their own Traveller row and the minors who name
@@ -129,8 +146,8 @@ the library and that page is published: the title, the introduction, the section
 Operations; nothing is generated or guessed from the destination, and a draft is never sent. It is
 the same for everyone on the trip and names no traveller.
 
-**Sign-in.** Better Auth's email-link plugin (`magicLink`), links valid once for 10 minutes and
-stored hashed. The email points to the website's `/app/sign-in` page, which passes the token in the
+**Sign-in.** Better Auth's email-link plugin (`magicLink`), links that open one
+session, are valid for 10 minutes and are stored hashed. The email points to the website's `/app/sign-in` page, which passes the token in the
 URL fragment to `citius://sign-in?token=…`; the app calls `/magic-link/verify` itself, so the session
 lands in the app's SecureStore and no session cookie travels in a URL. Staff emails, including the
 bootstrap Admin mailboxes, get no link (the response is the same, so the form does not reveal
@@ -138,7 +155,12 @@ them). Each link is bound to the phone that asked for it: the app keeps a random
 SHA-256 digest with the request (`metadata.deviceDigest`) and the secret itself in the
 `x-citius-sign-in-device` header when it verifies; a link forwarded to another phone signs nobody
 in, so nobody can be signed in to someone else's account and then claim their own invite into it.
-Before accepting, the app shows which account the trip will be added to. A Convex HTTP action
+Before accepting, the app shows which account the trip will be added to. When the answer to a first
+open is lost, the same phone may open the same link again for 5 minutes after that first open
+(`SIGN_IN_LINK_REOPEN_MS`) and gets the session it already made, never a second one: the link's row
+keeps the session's id until the daily purge. A session that ended in between (sign-out, password
+reset, account deletion), an address that became staff's or left the account, another phone or a
+later try is refused as an invalid link. A Convex HTTP action
 sees no client IP it can trust, so links are limited on rows of digests
 (`customerAppSignInLinks`), bounding what an inbox can receive rather than who asks:
 five an hour per inbox, after folding aliases that reach one inbox (case, `+tags`, Gmail dots and
@@ -176,7 +198,7 @@ registration exist; it will use Better Auth's `phoneNumber` plugin.
 - Better Auth's own per-IP rate limit is off for `/sign-in/magic-link` and `/magic-link/verify`
   (`rateLimit.customRules`). With no client IP it can trust, it put every caller in one in-memory
   bucket per path, which could refuse a whole corporate group signing in after a bulk invite and
-  stopped no attacker; the per-address limit above and the device-bound, single-use link do the
+  stopped no attacker; the per-address limit above and the device-bound, one-session link do the
   work. Email+password sign-in and the auth emails are limited per address in the database
   (`convex/lib/authAttemptLimits.ts`); Better Auth's limiter is off for those paths too.
 - Revoking a traveller's app access (`customerTripInvites:revokeTravellerAccess`) ends the

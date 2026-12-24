@@ -24,7 +24,9 @@ export const PARENTAL_CONSENT_TEXT_VERSIONS = ["2026-11-07"] as const;
 
 export const TRIP_INVITE_ERRORS = {
   alreadyOnTrip: "TRIP_INVITE_ALREADY_ON_TRIP",
+  consentChoice: "PARENTAL_CONSENT_CHOICE_INVALID",
   consentNotGuardian: "PARENTAL_CONSENT_NOT_GUARDIAN",
+  consentReused: "PARENTAL_CONSENT_REQUEST_REUSED",
   consentVersion: "PARENTAL_CONSENT_TEXT_VERSION",
   invalid: "TRIP_INVITE_INVALID",
   minor: "TRIP_INVITE_MINOR",

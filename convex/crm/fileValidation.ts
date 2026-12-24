@@ -3,6 +3,8 @@ import { isRuntimeNumber } from "../lib/runtimeValues";
 export const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024;
 
 const MIME_TOKEN = /^[a-z0-9!#$&^_.+*-]+\/[a-z0-9!#$&^_.+*-]+$/i;
+/** The longest type and subtype a MIME type may have (RFC 6838): 127 characters each. */
+const MAX_MIME_TYPE_LENGTH = 255;
 const DISALLOWED_ACTIVE_MIME_TYPES = new Set([
   "application/xhtml+xml",
   "image/svg+xml",
@@ -33,6 +35,7 @@ export function isAllowedAttachmentMimeType(
 ) {
   const normalized = normalizeMimeType(value);
   return (
+    normalized.length <= MAX_MIME_TYPE_LENGTH &&
     MIME_TOKEN.test(normalized) &&
     !DISALLOWED_ACTIVE_MIME_TYPES.has(normalized) &&
     allowedPrefixes.some((prefix) => normalized.startsWith(prefix))

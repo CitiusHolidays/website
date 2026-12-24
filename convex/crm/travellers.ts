@@ -5,6 +5,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internalMutation, mutation, query } from "../_generated/server";
 import { endInviteOnEmailChange } from "../customerTripInvites";
+import { forgetConsentTurns } from "../lib/customerAppConsent";
 import { guestContactArgs, guestContactPatch } from "../lib/guestContacts";
 import { resolveRoomCategory } from "../lib/roomTypes";
 import { roomTypeValidator } from "../lib/roomTypeValidators";
@@ -1241,6 +1242,7 @@ export async function deleteTravellerRecord(
     }),
     deleteEntityNotifications(ctx, "traveller", travellerId),
     ctx.db.delete("travellers", travellerId),
+    forgetConsentTurns(ctx, traveller.jobCardId, [travellerId]),
     ctx.scheduler.runAfter(0, internal.crm.travellers.continueTravellerCleanup, {
       mode: "all",
       stage: "passportDetails",

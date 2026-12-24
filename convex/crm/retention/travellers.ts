@@ -2,6 +2,7 @@ import { makeFunctionReference } from "convex/server";
 import type { Doc } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import { internalMutation, internalQuery } from "../../_generated/server";
+import { forgetConsentTurns } from "../../lib/customerAppConsent";
 import { invalidateDocumentPreviewSource } from "../documentPreviewLifecycle";
 import { scheduleCrmMetricSync } from "../financeMetricSync";
 import { removeFeedbackName } from "../lib/feedbackResponseDeletion";
@@ -106,6 +107,7 @@ async function stripDependents(ctx: MutationCtx, traveller: Doc<"travellers">) {
     ...seats.map((seat) => ctx.db.patch("seatAllocations", seat._id, { notes: undefined })),
     ...visas.map((visa) => ctx.db.patch("visaRecords", visa._id, { notes: undefined })),
     ...consents.map((consent) => ctx.db.delete("customerParentalConsents", consent._id)),
+    forgetConsentTurns(ctx, traveller.jobCardId, [traveller._id]),
     ...invites.map((invite) => ctx.db.delete("customerTripInvites", invite._id)),
     ...feedback.map((response) => removeFeedbackName(ctx, response)),
     ...ticks.map((tick) => ctx.db.delete("travellerChecklistStates", tick._id)),

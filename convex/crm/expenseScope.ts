@@ -7,6 +7,7 @@ import {
   canViewUnlinkedExpense,
   isExpenseCreator,
 } from "./expensePolicy";
+import { canUploadExpenseProof } from "./expenseProofFile";
 import { getVisibleJob } from "./jobCardVisibility";
 import {
   canSeeJobCardRecord,
@@ -116,6 +117,18 @@ export async function requireMutableExpenseProof(
     throw new ConvexError("FORBIDDEN");
   }
   return { access, expense };
+}
+
+/** Who may send a receipt for this expense. */
+export async function requireExpenseProofUploader(
+  ctx: QueryCtx | MutationCtx,
+  expenseId: Id<"expenseEntries">
+) {
+  const proof = await requireMutableExpenseProof(ctx, expenseId);
+  if (!canUploadExpenseProof(proof.access)) {
+    throw new ConvexError("FORBIDDEN");
+  }
+  return proof;
 }
 
 export function canApproveExpenseAsManager(

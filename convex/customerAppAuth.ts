@@ -1,11 +1,13 @@
 import { v } from "convex/values";
-import type { MutationCtx } from "./_generated/server";
+import { components } from "./_generated/api";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { internalMutation, internalQuery } from "./_generated/server";
 import { normalizeEmail } from "./crm/lib/staffAccess";
 import { getBootstrapAdminEmails } from "./lib/bootstrapAuthority";
 import {
   SIGN_IN_ADDRESSES_PER_INVITE,
   SIGN_IN_DEVICE_SECRET_PATTERN,
+  SIGN_IN_LINK_REOPEN_MS,
   SIGN_IN_LINK_ROW_TTL_MS,
   SIGN_IN_LINK_WINDOW_MS,
   SIGN_IN_LINKS_OVERALL_PER_HOUR,
@@ -17,6 +19,23 @@ import {
   signInRecipientDigest,
 } from "./lib/customerAppSignIn";
 import { deleteSignInVerifications } from "./lib/customerAppSignInVerification";
+import { isRuntimeObject, isRuntimeString } from "./lib/runtimeValues";
+
+async function belongsToStaff(ctx: QueryCtx, address: string) {
+  const email = normalizeEmail(address);
+  if (!email) {
+    return false;
+  }
+  // A configured break-glass Admin mailbox is staff whether or not its window is open now.
+  if (getBootstrapAdminEmails().includes(email)) {
+    return true;
+  }
+  const rows = await ctx.db
+    .query("staffUsers")
+    .withIndex("by_emailNormalized", (q) => q.eq("emailNormalized", email))
+    .take(5);
+  return rows.some((row) => row.active);
+}
 
 /**
  * Staff sign in with their password (Citius Connect, the portal), never with the customer app's
@@ -25,21 +44,7 @@ import { deleteSignInVerifications } from "./lib/customerAppSignInVerification";
  */
 export const isStaffEmail = internalQuery({
   args: { email: v.string() },
-  handler: async (ctx, args) => {
-    const email = normalizeEmail(args.email);
-    if (!email) {
-      return false;
-    }
-    // A configured break-glass Admin mailbox is staff whether or not its window is open now.
-    if (getBootstrapAdminEmails().includes(email)) {
-      return true;
-    }
-    const rows = await ctx.db
-      .query("staffUsers")
-      .withIndex("by_emailNormalized", (q) => q.eq("emailNormalized", email))
-      .take(5);
-    return rows.some((row) => row.active);
-  },
+  handler: (ctx, args) => belongsToStaff(ctx, args.email),
   returns: v.boolean(),
 });
 
@@ -189,28 +194,35 @@ export const discardSignInLink = internalMutation({
   returns: v.null(),
 });
 
+const deviceArgs = { deviceSecret: v.string(), tokenDigest: v.string() };
+
+/** The sign-in request behind a link, for the phone that made it only. */
+async function linkOfDevice(
+  ctx: QueryCtx | MutationCtx,
+  args: { deviceSecret: string; tokenDigest: string }
+) {
+  if (!SIGN_IN_DEVICE_SECRET_PATTERN.test(args.deviceSecret)) {
+    return null;
+  }
+  const row = await ctx.db
+    .query("customerAppSignInLinks")
+    .withIndex("by_tokenDigest", (q) => q.eq("tokenDigest", args.tokenDigest))
+    .first();
+  if (!row || Date.now() - row.requestedAt > SIGN_IN_LINK_ROW_TTL_MS) {
+    return null;
+  }
+  return (await sha256Hex(args.deviceSecret)) === row.deviceDigest ? row : null;
+}
+
 /**
  * Whether the device presenting a sign-in link is the one that asked for it. A match is used up,
  * so a second open of the same link fails here too.
  */
 export const consumeSignInDevice = internalMutation({
-  args: { deviceSecret: v.string(), tokenDigest: v.string() },
+  args: deviceArgs,
   handler: async (ctx, args) => {
-    if (!SIGN_IN_DEVICE_SECRET_PATTERN.test(args.deviceSecret)) {
-      return false;
-    }
-    const row = await ctx.db
-      .query("customerAppSignInLinks")
-      .withIndex("by_tokenDigest", (q) => q.eq("tokenDigest", args.tokenDigest))
-      .first();
-    if (
-      !row ||
-      row.consumedAt !== undefined ||
-      Date.now() - row.requestedAt > SIGN_IN_LINK_ROW_TTL_MS
-    ) {
-      return false;
-    }
-    if ((await sha256Hex(args.deviceSecret)) !== row.deviceDigest) {
+    const row = await linkOfDevice(ctx, args);
+    if (!row || row.consumedAt !== undefined) {
       return false;
     }
     // Kept, used, so it still counts toward the hour's limits until the daily purge.
@@ -218,4 +230,62 @@ export const consumeSignInDevice = internalMutation({
     return true;
   },
   returns: v.boolean(),
+});
+
+/** Remembers the session a link opened, before the phone gets its answer. */
+export const recordSignInSession = internalMutation({
+  args: { sessionId: v.string(), tokenDigest: v.string() },
+  handler: async (ctx, args) => {
+    const row = await ctx.db
+      .query("customerAppSignInLinks")
+      .withIndex("by_tokenDigest", (q) => q.eq("tokenDigest", args.tokenDigest))
+      .first();
+    if (row?.consumedAt !== undefined) {
+      await ctx.db.patch("customerAppSignInLinks", row._id, { sessionId: args.sessionId });
+    }
+    return null;
+  },
+  returns: v.null(),
+});
+
+/** One row of a Better Auth table by its id, or null when it is gone. */
+async function authRow(ctx: QueryCtx, model: "session" | "user", id: string) {
+  const row = await ctx.runQuery(components.betterAuth.adapter.findOne, {
+    model,
+    where: [{ field: "_id", value: id }],
+  });
+  return isRuntimeObject(row) ? row : null;
+}
+
+/**
+ * The token of the session a used link opened, for the same phone whose answer was lost, or null.
+ * A session that has ended (signed out, password reset, account deleted) is never brought back,
+ * and an address that is now staff's or no longer the account's gets nothing.
+ */
+export const reopenableSignInSession = internalQuery({
+  args: deviceArgs,
+  handler: async (ctx, args) => {
+    const link = await linkOfDevice(ctx, args);
+    if (
+      link?.consumedAt === undefined ||
+      link.sessionId === undefined ||
+      Date.now() - link.consumedAt > SIGN_IN_LINK_REOPEN_MS
+    ) {
+      return null;
+    }
+    const session = await authRow(ctx, "session", link.sessionId);
+    if (!(session && isRuntimeString(session.token) && isRuntimeString(session.userId))) {
+      return null;
+    }
+    const user = await authRow(ctx, "user", session.userId);
+    if (
+      !(user && isRuntimeString(user.email)) ||
+      (await signInRecipientDigest(user.email)) !== link.recipientDigest ||
+      (await belongsToStaff(ctx, user.email))
+    ) {
+      return null;
+    }
+    return session.token;
+  },
+  returns: v.union(v.string(), v.null()),
 });

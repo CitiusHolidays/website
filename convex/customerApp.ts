@@ -8,6 +8,17 @@ import { insertWithE2eOwnership } from "./crm/lib/e2eOwnership";
 import { activeTravellerEntitlements } from "./customerTripInvites";
 import { myFeedback, myFeedbackValidator } from "./lib/appTripFeedback";
 import { canonicalAuthUserId } from "./lib/authIdentity";
+import {
+  chooseConsent,
+  chooseConsentOnArrival,
+  closeConsentChoice,
+  consentAnswerValidator,
+  consentChoiceValidator,
+  consentState,
+  consentValidator,
+  requireConsentVersion,
+  tickConsentOnInvite,
+} from "./lib/customerAppConsent";
 import { coverPhotoValidator, destinationCoverValidator } from "./lib/customerAppCovers";
 import {
   authorizedCustomerIdentityIds,
@@ -24,7 +35,6 @@ import {
 import {
   firstName,
   hashTripInviteToken,
-  PARENTAL_CONSENT_TEXT_VERSIONS,
   TRIP_INVITE_ERRORS,
   TRIP_INVITE_TOKEN_PATTERN,
 } from "./lib/customerTripInvites";
@@ -79,8 +89,6 @@ const tripSummaryValidator = v.object({
   tripId: v.id("customerJourneyEntitlements"),
 });
 
-const consentValidator = v.union(v.literal("granted"), v.literal("withdrawn"), v.literal("none"));
-
 const documentRowValidator = v.object({
   fullName: v.string(),
   isMinor: v.boolean(),
@@ -133,6 +141,8 @@ const tripDetailValidator = v.object({
   minors: v.array(
     v.object({
       consent: consentValidator,
+      /** Goes back with the guardian's next choice about this child. */
+      consentTurn: v.optional(v.number()),
       fullName: v.string(),
       travellerId: v.id("travellers"),
     })
@@ -363,19 +373,6 @@ export const listMyTrips = query({
   returns: v.array(tripSummaryValidator),
 });
 
-async function myConsent(
-  ctx: Ctx,
-  entitlementId: Id<"customerJourneyEntitlements">,
-  minorId: Id<"travellers">
-) {
-  const rows = await ctx.db
-    .query("customerParentalConsents")
-    .withIndex("by_minorTravellerId_and_recordedAt", (q) => q.eq("minorTravellerId", minorId))
-    .order("desc")
-    .take(20);
-  return rows.find((row) => row.entitlementId === entitlementId)?.action ?? "none";
-}
-
 /** Imports write free text here; the app gets one of two words, or nothing. */
 export function passportStatusWord(value: string | undefined) {
   const word = value?.trim().toLowerCase();
@@ -464,7 +461,7 @@ export const getMyTrip = query({
         .withIndex("by_jobCardId_and_sharedAt", (q) => q.eq("jobCardId", job._id))
         .order("desc")
         .take(200),
-      Promise.all(minors.map((minor) => myConsent(ctx, entitlement._id, minor._id))),
+      Promise.all(minors.map((minor) => consentState(ctx, entitlement._id, minor._id))),
       tripStays(ctx, job._id, traveller?.travelBatchId),
       tripFlights(ctx, job, traveller, trip.dates.travelStartDate ?? undefined),
       localContacts(ctx, job._id),
@@ -519,7 +516,8 @@ export const getMyTrip = query({
           }
         : null,
       minors: minors.map((minor, index) => ({
-        consent: consents[index] ?? "none",
+        consent: consents[index]?.consent ?? "none",
+        consentTurn: consents[index]?.consentTurn,
         fullName: minor.fullName,
         travellerId: minor._id,
       })),
@@ -627,36 +625,6 @@ export const previewInvite = query({
     })
   ),
 });
-
-function requireConsentVersion(version: string) {
-  if (!PARENTAL_CONSENT_TEXT_VERSIONS.some((known) => known === version)) {
-    throw new ConvexError(TRIP_INVITE_ERRORS.consentVersion);
-  }
-}
-
-async function recordConsent(
-  ctx: MutationCtx,
-  input: {
-    action: "granted" | "withdrawn";
-    authUserId: string;
-    entitlement: Entitlement;
-    guardian: Doc<"travellers">;
-    minor: Doc<"travellers">;
-    textVersion: string;
-  }
-) {
-  await ctx.db.insert("customerParentalConsents", {
-    action: input.action,
-    authUserId: input.authUserId,
-    consentTextVersion: input.textVersion,
-    entitlementId: input.entitlement._id,
-    guardianTravellerId: input.guardian._id,
-    jobCardId: input.guardian.jobCardId,
-    minorTravellerId: input.minor._id,
-    recordedAt: Date.now(),
-    source: "guardian_invite",
-  });
-}
 
 type ClaimLoad =
   | { status: "already_claimed"; tripId: Id<"customerJourneyEntitlements"> }
@@ -803,8 +771,7 @@ export const claimInvite = mutation({
           throw new ConvexError(TRIP_INVITE_ERRORS.consentNotGuardian);
         }
         // biome-ignore lint/performance/noAwaitInLoops: one append-only record per minor, in order
-        await recordConsent(ctx, {
-          action: "granted",
+        await tickConsentOnInvite(ctx, {
           authUserId,
           entitlement,
           guardian: traveller,
@@ -818,10 +785,14 @@ export const claimInvite = mutation({
   returns: v.object({ tripId: v.id("customerJourneyEntitlements") }),
 });
 
-/** A guardian gives or withdraws their consent for one minor on the trip; each is a new record. */
+/**
+ * A guardian gives or withdraws their consent for one minor on the trip; each is a new record.
+ * With `choice` the answer is final and the same on every retry; without it, null as ever.
+ */
 export const setParentalConsent = mutation({
   args: {
     action: v.union(v.literal("granted"), v.literal("withdrawn")),
+    choice: v.optional(consentChoiceValidator),
     minorTravellerId: v.id("travellers"),
     textVersion: v.string(),
     tripId: v.string(),
@@ -837,21 +808,54 @@ export const setParentalConsent = mutation({
     if (!(trip?.traveller && minor)) {
       throw new ConvexError(TRIP_INVITE_ERRORS.consentNotGuardian);
     }
-    requireConsentVersion(args.textVersion);
-    if ((await myConsent(ctx, trip.entitlement._id, minor._id)) === args.action) {
-      return null;
-    }
-    await recordConsent(ctx, {
+    const input = {
       action: args.action,
       authUserId,
       entitlement: trip.entitlement,
       guardian: trip.traveller,
       minor,
       textVersion: args.textVersion,
-    });
+    };
+    if (args.choice) {
+      return await chooseConsent(ctx, input, args.choice);
+    }
+    await chooseConsentOnArrival(ctx, input);
     return null;
   },
-  returns: v.null(),
+  returns: v.union(v.null(), consentAnswerValidator),
+});
+
+/**
+ * For a choice the app got no answer to: says whether it counted and, if not, refuses it from now
+ * on. It needs only the caller's own grant, so it also answers once the trip is closed in the app.
+ */
+export const closeParentalConsentChoice = mutation({
+  args: {
+    ...consentChoiceValidator.fields,
+    minorTravellerId: v.id("travellers"),
+    tripId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!(identity && canonicalAuthUserId(identity))) {
+      throw new ConvexError(TRIP_INVITE_ERRORS.unauthorized);
+    }
+    await ensureCanonicalIdentityLink(ctx, identity);
+    const tripId = ctx.db.normalizeId("customerJourneyEntitlements", args.tripId);
+    const [entitlement, identityIds] = await Promise.all([
+      tripId ? ctx.db.get("customerJourneyEntitlements", tripId) : null,
+      authorizedCustomerIdentityIds(ctx, identity),
+    ]);
+    if (!(entitlement && identityIds.includes(entitlement.authUserId))) {
+      throw new ConvexError(TRIP_INVITE_ERRORS.consentNotGuardian);
+    }
+    return await closeConsentChoice(ctx, {
+      choice: { requestId: args.requestId, seenTurn: args.seenTurn },
+      entitlement,
+      minorId: args.minorTravellerId,
+    });
+  },
+  returns: consentAnswerValidator,
 });
 
 /**

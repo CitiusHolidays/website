@@ -3,6 +3,8 @@ import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { internalMutation } from "../_generated/server";
+import { forgetConsentTurns } from "../lib/customerAppConsent";
+import { discardExpensePartUploads } from "../lib/partUploads";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import {
   deleteStorageFile,
@@ -351,6 +353,8 @@ export const continueJobCardCascade = internalMutation({
                 await ctx.db.delete("attachments", attachment._id);
               }
             }
+            // SAFETY: this stage only loads expenseEntries rows.
+            await discardExpensePartUploads(ctx, row._id as Id<"expenseEntries">);
             const workerId = await registerWorker(
               ctx,
               args.operationId,
@@ -373,6 +377,9 @@ export const continueJobCardCascade = internalMutation({
       );
       await flushDeferredNotificationCleanup(ctx, notifications);
       if (args.stage === "travellers") {
+        // SAFETY: this stage only loads travellers rows.
+        const travellerIds = rows.map((row) => row._id as Id<"travellers">);
+        await forgetConsentTurns(ctx, jobCardId, travellerIds);
         await ctx.scheduler.runAfter(0, internal.crm.jobCardDeletion.continueTravellerWorkerQueue, {
           operationId: args.operationId,
         });

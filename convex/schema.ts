@@ -26,6 +26,7 @@ import {
 } from "./lib/importContractValidators";
 import { notificationEmailOutboxFields } from "./lib/notificationEmailValidators";
 import { operationalEffectReceiptFields } from "./lib/operationalEffectReceiptValidators";
+import { partUploadPurposeValidator, partUploadStatusValidator } from "./lib/partUploadValidators";
 import {
   postTourCategoryValidator,
   postTourRatingValidator,
@@ -428,6 +429,8 @@ export default defineSchema({
     bookingId: v.optional(v.id("bookings")),
     capabilities: v.array(v.union(v.literal("view_booking"), v.literal("view_confirmed_trip"))),
     confirmedOfferId: v.optional(v.id("confirmedOffers")),
+    /** Per child, how often this guardian's consent moved on (lib/customerAppConsent). */
+    consentTurns: v.optional(v.record(v.id("travellers"), v.number())),
     createdAt: v.number(),
     grantedByStaffId: v.optional(v.id("staffUsers")),
     // Trip invites (ADR 0020): the Job Card and the Account Holder's own Traveller row. Set only
@@ -508,6 +511,8 @@ export default defineSchema({
     inviteTokenHash: v.optional(v.string()),
     recipientDigest: v.string(),
     requestedAt: v.number(),
+    /** The Better Auth session the link opened, for the same phone opening it again. */
+    sessionId: v.optional(v.string()),
     tokenDigest: v.string(),
   })
     .index("by_recipientDigest_and_requestedAt", ["recipientDigest", "requestedAt"])
@@ -526,11 +531,21 @@ export default defineSchema({
     jobCardId: v.id("jobCards"),
     minorTravellerId: v.id("travellers"),
     recordedAt: v.number(),
+    /** The app's id for the tap, so a retry finds this row. */
+    requestId: v.optional(v.string()),
     source: v.literal("guardian_invite"),
+    /** The child's consent turn this choice made; rows written before turns have none. */
+    turn: v.optional(v.number()),
   })
     .index("by_minorTravellerId_and_recordedAt", ["minorTravellerId", "recordedAt"])
     .index("by_jobCardId", ["jobCardId"])
-    .index("by_entitlementId", ["entitlementId"]),
+    .index("by_entitlementId", ["entitlementId"])
+    .index("by_entitlementId_and_minorTravellerId_and_turn", [
+      "entitlementId",
+      "minorTravellerId",
+      "turn",
+    ])
+    .index("by_entitlementId_and_requestId", ["entitlementId", "requestId"]),
 
   checklistTasks: defineTable({
     category: v.string(),
@@ -872,6 +887,33 @@ export default defineSchema({
   })
     .index("by_batchId", ["batchId"])
     .index("by_jobCardId", ["jobCardId"]),
+
+  /** A file arriving in parts; see `lib/partUploads`. */
+  partUploads: defineTable({
+    expiresAt: v.number(),
+    fileName: v.string(),
+    fileSize: v.number(),
+    mimeType: v.string(),
+    ownerAuthUserId: v.string(),
+    partBytes: v.number(),
+    purpose: partUploadPurposeValidator,
+    replaces: v.optional(v.id("attachments")),
+    /** Of the whole file, as the phone announced it. */
+    sha256: v.string(),
+    status: partUploadStatusValidator,
+  })
+    .index("by_ownerAuthUserId_and_status_and_expiresAt", [
+      "ownerAuthUserId",
+      "status",
+      "expiresAt",
+    ])
+    .index("by_purpose_expenseId", ["purpose.expenseId"]),
+
+  partUploadParts: defineTable({
+    bytes: v.bytes(),
+    partIndex: v.number(),
+    uploadId: v.id("partUploads"),
+  }).index("by_uploadId_and_partIndex", ["uploadId", "partIndex"]),
 
   passengerImportOperations: defineTable({
     batchTotal: v.number(),

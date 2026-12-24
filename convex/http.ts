@@ -18,12 +18,15 @@ import {
 import { servePhoto } from "./crm/tripPhotos";
 import { CONVEX_E2E_DEPLOYMENT_SOURCE_HASH } from "./e2eDeploymentIdentity";
 import { isRuntimeString } from "./lib/runtimeValues";
+import { uploadPart } from "./partUploadHttp";
 
 const http = httpRouter();
 http.route({ handler: travelerFeedbackForm, method: "POST", path: "/traveler-feedback/form" });
 http.route({ handler: travelerFeedbackSubmit, method: "POST", path: "/traveler-feedback/submit" });
 http.route({ handler: travelerFeedbackPhoto, method: "POST", path: "/traveler-feedback/photo" });
 http.route({ handler: appFeedbackPhoto, method: "POST", path: "/customer-app/feedback-photo" });
+
+http.route({ handler: uploadPart, method: "POST", path: "/upload-part" });
 
 http.route({ handler: servePhoto, method: "GET", path: "/trip-photo" });
 http.route({ handler: uploadPhoto, method: "POST", path: "/post-tour-feedback/photo" });

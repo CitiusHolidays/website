@@ -40,7 +40,13 @@ export const SIGN_IN_LINK_WINDOW_MS = 60 * 60 * 1000;
 /** Rows are kept a day, long enough to count the window and outlive the 10-minute link. */
 export const SIGN_IN_LINK_ROW_TTL_MS = 24 * 60 * 60 * 1000;
 
-/** The customer app's email sign-in link works once, for this long (ADR 0020). */
+/**
+ * A phone whose answer got lost may open the same link again for this long after the first open. It
+ * gets the session that open made, never another one.
+ */
+export const SIGN_IN_LINK_REOPEN_MS = 5 * 60 * 1000;
+
+/** The customer app's email sign-in link opens one session, within this long (ADR 0020). */
 export const APP_SIGN_IN_LINK_TTL_SECONDS = 10 * 60;
 
 /**
