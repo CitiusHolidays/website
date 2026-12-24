@@ -414,6 +414,21 @@ describe("a file sent in parts", () => {
     expect(await stored(t)).toMatchObject({ files: 1, parts: 0, uploads: [] });
   });
 
+  test("repeats after it finished change nothing, whatever happened to the receipt since", async () => {
+    const { expenseId, t } = await seed();
+    const bytes = bytesOf(2 * UPLOAD_PART_BYTES);
+    const { uploadId } = await opened(t, await claimFor(expenseId, bytes));
+    await sendAll(t, uploadId, bytes);
+    await finish(t, uploadId);
+    await settle(t);
+    await sendWhole(t, expenseId, bytesOf(500, 2), { key: "director" });
+    await t.run((ctx) => ctx.db.patch("expenseEntries", expenseId, { approvalStatus: "Approved" }));
+    const before = await stored(t);
+    expect(await finish(t, uploadId)).toEqual({ state: "finished" });
+    expect(await send(as(t, "submitter"), uploadId, 1, partOf(bytes, 1))).toEqual(STORED);
+    expect(await stored(t)).toEqual(before);
+  });
+
   test("deletes more parts than one clean-up step takes", async () => {
     const { expenseId, t } = await seed();
     const bytes = bytesOf(130 * UPLOAD_PART_BYTES);
