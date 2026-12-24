@@ -77,6 +77,7 @@ const refuse = () => Promise.reject(new Error("Not reached"));
 ANSWERS["crm/dayPlans:editor"] = DAY_PLANS;
 ANSWERS["crm/tripContacts:list"] = [];
 ANSWERS["crm/travellerAppParts:flights"] = {
+  clashing: { count: 0, travellers: [] },
   flights: [],
   groups: [],
   travelling: 0,

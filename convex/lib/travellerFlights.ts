@@ -1,0 +1,258 @@
+import type { Doc, Id } from "../_generated/dataModel";
+
+/**
+ * Which flights of a trip are a traveller's (ADR 0020). The customer app, the Traveller app tab of
+ * the Job Card and the PNR form all decide it here, so that staff read what the traveller reads.
+ *
+ * Known flights come first: the one a seat names itself, and the ones of the bookings the traveller
+ * is on. Two known flights that share a day are both shown when they connect; otherwise the records
+ * contradict each other and neither is shown. For the other days it is a guess: the flight of their
+ * Travel Batch, or else the trip's, unless two leave that day or it already seats others and not
+ * them. No flight is better than the wrong one.
+ */
+
+type Seat = Pick<Doc<"seatAllocations">, "flightGroupId" | "pnrId" | "status" | "travellerId">;
+type Ticket = Pick<Doc<"tickets">, "pnrId" | "ticketStatus" | "travellerId">;
+type Group = Pick<Doc<"flightGroups">, "_id" | "departureDate" | "travelBatchId">;
+
+/** What the rule reads of one flown leg; `date` is YYYY-MM-DD, or null when the sheet gives none. */
+export interface FlightLeg {
+  arriveTime: string | null;
+  date: string | null;
+  departTime: string | null;
+  from: string | null;
+  to: string | null;
+}
+
+const NOT_FLYING: ReadonlySet<Doc<"tickets">["ticketStatus"]> = new Set([
+  "Cancelled",
+  "Refund Pending",
+  "Refunded",
+] as const);
+
+/** A seat or ticket that puts its traveller on the PNR it names. */
+export function isOnBooking(row: Pick<Seat, "status"> | Pick<Ticket, "ticketStatus">) {
+  return "ticketStatus" in row
+    ? !NOT_FLYING.has(row.ticketStatus)
+    : row.status === "Assigned" || row.status === "Held";
+}
+
+/** The flights the records name for each traveller, by seat or by booking. */
+export function knownFlights({
+  pnrs,
+  seats,
+  tickets,
+}: {
+  pnrs: readonly Pick<Doc<"pnrs">, "_id" | "flightGroupId">[];
+  seats: readonly Seat[];
+  tickets: readonly Ticket[];
+}) {
+  const flightOfPnr = new Map(pnrs.map(({ _id, flightGroupId }) => [_id, flightGroupId]));
+  const known = new Map<Id<"travellers">, Set<string>>();
+  const add = (row: Seat | Ticket, flightGroupId: Id<"flightGroups"> | undefined) => {
+    if (row.travellerId && flightGroupId && isOnBooking(row)) {
+      const own = known.get(row.travellerId) ?? new Set<string>();
+      known.set(row.travellerId, own.add(flightGroupId));
+    }
+  };
+  for (const seat of seats) {
+    add(seat, seat.flightGroupId);
+  }
+  for (const row of [...seats, ...tickets]) {
+    add(row, row.pnrId && flightOfPnr.get(row.pnrId));
+  }
+  return known;
+}
+
+/** Today's best guess for each departure day that no known flight has. */
+function guessedFlights<Flight extends Group>(
+  groups: readonly Flight[],
+  known: readonly Flight[],
+  others: ReadonlySet<string>,
+  travelBatchId: Id<"travelBatches"> | undefined
+): Flight[] {
+  const taken = new Set(known.map(({ departureDate }) => departureDate));
+  const byDate = new Map<string, Flight[]>();
+  for (const group of groups) {
+    const candidate = !group.travelBatchId || group.travelBatchId === travelBatchId;
+    if (candidate && !taken.has(group.departureDate)) {
+      byDate.set(group.departureDate, [...(byDate.get(group.departureDate) ?? []), group]);
+    }
+  }
+  return [...byDate.values()].flatMap((sameDay) => {
+    const ownBatch = sameDay.filter((group) => group.travelBatchId);
+    const [only, another] = ownBatch.length > 0 ? ownBatch : sameDay;
+    return another || (!only.travelBatchId && others.has(String(only._id))) ? [] : [only];
+  });
+}
+
+const IN_BRACKETS = /\(([^)]*)\)/g;
+const AIRPORT_CODE = /^[a-z]{3}$/;
+const plain = (text: string) => text.toLowerCase().replace(/\s+/g, "");
+
+/** "Mumbai (BOM)" is the name "mumbai" and the code "bom"; "BOM" alone is both at once. */
+function placeOf(text: string | null) {
+  const words = text ?? "";
+  const code = [...words.matchAll(IN_BRACKETS)]
+    .map(([, inside]) => plain(inside))
+    .find((inside) => AIRPORT_CODE.test(inside));
+  return { code, name: plain(words.replace(IN_BRACKETS, "")) };
+}
+
+/** One airport, however the two sheets write it. A place that is not known is no place. */
+export function isSamePlace(left: string | null, right: string | null) {
+  const [one, other] = [placeOf(left), placeOf(right)];
+  if (one.code && other.code) {
+    return one.code === other.code;
+  }
+  const names = [one.name, one.code].filter(Boolean);
+  return names.some((name) => name === other.name || name === other.code);
+}
+
+const HALF_DAY = 720;
+const DAY = 1440;
+const CLOCK = /^(\d{1,2})[:.]?(\d{2})(?!\d)/;
+const AFTERNOON = /\bp\.?m\b/i;
+const MORNING = /\ba\.?m\b/i;
+const NEXT_DAY = /\+\s*1/;
+
+/** Minutes after midnight of the day it leaves: "02:40", "0240", "2.40 PM", "01:10 (+1)". */
+export function minutesOf(time: string | null) {
+  const text = time?.trim() ?? "";
+  const [, hours, minutes] = CLOCK.exec(text) ?? [];
+  if (!hours || Number(hours) > 23 || Number(minutes) > 59) {
+    return null;
+  }
+  const hour = AFTERNOON.test(text) || MORNING.test(text) ? Number(hours) % 12 : Number(hours);
+  return (
+    hour * 60 +
+    Number(minutes) +
+    (AFTERNOON.test(text) ? HALF_DAY : 0) +
+    (NEXT_DAY.test(text) ? DAY : 0)
+  );
+}
+
+/** Nobody flies more legs than this in a day; with more, the records are taken to contradict. */
+const MAX_LEGS_IN_A_DAY = 8;
+
+/**
+ * These legs of one day in the order one person can fly them, or null when nobody can: each lands
+ * where the next leaves, and not after it leaves when both times are known. `flights` holds each
+ * flight's legs in their own order.
+ */
+function chainOf<Leg extends FlightLeg>(
+  flights: readonly (readonly Leg[])[],
+  last?: Leg,
+  clock = 0
+): Leg[] | null {
+  if (flights.every((legs) => legs.length === 0)) {
+    return [];
+  }
+  for (const [index, [next, ...later]] of flights.entries()) {
+    const leaves = minutesOf(next?.departTime ?? null) ?? clock;
+    if (next && leaves >= clock && (!last || isSamePlace(last.to, next.from))) {
+      const lands = minutesOf(next.arriveTime) ?? leaves;
+      const rest = chainOf(
+        flights.map((legs, other) => (other === index ? later : legs)),
+        next,
+        // A landing before the take-off is the next morning.
+        lands < leaves ? lands + DAY : lands
+      );
+      if (rest) {
+        return [next, ...rest];
+      }
+    }
+  }
+  return null;
+}
+
+/** The chain of one day's legs, unless there are more than anyone flies. */
+const dayChain = <Leg extends FlightLeg>(flights: readonly (readonly Leg[])[]) =>
+  flights.flat().length <= MAX_LEGS_IN_A_DAY ? chainOf(flights) : null;
+
+const daysOf = (legs: readonly FlightLeg[]) => new Set(legs.flatMap(({ date }) => date ?? []));
+
+/** The days on which two or more of these flights have a leg and do not connect. */
+function contradictedDays(flights: readonly (readonly FlightLeg[])[]) {
+  const days = new Set(flights.flatMap((legs) => [...daysOf(legs)]));
+  return [...days].filter((day) => {
+    const flown = flights
+      .map((legs) => legs.filter(({ date }) => date === day))
+      .filter((legs) => legs.length > 0);
+    return flown.length > 1 && dayChain(flown) === null;
+  });
+}
+
+export interface TravellerFlights<Flight> {
+  /** Known flights that are not shown, because they contradict each other. */
+  clashing: Flight[];
+  /** Whether a known flight, shown or not, has one of this flight's days. */
+  isTaken: (flight: Flight) => boolean;
+  shown: Flight[];
+}
+
+/**
+ * The flights one traveller is shown, and the known ones that are not because they contradict each
+ * other. `groups` are all of the Job Card's, `known` the flights `knownFlights` gives for this
+ * traveller, and `others` every flight that seats somebody.
+ */
+export function flightsOfTraveller<Flight extends Group>(
+  groups: readonly Flight[],
+  { known, others }: { known: ReadonlySet<string>; others: ReadonlySet<string> },
+  travelBatchId: Id<"travelBatches"> | undefined,
+  legsOf: (flight: Flight) => readonly FlightLeg[]
+): TravellerFlights<Flight> {
+  const own = groups.filter((group) => known.has(String(group._id)));
+  const guesses = guessedFlights(groups, own, others, travelBatchId);
+  if (own.length === 0) {
+    return { clashing: [], isTaken: () => false, shown: guesses };
+  }
+  const ownDates = new Set(own.map(({ departureDate }) => departureDate));
+  const ownDays = daysOf(own.flatMap(legsOf));
+  const isTaken = (flight: Flight) =>
+    ownDates.has(flight.departureDate) ||
+    legsOf(flight).some(({ date }) => date !== null && ownDays.has(date));
+  const contradicted = new Set(contradictedDays(own.map(legsOf)));
+  const clashes = (flight: Flight) =>
+    legsOf(flight).some(({ date }) => date !== null && contradicted.has(date));
+  return {
+    clashing: own.filter(clashes),
+    isTaken,
+    shown: [
+      ...own.filter((flight) => !clashes(flight)),
+      ...guesses.filter((flight) => !isTaken(flight)),
+    ],
+  };
+}
+
+/** The flights whose legs `flightsOfTraveller` may ask for, to read no others. */
+export function flightsToCompare<Flight extends Group>(
+  groups: readonly Flight[],
+  { known, others }: { known: ReadonlySet<string>; others: ReadonlySet<string> },
+  travelBatchId: Id<"travelBatches"> | undefined
+): Flight[] {
+  const own = groups.filter((group) => known.has(String(group._id)));
+  return [...own, ...guessedFlights(groups, own, others, travelBatchId)];
+}
+
+/**
+ * The legs of several flights as one journey: by day, and on a day two flights share in the order
+ * they connect. A leg whose day cannot be read stays behind the one before it.
+ */
+export function inOrderFlown<Leg extends FlightLeg>(flights: readonly (readonly Leg[])[]): Leg[] {
+  const byDay = new Map<string, Leg[][]>();
+  for (const legs of flights) {
+    let day = "9999";
+    const own = new Map<string, Leg[]>();
+    for (const leg of legs) {
+      day = leg.date ?? day;
+      own.set(day, [...(own.get(day) ?? []), leg]);
+    }
+    for (const [flownOn, flown] of own) {
+      byDay.set(flownOn, [...(byDay.get(flownOn) ?? []), flown]);
+    }
+  }
+  return [...byDay]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .flatMap(([, flown]) => (flown.length > 1 && dayChain(flown)) || flown.flat());
+}

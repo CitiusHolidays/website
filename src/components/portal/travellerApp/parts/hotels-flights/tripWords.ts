@@ -92,7 +92,7 @@ const dayFlown = ({ id, legs: [leg] }: Flight) => leg?.date ?? leg?.dateLabel ??
 
 /**
  * The flights on the phone of one traveller, of `groupId` where the trip has groups. Travellers of
- * one group can have different flights on a day; no phone shows both, so this is one of them.
+ * one group can have different flights on a day, or two that connect; this is one for each day.
  */
 export function phoneFlights(flights: readonly Flight[], groupId: string | undefined) {
   if (flights.some(({ seenBy }) => seenBy === null)) {
@@ -112,7 +112,7 @@ export function phoneFlights(flights: readonly Flight[], groupId: string | undef
   return {
     caption:
       ofDay.size < seen.length
-        ? "Travellers here are on different flights. Each sees their own; this phone shows one."
+        ? "Some days have more than one flight. Each traveller sees their own; this phone shows one a day."
         : null,
     shown: [...ofDay.values()],
   };
@@ -137,6 +137,14 @@ export function hiddenWords(
   const unseen = isFor - seenBy;
   const who = seenBy === 0 ? "Travellers" : travellers(unseen);
   const title = `${who} can't see this flight${seenBy === 0 ? " yet" : ""}.`;
+  if (hiddenBy === "bookings") {
+    return {
+      href: `/portal/flights?tab=pnrs&jc=${encodeURIComponent(jobCardId)}`,
+      link: "Open PNRs",
+      text: "They have another booking that day, and the two don't connect.",
+      title,
+    };
+  }
   if (hiddenBy === "seats") {
     return {
       href: "/portal/seat-allocation",

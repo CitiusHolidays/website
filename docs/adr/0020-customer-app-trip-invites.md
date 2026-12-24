@@ -80,7 +80,7 @@ and ticket for themselves and each of those minors (never files, numbers or date
 reduced to "Received" or "Pending"), the tour managers assigned to the whole trip or to their own group (name, phone, reporting
 note), the trip contacts marked for travellers, the published day plan (their own Travel Batch's when
 it has one, otherwise the trip's), the hotels of the trip and their own Travel Batch, the flights the
-records say are theirs, and the announcements sent to them or their minors by a tour manager or the
+records say are theirs (their bookings' before a guess, below), and the announcements sent to them or their minors by a tour manager or the
 office. Hotel instructions, PNRs, ticket numbers and fares are never sent. No prices
 are returned. Nobody sees another traveller's documents or messages: an entitlement without a
 Traveller row sees the trip, itinerary and trip-wide tour managers; an organizer also sees the
@@ -95,6 +95,24 @@ invite is shown only in the app, behind the pilot; it does not add a packet to t
 `/account` page. On that page a traveller-role packet carries no CRM facts (query code, lead
 source, preparation status, ticketing scope, group size). Past trips stay listed for as long as
 the entitlement and the pilot do.
+
+**Whose flight it is.** The owner decided in December 2026 that a booking decides. One rule
+(`convex/lib/travellerFlights.ts`) serves the app, the Traveller app tab and the PNR form:
+
+1. A flight is known to be theirs when a seat of theirs names it, or a booking they are on does: a
+   seat Assigned or Held on the PNR, or a ticket Pending Issue, Issued, Name Change Required or
+   Reissue Required.
+2. Two known flights with a leg on the same day are both shown when, on every such day, their legs
+   form one chain: each lands where the next leaves, and not after it leaves when both times are
+   known. "Mumbai (BOM)" and "BOM" are one place; an unknown place connects to nothing. If they do
+   not connect, none of them is shown, whole flights, and staff see that the bookings clash.
+3. Otherwise it is a guess, as before: the Travel Batch's flight, else the trip's, unless two leave
+   that day or it seats others and not them. A guess with a leg on any day of a known flight is
+   dropped whole.
+
+A PNR without a flight, or whose flight is gone or on another Job Card, changes nothing. A leg whose
+date cannot be read clashes with nothing. The answer's shape did not change, and no PNR code or
+ticket number is in it.
 
 **Feedback.** `getMyTrip` returns `feedback: { state, closesAt }`: `closed`, `open` from the trip's last
 day in India, or `sent`. `closesAt` is null until something closes it by itself. `customerTripFeedback:send`

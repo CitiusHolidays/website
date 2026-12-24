@@ -33,7 +33,7 @@ export function FlightRow({
   explained: boolean;
   flight: Flight;
   hidden: HiddenWords | null;
-  /** Goes to the travellers who have no flight, when they are the ones this flight misses. */
+  /** Goes to the travellers named below, when they are the ones this flight misses. */
   onSee: () => void;
   unseenNamed: number | null;
 }) {

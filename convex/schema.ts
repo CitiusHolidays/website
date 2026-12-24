@@ -2299,6 +2299,7 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_jobCardId", ["jobCardId"])
+    .index("by_jobCardId_and_flightGroupId", ["jobCardId", "flightGroupId"])
     .index("by_pnrCode", ["pnrCode"])
     .index("by_createdAt", ["createdAt"]),
 

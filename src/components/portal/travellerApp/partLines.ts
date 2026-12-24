@@ -59,12 +59,24 @@ function photoLine({
   return `One photo, ${groups === 2 ? "both" : `all ${groups}`} groups`;
 }
 
-function flightsLine({ flights: { groups, without }, travelling }: TravellerAppSummary): PartLine {
+function flightsLine({
+  flights: { clashing, groups, without },
+  travelling,
+}: TravellerAppSummary): PartLine {
   if (groups === 0) {
     return { text: "No flights yet" };
   }
-  if (without === null || travelling === 0) {
+  if (without === null || clashing === null || travelling === 0) {
     return { text: "Flights added" };
+  }
+  if (clashing > 0) {
+    return {
+      attention: true,
+      text:
+        without > 0
+          ? `${without} with no flight, ${clashing} with a booking clash`
+          : counted(clashing, "traveller has a booking clash", "travellers have a booking clash"),
+    };
   }
   return without > 0
     ? {

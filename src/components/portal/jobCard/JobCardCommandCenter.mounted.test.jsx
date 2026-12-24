@@ -115,7 +115,7 @@ const SUMMARY = {
   dayPlan: { draftChanges: 3, drafts: 1, firstDrafts: 0, groupsWithOwnPlan: 0, version: 1 },
   destination: null,
   feedback: { closed: false, opensOn: "2036-12-28" },
-  flights: { groups: 1, without: 0 },
+  flights: { clashing: 0, groups: 1, without: 0 },
   groups: 1,
   invites: { ready: 3 },
   photo: { groupsWithOwnPhoto: 0, trip: true },

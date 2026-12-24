@@ -82,6 +82,7 @@ const people = (count) =>
     id: `traveller-${index + 1}`,
   }));
 const flights = (over) => ({
+  clashing: { count: 0, travellers: [] },
   flights: [flight("214")],
   groups: [],
   travelling: 90,
@@ -688,6 +689,34 @@ describe("Flights", () => {
     expect(text()).toContain("which your role does not include");
     expect(names()).toBe(0);
     expect(text()).not.toContain("by name");
+  });
+
+  test("a clash of bookings is told apart from no flight, and leads to that traveller's tickets", async () => {
+    await openFlights({
+      clashing: { count: 1, travellers: [{ ...people(1)[0], fullName: "Asha & Co" }] },
+      flights: [
+        flight("214", { hiddenBy: "bookings", seenBy: 89 }),
+        flight("300", { hiddenBy: "bookings", isFor: 1, seenBy: 0, seenIn: [] }),
+      ],
+      without: { count: 2, travellers: people(2) },
+    });
+    expect(text()).toContain("1 traveller has bookings that clash");
+    expect(text()).toContain("Two bookings on one day don't connect, so their app shows neither.");
+    expect(text()).toContain("2 travellers have no flight");
+    expect(text()).not.toContain("Everyone has a flight");
+    expect(text().split("They have another booking that day")).toHaveLength(2);
+    const links = [...host.querySelectorAll("a")].map((link) => link.getAttribute("href"));
+    expect(links).toContain("/portal/tickets?jc=job-1&q=Asha+%26+Co");
+    expect(links).toContain("/portal/flights?tab=pnrs&jc=job-1");
+    await act(async () => named("See the 1").click());
+    expect(document.activeElement.textContent).toBe("1 traveller has bookings that clash");
+  });
+
+  test("nobody is called fine while bookings clash", async () => {
+    await openFlights({ clashing: { count: 2, travellers: null } });
+    expect(text()).toContain("2 travellers have bookings that clash");
+    expect(text()).toContain("which your role does not include");
+    expect(text()).not.toContain("Everyone has a flight");
   });
 
   test("a trip too large to count never says that someone can't see a flight", async () => {

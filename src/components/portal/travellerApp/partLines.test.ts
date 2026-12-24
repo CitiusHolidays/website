@@ -9,7 +9,7 @@ const TRIP: TravellerAppSummary = {
   dayPlan: { draftChanges: 3, drafts: 1, firstDrafts: 0, groupsWithOwnPlan: 1, version: 3 },
   destination: { published: true, title: "Kashmir" },
   feedback: { closed: false, opensOn: "2027-01-18" },
-  flights: { groups: 2, without: 7 },
+  flights: { clashing: 0, groups: 2, without: 7 },
   groups: 2,
   invites: { ready: 3 },
   photo: { groupsWithOwnPhoto: 0, trip: true },
@@ -44,7 +44,7 @@ describe("The line under each part", () => {
       dayPlan: { draftChanges: 0, drafts: 0, firstDrafts: 0, groupsWithOwnPlan: 0, version: 0 },
       destination: null,
       feedback: { closed: false, opensOn: null },
-      flights: { groups: 0, without: 178 },
+      flights: { clashing: 0, groups: 0, without: 178 },
       invites: { ready: 0 },
       photo: { groupsWithOwnPhoto: 0, trip: false },
     });
@@ -102,11 +102,20 @@ describe("The line under each part", () => {
     expect(lines({ checklist: { ...done, published: false } }).checklist.text).toBe(
       "Draft, not published yet"
     );
-    const flights = (without: number | null, travelling: number | null = 178) =>
-      lines({ flights: { groups: 1, without }, travelling })["hotels-flights"];
+    const flights = (
+      without: number | null,
+      travelling: number | null = 178,
+      clashing: number | null = without === null ? null : 0
+    ) => lines({ flights: { clashing, groups: 1, without }, travelling })["hotels-flights"];
     expect(flights(0)).toEqual({ text: "Everyone has a flight" });
     expect(flights(0, 0)).toEqual({ text: "Flights added" });
     expect(flights(1)).toEqual({ attention: true, text: "1 traveller has no flight" });
+    expect(flights(0, 178, 1)).toEqual({
+      attention: true,
+      text: "1 traveller has a booking clash",
+    });
+    expect(flights(0, 178, 2).text).toBe("2 travellers have a booking clash");
+    expect(flights(7, 178, 2).text).toBe("7 with no flight, 2 with a booking clash");
 
     const large = { behind: null, published: true, started: true };
     expect(flights(null, null)).toEqual({ text: "Flights added" });

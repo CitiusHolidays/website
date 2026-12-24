@@ -1,0 +1,192 @@
+import type { Doc, Id } from "../_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { groupDates } from "../customerApp";
+import { flightLegs } from "../lib/customerTripDetails";
+import {
+  type FlightLeg,
+  flightsOfTraveller,
+  knownFlights,
+  type TravellerFlights,
+} from "../lib/travellerFlights";
+
+/**
+ * The flights every traveller of a trip has in the customer app, for staff. Decided by the rule the
+ * app uses itself (`lib/travellerFlights.ts`), from one read of the trip's bookings.
+ */
+
+export const MAX_FLIGHT_GROUPS = 200;
+export const MAX_FLIGHT_LEGS = 1000;
+/** Each of these is read whole or not at all: a row left out could be somebody's flight. */
+const MAX_SEATS = 8000;
+const MAX_TICKETS = 4000;
+const MAX_BOOKED_PNRS = 1000;
+
+const NONE: ReadonlySet<string> = new Set();
+
+interface FlightRecords {
+  /** Flights a PNR of the trip has. */
+  booked: ReadonlySet<string>;
+  /** The flights the records name for each traveller. */
+  known: ReturnType<typeof knownFlights>;
+  /** Flights that seat somebody. */
+  others: ReadonlySet<string>;
+}
+const NO_RECORDS: FlightRecords = { booked: NONE, known: new Map(), others: NONE };
+
+type Ctx = MutationCtx | QueryCtx;
+
+/** The trip's PNRs that have a flight. A trip without one has no more rows read for them. */
+const pnrsWithFlight = (ctx: Ctx, jobCardId: Id<"jobCards">) =>
+  ctx.db
+    .query("pnrs")
+    .withIndex("by_jobCardId_and_flightGroupId", (q) =>
+      q.eq("jobCardId", jobCardId).gt("flightGroupId", undefined)
+    )
+    .take(MAX_BOOKED_PNRS + 1);
+
+/**
+ * Who the trip's records put on which flight: at most 13,003 rows. `records` is null when there are
+ * more than that.
+ */
+export async function readFlightRecords(
+  ctx: Ctx,
+  jobCardId: Id<"jobCards">
+): Promise<{ records: FlightRecords | null; rowsRead: number }> {
+  const [seats, pnrs] = await Promise.all([
+    ctx.db
+      .query("seatAllocations")
+      .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
+      .take(MAX_SEATS + 1),
+    pnrsWithFlight(ctx, jobCardId),
+  ]);
+  const tickets =
+    pnrs.length > 0
+      ? await ctx.db
+          .query("tickets")
+          .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
+          .take(MAX_TICKETS + 1)
+      : [];
+  const whole =
+    seats.length <= MAX_SEATS && pnrs.length <= MAX_BOOKED_PNRS && tickets.length <= MAX_TICKETS;
+  return {
+    records: whole
+      ? {
+          booked: new Set(pnrs.flatMap(({ flightGroupId }) => flightGroupId ?? [])),
+          known: knownFlights({ pnrs, seats, tickets }),
+          others: new Set<string>(
+            seats.flatMap(({ flightGroupId, travellerId }) =>
+              flightGroupId && travellerId ? [flightGroupId] : []
+            )
+          ),
+        }
+      : null,
+    rowsRead: seats.length + pnrs.length + tickets.length,
+  };
+}
+
+type Flight = Doc<"flightGroups">;
+export type FlightView = TravellerFlights<Flight>;
+
+export const readFlightLegs = (ctx: Ctx, jobCardId: Id<"jobCards">) =>
+  ctx.db
+    .query("flightSegments")
+    .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
+    .take(MAX_FLIGHT_LEGS + 1);
+
+/** What each traveller is shown. Travellers of one group with the same bookings are shown the same. */
+function viewsOf(
+  {
+    batches,
+    flightGroups,
+    job,
+    segments,
+    travelling,
+  }: {
+    batches: readonly Doc<"travelBatches">[];
+    flightGroups: readonly Flight[];
+    job: Doc<"jobCards">;
+    segments: readonly Doc<"flightSegments">[];
+    travelling: readonly Doc<"travellers">[];
+  },
+  { known, others }: FlightRecords
+) {
+  const batchOf = new Map(batches.map((batch) => [batch._id, batch]));
+  const segmentsOf = new Map<Id<"flightGroups">, Doc<"flightSegments">[]>();
+  for (const segment of segments) {
+    const own = segmentsOf.get(segment.flightGroupId) ?? [];
+    segmentsOf.set(segment.flightGroupId, [...own, segment]);
+  }
+  const legs = new Map<string, readonly FlightLeg[]>();
+  // A sheet's "Thu 11 Feb" takes its year from the traveller's own first day, as in the app.
+  const legsFrom = (tripStart: string | undefined) => (flight: Flight) => {
+    const key = `${tripStart} ${flight._id}`;
+    const own = legs.get(key) ?? flightLegs(flight, segmentsOf.get(flight._id) ?? [], tripStart);
+    legs.set(key, own);
+    return own;
+  };
+  const views = new Map<string, FlightView>();
+  return new Map(
+    travelling.map(({ _id, travelBatchId }) => {
+      const mine = known.get(_id) ?? NONE;
+      const key = [travelBatchId, ...[...mine].sort()].join(" ");
+      const batch = (travelBatchId && batchOf.get(travelBatchId)) || null;
+      const view =
+        views.get(key) ??
+        flightsOfTraveller(
+          flightGroups,
+          { known: mine, others },
+          travelBatchId,
+          legsFrom(groupDates(job, batch).travelStartDate ?? undefined)
+        );
+      views.set(key, view);
+      return [_id, view] as const;
+    })
+  );
+}
+
+/**
+ * The trip's flights and what each traveller is shown of them; `views` is null when there is too
+ * much to read. At most 14,205 rows, 1,001 fewer when the caller has read the legs.
+ */
+export async function readFlightViews(
+  ctx: QueryCtx,
+  {
+    batches,
+    job,
+    segments,
+    travelling,
+  }: {
+    batches: readonly Doc<"travelBatches">[];
+    job: Doc<"jobCards">;
+    segments?: readonly Doc<"flightSegments">[];
+    travelling: readonly Doc<"travellers">[] | null;
+  }
+): Promise<{
+  flightGroups: Flight[];
+  rowsRead: number;
+  views: Map<Id<"travellers">, FlightView> | null;
+}> {
+  const flightGroups = await ctx.db
+    .query("flightGroups")
+    .withIndex("by_jobCardId", (q) => q.eq("jobCardId", job._id))
+    .take(MAX_FLIGHT_GROUPS + 1);
+  if (!travelling || flightGroups.length > MAX_FLIGHT_GROUPS) {
+    // A flight that was not read may be somebody's, so nobody is called without one.
+    return { flightGroups, rowsRead: 0, views: null };
+  }
+  const { records, rowsRead } =
+    flightGroups.length > 0
+      ? await readFlightRecords(ctx, job._id)
+      : { records: NO_RECORDS, rowsRead: 0 };
+  // Days are compared only for a traveller whose flight the records name.
+  const compared = records && records.known.size > 0;
+  const legs = segments ?? (compared ? await readFlightLegs(ctx, job._id) : []);
+  const readable = records && !(compared && legs.length > MAX_FLIGHT_LEGS);
+  return {
+    flightGroups,
+    rowsRead: rowsRead + (segments ? 0 : legs.length),
+    views: readable
+      ? viewsOf({ batches, flightGroups, job, segments: legs, travelling }, records)
+      : null,
+  };
+}

@@ -1,7 +1,8 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { flightDate, isOwnSeat } from "../lib/customerTripDetails";
+import { flightDate } from "../lib/customerTripDetails";
+import { isOnBooking } from "../lib/travellerFlights";
 import { isTravelling } from "./fieldSync";
 import { PERMISSIONS, type PortalAccess, requireStaff } from "./lib";
 import { mapInBoundedBatches } from "./paginationPolicy";
@@ -17,15 +18,8 @@ import {
 
 const MAX_FLIGHTS = 200;
 const MAX_LEGS = 64;
-const WRITTEN_DATE = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/;
 /** With more tickets or seats than this on one PNR its travellers are not counted. */
 const MAX_PNR_ROWS = 500;
-
-const NOT_FLYING: ReadonlySet<string> = new Set<Doc<"tickets">["ticketStatus"]>([
-  "Cancelled",
-  "Refund Pending",
-  "Refunded",
-]);
 
 const bookingFlightValidator = v.object({
   airline: v.string(),
@@ -84,15 +78,11 @@ export async function chosenFlight(
   return flight._id;
 }
 
-/** The day a sheet names, as "11/02/2027" too, which `flightDate` does not read. Null when it is no date. */
+/** The day a sheet names. A form shows it as a day, so "2027-02-31" is none. */
 function departureDay(label: string, tripStart: string | undefined) {
-  const [, day = "", month = "", year] = WRITTEN_DATE.exec(label.trim()) ?? [];
-  const iso = year
-    ? `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`
-    : flightDate(label, tripStart);
-  const time = iso ? Date.parse(iso) : Number.NaN;
-  // "31/02/2027" is NaN or rolls over to March.
-  return !Number.isNaN(time) && new Date(time).toISOString().startsWith(`${iso}`) ? iso : null;
+  const day = flightDate(label, tripStart);
+  const time = day ? Date.parse(day) : Number.NaN;
+  return !Number.isNaN(time) && new Date(time).toISOString().startsWith(`${day}`) ? day : null;
 }
 
 async function readFlight(
@@ -147,10 +137,7 @@ async function countTravellers(
   if (Math.max(tickets.length, seats.length) > MAX_PNR_ROWS) {
     return null;
   }
-  const onBoard = [
-    ...tickets.filter((ticket) => !NOT_FLYING.has(ticket.ticketStatus)),
-    ...seats.filter((seat) => isOwnSeat(seat.status)),
-  ];
+  const onBoard = [...tickets, ...seats].filter(isOnBooking);
   const ids = [...new Set(onBoard.flatMap(({ travellerId }) => travellerId ?? []))];
   const travellers = await mapInBoundedBatches(ids, (id) => ctx.db.get("travellers", id));
   return travellers.filter((traveller) => traveller && isTravelling(traveller)).length;

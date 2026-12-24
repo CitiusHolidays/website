@@ -2,7 +2,7 @@ import type { FunctionArgs } from "convex/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
-import { travellersWithoutFlight, tripFlights } from "../lib/customerTripDetails";
+import { tripFlights } from "../lib/customerTripDetails";
 import type { DayPlanDay } from "../lib/dayPlan";
 import { type Actor, actor, addTraveller, harness, NOW, seed } from "./appTrip.fixture";
 import { PERMISSIONS, ROLE_PERMISSIONS } from "./lib/rolePolicy";
@@ -285,7 +285,7 @@ describe("each line agrees with its part", () => {
       dayPlan: { draftChanges: 0, drafts: 0, firstDrafts: 0, groupsWithOwnPlan: 0, version: 0 },
       destination: null,
       feedback: { closed: false, opensOn: "2026-12-12" },
-      flights: { groups: 0, without: 2 },
+      flights: { clashing: 0, groups: 0, without: 2 },
       groups: 2,
       invites: { ready: 0 },
       photo: { groupsWithOwnPhoto: 0, trip: false },
@@ -407,7 +407,11 @@ describe("each line agrees with its part", () => {
       [asha, "Held"],
       [ravi, "Available"],
     ]);
-    expect((await expectAgreement(f)).flights).toEqual({ groups: 1, without: 1 });
+    expect((await expectAgreement(f)).flights).toEqual({
+      clashing: 0,
+      groups: 1,
+      without: 1,
+    });
     await f.flight("6E2", [], f.batchB);
     expect((await expectAgreement(f)).flights.without).toBe(0);
     await f.flight("6E3", [], f.batchB);
@@ -617,11 +621,9 @@ describe("who may read it", () => {
 /** Every traveller's own flights, as the customer app reads them. */
 async function travellersOwnFlights({ jobCardId, t }: Setup) {
   return await t.run(async (ctx) => {
-    const [job, travellers, groups, seats] = await Promise.all([
+    const [job, travellers] = await Promise.all([
       ctx.db.get("jobCards", jobCardId),
       ctx.db.query("travellers").collect(),
-      ctx.db.query("flightGroups").collect(),
-      ctx.db.query("seatAllocations").collect(),
     ]);
     const going = travellers.filter(
       (traveller) => !(traveller.cancellation || traveller.lastMinuteDrop)
@@ -632,7 +634,7 @@ async function travellersOwnFlights({ jobCardId, t }: Setup) {
     return {
       going,
       own,
-      without: travellersWithoutFlight(going, groups, seats).map(({ fullName }) => fullName),
+      without: going.filter((_, index) => own[index].length === 0).map(({ fullName }) => fullName),
     };
   });
 }
@@ -678,6 +680,7 @@ describe("the flights", () => {
       fullName: "cancelled",
     });
     expect(await expectFlightsAgree(f)).toEqual({
+      clashing: { count: 0, travellers: [] },
       flights: [],
       groups: [
         { code: "B01", id: f.batchA },
@@ -912,7 +915,7 @@ describe("size", () => {
     await addMany(f, 1998);
     await f.publishChecklist();
     await f.flight("6E1", []);
-    await f.flight("6E2", []);
+    await f.flight("6E2", [], undefined, "2026-12-12");
     const [groups, travellers] = await f.t.run((ctx) =>
       Promise.all([ctx.db.query("flightGroups").collect(), ctx.db.query("travellers").collect()])
     );

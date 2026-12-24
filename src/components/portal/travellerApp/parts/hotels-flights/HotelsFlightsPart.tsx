@@ -18,7 +18,7 @@ import { hotelFields, hotelProblems, inOrderOfStay, NEW_HOTEL } from "./hotelFie
 import { hiddenWords, phoneFlights, type TripFlights } from "./tripWords";
 import { useHotelDesk } from "./useHotelDesk";
 import { WayLink } from "./WayLink";
-import { WithoutFlight } from "./WithoutFlight";
+import { ClashingBookings, WithoutFlight } from "./WithoutFlight";
 
 const PAGE = 50;
 const HEADING = "font-semibold text-brand-dark text-sm";
@@ -41,8 +41,9 @@ function useTripHotels(jobCardId: string) {
 
 function Flights({ data }: { data: TripFlights }) {
   const withoutRef = useRef<HTMLHeadingElement>(null);
+  const clashingRef = useRef<HTMLHeadingElement>(null);
   const { jobCardId } = usePartPlace();
-  const { flights, groups, more, travelling, without } = data;
+  const { clashing, flights, groups, more, travelling, without } = data;
   const hidden = flights.map((flight) => hiddenWords(flight, { groups, jobCardId }));
   if (flights.length === 0) {
     return (
@@ -62,10 +63,11 @@ function Flights({ data }: { data: TripFlights }) {
             hidden={hidden[index]}
             key={flight.id}
             onSee={() => {
-              withoutRef.current?.scrollIntoView({ block: "center" });
-              withoutRef.current?.focus({ preventScroll: true });
+              const heading = flight.hiddenBy === "bookings" ? clashingRef : withoutRef;
+              heading.current?.scrollIntoView({ block: "center" });
+              heading.current?.focus({ preventScroll: true });
             }}
-            unseenNamed={without.count}
+            unseenNamed={flight.hiddenBy === "bookings" ? clashing.count : without.count}
           />
         ))}
       </ul>
@@ -81,9 +83,10 @@ function Flights({ data }: { data: TripFlights }) {
           which flight.
         </p>
       ) : null}
-      {without.count === 0 && travelling ? (
+      {without.count === 0 && clashing.count === 0 && travelling ? (
         <p className="mt-3 text-brand-muted text-sm">Everyone has a flight.</p>
       ) : null}
+      <ClashingBookings clashing={clashing} headingRef={clashingRef} jobCardId={jobCardId} />
       <WithoutFlight grouped={groups.length > 0} headingRef={withoutRef} without={without} />
     </>
   );

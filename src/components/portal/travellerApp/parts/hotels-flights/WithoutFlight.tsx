@@ -2,7 +2,7 @@
 "use client";
 
 import Link from "next/link";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import type { TripFlights } from "./tripWords";
 import { WayLink } from "./WayLink";
 
@@ -11,16 +11,23 @@ const SHOWN_AT_FIRST = 8;
 const MAX_NAMES = 50;
 const META = "text-[length:var(--portal-meta-size)]";
 
-/** The travellers whose app shows no flight, each with the way to their own record. */
-export function WithoutFlight({
-  grouped,
+type TravellerList = TripFlights["without"];
+type HeadingRef = RefObject<HTMLHeadingElement | null>;
+
+/** Travellers whose flight needs work, each with the way to where it is put right. */
+function TravellersToHelp({
+  children,
   headingRef,
-  without,
+  hrefOf,
+  list: { count, travellers },
+  title,
 }: {
-  /** The trip has groups, so a traveller can be put in another. */
-  grouped: boolean;
-  headingRef: RefObject<HTMLHeadingElement | null>;
-  without: TripFlights["without"];
+  /** Why, in a line. */
+  children: ReactNode;
+  headingRef: HeadingRef;
+  hrefOf: (traveller: NonNullable<TravellerList["travellers"]>[number]) => string;
+  list: TravellerList;
+  title: (count: number) => string;
 }) {
   const [all, setAll] = useState(false);
   const listRef = useRef<HTMLUListElement>(null);
@@ -30,7 +37,6 @@ export function WithoutFlight({
       listRef.current?.children[SHOWN_AT_FIRST]?.querySelector("a")?.focus();
     }
   }, [all]);
-  const { count, travellers } = without;
   if (!count) {
     return null;
   }
@@ -44,29 +50,28 @@ export function WithoutFlight({
         tabIndex={-1}
       >
         <span aria-hidden className="size-2 shrink-0 rounded-full bg-portal-attention-mark" />
-        {count === 1
-          ? "1 traveller has no flight"
-          : `${count.toLocaleString("en-IN")} travellers have no flight`}
+        {title(count)}
       </h4>
       <p className={`mt-1 max-w-prose text-pretty text-brand-muted ${META}`}>
+        {children}
         {travellers
-          ? `Their app shows none.${grouped ? " Open one to change their group." : ""}`
-          : "Their app shows none. Their names are on the Travellers list, which your role does not include."}
+          ? null
+          : " Their names are on the Travellers list, which your role does not include."}
       </p>
       {shown ? (
         <ul className="mt-2 divide-y divide-brand-border" ref={listRef}>
-          {shown.map(({ fullName, groupCode, id }) => (
-            <li key={id}>
+          {shown.map((traveller) => (
+            <li key={traveller.id}>
               <Link
                 className="group flex min-h-11 items-center justify-between gap-4 py-2 text-sm"
-                href={`/portal/travellers?open=traveller&id=${encodeURIComponent(id)}`}
+                href={hrefOf(traveller)}
                 prefetch={false}
               >
                 <span className="min-w-0 break-words font-medium text-brand-dark group-hover:text-citius-blue group-hover:underline">
-                  {fullName}
+                  {traveller.fullName}
                 </span>
                 <span className={`shrink-0 text-brand-muted ${META}`}>
-                  {groupCode ?? "No group"}
+                  {traveller.groupCode ?? "No group"}
                 </span>
               </Link>
             </li>
@@ -91,5 +96,62 @@ export function WithoutFlight({
         </p>
       ) : null}
     </section>
+  );
+}
+
+/** The travellers on two bookings of one day that do not connect, each with the way to their tickets. */
+export function ClashingBookings({
+  clashing,
+  headingRef,
+  jobCardId,
+}: {
+  clashing: TravellerList;
+  headingRef: HeadingRef;
+  jobCardId: string;
+}) {
+  return (
+    <TravellersToHelp
+      headingRef={headingRef}
+      hrefOf={({ fullName }) =>
+        `/portal/tickets?${new URLSearchParams({ jc: jobCardId, q: fullName })}`
+      }
+      list={clashing}
+      title={(count) =>
+        count === 1
+          ? "1 traveller has bookings that clash"
+          : `${count.toLocaleString("en-IN")} travellers have bookings that clash`
+      }
+    >
+      Two bookings on one day don&apos;t connect, so their app shows neither.
+      {clashing.travellers ? " Open one to see their tickets." : null}
+    </TravellersToHelp>
+  );
+}
+
+/** The travellers whose app shows no flight, each with the way to their own record. */
+export function WithoutFlight({
+  grouped,
+  headingRef,
+  without,
+}: {
+  /** The trip has groups, so a traveller can be put in another. */
+  grouped: boolean;
+  headingRef: HeadingRef;
+  without: TravellerList;
+}) {
+  return (
+    <TravellersToHelp
+      headingRef={headingRef}
+      hrefOf={({ id }) => `/portal/travellers?open=traveller&id=${encodeURIComponent(id)}`}
+      list={without}
+      title={(count) =>
+        count === 1
+          ? "1 traveller has no flight"
+          : `${count.toLocaleString("en-IN")} travellers have no flight`
+      }
+    >
+      Their app shows none.
+      {without.travellers && grouped ? " Open one to change their group." : null}
+    </TravellersToHelp>
   );
 }
