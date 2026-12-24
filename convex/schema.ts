@@ -510,6 +510,8 @@ export default defineSchema({
     inviteTokenHash: v.optional(v.string()),
     recipientDigest: v.string(),
     requestedAt: v.number(),
+    /** The Better Auth session the link opened, for the same phone opening it again. */
+    sessionId: v.optional(v.string()),
     tokenDigest: v.string(),
   })
     .index("by_recipientDigest_and_requestedAt", ["recipientDigest", "requestedAt"])
