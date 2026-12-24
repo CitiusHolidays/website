@@ -338,8 +338,13 @@ describe("VerifyPaymentRequest", () => {
           verifySignature: () => true,
         })
       );
-      expect(result).toMatchObject({ code: "payment_refunded", ok: false, status: 409 });
-      expect(result.error).toContain("has been refunded");
+      // Another payment may have confirmed the booking, so the message must not deny it.
+      expect(result).toEqual({
+        code: "payment_refunded",
+        error: "This payment has been refunded. Please check your bookings or contact us.",
+        ok: false,
+        status: 409,
+      });
     });
   }
 

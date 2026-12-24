@@ -137,10 +137,10 @@ export function getPaymentMutationSecret(env = process.env) {
   return isRuntimeString(secret) && secret.trim().length > 0 ? secret : null;
 }
 
+// Says nothing about the booking: another payment may have confirmed it.
 const PAYMENT_REFUNDED: VerifyPaymentResult = {
   code: "payment_refunded",
-  error:
-    "This payment has been refunded, so your booking is not confirmed. Please contact us if you would still like to travel.",
+  error: "This payment has been refunded. Please check your bookings or contact us.",
   ok: false,
   status: 409,
 };

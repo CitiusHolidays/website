@@ -16,7 +16,7 @@ import {
   travelTypeValidator,
 } from "./crm/queryValidators";
 import { bookingInvoiceFields } from "./lib/bookingInvoiceValidators";
-import { paymentHoldReasonValidator } from "./lib/bookingPaymentHold";
+import { legacyPaymentMismatchValidator, paymentCaseValidator } from "./lib/bookingPaymentHold";
 import { dayPlanDayValidator } from "./lib/dayPlan";
 import { destinationGuideContentValidator } from "./lib/destinationGuide";
 import { boothAvailability, boothCounts, boothScene } from "./lib/eventPhotoBoothValidators";
@@ -344,7 +344,8 @@ export default defineSchema({
     .index("by_storageId", ["storageId"]),
 
   bookingPaymentEvents: defineTable({
-    bookingId: v.id("bookings"),
+    // Absent only for a refund that found no booking (outcome "booking_not_found").
+    bookingId: v.optional(v.id("bookings")),
     createdAt: v.number(),
     outcome: v.string(),
     // What the provider says was paid, for confirmation events (minor units, ISO currency).
@@ -355,8 +356,8 @@ export default defineSchema({
     reason: v.string(),
     // The amount of this one refund, for refund events (minor units).
     refundAmount: v.optional(v.number()),
-    statusAfter: bookingStatus,
-    statusBefore: bookingStatus,
+    statusAfter: v.optional(bookingStatus),
+    statusBefore: v.optional(bookingStatus),
     transition: v.union(
       v.literal("authorized"),
       v.literal("confirmed"),
@@ -391,32 +392,10 @@ export default defineSchema({
     inventoryDebitedEventId: v.optional(v.string()),
     legacyBookingId: v.optional(v.string()),
     notes: v.optional(v.string()),
-    // The latest captured payment that could not be given a booking although its amount was
-    // right. Its money is with Citius until `refundedAmount` reaches `paidAmount`.
-    paymentHold: v.optional(
-      v.object({
-        detectedAt: v.number(),
-        paidAmount: v.optional(v.number()),
-        paidCurrency: v.optional(v.string()),
-        paymentId: v.optional(v.string()),
-        providerEventId: v.string(),
-        reason: paymentHoldReasonValidator,
-        refundedAmount: v.number(),
-      })
-    ),
-    // The latest captured payment whose amount or currency did not match what the booking
-    // owes. The booking stays unconfirmed; staff reconcile or refund it with Razorpay.
-    paymentMismatch: v.optional(
-      v.object({
-        detectedAt: v.number(),
-        expectedAmount: v.number(),
-        expectedCurrency: v.string(),
-        paidAmount: v.optional(v.number()),
-        paidCurrency: v.optional(v.string()),
-        paymentId: v.optional(v.string()),
-        providerEventId: v.string(),
-      })
-    ),
+    // Captured payments without a booking, one entry per payment, for staff to settle.
+    paymentCases: v.optional(v.array(paymentCaseValidator)),
+    // Superseded by `paymentCases`; kept so that rows written before it still load.
+    paymentMismatch: v.optional(legacyPaymentMismatchValidator),
     razorpayOrderId: v.string(),
     razorpayPaymentId: v.string(),
     razorpaySignature: v.optional(v.string()),
