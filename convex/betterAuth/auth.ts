@@ -1,6 +1,6 @@
 import { expo } from "@better-auth/expo";
 import { createClient } from "@convex-dev/better-auth";
-import { convex } from "@convex-dev/better-auth/plugins";
+import { convex, JWT_COOKIE_NAME } from "@convex-dev/better-auth/plugins";
 import {
   type GenericCtx,
   requireActionCtx,
@@ -80,6 +80,9 @@ async function openSignInLink(
     throw refusal;
   }
   await setSessionCookie(hookCtx, opened);
+  // Answering here skips the plugins' own hooks, so an earlier login's token is cleared as they do.
+  const convexToken = hookCtx.context.createAuthCookie(JWT_COOKIE_NAME, { maxAge: 0 });
+  hookCtx.setCookie(convexToken.name, "", convexToken.attributes);
   const { session, user } = opened;
   return hookCtx.json({ session, token: session.token, user });
 }

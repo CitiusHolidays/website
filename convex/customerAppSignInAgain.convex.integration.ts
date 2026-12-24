@@ -2,6 +2,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { components, internal } from "./_generated/api";
+import { internalMutation } from "./_generated/server";
 import betterAuthSchema from "./betterAuth/schema";
 import { eraseCustomerAccount } from "./lib/accountErasure";
 import { SIGN_IN_DEVICE_HEADER, sha256Hex, signInRecipientDigest } from "./lib/customerAppSignIn";
@@ -25,8 +26,22 @@ const PHONE = "P".repeat(43);
 const OTHER_PHONE = "O".repeat(43);
 const TOKEN = "TheLinkTokenThatWasEmailedToThem";
 
-function harness() {
-  const t = convexTest({ modules, schema });
+/** The server's own functions, or the same ones with noting the session always failing. */
+function harness({ noteFails = false } = {}) {
+  const t = convexTest({
+    modules: noteFails
+      ? {
+          ...modules,
+          "./customerAppAuth.ts": async () => ({
+            ...(await import("./customerAppAuth")),
+            recordSignInSession: internalMutation(() => {
+              throw new Error("Synthetic failure of the note");
+            }),
+          }),
+        }
+      : modules,
+    schema,
+  });
   t.registerComponent("betterAuth", betterAuthSchema, betterAuthModules);
   return t;
 }
@@ -56,6 +71,8 @@ async function emailedLink(t: Harness, token = TOKEN) {
 }
 
 interface Opened {
+  /** Whether the answer drops the token of a login the phone had before. */
+  clearsOldToken: boolean;
   cookie: string;
   session?: { id: string };
   status: number;
@@ -69,10 +86,16 @@ async function open(t: Harness, phone: string | null = PHONE, token = TOKEN): Pr
     headers: phone === null ? {} : { [SIGN_IN_DEVICE_HEADER]: phone },
     redirect: "manual",
   });
-  const cookie = (response.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
-  const body: Omit<Opened, "cookie" | "status"> =
+  const cookies = response.headers.getSetCookie();
+  const cookie = cookies.find((value) => value.includes("session_token="))?.split(";")[0] ?? "";
+  const body: Omit<Opened, "clearsOldToken" | "cookie" | "status"> =
     response.status === 200 ? await response.json() : {};
-  return { ...body, cookie, status: response.status };
+  return {
+    ...body,
+    clearsOldToken: cookies.some((value) => /convex_jwt=;.*Max-Age=0/u.test(value)),
+    cookie,
+    status: response.status,
+  };
 }
 
 async function sessionOf(t: Harness, cookie: string) {
@@ -112,7 +135,7 @@ describe("opening a sign-in link again after its answer was lost", () => {
     const t = harness();
     await emailedLink(t);
     const lost = await open(t);
-    expect(lost.status).toBe(200);
+    expect([lost.status, lost.clearsOldToken]).toEqual([200, true]);
     for (const minutes of [0, 1, 5]) {
       vi.setSystemTime(NOW + minutes * MINUTE);
       const again = await open(t);
@@ -215,6 +238,18 @@ describe("opening a sign-in link again after its answer was lost", () => {
       },
     });
     expect((await open(t)).status).toBe(401);
+  });
+
+  test("signing in works even when the session cannot be noted; the link is then used", async () => {
+    const t = harness({ noteFails: true });
+    await emailedLink(t);
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const first = await open(t);
+    expect([first.status, await sessionOf(t, first.cookie)]).toEqual([200, EMAIL]);
+    expect(log.mock.calls.flat().join()).toContain("customer_app.sign_in_session_record_failed");
+    log.mockRestore();
+    expect((await open(t)).status).toBe(401);
+    expect(await rowsIn(t, "session")).toHaveLength(1);
   });
 
   test("a link whose first open made no session stays used", async () => {
