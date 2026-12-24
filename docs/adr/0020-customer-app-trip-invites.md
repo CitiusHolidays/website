@@ -55,6 +55,23 @@ Traveller, account, entitlement, consent text version (`2026-11-07`) and server 
 `source: "guardian_invite"`. It never writes `travellers.parentalConsent`, which is the Operations
 mark; neither overwrites the other.
 
+Granting needs a current text version. Withdrawing works with any version, and what the app sent is
+kept, cut to 64 characters. The last choice must win although a call can arrive minutes late, twice
+or after a newer one from a second phone, and phone clocks cannot be trusted. So each guardian and
+child have a `consentTurn` (`customerJourneyEntitlements.consentTurns`) that every counted choice
+moves on by one. `getMyTrip` returns it, the app sends it back in `choice` with a random `requestId`
+per tap, and a choice counts only while its turn is still the current one: it can override only what
+that phone had already shown. An id that replaces an earlier id was rejected because one phone does
+not know the other's ids, and an expiry because it needs a clock. The answer (`counted` or
+`not_counted`) is final and carries the consent as it stands. After a lost answer
+`customerApp:closeParentalConsentChoice` says whether the choice counted and, if not, moves the turn
+so that it never can; nothing is stored for an id the server never saw. A choice that changes nothing
+is recorded too, because the guardian made it and its retry must find the same answer. A call without
+`choice` (older apps) counts when it arrives and returns null; one that changes nothing adds no row
+but moves the turn. The invite's tick has no turn, so it never turns consent back on after a
+withdrawal on the same trip; the guardian gives it again on the consent screen. A new entitlement
+starts with no consent, so the tick counts on a first claim and on a trip taken away and claimed again.
+
 **Reads.** `customerApp:listMyTrips` and `customerApp:getMyTrip` start from the caller's own active
 entitlements and return a trip only while its Job Card's app pilot is on. A trip is addressed by its
 entitlement id, never a Job Card id. A traveller sees their own Traveller row and the minors who name

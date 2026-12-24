@@ -337,6 +337,7 @@ import type * as lib_bookingInvoicePolicy from "../lib/bookingInvoicePolicy.js";
 import type * as lib_bookingInvoiceValidators from "../lib/bookingInvoiceValidators.js";
 import type * as lib_bookingTravellerDocuments from "../lib/bookingTravellerDocuments.js";
 import type * as lib_bootstrapAuthority from "../lib/bootstrapAuthority.js";
+import type * as lib_customerAppConsent from "../lib/customerAppConsent.js";
 import type * as lib_customerAppCovers from "../lib/customerAppCovers.js";
 import type * as lib_customerAppSignIn from "../lib/customerAppSignIn.js";
 import type * as lib_customerAppSignInSeal from "../lib/customerAppSignInSeal.js";
@@ -740,6 +741,7 @@ declare const fullApi: ApiFromModules<{
   "lib/bookingInvoiceValidators": typeof lib_bookingInvoiceValidators;
   "lib/bookingTravellerDocuments": typeof lib_bookingTravellerDocuments;
   "lib/bootstrapAuthority": typeof lib_bootstrapAuthority;
+  "lib/customerAppConsent": typeof lib_customerAppConsent;
   "lib/customerAppCovers": typeof lib_customerAppCovers;
   "lib/customerAppSignIn": typeof lib_customerAppSignIn;
   "lib/customerAppSignInSeal": typeof lib_customerAppSignInSeal;

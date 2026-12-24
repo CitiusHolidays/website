@@ -428,6 +428,8 @@ export default defineSchema({
     bookingId: v.optional(v.id("bookings")),
     capabilities: v.array(v.union(v.literal("view_booking"), v.literal("view_confirmed_trip"))),
     confirmedOfferId: v.optional(v.id("confirmedOffers")),
+    /** Per child, how often this guardian's consent moved on (lib/customerAppConsent). */
+    consentTurns: v.optional(v.record(v.id("travellers"), v.number())),
     createdAt: v.number(),
     grantedByStaffId: v.optional(v.id("staffUsers")),
     // Trip invites (ADR 0020): the Job Card and the Account Holder's own Traveller row. Set only
@@ -526,11 +528,21 @@ export default defineSchema({
     jobCardId: v.id("jobCards"),
     minorTravellerId: v.id("travellers"),
     recordedAt: v.number(),
+    /** The app's id for the tap, so a retry finds this row. */
+    requestId: v.optional(v.string()),
     source: v.literal("guardian_invite"),
+    /** The child's consent turn this choice made; rows written before turns have none. */
+    turn: v.optional(v.number()),
   })
     .index("by_minorTravellerId_and_recordedAt", ["minorTravellerId", "recordedAt"])
     .index("by_jobCardId", ["jobCardId"])
-    .index("by_entitlementId", ["entitlementId"]),
+    .index("by_entitlementId", ["entitlementId"])
+    .index("by_entitlementId_and_minorTravellerId_and_turn", [
+      "entitlementId",
+      "minorTravellerId",
+      "turn",
+    ])
+    .index("by_entitlementId_and_requestId", ["entitlementId", "requestId"]),
 
   checklistTasks: defineTable({
     category: v.string(),
