@@ -490,6 +490,7 @@ async function endEntitlements(ctx: MutationCtx, target: AccountErasureTarget) {
         : ctx.db.patch("customerJourneyEntitlements", row._id, {
             accountHolderProfileId: undefined,
             authUserId: target.tombstone,
+            consentTurns: undefined,
             revokedAt: row.revokedAt ?? target.now,
             updatedAt: target.now,
           })

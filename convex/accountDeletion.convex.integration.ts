@@ -324,6 +324,10 @@ async function seedCustomerData(t: Harness, login: SeededLogin) {
       visaRequired: false,
       visaStatus: "Not Required",
     });
+    // As if this account's holder had answered for a child: the note must not outlive the account.
+    await ctx.db.patch("customerJourneyEntitlements", legacyEntitlementId, {
+      consentTurns: { [travellerId]: 2 },
+    });
     return {
       archivedProfileId,
       bookingEntitlementId,
@@ -490,6 +494,7 @@ describe("self-service account deletion", () => {
     expect(state.bookingEntitlement?.accountHolderProfileId).toBeUndefined();
     expect(state.legacyEntitlement).toMatchObject({ authUserId: tombstone });
     expect(state.legacyEntitlement?.revokedAt).toEqual(expect.any(Number));
+    expect(state.legacyEntitlement?.consentTurns).toBeUndefined();
 
     expect(state.traveller).toMatchObject({ email: login.email, fullName: "Synthetic Customer" });
     expect(state.otherProfile).not.toBeNull();

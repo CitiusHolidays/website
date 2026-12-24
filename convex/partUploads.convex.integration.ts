@@ -12,6 +12,7 @@ import {
   PART_UPLOAD_TTL_MS,
   UPLOAD_PART_BYTES,
 } from "./lib/partUploads";
+import { uploadPart } from "./partUploadHttp";
 import schema from "./schema";
 import { modules } from "./test.setup";
 
@@ -589,6 +590,29 @@ describe("the checks on a receipt are today's checks", () => {
     expect((await stored(t)).uploads).toEqual([]);
   });
 
+  test("a file name or type of any length cannot fill the store", async () => {
+    const { expenseId, t } = await seed();
+    const bytes = bytesOf(10);
+    const claim = {
+      ...(await claimFor(expenseId, bytes)),
+      fileName: `${"🧾".repeat(200_000)}.jpg`,
+      mimeType: `image/JPEG; note=${"x".repeat(500_000)}`,
+    };
+    const { uploadId } = await opened(t, claim);
+    expect((await opened(t, claim)).uploadId).toBe(uploadId);
+    const [row] = (await stored(t)).uploads;
+    expect(row?.mimeType).toBe("image/jpeg");
+    expect(Array.from(row?.fileName ?? "")).toHaveLength(255);
+    await sendAll(t, uploadId, bytes);
+    expect(await finish(t, uploadId)).toEqual({ state: "finished" });
+    expect((await stored(t)).receipts[0]?.fileName).toMatch(/^🧾+\.jpg$/u);
+    expect(
+      await answerOf(() =>
+        start(t, "submitter", { ...claim, mimeType: `image/${"x".repeat(500_000)}` })
+      )
+    ).toBe("File type not allowed. Use PDF, Office, or image files.");
+  });
+
   test("only someone who may change the expense's receipt can start", async () => {
     const { expenseId, t } = await seed();
     const claim = await claimFor(expenseId, bytesOf(10));
@@ -644,6 +668,24 @@ describe("an expense that already has a receipt", () => {
     expect(await finish(t, uploadId)).toEqual({ state: "finished" });
     await settle(t);
     expect(await stored(t)).toMatchObject({ files: 1, parts: 0, receipts: before });
+  });
+
+  test("clears what was on its way when the next start finds it done", async () => {
+    const { expenseId, t } = await seed();
+    const otherId = await newExpense(t);
+    const bytes = bytesOf(2 * UPLOAD_PART_BYTES);
+    const claim = await claimFor(expenseId, bytes);
+    const [mine, other] = await Promise.all([
+      opened(t, claim),
+      claimFor(otherId, bytes).then((otherClaim) => opened(t, otherClaim)),
+    ]);
+    await Promise.all([mine, other].map(({ uploadId }) => sendAll(t, uploadId, bytes)));
+    await sendWhole(t, expenseId, bytes);
+    expect(await start(t, "submitter", claim)).toEqual({ state: "finished" });
+    await settle(t);
+    const left = await stored(t);
+    expect(left.uploads.map((row) => row._id)).toEqual([other.uploadId]);
+    expect(left.parts).toBe(2);
   });
 
   test("takes a new one when the receipt to replace is already gone", async () => {
@@ -726,6 +768,38 @@ describe("what takes an upload away", () => {
     await expectOnlyKept(setup);
   });
 
+  test("cleaning up a test run", async () => {
+    const setup = await twoUploads();
+    vi.stubEnv("E2E_PROVISIONING_TARGET", "development");
+    vi.stubEnv("E2E_SEED_SECRET", "integration-secret");
+    vi.stubEnv("E2E_TARGET_ID", "development-integration");
+    const run = {
+      runId: "018fbe7a-62c8-7f35-9d2f-2d3f53f9e000",
+      targetId: "development-integration",
+    };
+    await setup.t.mutation(internal.crm.e2eRunOwnership.begin, {
+      ...run,
+      authUserIds: [`${ISSUER}|submitter`],
+    });
+    await setup.t.run(async (ctx) => {
+      await ctx.db.insert("e2eOwnedRecords", {
+        cleanupOrder: 50,
+        createdAt: NOW,
+        documentId: setup.goneId,
+        runId: run.runId,
+        storageIds: [],
+        tableName: "expenseEntries",
+      });
+      const row = await ctx.db.query("e2eRuns").first();
+      if (row) {
+        await ctx.db.patch("e2eRuns", row._id, { ownedCount: 1 });
+      }
+    });
+    await setup.t.mutation(internal.crm.e2eRunOwnership.cleanupPage, { ...run, pageSize: 10 });
+    vi.unstubAllEnvs();
+    await expectOnlyKept(setup);
+  });
+
   test("deleting the person's account", async () => {
     const { expenseId, t } = await seed();
     const directorsId = await newExpense(t);
@@ -796,6 +870,21 @@ describe("POST /upload-part", () => {
       400,
       { error: "UPLOAD_PART_INVALID" },
     ]);
+  });
+
+  test("a token the server rejects reads as signed out, so the phone gets a new one", async () => {
+    const refusing = {
+      auth: { getUserIdentity: () => Promise.reject(new Error("expired")) },
+    };
+    // SAFETY: Convex keeps the plain handler on the function; only `auth` is reached here.
+    const { _handler } = uploadPart as typeof uploadPart & {
+      _handler: (ctx: typeof refusing, request: Request) => Promise<Response>;
+    };
+    const response = await _handler(
+      refusing,
+      new Request("https://part-uploads.test/upload-part", { body: "x", method: "POST" })
+    );
+    expect([response.status, await response.json()]).toEqual([401, { error: "UNAUTHORIZED" }]);
   });
 
   test("answers the same for another person's upload as for none", async () => {

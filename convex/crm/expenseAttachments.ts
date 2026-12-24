@@ -3,6 +3,7 @@ import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internalMutation, type MutationCtx, mutation, query } from "../_generated/server";
 import {
+  discardArrivedPartUploads,
   joinParts,
   markPartUploadFinished,
   openPartUpload,
@@ -33,6 +34,7 @@ import {
   requireMutableExpenseProof,
   requireVisibleExpense,
 } from "./expenseScope";
+import { normalizeMimeType } from "./fileValidation";
 import { scheduleFinanceMetricSync } from "./financeMetricSync";
 import {
   expenseAttachmentRecordResultValidator,
@@ -195,20 +197,23 @@ export const startProofUpload = mutation({
     replaces: v.optional(v.id("attachments")),
     sha256: v.string(),
   },
-  handler: async (ctx, { expenseId: rawExpenseId, ...file }) => {
+  handler: async (ctx, { expenseId: rawExpenseId, ...claim }) => {
     const expenseId = ctx.db.normalizeId("expenseEntries", rawExpenseId);
     if (!expenseId) {
       throw new ConvexError("Invalid expense id");
     }
     const { expense } = await requireExpenseProofUploader(ctx, expenseId);
-    const claimError = claimedProofTypeError(file.mimeType) ?? claimedProofSizeError(file.fileSize);
+    const claimError =
+      claimedProofTypeError(claim.mimeType) ?? claimedProofSizeError(claim.fileSize);
     if (claimError) {
       throw new ConvexError(claimError);
     }
-    return (
-      currentReceiptState(expense, file) ??
-      (await openPartUpload(ctx, { expenseId, kind: "expenseProof" }, file))
-    );
+    const file = { ...claim, mimeType: normalizeMimeType(claim.mimeType) };
+    const receipt = currentReceiptState(expense, file);
+    if (receipt?.state === "finished") {
+      await discardArrivedPartUploads(ctx, expenseId, file.sha256);
+    }
+    return receipt ?? (await openPartUpload(ctx, { expenseId, kind: "expenseProof" }, file));
   },
   returns: startedPartUploadValidator,
 });

@@ -13,7 +13,6 @@ import type { partUploadPurposeValidator } from "./partUploadValidators";
 
 /** At two minutes a part, this still arrives at about 2 kbit/s. */
 export const UPLOAD_PART_BYTES = 32 * 1024;
-/** Counted from the start, so parts arriving together never write the same row. */
 /** The most a part request may carry. Above the part size, so changing that spares open uploads. */
 export const MAX_PART_BODY_BYTES = 64 * 1024;
 /**
@@ -21,6 +20,7 @@ export const MAX_PART_BODY_BYTES = 64 * 1024;
  * writes it whole. A larger file still has the ordinary upload.
  */
 export const MAX_PART_UPLOAD_BYTES = 8 * 1024 * 1024;
+/** Counted from the start, so parts arriving together never write the same row. */
 export const PART_UPLOAD_TTL_MS = 3 * 24 * 60 * 60 * 1000;
 export const MAX_OPEN_PART_UPLOADS = 20;
 export const MAX_OPEN_PART_UPLOAD_BYTES = 5 * MAX_PART_UPLOAD_BYTES;
@@ -34,6 +34,10 @@ export const PART_UPLOAD_ERRORS = {
   unauthorized: "UNAUTHORIZED",
 } as const;
 
+/** Names are free text and stand outside the byte limit, so their length is bounded here. */
+const MAX_FILE_NAME_CHARACTERS = 255;
+const KEPT_NAME_ENDING = 55;
+
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 type Purpose = Infer<typeof partUploadPurposeValidator>;
@@ -45,6 +49,17 @@ interface PartUploadFile {
   /** The receipt the person agreed to replace. */
   replaces?: Id<"attachments">;
   sha256: string;
+}
+
+/** Shortened in the middle, by whole characters, so that its ending still says what it is. */
+function keptFileName(fileName: string) {
+  const characters = Array.from(fileName);
+  return characters.length <= MAX_FILE_NAME_CHARACTERS
+    ? fileName
+    : [
+        ...characters.slice(0, MAX_FILE_NAME_CHARACTERS - KEPT_NAME_ENDING),
+        ...characters.slice(-KEPT_NAME_ENDING),
+      ].join("");
 }
 
 async function requireOwner(ctx: MutationCtx) {
@@ -125,6 +140,7 @@ export async function openPartUpload(ctx: MutationCtx, purpose: Purpose, file: P
   const uploadId = await ctx.db.insert("partUploads", {
     ...file,
     expiresAt,
+    fileName: keptFileName(file.fileName),
     ownerAuthUserId,
     partBytes: UPLOAD_PART_BYTES,
     purpose,
@@ -224,11 +240,34 @@ export async function discardPartUpload(ctx: MutationCtx, upload: Doc<"partUploa
   await ctx.scheduler.runAfter(0, internal.partUploads.purge, { uploadId: upload._id });
 }
 
-/** With the expense gone, everyone's uploads for it go too. */
-export async function discardExpensePartUploads(ctx: MutationCtx, expenseId: Id<"expenseEntries">) {
-  const uploads = await ctx.db
+function expensePartUploads(ctx: MutationCtx, expenseId: Id<"expenseEntries">) {
+  return ctx.db
     .query("partUploads")
     .withIndex("by_purpose_expenseId", (q) => q.eq("purpose.expenseId", expenseId))
     .collect();
+}
+
+/** With the expense gone, everyone's uploads for it go too. */
+export async function discardExpensePartUploads(ctx: MutationCtx, expenseId: Id<"expenseEntries">) {
+  const uploads = await expensePartUploads(ctx, expenseId);
   await Promise.all(uploads.map((upload) => discardPartUpload(ctx, upload)));
+}
+
+/** The caller's file is already the receipt, so what they were still sending of it can go. */
+export async function discardArrivedPartUploads(
+  ctx: MutationCtx,
+  expenseId: Id<"expenseEntries">,
+  sha256: string
+) {
+  const [ownerAuthUserId, uploads] = await Promise.all([
+    requireOwner(ctx),
+    expensePartUploads(ctx, expenseId),
+  ]);
+  const arrived = uploads.filter(
+    (upload) =>
+      upload.status === "open" &&
+      upload.ownerAuthUserId === ownerAuthUserId &&
+      upload.sha256 === sha256
+  );
+  await Promise.all(arrived.map((upload) => discardPartUpload(ctx, upload)));
 }
