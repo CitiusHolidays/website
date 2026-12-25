@@ -154,7 +154,7 @@ function AssignmentForm({ profile }: { profile: Profile }) {
         ))}
       </RequiredSelect>
       <div className="-mt-1 empty:hidden">
-        <MoreRows loadMore={jobs.loadMore} status={jobs.status} />
+        <MoreRows noun={["Job Card", "Job Cards"]} page={jobs} />
       </div>
       <SeriesPicker
         busy={busy}
@@ -181,6 +181,8 @@ function AssignmentForm({ profile }: { profile: Profile }) {
 
 function ExistingAssignmentLink({ profile }: { profile: Profile }) {
   const rows = usePaginatedQuery(api.crm.ops.listTourManagers, {}, { initialNumItems: 30 });
+  // The form offers only these, so only these are counted.
+  const unlinked = rows.results.filter((row) => !(row.staffId || row.externalProfileId));
   const link = useDueSoonMutation(api.crm.ops.updateTourManager);
   const [selected, setSelected] = useState("");
   const [busy, setBusy] = useState(false);
@@ -213,16 +215,17 @@ function ExistingAssignmentLink({ profile }: { profile: Profile }) {
         </p>
         <RequiredSelect busy={busy} label="Unlinked assignment" onChange={choose} value={selected}>
           <option value="">Choose an assignment</option>
-          {rows.results.map((row) =>
-            row.staffId || row.externalProfileId ? null : (
-              <option key={row.id} value={row.id}>
-                {row.name} · {row.jobCode || "No Job Card"}
-              </option>
-            )
-          )}
+          {unlinked.map((row) => (
+            <option key={row.id} value={row.id}>
+              {row.name} · {row.jobCode || "No Job Card"}
+            </option>
+          ))}
         </RequiredSelect>
         <div className="-mt-1 empty:hidden">
-          <MoreRows loadMore={rows.loadMore} status={rows.status} />
+          <MoreRows
+            noun={["unlinked assignment", "unlinked assignments"]}
+            page={{ ...rows, results: unlinked }}
+          />
         </div>
         <div className="pt-1">
           <Button disabled={busy} loading={busy} type="submit" variant="small">
@@ -284,7 +287,7 @@ export function AssignmentHistory({ profile }: { profile: Profile }) {
           </li>
         ))}
       </ul>
-      <MoreRows loadMore={rows.loadMore} status={rows.status} />
+      <MoreRows noun={["assignment", "assignments"]} page={rows} />
       {profile.canManage && profile.active ? <AssignmentForm profile={profile} /> : null}
       {profile.canManage ? <ExistingAssignmentLink profile={profile} /> : null}
     </RecordSection>

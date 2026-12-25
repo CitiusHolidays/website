@@ -7,6 +7,10 @@
         "rules": ["deslop/unused-dependency"]
       },
       {
+        "files": ["src/app/portal/PortalEntry.tsx"],
+        "rules": ["react-doctor/click-events-have-key-events"]
+      },
+      {
         "files": [
           "tools/oxlint/anti-slop/index.ts",
           "tools/oxlint/anti-slop/rules/no-chained-type-assertions.ts",

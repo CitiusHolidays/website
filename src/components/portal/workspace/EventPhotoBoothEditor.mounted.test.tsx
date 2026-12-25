@@ -975,6 +975,8 @@ describe("Event Photo Booth staff editor", () => {
       expect(assignedList?.textContent).not.toContain("Anil Kumar");
       expect(view.container.textContent).not.toContain("Anil Kumar");
       expect(view.button("Remove access for Kavya Reddy").disabled).toBe(false);
+      // Nobody is listed before a search, so the count is what a press on Load more staff changes.
+      expect(view.container.textContent).toContain("3 staff loaded so far.");
 
       await search(view.container, "sales");
       expect(view.button("Give access to Anil Kumar").disabled).toBe(false);

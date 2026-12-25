@@ -82,6 +82,17 @@ its flyouts.
   person, or a changed role, starts with no rows.
 - It reads only while mounted, so it is mounted only where it is on screen.
 
+## A press before the page works
+
+After a full load the buttons show before React answers them. The last press on a switched-on button in
+that gap is held and given once, as soon as the button works (`src/app/portal/earlyPress.ts`). Escape,
+typing or pressing anything else forgets it. So does a button that has changed, that acts on another
+record, or that stays away for five seconds after the page was drawn again. Links work without help. A
+press on a button that is still switched off, such as the search before the page works, does nothing.
+
+A press shows a result. A button whose work happens out of sight, such as one that adds choices to a
+closed list, says what it did in a quiet line beside it that a screen reader hears.
+
 ## No movement on load
 
 The `portal-sidebar` cookie holds the form last drawn: `panel`, `rail` or `plain`. The loading shell

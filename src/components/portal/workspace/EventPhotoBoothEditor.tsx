@@ -627,7 +627,8 @@ function StaffSearch({
   const shown = matches.slice(0, SEARCH_RESULT_LIMIT);
   const { staffStatus } = props;
   const canLoadMore = staffStatus === "CanLoadMore" || staffStatus === "LoadingMore";
-  let summary = "Type a name or role to find someone.";
+  const loadedStaff = canLoadMore ? `${props.staff.length} staff loaded so far.` : "";
+  let summary = `Type a name or role to find someone. ${loadedStaff}`.trim();
   if (term && matches.length === 0) {
     summary = canLoadMore
       ? "No match among the staff loaded so far. Load more staff to search everyone."

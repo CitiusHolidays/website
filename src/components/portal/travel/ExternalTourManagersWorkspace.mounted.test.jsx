@@ -71,6 +71,7 @@ function setValue(field, value) {
 
 const accessSwitch = (page) => page.drawer().querySelector('[role="switch"]');
 const nameField = (page) => page.drawer().querySelector("form input");
+const isLoadMore = (button) => button.textContent === "Load more";
 const question = () => document.querySelector('[role="alertdialog"]');
 const openId = () => new URLSearchParams(window.location.search).get("id");
 
@@ -151,6 +152,41 @@ test("Assigning to a Job Card in series requires choosing the series", async () 
       name: "crm/ops:createTourManager",
     },
   ]);
+});
+
+test("Load more under the unlinked assignments counts only those the list offers", async () => {
+  const assignment = (id, fields) => ({ id, jobCode: `JC-${id}`, name: `Guide ${id}`, ...fields });
+  const linked = [assignment("1", { staffId: "s1" }), assignment("2", { externalProfileId: "p2" })];
+  let loads = 0;
+  const answer = (results) => ({
+    loadMore: () => {
+      loads += 1;
+    },
+    results,
+    status: "CanLoadMore",
+  });
+  server.pages["crm/ops:listTourManagers"] = answer(linked);
+  const page = await openPage(PROFILE_LINK);
+  const form = () =>
+    [...page.drawer().querySelectorAll("details form")].find((item) =>
+      item.textContent.includes("Unlinked assignment")
+    );
+  const more = () => [...form().querySelectorAll("button")].find(isLoadMore);
+  const count = () => form().querySelector('[role="status"]').textContent;
+  expect(count()).toBe("0 unlinked assignments loaded so far");
+  await click(more());
+  // The next page brought only rows the form hides, so it carries on.
+  const before = loads;
+  server.pages["crm/ops:listTourManagers"] = answer([
+    ...linked,
+    assignment("3", { staffId: "s3" }),
+  ]);
+  await act(() => page.redraw());
+  expect(loads).toBeGreaterThan(before);
+  server.pages["crm/ops:listTourManagers"] = answer([...linked, assignment("4")]);
+  await act(() => page.redraw());
+  expect(count()).toBe("1 unlinked assignment loaded so far");
+  expect(form().querySelectorAll("option")).toHaveLength(2);
 });
 
 test("The list names app access and offers Add profile only to people who manage profiles", async () => {

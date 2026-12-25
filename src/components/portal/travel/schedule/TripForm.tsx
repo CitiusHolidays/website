@@ -63,7 +63,7 @@ function PersonField({ onChange, value }: { onChange: ChangeDraft; value: string
         ]}
         value={value}
       />
-      <MoreRows label="Load more people" loadMore={people.loadMore} status={people.status} />
+      <MoreRows label="Load more people" noun={["person", "people"]} page={people} />
     </div>
   );
 }
@@ -98,7 +98,7 @@ function JobCardField({
         ]}
         value={value}
       />
-      <MoreRows label="Load more Job Cards" loadMore={jobs.loadMore} status={jobs.status} />
+      <MoreRows label="Load more Job Cards" noun={["Job Card", "Job Cards"]} page={jobs} />
     </div>
   );
 }
