@@ -475,7 +475,7 @@ type Page = PaginationResult<unknown>;
 const { crm, customerConfirmedTrips, eventPhotoBooth } = api;
 
 /** Lists over the whole company. */
-const COMPANY_LISTS: Record<string, (actor: Actor, setup: Setup) => Promise<Page>> = {
+const COMPANY_LISTS = {
   "crm/activity:listActivity": (actor) =>
     actor.query(crm.activity.listActivity, { paginationOpts }),
   "crm/approvals:list": (actor) => actor.query(crm.approvals.list, { paginationOpts }),
@@ -532,10 +532,10 @@ const COMPANY_LISTS: Record<string, (actor: Actor, setup: Setup) => Promise<Page
     actor.query(customerConfirmedTrips.listAccountHolderOptions, { paginationOpts }),
   "eventPhotoBooth:listAssignableStaff": (actor) =>
     actor.query(eventPhotoBooth.listAssignableStaff, { paginationOpts }),
-};
+} satisfies Record<string, (actor: Actor, setup: Setup) => Promise<Page>>;
 
 /** Lists inside one record, opened for a record of each query type. */
-const RECORD_LISTS: Record<string, (actor: Actor, work: Work) => Promise<Page>> = {
+const RECORD_LISTS = {
   "crm/fieldPassports:listFieldPassportAccess": (actor, { jobCardId }) =>
     actor.query(crm.fieldPassports.listFieldPassportAccess, { jobCardId, paginationOpts }),
   "crm/fieldSync:listAnnouncements": (actor, { jobCardId }) =>
@@ -550,17 +550,17 @@ const RECORD_LISTS: Record<string, (actor: Actor, work: Work) => Promise<Page>> 
     actor.query(crm.travelerFeedback.listRequests, { jobCardId, paginationOpts }),
   "crm/travellerChecklists:grid": (actor, { jobCardId }) =>
     actor.query(crm.travellerChecklists.grid, { jobCardId, paginationOpts, today: TODAY }),
-};
+} satisfies Record<string, (actor: Actor, work: Work) => Promise<Page>>;
 
 /** Lists of the person's own records, empty here for everybody. */
-const OWN_LISTS: Record<string, (actor: Actor) => Promise<Page>> = {
+const OWN_LISTS = {
   "crm/jobCards:listMyAssignedPage": (actor) =>
     actor.query(crm.jobCards.listMyAssignedPage, { paginationOpts }),
   "crm/staffTravel:listMine": (actor) =>
     actor.query(crm.staffTravel.listMine, { paginationOpts, referenceDate: TODAY }),
   "customerConfirmedTrips:getMyConfirmedTripPackets": (actor) =>
     actor.query(customerConfirmedTrips.getMyConfirmedTripPackets, { paginationOpts }),
-};
+} satisfies Record<string, (actor: Actor) => Promise<Page>>;
 
 /** Said to somebody who may not open the list, or this record. */
 const REFUSALS = ["FORBIDDEN", "Job Card not found or not assigned to you"];
