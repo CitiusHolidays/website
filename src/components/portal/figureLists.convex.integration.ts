@@ -4,7 +4,11 @@ import { METRIC_VERSION } from "@convex/crm/metricAggregates";
 import { loadSourceDocument, syncProjection } from "@convex/crm/metricProjection";
 import schema from "@convex/schema";
 import { modules } from "@convex/test.setup";
-import type { PaginationResult } from "convex/server";
+import {
+  makeFunctionReference,
+  type PaginationOptions,
+  type PaginationResult,
+} from "convex/server";
 import { convexTest } from "convex-test";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import {
@@ -148,26 +152,33 @@ const LISTS = {
   "/portal/visa": { rows: "visas", source: "visas", view: "visa" },
 } as const;
 
+/** By name, as the values come from an address: the server refuses any that it does not know. */
+const listNamed = (name: string) =>
+  makeFunctionReference<
+    "query",
+    { [field: string]: PaginationOptions | number | string | undefined },
+    Page
+  >(name);
+
 /** One read of a list with the arguments its page sends. */
-function pageReader({ actor }: Person, source: string, request: ListRequest): ReadPage {
-  // SAFETY: each builder makes the arguments of the query beside it; its validator refuses others.
-  const reads = {
-    approvals: [api.crm.approvals.list, approvalListArguments],
-    invoices: [api.crm.finance.listInvoices, invoiceListArguments],
-    jobCards: [api.crm.jobCards.listPage, jobCardListArguments],
-    pnrs: [api.crm.ticketing.listPnrs, pnrListArguments],
-    proposals: [api.crm.proposals.listPage, proposalListArguments],
-    queries: [api.crm.queries.listPage, queryListFilters],
-    tickets: [api.crm.ticketing.listTickets, ticketListArguments],
-    travellers: [api.crm.travellers.listPage, travellerListArguments],
-    visas: [api.crm.visa.list, visaListArguments],
-  } as unknown as Record<
-    string,
-    [typeof api.crm.queries.listPage, (request: ListRequest) => Record<string, undefined>]
-  >;
-  const [list, argumentsOf] = reads[source];
-  return (paginationOpts) => actor.query(list, { ...argumentsOf(request), paginationOpts });
+function pageReader({ actor }: Person, source: ListSource, request: ListRequest): ReadPage {
+  const { argumentsOf, name } = LIST_READS[source];
+  return (paginationOpts) =>
+    actor.query(listNamed(name), { ...argumentsOf(request), paginationOpts });
 }
+
+const LIST_READS = {
+  approvals: { argumentsOf: approvalListArguments, name: "crm/approvals:list" },
+  invoices: { argumentsOf: invoiceListArguments, name: "crm/finance:listInvoices" },
+  jobCards: { argumentsOf: jobCardListArguments, name: "crm/jobCards:listPage" },
+  pnrs: { argumentsOf: pnrListArguments, name: "crm/ticketing:listPnrs" },
+  proposals: { argumentsOf: proposalListArguments, name: "crm/proposals:listPage" },
+  queries: { argumentsOf: queryListFilters, name: "crm/queries:listPage" },
+  tickets: { argumentsOf: ticketListArguments, name: "crm/ticketing:listTickets" },
+  travellers: { argumentsOf: travellerListArguments, name: "crm/travellers:listPage" },
+  visas: { argumentsOf: visaListArguments, name: "crm/visa:list" },
+};
+type ListSource = keyof typeof LIST_READS;
 
 async function openList(person: Person, href: string) {
   const { pathname, searchParams } = new URL(href, "https://portal.test");
@@ -192,6 +203,7 @@ async function openList(person: Person, href: string) {
       view: list.view,
     })
   );
+  // SAFETY: the rows are the ones the server sent for this very list; every other list is empty.
   const { workspaceRows } = buildPortalWorkspaceRows({
     ...EMPTY_ROWS,
     dateRange,

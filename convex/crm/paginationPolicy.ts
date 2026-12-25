@@ -144,7 +144,7 @@ export async function paginateRanges<TableInfo extends GenericTableInfo>(
     continueCursor:
       page.isDone && !isLast ? `${index + 1}>${page.continueCursor}` : at(page.continueCursor),
     isDone: page.isDone && isLast,
-    ...(page.splitCursor ? { splitCursor: at(page.splitCursor) } : {}),
+    splitCursor: page.splitCursor ? at(page.splitCursor) : page.splitCursor,
   };
 }
 

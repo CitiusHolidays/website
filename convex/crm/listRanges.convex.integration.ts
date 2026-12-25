@@ -1,7 +1,6 @@
 import { convexTest } from "convex-test";
 import { expect, test } from "vitest";
 import type { Doc } from "../_generated/dataModel";
-import type { QueryCtx } from "../_generated/server";
 import schema from "../schema";
 import { modules } from "../test.setup";
 import { paginateRanges } from "./paginationPolicy";
@@ -34,7 +33,7 @@ async function setUp() {
   const read = (options: { cursor: string | null; endCursor?: string; numItems: number }) =>
     t.run(async (ctx) => {
       const ranges = STATUSES.map((status) =>
-        (ctx as QueryCtx).db
+        ctx.db
           .query("approvalRequests")
           .withIndex("by_status_and_createdAt", (q) => q.eq("status", status))
           .order("desc")

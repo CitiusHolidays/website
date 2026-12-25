@@ -67,6 +67,7 @@ function localDay() {
  * @param {string[]} shown The sets this page offers.
  */
 function showFilter(table, shown) {
+  const offered = new Set(shown);
   return {
     field: "show",
     filterFn: (rows, value) => {
@@ -77,7 +78,7 @@ function showFilter(table, shown) {
     label: "Show",
     options: [
       { label: "All", value: "" },
-      ...listSetOptions(table).filter(({ value }) => shown.includes(value)),
+      ...listSetOptions(table).filter(({ value }) => offered.has(value)),
     ],
   };
 }

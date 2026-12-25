@@ -163,7 +163,7 @@ export function visaListArguments(context: ListRequest) {
 
 export function pnrListArguments(context: ListRequest) {
   return {
-    ...(context.pnrListOpen ? pageDates(context, "flights") : {}),
+    ...pageDates(context, context.pnrListOpen ? "flights" : ""),
     jobCardId: context.jobCardFilter || undefined,
     status: context.view === "flights" ? context.listFilters.status || undefined : undefined,
   };
