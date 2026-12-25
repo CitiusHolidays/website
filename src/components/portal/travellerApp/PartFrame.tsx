@@ -230,8 +230,14 @@ function PhoneColumn({
       aria-labelledby={id}
       className={`@[44rem]/part:sticky @[44rem]/part:top-[calc(var(--portal-chrome-height)+5rem)] @max-[44rem]/part:-mt-3 self-start justify-self-center ${hidden ? "@max-[44rem]/part:hidden" : ""}`}
     >
-      <div className={phoneSwitch ? "mb-3 flex items-center justify-between gap-3" : "sr-only"}>
-        <h4 className="font-semibold text-brand-dark text-sm" id={id}>
+      <div
+        className={
+          phoneSwitch
+            ? "mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2"
+            : "sr-only"
+        }
+      >
+        <h4 className="whitespace-nowrap font-semibold text-brand-dark text-sm" id={id}>
           On the phone
         </h4>
         {phoneSwitch}

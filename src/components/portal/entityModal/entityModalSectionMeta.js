@@ -23,7 +23,7 @@ const ENTITY_MODAL_SECTION_META = {
   leave_create: {
     description: "Choose the leave type and dates, then review the available balance.",
   },
-  pnr: { description: "Add the PNR, airline, route, and travel dates." },
+  pnr: { description: "Add the PNR, its flight, airline, route, and seats." },
   proposal: { description: "Add costs, tax, itinerary details, and the Proposal Doc." },
   proposalAttachments: { description: "Upload or remove working files for this Proposal." },
   proposalFinalizedPdf: {

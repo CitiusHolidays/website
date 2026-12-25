@@ -85,8 +85,13 @@ export interface BookingTransitionResult {
   duplicateEvent?: boolean;
   id?: string;
   ignored?: boolean;
+  /** Set when nothing was done because no booking matches the event. */
   message?: string;
+  /** Why the payment is with staff instead of on a booking. */
+  paymentHold?: string;
   paymentMismatch?: boolean;
+  /** The payment had already been refunded in full, so it confirms nothing. */
+  paymentRefunded?: boolean;
   status?: string;
   success?: boolean;
 }
@@ -110,6 +115,7 @@ export interface RazorpayWebhookDeps {
     serverSecret: string;
   }) => Promise<BookingTransitionResult>;
   markRefundedByPaymentId: (args: {
+    orderId?: string;
     paymentId: string;
     providerEventId: string;
     reason: string;
@@ -315,6 +321,18 @@ function requireServerSecret(deps: RazorpayWebhookDeps) {
   return serverSecret;
 }
 
+/** Acknowledged, since not every Razorpay payment is a booking, but never without a trace. */
+function logUnmatchedEvent(
+  event: string,
+  ids: { orderId?: string; paymentId: string; refundId?: string },
+  result: BookingTransitionResult
+) {
+  if (result?.message) {
+    const named = [ids.paymentId, ids.orderId, ids.refundId].filter(Boolean).join(" ");
+    console.error(`Razorpay ${event} matched no booking: ${named}`);
+  }
+}
+
 async function handlePaymentAuthorized(
   payment: RazorpayPaymentEntity | undefined,
   deps: RazorpayWebhookDeps
@@ -322,7 +340,7 @@ async function handlePaymentAuthorized(
   const { orderId, paymentId } = requirePaymentEntity("payment.authorized", payment);
   const serverSecret = requireServerSecret(deps);
 
-  await runPaymentMutation("record Razorpay payment authorization", () =>
+  const result = await runPaymentMutation("record Razorpay payment authorization", () =>
     deps.recordPaymentAuthorized({
       orderId,
       paymentId,
@@ -330,6 +348,7 @@ async function handlePaymentAuthorized(
       serverSecret,
     })
   );
+  logUnmatchedEvent("payment.authorized", { orderId, paymentId }, result);
   return { action: "payment.authorized", received: true };
 }
 
@@ -360,6 +379,17 @@ async function handlePaymentCaptured(
     );
     return { action: "payment.amount_mismatch", received: true };
   }
+  if (result?.paymentHold) {
+    // Acknowledged too: the case is recorded for staff, and a retry could not change it.
+    console.error(
+      `Razorpay capture ${paymentId} for order ${orderId} is held for staff: ${result.paymentHold}`
+    );
+    return { action: "payment.held", received: true };
+  }
+  if (result?.paymentRefunded) {
+    return { action: "payment.already_refunded", received: true };
+  }
+  logUnmatchedEvent("payment.captured", { orderId, paymentId }, result);
   return { action: "payment.captured", received: true };
 }
 
@@ -370,7 +400,7 @@ async function handlePaymentFailed(
   const { orderId, paymentId } = requirePaymentEntity("payment.failed", payment);
   const serverSecret = requireServerSecret(deps);
 
-  await runPaymentMutation("mark Razorpay booking failed", () =>
+  const result = await runPaymentMutation("mark Razorpay booking failed", () =>
     deps.markPaymentFailedByOrderId({
       orderId,
       paymentId,
@@ -378,11 +408,13 @@ async function handlePaymentFailed(
       serverSecret,
     })
   );
+  logUnmatchedEvent("payment.failed", { orderId, paymentId }, result);
   return { action: "payment.failed", received: true };
 }
 
 async function handleRefundCreated(
   refund: RazorpayRefundEntity | undefined,
+  payment: RazorpayPaymentEntity | undefined,
   deps: RazorpayWebhookDeps
 ): Promise<RazorpayWebhookResult> {
   const { amount, paymentId, refundId } = requireRefundEntity("refund.created", refund);
@@ -397,9 +429,13 @@ async function handleRefundCreated(
   if (amount !== undefined) {
     refundArgs.refundAmount = amount;
   }
-  await runPaymentMutation("mark Razorpay payment refunded", () =>
+  if (payment?.id === paymentId && payment.order_id) {
+    refundArgs.orderId = payment.order_id;
+  }
+  const result = await runPaymentMutation("mark Razorpay payment refunded", () =>
     deps.markRefundedByPaymentId(refundArgs)
   );
+  logUnmatchedEvent("refund.created", refundArgs, result);
   return { action: "refund.created", received: true };
 }
 
@@ -417,7 +453,10 @@ export async function processRazorpayWebhookEvent(
     ["payment.authorized", () => handlePaymentAuthorized(paymentEntity, deps)],
     ["payment.captured", () => handlePaymentCaptured(paymentEntity, deps)],
     ["payment.failed", () => handlePaymentFailed(paymentEntity, deps)],
-    ["refund.created", () => handleRefundCreated(payload?.payload?.refund?.entity, deps)],
+    [
+      "refund.created",
+      () => handleRefundCreated(payload?.payload?.refund?.entity, paymentEntity, deps),
+    ],
   ]);
   const handleEvent = handlers.get(event);
   return handleEvent ? await handleEvent() : { action: "ignored", event, received: true };

@@ -6,6 +6,10 @@ import {
   portalAccessArgumentValidator,
 } from "../lib/importContractValidators";
 import {
+  bookedFlightChangesValidator,
+  listBookedFlightChangesHandler,
+} from "./bookedFlightChanges";
+import {
   commitFlightImportHandler,
   flightGroupInput,
   listFlightItineraryHandler,
@@ -195,9 +199,19 @@ export const logPassengerImportActivity = internalMutation({
 });
 
 export const commitFlightImport = mutation({
-  args: { groups: v.array(flightGroupInput), jobCardId: v.id("jobCards") },
+  args: {
+    acceptedChanges: v.optional(v.string()),
+    groups: v.array(flightGroupInput),
+    jobCardId: v.id("jobCards"),
+  },
   handler: commitFlightImportHandler,
   returns: flightImportResultValidator,
+});
+
+export const listBookedFlightChanges = query({
+  args: { groups: v.array(flightGroupInput), jobCardId: v.id("jobCards") },
+  handler: listBookedFlightChangesHandler,
+  returns: bookedFlightChangesValidator,
 });
 
 export const listMyPassengerImportOperations = query({

@@ -187,7 +187,12 @@ The customer app, Citius Connect and the website's confirmed-trip page read the 
 Besides the day plan, the customer app shows a traveller (`convex/lib/customerTripDetails.ts`):
 
 - **Hotels** of the whole trip and of their own Travel Batch: dates, city, address, map place, phone and the note for travellers. Special Instructions stay with the office and the hotel.
-- **Flights** the records say are theirs: a seat assigned to them, else their Travel Batch's flight that day, else the trip's. Two on one day, or a trip flight that seats others but not them, shows nothing rather than a guess. Never a PNR, ticket number or fare.
+- **Flights** the records say are theirs (`convex/lib/travellerFlights.ts`, the one rule for the app, the Traveller app tab and the PNR form):
+  - First a flight their own seat names, and the flight of every booking they are on: a seat Assigned or Held on its PNR, or a ticket that is Pending Issue, Issued, Name Change Required or Reissue Required.
+  - Two of those on one day are both shown when they connect: each leg lands where the next one leaves, and not after it leaves. A place or time that is not known yet ("TBA", "N / A", "XXX", "Later", anything that says confirm, await, pending or advise) connects nothing and proves nothing. Otherwise neither is shown, on any of their days, and staff are told why.
+  - For days none of these flights has: their Travel Batch's flight, else the trip's. Two on one day, or a trip flight that seats others but not them, shows nothing rather than a guess. A trip with more than 200 flights gets no guesses; booked flights are still right, and staff read that the trip is too large to count.
+  - A flight is not guessed for someone whose own ticket on it was cancelled or refunded, or whose seat was released, until a live ticket or seat gives it to them. Released is the status Available; a Blocked seat says nothing of who flies. Staff read them as having no flight, each with the reason. Somebody who already has a live ticket or seat on a PNR without a flight is not told to need a ticket: that PNR needs its flight. On a PNR without a flight a cancelled ticket says nothing.
+  - Never a PNR, ticket number or fare.
 - **Contacts** marked for travellers (`convex/crm/tripContacts.ts`), such as a local agent or an emergency number. Citius Connect shows a tour manager all of them.
 - **Announcements from the office** (`convex/crm/officeAnnouncements.ts`), to the whole trip, a Travel Batch or chosen travellers. Sending names the number of people the sender confirmed and is refused if that number changed. Someone who dropped out is not a recipient. A sent announcement cannot be changed, and no phone buzzes. The trip must be open in the app.
 - **A checklist** for each traveller (`convex/crm/travellerChecklists.ts`), described below.
@@ -224,7 +229,7 @@ One list per Job Card, apart from the Job Card's own office checklist. It starts
 
 ## The Traveller app tab on a Job Card
 
-People who may manage operations and have the whole Job Card, not one group, have a second tab on the Job Card, **Traveller app**, with everything travellers see of the trip in nine parts. The list says where each part stands and puts a dot on a part that needs someone: travellers without a flight, or behind on the checklist (`convex/crm/travellerAppParts.ts` returns counts, dates and states, never who).
+People who may manage operations and have the whole Job Card, not one group, have a second tab on the Job Card, **Traveller app**, with everything travellers see of the trip in nine parts. The list says where each part stands and puts a dot on a part that needs someone: travellers without a flight, with bookings that clash, or behind on the checklist (`convex/crm/travellerAppParts.ts` returns counts, dates and states, never who).
 
 **Travellers see this trip** in that list is the tour manager app pilot of the Job Card under another name: the same setting, the same people who may change it, and the same question before it stops. Off, the trip shows in nobody's app.
 
@@ -347,6 +352,10 @@ on that row of the reconciliation report.
 Room type labels are canonicalized as Single, Twin, Double, Triple, Child with Bed, and Family Room. Legacy `SGL`, `DBL`, and `TPL` values map into the canonical labels.
 
 Flight import/export uses a flight itinerary workbook grouped by job card and optional Travel Batch. `commitFlightImport` upserts flight groups and segments using import keys so repeated imports update existing rows instead of blindly duplicating them.
+
+A PNR can name the flight it books (`pnrs.flightGroupId`): one of its Job Card's imported itineraries, chosen in the PNR form and optional (`convex/crm/bookingFlights.ts`). Choosing fills Airline and Route only where they are empty or were filled by an earlier choice. Another Job Card clears the flight. A saved flight that cannot be chosen any more stays selected and named. The ticket and seat forms show the flight of the chosen PNR and do not change it. A ticket moved to another PNR leaves the traveller's seat where it is; the form then names every seat still on the old PNR and links to them. Everyone on the booking sees this flight in their app: see "What travellers read from a Job Card".
+
+A sheet imported again can change a flight that a booking has. When it changes a stop, the day, a time, the airline, the flight number or the Travel Batch, or when the app of anyone with a booked flight would show something else, the preview lists each such flight, now and after, with how many travellers with a booking have it, and Ticketing ticks a box before uploading (`convex/crm/bookedFlightChanges.ts`). It also names each flight that leaves or enters the app of someone with a booking, or changes its day or place there, for how many, and which flight of that day it gives way to. A flight that reads the same before and after is not listed. The upload carries what the person saw, and the server refuses it when the list has changed since, also because a booking was made meanwhile. Only spacing, capitals and the way a clock time is written ("0240" for "02:40") ask nothing; "BOM" for "Mumbai (BOM)" does, because travellers read it. When a trip is too large to compare, every changed flight is asked about, without a number.
 
 Passenger-family exports run as durable operations. The UI shows running, completed, failed, or
 expired state and requests the private download only after the operation is complete.

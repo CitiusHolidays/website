@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  applyFlightLink,
   applyJobCardLink,
   applyQueryLink,
   applyStaffLink,
@@ -179,5 +180,55 @@ describe("EntityModalLinks", () => {
     expect(
       travelBatchSelectOptions([], { ...saved, _savedTravelBatch: undefined }, { loading: true })
     ).toEqual([unbatched, { disabled: true, label: "Loading series…", value: "batch_9" }]);
+  });
+});
+
+describe("The flight of a PNR", () => {
+  const leg = (origin, destination) => ({ destination, origin });
+  const FLIGHTS = [
+    { airline: "Synthetic Air", id: "f1", legs: [leg("BOM", "DPS"), leg("DPS", "BOM")] },
+    { airline: "Other Air", id: "f2", legs: [leg("BOM", "SIN")] },
+  ];
+  const pick = (form, id) => ({ ...form, ...applyFlightLink(form, FLIGHTS, id) });
+  const BLANK = { airline: "", flightGroupId: "", route: "" };
+
+  test("Fills Airline and Route while blank, and replaces what an earlier flight filled in", () => {
+    const first = pick(BLANK, "f1");
+    expect(first).toMatchObject({
+      airline: "Synthetic Air",
+      flightGroupId: "f1",
+      route: "BOM-DPS-BOM",
+    });
+    expect(pick(first, "f2")).toMatchObject({ airline: "Other Air", route: "BOM-SIN" });
+    expect(pick(first, "")).toMatchObject(BLANK);
+  });
+
+  test("Never writes over what a person typed, even when it matched an earlier flight", () => {
+    const typed = pick({ ...BLANK, airline: "Synthetic Air" }, "f1");
+    expect(pick(typed, "f2")).toMatchObject({ airline: "Synthetic Air", route: "BOM-SIN" });
+    const changed = { ...pick(BLANK, "f1"), route: "Bombay to Bali" };
+    expect(pick(changed, "f2")).toMatchObject({ airline: "Other Air", route: "Bombay to Bali" });
+    expect(pick(changed, "")).toMatchObject({ airline: "", route: "Bombay to Bali" });
+  });
+
+  test("On a saved PNR follows the new flight, and keeps the values when the flight is taken off", () => {
+    const saved = {
+      airline: "Synthetic Air",
+      entityId: "pnr_1",
+      flightGroupId: "f1",
+      route: "My own route",
+    };
+    expect(pick(saved, "f2")).toMatchObject({ airline: "Other Air", route: "My own route" });
+    const without = pick(saved, "");
+    expect(without).toMatchObject({ airline: "Synthetic Air", flightGroupId: "" });
+    expect(pick(without, "f2")).toMatchObject({ airline: "Other Air", route: "My own route" });
+  });
+
+  test("Goes with its Job Card, and so does what it filled in", () => {
+    const previous = { ...pick(BLANK, "f1"), jobCardId: "job_1" };
+    const lists = { pnrs: [], travellers: [] };
+    const moved = { ...previous, jobCardId: "job_2" };
+    expect(reconcileLinkedSelections(previous, moved, lists)).toMatchObject(BLANK);
+    expect(reconcileLinkedSelections(previous, previous, lists)).toEqual({});
   });
 });

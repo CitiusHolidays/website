@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { getFunctionName } from "convex/server";
 import { act, createRef, useImperativeHandle, useState } from "react";
 import {
   CONTRACTING_TEAM_ROLES,
@@ -43,6 +44,25 @@ const EVERY_ROLE = [
   "Tour Manager",
 ];
 const pair = (row) => [1, 2].map(row);
+const BOOKING = {
+  flights: pair((n) => ({
+    airline: `Air ${n}`,
+    canChoose: true,
+    id: id(`flight${n}`),
+    legs: [],
+    name: `Group ${n}`,
+    route: `BOM-DX${n}`,
+  })),
+  pnrFlightId: id("flight1"),
+  seatLeft: null,
+  travellerCount: 2,
+};
+let seatsLeft = ["12A"];
+/** The server's answer for a saved ticket that is moved to the second PNR. */
+const bookingFor = ({ pnrId, ticketId }) =>
+  ticketId && pnrId === id("pnr2")
+    ? { ...BOOKING, seatLeft: { seatNumbers: seatsLeft, travellerName: "Traveller 1" } }
+    : BOOKING;
 const LISTS = {
   jobCards: pair((n) => ({
     clientName: `Client ${n}`,
@@ -200,6 +220,7 @@ const SAVED = {
     airline: "Air",
     entityId: id("pnr1"),
     fareType: "Group",
+    flightGroupId: id("flight1"),
     pnrCode: "PNR1",
     route: "BOM-DXB",
     totalSeats: "14",
@@ -390,10 +411,14 @@ beforeAll(async () => {
       status: "Exhausted",
     }),
     useQueries: () => ({}),
-    useQuery: (_reference, args) =>
-      args === "skip"
-        ? undefined
-        : [1, 2, 3].map((n) => ({ fullName: `Guardian ${n}`, id: id(`guardian${n}`) })),
+    useQuery: (reference, args) => {
+      if (args === "skip") {
+        return;
+      }
+      return getFunctionName(reference) === "crm/ticketing:listBookingFlights"
+        ? bookingFor(args)
+        : [1, 2, 3].map((n) => ({ fullName: `Guardian ${n}`, id: id(`guardian${n}`) }));
+    },
   }));
   // A native select holds its options in the page while closed, so the test can read them all.
   mock.module("@/components/ui/application-select", () => ({
@@ -1084,5 +1109,54 @@ describe("A price typed on a proposal stays when its Queries change", () => {
       landCostPerPax: 4000,
       visaCostPerPax: 500,
     });
+  });
+});
+
+describe("A ticket moved to another PNR", () => {
+  const move = (dialog) => {
+    const pnr = [...dialog.querySelectorAll("select")].find((field) =>
+      field.dataset.fieldLabel?.startsWith("PNR")
+    );
+    pnr.value = id("pnr2");
+    pnr.dispatchEvent(new window.Event("change", { bubbles: true }));
+  };
+  const NOTE = "Traveller 1 keeps seat 12A on the old PNR. Change it in Seat Allocation";
+
+  test("Says which seat stays behind and leads to it, in a tab of its own", async () => {
+    const { close, dialog } = await openSaved("ticket");
+    expect(dialog.textContent).not.toContain("on the old PNR");
+    await act(async () => move(dialog));
+    expect(dialog.querySelector('[role="status"]').textContent).toBe(NOTE);
+    const link = [...dialog.querySelectorAll("a")].find(({ textContent }) =>
+      textContent.includes("Seat Allocation")
+    );
+    expect(link.getAttribute("href")).toBe(
+      `/portal/seat-allocation?jc=${id("job1")}&q=Traveller+1`
+    );
+    expect(link.target).toBe("_blank");
+    await close();
+  });
+
+  test.each([
+    [["3C", "12A"], "keeps 2 seats (3C, 12A) on the old PNR. Change them in Seat Allocation"],
+    [["12A", "12A"], "keeps 2 seats (12A) on the old PNR. Change them in Seat Allocation"],
+  ])("Names every seat of %j that stays behind", async (seats, said) => {
+    try {
+      seatsLeft = seats;
+      const { close, dialog } = await openSaved("ticket");
+      await act(async () => move(dialog));
+      expect(dialog.querySelector('[role="status"]').textContent).toContain(said);
+      await close();
+    } finally {
+      seatsLeft = ["12A"];
+    }
+  });
+
+  test("A new ticket moves nobody", async () => {
+    const { entityId: _entityId, ...fresh } = SAVED.ticket;
+    const { close, dialog } = await openWith("ticket", fresh, LISTS);
+    await act(async () => move(dialog));
+    expect(dialog.textContent).not.toContain("on the old PNR");
+    await close();
   });
 });

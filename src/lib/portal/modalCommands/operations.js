@@ -95,6 +95,7 @@ const hotelValues = (form) => ({
 const pnrValues = (form) => ({
   airline: form.airline,
   fareType: form.fareType,
+  flightGroupId: clearable(form, "flightGroupId"),
   pnrCode: form.pnrCode,
   route: form.route,
   totalSeats: toNumber(form.totalSeats, 1),

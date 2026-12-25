@@ -52,6 +52,7 @@ const GROUPS = [
   { code: "SRI-B", id: "batch-b" },
 ];
 const flight = (id, over) => ({
+  cancelled: 0,
   groupCode: null,
   hiddenBy: null,
   id,
@@ -72,7 +73,6 @@ const flight = (id, over) => ({
   route: "BOM-SXR",
   seenBy: 90,
   seenIn: [null],
-  wholeTrip: true,
   ...over,
 });
 const people = (count) =>
@@ -80,8 +80,10 @@ const people = (count) =>
     fullName: `Traveller ${String(index + 1).padStart(2, "0")}`,
     groupCode: null,
     id: `traveller-${index + 1}`,
+    isCancelled: false,
   }));
 const flights = (over) => ({
+  clashing: { count: 0, travellers: [] },
   flights: [flight("214")],
   groups: [],
   travelling: 90,
@@ -650,7 +652,7 @@ describe("Hotels", () => {
 });
 
 describe("Flights", () => {
-  const names = () => host.querySelectorAll('a[href*="open=traveller"]').length;
+  const names = () => host.querySelectorAll('a[aria-label^="Tickets of"]').length;
 
   test("no flight yet shows the way to the flight sheet", async () => {
     await openFlights({ flights: [], without: { count: 90, travellers: people(50) } });
@@ -671,12 +673,54 @@ describe("Flights", () => {
       without: { count: 58, travellers: people(50) },
     });
     expect(text()).toContain("58 travellers have no flight");
+    // What staff do first is the same on the flight and beside the names, and the sheet is no part of it.
+    expect(text().split("on their PNR. Open PNRs")).toHaveLength(3);
+    expect(text()).not.toContain("sheet");
     expect(names()).toBe(8);
     expect(text()).not.toContain("The first 50");
     await press("Show 42 more");
     expect(names()).toBe(50);
-    expect(document.activeElement.textContent).toContain("Traveller 09");
+    expect(document.activeElement.getAttribute("aria-label")).toBe("Tickets of Traveller 09");
     expect(text()).toContain("The first 50 by name.");
+  });
+
+  test("a cancelled ticket: a new one is needed, not another flight on the PNR", async () => {
+    await openFlights({
+      flights: [flight("214", { cancelled: 1, hiddenBy: "cancelled", seenBy: 89 })],
+      without: { count: 1, travellers: [{ ...people(1)[0], isCancelled: true }] },
+    });
+    expect(text()).toContain("1 traveller can't see this flight");
+    expect(text()).toContain("If they still fly, they need a new ticket. Open tickets");
+    expect(text()).toContain("Ticket cancelled or seat released. Needs a new ticket to fly.");
+    expect(text()).not.toContain("on their PNR");
+  });
+
+  test("a cancelled ticket among others who miss the flight: said on the flight and at their name", async () => {
+    const [asha, ...others] = people(5);
+    await openFlights({
+      flights: [flight("214", { cancelled: 1, hiddenBy: "seats", seenBy: 85 })],
+      without: { count: 5, travellers: [{ ...asha, isCancelled: true }, ...others] },
+    });
+    expect(text()).toContain("It has seats for others, not for them.");
+    expect(text()).toContain(
+      "1 of them instead had a ticket cancelled or seat released. If they still fly, they need a new ticket. Open tickets"
+    );
+    expect(text().split("Ticket cancelled or seat released")).toHaveLength(2);
+    expect(text()).toContain(
+      "5 travellers have no flightChoose the flight on their PNR. Open PNRs"
+    );
+  });
+
+  test("a new booking without a flight: its PNR needs one, and nobody is sold a second ticket", async () => {
+    await openFlights({
+      flights: [flight("214", { hiddenBy: "newBooking", seenBy: 89 })],
+      without: { count: 1, travellers: people(1) },
+    });
+    expect(text()).toContain(
+      "Their new booking has no flight yet. Choose the flight on their PNR. Open PNRs"
+    );
+    expect(text()).not.toContain("new ticket");
+    expect(text()).not.toContain("cancelled");
   });
 
   test("a role without the Travellers list gets the count and no names", async () => {
@@ -690,13 +734,44 @@ describe("Flights", () => {
     expect(text()).not.toContain("by name");
   });
 
+  test("a clash of bookings is told apart from no flight, and leads to that traveller's tickets and seats", async () => {
+    await openFlights({
+      clashing: { count: 1, travellers: [{ ...people(1)[0], fullName: "Asha & Co" }] },
+      flights: [
+        flight("214", { hiddenBy: "bookings", seenBy: 89 }),
+        flight("300", { hiddenBy: "bookings", isFor: 1, seenBy: 0, seenIn: [] }),
+      ],
+      without: { count: 2, travellers: people(2) },
+    });
+    expect(text()).toContain("1 traveller has bookings that clash");
+    expect(text()).toContain(
+      "Seats or tickets put them on two flights of one day that don't connect"
+    );
+    expect(text()).toContain("2 travellers have no flight");
+    expect(text()).not.toContain("Everyone has a flight");
+    expect(text().split("also puts them on another flight that day")).toHaveLength(2);
+    const links = [...host.querySelectorAll("a")].map((link) => link.getAttribute("href"));
+    expect(links).toContain("/portal/tickets?jc=job-1&q=Asha+%26+Co");
+    expect(links).toContain("/portal/seat-allocation?jc=job-1&q=Asha+%26+Co");
+    expect(links).toContain("/portal/flights?jc=job-1&tab=pnrs");
+    await act(async () => named("See the 1").click());
+    expect(document.activeElement.textContent).toBe("1 traveller has bookings that clash");
+  });
+
+  test("nobody is called fine while bookings clash", async () => {
+    await openFlights({ clashing: { count: 2, travellers: null } });
+    expect(text()).toContain("2 travellers have bookings that clash");
+    expect(text()).toContain("which your role does not include");
+    expect(text()).not.toContain("Everyone has a flight");
+  });
+
   test("a trip too large to count never says that someone can't see a flight", async () => {
     await openFlights({
       flights: [flight("214", { isFor: null, seenBy: null, seenIn: [] })],
       travelling: null,
       without: { count: null, travellers: null },
     });
-    expect(text()).toContain("too many travellers to count who sees which flight");
+    expect(text()).toContain("This trip is too large to count who sees which flight");
     expect(text()).not.toContain("can't see");
     expect(text()).not.toContain("no flight");
     expect(text()).not.toContain("Everyone has a flight");
@@ -710,7 +785,7 @@ describe("Flights", () => {
       groups: GROUPS,
       without: { count: 20, travellers: people(20) },
     });
-    expect(text().split("can't see this flight. Choose its group.")).toHaveLength(3);
+    expect(text().split("can't see this flight.")).toHaveLength(3);
     expect(text().split("Another flight leaves the same day")).toHaveLength(2);
     expect(phone()).toContain("SK 300");
     expect(phone()).not.toContain("SK 214");

@@ -4,6 +4,8 @@ import { act, useState } from "react";
 import { aMoment, dialogIsGone, dialogIsIn, questionIsIn, until } from "../../portalTestWaits";
 
 let savedFlightPage = { loadMore: () => undefined, results: [], status: "Exhausted" };
+/** What the server lists of the booked flights a flight sheet changes. */
+let bookedChanges = null;
 mock.module("convex/react", () => ({
   useAction: () => async () => undefined,
   useMutation: () => async () => undefined,
@@ -11,7 +13,7 @@ mock.module("convex/react", () => ({
     args === "skip"
       ? { ...savedFlightPage, results: [], status: "LoadingFirstPage" }
       : savedFlightPage,
-  useQuery: () => undefined,
+  useQuery: (_query, args) => (args === "skip" ? undefined : bookedChanges),
 }));
 
 let createRoot;
@@ -629,6 +631,130 @@ describe("Mounted spreadsheet modal loading boundary", () => {
       expect(uploads[0].groups[0].segments[0].importKey).toBe(kept);
     } finally {
       savedFlightPage = { ...savedFlightPage, results: [] };
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  test("A flight upload that changes a booked flight waits for the answer to exactly that change", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const uploads = [];
+    const itinerary = (departTime) => ({
+      group: null,
+      legs: [
+        {
+          airline: "Test Air",
+          arriveTime: "11:25",
+          date: "2027-01-12",
+          dateLabel: null,
+          departTime,
+          flightNumber: "TA 101",
+          from: "DEL",
+          to: "BOM",
+        },
+      ],
+    });
+    const change = (key, travellers) => ({
+      apps: [
+        {
+          change: "leaves",
+          id: "flight-2",
+          name: "Feeder",
+          sameDayAs: ["Group A itinerary 1"],
+          travellers: 1,
+        },
+      ],
+      flights: [
+        {
+          becomes: itinerary("05:10"),
+          id: "flight-1",
+          name: "Group A itinerary 1",
+          now: itinerary("02:40"),
+          travellers,
+        },
+      ],
+      key,
+    });
+    const render = () =>
+      act(async () =>
+        root.render(
+          <PortalToastProvider>
+            <PortalConfirmProvider>
+              <FlightImportModal
+                close={doNothing}
+                commitFlightImport={(args) => {
+                  uploads.push(args);
+                  return returnFlightImportResult();
+                }}
+                jobCards={[{ id: "jobCards_1", jobCode: "JC-0001" }]}
+                open
+              />
+            </PortalConfirmProvider>
+          </PortalToastProvider>
+        )
+      );
+    const box = () => document.querySelector('[role="dialog"] [role="checkbox"]');
+    const upload = () => buttonNamed(document, "Upload Flights");
+    try {
+      bookedChanges = undefined;
+      await render();
+      await until(dialogIsIn);
+      await chooseFile("flights.xlsx", await flightWorkbook());
+      await until(() => document.querySelector("dl"));
+      await chooseJobCard("JC-0001");
+      expect(document.body.textContent).toContain("Checking the flights on this Job Card…");
+      expect(upload().disabled).toBe(true);
+
+      bookedChanges = change("two", 2);
+      await render();
+      expect(document.body.textContent).toContain(
+        "1 flight will change for travellers with a booking"
+      );
+      expect(document.body.textContent).toContain("Group A itinerary 1 · 2 travellers");
+      expect(document.body.textContent).toContain(
+        "“Feeder” will no longer show for 1 traveller: “Group A itinerary 1” is on the same day."
+      );
+      expect(document.body.textContent).toContain("Tue 12/01/2027, 05:10 to 11:25 · TA\u00a0101");
+      expect(document.body.textContent).toContain("changes to confirm");
+      expect(upload().disabled).toBe(true);
+
+      await act(async () => box().click());
+      expect(upload().disabled).toBe(false);
+
+      // No flight reads otherwise, but their app shows others.
+      const only = { apps: [{ ...bookedChanges.apps[0], change: "comes", sameDayAs: [] }] };
+      bookedChanges = { ...only, flights: [], key: "only" };
+      await render();
+      expect(document.body.textContent).toContain(
+        "Travellers with a booking will see other flights"
+      );
+      expect(document.body.textContent).toContain("“Feeder” will also show for 1 traveller.");
+      expect(document.body.textContent).toContain("Change what they see");
+      bookedChanges = { ...only, apps: [{ ...only.apps[0], change: "moves" }], flights: [] };
+      await render();
+      expect(document.body.textContent).toContain(
+        "“Feeder” will show on another day or in another order for 1 traveller."
+      );
+      // Too much to read.
+      bookedChanges = { ...change("large", null), apps: null };
+      await render();
+      expect(document.body.textContent).toContain("Some may see fewer flights than now.");
+      bookedChanges = change("two", 2);
+      await render();
+      await act(async () => box().click());
+
+      // Someone else booked it meanwhile: the answer was to two travellers.
+      bookedChanges = change("three", 3);
+      await render();
+      expect(box().getAttribute("aria-checked")).toBe("false");
+      expect(upload().disabled).toBe(true);
+      await act(async () => box().click());
+      await act(async () => upload().click());
+      expect(uploads.map(({ acceptedChanges }) => acceptedChanges)).toEqual(["three"]);
+    } finally {
+      bookedChanges = null;
       await act(async () => root.unmount());
       container.remove();
     }

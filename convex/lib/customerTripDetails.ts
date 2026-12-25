@@ -1,6 +1,17 @@
 import { v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import {
+  flightsOfTraveller,
+  flightsToCompare,
+  journeyOf,
+  knownFlights,
+  leftFlights,
+  MAX_FLIGHTS,
+  MAX_LEGS,
+  MAX_SEATS,
+  MAX_TICKETS,
+} from "./travellerFlights";
 
 /**
  * What a traveller sees of their hotels, flights and local contacts (ADR 0020). Each is picked
@@ -95,13 +106,27 @@ export async function localContacts(ctx: Ctx, jobCardId: Id<"jobCards">) {
 const BETWEEN_PLACES = /\s+-\s+/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_THEN_MONTH = /\b(\d{1,2})(?:st|nd|rd|th)?[\s-]*([a-z]{3})[a-z]*\.?(?:[\s,-]*(\d{4}))?/i;
+/** "11/02/2027": day first, as the flight schedule reads it (`isoDayFromDisplayDate`). */
+const WRITTEN_DATE = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/;
 const MONTHS = "janfebmaraprmayjunjulaugsepoctnovdec";
+
+function writtenDate([, day, month, shortYear]: RegExpExecArray): string | null {
+  const year = Number(shortYear) < 100 ? Number(shortYear) + 2000 : Number(shortYear);
+  const date = new Date(Date.UTC(year, Number(month) - 1, Number(day)));
+  // "31/02/2027" rolls over to March.
+  const real = date.getUTCMonth() === Number(month) - 1 && date.getUTCDate() === Number(day);
+  return real ? date.toISOString().slice(0, 10) : null;
+}
 
 /** "Thu 1 Oct" on a trip that starts in late September 2026 is 2026-10-01. Null when it is no date. */
 export function flightDate(label: string, tripStart: string | undefined): string | null {
   const text = label.trim();
   if (ISO_DATE.test(text)) {
     return text;
+  }
+  const written = WRITTEN_DATE.exec(text);
+  if (written) {
+    return writtenDate(written);
   }
   const [, day, monthName, year] = DAY_THEN_MONTH.exec(text) ?? [];
   const month = monthName ? MONTHS.indexOf(monthName.toLowerCase()) / 3 : -1;
@@ -123,89 +148,32 @@ export function flightDate(label: string, tripStart: string | undefined): string
   return real && close ? date.toISOString().slice(0, 10) : null;
 }
 
-const isOwnSeat = (status: Doc<"seatAllocations">["status"]) =>
-  status === "Assigned" || status === "Held";
-
-/**
- * The flight groups that are a traveller's. A seat assigned to them says so. For a day with no such
- * seat it is their Travel Batch's flight, or else the trip's. Two on the same day, or a trip flight
- * that already seats other travellers but not them, do not say which is theirs: then none is shown,
- * which is better than the wrong one.
- */
-export function ownFlightGroups<
-  Group extends Pick<Doc<"flightGroups">, "_id" | "departureDate" | "travelBatchId">,
->(
-  groups: readonly Group[],
-  seats: { mine: ReadonlySet<string>; others: ReadonlySet<string> },
-  travelBatchId: Id<"travelBatches"> | undefined
-): Group[] {
-  const seated = groups.filter((group) => seats.mine.has(String(group._id)));
-  const seatedDates = new Set(seated.map((group) => group.departureDate));
-  const byDate = new Map<string, Group[]>();
-  for (const group of groups) {
-    const candidate = !group.travelBatchId || group.travelBatchId === travelBatchId;
-    if (candidate && !seatedDates.has(group.departureDate)) {
-      byDate.set(group.departureDate, [...(byDate.get(group.departureDate) ?? []), group]);
-    }
-  }
-  const unseated = [...byDate.values()].flatMap((sameDay) => {
-    const ownBatch = sameDay.filter((group) => group.travelBatchId);
-    const [only, another] = ownBatch.length > 0 ? ownBatch : sameDay;
-    return another || (!only.travelBatchId && seats.others.has(String(only._id))) ? [] : [only];
-  });
-  return [...seated, ...unseated];
-}
-
-/**
- * Who has a seat on which flight, in the sets `ownFlightGroups` asks for: each traveller's own, and
- * every flight that seats anyone.
- */
-export function flightSeats(
-  seats: readonly Pick<Doc<"seatAllocations">, "flightGroupId" | "status" | "travellerId">[]
-) {
-  const others = new Set<string>();
-  const seatsOf = new Map<Id<"travellers">, Set<string>>();
-  for (const { flightGroupId, status, travellerId } of seats) {
-    if (flightGroupId && travellerId) {
-      others.add(String(flightGroupId));
-      if (isOwnSeat(status)) {
-        const own = seatsOf.get(travellerId) ?? new Set<string>();
-        seatsOf.set(travellerId, own.add(String(flightGroupId)));
-      }
-    }
-  }
-  return { others, seatsOf };
-}
-
-/**
- * The travellers whose app shows no flight, by the rule of `ownFlightGroups`. `groups` and `seats`
- * are all of the Job Card's.
- */
-export function travellersWithoutFlight<
-  Traveller extends Pick<Doc<"travellers">, "_id" | "travelBatchId">,
->(
-  travellers: readonly Traveller[],
-  groups: readonly Doc<"flightGroups">[],
-  seats: readonly Pick<Doc<"seatAllocations">, "flightGroupId" | "status" | "travellerId">[]
-): Traveller[] {
-  const { others, seatsOf } = flightSeats(seats);
-  const none: ReadonlySet<string> = new Set();
-  return travellers.filter(
-    ({ _id, travelBatchId }) =>
-      ownFlightGroups(groups, { mine: seatsOf.get(_id) ?? none, others }, travelBatchId).length ===
-      0
-  );
-}
-
 function flightDay(label: string, tripStart: string | undefined) {
   const date = flightDate(label, tripStart);
   return { date, dateLabel: date ? null : textOrNull(label) };
 }
 
+/** What the app takes from a flight, saved or about to be. */
+export type FlightRow = Pick<
+  Doc<"flightGroups">,
+  "airline" | "departureDate" | "flightNumber" | "route" | "travelBatchId"
+> & { _id: string };
+export type FlightLegRow = Pick<
+  Doc<"flightSegments">,
+  | "airline"
+  | "arriveTime"
+  | "dateLabel"
+  | "departTime"
+  | "destination"
+  | "flightNumber"
+  | "origin"
+  | "segmentIndex"
+> & { _id: string };
+
 /** One flight in a traveller's words, one row per flown leg. */
 export function flightLegs(
-  group: Doc<"flightGroups">,
-  segments: readonly Doc<"flightSegments">[],
+  group: FlightRow,
+  segments: readonly FlightLegRow[],
   tripStart: string | undefined
 ) {
   if (segments.length === 0) {
@@ -238,6 +206,31 @@ export function flightLegs(
     }));
 }
 
+/**
+ * The trip's flights one traveller's are chosen from. When there are more than are read, the booked
+ * ones are fetched by id, so those are right at any size.
+ */
+async function flightsToChooseFrom(
+  ctx: Ctx,
+  jobCardId: Id<"jobCards">,
+  known: ReadonlySet<Id<"flightGroups">>
+) {
+  const read = await ctx.db
+    .query("flightGroups")
+    .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
+    .take(MAX_FLIGHTS + 1);
+  if (read.length <= MAX_FLIGHTS) {
+    return read;
+  }
+  const listed = new Set(read.map(({ _id }) => _id));
+  const booked = await Promise.all(
+    [...known].flatMap((id) => (listed.has(id) ? [] : [ctx.db.get("flightGroups", id)]))
+  );
+  return [...read, ...booked.filter((flight) => flight?.jobCardId === jobCardId)].filter(
+    (flight) => flight !== null
+  );
+}
+
 /** A traveller's flights, one row per flown leg, in the order they are flown. */
 export async function tripFlights(
   ctx: Ctx,
@@ -248,23 +241,29 @@ export async function tripFlights(
   if (!traveller) {
     return [];
   }
-  const [groups, seats] = await Promise.all([
-    ctx.db
-      .query("flightGroups")
-      .withIndex("by_jobCardId", (q) => q.eq("jobCardId", job._id))
-      .take(MAX_ROWS),
+  const [seats, tickets] = await Promise.all([
     ctx.db
       .query("seatAllocations")
       .withIndex("by_travellerId", (q) => q.eq("travellerId", traveller._id))
-      .take(MAX_ROWS),
+      .take(MAX_SEATS + 1),
+    ctx.db
+      .query("tickets")
+      .withIndex("by_travellerId", (q) => q.eq("travellerId", traveller._id))
+      .take(MAX_TICKETS + 1),
   ]);
-  const mine = new Set(
-    seats
-      .filter((seat) => isOwnSeat(seat.status))
-      .flatMap((seat) => (seat.flightGroupId ? [String(seat.flightGroupId)] : []))
-  );
-  // Only a flight of the whole trip asks whether it seats someone else; see ownFlightGroups.
-  const tripWide = groups.filter((group) => !group.travelBatchId);
+  if (seats.length > MAX_SEATS || tickets.length > MAX_TICKETS) {
+    // A booking that was not read may be on another flight, so none of them is certain.
+    return [];
+  }
+  const pnrIds = new Set([...seats, ...tickets].flatMap((row) => row.pnrId ?? []));
+  const pnrs = await Promise.all([...pnrIds].map((pnrId) => ctx.db.get("pnrs", pnrId)));
+  const bookings = { pnrs: pnrs.filter((pnr) => pnr !== null), seats, tickets };
+  const known = knownFlights(bookings).get(traveller._id) ?? new Set<Id<"flightGroups">>();
+  const left = leftFlights(bookings).get(traveller._id) ?? new Set<Id<"flightGroups">>();
+  const groups = await flightsToChooseFrom(ctx, job._id, known);
+  // Only a flight of the whole trip that may be guessed asks whether it seats someone else.
+  const tripWide =
+    groups.length > MAX_FLIGHTS ? [] : groups.filter((group) => !group.travelBatchId);
   const seated = await Promise.all(
     tripWide.map((group) =>
       ctx.db
@@ -275,18 +274,26 @@ export async function tripFlights(
         .first()
     )
   );
-  const others = new Set(
-    tripWide.flatMap((group, index) => (seated[index] ? [String(group._id)] : []))
+  const others = new Set<string>(
+    tripWide.flatMap((group, index) => (seated[index] ? [group._id] : []))
   );
-  const own = ownFlightGroups(groups, { mine, others }, traveller.travelBatchId);
-  const legs = await Promise.all(
-    own.map(async (group) => {
+  const records = { known, left, others };
+  const compared = await Promise.all(
+    flightsToCompare(groups, records, traveller.travelBatchId).map(async (group) => {
       const segments = await ctx.db
         .query("flightSegments")
         .withIndex("by_flightGroupId", (q) => q.eq("flightGroupId", group._id))
-        .take(MAX_ROWS);
-      return flightLegs(group, segments, tripStart);
+        .take(MAX_LEGS + 1);
+      return { group, segments };
     })
   );
-  return legs.sort((a, b) => (a[0]?.date ?? "9999").localeCompare(b[0]?.date ?? "9999")).flat();
+  if (compared.some(({ segments }) => segments.length > MAX_LEGS)) {
+    return [];
+  }
+  const legs = new Map(
+    compared.map(({ group, segments }) => [group._id, flightLegs(group, segments, tripStart)])
+  );
+  const legsOf = ({ _id }: Doc<"flightGroups">) => legs.get(_id) ?? [];
+  const { shown } = flightsOfTraveller(groups, records, traveller.travelBatchId, legsOf);
+  return journeyOf(shown, known, legsOf);
 }

@@ -5,16 +5,11 @@ import { documentRow, groupDates, tripLastDay } from "../customerApp";
 import { inviteSkipReason } from "../customerTripInviteEmails";
 import { activeTravellerEntitlement } from "../customerTripInvites";
 import { appFeedbackRequest } from "../lib/appTripFeedback";
-import {
-  flightLegs,
-  flightSeats,
-  flightsValidator,
-  ownFlightGroups,
-  travellersWithoutFlight,
-} from "../lib/customerTripDetails";
+import { flightLegs, flightsValidator } from "../lib/customerTripDetails";
 import { dayPlanChanges, publishedPlanTitle } from "../lib/dayPlanChanges";
 import { newestPlanVersion, planInUse } from "../lib/publishedPlan";
 import { type ChecklistItem, checklistOf, isBehind, itemState } from "../lib/travellerChecklist";
+import { flightsOfTraveller, MAX_FLIGHTS, MAX_LEGS } from "../lib/travellerFlights";
 import { photoOfTrip } from "../lib/tripCover";
 import { isAppPilotOn } from "./appPilot";
 import { draftOf } from "./dayPlans";
@@ -29,6 +24,7 @@ import {
   travellerInGroupScope,
 } from "./tourManagerGroupScope";
 import { tripContactsOf } from "./tripContactReads";
+import { type FlightView, readFlightLegs, readFlightViews } from "./tripFlightViews";
 
 /**
  * Where each part of a trip's Traveller app stands, for the list on its Job Card. One read in place
@@ -38,18 +34,15 @@ import { tripContactsOf } from "./tripContactReads";
  */
 
 const MAX_BATCHES = 200;
-const MAX_FLIGHT_GROUPS = 200;
 const MAX_TRAVELLERS_COUNTED = 2000;
-const MAX_FLIGHT_LEGS = 1000;
 const MAX_NAMES = 50;
 /** An announcement holds the id of everyone it went to, so a few of them are already a large read. */
 const MAX_ANNOUNCEMENTS_COUNTED = 25;
 /**
- * Seats and checklist ticks are the two that grow with travellers times something. Together with
+ * Bookings and checklist ticks are the two that grow with travellers times something. Together with
  * the travellers themselves this keeps the largest trip inside what one Convex query may read.
  */
-const MAX_SEATS = 8000;
-const MAX_SEATS_AND_TICKS = 24_000;
+const MAX_BOOKINGS_AND_TICKS = 24_000;
 
 async function dayPlanFacts(
   ctx: QueryCtx,
@@ -115,51 +108,44 @@ async function announcementFacts(
   };
 }
 
-type Seats = Doc<"seatAllocations">[];
+type FlightViews = ReadonlyMap<Id<"travellers">, FlightView>;
 
-/** The trip's flights, its seats and whoever sees no flight; null when there is too much to count. */
-async function readFlights(
-  ctx: QueryCtx,
-  jobCardId: Id<"jobCards">,
-  travelling: readonly Doc<"travellers">[] | null
-): Promise<{
-  flightGroups: Doc<"flightGroups">[];
-  seats: Seats;
-  without: readonly Doc<"travellers">[] | null;
-}> {
-  const flightGroups = await ctx.db
-    .query("flightGroups")
-    .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
-    .take(MAX_FLIGHT_GROUPS + 1);
-  if (flightGroups.length > MAX_FLIGHT_GROUPS) {
-    // A flight that was not read may be somebody's, so nobody is called without one.
-    return { flightGroups, seats: [], without: null };
+/**
+ * The travellers whose app is missing a flight, apart by why: `clashing` are on bookings that
+ * contradict each other, `without` see no flight for any other reason. Null when `views` is.
+ */
+function missingFlights(
+  travelling: readonly Doc<"travellers">[] | null,
+  views: FlightViews | null
+) {
+  if (!(travelling && views)) {
+    return { clashing: null, without: null };
   }
-  if (!travelling || flightGroups.length === 0) {
-    return { flightGroups, seats: [], without: travelling };
-  }
-  const seats = await ctx.db
-    .query("seatAllocations")
-    .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
-    .take(MAX_SEATS + 1);
-  return {
-    flightGroups,
-    seats,
-    without:
-      seats.length > MAX_SEATS ? null : travellersWithoutFlight(travelling, flightGroups, seats),
-  };
+  const clashing = travelling.filter(({ _id }) => views.get(_id)?.clashing.length);
+  const without = travelling.filter(({ _id }) => {
+    const view = views.get(_id);
+    return !(view?.shown.length || view?.clashing.length);
+  });
+  return { clashing, without };
 }
 
 async function flightFacts(
   ctx: QueryCtx,
-  jobCardId: Id<"jobCards">,
+  job: Doc<"jobCards">,
+  batches: readonly Doc<"travelBatches">[],
   travelling: readonly Doc<"travellers">[] | null
 ) {
-  const { flightGroups, seats, without } = await readFlights(ctx, jobCardId, travelling);
+  const { flightGroups, rowsRead, views } = await readFlightViews(ctx, {
+    batches,
+    job,
+    travelling,
+  });
+  const { clashing, without } = missingFlights(travelling, views);
   return {
+    clashing: clashing?.length ?? null,
     groups: flightGroups.length,
-    ...(flightGroups.length > MAX_FLIGHT_GROUPS && { more: true }),
-    seatsRead: seats.length,
+    ...(flightGroups.length > MAX_FLIGHTS && { more: true }),
+    rowsRead,
     without: without?.length ?? null,
   };
 }
@@ -300,7 +286,7 @@ export const summary = query({
     ]);
     const travelling = all.length > MAX_TRAVELLERS_COUNTED ? null : all.filter(isTravelling);
     const firstBatches = batches.slice(0, MAX_BATCHES);
-    const [dayPlan, photo, app, { seatsRead, ...flights }] = await Promise.all([
+    const [dayPlan, photo, app, { rowsRead, ...flights }] = await Promise.all([
       dayPlanFacts(ctx, job, firstBatches),
       photoFacts(ctx, job._id, firstBatches),
       appFacts(
@@ -309,13 +295,13 @@ export const summary = query({
         travelling,
         args.referenceNow === undefined ? Date.parse(today) : assertReferenceNow(args.referenceNow)
       ),
-      flightFacts(ctx, job._id, travelling),
+      flightFacts(ctx, job, batches, travelling),
     ]);
     const items = list?.published;
     const behind =
       items && travelling
         ? await countBehind(ctx, job._id, items, travelling, {
-            mayRead: MAX_SEATS_AND_TICKS - seatsRead,
+            mayRead: MAX_BOOKINGS_AND_TICKS - rowsRead,
             // Cancelled travellers' ticks are read as well.
             onList: all.length,
             today,
@@ -378,11 +364,13 @@ export const summary = query({
       opensOn: v.union(v.string(), v.null()),
     }),
     flights: v.object({
+      /** Travellers on two bookings of one day that do not connect. */
+      clashing: travellerCount,
       /** Flight groups on the Job Card. */
       groups: count,
       /** There are at least `groups`: counting stops at 201. */
       more: v.optional(v.boolean()),
-      /** Travellers whose app shows no flight. */
+      /** Travellers whose app shows no flight, without those of `clashing`. */
       without: travellerCount,
     }),
     /** Travel Batches. */
@@ -400,6 +388,16 @@ export const summary = query({
 });
 
 const NOBODY: ReadonlySet<string> = new Set();
+const NO_VIEW: FlightView = {
+  clashing: [],
+  isAwaiting: false,
+  isTaken: () => false,
+  left: [],
+  shown: [],
+};
+
+/** The flights a traveller misses since their ticket was cancelled or seat released, not rebooked. */
+const cancelledFlights = ({ isAwaiting, left }: FlightView) => (isAwaiting ? [] : left);
 
 const daysOf = (flightGroups: readonly Doc<"flightGroups">[]) =>
   new Set(flightGroups.map(({ departureDate }) => departureDate));
@@ -419,9 +417,9 @@ function flightsFor(
   const ofTheTrip = flightGroups.filter(
     (group) => !(group.travelBatchId || ownDays.has(group.departureDate))
   );
-  const seats = { mine: NOBODY, others: NOBODY };
+  const nobody = { known: NOBODY, left: NOBODY, others: NOBODY };
   return {
-    clearDays: daysOf(ownFlightGroups(flightGroups, seats, travelBatchId)),
+    clearDays: daysOf(flightsOfTraveller(flightGroups, nobody, travelBatchId, () => []).shown),
     meant: [...own, ...ofTheTrip],
   };
 }
@@ -430,56 +428,124 @@ function flightsFor(
 function flightViewers(
   flightGroups: readonly Doc<"flightGroups">[],
   travelling: readonly Doc<"travellers">[],
-  seats: Seats
+  views: FlightViews
 ) {
-  const { others, seatsOf } = flightSeats(seats);
   const viewers = new Map(
     flightGroups.map(({ _id }) => [
       _id,
-      { notSeen: 0, sameDay: false, seen: 0, seenIn: new Set<Id<"travelBatches"> | null>() },
+      {
+        cancelled: 0,
+        clashes: 0,
+        newBookings: 0,
+        notSeen: 0,
+        sameDay: false,
+        seen: 0,
+        seenIn: new Set<Id<"travelBatches"> | null>(),
+      },
     ])
   );
   const batchIds = [...new Set(travelling.map(({ travelBatchId }) => travelBatchId))];
   const plans = new Map(batchIds.map((id) => [id, flightsFor(flightGroups, id)]));
+  const viewersOf = (groups: readonly Doc<"flightGroups">[]) =>
+    groups.flatMap((group) => viewers.get(group._id) ?? []);
   for (const { _id, travelBatchId } of travelling) {
-    const mine = seatsOf.get(_id) ?? NOBODY;
-    const shown = ownFlightGroups(flightGroups, { mine, others }, travelBatchId);
-    const shownDays = daysOf(shown);
-    for (const group of shown) {
-      const viewed = viewers.get(group._id);
-      if (viewed) {
-        viewed.seen += 1;
-        viewed.seenIn.add(travelBatchId ?? null);
-      }
+    const view = views.get(_id) ?? NO_VIEW;
+    const { clashing, isAwaiting, isTaken, left, shown } = view;
+    for (const viewed of viewersOf(shown)) {
+      viewed.seen += 1;
+      viewed.seenIn.add(travelBatchId ?? null);
+    }
+    for (const viewed of viewersOf(clashing)) {
+      viewed.notSeen += 1;
+      viewed.clashes += 1;
     }
     const plan = plans.get(travelBatchId);
-    for (const group of plan?.meant ?? []) {
-      const viewed = viewers.get(group._id);
-      if (viewed && !shownDays.has(group.departureDate)) {
-        viewed.notSeen += 1;
-        viewed.sameDay ||= !plan?.clearDays.has(group.departureDate);
-      }
+    const shownDays = daysOf(shown);
+    // Who is on another flight that day is not one of those this flight is for.
+    const missed = (plan?.meant ?? []).filter(
+      (group) => !(shownDays.has(group.departureDate) || isTaken(group))
+    );
+    for (const viewed of viewersOf(missed)) {
+      viewed.notSeen += 1;
+    }
+    const cancelled = new Set(cancelledFlights(view));
+    for (const viewed of viewersOf(missed.filter((group) => cancelled.has(group)))) {
+      viewed.cancelled += 1;
+    }
+    const rebooked = new Set(isAwaiting ? left : []);
+    for (const viewed of viewersOf(missed.filter((group) => rebooked.has(group)))) {
+      viewed.newBookings += 1;
+    }
+    for (const viewed of viewersOf(
+      missed.filter((group) => !(cancelled.has(group) || plan?.clearDays.has(group.departureDate)))
+    )) {
+      viewed.sameDay = true;
     }
   }
   return viewers;
 }
 
-/** Which of these travellers the caller may name: whoever the Travellers list would show them. */
-async function namedInTravellersList(
-  ctx: QueryCtx,
-  access: PortalAccess,
-  job: Doc<"jobCards">,
-  travellers: readonly Doc<"travellers">[]
-) {
+/**
+ * Why most of the travellers who miss a flight do; those with a clash are also named, and those taken
+ * off it are counted apart, so they are the reason only when nobody else misses it.
+ */
+function hiddenCause({
+  cancelled,
+  clashes,
+  newBookings,
+  notSeen,
+  sameDay,
+}: {
+  cancelled: number;
+  clashes: number;
+  newBookings: number;
+  notSeen: number;
+  sameDay: boolean;
+}) {
+  if (notSeen === 0) {
+    return null;
+  }
+  const others = notSeen - cancelled;
+  if (others === 0) {
+    return "cancelled" as const;
+  }
+  if (clashes * 2 >= others) {
+    return "bookings" as const;
+  }
+  if (newBookings * 2 >= others) {
+    return "newBooking" as const;
+  }
+  return sameDay ? ("sameDay" as const) : ("seats" as const);
+}
+
+/** Whether the caller may name a traveller: whoever the Travellers list would show them. */
+async function mayName(ctx: QueryCtx, access: PortalAccess, job: Doc<"jobCards">) {
   if (!access.permissions.includes(PERMISSIONS.VIEW_TRAVELLERS)) {
     return null;
   }
   const linkedQuery = job.queryId ? await ctx.db.get("queries", job.queryId) : null;
   const listed = await resolveTravellerAccess(ctx, access, job, linkedQuery);
   return listed
-    ? travellers.filter((traveller) => travellerInGroupScope(listed.scope, traveller))
+    ? (traveller: Doc<"travellers">) => travellerInGroupScope(listed.scope, traveller)
     : null;
 }
+
+const travellerListValidator = v.object({
+  count: travellerCount,
+  /** The first 50 by name; null for a caller the Travellers list would refuse. */
+  travellers: v.union(
+    v.null(),
+    v.array(
+      v.object({
+        fullName: v.string(),
+        groupCode: v.union(v.string(), v.null()),
+        id: v.id("travellers"),
+        /** Their own ticket was cancelled or seat released, and nothing took its place. */
+        isCancelled: v.boolean(),
+      })
+    )
+  ),
+});
 
 /** Each flight of the trip with how many travellers see it in their app, and who sees none. */
 export const flights = query({
@@ -495,25 +561,42 @@ export const flights = query({
         .query("travellers")
         .withIndex("by_jobCardId", (q) => q.eq("jobCardId", job._id))
         .take(MAX_TRAVELLERS_COUNTED + 1),
-      ctx.db
-        .query("flightSegments")
-        .withIndex("by_jobCardId", (q) => q.eq("jobCardId", job._id))
-        .take(MAX_FLIGHT_LEGS + 1),
+      readFlightLegs(ctx, job._id),
     ]);
     const travelling = all.length > MAX_TRAVELLERS_COUNTED ? null : all.filter(isTravelling);
-    const { flightGroups, seats, without } = await readFlights(ctx, job._id, travelling);
-    const viewers = travelling && without ? flightViewers(flightGroups, travelling, seats) : null;
-    const named = without && (await namedInTravellersList(ctx, access, job, without));
+    const [{ flightGroups, views }, isNamed] = await Promise.all([
+      readFlightViews(ctx, { batches, job, segments, travelling }),
+      mayName(ctx, access, job),
+    ]);
+    const viewers = travelling && views ? flightViewers(flightGroups, travelling, views) : null;
     const batchOf = new Map(batches.map((batch) => [batch._id, batch]));
     const groupCode = (id: Id<"travelBatches"> | undefined) =>
       (id && batchOf.get(id)?.batchCode) || null;
+    /** How many there are, and the first by name. */
+    const listed = (travellers: readonly Doc<"travellers">[] | null) => ({
+      count: travellers?.length ?? null,
+      travellers:
+        travellers && isNamed
+          ? travellers
+              .filter(isNamed)
+              .map(({ _id, fullName, travelBatchId }) => ({
+                fullName,
+                groupCode: groupCode(travelBatchId),
+                id: _id,
+                isCancelled: cancelledFlights(views?.get(_id) ?? NO_VIEW).length > 0,
+              }))
+              .sort((a, b) => a.fullName.localeCompare(b.fullName))
+              .slice(0, MAX_NAMES)
+          : null,
+    });
+    const { clashing, without } = missingFlights(travelling, views);
     const rows = flightGroups.map((group) => {
       const batch = (group.travelBatchId && batchOf.get(group.travelBatchId)) || null;
       const viewed = viewers?.get(group._id);
-      const cause = viewed?.sameDay ? ("sameDay" as const) : ("seats" as const);
       return {
+        cancelled: viewed?.cancelled ?? null,
         groupCode: groupCode(group.travelBatchId),
-        hiddenBy: viewed?.notSeen ? cause : null,
+        hiddenBy: viewed ? hiddenCause(viewed) : null,
         id: group._id,
         isFor: viewed ? viewed.seen + viewed.notSeen : null,
         legs: flightLegs(
@@ -524,42 +607,44 @@ export const flights = query({
         route: group.route,
         seenBy: viewed?.seen ?? null,
         seenIn: [...(viewed?.seenIn ?? [])],
-        wholeTrip: !group.travelBatchId,
       };
     });
     return {
+      clashing: listed(clashing),
       flights: rows.sort((a, b) =>
         (a.legs[0]?.date ?? "9999").localeCompare(b.legs[0]?.date ?? "9999")
       ),
       groups: batches.map(({ _id, batchCode }) => ({ code: batchCode, id: _id })),
-      ...((flightGroups.length > MAX_FLIGHT_GROUPS ||
-        segments.length > MAX_FLIGHT_LEGS ||
+      ...((flightGroups.length > MAX_FLIGHTS ||
+        segments.length > MAX_LEGS ||
         batches.length > MAX_BATCHES) && { more: true }),
       travelling: travelling?.length ?? null,
-      without: {
-        count: without?.length ?? null,
-        travellers:
-          named
-            ?.map(({ _id, fullName, travelBatchId }) => ({
-              fullName,
-              groupCode: groupCode(travelBatchId),
-              id: _id,
-            }))
-            .sort((a, b) => a.fullName.localeCompare(b.fullName))
-            .slice(0, MAX_NAMES) ?? null,
-      },
+      without: listed(without),
     };
   },
   returns: v.object({
+    /** Travellers whose seats and tickets name two flights of one day that do not connect. */
+    clashing: travellerListValidator,
     flights: v.array(
       v.object({
+        /** Of those it is for who do not see it, how many had their own ticket cancelled or seat released. */
+        cancelled: travellerCount,
         /** The code of its Travel Batch; null for a flight of the whole trip. */
         groupCode: v.union(v.string(), v.null()),
         /**
          * Why someone it is for does not see it: another flight leaves the same day and nothing
-         * says whose is whose, or it seats other travellers but not them.
+         * says whose is whose, it seats other travellers but not them, their
+         * bookings clash, their
+         * new booking has no flight yet, or their own ticket was cancelled or seat released.
          */
-        hiddenBy: v.union(v.literal("sameDay"), v.literal("seats"), v.null()),
+        hiddenBy: v.union(
+          v.literal("bookings"),
+          v.literal("cancelled"),
+          v.literal("newBooking"),
+          v.literal("sameDay"),
+          v.literal("seats"),
+          v.null()
+        ),
         id: v.id("flightGroups"),
         /** Travellers it is for, whether they see it or not. */
         isFor: travellerCount,
@@ -572,8 +657,6 @@ export const flights = query({
          * as one of its travellers sees the flight: `seenBy` below `isFor` says that others do not.
          */
         seenIn: v.array(v.union(v.id("travelBatches"), v.null())),
-        /** No Travel Batch is chosen for it. */
-        wholeTrip: v.boolean(),
       })
     ),
     /** The trip's Travel Batches. */
@@ -581,20 +664,7 @@ export const flights = query({
     /** The trip has more flights, legs or Travel Batches than one read takes: some are missing here. */
     more: v.optional(v.boolean()),
     travelling: travellerCount,
-    /** Travellers whose app shows no flight, as `summary` counts them. */
-    without: v.object({
-      count: travellerCount,
-      /** The first 50 by name; null for a caller the Travellers list would refuse. */
-      travellers: v.union(
-        v.null(),
-        v.array(
-          v.object({
-            fullName: v.string(),
-            groupCode: v.union(v.string(), v.null()),
-            id: v.id("travellers"),
-          })
-        )
-      ),
-    }),
+    /** Travellers whose app shows no flight for another reason, as `summary` counts them. */
+    without: travellerListValidator,
   }),
 });

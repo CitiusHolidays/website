@@ -166,6 +166,10 @@ function assertRowInGroup(scope: TravellerGroupScope, row: { travelBatchId?: str
   }
 }
 
+/** The key an imported flight is saved under, from its sheet and its position there. */
+export const flightGroupImportKey = (sheet: string, groupIndex: number) =>
+  `${sheet.trim().toLowerCase()}|${groupIndex}`;
+
 export async function resolveImportTravelBatchId(
   ctx: QueryCtx,
   jobCardId: Id<"jobCards">,

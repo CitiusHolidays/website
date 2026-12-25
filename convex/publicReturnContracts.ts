@@ -1,6 +1,7 @@
 import { paginationResultValidator } from "convex/server";
 import { v } from "convex/values";
 import { customerBookingInvoiceSummaryValidator } from "./lib/bookingInvoiceValidators";
+import { paymentHoldReasonValidator } from "./lib/bookingPaymentHold";
 
 export const publicUserProfileValidator = v.object({
   createdAt: v.union(v.string(), v.null()),
@@ -230,7 +231,9 @@ export const bookingTransitionResultValidator = v.object({
   id: v.optional(v.id("bookings")),
   ignored: v.optional(v.boolean()),
   message: v.optional(v.string()),
+  paymentHold: v.optional(paymentHoldReasonValidator),
   paymentMismatch: v.optional(v.boolean()),
+  paymentRefunded: v.optional(v.boolean()),
   status: v.optional(bookingStatusValidator),
   success: v.optional(v.boolean()),
 });

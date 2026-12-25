@@ -107,6 +107,11 @@ function makeImportCtx(
                 filters.push({ field, value });
                 return q;
               },
+              // Only ever asked for the rows that have the field.
+              gt(field: string) {
+                rows = rows.filter((row) => row[field] !== undefined);
+                return q;
+              },
             };
             callback(q);
             rows = rows.filter((row) =>

@@ -2,7 +2,8 @@
 "use client";
 
 import Link from "next/link";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { jobPnrsHref, travellerSeatsHref, travellerTicketsHref } from "@/lib/portal/ticketingHrefs";
 import type { TripFlights } from "./tripWords";
 import { WayLink } from "./WayLink";
 
@@ -11,16 +12,36 @@ const SHOWN_AT_FIRST = 8;
 const MAX_NAMES = 50;
 const META = "text-[length:var(--portal-meta-size)]";
 
-/** The travellers whose app shows no flight, each with the way to their own record. */
-export function WithoutFlight({
-  grouped,
+type TravellerList = TripFlights["without"];
+type HeadingRef = RefObject<HTMLHeadingElement | null>;
+
+function PersonLink({ children, href, of }: { children: string; href: string; of: string }) {
+  return (
+    <Link
+      aria-label={`${children} of ${of}`}
+      className="flex min-h-11 items-center font-medium text-citius-blue hover:underline"
+      href={href}
+      prefetch={false}
+    >
+      {children}
+    </Link>
+  );
+}
+
+/** Travellers whose flight needs work, each with the way to their tickets and seats. */
+function TravellersToHelp({
+  children,
   headingRef,
-  without,
+  jobCardId,
+  list: { count, travellers },
+  title,
 }: {
-  /** The trip has groups, so a traveller can be put in another. */
-  grouped: boolean;
-  headingRef: RefObject<HTMLHeadingElement | null>;
-  without: TripFlights["without"];
+  /** Why, in a line; nothing when each name says it. */
+  children: ReactNode;
+  headingRef: HeadingRef;
+  jobCardId: string;
+  list: TravellerList;
+  title: (count: number) => string;
 }) {
   const [all, setAll] = useState(false);
   const listRef = useRef<HTMLUListElement>(null);
@@ -30,7 +51,6 @@ export function WithoutFlight({
       listRef.current?.children[SHOWN_AT_FIRST]?.querySelector("a")?.focus();
     }
   }, [all]);
-  const { count, travellers } = without;
   if (!count) {
     return null;
   }
@@ -44,31 +64,35 @@ export function WithoutFlight({
         tabIndex={-1}
       >
         <span aria-hidden className="size-2 shrink-0 rounded-full bg-portal-attention-mark" />
-        {count === 1
-          ? "1 traveller has no flight"
-          : `${count.toLocaleString("en-IN")} travellers have no flight`}
+        {title(count)}
       </h4>
-      <p className={`mt-1 max-w-prose text-pretty text-brand-muted ${META}`}>
-        {travellers
-          ? `Their app shows none.${grouped ? " Open one to change their group." : ""}`
-          : "Their app shows none. Their names are on the Travellers list, which your role does not include."}
-      </p>
+      {children || !travellers ? (
+        <p className={`mt-1 max-w-prose text-pretty text-brand-muted ${META}`}>
+          {children}
+          {travellers
+            ? null
+            : " Their names are on the Travellers list, which your role does not include."}
+        </p>
+      ) : null}
       {shown ? (
         <ul className="mt-2 divide-y divide-brand-border" ref={listRef}>
-          {shown.map(({ fullName, groupCode, id }) => (
-            <li key={id}>
-              <Link
-                className="group flex min-h-11 items-center justify-between gap-4 py-2 text-sm"
-                href={`/portal/travellers?open=traveller&id=${encodeURIComponent(id)}`}
-                prefetch={false}
-              >
-                <span className="min-w-0 break-words font-medium text-brand-dark group-hover:text-citius-blue group-hover:underline">
-                  {fullName}
-                </span>
-                <span className={`shrink-0 text-brand-muted ${META}`}>
-                  {groupCode ?? "No group"}
-                </span>
-              </Link>
+          {shown.map(({ fullName, groupCode, id, isCancelled }) => (
+            <li className="flex flex-wrap items-center gap-x-5 py-1 text-sm" key={id}>
+              <p className="min-w-0 flex-1 basis-40 break-words py-1.5">
+                <span className="font-medium text-brand-dark">{fullName}</span>
+                <span className={`text-brand-muted ${META}`}> · {groupCode ?? "No group"}</span>
+                {isCancelled ? (
+                  <span className={`block text-brand-muted ${META}`}>
+                    Ticket cancelled or seat released. Needs a new ticket to fly.
+                  </span>
+                ) : null}
+              </p>
+              <PersonLink href={travellerTicketsHref(jobCardId, fullName)} of={fullName}>
+                Tickets
+              </PersonLink>
+              <PersonLink href={travellerSeatsHref(jobCardId, fullName)} of={fullName}>
+                Seats
+              </PersonLink>
             </li>
           ))}
         </ul>
@@ -91,5 +115,66 @@ export function WithoutFlight({
         </p>
       ) : null}
     </section>
+  );
+}
+
+/** The travellers whose seats and tickets name two flights of one day that do not connect. */
+export function ClashingBookings({
+  clashing,
+  headingRef,
+  jobCardId,
+}: {
+  clashing: TravellerList;
+  headingRef: HeadingRef;
+  jobCardId: string;
+}) {
+  return (
+    <TravellersToHelp
+      headingRef={headingRef}
+      jobCardId={jobCardId}
+      list={clashing}
+      title={(count) =>
+        count === 1
+          ? "1 traveller has bookings that clash"
+          : `${count.toLocaleString("en-IN")} travellers have bookings that clash`
+      }
+    >
+      Seats or tickets put them on two flights of one day that don&apos;t connect, so their app
+      shows neither. Change or cancel the one that is wrong.
+    </TravellersToHelp>
+  );
+}
+
+/** The travellers whose app shows no flight. */
+export function WithoutFlight({
+  headingRef,
+  jobCardId,
+  without,
+}: {
+  headingRef: HeadingRef;
+  jobCardId: string;
+  without: TravellerList;
+}) {
+  // Each has the reason under their name, and their PNR is right as it is.
+  const isOnlyCancelled =
+    without.travellers?.length === without.count &&
+    without.travellers.every(({ isCancelled }) => isCancelled);
+  return (
+    <TravellersToHelp
+      headingRef={headingRef}
+      jobCardId={jobCardId}
+      list={without}
+      title={(count) =>
+        count === 1
+          ? "1 traveller has no flight"
+          : `${count.toLocaleString("en-IN")} travellers have no flight`
+      }
+    >
+      {isOnlyCancelled ? null : (
+        <>
+          Choose the flight on their PNR. <WayLink href={jobPnrsHref(jobCardId)}>Open PNRs</WayLink>
+        </>
+      )}
+    </TravellersToHelp>
   );
 }

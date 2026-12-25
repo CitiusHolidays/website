@@ -192,6 +192,7 @@ describe("PNRs", () => {
       airline: "Steppe Airways",
       entityId: "pnr-1",
       fareType: "Group Fare",
+      flightGroupId: "group-1",
       jobCardId: "jc-1",
       pnrCode: "5AU8ZQ",
       route: "BOM-ALA-BOM",

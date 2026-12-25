@@ -16,6 +16,7 @@ import {
   travelTypeValidator,
 } from "./crm/queryValidators";
 import { bookingInvoiceFields } from "./lib/bookingInvoiceValidators";
+import { legacyPaymentMismatchValidator, paymentCaseValidator } from "./lib/bookingPaymentHold";
 import { dayPlanDayValidator } from "./lib/dayPlan";
 import { destinationGuideContentValidator } from "./lib/destinationGuide";
 import { boothAvailability, boothCounts, boothScene } from "./lib/eventPhotoBoothValidators";
@@ -343,7 +344,8 @@ export default defineSchema({
     .index("by_storageId", ["storageId"]),
 
   bookingPaymentEvents: defineTable({
-    bookingId: v.id("bookings"),
+    // Absent only for a refund that found no booking (outcome "booking_not_found").
+    bookingId: v.optional(v.id("bookings")),
     createdAt: v.number(),
     outcome: v.string(),
     // What the provider says was paid, for confirmation events (minor units, ISO currency).
@@ -352,8 +354,10 @@ export default defineSchema({
     paymentId: v.optional(v.string()),
     providerEventId: v.string(),
     reason: v.string(),
-    statusAfter: bookingStatus,
-    statusBefore: bookingStatus,
+    // The amount of this one refund, for refund events (minor units).
+    refundAmount: v.optional(v.number()),
+    statusAfter: v.optional(bookingStatus),
+    statusBefore: v.optional(bookingStatus),
     transition: v.union(
       v.literal("authorized"),
       v.literal("confirmed"),
@@ -362,6 +366,7 @@ export default defineSchema({
     ),
   })
     .index("by_providerEventId", ["providerEventId"])
+    .index("by_paymentId", ["paymentId"])
     .index("by_bookingId_createdAt", ["bookingId", "createdAt"]),
 
   // One GST tax invoice per confirmed website booking payment. Issued rows are
@@ -387,19 +392,10 @@ export default defineSchema({
     inventoryDebitedEventId: v.optional(v.string()),
     legacyBookingId: v.optional(v.string()),
     notes: v.optional(v.string()),
-    // The latest captured payment whose amount or currency did not match what the booking
-    // owes. The booking stays unconfirmed; staff reconcile or refund it with Razorpay.
-    paymentMismatch: v.optional(
-      v.object({
-        detectedAt: v.number(),
-        expectedAmount: v.number(),
-        expectedCurrency: v.string(),
-        paidAmount: v.optional(v.number()),
-        paidCurrency: v.optional(v.string()),
-        paymentId: v.optional(v.string()),
-        providerEventId: v.string(),
-      })
-    ),
+    // Captured payments without a booking, one entry per payment, for staff to settle.
+    paymentCases: v.optional(v.array(paymentCaseValidator)),
+    // Superseded by `paymentCases`; kept so that rows written before it still load.
+    paymentMismatch: v.optional(legacyPaymentMismatchValidator),
     razorpayOrderId: v.string(),
     razorpayPaymentId: v.string(),
     razorpaySignature: v.optional(v.string()),
@@ -2299,6 +2295,7 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_jobCardId", ["jobCardId"])
+    .index("by_jobCardId_and_flightGroupId", ["jobCardId", "flightGroupId"])
     .index("by_pnrCode", ["pnrCode"])
     .index("by_createdAt", ["createdAt"]),
 
