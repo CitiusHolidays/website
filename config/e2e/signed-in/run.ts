@@ -9,6 +9,7 @@ import { formatCliHelp, parseCliArguments } from "../../commands/cli";
 import { computeConvexDeploymentSourceHash } from "../convex-source-fingerprint";
 import { type ApprovedE2eTarget, verifyConvexE2eIdentity } from "../target-identity";
 import { findBackend, setBackendEnvironment, startBackend } from "./backend";
+import { fillCompany } from "./company";
 import { createRunEnvironment } from "./environment";
 import { freePorts, runToEnd, startProcess, stopStartedProcesses, waitUntil } from "./processes";
 
@@ -128,6 +129,15 @@ async function prepare() {
     const seedPath = join(runFolder, "seed.json");
     writeFileSync(seedPath, JSON.stringify(seed));
     say("staff accounts seeded");
+    await fillCompany({
+      adminKey: backend.adminKey,
+      appUrl,
+      password: environment.backend.E2E_STAFF_PASSWORD,
+      siteUrl: backend.siteUrl,
+      staffIds: new Map(seed.profiles.map(({ key, staffId }) => [key, staffId])),
+      url: backend.url,
+    });
+    say("made-up company filled in");
     return seedPath;
   };
   const buildAndStart = async () => {
@@ -159,6 +169,7 @@ async function prepare() {
       E2E_STRICT: "1",
       E2E_TARGET_MANIFEST: approveTarget(target),
     },
+    password: environment.backend.E2E_STAFF_PASSWORD,
   };
 }
 
@@ -177,10 +188,9 @@ async function main() {
     console.log(formatCliHelp(CLI));
     return 0;
   }
-  const { appUrl, environment } = await prepare();
+  const { appUrl, environment, password } = await prepare();
   if (values.serve) {
-    const { E2E_STAFF_PASSWORD } = environment;
-    writeFileSync(join(runFolder, "password"), `${E2E_STAFF_PASSWORD}\n`, { mode: 0o600 });
+    writeFileSync(join(runFolder, "password"), `${password}\n`, { mode: 0o600 });
     say(`sign in at ${appUrl}/auth/connect; the password is in ${join(runFolder, "password")}`);
     await new Promise(() => undefined);
   }
