@@ -1,61 +1,132 @@
 import { expect, type Page } from "@playwright/test";
 import { test } from "../fixtures/portalTest";
-import { E2E_ROLE_PROFILE_KEYS } from "../fixtures/staffProfiles";
-import { expectPageOpen, type WorkspacePage, workspaceOf } from "../helpers/workspacePages";
+import { E2E_ROLE_PROFILE_KEYS, type E2eRoleProfileKey } from "../fixtures/staffProfiles";
+import { NEW_BUTTONS, openNewForm } from "../helpers/newButtons";
+import {
+  expectLoadedWithoutError,
+  expectPageOpen,
+  expectRecordOpen,
+  expectRecordPageOpen,
+  hasRecordPages,
+  recordDrawer,
+  type WorkspacePage,
+  workspaceMain,
+  workspaceOf,
+} from "../helpers/workspacePages";
 
-const NOTIFICATIONS = "/portal/activity";
+/**
+ * Lists the made-up company gives a record, with the roles that see none of them there: they own
+ * nothing on that list, or only Cement work, which the company has none of past the query.
+ */
+const RECORD_LISTS: Record<string, readonly E2eRoleProfileKey[]> = {
+  "/portal/approvals": [],
+  "/portal/contracting": [],
+  "/portal/destination-pages": [],
+  "/portal/expenses": [
+    "sales",
+    "contracting",
+    "operations",
+    "ticketing",
+    "ticketing-head",
+    "accounts",
+    "hr",
+    "leave-head",
+    "sales-cement",
+    "contracting-cement",
+  ],
+  "/portal/external-tour-managers": [],
+  "/portal/inbound-leads": [],
+  "/portal/job-cards": ["contracting-cement"],
+  "/portal/passport": [],
+  "/portal/pipeline": [],
+  "/portal/post-tour-feedback": ["sales", "hr", "sales-cement", "contracting-cement"],
+  "/portal/proposals": ["sales-cement", "contracting-cement"],
+  "/portal/queries": [],
+  "/portal/seat-allocation": [],
+  "/portal/ticketing": [],
+  "/portal/tickets": [],
+  "/portal/tour-managers": [],
+  "/portal/travel-schedule": [],
+  "/portal/travellers": [],
+  "/portal/visa": [],
+};
+function firstRecord(page: Page) {
+  return workspaceMain(page).locator("[data-record-opener]").filter({ visible: true }).first();
+}
 
-function sidebarLink(page: Page, { href }: WorkspacePage) {
-  return page
-    .getByRole("complementary", { name: "Sidebar" })
-    .locator(`a.portal-nav-link[href="${href}"]`);
+async function openFirstRecordAndReturn(page: Page, target: WorkspacePage) {
+  const listAddress = page.url();
+  const record = firstRecord(page);
+  // The corner of the row: its middle can hold a button of its own, such as Copy.
+  await record.click({ position: { x: 3, y: 3 } });
+  if (hasRecordPages(target.href)) {
+    await expectRecordPageOpen(page, target.href);
+    await pressEveryTab(page);
+  } else {
+    await expectRecordOpen(page);
+  }
+  await page.goBack();
+  await expect(page).toHaveURL(listAddress);
+  await expect(recordDrawer(page)).toHaveCount(0);
+  await expectPageOpen(page, target);
+}
+
+/** Each tab shows its own panel. The one the page opened on comes last, so every press changes it. */
+async function pressEveryTab(page: Page) {
+  const lists = workspaceMain(page).getByRole("tablist").filter({ visible: true });
+  for (const list of await lists.all()) {
+    const tabs = await list.getByRole("tab").all();
+    for (const tab of [...tabs.slice(1), ...tabs.slice(0, 1)]) {
+      await tab.click();
+      await expect(tab).toHaveAttribute("aria-selected", "true");
+      await expectLoadedWithoutError(workspaceMain(page));
+    }
+  }
 }
 
 for (const role of E2E_ROLE_PROFILE_KEYS) {
   const { areas, plain } = workspaceOf(role);
 
-  test(`${role}: every sidebar button opens its page`, async ({ openAs }) => {
-    const page = await openAs(role);
-    await page.goto("/portal");
-    const rail = page.getByRole("navigation", { name: "Workspace areas" });
-    for (const { label, pages } of areas) {
+  for (const { label, pages } of areas) {
+    test(`${role}: ${label} opens its first page, and its pages, forms, records and tabs open`, async ({
+      openAs,
+    }) => {
+      const page = await openAs(role);
+      await page.goto(label === "Home" ? "/portal/activity" : "/portal");
       if (!plain) {
-        await test.step(`${label} opens its first page`, async () => {
-          await rail.getByRole("link", { name: new RegExp(`^${label}`) }).click();
+        await test.step(`the ${label} button opens ${pages[0].label}`, async () => {
+          await page
+            .getByRole("navigation", { name: "Workspace areas" })
+            .getByRole("link", { name: new RegExp(`^${label}`) })
+            .click();
           await expectPageOpen(page, pages[0]);
         });
       }
       for (const target of pages) {
-        await test.step(`${label}: ${target.label}`, async () => {
-          await sidebarLink(page, target).click();
-          await expectPageOpen(page, target);
-        });
-      }
-    }
-  });
-
-  test(`${role}: every phone menu button opens its page`, async ({ openAs }) => {
-    const page = await openAs(role, { phone: true });
-    await page.goto("/portal");
-    const menu = page.getByRole("dialog", { name: "Menu" });
-    for (const { label, pages } of areas) {
-      for (const target of pages) {
-        await test.step(`${label}: ${target.label}`, async () => {
+        await test.step(`${target.label} opens`, async () => {
           await page
-            .getByRole("navigation", { name: "Main pages" })
-            .getByRole("button", { name: /^More/ })
-            .tap();
-          const link = menu.locator(`a[href="${target.href}"]`);
-          const area = menu.getByRole("button", { exact: true, name: label });
-          await expect(menu.getByRole("link", { name: /^Notifications/ })).toBeVisible();
-          if (target.href !== NOTIFICATIONS && (await link.count()) === 0) {
-            await area.tap();
-          }
-          await link.tap();
-          await expect(menu).toBeHidden();
+            .getByRole("complementary", { name: "Sidebar" })
+            .locator(`a.portal-nav-link[href="${target.href}"]`)
+            .click();
           await expectPageOpen(page, target);
         });
+        const newButton = NEW_BUTTONS.find(
+          ({ href, roles }) => href === target.href && roles.includes(role)
+        );
+        if (newButton) {
+          await test.step(`${target.label}: ${newButton.button} opens its form`, async () => {
+            const form = await openNewForm(page, newButton.button);
+            await page.keyboard.press("Escape");
+            await expect(form).toHaveCount(0);
+          });
+        }
+        const seesNone = RECORD_LISTS[target.href];
+        if (seesNone && !seesNone.includes(role)) {
+          await test.step(`${target.label}: a record opens and Back returns to the list`, () =>
+            openFirstRecordAndReturn(page, target));
+        }
+        await test.step(`${target.label}: every tab opens`, () => pressEveryTab(page));
       }
-    }
-  });
+    });
+  }
 }

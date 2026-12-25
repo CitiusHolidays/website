@@ -1,8 +1,8 @@
-import { test as base, expect, type Page } from "@playwright/test";
+import { type BrowserContext, test as base, expect, type Page } from "@playwright/test";
 import { storageStatePath } from "../helpers/auth";
 import type { E2eRoleProfileKey } from "./staffProfiles";
 
-export const PHONE = { height: 844, width: 390 };
+const PHONE = { height: 844, width: 390 };
 const DESKTOP = { height: 1000, width: 1440 };
 
 /** Vercel serves these two scripts only on its own hosting, so a local copy never has them. */
@@ -34,25 +34,42 @@ function watchForFaults(page: Page, role: string, faults: string[]) {
   });
 }
 
-/** For journeys: a press that throws, logs an error or gets a server error fails its test. */
-export const test = base.extend<PortalFixtures>({
-  openAs: async ({ browser }, use) => {
+/**
+ * For journeys: a press that throws, logs an error or gets a server error fails its test. Journeys
+ * save nothing, so tests of one worker share a role's browser session, with its loaded code.
+ */
+export const test = base.extend<PortalFixtures, { sessions: Map<string, BrowserContext> }>({
+  openAs: async ({ browser, sessions }, use) => {
     const faults: string[] = [];
-    const contexts: { close: () => Promise<void> }[] = [];
+    const pages: Page[] = [];
     await use(async (role, { phone = false } = {}) => {
-      const context = await browser.newContext({
-        hasTouch: phone,
-        isMobile: phone,
-        reducedMotion: "reduce",
-        storageState: storageStatePath(role),
-        viewport: phone ? PHONE : DESKTOP,
-      });
-      contexts.push(context);
-      const page = await context.newPage();
+      const key = `${role} ${phone ? "phone" : "desktop"}`;
+      let session = sessions.get(key);
+      if (!session) {
+        session = await browser.newContext({
+          hasTouch: phone,
+          isMobile: phone,
+          reducedMotion: "reduce",
+          storageState: storageStatePath(role),
+          viewport: phone ? PHONE : DESKTOP,
+        });
+        sessions.set(key, session);
+      }
+      const page = await session.newPage();
+      pages.push(page);
       watchForFaults(page, role, faults);
       return page;
     });
-    await Promise.all(contexts.map((context) => context.close()));
+    await Promise.all(pages.map((page) => page.close()));
     expect(faults, "faults the pages logged").toEqual([]);
   },
+  sessions: [
+    // biome-ignore lint/correctness/noEmptyPattern: Playwright reads the fixtures this one needs from its first argument
+    async ({}, use) => {
+      const sessions = new Map<string, BrowserContext>();
+      await use(sessions);
+      await Promise.all([...sessions.values()].map((session) => session.close()));
+    },
+    { scope: "worker" },
+  ],
 });
