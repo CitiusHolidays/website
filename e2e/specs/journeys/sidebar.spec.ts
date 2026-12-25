@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
-import { test } from "../fixtures/portalTest";
-import { E2E_ROLE_PROFILE_KEYS, type E2eRoleProfileKey } from "../fixtures/staffProfiles";
-import { NEW_BUTTONS, openNewForm } from "../helpers/newButtons";
+import { test } from "../../fixtures/portalTest";
+import { E2E_ROLE_PROFILE_KEYS, type E2eRoleProfileKey } from "../../fixtures/staffProfiles";
+import { NEW_BUTTONS, openNewForm } from "../../helpers/newButtons";
 import {
   expectLoadedWithoutError,
   expectPageOpen,
@@ -12,7 +12,7 @@ import {
   type WorkspacePage,
   workspaceMain,
   workspaceOf,
-} from "../helpers/workspacePages";
+} from "../../helpers/workspacePages";
 
 /**
  * Lists the made-up company gives a record, with the roles that see none of them there: they own
@@ -84,15 +84,41 @@ async function pressEveryTab(page: Page) {
   }
 }
 
+async function usePage(page: Page, role: E2eRoleProfileKey, target: WorkspacePage) {
+  await page
+    .getByRole("complementary", { name: "Sidebar" })
+    .locator(`a.portal-nav-link[href="${target.href}"]`)
+    .click();
+  await expectPageOpen(page, target);
+  const newButton = NEW_BUTTONS.find(
+    ({ href, roles }) => href === target.href && roles.includes(role)
+  );
+  if (newButton) {
+    await test.step(`${newButton.button} opens its form`, async () => {
+      const form = await openNewForm(page, newButton.button);
+      await page.keyboard.press("Escape");
+      await expect(form).toHaveCount(0);
+    });
+  }
+  const seesNone = RECORD_LISTS[target.href];
+  if (seesNone && !seesNone.includes(role)) {
+    await test.step("a record opens and Back returns to the list", () =>
+      openFirstRecordAndReturn(page, target));
+  }
+  await test.step("every tab opens", () => pressEveryTab(page));
+}
+
 for (const role of E2E_ROLE_PROFILE_KEYS) {
   const { areas, plain } = workspaceOf(role);
 
-  for (const { label, pages } of areas) {
-    test(`${role}: ${label} opens its first page, and its pages, forms, records and tabs open`, async ({
-      openAs,
-    }) => {
-      const page = await openAs(role);
-      await page.goto(label === "Home" ? "/portal/activity" : "/portal");
+  test(`${role}: every sidebar button opens its page, and its form, records and tabs open`, async ({
+    openAs,
+  }) => {
+    test.setTimeout(120_000);
+    const page = await openAs(role);
+    // Not Home, so that the Home button has something to open.
+    await page.goto("/portal/activity");
+    for (const { label, pages } of areas) {
       if (!plain) {
         await test.step(`the ${label} button opens ${pages[0].label}`, async () => {
           await page
@@ -103,30 +129,8 @@ for (const role of E2E_ROLE_PROFILE_KEYS) {
         });
       }
       for (const target of pages) {
-        await test.step(`${target.label} opens`, async () => {
-          await page
-            .getByRole("complementary", { name: "Sidebar" })
-            .locator(`a.portal-nav-link[href="${target.href}"]`)
-            .click();
-          await expectPageOpen(page, target);
-        });
-        const newButton = NEW_BUTTONS.find(
-          ({ href, roles }) => href === target.href && roles.includes(role)
-        );
-        if (newButton) {
-          await test.step(`${target.label}: ${newButton.button} opens its form`, async () => {
-            const form = await openNewForm(page, newButton.button);
-            await page.keyboard.press("Escape");
-            await expect(form).toHaveCount(0);
-          });
-        }
-        const seesNone = RECORD_LISTS[target.href];
-        if (seesNone && !seesNone.includes(role)) {
-          await test.step(`${target.label}: a record opens and Back returns to the list`, () =>
-            openFirstRecordAndReturn(page, target));
-        }
-        await test.step(`${target.label}: every tab opens`, () => pressEveryTab(page));
+        await test.step(`${label}, ${target.label}`, () => usePage(page, role, target));
       }
-    });
-  }
+    }
+  });
 }

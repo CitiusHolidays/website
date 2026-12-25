@@ -5,7 +5,7 @@ import {
 } from "./config/e2e/vercel-protection";
 import { loadE2eEnv } from "./e2e/loadEnv";
 
-export type PlaywrightProfile = "default" | "preview-public" | "public-instant";
+export type PlaywrightProfile = "default" | "preview-public" | "public-instant" | "signed-in";
 
 function parseWorkers(environment: NodeJS.ProcessEnv) {
   const configuredWorkers = Number.parseInt(environment.PLAYWRIGHT_WORKERS ?? "", 10);
@@ -31,6 +31,8 @@ function createDefaultConfig(environment: NodeJS.ProcessEnv): PlaywrightTestConf
       : [["list"], ["./e2e/reporters/evidenceReporter.ts"]],
     retries: isCi ? 1 : 0,
     testDir: "./e2e",
+    // Journeys read the made-up company, which only the signed-in profile has.
+    testIgnore: "specs/journeys/**",
     testMatch: "**/*.spec.ts",
     timeout: 60_000,
     use: {
@@ -42,6 +44,45 @@ function createDefaultConfig(environment: NodeJS.ProcessEnv): PlaywrightTestConf
       viewport: { height: 1000, width: 1440 },
     },
     workers,
+  };
+}
+
+/** Counts one person's unread notices, so nothing else may assign work or read notices beside it. */
+const UNREAD_COUNT_SPEC = "**/notification-inbox.spec.ts";
+/** Measures bytes and times, so nothing else may run beside it. */
+const BUDGET_SPEC = "**/staff-workspace-performance.spec.ts";
+
+/**
+ * `bun run test:e2e:signed-in`: every signed-in spec against a throwaway backend, in two groups that
+ * CI runs as two jobs. It never retries, because a press that works only the second time is a fault.
+ */
+function createSignedInConfig(environment: NodeJS.ProcessEnv): PlaywrightTestConfig {
+  const { projects, testIgnore, ...shared } = createDefaultConfig(environment);
+  const [chromium] = projects ?? [];
+  return {
+    ...shared,
+    fullyParallel: true,
+    projects: [
+      { ...chromium, name: "journeys", testMatch: ["**/journeys/*.spec.ts", UNREAD_COUNT_SPEC] },
+      {
+        ...chromium,
+        name: "workflows",
+        testIgnore: [
+          "**/journeys/**",
+          UNREAD_COUNT_SPEC,
+          BUDGET_SPEC,
+          // Needs no sign-in, and its pilgrimage page reads the live blog.
+          "**/public-interface-accessibility.spec.ts",
+          // No page shows the guest banner it reads any more; docs/E2E_TESTING.md has the question.
+          "**/sacred-bharat-guest-merge.spec.ts",
+        ],
+      },
+      { ...chromium, dependencies: ["workflows"], name: "budgets", testMatch: BUDGET_SPEC },
+    ],
+    retries: 0,
+    testDir: "./e2e/specs",
+    use: { ...shared.use, trace: "off", video: "off" },
+    workers: Number(environment.PLAYWRIGHT_WORKERS) || 4,
   };
 }
 
@@ -116,6 +157,8 @@ export function createPlaywrightConfig(
       return createPreviewPublicConfig(environment);
     case "public-instant":
       return createPublicInstantConfig(environment);
+    case "signed-in":
+      return createSignedInConfig(environment);
     default:
       throw new Error(`Unsupported Playwright profile: ${selectedProfile}`);
   }
@@ -125,7 +168,7 @@ function resolveProfile(value: string | undefined): PlaywrightProfile {
   if (value === undefined || value === "default") {
     return "default";
   }
-  if (value === "preview-public" || value === "public-instant") {
+  if (value === "preview-public" || value === "public-instant" || value === "signed-in") {
     return value;
   }
   throw new Error(`Unknown CITIUS_PLAYWRIGHT_PROFILE: ${value}`);

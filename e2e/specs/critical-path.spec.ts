@@ -323,6 +323,7 @@ test.describe
       const { context, page } = await openPortalAs(browser, "operations");
       const travellers = new TravellersPage(page);
       await travellers.open();
+      await travellers.search(e2eChain.travellerName);
       const row = travellers.travellerRow(e2eChain.travellerName);
       await expect(row).toBeVisible({ timeout: 15_000 });
       const openDelete = async () => {

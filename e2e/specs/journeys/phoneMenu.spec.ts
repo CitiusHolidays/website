@@ -1,7 +1,7 @@
 import { expect } from "@playwright/test";
-import { test } from "../fixtures/portalTest";
-import { E2E_ROLE_PROFILE_KEYS } from "../fixtures/staffProfiles";
-import { expectPageOpen, workspaceOf } from "../helpers/workspacePages";
+import { test } from "../../fixtures/portalTest";
+import { E2E_ROLE_PROFILE_KEYS } from "../../fixtures/staffProfiles";
+import { expectPageOpen, workspaceOf } from "../../helpers/workspacePages";
 
 for (const role of E2E_ROLE_PROFILE_KEYS) {
   test(`${role}: every phone menu button opens its page`, async ({ openAs }) => {

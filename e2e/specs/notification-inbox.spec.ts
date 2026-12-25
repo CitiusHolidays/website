@@ -1,12 +1,17 @@
 import { type Browser, expect, type Page, type TestInfo, test } from "@playwright/test";
-import { E2E_ROLE_PROFILE_KEYS } from "../fixtures/staffProfiles";
+import { test as journey } from "../fixtures/portalTest";
+import { E2E_ROLE_PROFILE_KEYS, type E2eRoleProfileKey } from "../fixtures/staffProfiles";
 import { showAreaPages } from "../helpers/areas";
 import { openPortalAs } from "../helpers/auth";
 import { uniqueE2eLabel } from "../helpers/chainState";
 import { modalCombobox, modalField, saveEntityModal } from "../helpers/modal";
 import { selectedOptionLabel, selectOptionByMatchingLabel } from "../helpers/select";
 import { E2E_SKIP_REASON, hasE2eCredentials } from "../helpers/skip";
+import { expectLoadedWithoutError, recordDrawer, workspaceMain } from "../helpers/workspacePages";
 import { QueriesPage } from "../pages/queriesPage";
+
+// In order and in one worker: the notices test reads notices, which the count before it watches.
+test.describe.configure({ mode: "default" });
 
 function inbox(page: Page) {
   return page.getByRole("region", { name: "Your notifications" });
@@ -287,3 +292,43 @@ test.describe("@workflow notification inbox and sidebar activity", () => {
     }
   });
 });
+
+/** Roles the made-up company sends notices to. The two Cement roles have no part in its one order. */
+const NOTIFIED_ROLES = E2E_ROLE_PROFILE_KEYS.filter((role) => !role.endsWith("-cement"));
+
+/** About a record this role may not open: such a notice shows no arrow, and a press marks it read. */
+const READ_ONLY_NOTICES: Partial<Record<E2eRoleProfileKey, RegExp>> = {
+  finance: /Order confirmed/,
+  sales: /Job Card opened/,
+};
+
+for (const role of NOTIFIED_ROLES) {
+  journey(`${role}: every notice opens the record it is about`, async ({ openAs }) => {
+    const page = await openAs(role);
+    await openInbox(page);
+    await inbox(page).getByRole("button", { exact: true, name: "All" }).click();
+    await openRuns(page);
+    const notices = inbox(page).locator("li button:not([aria-expanded])");
+    await expect(notices.first()).toBeVisible();
+    const count = await notices.count();
+    for (let index = 0; index < count; index += 1) {
+      const notice = notices.nth(index);
+      const text = (await notice.innerText()).replace(/\s+/g, " ");
+      await journey.step(text.slice(0, 80), async () => {
+        await notice.click();
+        if (READ_ONLY_NOTICES[role]?.test(text)) {
+          await expect(notice.getByText("Read", { exact: true })).toBeAttached();
+          return;
+        }
+        await expect(page).not.toHaveURL(/\/portal\/activity/);
+        const form = page.getByRole("dialog").filter({ visible: true });
+        const jobCard = page.getByRole("heading", { level: 1, name: /^Job Card/ });
+        await expect(recordDrawer(page).or(form).or(jobCard).first()).toBeVisible();
+        await expectLoadedWithoutError(workspaceMain(page));
+      });
+      await openInbox(page);
+      await inbox(page).getByRole("button", { exact: true, name: "All" }).click();
+      await openRuns(page);
+    }
+  });
+}

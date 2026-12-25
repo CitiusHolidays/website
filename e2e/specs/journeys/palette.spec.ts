@@ -1,8 +1,11 @@
 import { expect, type Page } from "@playwright/test";
-import { test } from "../fixtures/portalTest";
-import { expectPageOpen, recordDrawer, workspaceOf } from "../helpers/workspacePages";
+import { test } from "../../fixtures/portalTest";
+import { expectPageOpen, recordDrawer, workspaceOf } from "../../helpers/workspacePages";
 
-/** Everyone's palette is built the same way, so one role with every page and one with few. */
+/**
+ * Everyone's palette is built the same way, so one role with every page and one with few. `recents`
+ * are the kinds of recent record it offers, as each row names its own.
+ */
 const ROLES = [
   {
     create: [
@@ -14,11 +17,13 @@ const ROLES = [
       "New traveller",
       "Open Job Card",
     ],
+    recents: ["jobCards", "proposals", "queries", "tickets"],
     role: "admin",
   },
   {
-    create: ["New expense", "New leave request", "New proposal", "New ticket"],
-    role: "ticketing",
+    create: ["New expense", "New leave request", "New query"],
+    recents: ["queries"],
+    role: "sales-cement",
   },
 ] as const;
 
@@ -34,7 +39,7 @@ async function openPalette(page: Page) {
   await expect(page.getByRole("option").first()).toBeVisible();
 }
 
-for (const { create, role } of ROLES) {
+for (const { create, recents, role } of ROLES) {
   const pages = workspaceOf(role).areas.flatMap((area) => area.pages);
 
   test(`${role}: search opens every page it names`, async ({ openAs }) => {
@@ -68,14 +73,10 @@ for (const { create, role } of ROLES) {
         await expect(form).toBeHidden();
       });
     }
-    await openPalette(page);
-    await expect(commands(page, "Recent").first()).toBeVisible();
-    const recents = await commands(page, "Recent").count();
-    await page.keyboard.press("Escape");
-    for (let index = 0; index < recents; index += 1) {
-      await test.step(`recent record ${index + 1}`, async () => {
+    for (const kind of recents) {
+      await test.step(`a recent record of ${kind}`, async () => {
         await openPalette(page);
-        await commands(page, "Recent").nth(index).click();
+        await commands(page, "Recent").filter({ hasText: kind }).first().click();
         const jobCard = page
           .getByRole("heading", { level: 1, name: /^Job Card/ })
           .filter({ visible: true });

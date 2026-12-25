@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import { test } from "../fixtures/portalTest";
-import { E2E_ROLE_PROFILE_KEYS } from "../fixtures/staffProfiles";
+import { test } from "../../fixtures/portalTest";
+import { E2E_ROLE_PROFILE_KEYS } from "../../fixtures/staffProfiles";
 import {
   expectLinkOpened,
   expectRecordOpen,
@@ -11,7 +11,7 @@ import {
   type WorkspacePage,
   workspaceMain,
   workspaceOf,
-} from "../helpers/workspacePages";
+} from "../../helpers/workspacePages";
 
 const pagesOf = (role: (typeof E2E_ROLE_PROFILE_KEYS)[number]) =>
   workspaceOf(role).areas.flatMap(({ pages }) => pages);

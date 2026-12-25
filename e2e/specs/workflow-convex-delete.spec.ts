@@ -32,6 +32,7 @@ test.describe("@workflow Convex delete assertion", () => {
     await selectOptionByMatchingLabel(jobCardField, "JC-E2E-WORKFLOW-EO");
     await modalField(page, "Full Name").fill(travellerName);
     await saveEntityModal(page);
+    await travellers.search(travellerName);
     const row = travellers.travellerRow(travellerName);
     await expect(row).toBeVisible({ timeout: 15_000 });
     expect(convexTravellerExists({ fullName: travellerName })).toBe(true);

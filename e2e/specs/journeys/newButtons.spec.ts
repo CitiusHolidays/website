@@ -1,5 +1,5 @@
-import { test } from "../fixtures/portalTest";
-import { NEW_BUTTONS, openNewForm } from "../helpers/newButtons";
+import { test } from "../../fixtures/portalTest";
+import { NEW_BUTTONS, openNewForm } from "../../helpers/newButtons";
 
 /**
  * Who has each button, and that it opens for them, is in sidebar.spec.ts. This is the full load: the

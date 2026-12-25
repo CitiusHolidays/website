@@ -20,6 +20,7 @@ const CLI = {
     "sign in as every staff profile, run the Playwright specs, then stop what was started. " +
     "Needs no secret and no outside service.",
   options: [
+    { choices: ["journeys", "workflows"], name: "group", type: "string" },
     { name: "grep", type: "string" },
     { name: "workers", type: "string" },
     { name: "serve", type: "boolean" },
@@ -28,17 +29,14 @@ const CLI = {
 
 const PREFERRED_PORTS = [4310, 4311, 4300] as const;
 /**
- * Every page except those that read the live blog while they build: an outside service, and the
- * Production build check covers them.
+ * The pages behind a sign-in, and every server route. The public pages need no sign-in, some read the
+ * live blog while they build, and the Production build check covers them.
  */
 const BUILT_PAGES = [
   "app/portal/**/page.*",
   "app/api/**/route.*",
   "app/(auth)/**/page.js",
   "app/(authenticated)/**/page.js",
-  "app/(public)/page.js",
-  "app/(public)/{about,contact,policies,services}/page.js",
-  "app/(public)/sacred-bharat/**/page.js",
   "!app/**/*.test.*",
 ].join(",");
 
@@ -80,7 +78,7 @@ function backendSourceHash() {
   return hash;
 }
 
-async function prepare() {
+async function prepare(withCompany: boolean) {
   const convexSourceHash = backendSourceHash();
   prepareFolders();
   const [port, sitePort, appPort] = await freePorts(PREFERRED_PORTS);
@@ -129,15 +127,17 @@ async function prepare() {
     const seedPath = join(runFolder, "seed.json");
     writeFileSync(seedPath, JSON.stringify(seed));
     say("staff accounts seeded");
-    await fillCompany({
-      adminKey: backend.adminKey,
-      appUrl,
-      password: environment.backend.E2E_STAFF_PASSWORD,
-      siteUrl: backend.siteUrl,
-      staffIds: new Map(seed.profiles.map(({ key, staffId }) => [key, staffId])),
-      url: backend.url,
-    });
-    say("made-up company filled in");
+    if (withCompany) {
+      await fillCompany({
+        adminKey: backend.adminKey,
+        appUrl,
+        password: environment.backend.E2E_STAFF_PASSWORD,
+        siteUrl: backend.siteUrl,
+        staffIds: new Map(seed.profiles.map(({ key, staffId }) => [key, staffId])),
+        url: backend.url,
+      });
+      say("made-up company filled in");
+    }
     return seedPath;
   };
   const buildAndStart = async () => {
@@ -164,6 +164,7 @@ async function prepare() {
     appUrl,
     environment: {
       ...app,
+      CITIUS_PLAYWRIGHT_PROFILE: "signed-in",
       ...convexCli,
       E2E_SEEDED_RUN: seedPath,
       E2E_STRICT: "1",
@@ -188,13 +189,17 @@ async function main() {
     console.log(formatCliHelp(CLI));
     return 0;
   }
-  const { appUrl, environment, password } = await prepare();
+  const { group } = values;
+  // The workflow specs make their own records, and count on finding no others.
+  const { appUrl, environment, password } = await prepare(group !== "workflows");
   if (values.serve) {
     writeFileSync(join(runFolder, "password"), `${password}\n`, { mode: 0o600 });
     say(`sign in at ${appUrl}/auth/connect; the password is in ${join(runFolder, "password")}`);
     await new Promise(() => undefined);
   }
   const args = [
+    // The budgets follow the workflows, and bring them along.
+    ...(group ? ["--project", group === "workflows" ? "budgets" : String(group)] : []),
     ...(values.grep ? ["--grep", String(values.grep)] : []),
     ...(values.workers ? ["--workers", String(values.workers)] : []),
   ];

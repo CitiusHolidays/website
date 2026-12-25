@@ -146,68 +146,68 @@ export async function fillCompany(options: CompanyOptions) {
     visaRequired: true,
   });
 
-  const expense = async () => {
-    // Others need a reporting manager to submit an expense, and the seed gives them none.
-    const { id: expenseId } = await admin.mutation(api.crm.finance.createExpense, {
-      cardAmount: 1200,
-      category: "F&B",
-      expenseDate: isoDate(),
-      paidBy: "Journey Payer",
-    });
-    await admin.mutation(api.crm.finance.submitExpenseForApproval, { expenseId });
-  };
-  await Promise.all([
-    expense(),
-    operations.mutation(api.crm.ops.createHotel, {
-      city: "Baku",
-      jobCardId,
-      name: "Journey Hotel",
-    }),
-    ticketing.mutation(api.crm.ticketing.createPnr, {
-      airline: "Journey Air",
-      jobCardId,
-      pnrCode: "JRNY01",
-      route: "BOM-GYD",
-      totalSeats: 2,
-    }),
-    ticketing.mutation(api.crm.ticketing.createTicket, {
-      jobCardId,
-      paymentType: "Company Paid",
-      ticketNumber: "JOURNEY-TICKET",
-      ticketStatus: "Pending Issue",
-      travellerId,
-    }),
-    ticketing.mutation(api.crm.ticketing.saveSeatAllocation, {
-      jobCardId,
-      seatNumber: "12A",
-      status: "Held",
-    }),
-    finance.mutation(api.crm.finance.createInvoice, {
-      dueDate: isoDate(20),
-      expectedAmount: 5000,
-      invoiceNumber: "JOURNEY-INVOICE",
-      jobCardId,
-    }),
-    admin.mutation(api.crm.ops.createTourManager, { jobCardId, name: "Journey Tour Manager" }),
-    admin.mutation(api.crm.externalTourManagerProfiles.create, {
-      destinations: ["Baku"],
-      email: "journey-manager@citius-e2e.test",
-      name: "Journey External Manager",
-    }),
-    admin.mutation(api.crm.destinationGuides.saveDraft, {
-      content: { intro: "Made up for tests.", matches: ["baku"], sections: [], title: "Baku" },
-      expectedRevision: 0,
-    }),
-    sales.mutation(api.crm.staffTravel.create, {
-      destination: "Baku",
-      endDate: isoDate(3),
-      startDate: isoDate(1),
-    }),
-    sales.mutation(api.crm.leave.create, {
-      endDate: isoDate(31),
-      reason: "Journey leave",
-      startDate: isoDate(30),
-    }),
-    submitWebsiteEnquiry(options),
-  ]);
+  // One after another: each of these also updates the Job Card, and at once they would collide.
+  await operations.mutation(api.crm.ops.createHotel, {
+    city: "Baku",
+    jobCardId,
+    name: "Journey Hotel",
+  });
+  await ticketing.mutation(api.crm.ticketing.createPnr, {
+    airline: "Journey Air",
+    jobCardId,
+    pnrCode: "JRNY01",
+    route: "BOM-GYD",
+    totalSeats: 2,
+  });
+  await ticketing.mutation(api.crm.ticketing.createTicket, {
+    jobCardId,
+    paymentType: "Company Paid",
+    ticketNumber: "JOURNEY-TICKET",
+    ticketStatus: "Pending Issue",
+    travellerId,
+  });
+  await ticketing.mutation(api.crm.ticketing.saveSeatAllocation, {
+    jobCardId,
+    seatNumber: "12A",
+    status: "Held",
+  });
+  await finance.mutation(api.crm.finance.createInvoice, {
+    dueDate: isoDate(20),
+    expectedAmount: 5000,
+    invoiceNumber: "JOURNEY-INVOICE",
+    jobCardId,
+  });
+  await admin.mutation(api.crm.ops.createTourManager, {
+    jobCardId,
+    name: "Journey Tour Manager",
+  });
+
+  await admin.mutation(api.crm.externalTourManagerProfiles.create, {
+    destinations: ["Baku"],
+    email: "journey-manager@citius-e2e.test",
+    name: "Journey External Manager",
+  });
+  await admin.mutation(api.crm.destinationGuides.saveDraft, {
+    content: { intro: "Made up for tests.", matches: ["baku"], sections: [], title: "Baku" },
+    expectedRevision: 0,
+  });
+  await sales.mutation(api.crm.staffTravel.create, {
+    destination: "Baku",
+    endDate: isoDate(3),
+    startDate: isoDate(1),
+  });
+  await sales.mutation(api.crm.leave.create, {
+    endDate: isoDate(31),
+    reason: "Journey leave",
+    startDate: isoDate(30),
+  });
+  // Others need a reporting manager to submit an expense, and the seed gives them none.
+  const { id: expenseId } = await admin.mutation(api.crm.finance.createExpense, {
+    cardAmount: 1200,
+    category: "F&B",
+    expenseDate: isoDate(),
+    paidBy: "Journey Payer",
+  });
+  await admin.mutation(api.crm.finance.submitExpenseForApproval, { expenseId });
+  await submitWebsiteEnquiry(options);
 }
