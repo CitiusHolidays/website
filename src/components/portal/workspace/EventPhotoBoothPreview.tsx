@@ -47,6 +47,7 @@ function useBoothPreview(scene: BoothScene, language: BoothLanguage, onScreen: b
   const story = useRef<HTMLCanvasElement>(null);
   const loaded = useRef<{ images: Promise<PreviewImages>; key: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
+  /** The pictures a reload was asked for. An edit asks for others, and its news is over. */
   const [reloadKey, setReloadKey] = useState("");
   const [drawn, setDrawn] = useState({ imagesKey: "", key: "" });
   const [failure, setFailure] = useState({ imagesKey: "", text: "" });
@@ -54,10 +55,14 @@ function useBoothPreview(scene: BoothScene, language: BoothLanguage, onScreen: b
   const caption = scene.caption[language];
   const title = scene.title[language];
   const imagesKey = `${attempt}:${artworkUrl}`;
-  const key = JSON.stringify([imagesKey, language, title, caption]);
+  const keyFor = (images: string) => JSON.stringify([images, language, title, caption]);
+  const key = keyFor(imagesKey);
   const current = drawn.key === key;
   const isRedraw = drawn.imagesKey === imagesKey;
-  const isReload = reloadKey === imagesKey;
+  const isReload = reloadKey === key;
+  if (reloadKey && !isReload) {
+    setReloadKey("");
+  }
 
   useEffect(() => {
     if (!onScreen || current) {
@@ -105,7 +110,7 @@ function useBoothPreview(scene: BoothScene, language: BoothLanguage, onScreen: b
   const error = failure.imagesKey === imagesKey ? failure.text : "";
   const reload = () => {
     setAttempt(attempt + 1);
-    setReloadKey(`${attempt + 1}:${artworkUrl}`);
+    setReloadKey(keyFor(`${attempt + 1}:${artworkUrl}`));
   };
   return {
     error,

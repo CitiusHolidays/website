@@ -74,6 +74,13 @@ test("Every press on Reload previews shows that it reloads, and then that it did
       expect(reload()?.textContent).toBe("Reload previews");
       expect(drawings()).toBe(drawn);
     }
+
+    // The next edit is news of its own, and undoing it does not bring the old news back.
+    const edited = { ...scene, title: { ...scene.title, en: "Paris by night" } };
+    await act(async () => root.render(<EventPhotoBoothPreview scene={edited} />));
+    expect(status()).toBe("");
+    await act(async () => root.render(<EventPhotoBoothPreview scene={scene} />));
+    expect(status()).toBe("");
   } finally {
     await act(async () => root.unmount());
     container.remove();
