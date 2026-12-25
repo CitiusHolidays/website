@@ -1,6 +1,7 @@
 "use client";
 
 import { type ReactNode, Suspense, startTransition, useEffect, useState } from "react";
+import { answerMouseDown, answerPress, HOLD_EARLY_PRESSES, replayEarlyPresses } from "./earlyPress";
 
 /**
  * React's streaming script holds finished content until 300 ms after the last thing it showed, and
@@ -15,6 +16,9 @@ const SHOW_ON_ARRIVAL =
  * once. React starts streamed content no sooner than 300 ms after the page began, unless its parent
  * renders again, so this one does when the page has loaded. Doing it as soon as the document is parsed is
  * too early on a slow line: the workspace's own code is still on its way, and the shell comes back over it.
+ *
+ * The server's page shows its buttons before React answers them. A press in between is held and given
+ * again. The wrapper hears every event React answers below it, and takes no part in the layout.
  */
 export default function PortalEntry({
   children,
@@ -41,15 +45,23 @@ export default function PortalEntry({
     const timer = setTimeout(() => startTransition(() => setArrived(true)), 0);
     return () => clearTimeout(timer);
   }, [complete]);
+  useEffect(replayEarlyPresses, []);
   return (
     <>
       <script
         // biome-ignore lint/security/noDangerouslySetInnerHtml: a constant script with no input.
-        dangerouslySetInnerHTML={{ __html: SHOW_ON_ARRIVAL }}
+        dangerouslySetInnerHTML={{ __html: `${SHOW_ON_ARRIVAL};${HOLD_EARLY_PRESSES}` }}
         suppressHydrationWarning
         type={"window" in globalThis ? "text/plain" : "text/javascript"}
       />
-      <Suspense fallback={fallback}>{children}</Suspense>
+      <div
+        className="contents"
+        data-portal-entry
+        onClickCapture={answerPress}
+        onMouseDownCapture={answerMouseDown}
+      >
+        <Suspense fallback={fallback}>{children}</Suspense>
+      </div>
     </>
   );
 }
