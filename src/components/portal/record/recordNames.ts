@@ -7,6 +7,8 @@ export const RECORD_NAMES = {
   approval: { area: "Approvals", noun: "approval" },
   expense: { area: "Expenses", noun: "expense" },
   hotel: { area: "Hotels", noun: "hotel" },
+  invoice: { area: "Finance", noun: "invoice" },
+  leave: { area: "Leave", noun: "leave request" },
   passport: { area: "Passport Documents", noun: "passport" },
   pnr: { area: "PNRs", noun: "PNR" },
   proposal: { area: "Proposals", noun: "proposal" },

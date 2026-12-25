@@ -477,7 +477,7 @@ describe("Job Card creation notifications", () => {
       "Job Card opened on your query",
     ]) {
       expect(getNotificationHref({ entityId: "jobCards_2", entityType: "jobCard", title })).toBe(
-        "/portal/job-cards?open=jobCard&id=jobCards_2"
+        "/portal/job-cards/jobCards_2"
       );
     }
   });

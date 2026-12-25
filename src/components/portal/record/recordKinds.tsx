@@ -6,6 +6,10 @@ import { ExpenseRecord } from "./expense/ExpenseRecord";
 import { expenseListOrder } from "./expense/expenseRecordModel";
 import { HotelRecord } from "./hotel/HotelRecord";
 import { hotelListOrder } from "./hotel/hotelRecordModel";
+import { InvoiceRecord } from "./invoice/InvoiceRecord";
+import { invoiceListOrder } from "./invoice/invoiceRecordModel";
+import { LeaveRecord } from "./leave/LeaveRecord";
+import { leaveListOrder } from "./leave/leaveRecordModel";
 import { PassportRecord } from "./passport/PassportRecord";
 import { passportListOrder } from "./passport/passportRecordModel";
 import { PnrRecord } from "./pnr/PnrRecord";
@@ -34,6 +38,8 @@ export const RECORD_DEFINITIONS = {
   approval: { Document: ApprovalRecord, listOrder: approvalListOrder },
   expense: { Document: ExpenseRecord, listOrder: expenseListOrder },
   hotel: { Document: HotelRecord, listOrder: hotelListOrder },
+  invoice: { Document: InvoiceRecord, listOrder: invoiceListOrder },
+  leave: { Document: LeaveRecord, listOrder: leaveListOrder },
   passport: { Document: PassportRecord, listOrder: passportListOrder },
   pnr: { Document: PnrRecord, listOrder: pnrListOrder },
   proposal: { Document: ProposalRecord, listOrder: proposalListOrder },

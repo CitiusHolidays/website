@@ -9,6 +9,8 @@ import {
 } from "@/components/portal/workspace/portalWorkspaceListHelpers";
 import { StatusBadge } from "@/components/portal/workspace/portalWorkspaceListUi";
 import { formatDisplayDate } from "@/lib/formatDate";
+import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
+import { buildJobCardHref } from "@/lib/portal/dashboardLinks";
 import {
   queryJobCardHandoffLabel,
   shouldShowJobCardHandoff,
@@ -218,12 +220,13 @@ function QueryFiles({ query, workspace }: { query: QueryDetail; workspace: Recor
           onOpen={() => openQueryAttachment(file.id, workspace.getQueryAttachmentUrl, "query")}
         />
       ))}
-      {showJobCard ? <JobCardRow query={query} /> : null}
+      {showJobCard ? <JobCardRow linked={workspace.has(P.VIEW_JOB_CARDS)} query={query} /> : null}
     </RecordRows>
   );
 }
 
-function JobCardRow({ query }: { query: QueryDetail }) {
+/** `linked`: this person may open Job Cards. */
+function JobCardRow({ linked, query }: { linked: boolean; query: QueryDetail }) {
   const label = queryJobCardHandoffLabel({
     jobCardCode: query.jobCardCode,
     salesStatus: query.salesStatus,
@@ -231,10 +234,10 @@ function JobCardRow({ query }: { query: QueryDetail }) {
   });
   return (
     <li>
-      {query.jobCardId ? (
+      {query.jobCardId && linked ? (
         <Link
           className="portal-record-row font-medium text-citius-blue"
-          href={`/portal/job-cards?open=jobCard&id=${query.jobCardId}`}
+          href={buildJobCardHref(query.jobCardId)}
           prefetch={false}
         >
           <span className="min-w-0 truncate">{label}</span>

@@ -37,6 +37,7 @@ export const invoiceOutputValidator = v.object({
 });
 export const invoiceListResultValidator = v.array(invoiceOutputValidator);
 export const invoiceListPageResultValidator = paginationResultValidator(invoiceOutputValidator);
+export const invoiceListRowResultValidator = v.union(invoiceOutputValidator, v.null());
 export const invoiceIdResultValidator = v.object({ id: v.id("invoices") });
 
 const expenseProofValidator = v.union(

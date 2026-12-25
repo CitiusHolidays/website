@@ -8,7 +8,7 @@ import {
   matchesExpenseApprovalRequest,
   matchesManagerApprovedSnapshot,
 } from "./expensePolicy";
-import { presentApprovalExpense } from "./expenseReads";
+import { presentApprovalExpense, presentExpenseListRow } from "./expenseReads";
 import { assertMayDecideExpense } from "./expenseScope";
 import { scheduleCrmMetricSync, scheduleFinanceMetricSync } from "./financeMetricSync";
 import {
@@ -17,6 +17,7 @@ import {
   type PortalAccess,
   publishWorkflowNotification,
   requireAnyPermission,
+  requireStaff,
 } from "./lib";
 import {
   applyCrmCursorFilters,
@@ -162,6 +163,22 @@ export const getListRow = query({
     return approval ? await publicApproval(ctx, access, approval) : null;
   },
   returns: approvalListRowResultValidator,
+});
+
+/**
+ * The expense a decided request was for, by the same rule as the Expenses page. The person who asked
+ * hears of the decision with the request's id, and most of them may not open Approvals.
+ */
+export const getExpenseIdForApproval = query({
+  args: { approvalId: v.string() },
+  handler: async (ctx, args) => {
+    const access = await requireStaff(ctx, PERMISSIONS.VIEW_EXPENSES);
+    const approvalId = ctx.db.normalizeId("approvalRequests", args.approvalId);
+    const approval = approvalId ? await ctx.db.get("approvalRequests", approvalId) : null;
+    const expense = approval ? await getApprovalExpense(ctx, approval) : null;
+    return expense && (await presentExpenseListRow(ctx, access, expense)) ? expense._id : null;
+  },
+  returns: v.union(v.null(), v.id("expenseEntries")),
 });
 
 export const decide = mutation({

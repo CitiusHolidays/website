@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "b
 import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { getPermissionsForRoles } from "@/lib/portal/permissions";
 import { createPortalSearchInput } from "@/lib/portal/searchInput";
 
 const pushed = [];
@@ -105,10 +106,13 @@ function notification(id, overrides = {}) {
   };
 }
 
+const noHref = () => null;
+
 function activityProps(overrides = {}) {
   const reads = [];
   return {
     props: {
+      access: { allowed: true, permissions: getPermissionsForRoles(["Sales"]), roles: ["Sales"] },
       deleteItem: () => undefined,
       markNotificationRead: (args) => {
         reads.push(args);
@@ -395,6 +399,7 @@ describe("Runs of the same notice", () => {
     const mounted = await render(
       <NotificationInbox
         compact
+        hrefOf={noHref}
         items={[same("n-1", 1), same("n-2", 2)]}
         onActivate={() => undefined}
       />
@@ -617,10 +622,12 @@ describe("Notification inbox states", () => {
   test("the inbox keeps loading distinct from an empty result", async () => {
     const { NotificationInbox } = await import("@/components/portal/NotificationInbox");
     const noop = () => undefined;
-    const mounted = await render(<NotificationInbox items={[]} loading onActivate={noop} />);
+    const mounted = await render(
+      <NotificationInbox hrefOf={noHref} items={[]} loading onActivate={noop} />
+    );
     expect(mounted.container.querySelector('[role="status"]')).not.toBeNull();
     expect(mounted.container.textContent).not.toContain("No notifications yet");
-    await mounted.rerender(<NotificationInbox items={[]} onActivate={noop} />);
+    await mounted.rerender(<NotificationInbox hrefOf={noHref} items={[]} onActivate={noop} />);
     expect(mounted.container.querySelector('[role="status"]')).toBeNull();
     expect(mounted.container.textContent).toContain("No notifications yet");
     await mounted.unmount();
@@ -631,6 +638,7 @@ describe("Notification inbox states", () => {
     const activations = [];
     const mounted = await render(
       <NotificationInbox
+        hrefOf={noHref}
         items={[{ id: "read-1", readAt: "2026-10-20T08:00:00Z", title: "Existing read update" }]}
         onActivate={(item) => activations.push(item.id)}
       />
@@ -656,7 +664,7 @@ describe("Notification inbox states", () => {
       notification("last-year", { createdAt: new Date(2025, 11, 30, 8, 0).toISOString() }),
     ];
     const mounted = await render(
-      <NotificationInbox items={items} now={NOW} onActivate={() => undefined} />
+      <NotificationInbox hrefOf={noHref} items={items} now={NOW} onActivate={() => undefined} />
     );
     const headings = [...mounted.container.querySelectorAll("h3")].map((h) => h.textContent);
     expect(headings).toEqual(["Today", "Yesterday", "Mon 2 Nov", "Tue 30 Dec 2025"]);
@@ -673,11 +681,35 @@ describe("Notification inbox states", () => {
     await mounted.unmount();
   });
 
+  test("only a notice with a page for this person shows the arrow and goes somewhere", async () => {
+    const { ActivityView } = await import("./ActivityView");
+    const { props, reads } = activityProps({
+      notifications: [
+        notification("n-1"),
+        // Sales may not open Finance or Job Cards, and an unknown kind has no page at all.
+        notification("n-2", { entityType: "invoice", title: "Invoice has overdue balance" }),
+        notification("n-3", { entityType: "jobCard", title: "Job Card opened" }),
+        notification("n-4", { entityType: "madeUp" }),
+      ],
+    });
+    const mounted = await render(<ActivityView {...props} />);
+    const buttons = updateButtons(mounted.container);
+    expect(buttons.map((button) => button.querySelectorAll("svg").length)).toEqual([1, 0, 0, 0]);
+    await buttons.reduce(
+      (before, button) => before.then(() => act(async () => button.click())),
+      Promise.resolve()
+    );
+    expect(reads).toHaveLength(4);
+    expect(pushed).toEqual(["/portal/queries?open=query&id=query-n-1"]);
+    await mounted.unmount();
+  });
+
   test("the bell's inbox never offers older history", async () => {
     const { NotificationInbox } = await import("@/components/portal/NotificationInbox");
     const mounted = await render(
       <NotificationInbox
         compact
+        hrefOf={noHref}
         items={[notification("n-1", { readAt: hoursAgo(1) })]}
         onActivate={() => undefined}
       />

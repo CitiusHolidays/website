@@ -3,8 +3,11 @@
 import { FileText, Paperclip } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { usePortalServerAccess } from "@/components/portal/PortalAccessContext";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import { Button } from "@/components/ui/application-button";
+import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
+import { buildJobCardHref } from "@/lib/portal/dashboardLinks";
 import { queryJobCardHandoffLabel } from "@/lib/portal/jobCardHandoffPresentation";
 import { timeInStage } from "@/lib/portal/queryListPresentation";
 import type { PortalQueryListRow, QueriesViewProps } from "../portalViewTypes";
@@ -40,18 +43,16 @@ export function StageCell({ row, today }: { row: PortalQueryListRow; today: stri
   );
 }
 
+/** The Job Card by its number: a link for those who may open Job Cards. */
 export function JobCardCell({ row }: { row: PortalQueryListRow }) {
+  const mayOpen = usePortalServerAccess()?.permissions?.includes(P.VIEW_JOB_CARDS);
   const label = queryJobCardHandoffLabel({
     jobCardCode: row.jobCardCode,
     salesStatus: row.salesStatus,
     ticketingScope: row.ticketingScope,
   });
-  return row.jobCardId ? (
-    <Link
-      className={CELL_LINK}
-      href={`/portal/job-cards?open=jobCard&id=${row.jobCardId}`}
-      prefetch={false}
-    >
+  return row.jobCardId && mayOpen ? (
+    <Link className={CELL_LINK} href={buildJobCardHref(row.jobCardId)} prefetch={false}>
       <span className="truncate">{label}</span>
     </Link>
   ) : (

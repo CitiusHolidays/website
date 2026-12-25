@@ -68,6 +68,28 @@ const PREVIEWS = {
       ? { code: row.name, reserved: both(has(P.MANAGE_OPERATIONS)), title: row.name }
       : undefined;
   },
+  invoice: (id, { has, invoices }) => {
+    const row = listedRow(invoices, id);
+    return row
+      ? {
+          code: row.invoiceNumber,
+          hasState: true,
+          reserved: both(has(P.MANAGE_FINANCE)),
+          title: row.invoiceNumber,
+        }
+      : undefined;
+  },
+  leave: (id, { has, leaves }) => {
+    const row = listedRow(leaves, id);
+    return row
+      ? {
+          code: row.staffName,
+          hasState: true,
+          reserved: both(has(P.MANAGE_LEAVE) || Boolean(row.canReject)),
+          title: row.staffName,
+        }
+      : undefined;
+  },
   passport: travellerPreview((row, { access, has }) =>
     both(row.hasPassportScan ? canViewPassportScansInWorkspace(access) : has(P.MANAGE_VISA))
   ),

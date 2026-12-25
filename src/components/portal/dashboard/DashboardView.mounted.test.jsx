@@ -385,6 +385,9 @@ describe("Staff home order and reads", () => {
     ]);
     expect(opened()).toEqual(["getHomeDecisions", "getHomeOverdue", "getHomeTrend"]);
     expect(container.textContent).toContain("INR 2,50,000");
+    expect(
+      container.querySelector('a[href="/portal/finance?open=invoice&id=invoice-1"]')?.textContent
+    ).toBe("Suvarna Cement");
   });
 
   test("Ticketing counts every kind of ticket work once", async () => {
@@ -952,6 +955,9 @@ describe("Decisions on the spot", () => {
     answerWith({ ...FULL, getHomeLeave: homeLeave([leave]) });
     const row = rowOf(await mountHome("HR"), "Asha Nair");
     expect(seen(row)).toContain("20 – 25 Feb 2024 · 6 days");
+    expect(row.querySelector("a").getAttribute("href")).toBe(
+      `/portal/employees-on-leave?open=leave&id=${LEAVE.id}`
+    );
     expect(row.querySelector('[title="20/02/2024 – 25/02/2024"]')).not.toBeNull();
     expect(
       [...row.querySelectorAll("button")].map((button) => button.getAttribute("aria-label"))

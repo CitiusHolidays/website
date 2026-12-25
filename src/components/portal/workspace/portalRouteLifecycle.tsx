@@ -271,13 +271,14 @@ function selectPortalRouteContent(
   workspace: PortalWorkspaceImplementationState
 ): ReactNode {
   const { component } = getPortalRouteDefinition(view);
+  const access = workspace.access ?? NO_ACCESS;
   const queryHistoryScope = queryHistoryScopeForView(view, workspace.listFilters);
   const listedHistoryScope = queryHistoryScopeForView(view, workspace.rowsRequest.listFilters);
   switch (component) {
     case "AccountsJobCardView":
       return (
         <AccountsJobCardView
-          access={workspace.access ?? NO_ACCESS}
+          access={access}
           creators={workspace.accountsJobCardCreators}
           filtersActive={workspace.filtersActive}
           jobCards={workspace.filteredJobCards}
@@ -290,6 +291,7 @@ function selectPortalRouteContent(
     case "ActivityView":
       return (
         <ActivityView
+          access={access}
           activityLog={activityLogControls(workspace)}
           deleteItem={workspace.deleteItem}
           emailDeliverySummaries={workspace.emailDeliverySummaries}
@@ -317,7 +319,7 @@ function selectPortalRouteContent(
     case "ContractingView":
       return (
         <ContractingView
-          access={workspace.access ?? NO_ACCESS}
+          access={access}
           canAssign={canHeadAssignQueryTeams(workspace.access ?? {})}
           deleteItem={workspace.deleteItem}
           filtersActive={workspace.filtersActive}
@@ -337,7 +339,7 @@ function selectPortalRouteContent(
     case "DashboardView":
       return (
         <DashboardView
-          access={workspace.access ?? NO_ACCESS}
+          access={access}
           dateRange={{ from: workspace.dateRange.from ?? null, to: workspace.dateRange.to ?? null }}
           decideApproval={workspace.decideApproval}
           decideLeave={workspace.decideLeave}
@@ -352,7 +354,7 @@ function selectPortalRouteContent(
     case "LeaveView":
       return (
         <LeaveView
-          access={workspace.access ?? NO_ACCESS}
+          access={access}
           decideLeave={workspace.decideLeave}
           deleteItem={workspace.deleteItem}
           filtersActive={workspace.filtersActive}
@@ -473,7 +475,7 @@ function selectPortalRouteContent(
     case "JobCardsView":
       return (
         <JobCardsView
-          access={workspace.access ?? NO_ACCESS}
+          access={access}
           deleteItem={workspace.deleteItem}
           filtersActive={workspace.filtersActive}
           jobCardDeletionOperations={workspace.jobCardDeletionOperations}
@@ -530,7 +532,7 @@ function selectPortalRouteContent(
     case "QueriesView":
       return (
         <QueriesView
-          access={workspace.access ?? NO_ACCESS}
+          access={access}
           calendar={workspace.queryCalendar}
           createdRange={workspace.dateRange}
           deleteItem={workspace.deleteItem}
@@ -566,7 +568,7 @@ function selectPortalRouteContent(
     case "SettingsView":
       return (
         <SettingsView
-          access={workspace.access ?? NO_ACCESS}
+          access={access}
           deleteItem={workspace.deleteItem}
           dropdowns={workspace.dropdowns || {}}
           openModal={workspace.openModal}

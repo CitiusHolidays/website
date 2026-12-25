@@ -136,7 +136,7 @@ describe("BuildUrgentActions", () => {
       expect.objectContaining({
         entityId: "invoice_1",
         entityType: "invoice",
-        href: "/portal/finance",
+        href: "/portal/finance?open=invoice&id=invoice_1",
         id: "invoice_1",
         type: "finance",
       }),

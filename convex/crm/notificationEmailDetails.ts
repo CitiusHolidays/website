@@ -5,8 +5,9 @@ import { formatMoney } from "../lib/money";
 import type { RuntimeValue } from "../lib/runtimeValues";
 import { isRuntimeNumber } from "../lib/runtimeValues";
 import { getApprovalExpense } from "./expensePolicy";
-import { normalizeEmail } from "./lib/staffAccess";
+import { normalizeEmail, portalAccessForStaff } from "./lib/staffAccess";
 import { notificationRecipientCanAccess } from "./notificationEmailAudience";
+import { getNotificationHref, recordHrefFor } from "./notificationPaths";
 import { linkedQueriesForProposal } from "./proposalRelations";
 
 interface DetailRow {
@@ -612,6 +613,25 @@ const notificationDetailLoaders = new Map<string, NotificationDetailLoader>([
   ["hotel", hotelDetails],
   ["tourManager", tourManagerDetails],
 ]);
+
+/** Where the button of one email leads: the record, or Notifications for a reader without its page. */
+export const getNotificationEmailHref = internalQuery({
+  args: { jobId: v.id("notificationEmailOutbox") },
+  handler: async (ctx, args) => {
+    const job = await ctx.db.get("notificationEmailOutbox", args.jobId);
+    if (!job) {
+      throw new ConvexError("NOTIFICATION_EMAIL_RECIPIENT_ACCESS_CHANGED");
+    }
+    const staff = job.recipientStaffId
+      ? await ctx.db.get("staffUsers", job.recipientStaffId)
+      : null;
+    // A shared mailbox has no pages of its own, so it gets the address of the record.
+    return staff
+      ? (recordHrefFor(job, portalAccessForStaff(staff)) ?? "/portal/activity")
+      : getNotificationHref(job);
+  },
+  returns: v.string(),
+});
 
 export const getNotificationEmailDetails = internalQuery({
   args: {

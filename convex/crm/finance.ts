@@ -34,10 +34,11 @@ import {
   financePnlPageResultValidator,
   invoiceIdResultValidator,
   invoiceListPageResultValidator,
+  invoiceListRowResultValidator,
 } from "./financeTicketingReturnContracts";
 import { expenseCurrencyValidator, expenseDecisionValidator } from "./financeValidators";
 import { handleCreateInvoice, handleRemoveInvoice, handleUpdateInvoice } from "./invoiceCommands";
-import { handleListInvoices } from "./invoiceReads";
+import { handleGetInvoiceListRow, handleListInvoices } from "./invoiceReads";
 import { PERMISSIONS, portalDateRangeValidator, requireStaff } from "./lib";
 import { seenArgs } from "./seenValues";
 
@@ -54,6 +55,12 @@ export const listInvoices = query({
   },
   handler: handleListInvoices,
   returns: invoiceListPageResultValidator,
+});
+
+export const getInvoiceListRow = query({
+  args: { invoiceId: v.string() },
+  handler: handleGetInvoiceListRow,
+  returns: invoiceListRowResultValidator,
 });
 
 export const createInvoice = mutation({

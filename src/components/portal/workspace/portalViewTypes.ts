@@ -1,3 +1,4 @@
+import type { PageAccess } from "@convex/crm/notificationPaths";
 import type { CurrencyAmount } from "@convex/lib/money";
 import type { Key } from "react";
 import type { PortalWorkspaceImplementationState } from "@/components/portal/usePortalWorkspaceState";
@@ -924,6 +925,7 @@ export interface ActivityLogControls {
 }
 
 export interface ActivityViewProps {
+  access: PageAccess;
   activityLog?: ActivityLogControls;
   deleteItem: PortalDeleteHandler;
   emailDeliverySummaries?: {

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { buildUrgentActionHref } from "@/lib/portal/dashboardLinks";
-import { getNotificationHref } from "@/lib/portal/notificationPaths";
+import { recordHrefFor } from "@/lib/portal/notificationPaths";
 import { HomeQueueList, HomeQueueRow } from "./HomeQueue";
 import { HomeEmptyLine, HomeSection } from "./HomeSection";
 import { formatCount, formatTotal, HOME_ROWS, plural, waitingText } from "./homeFormat";
@@ -73,8 +73,24 @@ export function HomeQueues({ note, rows }) {
   );
 }
 
+const CHANGE_LINE = "grid gap-x-4 gap-y-0.5 py-2.5 text-sm sm:grid-cols-[8rem_minmax(0,1fr)_auto]";
+
+/** A link to the record that changed, or plain text when it is gone or has no page for this person. */
+function ChangeLine({ children, href }) {
+  return href ? (
+    <Link className={`group ${CHANGE_LINE}`} href={href} prefetch={false}>
+      {children}
+    </Link>
+  ) : (
+    <div className={CHANGE_LINE}>{children}</div>
+  );
+}
+
+const changeHref = (row, access) =>
+  row.action === "deleted" ? null : recordHrefFor({ ...row, title: "" }, access);
+
 /** What other people changed, as plain sentences under the name of who did it. */
-export function HomeChanges({ rows }) {
+export function HomeChanges({ access, rows }) {
   if (!rows.length) {
     return <HomeEmptyLine>Nothing has changed in this period.</HomeEmptyLine>;
   }
@@ -83,19 +99,7 @@ export function HomeChanges({ rows }) {
       <ul className="mt-2 divide-y divide-brand-border">
         {rows.slice(0, 5).map((row) => (
           <li key={row.id}>
-            <Link
-              className="group grid gap-x-4 gap-y-0.5 py-2.5 text-sm sm:grid-cols-[8rem_minmax(0,1fr)_auto]"
-              href={
-                row.entityType && row.entityId
-                  ? getNotificationHref({
-                      entityId: row.entityId,
-                      entityType: row.entityType,
-                      title: row.action || "",
-                    })
-                  : "/portal/activity"
-              }
-              prefetch={false}
-            >
+            <ChangeLine href={changeHref(row, access)}>
               <span className="font-medium text-brand-dark">{row.actorName || "Citius"}</span>
               <span className="text-brand-dark group-hover:text-citius-blue group-hover:underline">
                 {row.message}
@@ -103,7 +107,7 @@ export function HomeChanges({ rows }) {
               <span className="text-[length:var(--portal-meta-size)] text-brand-muted tabular-nums">
                 {formatRelativeTime(row.createdAt)}
               </span>
-            </Link>
+            </ChangeLine>
           </li>
         ))}
       </ul>

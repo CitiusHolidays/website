@@ -79,6 +79,7 @@ function ActivityHarness({ deleteCalls, readCalls }) {
   };
   return (
     <ActivityView
+      access={{ allowed: true, permissions: [P.VIEW_PROPOSALS] }}
       deleteItem={deleteItem}
       markNotificationRead={markNotificationRead}
       notifications={[

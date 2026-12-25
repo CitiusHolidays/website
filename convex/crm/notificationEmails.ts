@@ -28,7 +28,6 @@ import {
   notificationEmailEnvelopeFields,
 } from "./notificationEmailOutbox";
 import { sendNotificationEmailWithResend } from "./notificationEmailProvider";
-import { getNotificationHref } from "./notificationPaths";
 
 const TRAILING_SLASH = /\/$/;
 
@@ -76,10 +75,13 @@ async function prepareStaffMessage(
           jobId,
         })
       : null;
+  const href = await ctx.runQuery(internal.crm.notificationEmailDetails.getNotificationEmailHref, {
+    jobId,
+  });
   const content = {
     body: job.body,
     details: notificationEmailSummaryDetails(details, job.entityType),
-    href: `${siteOrigin()}${getNotificationHref(job)}`,
+    href: `${siteOrigin()}${href}`,
     title: job.title,
   };
   const rendered = await renderNotificationEmail(content);

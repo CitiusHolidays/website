@@ -416,7 +416,7 @@ function addOverdueInvoiceActions(
       createdAt: invoice.updatedAt ? new Date(invoice.updatedAt).toISOString() : undefined,
       entityId: invoice._id,
       entityType: "invoice",
-      href: "/portal/finance",
+      href: getNotificationHref({ entityId: invoice._id, entityType: "invoice", title: "" }),
       id: invoice._id,
       label: `${invoice.invoiceNumber} has overdue balance`,
       type: "finance",

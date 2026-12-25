@@ -60,6 +60,7 @@ const PLACEMENT = {
 } as const;
 
 export function PortalNotificationsMenu({
+  hrefOf,
   loading,
   onActivate,
   onOpenChange,
@@ -68,6 +69,7 @@ export function PortalNotificationsMenu({
   shouldReduceMotion,
   summary,
 }: {
+  hrefOf: (item: NotificationItem) => string | null;
   loading: boolean;
   onActivate: (item: NotificationItem) => void;
   onOpenChange: (open: boolean) => void;
@@ -131,6 +133,7 @@ export function PortalNotificationsMenu({
       {NotificationInbox ? (
         <NotificationInbox
           compact
+          hrefOf={hrefOf}
           items={notificationRows}
           loading={loading}
           onActivate={onActivate}

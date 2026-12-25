@@ -57,6 +57,7 @@ import {
   leaveBalanceListResultValidator,
   leaveIdResultValidator,
   leaveListPageResultValidator,
+  leaveListRowResultValidator,
 } from "./peopleWorkflowReturnContracts";
 import { assertReferenceDate } from "./referenceTimePolicy";
 import { assertStillAsSeen, seenArgs, seenDate, seenText } from "./seenValues";
@@ -401,6 +402,21 @@ export const list = query({
     return { ...page, page: compactPageItems(result.filter(isDefined)) };
   },
   returns: leaveListPageResultValidator,
+});
+
+export const getListRow = query({
+  args: { leaveId: v.string() },
+  handler: async (ctx, args) => {
+    const access = await requireStaff(ctx, PERMISSIONS.VIEW_LEAVE);
+    const leaveId = ctx.db.normalizeId("staffLeaveRecords", args.leaveId);
+    const leave = leaveId ? await ctx.db.get("staffLeaveRecords", leaveId) : null;
+    if (!leave) {
+      return null;
+    }
+    const staffRows = await ctx.db.query("staffUsers").withIndex("by_name").take(500);
+    return await loadVisibleLeaveListRow(ctx, access, leave, staffRows, new Map());
+  },
+  returns: leaveListRowResultValidator,
 });
 
 interface CreateLeaveArgs {

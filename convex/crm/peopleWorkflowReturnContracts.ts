@@ -77,6 +77,7 @@ export const leaveOutputValidator = v.object({
 });
 export const leaveListResultValidator = v.array(leaveOutputValidator);
 export const leaveListPageResultValidator = paginationResultValidator(leaveOutputValidator);
+export const leaveListRowResultValidator = v.union(leaveOutputValidator, v.null());
 export const leaveIdResultValidator = v.object({ id: v.id("staffLeaveRecords") });
 export const leaveBalanceListResultValidator = v.array(
   v.object({

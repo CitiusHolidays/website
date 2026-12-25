@@ -162,7 +162,11 @@ function proposalHref(id: string) {
 }
 
 function jobCardHref(id: string) {
-  return `/portal/job-cards?open=jobCard&id=${encodeURIComponent(id)}`;
+  return `/portal/job-cards/${encodeURIComponent(id)}`;
+}
+
+function invoiceHref(id: string) {
+  return `/portal/finance?open=invoice&id=${encodeURIComponent(id)}`;
 }
 
 function ticketHref(id: string) {
@@ -526,8 +530,7 @@ function walkUnpaidInvoices(
         clientName: job.clientName,
         code: invoice.invoiceNumber,
         date,
-        // Finance has no link that opens one invoice.
-        href: "/portal/finance",
+        href: invoiceHref(invoice._id),
         id: invoice._id,
         jobCode: job.jobCode,
         kind: "invoice",

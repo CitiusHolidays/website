@@ -12,6 +12,8 @@ export const RECORD_KINDS = [
   "externalTourManager",
   "hotel",
   "inboundIntent",
+  "invoice",
+  "leave",
   "passport",
   "pnr",
   "proposal",
