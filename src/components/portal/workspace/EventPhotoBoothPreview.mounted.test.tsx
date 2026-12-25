@@ -41,7 +41,9 @@ test("Every press on Reload previews shows that it reloads, and then that it did
   const image = dom.window.document.createElement("img");
   const artwork = spyOn(engine, "loadBoothArtwork").mockResolvedValue(image);
   const logo = spyOn(engine, "loadBoothLogo").mockResolvedValue(image);
-  const render = spyOn(engine, "renderBoothPhoto").mockImplementation(({ canvas }) => canvas);
+  const render = spyOn(engine, "renderBoothPhoto").mockImplementation(
+    ({ canvas }) => canvas ?? document.createElement("canvas")
+  );
   const [first] = DEFAULT_BOOTH_SCENES;
   const container = document.createElement("div");
   document.body.append(container);
