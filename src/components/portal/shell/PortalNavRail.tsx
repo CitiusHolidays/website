@@ -92,7 +92,8 @@ function AreaLink({ area, onOpen, pathname, ref, shown }: AreaLinkProps) {
 /**
  * With the page list hidden, a click on an area also shows its pages in a flyout, which leaves focus
  * to the new page. A keyboard gets a button after the link instead, seen only while it has focus: it
- * opens the same flyout, moves into it and opens no page.
+ * opens the same flyout, moves into it and opens no page. It stands in the corner above the name and
+ * beside the icon, so both stay readable.
  */
 function AreaWithFlyout({
   area,
@@ -113,7 +114,7 @@ function AreaWithFlyout({
     <Button
       {...props}
       aria-label={`Show ${area.label} pages`}
-      className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:end-0 focus-visible:bottom-5 focus-visible:grid focus-visible:size-6 focus-visible:place-items-center focus-visible:rounded-md focus-visible:bg-portal-panel focus-visible:text-brand-dark"
+      className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:end-0 focus-visible:bottom-8 focus-visible:grid focus-visible:size-5 focus-visible:place-items-center focus-visible:rounded-md focus-visible:bg-portal-panel focus-visible:text-brand-dark"
       type="button"
     >
       <ChevronRight aria-hidden="true" size={16} />
