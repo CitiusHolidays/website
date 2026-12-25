@@ -61,7 +61,7 @@ export function MoreRows({
   const action = isLoading ? "Loading more…" : label;
   const amount = `${loaded} ${loaded === 1 ? one : many} loaded`;
   return (
-    <div className="mt-1 flex flex-wrap items-center gap-x-3">
+    <div className="mt-1 flex flex-wrap items-center gap-x-4">
       {hasMore ? (
         <Button
           className="portal-quiet-btn -ml-[0.6rem]"

@@ -152,7 +152,7 @@ export function EventPhotoBoothPreview({ scene }: { scene: BoothScene }) {
       </div>
       <p
         aria-live="polite"
-        className="mt-2 text-right text-[length:var(--portal-meta-size)] text-brand-muted empty:hidden"
+        className="mt-2 min-h-5 text-right text-[length:var(--portal-meta-size)] text-brand-muted"
         role="status"
       >
         {reloaded ? "Previews reloaded." : ""}
