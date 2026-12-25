@@ -12,6 +12,7 @@ import { roomTypeValidator } from "../lib/roomTypeValidators";
 import type { RuntimeObject } from "../lib/runtimeValues";
 import { isRuntimeString, propertiesWhen } from "../lib/runtimeValues";
 import { appSurfaceValidator, requireConnectTrip } from "./appPilot";
+import { listSet } from "./figureLists";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import { completeJobCardDeletionWorker, failJobCardDeletionOperation } from "./jobCardDeletion";
 import {
@@ -52,9 +53,9 @@ import {
 import {
   applyCrmCreatedAtIndexRange,
   applyCrmCursorFilters,
-  boundedPaginationOptions,
   loadRowsByIdInBatches,
   mapInBoundedBatches,
+  paginateRanges,
 } from "./paginationPolicy";
 import { classifyPassportExpiryUrgency, normalizePassportExpiryDate } from "./passportExpiry";
 import {
@@ -644,6 +645,7 @@ export const listPage = query({
     passportStatus: v.optional(v.string()),
     roomType: v.optional(roomTypeValidator),
     search: v.optional(v.string()),
+    show: v.optional(v.literal("withoutHotel")),
     surface: appSurfaceValidator,
     ticketStatus: v.optional(v.string()),
     visaStatus: v.optional(v.string()),
@@ -664,22 +666,38 @@ export const listPage = query({
     }
     const search = args.search?.trim();
     await assertListSearchReady(ctx, "travellers", search);
-    const sourceQuery = buildTravellerListSource(ctx, args, search, normalizedJobCardId);
-    const filteredSource = applyCrmCursorFilters(sourceQuery, {
-      createdAtFrom: search ? args.createdAtFrom : undefined,
-      createdAtTo: search ? args.createdAtTo : undefined,
-      equals: {
-        callingStatus: args.callingStatus,
-        ...propertiesWhen(search && normalizedJobCardId, () => ({
-          jobCardId: String(normalizedJobCardId),
-        })),
-        passportStatus: args.passportStatus,
-        roomType: args.roomType,
-        ticketStatus: args.ticketStatus,
-        visaStatus: args.visaStatus,
-      },
-    });
-    const sourcePage = await filteredSource.paginate(boundedPaginationOptions(args.paginationOpts));
+    const narrow = (source: ReturnType<typeof buildTravellerListSource>) =>
+      applyCrmCursorFilters(source, {
+        createdAtFrom: search ? args.createdAtFrom : undefined,
+        createdAtTo: search ? args.createdAtTo : undefined,
+        equals: {
+          callingStatus: args.callingStatus,
+          ...propertiesWhen(search && normalizedJobCardId, () => ({
+            jobCardId: String(normalizedJobCardId),
+          })),
+          passportStatus: args.passportStatus,
+          roomType: args.roomType,
+          ticketStatus: args.ticketStatus,
+          visaStatus: args.visaStatus,
+        },
+      });
+    const sourcePage = await paginateRanges(
+      args.show && !(search || normalizedJobCardId)
+        ? // No hotel is stored as an empty one, or not at all.
+          [undefined, ""].map((hotelAllocation) =>
+            narrow(
+              ctx.db
+                .query("travellers")
+                .withIndex("by_hotelAllocation_and_createdAt", (q) =>
+                  applyCrmCreatedAtIndexRange(q.eq("hotelAllocation", hotelAllocation), args)
+                )
+                .order("desc")
+            )
+          )
+        : [narrow(buildTravellerListSource(ctx, args, search, normalizedJobCardId))],
+      args.paginationOpts
+    );
+    const set = listSet("travellers", args.show);
     const jobs = await loadRowsByIdInBatches(
       ctx,
       "jobCards",
@@ -713,6 +731,9 @@ export const listPage = query({
     const visibleRows = sourcePage.page.flatMap((traveller) => {
       const job = jobById.get(String(traveller.jobCardId));
       const jobAccess = accessByJobId.get(String(traveller.jobCardId));
+      if (set && !set.holds(traveller, "")) {
+        return [];
+      }
       if (!(job && jobAccess && travellerInGroupScope(jobAccess.scope, traveller))) {
         return [];
       }

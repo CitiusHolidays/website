@@ -79,12 +79,18 @@ interface UsePortalWorkspaceDataInput {
   jobCardFilter: string;
   listFilters: ListFiltersState;
   modal: null | string;
+  /** Flights shows its PNRs instead of its schedule, which needs the PNRs of every date. */
+  pnrListOpen?: boolean;
   search: string;
   view: string;
 }
 
 const PAGE_SIZE = 50;
 const MAX_AUTOMATIC_CURSOR_LOADS = 2;
+/** A set of several statuses is read one status after the other, so its first rows take more pages. */
+const MAX_AUTOMATIC_SET_LOADS = 8;
+/** While nothing has been found the pages are as long as the server allows, so the end comes sooner. */
+const SEARCHING_PAGE_SIZE = 100;
 const PASSENGER_IMPORT_MODALS = [
   "passengerImport",
   "passportImport",
@@ -109,7 +115,8 @@ function usePaginationControl(
     results: readonly unknown[];
     status: CursorPaginationStatus;
   },
-  signature: string
+  signature: string,
+  maxAutomaticLoads = MAX_AUTOMATIC_CURSOR_LOADS
 ) {
   const [cursorTarget, setCursorTarget] = useState({ signature, targetCount: PAGE_SIZE });
   const automaticLoadsRef = useRef({ count: 0, signature });
@@ -124,15 +131,15 @@ function usePaginationControl(
       shouldContinueCursorPage({
         automaticLoads,
         loadedCount: results.length,
-        maxAutomaticLoads: MAX_AUTOMATIC_CURSOR_LOADS,
+        maxAutomaticLoads,
         status,
         targetCount,
       })
     ) {
       automaticLoadsRef.current = { count: automaticLoads + 1, signature };
-      loadMorePage(PAGE_SIZE);
+      loadMorePage(results.length === 0 ? SEARCHING_PAGE_SIZE : PAGE_SIZE);
     }
-  }, [loadMorePage, results.length, signature, status, targetCount]);
+  }, [loadMorePage, maxAutomaticLoads, results.length, signature, status, targetCount]);
 
   const loadMore = () => {
     automaticLoadsRef.current = { count: 0, signature };
@@ -146,8 +153,8 @@ function usePaginationControl(
   };
 
   return {
-    awaitingRows:
-      status === "LoadingFirstPage" || (status === "LoadingMore" && results.length === 0),
+    // With no row yet, a list that can load more is about to do so by itself.
+    awaitingRows: status === "LoadingFirstPage" || (results.length === 0 && status !== "Exhausted"),
     canLoadMore: status === "CanLoadMore",
     isLoadingMore: status === "LoadingMore",
     loadedCount: results.length,
@@ -155,6 +162,10 @@ function usePaginationControl(
     status,
   };
 }
+
+/** How often a list goes on reading by itself to fill its first page. */
+const automaticLoadsFor = ({ listFilters }: { listFilters: ListFiltersState }) =>
+  listFilters.show ? MAX_AUTOMATIC_SET_LOADS : MAX_AUTOMATIC_CURSOR_LOADS;
 
 function combinePaginationControls(...controls: ReturnType<typeof usePaginationControl>[]) {
   return {
@@ -264,6 +275,9 @@ function shouldActivateReferenceDate(
     return true;
   }
   if (needs("leaves") && input.has(P.VIEW_LEAVE)) {
+    return true;
+  }
+  if (input.view === "job-cards" && input.listFilters.show === "departing") {
     return true;
   }
   return Boolean(
@@ -481,7 +495,11 @@ function useQueryWorkspaceData(context: WorkspaceQueryContext) {
   const page = usePaginatedQuery(api.crm.queries.listPage, listActive ? listArgs : "skip", {
     initialNumItems: PAGE_SIZE,
   });
-  const pagination = usePaginationControl(page, JSON.stringify(listArgs));
+  const pagination = usePaginationControl(
+    page,
+    JSON.stringify(listArgs),
+    automaticLoadsFor(context)
+  );
   const focusedId = resolveFocusedQueryId(context);
   const focused = useQuery(
     api.crm.queries.getDetail,
@@ -578,7 +596,11 @@ function useProposalWorkspaceData(
     shouldLoad && !context.proposalSearchPreparing ? listArgs : "skip",
     { initialNumItems: PAGE_SIZE }
   );
-  const pagination = usePaginationControl(page, JSON.stringify(listArgs));
+  const pagination = usePaginationControl(
+    page,
+    JSON.stringify(listArgs),
+    automaticLoadsFor(context)
+  );
   const focusedId = resolveFocusedProposalId(context);
   const focused = useQuery(
     api.crm.proposals.getDetail,
@@ -673,7 +695,11 @@ function useJobCardWorkspaceData(context: WorkspaceQueryContext) {
     shouldLoad && !context.jobCardSearchPreparing ? listArgs : "skip",
     { initialNumItems: PAGE_SIZE }
   );
-  const pagination = usePaginationControl(page, JSON.stringify(listArgs));
+  const pagination = usePaginationControl(
+    page,
+    JSON.stringify(listArgs),
+    automaticLoadsFor(context)
+  );
   const focusedId = resolveFocusedJobCardId(context);
   const focusedArgs = focusedJobCardArguments(context, focusedId);
   const focused = useQuery(
@@ -746,7 +772,11 @@ function useTravellerWorkspaceData(
     shouldLoad && !context.travellerSearchPreparing ? listArgs : "skip",
     { initialNumItems: PAGE_SIZE }
   );
-  const pagination = usePaginationControl(page, travellerPaginationSignature(context));
+  const pagination = usePaginationControl(
+    page,
+    travellerPaginationSignature(context),
+    automaticLoadsFor(context)
+  );
   const focused = useQuery(
     api.crm.travellers.getListRow,
     focusedTravellerArguments(context, shouldLoad)
@@ -780,11 +810,8 @@ function useVisaWorkspaceData(context: WorkspaceQueryContext) {
   );
   const pagination = usePaginationControl(
     page,
-    JSON.stringify({
-      jobCardFilter: context.jobCardFilter,
-      status: context.listFilters.status,
-      view: context.view,
-    })
+    JSON.stringify({ args: visaListArguments(context), view: context.view }),
+    automaticLoadsFor(context)
   );
   const rows = page.status === "LoadingFirstPage" ? undefined : page.results;
   return { page, pagination, rows, shouldLoad };
@@ -825,11 +852,7 @@ function useTicketWorkspaceData(context: WorkspaceQueryContext) {
   );
   const pnrPagination = usePaginationControl(
     pnrPage,
-    JSON.stringify({
-      jobCardFilter: context.jobCardFilter,
-      status: context.listFilters.status,
-      view: context.view,
-    })
+    JSON.stringify({ args: pnrListArguments(context), view: context.view })
   );
   const ticketPage = usePaginatedQuery(
     api.crm.ticketing.listTickets,
@@ -838,11 +861,8 @@ function useTicketWorkspaceData(context: WorkspaceQueryContext) {
   );
   const ticketPagination = usePaginationControl(
     ticketPage,
-    JSON.stringify({
-      jobCardFilter: context.jobCardFilter,
-      ticketStatus: context.listFilters.ticketStatus,
-      view: context.view,
-    })
+    JSON.stringify({ args: ticketListArguments(context), view: context.view }),
+    automaticLoadsFor(context)
   );
   const seatPage = usePaginatedQuery(
     api.crm.ticketing.listSeatAllocations,
@@ -958,11 +978,8 @@ function useInvoiceExpenseWorkspaceData(context: WorkspaceQueryContext) {
   );
   const invoicePagination = usePaginationControl(
     invoicePage,
-    JSON.stringify({
-      jobCardFilter: context.jobCardFilter,
-      status: context.listFilters.status,
-      view: context.view,
-    })
+    JSON.stringify({ args: invoiceListArguments(context), view: context.view }),
+    automaticLoadsFor(context)
   );
   const expensePage = usePaginatedQuery(api.crm.finance.listExpenses, expenseArguments(context), {
     initialNumItems: PAGE_SIZE,
@@ -1082,7 +1099,7 @@ function useApprovalReportWorkspaceData(context: WorkspaceQueryContext) {
   );
   const pagination = usePaginationControl(
     page,
-    JSON.stringify({ listFilters: context.listFilters, view: context.view })
+    JSON.stringify({ args: approvalListArguments(context), view: context.view })
   );
   const reports = useQuery(
     api.crm.reports.overview,

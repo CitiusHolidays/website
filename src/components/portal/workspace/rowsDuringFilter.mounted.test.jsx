@@ -726,7 +726,7 @@ describe("Reads that are not the page's own list", () => {
     expect(page.header().rowsUpdating).toBe(false);
   });
 
-  test("Other dates do not hold back or mark the invoices", async () => {
+  test("Other dates read the invoices again, and the old ones wait marked until those arrive", async () => {
     const page = await openPage(listed("Invoices"));
     const tab = [...page.main().querySelectorAll('[role="tab"]')].find(
       ({ textContent }) => textContent === "Invoices"
@@ -734,8 +734,8 @@ describe("Reads that are not the page's own list", () => {
     await act(async () => tab.click());
     server.holding = true;
     await act(() => page.header().setDateRangeWithUrl({ from: "2027-01-01", to: "2027-01-31" }));
-    expect(page.text()).not.toContain(OLD);
-    expect(page.header().rowsUpdating).toBe(false);
+    expect(page.text()).toContain(OLD);
+    expect(page.header().rowsUpdating).toBe(true);
   });
 
   test("Staff access has no filter to wait for", async () => {

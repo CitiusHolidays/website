@@ -114,6 +114,11 @@ describe("Departures in 30 days", () => {
     });
   }
 
+  test("Opens the same list for every period, as the total counts it", () => {
+    expect(departuresTotal("Directors", list(3)).href).toBe("/portal/job-cards?f_show=departing");
+    expect(departuresTotal("Directors", undefined, new Set()).href).toContain("from=2026-07-01");
+  });
+
   test("Holds its place while the list loads", () => {
     expect(departuresTotal("Directors", undefined)).toMatchObject({ remark: null, value: null });
   });
@@ -230,7 +235,7 @@ describe("Home follow-ups", () => {
       ["Tickets with a refund pending or cancelled", 49],
     ]);
     expect(queues[0].href).toContain("ticketStatus=Reissue");
-    expect(queues[1].href).not.toContain("ticketStatus");
+    expect(queues[1].href).toContain("f_show=refundOrCancelled");
     const pending = metrics.find((metric) => metric.id === "ticketsPending");
     expect(pending).toMatchObject({ remark: null, value: "343" });
   });

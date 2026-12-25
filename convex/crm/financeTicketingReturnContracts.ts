@@ -19,6 +19,7 @@ const reviewStatusValidator = v.union(
 export const invoiceOutputValidator = v.object({
   balanceAmount: v.number(),
   clientName: v.string(),
+  createdAt: isoDateTimeValidator,
   dueDate: v.string(),
   expectedAmount: v.number(),
   generatedAt: v.union(isoDateTimeValidator, v.null()),

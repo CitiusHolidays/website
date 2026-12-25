@@ -102,6 +102,52 @@ export function boundedPaginationOptions(options: PaginationOptions): Pagination
   };
 }
 
+/** "2|cursor" is a place in the third range. "2>cursor" is its start, and where the second one ended. */
+const RANGE_CURSOR = /^(\d+)([|>])(.*)$/s;
+
+function rangePosition(cursor: string | null | undefined, count: number) {
+  if (!cursor) {
+    return { ended: null, index: 0, inner: null };
+  }
+  const [, range = "", kind = "", place = ""] = RANGE_CURSOR.exec(cursor) ?? [];
+  const index = Number(range);
+  if (!range || index >= count) {
+    throw new ConvexError("Invalid list cursor");
+  }
+  return kind === "|" ? { ended: null, index, inner: place } : { ended: place, index, inner: null };
+}
+
+/**
+ * Pages through several index ranges, one after the other, as one list. A query may read one page of
+ * one range only, so a page can be shorter than asked for while more ranges follow.
+ */
+export async function paginateRanges<TableInfo extends GenericTableInfo>(
+  ranges: readonly OrderedQuery<TableInfo>[],
+  options: PaginationOptions
+) {
+  if (ranges.length === 1) {
+    return await ranges[0].paginate(boundedPaginationOptions(options));
+  }
+  const { index, inner } = rangePosition(options.cursor, ranges.length);
+  // A page that is read again ends where it ended before, also when the next range began there.
+  const end = options.endCursor ? rangePosition(options.endCursor, ranges.length) : null;
+  const endCursor = end && (end.index === index ? end.inner : end.ended);
+  const page = await ranges[index].paginate({
+    ...boundedPaginationOptions(options),
+    cursor: inner,
+    endCursor,
+  });
+  const at = (cursor: string) => `${index}|${cursor}`;
+  const isLast = index === ranges.length - 1;
+  return {
+    ...page,
+    continueCursor:
+      page.isDone && !isLast ? `${index + 1}>${page.continueCursor}` : at(page.continueCursor),
+    isDone: page.isDone && isLast,
+    ...(page.splitCursor ? { splitCursor: at(page.splitCursor) } : {}),
+  };
+}
+
 export async function mapInBoundedBatches<Input, Output>(
   items: readonly Input[],
   mapper: (item: Input, index: number) => Promise<Output>,

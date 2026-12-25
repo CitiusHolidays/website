@@ -12,6 +12,6 @@ export default defineConfig({
   test: {
     environment: "edge-runtime",
     fileParallelism: false,
-    include: ["convex/**/*.convex.integration.ts"],
+    include: ["convex/**/*.convex.integration.ts", "src/**/*.convex.integration.ts"],
   },
 });

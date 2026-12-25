@@ -127,7 +127,8 @@ export function PortalFigureStrip({
     >
       {figures.map((figure, index) => (
         <li
-          className={`min-w-0 bg-portal-panel ${index === figures.length - 1 ? lastCellSpan(figures.length, stacked) : ""}`}
+          // Only a figure that opens a list is a white box; a plain one stands on a flat grey.
+          className={`min-w-0 ${figure.href ? "bg-portal-panel" : "bg-brand-light"} ${index === figures.length - 1 ? lastCellSpan(figures.length, stacked) : ""}`}
           data-slot="portal-figure"
           key={figure.label}
         >

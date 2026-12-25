@@ -1,49 +1,111 @@
 import { ConvexError } from "convex/values";
-import type { Doc } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
+import { loadOwnJobCards } from "./dashboardOwnRows";
 import { getVisibleJob } from "./jobCardVisibility";
 import {
   canSeeAllCementRecords,
-  canSeeDepartmentRecords,
-  hasRole,
+  filterRecordsByDateRange,
   PERMISSIONS,
   type PortalAccess,
   type PortalDateRange,
   requireStaff,
   resolvePortalDateRange,
-  shouldApplyCementScope,
 } from "./lib";
-import { aggregateMetric, loadMetricTotals } from "./metricAggregates";
+import { canSeeEveryJobCard } from "./lib/recordScope";
+import { aggregateMetric, loadMetricTotals, sumMetricScopes } from "./metricAggregates";
+import { buildMetricValues, mergeValues } from "./metricProjection";
 import type { MetricValues } from "./metricTypes";
+import { compactPageItems, mapInBoundedBatches } from "./paginationPolicy";
 import { assertReferenceNow } from "./referenceTimePolicy";
 import { publicTicket } from "./ticketingPresentation";
-import { createTravellerScopeReader } from "./tourManagerGroupScope";
+import {
+  createTravellerScopeReader,
+  type TravellerGroupScope,
+  travellerInGroupScope,
+} from "./tourManagerGroupScope";
 
 const DEFAULT_WORK_WINDOW_DAYS = 120;
 const SOURCE_ROW_LIMIT = 120;
 const PREVIEW_LIMIT = 8;
+/** Tickets read of one Job Card to count those of one group. */
+const GROUP_TICKET_LIMIT = 500;
 
 interface DashboardArgs {
   dateRange?: PortalDateRange;
   referenceNow: number;
 }
 
+/** The stored total that counts exactly the Job Cards this person may open, if there is one. */
 function ticketingMetricScope(access: PortalAccess) {
-  if (shouldApplyCementScope(access)) {
-    if (canSeeAllCementRecords(access)) {
-      return "cement";
+  if (canSeeAllCementRecords(access)) {
+    return "cement";
+  }
+  return canSeeEveryJobCard(access) ? "all" : null;
+}
+
+/** The tickets of a Job Card of which the person leads only some groups. Its PNRs are open whole. */
+async function countGroupTickets(
+  ctx: QueryCtx,
+  jobCardId: Id<"jobCards">,
+  scope: TravellerGroupScope,
+  dateRange: PortalDateRange | undefined
+) {
+  const rows = await ctx.db
+    .query("tickets")
+    .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
+    .take(GROUP_TICKET_LIMIT + 1);
+  const own = await mapInBoundedBatches(
+    filterRecordsByDateRange(rows, dateRange),
+    async (ticket) => {
+      const traveller = ticket.travellerId
+        ? await ctx.db.get("travellers", ticket.travellerId)
+        : null;
+      return travellerInGroupScope(scope, traveller ?? {}) ? ticket : null;
     }
-    return access.staffId ? `ticketing-cement:${String(access.staffId)}` : null;
+  );
+  const values: MetricValues = {};
+  for (const ticket of compactPageItems(own)) {
+    mergeValues(values, buildMetricValues("tickets", ticket));
   }
-  if (
-    canSeeDepartmentRecords(access, ["Head of Ticketing"]) ||
-    hasRole(access, "Accounts") ||
-    hasRole(access, "Accounts Head") ||
-    hasRole(access, "Finance")
-  ) {
-    return "all";
+  return { complete: rows.length <= GROUP_TICKET_LIMIT, values };
+}
+
+/**
+ * The totals of somebody who opens only some Job Cards: those Job Cards' own stored totals added up, so
+ * they count the tickets and PNRs the lists show. `complete` is false when not all could be counted.
+ */
+async function loadOwnTotals(
+  ctx: QueryCtx,
+  access: PortalAccess,
+  dateRange: PortalDateRange | undefined
+) {
+  const own = await loadOwnJobCards(ctx, access);
+  if (!own) {
+    return { complete: false, values: {} };
   }
-  return access.staffId ? `ticketing:${String(access.staffId)}` : null;
+  const { groups, jobCards } = own;
+  const values = await sumMetricScopes(
+    ctx,
+    jobCards.map((job) => `job:${job._id}`),
+    dateRange
+  );
+  const led = jobCards.flatMap((job) => {
+    const scope = groups.get(job._id);
+    return scope ? [{ id: job._id, scope }] : [];
+  });
+  const counted = await mapInBoundedBatches(led, async ({ id, scope }) => ({
+    stored: await sumMetricScopes(ctx, [`job:${id}`], dateRange),
+    ...(await countGroupTickets(ctx, id, scope, dateRange)),
+  }));
+  for (const { stored, values: ownValues } of counted) {
+    const wholeTickets = Object.fromEntries(
+      Object.entries(stored).filter(([key]) => key.startsWith("tickets."))
+    );
+    mergeValues(values, wholeTickets, -1);
+    mergeValues(values, ownValues);
+  }
+  return { complete: counted.every(({ complete }) => complete), values };
 }
 
 function dashboardWorkRange(dateRange: PortalDateRange | undefined, referenceNow: number) {
@@ -178,26 +240,28 @@ export async function handleDashboard(ctx: QueryCtx, args: DashboardArgs) {
   const workRange = dashboardWorkRange(args.dateRange, referenceNow);
   const scope = ticketingMetricScope(access);
   const [aggregate, rows] = await Promise.all([
-    scope ? loadMetricTotals(ctx, scope, args.dateRange, { referenceNow }) : null,
+    loadMetricTotals(ctx, scope ?? "all", args.dateRange, { referenceNow }),
     collectTicketingDashboardRows(ctx, workRange),
   ]);
+  const counted =
+    aggregate.complete && !scope ? await loadOwnTotals(ctx, access, args.dateRange) : aggregate;
   const visible = await visibleDashboardRows(ctx, access, rows.tickets, rows.pnrs);
   const preview = await buildTicketPreview(ctx, access, visible.tickets, visible.visibleJobs);
-  const totals = dashboardTotals(aggregate?.values ?? {});
+  const totals = dashboardTotals(counted.complete ? counted.values : {});
 
   return {
     ...totals,
     aggregateCoverage: {
-      bucketCount: aggregate?.bucketCount ?? 0,
-      complete: aggregate?.complete ?? false,
+      bucketCount: aggregate.bucketCount,
+      complete: counted.complete,
       dirty: {
-        hasPending: aggregate?.readiness.dirty.hasPending ?? false,
-        oldestUpdatedAt: aggregate?.readiness.dirty.oldestUpdatedAt
+        hasPending: aggregate.readiness.dirty.hasPending,
+        oldestUpdatedAt: aggregate.readiness.dirty.oldestUpdatedAt
           ? new Date(aggregate.readiness.dirty.oldestUpdatedAt).toISOString()
           : null,
       },
-      scope: scope ?? "unavailable",
-      updatedAt: aggregate?.updatedAt ? new Date(aggregate.updatedAt).toISOString() : null,
+      scope: scope ?? "own",
+      updatedAt: aggregate.updatedAt ? new Date(aggregate.updatedAt).toISOString() : null,
     },
     preview,
     workCoverage: {

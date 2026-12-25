@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { FIGURES } from "@convex/crm/figureLists";
 import {
   buildDashboardKpiHref,
   buildDashboardListUrl,
@@ -6,6 +7,7 @@ import {
   buildUrgentActionHref,
   buildUrgentViewAllHref,
 } from "./dashboardLinks.js";
+import { getListFilterConfig } from "./listFilterConfig";
 
 function parsed(url) {
   return new URL(url, "https://portal.test");
@@ -22,12 +24,32 @@ describe("DashboardLinks", () => {
     expect(proposalsUrl.searchParams.get("f_status")).toBe("Sent");
 
     const activeUrl = parsed(buildDashboardKpiHref("activeQueries", range));
-    expect(activeUrl.pathname).toBe("/portal/pipeline");
+    expect(activeUrl.pathname).toBe("/portal/queries");
+    expect(activeUrl.searchParams.get("f_show")).toBe("active");
     expect(activeUrl.searchParams.get("from")).toBe("2026-01-01");
 
     const jobCardsUrl = parsed(buildDashboardKpiHref("jobCardsOpen", range));
     expect(jobCardsUrl.pathname).toBe("/portal/job-cards");
-    expect(jobCardsUrl.searchParams.get("f_status")).toBe("Open");
+    expect(jobCardsUrl.searchParams.get("f_show")).toBe("open");
+  });
+
+  test("Total revenue opens every invoice, not the outstanding payments", () => {
+    expect(buildDashboardKpiHref("revenuePipeline")).toBe("/portal/finance?tab=invoices");
+    expect(buildDashboardKpiHref("outstanding")).toBe("/portal/finance?f_show=unpaid");
+  });
+
+  test("Every figure's page knows each filter its link sets, so none is dropped from the address", () => {
+    for (const { filters, view } of Object.values(FIGURES)) {
+      const config = getListFilterConfig(view);
+      for (const [field, value] of Object.entries(filters)) {
+        const options = config.find((definition) => definition.field === field)?.options ?? [];
+        expect([view, field, options.some((option) => option.value === value)]).toEqual([
+          view,
+          field,
+          true,
+        ]);
+      }
+    }
   });
 
   test("Builds dashboard list urls with filters and deep-link params", () => {
@@ -80,6 +102,6 @@ describe("DashboardLinks", () => {
     const url = parsed(buildUrgentViewAllHref("ticketing"));
 
     expect(url.pathname).toBe("/portal/tickets");
-    expect(url.searchParams.get("f_ticketStatus")).toBe("Name Change Required");
+    expect(url.searchParams.get("f_show")).toBe("attention");
   });
 });

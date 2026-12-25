@@ -5,6 +5,7 @@ import {
   CONTRACTING_PIPELINE_COLUMNS,
   resolveContractingPipelineColumn,
 } from "./contractingPipelinePolicy";
+import { CLOSED_SALES_STATUSES, COSTING_STATUSES, listSet } from "./figureLists";
 import { canCreateJobCardFromConfirmedQuery } from "./jobCardNotifications";
 import {
   canSeeQueryRecord,
@@ -21,11 +22,11 @@ import {
   applyCrmCreatedAtIndexRange,
   applyCrmCursorFilters,
   applyCrmDateIndexRange,
-  boundedPaginationOptions,
   CRM_LIST_MAX_ROWS_READ,
   type CrmDateRange,
   compactPageItems,
   mapInBoundedBatches,
+  paginateRanges,
 } from "./paginationPolicy";
 import { QUERY_COMMERCIAL_PROJECTION_VERSION } from "./queryCommercialProjection";
 import { LEAD_STAGES, type LeadStage } from "./queryValidators";
@@ -141,6 +142,7 @@ export function buildQueryListSource(
     leadStage?: string;
     needsJobCard?: boolean;
     queryType?: string;
+    salesStatus?: string;
   },
   search?: string
 ) {
@@ -179,6 +181,18 @@ export function buildQueryListSource(
         applyCrmCreatedAtIndexRange(
           // SAFETY: leadStage is validated by the public query validator before reaching here.
           q.eq("leadStage", args.leadStage as Doc<"queries">["leadStage"]),
+          args
+        )
+      )
+      .order("desc");
+  }
+  if (args.salesStatus) {
+    return ctx.db
+      .query("queries")
+      .withIndex("by_salesStatus_and_createdAt", (q) =>
+        applyCrmCreatedAtIndexRange(
+          // SAFETY: salesStatus is validated by the public query validator before reaching here.
+          q.eq("salesStatus", args.salesStatus as Doc<"queries">["salesStatus"]),
           args
         )
       )
@@ -264,6 +278,7 @@ interface QueryListFilters {
   queryType?: string;
   salesStatus?: string;
   search?: string;
+  show?: "active" | "costing";
 }
 
 /** One Queries list row, exactly as `listPage` returns it. */
@@ -277,6 +292,56 @@ export function toQueryListRow(row: Doc<"queries">) {
     })),
     ...queryCommercialProjection(row),
   };
+}
+
+/** The conditions the index range of a source does not carry. */
+function filterQueryList(
+  source: ReturnType<typeof buildQueryListSource>,
+  args: QueryListFilters & { needsJobCard?: boolean },
+  search: string | undefined
+) {
+  const { leadStage } = args;
+  let rows = source;
+  if (args.historyScope) {
+    rows = rows.filter((q) =>
+      args.historyScope === "lost"
+        ? q.eq(q.field("salesStatus"), "Order Lost")
+        : q.neq(q.field("salesStatus"), "Order Lost")
+    );
+  }
+  if (args.show === "active") {
+    rows = rows.filter((q) =>
+      q.and(...CLOSED_SALES_STATUSES.map((status) => q.neq(q.field("salesStatus"), status)))
+    );
+  }
+  // The search index cannot carry the queue's own conditions.
+  if (search && args.needsJobCard) {
+    rows = rows.filter((q) =>
+      q.and(
+        q.eq(q.field("salesStatus"), "Order Confirmed"),
+        q.eq(q.field("jobCardPreview"), undefined)
+      )
+    );
+  }
+  rows = applyCrmCursorFilters(rows, {
+    createdAtFrom: search ? args.createdAtFrom : undefined,
+    createdAtTo: search ? args.createdAtTo : undefined,
+    equals: {
+      contractingStatus: args.contractingStatus,
+      queryType: args.queryType,
+      salesStatus: args.salesStatus,
+    },
+  });
+  // The database passes on every row that may be in the stage; `isInLeadStage` decides.
+  return leadStage
+    ? rows.filter((q) =>
+        q.or(
+          q.eq(q.field("leadStage"), leadStage),
+          q.eq(q.field("leadStage"), undefined),
+          q.and(leadStage === "Lost", q.eq(q.field("leadStage"), "Closed"))
+        )
+      )
+    : rows;
 }
 
 export async function handleQueryListPage(
@@ -300,50 +365,33 @@ export async function handleQueryListPage(
       !(search || args.needsJobCard || contractingStatus) &&
       (await hasOnlyStoredStage(ctx, leadStage))
   );
-  const source = buildQueryListSource(
-    ctx,
-    { ...args, contractingStatus, leadStage: readsStageIndex ? leadStage : undefined },
-    search
+  // Queries that wait in Contracting have one of two statuses, each with an index range of its own.
+  const waitingStatuses =
+    args.show === "costing" && !(search || args.needsJobCard || contractingStatus)
+      ? COSTING_STATUSES
+      : [contractingStatus];
+  const ranges = waitingStatuses.map((status) =>
+    filterQueryList(
+      buildQueryListSource(
+        ctx,
+        {
+          ...args,
+          contractingStatus: status,
+          leadStage: readsStageIndex ? leadStage : undefined,
+        },
+        search
+      ),
+      { ...args, contractingStatus },
+      search
+    )
   );
-  const historySource = args.historyScope
-    ? source.filter((q) =>
-        args.historyScope === "lost"
-          ? q.eq(q.field("salesStatus"), "Order Lost")
-          : q.neq(q.field("salesStatus"), "Order Lost")
-      )
-    : source;
-  // The search index cannot carry the queue's own conditions.
-  const sourceQuery =
-    search && args.needsJobCard
-      ? historySource.filter((q) =>
-          q.and(
-            q.eq(q.field("salesStatus"), "Order Confirmed"),
-            q.eq(q.field("jobCardPreview"), undefined)
-          )
-        )
-      : historySource;
-  const filteredSource = applyCrmCursorFilters(sourceQuery, {
-    createdAtFrom: search ? args.createdAtFrom : undefined,
-    createdAtTo: search ? args.createdAtTo : undefined,
-    equals: {
-      contractingStatus,
-      queryType: args.queryType,
-      salesStatus: args.salesStatus,
-    },
-  });
-  // The database passes on every row that may be in the stage; `isInLeadStage` decides.
-  const stageSource = leadStage
-    ? filteredSource.filter((q) =>
-        q.or(
-          q.eq(q.field("leadStage"), leadStage),
-          q.eq(q.field("leadStage"), undefined),
-          q.and(leadStage === "Lost", q.eq(q.field("leadStage"), "Closed"))
-        )
-      )
-    : filteredSource;
-  const sourcePage = await stageSource.paginate(boundedPaginationOptions(args.paginationOpts));
+  const sourcePage = await paginateRanges(ranges, args.paginationOpts);
+  const set = listSet("queries", args.show);
   const readableRows = sourcePage.page.filter(
-    (row) => canSeeQueryRecord(access, row) && isInLeadStage(row, leadStage)
+    (row) =>
+      canSeeQueryRecord(access, row) &&
+      isInLeadStage(row, leadStage) &&
+      (set?.holds(row, "") ?? true)
   );
   const visibleRows = args.needsJobCard ? await withoutJobCards(ctx, readableRows) : readableRows;
   const page = visibleRows.map(toQueryListRow);
@@ -551,6 +599,7 @@ function matchesQueryListFilters(row: Doc<"queries">, args: QueryListFilters) {
     isInLeadStage(row, args.leadStage) &&
     (!args.queryType || row.queryType === args.queryType) &&
     (args.salesStatus === undefined || row.salesStatus === args.salesStatus) &&
+    (listSet("queries", args.show)?.holds(row, "") ?? true) &&
     (args.createdAtFrom === undefined || row.createdAt >= args.createdAtFrom) &&
     (args.createdAtTo === undefined || row.createdAt <= args.createdAtTo)
   );

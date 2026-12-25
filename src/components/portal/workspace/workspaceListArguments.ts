@@ -16,6 +16,7 @@ const TICKET_FILTER_STATUSES = [
 ] as const;
 const PASSPORT_EXPIRY_URGENCIES = ["critical", "expired", "ok", "unknown", "warning"] as const;
 const ROOM_TYPES = ["Twin", "Single", "Double", "Triple", "Child with Bed", "Family Room"] as const;
+const TICKET_TYPES = ["FIT Ticket", "Group Ticket"] as const;
 const VISA_STATUSES = [
   "Rejected",
   "Checklist Shared",
@@ -49,9 +50,24 @@ export interface ListRequest {
   jobCardFilter: string;
   listFilters: ListFiltersState;
   normalizedSearch: string;
+  pnrListOpen?: boolean;
   /** The viewer's own day, YYYY-MM-DD. */
   referenceDate: string;
   view: string;
+}
+
+/** The dates of the page, for its own list. A form on another page reads the whole list. */
+function pageDates({ dateBounds, view }: ListRequest, listView: string): DateBounds {
+  return view === listView ? dateBounds : {};
+}
+
+/** The `show` filter, where the page has one and the server knows the value. */
+function shownSet<const Sets extends readonly string[]>(
+  { listFilters, view }: ListRequest,
+  views: readonly string[],
+  sets: Sets
+) {
+  return views.includes(view) ? matchingOption(listFilters.show, sets) : undefined;
 }
 
 export function buildDateBounds(
@@ -74,6 +90,7 @@ export function queryListFilters(context: ListRequest) {
     queryType: context.listFilters.queryType || undefined,
     salesStatus: context.listFilters.salesStatus || undefined,
     search: context.normalizedSearch || undefined,
+    show: shownSet(context, ["queries", "pipeline", "contracting"], ["active", "costing"]),
   };
 }
 
@@ -92,7 +109,9 @@ export function jobCardListArguments(context: ListRequest) {
     ? {
         ...context.dateBounds,
         queryType: context.listFilters.queryType || undefined,
+        referenceDate: context.listFilters.show === "departing" ? context.referenceDate : undefined,
         search: context.normalizedSearch || undefined,
+        show: shownSet(context, ["job-cards"], ["departing", "open"]),
         status: context.listFilters.status || undefined,
       }
     : {};
@@ -122,6 +141,7 @@ export function travellerListArguments(context: ListRequest) {
         ? matchingOption(context.listFilters.roomType, ROOM_TYPES)
         : undefined,
     search: isTravellerView ? context.normalizedSearch || undefined : undefined,
+    show: shownSet(context, ["travellers"], ["withoutHotel"]),
     ticketStatus:
       context.view === "travellers" ? context.listFilters.ticketStatus || undefined : undefined,
     visaStatus:
@@ -131,7 +151,9 @@ export function travellerListArguments(context: ListRequest) {
 
 export function visaListArguments(context: ListRequest) {
   return {
+    ...pageDates(context, "visa"),
     jobCardId: context.jobCardFilter || undefined,
+    show: shownSet(context, ["visa"], ["pending"]),
     status:
       context.view === "visa"
         ? matchingOption(context.listFilters.status, VISA_STATUSES)
@@ -141,6 +163,7 @@ export function visaListArguments(context: ListRequest) {
 
 export function pnrListArguments(context: ListRequest) {
   return {
+    ...(context.pnrListOpen ? pageDates(context, "flights") : {}),
     jobCardId: context.jobCardFilter || undefined,
     status: context.view === "flights" ? context.listFilters.status || undefined : undefined,
   };
@@ -148,23 +171,32 @@ export function pnrListArguments(context: ListRequest) {
 
 export function ticketListArguments(context: ListRequest) {
   return {
+    ...pageDates(context, "tickets"),
     jobCardId: context.jobCardFilter || undefined,
+    show: shownSet(context, ["tickets"], ["attention", "refundOrCancelled"]),
     ticketStatus:
       context.view === "tickets"
         ? matchingOption(context.listFilters.ticketStatus, TICKET_FILTER_STATUSES)
+        : undefined,
+    ticketType:
+      context.view === "tickets"
+        ? matchingOption(context.listFilters.ticketType, TICKET_TYPES)
         : undefined,
   };
 }
 
 export function invoiceListArguments(context: ListRequest) {
   return {
+    ...pageDates(context, "finance"),
     jobCardId: context.jobCardFilter || undefined,
+    show: shownSet(context, ["finance"], ["unpaid"]),
     status: context.view === "finance" ? context.listFilters.status || undefined : undefined,
   };
 }
 
 export function approvalListArguments(context: ListRequest) {
   return {
+    ...pageDates(context, "approvals"),
     status: context.listFilters.status || undefined,
     type: context.listFilters.type || undefined,
   };

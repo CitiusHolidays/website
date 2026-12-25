@@ -7,6 +7,7 @@ import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 import { internalMutation, mutation, query } from "../_generated/server";
 import { bookingFlightsResultValidator, handleListBookingFlights } from "./bookingFlights";
+import { TICKET_ATTENTION_STATUSES as TICKET_ATTENTION_STATUSES_DEFINITION } from "./figureLists";
 import {
   deletedCountResultValidator,
   jobCardIdResultValidator,
@@ -59,10 +60,7 @@ import {
   ticketTypeValidator,
 } from "./ticketingValidators";
 import { handleGetTicketListRow, handleListTickets } from "./ticketReads";
-import {
-  isTicketAttentionStatus as isTicketAttentionStatusImplementation,
-  TICKET_ATTENTION_STATUSES as TICKET_ATTENTION_STATUSES_DEFINITION,
-} from "./ticketStatusPolicy";
+import { isTicketAttentionStatus as isTicketAttentionStatusImplementation } from "./ticketStatusPolicy";
 
 export const isTicketAttentionStatus = isTicketAttentionStatusImplementation;
 export const TICKET_ATTENTION_STATUSES = TICKET_ATTENTION_STATUSES_DEFINITION;
@@ -78,6 +76,8 @@ export const dashboard = query({
 
 export const listPnrs = query({
   args: {
+    createdAtFrom: v.optional(v.number()),
+    createdAtTo: v.optional(v.number()),
     jobCardId: v.optional(v.string()),
     paginationOpts: paginationOptsValidator,
     status: v.optional(v.string()),
@@ -136,11 +136,15 @@ export const updatePnr = mutation({
 
 export const listTickets = query({
   args: {
+    createdAtFrom: v.optional(v.number()),
+    createdAtTo: v.optional(v.number()),
     jobCardId: v.optional(v.string()),
     paginationOpts: paginationOptsValidator,
+    show: v.optional(v.union(v.literal("attention"), v.literal("refundOrCancelled"))),
     ticketStatus: v.optional(ticketStatusValidator),
+    ticketType: v.optional(ticketTypeValidator),
   },
-  handler: handleListTickets,
+  handler: async (ctx, args) => await handleListTickets(ctx, args),
   returns: ticketListPageResultValidator,
 });
 

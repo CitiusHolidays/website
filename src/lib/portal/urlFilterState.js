@@ -5,6 +5,7 @@ const FILTER_PARAM_PREFIX = "f_";
 export const QUERY_CALENDAR_TAB = "calendar";
 const KEPT_TABS = new Set([
   "hotels",
+  "invoices",
   "rooming",
   "room-count",
   "schedule",

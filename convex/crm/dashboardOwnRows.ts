@@ -1,5 +1,6 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
+import { PENDING_VISA_STATUSES } from "./figureLists";
 import { loadDecidingQuery } from "./jobCardVisibility";
 import {
   applyPortalRecordScope,
@@ -106,13 +107,6 @@ export interface SummarySource {
   /** Stored totals are published, so a Job Card's tickets and travellers need no rows. */
   storedTotalsReady: boolean;
 }
-
-export const PENDING_VISA_STATUSES = [
-  "Not Started",
-  "Checklist Shared",
-  "Documents Pending",
-  "Awaiting",
-] as const satisfies Doc<"visaRecords">["status"][];
 
 interface OwnWalk<Row> {
   /** Every index was read to its end. */
@@ -591,17 +585,29 @@ export async function loadLedTrips(
 }
 
 /**
- * The tickets, travellers and visas of the pages that the person may count, whenever their Job Card
- * was opened: a trip that is older than the page, or than the period, still has rows in it.
+ * The rows of the pages that hang on a Job Card the person may open, whenever that Job Card was opened:
+ * a trip that is older than the page, or than the period, still has rows in it.
  */
-export async function loadGroupTables(
-  ctx: QueryCtx,
-  access: PortalAccess,
-  pages: SummaryPages,
-  led: LedTrips
-) {
-  const { tickets, travellers, visas } = pages;
-  const wanted = new Set([...tickets, ...travellers, ...visas].map(({ jobCardId }) => jobCardId));
+export async function loadJobCardTables(ctx: QueryCtx, access: PortalAccess, pages: SummaryPages) {
+  const { invoices, tickets, travellers, visas } = pages;
+  if (canSeeEveryJobCard(access)) {
+    const readable = <Row>(permission: string, rows: Row[]) =>
+      access.permissions.includes(permission) ? rows : [];
+    return {
+      jobCards: pages.jobCards,
+      queries: pages.queries,
+      rows: {
+        invoices: readable(PERMISSIONS.VIEW_FINANCE, invoices),
+        tickets: readable(PERMISSIONS.VIEW_TICKETING, tickets),
+        travellers: readable(PERMISSIONS.VIEW_TRAVELLERS, travellers),
+        visas: readable(PERMISSIONS.VIEW_VISA, visas),
+      },
+      short: false,
+    };
+  }
+  const wanted = new Set(
+    [...invoices, ...tickets, ...travellers, ...visas].map(({ jobCardId }) => jobCardId)
+  );
   const known = pages.jobCards.filter(({ _id }) => wanted.has(_id));
   const knownIds = idsOf(known);
   const unread = [...wanted].filter((id) => !knownIds.has(id));
@@ -611,24 +617,34 @@ export async function loadGroupTables(
     ...pages.queries,
     ...(await readJobCardQueries(ctx, access, jobCards, idsOf(pages.queries))),
   ];
-  const rows = applyPortalRecordScope(access, {
-    ...pages,
-    invoices: [],
-    jobCards,
-    proposals: [],
+  const scoped = applyPortalRecordScope(access, { ...pages, jobCards, proposals: [], queries });
+  return {
+    jobCards: scoped.jobCards,
     queries,
-  });
+    rows: {
+      invoices: scoped.invoices,
+      tickets: scoped.tickets,
+      travellers: scoped.travellers,
+      visas: scoped.visas,
+    },
+    short: unread.length > OWN_WALK_LIMIT,
+  };
+}
+
+/** The groups the person has on the Job Cards of those tables, for somebody who leads one of a trip. */
+export async function loadTableGroups(
+  ctx: QueryCtx,
+  access: PortalAccess,
+  tables: Awaited<ReturnType<typeof loadJobCardTables>>,
+  led: LedTrips
+): Promise<OwnGroups> {
   const found = await loadOwnGroups(
     ctx,
     access,
-    rows.jobCards.filter(({ _id }) => !led.examined.has(_id)),
-    queries
+    tables.jobCards.filter(({ _id }) => !led.examined.has(_id)),
+    tables.queries
   );
-  return {
-    groups: new Map([...led.groups, ...found]),
-    rows: { tickets: rows.tickets, travellers: rows.travellers, visas: rows.visas },
-    short: led.short || unread.length > OWN_WALK_LIMIT,
-  };
+  return new Map([...led.groups, ...found]);
 }
 
 type GroupRows = Pick<SummaryPages, "tickets" | "travellers" | "visas">;
@@ -752,4 +768,63 @@ export async function loadOwnSummaryRows(
       : { ...scoped, visas: scoped.visas.filter((visa) => newestVisas.has(String(visa._id))) },
     short,
   };
+}
+
+/**
+ * Every Job Card one person may open, with the groups they have on those they lead only a part of. The
+ * same walks as for their home, from the first record on. Null when a walk stopped before its end, and
+ * for somebody who reaches Job Cards through a department, which no owner index can find.
+ */
+export async function loadOwnJobCards(ctx: QueryCtx, access: PortalAccess) {
+  if (!readsOwnRows(access)) {
+    return null;
+  }
+  const pages: SummaryPages = {
+    approvals: [],
+    invoices: [],
+    jobCards: [],
+    proposals: [],
+    queries: [],
+    tickets: [],
+    travellers: [],
+    visas: [],
+  };
+  const isRead = {
+    approvals: false,
+    invoices: false,
+    jobCards: true,
+    proposals: false,
+    queries: true,
+    tickets: false,
+    travellers: false,
+    visas: false,
+  };
+  const source: SummarySource = {
+    dateRange: undefined,
+    full: isRead,
+    links: { full: false, rows: [] },
+    pages,
+    storedTotalsReady: false,
+  };
+  const queries = await walkOwnQueries(ctx, access, source);
+  const ownQueries = queries.rows.filter((row) => canSeeQueryRecord(access, row));
+  const walked = await walkOwnJobCards(
+    ctx,
+    access,
+    source,
+    ownQueries.slice(0, OWN_WALK_LIMIT).map((row) => row._id)
+  );
+  const linked = await readJobCardQueries(ctx, access, walked.rows, idsOf(queries.rows));
+  const queryById = new Map([...queries.rows, ...linked].map((row) => [String(row._id), row]));
+  const jobCards = walked.rows.filter((job) =>
+    canSeeJobCardRecord(access, job, queryById.get(String(job.queryId)))
+  );
+  if (
+    !(queries.ended && walked.ended) ||
+    ownQueries.length > OWN_WALK_LIMIT ||
+    jobCards.length > OWN_WALK_LIMIT
+  ) {
+    return null;
+  }
+  return { groups: await loadOwnGroups(ctx, access, jobCards, [...queryById.values()]), jobCards };
 }

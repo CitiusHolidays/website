@@ -2,6 +2,12 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { getApprovalExpense } from "./expensePolicy";
 import { presentApprovalJobCard } from "./expenseReads";
+import {
+  COSTING_STATUSES,
+  DEPARTURE_WINDOW_DAYS,
+  isCounted,
+  OPEN_SALES_STATUSES,
+} from "./figureLists";
 import { hasOutstandingInvoiceBalance } from "./invoiceOutstandingPolicy";
 import { getVisibleJob, loadDecidingQuery } from "./jobCardVisibility";
 import { canSeeLeave, loadVisibleLeaveListRow } from "./leave";
@@ -40,7 +46,6 @@ const DEPARTURE_ROW_LIMIT = 6;
 /** Whoever may see a trip has a group scope on it, so none of those looked at is dropped. */
 const DEPARTURE_SCOPE_LIMIT = 6;
 const DEPARTURE_WALK_LIMIT = 80;
-const DEPARTURE_WINDOW_DAYS = 30;
 const TRAVELLERS_PER_DEPARTURE = 200;
 const TREND_WALK_LIMIT = 480;
 const TREND_MONTHS = 6;
@@ -50,13 +55,6 @@ const LEAVE_START_WALK_LIMIT = 480;
 const LEAVE_LOOKBACK_DAYS = 366;
 const AWAY_PEOPLE_LIMIT = 12;
 const DAYS_IN_WEEK = 7;
-
-const OPEN_SALES_STATUSES = [
-  "Proposal in discussion",
-  "Change in destination",
-  "Date/Destination Change Required",
-] as const;
-const COSTING_STATUSES = ["Query Received", "Proposal in progress"] as const;
 
 export type HomeQueryLane = "contracting" | "sales";
 export type HomeQueryReason =
@@ -265,11 +263,7 @@ export async function handleHomeQueries(ctx: QueryCtx, args: { lane: HomeQueryLa
     : await walkOwnQueries(ctx, access, args.lane);
   const open = Array.from(
     new Map(walks.flatMap((walk) => walk.rows).map((row) => [row._id, row])).values()
-  ).filter(
-    (row) =>
-      OPEN_SALES_STATUSES.some((status) => status === row.salesStatus) &&
-      canSeeQueryRecord(access, row)
-  );
+  ).filter((row) => isCounted("activeQueries", row) && canSeeQueryRecord(access, row));
   const reasonFor = args.lane === "sales" ? salesReason : contractingReason;
   const needs = open
     .flatMap((row) => {
@@ -524,7 +518,7 @@ export async function handleHomeDepartures(ctx: QueryCtx, args: { referenceDate:
   );
   const jobs = (
     await mapInBoundedBatches(
-      rows.filter((job) => job.status !== "Closed"),
+      rows.filter((job) => isCounted("departures30d", job, from)),
       async (job) => {
         const linkedQuery = await loadDecidingQuery(ctx, access, job);
         return canSeeJobCardRecord(access, job, linkedQuery) ? { job, linkedQuery } : null;

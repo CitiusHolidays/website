@@ -49,11 +49,14 @@ export const splitTotal = splitTotalImplementation;
 
 export const listInvoices = query({
   args: {
+    createdAtFrom: v.optional(v.number()),
+    createdAtTo: v.optional(v.number()),
     jobCardId: v.optional(v.string()),
     paginationOpts: paginationOptsValidator,
+    show: v.optional(v.literal("unpaid")),
     status: v.optional(v.string()),
   },
-  handler: handleListInvoices,
+  handler: async (ctx, args) => await handleListInvoices(ctx, args),
   returns: invoiceListPageResultValidator,
 });
 

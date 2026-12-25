@@ -1,9 +1,6 @@
+import { FIGURES } from "@convex/crm/figureLists";
 import { getNotificationHref } from "./notificationPaths";
 import { buildFilterUrl } from "./urlFilterState";
-
-const TICKET_ATTENTION_STATUSES = ["Name Change Required", "Reissue Required", "Refund Pending"];
-
-const VISA_PENDING_STATUSES = ["Not Started", "Checklist Shared", "Documents Pending", "Awaiting"];
 
 /**
  * @param {{ view: string, listFilters?: Record<string, string>, dateRange?: { from: string | null, to: string | null }, jobCardFilter?: string, deepLink?: { open?: string, id?: string, queryId?: string } }} options
@@ -44,64 +41,40 @@ const VIEW_PATHS = {
 };
 
 /**
+ * The list that holds exactly the records a number counts, for the same dates. The page and its filters
+ * come from the rule the number is counted by.
+ * @param {import("@convex/crm/figureLists").FigureId} figureId
+ * @param {{ from: string | null, to: string | null }} [dateRange]
+ * @param {Record<string, string>} [narrowed] Further filters, for a part of the number.
+ */
+export function buildFigureHref(figureId, dateRange, narrowed = {}) {
+  const { filters, view } = FIGURES[figureId];
+  return buildDashboardListUrl({ dateRange, listFilters: { ...filters, ...narrowed }, view });
+}
+
+/** Every invoice, and not what the Finance page opens with: what is still owed. */
+function buildInvoicesHref(dateRange) {
+  const url = buildFigureHref("revenuePipeline", dateRange);
+  return `${url}${url.includes("?") ? "&" : "?"}tab=invoices`;
+}
+
+/**
  * Drill-down for a dashboard KPI, keyed by its stable metric id (see dashboardMetrics.js).
  * @param {string} metricId
  * @param {{ from: string | null, to: string | null }} [dateRange]
  */
 export function buildDashboardKpiHref(metricId, dateRange) {
-  const range = dateRange || { from: null, to: null };
-  switch (metricId) {
-    case "activeQueries":
-      return buildDashboardListUrl({ dateRange: range, view: "pipeline" });
-    case "proposalsSent":
-      return buildDashboardListUrl({
-        dateRange: range,
-        listFilters: { status: "Sent" },
-        view: "proposals",
-      });
-    case "confirmedJobs":
-      return buildDashboardListUrl({
-        dateRange: range,
-        listFilters: { salesStatus: "Order Confirmed" },
-        view: "queries",
-      });
-    case "jobCardsOpen":
-      return buildDashboardListUrl({
-        dateRange: range,
-        listFilters: { status: "Open" },
-        view: "job-cards",
-      });
-    case "departures30d":
-      return buildDashboardListUrl({
-        dateRange: range,
-        listFilters: { status: "Ready for Departure" },
-        view: "job-cards",
-      });
-    case "ticketsPending":
-      return buildDashboardListUrl({
-        dateRange: range,
-        listFilters: { ticketStatus: "Pending Issue" },
-        view: "tickets",
-      });
-    case "visaPending":
-      return buildDashboardListUrl({
-        dateRange: range,
-        listFilters: { status: VISA_PENDING_STATUSES[0] },
-        view: "visa",
-      });
-    case "outstanding":
-    case "revenuePipeline":
-      return buildDashboardListUrl({ dateRange: range, view: "finance" });
-    case "pendingApprovals":
-      return buildDashboardListUrl({
-        dateRange: range,
-        listFilters: { status: "Pending" },
-        view: "approvals",
-      });
-    default:
-      return "/portal";
+  if (metricId === "revenuePipeline") {
+    return buildInvoicesHref(dateRange);
   }
+  return Object.hasOwn(FIGURES, metricId) ? buildFigureHref(metricId, dateRange) : "/portal";
 }
+
+const BUCKET_FIGURES = {
+  active: "activeQueries",
+  closed: "lostQueries",
+  confirmed: "confirmedJobs",
+};
 
 /**
  * @param {'active' | 'confirmed' | 'closed'} bucket
@@ -109,17 +82,7 @@ export function buildDashboardKpiHref(metricId, dateRange) {
  * @param {{ from: string | null, to: string | null }} [dateRange]
  */
 export function buildQueryTypeTileHref(bucket, queryType, dateRange) {
-  const listFilters = { queryType };
-  if (bucket === "confirmed") {
-    listFilters.salesStatus = "Order Confirmed";
-  } else if (bucket === "closed") {
-    listFilters.salesStatus = "Order Lost";
-  }
-  return buildDashboardListUrl({
-    dateRange: dateRange || { from: null, to: null },
-    listFilters,
-    view: bucket === "active" ? "pipeline" : "queries",
-  });
+  return buildFigureHref(BUCKET_FIGURES[bucket], dateRange, { queryType });
 }
 
 /** @param {{ id: string, type: string, entityType?: string, entityId?: string, href?: string, label?: string }} action */
@@ -192,21 +155,13 @@ function urgentEntityType(type) {
 export function buildUrgentViewAllHref(type, dateRange) {
   switch (type) {
     case "approvals":
-      return buildDashboardListUrl({
-        dateRange,
-        listFilters: { status: "Pending" },
-        view: "approvals",
-      });
+      return buildFigureHref("pendingApprovals", dateRange);
     case "finance":
       return buildDashboardListUrl({ dateRange, view: "finance" });
     case "accounts":
       return buildDashboardListUrl({ dateRange, view: "accounts-job-cards" });
     case "ticketing":
-      return buildDashboardListUrl({
-        dateRange,
-        listFilters: { ticketStatus: TICKET_ATTENTION_STATUSES[0] },
-        view: "tickets",
-      });
+      return buildFigureHref("ticketsAttention", dateRange);
     default:
       return "/portal";
   }

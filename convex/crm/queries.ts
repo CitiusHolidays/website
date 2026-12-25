@@ -112,6 +112,8 @@ const queryListFilterArgs = {
   queryType: v.optional(queryTypeValidator),
   salesStatus: v.optional(salesStatusValidator),
   search: v.optional(v.string()),
+  /** Records no single status names: orders still open, or waiting for Contracting. */
+  show: v.optional(v.union(v.literal("active"), v.literal("costing"))),
 };
 
 export const listPage = query({

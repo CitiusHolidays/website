@@ -1,5 +1,6 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { type FigureId, isCounted } from "./figureLists";
 import { isCementQueryType } from "./lib";
 import type { AggregatePeriodType, MetricSourceType, MetricValues } from "./metricTypes";
 import { resolveSalesPipelineStage } from "./salesPipelinePolicy";
@@ -75,8 +76,8 @@ export function buildMetricValues(
   } = {}
 ): MetricValues {
   const values: MetricValues = {};
+  const counts = (figure: FigureId) => isCounted(figure, source);
   if (sourceType === "queries") {
-    const status = String(source.salesStatus ?? "");
     const type = String(source.queryType ?? "Unknown");
     const stage = resolveSalesPipelineStage(source);
     const budget = Number(source.budgetAmount ?? 0);
@@ -87,24 +88,24 @@ export function buildMetricValues(
     addValue(values, `queries.type.${type}.budget`, opportunityBudget);
     addValue(values, `queries.stage.${stage}.count`, 1);
     addValue(values, `queries.stage.${stage}.budget`, opportunityBudget);
-    if (status === "Order Confirmed") {
+    if (counts("confirmedJobs")) {
       addValue(values, "queries.confirmed", 1);
       addValue(values, `queries.type.${type}.confirmed`, 1);
       addValue(values, `queries.type.${type}.confirmedBudget`, opportunityBudget);
-    } else if (status === "Order Lost") {
+    } else if (counts("lostQueries")) {
       addValue(values, "queries.lost", 1);
       addValue(values, `queries.type.${type}.lost`, 1);
-    } else {
+    } else if (counts("activeQueries")) {
       addValue(values, "queries.active", 1);
       addValue(values, `queries.type.${type}.active`, 1);
     }
   } else if (sourceType === "proposals") {
-    if (source.status === "Sent") {
+    if (counts("proposalsSent")) {
       addValue(values, "proposals.sent", 1);
     }
   } else if (sourceType === "jobCards") {
     addValue(values, "jobCards.total", 1);
-    if (source.status !== "Closed") {
+    if (counts("jobCardsOpen")) {
       addValue(values, "jobCards.open", 1);
     }
   } else if (sourceType === "travellers") {
@@ -136,17 +137,13 @@ export function buildMetricValues(
     addValue(values, "tickets.total", 1);
     addValue(values, `tickets.status.${String(source.ticketStatus ?? "Unknown")}`, 1);
     addValue(values, `tickets.type.${String(source.ticketType ?? "Unknown")}`, 1);
-    if (source.ticketStatus === "Issued") {
+    if (counts("ticketsIssued")) {
       addValue(values, "tickets.issued", 1);
     }
-    if (source.ticketStatus === "Pending Issue") {
+    if (counts("ticketsPending")) {
       addValue(values, "tickets.pending", 1);
     }
-    if (
-      ["Name Change Required", "Reissue Required", "Refund Pending"].some(
-        (status) => status === source.ticketStatus
-      )
-    ) {
+    if (counts("ticketsAttention")) {
       addValue(values, "tickets.attention", 1);
     }
   } else if (sourceType === "pnrs") {
@@ -157,11 +154,7 @@ export function buildMetricValues(
     if (!["Approved", "Not Required"].some((status) => status === source.status)) {
       addValue(values, "visas.blockers", 1);
     }
-    if (
-      ["Not Started", "Checklist Shared", "Documents Pending", "Awaiting"].some(
-        (status) => status === source.status
-      )
-    ) {
+    if (counts("visaPending")) {
       addValue(values, "visas.pending", 1);
     }
   } else if (sourceType === "invoices") {
@@ -177,7 +170,7 @@ export function buildMetricValues(
         (expectedAmount * (context.minAdvancePercent ?? 70)) / 100
       );
     }
-    if (balanceAmount > 0) {
+    if (counts("outstanding")) {
       addValue(values, "invoices.pending", 1);
     }
     const referenceDate = context.referenceDate ?? new Date(Date.now()).toISOString().slice(0, 10);
@@ -198,7 +191,7 @@ export function buildMetricValues(
     } else if (source.approvalStatus === "Pending" && waitsForApproval(source)) {
       addExpense("expenseEntries.pendingApproval");
     }
-  } else if (sourceType === "approvalRequests" && source.status === "Pending") {
+  } else if (sourceType === "approvalRequests" && counts("pendingApprovals")) {
     addValue(values, "approvals.pending", 1);
   }
   return values;

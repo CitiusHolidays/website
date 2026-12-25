@@ -17,7 +17,8 @@ export function selectedLeadStage(filters: ListFilters) {
 export function withLeadStage(filters: ListFilters, stage: string): ListFilters {
   const { leadStage: _stage, salesStatus = "", ...rest } = filters;
   if (stage === "Lost") {
-    const { contractingStatus: _contracting, ...kept } = rest;
+    // Lost queries are neither open nor in Contracting, so what asks for those goes.
+    const { contractingStatus: _contracting, show: _show, ...kept } = rest;
     return { ...kept, salesStatus: LOST_DECISION };
   }
   return {

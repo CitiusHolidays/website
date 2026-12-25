@@ -5,6 +5,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { mutation, query } from "../_generated/server";
 import type { RuntimeObject } from "../lib/runtimeValues";
 import { propertiesWhen } from "../lib/runtimeValues";
+import { listSet, PENDING_VISA_STATUSES } from "./figureLists";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import {
   assertBulkDeleteMutationBatch,
@@ -24,10 +25,11 @@ import {
   visaListRowResultValidator,
 } from "./operationsReturnContracts";
 import {
+  applyCrmCreatedAtIndexRange,
   applyCrmCursorFilters,
-  boundedPaginationOptions,
   compactPageItems,
   mapInBoundedBatches,
+  paginateRanges,
 } from "./paginationPolicy";
 import { assertStillAsSeen, seenArgs, seenDate, seenText } from "./seenValues";
 import {
@@ -101,22 +103,49 @@ async function visaListRow(
   return publicVisa(record, traveller, job, travelBatch);
 }
 
+/** The visa records by status, one range for each that is asked for, or all of them. */
+function visaListRanges(
+  ctx: QueryCtx,
+  args: {
+    createdAtFrom?: number;
+    createdAtTo?: number;
+    jobCardId?: string;
+    show?: "pending";
+    status?: Doc<"visaRecords">["status"];
+  }
+) {
+  const shown = args.show ? PENDING_VISA_STATUSES : [];
+  const statuses = args.status ? [args.status] : shown;
+  const records = () => ctx.db.query("visaRecords");
+  const sources =
+    statuses.length > 0
+      ? statuses.map((status) =>
+          records().withIndex("by_status_and_createdAt", (q) =>
+            applyCrmCreatedAtIndexRange(q.eq("status", status), args)
+          )
+        )
+      : [records().withIndex("by_createdAt", (q) => applyCrmCreatedAtIndexRange(q, args))];
+  return sources.map((source) =>
+    applyCrmCursorFilters(source.order("desc"), { equals: { jobCardId: args.jobCardId } })
+  );
+}
+
 export const list = query({
   args: {
+    createdAtFrom: v.optional(v.number()),
+    createdAtTo: v.optional(v.number()),
     jobCardId: v.optional(v.string()),
     paginationOpts: paginationOptsValidator,
+    show: v.optional(v.literal("pending")),
     status: v.optional(visaStatusValidator),
   },
   handler: async (ctx, args) => {
     const access = await requireStaff(ctx, PERMISSIONS.VIEW_VISA);
     const scopeReader = createTravellerScopeReader(ctx, access);
-    const page = await applyCrmCursorFilters(
-      ctx.db.query("visaRecords").withIndex("by_createdAt").order("desc"),
-      { equals: { jobCardId: args.jobCardId, status: args.status } }
-    ).paginate(boundedPaginationOptions(args.paginationOpts));
-    const rows = await mapInBoundedBatches(
-      page.page,
-      async (record) => await visaListRow(ctx, scopeReader, record)
+    const page = await paginateRanges(visaListRanges(ctx, args), args.paginationOpts);
+    const set = listSet("visaRecords", args.show);
+    const rows = await mapInBoundedBatches(page.page, async (record) =>
+      set && !set.holds(record, "") ? null : await visaListRow(ctx, scopeReader, record)
     );
     return { ...page, page: compactPageItems(rows) };
   },

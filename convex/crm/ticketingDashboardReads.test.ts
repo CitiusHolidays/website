@@ -9,7 +9,9 @@ const REFERENCE_NOW = Date.parse("2026-08-07T12:00:00.000Z");
 
 interface TicketingRangeBuilder {
   eq: (field: string, value: RuntimeValue) => TicketingRangeBuilder;
+  gt: (field: string, value: RuntimeValue) => TicketingRangeBuilder;
   gte: (field: string, value: number | string) => TicketingRangeBuilder;
+  lt: (field: string, value: RuntimeValue) => TicketingRangeBuilder;
   lte: (field: string, value: number | string) => TicketingRangeBuilder;
 }
 
@@ -54,8 +56,16 @@ function queryBuilder(rows: RuntimeObject[], counters: Record<string, number>, t
           predicates.push((row) => row[field] === value);
           return q;
         },
+        gt(field: string, value: RuntimeValue) {
+          predicates.push((row) => String(row[field] ?? "") > String(value ?? ""));
+          return q;
+        },
         gte(field: string, value: number | string) {
           predicates.push((row) => Number(row[field]) >= Number(value));
+          return q;
+        },
+        lt(field: string, value: RuntimeValue) {
+          predicates.push((row) => String(row[field] ?? "") < String(value ?? ""));
           return q;
         },
         lte(field: string, value: number | string) {
@@ -103,7 +113,7 @@ describe("Ticketing dashboard read model", () => {
     expect(counters).toEqual({ "pnrs.take": 1, "tickets.take": 1 });
   });
 
-  test("Uses exact scoped aggregates, deduplicates Job Card visibility, and returns the same preview", async () => {
+  test("Adds up the stored totals of the Job Cards a person opens, and looks each of them up once", async () => {
     const tables = {
       crmMetricBuckets: [
         {
@@ -126,10 +136,10 @@ describe("Ticketing dashboard read model", () => {
           },
         },
         {
-          _id: "bucket_owner",
+          _id: "bucket_visible_job",
           periodKey: "2026-08",
           periodType: "month",
-          scope: "ticketing:staff_ticketing",
+          scope: "job:job_visible",
           updatedAt: REFERENCE_NOW,
           values: {
             "pnrs.count": 1,
@@ -269,7 +279,7 @@ describe("Ticketing dashboard read model", () => {
     });
     expect(ownerResult.aggregateCoverage).toMatchObject({
       complete: true,
-      scope: "ticketing:staff_ticketing",
+      scope: "own",
     });
     expect(ownerResult.issued).toBe(1);
     expect(ownerResult.pending).toBe(1);

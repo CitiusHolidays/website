@@ -3,6 +3,7 @@ import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
 import {
   buildDashboardKpiHref,
   buildDashboardListUrl,
+  buildFigureHref,
   buildPipelineStageHref,
   buildQueryTypeTileHref,
 } from "@/lib/portal/dashboardLinks";
@@ -70,6 +71,7 @@ function listedDepartures(departures) {
   const next = departures?.rows[0]?.travelStartDate;
   return {
     everyPeriod: true,
+    href: buildDashboardKpiHref("departures30d"),
     partial: false,
     remark: nextDeparture(next),
     value: departures ? formatTotal(departures.total, departures.complete) : null,
@@ -135,24 +137,23 @@ export function buildAttentionItems({ blocks, has, summary }) {
  * How many tickets wait for each kind of work. A home with totals already counts the tickets
  * pending issue there, so they are not counted again here.
  */
-function buildTicketRows({ blocks, listUrl, summary }) {
+function buildTicketRows({ blocks, dateRange, summary }) {
   const partial = isPartial(summary, "ticketsPending");
   return [
     !blocks.has("counts") && {
-      href: listUrl("tickets", { ticketStatus: "Pending Issue" }),
+      href: buildFigureHref("ticketsPending", dateRange),
       label: "Tickets pending issue",
       partial,
       value: summary.ticketingStats?.onHold ?? 0,
     },
     {
-      href: listUrl("tickets", { ticketStatus: "Reissue Required" }),
+      href: buildFigureHref("ticketsReissue", dateRange),
       label: "Tickets to reissue",
       partial,
       value: summary.ticketingStats?.reissue ?? 0,
     },
     {
-      // The tickets list filters by one status, and this counts two.
-      href: listUrl("tickets"),
+      href: buildFigureHref("ticketsRefundOrCancelled", dateRange),
       label: "Tickets with a refund pending or cancelled",
       partial,
       value: summary.ticketingStats?.cancelReq ?? 0,
@@ -162,41 +163,41 @@ function buildTicketRows({ blocks, listUrl, summary }) {
 
 export function buildQueueRows({ blocks, dateRange, has, summary }) {
   const rooming = summary.progress?.rooming;
-  const listUrl = (view, listFilters) => buildDashboardListUrl({ dateRange, listFilters, view });
   return [
     has(P.MANAGE_JOB_CARDS) && {
-      href: listUrl("accounts-job-cards"),
+      href: buildDashboardListUrl({ dateRange, view: "accounts-job-cards" }),
       label: "Job Cards Pending",
       partial: isPartial(summary, "jobCardsPending"),
       value: summary.metrics.jobCardsPending ?? 0,
     },
     has(P.VIEW_CONTRACTING) && {
-      href: listUrl("contracting"),
+      href: buildFigureHref("withContracting", dateRange),
       label: "Proposal with Contracting",
       partial: isPartial(summary, "proposalsWithContracting"),
       value: summary.departmentWorkflow?.find((item) => item.label.startsWith("Contracting"))
         ?.value,
     },
     has(P.VIEW_VISA) && {
-      href: listUrl("visa"),
+      href: buildFigureHref("visaPending", dateRange),
       label: "Visa Follow-ups",
       partial: isPartial(summary, "visaPending"),
       value: summary.metrics.visaPending,
     },
     has(P.VIEW_OPERATIONS) && {
-      href: listUrl("hotels"),
+      href: buildFigureHref("travellersWithoutHotel", dateRange),
       label: "Rooming Follow-ups",
       partial: isPartial(summary, "travellers"),
       value: (rooming?.total ?? 0) - (rooming?.done ?? 0),
     },
     has(P.VIEW_FINANCE) &&
+      has(P.VIEW_APPROVALS) &&
       !blocks.has("decisions") && {
-        href: listUrl("approvals", { status: "Pending" }),
+        href: buildFigureHref("pendingApprovals", dateRange),
         label: "Finance Approvals",
         partial: isPartial(summary, "pendingApprovals"),
         value: summary.metrics.pendingApprovals,
       },
-    ...(has(P.VIEW_TICKETING) ? buildTicketRows({ blocks, listUrl, summary }) : []),
+    ...(has(P.VIEW_TICKETING) ? buildTicketRows({ blocks, dateRange, summary }) : []),
   ].filter(Boolean);
 }
 

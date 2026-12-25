@@ -8,6 +8,7 @@ import { jobCardRecordGrant } from "./lib/recordScope";
 import { ROLE_PERMISSIONS } from "./lib/rolePolicy";
 import { isHead } from "./lib/staffAccess";
 import { METRIC_VERSION } from "./metricAggregates";
+import { syncProjection } from "./metricProjection";
 import type { NotificationWorkKey } from "./notificationWorkAudience";
 
 // Synthetic data only. What the home counts, and who hears of a ticket, for a person who has one
@@ -89,6 +90,55 @@ const PENDING: [Who, { ticketsPending: number; travellers: number; visaPending: 
   ["wholeTrip", { ticketsPending: 5, travellers: 6, visaPending: 3 }],
   ["owner", { ticketsPending: 5, travellers: 6, visaPending: 3 }],
 ];
+
+/** Stores the totals of the trip as the scheduled job does, from its own tickets and PNRs. */
+const publishTripTotals = (w: World) =>
+  w.t.run(async (ctx) => {
+    await ctx.db.insert("crmMetricPublications", {
+      generation: 1,
+      key: "global",
+      metricVersion: METRIC_VERSION,
+      publishedAt: NOW,
+    });
+    const [tickets, pnrs] = await Promise.all([
+      ctx.db.query("tickets").collect(),
+      ctx.db.query("pnrs").collect(),
+    ]);
+    const sources = [
+      ...tickets.map((row) => ["tickets", row] as const),
+      ...pnrs.map((row) => ["pnrs", row] as const),
+    ];
+    // One after the other, as the job does it: each one adds to the totals of the ones before.
+    await sources.reduce(async (earlier, [table, row]) => {
+      await earlier;
+      await syncProjection(ctx, table, row._id, row);
+    }, Promise.resolve());
+  });
+
+describe("The Ticket Dashboard", () => {
+  test.each(["tourManager", "oneGroup", "wholeTrip", "owner"] as const)(
+    "%s reads the totals of the tickets and PNRs that the lists show",
+    async (who) => {
+      const w = await world(who);
+      await publishTripTotals(w);
+      const paginationOpts = { cursor: null, numItems: 100 };
+      const [totals, tickets, pnrs] = await Promise.all([
+        w.actor.query(api.crm.ticketing.dashboard, { referenceNow: NOW }),
+        w.actor.query(api.crm.ticketing.listTickets, { paginationOpts }),
+        w.actor.query(api.crm.ticketing.listPnrs, { paginationOpts }),
+      ]);
+      const listed = (status: string) =>
+        tickets.page.filter(({ ticketStatus }) => ticketStatus === status).length;
+      expect(tickets.page.length).toBeGreaterThan(0);
+      expect(totals).toMatchObject({
+        aggregateCoverage: { complete: true },
+        issued: listed("Issued"),
+        pending: listed("Pending Issue"),
+        pnrCount: pnrs.page.length,
+      });
+    }
+  );
+});
 
 describe("The totals of the home", () => {
   test.each(PENDING)("%s counts what the lists show: %j", async (who, expected) => {

@@ -400,7 +400,8 @@ while appending another server cursor page preserves the current page, unless th
 were already on screen; then the list starts again at page 1. One control pages the list. On the last
 page, **Next** loads the next authorized records and opens them; when that page is part full, or the
 list is sorted, the same button reads **Load more records**. While more records exist, the row count
-says it covers only the loaded ones.
+says it covers only the loaded ones. A list that has no row yet keeps reading by itself, with its loading
+look, until it has one or has reached its end, so "nothing to show" is always true of the whole list.
 
 Queries, Proposals, and Job Cards also record a privacy-safe navigation snapshot. The release gate
 checks cold and warm route-ready time, first content time, payload bytes, resource transfer bytes,

@@ -20,6 +20,7 @@ import {
   requireStaff,
 } from "./lib";
 import {
+  applyCrmCreatedAtIndexRange,
   applyCrmCursorFilters,
   boundedPaginationOptions,
   mapInBoundedBatches,
@@ -126,6 +127,8 @@ function expenseDecisionPatch(
 
 export const list = query({
   args: {
+    createdAtFrom: v.optional(v.number()),
+    createdAtTo: v.optional(v.number()),
     paginationOpts: paginationOptsValidator,
     status: v.optional(v.string()),
     type: v.optional(v.string()),
@@ -136,10 +139,21 @@ export const list = query({
       PERMISSIONS.APPROVE_EXPENSES,
       PERMISSIONS.MANAGE_FINANCE,
     ]);
-    const page = await applyCrmCursorFilters(
-      ctx.db.query("approvalRequests").withIndex("by_createdAt").order("desc"),
-      { equals: { status: args.status, type: args.type } }
-    ).paginate(boundedPaginationOptions(args.paginationOpts));
+    const { status } = args;
+    const source = status
+      ? ctx.db.query("approvalRequests").withIndex("by_status_and_createdAt", (q) =>
+          // SAFETY: a status no approval has finds no row, as it did when the rows were filtered.
+          applyCrmCreatedAtIndexRange(
+            q.eq("status", status as Doc<"approvalRequests">["status"]),
+            args
+          )
+        )
+      : ctx.db
+          .query("approvalRequests")
+          .withIndex("by_createdAt", (q) => applyCrmCreatedAtIndexRange(q, args));
+    const page = await applyCrmCursorFilters(source.order("desc"), {
+      equals: { type: args.type },
+    }).paginate(boundedPaginationOptions(args.paginationOpts));
     return {
       ...page,
       page: await mapInBoundedBatches(page.page, (approval) =>

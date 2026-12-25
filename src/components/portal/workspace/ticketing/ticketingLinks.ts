@@ -1,4 +1,4 @@
-import { buildDashboardListUrl } from "@/lib/portal/dashboardLinks";
+import { buildDashboardListUrl, buildFigureHref } from "@/lib/portal/dashboardLinks";
 import type { TicketDashboardViewProps } from "../portalViewTypes";
 
 export type DateRange = TicketDashboardViewProps["dateRange"];
@@ -27,25 +27,14 @@ export const ATTENTION_STATUSES = [
 
 /** The totals that count records one by one, each with the list of those records. */
 export const COUNTED_LISTS = [
-  {
-    label: "Pending",
-    total: "pending",
-    url: (dates: DateRange) => ticketListUrl(dates, { ticketStatus: "Pending Issue" }),
-  },
-  {
-    label: "Issued",
-    total: "issued",
-    url: (dates: DateRange) => ticketListUrl(dates, { ticketStatus: "Issued" }),
-  },
-  {
-    label: "Group tickets",
-    total: "groupTickets",
-    url: (dates: DateRange) => ticketListUrl(dates, { ticketType: "Group Ticket" }),
-  },
-  {
-    label: "FIT tickets",
-    total: "fitTickets",
-    url: (dates: DateRange) => ticketListUrl(dates, { ticketType: "FIT Ticket" }),
-  },
-  { label: "PNRs", total: "pnrCount", url: pnrListUrl },
+  { figure: "ticketsPending", label: "Pending", total: "pending" },
+  { figure: "ticketsIssued", label: "Issued", total: "issued" },
+  { figure: "groupTickets", label: "Group tickets", total: "groupTickets" },
+  { figure: "fitTickets", label: "FIT tickets", total: "fitTickets" },
+  { figure: null, label: "PNRs", total: "pnrCount" },
 ] as const;
+
+/** The list of what a total counts, for the same dates. */
+export function countedListUrl({ figure }: (typeof COUNTED_LISTS)[number], dateRange: DateRange) {
+  return figure ? buildFigureHref(figure, urlDates(dateRange)) : pnrListUrl(dateRange);
+}

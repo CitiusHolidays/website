@@ -49,7 +49,7 @@ export function useColumnPages(args: QueryListArgs | null, pageSize: number) {
       loadMore(pageSize);
     },
     rows:
-      status === "LoadingFirstPage" || (status === "LoadingMore" && results.length === 0)
+      status === "LoadingFirstPage" || (results.length === 0 && status !== "Exhausted")
         ? undefined
         : results,
   };

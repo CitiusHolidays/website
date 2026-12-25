@@ -426,6 +426,7 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     jobCardFilter,
     listFilters,
     modal,
+    pnrListOpen: searchParams.get("tab") === "pnrs",
     search,
     view,
   });

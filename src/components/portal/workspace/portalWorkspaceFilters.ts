@@ -276,6 +276,7 @@ export function buildPortalWorkspaceFilters({
         salesStatus: _sales,
         contractingStatus: _contracting,
         leadStage: _stage,
+        show: _show,
         ...next
       } = current;
       if (scope === "lost") {

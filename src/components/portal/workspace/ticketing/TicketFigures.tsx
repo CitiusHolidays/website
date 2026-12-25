@@ -4,6 +4,7 @@ import type { PortalTicketDashboardSummary } from "../portalViewTypes";
 import {
   ATTENTION_STATUSES,
   COUNTED_LISTS,
+  countedListUrl,
   type DateRange,
   pnrListUrl,
   ticketListUrl,
@@ -31,10 +32,10 @@ export function TicketFigures({
   return (
     <PortalFigureStrip
       figures={[
-        ...COUNTED_LISTS.map(({ label, total, url }) => ({
-          href: url(dateRange),
-          label,
-          value: figure(summary?.[total]),
+        ...COUNTED_LISTS.map((list) => ({
+          href: countedListUrl(list, dateRange),
+          label: list.label,
+          value: figure(summary?.[list.total]),
         })),
         {
           href: pnrListUrl(dateRange),
