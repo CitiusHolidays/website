@@ -12,6 +12,7 @@ import type {
   PortalInvoiceListRow,
 } from "../../portalViewTypes";
 import { DeleteButton, EditButton, StatusBadge } from "../../portalWorkspaceListUi";
+import { invoiceFormFields } from "./invoiceFormFields";
 
 const NAME_WIDTH = 300;
 
@@ -145,17 +146,7 @@ function InvoiceRowMenu({
   removeInvoice,
   row,
 }: InvoiceMenuProps & { row: PortalInvoiceListRow }) {
-  const edit = () =>
-    openModal("invoice", {
-      _linkedRecordId: row.jobCardId,
-      _linkedRecordLabel: row.jobCode,
-      dueDate: row.dueDate,
-      entityId: String(row.id),
-      expectedAmount: String(row.expectedAmount),
-      invoiceNumber: row.invoiceNumber,
-      jobCardId: row.jobCardId,
-      receivedAmount: String(row.receivedAmount),
-    });
+  const edit = () => openModal("invoice", invoiceFormFields(row));
   const remove = () => deleteItem(row.invoiceNumber, removeInvoice, { invoiceId: String(row.id) });
   return (
     <QueryRowActions

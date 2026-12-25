@@ -48,11 +48,25 @@ describe("Portal cursor pagination policy", () => {
     expect(
       shouldContinueCursorPage({
         automaticLoads: 2,
-        loadedCount: 0,
+        loadedCount: 1,
         maxAutomaticLoads: 2,
         status: "CanLoadMore",
         targetCount: 50,
       })
     ).toBe(false);
+  });
+
+  test("Keeps reading while there is no row at all, and stops at the end of the list", () => {
+    const empty = (status: "CanLoadMore" | "Exhausted" | "LoadingMore") =>
+      shouldContinueCursorPage({
+        automaticLoads: 40,
+        loadedCount: 0,
+        maxAutomaticLoads: 2,
+        status,
+        targetCount: 50,
+      });
+    expect(empty("CanLoadMore")).toBe(true);
+    expect(empty("LoadingMore")).toBe(false);
+    expect(empty("Exhausted")).toBe(false);
   });
 });

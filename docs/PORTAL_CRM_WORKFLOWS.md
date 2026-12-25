@@ -400,7 +400,8 @@ while appending another server cursor page preserves the current page, unless th
 were already on screen; then the list starts again at page 1. One control pages the list. On the last
 page, **Next** loads the next authorized records and opens them; when that page is part full, or the
 list is sorted, the same button reads **Load more records**. While more records exist, the row count
-says it covers only the loaded ones.
+says it covers only the loaded ones. A list that has no row yet keeps reading by itself, with its loading
+look, until it has one or has reached its end, so "nothing to show" is always true of the whole list.
 
 Queries, Proposals, and Job Cards also record a privacy-safe navigation snapshot. The release gate
 checks cold and warm route-ready time, first content time, payload bytes, resource transfer bytes,
@@ -440,7 +441,7 @@ the Job Card code and the group's own route, and the browser remembers it. The s
 
 A record from a list opens beside it: from 1024px over the right part of the list, which stays usable, and below that as a sheet. The address is `?open=<kind>&id=<id>` on the list's page, so it can be shared, and Back closes it. **Previous** and **Next** follow the order on screen.
 
-`RECORD_KINDS` in `src/lib/portal/recordLink.ts` names the kinds. The shared pages show approval, expense, hotel, passport, PNR, proposal, query, rooming, seat, ticket, tour manager, traveller and visa. Four pages load a list of their own and show one kind each: trip, external tour manager, inbound lead and tour feedback. Any other `?open=` value opens a form.
+`RECORD_KINDS` in `src/lib/portal/recordLink.ts` names the kinds. The shared pages show approval, expense, hotel, invoice, leave, passport, PNR, proposal, query, rooming, seat, ticket, tour manager, traveller and visa. Four pages load a list of their own and show one kind each: trip, external tour manager, inbound lead and tour feedback. Any other `?open=` value opens a form.
 
 - The head has the way back, the record's state, one main button and the rest under **More**. The actions are the row's own. Facts come from the list's columns, only those the person may see.
 - A field or section is edited in place, through the same checks and command as the form. A failed save keeps what was typed.
@@ -487,6 +488,12 @@ notices, not rows. The bell's small list does not fold.
 The email log stands above the notices behind one row, **Notification email delivery**, for people with
 `view:emailDeliveryStatus`. The closed row says how many emails need attention or are being retried, or that
 no recent email needs attention once all of them are counted, and the warning that the counts are too low stays in view.
+
+Every notice opens the record it names. `convex/crm/notificationPaths.ts` is the one table of
+destinations for the bell, the homes and the emails; a notice can only be written about a kind that is
+in it. A person without the record's page gets the notice without an arrow, and an email whose reader
+has no page for the record leads to Notifications. A decided approval opens the expense it was for, through
+`/portal/expenses/approval/<id>`. `notificationDestinations.test.ts` walks every notice against every role.
 
 Notification deep links use `?open=` and `?id=`. Entity-detail loaders remain in
 `convex/crm/notificationEmailDetails.ts`; the delivery worker checks the recipient's current

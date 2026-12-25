@@ -19,6 +19,17 @@ describe("Lead Stage as one filter", () => {
     expect(selectedLeadStage(filters)).toBe("Lost");
   });
 
+  test("Picking Lost drops the filter for open queries, which would empty it", () => {
+    expect(withLeadStage({ queryType: "MICE", show: "active" }, "Lost")).toEqual({
+      queryType: "MICE",
+      salesStatus: "Order Lost",
+    });
+    expect(withLeadStage({ show: "active" }, "Proposal")).toEqual({
+      leadStage: "Proposal",
+      show: "active",
+    });
+  });
+
   test("Leaving Lost for another stage, or for none, leaves the lost history too", () => {
     const lost = { queryType: "MICE", salesStatus: "Order Lost" };
     expect(withLeadStage(lost, "Inquiry")).toEqual({ leadStage: "Inquiry", queryType: "MICE" });

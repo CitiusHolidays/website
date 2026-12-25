@@ -738,15 +738,30 @@ export async function loadMetricTotals(
   };
 }
 
+/** How many scopes are read side by side: the wait is one read long, not one read a scope. */
+const SCOPE_READ_BATCH = 250;
+
+/** Days alone cover a short period in one read of a scope; a longer one takes whole months too. */
+function scopeSegments(dateRange: PortalDateRange | null | undefined): AggregateSegment[] {
+  const { from, to } = dateRange ?? {};
+  const days =
+    from && to ? (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1 : Number.POSITIVE_INFINITY;
+  return days <= MAX_DAY_BUCKETS
+    ? [{ from, periodType: "day", to }]
+    : buildAggregateSegments(dateRange);
+}
+
 /** Adds up the stored totals of several scopes. Only true while `loadMetricTotals` is complete. */
 export async function sumMetricScopes(
   ctx: QueryCtx,
   scopes: readonly string[],
   dateRange: PortalDateRange | null | undefined
 ) {
-  const segments = buildAggregateSegments(dateRange);
-  const rows = await mapInBoundedBatches(scopes, (scope) =>
-    Promise.all(segments.map((segment) => loadSegment(ctx, scope, segment)))
+  const segments = scopeSegments(dateRange);
+  const rows = await mapInBoundedBatches(
+    scopes,
+    (scope) => Promise.all(segments.map((segment) => loadSegment(ctx, scope, segment))),
+    SCOPE_READ_BATCH
   );
   const values: MetricValues = {};
   for (const row of rows.flat(2)) {

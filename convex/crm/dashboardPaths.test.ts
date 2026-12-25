@@ -28,11 +28,10 @@ describe("Dashboard notification path parity", () => {
       href: "/portal/tickets?open=ticket&id=ticket_1",
       title: "",
     },
-    // The approving manager and the submitter both act from the Expenses page.
     {
       entityId: "expense_1",
       entityType: "expense",
-      href: "/portal/expenses",
+      href: "/portal/expenses?open=expense&id=expense_1",
       title: "Expense manager approval requested",
     },
     // The id is the Tour Manager assignment; that page opens the assignment's Job Card.

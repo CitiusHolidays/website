@@ -12,7 +12,7 @@ The portal home (`/portal`) is one set of parts in a different order for each ki
 | HR | leave requests, decisions, who is away |
 | Director/Admin | decisions, totals, trend and pipeline, departures, follow-ups and queues, changes and workload |
 
-`useHomeData.js` opens only the reads whose blocks are shown. The bounded reads are in `convex/crm/dashboardHomeReads.ts`. Each queue shows three rows or cards with its true count beside the heading, and "See all" opens the full list. Departures open in place instead ("Show 2 more"), because the Job Cards page is not in their order: the server sends the next six, and when more leave the section says "6 of 9 shown" beside **All Job Cards**. Follow-ups come from several lists, so their "See all" opens the rest in place, and their count has a plus sign when the summary sent as many as it can (eight follow-ups or five assignments). A decision appears on the home only for someone who can take it on its own page, through the same command and confirmation. Approve is a button in the row; the other choices are in the row's menu, and the window they open names the request.
+`useHomeData.js` opens only the reads whose blocks are shown. The bounded reads are in `convex/crm/dashboardHomeReads.ts`. Each queue shows three rows or cards with its true count beside the heading, and "See all" opens the full list. Departures also open in place ("Show 2 more"): the server sends the next six, and when more leave the section says "6 of 9 shown". Every "See all" beside a count opens the counted records only: "Away this week" counts people, and its list shows their leave. Follow-ups come from several lists, so their "See all" opens the rest in place, and their count has a plus sign when the summary sent as many as it can (eight follow-ups or five assignments). A decision appears on the home only for someone who can take it on its own page, through the same command and confirmation. Approve is a button in the row; the other choices are in the row's menu, and the window they open names the request.
 
 An approval's row names its Job Card, or "Office", by the rule of the Approvals page (`presentApprovalJobCard`): a person who gets "No access" there gets no number here. The number is a link only for a person who may open Job Cards. The request number is in the drawer and in the names of the buttons.
 
@@ -25,14 +25,16 @@ A card of a group that leaves soon gives the day, the client, the Job Card numbe
 - contains no more than six primary metrics;
 - is filtered again through the signed-in user's permissions;
 - uses stable metric IDs rather than display labels;
-- resolves to a filtered portal drill-down that preserves the selected date range; and
+- resolves to the list of exactly the records it counts, for the selected date range; and
 - excludes query-type reporting, which remains a secondary reporting surface.
+
+`FIGURES` in `convex/crm/figureLists.ts` holds, for each number, the page its link opens and the filters that leave the counted records. The server counts, the stored totals, the links and the lists all read their condition there, so a number and its list cannot follow two rules. A set that no single status names, such as every order still open, is a value of the page's **Show** filter (`f_show`). `src/components/portal/figureLists.convex.integration.ts` counts each number of every role and opens its list. A number without such a list is not a link.
 
 A total's remark is short: an arrow and a number for a change, "83 unpaid invoices" for an amount. The whole sentence and the whole amount are in its title and are what a screen reader reads.
 
 The metric grid rejects more than six entries instead of silently truncating them.
 
-Directors, Admin and Heads read stored totals, which count every record. For everyone else the summary reads the newest 240 rows of each record type and then keeps their own. `partialTotals` names every total that may miss older rows, `totalsFromNewest` is set beside it, and the page says so. `getHomeQueries` counts a person's own queries by index and is not cut this way.
+Directors, Admin and Heads read stored totals, which count every record. The Ticket Dashboard adds up the stored totals of the Job Cards a person may open, which it finds by looking at every one of them, and shows no figure when the company has more than one read can take. For everyone else the summary reads the newest 240 rows of each record type and then keeps their own. `partialTotals` names every total that may miss older rows, `totalsFromNewest` is set beside it, and the page says so. `getHomeQueries` counts a person's own queries by index and is not cut this way.
 
 Three figures have no stored total and are counted from rows for every role:
 

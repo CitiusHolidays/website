@@ -2,16 +2,22 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { getApprovalExpense } from "./expensePolicy";
 import { presentApprovalJobCard } from "./expenseReads";
-import { hasOutstandingInvoiceBalance } from "./invoiceOutstandingPolicy";
+import {
+  COSTING_STATUSES,
+  calendarWeek,
+  DEPARTURE_WINDOW_DAYS,
+  FIRST_DUE_DATE,
+  isCounted,
+  LEAVE_LOOKBACK_DAYS,
+  OPEN_SALES_STATUSES,
+  salesNeed,
+} from "./figureLists";
 import { getVisibleJob, loadDecidingQuery } from "./jobCardVisibility";
 import { canSeeLeave, loadVisibleLeaveListRow } from "./leave";
 import {
-  canSeeAllCementRecords,
-  canSeeAllPortalRecords,
   canSeeJobCardRecord,
   canSeeQueryRecord,
   isDefined,
-  isHead,
   PERMISSIONS,
   type PortalAccess,
   requireStaff,
@@ -20,6 +26,7 @@ import { ownsNamedRecord } from "./lib/recordScope";
 import { aggregateMetric, loadMetricPublicationState, loadMetricTotals } from "./metricAggregates";
 import { hasPendingMetricSource } from "./metricDirty";
 import { mapInBoundedBatches } from "./paginationPolicy";
+import { type HomeQueryLane, isInLane, readsDepartment } from "./queryLanes";
 import { toQueryListRow } from "./queryReads";
 import {
   assertReferenceDate,
@@ -40,25 +47,13 @@ const DEPARTURE_ROW_LIMIT = 6;
 /** Whoever may see a trip has a group scope on it, so none of those looked at is dropped. */
 const DEPARTURE_SCOPE_LIMIT = 6;
 const DEPARTURE_WALK_LIMIT = 80;
-const DEPARTURE_WINDOW_DAYS = 30;
 const TRAVELLERS_PER_DEPARTURE = 200;
 const TREND_WALK_LIMIT = 480;
 const TREND_MONTHS = 6;
 const PENDING_LEAVE_WALK_LIMIT = 120;
 const LEAVE_START_WALK_LIMIT = 480;
-/** Leave is found by its first day, so a long leave must still be found in its last week. */
-const LEAVE_LOOKBACK_DAYS = 366;
 const AWAY_PEOPLE_LIMIT = 12;
-const DAYS_IN_WEEK = 7;
 
-const OPEN_SALES_STATUSES = [
-  "Proposal in discussion",
-  "Change in destination",
-  "Date/Destination Change Required",
-] as const;
-const COSTING_STATUSES = ["Query Received", "Proposal in progress"] as const;
-
-export type HomeQueryLane = "contracting" | "sales";
 export type HomeQueryReason =
   | "costing"
   | "dates"
@@ -118,38 +113,29 @@ export async function handleHomeDecisions(ctx: QueryCtx) {
 }
 
 function salesReason(row: Doc<"queries">): { reason: HomeQueryReason; since?: number } | null {
-  if (row.salesStatus !== "Proposal in discussion") {
-    return { reason: "revision", since: row.salesStageChangedAt };
+  const reason = isCounted("queriesNeedingYou", row) ? salesNeed(row) : null;
+  if (!reason) {
+    return null;
   }
-  if (row.contractingStatus === "Proposal sent") {
-    return { reason: "decision", since: row.contractingStageChangedAt };
+  if (reason === "revision") {
+    return { reason, since: row.salesStageChangedAt };
   }
-  if (!row.submittedToContractingAt) {
-    return { reason: "handoff", since: row.createdAt };
-  }
-  if (!row.destination?.trim()) {
-    return { reason: "destination", since: row.createdAt };
-  }
-  if (!row.travelStartDate) {
-    return { reason: "dates", since: row.createdAt };
-  }
-  return null;
+  return {
+    reason,
+    since: reason === "decision" ? row.contractingStageChangedAt : row.createdAt,
+  };
 }
 
 function contractingReason(
   row: Doc<"queries">
 ): { reason: HomeQueryReason; since?: number } | null {
-  if (!COSTING_STATUSES.some((status) => status === row.contractingStatus)) {
+  if (!isCounted("queriesToCost", row)) {
     return null;
   }
   const since = row.submittedToContractingAt ?? row.createdAt;
   const costed = row.proposalPreview && row.proposalPreview.costPrice > 0;
   return { reason: costed ? "send" : "costing", since };
 }
-
-/** Directors, Admin and Heads see their department's queries; everyone else reads their own. */
-const readsDepartment = (access: PortalAccess) =>
-  canSeeAllPortalRecords(access) || isHead(access) || canSeeAllCementRecords(access);
 
 /**
  * One person's queries: by their id, and on older rows that name an owner without an id, by that
@@ -267,7 +253,8 @@ export async function handleHomeQueries(ctx: QueryCtx, args: { lane: HomeQueryLa
     new Map(walks.flatMap((walk) => walk.rows).map((row) => [row._id, row])).values()
   ).filter(
     (row) =>
-      OPEN_SALES_STATUSES.some((status) => status === row.salesStatus) &&
+      isCounted("ownOpenQueries", row) &&
+      isInLane(access, row, args.lane) &&
       canSeeQueryRecord(access, row)
   );
   const reasonFor = args.lane === "sales" ? salesReason : contractingReason;
@@ -524,7 +511,7 @@ export async function handleHomeDepartures(ctx: QueryCtx, args: { referenceDate:
   );
   const jobs = (
     await mapInBoundedBatches(
-      rows.filter((job) => job.status !== "Closed"),
+      rows.filter((job) => isCounted("departures30d", job, from)),
       async (job) => {
         const linkedQuery = await loadDecidingQuery(ctx, access, job);
         return canSeeJobCardRecord(access, job, linkedQuery) ? { job, linkedQuery } : null;
@@ -575,7 +562,10 @@ export async function handleHomeOverdue(ctx: QueryCtx, args: { referenceDate: st
         await ctx.db
           .query("invoices")
           .withIndex("by_hasOutstandingBalance_and_dueDate", (q) =>
-            q.eq("hasOutstandingBalance", outstanding).gte("dueDate", "2000-").lt("dueDate", today)
+            q
+              .eq("hasOutstandingBalance", outstanding)
+              .gte("dueDate", FIRST_DUE_DATE)
+              .lt("dueDate", today)
           )
           .order("asc")
           .take(HOME_WALK_LIMIT + 1),
@@ -589,7 +579,7 @@ export async function handleHomeOverdue(ctx: QueryCtx, args: { referenceDate: st
       access,
       walks
         .flatMap((walk) => walk.rows)
-        .filter((invoice) => hasOutstandingInvoiceBalance(invoice.balanceAmount))
+        .filter((invoice) => isCounted("overdueInvoices", invoice, today))
     )
   ).sort((a, b) => (a.invoice.dueDate ?? "").localeCompare(b.invoice.dueDate ?? ""));
   return {
@@ -613,13 +603,6 @@ const isDecidableLeave = (row: {
   canApproveHr: boolean;
   canReject: boolean;
 }) => row.canApproveHead || row.canApproveHr || row.canApproveFinal || row.canReject;
-
-/** Monday to Sunday around a day. */
-function calendarWeek(day: string) {
-  const sinceMonday = (new Date(`${day}T00:00:00.000Z`).getUTCDay() + 6) % DAYS_IN_WEEK;
-  const weekStart = shiftCalendarDate(day, -sinceMonday);
-  return { weekEnd: shiftCalendarDate(weekStart, DAYS_IN_WEEK - 1), weekStart };
-}
 
 /**
  * Leave waiting for a decision, and who is away this week. Which rows a person sees, and what they
@@ -660,7 +643,7 @@ export async function handleHomeLeave(ctx: QueryCtx, args: { referenceDate: stri
       loadVisibleLeaveListRow(ctx, access, leave, staffRows, approvers)
     ),
     mapInBoundedBatches(
-      awayWalk.rows.filter((leave) => leave.status === "Approved" && leave.endDate >= weekStart),
+      awayWalk.rows.filter((leave) => isCounted("awayThisWeek", leave, args.referenceDate)),
       async (leave) => {
         const staff = await ctx.db.get("staffUsers", leave.staffId);
         return staff && (await canSeeLeave(ctx, access, leave, staff, staffRows, approvers))

@@ -1,3 +1,4 @@
+import { isRecordKind } from "./recordLink";
 import { isCalendarMonth } from "./travelCalendar";
 
 const FILTER_PARAM_PREFIX = "f_";
@@ -5,28 +6,25 @@ const FILTER_PARAM_PREFIX = "f_";
 export const QUERY_CALENDAR_TAB = "calendar";
 const KEPT_TABS = new Set([
   "hotels",
+  "invoices",
   "rooming",
   "room-count",
   "schedule",
   "pnrs",
   QUERY_CALENDAR_TAB,
 ]);
-const ENTITY_DEEP_LINKS = new Set([
-  "approval",
+/** Links that open a form. Those that open a record are in `RECORD_KINDS`. */
+const FORM_DEEP_LINKS = new Set([
   "assignContracting",
   "assignContractingOwner",
   "assignOperationsOwner",
   "assignQueryTeams",
   "assignQueryTicketing",
   "assignTicketingOwner",
-  "expense",
   "jobCard",
   "leave_create",
-  "proposal",
-  "query",
   "queryStatus",
   "salesDecision",
-  "ticket",
 ]);
 
 function parsePortalFilterParams(searchParams) {
@@ -52,6 +50,7 @@ function parsePortalFilterParams(searchParams) {
 export function parseUrlFilterState(searchParams, filterConfig = []) {
   const parsed = parsePortalFilterParams(searchParams);
   const allowed = new Set(filterConfig.map((def) => def.field));
+  /** @type {Record<string, string>} */
   const listFilters = {};
   for (const [field, value] of Object.entries(parsed.listFilters)) {
     if (!allowed.size || allowed.has(field)) {
@@ -117,7 +116,7 @@ function recognizedDeepLink(searchParams) {
   const open = searchParams?.get("open") || "";
   const id = searchParams?.get("id") || "";
   const queryId = searchParams?.get("queryId") || "";
-  if (!(ENTITY_DEEP_LINKS.has(open) && (id || queryId))) {
+  if (!((isRecordKind(open) || FORM_DEEP_LINKS.has(open)) && (id || queryId))) {
     return null;
   }
   return {

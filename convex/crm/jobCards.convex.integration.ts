@@ -377,7 +377,7 @@ test.each(ownerNoticeCases)(
     await actor.mutation(mutation, { jobCardId, staffId });
     const notices = await t.run((ctx) => ctx.db.query("notifications").collect());
     expect(notices).toHaveLength(1);
-    expect(getNotificationHref(notices[0])).toBe(`/portal/job-cards?open=jobCard&id=${jobCardId}`);
+    expect(getNotificationHref(notices[0])).toBe(`/portal/job-cards/${jobCardId}`);
     expect(notices[0]).toMatchObject({ recipientStaffId: staffId, title });
     const emails = await t.run((ctx) => ctx.db.query("notificationEmailOutbox").collect());
     expect(emails).toHaveLength(1);

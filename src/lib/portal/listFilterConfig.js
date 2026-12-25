@@ -1,3 +1,4 @@
+import { listSet, listSetOptions } from "@convex/crm/figureLists";
 import {
   APPROVAL_STATUSES,
   CONTRACTING_STATUSES,
@@ -48,6 +49,37 @@ function fromRows(field, allLabel) {
         ...buildFilterOptions(rows, field).map((v) => ({ label: v, value: v })),
       ];
     },
+  };
+}
+
+/** The viewer's own day, YYYY-MM-DD. */
+function localDay() {
+  const now = new Date();
+  return [now.getFullYear(), now.getMonth() + 1, now.getDate()]
+    .map((part) => String(part).padStart(2, "0"))
+    .join("-");
+}
+
+/**
+ * Records that no single status names, such as every order still open. A number of a home or a
+ * dashboard opens its list with this filter, and both read the same rule.
+ * @param {keyof typeof import("@convex/crm/figureLists").LIST_SETS} table
+ * @param {string[]} shown The sets this page offers.
+ */
+function showFilter(table, shown) {
+  const offered = new Set(shown);
+  return {
+    field: "show",
+    filterFn: (rows, value) => {
+      const set = listSet(table, value);
+      const day = localDay();
+      return set ? rows.filter((row) => set.holds(row, day)) : rows;
+    },
+    label: "Show",
+    options: [
+      { label: "All", value: "" },
+      ...listSetOptions(table).filter(({ value }) => offered.has(value)),
+    ],
   };
 }
 
@@ -102,6 +134,7 @@ export const LIST_FILTER_CONFIG = {
     { field: "type", label: "Type", options: staticOptions(["Expense", "Finance"], "All types") },
   ],
   contracting: [
+    showFilter("queries", ["costing", "toCost"]),
     {
       field: "contractingStatus",
       label: "Contracting status",
@@ -115,6 +148,7 @@ export const LIST_FILTER_CONFIG = {
   ],
   dashboard: [],
   "employees-on-leave": [
+    showFilter("staffLeaveRecords", ["awayThisWeek"]),
     { field: "status", label: "Status", options: staticOptions(LEAVE_STATUSES, "All statuses") },
     {
       field: "leaveType",
@@ -140,6 +174,7 @@ export const LIST_FILTER_CONFIG = {
     },
   ],
   finance: [
+    showFilter("invoices", ["unpaid", "overdue"]),
     {
       field: "status",
       label: "Invoice status",
@@ -151,6 +186,7 @@ export const LIST_FILTER_CONFIG = {
     { field: "roomType", label: "Room type", options: staticOptions(ROOM_TYPES, "All room types") },
   ],
   "job-cards": [
+    showFilter("jobCards", ["open", "departing"]),
     { field: "status", label: "Status", options: staticOptions(JOB_CARD_STATUSES, "All statuses") },
     {
       field: "queryType",
@@ -188,6 +224,7 @@ export const LIST_FILTER_CONFIG = {
     { field: "status", label: "Status", options: staticOptions(PROPOSAL_STATUSES, "All statuses") },
   ],
   queries: [
+    showFilter("queries", ["active", "yours", "needsYou"]),
     {
       field: "salesStatus",
       label: "Sales Decision",
@@ -215,6 +252,7 @@ export const LIST_FILTER_CONFIG = {
   // Totals and the newest tickets follow the dates only.
   ticketing: [],
   tickets: [
+    showFilter("tickets", ["attention", "refundOrCancelled"]),
     {
       field: "ticketStatus",
       label: "Ticket status",
@@ -239,6 +277,7 @@ export const LIST_FILTER_CONFIG = {
     },
   ],
   travellers: [
+    showFilter("travellers", ["withoutHotel"]),
     {
       field: "visaStatus",
       label: "Visa status",
@@ -262,6 +301,7 @@ export const LIST_FILTER_CONFIG = {
     },
   ],
   visa: [
+    showFilter("visaRecords", ["pending"]),
     { field: "status", label: "Status", options: staticOptions(VISA_STATUSES, "All statuses") },
   ],
 };

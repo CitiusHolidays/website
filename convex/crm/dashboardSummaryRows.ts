@@ -1,12 +1,12 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
-import { resolveContractingPipelineColumn } from "./contractingPipelinePolicy";
 import {
   GROUP_TABLES,
   type LedTrips,
-  loadGroupTables,
+  loadJobCardTables,
   loadLedTrips,
   loadOwnSummaryRows,
+  loadTableGroups,
   narrowToOwnGroups,
   type OwnGroups,
   readsOwnRows,
@@ -15,6 +15,7 @@ import {
   type SummaryTable,
   totalsFromShortTables,
 } from "./dashboardOwnRows";
+import { COSTING_STATUSES, isCounted } from "./figureLists";
 import { hasOutstandingInvoiceBalance } from "./invoiceOutstandingPolicy";
 import { getVisibleJob } from "./jobCardVisibility";
 import {
@@ -250,12 +251,10 @@ async function loadOrdersWithoutJobCard(
   });
 }
 
-const COSTING_STATUSES = ["Query Received", "Proposal in progress"] as const;
 /** The most older rows of each status that are read behind a full newest page. */
 const OLDER_COSTING_LIMIT = 100;
 
-const isWithContracting = (query: Doc<"queries">) =>
-  COSTING_STATUSES.some((status) => status === resolveContractingPipelineColumn(query));
+const isWithContracting = (query: Doc<"queries">) => isCounted("withContracting", query);
 
 /** Queries that wait in Contracting, for a reader of the newest page: its rows and the older ones. */
 async function countWithContracting(
@@ -313,20 +312,19 @@ async function readNewestRows(
     proposals: full.proposals || throughQuery(PERMISSIONS.VIEW_PROPOSALS),
   } satisfies Record<SummaryTable, boolean>;
   const scoped = applyPortalRecordScope(access, { ...pages, proposalQueryLinks: links.rows });
-  if (!led?.needsGroupRows) {
-    return { groups: NO_GROUPS, jobCardTotals: null, scoped, short };
-  }
   // Only these rows look past the page of Job Cards. Every other figure keeps to it.
-  const own = await loadGroupTables(ctx, access, pages, led);
+  const tables = await loadJobCardTables(ctx, access, pages);
+  const cut = tables.short || Boolean(led?.needsGroupRows && led.short);
   return {
-    groups: own.groups,
+    groups: led?.needsGroupRows ? await loadTableGroups(ctx, access, tables, led) : NO_GROUPS,
     jobCardTotals: null,
-    scoped: { ...scoped, ...own.rows },
+    scoped: { ...scoped, ...tables.rows },
     short: {
       ...short,
-      tickets: short.tickets || own.short,
-      travellers: short.travellers || own.short,
-      visas: short.visas || own.short,
+      invoices: short.invoices || tables.short,
+      tickets: short.tickets || cut,
+      travellers: short.travellers || cut,
+      visas: short.visas || cut,
     },
   };
 }

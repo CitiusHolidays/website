@@ -34,10 +34,11 @@ import {
   financePnlPageResultValidator,
   invoiceIdResultValidator,
   invoiceListPageResultValidator,
+  invoiceListRowResultValidator,
 } from "./financeTicketingReturnContracts";
 import { expenseCurrencyValidator, expenseDecisionValidator } from "./financeValidators";
 import { handleCreateInvoice, handleRemoveInvoice, handleUpdateInvoice } from "./invoiceCommands";
-import { handleListInvoices } from "./invoiceReads";
+import { handleGetInvoiceListRow, handleListInvoices } from "./invoiceReads";
 import { PERMISSIONS, portalDateRangeValidator, requireStaff } from "./lib";
 import { seenArgs } from "./seenValues";
 
@@ -48,12 +49,23 @@ export const splitTotal = splitTotalImplementation;
 
 export const listInvoices = query({
   args: {
+    createdAtFrom: v.optional(v.number()),
+    createdAtTo: v.optional(v.number()),
     jobCardId: v.optional(v.string()),
     paginationOpts: paginationOptsValidator,
+    /** The reader's own day, YYYY-MM-DD, which "overdue" is measured by. */
+    referenceDate: v.optional(v.string()),
+    show: v.optional(v.union(v.literal("overdue"), v.literal("unpaid"))),
     status: v.optional(v.string()),
   },
-  handler: handleListInvoices,
+  handler: async (ctx, args) => await handleListInvoices(ctx, args),
   returns: invoiceListPageResultValidator,
+});
+
+export const getInvoiceListRow = query({
+  args: { invoiceId: v.string() },
+  handler: handleGetInvoiceListRow,
+  returns: invoiceListRowResultValidator,
 });
 
 export const createInvoice = mutation({

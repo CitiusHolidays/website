@@ -8,6 +8,7 @@ import {
   enqueueNotificationEmailOutbox,
   type NotificationEmailEnvelope,
 } from "../notificationEmailOutbox";
+import type { NotificationEntityType } from "../notificationPaths";
 import { projectNotificationInsert } from "../notificationUnreadProjection";
 import { type NotificationWorkKey, notificationWorkAudience } from "../notificationWorkAudience";
 import { hasActiveE2eRun, insertWithE2eOwnership } from "./e2eOwnership";
@@ -94,7 +95,7 @@ export const NOTIFICATION_EMAIL_STAGGER_MS = 600;
 interface NotificationInput {
   body: string;
   entityId?: string | Id<"staffUsers"> | Id<"queries"> | Id<"jobCards">;
-  entityType?: string;
+  entityType?: NotificationEntityType;
   title: string;
 }
 

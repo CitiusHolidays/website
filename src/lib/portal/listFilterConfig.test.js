@@ -39,9 +39,12 @@ describe("ListFilterConfig", () => {
         .options.map((o) => o.value)
         .filter(Boolean)
     ).toEqual(JOB_CARD_STATUSES);
-    expect(LIST_FILTER_CONFIG.visa[0].options.map((o) => o.value).filter(Boolean)).toEqual(
-      VISA_STATUSES
-    );
+    expect(
+      LIST_FILTER_CONFIG.visa
+        .find((f) => f.field === "status")
+        .options.map((o) => o.value)
+        .filter(Boolean)
+    ).toEqual(VISA_STATUSES);
     expect(
       LIST_FILTER_CONFIG.queries
         .find((f) => f.field === "queryType")

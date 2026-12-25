@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
 import { JSDOM } from "jsdom";
+import { SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
@@ -93,26 +94,33 @@ const invoice = {
   status: "Part Paid",
 };
 
-async function mount({ permissions = [P.VIEW_FINANCE, P.MANAGE_FINANCE], ...first } = {}) {
+async function mount({
+  address = "",
+  permissions = [P.VIEW_FINANCE, P.MANAGE_FINANCE],
+  ...first
+} = {}) {
+  const searchParams = new URLSearchParams(address);
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
   const draw = (props) =>
     act(async () =>
       root.render(
-        <PortalToastProvider>
-          <FinanceView
-            deleteItem={noop}
-            has={(permission) => permissions.includes(permission)}
-            invoicePagination={{ canLoadMore: true, loadedCount: 50, loadMore: loadInvoices }}
-            openModal={noop}
-            overview={overview}
-            removeInvoice={noop}
-            rows={[invoice]}
-            {...first}
-            {...props}
-          />
-        </PortalToastProvider>
+        <SearchParamsContext.Provider value={searchParams}>
+          <PortalToastProvider>
+            <FinanceView
+              deleteItem={noop}
+              has={(permission) => permissions.includes(permission)}
+              invoicePagination={{ canLoadMore: true, loadedCount: 50, loadMore: loadInvoices }}
+              openModal={noop}
+              overview={overview}
+              removeInvoice={noop}
+              rows={[invoice]}
+              {...first}
+              {...props}
+            />
+          </PortalToastProvider>
+        </SearchParamsContext.Provider>
       )
     );
   await draw({});
@@ -235,6 +243,14 @@ describe("Finance", () => {
         receivedAmount: "4000",
       },
     ]);
+  });
+
+  test("an address opens the invoices, where a total of every invoice leads", async () => {
+    const { choose, selected, table } = await mount({ address: "tab=invoices" });
+    expect(selected()).toBe("Invoices");
+    expect(table().textContent).toContain("INV-001");
+    await choose("Outstanding payments");
+    expect(selected()).toBe("Outstanding payments");
   });
 
   test("view-only staff get no invoice actions", async () => {

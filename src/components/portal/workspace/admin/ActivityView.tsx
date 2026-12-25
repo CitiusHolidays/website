@@ -10,10 +10,8 @@ import {
 } from "@/components/portal/NotificationInbox";
 import { PortalDisclosureRow } from "@/components/portal/PortalDisclosureRow";
 import { formatDate } from "@/components/portal/PortalModalForm";
-import {
-  getNotificationHref,
-  NOTIFICATION_INBOX_PAGE_SIZE,
-} from "@/lib/portal/notificationTargets";
+import { recordHrefFor } from "@/lib/portal/notificationPaths";
+import { NOTIFICATION_INBOX_PAGE_SIZE } from "@/lib/portal/notificationTargets";
 import type { ActivityViewProps, PortalNotificationRow } from "../portalViewTypes";
 import { ActivityLogSection } from "./ActivityLogSection";
 
@@ -120,7 +118,7 @@ function EmailDeliveryRow({
   return (
     <li className="py-2.5">
       <div className="flex items-baseline justify-between gap-3">
-        {summary.origin ? (
+        {summary.origin?.opens ? (
           <a
             className="min-w-0 break-words font-medium text-citius-blue text-sm underline-offset-4 hover:underline max-md:inline-flex max-md:min-h-11 max-md:items-center"
             href={summary.origin.href}
@@ -128,7 +126,9 @@ function EmailDeliveryRow({
             {summary.origin.label}
           </a>
         ) : (
-          <span className="min-w-0 font-medium text-brand-dark text-sm">Workflow email</span>
+          <span className="min-w-0 font-medium text-brand-dark text-sm">
+            {summary.origin?.label ?? "Workflow email"}
+          </span>
         )}
         <span className="shrink-0 text-brand-muted text-xs tabular-nums">
           {formatDate(summary.updatedAt)}
@@ -262,6 +262,7 @@ function useNotificationHistory(baseRows: PortalNotificationRow[], baseLoading: 
 }
 
 export function ActivityView({
+  access,
   activityLog,
   notifications,
   notificationsLoading = false,
@@ -272,16 +273,14 @@ export function ActivityView({
   const router = useRouter();
   const { history, rows } = useNotificationHistory(notifications, notificationsLoading);
 
+  const hrefOf = (item: PortalNotificationRow) =>
+    recordHrefFor({ ...item, title: item.title ?? "" }, access);
   const handleNotificationClick = (item: PortalNotificationRow) => {
     markNotificationRead({ notificationId: String(item.id) }).catch(() => {
       // Read state is best-effort; the destination remains available.
     });
-    const href = getNotificationHref({
-      entityId: item.entityId,
-      entityType: item.entityType,
-      title: item.title,
-    });
-    if (item.entityType && item.entityId) {
+    const href = hrefOf(item);
+    if (href) {
       router.push(href);
     }
   };
@@ -292,6 +291,7 @@ export function ActivityView({
       <section aria-label="Your notifications">
         <NotificationInbox
           history={history}
+          hrefOf={hrefOf}
           items={rows}
           loading={notificationsLoading}
           onActivate={handleNotificationClick}

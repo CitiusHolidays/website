@@ -8,7 +8,7 @@ import {
   matchesExpenseApprovalRequest,
   matchesManagerApprovedSnapshot,
 } from "./expensePolicy";
-import { presentApprovalExpense } from "./expenseReads";
+import { presentApprovalExpense, presentExpenseListRow } from "./expenseReads";
 import { assertMayDecideExpense } from "./expenseScope";
 import { scheduleCrmMetricSync, scheduleFinanceMetricSync } from "./financeMetricSync";
 import {
@@ -17,8 +17,10 @@ import {
   type PortalAccess,
   publishWorkflowNotification,
   requireAnyPermission,
+  requireStaff,
 } from "./lib";
 import {
+  applyCrmCreatedAtIndexRange,
   applyCrmCursorFilters,
   boundedPaginationOptions,
   mapInBoundedBatches,
@@ -125,6 +127,8 @@ function expenseDecisionPatch(
 
 export const list = query({
   args: {
+    createdAtFrom: v.optional(v.number()),
+    createdAtTo: v.optional(v.number()),
     paginationOpts: paginationOptsValidator,
     status: v.optional(v.string()),
     type: v.optional(v.string()),
@@ -135,10 +139,21 @@ export const list = query({
       PERMISSIONS.APPROVE_EXPENSES,
       PERMISSIONS.MANAGE_FINANCE,
     ]);
-    const page = await applyCrmCursorFilters(
-      ctx.db.query("approvalRequests").withIndex("by_createdAt").order("desc"),
-      { equals: { status: args.status, type: args.type } }
-    ).paginate(boundedPaginationOptions(args.paginationOpts));
+    const { status } = args;
+    const source = status
+      ? ctx.db.query("approvalRequests").withIndex("by_status_and_createdAt", (q) =>
+          // SAFETY: a status no approval has finds no row, as it did when the rows were filtered.
+          applyCrmCreatedAtIndexRange(
+            q.eq("status", status as Doc<"approvalRequests">["status"]),
+            args
+          )
+        )
+      : ctx.db
+          .query("approvalRequests")
+          .withIndex("by_createdAt", (q) => applyCrmCreatedAtIndexRange(q, args));
+    const page = await applyCrmCursorFilters(source.order("desc"), {
+      equals: { type: args.type },
+    }).paginate(boundedPaginationOptions(args.paginationOpts));
     return {
       ...page,
       page: await mapInBoundedBatches(page.page, (approval) =>
@@ -162,6 +177,22 @@ export const getListRow = query({
     return approval ? await publicApproval(ctx, access, approval) : null;
   },
   returns: approvalListRowResultValidator,
+});
+
+/**
+ * The expense a decided request was for, by the same rule as the Expenses page. The person who asked
+ * hears of the decision with the request's id, and most of them may not open Approvals.
+ */
+export const getExpenseIdForApproval = query({
+  args: { approvalId: v.string() },
+  handler: async (ctx, args) => {
+    const access = await requireStaff(ctx, PERMISSIONS.VIEW_EXPENSES);
+    const approvalId = ctx.db.normalizeId("approvalRequests", args.approvalId);
+    const approval = approvalId ? await ctx.db.get("approvalRequests", approvalId) : null;
+    const expense = approval ? await getApprovalExpense(ctx, approval) : null;
+    return expense && (await presentExpenseListRow(ctx, access, expense)) ? expense._id : null;
+  },
+  returns: v.union(v.null(), v.id("expenseEntries")),
 });
 
 export const decide = mutation({

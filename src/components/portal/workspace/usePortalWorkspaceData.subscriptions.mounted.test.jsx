@@ -13,6 +13,7 @@ const dom = new JSDOM("<!doctype html><html><body></body></html>", {
 });
 const calls = [];
 const loadMoreCalls = [];
+let lastPagination;
 let responder = "more";
 
 const DETAIL_RESPONSES = {
@@ -24,7 +25,10 @@ function pageResponse(name) {
   if (responder === "loading") {
     return { results: [], status: "LoadingFirstPage" };
   }
-  return { results: [{ id: `row:${name}` }], status: "CanLoadMore" };
+  return {
+    results: responder === "nothingYet" ? [] : [{ id: `row:${name}` }],
+    status: "CanLoadMore",
+  };
 }
 
 function queryResponse(name) {
@@ -263,6 +267,7 @@ async function record(scenario, responderName) {
         : `#${index} ${call.name} ${JSON.stringify(call.args)}${call.pageSize ? ` page=${call.pageSize}` : ""}`
     )
     .filter(Boolean);
+  lastPagination = latest.pagination;
   const automaticLoads = [...loadMoreCalls];
   loadMoreCalls.length = 0;
   act(() => {
@@ -291,3 +296,11 @@ for (const [name, scenario] of Object.entries(SCENARIOS)) {
     }).toMatchSnapshot();
   });
 }
+
+test("a list without a row yet reads on by itself, in long pages, and still counts as loading", async () => {
+  const { automaticLoads } = await record({ view: "expenses" }, "nothingYet");
+  expect(automaticLoads).toContain("crm/finance:listExpenses 100");
+  expect(lastPagination.expenses.awaitingRows).toBe(true);
+  await record({ view: "expenses" }, "more");
+  expect(lastPagination.expenses.awaitingRows).toBe(false);
+});

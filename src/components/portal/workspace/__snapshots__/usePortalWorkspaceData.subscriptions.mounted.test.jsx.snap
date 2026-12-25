@@ -115,7 +115,7 @@ exports[`workspace subscriptions: approvals without expense permission 1`] = `
     "returned": "accountsJobCardCreators:undefined activity:undefined approvals[1] dialogTeam[0] dropdowns:undefined emailDeliverySummaries:undefined expenses:undefined financeOverview:undefined flightItinerary:undefined focusedJobCard:undefined focusedProposal:undefined focusedQuery:undefined hotels:undefined invoices:undefined jobCardDeletionOperations:undefined jobCards:undefined leaveBalances:undefined leaveHeadApproverCandidates:undefined leaves:undefined notifications:undefined pagination:set passengerExportOperations:undefined passengerImportOperations:undefined pipelineFilters:null pnrs:undefined proposals:undefined queries:undefined queryCalendarFilters:null queryDeepLinkDetail:null reports:undefined roomCountSummary:undefined rowsRequest:set rowsUpdating:false searchPreparing:false seats:undefined staff:undefined team[0] ticketDashboard:undefined tickets:undefined tourManagers:undefined travellers:undefined travellersWithoutVisa:undefined visas:undefined",
     "subscriptionCount": 42,
     "subscriptions": [
-      "#26 crm/approvals:list {"status":"Approved","type":"expense"} page=50",
+      "#26 crm/approvals:list {"createdAtFrom":1767225600000,"createdAtTo":1769903999999,"status":"Approved","type":"expense"} page=50",
     ],
   },
   "loading": {
@@ -124,7 +124,7 @@ exports[`workspace subscriptions: approvals without expense permission 1`] = `
     "returned": "accountsJobCardCreators:undefined activity:undefined approvals:undefined dialogTeam[0] dropdowns:undefined emailDeliverySummaries:undefined expenses:undefined financeOverview:undefined flightItinerary:undefined focusedJobCard:undefined focusedProposal:undefined focusedQuery:undefined hotels:undefined invoices:undefined jobCardDeletionOperations:undefined jobCards:undefined leaveBalances:undefined leaveHeadApproverCandidates:undefined leaves:undefined notifications:undefined pagination:set passengerExportOperations:undefined passengerImportOperations:undefined pipelineFilters:null pnrs:undefined proposals:undefined queries:undefined queryCalendarFilters:null queryDeepLinkDetail:null reports:undefined roomCountSummary:undefined rowsRequest:set rowsUpdating:false searchPreparing:false seats:undefined staff:undefined team[0] ticketDashboard:undefined tickets:undefined tourManagers:undefined travellers:undefined travellersWithoutVisa:undefined visas:undefined",
     "subscriptionCount": 42,
     "subscriptions": [
-      "#26 crm/approvals:list {"status":"Approved","type":"expense"} page=50",
+      "#26 crm/approvals:list {"createdAtFrom":1767225600000,"createdAtTo":1769903999999,"status":"Approved","type":"expense"} page=50",
     ],
   },
   "searchReady": {
@@ -138,7 +138,7 @@ exports[`workspace subscriptions: approvals without expense permission 1`] = `
     "returned": "accountsJobCardCreators:undefined activity:undefined approvals[1] dialogTeam[0] dropdowns:undefined emailDeliverySummaries:undefined expenses:undefined financeOverview:undefined flightItinerary:undefined focusedJobCard:undefined focusedProposal:undefined focusedQuery:undefined hotels:undefined invoices:undefined jobCardDeletionOperations:undefined jobCards:undefined leaveBalances:undefined leaveHeadApproverCandidates:undefined leaves:undefined notifications:undefined pagination:set passengerExportOperations:undefined passengerImportOperations:undefined pipelineFilters:null pnrs:undefined proposals:undefined queries:undefined queryCalendarFilters:null queryDeepLinkDetail:null reports:undefined roomCountSummary:undefined rowsRequest:set rowsUpdating:false searchPreparing:false seats:undefined staff:undefined team[0] ticketDashboard:undefined tickets:undefined tourManagers:undefined travellers:undefined travellersWithoutVisa:undefined visas:undefined",
     "subscriptionCount": 42,
     "subscriptions": [
-      "#26 crm/approvals:list {"status":"Approved","type":"expense"} page=50",
+      "#26 crm/approvals:list {"createdAtFrom":1767225600000,"createdAtTo":1769903999999,"status":"Approved","type":"expense"} page=50",
     ],
   },
 }
@@ -293,7 +293,7 @@ exports[`workspace subscriptions: finance 1`] = `
     "subscriptionCount": 42,
     "subscriptions": [
       "#8 crm/jobCards:listPage {} page=50",
-      "#21 crm/finance:listInvoices {"jobCardId":"jc-filter","status":"Approved"} page=50",
+      "#21 crm/finance:listInvoices {"createdAtFrom":1767225600000,"createdAtTo":1769903999999,"jobCardId":"jc-filter","status":"Approved"} page=50",
       "#23 crm/finance:getFinanceOverview {"dateRange":{"from":"2026-01-01","to":"2026-01-31"}}",
       "#24 crm/finance:listFinancePnl {"dateRange":{"from":"2026-01-01","to":"2026-01-31"}} page=50",
       "#25 crm/finance:listFinanceOutstanding {"dateRange":{"from":"2026-01-01","to":"2026-01-31"},"referenceDate":"2026-05-28"} page=50",
@@ -306,7 +306,7 @@ exports[`workspace subscriptions: finance 1`] = `
     "subscriptionCount": 42,
     "subscriptions": [
       "#8 crm/jobCards:listPage {} page=50",
-      "#21 crm/finance:listInvoices {"jobCardId":"jc-filter","status":"Approved"} page=50",
+      "#21 crm/finance:listInvoices {"createdAtFrom":1767225600000,"createdAtTo":1769903999999,"jobCardId":"jc-filter","status":"Approved"} page=50",
       "#23 crm/finance:getFinanceOverview {"dateRange":{"from":"2026-01-01","to":"2026-01-31"}}",
     ],
   },
@@ -329,7 +329,7 @@ exports[`workspace subscriptions: finance 1`] = `
     "subscriptionCount": 42,
     "subscriptions": [
       "#8 crm/jobCards:listPage {} page=50",
-      "#21 crm/finance:listInvoices {"jobCardId":"jc-filter","status":"Approved"} page=50",
+      "#21 crm/finance:listInvoices {"createdAtFrom":1767225600000,"createdAtTo":1769903999999,"jobCardId":"jc-filter","status":"Approved"} page=50",
       "#23 crm/finance:getFinanceOverview {"dateRange":{"from":"2026-01-01","to":"2026-01-31"}}",
       "#24 crm/finance:listFinancePnl {"dateRange":{"from":"2026-01-01","to":"2026-01-31"}} page=50",
       "#25 crm/finance:listFinanceOutstanding {"dateRange":{"from":"2026-01-01","to":"2026-01-31"},"referenceDate":"2026-05-28"} page=50",
@@ -1539,7 +1539,7 @@ exports[`workspace subscriptions: tickets 1`] = `
     "subscriptionCount": 42,
     "subscriptions": [
       "#8 crm/jobCards:listPage {} page=50",
-      "#16 crm/ticketing:listTickets {"jobCardId":"jc-filter","ticketStatus":"Issued"} page=50",
+      "#16 crm/ticketing:listTickets {"createdAtFrom":1767225600000,"createdAtTo":1769903999999,"jobCardId":"jc-filter","ticketStatus":"Issued"} page=50",
     ],
   },
   "loading": {
@@ -1549,7 +1549,7 @@ exports[`workspace subscriptions: tickets 1`] = `
     "subscriptionCount": 42,
     "subscriptions": [
       "#8 crm/jobCards:listPage {} page=50",
-      "#16 crm/ticketing:listTickets {"jobCardId":"jc-filter","ticketStatus":"Issued"} page=50",
+      "#16 crm/ticketing:listTickets {"createdAtFrom":1767225600000,"createdAtTo":1769903999999,"jobCardId":"jc-filter","ticketStatus":"Issued"} page=50",
     ],
   },
   "searchReady": {
@@ -1567,7 +1567,7 @@ exports[`workspace subscriptions: tickets 1`] = `
     "subscriptionCount": 42,
     "subscriptions": [
       "#8 crm/jobCards:listPage {} page=50",
-      "#16 crm/ticketing:listTickets {"jobCardId":"jc-filter","ticketStatus":"Issued"} page=50",
+      "#16 crm/ticketing:listTickets {"createdAtFrom":1767225600000,"createdAtTo":1769903999999,"jobCardId":"jc-filter","ticketStatus":"Issued"} page=50",
     ],
   },
 }
@@ -1752,7 +1752,7 @@ exports[`workspace subscriptions: visa create 1`] = `
     "subscriptions": [
       "#8 crm/jobCards:listPage {} page=50",
       "#10 crm/travellers:listPage {"jobCardId":"jc-filter"} page=50",
-      "#13 crm/visa:list {"jobCardId":"jc-filter","status":"Approved"} page=50",
+      "#13 crm/visa:list {"createdAtFrom":1767225600000,"createdAtTo":1769903999999,"jobCardId":"jc-filter","status":"Approved"} page=50",
       "#41 crm/visa:listTravellersWithoutVisa {}",
     ],
   },
@@ -1764,7 +1764,7 @@ exports[`workspace subscriptions: visa create 1`] = `
     "subscriptions": [
       "#8 crm/jobCards:listPage {} page=50",
       "#10 crm/travellers:listPage {"jobCardId":"jc-filter"} page=50",
-      "#13 crm/visa:list {"jobCardId":"jc-filter","status":"Approved"} page=50",
+      "#13 crm/visa:list {"createdAtFrom":1767225600000,"createdAtTo":1769903999999,"jobCardId":"jc-filter","status":"Approved"} page=50",
       "#41 crm/visa:listTravellersWithoutVisa {}",
     ],
   },
@@ -1788,7 +1788,7 @@ exports[`workspace subscriptions: visa create 1`] = `
     "subscriptions": [
       "#8 crm/jobCards:listPage {} page=50",
       "#10 crm/travellers:listPage {"jobCardId":"jc-filter"} page=50",
-      "#13 crm/visa:list {"jobCardId":"jc-filter","status":"Approved"} page=50",
+      "#13 crm/visa:list {"createdAtFrom":1767225600000,"createdAtTo":1769903999999,"jobCardId":"jc-filter","status":"Approved"} page=50",
       "#41 crm/visa:listTravellersWithoutVisa {}",
     ],
   },
@@ -1812,7 +1812,7 @@ exports[`workspace subscriptions: visa tracking 1`] = `
     "subscriptionCount": 42,
     "subscriptions": [
       "#8 crm/jobCards:listPage {} page=50",
-      "#13 crm/visa:list {"jobCardId":"jc-filter","status":"Approved"} page=50",
+      "#13 crm/visa:list {"createdAtFrom":1767225600000,"createdAtTo":1769903999999,"jobCardId":"jc-filter","status":"Approved"} page=50",
     ],
   },
   "loading": {
@@ -1822,7 +1822,7 @@ exports[`workspace subscriptions: visa tracking 1`] = `
     "subscriptionCount": 42,
     "subscriptions": [
       "#8 crm/jobCards:listPage {} page=50",
-      "#13 crm/visa:list {"jobCardId":"jc-filter","status":"Approved"} page=50",
+      "#13 crm/visa:list {"createdAtFrom":1767225600000,"createdAtTo":1769903999999,"jobCardId":"jc-filter","status":"Approved"} page=50",
     ],
   },
   "searchReady": {
@@ -1840,7 +1840,7 @@ exports[`workspace subscriptions: visa tracking 1`] = `
     "subscriptionCount": 42,
     "subscriptions": [
       "#8 crm/jobCards:listPage {} page=50",
-      "#13 crm/visa:list {"jobCardId":"jc-filter","status":"Approved"} page=50",
+      "#13 crm/visa:list {"createdAtFrom":1767225600000,"createdAtTo":1769903999999,"jobCardId":"jc-filter","status":"Approved"} page=50",
     ],
   },
 }

@@ -565,7 +565,7 @@ function TableRow<Row extends PortalDataRow>({
   return (
     <tr
       aria-current={open || undefined}
-      className={`group/row ${marked ? "bg-portal-accent-soft" : "bg-white hover:bg-brand-light"} ${opens ? "portal-press-row cursor-pointer" : ""} ${saving ? "portal-saving" : ""}`}
+      className={`group/row ${marked ? "bg-portal-accent-soft" : "bg-white"} ${opens ? "portal-press-row cursor-pointer" : ""} ${opens && !marked ? "hover:bg-brand-light" : ""} ${saving ? "portal-saving" : ""}`}
       data-attention={attention?.tone}
       onClick={opens ? openFromRow : undefined}
     >

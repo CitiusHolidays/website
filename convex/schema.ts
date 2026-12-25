@@ -325,6 +325,7 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_status", ["status"])
+    .index("by_status_and_createdAt", ["status", "createdAt"])
     .index("by_entity", ["entityType", "entityId"])
     .index("by_type_status", ["type", "status"])
     .index("by_createdAt", ["createdAt"]),
@@ -2622,6 +2623,7 @@ export default defineSchema({
     .index("by_queryId", ["queryId"])
     .index("by_createdBy", ["createdBy"])
     .index("by_status", ["status"])
+    .index("by_status_and_createdAt", ["status", "createdAt"])
     .index("by_finalizedPdfStorageId", ["finalizedPdfStorageId"])
     .index("by_createdAt", ["createdAt"])
     .searchIndex("search_list", { searchField: "listSearchText" }),
@@ -2719,6 +2721,7 @@ export default defineSchema({
     .index("by_queryCode", ["queryCode"])
     .index("by_clientId", { fields: ["clientId"] })
     .index("by_salesStatus", ["salesStatus"])
+    .index("by_salesStatus_and_createdAt", ["salesStatus", "createdAt"])
     .index("by_salesStatus_and_jobCardId_and_createdAt", [
       "salesStatus",
       "jobCardPreview.jobCardId",
@@ -3109,6 +3112,7 @@ export default defineSchema({
   })
     .index("by_staffId", ["staffId"])
     .index("by_status", ["status"])
+    .index("by_status_and_createdAt", ["status", "createdAt"])
     .index("by_headReviewStatus", ["headReviewStatus"])
     .index("by_hrReviewStatus", ["hrReviewStatus"])
     .index("by_startDate", ["startDate"])
@@ -3228,6 +3232,8 @@ export default defineSchema({
     .index("by_travellerId", ["travellerId"])
     .index("by_pnrId", ["pnrId"])
     .index("by_ticketStatus", ["ticketStatus"])
+    .index("by_ticketStatus_and_createdAt", ["ticketStatus", "createdAt"])
+    .index("by_ticketType_and_createdAt", ["ticketType", "createdAt"])
     .index("by_createdAt", ["createdAt"]),
 
   /** The checklist Operations give a trip's travellers; one per Job Card. */
@@ -3456,6 +3462,7 @@ export default defineSchema({
     .index("by_jobCardId", ["jobCardId"])
     .index("by_jobCardId_createdAt", ["jobCardId", "createdAt"])
     .index("by_createdAt", ["createdAt"])
+    .index("by_hotelAllocation_and_createdAt", ["hotelAllocation", "createdAt"])
     .index("by_travelBatchId", ["travelBatchId"])
     .index("by_jobCardId_and_travelBatchId", ["jobCardId", "travelBatchId"])
     .index("by_jobCardId_importKey", ["jobCardId", "importKey"])
@@ -3541,5 +3548,6 @@ export default defineSchema({
     .index("by_travellerId", ["travellerId"])
     .index("by_jobCardId", ["jobCardId"])
     .index("by_status", ["status"])
+    .index("by_status_and_createdAt", ["status", "createdAt"])
     .index("by_createdAt", ["createdAt"]),
 });

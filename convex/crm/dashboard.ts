@@ -12,8 +12,9 @@ import {
   handleHomeQueries,
   handleHomeTrend,
 } from "./dashboardHomeReads";
-import { GROUP_TABLES, type OwnGroups, PENDING_VISA_STATUSES } from "./dashboardOwnRows";
+import { GROUP_TABLES, type OwnGroups } from "./dashboardOwnRows";
 import { loadDashboardSummarySnapshot } from "./dashboardSummaryRows";
+import { type FigureId, isCounted, TICKET_SET_STATUSES } from "./figureLists";
 import {
   CEMENT_QUERY_TYPES,
   canSeeAllPortalRecords,
@@ -319,19 +320,16 @@ function buildMetricTrend(current: number, prior: number) {
   };
 }
 
-const TICKET_ATTENTION_STATUSES = new Set([
-  "Name Change Required",
-  "Reissue Required",
-  "Refund Pending",
-]);
+const isActiveQuery = (query: Doc<"queries">) => isCounted("activeQueries", query);
 
-const isActiveQuery = (query: { salesStatus: string }) =>
-  query.salesStatus !== "Order Confirmed" && query.salesStatus !== "Order Lost";
+const isConfirmedQuery = (query: Doc<"queries">) => isCounted("confirmedJobs", query);
 
-const isConfirmedQuery = (query: { salesStatus: string }) =>
-  query.salesStatus === "Order Confirmed";
+const isClosedQuery = (query: Doc<"queries">) => isCounted("lostQueries", query);
 
-const isClosedQuery = (query: { salesStatus: string }) => query.salesStatus === "Order Lost";
+const isSentProposal = (proposal: Doc<"proposals">) => isCounted("proposalsSent", proposal);
+
+const countRows = (figure: FigureId, rows: readonly Parameters<typeof isCounted>[1][]) =>
+  rows.filter((row) => isCounted(figure, row)).length;
 
 function countQueriesByType<T extends { queryType: string }>(
   records: T[],
@@ -416,7 +414,7 @@ function addOverdueInvoiceActions(
       createdAt: invoice.updatedAt ? new Date(invoice.updatedAt).toISOString() : undefined,
       entityId: invoice._id,
       entityType: "invoice",
-      href: "/portal/finance",
+      href: getNotificationHref({ entityId: invoice._id, entityType: "invoice", title: "" }),
       id: invoice._id,
       label: `${invoice.invoiceNumber} has overdue balance`,
       type: "finance",
@@ -452,7 +450,7 @@ function addMissingJobCardActions(
 
 function addTicketAttentionActions(actions: UrgentAction[], tickets: AttentionTicketRow[]) {
   for (const ticket of tickets) {
-    if (!TICKET_ATTENTION_STATUSES.has(ticket.ticketStatus)) {
+    if (!isCounted("ticketsAttention", ticket)) {
       continue;
     }
     const entityId = ticket._id;
@@ -728,7 +726,7 @@ export function buildTicketAttentionQueue(
   tickets: Array<{ _id: string; ticketNumber?: string; ticketStatus: string }>
 ) {
   return tickets
-    .filter((ticket) => TICKET_ATTENTION_STATUSES.has(ticket.ticketStatus))
+    .filter((ticket) => isCounted("ticketsAttention", ticket))
     .slice(0, 8)
     .map((ticket) => ({
       // SAFETY: tickets is populated exclusively from the tickets table query above.
@@ -1136,7 +1134,7 @@ export const getPortalSummary = convexQuery({
 
     const queryTypesForCounts = summaryQueryTypes(shouldApplyCementScope(access));
 
-    const activeJobs = jobCards.filter((job) => job.status !== "Closed");
+    const activeJobs = jobCards.filter((job) => isCounted("jobCardsOpen", job));
     const progressJobs = Array.from(
       new Map(
         [
@@ -1171,7 +1169,7 @@ export const getPortalSummary = convexQuery({
     ]);
     const jobAggregateById = new Map(jobAggregateEntries);
     const queriesById = new Map(queries.map((queryRow) => [String(queryRow._id), queryRow]));
-    const ticketsIssued = tickets.filter((ticket) => ticket.ticketStatus === "Issued").length;
+    const ticketsIssued = countRows("ticketsIssued", tickets);
     const visaApproved = visas.filter((visa) =>
       ["Approved", "Not Required"].includes(visa.status)
     ).length;
@@ -1189,12 +1187,7 @@ export const getPortalSummary = convexQuery({
     const activeQueryRecords = queries.filter(isActiveQuery);
     const confirmedQueryRecords = queries.filter(isConfirmedQuery);
     const closedQueryRecords = queries.filter(isClosedQuery);
-    const departures30d = activeJobs.filter(
-      (job) =>
-        job.travelStartDate &&
-        job.travelStartDate >= nowDate &&
-        job.travelStartDate <= daysFromIso(nowDate, 30)
-    ).length;
+    const departures30d = jobCards.filter((job) => isCounted("departures30d", job, nowDate)).length;
     const passportDone = travellers.filter(
       (traveller) => traveller.passportStatus === "Received"
     ).length;
@@ -1257,10 +1250,10 @@ export const getPortalSummary = convexQuery({
       isActiveQuery
     );
     const last30ProposalsSent = filterRecordsByDateRange(proposals, last30Range).filter(
-      (proposal) => proposal.status === "Sent"
+      isSentProposal
     );
     const prior30ProposalsSent = filterRecordsByDateRange(proposals, prior30Range).filter(
-      (proposal) => proposal.status === "Sent"
+      isSentProposal
     );
     const last30Confirmed = filterRecordsByDateRange(queries, last30Range).filter(isConfirmedQuery);
     const prior30Confirmed = filterRecordsByDateRange(queries, prior30Range).filter(
@@ -1354,30 +1347,17 @@ export const getPortalSummary = convexQuery({
         jobCardsPending: snapshot.jobCardsPending,
         outstandingAmount: canViewFinance ? aggregateOutstandingAmount : 0,
         paymentPending: canViewFinance
-          ? aggregateValue(
-              "invoices.pending",
-              invoices.filter((invoice) => invoice.balanceAmount > 0).length
-            )
+          ? aggregateValue("invoices.pending", countRows("outstanding", invoices))
           : 0,
         pendingApprovals: aggregateValue(
           "approvals.pending",
-          approvals.filter((approval) => approval.status === "Pending").length
+          countRows("pendingApprovals", approvals)
         ),
-        proposalsSent: aggregateValue(
-          "proposals.sent",
-          proposals.filter((proposal) => proposal.status === "Sent").length
-        ),
+        proposalsSent: aggregateValue("proposals.sent", proposals.filter(isSentProposal).length),
         revenuePipeline: canViewFinance ? aggregateValue("invoices.expected", revenuePipeline) : 0,
         ticketsIssued: aggregateTicketsIssued,
-        ticketsPending: aggregateValue(
-          "tickets.pending",
-          tickets.filter((ticket) => ticket.ticketStatus === "Pending Issue").length
-        ),
-        visaPending: aggregateValue(
-          "visas.pending",
-          visas.filter((visa) => PENDING_VISA_STATUSES.some((status) => status === visa.status))
-            .length
-        ),
+        ticketsPending: aggregateValue("tickets.pending", countRows("ticketsPending", tickets)),
+        visaPending: aggregateValue("visas.pending", countRows("visaPending", visas)),
       },
       metricTrends: {
         activeQueries: buildMetricTrend(
@@ -1492,22 +1472,22 @@ export const getPortalSummary = convexQuery({
       recentActivity: [],
       ticketAttentionQueue,
       ticketingStats: {
-        cancelReq:
-          aggregateValue(
-            "tickets.status.Refund Pending",
-            tickets.filter((ticket) => ticket.ticketStatus === "Refund Pending").length
-          ) +
-          aggregateValue(
-            "tickets.status.Cancelled",
-            tickets.filter((ticket) => ticket.ticketStatus === "Cancelled").length
-          ),
+        cancelReq: TICKET_SET_STATUSES.refundOrCancelled.reduce(
+          (sum, status) =>
+            sum +
+            aggregateValue(
+              `tickets.status.${status}`,
+              tickets.filter((ticket) => ticket.ticketStatus === status).length
+            ),
+          0
+        ),
         onHold: aggregateValue(
           "tickets.status.Pending Issue",
-          tickets.filter((ticket) => ticket.ticketStatus === "Pending Issue").length
+          countRows("ticketsPending", tickets)
         ),
         reissue: aggregateValue(
           "tickets.status.Reissue Required",
-          tickets.filter((ticket) => ticket.ticketStatus === "Reissue Required").length
+          countRows("ticketsReissue", tickets)
         ),
         upcomingDep: departures30d,
       },

@@ -245,7 +245,11 @@ test("today is due, yesterday's departure is not, and yesterday's invoice is ove
   ]);
   await f.job({ travelStartDate: "2026-12-20" });
   await f.enquiry({ travelStartDate: "2026-12-20" });
-  await f.invoice(today, { balanceAmount: 750, dueDate: "2026-12-20", invoiceNumber: "INV-late" });
+  const late = await f.invoice(today, {
+    balanceAmount: 750,
+    dueDate: "2026-12-20",
+    invoiceNumber: "INV-late",
+  });
   await f.invoice(today, { dueDate: TODAY, invoiceNumber: "INV-today" });
   const result = await director.dueSoon();
   expect(result.rows).toEqual([
@@ -254,8 +258,8 @@ test("today is due, yesterday's departure is not, and yesterday's invoice is ove
       clientName: "Acme",
       code: "INV-late",
       date: "2026-12-20",
-      href: "/portal/finance",
-      id: expect.any(String),
+      href: `/portal/finance?open=invoice&id=${late}`,
+      id: late,
       jobCode: "JC-today",
       kind: "invoice",
       overdue: true,
@@ -266,7 +270,7 @@ test("today is due, yesterday's departure is not, and yesterday's invoice is ove
       code: "JC-today",
       date: TODAY,
       destination: "",
-      href: `/portal/job-cards?open=jobCard&id=${today}`,
+      href: `/portal/job-cards/${today}`,
       id: today,
       jobCardId: today,
       kind: "departure",

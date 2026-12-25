@@ -17,6 +17,9 @@ interface InboxItem {
   title?: string;
 }
 
+/** Where a notice leads, or null when this person has no page for it: then it shows no arrow. */
+type HrefOf<T> = (item: T) => string | null;
+
 /** Older read history for the Notifications page. The bell never passes this. */
 export interface NotificationHistoryControl {
   canLoadOlder: boolean;
@@ -29,6 +32,7 @@ export interface NotificationHistoryControl {
 export function NotificationInbox<T extends InboxItem>({
   compact = false,
   history,
+  hrefOf,
   items,
   loading = false,
   now,
@@ -36,6 +40,7 @@ export function NotificationInbox<T extends InboxItem>({
 }: {
   compact?: boolean;
   history?: NotificationHistoryControl;
+  hrefOf: HrefOf<T>;
   items: T[];
   loading?: boolean;
   /** Fixed reference time for tests; defaults to the time the inbox mounted. */
@@ -70,6 +75,7 @@ export function NotificationInbox<T extends InboxItem>({
         <NotificationInboxContents
           compact={compact}
           hasItems={items.length > 0}
+          hrefOf={hrefOf}
           loading={loading}
           now={now ?? mountedAt}
           onActivate={onActivate}
@@ -141,10 +147,12 @@ function UnreadDot({ unread }: { unread: boolean }) {
 
 function NotificationInboxRow<T extends InboxItem>({
   compact,
+  hrefOf,
   item,
   onActivate,
 }: {
   compact: boolean;
+  hrefOf: HrefOf<T>;
   item: T;
   onActivate: (item: T) => void;
 }) {
@@ -175,7 +183,7 @@ function NotificationInboxRow<T extends InboxItem>({
         {!compact && time ? (
           <InboxTime className="shrink-0 leading-5" item={item} time={time} />
         ) : null}
-        {item.entityId && item.entityType ? (
+        {hrefOf(item) ? (
           <ArrowUpRight aria-hidden className="mt-0.5 shrink-0 text-brand-muted" size={15} />
         ) : null}
       </Button>
@@ -185,9 +193,11 @@ function NotificationInboxRow<T extends InboxItem>({
 
 /** One notice of an open run. The run's row has said the title, so this says only what differs. */
 function NotificationRunItem<T extends InboxItem>({
+  hrefOf,
   item,
   onActivate,
 }: {
+  hrefOf: HrefOf<T>;
   item: T;
   onActivate: (item: T) => void;
 }) {
@@ -208,7 +218,7 @@ function NotificationRunItem<T extends InboxItem>({
           {item.body || item.title}
         </span>
         {time ? <InboxTime className="shrink-0 leading-5" item={item} time={time} /> : null}
-        {item.entityId && item.entityType ? (
+        {hrefOf(item) ? (
           <ArrowUpRight aria-hidden className="mt-0.5 shrink-0 text-brand-muted" size={15} />
         ) : null}
       </Button>
@@ -225,11 +235,13 @@ function runReadState(unread: number, count: number) {
 
 /** The same notice several times in a row, as one row that opens in place. Opening it reads nothing. */
 function NotificationRun<T extends InboxItem>({
+  hrefOf,
   items,
   onActivate,
   onToggle,
   open,
 }: {
+  hrefOf: HrefOf<T>;
   items: T[];
   onActivate: (item: T) => void;
   onToggle: (items: T[], open: boolean) => void;
@@ -273,7 +285,12 @@ function NotificationRun<T extends InboxItem>({
       {open ? (
         <ul aria-label={newest.title} className="pb-1" id={listId}>
           {items.map((item) => (
-            <NotificationRunItem item={item} key={item.id} onActivate={onActivate} />
+            <NotificationRunItem
+              hrefOf={hrefOf}
+              item={item}
+              key={item.id}
+              onActivate={onActivate}
+            />
           ))}
         </ul>
       ) : null}
@@ -283,11 +300,13 @@ function NotificationRun<T extends InboxItem>({
 
 function NotificationInboxDayGroups<T extends InboxItem>({
   compact,
+  hrefOf,
   now,
   onActivate,
   visible,
 }: {
   compact: boolean;
+  hrefOf: HrefOf<T>;
   now: number;
   onActivate: (item: T) => void;
   visible: T[];
@@ -329,6 +348,7 @@ function NotificationInboxDayGroups<T extends InboxItem>({
                   }
                   return run.length > 1 ? (
                     <NotificationRun
+                      hrefOf={hrefOf}
                       items={run}
                       key={oldest.id}
                       onActivate={onActivate}
@@ -338,6 +358,7 @@ function NotificationInboxDayGroups<T extends InboxItem>({
                   ) : (
                     <NotificationInboxRow
                       compact={compact}
+                      hrefOf={hrefOf}
                       item={oldest}
                       key={oldest.id}
                       onActivate={onActivate}
@@ -356,6 +377,7 @@ function NotificationInboxDayGroups<T extends InboxItem>({
 function NotificationInboxContents<T extends InboxItem>({
   compact,
   hasItems,
+  hrefOf,
   loading,
   now,
   onActivate,
@@ -364,6 +386,7 @@ function NotificationInboxContents<T extends InboxItem>({
 }: {
   compact: boolean;
   hasItems: boolean;
+  hrefOf: HrefOf<T>;
   loading: boolean;
   now: number;
   onActivate: (item: T) => void;
@@ -404,6 +427,7 @@ function NotificationInboxContents<T extends InboxItem>({
   return (
     <NotificationInboxDayGroups
       compact={compact}
+      hrefOf={hrefOf}
       now={now}
       onActivate={onActivate}
       visible={visible}

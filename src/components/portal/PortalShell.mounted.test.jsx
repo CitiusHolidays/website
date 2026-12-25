@@ -494,7 +494,7 @@ describe("PortalShell menu and notification contracts", () => {
     const root = createRoot(container);
     await act(async () =>
       root.render(
-        <PortalShell access={{ allowed: true, permissions: [], roles: ["Sales"] }}>
+        <PortalShell access={{ allowed: true, permissions: ["view:proposals"], roles: ["Sales"] }}>
           <p>Workspace</p>
         </PortalShell>
       )

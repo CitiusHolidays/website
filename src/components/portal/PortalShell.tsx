@@ -36,7 +36,7 @@ import {
   getPortalPerformanceTarget,
   markPortalNavigationRouteReady,
 } from "@/lib/portal/navigationPerformance";
-import { getNotificationHref } from "@/lib/portal/notificationTargets";
+import { recordHrefFor } from "@/lib/portal/notificationPaths";
 import { leavePageFor } from "@/lib/portal/pageLeave";
 import { getAccessibleNavGroups } from "@/lib/portal/permissions";
 import { type PortalNavGroup, usesPlainSidebar } from "@/lib/portal/portalNavAreas";
@@ -147,15 +147,13 @@ export default function PortalShell({
     rememberPortalSidebar(form);
   }, [form]);
 
+  const notificationHref = (item: NotificationItem) =>
+    recordHrefFor({ ...item, title: item.title ?? "" }, access);
   const handleNotificationClick = (item: NotificationItem) => {
     markNotificationRead({ notificationId: item.id }).catch(ignoreAsyncError);
     setOpenMenu(null);
-    if (item.entityType && item.entityId) {
-      const href = getNotificationHref({
-        entityId: item.entityId,
-        entityType: item.entityType,
-        title: item.title,
-      });
+    const href = notificationHref(item);
+    if (href) {
       leavePageFor(href, () => router.push(href));
     }
   };
@@ -172,6 +170,7 @@ export default function PortalShell({
     open: openMenu === menu,
   });
   const bell = {
+    hrefOf: notificationHref,
     loading: notificationBellState === undefined,
     onActivate: handleNotificationClick,
     shouldReduceMotion,

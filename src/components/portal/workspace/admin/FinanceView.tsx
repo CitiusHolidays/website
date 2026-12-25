@@ -1,10 +1,12 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { PortalTabs } from "@/components/portal/PortalTabs";
 import { SelectableDataTable } from "@/components/portal/SelectableDataTable";
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
 import { markPortalNavigationFirstContent } from "@/lib/portal/navigationPerformance";
+import { resolveTabId } from "@/lib/portal/portalTabs";
 import { moreRowsFrom } from "@/lib/portal/portalTanStackTableEquivalence";
 import type {
   FinanceViewProps,
@@ -31,13 +33,18 @@ const TABS = [
   { id: "invoices", label: "Invoices" },
   { id: "pnl", label: "Tour-wise P&L" },
 ];
+const TAB_IDS = TABS.map((item) => item.id);
 
 /**
  * What is owed comes first. The search and all filters but the dates reach only the invoices, so using
- * one shows them; clearing it goes back to the table that was open before.
+ * one shows them; clearing it goes back to the table that was open before. An address can name the tab.
  */
 function useFinanceTab(invoicesFiltered: boolean) {
-  const [tabs, setTabs] = useState({ filtered: "invoices", plain: "outstanding" });
+  const named = useSearchParams()?.get("tab") ?? null;
+  const [tabs, setTabs] = useState({
+    filtered: "invoices",
+    plain: resolveTabId(TAB_IDS, named, "outstanding"),
+  });
   const key = invoicesFiltered ? "filtered" : "plain";
   const setTab = (tab: string) => setTabs((current) => ({ ...current, [key]: tab }));
   return [tabs[key], setTab] as const;

@@ -350,6 +350,21 @@ describe("Opening a record from its row", () => {
     await view.unmount();
   });
 
+  test("A row lights up under the mouse only when pressing it opens a record", async () => {
+    const classesOf = async (props) => {
+      const view = await mount(table(props));
+      const { className } = view.container.querySelector("tbody tr");
+      await view.unmount();
+      return className.split(" ");
+    };
+    const opening = await classesOf({ onOpenRow: noop });
+    expect(opening).toContain("hover:bg-brand-light");
+    expect(opening).toContain("cursor-pointer");
+    const plain = await classesOf({});
+    expect(plain.filter((name) => name.startsWith("hover:"))).toEqual([]);
+    expect(plain).not.toContain("cursor-pointer");
+  });
+
   test("Only a row or card that opens a record answers a press", async () => {
     const view = await mount(table({ onOpenRow: noop }));
     await drawBothRowLayouts();

@@ -128,7 +128,7 @@ const BLOCK_VIEWS = {
     />
   ),
   away: ({ data, today }) => <HomeAway data={data.leave.away} today={today} />,
-  changes: ({ data }) => <HomeChanges rows={data.changes} />,
+  changes: ({ access, data }) => <HomeChanges access={access} rows={data.changes} />,
   costing: (home) => <HomeNeeds {...home.actions} data={home.data.queries} lane="contracting" />,
   counts: ({ data, dateRange, has, personaId, reads, summary }) => {
     const metrics = buildHomeMetrics({
@@ -279,6 +279,7 @@ export function DashboardView({
   );
 
   const home = {
+    access,
     actions: {
       decideApproval,
       decideLeave,

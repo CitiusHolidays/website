@@ -1,10 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import {
-  buildModalInitial,
-  getNotificationHref,
-  isDeepLinkDataReady,
-  resolveDeepLink,
-} from "./notificationTargets";
+import { getNotificationHref } from "./notificationPaths";
+import { buildModalInitial, isDeepLinkDataReady, resolveDeepLink } from "./notificationTargets";
 
 describe("NotificationTargets", () => {
   test("Maps query notifications to team assignment on queries list", () => {
@@ -55,7 +51,7 @@ describe("NotificationTargets", () => {
         entityType: "query",
         title: "Order confirmed — assign owners",
       })
-    ).toBe("/portal/job-cards");
+    ).toBe("/portal/queries?open=query&id=query123");
   });
 
   test("Maps inbound intent notifications to the inbound lead review workspace", () => {
@@ -68,14 +64,14 @@ describe("NotificationTargets", () => {
     ).toBe("/portal/inbound-leads?open=inboundIntent&id=inbound123");
   });
 
-  test("Maps job card notifications to job card modal", () => {
+  test("Maps job card notifications to the Job Card, and assignment ones to their form", () => {
     expect(
       getNotificationHref({
         entityId: "job123",
         entityType: "jobCard",
         title: "Job Card opened",
       })
-    ).toBe("/portal/job-cards?open=jobCard&id=job123");
+    ).toBe("/portal/job-cards/job123");
     expect(
       getNotificationHref({
         entityId: "job123",

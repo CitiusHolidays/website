@@ -180,7 +180,7 @@ Entry: `src/app/portal/layout.js` → `PortalAuthBoundary.js` → `PortalShell`.
 
 - From 1024px: sidebar (`shell/PortalSidebar.tsx`) with logo → `/portal`, search, notification bell
   with "View all notifications" → `/portal/activity`, the pages, Due soon (rows open the Job Card,
-  query or `/portal/finance`), saved views and the account menu.
+  query or invoice), saved views and the account menu.
 - Below 1024px: header with logo, search and bell; bottom bar with up to four pages and **More**
   (`shell/PortalBottomBar.tsx`); More opens the whole menu as a sheet (`shell/PortalMenuSheet.tsx`).
 - Account: Back to site → `/`, Sign out → `/`, in the sidebar's account menu and in the phone sheet.
@@ -279,13 +279,13 @@ to `/portal` (see [boundaries](#error-not-found-and-loading-boundaries)).
 
 ### Notification links
 
-Two builders produce portal links: `src/lib/portal/notificationPaths.js` (in-app) and
-`convex/crm/notificationPaths.ts` (email). They agree for query, proposal, job card, ticket, leave,
-approval, inbound lead and post-tour report (`convex/crm/dashboardPaths.test.ts` checks the pair).
-The email change takes effect once the Convex functions are deployed. Expense-approval
-notifications open `/portal/expenses`. Tour Manager allocation notifications carry the assignment
-id and open `/portal/job-cards/tour-manager/<assignmentId>` in both builders, so notifications
-already in the bell get the new link too.
+`convex/crm/notificationPaths.ts` holds every destination, for the app and for emails
+(`src/lib/portal/notificationPaths.js` passes it on to the pages). Each record opens on its own page,
+and only for a person who may open that page: a Job Card at `/portal/job-cards/<id>`, a leave request,
+an invoice or an expense in the drawer of its list. A decided approval goes through
+`/portal/expenses/approval/<approvalId>` and a Tour Manager allocation through
+`/portal/job-cards/tour-manager/<assignmentId>`, so notices already in the bell get the new link too.
+Email links change once the Convex functions are deployed.
 
 ## HTTP API (for orientation)
 

@@ -3,7 +3,7 @@
 import { ShortText } from "@/components/portal/ShortText";
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
 import { buildContractingSurfaceStatusAction } from "@/lib/portal/contractingQueryActions";
-import { buildDashboardListUrl } from "@/lib/portal/dashboardLinks";
+import { buildDashboardListUrl, buildFigureHref } from "@/lib/portal/dashboardLinks";
 import { buildQueryStatusAction } from "@/lib/portal/queryStatusAction";
 import { shortDestination } from "@/lib/portal/shortText";
 import { HomeAction, HomeQueueList, HomeQueueRow } from "./HomeQueue";
@@ -23,14 +23,16 @@ const REASON_TEXT = {
 
 const LANES = {
   contracting: {
-    all: "contracting queries",
+    all: "queries to cost or send",
     empty: "No query is waiting to be costed or sent.",
+    figure: "queriesToCost",
     title: "To cost or send",
     view: "contracting",
   },
   sales: {
-    all: "queries",
+    all: "queries that need you",
     empty: "None of your open queries needs a decision or a detail.",
+    figure: "queriesNeedingYou",
     title: "Your queries that need you",
     view: "queries",
   },
@@ -104,7 +106,7 @@ export function HomeNeeds({ data, has, lane, openModal, submitToContracting, tod
   return (
     <HomeSection
       count={formatTotal(data.needsTotal, data.complete)}
-      link={{ all: words.all, href: buildDashboardListUrl({ view: words.view }) }}
+      link={{ all: words.all, href: buildFigureHref(words.figure) }}
       title={words.title}
     >
       <HomeQueueList>

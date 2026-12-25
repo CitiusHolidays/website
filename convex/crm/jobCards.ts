@@ -80,7 +80,10 @@ export const listPage = query({
     createdAtTo: v.optional(v.number()),
     paginationOpts: paginationOptsValidator,
     queryType: v.optional(v.string()),
+    /** The reader's own day, YYYY-MM-DD, which "departing" counts from. */
+    referenceDate: v.optional(v.string()),
     search: v.optional(v.string()),
+    show: v.optional(v.union(v.literal("departing"), v.literal("open"))),
     status: v.optional(JOB_CARD_STATUS),
   },
   handler: handleJobCardListPage,
