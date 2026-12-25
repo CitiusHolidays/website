@@ -4,12 +4,12 @@ import { join } from "node:path";
 import { canAccessPage, getPermissionsForRoles } from "../../src/lib/portal/permissions.js";
 import { canAccessPortalRoute, PORTAL_ROUTES } from "../../src/lib/portal/portalRouteManifest";
 import {
-  ALL_ROLES,
-  CONTRACTING_TEAM_ROLES,
-  EXTERNAL_TOUR_MANAGER_PERMISSIONS,
-  SALES_REP_ROLES,
-  TICKETING_TEAM_ROLES,
-} from "./lib/rolePolicy";
+  NOTICE_CASES as cases,
+  EVERY_READER as EVERYBODY,
+  EXTERNAL_READER as EXTERNAL,
+  type NoticeReader as Reader,
+} from "../../test-helpers/notices";
+import { EXTERNAL_TOUR_MANAGER_PERMISSIONS } from "./lib/rolePolicy";
 import {
   canOpenRecordPage,
   NOTIFICATION_ENTITY_TYPES,
@@ -18,199 +18,6 @@ import {
   recordDestinations,
   recordHrefFor,
 } from "./notificationPaths";
-
-const EXTERNAL = "External tour manager";
-const EVERYBODY = [...ALL_ROLES, EXTERNAL] as const;
-const JOB_CARD_CREATORS = ["Accounts", "Accounts Head"] as const;
-// A "finance head" is known by their function, and their role can be either of these.
-const FINANCE_HEADS = ["Accounts Head", "Finance"] as const;
-const OPERATIONS_TEAM = ["Operations", "Operations Cement", "Operations Head"] as const;
-const QUERY_INTAKE = [
-  "Admin",
-  "Contracting Head",
-  "Directors",
-  "Head of Ticketing",
-  "Operations Head",
-] as const;
-
-type Reader = (typeof EVERYBODY)[number];
-
-interface NoticeKind {
-  /** Readers whose role has no page for it. They get the notice without an arrow. */
-  closedTo?: readonly Reader[];
-  entityType: string;
-  readers: readonly Reader[];
-  titles: readonly string[];
-}
-
-/** Every notice the server writes, and the roles of the people it can reach. */
-const NOTICES: NoticeKind[] = [
-  {
-    entityType: "approval",
-    readers: ["Directors", "Finance"],
-    titles: ["Expense finance approval requested"],
-  },
-  {
-    entityType: "approval",
-    readers: EVERYBODY,
-    titles: ["Approval Approved", "Approval Needs Info", "Approval Rejected"],
-  },
-  {
-    entityType: "expense",
-    readers: EVERYBODY,
-    titles: ["Expense approved", "Expense manager approval requested", "Expense rejected"],
-  },
-  {
-    entityType: "inboundQueryIntent",
-    readers: ["Sales", "Sales Head"],
-    titles: ["New website enquiry", "Qualified inbound query"],
-  },
-  {
-    entityType: "invoice",
-    readers: FINANCE_HEADS,
-    titles: ["Invoice has overdue balance"],
-  },
-  {
-    // Sales hears that the Job Card exists, and may not open Job Cards.
-    closedTo: SALES_REP_ROLES,
-    entityType: "jobCard",
-    readers: [...FINANCE_HEADS, ...SALES_REP_ROLES],
-    titles: ["Job Card opened"],
-  },
-  {
-    closedTo: ["HR", ...SALES_REP_ROLES],
-    entityType: "jobCard",
-    readers: EVERYBODY,
-    titles: ["Job Card access shared"],
-  },
-  {
-    entityType: "jobCard",
-    readers: [...CONTRACTING_TEAM_ROLES, ...OPERATIONS_TEAM, ...TICKETING_TEAM_ROLES],
-    titles: [
-      "Contracting assignment",
-      "Job Card needs operations owner",
-      "Job Card opened on your query",
-      "Job Card opened — start operations",
-      "Operations assignment",
-      "Passport validity blocks departure",
-      "Ticket blockers before departure",
-      "Ticketing assignment",
-      "Visa blockers before departure",
-    ],
-  },
-  {
-    entityType: "leave",
-    readers: ALL_ROLES,
-    titles: [
-      "Leave awaiting final authority approval",
-      "Leave awaiting your approval",
-      "Leave ready for HR approval",
-      "Leave request pending",
-      "Leave submitted for HR review",
-    ],
-  },
-  {
-    entityType: "postTourReport",
-    readers: ALL_ROLES,
-    titles: ["Post-tour report submitted"],
-  },
-  {
-    closedTo: ["Sales"],
-    entityType: "productionTest",
-    readers: ["Sales"],
-    titles: ["Production Test notification"],
-  },
-  {
-    closedTo: [
-      "Accounts",
-      "Accounts Head",
-      "Finance",
-      "HR",
-      "Operations",
-      "Operations Cement",
-      "Tour Manager",
-      EXTERNAL,
-    ],
-    entityType: "proposal",
-    readers: EVERYBODY,
-    titles: ["Proposal access shared"],
-  },
-  {
-    entityType: "proposal",
-    readers: SALES_REP_ROLES,
-    titles: ["Proposal document revised", "Proposal document uploaded"],
-  },
-  {
-    entityType: "query",
-    readers: JOB_CARD_CREATORS,
-    titles: ["Job Card assigned", "Order confirmed — open Job Card"],
-  },
-  {
-    closedTo: ["Finance"],
-    entityType: "query",
-    readers: [...JOB_CARD_CREATORS, "Finance"],
-    titles: ["Confirmed query needs Job Card"],
-  },
-  {
-    // Finance is told, and has neither the queries nor Job Card creation.
-    closedTo: ["Finance"],
-    entityType: "query",
-    readers: ["Finance"],
-    titles: ["Order confirmed"],
-  },
-  {
-    entityType: "query",
-    readers: QUERY_INTAKE,
-    titles: [
-      "Assign Ticketing SPOC",
-      "Order confirmed — prepare operations",
-      "Order lost",
-      "Query needs Contracting SPOC",
-      "Query ready for assignment",
-      "Query submitted to Contracting",
-      "Query team assigned by Sales",
-      "Query team assignment updated",
-      "Sales revision — contracting oversight",
-      "Sales revision — operations oversight",
-      "Sales revision — ticketing oversight",
-    ],
-  },
-  {
-    entityType: "query",
-    readers: [...CONTRACTING_TEAM_ROLES, ...TICKETING_TEAM_ROLES],
-    titles: [
-      "Contracting assignment",
-      "Order confirmed on your query",
-      "Order lost on your query",
-      "Query submitted for proposal work",
-      "Query submitted for ticketing inputs",
-      "Revise proposal",
-      "Revise proposal costing",
-      "Ticketing assignment",
-    ],
-  },
-  {
-    entityType: "query",
-    readers: SALES_REP_ROLES,
-    titles: [
-      "Proposal document revised",
-      "Proposal document uploaded",
-      "Proposal ready for review",
-    ],
-  },
-  {
-    entityType: "ticket",
-    readers: [...OPERATIONS_TEAM, ...TICKETING_TEAM_ROLES],
-    titles: ["Ticket needs attention", "Ticketing action needed"],
-  },
-  {
-    // Anybody on the staff can be the Tour Manager of a trip.
-    closedTo: ["HR", ...SALES_REP_ROLES],
-    entityType: "tourManager",
-    readers: EVERYBODY,
-    titles: ["Tour Manager allocated", "Tour Manager allocation updated"],
-  },
-];
 
 function accessOf(reader: Reader) {
   const external = reader === EXTERNAL;
@@ -231,12 +38,6 @@ function pageIsOpen(page: RecordPage, access: ReturnType<typeof accessOf>) {
       })
     : canAccessPage(access, page);
 }
-
-const cases = NOTICES.flatMap(({ closedTo = [], entityType, readers, titles }) =>
-  titles.flatMap((title) =>
-    readers.map((reader) => ({ closed: closedTo.includes(reader), entityType, reader, title }))
-  )
-);
 
 describe("Every notice leads each of its readers to its record, or shows no arrow", () => {
   test("The page rule here is the pages' own, for every role", () => {

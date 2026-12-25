@@ -934,7 +934,7 @@ export interface ActivityViewProps {
     summaries: Array<{
       eventId: string;
       exhausted: number;
-      origin?: { href: string; label: string };
+      origin?: { href: string; label: string; opens?: boolean };
       queued: number;
       retrying: number;
       sending: number;

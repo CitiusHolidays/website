@@ -12,7 +12,7 @@ import {
 import { canReceiveNotification } from "./lib/notificationRecipients";
 import { PERMISSIONS } from "./lib/rolePolicy";
 import { requireStaff } from "./lib/staffAccess";
-import { getNotificationHref } from "./notificationPaths";
+import { type PageAccess, recordHrefFor } from "./notificationPaths";
 
 export const NOTIFICATION_EMAIL_DELIVERY_STATUSES = [
   "queued",
@@ -597,7 +597,14 @@ export const reconcileDeliverySummaryPage = internalMutation({
 const summaryValidator = v.object({
   eventId: v.string(),
   exhausted: v.number(),
-  origin: v.optional(v.object({ href: v.string(), label: v.string() })),
+  origin: v.optional(
+    v.object({
+      href: v.string(),
+      label: v.string(),
+      /** This reader may open `href`. Without it the title is plain text. */
+      opens: v.optional(v.boolean()),
+    })
+  ),
   queued: v.number(),
   retrying: v.number(),
   sending: v.number(),
@@ -618,6 +625,15 @@ const summaryResultValidator = v.object({
   ),
   summaries: v.array(summaryValidator),
 });
+
+/** What the email was about. An open tab from before `opens` links every title, so `href` stays safe. */
+function summaryOrigin(
+  notice: { entityId?: string; entityType?: string; title: string },
+  access: PageAccess
+) {
+  const href = recordHrefFor(notice, access);
+  return { href: href ?? "/portal/activity", label: notice.title, opens: href !== null };
+}
 
 /** One summary an event. Rows that share an event are parts of its count, so their counts add up. */
 function joinEventSummaries(rows: Doc<"notificationEmailEventSummaries">[]) {
@@ -703,14 +719,7 @@ export const listDeliverySummary = query({
           return {
             eventId: summary.eventId,
             exhausted: summary.exhausted,
-            origin: {
-              href: getNotificationHref({
-                entityId: notification.entityId,
-                entityType: notification.entityType,
-                title: notification.title,
-              }),
-              label: notification.title,
-            },
+            origin: summaryOrigin(notification, access),
             queued: summary.queued,
             retrying: summary.retrying,
             sending: summary.sending,
@@ -730,14 +739,7 @@ export const listDeliverySummary = query({
         return {
           eventId: summary.eventId,
           exhausted: summary.exhausted,
-          origin: {
-            href: getNotificationHref({
-              entityId: emailOrigin.entityId,
-              entityType: emailOrigin.entityType,
-              title: emailOrigin.label,
-            }),
-            label: emailOrigin.label,
-          },
+          origin: summaryOrigin({ ...emailOrigin, title: emailOrigin.label }, access),
           queued: summary.queued,
           retrying: summary.retrying,
           sending: summary.sending,

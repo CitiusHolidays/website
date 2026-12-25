@@ -118,7 +118,7 @@ function EmailDeliveryRow({
   return (
     <li className="py-2.5">
       <div className="flex items-baseline justify-between gap-3">
-        {summary.origin ? (
+        {summary.origin?.opens ? (
           <a
             className="min-w-0 break-words font-medium text-citius-blue text-sm underline-offset-4 hover:underline max-md:inline-flex max-md:min-h-11 max-md:items-center"
             href={summary.origin.href}
@@ -126,7 +126,9 @@ function EmailDeliveryRow({
             {summary.origin.label}
           </a>
         ) : (
-          <span className="min-w-0 font-medium text-brand-dark text-sm">Workflow email</span>
+          <span className="min-w-0 font-medium text-brand-dark text-sm">
+            {summary.origin?.label ?? "Workflow email"}
+          </span>
         )}
         <span className="shrink-0 text-brand-muted text-xs tabular-nums">
           {formatDate(summary.updatedAt)}

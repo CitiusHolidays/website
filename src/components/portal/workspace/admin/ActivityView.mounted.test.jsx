@@ -153,6 +153,35 @@ function activityLog(overrides = {}) {
 }
 
 describe("Activity email delivery visibility", () => {
+  test("A title this reader has no page for is plain text, not a link to where they are", async () => {
+    const { EmailDeliveryStatusRegion } = await import("./ActivityView");
+    const mounted = await render(
+      <EmailDeliveryStatusRegion
+        delivery={{
+          coverage: "complete",
+          summaries: [
+            {
+              eventId: "notification_1",
+              exhausted: 0,
+              origin: { href: "/portal/activity", label: "Job Card opened", opens: false },
+              queued: 0,
+              retrying: 0,
+              sending: 0,
+              sent: 1,
+              skipped: 0,
+              total: 1,
+              updatedAt: Date.UTC(2026, 7, 8),
+            },
+          ],
+        }}
+      />
+    );
+    await openEmailLog(mounted.container);
+    expect(mounted.container.textContent).toContain("Job Card opened");
+    expect(mounted.container.querySelector("a")).toBeNull();
+    await mounted.unmount();
+  });
+
   test("Renders privacy-safe retry and exhausted summaries", async () => {
     const { EmailDeliveryStatusRegion } = await import("./ActivityView");
     const mounted = await render(
@@ -163,7 +192,11 @@ describe("Activity email delivery visibility", () => {
             {
               eventId: "notification_1",
               exhausted: 1,
-              origin: { href: "/portal/queries?open=query&id=query_1", label: "Query submitted" },
+              origin: {
+                href: "/portal/queries?open=query&id=query_1",
+                label: "Query submitted",
+                opens: true,
+              },
               queued: 0,
               retrying: 2,
               sending: 0,
