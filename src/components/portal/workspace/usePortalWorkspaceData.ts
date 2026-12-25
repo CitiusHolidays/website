@@ -26,18 +26,12 @@ import {
 } from "@/lib/portal/navigationPerformance";
 import { getDeepLinkQueryId, NOTIFICATION_INBOX_PAGE_SIZE } from "@/lib/portal/notificationTargets";
 import { mergeFocusedRow } from "@/lib/portal/paginatedRows";
-import { endOfDateOnly, parseDateOnly } from "@/lib/portal/periodFilter";
-import {
-  canHeadAssignQueryTeams,
-  canUseTeamPicker,
-  canViewPassportScansInWorkspace,
-} from "@/lib/portal/permissions";
+import { canHeadAssignQueryTeams, canUseTeamPicker } from "@/lib/portal/permissions";
 import {
   getDialogDataDependencies,
   getPortalDataDependencies,
   type PortalDataDependency,
 } from "@/lib/portal/portalDataDependencies";
-import { queryHistoryScopeForView } from "@/lib/portal/queryHistory";
 import {
   useTrackedPaginatedQuery as usePaginatedQuery,
   usePortalSubscriptionSummary,
@@ -48,28 +42,26 @@ import {
   useActiveOperationReferenceNow,
 } from "./usePortalReferenceClock";
 import { useRowsDuringSearch, viewerScope } from "./useRowsDuringSearch";
+import {
+  approvalListArguments,
+  buildDateBounds,
+  type DateBounds,
+  invoiceListArguments,
+  jobCardListArguments,
+  matchingOption,
+  pnrListArguments,
+  proposalListArguments,
+  queryListFilters,
+  ticketListArguments,
+  travellerListArguments,
+  visaListArguments,
+} from "./workspaceListArguments";
 import type { DateRangeState, ListFiltersState, PortalWorkspaceForm } from "./workspaceStateTypes";
 
 const P = PORTAL_PERMISSIONS;
-const TICKET_FILTER_STATUSES = [
-  "Cancelled",
-  "Issued",
-  "Name Change Required",
-  "Pending Issue",
-  "Refund Pending",
-  "Refunded",
-  "Reissue Required",
-] as const;
 const SEAT_FILTER_STATUSES = ["Assigned", "Available", "Blocked", "Held"] as const;
 const EXPENSE_APPROVAL_FILTER_STATUSES = ["Approved", "Needs Info", "Pending", "Rejected"] as const;
 const REIMBURSEMENT_FILTER_STATUSES = ["Not Submitted", "Pending", "Reimbursed"] as const;
-
-function allowedFilterValue<const Options extends readonly string[]>(
-  value: string | undefined,
-  options: Options
-): Options[number] | undefined {
-  return options.find((option) => option === value);
-}
 
 interface UsePortalWorkspaceDataInput {
   access: PortalAccessSnapshot | null | undefined;
@@ -108,30 +100,8 @@ const PASSENGER_EXPORT_MODALS = [
   "visaExport",
 ];
 
-const PASSPORT_EXPIRY_URGENCIES = ["critical", "expired", "ok", "unknown", "warning"] as const;
-const ROOM_TYPES = ["Twin", "Single", "Double", "Triple", "Child with Bed", "Family Room"] as const;
-const VISA_STATUSES = [
-  "Rejected",
-  "Checklist Shared",
-  "Approved",
-  "Not Required",
-  "Not Started",
-  "Documents Pending",
-  "Documents Verified",
-  "Appointment Scheduled",
-  "Submitted",
-  "Awaiting",
-  "Re-applied",
-] as const;
 const LEAVE_STATUSES = ["Rejected", "Pending", "Approved"] as const;
 const TOUR_MANAGER_STATUSES = ["Available", "Assigned", "Inactive"] as const;
-
-function matchingOption<const Options extends readonly string[]>(
-  value: string | undefined,
-  options: Options
-): Options[number] | undefined {
-  return options.find((option) => option === value);
-}
 
 function usePaginationControl(
   result: {
@@ -248,11 +218,6 @@ function parseOptionalBoolean(value: string | undefined) {
   }
 }
 
-interface DateBounds {
-  createdAtFrom?: number;
-  createdAtTo?: number;
-}
-
 interface WorkspaceRuntimeState {
   dateBounds: DateBounds;
   dialogNeedsTeam: boolean;
@@ -279,13 +244,6 @@ interface WorkspaceRuntimeState {
 }
 
 type WorkspaceQueryContext = UsePortalWorkspaceDataInput & WorkspaceRuntimeState;
-
-function buildDateBounds(dateRangeArg: UsePortalWorkspaceDataInput["dateRangeArg"]): DateBounds {
-  return {
-    createdAtFrom: dateRangeArg?.from ? (parseDateOnly(dateRangeArg.from) ?? undefined) : undefined,
-    createdAtTo: dateRangeArg?.to ? (endOfDateOnly(dateRangeArg.to) ?? undefined) : undefined,
-  };
-}
 
 function isPassengerModalActive(
   canFetch: boolean | undefined,
@@ -474,20 +432,6 @@ function shouldLoadQueries(context: WorkspaceQueryContext) {
   );
 }
 
-/** The filters both the list and the calendar send. */
-function queryListFilters(context: WorkspaceQueryContext) {
-  return {
-    ...context.dateBounds,
-    contractingStatus: context.listFilters.contractingStatus || undefined,
-    historyScope: queryHistoryScopeForView(context.view, context.listFilters),
-    leadStage: context.listFilters.leadStage || undefined,
-    needsJobCard: context.view === "accounts-job-cards" || undefined,
-    queryType: context.listFilters.queryType || undefined,
-    salesStatus: context.listFilters.salesStatus || undefined,
-    search: context.normalizedSearch || undefined,
-  };
-}
-
 function queryListArguments(context: WorkspaceQueryContext) {
   return context.isQueryListView ? queryListFilters(context) : {};
 }
@@ -623,16 +567,6 @@ function shouldLoadProposals(context: WorkspaceQueryContext) {
   );
 }
 
-function proposalListArguments(context: WorkspaceQueryContext) {
-  return context.view === "proposals"
-    ? {
-        ...context.dateBounds,
-        search: context.normalizedSearch || undefined,
-        status: context.listFilters.status || undefined,
-      }
-    : {};
-}
-
 function useProposalWorkspaceData(
   context: WorkspaceQueryContext,
   queryData: ReturnType<typeof useQueryWorkspaceData>
@@ -717,17 +651,6 @@ function focusedJobCardArguments(context: WorkspaceQueryContext, focusedId: null
   return args;
 }
 
-function jobCardListArguments(context: WorkspaceQueryContext) {
-  return context.view === "job-cards"
-    ? {
-        ...context.dateBounds,
-        queryType: context.listFilters.queryType || undefined,
-        search: context.normalizedSearch || undefined,
-        status: context.listFilters.status || undefined,
-      }
-    : {};
-}
-
 function hasFocusedJobCardTarget(context: WorkspaceQueryContext, focusedId: null | string) {
   return Boolean((context.deepLinkOpen === "jobCard" && context.deepLinkQueryId) || focusedId);
 }
@@ -773,37 +696,6 @@ function useJobCardWorkspaceData(context: WorkspaceQueryContext) {
     searchedRows,
     shouldLoad,
     shouldLoadDeletionOperations,
-  };
-}
-
-function travellerListArguments(context: WorkspaceQueryContext) {
-  const isTravellerView = ["hotels", "passport", "travellers"].includes(context.view);
-  // The server refuses the expiry-urgency filter without Staff Workspace passport access.
-  const urgencyFilterAllowed =
-    context.view === "passport" && canViewPassportScansInWorkspace(context.access);
-  return {
-    ...propertiesWhen(isTravellerView, () => context.dateBounds),
-    callingStatus:
-      context.view === "travellers" ? context.listFilters.callingStatus || undefined : undefined,
-    jobCardId: context.jobCardFilter || undefined,
-    passportExpiryUrgency: urgencyFilterAllowed
-      ? matchingOption(context.listFilters.passportExpiryUrgency, PASSPORT_EXPIRY_URGENCIES)
-      : undefined,
-    passportReferenceDate:
-      urgencyFilterAllowed && context.listFilters.passportExpiryUrgency
-        ? context.referenceDate
-        : undefined,
-    passportStatus:
-      context.view === "passport" ? context.listFilters.passportStatus || undefined : undefined,
-    roomType:
-      context.view === "hotels"
-        ? matchingOption(context.listFilters.roomType, ROOM_TYPES)
-        : undefined,
-    search: isTravellerView ? context.normalizedSearch || undefined : undefined,
-    ticketStatus:
-      context.view === "travellers" ? context.listFilters.ticketStatus || undefined : undefined,
-    visaStatus:
-      context.view === "travellers" ? context.listFilters.visaStatus || undefined : undefined,
   };
 }
 
@@ -883,15 +775,7 @@ function useVisaWorkspaceData(context: WorkspaceQueryContext) {
   );
   const page = usePaginatedQuery(
     api.crm.visa.list,
-    shouldLoad
-      ? {
-          jobCardId: context.jobCardFilter || undefined,
-          status:
-            context.view === "visa"
-              ? matchingOption(context.listFilters.status, VISA_STATUSES)
-              : undefined,
-        }
-      : "skip",
+    shouldLoad ? visaListArguments(context) : "skip",
     { initialNumItems: PAGE_SIZE }
   );
   const pagination = usePaginationControl(
@@ -936,10 +820,7 @@ function useTicketWorkspaceData(context: WorkspaceQueryContext) {
   );
   const pnrPage = usePaginatedQuery(
     api.crm.ticketing.listPnrs,
-    ticketingArguments(context, "pnrs", {
-      jobCardId: context.jobCardFilter || undefined,
-      status: context.view === "flights" ? context.listFilters.status || undefined : undefined,
-    }),
+    ticketingArguments(context, "pnrs", pnrListArguments(context)),
     { initialNumItems: PAGE_SIZE }
   );
   const pnrPagination = usePaginationControl(
@@ -952,13 +833,7 @@ function useTicketWorkspaceData(context: WorkspaceQueryContext) {
   );
   const ticketPage = usePaginatedQuery(
     api.crm.ticketing.listTickets,
-    ticketingArguments(context, "tickets", {
-      jobCardId: context.jobCardFilter || undefined,
-      ticketStatus:
-        context.view === "tickets"
-          ? allowedFilterValue(context.listFilters.ticketStatus, TICKET_FILTER_STATUSES)
-          : undefined,
-    }),
+    ticketingArguments(context, "tickets", ticketListArguments(context)),
     { initialNumItems: PAGE_SIZE }
   );
   const ticketPagination = usePaginationControl(
@@ -975,7 +850,7 @@ function useTicketWorkspaceData(context: WorkspaceQueryContext) {
       jobCardId: context.jobCardFilter || undefined,
       status:
         context.view === "seat-allocation"
-          ? allowedFilterValue(context.listFilters.status, SEAT_FILTER_STATUSES)
+          ? matchingOption(context.listFilters.status, SEAT_FILTER_STATUSES)
           : undefined,
     }),
     { initialNumItems: PAGE_SIZE }
@@ -1062,13 +937,13 @@ function expenseArguments(context: WorkspaceQueryContext) {
     return "skip" as const;
   }
   return {
-    approvalStatus: allowedFilterValue(
+    approvalStatus: matchingOption(
       context.listFilters.approvalStatus,
       EXPENSE_APPROVAL_FILTER_STATUSES
     ),
     category: context.listFilters.category || undefined,
     jobCardId: context.jobCardFilter || undefined,
-    reimbursementStatus: allowedFilterValue(
+    reimbursementStatus: matchingOption(
       context.listFilters.reimbursementStatus,
       REIMBURSEMENT_FILTER_STATUSES
     ),
@@ -1078,10 +953,7 @@ function expenseArguments(context: WorkspaceQueryContext) {
 function useInvoiceExpenseWorkspaceData(context: WorkspaceQueryContext) {
   const invoicePage = usePaginatedQuery(
     api.crm.finance.listInvoices,
-    dependencyArguments(context, "invoices", P.VIEW_FINANCE, {
-      jobCardId: context.jobCardFilter || undefined,
-      status: context.view === "finance" ? context.listFilters.status || undefined : undefined,
-    }),
+    dependencyArguments(context, "invoices", P.VIEW_FINANCE, invoiceListArguments(context)),
     { initialNumItems: PAGE_SIZE }
   );
   const invoicePagination = usePaginationControl(
@@ -1204,10 +1076,7 @@ function useApprovalReportWorkspaceData(context: WorkspaceQueryContext) {
   const page = usePaginatedQuery(
     api.crm.approvals.list,
     context.canFetch && context.needs("approvals") && context.has(P.VIEW_APPROVALS)
-      ? {
-          status: context.listFilters.status || undefined,
-          type: context.listFilters.type || undefined,
-        }
+      ? approvalListArguments(context)
       : "skip",
     { initialNumItems: PAGE_SIZE }
   );
