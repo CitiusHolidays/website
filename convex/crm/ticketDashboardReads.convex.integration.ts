@@ -71,13 +71,10 @@ async function setUp(role: Role, count: number, fields: JobCardFields) {
   const read = (dateRange?: typeof TWO_MONTHS) =>
     actor.run(async (ctx) => {
       const counted = countReads(ctx);
-      const { aggregateCoverage, issued, pnrCount } = await handleDashboard(counted.ctx, {
-        dateRange,
-        referenceNow: NOW,
-      });
-      const { page } = await handleListTickets(ctx, {
-        paginationOpts: { cursor: null, numItems: 100 },
-      });
+      const [{ aggregateCoverage, issued, pnrCount }, { page }] = await Promise.all([
+        handleDashboard(counted.ctx, { dateRange, referenceNow: NOW }),
+        handleListTickets(ctx, { paginationOpts: { cursor: null, numItems: 100 } }),
+      ]);
       return {
         complete: aggregateCoverage.complete,
         issued,
