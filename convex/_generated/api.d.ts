@@ -92,6 +92,7 @@ import type * as crm_financeMetricSync from "../crm/financeMetricSync.js";
 import type * as crm_financeOverviewReads from "../crm/financeOverviewReads.js";
 import type * as crm_financeTicketingReturnContracts from "../crm/financeTicketingReturnContracts.js";
 import type * as crm_financeValidators from "../crm/financeValidators.js";
+import type * as crm_flightImportRows from "../crm/flightImportRows.js";
 import type * as crm_flightImports from "../crm/flightImports.js";
 import type * as crm_importActions from "../crm/importActions.js";
 import type * as crm_importBatchPolicy from "../crm/importBatchPolicy.js";
@@ -506,6 +507,7 @@ declare const fullApi: ApiFromModules<{
   "crm/financeOverviewReads": typeof crm_financeOverviewReads;
   "crm/financeTicketingReturnContracts": typeof crm_financeTicketingReturnContracts;
   "crm/financeValidators": typeof crm_financeValidators;
+  "crm/flightImportRows": typeof crm_flightImportRows;
   "crm/flightImports": typeof crm_flightImports;
   "crm/importActions": typeof crm_importActions;
   "crm/importBatchPolicy": typeof crm_importBatchPolicy;

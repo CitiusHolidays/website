@@ -200,7 +200,7 @@ export const logPassengerImportActivity = internalMutation({
 
 export const commitFlightImport = mutation({
   args: {
-    acceptedChanges: v.optional(v.array(v.string())),
+    acceptedChanges: v.optional(v.string()),
     groups: v.array(flightGroupInput),
     jobCardId: v.id("jobCards"),
   },

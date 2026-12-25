@@ -104,15 +104,18 @@ the entitlement and the pilot do.
    Reissue Required.
 2. Two known flights with a leg on the same day are both shown when, on every such day, their legs
    form one chain: each lands where the next leaves, and not after it leaves when both times are
-   known. "Mumbai (BOM)" and "BOM" are one place; an unknown place connects to nothing. If they do
-   not connect, none of them is shown, whole flights, and staff see that the bookings clash.
+   known. "Mumbai (BOM)" and "BOM" are one place; an unknown place ("TBA", "N/A", "-") connects to
+   nothing, and a time that can be read in two ways is unknown. If they do not connect, none
+   of them is shown, whole flights, and staff see that the bookings clash.
 3. Otherwise it is a guess, as before: the Travel Batch's flight, else the trip's, unless two leave
    that day or it seats others and not them. A guess with a leg on any day of a known flight is
    dropped whole.
 
 A PNR without a flight, or whose flight is gone or on another Job Card, changes nothing. A leg whose
-date cannot be read clashes with nothing. The answer's shape did not change, and no PNR code or
-ticket number is in it.
+date cannot be read clashes with nothing and keeps its place in the itinerary. Every list is read one
+row past its limit: a full one is never guessed from, booked flights are fetched by id, and staff get
+no number instead of a wrong one. The answer's shape did not change, and no PNR code or ticket number
+is in it.
 
 **Feedback.** `getMyTrip` returns `feedback: { state, closesAt }`: `closed`, `open` from the trip's last
 day in India, or `sent`. `closesAt` is null until something closes it by itself. `customerTripFeedback:send`

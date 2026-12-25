@@ -47,6 +47,7 @@ export function EntityModalTicketFields({
               form={form}
               handlePnrSelect={handlePnrSelect}
               pnrOptions={pnrOptions}
+              ticketId={form.entityId}
             />
           </EntityModalFieldSection>
           <EntityModalFieldSection title="Ticket">

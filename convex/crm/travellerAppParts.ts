@@ -9,7 +9,7 @@ import { flightLegs, flightsValidator } from "../lib/customerTripDetails";
 import { dayPlanChanges, publishedPlanTitle } from "../lib/dayPlanChanges";
 import { newestPlanVersion, planInUse } from "../lib/publishedPlan";
 import { type ChecklistItem, checklistOf, isBehind, itemState } from "../lib/travellerChecklist";
-import { flightsOfTraveller } from "../lib/travellerFlights";
+import { flightsOfTraveller, MAX_FLIGHTS, MAX_LEGS } from "../lib/travellerFlights";
 import { photoOfTrip } from "../lib/tripCover";
 import { isAppPilotOn } from "./appPilot";
 import { draftOf } from "./dayPlans";
@@ -24,13 +24,7 @@ import {
   travellerInGroupScope,
 } from "./tourManagerGroupScope";
 import { tripContactsOf } from "./tripContactReads";
-import {
-  type FlightView,
-  MAX_FLIGHT_GROUPS,
-  MAX_FLIGHT_LEGS,
-  readFlightLegs,
-  readFlightViews,
-} from "./tripFlightViews";
+import { type FlightView, readFlightLegs, readFlightViews } from "./tripFlightViews";
 
 /**
  * Where each part of a trip's Traveller app stands, for the list on its Job Card. One read in place
@@ -150,7 +144,7 @@ async function flightFacts(
   return {
     clashing: clashing?.length ?? null,
     groups: flightGroups.length,
-    ...(flightGroups.length > MAX_FLIGHT_GROUPS && { more: true }),
+    ...(flightGroups.length > MAX_FLIGHTS && { more: true }),
     rowsRead,
     without: without?.length ?? null,
   };
@@ -575,7 +569,6 @@ export const flights = query({
         route: group.route,
         seenBy: viewed?.seen ?? null,
         seenIn: [...(viewed?.seenIn ?? [])],
-        wholeTrip: !group.travelBatchId,
       };
     });
     return {
@@ -584,15 +577,15 @@ export const flights = query({
         (a.legs[0]?.date ?? "9999").localeCompare(b.legs[0]?.date ?? "9999")
       ),
       groups: batches.map(({ _id, batchCode }) => ({ code: batchCode, id: _id })),
-      ...((flightGroups.length > MAX_FLIGHT_GROUPS ||
-        segments.length > MAX_FLIGHT_LEGS ||
+      ...((flightGroups.length > MAX_FLIGHTS ||
+        segments.length > MAX_LEGS ||
         batches.length > MAX_BATCHES) && { more: true }),
       travelling: travelling?.length ?? null,
       without: listed(without),
     };
   },
   returns: v.object({
-    /** Travellers on two bookings of one day that do not connect, whether or not they see a flight. */
+    /** Travellers whose seats and tickets name two flights of one day that do not connect. */
     clashing: travellerListValidator,
     flights: v.array(
       v.object({
@@ -620,8 +613,6 @@ export const flights = query({
          * as one of its travellers sees the flight: `seenBy` below `isFor` says that others do not.
          */
         seenIn: v.array(v.union(v.id("travelBatches"), v.null())),
-        /** No Travel Batch is chosen for it. */
-        wholeTrip: v.boolean(),
       })
     ),
     /** The trip's Travel Batches. */

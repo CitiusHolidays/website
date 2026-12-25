@@ -11,9 +11,19 @@ import type { Doc, Id } from "../_generated/dataModel";
  * them. No flight is better than the wrong one.
  */
 
+/**
+ * The most rows of a kind the rule is decided from. The app reads one traveller's and staff read the
+ * whole trip's, both one row past the limit: where a list is cut off nothing is guessed from it, and
+ * whoever is within it for the trip is within it for each traveller.
+ */
+export const MAX_FLIGHTS = 200;
+export const MAX_LEGS = 1000;
+export const MAX_SEATS = 8000;
+export const MAX_TICKETS = 4000;
+
 type Seat = Pick<Doc<"seatAllocations">, "flightGroupId" | "pnrId" | "status" | "travellerId">;
 type Ticket = Pick<Doc<"tickets">, "pnrId" | "ticketStatus" | "travellerId">;
-type Group = Pick<Doc<"flightGroups">, "_id" | "departureDate" | "travelBatchId">;
+type Group = Pick<Doc<"flightGroups">, "departureDate" | "travelBatchId"> & { _id: string };
 
 /** What the rule reads of one flown leg; `date` is YYYY-MM-DD, or null when the sheet gives none. */
 export interface FlightLeg {
@@ -48,10 +58,10 @@ export function knownFlights({
   tickets: readonly Ticket[];
 }) {
   const flightOfPnr = new Map(pnrs.map(({ _id, flightGroupId }) => [_id, flightGroupId]));
-  const known = new Map<Id<"travellers">, Set<string>>();
+  const known = new Map<Id<"travellers">, Set<Id<"flightGroups">>>();
   const add = (row: Seat | Ticket, flightGroupId: Id<"flightGroups"> | undefined) => {
     if (row.travellerId && flightGroupId && isOnBooking(row)) {
-      const own = known.get(row.travellerId) ?? new Set<string>();
+      const own = known.get(row.travellerId) ?? new Set();
       known.set(row.travellerId, own.add(flightGroupId));
     }
   };
@@ -64,13 +74,16 @@ export function knownFlights({
   return known;
 }
 
-/** Today's best guess for each departure day that no known flight has. */
+/** Today's best guess for each departure day that no known flight has; none when there may be more. */
 function guessedFlights<Flight extends Group>(
   groups: readonly Flight[],
   known: readonly Flight[],
   others: ReadonlySet<string>,
   travelBatchId: Id<"travelBatches"> | undefined
 ): Flight[] {
+  if (groups.length > MAX_FLIGHTS) {
+    return [];
+  }
   const taken = new Set(known.map(({ departureDate }) => departureDate));
   const byDate = new Map<string, Flight[]>();
   for (const group of groups) {
@@ -82,25 +95,30 @@ function guessedFlights<Flight extends Group>(
   return [...byDate.values()].flatMap((sameDay) => {
     const ownBatch = sameDay.filter((group) => group.travelBatchId);
     const [only, another] = ownBatch.length > 0 ? ownBatch : sameDay;
-    return another || (!only.travelBatchId && others.has(String(only._id))) ? [] : [only];
+    return another || (!only.travelBatchId && others.has(only._id)) ? [] : [only];
   });
 }
 
 const IN_BRACKETS = /\(([^)]*)\)/g;
 const AIRPORT_CODE = /^[a-z]{3}$/;
-const plain = (text: string) => text.toLowerCase().replace(/\s+/g, "");
+const LETTER = /\p{L}/u;
+/** "TBA", "To be advised", "N/A", "Not known yet": words that stand where a place is missing. */
+const NO_PLACE =
+  /\bt\W?b\W?[acdn]\b|\bto be \w+|\bnot (?:yet )?(?:known|decided|fixed|available)\b|\bunknown\b|^\W*(?:n\W?a|nil|none|pending|awaited)\W*$/i;
+const placeName = (text: string) =>
+  LETTER.test(text) && !NO_PLACE.test(text) ? text.toLowerCase().replace(/\s+/g, "") : "";
 
 /** "Mumbai (BOM)" is the name "mumbai" and the code "bom"; "BOM" alone is both at once. */
 function placeOf(text: string | null) {
   const words = text ?? "";
   const code = [...words.matchAll(IN_BRACKETS)]
-    .map(([, inside]) => plain(inside))
+    .map(([, inside]) => placeName(inside))
     .find((inside) => AIRPORT_CODE.test(inside));
-  return { code, name: plain(words.replace(IN_BRACKETS, "")) };
+  return { code, name: placeName(words.replace(IN_BRACKETS, "")) };
 }
 
 /** One airport, however the two sheets write it. A place that is not known is no place. */
-export function isSamePlace(left: string | null, right: string | null) {
+function isSamePlace(left: string | null, right: string | null) {
   const [one, other] = [placeOf(left), placeOf(right)];
   if (one.code && other.code) {
     return one.code === other.code;
@@ -111,24 +129,34 @@ export function isSamePlace(left: string | null, right: string | null) {
 
 const HALF_DAY = 720;
 const DAY = 1440;
-const CLOCK = /^(\d{1,2})[:.]?(\d{2})(?!\d)/;
-const AFTERNOON = /\bp\.?m\b/i;
-const MORNING = /\ba\.?m\b/i;
-const NEXT_DAY = /\+\s*1/;
+const CLOCK = /^(\d{1,2})(?:[:.h]?(\d{2})(?::\d{2})?)?(?!\d)/i;
+const DIGIT = /\d/;
+const NEXT_DAY = /\+\s*1\b/;
+const HALF = /(?:^|[^a-z])([ap])\.?\s?m\b/gi;
+/** 0.25 is what is left of 06:00 when a sheet's cell has lost its format. */
+const PART_OF_A_DAY = /^0?\.\d/;
 
-/** Minutes after midnight of the day it leaves: "02:40", "0240", "2.40 PM", "01:10 (+1)". */
+/**
+ * Minutes after midnight of the day it leaves: "02:40", "0240", "2.40 PM", "2 PM", "01:10 (+1)".
+ * Null for whatever can be read in two ways.
+ */
 export function minutesOf(time: string | null) {
   const text = time?.trim() ?? "";
-  const [, hours, minutes] = CLOCK.exec(text) ?? [];
-  if (!hours || Number(hours) > 23 || Number(minutes) > 59) {
+  const [read, hours, minutes] = CLOCK.exec(text) ?? [];
+  const rest = text.slice(read?.length ?? 0);
+  const [half, another] = [...rest.matchAll(HALF)].map(([, letter]) => letter.toLowerCase());
+  const later = rest.replace(NEXT_DAY, "");
+  if (!(hours && (minutes || half)) || another || DIGIT.test(later) || PART_OF_A_DAY.test(text)) {
     return null;
   }
-  const hour = AFTERNOON.test(text) || MORNING.test(text) ? Number(hours) % 12 : Number(hours);
+  if (Number(hours) > (minutes ? 23 : 12) || Number(minutes ?? 0) > 59) {
+    return null;
+  }
   return (
-    hour * 60 +
-    Number(minutes) +
-    (AFTERNOON.test(text) ? HALF_DAY : 0) +
-    (NEXT_DAY.test(text) ? DAY : 0)
+    (half ? Number(hours) % 12 : Number(hours)) * 60 +
+    Number(minutes ?? 0) +
+    (half === "p" ? HALF_DAY : 0) +
+    (later === rest ? 0 : DAY)
   );
 }
 
@@ -202,7 +230,7 @@ export function flightsOfTraveller<Flight extends Group>(
   travelBatchId: Id<"travelBatches"> | undefined,
   legsOf: (flight: Flight) => readonly FlightLeg[]
 ): TravellerFlights<Flight> {
-  const own = groups.filter((group) => known.has(String(group._id)));
+  const own = groups.filter((group) => known.has(group._id));
   const guesses = guessedFlights(groups, own, others, travelBatchId);
   if (own.length === 0) {
     return { clashing: [], isTaken: () => false, shown: guesses };
@@ -231,18 +259,19 @@ export function flightsToCompare<Flight extends Group>(
   { known, others }: { known: ReadonlySet<string>; others: ReadonlySet<string> },
   travelBatchId: Id<"travelBatches"> | undefined
 ): Flight[] {
-  const own = groups.filter((group) => known.has(String(group._id)));
+  const own = groups.filter((group) => known.has(group._id));
   return [...own, ...guessedFlights(groups, own, others, travelBatchId)];
 }
 
 /**
  * The legs of several flights as one journey: by day, and on a day two flights share in the order
- * they connect. A leg whose day cannot be read stays behind the one before it.
+ * they connect. A leg whose day cannot be read stays behind the one before it, or before the first
+ * that has a day; a flight without any day comes last.
  */
 export function inOrderFlown<Leg extends FlightLeg>(flights: readonly (readonly Leg[])[]): Leg[] {
   const byDay = new Map<string, Leg[][]>();
   for (const legs of flights) {
-    let day = "9999";
+    let day = legs.find(({ date }) => date)?.date ?? "9999";
     const own = new Map<string, Leg[]>();
     for (const leg of legs) {
       day = leg.date ?? day;
@@ -255,4 +284,16 @@ export function inOrderFlown<Leg extends FlightLeg>(flights: readonly (readonly 
   return [...byDay]
     .sort(([left], [right]) => left.localeCompare(right))
     .flatMap(([, flown]) => (flown.length > 1 && dayChain(flown)) || flown.flat());
+}
+
+/** The legs of the flights a traveller is shown, in the order their app lists them. */
+export function journeyOf<Flight extends Group, Leg extends FlightLeg>(
+  shown: readonly Flight[],
+  known: ReadonlySet<string>,
+  legsOf: (flight: Flight) => readonly Leg[]
+): Leg[] {
+  const flown = shown.map(legsOf);
+  return shown.some(({ _id }) => known.has(_id))
+    ? inOrderFlown(flown)
+    : flown.sort((a, b) => (a[0]?.date ?? "9999").localeCompare(b[0]?.date ?? "9999")).flat();
 }

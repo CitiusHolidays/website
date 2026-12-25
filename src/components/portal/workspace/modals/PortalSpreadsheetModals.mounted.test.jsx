@@ -5,7 +5,7 @@ import { aMoment, dialogIsGone, dialogIsIn, questionIsIn, until } from "../../po
 
 let savedFlightPage = { loadMore: () => undefined, results: [], status: "Exhausted" };
 /** What the server lists of the booked flights a flight sheet changes. */
-let bookedChanges = [];
+let bookedChanges = null;
 mock.module("convex/react", () => ({
   useAction: () => async () => undefined,
   useMutation: () => async () => undefined,
@@ -645,23 +645,29 @@ describe("Mounted spreadsheet modal loading boundary", () => {
       group: null,
       legs: [
         {
+          airline: "Test Air",
           arriveTime: "11:25",
-          dateLabel: "12-Jan-27",
-          day: "2027-01-12",
+          date: "2027-01-12",
+          dateLabel: null,
           departTime,
-          destination: "BOM",
           flightNumber: "TA 101",
-          origin: "DEL",
+          from: "DEL",
+          to: "BOM",
         },
       ],
     });
     const change = (key, travellers) => ({
-      becomes: itinerary("05:10"),
-      flightGroupId: "flightGroups_1",
+      flights: [
+        {
+          becomes: itinerary("05:10"),
+          id: "flight-1",
+          name: "Group A itinerary 1",
+          now: itinerary("02:40"),
+          travellers,
+        },
+      ],
       key,
-      name: "Group A itinerary 1",
-      now: itinerary("02:40"),
-      travellers,
+      losing: 1,
     });
     const render = () =>
       act(async () =>
@@ -693,27 +699,30 @@ describe("Mounted spreadsheet modal loading boundary", () => {
       expect(document.body.textContent).toContain("Checking the flights on this Job Card…");
       expect(upload().disabled).toBe(true);
 
-      bookedChanges = [change("two", 2)];
+      bookedChanges = change("two", 2);
       await render();
-      expect(document.body.textContent).toContain("1 booked flight will change");
+      expect(document.body.textContent).toContain(
+        "1 flight will change for travellers with a booking"
+      );
       expect(document.body.textContent).toContain("Group A itinerary 1 · 2 travellers");
+      expect(document.body.textContent).toContain("1 traveller will see fewer flights than now.");
       expect(document.body.textContent).toContain("Tue 12/01/2027, 05:10 to 11:25 · TA\u00a0101");
-      expect(document.body.textContent).toContain("booked flights to confirm");
+      expect(document.body.textContent).toContain("changes to confirm");
       expect(upload().disabled).toBe(true);
 
       await act(async () => box().click());
       expect(upload().disabled).toBe(false);
 
       // Someone else booked it meanwhile: the answer was to two travellers.
-      bookedChanges = [change("three", 3)];
+      bookedChanges = change("three", 3);
       await render();
       expect(box().getAttribute("aria-checked")).toBe("false");
       expect(upload().disabled).toBe(true);
       await act(async () => box().click());
       await act(async () => upload().click());
-      expect(uploads.map(({ acceptedChanges }) => acceptedChanges)).toEqual([["three"]]);
+      expect(uploads.map(({ acceptedChanges }) => acceptedChanges)).toEqual(["three"]);
     } finally {
-      bookedChanges = [];
+      bookedChanges = null;
       await act(async () => root.unmount());
       container.remove();
     }

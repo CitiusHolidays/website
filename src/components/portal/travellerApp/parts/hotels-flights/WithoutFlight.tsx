@@ -3,6 +3,7 @@
 
 import Link from "next/link";
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { jobPnrsHref, travellerSeatsHref, travellerTicketsHref } from "@/lib/portal/ticketingHrefs";
 import type { TripFlights } from "./tripWords";
 import { WayLink } from "./WayLink";
 
@@ -14,18 +15,31 @@ const META = "text-[length:var(--portal-meta-size)]";
 type TravellerList = TripFlights["without"];
 type HeadingRef = RefObject<HTMLHeadingElement | null>;
 
-/** Travellers whose flight needs work, each with the way to where it is put right. */
+function PersonLink({ children, href, of }: { children: string; href: string; of: string }) {
+  return (
+    <Link
+      aria-label={`${children} of ${of}`}
+      className="flex min-h-11 items-center font-medium text-citius-blue hover:underline"
+      href={href}
+      prefetch={false}
+    >
+      {children}
+    </Link>
+  );
+}
+
+/** Travellers whose flight needs work, each with the way to their tickets and seats. */
 function TravellersToHelp({
   children,
   headingRef,
-  hrefOf,
+  jobCardId,
   list: { count, travellers },
   title,
 }: {
   /** Why, in a line. */
   children: ReactNode;
   headingRef: HeadingRef;
-  hrefOf: (traveller: NonNullable<TravellerList["travellers"]>[number]) => string;
+  jobCardId: string;
   list: TravellerList;
   title: (count: number) => string;
 }) {
@@ -60,20 +74,18 @@ function TravellersToHelp({
       </p>
       {shown ? (
         <ul className="mt-2 divide-y divide-brand-border" ref={listRef}>
-          {shown.map((traveller) => (
-            <li key={traveller.id}>
-              <Link
-                className="group flex min-h-11 items-center justify-between gap-4 py-2 text-sm"
-                href={hrefOf(traveller)}
-                prefetch={false}
-              >
-                <span className="min-w-0 break-words font-medium text-brand-dark group-hover:text-citius-blue group-hover:underline">
-                  {traveller.fullName}
-                </span>
-                <span className={`shrink-0 text-brand-muted ${META}`}>
-                  {traveller.groupCode ?? "No group"}
-                </span>
-              </Link>
+          {shown.map(({ fullName, groupCode, id }) => (
+            <li className="flex flex-wrap items-center gap-x-5 py-1 text-sm" key={id}>
+              <p className="min-w-0 flex-1 basis-40 break-words py-1.5">
+                <span className="font-medium text-brand-dark">{fullName}</span>
+                <span className={`text-brand-muted ${META}`}> · {groupCode ?? "No group"}</span>
+              </p>
+              <PersonLink href={travellerTicketsHref(jobCardId, fullName)} of={fullName}>
+                Tickets
+              </PersonLink>
+              <PersonLink href={travellerSeatsHref(jobCardId, fullName)} of={fullName}>
+                Seats
+              </PersonLink>
             </li>
           ))}
         </ul>
@@ -99,7 +111,7 @@ function TravellersToHelp({
   );
 }
 
-/** The travellers on two bookings of one day that do not connect, each with the way to their tickets. */
+/** The travellers whose seats and tickets name two flights of one day that do not connect. */
 export function ClashingBookings({
   clashing,
   headingRef,
@@ -112,9 +124,7 @@ export function ClashingBookings({
   return (
     <TravellersToHelp
       headingRef={headingRef}
-      hrefOf={({ fullName }) =>
-        `/portal/tickets?${new URLSearchParams({ jc: jobCardId, q: fullName })}`
-      }
+      jobCardId={jobCardId}
       list={clashing}
       title={(count) =>
         count === 1
@@ -122,27 +132,26 @@ export function ClashingBookings({
           : `${count.toLocaleString("en-IN")} travellers have bookings that clash`
       }
     >
-      Two bookings on one day don&apos;t connect, so their app shows neither.
-      {clashing.travellers ? " Open one to see their tickets." : null}
+      Seats or tickets put them on two flights of one day that don&apos;t connect, so their app
+      shows neither. Change or cancel the one that is wrong.
     </TravellersToHelp>
   );
 }
 
-/** The travellers whose app shows no flight, each with the way to their own record. */
+/** The travellers whose app shows no flight. */
 export function WithoutFlight({
-  grouped,
   headingRef,
+  jobCardId,
   without,
 }: {
-  /** The trip has groups, so a traveller can be put in another. */
-  grouped: boolean;
   headingRef: HeadingRef;
+  jobCardId: string;
   without: TravellerList;
 }) {
   return (
     <TravellersToHelp
       headingRef={headingRef}
-      hrefOf={({ id }) => `/portal/travellers?open=traveller&id=${encodeURIComponent(id)}`}
+      jobCardId={jobCardId}
       list={without}
       title={(count) =>
         count === 1
@@ -150,8 +159,7 @@ export function WithoutFlight({
           : `${count.toLocaleString("en-IN")} travellers have no flight`
       }
     >
-      Their app shows none.
-      {without.travellers && grouped ? " Open one to change their group." : null}
+      Choose the flight on their PNR. <WayLink href={jobPnrsHref(jobCardId)}>Open PNRs</WayLink>
     </TravellersToHelp>
   );
 }

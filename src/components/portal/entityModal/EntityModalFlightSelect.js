@@ -4,6 +4,7 @@ import { api } from "@convex/_generated/api";
 import { Select } from "@/components/portal/PortalModalForm";
 import { flightChoices, flightHelp, flightWords, pnrFlightLine } from "@/lib/portal/bookingFlights";
 import { applyFlightLink } from "@/lib/portal/entityModalLinks";
+import { travellerSeatsHref } from "@/lib/portal/ticketingHrefs";
 import { useTrackedQuery as useQuery } from "@/lib/portal/trackedConvexSubscriptions";
 
 /** Two short lines, so two flights on one day differ where the eye lands first. */
@@ -53,18 +54,46 @@ export function EntityModalFlightSelect({ form, patchForm }) {
   return <FlightField booking={booking} form={form} patchForm={patchForm} />;
 }
 
-/** The PNR of a ticket or seat, with the flight it books under it. */
-export function EntityModalPnrSelect({ form, handlePnrSelect, pnrOptions }) {
-  const { jobCardId, pnrId } = form;
+/** A ticket moves to another PNR, and the seat on the old one does not move with it. */
+function SeatLeft({ jobCardId, seat: { seatNumber, travellerName } }) {
+  return (
+    <span className="mt-1 block text-brand-dark" role="status">
+      {travellerName} keeps seat {seatNumber} on the old PNR.{" "}
+      <a
+        className="font-medium text-citius-blue hover:underline"
+        href={travellerSeatsHref(jobCardId, travellerName)}
+        rel="noopener"
+        target="_blank"
+      >
+        Change it in Seat Allocation
+      </a>
+    </span>
+  );
+}
+
+/**
+ * The PNR of a ticket or seat, with the flight it books under it. `ticketId` is the saved ticket the
+ * form changes, if it is one.
+ */
+export function EntityModalPnrSelect({ form, handlePnrSelect, pnrOptions, ticketId }) {
+  const { jobCardId, pnrId, travellerId } = form;
   const chosen = Boolean(jobCardId && pnrId);
+  const moved = ticketId ? { ticketId, travellerId: travellerId || undefined } : {};
   const booking = useQuery(
     api.crm.ticketing.listBookingFlights,
-    chosen ? { jobCardId, pnrId } : "skip"
+    chosen ? { jobCardId, pnrId, ...moved } : "skip"
   );
   return (
     <Select
       fieldKey="pnrId"
-      help={chosen && <span className="whitespace-pre-line">{pnrFlightLine(booking)}</span>}
+      help={
+        chosen && (
+          <>
+            <span className="whitespace-pre-line">{pnrFlightLine(booking)}</span>
+            {booking?.seatLeft ? <SeatLeft jobCardId={jobCardId} seat={booking.seatLeft} /> : null}
+          </>
+        )
+      }
       label="PNR"
       onChange={handlePnrSelect}
       options={pnrOptions}

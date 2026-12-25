@@ -731,7 +731,6 @@ describe("the flights", () => {
       groupCode: "B01",
       legs: [{ date: "2026-12-09", from: "DEL", to: "SXR" }],
       route: "DEL - SXR",
-      wholeTrip: false,
     });
     expect(said.without).toMatchObject({ count: 1, travellers: [{ fullName: "no group" }] });
   });
@@ -876,7 +875,6 @@ describe("the flights", () => {
       "route",
       "seenBy",
       "seenIn",
-      "wholeTrip",
     ]);
     expect(Object.keys(said.without.travellers?.[0] ?? {}).sort()).toEqual([
       "fullName",

@@ -9,7 +9,6 @@ import { usePortalToast } from "@/components/portal/PortalToast";
 import { useUnsavedChangesGuard } from "@/components/portal/PortalUnsavedChanges";
 import { Button } from "@/components/ui/application-button";
 import { formatCount } from "@/lib/countMessage";
-import type { BookedFlightChanges } from "@/lib/portal/bookedFlightChanges";
 import { usePatchReducer } from "@/lib/portal/patchReducer";
 import {
   useTrackedPaginatedQuery as usePaginatedQuery,
@@ -34,13 +33,12 @@ import {
 } from "./spreadsheetModalShell";
 
 const EMPTY_FLIGHT_IMPORT_GROUPS: FlightImportGroup[] = [];
-const EMPTY_CHANGES: BookedFlightChanges = [];
 const SAVED_FLIGHTS_PAGE = 50;
 
 export interface FlightImportModalProps {
   close: () => void;
   commitFlightImport: (args: {
-    acceptedChanges: string[];
+    acceptedChanges: string;
     groups: FlightImportGroup[];
     jobCardId: Id<"jobCards">;
   }) => Promise<{ createdSegments: number; updatedSegments: number }>;
@@ -73,7 +71,7 @@ function flightImportStatus({
   jobCardId,
   plan,
 }: {
-  /** Booked flights change, and the person has not said to change them. */
+  /** Flights of travellers with a booking change, and the person has not said to change them. */
   asks: boolean;
   errorCount: number;
   fileName: string;
@@ -102,7 +100,7 @@ function flightImportStatus({
     `${plan.updateCount} to update`,
     plan.removed.length > 0 ? `${plan.removed.length} to remove` : "",
     errorCount > 0 ? `${errorCount} not uploaded` : "",
-    asks ? "booked flights to confirm" : "",
+    asks ? "changes to confirm" : "",
   ]
     .filter(Boolean)
     .join(", ");
@@ -181,29 +179,25 @@ function FlightImportPreview({
 }
 
 /**
- * What uploading these groups to the Job Card does, and the booked flights it would change. `plan`
+ * What uploading these groups to the Job Card does, and what it changes for booked travellers. `plan`
  * is null until both are known. The answer counts for exactly the changes it was given to.
  */
-function useImportPlan(
-  jobCardId: string,
-  groups: FlightImportGroup[],
-  acceptedChanges: readonly string[]
-) {
+function useImportPlan(jobCardId: string, groups: FlightImportGroup[], acceptedChanges: string) {
   const saved = useSavedFlights(jobCardId);
   const isAsked = Boolean(jobCardId) && groups.length > 0;
-  const bookedChanges = useQuery(
+  const changes = useQuery(
     api.crm.imports.listBookedFlightChanges,
     // SAFETY: jobCardId is selected from the validated Job Card options supplied to this modal.
     isAsked ? { groups, jobCardId: jobCardId as Id<"jobCards"> } : "skip"
   );
-  const changes = bookedChanges ?? EMPTY_CHANGES;
-  const given = new Set(acceptedChanges);
   return {
-    accepted: changes.every(({ key }) => given.has(key)),
-    changes,
-    isLoading: saved.isLoading || (isAsked && !bookedChanges),
+    accepted: !changes || changes.key === acceptedChanges,
+    changes: changes ?? null,
+    isLoading: saved.isLoading || (isAsked && changes === undefined),
     plan:
-      isAsked && !saved.isLoading && bookedChanges ? planFlightImport(groups, saved.groups) : null,
+      isAsked && !saved.isLoading && changes !== undefined
+        ? planFlightImport(groups, saved.groups)
+        : null,
   };
 }
 
@@ -229,7 +223,7 @@ export function FlightImportModal({
     acceptedChanges
   );
   const setAccepted = (value: boolean) =>
-    patchFlightState({ acceptedChanges: value ? changes.map(({ key }) => key) : [], error: "" });
+    patchFlightState({ acceptedChanges: (value && changes?.key) || "", error: "" });
 
   const closeAndReset = () => {
     patchFlightState(FLIGHT_IMPORT_INITIAL);

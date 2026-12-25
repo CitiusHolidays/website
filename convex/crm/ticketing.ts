@@ -94,7 +94,12 @@ export const getPnrListRow = query({
 
 /** The flights of one Job Card for the PNR, ticket and seat forms, and what one PNR has of them. */
 export const listBookingFlights = query({
-  args: { jobCardId: v.string(), pnrId: v.optional(v.string()) },
+  args: {
+    jobCardId: v.string(),
+    pnrId: v.optional(v.string()),
+    ticketId: v.optional(v.string()),
+    travellerId: v.optional(v.string()),
+  },
   handler: handleListBookingFlights,
   returns: bookingFlightsResultValidator,
 });

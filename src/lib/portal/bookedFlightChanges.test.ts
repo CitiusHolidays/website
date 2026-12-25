@@ -1,37 +1,45 @@
 import { describe, expect, test } from "bun:test";
 import { type BookedFlightChanges, changedLines } from "./bookedFlightChanges";
 
-type Change = BookedFlightChanges[number];
-type Leg = Change["now"]["legs"][number];
+type Itinerary = BookedFlightChanges["flights"][number]["becomes"];
+type Leg = Itinerary["legs"][number];
 
 const leg = (over: Partial<Leg> = {}): Leg => ({
+  airline: "Synthetic Air",
   arriveTime: "11:25",
-  dateLabel: "11/02/2027",
-  day: "2027-02-11",
+  date: "2027-02-11",
+  dateLabel: null,
   departTime: "02:40",
-  destination: "DPS",
   flightNumber: "SY 1",
-  origin: "BOM",
+  from: "BOM",
+  to: "DPS",
   ...over,
 });
-const lines = (now: Partial<Change["now"]>, becomes: Partial<Change["now"]>) =>
+const lines = (now: Partial<Itinerary> | null, becomes: Partial<Itinerary>) =>
   changedLines({
     becomes: { group: null, legs: [leg()], ...becomes },
-    // SAFETY: Synthetic id; the words never read it.
-    flightGroupId: "flight" as Change["flightGroupId"],
-    key: "key",
+    id: "flight-1",
     name: "Out and back",
-    now: { group: null, legs: [leg()], ...now },
+    now: now && { group: null, legs: [leg()], ...now },
     travellers: 2,
   });
 
-describe("what a sheet changes on a booked flight", () => {
+describe("what a sheet changes for travellers with a booking", () => {
   test("shows a changed leg before and after, and leaves out the others", () => {
-    const home = leg({ day: "2027-02-16", destination: "BOM", origin: "DPS" });
+    const home = leg({ date: "2027-02-16", from: "DPS", to: "BOM" });
     expect(lines({ legs: [leg(), home] }, { legs: [leg({ departTime: "05:10" }), home] })).toEqual([
       {
         after: "Thu 11/02/2027, 05:10 to 11:25 · SY\u00a01 · BOM to DPS",
         before: "Thu 11/02/2027, 02:40 to 11:25 · SY\u00a01 · BOM to DPS",
+      },
+    ]);
+  });
+
+  test("names the airline only where it changes", () => {
+    expect(lines({}, { legs: [leg({ airline: "Other Air" })] })).toEqual([
+      {
+        after: "Thu 11/02/2027, 02:40 to 11:25 · Other Air · SY\u00a01 · BOM to DPS",
+        before: "Thu 11/02/2027, 02:40 to 11:25 · Synthetic Air · SY\u00a01 · BOM to DPS",
       },
     ]);
   });
@@ -44,14 +52,20 @@ describe("what a sheet changes on a booked flight", () => {
     expect(lines({ legs: [] }, {})[0].before).toBe("None");
   });
 
+  test("a flight the sheet adds was none before", () => {
+    expect(lines(null, {})).toEqual([
+      { after: "Thu 11/02/2027, 02:40 to 11:25 · SY\u00a01 · BOM to DPS", before: "None" },
+    ]);
+  });
+
   test("keeps the sheet's own words where it gives no date, time or stop", () => {
     const vague = leg({
-      arriveTime: "",
+      arriveTime: null,
+      date: null,
       dateLabel: "To be told",
-      day: null,
-      departTime: "",
+      departTime: null,
       flightNumber: "",
-      origin: "",
+      from: null,
     });
     expect(lines({}, { legs: [vague] })[0].after).toBe("To be told · ? to DPS");
   });

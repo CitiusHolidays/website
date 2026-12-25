@@ -6,31 +6,40 @@ import { type BookedFlightChanges, changedLines } from "@/lib/portal/bookedFligh
 
 const META = "text-[length:var(--portal-meta-size)]";
 
-/** The booked flights an upload changes, and the box that says to change them. */
+/** "2 travellers will see fewer flights than now." Nothing when there are none. */
+function losingWords(losing: number | null) {
+  if (losing === null) {
+    return "Some may see fewer flights than now.";
+  }
+  return losing > 0 ? `${formatCount(losing, "traveller")} will see fewer flights than now.` : "";
+}
+
+/** What an upload changes for travellers with a booking, and the box that says to do it. */
 export function BookedFlightChangesQuestion({
   accepted,
   changes,
   onAccept,
 }: {
   accepted: boolean;
-  changes: BookedFlightChanges;
+  changes: BookedFlightChanges | null;
   onAccept: (accepted: boolean) => void;
 }) {
-  if (changes.length === 0) {
+  if (!changes) {
     return null;
   }
+  const { flights, losing } = changes;
   return (
     <section className="col-span-full min-w-0">
       <h3 className="flex items-center gap-2 font-medium text-brand-dark text-sm">
         <span aria-hidden className="size-2 shrink-0 rounded-full bg-portal-attention-mark" />
-        {formatCount(changes.length, "booked flight")} will change
+        {formatCount(flights.length, "flight")} will change for travellers with a booking
       </h3>
       <p className={`mt-0.5 text-brand-muted ${META}`}>
-        Travellers on these bookings see the change in their app at once.
+        They see it in their app at once. {losingWords(losing)}
       </p>
       <ul className="mt-1 divide-y divide-brand-border text-sm">
-        {changes.map((change) => (
-          <li className="py-3" key={change.key}>
+        {flights.map((change) => (
+          <li className="py-3" key={change.id}>
             <p className="break-words font-medium text-brand-dark">
               {change.name}
               {change.travellers === null ? null : (
@@ -59,7 +68,7 @@ export function BookedFlightChangesQuestion({
         className="min-h-11 gap-3 text-brand-dark text-sm"
         onCheckedChange={onAccept}
       >
-        {changes.length === 1 ? "Change this booked flight" : "Change these booked flights"}
+        {flights.length === 1 ? "Change this flight" : "Change these flights"}
       </Checkbox>
     </section>
   );

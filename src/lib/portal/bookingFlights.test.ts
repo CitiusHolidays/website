@@ -31,6 +31,7 @@ const flight = (value: string, fields: Partial<BookingFlight> = {}): BookingFlig
 const booking = (fields: Partial<BookingFlights> = {}): BookingFlights => ({
   flights: [flight("f1"), flight("f2", { name: "Second group" })],
   pnrFlightId: null,
+  seatLeft: null,
   travellerCount: null,
   ...fields,
 });

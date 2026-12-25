@@ -8,6 +8,7 @@ import {
   inOrderFlown,
   isOnBooking,
   knownFlights,
+  MAX_FLIGHTS,
 } from "./travellerFlights";
 
 // SAFETY: Synthetic id, compared as text only.
@@ -254,6 +255,21 @@ describe("two known flights on one day", () => {
     ["Mumbai (T2)", "Delhi (T2)", false],
     ["Mumbai", "BOM", false],
     ["", "", false],
+    ["TBA", "TBA", false],
+    ["t.b.c.", "T.B.C.", false],
+    ["-", "-", false],
+    ["N/A", "n/a", false],
+    ["NA", "NA", false],
+    ["?", "?", false],
+    ["To be advised", "to be advised", false],
+    ["To be confirmed", "To be confirmed", false],
+    ["Not known yet", "Not known yet", false],
+    ["Unknown", "unknown", false],
+    ["Bali (TBA)", "Delhi (TBA)", false],
+    ["Airport TBA", "Airport TBA", false],
+    ["Bali (TBA)", "bali", true],
+    ["Naples", "naples", true],
+    ["दिल्ली", "दिल्ली", true],
   ])("%p and %p are one place: %p", (to, from, same) => {
     const one = { ...flight("one", ["11 DEL-X"]), legs: [{ ...leg("11 DEL-X"), to }] };
     const two = { ...flight("two", ["11 X-DPS"]), legs: [{ ...leg("11 X-DPS"), from }] };
@@ -266,6 +282,23 @@ describe("two known flights on one day", () => {
     ["01:10 (+1)", "23:00", false],
     ["12:10 AM", "00:15", true],
     ["about nine", "08:00", true],
+    ["3 PM", "14:00", false],
+    ["2 PM", "2:30 pm", true],
+    ["2:40PM", "14:30", false],
+    ["2.40 p.m.", "14:30", false],
+    ["14.20", "1410", false],
+    ["1420", "14.30", true],
+    ["09:05:00", "09:00", false],
+    ["14h40", "14:00", false],
+    // Not certain, so not known: only the places count.
+    ["24:00", "08:00", true],
+    ["14:20 / 16:00", "08:00", true],
+    ["2027-02-11T14:20", "08:00", true],
+    ["0.25", "00:10", true],
+    ["9 PM or 10 PM", "08:00", true],
+    ["9 am pm", "08:00", true],
+    ["21", "08:00", true],
+    ["21 PM", "08:00", true],
   ])("lands %p, leaves %p: %p", (arriveTime, departTime, connects) => {
     const one = { ...flight("one", ["11 DEL-BOM"]), legs: [{ ...leg("11 DEL-BOM"), arriveTime }] };
     const two = { ...flight("two", ["11 BOM-DPS"]), legs: [{ ...leg("11 BOM-DPS"), departTime }] };
@@ -293,13 +326,40 @@ describe("the legs of several flights", () => {
     ]);
   });
 
-  test("keep a day that cannot be read behind the leg before it, or last", () => {
+  test("start with a leg whose day cannot be read when the sheet does", () => {
+    expect(order(["? GOI-BOM", "11 BOM-DPS", "16 DPS-BOM"])).toEqual([
+      "GOI-BOM",
+      "BOM-DPS",
+      "DPS-BOM",
+    ]);
+    expect(order(["? GOI-BOM", "16 BOM-DPS"], ["11 DEL-GOI"])).toEqual([
+      "DEL-GOI",
+      "GOI-BOM",
+      "BOM-DPS",
+    ]);
+  });
+
+  test("keep a day that cannot be read behind the leg before it, and a flight without any day last", () => {
     expect(order(["? GOI-BOM"], ["11 BOM-DPS", "? DPS-SIN"], ["16 SIN-BOM"])).toEqual([
       "BOM-DPS",
       "DPS-SIN",
       "SIN-BOM",
       "GOI-BOM",
     ]);
+  });
+});
+
+describe("more flights than are read", () => {
+  test("a booked flight is shown, and nothing is guessed from a list that is cut off", () => {
+    const many = Array.from({ length: MAX_FLIGHTS }, (_, index) => flight(`f${index}`, ["20 A-B"]));
+    const booked = flight("booked", ["11 BOM-DPS"]);
+    const other = flight("other", ["12 DEL-SIN"]);
+    expect(settle([...many.slice(2), booked, other], ["booked"]).shown).toEqual([
+      "booked",
+      "other",
+    ]);
+    expect(settle([...many.slice(1), booked, other], ["booked"]).shown).toEqual(["booked"]);
+    expect(settle([...many.slice(1), booked, other], []).shown).toEqual([]);
   });
 });
 

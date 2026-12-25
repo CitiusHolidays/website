@@ -254,7 +254,7 @@ describe("the flights a booking form offers", () => {
     const [ticketing, tourManager] = await Promise.all([world("oneGroup"), world("tourManager")]);
     expect(
       await ticketing.actor.query(listBookingFlights, { jobCardId: ticketing.otherJobCardId })
-    ).toEqual({ flights: [], pnrFlightId: null, travellerCount: null });
+    ).toEqual({ flights: [], pnrFlightId: null, seatLeft: null, travellerCount: null });
     expect(await outcome(flightsOf(tourManager))).toBe(FORBIDDEN);
   });
 });

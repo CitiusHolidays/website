@@ -54,8 +54,14 @@ const BOOKING = {
     route: `BOM-DX${n}`,
   })),
   pnrFlightId: id("flight1"),
+  seatLeft: null,
   travellerCount: 2,
 };
+/** The server's answer for a saved ticket that is moved to the second PNR. */
+const bookingFor = ({ pnrId, ticketId }) =>
+  ticketId && pnrId === id("pnr2")
+    ? { ...BOOKING, seatLeft: { seatNumber: "12A", travellerName: "Traveller 1" } }
+    : BOOKING;
 const LISTS = {
   jobCards: pair((n) => ({
     clientName: `Client ${n}`,
@@ -409,7 +415,7 @@ beforeAll(async () => {
         return;
       }
       return getFunctionName(reference) === "crm/ticketing:listBookingFlights"
-        ? BOOKING
+        ? bookingFor(args)
         : [1, 2, 3].map((n) => ({ fullName: `Guardian ${n}`, id: id(`guardian${n}`) }));
     },
   }));
@@ -1102,5 +1108,39 @@ describe("A price typed on a proposal stays when its Queries change", () => {
       landCostPerPax: 4000,
       visaCostPerPax: 500,
     });
+  });
+});
+
+describe("A ticket moved to another PNR", () => {
+  const move = (dialog) => {
+    const pnr = [...dialog.querySelectorAll("select")].find((field) =>
+      field.dataset.fieldLabel?.startsWith("PNR")
+    );
+    pnr.value = id("pnr2");
+    pnr.dispatchEvent(new window.Event("change", { bubbles: true }));
+  };
+  const NOTE = "Traveller 1 keeps seat 12A on the old PNR. Change it in Seat Allocation";
+
+  test("Says which seat stays behind and leads to it, in a tab of its own", async () => {
+    const { close, dialog } = await openSaved("ticket");
+    expect(dialog.textContent).not.toContain("on the old PNR");
+    await act(async () => move(dialog));
+    expect(dialog.querySelector('[role="status"]').textContent).toBe(NOTE);
+    const link = [...dialog.querySelectorAll("a")].find(({ textContent }) =>
+      textContent.includes("Seat Allocation")
+    );
+    expect(link.getAttribute("href")).toBe(
+      `/portal/seat-allocation?jc=${id("job1")}&q=Traveller+1`
+    );
+    expect(link.target).toBe("_blank");
+    await close();
+  });
+
+  test("A new ticket moves nobody", async () => {
+    const { entityId: _entityId, ...fresh } = SAVED.ticket;
+    const { close, dialog } = await openWith("ticket", fresh, LISTS);
+    await act(async () => move(dialog));
+    expect(dialog.textContent).not.toContain("on the old PNR");
+    await close();
   });
 });

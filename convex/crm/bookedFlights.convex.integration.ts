@@ -3,6 +3,7 @@ import { api } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { groupDates } from "../customerApp";
 import { tripFlights } from "../lib/customerTripDetails";
+import { type Crowded, crowd } from "./bookedFlights.fixture";
 import { addTraveller, NOW, world } from "./groupWrites.fixture";
 
 // Synthetic data only: the two groups of the group write tests, with flights and bookings of their
@@ -173,6 +174,11 @@ const hidden = ({ flights }: Awaited<ReturnType<Setup["staff"]>>) =>
     ])
   );
 
+const NO_NUMBER = {
+  clashing: { count: null },
+  flights: [{ seenBy: null }],
+  without: { count: null },
+};
 const MUMBAI = ["11 BOM-DPS 02:40-11:25", "16 DPS-BOM 12:40-18:00"];
 const DELHI = ["11 DEL-SIN 01:00-08:00", "16 SIN-DEL 14:00-19:00"];
 const FEEDER = ["11 DEL-BOM 00:10-02:10", "16 BOM-DEL 20:00-22:10"];
@@ -491,6 +497,123 @@ describe("a person with one group", () => {
   });
 });
 
+describe("a sheet that leaves something open", () => {
+  test.each(["TBA", "-", "N/A", "?", ""])(
+    "a stop written %p connects to nothing",
+    async (unknown) => {
+      const f = await setup();
+      const [one, two] = await Promise.all([
+        f.flight("SY1", ["11 DEL-X 06:00-08:00"]),
+        f.flight("SY2", ["11 X-DPS 10:00-19:00"]),
+      ]);
+      await f.t.run(async (ctx) => {
+        const [out, on] = await ctx.db.query("flightSegments").collect();
+        await ctx.db.patch("flightSegments", out._id, { destination: unknown });
+        await ctx.db.patch("flightSegments", on._id, { origin: unknown });
+      });
+      await f.ticket(f.A, await f.booking("SECRET1", one));
+      await f.ticket(f.A, await f.booking("SECRET2", two));
+      expect((await f.phones())["Traveller A"]).toEqual([]);
+      expect((await f.staff()).clashing.count).toBe(1);
+    }
+  );
+
+  test("a first leg without a readable day stays first when a booking names the flight", async () => {
+    const f = await setup();
+    const mumbai = await f.flight("SY1", ["11 GOI-BOM", ...MUMBAI]);
+    await f.t.run(async (ctx) => {
+      const first = await ctx.db.query("flightSegments").first();
+      if (first) {
+        await ctx.db.patch("flightSegments", first._id, { dateLabel: "to follow" });
+      }
+    });
+    await f.ticket(f.A, await f.booking("SECRET1", mumbai));
+    const { shown } = await agreed(f);
+    expect(shown["Traveller A"]).toEqual(["GOI-BOM", "BOM-DPS", "DPS-BOM"]);
+  });
+
+  test("a day without a year is read by each group's own first day", async () => {
+    const f = await setup();
+    const [mumbai, delhi] = await Promise.all([
+      f.flight("SY1", ["11 BOM-DPS"]),
+      f.flight("SY2", ["11 DEL-SIN"]),
+    ]);
+    await f.t.run(async (ctx) => {
+      const legs = await ctx.db.query("flightSegments").collect();
+      for (const { _id, flightGroupId } of legs) {
+        if (flightGroupId === mumbai) {
+          await ctx.db.patch("flightSegments", _id, { dateLabel: "11 Feb" });
+        }
+      }
+      for (const batch of await ctx.db.query("travelBatches").collect()) {
+        const year = batch.batchCode === "A" ? 2027 : 2028;
+        await ctx.db.patch("travelBatches", batch._id, { travelStartDate: `${year}-02-11` });
+      }
+    });
+    const [one, two] = [await f.booking("SECRET1", mumbai), await f.booking("SECRET2", delhi)];
+    for (const who of [f.A, f.B]) {
+      await f.ticket(who, one);
+      await f.ticket(who, two);
+    }
+    // One day for group A, a year apart for group B.
+    const { said, shown } = await agreed(f);
+    expect(shown).toMatchObject({ "Traveller A": [], "Traveller B": ["DEL-SIN", "BOM-DPS"] });
+    expect(said.clashing.count).toBe(1);
+  });
+});
+
+describe("a ticket moved to another PNR", () => {
+  test("leaves the seat on the old one, and the form says which", async () => {
+    const f = await setup();
+    const [mumbai, delhi] = await Promise.all([f.flight("SY1", MUMBAI), f.flight("SY2", DELHI)]);
+    const [old, next] = await Promise.all([
+      f.booking("SECRET1", mumbai),
+      f.booking("SECRET2", delhi),
+    ]);
+    const [ticketId, pnrId] = await Promise.all([
+      f.ticket(f.A, old),
+      f.t.run(async (ctx) => ctx.db.normalizeId("pnrs", old) ?? undefined),
+    ]);
+    const seatId = await f.seat(f.A, { pnrId, status: "Held" });
+    const form = async (chosen: string, over: { ticketId?: string; travellerId?: string } = {}) =>
+      (
+        await f.actor.query(api.crm.ticketing.listBookingFlights, {
+          jobCardId: f.jobCardId,
+          pnrId: chosen,
+          ticketId,
+          travellerId: f.A,
+          ...over,
+        })
+      ).seatLeft;
+    expect(await form(next)).toEqual({ seatNumber: "12A", travellerName: "Traveller A" });
+    expect(await form(old)).toBeNull();
+    // A new ticket, or one that goes to somebody else, moves nobody.
+    expect(await form(next, { ticketId: undefined })).toBeNull();
+    expect(await form(next, { travellerId: f.B })).toBeNull();
+    await f.actor.mutation(updateTicket, { pnrId: next, ticketId });
+    expect((await agreed(f)).said.clashing).toMatchObject({
+      count: 1,
+      travellers: [{ fullName: "Traveller A" }],
+    });
+    await f.t.run((ctx) => ctx.db.patch("seatAllocations", seatId, { status: "Available" }));
+    expect((await agreed(f)).shown["Traveller A"]).toEqual(["DEL-SIN", "SIN-DEL"]);
+    await f.t.run((ctx) => ctx.db.patch("tickets", ticketId, { pnrId }));
+    expect(await form(next)).toBeNull();
+  });
+
+  test("tells a person with one group nothing of a traveller of another", async () => {
+    const f = await setup("oneGroup");
+    await f.seat(f.B, { pnrId: f.theirs.pnrId });
+    const { seatLeft } = await f.actor.query(api.crm.ticketing.listBookingFlights, {
+      jobCardId: f.jobCardId,
+      pnrId: f.mine.pnrId,
+      ticketId: f.theirs.ticketId,
+      travellerId: f.B,
+    });
+    expect(seatLeft).toBeNull();
+  });
+});
+
 describe("size", () => {
   test("1,000 travellers with two bookings each are read in one query's limits", async () => {
     const f = await setup();
@@ -575,10 +698,61 @@ describe("size", () => {
         );
       });
     }
-    expect(await f.staff()).toMatchObject({
-      clashing: { count: null },
-      flights: [{ seenBy: null }],
-      without: { count: null },
+    expect(await f.staff()).toMatchObject(NO_NUMBER);
+    // Whatever the unread tickets say, the traveller is not shown a guess.
+    expect((await f.phones())["Traveller A"]).toEqual([]);
+  });
+
+  test.each<[Crowded, number]>([
+    ["seats", 8001],
+    ["PNRs with a flight", 1001],
+    ["legs", 1001],
+  ])("too many %s to read give no number either", async (kind, rows) => {
+    const f = await setup();
+    const mumbai = await f.flight("SY1", MUMBAI);
+    await f.ticket(f.A, await f.booking("SECRET1", mumbai));
+    await crowd(f.t, kind, rows, { flightGroupId: mumbai, jobCardId: f.jobCardId });
+    expect(await f.staff()).toMatchObject(NO_NUMBER);
+    const phone = (await f.phones())["Traveller A"];
+    expect(phone).toEqual(kind === "legs" ? [] : ["BOM-DPS", "DPS-BOM"]);
+  });
+
+  test("a booked flight beyond the ones that are read is shown, and nothing is guessed", async () => {
+    const f = await setup();
+    const delhi = await f.flight("SY2", DELHI);
+    await crowd(f.t, "flights", 199, { flightGroupId: delhi, jobCardId: f.jobCardId });
+    // The 200 that can be read: still a guess.
+    expect((await f.phones())["Traveller B"]).toEqual(["DEL-SIN", "SIN-DEL"]);
+    await f.flight("SY4", ["20 BOM-GOI"]);
+    const mumbai = await f.flight("SY1", MUMBAI);
+    await f.ticket(f.A, await f.booking("SECRET1", mumbai));
+    expect(await f.phones()).toMatchObject({
+      "Traveller A": ["BOM-DPS", "DPS-BOM"],
+      "Traveller B": [],
     });
+    const { clashing, without } = await f.staff();
+    expect([clashing.count, without.count]).toEqual([null, null]);
+  });
+
+  test("the live one of more than two hundred tickets counts", async () => {
+    const f = await setup();
+    await f.flight("SY2", DELHI);
+    const pnr = await f.booking("SECRET1", await f.flight("SY1", MUMBAI));
+    await f.t.run(async (ctx) => {
+      const pnrId = ctx.db.normalizeId("pnrs", pnr) ?? undefined;
+      for (let index = 0; index < 200; index += 1) {
+        await ctx.db.insert("tickets", {
+          ...BY,
+          jobCardId: f.jobCardId,
+          paymentType: "Company Paid",
+          pnrId,
+          ticketStatus: "Cancelled",
+          travellerId: f.A,
+        });
+      }
+    });
+    await f.ticket(f.A, pnr);
+    const { shown } = await agreed(f);
+    expect(shown["Traveller A"]).toEqual(["BOM-DPS", "DPS-BOM"]);
   });
 });

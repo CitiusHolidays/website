@@ -44,6 +44,8 @@ const bookingFlightValidator = v.object({
 export const bookingFlightsResultValidator = v.object({
   flights: v.array(bookingFlightValidator),
   pnrFlightId: v.union(v.id("flightGroups"), v.null()),
+  /** The seat the ticket's traveller keeps on the PNR the ticket is moved away from. */
+  seatLeft: v.union(v.object({ seatNumber: v.string(), travellerName: v.string() }), v.null()),
   /** Null when no PNR was named, it is not the person's to change, or it has too many rows. */
   travellerCount: v.union(v.number(), v.null()),
 });
@@ -143,6 +145,36 @@ async function countTravellers(
   return travellers.filter((traveller) => traveller && isTravelling(traveller)).length;
 }
 
+/**
+ * The seat a traveller still has on the PNR a ticket is saved with, when the form moves the ticket
+ * to another PNR. It keeps them on the old flight until somebody changes it.
+ */
+async function seatLeftBehind(
+  ctx: QueryCtx,
+  scope: TravellerGroupScope,
+  jobCardId: Id<"jobCards">,
+  { pnrId, ticketId, travellerId }: { pnrId?: string; ticketId?: string; travellerId?: string }
+) {
+  const id = ticketId ? ctx.db.normalizeId("tickets", ticketId) : null;
+  const ticket = id ? await ctx.db.get("tickets", id) : null;
+  const holder = ticket?.travellerId;
+  if (!(ticket?.pnrId && holder) || holder !== travellerId || ticket.pnrId === pnrId) {
+    return null;
+  }
+  const [traveller, seats] = await Promise.all([
+    ctx.db.get("travellers", holder),
+    ctx.db
+      .query("seatAllocations")
+      .withIndex("by_travellerId", (q) => q.eq("travellerId", holder))
+      .take(MAX_PNR_ROWS),
+  ]);
+  if (traveller?.jobCardId !== jobCardId || !travellerInGroupScope(scope, traveller)) {
+    return null;
+  }
+  const seat = seats.find((row) => row.pnrId === ticket.pnrId && isOnBooking(row));
+  return seat ? { seatNumber: seat.seatNumber, travellerName: traveller.fullName } : null;
+}
+
 const firstDeparture = ({
   legs: [first],
 }: {
@@ -151,17 +183,18 @@ const firstDeparture = ({
 
 /**
  * What the PNR, ticket and seat forms need to know of a Job Card's flights: each flight, whether
- * this person may choose it, and for one PNR its flight and how many travellers are on it.
+ * this person may choose it, and for one PNR its flight and how many travellers are on it. For a
+ * ticket that is moved to it, also the seat its traveller leaves on the old one.
  */
 export async function handleListBookingFlights(
   ctx: QueryCtx,
-  args: { jobCardId: string; pnrId?: string }
+  args: { jobCardId: string; pnrId?: string; ticketId?: string; travellerId?: string }
 ) {
   const access = await requireStaff(ctx, PERMISSIONS.MANAGE_TICKETING);
   const jobCardId = ctx.db.normalizeId("jobCards", args.jobCardId);
   const writable = jobCardId ? await loadWritableJob(ctx, access, jobCardId) : null;
   if (!writable) {
-    return { flights: [], pnrFlightId: null, travellerCount: null };
+    return { flights: [], pnrFlightId: null, seatLeft: null, travellerCount: null };
   }
   const { job, scope } = writable;
   const groups = await ctx.db
@@ -177,6 +210,7 @@ export async function handleListBookingFlights(
       firstDeparture(left).localeCompare(firstDeparture(right))
     ),
     pnrFlightId: pnr?.flightGroupId ?? null,
+    seatLeft: pnr ? await seatLeftBehind(ctx, scope, job._id, args) : null,
     travellerCount: pnr ? await countTravellers(ctx, access, scope, pnr) : null,
   };
 }

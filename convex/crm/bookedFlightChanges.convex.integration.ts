@@ -2,6 +2,7 @@ import type { FunctionArgs } from "convex/server";
 import { describe, expect, test } from "vitest";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
+import { type Crowded, crowd } from "./bookedFlights.fixture";
 import { addTraveller, NOW, outcome, type World, world } from "./groupWrites.fixture";
 
 // Synthetic data only. A sheet read again may change a flight that a PNR has: staff are asked, and
@@ -58,15 +59,17 @@ async function setup(who: Parameters<typeof world>[0] = "head", travelBatchId?: 
   if (!saved) {
     throw new Error("The first import saved no flight");
   }
-  const ask = (groups: Group[]) =>
+  const question = (groups: Group[]) =>
     w.actor.query(listBookedFlightChanges, { groups, jobCardId: w.jobCardId });
-  const upload = (groups: Group[], acceptedChanges?: string[]) =>
+  const ask = async (groups: Group[]) => (await question(groups))?.flights ?? [];
+  const seen = async (groups: Group[]) => (await question(groups))?.key;
+  const upload = (groups: Group[], acceptedChanges?: string) =>
     outcome(
       w.actor.mutation(commitFlightImport, { acceptedChanges, groups, jobCardId: w.jobCardId })
     );
   const book = (pnrId: Id<"pnrs">) =>
     w.t.run((ctx) => ctx.db.patch("pnrs", pnrId, { flightGroupId: saved._id }));
-  return { ...w, ask, book, flightGroupId: saved._id, sheet: first, upload };
+  return { ...w, ask, book, flightGroupId: saved._id, question, seen, sheet: first, upload };
 }
 const storedLegs = (w: World, flightGroupId: Id<"flightGroups">) =>
   w.t.run((ctx) =>
@@ -83,14 +86,13 @@ describe("a sheet that changes a booked flight", () => {
     const [change, ...more] = await f.ask(f.sheet({ departTime: "05:10" }));
     expect(more).toEqual([]);
     expect(change).toMatchObject({
-      becomes: { group: null, legs: [{ day: "2027-02-11", departTime: "05:10" }, {}] },
-      flightGroupId: f.flightGroupId,
+      becomes: { group: null, legs: [{ date: "2027-02-11", departTime: "05:10" }, {}] },
       name: "Out and back",
       now: {
         group: null,
         legs: [
-          { day: "2027-02-11", departTime: "02:40", flightNumber: "SY 1", origin: "Mumbai (BOM)" },
-          { day: "2027-02-16" },
+          { date: "2027-02-11", departTime: "02:40", flightNumber: "SY 1", from: "Mumbai (BOM)" },
+          { date: "2027-02-16" },
         ],
       },
       travellers: 2,
@@ -103,11 +105,9 @@ describe("a sheet that changes a booked flight", () => {
     const next = f.sheet({ departTime: "05:10" });
     const before = await storedLegs(f, f.flightGroupId);
     expect(await f.upload(next)).toContain(ASK);
-    expect(await f.upload(next, [])).toContain(ASK);
-    expect(await f.upload(next, ["something else"])).toContain(ASK);
+    expect(await f.upload(next, "something else")).toContain(ASK);
     expect(await storedLegs(f, f.flightGroupId)).toEqual(before);
-    const keys = (await f.ask(next)).map(({ key }) => key);
-    expect(await f.upload(next, keys)).toBe("saved");
+    expect(await f.upload(next, await f.seen(next))).toBe("saved");
     expect((await storedLegs(f, f.flightGroupId))[0].departTime).toBe("05:10");
     expect(await f.ask(next)).toEqual([]);
   });
@@ -118,6 +118,12 @@ describe("a sheet that changes a booked flight", () => {
     ["the take-off", { departTime: "" }],
     ["the landing", { arriveTime: "11:30" }],
     ["the flight number", { flightNumber: "SY 2" }],
+    ["the airline", { airline: "Other Air" }],
+    ["the airport's name", { origin: "BOM" }],
+    ["the airport's code", { origin: "Mumbai" }],
+    ["the airport's other code", { origin: "Mumbai (NMI)" }],
+    ["a stop that gains a name", { destination: "Bali (DPS)" }],
+    ["what a time says beside the clock", { departTime: "02:40 IST" }],
   ])("is one that changes %s", async (_what, fields) => {
     const f = await setup();
     await f.book(f.sharedPnrId);
@@ -140,8 +146,8 @@ describe("a sheet that changes a booked flight", () => {
     // Nobody had booked it when the preview was opened.
     expect(await f.ask(next)).toEqual([]);
     await f.book(f.sharedPnrId);
-    expect(await f.upload(next, [])).toContain(ASK);
-    const seen = (await f.ask(next)).map(({ key }) => key);
+    expect(await f.upload(next)).toContain(ASK);
+    const seen = await f.seen(next);
     // One more traveller than the person was told of.
     await f.t.run(async (ctx) => {
       await ctx.db.patch("tickets", f.nobodys.ticketId, {
@@ -151,9 +157,83 @@ describe("a sheet that changes a booked flight", () => {
     });
     expect(await f.upload(next, seen)).toContain(ASK);
     // The answer was to 05:10, not to another time.
-    const now = (await f.ask(next)).map(({ key }) => key);
+    const now = await f.seen(next);
     expect(await f.upload(f.sheet({ departTime: "06:00" }), now)).toContain(ASK);
     expect(await f.upload(next, now)).toBe("saved");
+  });
+});
+
+describe("a sheet that changes another flight of someone on a booking", () => {
+  /** `f` with everybody of group A on the booked flight, out on the 11th and back on the 16th. */
+  async function booked() {
+    const f = await setup();
+    await f.book(f.sharedPnrId);
+    return f;
+  }
+  const one = (fields: Partial<Segment>, group: Partial<Group> = {}): Group => ({
+    groupIndex: 1,
+    id: "other",
+    name: "Other",
+    segments: [leg(0, { importKey: "sheet|1|0", sourceGroupIndex: 1, ...fields })],
+    sourceSheet: "Sheet",
+    ...group,
+  });
+
+  test("asks when the sheet breaks the connection to their other booking", async () => {
+    const f = await booked();
+    const feeder = one({
+      arriveTime: "01:00",
+      departTime: "00:10",
+      destination: "BOM",
+      origin: "DEL",
+    });
+    await f.upload([feeder]);
+    // One traveller has a ticket on the PNR of each flight.
+    await f.t.run(async (ctx) => {
+      const newest = await ctx.db.query("flightGroups").order("desc").first();
+      await ctx.db.patch("pnrs", f.mine.pnrId, { flightGroupId: newest?._id });
+    });
+    const late = one({
+      arriveTime: "03:00",
+      departTime: "02:00",
+      destination: "BOM",
+      origin: "DEL",
+    });
+    expect(await f.question([late])).toMatchObject({ flights: [{ name: "Other" }], losing: 1 });
+    expect(await f.upload([late])).toContain(ASK);
+  });
+
+  test("asks about a flight nobody booked, when they see it on another day", async () => {
+    const f = await booked();
+    const later = one({ dateLabel: "20/02/2027" });
+    // A new flight on a day they have none: it comes into their app.
+    expect(await f.question([later])).toMatchObject({
+      flights: [{ name: "Other", now: null, travellers: 2 }],
+      losing: 0,
+    });
+    expect(await f.upload([later])).toContain(ASK);
+    expect(await f.upload([later], await f.seen([later]))).toBe("saved");
+    const moved = one({ dateLabel: "21/02/2027" });
+    expect(await f.ask([moved])).toMatchObject([{ now: { legs: [{ date: "2027-02-20" }] } }]);
+  });
+
+  test("asks when a second flight of a day takes the guess away", async () => {
+    const f = await booked();
+    const later = one({ dateLabel: "20/02/2027" });
+    await f.upload([later], await f.seen([later]));
+    const rival = one({ dateLabel: "20/02/2027", importKey: "sheet|2|0" }, { groupIndex: 2 });
+    expect(await f.question([rival])).toMatchObject({ flights: [{ now: null }], losing: 2 });
+    expect(await f.upload([rival])).toContain(ASK);
+  });
+
+  test("a flight written twice in one sheet is compared as its last writing leaves it", async () => {
+    const f = await booked();
+    const [same] = f.sheet();
+    const [other] = f.sheet({ departTime: "05:10" });
+    expect(await f.ask([same, other])).toHaveLength(1);
+    expect(await f.ask([other, same])).toEqual([]);
+    expect(await f.upload([other, same])).toBe("saved");
+    expect((await storedLegs(f, f.flightGroupId))[0].departTime).toBe("02:40");
   });
 });
 
@@ -162,12 +242,12 @@ describe("a sheet that asks nothing", () => {
     const f = await setup();
     await f.book(f.sharedPnrId);
     const same = f.sheet({
-      airline: "Synthetic Airways",
+      airline: "SYNTHETIC AIR",
       arriveTime: "1125",
       dateLabel: "Thu 11 Feb",
       departTime: "2.40 am",
       flightNumber: "sy1",
-      origin: "BOM",
+      origin: "mumbai  (bom)",
       transit: "2h",
     });
     expect(await f.ask(same)).toEqual([]);
@@ -212,6 +292,15 @@ describe("who is asked", () => {
     expect(own.travellers).toBeNull();
   });
 
+  test("somebody whose flight only a seat names", async () => {
+    const f = await setup();
+    await f.t.run((ctx) =>
+      ctx.db.patch("seatAllocations", f.mine.seatAllocationId, { flightGroupId: f.flightGroupId })
+    );
+    expect(await f.ask(f.sheet({ departTime: "05:10" }))).toMatchObject([{ travellers: 1 }]);
+    expect(await f.upload(f.sheet({ departTime: "05:10" }))).toContain(ASK);
+  });
+
   test("nobody without the ticketing right, and nothing of a Job Card that is not theirs", async () => {
     const f = await setup();
     await f.book(f.sharedPnrId);
@@ -225,7 +314,7 @@ describe("who is asked", () => {
         groups: sheet(),
         jobCardId: one.otherJobCardId,
       })
-    ).toEqual([]);
+    ).toBeNull();
   });
 });
 
@@ -252,8 +341,31 @@ describe("size", () => {
       );
     });
     const next = f.sheet({ departTime: "05:10" });
-    const changes = await f.ask(next);
-    expect(changes[0].travellers).toBe(1002);
-    expect(await f.upload(next, [changes[0].key])).toBe("saved");
+    const changes = await f.question(next);
+    expect(changes).toMatchObject({ flights: [{ travellers: 1002 }], losing: 0 });
+    expect(await f.upload(next, changes?.key)).toBe("saved");
   });
+  test.each<[Crowded, number]>([
+    ["seats", 8001],
+    ["PNRs with a flight", 1001],
+    ["legs", 1001],
+    ["flights", 200],
+  ])(
+    "with too many %s to read, every flight the sheet changes is asked about, uncounted",
+    async (kind, rows) => {
+      const f = await setup();
+      const { flightGroupId } = f.nobodys;
+      await crowd(f.t, kind, rows, { flightGroupId, jobCardId: f.jobCardId });
+      await f.t.run((ctx) =>
+        ctx.db.patch("pnrs", f.mine.pnrId, { flightGroupId: f.mine.flightGroupId })
+      );
+      const next = f.sheet({ departTime: "05:10" });
+      expect(await f.question(next)).toMatchObject({
+        flights: [{ travellers: null }],
+        losing: null,
+      });
+      expect(await f.upload(next)).toContain(ASK);
+      expect(await f.upload(next, await f.seen(next))).toBe("saved");
+    }
+  );
 });

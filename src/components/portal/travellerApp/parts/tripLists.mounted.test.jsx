@@ -72,7 +72,6 @@ const flight = (id, over) => ({
   route: "BOM-SXR",
   seenBy: 90,
   seenIn: [null],
-  wholeTrip: true,
   ...over,
 });
 const people = (count) =>
@@ -651,7 +650,7 @@ describe("Hotels", () => {
 });
 
 describe("Flights", () => {
-  const names = () => host.querySelectorAll('a[href*="open=traveller"]').length;
+  const names = () => host.querySelectorAll('a[aria-label^="Tickets of"]').length;
 
   test("no flight yet shows the way to the flight sheet", async () => {
     await openFlights({ flights: [], without: { count: 90, travellers: people(50) } });
@@ -672,11 +671,14 @@ describe("Flights", () => {
       without: { count: 58, travellers: people(50) },
     });
     expect(text()).toContain("58 travellers have no flight");
+    // What staff do first is the same on the flight and beside the names, and the sheet is no part of it.
+    expect(text().split("on their PNR. Open PNRs")).toHaveLength(3);
+    expect(text()).not.toContain("sheet");
     expect(names()).toBe(8);
     expect(text()).not.toContain("The first 50");
     await press("Show 42 more");
     expect(names()).toBe(50);
-    expect(document.activeElement.textContent).toContain("Traveller 09");
+    expect(document.activeElement.getAttribute("aria-label")).toBe("Tickets of Traveller 09");
     expect(text()).toContain("The first 50 by name.");
   });
 
@@ -691,7 +693,7 @@ describe("Flights", () => {
     expect(text()).not.toContain("by name");
   });
 
-  test("a clash of bookings is told apart from no flight, and leads to that traveller's tickets", async () => {
+  test("a clash of bookings is told apart from no flight, and leads to that traveller's tickets and seats", async () => {
     await openFlights({
       clashing: { count: 1, travellers: [{ ...people(1)[0], fullName: "Asha & Co" }] },
       flights: [
@@ -701,13 +703,16 @@ describe("Flights", () => {
       without: { count: 2, travellers: people(2) },
     });
     expect(text()).toContain("1 traveller has bookings that clash");
-    expect(text()).toContain("Two bookings on one day don't connect, so their app shows neither.");
+    expect(text()).toContain(
+      "Seats or tickets put them on two flights of one day that don't connect"
+    );
     expect(text()).toContain("2 travellers have no flight");
     expect(text()).not.toContain("Everyone has a flight");
-    expect(text().split("They have another booking that day")).toHaveLength(2);
+    expect(text().split("also puts them on another flight that day")).toHaveLength(2);
     const links = [...host.querySelectorAll("a")].map((link) => link.getAttribute("href"));
     expect(links).toContain("/portal/tickets?jc=job-1&q=Asha+%26+Co");
-    expect(links).toContain("/portal/flights?tab=pnrs&jc=job-1");
+    expect(links).toContain("/portal/seat-allocation?jc=job-1&q=Asha+%26+Co");
+    expect(links).toContain("/portal/flights?jc=job-1&tab=pnrs");
     await act(async () => named("See the 1").click());
     expect(document.activeElement.textContent).toBe("1 traveller has bookings that clash");
   });
@@ -725,7 +730,7 @@ describe("Flights", () => {
       travelling: null,
       without: { count: null, travellers: null },
     });
-    expect(text()).toContain("too many travellers to count who sees which flight");
+    expect(text()).toContain("This trip is too large to count who sees which flight");
     expect(text()).not.toContain("can't see");
     expect(text()).not.toContain("no flight");
     expect(text()).not.toContain("Everyone has a flight");
@@ -739,7 +744,7 @@ describe("Flights", () => {
       groups: GROUPS,
       without: { count: 20, travellers: people(20) },
     });
-    expect(text().split("can't see this flight. Choose its group.")).toHaveLength(3);
+    expect(text().split("can't see this flight.")).toHaveLength(3);
     expect(text().split("Another flight leaves the same day")).toHaveLength(2);
     expect(phone()).toContain("SK 300");
     expect(phone()).not.toContain("SK 214");

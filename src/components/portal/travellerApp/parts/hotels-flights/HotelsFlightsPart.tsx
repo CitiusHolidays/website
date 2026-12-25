@@ -43,8 +43,8 @@ function Flights({ data }: { data: TripFlights }) {
   const withoutRef = useRef<HTMLHeadingElement>(null);
   const clashingRef = useRef<HTMLHeadingElement>(null);
   const { jobCardId } = usePartPlace();
-  const { clashing, flights, groups, more, travelling, without } = data;
-  const hidden = flights.map((flight) => hiddenWords(flight, { groups, jobCardId }));
+  const { clashing, flights, more, travelling, without } = data;
+  const hidden = flights.map((flight) => hiddenWords(flight, jobCardId));
   if (flights.length === 0) {
     return (
       <p className="mt-2 max-w-prose text-pretty text-brand-muted text-sm">
@@ -79,15 +79,14 @@ function Flights({ data }: { data: TripFlights }) {
       ) : null}
       {without.count === null ? (
         <p className="mt-3 text-brand-muted text-sm">
-          This trip has too many {more ? "flights or travellers" : "travellers"} to count who sees
-          which flight.
+          This trip is too large to count who sees which flight.
         </p>
       ) : null}
       {without.count === 0 && clashing.count === 0 && travelling ? (
         <p className="mt-3 text-brand-muted text-sm">Everyone has a flight.</p>
       ) : null}
       <ClashingBookings clashing={clashing} headingRef={clashingRef} jobCardId={jobCardId} />
-      <WithoutFlight grouped={groups.length > 0} headingRef={withoutRef} without={without} />
+      <WithoutFlight headingRef={withoutRef} jobCardId={jobCardId} without={without} />
     </>
   );
 }

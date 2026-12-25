@@ -1,6 +1,7 @@
 import type { api } from "@convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { formatDisplayDate } from "@/lib/formatDate";
+import { jobPnrsHref, travellerTicketsHref } from "@/lib/portal/ticketingHrefs";
 import type { Hotel } from "./hotelFields";
 
 /** Stays and flights in words: as this page says them, and as the app does. */
@@ -97,7 +98,7 @@ const dayFlown = ({ id, legs: [leg] }: Flight) => leg?.date ?? leg?.dateLabel ??
 export function phoneFlights(flights: readonly Flight[], groupId: string | undefined) {
   if (flights.some(({ seenBy }) => seenBy === null)) {
     return {
-      caption: "Flights are left out: this trip has too many travellers to say whose is whose.",
+      caption: "Flights are left out: this trip is too large to say whose is whose.",
       shown: [],
     };
   }
@@ -125,52 +126,29 @@ export interface HiddenWords {
   title: string;
 }
 
-/** Why some travellers do not see a flight, and what staff can do about it. */
-export function hiddenWords(
-  flight: Flight,
-  { groups, jobCardId }: { groups: readonly { code: string }[]; jobCardId: string }
-): HiddenWords | null {
-  const { groupCode, hiddenBy, isFor, seenBy, wholeTrip } = flight;
+/** Why some travellers do not see a flight, and what staff do first. */
+export function hiddenWords(flight: Flight, jobCardId: string): HiddenWords | null {
+  const { hiddenBy, isFor, seenBy } = flight;
   if (!hiddenBy || seenBy === null || isFor === null) {
     return null;
   }
-  const unseen = isFor - seenBy;
-  const who = seenBy === 0 ? "Travellers" : travellers(unseen);
+  const who = seenBy === 0 ? "Travellers" : travellers(isFor - seenBy);
   const title = `${who} can't see this flight${seenBy === 0 ? " yet" : ""}.`;
   if (hiddenBy === "bookings") {
     return {
-      href: `/portal/flights?tab=pnrs&jc=${encodeURIComponent(jobCardId)}`,
-      link: "Open PNRs",
-      text: "They have another booking that day, and the two don't connect.",
+      href: travellerTicketsHref(jobCardId),
+      link: "Open tickets",
+      text: "A seat or ticket also puts them on another flight that day, and the two don't connect.",
       title,
     };
   }
-  if (hiddenBy === "seats") {
-    return {
-      href: "/portal/seat-allocation",
-      link: "Open Seat Allocation",
-      text: "It seats other travellers but not them, so the app does not say it is theirs.",
-      title,
-    };
-  }
-  const way = { href: "/portal/flights", link: "Open Flights & PNR" };
-  if (!wholeTrip) {
-    return {
-      ...way,
-      text: `Another flight for ${groupCode ?? "this group"} leaves the same day, and nothing says whose is whose.`,
-      title,
-    };
-  }
-  return groups.length > 0
-    ? {
-        ...way,
-        text: "Another flight leaves the same day. In the flight sheet, write “Travel Batch” and the group's code on the line above this flight, then import the sheet again.",
-        title: `${title} Choose its group.`,
-      }
-    : {
-        href: `/portal/job-cards/${encodeURIComponent(jobCardId)}`,
-        link: "Open the Job Card",
-        text: "Another flight leaves the same day, and this trip has no groups to tell them apart. Add them with “Add Travel Batch” in the Job Card's menu.",
-        title,
-      };
+  return {
+    href: jobPnrsHref(jobCardId),
+    link: "Open PNRs",
+    text:
+      hiddenBy === "seats"
+        ? "It has seats for others, not for them. Choose this flight on their PNR."
+        : "Another flight leaves the same day. Choose each traveller's flight on their PNR.",
+    title,
+  };
 }
