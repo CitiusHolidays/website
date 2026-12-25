@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
-import { act, startTransition, useInsertionEffect, useRef, useState } from "react";
+import { act, startTransition, useInsertionEffect, useMemo, useRef, useState } from "react";
 import { until } from "@/components/portal/portalTestWaits";
 
 /**
@@ -71,10 +71,7 @@ async function loadRouter() {
   );
   return function Router({ children, links }) {
     const [{ push, search }, navigate] = useState({ push: false, search: address() });
-    const params = useRef({ search, value: new URLSearchParams(search) });
-    if (params.current.search !== search) {
-      params.current = { search, value: new URLSearchParams(search) };
-    }
+    const params = useMemo(() => new URLSearchParams(search), [search]);
     useInsertionEffect(() => {
       if (push && address() !== search) {
         originalPush.call(window.history, { __NA: true }, "", window.location.pathname + search);
@@ -99,7 +96,7 @@ async function loadRouter() {
       };
     }, []);
     return (
-      <SearchParamsContext value={params.current.value}>
+      <SearchParamsContext value={params}>
         {children}
         {Object.entries(links).map(([name, href]) => (
           <a
