@@ -11,6 +11,7 @@ import {
 } from "../../config/release/staff-workspace-performance-budget";
 import staffPerformanceBudgets from "../../config/release/staff-workspace-performance-budgets.json";
 import type { E2eRoleProfileKey } from "../fixtures/staffProfiles";
+import { areaLink, showAreaPages } from "../helpers/areas";
 import { openPortalAs } from "../helpers/auth";
 import { E2E_SKIP_REASON, hasE2eCredentials } from "../helpers/skip";
 
@@ -151,14 +152,10 @@ async function showScenarioLink(
     .locator(`a[href="${scenario.href}"]`)
     .or(page.locator(`a.portal-nav-link[href="${scenario.href}"]`))
     .filter({ visible: true });
-  const area = areas.getByRole("link", { name: new RegExp(`^${scenario.group}`) });
+  const area = areaLink(page, scenario.group);
   await expect(link.or(area).first()).toBeVisible();
   if (!(await link.isVisible())) {
-    const hideList = page.getByRole("button", { name: "Hide page list" });
-    if (await hideList.isVisible()) {
-      await hideList.click();
-    }
-    await areas.getByRole("button", { name: `Show ${scenario.group} pages` }).press("Enter");
+    await showAreaPages(page, scenario.group);
   }
   await expect(link).toBeVisible();
   // The name goes on to say how much work is waiting.
