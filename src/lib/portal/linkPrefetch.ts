@@ -28,10 +28,13 @@ function isOnScreen(link: Element) {
   return height > 0 && bottom > 0 && top < window.innerHeight;
 }
 
+/** Links to portal pages, without those that wait until a person points at them (`PortalMenuLink`). */
+const PAGE_LINKS = 'a[href^="/portal"]:not([data-waits-for-intent])';
+
 /** The portal pages that the links on screen open. */
 export function pagesOnScreen(): string[] {
   const pages = new Set<string>();
-  for (const link of document.querySelectorAll<HTMLAnchorElement>('a[href^="/portal"]')) {
+  for (const link of document.querySelectorAll<HTMLAnchorElement>(PAGE_LINKS)) {
     const page = pageBehind(link);
     if (page && isOnScreen(link)) {
       pages.add(address(page));

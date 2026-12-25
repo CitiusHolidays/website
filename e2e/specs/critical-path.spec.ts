@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { areaLink } from "../helpers/areas";
 import { openPortalAs } from "../helpers/auth";
 import { e2eChain, resetE2eChain, uniqueE2eLabel } from "../helpers/chainState";
 import { expectConfirmDialog, holdToConfirmDelete } from "../helpers/confirm";
@@ -109,13 +110,14 @@ test.describe
         await route.continue();
       });
       await page.goto("/portal");
-      await page.getByRole("button", { exact: true, name: "Enquiries" }).click();
+      const enquiries = areaLink(page, "Enquiries");
       const queriesLink = page.locator('a.portal-nav-link[href="/portal/queries"]');
-      await expect(queriesLink).toBeVisible();
+      await expect(enquiries).toBeVisible();
 
       await page.evaluate(() => performance.clearMarks());
-      const navigation = queriesLink.click();
+      const navigation = enquiries.click();
       await expect(page.getByTestId("portal-nav-link-pending")).toBeVisible({ timeout: 2000 });
+      await expect(queriesLink).toBeVisible();
       await navigation;
       await expect(page).toHaveURL(PORTAL_QUERIES_URL_PATTERN);
       await expect(
@@ -141,10 +143,8 @@ test.describe
 
       await page.goBack();
       await expect(page).toHaveURL(PORTAL_DASHBOARD_URL_PATTERN);
-      // The page list follows the page, so Home shows its own pages until Enquiries is chosen.
+      // The page list follows the page, so Home shows its own pages again.
       await expect(queriesLink).toBeHidden();
-      await page.getByRole("button", { exact: true, name: "Enquiries" }).click();
-      await expect(queriesLink).toBeVisible();
       await page.goForward();
       await expect(page).toHaveURL(PORTAL_QUERIES_URL_PATTERN);
       await expect(

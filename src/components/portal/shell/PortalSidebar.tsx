@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import type { PortalNavShortcuts } from "@/components/portal/portalChromeState";
 import {
   getPortalNavAreas,
@@ -35,31 +35,18 @@ function PortalRailSidebar({
   pathname,
 }: PortalSidebarNavProps & { collapsed: boolean }) {
   const panelId = useId();
-  const panelRef = useRef<HTMLElement>(null);
-  const focusPanelRef = useRef(false);
-  // Looking into another area lasts until the page changes; the panel then follows the page again.
-  const [browsedAreaId, setBrowsedAreaId] = useState<string | null>(null);
-  const [browsedFrom, setBrowsedFrom] = useState(pathname);
-  if (browsedFrom !== pathname) {
-    setBrowsedFrom(pathname);
-    setBrowsedAreaId(null);
+  // An area shows its pages from the click on; once its page is there, the panel follows the page again.
+  const [chosenAreaId, setChosenAreaId] = useState<string | null>(null);
+  const [chosenFrom, setChosenFrom] = useState(pathname);
+  if (chosenFrom !== pathname) {
+    setChosenFrom(pathname);
+    setChosenAreaId(null);
   }
   const shownArea =
-    areas.find((area) => area.id === browsedAreaId) ??
+    areas.find((area) => area.id === chosenAreaId) ??
     areas.find((area) => isPortalNavGroupActive(area, pathname)) ??
     areas.at(0);
 
-  useEffect(() => {
-    if (focusPanelRef.current) {
-      focusPanelRef.current = false;
-      panelRef.current?.querySelector("a")?.focus();
-    }
-  });
-
-  const selectArea = (areaId: string, byKeyboard: boolean) => {
-    focusPanelRef.current = byKeyboard;
-    setBrowsedAreaId(areaId);
-  };
   const togglePanel = () =>
     updatePortalNavPreference(
       "collapsedPanels",
@@ -73,7 +60,7 @@ function PortalRailSidebar({
         bell={bell}
         collapsed={collapsed}
         navShortcuts={navShortcuts}
-        onSelectArea={selectArea}
+        onSelectArea={setChosenAreaId}
         onTogglePanel={togglePanel}
         panelId={panelId}
         pathname={pathname}
@@ -89,7 +76,6 @@ function PortalRailSidebar({
             dueSoon={dueSoon}
             navShortcuts={navShortcuts}
             pathname={pathname}
-            ref={panelRef}
           />
         </div>
       )}

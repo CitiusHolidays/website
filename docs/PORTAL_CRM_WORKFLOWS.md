@@ -424,6 +424,8 @@ it moves, until **Show details** is used again or the page is left.
 
 Someone who may move a card does it by dragging or from the **Move to** menu of an open card. On the Sales board, Confirmation and Lost cannot be reached or left that way, and a Query waiting for a date or destination change does not move: those come from Sales Decision (`convex/crm/salesPipelinePolicy.ts`). The Contracting board has its own steps. `pipelineMoveRefusal` says why a move is refused.
 
+List and Calendar are one page, so the switch between them only changes the address. The Board is a page of its own, and the switch opens it, or leaves it, as an ordinary link (`QueryViewSwitch.tsx`).
+
 The Calendar shows Queries by travel dates (`queries:travelCalendar`) and says how many have none. A stage bar never writes 0 for a total the server could not give, and shows no totals while another filter is on.
 
 The Job Cards list gives each fact one line: destination, dates and owners by the shared short texts

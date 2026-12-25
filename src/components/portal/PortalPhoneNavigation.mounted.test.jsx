@@ -585,7 +585,7 @@ describe("Sidebar on a list page", () => {
     pathname = "/portal/queries";
     navShortcuts = undefined;
     const shell = await mountAs("Admin");
-    const link = shell.container.querySelector('aside a[href="/portal/queries"]');
+    const link = shell.container.querySelector('aside a.portal-nav-link[href="/portal/queries"]');
     const page = link.parentElement.parentElement;
     expect(page.children).toHaveLength(1);
     navShortcuts = {

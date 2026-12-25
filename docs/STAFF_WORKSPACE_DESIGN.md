@@ -16,6 +16,19 @@ where they are owned; [`PORTAL_CRM_WORKFLOWS.md`](PORTAL_CRM_WORKFLOWS.md) cover
 - Colours, sizes and frame measurements are tokens in the portal block of `src/app/globals.css`.
   Stacking order is `src/lib/portal/zIndex.ts`.
 
+## Areas of the rail
+
+- An area is a link to the first page the person can see in it, also from another page of that area. The
+  list beside the rail and the pressed look change on the click, before the page arrives.
+- With the page list hidden, the same click also shows the area's pages in a flyout. It leaves focus to
+  the new page's heading and closes on Escape, a click elsewhere or a choice.
+- By keyboard, Enter opens the page only. With the list hidden, each area with several pages has a
+  button after its link, seen only while it has focus. It opens the flyout, moves into it and opens no
+  page; Escape returns to it.
+- Pointing at or focusing an area starts loading all its pages. An area with several pages fetches
+  nothing before that (`waitsForIntent` in `PortalMenuLink`).
+- The phone sheet differs: an area with several pages opens in place there.
+
 ## Bottom bar and menu sheet
 
 - The bar holds up to four pages in `getMobileQuickNavigation` order, then **More**. The current page

@@ -11,6 +11,7 @@ import {
 } from "../../config/release/staff-workspace-performance-budget";
 import staffPerformanceBudgets from "../../config/release/staff-workspace-performance-budgets.json";
 import type { E2eRoleProfileKey } from "../fixtures/staffProfiles";
+import { areaLink, showAreaPages } from "../helpers/areas";
 import { openPortalAs } from "../helpers/auth";
 import { E2E_SKIP_REASON, hasE2eCredentials } from "../helpers/skip";
 
@@ -138,8 +139,9 @@ async function readPrivacySafeSample(
 }
 
 /**
- * The menu's own link to the page, with its area chosen when that holds several pages. Home shows
- * the same pages as shortcuts, but only the menu preloads them and starts the measurement.
+ * The menu's own link to the page. An area of the rail is the link to its first page. For another
+ * page its flyout is opened from the keyboard, which leaves Home on screen. Home shows the same pages
+ * as shortcuts, but only the menu preloads them and starts the measurement.
  */
 async function showScenarioLink(
   page: import("@playwright/test").Page,
@@ -150,14 +152,14 @@ async function showScenarioLink(
     .locator(`a[href="${scenario.href}"]`)
     .or(page.locator(`a.portal-nav-link[href="${scenario.href}"]`))
     .filter({ visible: true });
-  const area = areas.getByRole("button", { name: new RegExp(`^${scenario.group}`) });
+  const area = areaLink(page, scenario.group);
   await expect(link.or(area).first()).toBeVisible();
   if (!(await link.isVisible())) {
-    await area.click();
+    await showAreaPages(page, scenario.group);
   }
   await expect(link).toBeVisible();
   // The name goes on to say how much work is waiting.
-  await expect(link).toHaveAccessibleName(new RegExp(`^${scenario.link}`));
+  await expect(link).toHaveAccessibleName(new RegExp(`^(?:${scenario.link}|${scenario.group})`));
   return link;
 }
 

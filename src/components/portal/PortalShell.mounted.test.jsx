@@ -1,11 +1,15 @@
 // biome-ignore-all lint/performance/noJsxPropsBind: mounted test mocks and callbacks are intentionally local.
-import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { JSDOM } from "jsdom";
+import { RouterContext } from "next/dist/shared/lib/router-context.shared-runtime";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
+import { PORTAL_PERMISSIONS as P, ROLE_PERMISSIONS } from "@/lib/portal/constants";
+import { guardPageLeave } from "@/lib/portal/pageLeave";
+import { getAccessibleNavGroups, getPermissionsForRoles } from "@/lib/portal/permissions";
+import { getPortalNavAreas, usesPlainSidebar } from "@/lib/portal/portalNavAreas";
 import { updatePortalNavPreference } from "@/lib/portal/portalNavPersistence";
-import { dialogIsGone, dialogIsIn, until } from "./portalTestWaits";
+import { aMoment, dialogIsGone, dialogIsIn, until } from "./portalTestWaits";
 
 const pushed = [];
 const prefetched = [];
@@ -26,6 +30,11 @@ const DEFAULT_BELL_STATE = {
 };
 let bellState = DEFAULT_BELL_STATE;
 let pathname = "/portal";
+let boothAccess;
+let stopGuarding;
+const NO_BOOTH = { canManage: false, canManageAssignments: false, canParticipateWhenClosed: false };
+/** What the menu's links push to. Without it a link in a test does nothing. */
+const linkRouter = { prefetch: async () => undefined, push: (href) => pushed.push(href) };
 
 mock.module("@convex/_generated/api", () => ({
   api: {
@@ -57,7 +66,7 @@ mock.module("convex/react", () => ({
       return { byHref: {}, viewerKey: "staff-test" };
     }
     if (query === "boothAccess") {
-      return { canManage: false, canManageAssignments: false, canParticipateWhenClosed: false };
+      return boothAccess;
     }
     if (query === "notificationBellState") {
       return bellState;
@@ -113,11 +122,18 @@ afterAll(() => {
   dom.window.close();
 });
 
+// Also after a failed test, whose guard would hold every later click.
+afterEach(() => {
+  stopGuarding?.();
+  stopGuarding = undefined;
+});
+
 beforeEach(() => {
   prefetched.length = 0;
   pushed.length = 0;
   readCalls.length = 0;
   bellState = DEFAULT_BELL_STATE;
+  boothAccess = NO_BOOTH;
   pathname = "/portal";
   updatePortalNavPreference("collapsedPanels", new Set());
 });
@@ -134,7 +150,29 @@ const TEN_PAGES = [
 ];
 const ELEVEN_PAGES = [...TEN_PAGES, P.MANAGE_JOB_CARDS];
 
-async function mountShell(permissions) {
+/** A mouse press, which also tells the workspace that the pointer was used last. */
+const press = (element, init) =>
+  act(() => {
+    element.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    element.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, ...init })
+    );
+  });
+
+/** A key press, and the click that the browser makes from Enter. */
+const pressKey = (element, key) =>
+  act(() => {
+    element.focus();
+    element.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key }));
+    if (key === "Enter") {
+      element.click();
+    }
+  });
+
+const flyout = () => document.querySelector('[role="dialog"]');
+const hrefsIn = (root) => [...root.querySelectorAll("a")].map((link) => link.getAttribute("href"));
+
+async function mountShell(permissions, roles = ["Any"]) {
   const { default: PortalShell } = await import("./PortalShell");
   const container = document.createElement("div");
   document.body.append(container);
@@ -142,13 +180,20 @@ async function mountShell(permissions) {
   const render = () =>
     act(async () =>
       root.render(
-        <PortalShell access={{ allowed: true, permissions, roles: ["Any"] }}>
-          <p>Workspace</p>
-        </PortalShell>
+        <RouterContext value={linkRouter}>
+          <PortalShell access={{ allowed: true, permissions, roles }}>
+            <p>Workspace</p>
+          </PortalShell>
+        </RouterContext>
       )
     );
   await render();
   return {
+    /** An area of the rail, whatever element it is. */
+    area: (name) =>
+      [...container.querySelectorAll('nav[aria-label="Workspace areas"] li')].find((entry) =>
+        entry.textContent.startsWith(name)
+      )?.firstElementChild,
     button: (name) =>
       [...container.querySelectorAll("aside button")].find(
         (button) => (button.getAttribute("aria-label") ?? button.textContent.trim()) === name
@@ -176,35 +221,94 @@ describe("Desktop sidebar", () => {
 
     const eleven = await mountShell(ELEVEN_PAGES);
     expect(eleven.form()).toBe("panel");
-    expect(eleven.button("Finance").getAttribute("aria-expanded")).toBe("false");
+    expect(eleven.area("Finance")).toBeDefined();
     await eleven.close();
   });
 
-  test("Looking into another area keeps the current page marked until the page changes", async () => {
+  test("An area's pages show from the click on, and the list then follows the page", async () => {
     pathname = "/portal/finance";
     const shell = await mountShell(ELEVEN_PAGES);
     expect(shell.links()).toEqual(["/portal/finance", "/portal/expenses", "/portal/approvals"]);
 
-    await act(async () => shell.button("Me").click());
+    await press(shell.area("Me"));
+    expect(pushed).toEqual(["/portal/activity"]);
     expect(shell.links()).toContain("/portal/travel-schedule");
-    expect(shell.button("Me").getAttribute("aria-expanded")).toBe("true");
-    expect(shell.button("Finance").getAttribute("aria-current")).toBe("true");
-    expect(pushed).toEqual([]);
+    expect(shell.area("Me").className).toContain(" bg-brand-dark/5");
+    expect(shell.area("Me").getAttribute("aria-current")).toBeNull();
+    expect(shell.area("Finance").getAttribute("aria-current")).toBe("page");
 
-    pathname = "/portal/expenses";
+    pathname = "/portal/activity";
     await shell.render();
+    expect(shell.area("Me").getAttribute("aria-current")).toBe("page");
     pathname = "/portal/finance";
     await shell.render();
     expect(shell.links()).toContain("/portal/finance");
     await shell.close();
   });
 
-  test("Choosing an area by keyboard moves focus to its first page", async () => {
+  test("From another page of its area, an area opens its first page", async () => {
+    pathname = "/portal/expenses";
     const shell = await mountShell(ELEVEN_PAGES);
-    shell.button("Finance").focus();
-    // A click the browser makes from Enter or Space carries detail 0.
-    await act(async () => shell.button("Finance").click());
-    expect(document.activeElement.getAttribute("href")).toBe("/portal/finance");
+    expect(shell.area("Finance").getAttribute("aria-current")).toBe("true");
+    await press(shell.area("Finance"));
+    expect(pushed).toEqual(["/portal/finance"]);
+    await shell.close();
+  });
+
+  test.each([false, true])(
+    "A click for a new tab changes nothing here (list hidden: %p)",
+    async (hidden) => {
+      updatePortalNavPreference("collapsedPanels", new Set(hidden ? ["panel"] : []));
+      const shell = await mountShell(ELEVEN_PAGES);
+      const before = shell.links();
+      const area = shell.area("Finance");
+      expect(area.tagName).toBe("A");
+      expect(area.getAttribute("role")).toBeNull();
+      expect(area.getAttribute("href")).toBe("/portal/finance");
+      // The browser opens the tab, which this page cannot do.
+      const stay = (event) => event.preventDefault();
+      window.addEventListener("click", stay);
+      await press(area, { metaKey: true });
+      await press(area, { ctrlKey: true });
+      window.removeEventListener("click", stay);
+      expect(pushed).toEqual([]);
+      expect(shell.links()).toEqual(before);
+      expect(flyout()).toBeNull();
+      await shell.close();
+    }
+  );
+
+  test.each([false, true])(
+    "Unsaved work is asked about first, and keeping it changes nothing (list hidden: %p)",
+    async (hidden) => {
+      updatePortalNavPreference("collapsedPanels", new Set(hidden ? ["panel"] : []));
+      const shell = await mountShell(ELEVEN_PAGES);
+      const before = shell.links();
+      const asked = [];
+      stopGuarding = guardPageLeave({
+        ask: (move) => asked.push(move),
+        check: () => "ask",
+        discard: () => undefined,
+      });
+      await press(shell.area("Finance"));
+      expect(asked).toHaveLength(1);
+      expect(pushed).toEqual([]);
+      expect(shell.links()).toEqual(before);
+      expect(flyout()).toBeNull();
+
+      await act(async () => asked[0]());
+      expect(pushed).toEqual(["/portal/finance"]);
+      expect(hrefsIn(hidden ? flyout() : shell.sidebar())).toContain("/portal/expenses");
+      await shell.close();
+    }
+  );
+
+  test("Opening an area by keyboard opens its page and leaves the focus alone", async () => {
+    const shell = await mountShell(ELEVEN_PAGES);
+    await pressKey(shell.area("Finance"), "Enter");
+    expect(pushed).toEqual(["/portal/finance"]);
+    expect(shell.links()).toContain("/portal/expenses");
+    expect(document.activeElement).toBe(shell.area("Finance"));
     await shell.close();
   });
 
@@ -228,30 +332,26 @@ describe("Desktop sidebar", () => {
   test("With the panel collapsed, every page is reachable by keyboard", async () => {
     updatePortalNavPreference("collapsedPanels", new Set(["panel"]));
     const shell = await mountShell(ELEVEN_PAGES);
-    const reached = [...shell.sidebar().querySelectorAll("nav a")].map((link) =>
-      link.getAttribute("href")
-    );
-    const flyouts = [...shell.sidebar().querySelectorAll("button[data-area]")];
-    expect(flyouts.every((trigger) => trigger.tabIndex === 0)).toBe(true);
-    for (const trigger of flyouts) {
-      trigger.focus();
+    const reached = hrefsIn(shell.sidebar());
+    const showPages = [...shell.sidebar().querySelectorAll('button[aria-label$=" pages"]')];
+    expect(showPages.map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Show Job Cards pages",
+      "Show Finance pages",
+      "Show Me pages",
+    ]);
+    for (const button of showPages) {
+      expect(button.tabIndex).toBe(0);
       // biome-ignore lint/performance/noAwaitInLoops: one flyout is open at a time.
-      await act(() => {
-        trigger.click();
-      });
+      await pressKey(button, "Enter");
       await until(dialogIsIn);
-      const flyout = document.querySelector('[role="dialog"]');
-      expect(flyout.contains(document.activeElement)).toBe(true);
-      reached.push(...[...flyout.querySelectorAll("a")].map((link) => link.getAttribute("href")));
-      await act(() => {
-        document.activeElement.dispatchEvent(
-          new KeyboardEvent("keydown", { bubbles: true, key: "Escape" })
-        );
-      });
-      await until(() => dialogIsGone(trigger));
-      expect(document.querySelector('[role="dialog"]')).toBeNull();
-      expect(document.activeElement).toBe(trigger);
+      expect(flyout().contains(document.activeElement)).toBe(true);
+      reached.push(...hrefsIn(flyout()));
+      await pressKey(document.activeElement, "Escape");
+      await until(() => dialogIsGone(button));
+      expect(flyout()).toBeNull();
+      expect(document.activeElement).toBe(button);
     }
+    expect(pushed).toEqual([]);
     expect(new Set(reached)).toEqual(
       new Set([
         "/portal",
@@ -269,15 +369,121 @@ describe("Desktop sidebar", () => {
     );
     await shell.close();
   });
+
+  test("With the panel collapsed, a click shows the area's pages and leaves focus to the new page", async () => {
+    updatePortalNavPreference("collapsedPanels", new Set(["panel"]));
+    const shell = await mountShell(ELEVEN_PAGES);
+    const main = document.getElementById("portal-main");
+    await press(shell.area("Finance"));
+    await aMoment();
+    expect(hrefsIn(flyout())).toEqual(["/portal/finance", "/portal/expenses", "/portal/approvals"]);
+    expect(flyout().contains(document.activeElement)).toBe(false);
+
+    // The new page's heading takes the focus when it is ready. The pages stay on show.
+    pathname = "/portal/finance";
+    await shell.render();
+    await act(async () => main.focus());
+    await aMoment();
+    expect(flyout()).not.toBeNull();
+    await press(shell.area("Finance"));
+    await aMoment();
+    expect(flyout()).not.toBeNull();
+
+    await pressKey(main, "Escape");
+    await until(dialogIsGone);
+    expect(flyout()).toBeNull();
+    expect(document.activeElement).toBe(main);
+
+    await press(shell.area("Me"));
+    await until(() => flyout());
+    await press(main);
+    await until(dialogIsGone);
+    expect(flyout()).toBeNull();
+
+    await press(shell.area("Me"));
+    await until(() => flyout());
+    await press(flyout().querySelector('a[href="/portal/travel-schedule"]'));
+    await until(dialogIsGone);
+    expect(flyout()).toBeNull();
+    expect(pushed.at(-1)).toBe("/portal/travel-schedule");
+    await shell.close();
+  });
+
+  test("With the panel collapsed, Enter on an area opens its page and no flyout", async () => {
+    updatePortalNavPreference("collapsedPanels", new Set(["panel"]));
+    const shell = await mountShell(ELEVEN_PAGES);
+    await pressKey(shell.area("Finance"), "Enter");
+    await aMoment();
+    expect(pushed).toEqual(["/portal/finance"]);
+    expect(flyout()).toBeNull();
+    await shell.close();
+  });
+});
+
+const EVERYTHING = "a person who sees everything";
+const PEOPLE = [EVERYTHING, ...Object.keys(ROLE_PERMISSIONS)];
+
+/** Clicks every area as this person and gives what each opened beside what it lists first. */
+async function openEveryArea(shell, areas, hidden) {
+  const opened = [];
+  for (const { items, label } of areas) {
+    pathname = "/portal/elsewhere";
+    // biome-ignore lint/performance/noAwaitInLoops: one page is open at a time.
+    await shell.render();
+    pushed.length = 0;
+    await press(shell.area(label));
+    opened.push([label, ...pushed]);
+    if (!hidden) {
+      expect(shell.links()).toEqual(items.map((item) => item.href));
+      pathname = items[0].href;
+      await shell.render();
+      expect(shell.links()).toEqual(items.map((item) => item.href));
+    }
+  }
+  return opened;
+}
+
+describe("Every area opens the first page it lists", () => {
+  test.each(PEOPLE.flatMap((person) => [false, true].map((hidden) => [person, hidden])))(
+    "For %s (list hidden: %p)",
+    async (person, hidden) => {
+      const roles = person === EVERYTHING ? ["Admin"] : [person];
+      const permissions =
+        person === EVERYTHING ? Object.values(P) : getPermissionsForRoles([person]);
+      boothAccess = { ...NO_BOOTH, canManage: person === EVERYTHING };
+      updatePortalNavPreference("collapsedPanels", new Set(hidden ? ["panel"] : []));
+      const groups = getAccessibleNavGroups({ allowed: true, permissions, roles }, boothAccess);
+      const areas = getPortalNavAreas(groups);
+      const shell = await mountShell(permissions, roles);
+      if (usesPlainSidebar(groups)) {
+        expect(shell.form()).toBe("plain");
+        const pages = areas.flatMap((area) => area.items.map((item) => item.href));
+        expect(shell.links()).toEqual(pages);
+        for (const href of pages) {
+          // biome-ignore lint/performance/noAwaitInLoops: one page is open at a time.
+          await press(shell.sidebar().querySelector(`nav a[href="${href}"]`));
+        }
+        expect(pushed).toEqual(pages);
+      } else {
+        expect(shell.form()).toBe(hidden ? "rail" : "panel");
+        expect(await openEveryArea(shell, areas, hidden)).toEqual(
+          areas.map((area) => [area.label, area.items[0].href])
+        );
+      }
+      await shell.close();
+    }
+  );
 });
 
 describe("PortalShell menu and notification contracts", () => {
   test("Prefetches performance routes when a navigation area shows intent", async () => {
     const shell = await mountShell(ELEVEN_PAGES);
     await act(async () =>
-      shell.button("Finance").dispatchEvent(new MouseEvent("mouseover", { bubbles: true }))
+      shell.area("Finance").dispatchEvent(new MouseEvent("mouseover", { bubbles: true }))
     );
-    expect(prefetched).toContain("/portal/finance");
+    expect(new Set(prefetched)).toEqual(
+      new Set(["/portal/finance", "/portal/expenses", "/portal/approvals"])
+    );
     await shell.close();
   });
 

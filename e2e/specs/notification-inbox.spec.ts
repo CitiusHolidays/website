@@ -1,5 +1,6 @@
 import { type Browser, expect, type Page, type TestInfo, test } from "@playwright/test";
 import { E2E_ROLE_PROFILE_KEYS } from "../fixtures/staffProfiles";
+import { showAreaPages } from "../helpers/areas";
 import { openPortalAs } from "../helpers/auth";
 import { uniqueE2eLabel } from "../helpers/chainState";
 import { modalCombobox, modalField, saveEntityModal } from "../helpers/modal";
@@ -31,13 +32,18 @@ function contractingLink(page: Page) {
   return page.locator('a.portal-nav-link[href="/portal/contracting"]').filter({ visible: true });
 }
 
-/** The page list follows the page, so Contracting shows only once its area, Enquiries, is chosen. */
+/** Contracting is a page of Enquiries, which opens in place in the phone's menu and beside the rail. */
 async function showContractingLink(page: Page) {
   const link = contractingLink(page);
-  const area = page.getByRole("button", { name: /^Enquiries/ });
-  await expect(area).toBeVisible();
-  if (!(await link.isVisible())) {
-    await area.click();
+  const phoneArea = page
+    .getByRole("dialog", { name: "Menu" })
+    .getByRole("button", { name: /^Enquiries/ });
+  if (await phoneArea.isVisible()) {
+    if (!(await link.isVisible())) {
+      await phoneArea.click();
+    }
+  } else if (!(await link.isVisible())) {
+    await showAreaPages(page, "Enquiries");
   }
   await expect(link).toBeVisible();
 }
@@ -155,6 +161,8 @@ test.describe("@workflow notification inbox and sidebar activity", () => {
 
       await link.click();
       await expect(contracting.page).toHaveURL(/\/portal\/contracting$/);
+      await expect(link).toBeHidden();
+      await showContractingLink(contracting.page);
       await expect(link.getByText("New activity", { exact: true })).toHaveCount(0);
       await expect(link.locator("[title*='work items need attention']")).toHaveAttribute(
         "title",
@@ -210,7 +218,7 @@ test.describe("@workflow notification inbox and sidebar activity", () => {
       await expect(
         hr.page.locator('a.portal-nav-link[href="/portal/approvals"]').filter({ visible: true })
       ).toBeVisible();
-      await expect(hr.page.getByRole("button", { name: /^Enquiries/ })).toHaveCount(0);
+      await expect(hr.page.getByRole("link", { name: /^Enquiries/ })).toHaveCount(0);
       await expect(hr.page.locator('a.portal-nav-link[href="/portal/contracting"]')).toHaveCount(0);
 
       await firstUpdate.click();
