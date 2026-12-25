@@ -75,6 +75,8 @@ const HOMES: Role[][] = [
   ["Accounts Head"],
   ["HR"],
   ["Director Cement"],
+  ["Sales Cement"],
+  ["Contracting Cement"],
 ];
 
 async function addPerson(t: Test, roles: Role[]) {
