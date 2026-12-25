@@ -1,7 +1,7 @@
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
-import { loadOwnJobCards, withUnindexedJobCards } from "./dashboardOwnRows";
+import { loadOwnJobCards } from "./dashboardOwnRows";
 import { getVisibleJob } from "./jobCardVisibility";
 import {
   canSeeAllCementRecords,
@@ -29,6 +29,12 @@ import {
 const DEFAULT_WORK_WINDOW_DAYS = 120;
 const SOURCE_ROW_LIMIT = 120;
 const PREVIEW_LIMIT = 8;
+/**
+ * The Job Cards looked at and the stored totals added up, together. A full Job Card with its query
+ * takes about 6 kB, and so do two busy months of its totals, so this keeps a read within three quarters
+ * of the 16 MB one Convex query may take.
+ */
+const OWN_TOTALS_LIMIT = 2000;
 /** Tickets read of one Job Card to count those of one group. */
 const GROUP_TICKET_LIMIT = 500;
 
@@ -92,18 +98,17 @@ function ownMetricScopes(access: PortalAccess, jobCards: Doc<"jobCards">[]) {
 async function loadOwnTotals(
   ctx: QueryCtx,
   access: PortalAccess,
-  dateRange: PortalDateRange | undefined,
-  newest: ReturnType<typeof loadNewestWork>
+  dateRange: PortalDateRange | undefined
 ) {
-  const [indexed, { visible }] = await Promise.all([loadOwnJobCards(ctx, access), newest]);
-  const met = new Set<string>(indexed?.jobCards.map((job) => job._id));
-  const missesSome = [...visible.visibleJobs.keys()].some((id) => !met.has(id));
-  const own = indexed && missesSome ? await withUnindexedJobCards(ctx, access, indexed) : indexed;
+  const own = await loadOwnJobCards(ctx, access);
   if (!own) {
     return { complete: false, values: {} };
   }
-  const { groups, jobCards } = own;
+  const { groups, jobCards, looked } = own;
   const scopes = ownMetricScopes(access, jobCards);
+  if (looked + scopes.length > OWN_TOTALS_LIMIT) {
+    return { complete: false, values: {} };
+  }
   const values = await sumMetricScopes(ctx, scopes, dateRange);
   const led = jobCards.flatMap((job) => {
     const scope = groups.get(job._id);
@@ -272,11 +277,10 @@ export async function handleDashboard(ctx: QueryCtx, args: DashboardArgs) {
   const referenceNow = assertReferenceNow(args.referenceNow);
   const workRange = dashboardWorkRange(args.dateRange, referenceNow);
   const scope = ticketingMetricScope(access);
-  const newest = loadNewestWork(ctx, access, workRange);
   const [aggregate, { preview, rows, visible }, own] = await Promise.all([
     loadMetricTotals(ctx, scope ?? "all", args.dateRange, { referenceNow }),
-    newest,
-    scope ? null : loadOwnTotals(ctx, access, args.dateRange, newest),
+    loadNewestWork(ctx, access, workRange),
+    scope ? null : loadOwnTotals(ctx, access, args.dateRange),
   ]);
   const counted = own ? { ...own, complete: own.complete && aggregate.complete } : aggregate;
   const totals = dashboardTotals(counted.complete ? counted.values : {});

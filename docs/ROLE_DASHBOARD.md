@@ -34,7 +34,7 @@ A total's remark is short: an arrow and a number for a change, "83 unpaid invoic
 
 The metric grid rejects more than six entries instead of silently truncating them.
 
-Directors, Admin and Heads read stored totals, which count every record. The Ticket Dashboard adds up the stored totals of the Job Cards a person may open, and shows no figure when it could not find all of them. For everyone else the summary reads the newest 240 rows of each record type and then keeps their own. `partialTotals` names every total that may miss older rows, `totalsFromNewest` is set beside it, and the page says so. `getHomeQueries` counts a person's own queries by index and is not cut this way.
+Directors, Admin and Heads read stored totals, which count every record. The Ticket Dashboard adds up the stored totals of the Job Cards a person may open, which it finds by looking at every one of them, and shows no figure when the company has more than one read can take. For everyone else the summary reads the newest 240 rows of each record type and then keeps their own. `partialTotals` names every total that may miss older rows, `totalsFromNewest` is set beside it, and the page says so. `getHomeQueries` counts a person's own queries by index and is not cut this way.
 
 Three figures have no stored total and are counted from rows for every role:
 

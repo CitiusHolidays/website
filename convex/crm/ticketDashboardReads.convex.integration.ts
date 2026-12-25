@@ -7,6 +7,7 @@ import { modules } from "../test.setup";
 import { METRIC_VERSION } from "./metricAggregates";
 import { loadSourceDocument, syncProjection } from "./metricProjection";
 import { handleDashboard } from "./ticketingDashboardReads";
+import { handleListTickets } from "./ticketReads";
 
 const ISSUER = "https://ticket-dashboard.test";
 const NOW = Date.parse("2026-12-21T06:00:00Z");
@@ -14,7 +15,12 @@ const DAY = 86_400_000;
 const TWO_MONTHS = { from: "2026-10-22", to: "2026-12-21" };
 
 type Role = Doc<"staffUsers">["roles"][number];
-type JobCardFields = (staffId: Id<"staffUsers">) => Partial<Doc<"jobCards">>;
+type JobCardFields = (
+  staffId: Id<"staffUsers">,
+  index: number,
+  /** One query of the person's, for the Job Cards that should have it. */
+  queryId: Id<"queries">
+) => Partial<Doc<"jobCards">>;
 
 /** `count` Job Cards with one ticket and one PNR each, over 60 days, with their stored totals. */
 async function setUp(role: Role, count: number, fields: JobCardFields) {
@@ -43,10 +49,23 @@ async function setUp(role: Role, count: number, fields: JobCardFields) {
       metricVersion: METRIC_VERSION,
       publishedAt: NOW,
     });
+    const queryId = await ctx.db.insert("queries", {
+      clientName: "Acme",
+      contractingStatus: "Order Confirmed",
+      createdAt: 1000,
+      createdBy: "auth-someone",
+      paxCount: 2,
+      queryCode: "Q-1",
+      queryType: "MICE",
+      salesStatus: "Order Confirmed",
+      ticketingOwnerId: staffId,
+      travelType: "Domestic Travel",
+      updatedAt: 1000,
+    });
     // One after the other, because each record adds to the stored totals of the ones before.
     await Array.from({ length: count }, (_, index) => index).reduce(async (earlier, index) => {
       await earlier;
-      await addJobCard(ctx, index, fields(staffId));
+      await addJobCard(ctx, index, fields(staffId, index, queryId));
     }, Promise.resolve());
   });
   const read = (dateRange?: typeof TWO_MONTHS) =>
@@ -56,13 +75,39 @@ async function setUp(role: Role, count: number, fields: JobCardFields) {
         dateRange,
         referenceNow: NOW,
       });
-      return { complete: aggregateCoverage.complete, issued, pnrCount, reads: counted.reads() };
+      const { page } = await handleListTickets(ctx, {
+        paginationOpts: { cursor: null, numItems: 100 },
+      });
+      return {
+        complete: aggregateCoverage.complete,
+        issued,
+        listed: page.length,
+        pnrCount,
+        reads: counted.reads(),
+      };
     });
-  return { read };
+  /** Job Cards of other people, with nothing on them. */
+  const addBare = (more: number) =>
+    t.run(async (ctx) => {
+      await Promise.all(
+        Array.from({ length: more }, (_, index) =>
+          ctx.db.insert("jobCards", {
+            clientName: "Acme",
+            confirmedPax: 2,
+            createdAt: 1000 + index,
+            createdBy: "auth-someone",
+            jobCode: `JC-B${index}`,
+            status: "Open",
+            updatedAt: 1000,
+          })
+        )
+      );
+    });
+  return { addBare, read };
 }
 
 async function addJobCard(ctx: MutationCtx, index: number, fields: Partial<Doc<"jobCards">>) {
-  const createdAt = NOW - (index % 60) * DAY;
+  const createdAt = fields.createdAt ?? NOW - (index % 60) * DAY;
   const base = { createdAt, createdBy: "auth-someone", updatedAt: createdAt };
   const jobCardId = await ctx.db.insert("jobCards", {
     ...base,
@@ -124,8 +169,52 @@ describe("The Ticket Dashboard of somebody who opens only some Job Cards", () =>
     }
   );
 
-  test("Job Cards somebody was added to are counted, though no index leads to them", async () => {
-    const { read } = await setUp("Operations", 6, (id) => ({ collaboratorStaffIds: [id] }));
-    expect(await read()).toMatchObject({ complete: true, issued: 6, pnrCount: 6 });
+  /** The first Job Card is the person's own and new; the others are 200 days old. */
+  const withOlder = (role: Role, fields: ((id: Id<"staffUsers">) => Partial<Doc<"jobCards">>)[]) =>
+    setUp(role, fields.length + 1, (id, index) =>
+      index === 0
+        ? { operationsOwnerId: id }
+        : { ...fields[index - 1](id), createdAt: NOW - 200 * DAY }
+    );
+
+  test.each([
+    { fields: [(id) => ({ collaboratorStaffIds: [id] })], how: "they were added to" },
+    { fields: [() => ({ operationsOwnerName: " person " })], how: "that names them without an id" },
+    {
+      // The id is a colleague's, but the list still goes by the name.
+      fields: [() => ({ contractingOwnerId: "someone", contractingOwnerName: "Person" })],
+      how: "that names them beside another id",
+    },
+  ] satisfies { fields: ((id: Id<"staffUsers">) => Partial<Doc<"jobCards">>)[]; how: string }[])(
+    "an old Job Card $how is counted, though nothing recent points to it",
+    async ({ fields }) => {
+      const { read } = await withOlder("Operations", fields);
+      expect(await read()).toMatchObject({ complete: true, issued: 2, listed: 2, pnrCount: 2 });
+    }
+  );
+
+  test("both Job Cards of one query are counted when only one names the person", async () => {
+    const { read } = await setUp("Ticketing", 2, (id, index, queryId) => ({
+      createdAt: NOW - index * 200 * DAY,
+      queryId,
+      ticketingOwnerId: index === 0 ? id : undefined,
+    }));
+    expect(await read()).toMatchObject({ complete: true, issued: 2, listed: 2, pnrCount: 2 });
+  });
+
+  test("a Cement role that owns the ticketing of another Job Card too counts the Cement one", async () => {
+    const { read } = await setUp("Operations Cement", 2, (id, index) => ({
+      queryType: index === 0 ? "Cement" : "MICE",
+      ticketingOwnerId: id,
+    }));
+    expect(await read()).toMatchObject({ complete: true, issued: 1, listed: 1, pnrCount: 1 });
+  });
+
+  test("a company with more Job Cards than one read takes gets no number, not a short one", async () => {
+    const { addBare, read } = await setUp("Operations", 1, (id) => ({ operationsOwnerId: id }));
+    await addBare(1499);
+    expect(await read()).toMatchObject({ complete: true, issued: 1 });
+    await addBare(1);
+    expect(await read()).toMatchObject({ complete: false, issued: 0 });
   });
 });
