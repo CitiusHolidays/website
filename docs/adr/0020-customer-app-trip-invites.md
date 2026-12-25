@@ -104,14 +104,14 @@ the entitlement and the pilot do.
    Reissue Required.
 2. Two known flights with a leg on the same day are both shown when, on every such day, their legs
    form one chain: each lands where the next leaves, and not after it leaves when both times are
-   known. "Mumbai (BOM)" and "BOM" are one place; an unknown place ("TBA", "N/A", "-") connects to
-   nothing, and a time that can be read in two ways is unknown. If they do not connect, none
-   of them is shown, whole flights, and staff see that the bookings clash.
+   known. "Mumbai (BOM)" and "BOM" are one place; an unknown place ("TBA", "N / A", "Later")
+   connects to nothing, and a time that can be read in two ways is unknown. If they do not connect,
+   none of them is shown, whole flights, and staff see that the bookings clash.
 3. Otherwise it is a guess, as before: the Travel Batch's flight, else the trip's, unless two leave
    that day or it seats others and not them. A guess with a leg on any day of a known flight is
    dropped whole. A flight they were taken off (their own ticket on its PNR is Cancelled, Refund
-   Pending or Refunded, or their seat Available or Blocked) is not guessed for them either, and no
-   other flight takes its place.
+   Pending or Refunded, or their seat is released, which is the status Available) is not
+   guessed for them either, and no other flight takes its place.
 
 A PNR without a flight, or whose flight is gone or on another Job Card, changes nothing. A leg whose
 date cannot be read clashes with nothing and keeps its place in the itinerary. Every list is read one

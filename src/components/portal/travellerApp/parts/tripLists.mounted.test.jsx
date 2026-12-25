@@ -52,6 +52,7 @@ const GROUPS = [
   { code: "SRI-B", id: "batch-b" },
 ];
 const flight = (id, over) => ({
+  cancelled: 0,
   groupCode: null,
   hiddenBy: null,
   id,
@@ -79,6 +80,7 @@ const people = (count) =>
     fullName: `Traveller ${String(index + 1).padStart(2, "0")}`,
     groupCode: null,
     id: `traveller-${index + 1}`,
+    isCancelled: false,
   }));
 const flights = (over) => ({
   clashing: { count: 0, travellers: [] },
@@ -684,12 +686,41 @@ describe("Flights", () => {
 
   test("a cancelled ticket: a new one is needed, not another flight on the PNR", async () => {
     await openFlights({
-      flights: [flight("214", { hiddenBy: "cancelled", seenBy: 89 })],
-      without: { count: 1, travellers: people(1) },
+      flights: [flight("214", { cancelled: 1, hiddenBy: "cancelled", seenBy: 89 })],
+      without: { count: 1, travellers: [{ ...people(1)[0], isCancelled: true }] },
     });
     expect(text()).toContain("1 traveller can't see this flight");
     expect(text()).toContain("If they still fly, they need a new ticket. Open tickets");
-    expect(text()).toContain("After a cancelled ticket, issue a new one.");
+    expect(text()).toContain("Ticket cancelled or seat released. Needs a new ticket to fly.");
+    expect(text()).not.toContain("on their PNR");
+  });
+
+  test("a cancelled ticket among others who miss the flight: said on the flight and at their name", async () => {
+    const [asha, ...others] = people(5);
+    await openFlights({
+      flights: [flight("214", { cancelled: 1, hiddenBy: "seats", seenBy: 85 })],
+      without: { count: 5, travellers: [{ ...asha, isCancelled: true }, ...others] },
+    });
+    expect(text()).toContain("It has seats for others, not for them.");
+    expect(text()).toContain(
+      "1 of them instead had a ticket cancelled or seat released. If they still fly, they need a new ticket. Open tickets"
+    );
+    expect(text().split("Ticket cancelled or seat released")).toHaveLength(2);
+    expect(text()).toContain(
+      "5 travellers have no flightChoose the flight on their PNR. Open PNRs"
+    );
+  });
+
+  test("a new booking without a flight: its PNR needs one, and nobody is sold a second ticket", async () => {
+    await openFlights({
+      flights: [flight("214", { hiddenBy: "newBooking", seenBy: 89 })],
+      without: { count: 1, travellers: people(1) },
+    });
+    expect(text()).toContain(
+      "Their new booking has no flight yet. Choose the flight on their PNR. Open PNRs"
+    );
+    expect(text()).not.toContain("new ticket");
+    expect(text()).not.toContain("cancelled");
   });
 
   test("a role without the Travellers list gets the count and no names", async () => {

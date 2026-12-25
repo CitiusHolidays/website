@@ -57,10 +57,11 @@ const BOOKING = {
   seatLeft: null,
   travellerCount: 2,
 };
+let seatsLeft = ["12A"];
 /** The server's answer for a saved ticket that is moved to the second PNR. */
 const bookingFor = ({ pnrId, ticketId }) =>
   ticketId && pnrId === id("pnr2")
-    ? { ...BOOKING, seatLeft: { seatNumber: "12A", travellerName: "Traveller 1" } }
+    ? { ...BOOKING, seatLeft: { seatNumbers: seatsLeft, travellerName: "Traveller 1" } }
     : BOOKING;
 const LISTS = {
   jobCards: pair((n) => ({
@@ -1134,6 +1135,21 @@ describe("A ticket moved to another PNR", () => {
     );
     expect(link.target).toBe("_blank");
     await close();
+  });
+
+  test.each([
+    [["3C", "12A"], "keeps 2 seats (3C, 12A) on the old PNR. Change them in Seat Allocation"],
+    [["12A", "12A"], "keeps 2 seats (12A) on the old PNR. Change them in Seat Allocation"],
+  ])("Names every seat of %j that stays behind", async (seats, said) => {
+    try {
+      seatsLeft = seats;
+      const { close, dialog } = await openSaved("ticket");
+      await act(async () => move(dialog));
+      expect(dialog.querySelector('[role="status"]').textContent).toContain(said);
+      await close();
+    } finally {
+      seatsLeft = ["12A"];
+    }
   });
 
   test("A new ticket moves nobody", async () => {

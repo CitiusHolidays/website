@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { PUBLIC_DESTINATIONS } from "../../src/data/publicDestinations";
+import { TEMPLES } from "../../src/data/sacredBharat/temples";
 import { isoDayFromDisplayDate } from "../../src/lib/formatDate";
 import type { Doc, Id } from "../_generated/dataModel";
 import { flightDate } from "./customerTripDetails";
@@ -171,7 +173,8 @@ describe("a flight the traveller was taken off", () => {
       seats: [
         { flightGroupId: flightId("two"), status: "Available", travellerId: travellerId("asha") },
         { flightGroupId: flightId("live"), status: "Held", travellerId: travellerId("asha") },
-        { flightGroupId: flightId("nobody"), status: "Blocked" },
+        { flightGroupId: flightId("blocked"), status: "Blocked", travellerId: travellerId("asha") },
+        { flightGroupId: flightId("nobody"), status: "Available" },
       ],
       tickets: [
         { pnrId: pnrId("P1"), ticketStatus: "Refunded", travellerId: travellerId("asha") },
@@ -359,6 +362,81 @@ describe("two known flights on one day", () => {
       flight(`f${index}`, [index % 2 ? "11 BOM-DEL" : "11 DEL-BOM"])
     );
     expect(settle(many, names(many)).shown).toEqual([]);
+  });
+});
+
+describe("a stop that is written but not known", () => {
+  const connect = (place: string) =>
+    settle(
+      [flight("one", ["11 DEL-?"]), flight("two", ["11 ?-DPS"])].map((row, index) => ({
+        ...row,
+        legs: row.legs.map((flown) => ({ ...flown, [index === 0 ? "to" : "from"]: place })),
+      })),
+      ["one", "two"]
+    ).shown.length === 2;
+
+  test.each([
+    "N / A",
+    "N.A.",
+    "T. B. A.",
+    "T-B-C",
+    "Mumbai T B A",
+    "XXX",
+    "x x x",
+    "Later",
+    "later.",
+    "To follow later",
+    "Not confirmed",
+    "Unconfirmed",
+    "To confirm",
+    "CONFIRMATION awaited",
+    "Awaiting",
+    "awaiting airline",
+    "Pending",
+    "pending - airline",
+    "To be advised",
+    "Airline to advise",
+    "Not yet known",
+    "Unknown",
+    "- / -",
+  ])("%p connects to nothing", (place) => {
+    expect(connect(place)).toBe(false);
+  });
+
+  test("every place we sell or fly to connects to itself", () => {
+    const real = [
+      ...PUBLIC_DESTINATIONS.map(({ name }) => name),
+      ...TEMPLES.flatMap(({ city, journey, name, state }) => [
+        city,
+        name,
+        state,
+        journey?.nearestAirport ?? city,
+      ]),
+      // Names that hold, or nearly hold, one of the words.
+      "Slater",
+      "Latakia (LTK)",
+      "Nanning",
+      "Natal",
+      "Xi'an",
+      "Exeter",
+      "Kuwait City",
+      "Tubuai",
+      "St. John's",
+      "Notting Hill",
+      "Tobermory",
+      "Nashik",
+      "Abu Dhabi (AUH)",
+      "Ho Chi Minh",
+    ];
+    expect(real.length).toBeGreaterThan(100);
+    expect(real.filter((place) => !connect(place))).toEqual([]);
+  });
+
+  test("signs and spaces do not make another place", () => {
+    const pair = [flight("one", ["11 DEL-?"]), flight("two", ["11 ?-DPS"])];
+    pair[0].legs[0].to = "St. John's";
+    pair[1].legs[0].from = "ST JOHNS";
+    expect(settle(pair, ["one", "two"]).shown).toEqual(["one", "two"]);
   });
 });
 

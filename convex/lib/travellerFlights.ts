@@ -75,9 +75,30 @@ function flightsNamed({ pnrs, seats, tickets }: Bookings, counts: (row: Seat | T
 /** The flights the records name for each traveller, by seat or by booking. */
 export const knownFlights = (bookings: Bookings) => flightsNamed(bookings, isOnBooking);
 
-/** The flights of a cancelled or refunded ticket or a released seat of each traveller. */
-export const leftFlights = (bookings: Bookings) =>
-  flightsNamed(bookings, (row) => !isOnBooking(row));
+/**
+ * A ticket that is cancelled or refunded, or a released seat: one that is Available again. A Blocked
+ * seat is kept back by the office and says nothing of who flies.
+ */
+const isTakenOff = (row: Seat | Ticket) =>
+  "ticketStatus" in row ? NOT_FLYING.has(row.ticketStatus) : row.status === "Available";
+
+/** The flights each traveller was taken off. */
+export const leftFlights = (bookings: Bookings) => flightsNamed(bookings, isTakenOff);
+
+/** The travellers with a live ticket or seat that names no flight: one has yet to be chosen for it. */
+export function awaitingFlight({ pnrs, seats, tickets }: Bookings) {
+  const withFlight = new Set(pnrs.flatMap(({ _id, flightGroupId }) => (flightGroupId ? _id : [])));
+  return new Set(
+    [...seats, ...tickets].flatMap((row) =>
+      row.travellerId &&
+      isOnBooking(row) &&
+      !(row.pnrId && withFlight.has(row.pnrId)) &&
+      !("flightGroupId" in row && row.flightGroupId)
+        ? row.travellerId
+        : []
+    )
+  );
+}
 
 /** What the records say of one traveller, and `others`: every flight that seats somebody. */
 export interface OwnRecords {
@@ -115,11 +136,20 @@ function guessedFlights<Flight extends Group>(
 const IN_BRACKETS = /\(([^)]*)\)/g;
 const AIRPORT_CODE = /^[a-z]{3}$/;
 const LETTER = /\p{L}/u;
-/** "TBA", "To be advised", "N/A", "Not known yet": words that stand where a place is missing. */
-const NO_PLACE =
-  /\bt\W?b\W?[acdn]\b|\bto be \w+|\bnot (?:yet )?(?:known|decided|fixed|available)\b|\bunknown\b|^\W*(?:n\W?a|nil|none|pending|awaited)\W*$/i;
-const placeName = (text: string) =>
-  LETTER.test(text) && !NO_PLACE.test(text) ? text.toLowerCase().replace(/\s+/g, "") : "";
+const SIGNS = /[^\p{L}\p{M}\p{N}]+/gu;
+/** What stands where a place is missing, in small letters with one space for any signs between. */
+const NO_PLACE = [
+  // "T. B. A.", "Mumbai TBC", "To be fixed", "To follow later".
+  /(?:^| )(?:t ?b ?[acdn]|to be|unknown|later)(?: |$)/,
+  /confirm|await|pending|advise/,
+  // "N / A", "Not known", "XXX".
+  /^(?:n ?a|nil|none|not .*|[x ]+)$/,
+];
+function placeName(text: string) {
+  const words = text.toLowerCase().replace(SIGNS, " ").trim();
+  const isPlace = LETTER.test(words) && !NO_PLACE.some((missing) => missing.test(words));
+  return isPlace ? words.replaceAll(" ", "") : "";
+}
 
 /** "Mumbai (BOM)" is the name "mumbai" and the code "bom"; "BOM" alone is both at once. */
 function placeOf(text: string | null) {
@@ -229,7 +259,7 @@ export interface TravellerFlights<Flight> {
   clashing: Flight[];
   /** Whether a known flight, shown or not, has one of this flight's days. */
   isTaken: (flight: Flight) => boolean;
-  /** Flights that would be guessed, had the traveller not been taken off them. */
+  /** Flights the traveller was taken off, on days without a known one. */
   left: Flight[];
   shown: Flight[];
 }
@@ -245,9 +275,10 @@ export function flightsOfTraveller<Flight extends Group>(
   legsOf: (flight: Flight) => readonly FlightLeg[]
 ): TravellerFlights<Flight> {
   const own = groups.filter((group) => known.has(group._id));
-  const likely = guessedFlights(groups, own, others, travelBatchId);
-  const wasLeft = likely.filter(({ _id }) => left.has(_id));
-  const guesses = likely.filter(({ _id }) => !left.has(_id));
+  const wasLeft = groups.filter(({ _id }) => left.has(_id));
+  const guesses = guessedFlights(groups, own, others, travelBatchId).filter(
+    ({ _id }) => !left.has(_id)
+  );
   if (own.length === 0) {
     return { clashing: [], isTaken: () => false, left: wasLeft, shown: guesses };
   }
@@ -262,7 +293,7 @@ export function flightsOfTraveller<Flight extends Group>(
   return {
     clashing: own.filter(clashes),
     isTaken,
-    left: wasLeft,
+    left: wasLeft.filter((flight) => !isTaken(flight)),
     shown: [
       ...own.filter((flight) => !clashes(flight)),
       ...guesses.filter((flight) => !isTaken(flight)),

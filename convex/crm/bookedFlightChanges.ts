@@ -27,7 +27,8 @@ import { legsReader, readFlightLegs, readFlightRecords, viewsOf } from "./tripFl
  * upload is refused until its changes are the ones they answered about. Asked is whenever a booked
  * flight itself changes, and whenever the app of anybody on one would show something else: another
  * flight of theirs, or none because two no longer connect. The app's own rule decides that, on the
- * trip as it is and as the sheet would leave it.
+ * trip as it is and as the sheet would leave it. The question lists the flights that read otherwise
+ * after the upload, and apart from them the flights that leave an app or come into one.
  */
 
 const MAX_TRAVELLERS = 2000;
@@ -42,9 +43,29 @@ const itineraryValidator = v.object({
 });
 /** Null when some are not the reader's to count, or there is too much to read. */
 const travellerCount = v.union(v.number(), v.null());
+const moveValidator = v.union(v.literal("comes"), v.literal("leaves"), v.literal("moves"));
 export const bookedFlightChangesValidator = v.union(
   v.null(),
   v.object({
+    /**
+     * What else travellers with a booking see: flights that leave their app, come into it, or show on
+     * another day or in another place there. The last two only when `flights` does not list them.
+     * Null when there is too much to read.
+     */
+    apps: v.union(
+      v.null(),
+      v.array(
+        v.object({
+          change: moveValidator,
+          id: v.string(),
+          name: v.string(),
+          /** For a flight that leaves: the flights of that day it gives way to. */
+          sameDayAs: v.array(v.string()),
+          travellers: travellerCount,
+        })
+      )
+    ),
+    /** The flights that read otherwise than now. */
     flights: v.array(
       v.object({
         becomes: itineraryValidator,
@@ -58,8 +79,6 @@ export const bookedFlightChangesValidator = v.union(
     ),
     /** All of this in one word: what the person who accepts it has seen. */
     key: v.string(),
-    /** Travellers with a booking whose app will show fewer flights than now. */
-    losing: travellerCount,
   })
 );
 
@@ -240,33 +259,120 @@ function afterImport({ flightGroups, segments, ...trip }: Trip, planned: readonl
   };
 }
 
+type State = Pick<Trip, "batches" | "job"> & {
+  flightGroups: readonly FlightRow[];
+  segments: readonly (FlightLegRow & { flightGroupId: string })[];
+};
+
 /**
  * The travellers with a booked flight, each with the flights in their app before and after, and
  * whether it would show them anything else.
  */
-function appsOnBookings(trip: Trip, planned: readonly Planned[], records: Records) {
+function appsOnBookings(trip: Trip, after: State, records: Records) {
   const onBookings = trip.travellers.filter(({ _id }) => records.known.has(_id));
-  const [apps, appsAfter] = [trip, afterImport(trip, planned)].map((state) => {
+  const [apps, appsAfter] = [trip, after].map((state) => {
     const views = viewsOf<FlightRow>(state, onBookings, records);
     const legsFor = legsReader<FlightRow>(state);
     return onBookings.map(({ _id, travelBatchId }) => {
       const known = records.known.get(_id) ?? new Set<string>();
       const shown = views.get(_id)?.shown ?? [];
-      return { legs: journeyOf(shown, known, legsFor(travelBatchId)), shown };
+      const legsOf = legsFor(travelBatchId);
+      return {
+        legs: journeyOf(shown, known, legsOf),
+        shown: new Map(shown.map((flight) => [flight._id, legsOf(flight)])),
+      };
     });
   });
   return onBookings.map((traveller, index) => {
-    const [before, after] = [apps[index], appsAfter[index]];
+    const [before, then] = [apps[index], appsAfter[index]];
+    const known: ReadonlySet<string> = records.known.get(traveller._id) ?? new Set<string>();
+    const [had, has] = [before.shown, then.shown];
+    const stays = [...had.keys()].filter((id) => has.has(id));
     return {
-      flights: new Set<string>([
-        ...(records.known.get(traveller._id) ?? []),
-        ...[...before.shown, ...after.shown].map(({ _id }) => _id),
-      ]),
-      isChanged: !sameLegs(before.legs, after.legs),
-      isLosing: after.shown.length < before.shown.length,
+      comes: [...has.keys()].filter((id) => !had.has(id)),
+      /** A day without a year is another day for a group that travels in another year. */
+      differs: stays.filter((id) => !sameLegs(had.get(id) ?? [], has.get(id) ?? [])),
+      flights: new Set([...known, ...had.keys(), ...has.keys()]),
+      isChanged: !sameLegs(before.legs, then.legs),
+      known,
+      leaves: [...had.keys()].filter((id) => !has.has(id)),
+      stays,
       traveller,
     };
   });
+}
+type App = ReturnType<typeof appsOnBookings>[number];
+
+/**
+ * The other flights with a day of this one that can keep it from a traveller: their own booked ones,
+ * and for a guess whatever else could be guessed.
+ */
+function dayReader(state: State) {
+  const legsFor = legsReader<FlightRow>(state);
+  const found = new Map<string, string[]>();
+  return ({ known, traveller: { travelBatchId } }: App, id: string) => {
+    const key = [id, travelBatchId, ...[...known].sort()].join(" ");
+    const legsOf = legsFor(travelBatchId);
+    const daysOf = (flight: FlightRow) => [
+      flight.departureDate,
+      ...legsOf(flight).flatMap(({ date }) => date ?? []),
+    ];
+    const days = new Set(state.flightGroups.flatMap((row) => (row._id === id ? daysOf(row) : [])));
+    const sameDay =
+      found.get(key) ??
+      state.flightGroups
+        .filter(
+          (flight) =>
+            flight._id !== id &&
+            (known.has(flight._id) ||
+              (!known.has(id) &&
+                (!flight.travelBatchId || flight.travelBatchId === travelBatchId))) &&
+            daysOf(flight).some((day) => days.has(day))
+        )
+        .map(({ _id }) => _id);
+    found.set(key, sameDay);
+    return sameDay;
+  };
+}
+
+type Move = typeof moveValidator.type;
+
+/** What an app shows otherwise, flight by flight; of flights that only change places, all of them. */
+function movesIn(app: App, changed: ReadonlySet<string>): [Move, string][] {
+  const { comes, differs, leaves, stays } = app;
+  const isSaid = [...comes, ...leaves, ...differs, ...stays.filter((id) => changed.has(id))].length;
+  return [
+    ...leaves.map((id): [Move, string] => ["leaves", id]),
+    ...comes.map((id): [Move, string] => ["comes", id]),
+    ...(isSaid ? differs : stays).map((id): [Move, string] => ["moves", id]),
+  ];
+}
+
+/**
+ * The flights the apps show otherwise, and who has that. A flight leaves for one of its days:
+ * `others` are the flights of the sheet that have that day too, or else any that do.
+ */
+function movesOf(
+  reached: readonly App[],
+  [trip, after]: readonly [State, State],
+  changed: ReadonlySet<string>
+) {
+  const [daysNow, daysAfter] = [dayReader(trip), dayReader(after)];
+  const moves = new Map<string, { change: Move; id: string; others: Set<string>; who: App[] }>();
+  for (const app of reached) {
+    for (const [change, id] of movesIn(app, changed)) {
+      const sameDay = (change === "leaves" ? daysAfter : daysNow)(app, id);
+      const ofTheSheet = sameDay.filter((other) => changed.has(other));
+      const key = `${change} ${id}`;
+      const move = moves.get(key) ?? { change, id, others: new Set(), who: [] };
+      move.who.push(app);
+      for (const other of ofTheSheet.length > 0 ? ofTheSheet : sameDay) {
+        move.others.add(other);
+      }
+      moves.set(key, move);
+    }
+  }
+  return [...moves.values()];
 }
 
 /** Everything these groups change for travellers with a booked flight; null when nothing is. */
@@ -299,33 +405,64 @@ async function bookedFlightChanges(
     }),
   ]);
   const changed = itineraries.filter(({ isChanged }) => isChanged);
-  const apps = trip && records ? appsOnBookings(trip, planned, records) : null;
-  const reached = apps?.filter(({ isChanged }) => isChanged) ?? [];
-  const booked = new Set<string>([
-    ...(records?.booked ?? []),
-    ...[...(records?.known.values() ?? [])].flatMap((flights) => [...flights]),
+  if (!(trip && records)) {
+    // Too much to read: every flight that changes is asked about, without a number.
+    const flights = changed.map(({ becomes, id, name, now }) => ({
+      becomes,
+      id,
+      name,
+      now,
+      travellers: null,
+    }));
+    return { apps: null, flights, key: JSON.stringify(flights) };
+  }
+  const then = afterImport(trip, planned);
+  const apps = appsOnBookings(trip, then, records);
+  const reached = apps.filter(({ isChanged }) => isChanged);
+  const moves = movesOf(reached, [trip, then], new Set(changed.map(({ id }) => id)));
+  const concerned = new Set<string>([
+    ...records.booked,
+    ...[...records.known.values()].flatMap((flights) => [...flights]),
     ...reached.flatMap(({ flights }) => [...flights]),
+    ...moves.flatMap(({ others }) => [...others]),
   ]);
-  // Too much to read, or an app that changes through none of its own flights: all are asked about.
-  const named = apps && reached.every((app) => changed.some(({ id }) => app.flights.has(id)));
-  const everything = changed.length > 0 ? changed : itineraries;
-  const asked = named ? changed.filter(({ id }) => booked.has(id)) : everything;
-  if (asked.length === 0) {
+  const asked = changed.filter(({ id }) => concerned.has(id));
+  if (asked.length === 0 && reached.length === 0) {
     return null;
   }
-  const count = (some: NonNullable<typeof apps>) =>
-    apps && some.every(({ traveller }) => travellerInGroupScope(scope, traveller))
+  const count = (some: readonly App[]) =>
+    some.every(({ traveller }) => travellerInGroupScope(scope, traveller))
       ? some.filter(({ traveller }) => isTravelling(traveller)).length
       : null;
+  const names = new Map<string, string>([
+    ...trip.flightGroups.map(({ _id, name }) => [_id, name] as const),
+    ...itineraries.map(({ id, name }) => [id, name] as const),
+  ]);
+  const nameOf = (id: string) => names.get(id) ?? "";
+  const listed = new Set(asked.map(({ id }) => id));
   const seen = {
+    apps: moves
+      .filter(({ change, id }) => change === "leaves" || !listed.has(id))
+      .map(({ change, id, others, who }) => ({
+        change,
+        id,
+        name: nameOf(id),
+        sameDayAs:
+          change === "leaves"
+            ? [...others].map(nameOf).sort((left, right) => left.localeCompare(right))
+            : [],
+        travellers: count(who),
+      }))
+      .sort(
+        (left, right) => left.name.localeCompare(right.name) || left.id.localeCompare(right.id)
+      ),
     flights: asked.map(({ becomes, id, name, now }) => ({
       becomes,
       id,
       name,
       now,
-      travellers: count(apps?.filter(({ flights }) => flights.has(id)) ?? []),
+      travellers: count(apps.filter(({ flights }) => flights.has(id))),
     })),
-    losing: count(reached.filter(({ isLosing }) => isLosing)),
   };
   return { ...seen, key: JSON.stringify(seen) };
 }
