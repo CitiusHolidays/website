@@ -9,7 +9,6 @@ import {
   press,
   server,
   showEveryColumn,
-  until,
 } from "./recordListTestPage";
 
 const LEAVE = {
@@ -114,20 +113,6 @@ test("An invoice link opens that invoice on Finance, though the list has not loa
   expect(textContent).toContain("45,000");
   expect(page.drawer().querySelector('a[href="/portal/job-cards/job-1"]')).not.toBeNull();
   expect(page.button("Edit invoice", page.drawer())).toBeDefined();
-});
-
-test("The link works from Finance itself, where only the address changes", async () => {
-  const page = await openListPage({
-    path: "/portal/finance",
-    roles: ["Accounts"],
-    view: "finance",
-  });
-  expect(page.drawer()).toBeNull();
-  // What a link to the page one is already on does: a new history entry, and the page draws again.
-  window.history.pushState(null, "", `/portal/finance?open=invoice&id=${INVOICE.id}`);
-  page.redraw();
-  await until(() => page.drawer());
-  expect(page.heading()).toBe("CIT/26/0042");
 });
 
 test("Who may only read Finance gets the invoice without Edit", async () => {

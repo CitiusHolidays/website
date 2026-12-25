@@ -93,6 +93,8 @@ const listeners = new Set<() => void>();
 /** What the drawer shows while the address bar is about to change to it. Null: read the address. */
 let pendingKey: string | null = null;
 let pendingTimer: ReturnType<typeof setTimeout> | null = null;
+/** The address that was in the bar when `pendingKey` was set. */
+let pendingSince = "";
 let shown: ShownRecord = { key: "", pathname: "" };
 let lastSnapshot = "";
 
@@ -140,6 +142,7 @@ export function closeRecordLink() {
   }
   settle();
   pendingKey = "";
+  pendingSince = window.location.href;
   pendingTimer = setTimeout(() => {
     settle();
     emit();
@@ -155,6 +158,18 @@ export function leavesOpenRecord(to: URL): boolean {
     shown.key !== "" &&
     (to.pathname !== shown.pathname || readAddress(to.search) !== shown.key)
   );
+}
+
+/**
+ * For a link or `router.push` to the page one is already on: the router changes the address without
+ * `popstate`, and only after the page has drawn. A close that is on its way keeps the record away until
+ * the address has moved.
+ */
+export function followRouterAddress() {
+  if (pendingKey !== null && window.location.href !== pendingSince) {
+    settle();
+  }
+  emit();
 }
 
 function handlePopState() {

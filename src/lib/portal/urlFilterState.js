@@ -1,3 +1,4 @@
+import { isRecordKind } from "./recordLink";
 import { isCalendarMonth } from "./travelCalendar";
 
 const FILTER_PARAM_PREFIX = "f_";
@@ -12,22 +13,18 @@ const KEPT_TABS = new Set([
   "pnrs",
   QUERY_CALENDAR_TAB,
 ]);
-const ENTITY_DEEP_LINKS = new Set([
-  "approval",
+/** Links that open a form. Those that open a record are in `RECORD_KINDS`. */
+const FORM_DEEP_LINKS = new Set([
   "assignContracting",
   "assignContractingOwner",
   "assignOperationsOwner",
   "assignQueryTeams",
   "assignQueryTicketing",
   "assignTicketingOwner",
-  "expense",
   "jobCard",
   "leave_create",
-  "proposal",
-  "query",
   "queryStatus",
   "salesDecision",
-  "ticket",
 ]);
 
 function parsePortalFilterParams(searchParams) {
@@ -118,7 +115,7 @@ function recognizedDeepLink(searchParams) {
   const open = searchParams?.get("open") || "";
   const id = searchParams?.get("id") || "";
   const queryId = searchParams?.get("queryId") || "";
-  if (!(ENTITY_DEEP_LINKS.has(open) && (id || queryId))) {
+  if (!((isRecordKind(open) || FORM_DEEP_LINKS.has(open)) && (id || queryId))) {
     return null;
   }
   return {

@@ -1,10 +1,14 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import {
   Fragment,
   type ReactNode,
+  Suspense,
   useEffect,
+  useEffectEvent,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -15,6 +19,7 @@ import {
 } from "@/components/portal/PortalUnsavedChanges";
 import {
   closeRecordLink,
+  followRouterAddress,
   leavesOpenRecord,
   noteShownRecord,
   openRecordLink,
@@ -67,6 +72,19 @@ function placeInList(
         position: `${index + 1} of ${ids.length}`,
         previousId: ids[index - 1],
       };
+}
+
+/**
+ * Says when the router has put another address in the bar. It draws nothing and waits by itself, so a page
+ * without an address yet is not held up. The layout effect runs after the router wrote the address and
+ * before the browser paints, so the record comes with the address.
+ */
+function RouterAddress({ onChange }: { onChange: () => void }) {
+  const searchParams = useSearchParams();
+  const changed = useEffectEvent(onChange);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: The address bar is read; this only says when.
+  useLayoutEffect(() => changed(), [searchParams]);
+  return null;
 }
 
 interface RecordDrawerFrameProps {
@@ -159,6 +177,18 @@ export function RecordDrawerFrame({
     bringFocus.current = false;
   }, [key]);
 
+  /** A link outside the list opened this record: it gets the focus, and gives it back to the link. */
+  const followAddress = () => {
+    const next = recordLinkSnapshot();
+    if (next !== key && next) {
+      const opener = document.activeElement;
+      openerRef.current = opener instanceof HTMLElement ? opener : null;
+      bringFocus.current = Boolean(key);
+      stepRef.current = null;
+    }
+    followRouterAddress();
+  };
+
   const openRecord = (link: RecordLink, options?: { order?: readonly string[] }) => {
     if (recordLinkKey(link) === key) {
       focusDrawer();
@@ -214,6 +244,9 @@ export function RecordDrawerFrame({
   return (
     <RecordDrawerContext value={{ current, openRecord }}>
       {children}
+      <Suspense fallback={null}>
+        <RouterAddress onChange={followAddress} />
+      </Suspense>
       <RecordDrawer
         covered={covered}
         finalFocus={finalFocus}

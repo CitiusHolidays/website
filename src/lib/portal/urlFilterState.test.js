@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { getListFilterConfig } from "./listFilterConfig.js";
+import { RECORD_KINDS } from "./recordLink";
 import {
   hasAnyFilterState,
   parseUrlFilterState,
@@ -60,6 +61,23 @@ describe("UrlFilterState", () => {
     expect(serialized.get("open")).toBe("query");
     expect(serialized.get("id")).toBe("q1");
     expect(serialized.get("q")).toBe("acme");
+  });
+
+  test("Keeps the link of every kind of record while a filter changes", () => {
+    const state = {
+      dateRange: { from: "", to: "" },
+      jobCardFilter: "",
+      listFilters: {},
+      search: "new",
+    };
+    const lost = RECORD_KINDS.filter((kind) => {
+      const written = serializeUrlFilterState(state, config, {
+        preserveDeepLink: true,
+        searchParams: new URLSearchParams({ id: "r-1", open: kind }),
+      });
+      return written.get("open") !== kind || written.get("id") !== "r-1";
+    });
+    expect(lost).toEqual([]);
   });
 
   test("Preserves recognized hotel tabs and entity deep links for every filter writer", () => {
