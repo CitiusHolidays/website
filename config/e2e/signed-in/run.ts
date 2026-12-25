@@ -5,6 +5,7 @@ import { spawn } from "bun";
 import { CONVEX_E2E_DEPLOYMENT_SOURCE_HASH } from "../../../convex/e2eDeploymentIdentity";
 import { seedE2eStaffProfiles } from "../../../e2e/helpers/seed";
 import { resolveBuildRevision } from "../../../next.config.mjs";
+import { hasOwnKey } from "../../../src/lib/runtimeValues";
 import { formatCliHelp, parseCliArguments } from "../../commands/cli";
 import { computeConvexDeploymentSourceHash } from "../convex-source-fingerprint";
 import { type ApprovedE2eTarget, verifyConvexE2eIdentity } from "../target-identity";
@@ -35,10 +36,10 @@ const CLI = {
 } as const;
 
 /** The Playwright projects of each group. Those they depend on come along. */
-const PROJECTS: Record<string, readonly string[]> = {
-  journeys: ["journeys"],
-  workflows: ["budgets"],
-};
+const PROJECTS = {
+  journeys: ["budgets"],
+  workflows: ["unread counts"],
+} as const;
 const PREFERRED_PORTS = [4310, 4311, 4300, 4312] as const;
 /**
  * The pages behind a sign-in, and every server route. The public pages need no sign-in, some read the
@@ -227,8 +228,11 @@ async function main() {
     say(`sign in at ${appUrl}/auth/connect; the password is in ${join(runFolder, "password")}`);
     await new Promise(() => undefined);
   }
+  const chosen = String(group);
+  const projects = hasOwnKey(PROJECTS, chosen) ? PROJECTS[chosen] : [];
   const args = [
-    ...(group ? PROJECTS[String(group)] : []).flatMap((project) => ["--project", project]),
+    // A chosen few run by themselves, without the specs their project waits for.
+    ...(values.grep ? ["--no-deps"] : projects.flatMap((project) => ["--project", project])),
     ...(values.grep ? ["--grep", String(values.grep)] : []),
     ...(values.workers ? ["--workers", String(values.workers)] : []),
   ];

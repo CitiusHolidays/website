@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { ConvexHttpClient } from "convex/browser";
-import type { FunctionReference } from "convex/server";
-import { api, internal } from "../../../convex/_generated/api";
+import { api } from "../../../convex/_generated/api";
 import { type E2eRoleProfileKey, e2eStaffEmail } from "../../../e2e/fixtures/staffProfiles";
 import { isoDate } from "../../../e2e/helpers/date";
 
@@ -52,20 +51,26 @@ async function signedInClient(options: CompanyOptions, role: E2eRoleProfileKey) 
 
 async function submitWebsiteEnquiry({ adminKey, url }: CompanyOptions) {
   // The public form goes through a gateway secret this run does not have, so its last step runs here.
-  const client = new ConvexHttpClient(url, { logger: false }) as ConvexHttpClient & {
-    setAdminAuth: (key: string) => void;
-  };
-  client.setAdminAuth(adminKey);
-  const submit = internal.crm.inboundQueryIntents.submitIntentInternal;
-  // SAFETY: an admin key may call internal functions; only the client's type limits it to public ones.
-  await client.mutation(submit as unknown as FunctionReference<"mutation">, {
-    clientName: "Journey Website Enquiry",
-    consent: true,
-    contactEmail: "journey-enquiry@citius-e2e.test",
-    destination: "Leh",
-    source: "Website",
-    submissionKeyHash: createHash("sha256").update(randomUUID()).digest("hex"),
+  const response = await fetch(`${url}/api/mutation`, {
+    body: JSON.stringify({
+      args: {
+        clientName: "Journey Website Enquiry",
+        consent: true,
+        contactEmail: "journey-enquiry@citius-e2e.test",
+        destination: "Leh",
+        source: "Website",
+        submissionKeyHash: createHash("sha256").update(randomUUID()).digest("hex"),
+      },
+      format: "json",
+      path: "crm/inboundQueryIntents:submitIntentInternal",
+    }),
+    headers: { authorization: `Convex ${adminKey}`, "content-type": "application/json" },
+    method: "POST",
   });
+  const result = await response.text();
+  if (!(response.ok && result.includes('"status":"success"'))) {
+    throw new Error(`The made-up website enquiry was refused: ${result}`);
+  }
 }
 
 /**

@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { hasOwnKey } from "../../../src/lib/runtimeValues";
 import { runToEnd, type StartedProcess, startProcess, waitUntil } from "./processes";
 import { startSiteProxy } from "./siteProxy";
 
@@ -11,12 +12,12 @@ const EXECUTABLE = "convex-local-backend";
 const RELEASES = "https://github.com/get-convex/convex-backend/releases/download";
 
 /** Official release files this command may download, by `platform-arch`, with their SHA-256. */
-const PINNED_RELEASES: Partial<Record<string, { file: string; sha256: string }>> = {
+const PINNED_RELEASES = {
   "linux-x64": {
     file: "convex-local-backend-x86_64-unknown-linux-gnu.zip",
     sha256: "7be627d8a8c9175b66a55cf6c4ab63c5f6bde1c412f59fbbe93f64a24a11bd13",
   },
-};
+} as const;
 
 export interface LocalBackend {
   adminKey: string;
@@ -33,13 +34,14 @@ export function assertPinnedDownload(archive: Uint8Array, sha256: string) {
 }
 
 async function downloadBackend(folder: string) {
-  const release = PINNED_RELEASES[`${process.platform}-${process.arch}`];
-  if (!release) {
+  const platform = `${process.platform}-${process.arch}`;
+  if (!hasOwnKey(PINNED_RELEASES, platform)) {
     throw new Error(
-      `No pinned Convex backend for ${process.platform}-${process.arch}. Run \`bunx convex dev\` once ` +
+      `No pinned Convex backend for ${platform}. Run \`bunx convex dev\` once ` +
         `so the Convex CLI installs ${VERSION}, or set CONVEX_LOCAL_BACKEND to its path.`
     );
   }
+  const release = PINNED_RELEASES[platform];
   const response = await fetch(`${RELEASES}/${VERSION}/${release.file}`);
   if (!response.ok) {
     throw new Error(`The Convex backend download returned HTTP ${response.status}`);
@@ -101,21 +103,30 @@ export async function startBackend(options: {
   const keyFile = join(folder, "admin.key");
   await runToEnd(
     executable,
-    [
-      ...["keygen", "admin-key"],
-      ...["--instance-name", INSTANCE_NAME, "--instance-secret", instanceSecret],
-    ],
+    ["keygen", "admin-key", "--instance-name", INSTANCE_NAME, "--instance-secret", instanceSecret],
     { env: process.env, log: keyFile }
   );
   const adminKey = readFileSync(keyFile, "utf8").trim().split("\n").at(-1) ?? "";
   const started = await startProcess(
     executable,
     [
-      ...["--interface", "127.0.0.1"],
-      ...["--port", String(port), "--site-proxy-port", String(privateSitePort)],
-      ...["--convex-origin", url, "--convex-site", siteUrl],
-      ...["--instance-name", INSTANCE_NAME, "--instance-secret", instanceSecret],
-      ...["--local-storage", join(folder, "files"), "--disable-beacon"],
+      "--interface",
+      "127.0.0.1",
+      "--port",
+      String(port),
+      "--site-proxy-port",
+      String(privateSitePort),
+      "--convex-origin",
+      url,
+      "--convex-site",
+      siteUrl,
+      "--instance-name",
+      INSTANCE_NAME,
+      "--instance-secret",
+      instanceSecret,
+      "--local-storage",
+      join(folder, "files"),
+      "--disable-beacon",
       join(folder, "database.sqlite3"),
     ],
     {

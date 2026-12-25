@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { hasOwnKey } from "../../../src/lib/runtimeValues";
 import { test } from "../../fixtures/portalTest";
 import { E2E_ROLE_PROFILE_KEYS, type E2eRoleProfileKey } from "../../fixtures/staffProfiles";
 import { NEW_BUTTONS, openNewForm } from "../../helpers/newButtons";
@@ -18,7 +19,7 @@ import {
  * Lists the made-up company gives a record, with the roles that see none of them there: they own
  * nothing on that list, or only Cement work, which the company has none of past the query.
  */
-const RECORD_LISTS: Record<string, readonly E2eRoleProfileKey[]> = {
+const RECORD_LISTS = {
   "/portal/approvals": [],
   "/portal/contracting": [],
   "/portal/destination-pages": [],
@@ -49,7 +50,7 @@ const RECORD_LISTS: Record<string, readonly E2eRoleProfileKey[]> = {
   "/portal/travel-schedule": [],
   "/portal/travellers": [],
   "/portal/visa": [],
-};
+} satisfies Record<string, readonly E2eRoleProfileKey[]>;
 function firstRecord(page: Page) {
   return workspaceMain(page).locator("[data-record-opener]").filter({ visible: true }).first();
 }
@@ -100,8 +101,8 @@ async function usePage(page: Page, role: E2eRoleProfileKey, target: WorkspacePag
       await expect(form).toHaveCount(0);
     });
   }
-  const seesNone = RECORD_LISTS[target.href];
-  if (seesNone && !seesNone.includes(role)) {
+  const list = target.href;
+  if (hasOwnKey(RECORD_LISTS, list) && !RECORD_LISTS[list].some((none) => none === role)) {
     await test.step("a record opens and Back returns to the list", () =>
       openFirstRecordAndReturn(page, target));
   }

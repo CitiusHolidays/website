@@ -74,8 +74,7 @@ export const test = base.extend<PortalFixtures, { sessions: Map<string, BrowserC
     expect(faults, "faults the pages logged").toEqual([]);
   },
   sessions: [
-    // biome-ignore lint/correctness/noEmptyPattern: Playwright reads the fixtures this one needs from its first argument
-    async ({}, use) => {
+    async ({ browserName: _browserName }, use) => {
       const sessions = new Map<string, BrowserContext>();
       await use(sessions);
       await Promise.all([...sessions.values()].map((session) => session.close()));

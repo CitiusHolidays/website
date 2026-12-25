@@ -69,7 +69,7 @@ const BUDGET_SPEC = "**/staff-workspace-performance.spec.ts";
  * CI runs as two jobs. It never retries, because a press that works only the second time is a fault.
  */
 function createSignedInConfig(environment: NodeJS.ProcessEnv): PlaywrightTestConfig {
-  const { projects, testIgnore, ...shared } = createDefaultConfig(environment);
+  const { projects, ...shared } = createDefaultConfig(environment);
   const [chromium] = projects ?? [];
   return {
     ...shared,
@@ -110,7 +110,7 @@ function createSignedInConfig(environment: NodeJS.ProcessEnv): PlaywrightTestCon
       },
       {
         ...chromium,
-        dependencies: ["unread counts"],
+        dependencies: ["journeys"],
         name: "budgets",
         testMatch: BUDGET_SPEC,
         workers: 1,
@@ -118,6 +118,7 @@ function createSignedInConfig(environment: NodeJS.ProcessEnv): PlaywrightTestCon
     ],
     retries: 0,
     testDir: "./e2e/specs",
+    testIgnore: [],
     use: {
       ...shared.use,
       // Steps, page snapshots and requests. The film strip and the video would slow every spec.

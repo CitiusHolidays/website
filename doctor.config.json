@@ -3,6 +3,10 @@
   "ignore": {
     "overrides": [
       {
+        "files": [".scratch/**"],
+        "rules": ["react-doctor/artifact-secret-leak"]
+      },
+      {
         "files": ["package.json"],
         "rules": ["deslop/unused-dependency"]
       },

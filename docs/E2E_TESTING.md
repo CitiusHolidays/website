@@ -70,8 +70,8 @@ running server. It picks free ports, builds in `.scratch/signed-in-crm` and igno
 
 | Option | What it does |
 |---|---|
-| `--group journeys` | Every sidebar button, form, record, tab, search command, notice and link, per role |
-| `--group workflows` | Saves and handoffs, phone menus, unread counts, then performance budgets |
+| `--group journeys` | Every sidebar button, form, record, tab, search command, notice and link, per role, then performance budgets |
+| `--group workflows` | Saves and handoffs, phone menus, then unread counts |
 | `--grep <text>`, `--workers <n>` | Passed to Playwright |
 | `--serve` | Starts everything, prints the address and the password file, and waits for Ctrl+C |
 

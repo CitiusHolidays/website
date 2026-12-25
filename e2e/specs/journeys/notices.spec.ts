@@ -1,4 +1,5 @@
 import { expect } from "@playwright/test";
+import { hasOwnKey } from "../../../src/lib/runtimeValues";
 import { test } from "../../fixtures/portalTest";
 import { E2E_ROLE_PROFILE_KEYS, type E2eRoleProfileKey } from "../../fixtures/staffProfiles";
 import { inbox, openInbox, openRuns } from "../../helpers/inbox";
@@ -12,10 +13,10 @@ import {
 const NOTIFIED_ROLES = E2E_ROLE_PROFILE_KEYS.filter((role) => !role.endsWith("-cement"));
 
 /** About a record this role may not open: such a notice shows no arrow, and a press marks it read. */
-const READ_ONLY_NOTICES: Partial<Record<E2eRoleProfileKey, RegExp>> = {
+const READ_ONLY_NOTICES = {
   finance: /Order confirmed/,
   sales: /Job Card opened/,
-};
+} satisfies Partial<Record<E2eRoleProfileKey, RegExp>>;
 
 for (const role of NOTIFIED_ROLES) {
   test(`${role}: every notice opens the record it is about`, async ({ openAs }) => {
@@ -31,7 +32,7 @@ for (const role of NOTIFIED_ROLES) {
       const text = (await notice.innerText()).replace(/\s+/g, " ");
       await test.step(text.slice(0, 80), async () => {
         await notice.click();
-        if (READ_ONLY_NOTICES[role]?.test(text)) {
+        if (hasOwnKey(READ_ONLY_NOTICES, role) && READ_ONLY_NOTICES[role].test(text)) {
           await expect(notice.getByText("Read", { exact: true })).toBeAttached();
           return;
         }

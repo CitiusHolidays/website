@@ -25,7 +25,7 @@ export interface RunAddresses {
 }
 
 /** Names set by the checkout's `.env` files, which may hold real keys or a cloud backend. */
-export function envFileNames(root: string) {
+function envFileNames(root: string) {
   return readdirSync(root)
     .filter((name) => ENV_FILE_PATTERN.test(name))
     .flatMap((name) => [...readFileSync(join(root, name), "utf8").matchAll(ENV_NAME_PATTERN)])
