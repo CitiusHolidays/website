@@ -1,6 +1,14 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
-import { act, startTransition, useInsertionEffect, useMemo, useRef, useState } from "react";
+import {
+  act,
+  startTransition,
+  useEffect,
+  useInsertionEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { until } from "@/components/portal/portalTestWaits";
 
 /**
@@ -17,6 +25,10 @@ const LISTED = ["i-1", "i-2"];
 const JOB_CARDS = [{ id: "job-1" }];
 const { pushState: originalPush, replaceState: originalReplace } = dom.window.History.prototype;
 let unmount = noop;
+/** Next takes in the page's own writes in a transition, which can end late. Set, it waits for `release`. */
+const router = { late: null };
+/** Every record the drawer has shown, in order. "" is closed. */
+const shownRecords = [];
 
 beforeAll(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -51,6 +63,8 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  router.late = null;
+  shownRecords.length = 0;
   window.history.replaceState(null, "", "/portal/finance?f_status=Overdue&tab=invoices");
 });
 afterEach(() => unmount());
@@ -78,7 +92,14 @@ async function loadRouter() {
       }
     }, [push, search]);
     useInsertionEffect(() => {
-      const follow = () => startTransition(() => navigate({ push: false, search: address() }));
+      const takeIn = () => startTransition(() => navigate({ push: false, search: address() }));
+      const follow = () => {
+        if (router.late) {
+          router.late.push(takeIn);
+        } else {
+          takeIn();
+        }
+      };
       // Next follows the page's own writes too, a moment later.
       window.history.pushState = function pushState(...write) {
         originalPush.apply(this, write);
@@ -148,6 +169,19 @@ const LINKS = {
 };
 
 async function mountRecords() {
+  const { useRecordDrawer } = await import("./recordDrawerContext");
+  function Row() {
+    const { current, openRecord } = useRecordDrawer();
+    const id = current?.id ?? "";
+    useEffect(() => {
+      shownRecords.push(id);
+    }, [id]);
+    return (
+      <button onClick={() => openRecord({ id: "i-1", kind: "invoice" })} type="button">
+        First row
+      </button>
+    );
+  }
   const [
     { RecordBody, RecordHeader, RecordTitle },
     { RecordDrawerFrame },
@@ -179,7 +213,7 @@ async function mountRecords() {
       listedIds={() => LISTED}
       renderRecord={({ id }) => <Invoice id={id} />}
     >
-      <p>Invoices</p>
+      <Row />
     </RecordDrawerFrame>,
     LINKS
   );
@@ -243,6 +277,39 @@ test("Unsaved text is asked about before a link takes the record away", async ()
   await until(() => control("Discard changes"));
   await press("Discard changes");
   await shows("i-2");
+});
+
+test("A record that is closing does not come back when the router catches up with its opening", async () => {
+  await mountRecords();
+  router.late = [];
+  await press("First row");
+  await shows("i-1");
+  const [catchUp] = router.late;
+  const { back } = window.history;
+  // Close goes back through history. Until that arrives, the address still names the record.
+  window.history.back = noop;
+  await act(async () => control("Close invoice").click());
+  await act(async () => catchUp());
+  expect(shownRecords).toEqual(["", "i-1", ""]);
+  router.late = null;
+  window.history.back = back;
+  await goBack();
+  await isClosed();
+  expect(shownRecords).toEqual(["", "i-1", ""]);
+});
+
+test("A link pressed while a record is closing opens its own record at once", async () => {
+  await mountRecords();
+  await press("First row");
+  await shows("i-1");
+  const { back } = window.history;
+  // A step through history that takes longer than the person.
+  window.history.back = noop;
+  await act(async () => control("Close invoice").click());
+  await press("Second invoice");
+  window.history.back = back;
+  expect(title()).toBe("i-2");
+  expect(shownRecords).toEqual(["", "i-1", "", "i-2"]);
 });
 
 test("A link that opens a form does so on its own page, again after the form was closed", async () => {
