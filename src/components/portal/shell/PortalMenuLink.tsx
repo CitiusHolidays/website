@@ -12,8 +12,19 @@ const isCheapToFetch = (href: string) =>
   getPortalViewComponentForHref(href.split("?", 1)[0]) !== undefined && !browserSavesData();
 
 /** A link of the menu. */
-export function PortalMenuLink(
-  props: Omit<ComponentProps<typeof Link>, "prefetch"> & { href: string }
-) {
-  return <Link {...props} prefetch={isCheapToFetch(props.href) ? "auto" : false} />;
+export function PortalMenuLink({
+  waitsForIntent = false,
+  ...props
+}: Omit<ComponentProps<typeof Link>, "prefetch"> & {
+  href: string;
+  /** Fetches nothing until a person points at it: for a second way to a page, not a page of its own. */
+  waitsForIntent?: boolean;
+}) {
+  return (
+    <Link
+      {...props}
+      data-waits-for-intent={waitsForIntent || undefined}
+      prefetch={isCheapToFetch(props.href) && !waitsForIntent ? "auto" : false}
+    />
+  );
 }

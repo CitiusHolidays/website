@@ -16,6 +16,7 @@ const LINKS = /<Link\b/g;
 const HELD_BACK = /\bprefetch=\{(false|isCheapToFetch|browserSavesData)|\bprefetch: false/g;
 const PAGE = `
   <a id="list" href="/portal/queries">Queries</a>
+  <a href="/portal/approvals" data-waits-for-intent="true">An area of the rail</a>
   <a id="here" href="/portal/job-cards">Job Cards</a>
   <a id="filter" href="/portal/job-cards?stage=confirmed">Confirmed</a>
   <a id="file" href="/api/portal/files/query/1">File</a>
@@ -60,7 +61,7 @@ describe("The pages a person may open next", () => {
     expect(pageAbout(null)).toBeNull();
   });
 
-  test("Every other page on screen is named once, and none further down", () => {
+  test("Every other page on screen is named once, without links that wait for intent or stand further down", () => {
     expect(pagesOnScreen()).toEqual([
       "/portal/queries",
       "/portal/job-cards?stage=confirmed",

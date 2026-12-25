@@ -22,3 +22,6 @@ export function trackPortalInputMode(): () => void {
     document.documentElement.removeAttribute("data-portal-input");
   };
 }
+
+/** Whether the last thing the person used was the keyboard. */
+export const usedKeyboardLast = () => document.documentElement.dataset.portalInput === "key";

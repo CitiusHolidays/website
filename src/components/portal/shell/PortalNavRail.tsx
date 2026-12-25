@@ -1,26 +1,27 @@
 "use client";
 
-import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { ChevronRight, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { type ComponentProps, type MouseEvent, type ReactNode, useState } from "react";
+import { type ComponentProps, type ReactNode, type RefObject, useRef, useState } from "react";
 import PortalNavLinkPending from "@/components/portal/PortalNavLinkPending";
 import { PortalNavWorkIndicator, usePortalNavWork } from "@/components/portal/PortalNavWork";
 import { PortalPopover } from "@/components/portal/PortalPopover";
 import { PortalTooltip } from "@/components/portal/PortalTooltip";
 import type { PortalNavShortcuts } from "@/components/portal/portalChromeState";
 import { Button } from "@/components/ui/application-button";
+import { usedKeyboardLast } from "@/lib/portal/inputMode";
 import { getPortalPerformanceTarget } from "@/lib/portal/navigationPerformance";
-import { isPortalNavGroupActive, type PortalNavArea } from "@/lib/portal/portalNavAreas";
+import {
+  isPortalNavGroupActive,
+  isPortalNavItemActive,
+  type PortalNavArea,
+} from "@/lib/portal/portalNavAreas";
 import { PortalConnectLogo } from "./PortalConnectLogo";
 import { PortalMenuLink } from "./PortalMenuLink";
 import { PortalNavAreaIcon } from "./PortalNavAreaIcon";
 import { PortalNavAreaPanel } from "./PortalNavAreaPanel";
 import { PortalSidebarSearch } from "./PortalSidebarSearch";
-import {
-  markPortalNavigationTarget,
-  preloadPortalNavigationGroup,
-  preloadPortalNavigationTarget,
-} from "./portalNavIntent";
+import { markPortalNavigationTarget, preloadPortalNavigationGroup } from "./portalNavIntent";
 
 function areaClass({ current, shown }: { current: boolean; shown: boolean }) {
   const base =
@@ -45,31 +46,40 @@ function AreaFace({ area }: { area: PortalNavArea }) {
   );
 }
 
-interface AreaProps {
+interface AreaLinkProps {
   area: PortalNavArea;
-  current: boolean;
-  /** The panel beside the rail lists this area's pages. */
+  onOpen: () => void;
+  pathname: string | null;
+  ref?: RefObject<HTMLAnchorElement | null>;
+  /** The list beside the rail, or the flyout, holds this area's pages. */
   shown: boolean;
 }
 
-/** An area with one page is a link to it. */
-function AreaLink({ area, current, onSelect, shown }: AreaProps & { onSelect: () => void }) {
+/** An area opens its first page. Pointing at it is intent to open any of them, so all start loading. */
+function AreaLink({ area, onOpen, pathname, ref, shown }: AreaLinkProps) {
+  const router = useRouter();
   const { startVisit } = usePortalNavWork();
   const [{ href, label }] = area.items;
+  const current = isPortalNavGroupActive(area, pathname);
+  const onFirstPage = isPortalNavItemActive(href, pathname);
+  const preload = () => preloadPortalNavigationGroup(area, router.prefetch);
+  // Runs only when the page opens here: not for a new tab, nor while unsaved work holds the click.
   const handleNavigate = () => {
     markPortalNavigationTarget(href);
     startVisit(href);
+    onOpen();
   };
   return (
     <PortalMenuLink
-      aria-current={current ? "page" : undefined}
+      aria-current={onFirstPage ? "page" : current || undefined}
       className={areaClass({ current, shown })}
       href={href}
-      onClick={onSelect}
-      onFocus={preloadPortalNavigationTarget}
-      onMouseEnter={preloadPortalNavigationTarget}
+      onFocus={preload}
+      onMouseEnter={preload}
       onNavigate={handleNavigate}
-      onTouchStart={preloadPortalNavigationTarget}
+      onTouchStart={preload}
+      ref={ref}
+      waitsForIntent={area.items.length > 1}
     >
       <AreaFace area={area} />
       <span className="absolute top-2 left-3">
@@ -79,58 +89,62 @@ function AreaLink({ area, current, onSelect, shown }: AreaProps & { onSelect: ()
   );
 }
 
-/** With the panel closed, an area opens its pages in a flyout beside the rail. */
-function AreaFlyout({
+/**
+ * With the page list hidden, a click on an area also shows its pages in a flyout, which leaves focus
+ * to the new page. A keyboard gets a button after the link instead, seen only while it has focus: it
+ * opens the same flyout, moves into it and opens no page.
+ */
+function AreaWithFlyout({
   area,
-  current,
   navShortcuts,
-  onOpenChange,
-  open,
+  onOpen,
   pathname,
-  preload,
-}: Omit<AreaProps, "shown"> & {
-  navShortcuts?: PortalNavShortcuts;
-  onOpenChange: (open: boolean) => void;
-  open: boolean;
-  pathname: string | null;
-  preload: () => void;
-}) {
-  const close = () => onOpenChange(false);
+}: Omit<AreaLinkProps, "ref" | "shown"> & { navShortcuts?: PortalNavShortcuts }) {
+  const linkRef = useRef<HTMLAnchorElement>(null);
+  const [openedBy, setOpenedBy] = useState<"button" | "link" | null>(null);
+  const open = openedBy !== null;
+  const close = () => setOpenedBy(null);
+  const handleOpen = () => {
+    onOpen();
+    setOpenedBy(usedKeyboardLast() ? null : "link");
+  };
+  const handleOpenChange = (nextOpen: boolean) => setOpenedBy(nextOpen ? "button" : null);
   const renderTrigger = (props: ComponentProps<typeof Button>) => (
     <Button
       {...props}
-      aria-current={current ? "true" : undefined}
-      className={areaClass({ current, shown: open })}
-      data-area={area.id}
-      onFocus={preload}
-      onMouseEnter={preload}
-      onTouchStart={preload}
+      aria-label={`Show ${area.label} pages`}
+      className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:end-0 focus-visible:bottom-3.5 focus-visible:grid focus-visible:size-6 focus-visible:place-items-center focus-visible:rounded-md focus-visible:bg-portal-panel focus-visible:text-brand-dark"
       type="button"
     >
-      <AreaFace area={area} />
+      <ChevronRight aria-hidden="true" size={16} />
     </Button>
   );
   return (
-    <PortalPopover
-      align="left"
-      aria-label={`${area.label} menu`}
-      className="portal-shell-surface w-[var(--portal-nav-panel-width)]"
-      contentClassName="max-h-[var(--available-height)] overflow-y-auto overscroll-contain p-2 pt-3"
-      focusFirst
-      onOpenChange={onOpenChange}
-      open={open}
-      side="right"
-      sideOffset={8}
-      trigger={renderTrigger}
-      withBackdrop={false}
-    >
-      <PortalNavAreaPanel
-        area={area}
-        navShortcuts={navShortcuts}
-        onNavigate={close}
-        pathname={pathname}
-      />
-    </PortalPopover>
+    <>
+      <AreaLink area={area} onOpen={handleOpen} pathname={pathname} ref={linkRef} shown={open} />
+      <PortalPopover
+        align="left"
+        anchor={linkRef}
+        aria-label={`${area.label} menu`}
+        className="portal-shell-surface w-[var(--portal-nav-panel-width)]"
+        contentClassName="max-h-[var(--available-height)] overflow-y-auto overscroll-contain p-2 pt-3"
+        focusFirst={openedBy === "button"}
+        onOpenChange={handleOpenChange}
+        open={open}
+        returnFocus="from-inside"
+        side="right"
+        sideOffset={8}
+        trigger={renderTrigger}
+        withBackdrop={false}
+      >
+        <PortalNavAreaPanel
+          area={area}
+          navShortcuts={navShortcuts}
+          onNavigate={close}
+          pathname={pathname}
+        />
+      </PortalPopover>
+    </>
   );
 }
 
@@ -150,63 +164,34 @@ export function PortalNavRail({
   bell: ReactNode;
   collapsed: boolean;
   navShortcuts?: PortalNavShortcuts;
-  /** `byKeyboard` asks for focus to follow into the panel, which sits after the rail. */
-  onSelectArea: (id: string, byKeyboard: boolean) => void;
+  onSelectArea: (id: string) => void;
   onTogglePanel: () => void;
   panelId: string;
   pathname: string | null;
   shownAreaId: string | null;
 }) {
-  const router = useRouter();
-  const [flyoutAreaId, setFlyoutAreaId] = useState<string | null>(null);
   const toggleLabel = collapsed ? "Show page list" : "Hide page list";
   const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
 
   const renderArea = (area: PortalNavArea) => {
-    const current = isPortalNavGroupActive(area, pathname);
-    const shown = !collapsed && area.id === shownAreaId;
-    const preload = () => preloadPortalNavigationGroup(area, router.prefetch);
-    const select = () => onSelectArea(area.id, false);
-    if (area.items.length === 1) {
-      return <AreaLink area={area} current={current} onSelect={select} shown={shown} />;
-    }
-    if (collapsed) {
-      const handleOpenChange = (open: boolean) =>
-        setFlyoutAreaId((openId) => {
-          if (open) {
-            return area.id;
-          }
-          return openId === area.id ? null : openId;
-        });
+    const select = () => onSelectArea(area.id);
+    if (collapsed && area.items.length > 1) {
       return (
-        <AreaFlyout
+        <AreaWithFlyout
           area={area}
-          current={current}
           navShortcuts={navShortcuts}
-          onOpenChange={handleOpenChange}
-          open={flyoutAreaId === area.id}
+          onOpen={select}
           pathname={pathname}
-          preload={preload}
         />
       );
     }
-    const handleSelect = (event: MouseEvent<HTMLButtonElement>) =>
-      onSelectArea(area.id, event.detail === 0);
     return (
-      <Button
-        aria-controls={panelId}
-        aria-current={current ? "true" : undefined}
-        aria-expanded={shown}
-        className={areaClass({ current, shown })}
-        data-area={area.id}
-        onClick={handleSelect}
-        onFocus={preload}
-        onMouseEnter={preload}
-        onTouchStart={preload}
-        type="button"
-      >
-        <AreaFace area={area} />
-      </Button>
+      <AreaLink
+        area={area}
+        onOpen={select}
+        pathname={pathname}
+        shown={!collapsed && area.id === shownAreaId}
+      />
     );
   };
 

@@ -33,3 +33,13 @@ test("Nothing is fetched for a person whose browser saves data", () => {
   });
   expect(fetched("/portal/job-cards")).toBe("false");
 });
+
+test("A link that waits for intent is fetched neither when it shows nor when the page is quiet", () => {
+  const link = renderToStaticMarkup(
+    <PortalMenuLink href="/portal" waitsForIntent>
+      Page
+    </PortalMenuLink>
+  );
+  expect(link.match(FETCHED)[1]).toBe("false");
+  expect(link).toContain("data-waits-for-intent");
+});

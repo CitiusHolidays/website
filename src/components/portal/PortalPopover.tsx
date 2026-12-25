@@ -9,6 +9,8 @@ import { cn } from "@/lib/utils";
 
 interface PortalPopoverProps {
   align?: "left" | "right";
+  /** Stands beside this instead of beside the trigger. A press on it is no press outside. */
+  anchor?: RefObject<HTMLElement | null>;
   "aria-label": string;
   children: ReactNode;
   className?: string;
@@ -17,6 +19,8 @@ interface PortalPopoverProps {
   focusFirst?: boolean;
   onOpenChange: (open: boolean) => void;
   open: boolean;
+  /** `from-inside` leaves focus alone unless it is in here when this closes. */
+  returnFocus?: "always" | "from-inside";
   side?: "bottom" | "right";
   sideOffset?: number;
   trigger: (props: {
@@ -32,6 +36,7 @@ interface PortalPopoverProps {
 
 export function PortalPopover({
   align = "right",
+  anchor,
   "aria-label": ariaLabel,
   children,
   className,
@@ -39,6 +44,7 @@ export function PortalPopover({
   focusFirst = false,
   onOpenChange,
   open,
+  returnFocus = "always",
   side = "bottom",
   sideOffset = 8,
   trigger,
@@ -47,11 +53,21 @@ export function PortalPopover({
   const popupId = useId();
   const triggerId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const focusFromInside = () =>
+    document.getElementById(popupId)?.contains(document.activeElement) ? triggerRef.current : false;
 
   return (
     <BasePopover.Root
       modal={false}
-      onOpenChange={onOpenChange}
+      onOpenChange={(nextOpen, { event, reason }) => {
+        const pressedAnchor =
+          reason === "outside-press" &&
+          event.target instanceof Node &&
+          anchor?.current?.contains(event.target);
+        if (!pressedAnchor) {
+          onOpenChange(nextOpen);
+        }
+      }}
       open={open}
       triggerId={open ? triggerId : null}
     >
@@ -84,6 +100,7 @@ export function PortalPopover({
         ) : null}
         <BasePopover.Positioner
           align={align === "right" ? "end" : "start"}
+          anchor={anchor}
           className={PORTAL_Z.dropdown}
           collisionAvoidance={{ align: "shift", fallbackAxisSide: "none", side: "shift" }}
           collisionPadding={8}
@@ -98,7 +115,7 @@ export function PortalPopover({
               "portal-shell portal-pop motion-reduce-spatial max-h-[var(--available-height)] overflow-hidden border border-brand-border bg-white text-brand-dark shadow-portal",
               className
             )}
-            finalFocus={triggerRef}
+            finalFocus={returnFocus === "from-inside" ? focusFromInside : triggerRef}
             id={popupId}
             inert={open ? undefined : true}
             initialFocus={focusFirst ? undefined : false}

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, mock, test } from "bun:test";
 import { createRequire } from "node:module";
 import { JSDOM } from "jsdom";
+import { RouterContext } from "next/dist/shared/lib/router-context.shared-runtime";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { PORTAL_PERMISSIONS } from "@/lib/portal/constants";
@@ -88,15 +89,17 @@ beforeAll(async () => {
   root = createRoot(container);
   await act(async () =>
     root.render(
-      <PortalShell
-        access={{
-          allowed: true,
-          permissions: Object.values(PORTAL_PERMISSIONS),
-          roles: ["Admin"],
-        }}
-      >
-        <p>Workspace</p>
-      </PortalShell>
+      <RouterContext value={{ prefetch: async () => undefined, push: noop }}>
+        <PortalShell
+          access={{
+            allowed: true,
+            permissions: Object.values(PORTAL_PERMISSIONS),
+            roles: ["Admin"],
+          }}
+        >
+          <p>Workspace</p>
+        </PortalShell>
+      </RouterContext>
     )
   );
 });
@@ -107,12 +110,13 @@ afterAll(async () => {
   dom.window.close();
 });
 
-const linkTo = (href) => container.querySelectorAll(`nav a[href="${href}"]`);
-const areas = () => [...container.querySelectorAll("button[data-area]")];
+/** In the list beside the rail; an area of the rail stands for all its pages. */
+const linkTo = (href) => container.querySelectorAll(`nav[aria-label$="pages"] a[href="${href}"]`);
+const areas = () => [...container.querySelectorAll('nav[aria-label="Workspace areas"] a')];
 const openArea = (name) =>
   act(async () =>
     areas()
-      .find((area) => area.dataset.area === name)
+      .find((area) => area.textContent.startsWith(name))
       .click()
   );
 
