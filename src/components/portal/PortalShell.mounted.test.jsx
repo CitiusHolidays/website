@@ -1,5 +1,5 @@
 // biome-ignore-all lint/performance/noJsxPropsBind: mounted test mocks and callbacks are intentionally local.
-import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { RouterContext } from "next/dist/shared/lib/router-context.shared-runtime";
 import { act } from "react";
@@ -31,6 +31,7 @@ const DEFAULT_BELL_STATE = {
 let bellState = DEFAULT_BELL_STATE;
 let pathname = "/portal";
 let boothAccess;
+let stopGuarding;
 const NO_BOOTH = { canManage: false, canManageAssignments: false, canParticipateWhenClosed: false };
 /** What the menu's links push to. Without it a link in a test does nothing. */
 const linkRouter = { prefetch: async () => undefined, push: (href) => pushed.push(href) };
@@ -119,6 +120,12 @@ beforeAll(() => {
 afterAll(() => {
   mock.restore();
   dom.window.close();
+});
+
+// Also after a failed test, whose guard would hold every later click.
+afterEach(() => {
+  stopGuarding?.();
+  stopGuarding = undefined;
 });
 
 beforeEach(() => {
@@ -278,7 +285,7 @@ describe("Desktop sidebar", () => {
       const shell = await mountShell(ELEVEN_PAGES);
       const before = shell.links();
       const asked = [];
-      const stopGuarding = guardPageLeave({
+      stopGuarding = guardPageLeave({
         ask: (move) => asked.push(move),
         check: () => "ask",
         discard: () => undefined,
@@ -292,7 +299,6 @@ describe("Desktop sidebar", () => {
       await act(async () => asked[0]());
       expect(pushed).toEqual(["/portal/finance"]);
       expect(hrefsIn(hidden ? flyout() : shell.sidebar())).toContain("/portal/expenses");
-      stopGuarding();
       await shell.close();
     }
   );
