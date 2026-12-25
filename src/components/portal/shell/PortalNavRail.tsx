@@ -113,7 +113,7 @@ function AreaWithFlyout({
     <Button
       {...props}
       aria-label={`Show ${area.label} pages`}
-      className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:end-0 focus-visible:bottom-3.5 focus-visible:grid focus-visible:size-6 focus-visible:place-items-center focus-visible:rounded-md focus-visible:bg-portal-panel focus-visible:text-brand-dark"
+      className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:end-0 focus-visible:bottom-5 focus-visible:grid focus-visible:size-6 focus-visible:place-items-center focus-visible:rounded-md focus-visible:bg-portal-panel focus-visible:text-brand-dark"
       type="button"
     >
       <ChevronRight aria-hidden="true" size={16} />
