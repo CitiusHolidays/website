@@ -682,6 +682,16 @@ describe("Flights", () => {
     expect(text()).toContain("The first 50 by name.");
   });
 
+  test("a cancelled ticket: a new one is needed, not another flight on the PNR", async () => {
+    await openFlights({
+      flights: [flight("214", { hiddenBy: "cancelled", seenBy: 89 })],
+      without: { count: 1, travellers: people(1) },
+    });
+    expect(text()).toContain("1 traveller can't see this flight");
+    expect(text()).toContain("If they still fly, they need a new ticket. Open tickets");
+    expect(text()).toContain("After a cancelled ticket, issue a new one.");
+  });
+
   test("a role without the Travellers list gets the count and no names", async () => {
     await openFlights({
       flights: [flight("214", { hiddenBy: "sameDay", seenBy: 88 })],

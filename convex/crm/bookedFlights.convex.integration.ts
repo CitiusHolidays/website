@@ -325,6 +325,56 @@ describe("what follows a change to the booking", () => {
   });
 });
 
+describe("a traveller taken off a flight that everybody else is guessed on", () => {
+  async function guessed() {
+    const f = await setup();
+    const mumbai = await f.flight("SY1", MUMBAI);
+    return { ...f, mumbai };
+  }
+
+  test.each(["Cancelled", "Refund Pending", "Refunded"] as const)(
+    "a ticket that is %s: no flight for them, and staff read why",
+    async (status) => {
+      const f = await guessed();
+      const pnr = await f.booking("SECRET1", f.mumbai);
+      await f.ticket(f.A, pnr, status);
+      const { said, shown } = await agreed(f);
+      expect(shown["Traveller A"]).toEqual([]);
+      expect(shown["Traveller B"]).toEqual(["BOM-DPS", "DPS-BOM"]);
+      expect(said.without.count).toBe(1);
+      expect(hidden(said)).toEqual({ SY1: [5, 6, "cancelled"] });
+      await f.ticket(f.A, pnr);
+      expect((await agreed(f)).shown["Traveller A"]).toEqual(["BOM-DPS", "DPS-BOM"]);
+    }
+  );
+
+  test("a released seat, by its PNR or its own flight, unless a ticket is live", async () => {
+    const f = await guessed();
+    const pnrId = await f.booking("SECRET1", f.mumbai);
+    await f.t.run(async (ctx) => {
+      const id = ctx.db.normalizeId("pnrs", pnrId);
+      await ctx.db.insert("seatAllocations", {
+        ...BY,
+        jobCardId: f.jobCardId,
+        pnrId: id ?? undefined,
+        seatNumber: "1A",
+        status: "Available",
+        travellerId: f.A,
+      });
+    });
+    expect((await agreed(f)).shown["Traveller A"]).toEqual([]);
+    await f.ticket(f.A, pnrId);
+    expect((await agreed(f)).shown["Traveller A"]).toEqual(["BOM-DPS", "DPS-BOM"]);
+  });
+
+  test("a ticket on a PNR without a flight says nothing: guessed as before", async () => {
+    const f = await guessed();
+    expect((await agreed(f)).shown["Traveller A"]).toEqual(["BOM-DPS", "DPS-BOM"]);
+    await f.ticket(f.A, await f.booking("SECRET1"), "Cancelled");
+    expect((await agreed(f)).shown["Traveller A"]).toEqual(["BOM-DPS", "DPS-BOM"]);
+  });
+});
+
 describe("two bookings on one day", () => {
   test("are both shown, in the order they are flown, when they connect", async () => {
     const f = await setup();

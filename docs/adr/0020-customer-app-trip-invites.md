@@ -109,7 +109,9 @@ the entitlement and the pilot do.
    of them is shown, whole flights, and staff see that the bookings clash.
 3. Otherwise it is a guess, as before: the Travel Batch's flight, else the trip's, unless two leave
    that day or it seats others and not them. A guess with a leg on any day of a known flight is
-   dropped whole.
+   dropped whole. A flight they were taken off (their own ticket on its PNR is Cancelled, Refund
+   Pending or Refunded, or their seat Available or Blocked) is not guessed for them either, and no
+   other flight takes its place.
 
 A PNR without a flight, or whose flight is gone or on another Job Card, changes nothing. A leg whose
 date cannot be read clashes with nothing and keeps its place in the itinerary. Every list is read one

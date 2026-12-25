@@ -8,6 +8,7 @@ import {
   inOrderFlown,
   isOnBooking,
   knownFlights,
+  leftFlights,
   MAX_FLIGHTS,
 } from "./travellerFlights";
 
@@ -44,11 +45,11 @@ const names = (flights: { _id: string }[]) => flights.map(({ _id }) => _id);
 const settle = (
   flights: Flight[],
   known: string[],
-  { batch, others = [] }: { batch?: string; others?: string[] } = {}
+  { batch, left = [], others = [] }: { batch?: string; left?: string[]; others?: string[] } = {}
 ) => {
   const { clashing, shown } = flightsOfTraveller(
     flights,
-    { known: new Set(known), others: new Set(others) },
+    { known: new Set(known), left: new Set(left), others: new Set(others) },
     batch ? batchId(batch) : undefined,
     ({ legs }) => legs
   );
@@ -155,6 +156,54 @@ describe("a booked flight against a guess", () => {
       clashing: [],
       shown: ["booked", "trip"],
     });
+  });
+});
+
+describe("a flight the traveller was taken off", () => {
+  const OUT = ["11 BOM-DPS"];
+
+  test("is named by a ticket or seat that is no longer live, through its PNR or itself", () => {
+    const left = leftFlights({
+      pnrs: [
+        { _id: pnrId("P1"), flightGroupId: flightId("one") },
+        { _id: pnrId("P2"), flightGroupId: undefined },
+      ],
+      seats: [
+        { flightGroupId: flightId("two"), status: "Available", travellerId: travellerId("asha") },
+        { flightGroupId: flightId("live"), status: "Held", travellerId: travellerId("asha") },
+        { flightGroupId: flightId("nobody"), status: "Blocked" },
+      ],
+      tickets: [
+        { pnrId: pnrId("P1"), ticketStatus: "Refunded", travellerId: travellerId("asha") },
+        { pnrId: pnrId("P2"), ticketStatus: "Cancelled", travellerId: travellerId("ravi") },
+        { pnrId: pnrId("P1"), ticketStatus: "Issued", travellerId: travellerId("ravi") },
+      ],
+    });
+    expect([...left].map(([who, flights]) => [who, [...flights]])).toEqual([
+      [travellerId("asha"), ["two", "one"]],
+    ]);
+  });
+
+  test("is not guessed, of their group or of the trip, and nothing takes its place", () => {
+    const flights = [flight("group", OUT, "A"), flight("trip", ["11 DEL-DPS"])];
+    expect(settle(flights, [], { batch: "A", left: ["group"] }).shown).toEqual([]);
+    expect(settle(flights, [], { left: ["trip"] }).shown).toEqual([]);
+    expect(settle(flights, [], { batch: "A", left: ["trip"] }).shown).toEqual(["group"]);
+  });
+
+  test("leaves the guess of another day, and is no clash", () => {
+    const flights = [flight("out", OUT), flight("later", ["16 DPS-BOM"])];
+    expect(settle(flights, [], { left: ["out"] })).toEqual({ clashing: [], shown: ["later"] });
+    expect(settle(flights, ["later"], { left: ["out"] }).shown).toEqual(["later"]);
+  });
+
+  test("does not become certain for them when two leave that day", () => {
+    const flights = [flight("one", OUT), flight("two", ["11 DEL-DPS"])];
+    expect(settle(flights, [], { left: ["one"] }).shown).toEqual([]);
+  });
+
+  test("is theirs again with a live ticket or seat", () => {
+    expect(settle([flight("out", OUT)], ["out"], { left: ["out"] }).shown).toEqual(["out"]);
   });
 });
 
@@ -409,7 +458,7 @@ describe("without a booking or a seat that names a flight", () => {
       const batch = [undefined, batchId("A"), batchId("B")][below(3)];
       const now = flightsOfTraveller(
         flights,
-        { known: new Set(["not on this Job Card"]), others },
+        { known: new Set(["not on this Job Card"]), left: new Set(), others },
         batch,
         ({ legs }) => legs
       );

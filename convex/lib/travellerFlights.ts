@@ -8,7 +8,7 @@ import type { Doc, Id } from "../_generated/dataModel";
  * is on. Two known flights that share a day are both shown when they connect; otherwise the records
  * contradict each other and neither is shown. For the other days it is a guess: the flight of their
  * Travel Batch, or else the trip's, unless two leave that day or it already seats others and not
- * them. No flight is better than the wrong one.
+ * them. A flight they were taken off is not guessed. No flight is better than the wrong one.
  */
 
 /**
@@ -47,22 +47,20 @@ export function isOnBooking(row: Pick<Seat, "status"> | Pick<Ticket, "ticketStat
     : row.status === "Assigned" || row.status === "Held";
 }
 
-/** The flights the records name for each traveller, by seat or by booking. */
-export function knownFlights({
-  pnrs,
-  seats,
-  tickets,
-}: {
+interface Bookings {
   pnrs: readonly Pick<Doc<"pnrs">, "_id" | "flightGroupId">[];
   seats: readonly Seat[];
   tickets: readonly Ticket[];
-}) {
+}
+
+/** For each traveller, the flights that the seats and tickets which count name. */
+function flightsNamed({ pnrs, seats, tickets }: Bookings, counts: (row: Seat | Ticket) => boolean) {
   const flightOfPnr = new Map(pnrs.map(({ _id, flightGroupId }) => [_id, flightGroupId]));
-  const known = new Map<Id<"travellers">, Set<Id<"flightGroups">>>();
+  const named = new Map<Id<"travellers">, Set<Id<"flightGroups">>>();
   const add = (row: Seat | Ticket, flightGroupId: Id<"flightGroups"> | undefined) => {
-    if (row.travellerId && flightGroupId && isOnBooking(row)) {
-      const own = known.get(row.travellerId) ?? new Set();
-      known.set(row.travellerId, own.add(flightGroupId));
+    if (row.travellerId && flightGroupId && counts(row)) {
+      const own = named.get(row.travellerId) ?? new Set();
+      named.set(row.travellerId, own.add(flightGroupId));
     }
   };
   for (const seat of seats) {
@@ -71,7 +69,22 @@ export function knownFlights({
   for (const row of [...seats, ...tickets]) {
     add(row, row.pnrId && flightOfPnr.get(row.pnrId));
   }
-  return known;
+  return named;
+}
+
+/** The flights the records name for each traveller, by seat or by booking. */
+export const knownFlights = (bookings: Bookings) => flightsNamed(bookings, isOnBooking);
+
+/** The flights of a cancelled or refunded ticket or a released seat of each traveller. */
+export const leftFlights = (bookings: Bookings) =>
+  flightsNamed(bookings, (row) => !isOnBooking(row));
+
+/** What the records say of one traveller, and `others`: every flight that seats somebody. */
+export interface OwnRecords {
+  known: ReadonlySet<string>;
+  /** Flights they were taken off. */
+  left: ReadonlySet<string>;
+  others: ReadonlySet<string>;
 }
 
 /** Today's best guess for each departure day that no known flight has; none when there may be more. */
@@ -216,24 +229,27 @@ export interface TravellerFlights<Flight> {
   clashing: Flight[];
   /** Whether a known flight, shown or not, has one of this flight's days. */
   isTaken: (flight: Flight) => boolean;
+  /** Flights that would be guessed, had the traveller not been taken off them. */
+  left: Flight[];
   shown: Flight[];
 }
 
 /**
  * The flights one traveller is shown, and the known ones that are not because they contradict each
- * other. `groups` are all of the Job Card's, `known` the flights `knownFlights` gives for this
- * traveller, and `others` every flight that seats somebody.
+ * other. `groups` are all of the Job Card's.
  */
 export function flightsOfTraveller<Flight extends Group>(
   groups: readonly Flight[],
-  { known, others }: { known: ReadonlySet<string>; others: ReadonlySet<string> },
+  { known, left, others }: OwnRecords,
   travelBatchId: Id<"travelBatches"> | undefined,
   legsOf: (flight: Flight) => readonly FlightLeg[]
 ): TravellerFlights<Flight> {
   const own = groups.filter((group) => known.has(group._id));
-  const guesses = guessedFlights(groups, own, others, travelBatchId);
+  const likely = guessedFlights(groups, own, others, travelBatchId);
+  const wasLeft = likely.filter(({ _id }) => left.has(_id));
+  const guesses = likely.filter(({ _id }) => !left.has(_id));
   if (own.length === 0) {
-    return { clashing: [], isTaken: () => false, shown: guesses };
+    return { clashing: [], isTaken: () => false, left: wasLeft, shown: guesses };
   }
   const ownDates = new Set(own.map(({ departureDate }) => departureDate));
   const ownDays = daysOf(own.flatMap(legsOf));
@@ -246,6 +262,7 @@ export function flightsOfTraveller<Flight extends Group>(
   return {
     clashing: own.filter(clashes),
     isTaken,
+    left: wasLeft,
     shown: [
       ...own.filter((flight) => !clashes(flight)),
       ...guesses.filter((flight) => !isTaken(flight)),
@@ -256,7 +273,7 @@ export function flightsOfTraveller<Flight extends Group>(
 /** The flights whose legs `flightsOfTraveller` may ask for, to read no others. */
 export function flightsToCompare<Flight extends Group>(
   groups: readonly Flight[],
-  { known, others }: { known: ReadonlySet<string>; others: ReadonlySet<string> },
+  { known, others }: Omit<OwnRecords, "left">,
   travelBatchId: Id<"travelBatches"> | undefined
 ): Flight[] {
   const own = groups.filter((group) => known.has(group._id));

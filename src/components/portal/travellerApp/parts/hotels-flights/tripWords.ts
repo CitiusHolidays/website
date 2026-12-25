@@ -142,6 +142,14 @@ export function hiddenWords(flight: Flight, jobCardId: string): HiddenWords | nu
       title,
     };
   }
+  if (hiddenBy === "cancelled") {
+    return {
+      href: travellerTicketsHref(jobCardId),
+      link: "Open tickets",
+      text: "Their ticket was cancelled or their seat released. If they still fly, they need a new ticket.",
+      title,
+    };
+  }
   return {
     href: jobPnrsHref(jobCardId),
     link: "Open PNRs",

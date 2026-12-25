@@ -388,7 +388,7 @@ export const summary = query({
 });
 
 const NOBODY: ReadonlySet<string> = new Set();
-const NO_VIEW: FlightView = { clashing: [], isTaken: () => false, shown: [] };
+const NO_VIEW: FlightView = { clashing: [], isTaken: () => false, left: [], shown: [] };
 
 const daysOf = (flightGroups: readonly Doc<"flightGroups">[]) =>
   new Set(flightGroups.map(({ departureDate }) => departureDate));
@@ -408,7 +408,7 @@ function flightsFor(
   const ofTheTrip = flightGroups.filter(
     (group) => !(group.travelBatchId || ownDays.has(group.departureDate))
   );
-  const nobody = { known: NOBODY, others: NOBODY };
+  const nobody = { known: NOBODY, left: NOBODY, others: NOBODY };
   return {
     clearDays: daysOf(flightsOfTraveller(flightGroups, nobody, travelBatchId, () => []).shown),
     meant: [...own, ...ofTheTrip],
@@ -425,6 +425,7 @@ function flightViewers(
     flightGroups.map(({ _id }) => [
       _id,
       {
+        cancelled: 0,
         clashes: 0,
         notSeen: 0,
         sameDay: false,
@@ -438,7 +439,7 @@ function flightViewers(
   const viewersOf = (groups: readonly Doc<"flightGroups">[]) =>
     groups.flatMap((group) => viewers.get(group._id) ?? []);
   for (const { _id, travelBatchId } of travelling) {
-    const { clashing, isTaken, shown } = views.get(_id) ?? NO_VIEW;
+    const { clashing, isTaken, left, shown } = views.get(_id) ?? NO_VIEW;
     for (const viewed of viewersOf(shown)) {
       viewed.seen += 1;
       viewed.seenIn.add(travelBatchId ?? null);
@@ -456,6 +457,10 @@ function flightViewers(
     for (const viewed of viewersOf(missed)) {
       viewed.notSeen += 1;
     }
+    const leftOnes = new Set(left);
+    for (const viewed of viewersOf(missed.filter((group) => leftOnes.has(group)))) {
+      viewed.cancelled += 1;
+    }
     for (const viewed of viewersOf(
       missed.filter(({ departureDate }) => !plan?.clearDays.has(departureDate))
     )) {
@@ -467,10 +472,12 @@ function flightViewers(
 
 /** Why most of the travellers who miss a flight do; those with a clash are also named. */
 function hiddenCause({
+  cancelled,
   clashes,
   notSeen,
   sameDay,
 }: {
+  cancelled: number;
   clashes: number;
   notSeen: number;
   sameDay: boolean;
@@ -480,6 +487,9 @@ function hiddenCause({
   }
   if (clashes * 2 >= notSeen) {
     return "bookings" as const;
+  }
+  if (cancelled * 2 >= notSeen) {
+    return "cancelled" as const;
   }
   return sameDay ? ("sameDay" as const) : ("seats" as const);
 }
@@ -593,10 +603,12 @@ export const flights = query({
         groupCode: v.union(v.string(), v.null()),
         /**
          * Why someone it is for does not see it: another flight leaves the same day and nothing
-         * says whose is whose, it seats other travellers but not them, or their bookings clash.
+         * says whose is whose, it seats other travellers but not them, their
+         * bookings clash, or their own ticket was cancelled or seat released.
          */
         hiddenBy: v.union(
           v.literal("bookings"),
+          v.literal("cancelled"),
           v.literal("sameDay"),
           v.literal("seats"),
           v.null()

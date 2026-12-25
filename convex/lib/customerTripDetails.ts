@@ -4,9 +4,9 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import {
   flightsOfTraveller,
   flightsToCompare,
-  isOnBooking,
   journeyOf,
   knownFlights,
+  leftFlights,
   MAX_FLIGHTS,
   MAX_LEGS,
   MAX_SEATS,
@@ -255,13 +255,11 @@ export async function tripFlights(
     // A booking that was not read may be on another flight, so none of them is certain.
     return [];
   }
-  const pnrIds = new Set(
-    [...seats, ...tickets].flatMap((row) => (row.pnrId && isOnBooking(row) ? [row.pnrId] : []))
-  );
+  const pnrIds = new Set([...seats, ...tickets].flatMap((row) => row.pnrId ?? []));
   const pnrs = await Promise.all([...pnrIds].map((pnrId) => ctx.db.get("pnrs", pnrId)));
-  const known =
-    knownFlights({ pnrs: pnrs.filter((pnr) => pnr !== null), seats, tickets }).get(traveller._id) ??
-    new Set<Id<"flightGroups">>();
+  const bookings = { pnrs: pnrs.filter((pnr) => pnr !== null), seats, tickets };
+  const known = knownFlights(bookings).get(traveller._id) ?? new Set<Id<"flightGroups">>();
+  const left = leftFlights(bookings).get(traveller._id) ?? new Set<Id<"flightGroups">>();
   const groups = await flightsToChooseFrom(ctx, job._id, known);
   // Only a flight of the whole trip that may be guessed asks whether it seats someone else.
   const tripWide =
@@ -279,7 +277,7 @@ export async function tripFlights(
   const others = new Set<string>(
     tripWide.flatMap((group, index) => (seated[index] ? [group._id] : []))
   );
-  const records = { known, others };
+  const records = { known, left, others };
   const compared = await Promise.all(
     flightsToCompare(groups, records, traveller.travelBatchId).map(async (group) => {
       const segments = await ctx.db

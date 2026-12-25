@@ -5,6 +5,7 @@ import { type FlightLegRow, type FlightRow, flightLegs } from "../lib/customerTr
 import {
   flightsOfTraveller,
   knownFlights,
+  leftFlights,
   MAX_FLIGHTS,
   MAX_LEGS,
   MAX_SEATS,
@@ -27,10 +28,12 @@ export interface FlightRecords {
   booked: ReadonlySet<string>;
   /** The flights the records name for each traveller. */
   known: ReturnType<typeof knownFlights>;
+  /** The flights each traveller was taken off. */
+  left: ReturnType<typeof leftFlights>;
   /** Flights that seat somebody. */
   others: ReadonlySet<string>;
 }
-const NO_RECORDS: FlightRecords = { booked: NONE, known: new Map(), others: NONE };
+const NO_RECORDS: FlightRecords = { booked: NONE, known: new Map(), left: new Map(), others: NONE };
 
 type Ctx = MutationCtx | QueryCtx;
 
@@ -72,6 +75,7 @@ export async function readFlightRecords(
       ? {
           booked: new Set(pnrs.flatMap(({ flightGroupId }) => flightGroupId ?? [])),
           known: knownFlights({ pnrs, seats, tickets }),
+          left: leftFlights({ pnrs, seats, tickets }),
           others: new Set<string>(
             seats.flatMap(({ flightGroupId, travellerId }) =>
               flightGroupId && travellerId ? [flightGroupId] : []
@@ -131,19 +135,20 @@ export function legsReader<Flight extends FlightRow>({
 export function viewsOf<Flight extends FlightRow>(
   trip: TripItineraries<Flight>,
   travellers: readonly Doc<"travellers">[],
-  { known, others }: FlightRecords
+  { known, left, others }: FlightRecords
 ) {
   const legsFor = legsReader(trip);
   const views = new Map<string, TravellerFlights<Flight>>();
   return new Map(
     travellers.map(({ _id, travelBatchId }) => {
       const mine = known.get(_id) ?? NONE;
-      const key = [travelBatchId, ...[...mine].sort()].join(" ");
+      const gone = left.get(_id) ?? NONE;
+      const key = [travelBatchId, ...[...mine].sort(), "left", ...[...gone].sort()].join(" ");
       const view =
         views.get(key) ??
         flightsOfTraveller(
           trip.flightGroups,
-          { known: mine, others },
+          { known: mine, left: gone, others },
           travelBatchId,
           legsFor(travelBatchId)
         );

@@ -140,10 +140,13 @@ export function ClashingBookings({
 
 /** The travellers whose app shows no flight. */
 export function WithoutFlight({
+  hasCancelled,
   headingRef,
   jobCardId,
   without,
 }: {
+  /** Whether a cancelled ticket or released seat hides a flight: its PNR is right as it is. */
+  hasCancelled: boolean;
   headingRef: HeadingRef;
   jobCardId: string;
   without: TravellerList;
@@ -159,7 +162,9 @@ export function WithoutFlight({
           : `${count.toLocaleString("en-IN")} travellers have no flight`
       }
     >
-      Choose the flight on their PNR. <WayLink href={jobPnrsHref(jobCardId)}>Open PNRs</WayLink>
+      Choose the flight on their PNR.
+      {hasCancelled ? " After a cancelled ticket, issue a new one." : null}{" "}
+      <WayLink href={jobPnrsHref(jobCardId)}>Open PNRs</WayLink>
     </TravellersToHelp>
   );
 }
