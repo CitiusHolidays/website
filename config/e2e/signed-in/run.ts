@@ -27,7 +27,12 @@ const CLI = {
   ],
 } as const;
 
-const PREFERRED_PORTS = [4310, 4311, 4300] as const;
+/** The Playwright projects of each group. Those they depend on come along. */
+const PROJECTS: Record<string, readonly string[]> = {
+  journeys: ["journeys"],
+  workflows: ["budgets"],
+};
+const PREFERRED_PORTS = [4310, 4311, 4300, 4312] as const;
 /**
  * The pages behind a sign-in, and every server route. The public pages need no sign-in, some read the
  * live blog while they build, and the Production build check covers them.
@@ -81,12 +86,13 @@ function backendSourceHash() {
 async function prepare(withCompany: boolean) {
   const convexSourceHash = backendSourceHash();
   prepareFolders();
-  const [port, sitePort, appPort] = await freePorts(PREFERRED_PORTS);
+  const [port, sitePort, appPort, privateSitePort] = await freePorts(PREFERRED_PORTS);
   const appUrl = `http://localhost:${appPort}`;
   const backend = await startBackend({
     executable: await findBackend(),
     folder: runFolder,
     port,
+    privateSitePort,
     sitePort,
   });
   say(`backend started on ${backend.url}`);
@@ -198,8 +204,7 @@ async function main() {
     await new Promise(() => undefined);
   }
   const args = [
-    // The budgets follow the workflows, and bring them along.
-    ...(group ? ["--project", group === "workflows" ? "budgets" : String(group)] : []),
+    ...(group ? PROJECTS[String(group)] : []).flatMap((project) => ["--project", project]),
     ...(values.grep ? ["--grep", String(values.grep)] : []),
     ...(values.workers ? ["--workers", String(values.workers)] : []),
   ];
@@ -222,4 +227,6 @@ try {
   process.exitCode = 1;
 } finally {
   await stopStartedProcesses();
+  // The proxy in front of the backend would keep this process alive.
+  process.exit();
 }

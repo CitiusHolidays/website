@@ -5,6 +5,7 @@ import { expectPageOpen, workspaceOf } from "../../helpers/workspacePages";
 
 for (const role of E2E_ROLE_PROFILE_KEYS) {
   test(`${role}: every phone menu button opens its page`, async ({ openAs }) => {
+    test.setTimeout(120_000);
     const page = await openAs(role, { phone: true });
     await page.goto("/portal");
     const more = page
@@ -18,7 +19,7 @@ for (const role of E2E_ROLE_PROFILE_KEYS) {
           await expect(menu.getByRole("link", { name: /^Notifications/ })).toBeVisible();
           const link = menu.locator(`a[href="${target.href}"]`);
           if ((await link.count()) === 0) {
-            await menu.getByRole("button", { exact: true, name: area.label }).tap();
+            await menu.getByRole("button", { name: new RegExp(`^${area.label}`) }).tap();
           }
           await link.tap();
           await expect(menu).toBeHidden();

@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSy
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { runToEnd, type StartedProcess, startProcess, waitUntil } from "./processes";
+import { startSiteProxy } from "./siteProxy";
 
 const VERSION = "precompiled-2026-10-22-1447815";
 const INSTANCE_NAME = "citius-signed-in-crm";
@@ -89,9 +90,13 @@ export async function startBackend(options: {
   executable: string;
   folder: string;
   port: number;
+  /** Where the backend answers HTTP, behind the proxy on `sitePort`. */
+  privateSitePort: number;
   sitePort: number;
 }): Promise<LocalBackend> {
-  const { executable, folder, port, sitePort } = options;
+  const { executable, folder, port, privateSitePort, sitePort } = options;
+  const url = `http://127.0.0.1:${port}`;
+  const siteUrl = `http://127.0.0.1:${sitePort}`;
   const instanceSecret = randomBytes(32).toString("hex");
   const keyLog = join(folder, "keygen.log");
   await runToEnd(
@@ -107,16 +112,21 @@ export async function startBackend(options: {
     executable,
     [
       ...["--interface", "127.0.0.1"],
-      ...["--port", String(port), "--site-proxy-port", String(sitePort)],
+      ...["--port", String(port), "--site-proxy-port", String(privateSitePort)],
+      ...["--convex-origin", url, "--convex-site", siteUrl],
       ...["--instance-name", INSTANCE_NAME, "--instance-secret", instanceSecret],
       ...["--local-storage", join(folder, "files"), "--disable-beacon"],
       join(folder, "database.sqlite3"),
     ],
-    { env: process.env, log: join(folder, "backend.log") }
+    {
+      // Convex stops a read after one second, which a machine this busy can pass without a fault.
+      env: { ...process.env, DATABASE_UDF_USER_TIMEOUT_SECONDS: "10" },
+      log: join(folder, "backend.log"),
+    }
   );
-  const url = `http://127.0.0.1:${port}`;
+  startSiteProxy({ port: sitePort, target: `http://127.0.0.1:${privateSitePort}` });
   await waitUntil("the Convex backend", started, () => answers(`${url}/version`));
-  return { adminKey, process: started, siteUrl: `http://127.0.0.1:${sitePort}`, url };
+  return { adminKey, process: started, siteUrl, url };
 }
 
 /** Sets the functions' environment over loopback, so no value shows in a process list. */

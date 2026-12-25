@@ -10,6 +10,11 @@ const VERCEL_SCRIPTS = "/_vercel/";
 
 interface OpenOptions {
   phone?: boolean;
+  /**
+   * Data Saver on, so a page does not also fetch the pages its links lead to. For journeys that load
+   * many whole pages, which otherwise spend most of their time on pages nobody opens.
+   */
+  saveData?: boolean;
 }
 
 interface PortalFixtures {
@@ -42,7 +47,7 @@ export const test = base.extend<PortalFixtures, { sessions: Map<string, BrowserC
   openAs: async ({ browser, sessions }, use) => {
     const faults: string[] = [];
     const pages: Page[] = [];
-    await use(async (role, { phone = false } = {}) => {
+    await use(async (role, { phone = false, saveData = false } = {}) => {
       const key = `${role} ${phone ? "phone" : "desktop"}`;
       let session = sessions.get(key);
       if (!session) {
@@ -57,6 +62,11 @@ export const test = base.extend<PortalFixtures, { sessions: Map<string, BrowserC
       }
       const page = await session.newPage();
       pages.push(page);
+      if (saveData) {
+        await page.addInitScript(() => {
+          Object.defineProperty(navigator, "connection", { value: { saveData: true } });
+        });
+      }
       watchForFaults(page, role, faults);
       return page;
     });

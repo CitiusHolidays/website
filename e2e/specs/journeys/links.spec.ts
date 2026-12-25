@@ -44,7 +44,7 @@ async function pressEveryLink(page: Page, container: Locator, pages: readonly Wo
 
 for (const role of E2E_ROLE_PROFILE_KEYS) {
   test(`${role}: every figure and link on Home opens what it names`, async ({ openAs }) => {
-    const page = await openAs(role);
+    const page = await openAs(role, { saveData: true });
     const pages = pagesOf(role);
     await openPage(page, pages.find(({ href }) => href === "/portal") ?? pages[0]);
     await pressEveryLink(page, workspaceMain(page), pages);
@@ -66,7 +66,7 @@ const LINKED_RECORDS = [
 
 for (const { href, record, role } of LINKED_RECORDS) {
   test(`${role}: the links on a record of ${href} open what they name`, async ({ openAs }) => {
-    const page = await openAs(role);
+    const page = await openAs(role, { saveData: true });
     const pages = pagesOf(role);
     await openPage(page, pages.find((candidate) => candidate.href === href) ?? pages[0]);
     const main = workspaceMain(page);

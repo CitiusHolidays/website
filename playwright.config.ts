@@ -47,7 +47,8 @@ function createDefaultConfig(environment: NodeJS.ProcessEnv): PlaywrightTestConf
   };
 }
 
-/** Counts one person's unread notices, so nothing else may assign work or read notices beside it. */
+const JOURNEYS = "**/journeys/*.spec.ts";
+/** Counts what Contracting has not read, so nothing else may give that person work beside it. */
 const UNREAD_COUNT_SPEC = "**/notification-inbox.spec.ts";
 /** Measures bytes and times, so nothing else may run beside it. */
 const BUDGET_SPEC = "**/staff-workspace-performance.spec.ts";
@@ -63,12 +64,12 @@ function createSignedInConfig(environment: NodeJS.ProcessEnv): PlaywrightTestCon
     ...shared,
     fullyParallel: true,
     projects: [
-      { ...chromium, name: "journeys", testMatch: ["**/journeys/*.spec.ts", UNREAD_COUNT_SPEC] },
+      { ...chromium, name: "journeys", testMatch: JOURNEYS },
       {
         ...chromium,
         name: "workflows",
         testIgnore: [
-          "**/journeys/**",
+          JOURNEYS,
           UNREAD_COUNT_SPEC,
           BUDGET_SPEC,
           // Needs no sign-in, and its pilgrimage page reads the live blog.
@@ -77,7 +78,19 @@ function createSignedInConfig(environment: NodeJS.ProcessEnv): PlaywrightTestCon
           "**/sacred-bharat-guest-merge.spec.ts",
         ],
       },
-      { ...chromium, dependencies: ["workflows"], name: "budgets", testMatch: BUDGET_SPEC },
+      {
+        ...chromium,
+        dependencies: ["workflows"],
+        name: "unread counts",
+        testMatch: UNREAD_COUNT_SPEC,
+      },
+      {
+        ...chromium,
+        dependencies: ["unread counts"],
+        name: "budgets",
+        testMatch: BUDGET_SPEC,
+        workers: 1,
+      },
     ],
     retries: 0,
     testDir: "./e2e/specs",

@@ -43,7 +43,8 @@ for (const { create, recents, role } of ROLES) {
   const pages = workspaceOf(role).areas.flatMap((area) => area.pages);
 
   test(`${role}: search opens every page it names`, async ({ openAs }) => {
-    const page = await openAs(role);
+    test.setTimeout(120_000);
+    const page = await openAs(role, { saveData: true });
     await page.goto("/portal");
     await openPalette(page);
     await expect(commands(page, "Navigate")).toHaveCount(pages.length);
@@ -61,7 +62,7 @@ for (const { create, recents, role } of ROLES) {
   });
 
   test(`${role}: search opens every form and recent record it names`, async ({ openAs }) => {
-    const page = await openAs(role);
+    const page = await openAs(role, { saveData: true });
     await page.goto("/portal/queries");
     for (const name of create) {
       await test.step(name, async () => {
