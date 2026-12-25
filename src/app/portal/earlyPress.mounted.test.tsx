@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { act, type ReactNode, Suspense, use, useState } from "react";
 import { hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
+import { replayEarlyPresses } from "./earlyPress";
 import PortalEntry from "./PortalEntry";
 
 /** Longer than the time between two tries at a held press. */
@@ -212,6 +213,104 @@ test("A press is not given to a button that has become another or is switched of
   await start(<Page />);
   await aFewTries();
   expect(presses).toEqual([]);
+});
+
+describe("When the pressed button is gone", () => {
+  let stop: () => void;
+  /** Draws other buttons in the page's place. Each says its id when it is pressed. */
+  const drawAgain = (html: string) => {
+    const page = find("[data-portal-entry]");
+    page.innerHTML = html;
+    for (const button of page.querySelectorAll("button")) {
+      button.addEventListener("click", () => presses.push(button.id));
+    }
+  };
+  const tries = () => new Promise((resolve) => setTimeout(resolve, 180));
+  const inRow = (id: string, name: string) =>
+    `<ul><li>${name} <button type="button" id="${id}">Edit</button></li></ul>`;
+
+  beforeEach(() => {
+    stop = () => undefined;
+    openPage(<Page />);
+  });
+  afterEach(() => {
+    stop();
+    setSystemTime();
+  });
+
+  test("The same button drawn again gets the press", async () => {
+    press("#new");
+    drawAgain('<button type="button" id="again">New Query</button>');
+    stop = replayEarlyPresses();
+    await tries();
+    // Nothing here is React's, so the press is offered until something answers it.
+    expect(presses).toContain("again");
+  });
+
+  test("A button of the same name in another row does not", async () => {
+    drawAgain(inRow("a", "Asha"));
+    press("#a");
+    presses = [];
+    drawAgain(inRow("b", "Bela"));
+    stop = replayEarlyPresses();
+    await tries();
+    expect(presses).toEqual([]);
+  });
+
+  test("A button that stands outside the rows does not get a row's press", async () => {
+    drawAgain(inRow("a", "Asha"));
+    press("#a");
+    presses = [];
+    drawAgain('<button type="button" id="b">Edit</button>');
+    stop = replayEarlyPresses();
+    await tries();
+    expect(presses).toEqual([]);
+  });
+
+  test("A row's button that now stands for another record does not", async () => {
+    drawAgain(inRow("a", "Asha"));
+    press("#a");
+    presses = [];
+    const [name] = find("li").childNodes;
+    Object.assign(name ?? {}, { data: "Bela " });
+    stop = replayEarlyPresses();
+    await tries();
+    expect(presses).toEqual([]);
+  });
+
+  test("Typing forgets the press", async () => {
+    press("#new");
+    find("input").dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    drawAgain('<button type="button" id="again">New Query</button>');
+    stop = replayEarlyPresses();
+    await tries();
+    expect(presses).toEqual([]);
+  });
+
+  test("The press is dropped after the button was gone for five seconds", async () => {
+    press("#new");
+    drawAgain("");
+    stop = replayEarlyPresses();
+    await tries();
+    setSystemTime(new Date(Date.now() + 5500));
+    await tries();
+    drawAgain('<button type="button" id="again">New Query</button>');
+    await tries();
+    expect(presses).toEqual([]);
+  });
+
+  test("Another button under the finger when it lifts gets nothing", async () => {
+    const pointer = (type: string, selector: string) =>
+      find(selector).dispatchEvent(new dom.window.PointerEvent(type, { bubbles: true }));
+    drawAgain('<button type="button" id="edit">Edit</button>');
+    pointer("pointerdown", "#edit");
+    drawAgain('<button type="button" id="delete">Delete</button>');
+    pointer("pointerup", "#delete");
+    mouse("click", "#delete");
+    stop = replayEarlyPresses();
+    await tries();
+    expect(presses).toEqual([]);
+  });
 });
 
 test("Links and fields are left to the browser", () => {

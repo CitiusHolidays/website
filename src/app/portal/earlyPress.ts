@@ -2,8 +2,12 @@
 export interface HeldPress {
   at: number;
   button: HTMLElement;
+  /** When the button was first found gone. */
+  goneAt?: number;
   href: string;
   label: string;
+  /** The text of the table row or list item it stands in: the record it acts on. */
+  row: string | null;
 }
 
 interface EarlyPress {
@@ -27,20 +31,23 @@ declare global {
 /** Kept in step with the wrapper in `PortalEntry`: what opens outside it was never sent by the server. */
 const BUTTONS = '[data-portal-entry] button[type="button"]';
 
+const ROWS = "tr,li,[role=row],[role=listitem]";
+
 /** A finger that moved further than this did not press. */
 const SAME_PLACE_PX = 10;
 
 /**
  * Runs in the page before anything can be pressed. It holds the last press on a button until React
  * answers it. Links and form fields work without React and are left to the browser, and pressing
- * anything else, or Escape, forgets the held press. The first touch can make React draw the page again
+ * anything else, typing, or Escape, forgets the held press. The first touch can make React draw the page again
  * while its code is on the way: the button is gone when the finger lifts, and no click reaches it.
+ * Another button that took its place by then gets nothing.
  */
 export const HOLD_EARLY_PRESSES = `(()=>{
 const p=window.citiusEarlyPress={down:false,held:null,kept:false,replaying:false,start:null};
 const on=(type,run)=>addEventListener(type,run,true);
 const buttonAt=(e)=>e.target.closest?.('${BUTTONS}');
-const hold=(button)=>({at:performance.now(),button,href:location.href,label:button.textContent+"|"+button.getAttribute("aria-label")});
+const hold=(button)=>({at:Date.now(),button,href:location.href,label:button.textContent+"|"+button.getAttribute("aria-label"),row:button.closest("${ROWS}")?.textContent??null});
 on("pointerdown",(e)=>{const button=e.button?null:buttonAt(e);p.kept=false;p.start=button?{held:hold(button),x:e.clientX,y:e.clientY}:null});
 on("pointercancel",()=>{p.start=null});
 on("pointerup",(e)=>{
@@ -49,12 +56,15 @@ if(s&&!s.held.button.getClientRects().length&&Math.hypot(e.clientX-s.x,e.clientY
 });
 on("mousedown",()=>{p.down=true});
 on("keydown",(e)=>{p.down=false;if(e.key==="Escape")p.held=null});
+on("input",()=>{p.held=null});
 on("click",(e)=>{
 if(p.replaying)return;
 const button=buttonAt(e);
 const kept=p.kept;p.kept=false;
 if(kept&&!e.target.closest?.("button,a,input,select,textarea,label")){e.stopImmediatePropagation();return}
-p.held=button?hold(button):null;
+const next=button?hold(button):null;
+if(kept&&next&&(next.label!==p.held?.label||next.row!==p.held.row)){p.held=null;e.stopImmediatePropagation();return}
+p.held=next;
 if(button&&p.down&&e.detail)e.stopImmediatePropagation();
 p.down=false;
 })})()`;
@@ -62,16 +72,26 @@ p.down=false;
 const REPLAY_EVERY_MS = 50;
 /** After this long the person has moved on. */
 const HOLD_MS = 30_000;
+/** A page that is drawn again has its buttons back well before this. */
+const GONE_MS = 5000;
 
 const labelOf = (button: Element) => `${button.textContent}|${button.getAttribute("aria-label")}`;
 
-/** The pressed button, or the one that took its place when React drew the page again. */
-function currentButton({ button, label }: HeldPress) {
+const rowOf = (button: Element) => button.closest(ROWS)?.textContent ?? null;
+
+/**
+ * The pressed button, or the one that took its place when React drew the page again. Buttons of one
+ * name in different rows act on different records, so a row's button is never looked for by name.
+ */
+function currentButton({ button, label, row }: HeldPress) {
   if (button.isConnected) {
-    return labelOf(button) === label ? button : null;
+    return labelOf(button) === label && rowOf(button) === row ? button : null;
+  }
+  if (row !== null) {
+    return null;
   }
   const same = [...document.querySelectorAll<HTMLElement>(BUTTONS)].filter(
-    (candidate) => labelOf(candidate) === label
+    (candidate) => labelOf(candidate) === label && rowOf(candidate) === null
   );
   return same.length === 1 ? (same[0] ?? null) : null;
 }
@@ -106,7 +126,14 @@ export function replayEarlyPresses() {
     if (!(early && held)) {
       return;
     }
-    const expired = performance.now() - held.at > HOLD_MS || held.href !== window.location.href;
+    const now = Date.now();
+    if (!held.button.isConnected) {
+      held.goneAt ??= now;
+    }
+    const expired =
+      now - held.at > HOLD_MS ||
+      now - (held.goneAt ?? now) > GONE_MS ||
+      held.href !== window.location.href;
     const button = expired ? null : currentButton(held);
     if (!button) {
       // A page that is being drawn again has no such button for a moment.
