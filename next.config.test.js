@@ -83,9 +83,12 @@ describe("Next config cache headers", () => {
   });
 
   test("Refuses the test build on Vercel", () => {
-    for (const vercel of [{ VERCEL: "1" }, { VERCEL_ENV: "production" }]) {
+    for (const vercelEnv of ["production", "preview", "development"]) {
       expect(() =>
-        resolveTestBuildConfig({ CITIUS_TEST_BUILD_DIR: ".scratch/run/next", ...vercel })
+        resolveTestBuildConfig({
+          CITIUS_TEST_BUILD_DIR: ".scratch/run/next",
+          VERCEL_ENV: vercelEnv,
+        })
       ).toThrow("never for a Vercel build");
     }
   });

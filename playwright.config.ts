@@ -48,6 +48,17 @@ function createDefaultConfig(environment: NodeJS.ProcessEnv): PlaywrightTestConf
 }
 
 const JOURNEYS = "**/journeys/*.spec.ts";
+/** Needs no made-up company, so it fills the time the workflows' longest chain leaves free. */
+const PHONE_MENU_JOURNEY = "**/journeys/phoneMenu.spec.ts";
+/**
+ * These add and remove travellers of one seeded Job Card, and the first exports exactly the ones it
+ * imported, so they take turns.
+ */
+const ONE_JOB_CARD_SPECS = [
+  "**/passenger-import-export-resume.spec.ts",
+  "**/passport-modal.spec.ts",
+  "**/workflow-convex-delete.spec.ts",
+];
 /** Counts what Contracting has not read, so nothing else may give that person work beside it. */
 const UNREAD_COUNT_SPEC = "**/notification-inbox.spec.ts";
 /** Measures bytes and times, so nothing else may run beside it. */
@@ -64,12 +75,18 @@ function createSignedInConfig(environment: NodeJS.ProcessEnv): PlaywrightTestCon
     ...shared,
     fullyParallel: true,
     projects: [
-      { ...chromium, name: "journeys", testMatch: JOURNEYS },
+      {
+        ...chromium,
+        name: "journeys",
+        testIgnore: PHONE_MENU_JOURNEY,
+        testMatch: JOURNEYS,
+      },
       {
         ...chromium,
         name: "workflows",
         testIgnore: [
-          JOURNEYS,
+          "**/journeys/!(phoneMenu).spec.ts",
+          ...ONE_JOB_CARD_SPECS,
           UNREAD_COUNT_SPEC,
           BUDGET_SPEC,
           // Needs no sign-in, and its pilgrimage page reads the live blog.
@@ -80,7 +97,14 @@ function createSignedInConfig(environment: NodeJS.ProcessEnv): PlaywrightTestCon
       },
       {
         ...chromium,
-        dependencies: ["workflows"],
+        fullyParallel: false,
+        name: "one job card",
+        testMatch: ONE_JOB_CARD_SPECS,
+        workers: 1,
+      },
+      {
+        ...chromium,
+        dependencies: ["workflows", "one job card"],
         name: "unread counts",
         testMatch: UNREAD_COUNT_SPEC,
       },

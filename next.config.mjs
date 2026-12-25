@@ -35,7 +35,7 @@ export function resolveTestBuildConfig(env = process.env) {
   if (!distDir) {
     return {};
   }
-  if (env.VERCEL || env.VERCEL_ENV) {
+  if (env.VERCEL_ENV) {
     throw new Error("CITIUS_TEST_BUILD_DIR is for local and CI tests, never for a Vercel build");
   }
   // Next writes its output folder into the tsconfig it reads, so the test build reads its own.

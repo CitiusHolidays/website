@@ -25,7 +25,8 @@ const SIGN_IN_LANES = 4;
 interface SignIn {
   email: string;
   path: string;
-  profile: string;
+  /** Where the signed-in session is kept for the specs. */
+  storagePath: string;
   submit: RegExp;
   /** Where a good sign-in lands. */
   url: RegExp;
@@ -42,7 +43,7 @@ async function signIn(browser: Browser, baseURL: string, account: SignIn) {
   await page.getByLabel(/^password$/i).fill(process.env.E2E_STAFF_PASSWORD ?? "");
   await page.getByRole("button", { name: account.submit }).click();
   await page.waitForURL(account.url, { timeout: 30_000 });
-  await context.storageState({ path: join(AUTH_DIR, `${account.profile}.json`) });
+  await context.storageState({ path: account.storagePath });
   await context.close();
 }
 
@@ -113,14 +114,14 @@ async function globalSetup(config: FullConfig) {
       ...E2E_ROLE_PROFILE_KEYS.map((role) => ({
         email: e2eStaffEmail(role),
         path: "/auth/connect",
-        profile: role,
+        storagePath: join(AUTH_DIR, `${role}.json`),
         submit: /sign in/i,
         url: /\/portal/,
       })),
       {
         email: seed.customerFixture.email,
         path: "/auth/guest",
-        profile: "customer",
+        storagePath: join(AUTH_DIR, "customer.json"),
         submit: /^sign in$/i,
         url: /\/account/,
       },
