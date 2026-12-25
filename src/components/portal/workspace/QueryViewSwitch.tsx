@@ -23,17 +23,21 @@ interface QueryViewSwitchProps {
   showBoard: boolean;
 }
 
-/** List and calendar are one page: only the address changes, without asking the server. */
-function viewLinkProps(view: View, href: string, current: boolean) {
+/**
+ * List and calendar are one page: between them only the address changes, without asking the server.
+ * The board is a page of its own, so the way to it and from it is an ordinary link.
+ */
+function viewLinkProps(view: View, href: string, current: QueryView) {
+  const isCurrent = view.id === current;
   return {
-    "aria-current": current ? ("page" as const) : undefined,
+    "aria-current": isCurrent ? ("page" as const) : undefined,
     href,
     onNavigate: (event: { preventDefault: () => void }) => {
-      if (view.id === "board") {
+      if (current === "board" || view.id === "board") {
         return;
       }
       event.preventDefault();
-      if (!current) {
+      if (!isCurrent) {
         window.history.pushState(null, "", href);
       }
     },
@@ -41,14 +45,14 @@ function viewLinkProps(view: View, href: string, current: boolean) {
   };
 }
 
-function ViewLink({ current, href, view }: { current: boolean; href: string; view: View }) {
+function ViewLink({ current, href, view }: { current: QueryView; href: string; view: View }) {
   const { icon: Icon, label } = view;
   return (
     <PortalTooltip content={label}>
       <Link
         {...viewLinkProps(view, href, current)}
         aria-label={label}
-        className={`${segmentStyle(current)} pointer-coarse:w-11 w-9`}
+        className={`${segmentStyle(view.id === current)} pointer-coarse:w-11 w-9`}
         prefetch={false}
       >
         <Icon aria-hidden size={16} />
@@ -87,7 +91,7 @@ function ViewMenu({
         const { icon: Icon } = view;
         return (
           <Link
-            {...viewLinkProps(view, hrefs[view.id], view.id === current)}
+            {...viewLinkProps(view, hrefs[view.id], current)}
             className="rounded-lg px-3 text-brand-dark text-sm hover:bg-brand-light"
             key={view.id}
             prefetch={false}
@@ -116,7 +120,7 @@ export function QueryViewSwitch({ current, hrefs, showBoard }: QueryViewSwitchPr
         className="hidden w-fit items-center rounded-lg bg-portal-canvas md:inline-flex"
       >
         {views.map((view) => (
-          <ViewLink current={view.id === current} href={hrefs[view.id]} key={view.id} view={view} />
+          <ViewLink current={current} href={hrefs[view.id]} key={view.id} view={view} />
         ))}
       </nav>
       <div className="md:hidden">
