@@ -17,6 +17,9 @@ const LANGUAGE_OPTIONS = [
 ];
 /** Typing redraws both pictures once it pauses, not on every key. */
 const REDRAW_DELAY_MS = 200;
+/** The same pictures come back within one frame, so a reload stays on screen long enough to be seen. */
+const RELOAD_SHOWN_MS = 400;
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 type PreviewImages = [artwork: HTMLImageElement, logo: HTMLImageElement];
 
@@ -44,6 +47,7 @@ function useBoothPreview(scene: BoothScene, language: BoothLanguage, onScreen: b
   const story = useRef<HTMLCanvasElement>(null);
   const loaded = useRef<{ images: Promise<PreviewImages>; key: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [reloadKey, setReloadKey] = useState("");
   const [drawn, setDrawn] = useState({ imagesKey: "", key: "" });
   const [failure, setFailure] = useState({ imagesKey: "", text: "" });
   const { artworkUrl } = scene;
@@ -53,12 +57,14 @@ function useBoothPreview(scene: BoothScene, language: BoothLanguage, onScreen: b
   const key = JSON.stringify([imagesKey, language, title, caption]);
   const current = drawn.key === key;
   const isRedraw = drawn.imagesKey === imagesKey;
+  const isReload = reloadKey === imagesKey;
 
   useEffect(() => {
     if (!onScreen || current) {
       return;
     }
     let active = true;
+    const shown = isReload && !isRedraw ? wait(RELOAD_SHOWN_MS) : undefined;
     const draw = async () => {
       try {
         if (loaded.current?.key !== imagesKey) {
@@ -67,7 +73,11 @@ function useBoothPreview(scene: BoothScene, language: BoothLanguage, onScreen: b
             key: imagesKey,
           };
         }
-        const [[artwork, logo]] = await Promise.all([loaded.current.images, document.fonts.ready]);
+        const [[artwork, logo]] = await Promise.all([
+          loaded.current.images,
+          document.fonts.ready,
+          shown,
+        ]);
         if (!(active && portrait.current && story.current)) {
           return;
         }
@@ -75,11 +85,12 @@ function useBoothPreview(scene: BoothScene, language: BoothLanguage, onScreen: b
         renderBoothPhoto({ ...options, canvas: portrait.current, format: "portrait" });
         renderBoothPhoto({ ...options, canvas: story.current, format: "story" });
         setDrawn({ imagesKey, key });
-      } catch (error) {
+      } catch (cause) {
+        await shown;
         if (active) {
           setFailure({
             imagesKey,
-            text: mapMutationError(error, "Unable to load scene previews. Try again."),
+            text: mapMutationError(cause, "Unable to load scene previews. Try again."),
           });
         }
       }
@@ -89,13 +100,20 @@ function useBoothPreview(scene: BoothScene, language: BoothLanguage, onScreen: b
       active = false;
       clearTimeout(timer);
     };
-  }, [artworkUrl, caption, current, imagesKey, isRedraw, key, language, onScreen, title]);
+  }, [artworkUrl, caption, current, imagesKey, isRedraw, isReload, key, language, onScreen, title]);
 
+  const error = failure.imagesKey === imagesKey ? failure.text : "";
+  const reload = () => {
+    setAttempt(attempt + 1);
+    setReloadKey(`${attempt + 1}:${artworkUrl}`);
+  };
   return {
-    error: failure.imagesKey === imagesKey ? failure.text : "",
+    error,
     isLoading: !isRedraw,
+    isReloading: isReload && !isRedraw && !error,
     portrait,
-    reload: () => setAttempt((value) => value + 1),
+    reload,
+    reloaded: isReload && isRedraw,
     story,
     title,
   };
@@ -104,11 +122,8 @@ function useBoothPreview(scene: BoothScene, language: BoothLanguage, onScreen: b
 export function EventPhotoBoothPreview({ scene }: { scene: BoothScene }) {
   const [language, setLanguage] = useState<BoothLanguage>("en");
   const { onScreen, ref } = useOnScreen();
-  const { error, isLoading, portrait, reload, story, title } = useBoothPreview(
-    scene,
-    language,
-    onScreen
-  );
+  const { error, isLoading, isReloading, portrait, reload, reloaded, story, title } =
+    useBoothPreview(scene, language, onScreen);
   const changeLanguage = (value: string) => setLanguage(value === "hi" ? "hi" : "en");
   const pictureClass = `h-auto w-full rounded-lg border border-brand-border bg-brand-light transition-opacity ${isLoading ? "opacity-40" : ""}`;
   return (
@@ -127,9 +142,16 @@ export function EventPhotoBoothPreview({ scene }: { scene: BoothScene }) {
           />
         </div>
         <Button onClick={reload} type="button" variant="outline">
-          Reload previews
+          {isReloading ? "Reloading…" : "Reload previews"}
         </Button>
       </div>
+      <p
+        aria-live="polite"
+        className="mt-2 text-right text-[length:var(--portal-meta-size)] text-brand-muted empty:hidden"
+        role="status"
+      >
+        {reloaded ? "Previews reloaded." : ""}
+      </p>
       {error ? (
         <p className="portal-form-alert mt-4" role="alert">
           {error}
