@@ -46,9 +46,11 @@ function openPage(page: ReactNode) {
     url: "https://citiusholidays.com/portal/queries",
   });
   // jsdom has no layout.
-  dom.window.HTMLElement.prototype.getClientRects = function rects() {
-    return (this.isConnected ? [{}] : []) as unknown as DOMRectList;
-  };
+  Object.assign(dom.window.HTMLElement.prototype, {
+    getClientRects(this: HTMLElement) {
+      return this.isConnected ? [{}] : [];
+    },
+  });
   Object.assign(globalThis, {
     document: dom.window.document,
     HTMLElement: dom.window.HTMLElement,
@@ -57,8 +59,15 @@ function openPage(page: ReactNode) {
     window: dom.window,
   });
 }
-const container = () => dom.window.document.querySelector("#root") as HTMLElement;
-const find = (selector: string) => container().querySelector(selector) as HTMLElement;
+const elementAt = (selector: string) => {
+  const element = dom.window.document.querySelector<HTMLElement>(selector);
+  if (!element) {
+    throw new Error(`Missing: ${selector}`);
+  }
+  return element;
+};
+const container = () => elementAt("#root");
+const find = (selector: string) => elementAt(`#root ${selector}`);
 const start = (page: ReactNode) =>
   act(async () => {
     root = await hydrateRoot(container(), entry(page));
@@ -207,12 +216,12 @@ test("A press is not given to a button that has become another or is switched of
 
 test("Links and fields are left to the browser", () => {
   openPage(<Page />);
-  const field = find("input") as HTMLInputElement;
-  field.value = "Goa";
+  const field = find("input");
+  Object.assign(field, { value: "Goa" });
   const heard: boolean[] = [];
   dom.window.addEventListener("click", (event) => heard.push(event.defaultPrevented));
   press("a");
   press("input");
   expect(heard).toEqual([false, false]);
-  expect(field.value).toBe("Goa");
+  expect(field).toHaveProperty("value", "Goa");
 });

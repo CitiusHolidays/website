@@ -5,26 +5,20 @@ import { Button } from "@/components/ui/application-button";
 
 const ROWS_PER_LOAD = 30;
 
+interface LoadedPage {
+  loadMore: (count: number) => void;
+  results: readonly unknown[];
+  status: string;
+}
+
 /**
  * Loads the next records of a list and says how many there are, since they may stand in a closed
  * list or below the screen. Some loads bring nothing this person can see; those carry on by
  * themselves, so every press ends in more records or in the end of the list.
  */
-export function MoreRows({
-  status,
-  loadMore,
-  loaded,
-  noun: [one, many],
-  label = "Load more",
-}: {
-  status: string;
-  loadMore: (count: number) => void;
-  /** How many records are loaded. */
-  loaded: number;
-  /** What one record and several are called. */
-  noun: readonly [one: string, many: string];
-  label?: string;
-}) {
+function useMoreRows(page: LoadedPage) {
+  const { loadMore, status } = page;
+  const loaded = page.results.length;
   const [pressedAt, setPressedAt] = useState<number | null>(null);
   const isLoading = status === "LoadingMore";
   const hasMore = status === "CanLoadMore" || isLoading;
@@ -38,6 +32,22 @@ export function MoreRows({
     setPressedAt(loaded);
     loadMore(ROWS_PER_LOAD);
   };
+  return { hasMore, isLoading, loaded, more, pressedAt };
+}
+
+/** The button that loads the next records of a list, with how many there are. */
+export function MoreRows({
+  page,
+  noun: [one, many],
+  label = "Load more",
+}: {
+  /** The answer of `usePaginatedQuery`. */
+  page: LoadedPage;
+  /** What one record and several are called. */
+  noun: readonly [one: string, many: string];
+  label?: string;
+}) {
+  const { hasMore, isLoading, loaded, more, pressedAt } = useMoreRows(page);
   // A list that never had more needs no count.
   if (!hasMore && pressedAt === null) {
     return null;

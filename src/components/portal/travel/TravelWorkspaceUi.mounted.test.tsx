@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
-import { act, useState } from "react";
+import { act, useEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { MoreRows } from "./TravelWorkspaceUi";
 
@@ -28,19 +28,23 @@ afterAll(() => dom.window.close());
 function List({ totals }: { totals: number[] }) {
   const [step, setStep] = useState(0);
   const [loading, setLoading] = useState(false);
-  finishLoad = () => {
-    setStep(step + 1);
-    setLoading(false);
-  };
+  useEffect(() => {
+    finishLoad = () => {
+      setStep(step + 1);
+      setLoading(false);
+    };
+  }, [step]);
   const isLast = step === totals.length - 1;
   const settled = isLast ? "Exhausted" : "CanLoadMore";
   return (
     <MoreRows
       label="Load more Job Cards"
-      loaded={totals[step] ?? 0}
-      loadMore={() => setLoading(true)}
       noun={["Job Card", "Job Cards"]}
-      status={loading ? "LoadingMore" : settled}
+      page={{
+        loadMore: () => setLoading(true),
+        results: Array.from({ length: totals[step] ?? 0 }),
+        status: loading ? "LoadingMore" : settled,
+      }}
     />
   );
 }

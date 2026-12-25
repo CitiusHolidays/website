@@ -40,6 +40,7 @@ limitations. Every override names the exact file and rule whose behavior was ins
 
 | Scope | Rule | Evidence |
 |---|---|---|
+| `PortalEntry.tsx` | `click-events-have-key-events` | The wrapper is not a control. It hears that React answered a click inside it, and Enter or Space on a button arrives as that same click. `earlyPress.mounted.test.tsx` covers the keyboard. |
 | Listed Convex migrations, projections, paginated transactions, and integration tests | `async-await-in-loop`, `server-sequential-independent-await` | Iterations carry cursors, revisions, transaction ordering, deterministic test state, or bounded external pacing. Reordering changes behavior. |
 | `config/release/migration-rehearsal.ts` | `path-traversal-risk` | The CLI validates the requested migration against its checked-in registry before constructing the local path. |
 | `convex/crm/e2eSeedActions.ts` | `async-parallel` | Seed registration is deliberately ordered so later fixtures can reference earlier durable IDs. |

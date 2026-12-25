@@ -48,9 +48,10 @@ test("Every press on Reload previews shows that it reloads, and then that it did
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
-  const scene = { ...first, artworkUrl: "/images/event-photo-booth/one.webp" } as Parameters<
-    typeof EventPhotoBoothPreview
-  >[0]["scene"];
+  if (!first) {
+    throw new Error("The booth has no scenes");
+  }
+  const scene = { ...first, artworkUrl: "/images/event-photo-booth/one.webp" };
   const reload = () =>
     [...container.querySelectorAll("button")].find((button) =>
       button.textContent?.startsWith("Reload")
