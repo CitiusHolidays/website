@@ -28,7 +28,7 @@ const DOM_GLOBALS = [
   "MutationObserver",
 ];
 
-/** `pages` answers paginated reads and `reads` single ones, by function name. "loading" is a first page on its way. */
+/** `pages` answers paginated reads and `reads` single ones, by function name. "loading" is a first page on its way, and a whole answer stands for a list with more to load. */
 export const server = { calls: [], onCall: noop, pages: {}, reads: {} };
 
 /** The addresses an action asked for: a stored file to show, or a link such as a drafted email. */
@@ -99,6 +99,9 @@ export function openTestBrowser() {
       const results = args === "skip" ? undefined : server.pages[getFunctionName(reference)];
       if (results === "loading") {
         return { ...EMPTY_PAGE, status: "LoadingFirstPage" };
+      }
+      if (results?.status) {
+        return results;
       }
       return results ? { ...EMPTY_PAGE, results } : EMPTY_PAGE;
     },

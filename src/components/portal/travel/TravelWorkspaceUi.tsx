@@ -19,10 +19,15 @@ interface LoadedPage {
 function useMoreRows(page: LoadedPage) {
   const { loadMore, status } = page;
   const loaded = page.results.length;
+  /** How many there were at a press that has not found any yet. */
   const [pressedAt, setPressedAt] = useState<number | null>(null);
+  const [wasPressed, setWasPressed] = useState(false);
   const isLoading = status === "LoadingMore";
   const hasMore = status === "CanLoadMore" || isLoading;
-  const foundNothing = status === "CanLoadMore" && pressedAt === loaded;
+  if (pressedAt !== null && (!hasMore || loaded > pressedAt)) {
+    setPressedAt(null);
+  }
+  const foundNothing = status === "CanLoadMore" && pressedAt !== null && loaded <= pressedAt;
   useEffect(() => {
     if (foundNothing) {
       loadMore(ROWS_PER_LOAD);
@@ -30,9 +35,10 @@ function useMoreRows(page: LoadedPage) {
   }, [foundNothing, loadMore]);
   const more = () => {
     setPressedAt(loaded);
+    setWasPressed(true);
     loadMore(ROWS_PER_LOAD);
   };
-  return { hasMore, isLoading, loaded, more, pressedAt };
+  return { hasMore, isLoading, loaded, more, wasPressed };
 }
 
 /** The button that loads the next records of a list, with how many there are. */
@@ -47,9 +53,9 @@ export function MoreRows({
   noun: readonly [one: string, many: string];
   label?: string;
 }) {
-  const { hasMore, isLoading, loaded, more, pressedAt } = useMoreRows(page);
+  const { hasMore, isLoading, loaded, more, wasPressed } = useMoreRows(page);
   // A list that never had more needs no count.
-  if (!hasMore && pressedAt === null) {
+  if (!(hasMore || wasPressed)) {
     return null;
   }
   const action = isLoading ? "Loading more…" : label;

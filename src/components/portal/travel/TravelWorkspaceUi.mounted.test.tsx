@@ -90,6 +90,17 @@ test("A load that brings nothing to see goes on to the next by itself", async ()
   expect(button()?.textContent).toBe("Load more Job Cards");
 });
 
+test("A list that gets shorter later loads nothing by itself", async () => {
+  await draw([6, 13, 6, 6]);
+  await press();
+  await arrive();
+  expect(status()).toBe("13 Job Cards loaded so far");
+  // Records were taken away, back to the number at the press.
+  await arrive();
+  expect(status()).toBe("6 Job Cards loaded so far");
+  expect(button()?.textContent).toBe("Load more Job Cards");
+});
+
 test("A list that came whole shows no button and no count", async () => {
   await draw([3]);
   expect(container.textContent).toBe("");
