@@ -154,7 +154,12 @@ function AssignmentForm({ profile }: { profile: Profile }) {
         ))}
       </RequiredSelect>
       <div className="-mt-1 empty:hidden">
-        <MoreRows loadMore={jobs.loadMore} status={jobs.status} />
+        <MoreRows
+          loaded={jobs.results.length}
+          loadMore={jobs.loadMore}
+          noun={["Job Card", "Job Cards"]}
+          status={jobs.status}
+        />
       </div>
       <SeriesPicker
         busy={busy}
@@ -222,7 +227,12 @@ function ExistingAssignmentLink({ profile }: { profile: Profile }) {
           )}
         </RequiredSelect>
         <div className="-mt-1 empty:hidden">
-          <MoreRows loadMore={rows.loadMore} status={rows.status} />
+          <MoreRows
+            loaded={rows.results.length}
+            loadMore={rows.loadMore}
+            noun={["assignment", "assignments"]}
+            status={rows.status}
+          />
         </div>
         <div className="pt-1">
           <Button disabled={busy} loading={busy} type="submit" variant="small">
@@ -284,7 +294,12 @@ export function AssignmentHistory({ profile }: { profile: Profile }) {
           </li>
         ))}
       </ul>
-      <MoreRows loadMore={rows.loadMore} status={rows.status} />
+      <MoreRows
+        loaded={rows.results.length}
+        loadMore={rows.loadMore}
+        noun={["assignment", "assignments"]}
+        status={rows.status}
+      />
       {profile.canManage && profile.active ? <AssignmentForm profile={profile} /> : null}
       {profile.canManage ? <ExistingAssignmentLink profile={profile} /> : null}
     </RecordSection>

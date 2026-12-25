@@ -210,7 +210,12 @@ function RequestComposer({ job }: { job: FeedbackJob }) {
         {requests.status !== "LoadingFirstPage" && !requests.results.length ? (
           <p className="pb-3 text-brand-muted text-sm">No feedback links created yet.</p>
         ) : null}
-        <MoreRows loadMore={requests.loadMore} status={requests.status} />
+        <MoreRows
+          loaded={requests.results.length}
+          loadMore={requests.loadMore}
+          noun={["feedback link", "feedback links"]}
+          status={requests.status}
+        />
       </details>
     </section>
   );
@@ -321,7 +326,12 @@ export function TravelerFeedbackPanel({
         {responses.results.map((entry) => (
           <TravelerResponseCard entry={entry} key={entry.id} withTour={!job} />
         ))}
-        <MoreRows loadMore={responses.loadMore} status={responses.status} />
+        <MoreRows
+          loaded={responses.results.length}
+          loadMore={responses.loadMore}
+          noun={["response", "responses"]}
+          status={responses.status}
+        />
       </section>
     </div>
   );
