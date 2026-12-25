@@ -1,6 +1,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import {
+  CEMENT_QUERY_TYPES,
   canSeeProposalRecord,
   canSeeQueryRecord,
   hasRole,
@@ -38,213 +39,226 @@ async function firstVisibleLink(
   );
 }
 
+type ProposalId = Id<"proposals">;
+type CementQueryType = (typeof CEMENT_QUERY_TYPES)[number];
+
+/**
+ * Whether a proposal has a linked query of this person, one index each. Callers name a lookup as a
+ * property, so one that does not exist cannot compile.
+ */
+const linkedQuery = {
+  contractingOwnerId: (ctx: QueryCtx, proposalId: ProposalId, value: string) =>
+    ctx.db
+      .query("proposalQueryLinks")
+      .withIndex("by_proposalId_and_contractingOwnerId", (range) =>
+        range.eq("proposalId", proposalId).eq("contractingOwnerId", value)
+      )
+      .first(),
+  contractingOwnerName: (ctx: QueryCtx, proposalId: ProposalId, value: string) =>
+    ctx.db
+      .query("proposalQueryLinks")
+      .withIndex("by_proposalId_and_contractingOwnerName", (range) =>
+        range.eq("proposalId", proposalId).eq("contractingOwnerNameNormalized", value)
+      )
+      .first(),
+  contractingStatus: (ctx: QueryCtx, proposalId: ProposalId, value: string) =>
+    ctx.db
+      .query("proposalQueryLinks")
+      .withIndex("by_proposalId_and_contractingStatus", (range) =>
+        range.eq("proposalId", proposalId).eq("contractingStatus", value)
+      )
+      .first(),
+  createdBy: (ctx: QueryCtx, proposalId: ProposalId, value: string) =>
+    ctx.db
+      .query("proposalQueryLinks")
+      .withIndex("by_proposalId_and_queryCreatedBy", (range) =>
+        range.eq("proposalId", proposalId).eq("queryCreatedBy", value)
+      )
+      .first(),
+  salesOwnerId: (ctx: QueryCtx, proposalId: ProposalId, value: string) =>
+    ctx.db
+      .query("proposalQueryLinks")
+      .withIndex("by_proposalId_and_salesOwnerId", (range) =>
+        range.eq("proposalId", proposalId).eq("salesOwnerId", value)
+      )
+      .first(),
+  salesOwnerName: (ctx: QueryCtx, proposalId: ProposalId, value: string) =>
+    ctx.db
+      .query("proposalQueryLinks")
+      .withIndex("by_proposalId_and_salesOwnerName", (range) =>
+        range.eq("proposalId", proposalId).eq("salesOwnerNameNormalized", value)
+      )
+      .first(),
+  salesStatus: (ctx: QueryCtx, proposalId: ProposalId, value: string) =>
+    ctx.db
+      .query("proposalQueryLinks")
+      .withIndex("by_proposalId_and_salesStatus", (range) =>
+        range.eq("proposalId", proposalId).eq("salesStatus", value)
+      )
+      .first(),
+  ticketingOwnerId: (ctx: QueryCtx, proposalId: ProposalId, value: string) =>
+    ctx.db
+      .query("proposalQueryLinks")
+      .withIndex("by_proposalId_and_ticketingOwnerId", (range) =>
+        range.eq("proposalId", proposalId).eq("ticketingOwnerId", value)
+      )
+      .first(),
+  ticketingOwnerName: (ctx: QueryCtx, proposalId: ProposalId, value: string) =>
+    ctx.db
+      .query("proposalQueryLinks")
+      .withIndex("by_proposalId_and_ticketingOwnerName", (range) =>
+        range.eq("proposalId", proposalId).eq("ticketingOwnerNameNormalized", value)
+      )
+      .first(),
+};
+
+/** The same for one Cement query type: a proposal can also be linked to queries of other types. */
+const linkedCementQuery = {
+  contractingOwnerId: (
+    ctx: QueryCtx,
+    proposalId: ProposalId,
+    queryType: CementQueryType,
+    value: string
+  ) =>
+    ctx.db
+      .query("proposalQueryLinks")
+      .withIndex("by_proposal_type_contractingOwnerId", (range) =>
+        range
+          .eq("proposalId", proposalId)
+          .eq("queryType", queryType)
+          .eq("contractingOwnerId", value)
+      )
+      .first(),
+  contractingOwnerName: (
+    ctx: QueryCtx,
+    proposalId: ProposalId,
+    queryType: CementQueryType,
+    value: string
+  ) =>
+    ctx.db
+      .query("proposalQueryLinks")
+      .withIndex("by_proposal_type_contractingOwnerName", (range) =>
+        range
+          .eq("proposalId", proposalId)
+          .eq("queryType", queryType)
+          .eq("contractingOwnerNameNormalized", value)
+      )
+      .first(),
+  createdBy: (ctx: QueryCtx, proposalId: ProposalId, queryType: CementQueryType, value: string) =>
+    ctx.db
+      .query("proposalQueryLinks")
+      .withIndex("by_proposal_type_createdBy", (range) =>
+        range.eq("proposalId", proposalId).eq("queryType", queryType).eq("queryCreatedBy", value)
+      )
+      .first(),
+  salesOwnerId: (
+    ctx: QueryCtx,
+    proposalId: ProposalId,
+    queryType: CementQueryType,
+    value: string
+  ) =>
+    ctx.db
+      .query("proposalQueryLinks")
+      .withIndex("by_proposal_type_salesOwnerId", (range) =>
+        range.eq("proposalId", proposalId).eq("queryType", queryType).eq("salesOwnerId", value)
+      )
+      .first(),
+  salesOwnerName: (
+    ctx: QueryCtx,
+    proposalId: ProposalId,
+    queryType: CementQueryType,
+    value: string
+  ) =>
+    ctx.db
+      .query("proposalQueryLinks")
+      .withIndex("by_proposal_type_salesOwnerName", (range) =>
+        range
+          .eq("proposalId", proposalId)
+          .eq("queryType", queryType)
+          .eq("salesOwnerNameNormalized", value)
+      )
+      .first(),
+  ticketingOwnerId: (
+    ctx: QueryCtx,
+    proposalId: ProposalId,
+    queryType: CementQueryType,
+    value: string
+  ) =>
+    ctx.db
+      .query("proposalQueryLinks")
+      .withIndex("by_proposal_type_ticketingOwnerId", (range) =>
+        range.eq("proposalId", proposalId).eq("queryType", queryType).eq("ticketingOwnerId", value)
+      )
+      .first(),
+  ticketingOwnerName: (
+    ctx: QueryCtx,
+    proposalId: ProposalId,
+    queryType: CementQueryType,
+    value: string
+  ) =>
+    ctx.db
+      .query("proposalQueryLinks")
+      .withIndex("by_proposal_type_ticketingOwnerName", (range) =>
+        range
+          .eq("proposalId", proposalId)
+          .eq("queryType", queryType)
+          .eq("ticketingOwnerNameNormalized", value)
+      )
+      .first(),
+};
+
+function isLink(candidate: ProposalLink | null): candidate is ProposalLink {
+  return candidate !== null;
+}
+
 async function regularVisibilityCandidates(
   ctx: QueryCtx,
   access: PortalAccess,
-  proposalId: Id<"proposals">
+  proposalId: ProposalId
 ) {
   const authUserId = access.authUserId ?? "";
   const staffId = access.staffId ? String(access.staffId) : "";
   const ownerName = normalizeOwnerName(access.name);
+  const seesConfirmed = hasRole(access, "Accounts") || hasRole(access, "Accounts Head");
   const candidates = await Promise.all([
-    authUserId
-      ? firstIndexedLink(ctx, "by_proposalId_and_queryCreatedBy", [
-          ["proposalId", proposalId],
-          ["queryCreatedBy", authUserId],
-        ])
-      : null,
-    authUserId
-      ? firstIndexedLink(ctx, "by_proposalId_and_salesOwnerId", [
-          ["proposalId", proposalId],
-          ["salesOwnerId", authUserId],
-        ])
-      : null,
-    staffId
-      ? firstIndexedLink(ctx, "by_proposalId_and_contractingOwnerId", [
-          ["proposalId", proposalId],
-          ["contractingOwnerId", staffId],
-        ])
-      : null,
-    staffId
-      ? firstIndexedLink(ctx, "by_proposalId_and_ticketingOwnerId", [
-          ["proposalId", proposalId],
-          ["ticketingOwnerId", staffId],
-        ])
-      : null,
-    ownerName
-      ? firstIndexedLink(ctx, "by_proposalId_and_salesOwnerName", [
-          ["proposalId", proposalId],
-          ["salesOwnerNameNormalized", ownerName],
-        ])
-      : null,
-    ownerName
-      ? firstIndexedLink(ctx, "by_proposalId_and_contractingOwnerName", [
-          ["proposalId", proposalId],
-          ["contractingOwnerNameNormalized", ownerName],
-        ])
-      : null,
-    ownerName
-      ? firstIndexedLink(ctx, "by_proposalId_and_ticketingOwnerName", [
-          ["proposalId", proposalId],
-          ["ticketingOwnerNameNormalized", ownerName],
-        ])
-      : null,
-    hasRole(access, "Accounts") || hasRole(access, "Accounts Head")
-      ? firstIndexedLink(ctx, "by_proposalId_and_salesStatus", [
-          ["proposalId", proposalId],
-          ["salesStatus", "Order Confirmed"],
-        ])
-      : null,
-    hasRole(access, "Accounts") || hasRole(access, "Accounts Head")
-      ? firstIndexedLink(ctx, "by_proposalId_and_contractingStatus", [
-          ["proposalId", proposalId],
-          ["contractingStatus", "Order Confirmed"],
-        ])
-      : null,
+    authUserId ? linkedQuery.createdBy(ctx, proposalId, authUserId) : null,
+    authUserId ? linkedQuery.salesOwnerId(ctx, proposalId, authUserId) : null,
+    staffId ? linkedQuery.contractingOwnerId(ctx, proposalId, staffId) : null,
+    staffId ? linkedQuery.ticketingOwnerId(ctx, proposalId, staffId) : null,
+    ownerName ? linkedQuery.salesOwnerName(ctx, proposalId, ownerName) : null,
+    ownerName ? linkedQuery.contractingOwnerName(ctx, proposalId, ownerName) : null,
+    ownerName ? linkedQuery.ticketingOwnerName(ctx, proposalId, ownerName) : null,
+    seesConfirmed ? linkedQuery.salesStatus(ctx, proposalId, "Order Confirmed") : null,
+    seesConfirmed ? linkedQuery.contractingStatus(ctx, proposalId, "Order Confirmed") : null,
   ]);
-  return candidates.filter((candidate): candidate is ProposalLink => candidate !== null);
+  return candidates.filter(isLink);
 }
 
-async function firstIndexedLink(
-  ctx: QueryCtx,
-  indexName: string,
-  fields: [string, unknown][]
-): Promise<ProposalLink | null> {
-  const proposalId = ctx.db.normalizeId("proposals", String(fields[0]?.[1] ?? ""));
-  const value = String(fields[1]?.[1] ?? "");
-  if (!(proposalId && value)) {
-    return null;
-  }
-  const source = ctx.db.query("proposalQueryLinks");
-  switch (indexName) {
-    case "by_proposalId_and_queryCreatedBy":
-      return await source
-        .withIndex("by_proposalId_and_queryCreatedBy", (range) =>
-          range.eq("proposalId", proposalId).eq("queryCreatedBy", value)
-        )
-        .first();
-    case "by_proposalId_and_salesOwnerId":
-      return await source
-        .withIndex("by_proposalId_and_salesOwnerId", (range) =>
-          range.eq("proposalId", proposalId).eq("salesOwnerId", value)
-        )
-        .first();
-    case "by_proposalId_and_contractingOwnerId":
-      return await source
-        .withIndex("by_proposalId_and_contractingOwnerId", (range) =>
-          range.eq("proposalId", proposalId).eq("contractingOwnerId", value)
-        )
-        .first();
-    case "by_proposalId_and_ticketingOwnerId":
-      return await source
-        .withIndex("by_proposalId_and_ticketingOwnerId", (range) =>
-          range.eq("proposalId", proposalId).eq("ticketingOwnerId", value)
-        )
-        .first();
-    case "by_proposalId_and_salesOwnerName":
-      return await source
-        .withIndex("by_proposalId_and_salesOwnerName", (range) =>
-          range.eq("proposalId", proposalId).eq("salesOwnerNameNormalized", value)
-        )
-        .first();
-    case "by_proposalId_and_contractingOwnerName":
-      return await source
-        .withIndex("by_proposalId_and_contractingOwnerName", (range) =>
-          range.eq("proposalId", proposalId).eq("contractingOwnerNameNormalized", value)
-        )
-        .first();
-    case "by_proposalId_and_ticketingOwnerName":
-      return await source
-        .withIndex("by_proposalId_and_ticketingOwnerName", (range) =>
-          range.eq("proposalId", proposalId).eq("ticketingOwnerNameNormalized", value)
-        )
-        .first();
-    case "by_proposalId_and_salesStatus":
-      return await source
-        .withIndex("by_proposalId_and_salesStatus", (range) =>
-          range.eq("proposalId", proposalId).eq("salesStatus", value)
-        )
-        .first();
-    case "by_proposalId_and_contractingStatus":
-      return await source
-        .withIndex("by_proposalId_and_contractingStatus", (range) =>
-          range.eq("proposalId", proposalId).eq("contractingStatus", value)
-        )
-        .first();
-    default:
-      throw new Error(`Unsupported proposal visibility index: ${indexName}`);
-  }
-}
-
+/** Director Cement is not here: a director sees every proposal without this scope. */
 async function cementVisibilityCandidates(
   ctx: QueryCtx,
   access: PortalAccess,
-  proposalId: Id<"proposals">
+  proposalId: ProposalId
 ) {
   const authUserId = access.authUserId ?? "";
   const staffId = access.staffId ? String(access.staffId) : "";
   const ownerName = normalizeOwnerName(access.name);
-  const candidates: Promise<ProposalLink | null>[] = [];
-  for (const queryType of ["Cement", "Cement Bidding"]) {
-    if (hasRole(access, "Director Cement")) {
-      candidates.push(
-        firstIndexedLink(ctx, "by_proposalId_and_queryType", [
-          ["proposalId", proposalId],
-          ["queryType", queryType],
-        ])
-      );
-    }
-    if (authUserId) {
-      candidates.push(
-        firstIndexedLink(ctx, "by_proposal_type_createdBy", [
-          ["proposalId", proposalId],
-          ["queryType", queryType],
-          ["queryCreatedBy", authUserId],
-        ]),
-        firstIndexedLink(ctx, "by_proposal_type_salesOwnerId", [
-          ["proposalId", proposalId],
-          ["queryType", queryType],
-          ["salesOwnerId", authUserId],
-        ])
-      );
-    }
-    if (staffId) {
-      candidates.push(
-        firstIndexedLink(ctx, "by_proposal_type_contractingOwnerId", [
-          ["proposalId", proposalId],
-          ["queryType", queryType],
-          ["contractingOwnerId", staffId],
-        ]),
-        firstIndexedLink(ctx, "by_proposal_type_ticketingOwnerId", [
-          ["proposalId", proposalId],
-          ["queryType", queryType],
-          ["ticketingOwnerId", staffId],
-        ])
-      );
-    }
-    if (ownerName) {
-      candidates.push(
-        firstIndexedLink(ctx, "by_proposal_type_salesOwnerName", [
-          ["proposalId", proposalId],
-          ["queryType", queryType],
-          ["salesOwnerNameNormalized", ownerName],
-        ]),
-        firstIndexedLink(ctx, "by_proposal_type_contractingOwnerName", [
-          ["proposalId", proposalId],
-          ["queryType", queryType],
-          ["contractingOwnerNameNormalized", ownerName],
-        ]),
-        firstIndexedLink(ctx, "by_proposal_type_ticketingOwnerName", [
-          ["proposalId", proposalId],
-          ["queryType", queryType],
-          ["ticketingOwnerNameNormalized", ownerName],
-        ])
-      );
-    }
-  }
-  return (await Promise.all(candidates)).filter(
-    (candidate): candidate is ProposalLink => candidate !== null
+  const candidates = await Promise.all(
+    CEMENT_QUERY_TYPES.flatMap((queryType) => [
+      authUserId ? linkedCementQuery.createdBy(ctx, proposalId, queryType, authUserId) : null,
+      authUserId ? linkedCementQuery.salesOwnerId(ctx, proposalId, queryType, authUserId) : null,
+      staffId ? linkedCementQuery.contractingOwnerId(ctx, proposalId, queryType, staffId) : null,
+      staffId ? linkedCementQuery.ticketingOwnerId(ctx, proposalId, queryType, staffId) : null,
+      ownerName ? linkedCementQuery.salesOwnerName(ctx, proposalId, queryType, ownerName) : null,
+      ownerName
+        ? linkedCementQuery.contractingOwnerName(ctx, proposalId, queryType, ownerName)
+        : null,
+      ownerName
+        ? linkedCementQuery.ticketingOwnerName(ctx, proposalId, queryType, ownerName)
+        : null,
+    ])
   );
+  return candidates.filter(isLink);
 }
 
 export async function resolveProposalVisibility(
