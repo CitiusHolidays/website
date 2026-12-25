@@ -25,6 +25,24 @@ export function resolveReactInspectionModules(env = process.env) {
     : [];
 }
 
+/**
+ * `bun run test:e2e:signed-in` sets CITIUS_TEST_BUILD_DIR for its own build: a folder apart from
+ * `.next`, so a dev server beside it keeps working, and no second type check, because the required
+ * type gates check the same files. A build that people visit never takes this path.
+ */
+export function resolveTestBuildConfig(env = process.env) {
+  const distDir = env.CITIUS_TEST_BUILD_DIR;
+  if (!distDir) {
+    return {};
+  }
+  if (env.VERCEL || env.VERCEL_ENV) {
+    throw new Error("CITIUS_TEST_BUILD_DIR is for local and CI tests, never for a Vercel build");
+  }
+  // Next writes its output folder into the tsconfig it reads, so the test build reads its own.
+  const tsconfigPath = `${distDir}/../tsconfig.json`;
+  return { distDir, typescript: { ignoreBuildErrors: true, tsconfigPath } };
+}
+
 /** @type {import('next').NextConfig} */
 // biome-ignore assist/source/useSortedKeys: Cache Components and Partial Prefetching stay adjacent for adoption review.
 const nextConfig = {
@@ -242,6 +260,7 @@ const nextConfig = {
     ],
   },
   reactCompiler: true,
+  ...resolveTestBuildConfig(),
 };
 
 export default nextConfig;
