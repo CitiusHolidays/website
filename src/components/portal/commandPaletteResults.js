@@ -40,7 +40,7 @@ function commandsFor({ onSaveView, term, workspace }) {
             },
           ]
         : []),
-      ...(isRuntimeFunction(workspace.clearAllFilters)
+      ...(workspace.filtersActive && isRuntimeFunction(workspace.clearAllFilters)
         ? [
             {
               group: "Actions",

@@ -92,6 +92,7 @@ function buildWorkspace(overrides = {}) {
   return {
     applySavedView: mock(() => undefined),
     clearAllFilters: mock(() => undefined),
+    filtersActive: true,
     has: (permission) => permission === "manage:queries",
     meta: { title: "Dashboard" },
     navGroups: [
@@ -217,6 +218,30 @@ describe("PortalCommandPalette", () => {
     expect(panel.style.width).toBe("calc(100vw - 256px)");
     expect(panel.style.zIndex).toBe("55");
     expect(groupNames(dialog)).toEqual(["Navigate", "Create", "Recent", "Saved views", "Actions"]);
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  test("Offers to clear the filters only while one is set", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const offered = () =>
+      [...document.querySelectorAll('[role="option"]')].some((item) =>
+        item.textContent.includes("Clear filters")
+      );
+
+    await act(async () =>
+      root.render(<Harness workspace={buildWorkspace({ filtersActive: false })} />)
+    );
+    container.querySelector("button").focus();
+    await pressShortcut();
+    await until(paletteReady);
+    expect(offered()).toBe(false);
+
+    await act(async () => root.render(<Harness workspace={buildWorkspace()} />));
+    expect(offered()).toBe(true);
 
     await act(async () => root.unmount());
     container.remove();

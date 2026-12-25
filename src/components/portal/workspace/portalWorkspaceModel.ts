@@ -66,6 +66,7 @@ const HEADER_KEYS = [
 const PALETTE_KEYS = [
   "applySavedView",
   "clearAllFilters",
+  "filtersActive",
   "has",
   "meta",
   "openModal",

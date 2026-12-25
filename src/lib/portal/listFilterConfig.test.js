@@ -73,6 +73,18 @@ describe("ListFilterConfig", () => {
     expect(ids("visa and doc")).toEqual(["b"]);
   });
 
+  test("The Finance search finds an invoice by its client", () => {
+    const rows = [
+      { clientName: "Konark Build", id: "a", invoiceNumber: "CIT/26-27/0015", jobCode: "JC/1" },
+      { clientName: "Harbourline", id: "b", invoiceNumber: "CIT/26-27/0016", jobCode: "JC/2" },
+    ];
+    const searchKeys = getViewFilterSearchKeys("finance");
+    const ids = (search) =>
+      filterScopeRows(rows, { search, searchKeys, view: "finance" }).map((row) => row.id);
+    expect(ids("konark")).toEqual(["a"]);
+    expect(ids("0016")).toEqual(["b"]);
+  });
+
   test("The sales board filters like Sales Queries; contracting's has no lead stage", () => {
     const sales = getListFilterConfig("pipeline", { pipelineMode: "sales" });
     expect(sales).toEqual(getListFilterConfig("queries"));

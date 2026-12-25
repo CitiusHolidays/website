@@ -321,7 +321,7 @@ const VIEW_FILTER_SEARCH_KEYS = {
   contracting: ["queryCode", "clientName", "destination", "queryType"],
   "employees-on-leave": ["staffName", "staffEmail", "department", "reason", "leaveType", "status"],
   expenses: ["particulars", "paidBy", "tourManagerName", "jobCode"],
-  finance: ["invoiceNumber", "jobCode"],
+  finance: ["invoiceNumber", "jobCode", "clientName"],
   flights: ["pnrCode", "airline", "route", "jobCode"],
   hotels: [
     "fullName",
