@@ -5,7 +5,13 @@ import {
   CONTRACTING_PIPELINE_COLUMNS,
   resolveContractingPipelineColumn,
 } from "./contractingPipelinePolicy";
-import { CLOSED_SALES_STATUSES, COSTING_STATUSES, listSet } from "./figureLists";
+import {
+  CLOSED_SALES_STATUSES,
+  COSTING_STATUSES,
+  type LIST_SETS,
+  listSet,
+  QUERY_SET_LANES,
+} from "./figureLists";
 import { canCreateJobCardFromConfirmedQuery } from "./jobCardNotifications";
 import {
   canSeeQueryRecord,
@@ -29,6 +35,7 @@ import {
   paginateRanges,
 } from "./paginationPolicy";
 import { QUERY_COMMERCIAL_PROJECTION_VERSION } from "./queryCommercialProjection";
+import { isInLane, laneRanges, readsDepartment } from "./queryLanes";
 import { LEAD_STAGES, type LeadStage } from "./queryValidators";
 import { assertReferenceDate, isCalendarDate, shiftCalendarDate } from "./referenceTimePolicy";
 import type { StageTotal } from "./returnContracts";
@@ -278,7 +285,7 @@ interface QueryListFilters {
   queryType?: string;
   salesStatus?: string;
   search?: string;
-  show?: "active" | "costing";
+  show?: keyof typeof LIST_SETS.queries;
 }
 
 /** One Queries list row, exactly as `listPage` returns it. */
@@ -309,7 +316,7 @@ function filterQueryList(
         : q.neq(q.field("salesStatus"), "Order Lost")
     );
   }
-  if (args.show === "active") {
+  if (args.show && args.show !== "costing" && args.show !== "toCost") {
     rows = rows.filter((q) =>
       q.and(...CLOSED_SALES_STATUSES.map((status) => q.neq(q.field("salesStatus"), status)))
     );
@@ -344,6 +351,38 @@ function filterQueryList(
     : rows;
 }
 
+/** A set can be one person's work; then it is also decided by whose the query is. */
+function isInShownSet(access: PortalAccess, row: Doc<"queries">, show: QueryListFilters["show"]) {
+  const lane = setLane(show);
+  return (
+    (listSet("queries", show)?.holds(row, "") ?? true) && (!lane || isInLane(access, row, lane))
+  );
+}
+
+function setLane(show: QueryListFilters["show"]) {
+  return show && show !== "active" && show !== "costing" ? QUERY_SET_LANES[show] : undefined;
+}
+
+/** Where the list is read from: one source, or several ranges of an index for some sets. */
+function queryListSources(
+  ctx: QueryCtx,
+  access: PortalAccess,
+  args: QueryListFilters & { needsJobCard?: boolean }
+) {
+  const lane = setLane(args.show);
+  const isNarrowed = Boolean(args.search || args.needsJobCard);
+  if (lane && !(isNarrowed || readsDepartment(access))) {
+    return laneRanges(ctx, access, lane, args);
+  }
+  // Queries that wait in Contracting have one of two statuses, each with an index range of its own.
+  const waits = args.show === "costing" || args.show === "toCost";
+  const statuses =
+    waits && !(isNarrowed || args.contractingStatus) ? COSTING_STATUSES : [args.contractingStatus];
+  return statuses.map((contractingStatus) =>
+    buildQueryListSource(ctx, { ...args, contractingStatus }, args.search)
+  );
+}
+
 export async function handleQueryListPage(
   ctx: QueryCtx,
   args: QueryListFilters & {
@@ -365,33 +404,21 @@ export async function handleQueryListPage(
       !(search || args.needsJobCard || contractingStatus) &&
       (await hasOnlyStoredStage(ctx, leadStage))
   );
-  // Queries that wait in Contracting have one of two statuses, each with an index range of its own.
-  const waitingStatuses =
-    args.show === "costing" && !(search || args.needsJobCard || contractingStatus)
-      ? COSTING_STATUSES
-      : [contractingStatus];
-  const ranges = waitingStatuses.map((status) =>
-    filterQueryList(
-      buildQueryListSource(
-        ctx,
-        {
-          ...args,
-          contractingStatus: status,
-          leadStage: readsStageIndex ? leadStage : undefined,
-        },
-        search
-      ),
-      { ...args, contractingStatus },
-      search
-    )
+  const sources = queryListSources(ctx, access, {
+    ...args,
+    contractingStatus,
+    leadStage: readsStageIndex ? leadStage : undefined,
+    search,
+  });
+  const ranges = sources.map((source) =>
+    filterQueryList(source, { ...args, contractingStatus }, search)
   );
   const sourcePage = await paginateRanges(ranges, args.paginationOpts);
-  const set = listSet("queries", args.show);
   const readableRows = sourcePage.page.filter(
     (row) =>
       canSeeQueryRecord(access, row) &&
       isInLeadStage(row, leadStage) &&
-      (set?.holds(row, "") ?? true)
+      isInShownSet(access, row, args.show)
   );
   const visibleRows = args.needsJobCard ? await withoutJobCards(ctx, readableRows) : readableRows;
   const page = visibleRows.map(toQueryListRow);
@@ -599,7 +626,6 @@ function matchesQueryListFilters(row: Doc<"queries">, args: QueryListFilters) {
     isInLeadStage(row, args.leadStage) &&
     (!args.queryType || row.queryType === args.queryType) &&
     (args.salesStatus === undefined || row.salesStatus === args.salesStatus) &&
-    (listSet("queries", args.show)?.holds(row, "") ?? true) &&
     (args.createdAtFrom === undefined || row.createdAt >= args.createdAtFrom) &&
     (args.createdAtTo === undefined || row.createdAt <= args.createdAtTo)
   );
@@ -632,7 +658,11 @@ async function readTravelRows(
   );
   const rows = new Map<string, Doc<"queries">>();
   for (const row of reads.flatMap((read) => read.slice(0, CRM_LIST_MAX_ROWS_READ))) {
-    if (matchesQueryListFilters(row, args) && canSeeQueryRecord(access, row)) {
+    if (
+      matchesQueryListFilters(row, args) &&
+      isInShownSet(access, row, args.show) &&
+      canSeeQueryRecord(access, row)
+    ) {
       rows.set(row._id, row);
     }
   }

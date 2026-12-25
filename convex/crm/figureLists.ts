@@ -43,8 +43,40 @@ const REFUND_OR_CANCELLED_STATUSES = [
 const isOneOf = (value: string | null | undefined, options: readonly string[]) =>
   options.some((option) => option === value);
 
+/** Leave is found by its first day, so a long leave must still be found in its last week. */
+export const LEAVE_LOOKBACK_DAYS = 366;
+/** Stored due dates before this one are not dates. */
+export const FIRST_DUE_DATE = "2000-";
+
+/** Monday to Sunday around a day. */
+export function calendarWeek(day: string) {
+  const sinceMonday = (new Date(`${day}T00:00:00.000Z`).getUTCDay() + 6) % 7;
+  const weekStart = shiftCalendarDate(day, -sinceMonday);
+  return { weekEnd: shiftCalendarDate(weekStart, 6), weekStart };
+}
+
+type SalesNeed = "dates" | "decision" | "destination" | "handoff" | "revision";
+
+/** What an open query waits for from the person who sells it, or null when it waits for nothing. */
+export function salesNeed(query: QueryFacts): SalesNeed | null {
+  if (query.salesStatus !== "Proposal in discussion") {
+    return "revision";
+  }
+  if (query.contractingStatus === "Proposal sent") {
+    return "decision";
+  }
+  if (!query.submittedToContractingAt) {
+    return "handoff";
+  }
+  if (!query.destination?.trim()) {
+    return "destination";
+  }
+  return query.travelStartDate ? null : "dates";
+}
+
 interface InvoiceFacts {
   balanceAmount?: number;
+  dueDate?: string | null;
 }
 interface JobCardFacts {
   status?: string;
@@ -52,7 +84,16 @@ interface JobCardFacts {
 }
 interface QueryFacts {
   contractingStatus?: string | null;
+  destination?: string | null;
   salesStatus?: string | null;
+  /** A time in the database, a written one in a list row. */
+  submittedToContractingAt?: number | string | null;
+  travelStartDate?: string | null;
+}
+interface LeaveFacts {
+  endDate?: string;
+  startDate?: string;
+  status?: string;
 }
 interface TicketFacts {
   ticketStatus?: string;
@@ -64,6 +105,9 @@ interface VisaFacts {
   status?: string;
 }
 
+const isOpenQuery = ({ salesStatus }: QueryFacts) => !isOneOf(salesStatus, CLOSED_SALES_STATUSES);
+const isWithContracting = (query: QueryFacts) =>
+  isOneOf(resolveContractingPipelineColumn(query), COSTING_STATUSES);
 const isOpenJobCard = ({ status }: JobCardFacts) => status !== CLOSED_JOB_CARD_STATUS;
 
 /**
@@ -72,6 +116,14 @@ const isOpenJobCard = ({ status }: JobCardFacts) => status !== CLOSED_JOB_CARD_S
  */
 export const LIST_SETS = {
   invoices: {
+    overdue: {
+      holds: ({ balanceAmount = 0, dueDate }: InvoiceFacts, day: string) =>
+        hasOutstandingInvoiceBalance(balanceAmount) &&
+        Boolean(dueDate) &&
+        String(dueDate) >= FIRST_DUE_DATE &&
+        String(dueDate) < day,
+      label: "Overdue",
+    },
     unpaid: {
       holds: ({ balanceAmount = 0 }: InvoiceFacts) => hasOutstandingInvoiceBalance(balanceAmount),
       label: "Unpaid",
@@ -89,14 +141,28 @@ export const LIST_SETS = {
     open: { holds: isOpenJobCard, label: "Not closed" },
   },
   queries: {
-    active: {
-      holds: ({ salesStatus }: QueryFacts) => !isOneOf(salesStatus, CLOSED_SALES_STATUSES),
-      label: "Active",
+    active: { holds: isOpenQuery, label: "Active" },
+    costing: { holds: isWithContracting, label: "With Contracting" },
+    // The next three are one person's work: `QUERY_SET_LANES` says whose.
+    needsYou: {
+      holds: (query: QueryFacts) => isOpenQuery(query) && salesNeed(query) !== null,
+      label: "Your queries that need you",
     },
-    costing: {
-      holds: (query: QueryFacts) =>
-        isOneOf(resolveContractingPipelineColumn(query), COSTING_STATUSES),
-      label: "With Contracting",
+    toCost: { holds: isWithContracting, label: "To cost or send" },
+    yours: { holds: isOpenQuery, label: "Your open queries" },
+  },
+  staffLeaveRecords: {
+    awayThisWeek: {
+      holds: ({ endDate = "", startDate = "", status }: LeaveFacts, day: string) => {
+        const { weekEnd, weekStart } = calendarWeek(day);
+        return (
+          status === "Approved" &&
+          startDate >= shiftCalendarDate(weekStart, -LEAVE_LOOKBACK_DAYS) &&
+          startDate <= weekEnd &&
+          endDate >= weekStart
+        );
+      },
+      label: "Away this week",
     },
   },
   tickets: {
@@ -123,6 +189,13 @@ export const LIST_SETS = {
   },
 } as const;
 
+/** The sets of queries that are one person's work, and which side of it. */
+export const QUERY_SET_LANES = {
+  needsYou: "sales",
+  toCost: "contracting",
+  yours: "sales",
+} as const satisfies Partial<Record<keyof typeof LIST_SETS.queries, "contracting" | "sales">>;
+
 /** The statuses to look up for a set that is made of whole statuses. */
 export const TICKET_SET_STATUSES = {
   attention: TICKET_ATTENTION_STATUSES,
@@ -135,6 +208,11 @@ export const TICKET_SET_STATUSES = {
  */
 export const FIGURES = {
   activeQueries: { filters: { show: "active" }, table: "queries", view: "queries" },
+  awayThisWeek: {
+    filters: { show: "awayThisWeek" },
+    table: "staffLeaveRecords",
+    view: "employees-on-leave",
+  },
   confirmedJobs: {
     filters: { salesStatus: "Order Confirmed" },
     table: "queries",
@@ -146,12 +224,21 @@ export const FIGURES = {
   jobCardsOpen: { filters: { show: "open" }, table: "jobCards", view: "job-cards" },
   lostQueries: { filters: { salesStatus: "Order Lost" }, table: "queries", view: "queries" },
   outstanding: { filters: { show: "unpaid" }, table: "invoices", view: "finance" },
+  overdueInvoices: { filters: { show: "overdue" }, table: "invoices", view: "finance" },
+  ownOpenQueries: { filters: { show: "yours" }, table: "queries", view: "queries" },
   pendingApprovals: {
     filters: { status: "Pending" },
     table: "approvalRequests",
     view: "approvals",
   },
+  pendingLeave: {
+    filters: { status: "Pending" },
+    table: "staffLeaveRecords",
+    view: "employees-on-leave",
+  },
   proposalsSent: { filters: { status: "Sent" }, table: "proposals", view: "proposals" },
+  queriesNeedingYou: { filters: { show: "needsYou" }, table: "queries", view: "queries" },
+  queriesToCost: { filters: { show: "toCost" }, table: "queries", view: "contracting" },
   revenuePipeline: { filters: {}, table: "invoices", view: "finance" },
   ticketsAttention: { filters: { show: "attention" }, table: "tickets", view: "tickets" },
   ticketsIssued: { filters: { ticketStatus: "Issued" }, table: "tickets", view: "tickets" },
@@ -182,8 +269,13 @@ export const FIGURES = {
 export type FigureId = keyof typeof FIGURES;
 
 /** The fields the rules look at. A record of any table fits, whatever else it holds. */
-interface CountedRecord extends JobCardFacts, QueryFacts, TicketFacts, TravellerFacts {
-  balanceAmount?: number;
+interface CountedRecord
+  extends InvoiceFacts,
+    JobCardFacts,
+    LeaveFacts,
+    QueryFacts,
+    TicketFacts,
+    TravellerFacts {
   ticketType?: string;
 }
 

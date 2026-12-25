@@ -46,6 +46,7 @@ type NewRow<Table extends TableNames> = Omit<Doc<Table>, "_creationTime" | "_id"
 
 interface Owner {
   authUserId: string;
+  id: Id<"staffUsers">;
   name: string;
 }
 
@@ -71,17 +72,43 @@ function queryRows(owner: Owner): NewRow<"queries">[] {
     each(each([owner, null], QUERY_TYPES), outcomes),
     ([[person, queryType], [salesStatus, contractingStatus]], code) => ({
       clientName: "Acme",
+      // Some the person costs and does not only sell, and some only open to them for the tickets.
+      contractingOwnerId: person && Number(code) % 2 === 0 ? person.id : undefined,
       contractingStatus,
       createdBy: ownedBy(person),
-      destination: "Bali",
+      // One in three has been handed over with a place and dates, so it can wait for nobody.
+      destination: Number(code) % 3 === 0 ? "Bali" : "",
       paxCount: 2,
       queryCode: `Q-${code}`,
       queryType,
       salesOwnerId: person?.authUserId,
       salesStatus,
+      submittedToContractingAt: Number(code) % 3 === 0 ? 2000 : undefined,
+      ticketingOwnerId: !person && Number(code) % 7 === 0 ? owner.id : undefined,
+      travelStartDate: "2027-02-01",
       travelType: "Domestic Travel" as const,
     })
   );
+}
+
+const LEAVES = [
+  { endDate: "2026-12-20", startDate: "2026-12-18", status: "Approved" },
+  { endDate: TODAY, startDate: "2026-12-18", status: "Approved" },
+  { endDate: "2027-01-09", startDate: "2026-12-27", status: "Approved" },
+  { endDate: "2026-12-29", startDate: "2026-12-28", status: "Approved" },
+  { endDate: "2026-12-23", startDate: "2026-12-22", status: "Pending" },
+  { endDate: "2026-12-23", startDate: "2026-12-22", status: "Rejected" },
+  { endDate: "2027-02-02", startDate: "2027-02-01", status: "Pending" },
+] as const;
+
+/** One leave for each made-up colleague: over, touching either end of the week, later, undecided. */
+function leaveRows(staffIds: Id<"staffUsers">[]): NewRow<"staffLeaveRecords">[] {
+  return numbered(LEAVES, (leave, code) => ({
+    ...leave,
+    createdBy: "auth-someone",
+    reason: "Family",
+    staffId: staffIds[Number(code) - 1],
+  }));
 }
 
 function jobCardRows(owner: Owner): NewRow<"jobCards">[] {
@@ -187,10 +214,10 @@ function pnrRows(jobCardIds: Id<"jobCards">[]): NewRow<"pnrs">[] {
 /** An invoice from before the balance flag carries none. */
 function invoiceRows(jobCardIds: Id<"jobCards">[]): NewRow<"invoices">[] {
   const balances = [
-    { balanceAmount: 500, hasOutstandingBalance: true },
-    { balanceAmount: 200, hasOutstandingBalance: true },
-    { balanceAmount: 300, hasOutstandingBalance: undefined },
-    { balanceAmount: 0, hasOutstandingBalance: false },
+    { balanceAmount: 500, dueDate: "2026-12-20", hasOutstandingBalance: true },
+    { balanceAmount: 200, dueDate: TODAY, hasOutstandingBalance: true },
+    { balanceAmount: 300, dueDate: "2026-10-01", hasOutstandingBalance: undefined },
+    { balanceAmount: 0, dueDate: "2026-10-01", hasOutstandingBalance: false },
     { balanceAmount: 0, hasOutstandingBalance: undefined },
   ];
   return numbered(each(jobCardIds, balances), ([jobCardId, balance], code) => ({
@@ -216,6 +243,20 @@ export async function insertFigureRecords(ctx: MutationCtx, owner: Owner) {
   await insert("queries", queryRows(owner));
   await insert("proposals", proposalRows(owner));
   await insert("approvalRequests", approvalRows());
+  const staffIds = await Promise.all(
+    LEAVES.map((_, index) =>
+      ctx.db.insert("staffUsers", {
+        active: true,
+        createdAt: 1000,
+        email: `away${index}@example.invalid`,
+        emailNormalized: `away${index}@example.invalid`,
+        name: `Colleague ${index}`,
+        roles: ["Operations"],
+        updatedAt: 1000,
+      })
+    )
+  );
+  await Promise.all(leaveRows(staffIds).map((row) => ctx.db.insert("staffLeaveRecords", row)));
   const jobCardIds = await insert("jobCards", jobCardRows(owner));
   // One Job Card of each owner and query type is enough for what hangs on it.
   const trips = jobCardIds.filter((_, index) => index % (jobCardIds.length / 4) === 0);

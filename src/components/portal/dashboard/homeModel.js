@@ -255,7 +255,7 @@ export function buildSplitTabs({ breakdown, dateRange, summary }) {
       label: "Status",
       parts: breakdown.status.map((part) => ({
         ...part,
-        href: buildDashboardListUrl({ listFilters: { salesStatus: part.name }, view: "queries" }),
+        href: buildFigureHref("ownOpenQueries", undefined, { salesStatus: part.name }),
       })),
     },
     { id: "source", label: "Source", parts: breakdown.source },
@@ -264,7 +264,7 @@ export function buildSplitTabs({ breakdown, dateRange, summary }) {
       label: "Type",
       parts: breakdown.type.map((part) => ({
         ...part,
-        href: buildQueryTypeTileHref("active", part.name),
+        href: buildFigureHref("ownOpenQueries", undefined, { queryType: part.name }),
       })),
     },
   ];

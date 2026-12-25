@@ -37,7 +37,11 @@ import {
  * These walks only find candidates: `applyPortalRecordScope` still decides every row.
  */
 const OWN_WALK_LIMIT = 480;
+/** The Ticket Dashboard reads little else, so it follows a person further back. */
+const JOB_CARD_WALK_LIMIT = 960;
 const ROWS_PER_QUERY = 40;
+/** How many small reads run side by side, so that many of them take one wait and not one after another. */
+const SIDE_BY_SIDE = 250;
 
 /** These roles read company-wide records, so owner indexes cannot find all their rows. */
 const COMPANY_READER_ROLES = ["Accounts", "Accounts Head", "Finance"];
@@ -106,6 +110,8 @@ export interface SummarySource {
   pages: SummaryPages;
   /** Stored totals are published, so a Job Card's tickets and travellers need no rows. */
   storedTotalsReady: boolean;
+  /** How many rows each owner index is followed. */
+  walkLimit?: number;
 }
 
 interface OwnWalk<Row> {
@@ -127,11 +133,12 @@ const newestFirst = <Row extends { createdAt: number }>(rows: Row[]) =>
 
 function joinWalks<Row extends { _id: string; createdAt: number }>(
   page: Row[],
-  walks: Row[][]
+  walks: Row[][],
+  limit = OWN_WALK_LIMIT
 ): OwnWalk<Row> {
   const walked = walks.flat();
   return {
-    ended: walks.every((rows) => rows.length < OWN_WALK_LIMIT),
+    ended: walks.every((rows) => rows.length < limit),
     reached: idsOf(walked),
     rows: newestFirst(uniqueRows([...page, ...walked])),
   };
@@ -153,10 +160,15 @@ function missesRows(walk: OwnWalk<unknown>, visible: Array<{ _id: string }>) {
 async function walkCreatedQueries(
   ctx: QueryCtx,
   authUserId: string,
-  known: { edge: number | undefined; newer: Doc<"queries">[]; sales: Doc<"queries">[] }
+  known: {
+    edge: number | undefined;
+    limit: number;
+    newer: Doc<"queries">[];
+    sales: Doc<"queries">[];
+  }
 ) {
   const queries = () => ctx.db.query("queries");
-  if (known.sales.length < OWN_WALK_LIMIT) {
+  if (known.sales.length < known.limit) {
     const madeForOthers = await Promise.all([
       queries()
         .withIndex("by_createdBy_and_salesOwnerId_and_createdAt", (q) =>
@@ -164,22 +176,22 @@ async function walkCreatedQueries(
             createdAtTo: known.edge,
           })
         )
-        .take(OWN_WALK_LIMIT),
+        .take(known.limit),
       queries()
         .withIndex("by_createdBy_and_salesOwnerId_and_createdAt", (q) =>
           q.eq("createdBy", authUserId).gt("salesOwnerId", undefined).lt("salesOwnerId", authUserId)
         )
-        .take(OWN_WALK_LIMIT),
+        .take(known.limit),
       queries()
         .withIndex("by_createdBy_and_salesOwnerId_and_createdAt", (q) =>
           q.eq("createdBy", authUserId).gt("salesOwnerId", authUserId)
         )
-        .take(OWN_WALK_LIMIT),
+        .take(known.limit),
     ]);
     const created = uniqueRows([...known.newer, ...known.sales, ...madeForOthers.flat()]).filter(
       (row) => row.createdBy === authUserId
     );
-    if (created.length < OWN_WALK_LIMIT) {
+    if (created.length < known.limit) {
       return created.sort((a, b) => b._creationTime - a._creationTime);
     }
   }
@@ -187,30 +199,30 @@ async function walkCreatedQueries(
   return await queries()
     .withIndex("by_createdBy", (q) => q.eq("createdBy", authUserId))
     .order("desc")
-    .take(OWN_WALK_LIMIT);
+    .take(known.limit);
 }
 
 /**
  * Older queries name an owner without an id. Names are matched however they were typed, which no index
  * can do, so these are read whoever they name. There are few of them.
  */
-async function walkNamedQueries(ctx: QueryCtx, access: PortalAccess) {
+async function walkNamedQueries(ctx: QueryCtx, access: PortalAccess, limit: number) {
   const [sales, contracting] = await Promise.all([
     ctx.db
       .query("queries")
       .withIndex("by_salesOwnerId_and_salesOwnerName", (q) =>
         q.eq("salesOwnerId", undefined).gt("salesOwnerName", "")
       )
-      .take(OWN_WALK_LIMIT),
+      .take(limit),
     ctx.db
       .query("queries")
       .withIndex("by_contractingOwnerId_and_contractingOwnerName", (q) =>
         q.eq("contractingOwnerId", undefined).gt("contractingOwnerName", "")
       )
-      .take(OWN_WALK_LIMIT),
+      .take(limit),
   ]);
   return {
-    ended: Math.max(sales.length, contracting.length) < OWN_WALK_LIMIT,
+    ended: Math.max(sales.length, contracting.length) < limit,
     rows: [
       ...sales.filter((row) => ownsNamedRecord(access, row.salesOwnerName)),
       ...contracting.filter((row) => ownsNamedRecord(access, row.contractingOwnerName)),
@@ -221,7 +233,7 @@ async function walkNamedQueries(ctx: QueryCtx, access: PortalAccess) {
 async function walkOwnQueries(
   ctx: QueryCtx,
   access: PortalAccess,
-  { dateRange, full, pages }: SummarySource
+  { dateRange, full, pages, walkLimit = OWN_WALK_LIMIT }: SummarySource
 ): Promise<OwnWalk<Doc<"queries">>> {
   const { authUserId, permissions, staffId } = access;
   // Queries outside the period, or that the person cannot list, still open proposals and Job Cards.
@@ -246,10 +258,10 @@ async function walkOwnQueries(
       return [];
     }
     const known = newer.filter((row) => row[field] === id);
-    return [...known, ...(await readOlder(id).take(OWN_WALK_LIMIT - known.length))];
+    return [...known, ...(await readOlder(id).take(walkLimit - known.length))];
   };
   const [named, sales, contracting, ticketing] = await Promise.all([
-    walkNamedQueries(ctx, access),
+    walkNamedQueries(ctx, access, walkLimit),
     walk("salesOwnerId", authUserId, (id) =>
       queries()
         .withIndex("by_salesOwnerId_and_createdAt", (q) =>
@@ -273,9 +285,13 @@ async function walkOwnQueries(
     ),
   ]);
   const created = authUserId
-    ? await walkCreatedQueries(ctx, authUserId, { edge, newer, sales })
+    ? await walkCreatedQueries(ctx, authUserId, { edge, limit: walkLimit, newer, sales })
     : [];
-  const owned = joinWalks(pages.queries, [created, sales, contracting, ticketing, named.rows]);
+  const owned = joinWalks(
+    pages.queries,
+    [created, sales, contracting, ticketing, named.rows],
+    walkLimit
+  );
   return { ...owned, ended: owned.ended && named.ended };
 }
 
@@ -284,7 +300,7 @@ async function readPerQuery<Row>(
   queryIds: Id<"queries">[],
   read: (queryId: Id<"queries">) => Promise<Row[]>
 ) {
-  const lists = await mapInBoundedBatches(queryIds, read);
+  const lists = await mapInBoundedBatches(queryIds, read, SIDE_BY_SIDE);
   return { ended: lists.every((rows) => rows.length < ROWS_PER_QUERY), rows: lists.flat() };
 }
 
@@ -295,9 +311,12 @@ async function getUnread<Table extends "jobCards" | "proposals" | "queries" | "t
   known: Set<string>
 ) {
   const unread = new Map(ids.flatMap((id) => (id && !known.has(id) ? [[String(id), id]] : [])));
-  return (await mapInBoundedBatches([...unread.values()], (id) => ctx.db.get(table, id))).filter(
-    (row) => row !== null
+  const rows = await mapInBoundedBatches(
+    [...unread.values()],
+    (id) => ctx.db.get(table, id),
+    SIDE_BY_SIDE
   );
+  return rows.filter((row) => row !== null);
 }
 
 async function walkOwnProposals(
@@ -351,66 +370,81 @@ async function walkOwnProposals(
   };
 }
 
-async function walkOwnJobCards(
-  ctx: QueryCtx,
-  access: PortalAccess,
-  { dateRange, full, pages }: SummarySource,
-  ownQueryIds: Id<"queries">[]
-): Promise<OwnWalk<Doc<"jobCards">>> {
-  // Tickets and visas in a period can belong to a Job Card opened before it.
-  if (!(full.jobCards || resolvePortalDateRange(dateRange))) {
-    return { ended: true, reached: null, rows: pages.jobCards };
-  }
+/** The Job Cards that name this person as an owner, and those they lead. */
+async function walkJobCardOwners(ctx: QueryCtx, access: PortalAccess, limit: number) {
   const { authUserId, staffId } = access;
   const jobCards = () => ctx.db.query("jobCards");
-  const [perQuery, assignments, ...walks] = await Promise.all([
-    readPerQuery(ownQueryIds, (queryId) =>
-      jobCards()
-        .withIndex("by_queryId", (q) => q.eq("queryId", queryId))
-        .take(ROWS_PER_QUERY)
-    ),
+  const [assignments, ...walks] = await Promise.all([
     staffId && hasRole(access, "Tour Manager")
       ? ctx.db
           .query("tourManagerAssignments")
           .withIndex("by_staffId_and_status_and_jobCardId", (q) =>
             q.eq("staffId", staffId).eq("status", "Assigned")
           )
-          .take(OWN_WALK_LIMIT)
+          .take(limit)
       : [],
     authUserId
       ? jobCards()
           .withIndex("by_createdBy", (q) => q.eq("createdBy", authUserId))
           .order("desc")
-          .take(OWN_WALK_LIMIT)
+          .take(limit)
       : [],
     staffId
       ? jobCards()
           .withIndex("by_contractingOwnerId", (q) => q.eq("contractingOwnerId", staffId))
           .order("desc")
-          .take(OWN_WALK_LIMIT)
+          .take(limit)
       : [],
     staffId
       ? jobCards()
           .withIndex("by_operationsOwnerId", (q) => q.eq("operationsOwnerId", staffId))
           .order("desc")
-          .take(OWN_WALK_LIMIT)
+          .take(limit)
       : [],
     staffId
       ? jobCards()
           .withIndex("by_ticketingOwnerId", (q) => q.eq("ticketingOwnerId", staffId))
           .order("desc")
-          .take(OWN_WALK_LIMIT)
+          .take(limit)
       : [],
   ]);
-  const walk = joinWalks(pages.jobCards, [...walks, perQuery.rows]);
+  return { assignments, walks };
+}
+
+async function walkOwnJobCards(
+  ctx: QueryCtx,
+  access: PortalAccess,
+  { dateRange, full, pages, walkLimit = OWN_WALK_LIMIT }: SummarySource,
+  ownQueryIds: Id<"queries">[],
+  owners?: ReturnType<typeof walkJobCardOwners>
+): Promise<OwnWalk<Doc<"jobCards">>> {
+  // Tickets and visas in a period can belong to a Job Card opened before it.
+  if (!(full.jobCards || resolvePortalDateRange(dateRange))) {
+    return { ended: true, reached: null, rows: pages.jobCards };
+  }
+  const { assignments, walks } = await (owners ?? walkJobCardOwners(ctx, access, walkLimit));
+  // A query has one Job Card, so only the queries whose Job Card was not met yet are looked up.
+  const met = [...pages.jobCards, ...walks.flat()];
+  const metQueries = new Set(met.map((job) => String(job.queryId)));
+  const own = new Set<string>(ownQueryIds);
+  const perQuery = await readPerQuery(
+    ownQueryIds.filter((queryId) => !metQueries.has(queryId)),
+    (queryId) =>
+      ctx.db
+        .query("jobCards")
+        .withIndex("by_queryId", (q) => q.eq("queryId", queryId))
+        .take(ROWS_PER_QUERY)
+  );
+  const throughQuery = met.filter((job) => own.has(String(job.queryId)));
+  const walk = joinWalks(pages.jobCards, [...walks, perQuery.rows], walkLimit);
   const assignedIds = assignments.map((assignment) => assignment.jobCardId);
   const assigned = await getUnread(ctx, "jobCards", assignedIds, idsOf(walk.rows));
   return {
     ended:
-      perQuery.ended &&
-      [assignments, ...walks].every((rows: unknown[]) => rows.length < OWN_WALK_LIMIT),
+      perQuery.ended && [assignments, ...walks].every((rows: unknown[]) => rows.length < walkLimit),
     reached: new Set([
       ...(walk.reached ?? []),
+      ...idsOf(throughQuery),
       ...assignedIds.flatMap((id) => (id ? [String(id)] : [])),
     ]),
     rows: newestFirst([...walk.rows, ...assigned]),
@@ -805,14 +839,17 @@ export async function loadOwnJobCards(ctx: QueryCtx, access: PortalAccess) {
     links: { full: false, rows: [] },
     pages,
     storedTotalsReady: false,
+    walkLimit: JOB_CARD_WALK_LIMIT,
   };
+  const owners = walkJobCardOwners(ctx, access, JOB_CARD_WALK_LIMIT);
   const queries = await walkOwnQueries(ctx, access, source);
   const ownQueries = queries.rows.filter((row) => canSeeQueryRecord(access, row));
   const walked = await walkOwnJobCards(
     ctx,
     access,
     source,
-    ownQueries.slice(0, OWN_WALK_LIMIT).map((row) => row._id)
+    ownQueries.slice(0, JOB_CARD_WALK_LIMIT).map((row) => row._id),
+    owners
   );
   const linked = await readJobCardQueries(ctx, access, walked.rows, idsOf(queries.rows));
   const queryById = new Map([...queries.rows, ...linked].map((row) => [String(row._id), row]));
@@ -821,10 +858,56 @@ export async function loadOwnJobCards(ctx: QueryCtx, access: PortalAccess) {
   );
   if (
     !(queries.ended && walked.ended) ||
-    ownQueries.length > OWN_WALK_LIMIT ||
-    jobCards.length > OWN_WALK_LIMIT
+    ownQueries.length > JOB_CARD_WALK_LIMIT ||
+    jobCards.length > JOB_CARD_WALK_LIMIT
   ) {
     return null;
   }
-  return { groups: await loadOwnGroups(ctx, access, jobCards, [...queryById.values()]), jobCards };
+  const ownedQueries = [...queryById.values()];
+  return {
+    groups: await loadOwnGroups(ctx, access, jobCards, ownedQueries),
+    jobCards,
+    queries: ownedQueries,
+  };
+}
+
+type OwnJobCards = NonNullable<Awaited<ReturnType<typeof loadOwnJobCards>>>;
+
+/**
+ * The same with the Job Cards no index leads to: those that open to a person because somebody added
+ * them, or by a name alone. Every Job Card is looked at in one read, so this is only for a person who
+ * is known to have one. Null when there are too many to look at.
+ */
+export async function withUnindexedJobCards(
+  ctx: QueryCtx,
+  access: PortalAccess,
+  own: OwnJobCards
+): Promise<OwnJobCards | null> {
+  const rows = await ctx.db
+    .query("jobCards")
+    .withIndex("by_createdAt")
+    .order("desc")
+    .take(JOB_CARD_WALK_LIMIT + 1);
+  if (rows.length > JOB_CARD_WALK_LIMIT) {
+    return null;
+  }
+  const met = idsOf(own.jobCards);
+  const ownQueries = new Map(own.queries.map((query) => [String(query._id), query]));
+  const opened = rows.filter(
+    (job) =>
+      !met.has(job._id) && canSeeJobCardRecord(access, job, ownQueries.get(String(job.queryId)))
+  );
+  // A Cement role is told by the query whether the Job Card is a Cement one.
+  const linked = await readJobCardQueries(ctx, access, opened, new Set(ownQueries.keys()));
+  const queries = [...own.queries, ...linked];
+  const queryById = new Map(queries.map((query) => [String(query._id), query]));
+  const added = opened.filter((job) =>
+    canSeeJobCardRecord(access, job, queryById.get(String(job.queryId)))
+  );
+  const groups = await loadOwnGroups(ctx, access, added, queries);
+  return {
+    groups: new Map([...own.groups, ...groups]),
+    jobCards: [...own.jobCards, ...added],
+    queries,
+  };
 }

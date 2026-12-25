@@ -53,7 +53,9 @@ export const listInvoices = query({
     createdAtTo: v.optional(v.number()),
     jobCardId: v.optional(v.string()),
     paginationOpts: paginationOptsValidator,
-    show: v.optional(v.literal("unpaid")),
+    /** The reader's own day, YYYY-MM-DD, which "overdue" is measured by. */
+    referenceDate: v.optional(v.string()),
+    show: v.optional(v.union(v.literal("overdue"), v.literal("unpaid"))),
     status: v.optional(v.string()),
   },
   handler: async (ctx, args) => await handleListInvoices(ctx, args),

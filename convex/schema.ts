@@ -3112,6 +3112,7 @@ export default defineSchema({
   })
     .index("by_staffId", ["staffId"])
     .index("by_status", ["status"])
+    .index("by_status_and_createdAt", ["status", "createdAt"])
     .index("by_headReviewStatus", ["headReviewStatus"])
     .index("by_hrReviewStatus", ["hrReviewStatus"])
     .index("by_startDate", ["startDate"])

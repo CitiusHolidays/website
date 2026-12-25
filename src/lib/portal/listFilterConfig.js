@@ -134,7 +134,7 @@ export const LIST_FILTER_CONFIG = {
     { field: "type", label: "Type", options: staticOptions(["Expense", "Finance"], "All types") },
   ],
   contracting: [
-    showFilter("queries", ["costing"]),
+    showFilter("queries", ["costing", "toCost"]),
     {
       field: "contractingStatus",
       label: "Contracting status",
@@ -148,6 +148,7 @@ export const LIST_FILTER_CONFIG = {
   ],
   dashboard: [],
   "employees-on-leave": [
+    showFilter("staffLeaveRecords", ["awayThisWeek"]),
     { field: "status", label: "Status", options: staticOptions(LEAVE_STATUSES, "All statuses") },
     {
       field: "leaveType",
@@ -173,7 +174,7 @@ export const LIST_FILTER_CONFIG = {
     },
   ],
   finance: [
-    showFilter("invoices", ["unpaid"]),
+    showFilter("invoices", ["unpaid", "overdue"]),
     {
       field: "status",
       label: "Invoice status",
@@ -223,7 +224,7 @@ export const LIST_FILTER_CONFIG = {
     { field: "status", label: "Status", options: staticOptions(PROPOSAL_STATUSES, "All statuses") },
   ],
   queries: [
-    showFilter("queries", ["active"]),
+    showFilter("queries", ["active", "yours", "needsYou"]),
     {
       field: "salesStatus",
       label: "Sales Decision",

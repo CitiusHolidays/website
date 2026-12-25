@@ -2,21 +2,20 @@
 
 import { formatMoney } from "@convex/lib/money";
 import { formatDisplayDate } from "@/lib/formatDate";
-import { buildDashboardListUrl } from "@/lib/portal/dashboardLinks";
+import { buildFigureHref } from "@/lib/portal/dashboardLinks";
 import { getNotificationHref } from "@/lib/portal/notificationPaths";
 import { HomeQueueList, HomeQueueRow } from "./HomeQueue";
 import { HomeEmptyLine, HomeSection } from "./HomeSection";
 import { daysBetween, formatTotal, HOME_ROWS, plural, wholeText } from "./homeFormat";
 
 export function HomeOverdue({ data, today }) {
-  const href = buildDashboardListUrl({ view: "finance" });
   if (!data.total) {
     return <HomeEmptyLine>No invoice is past its due date.</HomeEmptyLine>;
   }
   return (
     <HomeSection
       count={formatTotal(data.total, data.complete)}
-      link={{ all: "invoices", href }}
+      link={{ all: "overdue invoices", href: buildFigureHref("overdueInvoices") }}
       note={`${formatMoney(data.amount)} overdue${data.complete ? "" : " on the invoices counted"}`}
       title="Overdue balances"
     >

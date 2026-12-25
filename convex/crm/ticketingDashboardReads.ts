@@ -1,7 +1,7 @@
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
-import { loadOwnJobCards } from "./dashboardOwnRows";
+import { loadOwnJobCards, withUnindexedJobCards } from "./dashboardOwnRows";
 import { getVisibleJob } from "./jobCardVisibility";
 import {
   canSeeAllCementRecords,
@@ -11,6 +11,7 @@ import {
   type PortalDateRange,
   requireStaff,
   resolvePortalDateRange,
+  shouldApplyCementScope,
 } from "./lib";
 import { canSeeEveryJobCard } from "./lib/recordScope";
 import { aggregateMetric, loadMetricTotals, sumMetricScopes } from "./metricAggregates";
@@ -72,24 +73,38 @@ async function countGroupTickets(
 }
 
 /**
+ * The stored totals that add up to these Job Cards. Those whose ticketing the person owns have one total
+ * together; every other Job Card has its own.
+ */
+function ownMetricScopes(access: PortalAccess, jobCards: Doc<"jobCards">[]) {
+  const { staffId } = access;
+  // A Cement role opens only the Cement ones of those, and that total has them all.
+  const isInOwnerTotal = (job: Doc<"jobCards">) =>
+    Boolean(staffId) && job.ticketingOwnerId === staffId && !shouldApplyCementScope(access);
+  const others = jobCards.filter((job) => !isInOwnerTotal(job)).map((job) => `job:${job._id}`);
+  return others.length < jobCards.length ? [`ticketing:${staffId}`, ...others] : others;
+}
+
+/**
  * The totals of somebody who opens only some Job Cards: those Job Cards' own stored totals added up, so
  * they count the tickets and PNRs the lists show. `complete` is false when not all could be counted.
  */
 async function loadOwnTotals(
   ctx: QueryCtx,
   access: PortalAccess,
-  dateRange: PortalDateRange | undefined
+  dateRange: PortalDateRange | undefined,
+  newest: ReturnType<typeof loadNewestWork>
 ) {
-  const own = await loadOwnJobCards(ctx, access);
+  const [indexed, { visible }] = await Promise.all([loadOwnJobCards(ctx, access), newest]);
+  const met = new Set<string>(indexed?.jobCards.map((job) => job._id));
+  const missesSome = [...visible.visibleJobs.keys()].some((id) => !met.has(id));
+  const own = indexed && missesSome ? await withUnindexedJobCards(ctx, access, indexed) : indexed;
   if (!own) {
     return { complete: false, values: {} };
   }
   const { groups, jobCards } = own;
-  const values = await sumMetricScopes(
-    ctx,
-    jobCards.map((job) => `job:${job._id}`),
-    dateRange
-  );
+  const scopes = ownMetricScopes(access, jobCards);
+  const values = await sumMetricScopes(ctx, scopes, dateRange);
   const led = jobCards.flatMap((job) => {
     const scope = groups.get(job._id);
     return scope ? [{ id: job._id, scope }] : [];
@@ -208,16 +223,23 @@ async function buildTicketPreview(
   visibleJobs: Map<string, Doc<"jobCards">>
 ) {
   const scopeReader = createTravellerScopeReader(ctx, access, visibleJobs);
-  const candidates = await Promise.all(
-    tickets.map(async (ticket) => {
-      const traveller = ticket.travellerId
-        ? await ctx.db.get("travellers", ticket.travellerId)
-        : null;
-      const job = await scopeReader.jobForTraveller(ticket.jobCardId, traveller);
-      return job ? { job, ticket, traveller } : null;
-    })
-  );
-  const inScope = candidates.filter((candidate) => candidate !== null).slice(0, PREVIEW_LIMIT);
+  const readInScope = async (candidates: Doc<"tickets">[]) => {
+    const rows = await Promise.all(
+      candidates.map(async (ticket) => {
+        const traveller = ticket.travellerId
+          ? await ctx.db.get("travellers", ticket.travellerId)
+          : null;
+        const job = await scopeReader.jobForTraveller(ticket.jobCardId, traveller);
+        return job ? { job, ticket, traveller } : null;
+      })
+    );
+    return compactPageItems(rows);
+  };
+  // Nearly everybody may read the newest ones, so the rest are looked at only when some fall away.
+  const newest = await readInScope(tickets.slice(0, PREVIEW_LIMIT));
+  const older =
+    newest.length < PREVIEW_LIMIT ? await readInScope(tickets.slice(PREVIEW_LIMIT)) : [];
+  const inScope = [...newest, ...older].slice(0, PREVIEW_LIMIT);
   return await Promise.all(
     inScope.map(async ({ job, ticket, traveller }) => {
       const pnr = ticket.pnrId ? await ctx.db.get("pnrs", ticket.pnrId) : null;
@@ -227,6 +249,17 @@ async function buildTicketPreview(
       return publicTicket(ticket, traveller, pnr, job, travelBatch);
     })
   );
+}
+
+async function loadNewestWork(
+  ctx: QueryCtx,
+  access: PortalAccess,
+  workRange: { sinceMs: number; untilMs: number }
+) {
+  const rows = await collectTicketingDashboardRows(ctx, workRange);
+  const visible = await visibleDashboardRows(ctx, access, rows.tickets, rows.pnrs);
+  const preview = await buildTicketPreview(ctx, access, visible.tickets, visible.visibleJobs);
+  return { preview, rows, visible };
 }
 
 export async function handleDashboard(ctx: QueryCtx, args: DashboardArgs) {
@@ -239,14 +272,13 @@ export async function handleDashboard(ctx: QueryCtx, args: DashboardArgs) {
   const referenceNow = assertReferenceNow(args.referenceNow);
   const workRange = dashboardWorkRange(args.dateRange, referenceNow);
   const scope = ticketingMetricScope(access);
-  const [aggregate, rows] = await Promise.all([
+  const newest = loadNewestWork(ctx, access, workRange);
+  const [aggregate, { preview, rows, visible }, own] = await Promise.all([
     loadMetricTotals(ctx, scope ?? "all", args.dateRange, { referenceNow }),
-    collectTicketingDashboardRows(ctx, workRange),
+    newest,
+    scope ? null : loadOwnTotals(ctx, access, args.dateRange, newest),
   ]);
-  const counted =
-    aggregate.complete && !scope ? await loadOwnTotals(ctx, access, args.dateRange) : aggregate;
-  const visible = await visibleDashboardRows(ctx, access, rows.tickets, rows.pnrs);
-  const preview = await buildTicketPreview(ctx, access, visible.tickets, visible.visibleJobs);
+  const counted = own ? { ...own, complete: own.complete && aggregate.complete } : aggregate;
   const totals = dashboardTotals(counted.complete ? counted.values : {});
 
   return {

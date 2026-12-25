@@ -113,7 +113,7 @@ describe("Ticketing dashboard read model", () => {
     expect(counters).toEqual({ "pnrs.take": 1, "tickets.take": 1 });
   });
 
-  test("Adds up the stored totals of the Job Cards a person opens, and looks each of them up once", async () => {
+  test("Takes the stored total of the Job Cards whose ticketing a person owns, and looks each of them up once", async () => {
     const tables = {
       crmMetricBuckets: [
         {
@@ -136,10 +136,10 @@ describe("Ticketing dashboard read model", () => {
           },
         },
         {
-          _id: "bucket_visible_job",
+          _id: "bucket_owner",
           periodKey: "2026-08",
           periodType: "month",
-          scope: "job:job_visible",
+          scope: "ticketing:staff_ticketing",
           updatedAt: REFERENCE_NOW,
           values: {
             "pnrs.count": 1,

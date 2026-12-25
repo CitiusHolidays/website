@@ -17,6 +17,7 @@ const TICKET_FILTER_STATUSES = [
 const PASSPORT_EXPIRY_URGENCIES = ["critical", "expired", "ok", "unknown", "warning"] as const;
 const ROOM_TYPES = ["Twin", "Single", "Double", "Triple", "Child with Bed", "Family Room"] as const;
 const TICKET_TYPES = ["FIT Ticket", "Group Ticket"] as const;
+const LEAVE_STATUSES = ["Rejected", "Pending", "Approved"] as const;
 const VISA_STATUSES = [
   "Rejected",
   "Checklist Shared",
@@ -90,7 +91,11 @@ export function queryListFilters(context: ListRequest) {
     queryType: context.listFilters.queryType || undefined,
     salesStatus: context.listFilters.salesStatus || undefined,
     search: context.normalizedSearch || undefined,
-    show: shownSet(context, ["queries", "pipeline", "contracting"], ["active", "costing"]),
+    show: shownSet(
+      context,
+      ["queries", "pipeline", "contracting"],
+      ["active", "costing", "needsYou", "toCost", "yours"]
+    ),
   };
 }
 
@@ -189,8 +194,19 @@ export function invoiceListArguments(context: ListRequest) {
   return {
     ...pageDates(context, "finance"),
     jobCardId: context.jobCardFilter || undefined,
-    show: shownSet(context, ["finance"], ["unpaid"]),
+    referenceDate: context.listFilters.show === "overdue" ? context.referenceDate : undefined,
+    show: shownSet(context, ["finance"], ["overdue", "unpaid"]),
     status: context.view === "finance" ? context.listFilters.status || undefined : undefined,
+  };
+}
+
+export function leaveListArguments(context: ListRequest) {
+  const { listFilters, referenceDate } = context;
+  return {
+    referenceDate: listFilters.show === "awayThisWeek" ? referenceDate : undefined,
+    show: shownSet(context, ["employees-on-leave"], ["awayThisWeek"]),
+    staffId: listFilters.staffId || undefined,
+    status: matchingOption(listFilters.status, LEAVE_STATUSES),
   };
 }
 

@@ -1,5 +1,6 @@
 import { api } from "@convex/_generated/api";
 import type { Doc } from "@convex/_generated/dataModel";
+import type { FigureId } from "@convex/crm/figureLists";
 import { METRIC_VERSION } from "@convex/crm/metricAggregates";
 import { loadSourceDocument, syncProjection } from "@convex/crm/metricProjection";
 import schema from "@convex/schema";
@@ -27,6 +28,7 @@ import {
   invoiceListArguments,
   jobCardListArguments,
   type ListRequest,
+  leaveListArguments,
   pnrListArguments,
   proposalListArguments,
   queryListFilters,
@@ -34,7 +36,7 @@ import {
   travellerListArguments,
   visaListArguments,
 } from "@/components/portal/workspace/workspaceListArguments";
-import { buildUrgentViewAllHref } from "@/lib/portal/dashboardLinks";
+import { buildFigureHref, buildUrgentViewAllHref } from "@/lib/portal/dashboardLinks";
 import { resolveDashboardPersona, resolveHomeRows } from "@/lib/portal/dashboardPersona";
 import { getListFilterConfig } from "@/lib/portal/listFilterConfig";
 import { pipeViewRows } from "@/lib/portal/pipeViewRows";
@@ -142,6 +144,7 @@ const LISTS = {
   },
   "/portal/approvals": { rows: "approvals", source: "approvals", view: "approvals" },
   "/portal/contracting": { rows: "contractingQueries", source: "queries", view: "contracting" },
+  "/portal/employees-on-leave": { rows: "leaves", source: "leaves", view: "employees-on-leave" },
   "/portal/finance": { rows: "invoices", source: "invoices", view: "finance" },
   "/portal/flights": { rows: "pnrs", source: "pnrs", view: "flights" },
   "/portal/hotels": { rows: "roomingTravellers", source: "travellers", view: "hotels" },
@@ -173,6 +176,7 @@ const LIST_READS = {
   approvals: { argumentsOf: approvalListArguments, name: "crm/approvals:list" },
   invoices: { argumentsOf: invoiceListArguments, name: "crm/finance:listInvoices" },
   jobCards: { argumentsOf: jobCardListArguments, name: "crm/jobCards:listPage" },
+  leaves: { argumentsOf: leaveListArguments, name: "crm/leave:list" },
   pnrs: { argumentsOf: pnrListArguments, name: "crm/ticketing:listPnrs" },
   proposals: { argumentsOf: proposalListArguments, name: "crm/proposals:listPage" },
   queries: { argumentsOf: queryListFilters, name: "crm/queries:listPage" },
@@ -351,12 +355,42 @@ async function splitFigures({ actor }: Person, { blocks, dateRange, summary }: H
   );
 }
 
-async function decisionFigures({ actor }: Person, { blocks }: Home) {
-  if (!blocks.has("decisions")) {
-    return [];
-  }
-  const { total } = await actor.query(api.crm.dashboard.getHomeDecisions, {});
-  return [{ count: total, href: buildUrgentViewAllHref("approvals", NO_DATES), name: "Decisions" }];
+/** The sections that name how many wait, with "See all" beside the number. */
+async function sectionFigures({ actor }: Person, { blocks }: Home) {
+  const when = async (block: string, figures: () => Promise<LinkedFigure[]>) =>
+    blocks.has(block) ? await figures() : [];
+  const day = { referenceDate: TODAY };
+  const needs = async (lane: "contracting" | "sales", figure: FigureId) => {
+    const { needsTotal } = await actor.query(api.crm.dashboard.getHomeQueries, { lane });
+    return [{ count: needsTotal, href: buildFigureHref(figure), name: `Needs: ${figure}` }];
+  };
+  const sections = await Promise.all([
+    when("decisions", async () => {
+      const { total } = await actor.query(api.crm.dashboard.getHomeDecisions, {});
+      return [
+        { count: total, href: buildUrgentViewAllHref("approvals", NO_DATES), name: "Decisions" },
+      ];
+    }),
+    when("needs", () => needs("sales", "queriesNeedingYou")),
+    when("costing", () => needs("contracting", "queriesToCost")),
+    when("overdue", async () => {
+      const { total } = await actor.query(api.crm.dashboard.getHomeOverdue, day);
+      return [{ count: total, href: buildFigureHref("overdueInvoices"), name: "Overdue" }];
+    }),
+    when("departures", async () => {
+      const { total } = await actor.query(api.crm.dashboard.getHomeDepartures, day);
+      return [{ count: total, href: buildFigureHref("departures30d"), name: "Departures" }];
+    }),
+    when("leave", async () => {
+      const { away, pending } = await actor.query(api.crm.dashboard.getHomeLeave, day);
+      return [
+        { count: pending.total, href: buildFigureHref("pendingLeave"), name: "Pending leave" },
+        // Each person of the made-up records is away once, so people and leave are the same number.
+        { count: away.total, href: buildFigureHref("awayThisWeek"), name: "Away this week" },
+      ];
+    }),
+  ]);
+  return sections.flat();
 }
 
 async function ticketFigures({ actor }: Person, { dateRange, has, period }: Home) {
@@ -383,7 +417,7 @@ async function linkedFigures(person: Person, dateRange: Dates, invoices: number)
   return [
     ...(await totalFigures(person, home, invoices)),
     ...queueFigures(home),
-    ...(await decisionFigures(person, home)),
+    ...(await sectionFigures(person, home)),
     ...(await splitFigures(person, home)),
     ...(await ticketFigures(person, home)),
   ];
@@ -505,6 +539,25 @@ test("an administrator's numbers are the ones counted by hand, and their lists h
   );
   expect(Object.fromEntries(opened)).toEqual(expected);
 });
+
+test.each([
+  // Unpaid and due before today: two of the five invoices of each of the four trips.
+  { counted: { Overdue: 8 }, role: "Finance" },
+  // One leave ends on the Monday of the week and one starts on its Sunday.
+  { counted: { "Away this week": 2, "Pending leave": 2 }, role: "HR" },
+  // The person's own open queries, without those that open to them only for the tickets.
+  { counted: { "Type: Cement": 21, "Type: Cement Bidding": 21, "Type: MICE": 21 }, role: "Sales" },
+] as const)(
+  "$role: the numbers beside a list are the ones counted by hand",
+  async ({ counted, role }) => {
+    const { person } = await setUp([role], true);
+    const figures = await linkedFigures(person, NO_DATES, 20);
+    const counts = new Map(figures.map(({ count, name }) => [name, count]));
+    expect(
+      Object.fromEntries(Object.keys(counted).map((name) => [name, counts.get(name)]))
+    ).toEqual(counted);
+  }
+);
 
 test("the first page of a list holds its records, however many others are newer", async () => {
   const { person, t } = await setUp(["Admin"], false);

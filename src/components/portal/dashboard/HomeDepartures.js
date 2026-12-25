@@ -4,7 +4,7 @@ import { Check, CircleAlert } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { ShortText } from "@/components/portal/ShortText";
-import { buildDashboardListUrl, buildJobCardHref } from "@/lib/portal/dashboardLinks";
+import { buildDashboardKpiHref, buildJobCardHref } from "@/lib/portal/dashboardLinks";
 import { shortDestination } from "@/lib/portal/shortText";
 import { HomeEmptyLine, HomeMore, HomeSection } from "./HomeSection";
 import {
@@ -124,7 +124,7 @@ export function HomeDepartures({ data, today }) {
   const rest = data.rows.length - HOME_ROWS;
   return (
     <HomeSection
-      // The rest opens in place: the Job Cards page is neither cut to these days nor in their order.
+      // The next few open in place; the Job Cards page holds every one of them.
       aside={
         <div className="flex flex-wrap items-baseline gap-x-4 text-[length:var(--portal-meta-size)] text-brand-muted">
           {data.complete === false || data.total > data.rows.length
@@ -137,7 +137,7 @@ export function HomeDepartures({ data, today }) {
               onClick={() => setExpanded(!expanded)}
             />
           ) : null}
-          <HomeMore href={buildDashboardListUrl({ view: "job-cards" })} label="All Job Cards" />
+          <HomeMore all="departures" href={buildDashboardKpiHref("departures30d")} />
         </div>
       }
       count={total}

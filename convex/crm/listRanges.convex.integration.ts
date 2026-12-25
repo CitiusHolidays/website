@@ -71,6 +71,20 @@ test("a page that is read again keeps its end, so a new record leaves no gap", a
   ).toEqual(["P2", "P1", "P0"]);
 });
 
+test("a page that ended its range keeps that end when more rows than a page join it", async () => {
+  const { add, read } = await setUp();
+  const first = await read({ cursor: null, numItems: 3 });
+  const second = await read({ cursor: first.continueCursor, numItems: 3 });
+  const joined = [-1, -2, -3, -4, -5];
+  await Promise.all(joined.map((day) => add(`P${day}`, "Pending", day)));
+  const again = await read({
+    cursor: first.continueCursor,
+    endCursor: second.continueCursor,
+    numItems: 3,
+  });
+  expect(again.codes).toEqual(["P2", "P1", ...joined.map((day) => `P${day}`)]);
+});
+
 test("a cursor of another list is refused", async () => {
   const { read } = await setUp();
   await expect(read({ cursor: "7|x", numItems: 3 })).rejects.toThrow("Invalid list cursor");

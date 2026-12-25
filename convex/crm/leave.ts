@@ -5,6 +5,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { mutation, query } from "../_generated/server";
 import type { RuntimeObject } from "../lib/runtimeValues";
 import { propertiesWhen } from "../lib/runtimeValues";
+import { calendarWeek, LEAVE_LOOKBACK_DAYS, listSet } from "./figureLists";
 import {
   canApproveLeaveAsHead,
   getLeaveApprovalActionsForApprover,
@@ -59,7 +60,7 @@ import {
   leaveListPageResultValidator,
   leaveListRowResultValidator,
 } from "./peopleWorkflowReturnContracts";
-import { assertReferenceDate } from "./referenceTimePolicy";
+import { assertReferenceDate, shiftCalendarDate } from "./referenceTimePolicy";
 import { assertStillAsSeen, seenArgs, seenDate, seenText } from "./seenValues";
 
 const leaveStatusValidator = v.union(
@@ -378,24 +379,51 @@ export async function loadVisibleLeaveListRow(
   };
 }
 
+/** The newest leave first. With a day, the leave that can touch its week, the latest start first. */
+function leaveListSource(
+  ctx: QueryCtx,
+  status: Doc<"staffLeaveRecords">["status"] | undefined,
+  weekOf: string
+) {
+  const records = ctx.db.query("staffLeaveRecords");
+  if (weekOf) {
+    const { weekEnd, weekStart } = calendarWeek(weekOf);
+    return records
+      .withIndex("by_startDate", (q) =>
+        q
+          .gte("startDate", shiftCalendarDate(weekStart, -LEAVE_LOOKBACK_DAYS))
+          .lte("startDate", weekEnd)
+      )
+      .order("desc");
+  }
+  return status
+    ? records.withIndex("by_status_and_createdAt", (q) => q.eq("status", status)).order("desc")
+    : records.withIndex("by_createdAt").order("desc");
+}
+
 export const list = query({
   args: {
     paginationOpts: paginationOptsValidator,
+    /** The reader's own day, YYYY-MM-DD, whose week "awayThisWeek" means. */
+    referenceDate: v.optional(v.string()),
+    show: v.optional(v.literal("awayThisWeek")),
     staffId: v.optional(v.string()),
     status: v.optional(leaveStatusValidator),
   },
   handler: async (ctx, args) => {
+    const set = listSet("staffLeaveRecords", args.show);
+    const today = set ? assertReferenceDate(args.referenceDate ?? "") : "";
     const [access, staffRows, page] = await Promise.all([
       requireStaff(ctx, PERMISSIONS.VIEW_LEAVE),
       ctx.db.query("staffUsers").withIndex("by_name").take(500),
-      applyCrmCursorFilters(
-        ctx.db.query("staffLeaveRecords").withIndex("by_createdAt").order("desc"),
-        { equals: { staffId: args.staffId, status: args.status } }
-      ).paginate(boundedPaginationOptions(args.paginationOpts)),
+      applyCrmCursorFilters(leaveListSource(ctx, args.status, today), {
+        equals: { staffId: args.staffId, status: args.status },
+      }).paginate(boundedPaginationOptions(args.paginationOpts)),
     ]);
     const approverCache = new Map<string, Id<"staffUsers"> | null>();
 
-    const result = await mapInBoundedBatches(page.page, (leave) =>
+    const shown = set ? page.page.filter((leave) => set.holds(leave, today)) : page.page;
+    const result = await mapInBoundedBatches(shown, (leave) =>
       loadVisibleLeaveListRow(ctx, access, leave, staffRows, approverCache)
     );
 

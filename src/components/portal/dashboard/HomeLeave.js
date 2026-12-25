@@ -7,16 +7,13 @@ import {
   leaveDurationText,
 } from "@/components/portal/workspace/admin/leaveViewModel";
 import { useRowDecisions } from "@/components/portal/workspace/useRowDecisions";
-import { buildDashboardListUrl } from "@/lib/portal/dashboardLinks";
+import { buildFigureHref } from "@/lib/portal/dashboardLinks";
 import { getNotificationHref } from "@/lib/portal/notificationPaths";
 import { shortTravelDates } from "@/lib/portal/shortText";
 import { HomeQueueList, HomeQueueRow, HomeRowActions } from "./HomeQueue";
 import { HomeEmptyLine, HomeSection } from "./HomeSection";
 import { formatTotal, HOME_ROWS, waitingText } from "./homeFormat";
 import { useFocusAfterDecision } from "./useFocusAfterDecision";
-
-const leaveList = (status) =>
-  buildDashboardListUrl({ listFilters: { status }, view: "employees-on-leave" });
 
 const factsText = (facts) => facts.filter(Boolean).join(" · ");
 
@@ -102,7 +99,7 @@ export function HomeLeave({ data, decideLeave, today }) {
     <HomeSection
       count={formatTotal(data.total, data.complete)}
       headingRef={headingRef}
-      link={{ all: "pending leave", href: leaveList("Pending") }}
+      link={{ all: "pending leave", href: buildFigureHref("pendingLeave") }}
       note={decidableNote(data)}
       title="Leave waiting for a decision"
     >
@@ -145,7 +142,7 @@ export function HomeAway({ data, today }) {
   return (
     <HomeSection
       count={formatTotal(data.total, data.complete)}
-      link={{ all: "approved leave", href: leaveList("Approved") }}
+      link={{ all: "leave this week", href: buildFigureHref("awayThisWeek") }}
       note={data.total > people ? `The first ${people} are shown.` : ""}
       title="Away this week"
     >

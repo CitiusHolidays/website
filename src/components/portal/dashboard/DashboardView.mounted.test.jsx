@@ -722,9 +722,21 @@ describe("Three rows and the way to the rest", () => {
   for (const [role, title, count, all, href] of [
     ["Directors", "Waiting for your decision", "40", "pending approvals", "/portal/approvals"],
     ["HR", "Leave waiting for a decision", "11", "pending leave", "/portal/employees-on-leave"],
-    ["Finance", "Overdue balances", "24", "invoices", "/portal/finance"],
-    ["Sales", "Your queries that need you", "37", "queries", "/portal/queries"],
-    ["Contracting", "To cost or send", "37", "contracting queries", "/portal/contracting"],
+    ["Finance", "Overdue balances", "24", "overdue invoices", "/portal/finance?f_show=overdue"],
+    [
+      "Sales",
+      "Your queries that need you",
+      "37",
+      "queries that need you",
+      "/portal/queries?f_show=needsYou",
+    ],
+    [
+      "Contracting",
+      "To cost or send",
+      "37",
+      "queries to cost or send",
+      "/portal/contracting?f_show=toCost",
+    ],
   ]) {
     test(`${role}: ${title}`, async () => {
       answerWith(FIVE);
@@ -755,9 +767,9 @@ describe("Three rows and the way to the rest", () => {
         answerWith(departures(5, 5));
         const section = block(await mountHome(role), TITLE);
         const button = fold(section);
-        expect([cards(section), head(section)]).toEqual([3, "Show 2 moreAll Job Cards"]);
+        expect([cards(section), head(section)]).toEqual([3, "Show 2 moreSee all departures"]);
         const page = section.querySelector('a[href^="/portal/job-cards"]');
-        expect(page.textContent).toBe("All Job Cards");
+        expect(page.getAttribute("href")).toBe("/portal/job-cards?f_show=departing");
         button.focus();
         await press(button);
         expect([cards(section), button.textContent]).toEqual([5, "Show fewer"]);
@@ -771,19 +783,19 @@ describe("Three rows and the way to the rest", () => {
     test("With more than the server sends it says how many are shown", async () => {
       answerWith(departures(6, 9));
       const section = block(await mountHome("Directors"), TITLE);
-      expect(head(section)).toBe("3 of 9 shownShow 3 moreAll Job Cards");
+      expect(head(section)).toBe("3 of 9 shownShow 3 moreSee all departures");
       await press(fold(section));
       expect(cards(section)).toBe(6);
-      expect(head(section)).toBe("6 of 9 shownShow fewerAll Job Cards");
+      expect(head(section)).toBe("6 of 9 shownShow fewerSee all departures");
     });
 
     test("A count that was cut says so, and three or fewer need no button", async () => {
       answerWith(departures(3, 3, false));
       const cut = block(await mountHome("Directors"), TITLE);
-      expect(head(cut)).toBe("3 of 3+ shownAll Job Cards");
+      expect(head(cut)).toBe("3 of 3+ shownSee all departures");
       expect(fold(cut)).toBeNull();
       answerWith(departures(3, 3));
-      expect(head(block(await mountHome("Directors"), TITLE))).toBe("All Job Cards");
+      expect(head(block(await mountHome("Directors"), TITLE))).toBe("See all departures");
     });
   });
 

@@ -1,6 +1,6 @@
 import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
-import { listSet } from "./figureLists";
+import { FIRST_DUE_DATE, listSet } from "./figureLists";
 import { getVisibleJob } from "./jobCardVisibility";
 import { PERMISSIONS, type PortalAccess, requireStaff } from "./lib";
 import {
@@ -11,6 +11,7 @@ import {
   mapInBoundedBatches,
   paginateRanges,
 } from "./paginationPolicy";
+import { assertReferenceDate } from "./referenceTimePolicy";
 
 /** An invoice as the lists show it, or null for a person who may not see its Job Card. */
 async function presentInvoiceListRow(
@@ -49,13 +50,31 @@ interface InvoiceListFilters {
   createdAtFrom?: number;
   createdAtTo?: number;
   jobCardId?: string;
-  show?: "unpaid";
+  /** The reader's own day, YYYY-MM-DD, which "overdue" is measured by. */
+  referenceDate?: string;
+  show?: "overdue" | "unpaid";
   status?: string;
 }
 
 function invoiceListRanges(ctx: QueryCtx, args: InvoiceListFilters) {
   const equals = { jobCardId: args.jobCardId, status: args.status };
   const invoices = () => ctx.db.query("invoices");
+  if (args.show === "overdue") {
+    const today = assertReferenceDate(args.referenceDate ?? "");
+    return [true, undefined].map((outstanding) =>
+      applyCrmCursorFilters(
+        invoices()
+          .withIndex("by_hasOutstandingBalance_and_dueDate", (q) =>
+            q
+              .eq("hasOutstandingBalance", outstanding)
+              .gte("dueDate", FIRST_DUE_DATE)
+              .lt("dueDate", today)
+          )
+          .order("asc"),
+        { createdAtFrom: args.createdAtFrom, createdAtTo: args.createdAtTo, equals }
+      )
+    );
+  }
   if (args.show === "unpaid") {
     // Invoices from before the balance flag carry none; their balance decides below.
     return [true, undefined].map((outstanding) =>
@@ -89,7 +108,9 @@ export async function handleListInvoices(
   const page = await paginateRanges(invoiceListRanges(ctx, args), args.paginationOpts);
   const set = listSet("invoices", args.show);
   const rows = await mapInBoundedBatches(page.page, async (invoice) =>
-    set && !set.holds(invoice, "") ? null : await presentInvoiceListRow(ctx, access, invoice)
+    set && !set.holds(invoice, args.referenceDate ?? "")
+      ? null
+      : await presentInvoiceListRow(ctx, access, invoice)
   );
   return { ...page, page: compactPageItems(rows) };
 }

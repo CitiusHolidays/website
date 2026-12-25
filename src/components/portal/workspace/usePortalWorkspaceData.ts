@@ -48,6 +48,7 @@ import {
   type DateBounds,
   invoiceListArguments,
   jobCardListArguments,
+  leaveListArguments,
   matchingOption,
   pnrListArguments,
   proposalListArguments,
@@ -106,7 +107,6 @@ const PASSENGER_EXPORT_MODALS = [
   "visaExport",
 ];
 
-const LEAVE_STATUSES = ["Rejected", "Pending", "Approved"] as const;
 const TOUR_MANAGER_STATUSES = ["Available", "Assigned", "Inactive"] as const;
 
 function usePaginationControl(
@@ -1217,16 +1217,14 @@ function useLeaveWorkspaceData(context: WorkspaceQueryContext) {
   const page = usePaginatedQuery(
     api.crm.leave.list,
     context.canFetch && context.needs("leaves") && context.has(P.VIEW_LEAVE)
-      ? {
-          staffId: context.listFilters.staffId || undefined,
-          status: matchingOption(context.listFilters.status, LEAVE_STATUSES),
-        }
+      ? leaveListArguments(context)
       : "skip",
     { initialNumItems: PAGE_SIZE }
   );
   const pagination = usePaginationControl(
     page,
-    JSON.stringify({ listFilters: context.listFilters, view: context.view })
+    JSON.stringify({ listFilters: context.listFilters, view: context.view }),
+    automaticLoadsFor(context)
   );
   const balances = useQuery(api.crm.leave.balances, leaveBalanceArguments(context) ?? "skip");
   return {
