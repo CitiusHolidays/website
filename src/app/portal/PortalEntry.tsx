@@ -1,7 +1,13 @@
 "use client";
 
 import { type ReactNode, Suspense, startTransition, useEffect, useState } from "react";
-import { answerMouseDown, answerPress, HOLD_EARLY_PRESSES, replayEarlyPresses } from "./earlyPress";
+import {
+  answerMouseDown,
+  answerPointerDown,
+  answerPress,
+  HOLD_EARLY_PRESSES,
+  replayEarlyPresses,
+} from "./earlyPress";
 
 /**
  * React's streaming script holds finished content until 300 ms after the last thing it showed, and
@@ -59,6 +65,7 @@ export default function PortalEntry({
         data-portal-entry
         onClickCapture={answerPress}
         onMouseDownCapture={answerMouseDown}
+        onPointerDownCapture={answerPointerDown}
       >
         <Suspense fallback={fallback}>{children}</Suspense>
       </div>

@@ -10,8 +10,12 @@ interface EarlyPress {
   /** The mouse or finger went down and React did not answer, so the click after it is half a press. */
   down: boolean;
   held: HeldPress | null;
+  /** The pressed button went away before the click, which now lands on whatever is there instead. */
+  kept: boolean;
   /** The press is being given again, so the script does not hold it as a new one. */
   replaying: boolean;
+  /** Where a press began that React did not answer. */
+  start: { held: HeldPress; x: number; y: number } | null;
 }
 
 declare global {
@@ -23,20 +27,34 @@ declare global {
 /** Kept in step with the wrapper in `PortalEntry`: what opens outside it was never sent by the server. */
 const BUTTONS = '[data-portal-entry] button[type="button"]';
 
+/** A finger that moved further than this did not press. */
+const SAME_PLACE_PX = 10;
+
 /**
  * Runs in the page before anything can be pressed. It holds the last press on a button until React
  * answers it. Links and form fields work without React and are left to the browser, and pressing
- * anything else, or Escape, forgets the held press.
+ * anything else, or Escape, forgets the held press. The first touch can make React draw the page again
+ * while its code is on the way: the button is gone when the finger lifts, and no click reaches it.
  */
 export const HOLD_EARLY_PRESSES = `(()=>{
-const p=window.citiusEarlyPress={down:false,held:null,replaying:false};
+const p=window.citiusEarlyPress={down:false,held:null,kept:false,replaying:false,start:null};
 const on=(type,run)=>addEventListener(type,run,true);
+const buttonAt=(e)=>e.target.closest?.('${BUTTONS}');
+const hold=(button)=>({at:performance.now(),button,href:location.href,label:button.textContent+"|"+button.getAttribute("aria-label")});
+on("pointerdown",(e)=>{const button=e.button?null:buttonAt(e);p.kept=false;p.start=button?{held:hold(button),x:e.clientX,y:e.clientY}:null});
+on("pointercancel",()=>{p.start=null});
+on("pointerup",(e)=>{
+const s=p.start;p.start=null;
+if(s&&!s.held.button.getClientRects().length&&Math.hypot(e.clientX-s.x,e.clientY-s.y)<${SAME_PLACE_PX}){p.held=s.held;p.kept=true}
+});
 on("mousedown",()=>{p.down=true});
 on("keydown",(e)=>{p.down=false;if(e.key==="Escape")p.held=null});
 on("click",(e)=>{
 if(p.replaying)return;
-const button=e.target.closest?.('${BUTTONS}');
-p.held=button?{at:performance.now(),button,href:location.href,label:button.textContent+"|"+button.getAttribute("aria-label")}:null;
+const button=buttonAt(e);
+const kept=p.kept;p.kept=false;
+if(kept&&!e.target.closest?.("button,a,input,select,textarea,label")){e.stopImmediatePropagation();return}
+p.held=button?hold(button):null;
 if(button&&p.down&&e.detail)e.stopImmediatePropagation();
 p.down=false;
 })})()`;
@@ -63,6 +81,13 @@ export function answerPress() {
   const early = window.citiusEarlyPress;
   if (early) {
     early.held = null;
+  }
+}
+
+export function answerPointerDown() {
+  const early = window.citiusEarlyPress;
+  if (early) {
+    early.start = null;
   }
 }
 

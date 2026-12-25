@@ -141,6 +141,26 @@ test("A press waits for a part of the page whose code is still on its way", asyn
   expect(presses).toEqual(["new"]);
 });
 
+test("A press whose button is drawn again under the finger acts once", async () => {
+  openPage(<Page />);
+  const button = find("#new");
+  const pointer = (type: string, target: Element) =>
+    target.dispatchEvent(new dom.window.PointerEvent(type, { bubbles: true }));
+  pointer("pointerdown", button);
+  const page = find("main");
+  const again = button.cloneNode(true);
+  button.remove();
+  // The button is gone, so the rest of the press lands on the page around it.
+  mouse("mousedown", "main");
+  pointer("pointerup", page);
+  mouse("mouseup", "main");
+  mouse("click", "main");
+  page.prepend(again);
+  await start(<Page />);
+  await aFewTries();
+  expect(presses).toEqual(["new"]);
+});
+
 test("Only the last button pressed acts", async () => {
   openPage(<Page />);
   press("#delete");
