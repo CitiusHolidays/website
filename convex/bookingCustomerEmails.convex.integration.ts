@@ -375,7 +375,7 @@ describe("a payment that does not match the booking", () => {
       expect(await t.run((ctx) => ctx.db.query("bookingInvoices").collect())).toEqual([]);
       const booking = await t.run((ctx) => ctx.db.get("bookings", bookingId));
       expect(booking).toMatchObject({
-        paymentMismatch: { expectedAmount: 12_500_000, paidAmount: 100, paymentId: "pay_1" },
+        paymentCases: [{ expectedAmount: 12_500_000, paidAmount: 100, paymentId: "pay_1" }],
         status: "pending",
       });
       const trip = booking ? await t.run((ctx) => ctx.db.get("trips", booking.tripId)) : null;

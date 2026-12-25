@@ -313,17 +313,16 @@ describe("ConfirmBookingByOrderId transitions", () => {
       trips: [baseTrip({ availableSeats: 1 })],
     });
 
-    await expect(
+    const result = await confirmBookingByOrderIdHandler(
       // SAFETY: This test controls the asserted value at the framework boundary below.
-      confirmBookingByOrderIdHandler(
-        fromAny<never, unknown>(ctx),
-        captureArgs("pay_late", "payment.captured")
-      )
-    ).rejects.toThrow("No seats available for confirmation");
+      fromAny<never, unknown>(ctx),
+      captureArgs("pay_late", "payment.captured")
+    );
 
+    expect(result).toMatchObject({ paymentHold: "seats_unavailable", success: false });
     expect(tables.bookings[0]?.status).toBe("failed");
     expect(tables.trips[0]?.availableSeats).toBe(1);
-    expect(tables.bookingPaymentEvents).toHaveLength(0);
+    expect(tables.bookingPaymentEvents).toHaveLength(1);
   });
 
   test("Serialized concurrent capture retries debit inventory once", async () => {
@@ -396,14 +395,18 @@ describe("Paid amount and currency check", () => {
 
     expect(result).toMatchObject({ paymentMismatch: true, status: "pending", success: false });
     expect(tables.bookings[0]).toMatchObject({
-      paymentMismatch: {
-        expectedAmount: 1000,
-        expectedCurrency: "INR",
-        paidAmount: 999,
-        paidCurrency: "INR",
-        paymentId: "pay_short",
-        providerEventId: "razorpay:payment.captured:pay_short",
-      },
+      paymentCases: [
+        {
+          expectedAmount: 1000,
+          expectedCurrency: "INR",
+          paidAmount: 999,
+          paidCurrency: "INR",
+          paymentId: "pay_short",
+          providerEventId: "razorpay:payment.captured:pay_short",
+          reason: "amount_mismatch",
+          refundedAmount: 0,
+        },
+      ],
       status: "pending",
     });
     expect(tables.bookings[0]?.confirmedAt).toBeUndefined();
@@ -435,7 +438,7 @@ describe("Paid amount and currency check", () => {
 
     expect(result).toMatchObject({ paymentMismatch: true, success: false });
     expect(tables.bookings[0]?.status).toBe("pending");
-    expect(tables.bookings[0]?.paymentMismatch).toMatchObject({ paidCurrency: "USD" });
+    expect(tables.bookings[0]?.paymentCases).toMatchObject([{ paidCurrency: "USD" }]);
     expect(tables.trips[0]?.availableSeats).toBe(8);
   });
 
@@ -480,7 +483,7 @@ describe("Paid amount and currency check", () => {
       expect(results.map((result) => result.success)).toEqual([true, true, true, true]);
       expect(results.filter((result) => result.alreadyConfirmed === false)).toHaveLength(1);
       expect(tables.bookings[0]?.status).toBe("confirmed");
-      expect(tables.bookings[0]?.paymentMismatch).toBeUndefined();
+      expect(tables.bookings[0]?.paymentCases).toBeUndefined();
       expect(tables.trips[0]?.availableSeats).toBe(6);
       expect(scheduled).toBe(1);
       expect(tables.bookingPaymentEvents).toHaveLength(2);
