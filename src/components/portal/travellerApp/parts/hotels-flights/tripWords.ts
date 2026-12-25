@@ -119,7 +119,11 @@ export function phoneFlights(flights: readonly Flight[], groupId: string | undef
   };
 }
 
+const NEEDS_NEW_TICKET = "If they still fly, they need a new ticket.";
+
 export interface HiddenWords {
+  /** When others miss the flight for `text`: those whose ticket was cancelled or seat released. */
+  cancelled: string | null;
   href: string;
   link: string;
   text: string;
@@ -128,14 +132,19 @@ export interface HiddenWords {
 
 /** Why some travellers do not see a flight, and what staff do first. */
 export function hiddenWords(flight: Flight, jobCardId: string): HiddenWords | null {
-  const { hiddenBy, isFor, seenBy } = flight;
+  const { cancelled: gone, hiddenBy, isFor, seenBy } = flight;
   if (!hiddenBy || seenBy === null || isFor === null) {
     return null;
   }
   const who = seenBy === 0 ? "Travellers" : travellers(isFor - seenBy);
   const title = `${who} can't see this flight${seenBy === 0 ? " yet" : ""}.`;
+  const cancelled =
+    gone && hiddenBy !== "cancelled"
+      ? `${gone.toLocaleString("en-IN")} of them instead had a ticket cancelled or seat released. ${NEEDS_NEW_TICKET}`
+      : null;
   if (hiddenBy === "bookings") {
     return {
+      cancelled,
       href: travellerTicketsHref(jobCardId),
       link: "Open tickets",
       text: "A seat or ticket also puts them on another flight that day, and the two don't connect.",
@@ -144,19 +153,22 @@ export function hiddenWords(flight: Flight, jobCardId: string): HiddenWords | nu
   }
   if (hiddenBy === "cancelled") {
     return {
+      cancelled,
       href: travellerTicketsHref(jobCardId),
       link: "Open tickets",
-      text: "Their ticket was cancelled or their seat released. If they still fly, they need a new ticket.",
+      text: `Their ticket was cancelled or their seat released. ${NEEDS_NEW_TICKET}`,
       title,
     };
   }
   return {
+    cancelled,
     href: jobPnrsHref(jobCardId),
     link: "Open PNRs",
-    text:
-      hiddenBy === "seats"
-        ? "It has seats for others, not for them. Choose this flight on their PNR."
-        : "Another flight leaves the same day. Choose each traveller's flight on their PNR.",
+    text: {
+      newBooking: "Their new booking has no flight yet. Choose the flight on their PNR.",
+      sameDay: "Another flight leaves the same day. Choose each traveller's flight on their PNR.",
+      seats: "It has seats for others, not for them. Choose this flight on their PNR.",
+    }[hiddenBy],
     title,
   };
 }

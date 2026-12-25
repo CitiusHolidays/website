@@ -657,6 +657,15 @@ describe("Mounted spreadsheet modal loading boundary", () => {
       ],
     });
     const change = (key, travellers) => ({
+      apps: [
+        {
+          change: "leaves",
+          id: "flight-2",
+          name: "Feeder",
+          sameDayAs: ["Group A itinerary 1"],
+          travellers: 1,
+        },
+      ],
       flights: [
         {
           becomes: itinerary("05:10"),
@@ -667,7 +676,6 @@ describe("Mounted spreadsheet modal loading boundary", () => {
         },
       ],
       key,
-      losing: 1,
     });
     const render = () =>
       act(async () =>
@@ -705,13 +713,37 @@ describe("Mounted spreadsheet modal loading boundary", () => {
         "1 flight will change for travellers with a booking"
       );
       expect(document.body.textContent).toContain("Group A itinerary 1 · 2 travellers");
-      expect(document.body.textContent).toContain("1 traveller will see fewer flights than now.");
+      expect(document.body.textContent).toContain(
+        "“Feeder” will no longer show for 1 traveller: “Group A itinerary 1” is on the same day."
+      );
       expect(document.body.textContent).toContain("Tue 12/01/2027, 05:10 to 11:25 · TA\u00a0101");
       expect(document.body.textContent).toContain("changes to confirm");
       expect(upload().disabled).toBe(true);
 
       await act(async () => box().click());
       expect(upload().disabled).toBe(false);
+
+      // No flight reads otherwise, but their app shows others.
+      const only = { apps: [{ ...bookedChanges.apps[0], change: "comes", sameDayAs: [] }] };
+      bookedChanges = { ...only, flights: [], key: "only" };
+      await render();
+      expect(document.body.textContent).toContain(
+        "Travellers with a booking will see other flights"
+      );
+      expect(document.body.textContent).toContain("“Feeder” will also show for 1 traveller.");
+      expect(document.body.textContent).toContain("Change what they see");
+      bookedChanges = { ...only, apps: [{ ...only.apps[0], change: "moves" }], flights: [] };
+      await render();
+      expect(document.body.textContent).toContain(
+        "“Feeder” will show on another day or in another order for 1 traveller."
+      );
+      // Too much to read.
+      bookedChanges = { ...change("large", null), apps: null };
+      await render();
+      expect(document.body.textContent).toContain("Some may see fewer flights than now.");
+      bookedChanges = change("two", 2);
+      await render();
+      await act(async () => box().click());
 
       // Someone else booked it meanwhile: the answer was to two travellers.
       bookedChanges = change("three", 3);

@@ -1,4 +1,4 @@
-import type { FunctionArgs } from "convex/server";
+import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { describe, expect, test } from "vitest";
 import { api } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -40,6 +40,30 @@ const ALIKE = new Map([
 ]);
 const read = (text: string | null) =>
   (ALIKE.get(text ?? "") ?? text ?? "").replaceAll(/\s/g, "").toLowerCase();
+
+/** One side of a listed flight, as staff read it. */
+const asRead = (side: { group: string | null; legs: Record<string, string | null>[] } | null) =>
+  side && [side.group, ...side.legs.flatMap((leg) => Object.values(leg).map(read))].join("|");
+
+/**
+ * What staff could not make out from a question: a listed flight without a difference, a flight that
+ * leaves an app without a reason, or nothing said at all.
+ */
+function unclearIn(question: FunctionReturnType<typeof listBookedFlightChanges>) {
+  if (!question) {
+    return [];
+  }
+  const { apps, flights } = question;
+  const changed = new Set(flights.map(({ id }) => id));
+  const unsaid = apps?.filter(
+    ({ change, id, sameDayAs }) => change === "leaves" && !(changed.has(id) || sameDayAs.length > 0)
+  );
+  return [
+    ...flights.filter(({ becomes, now }) => asRead(now) === asRead(becomes)),
+    ...(unsaid ?? []),
+    ...(flights.length > 0 || apps?.length ? [] : ["nothing said"]),
+  ];
+}
 
 function numbers(seed: number) {
   let state = seed;
@@ -232,7 +256,8 @@ function sheets({ below, one }: Random, batchIds: readonly Id<"travelBatches">[]
 }
 
 describe("made-up sheets", () => {
-  test.each([1, 2, 3, 4])(
+  // The last three met a day without a year, and flights that only change places.
+  test.each([1, 2, 3, 4, 13, 32, 37])(
     "series %i: no app of a booked traveller changes unasked",
     async (seed) => {
       const f = await trip();
@@ -265,8 +290,9 @@ describe("made-up sheets", () => {
           needless: false,
           round,
         });
+        expect({ round, unclear: unclearIn(question) }).toEqual({ round, unclear: [] });
         tally[question ? "asked" : "silent"] += 1;
-        tally.losing += question?.losing ? 1 : 0;
+        tally.losing += question?.apps?.some(({ change }) => change === "leaves") ? 1 : 0;
         tally.notBooked += question && !isBookedChanged ? 1 : 0;
       }
       // A series is worth something only if it meets every kind.

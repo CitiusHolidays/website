@@ -3,6 +3,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { groupDates } from "../customerApp";
 import { type FlightLegRow, type FlightRow, flightLegs } from "../lib/customerTripDetails";
 import {
+  awaitingFlight,
   flightsOfTraveller,
   knownFlights,
   leftFlights,
@@ -24,6 +25,8 @@ const MAX_BOOKED_PNRS = 1000;
 const NONE: ReadonlySet<string> = new Set();
 
 export interface FlightRecords {
+  /** Travellers with a live ticket or seat whose PNR has no flight yet. */
+  awaiting: ReturnType<typeof awaitingFlight>;
   /** Flights a PNR of the trip has. */
   booked: ReadonlySet<string>;
   /** The flights the records name for each traveller. */
@@ -33,7 +36,13 @@ export interface FlightRecords {
   /** Flights that seat somebody. */
   others: ReadonlySet<string>;
 }
-const NO_RECORDS: FlightRecords = { booked: NONE, known: new Map(), left: new Map(), others: NONE };
+const NO_RECORDS: FlightRecords = {
+  awaiting: new Set(),
+  booked: NONE,
+  known: new Map(),
+  left: new Map(),
+  others: NONE,
+};
 
 type Ctx = MutationCtx | QueryCtx;
 
@@ -62,7 +71,8 @@ export async function readFlightRecords(
     pnrsWithFlight(ctx, jobCardId),
   ]);
   const tickets =
-    pnrs.length > 0
+    pnrs.length > 0 ||
+    seats.some(({ flightGroupId, status }) => flightGroupId && status === "Available")
       ? await ctx.db
           .query("tickets")
           .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
@@ -73,6 +83,7 @@ export async function readFlightRecords(
   return {
     records: whole
       ? {
+          awaiting: awaitingFlight({ pnrs, seats, tickets }),
           booked: new Set(pnrs.flatMap(({ flightGroupId }) => flightGroupId ?? [])),
           known: knownFlights({ pnrs, seats, tickets }),
           left: leftFlights({ pnrs, seats, tickets }),
@@ -87,7 +98,10 @@ export async function readFlightRecords(
   };
 }
 
-export type FlightView = TravellerFlights<Doc<"flightGroups">>;
+export interface FlightView extends TravellerFlights<Doc<"flightGroups">> {
+  /** A live ticket or seat of theirs has yet to get its flight. */
+  isAwaiting: boolean;
+}
 
 export const readFlightLegs = (ctx: Ctx, jobCardId: Id<"jobCards">) =>
   ctx.db
@@ -135,10 +149,11 @@ export function legsReader<Flight extends FlightRow>({
 export function viewsOf<Flight extends FlightRow>(
   trip: TripItineraries<Flight>,
   travellers: readonly Doc<"travellers">[],
-  { known, left, others }: FlightRecords
+  { awaiting, known, left, others }: FlightRecords
 ) {
   const legsFor = legsReader(trip);
   const views = new Map<string, TravellerFlights<Flight>>();
+  const flights = new Set<string>(trip.flightGroups.map(({ _id }) => _id));
   return new Map(
     travellers.map(({ _id, travelBatchId }) => {
       const mine = known.get(_id) ?? NONE;
@@ -153,7 +168,9 @@ export function viewsOf<Flight extends FlightRow>(
           legsFor(travelBatchId)
         );
       views.set(key, view);
-      return [_id, view] as const;
+      // A PNR whose flight is gone has none.
+      const isAwaiting = awaiting.has(_id) || [...mine].some((id) => !flights.has(id));
+      return [_id, { ...view, isAwaiting }] as const;
     })
   );
 }

@@ -44,8 +44,11 @@ const bookingFlightValidator = v.object({
 export const bookingFlightsResultValidator = v.object({
   flights: v.array(bookingFlightValidator),
   pnrFlightId: v.union(v.id("flightGroups"), v.null()),
-  /** The seat the ticket's traveller keeps on the PNR the ticket is moved away from. */
-  seatLeft: v.union(v.object({ seatNumber: v.string(), travellerName: v.string() }), v.null()),
+  /** The seats the ticket's traveller keeps on the PNR the ticket is moved away from. */
+  seatLeft: v.union(
+    v.object({ seatNumbers: v.array(v.string()), travellerName: v.string() }),
+    v.null()
+  ),
   /** Null when no PNR was named, it is not the person's to change, or it has too many rows. */
   travellerCount: v.union(v.number(), v.null()),
 });
@@ -146,8 +149,8 @@ async function countTravellers(
 }
 
 /**
- * The seat a traveller still has on the PNR a ticket is saved with, when the form moves the ticket
- * to another PNR. It keeps them on the old flight until somebody changes it.
+ * The seats a traveller still has on the PNR a ticket is saved with, when the form moves the ticket
+ * to another PNR. Each keeps them on the old flight until somebody changes it.
  */
 async function seatLeftBehind(
   ctx: QueryCtx,
@@ -171,8 +174,10 @@ async function seatLeftBehind(
   if (traveller?.jobCardId !== jobCardId || !travellerInGroupScope(scope, traveller)) {
     return null;
   }
-  const seat = seats.find((row) => row.pnrId === ticket.pnrId && isOnBooking(row));
-  return seat ? { seatNumber: seat.seatNumber, travellerName: traveller.fullName } : null;
+  const seatNumbers = seats
+    .flatMap((row) => (row.pnrId === ticket.pnrId && isOnBooking(row) ? [row.seatNumber] : []))
+    .sort((left, right) => left.localeCompare(right, "en", { numeric: true }));
+  return seatNumbers.length > 0 ? { seatNumbers, travellerName: traveller.fullName } : null;
 }
 
 const firstDeparture = ({
@@ -184,7 +189,7 @@ const firstDeparture = ({
 /**
  * What the PNR, ticket and seat forms need to know of a Job Card's flights: each flight, whether
  * this person may choose it, and for one PNR its flight and how many travellers are on it. For a
- * ticket that is moved to it, also the seat its traveller leaves on the old one.
+ * ticket that is moved to it, also the seats its traveller leaves on the old one.
  */
 export async function handleListBookingFlights(
   ctx: QueryCtx,

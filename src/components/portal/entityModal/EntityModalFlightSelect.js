@@ -54,18 +54,23 @@ export function EntityModalFlightSelect({ form, patchForm }) {
   return <FlightField booking={booking} form={form} patchForm={patchForm} />;
 }
 
-/** A ticket moves to another PNR, and the seat on the old one does not move with it. */
-function SeatLeft({ jobCardId, seat: { seatNumber, travellerName } }) {
+/** A ticket moves to another PNR, and the seats on the old one do not move with it. */
+function SeatLeft({ jobCardId, seat: { seatNumbers, travellerName } }) {
+  const one = seatNumbers.length === 1;
   return (
     <span className="mt-1 block text-brand-dark" role="status">
-      {travellerName} keeps seat {seatNumber} on the old PNR.{" "}
+      {travellerName} keeps{" "}
+      {one
+        ? `seat ${seatNumbers[0]}`
+        : `${seatNumbers.length} seats (${[...new Set(seatNumbers)].join(", ")})`}{" "}
+      on the old PNR.{" "}
       <a
         className="font-medium text-citius-blue hover:underline"
         href={travellerSeatsHref(jobCardId, travellerName)}
         rel="noopener"
         target="_blank"
       >
-        Change it in Seat Allocation
+        Change {one ? "it" : "them"} in Seat Allocation
       </a>
     </span>
   );

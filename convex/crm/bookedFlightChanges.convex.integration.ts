@@ -193,13 +193,23 @@ describe("a sheet that changes another flight of someone on a booking", () => {
       const newest = await ctx.db.query("flightGroups").order("desc").first();
       await ctx.db.patch("pnrs", f.mine.pnrId, { flightGroupId: newest?._id });
     });
+    // A flight of that day that is none of theirs has no part in it.
+    await f.upload([
+      one({ importKey: "sheet|3|0", origin: "CCU" }, { groupIndex: 3, name: "Not theirs" }),
+    ]);
     const late = one({
       arriveTime: "03:00",
       departTime: "02:00",
       destination: "BOM",
       origin: "DEL",
     });
-    expect(await f.question([late])).toMatchObject({ flights: [{ name: "Other" }], losing: 1 });
+    expect(await f.question([late])).toMatchObject({
+      apps: [
+        { change: "leaves", name: "Other", sameDayAs: ["Out and back"], travellers: 1 },
+        { change: "leaves", name: "Out and back", sameDayAs: ["Other"], travellers: 1 },
+      ],
+      flights: [{ name: "Other" }],
+    });
     expect(await f.upload([late])).toContain(ASK);
   });
 
@@ -208,8 +218,8 @@ describe("a sheet that changes another flight of someone on a booking", () => {
     const later = one({ dateLabel: "20/02/2027" });
     // A new flight on a day they have none: it comes into their app.
     expect(await f.question([later])).toMatchObject({
+      apps: [],
       flights: [{ name: "Other", now: null, travellers: 2 }],
-      losing: 0,
     });
     expect(await f.upload([later])).toContain(ASK);
     expect(await f.upload([later], await f.seen([later]))).toBe("saved");
@@ -222,8 +232,50 @@ describe("a sheet that changes another flight of someone on a booking", () => {
     const later = one({ dateLabel: "20/02/2027" });
     await f.upload([later], await f.seen([later]));
     const rival = one({ dateLabel: "20/02/2027", importKey: "sheet|2|0" }, { groupIndex: 2 });
-    expect(await f.question([rival])).toMatchObject({ flights: [{ now: null }], losing: 2 });
+    const takes = {
+      apps: [{ change: "leaves", name: "Other", sameDayAs: ["Rival"], travellers: 2 }],
+      flights: [{ name: "Rival", now: null, travellers: 0 }],
+    };
+    rival.name = "Rival";
+    expect(await f.question([rival])).toMatchObject(takes);
     expect(await f.upload([rival])).toContain(ASK);
+    // Also beside a booked flight that changes, and the answer is not one to another rival.
+    const both = [...f.sheet({ departTime: "05:10" }), rival];
+    expect(await f.question(both)).toMatchObject({
+      apps: takes.apps,
+      flights: [{ name: "Out and back" }, { name: "Rival" }],
+    });
+    const seen = await f.seen(both);
+    rival.segments[0].flightNumber = "SY 9";
+    expect(await f.upload(both, seen)).toContain(ASK);
+  });
+
+  test("a flight whose day is only written another way is not listed, but what the app shows is", async () => {
+    const f = await booked();
+    const later = one({ dateLabel: "20/02/2027" });
+    await f.upload([later], await f.seen([later]));
+    const rival = one({ dateLabel: "20/02/2027", importKey: "sheet|2|0" }, { groupIndex: 2 });
+    rival.name = "Rival";
+    await f.upload([rival], await f.seen([rival]));
+    // Two leave on the 20th, so neither is guessed; the same day in other words counts as another.
+    const reworded = [{ ...rival, segments: [{ ...rival.segments[0], dateLabel: "Sat 20 Feb" }] }];
+    expect(await f.question(reworded)).toMatchObject({
+      apps: [
+        { change: "comes", name: "Other", travellers: 2 },
+        { change: "comes", name: "Rival", travellers: 2 },
+      ],
+      flights: [],
+    });
+    expect(await f.upload(reworded)).toContain(ASK);
+    expect(await f.upload(reworded, await f.seen(reworded))).toBe("saved");
+    // And back again.
+    expect(await f.question([rival])).toMatchObject({
+      apps: [
+        { change: "leaves", name: "Other", sameDayAs: ["Rival"], travellers: 2 },
+        { change: "leaves", name: "Rival", sameDayAs: ["Other"], travellers: 2 },
+      ],
+      flights: [],
+    });
   });
 
   test("a flight written twice in one sheet is compared as its last writing leaves it", async () => {
@@ -342,7 +394,7 @@ describe("size", () => {
     });
     const next = f.sheet({ departTime: "05:10" });
     const changes = await f.question(next);
-    expect(changes).toMatchObject({ flights: [{ travellers: 1002 }], losing: 0 });
+    expect(changes).toMatchObject({ apps: [], flights: [{ travellers: 1002 }] });
     expect(await f.upload(next, changes?.key)).toBe("saved");
   });
   test.each<[Crowded, number]>([
@@ -361,8 +413,8 @@ describe("size", () => {
       );
       const next = f.sheet({ departTime: "05:10" });
       expect(await f.question(next)).toMatchObject({
+        apps: null,
         flights: [{ travellers: null }],
-        losing: null,
       });
       expect(await f.upload(next)).toContain(ASK);
       expect(await f.upload(next, await f.seen(next))).toBe("saved");

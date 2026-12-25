@@ -86,12 +86,7 @@ function Flights({ data }: { data: TripFlights }) {
         <p className="mt-3 text-brand-muted text-sm">Everyone has a flight.</p>
       ) : null}
       <ClashingBookings clashing={clashing} headingRef={clashingRef} jobCardId={jobCardId} />
-      <WithoutFlight
-        hasCancelled={flights.some(({ hiddenBy }) => hiddenBy === "cancelled")}
-        headingRef={withoutRef}
-        jobCardId={jobCardId}
-        without={without}
-      />
+      <WithoutFlight headingRef={withoutRef} jobCardId={jobCardId} without={without} />
     </>
   );
 }

@@ -1,3 +1,5 @@
+import { travellerTicketsHref } from "@/lib/portal/ticketingHrefs";
+import { usePartPlace } from "../../partPlace";
 import { type Flight, type HiddenWords, legRoute, legTimes } from "./tripWords";
 import { WayLink } from "./WayLink";
 
@@ -37,6 +39,7 @@ export function FlightRow({
   onSee: () => void;
   unseenNamed: number | null;
 }) {
+  const { jobCardId } = usePartPlace();
   const { groupCode, isFor, legs, route, seenBy } = flight;
   const counted = isFor !== null && seenBy !== null;
   const unseen = counted ? isFor - seenBy : 0;
@@ -75,6 +78,12 @@ export function FlightRow({
               {hidden.text} <WayLink href={hidden.href}>{hidden.link}</WayLink>
             </p>
           )}
+          {hidden.cancelled ? (
+            <p className={`mt-0.5 text-brand-muted ${META}`}>
+              {hidden.cancelled}{" "}
+              <WayLink href={travellerTicketsHref(jobCardId)}>Open tickets</WayLink>
+            </p>
+          ) : null}
         </div>
       ) : null}
     </li>

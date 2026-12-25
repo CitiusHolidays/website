@@ -36,7 +36,7 @@ function TravellersToHelp({
   list: { count, travellers },
   title,
 }: {
-  /** Why, in a line. */
+  /** Why, in a line; nothing when each name says it. */
   children: ReactNode;
   headingRef: HeadingRef;
   jobCardId: string;
@@ -66,19 +66,26 @@ function TravellersToHelp({
         <span aria-hidden className="size-2 shrink-0 rounded-full bg-portal-attention-mark" />
         {title(count)}
       </h4>
-      <p className={`mt-1 max-w-prose text-pretty text-brand-muted ${META}`}>
-        {children}
-        {travellers
-          ? null
-          : " Their names are on the Travellers list, which your role does not include."}
-      </p>
+      {children || !travellers ? (
+        <p className={`mt-1 max-w-prose text-pretty text-brand-muted ${META}`}>
+          {children}
+          {travellers
+            ? null
+            : " Their names are on the Travellers list, which your role does not include."}
+        </p>
+      ) : null}
       {shown ? (
         <ul className="mt-2 divide-y divide-brand-border" ref={listRef}>
-          {shown.map(({ fullName, groupCode, id }) => (
+          {shown.map(({ fullName, groupCode, id, isCancelled }) => (
             <li className="flex flex-wrap items-center gap-x-5 py-1 text-sm" key={id}>
               <p className="min-w-0 flex-1 basis-40 break-words py-1.5">
                 <span className="font-medium text-brand-dark">{fullName}</span>
                 <span className={`text-brand-muted ${META}`}> · {groupCode ?? "No group"}</span>
+                {isCancelled ? (
+                  <span className={`block text-brand-muted ${META}`}>
+                    Ticket cancelled or seat released. Needs a new ticket to fly.
+                  </span>
+                ) : null}
               </p>
               <PersonLink href={travellerTicketsHref(jobCardId, fullName)} of={fullName}>
                 Tickets
@@ -140,17 +147,18 @@ export function ClashingBookings({
 
 /** The travellers whose app shows no flight. */
 export function WithoutFlight({
-  hasCancelled,
   headingRef,
   jobCardId,
   without,
 }: {
-  /** Whether a cancelled ticket or released seat hides a flight: its PNR is right as it is. */
-  hasCancelled: boolean;
   headingRef: HeadingRef;
   jobCardId: string;
   without: TravellerList;
 }) {
+  // Each has the reason under their name, and their PNR is right as it is.
+  const isOnlyCancelled =
+    without.travellers?.length === without.count &&
+    without.travellers.every(({ isCancelled }) => isCancelled);
   return (
     <TravellersToHelp
       headingRef={headingRef}
@@ -162,9 +170,11 @@ export function WithoutFlight({
           : `${count.toLocaleString("en-IN")} travellers have no flight`
       }
     >
-      Choose the flight on their PNR.
-      {hasCancelled ? " After a cancelled ticket, issue a new one." : null}{" "}
-      <WayLink href={jobPnrsHref(jobCardId)}>Open PNRs</WayLink>
+      {isOnlyCancelled ? null : (
+        <>
+          Choose the flight on their PNR. <WayLink href={jobPnrsHref(jobCardId)}>Open PNRs</WayLink>
+        </>
+      )}
     </TravellersToHelp>
   );
 }

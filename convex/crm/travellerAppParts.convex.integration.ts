@@ -690,8 +690,8 @@ describe("the flights", () => {
       without: {
         count: 2,
         travellers: [
-          { fullName: "asha", groupCode: "B01", id: f.travellerOf.asha },
-          { fullName: "ravi", groupCode: "B02", id: f.travellerOf.ravi },
+          { fullName: "asha", groupCode: "B01", id: f.travellerOf.asha, isCancelled: false },
+          { fullName: "ravi", groupCode: "B02", id: f.travellerOf.ravi, isCancelled: false },
         ],
       },
     });
@@ -867,6 +867,7 @@ describe("the flights", () => {
     });
     const said = await f.flights();
     expect(Object.keys(said.flights[0]).sort()).toEqual([
+      "cancelled",
       "groupCode",
       "hiddenBy",
       "id",
@@ -880,6 +881,7 @@ describe("the flights", () => {
       "fullName",
       "groupCode",
       "id",
+      "isCancelled",
     ]);
     expect(JSON.stringify(said)).not.toMatch(/SECRET|pnr|fare|1A|\+91/i);
   });

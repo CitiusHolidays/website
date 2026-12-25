@@ -6,12 +6,23 @@ import { type BookedFlightChanges, changedLines } from "@/lib/portal/bookedFligh
 
 const META = "text-[length:var(--portal-meta-size)]";
 
-/** "2 travellers will see fewer flights than now." Nothing when there are none. */
-function losingWords(losing: number | null) {
-  if (losing === null) {
-    return "Some may see fewer flights than now.";
-  }
-  return losing > 0 ? `${formatCount(losing, "traveller")} will see fewer flights than now.` : "";
+/** By how many flights change: with none, only what the app shows does. */
+const ACCEPT = ["Change what they see", "Change this flight", "Change these flights"];
+
+const WILL = {
+  comes: "also show",
+  leaves: "no longer show",
+  moves: "show on another day or in another order",
+};
+
+type Move = NonNullable<BookedFlightChanges["apps"]>[number];
+
+/** "“Mumbai group” will no longer show for 2 travellers: “Feeder” is on the same day." */
+function moveWords({ change, name, sameDayAs, travellers }: Move) {
+  const who = travellers === null ? "some travellers" : formatCount(travellers, "traveller");
+  const others = sameDayAs.map((other) => `“${other}”`).join(", ");
+  const why = others ? `: ${others} ${sameDayAs.length === 1 ? "is" : "are"} on the same day` : "";
+  return `“${name}” will ${WILL[change]} for ${who}${why}.`;
 }
 
 /** What an upload changes for travellers with a booking, and the box that says to do it. */
@@ -27,16 +38,28 @@ export function BookedFlightChangesQuestion({
   if (!changes) {
     return null;
   }
-  const { flights, losing } = changes;
+  const { apps, flights } = changes;
   return (
     <section className="col-span-full min-w-0">
       <h3 className="flex items-center gap-2 font-medium text-brand-dark text-sm">
         <span aria-hidden className="size-2 shrink-0 rounded-full bg-portal-attention-mark" />
-        {formatCount(flights.length, "flight")} will change for travellers with a booking
+        {flights.length > 0
+          ? `${formatCount(flights.length, "flight")} will change for travellers with a booking`
+          : "Travellers with a booking will see other flights"}
       </h3>
       <p className={`mt-0.5 text-brand-muted ${META}`}>
-        They see it in their app at once. {losingWords(losing)}
+        They see it in their app at once.
+        {apps ? null : " Some may see fewer flights than now."}
       </p>
+      {apps && apps.length > 0 ? (
+        <ul className="mt-2 space-y-1 text-brand-dark text-sm">
+          {apps.map((move) => (
+            <li className="break-words" key={`${move.change} ${move.id}`}>
+              {moveWords(move)}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       <ul className="mt-1 divide-y divide-brand-border text-sm">
         {flights.map((change) => (
           <li className="py-3" key={change.id}>
@@ -68,7 +91,7 @@ export function BookedFlightChangesQuestion({
         className="min-h-11 gap-3 text-brand-dark text-sm"
         onCheckedChange={onAccept}
       >
-        {flights.length === 1 ? "Change this flight" : "Change these flights"}
+        {ACCEPT[Math.min(flights.length, 2)]}
       </Checkbox>
     </section>
   );

@@ -24,6 +24,8 @@ async function setup(who: Parameters<typeof world>[0] = "head") {
     await Promise.all(groups.map(({ _id }) => ctx.db.delete("flightGroups", _id)));
     const seats = await ctx.db.query("seatAllocations").collect();
     await Promise.all(seats.map(({ _id }) => ctx.db.delete("seatAllocations", _id)));
+    const tickets = await ctx.db.query("tickets").collect();
+    await Promise.all(tickets.map(({ _id }) => ctx.db.delete("tickets", _id)));
     await ctx.db.patch("jobCards", jobCardId, {
       travelEndDate: "2027-02-16",
       travelStartDate: "2027-02-11",
@@ -343,6 +345,8 @@ describe("a traveller taken off a flight that everybody else is guessed on", () 
       expect(shown["Traveller B"]).toEqual(["BOM-DPS", "DPS-BOM"]);
       expect(said.without.count).toBe(1);
       expect(hidden(said)).toEqual({ SY1: [5, 6, "cancelled"] });
+      expect(said.flights[0].cancelled).toBe(1);
+      expect(said.without.travellers).toMatchObject([{ isCancelled: true }]);
       await f.ticket(f.A, pnr);
       expect((await agreed(f)).shown["Traveller A"]).toEqual(["BOM-DPS", "DPS-BOM"]);
     }
@@ -365,6 +369,72 @@ describe("a traveller taken off a flight that everybody else is guessed on", () 
     expect((await agreed(f)).shown["Traveller A"]).toEqual([]);
     await f.ticket(f.A, pnrId);
     expect((await agreed(f)).shown["Traveller A"]).toEqual(["BOM-DPS", "DPS-BOM"]);
+  });
+
+  test.each<[string, (f: Setup, pnr: string) => Promise<string>]>([
+    ["ticket", (f, pnr) => f.ticket(f.A, pnr, "Pending Issue")],
+    [
+      "seat",
+      (f, pnr) =>
+        f.t.run((ctx) =>
+          ctx.db.insert("seatAllocations", {
+            ...BY,
+            jobCardId: f.jobCardId,
+            pnrId: ctx.db.normalizeId("pnrs", pnr) ?? undefined,
+            seatNumber: "2B",
+            status: "Assigned",
+            travellerId: f.A,
+          })
+        ),
+    ],
+  ])(
+    "refunded, with a live %s on a PNR without a flight: that PNR needs its flight, no new ticket",
+    async (_kind, rebook) => {
+      const f = await guessed();
+      await f.ticket(f.A, await f.booking("SECRET1", f.mumbai), "Refunded");
+      const next = await f.booking("SECRET2");
+      await rebook(f, next);
+      const { said, shown } = await agreed(f);
+      expect(shown["Traveller A"]).toEqual([]);
+      expect(hidden(said)).toEqual({ SY1: [5, 6, "newBooking"] });
+      expect(said.flights[0].cancelled).toBe(0);
+      expect(said.without.travellers).toMatchObject([{ isCancelled: false }]);
+      await f.actor.mutation(updatePnr, { flightGroupId: f.mumbai, pnrId: next });
+      expect((await agreed(f)).shown["Traveller A"]).toEqual(["BOM-DPS", "DPS-BOM"]);
+    }
+  );
+
+  test("a released seat that names the flight itself, and a live ticket on no flight", async () => {
+    const f = await setup();
+    const mumbai = await f.flight("SY1", MUMBAI, f.batchA);
+    await f.seat(f.A, { flightGroupId: mumbai, status: "Available" });
+    expect(hidden((await agreed(f)).said).SY1[2]).toBe("cancelled");
+    await f.ticket(f.A, await f.booking("SECRET1"));
+    expect(hidden((await agreed(f)).said).SY1[2]).toBe("newBooking");
+  });
+
+  test("a blocked seat is not a released one: guessed as before, and no reason given", async () => {
+    const f = await guessed();
+    const pnr = await f.booking("SECRET1", f.mumbai);
+    const pnrId = await f.t.run(async (ctx) => ctx.db.normalizeId("pnrs", pnr));
+    await f.seat(f.A, { pnrId: pnrId ?? undefined, status: "Blocked" });
+    const { said, shown } = await agreed(f);
+    expect(shown["Traveller A"]).toEqual(["BOM-DPS", "DPS-BOM"]);
+    expect(hidden(said)).toEqual({ SY1: [6, 6, null] });
+  });
+
+  test("one cancelled among many who miss the flight for another reason is still told apart", async () => {
+    const f = await setup();
+    const mumbai = await f.flight("SY1", MUMBAI);
+    await f.ticket(f.A, await f.booking("SECRET1", mumbai), "Cancelled");
+    // The flight seats somebody who is not travelling with them, so it is nobody's guess.
+    await f.seat(f.B, { flightGroupId: mumbai });
+    const { said } = await agreed(f);
+    expect(hidden(said)).toEqual({ SY1: [1, 6, "seats"] });
+    expect(said.flights[0].cancelled).toBe(1);
+    expect(said.without.travellers?.filter(({ isCancelled }) => isCancelled)).toMatchObject([
+      { fullName: "Traveller A" },
+    ]);
   });
 
   test("a ticket on a PNR without a flight says nothing: guessed as before", async () => {
@@ -411,7 +481,7 @@ describe("two bookings on one day", () => {
     expect(shown["Newcomer A"]).toEqual(["DPS-GOI"]);
     expect(said.clashing).toEqual({
       count: 1,
-      travellers: [{ fullName: "Traveller A", groupCode: "A", id: f.A }],
+      travellers: [{ fullName: "Traveller A", groupCode: "A", id: f.A, isCancelled: false }],
     });
     expect(said.without.travellers?.map(({ fullName }) => fullName)).not.toContain("Traveller A");
     await f.actor.mutation(updateTicketStatus, { ticketId: f.wrong, ticketStatus: "Cancelled" });
@@ -635,7 +705,11 @@ describe("a ticket moved to another PNR", () => {
           ...over,
         })
       ).seatLeft;
-    expect(await form(next)).toEqual({ seatNumber: "12A", travellerName: "Traveller A" });
+    expect(await form(next)).toEqual({ seatNumbers: ["12A"], travellerName: "Traveller A" });
+    const second = await f.seat(f.A, { pnrId, seatNumber: "3C" });
+    await f.seat(f.A, { pnrId, seatNumber: "1A", status: "Available" });
+    expect(await form(next)).toEqual({ seatNumbers: ["3C", "12A"], travellerName: "Traveller A" });
+    await f.t.run((ctx) => ctx.db.delete("seatAllocations", second));
     expect(await form(old)).toBeNull();
     // A new ticket, or one that goes to somebody else, moves nobody.
     expect(await form(next, { ticketId: undefined })).toBeNull();
