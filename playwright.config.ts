@@ -118,7 +118,12 @@ function createSignedInConfig(environment: NodeJS.ProcessEnv): PlaywrightTestCon
     ],
     retries: 0,
     testDir: "./e2e/specs",
-    use: { ...shared.use, trace: "off", video: "off" },
+    use: {
+      ...shared.use,
+      // Steps, page snapshots and requests. The film strip and the video would slow every spec.
+      trace: { mode: "retain-on-failure", screenshots: false, snapshots: true, sources: false },
+      video: "off",
+    },
     workers: Number(environment.PLAYWRIGHT_WORKERS) || 4,
   };
 }

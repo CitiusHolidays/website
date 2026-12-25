@@ -103,6 +103,14 @@ export async function stopStartedProcesses() {
   await Promise.all([...running].map(stop));
 }
 
+export function isRunning(pid: number) {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+}
+
 function portIsFree(port: number) {
   return new Promise<boolean>((resolve) => {
     const server = createServer();

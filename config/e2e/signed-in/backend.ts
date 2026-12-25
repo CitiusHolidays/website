@@ -98,16 +98,16 @@ export async function startBackend(options: {
   const url = `http://127.0.0.1:${port}`;
   const siteUrl = `http://127.0.0.1:${sitePort}`;
   const instanceSecret = randomBytes(32).toString("hex");
-  const keyLog = join(folder, "keygen.log");
+  const keyFile = join(folder, "admin.key");
   await runToEnd(
     executable,
     [
       ...["keygen", "admin-key"],
       ...["--instance-name", INSTANCE_NAME, "--instance-secret", instanceSecret],
     ],
-    { env: process.env, log: keyLog }
+    { env: process.env, log: keyFile }
   );
-  const adminKey = readFileSync(keyLog, "utf8").trim().split("\n").at(-1) ?? "";
+  const adminKey = readFileSync(keyFile, "utf8").trim().split("\n").at(-1) ?? "";
   const started = await startProcess(
     executable,
     [

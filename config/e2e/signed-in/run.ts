@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { spawn } from "bun";
 import { CONVEX_E2E_DEPLOYMENT_SOURCE_HASH } from "../../../convex/e2eDeploymentIdentity";
@@ -11,7 +11,14 @@ import { type ApprovedE2eTarget, verifyConvexE2eIdentity } from "../target-ident
 import { findBackend, setBackendEnvironment, startBackend } from "./backend";
 import { fillCompany } from "./company";
 import { createRunEnvironment } from "./environment";
-import { freePorts, runToEnd, startProcess, stopStartedProcesses, waitUntil } from "./processes";
+import {
+  freePorts,
+  isRunning,
+  runToEnd,
+  startProcess,
+  stopStartedProcesses,
+  waitUntil,
+} from "./processes";
 
 const CLI = {
   command: "bun run test:e2e:signed-in --",
@@ -56,7 +63,24 @@ function say(step: string) {
   console.log(`[${((Date.now() - startedAt) / 1000).toFixed(1).padStart(5)}s] ${step}`);
 }
 
+/** One run at a time in a checkout: its build, logs and sign-ins share one folder. */
+function claimCheckout() {
+  const claim = join(folder, "running.pid");
+  if (existsSync(claim)) {
+    const pid = Number(readFileSync(claim, "utf8"));
+    if (isRunning(pid)) {
+      throw new Error(`Another signed-in run (process ${pid}) uses this checkout. Stop it first.`);
+    }
+    // That run was killed before it could clean up, and its records went with its database.
+    rmSync(join(root, ".scratch/e2e/active-run.json"), { force: true });
+  }
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(claim, String(process.pid));
+  process.once("exit", () => rmSync(claim, { force: true }));
+}
+
 function prepareFolders() {
+  claimCheckout();
   rmSync(runFolder, { force: true, recursive: true });
   mkdirSync(runFolder, { recursive: true });
   // The build reads this copy, because Next rewrites the tsconfig it is given.
