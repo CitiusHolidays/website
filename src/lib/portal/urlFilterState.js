@@ -50,6 +50,7 @@ function parsePortalFilterParams(searchParams) {
 export function parseUrlFilterState(searchParams, filterConfig = []) {
   const parsed = parsePortalFilterParams(searchParams);
   const allowed = new Set(filterConfig.map((def) => def.field));
+  /** @type {Record<string, string>} */
   const listFilters = {};
   for (const [field, value] of Object.entries(parsed.listFilters)) {
     if (!allowed.size || allowed.has(field)) {
