@@ -178,7 +178,7 @@ semicolons:
 
 | Reason | When |
 | --- | --- |
-| No passport scan | No scan is stored, also for a passport verified without one |
+| No passport scan | The CRM stores no scan and the details were not read from one in Google Drive, also for a passport verified without either |
 | No passport details / Passport is missing: ... | None, or some, of the fields staff need before they can verify: number, nationality, date of birth, sex, issue date, expiry date, place of issue |
 | Passport details can't be read | The stored details could not be decrypted |
 | Details not checked | A scan or details are stored and staff have not decided |

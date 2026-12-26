@@ -60,7 +60,8 @@ function guestTravelDates(
 
 function presentPassportCheck(passport: Doc<"passportDetails"> | null) {
   return {
-    hasScan: Boolean(passport?.storageId),
+    // A scan read from Google Drive stays there (ADR 0022); the record keeps only its file id.
+    hasScan: Boolean(passport?.storageId || passport?.driveFileId),
     reason: passport?.checkReason,
     status: passport?.checkStatus ?? ("pending" as const),
   };
