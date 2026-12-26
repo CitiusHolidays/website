@@ -121,6 +121,11 @@ test("a passport read from Google Drive and verified leaves nobody on the except
     decision: "verified",
     fields: check.fields,
     revision: check.revision,
+    shownName: {
+      fullName: check.fullName,
+      givenNames: check.givenNames,
+      surname: check.surname,
+    },
     travellerId,
   });
 
