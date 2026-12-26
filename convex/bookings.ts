@@ -682,7 +682,7 @@ async function applyRefundedTransition(
     razorpayPaymentId: args.paymentId,
     refundAmount,
     refundedAt: status === "refunded" ? (booking.refundedAt ?? timestamp) : undefined,
-    refundReference: [...refundIds].sort().join(", "),
+    refundReference: [...refundIds].sort((left, right) => left.localeCompare(right)).join(", "),
     status,
     updatedAt: timestamp,
   });

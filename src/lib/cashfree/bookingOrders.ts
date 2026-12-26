@@ -33,7 +33,7 @@ export interface CapturedPayment {
 }
 
 /** Cashfree answered, but not with what was asked for. Names the call, never its content. */
-export class CashfreeReplyError extends Error {
+class CashfreeReplyError extends Error {
   constructor(call: string) {
     super(`Cashfree's answer to ${call} does not match the request`);
     this.name = "CashfreeReplyError";

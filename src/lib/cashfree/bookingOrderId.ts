@@ -16,6 +16,6 @@ export function isBookingOrderId(orderId: string): boolean {
 }
 
 /** For an id a browser sends: only one this site could have made may go into a request. */
-export function readBookingOrderId(value: unknown): string | null {
+export function readBookingOrderId<Value>(value: Value): string | null {
   return isRuntimeString(value) && EXACT.test(value) ? value : null;
 }

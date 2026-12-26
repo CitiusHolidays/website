@@ -96,17 +96,17 @@ export async function cashfreeRequest(
   if (!config) {
     throw new CashfreeNotConfiguredError();
   }
-  const headers: Record<string, string> = {
+  const headers = new Headers({
     accept: "application/json",
     "x-api-version": API_VERSION,
     "x-client-id": config.clientId,
     "x-client-secret": config.clientSecret,
-  };
+  });
   if (input.body) {
-    headers["content-type"] = "application/json";
+    headers.set("content-type", "application/json");
   }
   if (input.idempotencyKey) {
-    headers["x-idempotency-key"] = input.idempotencyKey;
+    headers.set("x-idempotency-key", input.idempotencyKey);
   }
 
   const signal = AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS);

@@ -243,7 +243,7 @@ function readEvent(type: string, data: JsonObject): CashfreeEvent {
   }
 }
 
-function readBody(text: string): { data: JsonObject; type: string } {
+function readBody(text: string) {
   let body: JsonValue;
   try {
     body = parseCashfreeJson(text);
