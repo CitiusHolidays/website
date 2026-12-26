@@ -295,11 +295,11 @@ export function openProblem<Cause>(cause: Cause) {
     : (errorWords(cause) ?? OPEN_FAILED);
 }
 
-/** How the server starts its answer when the details changed after they were opened. */
-const CHANGED_WHILE_OPEN = "This passport changed while you were checking it.";
+/** In the server's answer when the details or the traveller's name changed after they were opened. */
+const CHANGED_WHILE_OPEN = " changed while you were checking ";
 
 export function changedWhileOpen(message: string) {
-  return message.startsWith(CHANGED_WHILE_OPEN);
+  return message.includes(CHANGED_WHILE_OPEN);
 }
 
 /** The id of a field's input, for its label and for the list of problems. */

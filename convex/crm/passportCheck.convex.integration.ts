@@ -632,11 +632,19 @@ interface Decision {
   fields?: PassportFields;
   reason?: PassportCorrectionReason;
   revision?: number;
+  /** The name on the reviewer's screen, when it is not the one the traveller has now. */
+  shownName?: { fullName: string; givenNames: string; surname: string };
   travellerId?: Id<"travellers">;
   who?: StaffKey;
 }
 
-/** Decides a check on what is open now, unless the test names another revision or fields. */
+const nameOf = ({ fullName, givenNames, surname }: Awaited<ReturnType<typeof open>>) => ({
+  fullName,
+  givenNames,
+  surname,
+});
+
+/** Decides a check on what is open now, unless the test names another revision, name or fields. */
 async function decide(h: Harness, decision: Decision = {}) {
   const { travellerId = h.ids.asha, who = "ops-head" } = decision;
   const opened = await open(h, "admin", travellerId);
@@ -645,6 +653,7 @@ async function decide(h: Harness, decision: Decision = {}) {
     fields: decision.fields ?? opened.fields,
     reason: decision.reason,
     revision: decision.revision ?? opened.revision,
+    shownName: decision.shownName ?? nameOf(opened),
     travellerId,
   });
 }
@@ -685,7 +694,8 @@ async function importRow(h: Harness, fields: PassportFields, name = SHEET_NAME) 
     access,
     jobCardId: h.ids.jobA,
     row: {
-      encryptedPassportPayload: encryptPassportFields(fields),
+      encryptedPassportPayload:
+        Object.keys(fields).length > 0 ? encryptPassportFields(fields) : undefined,
       ...name,
       foodPreference: "Veg",
       gender: "Female",
@@ -876,6 +886,55 @@ describe("deciding a check", () => {
       "This passport changed while you were checking it. Open it again and check the new details."
     );
     expect(await passportOf(h, h.ids.asha)).toEqual(before);
+  });
+
+  describe("is refused when the traveller has another name than the one shown", () => {
+    const NAME_CHANGED =
+      "The traveller's name changed while you were checking this passport. Open it again and check the name and the details.";
+    const rename = async (h: Harness, edit: { fullName?: string; surname?: string }) =>
+      await h
+        .as("ops-head")
+        .mutation(api.crm.travellers.update, { ...edit, travellerId: h.ids.asha });
+
+    test.each([
+      ["without a stored record", false],
+      ["with one", true],
+    ])("%s", async (_what, stored) => {
+      const h = await seed();
+      if (stored) {
+        await upload(h, h.ids.asha, { number: ASHA.number });
+      }
+      const opened = await open(h);
+      await rename(h, { fullName: "Meera Verma" });
+      const before = await passportOf(h, h.ids.asha);
+      const { revision } = opened;
+      const reviewed = { fields: ASHA_FIELDS, revision, shownName: nameOf(opened) };
+      await expect(decide(h, reviewed)).rejects.toThrow(NAME_CHANGED);
+      await expect(
+        decide(h, { ...reviewed, decision: "correction_required", reason: "other" })
+      ).rejects.toThrow(NAME_CHANGED);
+      expect(await passportOf(h, h.ids.asha)).toEqual(before);
+      // On the name as it is now, the same fields are accepted.
+      expect(await decide(h, { fields: ASHA_FIELDS })).toMatchObject({ status: "verified" });
+    });
+
+    test("when a sheet of names only fills in the surname and given names", async () => {
+      const h = await seed();
+      const shownName = nameOf(await open(h));
+      await importRow(h, {}, { fullName: "Asha Verma", givenName: "ASHA", surname: "VERMA" });
+      expect(await passportOf(h, h.ids.asha)).toBeNull();
+      await expect(decide(h, { fields: ASHA_FIELDS, revision: 0, shownName })).rejects.toThrow(
+        NAME_CHANGED
+      );
+    });
+
+    test("and not for another letter case or spacing", async () => {
+      const h = await seed();
+      const shownName = { ...nameOf(await open(h)), fullName: "ASHA  VERMA" };
+      expect(await decide(h, { fields: ASHA_FIELDS, shownName })).toMatchObject({
+        status: "verified",
+      });
+    });
   });
 
   test("a deleted passport's revision never comes back", async () => {

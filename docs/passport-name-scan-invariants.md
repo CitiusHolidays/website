@@ -231,11 +231,15 @@ Test files:
     slows passport downloads. *C: "shows the fields, the warnings and who checked, and records the
     access"; "%s gets nothing, and no access record"; "an Operations executive opens only the Job
     Cards they work on"; "counts on the limit that slows passport downloads".*
-30c. **Deciding needs the scan authority and the reviewed revision.** A decision on an older revision
-    is refused and changes nothing; a revision never comes back, even after the passport is deleted.
+30c. **Deciding needs the scan authority, the reviewed revision and the reviewed name.** A decision on
+    an older revision, or on another name than the traveller has now, is refused and changes nothing,
+    with or without a stored record; a revision never comes back, even after the passport is deleted.
     *C: "%s cannot decide where they cannot scan"; "a decision on an older revision is refused and
-    changes nothing"; "a deleted passport's revision never comes back"; K: "grows with every change,
-    also within one millisecond or a clock set back".*
+    changes nothing"; under "is refused when the traveller has another name than the one shown":
+    "without a stored record", "with one", "when a sheet of names only fills in the surname and
+    given names" and "and not for another letter case or spacing"; "a deleted passport's revision
+    never comes back"; W: "Renamed while open: it says so, and opens again under the new name"; K:
+    "grows with every change, also within one millisecond or a clock set back".*
 30d. **Verified needs a complete, possible set and a number nobody else on the Job Card has.** The
     same number is found whatever its spacing or letter case, in records from before numbers were
     hashed, and when thousands of records share one filler value. Only the place of birth may be

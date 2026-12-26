@@ -96,8 +96,11 @@ changes:
 A write that says the same thing again changes nothing: a sheet that repeats stored fields, or a
 name that differs only in letter case, spacing, or a full name spelled surname first. Filling in a
 surname or given names for the first time is a change of name. Every change also grows the record's
-`checkRevision`. A decision names the revision the reviewer opened, and is refused when it has moved,
-so a decision never lands on details or a name the reviewer did not see.
+`checkRevision`. A decision names the revision and the traveller's name that the reviewer opened. It
+is refused when the revision has moved, and when the traveller's name is another one now, so a
+decision never lands on details or a name the reviewer did not see. The name is compared by itself
+because a traveller with nothing stored has no revision that could move. The refusal says which of
+the two changed, and holds neither the name nor a detail.
 
 **The list says when there is something to check.** The traveller row carries a copy of the status,
 `passportCheckStatus`. The copy does say `pending`, from the moment a scan or details are stored, and

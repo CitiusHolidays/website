@@ -103,6 +103,13 @@ export const passportFieldsValidator = v.object({
   sex: v.optional(v.string()),
 });
 
+/** The traveller's name as an opened check shows it, and as the decision on it names it. */
+export const shownTravellerNameValidator = v.object({
+  fullName: v.string(),
+  givenNames: v.string(),
+  surname: v.string(),
+});
+
 const MAX_FIELD_LENGTH = 80;
 const PASSPORT_NUMBER = /^[A-Z0-9]{5,20}$/;
 const SEX = /^[FMX]$/;

@@ -80,7 +80,8 @@ test("The open record leads to the check, which goes on when the traveller leave
   const page = await openRecord(ROWS, "t-1");
   server.onCall = async (name, { travellerId }) => {
     if (name === OPEN) {
-      return { ...DETAILS, travellerId };
+      const { fullName } = ROWS.find(({ id }) => id === travellerId);
+      return { ...DETAILS, fullName, travellerId };
     }
     // The list has moved on before the decision is answered, as the live one does.
     const [first, second] = ROWS;

@@ -490,7 +490,7 @@ Every traveller of the list has two separate states. **Passport Scan Status** sa
 - A date is typed as DD/MM/YYYY and repeated with the month as a word. It needs all four digits of its year: the usual date field completes "05" to 2005, and here that would decide a birth in 1905 wrongly.
 - **Mark verified** needs every field but the place of birth. **Needs correction** needs a reason from the list and may leave fields empty. An expired passport says so and can still be verified.
 - Control or Command with Enter decides. Enter alone in a field does nothing. After a decision the focus is on **Check next traveller**, which goes through the waiting travellers loaded in the list, in the order they had at the first press.
-- When the passport changed meanwhile, what was typed stays, and **Open it again** shows it beside the new details. Closing asks first when something was typed.
+- A decision counts only for the details and the name in the window. When the passport or the traveller's name changed meanwhile, the window says which, what was typed stays, and **Open it again** shows it beside the new details, under the name as it is now. Closing asks first when something was typed.
 - Someone who may look but not decide gets the details as text.
 - Each opening writes an access record, so the window opens only on a press and never tries again by itself. The details and the scan live in the open window alone and go when it closes, after a decision and on the way to the next traveller.
 
