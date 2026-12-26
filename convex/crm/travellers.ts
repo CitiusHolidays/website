@@ -1444,10 +1444,11 @@ export const removeMany = mutation({
       }
       ids.push(travellerId);
     }
+    // One at a time: deleting a guardian also edits their minors, who can be in the same batch.
     await mapInBoundedBatches(
       ids,
       async (travellerId) => await deleteTravellerRecord(ctx, access, travellerId),
-      4
+      1
     );
     return { deletedCount: ids.length };
   },
