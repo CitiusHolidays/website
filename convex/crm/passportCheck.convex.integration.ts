@@ -1302,7 +1302,6 @@ describe("deciding a check", () => {
     const issued = { ...ASHA_FIELDS, issueDate: "2026-12-28" };
     const correction = { decision: "correction_required", reason: "other" } as const;
     for (const decision of [{}, correction]) {
-      // biome-ignore lint/performance/noAwaitInLoops: each decision is on what the last one left.
       await expect(decide(h, { ...decision, fields: issued })).rejects.toThrow(
         "The issue date cannot be in the future. Check the year."
       );
