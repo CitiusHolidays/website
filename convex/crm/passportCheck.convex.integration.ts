@@ -4,11 +4,13 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi 
 import { createFakeGoogleDrive } from "../../test-helpers/fakeGoogleDrive";
 import { api, internal } from "../_generated/api";
 import type { Doc, Id, TableNames } from "../_generated/dataModel";
-import { decryptPassportDetails } from "../lib/encryption";
+import { decryptPassportDetails, encryptPassportFields, hash } from "../lib/encryption";
 import schema from "../schema";
 import { modules } from "../test.setup";
-import { knownPassportFields } from "./lib/passportFields";
+import type { PassportCheckDecision, PassportCorrectionReason } from "./lib/passportCheckRules";
+import { knownPassportFields, type PassportFields } from "./lib/passportFields";
 import { mrzCheckDigit } from "./lib/passportNameExtraction";
+import { PORTAL_FILE_DOWNLOAD_LIMIT } from "./lib/portalFileDownloadPolicy";
 import { MAX_APPLY_ITEMS } from "./passportNameScans";
 import { PASSPORT_NAME_SCAN_RETENTION_MS } from "./passportNameScanValidators";
 
@@ -578,18 +580,18 @@ describe("applying a row", () => {
   test("a full batch of rows with details fits one apply call", async () => {
     const h = await seed();
     await connect(h);
-    const travellers = await h.t.run(
-      async (ctx) =>
-        await Promise.all(
-          Array.from({ length: MAX_APPLY_ITEMS }, async (_, index) => {
-            const { _creationTime, _id, ...asha } = (await ctx.db.get(
-              "travellers",
-              h.ids.asha
-            )) as Doc<"travellers">;
-            return await ctx.db.insert("travellers", { ...asha, fullName: `Specimen ${index}` });
-          })
+    const travellers = await h.t.run(async (ctx) => {
+      const asha = await ctx.db.get("travellers", h.ids.asha);
+      if (!asha) {
+        throw new Error("expected the seeded traveller");
+      }
+      const { _creationTime, _id, ...fields } = asha;
+      return await Promise.all(
+        Array.from({ length: MAX_APPLY_ITEMS }, (_, index) =>
+          ctx.db.insert("travellers", { ...fields, fullName: `Specimen ${index}` })
         )
-    );
+      );
+    });
     for (const [index] of travellers.entries()) {
       addPassport(`file-${index}`, { ...ASHA, number: `Z${1_000_000 + index}` });
     }
@@ -611,8 +613,440 @@ describe("applying a row", () => {
   });
 });
 
+/** Makes a staff member the tour manager of Job Card A, as Operations does. */
+async function assign(h: Harness, who: StaffKey) {
+  await h.as("admin").mutation(api.crm.ops.createTourManager, {
+    jobCardId: h.ids.jobA,
+    name: "ignored for staff assignments",
+    staffId: h.ids.staffIds[who],
+  });
+}
+
+const open = async (h: Harness, who: StaffKey = "ops-head", travellerId = h.ids.asha) =>
+  await h.as(who).mutation(api.crm.passportCheck.openPassportCheck, { travellerId });
+
+interface Decision {
+  decision?: PassportCheckDecision;
+  fields?: PassportFields;
+  reason?: PassportCorrectionReason;
+  revision?: number;
+  travellerId?: Id<"travellers">;
+  who?: StaffKey;
+}
+
+/** Decides a check on what is open now, unless the test names another revision or fields. */
+async function decide(h: Harness, decision: Decision = {}) {
+  const { travellerId = h.ids.asha, who = "ops-head" } = decision;
+  const opened = await open(h, "admin", travellerId);
+  return await h.as(who).action(api.crm.passportCheckActions.decidePassportCheck, {
+    decision: decision.decision ?? "verified",
+    fields: decision.fields ?? opened.fields,
+    reason: decision.reason,
+    revision: decision.revision ?? opened.revision,
+    travellerId,
+  });
+}
+
+/** Asha's details applied from a scan and marked verified, a second later. */
+async function verified() {
+  const latest = await scanned();
+  await applyRow(latest.h, latest, "file-asha", latest.h.ids.asha);
+  vi.setSystemTime(Date.now() + 1000);
+  await decide(latest.h);
+  vi.setSystemTime(Date.now() + 1000);
+  return latest;
+}
+
+async function expectPending(h: Harness, reviewed: number) {
+  const opened = await open(h);
+  expect(opened).toMatchObject({
+    checkedAt: null,
+    checkedByName: "",
+    reason: null,
+    status: "pending",
+  });
+  expect(opened.revision).toBeGreaterThan(reviewed);
+  expect((await travellerOf(h, h.ids.asha))?.passportCheckStatus).toBeUndefined();
+}
+
+/** One row of a sheet for Asha, committed as the import action commits it. */
+async function importRow(h: Harness, fields: PassportFields, fullName = "Asha Verma") {
+  const access = await h.as("admin").query(api.crm.staff.getMyPortalAccess, {});
+  if (!access) {
+    throw new Error("expected access");
+  }
+  await h.t.run((ctx) => ctx.db.patch("travellers", h.ids.asha, { importKey: "key-asha" }));
+  return await h.t.mutation(internal.crm.imports.commitPassengerImportRow, {
+    access,
+    jobCardId: h.ids.jobA,
+    row: {
+      encryptedPassportPayload: encryptPassportFields(fields),
+      foodPreference: "Veg",
+      fullName,
+      gender: "Female",
+      guestType: "Employee",
+      id: "Sheet1:2",
+      importKey: "key-asha",
+      passportExpiryDate: fields.expiryDate,
+      passportLastFour: fields.number?.slice(-4),
+      passportNumberHash: fields.number ? hash(fields.number) : undefined,
+      paymentType: "Company Paid",
+      roomType: "Twin",
+      sourceRowNumber: 2,
+      sourceSheet: "Sheet1",
+      ticketing: {},
+      visaRequired: false,
+    },
+  });
+}
+
+describe("opening a check", () => {
+  test("shows the fields, the warnings and who checked, and records the access", async () => {
+    const latest = await scanned();
+    const { h } = latest;
+    await applyRow(h, latest, "file-asha", h.ids.asha);
+    const opened = await open(h);
+    expect(opened).toMatchObject({
+      canDecide: true,
+      checkedAt: null,
+      checkedByName: "",
+      detailsUnreadable: false,
+      duplicateTraveller: null,
+      fields: ASHA_FIELDS,
+      givenNames: "ASHA KIRAN",
+      hasScan: false,
+      reason: null,
+      status: "pending",
+      surname: "VERMA",
+      travellerId: h.ids.asha,
+      warnings: [],
+    });
+    const records = (await rowsOf(h, "activityLogs")).filter(
+      (log) => log.action === "passport_details_opened"
+    );
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ entityId: h.ids.asha, entityType: "passport" });
+    expect(JSON.stringify(records)).not.toContain(ASHA.number);
+    const { revision } = await decide(h);
+    expect(await open(h)).toMatchObject({
+      checkedAt: expect.any(Number),
+      checkedByName: "Synthetic ops-head",
+      revision,
+      status: "verified",
+    });
+  });
+
+  test("a traveller with nothing stored opens empty at revision 0", async () => {
+    const h = await seed();
+    expect(await open(h)).toMatchObject({ fields: {}, hasScan: false, revision: 0 });
+  });
+
+  test("details that cannot be decrypted are said to be unreadable", async () => {
+    const h = await seed();
+    await h.t.run((ctx) =>
+      ctx.db.insert("passportDetails", {
+        createdAt: 1,
+        createdBy: "synthetic",
+        encryptedPayload: "not:a:payload",
+        travellerId: h.ids.asha,
+        updatedAt: 7,
+      })
+    );
+    expect(await open(h)).toMatchObject({ detailsUnreadable: true, fields: {}, revision: 7 });
+  });
+
+  test("names another traveller on the same Job Card with the same number, and only there", async () => {
+    const h = await seed();
+    await upload(h, h.ids.asha, { number: ASHA.number });
+    await upload(h, h.ids.other, { number: ASHA.number }, "synthetic scan of another trip");
+    expect((await open(h)).duplicateTraveller).toBeNull();
+    await upload(h, h.ids.rohit, { number: ASHA.number.toLowerCase() }, "synthetic second scan");
+    expect((await open(h)).duplicateTraveller).toEqual({
+      fullName: "Rohit Verma",
+      id: h.ids.rohit,
+    });
+  });
+
+  test.each(["accounts", "external", "tm"] as const)(
+    "%s gets nothing, and no access record",
+    async (who) => {
+      const latest = await scanned();
+      const { h } = latest;
+      await applyRow(h, latest, "file-asha", h.ids.asha);
+      if (who === "tm") {
+        await assign(h, who);
+      }
+      await expect(open(h, who)).rejects.toThrow("FORBIDDEN");
+      const logs = await rowsOf(h, "activityLogs");
+      expect(logs.some((log) => log.action === "passport_details_opened")).toBe(false);
+    }
+  );
+
+  test("an Operations executive opens only the Job Cards they work on", async () => {
+    const h = await seed();
+    expect(await open(h, "operations")).toMatchObject({ canDecide: true });
+    await h.t.run((ctx) => ctx.db.patch("jobCards", h.ids.jobA, { operationsOwnerId: undefined }));
+    await expect(open(h, "operations")).rejects.toThrow("FORBIDDEN");
+  });
+
+  test("counts on the limit that slows passport downloads", async () => {
+    const h = await seed();
+    for (let opened = 0; opened < PORTAL_FILE_DOWNLOAD_LIMIT; opened += 1) {
+      await open(h);
+    }
+    await expect(open(h)).rejects.toThrow("PORTAL_FILE_RATE_LIMITED");
+  });
+});
+
+describe("deciding a check", () => {
+  test("verifies the fields the reviewer sent, and settles the warnings", async () => {
+    const h = await seed();
+    await connect(h);
+    addPassport("file-asha", ASHA);
+    fake.updateFile("file-asha", {
+      ocrText: dataPage(ASHA).replace(`Passport No.\n${ASHA.number}`, ""),
+    });
+    await applyRow(h, await scan(h), "file-asha", h.ids.asha);
+    const before = await open(h);
+    expect(before.warnings).toEqual(["number_unconfirmed"]);
+    const fields = { ...ASHA_FIELDS, number: " y7654321 ", placeOfIssue: "Specimen  Garh" };
+    const { revision, status } = await decide(h, { fields });
+    expect(status).toBe("verified");
+    expect(revision).toBeGreaterThan(before.revision);
+    const passport = await passportOf(h, h.ids.asha);
+    expect(passport?.fields).toEqual({
+      ...ASHA_FIELDS,
+      number: "Y7654321",
+      placeOfIssue: "Specimen Garh",
+    });
+    expect(passport?.row).toMatchObject({
+      checkedAt: expect.any(Number),
+      checkedBy: h.ids.staffIds["ops-head"],
+      checkRevision: revision,
+      checkStatus: "verified",
+      lastFour: "4321",
+      passportNumberHash: sha256("Y7654321"),
+    });
+    expect(passport?.row.checkWarnings).toBeUndefined();
+    expect(await travellerOf(h, h.ids.asha)).toMatchObject({ passportCheckStatus: "verified" });
+    const logs = await rowsOf(h, "activityLogs");
+    expect(logs.find((log) => log.action === "passport_checked")).toMatchObject({
+      message: "Passport marked verified",
+    });
+  });
+
+  test("an expired passport can be verified", async () => {
+    const h = await seed();
+    await upload(h, h.ids.asha);
+    const fields = { ...ASHA_FIELDS, expiryDate: "2024-01-01", issueDate: "2014-01-02" };
+    expect(await decide(h, { fields })).toMatchObject({ status: "verified" });
+    expect(await travellerOf(h, h.ids.asha)).toMatchObject({ passportExpiryDate: "2024-01-01" });
+  });
+
+  test("a correction needs a reason, keeps the file and takes incomplete fields", async () => {
+    const h = await seed();
+    await upload(h, h.ids.asha, { number: ASHA.number });
+    const before = await passportOf(h, h.ids.asha);
+    const correction = { decision: "correction_required", fields: { sex: "F" } } as const;
+    await expect(decide(h, correction)).rejects.toThrow("Choose what needs correcting.");
+    await decide(h, { ...correction, reason: "scan_unclear" });
+    const after = await passportOf(h, h.ids.asha);
+    expect(after?.fields).toEqual({ sex: "F" });
+    expect(after?.row.passportNumberHash).toBeUndefined();
+    expect(after?.row.storageId).toBe(before?.row.storageId);
+    expect(await open(h)).toMatchObject({ reason: "scan_unclear", status: "correction_required" });
+    await decide(h, { fields: ASHA_FIELDS });
+    expect(await open(h)).toMatchObject({ reason: null, status: "verified" });
+  });
+
+  test("a decision on an older revision is refused and changes nothing", async () => {
+    const latest = await scanned();
+    const { h } = latest;
+    await applyRow(h, latest, "file-asha", h.ids.asha);
+    const { revision } = await open(h);
+    // Same millisecond: the revision grows with the change, not with the clock.
+    await decide(h, { decision: "correction_required", reason: "other" });
+    const before = await passportOf(h, h.ids.asha);
+    await expect(decide(h, { revision })).rejects.toThrow(
+      "This passport changed while you were checking it. Open it again and check the new details."
+    );
+    expect(await passportOf(h, h.ids.asha)).toEqual(before);
+  });
+
+  test("a deleted passport's revision never comes back", async () => {
+    const h = await seed();
+    await upload(h, h.ids.asha, { number: ASHA.number });
+    const { revision } = await open(h);
+    await h
+      .as("ops-head")
+      .action(api.crm.passportActions.removePassport, { travellerId: h.ids.asha });
+    await expect(decide(h, { fields: ASHA_FIELDS, revision })).rejects.toThrow("changed while");
+    vi.setSystemTime(Date.now() + 1);
+    await upload(h, h.ids.asha, { number: ASHA.number });
+    await expect(decide(h, { fields: ASHA_FIELDS, revision })).rejects.toThrow("changed while");
+  });
+
+  test("a number another traveller on the Job Card holds is refused by name", async () => {
+    const h = await seed();
+    await upload(h, h.ids.rohit, { number: ASHA.number });
+    await expect(decide(h, { fields: ASHA_FIELDS })).rejects.toThrow(
+      "Rohit Verma on this Job Card has the same passport number. Correct one of them before marking this passport verified."
+    );
+    expect(await passportOf(h, h.ids.asha)).toBeNull();
+    await decide(h, {
+      decision: "correction_required",
+      fields: ASHA_FIELDS,
+      reason: "duplicate_number",
+    });
+    expect(await open(h)).toMatchObject({
+      duplicateTraveller: { id: h.ids.rohit },
+      reason: "duplicate_number",
+    });
+  });
+
+  test("a traveller with no scan and no details has nothing to check", async () => {
+    const h = await seed();
+    await expect(
+      decide(h, { decision: "correction_required", fields: {}, reason: "other" })
+    ).rejects.toThrow("This traveller has no passport scan or details to check yet.");
+    await expect(decide(h, { fields: {} })).rejects.toThrow("Add the passport number");
+    expect(await rowsOf(h, "passportDetails")).toEqual([]);
+  });
+
+  test.each(["accounts", "external", "tm", "operations"] as const)(
+    "%s cannot decide where they cannot scan",
+    async (who) => {
+      const h = await seed();
+      await upload(h, h.ids.asha);
+      const before = await passportOf(h, h.ids.asha);
+      if (who === "tm") {
+        await assign(h, who);
+      }
+      await h.t.run((ctx) =>
+        ctx.db.patch("jobCards", h.ids.jobA, { operationsOwnerId: undefined })
+      );
+      await expect(decide(h, { fields: ASHA_FIELDS, who })).rejects.toThrow("FORBIDDEN");
+      expect(await passportOf(h, h.ids.asha)).toEqual(before);
+    }
+  );
+});
+
+describe("a verified check goes back to pending", () => {
+  test("when a new scan is uploaded, with or without details", async () => {
+    const { h } = await verified();
+    const { revision } = await open(h);
+    await upload(h, h.ids.asha);
+    await expectPending(h, revision);
+    // The new file may show another passport, but the details staff had stay until they decide.
+    expect((await open(h)).fields).toEqual(ASHA_FIELDS);
+    await decide(h);
+    const again = await open(h);
+    await upload(h, h.ids.asha, { number: ROHIT.number }, "synthetic replacement");
+    await expectPending(h, again.revision);
+  });
+
+  test("when the scan is deleted", async () => {
+    const { h } = await verified();
+    await h
+      .as("ops-head")
+      .action(api.crm.passportActions.removePassport, { travellerId: h.ids.asha });
+    expect(await open(h)).toMatchObject({ fields: {}, revision: 0, status: "pending" });
+    expect((await travellerOf(h, h.ids.asha))?.passportCheckStatus).toBeUndefined();
+  });
+
+  test("when an import brings other details, and not when it repeats them", async () => {
+    const { h } = await verified();
+    const before = await passportOf(h, h.ids.asha);
+    await importRow(h, { number: ASHA.number, sex: ASHA.sex });
+    expect(await passportOf(h, h.ids.asha)).toEqual(before);
+    expect(await travellerOf(h, h.ids.asha)).toMatchObject({ passportCheckStatus: "verified" });
+    const { revision } = await open(h);
+    await importRow(h, { ...ASHA_FIELDS, number: ROHIT.number });
+    await expectPending(h, revision);
+    expect((await open(h)).fields.number).toBe(ROHIT.number);
+  });
+
+  test("and never because the same scan is applied again", async () => {
+    const latest = await verified();
+    const { h } = latest;
+    const before = await passportOf(h, h.ids.asha);
+    const second = await scan(h);
+    await applyRow(h, second, "file-asha", h.ids.asha);
+    expect(await passportOf(h, h.ids.asha)).toEqual(before);
+  });
+});
+
+describe("the passport number hash", () => {
+  test("is the same from an upload, an import, a scan and a check", async () => {
+    const hashOf = async (h: Harness) => (await passportOf(h, h.ids.asha))?.row.passportNumberHash;
+    const uploaded = await seed();
+    await upload(uploaded, uploaded.ids.asha, { number: ` ${ASHA.number.toLowerCase()} ` });
+    const imported = await seed();
+    await importRow(imported, { number: ASHA.number });
+    const { h: checked } = await verified();
+    expect(await Promise.all([uploaded, imported, checked].map(hashOf))).toEqual([
+      sha256(ASHA.number),
+      sha256(ASHA.number),
+      sha256(ASHA.number),
+    ]);
+  });
+});
+
+describe("the traveller list", () => {
+  type Status = PassportCheckDecision | "pending";
+  const list = async (h: Harness, who: StaffKey, passportCheckStatus?: Status) =>
+    (
+      await h.as(who).query(api.crm.travellers.listPage, {
+        jobCardId: h.ids.jobA,
+        paginationOpts: { cursor: null, numItems: 50 },
+        passportCheckStatus,
+      })
+    ).page.map((row) => [row.fullName, row.passportCheckStatus]);
+
+  test("shows and filters the check", async () => {
+    const { h } = await verified();
+    await decide(h, {
+      decision: "correction_required",
+      fields: { number: ROHIT.number },
+      reason: "page_missing",
+      travellerId: h.ids.rohit,
+    });
+    const rows = await list(h, "ops-head");
+    expect(rows).toHaveLength(2);
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        ["ASHA KIRAN VERMA", "verified"],
+        ["Rohit Verma", "correction_required"],
+      ])
+    );
+    expect(await list(h, "ops-head", "verified")).toEqual([["ASHA KIRAN VERMA", "verified"]]);
+    expect(await list(h, "ops-head", "pending")).toEqual([]);
+    await upload(h, h.ids.asha);
+    expect(await list(h, "ops-head", "pending")).toEqual([["ASHA KIRAN VERMA", "pending"]]);
+    expect(await list(h, "ops-head", "correction_required")).toEqual([
+      ["Rohit Verma", "correction_required"],
+    ]);
+  });
+
+  test("tells a tour manager nothing, by value or by filter", async () => {
+    const { h } = await verified();
+    await assign(h, "tm");
+    const rows = await list(h, "tm");
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every(([, status]) => status === "")).toBe(true);
+    await expect(list(h, "tm", "verified")).rejects.toThrow("FORBIDDEN");
+    // Operations elsewhere, Tour Manager here: no status on this Job Card, so no match either.
+    await h.t.run((ctx) =>
+      ctx.db.patch("staffUsers", h.ids.staffIds.tm, { roles: ["Operations", "Tour Manager"] })
+    );
+    expect((await list(h, "tm")).every(([, status]) => status === "")).toBe(true);
+    expect(await list(h, "tm", "verified")).toEqual([]);
+    expect(await list(h, "tm", "pending")).toEqual([]);
+  });
+});
+
 describe("no plaintext", () => {
-  test("a scan and an apply leave no passport detail in any table, scheduled call or log", async () => {
+  test("a scan, an apply and a check leave no passport detail in any table, scheduled call or log", async () => {
     const logs = (["log", "error", "warn"] as const).map((level) =>
       vi.spyOn(console, level).mockImplementation(() => undefined)
     );
@@ -621,6 +1055,8 @@ describe("no plaintext", () => {
     const scannedOnly = await everythingStored(h);
     expect(await applyRow(h, latest, "file-asha", h.ids.asha)).toMatchObject({ details: "saved" });
     await h.t.finishAllScheduledFunctions(vi.runAllTimers);
+    await open(h);
+    await decide(h);
     // The expiry date is stored in the clear by design, for the expiry lists and warnings.
     const stored = (await everythingStored(h)).replaceAll(`"${ASHA.expiry}"`, "");
     expect(stored).toContain("processBatch");

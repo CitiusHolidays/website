@@ -226,6 +226,8 @@ import type * as crm_passengerImportRows from "../crm/passengerImportRows.js";
 import type * as crm_passengerKindPolicy from "../crm/passengerKindPolicy.js";
 import type * as crm_passport from "../crm/passport.js";
 import type * as crm_passportActions from "../crm/passportActions.js";
+import type * as crm_passportCheck from "../crm/passportCheck.js";
+import type * as crm_passportCheckActions from "../crm/passportCheckActions.js";
 import type * as crm_passportDetailsWrite from "../crm/passportDetailsWrite.js";
 import type * as crm_passportExpiry from "../crm/passportExpiry.js";
 import type * as crm_passportNameScanActions from "../crm/passportNameScanActions.js";
@@ -661,6 +663,8 @@ declare const fullApi: ApiFromModules<{
   "crm/passengerKindPolicy": typeof crm_passengerKindPolicy;
   "crm/passport": typeof crm_passport;
   "crm/passportActions": typeof crm_passportActions;
+  "crm/passportCheck": typeof crm_passportCheck;
+  "crm/passportCheckActions": typeof crm_passportCheckActions;
   "crm/passportDetailsWrite": typeof crm_passportDetailsWrite;
   "crm/passportExpiry": typeof crm_passportExpiry;
   "crm/passportNameScanActions": typeof crm_passportNameScanActions;

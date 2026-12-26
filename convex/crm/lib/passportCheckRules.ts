@@ -1,4 +1,12 @@
+import { v } from "convex/values";
 import { literalUnion } from "../../lib/literalValidators";
+import { normalizeIsoDate } from "../travellerGuardianPolicy";
+import {
+  knownPassportFields,
+  type PassportDetailField,
+  type PassportFields,
+  passportFieldNames,
+} from "./passportFields";
 
 /**
  * The staff check on a traveller's passport details. Whatever changes the details or the scan puts
@@ -7,6 +15,7 @@ import { literalUnion } from "../../lib/literalValidators";
  */
 const PASSPORT_CHECK_DECISIONS = ["verified", "correction_required"] as const;
 export type PassportCheckDecision = (typeof PASSPORT_CHECK_DECISIONS)[number];
+export type PassportCheckStatus = PassportCheckDecision | "pending";
 /** What is stored: pending is the absence of a decision. */
 export const passportCheckDecisionValidator = literalUnion(PASSPORT_CHECK_DECISIONS);
 export const passportCheckStatusValidator = literalUnion(["pending", ...PASSPORT_CHECK_DECISIONS]);
@@ -55,4 +64,91 @@ export function pendingPassportCheck(record: RevisedRecord | null, now: number) 
     checkStatus: undefined,
     checkWarnings: undefined,
   };
+}
+
+/** The whole set of fields as a check reads and decides them; one nobody knows is absent. */
+export const passportFieldsValidator = v.object({
+  dateOfBirth: v.optional(v.string()),
+  expiryDate: v.optional(v.string()),
+  issueDate: v.optional(v.string()),
+  nationality: v.optional(v.string()),
+  number: v.optional(v.string()),
+  placeOfBirth: v.optional(v.string()),
+  placeOfIssue: v.optional(v.string()),
+  sex: v.optional(v.string()),
+});
+
+const MAX_FIELD_LENGTH = 80;
+const PASSPORT_NUMBER = /^[A-Z0-9]{5,20}$/;
+const SEX = /^[FMX]$/;
+const WORDS = /\p{L}.*\p{L}/u;
+const SPACES = /\s+/g;
+
+/** What must be there before a passport is verified, in the words staff read. */
+const REQUIRED_FIELDS: readonly [PassportDetailField, string][] = [
+  ["number", "passport number"],
+  ["nationality", "nationality"],
+  ["dateOfBirth", "date of birth"],
+  ["sex", "sex"],
+  ["issueDate", "issue date"],
+  ["expiryDate", "expiry date"],
+  ["placeOfIssue", "place of issue"],
+];
+
+/**
+ * The fields as stored: single-spaced, blanks and "unknown" absent, and codes in capitals as the
+ * passport prints them. Nothing else about a value is changed.
+ */
+export function checkedPassportFields(input: PassportFields): PassportFields {
+  const fields = knownPassportFields({ ...input });
+  for (const field of passportFieldNames(fields)) {
+    fields[field] = fields[field]?.replace(SPACES, " ");
+  }
+  return {
+    ...fields,
+    nationality: fields.nationality?.toUpperCase(),
+    number: fields.number?.toUpperCase(),
+    sex: fields.sex?.toUpperCase(),
+  };
+}
+
+/** Why these fields cannot be stored at all, or null. */
+export function passportFieldsProblem(fields: PassportFields) {
+  return Object.values(fields).some((value) => value && value.length > MAX_FIELD_LENGTH)
+    ? `Keep each passport field to ${MAX_FIELD_LENGTH} characters.`
+    : null;
+}
+
+function joinWords(words: string[]) {
+  return words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.slice(-1)}` : words[0];
+}
+
+/**
+ * Why these fields cannot be verified, or null. An expired passport can: verified means the
+ * fields match the document, not that the document is still good to travel on.
+ */
+export function passportVerificationProblem(fields: PassportFields) {
+  const missing = REQUIRED_FIELDS.filter(([field]) => !fields[field]).map(([, words]) => words);
+  if (missing.length > 0) {
+    return `Add the ${joinWords(missing)} before marking this passport verified.`;
+  }
+  if (!PASSPORT_NUMBER.test(fields.number ?? "")) {
+    return "The passport number must be 5 to 20 letters and digits, with no spaces.";
+  }
+  if (!SEX.test(fields.sex ?? "")) {
+    return "The sex must be F, M or X, as the passport prints it.";
+  }
+  if (!(WORDS.test(fields.nationality ?? "") && WORDS.test(fields.placeOfIssue ?? ""))) {
+    return "The nationality and the place of issue must be words, as the passport prints them.";
+  }
+  const [birth, issue, expiry] = [fields.dateOfBirth, fields.issueDate, fields.expiryDate].map(
+    normalizeIsoDate
+  );
+  if (!(birth && issue && expiry)) {
+    return "The date of birth, issue date and expiry date must all be real dates.";
+  }
+  if (birth >= issue) {
+    return "The issue date must be after the date of birth.";
+  }
+  return issue >= expiry ? "The expiry date must be after the issue date." : null;
 }
