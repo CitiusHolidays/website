@@ -53,7 +53,7 @@ async function setup(...guests: Guest[]) {
         status: "Open",
         updatedAt: NOW,
       });
-    const onJob = await job("JC-IMPORT-A");
+    const [onJob, elsewhere] = await Promise.all([job("JC-IMPORT-A"), job("JC-IMPORT-B")]);
     const guest = async ({ fullName, givenName, number, surname }: Guest, jobCard = onJob) => {
       const travellerId = await ctx.db.insert("travellers", {
         callingStatus: "Pending",
@@ -94,14 +94,15 @@ async function setup(...guests: Guest[]) {
       }
       return travellerId;
     };
-    const stored = await Promise.all(guests.map((entry) => guest(entry)));
     // The same names on another Job Card never count.
-    const elsewhere = await job("JC-IMPORT-B");
-    await Promise.all(
-      guests.map(({ fullName, givenName, surname }) =>
-        guest({ fullName, givenName, surname }, elsewhere)
-      )
-    );
+    const [stored] = await Promise.all([
+      Promise.all(guests.map((entry) => guest(entry))),
+      Promise.all(
+        guests.map(({ fullName, givenName, surname }) =>
+          guest({ fullName, givenName, surname }, elsewhere)
+        )
+      ),
+    ]);
     return { ids: stored, jobCardId: onJob };
   });
   const ops = t.withIdentity({
@@ -139,15 +140,21 @@ function sheetRow(surname: string, givenName: string, number = "") {
 
 type SheetRow = ReturnType<typeof sheetRow>;
 
+async function commitOne(f: Harness, row: SheetRow) {
+  const { created, updated } = await f.ops.action(api.crm.importActions.commitPassengerImport, {
+    jobCardId: f.jobCardId,
+    rows: [row],
+  });
+  return { created, updated };
+}
+
 /** What the preview says the row will do, and what the import then did. */
 async function importOne(f: Harness, row: SheetRow) {
-  const args = { jobCardId: f.jobCardId, rows: [row] };
-  const preview = await f.ops.action(api.crm.importActions.previewPassengerImport, args);
-  const { created, updated } = await f.ops.action(
-    api.crm.importActions.commitPassengerImport,
-    args
-  );
-  return { action: preview.rows[0]?.action, created, updated };
+  const preview = await f.ops.action(api.crm.importActions.previewPassengerImport, {
+    jobCardId: f.jobCardId,
+    rows: [row],
+  });
+  return { action: preview.rows[0]?.action, ...(await commitOne(f, row)) };
 }
 
 const CREATED = { action: "create", created: 1, updated: 0 };
