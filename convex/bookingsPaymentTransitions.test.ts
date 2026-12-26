@@ -284,7 +284,7 @@ describe("ConfirmBookingByOrderId transitions", () => {
     expect(tables.trips[0]?.availableSeats).toBe(6);
   });
 
-  test("Confirms a refunded booking again when a further payment arrives, and takes its seats", async () => {
+  test("Confirms a refunded booking that never had seats when a further payment arrives, and takes them", async () => {
     const { ctx, tables } = makeBookingsCtx({
       bookingPaymentEvents: [],
       bookings: [baseBooking({ razorpayPaymentId: "pay_refunded", status: "refunded" })],

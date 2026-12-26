@@ -471,25 +471,43 @@ describe("two payments on one order", () => {
     expect([state.confirmationEmails, state.refundEmails]).toEqual([1, 0]);
   });
 
-  test("a capture on a booking already refunded confirms it again, with its seats and an email", async () => {
+  test("a capture on a booking already refunded confirms it again, with the seats it still has and an email", async () => {
     const t = harness();
     await seed(t, 5);
     await deliver(t, success("pay_a"));
     await deliver(t, refund("pay_a", "rfnd_1"));
-    expect(await stateOf(t)).toMatchObject({ lastEmail: "booking_refund", seats: 5 });
+    const refunded = await stateOf(t);
+    expect(refunded).toMatchObject({ lastEmail: "booking_refund", seats: 3 });
+    expect(refunded.booking?.inventoryDebitedAt).toBeGreaterThan(0);
     await deliver(t, success("pay_b"));
 
     const state = await stateOf(t);
+    expect(state.booking?.inventoryDebitedAt).toBe(refunded.booking?.inventoryDebitedAt);
+    expect(state.booking?.inventoryDebitedEventId).toBe(refunded.booking?.inventoryDebitedEventId);
     expect(state.booking).toMatchObject({ razorpayPaymentId: "pay_b", status: "confirmed" });
     expect(state.booking?.refundedAt).toBeUndefined();
     expect(state).toMatchObject({ lastEmail: "booking_confirmation", seats: 3 });
   });
 
-  test("a capture on a booking already refunded is held when its seats are sold meanwhile", async () => {
+  test("a sold out trip does not hold a capture on a refunded booking that still has its seats", async () => {
     const t = harness();
     await seed(t, 5);
     await deliver(t, success("pay_a"));
     await deliver(t, refund("pay_a", "rfnd_1"));
+    await setSeats(t, 0);
+    await deliver(t, success("pay_b"));
+
+    const state = await stateOf(t);
+    expect(state.booking).toMatchObject({ razorpayPaymentId: "pay_b", status: "confirmed" });
+    expect(shownCases(state)).toEqual([]);
+    expect(state.seats).toBe(0);
+  });
+
+  test("a sold out trip holds a capture on a booking refunded before it ever had seats", async () => {
+    const t = harness();
+    await seed(t, 5);
+    await deliver(t, refund("pay_a", "rfnd_1"));
+    await deliver(t, success("pay_a"));
     await setSeats(t, 1);
     await deliver(t, success("pay_b"));
 
@@ -546,7 +564,11 @@ describe("two payments on one order", () => {
 
     await deliver(t, success("pay_c"));
     const state = await stateOf(t);
-    expect(state.booking).toMatchObject({ razorpayPaymentId: "pay_c", status: "confirmed" });
+    expect(state.booking).toMatchObject({
+      inventoryDebitedAt: 1,
+      razorpayPaymentId: "pay_c",
+      status: "confirmed",
+    });
     expect(state.seats).toBe(5);
   });
 });
@@ -725,6 +747,16 @@ describe("a booking from the old site, confirmed without a payment id", () => {
     const state = await stateOf(t);
     expect(state.booking?.status).toBe("refunded");
     expect(shownCases(state)).toEqual([]);
+  });
+
+  test("a further payment after its refund confirms it without taking seats it already had", async () => {
+    const t = harness();
+    await seedOldBooking(t);
+    await deliver(t, refund("pay_a", "rfnd_1"));
+    await deliver(t, success("pay_b"));
+    const state = await stateOf(t);
+    expect(state.booking).toMatchObject({ razorpayPaymentId: "pay_b", status: "confirmed" });
+    expect(state.seats).toBe(5);
   });
 
   test("already refunded there: a repeated capture is no new case", async () => {
@@ -927,6 +959,8 @@ async function runScenario({ oldSite, payments, seats: seatsAtStart, steps }: Sc
     await patchBooking(t, { status: "confirmed" });
   }
   let status: string | undefined = oldSite ? "confirmed" : "pending";
+  // The old site's trips came over with their confirmed bookings already taken off.
+  let seatsTaken = oldSite;
   let timesRefunded = 0;
 
   const applyStep = async (step: Step) => {
@@ -943,11 +977,10 @@ async function runScenario({ oldSite, payments, seats: seatsAtStart, steps }: Sc
       await deliver(t, step.event);
     }
     const { booking, seats } = await stateOf(t);
-    // Seats go with the confirmation, by exactly the travellers, and come back with the refund.
-    if (status !== "confirmed" && booking?.status === "confirmed") {
+    // Seats go with the first confirmation, by exactly the travellers, and nothing else moves them.
+    if (booking?.status === "confirmed" && !seatsTaken) {
       expectedSeats -= TRAVELERS;
-    } else if (status === "confirmed" && booking?.status === "refunded") {
-      expectedSeats += TRAVELERS;
+      seatsTaken = true;
     }
     timesRefunded += Number(status !== "refunded" && booking?.status === "refunded");
     ({ status } = booking ?? { status });
@@ -961,6 +994,12 @@ async function runScenario({ oldSite, payments, seats: seatsAtStart, steps }: Sc
     (step) => step.kind === "event" && step.event.type === "PAYMENT_FAILED_WEBHOOK"
   );
   checkBooking(state, payments, sawFailure);
+  if (seatsTaken && payments.some((payment) => isFull(payment) && isKept(payment))) {
+    expect(state.booking?.status, "held, though it has its seats").toBe("confirmed");
+  }
+  if (!oldSite) {
+    expect(state.booking?.inventoryDebitedAt !== undefined).toBe(seatsTaken);
+  }
   expect(state.invoices).toBeLessThanOrEqual(1);
   // Never more refund emails than times the money known of had all gone back.
   expect(state.refundEmails).toBeLessThanOrEqual(timesRefunded);
@@ -997,6 +1036,10 @@ async function runGeneratedOrder(seedNumber: number) {
     "a confirmed booking partly refunded":
       booking?.status === "confirmed" && booking.refundAmount !== undefined,
     "a refunded booking": booking?.status === "refunded",
+    "a refunded booking that never had seats":
+      booking?.status === "refunded" && booking.inventoryDebitedAt === undefined,
+    "a refunded booking that still has its seats":
+      booking?.status === "refunded" && booking.inventoryDebitedAt !== undefined,
     "a wrong amount": payments.some(({ paid }) => paid !== DUE),
     "a wrong currency": payments.some(({ currency }) => currency !== "INR"),
     "two cases on one booking": cases.length === 2,
@@ -1030,7 +1073,7 @@ async function runEach<Item>(items: Item[], run: (item: Item, index: number) => 
 }
 
 /** What must be the same for every order of the same facts. */
-function endState({ booking, lastEmail, seats }: State) {
+function endState({ booking, lastEmail }: State) {
   const isConfirmed = booking?.status === "confirmed";
   const open = (booking?.paymentCases ?? []).filter(
     (entry) => entry.refundedAmount < (entry.paidAmount ?? 0)
@@ -1044,7 +1087,6 @@ function endState({ booking, lastEmail, seats }: State) {
     lastEmail,
     openCases: open.length,
     refundReference: isConfirmed ? undefined : booking?.refundReference,
-    seats,
     status: booking?.status,
   };
 }
@@ -1053,28 +1095,24 @@ describe("any order of events", () => {
   const A = "5114910001";
   const B = "5114910002";
   test.each<[string, Record<string, number[]>, object]>([
-    ["none refunded", { [A]: [], [B]: [] }, { openCases: 1, seats: 3, status: "confirmed" }],
-    ["one refunded", { [A]: [DUE], [B]: [] }, { openCases: 0, seats: 3, status: "confirmed" }],
+    ["none refunded", { [A]: [], [B]: [] }, { openCases: 1, status: "confirmed" }],
+    ["one refunded", { [A]: [DUE], [B]: [] }, { openCases: 0, status: "confirmed" }],
     [
       "one refunded in part and then the rest",
       { [A]: [100, DUE - 100], [B]: [] },
-      { openCases: 0, seats: 3, status: "confirmed" },
+      { openCases: 0, status: "confirmed" },
     ],
     [
       "one refunded, the other in part",
       { [A]: [DUE], [B]: [100] },
-      { openCases: 0, seats: 3, status: "confirmed" },
+      { openCases: 0, status: "confirmed" },
     ],
-    [
-      "one refunded in part",
-      { [A]: [100], [B]: [] },
-      { openCases: 1, seats: 3, status: "confirmed" },
-    ],
-    ["both refunded", { [A]: [DUE], [B]: [DUE] }, { openCases: 0, seats: 5, status: "refunded" }],
+    ["one refunded in part", { [A]: [100], [B]: [] }, { openCases: 1, status: "confirmed" }],
+    ["both refunded", { [A]: [DUE], [B]: [DUE] }, { openCases: 0, status: "refunded" }],
     [
       "both refunded, one in parts",
       { [A]: [100, DUE - 100], [B]: [DUE] },
-      { openCases: 0, seats: 5, status: "refunded" },
+      { openCases: 0, status: "refunded" },
     ],
   ])(
     "two payments, %s: every order ends the same",
@@ -1110,6 +1148,15 @@ describe("any order of events", () => {
             own.length === refunds.length + 1
           );
         });
+        // Taken unless every payment had gone back in full before we heard of it.
+        const everStood = payments.some(({ paymentId, refunds }) => {
+          const own = order.filter((fact) => fact.paymentId === paymentId);
+          return (
+            isKept({ currency: "INR", paid: DUE, paymentId, refunds }) ||
+            own.findIndex(({ kind }) => kind === "paid") < refunds.length
+          );
+        });
+        expect(state.seats).toBe(everStood ? 5 - TRAVELERS : 5);
         const endsRefunded = payments.every((payment) => !isKept(payment));
         expect(state.refundEmails > 0).toBe(endsRefunded || allBackEarlier);
       });
@@ -1130,9 +1177,9 @@ describe("any order of events", () => {
       expect(endState(state)).toMatchObject({
         keptPayments: [`${B} 0`],
         openCases: 1,
-        seats: 0,
         status: "pending",
       });
+      expect(state.seats).toBe(0);
     });
     expect(failures).toEqual([]);
   });

@@ -40,11 +40,26 @@ The webhook checks the signature over the raw body before reading it, then sends
 | No full payment, and a try failed | `failed` |
 | Nothing | `pending` |
 
-- Automatic and staff refunds count alike. The same facts give the same status, seats and open cases, in every order and however often each event comes, and the last email always matches a confirmed or refunded booking.
-- Seats are taken by the confirmation and put back on sale when the booking becomes refunded, never above the trip's `totalSeats`. (Before this rule a refund did not put them back. A booking refunded then still has `inventoryDebitedAt` and its seats.)
+- Automatic and staff refunds count alike. While the trip has room, the same facts give the same status and open cases, in every order and however often each event comes, and the last email always matches a confirmed or refunded booking. Whether a refunded booking has seats does depend on the order: see [Seats](#seats).
 - With two full payments, one stands behind the booking (`razorpayPaymentId`) and the other is an open `second_payment` case. When the first has gone back in full, the other takes its place and its case closes. The booking, seats and invoice stay, and no email goes out. Which of the two stands behind it while both are kept is the one we heard of first: only this label depends on order.
-- **A payment that arrives after the refund.** If payment A is refunded in full before we have heard of payment B, `refunded` is true at that moment: the seats go back and the customer gets the refund email. When B arrives, the booking is confirmed again if the seats are still free, and a new confirmation email follows. An unsent refund email is dropped. If the seats are gone, B is held (`seats_unavailable`) and the booking turns `pending`.
+- **A payment that arrives after the refund.** If payment A is refunded in full before we have heard of payment B, `refunded` is true at that moment, and the customer gets the refund email. When B arrives, the booking is confirmed again and a new confirmation email follows. An unsent refund email is dropped. A booking that never had seats needs free ones for this; without them B is held (`seats_unavailable`) and the booking turns `pending`.
 - A payment asks for seats once, when it is first heard of. A held one does not ask again, but it does take over from a refunded payment on a booking that still has its seats.
+
+### Seats
+
+A booking takes its seats once in its life, the first time it is confirmed; `inventoryDebitedAt` records when. **A refund leaves them taken.** Staff put them back on sale by hand, by changing the trip's `availableSeats` in the Convex dashboard; no Staff Workspace screen does it.
+
+| Order of events | Seats at the end |
+| --- | --- |
+| Payment, full refund | Taken, booking `refunded` |
+| Full refund, then its payment | Never taken, booking `refunded` |
+| Payment held for want of a seat, then its full refund | Never taken, booking `refunded` |
+| Payment A, its full refund, payment B | Taken once, by A. B confirms with the same seats, even if the trip is sold out |
+| Full refund of A, payment A, payment B | Taken once, by B. Held if the trip is sold out |
+
+- So a refunded booking has seats to put back only if `inventoryDebitedAt` is set. Bookings from the old site that were refunded before this rule lack it too, and the row does not say whether their seats went back; a further payment takes seats for them.
+- The code does not see seats put back by hand. If a further payment then confirms the booking, it takes none, and staff have to take them off the trip again.
+- Bookings confirmed on the old site have their seats without `inventoryDebitedAt`; a refund here sets it, to when they were confirmed if that is known.
 
 ## Server contract
 
@@ -52,7 +67,7 @@ The webhook checks the signature over the raw body before reading it, then sends
 - Every callback has a stable `providerEventId`, stored in `bookingPaymentEvents` with the transition, before/after status, outcome, reason, and timestamp.
 - Replaying the same event is idempotent. Reusing its identity for another transition is rejected.
 - `pending -> failed -> confirmed` is allowed after a valid capture and debits inventory once.
-- `confirmed -> failed` is ignored, `confirmed -> confirmed` is idempotent, and `refunded -> confirmed` needs a further full payment and free seats.
+- `confirmed -> failed` is ignored, `confirmed -> confirmed` is idempotent, and `refunded -> confirmed` needs a further full payment, and free seats only if the booking never had any.
 - A captured payment that cannot be given a booking is recorded, never thrown: a throw would undo the write and leave no trace of the money. See [Payments held for staff](#payments-held-for-staff).
 - A refund is remembered by payment, whatever state the booking is in. A later capture of a fully refunded payment does not confirm, and a refund of one payment neither blocks nor refunds a booking that another payment on the same order pays for.
 - Confirmation carries the amount and currency from Cashfree: `order_amount` of the signed `PAYMENT_SUCCESS_WEBHOOK`, or of the order and payment the server fetches for checkout verification, never values from the browser. `payment_amount` is not used, because it can include a fee charged on top. An amount or currency that differs from the booking's `totalAmount`/`currency` (under- or overpayment) does not confirm: no seats, invoice or email. The booking keeps its status, `paymentCases` records expected vs paid, and each attempt is logged in `bookingPaymentEvents` with outcome `amount_mismatch` for staff to reconcile or refund. Replays keep reporting the mismatch.

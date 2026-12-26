@@ -394,7 +394,8 @@ export default defineSchema({
     confirmedAt: v.optional(v.number()),
     createdAt: v.number(),
     currency: v.string(),
-    // When the booking took its seats. Cleared when a refund puts them back on sale.
+    // When the booking took its seats, which it does once. A refund leaves it set: staff put the
+    // seats back on sale by hand. Bookings confirmed on the old site get it when they are refunded.
     inventoryDebitedAt: v.optional(v.number()),
     inventoryDebitedEventId: v.optional(v.string()),
     legacyBookingId: v.optional(v.string()),

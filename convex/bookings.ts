@@ -593,13 +593,15 @@ function duplicateTransitionResult(booking: Doc<"bookings">, event: Doc<"booking
   };
 }
 
-/** Takes the booking's seats, or says why it cannot have them. */
+/**
+ * Takes the booking's seats, or says why it cannot have them. It takes them once in its life: a
+ * refund leaves them taken, and staff put them back on sale by hand.
+ */
 async function takeSeats(ctx: MutationCtx, booking: Doc<"bookings">, timestamp: number) {
   const trip = await ctx.db.get("trips", booking.tripId);
   if (!trip) {
     return "trip_missing" as const;
   }
-  // Bookings refunded before refunds gave seats back still have theirs.
   if (booking.inventoryDebitedAt === undefined) {
     if (trip.availableSeats < booking.travelers) {
       return "seats_unavailable" as const;
@@ -610,17 +612,6 @@ async function takeSeats(ctx: MutationCtx, booking: Doc<"bookings">, timestamp: 
     });
   }
   return "accepted" as const;
-}
-
-/** Puts a refunded booking's seats back on sale. */
-async function releaseSeats(ctx: MutationCtx, booking: Doc<"bookings">, timestamp: number) {
-  const trip = await ctx.db.get("trips", booking.tripId);
-  if (trip) {
-    await ctx.db.patch("trips", trip._id, {
-      availableSeats: Math.min(trip.totalSeats, trip.availableSeats + booking.travelers),
-      updatedAt: timestamp,
-    });
-  }
 }
 
 /** What one captured payment means for the booking. Only "accepted" confirms it and takes seats. */
@@ -709,10 +700,12 @@ async function applyNewEvent(
     capture === "accepted" && args.paymentId
       ? {
           confirmedAt: timestamp,
-          inventoryDebitedAt: timestamp,
-          inventoryDebitedEventId: args.providerEventId,
           razorpayPaymentId: args.paymentId,
           status: "confirmed" as const,
+          ...(booking.inventoryDebitedAt === undefined && {
+            inventoryDebitedAt: timestamp,
+            inventoryDebitedEventId: args.providerEventId,
+          }),
         }
       : {};
   const settlement = settleBooking(
@@ -722,17 +715,18 @@ async function applyNewEvent(
   );
   const refundedNow = settlement.status === "refunded" && stored.status !== "refunded";
   const keptRefundedAt = settlement.status === "refunded" ? stored.refundedAt : undefined;
-  const seatsReleased = refundedNow && stored.status === "confirmed";
-  if (seatsReleased) {
-    await releaseSeats(ctx, booking, timestamp);
-  }
   const patch = {
     ...confirmation,
     ...settlement,
     // Moved into the list by paymentCasesOf.
     paymentMismatch: undefined,
     refundedAt: refundedNow ? timestamp : keptRefundedAt,
-    ...(seatsReleased && { inventoryDebitedAt: undefined, inventoryDebitedEventId: undefined }),
+    // Bookings confirmed on the old site have their seats without this mark. Once refunded they
+    // would read as never having had any, and a further payment would take them again.
+    ...(refundedNow &&
+      stored.status === "confirmed" && {
+        inventoryDebitedAt: stored.inventoryDebitedAt ?? stored.confirmedAt ?? stored.createdAt,
+      }),
   };
   if (!alreadyHolds(stored, patch)) {
     await ctx.db.patch("bookings", booking._id, { ...patch, updatedAt: timestamp });
