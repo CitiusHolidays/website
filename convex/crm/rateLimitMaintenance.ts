@@ -2,6 +2,7 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { internalMutation, type MutationCtx } from "../_generated/server";
+import { type E2eOwnershipActor, insertWithE2eOwnership } from "./lib/e2eOwnership";
 import {
   FEEDBACK_PHOTO_ATTEMPT_LIMIT,
   PORTAL_FILE_DOWNLOAD_LIMIT,
@@ -16,7 +17,13 @@ const portalFileRateLimitResultValidator = v.object({
   retryAfterSeconds: v.union(v.number(), v.null()),
 });
 
-async function consumeDownloadWindow(ctx: MutationCtx, identityKey: string, limit: number) {
+/** `actor` is whoever the window counts, when that is a sign-in. */
+async function consumeDownloadWindow(
+  ctx: MutationCtx,
+  identityKey: string,
+  limit: number,
+  actor?: E2eOwnershipActor
+) {
   const authUserId = identityKey.trim();
   if (!authUserId) {
     return { allowed: false, remaining: 0, retryAfterSeconds: 1 };
@@ -38,7 +45,7 @@ async function consumeDownloadWindow(ctx: MutationCtx, identityKey: string, limi
     if (existing) {
       await ctx.db.patch("portalFileDownloadRateLimits", existing._id, values);
     } else {
-      await ctx.db.insert("portalFileDownloadRateLimits", values);
+      await insertWithE2eOwnership(ctx, "portalFileDownloadRateLimits", values, actor);
     }
     return {
       allowed: true,
@@ -69,7 +76,7 @@ async function consumeDownloadWindow(ctx: MutationCtx, identityKey: string, limi
  * same mutation whether a call is a new download (field passport opens).
  */
 export function consumePortalFileDownloadWindow(ctx: MutationCtx, authUserId: string) {
-  return consumeDownloadWindow(ctx, authUserId, PORTAL_FILE_DOWNLOAD_LIMIT);
+  return consumeDownloadWindow(ctx, authUserId, PORTAL_FILE_DOWNLOAD_LIMIT, { authUserId });
 }
 
 /** Photo uploads from the customer app, per traveller's feedback: each one is decoded in full. */
@@ -92,7 +99,7 @@ export async function consumeFeedbackPhotoWindow(
 
 export const consumePortalFileDownload = internalMutation({
   args: { authUserId: v.string() },
-  handler: (ctx, args) => consumeDownloadWindow(ctx, args.authUserId, PORTAL_FILE_DOWNLOAD_LIMIT),
+  handler: (ctx, args) => consumePortalFileDownloadWindow(ctx, args.authUserId),
   returns: portalFileRateLimitResultValidator,
 });
 
@@ -103,7 +110,8 @@ export const consumePostTourMediaRead = internalMutation({
     return consumeDownloadWindow(
       ctx,
       actor ? `post-tour-thumbnail:${actor}` : "",
-      POST_TOUR_MEDIA_READ_LIMIT
+      POST_TOUR_MEDIA_READ_LIMIT,
+      { authUserId: actor }
     );
   },
   returns: portalFileRateLimitResultValidator,

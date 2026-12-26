@@ -7,6 +7,7 @@ import {
 } from "./documentPreviewLifecycle";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import { jobCardRecordGrant, PERMISSIONS, requireStaff } from "./lib";
+import { insertWithE2eOwnership } from "./lib/e2eOwnership";
 import { passportMetadataResultValidator } from "./operationsReturnContracts";
 import {
   passportDetailsOf,
@@ -229,15 +230,20 @@ export const logViewActivity = internalMutation({
       return null;
     }
 
-    await ctx.db.insert("activityLogs", {
-      action: "viewed",
-      actorId: args.authUserId,
-      actorName: args.userName,
-      createdAt: Date.now(),
-      entityId: args.travellerId,
-      entityType: "passport",
-      message: `Passport scanned document of ${traveller.fullName} viewed by ${args.userName}`,
-    });
+    await insertWithE2eOwnership(
+      ctx,
+      "activityLogs",
+      {
+        action: "viewed",
+        actorId: args.authUserId,
+        actorName: args.userName,
+        createdAt: Date.now(),
+        entityId: args.travellerId,
+        entityType: "passport",
+        message: `Passport scanned document of ${traveller.fullName} viewed by ${args.userName}`,
+      },
+      { authUserId: args.authUserId }
+    );
     return null;
   },
   returns: v.null(),

@@ -1175,7 +1175,10 @@ async function saveImportedTraveller(
     if (importKind === "passenger") {
       patch.visaStatus = nextTravellerVisaStatus(row, match.visaStatus);
     }
-    Object.assign(patch, await endPassportCheckOnRename(ctx, match._id, patch));
+    Object.assign(
+      patch,
+      await endPassportCheckOnRename(ctx, match._id, patch, { authUserId: access.authUserId })
+    );
     await patchWithE2eOwnership(ctx, "travellers", match._id, patch, {
       authUserId: access.authUserId,
     });
