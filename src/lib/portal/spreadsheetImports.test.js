@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import ExcelJS from "exceljs";
 import {
+  FLIGHT_EXPORT_HEADER,
   normalizeFoodPreference,
   normalizeImportedDate,
   normalizeRoomType,
+  normalizeVisaStatus,
   parseFlightWorkbook,
+  parseFlightWorkbookFile,
   parsePassengerWorkbook,
   parsePassportWorkbook,
   parseRoomingWorkbook,
@@ -778,5 +782,115 @@ describe("Imported spreadsheet dates", () => {
     });
     expect(importKeys[0]).toContain("1967-06-12");
     expect(importKeys[1]).toBe(importKeys[0]);
+  });
+});
+
+describe("Dates and times typed in other ways", () => {
+  const ZONES = ["UTC", "Asia/Kolkata", "America/New_York"];
+  const zone = process.env.TZ ?? "UTC";
+  afterEach(() => {
+    process.env.TZ = zone;
+  });
+
+  test("Reads any way to write a named month as that day in every time zone", () => {
+    const cells = [
+      "12-Jun-1967",
+      "12 June 1967",
+      "Jun 12, 1967",
+      "June 12 1967",
+      "12th June, 1967",
+      "Mon, 12 Jun 1967",
+      "12-Jun-1967 00:00",
+      "1967 Jun 12",
+      "12-June-67",
+      "12 06 1967",
+      "1967/6/12",
+    ];
+    for (const name of ZONES) {
+      process.env.TZ = name;
+      expect(cells.map((cell) => normalizeImportedDate(cell, "past"))).toEqual(
+        cells.map(() => "1967-06-12")
+      );
+    }
+  });
+
+  test("Reads a two-digit year as a birth in the past and an expiry in 20xx", () => {
+    const sheet = {
+      Passport: [
+        [
+          "SURNAME",
+          "GIVEN NAME",
+          "Date of Birth",
+          "Passport Number",
+          "Passport Issue Date",
+          "Passport expiry date",
+        ],
+        ["SHAH", "RAVI", "12.06.67", "Z1234567", "01/01/20", "31/12/29"],
+        ["SHAH", "ASHA", "12-Jun-05", "Z1234568", "01-Jan-99", "31-Dec-67"],
+      ],
+    };
+    const { rows } = parsePassportWorkbook(workbookFromSheets(sheet));
+    expect(rows.map((row) => row.passport)).toEqual([
+      {
+        dateOfBirth: "1967-06-12",
+        expiryDate: "2029-12-31",
+        issueDate: "2020-01-01",
+        number: "Z1234567",
+      },
+      {
+        dateOfBirth: "2005-06-12",
+        expiryDate: "2067-12-31",
+        issueDate: "1999-01-01",
+        number: "Z1234568",
+      },
+    ]);
+  });
+
+  test.each(ZONES)("Reads Excel time cells as the time the sheet shows in %s", async (name) => {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Flights");
+    sheet.addRow([...FLIGHT_EXPORT_HEADER]);
+    const row = sheet.addRow([
+      "12 FEB",
+      "AI",
+      "AI101",
+      9.5 / 24,
+      "DEL",
+      13.25 / 24,
+      "DXB",
+      26.5 / 24,
+      0.75 / 24,
+    ]);
+    for (const column of [4, 6, 8, 9]) {
+      row.getCell(column).numFmt = "hh:mm";
+    }
+    const file = new File([await workbook.xlsx.writeBuffer()], "flights.xlsx");
+    process.env.TZ = name;
+    const { groups } = await parseFlightWorkbookFile(file);
+    expect(groups[0].segments[0]).toMatchObject({
+      arriveTime: "13:15",
+      departTime: "09:30",
+      duration: "26:30",
+      transit: "00:45",
+    });
+  });
+});
+
+describe("What a sheet does not say", () => {
+  test("Reads back every visa status the CRM writes", () => {
+    const statuses = [
+      "Not Required",
+      "Not Started",
+      "Checklist Shared",
+      "Documents Pending",
+      "Documents Verified",
+      "Appointment Scheduled",
+      "Submitted",
+      "Awaiting",
+      "Approved",
+      "Rejected",
+      "Re-applied",
+    ];
+    expect(statuses.map((status) => normalizeVisaStatus(status))).toEqual(statuses);
   });
 });

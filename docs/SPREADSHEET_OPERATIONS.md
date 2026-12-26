@@ -102,7 +102,11 @@ Editable sources: [Mermaid](../diagrams/passenger-export-operation.mmd) and [Exc
 Every date on the passenger-family sheets prints as `DD-MMM-YYYY` with an English month name,
 such as `05-Jan-2031`. A stored value that is not a real calendar date prints as it is stored. Import
 reads this format in any browser time zone. It still reads the `DD/MM/YYYY` of older exports, ISO
-dates and Excel date cells.
+dates and Excel date cells, and a month name written any other way ("5 January 2031", "Jan 5, 2031").
+An Excel time cell on a flight sheet is the time the sheet shows, too.
+
+A year of two digits is 20xx for an expiry or appointment date. For a birth or issue date it is 20xx
+unless that day is still to come, and then 19xx: `12.06.67` is a birth in 1967, and an expiry in 2067.
 
 The passport and visa sheets carry `PP Valid for Travel Yes /No`. The export decides it from two
 stored dates, with the six-month rule (183 days) of `convex/crm/passportExpiry.ts`, when it writes the

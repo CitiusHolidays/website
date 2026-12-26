@@ -4,7 +4,6 @@ import {
   PASSENGER_EXPORT_HEADERS as passengerExportHeaders,
   PASSPORT_EXPORT_HEADERS as passportExportHeaders,
   ROOMING_EXPORT_HEADERS as roomingExportHeaders,
-  SPREADSHEET_MONTHS,
   TRAVELLER_MASTER_EXPORT_HEADERS as travellerMasterExportHeaders,
   VISA_EXPORT_HEADERS as visaExportHeaders,
 } from "./passengerSpreadsheetHeaders";
@@ -184,8 +183,28 @@ const TICKETING_TEMPLATE_REQUIRED_HEADERS = [
   "Passport no ",
 ];
 const ISO_DATE_PREFIX_RE = /^\d{4}-\d{2}-\d{2}/;
-const DMY_DATE_RE = /^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})$/;
-const NAMED_MONTH_DATE_RE = /^(\d{1,2})[ ./-]([a-z]{3})[ ./-](\d{4})$/i;
+const CLOCK_TIME_RE = /[ T]\d{1,2}:\d{2}.*$/i;
+const DMY_DATE_RE = /^(\d{1,2})[ ./-](\d{1,2})[ ./-](\d{2}|\d{4})$/;
+const YMD_DATE_RE = /^(\d{4})[ ./-](\d{1,2})[ ./-](\d{1,2})$/;
+const VISA_DOCS_PENDING_RE = /doc(ument)?s?pending/;
+const VISA_DOCS_VERIFIED_RE = /doc(ument)?s?verified/;
+const MONTH_NAMES = [
+  "january",
+  "february",
+  "march",
+  "april",
+  "may",
+  "june",
+  "july",
+  "august",
+  "september",
+  "october",
+  "november",
+  "december",
+];
+const MINUTE_MS = 60_000;
+/** Day 0 of an Excel sheet, which a cell with only a time in it falls on. */
+const EXCEL_DAY_ZERO = Date.UTC(1899, 11, 30);
 
 function clean(value: WorkbookCellValue): string {
   if (value instanceof Date) {
@@ -261,12 +280,17 @@ export async function parsePassportWorkbookFile(file: File): Promise<TravellerWo
 export async function parseVisaWorkbookFile(file: File): Promise<TravellerWorkbookParseResult> {
   return parseVisaWorkbook(await workbookRowsFromFile(file));
 }
+/** The workbook reader gives a date cell as that day in UTC, whatever zone the browser is in. */
 
+  return isoDate(value.getUTCFullYear(), value.getUTCMonth() + 1, value.getUTCDate());
+}
+
+function isoDate(year: number, month: number, day: number): string {
 function formatDateObject(value: Date): string {
   return [
-    String(value.getFullYear()).padStart(4, "0"),
-    String(value.getMonth() + 1).padStart(2, "0"),
-    String(value.getDate()).padStart(2, "0"),
+    String(year).padStart(4, "0"),
+    String(month).padStart(2, "0"),
+    String(day).padStart(2, "0"),
   ].join("-");
 }
 
@@ -341,10 +365,10 @@ export function normalizeVisaStatus(value: WorkbookCellValue): string {
   if (key.includes("checklist")) {
     return "Checklist Shared";
   }
-  if (key.includes("documentpending") || key.includes("docpending")) {
+  if (VISA_DOCS_PENDING_RE.test(key)) {
     return "Documents Pending";
   }
-  if (key.includes("documentverified") || key.includes("docverified")) {
+  if (VISA_DOCS_VERIFIED_RE.test(key)) {
     return "Documents Verified";
   }
   if (key.includes("appointment")) {
@@ -371,18 +395,55 @@ export function normalizeVisaStatus(value: WorkbookCellValue): string {
   return "";
 }
 
-export function normalizeImportedDate(value: WorkbookCellValue): string {
+/**
+ * Whether a date has already happened (a birth or issue date) or may lie ahead (an expiry date or an
+ * appointment). It decides the century of a year written with two digits.
+ */
+type ImportedDateKind = "future" | "past";
+
+/**
+ * A two-digit year is 20xx. Only a birth or issue date that would then lie after today is 19xx, so
+ * 12.06.67 is a birth in 1967 and an expiry in 2067.
+ */
+function dateFromParts(year: string, month: number, day: number, kind: ImportedDateKind): string {
+  if (year.length > 2) {
+    return isoDate(Number(year), month, day);
+  }
+  const date = isoDate(2000 + Number(year), month, day);
+  const today = new Date().toISOString().slice(0, 10);
+  return kind === "past" && date > today ? isoDate(1900 + Number(year), month, day) : date;
+}
+
+/**
+ * Read by hand: Date.parse takes 05-Jan-2031 as local midnight, which is the day before in UTC for a
+ * browser in India. The day comes first ("5 January 2031"), or the month ("Jan 5, 2031"), or a year
+ * of four digits.
+ */
+function namedMonthDate(text: string, kind: ImportedDateKind): string {
+  const words: string[] = text.toLowerCase().match(/[a-z]+/g) ?? [];
+  const month = words
+    .map((word) => (word.length < 3 ? -1 : MONTH_NAMES.findIndex((name) => name.startsWith(word))))
+    .find((index) => index >= 0);
+  const [first, second] = text.match(/\d+/g) ?? [];
+  if (month === undefined || !(first && second)) {
+    return "";
+  }
+  const [day, year] = first.length === 4 ? [second, first] : [first, second];
+  const isDate = day.length <= 2 && (year.length === 2 || year.length === 4);
+  return isDate ? dateFromParts(year, month + 1, Number(day), kind) : "";
+}
+
+export function normalizeImportedDate(
+  value: WorkbookCellValue,
+  kind: ImportedDateKind = "future"
+): string {
   if (value instanceof Date) {
     return formatDateObject(value);
   }
   if (isRuntimeNumber(value)) {
     const parsed = parseExcelDateCode(value);
     if (parsed) {
-      return [
-        String(parsed.y).padStart(4, "0"),
-        String(parsed.m).padStart(2, "0"),
-        String(parsed.d).padStart(2, "0"),
-      ].join("-");
+      return isoDate(parsed.y, parsed.m, parsed.d);
     }
   }
   const text = clean(value);
@@ -393,54 +454,62 @@ export function normalizeImportedDate(value: WorkbookCellValue): string {
     return text.slice(0, 10);
   }
 
-  const dotMatch = text.match(DMY_DATE_RE);
-  if (dotMatch) {
-    const [, day, month, year] = dotMatch;
-    const fullYear = year.length === 2 ? Number(`20${year}`) : Number(year);
-    return [
-      String(fullYear).padStart(4, "0"),
-      String(Number(month)).padStart(2, "0"),
-      String(Number(day)).padStart(2, "0"),
-    ].join("-");
+  const dateText = text.replace(CLOCK_TIME_RE, "");
+  const dayFirst = dateText.match(DMY_DATE_RE);
+  if (dayFirst) {
+    const [, day, month, year] = dayFirst;
+    return dateFromParts(year, Number(month), Number(day), kind);
   }
-
-  // Read by hand: Date.parse takes 05-Jan-2031 as local midnight, which is the day before in UTC
-  // for a browser in India.
-  const namedMonthMatch = text.match(NAMED_MONTH_DATE_RE);
-  if (namedMonthMatch) {
-    const [, day, monthName, year] = namedMonthMatch;
-    const month = SPREADSHEET_MONTHS.findIndex(
-      (name) => name.toLowerCase() === monthName.toLowerCase()
-    );
-    if (month >= 0) {
-      return [year, String(month + 1).padStart(2, "0"), day.padStart(2, "0")].join("-");
-    }
+  const yearFirst = dateText.match(YMD_DATE_RE);
+  if (yearFirst) {
+    const [, year, month, day] = yearFirst;
+    return dateFromParts(year, Number(month), Number(day), kind);
+  }
+  const named = namedMonthDate(dateText, kind);
+  if (named) {
+    return named;
   }
 
   const parsed = new Date(text);
   if (!Number.isNaN(parsed.getTime())) {
-    return parsed.toISOString().slice(0, 10);
+    // It was read as local time, so the day it says is the local one.
+    return isoDate(parsed.getFullYear(), parsed.getMonth() + 1, parsed.getDate());
   }
   return text;
 }
+const clockText = (hours: number, minutes: number) =>
+  `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+
+/** The workbook reader gives a time cell in UTC, so it is read in UTC, too. */
 
 function formatTime(value: WorkbookCellValue): string {
   if (value instanceof Date) {
-    const hours = value.getHours();
-    const minutes = value.getMinutes();
-    return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+    return clockText(value.getUTCHours(), value.getUTCMinutes());
   }
   if (isRuntimeNumber(value)) {
     const parsed = parseExcelDateCode(value);
     if (parsed) {
-      return `${String(parsed.H).padStart(2, "0")}:${String(parsed.M).padStart(2, "0")}`;
+      return clockText(parsed.H, parsed.M);
     }
   }
   return clean(value);
 }
+/** A flying or waiting time in a time cell: the hours since day 0, which can be more than 24. */
+function formatDuration(value: WorkbookCellValue): string {
+  if (value instanceof Date) {
+    const minutes = Math.floor((value.getTime() - EXCEL_DAY_ZERO) / MINUTE_MS);
+    return clockText(Math.floor(minutes / 60), minutes % 60);
+  }
+  return clean(value);
+}
+
 
 function passengerImportKey({ contactNo, dateOfBirth, fullName }: ImportKeyInput): string {
-  return [normalizedKey(fullName), normalizeImportedDate(dateOfBirth), normalizedKey(contactNo)]
+  return [
+    normalizedKey(fullName),
+    normalizeImportedDate(dateOfBirth, "past"),
+    normalizedKey(contactNo),
+  ]
     .filter(Boolean)
     .join("|");
 }
@@ -803,7 +872,8 @@ function templateRowBase({
   const fullName = fullNameFromTemplateRow(row, headers);
   const nameParts = templateNameParts(row, headers);
   const dateOfBirth = normalizeImportedDate(
-    getByHeader(row, headers, ["Date of Birth As per passport", "Date of Birth", "DOB"])
+    getByHeader(row, headers, ["Date of Birth As per passport", "Date of Birth", "DOB"]),
+    "past"
   );
   const contactNo = clean(
     getByHeader(row, headers, ["Contact Number", "Contact No.", "Contact No", "Mobile", "Phone"])
@@ -812,7 +882,12 @@ function templateRowBase({
     getByHeader(row, headers, ["Passport Number", "Passport no", "Passport No.", "Passport no "])
   );
   const passportIssueDate = normalizeImportedDate(
-    getByHeader(row, headers, ["Passport Issue date", "Passport Issus date", "Passport Issue Date"])
+    getByHeader(row, headers, [
+      "Passport Issue date",
+      "Passport Issus date",
+      "Passport Issue Date",
+    ]),
+    "past"
   );
   const passportExpiryDate = normalizeImportedDate(
     getByHeader(row, headers, [
@@ -1055,7 +1130,10 @@ function parsePassengerDataRow({
     };
   }
 
-  const dateOfBirth = normalizeImportedDate(getByHeader(row, headers, ["Date of Birth", "DOB"]));
+  const dateOfBirth = normalizeImportedDate(
+    getByHeader(row, headers, ["Date of Birth", "DOB"]),
+    "past"
+  );
   const contactNo = clean(
     getByHeader(row, headers, ["Contact No.", "Contact No", "Mobile", "Phone"])
   );
@@ -1070,7 +1148,8 @@ function parsePassengerDataRow({
       "Passport Issus date",
       "Passport Issue Date",
       "Passport Issued Date",
-    ])
+    ]),
+    "past"
   );
   const importKey = passengerImportKey({ contactNo, dateOfBirth, fullName });
   const duplicateKey = duplicatePassengerKey(passportNumber, importKey);
@@ -1263,7 +1342,7 @@ export function parseFlightWorkbook(workbook: WorkbookRows): FlightWorkbookParse
         dateLabel,
         departTime: formatTime(row[start + 3]),
         destination,
-        duration: clean(row[start + 7]),
+        duration: formatDuration(row[start + 7]),
         flightNumber,
         id: `${sheetName}:${current.groupIndex + 1}:${segmentIndex + 1}`,
         importKey: [
@@ -1280,7 +1359,7 @@ export function parseFlightWorkbook(workbook: WorkbookRows): FlightWorkbookParse
         sourceGroupIndex: current.groupIndex,
         sourceRowNumber,
         sourceSheet: sheetName,
-        transit: clean(row[start + 8]),
+        transit: formatDuration(row[start + 8]),
       });
     });
   }
