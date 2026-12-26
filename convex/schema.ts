@@ -394,6 +394,7 @@ export default defineSchema({
     confirmedAt: v.optional(v.number()),
     createdAt: v.number(),
     currency: v.string(),
+    // When the booking took its seats. Cleared when a refund puts them back on sale.
     inventoryDebitedAt: v.optional(v.number()),
     inventoryDebitedEventId: v.optional(v.string()),
     legacyBookingId: v.optional(v.string()),
@@ -410,9 +411,10 @@ export default defineSchema({
     razorpayPaymentId: v.string(),
     // Only on older rows. Nothing writes it any more.
     razorpaySignature: v.optional(v.string()),
-    // Total refunded so far of the payment that confirmed the booking (minor units).
+    // Refunded so far (minor units): of the payment behind a confirmed booking, or on the whole
+    // order of a refunded one.
     refundAmount: v.optional(v.number()),
-    // When that total reached what was paid and the booking became refunded.
+    // When every full payment had gone back and the booking became refunded.
     refundedAt: v.optional(v.number()),
     // The provider ids of the refunds in `refundAmount`, comma-separated.
     refundReference: v.optional(v.string()),

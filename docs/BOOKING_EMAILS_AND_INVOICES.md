@@ -20,8 +20,8 @@ create-order ─► pending Booking ─► Cashfree checkout
                                                     └─► confirmation email queued
   webhook REFUND_STATUS or
           AUTO_REFUND_STATUS ─► bookings.markRefundedByPaymentId
-                                              ├─► part refund: running total on the booking, no email
-                                              └─► the refund that completes the total:
+                                              ├─► a full payment is left: no email
+                                              └─► every full payment has gone back:
                                                   schedules the follow-up ─► refund email queued
 ```
 
@@ -41,14 +41,20 @@ the Convex logs.
 - A payment held for staff (sold out after payment, for example) or refunded before its capture
   issues no invoice and queues no email either; see
   [Payments held for staff](BOOKING_PAYMENT_TRANSITIONS.md#payments-held-for-staff).
-- Each email kind has one event identity per booking: `booking_confirmation/<bookingId>`,
-  `booking_invoice_ready/<bookingId>`, and `booking_refund/<bookingId>`. The notification outbox
-  holds one job per event and recipient, so even a repeated enqueue reuses the same job.
+- Each email has one event identity: `booking_confirmation/<bookingId>/<paymentId>` and
+  `booking_refund/<bookingId>/<paymentId>` with the payment behind the booking, and
+  `booking_invoice_ready/<bookingId>`. The notification outbox holds one job per event and
+  recipient, so even a repeated enqueue reuses the same job.
+- The payment is part of the identity for one case: a booking whose only known payment was refunded,
+  and which a further payment then confirms again. The customer has been told of a refund, so a new
+  confirmation follows. If that payment is refunded too, that is a second refund email. A refund
+  email not yet sent when the booking is confirmed again is skipped.
 - The Resend request carries the idempotency key
   `crm-notification/<event>/<recipient-hash>`; dispatcher retries and recoveries reuse it.
-- A refund email is queued only when the refunds add up to the whole payment (the accepted
-  `confirmed → refunded` transition). It shows the whole amount and every refund reference. A
-  repeated event queues nothing.
+- A refund email is queued only when the booking becomes `refunded`: every full payment we know of
+  has gone back in full. It shows the whole amount and every refund reference. When a customer paid
+  twice and one payment goes back, the booking stands and no email goes out. A repeated event queues
+  nothing.
 - A part refund queues no email: the refund message has no wording for "part of your money, and
   your booking still stands", so sending it would read as the whole. Whoever makes a part refund
   tells the customer.
@@ -196,6 +202,8 @@ director is supplying the values; none is committed.
 
 ## Known limits
 
+- When a second payment takes the place of a refunded one, the invoice stays as issued and names
+  the first payment's reference.
 - No credit note is generated for a refund, whole or in part; Accounts must raise one. An issued
   invoice keeps the amount first paid, and one still waiting for configuration is issued for that
   amount even after a part refund.

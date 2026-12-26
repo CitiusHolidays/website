@@ -12,11 +12,13 @@ import {
   sortCustomerJourneySummaries,
 } from "./customerJourneyModel";
 import {
+  isPaidBooking,
   type PaymentCase,
   type PaymentHoldReason,
-  paymentCasesOf,
   paymentHoldReason,
-  withPaymentCase,
+  paysInFull,
+  refundsIn,
+  settleBooking,
 } from "./lib/bookingPaymentHold";
 import {
   authorizedCustomerIdentityIds,
@@ -494,7 +496,7 @@ async function findRefundBooking(ctx: MutationCtx, args: RefundArgs) {
   return bookingId ? await ctx.db.get("bookings", bookingId) : null;
 }
 
-/** Everything recorded for one payment: a handful of provider callbacks and its refunds. */
+/** Everything recorded for one payment, also what came before a booking was known for it. */
 async function paymentEventsFor(ctx: MutationCtx, paymentId: string) {
   return await ctx.db
     .query("bookingPaymentEvents")
@@ -502,8 +504,23 @@ async function paymentEventsFor(ctx: MutationCtx, paymentId: string) {
     .collect();
 }
 
-function refundedTotal(events: Doc<"bookingPaymentEvents">[]) {
-  return events.reduce((total, event) => total + (event.refundAmount ?? 0), 0);
+/**
+ * Everything recorded on this booking's order, oldest first: a handful of provider callbacks. A
+ * refund kept without a booking becomes this booking's once its payment turns up here.
+ */
+async function bookingEvents(ctx: MutationCtx, booking: Doc<"bookings">, paymentId?: string) {
+  const unplaced = (paymentId ? await paymentEventsFor(ctx, paymentId) : []).filter(
+    (event) => !event.bookingId
+  );
+  await Promise.all(
+    unplaced.map((event) =>
+      ctx.db.patch("bookingPaymentEvents", event._id, { bookingId: booking._id })
+    )
+  );
+  return await ctx.db
+    .query("bookingPaymentEvents")
+    .withIndex("by_bookingId_createdAt", (q) => q.eq("bookingId", booking._id))
+    .collect();
 }
 
 /** What an event row says about its money: a refund's own amount and id, or what was paid. */
@@ -525,34 +542,6 @@ async function findPaymentEvent(ctx: MutationCtx, providerEventId: string) {
     .unique();
 }
 
-async function recordPaymentEvent(
-  ctx: MutationCtx,
-  args: BookingTransitionArgs,
-  booking: Doc<"bookings">,
-  statusBefore: Doc<"bookings">["status"],
-  statusAfter: Doc<"bookings">["status"],
-  outcome:
-    | "accepted"
-    | "amount_mismatch"
-    | "ignored"
-    | "recorded"
-    | "refunded_before_capture"
-    | PaymentHoldReason
-) {
-  await ctx.db.insert("bookingPaymentEvents", {
-    ...eventMoney(args),
-    bookingId: booking._id,
-    createdAt: Date.now(),
-    outcome,
-    paymentId: args.paymentId,
-    providerEventId: args.providerEventId,
-    reason: args.reason,
-    statusAfter,
-    statusBefore,
-    transition: args.transition,
-  });
-}
-
 /**
  * A refund whose order and payment are both unknown. Kept by payment all the same, so that a
  * capture arriving later cannot confirm a booking with money that has gone back.
@@ -569,166 +558,115 @@ async function recordRefundWithoutBooking(ctx: MutationCtx, args: RefundArgs) {
   });
 }
 
-function duplicateTransitionResult(booking: Doc<"bookings">, event: Doc<"bookingPaymentEvents">) {
-  if (event.transition === "confirmed") {
-    return {
-      alreadyConfirmed: booking.status === "confirmed",
-      booking: toApiBooking(booking),
-      duplicateEvent: true,
-      ignored: booking.status !== "confirmed",
-      paymentHold: paymentHoldReason(event.outcome),
-      // A replayed mismatched payment still reports the mismatch, not a missing booking.
-      paymentMismatch: event.outcome === "amount_mismatch",
-      paymentRefunded: event.outcome === "refunded_before_capture",
-      status: booking.status,
-      success: booking.status === "confirmed",
-    };
-  }
+type EventOutcome =
+  | "accepted"
+  | "amount_mismatch"
+  | "ignored"
+  | "recorded"
+  | "refunded_before_capture"
+  | PaymentHoldReason;
+
+/** What a capture is answered: a confirmed booking is good news whatever became of this payment. */
+function captureResult(booking: Doc<"bookings">, outcome: string) {
+  const confirmed = booking.status === "confirmed";
   return {
-    duplicateEvent: true,
+    alreadyConfirmed: confirmed && outcome !== "accepted",
+    booking: toApiBooking(booking),
     id: booking._id,
+    ignored: !confirmed,
+    paymentHold: paymentHoldReason(outcome),
+    paymentMismatch: outcome === "amount_mismatch",
+    paymentRefunded: outcome === "refunded_before_capture" || booking.status === "refunded",
     status: booking.status,
+    success: confirmed,
   };
 }
 
-async function ignorePaymentTransition(
-  ctx: MutationCtx,
-  args: BookingTransitionArgs,
-  booking: Doc<"bookings">
-) {
-  await recordPaymentEvent(ctx, args, booking, booking.status, booking.status, "ignored");
-  return { id: booking._id, ignored: true, status: booking.status };
-}
-
-async function applyFailedTransition(
-  ctx: MutationCtx,
-  args: FailureArgs,
-  booking: Doc<"bookings">,
-  timestamp: number
-) {
-  if (booking.status !== "pending") {
-    return await ignorePaymentTransition(ctx, args, booking);
+function duplicateTransitionResult(booking: Doc<"bookings">, event: Doc<"bookingPaymentEvents">) {
+  if (event.transition !== "confirmed") {
+    return { duplicateEvent: true, id: booking._id, status: booking.status };
   }
-  await ctx.db.patch("bookings", booking._id, {
-    razorpayPaymentId: args.paymentId ?? booking.razorpayPaymentId,
-    status: "failed",
-    updatedAt: timestamp,
-  });
-  await recordPaymentEvent(ctx, args, booking, booking.status, "failed", "accepted");
-  return { id: booking._id, status: "failed" as const };
+  return {
+    ...captureResult(booking, event.outcome),
+    alreadyConfirmed: booking.status === "confirmed",
+    duplicateEvent: true,
+  };
 }
 
-/**
- * Whether this is the payment behind a confirmed or refunded booking. Bookings imported from the
- * old site carry no payment id; the first payment heard of on their order is taken as theirs.
- */
-function paidThisBooking(booking: Doc<"bookings">, paymentId: string) {
-  return booking.razorpayPaymentId === "" || booking.razorpayPaymentId === paymentId;
-}
-
-/**
- * A refund of a payment that did not confirm this booking: its capture has not been accepted (it
- * may still arrive), or another payment on the order paid. The booking does not change, but the
- * refund is remembered by payment, so a later capture of the same payment cannot confirm.
- */
-async function recordRefundOfOtherPayment(
-  ctx: MutationCtx,
-  args: RefundArgs,
-  booking: Doc<"bookings">,
-  timestamp: number
-) {
-  await recordPaymentEvent(ctx, args, booking, booking.status, booking.status, "recorded");
-  const cases = paymentCasesOf(booking);
-  if (cases.some((entry) => entry.paymentId === args.paymentId)) {
-    const refundedAmount = refundedTotal(await paymentEventsFor(ctx, args.paymentId));
-    await savePaymentCases(
-      ctx,
-      booking,
-      cases.map((entry) =>
-        entry.paymentId === args.paymentId ? { ...entry, refundedAmount } : entry
-      ),
-      timestamp
-    );
+/** Takes the booking's seats, or says why it cannot have them. */
+async function takeSeats(ctx: MutationCtx, booking: Doc<"bookings">, timestamp: number) {
+  const trip = await ctx.db.get("trips", booking.tripId);
+  if (!trip) {
+    return "trip_missing" as const;
   }
-  return { id: booking._id, ignored: true, status: booking.status };
-}
-
-/**
- * A refund of the payment that confirmed this booking. The booking shows the total refunded so far
- * and turns refunded only when that total covers what was paid; until then it stays confirmed,
- * because the customer is still travelling. The total is read from the event log, one row per
- * refund, so neither the order nor a repeat of the events changes it.
- */
-async function applyRefundedTransition(
-  ctx: MutationCtx,
-  args: RefundArgs,
-  booking: Doc<"bookings">,
-  timestamp: number
-) {
-  const settled = booking.status === "confirmed" || booking.status === "refunded";
-  if (!(settled && paidThisBooking(booking, args.paymentId))) {
-    return await recordRefundOfOtherPayment(ctx, args, booking, timestamp);
+  // Bookings refunded before refunds gave seats back still have theirs.
+  if (booking.inventoryDebitedAt === undefined) {
+    if (trip.availableSeats < booking.travelers) {
+      return "seats_unavailable" as const;
+    }
+    await ctx.db.patch("trips", trip._id, {
+      availableSeats: trip.availableSeats - booking.travelers,
+      updatedAt: timestamp,
+    });
   }
-  const wasRefunded = booking.status === "refunded";
-  const events = await paymentEventsFor(ctx, args.paymentId);
-  const refundAmount = refundedTotal(events) + args.refundAmount;
-  // A confirmed booking's payment was exactly its total, so that is what a full refund reaches.
-  const status =
-    wasRefunded || refundAmount >= booking.totalAmount
-      ? ("refunded" as const)
-      : ("confirmed" as const);
-  const refundIds = new Set([...events.flatMap((event) => event.refundId ?? []), args.refundId]);
-  await ctx.db.patch("bookings", booking._id, {
-    razorpayPaymentId: args.paymentId,
-    refundAmount,
-    refundedAt: status === "refunded" ? (booking.refundedAt ?? timestamp) : undefined,
-    refundReference: [...refundIds].sort((left, right) => left.localeCompare(right)).join(", "),
-    status,
-    updatedAt: timestamp,
-  });
-  await recordPaymentEvent(
-    ctx,
-    args,
-    booking,
-    booking.status,
-    status,
-    wasRefunded ? "ignored" : "accepted"
-  );
-  if (status === "refunded" && !wasRefunded) {
-    // Only the refund that completes the money back reaches this line, so the refund email is
-    // scheduled once, with the whole amount.
-    await scheduleBookingPaymentFollowUp(ctx, booking._id, "refunded");
+  return "accepted" as const;
+}
+
+/** Puts a refunded booking's seats back on sale. */
+async function releaseSeats(ctx: MutationCtx, booking: Doc<"bookings">, timestamp: number) {
+  const trip = await ctx.db.get("trips", booking.tripId);
+  if (trip) {
+    await ctx.db.patch("trips", trip._id, {
+      availableSeats: Math.min(trip.totalSeats, trip.availableSeats + booking.travelers),
+      updatedAt: timestamp,
+    });
   }
-  return wasRefunded ? { id: booking._id, ignored: true, status } : { id: booking._id, status };
 }
 
-function paidAmountMatches(booking: Doc<"bookings">, args: ConfirmationArgs) {
-  return args.paidAmount === booking.totalAmount && args.paidCurrency === booking.currency;
-}
-
-async function savePaymentCases(
-  ctx: MutationCtx,
-  booking: Doc<"bookings">,
-  paymentCases: PaymentCase[],
-  timestamp: number
-) {
-  await ctx.db.patch("bookings", booking._id, {
-    paymentCases,
-    // Moved into the list by paymentCasesOf.
-    paymentMismatch: undefined,
-    updatedAt: timestamp,
-  });
-}
-
-/** Records one payment that gets no booking: on the booking once, in the event log every time. */
-async function recordPaymentCase(
+/** What one captured payment means for the booking. Only "accepted" confirms it and takes seats. */
+async function captureOutcome(
   ctx: MutationCtx,
   args: ConfirmationArgs,
   booking: Doc<"bookings">,
-  timestamp: number,
-  { reason, refundedAmount }: Pick<PaymentCase, "reason" | "refundedAmount">
-) {
-  const added: PaymentCase = {
+  events: Doc<"bookingPaymentEvents">[],
+  timestamp: number
+): Promise<EventOutcome> {
+  if (isPaidBooking(booking) && booking.razorpayPaymentId === args.paymentId) {
+    return "ignored";
+  }
+  const own = events.filter((event) => event.paymentId === args.paymentId);
+  const { refundAmount } = refundsIn(own);
+  if (refundAmount > 0 && refundAmount >= args.paidAmount) {
+    return "refunded_before_capture";
+  }
+  if (!paysInFull(booking, args)) {
+    return "amount_mismatch";
+  }
+  if (booking.status === "confirmed") {
+    return "second_payment";
+  }
+  // Older refunds can lack their amount: nobody can say how much of this payment is left.
+  if (own.some((event) => event.transition === "refunded" && event.refundAmount === undefined)) {
+    return "partly_refunded";
+  }
+  // Checkout and webhook both report a payment. Once it is with staff it stays there, even if a
+  // seat has come free since: they may already be refunding it.
+  const held = own.map((event) => paymentHoldReason(event.outcome)).find(Boolean);
+  return held ?? (await takeSeats(ctx, booking, timestamp));
+}
+
+/** The case a capture opens when it does not get the booking, as staff see it there. */
+function caseToAdd(
+  args: BookingTransitionArgs,
+  booking: Doc<"bookings">,
+  outcome: EventOutcome | undefined,
+  timestamp: number
+): PaymentCase | undefined {
+  const reason = outcome === "amount_mismatch" ? outcome : outcome && paymentHoldReason(outcome);
+  if (!(reason && args.transition === "confirmed")) {
+    return;
+  }
+  return {
     detectedAt: timestamp,
     expectedAmount: booking.totalAmount,
     expectedCurrency: booking.currency,
@@ -737,147 +675,93 @@ async function recordPaymentCase(
     paymentId: args.paymentId,
     providerEventId: args.providerEventId,
     reason,
-    refundedAmount,
+    refundedAmount: 0,
   };
-  await savePaymentCases(ctx, booking, withPaymentCase(paymentCasesOf(booking), added), timestamp);
-  await recordPaymentEvent(ctx, args, booking, booking.status, booking.status, reason);
+}
+
+/** Whether the stored booking already says all of this, so a repeat leaves it untouched. */
+function alreadyHolds(stored: Doc<"bookings">, patch: Partial<Doc<"bookings">>) {
+  return JSON.stringify({ ...stored, ...patch }) === JSON.stringify(stored);
 }
 
 /**
- * A captured payment that does not cover what the booking owes (or is in another currency)
- * never confirms it: no seats, no invoice, no confirmation email. The booking keeps its status
- * and carries the mismatch, and the event log keeps every attempt, so staff can reconcile it.
+ * Applies one new event: records it, then sets the booking to what all its events together say
+ * (settleBooking). No event decides on its own, so the order they arrive in does not matter.
  */
-async function recordPaymentMismatch(
+async function applyNewEvent(
   ctx: MutationCtx,
-  args: ConfirmationArgs,
-  booking: Doc<"bookings">,
-  timestamp: number,
-  refundedAmount: number
+  args: BookingTransitionArgs,
+  stored: Doc<"bookings">
 ) {
-  await recordPaymentCase(ctx, args, booking, timestamp, {
-    reason: "amount_mismatch",
-    refundedAmount,
+  const timestamp = Date.now();
+  // Bookings imported from the old site carry no payment id; the first payment or refund heard of
+  // on their order is taken as theirs.
+  const booking =
+    isPaidBooking(stored) && stored.razorpayPaymentId === "" && args.transition !== "failed"
+      ? { ...stored, razorpayPaymentId: args.paymentId }
+      : stored;
+  const events = await bookingEvents(ctx, booking, args.paymentId);
+  const capture =
+    args.transition === "confirmed"
+      ? await captureOutcome(ctx, args, booking, events, timestamp)
+      : undefined;
+  const confirmation =
+    capture === "accepted" && args.paymentId
+      ? {
+          confirmedAt: timestamp,
+          inventoryDebitedAt: timestamp,
+          inventoryDebitedEventId: args.providerEventId,
+          razorpayPaymentId: args.paymentId,
+          status: "confirmed" as const,
+        }
+      : {};
+  const settlement = settleBooking(
+    { ...booking, ...confirmation },
+    [...events, { ...args, ...eventMoney(args) }],
+    caseToAdd(args, booking, capture, timestamp)
+  );
+  const refundedNow = settlement.status === "refunded" && stored.status !== "refunded";
+  const keptRefundedAt = settlement.status === "refunded" ? stored.refundedAt : undefined;
+  const seatsReleased = refundedNow && stored.status === "confirmed";
+  if (seatsReleased) {
+    await releaseSeats(ctx, booking, timestamp);
+  }
+  const patch = {
+    ...confirmation,
+    ...settlement,
+    // Moved into the list by paymentCasesOf.
+    paymentMismatch: undefined,
+    refundedAt: refundedNow ? timestamp : keptRefundedAt,
+    ...(seatsReleased && { inventoryDebitedAt: undefined, inventoryDebitedEventId: undefined }),
+  };
+  if (!alreadyHolds(stored, patch)) {
+    await ctx.db.patch("bookings", booking._id, { ...patch, updatedAt: timestamp });
+  }
+  const settled = { ...booking, ...patch };
+  const changed = settled.status !== stored.status || settled.refundAmount !== stored.refundAmount;
+  const unchangedOutcome = args.transition === "refunded" ? "recorded" : "ignored";
+  const outcome = capture ?? (changed ? "accepted" : unchangedOutcome);
+  await ctx.db.insert("bookingPaymentEvents", {
+    ...eventMoney(args),
+    bookingId: booking._id,
+    createdAt: timestamp,
+    outcome,
+    paymentId: args.paymentId,
+    providerEventId: args.providerEventId,
+    reason: args.reason,
+    statusAfter: settled.status,
+    statusBefore: stored.status,
+    transition: args.transition,
   });
-  return {
-    id: booking._id,
-    ignored: true,
-    paymentMismatch: true,
-    status: booking.status,
-    success: false,
-  };
-}
-
-/**
- * A captured payment of the right amount that cannot be given a booking. Throwing here would undo
- * the write and leave no trace of the money, so the case is recorded and the call succeeds.
- */
-async function holdPayment(
-  ctx: MutationCtx,
-  args: ConfirmationArgs,
-  booking: Doc<"bookings">,
-  timestamp: number,
-  hold: { reason: PaymentHoldReason; refundedAmount: number }
-) {
-  await recordPaymentCase(ctx, args, booking, timestamp, hold);
-  return { ...unconfirmedCapture(booking), paymentHold: hold.reason };
-}
-
-/** What a capture that changes nothing answers: a confirmed booking stays good news. */
-function unconfirmedCapture(booking: Doc<"bookings">) {
-  return booking.status === "confirmed"
-    ? { alreadyConfirmed: true, booking: toApiBooking(booking), success: true }
-    : { id: booking._id, ignored: true, status: booking.status, success: false };
-}
-
-/** Why this payment may not confirm the booking, from the booking and the payment's own past. */
-function holdReasonBeforeSeats(
-  booking: Doc<"bookings">,
-  events: Doc<"bookingPaymentEvents">[]
-): PaymentHoldReason | undefined {
-  if (booking.status === "confirmed") {
-    return "second_payment";
+  // Only the event that makes the booking confirmed or refunded sends the customer anything.
+  if (settled.status !== stored.status && isPaidBooking(settled)) {
+    await scheduleBookingPaymentFollowUp(ctx, booking._id, settled.status);
   }
-  if (booking.status === "refunded") {
-    return "booking_refunded";
+  if (capture) {
+    return captureResult(settled, capture);
   }
-  if (events.some((event) => event.transition === "refunded")) {
-    return "partly_refunded";
-  }
-  // Checkout and webhook both report a payment. Once it is with staff it stays there, even if a
-  // seat has come free since: they may already be refunding it.
-  return events.map((event) => paymentHoldReason(event.outcome)).find(Boolean);
-}
-
-async function applyConfirmedTransition(
-  ctx: MutationCtx,
-  args: ConfirmationArgs,
-  booking: Doc<"bookings">,
-  timestamp: number
-) {
-  const settled = booking.status === "confirmed" || booking.status === "refunded";
-  if (settled && paidThisBooking(booking, args.paymentId)) {
-    if (booking.razorpayPaymentId === "") {
-      await ctx.db.patch("bookings", booking._id, { razorpayPaymentId: args.paymentId });
-    }
-    await ignorePaymentTransition(ctx, args, booking);
-    return unconfirmedCapture(booking);
-  }
-
-  const events = await paymentEventsFor(ctx, args.paymentId);
-  const refundedAmount = refundedTotal(events);
-  if (refundedAmount > 0 && refundedAmount >= args.paidAmount) {
-    await recordPaymentEvent(
-      ctx,
-      args,
-      booking,
-      booking.status,
-      booking.status,
-      "refunded_before_capture"
-    );
-    return { ...unconfirmedCapture(booking), paymentRefunded: true };
-  }
-  const reason = holdReasonBeforeSeats(booking, events);
-  if (reason) {
-    return await holdPayment(ctx, args, booking, timestamp, { reason, refundedAmount });
-  }
-  if (!paidAmountMatches(booking, args)) {
-    return await recordPaymentMismatch(ctx, args, booking, timestamp, refundedAmount);
-  }
-
-  const trip = await ctx.db.get("trips", booking.tripId);
-  if (!trip || trip.availableSeats < booking.travelers) {
-    return await holdPayment(ctx, args, booking, timestamp, {
-      reason: trip ? "seats_unavailable" : "trip_missing",
-      refundedAmount,
-    });
-  }
-
-  await Promise.all([
-    ctx.db.patch("bookings", booking._id, {
-      confirmedAt: timestamp,
-      inventoryDebitedAt: timestamp,
-      inventoryDebitedEventId: args.providerEventId,
-      razorpayPaymentId: args.paymentId,
-      status: "confirmed",
-      updatedAt: timestamp,
-    }),
-    ctx.db.patch("trips", trip._id, {
-      availableSeats: trip.availableSeats - booking.travelers,
-      updatedAt: timestamp,
-    }),
-  ]);
-  await recordPaymentEvent(ctx, args, booking, booking.status, "confirmed", "accepted");
-  const updated = await ctx.db.get("bookings", booking._id);
-  // Only the first accepted confirmation schedules the tax invoice and the
-  // confirmation email. Every later confirmation path (checkout verification,
-  // webhook capture, replays) takes the already-confirmed branch above.
-  await scheduleBookingPaymentFollowUp(ctx, booking._id, "confirmed");
-  return {
-    alreadyConfirmed: false,
-    booking: updated ? toApiBooking(updated) : null,
-    success: true,
-  };
+  const result = { id: booking._id, status: settled.status };
+  return changed ? result : { ...result, ignored: true };
 }
 
 const BOOKING_NOT_FOUND = {
@@ -911,16 +795,7 @@ async function applyBookingPaymentTransition(ctx: MutationCtx, args: BookingTran
     }
     return BOOKING_NOT_FOUND;
   }
-  const timestamp = Date.now();
-
-  switch (args.transition) {
-    case "failed":
-      return await applyFailedTransition(ctx, args, booking, timestamp);
-    case "refunded":
-      return await applyRefundedTransition(ctx, args, booking, timestamp);
-    default:
-      return await applyConfirmedTransition(ctx, args, booking, timestamp);
-  }
+  return await applyNewEvent(ctx, args, booking);
 }
 
 export const confirmBookingByOrderIdHandler = async (

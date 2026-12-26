@@ -283,7 +283,7 @@ describe("booking confirmation email", () => {
     await confirmViaCheckout(t);
 
     const jobs = await customerJobs(t);
-    expect(jobs.map((job) => job.eventId)).toEqual([`booking_confirmation/${bookingId}`]);
+    expect(jobs.map((job) => job.eventId)).toEqual([`booking_confirmation/${bookingId}/pay_1`]);
 
     await dispatchAll(t);
     await dispatchAll(t);
@@ -505,7 +505,7 @@ describe("refund email", () => {
     const refundJobs = (await customerJobs(t)).filter((job) =>
       job.eventId.startsWith("booking_refund/")
     );
-    expect(refundJobs.map((job) => job.eventId)).toEqual([`booking_refund/${bookingId}`]);
+    expect(refundJobs.map((job) => job.eventId)).toEqual([`booking_refund/${bookingId}/pay_1`]);
 
     await dispatchAll(t);
     const refundRequests = requests.filter((request) =>
@@ -544,6 +544,54 @@ describe("refund email", () => {
     expect(text).toContain("Refund amount ₹1,25,000.00");
     expect(text).toContain("Refund reference rfnd_1, rfnd_2");
     expect(await t.run((ctx) => ctx.db.query("bookingInvoices").collect())).toEqual(invoicesBefore);
+  });
+});
+
+describe("two payments for one booking, one of them refunded", () => {
+  const subjects = (requests: ResendRequest[]) =>
+    requests.map(({ body }) => body.subject.split(":")[0]);
+
+  test("while the other payment stands, the customer is never told that the money is coming back", async () => {
+    const t = harness();
+    const requests = captureResend();
+    await seedBooking(t);
+    await confirmViaWebhook(t);
+    await confirmViaWebhook(t, "order_1", "pay_2");
+    await refundViaWebhook(t, "rfnd_1");
+    await dispatchAll(t);
+    expect(subjects(requests)).toEqual(["Booking confirmed"]);
+  });
+
+  test("a refund told before the other payment was known is followed by a new confirmation", async () => {
+    const t = harness();
+    stubInvoiceConfig();
+    const requests = captureResend();
+    await seedBooking(t);
+    await confirmViaWebhook(t);
+    await refundViaWebhook(t, "rfnd_1");
+    await dispatchAll(t);
+    await confirmViaWebhook(t, "order_1", "pay_2");
+    await dispatchAll(t);
+    expect(subjects(requests)).toEqual([
+      "Booking confirmed",
+      "Refund started",
+      "Booking confirmed",
+    ]);
+    expect(requests[2]?.body.text).toContain("pay_2");
+    // One booking, one invoice.
+    expect(await t.run((ctx) => ctx.db.query("bookingInvoices").collect())).toHaveLength(1);
+  });
+
+  test("a refund email still waiting when the booking is confirmed again is not sent", async () => {
+    const t = harness();
+    const requests = captureResend();
+    await seedBooking(t);
+    await confirmViaWebhook(t);
+    await dispatchAll(t);
+    await refundViaWebhook(t, "rfnd_1");
+    await confirmViaWebhook(t, "order_1", "pay_2");
+    await dispatchAll(t);
+    expect(subjects(requests)).toEqual(["Booking confirmed", "Booking confirmed"]);
   });
 });
 
@@ -628,7 +676,7 @@ describe("GST tax invoice", () => {
       "Your tax invoice WEB/2627/00001",
     ]);
     expect((await customerJobs(t)).map((job) => job.eventId)).toEqual([
-      `booking_confirmation/${bookingId}`,
+      `booking_confirmation/${bookingId}/pay_1`,
       `booking_invoice_ready/${bookingId}`,
     ]);
   });

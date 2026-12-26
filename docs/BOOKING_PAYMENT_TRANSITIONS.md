@@ -2,7 +2,9 @@
 
 ## Decision
 
-A payment failure is recoverable when the trusted provider later confirms the same booking order through a new, unique provider-event identity. Failure is not a client-authorized state transition, and a refunded booking is terminal. A confirmed booking cannot be downgraded by a late failure.
+A payment failure is recoverable when the trusted provider later confirms the same booking order through a new, unique provider-event identity. Failure is not a client-authorized state transition. A confirmed booking cannot be downgraded by a late failure.
+
+A booking's state follows from everything known about the money on its order, never from the latest event alone ([the rule](#the-rule)). So a refund ends a booking only when no full payment for it is left.
 
 This policy reflects asynchronous provider delivery: a failure notification may arrive before a valid captured-payment callback. Recovery reuses the pending booking order but requires an authenticated server callback and an auditable provider event.
 
@@ -13,7 +15,7 @@ The provider is Cashfree. The columns `razorpayOrderId`, `razorpayPaymentId` and
 | Road | What it does |
 | --- | --- |
 | `POST /api/create-order` | Checks the `payments.cashfree_new_order` control, creates one Cashfree order (`cit_bk_` and random characters) for exactly the booking's amount, then the pending booking. Returns `orderId`, `paymentSessionId`, `environment`, amount and currency for a checkout page. Cashfree needs a phone number, so a customer whose profile has none with a country code is asked to add one (400). |
-| `POST /api/verify-payment` with `{ orderId }` | For the customer coming back from checkout. Only the signed-in purchaser of the order gets past the first step (`bookings.getMyPaymentOrder`). The server then asks Cashfree for the order and its payments, and confirms on a captured `SUCCESS` payment. With more than one it leaves the choice to the webhook. |
+| `POST /api/verify-payment` with `{ orderId }` | For the customer coming back from checkout. Only the signed-in purchaser of the order gets past the first step (`bookings.getMyPaymentOrder`). The server then asks Cashfree for the order, its payments and, when one went through, its refunds. It confirms on the one captured `SUCCESS` payment that has not been refunded in full: Cashfree keeps calling a refunded payment successful, so its refunds have to be added up. Every refund counts except `CANCELLED` and `REJECTED` ones, so one still on its way does too. A partly refunded payment may confirm. With two payments left it answers 503 and leaves the booking to the webhook. When the refunds cannot be read it also answers 503 and confirms nothing. |
 | `POST /api/webhooks/cashfree` | Cashfree's signed notifications. It works whatever the payment switches say, because money already on its way has to be recorded. |
 
 The webhook checks the signature over the raw body before reading it, then sends orders starting `cit_bk_` to `convex/bookings.ts` and every other payment or refund to the payment links (`crm/paymentLinkEvents`). A refund that names no order goes to the bookings first, and to the links when no booking knows its payment.
@@ -21,10 +23,28 @@ The webhook checks the signature over the raw body before reading it, then sends
 | Answer | When |
 | --- | --- |
 | 200 | Applied, a repeat, held for staff, or a type we do not use. |
-| 400 | Signed, but not readable: not JSON (form data included), or an id or amount is missing. The log names the field, never its value. |
+| 400 | Signed, but not readable: not JSON (form data included), or an id or amount is missing. The log names the field, the event type and the ids that Cashfree or this site made, never another value. |
 | 401 | The signature is missing or wrong. |
 | 500 | Convex refused or was unreachable. Cashfree retries. |
 | 503 | A `CASHFREE_*` setting or the payment mutation secret is missing or wrong. |
+
+## The rule
+
+`settleBooking` in `convex/lib/bookingPaymentHold.ts` works the booking out again after every new event, from all events on its order. A full payment is one of exactly the booking's amount and currency. Citius keeps it until its refunds add up to that amount.
+
+| What is known | Booking |
+| --- | --- |
+| Citius keeps a full payment, and it has the seats | `confirmed` |
+| Citius keeps a full payment that got no seats | `pending`, with an open case for staff |
+| There were full payments and all have gone back | `refunded` |
+| No full payment, and a try failed | `failed` |
+| Nothing | `pending` |
+
+- Automatic and staff refunds count alike. The same facts give the same status, seats and open cases, in every order and however often each event comes, and the last email always matches a confirmed or refunded booking.
+- Seats are taken by the confirmation and put back on sale when the booking becomes refunded, never above the trip's `totalSeats`. (Before this rule a refund did not put them back. A booking refunded then still has `inventoryDebitedAt` and its seats.)
+- With two full payments, one stands behind the booking (`razorpayPaymentId`) and the other is an open `second_payment` case. When the first has gone back in full, the other takes its place and its case closes. The booking, seats and invoice stay, and no email goes out. Which of the two stands behind it while both are kept is the one we heard of first: only this label depends on order.
+- **A payment that arrives after the refund.** If payment A is refunded in full before we have heard of payment B, `refunded` is true at that moment: the seats go back and the customer gets the refund email. When B arrives, the booking is confirmed again if the seats are still free, and a new confirmation email follows. An unsent refund email is dropped. If the seats are gone, B is held (`seats_unavailable`) and the booking turns `pending`.
+- A payment asks for seats once, when it is first heard of. A held one does not ask again, but it does take over from a refunded payment on a booking that still has its seats.
 
 ## Server contract
 
@@ -32,21 +52,21 @@ The webhook checks the signature over the raw body before reading it, then sends
 - Every callback has a stable `providerEventId`, stored in `bookingPaymentEvents` with the transition, before/after status, outcome, reason, and timestamp.
 - Replaying the same event is idempotent. Reusing its identity for another transition is rejected.
 - `pending -> failed -> confirmed` is allowed after a valid capture and debits inventory once.
-- `confirmed -> failed` is ignored, `confirmed -> confirmed` is idempotent, and `refunded -> confirmed` is rejected without inventory change.
+- `confirmed -> failed` is ignored, `confirmed -> confirmed` is idempotent, and `refunded -> confirmed` needs a further full payment and free seats.
 - A captured payment that cannot be given a booking is recorded, never thrown: a throw would undo the write and leave no trace of the money. See [Payments held for staff](#payments-held-for-staff).
 - A refund is remembered by payment, whatever state the booking is in. A later capture of a fully refunded payment does not confirm, and a refund of one payment neither blocks nor refunds a booking that another payment on the same order pays for.
 - Confirmation carries the amount and currency from Cashfree: `order_amount` of the signed `PAYMENT_SUCCESS_WEBHOOK`, or of the order and payment the server fetches for checkout verification, never values from the browser. `payment_amount` is not used, because it can include a fee charged on top. An amount or currency that differs from the booking's `totalAmount`/`currency` (under- or overpayment) does not confirm: no seats, invoice or email. The booking keeps its status, `paymentCases` records expected vs paid, and each attempt is logged in `bookingPaymentEvents` with outcome `amount_mismatch` for staff to reconcile or refund. Replays keep reporting the mismatch.
 - One refund counts once. Cashfree can report it as `REFUND_STATUS_WEBHOOK` and as `AUTO_REFUND_STATUS_WEBHOOK`, so its event identity is the refund, `cashfree:refund:<cf_refund_id>`, and the event row stores `refundId`. Only a refund with status `SUCCESS` counts; Cashfree also reports one it gave up on.
-- A part refund never ends a booking. While the refunds of the payment that confirmed it add up to less than the booking's total, it stays `confirmed` with its seats, and `refundAmount` and `refundReference` show the running total and every refund id. The refund that reaches the total marks it `refunded`, once. The total is added up from the event rows, so order and repeats do not change it.
+- A part refund never ends a booking. On a confirmed booking, `refundAmount` and `refundReference` show the total and ids of the refunds of the payment behind it. On a refunded one they cover every refund on the order. The totals are added up from the event rows.
 - `createPendingBooking` is server-only (payment mutation secret, called by `/api/create-order` on behalf of the signed-in customer). It must be given the payment order's amount and refuses when the trip price no longer produces it, and it refuses a second booking for an order that already has one, so one payment can confirm at most one booking.
 - Customer-facing responses use opaque operational messages and never include callback secrets or signature details.
-- The first accepted confirmation also schedules a follow-up mutation that issues the booking's GST tax invoice (or records it as not configured) and queues the customer confirmation email; a failure there never affects the payment transition. The accepted `confirmed -> refunded` transition schedules one refund email with the whole amount and every refund id. A part refund, a duplicate and a later event send nothing; see [Booking emails and invoices](BOOKING_EMAILS_AND_INVOICES.md).
+- The first accepted confirmation also schedules a follow-up mutation that issues the booking's GST tax invoice (or records it as not configured) and queues the customer confirmation email; a failure there never affects the payment transition. Becoming `refunded` schedules one refund email with the whole amount and every refund id, also when the booking was never confirmed because the refund was heard of first or there was no seat. A part refund, a refund of one of two payments and a duplicate send nothing; see [Booking emails and invoices](BOOKING_EMAILS_AND_INVOICES.md).
 
 ## Payments held for staff
 
 The rule: a fully refunded payment never ends confirmed, and money taken always ends as a booking or as a recorded case.
 
-A held payment changes neither the booking's status nor the seats, and sends no invoice or email. `bookings.paymentCases` lists the cases, one entry per payment, with reason, expected and paid amounts, payment id and `refundedAmount`. An entry is open until `refundedAmount` reaches `paidAmount`; a later case never hides an earlier one. `bookingPaymentEvents` keeps every attempt, with the reason as the `outcome`.
+A held payment takes no seats and sends no invoice or email. A booking that is not confirmed reads `pending` while Citius holds a full payment for it, not `failed` or `refunded`. `bookings.paymentCases` lists the cases, one entry per payment, with reason, expected and paid amounts, payment id and `refundedAmount`. An entry is open until `refundedAmount` reaches `paidAmount`; a later case never hides an earlier one. `bookingPaymentEvents` keeps every attempt, with the reason as the `outcome`.
 
 The list holds 20 entries. A full list drops closed ones first; if all are open, the newest is only in the event log. Older rows may carry the single `paymentMismatch` field instead: it is read as one more entry and moves into the list the next time a case is written. Nothing writes it any more.
 
@@ -55,22 +75,43 @@ The list holds 20 entries. A full list drops closed ones first; if all are open,
 | `amount_mismatch` | The amount or currency is not what the booking owes. |
 | `seats_unavailable` | The trip sold out after the customer paid. |
 | `trip_missing` | The booking's trip no longer exists. |
-| `partly_refunded` | Part of the money went back before the capture arrived. The remainder is with Citius, and confirming would sell a full booking for a part payment, so staff decide. |
+| `partly_refunded` | An older refund of the payment is on record without its amount, so nobody can say what is left. Older rows also have it for any part refund that came before its capture. |
 | `second_payment` | Another payment on the order had already confirmed the booking, which stays confirmed. |
-| `booking_refunded` | Another payment on the order had already been refunded with the booking, which stays refunded. |
+| `booking_refunded` | Only on older rows: another payment on the order had been refunded with the booking. |
 
 - A held payment stays held, even if a seat frees up before the other road (checkout or webhook) reports the same payment. Staff may already be refunding it.
-- A capture of a payment already refunded in full is logged with outcome `refunded_before_capture`. Nothing is owed, so it is not a case.
-- A refund that does not touch the booking is logged with outcome `recorded` and its `refundAmount`. The webhook passes the refund's order id, because before a capture the booking may not know the payment id.
+- A capture of a payment already refunded in full is logged with outcome `refunded_before_capture`. Nothing is owed, so it is not a case. Without another full payment the booking becomes refunded, as it does when the capture comes first.
+- A refund that changes neither the booking's status nor its refund total is logged with outcome `recorded` and its `refundAmount`. The webhook passes the refund's order id, because before a capture the booking may not know the payment id.
 - Bookings from the old site are confirmed without a payment id. The first captured or refunded payment heard of on their order is taken as theirs and its id is stored: a repeated capture is ignored, a full refund marks the booking refunded, and only another payment after that is a `second_payment`.
-- An event that matches no booking is acknowledged, and written to the server log with its provider ids only. A refund is also kept in the event log by payment (outcome `booking_not_found`, no `bookingId`), so a later capture of that payment does not confirm. A repeat of it gives the same answer, so a retry still reaches the payment links.
+- An event that matches no booking is acknowledged, and written to the server log with its provider ids only. A refund is also kept in the event log by payment (outcome `booking_not_found`, no `bookingId`), so a later capture of that payment does not confirm; the row then gets the booking's id. Until then a repeat of it gives the same answer, so a retry still reaches the payment links.
 - A recorded case is answered 2xx (`booking.held`, `booking.amount_mismatch`, `booking.already_refunded`), so Cashfree does not retry it. Anything that throws (Convex unreachable, wrong secret) is answered 500 and is retried.
-- A part refund that arrives before its capture holds the payment (`partly_refunded`), while the same refund after the capture leaves the booking confirmed. The money shown is the same either way.
-- When a customer pays one order twice, the first capture we hear of confirms the booking and the other is a `second_payment`. If Cashfree then refunds the one that confirmed, the booking turns refunded and the other payment stays an open case for staff.
 - A refund's currency is not compared with the payment's; its amount is taken to be in the same one.
 - No Staff Workspace screen or alert shows `paymentCases` yet. They can be read only in the Convex dashboard, and each capture held or mismatched through the webhook also writes an error line in the server log.
 
 The executable contract lives in `convex/bookings.ts`; the callback ordering and inventory cases live in `convex/bookingsPaymentTransitions.test.ts`, payments and refunds in any order, random and exhaustive, from the webhook's text to the stored booking in `convex/bookingPaymentOrder.convex.integration.ts`, and the email and invoice side effects in `convex/bookingCustomerEmails.convex.integration.ts`.
+
+## Before new orders are switched on
+
+Cashfree has to be told where to send booking notifications, because booking orders do not name an address themselves. Without this step a booking is confirmed only when the customer's browser comes back, and no refund is ever heard of.
+
+1. In Cashfree's dashboard, for each environment in use, add the webhook endpoint `https://<final site host>/api/webhooks/cashfree` with API version `2026-01-01`. Use the host that answers without a redirect (check `www` against the bare domain): do not count on a redirected notification arriving.
+2. Make it send these events:
+
+   | Event | `type` in the notification | What we do |
+   | --- | --- | --- |
+   | Success payment | `PAYMENT_SUCCESS_WEBHOOK` | Confirms the booking |
+   | Failed payment | `PAYMENT_FAILED_WEBHOOK` | Marks a pending booking failed |
+   | User dropped payment | `PAYMENT_USER_DROPPED_WEBHOOK` | Acknowledged only |
+   | Refund | `REFUND_STATUS_WEBHOOK` | Applies a refund that succeeded |
+   | Auto refund | `AUTO_REFUND_STATUS_WEBHOOK` | The same, for one Cashfree made itself |
+   | Payment link events | `PAYMENT_LINK_EVENT` | Updates a [payment link](PAYMENT_LINKS.md) |
+
+3. In the sandbox, make one payment and refund it, and see the booking turn `confirmed` and then `refunded`.
+4. Then switch on `payments.cashfree_new_order`; see [Switching Cashfree on](OPERATIONAL_CONTROLS.md#switching-cashfree-on).
+
+## Older Razorpay payments
+
+The address Razorpay used to notify, `/api/webhooks/razorpay`, is gone. A payment or refund made at Razorpay after that never reaches its booking. When staff refund an old Razorpay payment, they have to handle the booking by hand as well: its status, its seats and the message to the customer. No Staff Workspace screen does this.
 
 ## Going back
 

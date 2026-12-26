@@ -284,7 +284,7 @@ describe("ConfirmBookingByOrderId transitions", () => {
     expect(tables.trips[0]?.availableSeats).toBe(6);
   });
 
-  test("Does not confirm or debit inventory for a refunded booking", async () => {
+  test("Confirms a refunded booking again when a further payment arrives, and takes its seats", async () => {
     const { ctx, tables } = makeBookingsCtx({
       bookingPaymentEvents: [],
       bookings: [baseBooking({ razorpayPaymentId: "pay_refunded", status: "refunded" })],
@@ -301,9 +301,12 @@ describe("ConfirmBookingByOrderId transitions", () => {
       reason: "late capture retry",
     });
 
-    expect(result).toMatchObject({ ignored: true, status: "refunded" });
-    expect(tables.bookings[0]?.status).toBe("refunded");
-    expect(tables.trips[0]?.availableSeats).toBe(6);
+    expect(result).toMatchObject({ alreadyConfirmed: false, status: "confirmed", success: true });
+    expect(tables.bookings[0]).toMatchObject({
+      razorpayPaymentId: "pay_retry",
+      status: "confirmed",
+    });
+    expect(tables.trips[0]?.availableSeats).toBe(4);
   });
 
   test("Does not confirm a recoverable failed booking when inventory has expired", async () => {
@@ -320,7 +323,8 @@ describe("ConfirmBookingByOrderId transitions", () => {
     );
 
     expect(result).toMatchObject({ paymentHold: "seats_unavailable", success: false });
-    expect(tables.bookings[0]?.status).toBe("failed");
+    // Citius has the money and staff have the case, so the booking no longer reads failed.
+    expect(tables.bookings[0]?.status).toBe("pending");
     expect(tables.trips[0]?.availableSeats).toBe(1);
     expect(tables.bookingPaymentEvents).toHaveLength(1);
   });
