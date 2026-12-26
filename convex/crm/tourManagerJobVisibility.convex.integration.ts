@@ -1,9 +1,10 @@
 import { convexTest } from "convex-test";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
 import { modules } from "../test.setup";
+import { answerDatabaseCallsTogether } from "../testSupport/databaseCallsTogether.fixture";
 import { syncJobCardTourManagerVisibility } from "./jobCardVisibility";
 import { getNotificationHref } from "./notificationPaths";
 import { TOUR_MANAGER_VISIBILITY_MIGRATION_KEY } from "./tourManagerVisibilityMigration";
@@ -224,6 +225,38 @@ describe("Tour Manager Job Card visibility from assignments", () => {
     expect(await f.canSee("tm-outsider", f.otherJobCardId)).toBe(false);
     expect(await f.assignedSet()).toEqual([]);
     expect(await f.assignedSet(f.otherJobCardId)).toEqual([]);
+  });
+
+  test("deleting the named Tour Manager hands the name to one still assigned", async () => {
+    const t = harness();
+    const f = await seed(t);
+    const { id: firstAssignment } = await f.assign("tm-first");
+    const { id: secondAssignment } = await f.assign("tm-second");
+    const link = async () => {
+      const job = await t.run((ctx) => ctx.db.get("jobCards", f.jobCardId));
+      return { id: job?.tourManagerId, name: job?.tourManagerName };
+    };
+    expect(await link()).toEqual({ id: secondAssignment, name: "Vikram Singh" });
+
+    await f.opsHead.mutation(api.crm.ops.removeTourManager, { tourManagerId: secondAssignment });
+    expect(await link()).toEqual({ id: firstAssignment, name: "Asha Rao" });
+
+    await f.opsHead.mutation(api.crm.ops.removeTourManager, { tourManagerId: firstAssignment });
+    expect(await link()).toEqual({ id: undefined, name: "" });
+  });
+
+  test("a bulk delete never hands the name to someone in the same batch", async () => {
+    const t = harness();
+    const f = await seed(t);
+    const { id: staying } = await f.assign("tm-first");
+    // Saved last among those left, so the first in line for the name.
+    const { id: next } = await f.assign("tm-outsider");
+    const { id: named } = await f.assign("tm-second");
+    onTestFinished(answerDatabaseCallsTogether());
+    await f.opsHead.mutation(api.crm.ops.removeManyTourManagers, { tourManagerIds: [named, next] });
+    const job = await t.run((ctx) => ctx.db.get("jobCards", f.jobCardId));
+    expect(job).toMatchObject({ tourManagerId: staying, tourManagerName: "Asha Rao" });
+    expect(await f.assignedSet()).toEqual([f.staffIds["tm-first"]]);
   });
 
   test("a name-only (external) assignment adds no staff identity", async () => {

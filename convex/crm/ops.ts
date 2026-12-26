@@ -1186,14 +1186,9 @@ async function deleteTourManagerRecord(
     throw new ConvexError("FORBIDDEN");
   }
   if (tourManager.jobCardId) {
-    const job = await ctx.db.get("jobCards", tourManager.jobCardId);
-    if (job?.tourManagerId === id) {
-      await ctx.db.patch("jobCards", tourManager.jobCardId, {
-        ...jobCardTourManagerLink(null),
-        updatedAt: Date.now(),
-      });
-      await scheduleCrmMetricSync(ctx, "jobCards", String(tourManager.jobCardId));
-    }
+    await releaseJobTourManagerLink(ctx, tourManager.jobCardId, id, Date.now(), {
+      authUserId: access.authUserId,
+    });
   }
   await Promise.all([
     createActivity(ctx, access, {
@@ -1209,7 +1204,7 @@ async function deleteTourManagerRecord(
     return;
   }
   if (deferred) {
-    // Bulk deletes run concurrently; recompute each Job Card once, afterwards.
+    // A bulk delete recomputes each Job Card once, after its last delete.
     deferred.jobCardIds.add(tourManager.jobCardId);
     return;
   }
@@ -1251,10 +1246,11 @@ export const removeManyTourManagers = mutation({
     }
     const notifications: NotificationEntityIdentity[] = [];
     const deferred = { jobCardIds: new Set<Id<"jobCards">>(), notifications };
+    // One at a time: a Job Card is handed to a Tour Manager who may be next in the batch.
     await mapInBoundedBatches(
       ids,
       async (id) => await deleteTourManagerRecord(ctx, access, id, deferred),
-      4
+      1
     );
     // Distinct Job Cards, each recomputed after every delete has landed.
     await Promise.all(
