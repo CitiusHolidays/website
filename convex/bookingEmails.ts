@@ -144,9 +144,14 @@ export const getBookingEmailContent = internalQuery({
     }
     // Not yet sent, and a further payment has confirmed the booking again: the refund is not its
     // end. If that payment was refunded too, its own email says so, and this one would repeat it.
+    // Emails queued by the version before Cashfree name the booking alone.
+    const currentRefunds = [
+      bookingEmailEventId("booking_refund", booking),
+      `booking_refund/${booking._id}`,
+    ];
     if (
       job.title === "booking_refund" &&
-      !(booking.status === "refunded" && job.eventId === bookingEmailEventId(job.title, booking))
+      !(booking.status === "refunded" && currentRefunds.includes(job.eventId))
     ) {
       return null;
     }

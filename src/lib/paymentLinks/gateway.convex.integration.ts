@@ -220,21 +220,29 @@ test("busy first, then refused: staff hear the refusal at once, and can make a c
   expect((await rows()).map(({ status }) => status)).toEqual(["failed", "active"]);
 });
 
-test.each<[Answer, string]>([
-  [400, "did not accept these details, so no link was made"],
-  [401, "did not accept this site's account settings, so no link was made"],
-])(
-  "no answer first, then %s, and Cashfree has no link: the refusal is final",
-  async (refusal, words) => {
-    const { linkIds, press, theRow } = await office();
-    expect(await press({}, "timeout", "timeout")).toMatchObject({ http: 502 });
-    const refused = await press({}, refusal, NO_LINK);
-    expect(refused.error).toContain(words);
-    expect(refused.newRequest).toBe(true);
-    expect((await theRow()).status).toBe("failed");
-    expect(linkIds.size).toBe(1);
-  }
-);
+test("no answer first, then its details refused, and Cashfree has no link: the refusal is final", async () => {
+  const { linkIds, press, theRow } = await office();
+  expect(await press({}, "timeout", "timeout")).toMatchObject({ http: 502 });
+  const refused = await press({}, 400, NO_LINK);
+  expect(refused.error).toContain("did not accept these details, so no link was made");
+  expect(refused.newRequest).toBe(true);
+  expect((await theRow()).status).toBe("failed");
+  expect(linkIds.size).toBe(1);
+});
+
+test("no answer first, then our keys refused: the first try can still go through, so its time is waited out", async () => {
+  const { check, press, theRow } = await office();
+  await press({}, "timeout", "timeout");
+  const refused = await press({}, 401, NO_LINK);
+  expect(refused).toMatchObject({ http: 503 });
+  expect(refused.newRequest).toBeUndefined();
+  expect(refused.error).toContain("An earlier try may have made the link");
+  const { _id, status } = await theRow();
+  expect(status).toBe("creating");
+  expect(await press({ clientRequestId: "request-0002" })).toMatchObject({ http: 409 });
+  vi.setSystemTime(NOW + 3 * 60_000);
+  expect(await check(_id, NO_LINK)).toMatchObject({ status: "failed" });
+});
 
 test("no answer first, then refused, and Cashfree has the link: it is that link", async () => {
   const { linkIds, press, rows } = await office();

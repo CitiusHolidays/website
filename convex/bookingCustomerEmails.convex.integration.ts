@@ -615,7 +615,7 @@ describe("two payments for one booking, one of them refunded", () => {
     await refundViaWebhook(t, "rfnd_2", 12_500_000, "pay_2");
     await dispatchAll(t);
     expect(refundsTold(requests)).toEqual(["₹1,25,000.00"]);
-    const text = requests.at(-1)?.body.text ?? "";
+    const text = requests[1]?.body.text ?? "";
     expect(text).toContain("rfnd_2");
     expect(text).not.toContain("rfnd_1");
   });
@@ -631,6 +631,29 @@ describe("two payments for one booking, one of them refunded", () => {
     await refundViaWebhook(t, "rfnd_2", 12_500_000, "pay_2");
     await dispatchAll(t);
     expect(refundsTold(requests)).toEqual(["₹1,25,000.00", "₹1,25,000.00"]);
+  });
+
+  test("a refund email queued before the payment was part of its identity still goes out", async () => {
+    const t = harness();
+    const requests = captureResend();
+    const bookingId = await seedBooking(t);
+    await confirmViaWebhook(t);
+    await refundViaWebhook(t, "rfnd_1");
+    const [job] = (await customerJobs(t)).filter(({ title }) => title === "booking_refund");
+    if (!job) {
+      throw new Error("no refund email was queued");
+    }
+    const eventId = `booking_refund/${bookingId}`;
+    await t.run(async (ctx) => {
+      await ctx.db.patch("notificationEmailOutbox", job._id, { eventId });
+      const deliveries = await ctx.db.query("notificationEmailDeliveries").collect();
+      const own = deliveries.find((delivery) => delivery.eventId === job.eventId);
+      if (own) {
+        await ctx.db.patch("notificationEmailDeliveries", own._id, { eventId });
+      }
+    });
+    await dispatchAll(t);
+    expect(refundsTold(requests)).toEqual(["₹1,25,000.00"]);
   });
 
   test("emails sent late do not tell of the same refund twice", async () => {

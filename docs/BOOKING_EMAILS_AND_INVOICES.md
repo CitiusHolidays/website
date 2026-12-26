@@ -35,7 +35,8 @@ the Convex logs.
 
 - A booking is confirmed by whichever arrives first: the checkout verification or the
   `PAYMENT_SUCCESS_WEBHOOK` notification. Every later path, and every replay of either, takes the
-  already-confirmed branch and issues no invoice and queues no email.
+  already-confirmed branch and issues no invoice and queues no email. The one exception, a further
+  payment after a refund, is described below.
 - A payment whose amount or currency does not match the booking never confirms it, so it
   issues no invoice and queues no email; the booking records the mismatch for staff.
 - A payment held for staff (sold out after payment, for example) issues no invoice and queues no
@@ -83,7 +84,7 @@ dedicated `customer_booking` recipient purpose:
 | --- | --- |
 | Booking confirmation | Booking ID, trip, travel dates, travellers, amount paid, payment reference, invoice number or "Being prepared", what happens next, support contact, link to `/account`. This doubles as the system-generated payment receipt. |
 | Tax invoice ready | Sent only when an invoice is issued after confirmation (see *Not configured*): invoice number, booking, trip, amount, link to `/account`. |
-| Refund started | Booking ID, trip, whole refund amount and every refund reference, payment reference, the 7–14 working-day timeline, support contact. |
+| Refund started | Booking ID, trip, amount and references of the refunds of the payment behind the booking, payment reference, the 7–14 working-day timeline, support contact. |
 
 ### Live Feature Control
 

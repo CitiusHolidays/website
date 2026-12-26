@@ -222,10 +222,13 @@ async function recordNotCreated(
   return status;
 }
 
+/** The refusal is about this site's keys, not about the link asked for. */
+const refusesAccount = ({ status }: CashfreeRequestError) => status === 401 || status === 403;
+
 /** For a link that is `failed` now, which is never sent again: the next press needs a new id. */
 function refusedStop(error: CashfreeRequestError) {
   const newRequest = true;
-  if (error.status === 401 || error.status === 403) {
+  if (refusesAccount(error)) {
     return new Stop(
       503,
       "Cashfree did not accept this site's account settings, so no link was made. Tell an Admin.",
@@ -248,7 +251,7 @@ const provesRefusal = (error: CashfreeRequestError) =>
 
 /** Cashfree refused this try, and nobody can say yet whether an earlier one made the link. */
 function refusedAfterUnknown(error: CashfreeRequestError) {
-  return error.status === 401 || error.status === 403
+  return refusesAccount(error)
     ? new Stop(
         503,
         "Cashfree did not accept this site's account settings. Tell an Admin. An earlier try may have made the link, so press Check status on it below once the settings are right."
@@ -267,10 +270,12 @@ async function noLinkStop(
   { busy, refusal }: { busy: boolean; refusal: CashfreeRequestError | null }
 ) {
   if (refusal) {
-    // The earlier tries made nothing either, so the refusal is the last word on this request.
+    // Refused details are refused for every try. Refused account settings say nothing about an
+    // earlier try, which Cashfree may still be working on: that row waits out its time.
+    const reason = refusesAccount(refusal) ? "not_found" : "refused_and_not_found";
     const status =
       lookup.kind === "missing"
-        ? await save("create", link, () => recordNotCreated(session, link, "refused_and_not_found"))
+        ? await save("create", link, () => recordNotCreated(session, link, reason))
         : null;
     return status === "failed" ? refusedStop(refusal) : refusedAfterUnknown(refusal);
   }

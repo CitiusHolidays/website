@@ -547,7 +547,7 @@ const noLinkReason = v.union(
   v.literal("not_found"),
   /** Cashfree refused this one request. An earlier one may have made the link. */
   v.literal("refused"),
-  /** It refused the request and then said that it has no link from an earlier one either. */
+  /** It refused the link's details and then said that it has no link from an earlier try either. */
   v.literal("refused_and_not_found")
 );
 
