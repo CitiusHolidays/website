@@ -72,6 +72,7 @@ import {
   seenLink,
   seenText,
 } from "./seenValues";
+import { releaseIssuedSeats } from "./ticketStatusPolicy";
 import {
   assertInGroup,
   assertTravellersInGroup,
@@ -1377,6 +1378,13 @@ export const continueTravellerCleanup = internalMutation({
           }
         })
       );
+      if (args.stage === "tickets") {
+        await releaseIssuedSeats(
+          ctx,
+          rows.flatMap((row) => ("ticketStatus" in row ? [row] : [])),
+          Date.now()
+        );
+      }
       if (notifications.length > 0) {
         await flushDeferredNotificationCleanup(ctx, notifications);
       }

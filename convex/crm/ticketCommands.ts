@@ -17,10 +17,7 @@ import {
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { mapInBoundedBatches } from "./paginationPolicy";
 import { assertStillAsSeen, type SeenValues, seenLink, seenText } from "./seenValues";
-import {
-  adjustPnrIssuedSeatsOnStatusChange,
-  applyTicketStatusTransitionEffects,
-} from "./ticketStatusPolicy";
+import { applyTicketStatusTransitionEffects, releaseIssuedSeats } from "./ticketStatusPolicy";
 import {
   assertTravellersInGroup,
   loadWritableJob,
@@ -309,12 +306,7 @@ export async function deleteTicketRecord(
     travellerId: ticket.travellerId,
   });
   const now = Date.now();
-  await adjustPnrIssuedSeatsOnStatusChange(ctx, {
-    effectivePnrId: ticket.pnrId,
-    now,
-    wasIssued: ticket.ticketStatus === "Issued",
-    willBeIssued: false,
-  });
+  await releaseIssuedSeats(ctx, [ticket], now);
   if (ticket.travellerId) {
     await patchWithE2eOwnership(ctx, "travellers", ticket.travellerId, {
       ticketStatus: "Pending Issue",
@@ -357,10 +349,11 @@ export async function handleRemoveManyTickets(ctx: MutationCtx, args: { ticketId
     ids.push(ticketId);
   }
   const notifications: NotificationEntityIdentity[] = [];
+  // One at a time: tickets of one PNR share its seat count, and side by side each reads the old one.
   await mapInBoundedBatches(
     ids,
     async (ticketId) => await deleteTicketRecord(ctx, access, ticketId, notifications),
-    4
+    1
   );
   await flushDeferredNotificationCleanup(ctx, notifications);
   return { deletedCount: ids.length };

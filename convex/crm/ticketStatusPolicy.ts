@@ -26,6 +26,39 @@ export async function notifyTicketAttentionIfNeeded(
   }
 }
 
+async function adjustPnrIssuedSeats(
+  ctx: MutationCtx,
+  pnrId: Id<"pnrs">,
+  delta: number,
+  now: number
+) {
+  const pnr = await ctx.db.get("pnrs", pnrId);
+  if (pnr) {
+    await ctx.db.patch("pnrs", pnrId, {
+      issuedSeats: Math.max((pnr.issuedSeats ?? 0) + delta, 0),
+      updatedAt: now,
+    });
+    await scheduleCrmMetricSync(ctx, "pnrs", String(pnrId));
+  }
+}
+
+/** Frees the seats of tickets deleted together. Each PNR is written once, for all of its tickets. */
+export async function releaseIssuedSeats(
+  ctx: MutationCtx,
+  tickets: Pick<Doc<"tickets">, "pnrId" | "ticketStatus">[],
+  now: number
+) {
+  const issuedByPnr = new Map<Id<"pnrs">, number>();
+  for (const { pnrId, ticketStatus } of tickets) {
+    if (pnrId && ticketStatus === "Issued") {
+      issuedByPnr.set(pnrId, (issuedByPnr.get(pnrId) ?? 0) + 1);
+    }
+  }
+  await Promise.all(
+    [...issuedByPnr].map(([pnrId, issued]) => adjustPnrIssuedSeats(ctx, pnrId, -issued, now))
+  );
+}
+
 export async function adjustPnrIssuedSeatsOnStatusChange(
   ctx: MutationCtx,
   {
@@ -42,29 +75,18 @@ export async function adjustPnrIssuedSeatsOnStatusChange(
     willBeIssued: boolean;
   }
 ) {
-  const adjustPnr = async (pnrId: Id<"pnrs">, delta: 1 | -1) => {
-    const pnr = await ctx.db.get("pnrs", pnrId);
-    if (pnr) {
-      await ctx.db.patch("pnrs", pnrId, {
-        issuedSeats: Math.max((pnr.issuedSeats ?? 0) + delta, 0),
-        updatedAt: now,
-      });
-      await scheduleCrmMetricSync(ctx, "pnrs", String(pnrId));
-    }
-  };
-
   if (previousPnrId !== effectivePnrId) {
     if (previousPnrId && wasIssued) {
-      await adjustPnr(previousPnrId, -1);
+      await adjustPnrIssuedSeats(ctx, previousPnrId, -1, now);
     }
     if (effectivePnrId && willBeIssued) {
-      await adjustPnr(effectivePnrId, 1);
+      await adjustPnrIssuedSeats(ctx, effectivePnrId, 1, now);
     }
     return;
   }
 
   if (effectivePnrId && wasIssued !== willBeIssued) {
-    await adjustPnr(effectivePnrId, willBeIssued ? 1 : -1);
+    await adjustPnrIssuedSeats(ctx, effectivePnrId, willBeIssued ? 1 : -1, now);
   }
 }
 
