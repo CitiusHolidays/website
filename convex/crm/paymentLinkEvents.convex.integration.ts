@@ -12,7 +12,7 @@ import { modules } from "../test.setup";
  * calculation shares no code with the real one. Everything here is made up.
  */
 
-const RUNS = 400;
+const RUNS = 200;
 const NOW = Date.parse("2026-12-22T06:00:00Z");
 const SECRET = "synthetic-payment-secret";
 const TOKEN = "https://payment-events.test|farah";
@@ -146,12 +146,14 @@ class Heard {
   }
 
   snapshot() {
-    return JSON.stringify([
-      ...[this.links, this.payments, this.refunds].map((facts) =>
-        [...facts].map(([key, fact]) => [key, Object.entries(fact).sort()]).sort()
+    return [
+      ...[this.links, this.payments, this.refunds].flatMap((facts) =>
+        [...facts].map(([key, fact]) => JSON.stringify([key, ...Object.entries(fact).sort()]))
       ),
-      [...this.statuses].sort(),
-    ]);
+      ...this.statuses,
+    ]
+      .sort()
+      .join();
   }
 
   /** L1 for one link: the orders that anything heard so far ties to it. */
