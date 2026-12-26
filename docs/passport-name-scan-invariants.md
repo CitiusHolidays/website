@@ -118,8 +118,8 @@ Test files:
     labelled by its place in the folder and opens from its Drive id"; M: "labels each row by its
     place in the folder and links it to Drive, never by file name".*
 18. **Only the name is stored in the clear.** The other passport fields are encrypted in the Drive
-    action, before any mutation. A row holds their ciphertext, which fields were read and warning
-    codes; the portal gets the last two. MRZ and OCR text are never stored, and none of it is
+    action, before any mutation. A row waiting for review holds their ciphertext, which fields were
+    read and warning codes; the portal gets the last two. MRZ and OCR text are never stored, and none of it is
     logged. (Until ADR 0022 the other fields were not read at all.) *I: "reads names, records
     per-file failures, and stores nothing else in the clear"; C: "a row holds the details as
     ciphertext beside the fields read and the warnings"; "a page whose name alone can be read holds
@@ -142,6 +142,22 @@ Test files:
     **Known limit, not an invariant:** the place of birth and the place of issue can be wrong with no
     warning. Each is printed once and nothing on the page can confirm it, so staff compare both with
     the document every time.
+18d. **A scan row holds encrypted details only while it waits for review.** They go when the row is
+    applied or dismissed or its file leaves the folder, and a rescan brings none back. *C,
+    "encrypted details leave the scan rows": "as soon as a row is %s, and a rescan brings none back"
+    (applied, dismissed, gone from the folder); "a row applied or dismissed still says which details
+    were read".*
+18e. **A deleted passport or guest leaves no encrypted details in the rows that are theirs.** Theirs
+    are the rows applied to or suggested for them, and any not applied to somebody else with the
+    same number. The rows of a guest who was deleted or anonymised never store details again,
+    whatever a rescan of the folder reads. Every way to delete a passport or a guest calls
+    `forgetScannedDetails`; a deleted Job Card takes its rows with it (23). *C, same group: "the row
+    waiting for that guest keeps none, and other guests' rows do"; "a waiting row that %s keeps none
+    either"; "applying the same row again saves nothing"; "another version of the file is read, and
+    reviewed, as a new one" (each for a passport deleted by staff and by retention); "a row that %s
+    keeps no details, whatever a rescan reads" (each for a guest deleted alone, in bulk and
+    anonymised); "a guest deleted while the file is being read leaves none in its row"; "a full
+    folder's rows are cleared for a full batch of guests at once".*
 19. **One validator for every name write.** OCR names and staff-edited names pass the same
     server-side check (NFC-normalized; letters and combining marks in any script, space, hyphen,
     apostrophe, length cap) before any write to a result, traveller or activity message. *X:
@@ -175,7 +191,10 @@ Test files:
     re-checks the binding before reading a batch".*
 23. **Deleting a Job Card releases its binding in the same transaction.** The binding is gone
     before any scheduled cascade step runs. *I: "deleting a Job Card releases its folder for
-    another Job Card".*
+    another Job Card".* The cascade deletes its scans first and then their rows and applications, so a
+    scan still under way records nothing more. *C: "a deleted Job Card leaves no scan, row or
+    application, and other Job Cards keep theirs"; "a scan under way when its Job Card is deleted
+    leaves nothing either".*
 
 ## Listing
 

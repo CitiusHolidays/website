@@ -16,6 +16,10 @@ const JOB_CARD_CASCADE_PAGE_SIZE = 32;
 
 const stageDefinitions = [
   ["travellers", "travellers", "traveller"],
+  // The scan before its rows: without it, a step still under way records nothing more.
+  ["passportNameScanRuns", "passportNameScanRuns", "passportNameScan"],
+  ["passportNameScanResults", "passportNameScanResults", "passportNameScanResult"],
+  ["passportNameScanApplications", "passportNameScanApplications", "passportNameScanApplication"],
   ["travelBatches", "travelBatches", "travelBatch"],
   ["visaRecords", "visaRecords", "visaRecord"],
   ["flightSegments", "flightSegments", "flightSegment"],
@@ -83,6 +87,18 @@ async function nextCascadeRows(
     return await ctx.db
       .query(tableName)
       .withIndex("by_jobCardId_and_createdAt", (q) => q.eq("jobCardId", jobCardId))
+      .take(JOB_CARD_CASCADE_PAGE_SIZE);
+  }
+  if (tableName === "passportNameScanApplications") {
+    return await ctx.db
+      .query(tableName)
+      .withIndex("by_jobCardId_and_travellerId", (q) => q.eq("jobCardId", jobCardId))
+      .take(JOB_CARD_CASCADE_PAGE_SIZE);
+  }
+  if (tableName === "passportNameScanRuns") {
+    return await ctx.db
+      .query(tableName)
+      .withIndex("by_jobCardId_and_startedAt", (q) => q.eq("jobCardId", jobCardId))
       .take(JOB_CARD_CASCADE_PAGE_SIZE);
   }
   return await ctx.db

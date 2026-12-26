@@ -3,7 +3,8 @@
 - Status: Proposed (Dec 2026)
 - Scope: Passport Name Scan, Passport Documents, the traveller list, spreadsheet imports and
   retention, in the Convex modules `crm/passport`, `crm/passportCheck`, `crm/passportCheckActions`,
-  `crm/passportDetailsWrite`, `crm/passportNameScan*`, `crm/importProcessor` and
+  `crm/passportDetailsWrite`, `crm/passportNameScan*`, `crm/passportScanRowDetails`,
+  `crm/importProcessor` and
   `crm/lib/{passportCheckRules,passportDetailsExtraction,passportFields,passportPrintedFields,travellerNames}`
 - Supersedes: the "Names only" part of [ADR 0021](0021-passport-name-scan-from-google-drive.md).
   The rest of ADR 0021 stands.
@@ -22,7 +23,28 @@ reads the number, nationality, date of birth, sex, place of birth, place of issu
 expiry date. The Drive action encrypts them before it calls any mutation. A scan row holds the
 ciphertext, which of the fields were read, and warning codes. The portal gets the field names and
 warnings with the scan, never the values. OCR text, machine-readable text and Drive file names are
-still never stored. The ciphertext goes with its row, 30 days after the scan last started.
+still never stored.
+
+**A scan row holds the details only while it waits for review.** They leave the row as soon as it is
+applied or dismissed, or its file is gone from the folder, so scanning the folder again never keeps
+them longer. Until then they go with the row, 30 days after the scan last started.
+
+When a passport is deleted, by staff or by retention, the encrypted details in the Job Card's scan
+rows go in the same transaction: in the rows applied to or suggested for that guest, and in any
+other row not applied to somebody else that holds the same number. When a guest is deleted or
+anonymised, those rows are also marked (`keepsNoDetails`), and no later reading of their files stores
+details again. Deleting a Job Card deletes its scans with their rows and applications.
+
+What follows from this:
+
+- Applying the same row again after its passport was deleted answers that it is applied already, and
+  saves nothing. The details come back when the file changes in Drive and is reviewed again, or when
+  someone uploads or types them.
+- A row marked for a guest who is gone can still give its name to another guest, without details.
+- A row that nothing ties to the deleted guest (no application, no suggestion, no matching number)
+  keeps its details until its 30 days are up.
+- The mark goes with the row. A new scan after that, or of another folder, reads whatever is still in
+  Drive, so a passport that must be gone has to leave the folder too.
 
 **Applying a name saves the details, unchecked.** Applying a row writes its details to the
 traveller in the same transaction as the name, but only when the traveller has no stored details.
@@ -159,7 +181,8 @@ measured. This is why nothing a scan reads counts as checked until a person has 
 - A Drive file that is moved to the bin or no longer shared leaves a link that Drive refuses. The CRM
   does not look, and the details stay.
 - Rows a scan read before this change hold no details until the file changes in Drive.
-- Retention is unchanged: 30 days for scan rows, 90 days after the trip for a traveller's passport.
+- The retention periods are unchanged: 30 days for scan rows, 90 days after the trip for a
+  traveller's passport. The details in a scan row now go sooner in most cases, as described above.
 
 The invariants and their tests are in
 [`docs/passport-name-scan-invariants.md`](../passport-name-scan-invariants.md).

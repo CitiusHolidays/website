@@ -41,6 +41,7 @@ import {
   canRebindPassportScanFolder,
   canScanPassportNamesInStaffWorkspace,
 } from "./passportPolicy";
+import { NO_ROW_DETAILS } from "./passportScanRowDetails";
 import { applyTravellerNames } from "./travellers";
 
 /**
@@ -568,7 +569,7 @@ function duplicateTravellers(items: ApplyItem[]) {
  * surname, needs the row's explicit confirmation. The caller must hold passport upload and
  * traveller edit authority there. Re-applying the same row with the same names changes nothing.
  * The row's other passport fields are saved in the same transaction, waiting for the staff check,
- * unless the traveller already has passport details.
+ * unless the traveller already has passport details. Either way the row then holds them no longer.
  */
 export const applyNames = mutation({
   args: {
@@ -743,6 +744,7 @@ async function applyOne(
   const now = Date.now();
   await Promise.all([
     ctx.db.patch("passportNameScanResults", result._id, {
+      detailsCiphertext: undefined,
       givenNames: names.givenNames,
       reviewStatus: "applied",
       surname: names.surname,
@@ -772,6 +774,7 @@ export const dismissResult = mutation({
     await requireScanAccess(ctx, result.jobCardId);
     if (result.reviewStatus === "pending") {
       await ctx.db.patch("passportNameScanResults", result._id, {
+        detailsCiphertext: undefined,
         reviewStatus: "dismissed",
         updatedAt: Date.now(),
       });
@@ -955,9 +958,7 @@ function initialStatus(file: ListedFile) {
 
 /** A row read again from scratch: names, details, suggestion and review state are cleared. */
 const FRESH_READ = {
-  detailsCiphertext: undefined,
-  detailsRead: undefined,
-  detailsWarnings: undefined,
+  ...NO_ROW_DETAILS,
   givenNames: undefined,
   mrzChecksumValid: undefined,
   possiblyTruncated: undefined,
@@ -999,7 +1000,8 @@ function listedRowUpdate(row: Doc<"passportNameScanResults">, file: ListedFile, 
 
 /**
  * Marks the rows a complete listing no longer has as removed. A removed file is never read again,
- * so a row still queued is failed as inaccessible.
+ * so a row still queued is failed as inaccessible. Nobody can review a removed row, so its
+ * encrypted details go.
  */
 function markRemovedRows(
   ctx: MutationCtx,
@@ -1017,6 +1019,7 @@ function markRemovedRows(
         : {};
     return ctx.db.patch("passportNameScanResults", row._id, {
       ...unqueue,
+      detailsCiphertext: undefined,
       removedFromFolder: true,
       updatedAt: now,
     });
@@ -1339,7 +1342,8 @@ export const fileOutcomeValidator = v.union(
 /**
  * Records one file's names and encrypted details (or its failure) and suggests a traveller; never
  * sees OCR text or a detail in the clear. A name the passport name validator refuses is recorded
- * as no name found, and nothing of that reading is stored.
+ * as no name found, and nothing of that reading is stored. The row of a guest who was deleted or
+ * anonymised gets the names alone.
  */
 export const recordFileOutcome = internalMutation({
   args: {
@@ -1377,9 +1381,13 @@ export const recordFileOutcome = internalMutation({
         }))
       );
       await ctx.db.patch("passportNameScanResults", result._id, {
-        detailsCiphertext: outcome.detailsCiphertext,
-        detailsRead: outcome.detailsRead,
-        detailsWarnings: outcome.detailsWarnings,
+        ...(result.keepsNoDetails
+          ? NO_ROW_DETAILS
+          : {
+              detailsCiphertext: outcome.detailsCiphertext,
+              detailsRead: outcome.detailsRead,
+              detailsWarnings: outcome.detailsWarnings,
+            }),
         failureCode: undefined,
         givenNames: names.givenNames,
         mrzChecksumValid: outcome.mrzChecksumValid,

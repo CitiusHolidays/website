@@ -132,7 +132,7 @@ myaccount.google.com/permissions, signed in as that account, then press Retry re
    surname or given name the traveller already has.
 5. The number, nationality, sex, dates and places the scan read are saved with the name, encrypted
    and unchecked, when the traveller has no passport details yet. Details the traveller already has
-   are kept. Compare every field with the document before marking a passport verified. A field with a
+   are kept. The scan's own copy goes once a row is applied or dismissed. Compare every field with the document before marking a passport verified. A field with a
    warning can be wrong, and the place of birth and the place of issue can be wrong with no warning.
 
 A scan whose background work stops for five minutes shows **Restart scan**. Scanning the folder

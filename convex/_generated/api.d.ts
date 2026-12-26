@@ -235,6 +235,7 @@ import type * as crm_passportNameScanRetention from "../crm/passportNameScanRete
 import type * as crm_passportNameScanValidators from "../crm/passportNameScanValidators.js";
 import type * as crm_passportNameScans from "../crm/passportNameScans.js";
 import type * as crm_passportPolicy from "../crm/passportPolicy.js";
+import type * as crm_passportScanRowDetails from "../crm/passportScanRowDetails.js";
 import type * as crm_peopleWorkflowReturnContracts from "../crm/peopleWorkflowReturnContracts.js";
 import type * as crm_pnrCleanup from "../crm/pnrCleanup.js";
 import type * as crm_pnrCommands from "../crm/pnrCommands.js";
@@ -672,6 +673,7 @@ declare const fullApi: ApiFromModules<{
   "crm/passportNameScanValidators": typeof crm_passportNameScanValidators;
   "crm/passportNameScans": typeof crm_passportNameScans;
   "crm/passportPolicy": typeof crm_passportPolicy;
+  "crm/passportScanRowDetails": typeof crm_passportScanRowDetails;
   "crm/peopleWorkflowReturnContracts": typeof crm_peopleWorkflowReturnContracts;
   "crm/pnrCleanup": typeof crm_pnrCleanup;
   "crm/pnrCommands": typeof crm_pnrCommands;
