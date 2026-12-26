@@ -162,10 +162,16 @@ const previewRows = async (f: Harness, rows: SheetRow[]) =>
     })
   ).rows;
 
+/** The preview reads the Job Card before the import changes it. */
+const previewThenImport = (f: Harness, row: SheetRow) =>
+  previewRows(f, [row]).then(async ([previewed]) => ({
+    previewed,
+    ...(await commitRows(f, [row])),
+  }));
+
 /** What the preview says the row will do, and what the import then did. */
 async function importOne(f: Harness, row: SheetRow) {
-  const [previewed] = await previewRows(f, [row]);
-  const { created, updated } = await commitRows(f, [row]);
+  const { created, previewed, updated } = await previewThenImport(f, row);
   return { action: previewed?.action, created, updated };
 }
 
@@ -303,19 +309,17 @@ describe("guests on one Job Card with the same full name", () => {
     const f = await annas(undefined);
     const second = { ...sheetRow("Eriksson", "Anna", "Y7654321"), id: "Passport:new" };
     // The number belongs to the guest stored under another name, whom this row renames.
-    const [renamed] = await f.t.run(async (ctx) => {
+    await f.t.run(async (ctx) => {
       const [stored] = await ctx.db.query("travellers").collect();
       if (!stored) {
         throw new Error("expected a guest");
       }
       const { _creationTime, _id, ...fields } = stored;
-      return [
-        await ctx.db.insert("travellers", {
-          ...fields,
-          fullName: "ERIKSSON MARIA",
-          importKey: second.importKey,
-        }),
-      ];
+      await ctx.db.insert("travellers", {
+        ...fields,
+        fullName: "ERIKSSON MARIA",
+        importKey: second.importKey,
+      });
     });
     const result = await commitRows(f, [second, { ...anna, sourceRowNumber: 3 }]);
     expect(result).toMatchObject({ created: 0, failed: 1, updated: 1 });
@@ -323,8 +327,10 @@ describe("guests on one Job Card with the same full name", () => {
       { disposition: "updated" },
       { disposition: "failed", message: REASON },
     ]);
-    const travellers = await travellersOf(f);
-    expect(travellers.find(({ _id }) => _id === renamed)?.fullName).toBe("Eriksson Anna");
+    expect((await travellersOf(f)).map(({ fullName }) => fullName)).toEqual([
+      expect.stringMatching(/^eriksson anna$/i),
+      "Eriksson Anna",
+    ]);
   });
 
   test("the preview and the import tell the same story", async () => {
@@ -400,8 +406,7 @@ describe("the saved passport details of the guest a row updates", () => {
 
   /** Imports the row and expects the preview and the result to say the same about it. */
   async function importAndTell(f: Harness, row: SheetRow) {
-    const [previewed] = await previewRows(f, [row]);
-    const { rowResults } = await commitRows(f, [row]);
+    const { previewed, rowResults } = await previewThenImport(f, row);
     expect(rowResults).toHaveLength(1);
     expect(rowResults[0]?.disposition).toBe("updated");
     expect(previewed?.message).toBe(rowResults[0]?.message);
