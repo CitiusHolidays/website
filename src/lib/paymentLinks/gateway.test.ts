@@ -73,7 +73,7 @@ interface Convex {
   getForStaffAction?: Row;
   prepare?: Error | Row;
   recordCreated?: Error | Row;
-  recordCreateFailed?: Error | Row;
+  recordCreateFailed?: ((args: Row) => Row) | Error | Row;
   recordStatus?: Error | Row;
 }
 
@@ -111,7 +111,8 @@ function setup(answers: Answer[], convex: Convex = {}) {
     expect(transport.token).toBe("verified-jwt");
     const { serverSecret: _secret, ...rest } = args;
     saved.push([name, rest]);
-    const answer = functions.get(name) ?? { status: rest.status };
+    const given = functions.get(name) ?? { status: rest.status };
+    const answer = given instanceof Function ? given(rest) : given;
     return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
   };
   // SAFETY: the gateway is the only caller, and each test asserts the arguments it passes.
@@ -140,6 +141,7 @@ async function outcome(response: Promise<Response>) {
   expect(settled.headers.get("Cache-Control")).toBe("no-store");
   const body: {
     error?: string;
+    finding?: string;
     id?: string;
     message?: string;
     newRequest?: boolean;
@@ -271,7 +273,8 @@ describe("creating a link", () => {
     expect(status).toBe(503);
     expect(body.error).toContain("Wait a minute, then press the button again");
     expect(body.newRequest).toBeUndefined();
-    expect(names(saved)).toEqual(["prepare"]);
+    // Written down as a try that made nothing, so a later refusal can be believed.
+    expect(saved.slice(1)).toEqual([["recordCreateFailed", { id: "link-row-1", reason: "busy" }]]);
     // A repeat may be the one that is held off, with the first request's link already made.
     const repeat = setup([{ status: 429 }, { body: cashfreeLink(), status: 200 }]);
     expect((await outcome(handleCreatePaymentLink(request(FORM), repeat.deps))).status).toBe(200);
@@ -302,6 +305,50 @@ describe("creating a link", () => {
       recordCreateFailed: { status: "creating" },
     });
     expect((await outcome(handleCreatePaymentLink(request(FORM), again.deps))).status).toBe(200);
+  });
+
+  /** Convex does not believe a refusal alone here: an earlier try may have made the link. */
+  const repeat = (answers: Answer[], final = "failed") => {
+    const world = setup(answers, {
+      recordCreateFailed: ({ reason }) => ({
+        status: reason === "refused_and_not_found" ? final : "creating",
+      }),
+    });
+    return { ...world, result: outcome(handleCreatePaymentLink(request(FORM), world.deps)) };
+  };
+
+  test("a refused repeat is final once Cashfree says that it has no link", async () => {
+    const { result, saved, sent } = repeat([{ status: 400 }, NOT_FOUND]);
+    const { body, status } = await result;
+    expect([status, body.newRequest]).toEqual([400, true]);
+    expect(body.error).toContain("Cashfree did not accept these details, so no link was made");
+    expect(saved.slice(1).map(([, { reason }]) => reason)).toEqual([
+      "refused",
+      "refused_and_not_found",
+    ]);
+    expect(sent.map(({ method }) => method)).toEqual(["POST", "GET"]);
+  });
+
+  test.each<[number, Answer, number, string]>([
+    [400, "timeout", 502, "Cashfree did not accept these details, but an earlier try may have"],
+    [401, { status: 401 }, 503, "did not accept this site's account settings. Tell an Admin"],
+  ])(
+    "a repeat refused with %i while nobody can say if there is a link tells both",
+    async (refused, looked, expected, words) => {
+      const { result, saved } = repeat([{ status: refused }, looked]);
+      const { body, status } = await result;
+      expect(status).toBe(expected);
+      expect(body.error).toContain(words);
+      expect(body.error).toContain("ress Check status on it below");
+      expect(body.newRequest).toBeUndefined();
+      expect(names(saved)).toEqual(["prepare", "recordCreateFailed"]);
+    }
+  );
+
+  test("a refusal does not hide a link that turned out to be there", async () => {
+    const { body, status } = await repeat([{ status: 400 }, NOT_FOUND], "active").result;
+    expect(status).toBe(502);
+    expect(body.newRequest).toBeUndefined();
   });
 
   test("a link that failed is not sent again", async () => {
@@ -464,7 +511,7 @@ describe("checking a link", () => {
       { status: "active" }
     );
     const { body } = await paid.result;
-    expect(body.status).toBe("active");
+    expect([body.status, body.finding]).toEqual(["active", "paid"]);
     expect(body.message).toContain("INR 250.75 was paid on this link, but INR 0 is recorded here");
     expect(names(paid.saved)).toEqual(["getForStaffAction", "recordCreated"]);
 
@@ -487,7 +534,7 @@ describe("checking a link", () => {
       check([NOT_FOUND], { status: "active" }, { recordCreateFailed: { status: answered } });
     const early = notFound("active");
     const { body, status } = await early.result;
-    expect([status, body.status]).toEqual([200, "active"]);
+    expect([status, body.status, body.finding]).toEqual([200, "active", "unknown"]);
     expect(body.message).toContain("do not send it again");
     expect(body.message).toContain("Press Check status again after it expires");
     expect(early.saved[1]).toEqual([
@@ -495,7 +542,7 @@ describe("checking a link", () => {
       { id: "link-row-1", reason: "not_found" },
     ]);
     const over = (await notFound("expired").result).body;
-    expect(over.status).toBe("expired");
+    expect([over.status, over.finding]).toEqual(["expired", undefined]);
     expect(over.message).toContain("You can make a new one");
   });
 
@@ -562,7 +609,7 @@ describe("cancelling a link", () => {
       );
       expect(result.status).toBe(502);
       expect(result.body.error).toContain("may already be cancelled at Cashfree");
-      expect(result.body.error).toContain("Press Check status");
+      expect(result.body.error).toContain("Press Cancel link again");
       expect(lines).toEqual(["Payment link cancel not saved for cit_one: WriteError"]);
     }
   );
@@ -575,9 +622,21 @@ describe("cancelling a link", () => {
     expect(names(saved)).toEqual(["getForStaffAction"]);
   });
 
-  test("a link that is already cancelled is not cancelled again", async () => {
-    const { result } = cancel([], "cancelled");
+  test("a link that is already cancelled is not sent to Cashfree, only written down", async () => {
+    const { result, saved } = cancel([], "cancelled");
     expect(await result).toEqual({ body: { status: "cancelled" }, status: 200 });
+    expect(saved.slice(1)).toEqual([
+      ["recordStatus", { byStaff: true, id: "link-row-1", status: "cancelled" }],
+    ]);
+  });
+
+  test("a cancelling whose answer was lost is still the staff member's", async () => {
+    const { result, saved } = cancel(["timeout", cancelled], "active");
+    expect(await result).toEqual({ body: { status: "cancelled" }, status: 200 });
+    expect(saved.at(-1)).toEqual([
+      "recordStatus",
+      { byStaff: true, id: "link-row-1", status: "cancelled" },
+    ]);
   });
 
   test.each(["creating", "paid", "part_refunded", "refunded", "expired", "failed"])(

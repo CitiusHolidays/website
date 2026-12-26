@@ -26,6 +26,7 @@ import {
 } from "./cashfreeLink";
 import {
   PAYMENT_LINK_BODY_LIMIT_BYTES,
+  type PaymentLinkFinding,
   type PaymentLinkResponse,
   parsePaymentLinkRequest,
 } from "./contracts";
@@ -47,7 +48,7 @@ const MESSAGES = {
   notConfigured: "Payment links are not set up on this site yet. Nothing was sent.",
   signedOut: "Sign in again to use payment links.",
   stillOpen:
-    "The link has expired, but Cashfree still shows it open and not paid. Press Cancel link on it before you make another.",
+    "The link has expired, but Cashfree still shows it open and not paid. Press Cancel link on it to close it.",
   unavailable: "Payment links are unavailable right now. Try again shortly.",
   unknownLink:
     "Cashfree does not know this link, so do not send it again. It may belong to another Cashfree account, where the customer could still pay it. Press Check status again after it expires, and it is closed here.",
@@ -58,7 +59,7 @@ type Operation = "cancel" | "check" | "create";
 /** Cashfree has acted or answered, but we could not write that down. */
 const NOT_SAVED = {
   cancel:
-    "The link may already be cancelled at Cashfree, but that could not be saved here. Press Check status on it.",
+    "The link may already be cancelled at Cashfree, but that could not be saved here. Press Cancel link again.",
   check: "Cashfree answered, but that could not be saved here. Press Check status again.",
   create:
     "Cashfree may have made and sent this link, but that could not be saved here. Press the button again: it will not make a second one. Or press Check status on the link below.",
@@ -177,10 +178,14 @@ interface KnownLink {
   linkId: string;
 }
 
+type FoundLink = Extract<LinkLookup, { kind: "found" }>["link"];
+
 async function recordFound(
   session: Session,
   link: KnownLink,
-  found: Extract<LinkLookup, { kind: "found" }>["link"]
+  found: FoundLink,
+  /** The staff member asked for the cancelling, so the activity log names them. */
+  { byStaff = false } = {}
 ) {
   const { send, serverSecret, transport } = session;
   const created = await send(
@@ -194,7 +199,7 @@ async function recordFound(
   const closed = await send(
     api.crm.paymentLinks.recordStatus,
     {
-      byStaff: false,
+      byStaff,
       id: link.id,
       serverSecret,
       status: found.status === "CANCELLED" ? "cancelled" : "expired",
@@ -207,7 +212,7 @@ async function recordFound(
 async function recordNotCreated(
   { send, serverSecret, transport }: Session,
   link: KnownLink,
-  reason: "not_found" | "refused"
+  reason: "busy" | "not_found" | "refused" | "refused_and_not_found"
 ) {
   const { status } = await send(
     api.crm.paymentLinks.recordCreateFailed,
@@ -241,6 +246,44 @@ const UNSETTLED_STATUSES = new Set<number | undefined>([undefined, 408, 409, 429
 const provesRefusal = (error: CashfreeRequestError) =>
   !(error.uncertain || UNSETTLED_STATUSES.has(error.status));
 
+/** Cashfree refused this try, and nobody can say yet whether an earlier one made the link. */
+function refusedAfterUnknown(error: CashfreeRequestError) {
+  return error.status === 401 || error.status === 403
+    ? new Stop(
+        503,
+        "Cashfree did not accept this site's account settings. Tell an Admin. An earlier try may have made the link, so press Check status on it below once the settings are right."
+      )
+    : new Stop(
+        502,
+        "Cashfree did not accept these details, but an earlier try may have made the link. Press Check status on it below before you make another."
+      );
+}
+
+/** What to tell staff when Cashfree's answer brought no link and asking for it found none. */
+async function noLinkStop(
+  session: Session,
+  link: KnownLink,
+  lookup: Exclude<LinkLookup, { kind: "found" }>,
+  { busy, refusal }: { busy: boolean; refusal: CashfreeRequestError | null }
+) {
+  if (refusal) {
+    // The earlier tries made nothing either, so the refusal is the last word on this request.
+    const status =
+      lookup.kind === "missing"
+        ? await save("create", link, () => recordNotCreated(session, link, "refused_and_not_found"))
+        : null;
+    return status === "failed" ? refusedStop(refusal) : refusedAfterUnknown(refusal);
+  }
+  if (!busy) {
+    return new Stop(502, MESSAGES.noAnswer);
+  }
+  // If this is not written down, a later refusal only takes one more look at Cashfree.
+  await recordNotCreated(session, link, "busy").catch((error) =>
+    logFailure("create", `not saved for ${link.linkId}`, error)
+  );
+  return new Stop(503, MESSAGES.busy);
+}
+
 async function create(session: Session, request: Request) {
   const read = await readJsonBodyWithinLimit(request, PAYMENT_LINK_BODY_LIMIT_BYTES);
   const body = read.ok && "value" in read ? parsePaymentLinkRequest(read.value) : null;
@@ -265,7 +308,7 @@ async function create(session: Session, request: Request) {
 
   let busy = false;
   let refusal: CashfreeRequestError | null = null;
-  let found: Extract<LinkLookup, { kind: "found" }>["link"] | null = null;
+  let found: FoundLink | null = null;
   try {
     found = readCashfreeLink(
       await session.call({
@@ -302,7 +345,7 @@ async function create(session: Session, request: Request) {
     // Cashfree may hold the link from this or an earlier attempt, so ask for it by our id.
     const lookup = await lookUpLink(session.call, link);
     if (lookup.kind !== "found") {
-      throw busy ? new Stop(503, MESSAGES.busy) : new Stop(502, MESSAGES.noAnswer);
+      throw await noLinkStop(session, link, lookup, { busy, refusal });
     }
     found = lookup.link;
   }
@@ -320,9 +363,13 @@ async function loadLink(session: Session, id: string) {
 }
 
 /** Money Cashfree reports here is only mentioned: it is recorded from signed notifications alone. */
-function unrecordedPayment(cashfreePaidMinor: number, recordedMinor: number) {
+function unrecordedPayment(
+  cashfreePaidMinor: number,
+  recordedMinor: number
+): { finding?: PaymentLinkFinding; message?: string } {
   return cashfreePaidMinor > recordedMinor
     ? {
+        finding: "paid",
         message: `Cashfree says INR ${minorToRupees(cashfreePaidMinor).toLocaleString("en-IN")} was paid on this link, but INR ${minorToRupees(recordedMinor).toLocaleString("en-IN")} is recorded here. It is added when Cashfree's payment notice arrives. If it has not arrived in an hour, ask an Admin to have Cashfree send the notice again. Do not type the payment in.`,
       }
     : {};
@@ -344,7 +391,7 @@ function missingMessage(status: PaymentLinkStatus) {
   }
 }
 
-async function check(session: Session, id: string) {
+async function check(session: Session, id: string): Promise<PaymentLinkResponse> {
   const link = await loadLink(session, id);
   const lookup = await lookUpLink(session.call, link);
   if (lookup.kind === "no_answer") {
@@ -352,7 +399,8 @@ async function check(session: Session, id: string) {
   }
   if (lookup.kind === "missing") {
     const status = await save("check", link, () => recordNotCreated(session, link, "not_found"));
-    return { message: missingMessage(status), status };
+    const message = missingMessage(status);
+    return status === "active" ? { finding: "unknown", message, status } : { message, status };
   }
   const status = await save("check", link, () => recordFound(session, link, lookup.link));
   if (status === "active" && lookup.link.paidMinor === 0 && link.expiresAt <= Date.now()) {
@@ -376,8 +424,17 @@ function cannotCancel(status: PaymentLinkStatus) {
 
 async function cancel(session: Session, id: string) {
   const link = await loadLink(session, id);
+  const recordCancelled = () =>
+    save("cancel", link, () =>
+      session.send(
+        api.crm.paymentLinks.recordStatus,
+        { byStaff: true, id: link.id, serverSecret: session.serverSecret, status: "cancelled" },
+        session.transport
+      )
+    );
   if (link.status === "cancelled") {
-    return { status: link.status };
+    // An earlier press may have closed it without an answer: the log still has to name who did.
+    return await recordCancelled();
   }
   if (link.status !== "active") {
     throw new Stop(409, cannotCancel(link.status));
@@ -390,13 +447,7 @@ async function cancel(session: Session, id: string) {
     cancelled = false;
   }
   if (cancelled) {
-    return await save("cancel", link, () =>
-      session.send(
-        api.crm.paymentLinks.recordStatus,
-        { byStaff: true, id: link.id, serverSecret: session.serverSecret, status: "cancelled" },
-        session.transport
-      )
-    );
+    return await recordCancelled();
   }
   const lookup = await lookUpLink(session.call, link);
   if (lookup.kind === "missing") {
@@ -405,15 +456,17 @@ async function cancel(session: Session, id: string) {
   if (lookup.kind === "no_answer") {
     throw new Stop(
       502,
-      "Cashfree did not confirm it, so the link may still be open. Press Check status on it."
+      "Cashfree did not confirm it, so the link may still be open. Press Cancel link again."
     );
   }
-  const status = await save("cancel", link, () => recordFound(session, link, lookup.link));
+  const status = await save("cancel", link, () =>
+    recordFound(session, link, lookup.link, { byStaff: true })
+  );
   if (status === "active") {
     throw new Stop(
       lookup.link.paidMinor > 0 ? 409 : 502,
       lookup.link.paidMinor > 0
-        ? "Cashfree says this link has been paid, so it cannot be cancelled."
+        ? "Cashfree says this link has been paid, so it cannot be cancelled. Press Check status on it."
         : "Cashfree did not cancel the link. Try again shortly."
     );
   }

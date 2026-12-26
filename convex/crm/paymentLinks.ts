@@ -49,6 +49,8 @@ const RECENT_ACTIVITY = 50;
 const rowValidator = v.object({
   amountMinor: v.number(),
   canCancel: v.boolean(),
+  /** Cashfree was asked about it after its end, so what it said then is known here. */
+  checkedAfterEnd: v.boolean(),
   createdAt: v.string(),
   createdByName: v.string(),
   customerName: v.string(),
@@ -67,10 +69,13 @@ const rowValidator = v.object({
   url: v.union(v.string(), v.null()),
 });
 
+const checkedAfterEnd = (link: Doc<"paymentLinks">) => link.updatedAt > link.expiresAt;
+
 function presentLink(link: Doc<"paymentLinks">, canManage: boolean): Infer<typeof rowValidator> {
   return {
     amountMinor: link.amountMinor,
     canCancel: canManage && link.status === "active",
+    checkedAfterEnd: checkedAfterEnd(link),
     createdAt: new Date(link.createdAt).toISOString(),
     createdByName: link.createdByName,
     customerName: link.customerName,
@@ -273,9 +278,7 @@ async function assertStillOwed(
   );
   const others = open.flat().filter((link) => link._id !== options.except);
   const balance = Math.round(invoice.balanceAmount * 100);
-  const unchecked = others.find(
-    (link) => link.expiresAt <= options.now && link.updatedAt <= link.expiresAt
-  );
+  const unchecked = others.find((link) => link.expiresAt <= options.now && !checkedAfterEnd(link));
   if (unchecked && balance >= MIN_AMOUNT_MINOR) {
     throw paymentLinkRefusal(
       409,
@@ -376,7 +379,12 @@ export const prepare = mutation({
     let link = earlier;
     if (!earlier || earlier.status === "creating") {
       if (!(await linksAreOn(ctx))) {
-        throw paymentLinkRefusal(503, "Payment links are switched off. Nothing was sent");
+        throw paymentLinkRefusal(
+          503,
+          earlier && earlier.createAttempts > 0
+            ? "Payment links are switched off now, but the customer may already have the link this form asked for. Press Check status on it below"
+            : "Payment links are switched off. Nothing was sent"
+        );
       }
       await assertStillOwed(ctx, invoice, request.kept.amountMinor, { except: earlier?._id, now });
       if (earlier) {
@@ -476,7 +484,7 @@ async function moveLink(
     receivedMinor: link.receivedMinor,
   });
   const now = Date.now();
-  const firstAfterEnd = now > link.expiresAt && link.updatedAt <= link.expiresAt;
+  const firstAfterEnd = now > link.expiresAt && !checkedAfterEnd(link);
   if (status !== link.status || (fields.url && fields.url !== link.url) || firstAfterEnd) {
     await ctx.db.patch("paymentLinks", link._id, { ...fields, status, updatedAt: now });
   }
@@ -493,7 +501,7 @@ async function logLink(
     cancelled: "payment link cancelled",
     closed: "payment link closed after its time: Cashfree does not know it",
     created: "payment link created",
-    failed: "payment link was not created: Cashfree refused it",
+    failed: "payment link was not created at Cashfree",
   };
   await createActivity(ctx, await actorFor(ctx, link), {
     action: `payment_link_${action}`,
@@ -531,34 +539,61 @@ export const recordCreated = mutation({
   returns: statusResult,
 });
 
+/** Why a create request brought no link. Only `busy` leaves the same request to be sent again. */
+const noLinkReason = v.union(
+  /** Cashfree was too busy to read this one request, so that request made nothing. */
+  v.literal("busy"),
+  /** Cashfree, asked for the link, says it has none. */
+  v.literal("not_found"),
+  /** Cashfree refused this one request. An earlier one may have made the link. */
+  v.literal("refused"),
+  /** It refused the request and then said that it has no link from an earlier one either. */
+  v.literal("refused_and_not_found")
+);
+
+/** Whether a link still being created can be given up: it could be live at Cashfree otherwise. */
+function noLinkExists(link: Doc<"paymentLinks">, reason: Infer<typeof noLinkReason>) {
+  switch (reason) {
+    case "busy":
+      return false;
+    case "refused":
+      return link.createAttempts === 1;
+    case "refused_and_not_found":
+      // Every try is the same request with the same idempotency key, so the refusal is for all.
+      return true;
+    default:
+      return link.createAttempts === 0 || Date.now() - link.lastAttemptAt > CREATE_SETTLED_AFTER_MS;
+  }
+}
+
 /**
- * Server-only: Cashfree refused the link, or says it has none. Believed only when no other create
- * request can still be on its way, because a link given up here could be live there. For the same
- * reason a link it once had is closed only after the link's own time: it may sit in another
- * Cashfree account, where the customer could still pay it.
+ * Server-only: a create request made no link, or Cashfree says it has none. A link it once had is
+ * closed only after the link's own time: it may sit in another Cashfree account, where the
+ * customer could still pay it.
  */
 export const recordCreateFailed = mutation({
   args: {
     id: v.id("paymentLinks"),
-    reason: v.union(v.literal("not_found"), v.literal("refused")),
+    reason: noLinkReason,
     serverSecret: v.string(),
   },
   handler: async (ctx, args) => {
     assertPaymentMutationSecret(args.serverSecret);
     const link = await loadLink(ctx, args.id);
     if (link.status === "active") {
-      if (args.reason === "refused" || Date.now() <= link.expiresAt) {
+      if (args.reason !== "not_found" || Date.now() <= link.expiresAt) {
         return { status: link.status };
       }
       const closed = await moveLink(ctx, link, "expired");
       await logLink(ctx, link, "closed");
       return { status: closed.status };
     }
-    const settled =
-      args.reason === "refused"
-        ? link.createAttempts === 1
-        : Date.now() - link.lastAttemptAt > CREATE_SETTLED_AFTER_MS;
-    if (!settled) {
+    if (args.reason === "busy" && link.status === "creating") {
+      await ctx.db.patch("paymentLinks", link._id, {
+        createAttempts: Math.max(0, link.createAttempts - 1),
+      });
+    }
+    if (!noLinkExists(link, args.reason)) {
       return { status: link.status };
     }
     const { changed, status } = await moveLink(ctx, link, "failed");

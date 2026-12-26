@@ -6,6 +6,12 @@ import { isRuntimeBoolean, isRuntimeNumber, isRuntimeString } from "@/lib/runtim
 export const PAYMENT_LINK_BODY_LIMIT_BYTES = 8192;
 
 /**
+ * What a check learned about a link that stays open here: Cashfree counts it as paid but its notice
+ * has not come (`paid`), or does not know it (`unknown`). Neither is to be sent or cancelled.
+ */
+export type PaymentLinkFinding = "paid" | "unknown";
+
+/**
  * What the portal routes answer. `message` is a plain sentence to show beside the status.
  *
  * `newRequest` comes with every refusal after which the same `clientRequestId` can never make a
@@ -15,7 +21,7 @@ export const PAYMENT_LINK_BODY_LIMIT_BYTES = 8192;
 export type PaymentLinkResponse =
   | { error: string; newRequest?: true }
   | { id: string; message?: string; status: PaymentLinkStatus; url: string | null }
-  | { message?: string; status: PaymentLinkStatus };
+  | { finding?: PaymentLinkFinding; message?: string; status: PaymentLinkStatus };
 
 interface PaymentLinkRequest {
   amountMinor: number;

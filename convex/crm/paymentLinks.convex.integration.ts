@@ -263,6 +263,7 @@ describe("making a link", () => {
         {
           amountMinor: 25_000,
           canCancel: true,
+          checkedAfterEnd: false,
           createdAt: new Date(prepared.expiresAt - 7 * DAY).toISOString(),
           createdByName: "farah",
           customerName: "Synthetic Customer",
@@ -418,9 +419,15 @@ describe("making a link", () => {
     expect(answer).toMatchObject({ status: 409 });
     expect(answer).not.toHaveProperty("newRequest");
     expect(answer.message).toContain("Press Check status on it below before you make another");
+    const checked = async () =>
+      (await finance.query(api.crm.paymentLinks.listForInvoice, { invoiceId })).links.find(
+        ({ id }) => id === first.id
+      )?.checkedAfterEnd;
+    expect(await checked()).toBe(false);
 
     // Checked, and Cashfree still has it open or paid: what it asks for stays reserved.
     await created(finance, first.id);
+    expect(await checked()).toBe(true);
     expect((await linkOf(t, first.id)).status).toBe("active");
     expect((await refusal(second(40_001))).message).toContain("Ask for at most");
     await second(40_000);

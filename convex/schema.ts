@@ -1548,6 +1548,7 @@ export default defineSchema({
   paymentLinks: defineTable({
     amountMinor: v.number(),
     clientRequestId: v.string(),
+    /** Create requests that may have made the link at Cashfree. One it was too busy to read is not. */
     createAttempts: v.number(),
     createdAt: v.number(),
     createdByName: v.string(),
