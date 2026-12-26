@@ -860,6 +860,52 @@ describe("encrypted details leave the scan rows", () => {
       expect(await heldBy(h, "file-rohit")).toEqual(others);
     });
 
+    test("a row only suggested for them keeps another passport's details", async () => {
+      const { h, latest } = await bothScanned();
+      // Rohit's passport was put on Asha by mistake; hers still waits in the scan.
+      await upload(h, h.ids.asha, { number: ROHIT.number });
+      const waiting = await heldBy(h, "file-asha");
+      expect(waiting.detailsCiphertext).toBeDefined();
+      await act(h);
+      await settle(h);
+      expect(await heldBy(h, "file-asha")).toEqual(waiting);
+      expect(await heldBy(h, "file-rohit")).toEqual(NO_DETAILS);
+      expect(await applyRow(h, latest, "file-asha", h.ids.asha)).toMatchObject({
+        details: "saved",
+      });
+      expect((await passportOf(h, h.ids.asha))?.fields).toMatchObject({ number: ASHA.number });
+    });
+
+    test.each([
+      ["its own details cannot be opened", () => ({ detailsCiphertext: "not:a:payload" }), {}],
+      [
+        "its own details hold no number",
+        () => ({ detailsCiphertext: encryptPassportFields({ sex: "F" }) }),
+        {},
+      ],
+      ["the deleted ones cannot be opened", () => ({}), { encryptedPayload: "not:a:payload" }],
+    ])("a row only suggested for them keeps none when %s", async (_why, inRow, inRecord) => {
+      const { h } = await bothScanned();
+      await upload(h, h.ids.asha, { number: ROHIT.number });
+      await h.t.run(async (ctx) => {
+        const [rows, records] = await Promise.all([
+          ctx.db.query("passportNameScanResults").collect(),
+          ctx.db.query("passportDetails").collect(),
+        ]);
+        const row = rows.find(({ driveFileId }) => driveFileId === "file-asha");
+        if (!row) {
+          throw new Error("expected the scan row");
+        }
+        await Promise.all([
+          ctx.db.patch("passportNameScanResults", row._id, inRow()),
+          ctx.db.patch("passportDetails", records[0]._id, inRecord),
+        ]);
+      });
+      await act(h);
+      await settle(h);
+      expect(await heldBy(h, "file-asha")).toEqual(NO_DETAILS);
+    });
+
     test("applying the same row again saves nothing", async () => {
       const { h, latest } = await bothScanned();
       expect(await applyRow(h, latest, "file-asha", h.ids.asha)).toMatchObject({
@@ -911,7 +957,7 @@ describe("encrypted details leave the scan rows", () => {
           await scan(h);
         },
       ],
-    ])("a row that %s keeps no details, whatever a rescan reads", async (_row, before) => {
+    ])("a row that %s keeps no details until its file changes in Drive", async (_row, before) => {
       const { h, latest } = await bothScanned();
       await before(h, latest);
       // Rohit's trip is as long past, so he stays only where the test deletes Asha alone.
@@ -924,20 +970,35 @@ describe("encrypted details leave the scan rows", () => {
       }
       await scan(h);
       expect(await heldBy(h, "file-asha")).toEqual(NO_DETAILS);
-      for (const page of [
-        { ...ASHA, placeOfIssue: "OTHER PUR" },
-        { ...ASHA, number: "X7654321" },
-      ]) {
-        fake.updateFile("file-asha", { ocrText: dataPage(page) });
-        const { row } = await scan(h);
-        expect(row("file-asha")).toMatchObject({
-          detailsRead: [],
-          detailsWarnings: [],
-          ocrStatus: "done",
-        });
-        expect(await heldBy(h, "file-asha")).toEqual(NO_DETAILS);
-      }
+      // The very same file, taken out of the folder and put back, is read again.
+      fake.removeFile("file-asha");
+      await scan(h);
+      fake.returnFile("file-asha");
+      expect((await scan(h)).row("file-asha").detailsRead).toEqual([]);
+      expect(await heldBy(h, "file-asha")).toEqual(NO_DETAILS);
+
+      fake.updateFile("file-asha", { ocrText: dataPage({ ...ASHA, number: "X7654321" }) });
+      expect((await scan(h)).row("file-asha").detailsRead).toContain("number");
+      expect((await heldBy(h, "file-asha")).detailsCiphertext).toBeDefined();
     });
+  });
+
+  test("a new version of a deleted duplicate's file gives its details to the guest who stays", async () => {
+    const h = await seed();
+    await connect(h);
+    await h.t.run(async (ctx) => {
+      await ctx.db.patch("travellers", h.ids.asha, { fullName: "Asha Kiran Verma" });
+      await ctx.db.patch("travellers", h.ids.rohit, { fullName: "A K V" });
+    });
+    addPassport("file-asha", ASHA);
+    expect((await scan(h)).row("file-asha").suggestedTravellerId).toBe(h.ids.asha);
+    await removeGuest(h);
+    await settle(h);
+    fake.updateFile("file-asha", { ocrText: dataPage({ ...ASHA, placeOfIssue: "BETTER SCAN" }) });
+    expect(await applyRow(h, await scan(h), "file-asha", h.ids.rohit)).toMatchObject({
+      details: "saved",
+    });
+    expect((await passportOf(h, h.ids.rohit))?.fields).toMatchObject({ number: ASHA.number });
   });
 
   test("a guest deleted while the file is being read leaves none in its row", async () => {

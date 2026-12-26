@@ -29,21 +29,32 @@ still never stored.
 applied or dismissed, or its file is gone from the folder, so scanning the folder again never keeps
 them longer. Until then they go with the row, 30 days after the scan last started.
 
-When a passport is deleted, by staff or by retention, the encrypted details in the Job Card's scan
-rows go in the same transaction: in the rows applied to or suggested for that guest, and in any
-other row not applied to somebody else that holds the same number. When a guest is deleted or
-anonymised, those rows are also marked (`keepsNoDetails`), and no later reading of their files stores
-details again. Deleting a Job Card deletes its scans with their rows and applications.
+When a passport is deleted, by staff or by retention, its encrypted details leave the Job Card's scan
+rows in the same transaction: the rows applied to that guest, and any row not applied to somebody else
+that holds the same number. A row only suggested for the guest may be another passport, as when the
+wrong one was uploaded to them, so it keeps its details when both numbers can be read and differ.
+When either cannot be read, its details go. The transaction opens the ciphertexts to compare them;
+nothing new is stored for it.
+
+When a guest is deleted or anonymised, every row applied to or suggested for them, or with the same
+number, loses its details and is marked (`keepsNoDetails`). Reading the same version of its file again
+stores no details, also when the file left the folder and came back. When Drive gives the file another
+version, the mark goes and the new reading stores details, because the file may now be somebody else's
+passport, or a better scan for the guest who stays. Deleting a Job Card deletes its scans with their
+rows and applications.
 
 What follows from this:
 
 - Applying the same row again after its passport was deleted answers that it is applied already, and
   saves nothing. The details come back when the file changes in Drive and is reviewed again, or when
   someone uploads or types them.
-- A row marked for a guest who is gone can still give its name to another guest, without details.
+- A row marked for a guest who is gone can still give its name to another guest, without details
+  until the file changes in Drive.
+- Drive changes a file's version for a rename or a new sharing setting too. Either makes the scan read
+  the file, and store its details, again.
 - A row that nothing ties to the deleted guest (no application, no suggestion, no matching number)
   keeps its details until its 30 days are up.
-- The mark goes with the row. A new scan after that, or of another folder, reads whatever is still in
+- The mark also goes with the row. A new scan after that, or of another folder, reads whatever is still in
   Drive, so a passport that must be gone has to leave the folder too.
 
 **Applying a name saves the details, unchecked.** Applying a row writes its details to the

@@ -977,9 +977,14 @@ function listedRowUpdate(row: Doc<"passportNameScanResults">, file: ListedFile, 
   const status = initialStatus(file);
   if (row.removedFromFolder || row.driveRevision !== file.revision) {
     // The file came back or changed in Drive: read it again and review it again. Who applied
-    // it before stays in its applications.
+    // it before stays in its applications. A new version of the file may be another passport, so
+    // it can bring details again; the same file put back cannot.
+    const isNewVersion = Boolean(
+      row.driveRevision && file.revision && row.driveRevision !== file.revision
+    );
     return {
       ...FRESH_READ,
+      keepsNoDetails: isNewVersion ? undefined : row.keepsNoDetails,
       ...listed,
       ...status,
       driveRevision: file.revision,
@@ -1343,7 +1348,7 @@ export const fileOutcomeValidator = v.union(
  * Records one file's names and encrypted details (or its failure) and suggests a traveller; never
  * sees OCR text or a detail in the clear. A name the passport name validator refuses is recorded
  * as no name found, and nothing of that reading is stored. The row of a guest who was deleted or
- * anonymised gets the names alone.
+ * anonymised gets the names alone until its file changes in Drive.
  */
 export const recordFileOutcome = internalMutation({
   args: {

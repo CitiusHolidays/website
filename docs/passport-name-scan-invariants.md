@@ -147,17 +147,21 @@ Test files:
     "encrypted details leave the scan rows": "as soon as a row is %s, and a rescan brings none back"
     (applied, dismissed, gone from the folder); "a row applied or dismissed still says which details
     were read".*
-18e. **A deleted passport or guest leaves no encrypted details in the rows that are theirs.** Theirs
-    are the rows applied to or suggested for them, and any not applied to somebody else with the
-    same number. The rows of a guest who was deleted or anonymised never store details again,
-    whatever a rescan of the folder reads. Every way to delete a passport or a guest calls
-    `forgetScannedDetails`; a deleted Job Card takes its rows with it (23). *C, same group: "the row
-    waiting for that guest keeps none, and other guests' rows do"; "a waiting row that %s keeps none
-    either"; "applying the same row again saves nothing"; "another version of the file is read, and
-    reviewed, as a new one" (each for a passport deleted by staff and by retention); "a row that %s
-    keeps no details, whatever a rescan reads" (each for a guest deleted alone, in bulk and
-    anonymised); "a guest deleted while the file is being read leaves none in its row"; "a full
-    folder's rows are cleared for a full batch of guests at once".*
+18e. **A deleted passport or guest leaves no encrypted details in the rows that are theirs.** For a
+    passport these are the rows applied to its guest, and any not applied to somebody else with the
+    same number. A row only suggested for the guest keeps its details when both numbers can be read
+    and differ, and loses them otherwise. For a guest who was deleted or anonymised, every row applied
+    to or suggested for them goes too, and stores no details again until Drive gives its file another
+    version. Every way to delete a passport or a guest calls `forgetScannedDetails`; a deleted Job
+    Card takes its rows with it (23). *C, same group: "the row waiting for that guest keeps none, and
+    other guests' rows do"; "a waiting row that %s keeps none either"; "a row only suggested for them
+    keeps another passport's details"; "a row only suggested for them keeps none when %s"; "applying
+    the same row again saves nothing"; "another version of the file is read, and reviewed, as a new
+    one" (each for a passport deleted by staff and by retention); "a row that %s keeps no details
+    until its file changes in Drive" (each for a guest deleted alone, in bulk and anonymised); "a new
+    version of a deleted duplicate's file gives its details to the guest who stays"; "a guest deleted
+    while the file is being read leaves none in its row"; "a full folder's rows are cleared for a full
+    batch of guests at once".*
 19. **One validator for every name write.** OCR names and staff-edited names pass the same
     server-side check (NFC-normalized; letters and combining marks in any script, space, hyphen,
     apostrophe, length cap) before any write to a result, traveller or activity message. *X:
