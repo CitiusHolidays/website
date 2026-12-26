@@ -384,6 +384,44 @@ describe("the saved passport details of the guest a row updates", () => {
     expect(traveller?.passportExpiryDate).toBeUndefined();
   });
 
+  describe("when the row also changes the name", () => {
+    const CHECK_AGAIN =
+      "This row changes the guest's name, surname or given names, so staff must check the passport again.";
+    const { dateOfBirth, expiryDate, issueDate, nationality, number } = SAVED;
+    const REPEATED = { dateOfBirth, expiryDate, issueDate, nationality, number };
+    const renamed = (passport: PassportFields) => ({
+      ...rowWith(passport),
+      fullName: "VERMA ASHA KIRAN",
+      givenName: "ASHA KIRAN",
+    });
+
+    test.each<[string, PassportFields, string]>([
+      ["repeats the details", REPEATED, CHECK_AGAIN],
+      ["brings only the number", { number: KNOWN_NUMBER }, CHECK_AGAIN],
+      [
+        "has another birth date",
+        { dateOfBirth: "1990-01-10", number: KNOWN_NUMBER },
+        `The verified passport details stay as they are. This row has a different date of birth. ${CHECK_AGAIN}`,
+      ],
+    ])("say that a verified passport needs a new check, for a row that %s", async (...args) => {
+      const [, passport, message] = args;
+      const f = await asha();
+      const before = await stored(f);
+      expect(await importAndTell(f, renamed(passport))).toBe(message);
+      const after = await stored(f);
+      expect(after.fields).toEqual(before.fields);
+      expect(after.record.checkStatus).toBeUndefined();
+      expect((await travellersOf(f))[0]).toMatchObject({
+        fullName: "VERMA ASHA KIRAN",
+        passportCheckStatus: "pending",
+      });
+    });
+
+    test("say nothing of it when nobody had verified the passport", async () => {
+      expect(await importAndTell(await asha(UNCHECKED), renamed(REPEATED))).toBeUndefined();
+    });
+  });
+
   test("say nothing when the row repeats them", async () => {
     const f = await asha();
     const before = await stored(f);

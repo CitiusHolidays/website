@@ -17,6 +17,7 @@ import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnershi
 import { pendingPassportCheck } from "./lib/passportCheckRules";
 import {
   fullNameKey,
+  sameTravellerName,
   sharedNameKeys,
   sheetNameKeys,
   storedNameKeys,
@@ -46,6 +47,10 @@ const CONSENT_NOT_PERMITTED_MESSAGE =
 
 /** The row is saved; the PNR is not this group's to change, so its blank details were not filled. */
 export const PNR_LEFT_MESSAGE = "The PNR details were left as they were.";
+
+/** The row is saved; the check compared the old name with the passport. */
+const RENAME_ENDS_CHECK_MESSAGE =
+  "This row changes the guest's name, surname or given names, so staff must check the passport again.";
 
 /**
  * The row changes some of the guest's saved passport details, and nothing is written yet: the
@@ -1004,6 +1009,20 @@ export async function planImportedPassport(
     : null;
 }
 
+/**
+ * What the report says about the guest's saved passport: what the row does to its details, and that
+ * a new name ends a verified check (`endPassportCheckOnRename`). The preview and the import share it.
+ */
+export function importedPassportMessage(
+  row: InternalPassengerImportRow,
+  guest: TravellerNames | null,
+  existing: Doc<"passportDetails"> | null | undefined,
+  plan: PassportWritePlan | null | undefined
+) {
+  const endsCheck = guest && existing?.checkStatus === "verified" && !sameTravellerName(guest, row);
+  return [plan?.message, endsCheck && RENAME_ENDS_CHECK_MESSAGE].filter(Boolean).join(" ");
+}
+
 interface ImportedPassport {
   existing: Doc<"passportDetails"> | null;
   plan: PassportWritePlan;
@@ -1015,10 +1034,13 @@ async function importedPassportOf(
   guest: TravellerDoc | null,
   row: InternalPassengerImportRow,
   mergedPayload: string | undefined
-): Promise<ImportedPassport | null> {
+): Promise<{ message: string; passport: ImportedPassport | null }> {
   const existing = guest ? await passportDetailsOf(ctx, guest._id) : null;
   const plan = await planImportedPassport(row, existing, mergedPayload);
-  return plan && { existing, plan };
+  return {
+    message: importedPassportMessage(row, guest, existing, plan),
+    passport: plan && { existing, plan },
+  };
 }
 
 async function saveImportedPassport(
@@ -1133,7 +1155,12 @@ async function saveImportedTraveller(
   if (consent.change) {
     travellerPatch.parentalConsent = consent.next;
   }
-  const passport = await importedPassportOf(ctx, match, row, mergedPassportPayload);
+  const { message: passportMessage, passport } = await importedPassportOf(
+    ctx,
+    match,
+    row,
+    mergedPassportPayload
+  );
   if (passport?.plan.kind === "needsMerge") {
     throw new PassportMergeNeeded(passport.plan.storedPayload);
   }
@@ -1216,7 +1243,7 @@ async function saveImportedTraveller(
     consent.refused && !consent.notPermitted && CONSENT_IGNORED_MESSAGE,
     consent.notPermitted && CONSENT_NOT_PERMITTED_MESSAGE,
     pnrLeftAsIs && PNR_LEFT_MESSAGE,
-    passport?.plan.message,
+    passportMessage,
   ].filter(Boolean);
   return {
     committedTraveller,

@@ -6,6 +6,7 @@ import {
   buildGuestIndex,
   fitsByNameParts,
   type GuestIndex,
+  importedPassportMessage,
   isNameOnlyKey,
   PassportMergeNeeded,
   planImportedPassport,
@@ -199,7 +200,8 @@ export async function previewPassengerImportRowsHandler(
         return { ...guest, action: "refuse" as const, message: refusal };
       }
       const saved = match ? index.passports.get(match._id) : undefined;
-      const message = saved && (await planImportedPassport(row, saved))?.message;
+      const message =
+        saved && importedPassportMessage(row, match, saved, await planImportedPassport(row, saved));
       return {
         ...guest,
         action: match ? ("update" as const) : ("create" as const),

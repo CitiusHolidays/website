@@ -369,6 +369,9 @@ A sheet never silently loses saved passport details:
 - **The same number, or none, for a passport nobody verified** changes the fields the row carries and
   keeps every other one. The row says which fields change.
 
+A row that also changes the guest's surname, given names or full name ends a verified check, whatever
+it does to the details. The row says that staff must check the passport again.
+
 The import window lists these rows under **Saved passport details** before the upload, and the
 reconciliation report repeats them after it. They name fields, never values. Typing only some fields
 beside a new scan also keeps the others, unless the typed number is another one.

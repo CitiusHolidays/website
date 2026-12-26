@@ -288,7 +288,10 @@ Test files:
     not when it repeats them"; "when staff change %s, and the details stay"; "when an import repeats
     the details under another name"; "when another passport's name is applied from a scan"; "a new
     name also ends a correction, and refuses a decision on the old name"; "a new name keeps the
-    scan's warnings with the unchecked details".*
+    scan's warnings with the unchecked details".* A sheet row that does this
+    to a verified passport says so in the preview and in the result. *G, "when the row also changes
+    the name": "say that a verified passport needs a new check, for a row that %s"; "say nothing of it
+    when nobody had verified the passport".*
 30f. **Saying the same thing again leaves the check alone.** Letter case, extra spaces, and a full
     name spelled surname first are the same name. Filling in a surname or given names for the first
     time is not. *C: "and never because a save leaves the name as it was"; "and never because the

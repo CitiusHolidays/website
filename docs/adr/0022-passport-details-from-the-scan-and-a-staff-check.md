@@ -142,7 +142,9 @@ changes:
 
 A write that says the same thing again changes nothing: a sheet that repeats stored fields, or a
 name that differs only in letter case, spacing, or a full name spelled surname first. Filling in a
-surname or given names for the first time is a change of name. Every change also grows the record's
+surname or given names for the first time is a change of name. When a sheet row changes the name of a
+guest with a verified passport, the preview and the import both say that staff must check the passport
+again, also when the row says that the verified details stay as they are. Every change also grows the record's
 `checkRevision`. A decision names the revision and the traveller's name that the reviewer opened. It
 is refused when the revision has moved, and when the traveller's name is another one now, so a
 decision never lands on details or a name the reviewer did not see. The name is compared by itself

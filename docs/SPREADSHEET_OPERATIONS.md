@@ -59,6 +59,11 @@ row changes nobody and adds nobody. The preview and the reconciliation report bo
 | Neither its number nor its import key belongs to a guest, and two or more guests have its name: the same full name, or the same surname and given names in either order | Give the row the passport number saved for the right guest, or change the guest on the Job Card |
 | No guest has its number, and the guest it fits has their own saved number on another row of the sheet | Add the person to the Job Card with that number, then import again |
 
+A row that finds its guest can also change their full name, surname or given names. If the guest's
+passport was verified, the check then goes back to pending, even when the details stay as they are. The
+preview and the report say that the name changed and that staff must check the passport again. A row
+for a guest with no verified passport changes the name without a message.
+
 The browser sends each 50-row request the passport numbers of the other requests, so the second rule
 covers the whole sheet. The server hashes them on arrival and stores and logs none of them.
 
