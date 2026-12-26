@@ -4,11 +4,39 @@ Finance staff can make a Cashfree payment link for part or all of what a CRM inv
 
 | Part | Where |
 | --- | --- |
+| What staff see in the invoice | `src/components/portal/paymentLinks/**`, `src/lib/portal/paymentLinkPresentation.ts` |
 | Routes staff use | `src/app/api/portal/payment-links/**`, `src/lib/paymentLinks/gateway.ts` |
 | Rules for making, cancelling and checking | `convex/crm/paymentLinks.ts` |
 | Notifications, one row each | `convex/crm/paymentLinkEvents.ts` |
 | Working out a link's money | `convex/crm/paymentLinkLedger.ts`, `convex/crm/lib/paymentLinkMoney.ts` |
 | Changing the invoice | `applyPaymentLinkMoney` in `convex/crm/invoiceCommands.ts` |
+
+## Sending a payment link
+
+For staff who may change invoices in Finance.
+
+1. Open **Finance** and click the invoice.
+2. In the panel that opens, go to **Payment links** and click **New link**.
+3. Check **Amount (INR)**. It starts with what can still be asked for. Type a smaller amount to ask for part of it.
+4. Choose how long the **Link stays open for**.
+5. Check the **Customer name** and type their **Mobile number**.
+6. Leave **Text the link** ticked to have Cashfree text it. To have it emailed too, type the **Email** and tick **Email the link**. Untick both to send it yourself.
+7. Check **What the payment is for**. The customer sees it.
+8. Click **Create and send link** (or **Create link** when nothing is ticked). The link appears, with **Copy link** to paste it anywhere.
+
+The list under **Payment links** shows whether it was paid:
+
+| It says | What to do |
+| --- | --- |
+| Waiting for payment | Nothing. **Copy link** to send it again, or **Cancel link** if it is no longer wanted |
+| Not confirmed | Click **Check status** before you make another |
+| Paid, Part refunded, Refunded | Nothing. The invoice is already changed |
+| Expired, Cancelled | Make a new link if the customer still has to pay |
+| Not created | The customer got nothing. Make a new link |
+
+- Money paid on a link is added to the invoice by itself. **Do not type it in as received too**, or it counts twice.
+- If making a link says that no answer came, press the button again in the same form. It will not make a second link.
+- No **New link** button? The invoice may be settled, open links may already ask for the whole balance, or new links may be switched off. The section says which. An Admin turns them on in **Settings**, under **Live feature controls**, at **Cashfree payment links**.
 
 ## Making a link
 
@@ -87,4 +115,5 @@ Links are kept eight years, with their invoice. An invoice stays while any of it
 
 - `convex/crm/paymentLinkEvents.convex.integration.ts` sends random notifications, repeats and staff edits in random order, and compares every step with a separate calculation of the rules above.
 - `convex/crm/paymentLinks.convex.integration.ts` covers who may make a link, its limits, broken-off requests and deleting.
+- `src/components/portal/paymentLinks/PaymentLinksSection.mounted.test.jsx` covers the invoice's Payment links section, with pretend answers.
 - `src/lib/paymentLinks/gateway.test.ts` covers the routes against a pretend Cashfree.
