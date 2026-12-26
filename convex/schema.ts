@@ -1564,6 +1564,11 @@ export default defineSchema({
     purpose: v.string(),
     /** What is with Citius now: payments less refunds. The invoice holds exactly this much of it. */
     receivedMinor: v.number(),
+    /**
+     * A keyed digest of the full phone and email, which are not stored (lib/paymentLinkRecipient).
+     * A repeated request with another one, or a row without one, is not the same request.
+     */
+    recipientDigest: v.optional(v.string()),
     refundedMinor: v.number(),
     status: paymentLinkStatusValidator,
     /** Refunded, but not taken off the invoice, because staff had already lowered its received amount. */

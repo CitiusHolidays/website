@@ -45,11 +45,6 @@ const present = (values: (string | undefined)[]) => [
   ...new Set(values.filter((value) => value !== undefined)),
 ];
 
-/** The one link an order belongs to, by our link id, or undefined while no fact names it. */
-function orderOwner(orderFacts: Fact[]) {
-  return present(orderFacts.map((fact) => fact.linkId)).sort()[0];
-}
-
 /** Our ids of the links whose money a fact can move. */
 export async function linkIdsTouchedBy(ctx: QueryCtx, fact: Fact) {
   const samePayment = fact.paymentId ? await factsBy(ctx, "paymentId", fact.paymentId) : [];
@@ -65,13 +60,39 @@ export async function linkByLinkId(ctx: QueryCtx, linkId: string) {
     .unique();
 }
 
+/**
+ * The one link an order belongs to, by our link id, or undefined while no fact names it. When
+ * Cashfree names two, one of ours comes before one we never made.
+ */
+async function orderOwner(ctx: QueryCtx, orderFacts: Fact[]) {
+  const named = present(orderFacts.map((fact) => fact.linkId)).sort();
+  if (named.length < 2) {
+    return named[0];
+  }
+  const links = await Promise.all(named.map((linkId) => linkByLinkId(ctx, linkId)));
+  return links.find((link) => link !== null)?.linkId ?? named[0];
+}
+
+/** Two links for one order should never happen, so it is reported. Provider and link ids only. */
+export async function reportSharedOrder(ctx: QueryCtx, { orderId }: Fact) {
+  const named = orderId
+    ? present((await factsBy(ctx, "orderId", orderId)).map((fact) => fact.linkId)).sort()
+    : [];
+  if (named.length > 1) {
+    console.error(`Cashfree named ${named.length} payment links for order ${orderId}: ${named}`);
+  }
+}
+
 /** Every stored fact about one link, each once. */
 export async function factsOfLink(ctx: QueryCtx, linkId: string) {
   const naming = await factsBy(ctx, "linkId", linkId);
   const orders = await Promise.all(
-    present(naming.map((fact) => fact.orderId)).map((orderId) => factsBy(ctx, "orderId", orderId))
+    present(naming.map((fact) => fact.orderId)).map(async (orderId) => {
+      const orderFacts = await factsBy(ctx, "orderId", orderId);
+      return (await orderOwner(ctx, orderFacts)) === linkId ? orderFacts : [];
+    })
   );
-  const ofOrders = orders.filter((orderFacts) => orderOwner(orderFacts) === linkId).flat();
+  const ofOrders = orders.flat();
   const payments = present(
     ofOrders.map((fact) => (fact.kind === "payment" ? fact.paymentId : undefined))
   );

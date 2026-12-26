@@ -37,13 +37,7 @@ const newAttempt = (): Attempt => ({ id: crypto.randomUUID(), unsure: false });
 
 const NO_ANSWER =
   "No answer came, so the link may or may not have been made. Press the button again: it will not make a second one.";
-const ENDS_IN_NEW_FORM = /\s*Open a new form\b.*$/s;
 const NOT_DIGITS = /\D/g;
-
-/** The server is done with this form's request. The typed details can still go in a new one. */
-function finishedMessage(message: string) {
-  return `${message.replace(ENDS_IN_NEW_FORM, "")} Check the list below, then press the button again if you still want a new link.`;
-}
 
 function sentText({ customerPhone, sendEmail, sendSms }: PaymentLinkDraft) {
   const ending = customerPhone.replace(NOT_DIGITS, "").slice(-4);
@@ -108,16 +102,12 @@ export function usePaymentLinkForm({
       }
       return { ok: true } as const;
     }
-    const { message, status } = answer;
-    if (status === 409 && message && ENDS_IN_NEW_FORM.test(message)) {
+    const { message, newRequest, status } = answer;
+    if (newRequest) {
+      // The server is done with this request. The typed details can still go in a new one.
       setAttempt(newAttempt());
-      return { error: finishedMessage(message), ok: false } as const;
-    }
-    if (status === null || status >= 500) {
+    } else if (status === null || status >= 500) {
       setAttempt({ ...attempt, unsure: true });
-    } else if (status === 400 && !attempt.unsure) {
-      // Refused before or by Cashfree: nothing was made, and the corrected details need a new request.
-      setAttempt(newAttempt());
     }
     return { error: message ?? NO_ANSWER, ok: false } as const;
   };

@@ -46,7 +46,15 @@ const PREPARED = {
   status: "creating",
   url: null,
 };
-const STORED = { amountMinor: 25_075, id: "link-row-1", linkId: "cit_one", paidMinor: 0 };
+const IN_TIME = Date.parse("2999-01-01T00:00:00Z");
+const OVER = Date.parse("2020-01-01T00:00:00Z");
+const STORED = {
+  amountMinor: 25_075,
+  expiresAt: IN_TIME,
+  id: "link-row-1",
+  linkId: "cit_one",
+  paidMinor: 0,
+};
 
 const cashfreeLink = (fields: JsonObject = {}): JsonObject => ({
   link_amount: 250.75,
@@ -64,8 +72,9 @@ type Row = JsonObject;
 interface Convex {
   getForStaffAction?: Row;
   prepare?: Error | Row;
-  recordCreated?: Row;
-  recordCreateFailed?: Row;
+  recordCreated?: Error | Row;
+  recordCreateFailed?: Error | Row;
+  recordStatus?: Error | Row;
 }
 
 const DEFAULTS: Convex = {
@@ -129,12 +138,36 @@ function request(body?: JsonObject, headers: Record<string, string> = {}) {
 async function outcome(response: Promise<Response>) {
   const settled = await response;
   expect(settled.headers.get("Cache-Control")).toBe("no-store");
-  const body: { error?: string; id?: string; message?: string; status?: string; url?: string } =
-    await settled.json();
+  const body: {
+    error?: string;
+    id?: string;
+    message?: string;
+    newRequest?: boolean;
+    status?: string;
+    url?: string;
+  } = await settled.json();
   return { body, status: settled.status };
 }
 const names = (saved: [string, Row][]) => saved.map(([name]) => name);
 const NOT_FOUND: Answer = { body: { code: "link_not_found", message: "x" }, status: 404 };
+
+/** Runs `work` and gives every line written to the server log meanwhile. */
+async function logged<T>(work: () => Promise<T>) {
+  const log = spyOn(console, "error").mockImplementation(() => undefined);
+  try {
+    const result = await work();
+    return { lines: log.mock.calls.map((line) => line.join(" ")), result };
+  } finally {
+    log.mockRestore();
+  }
+}
+/** A failed write whose message repeats what was typed, as a validation error can. */
+class WriteError extends Error {
+  constructor() {
+    super(`could not write ${PHONE} ${EMAIL}`);
+    this.name = "WriteError";
+  }
+}
 
 describe("creating a link", () => {
   test("asks Cashfree once, with the stored id and key, and answers with the address", async () => {
@@ -210,7 +243,8 @@ describe("creating a link", () => {
     const { deps, saved } = setup(answers);
     const { body, status } = await outcome(handleCreatePaymentLink(request(FORM), deps));
     expect(status).toBe(502);
-    expect(body.error).toContain("Use Check");
+    expect(body.error).toContain("Check status");
+    expect(body.newRequest).toBeUndefined();
     expect(names(saved)).toEqual(["prepare"]);
   });
 
@@ -218,17 +252,48 @@ describe("creating a link", () => {
     [400, 400, "Check the phone, email and amount"],
     [422, 400, "Check the phone, email and amount"],
     [401, 503, "account settings"],
-    [429, 503, "busy"],
   ])("a %i from Cashfree is written down and told in plain words", async (from, to, words) => {
     const { deps, saved } = setup([{ body: { code: "x", message: `bad ${PHONE}` }, status: from }]);
     const { body, status } = await outcome(handleCreatePaymentLink(request(FORM), deps));
     expect(status).toBe(to);
     expect(body.error).toContain(words);
     expect(body.error).not.toContain(PHONE);
+    // The link is `failed` now, so this request can never make one.
+    expect(body.newRequest).toBe(true);
     expect(saved.slice(1)).toEqual([
       ["recordCreateFailed", { id: "link-row-1", reason: "refused" }],
     ]);
   });
+
+  test("a busy Cashfree leaves the request as it was, to be sent again", async () => {
+    const { deps, saved } = setup([{ status: 429 }, NOT_FOUND]);
+    const { body, status } = await outcome(handleCreatePaymentLink(request(FORM), deps));
+    expect(status).toBe(503);
+    expect(body.error).toContain("Wait a minute, then press the button again");
+    expect(body.newRequest).toBeUndefined();
+    expect(names(saved)).toEqual(["prepare"]);
+    // A repeat may be the one that is held off, with the first request's link already made.
+    const repeat = setup([{ status: 429 }, { body: cashfreeLink(), status: 200 }]);
+    expect((await outcome(handleCreatePaymentLink(request(FORM), repeat.deps))).status).toBe(200);
+  });
+
+  test.each<[string, Answer[], Convex]>([
+    ["made the link", [{ body: cashfreeLink(), status: 200 }], { recordCreated: new WriteError() }],
+    ["refused the details", [{ status: 400 }], { recordCreateFailed: new WriteError() }],
+  ])(
+    "when Cashfree %s and that is not saved, staff hear the link may exist",
+    async (_name, answers, convex) => {
+      const { deps } = setup(answers, convex);
+      const { lines, result } = await logged(() =>
+        outcome(handleCreatePaymentLink(request(FORM), deps))
+      );
+      expect(result.status).toBe(502);
+      expect(result.body.error).toContain("Cashfree may have made and sent this link");
+      expect(result.body.error).toContain("Check status");
+      expect(result.body.newRequest).toBeUndefined();
+      expect(lines).toEqual(["Payment link create not saved for cit_one: WriteError"]);
+    }
+  );
 
   test("a refused repeat finds the link the first request made", async () => {
     const { deps } = setup([{ status: 409 }, { body: cashfreeLink(), status: 200 }]);
@@ -241,7 +306,8 @@ describe("creating a link", () => {
 
   test("a link that failed is not sent again", async () => {
     const { deps, sent } = setup([], { prepare: { ...PREPARED, status: "failed" } });
-    expect((await outcome(handleCreatePaymentLink(request(FORM), deps))).status).toBe(409);
+    const { body, status } = await outcome(handleCreatePaymentLink(request(FORM), deps));
+    expect([status, body.newRequest]).toEqual([409, true]);
     expect(sent).toEqual([]);
   });
 
@@ -307,23 +373,48 @@ describe("before anything is asked of Cashfree", () => {
     expect([saved, sent]).toEqual([[], []]);
   });
 
-  test.each([
+  const refusedBy = (extra: JsonObject = {}) =>
+    new ConvexError({
+      kind: "payment_link_refused",
+      message: "Ask for less",
+      status: 409,
+      ...extra,
+    });
+
+  test.each<[Error, number, string, true | undefined, string[]]>([
+    [refusedBy(), 409, "Ask for less", undefined, []],
+    [refusedBy({ newRequest: true }), 409, "Ask for less", true, []],
+    [new ConvexError("FORBIDDEN"), 403, "You do not have access", undefined, []],
     [
-      new ConvexError({ kind: "payment_link_refused", message: "Ask for less", status: 409 }),
-      409,
-      "Ask for less",
+      new ConvexError("Invalid payment mutation secret"),
+      503,
+      "unavailable right now",
+      undefined,
+      ["Payment link create failed: ConvexError"],
     ],
-    [new ConvexError("FORBIDDEN"), 403, "You do not have access"],
-    [new ConvexError("Invalid payment mutation secret"), 503, "unavailable right now"],
-    [new Error(`crash with ${PHONE}`), 503, "unavailable right now"],
-  ])("Convex's refusal %# is told without its inner details", async (error, expected, words) => {
-    const { deps, sent } = setup([], { prepare: error });
-    const { body, status } = await outcome(handleCreatePaymentLink(request(FORM), deps));
-    expect(status).toBe(expected);
-    expect(body.error).toContain(words);
-    expect(body.error).not.toContain(PHONE);
-    expect(sent).toEqual([]);
-  });
+    [
+      new Error(`crash with ${PHONE}`),
+      503,
+      "unavailable right now",
+      undefined,
+      ["Payment link create failed: Error"],
+    ],
+  ])(
+    "Convex's refusal %# is told without its inner details",
+    async (error, expected, words, newRequest, log) => {
+      const { deps, sent } = setup([], { prepare: error });
+      const { lines, result } = await logged(() =>
+        outcome(handleCreatePaymentLink(request(FORM), deps))
+      );
+      const { body, status } = result;
+      expect(lines).toEqual(log);
+      expect(body.newRequest).toBe(newRequest);
+      expect(status).toBe(expected);
+      expect(body.error).toContain(words);
+      expect(body.error).not.toContain(PHONE);
+      expect(sent).toEqual([]);
+    }
+  );
 });
 
 describe("checking a link", () => {
@@ -385,19 +476,61 @@ describe("checking a link", () => {
     expect((await known.result).body).toEqual({ status: "paid" });
   });
 
-  test("changes nothing when Cashfree does not answer or does not know an open link", async () => {
+  test("changes nothing when Cashfree does not answer", async () => {
     const unanswered = check(["timeout"], { status: "active" });
     expect((await unanswered.result).status).toBe(502);
     expect(names(unanswered.saved)).toEqual(["getForStaffAction"]);
-    const unknown = check([NOT_FOUND], { status: "active" });
-    expect((await unknown.result).status).toBe(502);
-    expect(names(unknown.saved)).toEqual(["getForStaffAction"]);
   });
+
+  test("an open link Cashfree does not know stays until it expires, and is then closed", async () => {
+    const notFound = (answered: string) =>
+      check([NOT_FOUND], { status: "active" }, { recordCreateFailed: { status: answered } });
+    const early = notFound("active");
+    const { body, status } = await early.result;
+    expect([status, body.status]).toEqual([200, "active"]);
+    expect(body.message).toContain("do not send it again");
+    expect(body.message).toContain("Press Check status again after it expires");
+    expect(early.saved[1]).toEqual([
+      "recordCreateFailed",
+      { id: "link-row-1", reason: "not_found" },
+    ]);
+    const over = (await notFound("expired").result).body;
+    expect(over.status).toBe("expired");
+    expect(over.message).toContain("You can make a new one");
+  });
+
+  test("a link past its time that Cashfree still has open is to be cancelled", async () => {
+    const open = check([{ body: cashfreeLink(), status: 200 }], {
+      expiresAt: OVER,
+      status: "active",
+    });
+    expect((await open.result).body.message).toContain("Press Cancel link on it");
+    const paid = check([{ body: cashfreeLink({ link_amount_paid: 250.75 }), status: 200 }], {
+      expiresAt: OVER,
+      status: "active",
+    });
+    expect((await paid.result).body.message).toContain("Do not type the payment in");
+  });
+
+  test.each<[string, Answer, Convex]>([
+    ["a link it has", { body: cashfreeLink(), status: 200 }, { recordCreated: new WriteError() }],
+    ["no link", NOT_FOUND, { recordCreateFailed: new WriteError() }],
+  ])(
+    "when Cashfree answers with %s and that is not saved, staff are told to check again",
+    async (_name, answer, convex) => {
+      const { lines, result } = await logged(
+        async () => await check([answer], { status: "creating" }, convex).result
+      );
+      expect(result.status).toBe(502);
+      expect(result.body.error).toContain("could not be saved here. Press Check status again");
+      expect(lines).toEqual(["Payment link check not saved for cit_one: WriteError"]);
+    }
+  );
 });
 
 describe("cancelling a link", () => {
-  const cancel = (answers: Answer[], status: string) => {
-    const world = setup(answers, { getForStaffAction: { ...STORED, status } });
+  const cancel = (answers: Answer[], status: string, convex: Convex = {}) => {
+    const world = setup(answers, { getForStaffAction: { ...STORED, status }, ...convex });
     return {
       ...world,
       result: outcome(handleCancelPaymentLink(request(), "link-row-1", world.deps)),
@@ -416,6 +549,30 @@ describe("cancelling a link", () => {
       "recordStatus",
       { byStaff: true, id: "link-row-1", status: "cancelled" },
     ]);
+  });
+
+  test.each<[string, Answer[], Convex]>([
+    ["cancelled it", [cancelled], { recordStatus: new WriteError() }],
+    ["had already closed it", [{ status: 400 }, cancelled], { recordStatus: new WriteError() }],
+  ])(
+    "when Cashfree %s and that is not saved, staff hear it may be cancelled",
+    async (_name, answers, convex) => {
+      const { lines, result } = await logged(
+        async () => await cancel(answers, "active", convex).result
+      );
+      expect(result.status).toBe(502);
+      expect(result.body.error).toContain("may already be cancelled at Cashfree");
+      expect(result.body.error).toContain("Press Check status");
+      expect(lines).toEqual(["Payment link cancel not saved for cit_one: WriteError"]);
+    }
+  );
+
+  test("a link Cashfree does not know is not said to be cancelled", async () => {
+    const { result, saved } = cancel([NOT_FOUND, NOT_FOUND], "active");
+    const { body, status } = await result;
+    expect(status).toBe(409);
+    expect(body.error).toContain("Press Check status again after it expires");
+    expect(names(saved)).toEqual(["getForStaffAction"]);
   });
 
   test("a link that is already cancelled is not cancelled again", async () => {

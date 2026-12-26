@@ -25,13 +25,15 @@ export interface NewPaymentLink {
 interface Refused {
   /** The server's own words, or null when no readable answer came. */
   message: string | null;
+  /** The request id is used up: the next press needs a new one. */
+  newRequest: boolean;
   ok: false;
   /** The answer's HTTP status, or null when none came. */
   status: number | null;
 }
 
 /** Nothing readable came back, so the server may or may not have done it. */
-const NO_ANSWER: Refused = { message: null, ok: false, status: null };
+const NO_ANSWER: Refused = { message: null, newRequest: false, ok: false, status: null };
 
 interface Answered {
   answer: JsonObject;
@@ -79,7 +81,12 @@ async function post(path: string, body?: NewPaymentLink): Promise<Refused | Answ
   const { ok, status } = response;
   const answer = await readAnswer(response);
   if (!ok) {
-    return { message: textOf(answer.error) || null, ok, status };
+    return {
+      message: textOf(answer.error) || null,
+      newRequest: answer.newRequest === true,
+      ok,
+      status,
+    };
   }
   return isPaymentLinkStatus(answer.status) ? { answer, ok, status: answer.status } : NO_ANSWER;
 }

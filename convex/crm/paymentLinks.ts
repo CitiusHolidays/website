@@ -21,6 +21,7 @@ import {
   type PaymentLinkStatus,
   paymentLinkStatusValidator,
 } from "./lib/paymentLinkMoney";
+import { paymentLinkRecipientDigest } from "./lib/paymentLinkRecipient";
 import { paymentLinkRefusal } from "./lib/paymentLinkRefusal";
 import { assertInGroup, loadWritableJob, requireWritableJob } from "./tourManagerGroupScope";
 
@@ -43,6 +44,7 @@ const TEN_DIGITS = /^[6-9]\d{9}$/;
 const PHONE_SEPARATORS = /[\s().-]/g;
 /** Longer than a create request can run, so "Cashfree has no such link" is then final. */
 const CREATE_SETTLED_AFTER_MS = 2 * 60 * 1000;
+const RECENT_ACTIVITY = 50;
 
 const rowValidator = v.object({
   amountMinor: v.number(),
@@ -181,12 +183,12 @@ const prepareArgs = v.object({
   serverSecret: v.string(),
 });
 
-function readRequest(args: Infer<typeof prepareArgs>) {
+async function readRequest(args: Infer<typeof prepareArgs>) {
   if (!CLIENT_REQUEST_ID.test(args.clientRequestId)) {
     throw paymentLinkRefusal(400, "Reload the page and try again");
   }
   if (!(Number.isSafeInteger(args.amountMinor) && args.amountMinor >= MIN_AMOUNT_MINOR)) {
-    throw paymentLinkRefusal(400, "Enter an amount of at least INR 1, in whole paise");
+    throw paymentLinkRefusal(400, "Enter an amount of at least INR 1, with at most two decimals");
   }
   if (
     !Number.isInteger(args.expiresInDays) ||
@@ -209,12 +211,17 @@ function readRequest(args: Infer<typeof prepareArgs>) {
       notifySms: args.sendSms,
       phoneEnding: phone.slice(-4),
       purpose: requireText(args.purpose, "What the payment is for", MAX_PURPOSE_LENGTH),
+      recipientDigest: await paymentLinkRecipientDigest(args.serverSecret, {
+        clientRequestId: args.clientRequestId,
+        email,
+        phone,
+      }),
     },
     phone,
   };
 }
 
-type LinkRequest = ReturnType<typeof readRequest>;
+type LinkRequest = Awaited<ReturnType<typeof readRequest>>;
 
 function isSameRequest(
   link: Doc<"paymentLinks">,
@@ -228,15 +235,31 @@ function isSameRequest(
     link.expiresAt - link.createdAt === expiresInMs &&
     link.amountMinor === kept.amountMinor &&
     link.customerName === kept.customerName &&
-    link.emailHint === kept.emailHint &&
     link.notifyEmail === kept.notifyEmail &&
     link.notifySms === kept.notifySms &&
-    link.phoneEnding === kept.phoneEnding &&
-    link.purpose === kept.purpose
+    link.purpose === kept.purpose &&
+    link.recipientDigest === kept.recipientDigest
   );
 }
 
-/** The invoice's balance less what its other open links may still bring in. */
+/** What to tell staff whose corrected details came with the id of a link already asked for. */
+function otherDetailsMessage(status: PaymentLinkStatus) {
+  switch (status) {
+    case "active":
+    case "creating":
+      return "This form already asked for a link with other details, and that link may already have gone to the earlier phone number or email. Press Check status on it below, and Cancel link if the customer should not use it. Then press the button again if you still want a new link.";
+    case "failed":
+      return "The link this form asked for first was not created. Press the button again to make one with these details.";
+    default:
+      return "This form already made a link with other details. Look at it below, then press the button again if you still want a new link.";
+  }
+}
+
+/**
+ * The invoice's balance less what its other unsettled links may still bring in. A link past its
+ * end counts too until Cashfree closes it: it may have been paid at the last moment. Staff must
+ * have checked it since, which `moveLink` shows in `updatedAt`.
+ */
 async function assertStillOwed(
   ctx: MutationCtx,
   invoice: Doc<"invoices">,
@@ -253,15 +276,23 @@ async function assertStillOwed(
         .take(MAX_LINKS_PER_INVOICE)
     )
   );
-  const promised = open
-    .flat()
-    .filter((link) => link._id !== options.except && link.expiresAt > options.now)
-    .reduce((sum, link) => sum + link.amountMinor, 0);
-  const owed = Math.round(invoice.balanceAmount * 100) - promised;
+  const others = open.flat().filter((link) => link._id !== options.except);
+  const balance = Math.round(invoice.balanceAmount * 100);
+  const unchecked = others.find(
+    (link) => link.expiresAt <= options.now && link.updatedAt <= link.expiresAt
+  );
+  if (unchecked && balance >= MIN_AMOUNT_MINOR) {
+    throw paymentLinkRefusal(
+      409,
+      `The earlier link for ${formatMoney(unchecked.amountMinor / 100)} is past its expiry time, and it may have been paid just before. Press Check status on it below before you make another`
+    );
+  }
+  const promised = others.reduce((sum, link) => sum + link.amountMinor, 0);
+  const owed = balance - promised;
   if (owed < MIN_AMOUNT_MINOR) {
     throw paymentLinkRefusal(
       409,
-      promised > 0
+      promised > 0 && balance >= MIN_AMOUNT_MINOR
         ? "This invoice's open payment links already cover what it still owes"
         : "This invoice has nothing left to pay"
     );
@@ -329,17 +360,14 @@ export const prepare = mutation({
     assertPaymentMutationSecret(args.serverSecret);
     const access = await requireStaff(ctx, PERMISSIONS.MANAGE_FINANCE);
     const invoice = await loadManagedInvoice(ctx, access, args.invoiceId);
-    const request = readRequest(args);
+    const request = await readRequest(args);
     const now = Date.now();
     const earlier = await ctx.db
       .query("paymentLinks")
       .withIndex("by_clientRequestId", (q) => q.eq("clientRequestId", args.clientRequestId))
       .unique();
     if (earlier && !isSameRequest(earlier, request, invoice._id, access.staffId)) {
-      throw paymentLinkRefusal(
-        409,
-        "This form already made a link with other details. Open a new form for another link"
-      );
+      throw paymentLinkRefusal(409, otherDetailsMessage(earlier.status), { newRequest: true });
     }
     let link = earlier;
     if (!earlier || earlier.status === "creating") {
@@ -404,6 +432,7 @@ export const getForStaffAction = query({
     assertInGroup(scope, {});
     return {
       amountMinor: link.amountMinor,
+      expiresAt: link.expiresAt,
       id: link._id,
       linkId: link.linkId,
       paidMinor: link.receivedMinor + link.refundedMinor,
@@ -412,6 +441,7 @@ export const getForStaffAction = query({
   },
   returns: v.object({
     amountMinor: v.number(),
+    expiresAt: v.number(),
     id: v.id("paymentLinks"),
     linkId: v.string(),
     /** Payments recorded from signed notifications, before refunds. */
@@ -430,6 +460,7 @@ async function actorFor(ctx: MutationCtx, link: Doc<"paymentLinks">): Promise<Po
     : { allowed: true, email: "", name: link.createdByName, permissions: [], roles: [] };
 }
 
+/** Also shows, in `updatedAt`, that Cashfree was asked about an open link after its end. */
 async function moveLink(
   ctx: MutationCtx,
   link: Doc<"paymentLinks">,
@@ -440,8 +471,10 @@ async function moveLink(
     paidMinor: link.receivedMinor + link.refundedMinor,
     receivedMinor: link.receivedMinor,
   });
-  if (status !== link.status || (fields.url && fields.url !== link.url)) {
-    await ctx.db.patch("paymentLinks", link._id, { ...fields, status, updatedAt: Date.now() });
+  const now = Date.now();
+  const firstAfterEnd = now > link.expiresAt && link.updatedAt <= link.expiresAt;
+  if (status !== link.status || (fields.url && fields.url !== link.url) || firstAfterEnd) {
+    await ctx.db.patch("paymentLinks", link._id, { ...fields, status, updatedAt: now });
   }
   return { changed: status !== link.status, status };
 }
@@ -449,11 +482,12 @@ async function moveLink(
 async function logLink(
   ctx: MutationCtx,
   link: Doc<"paymentLinks">,
-  action: "cancelled" | "created" | "failed"
+  action: "cancelled" | "closed" | "created" | "failed"
 ) {
   const invoice = await ctx.db.get("invoices", link.invoiceId);
   const words = {
     cancelled: "payment link cancelled",
+    closed: "payment link closed after its time: Cashfree does not know it",
     created: "payment link created",
     failed: "payment link was not created: Cashfree refused it",
   };
@@ -464,6 +498,18 @@ async function logLink(
     message: `${invoice?.invoiceNumber ?? "Deleted invoice"}: ${formatMoney(link.amountMinor / 100)} ${words[action]}`,
     metadata: { linkId: link.linkId },
   });
+}
+
+/** A double press, or Cashfree's own notice arriving first, must not log it twice or not at all. */
+async function cancellationIsLogged(ctx: QueryCtx, link: Doc<"paymentLinks">) {
+  const recent = await ctx.db
+    .query("activityLogs")
+    .withIndex("by_entity", (q) => q.eq("entityType", "invoice").eq("entityId", link.invoiceId))
+    .order("desc")
+    .take(RECENT_ACTIVITY);
+  return recent.some(
+    (row) => row.action === "payment_link_cancelled" && row.metadata?.linkId === link.linkId
+  );
 }
 
 /** Server-only: Cashfree has the link, at this address. */
@@ -483,7 +529,9 @@ export const recordCreated = mutation({
 
 /**
  * Server-only: Cashfree refused the link, or says it has none. Believed only when no other create
- * request can still be on its way, because a link given up here could be live there.
+ * request can still be on its way, because a link given up here could be live there. For the same
+ * reason a link it once had is closed only after the link's own time: it may sit in another
+ * Cashfree account, where the customer could still pay it.
  */
 export const recordCreateFailed = mutation({
   args: {
@@ -494,6 +542,14 @@ export const recordCreateFailed = mutation({
   handler: async (ctx, args) => {
     assertPaymentMutationSecret(args.serverSecret);
     const link = await loadLink(ctx, args.id);
+    if (link.status === "active") {
+      if (args.reason === "refused" || Date.now() <= link.expiresAt) {
+        return { status: link.status };
+      }
+      const closed = await moveLink(ctx, link, "expired");
+      await logLink(ctx, link, "closed");
+      return { status: closed.status };
+    }
     const settled =
       args.reason === "refused"
         ? link.createAttempts === 1
@@ -523,7 +579,9 @@ export const recordStatus = mutation({
     assertPaymentMutationSecret(args.serverSecret);
     const link = await loadLink(ctx, args.id);
     const { status } = await moveLink(ctx, link, args.status);
-    if (args.byStaff && args.status === "cancelled") {
+    // A payment that got here first keeps the link paid: nothing was cancelled then.
+    const cancelled = args.byStaff && args.status === "cancelled" && status === "cancelled";
+    if (cancelled && !(await cancellationIsLogged(ctx, link))) {
       await logLink(ctx, link, "cancelled");
     }
     return { status };

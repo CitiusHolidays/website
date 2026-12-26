@@ -249,7 +249,7 @@ test("Refused details keep the text, and the corrected ones are a new request", 
   const page = await openForm();
   await type(page, "customerPhone", PHONE);
   const refusal = "Cashfree did not accept these details, so no link was made.";
-  answers = [reply({ error: refusal }, 400), reply(MADE)];
+  answers = [reply({ error: refusal, newRequest: true }, 400), reply(MADE)];
   await click(button(page, SEND));
   expect(words(page)).toContain(refusal);
   expect(field(page, "customerPhone").value).toBe(PHONE);
@@ -258,22 +258,27 @@ test("Refused details keep the text, and the corrected ones are a new request", 
   expect(sent[1].body.clientRequestId).not.toBe(sent[0].body.clientRequestId);
 });
 
-test("A request the server is done with can be followed by a new one from the same form", async () => {
+test("Only the server says when a request is used up, whatever its words and status", async () => {
   const page = await openForm();
   await type(page, "customerPhone", PHONE);
   answers = [
-    reply({ error: "Cashfree is busy, so no link was made. Try again in a minute." }, 503),
-    reply({ error: "This link was not created. Open a new form to try again." }, 409),
+    reply({ error: "Cashfree is busy. Wait a minute." }, 503),
+    reply({ error: "Enter a valid email address" }, 400),
+    reply({ error: "Ask for less. Open a new form for another link" }, 409),
+    reply({ error: "That link may already have gone out.", newRequest: true }, 409),
+    reply({ error: "Cashfree did not accept this site's settings.", newRequest: true }, 503),
     reply(MADE),
   ];
-  await click(button(page, SEND));
-  await click(button(page, SEND));
-  expect(words(page)).toContain("This link was not created. Check the list below");
+  for (const said of ["is busy", "valid email", "Ask for less", "already have gone", "settings"]) {
+    // biome-ignore lint/performance/noAwaitInLoops: each press waits for the last one's answer.
+    await click(button(page, SEND));
+    expect(words(page)).toContain(said);
+  }
   await click(button(page, SEND));
   await until(() => button(page, "Done"));
-  const ids = sent.map(({ body }) => body.clientRequestId);
-  expect(ids[1]).toBe(ids[0]);
-  expect(ids[2]).not.toBe(ids[0]);
+  const [first, ...later] = sent.map(({ body }) => body.clientRequestId);
+  expect(later.slice(0, 3)).toEqual([first, first, first]);
+  expect(new Set([first, ...later]).size).toBe(3);
 });
 
 test("Leaving a form with typed text asks first", async () => {
@@ -319,6 +324,30 @@ test("Check says what it found, also when it failed", async () => {
   await click(button(page, "Check status"));
   expect(section(page).querySelector('[role="alert"]')).toBeNull();
   expect(words(page)).toContain("Cashfree has no such link yet.");
+});
+
+test("A link past its time asks for a check, and can be cancelled if Cashfree still has it open", async () => {
+  const over = { ...LINK, expiresAt: new Date(Date.now() - DAY).toISOString() };
+  list([{ ...over, amountMinor: 4_500_000 }]);
+  const page = await open();
+  expect(words(page)).toContain("may have been paid just before it expired. Press Check status.");
+  expect(words(page)).toContain("Press Check status on it before you make a new one.");
+  expect(button(page, "New link")).toBeUndefined();
+  expect(button(page, "Cancel link")).toBeUndefined();
+  answers = [reply({ message: "Cashfree still shows it open.", status: "active" })];
+  await click(button(page, "Check status"));
+  expect(words(page)).toContain("Cashfree still shows it open.");
+  expect(button(page, "Cancel link")).toBeDefined();
+  // Closed by a later check: the row says so and keeps the focus its button had.
+  answers = [reply({ message: "It is closed here.", status: "expired" })];
+  button(page, "Check status").focus();
+  await click(button(page, "Check status"));
+  list([{ ...over, amountMinor: 4_500_000, canCancel: false, status: "expired" }]);
+  await act(async () => page.redraw());
+  expect(words(page)).toContain("It is closed here.");
+  expect(words(page)).not.toContain("Press Check status");
+  expect(button(page, "New link")).toBeDefined();
+  expect(document.activeElement.tagName).toBe("LI");
 });
 
 test("Switched off: says who can turn it on, and links already made can still be looked after", async () => {

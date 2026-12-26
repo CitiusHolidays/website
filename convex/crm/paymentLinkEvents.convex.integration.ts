@@ -31,6 +31,8 @@ const LINKS = [
   { invoice: 1, linkId: "cit_c" },
 ] as const;
 const UNKNOWN_LINK = "cit_unknown";
+/** Sorting before and after every id of ours. */
+const STRAY_LINKS = ["1234567", "zzz"];
 
 function dice(seed: number) {
   let state = seed;
@@ -55,6 +57,14 @@ function dice(seed: number) {
 }
 type Dice = ReturnType<typeof dice>;
 
+/** Mostly the link, often nothing, and now and then an id that is no link here. */
+function namedLink(roll: Dice, linkId: string) {
+  if (roll.chance(50)) {
+    return linkId;
+  }
+  return roll.chance(20) ? STRAY_LINKS[roll.below(STRAY_LINKS.length)] : undefined;
+}
+
 /** One order of a link, as Cashfree might report it. */
 function orderEvents(roll: Dice, linkId: string, orderId: string): LinkEvent[] {
   const events: LinkEvent[] = [];
@@ -65,7 +75,7 @@ function orderEvents(roll: Dice, linkId: string, orderId: string): LinkEvent[] {
       amountMinor: roll.chance(80) ? amountMinor : roll.amount(),
       currency: roll.chance(95) ? "INR" : "USD",
       kind: "payment",
-      linkId: roll.chance(50) ? linkId : undefined,
+      linkId: namedLink(roll, linkId),
       orderId,
       paymentId,
     });
@@ -299,12 +309,15 @@ const seen = {
   replacedLinkFigure: 0,
   severalOrders: 0,
   staffEdits: 0,
+  strayLinkIds: 0,
 };
 
 /** Counts how often the cases that matter came up, so the test cannot pass by missing them. */
 function notice(heard: Heard, event: LinkEvent) {
   if (event.kind === "payment" && !heard.payments.has(event.paymentId)) {
     const refunds = [...heard.refunds.values()];
+    seen.strayLinkIds +=
+      STRAY_LINKS.includes(event.linkId ?? "") && heard.links.has(event.orderId) ? 1 : 0;
     seen.replacedLinkFigure += heard.links.has(event.orderId) ? 1 : 0;
     seen.refundsBeforePayment += refunds.some((r) => r.paymentId === event.paymentId) ? 1 : 0;
   }
@@ -403,10 +416,13 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
   vi.stubEnv("PAYMENT_MUTATION_SECRET", SECRET);
+  // Every order named by a stray id as well is reported.
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
 });
 
 test("any notifications in any order leave the money the rules give", {

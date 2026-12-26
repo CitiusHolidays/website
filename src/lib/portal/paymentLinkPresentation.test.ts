@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   amountInField,
+  endedUnsettled,
   expiryText,
   leftToAsk,
   moneyText,
@@ -50,24 +51,33 @@ test("An amount is read as people type it, and never as another amount", () => {
   expect(readAmount(amountInField(1_234_567_805))).toBe(1_234_567_805);
 });
 
-test("Only links the customer can still pay take from what can be asked", () => {
+test("Links that may still bring money take from what can be asked", () => {
   const links = [
     link({ amountMinor: 1_000_000 }),
     link({ amountMinor: 500_000, status: "creating" }),
-    link({ amountMinor: 700_000, expiresAt: EARLIER }),
+    // Expired, but Cashfree has not said whether it was paid just before.
+    link({ amountMinor: 200_000, expiresAt: EARLIER }),
+    link({ amountMinor: 700_000, expiresAt: EARLIER, status: "expired" }),
     link({ amountMinor: 700_000, status: "cancelled" }),
     link({ amountMinor: 700_000, status: "paid" }),
   ];
-  expect(leftToAsk(45_000, links, NOW)).toEqual({
+  expect(leftToAsk(45_000, links)).toEqual({
     balanceMinor: 4_500_000,
     canAsk: true,
-    leftMinor: 3_000_000,
-    openMinor: 1_500_000,
+    leftMinor: 2_800_000,
+    openMinor: 1_700_000,
   });
-  expect(leftToAsk(0.5, [], NOW).canAsk).toBe(false);
-  expect(leftToAsk(undefined, [], NOW).leftMinor).toBe(0);
+  expect(leftToAsk(0.5, []).canAsk).toBe(false);
+  expect(leftToAsk(undefined, []).leftMinor).toBe(0);
   // Money can arrive for more than the balance when staff also changed it by hand.
-  expect(leftToAsk(10_000, links, NOW).leftMinor).toBe(0);
+  expect(leftToAsk(10_000, links).leftMinor).toBe(0);
+});
+
+test("A link past its time waits for a check until Cashfree has closed it", () => {
+  const ended = (status: PaymentLinkFacts["status"], expiresAt = EARLIER) =>
+    endedUnsettled(link({ expiresAt, status }), NOW);
+  expect([ended("active"), ended("creating")]).toEqual([true, true]);
+  expect([ended("active", LATER), ended("expired"), ended("paid")]).toEqual([false, false, false]);
 });
 
 test("A link reads as expired once its time is over, and its money in plain words", () => {
@@ -101,7 +111,7 @@ test("Who a link went to is said without the whole number or address", () => {
 });
 
 test("The form starts with what is known and names what is missing", () => {
-  const left = leftToAsk(45_000, [], NOW);
+  const left = leftToAsk(45_000, []);
   const draft = newLinkDraft({ clientName: "Acme", invoiceNumber: "CIT/26/0042" }, left);
   expect(draft).toMatchObject({
     amount: "45,000",

@@ -10,7 +10,7 @@ anonymised until an Admin has reviewed that job's dry-run report and switched it
 | Office access logs (`activityLogs`) | 1 year | `purge_activity_logs`, `jobs.purge_activity_logs` | Deletes the log rows |
 | Website enquiries that never became a Query | 2 years | `purge_unconverted_enquiries`, `jobs.purge_unconverted_enquiries` | Deletes `pending` and `dismissed` inbound intents and their bell rows |
 | Customer accounts | Until deleted, or 3 years idle | `purge_inactive_customer_accounts`, `jobs.purge_inactive_customer_accounts` | Deletes the sign-in, sessions, live verification tokens, profile (and its archived duplicates), identity links and journey entitlements; detaches bookings and strips their identity documents; keeps trip feedback comments without the person and deletes their photos |
-| Bookings and invoices | 8 years | `retire_financial_records`, `jobs.retire_financial_records` | Anonymises website bookings; deletes CRM invoices |
+| Bookings, invoices and payment links | 8 years | `retire_financial_records`, `jobs.retire_financial_records` | Anonymises website bookings; deletes CRM invoices with their payment links and what Cashfree notified about those |
 | Traveller records | 3 years after the trip | `anonymise_past_travellers`, `jobs.anonymise_past_travellers` | Anonymises the traveller; keeps the row |
 | Passport scans | 90 days after the trip | `purge_passport_scans`, `jobs.purge_passport_scans` | Deletes the scan file and the encrypted passport details |
 | Traveller feedback | 3 years | `purge_old_feedback`, `jobs.purge_old_feedback` | Deletes the response and its photos in storage |
@@ -69,7 +69,17 @@ panel.
   creation date and its Job Card's trip end are more than 8 years ago; an undated Job Card keeps
   its invoices, and so does an invoice whose Job Card is gone (its dates are unknown). A booking
   whose trip is gone is kept for the same reason. The CRM finance metrics are told about each
-  deletion.
+  deletion. An invoice also stays while one of its payment links changed within the 8 years.
+- **Payment links** (`paymentLinks`). A row holds personal data: the customer's name, what the
+  payment was for (typed by staff), the last four digits of the phone, an email hint such as
+  `a•••@example.com`, and a keyed digest of the full phone and email. The full phone and email are
+  never stored. It also holds the amounts, the link's address and the staff member who made it. A
+  link is deleted with its invoice. If the invoice is already gone, the link goes once it has not
+  changed for 8 years and its Job Card's trip ended more than 8 years ago. With no Job Card either,
+  it goes only if no payment was ever recorded on it. An undated Job Card keeps it.
+- **Payment link notifications** (`paymentLinkFacts`). Ids, amounts and states from Cashfree, with
+  no personal data. They go with their link. One that belongs to no link here goes 8 years after it
+  arrived.
 - **Customer accounts.** Activity is the latest of the profile's `updatedAt` (rewritten at every
   sign-in by `authSync.syncFromIdentity`), the Better Auth user's dates, any session, and any
   booking or journey entitlement, across every identity id of the account (canonical and legacy
@@ -101,7 +111,9 @@ Every rule has an internal dry-run query, `<module>:dryRun`, with
 `{ asOf, cursor, secret }`. It returns content-free counts for one page:
 `{ counts, continueCursor, isDone }`. `secret` is the deployment's `MIGRATION_SECRET`; a wrong
 secret is refused before anything is read. Outcomes starting with `deleted` or `anonymised` are
-what the job would change; `kept_*` and `already_*` are left alone.
+what the job would change; `kept_*` and `already_*` are left alone. `payment_link_follows_invoice`
+and `payment_link_fact_follows_link` are not decided on their own: they stay or go with that invoice
+or link. A dry run counts such a row there even when its invoice is counted as `deleted_invoice`.
 
 The summary action adds up the pages in one call:
 
@@ -119,7 +131,7 @@ pages (default 50, at most 200). If `isDone` is false, run it again with the ret
 | `purge_activity_logs` | `crm/retention/activityLogs:dryRun` | 200 | `deleted` |
 | `purge_unconverted_enquiries` | `crm/retention/enquiries:dryRun` | 100 | `deleted`, `kept_converted` |
 | `purge_inactive_customer_accounts` | `crm/retention/customerAccounts:dryRun` | 20 | `deleted_account`, `kept_active`, `kept_staff`, `kept_sacred_bharat`, `kept_archived_duplicate`, `kept_too_many_links` |
-| `retire_financial_records` | `crm/retention/financialRecords:dryRun` | 50 | `anonymised_booking`, `already_anonymised_booking`, `kept_booking_recent`, `kept_booking_undated`, `kept_booking_no_trip`, `deleted_invoice`, `kept_invoice_trip_recent`, `kept_invoice_undated`, `kept_invoice_no_job_card` |
+| `retire_financial_records` | `crm/retention/financialRecords:dryRun` | 50 | `anonymised_booking`, `already_anonymised_booking`, `kept_booking_recent`, `kept_booking_undated`, `kept_booking_no_trip`, `deleted_invoice`, `kept_invoice_trip_recent`, `kept_invoice_undated`, `kept_invoice_no_job_card`, `kept_invoice_payment_link_recent`, `deleted_payment_link`, `payment_link_follows_invoice`, `kept_payment_link_recent`, `kept_payment_link_trip_recent`, `kept_payment_link_undated`, `kept_payment_link_no_job_card`, `deleted_payment_link_fact`, `payment_link_fact_follows_link` |
 | `anonymise_past_travellers` | `crm/retention/travellers:dryRun` | 25 | `anonymised`, `already_anonymised`, `kept_trip_recent`, `kept_undated`, `kept_no_job_card` |
 | `purge_passport_scans` | `crm/retention/passportScans:dryRun` | 50 | `deleted`, `kept_trip_recent`, `kept_undated`, `kept_no_job_card`, `kept_no_traveller` |
 | `purge_old_feedback` | `crm/retention/feedback:dryRun` | 50 | `deleted_traveller_feedback` |
