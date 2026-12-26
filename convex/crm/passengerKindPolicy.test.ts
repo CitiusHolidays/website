@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { ALL_ROLES, getRolePermissions } from "./lib/rolePolicy";
+import { PASSENGER_EXPORT_KINDS } from "../../src/lib/portal/passengerExportContract";
+import { ALL_ROLES, getRolePermissions, PERMISSIONS, type StaffRole } from "./lib/rolePolicy";
 import {
   canAccessPassengerKinds,
+  canManagePassengerKinds,
+  canViewPassengerKinds,
   PASSENGER_KINDS,
   type PassengerKind,
   type PassengerKindCapability,
@@ -69,5 +72,39 @@ describe("Passenger-family kind permissions", () => {
     expect(canAccessPassengerKinds(operations, PASSENGER_KINDS, "manage")).toBe(true);
     expect(canAccessPassengerKinds(operations, ["passenger", "unknown"], "manage")).toBe(false);
     expect(canAccessPassengerKinds(operations, [], "view")).toBe(false);
+  });
+
+  test("Exports insurance and exceptions to the office passport roles, and imports neither", () => {
+    const access = (roles: StaffRole[]) => ({ permissions: getRolePermissions(roles), roles });
+    const everyone = access([...ALL_ROLES]);
+    // Nothing the importer knows is lost from the exports.
+    expect(PASSENGER_EXPORT_KINDS).toEqual(expect.arrayContaining([...PASSENGER_KINDS]));
+    for (const [kind, sameAs] of [
+      ["insurance", "traveller"],
+      ["exceptions", "passport"],
+    ] as const) {
+      expect(canManagePassengerKinds(everyone, [kind])).toBe(false);
+      expect(canManagePassengerKinds(everyone, ["passport", kind])).toBe(false);
+      for (const role of ALL_ROLES) {
+        expect(canViewPassengerKinds(access([role]), [kind]), `${role} -> ${kind}`).toBe(
+          canViewPassengerKinds(access([role]), [sameAs])
+        );
+      }
+      expect(canViewPassengerKinds(access(["Operations"]), [kind])).toBe(true);
+      expect(canViewPassengerKinds(access(["Ticketing"]), [kind])).toBe(false);
+      expect(canViewPassengerKinds(access(["Tour Manager"]), [kind])).toBe(false);
+      expect(canViewPassengerKinds(access(["Tour Manager", "Ticketing"]), [kind])).toBe(false);
+      expect(canViewPassengerKinds(access(["Tour Manager", "Operations"]), [kind])).toBe(true);
+    }
+    // No role holds one without the other, so the pair is checked on bare permissions.
+    const visaOnly = { permissions: [PERMISSIONS.VIEW_VISA] };
+    const travellersOnly = { permissions: [PERMISSIONS.VIEW_TRAVELLERS] };
+    const ticketingOnly = { permissions: [PERMISSIONS.VIEW_TICKETING] };
+    expect(canViewPassengerKinds(visaOnly, ["exceptions"])).toBe(true);
+    expect(canViewPassengerKinds(visaOnly, ["insurance"])).toBe(false);
+    for (const kind of ["insurance", "exceptions"]) {
+      expect(canViewPassengerKinds(travellersOnly, [kind])).toBe(false);
+      expect(canViewPassengerKinds(ticketingOnly, [kind])).toBe(false);
+    }
   });
 });

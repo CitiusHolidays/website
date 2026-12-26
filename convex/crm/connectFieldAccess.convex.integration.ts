@@ -1,5 +1,6 @@
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { PASSENGER_EXPORT_KINDS } from "../../src/lib/portal/passengerExportContract";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
@@ -1005,7 +1006,7 @@ describe("review fixes: passport data and exports", () => {
       })
     );
     const tmAccess = await f.actor("tm-whole").query(api.crm.staff.getMyPortalAccess, {});
-    for (const exportKind of ["passenger", "passport", "visa", "traveller"] as const) {
+    for (const exportKind of PASSENGER_EXPORT_KINDS) {
       await expect(
         t.query(internal.crm.imports.getPassengerExportSourcePage, {
           access: tmAccess,

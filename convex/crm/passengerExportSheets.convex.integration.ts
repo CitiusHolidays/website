@@ -382,3 +382,160 @@ describe("verified passports only", () => {
     ]);
   });
 });
+
+describe("the insurance sheet", () => {
+  test("carries the trip's dates from one record, and no unverified passport", async () => {
+    const f = await setup();
+    const batch = (
+      batchCode: string,
+      dates: { travelEndDate?: string; travelStartDate?: string }
+    ) =>
+      f.t.run((ctx) =>
+        ctx.db.insert("travelBatches", {
+          batchCode,
+          batchReference: `JC-SHEETS / ${batchCode}`,
+          confirmedPax: 2,
+          createdAt: NOW,
+          createdBy: `${ISSUER}|ops`,
+          jobCardId: f.jobCardId,
+          status: "Open",
+          updatedAt: NOW,
+          ...dates,
+        })
+      );
+    await addGuests(f, {
+      "ERIKSSON ANNA MARIA": {
+        checkStatus: "verified",
+        fields: SPECIMEN,
+        traveller: {
+          travelBatchId: await batch("B01", {
+            travelEndDate: "2027-05-18",
+            travelStartDate: "2027-05-10",
+          }),
+        },
+      },
+      "OPEN OLGA": {
+        checkStatus: "verified",
+        fields: { ...SPECIMEN, number: "L898902C4" },
+        traveller: { travelBatchId: await batch("B02", { travelStartDate: "2027-05-10" }) },
+      },
+      "PENDING PAT": {
+        fields: { ...SPECIMEN, number: "L898902C5", sex: "M" },
+        traveller: { gender: "Male", travelDate: "2026-12-28" },
+      },
+    });
+    const sheet = await exportSheet(f, "insurance");
+    expect(sheet.operation).toMatchObject({
+      fileName: "JC-SHEETS-insurance.xlsx",
+      rowsProcessed: 3,
+      verifiedPassportsOnly: true,
+    });
+    const cells = sheet.rows.map((row) => sheet.headers.slice(1).map((header) => row[header]));
+    expect(cells).toEqual([
+      [
+        "ERIKSSON",
+        "ANNA MARIA",
+        "FEMALE",
+        "12-Aug-1974",
+        "UTOPIA",
+        "L898902C3",
+        "15-Apr-2032",
+        "9000000001",
+        "10-May-2027",
+        "18-May-2027",
+        "JC-SHEETS / B01",
+      ],
+      [
+        "OPEN",
+        "OLGA",
+        "FEMALE",
+        "12-Aug-1974",
+        "UTOPIA",
+        "L898902C4",
+        "15-Apr-2032",
+        "9000000001",
+        "10-May-2027",
+        // The Job Card ends before this batch starts, so its end date is not this guest's.
+        "",
+        "JC-SHEETS / B02",
+      ],
+      ["PENDING", "PAT", "MALE", "", "", "", "", "9000000001", "01-Mar-2027", "08-Mar-2027", ""],
+    ]);
+    const all = await exportSheet(f, "insurance", { verifiedPassportsOnly: false });
+    expect(all.rows[2]).toMatchObject({ Nationality: "UTOPIA", "Passport Number": "L898902C5" });
+  });
+});
+
+describe("the exceptions sheet", () => {
+  test("lists only the guests who need work, and never a passport number or birth date", async () => {
+    const f = await setup();
+    await addGuests(f, {
+      "NOTHING NED": {},
+      "READY RITA": { checkStatus: "verified", fields: SPECIMEN, scan: true },
+      "SCANNED SIA": { scan: true },
+      "SHARED SAM": {
+        checkStatus: "verified",
+        fields: { ...SPECIMEN, number: "K1234567" },
+        scan: true,
+      },
+      // The same number as it might be typed by hand.
+      "SHARED SUE": {
+        checkReason: "name_mismatch",
+        checkStatus: "correction_required",
+        fields: { ...SPECIMEN, number: "k123 4567" },
+        scan: true,
+      },
+    });
+    const sheet = await exportSheet(f, "exceptions");
+    expect(
+      sheet.rows.map((row) => [
+        row["Sl.no."],
+        row.SURNAME,
+        row["Passport Check"],
+        row["What Needs Doing"],
+      ])
+    ).toEqual([
+      ["1", "NOTHING", "No passport", "No passport scan; No passport details"],
+      ["2", "SCANNED", "Not checked", "No passport details; Details not checked"],
+      ["3", "SHARED", "Verified", "Same passport number as SHARED SUE"],
+      [
+        "4",
+        "SHARED",
+        "Correction required",
+        "Correction required: the name does not match the passport; Same passport number as SHARED SAM",
+      ],
+    ]);
+    // Four of the five guests are listed; there is no passport choice to store.
+    expect(sheet.operation).toMatchObject({
+      fileName: "JC-SHEETS-passport-exceptions.xlsx",
+      rowsProcessed: 4,
+      status: "completed",
+    });
+    expect(sheet.operation?.verifiedPassportsOnly).toBeUndefined();
+
+    // Nor do the chunks the worker stores on the way.
+    const chunks = await f.t.run(async (ctx) => {
+      const stored = await ctx.db.query("passengerExportSourceChunks").collect();
+      const blobs = await Promise.all(stored.map((chunk) => ctx.storage.get(chunk.storageId)));
+      return await Promise.all(blobs.map((blob) => blob?.text()));
+    });
+    expect(chunks.join("")).toContain("READY RITA");
+    for (const text of [JSON.stringify(sheet.rows), chunks.join("")]) {
+      for (const secret of ["L898902C3", "K1234567", "k123 4567", "1974", "12-Aug", "ZENITH"]) {
+        expect(text).not.toContain(secret);
+      }
+    }
+  });
+
+  test("says so when nobody needs work", async () => {
+    const f = await setup();
+    await addGuests(f, {
+      "READY RITA": { checkStatus: "verified", fields: SPECIMEN, scan: true },
+    });
+    const sheet = await exportSheet(f, "exceptions");
+    expect(sheet.operation?.rowsProcessed).toBe(0);
+    expect(sheet.rows.map((row) => row["Sl.no."])).toEqual([
+      "No guest on this Job Card needs passport work.",
+    ]);
+  });
+});

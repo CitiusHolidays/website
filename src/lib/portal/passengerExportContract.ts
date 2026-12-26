@@ -1,4 +1,6 @@
 export const PASSENGER_EXPORT_KINDS = [
+  "exceptions",
+  "insurance",
   "passport",
   "passenger",
   "rooming",
@@ -12,8 +14,18 @@ export interface PassengerExportPassport {
   dateOfBirth?: string;
   expiryDate?: string;
   issueDate?: string;
+  nationality?: string;
   number?: string;
   placeOfIssue?: string;
+  sex?: string;
+}
+
+/** What the exceptions sheet knows of a guest's passport: never its number or a birth date. */
+export interface PassengerExportException {
+  /** Tells two guests with one passport number apart from everyone else. */
+  numberHash?: string;
+  problems: string[];
+  status: string;
 }
 
 export interface PassengerExportTicketing {
@@ -34,6 +46,7 @@ export interface PassengerExportVisa {
 export interface PassengerExportRow {
   contactNo?: string;
   createdAt?: number;
+  exception?: PassengerExportException;
   foodPreference?: string;
   fullName?: string;
   gender?: string;
@@ -61,6 +74,8 @@ export interface PassengerExportRow {
   travelBatchReference?: string;
   /** The guest's YYYY-MM-DD travel date; absent from source chunks stored before rows carried it. */
   travelDate?: string;
+  /** The end of the trip that `travelDate` starts, or nothing when that record holds no end. */
+  travelEndDate?: string;
   travelHub?: string;
   visa?: PassengerExportVisa;
   visaRequired?: boolean;

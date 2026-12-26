@@ -215,6 +215,7 @@ import type * as crm_passengerExportCleanup from "../crm/passengerExportCleanup.
 import type * as crm_passengerExportFunctionReferences from "../crm/passengerExportFunctionReferences.js";
 import type * as crm_passengerExportOperations from "../crm/passengerExportOperations.js";
 import type * as crm_passengerExportPolicy from "../crm/passengerExportPolicy.js";
+import type * as crm_passengerExportReadiness from "../crm/passengerExportReadiness.js";
 import type * as crm_passengerExportSource from "../crm/passengerExportSource.js";
 import type * as crm_passengerExportSourceContract from "../crm/passengerExportSourceContract.js";
 import type * as crm_passengerExportWorkbook from "../crm/passengerExportWorkbook.js";
@@ -652,6 +653,7 @@ declare const fullApi: ApiFromModules<{
   "crm/passengerExportFunctionReferences": typeof crm_passengerExportFunctionReferences;
   "crm/passengerExportOperations": typeof crm_passengerExportOperations;
   "crm/passengerExportPolicy": typeof crm_passengerExportPolicy;
+  "crm/passengerExportReadiness": typeof crm_passengerExportReadiness;
   "crm/passengerExportSource": typeof crm_passengerExportSource;
   "crm/passengerExportSourceContract": typeof crm_passengerExportSourceContract;
   "crm/passengerExportWorkbook": typeof crm_passengerExportWorkbook;

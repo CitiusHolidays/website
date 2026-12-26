@@ -45,12 +45,25 @@ function presentVisa(traveller: Doc<"travellers">, visaRecord: Doc<"visaRecords"
  * The Travel Batch's start, then the Job Card's. The traveller's own date comes last: it is copied
  * from the Job Card when the traveller is added and does not follow when the trip moves.
  */
-function guestTravelDate(
+function guestTravelDates(
   traveller: Doc<"travellers">,
   travelBatch: Doc<"travelBatches"> | null,
   job: Doc<"jobCards">
 ) {
-  return travelBatch?.travelStartDate || job.travelStartDate || traveller.travelDate || "";
+  // Start and end come from one record, so a batch never ends on the Job Card's date.
+  const trip = [travelBatch, job].find((record) => record?.travelStartDate);
+  return {
+    travelDate: textOrEmpty(trip?.travelStartDate || traveller.travelDate),
+    travelEndDate: textOrEmpty(trip?.travelEndDate),
+  };
+}
+
+function presentPassportCheck(passport: Doc<"passportDetails"> | null) {
+  return {
+    hasScan: Boolean(passport?.storageId),
+    reason: passport?.checkReason,
+    status: passport?.checkStatus ?? ("pending" as const),
+  };
 }
 
 /**
@@ -125,6 +138,7 @@ async function passengerExportSourceRow(
     lastMinuteDrop: booleanOrFalse(traveller.lastMinuteDrop),
     // Received or pending for a minor; null for anyone else (ADR 0018).
     parentalConsentReceived: traveller.isMinor === true ? Boolean(traveller.parentalConsent) : null,
+    passportCheck: presentPassportCheck(passport),
     paymentType: traveller.paymentType,
     roomType: traveller.roomType,
     sourceDealerCode: textOrEmpty(traveller.sourceDealerCode),
@@ -141,7 +155,7 @@ async function passengerExportSourceRow(
     travelBatchCode: textOrEmpty(travelBatch?.batchCode),
     travelBatchId: textOrEmpty(traveller.travelBatchId),
     travelBatchReference: textOrEmpty(travelBatch?.batchReference),
-    travelDate: guestTravelDate(traveller, travelBatch, job),
+    ...guestTravelDates(traveller, travelBatch, job),
     travelHub: textOrEmpty(traveller.travelHub),
     travellerId: traveller._id,
     visa: presentVisa(traveller, visaRecord),

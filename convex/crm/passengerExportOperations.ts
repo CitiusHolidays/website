@@ -161,7 +161,9 @@ export async function beginPassengerExportOperationHandler(
       startedAt: now,
       status: "running",
       updatedAt: now,
-      verifiedPassportsOnly: args.verifiedPassportsOnly ?? true,
+      // The exceptions sheet prints no passport detail, so it has no choice to store.
+      verifiedPassportsOnly:
+        args.exportKind === "exceptions" ? undefined : (args.verifiedPassportsOnly ?? true),
     },
     { authUserId: args.access.authUserId }
   );
@@ -295,6 +297,8 @@ export async function logPassengerExportHandler(
     exportedLabel = "passengers";
   } else if (exportedKind === "traveller") {
     exportedLabel = "travellers";
+  } else if (exportedKind === "exceptions") {
+    exportedLabel = "passport exceptions";
   }
   await createActivity(ctx, args.access, {
     action: "exported",

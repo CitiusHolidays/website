@@ -1,6 +1,6 @@
 # Spreadsheet operations
 
-This guide is the maintained reference, explanation, and operator how-to for Citius Connect passenger-family imports and exports. It covers passenger, Traveller Master, rooming, passport, and visa workbooks; flight workbooks keep their separate Job Card and Travel Batch flow.
+This guide is the maintained reference, explanation, and operator how-to for Citius Connect passenger-family imports and exports. It covers passenger, Traveller Master, rooming, passport, and visa workbooks, and the export-only insurance and exceptions sheets; flight workbooks keep their separate Job Card and Travel Batch flow.
 
 ## Reference
 
@@ -15,6 +15,13 @@ Convex authorizes every requested kind and fails closed for empty or unknown kin
 | Rooming | Manage Operations | View Operations |
 | Passport | Manage Visa | View Visa |
 | Visa | Manage Visa | View Visa |
+| Insurance | None: export only | View Travellers and View Visa |
+| Passport exceptions | None: export only | View Visa |
+
+Permissions that come only from the Tour Manager role never count, for any kind. Insurance uses the
+narrowest rule that already opens both the Traveller Master and the passport sheet. The import
+validators, parsers and templates know nothing of the two export-only kinds, and no permission can
+import them.
 
 Authorization is also scoped to the selected Job Card. A displayed button is not authority; each source read, operation query, and download rechecks the current actor.
 
@@ -50,7 +57,7 @@ Starting an export requires a UUID command ID. The current actor, kind, Job Card
 
 The scheduled worker processes four source pages per invocation. Each page reads up to 100 Travellers, bounds ticket relations to 64 per Traveller, sorts the page, and writes a private source chunk with 256 KiB per-row and 4 MiB per-chunk limits. The operation persists the next cursor, page index, row count, Job Card code, and completion flag before another worker continues.
 
-Finalization performs a bounded 16-way external merge and streams the selected Excel template to a temporary file. The representative 20,000-row fixture is measured against a 128 MiB worker RSS-growth budget. This preserves all five layouts and their stable ordering without collecting the full workbook in browser or action memory.
+Finalization performs a bounded 16-way external merge and streams the selected Excel template to a temporary file. The representative 20,000-row fixture is measured against a 128 MiB worker RSS-growth budget. This preserves every layout and its stable ordering without collecting the full workbook in browser or action memory.
 
 Export states are:
 
@@ -67,7 +74,7 @@ Editable sources: [Mermaid](../diagrams/passenger-export-operation.mmd) and [Exc
 
 ### Dates and passport validity on the sheets
 
-Every date on the five passenger-family sheets prints as `DD-MMM-YYYY` with an English month name,
+Every date on the passenger-family sheets prints as `DD-MMM-YYYY` with an English month name,
 such as `05-Jan-2031`. A stored value that is not a real calendar date prints as it is stored. Import
 reads this format in any browser time zone. It still reads the `DD/MM/YYYY` of older exports, ISO
 dates and Excel date cells.
@@ -116,6 +123,46 @@ unverified details never reach a verified-only file.
 `Place of Issue` is printed on the Traveller Master, rooming, passport and visa sheets when the
 stored details hold it. Import does not read that column.
 
+### The insurance sheet
+
+One row a guest, with no more than an insurer needs: `Sl.no.`, `SURNAME`, `GIVEN NAME`, `Sex`,
+`Date of Birth`, `Nationality`, `Passport Number`, `Passport Expiry`, `Contact Number`,
+`Travel Start Date`, `Travel End Date`, `Travel Batch`.
+
+It carries the verified-only choice. `Sex` is the passport's, or the traveller's own when the
+passport's is unknown or left out. The two travel dates come from one record: the guest's Travel
+Batch when it has a start date, otherwise the Job Card. When only the traveller's own Travel Date is
+known, or that record has no end date, `Travel End Date` is blank.
+
+### The exceptions sheet
+
+The staff work list, one row for each guest whose passport needs work and nobody else: `Sl.no.`,
+`SURNAME`, `GIVEN NAME`, `Contact Number`, `Travel Batch`, `Passport Check`, `What Needs Doing`.
+It has no verified-only choice, because it never prints a passport number, a birth date or any other
+passport value.
+
+`Passport Check` is `Verified`, `Not checked`, `Correction required` or `No passport` (no decision,
+no scan and no details). `What Needs Doing` lists every reason that applies, separated by
+semicolons:
+
+| Reason | When |
+| --- | --- |
+| No passport scan | No scan is stored, also for a passport verified without one |
+| No passport details / Passport is missing: ... | None, or some, of the fields staff need before they can verify: number, nationality, date of birth, sex, issue date, expiry date, place of issue |
+| Passport details can't be read | The stored details could not be decrypted |
+| Details not checked | A scan or details are stored and staff have not decided |
+| Correction required: ... | Staff asked for a correction, with the reason they chose |
+| Passport expired | It expired before today (the calendar day in India) |
+| Passport expires less than six months after travel | Less than 183 days after the travel date |
+| Travel date not known | No Travel Batch, Job Card or traveller date |
+| Same passport number as ... | Another guest on this Job Card has the number, whatever its case and spacing; up to three are named |
+
+When nobody needs work, the sheet says `No guest on this Job Card needs passport work.` The
+operation's row count is the guests listed, not the guests read. The stored source chunks for this
+kind hold the reasons and a hash of the number, never the number or a birth date. The shared numbers
+are found once all chunks are merged, so this kind holds its short rows in memory; 20,000 of them are
+measured against the same 128 MiB budget.
+
 ### Source ownership
 
 The public Convex registration facade stays in `convex/crm/imports.ts`; focused owners implement each bounded responsibility:
@@ -124,7 +171,8 @@ The public Convex registration facade stays in `convex/crm/imports.ts`; focused 
 - `convex/crm/importWorkerPolicy.ts` defines import request, concurrency, and replay bounds.
 - `convex/crm/passengerExportPolicy.ts` defines source-page, relation, row, chunk, merge, memory, and expiry bounds.
 - `convex/crm/passengerExportWorker.ts` persists source progress and finalizes the workbook.
-- `convex/crm/passengerExportWorkbook.ts` lays out the five sheets and decides their cells.
+- `convex/crm/passengerExportWorkbook.ts` lays out the seven sheets and decides their cells.
+- `convex/crm/passengerExportReadiness.ts` decides what a guest's passport still needs, for the exceptions sheet and the validity column.
 - `src/app/api/portal/exports/[operationId]/route.ts` provides the private, reauthorized download boundary.
 - `src/components/portal/workspace/modals/PortalWorkspaceSpreadsheetModals.tsx` presents durable operation progress and safe retry actions.
 

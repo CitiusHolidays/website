@@ -9,7 +9,12 @@ const importKindValidator = v.union(
   v.literal("visa")
 );
 
-export const exportKindValidator = importKindValidator;
+/** The insurance and exceptions sheets are export only: import never takes them. */
+export const exportKindValidator = v.union(
+  ...importKindValidator.members,
+  v.literal("insurance"),
+  v.literal("exceptions")
+);
 
 const foodPreferenceValidator = v.union(
   v.literal("Veg"),
