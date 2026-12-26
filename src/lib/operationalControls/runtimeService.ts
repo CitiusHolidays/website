@@ -6,8 +6,15 @@ import { isRuntimeBoolean, isRuntimeString } from "../runtimeValues";
 export type OperationalControlKey =
   | "ai.concierge"
   | "ai.journey_planner"
-  | "payments.razorpay_new_order"
+  | "payments.cashfree_new_order"
+  | "payments.cashfree_payment_links"
   | "public.sacred_bharat_001";
+
+/** Off unless an Admin switched it on, so never on without the gateway either. */
+const STANDARD_OFF_KEYS = new Set<OperationalControlKey>([
+  "payments.cashfree_new_order",
+  "payments.cashfree_payment_links",
+]);
 
 export interface OperationalControlDecision {
   blockedBy: string[];
@@ -47,7 +54,7 @@ export async function resolveOperationalControl(
     if (process.env.NODE_ENV === "production") {
       throw new OperationalControlUnavailableError();
     }
-    return { blockedBy: [], enabled: true, key, reason: "local_standard" };
+    return { blockedBy: [], enabled: !STANDARD_OFF_KEYS.has(key), key, reason: "local_standard" };
   }
 
   try {
