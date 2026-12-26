@@ -370,6 +370,15 @@ describe("The check", () => {
     }
   });
 
+  test("An issue date that does not fit says that, and not that the passport shows it twice", async () => {
+    const { issueDate: _left, ...fields } = FIELDS;
+    server.answers[OPEN] = { ...DETAILS, fields, warnings: ["issueDate_mismatch"] };
+    await check();
+    expect(linesOf(field("Issue date"))).toContain("does not fit the other dates");
+    expect(linesOf(field("Issue date"))).not.toContain("twice");
+    expect(text()).toContain("Look at these first: issue date.");
+  });
+
   test("The keyboard verifies one passport and opens the next, without the list", async () => {
     server.answers[OPEN] = ({ travellerId }) => ({
       ...DETAILS,
@@ -600,7 +609,8 @@ describe("What can stand in the way", () => {
     await unmount();
     server.answers[OPEN] = { ...DETAILS, fields: {} };
     await check();
-    expect(text()).toContain("No details were read from this scan.");
+    expect(text()).toContain("No details are saved for this scan yet.");
+    expect(text()).not.toContain("No details were read");
   });
 
   test.each([

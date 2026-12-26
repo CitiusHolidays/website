@@ -16,6 +16,7 @@ import {
 } from "./lib/passportCheckRules";
 import { passportFieldNames } from "./lib/passportFields";
 import { PERMISSIONS } from "./lib/rolePolicy";
+import { indiaCalendarDate } from "./referenceTimePolicy";
 import { normalizeIsoDate } from "./travellerGuardianPolicy";
 
 /**
@@ -46,7 +47,7 @@ export const decidePassportCheck = action({
     }
     const fields = checkedPassportFields(args.fields);
     const problem =
-      passportFieldsProblem(fields) ??
+      passportFieldsProblem(fields, indiaCalendarDate(Date.now())) ??
       (args.decision === "verified" ? passportVerificationProblem(fields) : null);
     if (problem) {
       throw new ConvexError(problem);

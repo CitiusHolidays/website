@@ -488,7 +488,8 @@ Every traveller of the list has two separate states. **Passport Scan Status** sa
 
 - A field that was read with a doubt says why under it. Place of birth and place of issue always ask to be compared with the scan, because nothing else on the passport confirms them.
 - A date is typed as DD/MM/YYYY and repeated with the month as a word. It needs all four digits of its year: the usual date field completes "05" to 2005, and here that would decide a birth in 1905 wrongly.
-- **Mark verified** needs every field but the place of birth. **Needs correction** needs a reason from the list and may leave fields empty. An expired passport says so and can still be verified.
+- **Mark verified** needs every field but the place of birth. **Needs correction** needs a reason from the list and may leave fields empty. An expired passport says so and can still be verified. A birth or issue date after today in India is refused either way.
+- A decided passport says who decided and when, also after that person was removed from the staff.
 - Control or Command with Enter decides. Enter alone in a field does nothing. After a decision the focus is on **Check next traveller**, which goes through the waiting travellers loaded in the list, in the order they had at the first press.
 - A decision counts only for the details and the name in the window. When the passport or the traveller's name changed meanwhile, the window says which, what was typed stays, and **Open it again** shows it beside the new details, under the name as it is now. Closing asks first when something was typed.
 - Someone who may look but not decide gets the details as text.

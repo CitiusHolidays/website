@@ -178,7 +178,7 @@ export const openPassportCheck = mutation({
     return {
       canDecide: mayDecide(caller),
       checkedAt: details?.checkedAt ?? null,
-      checkedByName: checker?.name ?? "",
+      checkedByName: checker?.name ?? details?.checkedByName ?? "",
       detailsUnreadable: fields === null,
       driveFileId: details?.storageId ? null : (details?.driveFileId ?? null),
       duplicateTraveller,
@@ -264,16 +264,18 @@ export const recordPassportDecision = internalMutation({
     }
     const now = Date.now();
     const checkRevision = nextPassportCheckRevision(existing, now);
+    const check = {
+      checkedAt: now,
+      checkedBy,
+      checkedByName: access.name,
+      checkReason: verified ? undefined : args.reason,
+      checkRevision,
+      checkStatus: args.decision,
+      // A person has now settled what the scan could not.
+      checkWarnings: verified ? undefined : existing?.checkWarnings,
+    };
     await savePassportDetails(ctx, {
-      check: {
-        checkedAt: now,
-        checkedBy,
-        checkReason: verified ? undefined : args.reason,
-        checkRevision,
-        checkStatus: args.decision,
-        // A person has now settled what the scan could not.
-        checkWarnings: verified ? undefined : existing?.checkWarnings,
-      },
+      check,
       createdBy: access.authUserId || "unknown",
       details: {
         // Whatever the reviewer corrected, this is the scan they compared it with.

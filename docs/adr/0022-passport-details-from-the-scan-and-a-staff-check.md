@@ -58,7 +58,8 @@ decision, so every record from before this decision is pending and nothing had t
 - *Deciding* needs the passport upload authority on that Job Card (`manage:visa` from an office role
   and an office grant). The reviewer sends the whole set of fields, which replaces the stored set.
 - *Verified* means the fields match the document. It needs every field except place of birth, real
-  dates in order (birth, issue, expiry), and a number no other traveller on the Job Card has. An
+  dates in order (birth, issue, expiry), and a number no other traveller on the Job Card has. A birth
+  or issue date after today, by the day in India, is refused in a correction as well. An
   expired passport can be verified: whether it is still good to travel on is another question. The
   search for the same number goes by the last four characters (`passportDetails.by_lastFour`) and
   compares the opened numbers without spaces or letter case, so it also finds records from before
@@ -148,7 +149,8 @@ measured. This is why nothing a scan reads counts as checked until a person has 
 ## Consequences
 
 - Staff correct what was read instead of typing all of it, and "Verified" names who compared it and
-  when.
+  when. The decision keeps that person's name beside their staff id (`checkedByName`), so it still
+  names them after they are removed from the staff. While they are staff, the name they have now shows.
 - The CRM holds more passport data than under ADR 0021, but in the same encrypted form and behind the
   same authority as an uploaded passport. No permission, job or Live Feature Control was added.
 - A verified passport goes back to pending for a small correction of the name. That is deliberate.

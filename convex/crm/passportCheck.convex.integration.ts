@@ -813,6 +813,55 @@ describe("opening a check", () => {
   });
 });
 
+describe("who checked a passport", () => {
+  const removeChecker = async (h: Harness) =>
+    await h
+      .as("admin")
+      .mutation(api.crm.staff.removeStaff, { staffId: h.ids.staffIds["ops-head"] });
+
+  test.each(["verified", "correction_required"] as const)(
+    "is still named on a %s passport once they have left the staff",
+    async (decision) => {
+      const h = await seed();
+      await upload(h, h.ids.asha);
+      await decide(h, { decision, fields: ASHA_FIELDS, reason: "other" });
+      await removeChecker(h);
+      expect(await open(h, "admin")).toMatchObject({
+        checkedAt: expect.any(Number),
+        checkedByName: "Synthetic ops-head",
+        status: decision,
+      });
+    }
+  );
+
+  test("goes by the name they have now while they are staff", async () => {
+    const h = await seed();
+    await upload(h, h.ids.asha);
+    await decide(h, { fields: ASHA_FIELDS });
+    await h.t.run((ctx) =>
+      ctx.db.patch("staffUsers", h.ids.staffIds["ops-head"], { name: "Synthetic new name" })
+    );
+    expect(await open(h)).toMatchObject({ checkedByName: "Synthetic new name" });
+  });
+
+  test("goes with the decision, and a decision from before it was kept stays unnamed", async () => {
+    const h = await seed();
+    await upload(h, h.ids.asha);
+    await decide(h, { fields: ASHA_FIELDS });
+    await h
+      .as("ops-head")
+      .mutation(api.crm.travellers.update, { fullName: "Meera", travellerId: h.ids.asha });
+    expect((await passportOf(h, h.ids.asha))?.row.checkedByName).toBeUndefined();
+    await decide(h, { fields: ASHA_FIELDS });
+    await h.t.run(async (ctx) => {
+      const [row] = await ctx.db.query("passportDetails").collect();
+      await ctx.db.patch("passportDetails", row._id, { checkedByName: undefined });
+    });
+    await removeChecker(h);
+    expect(await open(h, "admin")).toMatchObject({ checkedByName: "", status: "verified" });
+  });
+});
+
 describe("deciding a check", () => {
   test("verifies the fields the reviewer sent, and settles the warnings", async () => {
     const h = await seed();
@@ -856,6 +905,29 @@ describe("deciding a check", () => {
     const fields = { ...ASHA_FIELDS, expiryDate: "2024-01-01", issueDate: "2014-01-02" };
     expect(await decide(h, { fields })).toMatchObject({ status: "verified" });
     expect(await travellerOf(h, h.ids.asha)).toMatchObject({ passportExpiryDate: "2024-01-01" });
+  });
+
+  test("a birth or issue date that has not come yet in India is refused, whatever is decided", async () => {
+    const h = await seed();
+    await upload(h, h.ids.asha, { number: ASHA.number });
+    const before = await passportOf(h, h.ids.asha);
+    // 27 December in India, and still the 26th in UTC.
+    vi.setSystemTime(Date.UTC(2026, 11, 26, 19));
+    const born = { ...ASHA_FIELDS, dateOfBirth: "2027-05-01", issueDate: "2028-01-01" };
+    await expect(decide(h, { fields: born })).rejects.toThrow(
+      "The date of birth and issue date cannot be in the future. Check the year."
+    );
+    const issued = { ...ASHA_FIELDS, issueDate: "2026-12-28" };
+    const correction = { decision: "correction_required", reason: "other" } as const;
+    for (const decision of [{}, correction]) {
+      // biome-ignore lint/performance/noAwaitInLoops: each decision is on what the last one left.
+      await expect(decide(h, { ...decision, fields: issued })).rejects.toThrow(
+        "The issue date cannot be in the future. Check the year."
+      );
+    }
+    expect(await passportOf(h, h.ids.asha)).toEqual(before);
+    const today = { ...ASHA_FIELDS, issueDate: "2026-12-27" };
+    expect(await decide(h, { fields: today })).toMatchObject({ status: "verified" });
   });
 
   test("a correction needs a reason, keeps the file and takes incomplete fields", async () => {

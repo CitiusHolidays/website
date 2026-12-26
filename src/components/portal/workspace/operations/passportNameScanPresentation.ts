@@ -158,9 +158,10 @@ const WARNING_MESSAGES = new Map([
   ["possibly_truncated", "The name may be cut short on the passport."],
 ]);
 
-/** Why a detail has to be compared with the scan, by the kind of doubt. */
+/** Why a detail has to be compared with the scan, by the kind of doubt or by the whole code. */
 const DETAIL_DOUBTS = new Map([
   ["century", "the 1900s or the 2000s"],
+  ["issueDate_mismatch", "does not fit the other dates"],
   ["mismatch", "shown twice and different"],
   ["unconfirmed", "read in one place only"],
 ]);
@@ -230,7 +231,9 @@ export function detailsReadLines({
   const doubts = PASSPORT_FIELDS.flatMap(({ label, name }) => {
     const prefix = `${name}_`;
     const reasons = detailsWarnings.flatMap((warning) =>
-      warning.startsWith(prefix) ? (DETAIL_DOUBTS.get(warning.slice(prefix.length)) ?? []) : []
+      warning.startsWith(prefix)
+        ? (DETAIL_DOUBTS.get(warning) ?? DETAIL_DOUBTS.get(warning.slice(prefix.length)) ?? [])
+        : []
     );
     return reasons.length > 0 ? [`${lower(label)} (${reasons.join(", ")})`] : [];
   });

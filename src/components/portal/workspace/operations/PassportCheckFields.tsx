@@ -68,7 +68,7 @@ function CheckNotices({ details }: { details: PassportCheck }) {
       ) : null}
       {empty && !(detailsUnreadable || several) ? (
         <FormNote>
-          No details were read from this scan. Type them as the passport prints them.
+          No details are saved for this scan yet. Type them as the passport prints them.
         </FormNote>
       ) : null}
     </>
