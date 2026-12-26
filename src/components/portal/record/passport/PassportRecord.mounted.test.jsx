@@ -110,7 +110,10 @@ test("The open record leads to the check, which goes on when the traveller leave
 });
 
 test("A passport marked Received by hand shows no check, and can still be opened for one", async () => {
-  const page = await openRecord([row("t-3", "Cy Eriksson", { hasPassportScan: false })], "t-3");
+  const page = await openRecord(
+    [row("t-3", "Cy Eriksson", { hasPassportScan: false, passportCheckStatus: "none" })],
+    "t-3"
+  );
   expect(drawerFacts(page)).not.toHaveProperty("Details Check");
   expect(await drawerActions(page)).toContain("Check details");
   server.onCall = () => ({ ...DETAILS, fields: {}, revision: 0 });

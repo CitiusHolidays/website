@@ -668,7 +668,7 @@ async function expectPending(h: Harness, reviewed: number) {
     status: "pending",
   });
   expect(opened.revision).toBeGreaterThan(reviewed);
-  expect((await travellerOf(h, h.ids.asha))?.passportCheckStatus).toBeUndefined();
+  expect(await travellerOf(h, h.ids.asha)).toMatchObject({ passportCheckStatus: "pending" });
 }
 
 /** Asha's name as a passport sheet sends it: the surname first in the full name. */
@@ -1238,6 +1238,89 @@ describe("the traveller list", () => {
     expect(await list(h, "ops-head", "correction_required")).toEqual([
       ["Rohit Verma", "correction_required"],
     ]);
+  });
+
+  /** Asha's page applied from Google Drive, its expiry date not printed and failing its check digit. */
+  async function appliedWithoutExpiry() {
+    const h = await seed();
+    await connect(h);
+    fake.addFile(FOLDER, {
+      id: "file-asha",
+      mimeType: "image/jpeg",
+      name: "asha.jpg",
+      ocrText: dataPage(ASHA)
+        .replace(`\nDate of Expiry\n${printedDate(ASHA.expiry)}`, "")
+        .replace("330101", "330102"),
+    });
+    const latest = await scan(h);
+    expect(latest.row("file-asha").detailsRead).toContain("number");
+    expect(latest.row("file-asha").detailsRead).not.toContain("expiryDate");
+    await applyRow(h, latest, "file-asha", h.ids.asha);
+    // Rohit's passport came in on paper, and nobody has read it.
+    await h.as("ops-head").mutation(api.crm.travellers.update, {
+      passportStatus: "Received",
+      travellerId: h.ids.rohit,
+    });
+    return h;
+  }
+  const byName = async (...asked: Parameters<typeof list>) =>
+    Object.fromEntries(await list(...asked));
+
+  test("tells details saved without an expiry date from a passport marked Received by hand", async () => {
+    const h = await appliedWithoutExpiry();
+    expect(await travellerOf(h, h.ids.asha)).toMatchObject({ passportStatus: "Received" });
+    expect(await byName(h, "ops-head")).toEqual({
+      "ASHA KIRAN VERMA": "pending",
+      "Rohit Verma": "none",
+    });
+    expect(await byName(h, "ops-head", "pending")).toEqual({ "ASHA KIRAN VERMA": "pending" });
+    // Neither has a scan here nor an expiry date: only the answer tells them apart.
+    const page = await h.as("ops-head").query(api.crm.travellers.listPage, {
+      jobCardId: h.ids.jobA,
+      paginationOpts: { cursor: null, numItems: 50 },
+    });
+    expect(page.page.map((row) => [row.hasPassportScan, row.passportExpiryDate])).toEqual([
+      [false, ""],
+      [false, ""],
+    ]);
+  });
+
+  test("says pending again after a new name, and nothing once the passport is deleted", async () => {
+    const h = await appliedWithoutExpiry();
+    await decide(h, { fields: ASHA_FIELDS });
+    await h
+      .as("ops-head")
+      .mutation(api.crm.travellers.update, { surname: "SHARMA", travellerId: h.ids.asha });
+    expect(Object.values(await byName(h, "ops-head", "pending"))).toEqual(["pending"]);
+    await h
+      .as("ops-head")
+      .action(api.crm.passportActions.removePassport, { travellerId: h.ids.asha });
+    expect(await byName(h, "ops-head", "pending")).toEqual({});
+    expect(Object.values(await byName(h, "ops-head"))).toEqual(["none", "none"]);
+  });
+
+  test("answers for a row from before it was told as the list did then", async () => {
+    const h = await appliedWithoutExpiry();
+    const asBefore = async (row: { hasPassportScan?: boolean; passportExpiryDate?: string }) => {
+      await h.t.run((ctx) =>
+        ctx.db.patch("travellers", h.ids.asha, {
+          hasPassportScan: false,
+          passportCheckStatus: undefined,
+          passportExpiryDate: undefined,
+          ...row,
+        })
+      );
+      const [all, pending] = await Promise.all([
+        byName(h, "ops-head"),
+        byName(h, "ops-head", "pending"),
+      ]);
+      return [all["ASHA KIRAN VERMA"], pending];
+    };
+    const waiting = ["pending", { "ASHA KIRAN VERMA": "pending" }];
+    expect(await asBefore({ hasPassportScan: true })).toEqual(waiting);
+    expect(await asBefore({ passportExpiryDate: ASHA.expiry })).toEqual(waiting);
+    expect(await asBefore({ passportExpiryDate: "" })).toEqual(["none", {}]);
+    expect(await asBefore({})).toEqual(["none", {}]);
   });
 
   test("tells a tour manager nothing, by value or by filter", async () => {

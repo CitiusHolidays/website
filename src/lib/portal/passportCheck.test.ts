@@ -6,27 +6,18 @@ import {
   shownPassportCheck,
 } from "./passportCheck";
 
-const waiting = { hasPassportScan: true, passportCheckStatus: "pending" };
-const markedByHand = { passportCheckStatus: "pending", passportStatus: "Received" };
-const fromDrive = { ...markedByHand, hasPassportScan: false, passportExpiryDate: "2034-04-15" };
-const nothingYet = { passportCheckStatus: "pending", passportStatus: "Pending" };
-const closed = { hasPassportScan: true, passportCheckStatus: "", passportStatus: "Received" };
+const waiting = { passportCheckStatus: "pending", passportStatus: "Received" };
+const markedByHand = { passportCheckStatus: "none", passportStatus: "Received" };
+const nothingYet = { passportCheckStatus: "none", passportStatus: "Pending" };
+const closed = { passportCheckStatus: "", passportStatus: "Received" };
 const verified = { ...waiting, passportCheckStatus: "verified" };
 
 describe("The passport check of a row", () => {
-  test("Shows only where there is something to check and the viewer may open it", () => {
-    const rows = [waiting, fromDrive, markedByHand, nothingYet, closed, verified, {}];
-    expect(rows.map(shownPassportCheck)).toEqual([
-      "pending",
-      "pending",
-      null,
-      null,
-      null,
-      "verified",
-      null,
-    ]);
-    // Details read without an expiry date look like a passport marked by hand, so both can be opened.
-    expect(rows.map(mayOpenPassportCheck)).toEqual([true, true, true, false, false, true, false]);
+  test("Shows what the server says of it, and nothing where there is none to show", () => {
+    const rows = [waiting, markedByHand, nothingYet, closed, verified, {}];
+    expect(rows.map(shownPassportCheck)).toEqual(["pending", null, null, null, "verified", null]);
+    // A passport that came in on paper can be opened, and typed in there.
+    expect(rows.map(mayOpenPassportCheck)).toEqual([true, true, false, false, true, false]);
   });
 
   test("Only a correction is amber", () => {

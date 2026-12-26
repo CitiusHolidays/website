@@ -223,6 +223,7 @@ const TRAVELLERS = [
     guardians: [{ fullName: "Kiran Rao", id: "tr-9" }],
     hasPassportScan: false,
     isMinor: true,
+    passportCheckStatus: "none",
     passportExpiryDate: "",
     passportStatus: "Pending",
     travelBatchId: "batch-1",

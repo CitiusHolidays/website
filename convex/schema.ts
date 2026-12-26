@@ -4,6 +4,7 @@ import { fieldPassportVariantValidator } from "./crm/fieldPassportOpenPolicy";
 import { leaveTypeValidator } from "./crm/leavePolicy";
 import {
   passportCheckDecisionValidator,
+  passportCheckStatusValidator,
   passportCorrectionReasonValidator,
 } from "./crm/lib/passportCheckRules";
 import { staffRoleValidator } from "./crm/lib/rolePolicy";
@@ -3492,8 +3493,9 @@ export default defineSchema({
         recordedByStaffId: v.optional(v.id("staffUsers")),
       })
     ),
-    // A copy of `passportDetails.checkStatus` for lists; absent means pending.
-    passportCheckStatus: v.optional(passportCheckDecisionValidator),
+    // A copy of the passport check for lists: "pending" once a scan or details are stored. It goes
+    // with the passport. Older rows may have none; `travellerPassportCheck` reads those.
+    passportCheckStatus: v.optional(passportCheckStatusValidator),
     passportExpiryDate: v.optional(v.string()),
     passportStatus: v.optional(v.string()),
     paymentType,

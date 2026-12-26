@@ -2,7 +2,7 @@ import { paginationResultValidator } from "convex/server";
 import { v } from "convex/values";
 import { marketingConsentValidator } from "../lib/guestContacts";
 import { roomTypeValidator } from "../lib/roomTypeValidators";
-import { passportCheckStatusValidator } from "./lib/passportCheckRules";
+import { travellerPassportCheckValidator } from "./lib/passportCheckRules";
 
 const isoDateTimeValidator = v.string();
 export const travellerLinkValidator = v.object({ fullName: v.string(), id: v.id("travellers") });
@@ -60,8 +60,8 @@ export const travellerOutputValidator = v.object({
     v.object({ note: v.string(), receivedAt: v.number(), recordedByName: v.string() }),
     v.null()
   ),
-  // Blank for a caller who may not open this traveller's passport.
-  passportCheckStatus: v.union(passportCheckStatusValidator, v.literal("")),
+  // Blank for a caller who may not open this traveller's passport; "none" where nothing is stored.
+  passportCheckStatus: v.union(travellerPassportCheckValidator, v.literal("")),
   passportExpiryDate: v.string(),
   passportStatus: v.string(),
   paymentType: paymentTypeValidator,

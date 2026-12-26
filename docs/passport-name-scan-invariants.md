@@ -282,6 +282,15 @@ Test files:
     personal fields but keeps the row, the counts and the financial links"; W: "Details read from
     Google Drive lead someone %s to their scan there"; "A scan stored in the CRM shows as before,
     with no way to Google Drive".*
+30k. **The list says `pending` exactly where there is something to check.** That is wherever a scan or
+    details are stored, with or without an expiry date, and never because of `Received` alone, which
+    answers `none`. A row from before the traveller's copy said `pending` is read by its scan or
+    expiry date, as before. The filter, the column and "Check next traveller" use this answer. *C:
+    "tells details saved without an expiry date from a passport marked Received by hand"; "says
+    pending again after a new name, and nothing once the passport is deleted"; "answers for a row
+    from before it was told as the list did then"; W: "Each traveller shows the check apart from the
+    scan, and none where nothing came in"; "The next traveller can be one whose details came without
+    an expiry date, never one marked by hand".*
 
 ## Attempts, stalls and retention
 

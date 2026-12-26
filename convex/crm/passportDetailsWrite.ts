@@ -124,7 +124,7 @@ export async function endPassportCheckOnRename(
       checkWarnings: details.checkWarnings,
     });
   }
-  return { passportCheckStatus: undefined };
+  return { passportCheckStatus: details ? ("pending" as const) : undefined };
 }
 
 /** Writes one traveller's details (and scan file, when given) and resets or records the check. */
@@ -162,7 +162,7 @@ export async function savePassportDetails(
   }
   await patchPassportTraveller(ctx, travellerId, {
     hasPassportScan: Boolean(file ?? existing?.storageId),
-    passportCheckStatus: check.checkStatus,
+    passportCheckStatus: check.checkStatus ?? "pending",
     passportExpiryDate: details.expiryDate,
     passportStatus: "Received",
     updatedAt: now,

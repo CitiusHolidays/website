@@ -47,8 +47,8 @@ expiry date (for the expiry warnings), the last four characters of the number, a
 absent.
 
 **A person decides, and the decision is on the record.** A passport's check is `pending`,
-`verified` or `correction_required`. Pending is stored as the absence of a decision, so every record
-from before this decision is pending and nothing had to be migrated.
+`verified` or `correction_required`. In `passportDetails` pending is stored as the absence of a
+decision, so every record from before this decision is pending and nothing had to be migrated.
 
 - *Opening* a check decrypts the fields for a caller who may open the scan (`view:visa` and office
   passport read authority on the Job Card). It is a mutation, so the fields are never returned
@@ -76,9 +76,14 @@ A write that says the same thing again changes nothing: a sheet that repeats sto
 name that differs only in letter case, spacing, or a full name spelled surname first. Filling in a
 surname or given names for the first time is a change of name. Every change also grows the record's
 `checkRevision`. A decision names the revision the reviewer opened, and is refused when it has moved,
-so a decision never lands on details or a name the reviewer did not see. For the lists the traveller
-row carries a copy of the status, `passportCheckStatus`, and whatever clears or purges the passport
-clears the copy too.
+so a decision never lands on details or a name the reviewer did not see.
+
+**The list says when there is something to check.** The traveller row carries a copy of the status,
+`passportCheckStatus`. The copy does say `pending`, from the moment a scan or details are stored, and
+whatever clears or purges the passport clears the copy too. The list answers `none` for a traveller
+without one, so a passport marked `Received` by hand is told apart from details that came in without
+an expiry date. A row from before the copy said `pending` has none; its scan or expiry date then
+answers for it, as the screen did before (`travellerPassportCheck`). Nothing had to be migrated.
 
 **Only passport readers see the status.** The traveller list returns an empty status to anyone who
 may not open that traveller's passport, an external tour manager included, and refuses the filter to
@@ -115,8 +120,11 @@ measured. This is why nothing a scan reads counts as checked until a person has 
 - The CRM holds more passport data than under ADR 0021, but in the same encrypted form and behind the
   same authority as an uploaded passport. No permission, job or Live Feature Control was added.
 - A verified passport goes back to pending for a small correction of the name. That is deliberate.
-- A traveller with no passport at all is `pending` too. Use it with the passport status to find the
-  passports that wait for a check.
+- Every `pending` traveller of the list has something to check. One with no scan and no details is
+  `none`, even when the passport is marked `Received`.
+- Details with neither a scan nor an expiry date, stored before the copy said `pending`, stay `none`
+  in the list until the next upload, import, decision or change of name. **Check details** still
+  opens them.
 - A Drive file that is moved to the bin or no longer shared leaves a link that Drive refuses. The CRM
   does not look, and the details stay.
 - Rows a scan read before this change hold no details until the file changes in Drive.

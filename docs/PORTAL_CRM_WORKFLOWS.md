@@ -467,7 +467,7 @@ To add a kind, give it an entry in `RECORD_KINDS`, `recordNames.ts`, `recordKind
 Every traveller of the list has two separate states. **Passport Scan Status** says whether the passport came in. **Details Check** says whether a person has compared its details with it: Pending, Verified or Correction required. Only the last is amber, because someone has to act on it.
 
 - Details Check, its filter and **Check details** show only to people who may open the scan. The server's answer for the row decides, and a blank one shows nothing.
-- Pending shows where a scan or an expiry date is on record. A traveller marked Received by hand or by a sheet, with neither, shows no check. Details saved without an expiry date look the same in a row, so they show none either. **Check details** is offered for every passport that came in (`src/lib/portal/passportCheck.ts`).
+- Pending shows as soon as the CRM stores a scan or any details, whichever fields are among them. A traveller marked Received by hand or by a sheet, with neither, shows no check. The server tells the two apart (`travellerPassportCheck`), and the column, the filter and **Check next traveller** all use its answer. Details without a scan or an expiry date saved before the server told them apart show no check until they change. **Check details** is offered for every passport that came in (`src/lib/portal/passportCheck.ts`).
 
 **Check details** is under More in the row and in the open record. It opens one window: the scan beside the fields from 1024px, and above them on a smaller screen. The viewer is the one of Decrypt & View.
 

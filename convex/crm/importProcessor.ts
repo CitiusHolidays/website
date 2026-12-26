@@ -1051,7 +1051,7 @@ async function upsertImportedPassport(
     travellerId,
     {
       ...propertiesWhen(!unchanged, () => ({
-        passportCheckStatus: undefined,
+        passportCheckStatus: "pending",
         passportExpiryDate: row.passportExpiryDate,
       })),
       passportStatus: "Received",
