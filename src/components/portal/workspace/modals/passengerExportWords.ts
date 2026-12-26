@@ -61,6 +61,13 @@ function verifiedOnlyLine(counts: PassengerExportPassportCounts | null): ExportL
 
 function everyDetailLine(counts: PassengerExportPassportCounts | null): ExportLine {
   const unverified = counts ? counts.notChecked + counts.correctionRequired : 0;
+  if (counts?.complete && unverified === 0) {
+    return plain(
+      counts.verified > 0
+        ? "Every passport on this Job Card is verified."
+        : "There are no passport details on this Job Card yet."
+    );
+  }
   return attention(
     unverified > 0
       ? `Unverified passport details will be included, for ${formatCount(unverified, "guest")}${counts?.complete ? "" : " or more"}.`
@@ -136,17 +143,17 @@ export function exportChoiceMessage(operation: PassengerExportOperation, sameCho
   if (status === "running" && !stalled) {
     return verifiedPassportsOnly
       ? "The file will have verified passport details only."
-      : "The file will include unverified passport details.";
+      : "The file will have every guest's passport details, verified or not.";
   }
   if (status === "completed") {
     const made = verifiedPassportsOnly
       ? "This file has verified passport details only."
-      : "This file includes unverified passport details.";
+      : "This file has every guest's passport details, verified or not.";
     return sameChoice ? made : `${made} Generate New makes one with the choice above.`;
   }
   const stopped = verifiedPassportsOnly
     ? "It was for verified passport details only."
-    : "It included unverified passport details.";
+    : "It was for every guest's passport details, verified or not.";
   return sameChoice
     ? stopped
     : `${stopped} Generate Spreadsheet starts a new one with the choice above.`;

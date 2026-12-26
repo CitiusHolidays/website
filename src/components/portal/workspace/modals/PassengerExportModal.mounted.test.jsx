@@ -190,6 +190,26 @@ describe("Verified passports only", () => {
     expect(started[0].verifiedPassportsOnly).toBe(false);
   });
 
+  test("Off, with everyone counted and verified, warns of nothing that isn't there", async () => {
+    await openWindow("passportExport", [lastRun({ verifiedPassportsOnly: false })]);
+    await toggleChoice();
+    await choose("JC-1");
+    await answer(asked[0], { ...NOBODY, noPassport: 2, total: 7, verified: 5 });
+    expect(words()).toContain("Every passport on this Job Card is verified.");
+    expect(words().toLowerCase()).not.toContain("unverified");
+
+    // Neither has a Job Card with no passport at all.
+    await choose("JC-2");
+    await answer(asked[1], { ...NOBODY, noPassport: 3, total: 3 });
+    expect(words()).toContain("There are no passport details on this Job Card yet.");
+    expect(words().toLowerCase()).not.toContain("unverified");
+
+    // A count that stopped early can't say so of the guests it did not reach.
+    await choose("JC-1");
+    await answer(asked[2], { ...NOBODY, complete: false, total: 5000, verified: 5000 });
+    expect(words()).toContain("Unverified passport details will be included.");
+  });
+
   test.each([
     ["passengerExport", "passenger"],
     ["travellerExport", "traveller"],
@@ -219,7 +239,7 @@ describe("Verified passports only", () => {
       "This file has verified passport details only. Generate New makes one with the choice above."
     );
     await showRuns([lastRun({ verifiedPassportsOnly: false })]);
-    expect(words()).toContain("This file includes unverified passport details.");
+    expect(words()).toContain("This file has every guest's passport details, verified or not.");
     await showRuns([lastRun({ rowsProcessed: 10, status: "running" })]);
     expect(words()).toContain("The file will have verified passport details only.");
     expect(findButton(dialog(), "Exporting…").disabled).toBe(true);
@@ -330,7 +350,7 @@ describe("Retry", () => {
     await choose("JC-1");
     expect(findButton(dialog(), "Retry Export")).toBeUndefined();
     expect(words()).toContain(
-      "It included unverified passport details. Generate Spreadsheet starts a new one with the choice above."
+      "It was for every guest's passport details, verified or not. Generate Spreadsheet starts a new one with the choice above."
     );
     await press("Generate Spreadsheet");
     expect(started[0]).toMatchObject({ commandId: undefined, verifiedPassportsOnly: true });

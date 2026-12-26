@@ -381,7 +381,8 @@ expired state and requests the private download only after the operation is comp
 Before the start, the export dialog counts the chosen Job Card's passports: verified, not checked, in
 need of a correction, missing, and expired or too close to travel. **Verified passports only** is on by
 default: guests who are not verified stay in the sheet with blank passport cells. With it off, the
-dialog says that unverified passport details will be included. The finished file says which it is.
+dialog says that unverified passport details will be included, unless the counts show that there are
+none. The finished file says which choice it was made with.
 
 The maintained operation-state, retry, permission, download, expiry, and cleanup reference is
 [`SPREADSHEET_OPERATIONS.md`](SPREADSHEET_OPERATIONS.md). It includes separate editable import and
