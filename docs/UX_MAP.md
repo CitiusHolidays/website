@@ -294,7 +294,8 @@ Email links change once the Convex functions are deployed.
 | Auth | `/api/auth/[...all]` | Better Auth |
 | Account | `/api/account/confirmed-trips`, `/api/account/journeys/[bookingId]`, `/invoice`, `/api/account/deletion`, `/api/profile` | Customer Account |
 | Public | `/api/contact`, `/api/inbound-intents`, `/api/chat`, `/api/sacred-bharat/events`, `/api/sacred-bharat/journey-planner`, `/api/event-photo-booth/events`, `/api/tour-feedback/[operation]` | Public pages |
-| Payments | `/api/create-order`, `/api/verify-payment`, `/api/webhooks/razorpay` | Booking flow, Razorpay |
+| Payments | `/api/create-order`, `/api/verify-payment`, `/api/webhooks/cashfree` | Booking flow, Cashfree |
+| Payment links | `/api/portal/payment-links`, `/api/portal/payment-links/[linkId]/cancel`, `/api/portal/payment-links/[linkId]/check` | Staff Workspace |
 | Staff files | `/api/portal/files/*`, `/api/portal/exports/[operationId]`, `/api/portal/post-tour/photos`, `/api/portal/office-check-in` | Staff Workspace |
 | Platform | `/api/revalidate`, `/api/e2e/identity`, `/.well-known/apple-app-site-association`, `/.well-known/assetlinks.json` | Sanity, E2E harness, mobile apps |
 

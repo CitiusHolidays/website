@@ -2,7 +2,7 @@
 
 ## Architecture overview
 
-The application backend is a Convex-first system with Next.js API routes for browser-facing HTTP edges, Better Auth for identity, Resend for email, and Razorpay for public trip payments. The public site, guest account area, and Citius Connect portal share the same Convex deployment.
+The application backend is a Convex-first system with Next.js API routes for browser-facing HTTP edges, Better Auth for identity, Resend for email, and Cashfree for payments (trip bookings and staff payment links). The public site, guest account area, and Citius Connect portal share the same Convex deployment.
 
 ![Citius runtime trust boundaries](../diagrams/citius-runtime-trust-boundaries.svg)
 
@@ -23,7 +23,7 @@ Production state.
 | App database | Convex tables (`userProfiles`, `staffUsers`, `trips`, `bookings`, CRM tables) |
 | Citius Connect backend | Convex CRM modules under `convex/crm/` |
 | Portal frontend state | `src/components/portal/usePortalWorkspaceState.ts` |
-| Payments | Razorpay |
+| Payments | Cashfree |
 | Transactional email | Resend |
 | CMS content | Sanity |
 | Runtime | Bun, Next.js 16, React 19 |
@@ -59,7 +59,8 @@ Production state.
 - `src/lib/auth-server.js`
 - `src/app/api/create-order/route.ts`
 - `src/app/api/verify-payment/route.ts`
-- `src/app/api/webhooks/razorpay/route.ts`
+- `src/app/api/webhooks/cashfree/route.ts`
+- `src/app/api/portal/payment-links/**`
 - `src/app/api/portal/files/*`
 - `src/app/api/portal/exports/[operationId]/route.ts`
 
@@ -83,7 +84,9 @@ Production state.
 
 ### `bookings`
 - booking linkage (`userId`, `tripId`)
-- payment linkage (`razorpayOrderId`, `razorpayPaymentId`, `razorpaySignature`)
+- payment linkage (`razorpayOrderId`, `razorpayPaymentId`, `razorpaySignature`). The columns keep
+  the first provider's name so old rows and a rollback keep working; they hold the order and
+  payment ids of whichever provider took the payment. `paymentProvider: "cashfree"` marks new rows
 - status lifecycle (`pending`, `confirmed`, `failed`, `cancelled`, `refunded`)
 - timestamps and migration key (`legacyBookingId`)
 
@@ -195,13 +198,19 @@ target-bound operations and require an explicitly identified non-production depl
 
 ## Payment flow
 
-1. `POST /api/create-order` validates auth + trip via Convex query, creates Razorpay order, then writes pending booking in Convex (server-only, one booking per order, for exactly the order amount).
-2. `POST /api/verify-payment` verifies Razorpay signature, fetches the payment from Razorpay for the paid amount and currency, and calls Convex mutation to idempotently confirm booking + decrement seats only when they match what the booking owes.
-3. `POST /api/webhooks/razorpay` replays status transitions into Convex (`authorized`, `captured`, `failed`, `refunded`).
+1. `POST /api/create-order` validates auth + trip via Convex query, creates a Cashfree order, then writes pending booking in Convex (server-only, one booking per order, for exactly the order amount).
+2. `POST /api/verify-payment` asks Cashfree for the order's payments and calls a Convex mutation to idempotently confirm the booking and decrement seats only when a successful payment matches what the booking owes. Nothing the browser says about the payment is trusted.
+3. `POST /api/webhooks/cashfree` verifies the signature over the raw body, then replays payment and refund events into Convex. Booking orders have ids that start with `cit_bk_`; every other payment belongs to a payment link ([`PAYMENT_LINKS.md`](PAYMENT_LINKS.md)).
+
+New orders and new payment links each have a [Live Feature Control](OPERATIONAL_CONTROLS.md) that
+is off until an Admin switches it on. Checking a payment and the webhook run whatever the controls
+say. The Cashfree keys live on the Next.js server only (`CASHFREE_CLIENT_ID`,
+`CASHFREE_CLIENT_SECRET`, `CASHFREE_ENVIRONMENT`). No page loads a Cashfree script, so the content
+security policy lists no Cashfree host; adding a browser checkout means adding its hosts there.
 
 `createPendingBooking` and all four public payment-status mutations call
 `assertPaymentMutationSecret(args.serverSecret)` before changing booking state.
-Next payment routes and the Razorpay webhook obtain that server capability from
+Next payment routes and the Cashfree webhook obtain that server capability from
 `PAYMENT_MUTATION_SECRET` and fail closed when it is missing or invalid. See
 [`BOOKING_PAYMENT_TRANSITIONS.md`](BOOKING_PAYMENT_TRANSITIONS.md) and
 `convex/bookingsPaymentSecurity.test.ts`.

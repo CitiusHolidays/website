@@ -15,14 +15,18 @@ import {
   inspectOperationalControlStateFromRows,
   isLegacyOperationalControlKey,
   isOperationalControlPlaneActive,
+  isRetiredPaymentControlKey,
   LEGACY_OPERATIONAL_CONTROL_KEYS,
   LEGACY_OPERATIONAL_CONTROL_REPLACEMENTS,
   OPERATIONAL_CONTROL_CATALOG,
   type OperationalControlKey,
   operationalControlKeyValidator,
   operationalControlStateValidator,
+  type RecordedOperationalControlKey,
+  recordedOperationalControlKeyValidator,
   recordOperationalEffect,
   resolveOperationalControls,
+  retiredPaymentControlKeyValidator,
 } from "./lib/operationalControls";
 import {
   assertOperationalTargetIdentity,
@@ -99,12 +103,12 @@ const RETIRED_COARSE_OPERATIONAL_KEYS = LEGACY_OPERATIONAL_CONTROL_KEYS;
 const legacyOperationalControlKeyValidator = v.union(
   v.literal("email.auth"),
   v.literal("files.document_preview_worker"),
-  v.literal("jobs.scheduled"),
-  v.literal("payments.razorpay")
+  v.literal("jobs.scheduled")
 );
 const gatewayOperationalControlKeyValidator = v.union(
   operationalControlKeyValidator,
-  legacyOperationalControlKeyValidator
+  legacyOperationalControlKeyValidator,
+  retiredPaymentControlKeyValidator
 );
 type PresetTable = (typeof PRESET_TABLES)[number];
 
@@ -383,6 +387,10 @@ function isOperationalControlKey(value: string): value is OperationalControlKey 
   return OPERATIONAL_CONTROL_CATALOG.some((entry) => entry.key === value);
 }
 
+function isRecordedOperationalControlKey(value: string): value is RecordedOperationalControlKey {
+  return isOperationalControlKey(value) || isRetiredPaymentControlKey(value);
+}
+
 const operationalControlPlaneActivationResultValidator = v.object({
   auditEventId: v.id("operationalControlAuditEvents"),
   initializedControlKeys: v.array(operationalControlKeyValidator),
@@ -420,7 +428,7 @@ const operationalChangeSetHistoryValidator = v.object({
     v.object({
       after: v.object({ state: operationalControlStateValidator }),
       before: operationalStateSnapshotValidator,
-      key: operationalControlKeyValidator,
+      key: recordedOperationalControlKeyValidator,
     })
   ),
   reason: v.string(),
@@ -475,7 +483,7 @@ const operationalAuditEventValidator = v.object({
     v.object({
       after: v.object({ state: operationalControlStateValidator }),
       before: operationalStateSnapshotValidator,
-      key: operationalControlKeyValidator,
+      key: recordedOperationalControlKeyValidator,
     })
   ),
   commandId: v.string(),
@@ -1344,7 +1352,7 @@ export const listOperationalChangeSets = query({
           auditEventId: changeSet.auditEventId,
           changeCount: changeSet.changes.length,
           changes: changeSet.changes.map((change) => {
-            if (!isOperationalControlKey(change.key)) {
+            if (!isRecordedOperationalControlKey(change.key)) {
               throw new ConvexError("CORRUPT_OPERATIONAL_CHANGE_SET");
             }
             return { after: change.after, before: change.before, key: change.key };
@@ -1392,7 +1400,7 @@ export const listOperationalControlAudit = query({
       page: result.page.map((event) => {
         const changeSet = event.changeSetId ? changeSets.get(event.changeSetId) : null;
         const changes = (changeSet?.changes ?? []).map((change) => {
-          if (!isOperationalControlKey(change.key)) {
+          if (!isRecordedOperationalControlKey(change.key)) {
             throw new ConvexError("CORRUPT_OPERATIONAL_CHANGE_SET");
           }
           return { after: change.after, before: change.before, key: change.key };
@@ -1464,17 +1472,28 @@ export const resolveOperationalControlsForGateway = mutation({
     }
     const expandedKeys = Array.from(
       new Set(
-        args.keys.flatMap((key) =>
-          isLegacyOperationalControlKey(key)
-            ? [...LEGACY_OPERATIONAL_CONTROL_REPLACEMENTS[key]]
-            : [key]
-        )
+        args.keys
+          .filter((key) => !isRetiredPaymentControlKey(key))
+          .flatMap((key) =>
+            isLegacyOperationalControlKey(key)
+              ? [...LEGACY_OPERATIONAL_CONTROL_REPLACEMENTS[key]]
+              : [key]
+          )
       )
     );
     const resolved = await resolveOperationalControls(ctx, expandedKeys, { at: Date.now() });
     const byKey = new Map(resolved.map((control) => [control.key, control] as const));
     return {
       controls: args.keys.map((requestedKey) => {
+        // A server from before the move to Cashfree can still ask during a rollout: always off.
+        if (isRetiredPaymentControlKey(requestedKey)) {
+          return {
+            blockedBy: [],
+            enabled: false,
+            key: requestedKey,
+            reason: "missing_safe_default" as const,
+          };
+        }
         const replacementKeys = isLegacyOperationalControlKey(requestedKey)
           ? LEGACY_OPERATIONAL_CONTROL_REPLACEMENTS[requestedKey]
           : [requestedKey];

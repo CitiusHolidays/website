@@ -25,6 +25,8 @@ import {
   PRODUCTION_TEST_RECIPES,
   type ProductionTestRecipeId,
   RecipeProbeFailure,
+  type RecordedProductionTestRecipeId,
+  registeredProductionTestRecipe,
   runProductionTestRecipes,
 } from "./lib/productionTestRecipes";
 import { boundedPaginationOptions } from "./paginationPolicy";
@@ -35,7 +37,7 @@ const recipeIdValidator = v.union(
   v.literal("crm_notifications"),
   v.literal("concierge"),
   v.literal("journey_planner"),
-  v.literal("razorpay_new_order"),
+  v.literal("cashfree_new_order"),
   v.literal("document_preview"),
   v.literal("sacred_bharat_publication"),
   v.literal("scheduled_job:anonymise_past_travellers"),
@@ -62,6 +64,8 @@ const recipeIdValidator = v.union(
   v.literal("scheduled_job:retire_financial_records"),
   v.literal("scheduled_job:run_workflow_nudges")
 );
+/** Stored runs can still name the recipe of the payment provider used before Cashfree. */
+const recordedRecipeIdValidator = v.union(recipeIdValidator, v.literal("razorpay_new_order"));
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const EMAIL_ADDRESS_PATTERN = /[\w.+-]+@[\w.-]+\.[a-z]{2,}/iu;
 const SENSITIVE_ASSIGNMENT_PATTERN = /(?:secret|token|password|authorization)\s*=/iu;
@@ -95,7 +99,7 @@ const recipeResultValidator = v.object({
   detail: v.string(),
   durationMs: v.number(),
   label: v.string(),
-  recipeId: recipeIdValidator,
+  recipeId: recordedRecipeIdValidator,
   recordedEffects: v.array(v.string()),
   status: v.union(v.literal("failed"), v.literal("passed"), v.literal("skipped")),
   steps: v.array(recipeStepValidator),
@@ -109,7 +113,7 @@ const runValidator = v.object({
   commandId: v.string(),
   completedAt: v.optional(v.number()),
   note: v.optional(v.string()),
-  recipeIds: v.array(recipeIdValidator),
+  recipeIds: v.array(recordedRecipeIdValidator),
   results: v.optional(v.array(recipeResultValidator)),
   startedAt: v.number(),
   status: v.union(v.literal("failed"), v.literal("passed"), v.literal("running")),
@@ -129,14 +133,6 @@ function normalizedNote(note: string | undefined) {
   return note?.trim() || undefined;
 }
 
-function recipeForId(recipeId: ProductionTestRecipeId) {
-  const recipe = PRODUCTION_TEST_RECIPES.find((candidate) => candidate.id === recipeId);
-  if (!recipe) {
-    throw new ConvexError("UNKNOWN_PRODUCTION_TEST_RECIPE");
-  }
-  return recipe;
-}
-
 export function assertProductionTestEffectIsRedacted(effect: string) {
   if (
     EMAIL_ADDRESS_PATTERN.test(effect) ||
@@ -152,7 +148,7 @@ export function assertProductionTestEffectIsRedacted(effect: string) {
 
 function probeLayerFor(resolutions: Array<{ enabled: boolean; key: string }>) {
   const byKey = new Map(resolutions.map((resolution) => [resolution.key, resolution]));
-  const recordings = new Map<ProductionTestRecipeId, string[]>();
+  const recordings = new Map<RecordedProductionTestRecipeId, string[]>();
   return Layer.succeed(
     DryRunProbe,
     DryRunProbe.of({
@@ -217,7 +213,7 @@ interface RecipeResult {
   detail: string;
   durationMs: number;
   label: string;
-  recipeId: ProductionTestRecipeId;
+  recipeId: RecordedProductionTestRecipeId;
   recordedEffects: string[];
   status: "failed" | "passed" | "skipped";
   steps: Array<{
@@ -250,7 +246,7 @@ const prepareRunRef = makeFunctionReference<
   "query",
   { runId: Id<"productionTestRuns"> },
   {
-    recipeIds: ProductionTestRecipeId[];
+    recipeIds: RecordedProductionTestRecipeId[];
     resolutions: Array<{ enabled: boolean; key: string }>;
     status: "failed" | "passed" | "running";
   }
@@ -326,7 +322,7 @@ export const beginRun = internalMutation({
         index.eq("actorId", actorId).eq("status", "running")
       )
       .take(PRODUCTION_TEST_RECIPES.length);
-    const requestedRecipeIds = new Set(args.recipeIds);
+    const requestedRecipeIds = new Set<RecordedProductionTestRecipeId>(args.recipeIds);
     const interruptedRuns = activeRuns.filter(
       (run) =>
         run.startedAt <= now - INTERRUPTED_RUN_TIMEOUT_MS &&
@@ -340,7 +336,7 @@ export const beginRun = internalMutation({
             cleanup: "passed" as const,
             detail: "The previous run was interrupted before it could record a result.",
             durationMs: Math.max(0, now - run.startedAt),
-            label: recipeForId(recipeId).label,
+            label: registeredProductionTestRecipe(recipeId)?.label ?? recipeId,
             recipeId,
             recordedEffects: [],
             status: "failed" as const,
@@ -402,8 +398,14 @@ export const prepareRun = internalQuery({
     ) {
       throw new ConvexError("OPERATIONAL_CONTROL_TARGET_MISMATCH");
     }
-    const recipes = run.recipeIds.map(recipeForId);
-    const keys = Array.from(new Set(recipes.flatMap((recipe) => [...recipe.controls])));
+    // A retired recipe has no controls here; the runner then closes it as failed.
+    const keys = Array.from(
+      new Set(
+        run.recipeIds.flatMap((recipeId) => [
+          ...(registeredProductionTestRecipe(recipeId)?.controls ?? []),
+        ])
+      )
+    );
     const resolutions = await resolveOperationalControls(ctx, keys, { at: Date.now() });
     return {
       recipeIds: run.recipeIds,
@@ -412,7 +414,7 @@ export const prepareRun = internalQuery({
     };
   },
   returns: v.object({
-    recipeIds: v.array(recipeIdValidator),
+    recipeIds: v.array(recordedRecipeIdValidator),
     resolutions: v.array(v.object({ enabled: v.boolean(), key: v.string() })),
     status: v.union(v.literal("failed"), v.literal("passed"), v.literal("running")),
   }),

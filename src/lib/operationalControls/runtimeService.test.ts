@@ -49,6 +49,17 @@ describe("Operational control runtime service", () => {
     });
   });
 
+  test("Keeps Cashfree off locally without the gateway", async () => {
+    mutableEnv.NODE_ENV = "test";
+    Reflect.deleteProperty(mutableEnv, "NEXT_PUBLIC_CONVEX_URL");
+    Reflect.deleteProperty(mutableEnv, "OPERATIONAL_CONTROL_GATEWAY_SECRET");
+
+    expect((await resolveOperationalControl("payments.cashfree_new_order")).enabled).toBe(false);
+    expect((await resolveOperationalControl("payments.cashfree_payment_links")).enabled).toBe(
+      false
+    );
+  });
+
   test("Returns the authoritative Convex decision without leaking the gateway secret", async () => {
     mutableEnv.NODE_ENV = "production";
     mutableEnv.NEXT_PUBLIC_CONVEX_URL = "https://example.convex.cloud";
@@ -63,21 +74,21 @@ describe("Operational control runtime service", () => {
           {
             blockedBy: [],
             enabled: false,
-            key: "payments.razorpay_new_order",
+            key: "payments.cashfree_new_order",
             reason: "operator_disabled",
           },
         ],
       });
     };
-    const decision = await resolveOperationalControl("payments.razorpay_new_order", {
+    const decision = await resolveOperationalControl("payments.cashfree_new_order", {
       // SAFETY: this test stub implements the exact three-argument call exercised by runtimeService.
       fetchMutationImpl: fromAny<never, unknown>(fetchMutationImpl),
     });
 
-    expect(decision).toMatchObject({ enabled: false, key: "payments.razorpay_new_order" });
+    expect(decision).toMatchObject({ enabled: false, key: "payments.cashfree_new_order" });
     expect(capturedArgs).toEqual({
       gatewaySecret: "server-only-secret",
-      keys: ["payments.razorpay_new_order"],
+      keys: ["payments.cashfree_new_order"],
     });
     expect(JSON.stringify(decision)).not.toContain("server-only-secret");
   });

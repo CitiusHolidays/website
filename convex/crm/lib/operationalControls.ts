@@ -41,7 +41,8 @@ export const operationalControlKeyValidator = v.union(
   v.literal("jobs.retire_financial_records"),
   v.literal("jobs.run_workflow_nudges"),
   v.literal("notifications.crm_bell"),
-  v.literal("payments.razorpay_new_order"),
+  v.literal("payments.cashfree_new_order"),
+  v.literal("payments.cashfree_payment_links"),
   v.literal("public.sacred_bharat_001")
 );
 
@@ -84,14 +85,14 @@ export type OperationalControlKey =
   | "jobs.retire_financial_records"
   | "jobs.run_workflow_nudges"
   | "notifications.crm_bell"
-  | "payments.razorpay_new_order"
+  | "payments.cashfree_new_order"
+  | "payments.cashfree_payment_links"
   | "public.sacred_bharat_001";
 
 export const LEGACY_OPERATIONAL_CONTROL_KEYS = [
   "email.auth",
   "files.document_preview_worker",
   "jobs.scheduled",
-  "payments.razorpay",
 ] as const;
 export type LegacyOperationalControlKey = (typeof LEGACY_OPERATIONAL_CONTROL_KEYS)[number];
 
@@ -116,7 +117,6 @@ export const LEGACY_OPERATIONAL_CONTROL_REPLACEMENTS = {
     "jobs.reconcile_query_commercial",
     "jobs.run_workflow_nudges",
   ],
-  "payments.razorpay": ["payments.razorpay_new_order"],
 } as const satisfies Record<LegacyOperationalControlKey, readonly OperationalControlKey[]>;
 
 const LEGACY_CONTROL_KEY_BY_REPLACEMENT = new Map<
@@ -134,6 +134,32 @@ const LEGACY_CONTROL_KEYS = new Set<string>(LEGACY_OPERATIONAL_CONTROL_KEYS);
 
 export function isLegacyOperationalControlKey(value: string): value is LegacyOperationalControlKey {
   return LEGACY_CONTROL_KEYS.has(value);
+}
+
+/**
+ * Switches of the payment provider used before Cashfree. Stored states, change
+ * sets and audit events can still hold these keys, so they keep loading, but
+ * they switch nothing and never lend their state to a Cashfree control.
+ */
+export const RETIRED_PAYMENT_CONTROL_KEYS = [
+  "payments.razorpay",
+  "payments.razorpay_new_order",
+] as const;
+export type RetiredPaymentControlKey = (typeof RETIRED_PAYMENT_CONTROL_KEYS)[number];
+export type RecordedOperationalControlKey = OperationalControlKey | RetiredPaymentControlKey;
+
+export const retiredPaymentControlKeyValidator = v.union(
+  v.literal("payments.razorpay"),
+  v.literal("payments.razorpay_new_order")
+);
+export const recordedOperationalControlKeyValidator = v.union(
+  operationalControlKeyValidator,
+  retiredPaymentControlKeyValidator
+);
+const RETIRED_PAYMENT_KEYS = new Set<string>(RETIRED_PAYMENT_CONTROL_KEYS);
+
+export function isRetiredPaymentControlKey(value: string): value is RetiredPaymentControlKey {
+  return RETIRED_PAYMENT_KEYS.has(value);
 }
 
 export const operationalControlStateValidator = v.union(
@@ -293,11 +319,22 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     category: "Payments",
     dependencies: [],
     description:
-      "Allow creation of new Razorpay checkout orders. Verification and webhooks continue for in-flight payments.",
+      "Allow creation of new Cashfree checkout orders. Off until an Admin switches it on. Verification and webhooks continue for in-flight payments.",
     enforcement: "New checkout order route through the Operational Control server gateway",
-    key: "payments.razorpay_new_order",
-    label: "New Razorpay orders",
-    standardEnabled: true,
+    key: "payments.cashfree_new_order",
+    label: "New Cashfree orders",
+    standardEnabled: false,
+  },
+  {
+    availability: "available",
+    category: "Payments",
+    dependencies: [],
+    description:
+      "Allow staff to create Cashfree payment links for an invoice. Off until an Admin switches it on. Links already sent stay payable, and payments on them are still recorded.",
+    enforcement: "Payment-link create route and transaction",
+    key: "payments.cashfree_payment_links",
+    label: "Cashfree payment links",
+    standardEnabled: false,
   },
   {
     availability: "available",

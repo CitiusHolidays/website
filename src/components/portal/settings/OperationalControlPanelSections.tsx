@@ -16,10 +16,12 @@ import type {
   ProductionTestRecipe,
   ProductionTestResult,
   ProductionTestRun,
+  RecordedControlKey,
   RestorationChoice,
   StoredControlState,
 } from "./operationalControlViewModel";
 import {
+  controlSwitchedOn,
   isControlStatusFilter,
   isRestorationChoice,
   persistedStateForConfiguredState,
@@ -214,6 +216,10 @@ function ControlSwitch({
   );
 }
 
+function offByDefault(control: OperationalControlRow) {
+  return control.configuredState === "normal" && !control.standardEnabled;
+}
+
 function statusChip(control: OperationalControlRow, staged?: PersistedControlState) {
   if (staged) {
     return { label: `Staged: ${stateLabel(staged)}`, tone: "blue" };
@@ -227,6 +233,9 @@ function statusChip(control: OperationalControlRow, staged?: PersistedControlSta
   if (control.configuredState === "paused") {
     return { label: "Paused", tone: "gray" };
   }
+  if (offByDefault(control)) {
+    return { label: "Off by default", tone: "gray" };
+  }
   return { label: "Available", tone: "green" };
 }
 
@@ -237,12 +246,12 @@ function OperationalControlRowItem({
   staged,
 }: {
   control: OperationalControlRow;
-  labelsByKey: ReadonlyMap<OperationalControlKey, string>;
+  labelsByKey: ReadonlyMap<RecordedControlKey, string>;
   onStage: (control: OperationalControlRow, state: PersistedControlState) => void;
   staged?: PersistedControlState;
 }) {
   const configured = staged ?? persistedStateForConfiguredState(control.configuredState);
-  const checked = configured !== "disabled";
+  const checked = controlSwitchedOn(control, configured);
   const chip = statusChip(control, staged);
   const toggle = () => onStage(control, checked ? "disabled" : "enabled");
   const normal = () => onStage(control, "default");
@@ -315,6 +324,7 @@ function controlGroupSummary(
   const total = `${rows.length} ${rows.length === 1 ? "control" : "controls"}`;
   const counts = [
     ["paused", rows.filter((row) => row.configuredState === "paused").length],
+    ["off by default", rows.filter(offByDefault).length],
     ["blocked", rows.filter((row) => row.blockedBy.length > 0).length],
     ["temporary", rows.filter((row) => row.expiresAt !== undefined).length],
     ["staged", rows.filter((row) => staged.has(row.key)).length],
@@ -333,7 +343,7 @@ function OperationalControlGroup({
   staged,
 }: {
   category: string;
-  controlLabels: ReadonlyMap<OperationalControlKey, string>;
+  controlLabels: ReadonlyMap<RecordedControlKey, string>;
   expanded: boolean;
   onStage: (control: OperationalControlRow, state: PersistedControlState) => void;
   onToggle: (category: string) => void;
@@ -398,7 +408,7 @@ export function OperationalControlCatalog({
   search,
   staged,
 }: {
-  controlLabels: ReadonlyMap<OperationalControlKey, string>;
+  controlLabels: ReadonlyMap<RecordedControlKey, string>;
   controls: OperationalControlRow[];
   filter: ControlStatusFilter;
   onFilterChange: (value: ControlStatusFilter) => void;
@@ -505,7 +515,7 @@ export function ChangeSetReviewPanel({
 }: {
   allControls: OperationalControlRow[];
   changes: Array<{ control: OperationalControlRow; state: PersistedControlState }>;
-  controlLabels: ReadonlyMap<OperationalControlKey, string>;
+  controlLabels: ReadonlyMap<RecordedControlKey, string>;
   identity: OperationalTargetIdentity;
   onApply: () => void;
   onCancel: () => void;
@@ -638,7 +648,7 @@ export function LatestChangeReceipt({
   controlLabels,
 }: {
   changeSet?: OperationalChangeSet;
-  controlLabels: ReadonlyMap<OperationalControlKey, string>;
+  controlLabels: ReadonlyMap<RecordedControlKey, string>;
 }) {
   if (!changeSet) {
     return null;
@@ -1479,7 +1489,7 @@ export function UndoReviewPanel({
   reason,
 }: {
   changeSet: OperationalChangeSet;
-  controlLabels: ReadonlyMap<OperationalControlKey, string>;
+  controlLabels: ReadonlyMap<RecordedControlKey, string>;
   onCancel: () => void;
   onConfirm: () => void;
   onReasonChange: (value: string) => void;
