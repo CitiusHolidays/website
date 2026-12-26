@@ -363,6 +363,8 @@ type PassengerImportPreviewTableRow = Omit<SpreadsheetImportPreviewRow, "action"
 type PassengerImportView = ReturnType<typeof usePassengerImportModal>;
 type PassengerImportOperation = NonNullable<PassengerImportModalProps["operations"]>[number];
 
+const VISA_REQUIRED_LABEL: Record<string, string> = { false: "Not Required", true: "Required" };
+
 const PASSENGER_IMPORT_COLUMNS: PortalGridColumn<PassengerImportPreviewTableRow>[] = [
   {
     id: "action",
@@ -385,7 +387,7 @@ const PASSENGER_IMPORT_COLUMNS: PortalGridColumn<PassengerImportPreviewTableRow>
   {
     id: "visa",
     label: "Visa",
-    render: (row) => row.visaStatus || (row.visaRequired ? "Required" : "Not Required"),
+    render: (row) => row.visaStatus || VISA_REQUIRED_LABEL[String(row.visaRequired)] || "-",
   },
   {
     id: "passport",

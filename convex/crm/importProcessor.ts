@@ -17,6 +17,7 @@ import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnershi
 import { pendingPassportCheck } from "./lib/passportCheckRules";
 import {
   fullNameKey,
+  namesAfterRow,
   sameTravellerName,
   sharedNameKeys,
   sheetNameKeys,
@@ -628,30 +629,47 @@ function visaStatusForImportRow(row: InternalPassengerImportRow): Doc<"visaRecor
   if (row.visaStatus) {
     return row.visaStatus;
   }
-  return row.visaRequired ? "Not Started" : "Not Required";
+  return row.visaRequired === false ? "Not Required" : "Not Started";
+}
+
+/** Adds the values the sheet gives. An empty one says nothing, so the saved value stays. */
+function addGivenFields(patch: RuntimeObject, given: Record<string, string | undefined>) {
+  for (const [field, value] of Object.entries(given)) {
+    if (includeText(value)) {
+      patch[field] = value.trim();
+    }
+  }
 }
 
 function addImportSourceFields(patch: RuntimeObject, row: InternalPassengerImportRow) {
-  patch.sourceDealerCode = trimmed(row.sourceDealerCode);
-  patch.sourceDealerName = trimmed(row.sourceDealerName);
-  patch.sourceDescription = trimmed(row.sourceDescription);
-  patch.sourceSoName = trimmed(row.sourceSoName);
-  patch.sourceRsoName = trimmed(row.sourceRsoName);
-  patch.sourceGroup = trimmed(row.sourceGroup);
-  patch.gender = trimmed(row.gender);
-  patch.contactNo = trimmed(row.contactNo);
+  addGivenFields(patch, {
+    contactNo: row.contactNo,
+    gender: row.gender,
+    sourceDealerCode: row.sourceDealerCode,
+    sourceDealerName: row.sourceDealerName,
+    sourceDescription: row.sourceDescription,
+    sourceGroup: row.sourceGroup,
+    sourceRsoName: row.sourceRsoName,
+    sourceSoName: row.sourceSoName,
+  });
 }
 
 function addPassengerFields(patch: RuntimeObject, row: InternalPassengerImportRow) {
-  patch.travelHub = trimmed(row.travelHub);
-  patch.foodPreference = row.foodPreference;
-  patch.guestType = row.guestType;
-  patch.paymentType = row.paymentType;
-  patch.roomType = resolveRoomCategory(row.roomType) ?? row.roomType;
-  patch.visaRequired = row.visaRequired;
-  patch.domesticTravelRequired = row.domesticTravelRequired ?? false;
-  patch.passportStatus = trimmed(row.passportStatus, "Pending");
-  patch.specialRequests = trimmed(row.specialRequests);
+  addGivenFields(patch, {
+    foodPreference: row.foodPreference,
+    guestType: row.guestType,
+    passportStatus: row.passportStatus,
+    paymentType: row.paymentType,
+    roomType: resolveRoomCategory(row.roomType) ?? row.roomType,
+    specialRequests: row.specialRequests,
+    travelHub: row.travelHub,
+  });
+  if (row.visaRequired !== undefined) {
+    patch.visaRequired = row.visaRequired;
+  }
+  if (row.domesticTravelRequired !== undefined) {
+    patch.domesticTravelRequired = row.domesticTravelRequired;
+  }
 }
 
 function addRoomingFields(patch: RuntimeObject, row: InternalPassengerImportRow) {
@@ -682,8 +700,12 @@ function addPassportFields(patch: RuntimeObject, row: InternalPassengerImportRow
 }
 
 function addVisaFields(patch: RuntimeObject, row: InternalPassengerImportRow) {
-  patch.visaRequired = row.visaStatus ? row.visaStatus !== "Not Required" : row.visaRequired;
-  patch.visaStatus = visaStatusForImportRow(row);
+  if (row.visaStatus) {
+    patch.visaRequired = row.visaStatus !== "Not Required";
+    patch.visaStatus = row.visaStatus;
+  } else if (row.visaRequired !== undefined) {
+    patch.visaRequired = row.visaRequired;
+  }
   if (includeText(row.biometricAppointmentDate)) {
     patch.biometricAppointmentDate = row.biometricAppointmentDate.trim();
   }
@@ -797,25 +819,23 @@ function importedParentalConsent(
 
 function travellerPatchForImport(
   row: InternalPassengerImportRow,
+  match: TravellerDoc | null,
   job: Doc<"jobCards">,
   now: number,
   travelBatchId?: Id<"travelBatches">,
   travelBatch?: Doc<"travelBatches"> | null
 ) {
   const importKind = row.importKind ?? "passenger";
+  const names = namesAfterRow(row, match);
   const patch: RuntimeObject = {
-    fullName: row.fullName.trim(),
-    givenName: trimmed(row.givenName),
+    fullName: names.fullName.trim(),
+    givenName: trimmed(names.givenName),
     importKey: row.importKey,
     importSource: `${importKind}-spreadsheet`,
     jobCardId: job._id,
-    listSearchText: buildTravellerListSearchText(row, {
-      jobCode: job.jobCode,
-      travelBatchReference: travelBatch?.batchReference ?? row.travelBatchReference,
-    }),
     sourceRowNumber: row.sourceRowNumber,
     sourceSheet: row.sourceSheet,
-    surname: trimmed(row.surname),
+    surname: trimmed(names.surname),
     updatedAt: now,
   };
   if (row.travelBatchId !== undefined || row.travelBatchReference !== undefined) {
@@ -825,7 +845,15 @@ function travellerPatchForImport(
   }
   addImportSourceFields(patch, row);
   addKindSpecificTravellerFields(patch, row, importKind);
+  if (match && (importKind === "passenger" || (importKind === "visa" && !row.visaStatus))) {
+    patch.visaStatus = nextTravellerVisaStatus(row, match.visaStatus);
+  }
   Object.assign(patch, guardianFieldsForImport(row, job, now, travelBatch));
+  const saved: RuntimeObject = { ...match, ...patch };
+  patch.listSearchText = buildTravellerListSearchText(saved, {
+    jobCode: job.jobCode,
+    travelBatchReference: saved.travelBatchReference,
+  });
   return patch;
 }
 
@@ -837,6 +865,12 @@ function travellerCreateDefaults(
   travelBatchId?: Id<"travelBatches">,
   travelBatch?: Doc<"travelBatches"> | null
 ) {
+  const roomType = row.roomType ?? "Twin";
+  const hotelAllocation = trimmed(
+    row.hotelAllocation,
+    row.importKind === "rooming" ? roomType : ""
+  );
+  const passportStatus = trimmed(row.passportStatus, "Pending");
   const visaStatus = visaStatusForImportRow(row);
   return {
     jobCardId: job._id,
@@ -850,24 +884,27 @@ function travellerCreateDefaults(
     createdBy: access.authUserId ?? "unknown",
     domesticTravelRequired: row.domesticTravelRequired ?? false,
     extensionOfTour: false,
-    foodPreference: row.foodPreference,
+    foodPreference: row.foodPreference ?? "Veg",
     fullName: row.fullName.trim(),
     gender: trimmed(row.gender),
     givenName: trimmed(row.givenName),
     guestCompanions: "",
-    guestType: row.guestType,
+    guestType: row.guestType ?? "Client",
     hasPassportScan: false,
-    hotelAllocation: trimmed(row.hotelAllocation),
+    hotelAllocation,
     importKey: row.importKey,
     importSource: `${row.importKind ?? "passenger"}-spreadsheet`,
     lastMinuteDrop: false,
-    listSearchText: buildTravellerListSearchText(row, {
-      jobCode: job.jobCode,
-      travelBatchReference: travelBatch?.batchReference ?? row.travelBatchReference,
-    }),
-    passportStatus: trimmed(row.passportStatus, "Pending"),
-    paymentType: row.paymentType,
-    roomType: row.roomType,
+    listSearchText: buildTravellerListSearchText(
+      { ...row, hotelAllocation, passportStatus, roomType },
+      {
+        jobCode: job.jobCode,
+        travelBatchReference: travelBatch?.batchReference ?? row.travelBatchReference,
+      }
+    ),
+    passportStatus,
+    paymentType: row.paymentType ?? "Company Paid",
+    roomType,
     sourceDealerCode: trimmed(row.sourceDealerCode),
     sourceDealerName: trimmed(row.sourceDealerName),
     sourceDescription: trimmed(row.sourceDescription),
@@ -884,7 +921,7 @@ function travellerCreateDefaults(
     travelDate: job.travelStartDate ?? "",
     travelHub: trimmed(row.travelHub),
     updatedAt: now,
-    visaRequired: row.visaStatus ? row.visaStatus !== "Not Required" : row.visaRequired,
+    visaRequired: visaStatus !== "Not Required",
     visaStatus,
     ...guardianFieldsForImport(row, job, now, travelBatch),
   };
@@ -927,8 +964,11 @@ function nextVisaRecordStatus(
   importKind: string,
   currentStatus: Doc<"visaRecords">["status"]
 ): Doc<"visaRecords">["status"] {
-  if (importKind === "visa") {
-    return visaStatusForImportRow(row);
+  if (importKind === "visa" && row.visaStatus) {
+    return row.visaStatus;
+  }
+  if (row.visaRequired === undefined) {
+    return currentStatus;
   }
   if (!row.visaRequired) {
     return "Not Required";
@@ -940,10 +980,28 @@ function nextTravellerVisaStatus(
   row: InternalPassengerImportRow,
   currentStatus: string | undefined
 ) {
+  if (row.visaRequired === undefined) {
+    return currentStatus;
+  }
   if (!row.visaRequired) {
     return "Not Required";
   }
   return currentStatus === "Not Required" ? "Not Started" : currentStatus;
+}
+
+/** The status of a visa record that a guest gets with this row. A saved guest keeps their own. */
+function newVisaRecordStatus(
+  row: InternalPassengerImportRow,
+  match: TravellerDoc | null,
+  patch: RuntimeObject
+): Doc<"visaRecords">["status"] {
+  if (!match) {
+    return visaStatusForImportRow(row);
+  }
+  const guest: TravellerDoc = { ...match, ...patch };
+  // SAFETY: a guest here is a stored traveller row, whose visaStatus follows the same schema union.
+  const status = guest.visaStatus as Doc<"travellers">["visaStatus"] | undefined;
+  return status ?? (guest.visaRequired ? "Not Started" : "Not Required");
 }
 
 async function upsertImportedVisaRecords(
@@ -953,6 +1011,7 @@ async function upsertImportedVisaRecords(
     importKind,
     isNewTraveller,
     jobCardId,
+    newRecordStatus,
     now,
     row,
     travellerId,
@@ -961,6 +1020,8 @@ async function upsertImportedVisaRecords(
     importKind: string;
     isNewTraveller: boolean;
     jobCardId: Id<"jobCards">;
+    /** For a guest without a visa record: the status the guest has after this row. */
+    newRecordStatus: Doc<"visaRecords">["status"];
     now: number;
     row: InternalPassengerImportRow;
     travellerId: Id<"travellers">;
@@ -983,7 +1044,7 @@ async function upsertImportedVisaRecords(
         createdAt: now,
         jobCardId,
         notes: trimmed(row.visaNotes),
-        status: visaStatusForImportRow(row),
+        status: newRecordStatus,
         travellerId,
         updatedAt: now,
         updatedBy: authUserId,
@@ -1004,10 +1065,10 @@ async function upsertImportedVisaRecords(
         {
           status: nextVisaRecordStatus(row, importKind, visaRecord.status),
           ...propertiesWhen(
-            importKind === "visa" && row.biometricAppointmentDate !== undefined,
+            importKind === "visa" && includeText(row.biometricAppointmentDate),
             () => ({ appointmentDate: trimmed(row.biometricAppointmentDate) })
           ),
-          ...propertiesWhen(importKind === "visa" && row.visaNotes !== undefined, () => ({
+          ...propertiesWhen(importKind === "visa" && includeText(row.visaNotes), () => ({
             notes: trimmed(row.visaNotes),
           })),
           updatedAt: now,
@@ -1056,7 +1117,10 @@ export function importedPassportMessage(
   existing: Doc<"passportDetails"> | null | undefined,
   plan: PassportWritePlan | null | undefined
 ) {
-  const endsCheck = guest && existing?.checkStatus === "verified" && !sameTravellerName(guest, row);
+  const endsCheck =
+    guest &&
+    existing?.checkStatus === "verified" &&
+    !sameTravellerName(guest, namesAfterRow(row, guest));
   return [plan?.message, endsCheck && RENAME_ENDS_CHECK_MESSAGE].filter(Boolean).join(" ");
 }
 
@@ -1144,7 +1208,10 @@ async function saveImportedPassport(
         passportCheckStatus: "pending",
         passportExpiryDate: saved?.expiryDate,
       })),
-      passportStatus: "Received",
+      // Details without a number are no passport yet, so the status stays.
+      ...propertiesWhen(!("details" in plan) || plan.details.passportNumberHash, () => ({
+        passportStatus: "Received",
+      })),
       updatedAt: now,
     },
     actor
@@ -1187,7 +1254,7 @@ async function saveImportedTraveller(
     assertRowInGroup(scope, { travelBatchId });
   }
   const travelBatch = travelBatchId ? await ctx.db.get("travelBatches", travelBatchId) : null;
-  const travellerPatch = travellerPatchForImport(row, job, now, travelBatchId, travelBatch);
+  const travellerPatch = travellerPatchForImport(row, match, job, now, travelBatchId, travelBatch);
   const consent = importedParentalConsent(access, row, travellerPatch, match, now);
   if (consent.change) {
     travellerPatch.parentalConsent = consent.next;
@@ -1203,14 +1270,12 @@ async function saveImportedTraveller(
   }
   let travellerId: Id<"travellers">;
   if (match) {
-    const patch = { ...travellerPatch };
-    if (importKind === "passenger") {
-      patch.visaStatus = nextTravellerVisaStatus(row, match.visaStatus);
-    }
-    Object.assign(
-      patch,
-      await endPassportCheckOnRename(ctx, match._id, patch, { authUserId: access.authUserId })
-    );
+    const patch = {
+      ...travellerPatch,
+      ...(await endPassportCheckOnRename(ctx, match._id, travellerPatch, {
+        authUserId: access.authUserId,
+      })),
+    };
     await patchWithE2eOwnership(ctx, "travellers", match._id, patch, {
       authUserId: access.authUserId,
     });
@@ -1229,7 +1294,7 @@ async function saveImportedTraveller(
   await logParentalConsentChange(
     ctx,
     access,
-    { fullName: row.fullName, id: travellerId },
+    { fullName: String(travellerPatch.fullName), id: travellerId },
     consent.change
   );
   const isNewTraveller = !match;
@@ -1238,6 +1303,7 @@ async function saveImportedTraveller(
     importKind,
     isNewTraveller,
     jobCardId,
+    newRecordStatus: newVisaRecordStatus(row, match, travellerPatch),
     now,
     row,
     travellerId,

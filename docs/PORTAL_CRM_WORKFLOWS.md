@@ -355,8 +355,9 @@ window lists it with the reason, before the upload and after it. There are two s
 
 A new passport number typed for the one guest who has the name still updates that guest.
 
-A row with no passport details leaves the stored ones, and their check, alone. A passenger sheet still
-sets the passport status: `Pending` when the row gives neither a status nor passport details.
+A row with no passport details leaves the stored ones, their check and the passport status alone. The
+same goes for everything else a sheet leaves out or blank: see
+[what a row leaves alone](SPREADSHEET_OPERATIONS.md#what-a-row-leaves-alone).
 
 A staff check marks a traveller's passport verified or in need of a correction
 ([ADR 0022](adr/0022-passport-details-from-the-scan-and-a-staff-check.md)). It goes back to pending

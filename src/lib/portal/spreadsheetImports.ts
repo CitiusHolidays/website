@@ -62,7 +62,6 @@ export interface ImportedPassportDetails {
   dateOfBirth: string;
   expiryDate: string;
   issueDate: string;
-  nationality: string;
   number: string;
 }
 
@@ -71,17 +70,17 @@ export interface ImportedGuardian {
   name: string;
 }
 
+/** A field the sheet has no column for, or a blank cell in, is absent: import then keeps what is saved. */
 export interface ImportedTravellerRow {
   ageYears?: number;
   biometricAppointmentDate?: string;
   contactNo: string;
-  domesticTravelRequired: boolean;
-  foodPreference: string;
+  domesticTravelRequired?: boolean;
+  foodPreference?: string;
   fullName: string;
   gender: string;
   givenName: string;
   guardians?: ImportedGuardian[];
-  guestType: string;
   hotelAllocation?: string;
   id: string;
   importKey: string;
@@ -89,9 +88,9 @@ export interface ImportedTravellerRow {
   minorStatus?: "adult" | "minor";
   parentalConsentReceived?: boolean;
   passport: ImportedPassportDetails;
-  passportStatus: string;
-  paymentType: string;
-  roomType: string;
+  passportStatus?: string;
+  paymentType?: string;
+  roomType?: string;
   sourceDealerCode: string;
   sourceDealerName: string;
   sourceDescription: string;
@@ -106,7 +105,7 @@ export interface ImportedTravellerRow {
   travelBatchReference?: string;
   travelHub: string;
   visaNotes?: string;
-  visaRequired: boolean;
+  visaRequired?: boolean;
   visaStatus?: string;
 }
 
@@ -280,13 +279,13 @@ export async function parsePassportWorkbookFile(file: File): Promise<TravellerWo
 export async function parseVisaWorkbookFile(file: File): Promise<TravellerWorkbookParseResult> {
   return parseVisaWorkbook(await workbookRowsFromFile(file));
 }
-/** The workbook reader gives a date cell as that day in UTC, whatever zone the browser is in. */
 
+/** The workbook reader gives a date cell as that day in UTC, whatever zone the browser is in. */
+function formatDateObject(value: Date): string {
   return isoDate(value.getUTCFullYear(), value.getUTCMonth() + 1, value.getUTCDate());
 }
 
 function isoDate(year: number, month: number, day: number): string {
-function formatDateObject(value: Date): string {
   return [
     String(year).padStart(4, "0"),
     String(month).padStart(2, "0"),
@@ -477,11 +476,11 @@ export function normalizeImportedDate(
   }
   return text;
 }
+
 const clockText = (hours: number, minutes: number) =>
   `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
 
 /** The workbook reader gives a time cell in UTC, so it is read in UTC, too. */
-
 function formatTime(value: WorkbookCellValue): string {
   if (value instanceof Date) {
     return clockText(value.getUTCHours(), value.getUTCMinutes());
@@ -494,6 +493,7 @@ function formatTime(value: WorkbookCellValue): string {
   }
   return clean(value);
 }
+
 /** A flying or waiting time in a time cell: the hours since day 0, which can be more than 24. */
 function formatDuration(value: WorkbookCellValue): string {
   if (value instanceof Date) {
@@ -502,7 +502,6 @@ function formatDuration(value: WorkbookCellValue): string {
   }
   return clean(value);
 }
-
 
 function passengerImportKey({ contactNo, dateOfBirth, fullName }: ImportKeyInput): string {
   return [
@@ -627,11 +626,16 @@ function isPassportValidForTravel(value: WorkbookCellValue): boolean | null {
 function passportStatusFromValidity(
   validForTravel: boolean | null,
   passportNumber: string
-): string {
+): string | undefined {
   if (validForTravel === false) {
     return "Pending";
   }
-  return passportNumber ? "Received" : "Pending";
+  return passportNumber ? "Received" : undefined;
+}
+
+/** A blank cell says nothing about the food; the normalizer would read it as Veg. */
+function foodPreferenceFromCell(value: WorkbookCellValue): string | undefined {
+  return clean(value) ? normalizeFoodPreference(value) : undefined;
 }
 
 function templateImportKey({
@@ -908,9 +912,11 @@ function templateRowBase({
       "Remarks ",
     ])
   );
-  const roomType = normalizeRoomType(
-    getByHeader(row, headers, ["ROOMING Category", "Rooming Category", "Room Type"])
-  );
+  const roomType =
+    normalizeRoomType(
+      getByHeader(row, headers, ["ROOMING Category", "Rooming Category", "Room Type"]),
+      ""
+    ) || undefined;
   const visaStatus = normalizeVisaStatus(
     getByHeader(row, headers, ["Status Of Visa", "Visa Status", "Status"])
   );
@@ -921,15 +927,13 @@ function templateRowBase({
       getByHeader(row, headers, ["Date of Appointmemt ", "Date of Appointment", "Appointment Date"])
     ),
     contactNo,
-    domesticTravelRequired: false,
-    foodPreference: normalizeFoodPreference(
+    foodPreference: foodPreferenceFromCell(
       getByHeader(row, headers, ["Meal", "Meal Preference", "Food Preference"])
     ),
     fullName,
     gender: normalizeTravellerGender(getByHeader(row, headers, ["Gender"])),
     givenName: nameParts.givenName,
-    guestType: "Client",
-    hotelAllocation: importKind === "rooming" ? roomType : "",
+    hotelAllocation: importKind === "rooming" ? roomType : undefined,
     id: `${sheetName}:${sourceRowNumber}`,
     importKey: templateImportKey({ contactNo, dateOfBirth, fullName, passportNumber }),
     importKind,
@@ -937,13 +941,14 @@ function templateRowBase({
       dateOfBirth,
       expiryDate: passportExpiryDate,
       issueDate: passportIssueDate,
-      nationality: "UNKNOWN",
       number: passportNumber,
     },
     passportStatus: passportStatusFromValidity(validForTravel, passportNumber),
-    paymentType: normalizePaymentType(
-      getByHeader(row, headers, ["Company paid/ Self Paid", "Payment Type"])
-    ),
+    paymentType:
+      normalizePaymentType(
+        getByHeader(row, headers, ["Company paid/ Self Paid", "Payment Type"]),
+        ""
+      ) || undefined,
     roomType,
     sourceDealerCode: clean(getByHeader(row, headers, ["Branch Code", "Code", "Dealer Code"])),
     sourceDealerName: clean(getByHeader(row, headers, ["Dealer Name", "Name"])),
@@ -957,7 +962,7 @@ function templateRowBase({
     travelBatchReference: travelBatchReferenceFromRow(row, headers),
     travelHub: clean(getByHeader(row, headers, ["Hub", "Travel Hub"])),
     visaNotes: clean(getByHeader(row, headers, ["Remarks ", "Visa Remarks", "Notes"])),
-    visaRequired: visaStatus ? visaStatus !== "Not Required" : true,
+    visaRequired: visaStatus ? visaStatus !== "Not Required" : undefined,
     visaStatus: visaStatus || undefined,
   };
 }
@@ -1072,6 +1077,8 @@ interface PassengerRowParseInput {
   headers: HeaderMap;
   isTicketingTemplate: boolean;
   row: WorkbookRow;
+  /** Two people with one name and different passports must not share an import key. */
+  seenImportKeys: Set<string>;
   seenPassengerKeys: Set<string>;
   sheetName: string;
   sourceRowNumber: number;
@@ -1091,6 +1098,7 @@ function parsePassengerDataRow({
   headers,
   isTicketingTemplate,
   row,
+  seenImportKeys,
   seenPassengerKeys,
   sheetName,
   sourceRowNumber,
@@ -1151,10 +1159,14 @@ function parsePassengerDataRow({
     ]),
     "past"
   );
-  const importKey = passengerImportKey({ contactNo, dateOfBirth, fullName });
+  const nameKey = passengerImportKey({ contactNo, dateOfBirth, fullName });
+  const importKey =
+    passportNumber && seenImportKeys.has(nameKey)
+      ? templateImportKey({ contactNo, dateOfBirth, fullName, passportNumber })
+      : nameKey;
   const duplicateKey = duplicatePassengerKey(passportNumber, importKey);
 
-  if (seenPassengerKeys.has(duplicateKey)) {
+  if (seenPassengerKeys.has(duplicateKey) || seenImportKeys.has(importKey)) {
     return {
       kind: "skipped",
       value: {
@@ -1168,6 +1180,7 @@ function parsePassengerDataRow({
     };
   }
   seenPassengerKeys.add(duplicateKey);
+  seenImportKeys.add(importKey);
 
   const ticketing = passengerTicketingFromRow(row, headers);
   return {
@@ -1175,16 +1188,15 @@ function parsePassengerDataRow({
     value: {
       ...guardianFieldsFromRow(row, headers),
       contactNo,
-      domesticTravelRequired: Boolean(
-        ticketing.domesticTicket || ticketing.domesticPnr || ticketing.domesticVendor
-      ),
-      foodPreference: normalizeFoodPreference(
+      domesticTravelRequired:
+        Boolean(ticketing.domesticTicket || ticketing.domesticPnr || ticketing.domesticVendor) ||
+        undefined,
+      foodPreference: foodPreferenceFromCell(
         getByHeader(row, headers, ["Meal Preference", "Food Preference"])
       ),
       fullName,
       gender: normalizeTravellerGender(getByHeader(row, headers, ["Gender"])),
       givenName: nameParts.givenName,
-      guestType: "Client",
       id: sourceRef,
       importKey,
       importKind: "passenger",
@@ -1192,12 +1204,9 @@ function parsePassengerDataRow({
         dateOfBirth,
         expiryDate: passportExpiryDate,
         issueDate: passportIssueDate,
-        nationality: "UNKNOWN",
         number: passportNumber,
       },
-      passportStatus: passportNumber ? "Received" : "Pending",
-      paymentType: "Company Paid",
-      roomType: "Twin",
+      passportStatus: passportNumber ? "Received" : undefined,
       sourceDealerCode: clean(getByHeader(row, headers, ["Code", "Dealer Code"])),
       sourceDealerName: clean(getByHeader(row, headers, ["Name", "Dealer Name"])),
       sourceDescription: clean(getByHeader(row, headers, ["Description"])),
@@ -1211,7 +1220,6 @@ function parsePassengerDataRow({
       ticketing,
       travelBatchReference: travelBatchReferenceFromRow(row, headers),
       travelHub: clean(getByHeader(row, headers, ["Boarding Airport", "Travel Hub"])),
-      visaRequired: true,
     },
   };
 }
@@ -1220,6 +1228,7 @@ export function parsePassengerWorkbook(workbook: WorkbookRows): TravellerWorkboo
   const rows: ImportedTravellerRow[] = [];
   const skipped: SpreadsheetSkippedRow[] = [];
   const errors: SpreadsheetImportError[] = [];
+  const seenImportKeys = new Set<string>();
   const seenPassengerKeys = new Set<string>();
 
   for (const sheetName of workbook.SheetNames) {
@@ -1237,6 +1246,7 @@ export function parsePassengerWorkbook(workbook: WorkbookRows): TravellerWorkboo
         headers,
         isTicketingTemplate,
         row,
+        seenImportKeys,
         seenPassengerKeys,
         sheetName,
         sourceRowNumber,

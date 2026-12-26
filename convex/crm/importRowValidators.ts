@@ -23,6 +23,14 @@ const foodPreferenceValidator = v.union(
   v.literal("Vegan")
 );
 
+const guestTypeValidator = v.optional(
+  v.union(v.literal("Employee"), v.literal("Client"), v.literal("VIP"))
+);
+
+const paymentTypeValidator = v.optional(
+  v.union(v.literal("Company Paid"), v.literal("Self Paid"), v.literal("Upgraded Self Paid"))
+);
+
 const visaStatusValidator = v.union(
   v.literal("Not Required"),
   v.literal("Not Started"),
@@ -84,6 +92,11 @@ const ticketingImportRow = v.optional(
   })
 );
 
+/**
+ * A field that is absent or blank is one the sheet does not say. It leaves a saved guest as they
+ * are, and a new guest gets the usual value (`travellerCreateDefaults`). Only a blank Travel Batch
+ * says something: it takes the guest out of their batch.
+ */
 export const internalPassengerImportRow = v.object({
   ...guardianImportFields,
   biometricAppointmentDate: v.optional(v.string()),
@@ -93,11 +106,11 @@ export const internalPassengerImportRow = v.object({
   contactNo: v.optional(v.string()),
   domesticTravelRequired: v.optional(v.boolean()),
   encryptedPassportPayload: v.optional(v.string()),
-  foodPreference: foodPreferenceValidator,
+  foodPreference: v.optional(foodPreferenceValidator),
   fullName: v.string(),
   gender: canonicalGenderValidator,
   givenName: v.optional(v.string()),
-  guestType: v.union(v.literal("Employee"), v.literal("Client"), v.literal("VIP")),
+  guestType: guestTypeValidator,
   hotelAllocation: v.optional(v.string()),
   id: v.string(),
   importKey: v.string(),
@@ -109,12 +122,8 @@ export const internalPassengerImportRow = v.object({
   /** The hash of the number with the spaces it was typed with, as older records hold it. */
   passportNumberSpacedHash: v.optional(v.string()),
   passportStatus: v.optional(v.string()),
-  paymentType: v.union(
-    v.literal("Company Paid"),
-    v.literal("Self Paid"),
-    v.literal("Upgraded Self Paid")
-  ),
-  roomType: roomTypeValidator,
+  paymentType: paymentTypeValidator,
+  roomType: v.optional(roomTypeValidator),
   sourceDealerCode: v.optional(v.string()),
   sourceDealerName: v.optional(v.string()),
   sourceDescription: v.optional(v.string()),
@@ -130,7 +139,7 @@ export const internalPassengerImportRow = v.object({
   travelBatchReference: v.optional(v.string()),
   travelHub: v.optional(v.string()),
   visaNotes: v.optional(v.string()),
-  visaRequired: v.boolean(),
+  visaRequired: v.optional(v.boolean()),
   visaStatus: v.optional(visaStatusValidator),
 });
 
@@ -139,11 +148,11 @@ export const publicPassengerImportRow = v.object({
   biometricAppointmentDate: v.optional(v.string()),
   contactNo: v.optional(v.string()),
   domesticTravelRequired: v.optional(v.boolean()),
-  foodPreference: foodPreferenceValidator,
+  foodPreference: v.optional(foodPreferenceValidator),
   fullName: v.string(),
   gender: importedGenderValidator,
   givenName: v.optional(v.string()),
-  guestType: v.union(v.literal("Employee"), v.literal("Client"), v.literal("VIP")),
+  guestType: guestTypeValidator,
   hotelAllocation: v.optional(v.string()),
   id: v.string(),
   importKey: v.string(),
@@ -156,12 +165,8 @@ export const publicPassengerImportRow = v.object({
     number: v.optional(v.string()),
   }),
   passportStatus: v.optional(v.string()),
-  paymentType: v.union(
-    v.literal("Company Paid"),
-    v.literal("Self Paid"),
-    v.literal("Upgraded Self Paid")
-  ),
-  roomType: importedRoomTypeValidator,
+  paymentType: paymentTypeValidator,
+  roomType: v.optional(importedRoomTypeValidator),
   sourceDealerCode: v.optional(v.string()),
   sourceDealerName: v.optional(v.string()),
   sourceDescription: v.optional(v.string()),
@@ -178,6 +183,6 @@ export const publicPassengerImportRow = v.object({
   travelBatchReference: v.optional(v.string()),
   travelHub: v.optional(v.string()),
   visaNotes: v.optional(v.string()),
-  visaRequired: v.boolean(),
+  visaRequired: v.optional(v.boolean()),
   visaStatus: v.optional(visaStatusValidator),
 });

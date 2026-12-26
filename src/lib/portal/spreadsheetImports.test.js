@@ -893,4 +893,47 @@ describe("What a sheet does not say", () => {
     ];
     expect(statuses.map((status) => normalizeVisaStatus(status))).toEqual(statuses);
   });
+
+  test("Leaves out what has no column or a blank cell instead of guessing it", () => {
+    const [passenger] = parsePassengerWorkbook(
+      workbookFromSheets({
+        Sheet1: [
+          ["WILLING TO GO", "Name As per Govt. ID Proof", "Meal Preference"],
+          ["CONFIRMED", "RAVI SHAH", ""],
+        ],
+      })
+    ).rows;
+    const [passport] = parsePassportWorkbook(
+      workbookFromSheets({
+        Passport: [
+          ["SURNAME", "GIVEN NAME", "Passport expiry date", "Passport Number"],
+          ["SHAH", "RAVI", "2031-01-05", ""],
+        ],
+      })
+    ).rows;
+    for (const row of [passenger, passport]) {
+      for (const field of [
+        "foodPreference",
+        "paymentType",
+        "roomType",
+        "visaRequired",
+        "passportStatus",
+      ]) {
+        expect([field, row[field]]).toEqual([field, undefined]);
+      }
+    }
+  });
+
+  test("Keeps two people of one name apart by their passport numbers", () => {
+    const { rows } = parsePassengerWorkbook(
+      workbookFromSheets({
+        Sheet1: [
+          ["WILLING TO GO", "Name As per Govt. ID Proof", "Passport no"],
+          ["CONFIRMED", "RAVI SHAH", "Z1234567"],
+          ["CONFIRMED", "RAVI SHAH", "Z7654321"],
+        ],
+      })
+    );
+    expect(new Set(rows.map((row) => row.importKey)).size).toBe(2);
+  });
 });

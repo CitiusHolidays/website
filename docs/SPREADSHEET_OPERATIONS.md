@@ -76,6 +76,19 @@ for a guest with no verified passport changes the name without a message.
 The browser sends each 50-row request the passport numbers of the other requests, so the second rule
 covers the whole sheet. The server hashes them on arrival and stores and logs none of them.
 
+### What a row leaves alone
+
+A column that is missing, or a cell that is blank, changes nothing on a guest who is saved already:
+passport details and status, phone, gender, room, hotel room, guest type, payment type, food, hub,
+special requests, dealer fields, visa status, visa required, visa notes and appointment all stay. A
+value in the sheet still updates them. Only a blank cell in a Travel Batch column does something: it
+takes the guest out of their batch, and a sheet without the column does not. A new guest gets the
+usual values instead (Veg, Client, Company Paid, Twin, visa required, passport `Pending`). The
+passport status becomes `Received` only with a passport number.
+
+A row that names its guest with the surname and the given names in the other order leaves the saved
+order.
+
 ### Tickets on the passenger sheet
 
 One PNR code is one PNR on a Job Card, also when a row gives it for both journeys. The row then makes

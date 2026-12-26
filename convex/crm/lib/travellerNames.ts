@@ -46,6 +46,32 @@ export function sameTravellerName(left: TravellerNames, right: TravellerNames) {
   );
 }
 
+/**
+ * The names a sheet row leaves its guest with. The passenger sheet and the other sheets put the
+ * surname and the given names in a different order. That is one name, so the saved order stays, and
+ * so does a saved part that the row leaves blank.
+ */
+export function namesAfterRow(row: TravellerNames, guest: TravellerNames | null): TravellerNames {
+  const { fullName, givenName, surname } = row;
+  const isSameName = guest && comparable(fullName) === comparable(guest.fullName);
+  const isOtherOrder =
+    guest &&
+    !isSameName &&
+    [row, guest].some((names) => {
+      const spelled = spelledFromParts(names);
+      return [row, guest].every((other) => spelled.includes(comparable(other.fullName)));
+    });
+  if (!(isSameName || isOtherOrder)) {
+    return { fullName, givenName, surname };
+  }
+  const parts = partsBeyondFullName(row);
+  return {
+    fullName: isOtherOrder ? guest.fullName : fullName,
+    givenName: parts.given ? givenName : guest.givenName,
+    surname: parts.surname ? surname : guest.surname,
+  };
+}
+
 /** The key under which a full name is exactly the same but for letter case and outer spaces. */
 export const fullNameKey = ({ fullName }: Pick<TravellerNames, "fullName">) =>
   fullName.trim().toLowerCase();
