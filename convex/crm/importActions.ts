@@ -145,6 +145,8 @@ export const startPassengerExport = action({
     commandId: v.string(),
     exportKind: exportKindValidator,
     jobCardId: v.id("jobCards"),
+    // Absent means true, so a browser tab from before the choice can't export unverified details.
+    verifiedPassportsOnly: v.optional(v.boolean()),
   },
   handler: async (ctx, args): Promise<{ operationId: Id<"passengerExportOperations"> }> => {
     if (!COMMAND_ID_PATTERN.test(args.commandId)) {
@@ -161,6 +163,7 @@ export const startPassengerExport = action({
       exportKind: args.exportKind,
       jobCardId: args.jobCardId,
       leaseId,
+      verifiedPassportsOnly: args.verifiedPassportsOnly,
     });
     const { operationId } = operation;
     if (operation.replayed) {

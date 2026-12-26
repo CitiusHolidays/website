@@ -416,6 +416,7 @@ describe("parental consent on the traveller master export", () => {
       exportKind: "traveller",
       jobCardId: f.jobCardId,
       paginationOpts: { cursor: null, numItems: 10 },
+      verifiedPassportsOnly: false,
     });
     const consentById = Object.fromEntries(
       page.page.map((source) => [String(source.travellerId), source.parentalConsentReceived])

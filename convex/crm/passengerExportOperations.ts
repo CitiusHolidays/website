@@ -11,6 +11,7 @@ import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnershi
 import { isOperationArtifactExpired, isOperationStalled } from "./operationTimePolicy";
 import { purgePassengerExportSourceChunksRef } from "./passengerExportFunctionReferences";
 import {
+  exportsVerifiedPassportsOnly,
   PASSENGER_EXPORT_ARTIFACT_TTL_MS,
   PASSENGER_EXPORT_CLEANUP_BATCH_SIZE,
   PASSENGER_EXPORT_LEASE_MS,
@@ -24,6 +25,7 @@ export interface BeginPassengerExportOperationArgs {
   exportKind: string;
   jobCardId: Doc<"jobCards">["_id"];
   leaseId: string;
+  verifiedPassportsOnly?: boolean;
 }
 
 export const passengerExportOperationDocumentValidator = v.object({
@@ -55,6 +57,7 @@ export const passengerExportOperationDocumentValidator = v.object({
   ),
   storageId: v.optional(v.id("_storage")),
   updatedAt: v.number(),
+  verifiedPassportsOnly: v.optional(v.boolean()),
 });
 
 const sourceChunkValidator = v.object({
@@ -98,6 +101,13 @@ export async function beginPassengerExportOperationHandler(
     )
     .unique();
   if (existing) {
+    // The first choice decides the file, and the source pages already read were read under it.
+    if (
+      args.verifiedPassportsOnly !== undefined &&
+      args.verifiedPassportsOnly !== exportsVerifiedPassportsOnly(existing)
+    ) {
+      throw new ConvexError("This export was started with the other passport choice. Start again.");
+    }
     const canTakeOver =
       existing.status === "failed" ||
       (existing.status === "running" && (existing.leaseExpiresAt ?? 0) <= now);
@@ -151,6 +161,7 @@ export async function beginPassengerExportOperationHandler(
       startedAt: now,
       status: "running",
       updatedAt: now,
+      verifiedPassportsOnly: args.verifiedPassportsOnly ?? true,
     },
     { authUserId: args.access.authUserId }
   );
@@ -254,6 +265,7 @@ export async function listMyPassengerExportOperationsHandler(
             ? ("expired" as const)
             : operation.status,
         updatedAt: operation.updatedAt,
+        verifiedPassportsOnly: exportsVerifiedPassportsOnly(operation),
       };
     })
   );

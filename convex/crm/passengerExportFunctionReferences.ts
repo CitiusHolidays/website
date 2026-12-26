@@ -23,6 +23,7 @@ export const getPassengerExportSourcePageRef = makeFunctionReference<
     exportKind: PassengerExportKind;
     jobCardId: Id<"jobCards">;
     paginationOpts: { cursor: string | null; maximumRowsRead: number; numItems: number };
+    verifiedPassportsOnly: boolean;
   },
   {
     clientName: string;

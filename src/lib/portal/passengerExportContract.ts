@@ -13,6 +13,7 @@ export interface PassengerExportPassport {
   expiryDate?: string;
   issueDate?: string;
   number?: string;
+  placeOfIssue?: string;
 }
 
 export interface PassengerExportTicketing {

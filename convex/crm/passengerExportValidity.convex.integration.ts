@@ -89,6 +89,7 @@ async function exportedTravelDates(f: Harness) {
     exportKind: "passport",
     jobCardId: f.jobCardId,
     paginationOpts: { cursor: null, numItems: 10 },
+    verifiedPassportsOnly: false,
   });
   return Object.fromEntries(page.page.map((source) => [source.fullName, source.travelDate]));
 }

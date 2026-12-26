@@ -226,6 +226,7 @@ export const getPassengerExportSourcePage = internalQuery({
     exportKind: exportKindValidator,
     jobCardId: v.id("jobCards"),
     paginationOpts: paginationOptsValidator,
+    verifiedPassportsOnly: v.boolean(),
   },
   handler: (ctx, args) => getPassengerExportSourcePageHandler(ctx, args),
   returns: passengerExportSourcePageValidator,
@@ -238,6 +239,7 @@ export const beginPassengerExportOperation = internalMutation({
     exportKind: exportKindValidator,
     jobCardId: v.id("jobCards"),
     leaseId: v.string(),
+    verifiedPassportsOnly: v.optional(v.boolean()),
   },
   handler: beginPassengerExportOperationHandler,
   returns: v.object({

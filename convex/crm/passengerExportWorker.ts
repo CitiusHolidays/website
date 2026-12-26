@@ -26,6 +26,7 @@ import {
   stagePassengerExportSourceChunkRef,
 } from "./passengerExportFunctionReferences";
 import {
+  exportsVerifiedPassportsOnly,
   PASSENGER_EXPORT_MAX_CHUNK_BYTES,
   PASSENGER_EXPORT_MAX_ROW_BYTES,
   PASSENGER_EXPORT_MERGE_FAN_IN,
@@ -88,8 +89,16 @@ function buildTicketingExport(tickets: PassengerExportSourceTicket[]) {
   };
 }
 
+const NO_PASSPORT_DETAILS = {
+  dateOfBirth: "",
+  expiryDate: "",
+  issueDate: "",
+  number: "",
+  placeOfIssue: "",
+};
+
 export function mapPassengerExportRow(row: PassengerExportSourceRow): PassengerExportSortableRow {
-  let passport = { dateOfBirth: "", expiryDate: "", issueDate: "", number: "" };
+  let passport = NO_PASSPORT_DETAILS;
   if (row.encryptedPassportPayload) {
     try {
       const decrypted = decryptPassportDetails(row.encryptedPassportPayload);
@@ -98,13 +107,13 @@ export function mapPassengerExportRow(row: PassengerExportSourceRow): PassengerE
         expiryDate: cleanPassportField(decrypted.expiryDate),
         issueDate: cleanPassportField(decrypted.issueDate),
         number: cleanPassportField(decrypted.number),
+        placeOfIssue: cleanPassportField(decrypted.placeOfIssue),
       };
     } catch (error) {
       // One unreadable payload exports blank passport cells; a missing key would blank every row.
       if (error instanceof EncryptionConfigurationError) {
         throw error;
       }
-      passport = { dateOfBirth: "", expiryDate: "", issueDate: "", number: "" };
     }
   }
   return {
@@ -416,6 +425,7 @@ async function processPassengerExportPages(
       maximumRowsRead: CRM_LIST_MAX_ROWS_READ,
       numItems: PASSENGER_EXPORT_SOURCE_PAGE_SIZE,
     },
+    verifiedPassportsOnly: exportsVerifiedPassportsOnly(operation),
   });
   const rows = page.page.map(mapPassengerExportRow).sort(passengerExportSourceOrder);
   const storageId = await ctx.storage.store(

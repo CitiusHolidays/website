@@ -108,6 +108,7 @@ export const passengerExportOperationValidator = v.object({
     v.literal("expired")
   ),
   updatedAt: v.number(),
+  verifiedPassportsOnly: v.boolean(),
 });
 
 export const passengerExportOperationListValidator = v.array(passengerExportOperationValidator);

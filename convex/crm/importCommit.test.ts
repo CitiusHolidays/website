@@ -761,7 +761,59 @@ describe("Passenger export operation receipts", () => {
       sourceChunkCount: 3,
       sourceCursor: "cursor-300",
       status: "running",
+      verifiedPassportsOnly: true,
     });
+  });
+
+  test("Keeps the passport choice an export was started with", async () => {
+    const jobCardId = "jobCards_1";
+    const start = async (choice?: boolean) => {
+      const { ctx, tables } = makeImportCtx({
+        jobCards: [{ _id: jobCardId, clientName: "Acme", jobCode: "JC-0001" }],
+        passengerExportOperations: [],
+      });
+      const args = {
+        access: {
+          allowed: true,
+          authUserId: "user_1",
+          email: "user@example.com",
+          permissions: getRolePermissions(["Admin"]),
+          roles: ["Admin"],
+        },
+        commandId: "11111111-1111-4111-8111-111111111111",
+        exportKind: "passport",
+        jobCardId,
+        leaseId: "22222222-2222-4222-8222-222222222222",
+      };
+      const begin = (verifiedPassportsOnly?: boolean) =>
+        // SAFETY: This test controls the asserted value at the framework boundary below.
+        fromAny<any, unknown>(beginPassengerExportOperation)._handler(ctx, {
+          ...args,
+          verifiedPassportsOnly,
+        });
+      await begin(choice);
+      return { begin, operation: () => tables.passengerExportOperations[0] };
+    };
+
+    const all = await start(false);
+    all.operation().status = "failed";
+    await expect(all.begin(true)).rejects.toThrow("other passport choice");
+    expect(all.operation()).toMatchObject({ status: "failed", verifiedPassportsOnly: false });
+    expect(await all.begin(false)).toMatchObject({ replayed: false });
+    all.operation().status = "failed";
+    expect(await all.begin()).toMatchObject({ replayed: false });
+    expect(all.operation().verifiedPassportsOnly).toBe(false);
+
+    // A caller that says nothing gets the safe file.
+    expect((await start()).operation().verifiedPassportsOnly).toBe(true);
+
+    // An export stored before the choice existed resumes as the full file it was.
+    const old = await start();
+    old.operation().verifiedPassportsOnly = undefined;
+    old.operation().status = "failed";
+    await expect(old.begin(true)).rejects.toThrow("other passport choice");
+    expect(await old.begin(false)).toMatchObject({ replayed: false });
+    expect(old.operation().verifiedPassportsOnly).toBeUndefined();
   });
 });
 
@@ -938,6 +990,7 @@ describe("GetPassengerExportSourcePage Travel Batch context", () => {
       exportKind: "passenger",
       jobCardId,
       paginationOpts,
+      verifiedPassportsOnly: false,
     });
 
     expect(forwardedOptions).toBe(paginationOpts);
@@ -997,6 +1050,7 @@ describe("GetPassengerExportSourcePage Travel Batch context", () => {
       exportKind: "passenger",
       jobCardId,
       paginationOpts: { cursor: null, numItems: 100 },
+      verifiedPassportsOnly: false,
     });
 
     expect(result.isDone).toBe(true);

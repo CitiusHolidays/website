@@ -15,6 +15,7 @@ export interface PassengerExportSourcePageArgs {
   exportKind: PassengerExportKind;
   jobCardId: Id<"jobCards">;
   paginationOpts: PaginationOptions;
+  verifiedPassportsOnly: boolean;
 }
 
 function textOrEmpty(value: string | null | undefined) {
@@ -52,10 +53,25 @@ function guestTravelDate(
   return travelBatch?.travelStartDate || job.travelStartDate || traveller.travelDate || "";
 }
 
+/**
+ * The details a sheet may carry. The check is read in the same transaction as the details it
+ * covers, so a check that changes while an export runs can't let unverified details through.
+ */
+function exportablePassportPayload(
+  passport: Doc<"passportDetails"> | null,
+  verifiedPassportsOnly: boolean
+) {
+  if (verifiedPassportsOnly && passport?.checkStatus !== "verified") {
+    return "";
+  }
+  return textOrEmpty(passport?.encryptedPayload);
+}
+
 async function passengerExportSourceRow(
   ctx: QueryCtx,
   traveller: Doc<"travellers">,
-  job: Doc<"jobCards">
+  job: Doc<"jobCards">,
+  verifiedPassportsOnly: boolean
 ) {
   const [passport, visaRecord, ticketRows, travelBatch, ...guardians] = await Promise.all([
     ctx.db
@@ -93,7 +109,7 @@ async function passengerExportSourceRow(
     cancellation: booleanOrFalse(traveller.cancellation),
     contactNo: textOrEmpty(traveller.contactNo),
     createdAt: traveller.createdAt,
-    encryptedPassportPayload: textOrEmpty(passport?.encryptedPayload),
+    encryptedPassportPayload: exportablePassportPayload(passport, verifiedPassportsOnly),
     foodPreference: traveller.foodPreference,
     fullName: traveller.fullName,
     gender: textOrEmpty(traveller.gender),
@@ -154,7 +170,7 @@ export async function getPassengerExportSourcePageHandler(
     .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
     .paginate(args.paginationOpts);
   const rows = await mapInBoundedBatches(page.page, (traveller) =>
-    passengerExportSourceRow(ctx, traveller, job)
+    passengerExportSourceRow(ctx, traveller, job, args.verifiedPassportsOnly)
   );
   return {
     ...page,

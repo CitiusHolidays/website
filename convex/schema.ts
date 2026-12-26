@@ -996,6 +996,9 @@ export default defineSchema({
     ),
     storageId: v.optional(v.id("_storage")),
     updatedAt: v.number(),
+    // Unverified passport details left blank. Absent on exports made before the choice existed,
+    // which carry every guest's details.
+    verifiedPassportsOnly: v.optional(v.boolean()),
   })
     .index("by_initiatedBy_exportKind_jobCardId_commandId", [
       "initiatedBy",

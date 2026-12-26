@@ -1012,6 +1012,7 @@ describe("review fixes: passport data and exports", () => {
           exportKind,
           jobCardId: f.ids.jobCardId,
           paginationOpts: { cursor: null, numItems: 10 },
+          verifiedPassportsOnly: false,
         })
       ).rejects.toThrow("FORBIDDEN");
     }
@@ -1030,6 +1031,7 @@ describe("review fixes: passport data and exports", () => {
       exportKind: "passport",
       jobCardId: f.ids.jobCardId,
       paginationOpts: { cursor: null, numItems: 10 },
+      verifiedPassportsOnly: false,
     });
     expect(page.page).toHaveLength(5);
   });

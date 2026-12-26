@@ -94,6 +94,28 @@ expired. Generate a new export to have them decided.
 Import never stores this column. A row with a passport number is recorded as Received whether the
 cell says `Yes`, `No` or nothing, and its validity is worked out again from the imported expiry date.
 
+### Verified passports only
+
+Each guest's passport carries a staff check: verified, not checked, or correction required
+(`convex/crm/lib/passportCheckRules.ts`). An export of a sheet with passport columns stores one
+choice on its operation, `verifiedPassportsOnly`:
+
+- **On** (the default, also for a caller that says nothing): a guest whose passport is not verified
+  keeps the row, and every cell that comes from the passport is blank: number, dates, place of
+  issue, and the validity decided from them.
+- **Off**: every guest's stored details are printed, checked or not.
+
+The choice belongs to the operation, so a retry or a resumed export makes the same file. Naming the
+other choice for an existing command is refused. An operation stored before the choice existed has no
+value and still prints every guest's details.
+
+The check is read in the same query transaction as the encrypted details it covers. When a check
+changes while an export runs, each row follows the check as it stood when that guest was read, so
+unverified details never reach a verified-only file.
+
+`Place of Issue` is printed on the Traveller Master, rooming, passport and visa sheets when the
+stored details hold it. Import does not read that column.
+
 ### Source ownership
 
 The public Convex registration facade stays in `convex/crm/imports.ts`; focused owners implement each bounded responsibility:

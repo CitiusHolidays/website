@@ -956,6 +956,7 @@ describe("visa, ticket and seat rows for an external tour manager", () => {
           exportKind,
           jobCardId: f.ids.jobCardId,
           paginationOpts: PAGE,
+          verifiedPassportsOnly: false,
         })
       ).rejects.toThrow("FORBIDDEN");
       await expect(

@@ -169,6 +169,7 @@ describe("MapPassengerExportRow", () => {
       expiryDate: "",
       issueDate: "",
       number: "",
+      placeOfIssue: "",
     });
   });
 
