@@ -183,7 +183,7 @@ const prepareArgs = v.object({
   serverSecret: v.string(),
 });
 
-async function readRequest(args: Infer<typeof prepareArgs>) {
+function readRequest(args: Infer<typeof prepareArgs>) {
   if (!CLIENT_REQUEST_ID.test(args.clientRequestId)) {
     throw paymentLinkRefusal(400, "Reload the page and try again");
   }
@@ -211,21 +211,16 @@ async function readRequest(args: Infer<typeof prepareArgs>) {
       notifySms: args.sendSms,
       phoneEnding: phone.slice(-4),
       purpose: requireText(args.purpose, "What the payment is for", MAX_PURPOSE_LENGTH),
-      recipientDigest: await paymentLinkRecipientDigest(args.serverSecret, {
-        clientRequestId: args.clientRequestId,
-        email,
-        phone,
-      }),
     },
     phone,
   };
 }
 
-type LinkRequest = Awaited<ReturnType<typeof readRequest>>;
+type LinkRequest = ReturnType<typeof readRequest> & { recipientDigest: string };
 
 function isSameRequest(
   link: Doc<"paymentLinks">,
-  { expiresInMs, kept }: LinkRequest,
+  { expiresInMs, kept, recipientDigest }: LinkRequest,
   invoiceId: Id<"invoices">,
   staffId: PortalAccess["staffId"]
 ) {
@@ -238,7 +233,7 @@ function isSameRequest(
     link.notifyEmail === kept.notifyEmail &&
     link.notifySms === kept.notifySms &&
     link.purpose === kept.purpose &&
-    link.recipientDigest === kept.recipientDigest
+    link.recipientDigest === recipientDigest
   );
 }
 
@@ -343,6 +338,7 @@ async function insertLink(
     lastAttemptAt: now,
     linkId: `cit_${crypto.randomUUID().replaceAll("-", "")}`,
     receivedMinor: 0,
+    recipientDigest: request.recipientDigest,
     refundedMinor: 0,
     status: "creating",
     updatedAt: now,
@@ -360,12 +356,20 @@ export const prepare = mutation({
     assertPaymentMutationSecret(args.serverSecret);
     const access = await requireStaff(ctx, PERMISSIONS.MANAGE_FINANCE);
     const invoice = await loadManagedInvoice(ctx, access, args.invoiceId);
-    const request = await readRequest(args);
+    const typed = readRequest(args);
     const now = Date.now();
-    const earlier = await ctx.db
-      .query("paymentLinks")
-      .withIndex("by_clientRequestId", (q) => q.eq("clientRequestId", args.clientRequestId))
-      .unique();
+    const [recipientDigest, earlier] = await Promise.all([
+      paymentLinkRecipientDigest(args.serverSecret, {
+        clientRequestId: args.clientRequestId,
+        email: typed.email,
+        phone: typed.phone,
+      }),
+      ctx.db
+        .query("paymentLinks")
+        .withIndex("by_clientRequestId", (q) => q.eq("clientRequestId", args.clientRequestId))
+        .unique(),
+    ]);
+    const request = { ...typed, recipientDigest };
     if (earlier && !isSameRequest(earlier, request, invoice._id, access.staffId)) {
       throw paymentLinkRefusal(409, otherDetailsMessage(earlier.status), { newRequest: true });
     }
