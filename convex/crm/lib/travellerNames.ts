@@ -7,6 +7,8 @@ export interface TravellerNames {
   surname?: string;
 }
 
+const SPACES = /\s+/g;
+
 const comparable = (value: string | undefined) => normalizeNamePart((value ?? "").normalize("NFC"));
 
 /** The full names the two parts spell, in either order; none unless both parts are known. */
@@ -29,4 +31,17 @@ export function sameTravellerName(left: TravellerNames, right: TravellerNames) {
     (comparable(left.fullName) === comparable(right.fullName) ||
       [left, right].every((names) => spelledFromParts(names).includes(comparable(names.fullName))))
   );
+}
+
+const withoutSpaces = (name: string) => name.replace(SPACES, "");
+
+/** The keys a guest is found under: both orders of the parts, or the full name without them. */
+export function storedNameKeys(names: TravellerNames) {
+  const spelled = spelledFromParts(names);
+  return new Set((spelled.length > 0 ? spelled : [comparable(names.fullName)]).map(withoutSpaces));
+}
+
+/** The keys a sheet row looks a guest up by; none unless it has a surname and given names. */
+export function sheetNameKeys(names: TravellerNames) {
+  return spelledFromParts(names).map(withoutSpaces);
 }

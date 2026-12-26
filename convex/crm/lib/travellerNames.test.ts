@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { sameTravellerName } from "./travellerNames";
+import { sameTravellerName, sheetNameKeys, storedNameKeys } from "./travellerNames";
 
 // Made-up names only.
 const ANNA = { fullName: "ANNA MARIA ERIKSSON", givenName: "ANNA MARIA", surname: "ERIKSSON" };
@@ -27,5 +27,28 @@ describe("sameTravellerName", () => {
 
   test("without parts, the order of the full name counts", () => {
     expect(sameTravellerName({ fullName: "PAT LEE" }, { fullName: "Lee Pat" })).toBe(false);
+  });
+});
+
+describe("the keys that find a guest", () => {
+  const fits = (stored: Parameters<typeof storedNameKeys>[0], surname: string, givenName: string) =>
+    sheetNameKeys({ fullName: "", givenName, surname }).some((key) =>
+      storedNameKeys(stored).has(key)
+    );
+
+  test("agree in either order, whatever the case and spaces", () => {
+    expect(fits(ANNA, "eriksson", "AnnaMaria")).toBe(true);
+    expect(fits(ANNA, "Anna Maria", "Eriksson")).toBe(true);
+    expect(fits({ fullName: "Eriksson Anna Maria" }, "ERIKSSON", "ANNA MARIA")).toBe(true);
+  });
+
+  test("the stored parts decide where the full name says something else", () => {
+    const shortened = { ...ANNA, fullName: "ANNA ERIKSSON" };
+    expect(fits(shortened, "ERIKSSON", "ANNA")).toBe(false);
+    expect(fits(shortened, "ERIKSSON", "ANNA MARIA")).toBe(true);
+  });
+
+  test("a row without both parts has none", () => {
+    expect(sheetNameKeys({ fullName: "ANNA ERIKSSON", givenName: "ANNA ERIKSSON" })).toEqual([]);
   });
 });
