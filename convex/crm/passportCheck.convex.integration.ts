@@ -1171,6 +1171,7 @@ describe("the scan in Google Drive that the details came from", () => {
         exportKind: "passport",
         jobCardId: h.ids.jobA,
         paginationOpts,
+        verifiedPassportsOnly: false,
       }),
     ]);
     expect(told[0].page.map((row) => row.id)).toContain(h.ids.asha);
