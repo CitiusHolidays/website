@@ -17,7 +17,11 @@ import {
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { mapInBoundedBatches } from "./paginationPolicy";
 import { assertStillAsSeen, type SeenValues, seenLink, seenText } from "./seenValues";
-import { applyTicketStatusTransitionEffects, releaseIssuedSeats } from "./ticketStatusPolicy";
+import {
+  applyTicketStatusTransitionEffects,
+  releaseIssuedSeats,
+  syncTravellerTicketStatus,
+} from "./ticketStatusPolicy";
 import {
   assertTravellersInGroup,
   loadWritableJob,
@@ -222,6 +226,7 @@ export async function handleUpdateTicket(
     now,
     previousPnrId: ticket.pnrId,
     previousStatus: ticket.ticketStatus,
+    previousTravellerId: ticket.travellerId,
     travellerId: linkedTravellerId ?? undefined,
   });
   await scheduleCrmMetricSync(ctx, "tickets", String(ticketId));
@@ -307,13 +312,6 @@ export async function deleteTicketRecord(
   });
   const now = Date.now();
   await releaseIssuedSeats(ctx, [ticket], now);
-  if (ticket.travellerId) {
-    await patchWithE2eOwnership(ctx, "travellers", ticket.travellerId, {
-      ticketStatus: "Pending Issue",
-      updatedAt: now,
-    });
-    await scheduleCrmMetricSync(ctx, "travellers", String(ticket.travellerId));
-  }
   await Promise.all([
     createActivity(ctx, access, {
       action: "deleted",
@@ -325,6 +323,7 @@ export async function deleteTicketRecord(
     ctx.db.delete("tickets", ticketId),
     scheduleCrmMetricSync(ctx, "tickets", String(ticketId)),
   ]);
+  await syncTravellerTicketStatus(ctx, [ticket.travellerId], now);
 }
 
 export async function handleRemoveTicket(ctx: MutationCtx, args: { ticketId: string }) {
@@ -349,7 +348,8 @@ export async function handleRemoveManyTickets(ctx: MutationCtx, args: { ticketId
     ids.push(ticketId);
   }
   const notifications: NotificationEntityIdentity[] = [];
-  // One at a time: tickets of one PNR share its seat count, and side by side each reads the old one.
+  // One at a time: tickets of one PNR share its seat count and those of one traveller their
+  // status, and side by side each would read the old value.
   await mapInBoundedBatches(
     ids,
     async (ticketId) => await deleteTicketRecord(ctx, access, ticketId, notifications),

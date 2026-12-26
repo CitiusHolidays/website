@@ -95,7 +95,13 @@ async function setup() {
   const seats = async (pnrId: Id<"pnrs">) =>
     (await staff.query(api.crm.ticketing.getPnrListRow, { pnrId }))?.issuedSeats;
   const settle = () => t.finishAllScheduledFunctions(vi.runAllTimers);
-  return { addPnr, addTicket, seats, settle, staff, t, travellerIds };
+  /** The stored ticket status of Asha, then of Ravi. */
+  const statuses = () =>
+    t.run(async (ctx) => [
+      (await ctx.db.get("travellers", travellerIds.asha))?.ticketStatus ?? null,
+      (await ctx.db.get("travellers", travellerIds.ravi))?.ticketStatus ?? null,
+    ]);
+  return { addPnr, addTicket, seats, settle, staff, statuses, t, travellerIds };
 }
 
 beforeEach(() => {
@@ -146,5 +152,86 @@ describe("a deleted ticket frees its seat once", () => {
     await f.settle();
     expect(await f.t.run((ctx) => ctx.db.query("tickets").collect())).toHaveLength(1);
     expect(await f.seats(pnrId)).toBe(1);
+  });
+});
+
+describe("a traveller's ticket status follows the tickets they hold", () => {
+  test("a ticket moved to someone else, then cleared of its traveller", async () => {
+    const f = await setup();
+    const pnrId = await f.addPnr("MOVE11");
+    const ticketId = await f.addTicket(pnrId, f.travellerIds.asha);
+    expect(await f.statuses()).toEqual(["Issued", "Pending Issue"]);
+    await f.staff.mutation(api.crm.ticketing.updateTicket, {
+      ticketId,
+      travellerId: f.travellerIds.ravi,
+    });
+    expect(await f.statuses()).toEqual(["Pending Issue", "Issued"]);
+    await f.staff.mutation(api.crm.ticketing.updateTicket, { ticketId, travellerId: "" });
+    expect(await f.statuses()).toEqual(["Pending Issue", "Pending Issue"]);
+    expect(await f.seats(pnrId)).toBe(1);
+  });
+
+  test("a moved ticket leaves both with what else they hold", async () => {
+    const f = await setup();
+    const pnrId = await f.addPnr("MOVE22");
+    const ticketId = await f.addTicket(pnrId, f.travellerIds.asha, "Cancelled");
+    await f.addTicket(pnrId, f.travellerIds.asha);
+    await f.addTicket(pnrId, f.travellerIds.ravi);
+    await f.staff.mutation(api.crm.ticketing.updateTicket, {
+      ticketId,
+      travellerId: f.travellerIds.ravi,
+    });
+    expect(await f.statuses()).toEqual(["Issued", "Issued"]);
+  });
+
+  test("one of two deleted, then the last", async () => {
+    const f = await setup();
+    const pnrId = await f.addPnr("SPARE1");
+    const spare = await f.addTicket(pnrId, f.travellerIds.asha, "Pending Issue");
+    const issued = await f.addTicket(pnrId, f.travellerIds.asha);
+    await f.staff.mutation(api.crm.ticketing.removeTicket, { ticketId: spare });
+    expect((await f.statuses())[0]).toBe("Issued");
+    await f.staff.mutation(api.crm.ticketing.removeTicket, { ticketId: issued });
+    expect((await f.statuses())[0]).toBe("Pending Issue");
+  });
+
+  test("two of three deleted together", async () => {
+    const f = await setup();
+    const pnrId = await f.addPnr("SPARE2");
+    const ticketIds = [
+      await f.addTicket(pnrId, f.travellerIds.asha, "Pending Issue"),
+      await f.addTicket(pnrId, f.travellerIds.asha, "Reissue Required"),
+    ];
+    await f.addTicket(pnrId, f.travellerIds.asha);
+    await f.staff.mutation(api.crm.ticketing.removeManyTickets, { ticketIds });
+    expect((await f.statuses())[0]).toBe("Issued");
+  });
+
+  test("a deleted PNR takes only its own tickets, also those of someone already deleted", async () => {
+    const f = await setup();
+    const pnrId = await f.addPnr("GOES11");
+    const keptPnrId = await f.addPnr("STAYS1");
+    await f.addTicket(pnrId, f.travellerIds.asha);
+    await f.addTicket(keptPnrId, f.travellerIds.asha);
+    await f.addTicket(pnrId, f.travellerIds.ravi);
+    await f.staff.mutation(api.crm.ticketing.removePnr, { pnrId });
+    await f.t.run((ctx) => ctx.db.delete("travellers", f.travellerIds.ravi));
+    await f.settle();
+    expect(await f.t.run((ctx) => ctx.db.query("tickets").collect())).toHaveLength(1);
+    expect((await f.statuses())[0]).toBe("Issued");
+    expect(await f.seats(keptPnrId)).toBe(1);
+  });
+
+  test("a ticket still to be issued outweighs an issued one, which outweighs a cancelled one", async () => {
+    const f = await setup();
+    const pnrId = await f.addPnr("BOTH11");
+    const ticketId = await f.addTicket(pnrId, f.travellerIds.asha, "Pending Issue");
+    await f.addTicket(pnrId, f.travellerIds.asha);
+    expect((await f.statuses())[0]).toBe("Pending Issue");
+    await f.staff.mutation(api.crm.ticketing.updateTicketStatus, {
+      ticketId,
+      ticketStatus: "Cancelled",
+    });
+    expect((await f.statuses())[0]).toBe("Issued");
   });
 });

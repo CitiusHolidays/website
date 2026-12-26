@@ -1,8 +1,23 @@
 import { isCounted } from "./figureLists";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
+import { patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { publishWorkNotification } from "./lib/notifications";
 
 type TicketStatus = Doc<"tickets">["ticketStatus"];
+
+/**
+ * Which ticket speaks for a traveller with several: the one that needs the most work, then a
+ * valid one, and one they no longer fly on only when they hold nothing else.
+ */
+const TRAVELLER_STATUS_ORDER = [
+  "Reissue Required",
+  "Name Change Required",
+  "Pending Issue",
+  "Issued",
+  "Refund Pending",
+  "Cancelled",
+  "Refunded",
+] as const satisfies readonly TicketStatus[];
 
 const TICKET_ACTION_NOTIFICATION_STATUSES = ["Name Change Required", "Reissue Required"] as const;
 
@@ -90,19 +105,29 @@ export async function adjustPnrIssuedSeatsOnStatusChange(
   }
 }
 
+/** Sets each traveller's ticket status from the tickets they hold now. Call it after the write. */
 export async function syncTravellerTicketStatus(
   ctx: MutationCtx,
-  travellerId: Id<"travellers"> | undefined,
-  ticketStatus: TicketStatus,
+  travellerIds: (Id<"travellers"> | undefined)[],
   now: number
 ) {
-  if (travellerId) {
-    await ctx.db.patch("travellers", travellerId, {
-      ticketStatus,
-      updatedAt: now,
-    });
-    await scheduleCrmMetricSync(ctx, "travellers", String(travellerId));
-  }
+  await Promise.all(
+    [...new Set(travellerIds)].map(async (travellerId) => {
+      if (!(travellerId && (await ctx.db.get("travellers", travellerId)))) {
+        return;
+      }
+      const tickets = await ctx.db
+        .query("tickets")
+        .withIndex("by_travellerId", (q) => q.eq("travellerId", travellerId))
+        .collect();
+      const held = new Set(tickets.map(({ ticketStatus }) => ticketStatus));
+      await patchWithE2eOwnership(ctx, "travellers", travellerId, {
+        ticketStatus: TRAVELLER_STATUS_ORDER.find((status) => held.has(status)) ?? "Pending Issue",
+        updatedAt: now,
+      });
+      await scheduleCrmMetricSync(ctx, "travellers", String(travellerId));
+    })
+  );
 }
 
 export async function applyTicketStatusTransitionEffects(
@@ -115,6 +140,7 @@ export async function applyTicketStatusTransitionEffects(
     now,
     previousPnrId,
     previousStatus,
+    previousTravellerId,
     travellerId,
   }: {
     effectivePnrId?: Id<"pnrs">;
@@ -124,10 +150,11 @@ export async function applyTicketStatusTransitionEffects(
     now: number;
     previousPnrId?: Id<"pnrs">;
     previousStatus?: TicketStatus;
+    previousTravellerId?: Id<"travellers">;
     travellerId?: Id<"travellers">;
   }
 ) {
-  await syncTravellerTicketStatus(ctx, travellerId, nextStatus, now);
+  await syncTravellerTicketStatus(ctx, [previousTravellerId, travellerId], now);
   await adjustPnrIssuedSeatsOnStatusChange(ctx, {
     effectivePnrId,
     now,
