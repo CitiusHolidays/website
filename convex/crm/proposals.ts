@@ -1,8 +1,8 @@
 import { paginationOptsValidator } from "convex/server";
 import { ConvexError, v } from "convex/values";
 import { internal } from "../_generated/api";
-import type { Id } from "../_generated/dataModel";
-import { internalMutation, mutation, query } from "../_generated/server";
+import type { Doc, Id } from "../_generated/dataModel";
+import { internalMutation, type MutationCtx, mutation, query } from "../_generated/server";
 import { finalizedPdfRecordResultValidator } from "./fileReturnContracts";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import {
@@ -127,6 +127,32 @@ export const sendToSales = mutation({
   returns: proposalIdResultValidator,
 });
 
+/** A Job Card opens from the proposal its Confirmed Offer names, so that proposal has to stay. */
+async function assertNoOrderUsesProposal(ctx: MutationCtx, proposal: Doc<"proposals">) {
+  const [offers, jobCard] = await Promise.all([
+    ctx.db
+      .query("confirmedOffers")
+      .withIndex("by_proposalId", (q) => q.eq("proposalId", proposal._id))
+      .collect(),
+    ctx.db
+      .query("jobCards")
+      .withIndex("by_proposalId", (q) => q.eq("proposalId", proposal._id))
+      .first(),
+  ]);
+  if (jobCard) {
+    throw new ConvexError(
+      `Cannot delete ${proposal.proposalCode} because Job Card ${jobCard.jobCode} was opened from it.`
+    );
+  }
+  const confirmed = await Promise.all(offers.map((offer) => ctx.db.get("queries", offer.queryId)));
+  const queryCodes = confirmed.flatMap((linked) => (linked ? [linked.queryCode] : []));
+  if (queryCodes.length > 0) {
+    throw new ConvexError(
+      `Cannot delete ${proposal.proposalCode} because it is the Confirmed Offer of ${queryCodes.join(", ")}. The Job Card is opened from it.`
+    );
+  }
+}
+
 export const remove = mutation({
   args: {
     proposalId: v.string(),
@@ -150,6 +176,7 @@ export const remove = mutation({
         "Only assigned Contracting or Ticketing SPOC, collaborators, and heads can delete this proposal"
       );
     }
+    await assertNoOrderUsesProposal(ctx, proposal);
     await ctx.runMutation(internal.crm.commercialFiles.markFilesDeletedForSource, {
       sourceId: String(proposalId),
       sourceType: "proposal",
