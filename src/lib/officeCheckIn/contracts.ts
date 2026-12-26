@@ -66,7 +66,15 @@ function parseLocation<Value>(value: Value): LocationReading | null {
   if (latitude === null || longitude === null || accuracyMeters === null || capturedAt === null) {
     return null;
   }
-  return { accuracyMeters, capturedAt, kind: "position", latitude, longitude };
+  const reading: LocationReading = {
+    accuracyMeters,
+    capturedAt,
+    kind: "position",
+    latitude,
+    longitude,
+  };
+  const readAt = finiteNumber(value.readAt);
+  return readAt === null ? reading : { ...reading, readAt };
 }
 
 /**

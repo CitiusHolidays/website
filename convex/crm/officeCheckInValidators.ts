@@ -46,6 +46,7 @@ export const locationReadingValidator = v.union(
     kind: v.literal("position"),
     latitude: v.number(),
     longitude: v.number(),
+    readAt: v.optional(v.number()),
   }),
   v.object({ code: literalUnion(GEOLOCATION_ERROR_CODES), kind: v.literal("error") }),
   v.object({ kind: v.literal("not_requested") })

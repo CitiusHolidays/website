@@ -316,6 +316,7 @@ describe("Office check-in: my day", () => {
         kind: "position",
         latitude: 18.52,
         longitude: 73.85,
+        readAt: expect.any(Number),
       },
     });
     await view.unmount();
@@ -351,7 +352,7 @@ describe("Office check-in: my day", () => {
     expect(watchPosition).toHaveBeenCalledTimes(1);
 
     await act(async () => {
-      answer({ code: 3 });
+      answer({ code: 1 });
       await Promise.resolve();
     });
     await act(async () => {
@@ -482,6 +483,7 @@ describe("Office check-in: my day", () => {
         kind: "position",
         latitude: 19.076_001,
         longitude: 72.877_656,
+        readAt: expect.any(Number),
       },
       reason: "market_visit",
     });
@@ -618,6 +620,90 @@ describe("Office check-in: my day", () => {
     await settle();
     expect(chooseAwayReason).toHaveBeenCalledTimes(2);
     await view.unmount();
+  });
+});
+
+describe("Office check-in: when a check doesn't pass or a day runs over", () => {
+  const statusText = (view) =>
+    view.container.querySelector('[role="status"][aria-live="polite"]').textContent;
+
+  test("Offers Check again with what to change, and keeps the clock-in time", async () => {
+    state.status = myStatus({
+      today: checkIn("staff_me", { clockIn: verification("fail", "outside_allowlist") }),
+    });
+    const view = await mount();
+    expect(view.container.textContent).toContain(
+      "If you're at the office, connect to the office internet, then check again."
+    );
+    await press(findButton(view.container, "Check again"));
+    expect(postedBody().action).toBe("clock_in");
+    expect(statusText(view)).toBe("Checked again. Your clock-in time hasn't changed.");
+    await view.unmount();
+  });
+
+  test("Shows the busy text on the button that was pressed only", async () => {
+    state.status = myStatus({
+      today: checkIn("staff_me", { clockIn: verification("fail", "outside_allowlist") }),
+    });
+    const { promise, resolve } = Promise.withResolvers();
+    fetchMock.mockImplementationOnce(() => promise);
+    const view = await mount();
+    await press(findButton(view.container, "Check again"));
+    expect(findButton(view.container, "Recording…").getAttribute("aria-busy")).toBe("true");
+    const clockOut = findButton(view.container, "Clock out");
+    expect(clockOut.getAttribute("aria-busy")).toBeNull();
+    expect(clockOut.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => resolve(Response.json({ ok: true, replayed: false })));
+    await settle();
+    expect(findButton(view.container, "Check again")).toBeTruthy();
+    await view.unmount();
+  });
+
+  const FAILED = verification("fail", "outside_allowlist");
+  const REVIEWED = {
+    decision: "accepted",
+    reason: "Seen at desk",
+    reviewedAt: 2,
+    reviewerName: "Asha Rao",
+    reviewerStaffId: "staff_asha",
+  };
+
+  test.each([
+    ["the check passed", {}],
+    ["a manager reviewed it", { clockIn: FAILED, review: REVIEWED }],
+  ])("Offers no Check again once %s", async (_when, overrides) => {
+    state.status = myStatus({ today: checkIn("staff_me", overrides) });
+    const view = await mount();
+    expect(findButton(view.container, "Check again")).toBeUndefined();
+    await view.unmount();
+  });
+
+  test("Explains a session the page can't see when the device's date is wrong", async () => {
+    fetchMock.mockImplementationOnce(async () => Response.json({ ok: true, replayed: true }));
+    const view = await mount();
+    await press(findButton(view.container, "Clock in"));
+    expect(statusText(view)).toContain("You're already clocked in.");
+    expect(statusText(view)).toContain("date and time to automatic");
+    await view.unmount();
+  });
+
+  test("Lets someone clock out after midnight, and leaves a forgotten day to a manager", async () => {
+    const hoursAgo = (hours) =>
+      checkIn("staff_me", { clockInAt: Date.now() - hours * 3_600_000, workDate: "2026-11-04" });
+    state.status = myStatus({ openFromEarlierDay: hoursAgo(9) });
+    const late = await mount();
+    expect(late.container.textContent).toContain("You're still clocked in from 04/11/2026");
+    expect(findButton(late.container, "Clock in")).toBeTruthy();
+    await press(findButton(late.container, "Clock out now"));
+    expect(postedBody().action).toBe("clock_out");
+    expect(statusText(late)).toBe("Clock-out recorded.");
+    await late.unmount();
+
+    state.status = myStatus({ openFromEarlierDay: hoursAgo(30) });
+    const forgotten = await mount();
+    expect(findButton(forgotten.container, "Clock out now")).toBeUndefined();
+    expect(forgotten.container.textContent).toContain("A manager can add the time.");
+    await forgotten.unmount();
   });
 });
 

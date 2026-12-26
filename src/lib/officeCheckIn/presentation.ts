@@ -4,12 +4,13 @@ import type {
   EnforcementMode,
   GeofenceReason,
   GeolocationErrorCode,
+  LocationReading,
   NetworkEntryKind,
   NetworkReason,
   SignalOutcome,
 } from "@convex/crm/officeCheckInVerification";
 import { displayDateFromIsoDay } from "@/lib/formatDate";
-import type { OfficeCheckInErrorCode } from "./contracts";
+import type { OfficeCheckInSubmitCode } from "./submit";
 
 /**
  * Plain-language copy and time helpers for the Office check-in view.
@@ -195,6 +196,47 @@ export function describeGeofenceReason(reason: GeofenceReason, accuracyMeters?: 
   }
 }
 
+const LOCATION_ADVICE = {
+  accuracy_too_low:
+    "turn on precise location for your browser, or use your phone near a window, then check again.",
+  boundary_uncertain: "move further inside, or near a window, then check again.",
+  not_supported: "try another browser or your phone.",
+  outside: "check again. If it still says outside, ask an admin to check the office's location.",
+  permission_denied: "allow location for this site, then check again.",
+  position_unavailable: "check that location is on for this device, then check again.",
+  stale_reading: "set this device's date and time to automatic, then check again.",
+  timeout: "check again, near a window if you can.",
+} satisfies Partial<Record<GeofenceReason, string>>;
+
+const NETWORK_ADVICE = {
+  outside_allowlist: "connect to the office internet, then check again.",
+  vpn_or_proxy_exit: "turn off your VPN, then check again.",
+} satisfies Partial<Record<NetworkReason, string>>;
+
+const SETUP_ADVICE = "ask an admin to check this office's setup.";
+
+function adviceFor<Reason extends string>(
+  advice: Partial<Record<Reason, string>>,
+  signal: { outcome: SignalOutcome; reason: Reason } | undefined
+) {
+  return signal && signal.outcome !== "pass" ? (advice[signal.reason] ?? SETUP_ADVICE) : null;
+}
+
+/**
+ * What someone who is at the office can do about a clock-in check that didn't pass. Location comes
+ * first: it is the one they can usually fix themselves.
+ */
+export function describeNextStep(check: {
+  geofence?: { outcome: SignalOutcome; reason: GeofenceReason };
+  network?: { outcome: SignalOutcome; reason: NetworkReason };
+}) {
+  const step =
+    adviceFor<GeofenceReason>(LOCATION_ADVICE, check.geofence) ??
+    adviceFor<NetworkReason>(NETWORK_ADVICE, check.network) ??
+    SETUP_ADVICE;
+  return `If you're at the office, ${step}`;
+}
+
 /**
  * Why On tour or Sales call couldn't be saved: both need the person's location, so unlike a
  * clock-in, nothing is recorded without it.
@@ -243,6 +285,7 @@ export const LOCATION_HELP = {
     steps: [
       "Open Settings, then Location, and turn it on.",
       "In your browser, allow Location for this site. In Chrome: ⋮, Settings, Site settings, Location.",
+      "In Settings, open Apps, then your browser, then Permissions, then Location, and turn on Use precise location.",
       "Come back and press the button again.",
     ],
   },
@@ -250,7 +293,7 @@ export const LOCATION_HELP = {
     label: "On an iPhone or iPad",
     steps: [
       "Open Settings, then Privacy & Security, then Location Services, and turn it on.",
-      "In the same list, open your browser (Safari Websites for Safari) and choose While Using the App.",
+      "In the same list, open your browser (Safari Websites for Safari), choose While Using the App and turn on Precise Location.",
       "Come back and press the button again.",
     ],
   },
@@ -315,6 +358,8 @@ const CHECK_IN_ERROR_COPY = {
   ALREADY_CLOCKED_OUT: "You've already clocked out today. A manager can correct your times.",
   FORBIDDEN: "This account can't clock in. Contact an admin if that's wrong.",
   INVALID_REQUEST: "The check-in couldn't be sent. Reload the page and try again.",
+  NO_CONNECTION:
+    "Citius Connect couldn't be reached, so this may not be recorded. Check your internet and press again. Pressing twice is safe.",
   NO_OFFICE_ASSIGNED: "You aren't assigned to an office yet. Ask an admin to assign you.",
   NO_STAFF_PROFILE: "Your staff profile isn't active. Contact an admin.",
   NOT_CLOCKED_IN: "You aren't clocked in, so there's nothing to clock out.",
@@ -322,11 +367,37 @@ const CHECK_IN_ERROR_COPY = {
   SESSION_LIMIT_REACHED:
     "You've reached the most sessions one day can hold. A manager can correct your times.",
   UNAUTHENTICATED: "Your session has ended. Sign in again, then retry.",
-  UNAVAILABLE: "Check-in is unavailable right now. Try again in a minute.",
-} satisfies Record<OfficeCheckInErrorCode, string>;
+  UNAVAILABLE:
+    "Check-in is unavailable right now. Try again in a minute, and tell an admin if it keeps happening.",
+} satisfies Record<OfficeCheckInSubmitCode, string>;
 
-export function describeCheckInError(code: OfficeCheckInErrorCode | null) {
-  return code ? CHECK_IN_ERROR_COPY[code] : CHECK_IN_ERROR_COPY.UNAVAILABLE;
+export function describeCheckInError(code: OfficeCheckInSubmitCode) {
+  return CHECK_IN_ERROR_COPY[code];
+}
+
+/**
+ * A session left open past midnight can still be clocked out from the page for this long after it
+ * started. Later than that it was most likely forgotten, and a manager adds the real time.
+ */
+const LATE_CLOCK_OUT_MS = 16 * 60 * 60 * 1000;
+
+export function canClockOutLate(session: { clockInAt: number }, now: number) {
+  return now - session.clockInAt <= LATE_CLOCK_OUT_MS;
+}
+
+/** Phones that share only an approximate location answer with an area at least this wide. */
+const APPROXIMATE_METERS = 1000;
+
+/** A phone sharing an approximate location never passes, however long the press waits. */
+export function sharesApproximateLocation(
+  reading: LocationReading,
+  platform: LocationHelpPlatform | null
+) {
+  return (
+    reading.kind === "position" &&
+    reading.accuracyMeters >= APPROXIMATE_METERS &&
+    (platform === "android" || platform === "iphone")
+  );
 }
 
 // ---------------------------------------------------------------------------

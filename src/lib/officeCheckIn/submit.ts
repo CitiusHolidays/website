@@ -2,6 +2,7 @@ import { isRuntimeObject, isRuntimeString } from "@/lib/runtimeValues";
 import {
   OFFICE_CHECK_IN_ERROR_CODES,
   OFFICE_CHECK_IN_PATH,
+  type OfficeCheckInErrorCode,
   type OfficeCheckInRequest,
   type OfficeCheckInResponse,
 } from "./contracts";
@@ -28,26 +29,59 @@ export function parseOfficeCheckInResponse(value: unknown): OfficeCheckInRespons
   return { code: errorCode, error, ok: false };
 }
 
-/**
- * Sends a clock-in or clock-out to the portal route. The body carries only
- * the action and the location reading: the route reads the client IP from
- * the edge, so the browser never sends one.
- */
-export async function submitOfficeCheckIn(
-  request: OfficeCheckInRequest,
-  fetcher: typeof fetch = fetch
-): Promise<OfficeCheckInResponse> {
-  const body: OfficeCheckInRequest = { action: request.action, location: request.location };
+/** `NO_CONNECTION` never comes from the route: no answer arrived, so it may or may not be recorded. */
+export type OfficeCheckInSubmitCode = OfficeCheckInErrorCode | "NO_CONNECTION";
+export type OfficeCheckInSubmitResult =
+  | { ok: true; replayed: boolean }
+  | { code: OfficeCheckInSubmitCode; ok: false };
+
+/** Long enough for a slow phone connection, short enough that a lost one doesn't look stuck. */
+const ANSWER_TIMEOUT_MS = 15_000;
+const RETRY_DELAY_MS = 1000;
+
+/** One request, or null when no answer came back. */
+async function send(body: OfficeCheckInRequest, fetcher: typeof fetch) {
   try {
     const response = await fetcher(OFFICE_CHECK_IN_PATH, {
       body: JSON.stringify(body),
       cache: "no-store",
       credentials: "same-origin",
       headers: { "content-type": "application/json" },
+      // Lets the browser finish sending when the person closes the page right after pressing.
+      keepalive: true,
       method: "POST",
+      signal: AbortSignal.timeout(ANSWER_TIMEOUT_MS),
     });
     return parseOfficeCheckInResponse(await response.json().catch(() => null));
   } catch {
-    return unavailable();
+    return null;
   }
+}
+
+/**
+ * Sends a clock-in or clock-out to the portal route. The body carries only
+ * the action and the location reading: the route reads the client IP from
+ * the edge, so the browser never sends one.
+ *
+ * A request that gets no answer, or finds check-in briefly unavailable, is
+ * sent once more. That is safe: while a session is open a second clock-in
+ * returns it, and a second clock-out returns the one just closed.
+ */
+export async function submitOfficeCheckIn(
+  request: OfficeCheckInRequest,
+  fetcher: typeof fetch = fetch,
+  retryDelayMs = RETRY_DELAY_MS
+): Promise<OfficeCheckInSubmitResult> {
+  const body: OfficeCheckInRequest = { action: request.action, location: request.location };
+  const first = await send(body, fetcher);
+  if (first && (first.ok || first.code !== "UNAVAILABLE")) {
+    return first;
+  }
+  await new Promise((resolve) => globalThis.setTimeout(resolve, retryDelayMs));
+  const second = await send(body, fetcher);
+  if (!second) {
+    return { code: "NO_CONNECTION", ok: false };
+  }
+  // The first one may have been recorded with its answer lost, so a repeat is this press's result.
+  return second.ok ? { ok: true, replayed: false } : second;
 }

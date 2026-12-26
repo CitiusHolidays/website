@@ -33,9 +33,17 @@ check-ins came from but did not match. Confirm any candidate with IT before addi
 - An accuracy limit in metres, smaller than the radius (a reading passes only when its whole
   accuracy circle fits inside the fence). Indoor phone readings are often 20 to 100 m and desktop browsers
   without GPS can be kilometres off. Readings worse than the limit are recorded as uncertain.
-  A device can first answer with the position it remembers from earlier (common on a Mac after
+  A phone usually starts with a rough position and narrows it down, so a press keeps the most
+  accurate reading and stops as soon as one is within 30 m. It waits up to 3 more seconds for a
+  better one after a reading within 100 m, and up to 8 after a rougher one. If the device says its
+  position is unavailable, the press also accepts a rougher method and waits 6 more seconds.
+  A device can also answer with the position it remembers from earlier (common on a Mac after
   sleep), so the press waits up to 10 seconds for a reading taken after it; only if none arrives is
-  the old one sent, and it is recorded as uncertain.
+  the old one sent, and it is recorded as uncertain. Clocking out never waits more than 12 seconds,
+  and clocking in 30.
+- A device whose clock is wrong can still pass. The page sends when the reading was taken and when
+  it was received, both by the device's clock, and the server uses the time between them as the
+  reading's age. Clock-in and clock-out times always come from the server.
 - Which staff use phones or laptops versus fixed desktops. Desktops usually cannot give a useful
   location, so a location-only or "both" rule will leave them uncertain.
 

@@ -62,7 +62,16 @@ function useOfficeCheckInData(shouldFetch: boolean, wantsOverview: boolean) {
   const changeDate = (value: string) => setChosenDate(value || null);
   const changeOffice = (value: string) =>
     setOfficeFilter(team?.offices.find((office) => office.id === value)?.id ?? null);
-  return { changeDate, changeOffice, officeFilter, overview, status, team, workDate };
+  return {
+    changeDate,
+    changeOffice,
+    officeFilter,
+    overview,
+    referenceNow,
+    status,
+    team,
+    workDate,
+  };
 }
 
 function PageTitle() {
@@ -100,7 +109,7 @@ function OfficeTodaySection({
   const { workDate } = data;
   return (
     <>
-      <MyDayPanel status={status} />
+      <MyDayPanel referenceNow={data.referenceNow} status={status} />
       {status.canOversee && workDate ? (
         <TeamDayPanel
           officeId={data.officeFilter ?? ""}

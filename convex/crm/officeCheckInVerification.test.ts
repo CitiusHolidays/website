@@ -875,4 +875,19 @@ describe("Away answer locations", () => {
       problem: "stale",
     });
   });
+
+  test("A device clock that is wrong doesn't make a fresh reading stale", () => {
+    for (const drift of [-3_600_000, -121_000, 31_000, 3_600_000]) {
+      const readAt = SERVER_NOW + drift;
+      const fresh = reading({ capturedAt: readAt - 2000, readAt });
+      expect(awayLocationFrom(fresh, SERVER_NOW)).toMatchObject({
+        location: { capturedAt: SERVER_NOW - 2000 },
+      });
+      // The device's remembered position keeps its own age, whatever its clock says.
+      const remembered = reading({ capturedAt: readAt - 121_000, readAt });
+      expect(awayLocationFrom(remembered, SERVER_NOW)).toEqual({
+        problem: "stale",
+      });
+    }
+  });
 });

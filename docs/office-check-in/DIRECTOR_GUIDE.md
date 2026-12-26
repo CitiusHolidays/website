@@ -36,6 +36,10 @@ In the menu, open **Me**, then **Office check-in**, and switch from **Today** to
 
 - Press **Clock in** on your phone and allow location. The check should say **Pass**. Indoors
   it may say **Uncertain**, which is fine.
+- If it says **Uncertain** or **Fail** and you're in the office, the page says what to change. Then
+  press **Check again**. It repeats the check and keeps your clock-in time.
+- If it keeps saying the location wasn't precise enough, precise location is probably off for the
+  browser on that phone. The page then shows where to turn it on.
 - If location is blocked (most often on a laptop whose Mac or Windows location setting is off for
   the browser), the page shows the steps to turn it on for that device.
 - Press **Clock out**. Your time appears.
@@ -76,6 +80,9 @@ haven't said where they are.
 Look at **Team today** for **Fail** or **Uncertain** (no answer given) and for answers you
 didn't expect. Ask the person what happened, then use **Review**, **Correct times** or **Add a
 session**. A result is a prompt to ask, not proof someone was absent.
+
+Someone who works past midnight sees **Clock out now** for the day before, up to 16 hours after they
+clocked in. After that, use **Correct times**.
 
 After clocking out, anyone can press **Clock in again** the same day. To remove a wrong session,
 open the person and press **Delete session**: Admin's delete removes it completely, and a

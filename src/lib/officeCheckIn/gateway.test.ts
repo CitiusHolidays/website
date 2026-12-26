@@ -34,6 +34,7 @@ const position = {
   kind: "position",
   latitude: 19.07,
   longitude: 72.87,
+  readAt: 1_700_000_001_000,
 };
 const good = { action: "clock_in", location: position };
 

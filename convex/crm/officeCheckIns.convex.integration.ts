@@ -579,6 +579,30 @@ describe("Duplicate, concurrent and closing calls", () => {
     expect(await auditFor(t, "clock_in_retry")).toHaveLength(2);
   });
 
+  test("A phone with the wrong time passes in the office, and an old position still doesn't", async () => {
+    const t = createHarness();
+    const { offices } = await seed(t);
+    await seedRule(t, offices.delhi, { requirement: "geofence" });
+    const readAt = NOW.getTime() + 20 * 60_000;
+    const old = await clockIn(t, "delhi_rep", HOME_IP, {
+      ...IN_FENCE,
+      capturedAt: readAt - 45 * 60_000,
+      readAt,
+    });
+    expect(old.checkIn).toMatchObject({
+      clockIn: { geofence: { outcome: "uncertain", reason: "stale_reading" } },
+    });
+    const fresh = await clockIn(t, "delhi_rep", HOME_IP, {
+      ...IN_FENCE,
+      capturedAt: readAt - 1000,
+      readAt,
+    });
+    expect(fresh.checkIn).toMatchObject({
+      clockIn: { geofence: { outcome: "pass", reason: "inside" } },
+      clockInAt: NOW.getTime(),
+    });
+  });
+
   test("Retry after a permission-denied first attempt leaves exactly two audit rows", async () => {
     const t = createHarness();
     const { offices } = await seed(t);
@@ -686,9 +710,33 @@ describe("Duplicate, concurrent and closing calls", () => {
       replayed: false,
     });
     expect(await allCheckIns(t)).toHaveLength(1);
-    // Nothing is open any more and today has no record.
+    // A repeat of the same press gets the session it just closed.
+    vi.setSystemTime(NOW.getTime() + 60_000);
+    expect(await clockOut(t, "delhi_rep")).toMatchObject({
+      checkIn: { _id: forgotten._id, clockOutAt: NOW.getTime() },
+      replayed: true,
+    });
+    // Later, nothing is open any more and today has no record.
+    vi.setSystemTime(NOW.getTime() + 3 * 60_000);
     await expect(clockOut(t, "delhi_rep")).rejects.toThrow("NOT_CLOCKED_IN");
     expect(await auditFor(t, "clock_out")).toHaveLength(1);
+  });
+
+  test("A repeated clock-out after midnight never closes an older forgotten session", async () => {
+    const t = createHarness();
+    await seed(t);
+    vi.setSystemTime(new Date("2026-03-28T04:00:00.000Z"));
+    const forgotten = (await clockIn(t, "delhi_rep")).checkIn;
+    vi.setSystemTime(new Date("2026-03-29T12:00:00.000Z"));
+    const late = (await clockIn(t, "delhi_rep")).checkIn;
+    vi.setSystemTime(new Date("2026-03-29T19:00:00.000Z"));
+    expect((await clockOut(t, "delhi_rep")).checkIn._id).toBe(late._id);
+    expect(await clockOut(t, "delhi_rep")).toMatchObject({
+      checkIn: { _id: late._id },
+      replayed: true,
+    });
+    const older = await t.run(async (ctx) => ctx.db.get("officeCheckIns", forgotten._id));
+    expect(older).toMatchObject({ status: "open" });
   });
 
   test("Clock-out without an open record is refused and writes nothing", async () => {

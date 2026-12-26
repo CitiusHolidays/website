@@ -169,13 +169,22 @@ async function sessionsOn(ctx: Pick<QueryCtx, "db">, staffId: Id<"staffUsers">, 
   return sessions.sort(newestFirst);
 }
 
-/** The newest open session from a work date before `workDate`, if any. */
-async function openBefore(ctx: Pick<QueryCtx, "db">, staffId: Id<"staffUsers">, workDate: string) {
-  const earlier = await ctx.db
+/** A person's most recent sessions from work dates before `workDate`. */
+async function sessionsBefore(
+  ctx: Pick<QueryCtx, "db">,
+  staffId: Id<"staffUsers">,
+  workDate: string
+) {
+  return await ctx.db
     .query("officeCheckIns")
     .withIndex("by_staffId_and_workDate", (q) => q.eq("staffId", staffId).lt("workDate", workDate))
     .order("desc")
     .take(SESSIONS_PER_DAY_LIMIT);
+}
+
+/** The newest open session from a work date before `workDate`, if any. */
+async function openBefore(ctx: Pick<QueryCtx, "db">, staffId: Id<"staffUsers">, workDate: string) {
+  const earlier = await sessionsBefore(ctx, staffId, workDate);
   return earlier.find((record) => record.status === "open") ?? null;
 }
 
@@ -197,8 +206,11 @@ function latestClosed(sessions: readonly CheckInDoc[]) {
  * Which session a clock-out closes. Today's open session first. If every
  * session today is closed the call is a replay (double submit, second tab,
  * retry) of the latest one, so an older forgotten session is never closed by
- * accident. An earlier open session is closed only when today has none.
+ * accident. An earlier open session is closed only when today has none, and
+ * a repeat within CLOCK_OUT_REPEAT_MS of closing one replays it too.
  */
+const CLOCK_OUT_REPEAT_MS = 2 * 60 * 1000;
+
 async function clockOutTarget(
   ctx: MutationCtx,
   staff: Doc<"staffUsers">,
@@ -217,7 +229,12 @@ async function clockOutTarget(
   if (closed) {
     return { record: closed, replayed: true };
   }
-  const earlierOpen = await openBefore(ctx, staff._id, today);
+  const earlier = await sessionsBefore(ctx, staff._id, today);
+  const justClosed = latestClosed(earlier);
+  if (justClosed?.clockOut && now - justClosed.clockOut.evaluatedAt < CLOCK_OUT_REPEAT_MS) {
+    return { record: justClosed, replayed: true };
+  }
+  const earlierOpen = earlier.find((record) => record.status === "open");
   return earlierOpen ? { record: earlierOpen, replayed: false } : null;
 }
 
