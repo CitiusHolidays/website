@@ -152,17 +152,30 @@ a caller with no office passport read authority.
 **A sheet row without a number finds its guest.** Matching on the exact full name made a second
 guest when the CRM had "PAT PENDING" and the sheet had surname PENDING, given name PAT. Such a row
 now also matches the one guest on the Job Card whose surname and given names agree in either order,
-ignoring case and spaces. When two fit that way, or the row has a passport number, it matches as
-before.
+ignoring case and spaces.
 
-**A sheet row that fits two guests of one name is refused.** Nothing in such a row says which guest
-it means, and the import used to update the last one. A row that neither its passport number nor its
-import key ties to a guest, and whose full name is exactly that of two or more guests, now changes
-none of them and adds nobody. That includes a row with a number that no guest on the Job Card has: it
-may be a new passport of either. The window lists the row before the upload, and the import reports
-it, with the reason. Rows recognised by their number or their import key are not affected; a number
-saved before numbers were hashed counts too. When only one guest has the name, a row with another
-number still updates that guest.
+**A name never overwrites another guest's passport.** Two kinds of row are refused: they change nobody
+and add nobody. The window lists them before the upload, and the import reports them, with the reason.
+
+- *The name fits two or more guests.* Nothing in such a row says which guest it means, and the import
+  used to update one of them. Guests have the same name when their full names are the same, or when
+  their surname and given names agree in either order, because a sheet prints "ANNA ERIKSSON" and
+  "ERIKSSON ANNA" alike. A row with a number that no guest on the Job Card has is refused too: it may
+  be a new passport of either.
+- *The guest's own number is on another row.* When no guest has the row's number, and the guest it
+  fits by import key or name has their saved number on another row of the same sheet, the two rows are
+  two people. The browser sends each batch the numbers of the others, so this covers a long sheet;
+  the server hashes them on arrival and stores none.
+
+Rows recognised by their passport number are never refused this way. A number is found with or without
+spaces, and when it was saved before numbers were hashed: the few records whose last four fit are
+opened and compared. Rows recognised by an import key are safe from the first refusal, unless the key
+holds only a name. Such a key says no more than the name does, and counts only while nobody on the Job
+Card has that full name. When only one guest has the name, a row with another number still updates that
+guest.
+
+*Left as it was:* two new people of one name in one sheet, neither yet on the Job Card, become one
+guest.
 
 ## What the parser can get wrong
 

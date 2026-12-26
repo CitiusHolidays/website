@@ -15,7 +15,13 @@ import {
 import { createActivity, jobCardRecordGrant, PERMISSIONS, type PortalAccess } from "./lib";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { pendingPassportCheck } from "./lib/passportCheckRules";
-import { fullNameKey, sheetNameKeys, storedNameKeys } from "./lib/travellerNames";
+import {
+  fullNameKey,
+  sharedNameKeys,
+  sheetNameKeys,
+  storedNameKeys,
+  type TravellerNames,
+} from "./lib/travellerNames";
 import { buildTravellerListSearchText, markListSearchDirty } from "./listSearch";
 import {
   endPassportCheckOnRename,
@@ -74,8 +80,15 @@ export interface TravellerMatchIndex {
 /** What told a row's guest apart: the passport number, the import key, or only the name. */
 export type TravellerMatchBasis = "importKey" | "name" | "passport";
 
-/** The Job Card's guests by the keys of `storedNameKeys`; one key may name several. */
-type GuestsByName = Map<string, Doc<"travellers">[]>;
+/** The Job Card's guests as the preview looks them up. */
+export interface GuestIndex {
+  byId: Map<Id<"travellers">, Doc<"travellers">>;
+  byImportKey: Map<string, Doc<"travellers">>;
+  /** The guests under each of their `sharedNameKeys`; one key may name several. */
+  byName: Map<string, Doc<"travellers">[]>;
+  byPassportHash: Map<string, Doc<"travellers">>;
+  passports: Map<Id<"travellers">, Doc<"passportDetails">>;
+}
 
 interface TravellerMatchRow {
   fullName: string;
@@ -108,88 +121,57 @@ export async function getOfficeVisibleJob(
 }
 
 /** Only travellers the importer may see are matched, so a preview names nobody else. */
-export async function buildTravellerMatchIndex(
+export async function buildGuestIndex(
   ctx: QueryCtx,
   jobCardId: Id<"jobCards">,
   scope: TravellerGroupScope
-): Promise<
-  TravellerMatchIndex & {
-    guestsByName: GuestsByName;
-    /** Every guest under their exact full name (`fullNameKey`). */
-    guestsByFullName: Map<string, Id<"travellers">[]>;
-    passports: Map<Id<"travellers">, Doc<"passportDetails">>;
-  }
-> {
+): Promise<GuestIndex> {
   const onJob = await ctx.db
     .query("travellers")
     .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
     .collect();
-  const sameJob = onJob.filter((traveller) => travellerInGroupScope(scope, traveller));
-
-  const byImportKey = new Map<string, TravellerDoc>();
-  const byNormalizedName = new Map<string, TravellerDoc>();
-  const byPassportHash = new Map<string, TravellerDoc>();
-  const guestsByFullName = new Map<string, Id<"travellers">[]>();
-
-  for (const traveller of sameJob) {
-    if (traveller.importKey) {
-      byImportKey.set(traveller.importKey, traveller);
+  const guests = onJob.filter((traveller) => travellerInGroupScope(scope, traveller));
+  const records = await Promise.all(guests.map(({ _id }) => passportDetailsOf(ctx, _id)));
+  const index: GuestIndex = {
+    byId: new Map(),
+    byImportKey: new Map(),
+    byName: new Map(),
+    byPassportHash: new Map(),
+    passports: new Map(),
+  };
+  for (const [position, guest] of guests.entries()) {
+    index.byId.set(guest._id, guest);
+    if (guest.importKey) {
+      index.byImportKey.set(guest.importKey, guest);
     }
-    const name = fullNameKey(traveller);
-    byNormalizedName.set(name, traveller);
-    guestsByFullName.set(name, [...(guestsByFullName.get(name) ?? []), traveller._id]);
-  }
-
-  const passports = new Map<Id<"travellers">, Doc<"passportDetails">>();
-  const passportRows = await Promise.all(
-    sameJob.map((traveller: TravellerDoc) =>
-      ctx.db
-        .query("passportDetails")
-        .withIndex("by_travellerId", (q) => q.eq("travellerId", traveller._id))
-        .unique()
-    )
-  );
-  for (let index = 0; index < sameJob.length; index += 1) {
-    const passport = passportRows[index];
+    for (const key of sharedNameKeys(guest)) {
+      index.byName.set(key, [...(index.byName.get(key) ?? []), guest]);
+    }
+    const passport = records[position];
     if (passport) {
-      passports.set(passport.travellerId, passport);
+      index.passports.set(guest._id, passport);
     }
     if (passport?.passportNumberHash) {
-      byPassportHash.set(passport.passportNumberHash, sameJob[index]);
+      index.byPassportHash.set(passport.passportNumberHash, guest);
     }
   }
-
-  return {
-    byImportKey,
-    byNormalizedName,
-    byPassportHash,
-    guestsByFullName,
-    guestsByName: guestsByNameKey(sameJob),
-    passports,
-  };
+  return index;
 }
 
-export function guestsByNameKey(travellers: Doc<"travellers">[]) {
-  const guests: GuestsByName = new Map();
-  for (const traveller of travellers) {
-    for (const key of storedNameKeys(traveller)) {
-      guests.set(key, [...(guests.get(key) ?? []), traveller]);
-    }
-  }
-  return guests;
-}
+const NOT_KEY_TEXT = /[^a-z0-9]+/g;
+const keyText = (value: string) => value.toLowerCase().replace(NOT_KEY_TEXT, "");
+
+/** Whether a row's import key says no more than its name: no number, birth date or contact. */
+export const isNameOnlyKey = ({ fullName, importKey }: { fullName: string; importKey: string }) =>
+  keyText(importKey) === keyText(fullName);
 
 /**
- * The guest a row without a passport number means when nothing else found them: the only one of
- * these whose surname and given names agree with the row's, in either order. A sheet writes the
- * surname first, and a guest may be stored the other way round.
+ * Whether a row without a passport number means this guest by surname and given names, in either
+ * order. A sheet writes the surname first, and a guest may be stored the other way round.
  */
-export function findGuestByNameParts(guestsByName: GuestsByName, row: InternalPassengerImportRow) {
-  if (row.passportNumberHash) {
-    return null;
-  }
-  const guests = new Set(sheetNameKeys(row).flatMap((key) => guestsByName.get(key) ?? []));
-  return guests.size === 1 ? ([...guests][0] ?? null) : null;
+export function fitsByNameParts(row: InternalPassengerImportRow, guest: TravellerNames) {
+  const keys = storedNameKeys(guest);
+  return !row.passportNumberHash && sheetNameKeys(row).some((key) => keys.has(key));
 }
 
 export function findTravellerMatchInIndex(
@@ -209,20 +191,6 @@ export function findTravellerMatchInIndex(
     }
   }
   return index.byNormalizedName.get(fullNameKey(row)) ?? null;
-}
-
-/** How `findTravellerMatchInIndex` found this guest. */
-export function travellerMatchBasis(
-  index: TravellerMatchIndex,
-  row: TravellerMatchRow,
-  match: TravellerDoc
-): TravellerMatchBasis {
-  if (
-    passportHashesOf(row).some((passportHash) => index.byPassportHash.get(passportHash) === match)
-  ) {
-    return "passport";
-  }
-  return row.importKey && index.byImportKey.get(row.importKey) === match ? "importKey" : "name";
 }
 
 export function summarizeRoomTypesFromRows(rows: Array<{ roomType?: string }>) {

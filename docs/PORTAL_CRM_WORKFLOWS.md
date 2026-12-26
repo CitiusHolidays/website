@@ -339,13 +339,21 @@ Traveller master, rooming, passport, visa, and ticketing templates include Trave
 
 A row that has no passport number and is not recognised by its import key or full name updates the
 one guest on the Job Card whose surname and given names agree with the row's, in either order and
-ignoring case and spaces. When two guests fit that way, the row adds a guest. When neither the row's
-passport number nor its import key belongs to a guest, and its full name is exactly that of two or
-more guests, the row is not uploaded, with a number or without: it changes none of them and adds
-nobody. The import window lists it with the reason. Give the row the passport number saved for the
-right guest, or give one of the guests another name, and import again. A row with no passport details
-leaves the stored ones, and their check, alone. A passenger sheet still sets the passport status:
-`Pending` when the row gives neither a status nor passport details.
+ignoring case and spaces. An import key made of the name alone counts as the name, not as a key.
+
+A row that may mean the wrong guest is not uploaded. It changes nobody and adds nobody, and the import
+window lists it with the reason, before the upload and after it. There are two such rows:
+
+- **Its name fits two or more guests**, and neither its passport number nor its import key belongs to
+  one. The full name counts, and so do the surname and given names in either order. Give the row the
+  passport number saved for the right guest and import again, or change the guest on the Job Card.
+- **It has a passport number that no guest has, and the guest it fits has their own saved number on
+  another row of the sheet.** Add the person to the Job Card with that number and import again.
+
+A new passport number typed for the one guest who has the name still updates that guest.
+
+A row with no passport details leaves the stored ones, and their check, alone. A passenger sheet still
+sets the passport status: `Pending` when the row gives neither a status nor passport details.
 
 A staff check marks a traveller's passport verified or in need of a correction
 ([ADR 0022](adr/0022-passport-details-from-the-scan-and-a-staff-check.md)). It goes back to pending

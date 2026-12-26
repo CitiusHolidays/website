@@ -30,6 +30,7 @@ export const passengerImportPreviewResultValidator = v.object({
 });
 /** The preview as the import itself reads it, with how each row found its guest. */
 export const passengerImportMatchesValidator = v.object({
+  guestsWithNumberOnSheet: v.array(v.id("travellers")),
   roomSummary: v.record(v.string(), v.number()),
   rows: v.array(
     v.object({

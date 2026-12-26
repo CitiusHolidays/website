@@ -55,6 +55,7 @@ import {
   importRowResultValidator,
   passengerImportBatchResultValidator,
   previewPassengerImportRowsHandler,
+  sheetPassportNumberValidator,
 } from "./passengerImportRows";
 import { resolveImportedGuardianLinksHandler } from "./travellerGuardians";
 
@@ -62,6 +63,7 @@ export const previewPassengerImportRows = internalQuery({
   args: {
     access: portalAccessArgumentValidator,
     jobCardId: v.id("jobCards"),
+    otherPassportNumbers: v.optional(v.array(sheetPassportNumberValidator)),
     rows: v.array(internalPassengerImportRow),
   },
   handler: previewPassengerImportRowsHandler,

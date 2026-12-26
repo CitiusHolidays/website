@@ -21,6 +21,7 @@ import {
   mergeRoomSummaries,
   preparePassengerRows,
   publicPassengerImportRow,
+  sheetPassportNumbers,
 } from "./importRows";
 import { IMPORT_WORKER_CONCURRENCY, mapWithConcurrency } from "./importWorkerPolicy";
 import type { PortalAccess } from "./lib";
@@ -42,6 +43,7 @@ const previewPassengerImportRowsRef = makeFunctionReference<
   {
     access: PortalAccess;
     jobCardId: Id<"jobCards">;
+    otherPassportNumbers: ReturnType<typeof sheetPassportNumbers>;
     rows: ReturnType<typeof preparePassengerRows>;
   },
   PassengerImportPreview
@@ -88,6 +90,7 @@ export function passengerExportPaginationOptions(cursor: string | null): Paginat
 export const previewPassengerImport = action({
   args: {
     jobCardId: v.id("jobCards"),
+    otherPassportNumbers: v.optional(v.array(v.string())),
     rows: v.array(publicPassengerImportRow),
   },
   handler: async (ctx, args): Promise<Infer<typeof passengerImportPreviewResultValidator>> => {
@@ -97,12 +100,14 @@ export const previewPassengerImport = action({
     const access = await requireImportAccess(ctx, args.rows);
     const preparedRows = preparePassengerRows(args.rows);
     const batches = chunkRows(preparedRows, IMPORT_BATCH_SIZE);
+    const otherPassportNumbers = sheetPassportNumbers(args.otherPassportNumbers);
     let roomSummary: Record<string, number> = {};
 
     const batchResults = await mapWithConcurrency(batches, IMPORT_WORKER_CONCURRENCY, (batch) =>
       ctx.runQuery(previewPassengerImportRowsRef, {
         access,
         jobCardId: args.jobCardId,
+        otherPassportNumbers,
         rows: batch,
       })
     );
@@ -133,6 +138,7 @@ export const commitPassengerImport = action({
         total: v.number(),
       })
     ),
+    otherPassportNumbers: v.optional(v.array(v.string())),
     rows: v.array(publicPassengerImportRow),
   },
   handler: async (ctx, args): Promise<PassengerImportCommitResult> => {

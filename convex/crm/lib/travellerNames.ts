@@ -45,6 +45,14 @@ export function storedNameKeys(names: TravellerNames) {
   return new Set((spelled.length > 0 ? spelled : [comparable(names.fullName)]).map(withoutSpaces));
 }
 
+/**
+ * The keys under which a name on a sheet can be another one: the full name, and both orders of the
+ * parts, because a sheet may print either.
+ */
+export function sharedNameKeys(names: TravellerNames) {
+  return storedNameKeys(names).add(withoutSpaces(comparable(names.fullName)));
+}
+
 /** The keys a sheet row looks a guest up by; none unless it has a surname and given names. */
 export function sheetNameKeys(names: TravellerNames) {
   return spelledFromParts(names).map(withoutSpaces);

@@ -6,6 +6,7 @@ import {
   chunkPassengerImportRows,
   combinePassengerImportBatchResults,
   digestPassengerImportSource,
+  otherPassportNumbersOf,
   type PassengerImportBatchProgress,
   runPassengerImportBatchSequence,
 } from "@/lib/portal/passengerImportClient";
@@ -242,8 +243,15 @@ export function usePortalWorkspaceMutations() {
     args: Parameters<typeof previewPassengerImportBatch>[0]
   ) => {
     const batches = chunkPassengerImportRows(args.rows);
+    const otherPassportNumbers = otherPassportNumbersOf(batches);
     const results = await Promise.all(
-      batches.map((rows) => previewPassengerImportBatch({ jobCardId: args.jobCardId, rows }))
+      batches.map((rows, batchIndex) =>
+        previewPassengerImportBatch({
+          jobCardId: args.jobCardId,
+          otherPassportNumbers: otherPassportNumbers[batchIndex],
+          rows,
+        })
+      )
     );
     const roomSummary: Record<string, number> = {};
     for (const result of results) {
@@ -265,6 +273,7 @@ export function usePortalWorkspaceMutations() {
     if (batches.length === 0) {
       throw new Error("Passenger import requires at least one row");
     }
+    const otherPassportNumbers = otherPassportNumbersOf(batches);
     const sourceDigest = await digestPassengerImportSource(args.jobCardId, args.rows);
     const importKinds = Array.from(
       new Set(args.rows.map((row) => String(row.importKind ?? "passenger")))
@@ -282,6 +291,7 @@ export function usePortalWorkspaceMutations() {
             sourceDigest,
             total: args.rows.length,
           },
+          otherPassportNumbers: otherPassportNumbers[batchIndex],
           rows,
         }),
       onBatchCompleted

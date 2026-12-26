@@ -47,6 +47,12 @@ export async function readPassportPayload(ciphertext: string) {
   return payload && knownPassportFields(payload);
 }
 
+/** The hash of the number a stored payload holds, however the number was hashed beside it. */
+export async function payloadNumberHash(ciphertext: string) {
+  const number = (await readPassportPayload(ciphertext))?.number;
+  return number ? await hashPassportNumber(number) : undefined;
+}
+
 /** Patches the traveller's copies of the passport state and keeps the list search in step. */
 export async function patchPassportTraveller(
   ctx: MutationCtx,
