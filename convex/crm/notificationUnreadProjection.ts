@@ -85,7 +85,11 @@ function checkedCounter(current: number, delta: number) {
 
 const projectionUpdateQueues = new WeakMap<MutationCtx, Map<string, Promise<unknown>>>();
 
-async function serializeProjectionUpdate<Result>(
+/**
+ * Runs one read-then-write at a time for each key of a transaction. Parallel publications share a
+ * transaction, so without this two of them can both find no row and both insert one.
+ */
+export async function serializeProjectionUpdate<Result>(
   ctx: MutationCtx,
   key: string,
   operation: () => Promise<Result>
