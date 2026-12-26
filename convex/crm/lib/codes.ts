@@ -9,6 +9,7 @@ const CODE_FIELD_BY_TABLE = {
   proposals: "proposalCode",
   queries: "queryCode",
 } satisfies Record<string, string>;
+const CODE_NUMBER_PATTERN = /-(\d+)$/;
 const NON_LETTER_PATTERN = /[^A-Za-z]/g;
 const WHITESPACE_PATTERN = /\s+/;
 
@@ -57,6 +58,27 @@ function codeFromRow(row: CodeRow, codeField: string): string | null {
   return null;
 }
 
+async function retiredCode(ctx: QueryCtx | MutationCtx, tableName: CodeTableName) {
+  return await ctx.db
+    .query("retiredCodes")
+    .withIndex("by_table", (q) => q.eq("table", tableName))
+    .unique();
+}
+
+/** Remembers a deleted record's number, so `nextCode` never gives it to another record. */
+export async function retireCode(ctx: MutationCtx, tableName: "proposals", code: string) {
+  const number = Number(code.match(CODE_NUMBER_PATTERN)?.[1] ?? 0);
+  const retired = await retiredCode(ctx, tableName);
+  if (number <= (retired?.highest ?? 0)) {
+    return;
+  }
+  if (retired) {
+    await ctx.db.patch("retiredCodes", retired._id, { highest: number });
+  } else {
+    await ctx.db.insert("retiredCodes", { highest: number, table: tableName });
+  }
+}
+
 export async function nextCode(
   ctx: QueryCtx | MutationCtx,
   tableName: CodeTableName,
@@ -75,7 +97,8 @@ export async function nextCode(
         `^(?:${escapedPrefix}-(\\d+)(?:-[A-Z]{1,4})?|${escapedPrefix}/[A-Z]{1,4}/(\\d+)/\\d{2}-\\d{2})$`
       )
     : new RegExp(`^${escapedPrefix}-(\\d+)$`);
-  let max = 0;
+  const retired = await retiredCode(ctx, tableName);
+  let max = retired?.highest ?? 0;
 
   for (const row of rows) {
     const code = codeField ? codeFromRow(row, codeField) : null;

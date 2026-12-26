@@ -13,7 +13,7 @@ export {
   BULK_DELETE_MUTATION_BATCH_SIZE,
   requestedProposalQueryIds,
 } from "./lib/bulkOps";
-export { creatorInitials, deleteStorageFile, nextCode } from "./lib/codes";
+export { creatorInitials, deleteStorageFile, nextCode, retireCode } from "./lib/codes";
 export {
   canActAsLeaveHeadReviewer,
   canHeadReview,

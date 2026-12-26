@@ -2844,6 +2844,17 @@ export default defineSchema({
     .index("by_jobCardId", ["jobCardId"])
     .index("by_travellerId", ["travellerId"]),
 
+  /** The highest number of a deleted record's code, so the next record never takes it. */
+  retiredCodes: defineTable({
+    highest: v.number(),
+    table: v.union(
+      v.literal("approvalRequests"),
+      v.literal("jobCards"),
+      v.literal("proposals"),
+      v.literal("queries")
+    ),
+  }).index("by_table", ["table"]),
+
   sacredBharatGroupMembers: defineTable({
     authUserId: v.string(),
     groupId: v.id("sacredBharatGroups"),

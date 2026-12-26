@@ -14,6 +14,7 @@ import {
   PERMISSIONS,
   publishWorkflowNotification,
   requireStaff,
+  retireCode,
 } from "./lib";
 import { patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { markListSearchDirty } from "./listSearch";
@@ -220,6 +221,7 @@ export const remove = mutation({
       deleteEntityNotifications(ctx, "proposal", proposalId),
       deleteProposalQueryLinks(ctx, proposalId),
       ctx.db.delete("proposals", proposalId),
+      retireCode(ctx, "proposals", proposal.proposalCode),
     ]);
     await markListSearchDirty(ctx, "proposals", String(proposalId));
     await scheduleCrmMetricSync(ctx, "proposals", String(proposalId));
