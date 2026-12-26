@@ -69,6 +69,18 @@ expiry date (for the expiry warnings), the last four characters of the number, a
 (to find duplicates) and the Drive id of the scan they were read from. A field nobody knows is
 absent.
 
+**The number hash does not protect the number.** It is a plain SHA-256, with no key and no salt, and
+the last four characters stand beside it in the clear. An Indian number is one letter and seven
+digits, so the last four leave 26,000 to try: anyone who can read both columns gets the number back
+in well under a second. So can anyone with a list of numbers to compare. Before this decision only
+imported passports had the hash. Now every upload with a number, applied scan and check stores it
+too, so more passports are open to this. The hash never leaves the server, and it goes with the
+record.
+
+*Open, for the owner to decide:* a keyed hash (HMAC-SHA-256 under a key derived from
+`ENCRYPTION_KEY`) would close this. It needs every stored hash made again, once, which is a migration,
+and imports would not recognise a guest by number until that is done. This branch does neither.
+
 **A person decides, and the decision is on the record.** A passport's check is `pending`,
 `verified` or `correction_required`. In `passportDetails` pending is stored as the absence of a
 decision, so every record from before this decision is pending and nothing had to be migrated.
@@ -172,6 +184,8 @@ measured. This is why nothing a scan reads counts as checked until a person has 
   when.
 - The CRM holds more passport data than under ADR 0021, but in the same encrypted form and behind the
   same authority as an uploaded passport. No permission, job or Live Feature Control was added.
+- The number hash, which can be reversed, is stored for more passports than before. Whether to key it
+  is the owner's decision.
 - A verified passport goes back to pending for a small correction of the name. That is deliberate.
 - Every `pending` traveller of the list has something to check. One with no scan and no details is
   `none`, even when the passport is marked `Received`.
