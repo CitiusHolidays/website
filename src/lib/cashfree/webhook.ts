@@ -76,11 +76,17 @@ export interface CashfreeWebhookResult {
   received: true;
 }
 
-/** A signed event this handler cannot read safely. The message names the field, never its value. */
+/**
+ * A signed event this handler cannot read safely. The message names the field, never its value, and
+ * then the event by its type and provider ids, so that its money can be found in Cashfree.
+ */
 export class CashfreeWebhookPayloadError extends Error {
-  constructor(problem: string) {
-    super(`Invalid Cashfree webhook payload: ${problem}`);
+  readonly problem: string;
+
+  constructor(problem: string, event = "") {
+    super(`Invalid Cashfree webhook payload: ${problem}${event && ` (${event})`}`);
     this.name = "CashfreeWebhookPayloadError";
+    this.problem = problem;
   }
 }
 
@@ -116,7 +122,18 @@ type CashfreeEvent =
     }
   | { events: CashfreeLinkEvent[]; kind: "link" };
 
-const EVENT_TYPE = /^[A-Z_]{1,64}$/;
+const EVENT_TYPE = /^[A-Z][A-Z0-9_]{0,63}$/;
+/**
+ * Ids that Cashfree or this site made up. Anything else in an id's place could be free text about
+ * a person, a phone number included.
+ */
+const LOGGABLE_IDS = {
+  cf_link_id: /^\d{1,30}$/,
+  cf_payment_id: /^\d{1,30}$/,
+  cf_refund_id: /^\d{1,30}$/,
+  link_id: /^cit_[A-Za-z0-9_-]{1,46}$/,
+  order_id: /^(?:cit|CFPay)_[A-Za-z0-9_-]{1,60}$/,
+};
 const LINK_ENDINGS = new Map<JsonValue, "cancelled" | "expired">([
   ["CANCELLED", "cancelled"],
   ["EXPIRED", "expired"],
@@ -243,7 +260,17 @@ function readEvent(type: string, data: JsonObject): CashfreeEvent {
   }
 }
 
-function readBody(text: string) {
+/** The type and ids of an event that could not be read, as far as they are safe to write down. */
+function describeEvent({ data, type }: JsonObject) {
+  const parts = isJsonObject(data) ? [data, ...Object.values(data).filter(isJsonObject)] : [];
+  const ids = Object.entries(LOGGABLE_IDS).flatMap(([field, allowed]) => {
+    const id = parts.map((part) => idText(part[field])).find((text) => text && allowed.test(text));
+    return id ? [`${field} ${id}`] : [];
+  });
+  return [isRuntimeString(type) && EVENT_TYPE.test(type) ? type : "no type", ...ids].join(", ");
+}
+
+function readBody(text: string): JsonObject {
   let body: JsonValue;
   try {
     body = parseCashfreeJson(text);
@@ -253,11 +280,23 @@ function readBody(text: string) {
   if (!isJsonObject(body)) {
     throw new CashfreeWebhookPayloadError("the body is not a JSON object");
   }
+  return body;
+}
+
+function readTypedEvent(body: JsonObject) {
   const { data, type } = body;
-  if (!(isRuntimeString(type) && EVENT_TYPE.test(type))) {
-    throw new CashfreeWebhookPayloadError("type is missing");
+  try {
+    if (!(isRuntimeString(type) && EVENT_TYPE.test(type))) {
+      throw new CashfreeWebhookPayloadError("type is missing");
+    }
+    return { event: readEvent(type, isJsonObject(data) ? data : {}), type };
+  } catch (cause) {
+    if (cause instanceof CashfreeWebhookPayloadError) {
+      // biome-ignore lint/style/useErrorCause: the same error, now naming its event.
+      throw new CashfreeWebhookPayloadError(cause.problem, describeEvent(body));
+    }
+    throw cause;
   }
-  return { data: isJsonObject(data) ? data : {}, type };
 }
 
 function requireServerSecret(deps: CashfreeWebhookDeps) {
@@ -416,8 +455,7 @@ export async function processCashfreeWebhook(
   text: string,
   deps: CashfreeWebhookDeps
 ): Promise<CashfreeWebhookResult> {
-  const { data, type } = readBody(text);
-  const event = readEvent(type, data);
+  const { event, type } = readTypedEvent(readBody(text));
   try {
     return await applyEvent(event, type, deps);
   } catch (cause) {

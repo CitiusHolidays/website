@@ -4,7 +4,12 @@ import { getPaymentMutationSecret, verifyPaymentRequest } from "./paymentVerific
 
 const ORDER = "cit_bk_0123456789abcdef";
 const body = { orderId: ORDER };
-const captured = { amountMinor: 25_000, currency: "INR", paymentId: "5114912345" };
+const captured = {
+  amountMinor: 25_000,
+  currency: "INR",
+  paymentId: "5114912345",
+  refundedMinor: 0,
+};
 
 async function withPaymentSecret(run, secret = "server-secret") {
   const previous = process.env.PAYMENT_MUTATION_SECRET;
@@ -163,6 +168,26 @@ describe("VerifyPaymentRequest", () => {
     const { result, steps } = await verify({ fetchPayments: () => Promise.resolve([]) });
     expect(result).toMatchObject({ code: "payment_incomplete", ok: false, status: 409 });
     expect(steps.map(([name]) => name)).toEqual(["booking", "payments"]);
+  });
+
+  test("Never confirms a payment that has been refunded in full", async () => {
+    const { result, steps } = await verify({
+      fetchPayments: () => Promise.resolve([{ ...captured, refundedMinor: 25_000 }]),
+    });
+    expect(result).toMatchObject({ code: "payment_refunded", ok: false, status: 409 });
+    expect(steps.map(([name]) => name)).toEqual(["booking", "payments"]);
+  });
+
+  test("Confirms the one payment that still stands, also when part of it went back", async () => {
+    const { result, steps } = await verify({
+      fetchPayments: () =>
+        Promise.resolve([
+          { ...captured, refundedMinor: 25_000 },
+          { ...captured, paymentId: "5114912346", refundedMinor: 24_999 },
+        ]),
+    });
+    expect(result.ok).toBe(true);
+    expect(steps.at(-1)?.[1]).toMatchObject({ paidAmount: 25_000, paymentId: "5114912346" });
   });
 
   test("Leaves two successful payments to the webhook instead of picking one", async () => {

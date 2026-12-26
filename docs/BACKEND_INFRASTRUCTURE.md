@@ -85,8 +85,11 @@ Production state.
 ### `bookings`
 - booking linkage (`userId`, `tripId`)
 - payment linkage (`razorpayOrderId`, `razorpayPaymentId`, `razorpaySignature`). The columns keep
-  the first provider's name so old rows and a rollback keep working; they hold the order and
-  payment ids of whichever provider took the payment. `paymentProvider: "cashfree"` marks new rows
+  the first provider's name so old rows and their indexes keep working without a migration; they
+  hold the order and payment ids of whichever provider took the payment. `paymentProvider:
+  "cashfree"` marks new rows. The schema from before Cashfree refuses rows with that field, so
+  redeploying an older version fails once one exists; undo with a new commit that keeps the schema
+  fields ([Going back](BOOKING_PAYMENT_TRANSITIONS.md#going-back))
 - status lifecycle (`pending`, `confirmed`, `failed`, `cancelled`, `refunded`)
 - timestamps and migration key (`legacyBookingId`)
 
@@ -199,8 +202,8 @@ target-bound operations and require an explicitly identified non-production depl
 ## Payment flow
 
 1. `POST /api/create-order` validates auth + trip via Convex query, creates a Cashfree order, then writes pending booking in Convex (server-only, one booking per order, for exactly the order amount).
-2. `POST /api/verify-payment` asks Cashfree for the order's payments and calls a Convex mutation to idempotently confirm the booking and decrement seats only when a successful payment matches what the booking owes. Nothing the browser says about the payment is trusted.
-3. `POST /api/webhooks/cashfree` verifies the signature over the raw body, then replays payment and refund events into Convex. Booking orders have ids that start with `cit_bk_`; every other payment belongs to a payment link ([`PAYMENT_LINKS.md`](PAYMENT_LINKS.md)).
+2. `POST /api/verify-payment` asks Cashfree for the order's payments and refunds and calls a Convex mutation to idempotently confirm the booking and decrement seats only when a successful payment, not refunded in full, matches what the booking owes. Nothing the browser says about the payment is trusted.
+3. `POST /api/webhooks/cashfree` verifies the signature over the raw body, then replays payment and refund events into Convex. Its address must be [added in Cashfree's dashboard](BOOKING_PAYMENT_TRANSITIONS.md#before-new-orders-are-switched-on) before new orders are switched on. Booking orders have ids that start with `cit_bk_`; every other payment belongs to a payment link ([`PAYMENT_LINKS.md`](PAYMENT_LINKS.md)).
 
 New orders and new payment links each have a [Live Feature Control](OPERATIONAL_CONTROLS.md) that
 is off until an Admin switches it on. Checking a payment and the webhook run whatever the controls
@@ -208,7 +211,8 @@ say. The Cashfree keys live on the Next.js server only (`CASHFREE_CLIENT_ID`,
 `CASHFREE_CLIENT_SECRET`, `CASHFREE_ENVIRONMENT`). No page loads a Cashfree script, so the content
 security policy lists no Cashfree host; adding a browser checkout means adding its hosts there.
 
-`createPendingBooking` and all four public payment-status mutations call
+`createPendingBooking` and the three public payment-status mutations (`confirmBookingByOrderId`,
+`markPaymentFailedByOrderId`, `markRefundedByPaymentId`) call
 `assertPaymentMutationSecret(args.serverSecret)` before changing booking state.
 Next payment routes and the Cashfree webhook obtain that server capability from
 `PAYMENT_MUTATION_SECRET` and fail closed when it is missing or invalid. See

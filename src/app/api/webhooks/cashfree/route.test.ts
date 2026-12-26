@@ -98,6 +98,12 @@ describe("Signed Cashfree webhook route", () => {
     expect(calls()).toBe(2);
   });
 
+  test("accepts a signature when the secret was stored with a line break after it", async () => {
+    process.env.CASHFREE_CLIENT_SECRET = `${SETTINGS.CASHFREE_CLIENT_SECRET}\n`;
+    const response = await handleCashfreeWebhook(delivery(captured), routeDeps().deps);
+    expect(response.status).toBe(200);
+  });
+
   test.each([
     ["no signature", captured, null],
     ["an empty signature", captured, ""],

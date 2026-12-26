@@ -390,7 +390,45 @@ describe("ids and amounts", () => {
     expect(calls).toEqual([]);
   });
 
-  test.each(["PAYMENT_CHARGES_WEBHOOK", "SOMETHING_NEW", "WEBHOOK"])(
+  const failureText = async (text: string) => {
+    try {
+      await processCashfreeWebhook(text, fakeDeps().deps);
+    } catch (cause) {
+      return cause instanceof Error ? cause.message : "";
+    }
+    return "";
+  };
+
+  test("an unreadable event is named by its type and provider ids", async () => {
+    const wrongAmount = payment(BOOKING_ORDER, { order: { order_amount: "200.123" } });
+    expect(await failureText(event("PAYMENT_SUCCESS_WEBHOOK", wrongAmount))).toBe(
+      `Invalid Cashfree webhook payload: order_amount is not an amount (PAYMENT_SUCCESS_WEBHOOK, cf_payment_id 5114912345, order_id ${BOOKING_ORDER})`
+    );
+    expect(
+      await failureText(
+        event("REFUND_STATUS_WEBHOOK", { refund: refund({ refund_amount: undefined }) })
+      )
+    ).toContain("(REFUND_STATUS_WEBHOOK, cf_payment_id 5114912345, cf_refund_id 11325632");
+  });
+
+  test("an unreadable event never puts text about a person in the log", async () => {
+    const person = "Aria Sen";
+    const phone = "9999900001";
+    const message = await failureText(
+      JSON.stringify({
+        data: {
+          customer_details: { customer_email: "aria@example.invalid", customer_phone: phone },
+          link_id: "aria@example.invalid",
+          order: { order_amount: person, order_id: phone },
+          payment: { cf_payment_id: person, payment_status: "SUCCESS" },
+        },
+        type: `Payment for ${person}`,
+      })
+    );
+    expect(message).toBe("Invalid Cashfree webhook payload: type is missing (no type)");
+  });
+
+  test.each(["PAYMENT_CHARGES_WEBHOOK", "SOMETHING_NEW", "WEBHOOK", "PAYMENT_V2_WEBHOOK"])(
     "acknowledges %s without a secret or a mutation",
     async (type) => {
       const { calls, deps } = fakeDeps({ getServerSecret: () => null });

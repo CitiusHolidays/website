@@ -66,6 +66,12 @@ target whose control plane was activated before these controls existed, run
 `migrateOperationalControlCatalog` first: Apply refuses a control that has no stored state yet.
 A local Next.js server without the gateway settings also keeps them off.
 
+Before turning on **new Cashfree orders**, add the webhook endpoint
+`https://<final site host>/api/webhooks/cashfree` in Cashfree's dashboard, with API version
+`2026-01-01` and the success payment, failed payment, user dropped payment, refund, auto refund and
+payment link events. The host must answer without a redirect. The control does not check this. The
+steps are in [Before new orders are switched on](BOOKING_PAYMENT_TRANSITIONS.md#before-new-orders-are-switched-on).
+
 ### Review and apply
 
 An Admin may stage any number of changes. Review and Apply displays every before/after state, the

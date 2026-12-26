@@ -3,7 +3,7 @@
  * POST /api/verify-payment with { orderId }
  *
  * Called when the customer's browser is back from Cashfree's checkout. The server asks Cashfree
- * what was paid; the webhook confirms the booking on its own if this call never comes.
+ * what was paid and what went back; the webhook confirms the booking on its own if this call never comes.
  */
 
 import { anyApi } from "convex/server";

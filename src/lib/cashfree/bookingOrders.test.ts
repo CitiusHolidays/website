@@ -122,11 +122,24 @@ describe("createBookingOrder", () => {
 });
 
 describe("fetchCapturedPayments", () => {
-  const lookup = (payments: JsonValue, order: JsonValue = createdOrder) =>
+  const lookup = (payments: JsonValue, order: JsonValue = createdOrder, refunds: JsonValue = []) =>
     fetchCapturedPayments(
       ORDER,
-      provider({ [`/orders/${ORDER}`]: order, [`/orders/${ORDER}/payments`]: payments }).options
+      provider({
+        [`/orders/${ORDER}`]: order,
+        [`/orders/${ORDER}/payments`]: payments,
+        [`/orders/${ORDER}/refunds`]: refunds,
+      }).options
     );
+  const refund = {
+    cf_payment_id: "5114912345",
+    cf_refund_id: "11325632",
+    order_id: ORDER,
+    refund_amount: 100.25,
+    refund_currency: "INR",
+    refund_status: "SUCCESS",
+    refund_type: "MERCHANT_INITIATED",
+  };
 
   test("returns only payments that went through, for the order's own amount", async () => {
     expect(
@@ -137,7 +150,41 @@ describe("fetchCapturedPayments", () => {
         { ...successfulPayment, cf_payment_id: "4", is_captured: undefined },
         successfulPayment,
       ])
-    ).toEqual([{ amountMinor: 12_500_050, currency: "INR", paymentId: "5114912345" }]);
+    ).toEqual([
+      { amountMinor: 12_500_050, currency: "INR", paymentId: "5114912345", refundedMinor: 0 },
+    ]);
+  });
+
+  test("adds up each payment's refunds, those on their way included and those given up on not", async () => {
+    const refunds = [
+      refund,
+      ...["PENDING", "PENDING_APPROVAL", "ONHOLD", "SOMETHING_NEW"].map((refund_status) => ({
+        ...refund,
+        refund_status,
+      })),
+      { ...refund, refund_status: "CANCELLED" },
+      { ...refund, refund_status: "REJECTED" },
+      { ...refund, cf_payment_id: "9" },
+    ];
+    const second = { ...successfulPayment, cf_payment_id: "2" };
+    const found = await lookup([successfulPayment, second], createdOrder, refunds);
+    expect(found.map(({ refundedMinor }) => refundedMinor)).toEqual([5 * 10_025, 0]);
+  });
+
+  test("does not ask for refunds while nothing was paid", async () => {
+    // Without a list of refunds, asking would fail.
+    expect(await lookup([], createdOrder, { code: "not_a_list" })).toEqual([]);
+  });
+
+  test.each<[string, JsonValue]>([
+    ["is no list", { refunds: [] }],
+    ["names no payment", [{ ...refund, cf_payment_id: null }]],
+    ["has no amount", [{ ...refund, refund_amount: null }]],
+    ["belongs to another order", [{ ...refund, order_id: "cit_bk_someoneelse" }]],
+  ])("confirms nothing when the refund answer %s", async (_label, refunds) => {
+    await expect(lookup([successfulPayment], createdOrder, refunds)).rejects.toThrow(
+      "does not match the request"
+    );
   });
 
   test.each([

@@ -21,12 +21,16 @@ const BASE_URLS = {
 /** Cashfree's error codes are short identifiers. Anything else could be free text about a person. */
 const ERROR_CODE = /^[A-Za-z0-9_.-]{1,64}$/;
 
-/** Null unless all three settings are usable. A misspelt environment never falls back to one. */
+/**
+ * Null unless all three settings are usable. A misspelt environment never falls back to one. The
+ * keys are trimmed: a line break pasted along with the secret is dropped from a request's headers
+ * but would change every webhook signature, so payments would work and their notifications fail.
+ */
 export function readCashfreeConfig(env: NodeJS.ProcessEnv = process.env): CashfreeConfig | null {
-  const clientId = env.CASHFREE_CLIENT_ID;
-  const clientSecret = env.CASHFREE_CLIENT_SECRET;
+  const clientId = env.CASHFREE_CLIENT_ID?.trim();
+  const clientSecret = env.CASHFREE_CLIENT_SECRET?.trim();
   const environment = env.CASHFREE_ENVIRONMENT;
-  if (!(clientId?.trim() && clientSecret?.trim())) {
+  if (!(clientId && clientSecret)) {
     return null;
   }
   return environment === "sandbox" || environment === "production"

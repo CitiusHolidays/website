@@ -10,6 +10,7 @@ const SETTINGS = {
 };
 
 let mutations: JsonObject[] = [];
+let refunds: Response = Response.json([]);
 let ownBooking: { id: string; status: string } | null = null;
 
 mock.module("@/lib/auth-server", () => ({
@@ -30,6 +31,7 @@ let fetchSpy: ReturnType<typeof spyOn>;
 
 beforeEach(() => {
   mutations = [];
+  refunds = Response.json([]);
   ownBooking = { id: "booking_1", status: "pending" };
   Object.assign(process.env, SETTINGS);
   const replies = new Map<string, JsonValue>([
@@ -51,7 +53,11 @@ beforeEach(() => {
   fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
       (url: RequestInfo | URL) =>
-        Promise.resolve(Response.json(replies.get(new URL(String(url)).pathname))),
+        Promise.resolve(
+          String(url).endsWith("/refunds")
+            ? refunds
+            : Response.json(replies.get(new URL(String(url)).pathname))
+        ),
       { preconnect: () => undefined }
     )
   );
@@ -103,6 +109,35 @@ describe("Verify-payment route", () => {
         serverSecret: "fake-server-secret",
       }),
     ]);
+  });
+
+  test("does not confirm a payment that Cashfree calls successful but has refunded", async () => {
+    refunds = Response.json([
+      {
+        cf_payment_id: "5114912345",
+        cf_refund_id: "11325632",
+        order_id: ORDER,
+        refund_amount: 250,
+        refund_currency: "INR",
+        refund_status: "SUCCESS",
+        refund_type: "MERCHANT_INITIATED",
+      },
+    ]);
+    const response = await post();
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      error: "This payment has been refunded. Please check your bookings or contact us.",
+    });
+    expect(mutations).toEqual([]);
+  });
+
+  test("answers 503 and confirms nothing while the refunds cannot be read", async () => {
+    const errors = spyOn(console, "error").mockImplementation(() => undefined);
+    refunds = Response.json({ code: "refund_not_found" }, { status: 404 });
+    const response = await post();
+    errors.mockRestore();
+    expect(response.status).toBe(503);
+    expect(mutations).toEqual([]);
   });
 
   test("does not ask Cashfree about an order that is not the customer's", async () => {

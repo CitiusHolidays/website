@@ -55,6 +55,17 @@ describe("settings", () => {
     );
   });
 
+  test("lose the line break or spaces they were pasted with", () => {
+    expect(
+      readCashfreeConfig(
+        settings({
+          CASHFREE_CLIENT_ID: " fake-client-id ",
+          CASHFREE_CLIENT_SECRET: "fake-client-secret\n",
+        })
+      )
+    ).toEqual(config);
+  });
+
   test.each([
     { CASHFREE_CLIENT_ID: undefined },
     { CASHFREE_CLIENT_ID: "  " },

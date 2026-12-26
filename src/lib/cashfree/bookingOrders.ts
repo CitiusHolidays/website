@@ -30,6 +30,8 @@ export interface CapturedPayment {
   amountMinor: number;
   currency: string;
   paymentId: string;
+  /** Paise sent back or on their way back. */
+  refundedMinor: number;
 }
 
 /** Cashfree answered, but not with what was asked for. Names the call, never its content. */
@@ -103,9 +105,37 @@ export async function createBookingOrder(
   return { amountMinor, currency, orderId, paymentSessionId: session };
 }
 
+/** Refunds that will not happen. Every other state, a new one included, may be money going back. */
+const DEAD_REFUNDS = new Set<JsonValue>(["CANCELLED", "REJECTED"]);
+
+function paymentIdOf(value: JsonObject) {
+  return String(value.cf_payment_id ?? "").trim();
+}
+
+/** What an order's refunds take from each payment, in paise. Refunds it cannot place are refused. */
+function refundedByPayment(orderId: string, refunds: JsonValue) {
+  if (!Array.isArray(refunds)) {
+    throw new CashfreeReplyError("a refund lookup");
+  }
+  const totals = new Map<string, number>();
+  for (const refund of refunds) {
+    if (isJsonObject(refund) && DEAD_REFUNDS.has(refund.refund_status)) {
+      continue;
+    }
+    const amountMinor = isJsonObject(refund) ? rupeesToMinor(refund.refund_amount) : null;
+    const paymentId = isJsonObject(refund) ? paymentIdOf(refund) : "";
+    if (!(isJsonObject(refund) && refund.order_id === orderId && paymentId && amountMinor)) {
+      throw new CashfreeReplyError("a refund lookup");
+    }
+    totals.set(paymentId, (totals.get(paymentId) ?? 0) + amountMinor);
+  }
+  return totals;
+}
+
 /**
- * The payments that went through for an order, each for what the order asked: `payment_amount`
- * can include a fee the customer paid on top. A customer who tried twice can have two.
+ * The payments that went through for an order, each for what the order asked (`payment_amount`
+ * can include a fee the customer paid on top) and with what was refunded of it, because Cashfree
+ * keeps calling a refunded payment successful. A customer who tried twice can have two.
  */
 export async function fetchCapturedPayments(
   orderId: string,
@@ -129,7 +159,7 @@ export async function fetchCapturedPayments(
   ) {
     throw new CashfreeReplyError("an order lookup");
   }
-  return payments.flatMap((payment) => {
+  const captured = payments.flatMap((payment) => {
     if (
       !(
         isJsonObject(payment) &&
@@ -139,7 +169,7 @@ export async function fetchCapturedPayments(
     ) {
       return [];
     }
-    const paymentId = String(payment.cf_payment_id ?? "").trim();
+    const paymentId = paymentIdOf(payment);
     if (
       !paymentId ||
       payment.order_id !== orderId ||
@@ -149,4 +179,15 @@ export async function fetchCapturedPayments(
     }
     return [{ amountMinor, currency, paymentId }];
   });
+  if (captured.length === 0) {
+    return [];
+  }
+  const refunded = refundedByPayment(
+    orderId,
+    await cashfreeRequest({ method: "GET", path: `${path}/refunds` }, options)
+  );
+  return captured.map((payment) => ({
+    ...payment,
+    refundedMinor: refunded.get(payment.paymentId) ?? 0,
+  }));
 }

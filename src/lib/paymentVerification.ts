@@ -187,17 +187,22 @@ export async function verifyPaymentRequest({
           "We could not confirm your payment yet. Please check your bookings shortly."
         );
   }
-  const [payment, another] = payments;
-  if (!payment) {
+  if (payments.length === 0) {
     return failure(
       "payment_incomplete",
       409,
       "Your payment has not completed. Please contact support if you were charged."
     );
   }
+  const [payment, another] = payments.filter(
+    ({ amountMinor, refundedMinor }) => refundedMinor < amountMinor
+  );
+  if (!payment) {
+    return PAYMENT_REFUNDED;
+  }
   if (another) {
-    // Cashfree sends one of them back on its own and this answer does not say which. Confirming
-    // for that one would refund the booking with it, so the webhook, which hears of both, decides.
+    // Cashfree sends one of them back on its own, and nothing here says which yet. The webhook
+    // decides: it hears of both and of the refund, and the booking stays with the one that is left.
     return failure(
       "payment_unsettled",
       503,
