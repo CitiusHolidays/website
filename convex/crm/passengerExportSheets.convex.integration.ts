@@ -150,6 +150,27 @@ describe("verified passports only", () => {
   });
 });
 
+test("the activity entry says whether unverified details could be in the file", async () => {
+  const f = await setup();
+  await addGuests(f, { "PENDING PAT": { fields: SPECIMEN, scan: true } });
+  await exportSheet(f, "insurance");
+  await exportSheet(f, "insurance", { verifiedPassportsOnly: false });
+  await exportSheet(f, "exceptions");
+  const { operationId } = await startExport(f, "passport");
+  // An export stored before the choice existed carries every guest's details.
+  await f.t.run((ctx) =>
+    ctx.db.patch("passengerExportOperations", operationId, { verifiedPassportsOnly: undefined })
+  );
+  await runWorker(f);
+  const entries = await f.t.run((ctx) => ctx.db.query("activityLogs").collect());
+  expect(entries.map((entry) => entry.message)).toEqual([
+    "1 insurance rows exported for JC-SHEETS, verified passport details only",
+    "1 insurance rows exported for JC-SHEETS, including any unverified passport details",
+    "1 passport exceptions exported for JC-SHEETS",
+    "1 passport rows exported for JC-SHEETS, including any unverified passport details",
+  ]);
+});
+
 describe("a retried export", () => {
   // The last guest is alone on the second page, so the first page is stored when the worker stops.
   const GROUP = Object.fromEntries(

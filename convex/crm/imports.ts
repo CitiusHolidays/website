@@ -337,6 +337,8 @@ export const logPassengerExport = internalMutation({
     exportKind: v.optional(exportKindValidator),
     jobCardId: v.id("jobCards"),
     rowCount: v.number(),
+    // Absent for the exceptions sheet, which prints no passport detail.
+    verifiedPassportsOnly: v.optional(v.boolean()),
   },
   handler: logPassengerExportHandler,
   returns: v.null(),

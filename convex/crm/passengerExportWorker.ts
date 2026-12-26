@@ -387,7 +387,10 @@ async function downloadSourceChunks(
 async function finalizePassengerExport(
   ctx: ActionCtx,
   args: PassengerExportWorkerArgs,
-  operation: { jobCode?: string; rowsProcessed: number; sourceChunkCount?: number }
+  operation: Pick<
+    Doc<"passengerExportOperations">,
+    "jobCode" | "rowsProcessed" | "sourceChunkCount" | "verifiedPassportsOnly"
+  >
 ) {
   if (!operation.jobCode) {
     throw new ConvexError("Passenger export source identity is incomplete");
@@ -434,6 +437,8 @@ async function finalizePassengerExport(
         exportKind: args.exportKind,
         jobCardId: args.jobCardId,
         rowCount: file.listedCount,
+        verifiedPassportsOnly:
+          args.exportKind === "exceptions" ? undefined : exportsVerifiedPassportsOnly(operation),
       });
     } catch (activityError) {
       console.error("Failed to log completed passenger export:", activityError);

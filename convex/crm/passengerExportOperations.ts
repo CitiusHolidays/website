@@ -321,6 +321,16 @@ export async function listMyPassengerExportOperationsHandler(
   return visibleOperations.filter((operation) => operation !== null);
 }
 
+/** The operation is cleaned up, so the activity entry keeps which passport details the file had. */
+function passportChoiceNote(verifiedPassportsOnly?: boolean) {
+  if (verifiedPassportsOnly === undefined) {
+    return "";
+  }
+  return verifiedPassportsOnly
+    ? ", verified passport details only"
+    : ", including any unverified passport details";
+}
+
 export async function logPassengerExportHandler(
   ctx: MutationCtx,
   args: {
@@ -328,6 +338,7 @@ export async function logPassengerExportHandler(
     exportKind?: string;
     jobCardId: Doc<"jobCards">["_id"];
     rowCount: number;
+    verifiedPassportsOnly?: boolean;
   }
 ) {
   const jobCardId = ctx.db.normalizeId("jobCards", args.jobCardId);
@@ -351,7 +362,7 @@ export async function logPassengerExportHandler(
     action: "exported",
     entityId: jobCardId,
     entityType: "traveller",
-    message: `${args.rowCount} ${exportedLabel} exported for ${job.jobCode}`,
+    message: `${args.rowCount} ${exportedLabel} exported for ${job.jobCode}${passportChoiceNote(args.verifiedPassportsOnly)}`,
   });
   return null;
 }

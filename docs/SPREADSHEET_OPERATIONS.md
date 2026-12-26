@@ -121,6 +121,10 @@ changes while an export runs, each row follows the check as it stood when that g
 verified-only file therefore holds only details that were verified at that moment. A check reset or
 a passport deleted later in the same run does not take them out again: generate a new export.
 
+The activity entry for a finished export ends with `verified passport details only` or
+`including any unverified passport details`. It stays when the operation is cleaned up. The entry for
+an exceptions sheet has no such ending.
+
 `Place of Issue` is printed on the Traveller Master, rooming, passport and visa sheets when the
 stored details hold it. Import does not read that column.
 
