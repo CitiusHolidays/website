@@ -61,7 +61,7 @@ panel.
   right passport while it is in use; once the scan is gone there is nothing to recognise. The
   traveller keeps the content-free status word (`passportStatus`, such as `Received`). A rendered
   document preview of the scan is deleted with it.
-- **Bookings.** Amounts, status, currency, traveller count, the trip and the Razorpay order and
+- **Bookings.** Amounts, status, currency, traveller count, the trip and the provider's order and
   payment ids stay as the payment record. Removed: traveller details, notes, the payment
   signature, the account link (replaced by `retention:anonymised`) and the booking's journey
   entitlements. A booking is past the period when both its booking date and its trip's end are.
