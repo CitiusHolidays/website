@@ -5,6 +5,8 @@ interface ProposalAttentionInput {
   createdAt?: string;
   pricingEnteredAt?: string | null;
   queries?: Array<{ contractingOwnerId?: string | null }>;
+  /** Left out by a caller that does not know which queries can still be sent. */
+  queriesToSend?: readonly { id: string }[];
   query?: { contractingOwnerId?: string | null } | null;
   queryPreview?: Array<{ contractingOwnerId?: string | null }>;
   sentToClientAt?: string | null;
@@ -54,6 +56,9 @@ export function getProposalAttention(
   }
   if (proposal.status === "Accepted") {
     return { label: "Accepted: no open exception", tone: undefined };
+  }
+  if (proposal.queriesToSend?.length === 0) {
+    return { label: "Nothing to send: every linked query is confirmed or lost", tone: undefined };
   }
   if (!proposal.pricingEnteredAt) {
     return { label: "Costing not started", tone: "warning" };

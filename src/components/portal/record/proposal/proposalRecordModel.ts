@@ -66,24 +66,25 @@ export function progressFacts(row: PortalProposalListRow): RecordFact[] {
   ];
 }
 
-/** The row's actions: a draft's next step is Sales, everything else leads with its files. */
+/** The row's actions: while a linked query waits, the next step is Sales; everything else leads with its files. */
 export function proposalRecordActions(row: PortalProposalListRow, workspace: RecordWorkspace) {
-  const { edit, invite, openFiles, sendToSales, unshare } = proposalActions(row, workspace);
+  const { edit, invite, openFiles, sendsToSales, unshare } = proposalActions(row, workspace);
   const files: RecordAction = { id: "files", label: "Files", onSelect: openFiles };
   if (!workspace.has(P.MANAGE_PROPOSALS)) {
     return { main: files, menu: [], openFiles };
   }
-  const send: RecordAction | null = sendToSales
-    ? {
-        id: "send",
-        label: "Send to Sales",
-        onSelect: async () => {
-          await sendToSales();
-        },
-        pendingLabel: "Sending…",
-      }
-    : null;
+  const [send, ...later] = sendsToSales.map(
+    ({ forQuery, queryId, send: sendForQuery }): RecordAction => ({
+      id: `send-${queryId}`,
+      label: `Send to Sales${forQuery}`,
+      onSelect: async () => {
+        await sendForQuery();
+      },
+      pendingLabel: "Sending…",
+    })
+  );
   const menu: (RecordAction | null)[] = [
+    ...later,
     send ? files : null,
     { id: "edit", label: "Edit proposal", onSelect: edit },
     { id: "invite", label: "Invite collaborator", onSelect: invite },

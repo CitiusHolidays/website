@@ -4,6 +4,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
 
+import { until } from "../portalTestWaits";
+
 const noop = () => undefined;
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   url: "https://citiusholidays.com/portal/proposals",
@@ -63,6 +65,10 @@ const draft = {
   pricingEnteredAt: new Date().toISOString(),
   proposalCode: "P-0186",
   proposalRevision: 4,
+  queriesToSend: [
+    { id: "query-1", queryCode: "Q-0450" },
+    { id: "query-2", queryCode: "Q-0451" },
+  ],
   query: { contractingOwnerId: "s-1", id: "query-1", queryCode: "Q-0450" },
   queryId: "query-1",
   queryPreview: [
@@ -117,6 +123,19 @@ const click = (node) =>
   });
 const buttonWith = (parent, text) =>
   [...parent.querySelectorAll("button")].find((entry) => entry.textContent.trim() === text);
+
+const menuItem = (text) =>
+  [...document.querySelectorAll('[role="menuitem"]')].find(
+    (entry) => entry.textContent.trim() === text
+  );
+async function openMenu(row) {
+  const more = row.querySelector('[aria-label="More actions for P-0186"]');
+  await act(() => {
+    more.focus();
+    more.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, key: "ArrowDown" }));
+  });
+  await until(() => document.querySelector('[role="menuitem"]'));
+}
 
 describe("Proposals list", () => {
   test("Shows seven columns and keeps every other fact behind Columns", async () => {
@@ -194,6 +213,28 @@ describe("Proposals list", () => {
     expect(view.sent).toEqual([
       { proposalId: "proposal-1", proposalRevision: 4, queryId: "query-1" },
     ]);
+  });
+
+  test("A shared proposal has one Send for each query that still waits, named by its code", async () => {
+    const view = await mount();
+    const send = view.row.querySelector('[aria-label="Send to Sales for Q-0450"]');
+    expect(send.textContent).toBe("Send to Sales for Q-0450");
+    await openMenu(view.row);
+    await click(menuItem("Send to Sales for Q-0451"));
+    expect(view.sent).toEqual([
+      { proposalId: "proposal-1", proposalRevision: 4, queryId: "query-2" },
+    ]);
+  });
+
+  test("Once sent for one query, the other keeps its Send; once none waits, Files leads", async () => {
+    const queriesToSend = [{ id: "query-2", queryCode: "Q-0451" }];
+    const partly = await mount({ rows: [{ ...draft, queriesToSend, status: "Sent" }] });
+    await click(partly.row.querySelector('[aria-label="Send to Sales for Q-0451"]'));
+    expect(partly.sent.map(({ queryId }) => queryId)).toEqual(["query-2"]);
+    await unmount();
+    const revised = await mount({ rows: [{ ...draft, queriesToSend: [] }] });
+    expect(revised.row.querySelector('[aria-label^="Send to Sales"]')).toBeNull();
+    expect(buttonWith(revised.row, "Files")).toBeDefined();
   });
 
   test("Every row opens its record, and only work that needs someone is marked", async () => {

@@ -43,7 +43,7 @@ const DIALOG_DEPENDENCIES = {
   removeProposalCollaborator: ["proposals", "team"],
   roomingExport: ["jobCards"],
   roomingImport: ["jobCards"],
-  salesDecision: ["proposals", "queries"],
+  salesDecision: ["queries"],
   seat: ["seats", "tickets", "pnrs", "travellers", "jobCards"],
   staff: ["team", "leaveHeadApproverCandidates"],
   ticket: ["tickets", "pnrs", "travellers", "jobCards"],

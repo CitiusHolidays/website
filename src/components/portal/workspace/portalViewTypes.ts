@@ -102,6 +102,8 @@ export interface PortalProposalListRow {
   pricingEnteredAt?: string | null;
   proposalCode?: string;
   proposalRevision: number;
+  /** The linked queries this revision can still be sent to Sales for. */
+  queriesToSend?: Array<{ id: string; queryCode: string }>;
   query?: {
     clientName?: string;
     contractingOwnerId?: string | null;

@@ -28,6 +28,7 @@ import {
   handleProposalGetDetail,
   handleProposalLinkedQueriesPage,
   handleProposalListPage,
+  handleProposalsSentForQuery,
   projectProposalListRow as projectProposalListRowImpl,
 } from "./proposalReads";
 import {
@@ -41,6 +42,7 @@ import {
   proposalLinkedQueriesPageResultValidator,
   proposalListPageResultValidator,
   proposalListRowResultValidator,
+  proposalsSentForQueryResultValidator,
 } from "./proposalReturnContracts";
 import { handleCreateProposal, handleUpdateProposal } from "./proposalWriteCommands";
 import { enqueueQueryCommercialProjections } from "./queryCommercialProjection";
@@ -115,6 +117,13 @@ export const update = mutation({
   },
   handler: (ctx, args) => handleUpdateProposal(ctx, args),
   returns: proposalIdResultValidator,
+});
+
+/** The proposals Sales can confirm this Query from: each one sent to Sales for it, as it stands now. */
+export const listSentForQuery = query({
+  args: { queryId: v.string() },
+  handler: handleProposalsSentForQuery,
+  returns: proposalsSentForQueryResultValidator,
 });
 
 export const sendToSales = mutation({

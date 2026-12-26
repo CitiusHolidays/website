@@ -1,5 +1,6 @@
 "use client";
 
+import { api } from "@convex/_generated/api";
 import {
   ContractingCostFields,
   FormNote,
@@ -13,7 +14,7 @@ import {
   PORTAL_PERMISSIONS as P,
   SALES_DECISION_OPTIONS,
 } from "@/lib/portal/constants";
-import { proposalLinkedQueryIds } from "@/lib/portal/proposalLinks";
+import { useTrackedQuery as useQuery } from "@/lib/portal/trackedConvexSubscriptions";
 import { EntityModalFieldSection } from "./EntityModalFieldSection";
 
 function salesDecisionProfitPerPax(form) {
@@ -25,44 +26,50 @@ function salesDecisionProfitPerPax(form) {
   return selling - costs;
 }
 
-function linkedProposalOptions(proposals, queryId) {
-  return proposals.reduce((options, proposal) => {
-    const linkedQueryIds = new Set(proposalLinkedQueryIds(proposal));
-    if ((!queryId || linkedQueryIds.has(queryId)) && proposal.status === "Sent") {
-      options.push({
-        label: `${proposal.proposalCode} - revision ${proposal.proposalRevision}`,
-        value: proposal.id,
-      });
-    }
-    return options;
-  }, []);
-}
-
-export function EntityModalWorkflowFields({
-  modal,
-  form,
-  updateForm,
-  patchForm,
-  has,
-
-  proposals,
-}) {
-  const handleSalesDecisionProposalSelect = (proposalId) => {
-    const proposal = proposals.find((entry) => String(entry.id) === String(proposalId));
+/** Read by Query, only while this field is on screen: a loaded list holds just the newest proposals. */
+function AcceptedProposalSelect({ form, patchForm, updateForm }) {
+  const { proposalId, queryId } = form;
+  const sent = useQuery(api.crm.proposals.listSentForQuery, queryId ? { queryId } : "skip");
+  const loading = Boolean(queryId) && sent === undefined;
+  const proposals = sent ?? [];
+  const chooseProposal = (chosenId) => {
+    const proposal = proposals.find((entry) => String(entry.id) === String(chosenId));
     if (!proposal) {
-      updateForm("proposalId", proposalId);
+      updateForm("proposalId", chosenId);
       return;
     }
     patchForm({
       airfarePerPax: String(proposal.airfarePerPax ?? ""),
       landCostPerPax: String(proposal.landCostPerPax ?? ""),
-      proposalId,
+      proposalId: chosenId,
       proposalRevision: proposal.proposalRevision,
       sellingPricePerPax: String(proposal.sellingPrice ?? ""),
       visaCostPerPax: String(proposal.visaCostPerPax ?? ""),
     });
   };
+  return (
+    <Select
+      disabled={loading}
+      fieldKey="proposalId"
+      help={
+        sent?.length === 0 ? "Contracting has not sent a proposal to Sales for this query." : ""
+      }
+      label="Accepted Proposal"
+      onChange={chooseProposal}
+      options={[
+        { label: loading ? "Loading proposals…" : "Select proposal…", value: "" },
+        ...proposals.map((proposal) => ({
+          label: `${proposal.proposalCode} - revision ${proposal.proposalRevision}`,
+          value: proposal.id,
+        })),
+      ]}
+      required
+      value={proposalId}
+    />
+  );
+}
 
+export function EntityModalWorkflowFields({ modal, form, updateForm, patchForm, has }) {
   return (
     <>
       {modal === "queryStatus" && (
@@ -146,17 +153,7 @@ export function EntityModalWorkflowFields({
           {form.salesDecision === "Order Confirmed" && (
             <>
               <EntityModalFieldSection columns={1} title="Confirmed trip">
-                <Select
-                  fieldKey="proposalId"
-                  label="Accepted Proposal"
-                  onChange={handleSalesDecisionProposalSelect}
-                  options={[
-                    { label: "Select proposal…", value: "" },
-                    ...linkedProposalOptions(proposals, form.queryId),
-                  ]}
-                  required
-                  value={form.proposalId}
-                />
+                <AcceptedProposalSelect form={form} patchForm={patchForm} updateForm={updateForm} />
                 <Input
                   formField="confirmedPax"
                   label="Confirmed Pax"

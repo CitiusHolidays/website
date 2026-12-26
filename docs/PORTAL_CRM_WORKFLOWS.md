@@ -105,6 +105,8 @@ Assignable contracting staff include `Contracting`, `Contracting Head`, and `Con
 
 Assignments patch the query, mirror owner fields onto linked job cards, create assignment activity, notify assigned staff, and notify relevant heads. Query-intake handoffs also copy active Directors and Admin as Management. This is an intake audience, not a blanket CC for later or private workflows. If ticketing is assigned or ticketing scope is not `Not required`, Head of Ticketing is included in head notifications.
 
+A new Contracting SPOC starts the query over at Query Received while the work is still in progress. A query that is With Sales, Order Confirmed or Order Lost keeps its status.
+
 Email and bell delivery intentionally differ for query-team assignment:
 
 - Email goes only to the selected Contracting and Ticketing SPOCs through direct staff targeting.
@@ -120,12 +122,20 @@ Contracting sends costing to Sales through Send to Sales. The query shows as Wit
 Send to Sales targets exactly one `{ proposalId, queryId, proposalRevision }` pair. It stores an
 immutable handoff snapshot before the command receipt. Sales can confirm only the current revision
 handed to that Query; editable browser prices and a newer unhanded Proposal revision are rejected.
+A shared proposal is sent once for each linked query, with one Send to Sales per query that still
+waits for the current revision. A query that is confirmed or lost cannot be sent a proposal, and the
+refusal names it; the other linked queries can still receive the new revision.
+
+Sales Decision lists the proposals sent to Sales for that query, whatever their age or how many
+queries share them. It reads them from the server for the query, not from the page's proposal list.
 The retired `proposals.markSent`, `proposals.markAccepted` and generic `queries.updateStatus`
 capabilities are no longer exposed; a call to any of them fails as an unknown function.
 
 Proposal cost price is per person and auto-calculated from land, airfare, and visa cost per pax. Contracting enters `visaCostPerPax`; manual CP entry is not part of the workflow. Tax supports 5%, 18%, or a custom rate.
 
 Proposal Pricing Complete means ready for Proposal Handoff to Sales only. It does not authorize client delivery or Job Card creation; Sales must record Order Confirmed before Accounts can open a Job Card.
+
+A proposal that is a query's Confirmed Offer, or that a Job Card was opened from, cannot be deleted. The code of a deleted proposal is never given to another one.
 
 Proposal Doc is separate from the sales proposal handoff action. Query rows keep Reference Itinerary editable; Proposal Doc actions are view/download-only from the linked proposal. The `finalizedPdf` storage/API name remains only for compatibility.
 
