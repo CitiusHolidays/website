@@ -9,7 +9,7 @@ import { useRecordFrame } from "@/components/portal/record/recordDrawerContext";
 import type { PortalInvoiceListRow } from "@/components/portal/workspace/portalViewTypes";
 import { useActiveOperationReferenceNow } from "@/components/portal/workspace/usePortalReferenceClock";
 import { Button } from "@/components/ui/application-button";
-import { type LeftToAsk, leftToAsk } from "@/lib/portal/paymentLinkPresentation";
+import { endedUnsettled, type LeftToAsk, leftToAsk } from "@/lib/portal/paymentLinkPresentation";
 import { useTrackedQuery } from "@/lib/portal/trackedConvexSubscriptions";
 import { PaymentLinkForm } from "./PaymentLinkForm";
 import { PaymentLinkMade } from "./PaymentLinkMade";
@@ -30,8 +30,12 @@ const ADDED_BY_ITSELF =
 const SWITCHED_OFF =
   "New links are switched off. An Admin can turn on “Cashfree payment links” in Settings, under Live feature controls.";
 
+const CHECK_FIRST =
+  "A link below has expired, but it may have been paid just before. Press Check status on it before you make a new one.";
+
 /** Why there is no New link button, or what the button is for. "" when the links say enough. */
-function stateLine({ canManage, enabled, links: { length } }: LinksAnswer, left: LeftToAsk) {
+function stateLine({ canManage, enabled, links }: LinksAnswer, left: LeftToAsk, now: number) {
+  const { length } = links;
   if (!canManage) {
     return length === 0 ? "No payment links yet." : "";
   }
@@ -39,9 +43,12 @@ function stateLine({ canManage, enabled, links: { length } }: LinksAnswer, left:
     return SWITCHED_OFF;
   }
   if (!left.canAsk) {
-    return left.openMinor > 0
-      ? "Open links already ask for everything this invoice still owes."
-      : "This invoice has nothing left to ask for.";
+    if (left.balanceMinor === 0 || left.openMinor === 0) {
+      return "This invoice has nothing left to ask for.";
+    }
+    return links.some((link) => endedUnsettled(link, now))
+      ? CHECK_FIRST
+      : "Open links already ask for everything this invoice still owes.";
   }
   return length === 0
     ? "No payment links yet. Make one to ask the customer for all or part of the balance."
@@ -136,14 +143,14 @@ function PaymentLinks({
   const frame = useRecordFrame();
   const formRef = useRef<HTMLFormElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const left = leftToAsk(invoice.balanceAmount, links, now);
+  const left = leftToAsk(invoice.balanceAmount, links);
   const { made, ...edit } = usePaymentLinkForm({ formRef, invoice, invoiceId, left, triggerRef });
   const { editing } = edit;
   const row = links.find(({ id }) => id === made?.id);
   // The panel is for a link that waits for its payment; after that the row says it all.
   const ready =
     made && (!row || row.status === "active" || row.status === "creating") ? made : null;
-  const line = editing ? "" : stateLine(answer, left);
+  const line = editing ? "" : stateLine(answer, left, now);
 
   const done = () => {
     edit.forgetMade();

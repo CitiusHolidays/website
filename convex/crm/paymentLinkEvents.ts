@@ -4,7 +4,7 @@ import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { mutation } from "../_generated/server";
 import { assertPaymentMutationSecret } from "../lib/paymentMutationAuth";
-import { linkByLinkId, linkIdsTouchedBy, settleLink } from "./paymentLinkLedger";
+import { linkByLinkId, linkIdsTouchedBy, reportSharedOrder, settleLink } from "./paymentLinkLedger";
 
 /**
  * Cashfree's signed notifications about payment links. Each is stored once as a fact, and the
@@ -84,6 +84,16 @@ function assertUsable(event: LinkEvent) {
   }
 }
 
+/** The link id a fact keeps when a repeat names another one: the first, unless only the other is ours. */
+async function keptLinkId(ctx: MutationCtx, known?: string, repeated?: string) {
+  if (!(known && repeated) || known === repeated) {
+    return known ?? repeated;
+  }
+  console.error(`Cashfree named two payment links for one payment: ${known}, ${repeated}`);
+  const knownIsOurs = (await linkByLinkId(ctx, known)) !== null;
+  return knownIsOurs || !(await linkByLinkId(ctx, repeated)) ? known : repeated;
+}
+
 /**
  * Stores the fact, or adds to the stored one what an earlier copy of the same event left out.
  * The first amount stands: Cashfree never changes it, so another one is only reported.
@@ -102,7 +112,7 @@ async function keepFact(ctx: MutationCtx, fact: NewFact) {
   }
   const added = {
     automatic: fact.kind === "refund" ? known.automatic || fact.automatic : undefined,
-    linkId: known.linkId ?? fact.linkId,
+    linkId: await keptLinkId(ctx, known.linkId, fact.linkId),
     orderId: known.orderId ?? fact.orderId,
     paymentId: known.paymentId ?? fact.paymentId,
   };
@@ -126,6 +136,9 @@ export const recordCashfreeLinkEvent = mutation({
     const fact = await ctx.db.get("paymentLinkFacts", kept.id);
     let { changed } = kept;
     let matched = false;
+    if (fact && changed) {
+      await reportSharedOrder(ctx, fact);
+    }
     const linkIds = fact ? await linkIdsTouchedBy(ctx, fact) : [];
     for (const linkId of linkIds) {
       // biome-ignore lint/performance/noAwaitInLoops: two links can share an invoice, so each one settles on the amount the last left.

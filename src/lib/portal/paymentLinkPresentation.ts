@@ -41,6 +41,14 @@ export interface PaymentLinkFacts {
 
 export const paiseText = (minor: number) => formatMoneyByCurrency(minorToRupees(minor));
 
+/** Its time is over, but nobody has heard from Cashfree whether it was paid just before. */
+export function endedUnsettled(
+  { expiresAt, status }: Pick<PaymentLinkFacts, "expiresAt" | "status">,
+  now: number
+) {
+  return (status === "active" || status === "creating") && Date.parse(expiresAt) <= now;
+}
+
 /** An unpaid link past its time can no longer be paid, though Cashfree may not have said so yet. */
 export function shownStatus(
   { expiresAt, status }: Pick<PaymentLinkFacts, "expiresAt" | "status">,
@@ -91,18 +99,17 @@ export function expiryText(link: PaymentLinkFacts, now: number) {
 
 const SMALLEST_LINK_MINOR = 100;
 
-/** What a new link may still ask for: the balance less what open links ask for already. */
+/**
+ * What a new link may still ask for, as crm/paymentLinks:prepare works it out: the balance less
+ * what unsettled links ask for already. One past its time counts until Cashfree closes it.
+ */
 export function leftToAsk(
   balanceAmount: number | undefined,
-  links: readonly Pick<PaymentLinkFacts, "amountMinor" | "expiresAt" | "status">[],
-  now: number
+  links: readonly Pick<PaymentLinkFacts, "amountMinor" | "status">[]
 ) {
   const balanceMinor = Math.max(0, Math.round((balanceAmount ?? 0) * 100));
   const openMinor = links
-    .filter(
-      ({ expiresAt, status }) =>
-        (status === "active" || status === "creating") && Date.parse(expiresAt) > now
-    )
+    .filter(({ status }) => status === "active" || status === "creating")
     .reduce((sum, { amountMinor }) => sum + amountMinor, 0);
   const leftMinor = Math.max(0, balanceMinor - openMinor);
   return { balanceMinor, canAsk: leftMinor >= SMALLEST_LINK_MINOR, leftMinor, openMinor };

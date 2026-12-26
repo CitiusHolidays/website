@@ -5,9 +5,15 @@ import { isRuntimeBoolean, isRuntimeNumber, isRuntimeString } from "@/lib/runtim
 
 export const PAYMENT_LINK_BODY_LIMIT_BYTES = 8192;
 
-/** What the portal routes answer. `message` is a plain sentence to show beside the status. */
+/**
+ * What the portal routes answer. `message` is a plain sentence to show beside the status.
+ *
+ * `newRequest` comes with every refusal after which the same `clientRequestId` can never make a
+ * link again, so the form must take a fresh one before the next press. Without it the form keeps
+ * the id: the link may exist, or nothing was written down under the id yet.
+ */
 export type PaymentLinkResponse =
-  | { error: string }
+  | { error: string; newRequest?: true }
   | { id: string; message?: string; status: PaymentLinkStatus; url: string | null }
   | { message?: string; status: PaymentLinkStatus };
 

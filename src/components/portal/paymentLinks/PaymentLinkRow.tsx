@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/application-button";
 import { formatDisplayDate } from "@/lib/formatDate";
 import {
   BEING_CREATED,
+  endedUnsettled,
   expiryText,
   moneyText,
   PAYMENT_LINK_WORDS,
@@ -27,12 +28,16 @@ export type PaymentLink = FunctionReturnType<
 const META = "text-[length:var(--portal-meta-size)] text-brand-muted [overflow-wrap:anywhere]";
 const CHECKABLE = new Set(["active", "creating"]);
 
-/** What to do about a link that Cashfree did not confirm, or did not make. */
-function nextStep(status: PaymentLink["status"], manage: boolean) {
+/** What to do about a link that Cashfree did not confirm, did not make or has not closed. */
+function nextStep(link: PaymentLink, manage: boolean, now: number) {
+  const { status } = link;
   if (status === "creating") {
     return manage
       ? "Cashfree has not confirmed this link. Press Check status."
       : "Cashfree has not confirmed this link yet.";
+  }
+  if (manage && endedUnsettled(link, now)) {
+    return "It may have been paid just before it expired. Press Check status.";
   }
   return status === "failed" ? "Cashfree did not make this link, so the customer got nothing." : "";
 }
@@ -191,11 +196,12 @@ export function PaymentLinkRow({
   const actions = usePaymentLinkActions(link);
   const { copy, refused } = useCopyLink(link.url);
   const status = shownStatus(link, now);
-  const { hold, rowRef } = useKeptFocus(status);
+  const { hold, rowRef } = useKeptFocus(`${link.status} ${status}`);
   const payable = status === "active";
-  const step = beingCreated || actions.note ? "" : nextStep(status, manage);
+  const step = beingCreated || actions.note ? "" : nextStep(link, manage, now);
   const can = {
-    cancel: payable && link.canCancel,
+    // Past its time only after a check that left it open: Cashfree can then still close it.
+    cancel: link.canCancel && (payable || Boolean(actions.note)),
     check: manage && !beingCreated && CHECKABLE.has(link.status),
     copy: manage && payable && Boolean(link.url),
   };

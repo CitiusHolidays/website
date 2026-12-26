@@ -172,6 +172,17 @@ const refused = (status: number, message: string) => ({
   status,
 });
 
+const recordStatus = (actor: Actor, id: Id<"paymentLinks">, status: "cancelled" | "expired") =>
+  actor.mutation(api.crm.paymentLinks.recordStatus, {
+    byStaff: true,
+    id,
+    serverSecret: SECRET,
+    status,
+  });
+
+const notCreated = (actor: Actor, id: Id<"paymentLinks">, reason: "not_found" | "refused") =>
+  actor.mutation(api.crm.paymentLinks.recordCreateFailed, { id, reason, serverSecret: SECRET });
+
 const invoiceOf = (t: TestDb, id: Id<"invoices">) => t.run((ctx) => ctx.db.get("invoices", id));
 const linkOf = (t: TestDb, id: Id<"paymentLinks">) =>
   t.run(async (ctx) => {
@@ -183,6 +194,9 @@ const linkOf = (t: TestDb, id: Id<"paymentLinks">) =>
   });
 const activityOf = (t: TestDb) =>
   t.run(async (ctx) => (await ctx.db.query("activityLogs").collect()).map((row) => row.message));
+
+const cancellations = async (t: TestDb) =>
+  (await activityOf(t)).filter((line) => line.includes("payment link cancelled"));
 
 const lastActivity = async (t: TestDb) =>
   (await t.run((ctx) => ctx.db.query("activityLogs").order("desc").first()))?.message;
@@ -220,6 +234,23 @@ describe("making a link", () => {
     );
     expect(stored).not.toContain(PHONE);
     expect(stored).not.toContain("customer.name");
+    // Kept instead: a value only our secret can make again, so numbers cannot be tried against it.
+    const hmac = async (secret: string) => {
+      const label = new TextEncoder().encode(`citius-payment-link-recipient-v1:${secret}`);
+      const key = await crypto.subtle.importKey(
+        "raw",
+        await crypto.subtle.digest("SHA-256", label),
+        { hash: "SHA-256", name: "HMAC" },
+        false,
+        ["sign"]
+      );
+      const text = JSON.stringify([FORM.clientRequestId, `+91${PHONE}`, EMAIL]);
+      const digest = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(text));
+      return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+    };
+    const { recipientDigest } = await linkOf(t, prepared.id);
+    expect(recipientDigest).toBe(await hmac(SECRET));
+    expect(recipientDigest).not.toBe(await hmac("another secret"));
 
     await created(finance, prepared.id);
     const { canManage, enabled, links } = await finance.query(api.crm.paymentLinks.listForInvoice, {
@@ -271,6 +302,63 @@ describe("making a link", () => {
     expect(await t.run((ctx) => ctx.db.query("paymentLinks").collect())).toHaveLength(1);
   });
 
+  test.each<[string, Partial<Form>]>([
+    ["another phone with the same last four digits", { customerPhone: "9123453210" }],
+    ["another email with the same first letter", { customerEmail: "cousin@example.invalid" }],
+    ["no email", { customerEmail: undefined, sendEmail: false }],
+    ["another name", { customerName: "Synthetic Cousin" }],
+    ["another amount", { amountMinor: 25_001 }],
+    ["another purpose", { purpose: "Balance for the synthetic trip" }],
+    ["another expiry", { expiresInDays: 8 }],
+    ["no text", { sendSms: false }],
+    ["no email sent", { sendEmail: false }],
+  ])(
+    "the same request with %s is refused, and says the first link may be out",
+    async (_name, form) => {
+      const { finance, invoiceId, t } = await office();
+      const { id } = await prepare(finance, invoiceId);
+      for (const settle of [() => undefined, () => created(finance, id)]) {
+        await settle();
+        const answer = await refusal(prepare(finance, invoiceId, form));
+        expect(answer).toMatchObject({ newRequest: true, status: 409 });
+        expect(answer.message).toContain(
+          "may already have gone to the earlier phone number or email"
+        );
+        expect(answer.message).toContain("Press Check status on it below, and Cancel link");
+      }
+      expect(await linkOf(t, id)).toMatchObject({ createAttempts: 1, status: "active" });
+    }
+  );
+
+  test("the same number and address written another way are the same request", async () => {
+    const { finance, invoiceId } = await office();
+    const first = await prepare(finance, invoiceId);
+    const again = {
+      customerEmail: " Customer.Name@example.invalid",
+      customerPhone: "+91 98765-43210",
+    };
+    expect((await prepare(finance, invoiceId, again)).id).toBe(first.id);
+  });
+
+  test("a link without a record of who it was for is never taken for the same request", async () => {
+    const { finance, invoiceId, t } = await office();
+    const { id } = await prepare(finance, invoiceId);
+    await t.run((ctx) => ctx.db.patch("paymentLinks", id, { recipientDigest: undefined }));
+    expect(await refusal(prepare(finance, invoiceId))).toMatchObject({
+      newRequest: true,
+      status: 409,
+    });
+  });
+
+  test("corrected details after a link that failed are not told that it may be out", async () => {
+    const { finance, invoiceId } = await office();
+    const { id } = await prepare(finance, invoiceId);
+    await notCreated(finance, id, "refused");
+    const answer = await refusal(prepare(finance, invoiceId, { customerPhone: "9123453210" }));
+    expect(answer).toMatchObject({ newRequest: true, status: 409 });
+    expect(answer.message).toContain("was not created");
+  });
+
   test("open links count against what the invoice still owes", async () => {
     const { finance, invoiceId, t } = await office();
     expect(await refusal(prepare(finance, invoiceId, { amountMinor: 100_001 }))).toMatchObject({
@@ -316,6 +404,51 @@ describe("making a link", () => {
     const { finance, invoiceId, t } = await office();
     expect(await refusal(prepare(finance, invoiceId, form))).toMatchObject({ status: 400 });
     expect(await t.run((ctx) => ctx.db.query("paymentLinks").collect())).toEqual([]);
+  });
+
+  test("after a link's end, staff check it before they make another", async () => {
+    const { finance, invoiceId, t } = await office();
+    const first = await prepare(finance, invoiceId, { amountMinor: 60_000 });
+    await created(finance, first.id);
+    vi.setSystemTime(first.expiresAt + DAY);
+    const second = (amountMinor: number, clientRequestId = "request-0002") =>
+      prepare(finance, invoiceId, { amountMinor, clientRequestId });
+    // However little is asked for: the customer may have paid the first one just before its end.
+    const answer = await refusal(second(100));
+    expect(answer).toMatchObject({ status: 409 });
+    expect(answer).not.toHaveProperty("newRequest");
+    expect(answer.message).toContain("Press Check status on it below before you make another");
+
+    // Checked, and Cashfree still has it open or paid: what it asks for stays reserved.
+    await created(finance, first.id);
+    expect((await linkOf(t, first.id)).status).toBe("active");
+    expect((await refusal(second(40_001))).message).toContain("Ask for at most");
+    await second(40_000);
+    // Checked, and closed: all of it can be asked for again.
+    await recordStatus(finance, first.id, "expired");
+    await second(60_000, "request-0003");
+  });
+
+  test("a check before a link's end does not count as one after it", async () => {
+    const { finance, invoiceId } = await office();
+    const first = await prepare(finance, invoiceId);
+    await created(finance, first.id);
+    vi.setSystemTime(first.expiresAt - 1000);
+    await created(finance, first.id);
+    vi.setSystemTime(first.expiresAt + 1000);
+    expect(
+      (await refusal(prepare(finance, invoiceId, { clientRequestId: "request-0002" }))).message
+    ).toContain("Press Check status");
+  });
+
+  test("a settled invoice is said to be settled, not to need a check", async () => {
+    const { finance, invoiceId } = await office();
+    const first = await prepare(finance, invoiceId);
+    vi.setSystemTime(first.expiresAt + DAY);
+    await finance.mutation(api.crm.finance.updateInvoice, { invoiceId, receivedAmount: 1000 });
+    expect(await refusal(prepare(finance, invoiceId, { clientRequestId: "request-0002" }))).toEqual(
+      refused(409, "This invoice has nothing left to pay")
+    );
   });
 
   test("a full number from another country is kept as it is", async () => {
@@ -383,9 +516,30 @@ describe("who may", () => {
   });
 });
 
+describe("cancelling in the activity log", () => {
+  test("a link that was paid first is not said to be cancelled", async () => {
+    const { finance, invoiceId, t } = await office();
+    const { id, linkId } = await prepare(finance, invoiceId);
+    await created(finance, id);
+    await pay(t, linkId, 25_000);
+    expect(await recordStatus(finance, id, "cancelled")).toEqual({ status: "paid" });
+    expect(await cancellations(t)).toEqual([]);
+  });
+
+  test("a cancelled link is said to be cancelled once, also when Cashfree's notice came first", async () => {
+    const { finance, invoiceId, t } = await office();
+    const { id, linkId } = await prepare(finance, invoiceId);
+    await created(finance, id);
+    await notify(t, { kind: "link_status", linkId, status: "cancelled" });
+    expect(await cancellations(t)).toEqual([]);
+    await recordStatus(finance, id, "cancelled");
+    await recordStatus(finance, id, "cancelled");
+    expect(await cancellations(t)).toHaveLength(1);
+  });
+});
+
 describe("a create request that broke off", () => {
-  const failed = (actor: Actor, id: Id<"paymentLinks">, reason: "not_found" | "refused") =>
-    actor.mutation(api.crm.paymentLinks.recordCreateFailed, { id, reason, serverSecret: SECRET });
+  const failed = notCreated;
 
   test("a refusal settles the first attempt only: an earlier one may have made the link", async () => {
     const { finance, invoiceId } = await office();
@@ -499,6 +653,52 @@ describe("money on the invoice", () => {
     expect(await invoiceOf(t, invoiceId)).toMatchObject({ receivedAmount: 250 });
   });
 
+  test.each(["0000", "zzzz"])(
+    "an order also named by a link we never made (%s) still pays our link, and is reported",
+    async (stray) => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const payment = {
+        amountMinor: 25_000,
+        currency: "INR",
+        kind: "payment",
+        linkId: stray,
+        orderId: "order-1",
+        paymentId: "pay-1",
+      } as const;
+      for (const paymentFirst of [true, false]) {
+        const { finance, invoiceId, t } = await office();
+        const { linkId } = await prepare(finance, invoiceId);
+        const order = {
+          amountMinor: 25_000,
+          kind: "link_order",
+          linkId,
+          orderId: "order-1",
+        } as const;
+        logged.mockClear();
+        await notify(t, paymentFirst ? payment : order);
+        await notify(t, paymentFirst ? order : payment);
+        expect(await invoiceOf(t, invoiceId)).toMatchObject({ receivedAmount: 250 });
+        const ids = [stray, linkId].sort().join();
+        expect(logged.mock.calls).toEqual([
+          [`Cashfree named 2 payment links for order order-1: ${ids}`],
+        ]);
+      }
+    }
+  );
+
+  test("a payment told twice with two link ids belongs to the link that is ours", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { finance, invoiceId, t } = await office();
+    const { linkId } = await prepare(finance, invoiceId);
+    await pay(t, "stray", 25_000);
+    await pay(t, linkId, 25_000);
+    expect(await invoiceOf(t, invoiceId)).toMatchObject({ receivedAmount: 250 });
+    // The other way round the first, which is ours, stands.
+    await pay(t, linkId, 10_000, "pay-2");
+    await pay(t, "stray", 10_000, "pay-2");
+    expect(await invoiceOf(t, invoiceId)).toMatchObject({ receivedAmount: 350 });
+  });
+
   test("another currency is kept but never added to a rupee invoice", async () => {
     const { finance, invoiceId, t } = await office();
     const { linkId } = await prepare(finance, invoiceId);
@@ -551,6 +751,30 @@ describe("deleting", () => {
       "This Job Card has a payment made by payment link, so it cannot be deleted"
     );
     expect(await invoiceOf(t, invoiceId)).not.toBeNull();
+  });
+
+  test("a link Cashfree does not know is closed after its end, and stops holding the invoice", async () => {
+    const { finance, invoiceId, t } = await office();
+    const { expiresAt, id } = await prepare(finance, invoiceId);
+    await created(finance, id);
+    vi.setSystemTime(expiresAt - 1000);
+    expect(await notCreated(finance, id, "not_found")).toEqual({ status: "active" });
+    vi.setSystemTime(expiresAt + 1000);
+    expect(await notCreated(finance, id, "refused")).toEqual({ status: "active" });
+    expect(await refusal(remove(finance, invoiceId))).toContain("has an open payment link");
+    expect(await notCreated(finance, id, "not_found")).toEqual({ status: "expired" });
+    expect(await lastActivity(t)).toContain("closed after its time");
+    await remove(finance, invoiceId);
+    expect(await invoiceOf(t, invoiceId)).toBeNull();
+  });
+
+  test("a paid link Cashfree no longer knows stays paid", async () => {
+    const { finance, invoiceId, t } = await office();
+    const { expiresAt, id, linkId } = await prepare(finance, invoiceId);
+    await created(finance, id);
+    await pay(t, linkId, 25_000);
+    vi.setSystemTime(expiresAt + DAY);
+    expect(await notCreated(finance, id, "not_found")).toEqual({ status: "paid" });
   });
 
   test("an invoice whose only link was cancelled unpaid can go; late money stays on the link", async () => {

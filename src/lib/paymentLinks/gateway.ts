@@ -39,14 +39,30 @@ import {
 const WEBHOOK_PATH = "/api/webhooks/cashfree";
 
 const MESSAGES = {
+  busy: "Cashfree is busy and has not confirmed a link. Wait a minute, then press the button again. It will not make a second one.",
   forbidden: "You do not have access to payment links for this invoice.",
   invalid: "Check the payment link details and try again.",
   noAnswer:
-    "Cashfree did not answer, so the link may or may not exist. Use Check on the link before you make another.",
+    "Cashfree did not answer, so the link may or may not exist. Press the button again: it will not make a second one. Or press Check status on the link below.",
   notConfigured: "Payment links are not set up on this site yet. Nothing was sent.",
   signedOut: "Sign in again to use payment links.",
+  stillOpen:
+    "The link has expired, but Cashfree still shows it open and not paid. Press Cancel link on it before you make another.",
   unavailable: "Payment links are unavailable right now. Try again shortly.",
+  unknownLink:
+    "Cashfree does not know this link, so do not send it again. It may belong to another Cashfree account, where the customer could still pay it. Press Check status again after it expires, and it is closed here.",
 } as const;
+
+type Operation = "cancel" | "check" | "create";
+
+/** Cashfree has acted or answered, but we could not write that down. */
+const NOT_SAVED = {
+  cancel:
+    "The link may already be cancelled at Cashfree, but that could not be saved here. Press Check status on it.",
+  check: "Cashfree answered, but that could not be saved here. Press Check status again.",
+  create:
+    "Cashfree may have made and sent this link, but that could not be saved here. Press the button again: it will not make a second one. Or press Check status on the link below.",
+} as const satisfies Record<Operation, string>;
 
 export interface PaymentLinkDeps {
   callCashfree?: (config: CashfreeConfig, input: Parameters<CashfreeCall>[0]) => Promise<JsonValue>;
@@ -58,19 +74,40 @@ export interface PaymentLinkDeps {
 
 /** An answer to give the staff member instead of going on. */
 class Stop extends Error {
+  /** The form's request id is used up (see PaymentLinkResponse). */
+  readonly newRequest: boolean;
   readonly status: number;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, { newRequest = false } = {}) {
     super(message);
+    this.newRequest = newRequest;
     this.status = status;
   }
+}
+
+/** The error's own message can repeat what was typed, so only its name is written down. */
+function logFailure<Thrown>(operation: Operation, what: string, error: Thrown) {
+  const name = error instanceof Error ? error.name : "unknown error";
+  console.error(`Payment link ${operation} ${what}: ${name}`);
+}
+
+/** Writes down what Cashfree did. If that fails, staff hear that the link may have changed. */
+async function save<Saved>(
+  operation: Operation,
+  { linkId }: KnownLink,
+  write: () => Promise<Saved>
+): Promise<Saved> {
+  return await write().catch((error) => {
+    logFailure(operation, `not saved for ${linkId}`, error);
+    throw new Stop(502, NOT_SAVED[operation]);
+  });
 }
 
 function respond(body: PaymentLinkResponse, status = 200) {
   return Response.json(body, { headers: { "Cache-Control": "no-store" }, status });
 }
 
-function stopFor<Thrown>(error: Thrown) {
+function stopFor<Thrown>(operation: Operation, error: Thrown) {
   if (error instanceof Stop) {
     return error;
   }
@@ -84,9 +121,10 @@ function stopFor<Thrown>(error: Thrown) {
       data.kind === "payment_link_refused" &&
       isRuntimeString(data.message)
     ) {
-      return new Stop(Number(data.status), data.message);
+      return new Stop(Number(data.status), data.message, { newRequest: data.newRequest === true });
     }
   }
+  logFailure(operation, "failed", error);
   return new Stop(503, MESSAGES.unavailable);
 }
 
@@ -179,25 +217,29 @@ async function recordNotCreated(
   return status;
 }
 
-function refusedMessage(error: CashfreeRequestError) {
+/** For a link that is `failed` now, which is never sent again: the next press needs a new id. */
+function refusedStop(error: CashfreeRequestError) {
+  const newRequest = true;
   if (error.status === 401 || error.status === 403) {
     return new Stop(
       503,
-      "Cashfree did not accept this site's account settings, so no link was made. Tell an Admin."
+      "Cashfree did not accept this site's account settings, so no link was made. Tell an Admin.",
+      { newRequest }
     );
-  }
-  if (error.status === 429) {
-    return new Stop(503, "Cashfree is busy, so no link was made. Try again in a minute.");
   }
   return new Stop(
     400,
-    "Cashfree did not accept these details, so no link was made. Check the phone, email and amount."
+    "Cashfree did not accept these details, so no link was made. Check the phone, email and amount.",
+    { newRequest }
   );
 }
 
-/** An answer that proves Cashfree did not make a link for this request. */
+/** Statuses that say nothing about the details: the same request may still go through. */
+const UNSETTLED_STATUSES = new Set<number | undefined>([undefined, 408, 409, 429]);
+
+/** An answer that proves Cashfree did not make, and will not make, a link for this request. */
 const provesRefusal = (error: CashfreeRequestError) =>
-  !error.uncertain && error.status !== undefined && error.status !== 408 && error.status !== 409;
+  !(error.uncertain || UNSETTLED_STATUSES.has(error.status));
 
 async function create(session: Session, request: Request) {
   const read = await readJsonBodyWithinLimit(request, PAYMENT_LINK_BODY_LIMIT_BYTES);
@@ -213,12 +255,15 @@ async function create(session: Session, request: Request) {
     linkId: prepared.linkId,
   };
   if (prepared.status === "failed") {
-    throw new Stop(409, "This link was not created. Open a new form to try again.");
+    throw new Stop(409, "This link was not created. Press the button again to make a new one.", {
+      newRequest: true,
+    });
   }
   if (prepared.status !== "creating") {
     return { id: prepared.id, status: prepared.status, url: prepared.url };
   }
 
+  let busy = false;
   let refusal: CashfreeRequestError | null = null;
   let found: Extract<LinkLookup, { kind: "found" }>["link"] | null = null;
   try {
@@ -243,21 +288,27 @@ async function create(session: Session, request: Request) {
       link
     );
   } catch (error) {
-    refusal = error instanceof CashfreeRequestError && provesRefusal(error) ? error : null;
+    if (error instanceof CashfreeRequestError) {
+      busy = error.status === 429;
+      refusal = provesRefusal(error) ? error : null;
+    }
   }
-  if (refusal && (await recordNotCreated(session, link, "refused")) === "failed") {
-    throw refusedMessage(refusal);
+  const given =
+    refusal && (await save("create", link, () => recordNotCreated(session, link, "refused")));
+  if (refusal && given === "failed") {
+    throw refusedStop(refusal);
   }
   if (!found) {
     // Cashfree may hold the link from this or an earlier attempt, so ask for it by our id.
     const lookup = await lookUpLink(session.call, link);
     if (lookup.kind !== "found") {
-      throw new Stop(502, MESSAGES.noAnswer);
+      throw busy ? new Stop(503, MESSAGES.busy) : new Stop(502, MESSAGES.noAnswer);
     }
     found = lookup.link;
   }
-  const status = await recordFound(session, link, found);
-  return { id: prepared.id, status, url: found.url };
+  const made = found;
+  const status = await save("create", link, () => recordFound(session, link, made));
+  return { id: prepared.id, status, url: made.url };
 }
 
 async function loadLink(session: Session, id: string) {
@@ -272,9 +323,25 @@ async function loadLink(session: Session, id: string) {
 function unrecordedPayment(cashfreePaidMinor: number, recordedMinor: number) {
   return cashfreePaidMinor > recordedMinor
     ? {
-        message: `Cashfree says INR ${minorToRupees(cashfreePaidMinor).toLocaleString("en-IN")} was paid on this link, but INR ${minorToRupees(recordedMinor).toLocaleString("en-IN")} is recorded here. It is added when Cashfree's payment notice arrives. If it has not arrived in an hour, tell an Admin.`,
+        message: `Cashfree says INR ${minorToRupees(cashfreePaidMinor).toLocaleString("en-IN")} was paid on this link, but INR ${minorToRupees(recordedMinor).toLocaleString("en-IN")} is recorded here. It is added when Cashfree's payment notice arrives. If it has not arrived in an hour, ask an Admin to have Cashfree send the notice again. Do not type the payment in.`,
       }
     : {};
+}
+
+/** What a link that Cashfree does not know has become here. */
+function missingMessage(status: PaymentLinkStatus) {
+  switch (status) {
+    case "active":
+      return MESSAGES.unknownLink;
+    case "creating":
+      return "Cashfree has no such link yet. Check again in two minutes.";
+    case "expired":
+      return "Cashfree does not know this link. It has expired and no payment was recorded on it, so it is closed here. You can make a new one.";
+    case "failed":
+      return "Cashfree never made this link. You can make a new one.";
+    default:
+      return "Cashfree does not know this link. Nothing changed here.";
+  }
 }
 
 async function check(session: Session, id: string) {
@@ -284,26 +351,20 @@ async function check(session: Session, id: string) {
     throw new Stop(502, "Cashfree did not answer. Nothing changed here. Try again shortly.");
   }
   if (lookup.kind === "missing") {
-    if (link.status !== "creating" && link.status !== "failed") {
-      throw new Stop(502, "Cashfree does not know this link. Tell an Admin.");
-    }
-    const status = await recordNotCreated(session, link, "not_found");
-    return {
-      message:
-        status === "failed"
-          ? "Cashfree never made this link. You can make a new one."
-          : "Cashfree has no such link yet. Check again in two minutes.",
-      status,
-    };
+    const status = await save("check", link, () => recordNotCreated(session, link, "not_found"));
+    return { message: missingMessage(status), status };
   }
-  const status = await recordFound(session, link, lookup.link);
+  const status = await save("check", link, () => recordFound(session, link, lookup.link));
+  if (status === "active" && lookup.link.paidMinor === 0 && link.expiresAt <= Date.now()) {
+    return { message: MESSAGES.stillOpen, status };
+  }
   return { ...unrecordedPayment(lookup.link.paidMinor, link.paidMinor), status };
 }
 
 function cannotCancel(status: PaymentLinkStatus) {
   switch (status) {
     case "creating":
-      return "This link is still being created. Use Check first.";
+      return "Cashfree has not confirmed this link yet. Press Check status on it first.";
     case "expired":
       return "This link has expired, so it can no longer be paid.";
     case "failed":
@@ -329,18 +390,25 @@ async function cancel(session: Session, id: string) {
     cancelled = false;
   }
   if (cancelled) {
-    const { status } = await session.send(
-      api.crm.paymentLinks.recordStatus,
-      { byStaff: true, id: link.id, serverSecret: session.serverSecret, status: "cancelled" },
-      session.transport
+    return await save("cancel", link, () =>
+      session.send(
+        api.crm.paymentLinks.recordStatus,
+        { byStaff: true, id: link.id, serverSecret: session.serverSecret, status: "cancelled" },
+        session.transport
+      )
     );
-    return { status };
   }
   const lookup = await lookUpLink(session.call, link);
-  if (lookup.kind !== "found") {
-    throw new Stop(502, "Cashfree did not confirm it, so the link may still be open. Use Check.");
+  if (lookup.kind === "missing") {
+    throw new Stop(409, MESSAGES.unknownLink);
   }
-  const status = await recordFound(session, link, lookup.link);
+  if (lookup.kind === "no_answer") {
+    throw new Stop(
+      502,
+      "Cashfree did not confirm it, so the link may still be open. Press Check status on it."
+    );
+  }
+  const status = await save("cancel", link, () => recordFound(session, link, lookup.link));
   if (status === "active") {
     throw new Stop(
       lookup.link.paidMinor > 0 ? 409 : 502,
@@ -353,6 +421,7 @@ async function cancel(session: Session, id: string) {
 }
 
 async function answer(
+  operation: Operation,
   request: Request,
   deps: PaymentLinkDeps,
   work: (session: Session) => Promise<PaymentLinkResponse>
@@ -360,13 +429,13 @@ async function answer(
   try {
     return respond(await work(await openSession(request, deps)));
   } catch (error) {
-    const stop = stopFor(error);
-    return respond({ error: stop.message }, stop.status);
+    const { message, newRequest, status } = stopFor(operation, error);
+    return respond(newRequest ? { error: message, newRequest } : { error: message }, status);
   }
 }
 
 export async function handleCreatePaymentLink(request: Request, deps: PaymentLinkDeps = {}) {
-  return await answer(request, deps, async (session) => await create(session, request));
+  return await answer("create", request, deps, async (session) => await create(session, request));
 }
 
 export async function handleCheckPaymentLink(
@@ -374,7 +443,7 @@ export async function handleCheckPaymentLink(
   id: string,
   deps: PaymentLinkDeps = {}
 ) {
-  return await answer(request, deps, async (session) => await check(session, id));
+  return await answer("check", request, deps, async (session) => await check(session, id));
 }
 
 export async function handleCancelPaymentLink(
@@ -382,5 +451,5 @@ export async function handleCancelPaymentLink(
   id: string,
   deps: PaymentLinkDeps = {}
 ) {
-  return await answer(request, deps, async (session) => await cancel(session, id));
+  return await answer("cancel", request, deps, async (session) => await cancel(session, id));
 }
