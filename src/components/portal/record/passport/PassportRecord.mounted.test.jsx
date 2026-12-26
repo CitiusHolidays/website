@@ -80,7 +80,8 @@ test("The open record leads to the check, which goes on when the traveller leave
   const page = await openRecord(ROWS, "t-1");
   server.onCall = async (name, { travellerId }) => {
     if (name === OPEN) {
-      return { ...DETAILS, travellerId };
+      const { fullName } = ROWS.find(({ id }) => id === travellerId);
+      return { ...DETAILS, fullName, travellerId };
     }
     // The list has moved on before the decision is answered, as the live one does.
     const [first, second] = ROWS;
@@ -92,7 +93,7 @@ test("The open record leads to the check, which goes on when the traveller leave
     await act(() => page.redraw());
     return { revision: 8, status: "verified" };
   };
-  expect(drawerFacts(page)["Details Check"]).toBe("Pending");
+  expect(drawerFacts(page)["Details Check"]).toBe("Not checked");
   await runDrawerAction(page, "Check details");
   await until(() => page.button("Mark verified"));
   await click(page.button("Mark verified"));

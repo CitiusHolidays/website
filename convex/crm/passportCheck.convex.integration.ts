@@ -7,12 +7,16 @@ import type { Doc, Id, TableNames } from "../_generated/dataModel";
 import { decryptPassportDetails, encryptPassportFields, hash } from "../lib/encryption";
 import schema from "../schema";
 import { modules } from "../test.setup";
+import { BULK_DELETE_MUTATION_BATCH_SIZE } from "./lib/bulkOps";
 import type { PassportCheckDecision, PassportCorrectionReason } from "./lib/passportCheckRules";
 import { knownPassportFields, type PassportFields } from "./lib/passportFields";
 import { mrzCheckDigit } from "./lib/passportNameExtraction";
 import { PORTAL_FILE_DOWNLOAD_LIMIT } from "./lib/portalFileDownloadPolicy";
 import { MAX_APPLY_ITEMS } from "./passportNameScans";
-import { PASSPORT_NAME_SCAN_RETENTION_MS } from "./passportNameScanValidators";
+import {
+  PASSPORT_NAME_SCAN_FILE_CAP,
+  PASSPORT_NAME_SCAN_RETENTION_MS,
+} from "./passportNameScanValidators";
 
 // Synthetic data only: made-up names, document numbers and dates; no real passport.
 const ISSUER = "https://passport-check.test";
@@ -632,11 +636,19 @@ interface Decision {
   fields?: PassportFields;
   reason?: PassportCorrectionReason;
   revision?: number;
+  /** The name on the reviewer's screen, when it is not the one the traveller has now. */
+  shownName?: { fullName: string; givenNames: string; surname: string };
   travellerId?: Id<"travellers">;
   who?: StaffKey;
 }
 
-/** Decides a check on what is open now, unless the test names another revision or fields. */
+const nameOf = ({ fullName, givenNames, surname }: Awaited<ReturnType<typeof open>>) => ({
+  fullName,
+  givenNames,
+  surname,
+});
+
+/** Decides a check on what is open now, unless the test names another revision, name or fields. */
 async function decide(h: Harness, decision: Decision = {}) {
   const { travellerId = h.ids.asha, who = "ops-head" } = decision;
   const opened = await open(h, "admin", travellerId);
@@ -645,6 +657,7 @@ async function decide(h: Harness, decision: Decision = {}) {
     fields: decision.fields ?? opened.fields,
     reason: decision.reason,
     revision: decision.revision ?? opened.revision,
+    shownName: decision.shownName ?? nameOf(opened),
     travellerId,
   });
 }
@@ -685,7 +698,8 @@ async function importRow(h: Harness, fields: PassportFields, name = SHEET_NAME) 
     access,
     jobCardId: h.ids.jobA,
     row: {
-      encryptedPassportPayload: encryptPassportFields(fields),
+      encryptedPassportPayload:
+        Object.keys(fields).length > 0 ? encryptPassportFields(fields) : undefined,
       ...name,
       foodPreference: "Veg",
       gender: "Female",
@@ -704,6 +718,323 @@ async function importRow(h: Harness, fields: PassportFields, name = SHEET_NAME) 
     },
   });
 }
+
+describe("encrypted details leave the scan rows", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const NO_DETAILS = {
+    detailsCiphertext: undefined,
+    detailsRead: undefined,
+    detailsWarnings: undefined,
+  };
+
+  /** What the row of one file holds beside the name. */
+  async function heldBy(h: Harness, fileId: string) {
+    const row = (await rowsOf(h, "passportNameScanResults")).find(
+      ({ driveFileId }) => driveFileId === fileId
+    );
+    if (!row) {
+      throw new Error(`no row for ${fileId}`);
+    }
+    return {
+      detailsCiphertext: row.detailsCiphertext,
+      detailsRead: row.detailsRead,
+      detailsWarnings: row.detailsWarnings,
+    };
+  }
+
+  /** Asha's and Rohit's passports, scanned and waiting for review. */
+  async function bothScanned() {
+    const h = await seed();
+    await connect(h);
+    addPassport("file-asha", ASHA);
+    addPassport("file-rohit", ROHIT);
+    const latest = await scan(h);
+    expect(latest.row("file-asha").suggestedTravellerId).toBe(h.ids.asha);
+    expect(latest.row("file-rohit").suggestedTravellerId).toBe(h.ids.rohit);
+    return { h, latest };
+  }
+
+  const removePassport = (h: Harness) =>
+    h.as("ops-head").action(api.crm.passportActions.removePassport, { travellerId: h.ids.asha });
+  const passportRetention = async (h: Harness) => {
+    vi.setSystemTime(Date.UTC(2027, 3, 20));
+    await h.t.mutation(internal.crm.retention.passportScans.purgeExpired, {});
+  };
+  const travellerRetention = async (h: Harness) => {
+    vi.setSystemTime(Date.UTC(2030, 1, 1));
+    await h.t.mutation(internal.crm.retention.travellers.purgeExpired, {});
+  };
+  const removeGuest = (h: Harness) =>
+    h.as("ops-head").mutation(api.crm.travellers.remove, { travellerId: h.ids.asha });
+  const removeGuests = (h: Harness) =>
+    h.as("ops-head").mutation(api.crm.travellers.removeMany, { travellerIds: [h.ids.asha] });
+  const settle = (h: Harness) => h.t.finishAllScheduledFunctions(vi.runAllTimers);
+
+  test.each([
+    [
+      "applied",
+      async (h: Harness, latest: Awaited<ReturnType<typeof scan>>) => {
+        await applyRow(h, latest, "file-asha", h.ids.asha);
+      },
+    ],
+    [
+      "dismissed",
+      async (h: Harness, latest: Awaited<ReturnType<typeof scan>>) => {
+        await h.as("ops-head").mutation(api.crm.passportNameScans.dismissResult, {
+          resultId: latest.row("file-asha").id,
+        });
+      },
+    ],
+    [
+      "gone from the folder",
+      async (h: Harness) => {
+        fake.removeFile("file-asha");
+        await scan(h);
+      },
+    ],
+  ])("as soon as a row is %s, and a rescan brings none back", async (_case, act) => {
+    const { h, latest } = await bothScanned();
+    const waiting = await heldBy(h, "file-rohit");
+    expect((await heldBy(h, "file-asha")).detailsCiphertext).toBeDefined();
+    await act(h, latest);
+    expect((await heldBy(h, "file-asha")).detailsCiphertext).toBeUndefined();
+    // Inside the 30 days, so the rescan starts them again for the rows that still wait.
+    vi.setSystemTime(Date.now() + 29 * DAY);
+    await scan(h);
+    expect((await heldBy(h, "file-asha")).detailsCiphertext).toBeUndefined();
+    expect(await heldBy(h, "file-rohit")).toEqual(waiting);
+  });
+
+  test("a row applied or dismissed still says which details were read", async () => {
+    const { h, latest } = await bothScanned();
+    const before = latest.row("file-asha").detailsRead;
+    await applyRow(h, latest, "file-asha", h.ids.asha);
+    expect((await scan(h)).row("file-asha").detailsRead).toEqual(before);
+  });
+
+  describe.each([
+    ["the passport is deleted", removePassport],
+    ["the passport is past its retention date", passportRetention],
+  ])("when %s", (_case, act) => {
+    test("the row waiting for that guest keeps none, and other guests' rows do", async () => {
+      const { h, latest } = await bothScanned();
+      await upload(h, h.ids.asha, { number: ASHA.number });
+      const others = await heldBy(h, "file-rohit");
+      await act(h);
+      await settle(h);
+      expect(await heldBy(h, "file-asha")).toEqual(NO_DETAILS);
+      expect(await heldBy(h, "file-rohit")).toEqual(others);
+      const rescanned = await scan(h);
+      expect(await heldBy(h, "file-asha")).toEqual(NO_DETAILS);
+      // The names can still be applied; they bring no details.
+      expect(rescanned.row("file-asha")).toMatchObject({
+        detailsRead: [],
+        reviewStatus: "pending",
+      });
+      expect(await applyRow(h, latest, "file-asha", h.ids.asha)).toMatchObject({
+        details: "none_read",
+        outcome: "applied",
+      });
+      expect(await passportOf(h, h.ids.asha)).toBeNull();
+    });
+
+    test.each([
+      ["has the number and suggests nobody", undefined],
+      ["has the number and suggests someone else", "rohit" as const],
+    ])("a waiting row that %s keeps none either", async (_row, suggested) => {
+      const { h } = await bothScanned();
+      await upload(h, h.ids.asha, { number: "z123 4567" });
+      await h.t.run(async (ctx) => {
+        for (const row of await ctx.db.query("passportNameScanResults").collect()) {
+          if (row.driveFileId === "file-asha") {
+            await ctx.db.patch("passportNameScanResults", row._id, {
+              suggestedTravellerId: suggested && h.ids[suggested],
+            });
+          }
+        }
+      });
+      const others = await heldBy(h, "file-rohit");
+      await act(h);
+      await settle(h);
+      expect(await heldBy(h, "file-asha")).toEqual(NO_DETAILS);
+      expect(await heldBy(h, "file-rohit")).toEqual(others);
+    });
+
+    test("applying the same row again saves nothing", async () => {
+      const { h, latest } = await bothScanned();
+      expect(await applyRow(h, latest, "file-asha", h.ids.asha)).toMatchObject({
+        details: "saved",
+      });
+      await act(h);
+      await settle(h);
+      expect(await passportOf(h, h.ids.asha)).toBeNull();
+      expect(await heldBy(h, "file-asha")).toEqual(NO_DETAILS);
+      expect(await applyRow(h, await scan(h), "file-asha", h.ids.asha)).toMatchObject({
+        outcome: "already_applied",
+      });
+      expect(await passportOf(h, h.ids.asha)).toBeNull();
+      expect(await heldBy(h, "file-asha")).toEqual(NO_DETAILS);
+    });
+
+    test("another version of the file is read, and reviewed, as a new one", async () => {
+      const { h, latest } = await bothScanned();
+      await applyRow(h, latest, "file-asha", h.ids.asha);
+      await act(h);
+      await settle(h);
+      fake.updateFile("file-asha", { ocrText: dataPage({ ...ASHA, number: "X7654321" }) });
+      const rescanned = await scan(h);
+      expect(await applyRow(h, rescanned, "file-asha", h.ids.asha)).toMatchObject({
+        details: "saved",
+      });
+      expect((await passportOf(h, h.ids.asha))?.fields).toMatchObject({ number: "X7654321" });
+    });
+  });
+
+  describe.each([
+    ["deleted", removeGuest],
+    ["deleted with others", removeGuests],
+    ["anonymised", travellerRetention],
+  ])("when the guest is %s", (_case, act) => {
+    test.each([
+      ["waits for them", async () => undefined],
+      [
+        "was applied to them",
+        async (h: Harness, latest: Awaited<ReturnType<typeof scan>>) => {
+          await applyRow(h, latest, "file-asha", h.ids.asha);
+        },
+      ],
+      [
+        "was applied to them before the file changed",
+        async (h: Harness, latest: Awaited<ReturnType<typeof scan>>) => {
+          await applyRow(h, latest, "file-asha", h.ids.asha);
+          fake.updateFile("file-asha", { ocrText: "unreadable" });
+          await scan(h);
+        },
+      ],
+    ])("a row that %s keeps no details, whatever a rescan reads", async (_row, before) => {
+      const { h, latest } = await bothScanned();
+      await before(h, latest);
+      // Rohit's trip is as long past, so he stays only where the test deletes Asha alone.
+      const others = await heldBy(h, "file-rohit");
+      await act(h);
+      await settle(h);
+      expect(await heldBy(h, "file-asha")).toEqual(NO_DETAILS);
+      if (act !== travellerRetention) {
+        expect(await heldBy(h, "file-rohit")).toEqual(others);
+      }
+      await scan(h);
+      expect(await heldBy(h, "file-asha")).toEqual(NO_DETAILS);
+      for (const page of [
+        { ...ASHA, placeOfIssue: "OTHER PUR" },
+        { ...ASHA, number: "X7654321" },
+      ]) {
+        fake.updateFile("file-asha", { ocrText: dataPage(page) });
+        const { row } = await scan(h);
+        expect(row("file-asha")).toMatchObject({
+          detailsRead: [],
+          detailsWarnings: [],
+          ocrStatus: "done",
+        });
+        expect(await heldBy(h, "file-asha")).toEqual(NO_DETAILS);
+      }
+    });
+  });
+
+  test("a guest deleted while the file is being read leaves none in its row", async () => {
+    const { h, latest } = await bothScanned();
+    await applyRow(h, latest, "file-asha", h.ids.asha);
+    fake.updateFile("file-asha", { ocrText: dataPage({ ...ASHA, number: "X7654321" }) });
+    await h.as("ops-head").mutation(api.crm.passportNameScans.startScan, {
+      folder: FOLDER,
+      jobCardId: h.ids.jobA,
+    });
+    vi.advanceTimersToNextTimer();
+    await h.t.finishInProgressScheduledFunctions();
+    expect(
+      (await rowsOf(h, "passportNameScanResults")).find((row) => row.driveFileId === "file-asha")
+        ?.ocrStatus
+    ).toBe("queued");
+    await removeGuest(h);
+    await settle(h);
+    expect(await heldBy(h, "file-asha")).toEqual(NO_DETAILS);
+  });
+
+  test("a full folder's rows are cleared for a full batch of guests at once", async () => {
+    const { h } = await scanned();
+    // The largest scan, with one guest for each of the first rows.
+    const guests = await h.t.run(async (ctx) => {
+      const [[row], asha] = await Promise.all([
+        ctx.db.query("passportNameScanResults").collect(),
+        ctx.db.get("travellers", h.ids.asha),
+      ]);
+      if (!asha) {
+        throw new Error("expected the seeded traveller");
+      }
+      const { _creationTime: _rowAt, _id: _rowId, ...rowFields } = row;
+      const { _creationTime: _guestAt, _id: _guestId, ...guestFields } = asha;
+      const ids = await Promise.all(
+        Array.from({ length: BULK_DELETE_MUTATION_BATCH_SIZE }, (_, index) =>
+          ctx.db.insert("travellers", { ...guestFields, fullName: `Specimen ${index}` })
+        )
+      );
+      await Promise.all(
+        Array.from({ length: PASSPORT_NAME_SCAN_FILE_CAP - 1 }, (_, index) =>
+          ctx.db.insert("passportNameScanResults", {
+            ...rowFields,
+            detailsCiphertext: encryptPassportFields({ number: `Y${1_000_000 + index}` }),
+            driveFileId: `file-${index}`,
+            suggestedTravellerId: ids[index],
+          })
+        )
+      );
+      return ids;
+    });
+    await h.as("ops-head").mutation(api.crm.travellers.removeMany, { travellerIds: guests });
+    await settle(h);
+    const rows = await rowsOf(h, "passportNameScanResults");
+    expect(rows).toHaveLength(PASSPORT_NAME_SCAN_FILE_CAP);
+    expect(rows.filter((row) => row.detailsCiphertext === undefined)).toHaveLength(guests.length);
+    expect((await heldBy(h, "file-asha")).detailsCiphertext).toBeDefined();
+  });
+
+  test("a deleted Job Card leaves no scan, row or application, and other Job Cards keep theirs", async () => {
+    const { h, latest } = await bothScanned();
+    await applyRow(h, latest, "file-asha", h.ids.asha);
+    const kept = await h.t.run(async (ctx) => {
+      const [run] = await ctx.db.query("passportNameScanRuns").collect();
+      const { _creationTime: _at, _id: _run, ...fields } = run;
+      return await ctx.db.insert("passportNameScanRuns", {
+        ...fields,
+        folderId: "folderOTHEROTHEROTHER",
+        jobCardId: h.ids.jobB,
+      });
+    });
+    await h.as("admin").mutation(api.crm.jobCards.remove, { jobCardId: h.ids.jobA });
+    await settle(h);
+    expect((await rowsOf(h, "passportNameScanRuns")).map(({ _id }) => _id)).toEqual([kept]);
+    expect(await rowsOf(h, "passportNameScanResults")).toEqual([]);
+    expect(await rowsOf(h, "passportNameScanApplications")).toEqual([]);
+    expect((await rowsOf(h, "jobCardDeletionOperations"))[0]?.status).toBe("complete");
+  });
+
+  test("a scan under way when its Job Card is deleted leaves nothing either", async () => {
+    const h = await seed();
+    await connect(h);
+    addPassport("file-asha", ASHA);
+    await h.as("ops-head").mutation(api.crm.passportNameScans.startScan, {
+      folder: FOLDER,
+      jobCardId: h.ids.jobA,
+    });
+    vi.advanceTimersToNextTimer();
+    await h.t.finishInProgressScheduledFunctions();
+    expect(await rowsOf(h, "passportNameScanResults")).toHaveLength(1);
+    await h.as("admin").mutation(api.crm.jobCards.remove, { jobCardId: h.ids.jobA });
+    await settle(h);
+    expect(await rowsOf(h, "passportNameScanRuns")).toEqual([]);
+    expect(await rowsOf(h, "passportNameScanResults")).toEqual([]);
+    expect(await rowsOf(h, "passportDetails")).toEqual([]);
+  });
+});
 
 describe("opening a check", () => {
   test("shows the fields, the warnings and who checked, and records the access", async () => {
@@ -803,6 +1134,55 @@ describe("opening a check", () => {
   });
 });
 
+describe("who checked a passport", () => {
+  const removeChecker = async (h: Harness) =>
+    await h
+      .as("admin")
+      .mutation(api.crm.staff.removeStaff, { staffId: h.ids.staffIds["ops-head"] });
+
+  test.each(["verified", "correction_required"] as const)(
+    "is still named on a %s passport once they have left the staff",
+    async (decision) => {
+      const h = await seed();
+      await upload(h, h.ids.asha);
+      await decide(h, { decision, fields: ASHA_FIELDS, reason: "other" });
+      await removeChecker(h);
+      expect(await open(h, "admin")).toMatchObject({
+        checkedAt: expect.any(Number),
+        checkedByName: "Synthetic ops-head",
+        status: decision,
+      });
+    }
+  );
+
+  test("goes by the name they have now while they are staff", async () => {
+    const h = await seed();
+    await upload(h, h.ids.asha);
+    await decide(h, { fields: ASHA_FIELDS });
+    await h.t.run((ctx) =>
+      ctx.db.patch("staffUsers", h.ids.staffIds["ops-head"], { name: "Synthetic new name" })
+    );
+    expect(await open(h)).toMatchObject({ checkedByName: "Synthetic new name" });
+  });
+
+  test("goes with the decision, and a decision from before it was kept stays unnamed", async () => {
+    const h = await seed();
+    await upload(h, h.ids.asha);
+    await decide(h, { fields: ASHA_FIELDS });
+    await h
+      .as("ops-head")
+      .mutation(api.crm.travellers.update, { fullName: "Meera", travellerId: h.ids.asha });
+    expect((await passportOf(h, h.ids.asha))?.row.checkedByName).toBeUndefined();
+    await decide(h, { fields: ASHA_FIELDS });
+    await h.t.run(async (ctx) => {
+      const [row] = await ctx.db.query("passportDetails").collect();
+      await ctx.db.patch("passportDetails", row._id, { checkedByName: undefined });
+    });
+    await removeChecker(h);
+    expect(await open(h, "admin")).toMatchObject({ checkedByName: "", status: "verified" });
+  });
+});
+
 describe("deciding a check", () => {
   test("verifies the fields the reviewer sent, and settles the warnings", async () => {
     const h = await seed();
@@ -848,6 +1228,29 @@ describe("deciding a check", () => {
     expect(await travellerOf(h, h.ids.asha)).toMatchObject({ passportExpiryDate: "2024-01-01" });
   });
 
+  test("a birth or issue date that has not come yet in India is refused, whatever is decided", async () => {
+    const h = await seed();
+    await upload(h, h.ids.asha, { number: ASHA.number });
+    const before = await passportOf(h, h.ids.asha);
+    // 27 December in India, and still the 26th in UTC.
+    vi.setSystemTime(Date.UTC(2026, 11, 26, 19));
+    const born = { ...ASHA_FIELDS, dateOfBirth: "2027-05-01", issueDate: "2028-01-01" };
+    await expect(decide(h, { fields: born })).rejects.toThrow(
+      "The date of birth and issue date cannot be in the future. Check the year."
+    );
+    const issued = { ...ASHA_FIELDS, issueDate: "2026-12-28" };
+    const correction = { decision: "correction_required", reason: "other" } as const;
+    for (const decision of [{}, correction]) {
+      // biome-ignore lint/performance/noAwaitInLoops: each decision is on what the last one left.
+      await expect(decide(h, { ...decision, fields: issued })).rejects.toThrow(
+        "The issue date cannot be in the future. Check the year."
+      );
+    }
+    expect(await passportOf(h, h.ids.asha)).toEqual(before);
+    const today = { ...ASHA_FIELDS, issueDate: "2026-12-27" };
+    expect(await decide(h, { fields: today })).toMatchObject({ status: "verified" });
+  });
+
   test("a correction needs a reason, keeps the file and takes incomplete fields", async () => {
     const h = await seed();
     await upload(h, h.ids.asha, { number: ASHA.number });
@@ -876,6 +1279,55 @@ describe("deciding a check", () => {
       "This passport changed while you were checking it. Open it again and check the new details."
     );
     expect(await passportOf(h, h.ids.asha)).toEqual(before);
+  });
+
+  describe("is refused when the traveller has another name than the one shown", () => {
+    const NAME_CHANGED =
+      "The traveller's name changed while you were checking this passport. Open it again and check the name and the details.";
+    const rename = async (h: Harness, edit: { fullName?: string; surname?: string }) =>
+      await h
+        .as("ops-head")
+        .mutation(api.crm.travellers.update, { ...edit, travellerId: h.ids.asha });
+
+    test.each([
+      ["without a stored record", false],
+      ["with one", true],
+    ])("%s", async (_what, stored) => {
+      const h = await seed();
+      if (stored) {
+        await upload(h, h.ids.asha, { number: ASHA.number });
+      }
+      const opened = await open(h);
+      await rename(h, { fullName: "Meera Verma" });
+      const before = await passportOf(h, h.ids.asha);
+      const { revision } = opened;
+      const reviewed = { fields: ASHA_FIELDS, revision, shownName: nameOf(opened) };
+      await expect(decide(h, reviewed)).rejects.toThrow(NAME_CHANGED);
+      await expect(
+        decide(h, { ...reviewed, decision: "correction_required", reason: "other" })
+      ).rejects.toThrow(NAME_CHANGED);
+      expect(await passportOf(h, h.ids.asha)).toEqual(before);
+      // On the name as it is now, the same fields are accepted.
+      expect(await decide(h, { fields: ASHA_FIELDS })).toMatchObject({ status: "verified" });
+    });
+
+    test("when a sheet of names only fills in the surname and given names", async () => {
+      const h = await seed();
+      const shownName = nameOf(await open(h));
+      await importRow(h, {}, { fullName: "Asha Verma", givenName: "ASHA", surname: "VERMA" });
+      expect(await passportOf(h, h.ids.asha)).toBeNull();
+      await expect(decide(h, { fields: ASHA_FIELDS, revision: 0, shownName })).rejects.toThrow(
+        NAME_CHANGED
+      );
+    });
+
+    test("and not for another letter case or spacing", async () => {
+      const h = await seed();
+      const shownName = { ...nameOf(await open(h)), fullName: "ASHA  VERMA" };
+      expect(await decide(h, { fields: ASHA_FIELDS, shownName })).toMatchObject({
+        status: "verified",
+      });
+    });
   });
 
   test("a deleted passport's revision never comes back", async () => {

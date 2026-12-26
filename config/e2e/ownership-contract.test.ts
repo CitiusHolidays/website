@@ -151,6 +151,7 @@ describe("Durable E2E ownership contract", () => {
     expect(ownership).toContain("passengerExportSourceChunks: 100");
     expect(ownership).toContain("passengerImportOperationBatches: 110");
     expect(ownership).toContain("passengerImportOperations: 100");
+    expect(ownership).toContain("portalFileDownloadRateLimits: 100");
     expect(ownership).toContain("postTourFeedback: 90");
     expect(ownership).toContain("postTourFeedbackPhotos: 100");
     expect(ownership).toContain("externalTourManagerProfiles: 30");

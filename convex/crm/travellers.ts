@@ -71,6 +71,7 @@ import {
   holdsPassportExpiryAuthority,
   holdsPassportReadAuthority,
 } from "./passportPolicy";
+import { forgetScannedDetails } from "./passportScanRowDetails";
 import {
   assertStillAsSeen,
   type SeenValues,
@@ -1351,6 +1352,11 @@ export async function deleteTravellerRecord(
     }
   }
 
+  // Read before the cleanup below deletes them: their numbers find the scan rows they came from.
+  const passports = await ctx.db
+    .query("passportDetails")
+    .withIndex("by_travellerId", (q) => q.eq("travellerId", travellerId))
+    .take(CASCADE_DELETE_PAGE_SIZE);
   await Promise.all([
     clearGuardianLinksTo(ctx, travellerId, { authUserId: access.authUserId }),
     createActivity(ctx, access, {
@@ -1362,6 +1368,7 @@ export async function deleteTravellerRecord(
     deleteEntityNotifications(ctx, "traveller", travellerId),
     ctx.db.delete("travellers", travellerId),
     forgetConsentTurns(ctx, traveller.jobCardId, [travellerId]),
+    forgetScannedDetails(ctx, { guestLeaves: true, passports, traveller }),
     ctx.scheduler.runAfter(0, internal.crm.travellers.continueTravellerCleanup, {
       mode: "all",
       stage: "passportDetails",

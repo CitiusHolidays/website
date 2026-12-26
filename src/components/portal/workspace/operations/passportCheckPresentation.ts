@@ -1,4 +1,5 @@
 import type { api } from "@convex/_generated/api";
+import { indiaCalendarDate } from "@convex/crm/referenceTimePolicy";
 import type { FunctionReturnType } from "convex/server";
 import { formatDisplayDateInputDigits } from "@/lib/formatDate";
 import { errorAsSent, errorWords } from "@/lib/portal/errorWords";
@@ -69,10 +70,16 @@ export function correctionReasonLabel(reason: string | null) {
 /** Printed once and read once, so nothing but a person can tell that one is wrong. */
 const ALWAYS_COMPARE = new Set<PassportFieldName>(["placeOfBirth", "placeOfIssue"]);
 
+/** By the kind of doubt, or by the whole code where a field has its own reason for it. */
 const WARNING_WORDS = new Map([
   [
     "century",
     "The year of birth could be in the 1900s or the 2000s. Check the full year on the scan.",
+  ],
+  // Printed once, so nothing is shown twice: it lies after today, or outside birth and expiry.
+  [
+    "issueDate_mismatch",
+    "The date read from the passport does not fit the other dates. Type what is on the scan.",
   ],
   ["mismatch", "The passport shows this twice and the two differ. Type what is on the scan."],
   ["unconfirmed", "This could be read in one place only. Compare it with the scan."],
@@ -82,7 +89,9 @@ const WARNING_WORDS = new Map([
 export function fieldWarnings(name: PassportFieldName, warnings: readonly string[]) {
   const prefix = `${name}_`;
   return warnings.flatMap((warning) => {
-    const words = warning.startsWith(prefix) && WARNING_WORDS.get(warning.slice(prefix.length));
+    const words =
+      warning.startsWith(prefix) &&
+      (WARNING_WORDS.get(warning) ?? WARNING_WORDS.get(warning.slice(prefix.length)));
     return words ? [words] : [];
   });
 }
@@ -200,11 +209,9 @@ export function fieldsOf(draft: PassportDraft): PassportCheck["fields"] {
   return fields;
 }
 
-function futureDateProblem(value: string, today = new Date()) {
-  const day = [today.getFullYear(), today.getMonth() + 1, today.getDate()]
-    .map((part) => String(part).padStart(2, "0"))
-    .join("-");
-  return value > day ? `${dateInWords(value)} is in the future. Check the year.` : "";
+/** By the day in India, as the server decides it. */
+function futureDateProblem(value: string, today = indiaCalendarDate(Date.now())) {
+  return value > today ? `${dateInWords(value)} is in the future. Check the year.` : "";
 }
 
 /**
@@ -295,11 +302,11 @@ export function openProblem<Cause>(cause: Cause) {
     : (errorWords(cause) ?? OPEN_FAILED);
 }
 
-/** How the server starts its answer when the details changed after they were opened. */
-const CHANGED_WHILE_OPEN = "This passport changed while you were checking it.";
+/** In the server's answer when the details or the traveller's name changed after they were opened. */
+const CHANGED_WHILE_OPEN = " changed while you were checking ";
 
 export function changedWhileOpen(message: string) {
-  return message.startsWith(CHANGED_WHILE_OPEN);
+  return message.includes(CHANGED_WHILE_OPEN);
 }
 
 /** The id of a field's input, for its label and for the list of problems. */

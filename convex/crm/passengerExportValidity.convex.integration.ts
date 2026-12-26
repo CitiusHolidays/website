@@ -155,7 +155,11 @@ describe("importing an exported passport sheet back", () => {
         },
       });
     // The sheet parser reads Yes and blank as Received, and No as Pending.
-    const { travellerId } = await commit("Received");
+    const received = await commit("Received");
+    if (!("travellerId" in received)) {
+      throw new Error("expected a saved row");
+    }
+    const { travellerId } = received;
     expect(await commit("Pending", travellerId)).toMatchObject({ failed: 0, updated: 1 });
 
     expect(await f.t.run((ctx) => ctx.db.get("travellers", travellerId))).toMatchObject({

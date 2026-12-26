@@ -3,7 +3,8 @@
 - Status: Proposed (Dec 2026)
 - Scope: Passport Name Scan, Passport Documents, the traveller list, spreadsheet imports and
   retention, in the Convex modules `crm/passport`, `crm/passportCheck`, `crm/passportCheckActions`,
-  `crm/passportDetailsWrite`, `crm/passportNameScan*`, `crm/importProcessor` and
+  `crm/passportDetailsWrite`, `crm/passportNameScan*`, `crm/passportScanRowDetails`,
+  `crm/importProcessor` and
   `crm/lib/{passportCheckRules,passportDetailsExtraction,passportFields,passportPrintedFields,travellerNames}`
 - Supersedes: the "Names only" part of [ADR 0021](0021-passport-name-scan-from-google-drive.md).
   The rest of ADR 0021 stands.
@@ -22,7 +23,28 @@ reads the number, nationality, date of birth, sex, place of birth, place of issu
 expiry date. The Drive action encrypts them before it calls any mutation. A scan row holds the
 ciphertext, which of the fields were read, and warning codes. The portal gets the field names and
 warnings with the scan, never the values. OCR text, machine-readable text and Drive file names are
-still never stored. The ciphertext goes with its row, 30 days after the scan last started.
+still never stored.
+
+**A scan row holds the details only while it waits for review.** They leave the row as soon as it is
+applied or dismissed, or its file is gone from the folder, so scanning the folder again never keeps
+them longer. Until then they go with the row, 30 days after the scan last started.
+
+When a passport is deleted, by staff or by retention, the encrypted details in the Job Card's scan
+rows go in the same transaction: in the rows applied to or suggested for that guest, and in any
+other row not applied to somebody else that holds the same number. When a guest is deleted or
+anonymised, those rows are also marked (`keepsNoDetails`), and no later reading of their files stores
+details again. Deleting a Job Card deletes its scans with their rows and applications.
+
+What follows from this:
+
+- Applying the same row again after its passport was deleted answers that it is applied already, and
+  saves nothing. The details come back when the file changes in Drive and is reviewed again, or when
+  someone uploads or types them.
+- A row marked for a guest who is gone can still give its name to another guest, without details.
+- A row that nothing ties to the deleted guest (no application, no suggestion, no matching number)
+  keeps its details until its 30 days are up.
+- The mark goes with the row. A new scan after that, or of another folder, reads whatever is still in
+  Drive, so a passport that must be gone has to leave the folder too.
 
 **Applying a name saves the details, unchecked.** Applying a row writes its details to the
 traveller in the same transaction as the name, but only when the traveller has no stored details.
@@ -47,9 +69,22 @@ expiry date (for the expiry warnings), the last four characters of the number, a
 (to find duplicates) and the Drive id of the scan they were read from. A field nobody knows is
 absent.
 
+**The number hash does not protect the number.** It is a plain SHA-256, with no key and no salt, and
+the last four characters stand beside it in the clear. An Indian number is one letter and seven
+digits, so the last four leave 26,000 to try: anyone who can read both columns gets the number back
+in well under a second. So can anyone with a list of numbers to compare. Before this decision only
+imported passports had the hash. Now every upload with a number, applied scan and check stores it
+too, so more passports are open to this. The hash never leaves the server, and it goes with the
+record.
+
+*Open, for the owner to decide:* a keyed hash (HMAC-SHA-256 under a key derived from
+`ENCRYPTION_KEY`) would close this. It needs every stored hash made again, once, which is a migration,
+and imports would not recognise a guest by number until that is done. This branch does neither.
+
 **A person decides, and the decision is on the record.** A passport's check is `pending`,
 `verified` or `correction_required`. In `passportDetails` pending is stored as the absence of a
-decision, so every record from before this decision is pending and nothing had to be migrated.
+decision, so every record from before this decision is pending and nothing had to be migrated. Staff
+read it as "Not checked", because "Pending" already means a passport that has not come in.
 
 - *Opening* a check decrypts the fields for a caller who may open the scan (`view:visa` and office
   passport read authority on the Job Card). It is a mutation, so the fields are never returned
@@ -58,7 +93,8 @@ decision, so every record from before this decision is pending and nothing had t
 - *Deciding* needs the passport upload authority on that Job Card (`manage:visa` from an office role
   and an office grant). The reviewer sends the whole set of fields, which replaces the stored set.
 - *Verified* means the fields match the document. It needs every field except place of birth, real
-  dates in order (birth, issue, expiry), and a number no other traveller on the Job Card has. An
+  dates in order (birth, issue, expiry), and a number no other traveller on the Job Card has. A birth
+  or issue date after today, by the day in India, is refused in a correction as well. An
   expired passport can be verified: whether it is still good to travel on is another question. The
   search for the same number goes by the last four characters (`passportDetails.by_lastFour`) and
   compares the opened numbers without spaces or letter case, so it also finds records from before
@@ -96,8 +132,11 @@ changes:
 A write that says the same thing again changes nothing: a sheet that repeats stored fields, or a
 name that differs only in letter case, spacing, or a full name spelled surname first. Filling in a
 surname or given names for the first time is a change of name. Every change also grows the record's
-`checkRevision`. A decision names the revision the reviewer opened, and is refused when it has moved,
-so a decision never lands on details or a name the reviewer did not see.
+`checkRevision`. A decision names the revision and the traveller's name that the reviewer opened. It
+is refused when the revision has moved, and when the traveller's name is another one now, so a
+decision never lands on details or a name the reviewer did not see. The name is compared by itself
+because a traveller with nothing stored has no revision that could move. The refusal says which of
+the two changed, and holds neither the name nor a detail.
 
 **The list says when there is something to check.** The traveller row carries a copy of the status,
 `passportCheckStatus`. The copy does say `pending`, from the moment a scan or details are stored, and
@@ -117,11 +156,13 @@ ignoring case and spaces. When two fit that way, or the row has a passport numbe
 before.
 
 **A sheet row that fits two guests of one name is refused.** Nothing in such a row says which guest
-it means, and the import used to update the last one. With no passport number and no known import
-key, a row whose full name is exactly that of two or more guests now changes none of them and adds
-nobody. The window lists it before the upload, and the import reports it, with the reason. Rows
-recognised by their number or their import key are not affected. A row with a number that no guest on
-the Job Card has still goes by the name.
+it means, and the import used to update the last one. A row that neither its passport number nor its
+import key ties to a guest, and whose full name is exactly that of two or more guests, now changes
+none of them and adds nobody. That includes a row with a number that no guest on the Job Card has: it
+may be a new passport of either. The window lists the row before the upload, and the import reports
+it, with the reason. Rows recognised by their number or their import key are not affected; a number
+saved before numbers were hashed counts too. When only one guest has the name, a row with another
+number still updates that guest.
 
 ## What the parser can get wrong
 
@@ -145,9 +186,12 @@ measured. This is why nothing a scan reads counts as checked until a person has 
 ## Consequences
 
 - Staff correct what was read instead of typing all of it, and "Verified" names who compared it and
-  when.
+  when. The decision keeps that person's name beside their staff id (`checkedByName`), so it still
+  names them after they are removed from the staff. While they are staff, the name they have now shows.
 - The CRM holds more passport data than under ADR 0021, but in the same encrypted form and behind the
   same authority as an uploaded passport. No permission, job or Live Feature Control was added.
+- The number hash, which can be reversed, is stored for more passports than before. Whether to key it
+  is the owner's decision.
 - A verified passport goes back to pending for a small correction of the name. That is deliberate.
 - Every `pending` traveller of the list has something to check. One with no scan and no details is
   `none`, even when the passport is marked `Received`.
@@ -157,7 +201,8 @@ measured. This is why nothing a scan reads counts as checked until a person has 
 - A Drive file that is moved to the bin or no longer shared leaves a link that Drive refuses. The CRM
   does not look, and the details stay.
 - Rows a scan read before this change hold no details until the file changes in Drive.
-- Retention is unchanged: 30 days for scan rows, 90 days after the trip for a traveller's passport.
+- The retention periods are unchanged: 30 days for scan rows, 90 days after the trip for a
+  traveller's passport. The details in a scan row now go sooner in most cases, as described above.
 
 The invariants and their tests are in
 [`docs/passport-name-scan-invariants.md`](../passport-name-scan-invariants.md).

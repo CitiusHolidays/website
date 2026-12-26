@@ -139,6 +139,11 @@ function useDecision({
             ? CORRECTION_REASONS.find(({ value }) => value === reason)?.value
             : undefined,
         revision: details.revision,
+        shownName: {
+          fullName: details.fullName,
+          givenNames: details.givenNames,
+          surname: details.surname,
+        },
         travellerId: details.travellerId,
       });
     } catch (error) {

@@ -8,6 +8,7 @@ import {
   CONNECTION_MESSAGES,
   confirmableRefusals,
   confirmationMessage,
+  detailsReadLines,
   driveFileUrl,
   effectiveReviewRow,
   fileFailureMessage,
@@ -44,6 +45,15 @@ const named: ScanResultRow = {
 const draft = (patch: ScanReviewDraftPatch = {}): ScanReviewDraft => ({
   reviewRevision: 2,
   ...patch,
+});
+
+test("an issue date that does not fit is said to, and not to be shown twice", () => {
+  const lines = (detailsWarnings: ScanResultRow["detailsWarnings"]) =>
+    detailsReadLines({ detailsRead: [], detailsWarnings }).at(-1);
+  expect(lines(["issueDate_mismatch"])).toBe(
+    "In doubt: issue date (does not fit the other dates)."
+  );
+  expect(lines(["expiryDate_mismatch"])).toBe("In doubt: expiry date (shown twice and different).");
 });
 
 describe("Passport Name Scan review rows", () => {

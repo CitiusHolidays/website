@@ -10,7 +10,8 @@ export type PassportCheckStatus = "correction_required" | "pending" | "verified"
 /** Amber means that a person has to act now: only a passport that needs a correction does. */
 export const PASSPORT_CHECKS = {
   correction_required: { label: "Correction required", tone: "amber" },
-  pending: { label: "Pending", tone: "gray" },
+  // "Pending" is the word for a passport that has not come in.
+  pending: { label: "Not checked", tone: "gray" },
   verified: { label: "Verified", tone: "green" },
 } as const satisfies Record<PassportCheckStatus, { label: string; tone: BadgeTone }>;
 

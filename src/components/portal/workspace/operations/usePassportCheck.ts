@@ -125,7 +125,8 @@ export function usePassportCheck(travellers: readonly PortalPassportTravellerRow
     if (work.controller.signal.aborted) {
       return;
     }
-    update(id, { details });
+    // The list can still have the name from before a change; the window has the one that is decided on.
+    update(id, { details, traveller: { fullName: details.fullName, id: traveller.id } });
     if (details.hasScan) {
       await showScan(id, traveller.id, work);
     }

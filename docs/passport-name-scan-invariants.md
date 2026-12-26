@@ -118,8 +118,8 @@ Test files:
     labelled by its place in the folder and opens from its Drive id"; M: "labels each row by its
     place in the folder and links it to Drive, never by file name".*
 18. **Only the name is stored in the clear.** The other passport fields are encrypted in the Drive
-    action, before any mutation. A row holds their ciphertext, which fields were read and warning
-    codes; the portal gets the last two. MRZ and OCR text are never stored, and none of it is
+    action, before any mutation. A row waiting for review holds their ciphertext, which fields were
+    read and warning codes; the portal gets the last two. MRZ and OCR text are never stored, and none of it is
     logged. (Until ADR 0022 the other fields were not read at all.) *I: "reads names, records
     per-file failures, and stores nothing else in the clear"; C: "a row holds the details as
     ciphertext beside the fields read and the warnings"; "a page whose name alone can be read holds
@@ -142,6 +142,22 @@ Test files:
     **Known limit, not an invariant:** the place of birth and the place of issue can be wrong with no
     warning. Each is printed once and nothing on the page can confirm it, so staff compare both with
     the document every time.
+18d. **A scan row holds encrypted details only while it waits for review.** They go when the row is
+    applied or dismissed or its file leaves the folder, and a rescan brings none back. *C,
+    "encrypted details leave the scan rows": "as soon as a row is %s, and a rescan brings none back"
+    (applied, dismissed, gone from the folder); "a row applied or dismissed still says which details
+    were read".*
+18e. **A deleted passport or guest leaves no encrypted details in the rows that are theirs.** Theirs
+    are the rows applied to or suggested for them, and any not applied to somebody else with the
+    same number. The rows of a guest who was deleted or anonymised never store details again,
+    whatever a rescan of the folder reads. Every way to delete a passport or a guest calls
+    `forgetScannedDetails`; a deleted Job Card takes its rows with it (23). *C, same group: "the row
+    waiting for that guest keeps none, and other guests' rows do"; "a waiting row that %s keeps none
+    either"; "applying the same row again saves nothing"; "another version of the file is read, and
+    reviewed, as a new one" (each for a passport deleted by staff and by retention); "a row that %s
+    keeps no details, whatever a rescan reads" (each for a guest deleted alone, in bulk and
+    anonymised); "a guest deleted while the file is being read leaves none in its row"; "a full
+    folder's rows are cleared for a full batch of guests at once".*
 19. **One validator for every name write.** OCR names and staff-edited names pass the same
     server-side check (NFC-normalized; letters and combining marks in any script, space, hyphen,
     apostrophe, length cap) before any write to a result, traveller or activity message. *X:
@@ -175,7 +191,10 @@ Test files:
     re-checks the binding before reading a batch".*
 23. **Deleting a Job Card releases its binding in the same transaction.** The binding is gone
     before any scheduled cascade step runs. *I: "deleting a Job Card releases its folder for
-    another Job Card".*
+    another Job Card".* The cascade deletes its scans first and then their rows and applications, so a
+    scan still under way records nothing more. *C: "a deleted Job Card leaves no scan, row or
+    application, and other Job Cards keep theirs"; "a scan under way when its Job Card is deleted
+    leaves nothing either".*
 
 ## Listing
 
@@ -231,16 +250,27 @@ Test files:
     slows passport downloads. *C: "shows the fields, the warnings and who checked, and records the
     access"; "%s gets nothing, and no access record"; "an Operations executive opens only the Job
     Cards they work on"; "counts on the limit that slows passport downloads".*
-30c. **Deciding needs the scan authority and the reviewed revision.** A decision on an older revision
-    is refused and changes nothing; a revision never comes back, even after the passport is deleted.
+30c. **Deciding needs the scan authority, the reviewed revision and the reviewed name.** A decision on
+    an older revision, or on another name than the traveller has now, is refused and changes nothing,
+    with or without a stored record; a revision never comes back, even after the passport is deleted.
     *C: "%s cannot decide where they cannot scan"; "a decision on an older revision is refused and
-    changes nothing"; "a deleted passport's revision never comes back"; K: "grows with every change,
-    also within one millisecond or a clock set back".*
+    changes nothing"; under "is refused when the traveller has another name than the one shown":
+    "without a stored record", "with one", "when a sheet of names only fills in the surname and
+    given names" and "and not for another letter case or spacing"; "a deleted passport's revision
+    never comes back"; W: "Renamed while open: it says so, and opens again under the new name"; K:
+    "grows with every change, also within one millisecond or a clock set back".* The decision keeps
+    naming who made it after they were removed from the staff, until a change ends the check. *C, "who
+    checked a passport": "is still named on a %s passport once they have left the staff"; "goes by the
+    name they have now while they are staff"; "goes with the decision, and a decision from before it
+    was kept stays unnamed".*
 30d. **Verified needs a complete, possible set and a number nobody else on the Job Card has.** The
     same number is found whatever its spacing or letter case, in records from before numbers were
     hashed, and when thousands of records share one filler value. Only the place of birth may be
     missing. An expired passport can be verified. A correction needs a
-    reason from the fixed list and takes an incomplete set. *K: "every other field is needed, by its
+    reason from the fixed list and takes an incomplete set. Neither takes a birth or issue date after
+    today, by the day in India. *K: "a birth or issue date after today is refused, and an expiry date
+    is not"; C: "a birth or issue date that has not come yet in India is refused, whatever is
+    decided"; K: "every other field is needed, by its
     name"; "each value must be one a passport can print"; "birth comes before issue, and issue before
     expiry"; C: "a number another traveller on the Job Card holds is refused by name"; "finds the same
     number on the Job Card"; "a word in place of a number is nobody's duplicate"; "an expired
@@ -271,11 +301,14 @@ Test files:
     names agree, in either order. Two that fit that way, or a row with a number, match as before. *G:
     "updates the one guest stored with %s"; "adds a guest when two fit, or when a name differs"; "keeps the
     stored passport and check, and marks nobody Received"; "a row with another number than the
-    guest's adds a guest".* A row with no number and no known import key whose full name is exactly
-    that of several guests changes none of them and adds nobody, and says why. *G: "a row without a
-    number changes neither and adds nobody, with a reason"; "a row recognised by its number or its
-    import key still updates its own guest"; "a guest the same sheet adds or renames counts too";
-    "the preview and the import tell the same story"; the import window: "Says which rows a sheet
+    guest's adds a guest".* A row that neither its number nor its import key ties to a guest, and
+    whose full name is exactly that of several guests, changes none of them and adds nobody, and says
+    why, also when it has a number that nobody has. *G: "a row without a number changes neither and
+    adds nobody, with a reason"; "a row whose number nobody has changes no guest when %s has a
+    number"; "a row finds its guest by a number saved before numbers were hashed"; "a row recognised
+    by its number or its import key still updates its own guest"; "a guest the same sheet adds or
+    renames counts too, for a row with %s"; "the preview and the import tell the same story"; the
+    import window: "Says which rows a sheet
     cannot place, and which saved passport details it keeps".*
 
 30j. **Details lead back to the Drive scan they were read from, and to nothing else.** Only the opened
@@ -293,12 +326,14 @@ Test files:
 30k. **The list says `pending` exactly where there is something to check.** That is wherever a scan or
     details are stored, with or without an expiry date, and never because of `Received` alone, which
     answers `none`. A row from before the traveller's copy said `pending` is read by its scan or
-    expiry date, as before. The filter, the column and "Check next traveller" use this answer. *C:
+    expiry date, as before. The filter, the column and "Check next traveller" use this answer. Staff
+    read "Not checked" for it in the list, the filter, the record and the check window. *C:
     "tells details saved without an expiry date from a passport marked Received by hand"; "says
     pending again after a new name, and nothing once the passport is deleted"; "answers for a row
     from before it was told as the list did then"; W: "Each traveller shows the check apart from the
     scan, and none where nothing came in"; "The next traveller can be one whose details came without
-    an expiry date, never one marked by hand".*
+    an expiry date, never one marked by hand"; `src/lib/portal/listFilterConfig.test.js`: "The passport
+    check filter says Not checked and still asks for pending".*
 
 30l. **A sheet or an upload never silently loses saved details.** Another number replaces the set, and
     no old expiry date outlives it. The same number or none leaves verified details as they are, and

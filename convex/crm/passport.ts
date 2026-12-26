@@ -7,6 +7,7 @@ import {
 } from "./documentPreviewLifecycle";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import { jobCardRecordGrant, PERMISSIONS, requireStaff } from "./lib";
+import { insertWithE2eOwnership } from "./lib/e2eOwnership";
 import { passportMetadataResultValidator } from "./operationsReturnContracts";
 import {
   passportDetailsOf,
@@ -16,6 +17,7 @@ import {
 } from "./passportDetailsWrite";
 import { normalizePassportExpiryDate } from "./passportExpiry";
 import { canReadPassportInStaffWorkspace } from "./passportPolicy";
+import { forgetScannedDetails } from "./passportScanRowDetails";
 
 /** The traveller, its Job Card and its passport details, once the caller may read them. */
 export async function requirePassportTraveller(
@@ -144,6 +146,7 @@ export const deletePassportMetadata = internalMutation({
     if (existing) {
       await invalidateDocumentPreviewSource(ctx, "passport", String(traveller._id));
       await ctx.db.delete("passportDetails", existing._id);
+      await forgetScannedDetails(ctx, { guestLeaves: false, passports: [existing], traveller });
     }
     await patchPassportTraveller(ctx, traveller._id, {
       hasPassportScan: false,
@@ -229,15 +232,20 @@ export const logViewActivity = internalMutation({
       return null;
     }
 
-    await ctx.db.insert("activityLogs", {
-      action: "viewed",
-      actorId: args.authUserId,
-      actorName: args.userName,
-      createdAt: Date.now(),
-      entityId: args.travellerId,
-      entityType: "passport",
-      message: `Passport scanned document of ${traveller.fullName} viewed by ${args.userName}`,
-    });
+    await insertWithE2eOwnership(
+      ctx,
+      "activityLogs",
+      {
+        action: "viewed",
+        actorId: args.authUserId,
+        actorName: args.userName,
+        createdAt: Date.now(),
+        entityId: args.travellerId,
+        entityType: "passport",
+        message: `Passport scanned document of ${traveller.fullName} viewed by ${args.userName}`,
+      },
+      { authUserId: args.authUserId }
+    );
     return null;
   },
   returns: v.null(),

@@ -90,7 +90,7 @@ export const passportDetailWarningValidator = literalUnion(PASSPORT_DETAIL_WARNI
  * there with the passport details format, beside content-free facts about the reading.
  */
 export const scannedPassportDetailsFields = {
-  /** Absent when no field was read. */
+  /** Absent when no field was read, and once the row no longer waits for review. */
   detailsCiphertext: v.optional(v.string()),
   /** Absent on rows read before the scan took more than names. */
   detailsRead: v.optional(v.array(passportDetailFieldValidator)),
@@ -188,6 +188,8 @@ export const passportNameScanTables = {
     failureCode: v.optional(scanFileFailureValidator),
     givenNames: v.optional(v.string()),
     jobCardId: v.id("jobCards"),
+    /** The row's guest was deleted or anonymised: no later reading of the file stores details. */
+    keepsNoDetails: v.optional(v.boolean()),
     mrzChecksumValid: v.optional(v.boolean()),
     ocrStatus: scanOcrStatusValidator,
     /**

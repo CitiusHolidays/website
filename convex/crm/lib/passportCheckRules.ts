@@ -84,6 +84,7 @@ export function pendingPassportCheck(record: RevisedRecord | null, now: number) 
   return {
     checkedAt: undefined,
     checkedBy: undefined,
+    checkedByName: undefined,
     checkReason: undefined,
     checkRevision: nextPassportCheckRevision(record, now),
     checkStatus: undefined,
@@ -101,6 +102,13 @@ export const passportFieldsValidator = v.object({
   placeOfBirth: v.optional(v.string()),
   placeOfIssue: v.optional(v.string()),
   sex: v.optional(v.string()),
+});
+
+/** The traveller's name as an opened check shows it, and as the decision on it names it. */
+export const shownTravellerNameValidator = v.object({
+  fullName: v.string(),
+  givenNames: v.string(),
+  surname: v.string(),
 });
 
 const MAX_FIELD_LENGTH = 80;
@@ -137,10 +145,20 @@ export function checkedPassportFields(input: PassportFields): PassportFields {
   };
 }
 
-/** Why these fields cannot be stored at all, or null. */
-export function passportFieldsProblem(fields: PassportFields) {
-  return Object.values(fields).some((value) => value && value.length > MAX_FIELD_LENGTH)
-    ? `Keep each passport field to ${MAX_FIELD_LENGTH} characters.`
+/** Nobody was born tomorrow, and no passport was issued then. */
+const PAST_DATES = ["dateOfBirth", "issueDate"] as const satisfies readonly PassportDetailField[];
+
+/**
+ * Why these fields cannot be stored at all, or null. `today` is the day in India as YYYY-MM-DD. A
+ * date saved as other text is no reason: a correction may keep it.
+ */
+export function passportFieldsProblem(fields: PassportFields, today: string) {
+  if (Object.values(fields).some((value) => value && value.length > MAX_FIELD_LENGTH)) {
+    return `Keep each passport field to ${MAX_FIELD_LENGTH} characters.`;
+  }
+  const future = PAST_DATES.filter((field) => (normalizeIsoDate(fields[field]) ?? "") > today);
+  return future.length > 0
+    ? `The ${passportFieldWords(future)} cannot be in the future. Check the year.`
     : null;
 }
 

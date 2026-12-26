@@ -393,7 +393,7 @@ describe("PassportNameScanModal", () => {
     const { dialog } = view;
     expect(dialog.querySelector("h2").textContent).toBe("Read passports from Google Drive");
     expect(dialog.textContent).toContain("keeps the details encrypted");
-    expect(dialog.textContent).toContain("saves that passport's details as Pending");
+    expect(dialog.textContent).toContain("saves that passport's details as Not checked");
     expect(dialog.textContent).not.toContain("never stored");
     const heads = [...dialog.querySelectorAll("thead th")].map((head) => head.textContent);
     const at = heads.indexOf("Other details");
@@ -438,7 +438,7 @@ describe("PassportNameScanModal", () => {
     expect(toastCalls).toEqual([
       [
         "success",
-        "4 names applied to travellers. The details of 2 passports are saved as Pending. 1 traveller already had details, which were kept.",
+        "4 names applied to travellers. The details of 2 passports are saved as Not checked. 1 traveller already had details, which were kept.",
       ],
     ]);
     queryResults.set("getLatestScan", {
@@ -450,11 +450,11 @@ describe("PassportNameScanModal", () => {
     const notes = [...view.dialog.querySelectorAll("tbody tr")].map(
       (row) => row.lastElementChild.textContent
     );
-    expect(notes[0]).toContain("Details saved as Pending.");
+    expect(notes[0]).toContain("Details saved as Not checked.");
     expect(notes[1]).toContain("already had passport details. They were kept");
     expect(notes[2]).toContain("Only the name was applied");
-    // Without an expiry date they are Pending in the list as well.
-    expect(notes[3]).toContain("Details saved as Pending.");
+    // Without an expiry date they are Not checked in the list as well.
+    expect(notes[3]).toContain("Details saved as Not checked.");
     await view.unmount();
   });
 

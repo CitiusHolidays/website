@@ -13,6 +13,15 @@ const DECIDE = "crm/passportCheckActions:decidePassportCheck";
 const STALE =
   "This passport changed while you were checking it. Open it again and check the new details.";
 
+const NAME_CHANGED =
+  "The traveller's name changed while you were checking this passport. Open it again and check the name and the details.";
+/** The name as the window shows it, which goes with the decision. */
+const SHOWN_NAME = {
+  fullName: "Anna Maria Eriksson",
+  givenNames: "Anna Maria",
+  surname: "Eriksson",
+};
+
 const FIELDS = {
   dateOfBirth: "1974-08-12",
   expiryDate: "2034-04-15",
@@ -31,15 +40,13 @@ const DETAILS = {
   driveFileId: null,
   duplicateTraveller: null,
   fields: FIELDS,
-  fullName: "Anna Maria Eriksson",
-  givenNames: "Anna Maria",
   hasScan: true,
   reason: null,
   revision: 7,
   status: "pending",
-  surname: "Eriksson",
   travellerId: "t-1",
   warnings: [],
+  ...SHOWN_NAME,
 };
 const row = (id, fullName, more = {}) => ({
   clientName: "Utopia Tours",
@@ -280,7 +287,7 @@ describe("The list", () => {
     expect(heads[at - 1]).toContain("Passport Scan Status");
     const shown = (name) => cellOf(container, name).children[at];
     const badge = (name) => shown(name).querySelector('[data-slot="portal-badge"]');
-    expect(badge("Anna Maria").textContent).toBe("Pending");
+    expect(badge("Anna Maria").textContent).toBe("Not checked");
     expect(badge("Cy").textContent).toBe("Verified");
     expect(badge("Ed").textContent).toBe("Correction required");
     // Amber means that someone has to act: only a correction does.
@@ -291,7 +298,9 @@ describe("The list", () => {
     // Nothing came in, not theirs to see, and marked Received by hand with nothing to check.
     expect([badge("Di"), badge("Flo"), badge("Gus")]).toEqual([null, null, null]);
     // Details from Google Drive wait for a check, with no scan stored here and no expiry date read.
-    expect(badge("Hal").textContent).toBe("Pending");
+    // Whether the passport came in is another column, with its own word.
+    expect(cellOf(container, "Di").children[at - 1].textContent).toBe("Pending");
+    expect(badge("Hal").textContent).toBe("Not checked");
     const items = await openMenu(container, "Flo Eriksson");
     expect(items.map((item) => item.textContent)).toEqual(["Delete Document"]);
   });
@@ -345,7 +354,7 @@ describe("The check", () => {
       expect([label, field(label).value]).toEqual([label, value]);
     }
     expect(field("Sex").textContent).toContain("F (female)");
-    for (const name of ["Anna Maria Eriksson", "Surname", "Given names"]) {
+    for (const name of ["Not checked yet.", "Anna Maria Eriksson", "Surname", "Given names"]) {
       expect(text()).toContain(name);
     }
     expect(linesOf(field("Passport number"))).toContain("the two differ");
@@ -363,8 +372,21 @@ describe("The check", () => {
     }
   });
 
+  test("An issue date that does not fit says that, and not that the passport shows it twice", async () => {
+    const { issueDate: _left, ...fields } = FIELDS;
+    server.answers[OPEN] = { ...DETAILS, fields, warnings: ["issueDate_mismatch"] };
+    await check();
+    expect(linesOf(field("Issue date"))).toContain("does not fit the other dates");
+    expect(linesOf(field("Issue date"))).not.toContain("twice");
+    expect(text()).toContain("Look at these first: issue date.");
+  });
+
   test("The keyboard verifies one passport and opens the next, without the list", async () => {
-    server.answers[OPEN] = ({ travellerId }) => ({ ...DETAILS, travellerId });
+    server.answers[OPEN] = ({ travellerId }) => ({
+      ...DETAILS,
+      fullName: ROWS.find(({ id }) => id === travellerId).fullName,
+      travellerId,
+    });
     const page = await check();
     // Enter in a field corrects nothing and decides nothing.
     await key({ key: "Enter" });
@@ -372,7 +394,14 @@ describe("The check", () => {
     await key({ ctrlKey: true, key: "Enter" });
     await until(() => findButton(dialog(), "Check next traveller"));
     expect(calls(DECIDE)).toEqual([
-      { decision: "verified", fields: FIELDS, reason: undefined, revision: 7, travellerId: "t-1" },
+      {
+        decision: "verified",
+        fields: FIELDS,
+        reason: undefined,
+        revision: 7,
+        shownName: SHOWN_NAME,
+        travellerId: "t-1",
+      },
     ]);
     expect(text()).toContain("Anna Maria Eriksson is marked verified.");
     expect(dialog().innerHTML).not.toContain("L898902C3");
@@ -434,6 +463,7 @@ describe("The check", () => {
         fields: rest,
         reason: "page_missing",
         revision: 7,
+        shownName: SHOWN_NAME,
         travellerId: "t-1",
       },
     ]);
@@ -581,7 +611,8 @@ describe("What can stand in the way", () => {
     await unmount();
     server.answers[OPEN] = { ...DETAILS, fields: {} };
     await check();
-    expect(text()).toContain("No details were read from this scan.");
+    expect(text()).toContain("No details are saved for this scan yet.");
+    expect(text()).not.toContain("No details were read");
   });
 
   test.each([
@@ -655,6 +686,25 @@ describe("What can stand in the way", () => {
     expect(calls(DECIDE).at(-1).revision).toBe(9);
   });
 
+  test("Renamed while open: it says so, and opens again under the new name", async () => {
+    server.answers[DECIDE] = new ConvexError(NAME_CHANGED);
+    await check();
+    await type("Passport number", "L898902C9");
+    await press("Mark verified");
+    expect(text()).toContain(NAME_CHANGED);
+    expect(text()).toContain("What you typed is still here");
+    expect(findButton(dialog(), "Mark verified")).toBeUndefined();
+    const renamed = { ...SHOWN_NAME, fullName: "Anna Maria Lind", surname: "Lind" };
+    server.answers[OPEN] = { ...DETAILS, ...renamed, revision: 9 };
+    server.answers[DECIDE] = { revision: 10, status: "verified" };
+    await press("Open it again");
+    await until(() => text().includes("Check passport: Anna Maria Lind"));
+    expect(text()).not.toContain("Anna Maria Eriksson");
+    await press("Mark verified");
+    expect(calls(DECIDE).at(-1)).toMatchObject({ revision: 9, shownName: renamed });
+    expect(text()).toContain("Anna Maria Lind is marked verified.");
+  });
+
   test("Refused, too many at once, and no connection: each says so and opens nothing by itself", async () => {
     server.answers[OPEN] = new ConvexError("FORBIDDEN");
     await check();
@@ -681,6 +731,7 @@ describe("What can stand in the way", () => {
     server.answers[OPEN] = { ...DETAILS, canDecide: false, warnings: ["number_unconfirmed"] };
     await check();
     expect(text()).toContain("You can look at these details, but not change them");
+    expect(text()).toContain("Not checked yet.");
     expect(text()).toContain("12 August 1974");
     expect(text()).toContain("one place only");
     expect(dialog().querySelector("input, form")).toBeNull();
@@ -693,6 +744,7 @@ describe("What can stand in the way", () => {
     server.answers[OPEN] = { ...DETAILS, checkedAt, checkedByName: "Nils", status: "verified" };
     await check("Cy Eriksson");
     expect(text()).toContain("Marked verified by Nils on 20/12/2026");
+    expect(text()).not.toContain("Not checked");
     await unmount();
     server.answers[OPEN] = {
       ...DETAILS,

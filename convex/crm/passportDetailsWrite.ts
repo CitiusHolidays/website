@@ -4,6 +4,11 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { decryptPassportPayloadJson, hashPassportNumber } from "../lib/passportPayloadCrypto";
 import type { RuntimeObject } from "../lib/runtimeValues";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
+import {
+  type E2eOwnershipActor,
+  insertWithE2eOwnership,
+  patchWithE2eOwnership,
+} from "./lib/e2eOwnership";
 import { pendingPassportCheck } from "./lib/passportCheckRules";
 import {
   type ArrivingPassportDetails,
@@ -54,7 +59,7 @@ export async function patchPassportTraveller(
   }
   const job = await ctx.db.get("jobCards", traveller.jobCardId);
   const next = { ...traveller, ...patch };
-  await ctx.db.patch("travellers", travellerId, {
+  await patchWithE2eOwnership(ctx, "travellers", travellerId, {
     ...patch,
     listSearchText: buildTravellerListSearchText(next, {
       jobCode: job?.jobCode,
@@ -199,7 +204,8 @@ export async function planPassportWrite(input: {
 export async function endPassportCheckOnRename(
   ctx: MutationCtx,
   travellerId: Id<"travellers">,
-  patch: RuntimeObject
+  patch: RuntimeObject,
+  actor?: E2eOwnershipActor
 ) {
   const traveller = await ctx.db.get("travellers", travellerId);
   if (!traveller || sameTravellerName(traveller, { ...traveller, ...patch })) {
@@ -207,10 +213,16 @@ export async function endPassportCheckOnRename(
   }
   const details = await passportDetailsOf(ctx, travellerId);
   if (details) {
-    await ctx.db.patch("passportDetails", details._id, {
-      ...pendingPassportCheck(details, Date.now()),
-      checkWarnings: details.checkWarnings,
-    });
+    await patchWithE2eOwnership(
+      ctx,
+      "passportDetails",
+      details._id,
+      {
+        ...pendingPassportCheck(details, Date.now()),
+        checkWarnings: details.checkWarnings,
+      },
+      actor
+    );
   }
   return { passportCheckStatus: details ? ("pending" as const) : undefined };
 }
@@ -244,9 +256,14 @@ export async function savePassportDetails(
     updatedAt: now,
   };
   if (existing) {
-    await ctx.db.patch("passportDetails", existing._id, row);
+    await patchWithE2eOwnership(ctx, "passportDetails", existing._id, row);
   } else {
-    await ctx.db.insert("passportDetails", { ...row, createdAt: now, createdBy, travellerId });
+    await insertWithE2eOwnership(ctx, "passportDetails", {
+      ...row,
+      createdAt: now,
+      createdBy,
+      travellerId,
+    });
   }
   await patchPassportTraveller(ctx, travellerId, {
     hasPassportScan: Boolean(file ?? existing?.storageId),

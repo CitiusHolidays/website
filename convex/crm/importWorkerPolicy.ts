@@ -13,7 +13,7 @@ export const ROW_OUTSIDE_GROUP_MESSAGE =
 
 /** Two guests fit the row's name and nothing else tells which of them it means. */
 export const SAME_NAME_GUESTS_MESSAGE =
-  "Two or more guests on this Job Card have this name. Add the passport number saved for the right guest to the row, or give one of the guests another name, then import again.";
+  "Two or more guests on this Job Card have this name. Give the row the passport number saved for the right guest, or give one of the guests another name, then import again.";
 
 /** Refusals that the same sheet can get past later: a group or a guest's name can change. */
 const RETRYABLE_REFUSALS = new Set([ROW_OUTSIDE_GROUP_MESSAGE, SAME_NAME_GUESTS_MESSAGE]);

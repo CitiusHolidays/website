@@ -172,6 +172,7 @@ export const addGuests = (f: Harness, guests: Record<string, Guest>) =>
           createdBy: `${ISSUER}|ops`,
           encryptedPayload: guest.fields ? encryptPassportFields(guest.fields) : "",
           expiryDate: guest.fields?.expiryDate,
+          lastFour: guest.fields?.number?.slice(-4),
           passportNumberHash: guest.fields?.number ? hash(guest.fields.number) : undefined,
           storageId: guest.scan ? await ctx.storage.store(new Blob([fullName])) : undefined,
           travellerId,
