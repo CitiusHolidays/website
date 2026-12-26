@@ -1,0 +1,424 @@
+import { convexTest } from "convex-test";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { api } from "../_generated/api";
+import type { Doc, Id } from "../_generated/dataModel";
+import schema from "../schema";
+import { modules } from "../test.setup";
+
+/**
+ * Random sets of Cashfree notifications, repeated and in random order, with staff editing the
+ * invoice in between, go through the real mutation. After every step the links and invoices must
+ * match a second calculation written from the money rules L1 to L6 in docs/PAYMENT_LINKS.md. That
+ * calculation shares no code with the real one. Everything here is made up.
+ */
+
+const RUNS = 400;
+const NOW = Date.parse("2026-12-22T06:00:00Z");
+const SECRET = "synthetic-payment-secret";
+const TOKEN = "https://payment-events.test|farah";
+const EXPECTED_MINOR = 10_000_000;
+
+type LinkEvent = typeof api.crm.paymentLinkEvents.recordCashfreeLinkEvent._args.event;
+type MoneyEvent = Exclude<LinkEvent, { kind: "link_status" }>;
+type Step =
+  | { event: LinkEvent; kind: "event" }
+  | { invoice: 0 | 1; kind: "staff"; receivedMinor: number };
+
+/** The first two links share an invoice; the last is one Cashfree knows and Citius does not. */
+const LINKS = [
+  { invoice: 0, linkId: "cit_a" },
+  { invoice: 0, linkId: "cit_b" },
+  { invoice: 1, linkId: "cit_c" },
+] as const;
+const UNKNOWN_LINK = "cit_unknown";
+
+function dice(seed: number) {
+  let state = seed;
+  const next = () => {
+    state = (state * 48_271) % 2_147_483_647;
+    return state;
+  };
+  // The first few numbers of neighbouring seeds are alike.
+  next();
+  next();
+  next();
+  const below = (limit: number) => next() % limit;
+  return {
+    amount: () => 1 + below(5000),
+    below,
+    chance: (percent: number) => below(100) < percent,
+    shuffle: <T>(items: T[]) => {
+      const left = [...items];
+      return items.flatMap(() => left.splice(below(left.length), 1));
+    },
+  };
+}
+type Dice = ReturnType<typeof dice>;
+
+/** One order of a link, as Cashfree might report it. */
+function orderEvents(roll: Dice, linkId: string, orderId: string): LinkEvent[] {
+  const events: LinkEvent[] = [];
+  const amountMinor = roll.amount();
+  const paymentIds = [`${orderId}-p1`, `${orderId}-p2`].slice(0, roll.below(3));
+  for (const paymentId of paymentIds) {
+    events.push({
+      amountMinor: roll.chance(80) ? amountMinor : roll.amount(),
+      currency: roll.chance(95) ? "INR" : "USD",
+      kind: "payment",
+      ...(roll.chance(50) ? { linkId } : {}),
+      orderId,
+      paymentId,
+    });
+  }
+  if (roll.chance(70)) {
+    events.push({ amountMinor, kind: "link_order", linkId, orderId });
+  }
+  for (let index = roll.below(4); index > 0; index -= 1) {
+    // Sometimes the payment it names is never reported at all.
+    const paymentId = roll.chance(65) ? `${orderId}-p${1 + roll.below(2)}` : undefined;
+    events.push({
+      amountMinor: roll.chance(40) ? amountMinor : roll.amount(),
+      automatic: roll.chance(30),
+      kind: "refund",
+      ...(paymentId ? { paymentId } : {}),
+      ...(!paymentId || roll.chance(70) ? { orderId } : {}),
+      refundId: `${orderId}-r${index}`,
+    });
+  }
+  return events;
+}
+
+/** The same notification again, now and then without an id the other copy had. */
+function repeat(roll: Dice, event: LinkEvent): LinkEvent {
+  if (event.kind === "payment" && roll.chance(30)) {
+    const { linkId: _linkId, ...rest } = event;
+    return rest;
+  }
+  if (event.kind === "refund" && event.paymentId && roll.chance(30)) {
+    const { orderId: _orderId, ...rest } = event;
+    return rest;
+  }
+  return event;
+}
+
+function scenario(roll: Dice): Step[] {
+  const linkIds = [...LINKS.map(({ linkId }) => linkId), UNKNOWN_LINK];
+  const once = linkIds.flatMap((linkId) => {
+    const orders = Array.from({ length: roll.below(4) }, (_, index) => `${linkId}-o${index}`);
+    const events = orders.flatMap((orderId) => orderEvents(roll, linkId, orderId));
+    for (const status of ["cancelled", "expired"] as const) {
+      if (roll.chance(20)) {
+        events.push({ kind: "link_status", linkId, status });
+      }
+    }
+    return events;
+  });
+  const repeats = once.filter(() => roll.chance(35)).map((event) => repeat(roll, event));
+  const steps = [...once, ...repeats].map((event): Step => ({ event, kind: "event" }));
+  const edits = Array.from(
+    { length: roll.chance(60) ? 1 + roll.below(3) : 0 },
+    (): Step => ({
+      invoice: roll.chance(70) ? 0 : 1,
+      kind: "staff",
+      receivedMinor: roll.below(8000),
+    })
+  );
+  return roll.shuffle([...steps, ...edits]);
+}
+
+/** What has been said so far, each thing once, with every id any copy of it carried. */
+class Heard {
+  readonly links = new Map<string, Extract<MoneyEvent, { kind: "link_order" }>>();
+  readonly payments = new Map<string, Extract<MoneyEvent, { kind: "payment" }>>();
+  readonly refunds = new Map<string, Extract<MoneyEvent, { kind: "refund" }>>();
+  readonly statuses = new Set<string>();
+
+  hear(event: LinkEvent) {
+    if (event.kind === "link_status") {
+      this.statuses.add(`${event.linkId} ${event.status}`);
+    } else if (event.kind === "link_order") {
+      this.links.set(event.orderId, event);
+    } else if (event.kind === "payment") {
+      this.payments.set(event.paymentId, { ...this.payments.get(event.paymentId), ...event });
+    } else {
+      this.refunds.set(event.refundId, { ...this.refunds.get(event.refundId), ...event });
+    }
+  }
+
+  snapshot() {
+    return JSON.stringify([
+      ...[this.links, this.payments, this.refunds].map((facts) =>
+        [...facts].map(([key, fact]) => [key, Object.entries(fact).sort()]).sort()
+      ),
+      [...this.statuses].sort(),
+    ]);
+  }
+
+  /** L1 for one link: the orders that anything heard so far ties to it. */
+  money(linkId: string) {
+    const orders = new Set(
+      [...this.payments.values(), ...this.links.values()]
+        .filter((fact) => fact.linkId === linkId)
+        .map((fact) => fact.orderId)
+    );
+    const money = { paid: 0, received: 0 };
+    for (const orderId of orders) {
+      const { left, paid } = this.successes(orderId) ?? this.linkFigure(orderId);
+      money.paid += paid;
+      money.received += Math.max(0, left);
+    }
+    return money;
+  }
+
+  private refunded(which: (refund: Extract<MoneyEvent, { kind: "refund" }>) => boolean) {
+    let sum = 0;
+    for (const refund of this.refunds.values()) {
+      sum += which(refund) ? refund.amountMinor : 0;
+    }
+    return sum;
+  }
+
+  /** Each success less the refunds naming it, then less the order's refunds that name none. */
+  private successes(orderId: string) {
+    let found = false;
+    let left = 0;
+    let paid = 0;
+    for (const { amountMinor, currency, orderId: order, paymentId } of this.payments.values()) {
+      if (order === orderId && currency === "INR") {
+        found = true;
+        paid += amountMinor;
+        left += Math.max(0, amountMinor - this.refunded((r) => r.paymentId === paymentId));
+      }
+    }
+    left -= this.refunded((refund) => !refund.paymentId && refund.orderId === orderId);
+    return found ? { left, paid } : null;
+  }
+
+  /** With no success known: the link's own figure less the refunds staff made on the order. */
+  private linkFigure(orderId: string) {
+    const paid = this.links.get(orderId)?.amountMinor ?? 0;
+    const refunded = this.refunded((refund) => refund.orderId === orderId && !refund.automatic);
+    return { left: paid - refunded, paid };
+  }
+
+  status(linkId: string) {
+    const { paid, received } = this.money(linkId);
+    if (paid > 0) {
+      const kept = received > 0 ? "part_refunded" : "refunded";
+      return received === paid ? "paid" : kept;
+    }
+    const closed = ["cancelled", "expired"].find((s) => this.statuses.has(`${linkId} ${s}`));
+    return closed ?? "active";
+  }
+}
+
+async function office() {
+  const t = convexTest({ modules, schema, transactionLimits: true });
+  const invoices = await t.run(async (ctx) => {
+    const at = { createdAt: NOW, updatedAt: NOW };
+    await ctx.db.insert("authIdentityLinks", {
+      ...at,
+      canonicalAuthUserId: TOKEN,
+      legacyAuthUserId: "farah",
+      status: "linked",
+    });
+    await ctx.db.insert("staffUsers", {
+      ...at,
+      active: true,
+      authUserId: TOKEN,
+      email: "farah@example.invalid",
+      emailNormalized: "farah@example.invalid",
+      name: "farah",
+      roles: ["Finance"],
+    });
+    const jobCardId = await ctx.db.insert("jobCards", {
+      ...at,
+      clientName: "Acme",
+      confirmedPax: 2,
+      createdBy: "someone",
+      jobCode: "JC-1",
+      status: "Open",
+    });
+    const invoice = async (invoiceNumber: string) =>
+      await ctx.db.insert("invoices", {
+        ...at,
+        balanceAmount: EXPECTED_MINOR / 100,
+        createdBy: "someone",
+        dueDate: "",
+        expectedAmount: EXPECTED_MINOR / 100,
+        hasOutstandingBalance: true,
+        invoiceNumber,
+        jobCardId,
+        receivedAmount: 0,
+        status: "Generated",
+      });
+    const ids: [Id<"invoices">, Id<"invoices">] = [await invoice("INV-0"), await invoice("INV-1")];
+    for (const link of LINKS) {
+      await ctx.db.insert("paymentLinks", {
+        ...at,
+        amountMinor: 5000,
+        clientRequestId: `request-${link.linkId}`,
+        createAttempts: 1,
+        createdByName: "farah",
+        customerName: "Synthetic Customer",
+        expiresAt: NOW + 1,
+        idempotencyKey: `key-${link.linkId}`,
+        invoiceId: ids[link.invoice],
+        jobCardId,
+        lastAttemptAt: NOW,
+        linkId: link.linkId,
+        notifyEmail: false,
+        notifySms: false,
+        phoneEnding: "0000",
+        purpose: "Synthetic purpose",
+        receivedMinor: 0,
+        refundedMinor: 0,
+        status: "active",
+      });
+    }
+    return ids;
+  });
+  const finance = t.withIdentity({
+    email: "farah@example.invalid",
+    issuer: "https://payment-events.test",
+    subject: "farah",
+    tokenIdentifier: TOKEN,
+  });
+  return { finance, invoices, t };
+}
+
+const seen = {
+  clampedRefunds: 0,
+  joinedLater: 0,
+  refundsBeforePayment: 0,
+  repeats: 0,
+  replacedLinkFigure: 0,
+  severalOrders: 0,
+  staffEdits: 0,
+};
+
+/** Counts how often the cases that matter came up, so the test cannot pass by missing them. */
+function notice(heard: Heard, event: LinkEvent) {
+  if (event.kind === "payment" && !heard.payments.has(event.paymentId)) {
+    const refunds = [...heard.refunds.values()];
+    seen.replacedLinkFigure += heard.links.has(event.orderId) ? 1 : 0;
+    seen.refundsBeforePayment += refunds.some((r) => r.paymentId === event.paymentId) ? 1 : 0;
+  }
+  if (event.kind === "link_order" && !heard.links.has(event.orderId)) {
+    const earlier = [...heard.payments.values()].filter((p) => p.orderId === event.orderId);
+    seen.joinedLater += earlier.length > 0 && earlier.every((p) => !p.linkId) ? 1 : 0;
+    seen.severalOrders += [...heard.links.values()].some((l) => l.linkId === event.linkId) ? 1 : 0;
+  }
+}
+
+async function run(seed: number) {
+  const { finance, invoices, t } = await office();
+  const heard = new Heard();
+  const invoiceMinor = [0, 0];
+  const unapplied = new Map<string, number>();
+  for (const step of scenario(dice(seed))) {
+    if (step.kind === "staff") {
+      seen.staffEdits += 1;
+      invoiceMinor[step.invoice] = step.receivedMinor;
+      await finance.mutation(api.crm.finance.updateInvoice, {
+        invoiceId: invoices[step.invoice],
+        receivedAmount: step.receivedMinor / 100,
+      });
+    } else {
+      const { event } = step;
+      notice(heard, event);
+      const before = heard.snapshot();
+      const had = LINKS.map(({ linkId }) => heard.money(linkId).received);
+      heard.hear(event);
+      const isRepeat = heard.snapshot() === before;
+      seen.repeats += isRepeat ? 1 : 0;
+      LINKS.forEach(({ invoice, linkId }, index) => {
+        // L3: exactly the change of this link, on top of what the invoice says now.
+        const delta = heard.money(linkId).received - (had[index] ?? 0);
+        const wanted = (invoiceMinor[invoice] ?? 0) + delta;
+        invoiceMinor[invoice] = Math.max(0, wanted);
+        if (wanted < 0) {
+          seen.clampedRefunds += 1;
+          unapplied.set(linkId, (unapplied.get(linkId) ?? 0) - wanted);
+        }
+      });
+      const { outcome } = await t.mutation(api.crm.paymentLinkEvents.recordCashfreeLinkEvent, {
+        event,
+        serverSecret: SECRET,
+      });
+      expect(outcome === "duplicate").toBe(isRepeat);
+      if ("linkId" in event && event.linkId === UNKNOWN_LINK && !isRepeat) {
+        expect(outcome).toBe("unmatched");
+      }
+    }
+
+    const actual = await t.run(async (ctx) => ({
+      invoices: await Promise.all(invoices.map((id) => ctx.db.get("invoices", id))),
+      links: await ctx.db.query("paymentLinks").collect(),
+    }));
+    expect(
+      actual.links.map((link: Doc<"paymentLinks">) => ({
+        linkId: link.linkId,
+        receivedMinor: link.receivedMinor,
+        refundedMinor: link.refundedMinor,
+        status: link.status,
+        unapplied: link.unappliedRefundMinor ?? 0,
+      }))
+    ).toEqual(
+      LINKS.map(({ linkId }) => {
+        const { paid, received } = heard.money(linkId);
+        return {
+          linkId,
+          receivedMinor: received,
+          refundedMinor: paid - received,
+          status: heard.status(linkId),
+          unapplied: unapplied.get(linkId) ?? 0,
+        };
+      })
+    );
+    expect(
+      actual.invoices.map((invoice) => ({
+        balance: invoice?.balanceAmount,
+        received: invoice?.receivedAmount,
+      }))
+    ).toEqual(
+      invoiceMinor.map((minor) => ({
+        balance: EXPECTED_MINOR / 100 - minor / 100,
+        received: minor / 100,
+      }))
+    );
+  }
+  const facts = await t.run((ctx) => ctx.db.query("paymentLinkFacts").collect());
+  // L4: nothing said was thrown away, and nothing is there twice.
+  expect(facts).toHaveLength(
+    heard.links.size + heard.payments.size + heard.refunds.size + heard.statuses.size
+  );
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+  vi.stubEnv("PAYMENT_MUTATION_SECRET", SECRET);
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
+
+test("any notifications in any order leave the money the rules give", {
+  timeout: 60_000,
+}, async () => {
+  for (let seed = 1; seed <= RUNS; seed += 1) {
+    try {
+      await run(seed);
+    } catch (error) {
+      if (error instanceof Error) {
+        error.message = `Seed ${seed}: ${error.message}`;
+      }
+      throw error;
+    }
+  }
+  for (const [name, times] of Object.entries(seen)) {
+    expect(times, name).toBeGreaterThan(RUNS / 20);
+  }
+});

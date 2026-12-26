@@ -25,24 +25,33 @@ import {
 } from "../lib/retentionSchedule";
 import { tripEndLookup } from "../lib/retentionTrips";
 import { workDateFor } from "../officeCheckInVerification";
+import { factsOfLink, linkByLinkId, linkIdsTouchedBy } from "../paymentLinkLedger";
 
 /**
  * Bookings and invoices (director decision, 7 Nov 2026) are kept for eight years for tax. A
  * record is past the period when both its own date and its trip's end are before the cutoff.
  *
  * Website bookings are anonymised, not deleted: amounts, status, currency, traveller count,
- * the trip and the Razorpay order and payment ids stay as the payment record; the traveller
+ * the trip and the provider's order and payment ids stay as the payment record; the traveller
  * details, notes, payment signature and the link to the customer account go, and so do the
  * account's journey entitlements for the booking. CRM invoices hold amounts and an invoice
  * number but no personal data; one past the period is deleted with its bell rows, and the CRM
  * metrics are told. A trip without dates, a booking whose trip is gone, and an invoice whose Job
- * Card is gone keep their records. Run by
+ * Card is gone keep their records.
+ *
+ * Payment links hold a customer's name and what the payment was for. They go with their invoice,
+ * and an invoice stays while one of its links changed within the period. A link whose invoice is
+ * gone follows its Job Card's trip; with no Job Card either, it goes only if no money came in on it.
+ * What Cashfree notified about a link (`paymentLinkFacts`: ids and amounts, no personal data) goes
+ * with the link, or on its own date when no link here knows it. Run by
  * `jobs.retire_financial_records`, which is off until the owner switches it on.
  */
 export const ANONYMISED_BOOKING_USER_ID = "retention:anonymised";
 const PAGE_SIZE = 50;
 const ENTITLEMENT_LIMIT = 32;
-const PHASES = ["bookings", "invoices"] as const;
+const PHASES = ["bookings", "invoices", "paymentLinks", "paymentLinkFacts"] as const;
+/** More than an invoice may have (crm/paymentLinks); one with more is kept rather than half read. */
+const LINK_LIMIT = 101;
 
 const continuePurgeRef = makeFunctionReference<"mutation", { asOf: number; cursor: string }>(
   "crm/retention/financialRecords:continuePurge"
@@ -98,50 +107,156 @@ async function decideBooking(
   };
 }
 
-async function deleteInvoice(ctx: MutationCtx, invoice: Doc<"invoices">) {
+async function deleteLink(ctx: MutationCtx, link: Doc<"paymentLinks">) {
+  const facts = await factsOfLink(ctx, link.linkId);
+  await Promise.all(facts.map((fact) => ctx.db.delete("paymentLinkFacts", fact._id)));
+  await ctx.db.delete("paymentLinks", link._id);
+}
+
+async function deleteInvoice(
+  ctx: MutationCtx,
+  invoice: Doc<"invoices">,
+  links: Doc<"paymentLinks">[]
+) {
+  await Promise.all(links.map((link) => deleteLink(ctx, link)));
   await deleteEntityNotifications(ctx, "invoice", String(invoice._id));
   await ctx.db.delete("invoices", invoice._id);
   await scheduleCrmMetricSync(ctx, "invoices", String(invoice._id));
 }
 
+type TripEnds = ReturnType<typeof tripEndLookup>;
+
+async function decideInvoice(
+  ctx: QueryCtx,
+  invoice: Doc<"invoices">,
+  cutoff: RetentionCutoff,
+  trips: TripEnds
+): Promise<RetentionDecision> {
+  const end = await trips.forJobCard(invoice.jobCardId);
+  if (end === "missing") {
+    return { outcome: "kept_invoice_no_job_card" };
+  }
+  const verdict = tripRetentionVerdict(end, cutoff);
+  if (verdict === "kept_undated") {
+    return { outcome: "kept_invoice_undated" };
+  }
+  if (verdict === "kept_trip_recent") {
+    return { outcome: "kept_invoice_trip_recent" };
+  }
+  const links = await ctx.db
+    .query("paymentLinks")
+    .withIndex("by_invoiceId_and_createdAt", (q) => q.eq("invoiceId", invoice._id))
+    .order("desc")
+    .take(LINK_LIMIT);
+  if (links.length === LINK_LIMIT || links.some((link) => link.updatedAt >= cutoff.startMs)) {
+    return { outcome: "kept_invoice_payment_link_recent" };
+  }
+  return {
+    apply: async (writer) => await deleteInvoice(writer, invoice, links),
+    outcome: "deleted_invoice",
+  };
+}
+
+/** A link past the period whose invoice did not take it along. */
+async function decideLink(
+  ctx: QueryCtx,
+  link: Doc<"paymentLinks">,
+  cutoff: RetentionCutoff,
+  trips: TripEnds
+): Promise<RetentionDecision> {
+  if (await ctx.db.get("invoices", link.invoiceId)) {
+    // Kept or deleted with it: a dry run still meets the links a real run has already taken.
+    return { outcome: "payment_link_follows_invoice" };
+  }
+  if (link.updatedAt >= cutoff.startMs) {
+    return { outcome: "kept_payment_link_recent" };
+  }
+  const end = await trips.forJobCard(link.jobCardId);
+  if (end === "missing") {
+    if (link.receivedMinor + link.refundedMinor > 0) {
+      return { outcome: "kept_payment_link_no_job_card" };
+    }
+  } else {
+    const verdict = tripRetentionVerdict(end, cutoff);
+    if (verdict === "kept_undated") {
+      return { outcome: "kept_payment_link_undated" };
+    }
+    if (verdict === "kept_trip_recent") {
+      return { outcome: "kept_payment_link_trip_recent" };
+    }
+  }
+  return {
+    apply: async (writer) => await deleteLink(writer, link),
+    outcome: "deleted_payment_link",
+  };
+}
+
+/** A notification past the period: it stays while a payment link here still counts it. */
+async function decideFact(
+  ctx: QueryCtx,
+  fact: Doc<"paymentLinkFacts">
+): Promise<RetentionDecision> {
+  const links = await Promise.all(
+    (await linkIdsTouchedBy(ctx, fact)).map((linkId) => linkByLinkId(ctx, linkId))
+  );
+  if (links.some((link) => link !== null)) {
+    return { outcome: "payment_link_fact_follows_link" };
+  }
+  return {
+    apply: async (writer) => await writer.db.delete("paymentLinkFacts", fact._id),
+    outcome: "deleted_payment_link_fact",
+  };
+}
+
 async function plan(ctx: QueryCtx, asOf: number, cursor: string | null): Promise<RetentionPlan> {
   const cutoff = retentionCutoff(asOf, RETENTION_PERIODS.bookingRecords);
-  const position = decodePhaseCursor(cursor, PHASES);
-  if (position.phase === "bookings") {
-    // Few rows; anonymised bookings stay, so the scan uses a cursor over the whole table.
-    const page = await ctx.db
-      .query("bookings")
-      .paginate({ cursor: position.cursor, numItems: PAGE_SIZE });
-    return {
-      continueCursor: nextPhaseCursor(PHASES, position.phase, page),
-      decisions: await Promise.all(page.page.map((row) => decideBooking(ctx, row, cutoff))),
-    };
-  }
+  const { cursor: phaseCursor, phase } = decodePhaseCursor(cursor, PHASES);
+  const page = { cursor: phaseCursor, numItems: PAGE_SIZE };
   const trips = tripEndLookup(ctx);
-  const page = await ctx.db
-    .query("invoices")
-    .withIndex("by_createdAt", (q) => q.lt("createdAt", cutoff.startMs))
-    .paginate({ cursor: position.cursor, numItems: PAGE_SIZE });
-  const decisions = await Promise.all(
-    page.page.map(async (invoice): Promise<RetentionDecision> => {
-      const end = await trips.forJobCard(invoice.jobCardId);
-      if (end === "missing") {
-        return { outcome: "kept_invoice_no_job_card" };
-      }
-      const verdict = tripRetentionVerdict(end, cutoff);
-      if (verdict === "kept_undated") {
-        return { outcome: "kept_invoice_undated" };
-      }
-      if (verdict === "kept_trip_recent") {
-        return { outcome: "kept_invoice_trip_recent" };
-      }
+  switch (phase) {
+    case "bookings": {
+      // Few rows; anonymised bookings stay, so the scan uses a cursor over the whole table.
+      const rows = await ctx.db.query("bookings").paginate(page);
       return {
-        apply: async (writer) => await deleteInvoice(writer, invoice),
-        outcome: "deleted_invoice",
+        continueCursor: nextPhaseCursor(PHASES, phase, rows),
+        decisions: await Promise.all(rows.page.map((row) => decideBooking(ctx, row, cutoff))),
       };
-    })
-  );
-  return { continueCursor: nextPhaseCursor(PHASES, position.phase, page), decisions };
+    }
+    case "invoices": {
+      const rows = await ctx.db
+        .query("invoices")
+        .withIndex("by_createdAt", (q) => q.lt("createdAt", cutoff.startMs))
+        .paginate(page);
+      return {
+        continueCursor: nextPhaseCursor(PHASES, phase, rows),
+        decisions: await Promise.all(
+          rows.page.map((row) => decideInvoice(ctx, row, cutoff, trips))
+        ),
+      };
+    }
+    case "paymentLinks": {
+      const rows = await ctx.db
+        .query("paymentLinks")
+        .withIndex("by_createdAt", (q) => q.lt("createdAt", cutoff.startMs))
+        .paginate(page);
+      return {
+        continueCursor: nextPhaseCursor(PHASES, phase, rows),
+        decisions: await Promise.all(rows.page.map((row) => decideLink(ctx, row, cutoff, trips))),
+      };
+    }
+    case "paymentLinkFacts": {
+      const rows = await ctx.db
+        .query("paymentLinkFacts")
+        .withIndex("by_createdAt", (q) => q.lt("createdAt", cutoff.startMs))
+        .paginate(page);
+      return {
+        continueCursor: nextPhaseCursor(PHASES, phase, rows),
+        decisions: await Promise.all(rows.page.map((row) => decideFact(ctx, row))),
+      };
+    }
+    default:
+      return phase satisfies never;
+  }
 }
 
 const JOB = {

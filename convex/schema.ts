@@ -2,6 +2,7 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { fieldPassportVariantValidator } from "./crm/fieldPassportOpenPolicy";
 import { leaveTypeValidator } from "./crm/leavePolicy";
+import { paymentLinkStatusValidator } from "./crm/lib/paymentLinkMoney";
 import { staffRoleValidator } from "./crm/lib/rolePolicy";
 import { officeCheckInTables } from "./crm/officeCheckInValidators";
 import {
@@ -1538,6 +1539,69 @@ export default defineSchema({
     .index("by_createdAt", ["createdAt"])
     .index("by_hasOutstandingBalance_and_createdAt", ["hasOutstandingBalance", "createdAt"])
     .index("by_hasOutstandingBalance_and_dueDate", ["hasOutstandingBalance", "dueDate"]),
+
+  // Cashfree payment links staff made for an invoice (crm/paymentLinks). Amounts are paise. The
+  // customer's full phone and email go to Cashfree only; what is kept here cannot reach them.
+  paymentLinks: defineTable({
+    amountMinor: v.number(),
+    clientRequestId: v.string(),
+    createAttempts: v.number(),
+    createdAt: v.number(),
+    createdByName: v.string(),
+    createdByStaffId: v.optional(v.id("staffUsers")),
+    customerName: v.string(),
+    emailHint: v.optional(v.string()),
+    expiresAt: v.number(),
+    idempotencyKey: v.string(),
+    invoiceId: v.id("invoices"),
+    jobCardId: v.id("jobCards"),
+    lastAttemptAt: v.number(),
+    /** Our own id for the link at Cashfree. */
+    linkId: v.string(),
+    notifyEmail: v.boolean(),
+    notifySms: v.boolean(),
+    phoneEnding: v.string(),
+    purpose: v.string(),
+    /** What is with Citius now: payments less refunds. The invoice holds exactly this much of it. */
+    receivedMinor: v.number(),
+    refundedMinor: v.number(),
+    status: paymentLinkStatusValidator,
+    /** Refunded, but not taken off the invoice, because staff had already lowered its received amount. */
+    unappliedRefundMinor: v.optional(v.number()),
+    updatedAt: v.number(),
+    url: v.optional(v.string()),
+  })
+    .index("by_linkId", ["linkId"])
+    .index("by_clientRequestId", ["clientRequestId"])
+    .index("by_invoiceId_and_createdAt", ["invoiceId", "createdAt"])
+    .index("by_invoiceId_and_status", ["invoiceId", "status"])
+    .index("by_jobCardId_and_status", ["jobCardId", "status"])
+    .index("by_createdAt", ["createdAt"]),
+
+  // What Cashfree's signed notifications said, one row per payment, link order, refund or link
+  // state, kept even when no payment link here knows it (crm/paymentLinkEvents).
+  paymentLinkFacts: defineTable({
+    amountMinor: v.optional(v.number()),
+    automatic: v.optional(v.boolean()),
+    createdAt: v.number(),
+    currency: v.optional(v.string()),
+    kind: v.union(
+      v.literal("payment"),
+      v.literal("link_order"),
+      v.literal("link_status"),
+      v.literal("refund")
+    ),
+    linkId: v.optional(v.string()),
+    linkStatus: v.optional(v.union(v.literal("cancelled"), v.literal("expired"))),
+    orderId: v.optional(v.string()),
+    paymentId: v.optional(v.string()),
+    providerKey: v.string(),
+  })
+    .index("by_providerKey", ["providerKey"])
+    .index("by_linkId", ["linkId"])
+    .index("by_orderId", ["orderId"])
+    .index("by_paymentId", ["paymentId"])
+    .index("by_createdAt", ["createdAt"]),
 
   invoiceOutstandingProjectionReadiness: defineTable({
     cursor: v.union(v.string(), v.null()),

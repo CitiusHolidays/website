@@ -23,6 +23,7 @@ import {
 } from "./lib";
 import { patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { buildJobCardListSearchText, markListSearchDirty } from "./listSearch";
+import { assertJobCardHasNoLinkMoney } from "./paymentLinkGuards";
 import { enqueueQueryCommercialProjections } from "./queryCommercialProjection";
 import { assertStillAsSeen, type SeenValues, seenDate, seenNumber, seenText } from "./seenValues";
 import { assertWholeJobCard } from "./tourManagerGroupScope";
@@ -412,6 +413,7 @@ export async function handleJobCardRemove(
   }
   const linkedQuery = job.queryId ? await ctx.db.get("queries", job.queryId) : null;
   await assertWholeJobCard(ctx, access, job, linkedQuery);
+  await assertJobCardHasNoLinkMoney(ctx, id);
   await createActivity(ctx, access, {
     action: "deleted",
     entityId: id,
