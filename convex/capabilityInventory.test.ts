@@ -18,7 +18,7 @@ interface Capability {
 }
 
 const CONVEX_ROOT = dirname(fileURLToPath(import.meta.url));
-const EXPECTED_CAPABILITY_HASH = "b00178b6bc3bb97776dfbbc5f66dd356c264d741d6d678bd7ce02abe281a20d1";
+const EXPECTED_CAPABILITY_HASH = "cb33b3c7fb7ef117378a364b1184b4f6e54441b58fcb012baf5e8341da9e2ac0";
 const ALLOWED_REGISTRATION_FACTORIES = new Set(["crm/commercialFiles.ts:mutationWithAccess"]);
 
 const ADMIN_ONLY_CAPABILITIES = new Set(["crm/postTourReports.archive"]);
@@ -47,6 +47,10 @@ const PAYMENT_SERVER_ONLY_CAPABILITIES = new Set([
   "bookings.recordPaymentAuthorized",
 ]);
 
+const PAYMENT_LINK_SERVER_ONLY_CAPABILITIES = new Set([
+  "crm/paymentLinkEvents.recordCashfreeLinkEvent",
+]);
+
 const E2E_SERVER_ONLY_CAPABILITIES = new Set([
   "crm/e2eAssertions.travellerExists",
   "crm/e2eSeedActions.cleanup",
@@ -56,6 +60,7 @@ const E2E_SERVER_ONLY_CAPABILITIES = new Set([
 const SERVER_ONLY_CAPABILITIES = new Set([
   ...AI_SERVER_ONLY_CAPABILITIES,
   ...E2E_SERVER_ONLY_CAPABILITIES,
+  ...PAYMENT_LINK_SERVER_ONLY_CAPABILITIES,
   ...PAYMENT_SERVER_ONLY_CAPABILITIES,
   "crm/officeCheckIns.clockInViaGateway",
   "crm/officeCheckIns.clockOutViaGateway",

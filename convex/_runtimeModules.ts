@@ -40,6 +40,7 @@ import "./crm/notificationEmailDetails";
 import "./crm/notificationEmails";
 import "./crm/ops";
 import "./crm/passport";
+import "./crm/paymentLinkEvents";
 import "./crm/proposalAttachments";
 import "./crm/proposals";
 import "./crm/queries";
