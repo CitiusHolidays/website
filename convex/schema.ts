@@ -2281,8 +2281,8 @@ export default defineSchema({
   passportDetails: defineTable({
     checkedAt: v.optional(v.number()),
     checkedBy: v.optional(v.id("staffUsers")),
-    // The staff check (ADR 0022). No status is pending; any change of the details or the scan
-    // clears the decision, and `checkRevision` grows with every change.
+    // The staff check (ADR 0022). No status is pending; any change of the details, the scan or the
+    // traveller's name clears the decision, and `checkRevision` grows with every change.
     checkReason: v.optional(passportCorrectionReasonValidator),
     checkRevision: v.optional(v.number()),
     checkStatus: v.optional(passportCheckDecisionValidator),

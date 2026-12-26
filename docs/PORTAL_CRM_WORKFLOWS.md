@@ -221,7 +221,7 @@ A Job Card shows nothing until Operations choose its page. The CRM suggests one 
 
 One list per Job Card, apart from the Job Card's own office checklist. It starts from passport, visa, tickets, insurance, briefing, packing and airport reporting, holds up to 12 items, and reaches travellers when it is published. Operations keep editing a draft, which nobody else sees.
 
-- **Passport, visa and tickets** follow the traveller's record and cannot be ticked by anyone: done when the passport is `Received`, the visa `Approved` and the ticket `Issued`. A traveller who needs no visa has it as not needed.
+- **Passport, visa and tickets** follow the traveller's record and cannot be ticked by anyone: done when the passport is `Received` (checked by staff or not), the visa `Approved` and the ticket `Issued`. A traveller who needs no visa has it as not needed.
 - **Other Citius items**, such as insurance, are set by Operations as done, not needed or to do, for up to 500 travellers at a time.
 - **Traveller items** are ticked in the app by the traveller, or by the guardian of a minor. Operations can correct them, and an item they set as not needed stays so. If an item becomes a Citius item, a traveller's earlier tick no longer counts.
 
@@ -336,6 +336,18 @@ Passenger import/export supports:
 - per-job-card room summary on preview/commit
 
 Traveller master, rooming, passport, visa, and ticketing templates include Travel Batch and gender where relevant.
+
+A row that has no passport number and is not recognised by its import key or full name updates the
+one guest on the Job Card whose surname and given names agree with the row's, in either order and
+ignoring case and spaces. When two guests fit, the row adds a guest. A row with no passport details
+leaves the stored ones, and their check, alone. A passenger sheet still sets the passport status:
+`Pending` when the row gives neither a status nor passport details.
+
+A staff check marks a traveller's passport verified or in need of a correction
+([ADR 0022](adr/0022-passport-details-from-the-scan-and-a-staff-check.md)). It goes back to pending
+when a new scan is uploaded, the scan is deleted, a sheet brings other passport details, or the
+traveller's surname, given names or full name changes, whether by an edit, a sheet or a name applied
+from a Drive scan. A sheet or a save that repeats what is stored leaves it as it is.
 
 Any passenger-family sheet may carry Parent/Guardian name and contact columns (a second pair such
 as Parent 2 / Guardian 2, or one cell naming two people joined by "&", "and" or "/") plus Minor or

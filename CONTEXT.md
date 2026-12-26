@@ -137,8 +137,12 @@ A separate, auditable fact that a parent or guardian consented for a Minor. Toda
 _Avoid_: Inferring consent from a Guardian link, a matching email or Promotional email permission
 
 **Passport Name Scan**:
-A staff-started read of one Job Card's Google Drive folder of passport scans that extracts each Traveller's surname and given names only, through the CRM's own connected Google account and Drive's built-in OCR. It suggests a matching Traveller but never changes one: a person confirms each name before it is applied. It stores names, never passport numbers, dates or OCR text, and is deleted 30 days after it last ran (ADR 0021).
-_Avoid_: Passport upload, passport scan storage, OCR of passport numbers or dates, auto-applying names, creating Travellers from a scan
+A staff-started read of one Job Card's Google Drive folder of passport scans that extracts each Traveller's surname, given names and other passport fields, through the CRM's own connected Google account and Drive's built-in OCR. It suggests a matching Traveller but never changes one: a person confirms each name before it is applied, and the other fields are then saved unchecked where the Traveller has none. It stores the names, and the other fields only encrypted, never OCR text, and is deleted 30 days after it last ran (ADR 0021, ADR 0022).
+_Avoid_: Passport upload, passport scan storage, auto-applying names, calling a scanned field verified, creating Travellers from a scan
+
+**Passport check**:
+A staff member's decision, after comparing a Traveller's name and passport fields with the document, that they match (verified) or need a correction. Without a decision it is pending. It goes back to pending whenever the scan, the fields or the Traveller's name change (ADR 0022).
+_Avoid_: Passport status (`Received` means only that the passport was collected), passport validity, visa approval
 
 **Customer Document Intake**:
 The time-limited, customer-facing workflow through which one Traveller submits requested sensitive travel documents to the Citius CRM without receiving staff portal access.

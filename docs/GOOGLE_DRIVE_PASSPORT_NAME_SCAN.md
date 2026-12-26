@@ -1,7 +1,9 @@
 # Google Drive for Passport Name Scan: setup runbook
 
 Passport Name Scan ([ADR 0021](adr/0021-passport-name-scan-from-google-drive.md)) reads traveller
-names from a Job Card's Google Drive folder through one Google account kept for the CRM. This
+names, and the other passport fields
+([ADR 0022](adr/0022-passport-details-from-the-scan-and-a-staff-check.md)), from a Job Card's Google
+Drive folder through one Google account kept for the CRM. This
 runbook sets that up once per Convex deployment. Each step changes a different system; name the
 exact deployment before any step that targets one, and get the owner's explicit approval before
 touching Production.
@@ -128,6 +130,10 @@ myaccount.google.com/permissions, signed in as that account, then press Retry re
    batches of 25; a batch that fails marks only its own rows "Not applied. Try again."
 4. The portal asks before it names a traveller that another row already named, or clears a
    surname or given name the traveller already has.
+5. The number, nationality, sex, dates and places the scan read are saved with the name, encrypted
+   and unchecked, when the traveller has no passport details yet. Details the traveller already has
+   are kept. Compare every field with the document before marking a passport verified. A field with a
+   warning can be wrong, and the place of birth and the place of issue can be wrong with no warning.
 
 A scan whose background work stops for five minutes shows **Restart scan**. Scanning the folder
 again reads only new and changed files and hides files that left the folder; a changed file is

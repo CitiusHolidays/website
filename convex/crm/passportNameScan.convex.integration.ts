@@ -935,7 +935,7 @@ describe("scan authority", () => {
 });
 
 describe("scan run", () => {
-  test("reads names, records per-file failures, and stores names only", async () => {
+  test("reads names, records per-file failures, and stores nothing else in the clear", async () => {
     const h = await seed();
     await connect(h);
     addStandardFolder();
@@ -2365,7 +2365,7 @@ describe("review revisions", () => {
   });
 });
 
-describe("names only", () => {
+describe("what may be stored as a name", () => {
   // Synthetic non-name data: document numbers, dates, MRZ text, contact details, an overlong run.
   const NON_NAMES = [
     { givenNames: "Z1234567", surname: "VERMA" },

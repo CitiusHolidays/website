@@ -1,6 +1,8 @@
 # Passport Name Scan invariants
 
-The frozen contract for Passport Name Scan ([ADR 0021](adr/0021-passport-name-scan-from-google-drive.md)).
+The frozen contract for Passport Name Scan ([ADR 0021](adr/0021-passport-name-scan-from-google-drive.md))
+and for the passport details it reads and the staff check of them
+([ADR 0022](adr/0022-passport-details-from-the-scan-and-a-staff-check.md)).
 Each invariant names the test that enforces it. A change that breaks one changes this list and its
 test in the same commit, with a reason.
 
@@ -9,6 +11,13 @@ Test files:
 - **I**: `convex/crm/passportNameScan.convex.integration.ts` (`bun run test:convex`)
 - **A**: `convex/crm/lib/googleDriveApi.test.ts` (`bun test`)
 - **X**: `convex/crm/lib/passportNameExtraction.test.ts` (`bun test`)
+- **C**: `convex/crm/passportCheck.convex.integration.ts` (`bun run test:convex`)
+- **G**: `convex/crm/passengerImportGuests.convex.integration.ts` (`bun run test:convex`)
+- **R**: `convex/crm/dataRetention.convex.integration.ts` (`bun run test:convex`)
+- **E**: `convex/crm/externalTourManagerAccess.convex.integration.ts` (`bun run test:convex`)
+- **D**: `convex/crm/lib/passportDetailsExtraction.test.ts` (`bun test`)
+- **K**: `convex/crm/lib/passportCheckRules.test.ts` (`bun test`)
+- **N**: `convex/crm/lib/travellerNames.test.ts` (`bun test`)
 - **P**: `src/components/portal/workspace/operations/passportNameScanPresentation.test.ts` (`bun test`)
 - **M**: `src/components/portal/workspace/operations/PassportNameScanModal.mounted.test.jsx` (`bun test --isolate`)
 - **S**: `src/components/portal/settings/GoogleDriveConnectionPanel.mounted.test.jsx` (`bun test --isolate`)
@@ -100,16 +109,38 @@ Test files:
     deleted"; A: "creates no Doc when the work is no longer wanted"; "deletes, without exporting, a
     Doc whose work ended while Drive created it".*
 
-## Names only
+## What a scan stores
 
 17. **File names never leave the Drive action.** Rows carry an ordinal (Drive-name order) and the
     Drive file id; the portal shows "Passport N of M" with a Drive link built from the id. *I: "rows
     carry an ordinal and the Drive file id; the raw file name never leaves the action"; P: "a row is
     labelled by its place in the folder and opens from its Drive id"; M: "labels each row by its
     place in the folder and links it to Drive, never by file name".*
-18. **No passport data but the name is stored.** Numbers, dates, nationality, sex, MRZ and OCR text
-    are never stored or logged. *I: "reads names, records per-file failures, and stores names
-    only".*
+18. **Only the name is stored in the clear.** The other passport fields are encrypted in the Drive
+    action, before any mutation. A row holds their ciphertext, which fields were read and warning
+    codes; the portal gets the last two. MRZ and OCR text are never stored, and none of it is
+    logged. (Until ADR 0022 the other fields were not read at all.) *I: "reads names, records
+    per-file failures, and stores nothing else in the clear"; C: "a row holds the details as
+    ciphertext beside the fields read and the warnings"; "a page whose name alone can be read holds
+    no ciphertext"; "a scan, an apply and a check leave no passport detail in any table, scheduled
+    call or log".*
+18a. **A file read again keeps nothing of the old reading.** *C: "a changed file replaces the
+    details, their warnings and the review revision"; "a changed file whose name can no longer be
+    read keeps nothing of the old reading".*
+18b. **The parser leaves a field out rather than repair it.** No letter is read as a digit or a digit
+    as a letter. A field that fails its check digit is absent, and so is every field of a file that
+    shows more than one passport. *D: "never reads a letter as a digit or a digit as a letter"; "in a
+    checked field or its digit makes that field absent and leaves the others"; "in one file is
+    refused whole, however much of each was read".*
+18c. **What the page cannot confirm comes with a warning.** This covers the number, nationality, date
+    of birth, sex, issue date and expiry date. A value with a warning can be wrong. *D: "in a printed
+    date, number or sex never gives a wrong value without a warning"; "several at once never give a
+    wrong checked value without a warning"; "a birth year that fits two centuries is settled by the
+    printed date, or warned about"; C: "keeps the scan's warnings with the details".*
+
+    **Known limit, not an invariant:** the place of birth and the place of issue can be wrong with no
+    warning. Each is printed once and nothing on the page can confirm it, so staff compare both with
+    the document every time.
 19. **One validator for every name write.** OCR names and staff-edited names pass the same
     server-side check (NFC-normalized; letters and combining marks in any script, space, hyphen,
     apostrophe, length cap) before any write to a result, traveller or activity message. *X:
@@ -185,6 +216,59 @@ Test files:
     reconfirmation"; "refuses to clear a stored given name or surname unless the row confirms it";
     "refuses a traveller on another Job Card and leaves them unchanged".*
 
+## Passport details and the staff check
+
+30a. **A scan never replaces stored details.** Applying a row saves its details in the same
+    transaction as the name, unchecked, and only when the traveller has none. Details that cannot be
+    opened count as stored. A refused or repeated apply writes none. *C: "saves the details as the
+    traveller's, unchecked, with the names"; "never touches passport details the traveller already
+    has"; "never touches stored details that cannot be opened"; "fills in a scan uploaded without
+    details, and keeps the file"; "a refused or repeated apply writes no details"; "%s cannot apply
+    details where they cannot scan".*
+30b. **Opening a check needs passport read authority and leaves a record.** The fields are returned
+    only with a `passport_details_opened` activity entry, and each open counts on the limit that
+    slows passport downloads. *C: "shows the fields, the warnings and who checked, and records the
+    access"; "%s gets nothing, and no access record"; "an Operations executive opens only the Job
+    Cards they work on"; "counts on the limit that slows passport downloads".*
+30c. **Deciding needs the scan authority and the reviewed revision.** A decision on an older revision
+    is refused and changes nothing; a revision never comes back, even after the passport is deleted.
+    *C: "%s cannot decide where they cannot scan"; "a decision on an older revision is refused and
+    changes nothing"; "a deleted passport's revision never comes back"; K: "grows with every change,
+    also within one millisecond or a clock set back".*
+30d. **Verified needs a complete, possible set and a number nobody else on the Job Card has.** Only
+    the place of birth may be missing. An expired passport can be verified. A correction needs a
+    reason from the fixed list and takes an incomplete set. *K: "every other field is needed, by its
+    name"; "each value must be one a passport can print"; "birth comes before issue, and issue before
+    expiry"; C: "a number another traveller on the Job Card holds is refused by name"; "an expired
+    passport can be verified"; "a correction needs a reason, keeps the file and takes incomplete
+    fields".*
+30e. **Verified never outlives what was verified.** A new scan, a deleted scan, an import with other
+    details, or another surname, given names or full name (by an edit, an import or an applied scan)
+    puts a decided check back to pending and names nobody as the checker. A check open at that moment
+    is refused as stale. *C, "a verified check goes back to pending": "when a new scan is uploaded,
+    with or without details"; "when the scan is deleted"; "when an import brings other details, and
+    not when it repeats them"; "when staff change %s, and the details stay"; "when an import repeats
+    the details under another name"; "when another passport's name is applied from a scan"; "a new
+    name also ends a correction, and refuses a decision on the old name"; "a new name keeps the
+    scan's warnings with the unchecked details".*
+30f. **Saying the same thing again leaves the check alone.** Letter case, extra spaces, and a full
+    name spelled surname first are the same name. Filling in a surname or given names for the first
+    time is not. *C: "and never because a save leaves the name as it was"; "and never because the
+    same scan is applied again"; N: the "sameTravellerName" tests.*
+30g. **The traveller's copy of the status goes with the passport.** Retention clears
+    `travellers.passportCheckStatus` when it deletes the passport and when it anonymises the
+    traveller. *R: "deletes the scan and encrypted details; keeps the status word and the traveller";
+    "strips personal fields but keeps the row, the counts and the financial links".*
+30h. **Only passport readers see or filter the status.** Anyone else gets an empty status for the
+    row. *C: "shows and filters the check"; "tells a tour manager nothing, by value or by filter"; E:
+    "their own group's rows only, with no passport data on any of them".*
+30i. **A sheet row without passport details changes no passport, and does not double its guest.** A
+    row with no passport number also matches the one guest on the Job Card whose surname and given
+    names agree, in either order. Two that fit, or a row with a number, match as before. *G: "updates
+    the one guest stored with %s"; "adds a guest when two fit, or when a name differs"; "keeps the
+    stored passport and check, and marks nobody Received"; "a row with another number than the
+    guest's adds a guest".*
+
 ## Attempts, stalls and retention
 
 31. **Work from an old attempt does nothing.** *I: "a stalled scan can be restarted, and work from
@@ -211,4 +295,5 @@ Test files:
     list".*
 33. **Retention purges runs, rows and applications after 30 days; temp-doc records are never
     purged by retention.** *I: "purges scans 30 days after they last started, with their rows, and keeps temp-Doc records";
+    C: "the details go with the row 30 days after the scan"; I:
     "retention and Drive cleanup run once the catalog migration initialises them".*

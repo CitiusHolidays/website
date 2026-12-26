@@ -1,6 +1,7 @@
 # ADR 0021: Passport Name Scan from a Google Drive folder
 
-- Status: Proposed (owner request, Dec 2026)
+- Status: Proposed (owner request, Dec 2026); "Names only" superseded by
+  [ADR 0022](0022-passport-details-from-the-scan-and-a-staff-check.md)
 - Scope: the Staff Workspace Passport Documents view, Settings, Integrations, and the Convex
   modules `crm/googleDriveConnection*`, `crm/googleDriveOAuthHttp`, `crm/passportNameScan*` and
   `crm/lib/{driveFolderLink,googleDriveApi,googleDriveOAuthState,googleDriveTokenCrypto,passportNameExtraction,passportNameMatching}`
@@ -53,7 +54,10 @@ two scopes. `drive.readonly` is a restricted scope: an Internal (Workspace) app,
 External app, avoids the seven-day refresh-token expiry that External apps in Testing get. Real
 behaviour is confirmed only with a connected account.
 
-**Names only.** A pure parser (`passportNameExtraction.ts`) reads the ICAO 9303 TD3
+**Names only.** *Superseded by
+[ADR 0022](0022-passport-details-from-the-scan-and-a-staff-check.md): the scan now also reads the
+other passport fields and keeps them encrypted. Machine-readable text, OCR text and file names are
+still never stored.* A pure parser (`passportNameExtraction.ts`) reads the ICAO 9303 TD3
 machine-readable zone and the printed "Surname" and "Given Name(s)" labels, tolerates common OCR
 noise, uses check digits only to set a confidence flag, and prefers a printed name that extends a
 cut machine-readable name. Rows store surname, given names, source, checksum flag, possible

@@ -1,0 +1,114 @@
+# ADR 0022: Passport details from the scan, and a staff check
+
+- Status: Proposed (Dec 2026)
+- Scope: Passport Name Scan, Passport Documents, the traveller list, spreadsheet imports and
+  retention, in the Convex modules `crm/passport`, `crm/passportCheck`, `crm/passportCheckActions`,
+  `crm/passportDetailsWrite`, `crm/passportNameScan*`, `crm/importProcessor` and
+  `crm/lib/{passportCheckRules,passportDetailsExtraction,passportFields,passportPrintedFields,travellerNames}`
+- Supersedes: the "Names only" part of [ADR 0021](0021-passport-name-scan-from-google-drive.md).
+  The rest of ADR 0021 stands.
+
+## Context
+
+The Passport Name Scan read a traveller's name from each passport and dropped everything else, so
+staff still typed the number, dates, nationality, sex and places by hand. Whether typed, imported or
+read from a photo, those fields can be wrong, and nothing in the CRM told a passport somebody had
+compared with the document from one nobody had.
+
+## Decision
+
+**The scan reads the other fields too.** From the same OCR text, `passportDetailsExtraction.ts`
+reads the number, nationality, date of birth, sex, place of birth, place of issue, issue date and
+expiry date. The Drive action encrypts them before it calls any mutation. A scan row holds the
+ciphertext, which of the fields were read, and warning codes. The portal gets the field names and
+warnings with the scan, never the values. OCR text, machine-readable text and Drive file names are
+still never stored. The ciphertext goes with its row, 30 days after the scan last started.
+
+**Applying a name saves the details, unchecked.** Applying a row writes its details to the
+traveller in the same transaction as the name, but only when the traveller has no stored details.
+Details that are there, or that cannot be decrypted, are never replaced by a scan. The scan needs no
+new permission for this: it already needs the passport upload authority. A traveller whose details
+came from a scan shows the passport as `Received`, as after an upload or an import, although the
+scan stores no passport file in the CRM.
+
+**One encrypted record.** Details from an upload, an import, a scan and a check are the same
+`passportDetails` payload under `ENCRYPTION_KEY`. Stored in the clear beside it, as before, are the
+expiry date (for the expiry warnings), the last four characters of the number, and a hash of the
+number (to find duplicates). A field nobody knows is absent.
+
+**A person decides, and the decision is on the record.** A passport's check is `pending`,
+`verified` or `correction_required`. Pending is stored as the absence of a decision, so every record
+from before this decision is pending and nothing had to be migrated.
+
+- *Opening* a check decrypts the fields for a caller who may open the scan (`view:visa` and office
+  passport read authority on the Job Card). It is a mutation, so the fields are never returned
+  without the activity entry `passport_details_opened`, and it counts on the limit that slows
+  passport downloads.
+- *Deciding* needs the passport upload authority on that Job Card (`manage:visa` from an office role
+  and an office grant). The reviewer sends the whole set of fields, which replaces the stored set.
+- *Verified* means the fields match the document. It needs every field except place of birth, real
+  dates in order (birth, issue, expiry), and a number no other traveller on the Job Card has. An
+  expired passport can be verified: whether it is still good to travel on is another question.
+- *Correction required* needs one reason from a fixed list. There is no free text, because people
+  paste passport numbers into notes.
+
+**Verified never outlives what was verified.** The check compared one name and one set of fields
+with one document. It goes back to pending, with nobody named as the checker, when any of these
+changes:
+
+- the scan file: a new upload, or the scan deleted;
+- the details: an import that brings any field the stored set does not have with the same value,
+  which replaces the whole stored set;
+- the traveller's surname, given names or full name, whoever writes it: an edit, an import or an
+  applied scan row.
+
+A write that says the same thing again changes nothing: a sheet that repeats stored fields, or a
+name that differs only in letter case, spacing, or a full name spelled surname first. Filling in a
+surname or given names for the first time is a change of name. Every change also grows the record's
+`checkRevision`. A decision names the revision the reviewer opened, and is refused when it has moved,
+so a decision never lands on details or a name the reviewer did not see. For the lists the traveller
+row carries a copy of the status, `passportCheckStatus`, and whatever clears or purges the passport
+clears the copy too.
+
+**Only passport readers see the status.** The traveller list returns an empty status to anyone who
+may not open that traveller's passport, an external tour manager included, and refuses the filter to
+a caller with no office passport read authority.
+
+**A sheet row without a number finds its guest.** Matching on the exact full name made a second
+guest when the CRM had "PAT PENDING" and the sheet had surname PENDING, given name PAT. Such a row
+now also matches the one guest on the Job Card whose surname and given names agree in either order,
+ignoring case and spaces. When two fit, or the row has a passport number, it matches as before.
+
+## What the parser can get wrong
+
+The parser never repairs a character, and leaves out a field that fails its check digit. That does
+not make what it reads right:
+
+- **A value with a warning can be wrong.** A warning says the page contradicts itself, that only one
+  place on the page supports the value, or that a birth year fits two centuries.
+- **Place of birth and place of issue can be wrong with no warning.** Each is printed once, is not in
+  the machine-readable zone and has no check digit. Staff must compare both with the document every
+  time.
+- The composite check digit covers neither the nationality nor the sex, and a check digit cannot tell
+  some characters apart (8, I and S; 5, F, P and Z). For these the parser compares the machine-read
+  value with the printed one.
+
+In one run over 40,000 made-up pages with deliberate misreadings (Dec 2026; not part of the test
+suite), no number, nationality, birth date, sex, expiry date or issue date was wrong without a
+warning. 151 values were wrong with one. 2,349 places were wrong with none. No real passport has been
+measured. This is why nothing a scan reads counts as checked until a person has checked it.
+
+## Consequences
+
+- Staff correct what was read instead of typing all of it, and "Verified" names who compared it and
+  when.
+- The CRM holds more passport data than under ADR 0021, but in the same encrypted form and behind the
+  same authority as an uploaded passport. No permission, job or Live Feature Control was added.
+- A verified passport goes back to pending for a small correction of the name. That is deliberate.
+- A traveller with no passport at all is `pending` too. Use it with the passport status to find the
+  passports that wait for a check.
+- Rows a scan read before this change hold no details until the file changes in Drive.
+- Retention is unchanged: 30 days for scan rows, 90 days after the trip for a traveller's passport.
+
+The invariants and their tests are in
+[`docs/passport-name-scan-invariants.md`](../passport-name-scan-invariants.md).
