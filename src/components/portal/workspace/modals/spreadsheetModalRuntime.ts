@@ -67,6 +67,7 @@ interface PassengerExportState {
   isExporting: boolean;
   isLoading: boolean;
   jobCardId: string;
+  verifiedPassportsOnly: boolean;
 }
 
 export const PASSENGER_EXPORT_INITIAL: PassengerExportState = {
@@ -75,6 +76,7 @@ export const PASSENGER_EXPORT_INITIAL: PassengerExportState = {
   isExporting: false,
   isLoading: false,
   jobCardId: "",
+  verifiedPassportsOnly: true,
 };
 
 export interface SpreadsheetImportIssueRow {

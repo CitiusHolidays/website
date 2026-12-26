@@ -6,8 +6,18 @@ import { aMoment, dialogIsGone, dialogIsIn, questionIsIn, until } from "../../po
 let savedFlightPage = { loadMore: () => undefined, results: [], status: "Exhausted" };
 /** What the server lists of the booked flights a flight sheet changes. */
 let bookedChanges = null;
+/** What the server counts for the Job Card of an export. */
+const passportCounts = {
+  complete: true,
+  correctionRequired: 0,
+  expiredOrTooClose: 0,
+  noPassport: 0,
+  notChecked: 0,
+  total: 325,
+  verified: 325,
+};
 mock.module("convex/react", () => ({
-  useAction: () => async () => undefined,
+  useAction: () => async () => passportCounts,
   useMutation: () => async () => undefined,
   usePaginatedQuery: (_query, args) =>
     args === "skip"
@@ -363,6 +373,7 @@ describe("Mounted spreadsheet modal loading boundary", () => {
                     rowsProcessed: 325,
                     stalled: false,
                     status: "completed",
+                    verifiedPassportsOnly: true,
                   },
                 ]}
                 startPassengerExport={returnExportOperation}

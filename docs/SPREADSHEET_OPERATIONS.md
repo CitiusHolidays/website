@@ -125,9 +125,9 @@ stored details hold it. Import does not read that column.
 
 A verified-only sheet can be imported back. A blank passport cell changes nothing that is stored: not
 the details, the scan, the staff check or the passport status. A guest left blank has no passport
-number to be found by, so import finds them only by the exact full name; when the sheet's name order
-differs from the stored name, import adds the guest again. Check the created count in the preview
-before committing.
+number to be found by, so import finds them by the full name, or by surname and given names in either
+order. When two guests on the Job Card fit, import adds a guest. Check the created count in the
+preview before committing.
 
 ### Counts before exporting
 
@@ -140,6 +140,19 @@ can fall in any of the four. The rules are the exceptions sheet's own
 The counts need the same permission and Job Card access as the sheet being made. They read 100
 guests at a time, with no ticket or visa reads, for up to 50 pages (5,000 guests); past that the
 answer is marked incomplete. Only numbers are returned, never a passport value.
+
+The export dialog asks for them once a Job Card is chosen. It never shows a count it does not have as 0:
+
+| State | What the dialog shows |
+| --- | --- |
+| Loading | A `…` in place of each figure |
+| Counted | Guests, Verified, Not checked, Correction required, No passport, and Expired or too close to travel |
+| Incomplete | The same figures for the guests counted, and that the Job Card has more |
+| Failed | That the counts are unavailable, no figures, and Try again |
+| No guests | That the spreadsheet will list nobody |
+
+The counts never hold up an export: Generate Spreadsheet works while they load and when they fail.
+An answer for a Job Card that is no longer the chosen one is dropped.
 
 ### The insurance sheet
 
@@ -194,6 +207,7 @@ The public Convex registration facade stays in `convex/crm/imports.ts`; focused 
 - `convex/crm/passengerExportCounts.ts` counts a Job Card's passports for the export dialog.
 - `src/app/api/portal/exports/[operationId]/route.ts` provides the private, reauthorized download boundary.
 - `src/components/portal/workspace/modals/PortalWorkspaceSpreadsheetModals.tsx` presents durable operation progress and safe retry actions.
+- `src/components/portal/workspace/modals/PassengerExportModal.tsx` is the export dialog; `usePassengerExportCounts.ts` beside it asks for the counts, and `passengerExportWords.ts` holds what the dialog says about the choice and the last run.
 
 ## Explanation
 
@@ -216,11 +230,14 @@ Sensitive source values, passport payloads, storage IDs, actor emails, and deplo
 
 ### Generate and download an export
 
-1. Select the export kind and Job Card, then choose Generate Spreadsheet once.
-2. The dialog may be closed while the operation is `running`. Reopen it to read recent progress.
-3. If the operation is stalled or `failed`, choose Retry Export; the existing command resumes the durable cursor.
-4. When the operation is `completed`, choose Download Spreadsheet. Download promptly because the private artifact expires after 15 minutes.
-5. If it is `expired`, generate a new export. There is no supported bypass to recover an expired storage object.
+1. Open the export from its list's **More** menu.
+2. Choose the Job Card and read the counts under it. When they are unavailable, choose Try again or go on without them.
+3. Leave **Verified passports only** on for a file that goes to an airline, hotel, visa agent or insurer. A guest who is not verified stays in the sheet with blank passport cells. On a group's first day nobody is verified, and the dialog says that every passport cell will be blank: check the passports first, or go on for the names alone. Off, the dialog says that unverified details will be included. The exceptions sheet prints no passport detail, so it has no such choice.
+4. Choose Generate Spreadsheet once.
+5. The dialog may be closed while the operation is `running`. Reopen it to read recent progress.
+6. If the operation is stalled or `failed`, choose Retry Export; the existing command resumes the durable cursor. A run resumes only with the choice it was started with. With the other choice the button reads Generate Spreadsheet and starts a new run.
+7. When the operation is `completed`, read which choice the file was made with, then choose Download Spreadsheet. Changing the choice does not change a finished file: Generate New makes another. Download promptly because the private artifact expires after 15 minutes.
+8. If it is `expired`, generate a new export. There is no supported bypass to recover an expired storage object.
 
 ### Troubleshooting
 
@@ -230,7 +247,9 @@ Sensitive source values, passport payloads, storage IDs, actor emails, and deplo
 | Import `partial` | All positions are terminal but rows failed or remain | Review reconciliation; correct terminal rows and retry only retryable work |
 | Same position, different content | The source changed under an existing receipt | Return to the corrected source; do not reuse the conflicting batch position |
 | Export `running` | Bounded source or finalization work continues | Close or reopen the dialog; do not start duplicate commands |
-| Export needs retry / `failed` | Lease expired or a worker stopped | Retry Export with the existing command so the stored cursor resumes |
+| Export needs retry / `failed` | Lease expired or a worker stopped | Retry Export with the existing command and the same passport choice so the stored cursor resumes |
+| Export has blank passport cells | Those guests were not verified when the export read them, and the file is verified-only | Export the exceptions sheet to see what each guest needs, verify them, then Generate New |
+| Export counts unavailable | The Job Card's passports could not be counted | Try again, or generate the spreadsheet without the counts |
 | Export `completed`, download denied | Session, initiator, permission, or Job Card scope no longer authorizes access | Reauthenticate and confirm current access; do not request a raw storage URL |
 | Export `expired` | The 15-minute private artifact lifetime ended | Generate a new export |
 | Repeated temporary failure | Dependency remains unavailable or rate-limited | Preserve the operation identity and escalate with privacy-safe status only |
@@ -245,7 +264,7 @@ bun run convex:typecheck
 bun run typecheck
 bun run test -- convex/crm/importFacade.test.ts convex/crm/importCommit.test.ts convex/crm/passengerImportCommit.test.ts convex/crm/importWorkerPolicy.test.ts convex/crm/passengerExportOperations.test.ts convex/crm/passengerExportWorker.test.ts convex/crm/passengerExportWorkbook.test.ts convex/crm/passengerExportReadiness.test.ts convex/crm/passengerExportCounts.test.ts convex/crm/passengerKindPolicy.test.ts
 bun run test:convex convex/crm/passengerExportSheets.convex.integration.ts convex/crm/passengerExportValidity.convex.integration.ts src/lib/portal/passengerExportImportBack.convex.integration.ts
-bun run test -- src/components/portal/workspace/modals/PortalSpreadsheetModals.mounted.test.jsx 'src/app/api/portal/exports/[operationId]/route.test.ts'
+bun run test -- src/components/portal/workspace/modals/PortalSpreadsheetModals.mounted.test.jsx src/components/portal/workspace/modals/PassengerExportModal.mounted.test.jsx src/components/portal/workspace/usePortalWorkspaceMutations.mounted.test.jsx 'src/app/api/portal/exports/[operationId]/route.test.ts'
 ```
 
 These checks do not prove a deployed target. Authenticated performance, interruption/takeover, private download, expiry, and zero-residual cleanup evidence must run only against an explicitly identified dedicated non-production frontend and Convex deployment. Record target-bound evidence separately; never substitute local source results or hand-edited output.

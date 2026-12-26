@@ -229,7 +229,8 @@ export function usePortalWorkspaceMutations() {
     }
   ) => {
     const { commandId: persistedCommandId, ...exportArgs } = args;
-    const signature = `passenger.export:${exportArgs.exportKind}:${exportArgs.jobCardId}`;
+    // The server refuses one command with two passport choices, so each choice is its own command.
+    const signature = `passenger.export:${exportArgs.exportKind}:${exportArgs.jobCardId}:${exportArgs.verifiedPassportsOnly}`;
     const result = await startPassengerExportAction({
       ...exportArgs,
       commandId: persistedCommandId ?? replaySafeCommandId(signature),

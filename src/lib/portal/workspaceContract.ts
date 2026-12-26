@@ -15,6 +15,8 @@ export const SPREADSHEET_MODALS = [
   "roomingExport",
   "passportImport",
   "passportExport",
+  "insuranceExport",
+  "passportExceptionsExport",
   "visaImport",
   "visaExport",
 ] as const;

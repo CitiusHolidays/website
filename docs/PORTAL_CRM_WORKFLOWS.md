@@ -375,6 +375,11 @@ A sheet imported again can change a flight that a booking has. When it changes a
 Passenger-family exports run as durable operations. The UI shows running, completed, failed, or
 expired state and requests the private download only after the operation is complete.
 
+Before the start, the export dialog counts the chosen Job Card's passports: verified, not checked, in
+need of a correction, missing, and expired or too close to travel. **Verified passports only** is on by
+default: guests who are not verified stay in the sheet with blank passport cells. With it off, the
+dialog says that unverified passport details will be included. The finished file says which it is.
+
 The maintained operation-state, retry, permission, download, expiry, and cleanup reference is
 [`SPREADSHEET_OPERATIONS.md`](SPREADSHEET_OPERATIONS.md). It includes separate editable import and
 export diagrams and the safe next action for every visible state.
