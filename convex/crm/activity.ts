@@ -6,8 +6,8 @@ import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnershi
 import { canReceiveNotification } from "./lib/notificationRecipients";
 import { PERMISSIONS } from "./lib/rolePolicy";
 import { requireStaff, requireStaffSession } from "./lib/staffAccess";
+import { clearNotifications } from "./notificationClearing";
 import {
-  fetchAllNotificationsForAccess,
   fetchNotificationsForAccess,
   notificationReadAtForAccess,
   notificationReadTimesForAccess,
@@ -175,31 +175,12 @@ export const markNotificationRead = mutation({
   returns: nullableNotificationIdResultValidator,
 });
 
+/** "Clear all": reads every notice this person can see. Nobody else's inbox changes. */
 export const markAllNotificationsRead = mutation({
   args: {},
   handler: async (ctx) => {
-    const access = await requireStaffSession(ctx);
-    const now = Date.now();
-    const visible = await fetchAllNotificationsForAccess(ctx, access);
-    const receiptTimes = await notificationReadTimesForAccess(ctx, access, visible);
-    const toMark = visible.filter(
-      (notification) => !notificationReadAtForAccess(notification, access, receiptTimes)
-    );
-    for (const notification of toMark) {
-      const receipt = {
-        authUserId: access.staffId ? undefined : access.authUserId,
-        notificationId: notification._id,
-        readAt: now,
-        staffId: access.staffId,
-      };
-      // One identity may mark several rows from the same target, so read-counter
-      // updates are intentionally ordered inside this transaction.
-      // biome-ignore lint/performance/noAwaitInLoops: ordered projection updates prevent lost deltas
-      const projection = await projectNotificationReceipt(ctx, notification, receipt);
-      await insertWithE2eOwnership(ctx, "notificationReads", { ...receipt, ...projection });
-    }
-
-    return { marked: toMark.length };
+    const { authUserId, roles, staffId } = await requireStaffSession(ctx);
+    return { marked: await clearNotifications(ctx, { authUserId, roles, staffId }) };
   },
   returns: markedNotificationsResultValidator,
 });

@@ -167,6 +167,7 @@ import type * as crm_navShortcuts from "../crm/navShortcuts.js";
 import type * as crm_navigationActivityProjection from "../crm/navigationActivityProjection.js";
 import type * as crm_navigationWork from "../crm/navigationWork.js";
 import type * as crm_notificationCleanup from "../crm/notificationCleanup.js";
+import type * as crm_notificationClearing from "../crm/notificationClearing.js";
 import type * as crm_notificationEmailAudience from "../crm/notificationEmailAudience.js";
 import type * as crm_notificationEmailConfig from "../crm/notificationEmailConfig.js";
 import type * as crm_notificationEmailContent from "../crm/notificationEmailContent.js";
@@ -582,6 +583,7 @@ declare const fullApi: ApiFromModules<{
   "crm/navigationActivityProjection": typeof crm_navigationActivityProjection;
   "crm/navigationWork": typeof crm_navigationWork;
   "crm/notificationCleanup": typeof crm_notificationCleanup;
+  "crm/notificationClearing": typeof crm_notificationClearing;
   "crm/notificationEmailAudience": typeof crm_notificationEmailAudience;
   "crm/notificationEmailConfig": typeof crm_notificationEmailConfig;
   "crm/notificationEmailContent": typeof crm_notificationEmailContent;
