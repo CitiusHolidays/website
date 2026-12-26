@@ -52,7 +52,7 @@ export function parsePaymentLinkRequest<Value>(value: Value): PaymentLinkRequest
   return {
     amountMinor,
     clientRequestId,
-    ...(customerEmail ? { customerEmail } : {}),
+    customerEmail: customerEmail || undefined,
     customerName: customerName.trim(),
     customerPhone,
     expiresInDays,

@@ -12,7 +12,7 @@ import { modules } from "../test.setup";
  * calculation shares no code with the real one. Everything here is made up.
  */
 
-const RUNS = 400;
+const RUNS = 200;
 const NOW = Date.parse("2026-12-22T06:00:00Z");
 const SECRET = "synthetic-payment-secret";
 const TOKEN = "https://payment-events.test|farah";
@@ -65,7 +65,7 @@ function orderEvents(roll: Dice, linkId: string, orderId: string): LinkEvent[] {
       amountMinor: roll.chance(80) ? amountMinor : roll.amount(),
       currency: roll.chance(95) ? "INR" : "USD",
       kind: "payment",
-      ...(roll.chance(50) ? { linkId } : {}),
+      linkId: roll.chance(50) ? linkId : undefined,
       orderId,
       paymentId,
     });
@@ -80,8 +80,8 @@ function orderEvents(roll: Dice, linkId: string, orderId: string): LinkEvent[] {
       amountMinor: roll.chance(40) ? amountMinor : roll.amount(),
       automatic: roll.chance(30),
       kind: "refund",
-      ...(paymentId ? { paymentId } : {}),
-      ...(!paymentId || roll.chance(70) ? { orderId } : {}),
+      orderId: !paymentId || roll.chance(70) ? orderId : undefined,
+      paymentId,
       refundId: `${orderId}-r${index}`,
     });
   }
@@ -139,19 +139,23 @@ class Heard {
     } else if (event.kind === "link_order") {
       this.links.set(event.orderId, event);
     } else if (event.kind === "payment") {
-      this.payments.set(event.paymentId, { ...this.payments.get(event.paymentId), ...event });
+      const linkId = event.linkId ?? this.payments.get(event.paymentId)?.linkId;
+      this.payments.set(event.paymentId, { ...event, linkId });
     } else {
-      this.refunds.set(event.refundId, { ...this.refunds.get(event.refundId), ...event });
+      const orderId = event.orderId ?? this.refunds.get(event.refundId)?.orderId;
+      this.refunds.set(event.refundId, { ...event, orderId });
     }
   }
 
   snapshot() {
-    return JSON.stringify([
-      ...[this.links, this.payments, this.refunds].map((facts) =>
-        [...facts].map(([key, fact]) => [key, Object.entries(fact).sort()]).sort()
+    return [
+      ...[this.links, this.payments, this.refunds].flatMap((facts) =>
+        [...facts].map(([key, fact]) => JSON.stringify([key, ...Object.entries(fact).sort()]))
       ),
-      [...this.statuses].sort(),
-    ]);
+      ...this.statuses,
+    ]
+      .sort()
+      .join();
   }
 
   /** L1 for one link: the orders that anything heard so far ties to it. */

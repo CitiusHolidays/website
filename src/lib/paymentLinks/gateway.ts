@@ -70,7 +70,7 @@ function respond(body: PaymentLinkResponse, status = 200) {
   return Response.json(body, { headers: { "Cache-Control": "no-store" }, status });
 }
 
-function stopFor(error: unknown) {
+function stopFor<Thrown>(error: Thrown) {
   if (error instanceof Stop) {
     return error;
   }
@@ -196,12 +196,8 @@ function refusedMessage(error: CashfreeRequestError) {
 }
 
 /** An answer that proves Cashfree did not make a link for this request. */
-const provesRefusal = (error: unknown): error is CashfreeRequestError =>
-  error instanceof CashfreeRequestError &&
-  !error.uncertain &&
-  error.status !== undefined &&
-  error.status !== 408 &&
-  error.status !== 409;
+const provesRefusal = (error: CashfreeRequestError) =>
+  !error.uncertain && error.status !== undefined && error.status !== 408 && error.status !== 409;
 
 async function create(session: Session, request: Request) {
   const read = await readJsonBodyWithinLimit(request, PAYMENT_LINK_BODY_LIMIT_BYTES);
@@ -247,7 +243,7 @@ async function create(session: Session, request: Request) {
       link
     );
   } catch (error) {
-    refusal = provesRefusal(error) ? error : null;
+    refusal = error instanceof CashfreeRequestError && provesRefusal(error) ? error : null;
   }
   if (refusal && (await recordNotCreated(session, link, "refused")) === "failed") {
     throw refusedMessage(refusal);
@@ -304,11 +300,18 @@ async function check(session: Session, id: string) {
   return { ...unrecordedPayment(lookup.link.paidMinor, link.paidMinor), status };
 }
 
-const CANNOT_CANCEL: Partial<Record<PaymentLinkStatus, string>> = {
-  creating: "This link is still being created. Use Check first.",
-  expired: "This link has expired, so it can no longer be paid.",
-  failed: "This link was never created, so there is nothing to cancel.",
-};
+function cannotCancel(status: PaymentLinkStatus) {
+  switch (status) {
+    case "creating":
+      return "This link is still being created. Use Check first.";
+    case "expired":
+      return "This link has expired, so it can no longer be paid.";
+    case "failed":
+      return "This link was never created, so there is nothing to cancel.";
+    default:
+      return "This link has been paid, so it cannot be cancelled.";
+  }
+}
 
 async function cancel(session: Session, id: string) {
   const link = await loadLink(session, id);
@@ -316,10 +319,7 @@ async function cancel(session: Session, id: string) {
     return { status: link.status };
   }
   if (link.status !== "active") {
-    throw new Stop(
-      409,
-      CANNOT_CANCEL[link.status] ?? "This link has been paid, so it cannot be cancelled."
-    );
+    throw new Stop(409, cannotCancel(link.status));
   }
   let cancelled: boolean;
   try {
