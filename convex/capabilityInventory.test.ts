@@ -18,7 +18,7 @@ interface Capability {
 }
 
 const CONVEX_ROOT = dirname(fileURLToPath(import.meta.url));
-const EXPECTED_CAPABILITY_HASH = "cb33b3c7fb7ef117378a364b1184b4f6e54441b58fcb012baf5e8341da9e2ac0";
+const EXPECTED_CAPABILITY_HASH = "0697c86b9b2cc19f470f7255df6b25cf21c03851e043ade352e3bd320e88cd9f";
 const ALLOWED_REGISTRATION_FACTORIES = new Set(["crm/commercialFiles.ts:mutationWithAccess"]);
 
 const ADMIN_ONLY_CAPABILITIES = new Set(["crm/postTourReports.archive"]);
@@ -863,6 +863,17 @@ describe("Convex capability inventory", () => {
       expect(source).toContain(`export const ${name.split(".")[1]} = mutation`);
     }
     expect(source.match(/assertPaymentMutationSecret\(args\.serverSecret\)/g)).toHaveLength(5);
+  });
+
+  test("Server-only payment-link functions retain the secret guard", () => {
+    for (const identity of PAYMENT_LINK_SERVER_ONLY_CAPABILITIES) {
+      const [module, name] = identity.split(".");
+      const source = readFileSync(join(CONVEX_ROOT, `${module}.ts`), "utf8");
+      const [, body = ""] = source.split(`export const ${name} = `);
+      expect(body.split("handler: async (ctx, args) => {\n")[1]?.trimStart(), identity).toStartWith(
+        "assertPaymentMutationSecret(args.serverSecret);"
+      );
+    }
   });
 
   test("Server-only AI runtime writers retain their secret guard", () => {

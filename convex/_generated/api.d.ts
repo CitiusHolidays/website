@@ -142,6 +142,7 @@ import type * as crm_lib_operationalAdminAccess from "../crm/lib/operationalAdmi
 import type * as crm_lib_operationalControls from "../crm/lib/operationalControls.js";
 import type * as crm_lib_operationalTargetIdentity from "../crm/lib/operationalTargetIdentity.js";
 import type * as crm_lib_paymentLinkMoney from "../crm/lib/paymentLinkMoney.js";
+import type * as crm_lib_paymentLinkRefusal from "../crm/lib/paymentLinkRefusal.js";
 import type * as crm_lib_portalFileDownloadLimit from "../crm/lib/portalFileDownloadLimit.js";
 import type * as crm_lib_portalFileDownloadPolicy from "../crm/lib/portalFileDownloadPolicy.js";
 import type * as crm_lib_postTourReportAccess from "../crm/lib/postTourReportAccess.js";
@@ -217,6 +218,7 @@ import type * as crm_passportPolicy from "../crm/passportPolicy.js";
 import type * as crm_paymentLinkEvents from "../crm/paymentLinkEvents.js";
 import type * as crm_paymentLinkGuards from "../crm/paymentLinkGuards.js";
 import type * as crm_paymentLinkLedger from "../crm/paymentLinkLedger.js";
+import type * as crm_paymentLinks from "../crm/paymentLinks.js";
 import type * as crm_peopleWorkflowReturnContracts from "../crm/peopleWorkflowReturnContracts.js";
 import type * as crm_pnrCleanup from "../crm/pnrCleanup.js";
 import type * as crm_pnrCommands from "../crm/pnrCommands.js";
@@ -561,6 +563,7 @@ declare const fullApi: ApiFromModules<{
   "crm/lib/operationalControls": typeof crm_lib_operationalControls;
   "crm/lib/operationalTargetIdentity": typeof crm_lib_operationalTargetIdentity;
   "crm/lib/paymentLinkMoney": typeof crm_lib_paymentLinkMoney;
+  "crm/lib/paymentLinkRefusal": typeof crm_lib_paymentLinkRefusal;
   "crm/lib/portalFileDownloadLimit": typeof crm_lib_portalFileDownloadLimit;
   "crm/lib/portalFileDownloadPolicy": typeof crm_lib_portalFileDownloadPolicy;
   "crm/lib/postTourReportAccess": typeof crm_lib_postTourReportAccess;
@@ -636,6 +639,7 @@ declare const fullApi: ApiFromModules<{
   "crm/paymentLinkEvents": typeof crm_paymentLinkEvents;
   "crm/paymentLinkGuards": typeof crm_paymentLinkGuards;
   "crm/paymentLinkLedger": typeof crm_paymentLinkLedger;
+  "crm/paymentLinks": typeof crm_paymentLinks;
   "crm/peopleWorkflowReturnContracts": typeof crm_peopleWorkflowReturnContracts;
   "crm/pnrCleanup": typeof crm_pnrCleanup;
   "crm/pnrCommands": typeof crm_pnrCommands;

@@ -27,6 +27,7 @@ import * as crm_notificationSummary from "./crm/notificationSummary";
 import * as crm_ops from "./crm/ops";
 import * as crm_passport from "./crm/passport";
 import * as crm_paymentLinkEvents from "./crm/paymentLinkEvents";
+import * as crm_paymentLinks from "./crm/paymentLinks";
 import * as crm_proposalAttachments from "./crm/proposalAttachments";
 import * as crm_proposals from "./crm/proposals";
 import * as crm_queries from "./crm/queries";
@@ -95,6 +96,12 @@ export const __convexExportSurface = [
   crm_invoiceOutstandingProjection.processProjectionPage,
   crm_invoiceOutstandingProjection.getProjectionStatus,
   crm_paymentLinkEvents.recordCashfreeLinkEvent,
+  crm_paymentLinks.listForInvoice,
+  crm_paymentLinks.prepare,
+  crm_paymentLinks.getForStaffAction,
+  crm_paymentLinks.recordCreated,
+  crm_paymentLinks.recordCreateFailed,
+  crm_paymentLinks.recordStatus,
   crm_finance.listExpenses,
   crm_finance.createExpense,
   crm_finance.updateExpense,
