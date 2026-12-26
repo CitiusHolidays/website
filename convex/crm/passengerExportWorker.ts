@@ -185,7 +185,10 @@ export function mapPassportExceptionRow(
   row: PassengerExportSourceRow,
   today: string
 ): PassengerExportSortableRow {
-  const facts = passportFactsOf(row);
+  const facts = {
+    ...passportFactsOf(row),
+    hasNameParts: Boolean(clean(row.surname) || clean(row.givenName)),
+  };
   const number = facts.fields.number?.replace(PASSPORT_NUMBER_SPACES, "").toUpperCase();
   return {
     contactNo: row.contactNo,

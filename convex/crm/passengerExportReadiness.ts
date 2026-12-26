@@ -37,6 +37,12 @@ export interface PassportFacts {
   unreadable: boolean;
 }
 
+/** What the exceptions sheet knows beyond the passport itself. */
+export interface GuestPassportFacts extends PassportFacts {
+  /** A surname or given names are stored; without either, only a full name nobody has split. */
+  hasNameParts: boolean;
+}
+
 /** Every guest is in exactly one of these. */
 export type PassportReadiness = "correctionRequired" | "noPassport" | "notChecked" | "verified";
 
@@ -111,11 +117,12 @@ const TRAVEL_PROBLEMS = {
  * What still needs doing for this guest, in plain words; empty when nothing does. No reason holds a
  * passport value. A number shared with another guest shows only across the whole Job Card.
  */
-export function passportProblems(facts: PassportFacts, today: string) {
-  const { fields, hasScan, travelDate } = facts;
+export function passportProblems(facts: GuestPassportFacts, today: string) {
+  const { fields, hasNameParts, hasScan, travelDate } = facts;
   return [
     hasScan ? "" : "No passport scan",
     detailsProblem(facts),
+    hasNameParts ? "" : "Surname and given names not recorded",
     checkProblem(facts),
     TRAVEL_PROBLEMS[passportTravelState({ expiryDate: fields.expiryDate, travelDate }, today)],
     isCalendarDate(travelDate) ? "" : "Travel date not known",

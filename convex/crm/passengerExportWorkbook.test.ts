@@ -381,12 +381,17 @@ describe("The exceptions sheet", () => {
     fullName: string,
     problems: string[],
     numberHash?: string
-  ): PassengerExportRow => ({
-    contactNo: "9999999999",
-    exception: { numberHash, problems, status: problems.length > 0 ? "Not checked" : "Verified" },
-    fullName,
-    travelBatchReference: "JC-0001 / B01",
-  });
+  ): PassengerExportRow => {
+    const [surname, ...given] = fullName.split(" ");
+    return {
+      contactNo: "9999999999",
+      exception: { numberHash, problems, status: problems.length > 0 ? "Not checked" : "Verified" },
+      fullName,
+      givenName: given.join(" "),
+      surname,
+      travelBatchReference: "JC-0001 / B01",
+    };
+  };
 
   test("Lists only the guests who need work, numbered in order", async () => {
     const { listedCount, rows } = await writtenRows("exceptions", [

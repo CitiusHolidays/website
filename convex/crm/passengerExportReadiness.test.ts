@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { passportVerificationProblem } from "./lib/passportCheckRules";
 import type { PassportFields } from "./lib/passportFields";
 import {
-  type PassportFacts,
+  type GuestPassportFacts,
   passportProblems,
   passportReadiness,
   passportTravelState,
@@ -19,14 +19,16 @@ const FIELDS: PassportFields = {
   placeOfIssue: "ZENITH CITY",
   sex: "F",
 };
-const READY: PassportFacts = {
+const READY: GuestPassportFacts = {
   checkStatus: "verified",
   fields: FIELDS,
+  hasNameParts: true,
   hasScan: true,
   travelDate: "2027-03-01",
   unreadable: false,
 };
-const problems = (facts: Partial<PassportFacts>) => passportProblems({ ...READY, ...facts }, TODAY);
+const problems = (facts: Partial<GuestPassportFacts>) =>
+  passportProblems({ ...READY, ...facts }, TODAY);
 
 describe("What a guest's passport still needs", () => {
   test("is nothing for a verified passport that is good for the trip", () => {
@@ -34,8 +36,9 @@ describe("What a guest's passport still needs", () => {
   });
 
   test("is said in plain words, one reason for each thing to do", () => {
-    const cases: [Partial<PassportFacts>, string[]][] = [
+    const cases: [Partial<GuestPassportFacts>, string[]][] = [
       [{ hasScan: false }, ["No passport scan"]],
+      [{ hasNameParts: false }, ["Surname and given names not recorded"]],
       [{ checkStatus: "pending" }, ["Details not checked"]],
       [
         { checkReason: "scan_unclear", checkStatus: "correction_required" },
@@ -96,7 +99,8 @@ describe("What a guest's passport still needs", () => {
 
 describe("The group a guest is counted in", () => {
   test("follows the staff check, and is no passport only when nothing is stored", () => {
-    const readiness = (facts: Partial<PassportFacts>) => passportReadiness({ ...READY, ...facts });
+    const readiness = (facts: Partial<GuestPassportFacts>) =>
+      passportReadiness({ ...READY, ...facts });
     const pending = { checkStatus: "pending" } as const;
     expect(readiness({})).toBe("verified");
     expect(readiness({ checkStatus: "correction_required", fields: {}, hasScan: false })).toBe(

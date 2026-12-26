@@ -55,9 +55,18 @@ function food(value: RuntimeValue) {
   return "VEG";
 }
 
+/** The name as it is recorded: a full name nobody has split goes under given names, whole. */
+function recordedNames(row: PassengerExportRow) {
+  return { givenName: row.givenName || row.fullName || "", surname: row.surname || "" };
+}
+
+/**
+ * The name split for the five sheets that can be imported, which guess where a full name divides.
+ * Insurers and staff act on a surname, so the insurance and exceptions sheets print `recordedNames`.
+ */
 function names(row: PassengerExportRow, surnameFirst = false) {
   if (row.surname || row.givenName) {
-    return { givenName: row.givenName || row.fullName || "", surname: row.surname || "" };
+    return recordedNames(row);
   }
   const parts = String(row.fullName ?? "")
     .trim()
@@ -273,10 +282,11 @@ function visaRow(row: PassengerExportRow, index: number, today: string): Passeng
 /** No more than an insurer needs to cover the guest. */
 function insuranceRow(row: PassengerExportRow, index: number): PassengerExportRowValues {
   const item = base(row);
+  const { givenName, surname } = recordedNames(row);
   return [
     index + 1,
-    item.names.surname,
-    item.names.givenName,
+    surname,
+    givenName,
     // As the passport prints it; the CRM's own field when the passport's is unknown or left out.
     gender(item.passport.sex) || item.gender,
     date(item.passport.dateOfBirth),
@@ -291,12 +301,12 @@ function insuranceRow(row: PassengerExportRow, index: number): PassengerExportRo
 }
 
 function exceptionRow(row: PassengerExportRow, index: number): PassengerExportRowValues {
-  const item = base(row);
+  const { givenName, surname } = recordedNames(row);
   return [
     index + 1,
-    item.names.surname,
-    item.names.givenName,
-    item.contact,
+    surname,
+    givenName,
+    row.contactNo || "",
     row.travelBatchReference || "",
     row.exception?.status || "",
     (row.exception?.problems ?? []).join("; "),

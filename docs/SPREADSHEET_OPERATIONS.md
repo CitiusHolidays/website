@@ -154,6 +154,14 @@ The export dialog asks for them once a Job Card is chosen. It never shows a coun
 The counts never hold up an export: Generate Spreadsheet works while they load and when they fail.
 An answer for a Job Card that is no longer the chosen one is dropped.
 
+### Names on the sheets
+
+A guest's `SURNAME` and `GIVEN NAME` are the stored parts. A guest may have only a full name: the
+traveller form asks for no more. The insurance and exceptions sheets then leave `SURNAME` blank and
+print the whole name under `GIVEN NAME`, so an insurer never gets a surname that the CRM guessed. The
+exceptions sheet lists the guest until staff record the parts. The five older sheets still split the
+full name themselves: the ticketing sheet takes the last word as the surname, the others the first.
+
 ### The insurance sheet
 
 One row a guest, with no more than an insurer needs: `Sl.no.`, `SURNAME`, `GIVEN NAME`, `Sex`,
@@ -181,6 +189,7 @@ semicolons:
 | No passport scan | The CRM stores no scan and the details were not read from one in Google Drive, also for a passport verified without either |
 | No passport details / Passport is missing: ... | None, or some, of the fields staff need before they can verify: number, nationality, date of birth, sex, issue date, expiry date, place of issue |
 | Passport details can't be read | The stored details could not be decrypted |
+| Surname and given names not recorded | Neither is stored, only a full name; a guest with one of the two is not listed for it, because a passport can leave one blank |
 | Details not checked | A scan or details are stored and staff have not decided |
 | Correction required: ... | Staff asked for a correction, with the reason they chose |
 | Passport expired | It expired before today (the calendar day in India) |

@@ -304,6 +304,37 @@ describe("the exceptions sheet", () => {
   });
 });
 
+test("a guest stored by full name only gets no guessed surname on either new sheet", async () => {
+  const f = await setup();
+  await addGuests(f, {
+    "full name only": {
+      checkStatus: "verified",
+      fields: SPECIMEN,
+      scan: true,
+      traveller: { fullName: "Anna Maria Eriksson", givenName: undefined, surname: undefined },
+    },
+    // A passport can leave the surname blank, so given names alone are recorded names.
+    "one name": {
+      checkStatus: "verified",
+      fields: { ...SPECIMEN, number: "L898902C4" },
+      scan: true,
+      traveller: { fullName: "Utopia Ann", givenName: "Utopia Ann", surname: "" },
+    },
+  });
+  const names = async (exportKind: PassengerExportKind) =>
+    (await exportSheet(f, exportKind)).rows.map((row) => [row.SURNAME, row["GIVEN NAME"]]);
+  expect(await names("insurance")).toEqual([
+    ["", "Anna Maria Eriksson"],
+    ["", "Utopia Ann"],
+  ]);
+  const exceptions = await exportSheet(f, "exceptions");
+  expect(
+    exceptions.rows.map((row) => [row.SURNAME, row["GIVEN NAME"], row["What Needs Doing"]])
+  ).toEqual([["", "Anna Maria Eriksson", "Surname and given names not recorded"]]);
+  // The sheets from before keep the split that agents already read.
+  expect((await names("passport"))[0]).toEqual(["Anna", "Maria Eriksson"]);
+});
+
 describe("the counts before exporting", () => {
   test("put every guest in one group, by the exceptions sheet's rules", async () => {
     const f = await setup();
