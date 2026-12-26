@@ -4,6 +4,7 @@ import { usePortalToast } from "@/components/portal/PortalToast";
 import { runMutation } from "@/lib/portal/runMutation";
 import type { PassportDocumentsViewProps } from "../portalViewTypes";
 import { formatConvexError, openPortalFile } from "../portalWorkspaceListHelpers";
+import { passportScanUrl } from "./passportScan";
 
 /** Opens and deletes a stored passport scan, from the list or from the open record. */
 export function usePassportScans(removePassport: PassportDocumentsViewProps["removePassport"]) {
@@ -14,7 +15,7 @@ export function usePassportScans(removePassport: PassportDocumentsViewProps["rem
   const openScan = async (travellerId: string) => {
     setViewingTravellerId(travellerId);
     try {
-      await openPortalFile(`/api/portal/files/passport/${encodeURIComponent(travellerId)}`);
+      await openPortalFile(passportScanUrl(travellerId));
     } catch (err) {
       console.error(err);
       toast.error(formatConvexError(err, "Unable to open passport scan."));
