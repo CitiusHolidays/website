@@ -96,11 +96,13 @@ function buildTicketingExport(tickets: PassengerExportSourceTicket[]) {
   };
 }
 
-/** One unreadable payload is one guest without details; a missing key would blank every guest. */
-function readPassportDetails(encryptedPayload: string): {
+interface PassportReading {
   fields: PassportFields;
   unreadable: boolean;
-} {
+}
+
+/** One unreadable payload is one guest without details; a missing key would blank every guest. */
+function readPassportDetails(encryptedPayload: string): PassportReading {
   if (!encryptedPayload) {
     return { fields: {}, unreadable: false };
   }

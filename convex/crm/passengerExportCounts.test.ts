@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { fromPartial } from "@total-typescript/shoehorn";
 import type { ActionCtx } from "../_generated/server";
 import { countPassengerExportPassportsAction } from "./passengerExportCounts";
+import type { getPassengerExportPassportPageRef } from "./passengerExportFunctionReferences";
 import { PASSENGER_EXPORT_COUNT_MAX_PAGES } from "./passengerExportPolicy";
 
 const guest = {
@@ -13,7 +14,10 @@ const guest = {
 function countWithPages(pageCount: number) {
   const cursors: (string | null)[] = [];
   const ctx = fromPartial<ActionCtx>({
-    runQuery: (_reference: unknown, args: { paginationOpts: { cursor: string | null } }) => {
+    runQuery: (
+      _reference: typeof getPassengerExportPassportPageRef,
+      args: { paginationOpts: { cursor: string | null } }
+    ) => {
       cursors.push(args.paginationOpts.cursor);
       return Promise.resolve({
         continueCursor: `page-${cursors.length}`,

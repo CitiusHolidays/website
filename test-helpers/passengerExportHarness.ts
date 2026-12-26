@@ -1,4 +1,5 @@
 import { fromAny } from "@total-typescript/shoehorn";
+import type { FunctionReference } from "convex/server";
 import { convexTest } from "convex-test";
 import ExcelJS from "exceljs";
 import { afterAll, afterEach, beforeAll, beforeEach, vi } from "vitest";
@@ -6,6 +7,7 @@ import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
 import type { ActionCtx } from "../convex/_generated/server";
 import type { PassportFields } from "../convex/crm/lib/passportFields";
+import type { continuePassengerExportRef } from "../convex/crm/passengerExportFunctionReferences";
 import {
   continuePassengerExportAction,
   type PassengerExportWorkerArgs,
@@ -28,6 +30,8 @@ export const SPECIMEN: PassportFields = {
   placeOfIssue: "ZENITH CITY",
   sex: "F",
 };
+
+type ExportMutation = FunctionReference<"mutation", "internal">;
 
 /** The encryption key and the clock every test of an export needs; call it once in a test file. */
 export function installExportEnvironment() {
@@ -247,12 +251,12 @@ export async function runWorker(f: Harness, afterFirstPage?: () => Promise<void>
   );
   const worker = scheduled.find((job) => job.name.endsWith("continuePassengerExport"));
   let mutations = 0;
+  // SAFETY: convex-test runs a mutation by the same reference and arguments an action passes.
+  const sendMutation = fromAny<ActionCtx["runMutation"], unknown>(f.t.mutation);
   // SAFETY: the worker's references and arguments go to the real functions as they are.
   const ctx: ActionCtx = fromAny<ActionCtx, unknown>({
-    runMutation: async (...args: unknown[]) => {
-      const result = await fromAny<(...sent: unknown[]) => Promise<unknown>, unknown>(f.t.mutation)(
-        ...args
-      );
+    runMutation: async (reference: ExportMutation, args: ExportMutation["_args"]) => {
+      const result = await sendMutation(reference, args);
       mutations += 1;
       if (mutations === 1) {
         await afterFirstPage?.();
@@ -261,8 +265,11 @@ export async function runWorker(f: Harness, afterFirstPage?: () => Promise<void>
     },
     runQuery: f.t.query,
     scheduler: {
-      runAfter: (_delay: number, _reference: unknown, args: PassengerExportWorkerArgs) =>
-        continuePassengerExportAction(ctx, args),
+      runAfter: (
+        _delay: number,
+        _reference: typeof continuePassengerExportRef,
+        args: PassengerExportWorkerArgs
+      ) => continuePassengerExportAction(ctx, args),
     },
     storage: {
       getUrl: (id: Id<"_storage">) => f.t.run((run) => run.storage.getUrl(id)),

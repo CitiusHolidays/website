@@ -58,7 +58,7 @@ const PASSPORT_HEADERS = {
 const PASSPORT_KINDS = Object.keys(PASSPORT_HEADERS) as (keyof typeof PASSPORT_HEADERS)[];
 
 describe("verified passports only", () => {
-  const GUESTS: Record<string, Guest> = {
+  const GUESTS = {
     "ERIKSSON ANNA MARIA": { checkStatus: "verified", fields: SPECIMEN, scan: true },
     "PENDING PAT": { fields: { ...SPECIMEN, number: "L898902C4" }, scan: true },
     "WRONG WILL": {
@@ -67,7 +67,7 @@ describe("verified passports only", () => {
       fields: { ...SPECIMEN, number: "L898902C5" },
       scan: true,
     },
-  };
+  } satisfies Record<string, Guest>;
 
   for (const exportKind of PASSPORT_KINDS) {
     test(`the ${exportKind} sheet keeps every guest and blanks the unverified passports`, async () => {
