@@ -134,8 +134,11 @@ describe("verified passports only", () => {
         fields: { ...SPECIMEN, number: `L8989${String(index).padStart(3, "0")}` },
       };
     }
-    const ids = await addGuests(f, guests);
-    const { operationId } = await startExport(f, "passport");
+    // Starting reads no guest: the worker does, below.
+    const [ids, { operationId }] = await Promise.all([
+      addGuests(f, guests),
+      startExport(f, "passport"),
+    ]);
     // The first page is stored; the last guest is still to be read.
     await runWorker(f, async () => {
       await setCheck(f, ids["GUEST000 SYNTHETIC"], "verified");
@@ -508,12 +511,16 @@ describe("who may make and count the new sheets", () => {
         Object.keys(OTHER_STAFF).map(async (key) => {
           const { countPassengerExportPassports, startPassengerExport } = api.crm.importActions;
           const staff = f.actor(key);
-          const started = await may(
-            staff.action(startPassengerExport, { commandId: newCommandId(), exportKind, jobCardId })
-          );
-          const counted = await may(
-            staff.action(countPassengerExportPassports, { exportKind, jobCardId })
-          );
+          const [started, counted] = await Promise.all([
+            may(
+              staff.action(startPassengerExport, {
+                commandId: newCommandId(),
+                exportKind,
+                jobCardId,
+              })
+            ),
+            may(staff.action(countPassengerExportPassports, { exportKind, jobCardId })),
+          ]);
           expect(counted).toBe(started);
           return started ? [key] : [];
         })

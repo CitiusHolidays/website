@@ -31,15 +31,16 @@ describe("importing a verified-only sheet back", () => {
     visa: parseVisaWorkbook,
   } satisfies Record<PassengerKind, typeof parsePassengerWorkbook>;
 
-  /** The browser's parser and mapper, then the public actions behind the import dialog. */
+  /** The browser's parser and mapper, then the public action the import dialog commits with. */
   async function importBack(f: Harness, kind: PassengerKind) {
     const sheet = await exportSheet(f, kind);
     const parsed = parsers[kind](sheet.asWorkbook);
     expect(parsed.errors).toEqual([]);
-    const request = { jobCardId: f.jobCardId, rows: parsed.rows.map(toPassengerImportInput) };
-    const preview = await f.ops.action(api.crm.importActions.previewPassengerImport, request);
-    const result = await f.ops.action(api.crm.importActions.commitPassengerImport, request);
-    return { preview, result, sheet };
+    const result = await f.ops.action(api.crm.importActions.commitPassengerImport, {
+      jobCardId: f.jobCardId,
+      rows: parsed.rows.map(toPassengerImportInput),
+    });
+    return { result, sheet };
   }
 
   /** Everything the CRM keeps about each guest's passport, on its own record and in the list. */
@@ -103,15 +104,17 @@ describe("importing a verified-only sheet back", () => {
 
     test(`nor when the ${kind} sheet does not find a guest by the stored name`, async () => {
       const f = await setup();
-      const ids = Object.values(await addGuests(f, guests(kind === "passenger")));
+      await addGuests(f, guests(kind === "passenger"));
       const before = await stored(f);
+      // A sheet that finds nobody adds a guest, so only the guests from before are compared.
+      const known = new Set(before.travellers.map((traveller) => traveller.id));
       const { result } = await importBack(f, kind);
       expect(result.failed).toBe(0);
 
       const after = await stored(f);
       expect({
-        passports: after.passports.filter((passport) => ids.includes(passport.travellerId)),
-        travellers: after.travellers.filter((traveller) => ids.includes(traveller.id)),
+        passports: after.passports.filter((passport) => known.has(passport.travellerId)),
+        travellers: after.travellers.filter((traveller) => known.has(traveller.id)),
       }).toEqual(before);
     });
   }
