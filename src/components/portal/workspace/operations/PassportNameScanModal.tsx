@@ -191,15 +191,7 @@ function DetailsCell({ row }: { row: ScanResultRow }) {
   );
 }
 
-function ReviewRow({
-  draft,
-  onDismiss,
-  onDraftChange,
-  outcome,
-  row,
-  total,
-  travellers,
-}: {
+interface ReviewRowProps {
   draft: ScanReviewDraft | undefined;
   onDismiss: (resultId: string) => void;
   onDraftChange: (row: ScanResultRow, patch: ScanReviewDraftPatch) => void;
@@ -208,7 +200,64 @@ function ReviewRow({
   row: ScanResultRow;
   total: number;
   travellers: ScanTraveller[];
+}
+
+/** Where the row stands: what was applied, what to check first, and why an Apply was refused. */
+function StateCell({
+  effective,
+  onDismiss,
+  outcome,
+  row,
+  travellers,
+}: Pick<ReviewRowProps, "onDismiss" | "outcome" | "row" | "travellers"> & {
+  effective: ReturnType<typeof effectiveReviewRow>;
 }) {
+  const applied = row.reviewStatus === "applied";
+  const dismissed = row.reviewStatus === "dismissed";
+  const editable = effective.selectable;
+  const refusal = outcome?.outcome === "refused" ? applyRefusalMessage(outcome.reason) : "";
+  const detailsOutcome = applied && outcome ? detailsOutcomeMessage(outcome, row) : "";
+  return (
+    <td className="space-y-1 p-2 text-xs">
+      {applied ? <Badge label="Applied" tone="green" /> : null}
+      {detailsOutcome ? <p className="text-brand-dark">{detailsOutcome}</p> : null}
+      {dismissed ? <Badge label="Dismissed" tone="gray" /> : null}
+      <PreviouslyApplied row={row} travellers={travellers} />
+      {editable && effective.incomplete ? (
+        <p className="text-orange-700">Check this name before ticking it.</p>
+      ) : null}
+      {row.warnings.map((warning) => (
+        <p className="text-orange-700" key={warning}>
+          {warningMessage(warning)}
+        </p>
+      ))}
+      {refusal ? (
+        <p className="text-red-600" role="alert">
+          {refusal}
+        </p>
+      ) : null}
+      {editable ? (
+        <button
+          className="text-brand-muted underline hover:text-brand-dark"
+          onClick={() => onDismiss(row.id)}
+          type="button"
+        >
+          Dismiss
+        </button>
+      ) : null}
+    </td>
+  );
+}
+
+function ReviewRow({
+  draft,
+  onDismiss,
+  onDraftChange,
+  outcome,
+  row,
+  total,
+  travellers,
+}: ReviewRowProps) {
   const effective = effectiveReviewRow(row, draft);
   const fileName = passportLabel(row, total);
   if (row.ocrStatus === "queued") {
@@ -237,11 +286,7 @@ function ReviewRow({
       </tr>
     );
   }
-  const applied = row.reviewStatus === "applied";
-  const dismissed = row.reviewStatus === "dismissed";
   const editable = effective.selectable;
-  const refusal = outcome?.outcome === "refused" ? applyRefusalMessage(outcome.reason) : "";
-  const detailsOutcome = applied && outcome ? detailsOutcomeMessage(outcome, row) : "";
   const set = (patch: ScanReviewDraftPatch) => onDraftChange(row, patch);
   return (
     <tr className="border-brand-border border-t align-top">
@@ -306,34 +351,13 @@ function ReviewRow({
         ) : null}
       </td>
       <DetailsCell row={row} />
-      <td className="space-y-1 p-2 text-xs">
-        {applied ? <Badge label="Applied" tone="green" /> : null}
-        {detailsOutcome ? <p className="text-brand-dark">{detailsOutcome}</p> : null}
-        {dismissed ? <Badge label="Dismissed" tone="gray" /> : null}
-        <PreviouslyApplied row={row} travellers={travellers} />
-        {editable && effective.incomplete ? (
-          <p className="text-orange-700">Check this name before ticking it.</p>
-        ) : null}
-        {row.warnings.map((warning) => (
-          <p className="text-orange-700" key={warning}>
-            {warningMessage(warning)}
-          </p>
-        ))}
-        {refusal ? (
-          <p className="text-red-600" role="alert">
-            {refusal}
-          </p>
-        ) : null}
-        {editable ? (
-          <button
-            className="text-brand-muted underline hover:text-brand-dark"
-            onClick={() => onDismiss(row.id)}
-            type="button"
-          >
-            Dismiss
-          </button>
-        ) : null}
-      </td>
+      <StateCell
+        effective={effective}
+        onDismiss={onDismiss}
+        outcome={outcome}
+        row={row}
+        travellers={travellers}
+      />
     </tr>
   );
 }
