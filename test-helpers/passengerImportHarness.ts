@@ -53,7 +53,7 @@ export async function setup(...guests: Guest[]) {
       email: "ops@import-guests.test",
       emailNormalized: "ops@import-guests.test",
       name: "Synthetic ops",
-      roles: ["Operations Head"],
+      roles: ["Operations Head", "Head of Ticketing"],
       updatedAt: NOW,
     });
     const job = (jobCode: string) =>

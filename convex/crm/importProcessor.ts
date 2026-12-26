@@ -289,7 +289,17 @@ function ticketingEntries(row: InternalPassengerImportRow) {
   ].filter((entry) => entry.pnrCode || entry.ticketNumber || entry.vendor || entry.fare);
 }
 
-async function findPnrByCode(ctx: MutationCtx, jobCardId: Id<"jobCards">, pnrCode: string) {
+type TicketingEntry = ReturnType<typeof ticketingEntries>[number];
+
+/**
+ * One code is one PNR on a Job Card, also when a sheet gives it for both journeys. An older import
+ * could save it twice, once for each journey: then the entry's own one counts.
+ */
+async function findPnrByCode(
+  ctx: MutationCtx,
+  jobCardId: Id<"jobCards">,
+  { kind, pnrCode }: Pick<TicketingEntry, "kind" | "pnrCode">
+) {
   const normalized = pnrCode.trim().toUpperCase();
   if (!normalized) {
     return null;
@@ -298,7 +308,11 @@ async function findPnrByCode(ctx: MutationCtx, jobCardId: Id<"jobCards">, pnrCod
     .query("pnrs")
     .withIndex("by_pnrCode", (q) => q.eq("pnrCode", normalized))
     .collect();
-  return rows.find((row) => String(row.jobCardId) === String(jobCardId)) ?? null;
+  const onJob = rows.filter((row) => String(row.jobCardId) === String(jobCardId));
+  const ofJourney = onJob.find((row) =>
+    [row.route, row.fareType].some((text) => text?.toLowerCase().includes(kind.toLowerCase()))
+  );
+  return ofJourney ?? onJob[0] ?? null;
 }
 
 async function upsertTicketingPnr(
@@ -311,7 +325,7 @@ async function upsertTicketingPnr(
     scope,
   }: {
     jobCardId: Id<"jobCards">;
-    entry: ReturnType<typeof ticketingEntries>[number];
+    entry: TicketingEntry;
     access: PortalAccess;
     now: number;
     scope: TravellerGroupScope;
@@ -320,7 +334,7 @@ async function upsertTicketingPnr(
   if (!entry.pnrCode) {
     return { leftAsIs: false, pnr: null };
   }
-  const existing = await findPnrByCode(ctx, jobCardId, entry.pnrCode);
+  const existing = await findPnrByCode(ctx, jobCardId, entry);
   const fareType = entry.fare ? `${entry.kind} fare ${entry.fare}` : entry.kind;
   if (existing) {
     const patch: RuntimeObject = { updatedAt: now };
@@ -381,7 +395,7 @@ async function upsertTicketingVendor(
     now,
   }: {
     jobCardId: Id<"jobCards">;
-    entry: ReturnType<typeof ticketingEntries>[number];
+    entry: TicketingEntry;
     access: PortalAccess;
     now: number;
   }
@@ -431,19 +445,33 @@ async function upsertTicketingVendor(
   );
 }
 
-function groupTicketLookupKey(pnrId: Id<"pnrs"> | undefined, ticketNumber: string) {
-  return `${String(pnrId ?? "")}|Group Ticket|${ticketNumber.trim().toLowerCase()}`;
-}
+const ticketNumberKey = (ticketNumber = "") => ticketNumber.trim().toLowerCase();
 
-function indexGroupTicketsByLookupKey(tickets: Doc<"tickets">[]) {
-  const byKey = new Map<string, Doc<"tickets">>();
-  for (const ticket of tickets) {
-    if ((ticket.ticketType ?? "Group Ticket") !== "Group Ticket") {
-      continue;
-    }
-    byKey.set(groupTicketLookupKey(ticket.pnrId, String(ticket.ticketNumber ?? "")), ticket);
+/**
+ * The traveller's group ticket that an entry of the sheet means, out of those on its PNR that no
+ * other entry means. An entry without a number means a ticket whose number staff typed in, too. An
+ * entry with a number means the ticket with that number, or one without a number yet.
+ */
+function ticketOfEntry(
+  tickets: Doc<"tickets">[],
+  entry: TicketingEntry,
+  entries: TicketingEntry[],
+  pnrId: Id<"pnrs"> | undefined
+) {
+  const number = ticketNumberKey(entry.ticketNumber);
+  const onPnr = tickets.filter(
+    (ticket) => (ticket.ticketType ?? "Group Ticket") === "Group Ticket" && ticket.pnrId === pnrId
+  );
+  const sameNumber = onPnr.find((ticket) => ticketNumberKey(ticket.ticketNumber) === number);
+  if (sameNumber) {
+    return sameNumber;
   }
-  return byKey;
+  const otherNumbers = new Set(entries.map((other) => ticketNumberKey(other.ticketNumber)));
+  const free = onPnr.filter((ticket) => {
+    const saved = ticketNumberKey(ticket.ticketNumber);
+    return !(saved && otherNumbers.has(saved));
+  });
+  return number ? free.find((ticket) => !ticketNumberKey(ticket.ticketNumber)) : free[0];
 }
 
 async function patchPnrIssuedSeatsFromImport(
@@ -475,7 +503,11 @@ async function patchPnrIssuedSeatsFromImport(
   });
 }
 
-/** Whether the details of a PNR in the row were left alone, for another group's sake. */
+/**
+ * Saves the row's tickets one after another, because both journeys can name the same PNR. A saved
+ * ticket keeps its number and any status after Pending Issue. Returns whether the details of a PNR in
+ * the row were left alone, for another group's sake.
+ */
 async function upsertTicketingRowsForTraveller(
   ctx: MutationCtx,
   {
@@ -499,43 +531,50 @@ async function upsertTicketingRowsForTraveller(
     return false;
   }
 
-  const existingTickets = await ctx.db
+  const actor = { authUserId: access.authUserId };
+  const traveller = await ctx.db.get("travellers", travellerId);
+  let tickets = await ctx.db
     .query("tickets")
     .withIndex("by_travellerId", (q) => q.eq("travellerId", travellerId))
     .collect();
-  const ticketsByKey = indexGroupTicketsByLookupKey(existingTickets);
-  const newTicketsByPnrId = new Map<string, number>();
+  const issuedByPnrId = new Map<string, number>();
+  let pnrLeftAsIs = false;
+  let issued = false;
 
-  const pnrsLeftAsIs = await Promise.all(
-    entries.map(async (entry) => {
-      const [{ leftAsIs, pnr }] = await Promise.all([
-        upsertTicketingPnr(ctx, { access, entry, jobCardId, now, scope }),
-        upsertTicketingVendor(ctx, { access, entry, jobCardId, now }),
-      ]);
-      const pnrId = pnr?._id;
-      const ticketKey = groupTicketLookupKey(pnrId, entry.ticketNumber);
-      const existingTicket = ticketsByKey.get(ticketKey);
-      if (existingTicket) {
-        await patchWithE2eOwnership(
-          ctx,
-          "tickets",
-          existingTicket._id,
-          {
-            cabinClass: "Economy",
-            mealPreference: row.foodPreference,
-            paymentType: row.paymentType,
-            ticketStatus: "Issued",
-            updatedAt: now,
-          },
-          { authUserId: access.authUserId }
-        );
-        await scheduleCrmMetricSync(ctx, "tickets", String(existingTicket._id), {
-          authUserId: access.authUserId,
-        });
-        return leftAsIs;
-      }
-
-      const ticketId = await insertWithE2eOwnership(
+  for (const entry of entries) {
+    // biome-ignore lint/performance/noAwaitInLoops: an entry must see the PNR of the one before it.
+    const { leftAsIs, pnr } = await upsertTicketingPnr(ctx, {
+      access,
+      entry,
+      jobCardId,
+      now,
+      scope,
+    });
+    await upsertTicketingVendor(ctx, { access, entry, jobCardId, now });
+    pnrLeftAsIs ||= leftAsIs;
+    const saved = ticketOfEntry(tickets, entry, entries, pnr?._id);
+    const isIssuedNow = !saved || saved.ticketStatus === "Pending Issue";
+    let ticketId = saved?._id;
+    if (saved) {
+      const savedNumber = ticketNumberKey(saved.ticketNumber);
+      tickets = tickets.filter((ticket) => ticket._id !== saved._id);
+      await patchWithE2eOwnership(
+        ctx,
+        "tickets",
+        saved._id,
+        {
+          ...propertiesWhen(row.foodPreference, () => ({ mealPreference: row.foodPreference })),
+          ...propertiesWhen(row.paymentType, () => ({ paymentType: row.paymentType })),
+          ...propertiesWhen(entry.ticketNumber && !savedNumber, () => ({
+            ticketNumber: entry.ticketNumber,
+          })),
+          ...propertiesWhen(isIssuedNow, () => ({ ticketStatus: "Issued" as const })),
+          updatedAt: now,
+        },
+        actor
+      );
+    } else {
+      ticketId = await insertWithE2eOwnership(
         ctx,
         "tickets",
         {
@@ -543,9 +582,9 @@ async function upsertTicketingRowsForTraveller(
           createdAt: now,
           createdBy: access.authUserId ?? "unknown",
           jobCardId,
-          mealPreference: row.foodPreference,
-          paymentType: row.paymentType,
-          pnrId: pnrId ?? undefined,
+          mealPreference: row.foodPreference ?? traveller?.foodPreference,
+          paymentType: row.paymentType ?? traveller?.paymentType ?? "Company Paid",
+          pnrId: pnr?._id,
           seatNumber: "",
           seatPreference: "",
           ticketNumber: entry.ticketNumber,
@@ -554,33 +593,31 @@ async function upsertTicketingRowsForTraveller(
           travellerId,
           updatedAt: now,
         },
-        { authUserId: access.authUserId }
+        actor
       );
-      await scheduleCrmMetricSync(ctx, "tickets", String(ticketId), {
-        authUserId: access.authUserId,
-      });
+    }
+    await scheduleCrmMetricSync(ctx, "tickets", String(ticketId), actor);
+    issued ||= isIssuedNow;
+    if (pnr && isIssuedNow) {
+      issuedByPnrId.set(pnr._id, (issuedByPnrId.get(pnr._id) ?? 0) + 1);
+    }
+  }
 
-      if (pnr?._id) {
-        const pnrKey = String(pnr._id);
-        newTicketsByPnrId.set(pnrKey, (newTicketsByPnrId.get(pnrKey) ?? 0) + 1);
-      }
-      return leftAsIs;
-    })
-  );
-
-  await Promise.all([
-    ...[...newTicketsByPnrId.entries()].map(([pnrKey, addedTickets]) =>
+  await Promise.all(
+    [...issuedByPnrId.entries()].map(([pnrKey, addedTickets]) =>
       patchPnrIssuedSeatsFromImport(ctx, pnrKey, addedTickets, now, access)
-    ),
-    patchWithE2eOwnership(
+    )
+  );
+  if (issued) {
+    await patchWithE2eOwnership(
       ctx,
       "travellers",
       travellerId,
       { ticketStatus: "Issued", updatedAt: now },
-      { authUserId: access.authUserId }
-    ),
-  ]);
-  return pnrsLeftAsIs.includes(true);
+      actor
+    );
+  }
+  return pnrLeftAsIs;
 }
 
 function trimmed(value: string | null | undefined, fallback = "") {

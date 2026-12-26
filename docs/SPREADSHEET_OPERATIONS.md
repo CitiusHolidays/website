@@ -76,6 +76,19 @@ for a guest with no verified passport changes the name without a message.
 The browser sends each 50-row request the passport numbers of the other requests, so the second rule
 covers the whole sheet. The server hashes them on arrival and stores and logs none of them.
 
+### Tickets on the passenger sheet
+
+One PNR code is one PNR on a Job Card, also when a row gives it for both journeys. The row then makes
+two tickets on it. The journeys are saved one after another, and each looks for the guest's group
+ticket on its PNR:
+
+- A ticket with the row's number is the same ticket. A row without a number means the ticket on that
+  PNR whatever number staff typed in.
+- A row with a number fills it in on a ticket that has none. When every ticket there has another
+  number, the row makes a new ticket.
+- A `Pending Issue` ticket becomes `Issued` and takes a seat. Any other status, the cabin class and
+  the typed number stay, and the seat count does not change.
+
 ### Export identity and states
 
 Starting an export requires a UUID command ID. The current actor, kind, Job Card, and command identify one durable operation. A running operation owns a short lease; a failed operation or stale lease can be taken over with the same command. A takeover deletes the source chunks stored so far, in the same transaction, and reads every guest again. Those chunks may hold details read before a staff check was reset or a passport was deleted, so a retried sheet never prints them. A retry is refused past 500 chunks (50,000 guests); generate a new export once that one has expired.
