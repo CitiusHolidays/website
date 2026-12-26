@@ -34,6 +34,11 @@ export type OfficeCheckInResponse =
   | { ok: true; replayed: boolean }
   | { code: OfficeCheckInErrorCode; error: string; ok: false };
 
+/** The caller's own public address, or null while the site isn't set up to read addresses. */
+export type OfficeConnectionResponse =
+  | { address: string | null; ok: true }
+  | { code: OfficeCheckInErrorCode; error: string; ok: false };
+
 const GEOLOCATION_ERRORS = [
   "permission_denied",
   "position_unavailable",

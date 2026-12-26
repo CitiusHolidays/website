@@ -1,4 +1,5 @@
 import { api } from "@convex/_generated/api";
+import { parseIp } from "@convex/crm/officeCheckInVerification";
 import { fetchMutation } from "convex/nextjs";
 import { ConvexError } from "convex/values";
 import { fetchConvexTokenFromHeaders } from "@/lib/auth-server";
@@ -8,6 +9,7 @@ import {
   OFFICE_CHECK_IN_BODY_LIMIT_BYTES,
   type OfficeCheckInErrorCode,
   type OfficeCheckInResponse,
+  type OfficeConnectionResponse,
   parseOfficeCheckInRequest,
 } from "./contracts";
 
@@ -68,7 +70,7 @@ const CONVEX_CODES: readonly OfficeCheckInErrorCode[] = [
   "SESSION_LIMIT_REACHED",
 ];
 
-function respond(body: OfficeCheckInResponse, status: number) {
+function respond(body: OfficeCheckInResponse | OfficeConnectionResponse, status: number) {
   return Response.json(body, { headers: { "Cache-Control": "no-store" }, status });
 }
 
@@ -139,4 +141,47 @@ export async function handleOfficeCheckIn(
       error instanceof ConvexError ? CONVEX_CODES.find((known) => known === error.data) : undefined;
     return failure(code ?? "UNAVAILABLE");
   }
+}
+
+/**
+ * The address to list for the network a request came from. IPv4 offices share one public address.
+ * With IPv6 every device has its own, and it changes, so the entry covers the local network (/64).
+ */
+export function officeAddressFor(observedIp: string) {
+  const ip = parseIp(observedIp);
+  if (!ip) {
+    return null;
+  }
+  if (ip.version === 4) {
+    return ip.bytes.join(".");
+  }
+  const hextets = [0, 2, 4, 6].map((index) =>
+    ((ip.bytes[index] ?? 0) * 256 + (ip.bytes[index + 1] ?? 0)).toString(16)
+  );
+  return `${hextets.join(":")}::/64`;
+}
+
+/**
+ * Tells a signed-in person the public address of their own connection, so whoever sets up an
+ * office can add it while sitting there. It comes from the same trusted source as a check-in, so
+ * what gets listed is what later check-ins are compared with. Nothing is stored.
+ */
+export async function handleOfficeConnection(
+  request: Request,
+  {
+    env = process.env,
+    tokenFor = fetchConvexTokenFromHeaders,
+  }: Pick<OfficeCheckInDeps, "env" | "tokenFor"> = {}
+) {
+  let token: string | null | undefined;
+  try {
+    token = await tokenFor(request.headers);
+  } catch {
+    return failure("UNAVAILABLE");
+  }
+  if (!token) {
+    return failure("UNAUTHENTICATED");
+  }
+  const observedIp = trustedClientIp(request, env);
+  return respond({ address: observedIp ? officeAddressFor(observedIp) : null, ok: true }, 200);
 }

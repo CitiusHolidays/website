@@ -208,10 +208,29 @@ const LOCATION_ADVICE = {
   timeout: "check again, near a window if you can.",
 } satisfies Partial<Record<GeofenceReason, string>>;
 
+/**
+ * A laptop has no satellite location: it works out where it is from the Wi-Fi networks around it,
+ * so it needs Wi-Fi on even when a cable carries the internet.
+ */
+const LAPTOP_WIFI_ADVICE =
+  "turn Wi-Fi on, even if you use a cable, then check again. If that doesn't work, open this page on your phone and press Check again there.";
+const LAPTOP_LOCATION_ADVICE = {
+  ...LOCATION_ADVICE,
+  accuracy_too_low: LAPTOP_WIFI_ADVICE,
+  boundary_uncertain: LAPTOP_WIFI_ADVICE,
+  position_unavailable: LAPTOP_WIFI_ADVICE,
+  timeout: LAPTOP_WIFI_ADVICE,
+} satisfies Partial<Record<GeofenceReason, string>>;
+
 const NETWORK_ADVICE = {
   outside_allowlist: "connect to the office internet, then check again.",
   vpn_or_proxy_exit: "turn off your VPN, then check again.",
 } satisfies Partial<Record<NetworkReason, string>>;
+
+const NETWORK_FIXES = new Map<NetworkReason, string>([
+  ["outside_allowlist", NETWORK_ADVICE.outside_allowlist],
+  ["vpn_or_proxy_exit", NETWORK_ADVICE.vpn_or_proxy_exit],
+]);
 
 const SETUP_ADVICE = "ask an admin to check this office's setup.";
 
@@ -222,16 +241,29 @@ function adviceFor<Reason extends string>(
   return signal && signal.outcome !== "pass" ? (advice[signal.reason] ?? SETUP_ADVICE) : null;
 }
 
+const isLaptop = (platform: LocationHelpPlatform | null) =>
+  platform === "mac" || platform === "windows";
+
 /**
- * What someone who is at the office can do about a clock-in check that didn't pass. Location comes
- * first: it is the one they can usually fix themselves.
+ * What someone who is at the office can do about a clock-in check that didn't pass. On a phone,
+ * location comes first: it is the one they can usually fix themselves. On a laptop, being on the
+ * office internet is surer than its location, so that comes first when it is what's missing.
  */
-export function describeNextStep(check: {
-  geofence?: { outcome: SignalOutcome; reason: GeofenceReason };
-  network?: { outcome: SignalOutcome; reason: NetworkReason };
-}) {
+export function describeNextStep(
+  check: {
+    geofence?: { outcome: SignalOutcome; reason: GeofenceReason };
+    network?: { outcome: SignalOutcome; reason: NetworkReason };
+  },
+  platform: LocationHelpPlatform | null = null
+) {
+  const laptop = isLaptop(platform);
+  const offNetwork =
+    laptop && check.network?.outcome !== "pass" && check.network
+      ? NETWORK_FIXES.get(check.network.reason)
+      : undefined;
   const step =
-    adviceFor<GeofenceReason>(LOCATION_ADVICE, check.geofence) ??
+    offNetwork ??
+    adviceFor<GeofenceReason>(laptop ? LAPTOP_LOCATION_ADVICE : LOCATION_ADVICE, check.geofence) ??
     adviceFor<NetworkReason>(NETWORK_ADVICE, check.network) ??
     SETUP_ADVICE;
   return `If you're at the office, ${step}`;
@@ -302,6 +334,7 @@ export const LOCATION_HELP = {
     steps: [
       "In the browser, click the icon left of the address and set Location to Allow for this site.",
       "Open System Settings, then Privacy & Security, then Location Services. Turn it on, and turn it on for your browser.",
+      "Turn Wi-Fi on, even if you use a cable. The computer finds its place from the Wi-Fi around it.",
       "Reload this page and press the button again.",
     ],
   },
@@ -310,6 +343,7 @@ export const LOCATION_HELP = {
     steps: [
       "In the browser, click the icon left of the address and set Location to Allow for this site.",
       "Open Settings, then Privacy & security, then Location. Turn on Location services and “Let desktop apps access your location”.",
+      "Turn Wi-Fi on, even if you use a cable. The computer finds its place from the Wi-Fi around it.",
       "Reload this page and press the button again.",
     ],
   },

@@ -406,6 +406,36 @@ describe("What to do about a check that didn't pass", () => {
     expect(describeNextStep({ network: signal("ip_unavailable") })).toContain("ask an admin");
   });
 
+  test("Tells a laptop to turn Wi-Fi on, and to get on the office internet first", () => {
+    for (const platform of ["mac", "windows"]) {
+      const rough = describeNextStep({ geofence: signal("accuracy_too_low") }, platform);
+      expect(rough).toContain("turn Wi-Fi on, even if you use a cable");
+      expect(rough).toContain("on your phone");
+      expect(
+        describeNextStep(
+          {
+            geofence: signal("accuracy_too_low"),
+            network: signal("outside_allowlist", "fail"),
+          },
+          platform
+        )
+      ).toContain("connect to the office internet");
+    }
+    expect(describeNextStep({ geofence: signal("accuracy_too_low") }, "android")).toContain(
+      "precise location"
+    );
+    expect(describeNextStep({ geofence: signal("permission_denied") }, "mac")).toContain(
+      "allow location"
+    );
+    // No addresses are listed yet: the person can still fix the location.
+    expect(
+      describeNextStep(
+        { geofence: signal("accuracy_too_low"), network: signal("no_networks_configured") },
+        "windows"
+      )
+    ).toContain("turn Wi-Fi on");
+  });
+
   test("Spots a phone that shares only an approximate location, not a rough laptop", () => {
     const wide = { accuracyMeters: 2500, kind: "position" };
     expect(sharesApproximateLocation(wide, "android")).toBe(true);

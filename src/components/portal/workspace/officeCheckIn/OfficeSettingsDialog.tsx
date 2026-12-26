@@ -11,7 +11,7 @@ import {
 } from "@convex/crm/officeCheckInVerification";
 import { useMutation } from "convex/react";
 import { ChevronRight } from "lucide-react";
-import { type ChangeEvent, type FormEvent, useId, useState } from "react";
+import { type ChangeEvent, type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { useFieldMessage } from "@/components/portal/formChecksContext";
 import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
 import { FieldMessage, PortalForm } from "@/components/portal/PortalForm";
@@ -20,6 +20,7 @@ import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChange
 import { SteadyLabel } from "@/components/portal/SteadyLabel";
 import { ControlledDialogClose, ControlledDialogTitle } from "@/components/ui/application-dialog";
 import { Select } from "@/components/ui/application-select";
+import { readConnection, withConnection } from "@/lib/officeCheckIn/connection";
 import {
   ENFORCEMENT_LABELS,
   NETWORK_KIND_LABELS,
@@ -374,6 +375,71 @@ function RequirementField({
   );
 }
 
+/**
+ * Adds the connection this computer is on, so an office can be set up from a laptop sitting in it.
+ * The address is only filled in: nothing changes until the form is saved.
+ */
+function UseThisConnection({
+  networks,
+  onChange,
+}: {
+  networks: NetworkDraft[];
+  onChange: (networks: NetworkDraft[]) => void;
+}) {
+  const [reading, setReading] = useState(false);
+  const [message, setMessage] = useState("");
+  const networksRef = useRef(networks);
+  useEffect(() => {
+    networksRef.current = networks;
+  }, [networks]);
+  const add = async () => {
+    if (reading) {
+      return;
+    }
+    setReading(true);
+    setMessage("");
+    const connection = await readConnection();
+    setReading(false);
+    if (connection.kind === "failed") {
+      setMessage("This connection couldn't be read. Try again.");
+      return;
+    }
+    if (connection.kind === "not_available") {
+      setMessage(
+        "Citius Connect can't read internet addresses yet. Ask the development team to turn that on."
+      );
+      return;
+    }
+    const next = withConnection(networksRef.current, connection.address, crypto.randomUUID());
+    if (!next) {
+      setMessage(`${connection.address} is already in the list.`);
+      return;
+    }
+    if (next.length > MAX_NETWORK_ENTRIES) {
+      setMessage("The list is full. Remove an address, then try again.");
+      return;
+    }
+    onChange(next);
+    setMessage(`Added ${connection.address}. Press Save to keep it.`);
+  };
+  return (
+    <>
+      <button
+        aria-busy={reading || undefined}
+        aria-disabled={reading || undefined}
+        className="portal-small-btn aria-disabled:cursor-progress aria-disabled:opacity-80"
+        onClick={add}
+        type="button"
+      >
+        <SteadyLabel label="Use this connection" saving={reading} savingLabel="Reading…" />
+      </button>
+      <p aria-live="polite" className="basis-full text-brand-dark text-sm empty:hidden">
+        {message}
+      </p>
+    </>
+  );
+}
+
 function confirmCopy(officeName: string, turningOn: boolean) {
   return turningOn
     ? {
@@ -533,7 +599,8 @@ function OfficeSettingsForm({
               <div>
                 <h3 className={FIELD_LABEL}>Office internet addresses</h3>
                 <p className={`${FIELD_HINT} mt-0.5`}>
-                  Ask IT for the office's public internet address. Add one for each connection.
+                  At the office now? Press Use this connection, with any VPN or phone hotspot off.
+                  Otherwise ask IT for the office's public address. Add one for each connection.
                 </p>
               </div>
               <ul className="grid gap-4">
@@ -547,7 +614,7 @@ function OfficeSettingsForm({
                   />
                 ))}
               </ul>
-              <div>
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   className="portal-small-btn"
                   disabled={draft.networks.length >= MAX_NETWORK_ENTRIES}
@@ -556,6 +623,10 @@ function OfficeSettingsForm({
                 >
                   Add address
                 </button>
+                <UseThisConnection
+                  networks={draft.networks}
+                  onChange={(networks) => settings.update({ networks })}
+                />
               </div>
             </section>
           ) : null}

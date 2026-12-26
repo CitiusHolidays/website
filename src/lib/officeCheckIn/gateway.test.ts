@@ -4,7 +4,12 @@ import { type FunctionReference, getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import type { JsonObject } from "../jsonValue";
 import { OFFICE_CHECK_IN_BODY_LIMIT_BYTES, type OfficeCheckInResponse } from "./contracts";
-import { handleOfficeCheckIn, trustedClientIp } from "./gateway";
+import {
+  handleOfficeCheckIn,
+  handleOfficeConnection,
+  officeAddressFor,
+  trustedClientIp,
+} from "./gateway";
 
 type Options = NonNullable<Parameters<typeof handleOfficeCheckIn>[1]>;
 type Send = NonNullable<Options["send"]>;
@@ -264,5 +269,45 @@ describe("office check-in gateway", () => {
     Reflect.deleteProperty(processEnv, "NEXT_PUBLIC_CONVEX_URL");
     expect((await handleOfficeCheckIn(request(good), options)).status).toBe(503);
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe("office connection", () => {
+  const edge = { OFFICE_CHECK_IN_CLIENT_IP_SOURCE: "vercel-edge" };
+  const ask = (headers: Record<string, string> = {}) =>
+    new Request("https://citius.test/api/portal/office-check-in", { headers });
+  const signedIn = async () => "verified-jwt";
+
+  test("tells a signed-in person the address their check-ins will be compared with", async () => {
+    const response = await handleOfficeConnection(ask({ "x-forwarded-for": "203.0.113.7" }), {
+      env: edge,
+      tokenFor: signedIn,
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({ address: "203.0.113.7", ok: true });
+  });
+
+  test("gives no address until the deployment trusts the edge header", async () => {
+    const response = await handleOfficeConnection(ask({ "x-forwarded-for": "203.0.113.7" }), {
+      env: {},
+      tokenFor: signedIn,
+    });
+    expect(await response.json()).toEqual({ address: null, ok: true });
+  });
+
+  test("refuses anyone who isn't signed in", async () => {
+    const response = await handleOfficeConnection(ask({ "x-forwarded-for": "203.0.113.7" }), {
+      env: edge,
+      tokenFor: async () => null,
+    });
+    expect(response.status).toBe(401);
+    expect(await response.text()).not.toContain("203.0.113.7");
+  });
+
+  test("covers the local network for IPv6, where each device has its own address", () => {
+    expect(officeAddressFor("2001:db8:12:34:aaaa::1")).toBe("2001:db8:12:34::/64");
+    expect(officeAddressFor("::ffff:203.0.113.7")).toBe("203.0.113.7");
+    expect(officeAddressFor("not an address")).toBeNull();
   });
 });

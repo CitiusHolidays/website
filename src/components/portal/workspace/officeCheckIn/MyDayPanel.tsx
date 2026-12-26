@@ -405,7 +405,7 @@ function CheckAgain({ clock, record }: { clock: ClockState; record: CheckInRecor
   return (
     <div className="grid justify-items-start gap-2 border-brand-border border-t pt-4">
       <p className="max-w-prose text-pretty text-brand-dark text-sm">
-        {describeNextStep(record.clockIn)}
+        {describeNextStep(record.clockIn, locationHelpPlatform(navigator))}
       </p>
       <ClockButton
         busy={clock.phase !== "idle" && clock.pressed === "recheck"}

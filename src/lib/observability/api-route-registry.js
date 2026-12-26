@@ -106,7 +106,7 @@ const ROUTE_DEFINITIONS = {
   },
   "/api/portal/office-check-in": {
     family: "staff-attendance",
-    methods: ["POST"],
+    methods: ["GET", "POST"],
     responseMode: "json",
   },
   "/api/portal/post-tour/photos": {
