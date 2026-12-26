@@ -115,7 +115,7 @@ async function deliver(t: Harness, event: ProviderEvent) {
     markPaymentFailedByOrderId: (args) =>
       keep(t.mutation(api.bookings.markPaymentFailedByOrderId, args)),
     markRefundedByPaymentId: (args) => keep(t.mutation(api.bookings.markRefundedByPaymentId, args)),
-    recordLinkEvent: () => Promise.resolve({ outcome: "unmatched" }),
+    recordLinkEvent: (args) => t.mutation(api.crm.paymentLinkEvents.recordCashfreeLinkEvent, args),
   };
   await processCashfreeWebhook(JSON.stringify(event), deps);
   await runScheduledFollowUps(t);
@@ -298,6 +298,9 @@ describe("a payment refunded before its capture is accepted", () => {
     expect(await deliver(t, unplaced)).toEqual(unknown);
     // The same answer again, so that a retry still passes the refund on to the payment links.
     expect(await deliver(t, unplaced)).toEqual({ ...unknown, duplicateEvent: true });
+    expect(await t.run((ctx) => ctx.db.query("paymentLinkFacts").collect())).toEqual([
+      expect.objectContaining({ amountMinor: DUE, kind: "refund", paymentId: "pay_a" }),
+    ]);
     expect(await deliver(t, success("pay_a"))).toMatchObject({
       paymentRefunded: true,
       success: false,
