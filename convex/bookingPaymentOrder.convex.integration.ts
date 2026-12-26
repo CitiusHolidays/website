@@ -661,6 +661,44 @@ describe("a booking from the old site, confirmed without a payment id", () => {
   });
 });
 
+describe("events that are not a booking's", () => {
+  test("every kind the webhook passes on is one the payment links accept and keep", async () => {
+    const t = harness();
+    await seed(t, 5);
+    const order = { order_amount: "22.00", order_id: "CFPay_fake", transaction_status: "SUCCESS" };
+    const paid = success("5114910001");
+    await deliver(t, {
+      ...paid,
+      data: {
+        ...paid.data,
+        order: {
+          order_amount: 22,
+          order_currency: "INR",
+          order_id: "CFPay_fake",
+          order_tags: { link_id: "cit_pl_fake" },
+        },
+      },
+    });
+    await deliver(t, {
+      data: { link_id: "cit_pl_fake", link_status: "EXPIRED", order },
+      type: "PAYMENT_LINK_EVENT",
+    });
+    const back = refund("5114910001", "11325632", 500, { orderless: true });
+    await deliver(t, back);
+
+    const facts = await t.run((ctx) => ctx.db.query("paymentLinkFacts").collect());
+    expect(facts.map(({ amountMinor, kind }) => [kind, amountMinor])).toEqual([
+      ["payment", 2200],
+      ["link_order", 2200],
+      ["link_status", undefined],
+      ["refund", 500],
+    ]);
+    const { booking, seats } = await stateOf(t);
+    expect(booking?.status).toBe("pending");
+    expect(seats).toBe(5);
+  });
+});
+
 /** A small repeatable generator (Lehmer), so that a failing run can be replayed by its seed. */
 function randomFrom(seedNumber: number) {
   let state = (seedNumber * 7919 + 1) % 2_147_483_647;
