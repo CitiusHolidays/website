@@ -6,6 +6,7 @@ import type { FunctionReturnType } from "convex/server";
 import { Loader2 } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
+import { PortalForm } from "@/components/portal/PortalForm";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import { Button } from "@/components/ui/application-button";
 import { ControlledDialog, ControlledDialogTitle } from "@/components/ui/application-dialog";
@@ -77,7 +78,7 @@ function FolderForm({
   starting: boolean;
 }) {
   return (
-    <form className="space-y-2" onSubmit={onSubmit}>
+    <PortalForm className="space-y-2" onSubmit={onSubmit}>
       <label className={LABEL_CLASS} htmlFor="passport-name-scan-folder">
         Google Drive folder link or ID
       </label>
@@ -109,7 +110,7 @@ function FolderForm({
             : " Only an Admin or Operations Head can move it to a different folder."}
         </p>
       ) : null}
-    </form>
+    </PortalForm>
   );
 }
 
