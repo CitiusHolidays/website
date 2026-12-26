@@ -2,6 +2,7 @@ import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { resolveCommandReceipt, storeCommandReceipt } from "./commandReceipts";
+import { finalOrderOutcome } from "./contractingPipelinePolicy";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import type { PortalAccess } from "./lib";
 import {
@@ -142,6 +143,12 @@ async function assertFreshHandoff(
   }
   if (["Accepted", "Rejected"].includes(handoff.proposal.status)) {
     throw new ConvexError("This Proposal can no longer be handed to Sales");
+  }
+  const outcome = finalOrderOutcome(handoff.query);
+  if (outcome) {
+    throw new ConvexError(
+      `${handoff.query.queryCode} is already ${outcome === "Order Confirmed" ? "confirmed" : "lost"}, so ${handoff.proposal.proposalCode} can't be sent to Sales for it.`
+    );
   }
   assertProposalPricingComplete(handoff.proposal);
   const existingHandoff = await ctx.db
