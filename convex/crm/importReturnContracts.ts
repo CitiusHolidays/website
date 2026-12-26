@@ -15,16 +15,27 @@ export const guardianImportLinkResultValidator = v.object({
   ),
 });
 
+const importPreviewRowFields = {
+  /** `refuse`: the import will not save the row, for the reason in `message`. */
+  action: v.union(v.literal("create"), v.literal("refuse"), v.literal("update")),
+  id: v.string(),
+  /** Why the row is refused, or what it does to the guest's saved passport details. */
+  message: v.optional(v.string()),
+  travellerId: v.union(v.id("travellers"), v.null()),
+  travellerName: v.string(),
+};
 export const passengerImportPreviewResultValidator = v.object({
+  roomSummary: v.record(v.string(), v.number()),
+  rows: v.array(v.object(importPreviewRowFields)),
+});
+/** The preview as the import itself reads it, with how each row found its guest. */
+export const passengerImportMatchesValidator = v.object({
   roomSummary: v.record(v.string(), v.number()),
   rows: v.array(
     v.object({
-      action: v.union(v.literal("create"), v.literal("update")),
-      id: v.string(),
-      /** What the row does to the guest's saved passport details, as the import will report it. */
-      message: v.optional(v.string()),
-      travellerId: v.union(v.id("travellers"), v.null()),
-      travellerName: v.string(),
+      ...importPreviewRowFields,
+      basis: v.union(v.literal("importKey"), v.literal("name"), v.literal("passport")),
+      sameNameTravellerIds: v.array(v.id("travellers")),
     })
   ),
 });

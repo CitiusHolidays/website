@@ -113,7 +113,15 @@ a caller with no office passport read authority.
 **A sheet row without a number finds its guest.** Matching on the exact full name made a second
 guest when the CRM had "PAT PENDING" and the sheet had surname PENDING, given name PAT. Such a row
 now also matches the one guest on the Job Card whose surname and given names agree in either order,
-ignoring case and spaces. When two fit, or the row has a passport number, it matches as before.
+ignoring case and spaces. When two fit that way, or the row has a passport number, it matches as
+before.
+
+**A sheet row that fits two guests of one name is refused.** Nothing in such a row says which guest
+it means, and the import used to update the last one. With no passport number and no known import
+key, a row whose full name is exactly that of two or more guests now changes none of them and adds
+nobody. The window lists it before the upload, and the import reports it, with the reason. Rows
+recognised by their number or their import key are not affected. A row with a number that no guest on
+the Job Card has still goes by the name.
 
 ## What the parser can get wrong
 

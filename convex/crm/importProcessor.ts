@@ -15,7 +15,7 @@ import {
 import { createActivity, jobCardRecordGrant, PERMISSIONS, type PortalAccess } from "./lib";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { pendingPassportCheck } from "./lib/passportCheckRules";
-import { sheetNameKeys, storedNameKeys } from "./lib/travellerNames";
+import { fullNameKey, sheetNameKeys, storedNameKeys } from "./lib/travellerNames";
 import { buildTravellerListSearchText, markListSearchDirty } from "./listSearch";
 import {
   endPassportCheckOnRename,
@@ -71,6 +71,9 @@ export interface TravellerMatchIndex {
   byPassportHash: Map<string, TravellerDoc>;
 }
 
+/** What told a row's guest apart: the passport number, the import key, or only the name. */
+export type TravellerMatchBasis = "importKey" | "name" | "passport";
+
 /** The Job Card's guests by the keys of `storedNameKeys`; one key may name several. */
 type GuestsByName = Map<string, Doc<"travellers">[]>;
 
@@ -112,6 +115,8 @@ export async function buildTravellerMatchIndex(
 ): Promise<
   TravellerMatchIndex & {
     guestsByName: GuestsByName;
+    /** Every guest under their exact full name (`fullNameKey`). */
+    guestsByFullName: Map<string, Id<"travellers">[]>;
     passports: Map<Id<"travellers">, Doc<"passportDetails">>;
   }
 > {
@@ -124,12 +129,15 @@ export async function buildTravellerMatchIndex(
   const byImportKey = new Map<string, TravellerDoc>();
   const byNormalizedName = new Map<string, TravellerDoc>();
   const byPassportHash = new Map<string, TravellerDoc>();
+  const guestsByFullName = new Map<string, Id<"travellers">[]>();
 
   for (const traveller of sameJob) {
     if (traveller.importKey) {
       byImportKey.set(traveller.importKey, traveller);
     }
-    byNormalizedName.set(traveller.fullName.trim().toLowerCase(), traveller);
+    const name = fullNameKey(traveller);
+    byNormalizedName.set(name, traveller);
+    guestsByFullName.set(name, [...(guestsByFullName.get(name) ?? []), traveller._id]);
   }
 
   const passports = new Map<Id<"travellers">, Doc<"passportDetails">>();
@@ -155,6 +163,7 @@ export async function buildTravellerMatchIndex(
     byImportKey,
     byNormalizedName,
     byPassportHash,
+    guestsByFullName,
     guestsByName: guestsByNameKey(sameJob),
     passports,
   };
@@ -199,7 +208,21 @@ export function findTravellerMatchInIndex(
       return byImportKey;
     }
   }
-  return index.byNormalizedName.get(row.fullName.trim().toLowerCase()) ?? null;
+  return index.byNormalizedName.get(fullNameKey(row)) ?? null;
+}
+
+/** How `findTravellerMatchInIndex` found this guest. */
+export function travellerMatchBasis(
+  index: TravellerMatchIndex,
+  row: TravellerMatchRow,
+  match: TravellerDoc
+): TravellerMatchBasis {
+  if (
+    passportHashesOf(row).some((passportHash) => index.byPassportHash.get(passportHash) === match)
+  ) {
+    return "passport";
+  }
+  return row.importKey && index.byImportKey.get(row.importKey) === match ? "importKey" : "name";
 }
 
 export function summarizeRoomTypesFromRows(rows: Array<{ roomType?: string }>) {
@@ -218,7 +241,7 @@ function registerTravellerInIndex(index: TravellerMatchIndex, traveller: Travell
   if (traveller.importKey) {
     index.byImportKey.set(traveller.importKey, traveller);
   }
-  index.byNormalizedName.set(traveller.fullName.trim().toLowerCase(), traveller);
+  index.byNormalizedName.set(fullNameKey(traveller), traveller);
 }
 
 function includeText(value: string | undefined): value is string {

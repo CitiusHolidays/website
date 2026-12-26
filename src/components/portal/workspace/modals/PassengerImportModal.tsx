@@ -106,6 +106,7 @@ export interface PassengerImportModalProps {
 const IMPORT_ACTION = {
   checking: { label: "Checking…", tone: "gray" },
   create: { label: "Add", tone: "green" },
+  refuse: { label: "Not uploaded", tone: "red" },
   update: { label: "Update", tone: "blue" },
   upsert: { label: "Add or update", tone: "gray" },
 } as const;
@@ -116,7 +117,7 @@ function previewAction(action: string | undefined, isPreviewing: boolean): Impor
   if (isPreviewing) {
     return "checking";
   }
-  return action === "create" || action === "update" ? action : "upsert";
+  return action === "create" || action === "update" || action === "refuse" ? action : "upsert";
 }
 
 function usePassengerImportModal({
@@ -172,6 +173,7 @@ function usePassengerImportModal({
   const updateCount = previewRows.filter(
     (row: SpreadsheetImportPreviewRow) => row.action === "update"
   ).length;
+  const refusedCount = previewRows.filter((row) => row.action === "refuse").length;
   const selectedJob = jobCards.find((job) => job.id === jobCardId);
   const recentOperation = importOperations?.find((operation) =>
     operation.importKinds.includes(importKind)
@@ -342,6 +344,7 @@ function usePassengerImportModal({
     recentOperation,
     recentOperationJob,
     reconciliation,
+    refusedCount,
     requestClose,
     rows,
     selectedJob,
@@ -400,14 +403,15 @@ function readyStatus({
   createCount,
   errors,
   preview,
+  refusedCount,
   rows,
   skipped,
   updateCount,
 }: Pick<
   PassengerImportView,
-  "createCount" | "errors" | "preview" | "rows" | "skipped" | "updateCount"
+  "createCount" | "errors" | "preview" | "refusedCount" | "rows" | "skipped" | "updateCount"
 >) {
-  const notUploaded = skipped.length + errors.length;
+  const notUploaded = skipped.length + errors.length + refusedCount;
   return [
     preview
       ? `${createCount} to add, ${updateCount} to update`
@@ -472,8 +476,12 @@ function PassengerImportPreviewTable({
   emptyLabel,
   isPreviewing,
   previewById,
+  refusedCount,
   rows,
-}: Pick<PassengerImportView, "emptyLabel" | "isPreviewing" | "previewById" | "rows">) {
+}: Pick<
+  PassengerImportView,
+  "emptyLabel" | "isPreviewing" | "previewById" | "refusedCount" | "rows"
+>) {
   if (rows.length === 0) {
     return null;
   }
@@ -481,7 +489,10 @@ function PassengerImportPreviewTable({
     <div className="col-span-full min-w-0 space-y-2">
       {rows.length > VISIBLE_ROWS ? (
         <FormNote>
-          Showing the first {VISIBLE_ROWS} of {rows.length} rows. All of them are uploaded.
+          Showing the first {VISIBLE_ROWS} of {rows.length} rows.{" "}
+          {refusedCount > 0
+            ? "The rows listed above are not uploaded."
+            : "All of them are uploaded."}
         </FormNote>
       ) : null}
       <SelectableDataTable<PassengerImportPreviewTableRow>
@@ -497,17 +508,26 @@ function PassengerImportPreviewTable({
   );
 }
 
-/** The rows of the file that the preview has something to say about, with their place in it. */
+/**
+ * The rows of the file that the preview has something to say about, with their place in it: the ones
+ * it refuses, and the ones it uploads.
+ */
 function rowsWithMessage({ previewById, rows }: PassengerImportView) {
-  return rows.flatMap(({ id, sourceRowNumber, sourceSheet }) => {
-    const message = previewById.get(String(id))?.message;
-    return message ? [{ id, message, sourceRowNumber, sourceSheet }] : [];
+  const listed = rows.flatMap(({ id, sourceRowNumber, sourceSheet }) => {
+    const { action, message } = previewById.get(String(id)) ?? {};
+    return message ? [{ action, id: String(id), message, sourceRowNumber, sourceSheet }] : [];
   });
+  return {
+    refused: listed.filter(({ action }) => action === "refuse"),
+    uploaded: listed.filter(({ action }) => action !== "refuse"),
+  };
 }
 
 function PassengerImportPreview({ view }: { view: PassengerImportView }) {
-  const { createCount, errors, isPreviewing, preview, rows, skipped, updateCount } = view;
+  const { createCount, errors, isPreviewing, preview, refusedCount, rows, skipped, updateCount } =
+    view;
   const isKnown = Boolean(preview) && !isPreviewing;
+  const { refused, uploaded } = rowsWithMessage(view);
   return (
     <EntityModalFieldSection
       columns={1}
@@ -517,20 +537,17 @@ function PassengerImportPreview({ view }: { view: PassengerImportView }) {
       <ImportSummary
         isBusy={isPreviewing}
         totals={[
-          ["Ready", rows.length],
+          ["Ready", rows.length - refusedCount],
           ["Will be added", isKnown ? createCount : null],
           ["Will be updated", isKnown ? updateCount : null],
           ["Skipped", skipped.length],
-          ["Need correction", errors.length],
+          ["Need correction", errors.length + refusedCount],
         ]}
       />
       <ImportIssueList rows={errors} title="Rows needing correction" />
+      <ImportIssueList rows={isKnown ? refused : []} title="Rows that fit more than one guest" />
       <ImportIssueList rows={skipped} title="Skipped rows" />
-      <ImportIssueList
-        rows={isKnown ? rowsWithMessage(view) : []}
-        title="Saved passport details"
-        uploaded
-      />
+      <ImportIssueList rows={isKnown ? uploaded : []} title="Saved passport details" uploaded />
       {view.showRoomSummary ? (
         <RoomSummaryPanel jobCode={view.selectedJob?.jobCode} summary={view.previewRoomSummary} />
       ) : null}
@@ -538,6 +555,7 @@ function PassengerImportPreview({ view }: { view: PassengerImportView }) {
         emptyLabel={view.emptyLabel}
         isPreviewing={isPreviewing}
         previewById={view.previewById}
+        refusedCount={refusedCount}
         rows={rows}
       />
     </EntityModalFieldSection>

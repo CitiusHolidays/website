@@ -24,6 +24,8 @@ afterAll(() => {
   }
 });
 
+type SheetRow = ReturnType<typeof sheetRow> & { contactNo?: string };
+
 interface Guest {
   /** What is stored beside the details of a guest with a number; verified unless said otherwise. */
   check?: Partial<Doc<"passportDetails">>;
@@ -149,8 +151,6 @@ function sheetRow(surname: string, givenName: string, number = "") {
   };
 }
 
-type SheetRow = ReturnType<typeof sheetRow>;
-
 const commitRows = (f: Harness, rows: SheetRow[]) =>
   f.ops.action(api.crm.importActions.commitPassengerImport, { jobCardId: f.jobCardId, rows });
 
@@ -240,6 +240,97 @@ test("a row with another number than the guest's adds a guest", async () => {
     surname: "VERMA",
   });
   expect(await importOne(f, sheetRow("VERMA", "ASHA", "Y7654321"))).toEqual(CREATED);
+});
+
+describe("guests on one Job Card with the same full name", () => {
+  const REASON =
+    "Two or more guests on this Job Card have this name. Add the passport number saved for the right guest to the row, or give one of the guests another name, then import again.";
+  const REFUSED = { action: "refuse", created: 0, updated: 0 };
+  const annas = (...numbers: (string | undefined)[]) =>
+    setup(
+      ...numbers.map((number) => ({
+        fullName: "ERIKSSON ANNA",
+        givenName: "ANNA",
+        number,
+        surname: "ERIKSSON",
+      }))
+    );
+  const anna = sheetRow("Eriksson", "Anna");
+  const contactOf = async (f: Harness) => (await travellersOf(f)).map(({ contactNo }) => contactNo);
+
+  test("a row without a number changes neither and adds nobody, with a reason", async () => {
+    const f = await annas(undefined, undefined);
+    const before = await travellersOf(f);
+    expect(await previewRows(f, [anna])).toEqual([
+      { action: "refuse", id: anna.id, message: REASON, travellerId: null, travellerName: "" },
+    ]);
+    const refused = await commitRows(f, [{ ...anna, contactNo: "9000000011" }]);
+    expect(refused).toMatchObject({ created: 0, failed: 1, updated: 0 });
+    expect(refused.rowResults).toMatchObject([{ disposition: "failed", message: REASON }]);
+    expect(await travellersOf(f)).toEqual(before);
+
+    // Once one of them has another name, the very same sheet saves the row.
+    await f.t.run((ctx) => ctx.db.patch("travellers", f.ids[0], { fullName: "ERIKSSON ANNA M" }));
+    const saved = await commitRows(f, [{ ...anna, contactNo: "9000000011" }]);
+    expect(saved).toMatchObject({ created: 0, failed: 0, updated: 1 });
+    expect(await contactOf(f)).toEqual([undefined, "9000000011"]);
+  });
+
+  test("a row recognised by its number or its import key still updates its own guest", async () => {
+    const f = await annas(KNOWN_NUMBER, "Y7654321");
+    const rows = [KNOWN_NUMBER, "Y7654321"].map((number, index) => ({
+      ...sheetRow("Eriksson", "Anna", number),
+      contactNo: `900000000${index}`,
+      id: `Passport:${index}`,
+      sourceRowNumber: index + 2,
+    }));
+    expect((await previewRows(f, rows)).map(({ travellerId }) => travellerId)).toEqual(f.ids);
+    expect(await commitRows(f, rows)).toMatchObject({ failed: 0, updated: 2 });
+    expect(await contactOf(f)).toEqual(["9000000000", "9000000001"]);
+
+    // The import above gave each guest its row's import key.
+    const byKey = rows.map((row, index) => ({
+      ...row,
+      contactNo: `910000000${index}`,
+      passport: { ...row.passport, number: "" },
+    }));
+    expect((await previewRows(f, byKey)).map(({ travellerId }) => travellerId)).toEqual(f.ids);
+    expect(await commitRows(f, byKey)).toMatchObject({ failed: 0, updated: 2 });
+    expect(await contactOf(f)).toEqual(["9100000000", "9100000001"]);
+  });
+
+  test("a guest the same sheet adds or renames counts too", async () => {
+    const f = await annas(undefined);
+    const second = { ...sheetRow("Eriksson", "Anna", "Y7654321"), id: "Passport:new" };
+    // The number belongs to the guest stored under another name, whom this row renames.
+    const [renamed] = await f.t.run(async (ctx) => {
+      const [stored] = await ctx.db.query("travellers").collect();
+      if (!stored) {
+        throw new Error("expected a guest");
+      }
+      const { _creationTime, _id, ...fields } = stored;
+      return [
+        await ctx.db.insert("travellers", {
+          ...fields,
+          fullName: "ERIKSSON MARIA",
+          importKey: second.importKey,
+        }),
+      ];
+    });
+    const result = await commitRows(f, [second, { ...anna, sourceRowNumber: 3 }]);
+    expect(result).toMatchObject({ created: 0, failed: 1, updated: 1 });
+    expect(result.rowResults).toMatchObject([
+      { disposition: "updated" },
+      { disposition: "failed", message: REASON },
+    ]);
+    const travellers = await travellersOf(f);
+    expect(travellers.find(({ _id }) => _id === renamed)?.fullName).toBe("Eriksson Anna");
+  });
+
+  test("the preview and the import tell the same story", async () => {
+    expect(await importOne(await annas(undefined, undefined), anna)).toEqual(REFUSED);
+    expect(await importOne(await annas(undefined), anna)).toEqual(UPDATED);
+  });
 });
 
 describe("a row with a passport number", () => {

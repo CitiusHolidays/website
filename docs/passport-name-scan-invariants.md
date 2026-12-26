@@ -268,10 +268,15 @@ Test files:
     "their own group's rows only, with no passport data on any of them".*
 30i. **A sheet row without passport details changes no passport, and does not double its guest.** A
     row with no passport number also matches the one guest on the Job Card whose surname and given
-    names agree, in either order. Two that fit, or a row with a number, match as before. *G: "updates
-    the one guest stored with %s"; "adds a guest when two fit, or when a name differs"; "keeps the
+    names agree, in either order. Two that fit that way, or a row with a number, match as before. *G:
+    "updates the one guest stored with %s"; "adds a guest when two fit, or when a name differs"; "keeps the
     stored passport and check, and marks nobody Received"; "a row with another number than the
-    guest's adds a guest".*
+    guest's adds a guest".* A row with no number and no known import key whose full name is exactly
+    that of several guests changes none of them and adds nobody, and says why. *G: "a row without a
+    number changes neither and adds nobody, with a reason"; "a row recognised by its number or its
+    import key still updates its own guest"; "a guest the same sheet adds or renames counts too";
+    "the preview and the import tell the same story"; the import window: "Says which rows a sheet
+    cannot place, and which saved passport details it keeps".*
 
 30j. **Details lead back to the Drive scan they were read from, and to nothing else.** Only the opened
     check returns the file's Drive id, and only when the CRM stores no scan. A staff decision and a

@@ -519,6 +519,83 @@ describe("Mounted spreadsheet modal loading boundary", () => {
     }
   });
 
+  test("Says which rows a sheet cannot place, and which saved passport details it keeps", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          <PortalToastProvider>
+            <PortalConfirmProvider>
+              <PassengerImportModal
+                close={doNothing}
+                commitPassengerImport={returnImportResult}
+                jobCards={[{ id: "jobCards_1", jobCode: "JC-0001" }]}
+                open
+                parseWorkbookFile={async () => ({
+                  errors: [],
+                  rows: [
+                    {
+                      fullName: "Anna Eriksson",
+                      id: "row-1",
+                      sourceRowNumber: 2,
+                      sourceSheet: "G",
+                    },
+                    { fullName: "Asha Rao", id: "row-2", sourceRowNumber: 3, sourceSheet: "G" },
+                  ],
+                  skipped: [],
+                })}
+                previewPassengerImport={async () => ({
+                  rows: [
+                    { action: "refuse", id: "row-1", message: "Two guests have this name." },
+                    { action: "update", id: "row-2", message: "The saved details stay." },
+                  ],
+                })}
+              />
+            </PortalConfirmProvider>
+          </PortalToastProvider>
+        )
+      );
+      await until(dialogIsIn);
+      await chooseFile("guests.xlsx");
+      const select = document.querySelector('[role="combobox"]');
+      await act(async () => {
+        select.focus();
+        select.dispatchEvent(
+          new dom.window.KeyboardEvent("keydown", { bubbles: true, key: "ArrowDown" })
+        );
+        await Promise.resolve();
+      });
+      const option = Array.from(document.body.querySelectorAll('[role="option"]')).find(
+        (candidate) => candidate.textContent.includes("JC-0001")
+      );
+      await act(async () => option.click());
+      await until(() => document.body.textContent.includes("1 not uploaded"));
+      const listed = (title) =>
+        Array.from(document.querySelectorAll("section")).find((section) =>
+          section.querySelector("h3")?.textContent.startsWith(title)
+        )?.textContent;
+      expect(listed("Rows that fit more than one guest")).toBe(
+        "Rows that fit more than one guest 1 row, not uploadedG row 2: Two guests have this name."
+      );
+      expect(listed("Saved passport details")).toBe(
+        "Saved passport details 1 rowG row 3: The saved details stay."
+      );
+      expect(figures()).toEqual({
+        "Need correction": "1",
+        Ready: "1",
+        Skipped: "0",
+        "Will be added": "0",
+        "Will be updated": "1",
+      });
+      expect(document.querySelector("tbody td")?.textContent).toBe("Not uploaded");
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
   test.each([
     ["passenger", (props) => <PassengerImportModal {...props} />],
     ["flight", (props) => <FlightImportModal {...props} />],

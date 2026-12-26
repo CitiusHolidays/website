@@ -339,7 +339,10 @@ Traveller master, rooming, passport, visa, and ticketing templates include Trave
 
 A row that has no passport number and is not recognised by its import key or full name updates the
 one guest on the Job Card whose surname and given names agree with the row's, in either order and
-ignoring case and spaces. When two guests fit, the row adds a guest. A row with no passport details
+ignoring case and spaces. When two guests fit that way, the row adds a guest. When the row's full
+name is exactly that of two or more guests, the row is not uploaded: it changes none of them and adds
+nobody. The import window lists it with the reason. Give the row the passport number saved for the
+right guest, or give one of the guests another name, and import again. A row with no passport details
 leaves the stored ones, and their check, alone. A passenger sheet still sets the passport status:
 `Pending` when the row gives neither a status nor passport details.
 
