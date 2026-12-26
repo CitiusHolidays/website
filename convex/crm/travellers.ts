@@ -35,7 +35,11 @@ import {
 } from "./lib";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { deleteFeedbackResponse } from "./lib/feedbackResponseDeletion";
-import { type PassportCheckStatus, passportCheckStatusValidator } from "./lib/passportCheckRules";
+import {
+  passportCheckStatusValidator,
+  type TravellerPassportCheck,
+  travellerPassportCheck,
+} from "./lib/passportCheckRules";
 import { checkPassportName } from "./lib/passportNameExtraction";
 import {
   assertListSearchReady,
@@ -178,7 +182,7 @@ interface TravelBatchLabel {
 interface PublicPassportState {
   hasPassportScan: boolean;
   /** Blank for a caller who may not open this traveller's passport. */
-  passportCheckStatus: PassportCheckStatus | "";
+  passportCheckStatus: TravellerPassportCheck | "";
   passportExpiryDate: string;
 }
 
@@ -252,7 +256,7 @@ function scopedPublicTraveller(
   const canReadPassport = canReadPassportInStaffWorkspace(access, grant);
   return publicTraveller(traveller, job, travelBatch, {
     hasPassportScan: canReadPassport && (traveller.hasPassportScan ?? false),
-    passportCheckStatus: canReadPassport ? (traveller.passportCheckStatus ?? "pending") : "",
+    passportCheckStatus: canReadPassport ? travellerPassportCheck(traveller) : "",
     passportExpiryDate: canReadPassportExpiryInStaffWorkspace(access, grant)
       ? (traveller.passportExpiryDate ?? "")
       : "",
@@ -686,13 +690,22 @@ export const listPage = query({
     const { passportCheckStatus } = args;
     const withCheckStatus = (source: ReturnType<typeof buildTravellerListSource>) =>
       passportCheckStatus
-        ? source.filter((q) =>
-            q.eq(
-              q.field("passportCheckStatus"),
-              // Pending is stored as no status at all.
-              passportCheckStatus === "pending" ? undefined : passportCheckStatus
-            )
-          )
+        ? source.filter((q) => {
+            const stored = q.eq(q.field("passportCheckStatus"), passportCheckStatus);
+            // A row from before the copy said "pending": the rule of `travellerPassportCheck`.
+            return passportCheckStatus === "pending"
+              ? q.or(
+                  stored,
+                  q.and(
+                    q.eq(q.field("passportCheckStatus"), undefined),
+                    q.or(
+                      q.eq(q.field("hasPassportScan"), true),
+                      q.gt(q.field("passportExpiryDate"), "")
+                    )
+                  )
+                )
+              : stored;
+          })
         : source;
     const narrow = (source: ReturnType<typeof buildTravellerListSource>) =>
       applyCrmCursorFilters(withCheckStatus(source), {

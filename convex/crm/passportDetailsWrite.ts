@@ -93,10 +93,13 @@ type PassportCheck = Pick<
   "checkedAt" | "checkedBy" | "checkReason" | "checkStatus" | "checkWarnings"
 > & { checkRevision: number };
 
-/** The encrypted details and the few facts about them that are stored in the clear. */
+/**
+ * The encrypted details and the few facts about them that are stored in the clear. A write that
+ * leaves `driveFileId` out says that the details do not come from a scan in Google Drive.
+ */
 export type StoredPassportDetails = Pick<
   Doc<"passportDetails">,
-  "encryptedPayload" | "expiryDate" | "lastFour" | "passportNumberHash"
+  "driveFileId" | "encryptedPayload" | "expiryDate" | "lastFour" | "passportNumberHash"
 >;
 
 /**
@@ -121,7 +124,7 @@ export async function endPassportCheckOnRename(
       checkWarnings: details.checkWarnings,
     });
   }
-  return { passportCheckStatus: undefined };
+  return { passportCheckStatus: details ? ("pending" as const) : undefined };
 }
 
 /** Writes one traveller's details (and scan file, when given) and resets or records the check. */
@@ -142,6 +145,7 @@ export async function savePassportDetails(
   const { createdBy, details, existing, file, now, travellerId, warnings } = input;
   const check = input.check ?? { ...pendingPassportCheck(existing, now), checkWarnings: warnings };
   const row = {
+    driveFileId: details.driveFileId,
     encryptedPayload: details.encryptedPayload,
     expiryDate: details.expiryDate,
     lastFour: details.lastFour,
@@ -158,7 +162,7 @@ export async function savePassportDetails(
   }
   await patchPassportTraveller(ctx, travellerId, {
     hasPassportScan: Boolean(file ?? existing?.storageId),
-    passportCheckStatus: check.checkStatus,
+    passportCheckStatus: check.checkStatus ?? "pending",
     passportExpiryDate: details.expiryDate,
     passportStatus: "Received",
     updatedAt: now,

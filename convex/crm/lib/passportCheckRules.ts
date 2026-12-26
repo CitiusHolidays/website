@@ -21,6 +21,29 @@ export type PassportCheckStatus = PassportCheckDecision | "pending";
 export const passportCheckDecisionValidator = literalUnion(PASSPORT_CHECK_DECISIONS);
 export const passportCheckStatusValidator = literalUnion(["pending", ...PASSPORT_CHECK_DECISIONS]);
 
+/** The check of a traveller as a list shows it: `none` where the CRM has nothing to check. */
+export type TravellerPassportCheck = PassportCheckStatus | "none";
+export const travellerPassportCheckValidator = literalUnion([
+  "none",
+  "pending",
+  ...PASSPORT_CHECK_DECISIONS,
+]);
+
+/**
+ * Where a traveller's check stands. The traveller's copy says "pending" as soon as a scan or details
+ * are stored. A copy left blank before it did is read by what the traveller row knows: a scan or an
+ * expiry date is something to check, and `passportStatus` alone is not, because "Received" can be
+ * set by hand. The list's own filter (`crm/travellers:listPage`) asks the same of the stored row.
+ */
+export function travellerPassportCheck(traveller: {
+  hasPassportScan?: boolean;
+  passportCheckStatus?: PassportCheckStatus;
+  passportExpiryDate?: string;
+}): TravellerPassportCheck {
+  const known = traveller.hasPassportScan || traveller.passportExpiryDate;
+  return traveller.passportCheckStatus ?? (known ? "pending" : "none");
+}
+
 /** Why a passport needs a correction. A fixed list: people paste passport numbers into notes. */
 const PASSPORT_CORRECTION_REASONS = [
   "duplicate_number",

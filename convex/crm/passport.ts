@@ -99,6 +99,7 @@ export const savePassportMetadata = internalMutation({
       createdBy: args.createdBy,
       details: kept
         ? {
+            driveFileId: kept.driveFileId,
             encryptedPayload: kept.encryptedPayload,
             expiryDate: kept.expiryDate,
             lastFour: kept.lastFour,

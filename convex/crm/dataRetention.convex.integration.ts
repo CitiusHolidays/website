@@ -418,6 +418,7 @@ async function withPassport(t: Harness, travellerId: Id<"travellers">) {
       checkStatus: "verified",
       createdAt: istMidnight("2026-01-01"),
       createdBy: "synthetic-ops",
+      driveFileId: `drive-${String(travellerId)}`,
       encryptedPayload: "synthetic-encrypted-payload",
       expiryDate: "2031-01-01",
       fileName: "passport.pdf",
@@ -501,6 +502,9 @@ describe("passport scan retention (90 days after the trip)", () => {
     expect(state.passports.map((row) => row.travellerId).sort()).toEqual(
       [f.ids.recent, f.ids.undated].sort()
     );
+    // The link to the scan in Google Drive goes with the details read from it.
+    expect(JSON.stringify(state)).not.toContain(`drive-${f.ids.ended}`);
+    expect(JSON.stringify(state)).toContain(`drive-${f.ids.recent}`);
     expect(state.files).toEqual({
       ended: false,
       fallback: false,
@@ -705,6 +709,7 @@ describe("traveller retention (anonymise 3 years after the trip)", () => {
       fullName: "Synthetic Later Minor",
     });
     expect(state.passports).toEqual([]);
+    expect(JSON.stringify(state)).not.toContain("drive-");
     expect(state.scan).toBe(false);
     expect(state.meals).toEqual([]);
     expect(state.rooming).toMatchObject({ roomType: "Twin", travellerId: f.guardian });

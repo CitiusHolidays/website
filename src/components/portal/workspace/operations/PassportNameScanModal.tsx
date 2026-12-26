@@ -216,7 +216,7 @@ function StateCell({
   const dismissed = row.reviewStatus === "dismissed";
   const editable = effective.selectable;
   const refusal = outcome?.outcome === "refused" ? applyRefusalMessage(outcome.reason) : "";
-  const detailsOutcome = applied && outcome ? detailsOutcomeMessage(outcome, row) : "";
+  const detailsOutcome = applied && outcome ? detailsOutcomeMessage(outcome) : "";
   return (
     <td className="space-y-1 p-2 text-xs">
       {applied ? <Badge label="Applied" tone="green" /> : null}

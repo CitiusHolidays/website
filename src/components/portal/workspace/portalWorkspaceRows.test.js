@@ -54,9 +54,8 @@ describe("Portal workspace rows", () => {
   });
 
   test("Filters passports by details check, and leaves the list whole for someone who may not", () => {
-    const passport = (id, passportCheckStatus, hasPassportScan) => ({
+    const passport = (id, passportCheckStatus) => ({
       fullName: id,
-      hasPassportScan,
       id,
       passportCheckStatus,
     });
@@ -70,13 +69,13 @@ describe("Portal workspace rows", () => {
         })
       ).filteredPassportTravellers.map((row) => row.id);
     const office = [
-      passport("scanned", "pending", true),
-      passport("nothing yet", "pending", false),
-      passport("done", "verified", true),
+      passport("came in", "pending"),
+      passport("nothing yet", "none"),
+      passport("done", "verified"),
     ];
-    expect(listed(office, true)).toEqual(["scanned"]);
+    expect(listed(office, true)).toEqual(["came in"]);
     // Their rows have no check at all, so a shared link must not empty the list.
-    const blank = [passport("a", "", false), passport("b", "", false)];
+    const blank = [passport("a", ""), passport("b", "")];
     expect(listed(blank, false)).toEqual(["a", "b"]);
   });
 

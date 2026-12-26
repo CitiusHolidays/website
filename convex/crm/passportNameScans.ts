@@ -675,6 +675,7 @@ async function applyScannedDetails(
   await savePassportDetails(ctx, {
     createdBy: access.authUserId || "unknown",
     details: {
+      driveFileId: result.driveFileId,
       encryptedPayload: ciphertext,
       expiryDate: normalizePassportExpiryDate(fields.expiryDate),
       lastFour: fields.number?.slice(-4),

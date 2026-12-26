@@ -58,7 +58,8 @@ panel.
   consents recorded for a minor, the app invites issued to a traveller and the traveller's checklist
   ticks are deleted when that traveller is anonymised. A parent who deletes their account takes their consent records with it.
 - **Passport scans.** The whole `passportDetails` row goes: the encrypted payload, number hash,
-  last four digits, expiry date, file name, and the staff check with who made it
+  last four digits, expiry date, file name, the Drive file id of the scan the details were read
+  from, and the staff check with who made it
   ([ADR 0022](adr/0022-passport-details-from-the-scan-and-a-staff-check.md)). The last four digits only help staff recognise the
   right passport while it is in use; once the scan is gone there is nothing to recognise. The
   traveller keeps the content-free status word (`passportStatus`, such as `Received`), and loses the
@@ -105,8 +106,8 @@ panel.
   a row to which traveller (`passportNameScanApplications`, kept apart from the review state so a
   re-read keeps it). Drive file names, machine-readable text and the OCR text are
   never stored (ADR 0021, ADR 0022). Names staff
-  apply live on in the traveller row, and the details saved with them in `passportDetails`, each
-  under its own rule. Scanning the same folder again
+  apply live on in the traveller row, and the details saved with them, with the Drive file id, in
+  `passportDetails`, each under its own rule. Scanning the same folder again
   reuses the scan and restarts its 30 days, counted as exact time from the start, not office
   dates. This job's standard state is on, like the sign-in request
   job, because the data exists only for one review. On a target whose control plane is already

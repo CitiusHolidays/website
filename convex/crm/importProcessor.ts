@@ -988,6 +988,7 @@ async function upsertImportedPassport(
       row.encryptedPassportPayload
     ));
   const passportPatch: RuntimeObject = {
+    driveFileId: undefined,
     encryptedPayload: row.encryptedPassportPayload,
     lastFour: row.passportLastFour,
     passportNumberHash: row.passportNumberHash,
@@ -1050,7 +1051,7 @@ async function upsertImportedPassport(
     travellerId,
     {
       ...propertiesWhen(!unchanged, () => ({
-        passportCheckStatus: undefined,
+        passportCheckStatus: "pending",
         passportExpiryDate: row.passportExpiryDate,
       })),
       passportStatus: "Received",

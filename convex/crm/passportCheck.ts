@@ -102,6 +102,7 @@ export const openPassportCheck = mutation({
       checkedAt: details?.checkedAt ?? null,
       checkedByName: checker?.name ?? "",
       detailsUnreadable: fields === null,
+      driveFileId: details?.storageId ? null : (details?.driveFileId ?? null),
       duplicateTraveller,
       fields: fields ?? {},
       fullName: traveller.fullName,
@@ -121,6 +122,11 @@ export const openPassportCheck = mutation({
     checkedByName: v.string(),
     /** Stored details exist but cannot be decrypted; a decision replaces them. */
     detailsUnreadable: v.boolean(),
+    /**
+     * The scan in Google Drive that the details were read from, when the CRM stores no scan. Drive
+     * itself decides who may open it.
+     */
+    driveFileId: v.union(v.string(), v.null()),
     duplicateTraveller: v.union(
       v.object({ fullName: v.string(), id: v.id("travellers") }),
       v.null()
@@ -188,6 +194,8 @@ export const recordPassportDecision = internalMutation({
       },
       createdBy: access.authUserId || "unknown",
       details: {
+        // Whatever the reviewer corrected, this is the scan they compared it with.
+        driveFileId: existing?.driveFileId,
         encryptedPayload: args.encryptedPayload,
         expiryDate: args.expiryDate,
         lastFour: args.lastFour,

@@ -453,7 +453,8 @@ describe("PassportNameScanModal", () => {
     expect(notes[0]).toContain("Details saved as Pending.");
     expect(notes[1]).toContain("already had passport details. They were kept");
     expect(notes[2]).toContain("Only the name was applied");
-    expect(notes[3]).toContain("saved without an expiry date, so the list does not show them");
+    // Without an expiry date they are Pending in the list as well.
+    expect(notes[3]).toContain("Details saved as Pending.");
     await view.unmount();
   });
 

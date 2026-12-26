@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { type ReactNode, useState } from "react";
 import type { PreviewViewerController } from "@/components/portal/document-preview/DocumentPreviewRenderers";
 import { Button } from "@/components/ui/application-button";
+import { driveFileUrl } from "./passportNameScanPresentation";
 import type { PassportCheckScan } from "./usePassportCheck";
 
 function PaneNote({ children }: { children: ReactNode }) {
@@ -96,17 +97,48 @@ function ShownScan({
   );
 }
 
+/** The CRM stores no scan. Where the details were read from one in Google Drive, that one is offered. */
+function NoStoredScan({ driveFileId }: { driveFileId: string | null }) {
+  if (!driveFileId) {
+    return (
+      <PaneNote>
+        <p>
+          No scan is on file in the CRM. Compare the details with the passport itself or its file in
+          Google Drive, or upload the scan from the list first.
+        </p>
+      </PaneNote>
+    );
+  }
+  return (
+    <PaneNote>
+      <div>
+        <p>These details were read from a scan in Google Drive.</p>
+        <a
+          className="inline-flex min-h-11 items-center text-citius-blue underline hover:text-citius-blue/80"
+          href={driveFileUrl(driveFileId)}
+          rel="noopener noreferrer"
+          target="_blank"
+        >
+          Open the scan in Google Drive
+          <span className="sr-only"> (opens in a new tab)</span>
+        </a>
+        <p>Google Drive opens it only if your Google account has access.</p>
+      </div>
+    </PaneNote>
+  );
+}
+
 const NOT_DRAWN = "This scan could not be drawn. Try again, or use Decrypt & View in the list.";
 
-function ScanContents({
-  onFail,
-  onRetry,
-  scan,
-}: {
+interface ScanPaneProps {
+  /** The scan in Google Drive that the details were read from, when the CRM stores none. */
+  driveFileId: string | null;
   onFail: (message: string) => void;
   onRetry: () => void;
   scan: PassportCheckScan;
-}) {
+}
+
+function ScanContents({ driveFileId, onFail, onRetry, scan }: ScanPaneProps) {
   switch (scan.status) {
     case "ready":
       return <ShownScan key={scan.objectUrl} onFailed={() => onFail(NOT_DRAWN)} scan={scan} />;
@@ -128,23 +160,12 @@ function ScanContents({
     case "loading":
       return <PaneLoading />;
     default:
-      return (
-        <PaneNote>
-          <p>
-            No scan is on file in the CRM. Compare the details with the passport itself or its file
-            in Google Drive, or upload the scan from the list first.
-          </p>
-        </PaneNote>
-      );
+      return <NoStoredScan driveFileId={driveFileId} />;
   }
 }
 
 /** The passport scan of the check: beside the details on a wide screen, above them on a phone. */
-export function PassportCheckScanPane(props: {
-  onFail: (message: string) => void;
-  onRetry: () => void;
-  scan: PassportCheckScan;
-}) {
+export function PassportCheckScanPane(props: ScanPaneProps) {
   const empty = props.scan.status === "none";
   return (
     <section

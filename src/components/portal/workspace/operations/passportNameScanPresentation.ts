@@ -245,14 +245,7 @@ export function detailsReadLines({
 }
 
 /** What became of the details when the row's name was applied. */
-export function detailsOutcomeMessage(
-  { details }: ApplyOutcome,
-  { detailsRead }: Pick<ScanResultRow, "detailsRead">
-) {
-  // The list knows of details by their expiry date (`shownPassportCheck`).
-  if (details === "saved" && !detailsRead.includes("expiryDate")) {
-    return "Details saved without an expiry date, so the list does not show them as Pending. Open Check details on this traveller to add it.";
-  }
+export function detailsOutcomeMessage({ details }: ApplyOutcome) {
   return details ? DETAILS_OUTCOMES[details] : "";
 }
 

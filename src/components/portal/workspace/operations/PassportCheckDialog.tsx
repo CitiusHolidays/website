@@ -186,7 +186,12 @@ function CheckBody({
     );
   }
   const scanPane = (
-    <PassportCheckScanPane onFail={run.failScan} onRetry={run.retryScan} scan={scan} />
+    <PassportCheckScanPane
+      driveFileId={details.driveFileId}
+      onFail={run.failScan}
+      onRetry={run.retryScan}
+      scan={scan}
+    />
   );
   if (details.canDecide) {
     return (

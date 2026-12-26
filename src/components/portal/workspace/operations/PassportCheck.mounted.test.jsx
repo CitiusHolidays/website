@@ -28,6 +28,7 @@ const DETAILS = {
   checkedAt: null,
   checkedByName: "",
   detailsUnreadable: false,
+  driveFileId: null,
   duplicateTraveller: null,
   fields: FIELDS,
   fullName: "Anna Maria Eriksson",
@@ -55,7 +56,11 @@ const ROWS = [
   row("t-1", "Anna Maria Eriksson"),
   row("t-2", "Bo Eriksson"),
   row("t-3", "Cy Eriksson", { passportCheckStatus: "verified" }),
-  row("t-4", "Di Eriksson", { hasPassportScan: false, passportStatus: "Pending" }),
+  row("t-4", "Di Eriksson", {
+    hasPassportScan: false,
+    passportCheckStatus: "none",
+    passportStatus: "Pending",
+  }),
 ];
 
 /** What the server is asked, and what it answers. An answer can be a value, an error or a function. */
@@ -266,8 +271,8 @@ describe("The list", () => {
         ...ROWS,
         row("t-5", "Ed Eriksson", { passportCheckStatus: "correction_required" }),
         row("t-6", "Flo Eriksson", { passportCheckStatus: "" }),
-        row("t-7", "Gus Eriksson", { hasPassportScan: false }),
-        row("t-8", "Hal Eriksson", { hasPassportScan: false, passportExpiryDate: "2034-04-15" }),
+        row("t-7", "Gus Eriksson", { hasPassportScan: false, passportCheckStatus: "none" }),
+        row("t-8", "Hal Eriksson", { hasPassportScan: false }),
       ],
     });
     const heads = [...container.querySelectorAll("thead th")].map((one) => one.textContent);
@@ -285,7 +290,7 @@ describe("The list", () => {
     expect(amber).toEqual(["Ed"]);
     // Nothing came in, not theirs to see, and marked Received by hand with nothing to check.
     expect([badge("Di"), badge("Flo"), badge("Gus")]).toEqual([null, null, null]);
-    // Details from Google Drive wait for a check although no scan is stored here.
+    // Details from Google Drive wait for a check, with no scan stored here and no expiry date read.
     expect(badge("Hal").textContent).toBe("Pending");
     const items = await openMenu(container, "Flo Eriksson");
     expect(items.map((item) => item.textContent)).toEqual(["Delete Document"]);
@@ -392,6 +397,21 @@ describe("The check", () => {
     expect(document.activeElement).not.toBe(document.body);
     expect(document.activeElement.textContent).toBe("Close");
     expect(calls(OPEN).map(({ travellerId }) => travellerId)).toEqual(["t-1", "t-2", "t-0"]);
+  });
+
+  test("The next traveller can be one whose details came without an expiry date, never one marked by hand", async () => {
+    const page = await openList({
+      travellers: [
+        row("t-1", "Anna Maria Eriksson"),
+        row("t-7", "Gus Eriksson", { hasPassportScan: false, passportCheckStatus: "none" }),
+        row("t-8", "Hal Eriksson", { hasPassportScan: false }),
+      ],
+    });
+    const [item] = await openMenu(page.container, "Anna Maria Eriksson");
+    await act(async () => item.click());
+    await until(dialogIsIn);
+    await press("Mark verified");
+    expect(text()).toContain("Next: Hal Eriksson. 1 more passport in this list waits for a check.");
   });
 
   test("A correction needs a reason from the list, and may lack fields", async () => {
@@ -552,6 +572,7 @@ describe("What can stand in the way", () => {
     server.answers[OPEN] = { ...DETAILS, hasScan: false };
     await check();
     expect(text()).toContain("No scan is on file in the CRM.");
+    expect(dialog().querySelector("a")).toBeNull();
     expect(field("Passport number").value).toBe("L898902C3");
     await unmount();
     server.answers[OPEN] = { ...DETAILS, fields: {}, warnings: ["several_passports"] };
@@ -561,6 +582,34 @@ describe("What can stand in the way", () => {
     server.answers[OPEN] = { ...DETAILS, fields: {} };
     await check();
     expect(text()).toContain("No details were read from this scan.");
+  });
+
+  test.each([
+    ["who decides", true],
+    ["who may only look", false],
+  ])(
+    "Details read from Google Drive lead someone %s to their scan there",
+    async (_who, canDecide) => {
+      server.answers[OPEN] = { ...DETAILS, canDecide, driveFileId: "file/1?x", hasScan: false };
+      await check();
+      const pane = dialog().querySelector('[aria-label="Passport scan"]');
+      const [link, ...others] = pane.querySelectorAll("a");
+      expect(others).toEqual([]);
+      expect(link.textContent).toBe("Open the scan in Google Drive (opens in a new tab)");
+      expect(link.href).toBe("https://drive.google.com/file/d/file%2F1%3Fx/view");
+      expect([link.target, link.rel]).toEqual(["_blank", "noopener noreferrer"]);
+      // Drive answers for itself: the pane only says so.
+      expect(pane.textContent).toContain("only if your Google account has access");
+      expect(server.fetched).toEqual([]);
+      expect(findButton(dialog(), "Mark verified") !== undefined).toBe(canDecide);
+    }
+  );
+
+  test("A scan stored in the CRM shows as before, with no way to Google Drive", async () => {
+    await check();
+    await until(() => dialog().querySelector('[data-testid="viewer"]'));
+    expect(dialog().querySelector("a")).toBeNull();
+    expect(text()).not.toContain("Google Drive");
   });
 
   test("Details that cannot be read are typed again", async () => {
