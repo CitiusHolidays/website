@@ -2,6 +2,7 @@ import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { decryptPassportPayloadJson } from "../lib/passportPayloadCrypto";
+import type { RuntimeObject } from "../lib/runtimeValues";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import { pendingPassportCheck } from "./lib/passportCheckRules";
 import {
@@ -9,12 +10,13 @@ import {
   type PassportDetailField,
   passportFieldNames,
 } from "./lib/passportFields";
+import { sameTravellerName } from "./lib/travellerNames";
 import { buildTravellerListSearchText, markListSearchDirty } from "./listSearch";
 
 /**
  * The writes to a traveller's `passportDetails` and the copies of them on the traveller row. A
- * write that changes the details or the scan resets the staff check, so callers cannot forget to;
- * only the check itself passes a decision.
+ * write that changes the details, the scan or the traveller's name resets the staff check; only the
+ * check itself passes a decision.
  */
 
 export async function passportDetailsOf(
@@ -96,6 +98,31 @@ export type StoredPassportDetails = Pick<
   Doc<"passportDetails">,
   "encryptedPayload" | "expiryDate" | "lastFour" | "passportNumberHash"
 >;
+
+/**
+ * Ends the staff check when a write changes the traveller's name, because the check compared that
+ * name with the passport too. The details and the scan's warnings stay; the check goes back to
+ * pending, and its revision grows, so a decision made on the old name is refused as well. Every
+ * write of a traveller's name calls this and adds what it returns to its own traveller patch.
+ */
+export async function endPassportCheckOnRename(
+  ctx: MutationCtx,
+  travellerId: Id<"travellers">,
+  patch: RuntimeObject
+) {
+  const traveller = await ctx.db.get("travellers", travellerId);
+  if (!traveller || sameTravellerName(traveller, { ...traveller, ...patch })) {
+    return {};
+  }
+  const details = await passportDetailsOf(ctx, travellerId);
+  if (details) {
+    await ctx.db.patch("passportDetails", details._id, {
+      ...pendingPassportCheck(details, Date.now()),
+      checkWarnings: details.checkWarnings,
+    });
+  }
+  return { passportCheckStatus: undefined };
+}
 
 /** Writes one traveller's details (and scan file, when given) and resets or records the check. */
 export async function savePassportDetails(

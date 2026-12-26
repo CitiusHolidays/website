@@ -494,7 +494,10 @@ describe("applying a row", () => {
       details: "kept_existing",
       outcome: "applied",
     });
-    expect(await passportOf(h, h.ids.asha)).toEqual(before);
+    // Only the revision moves, because the scan gave the traveller another name.
+    const after = await passportOf(h, h.ids.asha);
+    expect(after?.fields).toEqual(before?.fields);
+    expect(after?.row).toEqual({ ...before?.row, checkRevision: expect.any(Number) });
   });
 
   test("never touches stored details that cannot be opened", async () => {
@@ -668,8 +671,11 @@ async function expectPending(h: Harness, reviewed: number) {
   expect((await travellerOf(h, h.ids.asha))?.passportCheckStatus).toBeUndefined();
 }
 
+/** Asha's name as a passport sheet sends it: the surname first in the full name. */
+const SHEET_NAME = { fullName: "VERMA ASHA KIRAN", givenName: "ASHA KIRAN", surname: "VERMA" };
+
 /** One row of a sheet for Asha, committed as the import action commits it. */
-async function importRow(h: Harness, fields: PassportFields, fullName = "Asha Verma") {
+async function importRow(h: Harness, fields: PassportFields, name = SHEET_NAME) {
   const access = await h.as("admin").query(api.crm.staff.getMyPortalAccess, {});
   if (!access) {
     throw new Error("expected access");
@@ -680,8 +686,8 @@ async function importRow(h: Harness, fields: PassportFields, fullName = "Asha Ve
     jobCardId: h.ids.jobA,
     row: {
       encryptedPassportPayload: encryptPassportFields(fields),
+      ...name,
       foodPreference: "Veg",
-      fullName,
       gender: "Female",
       guestType: "Employee",
       id: "Sheet1:2",
@@ -963,6 +969,88 @@ describe("a verified check goes back to pending", () => {
     await importRow(h, { ...ASHA_FIELDS, number: ROHIT.number });
     await expectPending(h, revision);
     expect((await open(h)).fields.number).toBe(ROHIT.number);
+  });
+
+  test.each([
+    ["the surname", { surname: "SHARMA" }],
+    ["the given names", { givenName: "ASHA" }],
+    ["the full name", { fullName: "ASHA K VERMA" }],
+    ["the surname and given names, swapped", { givenName: "VERMA", surname: "ASHA KIRAN" }],
+  ])("when staff change %s, and the details stay", async (_part, name) => {
+    const { h } = await verified();
+    const { revision } = await open(h);
+    await h
+      .as("ops-head")
+      .mutation(api.crm.travellers.update, { ...name, travellerId: h.ids.asha });
+    await expectPending(h, revision);
+    expect((await open(h)).fields).toEqual(ASHA_FIELDS);
+  });
+
+  test("when an import repeats the details under another name", async () => {
+    const { h } = await verified();
+    const { revision } = await open(h);
+    await importRow(h, ASHA_FIELDS, { ...SHEET_NAME, surname: "SHARMA" });
+    await expectPending(h, revision);
+    expect((await open(h)).fields).toEqual(ASHA_FIELDS);
+  });
+
+  test("when another passport's name is applied from a scan", async () => {
+    const { h } = await verified();
+    const { revision } = await open(h);
+    addPassport("file-rohit", ROHIT);
+    expect(await applyRow(h, await scan(h), "file-rohit", h.ids.asha)).toMatchObject({
+      details: "kept_existing",
+      outcome: "applied",
+    });
+    await expectPending(h, revision);
+    expect((await open(h)).fields).toEqual(ASHA_FIELDS);
+  });
+
+  test("and never because a save leaves the name as it was", async () => {
+    const { h } = await verified();
+    const before = await passportOf(h, h.ids.asha);
+    const save = async (edit: { fullName?: string; givenName?: string; travelHub?: string }) =>
+      await h
+        .as("ops-head")
+        .mutation(api.crm.travellers.update, { ...edit, travellerId: h.ids.asha });
+    await save({ travelHub: "DEL" });
+    await save({ fullName: "Asha Kiran Verma", givenName: " Asha  Kiran " });
+    await importRow(h, ASHA_FIELDS);
+    expect(await passportOf(h, h.ids.asha)).toEqual(before);
+    expect(await travellerOf(h, h.ids.asha)).toMatchObject({ passportCheckStatus: "verified" });
+  });
+
+  test("a new name also ends a correction, and refuses a decision on the old name", async () => {
+    const latest = await scanned();
+    const { h } = latest;
+    const rename = async (surname: string) =>
+      await h
+        .as("ops-head")
+        .mutation(api.crm.travellers.update, { surname, travellerId: h.ids.asha });
+    await applyRow(h, latest, "file-asha", h.ids.asha);
+    const unchecked = await open(h);
+    await rename("SHARMA");
+    await expect(decide(h, { revision: unchecked.revision })).rejects.toThrow("changed while");
+    const { revision } = await decide(h, {
+      decision: "correction_required",
+      reason: "name_mismatch",
+    });
+    await rename("VERMA");
+    await expectPending(h, revision);
+  });
+
+  test("a new name keeps the scan's warnings with the unchecked details", async () => {
+    const h = await seed();
+    await connect(h);
+    addPassport("file-asha", ASHA);
+    fake.updateFile("file-asha", {
+      ocrText: dataPage(ASHA).replace(`Passport No.\n${ASHA.number}`, ""),
+    });
+    await applyRow(h, await scan(h), "file-asha", h.ids.asha);
+    await h
+      .as("ops-head")
+      .mutation(api.crm.travellers.update, { surname: "SHARMA", travellerId: h.ids.asha });
+    expect((await open(h)).warnings).toEqual(["number_unconfirmed"]);
   });
 
   test("and never because the same scan is applied again", async () => {

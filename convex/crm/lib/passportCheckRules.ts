@@ -9,9 +9,10 @@ import {
 } from "./passportFields";
 
 /**
- * The staff check on a traveller's passport details. Whatever changes the details or the scan puts
- * the check back to pending, so "verified" always means a person compared these very fields with
- * the document. A stored record without a status is pending.
+ * The staff check on a traveller's passport details. Whatever changes the details, the scan or the
+ * traveller's name puts the check back to pending, so "verified" always means a person compared
+ * this very name and these very fields with the document. A stored record without a status is
+ * pending.
  */
 const PASSPORT_CHECK_DECISIONS = ["verified", "correction_required"] as const;
 export type PassportCheckDecision = (typeof PASSPORT_CHECK_DECISIONS)[number];
@@ -39,8 +40,8 @@ interface RevisedRecord {
 }
 
 /**
- * The revision a check must name. It grows with every change of the details, the scan or the
- * check. A record from before revisions uses its last change; no record at all is 0.
+ * The revision a check must name. It grows with every change of the details, the scan, the name or
+ * the check. A record from before revisions uses its last change; no record at all is 0.
  */
 export function passportCheckRevision(record: RevisedRecord | null) {
   return record ? (record.checkRevision ?? record.updatedAt) : 0;
@@ -54,7 +55,7 @@ export function nextPassportCheckRevision(record: RevisedRecord | null, now: num
   return Math.max(now, passportCheckRevision(record) + 1);
 }
 
-/** The check fields of a record whose details or scan just changed: pending, checked by nobody. */
+/** The check fields after a change of the details, the scan or the name: pending, by nobody. */
 export function pendingPassportCheck(record: RevisedRecord | null, now: number) {
   return {
     checkedAt: undefined,

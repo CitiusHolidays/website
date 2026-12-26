@@ -15,7 +15,11 @@ import { createActivity, jobCardRecordGrant, PERMISSIONS, type PortalAccess } fr
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { nextPassportCheckRevision, pendingPassportCheck } from "./lib/passportCheckRules";
 import { buildTravellerListSearchText, markListSearchDirty } from "./listSearch";
-import { passportDetailsOf, passportPayloadAddsNothing } from "./passportDetailsWrite";
+import {
+  endPassportCheckOnRename,
+  passportDetailsOf,
+  passportPayloadAddsNothing,
+} from "./passportDetailsWrite";
 import {
   isPnrInGroup,
   type TravellerGroupScope,
@@ -1074,6 +1078,7 @@ async function saveImportedTraveller(
     if (importKind === "passenger") {
       patch.visaStatus = nextTravellerVisaStatus(row, match.visaStatus);
     }
+    Object.assign(patch, await endPassportCheckOnRename(ctx, match._id, patch));
     await patchWithE2eOwnership(ctx, "travellers", match._id, patch, {
       authUserId: access.authUserId,
     });
