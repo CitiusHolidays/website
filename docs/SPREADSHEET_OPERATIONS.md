@@ -21,7 +21,9 @@ Convex authorizes every requested kind and fails closed for empty or unknown kin
 Permissions that come only from the Tour Manager role never count, for any kind. Insurance uses the
 narrowest rule that already opens both the Traveller Master and the passport sheet. The import
 validators, parsers and templates know nothing of the two export-only kinds, and no permission can
-import them.
+import them. Import Passport still reads an insurance file as a passport sheet, because the file has
+the three columns that import looks for. A guest stored by full name only then gets the whole name as
+given names, and the staff check goes back to pending. No import reads an exceptions file.
 
 Authorization is also scoped to the selected Job Card. A displayed button is not authority; each source read, operation query, and download rechecks the current actor.
 
@@ -112,9 +114,9 @@ choice on its operation, `verifiedPassportsOnly`:
   issue, and the validity decided from them.
 - **Off**: every guest's stored details are printed, checked or not.
 
-The choice belongs to the operation, so a retry makes a file of the same kind, from the guests as they are then. Naming the
-other choice for an existing command is refused. An operation stored before the choice existed has no
-value and still prints every guest's details.
+The choice belongs to the operation, so a retry prints by the same choice, from the guests as they
+are then. Naming the other choice for an existing command is refused. An operation stored before the
+choice existed has no value and still prints every guest's details.
 
 The check is read in the same query transaction as the encrypted details it covers. When a check
 changes while an export runs, each row follows the check as it stood when that guest was read. A
@@ -131,8 +133,16 @@ stored details hold it. Import does not read that column.
 A verified-only sheet can be imported back. A blank passport cell changes nothing that is stored: not
 the details, the scan, the staff check or the passport status. A guest left blank has no passport
 number to be found by, so import finds them by the full name, or by surname and given names in either
-order. When two guests on the Job Card fit, import adds a guest. Check the created count in the
-preview before committing.
+order.
+
+- When two guests on the Job Card have exactly the same full name, a row without a passport number
+  could mean either. Import refuses the row with a reason and changes neither guest. Correct those
+  two in the CRM.
+- When two guests fit only by surname and given names, import adds a guest. Check the created count
+  in the preview before committing.
+- A guest stored by full name only comes back from these five sheets with the surname and given names
+  the sheet made of it. That is a change of name, so the staff check goes back to pending. Record the
+  parts before exporting.
 
 ### Counts before exporting
 
@@ -278,7 +288,7 @@ Target-neutral source checks:
 bun run convex:typecheck
 bun run typecheck
 bun run test -- convex/crm/importFacade.test.ts convex/crm/importCommit.test.ts convex/crm/passengerImportCommit.test.ts convex/crm/importWorkerPolicy.test.ts convex/crm/passengerExportOperations.test.ts convex/crm/passengerExportWorker.test.ts convex/crm/passengerExportWorkbook.test.ts convex/crm/passengerExportReadiness.test.ts convex/crm/passengerExportCounts.test.ts convex/crm/passengerKindPolicy.test.ts
-bun run test:convex convex/crm/passengerExportSheets.convex.integration.ts convex/crm/passengerExportValidity.convex.integration.ts src/lib/portal/passengerExportImportBack.convex.integration.ts
+bun run test:convex convex/crm/passengerExportSheets.convex.integration.ts convex/crm/passengerExportDriveScan.convex.integration.ts convex/crm/passengerExportValidity.convex.integration.ts src/lib/portal/passengerExportImportBack.convex.integration.ts
 bun run test -- src/components/portal/workspace/modals/PortalSpreadsheetModals.mounted.test.jsx src/components/portal/workspace/modals/PassengerExportModal.mounted.test.jsx src/components/portal/workspace/passportListMenu.mounted.test.jsx src/components/portal/workspace/usePortalWorkspaceMutations.mounted.test.jsx 'src/app/api/portal/exports/[operationId]/route.test.ts'
 ```
 
