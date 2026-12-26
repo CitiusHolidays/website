@@ -174,8 +174,10 @@ An answer for a Job Card that is no longer the chosen one is dropped.
 A guest's `SURNAME` and `GIVEN NAME` are the stored parts. A guest may have only a full name: the
 traveller form asks for no more. The insurance and exceptions sheets then leave `SURNAME` blank and
 print the whole name under `GIVEN NAME`, so an insurer never gets a surname that the CRM guessed. The
-exceptions sheet lists the guest until staff record the parts. The five older sheets still split the
-full name themselves: the ticketing sheet takes the last word as the surname, the others the first.
+exceptions sheet lists the guest until a surname or given names are stored. Importing an insurance
+sheet back unedited stores the whole name as the given names, which also takes the guest off that
+list, so record the surname in the CRM first. The five older sheets still split the full name
+themselves: the ticketing sheet takes the last word as the surname, the others the first.
 
 ### The insurance sheet
 
