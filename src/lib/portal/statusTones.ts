@@ -13,7 +13,7 @@ import {
   TOUR_MANAGER_STATUSES,
   VISA_STATUSES,
 } from "./constants.js";
-import { BEING_CREATED, PAYMENT_LINK_WORDS } from "./paymentLinkPresentation";
+import { BEING_CREATED, PAYMENT_LINK_STAGE_WORDS } from "./paymentLinkPresentation";
 import { CANONICAL_TICKET_STATUSES } from "./ticketListPresentation";
 
 export type StatusDomain =
@@ -57,7 +57,7 @@ export const CANONICAL_STATUSES_BY_DOMAIN = {
   jobCard: JOB_CARD_STATUSES,
   leave: LEAVE_STATUSES,
   leaveReview: LEAVE_STATUSES,
-  paymentLink: [...Object.values(PAYMENT_LINK_WORDS), BEING_CREATED],
+  paymentLink: [...Object.values(PAYMENT_LINK_STAGE_WORDS), BEING_CREATED],
   proposal: [...PROPOSAL_STATUSES, "With Sales", "Sent to Client"],
   queryContracting: CONTRACTING_STATUSES,
   queryLeadStage: LEAD_STAGES,
@@ -176,9 +176,22 @@ const DOMAIN_STATUS_MAP = {
     "Being created": presentation("info", "Being created: waiting for Cashfree"),
     Cancelled: presentation("neutral", "Cancelled: the customer can no longer pay"),
     Expired: presentation("neutral", "Expired: the customer can no longer pay"),
+    "Expired, not checked": presentation(
+      "warning",
+      "Expired, not checked: it may have been paid just before"
+    ),
+    "Expired, not closed": presentation(
+      "warning",
+      "Expired, not closed: Cashfree has not closed it yet"
+    ),
     "Not confirmed": presentation("warning", "Not confirmed: press Check status"),
     "Not created": presentation("danger", "Not created: the customer got no link"),
+    "Not known to Cashfree": presentation("warning", "Not known to Cashfree: do not send it again"),
     Paid: presentation("positive", "Paid: added to the invoice"),
+    "Paid, not added yet": presentation(
+      "info",
+      "Paid, not added yet: waiting for Cashfree's payment notice"
+    ),
     "Part refunded": presentation("neutral", "Part of the payment went back to the customer"),
     Refunded: presentation("neutral", "The whole payment went back to the customer"),
     "Waiting for payment": presentation("info", "Waiting for payment: the customer can pay"),

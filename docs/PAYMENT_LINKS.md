@@ -30,17 +30,24 @@ The list under **Payment links** shows whether it was paid:
 | --- | --- |
 | Waiting for payment | Nothing. **Copy link** to send it again, or **Cancel link** if it is no longer wanted |
 | Not confirmed | Click **Check status** before you make another. Cashfree may have made and sent it |
+| Expired, not checked | Click **Check status**. The customer may have paid just before the link ended, so no new link can be made until then |
+| Expired, not closed | Click **Cancel link**. It was checked after its end, and Cashfree had not closed it. Until it is closed, its amount cannot be asked for again |
+| Paid, not added yet | Nothing. A check found it paid, and the money is added when Cashfree's payment notice arrives |
+| Not known to Cashfree | Do not send it again. Click **Check status** once more after it expires, and it is closed here |
 | Paid, Part refunded, Refunded | Nothing. The invoice is already changed |
-| Expired, with a **Check status** button | Click it before you make another: the customer may have paid just before the link ended |
 | Expired, Cancelled | Make a new link if the customer still has to pay |
 | Not created | The customer got nothing. Make a new link |
+
+Amber means that a person has to do something now. All dates and times are in India time. **Paid, not added yet** and **Not known to Cashfree** show only after a check, until the panel is closed.
 
 - Money paid on a link is added to the invoice by itself. **Do not type it in as received too**, or it counts twice.
 - If making a link says that no answer came, that Cashfree is busy or that the link could not be saved here, press the button again in the same form. It will not make a second link. Closed the form already? Click **Check status** on the link instead.
 - Noticed a wrong phone number or email after such a message? The first link may already have gone there. If you correct it and press again, the form refuses once and says so. Click **Check status** on the first link, and **Cancel link** if that person should not use it. Then press the button again for a new link.
-- If a check says that Cashfree does not know the link, do not send it again. Click **Check status** once more after it expires, and it is closed here.
+- If Cashfree does not accept the phone, the email, the amount or this site's settings, the form says so. If it can also say that no earlier try made a link, correct the details and press the button again. If not, the form asks for **Check status** on the link first.
+- If the invoice is settled, or owes less than its open links ask for, an amber line asks you to click **Cancel link**, so the customer does not pay twice or too much.
+- If a cancel gets no answer, click **Cancel link** again. Repeating it does no harm.
 - If a check says that the customer paid but the money is not on the invoice yet, wait for it. After an hour, ask an Admin to follow [When a payment notice is lost](#when-a-payment-notice-is-lost).
-- No **New link** button? The invoice may be settled, open links may already ask for the whole balance, or new links may be switched off. The section says which. An Admin turns them on in **Settings**, under **Live feature controls**, at **Cashfree payment links**.
+- No **New link** button? The invoice may be settled, open links may already ask for the whole balance, an expired link may need its check first, or new links may be switched off. The section says which. An Admin turns them on in **Settings**, under **Live feature controls**, at **Cashfree payment links**.
 
 ## Making a link
 
@@ -52,7 +59,7 @@ The same `clientRequestId` always gives the same row, link id and idempotency ke
 
 To compare the phone and email without keeping them, the row holds `recipientDigest`: an HMAC-SHA256 of the request id, full phone and full email, made in `prepare` under a key derived from `PAYMENT_MUTATION_SECRET` (`convex/crm/lib/paymentLinkRecipient.ts`). A plain hash of a phone number could be undone by trying every number. Cashfree's own reply is not used for this, because a link that is already `active` is given back without asking Cashfree. A row without a digest, or one from before that secret was changed, counts as another request and is refused, never reported as sent.
 
-A refusal after which that id can never make a link carries `newRequest: true` (`src/lib/paymentLinks/contracts.ts`), and the form then takes a new id. Every other failure keeps the id. Cashfree being busy (429) is one of those: the row stays `creating`, and the same request can be sent again.
+A refusal after which that id can never make a link carries `newRequest: true` (`src/lib/paymentLinks/contracts.ts`), and the form then takes a new id. Every other failure keeps the id. Cashfree being busy (429) is one of those: the row stays `creating`, and the same request can be sent again. That try made nothing, so it is taken off `createAttempts`.
 
 Ten bare digits starting with 6 to 9 are read as an Indian mobile number. Any other number needs its country code. The full phone and email go to Cashfree only. We keep the last four digits and a hint such as `a•••@example.com`.
 
@@ -63,14 +70,23 @@ The row stays `creating`, and it counts as open. The route first looks the link 
 | Cashfree says | Result |
 | --- | --- |
 | It has the link | The address is recorded and the link is `active`, `cancelled` or `expired` |
-| It has no such link, and the last attempt was over two minutes ago | `failed` |
+| It has no such link, and the last attempt was over two minutes ago, or it was too busy for every attempt | `failed` |
 | It has no such link, sooner than that | Still `creating`, because the request may be on its way |
 | It has no such link, but the link was `active` | Still `active` until it expires, because it may sit in another Cashfree account where the customer can pay it. After that, `expired` |
 | Nothing | Nothing changes |
 
-Cashfree refusing the details makes the link `failed` only on the first attempt. After a repeat, the first attempt may have worked, so it is looked up. A `failed` link is never sent again; staff start a new one. If Cashfree turns out to have it after all, that wins.
+When Cashfree refuses the details or our settings, what counts is whether an earlier attempt may have worked:
 
-If Cashfree made or cancelled a link and our own write then fails, the answer says that the link may exist or may be cancelled, and to use **Check status**. The server logs the operation, our link id and the error's name, and nothing else.
+| Earlier attempts | Result |
+| --- | --- |
+| None, or Cashfree was too busy for all of them | `failed`, and staff are told the refusal |
+| One had no answer, and Cashfree says it has no such link | The same. Every attempt is one request with one idempotency key, so the refusal is for all of them |
+| One had no answer, and Cashfree has the link | That link is used |
+| One had no answer, and Cashfree does not say | Still `creating`. Staff are told the refusal, and to click **Check status** |
+
+A `failed` link is never sent again; staff start a new one. If Cashfree turns out to have it after all, that wins.
+
+If Cashfree made or cancelled a link and our own write then fails, the answer says that the link may exist or may be cancelled, and to use **Check status** or press **Cancel link** again. The server logs the operation, our link id and the error's name, and nothing else.
 
 ## States
 
@@ -85,7 +101,7 @@ If Cashfree made or cancelled a link and our own write then fails, the answer sa
 
 News can arrive in any order. Without money, the later state in the order `creating`, `failed`, `active`, `expired`, `cancelled` stands. Once money is recorded, the money alone decides the status. A payment on a cancelled, expired or failed link still counts.
 
-Only an `active` link can be cancelled. The activity log says that a link was cancelled only when it was, once, and not when a payment got there first. Check and cancel work while the switch below is off, so links already sent can be looked after.
+Only an `active` link can be cancelled. The activity log says that a link was cancelled only when it was, once, and not when a payment got there first. If the answer to a cancel was lost, the press that finds the link cancelled is the one in the log. Check and cancel work while the switch below is off, so links already sent can be looked after.
 
 ## Money
 
@@ -146,3 +162,4 @@ Switching the control off stops new links only. Notifications are always taken i
 - `convex/crm/paymentLinks.convex.integration.ts` covers who may make a link, its limits, broken-off requests and deleting.
 - `src/components/portal/paymentLinks/PaymentLinksSection.mounted.test.jsx` covers the invoice's Payment links section, with pretend answers.
 - `src/lib/paymentLinks/gateway.test.ts` covers the routes against a pretend Cashfree.
+- `src/lib/paymentLinks/gateway.convex.integration.ts` covers the routes over the real Convex functions, for tries that were refused, held off or never answered.

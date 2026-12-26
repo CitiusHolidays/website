@@ -1,5 +1,6 @@
 import type { PaymentLinkStatus } from "@convex/crm/lib/paymentLinkMoney";
 import { isJsonObject, type JsonObject, type JsonValue } from "@/lib/jsonValue";
+import type { PaymentLinkFinding } from "@/lib/paymentLinks/contracts";
 import { isRuntimeString } from "@/lib/runtimeValues";
 import { isPaymentLinkStatus } from "./paymentLinkPresentation";
 
@@ -49,6 +50,8 @@ interface CreatedLink {
 }
 
 interface ChangedLink {
+  /** What a check learned about a link that is still open here. */
+  finding: PaymentLinkFinding | null;
   /** What the server adds to the status, or "". */
   message: string;
   ok: true;
@@ -100,10 +103,17 @@ export async function createPaymentLink(link: NewPaymentLink): Promise<Refused |
   return id ? { id, ok: true, status: reply.status, url: textOf(reply.answer.url) } : NO_ANSWER;
 }
 
+const findingOf = (value: JsonValue) => (value === "paid" || value === "unknown" ? value : null);
+
 async function act(linkId: string, action: "cancel" | "check"): Promise<Refused | ChangedLink> {
   const reply = await post(`${ROUTE}/${encodeURIComponent(linkId)}/${action}`);
   return reply.ok
-    ? { message: textOf(reply.answer.message), ok: true, status: reply.status }
+    ? {
+        finding: findingOf(reply.answer.finding),
+        message: textOf(reply.answer.message),
+        ok: true,
+        status: reply.status,
+      }
     : reply;
 }
 

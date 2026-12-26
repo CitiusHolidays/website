@@ -11,6 +11,7 @@ import {
   settle,
   until,
 } from "../record/recordListTestPage";
+import { OPERATION_REFERENCE_TICK_MS } from "../workspace/usePortalReferenceClock";
 
 const DAY = 24 * 60 * 60 * 1000;
 const INVOICE = {
@@ -28,6 +29,7 @@ const INVOICE = {
 const LINK = {
   amountMinor: 1_500_000,
   canCancel: true,
+  checkedAfterEnd: false,
   createdAt: new Date(Date.now() - DAY).toISOString(),
   createdByName: "Asha Mills",
   customerName: "Rohan Sharma",
@@ -125,6 +127,47 @@ async function openForm(roles) {
 }
 
 const SEND = "Create and send link";
+const ENDED = { expiresAt: new Date(Date.now() - DAY).toISOString() };
+const balance = (balanceAmount) => {
+  // One object, as the server gives the same answer until something changes.
+  const row = { ...INVOICE, balanceAmount };
+  server.reads["crm/finance:getInvoiceListRow"] = () => row;
+};
+const saying = (page, text) =>
+  [...section(page).querySelectorAll("p, span")].findLast((node) =>
+    node.textContent.includes(text)
+  );
+const pill = (page) => section(page).querySelector('li [role="img"]');
+const dialogText = () =>
+  document.querySelector('[data-testid="portal-confirm-dialog"]')?.textContent ?? "";
+const pressInDialog = async (name) => {
+  await click(document.querySelector(`[data-testid="portal-confirm-${name}"]`));
+  await settle(30);
+};
+/** Opens the page with a clock that a test can move on by `later` milliseconds. */
+async function openWithClock() {
+  const { now } = Date;
+  const { setInterval } = globalThis;
+  const ticks = [];
+  globalThis.setInterval = (tick, wait, ...rest) => {
+    if (wait === OPERATION_REFERENCE_TICK_MS) {
+      ticks.push(tick);
+    }
+    return setInterval(tick, wait, ...rest);
+  };
+  const page = await open();
+  globalThis.setInterval = setInterval;
+  const after = async (later) => {
+    Date.now = () => now() + later;
+    await act(() => {
+      for (const tick of ticks) {
+        tick();
+      }
+    });
+    Date.now = now;
+  };
+  return { after, page };
+}
 
 test("Who may only read Finance sees the links and can change nothing", async () => {
   list([{ ...LINK, canCancel: false }], { canManage: false });
@@ -384,7 +427,10 @@ test("Every state is said in plain words, with only the actions it allows", asyn
     state("c", "refunded", { refundedMinor: 1_500_000 }),
     state("d", "expired"),
     state("e", "failed", { url: null }),
-    state("f", "active", { canCancel: true, expiresAt: new Date(Date.now() - DAY).toISOString() }),
+    state("f", "active", { canCancel: true, ...ENDED }),
+    state("g", "active", { canCancel: true, checkedAfterEnd: true, ...ENDED }),
+    state("h", "creating", { url: null }),
+    state("i", "cancelled"),
   ]);
   const page = await open();
   const rows = [...section(page).querySelectorAll("li")].map((row) => ({
@@ -397,14 +443,196 @@ test("Every state is said in plain words, with only the actions it allows", asyn
     ["Refunded", "INR 15,000 refunded"],
     ["Expired", "Expired"],
     ["Not created", "the customer got nothing"],
-    ["Expired", "Expired"],
+    ["Expired, not checked", "Press Check status."],
+    ["Expired, not closed", "Press Cancel link."],
+    ["Not confirmed", "Press Check status."],
+    ["Cancelled", "Was to stay open until"],
   ];
   for (const [index, texts] of expected.entries()) {
     for (const text of texts) {
       expect(rows[index].text).toContain(text);
     }
   }
-  expect(rows.map(({ actions }) => actions)).toEqual([[], [], [], [], [], ["Check status"]]);
+  expect(rows.map(({ actions }) => actions)).toEqual([
+    [],
+    [],
+    [],
+    [],
+    [],
+    ["Check status"],
+    ["Check status", "Cancel link"],
+    ["Check status"],
+    [],
+  ]);
+});
+
+test("The amount with its paise, the email and the days go out as they were chosen", async () => {
+  const page = await openForm();
+  await type(page, "amount", "1,000.50");
+  await type(page, "customerPhone", PHONE);
+  await type(page, "customerEmail", "rohan@example.com");
+  await click([...section(page).querySelectorAll('[role="checkbox"]')][1]);
+  await click(field(page, "expiresInDays"));
+  await until(() => document.querySelector('[role="option"]'));
+  await click(
+    [...document.querySelectorAll('[role="option"]')].find((one) => one.textContent === "14 days")
+  );
+  answers = [reply(MADE)];
+  await click(button(page, SEND));
+  await until(() => button(page, "Done"));
+  expect(sent[0].body).toMatchObject({
+    amount: 1000.5,
+    customerEmail: "rohan@example.com",
+    expiresInDays: 14,
+    sendEmail: true,
+    sendSms: true,
+  });
+});
+
+test("A cancel that was refused, or came too late, is never said to be done", async () => {
+  list([LINK]);
+  const page = await open();
+  await click(button(page, "Cancel link"));
+  await settle(30);
+  answers = [
+    reply({ error: "Cashfree did not cancel the link. Try again shortly." }, 502),
+    reply({ status: "expired" }),
+  ];
+  await pressInDialog("submit");
+  expect(dialogText()).toContain("Cashfree did not cancel the link.");
+  expect(document.body.textContent).not.toContain("Payment link cancelled.");
+  await pressInDialog("submit");
+  expect(dialogText()).toBe("");
+  expect(document.body.textContent).toContain("The link was not cancelled. It is expired.");
+  expect(document.body.textContent).not.toContain("Payment link cancelled.");
+});
+
+test("While a link waits for its check, that is the only step offered", async () => {
+  list([{ ...LINK, ...ENDED }]);
+  const page = await open();
+  const step = "Press Check status on it before you make a new one.";
+  // 15,000 of 45,000 is asked for, but the server refuses any new link until the check.
+  expect(button(page, "New link")).toBeUndefined();
+  expect(saying(page, step).className).toContain("text-portal-attention");
+  expect(pill(page).textContent).toBe("Expired, not checked");
+  expect(pill(page).getAttribute("aria-label")).not.toContain("can no longer pay");
+  expect(pill(page).className).toContain("text-portal-attention");
+  const own = "It may have been paid just before it expired. Press Check status.";
+  expect(saying(page, own).className).toContain("text-portal-attention");
+  expect(button(page, "Copy link")).toBeUndefined();
+  // Checked by somebody else, and still open at Cashfree: the rest can be asked for again.
+  list([{ ...LINK, ...ENDED, checkedAfterEnd: true }]);
+  await act(async () => page.redraw());
+  expect(words(page)).not.toContain(step);
+  expect(pill(page).textContent).toBe("Expired, not closed");
+  expect(button(page, "New link")).toBeDefined();
+});
+
+test("Who may only read is told what is known, and no step they cannot take", async () => {
+  list([{ ...LINK, ...ENDED, canCancel: false }], { canManage: false });
+  const page = await open(READER);
+  expect(words(page)).toContain("Expired, not checked");
+  expect(words(page)).toContain("Nobody has checked yet.");
+  expect(words(page)).not.toContain("Press ");
+});
+
+test("What a check said before a link's end is not shown after it", async () => {
+  list([LINK]);
+  const { after, page } = await openWithClock();
+  answers = [reply({ status: "active" })];
+  await click(button(page, "Check status"));
+  expect(words(page)).toContain("IST. The customer has not paid yet.");
+  await after(7 * DAY);
+  expect(words(page)).not.toContain("The customer has not paid yet.");
+  expect(words(page)).toContain("Press Check status.");
+  expect(button(page, "Cancel link")).toBeUndefined();
+});
+
+test("A link found paid or unknown is not offered to be sent or cancelled", async () => {
+  list([LINK]);
+  const page = await open();
+  answers = [
+    reply({ finding: "paid", message: "Cashfree says INR 15,000 was paid.", status: "active" }),
+    reply({ finding: "unknown", message: "So do not send it again.", status: "active" }),
+  ];
+  const names = () =>
+    [...section(page).querySelectorAll("li button")].map(({ textContent }) => textContent);
+  await click(button(page, "Check status"));
+  expect(pill(page).textContent).toBe("Paid, not added yet");
+  expect(names()).toEqual(["Check status"]);
+  await click(button(page, "Check status"));
+  expect(pill(page).textContent).toBe("Not known to Cashfree");
+  expect(names()).toEqual(["Check status"]);
+});
+
+test("A corrected form over a full balance says which step frees it, not INR 0", async () => {
+  const page = await openForm();
+  await type(page, "customerPhone", PHONE);
+  answers = [
+    reply({ error: "Cashfree did not answer." }, 502),
+    reply({ error: "That link may already have gone out.", newRequest: true }, 409),
+  ];
+  await click(button(page, SEND));
+  list([{ ...LINK, amountMinor: 4_500_000, canCancel: false, status: "creating", url: null }]);
+  await act(async () => page.redraw());
+  await click(button(page, SEND));
+  expect(words(page)).not.toContain("INR 0");
+  await click(button(page, SEND));
+  expect(sent).toHaveLength(2);
+  expect(errorOf(page, "amount")).toContain("Press Check status on the one that is not confirmed.");
+});
+
+test("Dates are the day it is in India", async () => {
+  list([{ ...LINK, createdAt: "2026-12-25T20:00:00.000Z" }]);
+  const page = await open();
+  expect(words(page)).toContain("Made by Asha Mills on 26/12/2026");
+});
+
+test("A settled invoice asks staff to cancel a link the customer can still pay", async () => {
+  balance(0);
+  // With new links off too: the open one can still be paid and still be cancelled.
+  for (const enabled of [true, false]) {
+    list([LINK], { enabled });
+    // biome-ignore lint/performance/noAwaitInLoops: one page at a time.
+    const page = await open();
+    const hint = saying(page, "Press Cancel link on it so they do not pay twice.");
+    expect(hint.className).toContain("text-portal-attention");
+    expect(button(page, "Cancel link")).toBeDefined();
+    expect(button(page, "New link")).toBeUndefined();
+    await endPage();
+  }
+  list([{ ...LINK, canCancel: false, receivedMinor: 1_500_000, status: "paid" }]);
+  const page = await open();
+  expect(saying(page, "nothing left to ask for").className).not.toContain("attention");
+});
+
+test("After Cancel link the focus is on the row, whichever news comes first", async () => {
+  const gone = () => list([{ ...LINK, canCancel: false, status: "cancelled" }]);
+  for (const newsFirst of [true, false]) {
+    list([LINK]);
+    // biome-ignore lint/performance/noAwaitInLoops: one page at a time.
+    const page = await open();
+    button(page, "Cancel link").focus();
+    await click(button(page, "Cancel link"));
+    await settle(30);
+    const { promise, resolve } = Promise.withResolvers();
+    answers = [promise];
+    await click(document.querySelector('[data-testid="portal-confirm-submit"]'));
+    if (newsFirst) {
+      gone();
+      await act(async () => page.redraw());
+    }
+    await act(async () => resolve(reply({ status: "cancelled" })));
+    await until(() => dialogText() === "");
+    await settle(30);
+    gone();
+    await act(async () => page.redraw());
+    await settle(30);
+    const { activeElement } = document;
+    expect(activeElement.tagName).toBe("LI");
+    expect(activeElement.className).toContain("focus-visible:outline-citius-blue");
+    await endPage();
+  }
 });
 
 test("The first load says so", async () => {

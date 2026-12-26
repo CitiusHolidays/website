@@ -139,7 +139,7 @@ export function usePaymentLinkForm({
     draft,
     forgetMade: () => setMade(null),
     made,
-    problems: () => newLinkProblems(draft, attempt.unsure ? null : left.leftMinor),
+    problems: () => newLinkProblems(draft, attempt.unsure ? null : left),
     /** The last try may have made the link, so what is left to ask is not known here. */
     unsure: attempt.unsure,
   };

@@ -7,16 +7,17 @@ import { useEffect, useId, useRef } from "react";
 import { SteadyLabel } from "@/components/portal/SteadyLabel";
 import { StatusBadge } from "@/components/portal/workspace/portalWorkspaceListUi";
 import { Button } from "@/components/ui/application-button";
-import { formatDisplayDate } from "@/lib/formatDate";
+import type { PaymentLinkFinding } from "@/lib/paymentLinks/contracts";
 import {
   BEING_CREATED,
-  endedUnsettled,
   expiryText,
+  indiaDay,
+  linkStage,
   moneyText,
-  PAYMENT_LINK_WORDS,
+  PAYMENT_LINK_STAGE_WORDS,
+  type PaymentLinkStage,
   paiseText,
   sentToText,
-  shownStatus,
 } from "@/lib/portal/paymentLinkPresentation";
 import { useCopyLink } from "./useCopyLink";
 import { usePaymentLinkActions } from "./usePaymentLinkActions";
@@ -29,20 +30,34 @@ const META = "text-[length:var(--portal-meta-size)] text-brand-muted [overflow-w
 const CHECKABLE = new Set(["active", "creating"]);
 
 /** What to do about a link that Cashfree did not confirm, did not make or has not closed. */
-function nextStep(link: PaymentLink, manage: boolean, now: number) {
-  const { status } = link;
-  if (status === "creating") {
-    return manage
-      ? "Cashfree has not confirmed this link. Press Check status."
-      : "Cashfree has not confirmed this link yet.";
+function nextStep(stage: PaymentLinkStage, manage: boolean) {
+  switch (stage) {
+    case "creating":
+      return manage
+        ? "Cashfree has not confirmed this link. Press Check status."
+        : "Cashfree has not confirmed this link yet.";
+    case "failed":
+      return "Cashfree did not make this link, so the customer got nothing.";
+    case "not_closed":
+      return manage
+        ? "Its time is over, but Cashfree had not closed it when it was checked. Press Cancel link."
+        : "Its time is over, but Cashfree has not closed it yet.";
+    case "unchecked":
+      return manage
+        ? "It may have been paid just before it expired. Press Check status."
+        : "It may have been paid just before it expired. Nobody has checked yet.";
+    default:
+      return "";
   }
-  if (manage && endedUnsettled(link, now)) {
-    return "It may have been paid just before it expired. Press Check status.";
-  }
-  return status === "failed" ? "Cashfree did not make this link, so the customer got nothing." : "";
 }
 
-/** Focus goes to the row when the button that had it left with the old status. */
+/** Steps that a person has to take now. DESIGN.md keeps amber for these. */
+const ACT_NOW = new Set<PaymentLinkStage>(["creating", "not_closed", "unchecked"]);
+
+/**
+ * Focus goes to the row when the button that had it left with the old status. While a button of the
+ * row still has it, the next change may take that one away.
+ */
 function useKeptFocus(status: string) {
   const rowRef = useRef<HTMLLIElement>(null);
   const seen = useRef(status);
@@ -50,10 +65,11 @@ function useKeptFocus(status: string) {
   useEffect(() => {
     if (seen.current !== status) {
       seen.current = status;
-      if (held.current && document.activeElement === document.body) {
+      const { activeElement } = document;
+      if (held.current && activeElement === document.body) {
         rowRef.current?.focus();
       }
-      held.current = false;
+      held.current &&= rowRef.current?.contains(activeElement) ?? false;
     }
   }, [status]);
   const hold = () => {
@@ -71,6 +87,7 @@ function RowActions({
   can,
   copy,
   hold,
+  row,
 }: {
   actions: LinkActions;
   amountId: string;
@@ -78,6 +95,7 @@ function RowActions({
   copy: () => void;
   /** Called before an action whose button can leave with the old status. */
   hold: () => void;
+  row: () => HTMLElement | null;
 }) {
   if (!(can.copy || can.check || can.cancel)) {
     return null;
@@ -118,7 +136,7 @@ function RowActions({
           disabled={checking}
           onClick={() => {
             hold();
-            actions.cancel();
+            actions.cancel(row);
           }}
           type="button"
         >
@@ -162,9 +180,17 @@ function RowNotes({
   );
 }
 
-function RowFacts({ link, now }: { link: PaymentLink; now: number }) {
+function RowFacts({
+  link,
+  now,
+  stage,
+}: {
+  link: PaymentLink;
+  now: number;
+  stage: PaymentLinkStage;
+}) {
   const money = moneyText(link);
-  const expiry = expiryText(link, now);
+  const expiry = expiryText(link, now, stage);
   return (
     <>
       <p className="mt-0.5 text-brand-dark text-sm [overflow-wrap:anywhere]">
@@ -174,7 +200,7 @@ function RowFacts({ link, now }: { link: PaymentLink; now: number }) {
       <p className={`mt-1 ${META}`}>{sentToText(link)}</p>
       {expiry ? <p className={META}>{expiry}</p> : null}
       <p className={META}>
-        Made by {link.createdByName} on {formatDisplayDate(link.createdAt)}
+        Made by {link.createdByName} on {indiaDay(Date.parse(link.createdAt))}
       </p>
     </>
   );
@@ -184,46 +210,65 @@ export function PaymentLinkRow({
   beingCreated,
   link,
   manage,
-  now,
+  now: tick,
+  onFinding,
 }: {
   /** This person's request for it is still on its way. */
   beingCreated: boolean;
   link: PaymentLink;
   manage: boolean;
   now: number;
+  /** What a check just learned, for the line above the list. */
+  onFinding: (finding: PaymentLinkFinding | null) => void;
 }) {
   const amountId = useId();
-  const actions = usePaymentLinkActions(link);
+  const actions = usePaymentLinkActions(link, tick, onFinding);
   const { copy, refused } = useCopyLink(link.url);
-  const status = shownStatus(link, now);
-  const { hold, rowRef } = useKeptFocus(`${link.status} ${status}`);
-  const payable = status === "active";
-  const step = beingCreated || actions.note ? "" : nextStep(link, manage, now);
+  const { answeredAt, finding, note } = actions;
+  // An answer can be newer than the clock's last tick and than the list.
+  const now = Math.max(tick, answeredAt);
+  const checkedAfterEnd = link.checkedAfterEnd || answeredAt >= Date.parse(link.expiresAt);
+  const stage = linkStage({ ...link, checkedAfterEnd }, now, finding);
+  const { hold, rowRef } = useKeptFocus(`${link.status} ${stage}`);
+  const step = beingCreated || note ? "" : nextStep(stage, manage);
   const can = {
     // Past its time only after a check that left it open: Cashfree can then still close it.
-    cancel: link.canCancel && (payable || Boolean(actions.note)),
+    cancel: link.canCancel && (stage === "active" || stage === "not_closed"),
     check: manage && !beingCreated && CHECKABLE.has(link.status),
-    copy: manage && payable && Boolean(link.url),
+    copy: manage && stage === "active" && Boolean(link.url),
   };
   return (
-    <li className="py-3.5 outline-none first:pt-0 last:pb-0" ref={rowRef} tabIndex={-1}>
+    <li
+      className="py-3.5 outline-none first:pt-0 last:pb-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-citius-blue"
+      ref={rowRef}
+      tabIndex={-1}
+    >
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <span className="font-semibold text-brand-dark text-sm tabular-nums" id={amountId}>
           {paiseText(link.amountMinor)}
         </span>
         <StatusBadge
           domain="paymentLink"
-          status={beingCreated ? BEING_CREATED : PAYMENT_LINK_WORDS[status]}
+          status={beingCreated ? BEING_CREATED : PAYMENT_LINK_STAGE_WORDS[stage]}
         />
       </div>
-      <RowFacts link={link} now={now} />
-      {step ? <p className="mt-2 text-brand-dark text-sm">{step}</p> : null}
-      <RowNotes
-        failed={actions.failed}
-        note={actions.note}
-        refusedUrl={refused ? link.url : null}
+      <RowFacts link={link} now={now} stage={stage} />
+      {step ? (
+        <p
+          className={`mt-2 text-sm ${manage && ACT_NOW.has(stage) ? "text-portal-attention" : "text-brand-dark"}`}
+        >
+          {step}
+        </p>
+      ) : null}
+      <RowNotes failed={actions.failed} note={note} refusedUrl={refused ? link.url : null} />
+      <RowActions
+        actions={actions}
+        amountId={amountId}
+        can={can}
+        copy={copy}
+        hold={hold}
+        row={() => rowRef.current}
       />
-      <RowActions actions={actions} amountId={amountId} can={can} copy={copy} hold={hold} />
     </li>
   );
 }

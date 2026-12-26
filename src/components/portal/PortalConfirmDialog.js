@@ -19,6 +19,8 @@ import { PORTAL_Z } from "@/lib/portal/zIndex";
  * @property {string} [cancelLabel]
  * @property {string} [confirmLabel]
  * @property {boolean} [danger] Deletes something: the action must be held.
+ * @property {() => HTMLElement | null} [focusWithoutOrigin] Gets the focus afterwards when the button
+ *   that asked is gone. Without it, the first control of the surrounding dialog does.
  * @property {boolean} [losesWork] Throws away unsaved work: the action is a red outline.
  * @property {string} message
  * @property {() => unknown | Promise<unknown>} [onConfirm]
@@ -106,6 +108,7 @@ export function PortalConfirmProvider({ children }) {
   const resolverRef = useRef(null);
   const originRef = useRef(null);
   const fallbackRootRef = useRef(null);
+  const focusWithoutOriginRef = useRef(null);
   const cancelRef = useRef(null);
   const actionInFlightRef = useRef(false);
   const stateRef = useRef(null);
@@ -130,6 +133,7 @@ export function PortalConfirmProvider({ children }) {
     cancelLabel = "Cancel",
     confirmLabel = "Confirm",
     danger = false,
+    focusWithoutOrigin,
     losesWork = false,
     message,
     onConfirm,
@@ -143,6 +147,7 @@ export function PortalConfirmProvider({ children }) {
       );
       fallbackRootRef.current =
         originRef.current?.closest?.('[role="dialog"], [role="alertdialog"]') ?? null;
+      focusWithoutOriginRef.current = focusWithoutOrigin;
       actionInFlightRef.current = false;
       setState({
         cancelLabel,
@@ -195,6 +200,10 @@ export function PortalConfirmProvider({ children }) {
   const resolveFinalFocus = () => {
     if (canReceiveRestoredFocus(originRef.current)) {
       return originRef.current;
+    }
+    const chosen = focusWithoutOriginRef.current?.();
+    if (canReceiveRestoredFocus(chosen)) {
+      return chosen;
     }
     const fallback = Array.from(
       fallbackRootRef.current?.querySelectorAll(FOCUSABLE_SELECTOR) ?? []

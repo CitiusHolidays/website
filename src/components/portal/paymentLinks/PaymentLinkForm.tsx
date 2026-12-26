@@ -26,7 +26,10 @@ const OPEN_FOR = [
   { label: "30 days", value: "30" },
 ];
 
-function balanceHelp({ balanceMinor, leftMinor, openMinor }: LeftToAsk) {
+function balanceHelp({ balanceMinor, leftMinor, notice, openMinor }: LeftToAsk) {
+  if (notice) {
+    return notice.text;
+  }
   return openMinor > 0
     ? `Up to ${paiseText(leftMinor)}: the balance is ${paiseText(balanceMinor)}, and open links already ask for ${paiseText(openMinor)}.`
     : `The invoice balance is ${paiseText(balanceMinor)}.`;
