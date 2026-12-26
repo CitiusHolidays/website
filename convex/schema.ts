@@ -2289,6 +2289,8 @@ export default defineSchema({
     checkWarnings: v.optional(v.array(passportDetailWarningValidator)),
     createdAt: v.number(),
     createdBy: v.string(),
+    // The scan in Google Drive that these details were read from (ADR 0022). It goes with them.
+    driveFileId: v.optional(v.string()),
     encryptedPayload: v.string(),
     expiryDate: v.optional(v.string()),
     fileName: v.optional(v.string()),

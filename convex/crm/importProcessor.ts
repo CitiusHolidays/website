@@ -988,6 +988,7 @@ async function upsertImportedPassport(
       row.encryptedPassportPayload
     ));
   const passportPatch: RuntimeObject = {
+    driveFileId: undefined,
     encryptedPayload: row.encryptedPassportPayload,
     lastFour: row.passportLastFour,
     passportNumberHash: row.passportNumberHash,

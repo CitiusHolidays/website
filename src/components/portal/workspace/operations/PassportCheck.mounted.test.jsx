@@ -28,6 +28,7 @@ const DETAILS = {
   checkedAt: null,
   checkedByName: "",
   detailsUnreadable: false,
+  driveFileId: null,
   duplicateTraveller: null,
   fields: FIELDS,
   fullName: "Anna Maria Eriksson",
@@ -552,6 +553,7 @@ describe("What can stand in the way", () => {
     server.answers[OPEN] = { ...DETAILS, hasScan: false };
     await check();
     expect(text()).toContain("No scan is on file in the CRM.");
+    expect(dialog().querySelector("a")).toBeNull();
     expect(field("Passport number").value).toBe("L898902C3");
     await unmount();
     server.answers[OPEN] = { ...DETAILS, fields: {}, warnings: ["several_passports"] };
@@ -561,6 +563,34 @@ describe("What can stand in the way", () => {
     server.answers[OPEN] = { ...DETAILS, fields: {} };
     await check();
     expect(text()).toContain("No details were read from this scan.");
+  });
+
+  test.each([
+    ["who decides", true],
+    ["who may only look", false],
+  ])(
+    "Details read from Google Drive lead someone %s to their scan there",
+    async (_who, canDecide) => {
+      server.answers[OPEN] = { ...DETAILS, canDecide, driveFileId: "file/1?x", hasScan: false };
+      await check();
+      const pane = dialog().querySelector('[aria-label="Passport scan"]');
+      const [link, ...others] = pane.querySelectorAll("a");
+      expect(others).toEqual([]);
+      expect(link.textContent).toBe("Open the scan in Google Drive (opens in a new tab)");
+      expect(link.href).toBe("https://drive.google.com/file/d/file%2F1%3Fx/view");
+      expect([link.target, link.rel]).toEqual(["_blank", "noopener noreferrer"]);
+      // Drive answers for itself: the pane only says so.
+      expect(pane.textContent).toContain("only if your Google account has access");
+      expect(server.fetched).toEqual([]);
+      expect(findButton(dialog(), "Mark verified") !== undefined).toBe(canDecide);
+    }
+  );
+
+  test("A scan stored in the CRM shows as before, with no way to Google Drive", async () => {
+    await check();
+    await until(() => dialog().querySelector('[data-testid="viewer"]'));
+    expect(dialog().querySelector("a")).toBeNull();
+    expect(text()).not.toContain("Google Drive");
   });
 
   test("Details that cannot be read are typed again", async () => {

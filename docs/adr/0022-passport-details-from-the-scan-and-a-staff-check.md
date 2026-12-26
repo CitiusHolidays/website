@@ -31,10 +31,20 @@ new permission for this: it already needs the passport upload authority. A trave
 came from a scan shows the passport as `Received`, as after an upload or an import, although the
 scan stores no passport file in the CRM.
 
+**The details lead back to their scan.** Details saved from a scan keep that file's Drive id
+(`passportDetails.driveFileId`). Opening a check returns it when the CRM stores no scan, and the
+window offers "Open the scan in Google Drive" in place of the scan. The CRM fetches nothing for this
+and gives nobody access: Drive decides whether the person's own Google account may open the file. A
+scan stored in the CRM is shown instead, and the id is then not returned. A staff decision and a new
+name keep the id. It goes when an upload or a sheet replaces the details, and with the record when
+the scan is deleted or retention clears it. Only the opened check tells it: never a list row, a
+sheet, an activity entry or an error.
+
 **One encrypted record.** Details from an upload, an import, a scan and a check are the same
 `passportDetails` payload under `ENCRYPTION_KEY`. Stored in the clear beside it, as before, are the
-expiry date (for the expiry warnings), the last four characters of the number, and a hash of the
-number (to find duplicates). A field nobody knows is absent.
+expiry date (for the expiry warnings), the last four characters of the number, a hash of the number
+(to find duplicates) and the Drive id of the scan they were read from. A field nobody knows is
+absent.
 
 **A person decides, and the decision is on the record.** A passport's check is `pending`,
 `verified` or `correction_required`. Pending is stored as the absence of a decision, so every record
@@ -107,6 +117,8 @@ measured. This is why nothing a scan reads counts as checked until a person has 
 - A verified passport goes back to pending for a small correction of the name. That is deliberate.
 - A traveller with no passport at all is `pending` too. Use it with the passport status to find the
   passports that wait for a check.
+- A Drive file that is moved to the bin or no longer shared leaves a link that Drive refuses. The CRM
+  does not look, and the details stay.
 - Rows a scan read before this change hold no details until the file changes in Drive.
 - Retention is unchanged: 30 days for scan rows, 90 days after the trip for a traveller's passport.
 

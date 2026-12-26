@@ -1062,6 +1062,132 @@ describe("a verified check goes back to pending", () => {
   });
 });
 
+describe("the scan in Google Drive that the details came from", () => {
+  /** Asha's details applied from a scan, still unchecked. */
+  async function applied() {
+    const latest = await scanned();
+    await applyRow(latest.h, latest, "file-asha", latest.h.ids.asha);
+    vi.setSystemTime(Date.now() + 1000);
+    return latest;
+  }
+
+  test("opens with them, and stays through a decision and a new name", async () => {
+    const { h } = await applied();
+    expect(await open(h)).toMatchObject({ driveFileId: "file-asha", hasScan: false });
+    await decide(h, { decision: "correction_required", reason: "other" });
+    expect(await open(h)).toMatchObject({ driveFileId: "file-asha" });
+    // The reviewer may correct every field: it is still the scan they compared them with.
+    const corrected = { ...ASHA_FIELDS, number: ROHIT.number };
+    await decide(h, { fields: corrected });
+    expect(await open(h)).toMatchObject({ driveFileId: "file-asha", status: "verified" });
+    await h
+      .as("ops-head")
+      .mutation(api.crm.travellers.update, { surname: "SHARMA", travellerId: h.ids.asha });
+    expect(await open(h)).toMatchObject({ driveFileId: "file-asha", status: "pending" });
+    // A sheet that repeats the details replaces nothing.
+    await importRow(h, corrected);
+    expect(await open(h)).toMatchObject({ driveFileId: "file-asha" });
+  });
+
+  test("gives way to a scan stored in the CRM", async () => {
+    const latest = await scanned();
+    const { h } = latest;
+    await upload(h, h.ids.asha);
+    await applyRow(h, latest, "file-asha", h.ids.asha);
+    expect(await open(h)).toMatchObject({
+      driveFileId: null,
+      fields: ASHA_FIELDS,
+      hasScan: true,
+    });
+    const { h: later } = await applied();
+    await upload(later, later.ids.asha);
+    expect(await open(later)).toMatchObject({
+      driveFileId: null,
+      fields: ASHA_FIELDS,
+      hasScan: true,
+    });
+  });
+
+  test("is not there for details that came another way", async () => {
+    const latest = await scanned();
+    const { h } = latest;
+    expect(await open(h)).toMatchObject({ driveFileId: null });
+    await importRow(h, ASHA_FIELDS);
+    expect(await open(h)).toMatchObject({ driveFileId: null });
+    // The scan keeps the stored details, so its file is not what they came from.
+    await applyRow(h, latest, "file-asha", h.ids.asha);
+    expect(await open(h)).toMatchObject({ driveFileId: null });
+  });
+
+  test.each([
+    [
+      "a sheet brings other details",
+      (h: Harness) => importRow(h, { ...ASHA_FIELDS, number: ROHIT.number }),
+    ],
+    [
+      "a new scan is uploaded with other details",
+      (h: Harness) => upload(h, h.ids.asha, { number: ROHIT.number }),
+    ],
+    [
+      "the scan is deleted",
+      (h: Harness) =>
+        h
+          .as("ops-head")
+          .action(api.crm.passportActions.removePassport, { travellerId: h.ids.asha }),
+    ],
+  ])("goes when %s", async (_when, change) => {
+    const { h } = await applied();
+    await change(h);
+    expect(JSON.stringify(await rowsOf(h, "passportDetails"))).not.toContain("file-asha");
+    expect(await open(h)).toMatchObject({ driveFileId: null });
+  });
+
+  test("is told by the opened check alone: no list row, sheet, record of access or error", async () => {
+    const { h } = await applied();
+    const { revision } = await open(h);
+    await decide(h);
+    const errors = await Promise.all(
+      [
+        decide(h, { revision }),
+        decide(h, { fields: {} }),
+        open(h, "tm"),
+        open(h, "external"),
+        open(h, "accounts"),
+      ].map((refused) => refused.then(() => "not refused", String))
+    );
+    expect(errors).not.toContain("not refused");
+    const admin = h.as("admin");
+    const access = await admin.query(api.crm.staff.getMyPortalAccess, {});
+    if (!access) {
+      throw new Error("expected access");
+    }
+    const paginationOpts = { cursor: null, numItems: 50 };
+    const told = await Promise.all([
+      admin.query(api.crm.travellers.listPage, { jobCardId: h.ids.jobA, paginationOpts }),
+      admin.query(api.crm.travellers.getListRow, { travellerId: h.ids.asha }),
+      admin.query(api.crm.passport.getPassportMetadata, { travellerId: h.ids.asha }),
+      h.t.query(internal.crm.imports.getPassengerExportSourcePage, {
+        access,
+        exportKind: "passport",
+        jobCardId: h.ids.jobA,
+        paginationOpts,
+      }),
+    ]);
+    expect(told[0].page.map((row) => row.id)).toContain(h.ids.asha);
+    expect(told[3].page).toHaveLength(2);
+    // Apart from the details and the scan's own rows, nothing stored or scheduled holds it.
+    await h.t.run(async (ctx) => {
+      const own = [
+        ...(await ctx.db.query("passportDetails").collect()),
+        ...(await ctx.db.query("passportNameScanResults").collect()),
+      ];
+      expect(JSON.stringify(own).split("file-asha")).toHaveLength(3);
+      await Promise.all(own.map(({ _id }) => ctx.db.delete(_id)));
+    });
+    expect(JSON.stringify([errors, told, await everythingStored(h)])).not.toContain("file-asha");
+  });
+});
+
 describe("the passport number hash", () => {
   test("is the same from an upload, an import, a scan and a check", async () => {
     const hashOf = async (h: Harness) => (await passportOf(h, h.ids.asha))?.row.passportNumberHash;

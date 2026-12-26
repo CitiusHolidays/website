@@ -479,7 +479,7 @@ Every traveller of the list has two separate states. **Passport Scan Status** sa
 - Someone who may look but not decide gets the details as text.
 - Each opening writes an access record, so the window opens only on a press and never tries again by itself. The details and the scan live in the open window alone and go when it closes, after a decision and on the way to the next traveller.
 
-**Read passports from Google Drive** reads the name and the other details of every passport in a Job Card's folder. The window shows which details were read and which are in doubt, never a value. Applying a name also saves that passport's details as Pending. A traveller who already had details keeps them, and the row says so. The scan itself stays in Drive, so its check has no scan beside the fields until one is uploaded.
+**Read passports from Google Drive** reads the name and the other details of every passport in a Job Card's folder. The window shows which details were read and which are in doubt, never a value. Applying a name also saves that passport's details as Pending. A traveller who already had details keeps them, and the row says so. The scan itself stays in Drive, so in place of a scan its check has the link **Open the scan in Google Drive**. Drive decides whether the person's own Google account may open it. Once a scan is uploaded, the check shows that one.
 
 ## Forms
 

@@ -36,6 +36,7 @@ const DETAILS = {
   checkedAt: null,
   checkedByName: "",
   detailsUnreadable: false,
+  driveFileId: null,
   duplicateTraveller: null,
   fields: {
     dateOfBirth: "1974-08-12",

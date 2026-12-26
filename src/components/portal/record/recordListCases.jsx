@@ -202,6 +202,7 @@ const PASSPORT_CHECK = {
   checkedAt: null,
   checkedByName: "",
   detailsUnreadable: false,
+  driveFileId: null,
   duplicateTraveller: null,
   fields: { nationality: "UTOPIAN", number: "L898902C3" },
   fullName: "Anna Maria Eriksson",

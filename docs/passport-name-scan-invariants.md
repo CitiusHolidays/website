@@ -20,6 +20,7 @@ Test files:
 - **N**: `convex/crm/lib/travellerNames.test.ts` (`bun test`)
 - **P**: `src/components/portal/workspace/operations/passportNameScanPresentation.test.ts` (`bun test`)
 - **M**: `src/components/portal/workspace/operations/PassportNameScanModal.mounted.test.jsx` (`bun test --isolate`)
+- **W**: `src/components/portal/workspace/operations/PassportCheck.mounted.test.jsx` (`bun test --isolate`)
 - **S**: `src/components/portal/settings/GoogleDriveConnectionPanel.mounted.test.jsx` (`bun test --isolate`)
 
 ## Connection and revocation
@@ -268,6 +269,19 @@ Test files:
     the one guest stored with %s"; "adds a guest when two fit, or when a name differs"; "keeps the
     stored passport and check, and marks nobody Received"; "a row with another number than the
     guest's adds a guest".*
+
+30j. **Details lead back to the Drive scan they were read from, and to nothing else.** Only the opened
+    check returns the file's Drive id, and only when the CRM stores no scan. A staff decision and a
+    new name keep it. It goes when other details replace the ones it belonged to, and with the
+    record when the scan is deleted, or when retention deletes the passport or anonymises the
+    traveller. No list row, sheet, activity entry or error holds it. *C, "the scan in Google Drive
+    that the details came from": "opens with them, and stays through a decision and a new name";
+    "gives way to a scan stored in the CRM"; "is not there for details that came another way"; "goes
+    when %s"; "is told by the opened check alone: no list row, sheet, record of access or error"; R:
+    "deletes the scan and encrypted details; keeps the status word and the traveller"; "strips
+    personal fields but keeps the row, the counts and the financial links"; W: "Details read from
+    Google Drive lead someone %s to their scan there"; "A scan stored in the CRM shows as before,
+    with no way to Google Drive".*
 
 ## Attempts, stalls and retention
 
