@@ -144,7 +144,7 @@ const ROUTE_DEFINITIONS = {
     methods: ["POST"],
     responseMode: "json",
   },
-  "/api/webhooks/razorpay": {
+  "/api/webhooks/cashfree": {
     family: "payments",
     methods: ["POST"],
     responseMode: "json",

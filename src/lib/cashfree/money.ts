@@ -1,4 +1,4 @@
-import { isRuntimeNumber, isRuntimeString } from "../runtimeValues";
+import { isRuntimeNumber, isRuntimeString } from "../../../convex/lib/runtimeValues";
 
 /**
  * Cashfree speaks rupees with at most two decimals; bookings and payment links are stored in paise.

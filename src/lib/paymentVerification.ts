@@ -1,9 +1,10 @@
-import { isJsonObject, type JsonValue } from "./jsonValue";
-import { isRuntimeNumber, isRuntimeString } from "./runtimeValues";
+import { readBookingOrderId } from "./cashfree/bookingOrderId";
+import type { CapturedPayment } from "./cashfree/bookingOrders";
+import { CashfreeNotConfiguredError } from "./cashfree/client";
+import { isRuntimeString } from "./runtimeValues";
+
 export interface VerifyPaymentPayload {
-  razorpay_order_id?: unknown;
-  razorpay_payment_id?: unknown;
-  razorpay_signature?: unknown;
+  orderId?: unknown;
 }
 
 export interface ConfirmBookingArgs {
@@ -14,118 +15,45 @@ export interface ConfirmBookingArgs {
   providerEventId: string;
   reason: string;
   serverSecret: string;
-  signature: string;
+}
+
+export interface PaidBooking {
+  confirmedAt?: string | null;
+  id?: string;
+  status?: string;
 }
 
 export interface ConfirmedBookingResult {
   alreadyConfirmed?: boolean;
-  booking?: {
-    confirmedAt?: unknown;
-    id?: unknown;
-    status?: unknown;
-  };
+  booking?: PaidBooking | null;
   paymentHold?: string;
   paymentMismatch?: boolean;
   paymentRefunded?: boolean;
+  status?: string;
   success?: boolean;
 }
 
-/** The fields of a Razorpay payment this check relies on, as fetched by the server. */
-export interface VerifiedRazorpayPayment {
-  amount: number;
-  currency: string;
-  orderId: string;
-  status: string;
+interface VerifyPaymentFailure {
+  code:
+    | "booking_unavailable"
+    | "invalid_configuration"
+    | "invalid_payload"
+    | "mutation_unavailable"
+    | "not_found"
+    | "payment_held"
+    | "payment_incomplete"
+    | "payment_mismatch"
+    | "payment_refunded"
+    | "payment_unsettled"
+    | "provider_unavailable";
+  error: string;
+  ok: false;
+  status: number;
 }
-
-// Razorpay reports a successful checkout as authorized, then captured (auto-capture).
-const SUCCESSFUL_PAYMENT_STATUSES = new Set(["authorized", "captured"]);
-
-export type VerifyPaymentValidationResult =
-  | {
-      ok: true;
-      orderId: string;
-      paymentId: string;
-      signature: string;
-    }
-  | {
-      error: string;
-      ok: false;
-      status: number;
-    };
 
 export type VerifyPaymentResult =
-  | {
-      confirmed: ConfirmedBookingResult;
-      ok: true;
-    }
-  | {
-      code:
-        | "invalid_configuration"
-        | "invalid_payload"
-        | "mutation_unavailable"
-        | "not_found"
-        | "payment_held"
-        | "payment_incomplete"
-        | "payment_mismatch"
-        | "payment_refunded"
-        | "provider_unavailable";
-      error: string;
-      ok: false;
-      status: number;
-    };
-
-export function validateVerifyPaymentPayload(
-  body: VerifyPaymentPayload | null | undefined
-): VerifyPaymentValidationResult {
-  const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = body ?? {};
-  if (
-    !(
-      isRuntimeString(razorpay_order_id) &&
-      isRuntimeString(razorpay_payment_id) &&
-      isRuntimeString(razorpay_signature) &&
-      razorpay_order_id &&
-      razorpay_payment_id &&
-      razorpay_signature
-    )
-  ) {
-    return {
-      error: "Missing payment verification parameters",
-      ok: false,
-      status: 400,
-    };
-  }
-  return {
-    ok: true,
-    orderId: razorpay_order_id,
-    paymentId: razorpay_payment_id,
-    signature: razorpay_signature,
-  };
-}
-
-/** Narrows a fetched Razorpay payment; anything malformed is treated as unverifiable. */
-function parseRazorpayPayment(value: JsonValue): VerifiedRazorpayPayment | null {
-  if (!isJsonObject(value)) {
-    return null;
-  }
-  const { amount, currency, order_id: orderId, status } = value;
-  if (
-    !(
-      isRuntimeNumber(amount) &&
-      Number.isSafeInteger(amount) &&
-      amount >= 0 &&
-      isRuntimeString(currency) &&
-      currency &&
-      isRuntimeString(orderId) &&
-      orderId &&
-      isRuntimeString(status) &&
-      status
-    )
-  ) {
-    return null;
-  }
-  return { amount, currency, orderId, status };
-}
+  | { alreadyConfirmed: boolean; booking: PaidBooking; ok: true }
+  | VerifyPaymentFailure;
 
 export function getPaymentMutationSecret(env = process.env) {
   const secret = env.PAYMENT_MUTATION_SECRET;
@@ -137,165 +65,175 @@ export function getPaymentMutationSecret(env = process.env) {
   return isRuntimeString(secret) && secret.trim().length > 0 ? secret : null;
 }
 
+function failure(
+  code: VerifyPaymentFailure["code"],
+  status: number,
+  error: string
+): VerifyPaymentFailure {
+  return { code, error, ok: false, status };
+}
+
+const NOT_CONFIGURED = failure(
+  "invalid_configuration",
+  500,
+  "Payment confirmation is not configured"
+);
+
+const NOT_FOUND = failure("not_found", 404, "Booking not found for this order");
+
 // Says nothing about the booking: another payment may have confirmed it.
-const PAYMENT_REFUNDED: VerifyPaymentResult = {
-  code: "payment_refunded",
-  error: "This payment has been refunded. Please check your bookings or contact us.",
-  ok: false,
-  status: 409,
-};
+const PAYMENT_REFUNDED = failure(
+  "payment_refunded",
+  409,
+  "This payment has been refunded. Please check your bookings or contact us."
+);
 
 /** A payment Citius has but could not turn into a booking. Say so, and never invite a second one. */
-function heldPaymentResult(reason: string): VerifyPaymentResult {
+function heldPaymentResult(reason: string) {
   const problem =
     reason === "seats_unavailable"
       ? "this trip sold out before we could confirm your booking"
       : "could not confirm your booking";
-  return {
-    code: "payment_held",
-    error: `We received your payment, but ${problem}. You do not need to pay again. Our team will contact you.`,
-    ok: false,
-    status: 409,
-  };
+  return failure(
+    "payment_held",
+    409,
+    `We received your payment, but ${problem}. You do not need to pay again. Our team will contact you.`
+  );
 }
 
+function readConfirmation(confirmed: ConfirmedBookingResult): VerifyPaymentResult {
+  if (confirmed.paymentMismatch) {
+    return failure(
+      "payment_mismatch",
+      409,
+      "Your payment did not match this booking. Our team will contact you."
+    );
+  }
+  if (confirmed.success) {
+    return {
+      alreadyConfirmed: confirmed.alreadyConfirmed === true,
+      booking: confirmed.booking ?? {},
+      ok: true,
+    };
+  }
+  if (confirmed.paymentHold) {
+    return heldPaymentResult(confirmed.paymentHold);
+  }
+  return confirmed.paymentRefunded || confirmed.status === "refunded"
+    ? PAYMENT_REFUNDED
+    : NOT_FOUND;
+}
+
+/**
+ * The customer's browser is back from checkout and names its order. Everything else is asked of
+ * Convex (is this their booking) and of Cashfree (what was paid): nothing the browser says about
+ * the payment is used.
+ */
 export async function verifyPaymentRequest({
   body,
   confirmBooking,
-  fetchPayment,
+  fetchPayments,
+  findBooking,
   logFailure = console.error,
-  verifySignature,
 }: {
   body: VerifyPaymentPayload | null | undefined;
   confirmBooking: (args: ConfirmBookingArgs) => Promise<ConfirmedBookingResult>;
-  /** Server-side Razorpay lookup: the only source of the paid amount and currency. */
-  fetchPayment: (paymentId: string) => Promise<JsonValue>;
-  logFailure?: (message: string, cause: unknown) => void;
-  verifySignature: (input: { orderId: string; paymentId: string; signature: string }) => boolean;
+  fetchPayments: (orderId: string) => Promise<CapturedPayment[]>;
+  /** The signed-in customer's own booking for the order, or null. */
+  findBooking: (orderId: string) => Promise<PaidBooking | null>;
+  logFailure?: (message: string) => void;
 }): Promise<VerifyPaymentResult> {
-  const validated = validateVerifyPaymentPayload(body);
-  if (!validated.ok) {
-    return { ...validated, code: "invalid_payload" };
+  const orderId = readBookingOrderId(body?.orderId);
+  if (!orderId) {
+    return failure("invalid_payload", 400, "Missing payment verification parameters");
   }
-
-  let isValid = false;
-  try {
-    isValid = verifySignature({
-      orderId: validated.orderId,
-      paymentId: validated.paymentId,
-      signature: validated.signature,
-    });
-  } catch (cause) {
-    logFailure("Razorpay signature verification is not configured", cause);
-    return {
-      code: "invalid_configuration",
-      error: "Payment confirmation is not configured",
-      ok: false,
-      status: 500,
-    };
-  }
-  if (!isValid) {
-    return {
-      code: "invalid_payload",
-      error: "Payment verification failed. Please contact support.",
-      ok: false,
-      status: 400,
-    };
-  }
-
   const serverSecret = getPaymentMutationSecret();
   if (!serverSecret) {
-    return {
-      code: "invalid_configuration",
-      error: "Payment confirmation is not configured",
-      ok: false,
-      status: 500,
-    };
+    return NOT_CONFIGURED;
   }
 
-  // The signature proves the payment belongs to the order, not how much was paid. Ask Razorpay.
-  let payment: VerifiedRazorpayPayment | null;
+  let booking: PaidBooking | null;
   try {
-    payment = parseRazorpayPayment(await fetchPayment(validated.paymentId));
+    booking = await findBooking(orderId);
   } catch (cause) {
-    logFailure("Razorpay payment lookup failed", cause);
-    payment = null;
+    logFailure(`Booking lookup failed: ${describeFailure(cause)}`);
+    return failure(
+      "booking_unavailable",
+      503,
+      "We could not confirm your payment yet. Please check your bookings shortly."
+    );
   }
+  if (!booking) {
+    return NOT_FOUND;
+  }
+  if (booking.status === "confirmed") {
+    return { alreadyConfirmed: true, booking, ok: true };
+  }
+  if (booking.status === "refunded") {
+    return PAYMENT_REFUNDED;
+  }
+
+  let payments: CapturedPayment[];
+  try {
+    payments = await fetchPayments(orderId);
+  } catch (cause) {
+    logFailure(`Cashfree payment lookup failed: ${describeFailure(cause)}`);
+    // The signed webhook confirms the booking independently once Cashfree is reachable.
+    return cause instanceof CashfreeNotConfiguredError
+      ? NOT_CONFIGURED
+      : failure(
+          "provider_unavailable",
+          503,
+          "We could not confirm your payment yet. Please check your bookings shortly."
+        );
+  }
+  const [payment, another] = payments;
   if (!payment) {
-    // The signed webhook confirms the booking independently once Razorpay is reachable.
-    return {
-      code: "provider_unavailable",
-      error: "We could not confirm your payment yet. Please check your bookings shortly.",
-      ok: false,
-      status: 503,
-    };
+    return failure(
+      "payment_incomplete",
+      409,
+      "Your payment has not completed. Please contact support if you were charged."
+    );
   }
-  if (payment.orderId !== validated.orderId) {
-    return {
-      code: "invalid_payload",
-      error: "Payment verification failed. Please contact support.",
-      ok: false,
-      status: 400,
-    };
-  }
-  if (payment.status === "refunded") {
-    return PAYMENT_REFUNDED;
-  }
-  if (!SUCCESSFUL_PAYMENT_STATUSES.has(payment.status)) {
-    return {
-      code: "payment_incomplete",
-      error: "Your payment has not completed. Please contact support if you were charged.",
-      ok: false,
-      status: 409,
-    };
+  if (another) {
+    // Cashfree sends one of them back on its own and this answer does not say which. Confirming
+    // for that one would refund the booking with it, so the webhook, which hears of both, decides.
+    return failure(
+      "payment_unsettled",
+      503,
+      "We received your payment and are still confirming your booking. You do not need to pay again. Please check your bookings shortly."
+    );
   }
 
-  let confirmed: ConfirmedBookingResult;
   try {
-    confirmed = await confirmBooking({
-      orderId: validated.orderId,
-      paidAmount: payment.amount,
-      paidCurrency: payment.currency,
-      paymentId: validated.paymentId,
-      providerEventId: `checkout:payment.confirmed:${validated.orderId}:${validated.paymentId}`,
-      reason: "Checkout signature verified",
-      serverSecret,
-      signature: validated.signature,
-    });
+    return readConfirmation(
+      await confirmBooking({
+        orderId,
+        paidAmount: payment.amountMinor,
+        paidCurrency: payment.currency,
+        paymentId: payment.paymentId,
+        providerEventId: `checkout:payment.confirmed:${orderId}:${payment.paymentId}`,
+        reason: "Checkout payment verified with Cashfree",
+        serverSecret,
+      })
+    );
   } catch (cause) {
-    logFailure("Razorpay booking confirmation mutation failed", cause);
-    return {
-      code: "mutation_unavailable",
-      error: "Payment confirmation failed. Please contact support.",
-      ok: false,
-      status: 500,
-    };
+    logFailure(`Booking confirmation failed: ${describeFailure(cause)}`);
+    return failure(
+      "mutation_unavailable",
+      500,
+      "Payment confirmation failed. Please contact support."
+    );
   }
+}
 
-  if (confirmed?.paymentMismatch) {
-    return {
-      code: "payment_mismatch",
-      error: "Your payment did not match this booking. Our team will contact you.",
-      ok: false,
-      status: 409,
-    };
+/**
+ * A failure for the log. An error from Convex can quote the arguments, customer data and server
+ * secret included, so only Cashfree's own errors, which carry no such text, are written out.
+ */
+export function describeFailure(cause: unknown): string {
+  if (!(cause instanceof Error)) {
+    return "unknown error";
   }
-
-  if (confirmed?.paymentRefunded && !confirmed.success) {
-    return PAYMENT_REFUNDED;
-  }
-  if (confirmed?.paymentHold && !confirmed.success) {
-    return heldPaymentResult(confirmed.paymentHold);
-  }
-
-  if (!confirmed?.success) {
-    return {
-      code: "not_found",
-      error: "Booking not found for this order",
-      ok: false,
-      status: 404,
-    };
-  }
-
-  return { confirmed, ok: true };
+  return cause.name.startsWith("Cashfree") ? cause.message : cause.name;
 }
