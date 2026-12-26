@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { convexTest } from "convex-test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { createFakeGoogleDrive } from "../../test-helpers/fakeGoogleDrive";
@@ -8,6 +9,7 @@ import schema from "../schema";
 import { modules } from "../test.setup";
 import { knownPassportFields } from "./lib/passportFields";
 import { mrzCheckDigit } from "./lib/passportNameExtraction";
+import { MAX_APPLY_ITEMS } from "./passportNameScans";
 import { PASSPORT_NAME_SCAN_RETENTION_MS } from "./passportNameScanValidators";
 
 // Synthetic data only: made-up names, document numbers and dates; no real passport.
@@ -60,6 +62,7 @@ const PLAINTEXT = [
   ASHA.issue,
   "02/01/2023",
   "330101",
+  ASHA.expiry,
   "01/01/2033",
   ASHA.placeOfBirth,
   ASHA.placeOfIssue,
@@ -387,16 +390,243 @@ async function everythingStored(h: Harness) {
   );
 }
 
+/** Applies the row of one scanned file to a traveller, under the names on the page. */
+async function applyRow(
+  h: Harness,
+  latest: Awaited<ReturnType<typeof scan>>,
+  fileId: string,
+  travellerId: Id<"travellers">,
+  who: StaffKey = "ops-head"
+) {
+  const row = latest.row(fileId);
+  const { outcomes } = await h.as(who).mutation(api.crm.passportNameScans.applyNames, {
+    items: [
+      {
+        givenNames: row.givenNames ?? "",
+        reconfirm: true,
+        resultId: row.id,
+        reviewRevision: row.reviewRevision,
+        surname: row.surname ?? "",
+        travellerId,
+      },
+    ],
+    runId: latest.runId,
+  });
+  return outcomes[0];
+}
+
+/** One traveller's stored passport details, opened, or null. */
+async function passportOf(h: Harness, travellerId: Id<"travellers">) {
+  const rows = await rowsOf(h, "passportDetails");
+  const row = rows.find((candidate) => candidate.travellerId === travellerId);
+  return row ? { fields: storedFields(row.encryptedPayload), row } : null;
+}
+
+const travellerOf = async (h: Harness, id: Id<"travellers">) =>
+  await h.t.run((ctx) => ctx.db.get("travellers", id));
+
+const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+
+/** Uploads a made-up scan by hand, with whatever details staff typed. */
+async function upload(
+  h: Harness,
+  travellerId: Id<"travellers">,
+  typed: { dateOfBirth?: string; expiryDate?: string; nationality?: string; number?: string } = {},
+  content = "synthetic scan"
+) {
+  const tempStorageId = await h.t.run((ctx) =>
+    ctx.storage.store(new Blob([content], { type: "image/png" }))
+  );
+  await h.as("ops-head").action(api.crm.passportActions.encryptAndStorePassport, {
+    ...typed,
+    fileName: "synthetic.png",
+    mimeType: "image/png",
+    tempStorageId,
+    travellerId,
+  });
+}
+
+describe("applying a row", () => {
+  test("saves the details as the traveller's, unchecked, with the names", async () => {
+    const latest = await scanned();
+    const { h } = latest;
+    expect(await applyRow(h, latest, "file-asha", h.ids.asha)).toMatchObject({
+      details: "saved",
+      outcome: "applied",
+    });
+    const passport = await passportOf(h, h.ids.asha);
+    expect(passport?.fields).toEqual(ASHA_FIELDS);
+    expect(passport?.row).toMatchObject({
+      checkRevision: expect.any(Number),
+      expiryDate: ASHA.expiry,
+      lastFour: "4567",
+      // The same hash the spreadsheet import makes, so either finds the other's duplicate.
+      passportNumberHash: sha256(ASHA.number),
+      status: "Received",
+    });
+    expect(passport?.row.checkStatus).toBeUndefined();
+    expect(await travellerOf(h, h.ids.asha)).toMatchObject({
+      hasPassportScan: false,
+      passportExpiryDate: ASHA.expiry,
+      passportStatus: "Received",
+      surname: "VERMA",
+    });
+  });
+
+  test("keeps the scan's warnings with the details", async () => {
+    const h = await seed();
+    await connect(h);
+    addPassport("file-asha", ASHA);
+    fake.updateFile("file-asha", {
+      ocrText: dataPage(ASHA).replace(`Passport No.\n${ASHA.number}`, ""),
+    });
+    await applyRow(h, { ...(await scan(h)) }, "file-asha", h.ids.asha);
+    expect((await passportOf(h, h.ids.asha))?.row.checkWarnings).toEqual(["number_unconfirmed"]);
+  });
+
+  test("never touches passport details the traveller already has", async () => {
+    const latest = await scanned();
+    const { h } = latest;
+    await upload(h, h.ids.asha, { number: "Y7654321" });
+    const before = await passportOf(h, h.ids.asha);
+    expect(await applyRow(h, latest, "file-asha", h.ids.asha)).toMatchObject({
+      details: "kept_existing",
+      outcome: "applied",
+    });
+    expect(await passportOf(h, h.ids.asha)).toEqual(before);
+  });
+
+  test("never touches stored details that cannot be opened", async () => {
+    const latest = await scanned();
+    const { h } = latest;
+    await h.t.run((ctx) =>
+      ctx.db.insert("passportDetails", {
+        createdAt: 1,
+        createdBy: "synthetic",
+        encryptedPayload: "not:a:payload",
+        travellerId: h.ids.asha,
+        updatedAt: 1,
+      })
+    );
+    expect(await applyRow(h, latest, "file-asha", h.ids.asha)).toMatchObject({
+      details: "kept_existing",
+    });
+    const [stored] = await rowsOf(h, "passportDetails");
+    expect(stored).toMatchObject({ encryptedPayload: "not:a:payload", updatedAt: 1 });
+  });
+
+  test("fills in a scan uploaded without details, and keeps the file", async () => {
+    const latest = await scanned();
+    const { h } = latest;
+    await upload(h, h.ids.asha);
+    const before = await passportOf(h, h.ids.asha);
+    expect(before?.fields).toEqual({});
+    expect(await applyRow(h, latest, "file-asha", h.ids.asha)).toMatchObject({ details: "saved" });
+    const after = await passportOf(h, h.ids.asha);
+    expect(after?.fields).toEqual(ASHA_FIELDS);
+    expect(after?.row.storageId).toBe(before?.row.storageId);
+    expect(await travellerOf(h, h.ids.asha)).toMatchObject({ hasPassportScan: true });
+  });
+
+  test("a page with no readable detail applies the names alone", async () => {
+    const h = await seed();
+    await connect(h);
+    fake.addFile(FOLDER, {
+      id: "file-asha",
+      mimeType: "image/jpeg",
+      name: "asha.jpg",
+      ocrText: "Surname\nVERMA\nGiven Name(s)\nASHA",
+    });
+    const latest = await scan(h);
+    expect(await applyRow(h, latest, "file-asha", h.ids.asha)).toMatchObject({
+      details: "none_read",
+      outcome: "applied",
+    });
+    expect(await passportOf(h, h.ids.asha)).toBeNull();
+  });
+
+  test("a refused or repeated apply writes no details", async () => {
+    const latest = await scanned();
+    const { h } = latest;
+    const refused = await applyRow(h, latest, "file-asha", h.ids.other);
+    expect(refused).toMatchObject({ outcome: "refused" });
+    expect(refused).not.toHaveProperty("details");
+    expect(await rowsOf(h, "passportDetails")).toEqual([]);
+    await applyRow(h, latest, "file-asha", h.ids.asha);
+    const before = await passportOf(h, h.ids.asha);
+    vi.setSystemTime(Date.now() + 1000);
+    const repeated = await applyRow(h, latest, "file-asha", h.ids.asha);
+    expect(repeated).toMatchObject({ outcome: "already_applied" });
+    expect(repeated).not.toHaveProperty("details");
+    expect(await passportOf(h, h.ids.asha)).toEqual(before);
+  });
+
+  test.each(["accounts", "external", "tm", "operations"] as const)(
+    "%s cannot apply details where they cannot scan",
+    async (who) => {
+      const latest = await scanned();
+      const { h } = latest;
+      // The Operations executive works on other Job Cards only.
+      await h.t.run((ctx) =>
+        ctx.db.patch("jobCards", h.ids.jobA, { operationsOwnerId: undefined })
+      );
+      await expect(applyRow(h, latest, "file-asha", h.ids.asha, who)).rejects.toThrow("FORBIDDEN");
+      expect(await rowsOf(h, "passportDetails")).toEqual([]);
+    }
+  );
+
+  test("a full batch of rows with details fits one apply call", async () => {
+    const h = await seed();
+    await connect(h);
+    const travellers = await h.t.run(
+      async (ctx) =>
+        await Promise.all(
+          Array.from({ length: MAX_APPLY_ITEMS }, async (_, index) => {
+            const { _creationTime, _id, ...asha } = (await ctx.db.get(
+              "travellers",
+              h.ids.asha
+            )) as Doc<"travellers">;
+            return await ctx.db.insert("travellers", { ...asha, fullName: `Specimen ${index}` });
+          })
+        )
+    );
+    for (const [index] of travellers.entries()) {
+      addPassport(`file-${index}`, { ...ASHA, number: `Z${1_000_000 + index}` });
+    }
+    const latest = await scan(h);
+    const { outcomes } = await h.as("ops-head").mutation(api.crm.passportNameScans.applyNames, {
+      items: travellers.map((travellerId, index) => {
+        const row = latest.row(`file-${index}`);
+        return {
+          givenNames: row.givenNames ?? "",
+          resultId: row.id,
+          reviewRevision: row.reviewRevision,
+          surname: row.surname ?? "",
+          travellerId,
+        };
+      }),
+      runId: latest.runId,
+    });
+    expect(outcomes.filter((outcome) => outcome.details === "saved")).toHaveLength(MAX_APPLY_ITEMS);
+  });
+});
+
 describe("no plaintext", () => {
-  test("a scan leaves no passport detail in any table, scheduled call or log", async () => {
+  test("a scan and an apply leave no passport detail in any table, scheduled call or log", async () => {
     const logs = (["log", "error", "warn"] as const).map((level) =>
       vi.spyOn(console, level).mockImplementation(() => undefined)
     );
-    const { h } = await scanned();
-    const stored = await everythingStored(h);
+    const latest = await scanned();
+    const { h } = latest;
+    const scannedOnly = await everythingStored(h);
+    expect(await applyRow(h, latest, "file-asha", h.ids.asha)).toMatchObject({ details: "saved" });
+    await h.t.finishAllScheduledFunctions(vi.runAllTimers);
+    // The expiry date is stored in the clear by design, for the expiry lists and warnings.
+    const stored = (await everythingStored(h)).replaceAll(`"${ASHA.expiry}"`, "");
     expect(stored).toContain("processBatch");
     const logged = JSON.stringify(logs.flatMap((spy) => spy.mock.calls));
     for (const secret of PLAINTEXT) {
+      expect(scannedOnly).not.toContain(secret);
       expect(stored).not.toContain(secret);
       expect(logged).not.toContain(secret);
     }

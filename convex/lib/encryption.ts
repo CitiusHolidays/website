@@ -96,13 +96,9 @@ function decrypt(encryptedData: string, parseJson = true): EncryptedPassportDeta
     nationality: parsed.nationality,
     number: parsed.number,
     // Absent from every payload written before the passport check existed.
-    ...("placeOfBirth" in parsed && isRuntimeString(parsed.placeOfBirth)
-      ? { placeOfBirth: parsed.placeOfBirth }
-      : {}),
-    ...("placeOfIssue" in parsed && isRuntimeString(parsed.placeOfIssue)
-      ? { placeOfIssue: parsed.placeOfIssue }
-      : {}),
-    ...("sex" in parsed && isRuntimeString(parsed.sex) ? { sex: parsed.sex } : {}),
+    placeOfBirth: isRuntimeString(parsed.placeOfBirth) ? parsed.placeOfBirth : undefined,
+    placeOfIssue: isRuntimeString(parsed.placeOfIssue) ? parsed.placeOfIssue : undefined,
+    sex: isRuntimeString(parsed.sex) ? parsed.sex : undefined,
   };
 }
 

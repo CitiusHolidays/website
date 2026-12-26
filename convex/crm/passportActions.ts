@@ -10,7 +10,8 @@ import {
   decryptPassportDetails,
   EncryptionConfigurationError,
   encryptBuffer,
-  encryptPassportDetails,
+  encryptPassportFields,
+  hash,
 } from "../lib/encryption";
 import { hasOwnKey } from "../lib/runtimeValues";
 import { cleanupUnreferencedUpload } from "./attachmentStorage";
@@ -20,6 +21,7 @@ import {
   fileOperationSuccessValidator,
   uploadUrlResultValidator,
 } from "./fileReturnContracts";
+import { knownPassportFields } from "./lib/passportFields";
 import { enforcePortalFileDownloadLimit } from "./lib/portalFileDownloadLimit";
 import { PERMISSIONS } from "./lib/rolePolicy";
 import { passportDocumentResultValidator } from "./operationsReturnContracts";
@@ -92,31 +94,25 @@ function passportUploadValidationError(
   return { message: null, resolvedMimeType };
 }
 
-function encryptPassportDetailsPayload(args: {
+/** The details typed beside an upload, whichever of them were typed; blanks stay unknown. */
+function typedPassportDetails(args: {
   dateOfBirth?: string;
   expiryDate?: string;
   nationality?: string;
   number?: string;
 }) {
-  if (args.number && args.expiryDate && args.nationality && args.dateOfBirth) {
-    return {
-      encryptedPayload: encryptPassportDetails({
-        dateOfBirth: args.dateOfBirth,
-        expiryDate: args.expiryDate,
-        nationality: args.nationality,
-        number: args.number,
-      }),
-      lastFour: args.number.trim().slice(-4),
-    };
-  }
+  const fields = knownPassportFields({
+    dateOfBirth: args.dateOfBirth,
+    expiryDate: args.expiryDate,
+    nationality: args.nationality,
+    number: args.number,
+  });
   return {
-    encryptedPayload: encryptPassportDetails({
-      dateOfBirth: "UNKNOWN",
-      expiryDate: "UNKNOWN",
-      nationality: "UNKNOWN",
-      number: "UNKNOWN",
-    }),
-    lastFour: "",
+    encryptedPayload: encryptPassportFields(fields),
+    expiryDate: normalizePassportExpiryDate(fields.expiryDate),
+    lastFour: fields.number?.slice(-4),
+    // The same hash as the spreadsheet import, so the same number is found either way.
+    passportNumberHash: fields.number ? hash(fields.number.toUpperCase()) : undefined,
   };
 }
 
@@ -191,14 +187,10 @@ export const encryptAndStorePassport = action({
         new Blob([new Uint8Array(encryptedBuffer)], { type: "application/octet-stream" })
       );
 
-      const { encryptedPayload, lastFour } = encryptPassportDetailsPayload(args);
-
       displacedStorageId = await ctx.runMutation(internal.crm.passport.savePassportMetadata, {
+        ...typedPassportDetails(args),
         createdBy: access.authUserId || "unknown",
-        encryptedPayload,
-        expiryDate: normalizePassportExpiryDate(args.expiryDate),
         fileName: args.fileName,
-        lastFour: lastFour || undefined,
         mimeType: resolvedMimeType,
         storageId: encryptedStorageId,
         travellerId: args.travellerId,

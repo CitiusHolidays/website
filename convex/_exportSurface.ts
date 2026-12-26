@@ -205,7 +205,6 @@ export const __convexExportSurface = [
   crm_ops.removeManyTourManagers,
   crm_passport.getPassportMetadata,
   crm_passport.savePassportMetadata,
-  crm_passport.savePassportDetailsOnly,
   crm_passport.deletePassportMetadata,
   crm_passport.logViewActivity,
   crm_proposalAttachments.publicProposalAttachment,

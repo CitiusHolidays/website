@@ -2,9 +2,16 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { fieldPassportVariantValidator } from "./crm/fieldPassportOpenPolicy";
 import { leaveTypeValidator } from "./crm/leavePolicy";
+import {
+  passportCheckDecisionValidator,
+  passportCorrectionReasonValidator,
+} from "./crm/lib/passportCheckRules";
 import { staffRoleValidator } from "./crm/lib/rolePolicy";
 import { officeCheckInTables } from "./crm/officeCheckInValidators";
-import { passportNameScanTables } from "./crm/passportNameScanValidators";
+import {
+  passportDetailWarningValidator,
+  passportNameScanTables,
+} from "./crm/passportNameScanValidators";
 import {
   contractingStatusValidator,
   inboundSourceValidator,
@@ -2272,6 +2279,14 @@ export default defineSchema({
     .index("by_workDate", ["workDate"]),
 
   passportDetails: defineTable({
+    checkedAt: v.optional(v.number()),
+    checkedBy: v.optional(v.id("staffUsers")),
+    // The staff check (ADR 0022). No status is pending; any change of the details or the scan
+    // clears the decision, and `checkRevision` grows with every change.
+    checkReason: v.optional(passportCorrectionReasonValidator),
+    checkRevision: v.optional(v.number()),
+    checkStatus: v.optional(passportCheckDecisionValidator),
+    checkWarnings: v.optional(v.array(passportDetailWarningValidator)),
     createdAt: v.number(),
     createdBy: v.string(),
     encryptedPayload: v.string(),
@@ -2289,8 +2304,9 @@ export default defineSchema({
     .index("by_passportNumberHash", ["passportNumberHash"])
     .index("by_storageId", ["storageId"]),
 
-  // Passport Name Scan (ADR 0021): names read from a Drive folder, held for staff review and
-  // purged 30 days after the scan last started. Names only; no other passport data.
+  // Passport Name Scan (ADR 0021, ADR 0022): names read from a Drive folder, and the other
+  // passport fields as ciphertext, held for staff review and purged 30 days after the scan last
+  // started.
   passportNameScanApplications: defineTable(passportNameScanTables.passportNameScanApplications)
     .index("by_resultId", ["resultId"])
     .index("by_runId", ["runId"])
@@ -3474,6 +3490,8 @@ export default defineSchema({
         recordedByStaffId: v.optional(v.id("staffUsers")),
       })
     ),
+    // A copy of `passportDetails.checkStatus` for lists; absent means pending.
+    passportCheckStatus: v.optional(passportCheckDecisionValidator),
     passportExpiryDate: v.optional(v.string()),
     passportStatus: v.optional(v.string()),
     paymentType,

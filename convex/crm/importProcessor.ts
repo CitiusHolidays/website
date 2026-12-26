@@ -13,7 +13,9 @@ import {
 } from "./importWorkerPolicy";
 import { createActivity, jobCardRecordGrant, PERMISSIONS, type PortalAccess } from "./lib";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
+import { nextPassportCheckRevision, pendingPassportCheck } from "./lib/passportCheckRules";
 import { buildTravellerListSearchText, markListSearchDirty } from "./listSearch";
+import { passportDetailsOf, passportPayloadAddsNothing } from "./passportDetailsWrite";
 import {
   isPnrInGroup,
   type TravellerGroupScope,
@@ -945,21 +947,38 @@ async function upsertImportedPassport(
   if (!row.encryptedPassportPayload) {
     return;
   }
-  const existingPassport = await ctx.db
-    .query("passportDetails")
-    .withIndex("by_travellerId", (q) => q.eq("travellerId", travellerId))
-    .unique();
+  const existingPassport = await passportDetailsOf(ctx, travellerId);
+  // A sheet that repeats what is stored changes nothing, so the staff check stands. Anything else
+  // replaces the details and puts the check back to pending.
+  const unchanged =
+    existingPassport !== null &&
+    (await passportPayloadAddsNothing(
+      existingPassport.encryptedPayload,
+      row.encryptedPassportPayload
+    ));
   const passportPatch: RuntimeObject = {
     encryptedPayload: row.encryptedPassportPayload,
     lastFour: row.passportLastFour,
     passportNumberHash: row.passportNumberHash,
+    ...pendingPassportCheck(existingPassport, now),
     status: "Received",
     updatedAt: now,
   };
   if (row.passportExpiryDate) {
     passportPatch.expiryDate = row.passportExpiryDate;
   }
-  if (existingPassport) {
+  if (existingPassport && unchanged) {
+    if (row.passportNumberHash && !existingPassport.passportNumberHash) {
+      // An upload from before uploads stored the hash: the number is the same one.
+      await patchWithE2eOwnership(
+        ctx,
+        "passportDetails",
+        existingPassport._id,
+        { passportNumberHash: row.passportNumberHash },
+        { authUserId: access.authUserId }
+      );
+    }
+  } else if (existingPassport) {
     await patchWithE2eOwnership(ctx, "passportDetails", existingPassport._id, passportPatch, {
       authUserId: access.authUserId,
     });
@@ -968,6 +987,7 @@ async function upsertImportedPassport(
       ctx,
       "passportDetails",
       {
+        checkRevision: nextPassportCheckRevision(null, now),
         createdAt: now,
         createdBy: access.authUserId ?? "unknown",
         encryptedPayload: row.encryptedPassportPayload,
@@ -998,7 +1018,10 @@ async function upsertImportedPassport(
     "travellers",
     travellerId,
     {
-      passportExpiryDate: row.passportExpiryDate,
+      ...propertiesWhen(!unchanged, () => ({
+        passportCheckStatus: undefined,
+        passportExpiryDate: row.passportExpiryDate,
+      })),
       passportStatus: "Received",
       updatedAt: now,
     },

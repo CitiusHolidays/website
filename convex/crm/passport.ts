@@ -1,65 +1,49 @@
 import { ConvexError, v } from "convex/values";
-import type { Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internalMutation, internalQuery, query } from "../_generated/server";
-import type { RuntimeObject } from "../lib/runtimeValues";
 import {
   invalidateDocumentPreviewSource,
   scheduleDocumentPreviewPreparation,
 } from "./documentPreviewLifecycle";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import { jobCardRecordGrant, PERMISSIONS, requireStaff } from "./lib";
-import { buildTravellerListSearchText, markListSearchDirty } from "./listSearch";
 import { passportMetadataResultValidator } from "./operationsReturnContracts";
+import {
+  passportDetailsOf,
+  passportPayloadAddsNothing,
+  patchPassportTraveller,
+  savePassportDetails,
+} from "./passportDetailsWrite";
 import { normalizePassportExpiryDate } from "./passportExpiry";
 import { canReadPassportInStaffWorkspace } from "./passportPolicy";
 
-async function passportTravellerPatch(
-  ctx: MutationCtx,
-  travellerId: Id<"travellers">,
-  patch: RuntimeObject
-) {
-  const traveller = await ctx.db.get("travellers", travellerId);
-  if (!traveller) {
-    throw new ConvexError("Invalid traveller id");
-  }
-  const job = await ctx.db.get("jobCards", traveller.jobCardId);
-  const nextTraveller = { ...traveller, ...patch };
-  return {
-    ...patch,
-    listSearchText: buildTravellerListSearchText(nextTraveller, {
-      jobCode: job?.jobCode,
-      travelBatchReference: nextTraveller.travelBatchReference,
-    }),
-  };
-}
-
-export async function loadPassportMetadata(
+/** The traveller, its Job Card and its passport details, once the caller may read them. */
+export async function requirePassportTraveller(
   ctx: QueryCtx | MutationCtx,
   travellerIdRaw: string,
-  permission = PERMISSIONS.VIEW_VISA
+  permission: string
 ) {
   const access = await requireStaff(ctx, permission);
-  const travellerIdNormalized = ctx.db.normalizeId("travellers", travellerIdRaw);
-  if (!travellerIdNormalized) {
-    throw new ConvexError("FORBIDDEN");
-  }
-  const traveller = await ctx.db.get("travellers", travellerIdNormalized);
-  if (!traveller) {
-    throw new ConvexError("FORBIDDEN");
-  }
-  const job = await ctx.db.get("jobCards", traveller.jobCardId);
-  if (!job) {
+  const travellerId = ctx.db.normalizeId("travellers", travellerIdRaw);
+  const traveller = travellerId ? await ctx.db.get("travellers", travellerId) : null;
+  const job = traveller ? await ctx.db.get("jobCards", traveller.jobCardId) : null;
+  if (!(traveller && job)) {
     throw new ConvexError("FORBIDDEN");
   }
   const linkedQuery = job.queryId ? await ctx.db.get("queries", job.queryId) : null;
-  if (!canReadPassportInStaffWorkspace(access, jobCardRecordGrant(access, job, linkedQuery))) {
+  const grant = jobCardRecordGrant(access, job, linkedQuery);
+  if (!canReadPassportInStaffWorkspace(access, grant)) {
     throw new ConvexError("FORBIDDEN");
   }
-  const row = await ctx.db
-    .query("passportDetails")
-    .withIndex("by_travellerId", (q) => q.eq("travellerId", travellerIdNormalized))
-    .unique();
+  return { access, details: await passportDetailsOf(ctx, traveller._id), grant, traveller };
+}
+
+export async function loadPassportMetadata(ctx: QueryCtx | MutationCtx, travellerIdRaw: string) {
+  const { details: row } = await requirePassportTraveller(
+    ctx,
+    travellerIdRaw,
+    PERMISSIONS.VIEW_VISA
+  );
   if (!row) {
     return null;
   }
@@ -97,129 +81,47 @@ export const savePassportMetadata = internalMutation({
     travellerId: v.string(),
   },
   handler: async (ctx, args) => {
-    await loadPassportMetadata(ctx, args.travellerId, PERMISSIONS.MANAGE_VISA);
-    const travellerId = ctx.db.normalizeId("travellers", args.travellerId);
-    if (!travellerId) {
-      throw new ConvexError("Invalid traveller id");
-    }
-
-    const now = Date.now();
-    const expiryDate = normalizePassportExpiryDate(args.expiryDate);
-    const existing = await ctx.db
-      .query("passportDetails")
-      .withIndex("by_travellerId", (q) => q.eq("travellerId", travellerId))
-      .unique();
-    const displacedStorageId = existing?.storageId ?? null;
-    await invalidateDocumentPreviewSource(ctx, "passport", String(travellerId));
-
-    if (existing) {
-      await ctx.db.patch("passportDetails", existing._id, {
-        encryptedPayload: args.encryptedPayload,
-        expiryDate,
-        fileName: args.fileName,
-        lastFour: args.lastFour,
-        mimeType: args.mimeType,
-        passportNumberHash: args.passportNumberHash,
-        status: "Received",
-        storageId: args.storageId,
-        updatedAt: now,
-      });
-    } else {
-      await ctx.db.insert("passportDetails", {
-        createdAt: now,
-        createdBy: args.createdBy,
-        encryptedPayload: args.encryptedPayload,
-        expiryDate,
-        fileName: args.fileName,
-        lastFour: args.lastFour,
-        mimeType: args.mimeType,
-        passportNumberHash: args.passportNumberHash,
-        status: "Received",
-        storageId: args.storageId,
-        travellerId,
-        updatedAt: now,
-      });
-    }
-
-    await ctx.db.patch(
-      "travellers",
-      travellerId,
-      await passportTravellerPatch(ctx, travellerId, {
-        hasPassportScan: true,
-        passportExpiryDate: expiryDate,
-        passportStatus: "Received",
-        updatedAt: now,
-      })
+    const { details: existing, traveller } = await requirePassportTraveller(
+      ctx,
+      args.travellerId,
+      PERMISSIONS.MANAGE_VISA
     );
-    await markListSearchDirty(ctx, "travellers", String(travellerId));
-    await scheduleCrmMetricSync(ctx, "travellers", String(travellerId));
-    await scheduleDocumentPreviewPreparation(ctx, "passport", String(travellerId));
+    await invalidateDocumentPreviewSource(ctx, "passport", String(traveller._id));
+    // A new scan sent without details, or with the ones already stored, keeps the stored ones.
+    // The file is new either way, so the staff check starts again.
+    const displacedStorageId = existing?.storageId ?? null;
+    const kept =
+      existing &&
+      (await passportPayloadAddsNothing(existing.encryptedPayload, args.encryptedPayload))
+        ? existing
+        : null;
+    await savePassportDetails(ctx, {
+      createdBy: args.createdBy,
+      details: kept
+        ? {
+            encryptedPayload: kept.encryptedPayload,
+            expiryDate: kept.expiryDate,
+            lastFour: kept.lastFour,
+            passportNumberHash: kept.passportNumberHash ?? args.passportNumberHash,
+          }
+        : {
+            encryptedPayload: args.encryptedPayload,
+            expiryDate: normalizePassportExpiryDate(args.expiryDate),
+            lastFour: args.lastFour,
+            passportNumberHash: args.passportNumberHash,
+          },
+      existing,
+      file: { fileName: args.fileName, mimeType: args.mimeType, storageId: args.storageId },
+      now: Date.now(),
+      travellerId: traveller._id,
+      // Still true of the details that stay.
+      warnings: kept?.checkWarnings,
+    });
+    await scheduleDocumentPreviewPreparation(ctx, "passport", String(traveller._id));
 
     return displacedStorageId;
   },
   returns: v.union(v.id("_storage"), v.null()),
-});
-
-export const savePassportDetailsOnly = internalMutation({
-  args: {
-    createdBy: v.string(),
-    encryptedPayload: v.string(),
-    expiryDate: v.optional(v.string()),
-    lastFour: v.optional(v.string()),
-    passportNumberHash: v.optional(v.string()),
-    travellerId: v.string(),
-  },
-  handler: async (ctx, args) => {
-    const travellerId = ctx.db.normalizeId("travellers", args.travellerId);
-    if (!travellerId) {
-      throw new ConvexError("Invalid traveller id");
-    }
-
-    const now = Date.now();
-    const expiryDate = normalizePassportExpiryDate(args.expiryDate);
-    const existing = await ctx.db
-      .query("passportDetails")
-      .withIndex("by_travellerId", (q) => q.eq("travellerId", travellerId))
-      .unique();
-
-    if (existing) {
-      await ctx.db.patch("passportDetails", existing._id, {
-        encryptedPayload: args.encryptedPayload,
-        expiryDate,
-        lastFour: args.lastFour,
-        passportNumberHash: args.passportNumberHash,
-        status: "Received",
-        updatedAt: now,
-      });
-    } else {
-      await ctx.db.insert("passportDetails", {
-        createdAt: now,
-        createdBy: args.createdBy,
-        encryptedPayload: args.encryptedPayload,
-        expiryDate,
-        lastFour: args.lastFour,
-        passportNumberHash: args.passportNumberHash,
-        status: "Received",
-        travellerId,
-        updatedAt: now,
-      });
-    }
-
-    await ctx.db.patch(
-      "travellers",
-      travellerId,
-      await passportTravellerPatch(ctx, travellerId, {
-        hasPassportScan: Boolean(existing?.storageId),
-        passportExpiryDate: expiryDate,
-        passportStatus: "Received",
-        updatedAt: now,
-      })
-    );
-    await markListSearchDirty(ctx, "travellers", String(travellerId));
-    await scheduleCrmMetricSync(ctx, "travellers", String(travellerId));
-    return null;
-  },
-  returns: v.null(),
 });
 
 export const deletePassportMetadata = internalMutation({
@@ -227,36 +129,22 @@ export const deletePassportMetadata = internalMutation({
     travellerId: v.string(),
   },
   handler: async (ctx, args) => {
-    await loadPassportMetadata(ctx, args.travellerId, PERMISSIONS.MANAGE_VISA);
-
-    const travellerIdNormalized = ctx.db.normalizeId("travellers", args.travellerId);
-    if (!travellerIdNormalized) {
-      return null;
-    }
-
-    const existing = await ctx.db
-      .query("passportDetails")
-      .withIndex("by_travellerId", (q) => q.eq("travellerId", travellerIdNormalized))
-      .unique();
-
+    const { details: existing, traveller } = await requirePassportTraveller(
+      ctx,
+      args.travellerId,
+      PERMISSIONS.MANAGE_VISA
+    );
     if (existing) {
-      await invalidateDocumentPreviewSource(ctx, "passport", String(travellerIdNormalized));
+      await invalidateDocumentPreviewSource(ctx, "passport", String(traveller._id));
       await ctx.db.delete("passportDetails", existing._id);
     }
-
-    await ctx.db.patch(
-      "travellers",
-      travellerIdNormalized,
-      await passportTravellerPatch(ctx, travellerIdNormalized, {
-        hasPassportScan: false,
-        passportExpiryDate: undefined,
-        passportStatus: "Pending",
-        updatedAt: Date.now(),
-      })
-    );
-    await markListSearchDirty(ctx, "travellers", String(travellerIdNormalized));
-    await scheduleCrmMetricSync(ctx, "travellers", String(travellerIdNormalized));
-
+    await patchPassportTraveller(ctx, traveller._id, {
+      hasPassportScan: false,
+      passportCheckStatus: undefined,
+      passportExpiryDate: undefined,
+      passportStatus: "Pending",
+      updatedAt: Date.now(),
+    });
     return existing?.storageId ?? null;
   },
   returns: v.union(v.id("_storage"), v.null()),

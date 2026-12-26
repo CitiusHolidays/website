@@ -3,6 +3,7 @@ import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internalMutation, internalQuery, mutation, query } from "../_generated/server";
+import { hashPassportNumber } from "../lib/passportPayloadCrypto";
 import {
   connectionStateValidator,
   googleDriveConnectionState,
@@ -12,9 +13,16 @@ import {
 import { jobCardRecordGrant, PERMISSIONS, type PortalAccess, requireStaff } from "./lib";
 import { parseDriveFolderId } from "./lib/driveFolderLink";
 import { DRIVE_OCR_MIME_TYPES, MAX_OCR_SOURCE_BYTES } from "./lib/googleDriveApi";
+import { passportFieldNames } from "./lib/passportFields";
 import { checkPassportName } from "./lib/passportNameExtraction";
 import { suggestTravellerForPassportName } from "./lib/passportNameMatching";
 import { portalAccessForStaff } from "./lib/staffAccess";
+import {
+  passportDetailsOf,
+  readPassportPayload,
+  savePassportDetails,
+} from "./passportDetailsWrite";
+import { normalizePassportExpiryDate } from "./passportExpiry";
 import {
   PASSPORT_NAME_SCAN_BATCH_SIZE,
   PASSPORT_NAME_SCAN_FILE_CAP,
@@ -37,8 +45,9 @@ import {
 import { applyTravellerNames } from "./travellers";
 
 /**
- * Passport Name Scan (ADR 0021): read names from a Google Drive folder of passport scans for one
- * Job Card, suggest the matching traveller, and apply only the names a staff member confirms.
+ * Passport Name Scan (ADR 0021, ADR 0022): read a Google Drive folder of passport scans for one
+ * Job Card, suggest the matching traveller, and apply the names a staff member confirms. The other
+ * passport fields travel with the names, encrypted, and reach the traveller unchecked.
  * Authority is the passport upload authority on that Job Card, checked on the server for every
  * call; nothing the browser sends is authority. The invariants this module keeps, and the tests
  * that enforce them, are in docs/passport-name-scan-invariants.md.
@@ -508,7 +517,15 @@ type RefusalReason =
   | "traveller_not_on_job_card"
   | "would_clear_name";
 
+/**
+ * What became of the row's other passport fields, as a content-free word: `saved` as the
+ * traveller's details, to be checked; `kept_existing` because the traveller already had some,
+ * which a scan never replaces; `none_read` because the row holds none.
+ */
+type DetailsOutcome = "kept_existing" | "none_read" | "saved";
+
 interface ApplyOutcome {
+  details?: DetailsOutcome;
   outcome: "already_applied" | "applied" | "refused";
   reason?: RefusalReason;
   resultId: string;
@@ -525,6 +542,10 @@ interface ApplyItem {
 }
 
 const applyOutcomeValidator = v.object({
+  /** Present only when this call applied the row. */
+  details: v.optional(
+    v.union(v.literal("saved"), v.literal("kept_existing"), v.literal("none_read"))
+  ),
   outcome: v.union(v.literal("applied"), v.literal("already_applied"), v.literal("refused")),
   reason: v.optional(refusalReasonValidator),
   resultId: v.string(),
@@ -547,6 +568,8 @@ function duplicateTravellers(items: ApplyItem[]) {
  * earlier application from another row named, or a name that would clear a stored given name or
  * surname, needs the row's explicit confirmation. The caller must hold passport upload and
  * traveller edit authority there. Re-applying the same row with the same names changes nothing.
+ * The row's other passport fields are saved in the same transaction, waiting for the staff check,
+ * unless the traveller already has passport details.
  */
 export const applyNames = mutation({
   args: {
@@ -629,6 +652,42 @@ async function namedByAnotherRow(
   return applications.some((application) => application.resultId !== result._id);
 }
 
+/** Saves the row's encrypted details as the traveller's unchecked passport details. */
+async function applyScannedDetails(
+  ctx: MutationCtx,
+  access: PortalAccess,
+  result: Doc<"passportNameScanResults">,
+  travellerId: Id<"travellers">
+): Promise<DetailsOutcome> {
+  const ciphertext = result.detailsCiphertext;
+  const fields = ciphertext ? await readPassportPayload(ciphertext) : null;
+  if (!(ciphertext && fields)) {
+    return "none_read";
+  }
+  const existing = await passportDetailsOf(ctx, travellerId);
+  if (existing) {
+    const stored = await readPassportPayload(existing.encryptedPayload);
+    // Details that cannot be opened may still be real ones.
+    if (!stored || passportFieldNames(stored).length > 0) {
+      return "kept_existing";
+    }
+  }
+  await savePassportDetails(ctx, {
+    createdBy: access.authUserId || "unknown",
+    details: {
+      encryptedPayload: ciphertext,
+      expiryDate: normalizePassportExpiryDate(fields.expiryDate),
+      lastFour: fields.number?.slice(-4),
+      passportNumberHash: fields.number ? await hashPassportNumber(fields.number) : undefined,
+    },
+    existing,
+    now: Date.now(),
+    travellerId,
+    warnings: result.detailsWarnings,
+  });
+  return "saved";
+}
+
 async function applyOne(
   ctx: MutationCtx,
   input: {
@@ -686,6 +745,7 @@ async function applyOne(
     givenNames: names.givenNames,
     surname: names.surname,
   });
+  const details = await applyScannedDetails(ctx, access, result, traveller._id);
   const now = Date.now();
   await Promise.all([
     ctx.db.patch("passportNameScanResults", result._id, {
@@ -704,7 +764,7 @@ async function applyOne(
       travellerId: traveller._id,
     }),
   ]);
-  return { outcome: "applied", resultId: item.resultId };
+  return { details, outcome: "applied", resultId: item.resultId };
 }
 
 export const dismissResult = mutation({
