@@ -16,7 +16,7 @@ export function minorToRupees(minor: number): number {
 }
 
 /** Exact paise for a rupee number or decimal string; null for anything it cannot carry exactly. */
-export function rupeesToMinor(value: unknown): number | null {
+export function rupeesToMinor<Value>(value: Value): number | null {
   if (!(isRuntimeNumber(value) || isRuntimeString(value))) {
     return null;
   }

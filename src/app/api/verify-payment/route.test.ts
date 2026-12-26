@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
-import type { JsonValue } from "@/lib/jsonValue";
+import type { JsonObject, JsonValue } from "@/lib/jsonValue";
 
 const ORDER = "cit_bk_0123456789abcdef";
 const SETTINGS = {
@@ -9,11 +9,11 @@ const SETTINGS = {
   PAYMENT_MUTATION_SECRET: "fake-server-secret",
 };
 
-let mutations: unknown[] = [];
+let mutations: JsonObject[] = [];
 let ownBooking: { id: string; status: string } | null = null;
 
 mock.module("@/lib/auth-server", () => ({
-  fetchAuthMutation: (_mutation: unknown, args: unknown) => {
+  fetchAuthMutation: <Mutation>(_mutation: Mutation, args: JsonObject) => {
     mutations.push(args);
     return Promise.resolve({
       booking: { confirmedAt: 1, id: "booking_1", status: "confirmed", userEmail: "a@b.invalid" },

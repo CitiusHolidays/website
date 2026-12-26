@@ -29,7 +29,7 @@ let spies: ReturnType<typeof spyOn>[] = [];
 beforeEach(() => {
   Object.assign(process.env, SETTINGS);
   logs = [];
-  const keep = (message: unknown) => {
+  const keep = (message: string) => {
     logs.push(String(message));
   };
   spies = [
