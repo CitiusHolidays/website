@@ -65,6 +65,35 @@ Completed workbooks expire after 15 minutes. The browser receives a same-origin 
 
 Editable sources: [Mermaid](../diagrams/passenger-export-operation.mmd) and [Excalidraw scene](../diagrams/passenger-export-operation.excalidraw).
 
+### Dates and passport validity on the sheets
+
+Every date on the five passenger-family sheets prints as `DD-MMM-YYYY` with an English month name,
+such as `05-Jan-2031`. A stored value that is not a real calendar date prints as it is stored. Import
+reads this format in any browser time zone. It still reads the `DD/MM/YYYY` of older exports, ISO
+dates and Excel date cells.
+
+The passport and visa sheets carry `PP Valid for Travel Yes /No`. The export decides it from two
+stored dates, with the six-month rule (183 days) of `convex/crm/passportExpiry.ts`, when it writes the
+workbook. The first matching row applies:
+
+| Cell | When |
+| --- | --- |
+| Blank | The expiry date is missing or not a real calendar date |
+| `No` | The passport expired before today (the calendar day in India), whatever the travel date |
+| Blank | The travel date is missing or not a real calendar date |
+| `No` | The passport expires less than 183 days after the travel date |
+| Blank | The passport number is missing |
+| `Yes` | The passport expires 183 days or more after the travel date |
+
+The travel date is the start date of the guest's Travel Batch, then the Job Card's, then the
+traveller's own Travel Date. The traveller's own date comes last because it is copied from the Job
+Card when the traveller is added and does not follow when the trip moves. An export that resumes from
+source chunks stored without a travel date leaves those rows blank, or `No` when the passport has
+expired. Generate a new export to have them decided.
+
+Import never stores this column. A row with a passport number is recorded as Received whether the
+cell says `Yes`, `No` or nothing, and its validity is worked out again from the imported expiry date.
+
 ### Source ownership
 
 The public Convex registration facade stays in `convex/crm/imports.ts`; focused owners implement each bounded responsibility:
@@ -73,6 +102,7 @@ The public Convex registration facade stays in `convex/crm/imports.ts`; focused 
 - `convex/crm/importWorkerPolicy.ts` defines import request, concurrency, and replay bounds.
 - `convex/crm/passengerExportPolicy.ts` defines source-page, relation, row, chunk, merge, memory, and expiry bounds.
 - `convex/crm/passengerExportWorker.ts` persists source progress and finalizes the workbook.
+- `convex/crm/passengerExportWorkbook.ts` lays out the five sheets and decides their cells.
 - `src/app/api/portal/exports/[operationId]/route.ts` provides the private, reauthorized download boundary.
 - `src/components/portal/workspace/modals/PortalWorkspaceSpreadsheetModals.tsx` presents durable operation progress and safe retry actions.
 

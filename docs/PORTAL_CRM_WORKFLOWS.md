@@ -337,6 +337,9 @@ Passenger import/export supports:
 
 Traveller master, rooming, passport, visa, and ticketing templates include Travel Batch and gender where relevant.
 
+Exported dates print as `DD-MMM-YYYY`. How the passport and visa sheets decide `PP Valid for Travel
+Yes /No` is in [`SPREADSHEET_OPERATIONS.md`](SPREADSHEET_OPERATIONS.md#dates-and-passport-validity-on-the-sheets).
+
 Any passenger-family sheet may carry Parent/Guardian name and contact columns (a second pair such
 as Parent 2 / Guardian 2, or one cell naming two people joined by "&", "and" or "/") plus Minor or
 Age columns. Minor status comes from Minor, then Age, then Date of Birth on the trip start date.

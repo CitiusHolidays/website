@@ -4,8 +4,10 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { fromPartial } from "@total-typescript/shoehorn";
+import { fromAny, fromPartial } from "@total-typescript/shoehorn";
+import { getFunctionName } from "convex/server";
 import ExcelJS from "exceljs";
+import type { ActionCtx } from "../_generated/server";
 import { encryptPassportDetails } from "../lib/encryption";
 import {
   PASSENGER_EXPORT_MAX_ROW_BYTES,
@@ -17,8 +19,10 @@ import type {
   PassengerExportSourceRow,
 } from "./passengerExportSourceContract";
 import {
+  continuePassengerExportAction,
   mapPassengerExportRow,
   mergePassengerExportChunkFiles,
+  type PassengerExportWorkerArgs,
   passengerExportSourceOrder,
   serializePassengerExportChunk,
 } from "./passengerExportWorker";
@@ -56,7 +60,7 @@ const PASSENGER_EXPORT_MEMORY_PROBE = `
       if (index % 250 === 0) await Promise.resolve();
     }
   }
-  const result = await writePassengerExportFile("passenger", "JC-0042-NS", rows(), outputPath);
+  const result = await writePassengerExportFile("passenger", "JC-0042-NS", rows(), outputPath, "2026-12-26");
   peakRss = Math.max(peakRss, process.memoryUsage().rss);
   process.stdout.write(JSON.stringify({ memoryDelta: peakRss - baselineRss, result }));
 `;
@@ -168,6 +172,14 @@ describe("MapPassengerExportRow", () => {
     });
   });
 
+  test("Carries the guest's travel date to the workbook row", () => {
+    const row = fromPartial<PassengerExportSourceRow>({
+      ...sourceRow(""),
+      travelDate: "2027-03-01",
+    });
+    expect(mapPassengerExportRow(row).travelDate).toBe("2027-03-01");
+  });
+
   test("Fails the export instead of blanking every passport when the key is missing", () => {
     process.env.ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
     const payload = encryptPassportDetails({
@@ -179,5 +191,92 @@ describe("MapPassengerExportRow", () => {
     delete process.env.ENCRYPTION_KEY;
 
     expect(() => mapPassengerExportRow(sourceRow(payload))).toThrow("ENCRYPTION_KEY");
+  });
+});
+
+describe("Finishing an export from stored source chunks", () => {
+  // The storage and the operation table are the worker's edges; the merge and the workbook are real.
+  async function exportedValidity(chunk: string, rowCount: number) {
+    const operation = {
+      jobCode: "JC-0001",
+      leaseId: "lease",
+      rowsProcessed: rowCount,
+      sourceChunkCount: 1,
+      sourceDone: true,
+      status: "running",
+    };
+    const stored: Blob[] = [];
+    const mutations: string[] = [];
+    const ctx = fromPartial<ActionCtx>({
+      runMutation: (reference: Parameters<typeof getFunctionName>[0]) => {
+        mutations.push(getFunctionName(reference));
+        return Promise.resolve(null);
+      },
+      runQuery: (reference: Parameters<typeof getFunctionName>[0]) =>
+        Promise.resolve(
+          getFunctionName(reference).endsWith("listPassengerExportSourceChunks")
+            ? [{ continueCursor: "", isDone: true, pageIndex: 0, rowCount, storageId: "chunk" }]
+            : operation
+        ),
+      storage: {
+        getUrl: () => Promise.resolve(`data:application/x-ndjson,${encodeURIComponent(chunk)}`),
+        store: async (blob: Blob) => {
+          // The worker deletes its temporary directory, so read the file before it returns.
+          stored.push(new Blob([await blob.arrayBuffer()]));
+          return "artifact";
+        },
+      },
+    });
+    await continuePassengerExportAction(
+      ctx,
+      fromPartial<PassengerExportWorkerArgs>({ exportKind: "passport", leaseId: "lease" })
+    );
+    expect(mutations).toContain("crm/imports:completePassengerExportOperation");
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(fromAny<never, unknown>(await stored[0]?.arrayBuffer()));
+    const sheet = workbook.getWorksheet("Passport");
+    return Array.from({ length: rowCount }, (_, index) => {
+      const row = sheet?.getRow(index + 2);
+      return [row?.getCell(8).value, row?.getCell(9).value ?? ""];
+    });
+  }
+
+  const passport = { dateOfBirth: "", issueDate: "", number: "L898902C3" };
+  const today = Date.now();
+  const dayFromNow = (days: number) =>
+    new Date(today + days * 86_400_000).toISOString().slice(0, 10);
+
+  test("Decides each streamed row from its own travel date", async () => {
+    const chunk = serializePassengerExportChunk([
+      {
+        createdAt: 1,
+        fullName: "Valid",
+        passport: { ...passport, expiryDate: "2099-01-05" },
+        travelDate: dayFromNow(30),
+      },
+      {
+        createdAt: 2,
+        fullName: "Too short",
+        passport: { ...passport, expiryDate: "2099-01-05" },
+        travelDate: "2098-12-01",
+      },
+    ]);
+    expect(await exportedValidity(chunk, 2)).toEqual([
+      ["05-Jan-2099", "Yes"],
+      ["05-Jan-2099", "No"],
+    ]);
+  });
+
+  test("Never says Yes for a chunk stored before rows carried a travel date", async () => {
+    const chunk = `${[
+      { createdAt: 1, fullName: "Unknown", passport: { ...passport, expiryDate: "2099-01-05" } },
+      { createdAt: 2, fullName: "Expired", passport: { ...passport, expiryDate: "2020-01-05" } },
+    ]
+      .map((row) => JSON.stringify(row))
+      .join("\n")}\n`;
+    expect(await exportedValidity(chunk, 2)).toEqual([
+      ["05-Jan-2099", ""],
+      ["05-Jan-2020", "No"],
+    ]);
   });
 });

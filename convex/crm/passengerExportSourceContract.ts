@@ -41,6 +41,7 @@ export interface PassengerExportSourceRow {
   travelBatchCode: string;
   travelBatchId: string;
   travelBatchReference: string;
+  travelDate: string;
   travelHub: string;
   travellerId: Id<"travellers">;
   visa: { appointmentDate: string; notes: string; status: string };
@@ -91,6 +92,7 @@ export const passengerExportSourceRowValidator = v.object({
   travelBatchCode: v.string(),
   travelBatchId: v.string(),
   travelBatchReference: v.string(),
+  travelDate: v.string(),
   travelHub: v.string(),
   travellerId: v.id("travellers"),
   visa: v.object({ appointmentDate: v.string(), notes: v.string(), status: v.string() }),
