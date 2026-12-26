@@ -65,7 +65,7 @@ function orderEvents(roll: Dice, linkId: string, orderId: string): LinkEvent[] {
       amountMinor: roll.chance(80) ? amountMinor : roll.amount(),
       currency: roll.chance(95) ? "INR" : "USD",
       kind: "payment",
-      ...(roll.chance(50) ? { linkId } : {}),
+      linkId: roll.chance(50) ? linkId : undefined,
       orderId,
       paymentId,
     });
@@ -80,8 +80,8 @@ function orderEvents(roll: Dice, linkId: string, orderId: string): LinkEvent[] {
       amountMinor: roll.chance(40) ? amountMinor : roll.amount(),
       automatic: roll.chance(30),
       kind: "refund",
-      ...(paymentId ? { paymentId } : {}),
-      ...(!paymentId || roll.chance(70) ? { orderId } : {}),
+      orderId: !paymentId || roll.chance(70) ? orderId : undefined,
+      paymentId,
       refundId: `${orderId}-r${index}`,
     });
   }
@@ -139,9 +139,11 @@ class Heard {
     } else if (event.kind === "link_order") {
       this.links.set(event.orderId, event);
     } else if (event.kind === "payment") {
-      this.payments.set(event.paymentId, { ...this.payments.get(event.paymentId), ...event });
+      const linkId = event.linkId ?? this.payments.get(event.paymentId)?.linkId;
+      this.payments.set(event.paymentId, { ...event, linkId });
     } else {
-      this.refunds.set(event.refundId, { ...this.refunds.get(event.refundId), ...event });
+      const orderId = event.orderId ?? this.refunds.get(event.refundId)?.orderId;
+      this.refunds.set(event.refundId, { ...event, orderId });
     }
   }
 

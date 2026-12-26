@@ -118,7 +118,7 @@ function setup(answers: Answer[], convex: Convex = {}) {
   return { deps, saved, sent };
 }
 
-function request(body?: unknown, headers: Record<string, string> = {}) {
+function request(body?: JsonObject, headers: Record<string, string> = {}) {
   return new Request("https://citius.test/api/portal/payment-links", {
     body: body === undefined ? undefined : JSON.stringify(body),
     headers: { "Content-Type": "application/json", origin: "https://citius.test", ...headers },

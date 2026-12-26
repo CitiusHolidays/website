@@ -141,10 +141,8 @@ export async function settleLink(ctx: MutationCtx, link: Doc<"paymentLinks">) {
     receivedMinor: money.receivedMinor,
     refundedMinor,
     status,
+    unappliedRefundMinor: (link.unappliedRefundMinor ?? 0) + unappliedMinor || undefined,
     updatedAt: Date.now(),
-    ...(unappliedMinor > 0
-      ? { unappliedRefundMinor: (link.unappliedRefundMinor ?? 0) + unappliedMinor }
-      : {}),
   });
   return true;
 }
