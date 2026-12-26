@@ -114,6 +114,7 @@ export const __convexExportSurface = [
   crm_imports.commitFlightImport,
   crm_imports.listBookedFlightChanges,
   crm_imports.getPassengerExportSourcePage,
+  crm_imports.getPassengerExportPassportPage,
   crm_imports.logPassengerExport,
   crm_imports.listFlightItinerary,
   crm_jobCards.createFromQuery,

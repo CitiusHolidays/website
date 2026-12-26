@@ -35,8 +35,14 @@ import {
   stagePassengerExportArtifactHandler,
   updatePassengerExportOperationHandler,
 } from "./passengerExportOperations";
-import { getPassengerExportSourcePageHandler } from "./passengerExportSource";
-import { passengerExportSourcePageValidator } from "./passengerExportSourceContract";
+import {
+  getPassengerExportPassportPageHandler,
+  getPassengerExportSourcePageHandler,
+} from "./passengerExportSource";
+import {
+  passengerExportPassportPageValidator,
+  passengerExportSourcePageValidator,
+} from "./passengerExportSourceContract";
 import {
   beginPassengerImportOperationHandler,
   completePassengerImportOperationHandler,
@@ -230,6 +236,17 @@ export const getPassengerExportSourcePage = internalQuery({
   },
   handler: (ctx, args) => getPassengerExportSourcePageHandler(ctx, args),
   returns: passengerExportSourcePageValidator,
+});
+
+export const getPassengerExportPassportPage = internalQuery({
+  args: {
+    access: portalAccessArgumentValidator,
+    exportKind: exportKindValidator,
+    jobCardId: v.id("jobCards"),
+    paginationOpts: paginationOptsValidator,
+  },
+  handler: (ctx, args) => getPassengerExportPassportPageHandler(ctx, args),
+  returns: passengerExportPassportPageValidator,
 });
 
 export const beginPassengerExportOperation = internalMutation({

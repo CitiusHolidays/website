@@ -1,0 +1,118 @@
+import { describe, expect, test } from "vitest";
+import { api } from "../../../convex/_generated/api";
+import { PASSENGER_KINDS, type PassengerKind } from "../../../convex/crm/passengerKindPolicy";
+import {
+  addGuests,
+  type CheckStatus,
+  exportSheet,
+  type Guest,
+  type Harness,
+  installExportEnvironment,
+  SPECIMEN,
+  setup,
+} from "../../../test-helpers/passengerExportHarness";
+import { toPassengerImportInput } from "./passengerImportRows";
+import {
+  parsePassengerWorkbook,
+  parsePassportWorkbook,
+  parseRoomingWorkbook,
+  parseTravellerMasterWorkbook,
+  parseVisaWorkbook,
+} from "./spreadsheetImports";
+
+installExportEnvironment();
+
+describe("importing a verified-only sheet back", () => {
+  const parsers = {
+    passenger: parsePassengerWorkbook,
+    passport: parsePassportWorkbook,
+    rooming: parseRoomingWorkbook,
+    traveller: parseTravellerMasterWorkbook,
+    visa: parseVisaWorkbook,
+  } satisfies Record<PassengerKind, typeof parsePassengerWorkbook>;
+
+  /** The browser's parser and mapper, then the public actions behind the import dialog. */
+  async function importBack(f: Harness, kind: PassengerKind) {
+    const sheet = await exportSheet(f, kind);
+    const parsed = parsers[kind](sheet.asWorkbook);
+    expect(parsed.errors).toEqual([]);
+    const request = { jobCardId: f.jobCardId, rows: parsed.rows.map(toPassengerImportInput) };
+    const preview = await f.ops.action(api.crm.importActions.previewPassengerImport, request);
+    const result = await f.ops.action(api.crm.importActions.commitPassengerImport, request);
+    return { preview, result, sheet };
+  }
+
+  /** Everything the CRM keeps about each guest's passport, on its own record and in the list. */
+  const stored = (f: Harness) =>
+    f.t.run(async (ctx) => {
+      const travellers = await ctx.db.query("travellers").collect();
+      return {
+        passports: await ctx.db.query("passportDetails").collect(),
+        travellers: travellers.map((traveller) => ({
+          hasPassportScan: traveller.hasPassportScan,
+          id: traveller._id,
+          passportCheckStatus: traveller.passportCheckStatus,
+          passportExpiryDate: traveller.passportExpiryDate,
+          passportStatus: traveller.passportStatus,
+        })),
+      };
+    });
+
+  const GUESTS: [surname: string, givenName: string, number: string, checkStatus: CheckStatus][] = [
+    ["ERIKSSON", "ANNA MARIA", "L898902C3", "verified"],
+    ["PENDING", "PAT", "L898902C4", undefined],
+    ["WRONG", "WILL", "L898902C5", "correction_required"],
+  ];
+  const guests = (surnameFirst: boolean) =>
+    Object.fromEntries(
+      GUESTS.map(([surname, givenName, number, checkStatus]): [string, Guest] => [
+        `${surname} ${givenName}`,
+        {
+          checkReason: checkStatus === "correction_required" ? "scan_unclear" : undefined,
+          checkStatus,
+          fields: { ...SPECIMEN, number },
+          scan: true,
+          traveller: {
+            fullName: surnameFirst ? `${surname} ${givenName}` : `${givenName} ${surname}`,
+            hasPassportScan: true,
+            passportCheckStatus: checkStatus,
+            passportExpiryDate: SPECIMEN.expiryDate,
+            passportStatus: "Received",
+          },
+        },
+      ])
+    );
+
+  for (const kind of PASSENGER_KINDS) {
+    test(`the ${kind} sheet changes no stored passport`, async () => {
+      const f = await setup();
+      // The ticketing sheet reads names given name first, the others surname first.
+      await addGuests(f, guests(kind !== "passenger"));
+      const before = await stored(f);
+      expect(before.passports).toHaveLength(3);
+
+      const { result, sheet } = await importBack(f, kind);
+      // The sheet really was the verified-only one, and really was imported.
+      expect(JSON.stringify(sheet.rows)).toContain("L898902C3");
+      expect(JSON.stringify(sheet.rows)).not.toContain("L898902C4");
+      expect(JSON.stringify(sheet.rows)).not.toContain("L898902C5");
+      expect(result).toMatchObject({ created: 0, failed: 0, updated: 3 });
+
+      expect(await stored(f)).toEqual(before);
+    });
+
+    test(`nor when the ${kind} sheet does not find a guest by the stored name`, async () => {
+      const f = await setup();
+      const ids = Object.values(await addGuests(f, guests(kind === "passenger")));
+      const before = await stored(f);
+      const { result } = await importBack(f, kind);
+      expect(result.failed).toBe(0);
+
+      const after = await stored(f);
+      expect({
+        passports: after.passports.filter((passport) => ids.includes(passport.travellerId)),
+        travellers: after.travellers.filter((traveller) => ids.includes(traveller.id)),
+      }).toEqual(before);
+    });
+  }
+});

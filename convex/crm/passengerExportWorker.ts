@@ -41,6 +41,7 @@ import {
   passportReadiness,
 } from "./passengerExportReadiness";
 import type {
+  PassengerExportPassportRow,
   PassengerExportSortableRow,
   PassengerExportSourceRow,
   PassengerExportSourceTicket,
@@ -164,9 +165,7 @@ export function mapPassengerExportRow(row: PassengerExportSourceRow): PassengerE
 
 const PASSPORT_NUMBER_SPACES = /\s+/g;
 
-export function passportFactsOf(
-  row: Pick<PassengerExportSourceRow, "encryptedPassportPayload" | "passportCheck" | "travelDate">
-): PassportFacts {
+export function passportFactsOf(row: PassengerExportPassportRow): PassportFacts {
   return {
     ...readPassportDetails(row.encryptedPassportPayload),
     checkReason: row.passportCheck.reason,

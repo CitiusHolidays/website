@@ -3,6 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { makeFunctionReference, type PaginationOptions } from "convex/server";
 import { ConvexError, v } from "convex/values";
+import type { PassengerExportPassportCounts } from "../../src/lib/portal/passengerExportContract";
 import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { type ActionCtx, action, internalAction } from "../_generated/server";
@@ -11,6 +12,7 @@ import type { RuntimeValue } from "../lib/runtimeValues";
 import {
   passengerExportDownloadValidator,
   passengerExportOperationResultValidator,
+  passengerExportPassportCountsValidator,
   passengerImportCommitResultValidator,
   passengerImportPreviewResultValidator,
 } from "./importReturnContracts";
@@ -25,6 +27,7 @@ import {
 import { IMPORT_WORKER_CONCURRENCY, mapWithConcurrency } from "./importWorkerPolicy";
 import type { PortalAccess } from "./lib";
 import { CRM_LIST_MAX_ROWS_READ } from "./paginationPolicy";
+import { countPassengerExportPassportsAction } from "./passengerExportCounts";
 import { continuePassengerExportRef } from "./passengerExportFunctionReferences";
 import { PASSENGER_EXPORT_SOURCE_PAGE_SIZE } from "./passengerExportPolicy";
 import { continuePassengerExportAction } from "./passengerExportWorker";
@@ -179,6 +182,16 @@ export const startPassengerExport = action({
     return { operationId };
   },
   returns: passengerExportOperationResultValidator,
+});
+
+/** Shown in the export dialog before the sheet is made, to anyone who may make that sheet. */
+export const countPassengerExportPassports = action({
+  args: { exportKind: exportKindValidator, jobCardId: v.id("jobCards") },
+  handler: async (ctx, args): Promise<PassengerExportPassportCounts> => {
+    const access = await requireExportAccess(ctx, args.exportKind);
+    return await countPassengerExportPassportsAction(ctx, { ...args, access });
+  },
+  returns: passengerExportPassportCountsValidator,
 });
 
 export const continuePassengerExport = internalAction({

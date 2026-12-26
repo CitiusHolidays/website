@@ -123,6 +123,24 @@ unverified details never reach a verified-only file.
 `Place of Issue` is printed on the Traveller Master, rooming, passport and visa sheets when the
 stored details hold it. Import does not read that column.
 
+A verified-only sheet can be imported back. A blank passport cell changes nothing that is stored: not
+the details, the scan, the staff check or the passport status. A guest left blank has no passport
+number to be found by, so import finds them only by the exact full name; when the sheet's name order
+differs from the stored name, import adds the guest again. Check the created count in the preview
+before committing.
+
+### Counts before exporting
+
+For the chosen Job Card, `countPassengerExportPassports` answers how many guests there are and how
+many are verified, not checked, need a correction or have no passport; those four add up to the
+total. It also counts passports that are expired or expire less than six months after travel, which
+can fall in any of the four. The rules are the exceptions sheet's own
+(`convex/crm/passengerExportReadiness.ts`).
+
+The counts need the same permission and Job Card access as the sheet being made. They read 100
+guests at a time, with no ticket or visa reads, for up to 50 pages (5,000 guests); past that the
+answer is marked incomplete. Only numbers are returned, never a passport value.
+
 ### The insurance sheet
 
 One row a guest, with no more than an insurer needs: `Sl.no.`, `SURNAME`, `GIVEN NAME`, `Sex`,
@@ -172,7 +190,8 @@ The public Convex registration facade stays in `convex/crm/imports.ts`; focused 
 - `convex/crm/passengerExportPolicy.ts` defines source-page, relation, row, chunk, merge, memory, and expiry bounds.
 - `convex/crm/passengerExportWorker.ts` persists source progress and finalizes the workbook.
 - `convex/crm/passengerExportWorkbook.ts` lays out the seven sheets and decides their cells.
-- `convex/crm/passengerExportReadiness.ts` decides what a guest's passport still needs, for the exceptions sheet and the validity column.
+- `convex/crm/passengerExportReadiness.ts` decides what a guest's passport still needs, for the exceptions sheet, the counts and the validity column.
+- `convex/crm/passengerExportCounts.ts` counts a Job Card's passports for the export dialog.
 - `src/app/api/portal/exports/[operationId]/route.ts` provides the private, reauthorized download boundary.
 - `src/components/portal/workspace/modals/PortalWorkspaceSpreadsheetModals.tsx` presents durable operation progress and safe retry actions.
 
@@ -224,7 +243,8 @@ Target-neutral source checks:
 ```bash
 bun run convex:typecheck
 bun run typecheck
-bun run test -- convex/crm/importFacade.test.ts convex/crm/importCommit.test.ts convex/crm/passengerImportCommit.test.ts convex/crm/importWorkerPolicy.test.ts convex/crm/passengerExportOperations.test.ts convex/crm/passengerExportWorker.test.ts convex/crm/passengerExportWorkbook.test.ts
+bun run test -- convex/crm/importFacade.test.ts convex/crm/importCommit.test.ts convex/crm/passengerImportCommit.test.ts convex/crm/importWorkerPolicy.test.ts convex/crm/passengerExportOperations.test.ts convex/crm/passengerExportWorker.test.ts convex/crm/passengerExportWorkbook.test.ts convex/crm/passengerExportReadiness.test.ts convex/crm/passengerExportCounts.test.ts convex/crm/passengerKindPolicy.test.ts
+bun run test:convex convex/crm/passengerExportSheets.convex.integration.ts convex/crm/passengerExportValidity.convex.integration.ts src/lib/portal/passengerExportImportBack.convex.integration.ts
 bun run test -- src/components/portal/workspace/modals/PortalSpreadsheetModals.mounted.test.jsx 'src/app/api/portal/exports/[operationId]/route.test.ts'
 ```
 

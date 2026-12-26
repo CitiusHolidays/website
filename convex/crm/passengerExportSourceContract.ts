@@ -63,6 +63,12 @@ export interface PassengerExportSourceRow {
   visaStatus: string;
 }
 
+/** What the counts read of a guest; the encrypted payload never leaves the server. */
+export type PassengerExportPassportRow = Pick<
+  PassengerExportSourceRow,
+  "encryptedPassportPayload" | "passportCheck" | "travelDate"
+>;
+
 export interface PassengerExportSortableRow extends PassengerExportRow {
   createdAt: number;
 }
@@ -132,4 +138,16 @@ export const passengerExportSourcePageValidator = v.object({
     v.union(v.literal("SplitRecommended"), v.literal("SplitRequired"), v.null())
   ),
   splitCursor: v.optional(v.union(v.string(), v.null())),
+});
+
+export const passengerExportPassportPageValidator = v.object({
+  continueCursor: v.string(),
+  isDone: v.boolean(),
+  page: v.array(
+    v.object({
+      encryptedPassportPayload: v.string(),
+      passportCheck: passportCheckValidator,
+      travelDate: v.string(),
+    })
+  ),
 });

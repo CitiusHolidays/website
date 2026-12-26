@@ -1,5 +1,7 @@
 export const PASSENGER_EXPORT_ARTIFACT_TTL_MS = 15 * 60 * 1000;
 export const PASSENGER_EXPORT_CLEANUP_BATCH_SIZE = 50;
+/** 5,000 guests at the source page size: three times the largest group. */
+export const PASSENGER_EXPORT_COUNT_MAX_PAGES = 50;
 export const PASSENGER_EXPORT_LEASE_MS = 120_000;
 export const PASSENGER_EXPORT_PAGES_PER_WORKER = 4;
 export const PASSENGER_EXPORT_SOURCE_PAGE_SIZE = 100;

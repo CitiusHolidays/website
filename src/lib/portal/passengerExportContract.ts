@@ -28,6 +28,19 @@ export interface PassengerExportException {
   status: string;
 }
 
+/** How ready a Job Card's passports are. The four groups add up to `total`. */
+export interface PassengerExportPassportCounts {
+  /** False when the Job Card is too large to count whole; the numbers are then only so far. */
+  complete: boolean;
+  correctionRequired: number;
+  /** Expired, or expiring less than six months after travel; in any of the four groups. */
+  expiredOrTooClose: number;
+  noPassport: number;
+  notChecked: number;
+  total: number;
+  verified: number;
+}
+
 export interface PassengerExportTicketing {
   domesticPnr?: string;
   domesticTicket?: string;

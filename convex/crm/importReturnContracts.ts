@@ -113,6 +113,16 @@ export const passengerExportOperationValidator = v.object({
 
 export const passengerExportOperationListValidator = v.array(passengerExportOperationValidator);
 
+export const passengerExportPassportCountsValidator = v.object({
+  complete: v.boolean(),
+  correctionRequired: v.number(),
+  expiredOrTooClose: v.number(),
+  noPassport: v.number(),
+  notChecked: v.number(),
+  total: v.number(),
+  verified: v.number(),
+});
+
 export const passengerExportDownloadValidator = v.object({
   fileName: v.string(),
   url: v.string(),
