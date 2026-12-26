@@ -3,6 +3,7 @@ import { canActOnExpenses } from "@/components/portal/workspace/admin/expenseLis
 import type { PortalPassportTravellerRow } from "@/components/portal/workspace/portalViewTypes";
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
 import { buildThankYouDraft } from "@/lib/portal/guestContactPresentation";
+import { mayOpenPassportCheck } from "@/lib/portal/passportCheck";
 import { canAssignTourManagers, canViewPassportScansInWorkspace } from "@/lib/portal/permissions";
 import { leadsWithAction, listedQuery } from "./query/listedQuery";
 import type { RecordPreview } from "./RecordDocument";
@@ -90,9 +91,13 @@ const PREVIEWS = {
         }
       : undefined;
   },
-  passport: travellerPreview((row, { access, has }) =>
-    both(row.hasPassportScan ? canViewPassportScansInWorkspace(access) : has(P.MANAGE_VISA))
-  ),
+  passport: travellerPreview((row, { access, has }) => {
+    const canView = canViewPassportScansInWorkspace(access);
+    return (
+      both(row.hasPassportScan ? canView : has(P.MANAGE_VISA)) ??
+      menu(canView && mayOpenPassportCheck(row))
+    );
+  }),
   pnr: (id, { has, pnrs }) => {
     const row = listedRow(pnrs, id);
     return row

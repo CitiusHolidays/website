@@ -19,7 +19,7 @@ export const LIST_BODIES = {
   expenses: { columnCount: 8 },
   "inbound-leads": { columnCount: 4 },
   "job-cards": { columnCount: 9 },
-  passport: { columnCount: 6 },
+  passport: { columnCount: 7 },
   proposals: { columnCount: 7 },
   "seat-allocation": { columnCount: 7 },
   team: { columnCount: 7 },

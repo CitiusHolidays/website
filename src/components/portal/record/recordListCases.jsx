@@ -3,6 +3,8 @@
  * For recordListChecks.jsx.
  */
 
+import { canViewPassportScansInWorkspace } from "@/lib/portal/permissions";
+
 const FOR_QUERY = / for Q-.*$/;
 
 const JOB_CARD = {
@@ -177,6 +179,7 @@ const traveller = (id, fields) => ({
   jobCardId: "job-1",
   jobCode: "JC-101",
   marketingConsent: "granted",
+  passportCheckStatus: "pending",
   passportExpiryDate: "2031-05-06",
   passportStatus: "Received",
   roomType: "Twin",
@@ -193,6 +196,25 @@ const traveller = (id, fields) => ({
   ...fields,
 });
 
+/** The specimen passport of the ICAO standard. */
+const PASSPORT_CHECK = {
+  canDecide: true,
+  checkedAt: null,
+  checkedByName: "",
+  detailsUnreadable: false,
+  duplicateTraveller: null,
+  fields: { nationality: "UTOPIAN", number: "L898902C3" },
+  fullName: "Anna Maria Eriksson",
+  givenNames: "Anna Maria",
+  hasScan: false,
+  reason: null,
+  revision: 1,
+  status: "pending",
+  surname: "Eriksson",
+  travellerId: "tr-1",
+  warnings: [],
+};
+
 const TRAVELLERS = [
   traveller("tr-1"),
   traveller("tr-2", {
@@ -205,7 +227,12 @@ const TRAVELLERS = [
     travelBatchId: "batch-1",
     travelBatchReference: "Group B",
   }),
-  traveller("tr-3", { hasPassportScan: false, hotelAllocation: "", roomType: "" }),
+  traveller("tr-3", {
+    hasPassportScan: false,
+    hotelAllocation: "",
+    passportCheckStatus: "correction_required",
+    roomType: "",
+  }),
 ];
 
 const visa = (id, fields) => ({
@@ -481,11 +508,17 @@ export const LISTS = [
     view: "inbound-leads",
   },
   {
+    answers: { "crm/passportCheck:openPassportCheck": PASSPORT_CHECK },
     extra: ["Scan"],
     kind: "passport",
     noun: "passport",
     path: "/portal/passport",
     read: "crm/travellers:getListRow",
+    // The server leaves the check blank for someone who may not open the passport.
+    rowFor: (row, role) =>
+      canViewPassportScansInWorkspace({ roles: [role] })
+        ? row
+        : { ...row, passportCheckStatus: "" },
     rowName: (row) => row.fullName,
     rows: TRAVELLERS,
     source: "crm/travellers:listPage",
