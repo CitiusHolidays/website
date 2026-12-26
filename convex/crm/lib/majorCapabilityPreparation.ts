@@ -4,7 +4,6 @@ export type AiCapability = "concierge" | "journeyPlanner";
 const CASHFREE_ORDER_ID_PATTERN = /^cit_bk_[a-zA-Z0-9_-]{8,38}$/;
 /** Cashfree takes no order below 1.00. */
 const CASHFREE_MINIMUM_ORDER_MINOR = 100;
-const RAZORPAY_RECEIPT_PATTERN = /^rcpt_[a-zA-Z0-9]{8,64}$/;
 
 export interface AiProviderBoundaryInput<Message> {
   capability: AiCapability;
@@ -90,66 +89,6 @@ export async function executeCashfreeNewOrderOrchestration<ProviderOrder, Pendin
   ports: CashfreeNewOrderOrchestrationPorts<ProviderOrder, PendingBooking>
 ) {
   const providerOrder = await ports.createProviderOrder(prepareCashfreeNewOrderBoundary(input));
-  const pendingBooking = await ports.createPendingBooking(providerOrder);
-  return { pendingBooking, providerOrder };
-}
-
-export interface PreparedRazorpayCheckout {
-  totalAmount: number;
-  trip: { id: string; name: string };
-  user: { email: string; id: string; name: string; phoneNumber?: string | null };
-}
-
-export function prepareRazorpayNewOrderBoundary(input: {
-  checkout: PreparedRazorpayCheckout;
-  currency: string;
-  receipt: string;
-  travelers: number;
-}) {
-  const amountIsValid =
-    Number.isFinite(input.checkout.totalAmount) && input.checkout.totalAmount > 0;
-  const travelerCountIsValid =
-    Number.isInteger(input.travelers) && input.travelers >= 1 && input.travelers <= 10;
-  if (!(amountIsValid && travelerCountIsValid)) {
-    throw new Error("RAZORPAY_NEW_ORDER_BOUNDARY_INVALID");
-  }
-  const providerInputIsValid =
-    ["INR", "USD"].includes(input.currency) && RAZORPAY_RECEIPT_PATTERN.test(input.receipt);
-  const checkoutIdentityIsValid =
-    input.checkout.trip.id &&
-    input.checkout.trip.name &&
-    input.checkout.user.id &&
-    input.checkout.user.email &&
-    input.checkout.user.name;
-  if (!(providerInputIsValid && checkoutIdentityIsValid)) {
-    throw new Error("RAZORPAY_NEW_ORDER_BOUNDARY_INVALID");
-  }
-  return {
-    amount: input.checkout.totalAmount,
-    currency: input.currency,
-    notes: {
-      travelers: input.travelers.toString(),
-      tripId: input.checkout.trip.id,
-      tripName: input.checkout.trip.name,
-      userEmail: input.checkout.user.email,
-      userId: input.checkout.user.id,
-    },
-    receipt: input.receipt,
-  };
-}
-
-export interface RazorpayNewOrderOrchestrationPorts<ProviderOrder, PendingBooking> {
-  createPendingBooking: (providerOrder: ProviderOrder) => Promise<PendingBooking>;
-  createProviderOrder: (
-    input: ReturnType<typeof prepareRazorpayNewOrderBoundary>
-  ) => Promise<ProviderOrder>;
-}
-
-export async function executeRazorpayNewOrderOrchestration<ProviderOrder, PendingBooking>(
-  input: Parameters<typeof prepareRazorpayNewOrderBoundary>[0],
-  ports: RazorpayNewOrderOrchestrationPorts<ProviderOrder, PendingBooking>
-) {
-  const providerOrder = await ports.createProviderOrder(prepareRazorpayNewOrderBoundary(input));
   const pendingBooking = await ports.createPendingBooking(providerOrder);
   return { pendingBooking, providerOrder };
 }

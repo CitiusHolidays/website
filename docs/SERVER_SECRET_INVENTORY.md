@@ -4,7 +4,7 @@
 |---|---|---|---|
 | Sanity revalidation route | `SANITY_REVALIDATE_SECRET` header | `timingSafeSecretEqual` | Canonical shared helper. |
 | Cashfree API calls | `CASHFREE_CLIENT_ID`, `CASHFREE_CLIENT_SECRET` | Sent as request headers to Cashfree's own host only | Next.js server only; never in Convex or the browser. `CASHFREE_ENVIRONMENT` (exactly `sandbox` or `production`) picks the host; anything else means not configured. |
-| Cashfree webhook signature | `x-webhook-signature`, an HMAC keyed with `CASHFREE_CLIENT_SECRET` | Timing-safe byte comparison over the raw body in `src/lib/cashfree/webhook.ts` | Signature-specific HMAC contract; do not replace with plain equality. Rotating the client secret changes both rows at once. |
+| Cashfree webhook signature | `x-webhook-signature`, an HMAC keyed with `CASHFREE_CLIENT_SECRET` | Timing-safe byte comparison over the raw body in `src/lib/cashfree/webhookSignature.ts` | Signature-specific HMAC contract; do not replace with plain equality. Rotating the client secret changes both rows at once. |
 | Next.js-to-Convex payment mutations | `PAYMENT_MUTATION_SECRET` | Server-only assertion in `convex/lib/paymentMutationAuth` | Keep server-to-server and never expose through public environment variables. |
 | AI Next.js-to-Convex runtime | `AI_RUNTIME_SECRET` | Runtime capability contract | Same rotated value in both server stores; keep separate from CMS revalidation. |
 | Operational-control gateway | `OPERATIONAL_CONTROL_GATEWAY_SECRET` | Server-only capability contract | Same rotated value in Next.js and Convex; authorizes control resolution, never Admin mutation. |
