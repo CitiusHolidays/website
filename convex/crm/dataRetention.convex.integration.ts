@@ -415,6 +415,7 @@ async function withPassport(t: Harness, travellerId: Id<"travellers">) {
   return await t.run(async (ctx) => {
     const storageId = await ctx.storage.store(new Blob(["synthetic-encrypted-scan"]));
     await ctx.db.insert("passportDetails", {
+      checkStatus: "verified",
       createdAt: istMidnight("2026-01-01"),
       createdBy: "synthetic-ops",
       encryptedPayload: "synthetic-encrypted-payload",
@@ -430,6 +431,7 @@ async function withPassport(t: Harness, travellerId: Id<"travellers">) {
     });
     await ctx.db.patch("travellers", travellerId, {
       hasPassportScan: true,
+      passportCheckStatus: "verified",
       passportExpiryDate: "2031-01-01",
       passportStatus: "Received",
     });
@@ -510,8 +512,13 @@ describe("passport scan retention (90 days after the trip)", () => {
     expect(ended).toMatchObject({ fullName: "Ended Batch", passportStatus: "Received" });
     expect(ended?.hasPassportScan).toBe(false);
     expect(ended?.passportExpiryDate).toBeUndefined();
+    expect(ended?.passportCheckStatus).toBeUndefined();
     const recent = state.travellers.find((row) => row._id === f.ids.recent);
-    expect(recent).toMatchObject({ hasPassportScan: true, passportExpiryDate: "2031-01-01" });
+    expect(recent).toMatchObject({
+      hasPassportScan: true,
+      passportCheckStatus: "verified",
+      passportExpiryDate: "2031-01-01",
+    });
   });
 
   test("the dry run counts without deleting", async () => {
@@ -677,6 +684,7 @@ describe("traveller retention (anonymise 3 years after the trip)", () => {
       "gender",
       "givenName",
       "hotelAllocation",
+      "passportCheckStatus",
       "passportExpiryDate",
       "specialRequests",
       "surname",
