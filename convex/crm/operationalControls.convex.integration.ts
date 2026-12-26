@@ -711,12 +711,13 @@ describe("registered exact-Admin Operational Controls", () => {
       revision: 4,
       state: "safe_default",
     });
-    for (const key of CASHFREE_CONTROL_KEYS) {
-      expect(direct.find((row) => row.key === key)).toMatchObject({
-        revision: 1,
-        state: "default",
-      });
-    }
+    // The old provider's enabled switch is not handed on: both start at normal behavior, off.
+    expect(
+      direct
+        .filter((row) => row.key.startsWith("payments.cashfree_"))
+        .map(({ key, revision, state }) => ({ key, revision, state }))
+        .sort((left, right) => left.key.localeCompare(right.key))
+    ).toEqual(CASHFREE_CONTROL_KEYS.map((key) => ({ key, revision: 1, state: "default" })));
     expect(
       direct.some((row) =>
         ["email.auth", "files.document_preview_worker", "jobs.scheduled"].includes(row.key)
