@@ -4,6 +4,7 @@ import {
   PASSENGER_EXPORT_HEADERS as passengerExportHeaders,
   PASSPORT_EXPORT_HEADERS as passportExportHeaders,
   ROOMING_EXPORT_HEADERS as roomingExportHeaders,
+  SPREADSHEET_MONTHS,
   TRAVELLER_MASTER_EXPORT_HEADERS as travellerMasterExportHeaders,
   VISA_EXPORT_HEADERS as visaExportHeaders,
 } from "./passengerSpreadsheetHeaders";
@@ -184,6 +185,7 @@ const TICKETING_TEMPLATE_REQUIRED_HEADERS = [
 ];
 const ISO_DATE_PREFIX_RE = /^\d{4}-\d{2}-\d{2}/;
 const DMY_DATE_RE = /^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})$/;
+const NAMED_MONTH_DATE_RE = /^(\d{1,2})[ ./-]([a-z]{3})[ ./-](\d{4})$/i;
 
 function clean(value: WorkbookCellValue): string {
   if (value instanceof Date) {
@@ -400,6 +402,19 @@ export function normalizeImportedDate(value: WorkbookCellValue): string {
       String(Number(month)).padStart(2, "0"),
       String(Number(day)).padStart(2, "0"),
     ].join("-");
+  }
+
+  // Read by hand: Date.parse takes 05-Jan-2031 as local midnight, which is the day before in UTC
+  // for a browser in India.
+  const namedMonthMatch = text.match(NAMED_MONTH_DATE_RE);
+  if (namedMonthMatch) {
+    const [, day, monthName, year] = namedMonthMatch;
+    const month = SPREADSHEET_MONTHS.findIndex(
+      (name) => name.toLowerCase() === monthName.toLowerCase()
+    );
+    if (month >= 0) {
+      return [year, String(month + 1).padStart(2, "0"), day.padStart(2, "0")].join("-");
+    }
   }
 
   const parsed = new Date(text);
