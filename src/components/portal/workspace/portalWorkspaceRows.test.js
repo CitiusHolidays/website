@@ -53,6 +53,33 @@ describe("Portal workspace rows", () => {
     ]);
   });
 
+  test("Filters passports by details check, and leaves the list whole for someone who may not", () => {
+    const passport = (id, passportCheckStatus, hasPassportScan) => ({
+      fullName: id,
+      hasPassportScan,
+      id,
+      passportCheckStatus,
+    });
+    const listed = (travellersWithPassportExpiry, canViewPassportScans) =>
+      buildPortalWorkspaceRows(
+        workspaceRowsInput({
+          listFilterConfig: getListFilterConfig("passport", { canViewPassportScans }),
+          listFilters: { passportCheckStatus: "pending" },
+          travellersWithPassportExpiry,
+          view: "passport",
+        })
+      ).filteredPassportTravellers.map((row) => row.id);
+    const office = [
+      passport("scanned", "pending", true),
+      passport("nothing yet", "pending", false),
+      passport("done", "verified", true),
+    ];
+    expect(listed(office, true)).toEqual(["scanned"]);
+    // Their rows have no check at all, so a shared link must not empty the list.
+    const blank = [passport("a", "", false), passport("b", "", false)];
+    expect(listed(blank, false)).toEqual(["a", "b"]);
+  });
+
   test("Filters query rows by date, status, and search", () => {
     const rows = buildPortalWorkspaceRows(
       workspaceRowsInput({

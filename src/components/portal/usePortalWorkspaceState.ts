@@ -23,7 +23,10 @@ import { modalSubmission } from "@/lib/portal/modalSubmission";
 import { openNewRecordTab } from "@/lib/portal/newRecordTab";
 import { usePatchReducer } from "@/lib/portal/patchReducer";
 import { dateRangeQueryArg } from "@/lib/portal/periodFilter";
-import { canViewPassportExpiryInWorkspace } from "@/lib/portal/permissions";
+import {
+  canViewPassportExpiryInWorkspace,
+  canViewPassportScansInWorkspace,
+} from "@/lib/portal/permissions";
 import {
   canMoveContractingPipelineForAccess,
   canMoveSalesPipelineForAccess,
@@ -342,6 +345,7 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
   const has = (permission: string) => Boolean(access?.permissions?.includes(permission));
   const listFilterConfig = getListFilterConfig(view, {
     canViewPassportExpiry: canViewPassportExpiryInWorkspace(access),
+    canViewPassportScans: canViewPassportScansInWorkspace(access),
     pipelineMode,
   });
   const meta = getPortalRouteDefinition(view);
