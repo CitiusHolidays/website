@@ -69,7 +69,7 @@ function useKeptFocus(status: string) {
       if (held.current && activeElement === document.body) {
         rowRef.current?.focus();
       }
-      held.current &&= rowRef.current?.contains(activeElement) ?? false;
+      held.current = held.current && (rowRef.current?.contains(activeElement) ?? false);
     }
   }, [status]);
   const hold = () => {

@@ -70,6 +70,7 @@ limitations. Every override names the exact file and rule whose behavior was ins
 | Public error page (`PublicRouteError.js`) | `nextjs-no-a-element` | The full load is meant: it starts the site anew after a failure. `next/link` here is sent twice more with every page, about 6 KB, because the root and global boundaries each bundle their own copy. `PublicRouteError.mounted.test.jsx` keeps it out. |
 | Customer app guardian consent at claim (`convex/customerApp.ts`, `claimInvite`) | `async-await-in-loop` | One append-only consent record is written per minor, in the order the guardian listed them, after every minor is checked against the guardian's own minors (now a `Map`). The loop is already annotated `noAwaitInLoops` by its author for that reason. |
 | Customer app invite revoke (`convex/customerTripInvites.ts`, `revokeInvite`) | `async-defer-await` | `loadInviteJob` is the Job Card access check, not just a read. Moving the "not pending" early return above it would hand a caller without access to that Job Card a silent success for any invite id instead of a refusal. |
+| Cashfree payment link events (`convex/crm/paymentLinkEvents.ts`, `src/lib/cashfree/webhook.ts`) | `async-await-in-loop` | Two links can share an invoice, so each settles on the amount the last one left; and a link's money is recorded before its ending, so an ending never overtakes a payment. `paymentLinks.convex.integration.ts` checks both. |
 
 On 2026-11-06, with React Doctor `0.9.22`, the integration tests for notification email outbox,
 notification audience, post-tour feedback and reports, team travel and traveler feedback were added
@@ -85,6 +86,8 @@ only then reads it back, so the awaits depend on each other.
 Also on 2026-11-07, the customer app integration test (from main, PR #315) joined it: its seed
 builds Job Card batches in a fixed order, and the claim test claims an invite and then claims it
 again to prove the second claim is a no-op, so each await depends on the one before.
+On 2026-12-26, with `0.9.23`, the payment link integration test joined it: it switches links off and
+then tries to make one, so the refusal depends on the write before it.
 
 Each exception is a claim to re-check when the scoped code changes. New suppressions require the
 same source inspection and a focused behavior test; React Doctor output alone is a hypothesis, not

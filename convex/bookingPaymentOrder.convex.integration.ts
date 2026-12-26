@@ -201,7 +201,6 @@ async function checkout(t: Harness, paymentId: string, paidAmount = DUE, paidCur
 async function stateOf(t: Harness) {
   return await t.run(async (ctx) => {
     const emails = await ctx.db.query("notificationEmailOutbox").collect();
-    const last = await ctx.db.query("notificationEmailOutbox").order("desc").first();
     const emailsOf = (kind: string) =>
       emails.filter((job) => job.eventId.startsWith(`${kind}/`)).length;
     return {
@@ -209,7 +208,7 @@ async function stateOf(t: Harness) {
       confirmationEmails: emailsOf("booking_confirmation"),
       events: await ctx.db.query("bookingPaymentEvents").collect(),
       invoices: (await ctx.db.query("bookingInvoices").collect()).length,
-      lastEmail: last?.eventId.split("/")[0],
+      lastEmail: emails.at(-1)?.eventId.split("/")[0],
       refundEmails: emailsOf("booking_refund"),
       seats: (await ctx.db.query("trips").first())?.availableSeats,
     };
@@ -939,7 +938,8 @@ function checkBooking(state: State, payments: GeneratedPayment[], sawFailure: bo
     }
   }
   if (booking?.status === "refunded") {
-    expect(booking.refundAmount).toBe(sum(payments.flatMap(({ refunds }) => refunds)));
+    const paidBy = payments.find(({ paymentId }) => paymentId === booking.razorpayPaymentId);
+    expect(booking.refundAmount).toBe(sum(paidBy?.refunds ?? []));
     expect(state.lastEmail).toBe("booking_refund");
   }
 }

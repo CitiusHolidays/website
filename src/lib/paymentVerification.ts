@@ -184,7 +184,7 @@ export async function verifyPaymentRequest({
       : failure(
           "provider_unavailable",
           503,
-          "We could not confirm your payment yet. Please check your bookings shortly."
+          "We could not confirm your payment yet. If you have paid, you do not need to pay again. Please check your bookings shortly."
         );
   }
   if (payments.length === 0) {

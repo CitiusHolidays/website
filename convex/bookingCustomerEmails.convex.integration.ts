@@ -199,9 +199,14 @@ async function confirmViaWebhook(
   return result;
 }
 
-async function refundViaWebhook(t: Harness, refundId: string, refundAmount = 12_500_000) {
+async function refundViaWebhook(
+  t: Harness,
+  refundId: string,
+  refundAmount = 12_500_000,
+  paymentId = "pay_1"
+) {
   const result = await t.mutation(api.bookings.markRefundedByPaymentId, {
-    paymentId: "pay_1",
+    paymentId,
     reason: "Cashfree REFUND_STATUS_WEBHOOK",
     refundAmount,
     refundId,
@@ -592,6 +597,52 @@ describe("two payments for one booking, one of them refunded", () => {
     await confirmViaWebhook(t, "order_1", "pay_2");
     await dispatchAll(t);
     expect(subjects(requests)).toEqual(["Booking confirmed", "Booking confirmed"]);
+  });
+
+  /** What each refund email says is on its way, with the references it gives. */
+  const refundsTold = (requests: ResendRequest[]) =>
+    requests
+      .filter(({ body }) => body.subject.startsWith("Refund started"))
+      .map(({ body }) => body.text.replace(/\s+/g, " ").match(/Refund amount (\S+)/)?.[1]);
+
+  test("both refunded, the second much later: the email names one payment, not the sum", async () => {
+    const t = harness();
+    const requests = captureResend();
+    await seedBooking(t);
+    await confirmViaWebhook(t);
+    await confirmViaWebhook(t, "order_1", "pay_2");
+    await refundViaWebhook(t, "rfnd_1");
+    await refundViaWebhook(t, "rfnd_2", 12_500_000, "pay_2");
+    await dispatchAll(t);
+    expect(refundsTold(requests)).toEqual(["₹1,25,000.00"]);
+    const text = requests.at(-1)?.body.text ?? "";
+    expect(text).toContain("rfnd_2");
+    expect(text).not.toContain("rfnd_1");
+  });
+
+  test("each paid and refunded in turn: the emails add up to what went back", async () => {
+    const t = harness();
+    const requests = captureResend();
+    await seedBooking(t);
+    await confirmViaWebhook(t);
+    await refundViaWebhook(t, "rfnd_1");
+    await dispatchAll(t);
+    await confirmViaWebhook(t, "order_1", "pay_2");
+    await refundViaWebhook(t, "rfnd_2", 12_500_000, "pay_2");
+    await dispatchAll(t);
+    expect(refundsTold(requests)).toEqual(["₹1,25,000.00", "₹1,25,000.00"]);
+  });
+
+  test("emails sent late do not tell of the same refund twice", async () => {
+    const t = harness();
+    const requests = captureResend();
+    await seedBooking(t);
+    await confirmViaWebhook(t);
+    await refundViaWebhook(t, "rfnd_1");
+    await confirmViaWebhook(t, "order_1", "pay_2");
+    await refundViaWebhook(t, "rfnd_2", 12_500_000, "pay_2");
+    await dispatchAll(t);
+    expect(refundsTold(requests)).toEqual(["₹1,25,000.00"]);
   });
 });
 

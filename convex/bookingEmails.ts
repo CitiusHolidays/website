@@ -139,8 +139,15 @@ export const getBookingEmailContent = internalQuery({
     }
     const bookingId = ctx.db.normalizeId("bookings", job.entityId ?? "");
     const booking = bookingId ? await ctx.db.get("bookings", bookingId) : null;
-    // Not yet sent, and a further payment has confirmed the booking again: the refund is not its end.
-    if (!booking || (job.title === "booking_refund" && booking.status !== "refunded")) {
+    if (!booking) {
+      return null;
+    }
+    // Not yet sent, and a further payment has confirmed the booking again: the refund is not its
+    // end. If that payment was refunded too, its own email says so, and this one would repeat it.
+    if (
+      job.title === "booking_refund" &&
+      !(booking.status === "refunded" && job.eventId === bookingEmailEventId(job.title, booking))
+    ) {
       return null;
     }
     const [trip, profile, invoice] = await Promise.all([

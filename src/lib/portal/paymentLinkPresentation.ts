@@ -197,10 +197,12 @@ export function leftToAsk(
   now: number
 ) {
   const balanceMinor = Math.max(0, Math.round((balanceAmount ?? 0) * 100));
-  const askedBy = (...stages: PaymentLinkStage[]) =>
-    links
-      .filter((link) => stages.includes(linkStage(link, now, link.finding)))
+  const askedBy = (...stages: PaymentLinkStage[]) => {
+    const counted = new Set(stages);
+    return links
+      .filter((link) => counted.has(linkStage(link, now, link.finding)))
       .reduce((sum, { amountMinor }) => sum + amountMinor, 0);
+  };
   const has = (stage: PaymentLinkStage) => askedBy(stage) > 0;
   const openMinor = askedBy(
     "active",

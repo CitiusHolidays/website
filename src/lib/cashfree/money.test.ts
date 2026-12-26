@@ -13,7 +13,7 @@ describe("rupees and paise", () => {
       return (
         rupeesToMinor(rupees) !== minor ||
         rupeesToMinor(rupees.toFixed(2)) !== minor ||
-        rupeesToMinor(JSON.parse(JSON.stringify(rupees))) !== minor
+        rupeesToMinor(Number(JSON.stringify(rupees))) !== minor
       );
     });
     expect(broken).toEqual([]);

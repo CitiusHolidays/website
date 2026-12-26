@@ -38,8 +38,9 @@ the Convex logs.
   already-confirmed branch and issues no invoice and queues no email.
 - A payment whose amount or currency does not match the booking never confirms it, so it
   issues no invoice and queues no email; the booking records the mismatch for staff.
-- A payment held for staff (sold out after payment, for example) or refunded before its capture
-  issues no invoice and queues no email either; see
+- A payment held for staff (sold out after payment, for example) issues no invoice and queues no
+  email while it is held. Once every full payment has gone back in full, also when we heard of the
+  refund before the payment, the customer gets the refund email; see
   [Payments held for staff](BOOKING_PAYMENT_TRANSITIONS.md#payments-held-for-staff).
 - Each email has one event identity: `booking_confirmation/<bookingId>/<paymentId>` and
   `booking_refund/<bookingId>/<paymentId>` with the payment behind the booking, and
@@ -52,7 +53,8 @@ the Convex logs.
 - The Resend request carries the idempotency key
   `crm-notification/<event>/<recipient-hash>`; dispatcher retries and recoveries reuse it.
 - A refund email is queued only when the booking becomes `refunded`: every full payment we know of
-  has gone back in full. It shows the whole amount and every refund reference. When a customer paid
+  has gone back in full. It shows the amount and references of the refunds of the payment behind the
+  booking, never of another payment that went back as well. When a customer paid
   twice and one payment goes back, the booking stands and no email goes out. A repeated event queues
   nothing.
 - A part refund queues no email: the refund message has no wording for "part of your money, and

@@ -182,10 +182,13 @@ export function settleBooking(
     };
   }
   if (kept.length === 0 && full.length > 0) {
-    const { refundAmount, refundReference } = shownRefunds(refundsIn(events));
+    const paymentId = full.includes(payer) ? payer : (full[0] ?? payer);
+    // Of this payment alone: another payment on the order went back for its own reason, and the
+    // refund email names this figure as what the booking's customer gets back.
+    const { refundAmount, refundReference } = shownRefunds(refundsOf(events, paymentId));
     return {
       paymentCases: shownCases(cases),
-      razorpayPaymentId: full.includes(payer) ? payer : (full[0] ?? payer),
+      razorpayPaymentId: paymentId,
       // Older bookings can hold figures that their events lack.
       refundAmount: refundAmount ?? booking.refundAmount,
       refundReference: refundReference ?? booking.refundReference,

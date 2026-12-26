@@ -13,7 +13,8 @@ import { ensureBookingInvoice } from "./bookingInvoices";
  * contention, configuration, or an outbox conflict—can fail or roll back a real
  * payment transition. The payment mutation schedules it only on the accepted
  * transition, Convex runs a scheduled mutation exactly once, and every step is
- * idempotent per booking, so retries and replays never add a second invoice or email.
+ * idempotent, the invoice per booking and an email per payment behind it, so retries and replays
+ * never add a second invoice or email.
  */
 
 type FollowUp = "confirmed" | "refunded";
