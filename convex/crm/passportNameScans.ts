@@ -3,7 +3,6 @@ import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internalMutation, internalQuery, mutation, query } from "../_generated/server";
-import { hashPassportNumber } from "../lib/passportPayloadCrypto";
 import {
   connectionStateValidator,
   googleDriveConnectionState,
@@ -21,8 +20,8 @@ import {
   passportDetailsOf,
   readPassportPayload,
   savePassportDetails,
+  storedDetailsOf,
 } from "./passportDetailsWrite";
-import { normalizePassportExpiryDate } from "./passportExpiry";
 import {
   PASSPORT_NAME_SCAN_BATCH_SIZE,
   PASSPORT_NAME_SCAN_FILE_CAP,
@@ -674,13 +673,7 @@ async function applyScannedDetails(
   }
   await savePassportDetails(ctx, {
     createdBy: access.authUserId || "unknown",
-    details: {
-      driveFileId: result.driveFileId,
-      encryptedPayload: ciphertext,
-      expiryDate: normalizePassportExpiryDate(fields.expiryDate),
-      lastFour: fields.number?.slice(-4),
-      passportNumberHash: fields.number ? await hashPassportNumber(fields.number) : undefined,
-    },
+    details: await storedDetailsOf(ciphertext, fields, result.driveFileId),
     existing,
     now: Date.now(),
     travellerId,

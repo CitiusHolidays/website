@@ -8,6 +8,7 @@ import { scheduleCrmMetricSync } from "./financeMetricSync";
 import type { InternalPassengerImportRow } from "./importRows";
 import {
   classifyImportError,
+  passportHashesOf,
   publicImportErrorMessage,
   ROW_OUTSIDE_GROUP_MESSAGE,
 } from "./importWorkerPolicy";
@@ -77,6 +78,7 @@ interface TravellerMatchRow {
   fullName: string;
   importKey?: string;
   passportNumberHash?: string;
+  passportNumberSpacedHash?: string;
 }
 
 interface TravelBatchSelection {
@@ -185,8 +187,8 @@ export function findTravellerMatchInIndex(
   index: TravellerMatchIndex,
   row: TravellerMatchRow
 ): TravellerDoc | null {
-  if (row.passportNumberHash) {
-    const byPassport = index.byPassportHash.get(row.passportNumberHash);
+  for (const passportHash of passportHashesOf(row)) {
+    const byPassport = index.byPassportHash.get(passportHash);
     if (byPassport) {
       return byPassport;
     }

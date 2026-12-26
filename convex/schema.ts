@@ -2305,6 +2305,7 @@ export default defineSchema({
   })
     .index("by_travellerId", ["travellerId"])
     .index("by_passportNumberHash", ["passportNumberHash"])
+    .index("by_lastFour", ["lastFour"])
     .index("by_storageId", ["storageId"]),
 
   // Passport Name Scan (ADR 0021, ADR 0022): names read from a Drive folder, and the other

@@ -1,5 +1,5 @@
 import { ConvexError, v } from "convex/values";
-import type { Doc } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { internalMutation, mutation } from "../_generated/server";
 import { hashPassportNumber } from "../lib/passportPayloadCrypto";
@@ -13,9 +13,14 @@ import {
   passportCorrectionReasonValidator,
   passportFieldsValidator,
 } from "./lib/passportCheckRules";
+import { normalizePassportNumber, passportLastFour, storedLastFours } from "./lib/passportFields";
 import { portalFileRateLimitedError } from "./lib/portalFileDownloadLimit";
 import { requirePassportTraveller } from "./passport";
-import { readPassportPayload, savePassportDetails } from "./passportDetailsWrite";
+import {
+  passportDetailsOf,
+  readPassportPayload,
+  savePassportDetails,
+} from "./passportDetailsWrite";
 import { passportDetailWarningValidator } from "./passportNameScanValidators";
 import { canScanPassportNamesInStaffWorkspace } from "./passportPolicy";
 import { consumePortalFileDownloadWindow } from "./rateLimitMaintenance";
@@ -32,29 +37,100 @@ const STALE_CHECK =
   "This passport changed while you were checking it. Open it again and check the new details.";
 const NOTHING_TO_CHECK = "This traveller has no passport scan or details to check yet.";
 
-/** Another traveller on the same Job Card whose passport has this number, or null. */
+/** How many records with one last four are looked at before the Job Card's own guests are. */
+const SAME_LAST_FOUR_LIMIT = 100;
+/** The guests of one Job Card that a search for a number looks through. */
+const JOB_CARD_GUEST_LIMIT = 1500;
+const PASSPORT_NUMBER_LIKE = /^(?=.*\d)[A-Z0-9]{5,20}$/;
+
+type NumberFacts = Pick<Doc<"passportDetails">, "lastFour" | "passportNumberHash">;
+
+/** Whether a record holds the number with this hash, however and whenever it was stored. */
+async function holdsNumber(details: Doc<"passportDetails">, passportNumberHash: string) {
+  if (details.passportNumberHash === passportNumberHash) {
+    return true;
+  }
+  const number = (await readPassportPayload(details.encryptedPayload))?.number;
+  return number !== undefined && (await hashPassportNumber(number)) === passportNumberHash;
+}
+
+/**
+ * The records with this last four, in every form older versions stored it, or null when a value is
+ * shared by so many that they are not worth reading.
+ */
+async function recordsWithLastFour(ctx: MutationCtx, lastFour: string) {
+  const found = await Promise.all(
+    storedLastFours(lastFour).map((stored) =>
+      ctx.db
+        .query("passportDetails")
+        .withIndex("by_lastFour", (q) => q.eq("lastFour", stored))
+        .take(SAME_LAST_FOUR_LIMIT)
+    )
+  );
+  return found.some((records) => records.length === SAME_LAST_FOUR_LIMIT) ? null : found.flat();
+}
+
+/** The records of the Job Card's own guests with this last four. */
+async function guestRecordsWithLastFour(
+  ctx: MutationCtx,
+  jobCardId: Id<"jobCards">,
+  lastFour: string
+) {
+  const guests = await ctx.db
+    .query("travellers")
+    .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
+    .take(JOB_CARD_GUEST_LIMIT);
+  const records = await Promise.all(guests.map(({ _id }) => passportDetailsOf(ctx, _id)));
+  const lastFours = new Set(storedLastFours(lastFour));
+  return records.flatMap((record) =>
+    record && lastFours.has(record.lastFour ?? "") ? [record] : []
+  );
+}
+
+/**
+ * Another traveller on the same Job Card whose passport has this number, or null. The hash alone
+ * does not find records from before numbers were hashed, or hashed with their spaces, so the search
+ * goes by the last four and compares the numbers themselves. The same person may travel on many
+ * Job Cards, each with a record of their own.
+ */
 async function duplicateOnJobCard(
   ctx: MutationCtx,
   traveller: Doc<"travellers">,
-  passportNumberHash: string | undefined
+  { lastFour, passportNumberHash }: NumberFacts
 ) {
-  if (!passportNumberHash) {
+  if (!(lastFour && passportNumberHash)) {
     return null;
   }
-  // The same person may travel on many Job Cards, each with its own row for the same number.
-  const sameNumber = ctx.db
-    .query("passportDetails")
-    .withIndex("by_passportNumberHash", (q) => q.eq("passportNumberHash", passportNumberHash));
-  for await (const details of sameNumber) {
-    const other =
-      details.travellerId === traveller._id
-        ? null
-        : await ctx.db.get("travellers", details.travellerId);
-    if (other?.jobCardId === traveller.jobCardId) {
-      return { fullName: other.fullName, id: other._id };
+  const candidates =
+    (await recordsWithLastFour(ctx, lastFour)) ??
+    (await guestRecordsWithLastFour(ctx, traveller.jobCardId, lastFour));
+  for (const details of candidates) {
+    // biome-ignore lint/performance/noAwaitInLoops: the search ends at the first guest it finds.
+    if (details.travellerId !== traveller._id && (await holdsNumber(details, passportNumberHash))) {
+      const other = await ctx.db.get("travellers", details.travellerId);
+      if (other?.jobCardId === traveller.jobCardId) {
+        return { fullName: other.fullName, id: other._id };
+      }
     }
   }
   return null;
+}
+
+/**
+ * What the duplicate search needs of a stored record. A word such as "NA" is nobody's number; one
+ * that cannot be opened is searched by what is stored beside it.
+ */
+async function searchableNumber(
+  details: Doc<"passportDetails"> | null,
+  number: string | undefined,
+  unreadable: boolean
+): Promise<NumberFacts> {
+  if (unreadable) {
+    return details ?? {};
+  }
+  return number && PASSPORT_NUMBER_LIKE.test(normalizePassportNumber(number))
+    ? { lastFour: passportLastFour(number), passportNumberHash: await hashPassportNumber(number) }
+    : {};
 }
 
 /** Whether the caller may decide a check, by the authority that uploads and scans passports. */
@@ -82,13 +158,11 @@ export const openPassportCheck = mutation({
       throw portalFileRateLimitedError(limit.retryAfterSeconds);
     }
     const fields = details ? await readPassportPayload(details.encryptedPayload) : {};
-    const numberHash = fields?.number
-      ? await hashPassportNumber(fields.number)
-      : details?.passportNumberHash;
+    const number = await searchableNumber(details, fields?.number, fields === null);
     const status: PassportCheckStatus = details?.checkStatus ?? "pending";
     const [checker, duplicateTraveller] = await Promise.all([
       details?.checkedBy ? ctx.db.get("staffUsers", details.checkedBy) : null,
-      duplicateOnJobCard(ctx, traveller, numberHash),
+      duplicateOnJobCard(ctx, traveller, number),
     ]);
     await createActivity(ctx, access, {
       action: "passport_details_opened",
@@ -172,9 +246,7 @@ export const recordPassportDecision = internalMutation({
       throw new ConvexError(NOTHING_TO_CHECK);
     }
     const verified = args.decision === "verified";
-    const duplicate = verified
-      ? await duplicateOnJobCard(ctx, traveller, args.passportNumberHash)
-      : null;
+    const duplicate = verified ? await duplicateOnJobCard(ctx, traveller, args) : null;
     if (duplicate) {
       throw new ConvexError(
         `${duplicate.fullName} on this Job Card has the same passport number. Correct one of them before marking this passport verified.`

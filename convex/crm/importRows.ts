@@ -1,7 +1,7 @@
 "use node";
 
 import type { Infer } from "convex/values";
-import { encryptPassportDetails, hash } from "../lib/encryption";
+import { encryptPassportDetails, hash, passportNumberFacts } from "../lib/encryption";
 import { resolveRoomCategory } from "../lib/roomTypes";
 import { propertiesWhen } from "../lib/runtimeValues";
 import { PASSENGER_IMPORT_BATCH_SIZE } from "./importBatchPolicy";
@@ -82,7 +82,8 @@ export function preparePassengerRows(
   return rows.map((row) => {
     const { passport, sourceStatus: _sourceStatus, ...rest } = row;
     const passportNumber = clean(passport?.number);
-    const passportNumberHash = passportNumber ? hash(passportNumber.toUpperCase()) : undefined;
+    const { lastFour: passportLastFour, passportNumberHash } = passportNumberFacts(passportNumber);
+    const passportNumberSpacedHash = hash(passportNumber.toUpperCase());
     const normalizedPassport = normalizePassport(passport, passportNumber);
 
     const roomType = row.roomType === undefined ? undefined : resolveRoomCategory(row.roomType);
@@ -105,8 +106,12 @@ export function preparePassengerRows(
         ? hash(JSON.stringify(normalizedPassport))
         : undefined,
       passportExpiryDate: normalizePassportExpiryDate(clean(passport?.expiryDate)),
-      passportLastFour: passportNumber ? passportNumber.slice(-4) : undefined,
+      passportLastFour,
       passportNumberHash,
+      ...propertiesWhen(
+        passportNumberHash && passportNumberSpacedHash !== passportNumberHash,
+        () => ({ passportNumberSpacedHash })
+      ),
       // SAFETY: roomType is selected from the canonical room-type aliases immediately above.
       roomType: roomType as InternalPassengerImportRow["roomType"],
     };

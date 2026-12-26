@@ -20,6 +20,7 @@ import {
 import {
   classifyImportError,
   type ImportBatchResult,
+  passportHashesOf,
   publicImportErrorMessage,
   resumeImportBatch,
   rowIndexOf,
@@ -211,7 +212,9 @@ function emptyBatchResult(batchId: string, accepted: number): ImportBatchResult 
 
 function expectedTravellerId(state: RowMatchState, row: InternalPassengerImportRow) {
   return (
-    state.byPassportHash.get(row.passportNumberHash ?? "") ??
+    passportHashesOf(row)
+      .map((passportHash) => state.byPassportHash.get(passportHash))
+      .find(Boolean) ??
     state.byImportKey.get(row.importKey) ??
     state.byName.get(row.fullName.trim().toLowerCase()) ??
     state.preview.get(row.id)

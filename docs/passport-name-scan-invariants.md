@@ -236,11 +236,14 @@ Test files:
     *C: "%s cannot decide where they cannot scan"; "a decision on an older revision is refused and
     changes nothing"; "a deleted passport's revision never comes back"; K: "grows with every change,
     also within one millisecond or a clock set back".*
-30d. **Verified needs a complete, possible set and a number nobody else on the Job Card has.** Only
-    the place of birth may be missing. An expired passport can be verified. A correction needs a
+30d. **Verified needs a complete, possible set and a number nobody else on the Job Card has.** The
+    same number is found whatever its spacing or letter case, in records from before numbers were
+    hashed, and when thousands of records share one filler value. Only the place of birth may be
+    missing. An expired passport can be verified. A correction needs a
     reason from the fixed list and takes an incomplete set. *K: "every other field is needed, by its
     name"; "each value must be one a passport can print"; "birth comes before issue, and issue before
-    expiry"; C: "a number another traveller on the Job Card holds is refused by name"; "an expired
+    expiry"; C: "a number another traveller on the Job Card holds is refused by name"; "finds the same
+    number on the Job Card"; "a word in place of a number is nobody's duplicate"; "an expired
     passport can be verified"; "a correction needs a reason, keeps the file and takes incomplete
     fields".*
 30e. **Verified never outlives what was verified.** A new scan, a deleted scan, an import with another

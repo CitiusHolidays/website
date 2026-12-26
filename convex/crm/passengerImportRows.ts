@@ -13,6 +13,7 @@ import {
   summarizeRoomTypesFromRows,
 } from "./importProcessor";
 import type { internalPassengerImportRow } from "./importRowValidators";
+import { passportHashesOf } from "./importWorkerPolicy";
 import type { PortalAccess } from "./lib";
 import { canManagePassengerKinds } from "./passengerKindPolicy";
 import { requireWritableJob } from "./tourManagerGroupScope";
@@ -111,10 +112,11 @@ async function resolveBoundedTravellerMatch(
     }
     return expected;
   }
-  if (row.passportNumberHash) {
+  for (const passportHash of passportHashesOf(row)) {
+    // biome-ignore lint/performance/noAwaitInLoops: the second hash counts only when the first finds nobody.
     const passport = await ctx.db
       .query("passportDetails")
-      .withIndex("by_passportNumberHash", (q) => q.eq("passportNumberHash", row.passportNumberHash))
+      .withIndex("by_passportNumberHash", (q) => q.eq("passportNumberHash", passportHash))
       .first();
     const traveller = passport ? await ctx.db.get("travellers", passport.travellerId) : null;
     if (traveller && String(traveller.jobCardId) === String(jobCardId)) {

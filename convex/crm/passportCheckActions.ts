@@ -3,7 +3,7 @@
 import { ConvexError, v } from "convex/values";
 import { api, internal } from "../_generated/api";
 import { action } from "../_generated/server";
-import { encryptPassportFields, hash } from "../lib/encryption";
+import { encryptPassportFields, passportNumberFacts } from "../lib/encryption";
 import {
   checkedPassportFields,
   type PassportCheckDecision,
@@ -55,8 +55,7 @@ export const decidePassportCheck = action({
         encryptedPayload: encryptPassportFields(fields),
         expiryDate: normalizeIsoDate(fields.expiryDate) ?? undefined,
         hasFields: passportFieldNames(fields).length > 0,
-        lastFour: fields.number?.slice(-4),
-        passportNumberHash: fields.number ? hash(fields.number) : undefined,
+        ...passportNumberFacts(fields.number),
         reason: args.reason,
         revision: args.revision,
         travellerId: args.travellerId,

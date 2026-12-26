@@ -22,6 +22,12 @@ export function classifyImportError(cause: unknown): ImportFailureKind {
   return RETRYABLE_IMPORT_ERROR_PATTERN.test(message) ? "retryable" : "terminal";
 }
 
+/** The hashes a row's passport number may be stored under, the one written now first. */
+export const passportHashesOf = (row: {
+  passportNumberHash?: string;
+  passportNumberSpacedHash?: string;
+}) => [row.passportNumberHash, row.passportNumberSpacedHash].filter((hash) => hash !== undefined);
+
 /** A refusal's own words are in its `data`; a backend can put the function's name before `message`. */
 export function publicImportErrorMessage(cause: unknown) {
   if (cause instanceof ConvexError && isRuntimeString(cause.data)) {

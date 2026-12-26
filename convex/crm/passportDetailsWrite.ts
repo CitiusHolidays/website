@@ -14,6 +14,7 @@ import {
   type PassportFields,
   passportFieldNames,
   passportFieldWords,
+  passportLastFour,
 } from "./lib/passportFields";
 import { sameTravellerName } from "./lib/travellerNames";
 import { buildTravellerListSearchText, markListSearchDirty } from "./listSearch";
@@ -79,7 +80,7 @@ export type StoredPassportDetails = Pick<
 >;
 
 /** What is stored for these fields: the payload, and the few facts lists and searches need. */
-async function storedDetailsOf(
+export async function storedDetailsOf(
   encryptedPayload: string,
   fields: PassportFields,
   driveFileId: string | undefined
@@ -88,7 +89,7 @@ async function storedDetailsOf(
     driveFileId,
     encryptedPayload,
     expiryDate: normalizePassportExpiryDate(fields.expiryDate),
-    lastFour: fields.number?.slice(-4),
+    lastFour: fields.number && passportLastFour(fields.number),
     passportNumberHash: fields.number ? await hashPassportNumber(fields.number) : undefined,
   };
 }

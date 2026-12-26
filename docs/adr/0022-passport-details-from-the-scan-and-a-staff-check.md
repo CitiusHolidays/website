@@ -59,7 +59,11 @@ decision, so every record from before this decision is pending and nothing had t
   and an office grant). The reviewer sends the whole set of fields, which replaces the stored set.
 - *Verified* means the fields match the document. It needs every field except place of birth, real
   dates in order (birth, issue, expiry), and a number no other traveller on the Job Card has. An
-  expired passport can be verified: whether it is still good to travel on is another question.
+  expired passport can be verified: whether it is still good to travel on is another question. The
+  search for the same number goes by the last four characters (`passportDetails.by_lastFour`) and
+  compares the opened numbers without spaces or letter case, so it also finds records from before
+  numbers were hashed, or hashed with their spaces. Nothing had to be migrated. When 100 or more
+  records share a last four, it reads the first 1,500 guests of the Job Card instead.
 - *Correction required* needs one reason from a fixed list. There is no free text, because people
   paste passport numbers into notes.
 

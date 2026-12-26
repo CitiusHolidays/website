@@ -242,6 +242,25 @@ test("a row with another number than the guest's adds a guest", async () => {
   expect(await importOne(f, sheetRow("VERMA", "ASHA", "Y7654321"))).toEqual(CREATED);
 });
 
+describe("a row with a passport number", () => {
+  const spaced = "Z123 4567";
+  test.each([
+    ["the sheet has a space in it", KNOWN_NUMBER, spaced],
+    ["both have the same space", spaced, spaced],
+    ["only the letter case differs", KNOWN_NUMBER, KNOWN_NUMBER.toLowerCase()],
+  ])("finds its guest when %s", async (_case, storedNumber, number) => {
+    // As the CRM hashed a number before: with its spaces.
+    const f = await setup({
+      check: { passportNumberHash: hash(storedNumber) },
+      fullName: "Someone Else",
+      number: storedNumber,
+    });
+    expect(await importOne(f, sheetRow("VERMA", "ASHA", number))).toEqual(UPDATED);
+    const [record] = await passportsOf(f);
+    expect(record).toMatchObject({ lastFour: "4567", passportNumberHash: hash(KNOWN_NUMBER) });
+  });
+});
+
 describe("the saved passport details of the guest a row updates", () => {
   const DETAILS = {
     dateOfBirth: "1990-01-01",

@@ -12,8 +12,8 @@ import {
   EncryptionConfigurationError,
   encryptBuffer,
   encryptPassportFields,
-  hash,
   mergePassportPayloads,
+  passportNumberFacts,
 } from "../lib/encryption";
 import { hasOwnKey, propertiesWhen } from "../lib/runtimeValues";
 import { cleanupUnreferencedUpload } from "./attachmentStorage";
@@ -112,9 +112,7 @@ function typedPassportDetails(args: {
   return {
     encryptedPayload: encryptPassportFields(fields),
     expiryDate: normalizePassportExpiryDate(fields.expiryDate),
-    lastFour: fields.number?.slice(-4),
-    // The same hash as the spreadsheet import, so the same number is found either way.
-    passportNumberHash: fields.number ? hash(fields.number.toUpperCase()) : undefined,
+    ...passportNumberFacts(fields.number),
   };
 }
 

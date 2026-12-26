@@ -91,11 +91,39 @@ export function knownPassportFields(payload: Partial<Record<string, string>>): P
 }
 
 const SPACES = /\s+/g;
+
+/** A passport number as compared, hashed and shortened: in capitals, with no spaces at all. */
+export const normalizePassportNumber = (number: string) => number.replace(SPACES, "").toUpperCase();
+
+/** The last four characters of a number, stored in the clear beside its hash. */
+export const passportLastFour = (number: string) => normalizePassportNumber(number).slice(-4);
+
+/**
+ * Every last four an older record may hold for this one: they were cut from the number as it was
+ * typed, so a single space can stand between any two characters, in capitals or not.
+ */
+export function storedLastFours(lastFour: string) {
+  const characters = [...lastFour];
+  const spaced = Array.from({ length: 2 ** (characters.length - 1) }, (_, gaps) =>
+    characters
+      .map((character, index) =>
+        // Bit `index - 1` of `gaps` says whether a space stands before this character.
+        Math.floor(gaps / 2 ** (index - 1)) % 2 === 1 ? ` ${character}` : character
+      )
+      .join("")
+      .slice(-4)
+  );
+  return [...new Set(spaced.flatMap((text) => [text, text.toLowerCase()]))];
+}
+
 const INDIAN = new Set(["INDIA", "INDIAN"]);
 
 /** One value as compared, so the same value in another letter case or spacing is not a change. */
 function comparable(field: PassportDetailField, value: string | undefined) {
-  const text = (value ?? "").toUpperCase().replace(SPACES, field === "number" ? "" : " ");
+  if (field === "number") {
+    return normalizePassportNumber(value ?? "");
+  }
+  const text = (value ?? "").toUpperCase().replace(SPACES, " ");
   return field === "nationality" && INDIAN.has(text) ? "IND" : text;
 }
 

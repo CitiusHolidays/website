@@ -4,7 +4,9 @@ import crypto from "node:crypto";
 import {
   knownPassportFields,
   mergedPassportFields,
+  normalizePassportNumber,
   type PassportFields,
+  passportLastFour,
   UNKNOWN_PASSPORT_VALUE,
 } from "../crm/lib/passportFields";
 import { isRuntimeObject, isRuntimeString } from "./runtimeValues";
@@ -135,6 +137,16 @@ export function decryptBuffer(combinedBuffer: Buffer): Buffer {
 
 export function hash(data: string): string {
   return crypto.createHash("sha256").update(data).digest("hex");
+}
+
+/** What is stored in the clear about a passport number: its hash and its last four characters. */
+export function passportNumberFacts(number: string | undefined) {
+  return number
+    ? {
+        lastFour: passportLastFour(number),
+        passportNumberHash: hash(normalizePassportNumber(number)),
+      }
+    : {};
 }
 
 export interface PassportDetailsPayload {
