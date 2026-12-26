@@ -1,4 +1,5 @@
 import type { PortalAccessSnapshot } from "@/components/portal/PortalAccessContext";
+import { PASSPORT_CHECK_STATUSES } from "@/lib/portal/passportCheck";
 import { endOfDateOnly, parseDateOnly } from "@/lib/portal/periodFilter";
 import { canViewPassportScansInWorkspace } from "@/lib/portal/permissions";
 import { queryHistoryScopeForView } from "@/lib/portal/queryHistory";
@@ -124,19 +125,22 @@ export function jobCardListArguments(context: ListRequest) {
 
 export function travellerListArguments(context: ListRequest) {
   const isTravellerView = ["hotels", "passport", "travellers"].includes(context.view);
-  // The server refuses the expiry-urgency filter without Staff Workspace passport access.
-  const urgencyFilterAllowed =
+  // The server refuses these two filters without Staff Workspace passport access.
+  const passportFiltersAllowed =
     context.view === "passport" && canViewPassportScansInWorkspace(context.access);
   return {
     ...propertiesWhen(isTravellerView, () => context.dateBounds),
     callingStatus:
       context.view === "travellers" ? context.listFilters.callingStatus || undefined : undefined,
     jobCardId: context.jobCardFilter || undefined,
-    passportExpiryUrgency: urgencyFilterAllowed
+    passportCheckStatus: passportFiltersAllowed
+      ? matchingOption(context.listFilters.passportCheckStatus, PASSPORT_CHECK_STATUSES)
+      : undefined,
+    passportExpiryUrgency: passportFiltersAllowed
       ? matchingOption(context.listFilters.passportExpiryUrgency, PASSPORT_EXPIRY_URGENCIES)
       : undefined,
     passportReferenceDate:
-      urgencyFilterAllowed && context.listFilters.passportExpiryUrgency
+      passportFiltersAllowed && context.listFilters.passportExpiryUrgency
         ? context.referenceDate
         : undefined,
     passportStatus:

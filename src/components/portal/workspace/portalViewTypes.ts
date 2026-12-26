@@ -321,6 +321,8 @@ export interface PortalTravellerListRow {
 
 export interface PortalPassportTravellerRow extends PortalTravellerListRow {
   hasPassportScan?: boolean;
+  /** Where the staff check of the details stands. Blank for someone who may not open the passport. */
+  passportCheckStatus?: string;
 }
 
 export interface PortalVisaListRow {

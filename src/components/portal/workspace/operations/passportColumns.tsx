@@ -1,3 +1,4 @@
+import { PASSPORT_CHECKS, shownPassportCheck } from "@/lib/portal/passportCheck";
 import type { PortalGridColumn } from "@/lib/portal/portalDataGrid";
 import type { PortalPassportTravellerRow } from "../portalViewTypes";
 import { Badge } from "../portalWorkspaceListUi";
@@ -59,3 +60,23 @@ export const PASSPORT_COLUMNS: PortalGridColumn<PortalPassportTravellerRow>[] = 
     sortValue: (row) => row.travelBatchReference || row.travelBatchCode || "",
   },
 ];
+
+/**
+ * Where the staff check of the details stands, for people who may open the passport. The list puts it
+ * after the scan's own status.
+ */
+export const PASSPORT_CHECK_COLUMN: PortalGridColumn<PortalPassportTravellerRow> = {
+  id: "passport-check",
+  kind: "status",
+  label: "Details Check",
+  render: (row) => {
+    const status = shownPassportCheck(row);
+    return status ? (
+      <Badge label={PASSPORT_CHECKS[status].label} tone={PASSPORT_CHECKS[status].tone} />
+    ) : null;
+  },
+  sortValue: (row) => {
+    const status = shownPassportCheck(row);
+    return status ? PASSPORT_CHECKS[status].label : "";
+  },
+};
