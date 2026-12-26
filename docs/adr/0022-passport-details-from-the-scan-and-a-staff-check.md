@@ -117,11 +117,13 @@ ignoring case and spaces. When two fit that way, or the row has a passport numbe
 before.
 
 **A sheet row that fits two guests of one name is refused.** Nothing in such a row says which guest
-it means, and the import used to update the last one. With no passport number and no known import
-key, a row whose full name is exactly that of two or more guests now changes none of them and adds
-nobody. The window lists it before the upload, and the import reports it, with the reason. Rows
-recognised by their number or their import key are not affected. A row with a number that no guest on
-the Job Card has still goes by the name.
+it means, and the import used to update the last one. A row that neither its passport number nor its
+import key ties to a guest, and whose full name is exactly that of two or more guests, now changes
+none of them and adds nobody. That includes a row with a number that no guest on the Job Card has: it
+may be a new passport of either. The window lists the row before the upload, and the import reports
+it, with the reason. Rows recognised by their number or their import key are not affected; a number
+saved before numbers were hashed counts too. When only one guest has the name, a row with another
+number still updates that guest.
 
 ## What the parser can get wrong
 

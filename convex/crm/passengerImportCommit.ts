@@ -251,7 +251,8 @@ function emptyBatchResult(batchId: string, accepted: number): ImportBatchResult 
 
 /**
  * The guest a row means, by number, import key, full name and then what the preview found. A row
- * with none of the first two whose name fits several guests is refused: any of them could be wrong.
+ * that neither of the first two recognises and whose name fits several guests is refused, with a
+ * passport number or without: any of them could be the wrong one.
  */
 function expectedTravellerId(state: RowMatchState, row: InternalPassengerImportRow) {
   const recognised =
@@ -262,7 +263,7 @@ function expectedTravellerId(state: RowMatchState, row: InternalPassengerImportR
     return recognised;
   }
   const sameName = [...(state.byName.get(fullNameKey(row)) ?? [])];
-  if (sameName.length > 1 && !row.passportNumberHash) {
+  if (sameName.length > 1) {
     throw new ConvexError(SAME_NAME_GUESTS_MESSAGE);
   }
   return sameName.pop() ?? state.preview.get(row.id);

@@ -271,11 +271,14 @@ Test files:
     names agree, in either order. Two that fit that way, or a row with a number, match as before. *G:
     "updates the one guest stored with %s"; "adds a guest when two fit, or when a name differs"; "keeps the
     stored passport and check, and marks nobody Received"; "a row with another number than the
-    guest's adds a guest".* A row with no number and no known import key whose full name is exactly
-    that of several guests changes none of them and adds nobody, and says why. *G: "a row without a
-    number changes neither and adds nobody, with a reason"; "a row recognised by its number or its
-    import key still updates its own guest"; "a guest the same sheet adds or renames counts too";
-    "the preview and the import tell the same story"; the import window: "Says which rows a sheet
+    guest's adds a guest".* A row that neither its number nor its import key ties to a guest, and
+    whose full name is exactly that of several guests, changes none of them and adds nobody, and says
+    why, also when it has a number that nobody has. *G: "a row without a number changes neither and
+    adds nobody, with a reason"; "a row whose number nobody has changes no guest when %s has a
+    number"; "a row finds its guest by a number saved before numbers were hashed"; "a row recognised
+    by its number or its import key still updates its own guest"; "a guest the same sheet adds or
+    renames counts too, for a row with %s"; "the preview and the import tell the same story"; the
+    import window: "Says which rows a sheet
     cannot place, and which saved passport details it keeps".*
 
 30j. **Details lead back to the Drive scan they were read from, and to nothing else.** Only the opened
