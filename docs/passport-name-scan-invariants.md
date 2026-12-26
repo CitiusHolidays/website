@@ -147,17 +147,21 @@ Test files:
     "encrypted details leave the scan rows": "as soon as a row is %s, and a rescan brings none back"
     (applied, dismissed, gone from the folder); "a row applied or dismissed still says which details
     were read".*
-18e. **A deleted passport or guest leaves no encrypted details in the rows that are theirs.** Theirs
-    are the rows applied to or suggested for them, and any not applied to somebody else with the
-    same number. The rows of a guest who was deleted or anonymised never store details again,
-    whatever a rescan of the folder reads. Every way to delete a passport or a guest calls
-    `forgetScannedDetails`; a deleted Job Card takes its rows with it (23). *C, same group: "the row
-    waiting for that guest keeps none, and other guests' rows do"; "a waiting row that %s keeps none
-    either"; "applying the same row again saves nothing"; "another version of the file is read, and
-    reviewed, as a new one" (each for a passport deleted by staff and by retention); "a row that %s
-    keeps no details, whatever a rescan reads" (each for a guest deleted alone, in bulk and
-    anonymised); "a guest deleted while the file is being read leaves none in its row"; "a full
-    folder's rows are cleared for a full batch of guests at once".*
+18e. **A deleted passport or guest leaves no encrypted details in the rows that are theirs.** For a
+    passport these are the rows applied to its guest, and any not applied to somebody else with the
+    same number. A row only suggested for the guest keeps its details when both numbers can be read
+    and differ, and loses them otherwise. For a guest who was deleted or anonymised, every row applied
+    to or suggested for them goes too, and stores no details again until Drive gives its file another
+    version. Every way to delete a passport or a guest calls `forgetScannedDetails`; a deleted Job
+    Card takes its rows with it (23). *C, same group: "the row waiting for that guest keeps none, and
+    other guests' rows do"; "a waiting row that %s keeps none either"; "a row only suggested for them
+    keeps another passport's details"; "a row only suggested for them keeps none when %s"; "applying
+    the same row again saves nothing"; "another version of the file is read, and reviewed, as a new
+    one" (each for a passport deleted by staff and by retention); "a row that %s keeps no details
+    until its file changes in Drive" (each for a guest deleted alone, in bulk and anonymised); "a new
+    version of a deleted duplicate's file gives its details to the guest who stays"; "a guest deleted
+    while the file is being read leaves none in its row"; "a full folder's rows are cleared for a full
+    batch of guests at once".*
 19. **One validator for every name write.** OCR names and staff-edited names pass the same
     server-side check (NFC-normalized; letters and combining marks in any script, space, hyphen,
     apostrophe, length cap) before any write to a result, traveller or activity message. *X:
@@ -284,7 +288,10 @@ Test files:
     not when it repeats them"; "when staff change %s, and the details stay"; "when an import repeats
     the details under another name"; "when another passport's name is applied from a scan"; "a new
     name also ends a correction, and refuses a decision on the old name"; "a new name keeps the
-    scan's warnings with the unchecked details".*
+    scan's warnings with the unchecked details".* A sheet row that does this
+    to a verified passport says so in the preview and in the result. *G, "when the row also changes
+    the name": "say that a verified passport needs a new check, for a row that %s"; "say nothing of it
+    when nobody had verified the passport".*
 30f. **Saying the same thing again leaves the check alone.** Letter case, extra spaces, and a full
     name spelled surname first are the same name. Filling in a surname or given names for the first
     time is not. *C: "and never because a save leaves the name as it was"; "and never because the
@@ -298,18 +305,9 @@ Test files:
     "their own group's rows only, with no passport data on any of them".*
 30i. **A sheet row without passport details changes no passport, and does not double its guest.** A
     row with no passport number also matches the one guest on the Job Card whose surname and given
-    names agree, in either order. Two that fit that way, or a row with a number, match as before. *G:
-    "updates the one guest stored with %s"; "adds a guest when two fit, or when a name differs"; "keeps the
-    stored passport and check, and marks nobody Received"; "a row with another number than the
-    guest's adds a guest".* A row that neither its number nor its import key ties to a guest, and
-    whose full name is exactly that of several guests, changes none of them and adds nobody, and says
-    why, also when it has a number that nobody has. *G: "a row without a number changes neither and
-    adds nobody, with a reason"; "a row whose number nobody has changes no guest when %s has a
-    number"; "a row finds its guest by a number saved before numbers were hashed"; "a row recognised
-    by its number or its import key still updates its own guest"; "a guest the same sheet adds or
-    renames counts too, for a row with %s"; "the preview and the import tell the same story"; the
-    import window: "Says which rows a sheet
-    cannot place, and which saved passport details it keeps".*
+    names agree, in either order. *G: "updates the one guest stored with %s"; "changes and adds
+    nobody when two fit, and adds a guest when a name differs"; "keeps the stored passport and check,
+    and marks nobody Received"; "a row with another number than the guest's adds a guest".*
 
 30j. **Details lead back to the Drive scan they were read from, and to nothing else.** Only the opened
     check returns the file's Drive id, and only when the CRM stores no scan. A staff decision and a
@@ -346,6 +344,28 @@ Test files:
     them"; "stay when they cannot be opened, and the row says so"; "keep what two rows of one sheet
     each bring"; C: "when one other field is %s, and every other field stays"; "and another number
     typed beside a scan replaces the whole set".*
+
+30m. **A name never overwrites another guest's passport.** A row that neither its number nor its
+    import key ties to a guest, and whose name is that of several guests, changes none of them and
+    adds nobody, and says why, also when it has a number that nobody has. The same name is the same
+    full name, or the same surname and given names in either order. An import key that holds only a
+    name counts as a name. A row with a number that nobody has is refused as well when the guest it
+    fits has their own number on another row of the same sheet, in any batch. *G: "a row without a
+    number changes neither and adds nobody, with a reason"; "a row whose number nobody has changes no
+    guest when %s has a number"; "a row finds its guest by a number saved before numbers were
+    hashed"; "finds its guest when %s"; "a row recognised by its number or its import key still
+    updates its own guest"; "a guest the same sheet adds or renames counts too, for a row with %s";
+    "the preview and the import tell the same story"; `src/lib/portal/passengerImportWeakMatch.convex.integration.ts`,
+    "a sheet row that only a name ties to a guest": "is refused when the guest it finds has an import
+    key that holds only the name"; "is refused when a ticketing sheet has a number nobody has for one
+    of two such guests"; "is refused when another guest has the full name %s"; "is refused when it
+    stands %s the row with that guest's own number"; "is refused when the guest's own number stands
+    in another part of a long sheet"; "is refused when birth date and contact point to a guest whose
+    own number is on another row"; "still brings a passport typed for the one guest who has the
+    name"; "still finds its guest by a name-only key after staff gave them another name"; "changes
+    nothing when an exported sheet comes back as it was"; `src/lib/portal/passengerImportClient.test.ts`:
+    "Gives each batch the passport numbers of the others, once each"; the import window: "Says which
+    rows a sheet cannot place, and which saved passport details it keeps".*
 
 ## Attempts, stalls and retention
 

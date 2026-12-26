@@ -29,21 +29,32 @@ still never stored.
 applied or dismissed, or its file is gone from the folder, so scanning the folder again never keeps
 them longer. Until then they go with the row, 30 days after the scan last started.
 
-When a passport is deleted, by staff or by retention, the encrypted details in the Job Card's scan
-rows go in the same transaction: in the rows applied to or suggested for that guest, and in any
-other row not applied to somebody else that holds the same number. When a guest is deleted or
-anonymised, those rows are also marked (`keepsNoDetails`), and no later reading of their files stores
-details again. Deleting a Job Card deletes its scans with their rows and applications.
+When a passport is deleted, by staff or by retention, its encrypted details leave the Job Card's scan
+rows in the same transaction: the rows applied to that guest, and any row not applied to somebody else
+that holds the same number. A row only suggested for the guest may be another passport, as when the
+wrong one was uploaded to them, so it keeps its details when both numbers can be read and differ.
+When either cannot be read, its details go. The transaction opens the ciphertexts to compare them;
+nothing new is stored for it.
+
+When a guest is deleted or anonymised, every row applied to or suggested for them, or with the same
+number, loses its details and is marked (`keepsNoDetails`). Reading the same version of its file again
+stores no details, also when the file left the folder and came back. When Drive gives the file another
+version, the mark goes and the new reading stores details, because the file may now be somebody else's
+passport, or a better scan for the guest who stays. Deleting a Job Card deletes its scans with their
+rows and applications.
 
 What follows from this:
 
 - Applying the same row again after its passport was deleted answers that it is applied already, and
   saves nothing. The details come back when the file changes in Drive and is reviewed again, or when
   someone uploads or types them.
-- A row marked for a guest who is gone can still give its name to another guest, without details.
+- A row marked for a guest who is gone can still give its name to another guest, without details
+  until the file changes in Drive.
+- Drive changes a file's version for a rename or a new sharing setting too. Either makes the scan read
+  the file, and store its details, again.
 - A row that nothing ties to the deleted guest (no application, no suggestion, no matching number)
   keeps its details until its 30 days are up.
-- The mark goes with the row. A new scan after that, or of another folder, reads whatever is still in
+- The mark also goes with the row. A new scan after that, or of another folder, reads whatever is still in
   Drive, so a passport that must be gone has to leave the folder too.
 
 **Applying a name saves the details, unchecked.** Applying a row writes its details to the
@@ -131,7 +142,9 @@ changes:
 
 A write that says the same thing again changes nothing: a sheet that repeats stored fields, or a
 name that differs only in letter case, spacing, or a full name spelled surname first. Filling in a
-surname or given names for the first time is a change of name. Every change also grows the record's
+surname or given names for the first time is a change of name. When a sheet row changes the name of a
+guest with a verified passport, the preview and the import both say that staff must check the passport
+again, also when the row says that the verified details stay as they are. Every change also grows the record's
 `checkRevision`. A decision names the revision and the traveller's name that the reviewer opened. It
 is refused when the revision has moved, and when the traveller's name is another one now, so a
 decision never lands on details or a name the reviewer did not see. The name is compared by itself
@@ -152,17 +165,30 @@ a caller with no office passport read authority.
 **A sheet row without a number finds its guest.** Matching on the exact full name made a second
 guest when the CRM had "PAT PENDING" and the sheet had surname PENDING, given name PAT. Such a row
 now also matches the one guest on the Job Card whose surname and given names agree in either order,
-ignoring case and spaces. When two fit that way, or the row has a passport number, it matches as
-before.
+ignoring case and spaces.
 
-**A sheet row that fits two guests of one name is refused.** Nothing in such a row says which guest
-it means, and the import used to update the last one. A row that neither its passport number nor its
-import key ties to a guest, and whose full name is exactly that of two or more guests, now changes
-none of them and adds nobody. That includes a row with a number that no guest on the Job Card has: it
-may be a new passport of either. The window lists the row before the upload, and the import reports
-it, with the reason. Rows recognised by their number or their import key are not affected; a number
-saved before numbers were hashed counts too. When only one guest has the name, a row with another
-number still updates that guest.
+**A name never overwrites another guest's passport.** Two kinds of row are refused: they change nobody
+and add nobody. The window lists them before the upload, and the import reports them, with the reason.
+
+- *The name fits two or more guests.* Nothing in such a row says which guest it means, and the import
+  used to update one of them. Guests have the same name when their full names are the same, or when
+  their surname and given names agree in either order, because a sheet prints "ANNA ERIKSSON" and
+  "ERIKSSON ANNA" alike. A row with a number that no guest on the Job Card has is refused too: it may
+  be a new passport of either.
+- *The guest's own number is on another row.* When no guest has the row's number, and the guest it
+  fits by import key or name has their saved number on another row of the same sheet, the two rows are
+  two people. The browser sends each batch the numbers of the others, so this covers a long sheet;
+  the server hashes them on arrival and stores none.
+
+Rows recognised by their passport number are never refused this way. A number is found with or without
+spaces, and when it was saved before numbers were hashed: the few records whose last four fit are
+opened and compared. Rows recognised by an import key are safe from the first refusal, unless the key
+holds only a name. Such a key says no more than the name does, and counts only while nobody on the Job
+Card has that full name. When only one guest has the name, a row with another number still updates that
+guest.
+
+*Left as it was:* two new people of one name in one sheet, neither yet on the Job Card, become one
+guest.
 
 ## What the parser can get wrong
 

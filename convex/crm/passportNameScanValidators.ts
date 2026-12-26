@@ -188,7 +188,7 @@ export const passportNameScanTables = {
     failureCode: v.optional(scanFileFailureValidator),
     givenNames: v.optional(v.string()),
     jobCardId: v.id("jobCards"),
-    /** The row's guest was deleted or anonymised: no later reading of the file stores details. */
+    /** The row's guest was deleted or anonymised: this version of the file stores no details. */
     keepsNoDetails: v.optional(v.boolean()),
     mrzChecksumValid: v.optional(v.boolean()),
     ocrStatus: scanOcrStatusValidator,

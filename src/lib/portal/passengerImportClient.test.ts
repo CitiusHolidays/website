@@ -3,6 +3,7 @@ import {
   chunkPassengerImportRows,
   combinePassengerImportBatchResults,
   digestPassengerImportSource,
+  otherPassportNumbersOf,
   runPassengerImportBatchSequence,
 } from "./passengerImportClient";
 
@@ -12,6 +13,22 @@ describe("Passenger import client batching", () => {
     const batches = chunkPassengerImportRows(rows);
     expect(batches.map((batch) => batch.length)).toEqual([50, 50, 23]);
     expect(batches.flat()).toEqual(rows);
+  });
+
+  test("Gives each batch the passport numbers of the others, once each", () => {
+    const row = (number?: string) => ({ passport: { number } });
+    expect(
+      otherPassportNumbersOf([
+        [row("X0000001"), row(), row("X0000002")],
+        [row("X0000003"), row("X0000003"), row("")],
+        [row("X0000001")],
+      ])
+    ).toEqual([
+      ["X0000003", "X0000001"],
+      ["X0000001", "X0000002"],
+      ["X0000001", "X0000002", "X0000003"],
+    ]);
+    expect(otherPassportNumbersOf([[row("X0000001")]])).toEqual([[]]);
   });
 
   test("Creates a stable source digest independent of object key order", async () => {

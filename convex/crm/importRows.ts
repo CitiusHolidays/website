@@ -76,14 +76,32 @@ function normalizePassport(passport: PublicPassengerImportRow["passport"], passp
   };
 }
 
+/** What finds a guest by a passport number, for the numbers of a sheet's other batches. */
+export function sheetPassportNumbers(numbers: string[] = []) {
+  return numbers.map((number) => sheetPassportNumber(clean(number)));
+}
+
+function sheetPassportNumber(passportNumber: string) {
+  const { lastFour: passportLastFour, passportNumberHash } = passportNumberFacts(passportNumber);
+  const passportNumberSpacedHash = hash(passportNumber.toUpperCase());
+  return {
+    passportLastFour,
+    passportNumberHash,
+    ...propertiesWhen(
+      passportNumberHash && passportNumberSpacedHash !== passportNumberHash,
+      () => ({
+        passportNumberSpacedHash,
+      })
+    ),
+  };
+}
+
 export function preparePassengerRows(
   rows: PublicPassengerImportRow[]
 ): InternalPassengerImportRow[] {
   return rows.map((row) => {
     const { passport, sourceStatus: _sourceStatus, ...rest } = row;
     const passportNumber = clean(passport?.number);
-    const { lastFour: passportLastFour, passportNumberHash } = passportNumberFacts(passportNumber);
-    const passportNumberSpacedHash = hash(passportNumber.toUpperCase());
     const normalizedPassport = normalizePassport(passport, passportNumber);
 
     const roomType = row.roomType === undefined ? undefined : resolveRoomCategory(row.roomType);
@@ -106,12 +124,7 @@ export function preparePassengerRows(
         ? hash(JSON.stringify(normalizedPassport))
         : undefined,
       passportExpiryDate: normalizePassportExpiryDate(clean(passport?.expiryDate)),
-      passportLastFour,
-      passportNumberHash,
-      ...propertiesWhen(
-        passportNumberHash && passportNumberSpacedHash !== passportNumberHash,
-        () => ({ passportNumberSpacedHash })
-      ),
+      ...sheetPassportNumber(passportNumber),
       // SAFETY: roomType is selected from the canonical room-type aliases immediately above.
       roomType: roomType as InternalPassengerImportRow["roomType"],
     };

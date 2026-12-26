@@ -15,7 +15,14 @@ import {
 import { createActivity, jobCardRecordGrant, PERMISSIONS, type PortalAccess } from "./lib";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { pendingPassportCheck } from "./lib/passportCheckRules";
-import { fullNameKey, sheetNameKeys, storedNameKeys } from "./lib/travellerNames";
+import {
+  fullNameKey,
+  sameTravellerName,
+  sharedNameKeys,
+  sheetNameKeys,
+  storedNameKeys,
+  type TravellerNames,
+} from "./lib/travellerNames";
 import { buildTravellerListSearchText, markListSearchDirty } from "./listSearch";
 import {
   endPassportCheckOnRename,
@@ -40,6 +47,10 @@ const CONSENT_NOT_PERMITTED_MESSAGE =
 
 /** The row is saved; the PNR is not this group's to change, so its blank details were not filled. */
 export const PNR_LEFT_MESSAGE = "The PNR details were left as they were.";
+
+/** The row is saved; the check compared the old name with the passport. */
+const RENAME_ENDS_CHECK_MESSAGE =
+  "This row changes the guest's name, surname or given names, so staff must check the passport again.";
 
 /**
  * The row changes some of the guest's saved passport details, and nothing is written yet: the
@@ -74,8 +85,15 @@ export interface TravellerMatchIndex {
 /** What told a row's guest apart: the passport number, the import key, or only the name. */
 export type TravellerMatchBasis = "importKey" | "name" | "passport";
 
-/** The Job Card's guests by the keys of `storedNameKeys`; one key may name several. */
-type GuestsByName = Map<string, Doc<"travellers">[]>;
+/** The Job Card's guests as the preview looks them up. */
+export interface GuestIndex {
+  byId: Map<Id<"travellers">, Doc<"travellers">>;
+  byImportKey: Map<string, Doc<"travellers">>;
+  /** The guests under each of their `sharedNameKeys`; one key may name several. */
+  byName: Map<string, Doc<"travellers">[]>;
+  byPassportHash: Map<string, Doc<"travellers">>;
+  passports: Map<Id<"travellers">, Doc<"passportDetails">>;
+}
 
 interface TravellerMatchRow {
   fullName: string;
@@ -108,88 +126,57 @@ export async function getOfficeVisibleJob(
 }
 
 /** Only travellers the importer may see are matched, so a preview names nobody else. */
-export async function buildTravellerMatchIndex(
+export async function buildGuestIndex(
   ctx: QueryCtx,
   jobCardId: Id<"jobCards">,
   scope: TravellerGroupScope
-): Promise<
-  TravellerMatchIndex & {
-    guestsByName: GuestsByName;
-    /** Every guest under their exact full name (`fullNameKey`). */
-    guestsByFullName: Map<string, Id<"travellers">[]>;
-    passports: Map<Id<"travellers">, Doc<"passportDetails">>;
-  }
-> {
+): Promise<GuestIndex> {
   const onJob = await ctx.db
     .query("travellers")
     .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
     .collect();
-  const sameJob = onJob.filter((traveller) => travellerInGroupScope(scope, traveller));
-
-  const byImportKey = new Map<string, TravellerDoc>();
-  const byNormalizedName = new Map<string, TravellerDoc>();
-  const byPassportHash = new Map<string, TravellerDoc>();
-  const guestsByFullName = new Map<string, Id<"travellers">[]>();
-
-  for (const traveller of sameJob) {
-    if (traveller.importKey) {
-      byImportKey.set(traveller.importKey, traveller);
+  const guests = onJob.filter((traveller) => travellerInGroupScope(scope, traveller));
+  const records = await Promise.all(guests.map(({ _id }) => passportDetailsOf(ctx, _id)));
+  const index: GuestIndex = {
+    byId: new Map(),
+    byImportKey: new Map(),
+    byName: new Map(),
+    byPassportHash: new Map(),
+    passports: new Map(),
+  };
+  for (const [position, guest] of guests.entries()) {
+    index.byId.set(guest._id, guest);
+    if (guest.importKey) {
+      index.byImportKey.set(guest.importKey, guest);
     }
-    const name = fullNameKey(traveller);
-    byNormalizedName.set(name, traveller);
-    guestsByFullName.set(name, [...(guestsByFullName.get(name) ?? []), traveller._id]);
-  }
-
-  const passports = new Map<Id<"travellers">, Doc<"passportDetails">>();
-  const passportRows = await Promise.all(
-    sameJob.map((traveller: TravellerDoc) =>
-      ctx.db
-        .query("passportDetails")
-        .withIndex("by_travellerId", (q) => q.eq("travellerId", traveller._id))
-        .unique()
-    )
-  );
-  for (let index = 0; index < sameJob.length; index += 1) {
-    const passport = passportRows[index];
+    for (const key of sharedNameKeys(guest)) {
+      index.byName.set(key, [...(index.byName.get(key) ?? []), guest]);
+    }
+    const passport = records[position];
     if (passport) {
-      passports.set(passport.travellerId, passport);
+      index.passports.set(guest._id, passport);
     }
     if (passport?.passportNumberHash) {
-      byPassportHash.set(passport.passportNumberHash, sameJob[index]);
+      index.byPassportHash.set(passport.passportNumberHash, guest);
     }
   }
-
-  return {
-    byImportKey,
-    byNormalizedName,
-    byPassportHash,
-    guestsByFullName,
-    guestsByName: guestsByNameKey(sameJob),
-    passports,
-  };
+  return index;
 }
 
-export function guestsByNameKey(travellers: Doc<"travellers">[]) {
-  const guests: GuestsByName = new Map();
-  for (const traveller of travellers) {
-    for (const key of storedNameKeys(traveller)) {
-      guests.set(key, [...(guests.get(key) ?? []), traveller]);
-    }
-  }
-  return guests;
-}
+const NOT_KEY_TEXT = /[^a-z0-9]+/g;
+const keyText = (value: string) => value.toLowerCase().replace(NOT_KEY_TEXT, "");
+
+/** Whether a row's import key says no more than its name: no number, birth date or contact. */
+export const isNameOnlyKey = ({ fullName, importKey }: { fullName: string; importKey: string }) =>
+  keyText(importKey) === keyText(fullName);
 
 /**
- * The guest a row without a passport number means when nothing else found them: the only one of
- * these whose surname and given names agree with the row's, in either order. A sheet writes the
- * surname first, and a guest may be stored the other way round.
+ * Whether a row without a passport number means this guest by surname and given names, in either
+ * order. A sheet writes the surname first, and a guest may be stored the other way round.
  */
-export function findGuestByNameParts(guestsByName: GuestsByName, row: InternalPassengerImportRow) {
-  if (row.passportNumberHash) {
-    return null;
-  }
-  const guests = new Set(sheetNameKeys(row).flatMap((key) => guestsByName.get(key) ?? []));
-  return guests.size === 1 ? ([...guests][0] ?? null) : null;
+export function fitsByNameParts(row: InternalPassengerImportRow, guest: TravellerNames) {
+  const keys = storedNameKeys(guest);
+  return !row.passportNumberHash && sheetNameKeys(row).some((key) => keys.has(key));
 }
 
 export function findTravellerMatchInIndex(
@@ -209,20 +196,6 @@ export function findTravellerMatchInIndex(
     }
   }
   return index.byNormalizedName.get(fullNameKey(row)) ?? null;
-}
-
-/** How `findTravellerMatchInIndex` found this guest. */
-export function travellerMatchBasis(
-  index: TravellerMatchIndex,
-  row: TravellerMatchRow,
-  match: TravellerDoc
-): TravellerMatchBasis {
-  if (
-    passportHashesOf(row).some((passportHash) => index.byPassportHash.get(passportHash) === match)
-  ) {
-    return "passport";
-  }
-  return row.importKey && index.byImportKey.get(row.importKey) === match ? "importKey" : "name";
 }
 
 export function summarizeRoomTypesFromRows(rows: Array<{ roomType?: string }>) {
@@ -1036,6 +1009,20 @@ export async function planImportedPassport(
     : null;
 }
 
+/**
+ * What the report says about the guest's saved passport: what the row does to its details, and that
+ * a new name ends a verified check (`endPassportCheckOnRename`). The preview and the import share it.
+ */
+export function importedPassportMessage(
+  row: InternalPassengerImportRow,
+  guest: TravellerNames | null,
+  existing: Doc<"passportDetails"> | null | undefined,
+  plan: PassportWritePlan | null | undefined
+) {
+  const endsCheck = guest && existing?.checkStatus === "verified" && !sameTravellerName(guest, row);
+  return [plan?.message, endsCheck && RENAME_ENDS_CHECK_MESSAGE].filter(Boolean).join(" ");
+}
+
 interface ImportedPassport {
   existing: Doc<"passportDetails"> | null;
   plan: PassportWritePlan;
@@ -1047,10 +1034,13 @@ async function importedPassportOf(
   guest: TravellerDoc | null,
   row: InternalPassengerImportRow,
   mergedPayload: string | undefined
-): Promise<ImportedPassport | null> {
+): Promise<{ message: string; passport: ImportedPassport | null }> {
   const existing = guest ? await passportDetailsOf(ctx, guest._id) : null;
   const plan = await planImportedPassport(row, existing, mergedPayload);
-  return plan && { existing, plan };
+  return {
+    message: importedPassportMessage(row, guest, existing, plan),
+    passport: plan && { existing, plan },
+  };
 }
 
 async function saveImportedPassport(
@@ -1165,7 +1155,12 @@ async function saveImportedTraveller(
   if (consent.change) {
     travellerPatch.parentalConsent = consent.next;
   }
-  const passport = await importedPassportOf(ctx, match, row, mergedPassportPayload);
+  const { message: passportMessage, passport } = await importedPassportOf(
+    ctx,
+    match,
+    row,
+    mergedPassportPayload
+  );
   if (passport?.plan.kind === "needsMerge") {
     throw new PassportMergeNeeded(passport.plan.storedPayload);
   }
@@ -1248,7 +1243,7 @@ async function saveImportedTraveller(
     consent.refused && !consent.notPermitted && CONSENT_IGNORED_MESSAGE,
     consent.notPermitted && CONSENT_NOT_PERMITTED_MESSAGE,
     pnrLeftAsIs && PNR_LEFT_MESSAGE,
-    passport?.plan.message,
+    passportMessage,
   ].filter(Boolean);
   return {
     committedTraveller,

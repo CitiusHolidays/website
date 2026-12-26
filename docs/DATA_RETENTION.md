@@ -109,11 +109,14 @@ panel.
   never stored (ADR 0021, ADR 0022). The encrypted details stay only while the row waits for review:
   they go when it is applied or dismissed, when its file leaves the folder, and when the passport or
   the guest they belong to is deleted or anonymised, by staff or by the jobs above
-  (`crm/passportScanRowDetails`). After a guest is gone, scanning the same folder again reads their
-  file's name but stores no details from it (`keepsNoDetails`). Deleting a Job Card deletes its scans, rows
-  and application records at once. Two limits: a row that nothing ties to the deleted guest keeps its
-  details until the 30 days are up, and a new scan after that, or of another folder, reads whatever is
-  still in Drive, so delete the file there too. Names staff
+  (`crm/passportScanRowDetails`). When only a passport goes, a row that was merely suggested for its
+  guest keeps its details if it holds another number, because it is then another passport. After a guest
+  is gone, scanning the same folder again reads their file's name but stores no details from it
+  (`keepsNoDetails`) until Drive says that the file changed. Deleting a Job Card deletes its scans, rows
+  and application records at once. Three limits: a row that nothing ties to the deleted guest keeps its
+  details until the 30 days are up; a file that changes in Drive, by a rename too, brings its details
+  back into the row; and a new scan after the 30 days, or of another folder, reads whatever is still in
+  Drive. So delete the file there too. Names staff
   apply live on in the traveller row, and the details saved with them, with the Drive file id, in
   `passportDetails`, each under its own rule. Scanning the same folder again
   reuses the scan and restarts its 30 days, counted as exact time from the start, not office

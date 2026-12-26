@@ -342,13 +342,21 @@ Yes /No` is in [`SPREADSHEET_OPERATIONS.md`](SPREADSHEET_OPERATIONS.md#dates-and
 
 A row that has no passport number and is not recognised by its import key or full name updates the
 one guest on the Job Card whose surname and given names agree with the row's, in either order and
-ignoring case and spaces. When two guests fit that way, the row adds a guest. When neither the row's
-passport number nor its import key belongs to a guest, and its full name is exactly that of two or
-more guests, the row is not uploaded, with a number or without: it changes none of them and adds
-nobody. The import window lists it with the reason. Give the row the passport number saved for the
-right guest, or give one of the guests another name, and import again. A row with no passport details
-leaves the stored ones, and their check, alone. A passenger sheet still sets the passport status:
-`Pending` when the row gives neither a status nor passport details.
+ignoring case and spaces. An import key made of the name alone counts as the name, not as a key.
+
+A row that may mean the wrong guest is not uploaded. It changes nobody and adds nobody, and the import
+window lists it with the reason, before the upload and after it. There are two such rows:
+
+- **Its name fits two or more guests**, and neither its passport number nor its import key belongs to
+  one. The full name counts, and so do the surname and given names in either order. Give the row the
+  passport number saved for the right guest and import again, or change the guest on the Job Card.
+- **It has a passport number that no guest has, and the guest it fits has their own saved number on
+  another row of the sheet.** Add the person to the Job Card with that number and import again.
+
+A new passport number typed for the one guest who has the name still updates that guest.
+
+A row with no passport details leaves the stored ones, and their check, alone. A passenger sheet still
+sets the passport status: `Pending` when the row gives neither a status nor passport details.
 
 A staff check marks a traveller's passport verified or in need of a correction
 ([ADR 0022](adr/0022-passport-details-from-the-scan-and-a-staff-check.md)). It goes back to pending
@@ -363,6 +371,9 @@ A sheet never silently loses saved passport details:
   differ.
 - **The same number, or none, for a passport nobody verified** changes the fields the row carries and
   keeps every other one. The row says which fields change.
+
+A row that also changes the guest's surname, given names or full name ends a verified check, whatever
+it does to the details. The row says that staff must check the passport again.
 
 The import window lists these rows under **Saved passport details** before the upload, and the
 reconciliation report repeats them after it. They name fields, never values. Typing only some fields
@@ -508,7 +519,7 @@ Every traveller of the list has two separate states. **Passport Scan Status** sa
 - Someone who may look but not decide gets the details as text.
 - Each opening writes an access record, so the window opens only on a press and never tries again by itself. The details and the scan live in the open window alone and go when it closes, after a decision and on the way to the next traveller.
 
-**Read passports from Google Drive** reads the name and the other details of every passport in a Job Card's folder. The window shows which details were read and which are in doubt, never a value. Applying a name also saves that passport's details as Not checked. A traveller who already had details keeps them, and the row says so. Once a passport or its traveller is deleted, applying the same row again brings no details back: upload or type them, or replace the file in Drive and read the names again. The scan itself stays in Drive, so in place of a scan its check has the link **Open the scan in Google Drive**. Drive decides whether the person's own Google account may open it. Once a scan is uploaded, the check shows that one.
+**Read passports from Google Drive** reads the name and the other details of every passport in a Job Card's folder. The window shows which details were read and which are in doubt, never a value. Applying a name also saves that passport's details as Not checked. A traveller who already had details keeps them, and the row says so. Once a passport is deleted, the rows that held it bring no details back: upload or type them, or replace the file in Drive and read the names again. The same goes for the rows of a deleted traveller, also when a row is then applied to somebody else. A row that was only suggested for the traveller and holds another passport number keeps its details, so after a wrong passport is deleted the traveller's own row still brings theirs. The scan itself stays in Drive, so in place of a scan its check has the link **Open the scan in Google Drive**. Drive decides whether the person's own Google account may open it. Once a scan is uploaded, the check shows that one.
 
 ## Forms
 
