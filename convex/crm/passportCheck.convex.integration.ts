@@ -229,8 +229,7 @@ async function seed() {
         visaRequired: false,
         visaStatus: "Not Required",
       });
-    const jobA = await job("JC-CHECK-A");
-    const jobB = await job("JC-CHECK-B");
+    const [jobA, jobB] = await Promise.all([job("JC-CHECK-A"), job("JC-CHECK-B")]);
     return {
       asha: await traveller(jobA, "Asha Verma"),
       jobA,
@@ -969,8 +968,7 @@ describe("a verified check goes back to pending", () => {
   test("and never because the same scan is applied again", async () => {
     const latest = await verified();
     const { h } = latest;
-    const before = await passportOf(h, h.ids.asha);
-    const second = await scan(h);
+    const [before, second] = await Promise.all([passportOf(h, h.ids.asha), scan(h)]);
     await applyRow(h, second, "file-asha", h.ids.asha);
     expect(await passportOf(h, h.ids.asha)).toEqual(before);
   });

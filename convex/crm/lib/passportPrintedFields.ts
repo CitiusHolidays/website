@@ -207,11 +207,12 @@ function labelRuns(text: string): Run[] {
 /** Text columns in label order. A line ending in a comma goes on in the next one. */
 function textValues(run: Run) {
   const values: string[] = [];
+  const hasSex = run.labels.includes("sex");
   let unfinished = "";
   for (const column of run.texts.flat()) {
     const value = unfinished ? `${unfinished} ${column}` : column;
     unfinished = value.endsWith(",") ? value : "";
-    if (!(unfinished || (run.labels.includes("sex") && SEX_WORD.test(value)))) {
+    if (!(unfinished || (hasSex && SEX_WORD.test(value)))) {
       values.push(value);
     }
   }
