@@ -517,22 +517,27 @@ describe("the saved passport details of the guest a row updates", () => {
       throw new Error("expected access");
     }
     const { importKind, passport: _passport, ...row } = sheetRow("VERMA", "ASHA");
-    const commit = (merged?: PassportFields) =>
+    const commit = (merged: { mergedPassportPayload?: string } = {}) =>
       f.t.mutation(internal.crm.imports.commitPassengerImportRow, {
         access,
         expectedTravellerId: f.ids[0],
         jobCardId: f.jobCardId,
-        ...(merged ? { mergedPassportPayload: encryptPassportFields(merged) } : {}),
+        ...merged,
         row: {
           ...row,
           encryptedPassportPayload: encryptPassportFields({ sex: "X" }),
           importKind,
         },
       });
+    const mergedWith = (fields: PassportFields) => ({
+      mergedPassportPayload: encryptPassportFields(fields),
+    });
     const asked = { mergePassportWith: before[0][0]?.encryptedPayload };
     expect(await commit()).toEqual(asked);
     // Merged with details that somebody has changed since.
-    expect(await commit({ ...SAVED, placeOfIssue: "ELSEWHERE", sex: "X" })).toEqual(asked);
+    expect(await commit(mergedWith({ ...SAVED, placeOfIssue: "ELSEWHERE", sex: "X" }))).toEqual(
+      asked
+    );
     expect(
       await f.t.run((ctx) =>
         Promise.all([
@@ -541,7 +546,7 @@ describe("the saved passport details of the guest a row updates", () => {
         ])
       )
     ).toEqual(before);
-    expect(await commit({ ...SAVED, sex: "X" })).toMatchObject({ updated: 1 });
+    expect(await commit(mergedWith({ ...SAVED, sex: "X" }))).toMatchObject({ updated: 1 });
     expect((await stored(f)).fields).toEqual({ ...SAVED, sex: "X" });
   });
 

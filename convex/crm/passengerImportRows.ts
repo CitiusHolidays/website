@@ -192,24 +192,24 @@ export async function commitPassengerImportRowHandler(
       matchIndex.byPassportHash.set(args.row.passportNumberHash, match);
     }
   }
-  const result = await processImportRows(ctx, {
-    access: args.access,
-    failFast: true,
-    job,
-    jobCardId,
-    matchIndex,
-    mergedPassportPayload: args.mergedPassportPayload,
-    rows: [args.row],
-    scope,
-  }).catch((error: unknown) => {
+  let result: Awaited<ReturnType<typeof processImportRows>>;
+  try {
+    result = await processImportRows(ctx, {
+      access: args.access,
+      failFast: true,
+      job,
+      jobCardId,
+      matchIndex,
+      mergedPassportPayload: args.mergedPassportPayload,
+      rows: [args.row],
+      scope,
+    });
+  } catch (error) {
     // It is thrown before the row's first write, so there is nothing to undo.
     if (error instanceof PassportMergeNeeded) {
-      return error;
+      return { mergePassportWith: error.storedPayload };
     }
     throw error;
-  });
-  if (result instanceof PassportMergeNeeded) {
-    return { mergePassportWith: result.storedPayload };
   }
   const [travellerId] = result.committedTravellerIds;
   if (!travellerId) {

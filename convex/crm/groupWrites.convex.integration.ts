@@ -1165,12 +1165,20 @@ describe("Imports", () => {
     expect(preview.rows).toEqual([
       {
         action: "update",
+        basis: "name",
         id: "own",
+        sameNameTravellerIds: [w.mine.travellerId],
         travellerId: w.mine.travellerId,
         travellerName: "Traveller A",
       },
-      { action: "create", id: "name", travellerId: null, travellerName: "" },
-      { action: "create", id: "key", travellerId: null, travellerName: "" },
+      ...["name", "key"].map((id) => ({
+        action: "create",
+        basis: "name",
+        id,
+        sameNameTravellerIds: [],
+        travellerId: null,
+        travellerName: "",
+      })),
     ]);
     const theirs = await w.t.run((ctx) => ctx.db.get("travellers", w.theirs.travellerId));
     expect(
