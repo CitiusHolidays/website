@@ -8,7 +8,7 @@ import schema from "../convex/schema";
 import { modules } from "../convex/test.setup";
 
 // Synthetic data only: made-up names and document numbers; no real passport.
-export const ISSUER = "https://import-guests.test";
+const ISSUER = "https://import-guests.test";
 const NOW = Date.parse("2026-12-26T06:00:00Z");
 export const KNOWN_NUMBER = "Z1234567";
 
