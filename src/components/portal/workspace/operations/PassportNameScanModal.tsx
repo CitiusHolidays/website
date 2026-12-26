@@ -241,7 +241,7 @@ function ReviewRow({
   const dismissed = row.reviewStatus === "dismissed";
   const editable = effective.selectable;
   const refusal = outcome?.outcome === "refused" ? applyRefusalMessage(outcome.reason) : "";
-  const detailsOutcome = applied && outcome ? detailsOutcomeMessage(outcome) : "";
+  const detailsOutcome = applied && outcome ? detailsOutcomeMessage(outcome, row) : "";
   const set = (patch: ScanReviewDraftPatch) => onDraftChange(row, patch);
   return (
     <tr className="border-brand-border border-t align-top">

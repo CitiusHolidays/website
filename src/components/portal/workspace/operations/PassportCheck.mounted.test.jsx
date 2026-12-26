@@ -266,6 +266,8 @@ describe("The list", () => {
         ...ROWS,
         row("t-5", "Ed Eriksson", { passportCheckStatus: "correction_required" }),
         row("t-6", "Flo Eriksson", { passportCheckStatus: "" }),
+        row("t-7", "Gus Eriksson", { hasPassportScan: false }),
+        row("t-8", "Hal Eriksson", { hasPassportScan: false, passportExpiryDate: "2034-04-15" }),
       ],
     });
     const heads = [...container.querySelectorAll("thead th")].map((one) => one.textContent);
@@ -281,7 +283,10 @@ describe("The list", () => {
       badge(name).className.includes("attention")
     );
     expect(amber).toEqual(["Ed"]);
-    expect([badge("Di"), badge("Flo")]).toEqual([null, null]);
+    // Nothing came in, not theirs to see, and marked Received by hand with nothing to check.
+    expect([badge("Di"), badge("Flo"), badge("Gus")]).toEqual([null, null, null]);
+    // Details from Google Drive wait for a check although no scan is stored here.
+    expect(badge("Hal").textContent).toBe("Pending");
     const items = await openMenu(container, "Flo Eriksson");
     expect(items.map((item) => item.textContent)).toEqual(["Delete Document"]);
   });
@@ -424,16 +429,67 @@ describe("The check", () => {
     await type("Expiry date", "");
     await key({ ctrlKey: true, key: "Enter" });
     expect(calls(DECIDE)).toEqual([]);
-    // The field reads "74" as 2074, which is caught before it is saved.
-    await type("Date of birth", "12/08/74");
-    await act(async () => field("Date of birth").focus());
+    await type("Date of birth", "12/08/2074");
     await key({ ctrlKey: true, key: "Enter" });
-    expect(text()).toContain("12 August 2074 is in the future. Type the full year.");
+    expect(text()).toContain("12 August 2074 is in the future. Check the year.");
     await type("Date of birth", "12/08/1974");
     await type("Expiry date", "03/05/2033");
     expect(linesOf(field("Expiry date"))).toContain("3 May 2033.");
     await key({ ctrlKey: true, key: "Enter" });
     expect(calls(DECIDE).map(({ fields }) => fields.expiryDate)).toEqual(["2033-05-03"]);
+  });
+
+  test.each([
+    ["Issue date", "16/04/05", "16/04/2005", { issueDate: "2005-04-16" }],
+    ["Date of birth", "12/08/85", "12/08/1985", { dateOfBirth: "1985-08-12" }],
+    ["Date of birth", "12/08/197", "12/08/1970", { dateOfBirth: "1970-08-12" }],
+    ["Expiry date", "15/04/34", "15/04/2034", { expiryDate: "2034-04-15" }],
+  ])(
+    "%s typed as %s waits for its full year, however it is sent",
+    async (label, short, full, sent) => {
+      await check();
+      await type(label, short);
+      await act(async () => field(label).focus());
+      await key({ ctrlKey: true, key: "Enter" });
+      expect(calls(DECIDE)).toEqual([]);
+      expect(field(label).value).toBe(short);
+      expect(document.activeElement).toBe(field(label));
+      expect(linesOf(field(label))).toContain("with all four digits of the year.");
+      // Leaving the field for the button does not fill the year in either.
+      await type(label, short);
+      await act(async () => {
+        field(label).focus();
+        findButton(dialog(), "Mark verified").focus();
+      });
+      await press("Mark verified");
+      expect([calls(DECIDE), field(label).value]).toEqual([[], short]);
+      await type(label, full);
+      await press("Mark verified");
+      expect(calls(DECIDE).map(({ fields }) => fields)).toEqual([{ ...FIELDS, ...sent }]);
+    }
+  );
+
+  test("A day from the calendar needs no typing", async () => {
+    await check();
+    await type("Issue date", "16/04/05");
+    await act(async () => findButton(dialog(), "Mark verified").focus());
+    const calendar = field("Issue date").parentElement.querySelector('input[type="date"]');
+    await act(async () => typeInto(dom, calendar, "2005-04-17"));
+    expect(field("Issue date").value).toBe("17/04/2005");
+    await press("Mark verified");
+    expect(calls(DECIDE)[0].fields.issueDate).toBe("2005-04-17");
+  });
+
+  test("A date saved as other text stops a verified passport, and may stay in a correction", async () => {
+    server.answers[OPEN] = { ...DETAILS, fields: { ...FIELDS, issueDate: "April 2024" } };
+    await check();
+    expect(linesOf(field("Issue date"))).toContain("“April 2024” is not a full date.");
+    await press("Mark verified");
+    expect(calls(DECIDE)).toEqual([]);
+    await press("Needs correction");
+    await choose(field("What needs correcting"), "The scan is not clear enough");
+    await press("Save as needs correction");
+    expect(calls(DECIDE)[0].fields.issueDate).toBe("April 2024");
   });
 
   test("Closing drops the details everywhere, and typed changes are asked about first", async () => {
@@ -497,7 +553,7 @@ describe("What can stand in the way", () => {
   test("Details without a scan, and a scan without details", async () => {
     server.answers[OPEN] = { ...DETAILS, hasScan: false };
     await check();
-    expect(text()).toContain("No scan is on file.");
+    expect(text()).toContain("No scan is on file in the CRM.");
     expect(field("Passport number").value).toBe("L898902C3");
     await unmount();
     server.answers[OPEN] = { ...DETAILS, fields: {}, warnings: ["several_passports"] };

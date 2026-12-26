@@ -7,7 +7,7 @@ import { useRecordDrawer } from "@/components/portal/record/recordDrawerContext"
 import { SelectableDataTable } from "@/components/portal/SelectableDataTable";
 import { Button } from "@/components/ui/application-button";
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
-import { shownPassportCheck } from "@/lib/portal/passportCheck";
+import { mayOpenPassportCheck } from "@/lib/portal/passportCheck";
 import { deleteTravellerMessage } from "../portalOperationsHelpers";
 import type { PassportDocumentsViewProps } from "../portalViewTypes";
 import { DeleteTravellerButton } from "./DeleteTravellerButton";
@@ -122,7 +122,7 @@ function PassportRowActions({
       <QueryRowActions
         label={String(row.fullName)}
         overflowActions={[
-          canViewPassportScans && shownPassportCheck(row) ? (
+          canViewPassportScans && mayOpenPassportCheck(row) ? (
             <Button key="check" onClick={check} type="button">
               Check details
             </Button>

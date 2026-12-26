@@ -417,8 +417,9 @@ describe("PassportNameScanModal", () => {
 
   test("says after an Apply whose details were saved and whose were kept", async () => {
     queryResults.set("getScanAvailability", { connection: "connected" });
-    const rows = [1, 2, 3].map((ordinal) => ({
+    const rows = [1, 2, 3, 4].map((ordinal) => ({
       ...results[0],
+      detailsRead: ordinal === 4 ? ["number", "sex"] : EVERY_DETAIL,
       id: `result-${ordinal}`,
       ordinal,
       suggestedTravellerId: `traveller-${ordinal}`,
@@ -429,6 +430,7 @@ describe("PassportNameScanModal", () => {
         { details: "saved", outcome: "applied", resultId: "result-1" },
         { details: "kept_existing", outcome: "applied", resultId: "result-2" },
         { details: "none_read", outcome: "applied", resultId: "result-3" },
+        { details: "saved", outcome: "applied", resultId: "result-4" },
       ],
     });
     const view = await mountModal();
@@ -436,7 +438,7 @@ describe("PassportNameScanModal", () => {
     expect(toastCalls).toEqual([
       [
         "success",
-        "3 names applied to travellers. The details of 1 passport are saved as Pending. 1 traveller already had details, which were kept.",
+        "4 names applied to travellers. The details of 2 passports are saved as Pending. 1 traveller already had details, which were kept.",
       ],
     ]);
     queryResults.set("getLatestScan", {
@@ -451,6 +453,7 @@ describe("PassportNameScanModal", () => {
     expect(notes[0]).toContain("Details saved as Pending.");
     expect(notes[1]).toContain("already had passport details. They were kept");
     expect(notes[2]).toContain("Only the name was applied");
+    expect(notes[3]).toContain("saved without an expiry date, so the list does not show them");
     await view.unmount();
   });
 

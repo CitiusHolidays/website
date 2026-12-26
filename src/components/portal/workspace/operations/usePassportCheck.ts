@@ -71,6 +71,7 @@ export function usePassportCheck(travellers: readonly PortalPassportTravellerRow
     hasPassportScan: row.hasPassportScan,
     id: String(row.id),
     passportCheckStatus: row.passportCheckStatus,
+    passportExpiryDate: row.passportExpiryDate,
     passportStatus: row.passportStatus,
   }));
   const waiting = waitingForCheck(rows, round.order, round.seen);

@@ -21,10 +21,10 @@ import { PassportCheckFields } from "./PassportCheckFields";
 import {
   CORRECTION_REASONS,
   changedWhileOpen,
+  dateProblems,
   draftOf,
   fieldsOf,
   fieldsToLookAt,
-  futureDateProblem,
   PASSPORT_FIELDS,
   type PassportCheck,
   type PassportDraft,
@@ -290,8 +290,7 @@ export function PassportCheckForm({
   };
   const correcting = check.decision === "correction_required";
   const problems = () => ({
-    dateOfBirth: futureDateProblem(draft.dateOfBirth),
-    issueDate: futureDateProblem(draft.issueDate),
+    ...dateProblems(draft, opened, !correcting),
     reason: correcting && !check.reason ? "Choose what needs correcting." : "",
   });
   return (

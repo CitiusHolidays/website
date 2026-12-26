@@ -131,8 +131,8 @@ function ScanContents({
       return (
         <PaneNote>
           <p>
-            No scan is on file. Compare the details with the passport itself, or upload its scan
-            from the list first.
+            No scan is on file in the CRM. Compare the details with the passport itself or its file
+            in Google Drive, or upload the scan from the list first.
           </p>
         </PaneNote>
       );

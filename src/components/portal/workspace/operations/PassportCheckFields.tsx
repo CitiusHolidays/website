@@ -1,9 +1,11 @@
 "use client";
 
+import { type ChangeEvent, type ComponentProps, useRef } from "react";
 import { FormFact, FormNote, Input, Select } from "@/components/portal/PortalModalForm";
 import { formatDisplayDateTime } from "@/lib/formatDate";
 import {
   correctionReasonLabel,
+  dateAsTyped,
   fieldLines,
   fieldsToLookAt,
   fieldText,
@@ -91,6 +93,27 @@ function sexOptions(saved: string) {
     : [...SEX_OPTIONS, { label: `Saved as “${saved}”`, value: saved }];
 }
 
+/** The date field of the workspace, for dates that need all four digits of their year. */
+function FullDateInput({
+  onChange,
+  ...field
+}: ComponentProps<typeof Input> & { onChange: (value: string) => void }) {
+  const typedRef = useRef("");
+  const noteTyped = ({ target }: ChangeEvent<HTMLInputElement>) => {
+    // A day from the calendar always has its full year.
+    typedRef.current = target.type === "date" ? "" : target.value;
+  };
+  return (
+    <div onChangeCapture={noteTyped}>
+      <Input
+        {...field}
+        onChange={(value: string) => onChange(dateAsTyped(typedRef.current, value))}
+        type="date"
+      />
+    </div>
+  );
+}
+
 interface PassportCheckFieldsProps {
   details: PassportCheck;
   draft: PassportDraft;
@@ -144,7 +167,7 @@ export function PassportCheckFields({
             key={name}
           >
             {kind === "sex" ? <Select {...shared} options={sexOptions(draft[name])} /> : null}
-            {kind === "date" ? <Input {...shared} type="date" /> : null}
+            {kind === "date" ? <FullDateInput {...shared} /> : null}
             {kind === "text" ? <Input {...shared} {...PLAIN_TEXT} /> : null}
           </div>
         );

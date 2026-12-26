@@ -1,5 +1,6 @@
 import type { api } from "@convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
+import { formatDisplayDateInputDigits } from "@/lib/formatDate";
 import { errorAsSent, errorWords } from "@/lib/portal/errorWords";
 import { type PassportCheckRow, shownPassportCheck } from "@/lib/portal/passportCheck";
 import { getPassportExpiryInfo } from "@/lib/portal/passportExpiry";
@@ -90,7 +91,10 @@ export function hasSeveralPassports(warnings: readonly string[]) {
   return warnings.includes("several_passports");
 }
 
-const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+/** A day with a year that a passport can print. "0197-08-12" is what is left of a year typed short. */
+const ISO_DAY = /^([12]\d{3})-(\d{2})-(\d{2})$/;
+const NOT_DIGITS = /\D/g;
+const FULL_DATE_DIGITS = 8;
 
 /** "12 August 1974": with the month as a word, a day is never taken for a month. */
 function dateInWords(value: string) {
@@ -111,12 +115,26 @@ export function fieldText({ kind, name }: PassportField, draft: PassportDraft) {
   return (kind === "date" && dateInWords(value)) || value || "Not recorded";
 }
 
+const TYPE_FULL_DATE = "Type it as DD/MM/YYYY, with all four digits of the year.";
+
 function dateLine(value: string) {
   if (!value) {
     return "";
   }
   const words = dateInWords(value);
-  return words ? `${words}.` : `Saved as “${value}”. Type it as DD/MM/YYYY.`;
+  return words ? `${words}.` : `“${value}” is not a full date. ${TYPE_FULL_DATE}`;
+}
+
+/**
+ * What a date field hands over, given what was typed in it. The field completes a short year by itself,
+ * "05" to 2005, also for a birth in 1905. What was typed is kept instead, so that nobody decides on a
+ * year they have not seen.
+ */
+export function dateAsTyped(typed: string, value: string) {
+  const { length } = typed.replace(NOT_DIGITS, "");
+  return value && length > 0 && length < FULL_DATE_DIGITS
+    ? formatDisplayDateInputDigits(typed)
+    : value;
 }
 
 export function isExpired(expiryDate: string, today = new Date()) {
@@ -182,17 +200,32 @@ export function fieldsOf(draft: PassportDraft): PassportCheck["fields"] {
   return fields;
 }
 
-/**
- * A date field reads "74" as 2074. No passport was issued tomorrow and nobody was born then, so such a
- * date is asked about before it is saved.
- */
-export function futureDateProblem(value: string, today = new Date()) {
+function futureDateProblem(value: string, today = new Date()) {
   const day = [today.getFullYear(), today.getMonth() + 1, today.getDate()]
     .map((part) => String(part).padStart(2, "0"))
     .join("-");
-  return dateInWords(value) && value > day
-    ? `${dateInWords(value)} is in the future. Type the full year.`
-    : "";
+  return value > day ? `${dateInWords(value)} is in the future. Check the year.` : "";
+}
+
+/**
+ * Why each date cannot be sent, by field. One that was saved as other text may stay as it is in a
+ * correction, where the scan may not show what it should be.
+ */
+export function dateProblems(draft: PassportDraft, opened: PassportDraft, verifying: boolean) {
+  const problems: Partial<Record<PassportFieldName, string>> = {};
+  for (const { kind, name } of PASSPORT_FIELDS) {
+    const value = draft[name];
+    if (kind !== "date" || !value) {
+      continue;
+    }
+    if (dateInWords(value)) {
+      // Nobody was born tomorrow and no passport was issued then.
+      problems[name] = name === "expiryDate" ? "" : futureDateProblem(value);
+    } else if (verifying || value !== opened[name]) {
+      problems[name] = TYPE_FULL_DATE;
+    }
+  }
+  return problems;
 }
 
 /** What the person changed since the details were opened. */
