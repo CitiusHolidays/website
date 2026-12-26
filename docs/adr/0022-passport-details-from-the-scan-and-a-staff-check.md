@@ -49,7 +49,8 @@ absent.
 
 **A person decides, and the decision is on the record.** A passport's check is `pending`,
 `verified` or `correction_required`. In `passportDetails` pending is stored as the absence of a
-decision, so every record from before this decision is pending and nothing had to be migrated.
+decision, so every record from before this decision is pending and nothing had to be migrated. Staff
+read it as "Not checked", because "Pending" already means a passport that has not come in.
 
 - *Opening* a check decrypts the fields for a caller who may open the scan (`view:visa` and office
   passport read authority on the Job Card). It is a mutation, so the fields are never returned

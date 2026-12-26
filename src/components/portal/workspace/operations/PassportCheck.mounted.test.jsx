@@ -287,7 +287,7 @@ describe("The list", () => {
     expect(heads[at - 1]).toContain("Passport Scan Status");
     const shown = (name) => cellOf(container, name).children[at];
     const badge = (name) => shown(name).querySelector('[data-slot="portal-badge"]');
-    expect(badge("Anna Maria").textContent).toBe("Pending");
+    expect(badge("Anna Maria").textContent).toBe("Not checked");
     expect(badge("Cy").textContent).toBe("Verified");
     expect(badge("Ed").textContent).toBe("Correction required");
     // Amber means that someone has to act: only a correction does.
@@ -298,7 +298,9 @@ describe("The list", () => {
     // Nothing came in, not theirs to see, and marked Received by hand with nothing to check.
     expect([badge("Di"), badge("Flo"), badge("Gus")]).toEqual([null, null, null]);
     // Details from Google Drive wait for a check, with no scan stored here and no expiry date read.
-    expect(badge("Hal").textContent).toBe("Pending");
+    // Whether the passport came in is another column, with its own word.
+    expect(cellOf(container, "Di").children[at - 1].textContent).toBe("Pending");
+    expect(badge("Hal").textContent).toBe("Not checked");
     const items = await openMenu(container, "Flo Eriksson");
     expect(items.map((item) => item.textContent)).toEqual(["Delete Document"]);
   });
@@ -352,7 +354,7 @@ describe("The check", () => {
       expect([label, field(label).value]).toEqual([label, value]);
     }
     expect(field("Sex").textContent).toContain("F (female)");
-    for (const name of ["Anna Maria Eriksson", "Surname", "Given names"]) {
+    for (const name of ["Not checked yet.", "Anna Maria Eriksson", "Surname", "Given names"]) {
       expect(text()).toContain(name);
     }
     expect(linesOf(field("Passport number"))).toContain("the two differ");
@@ -729,6 +731,7 @@ describe("What can stand in the way", () => {
     server.answers[OPEN] = { ...DETAILS, canDecide: false, warnings: ["number_unconfirmed"] };
     await check();
     expect(text()).toContain("You can look at these details, but not change them");
+    expect(text()).toContain("Not checked yet.");
     expect(text()).toContain("12 August 1974");
     expect(text()).toContain("one place only");
     expect(dialog().querySelector("input, form")).toBeNull();
@@ -741,6 +744,7 @@ describe("What can stand in the way", () => {
     server.answers[OPEN] = { ...DETAILS, checkedAt, checkedByName: "Nils", status: "verified" };
     await check("Cy Eriksson");
     expect(text()).toContain("Marked verified by Nils on 20/12/2026");
+    expect(text()).not.toContain("Not checked");
     await unmount();
     server.answers[OPEN] = {
       ...DETAILS,

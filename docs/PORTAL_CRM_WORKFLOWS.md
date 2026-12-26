@@ -479,10 +479,10 @@ To add a kind, give it an entry in `RECORD_KINDS`, `recordNames.ts`, `recordKind
 
 ## Passport Documents
 
-Every traveller of the list has two separate states. **Passport Scan Status** says whether the passport came in. **Details Check** says whether a person has compared its details with it: Pending, Verified or Correction required. Only the last is amber, because someone has to act on it.
+Every traveller of the list has two separate states. **Passport Scan Status** says whether the passport came in. **Details Check** says whether a person has compared its details with it: Not checked, Verified or Correction required. Only the last is amber, because someone has to act on it.
 
 - Details Check, its filter and **Check details** show only to people who may open the scan. The server's answer for the row decides, and a blank one shows nothing.
-- Pending shows as soon as the CRM stores a scan or any details, whichever fields are among them. A traveller marked Received by hand or by a sheet, with neither, shows no check. The server tells the two apart (`travellerPassportCheck`), and the column, the filter and **Check next traveller** all use its answer. Details without a scan or an expiry date saved before the server told them apart show no check until they change. **Check details** is offered for every passport that came in (`src/lib/portal/passportCheck.ts`).
+- Not checked (`pending` in the code and the API) shows as soon as the CRM stores a scan or any details, whichever fields are among them. A traveller marked Received by hand or by a sheet, with neither, shows no check. The server tells the two apart (`travellerPassportCheck`), and the column, the filter and **Check next traveller** all use its answer. Details without a scan or an expiry date saved before the server told them apart show no check until they change. **Check details** is offered for every passport that came in (`src/lib/portal/passportCheck.ts`).
 
 **Check details** is under More in the row and in the open record. It opens one window: the scan beside the fields from 1024px, and above them on a smaller screen. The viewer is the one of Decrypt & View.
 
@@ -495,7 +495,7 @@ Every traveller of the list has two separate states. **Passport Scan Status** sa
 - Someone who may look but not decide gets the details as text.
 - Each opening writes an access record, so the window opens only on a press and never tries again by itself. The details and the scan live in the open window alone and go when it closes, after a decision and on the way to the next traveller.
 
-**Read passports from Google Drive** reads the name and the other details of every passport in a Job Card's folder. The window shows which details were read and which are in doubt, never a value. Applying a name also saves that passport's details as Pending. A traveller who already had details keeps them, and the row says so. The scan itself stays in Drive, so in place of a scan its check has the link **Open the scan in Google Drive**. Drive decides whether the person's own Google account may open it. Once a scan is uploaded, the check shows that one.
+**Read passports from Google Drive** reads the name and the other details of every passport in a Job Card's folder. The window shows which details were read and which are in doubt, never a value. Applying a name also saves that passport's details as Not checked. A traveller who already had details keeps them, and the row says so. The scan itself stays in Drive, so in place of a scan its check has the link **Open the scan in Google Drive**. Drive decides whether the person's own Google account may open it. Once a scan is uploaded, the check shows that one.
 
 ## Forms
 

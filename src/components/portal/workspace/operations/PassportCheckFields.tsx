@@ -20,11 +20,11 @@ import {
   SEX_OPTIONS,
 } from "./passportCheckPresentation";
 
-/** Who decided last, and what they decided. */
+/** Where the check stands: who decided last, and what they decided. */
 function LastDecision({ details }: { details: PassportCheck }) {
   const { checkedAt, checkedByName, reason, status } = details;
   if (status === "pending") {
-    return null;
+    return <FormNote>Not checked yet.</FormNote>;
   }
   const by = checkedByName ? ` by ${checkedByName}` : "";
   const when = checkedAt === null ? "" : ` on ${formatDisplayDateTime(checkedAt)}`;

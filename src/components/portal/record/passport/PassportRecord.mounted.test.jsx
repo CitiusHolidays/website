@@ -93,7 +93,7 @@ test("The open record leads to the check, which goes on when the traveller leave
     await act(() => page.redraw());
     return { revision: 8, status: "verified" };
   };
-  expect(drawerFacts(page)["Details Check"]).toBe("Pending");
+  expect(drawerFacts(page)["Details Check"]).toBe("Not checked");
   await runDrawerAction(page, "Check details");
   await until(() => page.button("Mark verified"));
   await click(page.button("Mark verified"));

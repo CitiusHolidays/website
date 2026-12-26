@@ -304,12 +304,14 @@ Test files:
 30k. **The list says `pending` exactly where there is something to check.** That is wherever a scan or
     details are stored, with or without an expiry date, and never because of `Received` alone, which
     answers `none`. A row from before the traveller's copy said `pending` is read by its scan or
-    expiry date, as before. The filter, the column and "Check next traveller" use this answer. *C:
+    expiry date, as before. The filter, the column and "Check next traveller" use this answer. Staff
+    read "Not checked" for it in the list, the filter, the record and the check window. *C:
     "tells details saved without an expiry date from a passport marked Received by hand"; "says
     pending again after a new name, and nothing once the passport is deleted"; "answers for a row
     from before it was told as the list did then"; W: "Each traveller shows the check apart from the
     scan, and none where nothing came in"; "The next traveller can be one whose details came without
-    an expiry date, never one marked by hand".*
+    an expiry date, never one marked by hand"; `src/lib/portal/listFilterConfig.test.js`: "The passport
+    check filter says Not checked and still asks for pending".*
 
 30l. **A sheet or an upload never silently loses saved details.** Another number replaces the set, and
     no old expiry date outlives it. The same number or none leaves verified details as they are, and

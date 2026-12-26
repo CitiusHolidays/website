@@ -176,7 +176,7 @@ const DETAILS_OUTCOMES = {
   kept_existing:
     "This traveller already had passport details. They were kept, and the ones read here were not saved.",
   none_read: "Only the name was applied: no other details were read.",
-  saved: "Details saved as Pending. Compare them with the scan in Check details.",
+  saved: "Details saved as Not checked. Compare them with the scan in Check details.",
 } satisfies Record<NonNullable<ApplyOutcome["details"]>, string>;
 
 /** A batch the server never answered; its rows were not applied and can be sent again. */
@@ -263,7 +263,7 @@ export function appliedSummary(outcomes: readonly ApplyOutcome[]) {
   return [
     `${applied.length} ${applied.length === 1 ? "name" : "names"} applied to travellers.`,
     saved > 0
-      ? `The details of ${saved} ${saved === 1 ? "passport are" : "passports are"} saved as Pending.`
+      ? `The details of ${saved} ${saved === 1 ? "passport are" : "passports are"} saved as Not checked.`
       : "",
     kept > 0
       ? `${kept} ${kept === 1 ? "traveller" : "travellers"} already had details, which were kept.`
