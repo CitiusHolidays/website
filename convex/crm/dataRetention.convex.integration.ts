@@ -1072,6 +1072,184 @@ describe("booking and invoice retention (8 years)", () => {
   });
 });
 
+describe("payment link retention (8 years, with the invoice)", () => {
+  const OLD = istMidnight("2018-01-05");
+
+  async function addLink(
+    t: Harness,
+    name: string,
+    owner: { invoiceId: Id<"invoices">; jobCardId: Id<"jobCards"> },
+    fields: Partial<Doc<"paymentLinks">> = {}
+  ) {
+    const paidMinor = fields.receivedMinor ?? 0;
+    await t.run(async (ctx) => {
+      await ctx.db.insert("paymentLinks", {
+        amountMinor: 50_000,
+        clientRequestId: `request-${name}`,
+        createAttempts: 1,
+        createdAt: OLD,
+        createdByName: "Synthetic Accounts",
+        customerName: "Synthetic Customer",
+        expiresAt: OLD,
+        idempotencyKey: `key-${name}`,
+        lastAttemptAt: OLD,
+        linkId: name,
+        notifyEmail: false,
+        notifySms: true,
+        phoneEnding: "0000",
+        purpose: "Synthetic purpose",
+        receivedMinor: paidMinor,
+        refundedMinor: 0,
+        status: paidMinor > 0 ? "paid" : "expired",
+        updatedAt: OLD,
+        ...owner,
+        ...fields,
+      });
+      await ctx.db.insert("paymentLinkFacts", {
+        amountMinor: 50_000,
+        createdAt: OLD,
+        kind: "link_order",
+        linkId: name,
+        orderId: `order-${name}`,
+        providerKey: `link_order:${name}`,
+      });
+      // This one names only the order, as a payment or refund event may.
+      await ctx.db.insert("paymentLinkFacts", {
+        amountMinor: 50_000,
+        createdAt: OLD,
+        currency: "INR",
+        kind: "payment",
+        orderId: `order-${name}`,
+        paymentId: `payment-${name}`,
+        providerKey: `payment:${name}`,
+      });
+    });
+  }
+
+  async function seedLinks(t: Harness) {
+    const oldTrip = { travelEndDate: "2018-01-20", travelStartDate: "2018-01-10" };
+    const [oldJob, goneJob] = await Promise.all([
+      insertJobCard(t, "JC-LINKS", oldTrip),
+      insertJobCard(t, "JC-LINKS-GONE", oldTrip),
+    ]);
+    const invoice = (invoiceNumber: string) =>
+      t.run((ctx) =>
+        ctx.db.insert("invoices", {
+          balanceAmount: 0,
+          createdAt: OLD,
+          createdBy: "synthetic-accounts",
+          expectedAmount: 500,
+          invoiceNumber,
+          jobCardId: oldJob,
+          receivedAmount: 500,
+          status: "Paid",
+          updatedAt: OLD,
+        })
+      );
+    const [goes, stays, gone] = await Promise.all([
+      invoice("INV-GOES"),
+      invoice("INV-STAYS"),
+      invoice("INV-GONE"),
+    ]);
+    await addLink(t, "goes", { invoiceId: goes, jobCardId: oldJob }, { receivedMinor: 50_000 });
+    await addLink(t, "stays-old", { invoiceId: stays, jobCardId: oldJob });
+    // Made before the cutoff of 7 Nov 2018, paid on that day.
+    await addLink(
+      t,
+      "stays-paid-later",
+      { invoiceId: stays, jobCardId: oldJob },
+      { receivedMinor: 50_000, updatedAt: istMidnight("2018-11-07") }
+    );
+    await addLink(t, "no-invoice", { invoiceId: gone, jobCardId: oldJob });
+    await addLink(t, "no-job", { invoiceId: gone, jobCardId: goneJob });
+    await addLink(
+      t,
+      "no-job-paid",
+      { invoiceId: gone, jobCardId: goneJob },
+      { receivedMinor: 50_000 }
+    );
+    await t.run(async (ctx) => {
+      await ctx.db.delete("invoices", gone);
+      await ctx.db.delete("jobCards", goneJob);
+      await ctx.db.insert("paymentLinkFacts", {
+        amountMinor: 100,
+        automatic: false,
+        createdAt: OLD,
+        kind: "refund",
+        orderId: "unknown-old",
+        providerKey: "refund:unknown-old",
+      });
+      await ctx.db.insert("paymentLinkFacts", {
+        amountMinor: 100,
+        automatic: false,
+        createdAt: NOW,
+        kind: "refund",
+        orderId: "unknown-new",
+        providerKey: "refund:unknown-new",
+      });
+    });
+  }
+
+  const left = (t: Harness) =>
+    t.run(async (ctx) => ({
+      facts: (await ctx.db.query("paymentLinkFacts").collect())
+        .map((row) => row.providerKey)
+        .sort(),
+      invoices: (await ctx.db.query("invoices").collect()).map((row) => row.invoiceNumber).sort(),
+      links: (await ctx.db.query("paymentLinks").collect()).map((row) => row.linkId).sort(),
+    }));
+
+  test("links and their notifications go with the invoice, and a paid one never goes alone", async () => {
+    const t = harness();
+    const backToNow = seedEarlier();
+    await seedLinks(t);
+    backToNow();
+    await setJobControl(t, "jobs.retire_financial_records", "enabled");
+    await t.mutation(internal.crm.retention.financialRecords.purgeExpired, {});
+    await runScheduled(t);
+    const kept = ["no-job-paid", "stays-old", "stays-paid-later"];
+    expect(await left(t)).toEqual({
+      facts: [
+        ...kept.map((name) => `link_order:${name}`),
+        ...kept.map((name) => `payment:${name}`),
+        "refund:unknown-new",
+      ],
+      invoices: ["INV-STAYS"],
+      links: kept,
+    });
+  });
+
+  test("the dry run names what would go and writes nothing", async () => {
+    const t = harness();
+    await seedLinks(t);
+    const before = await left(t);
+    const totals: Record<string, number> = {};
+    let cursor: string | null = null;
+    do {
+      const report: { continueCursor: string | null; counts: Record<string, number> } =
+        await t.query(internal.crm.retention.financialRecords.dryRun, {
+          asOf: NOW,
+          cursor,
+          secret: SECRET,
+        });
+      for (const [outcome, count] of Object.entries(report.counts)) {
+        totals[outcome] = (totals[outcome] ?? 0) + count;
+      }
+      cursor = report.continueCursor;
+    } while (cursor !== null);
+    expect(totals).toEqual({
+      deleted_invoice: 1,
+      deleted_payment_link: 2,
+      deleted_payment_link_fact: 1,
+      kept_invoice_payment_link_recent: 1,
+      kept_payment_link_no_job_card: 1,
+      payment_link_fact_follows_link: 12,
+      payment_link_follows_invoice: 3,
+    });
+    expect(await left(t)).toEqual(before);
+  });
+});
+
 describe("inactive customer account retention (3 years)", () => {
   const ISSUER = "https://auth.citius.test";
   // 7 Nov 2026 minus 3 years is 7 Nov 2023.
