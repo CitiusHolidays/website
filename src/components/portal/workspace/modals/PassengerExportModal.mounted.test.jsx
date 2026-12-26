@@ -316,7 +316,7 @@ describe("Retry", () => {
     ["failed", { status: "failed" }],
     ["stalled", { stalled: true, status: "running" }],
   ])(
-    "A %s run resumes under its own command while the choice is the same",
+    "A %s run is retried under its own command while the choice is the same",
     async (_name, state) => {
       await openWindow("passportExport", [lastRun(state)]);
       await choose("JC-1");

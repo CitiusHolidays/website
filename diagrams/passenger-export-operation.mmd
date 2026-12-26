@@ -1,7 +1,7 @@
 graph TB
   subgraph Start["Private export request"]
     direction TB
-    A["Authorize actor, kind, and Job Card"] -->|"UUID command"| L["Claim or resume leased operation"]
+    A["Authorize actor, kind, and Job Card"] -->|"UUID command"| L["Claim or restart leased operation"]
   end
 
   subgraph Source["Bounded durable source"]
@@ -26,4 +26,4 @@ graph TB
     D -->|"15-minute expiry"| X["Reference-safe artifact cleanup"]
   end
 
-  L -->|"failed or stale lease"| M
+  L -->|"a retry empties it"| M

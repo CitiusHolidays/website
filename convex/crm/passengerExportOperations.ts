@@ -15,6 +15,7 @@ import {
   PASSENGER_EXPORT_ARTIFACT_TTL_MS,
   PASSENGER_EXPORT_CLEANUP_BATCH_SIZE,
   PASSENGER_EXPORT_LEASE_MS,
+  PASSENGER_EXPORT_RETRY_MAX_CHUNKS,
 } from "./passengerExportPolicy";
 import { canViewPassengerKinds } from "./passengerKindPolicy";
 import { assertReferenceNow } from "./referenceTimePolicy";
@@ -73,6 +74,76 @@ const sourceChunkValidator = v.object({
   storageId: v.id("_storage"),
 });
 
+const storedSourceChunks = (
+  ctx: QueryCtx,
+  operationId: Doc<"passengerExportOperations">["_id"],
+  limit: number
+) =>
+  ctx.db
+    .query("passengerExportSourceChunks")
+    .withIndex("by_operationId_pageIndex", (q) => q.eq("operationId", operationId))
+    .take(limit);
+
+async function deleteSourceChunks(ctx: MutationCtx, chunks: Doc<"passengerExportSourceChunks">[]) {
+  await Promise.all(
+    chunks.map(async (chunk) => {
+      await ctx.db.delete("passengerExportSourceChunks", chunk._id);
+      await ctx.scheduler.runAfter(0, internal.crm.storageReferences.deleteIfUnreferenced, {
+        storageId: chunk.storageId,
+      });
+    })
+  );
+}
+
+/**
+ * Gives a failed or stalled export to a new attempt, which reads every guest again. A page stored by
+ * the attempt before may hold details from before a check was reset or a passport deleted.
+ */
+async function restartPassengerExport(
+  ctx: MutationCtx,
+  { access, leaseId }: BeginPassengerExportOperationArgs,
+  existing: Doc<"passengerExportOperations">,
+  now: number
+) {
+  const rejectedStorageId = existing.storageId;
+  const chunks = await storedSourceChunks(ctx, existing._id, PASSENGER_EXPORT_RETRY_MAX_CHUNKS + 1);
+  if (chunks.length > PASSENGER_EXPORT_RETRY_MAX_CHUNKS) {
+    throw new ConvexError(
+      "This export is too large to retry. Wait until it expires, then generate it again."
+    );
+  }
+  await deleteSourceChunks(ctx, chunks);
+  await patchWithE2eOwnership(
+    ctx,
+    "passengerExportOperations",
+    existing._id,
+    {
+      attemptCount: (existing.attemptCount ?? 0) + 1,
+      completedAt: undefined,
+      errorCode: undefined,
+      expiresAt: now + PASSENGER_EXPORT_ARTIFACT_TTL_MS,
+      fileName: undefined,
+      jobCode: undefined,
+      leaseExpiresAt: now + PASSENGER_EXPORT_LEASE_MS,
+      leaseId,
+      rowsProcessed: 0,
+      sourceChunkCount: 0,
+      sourceCursor: "",
+      sourceDone: false,
+      startedAt: now,
+      status: "running",
+      storageId: undefined,
+      updatedAt: now,
+    },
+    { authUserId: access.authUserId }
+  );
+  if (rejectedStorageId) {
+    await ctx.scheduler.runAfter(0, internal.crm.storageReferences.deleteIfUnreferenced, {
+      storageId: rejectedStorageId,
+    });
+  }
+}
+
 export async function beginPassengerExportOperationHandler(
   ctx: MutationCtx,
   args: BeginPassengerExportOperationArgs
@@ -101,7 +172,7 @@ export async function beginPassengerExportOperationHandler(
     )
     .unique();
   if (existing) {
-    // The first choice decides the file, and the source pages already read were read under it.
+    // The first choice decides the file, on a retry too.
     if (
       args.verifiedPassportsOnly !== undefined &&
       args.verifiedPassportsOnly !== exportsVerifiedPassportsOnly(existing)
@@ -112,31 +183,7 @@ export async function beginPassengerExportOperationHandler(
       existing.status === "failed" ||
       (existing.status === "running" && (existing.leaseExpiresAt ?? 0) <= now);
     if (canTakeOver) {
-      const rejectedStorageId = existing.storageId;
-      await patchWithE2eOwnership(
-        ctx,
-        "passengerExportOperations",
-        existing._id,
-        {
-          attemptCount: (existing.attemptCount ?? 0) + 1,
-          completedAt: undefined,
-          errorCode: undefined,
-          expiresAt: now + PASSENGER_EXPORT_ARTIFACT_TTL_MS,
-          fileName: undefined,
-          leaseExpiresAt: now + PASSENGER_EXPORT_LEASE_MS,
-          leaseId: args.leaseId,
-          startedAt: now,
-          status: "running",
-          storageId: undefined,
-          updatedAt: now,
-        },
-        { authUserId: args.access.authUserId }
-      );
-      if (rejectedStorageId) {
-        await ctx.scheduler.runAfter(0, internal.crm.storageReferences.deleteIfUnreferenced, {
-          storageId: rejectedStorageId,
-        });
-      }
+      await restartPassengerExport(ctx, args, existing, now);
       return { operationId: existing._id, replayed: false };
     }
     return { operationId: existing._id, replayed: true };
@@ -409,7 +456,7 @@ export const stagePassengerExportSourceChunk = internalMutation({
       throw new ConvexError("Export source chunk position does not match server progress");
     }
     if (operation.jobCode && operation.jobCode !== args.jobCode) {
-      throw new ConvexError("Export source Job Card identity changed during resume");
+      throw new ConvexError("Export source Job Card identity changed during the export");
     }
     const existing = await ctx.db
       .query("passengerExportSourceChunks")
@@ -473,19 +520,12 @@ export const purgePassengerExportSourceChunks = internalMutation({
     operationId: v.id("passengerExportOperations"),
   },
   handler: async (ctx, args) => {
-    const chunks = await ctx.db
-      .query("passengerExportSourceChunks")
-      .withIndex("by_operationId_pageIndex", (q) => q.eq("operationId", args.operationId))
-      .order("asc")
-      .take(PASSENGER_EXPORT_CLEANUP_BATCH_SIZE);
-    await Promise.all(
-      chunks.map(async (chunk) => {
-        await ctx.db.delete("passengerExportSourceChunks", chunk._id);
-        await ctx.scheduler.runAfter(0, internal.crm.storageReferences.deleteIfUnreferenced, {
-          storageId: chunk.storageId,
-        });
-      })
+    const chunks = await storedSourceChunks(
+      ctx,
+      args.operationId,
+      PASSENGER_EXPORT_CLEANUP_BATCH_SIZE
     );
+    await deleteSourceChunks(ctx, chunks);
     const scheduled = chunks.length === PASSENGER_EXPORT_CLEANUP_BATCH_SIZE;
     if (scheduled) {
       await ctx.scheduler.runAfter(0, purgePassengerExportSourceChunksRef, args);

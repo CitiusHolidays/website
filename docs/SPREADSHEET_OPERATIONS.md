@@ -53,7 +53,7 @@ Editable sources: [Mermaid](../diagrams/passenger-import-operation.mmd) and [Exc
 
 ### Export identity and states
 
-Starting an export requires a UUID command ID. The current actor, kind, Job Card, and command identify one durable operation. A running operation owns a short lease; a failed operation or stale lease can be taken over with the same command and resumes from the persisted source cursor.
+Starting an export requires a UUID command ID. The current actor, kind, Job Card, and command identify one durable operation. A running operation owns a short lease; a failed operation or stale lease can be taken over with the same command. A takeover deletes the source chunks stored so far, in the same transaction, and reads every guest again. Those chunks may hold details read before a staff check was reset or a passport was deleted, so a retried sheet never prints them. A retry is refused past 500 chunks (50,000 guests); generate a new export once that one has expired.
 
 The scheduled worker processes four source pages per invocation. Each page reads up to 100 Travellers, bounds ticket relations to 64 per Traveller, sorts the page, and writes a private source chunk with 256 KiB per-row and 4 MiB per-chunk limits. The operation persists the next cursor, page index, row count, Job Card code, and completion flag before another worker continues.
 
@@ -63,7 +63,7 @@ Export states are:
 
 - `running`: source pages or finalization are in progress. The dialog may be closed; recent-operation state remains visible.
 - `completed`: the final workbook is ready for its initiator while the artifact has not expired.
-- `failed`: processing stopped. Retrying the same command resumes durable source progress.
+- `failed`: processing stopped. Retrying the same command starts reading from the first guest again.
 - `expired`: the download and partial source artifacts are no longer available; generate a new export.
 
 Completed workbooks expire after 15 minutes. The browser receives a same-origin `/api/portal/exports/[operationId]` route rather than a storage URL. That route requires a current session, reauthorizes initiator, kind, and Job Card access, disables caching, rejects redirects, and streams the private artifact. Completion and expiry schedule bounded, reference-safe cleanup for both final and partial storage objects.
@@ -94,7 +94,7 @@ workbook. The first matching row applies:
 
 The travel date is the start date of the guest's Travel Batch, then the Job Card's, then the
 traveller's own Travel Date. The traveller's own date comes last because it is copied from the Job
-Card when the traveller is added and does not follow when the trip moves. An export that resumes from
+Card when the traveller is added and does not follow when the trip moves. An export that finishes from
 source chunks stored without a travel date leaves those rows blank, or `No` when the passport has
 expired. Generate a new export to have them decided.
 
@@ -112,13 +112,14 @@ choice on its operation, `verifiedPassportsOnly`:
   issue, and the validity decided from them.
 - **Off**: every guest's stored details are printed, checked or not.
 
-The choice belongs to the operation, so a retry or a resumed export makes the same file. Naming the
+The choice belongs to the operation, so a retry makes a file of the same kind, from the guests as they are then. Naming the
 other choice for an existing command is refused. An operation stored before the choice existed has no
 value and still prints every guest's details.
 
 The check is read in the same query transaction as the encrypted details it covers. When a check
-changes while an export runs, each row follows the check as it stood when that guest was read, so
-unverified details never reach a verified-only file.
+changes while an export runs, each row follows the check as it stood when that guest was read. A
+verified-only file therefore holds only details that were verified at that moment. A check reset or
+a passport deleted later in the same run does not take them out again: generate a new export.
 
 `Place of Issue` is printed on the Traveller Master, rooming, passport and visa sheets when the
 stored details hold it. Import does not read that column.
@@ -245,7 +246,7 @@ Sensitive source values, passport payloads, storage IDs, actor emails, and deplo
 3. Leave **Verified passports only** on for a file that goes to an airline, hotel, visa agent or insurer. A guest who is not verified stays in the sheet with blank passport cells. On a group's first day nobody is verified, and the dialog says that every passport cell will be blank: check the passports first, or go on for the names alone. Off, the dialog says that unverified details will be included. The exceptions sheet prints no passport detail, so it has no such choice.
 4. Choose Generate Spreadsheet once.
 5. The dialog may be closed while the operation is `running`. Reopen it to read recent progress.
-6. If the operation is stalled or `failed`, choose Retry Export; the existing command resumes the durable cursor. A run resumes only with the choice it was started with. With the other choice the button reads Generate Spreadsheet and starts a new run.
+6. If the operation is stalled or `failed`, choose Retry Export; the existing command reads the guests again from the first. A run is retried only with the choice it was started with. With the other choice the button reads Generate Spreadsheet and starts a new run.
 7. When the operation is `completed`, read which choice the file was made with, then choose Download Spreadsheet. Changing the choice does not change a finished file: Generate New makes another. Download promptly because the private artifact expires after 15 minutes.
 8. If it is `expired`, generate a new export. There is no supported bypass to recover an expired storage object.
 
@@ -257,7 +258,7 @@ Sensitive source values, passport payloads, storage IDs, actor emails, and deplo
 | Import `partial` | All positions are terminal but rows failed or remain | Review reconciliation; correct terminal rows and retry only retryable work |
 | Same position, different content | The source changed under an existing receipt | Return to the corrected source; do not reuse the conflicting batch position |
 | Export `running` | Bounded source or finalization work continues | Close or reopen the dialog; do not start duplicate commands |
-| Export needs retry / `failed` | Lease expired or a worker stopped | Retry Export with the existing command and the same passport choice so the stored cursor resumes |
+| Export needs retry / `failed` | Lease expired or a worker stopped | Retry Export with the existing command and the same passport choice; it reads every guest again |
 | Export has blank passport cells | Those guests were not verified when the export read them, and the file is verified-only | Export the exceptions sheet to see what each guest needs, verify them, then Generate New |
 | Export counts unavailable | The Job Card's passports could not be counted | Try again, or generate the spreadsheet without the counts |
 | Export `completed`, download denied | Session, initiator, permission, or Job Card scope no longer authorizes access | Reauthenticate and confirm current access; do not request a raw storage URL |

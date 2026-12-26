@@ -1,6 +1,9 @@
 import { fromAny } from "@total-typescript/shoehorn";
 import { describe, expect, test } from "vitest";
-import type { PassengerExportKind } from "../../src/lib/portal/passengerExportContract";
+import {
+  PASSENGER_EXPORT_KINDS,
+  type PassengerExportKind,
+} from "../../src/lib/portal/passengerExportContract";
 import {
   addGuests,
   exportSheet,
@@ -145,6 +148,78 @@ describe("verified passports only", () => {
       "GUEST100",
     ]);
   });
+});
+
+describe("a retried export", () => {
+  // The last guest is alone on the second page, so the first page is stored when the worker stops.
+  const GROUP = Object.fromEntries(
+    Array.from({ length: 101 }, (_, index): [string, Guest] => [
+      `GUEST${String(index).padStart(3, "0")} SYNTHETIC`,
+      {
+        checkStatus: "verified",
+        fields: { ...SPECIMEN, number: `L8989${String(index).padStart(3, "0")}` },
+        scan: true,
+      },
+    ])
+  );
+  // An export stored before the choice existed is retried as the full file it was.
+  const RUNS = [
+    ...PASSENGER_EXPORT_KINDS.map((exportKind) => ({
+      exportKind,
+      stored: exportKind === "exceptions" ? undefined : true,
+    })),
+    { exportKind: "passport", stored: undefined },
+  ] as const;
+
+  test.each(RUNS)(
+    "reads the $exportKind sheet's guests again (verified only: $stored)",
+    async ({ exportKind, stored }) => {
+      const f = await setup();
+      const ids = await addGuests(f, GROUP);
+      const commandId = newCommandId();
+      const { jobCardId } = f;
+      const start = () =>
+        f.ops.action(api.crm.importActions.startPassengerExport, {
+          commandId,
+          exportKind,
+          jobCardId,
+        });
+      const { operationId } = await start();
+      await f.t.run((ctx) =>
+        ctx.db.patch("passengerExportOperations", operationId, { verifiedPassportsOnly: stored })
+      );
+      await expect(
+        runWorker(f, () => Promise.reject(new Error("The worker stopped.")))
+      ).rejects.toThrow("The worker stopped.");
+      const before = await f.t.run((ctx) => ctx.db.query("passengerExportSourceChunks").collect());
+      expect(before.map((chunk) => chunk.rowCount)).toEqual([100]);
+
+      await setCheck(f, ids["GUEST000 SYNTHETIC"], undefined);
+      await f.ops.action(api.crm.passportActions.removePassport, {
+        travellerId: ids["GUEST001 SYNTHETIC"],
+      });
+      expect(await start()).toEqual({ operationId });
+      await runWorker(f);
+
+      const { operation, rows } = await sheetOf(f, operationId);
+      const printed = JSON.stringify(rows);
+      expect(printed).not.toContain("L8989001");
+      if (exportKind === "exceptions") {
+        expect(rows.map((row) => [row.SURNAME, row["What Needs Doing"]])).toEqual([
+          ["GUEST000", "Details not checked"],
+          ["GUEST001", "No passport scan; No passport details"],
+        ]);
+      } else {
+        expect(rows).toHaveLength(101);
+        // Only the verified-only file leaves the reset check out; both keep the guests after it.
+        expect(printed.includes("L8989000")).toBe(stored !== true);
+        expect(printed).toContain("L8989002");
+        expect(printed).toContain("L8989100");
+      }
+      expect(operation).toMatchObject({ attemptCount: 2, sourceChunkCount: 2 });
+      expect(operation?.verifiedPassportsOnly).toBe(stored);
+    }
+  );
 });
 
 describe("the insurance sheet", () => {

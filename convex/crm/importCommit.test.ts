@@ -757,12 +757,45 @@ describe("Passenger export operation receipts", () => {
     expect(tables.passengerExportOperations[0]).toMatchObject({
       attemptCount: 2,
       leaseId: "33333333-3333-4333-8333-333333333333",
-      rowsProcessed: 300,
-      sourceChunkCount: 3,
-      sourceCursor: "cursor-300",
+      rowsProcessed: 0,
+      sourceChunkCount: 0,
+      sourceCursor: "",
       status: "running",
       verifiedPassportsOnly: true,
     });
+  });
+
+  test("Refuses a retry whose stored pages one transaction can't delete", async () => {
+    const jobCardId = "jobCards_1";
+    const { ctx, tables } = makeImportCtx({
+      jobCards: [{ _id: jobCardId, clientName: "Acme", jobCode: "JC-0001" }],
+      passengerExportOperations: [],
+    });
+    const args = {
+      access: {
+        allowed: true,
+        authUserId: "user_1",
+        email: "user@example.com",
+        permissions: getRolePermissions(["Admin"]),
+        roles: ["Admin"],
+      },
+      commandId: "11111111-1111-4111-8111-111111111111",
+      exportKind: "passport",
+      jobCardId,
+      leaseId: "22222222-2222-4222-8222-222222222222",
+    };
+    // SAFETY: This test controls the asserted value at the framework boundary below.
+    const begin = () => fromAny<any, unknown>(beginPassengerExportOperation)._handler(ctx, args);
+    const { operationId } = await begin();
+    tables.passengerExportOperations[0].status = "failed";
+    tables.passengerExportSourceChunks = Array.from({ length: 501 }, (_, pageIndex) => ({
+      _id: `passengerExportSourceChunks_${pageIndex}`,
+      operationId,
+      pageIndex,
+      storageId: `storage_${pageIndex}`,
+    }));
+    await expect(begin()).rejects.toThrow("too large to retry");
+    expect(tables.passengerExportOperations[0].status).toBe("failed");
   });
 
   test("Keeps the passport choice an export was started with", async () => {
@@ -807,7 +840,7 @@ describe("Passenger export operation receipts", () => {
     // A caller that says nothing gets the safe file.
     expect((await start()).operation().verifiedPassportsOnly).toBe(true);
 
-    // An export stored before the choice existed resumes as the full file it was.
+    // An export stored before the choice existed is retried as the full file it was.
     const old = await start();
     old.operation().verifiedPassportsOnly = undefined;
     old.operation().status = "failed";

@@ -177,7 +177,7 @@ export function PassengerExportModal({
   );
   const isRunning = recentOperation?.status === "running" && !recentOperation.stalled;
 
-  // The server resumes a run only with the choice it began with; the other choice is a new run.
+  // The server retries a run only with the choice it began with; the other choice is a new run.
   const sameChoice = !hasChoice || recentOperation?.verifiedPassportsOnly === verifiedPassportsOnly;
 
   const closeAndReset = () => {
