@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import {
   mapRazorpayWebhookProcessingError,
   parseRazorpayWebhookPayload,
@@ -78,6 +78,123 @@ describe("ProcessRazorpayWebhookEvent", () => {
       expect.objectContaining({ paidAmount: 100, paidCurrency: "INR", paymentId: "pay_1" }),
     ]);
   });
+
+  for (const [label, outcome, action] of [
+    ["is held for staff", { paymentHold: "seats_unavailable", success: false }, "payment.held"],
+    ["was already refunded", { paymentRefunded: true, success: false }, "payment.already_refunded"],
+  ] as const) {
+    test(`Acknowledges a recorded capture that ${label}, so Razorpay stops retrying`, async () => {
+      const result = await processRazorpayWebhookEvent(
+        {
+          event: "payment.captured",
+          payload: {
+            payment: {
+              entity: { amount: 25_000, currency: "INR", id: "pay_1", order_id: "order_1" },
+            },
+          },
+        },
+        {
+          confirmBookingByOrderId: () => Promise.resolve(outcome),
+          getServerSecret: () => "server-secret",
+          markPaymentFailedByOrderId: () => Promise.resolve({}),
+          markRefundedByPaymentId: () => Promise.resolve({}),
+          recordPaymentAuthorized: () => Promise.resolve({}),
+        }
+      );
+      expect(result).toEqual({ action, received: true });
+    });
+  }
+
+  for (const [event, payload, line] of [
+    [
+      "payment.captured",
+      {
+        payment: {
+          entity: {
+            amount: 25_000,
+            currency: "INR",
+            email: "aria.sen@example.invalid",
+            id: "pay_1",
+            order_id: "order_1",
+          },
+        },
+      },
+      "Razorpay payment.captured matched no booking: pay_1 order_1",
+    ],
+    [
+      "payment.authorized",
+      { payment: { entity: { id: "pay_1", order_id: "order_1" } } },
+      "Razorpay payment.authorized matched no booking: pay_1 order_1",
+    ],
+    [
+      "payment.failed",
+      { payment: { entity: { id: "pay_1", order_id: "order_1" } } },
+      "Razorpay payment.failed matched no booking: pay_1 order_1",
+    ],
+    [
+      "refund.created",
+      { refund: { entity: { amount: 25_000, id: "rfnd_1", payment_id: "pay_1" } } },
+      "Razorpay refund.created matched no booking: pay_1 rfnd_1",
+    ],
+  ] as const) {
+    test(`Logs a ${event} that matches no booking, with provider ids only`, async () => {
+      const logged: unknown[][] = [];
+      const log = spyOn(console, "error").mockImplementation((...parts) => {
+        logged.push(parts);
+      });
+      const unmatched = () =>
+        Promise.resolve({
+          message: "Booking not found for this payment event",
+          success: false,
+        });
+      try {
+        const result = await processRazorpayWebhookEvent(
+          parseRazorpayWebhookPayload({ event, payload }),
+          {
+            confirmBookingByOrderId: unmatched,
+            getServerSecret: () => "server-secret",
+            markPaymentFailedByOrderId: unmatched,
+            markRefundedByPaymentId: unmatched,
+            recordPaymentAuthorized: unmatched,
+          }
+        );
+        // Acknowledged: a payment that is not a booking would otherwise be retried for a day.
+        expect(result).toEqual({ action: event, received: true });
+        expect(logged).toEqual([[line]]);
+      } finally {
+        log.mockRestore();
+      }
+    });
+  }
+
+  for (const [label, paymentId, orderId] of [
+    ["names the order Razorpay sends with it", "pay_1", "order_1"],
+    ["ignores an order that belongs to another payment", "pay_other", undefined],
+  ] as const) {
+    test(`A refund ${label}`, async () => {
+      const calls: Array<{ orderId?: string }> = [];
+      await processRazorpayWebhookEvent(
+        parseRazorpayWebhookPayload({
+          event: "refund.created",
+          payload: {
+            payment: { entity: { amount: 25_000, id: paymentId, order_id: "order_1" } },
+            refund: { entity: { amount: 25_000, id: "rfnd_1", payment_id: "pay_1" } },
+          },
+        }),
+        {
+          confirmBookingByOrderId: () => Promise.resolve({}),
+          getServerSecret: () => "server-secret",
+          markPaymentFailedByOrderId: () => Promise.resolve({}),
+          markRefundedByPaymentId: (args) => {
+            calls.push(args);
+            return Promise.resolve({});
+          },
+          recordPaymentAuthorized: () => Promise.resolve({}),
+        }
+      );
+      expect(calls.map((call) => call.orderId)).toEqual([orderId]);
+    });
+  }
 
   test("Rejects a capture without a paid amount or currency instead of confirming it", async () => {
     let called = false;

@@ -34,8 +34,10 @@ import {
   deletedCountResultValidator,
   hotelIdResultValidator,
   hotelListPageResultValidator,
+  hotelListRowResultValidator,
   tourManagerIdResultValidator,
   tourManagerListPageResultValidator,
+  tourManagerListRowResultValidator,
 } from "./operationsReturnContracts";
 import {
   applyCrmCursorFilters,
@@ -43,6 +45,16 @@ import {
   compactPageItems,
   mapInBoundedBatches,
 } from "./paginationPolicy";
+import {
+  assertStillAsSeen,
+  type SeenValues,
+  seenArgs,
+  seenDate,
+  seenFlag,
+  seenLink,
+  seenText,
+} from "./seenValues";
+import { assertInGroup, loadWritableJob, requireWritableJob } from "./tourManagerGroupScope";
 
 async function getValidatedTravelBatch(
   ctx: MutationCtx | QueryCtx,
@@ -80,6 +92,59 @@ function tourManagerNotificationBody(
   return `You were allocated as Tour Manager for ${target}${details.length ? `: ${details.join(" - ")}` : "."}`;
 }
 
+/** What a hotel tells its travellers, and which of them stay there. "" clears a field. */
+const travellerHotelArgs = {
+  address: v.optional(v.string()),
+  mapPlace: v.optional(v.string()),
+  phone: v.optional(v.string()),
+  travelBatchId: v.optional(v.string()),
+  travellerNote: v.optional(v.string()),
+};
+const TRAVELLER_HOTEL_TEXT = ["address", "mapPlace", "phone", "travellerNote"] as const;
+const MAX_TRAVELLER_HOTEL_TEXT = 500;
+
+async function travellerHotelFields(
+  ctx: MutationCtx,
+  args: Partial<Record<(typeof TRAVELLER_HOTEL_TEXT)[number] | "travelBatchId", string>>,
+  jobCardId: Id<"jobCards">
+) {
+  const fields: Partial<Doc<"hotels">> = {};
+  for (const field of TRAVELLER_HOTEL_TEXT) {
+    const text = args[field]?.trim();
+    if (text && text.length > MAX_TRAVELLER_HOTEL_TEXT) {
+      throw new ConvexError("Keep the hotel's details for travellers under 500 characters each");
+    }
+    if (text !== undefined) {
+      fields[field] = text;
+    }
+  }
+  if (args.travelBatchId !== undefined) {
+    const batch = await getValidatedTravelBatch(ctx, args.travelBatchId, jobCardId);
+    fields.travelBatchId = batch?._id;
+  }
+  return fields;
+}
+
+const publicHotel = (hotel: Doc<"hotels">, job: Doc<"jobCards">) => ({
+  address: hotel.address ?? "",
+  checkInDate: hotel.checkInDate ?? "",
+  checkOutDate: hotel.checkOutDate ?? "",
+  city: hotel.city ?? "",
+  clientName: job.clientName ?? "",
+  createdAt: new Date(hotel.createdAt).toISOString(),
+  earlyCheckIn: hotel.earlyCheckIn ?? false,
+  id: hotel._id,
+  jobCardId: hotel.jobCardId,
+  jobCode: job.jobCode ?? "",
+  lateCheckout: hotel.lateCheckout ?? false,
+  mapPlace: hotel.mapPlace ?? "",
+  name: hotel.name,
+  phone: hotel.phone ?? "",
+  specialInstructions: hotel.specialInstructions ?? "",
+  travelBatchId: hotel.travelBatchId ?? null,
+  travellerNote: hotel.travellerNote ?? "",
+});
+
 export const listHotels = query({
   args: {
     jobCardId: v.optional(v.string()),
@@ -93,31 +158,29 @@ export const listHotels = query({
     ).paginate(boundedPaginationOptions(args.paginationOpts));
     const rows = await mapInBoundedBatches(page.page, async (hotel) => {
       const job = await getVisibleJob(ctx, access, hotel.jobCardId);
-      if (!job) {
-        return null;
-      }
-      return {
-        checkInDate: hotel.checkInDate ?? "",
-        checkOutDate: hotel.checkOutDate ?? "",
-        city: hotel.city ?? "",
-        clientName: job?.clientName ?? "",
-        createdAt: new Date(hotel.createdAt).toISOString(),
-        earlyCheckIn: hotel.earlyCheckIn ?? false,
-        id: hotel._id,
-        jobCardId: hotel.jobCardId,
-        jobCode: job?.jobCode ?? "",
-        lateCheckout: hotel.lateCheckout ?? false,
-        name: hotel.name,
-        specialInstructions: hotel.specialInstructions ?? "",
-      };
+      return job ? publicHotel(hotel, job) : null;
     });
     return { ...page, page: compactPageItems(rows) };
   },
   returns: hotelListPageResultValidator,
 });
 
+/** One row of `listHotels`, for an address whose hotel is not among the loaded rows. */
+export const getHotelListRow = query({
+  args: { hotelId: v.string() },
+  handler: async (ctx, args) => {
+    const access = await requireStaff(ctx, PERMISSIONS.VIEW_OPERATIONS);
+    const hotelId = ctx.db.normalizeId("hotels", args.hotelId);
+    const hotel = hotelId ? await ctx.db.get("hotels", hotelId) : null;
+    const job = hotel ? await getVisibleJob(ctx, access, hotel.jobCardId) : null;
+    return hotel && job ? publicHotel(hotel, job) : null;
+  },
+  returns: hotelListRowResultValidator,
+});
+
 export const createHotel = mutation({
   args: {
+    ...travellerHotelArgs,
     checkInDate: v.optional(v.string()),
     checkOutDate: v.optional(v.string()),
     city: v.optional(v.string()),
@@ -131,13 +194,16 @@ export const createHotel = mutation({
     if (!jobCardId) {
       throw new ConvexError("Invalid Job Card id");
     }
-    const job = await getVisibleJob(ctx, access, jobCardId);
-    if (!job) {
+    const writable = await loadWritableJob(ctx, access, jobCardId);
+    if (!writable) {
       throw new ConvexError("Job Card not found or not assigned to you");
     }
+    assertInGroup(writable.scope, args);
     assertDateRangeOrder(args.checkInDate, args.checkOutDate, "Check-in date", "Check-out date");
+    const forTravellers = await travellerHotelFields(ctx, args, jobCardId);
     const now = Date.now();
     const id = await ctx.db.insert("hotels", {
+      ...forTravellers,
       checkInDate: args.checkInDate || "",
       checkOutDate: args.checkOutDate || "",
       city: args.city?.trim() || "",
@@ -163,6 +229,7 @@ export const createHotel = mutation({
 
 export const updateHotel = mutation({
   args: {
+    ...travellerHotelArgs,
     checkInDate: v.optional(v.string()),
     checkOutDate: v.optional(v.string()),
     city: v.optional(v.string()),
@@ -170,6 +237,7 @@ export const updateHotel = mutation({
     hotelId: v.string(),
     lateCheckout: v.optional(v.boolean()),
     name: v.optional(v.string()),
+    ...seenArgs,
     specialInstructions: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
@@ -182,13 +250,25 @@ export const updateHotel = mutation({
     if (!hotel) {
       throw new ConvexError("Hotel not found");
     }
-    const job = await getVisibleJob(ctx, access, hotel.jobCardId);
-    if (!job) {
-      throw new ConvexError("FORBIDDEN");
-    }
+    const { scope } = await requireWritableJob(ctx, access, hotel.jobCardId);
+    assertInGroup(scope, hotel, { travelBatchId: args.travelBatchId ?? hotel.travelBatchId });
     if (args.name !== undefined && !args.name.trim()) {
       throw new ConvexError("Hotel name is required");
     }
+    assertStillAsSeen(args, {
+      address: seenText("Address", hotel.address),
+      checkInDate: seenDate("Check-in", hotel.checkInDate),
+      checkOutDate: seenDate("Check-out", hotel.checkOutDate),
+      city: seenText("City", hotel.city),
+      earlyCheckIn: seenFlag("Early check-in", hotel.earlyCheckIn),
+      lateCheckout: seenFlag("Late checkout", hotel.lateCheckout),
+      mapPlace: seenText("Place on the map", hotel.mapPlace),
+      name: seenText("Hotel Name", hotel.name),
+      phone: seenText("Phone number", hotel.phone),
+      specialInstructions: seenText("Special Instructions", hotel.specialInstructions),
+      travelBatchId: seenLink("Who stays here", hotel.travelBatchId),
+      travellerNote: seenText("Hotel note for travellers", hotel.travellerNote),
+    });
     assertDateRangeOrder(
       args.checkInDate ?? hotel.checkInDate,
       args.checkOutDate ?? hotel.checkOutDate,
@@ -196,7 +276,10 @@ export const updateHotel = mutation({
       "Check-out date"
     );
 
-    const patch: RuntimeObject = { updatedAt: Date.now() };
+    const patch: RuntimeObject = {
+      ...(await travellerHotelFields(ctx, args, hotel.jobCardId)),
+      updatedAt: Date.now(),
+    };
     if (args.name !== undefined) {
       patch.name = args.name.trim();
     }
@@ -241,10 +324,8 @@ async function deleteHotelRecord(
   if (!hotel) {
     throw new ConvexError("Hotel not found");
   }
-  const job = await getVisibleJob(ctx, access, hotel.jobCardId);
-  if (!job) {
-    throw new ConvexError("FORBIDDEN");
-  }
+  const { scope } = await requireWritableJob(ctx, access, hotel.jobCardId);
+  assertInGroup(scope, hotel);
   await Promise.all([
     createActivity(ctx, access, {
       action: "deleted",
@@ -300,6 +381,26 @@ export const removeManyHotels = mutation({
   returns: deletedCountResultValidator,
 });
 
+const publicTourManager = (row: Doc<"tourManagerAssignments">, job: Doc<"jobCards"> | null) => ({
+  availabilityDate: row.availabilityDate ?? "",
+  callingStatus: row.callingStatus,
+  createdAt: new Date(row.createdAt).toISOString(),
+  currentTour: job?.clientName ?? "",
+  email: row.email ?? "",
+  externalProfileId: row.externalProfileId ?? null,
+  id: row._id,
+  jobCardId: row.jobCardId ?? null,
+  jobCode: job?.jobCode ?? "",
+  languages: row.languages ?? [],
+  name: row.name,
+  notes: row.notes ?? "",
+  phone: row.phone ?? "",
+  reportingInstructions: row.reportingInstructions ?? "",
+  staffId: row.staffId ?? ("" as const),
+  status: row.status,
+  travelBatchId: row.travelBatchId ?? null,
+});
+
 export const listTourManagers = query({
   args: {
     callingStatus: v.optional(v.string()),
@@ -335,32 +436,30 @@ export const listTourManagers = query({
     ).paginate(boundedPaginationOptions(args.paginationOpts));
     const rows = await mapInBoundedBatches(page.page, async (row) => {
       const job = row.jobCardId ? await getVisibleJob(ctx, access, row.jobCardId) : null;
-      if (row.jobCardId && !job) {
-        return null;
-      }
-      return {
-        availabilityDate: row.availabilityDate ?? "",
-        callingStatus: row.callingStatus,
-        createdAt: new Date(row.createdAt).toISOString(),
-        currentTour: job?.clientName ?? "",
-        email: row.email ?? "",
-        externalProfileId: row.externalProfileId ?? null,
-        id: row._id,
-        jobCardId: row.jobCardId ?? null,
-        jobCode: job?.jobCode ?? "",
-        languages: row.languages ?? [],
-        name: row.name,
-        notes: row.notes ?? "",
-        phone: row.phone ?? "",
-        reportingInstructions: row.reportingInstructions ?? "",
-        staffId: row.staffId ?? ("" as const),
-        status: row.status,
-        travelBatchId: row.travelBatchId ?? null,
-      };
+      return row.jobCardId && !job ? null : publicTourManager(row, job);
     });
     return { ...page, page: compactPageItems(rows) };
   },
   returns: tourManagerListPageResultValidator,
+});
+
+/**
+ * One row of `listTourManagers`, for an address whose row is not among the loaded ones. As in the list
+ * without a Job Card, an external tour manager's login is refused.
+ */
+export const getTourManagerListRow = query({
+  args: { tourManagerId: v.string() },
+  handler: async (ctx, args) => {
+    const access = await requireStaff(ctx, PERMISSIONS.VIEW_TOUR_MANAGERS);
+    if (isExternalTourManagerAccess(access)) {
+      throw new ConvexError("FORBIDDEN");
+    }
+    const id = ctx.db.normalizeId("tourManagerAssignments", args.tourManagerId);
+    const row = id ? await ctx.db.get("tourManagerAssignments", id) : null;
+    const job = row?.jobCardId ? await getVisibleJob(ctx, access, row.jobCardId) : null;
+    return row && (job || !row.jobCardId) ? publicTourManager(row, job) : null;
+  },
+  returns: tourManagerListRowResultValidator,
 });
 
 interface ResolvedTourManagerIdentity {
@@ -395,6 +494,7 @@ interface UpdateTourManagerArgs {
   notes?: string;
   phone?: string;
   reportingInstructions?: string;
+  seen?: SeenValues;
   staffId?: string;
   status?: "Assigned" | "Available" | "Inactive";
   tourManagerId: string;
@@ -463,6 +563,11 @@ async function resolveTourManagerIdentity(
   };
 }
 
+/** An assignment decides who sees which group, so it takes the whole Job Card. */
+async function mayAssignOn(ctx: MutationCtx, access: PortalAccess, jobCardId: Id<"jobCards">) {
+  return (await loadWritableJob(ctx, access, jobCardId))?.scope.kind === "jobCard";
+}
+
 async function resolveTourManagerAssignment(
   ctx: MutationCtx,
   access: PortalAccess,
@@ -472,7 +577,7 @@ async function resolveTourManagerAssignment(
   if (args.jobCardId && !jobCardId) {
     throw new ConvexError("Invalid Job Card id");
   }
-  if (jobCardId && !(await getVisibleJob(ctx, access, jobCardId))) {
+  if (jobCardId && !(await mayAssignOn(ctx, access, jobCardId))) {
     throw new ConvexError("Job Card not found or not assigned to you");
   }
   if (args.travelBatchId && !jobCardId) {
@@ -725,7 +830,7 @@ async function resolveUpdatedTourManagerJob(
   if (args.jobCardId && !jobCardId) {
     throw new ConvexError("Invalid Job Card id");
   }
-  if (jobCardId && !(await getVisibleJob(ctx, access, jobCardId))) {
+  if (jobCardId && !(await mayAssignOn(ctx, access, jobCardId))) {
     throw new ConvexError("Job Card not found or not assigned to you");
   }
   patch.jobCardId = jobCardId;
@@ -956,12 +1061,23 @@ export async function updateTourManagerForTest(
   if (!tourManager) {
     throw new ConvexError("Tour Manager not found");
   }
-  if (tourManager.jobCardId && !(await getVisibleJob(ctx, access, tourManager.jobCardId))) {
+  if (tourManager.jobCardId && !(await mayAssignOn(ctx, access, tourManager.jobCardId))) {
     throw new ConvexError("FORBIDDEN");
   }
   if (args.name !== undefined && !args.name.trim()) {
     throw new ConvexError("Tour manager name is required");
   }
+  assertStillAsSeen(args, {
+    availabilityDate: seenDate("Available Date", tourManager.availabilityDate),
+    email: seenText("Email", tourManager.email),
+    jobCardId: seenLink("Job Card", tourManager.jobCardId),
+    name: seenText("Tour Manager", tourManager.name),
+    notes: seenText("Notes", tourManager.notes),
+    phone: seenText("Phone", tourManager.phone),
+    reportingInstructions: seenText("Reporting Instructions", tourManager.reportingInstructions),
+    staffId: seenLink("Tour Manager", tourManager.staffId, tourManager.name),
+    travelBatchId: seenLink("Travel in Series", tourManager.travelBatchId),
+  });
 
   const now = Date.now();
   const patch: RuntimeObject = { updatedAt: now };
@@ -1040,6 +1156,7 @@ export const updateTourManager = mutation({
     notes: v.optional(v.string()),
     phone: v.optional(v.string()),
     reportingInstructions: v.optional(v.string()),
+    ...seenArgs,
     staffId: v.optional(v.string()),
     status: v.optional(
       v.union(v.literal("Available"), v.literal("Assigned"), v.literal("Inactive"))
@@ -1065,7 +1182,7 @@ async function deleteTourManagerRecord(
   if (!tourManager) {
     throw new ConvexError("Tour Manager not found");
   }
-  if (tourManager.jobCardId && !(await getVisibleJob(ctx, access, tourManager.jobCardId))) {
+  if (tourManager.jobCardId && !(await mayAssignOn(ctx, access, tourManager.jobCardId))) {
     throw new ConvexError("FORBIDDEN");
   }
   if (tourManager.jobCardId) {

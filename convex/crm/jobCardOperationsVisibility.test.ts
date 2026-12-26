@@ -152,6 +152,10 @@ function makeCommandCenterCtx(staffOverrides: Partial<Row> = {}, tableOverrides:
     const builder = {
       collect: async () => rows.map((row) => ({ ...row })),
       first: async () => rows[0] ?? null,
+      order(direction: "asc" | "desc") {
+        rows = direction === "desc" ? rows.toReversed() : rows;
+        return builder;
+      },
       take: async (limit: number) => rows.slice(0, limit),
       unique: async () => rows[0] ?? null,
       withIndex(_indexName: string, callback: (q: any) => RuntimeValue) {

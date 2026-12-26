@@ -125,24 +125,28 @@ function wholeNumber(text: string) {
   return trimmed && Number.isFinite(value) ? value : null;
 }
 
-function geofenceFromDraft(draft: RuleDraft, problems: string[]): GeofenceRule | null {
+/** The field an address keeps its two answers in, as the form names them. */
+export const addressField = (key: string) => `address-${key}`;
+export const addressNameField = (key: string) => `address-name-${key}`;
+
+type Problems = Record<string, string>;
+
+function geofenceFromDraft(draft: RuleDraft, problems: Problems): GeofenceRule | null {
   const coordinates = parseCoordinates(draft.location);
   if (coordinates.kind === "empty") {
-    problems.push("Paste the office's location from Google Maps.");
+    problems.location = "Paste the office's location from Google Maps.";
   } else if (coordinates.kind === "invalid") {
-    problems.push(coordinates.message);
+    problems.location = coordinates.message;
   } else if (coordinates.kind === "swapped") {
-    problems.push(
-      `The location numbers look the wrong way round. Latitude comes first: ${formatCoordinates(coordinates.latitude, coordinates.longitude)}.`
-    );
+    problems.location = `The location numbers look the wrong way round. Latitude comes first: ${formatCoordinates(coordinates.latitude, coordinates.longitude)}.`;
   }
   const radiusMeters = wholeNumber(draft.radius);
   const maxAccuracyMeters = wholeNumber(draft.accuracy);
   if (radiusMeters === null) {
-    problems.push("Enter the radius in metres, for example 150.");
+    problems.radius = "Enter the radius in metres, for example 150.";
   }
   if (maxAccuracyMeters === null) {
-    problems.push("Enter the accuracy limit in metres under Advanced settings, for example 75.");
+    problems.accuracy = "Enter the accuracy limit in metres, for example 75.";
   }
   if (coordinates.kind !== "ok" || radiusMeters === null || maxAccuracyMeters === null) {
     return null;
@@ -151,22 +155,21 @@ function geofenceFromDraft(draft: RuleDraft, problems: string[]): GeofenceRule |
   return { latitude, longitude, maxAccuracyMeters, radiusMeters };
 }
 
-function networksFromDraft(draft: RuleDraft, problems: string[]) {
+function networksFromDraft(draft: RuleDraft, problems: Problems) {
   const networks = draft.networks.flatMap((entry) => {
     const cidr = entry.cidr.trim();
     const label = entry.label.trim();
-    return cidr || label ? [{ cidr, kind: entry.kind, label }] : [];
+    return cidr || label ? [{ cidr, key: entry.key, kind: entry.kind, label }] : [];
   });
   for (const entry of networks) {
     if (!parseCidr(entry.cidr)) {
-      problems.push(
-        `"${entry.cidr || entry.label}" isn't an internet address. Ask IT for the office's public address, for example 203.0.113.10.`
-      );
+      problems[addressField(entry.key)] =
+        `"${entry.cidr || entry.label}" isn't an internet address. Ask IT for the office's public address, for example 203.0.113.10.`;
     } else if (!entry.label) {
-      problems.push(`Give ${entry.cidr} a name, for example "Main line".`);
+      problems[addressNameField(entry.key)] = `Give ${entry.cidr} a name, for example "Main line".`;
     }
   }
-  return networks;
+  return networks.map(({ cidr, kind, label }) => ({ cidr, kind, label }));
 }
 
 export interface RuleSubmission {
@@ -178,8 +181,27 @@ export interface RuleSubmission {
   timeZone: string;
 }
 
+/** The field a server rule is about. A rule about several fields keeps no field of its own. */
+function ruleField(message: string, networks: readonly NetworkDraft[]) {
+  if (message.startsWith("Office coordinates")) {
+    return "location";
+  }
+  if (message.startsWith("Radius")) {
+    return "radius";
+  }
+  if (message.startsWith("Accuracy limit")) {
+    return "accuracy";
+  }
+  const entry = networks.find(({ cidr }) => cidr.trim() && message.includes(`"${cidr.trim()}"`));
+  if (!entry) {
+    return "rule";
+  }
+  return message.startsWith("Network") ? addressNameField(entry.key) : addressField(entry.key);
+}
+
 export interface RuleDraftCheck {
-  problems: string[];
+  /** What each field needs, by the name the form gives it. */
+  problems: Problems;
   submission: RuleSubmission | null;
 }
 
@@ -189,10 +211,10 @@ export interface RuleDraftCheck {
  * back unchanged rather than silently cleared.
  */
 export function checkRuleDraft(draft: RuleDraft, saved: SavedRule | null): RuleDraftCheck {
-  const problems: string[] = [];
+  const problems: Problems = {};
   const { requirement } = draft;
   if (!requirement) {
-    problems.push("Choose what this office should check.");
+    problems.requirement = "Choose what this office should check.";
   }
   const usesLocation = requirement !== "" && requiresLocation(requirement);
   const usesNetwork = requirement !== "" && requiresNetwork(requirement);
@@ -200,15 +222,16 @@ export function checkRuleDraft(draft: RuleDraft, saved: SavedRule | null): RuleD
   const networks = usesNetwork ? networksFromDraft(draft, problems) : (saved?.networks ?? []);
   const reasonError = reasonProblem(draft.reason);
   if (reasonError) {
-    problems.push(reasonError);
+    problems.reason = reasonError;
   }
-  if (!requirement || problems.length > 0) {
+  if (!requirement || Object.keys(problems).length > 0) {
     return { problems, submission: null };
   }
-  problems.push(
-    ...validateBranchRule({ enforcementMode: draft.mode, geofence, networks, requirement })
-  );
-  if (problems.length > 0) {
+  const rule = { enforcementMode: draft.mode, geofence, networks, requirement };
+  for (const message of validateBranchRule(rule)) {
+    problems[ruleField(message, draft.networks)] ??= message;
+  }
+  if (Object.keys(problems).length > 0) {
     return { problems, submission: null };
   }
   return {

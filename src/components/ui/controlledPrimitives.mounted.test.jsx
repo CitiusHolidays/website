@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test
 import { JSDOM } from "jsdom";
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { until } from "@/components/portal/portalTestWaits";
 
 const noop = () => undefined;
 let Checkbox;
@@ -92,6 +93,57 @@ describe("Controlled application primitives", () => {
     expect(document.body.querySelector('[data-slot="select-popup"]')?.className).toContain(
       "data-[closed]:hidden"
     );
+    await view.unmount();
+  });
+
+  const JOBS = ["job_1", "job_2", "job_3", "job_4"].map((id) => ({ label: id, value: id }));
+  const LISTS = { empty: [], filtered: JOBS.slice(0, 1), "one page long": JOBS.slice(0, 3) };
+  test.each(
+    Object.keys(LISTS).flatMap((state) => ["job_1", "job_4"].map((first) => [state, first]))
+  )("Select keeps a saved value when its list becomes %s (opened on %s)", async (state, first) => {
+    const none = { label: "Select job card…", value: "" };
+    const changes = [];
+    let setList;
+    let setSaved;
+    function Harness() {
+      const [value, setValue] = useState(first);
+      const [options, setOptions] = useState([none, ...JOBS]);
+      setList = setOptions;
+      setSaved = setValue;
+      return (
+        <Select
+          aria-label="Job Card"
+          onValueChange={(next) => {
+            changes.push(next);
+            setValue(next);
+          }}
+          options={options}
+          value={value}
+        />
+      );
+    }
+    const view = await mount(<Harness />);
+    const trigger = view.container.querySelector('[role="combobox"]');
+    await act(() => {
+      setSaved("job_4");
+      trigger.focus();
+    });
+    await until(() => trigger.textContent.includes("job_4"));
+    await act(async () => setList([none, ...LISTS[state]]));
+    expect(changes).toEqual([]);
+
+    await act(async () => setList([none, JOBS[0]]));
+    await act(() => {
+      trigger.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+    });
+    const jobOne = () =>
+      [...document.body.querySelectorAll('[role="option"]')].find(
+        (node) => node.textContent.trim() === "job_1"
+      );
+    await until(jobOne);
+    const option = jobOne();
+    await act(async () => option.click());
+    expect(changes).toEqual(["job_1"]);
     await view.unmount();
   });
 
@@ -229,6 +281,23 @@ describe("Controlled application primitives", () => {
     await view.unmount();
     expect(callbackValues).toEqual([callbackInput, null]);
     expect(objectRef.current).toBeNull();
+  });
+
+  test("only the chosen radio has a dot, and none has one before a choice", async () => {
+    const mounted = (value) => (
+      <RadioGroup aria-label="Start from" value={value}>
+        <Radio aria-label="Copy" value="copy" />
+        <Radio aria-label="Empty" value="empty" />
+      </RadioGroup>
+    );
+    const dots = (view) =>
+      [...view.container.querySelectorAll('[role="radio"]')].map((radio) => radio.children.length);
+    const none = await mount(mounted(null));
+    expect(dots(none)).toEqual([0, 0]);
+    await none.unmount();
+    const chosen = await mount(mounted("empty"));
+    expect(dots(chosen)).toEqual([0, 1]);
+    await chosen.unmount();
   });
 
   test("RadioGroup and Switch keep their controlled ownership", async () => {

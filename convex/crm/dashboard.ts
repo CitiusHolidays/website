@@ -3,6 +3,19 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { query as convexQuery } from "../_generated/server";
 import {
+  departurePax,
+  departureTravellers,
+  handleHomeDecisions,
+  handleHomeDepartures,
+  handleHomeLeave,
+  handleHomeOverdue,
+  handleHomeQueries,
+  handleHomeTrend,
+} from "./dashboardHomeReads";
+import { GROUP_TABLES, type OwnGroups } from "./dashboardOwnRows";
+import { loadDashboardSummarySnapshot } from "./dashboardSummaryRows";
+import { type FigureId, isCounted, TICKET_SET_STATUSES } from "./figureLists";
+import {
   CEMENT_QUERY_TYPES,
   canSeeAllPortalRecords,
   filterRecordsByDateRange,
@@ -13,22 +26,34 @@ import {
   requireStaff,
   shouldApplyCementScope,
 } from "./lib";
-import { aggregateMetric, loadMetricCoverage, loadMetricTotals } from "./metricAggregates";
+import {
+  aggregateMetric,
+  loadMetricCoverage,
+  loadMetricPublicationState,
+  loadMetricTotals,
+} from "./metricAggregates";
 import type { MetricValues } from "./metricTypes";
 import { getNotificationHref } from "./notificationPaths";
 import {
   loadDashboardActivitySnapshot,
   loadDashboardCapacitySnapshot,
-  loadDashboardSummarySnapshot,
   OPERATIONAL_DETAIL_LIMIT,
 } from "./operationalSnapshots";
 import { LEAD_STAGES, QUERY_TYPES, type QueryType } from "./queryValidators";
+import { assertReferenceDate, indiaCalendarDate } from "./referenceTimePolicy";
 import {
   aggregateCoverageValidator,
+  homeDecisionsResultValidator,
+  homeDeparturesResultValidator,
+  homeLeaveResultValidator,
+  homeOverdueResultValidator,
+  homeQueriesResultValidator,
+  homeTrendResultValidator,
   portalDashboardActivityResultValidator,
   portalDashboardCapacityResultValidator,
   portalSummaryResultValidator,
 } from "./returnContracts";
+import { resolveSalesPipelineStage } from "./salesPipelinePolicy";
 import { queryNeedsTicketingHeadIntakeAlert } from "./ticketingIntakePolicy";
 
 function formatAggregateCoverage(aggregate: Awaited<ReturnType<typeof loadMetricCoverage>>) {
@@ -75,6 +100,18 @@ export const getPortalMetricCoverage = convexQuery({
   returns: aggregateCoverageValidator,
 });
 
+/** A login id is stored as the subject alone or as "issuer|subject", depending on its age. */
+const loginSubject = (authUserId: string) => authUserId.slice(authUserId.lastIndexOf("|") + 1);
+
+/** Sales owners are stored by login id, unlike the other owners, who are stored by staff id. */
+function ownsSalesQuery(member: Doc<"staffUsers">, salesOwnerId: string | undefined) {
+  return Boolean(
+    salesOwnerId &&
+      (salesOwnerId === String(member._id) ||
+        (member.authUserId && loginSubject(salesOwnerId) === loginSubject(member.authUserId)))
+  );
+}
+
 function buildDashboardPeople(
   access: PortalAccess,
   queries: Doc<"queries">[],
@@ -92,7 +129,7 @@ function buildDashboardPeople(
     const load =
       queries.filter(
         (query) =>
-          String(query.salesOwnerId) === staffId && !closedSalesStatuses.has(query.salesStatus)
+          ownsSalesQuery(member, query.salesOwnerId) && !closedSalesStatuses.has(query.salesStatus)
       ).length +
       queries.filter(
         (query) =>
@@ -155,11 +192,17 @@ export const getPortalDashboardCapacity = convexQuery({
   handler: async (ctx, args) => {
     const access = await requireStaff(ctx, PERMISSIONS.VIEW_DASHBOARD);
     if (!access.permissions.includes(PERMISSIONS.VIEW_TEAM)) {
-      return { capacity: [], myTeam: [] };
+      return { capacity: [], fromNewest: undefined, myTeam: [] };
     }
     const dateRange = args.dateRange ?? undefined;
     const snapshot = await loadDashboardCapacitySnapshot(ctx, access, dateRange);
-    return buildDashboardPeople(access, snapshot.queries, snapshot.jobCards, snapshot.staff);
+    const people = buildDashboardPeople(
+      access,
+      snapshot.queries,
+      snapshot.jobCards,
+      snapshot.staff
+    );
+    return { ...people, fromNewest: snapshot.cut ? OPERATIONAL_DETAIL_LIMIT : undefined };
   },
   returns: portalDashboardCapacityResultValidator,
 });
@@ -183,6 +226,45 @@ export const getPortalDashboardActivity = convexQuery({
     }));
   },
   returns: portalDashboardActivityResultValidator,
+});
+
+export const getHomeDecisions = convexQuery({
+  args: {},
+  handler: (ctx) => handleHomeDecisions(ctx),
+  returns: homeDecisionsResultValidator,
+});
+
+export const getHomeQueries = convexQuery({
+  args: { lane: v.union(v.literal("contracting"), v.literal("sales")) },
+  handler: handleHomeQueries,
+  returns: homeQueriesResultValidator,
+});
+
+export const getHomeTrend = convexQuery({
+  args: {
+    measure: v.union(v.literal("confirmed"), v.literal("invoices")),
+    referenceDate: v.string(),
+  },
+  handler: handleHomeTrend,
+  returns: homeTrendResultValidator,
+});
+
+export const getHomeDepartures = convexQuery({
+  args: { referenceDate: v.string() },
+  handler: handleHomeDepartures,
+  returns: homeDeparturesResultValidator,
+});
+
+export const getHomeLeave = convexQuery({
+  args: { referenceDate: v.string() },
+  handler: handleHomeLeave,
+  returns: homeLeaveResultValidator,
+});
+
+export const getHomeOverdue = convexQuery({
+  args: { referenceDate: v.string() },
+  handler: handleHomeOverdue,
+  returns: homeOverdueResultValidator,
 });
 
 function aggregatePipelineSnapshot(values: MetricValues) {
@@ -238,19 +320,16 @@ function buildMetricTrend(current: number, prior: number) {
   };
 }
 
-const TICKET_ATTENTION_STATUSES = new Set([
-  "Name Change Required",
-  "Reissue Required",
-  "Refund Pending",
-]);
+const isActiveQuery = (query: Doc<"queries">) => isCounted("activeQueries", query);
 
-const isActiveQuery = (query: { salesStatus: string }) =>
-  query.salesStatus !== "Order Confirmed" && query.salesStatus !== "Order Lost";
+const isConfirmedQuery = (query: Doc<"queries">) => isCounted("confirmedJobs", query);
 
-const isConfirmedQuery = (query: { salesStatus: string }) =>
-  query.salesStatus === "Order Confirmed";
+const isClosedQuery = (query: Doc<"queries">) => isCounted("lostQueries", query);
 
-const isClosedQuery = (query: { salesStatus: string }) => query.salesStatus === "Order Lost";
+const isSentProposal = (proposal: Doc<"proposals">) => isCounted("proposalsSent", proposal);
+
+const countRows = (figure: FigureId, rows: readonly Parameters<typeof isCounted>[1][]) =>
+  rows.filter((row) => isCounted(figure, row)).length;
 
 function countQueriesByType<T extends { queryType: string }>(
   records: T[],
@@ -335,7 +414,7 @@ function addOverdueInvoiceActions(
       createdAt: invoice.updatedAt ? new Date(invoice.updatedAt).toISOString() : undefined,
       entityId: invoice._id,
       entityType: "invoice",
-      href: "/portal/finance",
+      href: getNotificationHref({ entityId: invoice._id, entityType: "invoice", title: "" }),
       id: invoice._id,
       label: `${invoice.invoiceNumber} has overdue balance`,
       type: "finance",
@@ -371,7 +450,7 @@ function addMissingJobCardActions(
 
 function addTicketAttentionActions(actions: UrgentAction[], tickets: AttentionTicketRow[]) {
   for (const ticket of tickets) {
-    if (!TICKET_ATTENTION_STATUSES.has(ticket.ticketStatus)) {
+    if (!isCounted("ticketsAttention", ticket)) {
       continue;
     }
     const entityId = ticket._id;
@@ -619,10 +698,16 @@ export function buildHeadAssignmentSlaItems(
 }
 
 export function buildPipelineSnapshot(
-  queries: Array<{ leadStage?: string; budgetAmount?: number; paxCount?: number }>
+  queries: Array<{
+    budgetAmount?: number;
+    contractingStatus?: string;
+    leadStage?: string;
+    paxCount?: number;
+    salesStatus?: string;
+  }>
 ) {
   return LEAD_STAGES.map((stage) => {
-    const stageQueries = queries.filter((q) => (q.leadStage || "Inquiry") === stage);
+    const stageQueries = queries.filter((q) => resolveSalesPipelineStage(q) === stage);
     const value = stageQueries.reduce(
       (sum, query) => sum + (query.budgetAmount ?? 0) * Math.max(query.paxCount ?? 1, 1),
       0
@@ -641,7 +726,7 @@ export function buildTicketAttentionQueue(
   tickets: Array<{ _id: string; ticketNumber?: string; ticketStatus: string }>
 ) {
   return tickets
-    .filter((ticket) => TICKET_ATTENTION_STATUSES.has(ticket.ticketStatus))
+    .filter((ticket) => isCounted("ticketsAttention", ticket))
     .slice(0, 8)
     .map((ticket) => ({
       // SAFETY: tickets is populated exclusively from the tickets table query above.
@@ -727,10 +812,15 @@ interface SummaryPermissions {
 function createSummaryAggregateReader({
   aggregate,
   canUseOrganizationAggregates,
+  needsGroupRows,
+  jobCardTotals,
   permissions,
 }: {
   aggregate: MetricAggregate;
   canUseOrganizationAggregates: boolean;
+  /** The reader has only some groups of a trip, which no stored total tells apart. */
+  needsGroupRows: boolean;
+  jobCardTotals: MetricValues | null;
   permissions: SummaryPermissions;
 }) {
   const domainAccess = {
@@ -743,20 +833,27 @@ function createSummaryAggregateReader({
     travellers: permissions.travellers,
     visas: permissions.visas,
   } satisfies Record<SummaryMetricDomain, boolean>;
-  const canUseKey = (key: string) => {
+  const canReadDomain = (key: string) => {
     const [domain] = key.split(".");
-    return Boolean(
-      aggregate.complete &&
-        canUseOrganizationAggregates &&
-        domain &&
-        isSummaryMetricDomain(domain) &&
-        domainAccess[domain]
-    );
+    return Boolean(domain && isSummaryMetricDomain(domain) && domainAccess[domain]);
   };
+  const isOfGroups = (key: string) => GROUP_TABLES.some((table) => key.startsWith(`${table}.`));
+  const canUseKey = (key: string) =>
+    aggregate.complete &&
+    canUseOrganizationAggregates &&
+    canReadDomain(key) &&
+    !(needsGroupRows && isOfGroups(key));
   return {
     canUseKey,
-    value: (key: string, fallback: number) =>
-      canUseKey(key) ? aggregateMetric(aggregate.values, key, fallback) : fallback,
+    value: (key: string, fallback: number) => {
+      if (canUseKey(key)) {
+        return aggregateMetric(aggregate.values, key, fallback);
+      }
+      const isJobCardTotal = key.startsWith("tickets.") || key.startsWith("travellers.");
+      return jobCardTotals && isJobCardTotal && canReadDomain(key)
+        ? aggregateMetric(jobCardTotals, key)
+        : fallback;
+    },
   };
 }
 
@@ -772,6 +869,8 @@ function jobProgressValue(
 
 interface DashboardProgressInput {
   activeJobs: Doc<"jobCards">[];
+  /** Pax of the reader's own groups, on Job Cards of which they have only some. */
+  groupPax: Map<string, number>;
   jobAggregateById: Map<string, MetricAggregate>;
   queriesById: Map<string, Doc<"queries">>;
   travellersByJobCard: Map<Id<"jobCards">, Doc<"travellers">[]>;
@@ -779,6 +878,7 @@ interface DashboardProgressInput {
 
 function buildActiveTourRows({
   activeJobs,
+  groupPax,
   jobAggregateById,
   queriesById,
   travellersByJobCard,
@@ -812,7 +912,7 @@ function buildActiveTourRows({
       destination: job.destination ?? "",
       id: job._id,
       jobCode: job.jobCode,
-      pax: job.confirmedPax,
+      pax: groupPax.get(job._id) ?? job.confirmedPax,
       queryCode: linkedQuery?.queryCode ?? "",
       status: job.status,
       ticketingOwnerName: linkedQuery?.ticketingOwnerName ?? "",
@@ -832,6 +932,7 @@ function departureReadiness(ticketProgress: number, visaProgress: number) {
 
 function buildUpcomingDepartureRows({
   activeJobs,
+  groupPax,
   jobAggregateById,
   nowDate,
   queriesById,
@@ -876,7 +977,7 @@ function buildUpcomingDepartureRows({
         destination: job.destination ?? "",
         id: job._id,
         jobCode: job.jobCode,
-        pax: job.confirmedPax,
+        pax: groupPax.get(job._id) ?? job.confirmedPax,
         queryCode: linkedQuery?.queryCode ?? "",
         readiness: departureReadiness(ticketProgress, visaProgress),
         ticketingOwnerName: linkedQuery?.ticketingOwnerName ?? "",
@@ -889,10 +990,10 @@ function buildUpcomingDepartureRows({
 function metricPeriodValue(
   canUseAggregateKey: (key: string) => boolean,
   key: string,
-  aggregate: MetricAggregate,
+  aggregate: MetricAggregate | null,
   fallback: number
 ) {
-  return canUseAggregateKey(key) && aggregate.complete
+  return canUseAggregateKey(key) && aggregate?.complete
     ? aggregateMetric(aggregate.values, key)
     : fallback;
 }
@@ -915,7 +1016,7 @@ function loadJobProgressAggregates(
   aggregateComplete: boolean,
   progressJobs: Doc<"jobCards">[],
   dateRange: Parameters<typeof loadMetricTotals>[2],
-  referenceNow: number
+  options: Parameters<typeof loadMetricTotals>[3]
 ) {
   if (!aggregateComplete) {
     return [];
@@ -925,9 +1026,37 @@ function loadJobProgressAggregates(
       async (job) =>
         [
           String(job._id),
-          await loadMetricTotals(ctx, `job:${String(job._id)}`, dateRange, referenceNow),
+          await loadMetricTotals(ctx, `job:${String(job._id)}`, dateRange, options),
         ] as const
     )
+  );
+}
+
+/**
+ * Stored totals and `confirmedPax` are the whole trip's. For a Job Card of which the reader has only
+ * some groups, those groups' own travellers and pax take their place.
+ */
+async function loadGroupProgress(
+  ctx: QueryCtx,
+  {
+    groups,
+    jobs,
+    readTravellers,
+  }: { groups: OwnGroups; jobs: Doc<"jobCards">[]; readTravellers: boolean }
+) {
+  return await Promise.all(
+    jobs
+      .flatMap((job) => {
+        const scope = groups.get(job._id);
+        return scope ? [{ job, scope }] : [];
+      })
+      .map(async (departure) => {
+        const [pax, travellers] = await Promise.all([
+          departurePax(ctx, departure),
+          readTravellers ? departureTravellers(ctx, departure) : [],
+        ]);
+        return { id: departure.job._id, pax, travellers };
+      })
   );
 }
 
@@ -954,6 +1083,8 @@ function summaryQueryCounts(
 export const getPortalSummary = convexQuery({
   args: {
     dateRange: portalDateRangeValidator,
+    /** The reader's calendar day, YYYY-MM-DD. Left out, it is the day in India at referenceNow. */
+    referenceDate: v.optional(v.string()),
     referenceNow: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
@@ -968,27 +1099,42 @@ export const getPortalSummary = convexQuery({
     const canViewVisa = access.permissions.includes(PERMISSIONS.VIEW_VISA);
     const dateRange = args.dateRange ?? undefined;
     const aggregateScope = shouldApplyCementScope(access) ? "cement" : "all";
-    const aggregate = await loadMetricTotals(ctx, aggregateScope, dateRange, args.referenceNow);
+    const publicationState = await loadMetricPublicationState(ctx);
+    const aggregate = await loadMetricTotals(ctx, aggregateScope, dateRange, {
+      publicationState,
+      referenceNow: args.referenceNow,
+    });
     const canUseOrganizationAggregates = canSeeAllPortalRecords(access) || isHead(access);
     const needsFallbackRows = !(aggregate.complete && canUseOrganizationAggregates);
-    const snapshot = await loadDashboardSummarySnapshot(ctx, access, dateRange, needsFallbackRows);
     const referenceNow =
       args.referenceNow ?? aggregate.updatedAt ?? aggregate.readiness.lastCompletedAt ?? 0;
-    const { approvals, invoices, jobCards, proposals, queries, tickets, travellers, visas } =
-      snapshot;
+    // Departures and due dates are calendar days, read on the same day as the lists on the home.
+    const nowDate = args.referenceDate
+      ? assertReferenceDate(args.referenceDate)
+      : indiaCalendarDate(referenceNow);
+    const snapshot = await loadDashboardSummarySnapshot(ctx, access, dateRange, {
+      needsFallbackRows,
+      nowDate,
+      storedTotalsReady: aggregate.complete,
+    });
+    const {
+      approvals,
+      invoices,
+      jobCards,
+      overdue,
+      proposals,
+      queries,
+      tickets,
+      travellers,
+      visas,
+    } = snapshot;
 
     const jobCardByIdForTravellers = new Map(jobCards.map((job) => [job._id, job]));
     const travellersByJobCard = groupByJobCardId(travellers);
 
-    const scopedAllQueries = snapshot.allQueries;
-    const scopedAllProposals = snapshot.allProposals;
-    const scopedAllJobCards = snapshot.allJobCards;
-    const scopedAllTickets = snapshot.allTickets;
-
     const queryTypesForCounts = summaryQueryTypes(shouldApplyCementScope(access));
 
-    const activeJobs = jobCards.filter((job) => job.status !== "Closed");
-    const nowDate = new Date(referenceNow).toISOString().slice(0, 10);
+    const activeJobs = jobCards.filter((job) => isCounted("jobCardsOpen", job));
     const progressJobs = Array.from(
       new Map(
         [
@@ -1000,16 +1146,30 @@ export const getPortalSummary = convexQuery({
         ].map((job) => [String(job._id), job])
       ).values()
     );
-    const jobAggregateEntries = await loadJobProgressAggregates(
-      ctx,
-      aggregate.complete,
-      progressJobs,
-      dateRange,
-      referenceNow
-    );
+    const [jobAggregateEntries, groupProgress] = await Promise.all([
+      loadJobProgressAggregates(
+        ctx,
+        aggregate.complete,
+        progressJobs.filter((job) => !snapshot.groups.has(job._id)),
+        dateRange,
+        { publicationState, referenceNow }
+      ),
+      loadGroupProgress(ctx, {
+        groups: snapshot.groups,
+        jobs: progressJobs,
+        readTravellers: canViewTravellers,
+      }),
+    ]);
+    const groupPax = new Map(groupProgress.map(({ id, pax }) => [String(id), pax]));
+    const progressTravellers = new Map([
+      ...travellersByJobCard,
+      ...groupProgress.map(
+        ({ id, travellers: own }) => [id, filterRecordsByDateRange(own, dateRange)] as const
+      ),
+    ]);
     const jobAggregateById = new Map(jobAggregateEntries);
     const queriesById = new Map(queries.map((queryRow) => [String(queryRow._id), queryRow]));
-    const ticketsIssued = tickets.filter((ticket) => ticket.ticketStatus === "Issued").length;
+    const ticketsIssued = countRows("ticketsIssued", tickets);
     const visaApproved = visas.filter((visa) =>
       ["Approved", "Not Required"].includes(visa.status)
     ).length;
@@ -1027,13 +1187,7 @@ export const getPortalSummary = convexQuery({
     const activeQueryRecords = queries.filter(isActiveQuery);
     const confirmedQueryRecords = queries.filter(isConfirmedQuery);
     const closedQueryRecords = queries.filter(isClosedQuery);
-    const allActiveJobs = scopedAllJobCards.filter((job) => job.status !== "Closed");
-    const departures30d = allActiveJobs.filter(
-      (job) =>
-        job.travelStartDate &&
-        job.travelStartDate >= nowDate &&
-        job.travelStartDate <= daysFromIso(nowDate, 30)
-    ).length;
+    const departures30d = jobCards.filter((job) => isCounted("departures30d", job, nowDate)).length;
     const passportDone = travellers.filter(
       (traveller) => traveller.passportStatus === "Received"
     ).length;
@@ -1045,6 +1199,8 @@ export const getPortalSummary = convexQuery({
     const { canUseKey: canUseAggregateKey, value: aggregateValue } = createSummaryAggregateReader({
       aggregate,
       canUseOrganizationAggregates,
+      jobCardTotals: snapshot.jobCardTotals,
+      needsGroupRows: snapshot.needsGroupRows,
       permissions: {
         approvals: canViewApprovals,
         finance: canViewFinance,
@@ -1076,41 +1232,43 @@ export const getPortalSummary = convexQuery({
     const aggregateReceivedPayment = aggregateValue("invoices.received", receivedPayment);
     const aggregateOutstandingAmount = aggregateValue("invoices.outstanding", outstandingAmount);
     const aggregateTicketsIssued = aggregateValue("tickets.issued", ticketsIssued);
-    const last30Range = { from: daysFromIso(nowDate, -30), to: nowDate };
-    const prior30Range = { from: daysFromIso(nowDate, -60), to: daysFromIso(nowDate, -31) };
-    const [last30Aggregate, prior30Aggregate] = await Promise.all([
-      loadMetricTotals(ctx, aggregateScope, last30Range, referenceNow || undefined),
-      loadMetricTotals(ctx, aggregateScope, prior30Range, referenceNow || undefined),
-    ]);
-    const last30ActiveQueries = filterRecordsByDateRange(scopedAllQueries, last30Range).filter(
+    // Stored totals are kept by UTC day, so the 30-day changes are measured on it too.
+    const storedDay = new Date(referenceNow).toISOString().slice(0, 10);
+    const last30Range = { from: daysFromIso(storedDay, -30), to: storedDay };
+    const prior30Range = { from: daysFromIso(storedDay, -60), to: daysFromIso(storedDay, -31) };
+    const trendOptions = { publicationState, referenceNow: referenceNow || undefined };
+    // Whoever counts rows takes the changes from those rows too, so no stored day is read for them.
+    const [last30Aggregate, prior30Aggregate] = await Promise.all(
+      [last30Range, prior30Range].map((range) =>
+        needsFallbackRows ? null : loadMetricTotals(ctx, aggregateScope, range, trendOptions)
+      )
+    );
+    const last30ActiveQueries = filterRecordsByDateRange(queries, last30Range).filter(
       isActiveQuery
     );
-    const prior30ActiveQueries = filterRecordsByDateRange(scopedAllQueries, prior30Range).filter(
+    const prior30ActiveQueries = filterRecordsByDateRange(queries, prior30Range).filter(
       isActiveQuery
     );
-    const last30ProposalsSent = filterRecordsByDateRange(scopedAllProposals, last30Range).filter(
-      (proposal) => proposal.status === "Sent"
+    const last30ProposalsSent = filterRecordsByDateRange(proposals, last30Range).filter(
+      isSentProposal
     );
-    const prior30ProposalsSent = filterRecordsByDateRange(scopedAllProposals, prior30Range).filter(
-      (proposal) => proposal.status === "Sent"
+    const prior30ProposalsSent = filterRecordsByDateRange(proposals, prior30Range).filter(
+      isSentProposal
     );
-    const last30Confirmed = filterRecordsByDateRange(scopedAllQueries, last30Range).filter(
+    const last30Confirmed = filterRecordsByDateRange(queries, last30Range).filter(isConfirmedQuery);
+    const prior30Confirmed = filterRecordsByDateRange(queries, prior30Range).filter(
       isConfirmedQuery
     );
-    const prior30Confirmed = filterRecordsByDateRange(scopedAllQueries, prior30Range).filter(
-      isConfirmedQuery
-    );
-    const last30OpenJobs = filterRecordsByDateRange(allActiveJobs, last30Range);
-    const prior30OpenJobs = filterRecordsByDateRange(allActiveJobs, prior30Range);
+    const last30OpenJobs = filterRecordsByDateRange(activeJobs, last30Range);
+    const prior30OpenJobs = filterRecordsByDateRange(activeJobs, prior30Range);
 
     const ticketAttentionQueue = buildTicketAttentionQueue(tickets);
-    const overdueInvoices = buildOverdueInvoices({ invoices, jobCards, nowDate });
+    const overdueInvoices = buildOverdueInvoices({ ...overdue, nowDate });
     const urgentActions = buildUrgentActions({
       approvals,
-      invoices,
-      jobCards,
+      invoices: overdue.invoices,
       nowDate,
-      queries,
+      ...snapshot.ordersToOpen,
       tickets,
     });
     const permittedUrgentActions = visibleUrgentActions(urgentActions, canViewFinance);
@@ -1123,9 +1281,10 @@ export const getPortalSummary = convexQuery({
     return {
       activeTours: buildActiveTourRows({
         activeJobs,
+        groupPax,
         jobAggregateById,
         queriesById,
-        travellersByJobCard,
+        travellersByJobCard: progressTravellers,
       }),
       aggregateCoverage: formatAggregateCoverage(aggregate),
       capacity: [],
@@ -1155,14 +1314,10 @@ export const getPortalSummary = convexQuery({
         {
           label: "Contracting in progress",
           percent: percent(
-            queries.filter((query) =>
-              ["Query Received", "Proposal in progress"].includes(query.contractingStatus)
-            ).length,
-            Math.max(queries.length, 1)
+            snapshot.withContracting,
+            Math.max(aggregateValue("queries.total", queries.length), snapshot.withContracting, 1)
           ),
-          value: queries.filter((query) =>
-            ["Query Received", "Proposal in progress"].includes(query.contractingStatus)
-          ).length,
+          value: snapshot.withContracting,
         },
         {
           label: "Ops active groups",
@@ -1189,35 +1344,20 @@ export const getPortalSummary = convexQuery({
         confirmedJobs: aggregateConfirmedQueries,
         departures30d,
         jobCardsOpen: aggregateJobCardsOpen,
+        jobCardsPending: snapshot.jobCardsPending,
         outstandingAmount: canViewFinance ? aggregateOutstandingAmount : 0,
         paymentPending: canViewFinance
-          ? aggregateValue(
-              "invoices.pending",
-              invoices.filter((invoice) => invoice.balanceAmount > 0).length
-            )
+          ? aggregateValue("invoices.pending", countRows("outstanding", invoices))
           : 0,
         pendingApprovals: aggregateValue(
           "approvals.pending",
-          approvals.filter((approval) => approval.status === "Pending").length
+          countRows("pendingApprovals", approvals)
         ),
-        proposalsSent: aggregateValue(
-          "proposals.sent",
-          proposals.filter((proposal) => proposal.status === "Sent").length
-        ),
+        proposalsSent: aggregateValue("proposals.sent", proposals.filter(isSentProposal).length),
         revenuePipeline: canViewFinance ? aggregateValue("invoices.expected", revenuePipeline) : 0,
         ticketsIssued: aggregateTicketsIssued,
-        ticketsPending: aggregateValue(
-          "tickets.pending",
-          tickets.filter((ticket) => ticket.ticketStatus === "Pending Issue").length
-        ),
-        visaPending: aggregateValue(
-          "visas.pending",
-          visas.filter((visa) =>
-            ["Not Started", "Checklist Shared", "Documents Pending", "Awaiting"].includes(
-              visa.status
-            )
-          ).length
-        ),
+        ticketsPending: aggregateValue("tickets.pending", countRows("ticketsPending", tickets)),
+        visaPending: aggregateValue("visas.pending", countRows("visaPending", visas)),
       },
       metricTrends: {
         activeQueries: buildMetricTrend(
@@ -1237,21 +1377,18 @@ export const getPortalSummary = convexQuery({
         confirmedJobs: buildMetricTrend(
           metricPeriodValue(
             canUseAggregateKey,
-            "queries.active",
+            "queries.confirmed",
             last30Aggregate,
             last30Confirmed.length
           ),
           metricPeriodValue(
             canUseAggregateKey,
-            "queries.active",
+            "queries.confirmed",
             prior30Aggregate,
             prior30Confirmed.length
           )
         ),
-        departures30d: buildMetricTrend(
-          departures30d,
-          previousDepartureCount(allActiveJobs, nowDate)
-        ),
+        departures30d: buildMetricTrend(departures30d, previousDepartureCount(activeJobs, nowDate)),
         jobCardsOpen: buildMetricTrend(
           metricPeriodValue(
             canUseAggregateKey,
@@ -1284,6 +1421,7 @@ export const getPortalSummary = convexQuery({
       myTeam: [],
       overdueInvoices: canViewFinance ? overdueInvoices : [],
       ownedWorkSla,
+      partialTotals: snapshot.partialTotals,
       pipelineSnapshot: canUseAggregateKey("queries.active")
         ? aggregatePipelineSnapshot(aggregate.values)
         : buildPipelineSnapshot(queries),
@@ -1334,28 +1472,33 @@ export const getPortalSummary = convexQuery({
       recentActivity: [],
       ticketAttentionQueue,
       ticketingStats: {
-        cancelReq: canUseAggregateKey("tickets.pending")
-          ? aggregateMetric(aggregate.values, "tickets.status.Refund Pending") +
-            aggregateMetric(aggregate.values, "tickets.status.Cancelled")
-          : scopedAllTickets.filter((ticket) =>
-              ["Refund Pending", "Cancelled"].includes(ticket.ticketStatus)
-            ).length,
+        cancelReq: TICKET_SET_STATUSES.refundOrCancelled.reduce(
+          (sum, status) =>
+            sum +
+            aggregateValue(
+              `tickets.status.${status}`,
+              tickets.filter((ticket) => ticket.ticketStatus === status).length
+            ),
+          0
+        ),
         onHold: aggregateValue(
           "tickets.status.Pending Issue",
-          scopedAllTickets.filter((ticket) => ticket.ticketStatus === "Pending Issue").length
+          countRows("ticketsPending", tickets)
         ),
         reissue: aggregateValue(
           "tickets.status.Reissue Required",
-          scopedAllTickets.filter((ticket) => ticket.ticketStatus === "Reissue Required").length
+          countRows("ticketsReissue", tickets)
         ),
         upcomingDep: departures30d,
       },
+      totalsFromNewest: snapshot.partialTotals.length > 0 ? OPERATIONAL_DETAIL_LIMIT : null,
       upcomingDepartures: buildUpcomingDepartureRows({
         activeJobs,
+        groupPax,
         jobAggregateById,
         nowDate,
         queriesById,
-        travellersByJobCard,
+        travellersByJobCard: progressTravellers,
       }),
       urgentActions: permittedUrgentActions,
     };

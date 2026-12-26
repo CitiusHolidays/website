@@ -1,3 +1,4 @@
+import { listSet, listSetOptions } from "@convex/crm/figureLists";
 import {
   APPROVAL_STATUSES,
   CONTRACTING_STATUSES,
@@ -26,6 +27,7 @@ import {
   PASSPORT_EXPIRY_URGENCY_OPTIONS,
 } from "@/lib/portal/passportExpiry";
 import { displayPortalTerm } from "@/lib/portal/productTerminology";
+import { getSalesPipelineStage } from "@/lib/portal/workflow";
 
 const ALL_PREFIX_PATTERN = /^All /;
 
@@ -49,6 +51,45 @@ function fromRows(field, allLabel) {
     },
   };
 }
+
+/** The viewer's own day, YYYY-MM-DD. */
+function localDay() {
+  const now = new Date();
+  return [now.getFullYear(), now.getMonth() + 1, now.getDate()]
+    .map((part) => String(part).padStart(2, "0"))
+    .join("-");
+}
+
+/**
+ * Records that no single status names, such as every order still open. A number of a home or a
+ * dashboard opens its list with this filter, and both read the same rule.
+ * @param {keyof typeof import("@convex/crm/figureLists").LIST_SETS} table
+ * @param {string[]} shown The sets this page offers.
+ */
+function showFilter(table, shown) {
+  const offered = new Set(shown);
+  return {
+    field: "show",
+    filterFn: (rows, value) => {
+      const set = listSet(table, value);
+      const day = localDay();
+      return set ? rows.filter((row) => set.holds(row, day)) : rows;
+    },
+    label: "Show",
+    options: [
+      { label: "All", value: "" },
+      ...listSetOptions(table).filter(({ value }) => offered.has(value)),
+    ],
+  };
+}
+
+/** Matches by the stage a Query is counted under, so older rows without a Lead Stage are found. */
+const LEAD_STAGE_FILTER = {
+  field: "leadStage",
+  filterFn: (rows, stage) => rows.filter((row) => getSalesPipelineStage(row) === stage),
+  label: "Lead stage",
+  options: staticOptions(LEAD_STAGES, "All lead stages"),
+};
 
 /** Portal workspace views that render list tables or filterable grids. */
 export const PORTAL_LIST_VIEWS = [
@@ -93,6 +134,7 @@ export const LIST_FILTER_CONFIG = {
     { field: "type", label: "Type", options: staticOptions(["Expense", "Finance"], "All types") },
   ],
   contracting: [
+    showFilter("queries", ["costing", "toCost"]),
     {
       field: "contractingStatus",
       label: "Contracting status",
@@ -106,6 +148,7 @@ export const LIST_FILTER_CONFIG = {
   ],
   dashboard: [],
   "employees-on-leave": [
+    showFilter("staffLeaveRecords", ["awayThisWeek"]),
     { field: "status", label: "Status", options: staticOptions(LEAVE_STATUSES, "All statuses") },
     {
       field: "leaveType",
@@ -131,6 +174,7 @@ export const LIST_FILTER_CONFIG = {
     },
   ],
   finance: [
+    showFilter("invoices", ["unpaid", "overdue"]),
     {
       field: "status",
       label: "Invoice status",
@@ -142,6 +186,7 @@ export const LIST_FILTER_CONFIG = {
     { field: "roomType", label: "Room type", options: staticOptions(ROOM_TYPES, "All room types") },
   ],
   "job-cards": [
+    showFilter("jobCards", ["open", "departing"]),
     { field: "status", label: "Status", options: staticOptions(JOB_CARD_STATUSES, "All statuses") },
     {
       field: "queryType",
@@ -156,6 +201,7 @@ export const LIST_FILTER_CONFIG = {
       options: staticOptions(["Pending", "Received"], "All passport statuses"),
     },
   ],
+  // Contracting's board. Sales's board takes the filters of Sales Queries.
   pipeline: [
     {
       field: "salesStatus",
@@ -163,6 +209,7 @@ export const LIST_FILTER_CONFIG = {
       options: staticOptions(SALES_STATUSES, "All Sales Decisions", displayPortalTerm),
     },
     {
+      control: "stageBar",
       field: "contractingStatus",
       label: "Contracting status",
       options: staticOptions(CONTRACTING_STATUSES, "All contracting statuses"),
@@ -172,16 +219,12 @@ export const LIST_FILTER_CONFIG = {
       label: "Query type",
       options: staticOptions(QUERY_TYPES, "All query types"),
     },
-    {
-      field: "leadStage",
-      label: "Lead stage",
-      options: staticOptions(LEAD_STAGES, "All lead stages"),
-    },
   ],
   proposals: [
     { field: "status", label: "Status", options: staticOptions(PROPOSAL_STATUSES, "All statuses") },
   ],
   queries: [
+    showFilter("queries", ["active", "yours", "needsYou"]),
     {
       field: "salesStatus",
       label: "Sales Decision",
@@ -197,6 +240,8 @@ export const LIST_FILTER_CONFIG = {
       label: "Query type",
       options: staticOptions(QUERY_TYPES, "All query types"),
     },
+    // The stage bar above the list sets this one, so the filter menu leaves it out.
+    { ...LEAD_STAGE_FILTER, control: "stageBar" },
   ],
   reports: [],
   "seat-allocation": [
@@ -204,14 +249,10 @@ export const LIST_FILTER_CONFIG = {
   ],
   settings: [],
   team: [fromRows("department", "All departments")],
-  ticketing: [
-    {
-      field: "ticketStatus",
-      label: "Ticket status",
-      options: staticOptions(TICKET_STATUSES, "All ticket statuses"),
-    },
-  ],
+  // Totals and the newest tickets follow the dates only.
+  ticketing: [],
   tickets: [
+    showFilter("tickets", ["attention", "refundOrCancelled"]),
     {
       field: "ticketStatus",
       label: "Ticket status",
@@ -236,6 +277,7 @@ export const LIST_FILTER_CONFIG = {
     },
   ],
   travellers: [
+    showFilter("travellers", ["withoutHotel"]),
     {
       field: "visaStatus",
       label: "Visa status",
@@ -259,22 +301,28 @@ export const LIST_FILTER_CONFIG = {
     },
   ],
   visa: [
+    showFilter("visaRecords", ["pending"]),
     { field: "status", label: "Status", options: staticOptions(VISA_STATUSES, "All statuses") },
   ],
 };
 
 export const VIEWS_WITH_JOB_CARD_FILTER = JOB_CARD_FILTER_VIEWS;
 
-/** Search keys used when computing filter option counts per view. */
+/** Settings and Team list current staff, so their pages have no date filter. */
+export function viewHasPeriodFilter(view) {
+  return view !== "settings" && view !== "team";
+}
+
+/** Fields the page search matches, for both the list and its filter option counts. */
 const VIEW_FILTER_SEARCH_KEYS = {
-  "accounts-job-cards": ["queryCode", "clientName", "destination", "queryType"],
+  "accounts-job-cards": ["queryCode", "clientName", "destination"],
   activity: ["action", "summary", "entityType", "actorName"],
   approvals: ["requestCode", "summary", "requestedByName", "type"],
   contracting: ["queryCode", "clientName", "destination", "queryType"],
   "employees-on-leave": ["staffName", "staffEmail", "department", "reason", "leaveType", "status"],
   expenses: ["particulars", "paidBy", "tourManagerName", "jobCode"],
-  finance: ["invoiceNumber", "jobCode"],
-  flights: ["pnrCode", "jobCode", "status"],
+  finance: ["invoiceNumber", "jobCode", "clientName"],
+  flights: ["pnrCode", "airline", "route", "jobCode"],
   hotels: [
     "fullName",
     "jobCode",
@@ -283,25 +331,17 @@ const VIEW_FILTER_SEARCH_KEYS = {
     "roomType",
     "travelBatchReference",
   ],
-  "job-cards": ["jobCode", "clientName", "destination", "queryType"],
-  passport: ["fullName", "jobCode", "passportStatus", "travelBatchReference"],
+  "job-cards": ["jobCode", "clientName", "destination"],
+  passport: ["fullName", "jobCode", "travelHub", "passportStatus", "travelBatchReference"],
   pipeline: ["queryCode", "clientName", "destination", "queryType", "salesOwnerName"],
-  proposals: ["proposalCode", "queryCode", "clientName", "destination"],
+  proposals: ["proposalCode", "clientName", "preparedBy"],
   queries: ["queryCode", "clientName", "destination", "queryType", "salesOwnerName"],
-  "seat-allocation": ["seatNumber", "jobCode"],
+  "seat-allocation": ["seatNumber", "travellerName", "jobCode"],
   team: ["name", "email", "department", "function", "location", "mobile", "roles"],
-  ticketing: ["ticketNumber", "travellerName", "jobCode", "pnrCode"],
   tickets: ["ticketNumber", "travellerName", "jobCode", "pnrCode"],
   "tour-managers": ["name", "email", "phone", "jobCode"],
-  travellers: [
-    "fullName",
-    "jobCode",
-    "travelHub",
-    "visaStatus",
-    "ticketStatus",
-    "travelBatchReference",
-  ],
-  visa: ["travellerName", "jobCode", "status", "destination"],
+  travellers: ["fullName", "jobCode", "travelHub", "sourceDealerName", "travelBatchReference"],
+  visa: ["travellerName", "jobCode", "travelHub", "status"],
 };
 
 export function getViewFilterSearchKeys(view) {
@@ -322,21 +362,8 @@ export function getListFilterConfig(
     );
   }
   if (view === "pipeline") {
-    if (pipelineMode === "sales") {
-      return [
-        {
-          field: "leadStage",
-          label: "Lead stage",
-          options: staticOptions(LEAD_STAGES, "All lead stages"),
-        },
-        {
-          field: "queryType",
-          label: "Query type",
-          options: staticOptions(QUERY_TYPES, "All query types"),
-        },
-      ];
-    }
-    return LIST_FILTER_CONFIG.pipeline.filter((def) => def.field !== "leadStage");
+    // The sales board is another view of Sales Queries, so a filter survives going from one to the other.
+    return pipelineMode === "sales" ? LIST_FILTER_CONFIG.queries : LIST_FILTER_CONFIG.pipeline;
   }
   return LIST_FILTER_CONFIG[view] ?? [];
 }

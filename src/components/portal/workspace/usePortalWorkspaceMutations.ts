@@ -1,6 +1,7 @@
 import { api } from "@convex/_generated/api";
 import { useAction, useMutation } from "convex/react";
 import { useRef } from "react";
+import { useDueSoonMutation } from "@/components/portal/useDueSoonMutation";
 import {
   chunkPassengerImportRows,
   combinePassengerImportBatchResults,
@@ -32,33 +33,33 @@ async function runBatchedDelete<Result>(
 
 export function usePortalWorkspaceMutations() {
   const commandIdsBySubmission = useRef(new Map<string, string>());
-  const createQuery = useMutation(api.crm.queries.create);
-  const updateQuery = useMutation(api.crm.queries.update);
+  const createQuery = useDueSoonMutation(api.crm.queries.create);
+  const updateQuery = useDueSoonMutation(api.crm.queries.update);
   const submitToContractingMutation = useMutation(api.crm.queries.submitToContracting);
-  const assignContracting = useMutation(api.crm.queries.assignContracting);
-  const assignQueryTicketing = useMutation(api.crm.queries.assignQueryTicketing);
-  const assignQueryTeams = useMutation(api.crm.queries.assignQueryTeams);
-  const assignJobCardCreator = useMutation(api.crm.queries.assignJobCardCreator);
+  const assignContracting = useDueSoonMutation(api.crm.queries.assignContracting);
+  const assignQueryTicketing = useDueSoonMutation(api.crm.queries.assignQueryTicketing);
+  const assignQueryTeams = useDueSoonMutation(api.crm.queries.assignQueryTeams);
+  const assignJobCardCreator = useDueSoonMutation(api.crm.queries.assignJobCardCreator);
   const setJobCardCreatorAccess = useMutation(api.crm.staff.setJobCardCreatorAccess);
-  const assignContractingOwner = useMutation(api.crm.jobCards.assignContractingOwner);
-  const assignOperationsOwner = useMutation(api.crm.jobCards.assignOperationsOwner);
-  const assignTicketingOwner = useMutation(api.crm.ticketing.assignTicketingOwner);
-  const applySalesDecisionMutation = useMutation(api.crm.queries.applySalesDecision);
+  const assignContractingOwner = useDueSoonMutation(api.crm.jobCards.assignContractingOwner);
+  const assignOperationsOwner = useDueSoonMutation(api.crm.jobCards.assignOperationsOwner);
+  const assignTicketingOwner = useDueSoonMutation(api.crm.ticketing.assignTicketingOwner);
+  const applySalesDecisionMutation = useDueSoonMutation(api.crm.queries.applySalesDecision);
   const updateContractingProgress = useMutation(api.crm.queries.updateContractingProgress);
   const moveContractingPipelineStageMutation = useMutation(
     api.crm.queries.moveContractingPipelineStage
   );
-  const moveSalesPipelineStageMutation = useMutation(api.crm.queries.moveSalesPipelineStage);
+  const moveSalesPipelineStageMutation = useDueSoonMutation(api.crm.queries.moveSalesPipelineStage);
   const createProposal = useMutation(api.crm.proposals.create);
   const updateProposal = useMutation(api.crm.proposals.update);
   const addProposalCollaborator = useMutation(api.crm.proposals.addCollaborator);
   const removeProposalCollaborator = useMutation(api.crm.proposals.removeCollaborator);
   const sendProposalToSalesMutation = useMutation(api.crm.proposals.sendToSales);
-  const createJobCard = useMutation(api.crm.jobCards.createFromQuery);
-  const updateJobCard = useMutation(api.crm.jobCards.update);
-  const updateJobStatus = useMutation(api.crm.jobCards.updateStatus);
-  const addJobCardCollaborator = useMutation(api.crm.jobCards.addCollaborator);
-  const removeJobCardCollaborator = useMutation(api.crm.jobCards.removeCollaborator);
+  const createJobCard = useDueSoonMutation(api.crm.jobCards.createFromQuery);
+  const updateJobCard = useDueSoonMutation(api.crm.jobCards.update);
+  const updateJobStatus = useDueSoonMutation(api.crm.jobCards.updateStatus);
+  const addJobCardCollaborator = useDueSoonMutation(api.crm.jobCards.addCollaborator);
+  const removeJobCardCollaborator = useDueSoonMutation(api.crm.jobCards.removeCollaborator);
   const createTraveller = useMutation(api.crm.travellers.create);
   const updateTraveller = useMutation(api.crm.travellers.update);
   const updateCallingStatus = useMutation(api.crm.travellers.updateCallingStatus);
@@ -104,10 +105,10 @@ export function usePortalWorkspaceMutations() {
   const updateSeatAllocation = useMutation(api.crm.ticketing.updateSeatAllocation);
   const createHotel = useMutation(api.crm.ops.createHotel);
   const updateHotel = useMutation(api.crm.ops.updateHotel);
-  const createTourManager = useMutation(api.crm.ops.createTourManager);
-  const updateTourManager = useMutation(api.crm.ops.updateTourManager);
-  const createInvoice = useMutation(api.crm.finance.createInvoice);
-  const updateInvoice = useMutation(api.crm.finance.updateInvoice);
+  const createTourManager = useDueSoonMutation(api.crm.ops.createTourManager);
+  const updateTourManager = useDueSoonMutation(api.crm.ops.updateTourManager);
+  const createInvoice = useDueSoonMutation(api.crm.finance.createInvoice);
+  const updateInvoice = useDueSoonMutation(api.crm.finance.updateInvoice);
   const createExpense = useMutation(api.crm.finance.createExpense);
   const updateExpense = useMutation(api.crm.finance.updateExpense);
   const submitExpenseForApproval = useMutation(api.crm.finance.submitExpenseForApproval);
@@ -116,9 +117,9 @@ export function usePortalWorkspaceMutations() {
   const decideApproval = useMutation(api.crm.approvals.decide);
   const removeApproval = useMutation(api.crm.approvals.remove);
   const upsertStaff = useMutation(api.crm.staff.upsertStaff);
-  const removeQuery = useMutation(api.crm.queries.remove);
+  const removeQuery = useDueSoonMutation(api.crm.queries.remove);
   const removeProposal = useMutation(api.crm.proposals.remove);
-  const removeJobCard = useMutation(api.crm.jobCards.remove);
+  const removeJobCard = useDueSoonMutation(api.crm.jobCards.remove);
   const removeTraveller = useMutation(api.crm.travellers.remove);
   const removeManyTravellersMutation = useMutation(api.crm.travellers.removeMany);
   const removeVisa = useMutation(api.crm.visa.remove);
@@ -133,9 +134,9 @@ export function usePortalWorkspaceMutations() {
   );
   const removeHotel = useMutation(api.crm.ops.removeHotel);
   const removeManyHotelsMutation = useMutation(api.crm.ops.removeManyHotels);
-  const removeTourManager = useMutation(api.crm.ops.removeTourManager);
-  const removeManyTourManagersMutation = useMutation(api.crm.ops.removeManyTourManagers);
-  const removeInvoice = useMutation(api.crm.finance.removeInvoice);
+  const removeTourManager = useDueSoonMutation(api.crm.ops.removeTourManager);
+  const removeManyTourManagersMutation = useDueSoonMutation(api.crm.ops.removeManyTourManagers);
+  const removeInvoice = useDueSoonMutation(api.crm.finance.removeInvoice);
   const removeExpense = useMutation(api.crm.finance.removeExpense);
   const removeStaff = useMutation(api.crm.staff.removeStaff);
   const removeNotification = useMutation(api.crm.activity.removeNotification);

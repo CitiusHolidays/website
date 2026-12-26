@@ -50,12 +50,43 @@ describe("StatusTones", () => {
       semanticTone: "warning",
     });
     expect(getStatusPresentation("invoice", "Overdue")).toMatchObject({
-      semanticTone: "danger",
+      semanticTone: "warning",
     });
     expect(getStatusPresentation("dashboardReadiness", "Docs pending")).toMatchObject({
       meaning: "Documents pending before departure",
       semanticTone: "warning",
     });
+  });
+
+  test("Amber is for a person to act on now, not for a first or running stage", () => {
+    const tone = (domain: StatusDomain, status: string) =>
+      getStatusPresentation(domain, status).semanticTone;
+    expect({
+      callingPending: tone("calling", "Pending"),
+      partPaid: tone("invoice", "Part Paid"),
+      queryReceived: tone("queryContracting", "Query Received"),
+      visaAwaiting: tone("visa", "Awaiting"),
+      visaDocumentsPending: tone("visa", "Documents Pending"),
+      visaNotStarted: tone("visa", "Not Started"),
+      visaReapplied: tone("visa", "Re-applied"),
+    }).toEqual({
+      callingPending: "neutral",
+      partPaid: "progress",
+      queryReceived: "neutral",
+      visaAwaiting: "progress",
+      visaDocumentsPending: "progress",
+      visaNotStarted: "neutral",
+      visaReapplied: "progress",
+    });
+    for (const [domain, status] of [
+      ["calling", "No response"],
+      ["expense", "Needs Info"],
+      ["leave", "Pending"],
+      ["ticketing", "Pending Issue"],
+      ["ticketing", "Refund Pending"],
+    ] as const) {
+      expect(tone(domain, status)).toBe("warning");
+    }
   });
 
   test("Classifies blocked, waiting, overdue, and unassigned cross-cutting states", () => {
@@ -66,7 +97,7 @@ describe("StatusTones", () => {
       semanticTone: "warning",
     });
     expect(getStatusPresentation("invoice", "Overdue")).toMatchObject({
-      semanticTone: "danger",
+      semanticTone: "warning",
     });
     expect(getStatusPresentation("queryLeadStage", "Sales owner unassigned")).toMatchObject({
       semanticTone: "warning",

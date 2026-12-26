@@ -33,3 +33,39 @@ export function mergeFocusedRow<Row extends IdentifiedRow, FocusedRow extends Id
     return true;
   });
 }
+
+/** Row ids as loaded, and in the order the table's sort puts them. */
+export interface LoadedRowOrder {
+  loaded: readonly string[];
+  shown: readonly string[];
+}
+
+/**
+ * The page (from 0) to show after the loaded rows change. It stays only when every row up to the end of
+ * that page kept its place; otherwise rows moved between pages, so the list starts again. `advance` is
+ * for a press on Next at the end of a full last page: the new rows open the page after it.
+ */
+export function pageAfterRowsChange({
+  advance,
+  next,
+  pageIndex,
+  pageSize,
+  previous,
+}: {
+  advance: boolean;
+  next: LoadedRowOrder;
+  pageIndex: number;
+  pageSize: number;
+  previous: LoadedRowOrder | null;
+}): number {
+  const seen = previous?.shown.slice(0, (pageIndex + 1) * pageSize) ?? null;
+  if (
+    shouldResetLoadedPage(previous?.loaded ?? null, next.loaded) ||
+    shouldResetLoadedPage(seen, next.shown)
+  ) {
+    return 0;
+  }
+  const grew = previous !== null && next.loaded.length > previous.loaded.length;
+  const lastPageIndex = Math.max(0, Math.ceil(next.loaded.length / pageSize) - 1);
+  return Math.min(advance && grew ? pageIndex + 1 : pageIndex, lastPageIndex);
+}

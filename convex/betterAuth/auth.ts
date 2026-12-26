@@ -1,14 +1,22 @@
 import { expo } from "@better-auth/expo";
 import { createClient } from "@convex-dev/better-auth";
-import { convex } from "@convex-dev/better-auth/plugins";
+import { convex, JWT_COOKIE_NAME } from "@convex-dev/better-auth/plugins";
 import {
   type GenericCtx,
   requireActionCtx,
   requireRunMutationCtx,
 } from "@convex-dev/better-auth/utils";
-import { type BetterAuthOptions, betterAuth } from "better-auth";
+import {
+  type BetterAuthOptions,
+  betterAuth,
+  type GenericEndpointContext,
+  type Session,
+  type User,
+} from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
+import { setSessionCookie } from "better-auth/cookies";
 import { magicLink } from "better-auth/plugins/magic-link";
+import type { GenericActionCtx } from "convex/server";
 import { components, internal } from "../_generated/api";
 import type { DataModel } from "../_generated/dataModel";
 import authConfig from "../auth.config";
@@ -43,6 +51,41 @@ export const authComponent = createClient<DataModel, typeof schema>(components.b
   local: { schema },
   verbose: false,
 });
+
+/**
+ * Lets a customer app sign-in link through to Better Auth on the phone that asked for it, once.
+ * The same phone opening it again within a few minutes lost its answer, so it is answered here with
+ * the session the link already opened. Everything else is refused.
+ */
+async function openSignInLink(
+  ctx: GenericActionCtx<DataModel>,
+  hookCtx: GenericEndpointContext
+): Promise<{ session: Session; token: string; user: User } | undefined> {
+  const token = hookCtx.query?.token;
+  const deviceSecret = hookCtx.headers?.get(SIGN_IN_DEVICE_HEADER);
+  const refusal = new APIError("UNAUTHORIZED", { code: "INVALID_TOKEN", message: "INVALID_TOKEN" });
+  if (!(isRuntimeString(token) && token && deviceSecret)) {
+    throw refusal;
+  }
+  const presented = { deviceSecret, tokenDigest: await sha256Hex(token) };
+  if (await ctx.runMutation(internal.customerAppAuth.consumeSignInDevice, presented)) {
+    return;
+  }
+  const sessionToken: string | null = await ctx.runQuery(
+    internal.customerAppAuth.reopenableSignInSession,
+    presented
+  );
+  const opened = sessionToken && (await hookCtx.context.internalAdapter.findSession(sessionToken));
+  if (!opened) {
+    throw refusal;
+  }
+  await setSessionCookie(hookCtx, opened);
+  // Answering here skips the plugins' own hooks, so an earlier login's token is cleared as they do.
+  const convexToken = hookCtx.context.createAuthCookie(JWT_COOKIE_NAME, { maxAge: 0 });
+  hookCtx.setCookie(convexToken.name, "", convexToken.attributes);
+  const { session, user } = opened;
+  return hookCtx.json({ session, token: session.token, user });
+}
 
 export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
   const baseURL = resolveAuthOrigin(process.env);
@@ -265,6 +308,23 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
       },
     },
     hooks: {
+      // The session a sign-in link opened is noted before its answer leaves, so that the same phone
+      // can be given it again. Without the note the person is still signed in.
+      after: createAuthMiddleware(async (hookCtx) => {
+        const token = hookCtx.query?.token;
+        const opened = hookCtx.context.newSession;
+        if (!(hookCtx.path === "/magic-link/verify" && opened && isRuntimeString(token))) {
+          return;
+        }
+        try {
+          await requireActionCtx(ctx).runMutation(internal.customerAppAuth.recordSignInSession, {
+            sessionId: opened.session.id,
+            tokenDigest: await sha256Hex(token),
+          });
+        } catch {
+          console.error(JSON.stringify({ event: "customer_app.sign_in_session_record_failed" }));
+        }
+      }),
       // A sign-in link opens a session only on the device that asked for it (ADR 0020).
       before: createAuthMiddleware(async (hookCtx) => {
         const attemptKind = authAttemptKindForPath(hookCtx.path);
@@ -292,19 +352,7 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
         if (hookCtx.path !== "/magic-link/verify") {
           return;
         }
-        const rawToken = hookCtx.query?.token;
-        const token = isRuntimeString(rawToken) ? rawToken : "";
-        const deviceSecret = hookCtx.headers?.get(SIGN_IN_DEVICE_HEADER) ?? "";
-        const matches =
-          token.length > 0 &&
-          deviceSecret.length > 0 &&
-          (await requireActionCtx(ctx).runMutation(internal.customerAppAuth.consumeSignInDevice, {
-            deviceSecret,
-            tokenDigest: await sha256Hex(token),
-          }));
-        if (!matches) {
-          throw new APIError("UNAUTHORIZED", { code: "INVALID_TOKEN", message: "INVALID_TOKEN" });
-        }
+        return await openSignInLink(requireActionCtx(ctx), hookCtx);
       }),
     },
     // Send `/api/auth/error` on to the site's own error page rather than Better Auth's default.

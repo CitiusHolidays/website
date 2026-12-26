@@ -1,8 +1,10 @@
 "use client";
 
+import { formatMoney as money } from "@convex/lib/money";
 import { Loader2 } from "lucide-react";
-import { m } from "motion/react";
 import { useId, useState } from "react";
+import { EntityModalFieldSection } from "@/components/portal/entityModal/EntityModalFieldSection";
+import { useFieldMessage } from "@/components/portal/formChecksContext";
 import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
 import { PortalDateInput } from "@/components/portal/PortalDateInput";
 import { usePortalToast } from "@/components/portal/PortalToast";
@@ -13,6 +15,8 @@ import { inputVariants } from "@/components/ui/application-field-variants";
 import { Select as StaffSelect } from "@/components/ui/application-select";
 import { formatDisplayDate as displayDate } from "@/lib/formatDate";
 import { requestDocumentPreview } from "@/lib/portal/documentPreview";
+import { REAL_DATE_MESSAGE } from "@/lib/portal/realDate";
+import { mapMutationError } from "@/lib/portal/runMutation";
 import { isRuntimeString } from "../../lib/runtimeValues";
 
 function formatFileSize(bytes) {
@@ -129,140 +133,188 @@ function useFormFieldChange(onChange, formField) {
   };
 }
 
+const HELP_CLASS = "mt-1.5 text-[length:var(--portal-meta-size)] text-brand-muted";
+const RECORD_ID_PATTERN = /^[a-z0-9]{32}$/;
+
+/** A field's label with the mark that says it must be filled in. */
+function FieldLabel({ label, required }) {
+  return (
+    <>
+      {label}
+      {required ? (
+        <>
+          <span aria-hidden="true" className="text-brand-muted">
+            {" "}
+            *
+          </span>
+          <span className="sr-only"> required</span>
+        </>
+      ) : null}
+    </>
+  );
+}
+
+function FieldLabelText({ label, required }) {
+  return (
+    <span className="mb-1.5 block font-medium text-brand-dark text-sm">
+      <FieldLabel label={label} required={required} />
+    </span>
+  );
+}
+
+/** Ids for the lines under a field, joined for its `aria-describedby`. */
+function fieldLineIds(fieldId, { count = false, error, help }) {
+  const helpId = help ? `${fieldId}-help` : "";
+  const errorId = error ? `${fieldId}-error` : "";
+  const countId = count ? `${fieldId}-count` : "";
+  return {
+    countId,
+    describedBy: [helpId, errorId, countId].filter(Boolean).join(" ") || undefined,
+    errorId,
+    helpId,
+  };
+}
+
+function FieldLines({ error, errorId, help, helpId }) {
+  return (
+    <>
+      {help ? (
+        <p className={HELP_CLASS} id={helpId}>
+          {help}
+        </p>
+      ) : null}
+      {error ? (
+        <p className="mt-1.5 text-[length:var(--portal-meta-size)] text-portal-danger" id={errorId}>
+          {error}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
 function Input({
-  error = "",
+  error: ownError = "",
   fieldKey = "",
   formField = "",
+  help = "",
   label,
   value,
   onChange,
   type = "text",
   required = false,
-  placeholder,
-  id: idProp,
+  placeholder = "",
+  id: idProp = "",
   ...rest
 }) {
   const autoId = useId();
   const fieldId = idProp || autoId;
-  const errorId = error ? `${fieldId}-error` : undefined;
+  const error = useFieldMessage(fieldId, ownError);
+  const { describedBy, errorId, helpId } = fieldLineIds(fieldId, { error, help });
   const changeValue = useFormFieldChange(onChange, formField);
   const handleInputChange = (event) => changeValue(event.target.value);
-  if (type === "date") {
-    return (
-      <label className="block" htmlFor={fieldId}>
-        <span className="mb-1.5 block font-medium text-brand-dark text-sm">
-          {label}
-          {required ? (
-            <>
-              <span aria-hidden="true" className="text-citius-orange-ink">
-                {" "}
-                *
-              </span>
-              <span className="sr-only"> required</span>
-            </>
-          ) : null}
-        </span>
-        <PortalDateInput
-          aria-describedby={errorId}
-          aria-invalid={Boolean(error) || undefined}
-          className="w-full"
-          id={fieldId}
-          inputClassName="!bg-white"
-          onChange={changeValue}
-          placeholder={placeholder || "DD/MM/YYYY"}
-          required={required}
-          value={value}
-          {...rest}
-        />
-        {error ? (
-          <p className="mt-1 text-red-700 text-xs" id={errorId}>
-            {error}
-          </p>
-        ) : null}
-      </label>
-    );
-  }
+  const fieldProps = {
+    "aria-describedby": describedBy,
+    "aria-invalid": Boolean(error) || undefined,
+    className: "portal-field",
+    "data-field-key": fieldKey || formField,
+    "data-field-label": label,
+    id: fieldId,
+    onChange: handleInputChange,
+    placeholder: rest.readOnly ? "Not set" : placeholder || undefined,
+    required,
+    value,
+    ...rest,
+  };
   return (
-    <label className="block" htmlFor={fieldId}>
-      <span className="mb-1.5 block font-medium text-brand-dark text-sm">
-        {label}
-        {required ? (
-          <>
-            <span aria-hidden="true" className="text-citius-orange-ink">
-              {" "}
-              *
-            </span>
-            <span className="sr-only"> required</span>
-          </>
-        ) : null}
-      </span>
-      <StaffInput
-        aria-describedby={errorId}
-        aria-invalid={Boolean(error) || undefined}
-        data-field-key={fieldKey}
-        id={fieldId}
-        onChange={handleInputChange}
-        placeholder={placeholder}
-        required={required}
-        type={type}
-        value={value}
-        {...rest}
-      />
-      {error ? (
-        <p className="mt-1 text-red-700 text-xs" id={errorId}>
-          {error}
-        </p>
-      ) : null}
-    </label>
+    <div className="min-w-0">
+      {type === "date" ? (
+        <>
+          {/* Beside its label, not in it: the date field prints its own message, which is not its name. */}
+          <label className="block" htmlFor={fieldId}>
+            <FieldLabelText label={label} required={required} />
+          </label>
+          <PortalDateInput
+            aria-describedby={describedBy}
+            aria-invalid={Boolean(error) || undefined}
+            className="w-full"
+            data-field-key={fieldKey || formField}
+            data-field-label={label}
+            id={fieldId}
+            invalidMessage={REAL_DATE_MESSAGE}
+            onChange={changeValue}
+            placeholder={placeholder || "DD/MM/YYYY"}
+            required={required}
+            value={value}
+            {...rest}
+          />
+        </>
+      ) : (
+        <label className="block" htmlFor={fieldId}>
+          <FieldLabelText label={label} required={required} />
+          {/* Fixed text wraps, so a long record name is never cut. */}
+          {rest.readOnly && type === "text" ? (
+            <StaffTextarea {...fieldProps} rows={1} />
+          ) : (
+            <StaffInput {...fieldProps} type={type} />
+          )}
+        </label>
+      )}
+      <FieldLines error={error} errorId={errorId} help={help} helpId={helpId} />
+    </div>
   );
 }
 
+/** A linked record can sit outside the loaded list. Say so rather than show its database id. */
+function selectOptions(options, value) {
+  const normalized = options.map((option) =>
+    isRuntimeString(option) ? { label: option, value: option } : option
+  );
+  if (
+    !RECORD_ID_PATTERN.test(String(value ?? "")) ||
+    normalized.some((option) => option.value === value)
+  ) {
+    return normalized;
+  }
+  return [...normalized, { disabled: true, label: "Current record (not in this list)", value }];
+}
+
 function Select({
-  error = "",
+  disabled = false,
+  error: ownError = "",
   fieldKey = "",
   formField = "",
+  help = "",
+  id: idProp = "",
   label,
   value,
   options,
   onChange,
   required = false,
 }) {
-  const fieldId = useId();
-  const errorId = error ? `${fieldId}-error` : undefined;
+  const autoId = useId();
+  const fieldId = idProp || autoId;
+  const error = useFieldMessage(fieldId, ownError);
+  const { describedBy, errorId, helpId } = fieldLineIds(fieldId, { error, help });
   const changeValue = useFormFieldChange(onChange, formField);
-  const normalized = options.map((option) =>
-    isRuntimeString(option) ? { label: option, value: option } : option
-  );
   return (
-    <div className="block">
-      <label className="mb-1.5 block font-medium text-brand-dark text-sm" htmlFor={fieldId}>
-        {label}
-        {required ? (
-          <>
-            <span aria-hidden="true" className="text-citius-orange-ink">
-              {" "}
-              *
-            </span>
-            <span className="sr-only"> required</span>
-          </>
-        ) : null}
+    <div className="min-w-0">
+      <label className="block" htmlFor={fieldId}>
+        <FieldLabelText label={label} required={required} />
       </label>
       <StaffSelect
-        aria-describedby={errorId}
+        aria-describedby={describedBy}
         aria-invalid={Boolean(error) || undefined}
-        className={inputVariants({ surface: "staff" })}
-        data-field-key={fieldKey}
+        className={`${inputVariants({ surface: "staff" })} portal-field`}
+        data-field-key={fieldKey || formField}
+        data-field-label={label}
+        disabled={disabled}
         id={fieldId}
         onValueChange={changeValue}
-        options={normalized}
+        options={selectOptions(options, value)}
         required={required}
         value={value}
       />
-      {error ? (
-        <p className="mt-1 text-red-700 text-xs" id={errorId}>
-          {error}
-        </p>
-      ) : null}
+      <FieldLines error={error} errorId={errorId} help={help} helpId={helpId} />
     </div>
   );
 }
@@ -281,43 +333,181 @@ function MultiSelectOption({ option, selected, onChange, disabled }) {
     <Checkbox
       aria-label={isRuntimeString(option.label) ? option.label : option.value}
       checked={selected.has(option.value)}
-      className="flex items-center gap-2 rounded-md border border-brand-border bg-brand-light px-3 py-2 text-sm"
+      className="portal-form-option"
       disabled={disabled}
       onCheckedChange={handleCheckedChange}
     >
-      {option.label}
+      <span className="min-w-0">{option.label}</span>
     </Checkbox>
   );
 }
 
-function MultiSelect({ disabled = false, formField = "", help, label, onChange, options, value }) {
-  const normalized = options.map((option) =>
-    isRuntimeString(option) ? { label: option, value: option } : option
-  );
-  const selected = new Set(value);
-  const changeValue = useFormFieldChange(onChange, formField);
+const LONG_LIST_LENGTH = 24;
+const SHOWN_AT_FIRST = 8;
+
+function keepEnterFromSaving(event) {
+  if (event.key === "Enter") {
+    event.preventDefault();
+  }
+}
+
+function matchCount(count, find) {
+  if (count === 0) {
+    return `Nothing here matches “${find}”.`;
+  }
+  return count === 1 ? "1 match" : `${count} matches`;
+}
+
+function MultiSelectOptions({ disabled, onChange, options, selected }) {
   return (
-    <div className="md:col-span-2">
-      <span className="mb-2 block font-medium text-brand-dark text-sm">{label}</span>
-      {help ? <p className="mb-2 text-brand-muted text-xs leading-relaxed">{help}</p> : null}
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-        {normalized.map((option) => (
-          <MultiSelectOption
-            disabled={disabled}
-            key={option.value}
-            onChange={changeValue}
-            option={option}
-            selected={selected}
-          />
-        ))}
-      </div>
+    <div className="mt-1.5 grid gap-x-4 sm:grid-cols-2">
+      {options.map((option) => (
+        <MultiSelectOption
+          disabled={disabled}
+          key={option.value}
+          onChange={onChange}
+          option={option}
+          selected={selected}
+        />
+      ))}
     </div>
   );
 }
 
-function Textarea({ error = "", fieldKey = "", formField = "", label, value, onChange, maxWords }) {
+/**
+ * A list too long to show whole. It opens short and grows with the form, so the form keeps one
+ * scroll area. What is chosen, or was ticked or cleared here, stays in view.
+ */
+function LongMultiSelectOptions({ disabled, label, onChange, options, selected }) {
+  const [find, setFind] = useState("");
+  const [showAll, setShowAll] = useState(false);
+  const [touched, setTouched] = useState(() => new Set(selected));
+  const wanted = find.trim().toLowerCase();
+  const matches = wanted
+    ? options.filter((option) => String(option.label).toLowerCase().includes(wanted))
+    : options;
+  const shown = showAll
+    ? matches
+    : matches.filter(
+        (option, index) =>
+          index < SHOWN_AT_FIRST || selected.has(option.value) || touched.has(option.value)
+      );
+  const chosen = options.filter((option) => selected.has(option.value));
+  const handleChange = (next) => {
+    setTouched(new Set([...touched, ...selected, ...next]));
+    onChange(next);
+  };
+  const handleFind = (event) => setFind(event.target.value);
+  const toggleAll = () => setShowAll(!showAll);
+  return (
+    <>
+      <p className={HELP_CLASS} data-testid="portal-multi-select-chosen">
+        {chosen.length === 0
+          ? "None selected"
+          : `Selected: ${chosen.map((option) => option.label).join(", ")}`}
+      </p>
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1">
+        <StaffInput
+          aria-label={`Find in ${label}`}
+          autoComplete="off"
+          className="portal-field min-w-0 flex-1 basis-56"
+          disabled={disabled}
+          onChange={handleFind}
+          onKeyDown={keepEnterFromSaving}
+          placeholder="Find by code or name"
+          type="search"
+          value={find}
+        />
+        {matches.length > SHOWN_AT_FIRST ? (
+          <button
+            aria-expanded={showAll}
+            className="min-h-11 font-semibold text-citius-blue text-sm underline-offset-4 hover:underline md:min-h-9"
+            onClick={toggleAll}
+            type="button"
+          >
+            {showAll ? "Show fewer" : `Show all ${matches.length}`}
+          </button>
+        ) : null}
+      </div>
+      <p className={matches.length === 0 ? HELP_CLASS : "sr-only"} role="status">
+        {wanted ? matchCount(matches.length, find.trim()) : ""}
+      </p>
+      <MultiSelectOptions
+        disabled={disabled}
+        onChange={handleChange}
+        options={shown}
+        selected={selected}
+      />
+    </>
+  );
+}
+
+function MultiSelect({
+  disabled = false,
+  fieldKey = "",
+  formField = "",
+  help,
+  label,
+  onChange,
+  options,
+  value,
+}) {
   const fieldId = useId();
-  const errorId = error ? `${fieldId}-error` : undefined;
+  const error = useFieldMessage(fieldId);
+  const { describedBy, errorId, helpId } = fieldLineIds(fieldId, { error, help });
+  const normalized = options.map((option) =>
+    isRuntimeString(option) ? { label: option, value: option } : option
+  );
+  const changeValue = useFormFieldChange(onChange, formField);
+  const Options =
+    normalized.length > LONG_LIST_LENGTH ? LongMultiSelectOptions : MultiSelectOptions;
+  return (
+    <fieldset
+      aria-describedby={describedBy}
+      aria-labelledby={`${fieldId}-label`}
+      className="col-span-full min-w-0"
+      data-field-key={fieldKey || formField}
+      id={fieldId}
+    >
+      <span className="block font-medium text-brand-dark text-sm" id={`${fieldId}-label`}>
+        {label}
+      </span>
+      {help ? (
+        <p className={HELP_CLASS} id={helpId}>
+          {help}
+        </p>
+      ) : null}
+      <Options
+        disabled={disabled}
+        label={label}
+        onChange={changeValue}
+        options={normalized}
+        selected={new Set(value)}
+      />
+      <FieldLines error={error} errorId={errorId} />
+    </fieldset>
+  );
+}
+
+function Textarea({
+  error: ownError = "",
+  fieldKey = "",
+  formField = "",
+  help = "",
+  label,
+  value,
+  onChange,
+  maxWords = 0,
+  required = false,
+  ...rest
+}) {
+  const fieldId = useId();
+  const error = useFieldMessage(fieldId, ownError);
+  const { countId, describedBy, errorId, helpId } = fieldLineIds(fieldId, {
+    count: Boolean(maxWords),
+    error,
+    help,
+  });
   const wordCount = countWords(value);
   const changeValue = useFormFieldChange(onChange, formField);
   const updateTextareaValue = (event) => {
@@ -329,31 +519,62 @@ function Textarea({ error = "", fieldKey = "", formField = "", label, value, onC
   };
 
   return (
-    <label className="block md:col-span-2" htmlFor={fieldId}>
-      <span className="mb-1.5 block font-medium text-brand-dark text-sm">{label}</span>
-      <StaffTextarea
-        aria-describedby={errorId}
-        aria-invalid={Boolean(error) || undefined}
-        data-field-key={fieldKey}
-        id={fieldId}
-        onChange={updateTextareaValue}
-        rows={4}
-        value={value}
-      />
-      {error ? (
-        <p className="mt-1 text-red-700 text-xs" id={errorId}>
-          {error}
-        </p>
-      ) : null}
+    <div className="col-span-full min-w-0">
+      <label className="block" htmlFor={fieldId}>
+        <FieldLabelText label={label} required={required} />
+        <StaffTextarea
+          aria-describedby={describedBy}
+          aria-invalid={Boolean(error) || undefined}
+          className="portal-field"
+          data-field-key={fieldKey || formField}
+          data-field-label={label}
+          id={fieldId}
+          onChange={updateTextareaValue}
+          required={required}
+          rows={4}
+          value={value}
+          {...rest}
+        />
+      </label>
+      <FieldLines error={error} errorId={errorId} help={help} helpId={helpId} />
       {maxWords ? (
-        <span
-          className={`mt-1 block text-xs ${wordCount >= maxWords ? "text-amber-700" : "text-brand-muted"}`}
+        <p
+          className={`mt-1.5 text-[length:var(--portal-meta-size)] tabular-nums ${wordCount >= maxWords ? "font-medium text-brand-dark" : "text-brand-muted"}`}
+          id={countId}
         >
           {wordCount}/{maxWords} words
-        </span>
+        </p>
       ) : null}
-    </label>
+    </div>
   );
+}
+
+/** A worked-out or fixed value among the fields: it reads as text, so nobody tries to type in it. */
+function FormFact({ detail, label, value }) {
+  return (
+    <div className="min-w-0">
+      <div className="font-medium text-brand-dark text-sm">{label}</div>
+      <div className="mt-1.5 flex min-h-11 items-center font-semibold text-brand-dark text-sm tabular-nums">
+        {value}
+      </div>
+      {detail ? (
+        <p className="text-[length:var(--portal-meta-size)] text-brand-muted tabular-nums">
+          {detail}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+const FORM_NOTE_CLASS = {
+  danger: "portal-form-alert",
+  info: "text-[length:var(--portal-meta-size)] text-brand-muted",
+  success: "font-medium text-portal-success text-sm",
+};
+
+/** One line about the fields around it. `danger` is for what stops the form from being saved. */
+function FormNote({ children, tone = "info" }) {
+  return <p className={`col-span-full ${FORM_NOTE_CLASS[tone]}`}>{children}</p>;
 }
 
 function LifecycleDates({ items, compact = false }) {
@@ -363,26 +584,16 @@ function LifecycleDates({ items, compact = false }) {
   }
   return (
     <div
-      className={
-        compact ? "" : "mb-4 rounded-lg border border-brand-border bg-brand-light/50 px-4 py-3"
-      }
+      className={`flex flex-wrap gap-x-4 gap-y-1 text-brand-muted ${compact ? "text-xs" : "mb-5 text-[length:var(--portal-meta-size)]"}`}
     >
-      <div
-        className={`flex flex-wrap gap-x-4 gap-y-1 ${compact ? "text-brand-muted text-xs" : "text-brand-muted text-xs"}`}
-      >
-        {visible.map((item) => (
-          <span key={item.label}>
-            <span className="font-semibold text-brand-dark">{item.label}:</span>{" "}
-            {formatDate(item.value)}
-          </span>
-        ))}
-      </div>
+      {visible.map((item) => (
+        <span key={item.label}>
+          {item.label}{" "}
+          <span className="font-medium text-brand-dark tabular-nums">{formatDate(item.value)}</span>
+        </span>
+      ))}
     </div>
   );
-}
-
-function money(value) {
-  return `INR ${Number(value || 0).toLocaleString("en-IN")}`;
 }
 
 function contractingTotalCost(rowOrForm) {
@@ -409,43 +620,91 @@ function isQueryConfirmed(rowOrForm) {
 }
 
 function ContractingCostFields({ form, updateForm }) {
-  const totalCost = contractingTotalCost(form);
-
   return (
-    <div className="rounded-xl border border-brand-border bg-brand-light/60 p-4 md:col-span-2">
-      <div className="mb-3 font-heading font-semibold text-citius-blue text-sm">
-        Contracting cost
-      </div>
-      <div className="grid gap-3 md:grid-cols-2">
-        <Input
-          formField="contractingLandCost"
-          label="Land Cost (INR)"
-          onChange={updateForm}
-          type="number"
-          value={form.contractingLandCost}
-        />
-        <Input
-          formField="contractingAirlinesCost"
-          label="Airlines Cost (INR)"
-          onChange={updateForm}
-          type="number"
-          value={form.contractingAirlinesCost}
-        />
-        <Input
-          formField="contractingVisaCost"
-          label="Visa Cost (INR)"
-          onChange={updateForm}
-          type="number"
-          value={form.contractingVisaCost}
-        />
-        <div className="rounded-lg border border-brand-border bg-white px-3 py-2 text-sm">
-          <div className="font-semibold text-brand-muted text-xs uppercase tracking-wide">
-            Total cost
-          </div>
-          <div className="mt-1 font-semibold text-brand-dark">{money(totalCost)}</div>
-        </div>
-      </div>
+    <EntityModalFieldSection title="Contracting cost">
+      <Input
+        formField="contractingLandCost"
+        label="Land Cost (INR)"
+        onChange={updateForm}
+        type="number"
+        value={form.contractingLandCost}
+      />
+      <Input
+        formField="contractingAirlinesCost"
+        label="Airlines Cost (INR)"
+        onChange={updateForm}
+        type="number"
+        value={form.contractingAirlinesCost}
+      />
+      <Input
+        formField="contractingVisaCost"
+        label="Visa Cost (INR)"
+        onChange={updateForm}
+        type="number"
+        value={form.contractingVisaCost}
+      />
+      <FormFact label="Total cost" value={money(contractingTotalCost(form))} />
+    </EntityModalFieldSection>
+  );
+}
+
+/** Choose files: label, what is accepted, the native control, then upload progress or its error. */
+function FileField({
+  error: ownError = "",
+  help = "",
+  inputId,
+  isUploading = false,
+  label,
+  required = false,
+  ...input
+}) {
+  const error = useFieldMessage(inputId, ownError);
+  const { describedBy, errorId, helpId } = fieldLineIds(inputId, { error, help });
+  return (
+    <div className="min-w-0">
+      <label className="block font-medium text-brand-dark text-sm" htmlFor={inputId}>
+        <FieldLabel label={label} required={required} />
+      </label>
+      {help ? (
+        <p className="mt-0.5 text-[length:var(--portal-meta-size)] text-brand-muted" id={helpId}>
+          {help}
+        </p>
+      ) : null}
+      <input
+        aria-describedby={describedBy}
+        aria-invalid={Boolean(error) || undefined}
+        className="portal-file-input mt-2"
+        disabled={isUploading}
+        id={inputId}
+        required={required}
+        type="file"
+        {...input}
+      />
+      {isUploading ? (
+        <p className={`flex items-center gap-2 ${HELP_CLASS}`} role="status">
+          <Loader2 aria-hidden="true" className="animate-spin" size={14} />
+          Uploading…
+        </p>
+      ) : null}
+      <FieldLines error={error} errorId={errorId} />
     </div>
+  );
+}
+
+/** One file in a hairline list: its name, one line of facts, and its actions on the right. */
+function FileRow({ children, meta, name }) {
+  return (
+    <li className="flex min-h-14 items-center justify-between gap-4 border-brand-border border-t py-2 first:border-t-0">
+      <div className="min-w-0">
+        <div className="font-medium text-brand-dark text-sm [overflow-wrap:anywhere]">{name}</div>
+        {meta ? (
+          <div className="text-[length:var(--portal-meta-size)] text-brand-muted tabular-nums">
+            {meta}
+          </div>
+        ) : null}
+      </div>
+      <div className="flex shrink-0 gap-2">{children}</div>
+    </li>
   );
 }
 
@@ -498,7 +757,7 @@ function FinalizedProposalPdfPanel({
         nextUploadError = `Unable to upload ${file.name}. Try again.`;
       }
     } catch (err) {
-      nextUploadError = err?.data || err?.message || "Upload failed.";
+      nextUploadError = mapMutationError(err, "Upload failed. Try again.");
     }
     setUploadError(nextUploadError);
     setIsUploading(false);
@@ -518,53 +777,33 @@ function FinalizedProposalPdfPanel({
   };
   const handleView = () => {
     openFinalizedProposalPdf(proposalId, getFinalizedPdfUrl).catch((err) => {
-      toast.error(err?.data || err?.message || "Unable to open file.");
+      toast.error(mapMutationError(err, "Unable to open file."));
     });
   };
 
   return (
-    <m.div className="space-y-4">
+    <div className="space-y-4">
       <p className="text-brand-muted text-sm">
         Upload the Proposal Doc here. Sales can download it from Queries or Proposals.
       </p>
       {canSend ? (
-        <div className="rounded-xl border border-brand-border bg-brand-light/40 p-4">
-          <label
-            className="mb-2 block font-medium text-brand-text text-sm"
-            htmlFor="finalized-proposal-pdf-upload"
-          >
-            {finalizedPdf ? "Replace Proposal Doc" : "Upload Proposal Doc"}
-          </label>
-          <p className="mb-3 text-brand-muted text-xs">PDF only, up to 15 MB.</p>
-          <input
-            accept=".pdf,application/pdf"
-            className="block w-full text-brand-text text-sm file:mr-3 file:rounded-full file:border-0 file:bg-citius-orange file:px-4 file:py-2 file:font-semibold file:text-brand-dark file:text-sm"
-            disabled={isUploading}
-            id="finalized-proposal-pdf-upload"
-            onChange={handleUpload}
-            type="file"
-          />
-          {isUploading ? (
-            <p className="mt-2 flex items-center gap-2 text-brand-muted text-sm">
-              <Loader2 className="animate-spin" size={14} />
-              Uploading…
-            </p>
-          ) : null}
-          {uploadError ? <p className="mt-2 text-red-600 text-sm">{uploadError}</p> : null}
-        </div>
+        <FileField
+          accept=".pdf,application/pdf"
+          error={uploadError}
+          help="PDF only, up to 15 MB."
+          inputId="finalized-proposal-pdf-upload"
+          isUploading={isUploading}
+          label={finalizedPdf ? "Replace Proposal Doc" : "Upload Proposal Doc"}
+          onChange={handleUpload}
+        />
       ) : null}
 
       {finalizedPdf ? (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-brand-border bg-white px-4 py-3">
-          <div className="min-w-0">
-            <div className="truncate font-medium text-brand-text">{finalizedPdf.fileName}</div>
-            {finalizedPdf.uploadedAt ? (
-              <div className="text-brand-muted text-xs">
-                Uploaded {formatDate(finalizedPdf.uploadedAt)}
-              </div>
-            ) : null}
-          </div>
-          <div className="flex shrink-0 gap-2">
+        <ul>
+          <FileRow
+            meta={finalizedPdf.uploadedAt ? `Uploaded ${formatDate(finalizedPdf.uploadedAt)}` : ""}
+            name={finalizedPdf.fileName}
+          >
             <Button className="portal-small-btn" onClick={handleView} type="button">
               View
             </Button>
@@ -573,12 +812,12 @@ function FinalizedProposalPdfPanel({
                 Remove
               </Button>
             ) : null}
-          </div>
-        </div>
+          </FileRow>
+        </ul>
       ) : (
         <p className="text-brand-muted text-sm">No Proposal Doc uploaded yet.</p>
       )}
-    </m.div>
+    </div>
   );
 }
 
@@ -595,19 +834,11 @@ function PendingFileRow({ file, files, onChange }) {
       )
     );
   return (
-    <li className="flex items-center justify-between gap-3 rounded-lg border border-brand-border bg-white px-3 py-2 text-sm">
-      <div className="min-w-0">
-        <div className="truncate font-medium text-brand-text">{file.name}</div>
-        <div className="text-brand-muted text-xs">{formatFileSize(file.size)}</div>
-      </div>
-      <Button
-        className="shrink-0 font-semibold text-red-600 text-xs hover:underline"
-        onClick={removeFile}
-        type="button"
-      >
+    <FileRow meta={formatFileSize(file.size)} name={file.name}>
+      <Button className="portal-danger-btn" onClick={removeFile} type="button">
         Remove
       </Button>
-    </li>
+    </FileRow>
   );
 }
 
@@ -621,23 +852,17 @@ function QueryFilePicker({ files, onChange, inputId }) {
     event.target.value = "";
   };
   return (
-    <div className="rounded-xl border border-brand-border bg-brand-light/40 p-4">
-      <label className="mb-2 block font-medium text-brand-text text-sm" htmlFor={inputId}>
-        Attachments
-      </label>
-      <p className="mb-3 text-brand-muted text-xs">
-        PDF, Office documents, images, or text files up to 15 MB each.
-      </p>
-      <input
+    <div className="min-w-0">
+      <FileField
         accept={QUERY_ATTACHMENT_ACCEPT}
-        className="block w-full text-brand-text text-sm file:mr-3 file:rounded-full file:border-0 file:bg-citius-blue file:px-4 file:py-2 file:font-semibold file:text-sm file:text-white hover:file:bg-citius-blue/90"
-        id={inputId}
+        help="PDF, Office documents, images, or text files up to 15 MB each."
+        inputId={inputId}
+        label="Attachments"
         multiple
         onChange={handleFiles}
-        type="file"
       />
       {files.length > 0 && (
-        <ul className="mt-3 space-y-2">
+        <ul className="mt-2">
           {files.map((file) => (
             <PendingFileRow
               file={file}
@@ -656,29 +881,24 @@ function AttachedFileRow({ attachmentKind, canManage, file, getQueryAttachmentUr
   const toast = usePortalToast();
   const viewFile = () => {
     openQueryAttachment(file.id, getQueryAttachmentUrl, attachmentKind).catch((err) => {
-      toast.error(err?.data || err?.message || "Unable to open file.");
+      toast.error(mapMutationError(err, "Unable to open file."));
     });
   };
   const removeFile = () => onRemove(file);
   return (
-    <li className="flex items-center justify-between gap-3 rounded-xl border border-brand-border bg-white px-4 py-3">
-      <div className="min-w-0">
-        <div className="truncate font-medium text-brand-text">{file.fileName}</div>
-        <div className="text-brand-muted text-xs">
-          {formatFileSize(file.fileSize)} · {formatDate(file.createdAt)}
-        </div>
-      </div>
-      <div className="flex shrink-0 gap-2">
-        <Button className="portal-small-btn" onClick={viewFile} type="button">
-          View
+    <FileRow
+      meta={`${formatFileSize(file.fileSize)} · ${formatDate(file.createdAt)}`}
+      name={file.fileName}
+    >
+      <Button className="portal-small-btn" onClick={viewFile} type="button">
+        View
+      </Button>
+      {canManage ? (
+        <Button className="portal-danger-btn" onClick={removeFile} type="button">
+          Remove
         </Button>
-        {canManage ? (
-          <Button className="portal-small-btn text-red-600" onClick={removeFile} type="button">
-            Remove
-          </Button>
-        ) : null}
-      </div>
-    </li>
+      ) : null}
+    </FileRow>
   );
 }
 
@@ -722,7 +942,7 @@ function QueryAttachmentsPanel({
         idField,
       });
     } catch (err) {
-      setUploadError(err?.data || err?.message || "Upload failed.");
+      setUploadError(mapMutationError(err, "Upload failed. Try again."));
     }
     setIsUploading(false);
   };
@@ -741,38 +961,23 @@ function QueryAttachmentsPanel({
   };
 
   return (
-    <m.div className="space-y-4">
+    <div className="space-y-4">
       {canManage ? (
-        <div className="rounded-xl border border-brand-border bg-brand-light/40 p-4">
-          <label
-            className="mb-2 block font-medium text-brand-text text-sm"
-            htmlFor="query-attachment-upload"
-          >
-            {uploadLabel}
-          </label>
-          <input
-            accept={QUERY_ATTACHMENT_ACCEPT}
-            className="block w-full text-brand-text text-sm file:mr-3 file:rounded-full file:border-0 file:bg-citius-orange file:px-4 file:py-2 file:font-semibold file:text-brand-dark file:text-sm"
-            disabled={isUploading}
-            id="query-attachment-upload"
-            multiple
-            onChange={handleUpload}
-            type="file"
-          />
-          {isUploading ? (
-            <p className="mt-2 flex items-center gap-2 text-brand-muted text-sm">
-              <Loader2 className="animate-spin" size={14} />
-              Uploading…
-            </p>
-          ) : null}
-          {uploadError ? <p className="mt-2 text-red-600 text-sm">{uploadError}</p> : null}
-        </div>
+        <FileField
+          accept={QUERY_ATTACHMENT_ACCEPT}
+          error={uploadError}
+          inputId="query-attachment-upload"
+          isUploading={isUploading}
+          label={uploadLabel}
+          multiple
+          onChange={handleUpload}
+        />
       ) : null}
 
       {attachments.length === 0 ? (
         <p className="text-brand-muted text-sm">No files attached yet.</p>
       ) : (
-        <ul className="space-y-2">
+        <ul>
           {attachments.map((file) => (
             <AttachedFileRow
               attachmentKind={attachmentKind}
@@ -795,13 +1000,17 @@ function QueryAttachmentsPanel({
           {isLoadingMore ? "Loading…" : "Load more files"}
         </Button>
       ) : null}
-    </m.div>
+    </div>
   );
 }
 
 export {
   ContractingCostFields,
+  FileField,
+  FileRow,
   FinalizedProposalPdfPanel,
+  FormFact,
+  FormNote,
   formatDate,
   formatFileSize,
   formatNotesPreview,
@@ -810,7 +1019,6 @@ export {
   LifecycleDates,
   MAX_QUERY_NOTES_WORDS,
   MultiSelect,
-  money,
   proposalCostPerPax,
   QueryAttachmentsPanel,
   QueryFilePicker,

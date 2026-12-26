@@ -208,7 +208,7 @@ export async function notifyLeaveRequestSubmitted(
   const payload = {
     body: summary,
     entityId: args.leaveId,
-    entityType: "leave",
+    entityType: "leave" as const,
     title: "Leave request pending",
   };
   let emailDelayMs = 0;
@@ -219,7 +219,7 @@ export async function notifyLeaveRequestSubmitted(
     notification: {
       title: string;
       body: string;
-      entityType: string;
+      entityType: "leave";
       entityId: Id<"staffLeaveRecords">;
     }
   ) => {
@@ -294,7 +294,7 @@ export async function notifyLeaveReadyForHr(
   const payload = {
     body: `${args.staff.name}'s leave request has prior approval and needs HR final review.`,
     entityId: args.leaveId,
-    entityType: "leave",
+    entityType: "leave" as const,
     title: "Leave ready for HR approval",
   };
   if (args.hrCopyStaffId) {

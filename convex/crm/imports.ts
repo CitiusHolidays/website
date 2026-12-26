@@ -6,6 +6,10 @@ import {
   portalAccessArgumentValidator,
 } from "../lib/importContractValidators";
 import {
+  bookedFlightChangesValidator,
+  listBookedFlightChangesHandler,
+} from "./bookedFlightChanges";
+import {
   commitFlightImportHandler,
   flightGroupInput,
   listFlightItineraryHandler,
@@ -106,12 +110,22 @@ export const claimPassengerImportOperationBatch = internalMutation({
   },
   handler: claimPassengerImportOperationBatchHandler,
   returns: v.object({
-    mode: v.union(v.literal("process"), v.literal("replay"), v.literal("wait")),
+    mode: v.union(
+      v.literal("process"),
+      v.literal("replay"),
+      v.literal("resume"),
+      v.literal("wait")
+    ),
   }),
 });
 
 export const getPassengerImportBatchResult = internalQuery({
-  args: { batchId: v.string(), jobCardId: v.id("jobCards") },
+  args: {
+    batchId: v.string(),
+    jobCardId: v.id("jobCards"),
+    operationId: v.id("passengerImportOperations"),
+    replay: v.boolean(),
+  },
   handler: getPassengerImportBatchResultHandler,
   returns: v.union(v.null(), passengerImportBatchResultValidator),
 });
@@ -185,9 +199,19 @@ export const logPassengerImportActivity = internalMutation({
 });
 
 export const commitFlightImport = mutation({
-  args: { groups: v.array(flightGroupInput), jobCardId: v.id("jobCards") },
+  args: {
+    acceptedChanges: v.optional(v.string()),
+    groups: v.array(flightGroupInput),
+    jobCardId: v.id("jobCards"),
+  },
   handler: commitFlightImportHandler,
   returns: flightImportResultValidator,
+});
+
+export const listBookedFlightChanges = query({
+  args: { groups: v.array(flightGroupInput), jobCardId: v.id("jobCards") },
+  handler: listBookedFlightChangesHandler,
+  returns: bookedFlightChangesValidator,
 });
 
 export const listMyPassengerImportOperations = query({

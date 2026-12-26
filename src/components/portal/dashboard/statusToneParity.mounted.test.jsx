@@ -3,7 +3,6 @@ import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { StatusBadge } from "@/components/portal/workspace/portalWorkspaceListUi";
-import { DashboardUpcomingDepartures } from "./DashboardWorkQueue";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   url: "https://citiusholidays.com/portal",
@@ -23,44 +22,24 @@ beforeAll(() => {
 afterAll(() => dom.window.close());
 
 describe("Mounted status tone parity", () => {
-  test("Dashboard and list badges expose the same semantic tone and non-color meaning", () => {
+  test("Readiness badges expose the same semantic tone and non-color meaning", () => {
     const container = document.createElement("div");
     const root = createRoot(container);
 
     act(() => {
-      root.render(
-        <>
-          <StatusBadge domain="dashboardReadiness" status="Docs pending" />
-          <DashboardUpcomingDepartures
-            departures={[
-              {
-                clientName: "Acme Group",
-                id: "job-1",
-                jobCode: "JC-0001-NS",
-                pax: 12,
-                readiness: "Docs pending",
-                travelStartDate: "2026-07-20",
-              },
-            ]}
-            hasJobCards
-          />
-        </>
-      );
+      root.render(<StatusBadge domain="dashboardReadiness" status="Docs pending" />);
     });
 
     const badges = [...container.querySelectorAll('[data-status-tone="warning"]')];
-    // One direct list badge plus the dashboard table's desktop and responsive-card copies.
-    expect(badges).toHaveLength(3);
+    expect(badges).toHaveLength(1);
     expect(badges.map((badge) => badge.getAttribute("aria-label"))).toEqual([
       "Documents pending before departure",
-      "Documents pending before departure",
-      "Documents pending before departure",
     ]);
-    expect(badges.every((badge) => badge.getAttribute("role") === "status")).toBe(true);
+    expect(badges.every((badge) => badge.getAttribute("role") === "img")).toBe(true);
     expect(
       badges.every(
         (badge) =>
-          badge.className.includes("rounded-full") && badge.className.includes("font-semibold")
+          badge.className.includes("rounded-full") && badge.className.includes("font-medium")
       )
     ).toBe(true);
 

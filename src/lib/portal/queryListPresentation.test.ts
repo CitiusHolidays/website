@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { getQueryAttentionLabel, getQueryPrimaryActionKind } from "./queryListPresentation";
+import {
+  getQueryAttentionLabel,
+  getQueryPrimaryActionKind,
+  timeInStage,
+} from "./queryListPresentation";
 
 describe("Query list presentation", () => {
   test("Keeps the next actionable workflow step visible", () => {
@@ -71,5 +75,15 @@ describe("Query list presentation", () => {
         travelStartDate: "2026-08-01",
       })
     ).toBeNull();
+  });
+
+  test("Counts the days in a stage by the viewer's calendar, and says nothing when unknown", () => {
+    const at = (day: number, hour: number) => new Date(2026, 11, day, hour).toISOString();
+    expect(timeInStage(at(21, 9), "2026-12-21")).toBe("Today");
+    expect(timeInStage(at(20, 23), "2026-12-21")).toBe("1 day");
+    expect(timeInStage(at(9, 1), "2026-12-21")).toBe("12 days");
+    expect(timeInStage(at(22, 1), "2026-12-21")).toBe("Today");
+    expect(timeInStage(null, "2026-12-21")).toBeNull();
+    expect(timeInStage("not a date", "2026-12-21")).toBeNull();
   });
 });

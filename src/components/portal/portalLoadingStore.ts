@@ -1,3 +1,8 @@
+import { createContext, type ReactNode } from "react";
+
+/** The page's own shape below its head. A page that has none waits behind one plain block. */
+export const PageBodyLoadingContext = createContext<ReactNode>(null);
+
 const subscribers = new Set<() => void>();
 const activeWaits = new Set<symbol>();
 let activeMessage = "";
@@ -19,9 +24,8 @@ export function getPortalLoadingMessage() {
 
 export function beginPortalLoading(message = "Loading Staff Workspace view") {
   const wait = Symbol(message);
-  const isFirstWait = activeWaits.size === 0;
   activeWaits.add(wait);
-  if (isFirstWait) {
+  if (!activeMessage) {
     activeMessage = message;
     emitChange();
   }
@@ -30,8 +34,11 @@ export function beginPortalLoading(message = "Loading Staff Workspace view") {
 
 export function endPortalLoading(wait: symbol) {
   activeWaits.delete(wait);
-  if (activeWaits.size === 0 && activeMessage) {
-    activeMessage = "";
-    emitChange();
-  }
+  // One stand-in may hand the wait to the next in the same commit, and that is still one wait.
+  queueMicrotask(() => {
+    if (activeWaits.size === 0 && activeMessage) {
+      activeMessage = "";
+      emitChange();
+    }
+  });
 }

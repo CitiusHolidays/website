@@ -12,7 +12,7 @@ import {
 import { canReceiveNotification } from "./lib/notificationRecipients";
 import { PERMISSIONS } from "./lib/rolePolicy";
 import { requireStaff } from "./lib/staffAccess";
-import { getNotificationHref } from "./notificationPaths";
+import { type PageAccess, recordHrefFor } from "./notificationPaths";
 
 export const NOTIFICATION_EMAIL_DELIVERY_STATUSES = [
   "queued",
@@ -168,6 +168,29 @@ function summaryCountsFromRow(row: Doc<"notificationEmailEventSummaries"> | null
   } satisfies DeliverySummaryCounts;
 }
 
+/**
+ * An event has one summary. Main stored one per recipient until December 2026, so rows that share an
+ * event are joined here, the moment one of its emails moves: the first keeps the added-up counts.
+ */
+export async function loadEventSummary(ctx: MutationCtx, eventId: string) {
+  const rows = await ctx.db
+    .query("notificationEmailEventSummaries")
+    .withIndex("by_eventId", (q) => q.eq("eventId", eventId))
+    .take(100);
+  const [joined] = joinEventSummaries(rows);
+  if (!joined || rows.length === 1) {
+    return joined ?? null;
+  }
+  const { _creationTime, _id, ...counts } = joined;
+  await ctx.db.patch("notificationEmailEventSummaries", _id, counts);
+  await Promise.all(
+    rows
+      .filter((row) => row._id !== _id)
+      .map((row) => ctx.db.delete("notificationEmailEventSummaries", row._id))
+  );
+  return joined;
+}
+
 async function applyDeliverySummaryProjection(
   ctx: MutationCtx,
   existing: DeliveryProjectionSource | null,
@@ -190,10 +213,7 @@ async function applyDeliverySummaryProjection(
 
   await Promise.all(
     deltas.map(async (delta) => {
-      const summary = await ctx.db
-        .query("notificationEmailEventSummaries")
-        .withIndex("by_eventId", (q) => q.eq("eventId", delta.eventId))
-        .unique();
+      const summary = await loadEventSummary(ctx, delta.eventId);
       if (!summary && delta.total <= 0) {
         throw new ConvexError("NOTIFICATION_EMAIL_SUMMARY_MISSING");
       }
@@ -311,6 +331,7 @@ export interface NotificationDeliveryOutcomeInput {
   eventId: string;
   failureCode?: string;
   idempotencyKey: string;
+  mayHaveArrived?: boolean;
   providerStatus?: number;
   recipientHash: string;
   status: DeliveryStatus;
@@ -347,6 +368,7 @@ export async function recordNotificationDeliveryOutcome(
     attempts: Math.max(existing?.attempts ?? 0, args.attempts),
     eventId: args.eventId,
     failureCode: args.failureCode,
+    mayHaveArrived: args.mayHaveArrived ?? existing?.mayHaveArrived,
     providerStatus: args.providerStatus,
     recipientHash: args.recipientHash,
     status: args.status,
@@ -575,7 +597,14 @@ export const reconcileDeliverySummaryPage = internalMutation({
 const summaryValidator = v.object({
   eventId: v.string(),
   exhausted: v.number(),
-  origin: v.optional(v.object({ href: v.string(), label: v.string() })),
+  origin: v.optional(
+    v.object({
+      href: v.string(),
+      label: v.string(),
+      /** This reader may open `href`. Without it the title is plain text. */
+      opens: v.optional(v.boolean()),
+    })
+  ),
   queued: v.number(),
   retrying: v.number(),
   sending: v.number(),
@@ -596,6 +625,40 @@ const summaryResultValidator = v.object({
   ),
   summaries: v.array(summaryValidator),
 });
+
+/** What the email was about. An open tab from before `opens` links every title, so `href` stays safe. */
+function summaryOrigin(
+  notice: { entityId?: string; entityType?: string; title: string },
+  access: PageAccess
+) {
+  const href = recordHrefFor(notice, access);
+  return { href: href ?? "/portal/activity", label: notice.title, opens: href !== null };
+}
+
+/** One summary an event. Rows that share an event are parts of its count, so their counts add up. */
+function joinEventSummaries(rows: Doc<"notificationEmailEventSummaries">[]) {
+  const byEvent = new Map<string, Doc<"notificationEmailEventSummaries">>();
+  for (const row of rows) {
+    const joined = byEvent.get(row.eventId);
+    byEvent.set(
+      row.eventId,
+      joined
+        ? {
+            ...joined,
+            exhausted: joined.exhausted + row.exhausted,
+            queued: joined.queued + row.queued,
+            retrying: joined.retrying + row.retrying,
+            sending: joined.sending + row.sending,
+            sent: joined.sent + row.sent,
+            skipped: joined.skipped + row.skipped,
+            total: joined.total + row.total,
+            updatedAt: Math.max(joined.updatedAt, row.updatedAt),
+          }
+        : row
+    );
+  }
+  return [...byEvent.values()];
+}
 
 /**
  * Delivery summaries are intentionally restricted to department heads and
@@ -637,14 +700,14 @@ export const listDeliverySummary = query({
       ? await ctx.db
           .query("notificationEmailEventSummaries")
           .withIndex("by_eventId", (q) => q.eq("eventId", eventId))
-          .take(1)
+          .take(100)
       : await ctx.db
           .query("notificationEmailEventSummaries")
           .withIndex("by_updatedAt")
           .order("desc")
           .take(Math.min(100, limit * 4));
     const authorizedCandidates = await Promise.all(
-      candidates.map(async (summary) => {
+      joinEventSummaries(candidates).map(async (summary) => {
         if (summary.total <= 0) {
           return null;
         }
@@ -656,14 +719,7 @@ export const listDeliverySummary = query({
           return {
             eventId: summary.eventId,
             exhausted: summary.exhausted,
-            origin: {
-              href: getNotificationHref({
-                entityId: notification.entityId,
-                entityType: notification.entityType,
-                title: notification.title,
-              }),
-              label: notification.title,
-            },
+            origin: summaryOrigin(notification, access),
             queued: summary.queued,
             retrying: summary.retrying,
             sending: summary.sending,
@@ -683,14 +739,7 @@ export const listDeliverySummary = query({
         return {
           eventId: summary.eventId,
           exhausted: summary.exhausted,
-          origin: {
-            href: getNotificationHref({
-              entityId: emailOrigin.entityId,
-              entityType: emailOrigin.entityType,
-              title: emailOrigin.label,
-            }),
-            label: emailOrigin.label,
-          },
+          origin: summaryOrigin({ ...emailOrigin, title: emailOrigin.label }, access),
           queued: summary.queued,
           retrying: summary.retrying,
           sending: summary.sending,

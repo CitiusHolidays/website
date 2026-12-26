@@ -1,17 +1,14 @@
 "use client";
 
 import { CheckCircle2, Loader2 } from "lucide-react";
-import { m } from "motion/react";
 import type { ReactNode } from "react";
-import { useMotionUITransition } from "@/components/motion-ui/ui-theme";
 
 export type MultiStateButtonState = "idle" | "saving" | "saved" | "error";
 
 export interface MultiStateButtonProps {
-  children: ReactNode;
+  children: string;
   className?: string;
   disabled?: boolean;
-  errorLabel?: string;
   idleIcon?: ReactNode;
   savedLabel?: string;
   savingLabel?: string;
@@ -20,68 +17,55 @@ export interface MultiStateButtonProps {
   [key: `data-${string}`]: string | undefined;
 }
 
-function stateContent({
-  children,
-  errorLabel,
-  idleIcon,
-  savedLabel,
-  savingLabel,
-  state,
-}: Pick<
-  MultiStateButtonProps,
-  "children" | "errorLabel" | "idleIcon" | "savedLabel" | "savingLabel" | "state"
->) {
-  if (state === "saving") {
-    return {
-      icon: <Loader2 aria-hidden className="animate-spin" size={16} />,
-      label: savingLabel ?? children,
-    };
-  }
-  if (state === "saved") {
-    return { icon: <CheckCircle2 aria-hidden size={16} />, label: savedLabel };
-  }
-  if (state === "error") {
-    return { icon: idleIcon, label: errorLabel };
-  }
-  return { icon: idleIcon, label: children };
-}
+const STATES = ["idle", "saving", "saved", "error"] as const;
 
+/**
+ * A button that says what it is doing. After a failed save it says again what it does, as the
+ * message above it asks for exactly that. Every label lies in the same place and the widest one sets the
+ * width, so the button beside it stays under the pointer when the words change. The labels that wait
+ * their turn are drawn by CSS, so they are in neither the text nor the accessible name.
+ */
 export function MultiStateButton({
   children,
   className = "portal-primary-btn",
   disabled = false,
-  errorLabel = "Try again",
   idleIcon,
   savedLabel = "Saved",
-  savingLabel,
+  savingLabel = children,
   state,
   type = "button",
   ...rest
 }: MultiStateButtonProps) {
-  const resolvedIdleIcon = idleIcon ?? <CheckCircle2 aria-hidden size={16} />;
-  const snap = useMotionUITransition("snap");
-  const isBusy = state === "saving";
-  const content = stateContent({
-    children,
-    errorLabel,
-    idleIcon: resolvedIdleIcon,
-    savedLabel,
-    savingLabel,
-    state,
-  });
-
+  const labels = { error: children, idle: children, saved: savedLabel, saving: savingLabel };
+  const check = <CheckCircle2 aria-hidden size={16} />;
+  const restingIcon = idleIcon === undefined ? check : idleIcon;
+  const icons = {
+    error: restingIcon,
+    idle: restingIcon,
+    saved: check,
+    saving: <Loader2 aria-hidden className={state === "saving" ? "animate-spin" : ""} size={16} />,
+  };
   return (
-    <button className={className} disabled={disabled || isBusy} type={type} {...rest}>
-      <m.span
-        animate={{ opacity: 1, transform: "scale(1)" }}
-        className="inline-flex items-center gap-2"
-        initial={false}
-        key={state}
-        transition={snap}
-      >
-        {content.icon}
-        {content.label}
-      </m.span>
+    <button className={className} disabled={disabled || state === "saving"} type={type} {...rest}>
+      <span className="grid *:col-start-1 *:row-start-1 *:inline-flex *:items-center *:justify-center *:gap-2">
+        {STATES.map((name) =>
+          name === state ? (
+            <span key={name}>
+              {icons[name]}
+              {labels[name]}
+            </span>
+          ) : (
+            <span
+              aria-hidden
+              className="invisible after:content-[attr(data-label)]"
+              data-label={labels[name]}
+              key={name}
+            >
+              {icons[name]}
+            </span>
+          )
+        )}
+      </span>
     </button>
   );
 }

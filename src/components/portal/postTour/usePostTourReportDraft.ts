@@ -5,6 +5,7 @@ import type { Id } from "@convex/_generated/dataModel";
 import { type PostTourReportContent, postTourReportError } from "@convex/lib/postTourReportContent";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { useEffect, useRef, useState } from "react";
+import { mapMutationError } from "@/lib/portal/runMutation";
 
 export type ReportWorkspace = NonNullable<
   FunctionReturnType<typeof api.crm.postTourReports.workspace>
@@ -25,22 +26,18 @@ export function forgetPostTourReportDraft(viewerKey: string, jobCardId: string) 
 }
 
 function saveFailureMessage<Cause>(cause: Cause) {
-  return cause instanceof Error
-    ? cause.message
-    : "Report could not be saved. Your draft is still here.";
+  return mapMutationError(cause, "Report could not be saved. Your draft is still here.");
 }
 
 export function usePostTourReportDraft({
   onSaveDraft,
   onSubmitReport,
-  readOnly,
   report,
   viewerKey,
   workspace,
 }: {
   onSaveDraft: SaveReportDraft;
   onSubmitReport: SubmitReport;
-  readOnly: boolean;
   report: ReportView | null;
   viewerKey: string;
   workspace: ReportWorkspace;
@@ -70,13 +67,13 @@ export function usePostTourReportDraft({
     setMessage("");
   };
   const validationError = (submitting: boolean) => {
-    if (formRef.current?.querySelector('[aria-invalid="true"]')) {
+    if (formRef.current?.querySelector("[data-invalid-message]")) {
       return "Complete the tour dates in DD/MM/YYYY before saving.";
     }
     return postTourReportError(draft, submitting);
   };
   const save = async (submitting: boolean) => {
-    if (busy.current || readOnly) {
+    if (busy.current) {
       return;
     }
     const validation = validationError(submitting);

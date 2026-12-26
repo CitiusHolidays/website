@@ -1,18 +1,13 @@
+import { isCounted } from "./figureLists";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import { publishWorkNotification } from "./lib/notifications";
-
-export const TICKET_ATTENTION_STATUSES = [
-  "Name Change Required",
-  "Reissue Required",
-  "Refund Pending",
-] as const;
 
 type TicketStatus = Doc<"tickets">["ticketStatus"];
 
 const TICKET_ACTION_NOTIFICATION_STATUSES = ["Name Change Required", "Reissue Required"] as const;
 
 export function isTicketAttentionStatus(status: string) {
-  return TICKET_ATTENTION_STATUSES.some((candidate) => candidate === status);
+  return isCounted("ticketsAttention", { ticketStatus: status });
 }
 
 export async function notifyTicketAttentionIfNeeded(

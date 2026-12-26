@@ -539,3 +539,60 @@ test("replaying a delivered event cannot restore an acknowledged dot", async () 
     first.byHref["/portal/queries"].eventIds
   );
 });
+
+test("counts stay true past 240 Job Cards and tickets, for each kind of reader", async () => {
+  const f = await fixture();
+  await f.t.run(async (ctx) => {
+    const [job, ticket] = await Promise.all([
+      ctx.db.get("jobCards", f.jobId),
+      ctx.db.get("tickets", f.ticketId),
+    ]);
+    if (!(job && ticket)) {
+      throw new Error("Missing fixture");
+    }
+    const { _id: _job, _creationTime: _jobAt, ...jobFields } = job;
+    const { _id: _ticket, _creationTime: _ticketAt, ...ticketFields } = ticket;
+    // 250 Job Cards that belong to somebody else, half of them closed, each with a waiting ticket.
+    await Promise.all(
+      Array.from({ length: 250 }, async (_, index) => {
+        const jobCardId = await ctx.db.insert("jobCards", {
+          ...jobFields,
+          contractingOwnerId: f.ids.inactive,
+          jobCode: `JC-${index}`,
+          operationsOwnerId: f.ids.inactive,
+          status: index % 2 ? "Closed" : "Open",
+          ticketingOwnerId: index < 4 ? undefined : f.ids.inactive,
+        });
+        await ctx.db.insert("tickets", { ...ticketFields, jobCardId });
+      })
+    );
+    await ctx.db.patch("staffUsers", f.ids.other, { roles: ["Admin"] });
+  });
+  const counts = async (name: string) => {
+    const { byHref } = await f.actor(name).query(api.crm.navShortcuts.workState, {});
+    return Object.fromEntries(
+      Object.entries(byHref).map(([href, { complete, count }]) => [
+        href.replace("/portal/", ""),
+        `${count}${complete ? "" : "+"}`,
+      ])
+    );
+  };
+  // Sees everything; two open Job Cards lack a ticketing owner, and no ticket is theirs to do.
+  expect(await counts("other")).toEqual({
+    contracting: "0",
+    "job-cards": "2",
+    proposals: "0",
+    queries: "0",
+    ticketing: "0",
+    tickets: "0",
+  });
+  // Heads answer for every team: of the 121 tickets read, 61 are on open Job Cards.
+  expect(await counts("head")).toMatchObject({ "job-cards": "2", tickets: "61+" });
+  // One Job Card and its ticket are theirs; the others are not counted.
+  expect(await counts("ticketing")).toMatchObject({ "job-cards": "1", tickets: "1+" });
+  await f.t.run((ctx) => ctx.db.patch("jobCards", f.jobId, { status: "Closed" }));
+  expect(await counts("ticketing")).toMatchObject({ "job-cards": "0", tickets: "0" });
+  // A role without a page gets no number for it.
+  await f.t.run((ctx) => ctx.db.patch("staffUsers", f.ids.other, { roles: ["HR"] }));
+  expect(await counts("other")).toEqual({});
+});

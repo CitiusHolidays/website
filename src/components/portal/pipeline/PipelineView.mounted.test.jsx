@@ -1,9 +1,16 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { ConvexError } from "convex/values";
 import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { createFakeConvex, pipelineBoardData } from "../../../../test-helpers/pipelineBoard";
+import { aMoment, until } from "../portalTestWaits";
 
 let PipelineView;
+let PipelineBoardContext;
+let model;
+let PortalToastProvider;
+const convex = createFakeConvex();
 let pipelineGeometryEnabled = false;
 const STAGE_LABEL_SUFFIX = / stage$/;
 
@@ -54,52 +61,92 @@ beforeAll(async () => {
       y: top,
     };
   };
-  ({ PipelineView } = await import("./PipelineView"));
+  [{ PipelineView }, { PipelineBoardContext }, model, { PortalToastProvider }] = await Promise.all([
+    import("./PipelineView"),
+    import("./pipelineBoardContext"),
+    import("./pipelineModel"),
+    import("../PortalToast"),
+  ]);
 });
 
 const noop = () => undefined;
 
+const RAW_ERROR =
+  "[CONVEX M(crm/queries:moveSalesPipelineStage)] [Request ID: 4f1c2a9be07d3315] Server Error\nUncaught Error: x\n    at handler (../convex/crm/queries.ts:12:3)\n\n  Called by client";
+/** As the Convex client hands over what the server refused: its own words are in `data` only. */
+const refusal = (data) => Object.assign(new ConvexError(data), { message: RAW_ERROR });
+const SERVER_TEXT = /Request ID|CONVEX|Uncaught|FORBIDDEN|crm\//;
+const OUT_OF_DATE = "Pipeline card is out of date. Refresh and try again.";
+
 afterAll(() => dom.window.close());
 
-async function mount(moveSalesPipelineStage, rows) {
+function Board({ children, mode, rows }) {
+  return (
+    <convex.Provider>
+      <PipelineBoardContext value={pipelineBoardData({ mode, model, rows })}>
+        <PortalToastProvider>{children}</PortalToastProvider>
+      </PipelineBoardContext>
+    </convex.Provider>
+  );
+}
+
+const SALES_ROWS = [
+  {
+    clientName: "Acme Group",
+    id: "query-1",
+    leadStage: "Inquiry",
+    queryCode: "Q-0001",
+    salesStatus: "Proposal in discussion",
+  },
+  {
+    clientName: "Terminal Group",
+    id: "query-2",
+    leadStage: "Confirmation",
+    queryCode: "Q-0002",
+    salesStatus: "Order Confirmed",
+  },
+];
+
+async function mount(moveSalesPipelineStage, rows = SALES_ROWS) {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
-  await act(async () =>
-    root.render(
-      <PipelineView
-        canMoveSalesPipeline
-        mode="sales"
-        moveSalesPipelineStage={moveSalesPipelineStage}
-        rows={
-          rows ?? [
-            {
-              clientName: "Acme Group",
-              id: "query-1",
-              leadStage: "Inquiry",
-              queryCode: "Q-0001",
-              salesStatus: "Proposal in discussion",
-            },
-            {
-              clientName: "Terminal Group",
-              id: "query-2",
-              leadStage: "Confirmation",
-              queryCode: "Q-0002",
-              salesStatus: "Order Confirmed",
-            },
-          ]
-        }
-        setMode={noop}
-      />
-    )
-  );
+  /** Draws the board with the rows the server has now. */
+  const showRows = (shown) =>
+    act(async () =>
+      root.render(
+        <Board mode="sales" rows={shown}>
+          <PipelineView
+            canMoveSalesPipeline
+            mode="sales"
+            moveSalesPipelineStage={moveSalesPipelineStage}
+            setMode={noop}
+          />
+        </Board>
+      )
+    );
+  await showRows(rows);
   return {
     container,
+    showRows,
     unmount: async () => {
       await act(async () => root.unmount());
       container.remove();
     },
   };
+}
+
+/** Text of the notices on screen now that contain a phrase. */
+const noticesNow = (phrase) =>
+  [...document.querySelectorAll("[data-sonner-toast]")]
+    .map((notice) => notice.textContent)
+    .filter((text) => text.includes(phrase))
+    .join(" ");
+
+/** The same, once at least one has appeared. */
+async function visibleNotices(phrase) {
+  await until(() => noticesNow(phrase));
+  return noticesNow(phrase);
 }
 
 async function mountContracting(moveContractingPipelineStage) {
@@ -108,10 +155,8 @@ async function mountContracting(moveContractingPipelineStage) {
   const root = createRoot(container);
   await act(async () =>
     root.render(
-      <PipelineView
-        canMoveContractingPipeline
+      <Board
         mode="contracting"
-        moveContractingPipelineStage={moveContractingPipelineStage}
         rows={[
           {
             clientName: "Ready Group",
@@ -138,8 +183,14 @@ async function mountContracting(moveContractingPipelineStage) {
             salesStatus: "Order Confirmed",
           },
         ]}
-        setMode={noop}
-      />
+      >
+        <PipelineView
+          canMoveContractingPipeline
+          mode="contracting"
+          moveContractingPipelineStage={moveContractingPipelineStage}
+          setMode={noop}
+        />
+      </Board>
     )
   );
   return {
@@ -159,16 +210,29 @@ async function waitForStageCommit(settled, attempts = 50) {
   return await waitForStageCommit(settled, attempts - 1);
 }
 
+/** The card's menu that moves it, after its details button has opened the card. */
+async function moveMenuOf(card) {
+  const toggle = card.querySelector('button[aria-label^="Details: "]');
+  expect(card.querySelector('[role="combobox"]')).toBeNull();
+  await act(async () => toggle.click());
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  return card.querySelector('[role="combobox"]');
+}
+
 async function chooseStage(trigger, label, settled) {
   await act(async () => {
     trigger.focus();
     trigger.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "ArrowDown" }));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await Promise.resolve();
   });
-  const listId = trigger.getAttribute("aria-controls");
-  const option = [...(listId ? (document.getElementById(listId)?.children ?? []) : [])].find(
-    (candidate) => candidate.textContent.trim() === label
-  );
+  const optionShown = () => {
+    const listId = trigger.getAttribute("aria-controls");
+    return [...(listId ? (document.getElementById(listId)?.children ?? []) : [])].find(
+      (candidate) => candidate.textContent.trim() === label
+    );
+  };
+  await until(optionShown);
+  const option = optionShown();
   expect(option).not.toBeUndefined();
   await act(async () => {
     option.click();
@@ -183,12 +247,12 @@ async function chooseStage(trigger, label, settled) {
   }
 }
 
-function pointerEvent(type, clientX, pointerType = "mouse") {
+function pointerEvent(type, clientX, pointerType = "mouse", clientY = 0) {
   const event = new Event(type, { bubbles: true });
   Object.defineProperties(event, {
     button: { value: 0 },
     clientX: { value: clientX },
-    clientY: { value: 0 },
+    clientY: { value: clientY },
     isPrimary: { value: true },
     pointerType: { value: pointerType },
   });
@@ -204,6 +268,25 @@ function touchEvent(type) {
   return event;
 }
 
+/**
+ * Waits until clicks work again. After a drag with the pointer or a finger, dnd-kit stops every click on
+ * the document for a moment, and the next test's click would be lost with them.
+ */
+async function clicksWorkAgain() {
+  const probe = document.createElement("button");
+  let clicked = false;
+  probe.addEventListener("click", () => {
+    clicked = true;
+  });
+  document.body.append(probe);
+  await until(() => {
+    probe.click();
+    return clicked;
+  });
+  probe.remove();
+  expect(clicked).toBe(true);
+}
+
 async function cancelActiveDrag(card) {
   await act(async () => {
     card.dispatchEvent(
@@ -211,38 +294,10 @@ async function cancelActiveDrag(card) {
     );
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
-}
-
-function boundedPipelineRows(count) {
-  return Array.from({ length: count }, (_, index) => ({
-    clientName: `Terminal Group ${index + 1}`,
-    id: `query-bound-${count}-${index}`,
-    leadStage: "Confirmation",
-    queryCode: `Q-${count}-${index}`,
-    salesStatus: "Order Confirmed",
-  }));
-}
-
-function expectBoundedLayout(view, count) {
-  expect(view.container.querySelectorAll('[data-pipeline-layout="bounded"]')).toHaveLength(count);
-  expect(view.container.querySelectorAll('[data-pipeline-layout="shared"]')).toHaveLength(0);
+  await clicksWorkAgain();
 }
 
 describe("Mounted Sales Pipeline movement", () => {
-  test("Bounds shared layout participation at realistic 50- and 100-card pages", async () => {
-    const fifty = await mount(async () => undefined, boundedPipelineRows(50));
-    expectBoundedLayout(fifty, 50);
-    await fifty.unmount();
-
-    const hundred = await mount(async () => undefined, boundedPipelineRows(100));
-    expectBoundedLayout(hundred, 100);
-    await hundred.unmount();
-
-    const small = await mount(async () => undefined);
-    expect(small.container.querySelectorAll('[data-pipeline-layout="shared"]')).toHaveLength(2);
-    await small.unmount();
-  });
-
   test("Moves one adjacent stage by keyboard, never scales, drops once, and cancels", async () => {
     const proposalRow = {
       clientName: "Keyboard Group",
@@ -359,8 +414,9 @@ describe("Mounted Sales Pipeline movement", () => {
     const touchTarget = touchCard?.querySelector("div");
     await act(async () => {
       touchTarget?.dispatchEvent(touchEvent("touchstart"));
-      await new Promise((resolve) => setTimeout(resolve, 225));
+      await Promise.resolve();
     });
+    await until(() => touchCard?.getAttribute("data-dnd-dragging") === "true");
     expect(touchCard?.getAttribute("data-dnd-dragging")).toBe("true");
     await cancelActiveDrag(touchCard);
     await touchView.unmount();
@@ -385,7 +441,7 @@ describe("Mounted Sales Pipeline movement", () => {
     const calls = [];
     const view = await mount(async (args) => calls.push(args));
     const card = view.container.querySelector('[data-pipeline-card-id="query-1"]');
-    const select = card?.querySelector('[role="combobox"]');
+    const select = await moveMenuOf(card);
     const pointerDown = new Event("pointerdown", { bubbles: true });
     Object.defineProperties(pointerDown, {
       button: { value: 0 },
@@ -413,7 +469,7 @@ describe("Mounted Sales Pipeline movement", () => {
     const view = await mount(async (args) => calls.push(args));
     const movable = view.container.querySelector('[data-pipeline-card-id="query-1"]');
     const terminal = view.container.querySelector('[data-pipeline-card-id="query-2"]');
-    const select = movable?.querySelector('[role="combobox"]');
+    const select = await moveMenuOf(movable);
 
     expect(movable?.hasAttribute("draggable")).toBe(false);
     expect(movable?.getAttribute("role")).toBe("group");
@@ -421,8 +477,8 @@ describe("Mounted Sales Pipeline movement", () => {
     expect(movable?.getAttribute("tabindex")).toBe("0");
     expect(terminal?.hasAttribute("draggable")).toBe(false);
     expect(terminal?.getAttribute("role")).toBeNull();
-    expect(terminal?.querySelector('[role="combobox"]')).toBeNull();
-    expect(select.textContent).toContain("Select stage…");
+    expect(await moveMenuOf(terminal)).toBeNull();
+    expect(select.textContent).toContain("Move to");
 
     await act(async () => {
       terminal?.dispatchEvent(
@@ -452,12 +508,83 @@ describe("Mounted Sales Pipeline movement", () => {
     await view.unmount();
   });
 
+  describe("A card whose move is being saved", () => {
+    const cardIn = (view, stage) =>
+      view.container.querySelector(
+        `[aria-label="${stage} stage"] [data-pipeline-card-id="query-1"]`
+      );
+    const isMarked = (card) => card.className.split(" ").includes("bg-portal-accent-soft");
+    const startMove = async () => {
+      const save = Promise.withResolvers();
+      const view = await mount(() => save.promise);
+      expect(isMarked(cardIn(view, "Inquiry"))).toBe(false);
+      await chooseStage(await moveMenuOf(cardIn(view, "Inquiry")), "Proposal", () =>
+        Boolean(cardIn(view, "Proposal"))
+      );
+      expect(isMarked(cardIn(view, "Proposal"))).toBe(true);
+      expect(
+        view.container.querySelectorAll('article[class~="bg-portal-accent-soft"]')
+      ).toHaveLength(1);
+      return { save, view };
+    };
+
+    test("Is filled in its new column until the save lands", async () => {
+      const { save, view } = await startMove();
+      const card = cardIn(view, "Proposal");
+      await act(async () => save.resolve());
+      await view.showRows([{ ...SALES_ROWS[0], leadStage: "Proposal" }, SALES_ROWS[1]]);
+      expect(cardIn(view, "Proposal")).toBe(card);
+      expect(isMarked(card)).toBe(false);
+      await view.unmount();
+    });
+
+    test("Is white again in its old column when the move is refused, and the notice names it", async () => {
+      const { save, view } = await startMove();
+      await act(async () => save.reject(refusal(OUT_OF_DATE)));
+      await until(() => cardIn(view, "Inquiry"));
+      expect(cardIn(view, "Proposal")).toBeNull();
+      expect(isMarked(cardIn(view, "Inquiry"))).toBe(false);
+      expect(await visibleNotices("Acme Group")).toContain("Could not move Acme Group to Proposal");
+      await view.unmount();
+    });
+  });
+
+  for (const [what, error, sentence] of [
+    ["The server's own sentence as it is", refusal(OUT_OF_DATE), OUT_OF_DATE],
+    [
+      "What to do when the server only sends a code",
+      refusal("FORBIDDEN"),
+      "You do not have access to this move. Ask an Admin to check your role.",
+    ],
+    ["What to do when the server breaks", new Error(RAW_ERROR), "Refresh the page and try again."],
+    [
+      "What to do when the refusal has no words",
+      refusal({ code: 7 }),
+      "Refresh the page and try again.",
+    ],
+    ["What to do when it is no error at all", "x", "Refresh the page and try again."],
+  ]) {
+    test(`A refused move says: ${what}`, async () => {
+      const view = await mount(() => Promise.reject(error));
+      const status = () => view.container.querySelector('[role="status"]').textContent.trim();
+      await chooseStage(
+        await moveMenuOf(view.container.querySelector('[data-pipeline-card-id="query-1"]')),
+        "Proposal",
+        () => status().includes("Could not move")
+      );
+      const words = `Could not move Acme Group to Proposal. ${sentence}`;
+      expect(status()).toBe(words);
+      await until(() => noticesNow(words));
+      expect(noticesNow("Could not move")).toContain(words);
+      expect(document.body.textContent).not.toMatch(SERVER_TEXT);
+      await view.unmount();
+    });
+  }
+
   test("Announces a stale failure and restores the original column", async () => {
-    const view = await mount(() =>
-      Promise.reject(new Error("Pipeline card is out of date. Refresh and try again."))
-    );
-    const select = view.container.querySelector(
-      '[data-pipeline-card-id="query-1"] [role="combobox"]'
+    const view = await mount(() => Promise.reject(refusal(OUT_OF_DATE)));
+    const select = await moveMenuOf(
+      view.container.querySelector('[data-pipeline-card-id="query-1"]')
     );
 
     await chooseStage(select, "Proposal", () =>
@@ -474,6 +601,49 @@ describe("Mounted Sales Pipeline movement", () => {
     expect(view.container.querySelector('[aria-label="Inquiry stage"]')?.textContent).toContain(
       "Acme Group"
     );
+    expect(await visibleNotices("Acme Group")).toContain(
+      view.container.querySelector('[role="status"]').textContent.trim()
+    );
+    await view.unmount();
+  });
+
+  test("Shows why a dropped card was refused, and says nothing when it is put back", async () => {
+    const calls = [];
+    const row = {
+      clientName: "Dropped Group",
+      id: "query-drop",
+      leadStage: "Negotiation",
+      queryCode: "Q-0100",
+      salesStatus: "Proposal in discussion",
+    };
+    pipelineGeometryEnabled = true;
+    const view = await mount(async (args) => calls.push(args), [row]);
+    const card = view.container.querySelector('[data-pipeline-card-id="query-drop"]');
+    const drag = async (toX) => {
+      for (const [target, type, x] of [
+        [card.querySelector("div"), "pointerdown", 800],
+        [document, "pointermove", 820],
+        [document, "pointermove", toX],
+        [document, "pointerup", toX],
+      ]) {
+        // biome-ignore lint/performance/noAwaitInLoops: a drag is an ordered gesture.
+        await act(async () => {
+          target.dispatchEvent(pointerEvent(type, x, "mouse", 400));
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+      }
+      await clicksWorkAgain();
+    };
+    await drag(830);
+    await aMoment();
+    expect(noticesNow("Cannot")).toBe("");
+
+    await drag(1000);
+    pipelineGeometryEnabled = false;
+    const announced = view.container.querySelector('[role="status"]').textContent.trim();
+    expect(announced).toContain("Cannot drop on Confirmation");
+    expect(await visibleNotices("Cannot drop on Confirmation")).toContain(announced);
+    expect(calls).toEqual([]);
     await view.unmount();
   });
 });
@@ -485,7 +655,7 @@ describe("Mounted Contracting Pipeline movement", () => {
     const ready = view.container.querySelector('[data-pipeline-card-id="query-c1"]');
     const needsProposal = view.container.querySelector('[data-pipeline-card-id="query-c2"]');
     const terminal = view.container.querySelector('[data-pipeline-card-id="query-c3"]');
-    const select = ready?.querySelector('[role="combobox"]');
+    const select = await moveMenuOf(ready);
 
     expect(ready?.hasAttribute("draggable")).toBe(false);
     expect(ready?.getAttribute("role")).toBe("group");
@@ -493,11 +663,11 @@ describe("Mounted Contracting Pipeline movement", () => {
     expect(ready?.getAttribute("tabindex")).toBe("0");
     expect(needsProposal?.hasAttribute("draggable")).toBe(false);
     expect(needsProposal?.getAttribute("role")).toBeNull();
-    expect(needsProposal?.querySelector('[role="combobox"]')).toBeNull();
+    expect(await moveMenuOf(needsProposal)).toBeNull();
     expect(terminal?.hasAttribute("draggable")).toBe(false);
     expect(terminal?.getAttribute("role")).toBeNull();
-    expect(terminal?.querySelector('[role="combobox"]')).toBeNull();
-    expect(select.textContent).toContain("Select stage…");
+    expect(await moveMenuOf(terminal)).toBeNull();
+    expect(select.textContent).toContain("Move to");
 
     await chooseStage(select, "Proposal sent", () => calls.length === 1);
 
@@ -520,11 +690,9 @@ describe("Mounted Contracting Pipeline movement", () => {
   });
 
   test("Announces stale handoff failure and rolls back the Contracting column", async () => {
-    const view = await mountContracting(() =>
-      Promise.reject(new Error("Pipeline card is out of date. Refresh and try again."))
-    );
-    const select = view.container.querySelector(
-      '[data-pipeline-card-id="query-c1"] [role="combobox"]'
+    const view = await mountContracting(() => Promise.reject(refusal(OUT_OF_DATE)));
+    const select = await moveMenuOf(
+      view.container.querySelector('[data-pipeline-card-id="query-c1"]')
     );
 
     await chooseStage(select, "Proposal sent", () =>

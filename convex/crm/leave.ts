@@ -5,6 +5,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { mutation, query } from "../_generated/server";
 import type { RuntimeObject } from "../lib/runtimeValues";
 import { propertiesWhen } from "../lib/runtimeValues";
+import { calendarWeek, LEAVE_LOOKBACK_DAYS, listSet } from "./figureLists";
 import {
   canApproveLeaveAsHead,
   getLeaveApprovalActionsForApprover,
@@ -16,6 +17,7 @@ import {
   resolveLeaveHeadApproverId,
   resolveLeaveHrCopyStaffId,
 } from "./leaveApprovers";
+import { hasLapseEntry } from "./leaveLapse";
 import {
   calculateLeaveDecision,
   fiscalYearForDate,
@@ -56,8 +58,10 @@ import {
   leaveBalanceListResultValidator,
   leaveIdResultValidator,
   leaveListPageResultValidator,
+  leaveListRowResultValidator,
 } from "./peopleWorkflowReturnContracts";
-import { assertReferenceDate } from "./referenceTimePolicy";
+import { assertReferenceDate, shiftCalendarDate } from "./referenceTimePolicy";
+import { assertStillAsSeen, seenArgs, seenDate, seenText } from "./seenValues";
 
 const leaveStatusValidator = v.union(
   v.literal("Pending"),
@@ -151,14 +155,19 @@ async function upsertLeaveBalance(
   }
   const now = Date.now();
   const usedDays = Math.max((base.usedDays ?? 0) + deltaUsedDays, 0);
-  const availableDays = Math.max(
-    (base.openingDays ?? 0) +
-      (base.accruedDays ?? 0) +
-      (base.carriedForwardDays ?? 0) -
-      usedDays -
-      (base.encashableDays ?? 0),
-    0
-  );
+  // The lapse empties the balance without touching its other figures, so adding those up again
+  // would hand back days that are gone.
+  const lapsed = await hasLapseEntry(ctx, staff._id, fiscalYear, leaveType);
+  const availableDays = lapsed
+    ? 0
+    : Math.max(
+        (base.openingDays ?? 0) +
+          (base.accruedDays ?? 0) +
+          (base.carriedForwardDays ?? 0) -
+          usedDays -
+          (base.encashableDays ?? 0),
+        0
+      );
   const patch = {
     accruedDays: base.accruedDays ?? 0,
     availableDays,
@@ -180,6 +189,18 @@ async function upsertLeaveBalance(
   });
 }
 
+/** The approved days this leave still holds: its usage entry, unless that was taken back. */
+async function activeLeaveUsage(ctx: MutationCtx, leaveId: Id<"staffLeaveRecords">) {
+  const entries = await ctx.db
+    .query("staffLeaveLedger")
+    .withIndex("by_leaveRecordId", (q) => q.eq("leaveRecordId", leaveId))
+    .collect();
+  const usages = entries.filter((entry) => entry.entryType === "usage");
+  const reversals = entries.filter((entry) => entry.entryType === "reversal").length;
+  const [latest] = usages.slice(-1);
+  return latest && usages.length > reversals ? latest : null;
+}
+
 async function ledgerUsageForApprovedLeave(
   ctx: MutationCtx,
   access: PortalAccess,
@@ -188,11 +209,7 @@ async function ledgerUsageForApprovedLeave(
 ) {
   const leaveType = ensureLeaveType(leave.leaveType ?? "Casual");
   const fiscalYear = fiscalYearForDate(leave.startDate);
-  const existing = await ctx.db
-    .query("staffLeaveLedger")
-    .withIndex("by_leaveRecordId", (q) => q.eq("leaveRecordId", leave._id))
-    .collect();
-  if (existing.some((entry) => entry.entryType === "usage")) {
+  if (await activeLeaveUsage(ctx, leave._id)) {
     return;
   }
   const days = inclusiveLeaveDays(leave.startDate, leave.endDate);
@@ -210,7 +227,36 @@ async function ledgerUsageForApprovedLeave(
   await upsertLeaveBalance(ctx, staff, fiscalYear, leaveType, days);
 }
 
-async function canSeeLeave(
+/**
+ * Gives back the days an approved leave took. It takes back the entry that was written, not what
+ * the record says now, so the days return to the year and type they came from.
+ */
+async function reverseLeaveUsage(
+  ctx: MutationCtx,
+  access: PortalAccess,
+  leaveId: Id<"staffLeaveRecords">,
+  staff: Doc<"staffUsers">,
+  reason: string
+) {
+  const usage = await activeLeaveUsage(ctx, leaveId);
+  if (!usage) {
+    return;
+  }
+  await insertWithE2eOwnership(ctx, "staffLeaveLedger", {
+    createdAt: Date.now(),
+    createdBy: access.authUserId ?? "system",
+    days: usage.days,
+    entryType: "reversal",
+    fiscalYear: usage.fiscalYear,
+    leaveRecordId: leaveId,
+    leaveType: usage.leaveType,
+    note: reason,
+    staffId: usage.staffId,
+  });
+  await upsertLeaveBalance(ctx, staff, usage.fiscalYear, usage.leaveType, -usage.days);
+}
+
+export async function canSeeLeave(
   ctx: QueryCtx,
   access: PortalAccess,
   leave: Doc<"staffLeaveRecords">,
@@ -260,7 +306,7 @@ function leaveFinalReviewStatus(
   return finalAuthorityId ? "Pending" : "Approved";
 }
 
-async function loadVisibleLeaveListRow(
+export async function loadVisibleLeaveListRow(
   ctx: QueryCtx,
   access: PortalAccess,
   leave: Doc<"staffLeaveRecords">,
@@ -333,30 +379,72 @@ async function loadVisibleLeaveListRow(
   };
 }
 
+/** The newest leave first. With a day, the leave that can touch its week, the latest start first. */
+function leaveListSource(
+  ctx: QueryCtx,
+  status: Doc<"staffLeaveRecords">["status"] | undefined,
+  weekOf: string
+) {
+  const records = ctx.db.query("staffLeaveRecords");
+  if (weekOf) {
+    const { weekEnd, weekStart } = calendarWeek(weekOf);
+    return records
+      .withIndex("by_startDate", (q) =>
+        q
+          .gte("startDate", shiftCalendarDate(weekStart, -LEAVE_LOOKBACK_DAYS))
+          .lte("startDate", weekEnd)
+      )
+      .order("desc");
+  }
+  return status
+    ? records.withIndex("by_status_and_createdAt", (q) => q.eq("status", status)).order("desc")
+    : records.withIndex("by_createdAt").order("desc");
+}
+
 export const list = query({
   args: {
     paginationOpts: paginationOptsValidator,
+    /** The reader's own day, YYYY-MM-DD, whose week "awayThisWeek" means. */
+    referenceDate: v.optional(v.string()),
+    show: v.optional(v.literal("awayThisWeek")),
     staffId: v.optional(v.string()),
     status: v.optional(leaveStatusValidator),
   },
   handler: async (ctx, args) => {
+    const set = listSet("staffLeaveRecords", args.show);
+    const today = set ? assertReferenceDate(args.referenceDate ?? "") : "";
     const [access, staffRows, page] = await Promise.all([
       requireStaff(ctx, PERMISSIONS.VIEW_LEAVE),
       ctx.db.query("staffUsers").withIndex("by_name").take(500),
-      applyCrmCursorFilters(
-        ctx.db.query("staffLeaveRecords").withIndex("by_createdAt").order("desc"),
-        { equals: { staffId: args.staffId, status: args.status } }
-      ).paginate(boundedPaginationOptions(args.paginationOpts)),
+      applyCrmCursorFilters(leaveListSource(ctx, args.status, today), {
+        equals: { staffId: args.staffId, status: args.status },
+      }).paginate(boundedPaginationOptions(args.paginationOpts)),
     ]);
     const approverCache = new Map<string, Id<"staffUsers"> | null>();
 
-    const result = await mapInBoundedBatches(page.page, (leave) =>
+    const shown = set ? page.page.filter((leave) => set.holds(leave, today)) : page.page;
+    const result = await mapInBoundedBatches(shown, (leave) =>
       loadVisibleLeaveListRow(ctx, access, leave, staffRows, approverCache)
     );
 
     return { ...page, page: compactPageItems(result.filter(isDefined)) };
   },
   returns: leaveListPageResultValidator,
+});
+
+export const getListRow = query({
+  args: { leaveId: v.string() },
+  handler: async (ctx, args) => {
+    const access = await requireStaff(ctx, PERMISSIONS.VIEW_LEAVE);
+    const leaveId = ctx.db.normalizeId("staffLeaveRecords", args.leaveId);
+    const leave = leaveId ? await ctx.db.get("staffLeaveRecords", leaveId) : null;
+    if (!leave) {
+      return null;
+    }
+    const staffRows = await ctx.db.query("staffUsers").withIndex("by_name").take(500);
+    return await loadVisibleLeaveListRow(ctx, access, leave, staffRows, new Map());
+  },
+  returns: leaveListRowResultValidator,
 });
 
 interface CreateLeaveArgs {
@@ -858,6 +946,7 @@ export const update = mutation({
     leaveId: v.string(),
     leaveType: v.optional(leaveTypeValidator),
     reason: v.optional(v.string()),
+    ...seenArgs,
     startDate: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
@@ -883,6 +972,12 @@ export const update = mutation({
       "Leave start date",
       "Leave end date"
     );
+    assertStillAsSeen(args, {
+      endDate: seenDate("End Date", leave.endDate),
+      leaveType: seenText("Leave Type", leave.leaveType || "Casual"),
+      reason: seenText("Reason for Leave", leave.reason),
+      startDate: seenDate("Start Date", leave.startDate),
+    });
     const patch: RuntimeObject = {};
     patch.updatedAt = Date.now();
     if (args.leaveType !== undefined) {
@@ -898,6 +993,19 @@ export const update = mutation({
       patch.reason = args.reason.trim();
     }
     await patchWithE2eOwnership(ctx, "staffLeaveRecords", leaveId, patch);
+    const [changed, staff] = await Promise.all([
+      ctx.db.get("staffLeaveRecords", leaveId),
+      ctx.db.get("staffUsers", leave.staffId),
+    ]);
+    const movesDays =
+      changed &&
+      (changed.leaveType !== leave.leaveType ||
+        changed.startDate !== leave.startDate ||
+        changed.endDate !== leave.endDate);
+    if (staff && movesDays && (await activeLeaveUsage(ctx, leaveId))) {
+      await reverseLeaveUsage(ctx, access, leaveId, staff, "Approved leave changed");
+      await ledgerUsageForApprovedLeave(ctx, access, changed, staff);
+    }
     await createActivity(ctx, access, {
       action: "updated",
       entityId: leaveId,
@@ -929,10 +1037,11 @@ export const remove = mutation({
       throw new ConvexError("Leave record not found");
     }
 
-    const [staff] = await Promise.all([
-      ctx.db.get("staffUsers", leave.staffId),
-      ctx.db.delete("staffLeaveRecords", leaveId),
-    ]);
+    const staff = await ctx.db.get("staffUsers", leave.staffId);
+    if (staff) {
+      await reverseLeaveUsage(ctx, access, leaveId, staff, "Approved leave deleted");
+    }
+    await ctx.db.delete("staffLeaveRecords", leaveId);
 
     await createActivity(ctx, access, {
       action: "deleted",

@@ -47,4 +47,14 @@ describe("QueriesLoadingPanel", () => {
 
     await act(async () => root.unmount());
   });
+
+  test("Draws one full page of the loaded table: its eight columns and 25 rows", async () => {
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    await act(async () => root.render(<QueriesLoadingPanel />));
+    const [header, ...rows] = container.querySelectorAll("[data-skeleton-row]");
+    expect(header.children).toHaveLength(8);
+    expect(rows).toHaveLength(25);
+    await act(async () => root.unmount());
+  });
 });

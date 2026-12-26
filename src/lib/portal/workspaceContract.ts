@@ -19,6 +19,44 @@ export const SPREADSHEET_MODALS = [
   "visaExport",
 ] as const;
 
+/** What a delete command removes, by the id it is sent. */
+const DELETED_RECORDS = {
+  approvalId: "approval",
+  expenseId: "expense",
+  hotelId: "hotel",
+  invoiceId: "invoice",
+  jobCardId: "Job Card",
+  leaveId: "leave",
+  pnrId: "PNR",
+  proposalId: "Proposal",
+  queryId: "Query",
+  seatAllocationId: "seat",
+  staffId: "staff member",
+  ticketId: "ticket",
+  tourManagerId: "tour manager",
+  travellerId: "traveller",
+  visaRecordId: "visa record",
+} as const;
+
+/** The arguments of a delete command: the id of one of the records above. */
+export type DeleteArgs = { [IdField in keyof typeof DELETED_RECORDS]?: string };
+
+/** The title of the question before Delete. Its text says which record of that kind goes. */
+export function deleteQuestionTitle(args: DeleteArgs) {
+  const [, noun = "record"] =
+    Object.entries(DELETED_RECORDS).find(([idField]) => idField in args) ?? [];
+  return `Delete this ${noun}?`;
+}
+
+/** Dialogs that show files and save nothing of their own. */
+export const READ_ONLY_MODALS = [
+  "queryAttachments",
+  "proposalAttachments",
+  "proposalFinalizedPdf",
+] as const;
+
+export const COMMERCIAL_FILES_MODAL = "commercialFiles";
+
 export type SpreadsheetModalId = (typeof SPREADSHEET_MODALS)[number];
 
 export const INITIAL_FORM = {
@@ -69,9 +107,11 @@ export const INITIAL_FORM = {
   epayAmount: "",
   expectedAmount: "",
   expenseDate: "",
+  expenseId: "",
   expenseType: "jobCard",
   extensionOfTour: "No",
   fareType: "",
+  flightGroupId: "",
   foodPreference: "Veg",
   fullName: "",
   gender: "",
@@ -123,6 +163,7 @@ export const INITIAL_FORM = {
   queryType: "MICE",
   reason: "",
   receivedAmount: "",
+  rejectAs: "",
   reportingManagerName: "",
   reportingManagerStaffId: "",
   roomCount: "",
@@ -190,6 +231,7 @@ export interface TravelBatchOwnerSource {
   destination?: string;
   id?: string;
   jobCardId?: string;
+  jobCode?: string;
   operationsOwnerId?: string;
   operationsOwnerName?: string;
   roomCount?: number | string;
@@ -221,7 +263,7 @@ export type TravelBatchModalInitial = Partial<
     | "travelEndDate"
     | "travelStartDate"
   >
->;
+> & { _linkedRecordId?: string; _linkedRecordLabel?: string };
 
 function travelBatchOwnerInitial(source: TravelBatchOwnerSource): TravelBatchModalInitial {
   return {
@@ -251,6 +293,8 @@ export function buildTravelBatchModalInitial({
   if (batch) {
     return {
       ...travelBatchOwnerInitial(batch),
+      _linkedRecordId: batch.jobCardId,
+      _linkedRecordLabel: job?.jobCode || "",
       batchReference: batch.batchReference || "",
       entityId: batch.id,
       jobCardId: batch.jobCardId,

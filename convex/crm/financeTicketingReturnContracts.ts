@@ -1,6 +1,6 @@
 import { paginationResultValidator } from "convex/server";
 import { v } from "convex/values";
-import { expenseCurrencyValidator } from "./financeValidators";
+import { currencyAmountsValidator, expenseCurrencyValidator } from "./financeValidators";
 import {
   foodPreferenceValidator,
   paymentTypeValidator,
@@ -19,6 +19,7 @@ const reviewStatusValidator = v.union(
 export const invoiceOutputValidator = v.object({
   balanceAmount: v.number(),
   clientName: v.string(),
+  createdAt: isoDateTimeValidator,
   dueDate: v.string(),
   expectedAmount: v.number(),
   generatedAt: v.union(isoDateTimeValidator, v.null()),
@@ -37,6 +38,7 @@ export const invoiceOutputValidator = v.object({
 });
 export const invoiceListResultValidator = v.array(invoiceOutputValidator);
 export const invoiceListPageResultValidator = paginationResultValidator(invoiceOutputValidator);
+export const invoiceListRowResultValidator = v.union(invoiceOutputValidator, v.null());
 export const invoiceIdResultValidator = v.object({ id: v.id("invoices") });
 
 const expenseProofValidator = v.union(
@@ -81,6 +83,7 @@ export const expenseOutputValidator = v.object({
     v.literal("Pending"),
     v.literal("Reimbursed")
   ),
+  rejectionReason: v.string(),
   submittedForApprovalAt: v.union(isoDateTimeValidator, v.null()),
   tourManagerName: v.string(),
 });
@@ -91,7 +94,9 @@ export const expenseIdResultValidator = v.object({ id: v.id("expenseEntries") })
 
 const financePnlRowValidator = v.object({
   clientName: v.string(),
+  // INR only, like the profit and margin worked out from it.
   expense: v.number(),
+  expenseOtherCurrencies: v.optional(currencyAmountsValidator),
   id: v.id("jobCards"),
   jobCode: v.string(),
   marginPercent: v.number(),
@@ -127,10 +132,13 @@ export const financeOverviewResultValidator = v.object({
     advancePipeline: v.number(),
     expectedCollections: v.number(),
     pendingExpenseApprovals: v.number(),
+    pendingExpenseApprovalsOtherCurrencies: v.optional(currencyAmountsValidator),
     pendingReimbursements: v.number(),
+    pendingReimbursementsOtherCurrencies: v.optional(currencyAmountsValidator),
   }),
   summary: v.object({
     approvedExpenses: v.number(),
+    approvedExpensesOtherCurrencies: v.optional(currencyAmountsValidator),
     clientOutstanding: v.number(),
     totalRevenue: v.number(),
   }),
@@ -154,9 +162,11 @@ export const pnrOutputValidator = v.object({
 });
 export const pnrListResultValidator = v.array(pnrOutputValidator);
 export const pnrListPageResultValidator = paginationResultValidator(pnrOutputValidator);
+export const pnrListRowResultValidator = v.union(pnrOutputValidator, v.null());
 export const pnrIdResultValidator = v.object({ id: v.id("pnrs") });
 
 export const ticketOutputValidator = v.object({
+  airline: v.string(),
   cabinClass: v.string(),
   clientName: v.string(),
   createdAt: isoDateTimeValidator,
@@ -167,6 +177,7 @@ export const ticketOutputValidator = v.object({
   paymentType: paymentTypeValidator,
   pnrCode: v.string(),
   pnrId: v.union(v.id("pnrs"), v.null()),
+  route: v.string(),
   seatNumber: v.string(),
   seatPreference: v.string(),
   ticketNumber: v.string(),
@@ -200,6 +211,10 @@ export const seatAllocationOutputValidator = v.object({
 export const seatAllocationListResultValidator = v.array(seatAllocationOutputValidator);
 export const seatAllocationListPageResultValidator = paginationResultValidator(
   seatAllocationOutputValidator
+);
+export const seatAllocationListRowResultValidator = v.union(
+  seatAllocationOutputValidator,
+  v.null()
 );
 export const seatAllocationIdResultValidator = v.object({ id: v.id("seatAllocations") });
 

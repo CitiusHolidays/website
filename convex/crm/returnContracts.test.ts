@@ -546,6 +546,7 @@ describe("Dashboard return contracts", () => {
           confirmedJobs: 0,
           departures30d: 0,
           jobCardsOpen: 0,
+          jobCardsPending: 0,
           outstandingAmount: 0,
           paymentPending: 0,
           pendingApprovals: 0,

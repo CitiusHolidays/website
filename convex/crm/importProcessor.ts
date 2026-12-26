@@ -1,3 +1,4 @@
+import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { resolveRoomCategory, resolveTravellerRoomFields } from "../lib/roomTypes";
@@ -5,10 +6,19 @@ import type { RuntimeObject, RuntimeValue } from "../lib/runtimeValues";
 import { propertiesWhen } from "../lib/runtimeValues";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import type { InternalPassengerImportRow } from "./importRows";
-import { classifyImportError, publicImportErrorMessage } from "./importWorkerPolicy";
+import {
+  classifyImportError,
+  publicImportErrorMessage,
+  ROW_OUTSIDE_GROUP_MESSAGE,
+} from "./importWorkerPolicy";
 import { createActivity, jobCardRecordGrant, PERMISSIONS, type PortalAccess } from "./lib";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { buildTravellerListSearchText, markListSearchDirty } from "./listSearch";
+import {
+  isPnrInGroup,
+  type TravellerGroupScope,
+  travellerInGroupScope,
+} from "./tourManagerGroupScope";
 import { logParentalConsentChange, parentalConsentDecisionFor } from "./travellerGuardianConsent";
 import { minorReferenceDate, resolveMinorStatus } from "./travellerGuardianPolicy";
 
@@ -19,11 +29,15 @@ const CONSENT_IGNORED_MESSAGE =
 const CONSENT_NOT_PERMITTED_MESSAGE =
   "Parental consent ignored: only staff who can edit travellers can record or clear it.";
 
+/** The row is saved; the PNR is not this group's to change, so its blank details were not filled. */
+export const PNR_LEFT_MESSAGE = "The PNR details were left as they were.";
+
 export interface TravellerDoc {
   _id: Id<"travellers">;
   fullName: string;
   importKey?: string;
   jobCardId: Id<"jobCards">;
+  travelBatchId?: Id<"travelBatches">;
   visaStatus?: string;
   [key: string]: RuntimeValue;
 }
@@ -63,14 +77,17 @@ export async function getOfficeVisibleJob(
   return job;
 }
 
+/** Only travellers the importer may see are matched, so a preview names nobody else. */
 export async function buildTravellerMatchIndex(
   ctx: QueryCtx,
-  jobCardId: Id<"jobCards">
+  jobCardId: Id<"jobCards">,
+  scope: TravellerGroupScope
 ): Promise<TravellerMatchIndex> {
-  const sameJob = await ctx.db
+  const onJob = await ctx.db
     .query("travellers")
     .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
     .collect();
+  const sameJob = onJob.filter((traveller) => travellerInGroupScope(scope, traveller));
 
   const byImportKey = new Map<string, TravellerDoc>();
   const byNormalizedName = new Map<string, TravellerDoc>();
@@ -142,6 +159,16 @@ function registerTravellerInIndex(index: TravellerMatchIndex, traveller: Travell
 function includeText(value: string | undefined): value is string {
   return value !== undefined && value.trim() !== "";
 }
+
+function assertRowInGroup(scope: TravellerGroupScope, row: { travelBatchId?: string }) {
+  if (!travellerInGroupScope(scope, row)) {
+    throw new ConvexError(ROW_OUTSIDE_GROUP_MESSAGE);
+  }
+}
+
+/** The key an imported flight is saved under, from its sheet and its position there. */
+export const flightGroupImportKey = (sheet: string, groupIndex: number) =>
+  `${sheet.trim().toLowerCase()}|${groupIndex}`;
 
 export async function resolveImportTravelBatchId(
   ctx: QueryCtx,
@@ -220,15 +247,17 @@ async function upsertTicketingPnr(
     entry,
     access,
     now,
+    scope,
   }: {
     jobCardId: Id<"jobCards">;
     entry: ReturnType<typeof ticketingEntries>[number];
     access: PortalAccess;
     now: number;
+    scope: TravellerGroupScope;
   }
 ) {
   if (!entry.pnrCode) {
-    return null;
+    return { leftAsIs: false, pnr: null };
   }
   const existing = await findPnrByCode(ctx, jobCardId, entry.pnrCode);
   const fareType = entry.fare ? `${entry.kind} fare ${entry.fare}` : entry.kind;
@@ -243,7 +272,11 @@ async function upsertTicketingPnr(
     if (!existing.fareType && fareType) {
       patch.fareType = fareType;
     }
-    if (Object.keys(patch).length > 1) {
+    const hasBlanksToFill = Object.keys(patch).length > 1;
+    if (hasBlanksToFill && !(await isPnrInGroup(ctx, access, scope, existing))) {
+      return { leftAsIs: true, pnr: existing };
+    }
+    if (hasBlanksToFill) {
       await patchWithE2eOwnership(ctx, "pnrs", existing._id, patch, {
         authUserId: access.authUserId,
       });
@@ -251,7 +284,7 @@ async function upsertTicketingPnr(
         authUserId: access.authUserId,
       });
     }
-    return existing;
+    return { leftAsIs: false, pnr: existing };
   }
 
   const pnrId = await insertWithE2eOwnership(
@@ -275,7 +308,7 @@ async function upsertTicketingPnr(
   await scheduleCrmMetricSync(ctx, "pnrs", String(pnrId), {
     authUserId: access.authUserId,
   });
-  return await ctx.db.get("pnrs", pnrId);
+  return { leftAsIs: false, pnr: await ctx.db.get("pnrs", pnrId) };
 }
 
 async function upsertTicketingVendor(
@@ -381,6 +414,7 @@ async function patchPnrIssuedSeatsFromImport(
   });
 }
 
+/** Whether the details of a PNR in the row were left alone, for another group's sake. */
 async function upsertTicketingRowsForTraveller(
   ctx: MutationCtx,
   {
@@ -389,17 +423,19 @@ async function upsertTicketingRowsForTraveller(
     row,
     access,
     now,
+    scope,
   }: {
     jobCardId: Id<"jobCards">;
     travellerId: Id<"travellers">;
     row: InternalPassengerImportRow;
     access: PortalAccess;
     now: number;
+    scope: TravellerGroupScope;
   }
 ) {
   const entries = ticketingEntries(row);
   if (entries.length === 0) {
-    return;
+    return false;
   }
 
   const existingTickets = await ctx.db
@@ -409,10 +445,10 @@ async function upsertTicketingRowsForTraveller(
   const ticketsByKey = indexGroupTicketsByLookupKey(existingTickets);
   const newTicketsByPnrId = new Map<string, number>();
 
-  await Promise.all(
+  const pnrsLeftAsIs = await Promise.all(
     entries.map(async (entry) => {
-      const [pnr] = await Promise.all([
-        upsertTicketingPnr(ctx, { access, entry, jobCardId, now }),
+      const [{ leftAsIs, pnr }] = await Promise.all([
+        upsertTicketingPnr(ctx, { access, entry, jobCardId, now, scope }),
         upsertTicketingVendor(ctx, { access, entry, jobCardId, now }),
       ]);
       const pnrId = pnr?._id;
@@ -435,7 +471,7 @@ async function upsertTicketingRowsForTraveller(
         await scheduleCrmMetricSync(ctx, "tickets", String(existingTicket._id), {
           authUserId: access.authUserId,
         });
-        return;
+        return leftAsIs;
       }
 
       const ticketId = await insertWithE2eOwnership(
@@ -467,6 +503,7 @@ async function upsertTicketingRowsForTraveller(
         const pnrKey = String(pnr._id);
         newTicketsByPnrId.set(pnrKey, (newTicketsByPnrId.get(pnrKey) ?? 0) + 1);
       }
+      return leftAsIs;
     })
   );
 
@@ -482,6 +519,7 @@ async function upsertTicketingRowsForTraveller(
       { authUserId: access.authUserId }
     ),
   ]);
+  return pnrsLeftAsIs.includes(true);
 }
 
 function trimmed(value: string | null | undefined, fallback = "") {
@@ -977,6 +1015,7 @@ async function saveImportedTraveller(
     matchIndex,
     now,
     row,
+    scope,
   }: {
     access: PortalAccess;
     job: Doc<"jobCards">;
@@ -984,11 +1023,22 @@ async function saveImportedTraveller(
     matchIndex: TravellerMatchIndex;
     now: number;
     row: InternalPassengerImportRow;
+    scope: TravellerGroupScope;
   }
 ): Promise<ImportedTravellerOutcome> {
   const match = findTravellerMatchInIndex(matchIndex, row);
   const importKind = row.importKind ?? "passenger";
+  if (match) {
+    assertRowInGroup(scope, match);
+  }
+  const namedBatchId = row.travelBatchId?.trim();
+  if (namedBatchId) {
+    assertRowInGroup(scope, { travelBatchId: namedBatchId });
+  }
   const travelBatchId = await resolveImportTravelBatchId(ctx, jobCardId, row);
+  if (!match || row.travelBatchId !== undefined || row.travelBatchReference !== undefined) {
+    assertRowInGroup(scope, { travelBatchId });
+  }
   const travelBatch = travelBatchId ? await ctx.db.get("travelBatches", travelBatchId) : null;
   const travellerPatch = travellerPatchForImport(row, job, now, travelBatchId, travelBatch);
   const consent = importedParentalConsent(access, row, travellerPatch, match, now);
@@ -1040,15 +1090,16 @@ async function saveImportedTraveller(
     row,
     travellerId,
   });
-  if (importKind === "passenger") {
-    await upsertTicketingRowsForTraveller(ctx, {
+  const pnrLeftAsIs =
+    importKind === "passenger" &&
+    (await upsertTicketingRowsForTraveller(ctx, {
       access,
       jobCardId,
       now,
       row,
+      scope,
       travellerId,
-    });
-  }
+    }));
   await Promise.all([
     markListSearchDirty(ctx, "travellers", String(travellerId), {
       authUserId: access.authUserId,
@@ -1070,11 +1121,15 @@ async function saveImportedTraveller(
   if (row.passportNumberHash) {
     matchIndex.byPassportHash.set(row.passportNumberHash, committedTraveller);
   }
+  const notes = [
+    consent.refused && !consent.notPermitted && CONSENT_IGNORED_MESSAGE,
+    consent.notPermitted && CONSENT_NOT_PERMITTED_MESSAGE,
+    pnrLeftAsIs && PNR_LEFT_MESSAGE,
+  ].filter(Boolean);
   return {
     committedTraveller,
     isNewTraveller,
-    ...propertiesWhen(consent.refused, () => ({ message: CONSENT_IGNORED_MESSAGE })),
-    ...propertiesWhen(consent.notPermitted, () => ({ message: CONSENT_NOT_PERMITTED_MESSAGE })),
+    ...propertiesWhen(notes.length > 0, () => ({ message: notes.join(" ") })),
     travellerId,
   };
 }
@@ -1148,6 +1203,7 @@ async function processAndRecordImportRow(
       matchIndex: args.matchIndex,
       now: args.now,
       row,
+      scope: args.scope,
     });
     recordSuccessfulImport(state, row, outcome);
   } catch (error) {
@@ -1166,6 +1222,7 @@ interface ProcessImportRowsArgs {
   logActivity?: boolean;
   matchIndex: TravellerMatchIndex;
   rows: InternalPassengerImportRow[];
+  scope: TravellerGroupScope;
 }
 
 export async function processImportRows(ctx: MutationCtx, args: ProcessImportRowsArgs) {

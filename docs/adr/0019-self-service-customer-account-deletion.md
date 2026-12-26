@@ -60,8 +60,9 @@ transaction, so it either completes or changes nothing.
   Names, contacts, nationality, amounts, payment ids, status, dates, trip and traveller count
   stay for the invoice and accounting.
 - Journey Entitlements are revoked (`revokedAt`), their owner becomes the same tombstone and the
-  profile link is removed. The row stays as the grant's audit trail. A customer app invite the
-  account claimed keeps the tombstone in `claimedByAuthUserId` (ADR 0020).
+  profile link is removed. The row stays as the grant's audit trail. Every customer app
+  invite the account claimed keeps the tombstone in `claimedByAuthUserId` (ADR 0020), also when staff
+  ended that access before.
 - Invoices, Job Cards and Job Card Travellers are untouched; they belong to the operation and were
   never keyed to the login. Enquiries, content-free email receipts and staff records are untouched.
 
@@ -70,11 +71,18 @@ canonical identity), `deletedAt`, per-store counts and the confirmation email st
 name, email, identifier or booking detail. The customer sees the first 16 hex characters as their
 reference.
 
-**Feedback photos:** no website photo store records a customer account as its author. Post-tour
-feedback photos are staff-authored and traveller-feedback photos come from a token link with a
-typed email, which is not account authorship. The receipt reports `feedbackPhotos: 0`. When the
-customer app adds photos authored by an Account Holder, it must key them to the identity and
-`eraseCustomerAccount` must delete them.
+**Trip feedback:** feedback sent from the customer app names the account that sent it
+(`travelerFeedbackResponses.sentByAuthUserId`, ADR 0020). The owner decided on 22 Dec 2026 that
+its comments stay without the name after the account is deleted. So `eraseCustomerAccount` keeps
+the comments with their Job Card, date and `source: "app"`, and removes the name, email, Traveller link, account id and the two values that recognise a repeat from the same
+phone. The photos and their files are deleted; the receipt counts them in `feedbackPhotos`. Staff see
+"Name removed". The comments go at the feedback's own three years (`jobs.purge_old_feedback`). With
+the Traveller link gone, a new account linked to the same Traveller can send feedback again. Post-tour
+feedback photos are staff-authored and photos from a public feedback link come with a typed email,
+which is not account authorship, so both stay.
+
+**Uploads in parts** (`partUploads`, `partUploadParts`): the account's unfinished files and the notes
+of its finished ones go in the same transaction; the parts themselves follow at once in batches.
 
 **A still-valid token cannot bring the account back.** A Convex token outlives its deleted session
 for a few minutes. `establishCanonicalIdentityLink`, which the customer write paths that act for

@@ -12,6 +12,8 @@ export const staffTravelOutputValidator = v.object({
   endDate: v.string(),
   id: v.id("staffTravelPlans"),
   isCurrent: v.boolean(),
+  /** Sent only as true: the trip has a Job Card that this reader may not open. */
+  jobCardHidden: v.optional(v.boolean()),
   jobCardId: v.union(v.id("jobCards"), v.null()),
   jobCode: v.string(),
   personName: v.string(),

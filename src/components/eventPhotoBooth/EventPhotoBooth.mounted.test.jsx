@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { act } from "react";
+import { questionIsIn, until } from "@/components/portal/portalTestWaits";
 import { DEFAULT_BOOTH_SCENES } from "@/lib/eventPhotoBooth/contracts";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
@@ -79,10 +80,7 @@ function button(container, label) {
   return [...container.querySelectorAll("button")].find((item) => item.textContent === label);
 }
 
-const settle = () =>
-  act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 350));
-  });
+const hasFocus = (element) => () => document.activeElement === element();
 
 async function selectPhoto(container) {
   const picker = container.querySelector('input[aria-label="Choose a photo"]');
@@ -96,7 +94,7 @@ async function selectPhoto(container) {
 async function createFrame(container) {
   await act(() => button(container, "Keep original photo").click());
   await selectPhoto(container);
-  await settle();
+  await until(() => button(container, "Download photo")?.disabled === false);
   expect(button(container, "Download photo").disabled).toBe(false);
   expect(container.querySelector("details").open).toBe(false);
 }
@@ -104,7 +102,7 @@ async function createFrame(container) {
 async function openDiscard(trigger) {
   trigger.focus();
   await act(() => trigger.click());
-  await settle();
+  await until(questionIsIn);
   expect(document.body.querySelector('[role="alertdialog"]')).not.toBeNull();
 }
 
@@ -182,16 +180,16 @@ describe("Photo Booth participant access and bilingual choices", () => {
     const startOver = button(container, "Start over");
     await openDiscard(startOver);
     await act(() => button(document.body, "Cancel").click());
-    await settle();
+    await until(hasFocus(() => startOver));
     expect(document.activeElement).toBe(startOver);
 
     await act(() => container.querySelector("summary").click());
     const choosePhoto = button(container, "Choose a photo");
     choosePhoto.focus();
     await selectPhoto(container);
-    await settle();
+    await until(questionIsIn);
     await act(() => button(document.body, "Cancel").click());
-    await settle();
+    await until(hasFocus(() => choosePhoto));
     expect(document.activeElement).toBe(choosePhoto);
     expect(container.querySelector("details").open).toBe(true);
 
@@ -201,12 +199,12 @@ describe("Photo Booth participant access and bilingual choices", () => {
         new KeyboardEvent("keydown", { bubbles: true, key: "Escape" })
       )
     );
-    await settle();
+    await until(hasFocus(() => startOver));
     expect(document.activeElement).toBe(startOver);
 
     await openDiscard(startOver);
     await act(() => button(document.body, "Continue without saving").click());
-    await settle();
+    await until(hasFocus(() => container.querySelector("summary")));
     expect(document.activeElement).toBe(container.querySelector("summary"));
     expect(button(container, "Start over")).toBeUndefined();
     await act(() => root.unmount());
@@ -228,7 +226,7 @@ describe("Photo Booth participant access and bilingual choices", () => {
       [...container.querySelectorAll("a")].some((link) => link.textContent === "Plan a trip here")
     ).toBe(true);
     await act(() => button(document.body, "Continue without saving").click());
-    await settle();
+    await until(hasFocus(() => container.querySelector("h1")));
     expect(document.activeElement).toBe(container.querySelector("h1"));
     expect(container.querySelector("summary")).toBeNull();
     await act(() => root.unmount());

@@ -8,11 +8,14 @@ import {
 import type { Infer } from "convex/values";
 import { useReducedMotion } from "motion/react";
 import Image from "next/image";
-import { useId, useState } from "react";
+import { useState } from "react";
+import { PortalForm } from "@/components/portal/PortalForm";
+import { Input, Select, Textarea } from "@/components/portal/PortalModalForm";
+import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
+import { useReportRecordBusy } from "@/components/portal/record/recordDrawerContext";
 import { Button } from "@/components/ui/application-button";
-import { Input, Textarea } from "@/components/ui/application-field";
-import { inputVariants } from "@/components/ui/application-field-variants";
 import { formatDisplayDate } from "@/lib/formatDate";
+import { ChangedMeanwhileError, startFromSaved } from "@/lib/portal/recordChanges";
 
 export type FeedbackEntry = Infer<typeof postTourFeedbackValidator>;
 export type FeedbackJob = Infer<typeof postTourJobValidator> & { canCompose: boolean };
@@ -21,7 +24,17 @@ export type FeedbackDraft = Pick<
   "category" | "comment" | "vendorName" | "vendorRating"
 >;
 
-const RATINGS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+const CATEGORY_OPTIONS = POST_TOUR_FEEDBACK_CATEGORIES.map(({ label, value }) => ({
+  label,
+  value,
+}));
+const RATING_OPTIONS = [
+  { label: "Not applicable / not rated", value: "" },
+  ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((rating) => ({
+    label: `${rating} / 10`,
+    value: String(rating),
+  })),
+];
 
 const emptyDraft: FeedbackDraft = {
   category: "overall",
@@ -79,15 +92,9 @@ export function FeedbackPhotoPreview({
   const keepThumbnail = () => setSharpCopy("none");
   if (failed) {
     return (
-      <div className="rounded-xl border border-brand-border p-3 text-brand-muted text-xs">
+      <div className="rounded-lg border border-brand-border p-3 text-[length:var(--portal-meta-size)] text-brand-muted">
         <p>Photo could not be loaded.</p>
-        <Button
-          className="mt-2 min-h-11"
-          onClick={retry}
-          surface="staff"
-          type="button"
-          variant="outline"
-        >
+        <Button className="mt-2" onClick={retry} type="button" variant="small">
           Retry photo
         </Button>
       </div>
@@ -97,7 +104,7 @@ export function FeedbackPhotoPreview({
   const fade = reducedMotion ? "" : "transition-opacity duration-300 ease-out";
   return (
     <a
-      className="block overflow-hidden rounded-xl border border-brand-border bg-[#FDFBF7] focus-visible:outline-2 focus-visible:outline-citius-blue"
+      className="block overflow-hidden rounded-lg border border-brand-border bg-white focus-visible:outline-2 focus-visible:outline-citius-blue"
       href={photoPath}
       rel="noopener noreferrer"
       target="_blank"
@@ -139,10 +146,18 @@ export function FeedbackPhotoPreview({
           />
         )}
       </span>
-      <span className="block truncate px-3 py-2.5 text-brand-muted text-xs">{photo.fileName}</span>
+      <span className="block truncate px-3 py-2 text-[length:var(--portal-meta-size)] text-brand-muted">
+        {photo.fileName}
+      </span>
     </a>
   );
 }
+
+const isChanged = (draft: FeedbackDraft, opened: FeedbackDraft) =>
+  draft.category !== opened.category ||
+  draft.comment !== opened.comment ||
+  draft.vendorName !== opened.vendorName ||
+  draft.vendorRating !== opened.vendorRating;
 
 function FeedbackForm({
   initial = emptyDraft,
@@ -151,12 +166,15 @@ function FeedbackForm({
 }: {
   initial?: FeedbackDraft;
   onCancel?: () => void;
-  onSave: (draft: FeedbackDraft) => Promise<void>;
+  /** `opened` is the feedback as this person started from it. */
+  onSave: (draft: FeedbackDraft, opened: FeedbackDraft) => Promise<void>;
 }) {
-  const id = useId();
   const [draft, setDraft] = useState(initial);
+  const [opened, setOpened] = useState(initial);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  useReportUnsavedChanges(isChanged(draft, opened));
+  useReportRecordBusy(saving);
   const save = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (saving) {
@@ -165,128 +183,84 @@ function FeedbackForm({
     setSaving(true);
     setError("");
     try {
-      await onSave(draft);
+      await onSave(draft, opened);
       setDraft(emptyDraft);
-    } catch {
-      setError("Feedback could not be saved. Your text is still here. Try again.");
+      setOpened(emptyDraft);
+    } catch (failure) {
+      if (failure instanceof ChangedMeanwhileError) {
+        const from = startFromSaved(draft, opened, failure.now);
+        setDraft(from.draft);
+        setOpened(from.opened);
+        setError(failure.message);
+      } else {
+        setError("Feedback could not be saved. Your text is still here. Try again.");
+      }
     }
     setSaving(false);
   };
-  const setCategory = (event: React.ChangeEvent<HTMLSelectElement>) => {
-    const category = POST_TOUR_FEEDBACK_CATEGORIES.find(
-      (item) => item.value === event.target.value
-    )?.value;
+  const setCategory = (value: string) => {
+    const category = POST_TOUR_FEEDBACK_CATEGORIES.find((item) => item.value === value)?.value;
     if (category) {
       setDraft((current) => ({ ...current, category }));
     }
   };
-  const setComment = (event: React.ChangeEvent<HTMLTextAreaElement>) =>
-    setDraft((current) => ({ ...current, comment: event.target.value }));
-  const setVendor = (event: React.ChangeEvent<HTMLInputElement>) =>
-    setDraft((current) => ({ ...current, vendorName: event.target.value }));
-  const setRating = (event: React.ChangeEvent<HTMLSelectElement>) =>
-    setDraft((current) => ({
-      ...current,
-      vendorRating: event.target.value ? Number(event.target.value) : null,
-    }));
+  const setComment = (comment: string) => setDraft((current) => ({ ...current, comment }));
+  const setVendor = (vendorName: string) => setDraft((current) => ({ ...current, vendorName }));
+  const setRating = (value: string) =>
+    setDraft((current) => ({ ...current, vendorRating: value ? Number(value) : null }));
   return (
-    <form className="space-y-4" onSubmit={save}>
-      <label className="block space-y-1" htmlFor={`${id}-category`}>
-        <span className="font-semibold text-brand-dark text-sm">Feedback category</span>
-        <select
-          className={`${inputVariants({ surface: "staff" })} bg-white`}
-          disabled={saving}
-          id={`${id}-category`}
-          onChange={setCategory}
-          value={draft.category}
-        >
-          {POST_TOUR_FEEDBACK_CATEGORIES.map((category) => (
-            <option key={category.value} value={category.value}>
-              {category.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="block space-y-1" htmlFor={`${id}-comment`}>
-        <span className="font-semibold text-brand-dark text-sm">Comments</span>
+    <PortalForm onSubmit={save}>
+      <fieldset className="grid min-w-0 gap-5 sm:grid-cols-2" disabled={saving}>
+        <div className="sm:col-span-2 sm:max-w-sm">
+          <Select
+            label="Feedback category"
+            onChange={setCategory}
+            options={CATEGORY_OPTIONS}
+            value={draft.category}
+          />
+        </div>
         <Textarea
-          className="bg-white"
-          disabled={saving}
-          id={`${id}-comment`}
+          label="Comments"
           maxLength={4000}
           onChange={setComment}
           placeholder="What worked well? What would you change next time?"
           required
-          rows={5}
-          surface="staff"
           value={draft.comment}
         />
-      </label>
-      <div className="grid gap-4">
-        <label className="block space-y-1" htmlFor={`${id}-vendor`}>
-          <span className="font-semibold text-brand-dark text-sm">
-            Hotel or restaurant, optional
-          </span>
-          <Input
-            className="bg-white"
-            disabled={saving}
-            id={`${id}-vendor`}
-            maxLength={160}
-            onChange={setVendor}
-            surface="staff"
-            value={draft.vendorName}
-          />
-        </label>
-        <label className="block space-y-1" htmlFor={`${id}-rating`}>
-          <span className="font-semibold text-brand-dark text-sm">Vendor rating</span>
-          <select
-            className={`${inputVariants({ surface: "staff" })} bg-white`}
-            disabled={saving}
-            id={`${id}-rating`}
-            onChange={setRating}
-            value={draft.vendorRating ?? ""}
-          >
-            <option value="">Not applicable / not rated</option>
-            {RATINGS.map((rating) => (
-              <option key={rating} value={rating}>
-                {rating} / 10
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      <p className="text-brand-muted text-xs">
+        <Input
+          id={undefined}
+          label="Hotel or restaurant, optional"
+          maxLength={160}
+          onChange={setVendor}
+          placeholder={undefined}
+          value={draft.vendorName}
+        />
+        <Select
+          label="Vendor rating"
+          onChange={setRating}
+          options={RATING_OPTIONS}
+          value={String(draft.vendorRating ?? "")}
+        />
+      </fieldset>
+      <p className="mt-4 text-[length:var(--portal-meta-size)] text-brand-muted">
         Save first to add photos. Keep passports and guest contact details out of your report.
       </p>
       {error ? (
-        <p className="text-red-700 text-sm" role="alert">
+        <p className="mt-4 text-portal-danger text-sm" role="alert">
           {error}
         </p>
       ) : null}
-      <div className="flex flex-wrap gap-2">
-        <Button
-          className="min-h-11 bg-[#0B1026] hover:bg-[#202843]"
-          disabled={saving}
-          loading={saving}
-          surface="staff"
-          type="submit"
-          variant="primary"
-        >
+      <div className="mt-4 flex flex-wrap gap-3">
+        <Button disabled={saving} loading={saving} type="submit" variant="primary">
           {saving ? "Saving feedback..." : "Save feedback"}
         </Button>
         {onCancel ? (
-          <Button
-            disabled={saving}
-            onClick={onCancel}
-            surface="staff"
-            type="button"
-            variant="outline"
-          >
+          <Button disabled={saving} onClick={onCancel} type="button" variant="outline">
             Cancel
           </Button>
         ) : null}
       </div>
-    </form>
+    </PortalForm>
   );
 }
 
@@ -301,7 +275,7 @@ function isAcceptedPhoto(file: File) {
 interface FeedbackCardHandlers {
   onDelete: (entry: FeedbackEntry) => Promise<void>;
   onRemovePhoto: (photoId: FeedbackEntry["photos"][number]["id"]) => Promise<void>;
-  onUpdate: (entry: FeedbackEntry, draft: FeedbackDraft) => Promise<void>;
+  onUpdate: (entry: FeedbackEntry, draft: FeedbackDraft, opened: FeedbackDraft) => Promise<void>;
   onUpload: (entry: FeedbackEntry, file: File) => Promise<void>;
 }
 
@@ -378,19 +352,23 @@ function useFeedbackCardActions(
   };
 }
 
-function FeedbackCardHeader({ entry }: { entry: FeedbackEntry }) {
+function FeedbackCardHeader({ entry, withTour }: { entry: FeedbackEntry; withTour: boolean }) {
   return (
-    <div className="flex flex-wrap items-start justify-between gap-2">
+    <div className="flex items-start justify-between gap-4">
       <div className="min-w-0">
-        <h3 className="break-words font-heading font-semibold text-brand-dark text-lg">
+        <h4 className="break-words font-semibold text-brand-dark text-sm">
           {categoryLabels.get(entry.category)}
-        </h3>
-        <p className="mt-1 break-words text-brand-muted text-xs">
-          {entry.job.jobCode} · {entry.job.clientName} · {entry.job.destination}
-        </p>
+        </h4>
+        {withTour ? (
+          <p className="mt-0.5 break-words text-[length:var(--portal-meta-size)] text-brand-muted">
+            {[entry.job.jobCode, entry.job.clientName, entry.job.destination]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+        ) : null}
       </div>
-      <span className="shrink-0 text-brand-muted text-xs">
-        {formatDisplayDate(new Date(entry.createdAt).toISOString().slice(0, 10))}
+      <span className="shrink-0 text-[length:var(--portal-meta-size)] text-brand-muted tabular-nums">
+        {formatDisplayDate(entry.createdAt)}
       </span>
     </div>
   );
@@ -401,7 +379,7 @@ function FeedbackVendorLine({ entry }: { entry: FeedbackEntry }) {
     return null;
   }
   return (
-    <p className="mt-3 font-medium text-brand-dark text-sm">
+    <p className="mt-2 text-brand-dark text-sm">
       {entry.vendorName || "Vendor"} ·{" "}
       {entry.vendorRating === null ? "Not rated" : `${entry.vendorRating} / 10`}
     </p>
@@ -421,7 +399,7 @@ function FeedbackPhotoGrid({
     return null;
   }
   return (
-    <ul className="mt-5 grid gap-3 sm:grid-cols-2 [&>li:only-child]:sm:col-span-2">
+    <ul className="mt-4 grid @md:grid-cols-2 gap-3">
       {entry.photos.map((photo) => (
         <li className="min-w-0" key={photo.id}>
           <FeedbackPhotoPreview
@@ -430,13 +408,11 @@ function FeedbackPhotoGrid({
           />
           {entry.canEdit ? (
             <Button
-              className="mt-1 min-h-11"
+              className="portal-quiet-btn -ml-[0.6rem]"
               data-photo-id={photo.id}
               disabled={busy}
               onClick={onRemovePhoto}
-              surface="staff"
               type="button"
-              variant="bare"
             >
               Remove photo
             </Button>
@@ -467,12 +443,12 @@ function FeedbackCardActions({
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2">
       {entry.canEdit && !editing ? (
-        <Button disabled={busy} onClick={onEdit} surface="staff" type="button" variant="outline">
+        <Button disabled={busy} onClick={onEdit} type="button" variant="small">
           Edit feedback
         </Button>
       ) : null}
       {entry.canEdit && entry.photos.length < MAX_PHOTOS ? (
-        <label className="inline-flex min-h-11 max-w-full cursor-pointer items-center rounded-xl border border-brand-border px-3 text-citius-blue text-sm">
+        <label className="portal-small-btn cursor-pointer focus-within:outline focus-within:outline-2 focus-within:outline-citius-blue focus-within:outline-offset-2">
           <span>{busy ? "Uploading..." : "Add photo"}</span>
           <input
             accept="image/jpeg,image/png,image/webp"
@@ -485,7 +461,12 @@ function FeedbackCardActions({
         </label>
       ) : null}
       {entry.canDelete && !confirmDelete ? (
-        <Button disabled={busy} onClick={onAskDelete} surface="staff" type="button" variant="bare">
+        <Button
+          className="portal-quiet-btn text-portal-danger"
+          disabled={busy}
+          onClick={onAskDelete}
+          type="button"
+        >
           Delete feedback
         </Button>
       ) : null}
@@ -503,13 +484,13 @@ function FeedbackDeleteConfirm({
   onConfirm: () => void;
 }) {
   return (
-    <div className="mt-3 space-y-2 rounded-xl border border-brand-border p-3">
+    <div className="mt-3 space-y-3 border-brand-border border-t pt-3">
       <p className="text-sm">Delete this feedback and its photos? This cannot be undone.</p>
       <div className="flex gap-2">
-        <Button disabled={busy} onClick={onConfirm} surface="staff" type="button" variant="danger">
+        <Button disabled={busy} onClick={onConfirm} type="button" variant="danger">
           Delete permanently
         </Button>
-        <Button disabled={busy} onClick={onCancel} surface="staff" type="button" variant="outline">
+        <Button disabled={busy} onClick={onCancel} type="button" variant="outline">
           Keep feedback
         </Button>
       </div>
@@ -523,7 +504,12 @@ function FeedbackCard({
   onRemovePhoto,
   onUpdate,
   onUpload,
-}: { entry: FeedbackEntry } & FeedbackCardHandlers) {
+  withTour,
+}: {
+  entry: FeedbackEntry;
+  /** Says which tour it is about, where notes of several stand together. */
+  withTour: boolean;
+} & FeedbackCardHandlers) {
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const { busy, error, remove, removePhoto, status, upload } = useFeedbackCardActions(entry, {
@@ -531,8 +517,8 @@ function FeedbackCard({
     onRemovePhoto,
     onUpload,
   });
-  const update = async (draft: FeedbackDraft) => {
-    await onUpdate(entry, draft);
+  const update = async (draft: FeedbackDraft, opened: FeedbackDraft) => {
+    await onUpdate(entry, draft, opened);
     setEditing(false);
   };
   const edit = () => setEditing(true);
@@ -540,20 +526,20 @@ function FeedbackCard({
   const askDelete = () => setConfirmDelete(true);
   const cancelDelete = () => setConfirmDelete(false);
   return (
-    <article className="min-w-0 rounded-lg border border-brand-border bg-white p-5 sm:p-6">
-      <FeedbackCardHeader entry={entry} />
-      <div className="mt-4">
+    <article className="@container min-w-0 border-brand-border border-t py-6">
+      <FeedbackCardHeader entry={entry} withTour={withTour} />
+      <div className="mt-3">
         {editing ? (
           <FeedbackForm initial={entry} onCancel={cancel} onSave={update} />
         ) : (
-          <p className="whitespace-pre-wrap break-words text-brand-dark text-sm leading-relaxed">
+          <p className="max-w-prose whitespace-pre-wrap break-words text-brand-dark text-sm leading-6">
             {entry.comment}
           </p>
         )}
       </div>
       <FeedbackVendorLine entry={entry} />
       <FeedbackPhotoGrid busy={busy} entry={entry} onRemovePhoto={removePhoto} />
-      <p className="mt-4 text-brand-muted text-xs">
+      <p className="mt-3 text-[length:var(--portal-meta-size)] text-brand-muted">
         By {entry.authorName}
         {entry.updatedAt === entry.createdAt ? "" : " · Edited"}
       </p>
@@ -567,18 +553,22 @@ function FeedbackCard({
         onUpload={upload}
       />
       {entry.canEdit ? (
-        <p className="mt-2 text-brand-muted text-xs">
+        <p className="mt-2 text-[length:var(--portal-meta-size)] text-brand-muted">
           JPEG, PNG or WebP. Up to 4 MB each and 8 photos per feedback.
         </p>
       ) : null}
       {confirmDelete ? (
         <FeedbackDeleteConfirm busy={busy} onCancel={cancelDelete} onConfirm={remove} />
       ) : null}
-      <p aria-live="polite" className="mt-2 text-brand-muted text-xs" role="status">
+      <p
+        aria-live="polite"
+        className={status ? "mt-2 text-portal-success text-sm" : ""}
+        role="status"
+      >
         {status}
       </p>
       {error ? (
-        <p className="mt-2 text-red-700 text-sm" role="alert">
+        <p className="mt-2 text-portal-danger text-sm" role="alert">
           {error}
         </p>
       ) : null}
@@ -604,72 +594,46 @@ export function PostTourFeedbackView({
     setStatus("Feedback saved. Add photos to your report.");
   };
   return (
-    <div className="space-y-6 font-sans">
-      {job ? (
-        <section className="flex flex-wrap items-center justify-between gap-3 px-1">
-          <div>
-            <h2 className="font-heading font-semibold text-[#0B1026] text-xl">
-              {job.destination || job.clientName}
-            </h2>
-            <p className="mt-1 text-brand-muted text-sm">
-              {job.clientName} · {job.jobCode}
-            </p>
-          </div>
-          <p className="text-brand-muted text-sm">
-            {job.travelStartDate ? formatDisplayDate(job.travelStartDate) : "Dates not recorded"}
-            {job.travelEndDate ? ` to ${formatDisplayDate(job.travelEndDate)}` : ""}
+    <div className="grid max-w-3xl gap-10">
+      {job?.canCompose ? (
+        <section aria-labelledby="add-team-feedback">
+          <h3
+            className="mb-4 font-heading font-semibold text-base text-brand-dark"
+            id="add-team-feedback"
+          >
+            Add feedback
+          </h3>
+          <FeedbackForm key={job.jobCardId} onSave={save} />
+          <p
+            aria-live="polite"
+            className={status ? "mt-4 text-portal-success text-sm" : ""}
+            role="status"
+          >
+            {status}
           </p>
         </section>
-      ) : (
-        <p className="text-brand-muted text-sm">
-          Choose a Job Card to read its feedback or add your report.
-        </p>
-      )}
-      <p aria-live="polite" className="text-brand-muted text-sm empty:hidden" role="status">
-        {status}
-      </p>
-      <div
-        className={
-          job?.canCompose
-            ? "grid items-start gap-6 xl:grid-cols-[minmax(0,360px)_minmax(0,1fr)]"
-            : ""
-        }
-      >
-        {job?.canCompose ? (
-          <details
-            className="min-w-0 rounded-lg border border-brand-border bg-white p-5 sm:p-6"
-            open
-          >
-            <summary className="min-h-11 cursor-pointer font-heading font-semibold text-[#0B1026] text-lg focus-visible:outline-2 focus-visible:outline-citius-blue">
-              Add feedback
-            </summary>
-            <div className="pt-3">
-              <FeedbackForm key={job.jobCardId} onSave={save} />
-            </div>
-          </details>
+      ) : null}
+      <section aria-label="Team feedback" className="min-w-0">
+        <h3 className="mb-3 font-heading font-semibold text-base text-brand-dark">
+          {job ? "Feedback for this tour" : "Latest team feedback"}
+        </h3>
+        {loading ? (
+          <p className="text-brand-muted text-sm" role="status">
+            Loading feedback...
+          </p>
         ) : null}
-        <section aria-label="Team feedback" className="min-w-0 space-y-4">
-          <h2 className="font-heading font-semibold text-brand-dark text-lg">
-            {job ? "Feedback for this tour" : "Latest team feedback"}
-          </h2>
-          {loading ? (
-            <p className="text-brand-muted text-sm" role="status">
-              Loading feedback...
-            </p>
-          ) : null}
-          {!loading && entries.length === 0 ? (
-            <p className="rounded-lg border border-brand-border bg-white p-6 text-brand-muted text-sm">
-              No post-tour feedback yet.
-              {job?.canCompose
-                ? " Add a note about this trip."
-                : " Reports appear here when tour managers add them."}
-            </p>
-          ) : null}
-          {entries.map((entry) => (
-            <FeedbackCard entry={entry} key={entry.id} {...actions} />
-          ))}
-        </section>
-      </div>
+        {!loading && entries.length === 0 ? (
+          <p className="text-brand-muted text-sm">
+            No post-tour feedback yet.
+            {job?.canCompose
+              ? " Add a note about this trip."
+              : " Reports appear here when tour managers add them."}
+          </p>
+        ) : null}
+        {entries.map((entry) => (
+          <FeedbackCard entry={entry} key={entry.id} withTour={!job} {...actions} />
+        ))}
+      </section>
     </div>
   );
 }

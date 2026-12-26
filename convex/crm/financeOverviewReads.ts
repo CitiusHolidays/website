@@ -1,11 +1,12 @@
-import type { PaginationOptions } from "convex/server";
+import type { PaginationOptions, PaginationResult } from "convex/server";
 import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
+import { OTHER_EXPENSE_CURRENCIES } from "./financeValidators";
 import {
   INVOICE_OUTSTANDING_PROJECTION_KEY,
   isInvoiceOutstandingProjectionReady,
 } from "./invoiceOutstandingPolicy";
-import { getVisibleJob } from "./jobCardVisibility";
+import { getVisibleJob, loadDecidingQuery } from "./jobCardVisibility";
 import {
   PERMISSIONS,
   type PortalDateRange,
@@ -14,9 +15,11 @@ import {
   shouldApplyCementScope,
 } from "./lib";
 import { canSeeJobCardRecord } from "./lib/recordScope";
-import { aggregateMetric, loadMetricTotals } from "./metricAggregates";
+import { aggregateMetric, loadMetricPublicationState, loadMetricTotals } from "./metricAggregates";
+import { expenseMetricKey } from "./metricProjection";
 import type { MetricValues } from "./metricTypes";
 import {
+  applyCrmCursorFilters,
   boundedPaginationOptions,
   compactPageItems,
   mapInBoundedBatches,
@@ -47,33 +50,93 @@ function legacyOutstandingInvoiceQuery(ctx: QueryCtx, dateRange?: PortalDateRang
   return query.filter((q) => q.gt(q.field("balanceAmount"), 0)).order("desc");
 }
 
-function indexedOutstandingInvoiceQuery(ctx: QueryCtx, dateRange?: PortalDateRange) {
+/** Marks a cursor of the invoices without a due date, which follow the dated ones. */
+const UNDATED_CURSOR = "undated|";
+
+function outstandingByDueDateQuery(
+  ctx: QueryCtx,
+  due: "dated" | "undated",
+  dateRange?: PortalDateRange
+) {
   const range = resolvePortalDateRange(dateRange);
-  const query = range
-    ? ctx.db
-        .query("invoices")
-        .withIndex("by_hasOutstandingBalance_and_createdAt", (q) =>
-          q
-            .eq("hasOutstandingBalance", true)
-            .gte("createdAt", range.sinceMs)
-            .lte("createdAt", range.untilMs)
-        )
-    : ctx.db
-        .query("invoices")
-        .withIndex("by_hasOutstandingBalance_and_createdAt", (q) =>
-          q.eq("hasOutstandingBalance", true)
-        );
-  return query.order("desc");
+  const query = ctx.db
+    .query("invoices")
+    .withIndex("by_hasOutstandingBalance_and_dueDate", (q) => {
+      const outstanding = q.eq("hasOutstandingBalance", true);
+      // A due date left empty is stored as an empty string, or not at all on older invoices.
+      return due === "dated" ? outstanding.gt("dueDate", "") : outstanding.lte("dueDate", "");
+    })
+    .order("asc");
+  return applyCrmCursorFilters(query, {
+    createdAtFrom: range?.sinceMs,
+    createdAtTo: range?.untilMs,
+  });
 }
 
-async function outstandingInvoiceQuery(ctx: QueryCtx, dateRange?: PortalDateRange) {
+/** Oldest due date first. Invoices without one come last, though the index holds them first. */
+async function paginateOutstandingByDueDate(
+  ctx: QueryCtx,
+  options: PaginationOptions,
+  dateRange?: PortalDateRange
+): Promise<PaginationResult<Doc<"invoices">>> {
+  const withoutMark = (cursor: string) => cursor.slice(UNDATED_CURSOR.length) || null;
+  if (options.cursor?.startsWith(UNDATED_CURSOR)) {
+    const page = await outstandingByDueDateQuery(ctx, "undated", dateRange).paginate({
+      ...options,
+      cursor: withoutMark(options.cursor),
+      endCursor: options.endCursor ? withoutMark(options.endCursor) : options.endCursor,
+    });
+    return {
+      ...page,
+      continueCursor: `${UNDATED_CURSOR}${page.continueCursor}`,
+      splitCursor: page.splitCursor ? `${UNDATED_CURSOR}${page.splitCursor}` : page.splitCursor,
+    };
+  }
+  // One function may paginate once, so a list with no due dates at all is found before reading it.
+  if (
+    options.cursor === null &&
+    (await outstandingByDueDateQuery(ctx, "dated", dateRange).first()) === null
+  ) {
+    const page = await outstandingByDueDateQuery(ctx, "undated", dateRange).paginate(options);
+    return {
+      continueCursor: `${UNDATED_CURSOR}${page.continueCursor}`,
+      isDone: page.isDone,
+      page: page.page,
+    };
+  }
+  const page = await outstandingByDueDateQuery(ctx, "dated", dateRange).paginate(options);
+  if (
+    !page.isDone ||
+    (await outstandingByDueDateQuery(ctx, "undated", dateRange).first()) === null
+  ) {
+    return page;
+  }
+  // Without a split cursor the client keeps this page whole, so its end never has to be named.
+  return { continueCursor: UNDATED_CURSOR, isDone: false, page: page.page };
+}
+
+async function outstandingInvoicePage(
+  ctx: QueryCtx,
+  options: PaginationOptions,
+  dateRange?: PortalDateRange
+) {
   const readiness = await ctx.db
     .query("invoiceOutstandingProjectionReadiness")
     .withIndex("by_key", (q) => q.eq("key", INVOICE_OUTSTANDING_PROJECTION_KEY))
     .unique();
+  // Until every invoice says whether it is outstanding, the due-date index would miss some.
   return isInvoiceOutstandingProjectionReady(readiness)
-    ? indexedOutstandingInvoiceQuery(ctx, dateRange)
-    : legacyOutstandingInvoiceQuery(ctx, dateRange);
+    ? paginateOutstandingByDueDate(ctx, options, dateRange)
+    : legacyOutstandingInvoiceQuery(ctx, dateRange).paginate(options);
+}
+
+/** What was spent in each currency but INR, or nothing when all of it was INR. */
+function otherCurrencyAmounts(values: MetricValues, metric: string) {
+  const amounts = OTHER_EXPENSE_CURRENCIES.map((currency) => ({
+    amount: aggregateMetric(values, expenseMetricKey(metric, currency)),
+    currency,
+  })).filter(({ amount }) => amount !== 0);
+  return amounts.length > 0 ? amounts : undefined;
 }
 
 export function buildFinanceOverviewFromMetrics(values: MetricValues) {
@@ -83,10 +146,19 @@ export function buildFinanceOverviewFromMetrics(values: MetricValues) {
       advancePipeline: Math.round(aggregateMetric(values, "invoices.advancePipeline")),
       expectedCollections: outstanding,
       pendingExpenseApprovals: aggregateMetric(values, "expenseEntries.pendingApproval"),
+      pendingExpenseApprovalsOtherCurrencies: otherCurrencyAmounts(
+        values,
+        "expenseEntries.pendingApproval"
+      ),
       pendingReimbursements: aggregateMetric(values, "expenseEntries.pendingReimbursement"),
+      pendingReimbursementsOtherCurrencies: otherCurrencyAmounts(
+        values,
+        "expenseEntries.pendingReimbursement"
+      ),
     },
     summary: {
       approvedExpenses: aggregateMetric(values, "expenseEntries.approved"),
+      approvedExpensesOtherCurrencies: otherCurrencyAmounts(values, "expenseEntries.approved"),
       clientOutstanding: outstanding,
       totalRevenue: aggregateMetric(values, "invoices.expected"),
     },
@@ -137,15 +209,19 @@ export async function handleListFinancePnl(
 ) {
   const access = await requireStaff(ctx, PERMISSIONS.VIEW_FINANCE);
   const dateRange = args.dateRange ?? undefined;
-  const page = await jobCardCreatedAtRangeQuery(ctx, dateRange).paginate(
-    boundedPaginationOptions(args.paginationOpts)
-  );
+  const [page, publicationState] = await Promise.all([
+    jobCardCreatedAtRangeQuery(ctx, dateRange).paginate(
+      boundedPaginationOptions(args.paginationOpts)
+    ),
+    loadMetricPublicationState(ctx),
+  ]);
   const rows = await mapInBoundedBatches(page.page, async (job) => {
-    const linkedQuery = job.queryId ? await ctx.db.get("queries", job.queryId) : null;
-    if (!canSeeJobCardRecord(access, job, linkedQuery)) {
+    if (!canSeeJobCardRecord(access, job, await loadDecidingQuery(ctx, access, job))) {
       return null;
     }
-    const aggregate = await loadMetricTotals(ctx, `job:${String(job._id)}`, dateRange);
+    const aggregate = await loadMetricTotals(ctx, `job:${String(job._id)}`, dateRange, {
+      publicationState,
+    });
     if (!aggregate.complete) {
       return null;
     }
@@ -155,6 +231,7 @@ export async function handleListFinancePnl(
     return {
       clientName: job.clientName,
       expense,
+      expenseOtherCurrencies: otherCurrencyAmounts(aggregate.values, "expenseEntries.approved"),
       id: job._id,
       jobCode: job.jobCode,
       marginPercent: revenue > 0 ? Math.round((profit / revenue) * 100) : 0,
@@ -171,8 +248,10 @@ export async function handleListFinanceOutstanding(
 ) {
   const access = await requireStaff(ctx, PERMISSIONS.VIEW_FINANCE);
   const dateRange = args.dateRange ?? undefined;
-  const page = await (await outstandingInvoiceQuery(ctx, dateRange)).paginate(
-    boundedPaginationOptions(args.paginationOpts)
+  const page = await outstandingInvoicePage(
+    ctx,
+    boundedPaginationOptions(args.paginationOpts),
+    dateRange
   );
   const referenceDate = assertReferenceDate(args.referenceDate);
   const rows = await mapInBoundedBatches(page.page, async (invoice: Doc<"invoices">) => {

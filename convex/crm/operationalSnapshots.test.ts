@@ -77,7 +77,7 @@ describe("Typed operational snapshots", () => {
       portalAccess([PERMISSIONS.VIEW_QUERIES])
     );
 
-    expect(snapshot).toEqual({ jobCards: [], queries: [], staff: [] });
+    expect(snapshot).toEqual({ cut: false, jobCards: [], queries: [], staff: [] });
     expect(queryCalls).toEqual([]);
     expect(takeCalls).toEqual([]);
   });

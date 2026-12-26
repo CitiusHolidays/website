@@ -2,9 +2,9 @@
 
 ## Staff workflow
 
-Post-tour feedback defaults to Traveller feedback. Staff with ordinary JC access and an existing operations, traveller, tour-manager or JC management permission create a request for that JC. They choose the trip label travellers see and a 7, 14 or 30 day lifetime. The default is 14 days. The resulting link is shown once for copying; no email or message is sent. Operators can revoke active links. Creating another request does not reopen a revoked one.
+Open a tour in Post-tour feedback, then **Traveller feedback**. Staff who have the whole JC, not one group of it, and an existing operations, traveller, tour-manager or JC management permission create a request for that JC. A link names no group: everybody who opens it writes about the trip. They choose the trip label travellers see and a 7, 14 or 30 day lifetime. The default is 14 days. The resulting link is shown once for copying; no email or message is sent. Operators can revoke active links. Creating another request does not reopen a revoked one.
 
-Active staff can read safe responses and private photos in the Staff Workspace, attached to their JC. The shared projection contains the respondent's optional name, comments, dates and minimal tour context. It omits respondent email. Link management continues to require ordinary JC scope. Internal Tour manager reports remain a separate tab and are not substitutes for traveller responses.
+Active staff can read safe responses and private photos in the Staff Workspace, attached to their JC. The shared projection contains the respondent's optional name, comments, dates and minimal tour context. It omits respondent email. Creating and revoking links needs the whole JC; the list of links needs ordinary JC scope. Internal Tour manager reports remain a separate tab and are not substitutes for traveller responses.
 
 ## Traveller workflow and access
 
@@ -13,6 +13,10 @@ The traveller opens `/tour-feedback#<secret>`. The secret is random, expires, is
 Possession of the link permits submitting feedback for that one request. It does not grant an account, Journey Entitlement, access to a JC, guest list, financial data, staff notes, other responses or photo downloads. The public form returns only the chosen trip label, expiry, categories and photo limits. No public response-read or photo-read API exists. Production links require an explicit authorized staff action after deployment; local review requests are isolated loopback fixtures.
 
 Travellers can skip any of six questions: overall experience, what went well, what could improve, itinerary, hotel stay, and food/restaurants. Every question is marked optional. One comment with non-whitespace text anywhere in the form is enough to submit; each answer allows up to 2,000 characters. The shared 64 KiB JSON ceiling accommodates multilingual answers. Name is optional, with a 120-character limit, and the UI does not request contact details or a rating. The backend accepts an optional email for future approved callers but keeps it out of shared output. Feedback never grants promotional consent or enrolls a person in mailers.
+
+## From the customer app
+
+A signed-in traveller sends the same six comments and photos from the customer app, without a link. See [ADR 0020](adr/0020-customer-app-trip-invites.md).
 
 ## Photos and failures
 

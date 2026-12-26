@@ -5,6 +5,7 @@ import { act } from "react";
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
 import { applyQueryLink } from "@/lib/portal/entityModalLinks";
 import { jobCardProposalLinkPatch } from "@/lib/portal/modalLifecycle";
+import { until } from "../portalTestWaits";
 
 let createRoot;
 let EntityModalJobCardFields;
@@ -25,6 +26,7 @@ beforeAll(async () => {
   }));
   mock.module("convex/react", () => ({
     useAction: () => async () => undefined,
+    useConvex: () => undefined,
     useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
     useMutation: () => async () => undefined,
     usePaginatedQuery: (ref, args) => ({
@@ -92,9 +94,9 @@ const offer = {
   visaCostPerPax: 3000,
 };
 function marginInput(container, label) {
-  return Array.from(container.querySelectorAll("label"))
-    .find((node) => node.textContent.includes(label))
-    ?.querySelector("input");
+  return Array.from(container.querySelectorAll("label")).find((node) =>
+    node.textContent.includes(label)
+  )?.control;
 }
 const emptyForm = {
   airfarePerPax: "",
@@ -236,11 +238,13 @@ test("Accounts trip edits survive query selection, unavailable details and fresh
     salesStatus: "Order Confirmed",
   }));
   details.clear();
+  let form;
   function Workspace() {
     const model = usePortalWorkspaceState(
       "accounts-job-cards",
       new URLSearchParams(window.location.search)
     );
+    ({ form } = model.modal);
     usePortalNotificationDeepLink(model.chrome.deepLink);
     return <EntityModal {...model.modal} close={model.modal.closeModal} />;
   }
@@ -271,6 +275,10 @@ test("Accounts trip edits survive query selection, unavailable details and fresh
     expect(marginInput(document, "Approx. Margin (INR)")?.value).toBe(approximation);
     expect(marginInput(document, "Profit per Person (pre-tax)")?.value).toBe(profit);
   };
+  const expectPrice = (price, profit) => {
+    expect(marginInput(document, "Selling Price per Person (pre-tax)")?.value).toBe(price);
+    expect(form.profitPerPax).toBe(profit);
+  };
   const expectEditedTrip = () => {
     expect(marginInput(document, "Confirmed Pax")?.value).toBe("12");
     expect(marginInput(document, "Travel Start")?.value).toBe("05/11/2026");
@@ -280,13 +288,15 @@ test("Accounts trip edits survive query selection, unavailable details and fresh
     await navigate("q1");
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     await releaseDetail("q1", offer);
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+    await until(() => marginInput(document, "Approx. Margin (INR)"));
     expectMargins("25000", "12000");
     expect(marginInput(document, "Approx. Margin (INR)")?.readOnly).toBe(true);
     expect(marginInput(document, "Profit per Person (pre-tax)")?.readOnly).toBe(true);
+    expectPrice("80000", "12000");
 
     await selectConfirmedQuery("Q-q2");
     expectMargins("", "");
+    expectPrice("", "");
     expect(document.body.textContent).toContain("Loading the immutable Confirmed Offer");
     await releaseDetail("q1", { ...offer, approxMargin: 88_888 });
     expectMargins("", "");
@@ -306,6 +316,7 @@ test("Accounts trip edits survive query selection, unavailable details and fresh
     await render();
     await render();
     expect(window.location.search).toBe("");
+    await until(() => document.body.textContent.includes("Record not found"));
     expect(document.body.textContent).toContain("Record not found or you may not have access.");
     expectMargins("0", "-1250.5");
     expectEditedTrip();

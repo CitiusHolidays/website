@@ -1,10 +1,13 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internalQuery, type QueryCtx } from "../_generated/server";
+import { formatMoney } from "../lib/money";
 import type { RuntimeValue } from "../lib/runtimeValues";
 import { isRuntimeNumber } from "../lib/runtimeValues";
-import { normalizeEmail } from "./lib/staffAccess";
+import { getApprovalExpense } from "./expensePolicy";
+import { normalizeEmail, portalAccessForStaff } from "./lib/staffAccess";
 import { notificationRecipientCanAccess } from "./notificationEmailAudience";
+import { getNotificationHref, recordHrefFor } from "./notificationPaths";
 import { linkedQueriesForProposal } from "./proposalRelations";
 
 interface DetailRow {
@@ -55,11 +58,11 @@ function formatDateRange(startDate: RuntimeValue, endDate: RuntimeValue) {
   return start || end;
 }
 
-function formatAmount(value: RuntimeValue, currency = "INR") {
+function formatAmount(value: RuntimeValue, currency?: string) {
   if (!isRuntimeNumber(value)) {
     return "";
   }
-  return `${currency} ${value.toLocaleString("en-IN")}`;
+  return formatMoney(value, currency);
 }
 
 function formatPercent(value: RuntimeValue) {
@@ -467,7 +470,7 @@ async function expenseDetails(ctx: QueryCtx, entityId: string): Promise<DetailSe
   addRow(rows, "Tour manager", expense.tourManagerName);
   addRow(rows, "Expense date", formatDate(expense.expenseDate));
   addRow(rows, "Particulars", expense.particulars);
-  addRow(rows, "Amount", formatAmount(expense.amount, expense.currency ?? "INR"));
+  addRow(rows, "Amount", formatAmount(expense.amount, expense.currency));
   addRow(rows, "Paid by", expense.paidBy);
   addRow(rows, "Approval status", expense.approvalStatus);
   addRow(rows, "Reimbursement status", expense.reimbursementStatus);
@@ -485,12 +488,14 @@ async function approvalDetails(ctx: QueryCtx, entityId: string): Promise<DetailS
     return null;
   }
 
+  const expense = await getApprovalExpense(ctx, approval);
+
   const rows: DetailRow[] = [];
   addRow(rows, "Approval", approval.requestCode);
   addRow(rows, "Type", approval.type);
   addRow(rows, "Status", approval.status);
   addRow(rows, "Summary", approval.summary);
-  addRow(rows, "Amount", formatAmount(approval.amount));
+  addRow(rows, "Amount", formatAmount(approval.amount, expense?.currency));
   addRow(rows, "Requested by", approval.requestedByName);
   addRow(rows, "Decision by", approval.decidedByName);
   addRow(rows, "Decision note", approval.decisionNote);
@@ -608,6 +613,25 @@ const notificationDetailLoaders = new Map<string, NotificationDetailLoader>([
   ["hotel", hotelDetails],
   ["tourManager", tourManagerDetails],
 ]);
+
+/** Where the button of one email leads: the record, or Notifications for a reader without its page. */
+export const getNotificationEmailHref = internalQuery({
+  args: { jobId: v.id("notificationEmailOutbox") },
+  handler: async (ctx, args) => {
+    const job = await ctx.db.get("notificationEmailOutbox", args.jobId);
+    if (!job) {
+      throw new ConvexError("NOTIFICATION_EMAIL_RECIPIENT_ACCESS_CHANGED");
+    }
+    const staff = job.recipientStaffId
+      ? await ctx.db.get("staffUsers", job.recipientStaffId)
+      : null;
+    // A shared mailbox has no pages of its own, so it gets the address of the record.
+    return staff
+      ? (recordHrefFor(job, portalAccessForStaff(staff)) ?? "/portal/activity")
+      : getNotificationHref(job);
+  },
+  returns: v.string(),
+});
 
 export const getNotificationEmailDetails = internalQuery({
   args: {

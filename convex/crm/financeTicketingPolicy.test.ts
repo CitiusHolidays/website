@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { hasMaterialExpenseChange, splitTotal } from "./expenseMaterialIntegrity";
-import { isTicketAttentionStatus, TICKET_ATTENTION_STATUSES } from "./ticketStatusPolicy";
+import { TICKET_ATTENTION_STATUSES } from "./figureLists";
+import { isTicketAttentionStatus } from "./ticketStatusPolicy";
 
 describe("Finance and ticketing rules", () => {
   test("SplitTotal sums card, cash, and epay amounts", () => {

@@ -1,11 +1,11 @@
 "use node";
 
 import { createHash, randomBytes } from "node:crypto";
-import { ConvexError, v } from "convex/values";
+import { ConvexError, type Infer, v } from "convex/values";
 import sharp from "sharp";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { action, internalAction } from "../_generated/server";
+import { type ActionCtx, action, internalAction } from "../_generated/server";
 import { postTourCategoryValidator } from "../lib/postTourFeedbackValidators";
 import {
   TRAVELER_PHOTO_MAX_BYTES,
@@ -14,6 +14,7 @@ import {
 import { feedbackPhotoDisplay } from "./feedbackPhotoDisplay";
 import { downloadFileResultValidator } from "./fileReturnContracts";
 import { enforcePortalFileDownloadLimit } from "./lib/portalFileDownloadLimit";
+import type { processedPhotoValidator } from "./travelerFeedback";
 
 const FILE_EXTENSION_PATTERN = /\.[^.]*$/;
 const UNSAFE_FILE_NAME_PATTERN = /[^\w .()-]/g;
@@ -46,100 +47,127 @@ export const createRequest = action({
   }),
 });
 
+const rawPhotoValidator = v.object({
+  category: postTourCategoryValidator,
+  fileName: v.string(),
+  mimeType: v.string(),
+  storageId: v.id("_storage"),
+});
+const savedPhotoResult = v.object({ photoCount: v.number(), success: v.boolean() });
+type SavedPhoto = Infer<typeof savedPhotoResult>;
+
+/**
+ * Turns an uploaded file into a cleaned photo and a thumbnail, then hands them to `save`, which
+ * checks again who may add it. Files nothing refers to afterwards are deleted.
+ */
+async function normalizePhoto(
+  ctx: ActionCtx,
+  raw: Infer<typeof rawPhotoValidator>,
+  save: (photo: Infer<typeof processedPhotoValidator>) => Promise<SavedPhoto>
+) {
+  let storageId: Id<"_storage"> | undefined;
+  let thumbnailStorageId: Id<"_storage"> | undefined;
+  try {
+    const blob = await ctx.storage.get(raw.storageId);
+    if (!blob || blob.size < 1 || blob.size > TRAVELER_PHOTO_MAX_BYTES) {
+      throw new ConvexError("Choose a photo no larger than 4 MB.");
+    }
+    const rawBytes = Buffer.from(await blob.arrayBuffer());
+    const contentDigest = createHash("sha256").update(rawBytes).digest("hex");
+    const decoder = sharp(rawBytes, {
+      failOn: "warning",
+      limitInputPixels: 40_000_000,
+    });
+    const metadata = await decoder.metadata();
+    const { format } = metadata;
+    if (
+      (format !== "jpeg" && format !== "png" && format !== "webp") ||
+      (metadata.pages ?? 1) > 1 ||
+      PHOTO_FORMATS[format] !== raw.mimeType
+    ) {
+      throw new ConvexError("Choose a still JPEG, PNG or WebP photo.");
+    }
+    const normalized = await decoder.rotate().toBuffer();
+    if (normalized.byteLength > TRAVELER_PHOTO_MAX_BYTES) {
+      throw new ConvexError("This photo is too large after processing.");
+    }
+    const thumbnail = await sharp(normalized)
+      .resize({ fit: "inside", height: 640, width: 640, withoutEnlargement: true })
+      .jpeg({ mozjpeg: true, quality: 72 })
+      .toBuffer();
+    if (thumbnail.byteLength > TRAVELER_THUMBNAIL_MAX_BYTES) {
+      throw new ConvexError("Choose a smaller photo.");
+    }
+    storageId = await ctx.storage.store(
+      new Blob([new Uint8Array(normalized)], { type: raw.mimeType })
+    );
+    thumbnailStorageId = await ctx.storage.store(
+      new Blob([new Uint8Array(thumbnail)], { type: "image/jpeg" })
+    );
+    const stem =
+      raw.fileName
+        .replace(FILE_EXTENSION_PATTERN, "")
+        .replace(UNSAFE_FILE_NAME_PATTERN, "_")
+        .trim()
+        .slice(0, 100) || "tour-photo";
+    // Finalization rechecks expiry, revocation, JC existence and response scope
+    // inside the same transaction that increments the bounded photo count.
+    return await save({
+      category: raw.category,
+      contentDigest,
+      fileName: `${stem}.${format === "jpeg" ? "jpg" : format}`,
+      fileSize: normalized.byteLength,
+      mimeType: raw.mimeType,
+      storageId,
+      thumbnailStorageId,
+    });
+  } catch (error) {
+    if (error instanceof ConvexError) {
+      throw error;
+    }
+    // biome-ignore lint/style/useErrorCause: Decoder internals are not public response data.
+    throw new ConvexError("Photo could not be processed. Choose a valid JPEG, PNG or WebP image.");
+  } finally {
+    // The reference check also preserves committed files if dispatch returns
+    // an uncertain error after a successful attachment transaction.
+    await Promise.all(
+      [raw.storageId, storageId, thumbnailStorageId].flatMap((candidate) =>
+        candidate
+          ? [
+              ctx.runMutation(internal.crm.storageReferences.deleteIfUnreferenced, {
+                storageId: candidate,
+              }),
+            ]
+          : []
+      )
+    );
+  }
+}
+
 export const normalizeAndSavePhoto = internalAction({
   args: {
-    category: postTourCategoryValidator,
-    fileName: v.string(),
-    mimeType: v.string(),
+    ...rawPhotoValidator.fields,
     responseTokenHash: v.string(),
-    storageId: v.id("_storage"),
     tokenHash: v.string(),
   },
-  handler: async (ctx, args): Promise<{ photoCount: number; success: boolean }> => {
-    let storageId: Id<"_storage"> | undefined;
-    let thumbnailStorageId: Id<"_storage"> | undefined;
-    try {
-      const blob = await ctx.storage.get(args.storageId);
-      if (!blob || blob.size < 1 || blob.size > TRAVELER_PHOTO_MAX_BYTES) {
-        throw new ConvexError("Choose a photo no larger than 4 MB.");
-      }
-      const rawBytes = Buffer.from(await blob.arrayBuffer());
-      const contentDigest = createHash("sha256").update(rawBytes).digest("hex");
-      const decoder = sharp(rawBytes, {
-        failOn: "warning",
-        limitInputPixels: 40_000_000,
-      });
-      const metadata = await decoder.metadata();
-      const { format } = metadata;
-      if (
-        (format !== "jpeg" && format !== "png" && format !== "webp") ||
-        (metadata.pages ?? 1) > 1 ||
-        PHOTO_FORMATS[format] !== args.mimeType
-      ) {
-        throw new ConvexError("Choose a still JPEG, PNG or WebP photo.");
-      }
-      const normalized = await decoder.rotate().toBuffer();
-      if (normalized.byteLength > TRAVELER_PHOTO_MAX_BYTES) {
-        throw new ConvexError("This photo is too large after processing.");
-      }
-      const thumbnail = await sharp(normalized)
-        .resize({ fit: "inside", height: 640, width: 640, withoutEnlargement: true })
-        .jpeg({ mozjpeg: true, quality: 72 })
-        .toBuffer();
-      if (thumbnail.byteLength > TRAVELER_THUMBNAIL_MAX_BYTES) {
-        throw new ConvexError("Choose a smaller photo.");
-      }
-      storageId = await ctx.storage.store(
-        new Blob([new Uint8Array(normalized)], { type: args.mimeType })
-      );
-      thumbnailStorageId = await ctx.storage.store(
-        new Blob([new Uint8Array(thumbnail)], { type: "image/jpeg" })
-      );
-      const stem =
-        args.fileName
-          .replace(FILE_EXTENSION_PATTERN, "")
-          .replace(UNSAFE_FILE_NAME_PATTERN, "_")
-          .trim()
-          .slice(0, 100) || "tour-photo";
-      // Finalization rechecks expiry, revocation, JC existence and response scope
-      // inside the same transaction that increments the bounded photo count.
-      const result = await ctx.runMutation(internal.crm.travelerFeedback.savePhoto, {
-        category: args.category,
-        contentDigest,
-        fileName: `${stem}.${format === "jpeg" ? "jpg" : format}`,
-        fileSize: normalized.byteLength,
-        mimeType: args.mimeType,
-        responseTokenHash: args.responseTokenHash,
-        storageId,
-        thumbnailStorageId,
-        tokenHash: args.tokenHash,
-      });
-      return result;
-    } catch (error) {
-      if (error instanceof ConvexError) {
-        throw error;
-      }
-      // biome-ignore lint/style/useErrorCause: Decoder internals are not public response data.
-      throw new ConvexError(
-        "Photo could not be processed. Choose a valid JPEG, PNG or WebP image."
-      );
-    } finally {
-      // The reference check also preserves committed files if dispatch returns
-      // an uncertain error after a successful attachment transaction.
-      await Promise.all(
-        [args.storageId, storageId, thumbnailStorageId].flatMap((candidate) =>
-          candidate
-            ? [
-                ctx.runMutation(internal.crm.storageReferences.deleteIfUnreferenced, {
-                  storageId: candidate,
-                }),
-              ]
-            : []
-        )
-      );
-    }
-  },
-  returns: v.object({ photoCount: v.number(), success: v.boolean() }),
+  handler: async (ctx, { responseTokenHash, tokenHash, ...raw }): Promise<SavedPhoto> =>
+    await normalizePhoto(ctx, raw, (photo) =>
+      ctx.runMutation(internal.crm.travelerFeedback.savePhoto, {
+        ...photo,
+        responseTokenHash,
+        tokenHash,
+      })
+    ),
+  returns: savedPhotoResult,
+});
+
+export const normalizeAndSaveAppPhoto = internalAction({
+  args: { ...rawPhotoValidator.fields, tripId: v.string() },
+  handler: async (ctx, { tripId, ...raw }): Promise<SavedPhoto> =>
+    await normalizePhoto(ctx, raw, (photo) =>
+      ctx.runMutation(internal.customerTripFeedback.savePhoto, { ...photo, tripId })
+    ),
+  returns: savedPhotoResult,
 });
 
 export const getPhotoFile = action({

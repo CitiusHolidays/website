@@ -97,7 +97,7 @@ for (const [label, caller] of [
     access = caller;
     const view = await mount();
     const text = view.node.textContent;
-    expect(view.node.querySelector("h2")?.textContent).toBe("Passport views");
+    expect(view.node.querySelector("h3")?.textContent).toBe("Passport views");
     expect(text).toContain("Asha Rao opened Synthetic Traveller’s passport");
     // 18:45 UTC on 10 Nov is 00:15 IST on 11 Nov.
     expect(text).toContain("11/11/2026, 00:15 IST · JC-01 / B01");

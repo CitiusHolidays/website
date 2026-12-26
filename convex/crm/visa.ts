@@ -1,14 +1,14 @@
 import { paginationOptsValidator } from "convex/server";
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
-import type { MutationCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { mutation, query } from "../_generated/server";
 import type { RuntimeObject } from "../lib/runtimeValues";
 import { propertiesWhen } from "../lib/runtimeValues";
+import { listSet, PENDING_VISA_STATUSES } from "./figureLists";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import {
   assertBulkDeleteMutationBatch,
-  canSeeJobCardRecord,
   createActivity,
   deleteEntityNotifications,
   flushDeferredNotificationCleanup,
@@ -22,14 +22,22 @@ import {
   travellerWithoutVisaListResultValidator,
   visaIdResultValidator,
   visaListPageResultValidator,
+  visaListRowResultValidator,
 } from "./operationsReturnContracts";
 import {
+  applyCrmCreatedAtIndexRange,
   applyCrmCursorFilters,
-  boundedPaginationOptions,
   compactPageItems,
   mapInBoundedBatches,
+  paginateRanges,
 } from "./paginationPolicy";
-import { createTravellerScopeReader } from "./tourManagerGroupScope";
+import { assertStillAsSeen, seenArgs, seenDate, seenText } from "./seenValues";
+import {
+  assertInGroup,
+  assertTravellersInGroup,
+  createTravellerScopeReader,
+  requireWritableJob,
+} from "./tourManagerGroupScope";
 
 const visaStatusValidator = v.union(
   v.literal("Not Required"),
@@ -78,33 +86,82 @@ const publicVisa = (
   updatedAt: new Date(record.updatedAt).toISOString(),
 });
 
+/** A visa record as the list shows it, or null when it lies outside this person's Job Cards. */
+async function visaListRow(
+  ctx: QueryCtx,
+  scopeReader: ReturnType<typeof createTravellerScopeReader>,
+  record: Doc<"visaRecords">
+) {
+  const traveller = await ctx.db.get("travellers", record.travellerId);
+  const job = await scopeReader.jobForTraveller(record.jobCardId, traveller);
+  if (!job) {
+    return null;
+  }
+  const travelBatch = traveller?.travelBatchId
+    ? await ctx.db.get("travelBatches", traveller.travelBatchId)
+    : null;
+  return publicVisa(record, traveller, job, travelBatch);
+}
+
+/** The visa records by status, one range for each that is asked for, or all of them. */
+function visaListRanges(
+  ctx: QueryCtx,
+  args: {
+    createdAtFrom?: number;
+    createdAtTo?: number;
+    jobCardId?: string;
+    show?: "pending";
+    status?: Doc<"visaRecords">["status"];
+  }
+) {
+  const shown = args.show ? PENDING_VISA_STATUSES : [];
+  const statuses = args.status ? [args.status] : shown;
+  const records = () => ctx.db.query("visaRecords");
+  const sources =
+    statuses.length > 0
+      ? statuses.map((status) =>
+          records().withIndex("by_status_and_createdAt", (q) =>
+            applyCrmCreatedAtIndexRange(q.eq("status", status), args)
+          )
+        )
+      : [records().withIndex("by_createdAt", (q) => applyCrmCreatedAtIndexRange(q, args))];
+  return sources.map((source) =>
+    applyCrmCursorFilters(source.order("desc"), { equals: { jobCardId: args.jobCardId } })
+  );
+}
+
 export const list = query({
   args: {
+    createdAtFrom: v.optional(v.number()),
+    createdAtTo: v.optional(v.number()),
     jobCardId: v.optional(v.string()),
     paginationOpts: paginationOptsValidator,
+    show: v.optional(v.literal("pending")),
     status: v.optional(visaStatusValidator),
   },
   handler: async (ctx, args) => {
     const access = await requireStaff(ctx, PERMISSIONS.VIEW_VISA);
     const scopeReader = createTravellerScopeReader(ctx, access);
-    const page = await applyCrmCursorFilters(
-      ctx.db.query("visaRecords").withIndex("by_createdAt").order("desc"),
-      { equals: { jobCardId: args.jobCardId, status: args.status } }
-    ).paginate(boundedPaginationOptions(args.paginationOpts));
-    const rows = await mapInBoundedBatches(page.page, async (record) => {
-      const traveller = await ctx.db.get("travellers", record.travellerId);
-      const job = await scopeReader.jobForTraveller(record.jobCardId, traveller);
-      if (!job) {
-        return null;
-      }
-      const travelBatch = traveller?.travelBatchId
-        ? await ctx.db.get("travelBatches", traveller.travelBatchId)
-        : null;
-      return publicVisa(record, traveller, job, travelBatch);
-    });
+    const page = await paginateRanges(visaListRanges(ctx, args), args.paginationOpts);
+    const set = listSet("visaRecords", args.show);
+    const rows = await mapInBoundedBatches(page.page, async (record) =>
+      set && !set.holds(record, "") ? null : await visaListRow(ctx, scopeReader, record)
+    );
     return { ...page, page: compactPageItems(rows) };
   },
   returns: visaListPageResultValidator,
+});
+
+/** One row of `list`, for an address whose record is not among the loaded rows. */
+export const getListRow = query({
+  args: { visaRecordId: v.string() },
+  handler: async (ctx, args) => {
+    const access = await requireStaff(ctx, PERMISSIONS.VIEW_VISA);
+    const id = ctx.db.normalizeId("visaRecords", args.visaRecordId);
+    const record = id ? await ctx.db.get("visaRecords", id) : null;
+    return record ? await visaListRow(ctx, createTravellerScopeReader(ctx, access), record) : null;
+  },
+  returns: visaListRowResultValidator,
 });
 
 export const updateStatus = mutation({
@@ -124,14 +181,8 @@ export const updateStatus = mutation({
     if (!record) {
       throw new ConvexError("Visa record not found");
     }
-    const job = await ctx.db.get("jobCards", record.jobCardId);
-    if (!job) {
-      throw new ConvexError("FORBIDDEN");
-    }
-    const linkedQuery = job.queryId ? await ctx.db.get("queries", job.queryId) : null;
-    if (!canSeeJobCardRecord(access, job, linkedQuery)) {
-      throw new ConvexError("FORBIDDEN");
-    }
+    const { scope } = await requireWritableJob(ctx, access, record.jobCardId);
+    await assertTravellersInGroup(ctx, scope, record.travellerId);
     const now = Date.now();
     const patch: RuntimeObject = {
       appointmentDate: args.appointmentDate || record.appointmentDate || "",
@@ -176,10 +227,27 @@ export const updateStatus = mutation({
   returns: visaIdResultValidator,
 });
 
+/** The form shows the traveller's own appointment while the visa record has none. */
+async function seenVisaFields(ctx: MutationCtx, record: Doc<"visaRecords">) {
+  const traveller =
+    record.appointmentDate === undefined
+      ? await ctx.db.get("travellers", record.travellerId)
+      : null;
+  return {
+    appointmentDate: seenDate(
+      "Appointment Date",
+      record.appointmentDate ?? traveller?.biometricAppointmentDate
+    ),
+    notes: seenText("Notes", record.notes),
+    status: seenText("Visa Status", record.status),
+  };
+}
+
 export const updateRecord = mutation({
   args: {
     appointmentDate: v.optional(v.string()),
     notes: v.optional(v.string()),
+    ...seenArgs,
     status: v.optional(visaStatusValidator),
     visaRecordId: v.string(),
   },
@@ -193,14 +261,9 @@ export const updateRecord = mutation({
     if (!record) {
       throw new ConvexError("Visa record not found");
     }
-    const job = await ctx.db.get("jobCards", record.jobCardId);
-    if (!job) {
-      throw new ConvexError("FORBIDDEN");
-    }
-    const linkedQuery = job.queryId ? await ctx.db.get("queries", job.queryId) : null;
-    if (!canSeeJobCardRecord(access, job, linkedQuery)) {
-      throw new ConvexError("FORBIDDEN");
-    }
+    const { scope } = await requireWritableJob(ctx, access, record.jobCardId);
+    await assertTravellersInGroup(ctx, scope, record.travellerId);
+    assertStillAsSeen(args, await seenVisaFields(ctx, record));
 
     const now = Date.now();
     const nextStatus = args.status ?? record.status;
@@ -266,14 +329,8 @@ async function deleteVisaRecord(
   if (!record) {
     throw new ConvexError("Visa record not found");
   }
-  const job = await ctx.db.get("jobCards", record.jobCardId);
-  if (!job) {
-    throw new ConvexError("FORBIDDEN");
-  }
-  const linkedQuery = job.queryId ? await ctx.db.get("queries", job.queryId) : null;
-  if (!canSeeJobCardRecord(access, job, linkedQuery)) {
-    throw new ConvexError("FORBIDDEN");
-  }
+  const { scope } = await requireWritableJob(ctx, access, record.jobCardId);
+  await assertTravellersInGroup(ctx, scope, record.travellerId);
   await Promise.all([
     ctx.db.patch("travellers", record.travellerId, {
       updatedAt: Date.now(),
@@ -352,14 +409,8 @@ export const create = mutation({
     if (!traveller) {
       throw new ConvexError("Traveller not found");
     }
-    const job = await ctx.db.get("jobCards", traveller.jobCardId);
-    if (!job) {
-      throw new ConvexError("FORBIDDEN");
-    }
-    const linkedQuery = job.queryId ? await ctx.db.get("queries", job.queryId) : null;
-    if (!canSeeJobCardRecord(access, job, linkedQuery)) {
-      throw new ConvexError("FORBIDDEN");
-    }
+    const { scope } = await requireWritableJob(ctx, access, traveller.jobCardId);
+    assertInGroup(scope, traveller);
 
     const existing = await ctx.db
       .query("visaRecords")

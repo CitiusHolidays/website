@@ -2,8 +2,10 @@ import { makeFunctionReference } from "convex/server";
 import type { Doc } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import { internalMutation, internalQuery } from "../../_generated/server";
+import { forgetConsentTurns } from "../../lib/customerAppConsent";
 import { invalidateDocumentPreviewSource } from "../documentPreviewLifecycle";
 import { scheduleCrmMetricSync } from "../financeMetricSync";
+import { removeFeedbackName } from "../lib/feedbackResponseDeletion";
 import { deleteEntityNotifications } from "../lib/notifications";
 import {
   deleteStorageWhenUnreferenced,
@@ -29,7 +31,10 @@ import { NO_MINOR_STATUS } from "../travellerGuardianConsent";
  * minor flag with its parental consent mark, import names and notes are removed; passport details and scans still left are
  * deleted; meal preference rows are deleted; rooming, seat and visa notes are cleared. Customer
  * app records go with the trip records they cover (owner decision, 7 Nov 2026, ADR 0020): the
- * parental consents recorded for a minor and the app invites issued to a traveller are deleted.
+ * parental consents recorded for a minor and the app invites issued to a traveller are deleted,
+ * and so are the traveller's checklist ticks.
+ * Feedback the traveller sent from the app loses their name, email and link; its comments and photos
+ * stay until the feedback's own three years are up (`crm/retention/feedback`).
  *
  * `foodPreference` and `roomType` are required fields that feed the Job Card's meal and room
  * counts, so they stay; without a name or contact they no longer identify anyone. A minor whose
@@ -48,38 +53,47 @@ const continuePurgeRef = makeFunctionReference<"mutation", { asOf: number; curso
 
 /** Strips dependent rows; false when a table had more rows than one pass handles. */
 async function stripDependents(ctx: MutationCtx, traveller: Doc<"travellers">) {
-  const [passports, meals, rooming, seats, visas, consents, invites] = await Promise.all([
-    ctx.db
-      .query("passportDetails")
-      .withIndex("by_travellerId", (q) => q.eq("travellerId", traveller._id))
-      .take(DEPENDENT_LIMIT),
-    ctx.db
-      .query("mealPreferences")
-      .withIndex("by_travellerId", (q) => q.eq("travellerId", traveller._id))
-      .take(DEPENDENT_LIMIT),
-    ctx.db
-      .query("roomingListEntries")
-      .withIndex("by_travellerId", (q) => q.eq("travellerId", traveller._id))
-      .take(DEPENDENT_LIMIT),
-    ctx.db
-      .query("seatAllocations")
-      .withIndex("by_travellerId", (q) => q.eq("travellerId", traveller._id))
-      .take(DEPENDENT_LIMIT),
-    ctx.db
-      .query("visaRecords")
-      .withIndex("by_travellerId", (q) => q.eq("travellerId", traveller._id))
-      .take(DEPENDENT_LIMIT),
-    ctx.db
-      .query("customerParentalConsents")
-      .withIndex("by_minorTravellerId_and_recordedAt", (q) =>
-        q.eq("minorTravellerId", traveller._id)
-      )
-      .take(DEPENDENT_LIMIT),
-    ctx.db
-      .query("customerTripInvites")
-      .withIndex("by_travellerId_and_createdAt", (q) => q.eq("travellerId", traveller._id))
-      .take(DEPENDENT_LIMIT),
-  ]);
+  const [passports, meals, rooming, seats, visas, consents, invites, ticks, feedback] =
+    await Promise.all([
+      ctx.db
+        .query("passportDetails")
+        .withIndex("by_travellerId", (q) => q.eq("travellerId", traveller._id))
+        .take(DEPENDENT_LIMIT),
+      ctx.db
+        .query("mealPreferences")
+        .withIndex("by_travellerId", (q) => q.eq("travellerId", traveller._id))
+        .take(DEPENDENT_LIMIT),
+      ctx.db
+        .query("roomingListEntries")
+        .withIndex("by_travellerId", (q) => q.eq("travellerId", traveller._id))
+        .take(DEPENDENT_LIMIT),
+      ctx.db
+        .query("seatAllocations")
+        .withIndex("by_travellerId", (q) => q.eq("travellerId", traveller._id))
+        .take(DEPENDENT_LIMIT),
+      ctx.db
+        .query("visaRecords")
+        .withIndex("by_travellerId", (q) => q.eq("travellerId", traveller._id))
+        .take(DEPENDENT_LIMIT),
+      ctx.db
+        .query("customerParentalConsents")
+        .withIndex("by_minorTravellerId_and_recordedAt", (q) =>
+          q.eq("minorTravellerId", traveller._id)
+        )
+        .take(DEPENDENT_LIMIT),
+      ctx.db
+        .query("customerTripInvites")
+        .withIndex("by_travellerId_and_createdAt", (q) => q.eq("travellerId", traveller._id))
+        .take(DEPENDENT_LIMIT),
+      ctx.db
+        .query("travellerChecklistStates")
+        .withIndex("by_travellerId", (q) => q.eq("travellerId", traveller._id))
+        .take(DEPENDENT_LIMIT),
+      ctx.db
+        .query("travelerFeedbackResponses")
+        .withIndex("by_travellerId", (q) => q.eq("travellerId", traveller._id))
+        .take(DEPENDENT_LIMIT),
+    ]);
   await Promise.all([
     ...passports.map(async (passport) => {
       await invalidateDocumentPreviewSource(ctx, "passport", String(traveller._id));
@@ -93,9 +107,12 @@ async function stripDependents(ctx: MutationCtx, traveller: Doc<"travellers">) {
     ...seats.map((seat) => ctx.db.patch("seatAllocations", seat._id, { notes: undefined })),
     ...visas.map((visa) => ctx.db.patch("visaRecords", visa._id, { notes: undefined })),
     ...consents.map((consent) => ctx.db.delete("customerParentalConsents", consent._id)),
+    forgetConsentTurns(ctx, traveller.jobCardId, [traveller._id]),
     ...invites.map((invite) => ctx.db.delete("customerTripInvites", invite._id)),
+    ...feedback.map((response) => removeFeedbackName(ctx, response)),
+    ...ticks.map((tick) => ctx.db.delete("travellerChecklistStates", tick._id)),
   ]);
-  return [passports, meals, rooming, seats, visas, consents, invites].every(
+  return [passports, meals, rooming, seats, visas, consents, invites, ticks, feedback].every(
     (rows) => rows.length < DEPENDENT_LIMIT
   );
 }

@@ -2,6 +2,7 @@ import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { internal } from "../_generated/api";
 import schema from "../schema";
+import { seedEarlier } from "../seedClock.fixture";
 import { modules } from "../test.setup";
 
 const FIXED_NOW = new Date("2026-08-21T03:30:00.000Z");
@@ -18,6 +19,7 @@ afterEach(() => {
 describe("registered workflow nudge operation", () => {
   test("records the repeat marker without notification content", async () => {
     const t = convexTest({ modules, schema, transactionLimits: true });
+    const backToNow = seedEarlier();
     const queryId = await t.run(async (ctx) => {
       await ctx.db.insert("staffUsers", {
         active: true,
@@ -42,6 +44,7 @@ describe("registered workflow nudge operation", () => {
         updatedAt: FIXED_NOW.getTime(),
       });
     });
+    backToNow();
 
     expect(await t.mutation(internal.crm.workflowNudges.runScheduledNudges, {})).toEqual({
       checked: 1,

@@ -2,24 +2,77 @@ import { PORTAL_PERMISSIONS as P } from "./constants";
 
 /** @typedef {'sales' | 'contracting' | 'operations' | 'ticketing' | 'finance' | 'director' | 'hr'} DashboardPersonaId */
 
-/** @typedef {'hero' | 'stats' | 'inbox' | 'pipeline' | 'workQueue' | 'readiness' | 'ticketingQueue' | 'queryTypes' | 'activity' | 'collapsible' | 'quickActions' | 'periodPresets'} DashboardSectionId */
+/** @typedef {'attention' | 'away' | 'changes' | 'costing' | 'counts' | 'decisions' | 'departures' | 'leave' | 'needs' | 'overdue' | 'pipeline' | 'queues' | 'split' | 'trend' | 'workload'} HomeBlockId */
 
-const FEATURED_METRIC_IDS = {
-  contracting: "proposalsSent",
-  director: "activeQueries",
-  finance: "outstanding",
-  hr: "pendingApprovals",
-  operations: "jobCardsOpen",
-  sales: "activeQueries",
-  ticketing: "ticketsPending",
+/**
+ * What each home shows, most urgent first. A row of two sits side by side on a wide screen and
+ * stacks on a narrow one; when one of the two has nothing to show, the other takes the full width.
+ * @type {Record<DashboardPersonaId, HomeBlockId[][]>}
+ */
+const HOME_ROWS = {
+  contracting: [["costing"], ["counts"], ["pipeline"], ["attention"], ["changes"]],
+  director: [
+    ["decisions"],
+    ["counts"],
+    ["trend", "split"],
+    ["departures"],
+    ["attention", "queues"],
+    ["changes", "workload"],
+  ],
+  finance: [["overdue"], ["decisions"], ["counts"], ["trend"], ["attention", "queues"]],
+  hr: [["leave"], ["decisions"], ["away"]],
+  operations: [["departures"], ["queues", "attention"], ["counts"], ["changes"]],
+  sales: [["needs"], ["counts"], ["pipeline"], ["trend", "split"], ["attention"], ["departures"]],
+  ticketing: [["departures"], ["queues", "attention"], ["changes"]],
 };
+
+/** Every permission a block needs. A home leaves the block out when one is missing. */
+const BLOCK_PERMISSIONS = {
+  attention: [],
+  away: [P.VIEW_LEAVE],
+  changes: [P.VIEW_ACTIVITY],
+  costing: [P.VIEW_CONTRACTING],
+  counts: [],
+  decisions: [P.VIEW_APPROVALS],
+  departures: [P.VIEW_JOB_CARDS],
+  leave: [P.VIEW_LEAVE],
+  needs: [P.VIEW_QUERIES],
+  overdue: [P.VIEW_FINANCE],
+  pipeline: [P.VIEW_QUERIES],
+  queues: [],
+  split: [P.VIEW_QUERIES],
+  trend: [],
+  workload: [P.VIEW_TEAM],
+};
+
+/** Finance follows the money; every other home with a trend follows confirmed orders. */
+export function homeTrendMeasure(personaId) {
+  return personaId === "finance" ? "invoices" : "confirmed";
+}
+
+function canShowBlock(id, personaId, has) {
+  if (id === "trend") {
+    return has(homeTrendMeasure(personaId) === "invoices" ? P.VIEW_FINANCE : P.VIEW_QUERIES);
+  }
+  return BLOCK_PERMISSIONS[id].every(has);
+}
+
+/**
+ * The rows of one person's home, without the blocks they may not read and without empty rows.
+ * @param {DashboardPersonaId} personaId
+ * @param {(permission: string) => boolean} has
+ */
+export function resolveHomeRows(personaId, has) {
+  return HOME_ROWS[personaId]
+    .map((row) => row.filter((id) => canShowBlock(id, personaId, has)))
+    .filter((row) => row.length > 0);
+}
 
 /**
  * @param {(permission: string) => boolean} has
- * @param {{ permissions?: string[] }} [access]
+ * @returns {DashboardPersonaId}
  */
-export function resolveDashboardPersona(has, access = {}) {
-  const permissions = access.permissions || [];
+export function resolveDashboardPersona(has) {
   const deptViews = [
     has(P.VIEW_QUERIES),
     has(P.VIEW_CONTRACTING),
@@ -30,20 +83,7 @@ export function resolveDashboardPersona(has, access = {}) {
   const hasDirectorScope = has(P.VIEW_REPORTS) && deptViews >= 3;
 
   if (hasDirectorScope) {
-    return persona("director", "Active queries", "active", [
-      "hero",
-      "quickActions",
-      "periodPresets",
-      "stats",
-      "inbox",
-      "pipeline",
-      "workQueue",
-      "ticketingQueue",
-      "readiness",
-      "queryTypes",
-      "activity",
-      "collapsible",
-    ]);
+    return "director";
   }
 
   if (
@@ -52,138 +92,28 @@ export function resolveDashboardPersona(has, access = {}) {
     !has(P.VIEW_QUERIES) &&
     !has(P.VIEW_JOB_CARDS)
   ) {
-    return persona("hr", "Pending Approvals", "active", [
-      "hero",
-      "quickActions",
-      "periodPresets",
-      "stats",
-      "inbox",
-      "activity",
-    ]);
+    return "hr";
   }
 
   if (has(P.MANAGE_CONTRACTING) && has(P.VIEW_CONTRACTING)) {
-    return persona("contracting", "Proposals Sent", "active", [
-      "hero",
-      "quickActions",
-      "periodPresets",
-      "stats",
-      "inbox",
-      "pipeline",
-      "activity",
-    ]);
+    return "contracting";
   }
 
   if (has(P.MANAGE_TICKETING) && has(P.VIEW_TICKETING)) {
-    return persona("ticketing", "Tickets Pending", "active", [
-      "hero",
-      "quickActions",
-      "periodPresets",
-      "stats",
-      "inbox",
-      "ticketingQueue",
-      "activity",
-    ]);
+    return "ticketing";
   }
 
   if (has(P.MANAGE_FINANCE) && has(P.VIEW_FINANCE)) {
-    return persona("finance", "Outstanding", "active", [
-      "hero",
-      "quickActions",
-      "periodPresets",
-      "stats",
-      "inbox",
-      "workQueue",
-      "activity",
-    ]);
+    return "finance";
   }
 
   if (has(P.MANAGE_OPERATIONS) || has(P.MANAGE_TRAVELLERS)) {
-    return persona("operations", "Open job cards", "active", [
-      "hero",
-      "quickActions",
-      "periodPresets",
-      "stats",
-      "inbox",
-      "workQueue",
-      "readiness",
-      "activity",
-    ]);
+    return "operations";
   }
 
   if (has(P.VIEW_CONTRACTING) && !has(P.VIEW_QUERIES)) {
-    return persona("contracting", "Proposals Sent", "active", [
-      "hero",
-      "quickActions",
-      "periodPresets",
-      "stats",
-      "inbox",
-      "pipeline",
-      "activity",
-    ]);
+    return "contracting";
   }
 
-  if (!permissions.length) {
-    return persona("sales", "Active queries", "active", ["hero", "periodPresets"]);
-  }
-
-  return persona("sales", "Active queries", "active", [
-    "hero",
-    "quickActions",
-    "periodPresets",
-    "stats",
-    "inbox",
-    "pipeline",
-    "workQueue",
-    "queryTypes",
-    "activity",
-  ]);
-}
-
-/**
- * @param {DashboardPersonaId} id
- * @param {string} featuredMetricLabel
- * @param {'active' | 'confirmed' | 'closed'} defaultQueryTab
- * @param {DashboardSectionId[]} sections
- */
-function persona(id, featuredMetricLabel, defaultQueryTab, sections) {
-  return {
-    defaultQueryTab,
-    featuredMetricId: FEATURED_METRIC_IDS[id],
-    featuredMetricLabel,
-    id,
-    sections,
-    showOpsProgress: id === "operations" || id === "director",
-    showQueryTypes: sections.includes("queryTypes"),
-  };
-}
-
-export function orderDashboardSections(sections, personaConfig) {
-  const order = personaConfig.sections;
-  const sectionSet = new Set(sections);
-  return order.filter((id) => sectionSet.has(id));
-}
-
-const TODAY_SECTION_ORDER = ["inbox", "workQueue", "ticketingQueue", "readiness"];
-const REPORTING_SECTION_ORDER = ["pipeline", "queryTypes"];
-const SUPPORTING_SECTION_ORDER = ["collapsible", "activity"];
-
-/**
- * Keep the dashboard's action-first hierarchy explicit and testable without
- * coupling it to a particular grid implementation.
- *
- * @param {{ sections: DashboardSectionId[] }} personaConfig
- * @param {DashboardSectionId[]} availableSections
- */
-export function groupDashboardSections(personaConfig, availableSections) {
-  const enabled = new Set(personaConfig.sections);
-  const available = new Set(availableSections);
-  const select = (order) => order.filter((id) => enabled.has(id) && available.has(id));
-
-  return {
-    overview: select(["stats"]),
-    reporting: select(REPORTING_SECTION_ORDER),
-    supporting: select(SUPPORTING_SECTION_ORDER),
-    today: select(TODAY_SECTION_ORDER),
-  };
+  return "sales";
 }

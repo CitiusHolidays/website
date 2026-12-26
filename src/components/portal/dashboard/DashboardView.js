@@ -1,462 +1,323 @@
 "use client";
 
-import {
-  CalendarDays,
-  CheckCircle2,
-  ChevronDown,
-  CircleDollarSign,
-  ClipboardList,
-  FileText,
-  ShieldCheck,
-  Ticket,
-} from "lucide-react";
-import { useId, useState } from "react";
-import { Button } from "@/components/ui/application-button";
-import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
-import { buildDashboardKpiHref } from "@/lib/portal/dashboardLinks";
-import { getVisibleDashboardMetricDefinitions } from "@/lib/portal/dashboardMetrics";
-import { groupDashboardSections, resolveDashboardPersona } from "@/lib/portal/dashboardPersona";
+import { useRef } from "react";
+import { useDueSoonPageShown } from "@/components/portal/shell/useDueSoonPageShown";
+import { useActiveLocalReferenceDate } from "@/components/portal/workspace/usePortalReferenceClock";
+import { resolveDashboardPersona, resolveHomeRows } from "@/lib/portal/dashboardPersona";
+import { normalizeDateRange } from "@/lib/portal/periodFilter";
 import { DashboardCoverageNotice } from "./DashboardCoverageNotice";
-import { DashboardSectionSkeleton, DashboardStatsSkeleton } from "./DashboardSkeleton";
+import { HomeCounts } from "./HomeCounts";
+import { HomeDecisions } from "./HomeDecisions";
+import { HomeDepartures } from "./HomeDepartures";
+import { HomeHeader } from "./HomeHeader";
+import { HomeAway, HomeLeave } from "./HomeLeave";
+import { HomeAttention, HomeChanges, HomeQueues, HomeWorkload } from "./HomeLists";
+import { HomeNeeds } from "./HomeNeeds";
+import { HomeOverdue } from "./HomeOverdue";
+import { HomeBlockFailed, HomeBlockSkeleton } from "./HomeSection";
+import { HomeSplit } from "./HomeSplit";
+import { HomeTrend } from "./HomeTrend";
 import {
-  buildDashboardSections,
-  buildQueryTypeCounts,
-  buildWorkQueueRows,
-} from "./dashboardViewHelpers";
-import { formatMetricTrend, formatMoney } from "./utils";
+  buildAttentionItems,
+  buildHomeMetrics,
+  buildPipelineParts,
+  buildPipelineTotal,
+  buildQueueRows,
+  buildSplitTabs,
+  buildTicketTotal,
+  hasAllAttentionItems,
+} from "./homeModel";
+import { useHomeData } from "./useHomeData";
+import { formatPeriodLabel, periodInHeading } from "./utils";
 
-function metricTrend(summary, key) {
-  const trend = summary?.metricTrends?.[key];
-  return {
-    ...trend,
-    label: formatMetricTrend(trend),
-  };
-}
-
-const DASHBOARD_METRIC_ICONS = {
-  approvals: CheckCircle2,
-  confirmed: CheckCircle2,
-  departures: CalendarDays,
-  jobCards: BriefcaseIcon,
-  money: CircleDollarSign,
-  proposals: FileText,
-  queries: ClipboardList,
-  tickets: Ticket,
-  visa: ShieldCheck,
+/**
+ * The height each block holds while it loads, close to its usual size, and what is loading. Beside the
+ * open sidebar on a small laptop the cards wrap and the totals take two rows: `narrowHeight`.
+ */
+const BLOCK_LOADING = {
+  attention: { height: 0, label: "follow-ups", phoneHeight: 0 },
+  away: { height: 154, label: "who is away", phoneHeight: 240 },
+  changes: { height: 236, label: "recent changes", phoneHeight: 469 },
+  costing: { height: 243, label: "queries to cost or send", phoneHeight: 470 },
+  counts: { height: 155, label: "totals", narrowHeight: 264, phoneHeight: 365 },
+  decisions: { height: 243, label: "decisions", phoneHeight: 528 },
+  departures: { height: 227, label: "departures", narrowHeight: 307, phoneHeight: 598 },
+  leave: { height: 266, label: "leave requests", phoneHeight: 466 },
+  needs: { height: 243, label: "your queries", phoneHeight: 489 },
+  overdue: { height: 266, label: "overdue balances", phoneHeight: 384 },
+  pipeline: { height: 242, label: "pipeline", phoneHeight: 302 },
+  queues: { height: 210, label: "follow-up queues", phoneHeight: 210 },
+  split: { height: 294, label: "query totals", phoneHeight: 342 },
+  trend: { height: 281, label: "trend", phoneHeight: 281 },
+  workload: { height: 408, label: "team workload", phoneHeight: 428 },
 };
 
-function buildDashboardMetrics(summary, has, persona, dateRange) {
-  return getVisibleDashboardMetricDefinitions(persona.id, has).map((metric) => ({
-    ...metric,
-    href: buildDashboardKpiHref(metric.id, dateRange),
-    Icon: DASHBOARD_METRIC_ICONS[metric.icon],
-    trend: metric.trendKey ? metricTrend(summary, metric.trendKey) : undefined,
-    value:
-      metric.format === "money"
-        ? formatMoney(summary.metrics[metric.valueKey])
-        : (summary.metrics[metric.valueKey] ?? 0),
-  }));
+/** Where a home's own totals, or its trend, are shorter or taller than the usual ones above. */
+const LOADING_ON_HOME = {
+  contracting: { counts: { narrowHeight: 155, phoneHeight: 259 } },
+  finance: {
+    counts: { narrowHeight: 155, phoneHeight: 228 },
+    trend: { height: 304, phoneHeight: 375 },
+  },
+  operations: { counts: { narrowHeight: 238, phoneHeight: 232 } },
+  sales: { counts: { narrowHeight: 155, phoneHeight: 259 } },
+};
+
+/** The read each block waits for, out of `home.reads`. */
+const BLOCK_DATA = {
+  attention: ({ summary }) => summary,
+  away: ({ data }) => data.leave,
+  changes: ({ data }) => data.changes,
+  costing: ({ data }) => data.queries,
+  counts: ({ summary }) => summary,
+  decisions: ({ data }) => data.decisions,
+  departures: ({ data }) => data.departures,
+  leave: ({ data }) => data.leave,
+  needs: ({ data }) => data.queries,
+  overdue: ({ data }) => data.overdue,
+  pipeline: ({ summary }) => summary,
+  queues: ({ summary }) => summary,
+  split: ({ blocks, data, summary }) => (blocks.has("needs") ? data.queries : summary),
+  trend: ({ data }) => data.trend,
+  workload: ({ data }) => data.workload,
+};
+
+const listText = new Intl.ListFormat("en-IN", { type: "conjunction" });
+
+/**
+ * Nothing while every total is whole and follows the period: the period control already names it.
+ * Otherwise the period, unless the `heading` says it, and by name the totals that count outside it or may
+ * miss older records.
+ */
+function totalsNote(summary, dateRange, totals, heading) {
+  const { from, to } = normalizeDateRange(dateRange);
+  const period = heading ? "" : `Period: ${formatPeriodLabel(dateRange)}. `;
+  const always = from || to ? totals.filter((total) => total.everyPeriod) : [];
+  const outside =
+    always.length > 0
+      ? `${listText.format(always.map((total) => total.label))} does not depend on the period`
+      : "";
+  const short = totals.filter((total) => total.partial).map((total) => total.label);
+  if (short.length > 0) {
+    return `${period}${outside && `${outside}. `}${listText.format(short)} ${short.length === 1 ? "counts" : "count"} only the newest ${summary.totalsFromNewest} records, so older work is missing.`;
+  }
+  return outside && period + outside;
 }
 
-function BriefcaseIcon(props) {
+/** The blocks whose list a total can be taken from. A departures list that failed has no count. */
+const countableBlocks = ({ blocks, data }) =>
+  data.departures.retry ? new Set([...blocks].filter((id) => id !== "departures")) : blocks;
+
+/** Whether a total here may miss older records, or does not follow the chosen period. */
+function hasLimitedTotals(summary, dateRange, reads) {
+  const { from, to } = normalizeDateRange(dateRange);
+  const counted = countableBlocks(reads);
+  const outsidePeriod = (from || to) && counted.has("counts") && counted.has("departures");
+  return Boolean(summary?.partialTotals?.length || outsidePeriod);
+}
+
+const ownQueriesNote = ({ complete }) =>
+  complete ? "" : "Some are left out, so the counts are low.";
+
+const BLOCK_VIEWS = {
+  attention: ({ blocks, has, summary, today }) => (
+    <HomeAttention
+      complete={hasAllAttentionItems(summary)}
+      items={buildAttentionItems({ blocks, has, summary })}
+      today={today}
+    />
+  ),
+  away: ({ data, today }) => <HomeAway data={data.leave.away} today={today} />,
+  changes: ({ access, data }) => <HomeChanges access={access} rows={data.changes} />,
+  costing: (home) => <HomeNeeds {...home.actions} data={home.data.queries} lane="contracting" />,
+  counts: ({ data, dateRange, has, personaId, reads, summary }) => {
+    const metrics = buildHomeMetrics({
+      blocks: countableBlocks(reads),
+      dateRange,
+      departures: data.departures,
+      has,
+      personaId,
+      summary,
+    });
+    const period = periodInHeading(dateRange);
+    return (
+      <HomeCounts
+        metrics={metrics}
+        note={totalsNote(summary, dateRange, metrics, period)}
+        period={period}
+      />
+    );
+  },
+  decisions: (home) => <HomeDecisions {...home.actions} data={home.data.decisions} />,
+  departures: ({ data, today }) => <HomeDepartures data={data.departures} today={today} />,
+  leave: (home) => <HomeLeave {...home.actions} data={home.data.leave.pending} />,
+  needs: (home) => <HomeNeeds {...home.actions} data={home.data.queries} lane="sales" />,
+  overdue: ({ data, today }) => <HomeOverdue data={data.overdue} today={today} />,
+  pipeline: ({ dateRange, summary }) => (
+    <HomeSplit
+      link={{ href: "/portal/pipeline", label: "Open pipeline" }}
+      note={totalsNote(summary, dateRange, [buildPipelineTotal(summary)])}
+      tabs={[{ id: "stage", label: "Stage", parts: buildPipelineParts(summary, dateRange) }]}
+      title="Pipeline by stage"
+    />
+  ),
+  queues: ({ blocks, dateRange, has, summary }) => (
+    <HomeQueues
+      note={blocks.has("counts") ? "" : totalsNote(summary, dateRange, [buildTicketTotal(summary)])}
+      rows={buildQueueRows({ blocks, dateRange, has, summary })}
+    />
+  ),
+  split: ({ blocks, data, dateRange, summary }) => {
+    const own = blocks.has("needs");
+    return (
+      <HomeSplit
+        note={
+          own
+            ? ownQueriesNote(data.queries)
+            : totalsNote(summary, dateRange, [buildPipelineTotal(summary)])
+        }
+        tabs={buildSplitTabs({
+          breakdown: own ? data.queries.breakdown : null,
+          dateRange,
+          summary,
+        })}
+        title={own ? "Your open queries" : "Pipeline and queries"}
+      />
+    );
+  },
+  trend: ({ data, today }) => (data.trend ? <HomeTrend data={data.trend} today={today} /> : null),
+  workload: ({ data }) => (
+    <HomeWorkload fromNewest={data.workload.fromNewest} rows={data.workload.capacity} />
+  ),
+};
+
+function HomeBlockContent({ home, id, onRetry }) {
+  const { data, retry } = BLOCK_DATA[id](home.reads);
+  if (retry) {
+    return (
+      <HomeBlockFailed
+        label={BLOCK_LOADING[id].label}
+        onRetry={() => {
+          onRetry();
+          retry();
+        }}
+      />
+    );
+  }
+  if (data === undefined) {
+    const loading = { ...BLOCK_LOADING[id], ...LOADING_ON_HOME[home.personaId]?.[id] };
+    return loading.height ? <HomeBlockSkeleton {...loading} /> : null;
+  }
+  return BLOCK_VIEWS[id](home);
+}
+
+/** The place of one block. It takes the focus from a pressed "Try again", which then goes away. */
+function HomeBlock({ className = "", home, id }) {
+  const placeRef = useRef(null);
   return (
-    <svg
-      aria-hidden
-      fill="none"
-      stroke="currentColor"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      strokeWidth="2"
-      viewBox="0 0 24 24"
-      {...props}
+    <div
+      className={`min-w-0 outline-none [&:empty:not(:focus)]:hidden ${className}`}
+      ref={placeRef}
+      tabIndex={-1}
     >
-      <path d="M10 2h4a2 2 0 0 1 2 2v2H8V4a2 2 0 0 1 2-2z" />
-      <path d="M4 8h16v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8z" />
-    </svg>
+      <HomeBlockContent
+        home={home}
+        id={id}
+        onRetry={() => placeRef.current?.focus({ preventScroll: true })}
+      />
+    </div>
   );
 }
 
-function filterUrgentActions(summary, has) {
-  return (summary.urgentActions || []).filter((item) => {
-    if (item.type === "approvals") {
-      return has(P.VIEW_APPROVALS);
-    }
-    if (item.type === "finance") {
-      return has(P.VIEW_FINANCE);
-    }
-    if (item.type === "accounts") {
-      return has(P.MANAGE_JOB_CARDS);
-    }
-    if (item.type === "ticketing") {
-      return has(P.VIEW_TICKETING);
-    }
-    return has(P.VIEW_QUERIES);
-  });
-}
-
-function filterDepartmentWorkflow(summary, has) {
-  return (summary.departmentWorkflow || []).filter((item) => {
-    if (item.label.startsWith("Sales")) {
-      return has(P.VIEW_QUERIES);
-    }
-    if (item.label.startsWith("Contracting")) {
-      return has(P.VIEW_CONTRACTING);
-    }
-    if (item.label.startsWith("Ops")) {
-      return has(P.VIEW_JOB_CARDS);
-    }
-    if (item.label.startsWith("Ticketing")) {
-      return has(P.VIEW_TICKETING);
-    }
-    if (item.label.startsWith("Finance")) {
-      return has(P.VIEW_FINANCE);
-    }
-    return true;
-  });
-}
-
-function DashboardSectionBlock({ id, sections, persona }) {
-  const node = sections[id];
-  if (!(node && persona.sections.includes(id))) {
-    return null;
-  }
-  return <div>{node}</div>;
-}
-
-const EMPTY_CAPACITY_ROWS = [];
-
-function capacitySeverityClass(severity) {
-  if (severity === "overloaded") {
-    return "text-red-700";
-  }
-  if (severity === "busy") {
-    return "text-amber-700";
-  }
-  return "text-emerald-700";
-}
-
-function capacitySeverityDotClass(severity) {
-  if (severity === "overloaded") {
-    return "bg-red-600";
-  }
-  if (severity === "busy") {
-    return "bg-amber-600";
-  }
-  return "bg-emerald-600";
-}
-
-function DashboardCapacityHeatmap({ rows = EMPTY_CAPACITY_ROWS, defaultOpen = true }) {
-  const [open, setOpen] = useState(defaultOpen);
-  const panelId = useId();
-  const toggleOpen = () => setOpen((value) => !value);
-  if (!rows.length) {
-    return null;
+/**
+ * Two blocks stand side by side. A block with nothing to show gives its place away, and one that
+ * has only its calm empty line takes a line of its own.
+ */
+function HomeRow({ home, ids }) {
+  if (ids.length === 1) {
+    return <HomeBlock home={home} id={ids[0]} />;
   }
   return (
-    <section className="border-brand-border/70 border-b pb-4">
-      <Button
-        aria-controls={panelId}
-        aria-expanded={open}
-        className="flex w-full items-center justify-between gap-3 text-left"
-        onClick={toggleOpen}
-        type="button"
-      >
-        <h2 className="font-heading text-base text-brand-dark">Team workload</h2>
-        <span className="flex items-center gap-2 font-sans text-brand-muted text-xs">
-          Average open work
-          <ChevronDown
-            aria-hidden
-            className={`shrink-0 transition-transform duration-150 ease-[var(--portal-ease-out)] motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
-            size={18}
-          />
-        </span>
-      </Button>
-      {open ? (
-        <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4" id={panelId}>
-          {rows.map((row) => (
-            <div className="rounded-lg border border-brand-border bg-white p-3" key={row.role}>
-              <div className="flex items-center justify-between gap-2">
-                <p className="truncate font-heading text-brand-dark text-sm">{row.role}</p>
-                <span
-                  className={`inline-flex items-center gap-1.5 font-medium font-sans text-xs capitalize ${capacitySeverityClass(row.severity)}`}
-                >
-                  <span
-                    aria-hidden
-                    className={`size-1.5 rounded-full ${capacitySeverityDotClass(row.severity)}`}
-                  />
-                  {row.severity}
-                </span>
-              </div>
-              <p className="mt-2 font-sans text-brand-muted text-xs">
-                Avg {row.averageLoad} items · {row.staffCount} staff
-              </p>
-            </div>
-          ))}
-        </div>
-      ) : null}
-    </section>
-  );
-}
-
-function DashboardPipelineTypesCollapsible({ pipeline, queryTypes, defaultOpen = false }) {
-  const [open, setOpen] = useState(defaultOpen);
-  const panelId = useId();
-  const toggleOpen = () => setOpen((value) => !value);
-  if (!(pipeline || queryTypes)) {
-    return null;
-  }
-  return (
-    <section className="border-brand-border/70 border-b pb-4">
-      <Button
-        aria-controls={panelId}
-        aria-expanded={open}
-        className="flex w-full items-center justify-between gap-2 text-left"
-        onClick={toggleOpen}
-        type="button"
-      >
-        <h2 className="font-heading text-base text-brand-dark">Pipeline and query types</h2>
-        <ChevronDown
-          aria-hidden
-          className={`shrink-0 transition-transform duration-150 ease-[var(--portal-ease-out)] motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
-          size={18}
-        />
-      </Button>
-      {open ? (
-        <div className="mt-4 space-y-4" id={panelId}>
-          {pipeline}
-          {queryTypes}
-        </div>
-      ) : null}
-    </section>
-  );
-}
-
-function DashboardSectionList({ ids, persona, sections, className = "space-y-4" }) {
-  if (!ids.length) {
-    return null;
-  }
-  return (
-    <div className={className}>
+    <div className="flex flex-col gap-8 empty:hidden xl:flex-row xl:flex-wrap">
       {ids.map((id) => (
-        <DashboardSectionBlock id={id} key={id} persona={persona} sections={sections} />
+        <HomeBlock
+          className={`xl:has-[[data-home-empty]]:basis-full ${id === "trend" ? "xl:flex-[2]" : "xl:flex-1"}`}
+          home={home}
+          id={id}
+          key={id}
+        />
       ))}
     </div>
   );
 }
 
-function DashboardActionBar({ visible, persona, sections }) {
-  if (!visible) {
-    return null;
-  }
-  return (
-    <div className="grid gap-3 border-brand-border/70 border-b pb-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
-      <DashboardSectionBlock id="quickActions" persona={persona} sections={sections} />
-      <DashboardSectionBlock id="periodPresets" persona={persona} sections={sections} />
-    </div>
-  );
-}
-
-function urgentAlertLabel(count) {
-  if (!count) {
-    return "No urgent alerts";
-  }
-  return `${count} urgent ${count === 1 ? "alert" : "alerts"}`;
-}
-
-function DashboardToday({ persona, sections, todaySectionIds, urgentActionCount }) {
-  if (!todaySectionIds.length) {
-    return null;
-  }
-  return (
-    <section aria-labelledby="dashboard-today-heading" className="space-y-4">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h2
-            className="font-heading font-semibold text-brand-dark text-xl sm:text-2xl"
-            id="dashboard-today-heading"
-          >
-            My work today
-          </h2>
-          <p className="mt-1 max-w-2xl text-brand-muted text-sm leading-relaxed">
-            Review urgent items and assigned work.
-          </p>
-        </div>
-        <span className="font-medium text-brand-muted text-xs">
-          {urgentAlertLabel(urgentActionCount)}
-        </span>
-      </div>
-
-      <DashboardSectionList
-        className="space-y-4"
-        ids={todaySectionIds}
-        persona={persona}
-        sections={sections}
-      />
-    </section>
-  );
-}
-
-function DashboardOverview({ ids, persona, sections }) {
-  if (!ids.length) {
-    return null;
-  }
-  return (
-    <section
-      aria-labelledby="dashboard-overview-heading"
-      className="space-y-3 border-brand-border/70 border-b pb-5"
-    >
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <h2
-          className="font-heading font-semibold text-base text-brand-dark sm:text-lg"
-          id="dashboard-overview-heading"
-        >
-          Workspace overview
-        </h2>
-        <p className="text-brand-muted text-xs">Totals for the selected period</p>
-      </div>
-      <DashboardSectionList className="space-y-3" ids={ids} persona={persona} sections={sections} />
-    </section>
-  );
-}
-
-function DashboardReporting({ expanded, ids, persona, sections }) {
-  if (!ids.length) {
-    return null;
-  }
-  return (
-    <section aria-labelledby="dashboard-reporting-heading" className="space-y-4">
-      <div>
-        <h2
-          className="font-heading font-semibold text-base text-brand-dark sm:text-lg"
-          id="dashboard-reporting-heading"
-        >
-          Pipeline and trends
-        </h2>
-        <p className="mt-1 text-brand-muted text-xs">Query stages and enquiry mix.</p>
-      </div>
-      {expanded ? (
-        <DashboardSectionList ids={ids} persona={persona} sections={sections} />
-      ) : (
-        <DashboardPipelineTypesCollapsible
-          defaultOpen={false}
-          pipeline={sections.pipeline}
-          queryTypes={sections.queryTypes}
-        />
-      )}
-    </section>
-  );
-}
-
-const OPS_PROGRESS_PERMISSIONS = [
-  P.VIEW_JOB_CARDS,
-  P.VIEW_TRAVELLERS,
-  P.VIEW_TICKETING,
-  P.VIEW_VISA,
-  P.VIEW_OPERATIONS,
-  P.VIEW_FINANCE,
-];
-
-function resolveDashboardLayout({ access, has, persona, sections }) {
-  const personaSectionIds = new Set(persona.sections);
-  const availableSectionIds = Object.entries(sections).flatMap(([id, node]) =>
-    node && personaSectionIds.has(id) ? [id] : []
-  );
-  const groups = groupDashboardSections(persona, availableSectionIds);
-  const isHeadRole = Boolean(access?.roles?.some((role) => role.includes("Head")));
-  return {
-    groups,
-    hasActionBar: ["quickActions", "periodPresets"].some((id) => availableSectionIds.includes(id)),
-    isHeadRole,
-    showCapacity: has(P.VIEW_TEAM) || isHeadRole,
-    showExpandedReporting: persona.id === "director" || isHeadRole,
-    todaySectionIds: groups.today,
-  };
-}
+const PERIOD_BLOCKS = ["counts", "queues", "pipeline", "changes", "workload"];
 
 export function DashboardView({
-  summary,
-  has,
   access,
   dateRange,
-  setDateRange,
+  decideApproval,
+  decideLeave,
+  formSavingRowId,
+  has,
   openModal,
-  loading,
+  setDateRange,
+  submitToContracting,
+  summary,
 }) {
-  const persona = resolveDashboardPersona(has, access);
+  const today = useActiveLocalReferenceDate(true);
+  const personaId = resolveDashboardPersona(has);
+  const rows = resolveHomeRows(personaId, has);
+  const blocks = new Set(rows.flat());
+  const data = useHomeData({ blocks, dateRange, personaId, today });
+  const reads = { blocks, data, summary };
+  // A block that says it could not be loaded is shown too.
+  const isShown = (read) => read.data !== undefined || Boolean(read.retry);
+  useDueSoonPageShown(
+    "/portal",
+    [...blocks].every((id) => isShown(BLOCK_DATA[id](reads)))
+  );
 
-  if (loading && !summary) {
-    return (
-      <div aria-busy="true" className="space-y-8">
-        <DashboardSectionSkeleton lines={1} />
-        <DashboardStatsSkeleton />
-        <DashboardSectionSkeleton lines={4} />
-      </div>
-    );
-  }
-
-  if (!summary) {
-    return null;
-  }
-
-  const metrics = buildDashboardMetrics(summary, has, persona, dateRange);
-  const urgentActions = filterUrgentActions(summary, has);
-  const departmentWorkflow = filterDepartmentWorkflow(summary, has);
-  const queryTypeData = buildQueryTypeCounts(summary, has, access);
-  const showOpsProgress = OPS_PROGRESS_PERMISSIONS.some(has);
-  const workQueueRows = buildWorkQueueRows({ dateRange, has, summary, urgentActions });
-  const sections = buildDashboardSections({
+  const home = {
     access,
+    actions: {
+      decideApproval,
+      decideLeave,
+      formSavingRowId,
+      has,
+      openModal,
+      submitToContracting,
+      today,
+    },
+    blocks,
+    data: Object.fromEntries(Object.entries(data).map(([name, read]) => [name, read.data])),
     dateRange,
-    departmentWorkflow,
     has,
-    metrics,
-    openModal,
-    persona,
-    queryTypeData,
-    setDateRange,
-    showOpsProgress,
-    summary,
-    urgentActions,
-    workQueueRows,
-  });
-
-  const layout = resolveDashboardLayout({ access, has, persona, sections });
+    personaId,
+    reads,
+    summary: summary.data,
+    today,
+  };
 
   return (
-    <div className="space-y-6">
-      <DashboardSectionBlock id="hero" persona={persona} sections={sections} />
-
-      <DashboardCoverageNotice coverage={summary.aggregateCoverage} />
-
-      <DashboardActionBar persona={persona} sections={sections} visible={layout.hasActionBar} />
-
-      {persona.id === "director" ? (
-        <DashboardOverview ids={layout.groups.overview} persona={persona} sections={sections} />
-      ) : null}
-
-      <DashboardToday
-        persona={persona}
-        sections={sections}
-        todaySectionIds={layout.todaySectionIds}
-        urgentActionCount={urgentActions.length}
-      />
-
-      {persona.id === "director" ? null : (
-        <DashboardOverview ids={layout.groups.overview} persona={persona} sections={sections} />
-      )}
-
-      {layout.showCapacity ? (
-        <DashboardCapacityHeatmap defaultOpen={layout.isHeadRole} rows={summary.capacity} />
-      ) : null}
-
-      <DashboardReporting
-        expanded={layout.showExpandedReporting}
-        ids={layout.groups.reporting}
-        persona={persona}
-        sections={sections}
-      />
-
-      <DashboardSectionList ids={layout.groups.supporting} persona={persona} sections={sections} />
+    <div className="space-y-8" data-home={personaId}>
+      <div className="space-y-4">
+        <HomeHeader
+          dateRange={dateRange}
+          displayName={access?.name}
+          generatedAt={summary.data?.generatedAt}
+          has={has}
+          limited={hasLimitedTotals(summary.data, dateRange, reads)}
+          openModal={openModal}
+          personaId={personaId}
+          setDateRange={setDateRange}
+          showPeriod={PERIOD_BLOCKS.some((id) => blocks.has(id))}
+        />
+        <DashboardCoverageNotice coverage={summary.data?.aggregateCoverage} />
+      </div>
+      {rows.map((ids) => (
+        <HomeRow home={home} ids={ids} key={ids.join("-")} />
+      ))}
     </div>
   );
 }

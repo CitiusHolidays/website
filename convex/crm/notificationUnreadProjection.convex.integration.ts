@@ -69,7 +69,7 @@ describe("registered notification unread projection", () => {
       });
       const content = {
         body: "Concurrent role alert",
-        entityType: "query",
+        entityType: "query" as const,
         title: "Concurrent role alert",
       };
       await Promise.all([

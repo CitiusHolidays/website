@@ -7,6 +7,7 @@ import {
   canViewUnlinkedExpense,
   isExpenseCreator,
 } from "./expensePolicy";
+import { canUploadExpenseProof } from "./expenseProofFile";
 import { getVisibleJob } from "./jobCardVisibility";
 import {
   canSeeJobCardRecord,
@@ -16,6 +17,7 @@ import {
   type PortalAccess,
   requireAnyPermission,
 } from "./lib";
+import { assertInGroup, loadWritableJob } from "./tourManagerGroupScope";
 
 export async function assertExpenseAccess(
   ctx: QueryCtx | MutationCtx,
@@ -42,6 +44,24 @@ export async function assertExpenseAccess(
   }
   if (!(await getVisibleJob(ctx, access, expense.jobCardId))) {
     throw new ConvexError("FORBIDDEN");
+  }
+}
+
+/**
+ * Finance decides on an expense for the trip that pays it. A trip expense names no group, so who has
+ * only one group of the trip does not decide, unless every expense is theirs to manage.
+ */
+export async function assertMayDecideExpense(
+  ctx: MutationCtx,
+  access: PortalAccess,
+  expense: Pick<Doc<"expenseEntries">, "jobCardId">
+) {
+  if (canManageAllExpenses(access) || !expense.jobCardId) {
+    return;
+  }
+  const writable = await loadWritableJob(ctx, access, expense.jobCardId);
+  if (writable) {
+    assertInGroup(writable.scope, {});
   }
 }
 
@@ -97,6 +117,18 @@ export async function requireMutableExpenseProof(
     throw new ConvexError("FORBIDDEN");
   }
   return { access, expense };
+}
+
+/** Who may send a receipt for this expense. */
+export async function requireExpenseProofUploader(
+  ctx: QueryCtx | MutationCtx,
+  expenseId: Id<"expenseEntries">
+) {
+  const proof = await requireMutableExpenseProof(ctx, expenseId);
+  if (!canUploadExpenseProof(proof.access)) {
+    throw new ConvexError("FORBIDDEN");
+  }
+  return proof;
 }
 
 export function canApproveExpenseAsManager(

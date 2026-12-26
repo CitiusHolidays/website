@@ -1,9 +1,7 @@
 "use client";
 
-import { FileText, Paperclip, Trash2 } from "lucide-react";
-import type { ComponentType, ReactNode } from "react";
-import { formatDate } from "@/components/portal/PortalModalForm";
-import { usePortalToast } from "@/components/portal/PortalToast";
+import { Trash2 } from "lucide-react";
+import type { ReactNode } from "react";
 import { PortalTooltip } from "@/components/portal/PortalTooltip";
 import { Button, type ButtonProps } from "@/components/ui/application-button";
 import { Badge as ApplicationBadge } from "@/components/ui/application-status";
@@ -14,21 +12,34 @@ import {
   type StatusDomain,
 } from "@/lib/portal/statusTones";
 import { hasOwnKey } from "@/lib/runtimeValues";
-import type { PortalAttachmentSummary, QueriesViewProps } from "./portalViewTypes";
-import {
-  formatConvexError,
-  openFinalizedProposalPdf,
-  openQueryAttachment,
-} from "./portalWorkspaceListHelpers";
 
 const BADGE_TONES = {
-  amber: "bg-citius-orange/15 text-amber-700",
-  blue: "bg-citius-blue/10 text-citius-blue",
+  amber: "bg-portal-attention-soft text-portal-attention",
+  blue: "bg-portal-accent-soft text-citius-blue",
   gray: "bg-brand-light text-brand-muted",
-  green: "bg-citius-green/15 text-emerald-700",
-  purple: "bg-violet-50 text-violet-700",
-  red: "bg-red-50 text-red-700",
+  green: "bg-portal-success-soft text-portal-success",
+  red: "bg-portal-danger-soft text-portal-danger",
 } satisfies Record<string, string>;
+
+/**
+ * Amber says "needs attention" and nothing else, so work that is moving along is blue. Purple has no
+ * meaning of its own: those statuses take the colour of what they mean.
+ */
+const SEMANTIC_TONES = {
+  danger: "red",
+  info: "blue",
+  neutral: "gray",
+  positive: "green",
+  progress: "blue",
+  warning: "amber",
+} satisfies Record<SemanticTone, keyof typeof BADGE_TONES>;
+
+function badgeToneClass(tone: string, semanticTone?: SemanticTone): string {
+  if (semanticTone && (semanticTone === "progress" || tone === "purple")) {
+    return BADGE_TONES[SEMANTIC_TONES[semanticTone]];
+  }
+  return hasOwnKey(BADGE_TONES, tone) ? BADGE_TONES[tone] : BADGE_TONES.gray;
+}
 
 interface BadgeProps {
   label: ReactNode;
@@ -38,23 +49,20 @@ interface BadgeProps {
 }
 
 export function Badge({ label, meaning, semanticTone, tone = "gray" }: BadgeProps) {
-  const labelText = String(label ?? "");
-  const accessibleLabel = meaning && meaning !== labelText ? meaning : labelText;
+  // A badge is a label, not an announcement: a list of them must not fill the page with live regions.
+  const explained = meaning && meaning !== String(label ?? "") ? meaning : undefined;
   const badge = (
     <ApplicationBadge
-      aria-label={accessibleLabel}
-      className={`border-0 font-semibold text-[length:var(--portal-label-size)] ${hasOwnKey(BADGE_TONES, tone) ? BADGE_TONES[tone] : BADGE_TONES.gray}`}
+      aria-label={explained}
+      className={`max-w-full whitespace-nowrap border-0 px-2 py-0.5 font-medium text-xs ${badgeToneClass(tone, semanticTone)}`}
+      data-slot="portal-badge"
       data-status-tone={semanticTone}
-      role="status"
+      role={explained ? "img" : undefined}
     >
       {label}
     </ApplicationBadge>
   );
-  return meaning && meaning !== labelText ? (
-    <PortalTooltip content={meaning}>{badge}</PortalTooltip>
-  ) : (
-    badge
-  );
+  return explained ? <PortalTooltip content={explained}>{badge}</PortalTooltip> : badge;
 }
 
 interface StatusBadgeProps {
@@ -76,213 +84,17 @@ export function StatusBadge({ domain, label, status }: StatusBadgeProps) {
   );
 }
 
-interface FinalizedProposalPdfSummaryProps {
-  canSend: boolean;
-  finalizedPdf?: { fileName: string; uploadedAt?: string } | null;
-  onDownload: () => Promise<void>;
-  onManage?: () => void;
-}
-
-export function FinalizedProposalPdfSummary({
-  finalizedPdf,
-  canSend,
-  onManage,
-  onDownload,
-}: FinalizedProposalPdfSummaryProps) {
-  const toast = usePortalToast();
-  const handleDownload = () => {
-    onDownload().catch((err) => {
-      toast.error(formatConvexError(err, "Unable to open file."));
-    });
-  };
-  if (!finalizedPdf) {
-    return canSend ? (
-      <Button className="portal-small-btn" onClick={onManage} type="button">
-        Upload document
-      </Button>
-    ) : (
-      <span className="text-brand-muted text-xs">Not uploaded</span>
-    );
-  }
-
+/** A status that is being replaced keeps its place under the word for the wait, so no column moves. */
+export function StatusOrWait({ children, waiting }: { children: ReactNode; waiting?: string }) {
   return (
-    <div className="flex flex-col gap-1">
-      <Button
-        className="inline-flex max-w-[180px] items-center gap-1 truncate text-left font-medium text-citius-blue text-xs hover:underline"
-        onClick={handleDownload}
-        type="button"
-      >
-        <FileText className="shrink-0" size={12} />
-        <span className="truncate">{finalizedPdf.fileName}</span>
-      </Button>
-      {finalizedPdf.uploadedAt ? (
-        <span className="text-[length:var(--portal-label-size)] text-brand-muted">
-          {formatDate(finalizedPdf.uploadedAt)}
+    <span className="inline-grid justify-items-start *:col-start-1 *:row-start-1">
+      <span className={waiting ? "invisible" : ""}>{children}</span>
+      {waiting ? (
+        <span>
+          <Badge label={waiting} />
         </span>
       ) : null}
-      {canSend ? (
-        <Button className="portal-small-btn mt-1 w-fit" onClick={onManage} type="button">
-          Replace document
-        </Button>
-      ) : null}
-    </div>
-  );
-}
-
-function QueryAttachmentButton({
-  attachmentKind,
-  file,
-  getQueryAttachmentUrl,
-}: {
-  attachmentKind: "expense" | "proposal" | "query";
-  file: { fileName: string; id: string };
-  getQueryAttachmentUrl: QueriesViewProps["getQueryAttachmentUrl"];
-}) {
-  const toast = usePortalToast();
-  const handleOpen = () => {
-    openQueryAttachment(file.id, getQueryAttachmentUrl, attachmentKind).catch((err) => {
-      toast.error(err?.data || err?.message || "Unable to open file.");
-    });
-  };
-  return (
-    <Button
-      className="inline-flex max-w-[180px] items-center gap-1 truncate text-left font-medium text-citius-blue text-xs hover:underline"
-      onClick={handleOpen}
-      type="button"
-    >
-      <Paperclip className="shrink-0" size={12} />
-      <span className="truncate">{file.fileName}</span>
-    </Button>
-  );
-}
-
-export function QueryFilesSummary({
-  attachments,
-  canManageReferenceItinerary,
-  proposalDocument,
-  getQueryAttachmentUrl,
-  getFinalizedPdfUrl,
-  onManageReferenceItinerary,
-}: {
-  attachments: Array<{ fileName: string; id: string }>;
-  canManageReferenceItinerary?: boolean;
-  getFinalizedPdfUrl: QueriesViewProps["getFinalizedPdfUrl"];
-  getQueryAttachmentUrl: QueriesViewProps["getQueryAttachmentUrl"];
-  onManageReferenceItinerary?: () => void;
-  proposalDocument?: {
-    fileName: string;
-    proposalId: string;
-    uploadedAt?: string | null;
-  } | null;
-}) {
-  const toast = usePortalToast();
-  const hasReferenceItinerary = attachments.length > 0 || canManageReferenceItinerary;
-  const hasProposalDocument = Boolean(proposalDocument?.proposalId);
-  const handleProposalDownload = () => {
-    if (!proposalDocument?.proposalId) {
-      return;
-    }
-    openFinalizedProposalPdf(proposalDocument.proposalId, getFinalizedPdfUrl).catch((err) => {
-      toast.error(err?.data || err?.message || "Unable to open file.");
-    });
-  };
-
-  if (!(hasReferenceItinerary || hasProposalDocument)) {
-    return <span className="text-brand-muted text-xs">-</span>;
-  }
-
-  return (
-    <div className="flex min-w-44 flex-col gap-3">
-      {hasReferenceItinerary ? (
-        <div className="flex flex-col gap-1">
-          <span className="font-semibold text-[length:var(--portal-label-size)] text-brand-muted uppercase tracking-[0.08em]">
-            Reference itinerary
-          </span>
-          {attachments.slice(0, 2).map((file) => (
-            <QueryAttachmentButton
-              attachmentKind="query"
-              file={file}
-              getQueryAttachmentUrl={getQueryAttachmentUrl}
-              key={file.id}
-            />
-          ))}
-          {canManageReferenceItinerary && onManageReferenceItinerary ? (
-            <Button
-              className="portal-small-btn mt-1 w-fit"
-              onClick={onManageReferenceItinerary}
-              type="button"
-            >
-              {attachments.length > 0 ? "Manage" : "Add file"}
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-      {proposalDocument?.proposalId ? (
-        <div className="flex flex-col gap-1">
-          <span className="font-semibold text-[length:var(--portal-label-size)] text-brand-muted uppercase tracking-[0.08em]">
-            Proposal doc
-          </span>
-          <Button
-            className="inline-flex max-w-[180px] items-center gap-1 truncate text-left font-medium text-citius-blue text-xs hover:underline"
-            onClick={handleProposalDownload}
-            type="button"
-          >
-            <FileText className="shrink-0" size={12} />
-            <span className="truncate">{proposalDocument.fileName}</span>
-          </Button>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-export function QueryAttachmentSummary({
-  attachmentCount,
-  attachments,
-  canManage,
-  onManage,
-  getQueryAttachmentUrl,
-  attachmentKind = "query",
-}: {
-  attachmentCount?: number;
-  attachmentKind?: "expense" | "proposal" | "query";
-  attachments: PortalAttachmentSummary[];
-  canManage: boolean;
-  getQueryAttachmentUrl: QueriesViewProps["getQueryAttachmentUrl"];
-  onManage?: () => void;
-}) {
-  const totalAttachments = Math.max(attachmentCount ?? 0, attachments.length);
-  if (totalAttachments === 0) {
-    return canManage ? (
-      <Button className="portal-small-btn" onClick={onManage} type="button">
-        Add files
-      </Button>
-    ) : (
-      <span className="text-brand-muted text-xs">-</span>
-    );
-  }
-
-  return (
-    <div className="flex flex-col gap-1">
-      {attachments.slice(0, 2).map((file) => (
-        <QueryAttachmentButton
-          attachmentKind={attachmentKind}
-          file={file}
-          getQueryAttachmentUrl={getQueryAttachmentUrl}
-          key={file.id}
-        />
-      ))}
-      {totalAttachments > attachments.slice(0, 2).length && (
-        <span className="text-[length:var(--portal-label-size)] text-brand-muted">
-          +{totalAttachments - attachments.slice(0, 2).length} more
-        </span>
-      )}
-      {canManage ? (
-        <Button className="portal-small-btn mt-1 w-fit" onClick={onManage} type="button">
-          Manage
-        </Button>
-      ) : null}
-    </div>
+    </span>
   );
 }
 
@@ -324,15 +136,21 @@ interface PanelProps {
   title: ReactNode;
 }
 
+/** A titled section of a page. The page is already one white panel, so this adds no box of its own. */
 export function Panel({ title, subtitle = "", children, className = "", action }: PanelProps) {
   return (
     <section
-      className={`rounded-2xl border border-brand-border/70 bg-white/95 p-4 shadow-[0_12px_34px_rgba(16,42,131,0.045)] md:p-5 ${className}`}
+      className={`border-brand-border border-t pt-5 [:not(.grid)>&:first-child]:border-t-0 [:not(.grid)>&:first-child]:pt-0 ${className}`}
+      data-slot="portal-panel"
     >
-      <div className="mb-4 flex items-start justify-between gap-3">
-        <div>
-          <h2 className="font-heading font-semibold text-brand-dark text-sm">{title}</h2>
-          {subtitle ? <p className="mt-1 text-brand-muted text-xs">{subtitle}</p> : null}
+      <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="font-heading font-semibold text-base text-brand-dark">{title}</h2>
+          {subtitle ? (
+            <p className="mt-0.5 text-[length:var(--portal-meta-size)] text-brand-muted">
+              {subtitle}
+            </p>
+          ) : null}
         </div>
         {action}
       </div>
@@ -344,44 +162,8 @@ export function Panel({ title, subtitle = "", children, className = "", action }
 export function DashboardSectionHeading({ title, detail }: { detail?: string; title: string }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-2">
-      <h3 className="font-heading font-semibold text-brand-dark text-sm tracking-wide">{title}</h3>
+      <h3 className="font-heading font-semibold text-base text-brand-dark">{title}</h3>
       {detail ? <p className="text-brand-muted text-xs">{detail}</p> : null}
-    </div>
-  );
-}
-
-export function StatCard({
-  label,
-  value,
-  Icon,
-  featured = false,
-}: {
-  Icon: ComponentType<{ size?: number }>;
-  featured?: boolean;
-  label: string;
-  value: ReactNode;
-}) {
-  return (
-    <div
-      className={`min-h-32 overflow-hidden rounded-xl border border-brand-border bg-white p-4 shadow-brand-dark/[0.03] shadow-sm transition-shadow hover:border-citius-orange/30 hover:shadow-md ${
-        featured ? "border-l-4 border-l-citius-orange" : ""
-      }`}
-    >
-      <div className="flex items-center justify-between gap-3">
-        <div className="max-w-[8rem] font-medium text-brand-dark text-xs leading-tight">
-          {label}
-        </div>
-        <div
-          className={`shrink-0 rounded-lg p-1.5 ${
-            featured ? "bg-citius-blue/10 text-citius-blue" : "bg-citius-blue/5 text-citius-blue"
-          }`}
-        >
-          <Icon size={17} />
-        </div>
-      </div>
-      <div className="mt-3 font-heading font-semibold text-3xl text-brand-dark tabular-nums leading-none">
-        {value}
-      </div>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { getListFilterConfig } from "./listFilterConfig.js";
+import { RECORD_KINDS } from "./recordLink";
 import {
   hasAnyFilterState,
   parseUrlFilterState,
@@ -62,6 +63,23 @@ describe("UrlFilterState", () => {
     expect(serialized.get("q")).toBe("acme");
   });
 
+  test("Keeps the link of every kind of record while a filter changes", () => {
+    const state = {
+      dateRange: { from: "", to: "" },
+      jobCardFilter: "",
+      listFilters: {},
+      search: "new",
+    };
+    const lost = RECORD_KINDS.filter((kind) => {
+      const written = serializeUrlFilterState(state, config, {
+        preserveDeepLink: true,
+        searchParams: new URLSearchParams({ id: "r-1", open: kind }),
+      });
+      return written.get("open") !== kind || written.get("id") !== "r-1";
+    });
+    expect(lost).toEqual([]);
+  });
+
   test("Preserves recognized hotel tabs and entity deep links for every filter writer", () => {
     const incoming = new URLSearchParams(
       "tab=rooming&open=ticket&id=t1&q=old&f_unknownField=stale"
@@ -82,6 +100,30 @@ describe("UrlFilterState", () => {
     expect(serialized.get("id")).toBe("t1");
     expect(serialized.get("q")).toBe("new");
     expect(serialized.get("f_unknownField")).toBeNull();
+  });
+
+  test("Keeps the Sales Queries calendar and its month for every filter writer", () => {
+    const state = {
+      dateRange: { from: "", to: "" },
+      jobCardFilter: "",
+      listFilters: {},
+      search: "Kerala",
+    };
+    const write = (address, options) =>
+      serializeUrlFilterState(state, config, {
+        ...options,
+        searchParams: new URLSearchParams(address),
+      }).toString();
+    expect(write("tab=calendar&month=2027-03", { preserveRouteContext: true })).toBe(
+      "q=Kerala&tab=calendar&month=2027-03"
+    );
+    expect(write("tab=calendar&month=2027-03&open=query&id=q1", { preserveTab: true })).toBe(
+      "q=Kerala&tab=calendar&month=2027-03"
+    );
+    expect(write("tab=calendar&month=soon", { preserveTab: true })).toBe("q=Kerala&tab=calendar");
+    expect(write("tab=hotels&month=2027-03", { preserveTab: true })).toBe("q=Kerala&tab=hotels");
+    expect(write("tab=pnrs", { preserveTab: true })).toBe("q=Kerala&tab=pnrs");
+    expect(write("month=2027-03", { preserveTab: true })).toBe("q=Kerala");
   });
 
   test("Drops unknown route context while retaining valid room count selection", () => {

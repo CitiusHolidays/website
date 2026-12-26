@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test
 import { JSDOM } from "jsdom";
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { until } from "@/components/portal/portalTestWaits";
 
 let AccountControl;
 let NavButton;
@@ -37,23 +38,28 @@ afterEach(() => {
 
 afterAll(() => dom.window.close());
 
+const menuIsOpen = () => document.querySelector('[role="menuitem"]');
+/** The menu is closed and its trigger has the focus back. */
+const menuIsClosed = (trigger) => () =>
+  trigger.getAttribute("aria-expanded") === "false" && document.activeElement === trigger;
+
 async function openWithKeyboard(trigger) {
-  await act(async () => {
+  await act(() => {
     trigger.focus();
     trigger.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "ArrowDown" }));
-    await new Promise((resolve) => setTimeout(resolve, 20));
   });
+  await until(menuIsOpen);
 }
 
 async function openWithPointer(trigger) {
-  await act(async () => {
+  await act(() => {
     trigger.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0 }));
     trigger.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
     trigger.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, button: 0 }));
     trigger.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0 }));
     trigger.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
-    await new Promise((resolve) => setTimeout(resolve, 20));
   });
+  await until(menuIsOpen);
 }
 
 describe("AccountControl", () => {
@@ -113,8 +119,8 @@ describe("AccountControl", () => {
       await Promise.resolve();
       const exitingPopup = document.querySelector('[data-slot="portal-action-menu-popup"]');
       expect(exitingPopup?.style.display).not.toBe("none");
-      await new Promise((resolve) => setTimeout(resolve, 180));
     });
+    await until(menuIsClosed(trigger));
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
     expect(document.activeElement).toBe(trigger);
 
@@ -142,10 +148,10 @@ describe("AccountControl", () => {
 
     const mainSiteLink = document.querySelector('[role="menuitem"][href="/"]');
     mainSiteLink.addEventListener("click", (event) => event.preventDefault(), { once: true });
-    await act(async () => {
+    await act(() => {
       mainSiteLink.click();
-      await new Promise((resolve) => setTimeout(resolve, 180));
     });
+    await until(menuIsClosed(trigger));
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
     expect(document.activeElement).toBe(trigger);
 
@@ -174,10 +180,10 @@ describe("AccountControl", () => {
     const logoutButton = [...document.querySelectorAll('[role="menuitem"]')].find((item) =>
       item.textContent.includes("Sign out")
     );
-    await act(async () => {
+    await act(() => {
       logoutButton.click();
-      await new Promise((resolve) => setTimeout(resolve, 20));
     });
+    await until(() => document.body.textContent.includes("Signing out…"));
 
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
     const pendingLogout = [...document.querySelectorAll('[role="menuitem"]')].find((item) =>
@@ -210,11 +216,11 @@ describe("AccountControl", () => {
     const backdrop = document.querySelector('[data-slot="portal-action-menu-backdrop"]');
     expect(backdrop).not.toBeNull();
 
-    await act(async () => {
+    await act(() => {
       backdrop.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0 }));
       backdrop.click();
-      await new Promise((resolve) => setTimeout(resolve, 20));
     });
+    await until(menuIsClosed(trigger));
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
     expect(document.activeElement).toBe(trigger);
 

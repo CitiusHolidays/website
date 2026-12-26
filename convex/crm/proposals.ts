@@ -43,6 +43,7 @@ import {
 } from "./proposalReturnContracts";
 import { handleCreateProposal, handleUpdateProposal } from "./proposalWriteCommands";
 import { enqueueQueryCommercialProjections } from "./queryCommercialProjection";
+import { seenArgs } from "./seenValues";
 
 export const mergeProposalLinkedQueriesForUpdate = mergeProposalLinkedQueriesForUpdateImpl;
 
@@ -106,6 +107,7 @@ export const update = mutation({
     proposalId: v.string(),
     queryId: v.optional(v.string()),
     queryIds: v.optional(v.array(v.string())),
+    ...seenArgs,
     sellingPrice: v.optional(v.number()),
     taxRate: v.optional(v.union(v.number(), v.null())),
     visaCostPerPax: v.optional(v.number()),

@@ -14,7 +14,6 @@ describe("ResetWorkspaceView", () => {
       pendingExpenseProofFiles: [],
       pendingProposalFiles: [],
       pendingQueryFiles: [],
-      saveFlash: false,
     });
     expect(viewRef.current).toBe("queries");
     expect(resetWorkspaceView(viewRef, "queries")).toEqual({});

@@ -1,9 +1,17 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
+// Convex runs in UTC, and a period starts at midnight there. The test workers take this over.
+process.env.TZ = "UTC";
+
+const folder = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+
 export default defineConfig({
+  // As in tsconfig.json: a test may follow a link of the Staff Workspace to the list behind it.
+  resolve: { alias: { "@": folder("./src"), "@convex": folder("./convex") } },
   test: {
     environment: "edge-runtime",
     fileParallelism: false,
-    include: ["convex/**/*.convex.integration.ts"],
+    include: ["convex/**/*.convex.integration.ts", "src/**/*.convex.integration.ts"],
   },
 });

@@ -229,6 +229,27 @@ export async function workbookRowsFromArrayBuffer(buffer: ArrayBuffer): Promise<
   return { SheetNames, Sheets };
 }
 
+/** The only format the reader opens. Older `.xls` and `.csv` files have to be saved as this first. */
+export const WORKBOOK_ACCEPT = ".xlsx";
+
+/** Reads a chosen file. A file it cannot open is refused in words that say what to do about it. */
+export async function workbookRowsFromFile(file: File): Promise<WorkbookRows> {
+  if (!file.name.toLowerCase().endsWith(WORKBOOK_ACCEPT)) {
+    throw new Error(
+      `${file.name} is not an Excel workbook (.xlsx). Open it in Excel, save it as .xlsx, and choose it again.`
+    );
+  }
+  const buffer = await file.arrayBuffer();
+  try {
+    return await workbookRowsFromArrayBuffer(buffer);
+  } catch (error) {
+    throw new Error(
+      `${file.name} could not be read as an Excel workbook. Open it in Excel, save it as .xlsx without a password, and choose it again.`,
+      { cause: error }
+    );
+  }
+}
+
 export async function workbookArrayBufferFromSheets(sheets: WorkbookSheetMap): Promise<BlobPart> {
   const workbook = new ExcelJS.Workbook();
   for (const [name, rows] of Object.entries(sheets)) {

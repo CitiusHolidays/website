@@ -252,6 +252,61 @@ describe("registered notification email summary projection", () => {
     ).rejects.toThrow("FORBIDDEN");
   });
 
+  test("returns one summary for an event whose counts are held in several rows", async () => {
+    const t = createHarness();
+    const eventIds = await t.run(async (ctx) => {
+      await ctx.db.insert("authIdentityLinks", {
+        canonicalAuthUserId: "https://auth.citius.test|split_head",
+        createdAt: FIXED_NOW.getTime(),
+        legacyAuthUserId: "split_head",
+        status: "linked",
+        updatedAt: FIXED_NOW.getTime(),
+      });
+      await ctx.db.insert("staffUsers", {
+        active: true,
+        authUserId: "split_head",
+        createdAt: FIXED_NOW.getTime(),
+        email: "split-head@citius.test",
+        emailNormalized: "split-head@citius.test",
+        name: "Split Head",
+        roles: ["Sales Head"],
+        updatedAt: FIXED_NOW.getTime(),
+      });
+      const notify = (title: string) =>
+        ctx.db.insert("notifications", {
+          body: title,
+          createdAt: FIXED_NOW.getTime(),
+          recipientRole: "Sales Head",
+          title,
+        });
+      const [split, whole] = [await notify("Split"), await notify("Whole")];
+      const none = { exhausted: 0, queued: 0, retrying: 0, sending: 0, sent: 0, skipped: 0 };
+      const rows = [
+        { ...none, eventId: split, sent: 2, total: 2, updatedAt: 10 },
+        { ...none, eventId: whole, sent: 1, total: 1, updatedAt: 20 },
+        { ...none, eventId: split, exhausted: 1, total: 1, updatedAt: 30 },
+      ];
+      for (const row of rows) {
+        await ctx.db.insert("notificationEmailEventSummaries", row);
+      }
+      return { split, whole };
+    });
+    const asHead = t.withIdentity({
+      email: "split-head@citius.test",
+      issuer: "https://auth.citius.test",
+      subject: "split_head",
+      tokenIdentifier: "https://auth.citius.test|split_head",
+    });
+    const { summaries } = await asHead.query(
+      api.crm.notificationEmailLedger.listDeliverySummary,
+      {}
+    );
+    expect(summaries).toMatchObject([
+      { eventId: eventIds.split, exhausted: 1, sent: 2, total: 3, updatedAt: 30 },
+      { eventId: eventIds.whole, sent: 1, total: 1, updatedAt: 20 },
+    ]);
+  });
+
   test("keeps an authorized delivery origin when email is on and the bell is off", async () => {
     const t = createHarness();
     const headId = await t.run(async (ctx) => {

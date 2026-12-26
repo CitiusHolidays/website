@@ -12,7 +12,11 @@ import {
   useRef,
   useState,
 } from "react";
+import { useFieldMessage } from "@/components/portal/formChecksContext";
+import { FieldMessage, PortalForm } from "@/components/portal/PortalForm";
 import { usePortalToast } from "@/components/portal/PortalToast";
+import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
+import { SteadyLabel } from "@/components/portal/SteadyLabel";
 import { ControlledDialogClose, ControlledDialogTitle } from "@/components/ui/application-dialog";
 import {
   AWAY_REASON_LABELS,
@@ -36,7 +40,6 @@ import {
   DialogFooter,
   FIELD_HINT,
   FIELD_LABEL,
-  FieldError,
   OfficeDialog,
   ReasonField,
   ServerError,
@@ -109,7 +112,7 @@ function RecordHistory({
       </summary>
       <ul className="mt-1 grid gap-2">
         {events.map((event) => (
-          <li className="text-brand-muted text-xs" key={event.id}>
+          <li className="text-[length:var(--portal-meta-size)] text-brand-muted" key={event.id}>
             <span className="tabular-nums">{formatOfficeDateTime(event.at, timeZone)}</span> ·{" "}
             {event.actorName}: {event.summary}
             {event.reason ? <span className="block text-brand-dark">“{event.reason}”</span> : null}
@@ -126,7 +129,7 @@ function RecordSummary({ record, timeZone }: { record: CheckInRecord; timeZone: 
   const away = awayNote(record);
   const note = reviewNote(record);
   return (
-    <div className="grid gap-3 rounded-xl bg-brand-light/60 p-4">
+    <div className="grid gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="font-heading font-semibold text-brand-dark text-lg tabular-nums">
           {formatOfficeTime(record.clockInAt, timeZone)} →{" "}
@@ -154,7 +157,7 @@ function RecordSummary({ record, timeZone }: { record: CheckInRecord; timeZone: 
 function DialogHeading({ subtitle, title }: { subtitle: string; title: string }) {
   return (
     <div className="mb-4">
-      <ControlledDialogTitle className="font-heading font-semibold text-citius-blue text-lg">
+      <ControlledDialogTitle className="text-pretty font-heading font-semibold text-[length:var(--portal-page-title-size)] text-brand-dark leading-tight">
         {title}
       </ControlledDialogTitle>
       <p className="mt-1 text-brand-muted text-sm">{subtitle}</p>
@@ -201,7 +204,6 @@ function FormActions({
   onBack: (() => void) | null;
   submitLabel: string;
 }) {
-  const label = busy ? "Saving…" : submitLabel;
   return (
     <DialogFooter>
       {onBack ? (
@@ -219,7 +221,7 @@ function FormActions({
         disabled={busy}
         type="submit"
       >
-        {label}
+        <SteadyLabel label={submitLabel} saving={busy} />
       </button>
     </DialogFooter>
   );
@@ -244,35 +246,69 @@ interface DialogContext {
 
 type ReviewDecision = "accepted" | "rejected";
 
+function DecisionField({
+  decision,
+  focusFirst,
+  onChange,
+}: {
+  decision: ReviewDecision | null;
+  focusFirst: boolean;
+  onChange: (decision: ReviewDecision) => void;
+}) {
+  const id = useId();
+  const message = useFieldMessage(id);
+  const firstChoice = useRef<HTMLInputElement | null>(null);
+  useFocusOnMount(firstChoice, focusFirst);
+  const choose = (event: ChangeEvent<HTMLInputElement>) =>
+    onChange(event.currentTarget.value === "rejected" ? "rejected" : "accepted");
+  return (
+    <fieldset
+      aria-describedby={message ? `${id}-message` : undefined}
+      className="mt-5 grid gap-1"
+      data-field-key="decision"
+      id={id}
+    >
+      <legend className={`${FIELD_LABEL} mb-1`}>Does this check-in count?</legend>
+      <label className="flex min-h-10 items-center gap-2 text-brand-dark text-sm">
+        <input
+          checked={decision === "accepted"}
+          className="size-4 accent-citius-blue"
+          name="decision"
+          onChange={choose}
+          ref={firstChoice}
+          type="radio"
+          value="accepted"
+        />
+        Yes, accept it
+      </label>
+      <label className="flex min-h-10 items-center gap-2 text-brand-dark text-sm">
+        <input
+          checked={decision === "rejected"}
+          className="size-4 accent-citius-blue"
+          name="decision"
+          onChange={choose}
+          type="radio"
+          value="rejected"
+        />
+        No, reject it
+      </label>
+      <FieldMessage fieldId={id} id={`${id}-message`} />
+    </fieldset>
+  );
+}
+
 function ReviewMode({ context, focusFirst, onBack }: ModeProps) {
   const toast = usePortalToast();
   const review = useMutation(api.crm.officeCheckIns.review);
   const { busy, run, serverError } = useDialogSubmit(context.onBusyChange);
   const [decision, setDecision] = useState<ReviewDecision | null>(null);
   const [reason, setReason] = useState("");
-  const [decisionError, setDecisionError] = useState<string | null>(null);
-  const [reasonError, setReasonError] = useState<string | null>(null);
-  const reasonRef = useRef<HTMLTextAreaElement | null>(null);
-  const decisionRef = useRef<HTMLInputElement | null>(null);
-  useFocusOnMount(decisionRef, focusFirst);
-  const id = useId();
+  useReportUnsavedChanges(Boolean(decision || reason.trim()));
   const { row, session: record } = context;
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!record) {
-      return;
-    }
-    const nextDecisionError = decision ? null : "Choose whether this check-in counts.";
-    const nextReasonError = reasonProblem(reason);
-    setDecisionError(nextDecisionError);
-    setReasonError(nextReasonError);
-    if (nextDecisionError) {
-      decisionRef.current?.focus();
-      return;
-    }
-    if (nextReasonError || !decision) {
-      reasonRef.current?.focus();
+    if (!(record && decision)) {
       return;
     }
     await run(async () => {
@@ -282,56 +318,24 @@ function ReviewMode({ context, focusFirst, onBack }: ModeProps) {
     }, "Couldn't save the review. Try again.");
   };
 
-  const choose = (event: ChangeEvent<HTMLInputElement>) => {
-    setDecision(event.currentTarget.value === "rejected" ? "rejected" : "accepted");
-    setDecisionError(null);
-  };
-
   if (!record) {
     return null;
   }
   return (
-    <form className="flex min-h-0 flex-1 flex-col" noValidate onSubmit={submit}>
+    <PortalForm
+      className="flex min-h-0 flex-1 flex-col"
+      onSubmit={submit}
+      problems={() => ({
+        decision: decision ? null : "Choose whether this check-in counts.",
+        reason: reasonProblem(reason),
+      })}
+    >
       <DialogBody>
         <DialogHeading {...context.heading} />
         <RecordSummary record={record} timeZone={row.timeZone} />
-        <fieldset
-          aria-describedby={decisionError ? `${id}-decision-error` : undefined}
-          className="mt-5 grid gap-1"
-        >
-          <legend className={`${FIELD_LABEL} mb-1`}>Does this check-in count?</legend>
-          <label className="flex min-h-10 items-center gap-2 text-brand-dark text-sm">
-            <input
-              checked={decision === "accepted"}
-              className="size-4 accent-citius-blue"
-              name="decision"
-              onChange={choose}
-              ref={decisionRef}
-              type="radio"
-              value="accepted"
-            />
-            Yes, accept it
-          </label>
-          <label className="flex min-h-10 items-center gap-2 text-brand-dark text-sm">
-            <input
-              checked={decision === "rejected"}
-              className="size-4 accent-citius-blue"
-              name="decision"
-              onChange={choose}
-              type="radio"
-              value="rejected"
-            />
-            No, reject it
-          </label>
-          <FieldError id={`${id}-decision-error`} message={decisionError} />
-        </fieldset>
+        <DecisionField decision={decision} focusFirst={focusFirst} onChange={setDecision} />
         <div className="mt-4">
-          <ReasonField
-            error={reasonError}
-            inputRef={reasonRef}
-            onChange={setReason}
-            value={reason}
-          />
+          <ReasonField onChange={setReason} value={reason} />
         </div>
         <div className="mt-3">
           <RecordHistory checkInId={record._id} timeZone={row.timeZone} />
@@ -341,19 +345,19 @@ function ReviewMode({ context, focusFirst, onBack }: ModeProps) {
         </div>
       </DialogBody>
       <FormActions busy={busy} onBack={onBack} submitLabel="Save review" />
-    </form>
+    </PortalForm>
   );
 }
 
 function TimeField({
-  error,
+  fieldKey,
   hint,
   inputRef,
   label,
   onChange,
   value,
 }: {
-  error: string | null;
+  fieldKey: keyof TimesDraft;
   hint?: string;
   inputRef?: RefObject<HTMLInputElement | null>;
   label: string;
@@ -361,6 +365,7 @@ function TimeField({
   value: string;
 }) {
   const id = useId();
+  const error = useFieldMessage(`${id}-time`);
   const describedBy = [hint ? `${id}-hint` : null, error ? `${id}-error` : null]
     .filter(Boolean)
     .join(" ");
@@ -374,7 +379,8 @@ function TimeField({
       <input
         aria-describedby={describedBy || undefined}
         aria-invalid={error ? true : undefined}
-        className="portal-input text-base tabular-nums aria-[invalid=true]:border-red-400 sm:text-sm"
+        className="portal-input text-base tabular-nums aria-[invalid=true]:border-portal-danger sm:text-sm"
+        data-field-key={fieldKey}
         id={`${id}-time`}
         onChange={handleChange}
         ref={inputRef}
@@ -386,7 +392,7 @@ function TimeField({
           {hint}
         </p>
       ) : null}
-      <FieldError id={`${id}-error`} message={error} />
+      <FieldMessage fieldId={`${id}-time`} id={`${id}-error`} />
     </div>
   );
 }
@@ -397,28 +403,23 @@ interface TimesDraft {
   reason: string;
 }
 
-interface TimesErrors {
-  clockIn: string | null;
-  clockOut: string | null;
-  reason: string | null;
-}
-
 function validateTimes(draft: TimesDraft, workDate: string, timeZone: string) {
   const clockInAt = officeTimeToTimestamp(workDate, draft.clockIn, timeZone);
   const clockOutAt = draft.clockOut
     ? officeTimeToTimestamp(workDate, draft.clockOut, timeZone)
     : null;
-  const errors: TimesErrors = {
+  let clockOut: string | null = null;
+  if (draft.clockOut && clockOutAt === null) {
+    clockOut = "Enter the clock-out time as HH:MM, or leave it empty.";
+  } else if (clockInAt !== null && clockOutAt !== null && clockOutAt <= clockInAt) {
+    clockOut = "Clock-out must be after clock-in.";
+  }
+  const problems = {
     clockIn: clockInAt === null ? "Enter the clock-in time as HH:MM." : null,
-    clockOut: null,
+    clockOut,
     reason: reasonProblem(draft.reason),
   };
-  if (draft.clockOut && clockOutAt === null) {
-    errors.clockOut = "Enter the clock-out time as HH:MM, or leave it empty.";
-  } else if (clockInAt !== null && clockOutAt !== null && clockOutAt <= clockInAt) {
-    errors.clockOut = "Clock-out must be after clock-in.";
-  }
-  return { clockInAt, clockOutAt, errors };
+  return { clockInAt, clockOutAt, problems };
 }
 
 type SaveTimes = (input: {
@@ -442,14 +443,10 @@ function TimesMode({
   submitLabel: string;
 }) {
   const { busy, run, serverError } = useDialogSubmit(context.onBusyChange);
-  const [draft, setDraft] = useState(initial);
-  const [errors, setErrors] = useState<TimesErrors>({
-    clockIn: null,
-    clockOut: null,
-    reason: null,
-  });
+  const [startingDraft] = useState(initial);
+  const [draft, setDraft] = useState(startingDraft);
+  useReportUnsavedChanges(JSON.stringify(draft) !== JSON.stringify(startingDraft));
   const clockInRef = useRef<HTMLInputElement | null>(null);
-  const reasonRef = useRef<HTMLTextAreaElement | null>(null);
   useFocusOnMount(clockInRef, focusFirst);
   const { row, workDate } = context;
   const setField = (field: keyof TimesDraft) => (value: string) =>
@@ -457,17 +454,10 @@ function TimesMode({
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const result = validateTimes(draft, workDate, row.timeZone);
-    setErrors(result.errors);
-    if (result.errors.clockIn || result.errors.clockOut || result.clockInAt === null) {
-      clockInRef.current?.focus();
+    const { clockInAt, clockOutAt } = validateTimes(draft, workDate, row.timeZone);
+    if (clockInAt === null) {
       return;
     }
-    if (result.errors.reason) {
-      reasonRef.current?.focus();
-      return;
-    }
-    const { clockInAt, clockOutAt } = result;
     await run(
       () => onSave({ clockInAt, clockOutAt, reason: draft.reason.trim() }),
       "Couldn't save these times. Try again."
@@ -475,23 +465,35 @@ function TimesMode({
   };
 
   return (
-    <form className="flex min-h-0 flex-1 flex-col" noValidate onSubmit={submit}>
+    <PortalForm
+      className="flex min-h-0 flex-1 flex-col"
+      onSubmit={submit}
+      problems={() => validateTimes(draft, workDate, row.timeZone).problems}
+    >
       <DialogBody>
         <DialogHeading {...context.heading} />
         {context.session ? (
           <RecordSummary record={context.session} timeZone={row.timeZone} />
         ) : null}
-        <p className="mt-4 text-brand-dark text-sm">{intro}</p>
+        <p
+          className={
+            context.session
+              ? "mt-5 border-brand-border border-t pt-5 text-brand-dark text-sm"
+              : "text-brand-dark text-sm"
+          }
+        >
+          {intro}
+        </p>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <TimeField
-            error={errors.clockIn}
+            fieldKey="clockIn"
             inputRef={clockInRef}
             label="Clock-in time"
             onChange={setField("clockIn")}
             value={draft.clockIn}
           />
           <TimeField
-            error={errors.clockOut}
+            fieldKey="clockOut"
             hint="Leave empty if they're still in the office."
             label="Clock-out time"
             onChange={setField("clockOut")}
@@ -499,19 +501,14 @@ function TimesMode({
           />
         </div>
         <div className="mt-4">
-          <ReasonField
-            error={errors.reason}
-            inputRef={reasonRef}
-            onChange={setField("reason")}
-            value={draft.reason}
-          />
+          <ReasonField onChange={setField("reason")} value={draft.reason} />
         </div>
         <div className="mt-3">
           <ServerError message={serverError} />
         </div>
       </DialogBody>
       <FormActions busy={busy} onBack={onBack} submitLabel={submitLabel} />
-    </form>
+    </PortalForm>
   );
 }
 
@@ -604,7 +601,7 @@ function SessionBlock({
   return (
     <section
       aria-label={`Session ${formatSessionSpan(session, row.timeZone)}`}
-      className="grid gap-2"
+      className="grid gap-3 border-brand-border border-t pt-5 first:border-t-0 first:pt-0"
     >
       <RecordSummary record={session} timeZone={row.timeZone} />
       {row.canReview || deletion ? (
@@ -620,7 +617,7 @@ function SessionBlock({
             </button>
           ) : null}
           {deletion ? (
-            <button className="portal-small-btn" onClick={choose("delete")} type="button">
+            <button className="portal-danger-btn" onClick={choose("delete")} type="button">
               Delete session
             </button>
           ) : null}

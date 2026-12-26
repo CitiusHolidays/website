@@ -9,6 +9,7 @@ import {
   DEFAULT_BOOTH_SCENES,
   EMPTY_BOOTH_METRICS,
 } from "@/lib/eventPhotoBooth/contracts";
+import { questionIsIn, until } from "../portalTestWaits";
 import type { EventPhotoBoothEditorProps } from "./EventPhotoBoothEditor";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
@@ -122,14 +123,9 @@ async function mount(overrides: Partial<EventPhotoBoothEditorProps> = {}) {
     },
   };
 }
-/** Waits for the confirmation dialog's opening focus frame. */
-function settleDialog() {
-  return act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 400));
-  });
-}
+const questionIsGone = () => !document.querySelector('[role="alertdialog"]');
 async function answerAvailabilityConfirmation(answer: "cancel" | "confirm") {
-  await settleDialog();
+  await until(questionIsIn);
   const dialog = document.querySelector('[role="alertdialog"]');
   if (!dialog) {
     throw new Error("Missing availability confirmation");
@@ -140,7 +136,7 @@ async function answerAvailabilityConfirmation(answer: "cancel" | "confirm") {
       : '[data-testid="portal-confirm-cancel"]'
   );
   await act(async () => target?.click());
-  await settleDialog();
+  await until(questionIsGone);
 }
 async function search(container: HTMLElement, value: string) {
   const input = container.querySelector<HTMLInputElement>('input[type="search"]');
@@ -168,21 +164,32 @@ async function enterEnglishName(container: HTMLElement, name: string) {
     input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
   });
 }
-async function choose(container: HTMLElement, label: string, value: string) {
-  const select = [...container.querySelectorAll("label")]
-    .find((item) => item.textContent?.trim().startsWith(label))
-    ?.querySelector("select");
-  if (!select) {
+/** The shared select's button, found by its visible label. */
+function picker(container: HTMLElement, label: string) {
+  const fieldId = [...container.querySelectorAll("label")].find((item) =>
+    item.textContent?.trim().startsWith(label)
+  )?.htmlFor;
+  return fieldId ? document.getElementById(fieldId) : null;
+}
+async function choose(container: HTMLElement, label: string, option: string) {
+  const trigger = picker(container, label);
+  if (!trigger) {
     throw new Error(`Missing select: ${label}`);
   }
-  await act(() => {
-    select.value = value;
-    select.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
-  });
+  await act(async () =>
+    trigger.dispatchEvent(new dom.window.MouseEvent("mousedown", { bubbles: true, button: 0 }))
+  );
+  const choice = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+    (item) => item.textContent?.trim() === option
+  );
+  if (!choice) {
+    throw new Error(`Missing option: ${option}`);
+  }
+  await act(async () => choice.click());
 }
-async function applyTemplate(view: Awaited<ReturnType<typeof mount>>, templateId: string) {
+async function applyTemplate(view: Awaited<ReturnType<typeof mount>>, template: string) {
   await act(async () => view.button("Choose destination template").click());
-  await choose(view.container, "Destination template", templateId);
+  await choose(view.container, "Destination template", template);
   await act(async () => view.button("Apply template").click());
 }
 async function enterHindiName(container: HTMLElement, name: string) {
@@ -212,7 +219,7 @@ async function stageBackground(container: HTMLElement) {
   const file = new File(["image"], "background.jpg", { type: "image/jpeg" });
   Object.defineProperty(input, "files", { configurable: true, value: [file] });
   // jsdom does not populate the native file selection behind its validity API.
-  spyOn(input, "reportValidity").mockImplementation(() => Boolean(input.files?.length));
+  Object.defineProperty(input, "validity", { configurable: true, value: { valid: true } });
   await act(async () => input.dispatchEvent(new dom.window.Event("change", { bubbles: true })));
   return { file, input };
 }
@@ -291,7 +298,7 @@ describe("Event Photo Booth staff editor", () => {
       await customForm(view);
       await enterEnglishName(view.container, "Hampi");
       await enterHindiName(view.container, "हम्पी");
-      await choose(view.container, "Category", "pilgrimage");
+      await choose(view.container, "Category", "Pilgrimage");
       const { input, file } = await stageBackground(view.container);
       const confirm = view.button("Add new destination");
       await act(async () => {
@@ -315,9 +322,8 @@ describe("Event Photo Booth staff editor", () => {
       expect(uploads).toBe(2);
       expect(destinationFields(view.container)).toEqual(["Hampi", "हम्पी", "", ""]);
       expect(view.container.textContent).toContain("Scene 7 of 7");
-      expect(document.activeElement).toBe(
-        view.container.querySelector('select[aria-label="Edit scene"]')
-      );
+      await until(() => document.activeElement === picker(view.container, "Edit scene"));
+      expect(document.activeElement).toBe(picker(view.container, "Edit scene"));
       expect(saves).toHaveLength(0);
       await act(async () => view.button("Save draft").click());
       expect(saves[0].expectedRevision).toBe(4);
@@ -400,7 +406,7 @@ describe("Event Photo Booth staff editor", () => {
       expect(destinationFields(view.container)[0]).toBe("Paris");
       await act(async () => view.button("Next scene").click());
       expect(destinationFields(view.container)[0]).toBe("Bali evening");
-      await choose(view.container, "Edit scene", "kedarnath");
+      await choose(view.container, "Edit scene", "6. Kedarnath");
       expect(view.button("Next scene").disabled).toBe(true);
       await act(async () => view.button("Save draft").click());
       expect(saves[0].map((scene) => scene.id)).toEqual(
@@ -423,8 +429,8 @@ describe("Event Photo Booth staff editor", () => {
       await act(async () => view.button("Add destination").click());
       await act(async () => view.button("Use a template").click());
       expect(view.button("Add selected destination").disabled).toBe(true);
-      await choose(view.container, "Destination template", "kashi");
-      const select = view.container.querySelector('select[aria-label="Destination template"]');
+      await choose(view.container, "Destination template", "Kashi");
+      const select = picker(view.container, "Destination template");
       const enter = new dom.window.KeyboardEvent("keydown", {
         bubbles: true,
         cancelable: true,
@@ -442,10 +448,10 @@ describe("Event Photo Booth staff editor", () => {
       await act(async () => view.button("Cancel adding destination").click());
       expect(document.activeElement).toBe(view.button("Add destination"));
       await act(async () => view.button("Choose destination template").click());
-      await choose(view.container, "Destination template", "bali");
+      await choose(view.container, "Destination template", "Bali");
       expect(destinationFields(view.container)[0]).toBe("Paris");
       await act(async () => view.button("Next scene").click());
-      expect(view.container.querySelector('select[aria-label="Destination template"]')).toBeNull();
+      expect(picker(view.container, "Destination template")).toBeNull();
       await act(async () => view.button("Choose destination template").click());
       expect(view.button("Apply template").disabled).toBe(true);
       await act(async () => view.button("Cancel template change").click());
@@ -467,7 +473,7 @@ describe("Event Photo Booth staff editor", () => {
     try {
       await act(async () => view.button("Add destination").click());
       await act(async () => view.button("Use a template").click());
-      await choose(view.container, "Destination template", "ayodhya");
+      await choose(view.container, "Destination template", "Ayodhya");
       const confirm = view.button("Add selected destination");
       await act(() => {
         confirm.click();
@@ -478,9 +484,8 @@ describe("Event Photo Booth staff editor", () => {
       expect(view.button("Add destination").disabled).toBe(true);
       expect(view.button("Next scene").disabled).toBe(true);
       expect(view.container.textContent).toContain("24-scene limit reached.");
-      expect(document.activeElement).toBe(
-        view.container.querySelector('select[aria-label="Edit scene"]')
-      );
+      await until(() => document.activeElement === picker(view.container, "Edit scene"));
+      expect(document.activeElement).toBe(picker(view.container, "Edit scene"));
     } finally {
       await view.unmount();
     }
@@ -493,11 +498,9 @@ describe("Event Photo Booth staff editor", () => {
         state: { ...state, draftScenes: state.draftScenes.slice(1), revision: 3 },
       });
       expect(destinationFields(view.container)[0]).toBe("Bali");
-      await choose(view.container, "Display order", "3");
+      await choose(view.container, "Display order", "4 of 5");
       expect(destinationFields(view.container)[0]).toBe("Bali");
-      expect(
-        view.container.querySelector<HTMLSelectElement>('select[aria-label="Edit scene"]')?.value
-      ).toBe("bali");
+      expect(picker(view.container, "Edit scene")?.textContent).toBe("4. Bali");
       expect(view.container.textContent).toContain("Scene 4 of 5");
     } finally {
       await view.unmount();
@@ -676,7 +679,7 @@ describe("Event Photo Booth staff editor", () => {
       },
     });
     try {
-      await applyTemplate(view, "kashi");
+      await applyTemplate(view, "Kashi");
       expect(destinationFields(view.container)).toEqual([
         "Kashi",
         "काशी",
@@ -693,9 +696,9 @@ describe("Event Photo Booth staff editor", () => {
         title: { en: "Kashi", hi: "काशी" },
       });
       expect(saves[0][0]).not.toHaveProperty("artworkUrl");
-      await choose(view.container, "Edit scene", "bali");
+      await choose(view.container, "Edit scene", "2. Bali");
       expect(destinationFields(view.container)[0]).toBe("Bali");
-      await choose(view.container, "Edit scene", "paris");
+      await choose(view.container, "Edit scene", "1. Kashi");
       expect(destinationFields(view.container)[0]).toBe("Kashi");
     } finally {
       await view.unmount();
@@ -713,7 +716,7 @@ describe("Event Photo Booth staff editor", () => {
     const view = await mount({ state });
     try {
       expect(destinationFields(view.container)[0]).toBe("Paris");
-      await applyTemplate(view, "kashi");
+      await applyTemplate(view, "Kashi");
       expect(destinationFields(view.container)).toEqual([
         "Kashi",
         "काशी",
@@ -723,11 +726,9 @@ describe("Event Photo Booth staff editor", () => {
       expect(
         view.container.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked
       ).toBe(false);
-      expect(
-        view.container.querySelector<HTMLSelectElement>('select[aria-label="Edit scene"]')?.value
-      ).toBe("paris");
+      expect(picker(view.container, "Edit scene")?.textContent).toBe("1. Kashi (hidden)");
       await enterEnglishName(view.container, "A special destination");
-      await applyTemplate(view, "ayodhya");
+      await applyTemplate(view, "Ayodhya");
       expect(destinationFields(view.container)).toEqual([
         "A special destination",
         "अयोध्या",
@@ -753,7 +754,7 @@ describe("Event Photo Booth staff editor", () => {
       expect(destinationFields(view.container)[0]).toBe("Kashi");
       await act(async () => view.button("Add destination").click());
       await act(async () => view.button("Use a template").click());
-      await choose(view.container, "Destination template", "kedarnath");
+      await choose(view.container, "Destination template", "Kedarnath");
       await act(async () => view.button("Add selected destination").click());
       expect(destinationFields(view.container)).toEqual([
         "Kedarnath",
@@ -795,11 +796,11 @@ describe("Event Photo Booth staff editor", () => {
       state,
     });
     try {
-      await choose(view.container, "Edit scene", "bali");
+      await choose(view.container, "Edit scene", "2. Goa");
       expect(destinationFields(view.container)).toEqual(["Goa", "गोवा", "Beach day", "समुद्र तट"]);
       await enterEnglishName(view.container, "Goa evening");
-      await choose(view.container, "Edit scene", "paris");
-      await choose(view.container, "Edit scene", "bali");
+      await choose(view.container, "Edit scene", "1. Paris");
+      await choose(view.container, "Edit scene", "2. Goa evening");
       await act(async () => view.button("Save draft").click());
       expect(saves[0][1]).toMatchObject({
         artwork: { id: "custom", kind: "upload" },
@@ -827,6 +828,20 @@ describe("Event Photo Booth staff editor", () => {
       await act(async () => view.button("Discard edits and reload").click());
       expect(view.container.querySelector<HTMLInputElement>('input[maxlength="80"]')?.value).toBe(
         "Paris"
+      );
+    } finally {
+      await view.unmount();
+    }
+  });
+  test("keeps its own words when the person's event access has changed", async () => {
+    const view = await mount({
+      saveDraftScenes: () => Promise.reject(new ConvexError("FORBIDDEN")),
+    });
+    try {
+      await enterEnglishName(view.container, "My draft");
+      await act(async () => view.button("Save draft").click());
+      expect(view.container.querySelector('[role="alert"]')?.textContent).toBe(
+        "Your event access has changed. Ask an Admin or Director to check it."
       );
     } finally {
       await view.unmount();
@@ -884,7 +899,7 @@ describe("Event Photo Booth staff editor", () => {
       const opener = view.button("Open booth");
       opener.focus();
       await act(async () => opener.click());
-      await settleDialog();
+      await until(questionIsIn);
       const dialog = document.querySelector('[role="alertdialog"]');
       expect(dialog?.textContent).toContain("Open the booth?");
       expect(dialog?.textContent).toContain("Anyone with the booth link can create photos");
@@ -896,7 +911,7 @@ describe("Event Photo Booth staff editor", () => {
           new dom.window.KeyboardEvent("keydown", { bubbles: true, key: "Escape" })
         );
       });
-      await settleDialog();
+      await until(() => questionIsGone() && document.activeElement === view.button("Open booth"));
       expect(document.querySelector('[role="alertdialog"]')).toBeNull();
       expect(document.activeElement).toBe(view.button("Open booth"));
 
@@ -906,7 +921,7 @@ describe("Event Photo Booth staff editor", () => {
 
       await view.rerender({ state: { ...management(), availability: "open" } });
       await act(async () => view.button("Close booth").click());
-      await settleDialog();
+      await until(questionIsIn);
       expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
         "can't create new photos"
       );
@@ -915,7 +930,7 @@ describe("Event Photo Booth staff editor", () => {
           new dom.window.KeyboardEvent("keydown", { bubbles: true, key: "Escape" })
         );
       });
-      await settleDialog();
+      await until(questionIsGone);
       expect(availability).toEqual([]);
     } finally {
       await view.unmount();
@@ -960,6 +975,8 @@ describe("Event Photo Booth staff editor", () => {
       expect(assignedList?.textContent).not.toContain("Anil Kumar");
       expect(view.container.textContent).not.toContain("Anil Kumar");
       expect(view.button("Remove access for Kavya Reddy").disabled).toBe(false);
+      // Nobody is listed before a search, so the count is what a press on Load more staff changes.
+      expect(view.container.textContent).toContain("3 staff loaded so far.");
 
       await search(view.container, "sales");
       expect(view.button("Give access to Anil Kumar").disabled).toBe(false);
@@ -1033,7 +1050,7 @@ describe("Event Photo Booth staff editor", () => {
       },
     });
     try {
-      await choose(view.container, "Display order", "1");
+      await choose(view.container, "Display order", "2 of 6");
       expect(destinationFields(view.container)[0]).toBe("Paris");
       expect(view.container.textContent).toContain("Scene 2 of 6");
       await act(async () =>

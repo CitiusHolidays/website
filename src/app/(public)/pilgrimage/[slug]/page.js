@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import PublicRouteLoadingShell from "@/components/layout/PublicRouteLoadingShell";
+import { socialMetadata } from "@/data/socialCards";
 import { getTrailBySlug, getTrailSlugsForStaticParams } from "@/data/trails";
 import { cachedSanityFetch } from "@/sanity/cachedFetch";
 import PilgrimageTrailPageClient from "./page.client";
@@ -59,12 +60,18 @@ export async function generateMetadata({ params }) {
   if (!trail) {
     return { title: "Trail" };
   }
+  const description =
+    trail.subtitle ||
+    trail.positioning ||
+    "Citius Spiritual Trails — Kailash Mansarovar yatra and aerial darshan programmes.";
   return {
-    description:
-      trail.subtitle ||
-      trail.positioning ||
-      "Citius Spiritual Trails — Kailash Mansarovar yatra and aerial darshan programmes.",
+    description,
     title: `${trail.title} | Spiritual Trails`,
+    ...socialMetadata("pilgrimage", {
+      description,
+      path: `/pilgrimage/${slug}`,
+      title: `${trail.title} | Citius Spiritual Trails`,
+    }),
   };
 }
 

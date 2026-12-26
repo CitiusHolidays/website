@@ -19,14 +19,22 @@ mock.module("@/lib/portal/trackedConvexSubscriptions", () => ({
 mock.module("convex/react", () => ({
   useMutation: (reference) => (args) => {
     mutationCalls.push({ args, reference });
-    return Promise.resolve([]);
+    return Promise.resolve(
+      args.invites.map(({ travellerId }) => ({
+        expiresAt: 1,
+        inviteId: `invite-${travellerId}`,
+        travellerId,
+      }))
+    );
   },
 }));
 
+const nothing = () => undefined;
 const HASH = /^[0-9a-f]{64}$/;
-const RAVI_LINK = /Ravi Testguest:\s*https:\/\/citius\.test\/app\/invite#token=[\w-]{43}/;
+const RAVI_LINK = /Ravi Testguest\s*https:\/\/citius\.test\/app\/invite#token=[\w-]{43}/;
 
 let JobCardCustomerInvites;
+let PortalConfirmProvider;
 let createRoot;
 beforeAll(async () => {
   Object.assign(globalThis, {
@@ -40,6 +48,13 @@ beforeAll(async () => {
     window: dom.window,
   });
   ({ createRoot } = await import("react-dom/client"));
+  Object.defineProperty(navigator, "onLine", { configurable: true, value: true });
+  dom.window.matchMedia = () => ({
+    addEventListener: nothing,
+    matches: false,
+    removeEventListener: nothing,
+  });
+  ({ PortalConfirmProvider } = await import("@/components/portal/PortalConfirmDialog"));
   ({ JobCardCustomerInvites } = await import("./JobCardCustomerInvites"));
 });
 afterAll(() => {
@@ -91,9 +106,13 @@ async function mount() {
   document.body.append(node);
   const root = createRoot(node);
   await act(() => {
-    root.render(<JobCardCustomerInvites jobCardId="jc-1" />);
+    root.render(
+      <PortalConfirmProvider>
+        <JobCardCustomerInvites jobCardId="jc-1" />
+      </PortalConfirmProvider>
+    );
   });
-  return node;
+  return node.querySelector("#job-card-customer-invites");
 }
 
 function button(node, text) {
@@ -113,8 +132,9 @@ test("lists who uses the app and never offers a minor or an unrecorded age a lin
   data = { canInvite: true, rows };
   const node = await mount();
   expect(node.textContent).toContain("1 of 2 adults use the Citius Holidays app");
-  expect(node.textContent).toContain("Minor, seen by their guardian");
+  expect(node.textContent).toContain("Under 18, seen by their guardian");
   expect(node.textContent).toContain("Age not recorded: mark them adult to invite");
+  expect(node.querySelector('[aria-label="Select Asha Testguest"]')).toBeNull();
   expect(node.querySelector('[aria-label="Select Kiran Testguest"]')).toBeNull();
   expect(node.querySelector('[aria-label="Select Mira Unrecorded"]')).toBeNull();
   expect(node.querySelector('[aria-label="Select Ravi Testguest"]')).not.toBeNull();
@@ -123,8 +143,7 @@ test("lists who uses the app and never offers a minor or an unrecorded age a lin
 test("creates links for the adults not invited and sends only token hashes", async () => {
   data = { canInvite: true, rows };
   const node = await mount();
-  await click(button(node, "Select not invited"));
-  await click(button(node, "Create 1 invite link"));
+  await click(button(node, "Make 1 link"));
   expect(mutationCalls).toHaveLength(1);
   const [{ args, reference }] = mutationCalls;
   expect(reference).toBe("createInvites");
@@ -136,8 +155,11 @@ test("creates links for the adults not invited and sends only token hashes", asy
 test("a caller who cannot invite sees the list without controls", async () => {
   data = { canInvite: false, rows };
   const node = await mount();
-  expect(node.querySelectorAll("button")).toHaveLength(0);
-  expect(node.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
+  expect([...node.querySelectorAll("button")].map((one) => one.textContent)).toEqual([
+    "Hide: Use the app",
+    "Hide: Not invited",
+  ]);
+  expect(node.querySelectorAll('[role="checkbox"]')).toHaveLength(0);
 });
 
 test("a refused clipboard write tells the coordinator to copy the listed links", async () => {
@@ -149,8 +171,7 @@ test("a refused clipboard write tells the coordinator to copy the listed links",
   });
   try {
     const node = await mount();
-    await click(button(node, "Select not invited"));
-    await click(button(node, "Create 1 invite link"));
+    await click(button(node, "Make 1 link"));
     await click(button(node, "Copy all"));
     expect(node.querySelector('[role="alert"]')?.textContent).toBe(
       "The links could not be copied. Copy them from the list instead."

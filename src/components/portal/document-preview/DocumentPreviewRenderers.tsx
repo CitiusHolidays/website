@@ -46,6 +46,8 @@ interface DocumentPreviewRendererProps {
   onWarning: (message: string) => void;
 }
 
+/** Numbers and dates keep one form for everyone, whatever language the browser is set to. */
+const REGIONAL_FORMAT = "en-US";
 const RESOURCE_LIMITS = {
   maxArchiveEntries: 4096,
   maxArchiveEntryBytes: 64 * 1024 * 1024,
@@ -221,7 +223,7 @@ function AccessibleSpreadsheetDocument({
     formulaStatuses.map((entry) => [`${entry.sheetName}!${entry.cell.toUpperCase()}`, entry.status])
   );
   if (sheets.length === 0) {
-    return <p>Spreadsheet structure is preparing.</p>;
+    return <p>The text of this spreadsheet is not ready yet.</p>;
   }
   const unsupportedStatuses = formulaStatuses.filter((entry) => entry.status === "unsupported");
   return (
@@ -773,10 +775,16 @@ async function loadDocxViewer(
   const { DocxDocument, DocxScrollViewer } = await import("@silurus/ooxml/docx");
   const document = await DocxDocument.load(bytes.slice(0), {
     mode: "worker",
+    // No `fonts`: the viewer then contacts no font service (it used to be useGoogleFonts: false).
+    regionalFormat: REGIONAL_FORMAT,
     resourceLimits: RESOURCE_LIMITS,
-    useGoogleFonts: false,
     workerTimeoutMs: OOXML_WORKER_TIMEOUT_MS,
   });
+  // The viewer opens a damaged file as a page of its own with a technical note; staff get our message.
+  if (document.partFailures.length > 0) {
+    document.destroy();
+    throw new Error("The main part of this Word file is damaged.");
+  }
   const viewer = DocxScrollViewer.fromDocument(container, document, {
     background: "#e9edf2",
     enableHyperlinks: false,
@@ -805,8 +813,9 @@ async function loadPptxViewer(
   const { PptxPresentation, PptxScrollViewer } = await import("@silurus/ooxml/pptx");
   const presentation = await PptxPresentation.load(bytes.slice(0), {
     mode: "worker",
+    // No `fonts`: the viewer then contacts no font service (it used to be useGoogleFonts: false).
+    regionalFormat: REGIONAL_FORMAT,
     resourceLimits: RESOURCE_LIMITS,
-    useGoogleFonts: false,
     workerTimeoutMs: OOXML_WORKER_TIMEOUT_MS,
   });
   const viewer = PptxScrollViewer.fromPresentation(container, presentation, {
@@ -851,8 +860,9 @@ async function loadXlsxViewer(
   const { XlsxViewer, XlsxWorkbook } = await import("@silurus/ooxml/xlsx");
   const workbook = await XlsxWorkbook.load(prepared.bytes, {
     mode: "worker",
+    // No `fonts`: the viewer then contacts no font service (it used to be useGoogleFonts: false).
+    regionalFormat: REGIONAL_FORMAT,
     resourceLimits: RESOURCE_LIMITS,
-    useGoogleFonts: false,
     workerTimeoutMs: OOXML_WORKER_TIMEOUT_MS,
   });
   const viewer = XlsxViewer.fromWorkbook(container, workbook, {
@@ -979,7 +989,7 @@ function OoxmlRenderer({
             markdown={accessibleText}
           />
         ) : (
-          <p>{accessibleText || "Document text is preparing."}</p>
+          <p>{accessibleText || "The text of this document is not ready yet."}</p>
         )}
       </article>
     </section>

@@ -4,19 +4,51 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
 import { isAppPilotOn } from "./crm/appPilot";
+import { insertWithE2eOwnership } from "./crm/lib/e2eOwnership";
+import { activeTravellerEntitlements } from "./customerTripInvites";
+import { myFeedback, myFeedbackValidator } from "./lib/appTripFeedback";
 import { canonicalAuthUserId } from "./lib/authIdentity";
-import { destinationCover, destinationCoverValidator } from "./lib/customerAppCovers";
+import {
+  chooseConsent,
+  chooseConsentOnArrival,
+  closeConsentChoice,
+  consentAnswerValidator,
+  consentChoiceValidator,
+  consentState,
+  consentValidator,
+  requireConsentVersion,
+  tickConsentOnInvite,
+} from "./lib/customerAppConsent";
+import { coverPhotoValidator, destinationCoverValidator } from "./lib/customerAppCovers";
 import {
   authorizedCustomerIdentityIds,
   ensureCanonicalIdentityLink,
 } from "./lib/customerIdentityAccess";
 import {
+  flightsValidator,
+  localContacts,
+  localContactsValidator,
+  staysValidator,
+  tripFlights,
+  tripStays,
+} from "./lib/customerTripDetails";
+import {
   firstName,
   hashTripInviteToken,
-  PARENTAL_CONSENT_TEXT_VERSIONS,
   TRIP_INVITE_ERRORS,
   TRIP_INVITE_TOKEN_PATTERN,
 } from "./lib/customerTripInvites";
+import { destinationInfoValidator, publicDestinationInfo } from "./lib/destinationGuide";
+import { planForGroup, publicPlan, publishedPlanFields } from "./lib/publishedPlan";
+import {
+  checklistOf,
+  checklistRowsValidator,
+  checklistStateValidator,
+  itemState,
+  publicChecklist,
+  storedState,
+} from "./lib/travellerChecklist";
+import { photoCover, photoOfGuide, tripCover, tripCoverWithPage } from "./lib/tripCover";
 
 /**
  * The customer app's read and claim API (ADR 0020). Every read starts from the caller's own
@@ -24,11 +56,11 @@ import {
  * appears in the app exactly when Operations press Start pilot. A trip is addressed by its
  * entitlement id, never by a Job Card id, so a guessed id reaches nothing.
  *
- * Travellers see their own Traveller row, with status words for their documents but never
- * document files, numbers or dates, and the names of the minors who name that row as a guardian
- * (ADR 0018). Nobody sees another traveller's documents or messages: an entitlement without a
- * Traveller row (an operator grant) sees trip-wide contacts and, for an organizer, only the
- * announcements sent to the whole trip. No prices are returned.
+ * Travellers see their own Traveller row and those of the minors who name it as a guardian
+ * (ADR 0018), with status words for documents but never document files, numbers or dates. Nobody
+ * sees any other traveller's documents or messages: an entitlement without a Traveller row (an
+ * operator grant) sees trip-wide contacts and, for an organizer, only the announcements sent to the
+ * whole trip. No prices are returned.
  */
 
 type Ctx = QueryCtx | MutationCtx;
@@ -57,8 +89,6 @@ const tripSummaryValidator = v.object({
   tripId: v.id("customerJourneyEntitlements"),
 });
 
-const consentValidator = v.union(v.literal("granted"), v.literal("withdrawn"), v.literal("none"));
-
 const documentRowValidator = v.object({
   fullName: v.string(),
   isMinor: v.boolean(),
@@ -78,6 +108,8 @@ const tripDetailValidator = v.object({
       sharedAt: v.number(),
     })
   ),
+  /** What to do before departure, for the caller and the minors in their care. */
+  checklist: v.optional(checklistRowsValidator),
   contacts: v.array(
     v.object({
       id: v.id("tourManagerAssignments"),
@@ -87,7 +119,17 @@ const tripDetailValidator = v.object({
       scope: v.union(v.literal("trip"), v.literal("group")),
     })
   ),
+  /** The published page about the destination, if the Job Card names one. */
+  destinationInfo: v.optional(
+    destinationInfoValidator.extend({ photo: v.optional(coverPhotoValidator) })
+  ),
   documents: v.array(documentRowValidator),
+  /** Whether the caller can send feedback about this trip; see `customerTripFeedback:send`. */
+  feedback: v.optional(myFeedbackValidator),
+  /** The traveller's own flights; empty when the records do not say which are theirs. */
+  flights: v.optional(flightsValidator),
+  /** Others to call on this trip, such as a local agent or an emergency number. */
+  localContacts: v.optional(localContactsValidator),
   me: v.union(
     v.null(),
     v.object({
@@ -99,19 +141,15 @@ const tripDetailValidator = v.object({
   minors: v.array(
     v.object({
       consent: consentValidator,
+      /** Goes back with the guardian's next choice about this child. */
+      consentTurn: v.optional(v.number()),
       fullName: v.string(),
       travellerId: v.id("travellers"),
     })
   ),
-  plan: v.union(
-    v.null(),
-    v.object({
-      content: v.string(),
-      title: v.string(),
-      updatedAt: v.number(),
-      version: v.number(),
-    })
-  ),
+  plan: v.union(v.null(), v.object(publishedPlanFields)),
+  /** Hotels of the whole trip and of the traveller's own Travel Batch, in the order of the stay. */
+  stays: v.optional(staysValidator),
   trip: tripSummaryValidator,
   updatedAt: v.number(),
 });
@@ -135,6 +173,21 @@ export function tripPhase(
     return "ongoing";
   }
   return "upcoming";
+}
+
+interface TravelDates {
+  travelEndDate: string | null;
+  travelStartDate: string | null;
+}
+
+/** The day a trip's feedback opens; none without dates. */
+export const tripLastDay = (dates: TravelDates) =>
+  dates.travelEndDate || dates.travelStartDate || null;
+
+/** From the trip's last day in India, when its feedback opens; never without dates. */
+export function tripLastDayReached(dates: TravelDates, referenceNow: number) {
+  const lastDay = tripLastDay(dates);
+  return Boolean(lastDay && lastDay <= istDay(referenceNow));
 }
 
 async function callerIdentity(ctx: Ctx) {
@@ -196,22 +249,36 @@ async function guardedMinors(ctx: Ctx, guardian: Doc<"travellers">) {
   return [...byId.values()].sort((a, b) => a.fullName.localeCompare(b.fullName));
 }
 
-async function travelDates(ctx: Ctx, job: Doc<"jobCards">, traveller: Doc<"travellers"> | null) {
-  const batch = traveller?.travelBatchId
-    ? await ctx.db.get("travelBatches", traveller.travelBatchId)
-    : null;
+/** A Travel Batch's own dates, each falling back to the Job Card's. */
+export function groupDates(
+  job: Pick<Doc<"jobCards">, "travelEndDate" | "travelStartDate">,
+  batch: Pick<Doc<"travelBatches">, "travelEndDate" | "travelStartDate"> | null
+): TravelDates {
   return {
-    batch,
     travelEndDate: batch?.travelEndDate || job.travelEndDate || null,
     travelStartDate: batch?.travelStartDate || job.travelStartDate || null,
   };
 }
 
+export async function travelDates(
+  ctx: Ctx,
+  job: Doc<"jobCards">,
+  traveller: Doc<"travellers"> | null
+) {
+  const batch = traveller?.travelBatchId
+    ? await ctx.db.get("travelBatches", traveller.travelBatchId)
+    : null;
+  return { batch, ...groupDates(job, batch) };
+}
+
 interface ResolvedTrip {
+  cover: Awaited<ReturnType<typeof tripCover>>;
   dates: Awaited<ReturnType<typeof travelDates>>;
   entitlement: Entitlement;
   job: Doc<"jobCards">;
   minors: Doc<"travellers">[];
+  /** The destination page's photo, when `cover` had to look for it. */
+  pagePhoto?: ResolvedTrip["cover"];
   traveller: Doc<"travellers"> | null;
 }
 
@@ -236,14 +303,15 @@ async function resolveTrip(ctx: Ctx, entitlement: Entitlement): Promise<Resolved
     traveller ? guardedMinors(ctx, traveller) : Promise.resolve([]),
     travelDates(ctx, job, traveller),
   ]);
-  return { dates, entitlement, job, minors, traveller };
+  const photos = await tripCoverWithPage(ctx, job, dates.batch);
+  return { ...photos, dates, entitlement, job, minors, traveller };
 }
 
 function summary(trip: ResolvedTrip, referenceNow: number) {
-  const { dates, entitlement, job, minors, traveller } = trip;
+  const { cover, dates, entitlement, job, minors, traveller } = trip;
   const destination = dates.batch?.destination || job.destination || "Destination to follow";
   return {
-    cover: destinationCover(destination),
+    cover,
     destination,
     groupCode: dates.batch?.batchCode ?? null,
     groupName: job.clientName,
@@ -258,15 +326,20 @@ function summary(trip: ResolvedTrip, referenceNow: number) {
   };
 }
 
+/** The account's rows that still count, however many ended before them. */
+function activeAccountEntitlements(ctx: Ctx, authUserId: string) {
+  return ctx.db
+    .query("customerJourneyEntitlements")
+    .withIndex("by_authUserId_and_revokedAt", (q) =>
+      q.eq("authUserId", authUserId).eq("revokedAt", undefined)
+    );
+}
+
 async function callerEntitlements(ctx: Ctx, identity: UserIdentity) {
   const identityIds = await authorizedCustomerIdentityIds(ctx, identity);
   const pages = await Promise.all(
     identityIds.map((authUserId) =>
-      ctx.db
-        .query("customerJourneyEntitlements")
-        .withIndex("by_authUserId_createdAt", (q) => q.eq("authUserId", authUserId))
-        .order("desc")
-        .take(MAX_ENTITLEMENTS)
+      activeAccountEntitlements(ctx, authUserId).order("desc").take(MAX_ENTITLEMENTS)
     )
   );
   return { entitlements: pages.flat(), identityIds };
@@ -300,31 +373,6 @@ export const listMyTrips = query({
   returns: v.array(tripSummaryValidator),
 });
 
-async function latestFrozenItinerary(ctx: Ctx, jobCardId: Id<"jobCards">) {
-  const rows = await ctx.db
-    .query("itineraries")
-    .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
-    .take(50);
-  return (
-    rows
-      .filter((row) => row.frozen)
-      .sort((a, b) => b.version - a.version || b.updatedAt - a.updatedAt)[0] ?? null
-  );
-}
-
-async function myConsent(
-  ctx: Ctx,
-  entitlementId: Id<"customerJourneyEntitlements">,
-  minorId: Id<"travellers">
-) {
-  const rows = await ctx.db
-    .query("customerParentalConsents")
-    .withIndex("by_minorTravellerId_and_recordedAt", (q) => q.eq("minorTravellerId", minorId))
-    .order("desc")
-    .take(20);
-  return rows.find((row) => row.entitlementId === entitlementId)?.action ?? "none";
-}
-
 /** Imports write free text here; the app gets one of two words, or nothing. */
 export function passportStatusWord(value: string | undefined) {
   const word = value?.trim().toLowerCase();
@@ -334,7 +382,7 @@ export function passportStatusWord(value: string | undefined) {
   return word === "received" ? "Received" : "Pending";
 }
 
-function documentRow(row: Doc<"travellers">) {
+export function documentRow(row: Doc<"travellers">) {
   return {
     fullName: row.fullName,
     isMinor: row.isMinor === true,
@@ -346,7 +394,7 @@ function documentRow(row: Doc<"travellers">) {
   };
 }
 
-async function loadOwnTrip(ctx: Ctx, rawTripId: string) {
+export async function loadOwnTrip(ctx: Ctx, rawTripId: string) {
   const identity = await callerIdentity(ctx);
   if (!identity) {
     return null;
@@ -363,6 +411,22 @@ async function loadOwnTrip(ctx: Ctx, rawTripId: string) {
   return await resolveTrip(ctx, entitlement);
 }
 
+/** The published page of the trip's destination with its photo, which `cover` may have read. */
+async function tripDestinationInfo(ctx: Ctx, { job, pagePhoto }: ResolvedTrip) {
+  const guide = job.destinationGuideId
+    ? await ctx.db.get("destinationGuides", job.destinationGuideId)
+    : null;
+  const info = publicDestinationInfo(guide, job.destinationGuideNote);
+  if (!(guide && info)) {
+    return;
+  }
+  if (pagePhoto !== undefined) {
+    return { ...info, photo: pagePhoto ?? undefined };
+  }
+  const photo = await photoOfGuide(ctx, guide._id);
+  return { ...info, photo: photo ? photoCover(photo) : undefined };
+}
+
 /** One trip: the day plan, the tour managers to call, document status words and announcements. */
 export const getMyTrip = query({
   args: { referenceNow: v.number(), tripId: v.string() },
@@ -372,8 +436,22 @@ export const getMyTrip = query({
       return null;
     }
     const { entitlement, job, minors, traveller } = trip;
-    const [itinerary, assignments, announcementRows, consents] = await Promise.all([
-      latestFrozenItinerary(ctx, job._id),
+    // The caller's own row first, then one for each minor in their care.
+    const documents = traveller ? [traveller, ...minors].map(documentRow) : [];
+    const [
+      feedback,
+      itinerary,
+      assignments,
+      announcementRows,
+      consents,
+      stays,
+      flights,
+      otherContacts,
+      destinationInfo,
+      checklist,
+    ] = await Promise.all([
+      myFeedback(ctx, traveller, tripLastDayReached(trip.dates, args.referenceNow)),
+      planForGroup(ctx, job._id, traveller?.travelBatchId),
       ctx.db
         .query("tourManagerAssignments")
         .withIndex("by_jobCardId", (q) => q.eq("jobCardId", job._id))
@@ -383,7 +461,12 @@ export const getMyTrip = query({
         .withIndex("by_jobCardId_and_sharedAt", (q) => q.eq("jobCardId", job._id))
         .order("desc")
         .take(200),
-      Promise.all(minors.map((minor) => myConsent(ctx, entitlement._id, minor._id))),
+      Promise.all(minors.map((minor) => consentState(ctx, entitlement._id, minor._id))),
+      tripStays(ctx, job._id, traveller?.travelBatchId),
+      tripFlights(ctx, job, traveller, trip.dates.travelStartDate ?? undefined),
+      localContacts(ctx, job._id),
+      tripDestinationInfo(ctx, trip),
+      publicChecklist(ctx, job._id, documents),
     ]);
     const myGroup = traveller?.travelBatchId;
     const contacts = assignments
@@ -418,9 +501,13 @@ export const getMyTrip = query({
     const { batch } = trip.dates;
     return {
       announcements,
+      checklist,
       contacts,
-      // Minors are shown by name only; their documents are for Operations and the trip.
-      documents: traveller ? [documentRow(traveller)] : [],
+      destinationInfo,
+      documents,
+      feedback,
+      flights,
+      localContacts: otherContacts,
       me: traveller
         ? {
             fullName: traveller.fullName,
@@ -429,18 +516,13 @@ export const getMyTrip = query({
           }
         : null,
       minors: minors.map((minor, index) => ({
-        consent: consents[index] ?? "none",
+        consent: consents[index]?.consent ?? "none",
+        consentTurn: consents[index]?.consentTurn,
         fullName: minor.fullName,
         travellerId: minor._id,
       })),
-      plan: itinerary
-        ? {
-            content: itinerary.content ?? "",
-            title: itinerary.title,
-            updatedAt: itinerary.updatedAt,
-            version: itinerary.version,
-          }
-        : null,
+      plan: itinerary ? publicPlan(itinerary) : null,
+      stays,
       trip: summary(trip, args.referenceNow),
       updatedAt: Math.max(
         job.updatedAt,
@@ -512,8 +594,9 @@ export const previewInvite = query({
       status: "valid" as const,
       trip: open
         ? {
-            cover: destinationCover(dates.batch?.destination || job.destination),
+            cover: await tripCover(ctx, job, dates.batch),
             destination: dates.batch?.destination || job.destination || "Destination to follow",
+            groupCode: dates.batch?.batchCode ?? null,
             travelEndDate: dates.travelEndDate,
             travelStartDate: dates.travelStartDate,
           }
@@ -534,6 +617,7 @@ export const previewInvite = query({
         v.object({
           cover: destinationCoverValidator,
           destination: v.string(),
+          groupCode: v.union(v.string(), v.null()),
           travelEndDate: v.union(v.string(), v.null()),
           travelStartDate: v.union(v.string(), v.null()),
         })
@@ -541,36 +625,6 @@ export const previewInvite = query({
     })
   ),
 });
-
-function requireConsentVersion(version: string) {
-  if (!PARENTAL_CONSENT_TEXT_VERSIONS.some((known) => known === version)) {
-    throw new ConvexError(TRIP_INVITE_ERRORS.consentVersion);
-  }
-}
-
-async function recordConsent(
-  ctx: MutationCtx,
-  input: {
-    action: "granted" | "withdrawn";
-    authUserId: string;
-    entitlement: Entitlement;
-    guardian: Doc<"travellers">;
-    minor: Doc<"travellers">;
-    textVersion: string;
-  }
-) {
-  await ctx.db.insert("customerParentalConsents", {
-    action: input.action,
-    authUserId: input.authUserId,
-    consentTextVersion: input.textVersion,
-    entitlementId: input.entitlement._id,
-    guardianTravellerId: input.guardian._id,
-    jobCardId: input.guardian.jobCardId,
-    minorTravellerId: input.minor._id,
-    recordedAt: Date.now(),
-    source: "guardian_invite",
-  });
-}
 
 type ClaimLoad =
   | { status: "already_claimed"; tripId: Id<"customerJourneyEntitlements"> }
@@ -605,11 +659,8 @@ async function loadClaim(ctx: MutationCtx, token: string, authUserId: string): P
     // A minor, or a Traveller whose age is not recorded: never an adult login (ADR 0018).
     throw new ConvexError(TRIP_INVITE_ERRORS.minor);
   }
-  const others = await ctx.db
-    .query("customerJourneyEntitlements")
-    .withIndex("by_travellerId", (q) => q.eq("travellerId", traveller._id))
-    .take(5);
-  if (others.some((row) => row.revokedAt === undefined && row.authUserId !== authUserId)) {
+  const holders = await activeTravellerEntitlements(ctx, traveller._id);
+  if (holders.some((row) => row.authUserId !== authUserId)) {
     // Someone else already holds this Traveller's trip; staff resolve it.
     throw new ConvexError(TRIP_INVITE_ERRORS.invalid);
   }
@@ -631,13 +682,10 @@ async function linkTravellerEntitlement(
   }
 ) {
   const { authUserId, invite, job, now, traveller } = input;
-  const mine = await ctx.db
-    .query("customerJourneyEntitlements")
-    .withIndex("by_authUserId_createdAt", (q) => q.eq("authUserId", authUserId))
-    .take(MAX_ENTITLEMENTS);
+  const mine = await activeAccountEntitlements(ctx, authUserId).take(MAX_ENTITLEMENTS);
   const sameTrip = await Promise.all(
     mine
-      .filter((row) => row.revokedAt === undefined && row.role !== "purchaser")
+      .filter((row) => row.role !== "purchaser")
       .map(async (row) => ((await entitlementJob(ctx, row))?._id === job._id ? row : null))
   );
   const onTrip = sameTrip.filter((row): row is Entitlement => row !== null);
@@ -723,8 +771,7 @@ export const claimInvite = mutation({
           throw new ConvexError(TRIP_INVITE_ERRORS.consentNotGuardian);
         }
         // biome-ignore lint/performance/noAwaitInLoops: one append-only record per minor, in order
-        await recordConsent(ctx, {
-          action: "granted",
+        await tickConsentOnInvite(ctx, {
           authUserId,
           entitlement,
           guardian: traveller,
@@ -738,10 +785,14 @@ export const claimInvite = mutation({
   returns: v.object({ tripId: v.id("customerJourneyEntitlements") }),
 });
 
-/** A guardian gives or withdraws their consent for one minor on the trip; each is a new record. */
+/**
+ * A guardian gives or withdraws their consent for one minor on the trip; each is a new record.
+ * With `choice` the answer is final and the same on every retry; without it, null as ever.
+ */
 export const setParentalConsent = mutation({
   args: {
     action: v.union(v.literal("granted"), v.literal("withdrawn")),
+    choice: v.optional(consentChoiceValidator),
     minorTravellerId: v.id("travellers"),
     textVersion: v.string(),
     tripId: v.string(),
@@ -757,19 +808,99 @@ export const setParentalConsent = mutation({
     if (!(trip?.traveller && minor)) {
       throw new ConvexError(TRIP_INVITE_ERRORS.consentNotGuardian);
     }
-    requireConsentVersion(args.textVersion);
-    if ((await myConsent(ctx, trip.entitlement._id, minor._id)) === args.action) {
-      return null;
-    }
-    await recordConsent(ctx, {
+    const input = {
       action: args.action,
       authUserId,
       entitlement: trip.entitlement,
       guardian: trip.traveller,
       minor,
       textVersion: args.textVersion,
-    });
+    };
+    if (args.choice) {
+      return await chooseConsent(ctx, input, args.choice);
+    }
+    await chooseConsentOnArrival(ctx, input);
     return null;
   },
-  returns: v.null(),
+  returns: v.union(v.null(), consentAnswerValidator),
+});
+
+/**
+ * For a choice the app got no answer to: says whether it counted and, if not, refuses it from now
+ * on. It needs only the caller's own grant, so it also answers once the trip is closed in the app.
+ */
+export const closeParentalConsentChoice = mutation({
+  args: {
+    ...consentChoiceValidator.fields,
+    minorTravellerId: v.id("travellers"),
+    tripId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!(identity && canonicalAuthUserId(identity))) {
+      throw new ConvexError(TRIP_INVITE_ERRORS.unauthorized);
+    }
+    await ensureCanonicalIdentityLink(ctx, identity);
+    const tripId = ctx.db.normalizeId("customerJourneyEntitlements", args.tripId);
+    const [entitlement, identityIds] = await Promise.all([
+      tripId ? ctx.db.get("customerJourneyEntitlements", tripId) : null,
+      authorizedCustomerIdentityIds(ctx, identity),
+    ]);
+    if (!(entitlement && identityIds.includes(entitlement.authUserId))) {
+      throw new ConvexError(TRIP_INVITE_ERRORS.consentNotGuardian);
+    }
+    return await closeConsentChoice(ctx, {
+      choice: { requestId: args.requestId, seenTurn: args.seenTurn },
+      entitlement,
+      minorId: args.minorTravellerId,
+    });
+  },
+  returns: consentAnswerValidator,
+});
+
+/**
+ * The caller ticks or unticks an item for themselves or a minor in their care. Only the published
+ * "traveller" items can be ticked; Citius confirms the others. Sending the same tick twice changes
+ * nothing, and an item staff marked as not needed stays that way.
+ */
+export const setMyChecklistItem = mutation({
+  args: {
+    done: v.boolean(),
+    itemId: v.string(),
+    travellerId: v.id("travellers"),
+    tripId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    if (!(await callerIdentity(ctx))) {
+      throw new ConvexError(TRIP_INVITE_ERRORS.unauthorized);
+    }
+    const trip = await loadOwnTrip(ctx, args.tripId);
+    const person = [trip?.traveller, ...(trip?.minors ?? [])].find(
+      (row) => row?._id === args.travellerId
+    );
+    const list = trip && person ? await checklistOf(ctx, trip.job._id) : null;
+    const item = list?.published?.find((row) => row.id === args.itemId);
+    if (!(trip && person && item?.kind === "traveller")) {
+      throw new ConvexError("CHECKLIST_ITEM_NOT_YOURS");
+    }
+    const key = { itemId: item.id, jobCardId: trip.job._id, travellerId: person._id };
+    const stored = await storedState(ctx, key);
+    const current = itemState(item, documentRow(person), stored ?? undefined);
+    if (current.state === "not_needed" || (current.state === "done") === args.done) {
+      return current;
+    }
+    if (!args.done) {
+      if (stored) {
+        await ctx.db.delete("travellerChecklistStates", stored._id);
+      }
+      return { state: "todo" as const, updatedAt: null };
+    }
+    const written = { setBy: "traveller" as const, state: "done" as const, updatedAt: Date.now() };
+    await insertWithE2eOwnership(ctx, "travellerChecklistStates", { ...key, ...written });
+    return { state: written.state, updatedAt: written.updatedAt };
+  },
+  returns: v.object({
+    state: checklistStateValidator,
+    updatedAt: v.union(v.number(), v.null()),
+  }),
 });

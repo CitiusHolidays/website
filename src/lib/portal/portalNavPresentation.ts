@@ -20,6 +20,19 @@ const MOBILE_QUICK_NAV_PRIORITY = [
   "/portal/expenses",
 ] as const;
 
+/** The page names too long for a fifth of a phone's width. The menu shows them in full. */
+const BAR_LABELS = new Map([
+  ["/portal", "Home"],
+  ["/portal/accounts/job-cards", "Accounts"],
+  ["/portal/queries", "Queries"],
+  ["/portal/ticketing", "Ticketing"],
+  ["/portal/travellers", "Travellers"],
+]);
+
+export function getBarLabel({ href, label }: PortalNavigationItem): string {
+  return BAR_LABELS.get(href) ?? label;
+}
+
 export function getCompactRoleLabel(roles: readonly string[]): string {
   const [primaryRole] = roles;
   if (!primaryRole) {

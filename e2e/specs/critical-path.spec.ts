@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { areaLink } from "../helpers/areas";
 import { openPortalAs } from "../helpers/auth";
 import { e2eChain, resetE2eChain, uniqueE2eLabel } from "../helpers/chainState";
 import { expectConfirmDialog, holdToConfirmDelete } from "../helpers/confirm";
@@ -11,6 +12,7 @@ import {
   modalSpinbutton,
   saveEntityModal,
 } from "../helpers/modal";
+import { listCell, openRowMenu, showListColumn } from "../helpers/records";
 import { selectFirstSelectableOption, selectOptionByMatchingLabel } from "../helpers/select";
 import { E2E_SKIP_REASON, hasE2eCredentials } from "../helpers/skip";
 import { portalPages } from "../pages";
@@ -19,6 +21,8 @@ const { ProposalsPage, QueriesPage, TravellersPage } = portalPages;
 
 const PORTAL_QUERIES_URL_PATTERN = /\/portal\/queries(?:\?.*)?$/;
 const PORTAL_DASHBOARD_URL_PATTERN = /\/portal\/?$/;
+const JOB_CODE_PATTERN = /^JC\/ES\/\d{3}\/\d{2}-\d{2}$/;
+const DISPLAY_DATE_PATTERN = /^\d{2}\/\d{2}\/\d{4}/;
 
 test.describe
   .serial("@critical CRM critical path", () => {
@@ -39,8 +43,8 @@ test.describe
       await queries.createQuery(e2eChain.clientName, "E2E Contracting", "Both");
       await expectEntityModalOpen(page);
       await modalField(page, "Destination").fill("Baku");
-      await modalField(page, "Travel Date From").fill("2026-10-02");
-      await modalField(page, "Travel Date To").fill("2026-10-08");
+      await fillPortalDate(modalField(page, "Travel Date From"), "2026-10-02");
+      await fillPortalDate(modalField(page, "Travel Date To"), "2026-10-08");
       await modalSpinbutton(page, "Budget per Person").fill("75000");
       await selectOptionByMatchingLabel(modalCombobox(page, "Travel in Series"), "Yes");
       await modalField(page, "Series Details").fill("Two departures, one week apart");
@@ -56,7 +60,8 @@ test.describe
       const row = queries.queryRow(e2eChain.clientName);
       await expect(row).toBeVisible({ timeout: 15_000 });
       e2eChain.queryCode = (await row.getByText(/Q-\d+/).first().textContent())?.trim() || "";
-      await expect(row.getByText(/submitted:/i)).toBeVisible();
+      await showListColumn(page, "Submitted");
+      await expect(await listCell(row, "Submitted")).toHaveText(DISPLAY_DATE_PATTERN);
       await expect(row.getByRole("button", { name: "Sales Decision" })).toBeVisible();
       await context.close();
 
@@ -105,13 +110,14 @@ test.describe
         await route.continue();
       });
       await page.goto("/portal");
-      await page.getByRole("button", { exact: true, name: "Enquiries" }).click();
+      const enquiries = areaLink(page, "Enquiries");
       const queriesLink = page.locator('a.portal-nav-link[href="/portal/queries"]');
-      await expect(queriesLink).toBeVisible();
+      await expect(enquiries).toBeVisible();
 
       await page.evaluate(() => performance.clearMarks());
-      const navigation = queriesLink.click();
+      const navigation = enquiries.click();
       await expect(page.getByTestId("portal-nav-link-pending")).toBeVisible({ timeout: 2000 });
+      await expect(queriesLink).toBeVisible();
       await navigation;
       await expect(page).toHaveURL(PORTAL_QUERIES_URL_PATTERN);
       await expect(
@@ -137,7 +143,8 @@ test.describe
 
       await page.goBack();
       await expect(page).toHaveURL(PORTAL_DASHBOARD_URL_PATTERN);
-      await expect(page.locator('a.portal-nav-link[href="/portal/queries"]')).toBeVisible();
+      // The page list follows the page, so Home shows its own pages again.
+      await expect(queriesLink).toBeHidden();
       await page.goForward();
       await expect(page).toHaveURL(PORTAL_QUERIES_URL_PATTERN);
       await expect(
@@ -157,13 +164,20 @@ test.describe
       const { context, page } = await openPortalAs(browser, "contracting");
       await page.goto("/portal/contracting");
       const queryRow = page.locator("tr").filter({ hasText: e2eChain.clientName });
-      await expect(queryRow.getByText("sales-sample-itinerary.xlsx")).toBeVisible({
-        timeout: 15_000,
-      });
+      await expect(queryRow).toBeVisible({ timeout: 15_000 });
+      await showListColumn(page, "Reference itinerary");
+      await showListColumn(page, "Travel in Series");
+      await expect(await listCell(queryRow, "Reference itinerary")).toContainText(
+        "sales-sample-itinerary.xlsx"
+      );
       await expect(queryRow.getByText("Travel in Series")).toHaveCount(0);
-      await expect(queryRow.getByText("Yes")).toBeVisible();
-      await expect(queryRow.getByText("Two departures, one week apart")).toBeVisible();
+      await expect(await listCell(queryRow, "Travel in Series")).toHaveText(
+        "Yes · Two departures, one week apart"
+      );
       await expect(queryRow.getByRole("button", { name: "Sales Decision" })).toHaveCount(0);
+      const queryMenu = await openRowMenu(queryRow, e2eChain.queryCode);
+      await expect(queryMenu.getByRole("menuitem", { name: "Files" })).toBeVisible();
+      await expect(queryMenu.getByRole("menuitem", { name: "Sales Decision" })).toHaveCount(0);
 
       const proposals = new ProposalsPage(page);
       await proposals.open();
@@ -183,9 +197,11 @@ test.describe
       );
       await ticketingPage.goto("/portal/queries");
       const ticketingRow = ticketingPage.locator("tr").filter({ hasText: e2eChain.clientName });
-      await expect(ticketingRow.getByText("sales-sample-itinerary.xlsx")).toBeVisible({
-        timeout: 15_000,
-      });
+      await expect(ticketingRow).toBeVisible({ timeout: 15_000 });
+      await showListColumn(ticketingPage, "Reference itinerary");
+      await expect(await listCell(ticketingRow, "Reference itinerary")).toContainText(
+        "sales-sample-itinerary.xlsx"
+      );
       await ticketingContext.close();
     });
 
@@ -221,9 +237,13 @@ test.describe
       await fillPortalDate(modalField(page, "Travel Start Date"), "2026-10-03");
       await fillPortalDate(modalField(page, "Travel End Date"), "2026-10-09");
       await saveEntityModal(page);
-      await expect(row.getByText(/confirmed:/i)).toBeVisible({ timeout: 15_000 });
-      await expect(row.getByRole("status", { name: /confirmation stage/i })).toBeVisible();
-      await expect(row.getByText("Awaiting Job Card")).toBeVisible();
+      await expect(row.getByRole("img", { name: /confirmation stage/i })).toBeVisible({
+        timeout: 15_000,
+      });
+      await showListColumn(page, "Confirmed");
+      await showListColumn(page, "Job Card");
+      await expect(await listCell(row, "Confirmed")).toHaveText(DISPLAY_DATE_PATTERN);
+      await expect(await listCell(row, "Job Card")).toHaveText("Awaiting Job Card");
       await context.close();
     });
 
@@ -243,17 +263,32 @@ test.describe
         ""
       );
       await saveEntityModal(page);
-      await expect(row.getByText(/linked to JC\/ES\//i)).toBeVisible({ timeout: 15_000 });
-      e2eChain.jobCode = (await row.getByRole("status").textContent())?.trim() ?? "";
-      expect(e2eChain.jobCode).toMatch(/^JC\/ES\/\d{3}\/\d{2}-\d{2}$/);
+      // The queue holds only orders without a Job Card, so the order leaves it.
+      await expect(row).toHaveCount(0, { timeout: 15_000 });
+      await page.goto("/portal/job-cards");
+      const accountsJobRow = page.locator("tr").filter({ hasText: e2eChain.clientName });
+      const jobCodeText = (await listCell(accountsJobRow, "Job code")).getByText(JOB_CODE_PATTERN);
+      e2eChain.jobCode = (await jobCodeText.last().textContent())?.trim() ?? "";
+      expect(e2eChain.jobCode).toMatch(JOB_CODE_PATTERN);
       await context.close();
 
       const { context: adminContext, page: adminPage } = await openPortalAs(browser, "admin");
+      await adminPage.goto("/portal/queries");
+      const linkedQueryRow = adminPage.locator("tr").filter({ hasText: e2eChain.clientName });
+      await expect(linkedQueryRow).toBeVisible({ timeout: 15_000 });
+      await showListColumn(adminPage, "Job Card");
+      await expect(
+        (await listCell(linkedQueryRow, "Job Card")).getByRole("link", {
+          exact: true,
+          name: e2eChain.jobCode,
+        })
+      ).toBeVisible();
+
       await adminPage.goto("/portal/job-cards");
       const jobRow = adminPage.locator("tr").filter({ hasText: e2eChain.jobCode });
       await expect(jobRow).toBeVisible({ timeout: 15_000 });
-      await jobRow.getByRole("button", { name: `More actions for ${e2eChain.jobCode}` }).click();
-      await adminPage.getByRole("menuitem", { name: "Assign Ops" }).click();
+      // Contracting and Ticketing are already assigned, so Ops is the row's own next step.
+      await jobRow.getByRole("button", { exact: true, name: "Assign Ops" }).click();
       await expectEntityModalOpen(adminPage);
       await selectOptionByMatchingLabel(
         modalCombobox(adminPage, "Operations SPOC"),
@@ -290,8 +325,14 @@ test.describe
       await travellers.open();
       const row = travellers.travellerRow(e2eChain.travellerName);
       await expect(row).toBeVisible({ timeout: 15_000 });
+      const openDelete = async () => {
+        const menu = await openRowMenu(row, e2eChain.travellerName);
+        await menu
+          .getByRole("menuitem", { exact: true, name: `Delete ${e2eChain.travellerName}` })
+          .click();
+      };
 
-      await row.getByRole("button", { name: /delete/i }).click();
+      await openDelete();
       await expectConfirmDialog(page);
 
       await page.getByTestId("portal-confirm-hold").click();
@@ -300,7 +341,7 @@ test.describe
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("portal-confirm-dialog")).toBeHidden();
 
-      await row.getByRole("button", { name: /delete/i }).click();
+      await openDelete();
       await expectConfirmDialog(page);
       await holdToConfirmDelete(page);
       await expect(page.getByText(e2eChain.travellerName)).toHaveCount(0, { timeout: 15_000 });

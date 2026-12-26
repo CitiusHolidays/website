@@ -41,6 +41,8 @@ export const PASSENGER_IMPORT_INITIAL: PassengerImportState = {
 };
 
 interface FlightImportState {
+  /** The key of the changes the person said to make; empty until then. */
+  acceptedChanges: string;
   error: string;
   fileName: string;
   isParsing: boolean;
@@ -50,6 +52,7 @@ interface FlightImportState {
 }
 
 export const FLIGHT_IMPORT_INITIAL: FlightImportState = {
+  acceptedChanges: "",
   error: "",
   fileName: "",
   isParsing: false,

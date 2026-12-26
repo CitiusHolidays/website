@@ -3,9 +3,7 @@ import { join } from "node:path";
 import sharp from "sharp";
 
 const root = process.cwd();
-const socialDirectory = join(root, "public/social");
 const docsAssetDirectory = join(root, "docs/assets");
-mkdirSync(socialDirectory, { recursive: true });
 mkdirSync(docsAssetDirectory, { recursive: true });
 
 function dataUri(relativePath: string, mimeType: string) {
@@ -24,52 +22,6 @@ const parentLogo = await pngDataUri("src/static/logos/logo.webp");
 const connectLogo = dataUri("src/static/logos/citiusconnect.png", "image/png");
 const santorini = await pngDataUri("public/gallery/account/amalfi-santorini/santorini.webp");
 const varanasi = await pngDataUri("public/gallery/spiritual/varanasi-sunset.webp");
-
-const parentCard = `
-<svg width="1200" height="630" viewBox="0 0 1200 630" xmlns="http://www.w3.org/2000/svg">
-  <defs>
-    <linearGradient id="shade" x1="0" x2="1">
-      <stop offset="0" stop-color="#0b1026" stop-opacity="0.98"/>
-      <stop offset="0.58" stop-color="#0b1026" stop-opacity="0.7"/>
-      <stop offset="1" stop-color="#0b1026" stop-opacity="0.05"/>
-    </linearGradient>
-  </defs>
-  <image href="${santorini}" width="1200" height="630" preserveAspectRatio="xMidYMid slice"/>
-  <rect width="1200" height="630" fill="url(#shade)"/>
-  <rect x="72" y="70" width="358" height="126" rx="24" fill="#fffdf8"/>
-  <image href="${parentLogo}" x="94" y="92" width="314" height="82" preserveAspectRatio="xMidYMid meet"/>
-  <text x="74" y="330" fill="#ffffff" font-family="Arial, sans-serif" font-size="28" font-weight="700" letter-spacing="5">CITIUS HOLIDAYS</text>
-  <text x="72" y="405" fill="#ffffff" font-family="Arial, sans-serif" font-size="56" font-weight="700">Journeys, thoughtfully arranged.</text>
-  <text x="74" y="464" fill="#e2e8f0" font-family="Arial, sans-serif" font-size="25">Leisure travel • MICE • Spiritual trails</text>
-  <rect x="74" y="511" width="92" height="8" rx="4" fill="#f58220"/>
-</svg>`;
-
-const sacredCard = `
-<svg width="1200" height="630" viewBox="0 0 1200 630" xmlns="http://www.w3.org/2000/svg">
-  <defs>
-    <linearGradient id="night" x1="0" x2="1">
-      <stop offset="0" stop-color="#0b1026" stop-opacity="0.97"/>
-      <stop offset="0.55" stop-color="#0b1026" stop-opacity="0.78"/>
-      <stop offset="1" stop-color="#0b1026" stop-opacity="0.18"/>
-    </linearGradient>
-  </defs>
-  <image href="${varanasi}" width="1200" height="630" preserveAspectRatio="xMidYMid slice"/>
-  <rect width="1200" height="630" fill="url(#night)"/>
-  <text x="76" y="170" fill="#f58220" font-family="Arial, sans-serif" font-size="24" font-weight="700" letter-spacing="6">BY CITIUS HOLIDAYS</text>
-  <text x="72" y="290" fill="#fff8e8" font-family="Georgia, serif" font-size="78" font-weight="700">Sacred Bharat</text>
-  <text x="76" y="366" fill="#ffffff" font-family="Arial, sans-serif" font-size="34">Journeys rooted in place.</text>
-  <text x="76" y="422" fill="#e2e8f0" font-family="Arial, sans-serif" font-size="24">Trails • Check-ins • Thoughtful planning</text>
-  <rect x="76" y="476" width="92" height="8" rx="4" fill="#f58220"/>
-</svg>`;
-
-await Promise.all([
-  sharp(Buffer.from(parentCard))
-    .jpeg({ mozjpeg: true, quality: 86 })
-    .toFile(join(socialDirectory, "citius-holidays-social-card.jpg")),
-  sharp(Buffer.from(sacredCard))
-    .jpeg({ mozjpeg: true, quality: 86 })
-    .toFile(join(socialDirectory, "sacred-bharat-social-card.jpg")),
-]);
 
 const board = `
 <svg width="1600" height="1000" viewBox="0 0 1600 1000" xmlns="http://www.w3.org/2000/svg">

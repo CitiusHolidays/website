@@ -18,6 +18,7 @@ import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnershi
 import type { BellNotificationTargets } from "./lib/notifications";
 import { linkedQueriesForProposal } from "./proposalRelations";
 import { enqueueQueryCommercialProjections } from "./queryCommercialProjection";
+import { stageChangeStamps } from "./queryStatusPolicy";
 
 export const PROPOSAL_HANDOFF_OPERATION = "proposal.query_handoff.v2";
 
@@ -257,6 +258,7 @@ export async function handleSendProposalToSales(
     patchWithE2eOwnership(ctx, "queries", target.queryId, {
       contractingStatus: "Proposal sent",
       updatedAt: now,
+      ...stageChangeStamps(query, { contractingStatus: "Proposal sent" }, now),
     }),
     createActivity(ctx, access, {
       action: "sent_to_sales",

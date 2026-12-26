@@ -79,6 +79,27 @@ export const travellerOutputValidator = v.object({
 
 export const travellerListPageResultValidator = paginationResultValidator(travellerOutputValidator);
 export const travellerListRowResultValidator = v.union(travellerOutputValidator, v.null());
+/** The slim rows and figures behind the Tour Managers calling board. */
+export const callingBoardResultValidator = v.object({
+  complete: v.boolean(),
+  rows: v.array(
+    travellerOutputValidator.pick(
+      "callingStatus",
+      "cancellation",
+      "fullName",
+      "guestType",
+      "id",
+      "jobCardId",
+      "jobCode",
+      "lastMinuteDrop",
+      "travelBatchCode",
+      "travelBatchId",
+      "travelBatchReference",
+      "travelHub"
+    )
+  ),
+  totals: v.object({ docsPending: v.number(), onboarded: v.number(), total: v.number() }),
+});
 export const travellerIdResultValidator = v.object({ id: v.id("travellers") });
 
 const roomTypeCountValidator = v.object({
@@ -145,6 +166,7 @@ export const visaOutputValidator = v.object({
 });
 export const visaListResultValidator = v.array(visaOutputValidator);
 export const visaListPageResultValidator = paginationResultValidator(visaOutputValidator);
+export const visaListRowResultValidator = v.union(visaOutputValidator, v.null());
 export const visaIdResultValidator = v.object({ id: v.id("visaRecords") });
 export const travellerWithoutVisaListResultValidator = v.array(
   v.object({
@@ -156,6 +178,7 @@ export const travellerWithoutVisaListResultValidator = v.array(
 );
 
 export const hotelOutputValidator = v.object({
+  address: v.string(),
   checkInDate: v.string(),
   checkOutDate: v.string(),
   city: v.string(),
@@ -166,11 +189,16 @@ export const hotelOutputValidator = v.object({
   jobCardId: v.id("jobCards"),
   jobCode: v.string(),
   lateCheckout: v.boolean(),
+  mapPlace: v.string(),
   name: v.string(),
+  phone: v.string(),
   specialInstructions: v.string(),
+  travelBatchId: v.union(v.id("travelBatches"), v.null()),
+  travellerNote: v.string(),
 });
 export const hotelListResultValidator = v.array(hotelOutputValidator);
 export const hotelListPageResultValidator = paginationResultValidator(hotelOutputValidator);
+export const hotelListRowResultValidator = v.union(hotelOutputValidator, v.null());
 export const hotelIdResultValidator = v.object({ id: v.id("hotels") });
 
 export const tourManagerOutputValidator = v.object({
@@ -196,6 +224,7 @@ export const tourManagerListResultValidator = v.array(tourManagerOutputValidator
 export const tourManagerListPageResultValidator = paginationResultValidator(
   tourManagerOutputValidator
 );
+export const tourManagerListRowResultValidator = v.union(tourManagerOutputValidator, v.null());
 export const tourManagerIdResultValidator = v.object({ id: v.id("tourManagerAssignments") });
 
 export const deletedCountResultValidator = v.object({ deletedCount: v.number() });

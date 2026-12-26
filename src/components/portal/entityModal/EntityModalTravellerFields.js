@@ -1,7 +1,7 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
-import { Input, Select, Textarea } from "@/components/portal/PortalModalForm";
+import { FormNote, Input, Select, Textarea } from "@/components/portal/PortalModalForm";
 import { formatDisplayDateTime } from "@/lib/formatDate";
 import {
   FOOD_PREFERENCES,
@@ -10,9 +10,10 @@ import {
   PAYMENT_TYPES,
   ROOM_TYPES,
 } from "@/lib/portal/constants";
-import { jobCardSelectOptions, travelBatchSelectOptions } from "@/lib/portal/entityModalLinks";
 import { useTrackedQuery as useQuery } from "@/lib/portal/trackedConvexSubscriptions";
 import { EntityModalFieldSection } from "./EntityModalFieldSection";
+import { EntityModalJobCardField } from "./EntityModalJobCardField";
+import { EntityModalTravelBatchSelect } from "./EntityModalTravelBatchSelect";
 
 const AGE_GROUP_OPTIONS = [
   { label: "Not recorded", value: "" },
@@ -61,7 +62,7 @@ function ParentalConsentFields({ form, updateForm }) {
           value={form.parentalConsentNote || ""}
         />
       ) : null}
-      {status ? <p className="col-span-full font-sans text-brand-muted text-xs">{status}</p> : null}
+      {status ? <FormNote>{status}</FormNote> : null}
     </>
   );
 }
@@ -104,9 +105,7 @@ function TravellerGuardianFields({ form, updateForm }) {
     );
   } else if (isMinor) {
     guardianFields = (
-      <p className="font-sans text-brand-muted text-xs">
-        Save this traveller first, then choose their parents or guardians.
-      </p>
+      <FormNote>Save this traveller first, then choose their parents or guardians.</FormNote>
     );
   }
   return (
@@ -120,9 +119,9 @@ function TravellerGuardianFields({ form, updateForm }) {
       />
       {guardianFields}
       {isMinor ? <ParentalConsentFields form={form} updateForm={updateForm} /> : null}
-      <p className="col-span-full font-sans text-brand-muted text-xs">
+      <FormNote>
         A minor has no login of their own. Up to two guardians, each an adult on this Job Card.
-      </p>
+      </FormNote>
     </EntityModalFieldSection>
   );
 }
@@ -139,22 +138,14 @@ export function EntityModalTravellerFields({
   return (
     <>
       {modal === "traveller" && (
-        <div className="space-y-6 md:col-span-2">
+        <>
           <EntityModalFieldSection title="Traveller and trip">
-            <Select
-              label="Job Card"
-              onChange={handleJobCardSelect}
-              options={jobCardSelectOptions(jobCards, { required: true })}
-              required
-              value={form.jobCardId}
+            <EntityModalJobCardField
+              form={form}
+              handleJobCardSelect={handleJobCardSelect}
+              jobCards={jobCards}
             />
-            <Select
-              formField="travelBatchId"
-              label="Travel in Series"
-              onChange={updateForm}
-              options={travelBatchSelectOptions(jobCards, form.jobCardId)}
-              value={form.travelBatchId || ""}
-            />
+            <EntityModalTravelBatchSelect form={form} updateForm={updateForm} />
             <Input
               formField="fullName"
               label="Full Name"
@@ -209,15 +200,15 @@ export function EntityModalTravellerFields({
             />
             <Textarea
               formField="marketingConsentNote"
+              help="Record how and when the guest gave permission. Required for opt-in."
               label="Consent evidence or withdrawal note"
               onChange={updateForm}
-              placeholder="Record how and when the guest gave permission. Required for opt-in."
               value={form.marketingConsentNote || ""}
             />
-            <p className="col-span-full font-sans text-brand-muted text-xs">
+            <FormNote>
               Use these details for thank-you drafts. Promotional emails need separate permission.
               Saving a contact sends no email.
-            </p>
+            </FormNote>
           </EntityModalFieldSection>
           <EntityModalFieldSection title="Travel and requirements">
             <Input
@@ -322,7 +313,7 @@ export function EntityModalTravellerFields({
               value={form.notes}
             />
           </EntityModalFieldSection>
-        </div>
+        </>
       )}
     </>
   );

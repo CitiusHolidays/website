@@ -35,6 +35,7 @@ describe("Portal chrome synchronization", () => {
         <PortalChromeSavedViewsSync
           applySavedView={(view) => calls.push(["apply", view.id, renders])}
           deleteSavedView={(view) => calls.push(["delete", view.id, renders])}
+          filtersActive
           saveCurrentView={(name) => {
             calls.push(["save", name, renders]);
             return Promise.resolve();

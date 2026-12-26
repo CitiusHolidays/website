@@ -2,9 +2,11 @@ import { ConvexError } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { type AppSurface, isAppPilotOn, requireAppPilotForSurface } from "./appPilot";
+import { CLOSED_JOB_CARD_STATUS, DEPARTURE_WINDOW_DAYS, listSet } from "./figureLists";
 import { getVisibleJob } from "./jobCardVisibility";
 import {
   canSeeJobCardRecord,
+  canSeeQueryRecord,
   PERMISSIONS,
   publicJobCard,
   publicTravelBatch,
@@ -15,9 +17,11 @@ import { assertListSearchReady } from "./listSearch";
 import {
   applyCrmCreatedAtIndexRange,
   applyCrmCursorFilters,
+  applyCrmDateIndexRange,
   boundedPaginationOptions,
   loadRowsByIdInBatches,
 } from "./paginationPolicy";
+import { assertReferenceDate, shiftCalendarDate } from "./referenceTimePolicy";
 
 export function projectJobCardListRow(
   job: Parameters<typeof publicJobCard>[0],
@@ -32,6 +36,33 @@ export function projectJobCardListRow(
   return { ...listRow, hasCollaborators: collaboratorStaffIds.length > 0 };
 }
 
+/** The reader's day for the groups that leave soon. Those are read by travel date, the next one first. */
+function departingFrom({ referenceDate, show }: { referenceDate?: string; show?: string }) {
+  return show === "departing" ? assertReferenceDate(referenceDate ?? "") : null;
+}
+
+function jobCardListSource(
+  ctx: QueryCtx,
+  args: { createdAtFrom?: number; createdAtTo?: number },
+  search: string | undefined,
+  leavesFrom: string | null
+) {
+  const jobCards = ctx.db.query("jobCards");
+  if (search) {
+    return jobCards.withSearchIndex("search_list", (q) => q.search("listSearchText", search));
+  }
+  return leavesFrom
+    ? jobCards
+        .withIndex("by_travelStartDate", (q) =>
+          applyCrmDateIndexRange(q, "travelStartDate", {
+            before: shiftCalendarDate(leavesFrom, DEPARTURE_WINDOW_DAYS + 1),
+            from: leavesFrom,
+          })
+        )
+        .order("asc")
+    : jobCards.withIndex("by_createdAt", (q) => applyCrmCreatedAtIndexRange(q, args)).order("desc");
+}
+
 export async function handleJobCardListPage(
   ctx: QueryCtx,
   args: {
@@ -39,35 +70,40 @@ export async function handleJobCardListPage(
     createdAtTo?: number;
     paginationOpts: { numItems: number; cursor: string | null };
     queryType?: string;
+    referenceDate?: string;
     search?: string;
+    show?: "departing" | "open";
     status?: string;
   }
 ) {
   const access = await requireStaff(ctx, PERMISSIONS.VIEW_JOB_CARDS);
+  const leavesFrom = departingFrom(args);
   const search = args.search?.trim();
   await assertListSearchReady(ctx, "jobCards", search);
-  const sourceQuery = search
-    ? ctx.db
-        .query("jobCards")
-        .withSearchIndex("search_list", (q) => q.search("listSearchText", search))
-    : ctx.db
-        .query("jobCards")
-        .withIndex("by_createdAt", (q) => applyCrmCreatedAtIndexRange(q, args))
-        .order("desc");
-  const filteredSource = applyCrmCursorFilters(sourceQuery, {
-    createdAtFrom: search ? args.createdAtFrom : undefined,
-    createdAtTo: search ? args.createdAtTo : undefined,
+  const byCreation = !(search || leavesFrom);
+  const source = jobCardListSource(ctx, args, search, leavesFrom);
+  // Both sets leave closed Job Cards out, so a page is not cut short by them.
+  const shownSource = args.show
+    ? source.filter((q) => q.neq(q.field("status"), CLOSED_JOB_CARD_STATUS))
+    : source;
+  const filteredSource = applyCrmCursorFilters(shownSource, {
+    createdAtFrom: byCreation ? undefined : args.createdAtFrom,
+    createdAtTo: byCreation ? undefined : args.createdAtTo,
     equals: { queryType: args.queryType, status: args.status },
   });
   const sourcePage = await filteredSource.paginate(boundedPaginationOptions(args.paginationOpts));
+  const set = listSet("jobCards", args.show);
+  const jobs = set
+    ? sourcePage.page.filter((job) => set.holds(job, leavesFrom ?? ""))
+    : sourcePage.page;
   const linkedQueries = await loadRowsByIdInBatches(
     ctx,
     "queries",
-    sourcePage.page.flatMap((job) => (job.queryId ? [job.queryId] : [])),
-    sourcePage.page.length
+    jobs.flatMap((job) => (job.queryId ? [job.queryId] : [])),
+    jobs.length
   );
   const queryById = new Map(linkedQueries.map((row) => [String(row._id), row]));
-  const visibleRows = sourcePage.page.filter((job) =>
+  const visibleRows = jobs.filter((job) =>
     canSeeJobCardRecord(access, job, job.queryId ? queryById.get(String(job.queryId)) : null)
   );
   const page = visibleRows.map((job) =>
@@ -173,7 +209,9 @@ async function loadVisibleJobCardRow(
   if (!canSeeJobCardRecord(access, job, linkedQuery)) {
     return null;
   }
-  return { job, linkedQuery };
+  const queryCode =
+    linkedQuery && canSeeQueryRecord(access, linkedQuery) ? linkedQuery.queryCode : undefined;
+  return { job, linkedQuery, queryCode };
 }
 
 export async function handleJobCardGetListRow(
@@ -184,7 +222,7 @@ export async function handleJobCardGetListRow(
   }
 ) {
   const visible = await loadVisibleJobCardRow(ctx, args);
-  return visible ? publicJobCard(visible.job, visible.linkedQuery) : null;
+  return visible ? publicJobCard(visible.job, visible.linkedQuery, visible.queryCode) : null;
 }
 
 /** `getDetail`: the list row; the tour manager app surface also needs the trip's pilot on. */
@@ -197,7 +235,7 @@ export async function handleJobCardGetDetail(
     return null;
   }
   requireAppPilotForSurface(visible.job, args.surface);
-  return publicJobCard(visible.job, visible.linkedQuery);
+  return publicJobCard(visible.job, visible.linkedQuery, visible.queryCode);
 }
 
 /**

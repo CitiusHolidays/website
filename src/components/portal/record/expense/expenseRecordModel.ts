@@ -1,0 +1,154 @@
+import { formatMoney } from "@convex/lib/money";
+import { formatDisplayDate } from "@/lib/formatDate";
+import {
+  canActOnExpenses,
+  splitText,
+  stageText,
+} from "../../workspace/admin/expenseList/expenseFacts";
+import {
+  type ExpenseReject,
+  type ExpenseStep,
+  expenseDecisions,
+  expenseFormFields,
+  removeProofStep,
+} from "../../workspace/admin/expenseList/expenseSteps";
+import type { PortalExpenseListRow } from "../../workspace/portalViewTypes";
+import type { useRowDecisions } from "../../workspace/useRowDecisions";
+import type { RecordAction, RecordChip } from "../RecordDocument";
+import type { RecordFact } from "../RecordSection";
+import { deleteRecordAction } from "../recordDelete";
+import type { RecordWorkspace } from "../recordTypes";
+import { rowIds } from "../useRecordRow";
+
+export function expenseListOrder(workspace: RecordWorkspace) {
+  return rowIds(workspace.filteredExpenses);
+}
+
+/** The words the list's Delete question uses too. */
+export function expenseName(row: PortalExpenseListRow) {
+  return `${row.category} expense`;
+}
+
+function amountText(row: PortalExpenseListRow) {
+  return row.amount ? formatMoney(row.amount, row.currency) : "";
+}
+
+function dateText(value: string | null | undefined) {
+  return value ? formatDisplayDate(value) : "";
+}
+
+const said = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(" · ");
+
+export function expenseChips(row: PortalExpenseListRow): RecordChip[] {
+  return [
+    { id: "amount", label: amountText(row) },
+    { id: "date", label: dateText(row.expenseDate) },
+    { id: "job", label: row.jobCode },
+  ].filter((chip) => chip.label);
+}
+
+export function paymentFacts(row: PortalExpenseListRow): RecordFact[] {
+  return [
+    { id: "amount", label: "Amount", value: amountText(row) },
+    { id: "currency", label: "Currency", value: row.currency },
+    { id: "split", label: "Split", value: splitText(row) },
+    { id: "paid-by", label: "Paid by", value: row.paidBy },
+  ];
+}
+
+export function approvalFacts(row: PortalExpenseListRow): RecordFact[] {
+  return [
+    { id: "approval", label: "Approval", value: said(row.approvalStatus, stageText(row)) },
+    ...(row.rejectionReason
+      ? [{ id: "reason", label: "Reason", value: row.rejectionReason, wide: true }]
+      : []),
+    { id: "reimbursement", label: "Reimbursement", value: row.reimbursementStatus },
+    {
+      id: "manager",
+      label: "Manager review",
+      value: said(
+        row.managerReviewStatus || "Pending",
+        row.managerReviewedByName,
+        dateText(row.managerReviewedAt)
+      ),
+    },
+    {
+      id: "finance",
+      label: "Finance review",
+      value: said(
+        row.financeReviewStatus || "Pending",
+        row.financeReviewedByName,
+        dateText(row.financeReviewedAt)
+      ),
+    },
+    ...(row.submittedForApprovalAt
+      ? [
+          {
+            id: "submitted",
+            label: "Submitted for approval",
+            value: dateText(row.submittedForApprovalAt),
+          },
+        ]
+      : []),
+  ];
+}
+
+/** The row's actions in the row's order: the first decision leads, otherwise Edit. */
+export function expenseActions(
+  row: PortalExpenseListRow,
+  workspace: RecordWorkspace,
+  { decide, savingAction }: ReturnType<typeof useRowDecisions>
+) {
+  if (!canActOnExpenses(workspace.has)) {
+    return { kept: false, main: null, menu: [] };
+  }
+  const pending = savingAction(row.id) !== undefined;
+  const action = (step: ExpenseReject | ExpenseStep): RecordAction => ({
+    danger: step.danger,
+    id: step.key,
+    label: step.label,
+    onSelect: () =>
+      "ask" in step
+        ? step.ask()
+        : decide({
+            action: step.key,
+            rowId: row.id,
+            save: step.save,
+            successMessage: step.successMessage,
+          }),
+    pending,
+    pendingLabel: "Saving…",
+  });
+  const edit: RecordAction | null =
+    row.approvalStatus === "Approved"
+      ? null
+      : {
+          id: "edit",
+          label: "Edit expense",
+          onSelect: () => workspace.openModal("expense", expenseFormFields(row)),
+          pending,
+          pendingLabel: "Saving…",
+        };
+  const [decision, ...others] = expenseDecisions(row, workspace).map(action);
+  const removeProof = removeProofStep(row, workspace);
+  const remove = row.canDelete
+    ? deleteRecordAction({
+        args: { expenseId: String(row.id) },
+        deleteItem: workspace.deleteItem,
+        label: "Delete expense",
+        name: expenseName(row),
+        remove: workspace.removeExpense,
+      })
+    : null;
+  return {
+    /** It entered approval, so there is no Delete. A draft can lack Delete for other reasons. */
+    kept: !row.canDelete && Boolean(row.submittedForApprovalAt),
+    main: decision ?? edit,
+    menu: [
+      decision ? edit : null,
+      ...others,
+      removeProof ? action(removeProof) : null,
+      remove ? { ...remove, pending } : null,
+    ].filter((item) => item !== null),
+  };
+}

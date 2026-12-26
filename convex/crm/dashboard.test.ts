@@ -136,7 +136,7 @@ describe("BuildUrgentActions", () => {
       expect.objectContaining({
         entityId: "invoice_1",
         entityType: "invoice",
-        href: "/portal/finance",
+        href: "/portal/finance?open=invoice&id=invoice_1",
         id: "invoice_1",
         type: "finance",
       }),
@@ -216,6 +216,21 @@ describe("Dashboard summary slices", () => {
       { count: 0, stage: "Confirmation", value: 0, weighted: 0 },
       { count: 1, stage: "Lost", value: 0, weighted: 0 },
     ]);
+  });
+
+  test("Counts an older query without a stage, or with the retired one, where the Pipeline does", () => {
+    const counts = buildPipelineSnapshot([
+      { contractingStatus: "Order Confirmed", salesStatus: "Order Confirmed" },
+      { leadStage: "Closed", salesStatus: "Order Lost" },
+      { contractingStatus: "Proposal sent", salesStatus: "Proposal in discussion" },
+    ]).map(({ count, stage }) => [stage, count]);
+    expect(Object.fromEntries(counts)).toEqual({
+      Confirmation: 1,
+      Inquiry: 0,
+      Lost: 1,
+      Negotiation: 0,
+      Proposal: 1,
+    });
   });
 
   test("Returns the oldest eight overdue invoices with job-card client names", () => {
@@ -792,12 +807,14 @@ describe("GetPortalSummary response shape", () => {
         "myTeam",
         "overdueInvoices",
         "ownedWorkSla",
+        "partialTotals",
         "pipelineSnapshot",
         "progress",
         "queriesByType",
         "recentActivity",
         "ticketAttentionQueue",
         "ticketingStats",
+        "totalsFromNewest",
         "upcomingDepartures",
         "urgentActions",
       ].sort()

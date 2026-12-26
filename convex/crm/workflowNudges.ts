@@ -6,6 +6,7 @@ import { isRuntimeNumber, isRuntimeString } from "../lib/runtimeValues";
 import { isDirectorOrAdmin, PERMISSIONS, requireStaff } from "./lib";
 import { publishWorkNotification } from "./lib/notifications";
 import { loadMetricTotals } from "./metricAggregates";
+import type { NotificationEntityType } from "./notificationPaths";
 import type { NotificationWorkKey } from "./notificationWorkAudience";
 import { classifyPassportExpiryUrgency } from "./passportExpiry";
 import {
@@ -36,7 +37,7 @@ const MAX_WORKFLOW_THRESHOLD_HOURS = 30 * 24;
 interface NudgeRisk {
   body: string;
   entityId: string;
-  entityType: string;
+  entityType: NotificationEntityType;
   ruleKey: Exclude<NotificationWorkKey, "query_intake" | "ticket_attention">;
   title: string;
 }
@@ -185,6 +186,7 @@ const capacityStaffValidator = v.object({
 });
 
 const capacityOverviewResultValidator = v.object({
+  aggregateCoverage: v.object({ complete: v.boolean() }),
   counts: v.object({
     activeJobCards: v.number(),
     activeSalesQueries: v.number(),
@@ -493,7 +495,7 @@ async function collectTravellerRisks(
         if (!(job?.travelStartDate && job.travelStartDate >= today)) {
           return [];
         }
-        const common = { entityId: String(job._id), entityType: "jobCard" };
+        const common = { entityId: String(job._id), entityType: "jobCard" as const };
         const travellerRisks: NudgeRisk[] = [];
         if (
           enabledWorkflowRule(rules, "departure_14d_visa_not_ready") &&
@@ -620,6 +622,7 @@ export const getCapacityOverview = query({
       0
     );
     return {
+      aggregateCoverage: { complete: aggregate.complete },
       counts: {
         activeJobCards: values["jobCards.open"] ?? 0,
         activeSalesQueries: values["queries.active"] ?? 0,

@@ -1,14 +1,19 @@
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
+import { formatMoney } from "../lib/money";
 import type { RuntimeObject } from "../lib/runtimeValues";
-import { assertValidExpenseLifecycle } from "./expenseLifecycle";
+import { assertValidExpenseLifecycle, expenseRejectionReason } from "./expenseLifecycle";
 import {
   getExpenseApprovalSnapshot,
   matchesExpenseApprovalRequest,
   matchesManagerApprovedSnapshot,
 } from "./expensePolicy";
-import { assertExpenseAccess, canApproveExpenseAsManager } from "./expenseScope";
+import {
+  assertExpenseAccess,
+  assertMayDecideExpense,
+  canApproveExpenseAsManager,
+} from "./expenseScope";
 import { scheduleCrmMetricSync, scheduleFinanceMetricSync } from "./financeMetricSync";
 import {
   createActivity,
@@ -121,7 +126,7 @@ async function createFinanceExpenseApproval(
     requestedBy: expense.createdBy ?? access.authUserId ?? "unknown",
     requestedByName: expense.tourManagerName || access.name,
     status: "Pending",
-    summary: `${expense.category} expense for ${(expense.amount ?? 0).toLocaleString("en-IN")}`,
+    summary: `${expense.category} expense for ${formatMoney(expense.amount, expense.currency)}`,
     type: "Expense",
     updatedAt: now,
   });
@@ -198,6 +203,7 @@ export async function handleSubmitExpenseForApproval(
     managerApprovedVersion: manager ? undefined : (expense.approvalVersion ?? 1),
     managerReviewStatus: manager ? "Pending" : "Approved",
     reimbursementStatus: "Pending",
+    rejectionReason: undefined,
     submittedForApprovalAt: now,
     updatedAt: now,
   };
@@ -216,7 +222,7 @@ export async function handleSubmitExpenseForApproval(
       publishWorkflowNotification(ctx, {
         bellTargets: { kind: "staff", staffIds: [manager._id] },
         content: {
-          body: `${expense.category} expense for ${(expense.amount ?? 0).toLocaleString("en-IN")} needs your approval.`,
+          body: `${expense.category} expense for ${formatMoney(expense.amount, expense.currency)} needs your approval.`,
           entityId: expenseId,
           entityType: "expense",
           title: "Expense manager approval requested",
@@ -263,6 +269,7 @@ export async function handleDecideExpenseManager(
     throw new ConvexError("Only the reporting manager can approve this expense stage");
   }
   await assertExpenseAccess(ctx, access, expense);
+  const rejectionReason = expenseRejectionReason(args.status, args.decisionNote);
   const now = Date.now();
   const patch: RuntimeObject = {
     managerReviewedAt: now,
@@ -279,6 +286,7 @@ export async function handleDecideExpenseManager(
   if (args.status === "Rejected") {
     patch.approvalStatus = "Rejected";
     patch.reimbursementStatus = "Not Submitted";
+    patch.rejectionReason = rejectionReason;
   }
   await patchWithE2eOwnership(ctx, "expenseEntries", expenseId, patch);
   await scheduleFinanceMetricSync(ctx, "expenseEntries", expenseId);
@@ -293,10 +301,10 @@ export async function handleDecideExpenseManager(
     await createFinanceExpenseApproval(ctx, access, expenseId, { ...expense, ...patch });
   } else {
     await notifyExpenseSubmitter(ctx, expense, {
-      body: `${expense.category} expense was rejected by your reporting manager.`,
+      body: `${expense.category} expense was rejected by your reporting manager. Reason: ${rejectionReason}`,
       entityId: expenseId,
       entityType: "expense",
-      title: "Expense rejected by manager",
+      title: "Expense rejected",
     });
   }
   return { id: expenseId };
@@ -327,7 +335,9 @@ export async function handleDecideExpenseFinance(
     throw new ConvexError("Manager approval is required before Finance approval");
   }
   await assertExpenseAccess(ctx, access, expense);
+  await assertMayDecideExpense(ctx, access, expense);
   const approvalRows = await requireCurrentExpenseApprovalRequest(ctx, expenseId, expense);
+  const rejectionReason = expenseRejectionReason(args.status, args.decisionNote);
   const now = Date.now();
   const reimbursementStatus =
     args.reimbursementStatus ?? (args.status === "Approved" ? "Pending" : "Not Submitted");
@@ -339,6 +349,7 @@ export async function handleDecideExpenseFinance(
     financeReviewedByName: access.name,
     financeReviewStatus: args.status,
     reimbursementStatus,
+    rejectionReason,
     updatedAt: now,
   });
   await scheduleFinanceMetricSync(ctx, "expenseEntries", expenseId);
@@ -372,10 +383,10 @@ export async function handleDecideExpenseFinance(
     message: `Expense finance review ${args.status.toLowerCase()}`,
   });
   await notifyExpenseSubmitter(ctx, expense, {
-    body: `${expense.category} expense was ${args.status.toLowerCase()} by Finance.`,
+    body: `${expense.category} expense was ${args.status.toLowerCase()} by Finance.${rejectionReason ? ` Reason: ${rejectionReason}` : ""}`,
     entityId: expenseId,
     entityType: "expense",
-    title: `Expense ${args.status}`,
+    title: `Expense ${args.status.toLowerCase()}`,
   });
   return { id: expenseId };
 }
@@ -404,6 +415,7 @@ export async function handleUpdateExpenseStatus(
     throw new ConvexError("Manager approval is required before Finance approval");
   }
   await assertExpenseAccess(ctx, access, expense);
+  await assertMayDecideExpense(ctx, access, expense);
   const approvalRows = await requireCurrentExpenseApprovalRequest(ctx, id, expense);
   assertValidExpenseLifecycle(args.approvalStatus, args.reimbursementStatus);
   const now = Date.now();

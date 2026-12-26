@@ -4,7 +4,6 @@ import {
   applyQueryLink,
   applyTravellerLink,
   applyVisaRecordLink,
-  reconcileLinkedSelections,
 } from "@/lib/portal/entityModalLinks";
 import { isCementScopedUser } from "@/lib/portal/permissions";
 import { proposalLinkedQueryIds } from "@/lib/portal/proposalLinks";
@@ -67,16 +66,32 @@ export function jobCardProposalLinkPatch({ form, modal, queries = [], focusedQue
   patch._confirmedOfferQueryId = form.queryId;
   patch._confirmedOfferState = "ready";
   patch.proposalId = linkedQuery.confirmedOffer.proposalId;
+  if (linkedQuery.queryCode) {
+    patch._linkedRecordId = form.queryId;
+    patch._linkedRecordLabel = `${linkedQuery.queryCode} - ${linkedQuery.clientName}`;
+  }
   const changedPatch = Object.fromEntries(
     Object.entries(patch).filter(([field, value]) => form[field] !== value)
   );
   return Object.keys(changedPatch).length > 0 ? changedPatch : null;
 }
 
+/** A Job Card has its Query's code only for a person who can see that Query. */
+function linkedQueryLabel({ clientName, queryCode }) {
+  if (!queryCode) {
+    return clientName ? `Query for ${clientName}` : "";
+  }
+  return clientName ? `${queryCode} - ${clientName}` : queryCode;
+}
+
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: this adapter maps three focused entity contracts explicitly.
 export function createFocusedEditModalForm(type, detail) {
   if (type === "query") {
     return {
+      _contractingOwnerName: detail.contractingOwnerName || "",
+      _savedSalesOwnerName: detail.salesOwnerName || "",
+      _submittedToContractingAt: detail.submittedToContractingAt || "",
+      _ticketingOwnerId: detail.ticketingOwnerId || "",
       batchingNotes: detail.batchingNotes || "",
       budgetAmount: String(detail.budgetAmount || ""),
       clientName: detail.clientName || "",
@@ -115,6 +130,8 @@ export function createFocusedEditModalForm(type, detail) {
   }
   if (type === "jobCard") {
     return {
+      _linkedRecordId: detail.queryId || "",
+      _linkedRecordLabel: linkedQueryLabel(detail),
       clientName: detail.clientName || "",
       confirmedPax: String(detail.confirmedPax || 1),
       destination: detail.destination || "",
@@ -156,7 +173,6 @@ function applyInitialQueryLink(next, type, queries) {
 function applyInitialJobCardLink(next, type, jobCards, jobCardFilter) {
   if (
     JOB_CARD_MODALS.has(type) &&
-    !next.entityId &&
     !next.jobCardId &&
     !next.travellerId &&
     !next.pnrId &&
@@ -245,13 +261,18 @@ export function createInitialModalForm({
 }) {
   const next = { ...initialForm, ...initial };
   initializeProposalSelection(next, type);
-  applyInitialQueryLink(next, type, queries);
-  applyInitialJobCardLink(next, type, jobCards, jobCardFilter);
-  applyInitialTravellerLink(next, type, travellers, travellersWithoutVisa);
-  applyInitialPnrLink(next, type, pnrs);
-  applyInitialVisaLink(next, type, visas);
-  Object.assign(next, reconcileLinkedSelections(next, travellers, pnrs, jobCards));
+  // A saved record's blanks are its own. Filling them here would store the filled value on Save.
+  if (!next.entityId) {
+    applyInitialQueryLink(next, type, queries);
+    applyInitialJobCardLink(next, type, jobCards, jobCardFilter);
+    applyInitialTravellerLink(next, type, travellers, travellersWithoutVisa);
+    applyInitialPnrLink(next, type, pnrs);
+    applyInitialVisaLink(next, type, visas);
+  }
   applyInitialQueryDefaults(next, type, initial, access);
   applyInitialTeamAssignment(next, type, queries);
+  if (type === "salesDecision") {
+    next._savedApproxMargin = next.approxMargin;
+  }
   return next;
 }

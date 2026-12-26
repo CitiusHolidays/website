@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fromPartial } from "@total-typescript/shoehorn";
+import { build } from "bun";
 
 const root = resolve(import.meta.dir, "../..");
 
@@ -29,28 +30,48 @@ describe("Package and test discovery contract", () => {
   test("Pins stable Next and keeps patched multi-major dependency floors explicit", () => {
     const { dependencies, devDependencies, overrides } = readPackageJson();
 
-    expect(dependencies.next).toBe("16.4.5");
+    expect(dependencies.next).toBe("16.5.3");
     expect(devDependencies["@next/playwright"]).toBe(dependencies.next);
-    expect(dependencies.sharp).toBe("0.35.5");
+    expect(dependencies.sharp).toBe("0.35.6");
     expect(overrides.sharp).toBe(dependencies.sharp);
     expect(dependencies.next).not.toContain("preview");
     expect(dependencies["next-sanity"]).toBeUndefined();
     expect(dependencies["@sanity/client"]).toBeDefined();
     expect(dependencies["@portabletext/react"]).toBeDefined();
     expect(dependencies.groq).toBeUndefined();
-    expect(dependencies["brace-expansion"]).toBe("1.1.21");
-    expect(dependencies.undici).toBe("7.30.2");
-    expect(dependencies.dompurify).toBe("3.4.17");
+    expect(dependencies["brace-expansion"]).toBe("1.1.22");
+    expect(dependencies.undici).toBe("7.30.5");
+    expect(dependencies.dompurify).toBe("3.5.2");
+    expect(overrides).toMatchObject({
+      "cross-spawn": "7.1.2",
+      domutils: "4.1.2",
+      parse5: "8.1.1",
+      unzipper: "0.12.5",
+    });
+  });
+
+  test("Bundles the workbook code that ships in the site and in Convex", async () => {
+    const { logs, success } = await build({
+      entrypoints: [
+        resolve(root, "convex/crm/passengerExportWorkbook.ts"),
+        resolve(root, "src/lib/portal/workbookAdapter.ts"),
+      ],
+      target: "node",
+      throw: false,
+    });
+
+    expect(logs.map((log) => log.message)).toEqual([]);
+    expect(success).toBe(true);
   });
 
   test("Keeps the standalone Sanity Studio on its reviewed runtime contract", () => {
     const { dependencies, scripts } = readBlogPackageJson();
 
-    expect(dependencies.sanity).toBe("6.22.0");
-    expect(dependencies["@sanity/sdk"]).toBe("^3.12.0");
-    expect(dependencies["@sanity/vision"]).toBe("6.22.0");
+    expect(dependencies.sanity).toBe("7.1.0");
+    expect(dependencies["@sanity/sdk"]).toBe("^3.22.0");
+    expect(dependencies["@sanity/vision"]).toBe("7.1.0");
     expect(dependencies.react).toBe("19.3.1");
-    expect(dependencies["styled-components"]).toBe("6.6.0");
+    expect(dependencies["styled-components"]).toBe("6.7.0");
     expect(scripts.build).toBe("sanity build");
     expect(scripts.build).not.toContain("bun --bun");
   });
@@ -58,8 +79,8 @@ describe("Package and test discovery contract", () => {
   test("Pins the local toolchain and keeps Next Node-hosted behind one Convex supervisor", () => {
     const packageJson = readPackageJson();
 
-    expect(packageJson.packageManager).toBe("bun@1.4.4");
-    expect(packageJson.engines).toEqual({ bun: "1.4.4", node: ">=22.12 <27" });
+    expect(packageJson.packageManager).toBe("bun@1.5.0");
+    expect(packageJson.engines).toEqual({ bun: "1.5.0", node: ">=22.12 <27" });
     expect(packageJson.scripts["dev:doctor"]).toBe("bun config/dev/doctor.ts");
     expect(packageJson.scripts.dev).toBe("next dev --turbopack");
     expect(packageJson.scripts["dev:webpack"]).toBe("next dev --webpack");
@@ -72,11 +93,11 @@ describe("Package and test discovery contract", () => {
       readFileSync(resolve(root, ".github/workflows/hosted-quality.yml"), "utf8")
     ).not.toContain("bun-version-file");
     expect(packageJson.scripts.doctor).toBe("react-doctor");
-    expect(packageJson.devDependencies["react-doctor"]).toBe("0.9.22");
-    expect(packageJson.dependencies.effect).toBe("4.1.2");
-    expect(packageJson.devDependencies.oxlint).toBe("1.91.0");
-    expect(packageJson.devDependencies["@oxlint/plugins"]).toBe("1.91.0");
-    expect(packageJson.devDependencies["@typescript/native"]).toBe("npm:typescript@7.0.2");
+    expect(packageJson.devDependencies["react-doctor"]).toBe("0.9.23");
+    expect(packageJson.dependencies.effect).toBe("4.2.1");
+    expect(packageJson.devDependencies.oxlint).toBe("1.99.0");
+    expect(packageJson.devDependencies["@oxlint/plugins"]).toBe("1.99.0");
+    expect(packageJson.devDependencies["@typescript/native"]).toBe("npm:typescript@7.1.2");
     expect(packageJson.devDependencies.typescript).toBe("6.0.3");
     expect(packageJson.scripts.lint).toBe("ultracite check && bun run lint:anti-slop");
     expect(packageJson.scripts["lint:all"]).toBe(
@@ -86,8 +107,8 @@ describe("Package and test discovery contract", () => {
       "bun node_modules/oxlint/bin/oxlint --config oxlint.config.ts ."
     );
     expect(packageJson.devDependencies.husky).toBe("9.1.7");
-    expect(packageJson.devDependencies["lint-staged"]).toBe("17.6.0");
-    expect(packageJson.devDependencies.knip).toBe("6.44.1");
+    expect(packageJson.devDependencies["lint-staged"]).toBe("17.7.1");
+    expect(packageJson.devDependencies.knip).toBe("6.57.0");
     expect(packageJson.devDependencies.jsdom).toBe("30.1.3");
     expect(packageJson.dependencies["isomorphic-dompurify"]).toBeUndefined();
     expect(existsSync(resolve(root, "src/lib/email/send.js"))).toBe(false);

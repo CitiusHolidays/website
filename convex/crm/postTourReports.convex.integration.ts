@@ -5,6 +5,7 @@ import { api } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { emptyPostTourReport } from "../lib/postTourReportContent";
 import schema from "../schema";
+import { seedEarlier } from "../seedClock.fixture";
 import { modules } from "../test.setup";
 import { notificationRecipientCanAccess } from "./notificationEmailAudience";
 
@@ -29,6 +30,7 @@ const people = {
 } satisfies Record<string, Doc<"staffUsers">["roles"]>;
 type Person = keyof typeof people;
 async function fixture() {
+  const backToNow = seedEarlier();
   const t = convexTest({ modules, schema, transactionLimits: true });
   rateLimiterTest.register(t, "rateLimiter");
   const data = await t.run(async (ctx) => {
@@ -99,6 +101,7 @@ async function fixture() {
     });
     return { assignmentId, ids, jobId, queryId };
   });
+  backToNow();
   const actor = (name: Person) =>
     t.withIdentity({
       email: `${name.toLowerCase()}@example.invalid`,
@@ -176,6 +179,7 @@ test("only assigned role equivalents prepare, drafts stay private and all CRM st
     jobCardId: f.jobId,
     reportId: saved.id,
   });
+  vi.setSystemTime(NOW + 60_000);
   await f
     .actor("opsHead")
     .mutation(api.crm.postTourReports.submit, { expectedRevision: 2, reportId: saved.id });
@@ -186,7 +190,7 @@ test("only assigned role equivalents prepare, drafts stay private and all CRM st
     canEdit: false,
     preparedBy: "opsHead",
     status: "submitted",
-    submittedAt: NOW,
+    submittedAt: NOW + 60_000,
   });
   await expect(
     f.actor("hr").query(api.crm.jobCards.getDetail, { jobCardId: f.jobId })
@@ -384,4 +388,32 @@ test("assigned Operations equivalents retain Cement scope and a matching custome
       })
       .query(api.crm.postTourReports.workspace, { reportId: saved.id })
   ).rejects.toThrow("FORBIDDEN");
+});
+
+test("deleting a Job Card deletes its reports and their notifications", async () => {
+  const f = await fixture();
+  const archivedId = await f.submit();
+  const submitted = await f
+    .actor("admin")
+    .query(api.crm.postTourReports.workspace, { reportId: archivedId });
+  await f.actor("admin").mutation(api.crm.postTourReports.archive, {
+    expectedRevision: submitted?.report?.revision ?? 0,
+    reportId: archivedId,
+  });
+  await f.save();
+  const kept = await f.t.run((ctx) => ctx.db.query("postTourReports").collect());
+  expect(kept.map((report) => report.status).sort()).toEqual(["archived", "draft"]);
+
+  const deletion = await f
+    .actor("director")
+    .mutation(api.crm.jobCards.remove, { jobCardId: f.jobId });
+  await f.t.finishAllScheduledFunctions(() => vi.runAllTimers());
+  await f.t.run(async (ctx) => {
+    expect(await ctx.db.query("postTourReports").collect()).toEqual([]);
+    expect(await ctx.db.query("notifications").collect()).toEqual([]);
+    expect(await ctx.db.get("jobCards", f.jobId)).toBeNull();
+    expect(await ctx.db.get("jobCardDeletionOperations", deletion.operationId)).toMatchObject({
+      status: "complete",
+    });
+  });
 });

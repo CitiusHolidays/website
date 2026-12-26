@@ -1,73 +1,73 @@
+import { PORTAL_Z } from "@/lib/portal/zIndex";
+import { PortalContentPanel } from "./PortalContentPanel";
+import { PortalRememberedSidebar } from "./shell/PortalRememberedSidebar";
+
+const RAIL_BLOCKS = ["home", "enquiries", "proposals", "jobs", "tickets", "operations", "finance"];
+const PANEL_BLOCKS = ["w-36", "w-28", "w-32", "w-24"];
+
+const BAR_BLOCKS = ["first", "second", "third", "fourth", "more"];
+
 /**
- * Generic Staff Workspace shell streamed while portal auth resolves. Its chrome uses the same
- * geometry as `PortalShell` (fixed full-height sidebar, header offset by the sidebar, main
- * padding and content width) so the authorized workspace replaces it without the frame moving.
- * It carries no identity, role-derived navigation, counts, or CRM records.
+ * Generic Staff Workspace shell streamed while portal auth resolves. It shares the content panel and
+ * the sidebar width with `PortalShell`, so the authorized workspace replaces it without the frame
+ * moving. It starts from the sidebar this browser drew last, and from rail plus area panel in a
+ * browser without one. It carries no identity, role-derived navigation, counts, or CRM records.
  */
 export default function PortalLoadingShell() {
   return (
     <div
       aria-busy="true"
-      className="portal-shell relative min-h-screen overflow-x-hidden bg-white text-brand-dark"
+      className="portal-shell relative flow-root min-h-screen overflow-x-clip bg-portal-canvas text-brand-dark"
+      suppressHydrationWarning
     >
+      <PortalRememberedSidebar />
       <span aria-live="polite" className="sr-only" role="status">
         Loading Citius Connect
       </span>
 
-      <header className="sticky top-0 border-brand-border border-b bg-white lg:ml-[var(--portal-sidebar-width)]">
-        <div className="flex h-[var(--portal-chrome-height)] items-center justify-between gap-2 px-3 sm:px-4 lg:px-6">
-          <div className="flex min-w-0 items-center gap-1.5 sm:gap-3">
-            <div aria-hidden="true" className="size-11 shrink-0 rounded-full lg:hidden" />
-            <span className="truncate font-semibold text-citius-blue text-sm lg:hidden">
-              Citius Connect
-            </span>
-          </div>
-          <span className="rounded-full border border-brand-border bg-brand-light px-3 py-1.5 text-brand-muted text-xs">
-            Loading workspace…
-          </span>
-        </div>
+      <header className="flex h-[var(--portal-chrome-height)] items-center border-brand-border border-b px-3 sm:px-4 lg:hidden">
+        <span className="font-semibold text-citius-blue text-sm">Citius Connect</span>
       </header>
 
-      <div className="flex min-h-[calc(100dvh-var(--portal-chrome-height))]">
-        <aside
-          aria-hidden="true"
-          className="fixed inset-y-0 left-0 hidden w-[var(--portal-sidebar-width)] flex-col border-brand-border border-r bg-brand-light lg:flex"
-        >
-          <div className="flex h-[var(--portal-chrome-height)] shrink-0 items-center px-5">
-            <span className="font-semibold text-citius-blue text-sm">Citius Connect</span>
-          </div>
-          <div className="space-y-2 px-4 py-4">
-            <div className="h-11 rounded-[var(--portal-control-radius)] bg-brand-border/45" />
-            <div className="h-11 rounded-[var(--portal-control-radius)] bg-brand-border/45" />
-            <div className="h-11 rounded-[var(--portal-control-radius)] bg-brand-border/45" />
-            <div className="h-11 rounded-[var(--portal-control-radius)] bg-brand-border/45" />
-            <div className="h-11 rounded-[var(--portal-control-radius)] bg-brand-border/45" />
-          </div>
-        </aside>
+      <div
+        aria-hidden="true"
+        className="fixed inset-y-0 left-0 hidden w-[var(--portal-sidebar-width)] lg:flex"
+      >
+        <div className="portal-loading-rail flex w-[var(--portal-rail-width)] flex-col items-center gap-3 pt-[11.25rem]">
+          {RAIL_BLOCKS.map((block) => (
+            <div className="h-10 w-12 rounded-lg bg-brand-dark/5" key={block} />
+          ))}
+        </div>
+        <div className="portal-loading-pages space-y-5 px-3 pt-[4.5rem]">
+          {PANEL_BLOCKS.map((width) => (
+            <div className={`h-4 rounded bg-brand-dark/5 ${width}`} key={width} />
+          ))}
+        </div>
+      </div>
 
-        <main className="min-w-0 flex-1 p-4 sm:p-6 lg:ml-[var(--portal-sidebar-width)] lg:p-8">
-          <div className="mx-auto max-w-[1500px] space-y-6">
-            <div className="space-y-3">
-              <div aria-hidden="true" className="h-8 w-56 rounded-lg bg-brand-border/60" />
-              <p className="text-brand-muted text-sm">Checking staff access…</p>
-            </div>
-            <div
-              aria-hidden="true"
-              className="min-h-[22rem] rounded-2xl border border-brand-border bg-white p-5"
-            >
-              <div className="mb-6 flex gap-3">
-                <div className="h-10 flex-1 rounded-xl bg-brand-border/40" />
-                <div className="h-10 w-28 rounded-xl bg-brand-border/40" />
-              </div>
-              <div className="space-y-4">
-                <div className="h-12 rounded-xl bg-brand-border/35" />
-                <div className="h-12 rounded-xl bg-brand-border/35" />
-                <div className="h-12 rounded-xl bg-brand-border/35" />
-                <div className="h-12 rounded-xl bg-brand-border/35" />
-              </div>
-            </div>
-          </div>
-        </main>
+      <PortalContentPanel>
+        <div className="flex min-h-11 items-center justify-between gap-3 py-4">
+          <div aria-hidden="true" className="h-7 w-48 rounded-lg bg-brand-dark/5" />
+          <p className="text-brand-muted text-sm">Checking staff access…</p>
+        </div>
+        <div aria-hidden="true" className="space-y-3 border-brand-border border-t pt-4">
+          <div className="h-10 w-72 max-w-full rounded-lg bg-brand-dark/5" />
+          <div className="h-12 rounded-lg bg-brand-dark/5" />
+          <div className="h-12 rounded-lg bg-brand-dark/5" />
+          <div className="h-12 rounded-lg bg-brand-dark/5" />
+          <div className="h-12 rounded-lg bg-brand-dark/5" />
+        </div>
+      </PortalContentPanel>
+
+      <div
+        aria-hidden="true"
+        className={`portal-bottom-bar ${PORTAL_Z.chrome} border-brand-border border-t bg-portal-canvas lg:hidden`}
+      >
+        <div className="mx-auto flex h-full max-w-xl items-center justify-around px-1">
+          {BAR_BLOCKS.map((block) => (
+            <div className="h-9 w-12 rounded-lg bg-brand-dark/5" key={block} />
+          ))}
+        </div>
       </div>
     </div>
   );

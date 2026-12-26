@@ -56,12 +56,12 @@ export function formatBookingAmount(amountMinor: number, currency: string) {
   return `${currency} ${TWO_DECIMAL_FORMAT.format(major)}`;
 }
 
-function formatDate(value: string) {
+export function formatDate(value: string) {
   const match = value.match(DATE_ONLY);
   return match ? dateFormat.format(new Date(`${match[0]}T00:00:00Z`)) : "";
 }
 
-function travelDates(startDate: string, endDate: string) {
+export function travelDates(startDate: string, endDate: string) {
   const start = formatDate(startDate);
   const end = formatDate(endDate);
   if (start && end && start !== end) {

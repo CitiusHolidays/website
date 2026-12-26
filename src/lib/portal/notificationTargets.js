@@ -1,7 +1,4 @@
-import { getNotificationHref as resolveNotificationHref } from "./notificationPaths.js";
 import { proposalLinkedQueryIds, proposalPrimaryQuery } from "./proposalLinks.js";
-
-export const getNotificationHref = resolveNotificationHref;
 
 /** Updates the Notifications page loads first; "Show older updates" adds one more page each time. */
 export const NOTIFICATION_INBOX_PAGE_SIZE = 80;
@@ -9,28 +6,6 @@ export const NOTIFICATION_INBOX_PAGE_SIZE = 80;
 export function resolveDeepLink({ open, id, queryId }, collections) {
   if (!open) {
     return { status: "none" };
-  }
-
-  if (open === "approval") {
-    if (!id) {
-      return { status: "missing" };
-    }
-    if (collections.approvals === undefined) {
-      return { status: "loading" };
-    }
-    const approval = collections.approvals.find((row) => row.id === id);
-    if (!approval) {
-      return { status: "missing" };
-    }
-    if (approval.entityType === "expense") {
-      return {
-        entityId: approval.entityId,
-        modal: "expense",
-        queryId: null,
-        status: "resolved",
-      };
-    }
-    return { status: "missing" };
   }
 
   if (open === "jobCard" && queryId && !id) {

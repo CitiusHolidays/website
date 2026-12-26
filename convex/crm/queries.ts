@@ -27,7 +27,13 @@ import {
   isJobCardCreatorNotificationTarget as isJobCardCreatorNotificationTargetImplementation,
   queryAssignmentHeadRoles as queryAssignmentHeadRolesImplementation,
 } from "./queryNotifications";
-import { handleQueryGetListRow, handleQueryListPage } from "./queryReads";
+import {
+  handleQueryGetListRow,
+  handleQueryListPage,
+  handleQueryStageTotals,
+  handleQueryTravelCalendar,
+  handleQueryTravelCalendarUndated,
+} from "./queryReads";
 import {
   assertConfirmedQueryIsTerminal as assertConfirmedQueryIsTerminalImplementation,
   buildQueryStatusNotificationPlan as buildQueryStatusNotificationPlanImplementation,
@@ -59,6 +65,9 @@ import {
   queryGetListRowResultValidator,
   queryIdResultValidator,
   queryListPageResultValidator,
+  queryStageTotalsResultValidator,
+  queryTravelCalendarResultValidator,
+  queryTravelUndatedResultValidator,
   salesPipelineMoveResultValidator,
 } from "./returnContracts";
 import { handleMoveSalesPipelineStage } from "./salesPipelineCommands";
@@ -69,6 +78,7 @@ import {
   resolveSalesPipelineStage as resolveSalesPipelineStageImplementation,
   salesPipelineBoardStageValidator,
 } from "./salesPipelinePolicy";
+import { seenArgs } from "./seenValues";
 
 export const assertConfirmedQueryIsTerminal = assertConfirmedQueryIsTerminalImplementation;
 export const assertContractingPipelineBoardMove = assertContractingPipelineBoardMoveImplementation;
@@ -93,20 +103,55 @@ export type QueryStatusArgs = QueryStatusArgsType;
 export type SalesDecision = SalesDecisionType;
 export type SalesStatus = SalesStatusType;
 
+const queryListFilterArgs = {
+  contractingStatus: v.optional(contractingStatusValidator),
+  createdAtFrom: v.optional(v.number()),
+  createdAtTo: v.optional(v.number()),
+  historyScope: v.optional(v.union(v.literal("active"), v.literal("lost"))),
+  leadStage: v.optional(leadStageValidator),
+  queryType: v.optional(queryTypeValidator),
+  salesStatus: v.optional(salesStatusValidator),
+  search: v.optional(v.string()),
+  /** Records no single status names: orders still open, or waiting for Contracting. */
+  show: v.optional(
+    v.union(
+      v.literal("active"),
+      v.literal("costing"),
+      v.literal("needsYou"),
+      v.literal("toCost"),
+      v.literal("yours")
+    )
+  ),
+};
+
 export const listPage = query({
   args: {
-    contractingStatus: v.optional(contractingStatusValidator),
-    createdAtFrom: v.optional(v.number()),
-    createdAtTo: v.optional(v.number()),
-    historyScope: v.optional(v.union(v.literal("active"), v.literal("lost"))),
-    leadStage: v.optional(leadStageValidator),
+    ...queryListFilterArgs,
+    /** Only confirmed orders that have no Job Card yet. */
+    needsJobCard: v.optional(v.boolean()),
     paginationOpts: paginationOptsValidator,
-    queryType: v.optional(queryTypeValidator),
-    salesStatus: v.optional(salesStatusValidator),
-    search: v.optional(v.string()),
   },
   handler: handleQueryListPage,
   returns: queryListPageResultValidator,
+});
+
+/** Queries per column of an unfiltered pipeline board, for the rows `listPage` would show. */
+export const stageTotals = query({
+  args: { pipeline: v.union(v.literal("contracting"), v.literal("sales")) },
+  handler: handleQueryStageTotals,
+  returns: queryStageTotalsResultValidator,
+});
+
+export const travelCalendar = query({
+  args: { ...queryListFilterArgs, from: v.string(), to: v.string() },
+  handler: handleQueryTravelCalendar,
+  returns: queryTravelCalendarResultValidator,
+});
+
+export const travelCalendarUndated = query({
+  args: queryListFilterArgs,
+  handler: handleQueryTravelCalendarUndated,
+  returns: queryTravelUndatedResultValidator,
 });
 
 export const getListRow = query({
@@ -177,6 +222,7 @@ export const update = mutation({
     queryType: v.optional(queryTypeValidator),
     salesOwnerName: v.optional(v.string()),
     salesOwnerStaffId: v.optional(v.string()),
+    ...seenArgs,
     source: v.optional(querySourceValidator),
     travelEndDate: v.optional(v.string()),
     travelInBatches: v.optional(v.boolean()),
@@ -219,6 +265,7 @@ export const assignQueryTeams = mutation({
   args: {
     contractingStaffId: v.optional(v.string()),
     queryId: v.string(),
+    ...seenArgs,
     ticketingScope: v.optional(ticketingScopeValidator),
     ticketingStaffId: v.optional(v.string()),
   },
@@ -260,9 +307,11 @@ export const updateContractingProgress = mutation({
   args: {
     contractingAirlinesCost: v.optional(v.number()),
     contractingLandCost: v.optional(v.number()),
-    contractingStatus: contractingProgressValidator,
+    /** Left out, the status stays as it is and only the costs change. */
+    contractingStatus: v.optional(contractingProgressValidator),
     contractingVisaCost: v.optional(v.number()),
     queryId: v.string(),
+    ...seenArgs,
   },
   handler: (ctx, args) => handleUpdateContractingProgress(ctx, args),
   returns: queryIdResultValidator,
@@ -280,6 +329,7 @@ export const applySalesDecision = mutation({
     proposalRevision: v.optional(v.number()),
     queryId: v.string(),
     salesStatus: salesDecisionValidator,
+    ...seenArgs,
     travelEndDate: v.optional(v.string()),
     travelStartDate: v.optional(v.string()),
   },

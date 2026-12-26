@@ -2,31 +2,25 @@
 
 import { api } from "@convex/_generated/api";
 import { useConvexAuth, useMutation } from "convex/react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import type { FormEvent } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { usePortalServerAccess } from "@/components/portal/PortalAccessContext";
 import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
 import { usePortalToast } from "@/components/portal/PortalToast";
-import type { PipelineMode } from "@/components/portal/pipeline/PipelineView";
+import type { PipelineMode } from "@/components/portal/pipeline/pipelineModel";
 import type { JsonValue } from "@/lib/jsonValue";
 import { PORTAL_PERMISSIONS } from "@/lib/portal/constants";
-import { uploadExpenseProofFiles, uploadQueryFiles } from "@/lib/portal/fileUploads";
-import {
-  isPortalValidationError,
-  isProposalPricingComplete,
-  PROPOSAL_HANDOFF_TO_SALES_ERROR,
-  validateModalForm,
-} from "@/lib/portal/formValidation";
+import { fetchWhenQuiet } from "@/lib/portal/lateCode";
 import { getListFilterConfig } from "@/lib/portal/listFilterConfig";
-import { createProductionModalCommandAdapter } from "@/lib/portal/modalCommandAdapter";
-import { executeModalCommand } from "@/lib/portal/modalCommandExecutor";
 import {
   createFocusedEditModalForm,
   createInitialModalForm,
   JOB_CARD_MODALS,
   jobCardProposalLinkPatch,
 } from "@/lib/portal/modalLifecycle";
+import { modalSubmission } from "@/lib/portal/modalSubmission";
+import { openNewRecordTab } from "@/lib/portal/newRecordTab";
 import { usePatchReducer } from "@/lib/portal/patchReducer";
 import { dateRangeQueryArg } from "@/lib/portal/periodFilter";
 import { canViewPassportExpiryInWorkspace } from "@/lib/portal/permissions";
@@ -34,15 +28,30 @@ import {
   canMoveContractingPipelineForAccess,
   canMoveSalesPipelineForAccess,
 } from "@/lib/portal/pipelineMovementAccess";
+import type { PortalDialogId } from "@/lib/portal/portalDialogs";
 import { canAccessPortalRoute, getPortalRouteDefinition } from "@/lib/portal/portalRouteManifest";
-import { runMutation } from "@/lib/portal/runMutation";
+import {
+  isProposalPricingComplete,
+  PROPOSAL_HANDOFF_TO_SALES_ERROR,
+} from "@/lib/portal/proposalPricing";
+import { isQueryCalendarOpen, queryCalendarSlice } from "@/lib/portal/queryViews";
+import { changeForm, UnfinishedSaveError } from "@/lib/portal/recordChanges";
+import { formDeepLink } from "@/lib/portal/recordLink";
+import { mapMutationError, runMutation } from "@/lib/portal/runMutation";
+import { createPortalSearchInput } from "@/lib/portal/searchInput";
+import { useSteadyActions, useSteadyFields } from "@/lib/portal/steadyValue";
 import { useTrackedQuery as useQuery } from "@/lib/portal/trackedConvexSubscriptions";
 import { parseUrlFilterState } from "@/lib/portal/urlFilterState";
-import { INITIAL_FORM } from "@/lib/portal/workspaceContract";
-import { isRuntimeObject, isRuntimeString } from "@/lib/runtimeValues";
-import { buildPortalWorkspaceFilters } from "./workspace/portalWorkspaceFilters";
+import { type DeleteArgs, deleteQuestionTitle, INITIAL_FORM } from "@/lib/portal/workspaceContract";
+import { propertiesWhen } from "@/lib/runtimeValues";
+import { useFormStillOpen } from "./useFormStillOpen";
+import {
+  buildPortalWorkspaceFilters,
+  serializeWorkspaceUrlFilterState,
+} from "./workspace/portalWorkspaceFilters";
 import { createPortalWorkspaceModel } from "./workspace/portalWorkspaceModel";
 import { buildPortalWorkspaceRows } from "./workspace/portalWorkspaceRows";
+import { useCallingBoard } from "./workspace/useCallingBoard";
 import { useDashboardSummary } from "./workspace/usePortalDashboardSummary";
 import { usePortalWorkspaceData } from "./workspace/usePortalWorkspaceData";
 import { usePortalWorkspaceMutations } from "./workspace/usePortalWorkspaceMutations";
@@ -83,7 +92,6 @@ interface WorkspaceState {
   pendingProposalFiles: File[];
   pendingQueryFiles: File[];
   pipelineMode: PipelineMode;
-  saveFlash: boolean;
   search: string;
 }
 interface InitialWorkspaceModalFormInput {
@@ -101,25 +109,34 @@ interface InitialWorkspaceModalFormInput {
   visas: object[];
 }
 
-function submissionValidationFailure(
+interface SubmissionCheck {
+  error: string;
+  fieldErrors: Record<string, string>;
+  ok: boolean;
+}
+
+function validateSubmission(
+  { isPortalValidationError, validateModalForm }: Awaited<ReturnType<typeof modalSubmission.load>>,
   modal: string | null,
   form: PortalWorkspaceForm,
   access: ReturnType<typeof usePortalServerAccess>,
   has: (permission: string) => boolean
-): { error?: string; fieldErrors?: Record<string, string> } | null {
+): SubmissionCheck {
   const authorityBlocker = modalAuthorityBlocker(modal, form);
   if (authorityBlocker) {
-    return { error: authorityBlocker };
+    return { error: authorityBlocker, fieldErrors: {}, ok: false };
   }
   try {
     validateModalForm(modal ?? "", form, { access, has, jobCardModals: JOB_CARD_MODALS });
-    return null;
+    return { error: "", fieldErrors: {}, ok: true };
   } catch (validationError) {
     if (isPortalValidationError(validationError)) {
-      return { fieldErrors: { [validationError.field]: validationError.message } };
+      return { error: "", fieldErrors: validationError.fields, ok: false };
     }
     return {
       error: validationError instanceof Error ? validationError.message : "Unable to save.",
+      fieldErrors: {},
+      ok: false,
     };
   }
 }
@@ -156,6 +173,26 @@ function resolveFocusedDetail(
   }
 }
 
+/** What the form keeps after a save that did not finish, so that the next press goes on from there. */
+function unfinishedSavePatch(
+  error: Error,
+  modal: string | null,
+  form: PortalWorkspaceForm
+): Partial<WorkspaceState> {
+  if (!(error instanceof UnfinishedSaveError)) {
+    return {};
+  }
+  const { filesLeft, formPatch } = error;
+  const files = filesLeft ?? [];
+  return {
+    form: { ...form, ...formPatch },
+    ...propertiesWhen(filesLeft && modal === "expense", () => ({
+      pendingExpenseProofFiles: files,
+    })),
+    ...propertiesWhen(filesLeft && modal === "query", () => ({ pendingQueryFiles: files })),
+  };
+}
+
 function modalAuthorityBlocker(modal: string | null, form: PortalWorkspaceForm) {
   if (["loading", "missing"].includes(String(form._focusedDetailState ?? ""))) {
     return "Wait for the current record to load before saving.";
@@ -173,7 +210,6 @@ function modalAuthorityBlocker(modal: string | null, form: PortalWorkspaceForm) 
 }
 
 function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchParams) {
-  const router = useRouter();
   const pathname = usePathname();
   const toast: PortalToastApi = usePortalToast();
   const { confirm }: { confirm: ConfirmFn } = usePortalConfirm();
@@ -192,9 +228,9 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     pendingProposalFiles: [],
     pendingQueryFiles: [],
     pipelineMode: "sales",
-    saveFlash: false,
     search: initialUrlFilters.search,
   };
+  const [searchInput] = useState(() => createPortalSearchInput(initialUrlFilters.search));
   const [workspace, patchWorkspace, , dispatchWorkspace] = usePatchReducer(initialWorkspaceState);
   const {
     modal,
@@ -210,7 +246,6 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     dateRange,
     jobCardFilter,
     listFilters,
-    saveFlash,
   } = workspace;
   const patchState = (patch: Partial<WorkspaceState>) => patchWorkspace(patch);
   const setModal = (value: StateUpdate<string | null>) =>
@@ -247,29 +282,58 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     patchState({ listFilters: resolveUpdate(value, listFilters) });
   const dateRangeArg = dateRangeQueryArg(dateRange);
   const urlFilterSignature = searchParams.toString();
+  const calendarOpen = isQueryCalendarOpen(view, searchParams);
   const deepLinkId = searchParams.get("id");
-  const deepLinkOpen = searchParams.get("open");
+  const deepLinkOpen = formDeepLink(searchParams.get("open"));
   const deepLinkQueryId = searchParams.get("queryId");
   const deepLinkHandledRef = useRef("");
   const submissionPendingRef = useRef(false);
   const previousViewRef = useRef(view);
 
-  useEffect(() => {
-    const restored = parseUrlFilterState(
-      new URLSearchParams(urlFilterSignature),
-      getListFilterConfig(view, { pipelineMode })
-    );
+  const restoreUrlFilters = useEffectEvent((signature: string) => {
+    const viewChanged = previousViewRef.current !== view;
+    if (!viewChanged && signature !== new URLSearchParams(window.location.search).toString()) {
+      // An earlier update of ours, still on its way through the router. The address bar and this
+      // state have moved on.
+      return;
+    }
+    const filterConfig = getListFilterConfig(view, { pipelineMode });
+    const restored = parseUrlFilterState(new URLSearchParams(signature), filterConfig);
+    const restoredFilters = {
+      dateRange: restored.dateRange,
+      jobCardFilter: restored.jobCardFilter,
+      listFilters: normalizeListFilters(restored.listFilters),
+      search: restored.search,
+    };
+    const filterSignature = (filters: Pick<WorkspaceState, keyof typeof restoredFilters>) =>
+      serializeWorkspaceUrlFilterState(filters, filterConfig).toString();
+    const currentFilters = { dateRange, jobCardFilter, listFilters, search };
+    if (!viewChanged && filterSignature(restoredFilters) === filterSignature(currentFilters)) {
+      // Our own update came back. Keep the text as typed; the URL only holds it trimmed.
+      return;
+    }
+    searchInput.reset(restored.search);
     dispatchWorkspace({
-      patch: {
-        ...resetWorkspaceView(previousViewRef, view),
-        dateRange: restored.dateRange,
-        jobCardFilter: restored.jobCardFilter,
-        listFilters: normalizeListFilters(restored.listFilters),
-        search: restored.search,
-      },
+      patch: { ...resetWorkspaceView(previousViewRef, view), ...restoredFilters },
       type: "patch",
     });
-  }, [dispatchWorkspace, pipelineMode, urlFilterSignature, view]);
+  });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: The view and pipeline mode choose how the same URL is read.
+  useEffect(() => {
+    restoreUrlFilters(urlFilterSignature);
+  }, [pipelineMode, urlFilterSignature, view]);
+
+  // Back and Forward win over text that was still waiting to be searched, even when both entries
+  // hold the same filters.
+  const dropPendingSearch = useEffectEvent(() => searchInput.reset(search));
+  useEffect(() => {
+    const handleHistory = () => dropPendingSearch();
+    window.addEventListener("popstate", handleHistory);
+    return () => {
+      window.removeEventListener("popstate", handleHistory);
+      searchInput.stop();
+    };
+  }, [searchInput]);
 
   const { isAuthenticated } = useConvexAuth();
   const serverAccess = usePortalServerAccess();
@@ -308,6 +372,7 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     accountsJobCardCreators,
     activity,
     approvals,
+    dialogTeam,
     dropdowns,
     emailDeliverySummaries,
     expenses,
@@ -328,11 +393,15 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     passengerExportOperations,
     passengerImportOperations,
     pagination,
+    pipelineFilters,
     pnrs,
     proposals,
     queries,
+    queryCalendarFilters,
     reports,
     roomCountSummary,
+    rowsRequest,
+    rowsUpdating,
     searchPreparing,
     seats,
     staff,
@@ -345,7 +414,9 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     visas,
   } = usePortalWorkspaceData({
     access,
+    calendarOpen,
     canFetch,
+    dateRange,
     dateRangeArg,
     deepLinkId,
     deepLinkOpen,
@@ -355,6 +426,7 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     jobCardFilter,
     listFilters,
     modal,
+    pnrListOpen: searchParams.get("tab") === "pnrs",
     search,
     view,
   });
@@ -486,7 +558,6 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     filteredJobCards,
     filteredLeaves,
     filteredPassportTravellers,
-    filteredPipelineQueries,
     filteredPnrs,
     filteredProposals,
     filteredQueries,
@@ -498,26 +569,26 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     filteredTourManagers,
     filteredTravellers,
     filteredVisas,
+    itineraryRows,
     periodFiltered,
+    travellerCountRows,
     viewResultCount,
   } = buildPortalWorkspaceRows({
+    ...rowsRequest,
     activity,
     approvals,
-    dateRange,
     expenses,
     flightItinerary,
     hotels,
     invoices,
-    jobCardFilter,
     jobCards,
     leaves,
     listFilterConfig,
-    listFilters,
     notifications,
+    pagination,
     pnrs,
     proposals,
     queries,
-    search,
     seats,
     staff,
     team,
@@ -527,21 +598,28 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     view,
     visas,
   });
+  const callingBoard = useCallingBoard({
+    allowed,
+    canFetch,
+    tourManagers: filteredTourManagers,
+    view,
+  });
 
   const {
     applySavedView,
     clearAllFilters,
+    clearDeepLinkUrl,
+    commitSearch,
     deleteSavedView,
-    filterUrlForState,
     filtersActive,
     replaceFilterUrl,
     saveCurrentView,
     savedViewLinks,
     setDateRangeWithUrl,
     setJobCardFilterWithUrl,
+    setLeadStage,
     setListFilterValue,
     setQueryHistoryScope,
-    setSearchWithUrl,
     showJobCardFilter,
     toggleSavedViewFavorite,
     toggleSavedViewPinned,
@@ -556,7 +634,7 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     removeSavedView,
     savedViews,
     search,
-    searchParams,
+    searchInput,
     setDateRange,
     setJobCardFilter,
     setListFilters,
@@ -566,10 +644,17 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     view,
   });
 
-  const openModal = (type: string, initial: PortalWorkspaceForm = {}) => {
+  useEffect(() => {
+    searchInput.connect(commitSearch);
+  }, [commitSearch, searchInput]);
+
+  useEffect(() => fetchWhenQuiet(modalSubmission, { withList: true }), []);
+
+  const openModal = (type: PortalDialogId, initial: PortalWorkspaceForm = {}) => {
     if (submissionPendingRef.current) {
       return;
     }
+    modalSubmission.ahead();
     setError("");
     setFieldErrors({});
     const next = initial.focusedDetailType
@@ -588,7 +673,8 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
           type,
           visas: compactRows(visas),
         });
-    setForm(next);
+    // An edit form names what its fields held, so that saving sends only what this person changed.
+    setForm({ ...next, _opened: {} });
     setModal(type);
     if (type !== "query") {
       setPendingQueryFiles([]);
@@ -601,52 +687,33 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     }
   };
 
-  const closeModal = () => {
-    if (submissionPendingRef.current) {
-      return;
-    }
-    setModal(null);
-    setForm(INITIAL_FORM);
-    setPendingQueryFiles([]);
-    setPendingProposalFiles([]);
-    setPendingExpenseProofFiles([]);
-    setError("");
-    setFieldErrors({});
-    router.replace(filterUrlForState({ dateRange, jobCardFilter, listFilters, search }), {
-      scroll: false,
+  const dismissModal = () => {
+    patchState({
+      error: "",
+      fieldErrors: {},
+      form: INITIAL_FORM,
+      isSaving: false,
+      modal: null,
+      pendingExpenseProofFiles: [],
+      pendingProposalFiles: [],
+      pendingQueryFiles: [],
     });
+    clearDeepLinkUrl();
   };
 
-  const updateForm = (field: string, value: JsonValue) => {
-    if (submissionPendingRef.current) {
-      return;
-    }
-    setForm((current) => ({ ...current, [field]: value }));
-    if (fieldErrors[field]) {
-      setFieldErrors((current) => {
-        const next = { ...current };
-        delete next[field];
-        return next;
-      });
+  const closeModal = () => {
+    if (!submissionPendingRef.current) {
+      dismissModal();
     }
   };
 
-  const patchForm = (patch: PortalWorkspaceForm) => {
-    if (submissionPendingRef.current) {
-      return;
+  // A successful save stays "pending" until the closed dialog is on screen, so a second click that
+  // lands between the save finishing and the dialog leaving cannot send the command again.
+  useEffect(() => {
+    if (!modal) {
+      submissionPendingRef.current = false;
     }
-    setForm((current) => ({ ...current, ...patch }));
-    const patchedErrorFields = Object.keys(patch).filter((field) => fieldErrors[field]);
-    if (patchedErrorFields.length > 0) {
-      setFieldErrors((current) => {
-        const next = { ...current };
-        for (const field of patchedErrorFields) {
-          delete next[field];
-        }
-        return next;
-      });
-    }
-  };
+  }, [modal]);
 
   const focusedDetail = resolveFocusedDetail(form.focusedDetailType, {
     jobCard: focusedJobCard,
@@ -702,6 +769,37 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     ? { ...focusedDetailForm, ...jobCardLinkPatch }
     : focusedDetailForm;
 
+  const updateForm = (field: string, value: JsonValue) => {
+    if (submissionPendingRef.current) {
+      return;
+    }
+    setForm((current) => changeForm(current, effectiveForm, { [field]: value }));
+    if (fieldErrors[field]) {
+      setFieldErrors((current) => {
+        const next = { ...current };
+        delete next[field];
+        return next;
+      });
+    }
+  };
+
+  const patchForm = (patch: PortalWorkspaceForm) => {
+    if (submissionPendingRef.current) {
+      return;
+    }
+    setForm((current) => changeForm(current, effectiveForm, patch));
+    const patchedErrorFields = Object.keys(patch).filter((field) => fieldErrors[field]);
+    if (patchedErrorFields.length > 0) {
+      setFieldErrors((current) => {
+        const next = { ...current };
+        for (const field of patchedErrorFields) {
+          delete next[field];
+        }
+        return next;
+      });
+    }
+  };
+
   const submitToContracting = async ({ queryId }: { queryId: string }) => {
     try {
       await runMutation({ showToast: toast, successMessage: "Submitted to Contracting" }, () =>
@@ -712,7 +810,7 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     }
   };
 
-  const deleteItem = async <Args extends object>(
+  const deleteItem = async <Args extends DeleteArgs>(
     label: string,
     mutation: MutationLike<Args>,
     args: Args,
@@ -728,7 +826,7 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
         runMutation({ label, showToast: toast, successMessage: `${label} deleted` }, () =>
           mutation(args)
         ),
-      title: "Delete record",
+      title: deleteQuestionTitle(args),
     });
   };
 
@@ -801,46 +899,58 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     }
   };
 
+  const isFormOpen = useFormStillOpen(modal);
+  // The open form shows why a save failed. A notice says it only when that form has gone.
+  const reportLostFailure = (message: string) => (isFormOpen(modal) ? "" : toast.error(message));
+
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (submissionPendingRef.current) {
       return;
     }
-    const validationFailure = submissionValidationFailure(modal, effectiveForm, access, has);
-    if (validationFailure) {
-      setError(validationFailure.error ?? "");
-      setFieldErrors(validationFailure.fieldErrors ?? {});
-      return;
-    }
-    setError("");
-    setFieldErrors({});
     submissionPendingRef.current = true;
-    setIsSaving(true);
+    // The code that saves is still on its way: the form is locked from the press, as in any save.
+    if (modalSubmission.read().status !== "ready") {
+      patchState({ error: "", fieldErrors: {}, isSaving: true });
+    }
+    // No `?.`, `??` or `? :` inside this try: React Compiler then skips the whole hook, and every row is drawn again.
     try {
+      const submission = await modalSubmission.load();
+      const validation = validateSubmission(submission, modal, effectiveForm, access, has);
+      setError(validation.error);
+      setFieldErrors(validation.fieldErrors);
+      if (!validation.ok) {
+        setIsSaving(false);
+        submissionPendingRef.current = false;
+        return;
+      }
+      setIsSaving(true);
       let saveSuccessMessage = "Saved";
       await runMutation(
         {
           label: "Save",
           onError: (message) => setError(message),
-          showToast: toast,
+          showToast: { error: reportLostFailure, success: toast.success },
           successMessage: () => saveSuccessMessage,
         },
         async () => {
-          saveSuccessMessage = await executeModalCommand({
-            adapter: createProductionModalCommandAdapter({
+          saveSuccessMessage = await submission.executeModalCommand({
+            adapter: submission.createProductionModalCommandAdapter({
               administration: {
                 attachExpenseProof,
                 createExpense,
                 createInvoice,
                 createLeave,
                 decideApproval,
+                decideExpenseFinance,
+                decideExpenseManager,
                 generateExpenseUploadUrl,
                 has,
                 pendingExpenseProofFiles,
                 updateExpense,
                 updateInvoice,
                 updateLeave,
-                uploadExpenseProofFiles,
+                uploadExpenseProofFiles: submission.uploadExpenseProofFiles,
                 upsertStaff,
               },
               commercial: {
@@ -864,11 +974,12 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
                 queries: queries || [],
                 removeJobCardCollaborator,
                 removeProposalCollaborator,
+                team: dialogTeam,
                 updateContractingProgress,
                 updateJobCard,
                 updateProposal,
                 updateQuery,
-                uploadQueryFiles,
+                uploadQueryFiles: submission.uploadQueryFiles,
               },
               operations: {
                 createHotel,
@@ -878,7 +989,7 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
                 createTraveller,
                 createVisa,
                 saveSeat,
-                team: team || [],
+                team: dialogTeam,
                 updateHotel,
                 updatePnr,
                 updateSeatAllocation,
@@ -898,20 +1009,12 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
           });
         }
       );
-      setIsSaving(false);
-      patchState({ saveFlash: true });
-      await new Promise((resolve) => setTimeout(resolve, 420));
-      submissionPendingRef.current = false;
-      closeModal();
-      patchState({ saveFlash: false });
+      dismissModal();
+      openNewRecordTab(modal, effectiveForm);
     } catch (err) {
-      const data = isRuntimeObject(err) && "data" in err ? err.data : undefined;
-      const message = isRuntimeObject(err) && "message" in err ? err.message : undefined;
-      setError(
-        (isRuntimeString(data) && data) ||
-          (isRuntimeString(message) && message) ||
-          "Unable to save."
-      );
+      const failure = err instanceof Error ? err : new Error("Unable to save.");
+      patchState(unfinishedSavePatch(failure, modal, form));
+      setError(mapMutationError(failure, "Unable to save."));
       setIsSaving(false);
       submissionPendingRef.current = false;
     }
@@ -945,6 +1048,8 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     attachFinalizedPdf,
     attachProposalFile,
     attachQueryFile,
+    calendarOpen,
+    callingBoard,
     canFetch,
     canMoveContractingPipeline,
     canMoveSalesPipeline,
@@ -974,6 +1079,7 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     deleteItem,
     deleteSavedView,
     deleteSelected,
+    dialogTeam,
     dropdowns,
     emailDeliverySummaries,
     encryptAndStorePassport,
@@ -991,7 +1097,6 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     filteredJobCards,
     filteredLeaves,
     filteredPassportTravellers,
-    filteredPipelineQueries,
     filteredPnrs,
     filteredProposals,
     filteredQueries,
@@ -1023,6 +1128,7 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     hotels,
     invoices,
     isSaving,
+    itineraryRows,
     jobCardDeletionOperations,
     jobCardFilter,
     jobCards,
@@ -1047,11 +1153,13 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     pendingProposalFiles,
     pendingQueryFiles,
     periodFiltered,
+    pipelineFilters,
     pipelineMode,
     pnrs,
     previewPassengerImport,
     proposals,
     queries,
+    queryCalendar: queryCalendarSlice(calendarOpen, queryCalendarFilters, searchParams),
     queryDeepLinkDetail,
     removeApproval,
     removeExpense,
@@ -1086,12 +1194,13 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     replaceFilterUrl,
     reports,
     roomCountSummary,
-    router,
+    rowsRequest,
+    rowsUpdating,
     saveCurrentView,
     savedViews: savedViewLinks,
-    saveFlash,
     saveSeat,
     search,
+    searchInput,
     searchParams,
     searchPreparing,
     seats,
@@ -1099,13 +1208,13 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     setDateRangeWithUrl,
     setJobCardCreatorAccess,
     setJobCardFilterWithUrl,
+    setLeadStage,
     setListFilterValue,
     setPendingExpenseProofFiles,
     setPendingProposalFiles,
     setPendingQueryFiles,
     setPipelineMode: _setPipelineMode,
     setQueryHistoryScope,
-    setSearchWithUrl,
     showJobCardFilter,
     staff,
     startPassengerExport,
@@ -1121,6 +1230,7 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     toggleSavedViewFavorite,
     toggleSavedViewPinned,
     tourManagers,
+    travellerCountRows,
     travellerRows,
     travellers,
     travellersWithoutVisa,
@@ -1153,6 +1263,35 @@ export type PortalWorkspaceImplementationState = ReturnType<
   typeof usePortalWorkspaceImplementation
 >;
 
+/** What rows, menus and dialogs call on an event. None of these is asked while drawing. */
+function eventActions(workspace: PortalWorkspaceImplementationState) {
+  return {
+    applySavedView: workspace.applySavedView,
+    clearAllFilters: workspace.clearAllFilters,
+    closeModal: workspace.closeModal,
+    deleteItem: workspace.deleteItem,
+    deleteSavedView: workspace.deleteSavedView,
+    deleteSelected: workspace.deleteSelected,
+    openModal: workspace.openModal,
+    patchForm: workspace.patchForm,
+    replaceFilterUrl: workspace.replaceFilterUrl,
+    saveCurrentView: workspace.saveCurrentView,
+    sendProposalToSales: workspace.sendProposalToSales,
+    setDateRangeWithUrl: workspace.setDateRangeWithUrl,
+    setJobCardFilterWithUrl: workspace.setJobCardFilterWithUrl,
+    setLeadStage: workspace.setLeadStage,
+    setListFilterValue: workspace.setListFilterValue,
+    setQueryHistoryScope: workspace.setQueryHistoryScope,
+    submit: workspace.submit,
+    submitToContracting: workspace.submitToContracting,
+    toggleSavedViewFavorite: workspace.toggleSavedViewFavorite,
+    toggleSavedViewPinned: workspace.toggleSavedViewPinned,
+    updateForm: workspace.updateForm,
+  };
+}
+
 export function usePortalWorkspaceState(view: string, searchParams: URLSearchParams) {
-  return createPortalWorkspaceModel(usePortalWorkspaceImplementation(view, searchParams));
+  const workspace = usePortalWorkspaceImplementation(view, searchParams);
+  const actions = useSteadyActions(eventActions(workspace));
+  return createPortalWorkspaceModel(useSteadyFields({ ...workspace, ...actions }));
 }

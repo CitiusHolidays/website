@@ -8,9 +8,9 @@ import {
   summarizeRoomTypesFromRows,
 } from "./importProcessor";
 import type { internalPassengerImportRow } from "./importRowValidators";
-import { getVisibleJob } from "./jobCardVisibility";
 import type { PortalAccess } from "./lib";
 import { canManagePassengerKinds } from "./passengerKindPolicy";
+import { requireWritableJob } from "./tourManagerGroupScope";
 
 type PassengerImportRow = Infer<typeof internalPassengerImportRow>;
 
@@ -69,11 +69,8 @@ export async function previewPassengerImportRowsHandler(
   if (!jobCardId) {
     throw new ConvexError("Invalid Job Card id");
   }
-  const job = await getVisibleJob(ctx, args.access, jobCardId);
-  if (!job) {
-    throw new ConvexError("FORBIDDEN");
-  }
-  const matchIndex = await buildTravellerMatchIndex(ctx, jobCardId);
+  const { scope } = await requireWritableJob(ctx, args.access, jobCardId);
+  const matchIndex = await buildTravellerMatchIndex(ctx, jobCardId, scope);
   const results = args.rows.map((row) => {
     const match = findTravellerMatchInIndex(matchIndex, row);
     return {
@@ -134,10 +131,7 @@ export async function commitPassengerImportRowHandler(
   if (!jobCardId) {
     throw new ConvexError("Invalid Job Card id");
   }
-  const job = await getVisibleJob(ctx, args.access, jobCardId);
-  if (!job) {
-    throw new ConvexError("FORBIDDEN");
-  }
+  const { job, scope } = await requireWritableJob(ctx, args.access, jobCardId);
   const match = await resolveBoundedTravellerMatch(
     ctx,
     jobCardId,
@@ -165,6 +159,7 @@ export async function commitPassengerImportRowHandler(
     jobCardId,
     matchIndex,
     rows: [args.row],
+    scope,
   });
   const [travellerId] = result.committedTravellerIds;
   if (!travellerId) {

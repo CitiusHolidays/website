@@ -466,6 +466,7 @@ describe("Expense approval integrity", () => {
     await expect(
       // SAFETY: This test controls the asserted value at the framework boundary below.
       fromAny<any, unknown>(decideExpenseFinance)._handler(ctx, {
+        decisionNote: "No bill attached.",
         expenseId: "expense_owner",
         reimbursementStatus: "Reimbursed",
         status: "Rejected",
@@ -656,6 +657,44 @@ describe("Expense approval integrity", () => {
       args: { storageId: "storage_shared" },
       name: "crm/storageReferences:deleteIfUnreferenced",
     });
+  });
+
+  test("A draft can still be deleted after its amount and its proof change", async () => {
+    const { ctx, tables } = makeExpenseCtx(
+      {
+        approvalRequests: [],
+        attachments: [
+          {
+            _id: "attachment_1",
+            entityId: "expense_owner",
+            entityType: "expense",
+            storageId: "storage_1",
+          },
+        ],
+        expenseEntries: [
+          officeExpense("expense_owner", "auth_owner", {
+            proofAttachmentId: "attachment_1",
+            proofDigest: "digest-a",
+          }),
+        ],
+        staffUsers: [ownerStaff],
+      },
+      "auth_owner"
+    );
+
+    // SAFETY: This test controls the asserted value at the framework boundary below.
+    await fromAny<any, unknown>(updateExpense)._handler(ctx, {
+      amount: 275,
+      expenseId: "expense_owner",
+    });
+    // SAFETY: This test controls the asserted value at the framework boundary below.
+    await fromAny<any, unknown>(deleteExpenseProof)._handler(ctx, { attachmentId: "attachment_1" });
+    expect(tables.expenseEntries[0]).toMatchObject({ amount: 275, proofDigest: "" });
+    expect(tables.expenseEntries[0]?.managerReviewStatus).toBeUndefined();
+
+    // SAFETY: This test controls the asserted value at the framework boundary below.
+    await fromAny<any, unknown>(removeExpense)._handler(ctx, { expenseId: "expense_owner" });
+    expect(tables.expenseEntries).toHaveLength(0);
   });
 
   test("Submitted and previously reviewed expenses remain audit records for creators and managers", async () => {

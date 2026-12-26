@@ -2,104 +2,112 @@
 
 import dynamic from "next/dynamic";
 import type { ComponentType } from "react";
-import type { PortalPerformanceTarget } from "@/lib/portal/navigationPerformance";
+import { lateView } from "@/components/portal/lateView";
+import { lateCode } from "@/lib/portal/lateCode";
 import { PortalViewLoading } from "./portalAdminHelpers";
 
-type PreloadableComponent<Props> = ComponentType<Props> & {
-  preload?: () => Promise<void>;
+const PORTAL_VIEW_MODULES = {
+  AccountsJobCardView: () => import("./accounts/AccountsJobCardView"),
+  ActivityView: () => import("./admin/ActivityView"),
+  ApprovalsView: () => import("./admin/ApprovalsView"),
+  ContractingView: () => import("./ContractingView"),
+  DashboardView: () => import("@/components/portal/dashboard/DashboardView"),
+  EventPhotoBoothView: () => import("./EventPhotoBoothView"),
+  ExpensesView: () => import("./admin/ExpensesView"),
+  FinanceView: () => import("./admin/FinanceView"),
+  HotelRoomingView: () => import("./operations/HotelRoomingView"),
+  InboundLeadsView: () => import("./InboundLeadsView"),
+  JobCardsView: () => import("./operations/JobCardsView"),
+  LeaveView: () => import("./admin/LeaveView"),
+  OfficeCheckInView: () => import("./officeCheckIn/OfficeCheckInView"),
+  PassportDocumentsView: () => import("./operations/PassportDocumentsView"),
+  PipelineView: () => import("@/components/portal/pipeline/PipelineView"),
+  PnrView: () => import("./ticketing/PnrView"),
+  ProposalsView: () => import("./ProposalsView"),
+  QueriesView: () => import("./QueriesView"),
+  ReportsView: () => import("./admin/ReportsView"),
+  SeatView: () => import("./ticketing/SeatView"),
+  SettingsView: () => import("./admin/SettingsView"),
+  TeamView: () => import("./admin/TeamView"),
+  TicketDashboardView: () => import("./ticketing/TicketDashboardView"),
+  TicketsView: () => import("./ticketing/TicketsView"),
+  TourManagersView: () => import("./operations/TourManagersView"),
+  TravellersView: () => import("./operations/TravellersView"),
+  VisaTrackingView: () => import("./operations/VisaTrackingView"),
 };
+
+export type PortalLazyViewKey = keyof typeof PORTAL_VIEW_MODULES;
+
+const downloads = new Map<string, () => Promise<void>>();
+
+/** Starts downloading a view's code before the click, so that the click shows the view itself. */
+export async function preloadPortalView(component: PortalLazyViewKey): Promise<void> {
+  await downloads.get(component)?.();
+}
 
 function portalViewLoading() {
   return <PortalViewLoading />;
 }
 
-function lazyView<
-  TModule extends Record<string, ComponentType<never>>,
-  TExportName extends keyof TModule & string,
->(loader: () => Promise<TModule>, exportName: TExportName) {
+function lazyView<TModule extends object, TExportName extends keyof TModule & string>(
+  loader: () => Promise<TModule>,
+  exportName: TExportName
+) {
   type Props =
-    TModule[TExportName] extends ComponentType<infer ComponentProps> ? ComponentProps : never;
+    TModule[TExportName] extends ComponentType<infer ComponentProps extends object>
+      ? ComponentProps
+      : never;
 
-  // SAFETY: Next dynamic preserves the loaded component props; this wrapper only adds its preload hook.
-  return dynamic<Props>(
-    () => loader().then((module) => module[exportName] as ComponentType<Props>),
-    { loading: portalViewLoading }
-  ) as PreloadableComponent<Props>;
+  // SAFETY: Props is inferred from this same export, so the loaded component accepts them.
+  const load = () => loader().then((module) => module[exportName] as ComponentType<Props>);
+  const late = lateCode(load);
+  downloads.set(exportName, late.ahead);
+  return lateView<Props>({
+    FromServer: dynamic<Props>(load, { loading: portalViewLoading }),
+    Loading: PortalViewLoading,
+    late,
+  });
 }
 
-export const DashboardView = lazyView(
-  () => import("@/components/portal/dashboard/DashboardView"),
-  "DashboardView"
-);
-export const PipelineView = lazyView(
-  () => import("@/components/portal/pipeline/PipelineView"),
-  "PipelineView"
-);
 export const AccountsJobCardView = lazyView(
-  () => import("./accounts/AccountsJobCardView"),
+  PORTAL_VIEW_MODULES.AccountsJobCardView,
   "AccountsJobCardView"
 );
-export const ActivityView = lazyView(() => import("./admin/ActivityView"), "ActivityView");
-export const ApprovalsView = lazyView(() => import("./admin/ApprovalsView"), "ApprovalsView");
-export const ExpensesView = lazyView(() => import("./admin/ExpensesView"), "ExpensesView");
-export const FinanceView = lazyView(() => import("./admin/FinanceView"), "FinanceView");
-export const LeaveView = lazyView(() => import("./admin/LeaveView"), "LeaveView");
-export const ReportsView = lazyView(() => import("./admin/ReportsView"), "ReportsView");
-export const SettingsView = lazyView(() => import("./admin/SettingsView"), "SettingsView");
-export const TeamView = lazyView(() => import("./admin/TeamView"), "TeamView");
-export const ContractingView = lazyView(() => import("./ContractingView"), "ContractingView");
-export const InboundLeadsView = lazyView(() => import("./InboundLeadsView"), "InboundLeadsView");
-export const OfficeCheckInView = lazyView(
-  () => import("./officeCheckIn/OfficeCheckInView"),
-  "OfficeCheckInView"
-);
+export const ActivityView = lazyView(PORTAL_VIEW_MODULES.ActivityView, "ActivityView");
+export const ApprovalsView = lazyView(PORTAL_VIEW_MODULES.ApprovalsView, "ApprovalsView");
+export const ContractingView = lazyView(PORTAL_VIEW_MODULES.ContractingView, "ContractingView");
+export const DashboardView = lazyView(PORTAL_VIEW_MODULES.DashboardView, "DashboardView");
 export const EventPhotoBoothView = lazyView(
-  () => import("./EventPhotoBoothView"),
+  PORTAL_VIEW_MODULES.EventPhotoBoothView,
   "EventPhotoBoothView"
 );
-export const HotelRoomingView = lazyView(
-  () => import("./operations/HotelRoomingView"),
-  "HotelRoomingView"
+export const ExpensesView = lazyView(PORTAL_VIEW_MODULES.ExpensesView, "ExpensesView");
+export const FinanceView = lazyView(PORTAL_VIEW_MODULES.FinanceView, "FinanceView");
+export const HotelRoomingView = lazyView(PORTAL_VIEW_MODULES.HotelRoomingView, "HotelRoomingView");
+export const InboundLeadsView = lazyView(PORTAL_VIEW_MODULES.InboundLeadsView, "InboundLeadsView");
+export const JobCardsView = lazyView(PORTAL_VIEW_MODULES.JobCardsView, "JobCardsView");
+export const LeaveView = lazyView(PORTAL_VIEW_MODULES.LeaveView, "LeaveView");
+export const OfficeCheckInView = lazyView(
+  PORTAL_VIEW_MODULES.OfficeCheckInView,
+  "OfficeCheckInView"
 );
-export const JobCardsView = lazyView(() => import("./operations/JobCardsView"), "JobCardsView");
 export const PassportDocumentsView = lazyView(
-  () => import("./operations/PassportDocumentsView"),
+  PORTAL_VIEW_MODULES.PassportDocumentsView,
   "PassportDocumentsView"
 );
-export const TourManagersView = lazyView(
-  () => import("./operations/TourManagersView"),
-  "TourManagersView"
-);
-export const TravellersView = lazyView(
-  () => import("./operations/TravellersView"),
-  "TravellersView"
-);
-export const VisaTrackingView = lazyView(
-  () => import("./operations/VisaTrackingView"),
-  "VisaTrackingView"
-);
-export const ProposalsView = lazyView(() => import("./ProposalsView"), "ProposalsView");
-export const QueriesView = lazyView(() => import("./QueriesView"), "QueriesView");
-export const TicketsView = lazyView(() => import("./ticketing/TicketsView"), "TicketsView");
-
-const PERFORMANCE_VIEW_PRELOADERS = {
-  contracting: () => ContractingView.preload?.(),
-  finance: () => FinanceView.preload?.(),
-  hotels: () => HotelRoomingView.preload?.(),
-  "job-cards": () => JobCardsView.preload?.(),
-  proposals: () => ProposalsView.preload?.(),
-  queries: () => QueriesView.preload?.(),
-  tickets: () => TicketsView.preload?.(),
-  visa: () => VisaTrackingView.preload?.(),
-} as const satisfies Record<PortalPerformanceTarget, () => Promise<void> | undefined>;
-
-export function preloadPerformanceView(target: keyof typeof PERFORMANCE_VIEW_PRELOADERS) {
-  return PERFORMANCE_VIEW_PRELOADERS[target]() ?? Promise.resolve();
-}
-
-export const PnrView = lazyView(() => import("./ticketing/PnrView"), "PnrView");
-export const SeatView = lazyView(() => import("./ticketing/SeatView"), "SeatView");
+export const PipelineView = lazyView(PORTAL_VIEW_MODULES.PipelineView, "PipelineView");
+export const PnrView = lazyView(PORTAL_VIEW_MODULES.PnrView, "PnrView");
+export const ProposalsView = lazyView(PORTAL_VIEW_MODULES.ProposalsView, "ProposalsView");
+export const QueriesView = lazyView(PORTAL_VIEW_MODULES.QueriesView, "QueriesView");
+export const ReportsView = lazyView(PORTAL_VIEW_MODULES.ReportsView, "ReportsView");
+export const SeatView = lazyView(PORTAL_VIEW_MODULES.SeatView, "SeatView");
+export const SettingsView = lazyView(PORTAL_VIEW_MODULES.SettingsView, "SettingsView");
+export const TeamView = lazyView(PORTAL_VIEW_MODULES.TeamView, "TeamView");
 export const TicketDashboardView = lazyView(
-  () => import("./ticketing/TicketDashboardView"),
+  PORTAL_VIEW_MODULES.TicketDashboardView,
   "TicketDashboardView"
 );
+export const TicketsView = lazyView(PORTAL_VIEW_MODULES.TicketsView, "TicketsView");
+export const TourManagersView = lazyView(PORTAL_VIEW_MODULES.TourManagersView, "TourManagersView");
+export const TravellersView = lazyView(PORTAL_VIEW_MODULES.TravellersView, "TravellersView");
+export const VisaTrackingView = lazyView(PORTAL_VIEW_MODULES.VisaTrackingView, "VisaTrackingView");

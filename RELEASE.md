@@ -279,7 +279,160 @@ configuration alone does not establish those project associations.
 11. After production activation, verify auth, one read/write CRM smoke path, mail, payment webhook
    health, AI terminal states, logs, and scheduled jobs without using destructive test data.
 
+## Releasing the fix for stuck staff emails
+
+From 22 October 2026 every CRM email to two or more people stayed in the queue, and website enquiries
+were refused. Every command that names `--prod` acts on live data: run it only with the owner's yes
+for that step.
+
+1. Take a Convex backup. Pick a time when staff may get up to a day's emails at once.
+2. Merge. No index or schema change is part of it.
+   From this moment no email that waited 24 hours or more can be sent: sending checks that first.
+   Emails younger than 24 hours leave by themselves within a minute, about two a second. Older ones
+   lie still in the queue until step 4, and nothing is lost if that waits.
+3. Send one enquiry through `/contact`, marked as a test. Good: the form thanks you, and the enquiry
+   is in the CRM. If "Inbound mailbox copy" was switched off as a stop-gap, switch it on first, in
+   Settings, Live Feature Controls.
+4. Count what is left; this only reads, and shows numbers only:
+
+   ```bash
+   bunx convex run --prod crm/notificationEmailRepair:countStuckEmails '{}'
+   ```
+
+   `oldWaiting` are emails that will be dropped, `doubledEvents` are summaries that will be joined.
+   `freshWaiting` goes to 0 by itself. Show the numbers to the owner and go on only with a yes:
+
+   ```bash
+   bunx convex run --prod crm/notificationEmailRepair:repairStuckEmails '{"confirm": "drop the old emails"}'
+   ```
+
+   Good: under `after`, `"doubledEvents": 0` and `"oldWaiting": 0`. It sends nothing, and running it
+   again is safe. Without the exact words it changes nothing.
+5. Look at the Convex log. Good: no more `unique() query returned more than one result`.
+
+If it goes wrong, roll back the site only. Do not put the old Convex code back: it would double the
+summaries again and refuse website enquiries.
+
+## Releasing the redesigned Staff Workspace
+
+One merge of the redesign goes live with these steps. Every command that names `--prod` acts on live
+data: run it only with the owner's yes for that step. Row counts and running times on Production are
+not known beforehand.
+
+Convex always goes live before the site. The deploy command publishes the backend first and the site
+only after its build succeeds, and the new backend still answers pages and phone apps from before
+the release.
+
+### Before
+
+1. Take a Convex backup. Write down the Vercel production deployment that is live now; step 8 needs
+   it.
+2. Pick a quiet hour. Tell staff to reload the CRM afterwards. A page opened before the release
+   cannot reject an expense: it has no field for the reason, so it says "Say why this expense is
+   rejected" and saves nothing.
+   Tell tour managers that a change to the whole trip, such as its hotels or a PNR that several
+   groups share, goes through the trip's Operations or Ticketing owner.
+3. Merge. The deploy waits while 28 new indexes on 12 existing tables are built.
+   Good: the Vercel deployment is Ready and Convex shows the new functions.
+
+### After, in this order
+
+4. Bring the stored totals to the new rules. Look first; this only reads:
+
+   ```bash
+   bunx convex run --prod crm/metricAudit:compareStoredTotals '{}'
+   ```
+
+   Good: `"duplicatePeriods": 0` and `"wrongAmounts": 0`. With `"pendingChanges": true`, run it again
+   after a minute. If either number stays above 0, go to "When a stored total is wrong" and leave out
+   the next command, because it does not mend them.
+
+   ```bash
+   bunx convex run --prod crm/metricAggregates:reconcileAll '{"force": true}'
+   ```
+
+   Good: `"alreadyRunning": false` and `"scheduled": 1` or `2`. If it says `"alreadyRunning": true`,
+   wait and run it again. Totals stay visible while it works, and the home may say that they may be
+   out of date. Then see whether it has ended; this only reads:
+
+   ```bash
+   bunx convex run --prod crm/metricAggregates:recountProgress '{}'
+   ```
+
+   Good: `"state": "finished"`, with a `generation` that is not lower than the one the recount
+   answered. Go on only then: the comparison of step 5 also looks clean after half a recount.
+   - `"running"`: wait. `sourcesDone` goes to 10.
+   - `"stopped"`: it broke off, and nothing goes on with it by itself. Look at the Convex log for the
+     failing step, then run the recount with `'{"force": true}'` again; it starts from the first
+     record and counts nothing twice.
+   - `sourcesDone` stands still for some minutes while it says `"running"`: it has probably broken
+     off. It says `"stopped"` one hour after `lastStepAt`. Until then the recount answers
+     `"alreadyRunning": true` and does not start again.
+
+   This step is needed. The 15-minute job skips records that have not changed, so without it old
+   USD, AED and other foreign expenses stay inside the INR totals, old Queries stay in the wrong
+   stage on the home, and "Expense approvals due" still counts drafts.
+5. When it says `"finished"`, compare again with the first command of step 4.
+   Good: `"duplicatePeriods": 0`, `"wrongAmounts": 0`, `"pendingChanges": false`. If not, run it once
+   more, because a record saved meanwhile can look like a difference. Then go to "When a stored total
+   is wrong".
+6. When the owner wants invite emails for the customer app: Settings, Live Feature Controls, set
+   "Customer app invite emails" to normal. Until then staff see "Invite emails are switched off.
+   Nothing was sent", and copied links work.
+7. Smoke test: sign in, open Home, Finance, a Job Card and one link from an email. Create one Query.
+   Reject one test expense with a reason.
+   Good: each page opens with its figures, and the rejection shows its reason.
+
+### If it goes wrong
+
+8. Roll back the **site only**: in Vercel, roll back to the deployment written down in step 1. Leave
+   the new Convex running; the old site works with it. Staff then reject expenses from Approvals,
+   which asks for a note.
+9. Only if Convex itself is at fault, deploy the old code **with the prepared rollback patch**, which
+   is made for the version that was live before the merge. If the totals are being cleared and rebuilt,
+   let that end first: the old code does not know that command and would count on half-cleared totals.
+
+   Never revert the merge and deploy that. The first Query created after the release carries
+   `salesStageChangedAt` and `contractingStageChangedAt`. The old schema has neither field, so Convex
+   refuses it and the build fails with the new version still live. The patch is the old code with the
+   new schema and the new rule for which day plan a traveller reads.
+
+### When a stored total is wrong
+
+A forced recount only adds differences to what is stored, so it cannot mend a total that is already
+wrong or a month that is stored twice.
+
+1. Compare first (step 4). Keep the output: `examples` names the periods and both amounts.
+2. Show it to the owner. Go on only with the owner's yes. Until the command ends, Finance shows no
+   totals and Home, Ticketing and Reports say theirs are not complete, so pick a quiet hour.
+3. Clear and rebuild:
+
+   ```bash
+   bunx convex run --prod crm/metricRebuild:clearAndRebuildStoredTotals '{"confirm": "clear and rebuild the stored totals"}'
+   ```
+
+   Good: `"started": true`. Without the exact words it changes nothing and says what to type. While
+   an ordinary recount runs it refuses and says when to try again.
+4. See how far it is:
+
+   ```bash
+   bunx convex run --prod crm/metricRebuild:rebuildProgress '{}'
+   ```
+
+   Good: `steps` grows, `sourcesDone` goes to 10, and `state` ends as `"finished"`. If `steps` stands
+   still for some minutes, look at the Convex log for the failing step, then run the command of point
+   3 again: it goes on from the last finished step. The 15-minute job does the same.
+5. Compare again. Good: `"duplicatePeriods": 0` and `"wrongAmounts": 0`. This replaces the forced
+   recount of step 4, because every record was counted under the new rules.
+
+The command deletes only stored totals and their bookkeeping and never changes a business record.
+Changes saved while it runs are counted once. Each step handles one page: 200 stored rows while it
+clears, 20 records while it counts, 100 while it checks. With 10,000 records of each of the 10 kinds
+that is 6,000 steps, 500 for their stored rows, and one for every 200 stored totals.
+
 ## Rollback
+
+For the redesigned Staff Workspace, follow its own steps above instead of step 3 below.
 
 1. Stop further promotion and record the failing frontend and Convex deployment identifiers.
 2. Roll the frontend back to the previous known-good Vercel deployment or redeploy that commit.

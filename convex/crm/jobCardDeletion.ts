@@ -3,6 +3,8 @@ import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { internalMutation } from "../_generated/server";
+import { forgetConsentTurns } from "../lib/customerAppConsent";
+import { discardExpensePartUploads } from "../lib/partUploads";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import {
   deleteStorageFile,
@@ -24,8 +26,15 @@ const stageDefinitions = [
   ["hotels", "hotels", "hotel"],
   ["roomingListEntries", "roomingListEntries", "roomingListEntry"],
   ["tourManagerAssignments", "tourManagerAssignments", "tourManager"],
+  ["tripContacts", "tripContacts", "tripContact"],
+  ["tripPhotos", "tripPhotos", "tripPhoto"],
+  ["travellerChecklists", "travellerChecklists", "travellerChecklist"],
+  ["travellerChecklistStates", "travellerChecklistStates", "travellerChecklistState"],
+  ["customerTripInvites", "customerTripInvites", "customerTripInvite"],
+  ["customerParentalConsents", "customerParentalConsents", "customerParentalConsent"],
   ["fieldHeadcountStops", "fieldHeadcountStops", "fieldHeadcountStop"],
   ["fieldAnnouncements", "fieldAnnouncements", "fieldAnnouncement"],
+  ["postTourReports", "postTourReports", "postTourReport"],
   ["postTourFeedbackPhotos", "postTourFeedbackPhotos", "postTourFeedbackPhoto"],
   ["postTourFeedback", "postTourFeedback", "postTourFeedback"],
   ["travelerFeedbackPhotos", "travelerFeedbackPhotos", "travelerFeedbackPhoto"],
@@ -63,6 +72,23 @@ function stageDefinition(stage: JobCardCascadeStage) {
 function nextStage(stage: JobCardCascadeStage) {
   const index = stageDefinitions.findIndex(([candidate]) => candidate === stage);
   return stageDefinitions[index + 1]?.[0] ?? null;
+}
+
+async function nextCascadeRows(
+  ctx: MutationCtx,
+  tableName: (typeof stageDefinitions)[number][1],
+  jobCardId: Id<"jobCards">
+) {
+  if (tableName === "customerTripInvites") {
+    return await ctx.db
+      .query(tableName)
+      .withIndex("by_jobCardId_and_createdAt", (q) => q.eq("jobCardId", jobCardId))
+      .take(JOB_CARD_CASCADE_PAGE_SIZE);
+  }
+  return await ctx.db
+    .query(tableName)
+    .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
+    .take(JOB_CARD_CASCADE_PAGE_SIZE);
 }
 
 function metricSourceForCascadeStage(stage: JobCardCascadeStage): CascadeMetricSource | null {
@@ -226,7 +252,7 @@ function incrementStageCount(
     : [...stageCounts, { count, stage }];
 }
 
-const FEEDBACK_PHOTO_STAGES = new Set(["postTourFeedbackPhotos", "travelerFeedbackPhotos"]);
+const PHOTO_STAGES = new Set(["postTourFeedbackPhotos", "travelerFeedbackPhotos", "tripPhotos"]);
 
 export const continueApprovalCleanup = internalMutation({
   args: {
@@ -299,18 +325,15 @@ export const continueJobCardCascade = internalMutation({
         throw new Error("Invalid Job Card cleanup identity");
       }
       const [, tableName, entityType] = stageDefinition(args.stage);
-      const rows = await ctx.db
-        .query(tableName)
-        .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
-        .take(JOB_CARD_CASCADE_PAGE_SIZE);
+      const rows = await nextCascadeRows(ctx, tableName, jobCardId);
       const notifications: NotificationEntityIdentity[] = [];
       const metricSource = metricSourceForCascadeStage(args.stage);
       await Promise.all(
         rows.map(async (row) => {
-          if (FEEDBACK_PHOTO_STAGES.has(args.stage) && "storageId" in row) {
-            await deleteStorageFile(ctx, row.storageId, "post-tour photo");
+          if (PHOTO_STAGES.has(args.stage) && "storageId" in row) {
+            await deleteStorageFile(ctx, row.storageId, "Job Card photo");
             if ("thumbnailStorageId" in row) {
-              await deleteStorageFile(ctx, row.thumbnailStorageId, "post-tour thumbnail");
+              await deleteStorageFile(ctx, row.thumbnailStorageId, "Job Card photo thumbnail");
             }
           }
           if (args.stage === "travellers") {
@@ -330,6 +353,8 @@ export const continueJobCardCascade = internalMutation({
                 await ctx.db.delete("attachments", attachment._id);
               }
             }
+            // SAFETY: this stage only loads expenseEntries rows.
+            await discardExpensePartUploads(ctx, row._id as Id<"expenseEntries">);
             const workerId = await registerWorker(
               ctx,
               args.operationId,
@@ -352,6 +377,9 @@ export const continueJobCardCascade = internalMutation({
       );
       await flushDeferredNotificationCleanup(ctx, notifications);
       if (args.stage === "travellers") {
+        // SAFETY: this stage only loads travellers rows.
+        const travellerIds = rows.map((row) => row._id as Id<"travellers">);
+        await forgetConsentTurns(ctx, jobCardId, travellerIds);
         await ctx.scheduler.runAfter(0, internal.crm.jobCardDeletion.continueTravellerWorkerQueue, {
           operationId: args.operationId,
         });

@@ -3,27 +3,25 @@ export function getViewResultCount(view, rowsByView) {
   return Array.isArray(rows) ? rows.length : null;
 }
 
+/**
+ * Only pages with one list have a count, and only once its rows are known. Accounts Job Cards,
+ * Finance, Flights, Hotels, Ticketing and Tour Managers show several tables, so no single number
+ * describes them. The Pipeline board counts its own cards.
+ */
 export function buildViewResultCountMap(workspaceRows) {
   return {
-    "accounts-job-cards": workspaceRows.filteredAccountsQueries,
     activity: workspaceRows.filteredActivity,
     approvals: workspaceRows.filteredApprovals,
     contracting: workspaceRows.filteredContractingQueries,
     "employees-on-leave": workspaceRows.filteredLeaves,
     expenses: workspaceRows.filteredExpenses,
-    finance: workspaceRows.filteredInvoices,
-    flights: workspaceRows.filteredPnrs,
-    hotels: workspaceRows.filteredRoomingTravellers,
     "job-cards": workspaceRows.filteredJobCards,
     passport: workspaceRows.filteredPassportTravellers,
-    pipeline: workspaceRows.filteredPipelineQueries,
     proposals: workspaceRows.filteredProposals,
     queries: workspaceRows.filteredQueries,
     "seat-allocation": workspaceRows.filteredSeats,
     team: workspaceRows.filteredTeam,
-    ticketing: workspaceRows.filteredTickets,
     tickets: workspaceRows.filteredAllTickets,
-    "tour-managers": workspaceRows.filteredTourManagers,
     travellers: workspaceRows.filteredTravellers,
     visa: workspaceRows.filteredVisas,
   };

@@ -1,6 +1,6 @@
 "use client";
 
-import { Select } from "@/components/portal/PortalModalForm";
+import { FormNote, Select } from "@/components/portal/PortalModalForm";
 import { Button } from "@/components/ui/application-button";
 import { TICKETING_SCOPE_OPTIONS } from "@/lib/portal/constants";
 import { jobCardSelectOptions } from "@/lib/portal/entityModalLinks";
@@ -11,10 +11,10 @@ import {
   usesSalesInitialAssignmentForm,
 } from "@/lib/portal/permissions";
 
-const TICKETING_SCOPE_SELECT_OPTIONS = [
-  { label: "Select ticketing scope…", value: "" },
-  ...TICKETING_SCOPE_OPTIONS.map((scope) => ({ label: scope, value: scope })),
-];
+/** An assignment can be replaced but not removed, so one that is saved has no empty choice. */
+function blankChoice(label, value, saved) {
+  return value && saved ? [] : [{ label, value: "" }];
+}
 
 function queryOptions(queries) {
   return queries.map((q) => ({
@@ -106,6 +106,7 @@ export function AssignQueryTeamsFields({
   ticketingTeamOptions,
 }) {
   const salesInitial = usesSalesInitialAssignmentForm(access);
+  const saved = queries.find((query) => query.id === form.queryId);
 
   return (
     <>
@@ -123,7 +124,7 @@ export function AssignQueryTeamsFields({
           label="Contracting SPOC"
           onChange={updateForm}
           options={[
-            { label: "Select contracting…", value: "" },
+            ...blankChoice("Select contracting…", form.staffId, saved?.contractingOwnerId),
             ...contractingTeamOptions.map((o) => ({
               label: o.label,
               value: o.value,
@@ -139,7 +140,7 @@ export function AssignQueryTeamsFields({
           label="Ticketing SPOC"
           onChange={updateForm}
           options={[
-            { label: "Select ticketing…", value: "" },
+            ...blankChoice("Select ticketing…", form.ticketingStaffId, saved?.ticketingOwnerId),
             ...ticketingTeamOptions.map((o) => ({
               label: o.label,
               value: o.value,
@@ -152,15 +153,18 @@ export function AssignQueryTeamsFields({
         formField="ticketingScope"
         label="Ticketing Scope"
         onChange={updateForm}
-        options={TICKETING_SCOPE_SELECT_OPTIONS}
+        options={[
+          ...blankChoice("Select ticketing scope…", form.ticketingScope, saved?.ticketingScope),
+          ...TICKETING_SCOPE_OPTIONS.map((scope) => ({ label: scope, value: scope })),
+        ]}
         required={salesInitial}
         value={form.ticketingScope}
       />
-      <p className="text-brand-muted text-sm">
+      <FormNote>
         {salesInitial
           ? "Choose the Contracting SPOC and Ticketing Scope. Ticketing heads will assign a Ticketing SPOC when needed."
           : "Assign at least one SPOC or update Ticketing Scope. Contracting prepares land/visa costing; ticketing prepares airfare inputs for the proposal."}
-      </p>
+      </FormNote>
     </>
   );
 }
@@ -268,6 +272,7 @@ export function AddJobCardCollaboratorFields({
   return (
     <>
       <Select
+        fieldKey="jobCardId"
         label="Job Card"
         onChange={handleJobCardSelect}
         options={jobCardSelectOptions(jobCards, { required: true })}
@@ -300,6 +305,7 @@ export function RemoveJobCardCollaboratorFields({
   return (
     <>
       <Select
+        fieldKey="jobCardId"
         label="Job Card"
         onChange={handleJobCardSelect}
         options={jobCardSelectOptions(jobCards, { required: true })}
@@ -328,6 +334,7 @@ export function AssignContractingOwnerFields({
   return (
     <>
       <Select
+        fieldKey="jobCardId"
         label="Job Card"
         onChange={handleJobCardSelect}
         options={jobCardSelectOptions(jobCards, { required: true })}
@@ -359,6 +366,7 @@ export function AssignOperationsOwnerFields({
   return (
     <>
       <Select
+        fieldKey="jobCardId"
         label="Job Card"
         onChange={handleJobCardSelect}
         options={jobCardSelectOptions(jobCards, { required: true })}
@@ -394,14 +402,15 @@ export function AssignTicketingOwnerFields({
   return (
     <>
       <Select
+        fieldKey="jobCardId"
         label="Job Card"
         onChange={handleJobCardSelect}
         options={jobCardSelectOptions(jobCards, { required: true })}
         required
         value={form.jobCardId}
       />
-      <div className="flex flex-wrap items-end gap-3 md:col-span-2">
-        <div className="min-w-[240px] flex-1">
+      <div className="col-span-full flex flex-wrap items-end gap-2">
+        <div className="min-w-60 flex-1">
           <Select
             formField="staffId"
             label="Ticketing SPOC"
@@ -418,11 +427,7 @@ export function AssignTicketingOwnerFields({
           />
         </div>
         {canAssignTicketing(access) && access?.staffId && (
-          <Button
-            className="portal-outline-btn mb-1 transition-transform duration-150 ease-out active:scale-[0.96]"
-            onClick={handleAssignToMe}
-            type="button"
-          >
+          <Button className="portal-outline-btn" onClick={handleAssignToMe} type="button">
             Assign to me
           </Button>
         )}

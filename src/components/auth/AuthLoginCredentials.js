@@ -137,17 +137,21 @@ export function AuthLoginCredentials({
   };
 
   const handleGoogleSignIn = async () => {
-    dispatch({ patch: { isLoading: true }, type: "patch" });
-    try {
-      await signInWithGoogle(destination, authRecoveryHref("/auth/error", variant));
-    } catch {
-      dispatch({
-        patch: {
-          formError: "We could not start Google sign-in. Check your connection and try again.",
-          isLoading: false,
-        },
-        type: "patch",
-      });
+    dispatch({ patch: { formError: "", isLoading: true }, type: "patch" });
+    // Better Auth answers a refusal with `error` instead of throwing. A start that worked is
+    // already on its way to Google, so the button stays busy until the page changes.
+    const failure = await signInWithGoogle(
+      destination,
+      authRecoveryHref("/auth/error", variant)
+    ).then(
+      (result) =>
+        result?.error
+          ? "Google sign-in is not available right now. Try again, or sign in with your email and password."
+          : "",
+      () => "We could not start Google sign-in. Check your connection and try again."
+    );
+    if (failure) {
+      dispatch({ patch: { formError: failure, isLoading: false }, type: "patch" });
     }
   };
 

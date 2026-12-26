@@ -31,7 +31,6 @@ type PortalTravelBatchModalWorkspaceBase = Pick<
   | "removeFinalizedPdf"
   | "removeProposalAttachment"
   | "removeQueryAttachment"
-  | "saveFlash"
   | "setPendingExpenseProofFiles"
   | "setPendingProposalFiles"
   | "setPendingQueryFiles"
@@ -50,8 +49,9 @@ export type PortalTravelBatchModalWorkspaceSlice = PortalTravelBatchModalWorkspa
   pnrs: NonNullable<PortalWorkspaceState["pnrs"]>;
   proposals: NonNullable<PortalWorkspaceState["proposals"]>;
   queries: NonNullable<PortalWorkspaceState["queries"]>;
-  team: NonNullable<PortalWorkspaceState["team"]>;
+  team: PortalWorkspaceState["dialogTeam"];
   travellers: NonNullable<PortalWorkspaceState["travellers"]>;
-  travellersWithoutVisa: NonNullable<PortalWorkspaceState["travellersWithoutVisa"]>;
+  /** Undefined while the dialog's own query is still loading. */
+  travellersWithoutVisa: PortalWorkspaceState["travellersWithoutVisa"];
   visas: NonNullable<PortalWorkspaceState["visas"]>;
 };

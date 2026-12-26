@@ -19,9 +19,10 @@ describe("Portal file responses", () => {
     expect(await response.text()).toBe("passport bytes");
   });
 
-  test("Maps forbidden file errors to 403", () => {
+  test("Maps forbidden file errors to 403 and keeps the code", async () => {
     const response = portalFileErrorResponse(new Error("FORBIDDEN"));
     expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: "FORBIDDEN" });
   });
 
   test("Maps the shared Convex download limit to 429", () => {

@@ -75,4 +75,121 @@ describe("Mounted PortalDateInput", () => {
     await act(async () => root.unmount());
     container.remove();
   });
+
+  test("Explains a typed date that does not exist and keeps what was typed", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const changes = [];
+    await act(async () =>
+      root.render(
+        <PortalDateInput
+          aria-label="Travel end date"
+          invalidMessage="Enter a real date as DD/MM/YYYY."
+          onChange={(value) => changes.push(value)}
+          value=""
+        />
+      )
+    );
+    const input = container.querySelector('input[type="text"]');
+    act(() => {
+      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(
+        input,
+        "31/02/2027"
+      );
+      input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    });
+    act(() => {
+      input.dispatchEvent(new dom.window.FocusEvent("focusout", { bubbles: true }));
+    });
+
+    expect(input.value).toBe("31/02/2027");
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(input.getAttribute("aria-describedby"))?.textContent).toBe(
+      "Enter a real date as DD/MM/YYYY."
+    );
+    expect(changes).toEqual([]);
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  describe("A date stored in an older format", () => {
+    const STORED = "15/01/2027";
+    /** A form around the field: it holds what the field last reported. */
+    async function renderStored(run) {
+      const container = document.createElement("div");
+      document.body.append(container);
+      const root = createRoot(container);
+      const changes = [];
+      const show = (value) =>
+        root.render(
+          <PortalDateInput
+            aria-label="Due date"
+            onChange={(next) => {
+              changes.push(next);
+              show(next);
+            }}
+            value={value}
+          />
+        );
+      await act(async () => show(STORED));
+      const input = container.querySelector('input[type="text"]');
+      const picker = container.querySelector('input[type="date"]');
+      const leave = () =>
+        act(async () =>
+          input.dispatchEvent(new dom.window.FocusEvent("focusout", { bubbles: true }))
+        );
+      const type = (text) =>
+        act(() => {
+          Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(
+            input,
+            text
+          );
+          input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+        });
+      await run({ changes, input, leave, picker, type });
+      await act(async () => root.unmount());
+      container.remove();
+    }
+
+    test("Is shown as stored and stays when someone tabs or clicks through it", () =>
+      renderStored(async ({ changes, input, leave }) => {
+        expect(input.value).toBe(STORED);
+        await act(async () => input.focus());
+        await leave();
+        await act(async () => input.click());
+        await act(async () =>
+          input.dispatchEvent(
+            new dom.window.KeyboardEvent("keydown", { bubbles: true, key: "Enter" })
+          )
+        );
+        await leave();
+        expect(changes).toEqual([]);
+        expect(input.value).toBe(STORED);
+      }));
+
+    test("Stays when the calendar is opened and closed", () =>
+      renderStored(async ({ changes, input, leave, picker }) => {
+        picker.showPicker = noop;
+        await act(async () => picker.click());
+        await leave();
+        expect(changes).toEqual([]);
+        expect(input.value).toBe(STORED);
+      }));
+
+    test("Is replaced by a typed date and removed by clearing the field", async () => {
+      await renderStored(async ({ changes, input, type }) => {
+        await type("16/01/2027");
+        expect(changes).toEqual(["2027-01-16"]);
+        expect(input.value).toBe("16/01/2027");
+      });
+      await renderStored(async ({ changes, input, leave, type }) => {
+        await type("");
+        await leave();
+        expect(changes).toEqual([""]);
+        expect(input.value).toBe("");
+      });
+    });
+  });
 });

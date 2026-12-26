@@ -1,32 +1,21 @@
 "use client";
 
 import { useEffect } from "react";
+import { QueryRowActions } from "@/components/portal/QueryRowActions";
+import { useRecordDrawer } from "@/components/portal/record/recordDrawerContext";
 import { SelectableDataTable } from "@/components/portal/SelectableDataTable";
-import { formatDisplayDate } from "@/lib/formatDate";
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
 import { markPortalNavigationFirstContent } from "@/lib/portal/navigationPerformance";
-import type { VisaTrackingViewProps } from "../portalViewTypes";
+import type { PortalGridColumn } from "@/lib/portal/portalDataGrid";
+import type { PortalVisaListRow, VisaTrackingViewProps } from "../portalViewTypes";
+import { DeleteButton, EditButton } from "../portalWorkspaceListUi";
+import { VISA_COLUMNS, visaFormFields } from "./operationsColumns";
 
-type VisaRow = VisaTrackingViewProps["rows"][number];
+/** One table page, so the list keeps its size when the rows arrive. */
+const LOADING_ROWS = 25;
 
-function visaRowLabel(row: VisaRow) {
+function visaRowLabel(row: PortalVisaListRow) {
   return row.travellerName;
-}
-
-function VisaMobileCard({ row }: { row: VisaRow }) {
-  return (
-    <div className="space-y-1">
-      <div className="font-semibold text-brand-dark">{row.travellerName}</div>
-      <div className="text-brand-muted text-xs">
-        {row.jobCode} · {row.travelHub || "No hub"} · {travelBatchDisplayLabel(row)}
-      </div>
-      <StatusBadge domain="visa" status={row.status} />
-    </div>
-  );
-}
-
-function renderVisaMobileCard(row: VisaRow) {
-  return <VisaMobileCard row={row} />;
 }
 
 function VisaRowActions({
@@ -34,30 +23,32 @@ function VisaRowActions({
   openModal,
   removeVisa,
   row,
-}: Pick<VisaTrackingViewProps, "deleteItem" | "openModal" | "removeVisa"> & { row: VisaRow }) {
-  const edit = () => {
-    openModal("visa", {
-      appointmentDate: row.appointmentDate,
-      entityId: String(row.id),
-      notes: row.notes,
-      visaRecordId: String(row.id),
-      visaStatus: row.status,
-    });
-  };
+}: Pick<VisaTrackingViewProps, "deleteItem" | "openModal" | "removeVisa"> & {
+  row: PortalVisaListRow;
+}) {
+  const label = `${row.travellerName} visa`;
+  const edit = () => openModal("visa", visaFormFields(row));
   const remove = () => {
-    deleteItem(`${row.travellerName} visa`, removeVisa, { visaRecordId: String(row.id) });
+    deleteItem(label, removeVisa, { visaRecordId: String(row.id) });
   };
   return (
-    <div className="flex flex-wrap gap-2">
-      <EditButton onClick={edit} />
-      <DeleteButton label={`${row.travellerName} visa`} onClick={remove} />
-    </div>
+    <QueryRowActions
+      label={label}
+      overflowActions={[
+        <DeleteButton
+          className="portal-danger-btn"
+          key="delete"
+          label={label}
+          onClick={remove}
+          type="button"
+        />,
+      ]}
+      primaryAction={
+        <EditButton aria-label={`Edit ${label}`} className="portal-small-btn" onClick={edit} />
+      }
+    />
   );
 }
-
-import { travelBatchDisplayLabel } from "../portalOperationsHelpers";
-import { strong } from "../portalWorkspaceListHelpers";
-import { DeleteButton, EditButton, StatusBadge } from "../portalWorkspaceListUi";
 
 export function VisaTrackingView({
   rows,
@@ -72,10 +63,11 @@ export function VisaTrackingView({
 }: VisaTrackingViewProps) {
   useEffect(() => {
     if (!loading) {
-      markPortalNavigationFirstContent("visa", rows.length > 0 ? "row" : "empty");
+      markPortalNavigationFirstContent("visa", rows?.length ? "row" : "empty");
     }
   }, [loading, rows]);
 
+  const { current, openRecord } = useRecordDrawer();
   const canManage = has(P.MANAGE_VISA);
   const handleBulkDelete = async (ids: string[]) => {
     await deleteSelected(ids.length, "visa record", removeManyVisas, () => ({
@@ -83,53 +75,31 @@ export function VisaTrackingView({
     }));
     return true;
   };
+  const actionColumn: PortalGridColumn<PortalVisaListRow> = {
+    id: "action",
+    kind: "action",
+    label: "Action",
+    render: (row) => (
+      <VisaRowActions
+        deleteItem={deleteItem}
+        openModal={openModal}
+        removeVisa={removeVisa}
+        row={row}
+      />
+    ),
+  };
   return (
-    <SelectableDataTable
-      columns={[
-        {
-          id: "traveller",
-          label: "Traveller",
-          render: (row: VisaRow) => strong(row.travellerName),
-        },
-        { id: "job", label: "Job", render: (row: VisaRow) => row.jobCode },
-        {
-          id: "travel-batch",
-          label: "Travel in Series",
-          render: (row: VisaRow) => travelBatchDisplayLabel(row),
-        },
-        { id: "hub", label: "Hub", render: (row: VisaRow) => row.travelHub || "-" },
-        {
-          id: "status",
-          kind: "status",
-          label: "Status",
-          render: (row: VisaRow) => <StatusBadge domain="visa" status={row.status} />,
-        },
-        {
-          id: "appointment",
-          label: "Appointment",
-          render: (row: VisaRow) => formatDisplayDate(row.appointmentDate),
-        },
-        { id: "notes", label: "Notes", render: (row: VisaRow) => row.notes || "-" },
-        {
-          id: "action",
-          kind: "action",
-          label: "Action",
-          render: (row: VisaRow) =>
-            canManage && (
-              <VisaRowActions
-                deleteItem={deleteItem}
-                openModal={openModal}
-                removeVisa={removeVisa}
-                row={row}
-              />
-            ),
-        },
-      ]}
+    <SelectableDataTable<PortalVisaListRow>
+      columns={canManage ? [...VISA_COLUMNS, actionColumn] : VISA_COLUMNS}
+      columnsId="visa"
+      compact
       empty="No visa records yet."
       entityLabel="visa record"
       filtersActive={filtersActive}
-      mobileCardRender={renderVisaMobileCard}
+      loadingRows={LOADING_ROWS}
       onBulkDelete={canManage ? handleBulkDelete : undefined}
+      onOpenRow={(row, options) => openRecord({ id: String(row.id), kind: "visa" }, options)}
+      openRowId={current?.kind === "visa" ? current.id : null}
       rowLabel={visaRowLabel}
       rows={rows}
       selectable={canManage}

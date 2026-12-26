@@ -1,5 +1,5 @@
-/** Header chrome height (matches portal sticky `top-16`). */
-const PORTAL_HEADER_OFFSET = "4rem";
+/** Where a sticky toolbar stops: under the phone header, or at the panel's top edge on desktop. */
+const PORTAL_HEADER_OFFSET = "var(--portal-chrome-height)";
 
 /** Typical sticky list-toolbar band below the header (title + filter row). */
 const PORTAL_TOOLBAR_BAND = "4.5rem";

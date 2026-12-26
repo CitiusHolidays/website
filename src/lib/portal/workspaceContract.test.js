@@ -1,5 +1,31 @@
 import { describe, expect, test } from "bun:test";
-import { buildTravelBatchModalInitial, formatTravelBatchOwnerSummary } from "./workspaceContract";
+import {
+  buildTravelBatchModalInitial,
+  deleteQuestionTitle,
+  formatTravelBatchOwnerSummary,
+} from "./workspaceContract";
+
+test("The question before Delete names the kind of record that goes", () => {
+  for (const [idField, title] of [
+    ["approvalId", "Delete this approval?"],
+    ["expenseId", "Delete this expense?"],
+    ["hotelId", "Delete this hotel?"],
+    ["invoiceId", "Delete this invoice?"],
+    ["jobCardId", "Delete this Job Card?"],
+    ["leaveId", "Delete this leave?"],
+    ["pnrId", "Delete this PNR?"],
+    ["proposalId", "Delete this Proposal?"],
+    ["queryId", "Delete this Query?"],
+    ["seatAllocationId", "Delete this seat?"],
+    ["staffId", "Delete this staff member?"],
+    ["ticketId", "Delete this ticket?"],
+    ["tourManagerId", "Delete this tour manager?"],
+    ["travellerId", "Delete this traveller?"],
+    ["visaRecordId", "Delete this visa record?"],
+  ]) {
+    expect(deleteQuestionTitle({ [idField]: "record-1" })).toBe(title);
+  }
+});
 
 describe("WorkspaceContract travel batches", () => {
   test("BuildTravelBatchModalInitial maps batch identity and operational fields", () => {

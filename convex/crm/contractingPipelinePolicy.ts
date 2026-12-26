@@ -1,10 +1,22 @@
 import { ConvexError } from "convex/values";
+import type { ContractingStatus } from "./queryValidators";
 
 export const CONTRACTING_PIPELINE_BOARD_STAGES = [
   "Query Received",
   "Proposal in progress",
   "Proposal sent",
 ] as const;
+
+/** Columns of the Contracting Pipeline board, in display order. */
+export const CONTRACTING_PIPELINE_COLUMNS = [
+  "Query Received",
+  "Proposal in progress",
+  "Proposal sent",
+  "Change in destination",
+  "Date/Destination Change Required",
+  "Order Confirmed",
+  "Order Lost",
+] as const satisfies readonly ContractingStatus[];
 
 export type ContractingPipelineBoardStage = (typeof CONTRACTING_PIPELINE_BOARD_STAGES)[number];
 
@@ -22,6 +34,27 @@ interface ContractingPipelineQueryRecord {
 
 export function resolveContractingPipelineStage(query: ContractingPipelineQueryRecord): string {
   return query.contractingStatus || "Query Received";
+}
+
+/**
+ * The column the Contracting Pipeline board shows a Query in. A lost, then a confirmed, outcome on
+ * either status wins over contracting progress. Matches `getPipelineStage` in
+ * `src/lib/portal/workflow.js`; `resolveContractingPipelineStage` guards moves and ignores the
+ * sales outcome.
+ */
+export function resolveContractingPipelineColumn(
+  query: ContractingPipelineQueryRecord
+): ContractingStatus {
+  if (query.salesStatus === "Order Lost" || query.contractingStatus === "Order Lost") {
+    return "Order Lost";
+  }
+  if (query.salesStatus === "Order Confirmed" || query.contractingStatus === "Order Confirmed") {
+    return "Order Confirmed";
+  }
+  return (
+    CONTRACTING_PIPELINE_COLUMNS.find((column) => column === query.contractingStatus) ??
+    "Query Received"
+  );
 }
 
 export function isContractingPipelineBoardStage(

@@ -40,19 +40,17 @@ export function DashboardCoverageNotice({ coverage }) {
   return (
     <div
       aria-labelledby={titleId}
-      className="flex gap-3 rounded-lg border border-citius-blue/15 bg-citius-blue/[0.04] px-4 py-3 text-brand-dark"
+      className="flex gap-2 text-[length:var(--portal-meta-size)] text-brand-muted"
       data-testid="dashboard-coverage-notice"
       role="status"
     >
-      <Info aria-hidden className="mt-0.5 shrink-0 text-citius-blue" size={18} />
-      <div className="min-w-0 space-y-1">
-        <p className="font-heading font-semibold text-sm" id={titleId}>
+      <Info aria-hidden className="mt-0.5 shrink-0 text-citius-blue" size={16} />
+      <div className="flex min-w-0 flex-wrap gap-x-2 gap-y-0.5">
+        <p className="font-medium text-brand-dark" id={titleId}>
           {title}
         </p>
-        <p className="text-sm leading-relaxed">{body}</p>
-        {lastCompletedLabel ? (
-          <p className="text-xs">Last fully updated: {lastCompletedLabel}</p>
-        ) : null}
+        <p>{body}</p>
+        {lastCompletedLabel ? <p>Last fully updated: {lastCompletedLabel}</p> : null}
       </div>
     </div>
   );

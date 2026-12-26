@@ -8,42 +8,18 @@ import { action } from "../_generated/server";
 import { cleanupUnreferencedUpload, readStoredFileForDownload } from "./attachmentStorage";
 import { recordCompletedDocumentAccess } from "./documentPreviewAudit";
 import {
+  canUploadExpenseProof,
+  checkProofFile,
+  claimedProofTypeError,
+  proofFileName,
+} from "./expenseProofFile";
+import {
   downloadFileResultValidator,
   fileOperationSuccessValidator,
   uploadUrlResultValidator,
 } from "./fileReturnContracts";
-import {
-  isAllowedAttachmentMimeType,
-  isExactAttachmentSize,
-  normalizeMimeType,
-  resolveStorageMimeType,
-  storageMimeTypeMatchesClaim,
-} from "./fileValidation";
 import { enforcePortalFileDownloadLimit } from "./lib/portalFileDownloadLimit";
 import { PERMISSIONS } from "./lib/rolePolicy";
-
-const ALLOWED_MIME_PREFIXES = [
-  "application/pdf",
-  "image/",
-  "application/msword",
-  "application/vnd.ms-",
-  "application/vnd.openxmlformats-officedocument.",
-];
-
-function isAllowedMimeType(mimeType: string) {
-  return isAllowedAttachmentMimeType(mimeType, ALLOWED_MIME_PREFIXES);
-}
-
-function canPrepareExpenseFileUpload(
-  access: { allowed?: boolean; permissions: string[] } | null | undefined
-) {
-  return (
-    access?.allowed &&
-    (access.permissions.includes(PERMISSIONS.CREATE_EXPENSES) ||
-      access.permissions.includes(PERMISSIONS.MANAGE_EXPENSES) ||
-      access.permissions.includes(PERMISSIONS.MANAGE_ALL_EXPENSES))
-  );
-}
 
 export const generateUploadUrl = action({
   args: {
@@ -51,7 +27,7 @@ export const generateUploadUrl = action({
   },
   handler: async (ctx, args) => {
     const access = await ctx.runQuery(api.crm.staff.getMyPortalAccess);
-    if (!canPrepareExpenseFileUpload(access)) {
+    if (!(access?.allowed && canUploadExpenseProof(access))) {
       throw new ConvexError("FORBIDDEN");
     }
     await ctx.runQuery(api.crm.expenseAttachments.verifyExpenseProofMutationAccess, {
@@ -72,7 +48,7 @@ export const attachProof = action({
   },
   handler: async (ctx, args) => {
     const access = await ctx.runQuery(api.crm.staff.getMyPortalAccess);
-    if (!canPrepareExpenseFileUpload(access)) {
+    if (!(access?.allowed && canUploadExpenseProof(access))) {
       throw new ConvexError("FORBIDDEN");
     }
     const { id: expenseId } = await ctx.runQuery(
@@ -83,28 +59,20 @@ export const attachProof = action({
       await cleanupUnreferencedUpload(ctx, args.storageId, "rejected expense proof");
     };
 
-    if (!isAllowedMimeType(args.mimeType)) {
+    const claimError = claimedProofTypeError(args.mimeType);
+    if (claimError) {
       await cleanupRejectedUpload();
-      throw new ConvexError("File type not allowed. Use PDF, Office, or image files.");
+      throw new ConvexError(claimError);
     }
 
     const blob = await ctx.storage.get(args.storageId);
     if (!blob) {
       throw new ConvexError("Uploaded file not found in storage");
     }
-    const actualMimeType = resolveStorageMimeType(blob.type, args.mimeType);
-    if (!storageMimeTypeMatchesClaim(blob.type, args.mimeType)) {
+    const { error: fileError, mimeType } = checkProofFile(blob, args);
+    if (fileError) {
       await cleanupRejectedUpload();
-      throw new ConvexError("Uploaded file type does not match its declared MIME type.");
-    }
-    if (!isAllowedMimeType(actualMimeType)) {
-      await cleanupRejectedUpload();
-      throw new ConvexError("File type not allowed. Use PDF, Office, or image files.");
-    }
-    const actualSize = blob.size ?? 0;
-    if (!isExactAttachmentSize(actualSize, args.fileSize)) {
-      await cleanupRejectedUpload();
-      throw new ConvexError("Each file must be between 1 byte and 15 MB.");
+      throw new ConvexError(fileError);
     }
     const bytes = Buffer.from(await blob.arrayBuffer());
     const contentDigest = createHash("sha256").update(bytes).digest("hex");
@@ -114,8 +82,8 @@ export const attachProof = action({
         contentDigest,
         createdBy: access.authUserId || "unknown",
         expenseId,
-        fileName: args.fileName.trim() || "expense proof",
-        mimeType: normalizeMimeType(actualMimeType) || "application/octet-stream",
+        fileName: proofFileName(args.fileName),
+        mimeType,
         storageId: args.storageId,
       });
     } catch (error) {

@@ -14,17 +14,19 @@ Preview result, and a Production result are separate evidence.
 
 ## Live Feature Controls
 
-The catalog contains 38 independently recoverable controls:
+The catalog contains 42 independently recoverable controls:
 
 - public Sacred Bharat / 001 availability;
 - inbound CRM intake, Sales bell, Sales email, and `info@citius.in` mailbox email;
 - master CRM bell and workflow-email channels;
-- Auth verification, password-reset, and staff-setup emails;
+- Auth verification, password-reset, staff-setup, and account-deleted emails;
 - Citius Concierge and Journey Planner provider requests;
 - Razorpay new-order creation (not verification, webhooks, or in-flight completion);
 - customer booking emails (confirmation, tax-invoice-ready and refund); pausing them never
   affects payment completion or invoice issue — see
   [Booking emails and invoices](BOOKING_EMAILS_AND_INVOICES.md);
+- customer app invite emails sent from the Job Card; invite links staff copy by hand still work
+  while they are paused;
 - document-preview preparation; and
 - twenty-five individual scheduled jobs. The seven data retention jobs are off by default; see
   [the data retention schedule](DATA_RETENTION.md).

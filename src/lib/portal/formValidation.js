@@ -1,16 +1,30 @@
 import { PARENTAL_CONSENT_NOTE_MAX_LENGTH } from "@convex/crm/travellerGuardianPolicy";
 import { PORTAL_PERMISSIONS as P, TICKETING_SCOPE_OPTIONS } from "@/lib/portal/constants";
-import { assertDateRangeOrder, getDateRangeError } from "@/lib/portal/dateValidation";
+import { getDateRangeError } from "@/lib/portal/dateValidation";
 import { canHeadAssignQueryTeams, isSalesQueryAssigner } from "@/lib/portal/permissions";
+import {
+  isProposalPricingComplete,
+  PROPOSAL_HANDOFF_TO_SALES_ERROR,
+} from "@/lib/portal/proposalPricing";
 import { getExpenseSplitTotal } from "@/lib/portal/workflow";
+
+/**
+ * @typedef {{ access?: unknown, has?: (permission: string) => boolean, jobCardModals?: ReadonlySet<string> }} ModalFormDeps
+ */
 
 const GUEST_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export class PortalValidationError extends Error {
-  constructor(field, message) {
+  /**
+   * @param {string} field
+   * @param {string} message
+   * @param {Record<string, string>} [fields] Every field that needs attention, this one included.
+   */
+  constructor(field, message, fields = { [field]: message }) {
     super(message);
     this.name = "PortalValidationError";
     this.field = field;
+    this.fields = fields;
   }
 }
 
@@ -18,157 +32,136 @@ export function isPortalValidationError(error) {
   return error instanceof PortalValidationError;
 }
 
-function failField(field, message) {
-  throw new PortalValidationError(field, message);
+/** Collects what a form needs, so that one save can show all of it. The first note on a field wins. */
+function createProblems() {
+  const fields = {};
+  let form = "";
+  return {
+    field: (name, message) => {
+      fields[name] ??= message;
+    },
+    fields,
+    /** For what no single field can put right. */
+    form: (message) => {
+      form ||= message;
+    },
+    formMessage: () => form,
+  };
 }
 
-function assertValidTicketingScope(value, field) {
-  const trimmed = String(value ?? "").trim();
-  if (!trimmed) {
-    return;
+const text = (value) => String(value ?? "").trim();
+
+function requireText(problems, form, field, message) {
+  if (!text(form[field])) {
+    problems.field(field, message);
   }
-  if (!TICKETING_SCOPE_OPTIONS.includes(trimmed)) {
-    if (field) {
-      failField(field, "Select a valid Ticketing Scope.");
-    }
-    throw new Error("Select a valid Ticketing Scope.");
-  }
-  return trimmed;
 }
 
 const MAX_QUERY_NOTES_WORDS = 30;
 const WORD_SPLIT_RE = /\s+/;
-export const PROPOSAL_HANDOFF_TO_SALES_ERROR =
-  "Enter selling price and cost price on the proposal before sending it to Sales.";
 
 function countWords(value) {
-  const trimmed = String(value ?? "").trim();
-  if (!trimmed) {
-    return 0;
-  }
-  return trimmed.split(WORD_SPLIT_RE).length;
+  const trimmed = text(value);
+  return trimmed ? trimmed.split(WORD_SPLIT_RE).length : 0;
 }
 
-function assertPositiveInt(value, label, { field, message, min = 1 } = {}) {
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed) || parsed < min) {
-    if (field) {
-      failField(field, message || `${label} must be at least ${min}.`);
-    }
-    throw new Error(message || `${label} must be at least ${min}.`);
+function requirePositiveInt(
+  problems,
+  form,
+  field,
+  label,
+  message = `${label} must be at least 1.`
+) {
+  const parsed = Number(form[field]);
+  if (!Number.isFinite(parsed) || parsed < 1) {
+    problems.field(field, message);
   }
 }
 
-function assertNonNegativeNumber(value, label, { field, message } = {}) {
-  const parsed = Number(value);
+function refuseNegative(problems, form, field, label) {
+  const value = form[field];
   if (value === "" || value === null || value === undefined) {
     return;
   }
+  const parsed = Number(value);
   if (!Number.isFinite(parsed) || parsed < 0) {
-    if (field) {
-      failField(field, message || `${label} cannot be negative.`);
-    }
-    throw new Error(message || `${label} cannot be negative.`);
+    problems.field(field, `${label} cannot be negative.`);
   }
 }
 
-function proposalCostPrice(form) {
-  if (form.costPrice !== "" && form.costPrice !== null && form.costPrice !== undefined) {
-    return Number(form.costPrice);
-  }
-  return (
-    Math.max(Number(form.landCostPerPax) || 0, 0) +
-    Math.max(Number(form.airfarePerPax) || 0, 0) +
-    Math.max(Number(form.visaCostPerPax) || 0, 0)
-  );
-}
-
-export function isProposalPricingComplete(form) {
-  return Number(form.sellingPrice) > 0 && proposalCostPrice(form) > 0;
-}
-
-function assertProposalPricingComplete(form, message = PROPOSAL_HANDOFF_TO_SALES_ERROR) {
-  if (!isProposalPricingComplete(form)) {
-    throw new Error(message);
+/** The note goes under the end date, the later of the two to be filled in. */
+function requireDateOrder(problems, form, startField, endField, labels) {
+  const message = getDateRangeError(form[startField], form[endField], labels);
+  if (message) {
+    problems.field(endField, message);
   }
 }
 
-function assertMaxWords(value, maxWords, label, field) {
-  if (countWords(value) > maxWords) {
-    if (field) {
-      failField(field, `${label} must be ${maxWords} words or fewer.`);
-    }
-    throw new Error(`${label} must be ${maxWords} words or fewer.`);
+function refuseUnknownTicketingScope(problems, form) {
+  const scope = text(form.ticketingScope);
+  if (scope && !TICKETING_SCOPE_OPTIONS.includes(scope)) {
+    problems.field("ticketingScope", "Select a valid Ticketing Scope.");
   }
 }
 
-function validateQuery(form) {
-  if (!String(form.clientName ?? "").trim()) {
-    failField("clientName", "Enter a Client / Company.");
+function validateQuery(form, problems) {
+  requireText(problems, form, "clientName", "Enter a Client / Company.");
+  requirePositiveInt(problems, form, "paxCount", "No. of Pax", "Enter No. of Pax as 1 or more.");
+  if (countWords(form.notes) > MAX_QUERY_NOTES_WORDS) {
+    problems.field("notes", `Notes must be ${MAX_QUERY_NOTES_WORDS} words or fewer.`);
   }
-  assertPositiveInt(form.paxCount, "No. of Pax", {
-    field: "paxCount",
-    message: "Enter No. of Pax as 1 or more.",
-  });
-  assertMaxWords(form.notes, MAX_QUERY_NOTES_WORDS, "Notes", "notes");
-  const queryDateError = getDateRangeError(form.travelStartDate, form.travelEndDate, {
+  requireDateOrder(problems, form, "travelStartDate", "travelEndDate", {
     endLabel: "Travel Date To",
     startLabel: "Travel Date From",
   });
-  if (queryDateError) {
-    failField("travelEndDate", queryDateError);
+  refuseNegative(problems, form, "budgetAmount", "Budget per Person (INR, pre-tax)");
+  if (form.entityId) {
+    return; // Assign changes the Contracting SPOC and Ticketing Scope of a saved Query.
   }
-  assertNonNegativeNumber(form.budgetAmount, "Budget per Person (INR, pre-tax)", {
-    field: "budgetAmount",
-  });
-  const contractingStaffId = String(form.staffId ?? "").trim();
-  const ticketingScope = assertValidTicketingScope(form.ticketingScope);
+  refuseUnknownTicketingScope(problems, form);
+  const contractingStaffId = text(form.staffId);
+  const ticketingScope = text(form.ticketingScope);
   if (contractingStaffId && !ticketingScope) {
-    failField("ticketingScope", "Select a Ticketing Scope.");
+    problems.field("ticketingScope", "Select a Ticketing Scope.");
   }
   if (!contractingStaffId && ticketingScope) {
-    failField("staffId", "Select a Contracting SPOC.");
+    problems.field("staffId", "Select a Contracting SPOC.");
   }
 }
 
-function validateTravelBatch(form) {
-  if (!String(form.jobCardId ?? "").trim()) {
-    throw new Error("Select a job card.");
-  }
-  assertPositiveInt(form.confirmedPax, "Confirmed pax");
-  if (form.roomCount !== "" && form.roomCount !== null && form.roomCount !== undefined) {
-    assertNonNegativeNumber(form.roomCount, "Room count");
-  }
-  assertDateRangeOrder(form.travelStartDate, form.travelEndDate, {
+function validateTripSize(form, problems) {
+  requirePositiveInt(problems, form, "confirmedPax", "Confirmed pax");
+  refuseNegative(problems, form, "roomCount", "Room count");
+  requireDateOrder(problems, form, "travelStartDate", "travelEndDate", {
     endLabel: "Travel end date",
     startLabel: "Travel start date",
   });
 }
 
-function validateJobCard(form) {
-  if (!(form.entityId || String(form.queryId ?? "").trim())) {
-    throw new Error("Select a confirmed query before opening a job card.");
-  }
-  if (!form.entityId && form._confirmedOfferState !== "ready") {
-    throw new Error("A Confirmed Offer is required before opening a job card.");
-  }
-  assertPositiveInt(form.confirmedPax, "Confirmed pax");
-  if (form.roomCount !== "" && form.roomCount !== null && form.roomCount !== undefined) {
-    assertNonNegativeNumber(form.roomCount, "Room count");
-  }
-  assertDateRangeOrder(form.travelStartDate, form.travelEndDate, {
-    endLabel: "Travel end date",
-    startLabel: "Travel start date",
-  });
+function validateTravelBatch(form, problems) {
+  requireText(problems, form, "jobCardId", "Select a job card.");
+  validateTripSize(form, problems);
 }
 
-function validateTraveller(form) {
-  const email = String(form.email || "").trim();
+function validateJobCard(form, problems) {
+  if (!form.entityId) {
+    requireText(problems, form, "queryId", "Select a confirmed query before opening a job card.");
+    if (form._confirmedOfferState !== "ready") {
+      problems.form("A Confirmed Offer is required before opening a job card.");
+    }
+  }
+  validateTripSize(form, problems);
+}
+
+function validateTraveller(form, problems) {
+  const email = text(form.email);
   if (email && !GUEST_EMAIL_PATTERN.test(email)) {
-    failField("email", "Enter a valid email address.");
+    problems.field("email", "Enter a valid email address.");
   }
-  if (form.marketingConsent === "granted" && !String(form.marketingConsentNote || "").trim()) {
-    failField(
+  if (form.marketingConsent === "granted") {
+    requireText(
+      problems,
+      form,
       "marketingConsentNote",
       "Record consent evidence before marking promotional permission granted."
     );
@@ -176,264 +169,218 @@ function validateTraveller(form) {
   if (
     form.ageGroup === "minor" &&
     form.parentalConsent === "received" &&
-    String(form.parentalConsentNote || "").trim().length > PARENTAL_CONSENT_NOTE_MAX_LENGTH
+    text(form.parentalConsentNote).length > PARENTAL_CONSENT_NOTE_MAX_LENGTH
   ) {
-    failField(
+    problems.field(
       "parentalConsentNote",
       `Keep the consent note to ${PARENTAL_CONSENT_NOTE_MAX_LENGTH} characters or fewer.`
     );
   }
-  if (!String(form.fullName ?? "").trim()) {
-    throw new Error("Traveller name is required.");
+  requireText(problems, form, "fullName", "Traveller name is required.");
+}
+
+function validateVisa(form, problems) {
+  requireText(problems, form, "visaRecordId", "Select a visa record.");
+}
+
+function validateVisaCreate(form, problems) {
+  requireText(problems, form, "travellerId", "Select a traveller.");
+}
+
+function validateSeat(form, problems) {
+  requireText(problems, form, "seatNumber", "Seat number is required.");
+}
+
+function validateTourManager(form, problems) {
+  requireText(problems, form, "jobCardId", "Select a job card.");
+  if (!text(form.tourManagerName)) {
+    requireText(problems, form, "staffId", "Select a tour manager.");
   }
 }
 
-function validateVisa(form) {
-  if (!String(form.visaRecordId ?? "").trim()) {
-    throw new Error("Select a visa record.");
-  }
+function validateInvoice(form, problems) {
+  requireText(problems, form, "invoiceNumber", "Invoice number is required.");
+  refuseNegative(problems, form, "expectedAmount", "Expected amount");
+  refuseNegative(problems, form, "receivedAmount", "Received amount");
 }
 
-function validateVisaCreate(form) {
-  if (!String(form.travellerId ?? "").trim()) {
-    throw new Error("Select a traveller.");
-  }
+function validateAssignJobCardCreator(form, problems) {
+  requireText(problems, form, "queryId", "Select a confirmed query.");
+  requireText(
+    problems,
+    form,
+    "staffId",
+    "Select the Accounts person who will create the job card."
+  );
 }
 
-function validateSeat(form) {
-  if (!String(form.seatNumber ?? "").trim()) {
-    throw new Error("Seat number is required.");
+function validateProposalCollaborator(form, problems) {
+  if (!text(form.entityId)) {
+    requireText(problems, form, "proposalId", "Select a proposal.");
   }
+  requireText(problems, form, "staffId", "Select a collaborator.");
 }
 
-function validateTourManager(form) {
-  if (!String(form.jobCardId ?? "").trim()) {
-    throw new Error("Select a job card.");
+function validateJobCardCollaborator(form, problems) {
+  if (!text(form.entityId)) {
+    requireText(problems, form, "jobCardId", "Select a job card.");
   }
-  if (!(String(form.staffId ?? "").trim() || String(form.tourManagerName ?? "").trim())) {
-    throw new Error("Select a tour manager.");
-  }
+  requireText(problems, form, "staffId", "Select a collaborator.");
 }
 
-function validateInvoice(form) {
-  if (!String(form.invoiceNumber ?? "").trim()) {
-    throw new Error("Invoice number is required.");
-  }
-  assertNonNegativeNumber(form.expectedAmount, "Expected amount");
-  assertNonNegativeNumber(form.receivedAmount, "Received amount");
-}
-
-function validateAssignJobCardCreator(form) {
-  if (!String(form.queryId ?? "").trim()) {
-    throw new Error("Select a confirmed query.");
-  }
-  if (!String(form.staffId ?? "").trim()) {
-    throw new Error("Select the Accounts person who will create the job card.");
-  }
-}
-
-function validateProposalCollaborator(form) {
-  if (!String(form.proposalId || form.entityId || "").trim()) {
-    throw new Error("Select a proposal.");
-  }
-  if (!String(form.staffId ?? "").trim()) {
-    throw new Error("Select a collaborator.");
-  }
-}
-
-function validateJobCardCollaborator(form) {
-  if (!String(form.jobCardId || form.entityId || "").trim()) {
-    throw new Error("Select a job card.");
-  }
-  if (!String(form.staffId ?? "").trim()) {
-    throw new Error("Select a collaborator.");
-  }
-}
-
-function validateHotel(form) {
-  if (!String(form.hotelName ?? "").trim()) {
-    throw new Error("Hotel name is required.");
-  }
-  assertDateRangeOrder(form.checkInDate, form.checkOutDate, {
+function validateHotel(form, problems) {
+  requireText(problems, form, "hotelName", "Hotel name is required.");
+  requireDateOrder(problems, form, "checkInDate", "checkOutDate", {
     endLabel: "Check-out date",
     startLabel: "Check-in date",
   });
 }
 
-function validateLeaveCreate(form) {
-  if (!(String(form.startDate ?? "").trim() && String(form.endDate ?? "").trim())) {
-    throw new Error("Start and end dates are required.");
-  }
-  assertDateRangeOrder(form.startDate, form.endDate, {
+function validateLeaveCreate(form, problems) {
+  requireText(problems, form, "startDate", "Enter Start Date.");
+  requireText(problems, form, "endDate", "Enter End Date.");
+  requireDateOrder(problems, form, "startDate", "endDate", {
     endLabel: "Leave end date",
     startLabel: "Leave start date",
   });
-  if (!String(form.reason ?? "").trim()) {
-    throw new Error("Reason is required.");
+  requireText(problems, form, "reason", "Reason is required.");
+}
+
+function validateAssignContracting(form, problems) {
+  requireText(problems, form, "queryId", "Select a query.");
+  requireText(problems, form, "staffId", "Select a contracting SPOC.");
+}
+
+function validateAssignQueryTicketing(form, problems) {
+  requireText(problems, form, "queryId", "Select a query.");
+  if (!text(form.ticketingStaffId ?? form.staffId)) {
+    problems.field("ticketingStaffId", "Select a ticketing SPOC.");
   }
 }
 
-function validateAssignContracting(form) {
-  if (!String(form.queryId ?? "").trim()) {
-    throw new Error("Select a query.");
-  }
-  if (!String(form.staffId ?? "").trim()) {
-    throw new Error("Select a contracting SPOC.");
-  }
-}
-
-function validateAssignQueryTicketing(form) {
-  if (!String(form.queryId ?? "").trim()) {
-    throw new Error("Select a query.");
-  }
-  if (!String(form.ticketingStaffId ?? form.staffId ?? "").trim()) {
-    throw new Error("Select a ticketing SPOC.");
-  }
-}
-
-function validateAssignQueryTeams(form, deps) {
-  if (!String(form.queryId ?? "").trim()) {
-    throw new Error("Select a query.");
-  }
-  const contractingStaffId = String(form.staffId ?? "").trim();
-  const ticketingStaffId = String(form.ticketingStaffId ?? "").trim();
-  const ticketingScopeRaw = String(form.ticketingScope ?? "").trim();
+function validateAssignQueryTeams(form, problems, deps) {
+  requireText(problems, form, "queryId", "Select a query.");
   const access = deps.access || {};
   const salesInitial = isSalesQueryAssigner(access) && !canHeadAssignQueryTeams(access);
 
   if (salesInitial) {
-    if (!contractingStaffId) {
-      throw new Error("Select a Contracting SPOC.");
+    requireText(problems, form, "staffId", "Select a Contracting SPOC.");
+    requireText(problems, form, "ticketingScope", "Select a Ticketing Scope.");
+    if (text(form.ticketingStaffId)) {
+      problems.form("Only heads can assign ticketing SPOCs.");
     }
-    if (!ticketingScopeRaw) {
-      throw new Error("Select a Ticketing Scope.");
-    }
-    if (ticketingStaffId) {
-      throw new Error("Only heads can assign ticketing SPOCs.");
-    }
-  } else if (!(contractingStaffId || ticketingStaffId || ticketingScopeRaw)) {
-    throw new Error("Select a contracting SPOC, ticketing SPOC, or Ticketing Scope.");
+  } else if (!(text(form.staffId) || text(form.ticketingStaffId) || text(form.ticketingScope))) {
+    problems.form("Select a contracting SPOC, ticketing SPOC, or Ticketing Scope.");
   }
 
-  assertValidTicketingScope(ticketingScopeRaw);
+  refuseUnknownTicketingScope(problems, form);
 }
 
-function validateAssignJobCardOwner(form) {
-  if (!String(form.jobCardId ?? "").trim()) {
-    throw new Error("Select a job card.");
-  }
-  if (!String(form.staffId ?? "").trim()) {
-    throw new Error("Select a team member.");
-  }
+function validateAssignJobCardOwner(form, problems) {
+  requireText(problems, form, "jobCardId", "Select a job card.");
+  requireText(problems, form, "staffId", "Select a team member.");
 }
 
-function validateSalesDecision(form) {
+function validateSalesDecision(form, problems) {
   const decision = form.salesDecision || form.salesStatus || "Proposal in discussion";
-  if (decision === "Order Lost" && !String(form.lostReason ?? "").trim()) {
-    throw new Error("Select a lost reason.");
-  }
-  if (
-    decision === "Order Lost" &&
-    form.lostReason === "Other" &&
-    !String(form.lostReasonOther ?? "").trim()
-  ) {
-    throw new Error("Enter the other lost reason.");
+  if (decision === "Order Lost") {
+    requireText(problems, form, "lostReason", "Select a lost reason.");
+    if (form.lostReason === "Other") {
+      requireText(problems, form, "lostReasonOther", "Enter the other lost reason.");
+    }
   }
   if (decision === "Order Confirmed") {
-    if (!String(form.proposalId ?? "").trim()) {
-      throw new Error("Select the handed-off Proposal revision.");
+    requireText(problems, form, "proposalId", "Select the handed-off Proposal revision.");
+    const revision = Number(form.proposalRevision);
+    if (!(Number.isSafeInteger(revision) && revision > 0)) {
+      problems.field("proposalId", "Select the exact handed-off Proposal revision.");
     }
-    if (
-      !(Number.isSafeInteger(Number(form.proposalRevision)) && Number(form.proposalRevision) > 0)
-    ) {
-      throw new Error("Select the exact handed-off Proposal revision.");
-    }
+  }
+  const confirmed = [decision, form.salesStatus, form.contractingStatus].includes(
+    "Order Confirmed"
+  );
+  if (confirmed && text(form._savedApproxMargin)) {
+    requireText(
+      problems,
+      form,
+      "approxMargin",
+      "Enter the margin. A saved margin can be changed, but not removed."
+    );
   }
 }
 
-function validatePnr(form) {
-  if (!String(form.pnrCode ?? "").trim()) {
-    throw new Error("PNR code is required.");
-  }
-  assertPositiveInt(form.totalSeats, "Total seats");
+function validatePnr(form, problems) {
+  requireText(problems, form, "pnrCode", "PNR code is required.");
+  requirePositiveInt(problems, form, "totalSeats", "Total seats");
 }
 
-function validateExpense(form) {
-  if (form.expenseType === "jobCard" && !String(form.jobCardId ?? "").trim()) {
-    failField("jobCardId", "Select Job Card.");
+function validateExpense(form, problems) {
+  if (form.expenseType === "jobCard") {
+    requireText(problems, form, "jobCardId", "Select Job Card.");
   }
-  if (!String(form.expenseDate ?? "").trim()) {
-    failField("expenseDate", "Enter Expense Date.");
-  }
-  if (!String(form.category ?? "").trim()) {
-    failField("category", "Select Category.");
-  }
-  if (!String(form.paidBy ?? "").trim()) {
-    failField("paidBy", "Enter Paid By.");
-  }
-  assertNonNegativeNumber(form.cardAmount, "Card Amount", { field: "cardAmount" });
-  assertNonNegativeNumber(form.cashAmount, "Cash Amount", { field: "cashAmount" });
-  assertNonNegativeNumber(form.epayAmount, "E-Pay Amount", { field: "epayAmount" });
+  requireText(problems, form, "expenseDate", "Enter Expense Date.");
+  requireText(problems, form, "category", "Select Category.");
+  requireText(problems, form, "paidBy", "Enter Paid By.");
+  refuseNegative(problems, form, "cardAmount", "Card Amount");
+  refuseNegative(problems, form, "cashAmount", "Cash Amount");
+  refuseNegative(problems, form, "epayAmount", "E-Pay Amount");
   const total = getExpenseSplitTotal({
     cardAmount: form.cardAmount,
     cashAmount: form.cashAmount,
     epayAmount: form.epayAmount,
   });
-  if (total <= 0) {
-    failField("cardAmount", "Enter at least one expense amount greater than zero.");
+  const negative = ["cardAmount", "cashAmount", "epayAmount"].some((name) => problems.fields[name]);
+  if (total <= 0 && !negative) {
+    problems.field("cardAmount", "Enter at least one expense amount greater than zero.");
   }
 }
 
-function validateProposal(form) {
-  const { queryId, queryIds: formQueryIds } = form;
-  let queryIds = [];
-  if (Array.isArray(formQueryIds) && formQueryIds.length > 0) {
-    queryIds = formQueryIds;
-  } else if (queryId) {
-    queryIds = [queryId];
+function validateProposal(form, problems) {
+  const linked = Array.isArray(form.queryIds) && form.queryIds.length > 0;
+  if (!(linked || form.queryId)) {
+    problems.field("queryIds", "Select at least one linked query.");
   }
-  if (queryIds.length === 0) {
-    throw new Error("Select at least one linked query.");
-  }
-  assertNonNegativeNumber(form.landCostPerPax, "Land cost per pax");
-  assertNonNegativeNumber(form.airfarePerPax, "Airfare per pax");
-  assertNonNegativeNumber(form.visaCostPerPax, "Visa cost per pax");
-  assertNonNegativeNumber(form.sellingPrice, "Selling price");
-  if (form.taxRate !== "" && form.taxRate !== null && form.taxRate !== undefined) {
-    assertNonNegativeNumber(form.taxRate, "Tax rate");
+  refuseNegative(problems, form, "landCostPerPax", "Land cost per pax");
+  refuseNegative(problems, form, "airfarePerPax", "Airfare per pax");
+  refuseNegative(problems, form, "visaCostPerPax", "Visa cost per pax");
+  refuseNegative(problems, form, "sellingPrice", "Selling price");
+  refuseNegative(problems, form, "taxRate", "Tax rate");
+}
+
+function validateProposalHandoff(form, problems) {
+  if (!isProposalPricingComplete(form)) {
+    problems.form(PROPOSAL_HANDOFF_TO_SALES_ERROR);
   }
 }
 
-function validateProposalHandoff(form) {
-  assertProposalPricingComplete(form, PROPOSAL_HANDOFF_TO_SALES_ERROR);
+function validateStaff(form, problems) {
+  requireText(problems, form, "staffEmail", "Email is required.");
+  requireText(problems, form, "staffName", "Name is required.");
 }
 
-function validateStaff(form) {
-  if (!String(form.staffEmail ?? "").trim()) {
-    throw new Error("Email is required.");
-  }
-  if (!String(form.staffName ?? "").trim()) {
-    throw new Error("Name is required.");
-  }
-}
-
-function validateQueryStatus(form, deps) {
+function validateQueryStatus(form, problems, deps) {
   const has = deps.has || (() => false);
   if (has(P.MANAGE_CONTRACTING)) {
-    assertNonNegativeNumber(form.contractingLandCost, "Land cost");
-    assertNonNegativeNumber(form.contractingAirlinesCost, "Airlines cost");
-    assertNonNegativeNumber(form.contractingVisaCost, "Visa cost");
+    refuseNegative(problems, form, "contractingLandCost", "Land cost");
+    refuseNegative(problems, form, "contractingAirlinesCost", "Airlines cost");
+    refuseNegative(problems, form, "contractingVisaCost", "Visa cost");
   }
 }
 
-function validateApprovalDecision(form) {
+function validateApprovalDecision(form, problems) {
   const status = form.approvalStatus;
-  if (
-    (status === "Rejected" || status === "Needs Info") &&
-    !String(form.decisionNote ?? "").trim()
-  ) {
-    throw new Error("A decision note is required when rejecting or requesting details.");
+  if (status === "Rejected" || status === "Needs Info") {
+    requireText(
+      problems,
+      form,
+      "decisionNote",
+      "A decision note is required when rejecting or requesting details."
+    );
   }
+}
+
+function validateExpenseReject(form, problems) {
+  requireText(problems, form, "decisionNote", "Say why this expense is rejected.");
 }
 
 const MODAL_VALIDATORS = {
@@ -448,6 +395,7 @@ const MODAL_VALIDATORS = {
   assignQueryTicketing: validateAssignQueryTicketing,
   assignTicketingOwner: validateAssignJobCardOwner,
   expense: validateExpense,
+  expenseReject: validateExpenseReject,
   hotel: validateHotel,
   invoice: validateInvoice,
   jobCard: validateJobCard,
@@ -470,11 +418,40 @@ const MODAL_VALIDATORS = {
 };
 
 /**
+ * @param {string} modal
+ * @param {Record<string, unknown>} form
+ * @param {ModalFormDeps} deps
+ */
+function modalFormProblems(modal, form, deps) {
+  const problems = createProblems();
+  MODAL_VALIDATORS[modal]?.(form, problems, deps);
+  return problems;
+}
+
+/**
+ * What each field of a form still needs, by field name.
+ * @param {string} modal
+ * @param {Record<string, unknown>} form
+ * @param {ModalFormDeps} [deps]
+ * @returns {Record<string, string>}
+ */
+export function modalFieldProblems(modal, form, deps = {}) {
+  return modalFormProblems(modal, form, deps).fields;
+}
+
+/**
  * Client-side validation before portal modal mutations run.
  * @param {string} modal
  * @param {Record<string, unknown>} form
- * @param {{ access?: unknown, has?: (permission: string) => boolean, jobCardModals?: ReadonlySet<string> }} [deps]
+ * @param {ModalFormDeps} [deps]
  */
 export function validateModalForm(modal, form, deps = {}) {
-  MODAL_VALIDATORS[modal]?.(form, deps);
+  const problems = modalFormProblems(modal, form, deps);
+  const [first] = Object.entries(problems.fields);
+  if (first) {
+    throw new PortalValidationError(first[0], first[1], problems.fields);
+  }
+  if (problems.formMessage()) {
+    throw new Error(problems.formMessage());
+  }
 }

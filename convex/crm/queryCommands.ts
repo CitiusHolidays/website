@@ -40,7 +40,17 @@ import {
   buildSalesDecisionPatch,
   type ContractingProgressCommand,
   type SalesDecisionCommand,
+  stageChangeStamps,
 } from "./queryStatusPolicy";
+import {
+  assertStillAsSeen,
+  type SeenValues,
+  seenDate,
+  seenFlag,
+  seenMoney,
+  seenNumber,
+  seenText,
+} from "./seenValues";
 
 export const handleQueryCreate = handleQueryCreateImplementation;
 
@@ -66,11 +76,39 @@ interface QueryUpdateArgs {
   queryType?: string;
   salesOwnerName?: string;
   salesOwnerStaffId?: string;
+  seen?: SeenValues;
   source?: string;
   travelEndDate?: string;
   travelInBatches?: boolean;
   travelStartDate?: string;
   travelType?: string;
+}
+
+/** Where a form shows a stand-in for a missing value, that stand-in is what the person saw. */
+function seenTripFields(query: Doc<"queries">) {
+  return {
+    destination: seenText("Destination", query.destination),
+    travelEndDate: seenDate("Travel Date To", query.travelEndDate),
+    travelStartDate: seenDate("Travel Date From", query.travelStartDate),
+  };
+}
+
+function seenQueryFields(query: Doc<"queries">) {
+  return {
+    ...seenTripFields(query),
+    batchingNotes: seenText("Series Details", query.batchingNotes),
+    budgetAmount: seenMoney("Budget per Person", query.budgetAmount),
+    clientName: seenText("Client / Company", query.clientName),
+    contactMobile: seenText("Mobile", query.contactMobile),
+    contactPerson: seenText("Contact Person", query.contactPerson),
+    notes: seenText("Notes", query.notes),
+    paxCount: seenNumber("No. of Pax", query.paxCount || 1),
+    queryType: seenText("Query Type", query.queryType || "MICE"),
+    salesOwnerName: seenText("Sales Rep", query.salesOwnerName),
+    source: seenText("Source", query.source),
+    travelInBatches: seenFlag("Travel in Series", query.travelInBatches),
+    travelType: seenText("Travel Type", query.travelType || "International Travel"),
+  };
 }
 
 function validateQueryUpdate(
@@ -139,6 +177,7 @@ export async function handleQueryUpdate(ctx: MutationCtx, args: QueryUpdateArgs)
   }
   assertInboundQuerySourceUnchanged(current, args.source);
   validateQueryUpdate(access, args);
+  assertStillAsSeen(args, seenQueryFields(current));
   assertDateRangeOrder(
     args.travelStartDate ?? current.travelStartDate,
     args.travelEndDate ?? current.travelEndDate,
@@ -252,11 +291,15 @@ export async function handleSubmitToContracting(
     throw new ConvexError("FORBIDDEN");
   }
   const now = Date.now();
+  const stages = {
+    contractingStatus: "Query Received" as const,
+    leadStage: current.leadStage === "Inquiry" ? ("Proposal" as const) : current.leadStage,
+  };
   await patchWithE2eOwnership(ctx, "queries", queryId, {
-    contractingStatus: "Query Received",
-    leadStage: current.leadStage === "Inquiry" ? "Proposal" : current.leadStage,
+    ...stages,
     submittedToContractingAt: now,
     updatedAt: now,
+    ...stageChangeStamps(current, stages, now),
   });
   await scheduleCrmMetricSync(ctx, "queries", String(queryId));
   await refreshProposalLinkProjections(ctx, queryId);
@@ -285,7 +328,7 @@ export async function handleSubmitToContracting(
 
 export async function handleUpdateContractingProgress(
   ctx: MutationCtx,
-  args: ContractingProgressCommand
+  args: ContractingProgressCommand & { seen?: SeenValues }
 ) {
   const access = await requireStaff(ctx, PERMISSIONS.MANAGE_CONTRACTING);
   const queryId = ctx.db.normalizeId("queries", args.queryId);
@@ -301,9 +344,18 @@ export async function handleUpdateContractingProgress(
   }
 
   assertConfirmedQueryIsTerminal(current, args);
+  assertStillAsSeen(args, {
+    contractingAirlinesCost: seenMoney("Airlines Cost", current.contractingAirlinesCost),
+    contractingLandCost: seenMoney("Land Cost", current.contractingLandCost),
+    contractingStatus: seenText("Contracting Status", current.contractingStatus),
+    contractingVisaCost: seenMoney("Visa Cost", current.contractingVisaCost),
+  });
   const now = Date.now();
   const patch = buildContractingProgressPatch({ args, now });
-  await patchWithE2eOwnership(ctx, "queries", queryId, patch);
+  await patchWithE2eOwnership(ctx, "queries", queryId, {
+    ...patch,
+    ...stageChangeStamps(current, patch, now),
+  });
   await scheduleCrmMetricSync(ctx, "queries", String(queryId));
   await Promise.all([
     refreshProposalLinkProjections(ctx, queryId),
@@ -318,7 +370,10 @@ export async function handleUpdateContractingProgress(
   return { id: queryId };
 }
 
-export async function handleApplySalesDecision(ctx: MutationCtx, args: SalesDecisionCommand) {
+export async function handleApplySalesDecision(
+  ctx: MutationCtx,
+  { seen, ...args }: SalesDecisionCommand & { seen?: SeenValues }
+) {
   const access = await requireStaff(ctx, PERMISSIONS.MANAGE_QUERIES);
   assertSalesDecisionFieldsAllowed(args);
   const queryId = ctx.db.normalizeId("queries", args.queryId);
@@ -353,6 +408,12 @@ export async function handleApplySalesDecision(ctx: MutationCtx, args: SalesDeci
   }
 
   assertConfirmedQueryIsTerminal(current, args);
+  const seenDecision = { ...args, seen };
+  assertStillAsSeen(seenDecision, {
+    ...seenTripFields(current),
+    confirmedPax: seenNumber("Pax", current.paxCount),
+    salesStatus: seenText("Sales Decision", current.salesStatus),
+  });
   assertRevisionHasActualChange(current, args);
   assertDateRangeOrder(
     args.travelStartDate ?? current.travelStartDate,
@@ -370,7 +431,10 @@ export async function handleApplySalesDecision(ctx: MutationCtx, args: SalesDeci
     patch.acceptedProposalId = ctx.db.normalizeId("proposals", args.proposalId ?? "") ?? undefined;
   }
 
-  await patchWithE2eOwnership(ctx, "queries", queryId, patch);
+  await patchWithE2eOwnership(ctx, "queries", queryId, {
+    ...patch,
+    ...stageChangeStamps(current, patch, now),
+  });
   await scheduleCrmMetricSync(ctx, "queries", String(queryId));
   await refreshProposalLinkProjections(ctx, queryId);
 

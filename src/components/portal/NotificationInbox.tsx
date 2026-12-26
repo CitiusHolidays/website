@@ -1,8 +1,11 @@
 "use client";
 
-import { ArrowUpRight, Bell, Check } from "lucide-react";
+import { ArrowUpRight, Bell, Check, ChevronDown } from "lucide-react";
 import { type Key, useId, useState } from "react";
+import { NotificationsLoading } from "@/components/portal/NotificationsLoading";
+import { PortalViewToggle } from "@/components/portal/PortalViewToggle";
 import { Button } from "@/components/ui/application-button";
+import { groupByDay, runsByTitle, timeOfDay } from "@/lib/portal/dayGroups";
 
 interface InboxItem {
   body?: string;
@@ -14,6 +17,9 @@ interface InboxItem {
   title?: string;
 }
 
+/** Where a notice leads, or null when this person has no page for it: then it shows no arrow. */
+type HrefOf<T> = (item: T) => string | null;
+
 /** Older read history for the Notifications page. The bell never passes this. */
 export interface NotificationHistoryControl {
   canLoadOlder: boolean;
@@ -23,68 +29,10 @@ export interface NotificationHistoryControl {
   shownCount: number;
 }
 
-interface InboxDayGroup<T> {
-  items: T[];
-  key: string;
-  label: string;
-}
-
-const UNDATED_GROUP_KEY = "undated";
-
-const timeFormat = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
-const dayFormat = new Intl.DateTimeFormat("en-GB", {
-  day: "numeric",
-  month: "short",
-  weekday: "short",
-});
-
-function parseCreatedAt(createdAt?: string) {
-  if (!createdAt) {
-    return null;
-  }
-  const date = new Date(createdAt);
-  return Number.isNaN(date.valueOf()) ? null : date;
-}
-
-function localDayKey(date: Date) {
-  return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
-}
-
-function dayLabel(date: Date, now: Date) {
-  const today = localDayKey(now);
-  const yesterday = localDayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
-  const key = localDayKey(date);
-  if (key === today) {
-    return "Today";
-  }
-  if (key === yesterday) {
-    return "Yesterday";
-  }
-  const day = dayFormat.format(date);
-  return date.getFullYear() === now.getFullYear() ? day : `${day} ${date.getFullYear()}`;
-}
-
-/** Groups newest-first inbox items by the reader's local calendar day, keeping server order. */
-function groupInboxItemsByDay<T extends InboxItem>(items: T[], now: Date) {
-  const groups: InboxDayGroup<T>[] = [];
-  const byKey = new Map<string, InboxDayGroup<T>>();
-  for (const item of items) {
-    const date = parseCreatedAt(item.createdAt);
-    const key = date ? localDayKey(date) : UNDATED_GROUP_KEY;
-    let group = byKey.get(key);
-    if (!group) {
-      group = { items: [], key, label: date ? dayLabel(date, now) : "Earlier" };
-      byKey.set(key, group);
-      groups.push(group);
-    }
-    group.items.push(item);
-  }
-  return groups;
-}
-
 export function NotificationInbox<T extends InboxItem>({
   compact = false,
   history,
+  hrefOf,
   items,
   loading = false,
   now,
@@ -92,6 +40,7 @@ export function NotificationInbox<T extends InboxItem>({
 }: {
   compact?: boolean;
   history?: NotificationHistoryControl;
+  hrefOf: HrefOf<T>;
   items: T[];
   loading?: boolean;
   /** Fixed reference time for tests; defaults to the time the inbox mounted. */
@@ -102,35 +51,31 @@ export function NotificationInbox<T extends InboxItem>({
   const [mountedAt] = useState(() => Date.now());
   const unread = items.filter((item) => !item.readAt);
   const visible = filter === "unread" ? unread : items;
-  const showUnread = () => setFilter("unread");
   const showAll = () => setFilter("all");
   return (
     <div aria-busy={loading}>
-      <fieldset
-        aria-label="Notification filter"
-        className="flex items-center gap-5 border-brand-border border-b px-4 sm:px-5"
+      <div className={compact ? "border-brand-border border-b px-4 py-2 sm:px-5" : "mb-4"}>
+        <PortalViewToggle
+          label="Notification filter"
+          onChange={setFilter}
+          options={[
+            { label: `Unread${unread.length > 0 ? ` · ${unread.length}` : ""}`, value: "unread" },
+            { label: "All", value: "all" },
+          ]}
+          value={filter}
+        />
+      </div>
+      <div
+        className={
+          compact
+            ? "max-h-96 overflow-y-auto overscroll-contain"
+            : "overflow-hidden rounded-xl border border-brand-border bg-white"
+        }
       >
-        <Button
-          aria-pressed={filter === "unread"}
-          className={`min-h-11 rounded-none border-b-2 px-0 text-sm ${filter === "unread" ? "border-citius-blue font-semibold text-citius-blue" : "border-transparent text-brand-muted"}`}
-          onClick={showUnread}
-          type="button"
-        >
-          Unread{unread.length > 0 ? ` · ${unread.length}` : ""}
-        </Button>
-        <Button
-          aria-pressed={filter === "all"}
-          className={`min-h-11 rounded-none border-b-2 px-0 text-sm ${filter === "all" ? "border-citius-blue font-semibold text-citius-blue" : "border-transparent text-brand-muted"}`}
-          onClick={showAll}
-          type="button"
-        >
-          All
-        </Button>
-      </fieldset>
-      <div className={compact ? "max-h-96 overflow-y-auto overscroll-contain" : ""}>
         <NotificationInboxContents
           compact={compact}
           hasItems={items.length > 0}
+          hrefOf={hrefOf}
           loading={loading}
           now={now ?? mountedAt}
           onActivate={onActivate}
@@ -171,28 +116,56 @@ function NotificationHistoryFooter({ history }: { history: NotificationHistoryCo
   );
 }
 
+function InboxTime({
+  className,
+  item,
+  time,
+}: {
+  className: string;
+  item: InboxItem;
+  time: string;
+}) {
+  return (
+    <time
+      className={`text-brand-muted text-xs tabular-nums ${className}`}
+      dateTime={item.createdAt}
+    >
+      {time}
+    </time>
+  );
+}
+
+/** Blue while something is unread. The words beside it say the same to a screen reader. */
+function UnreadDot({ unread }: { unread: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={`mt-1.5 size-1.5 shrink-0 rounded-full ${unread ? "bg-citius-blue" : "bg-transparent"}`}
+    />
+  );
+}
+
 function NotificationInboxRow<T extends InboxItem>({
   compact,
+  hrefOf,
   item,
   onActivate,
 }: {
   compact: boolean;
+  hrefOf: HrefOf<T>;
   item: T;
   onActivate: (item: T) => void;
 }) {
   const activate = () => onActivate(item);
-  const createdAt = parseCreatedAt(item.createdAt);
+  const time = timeOfDay(item.createdAt);
   return (
     <li>
       <Button
-        className={`flex w-full items-start gap-3 rounded-none px-4 text-left transition-colors hover:bg-brand-light sm:px-5 ${compact ? "py-4" : "py-5"}`}
+        className={`flex w-full items-start gap-3 rounded-none px-4 text-left transition-colors hover:bg-brand-light sm:px-5 ${compact ? "py-4" : "py-2.5"}`}
         onClick={activate}
         type="button"
       >
-        <span
-          aria-hidden
-          className={`mt-1.5 size-1.5 shrink-0 rounded-full ${item.readAt ? "bg-transparent" : "bg-citius-orange"}`}
-        />
+        <UnreadDot unread={!item.readAt} />
         <span className="sr-only">{item.readAt ? "Read" : "Unread"}</span>
         <span className="min-w-0 flex-1">
           <span
@@ -200,17 +173,17 @@ function NotificationInboxRow<T extends InboxItem>({
           >
             {item.title}
           </span>
-          <span className="mt-1 block text-brand-muted text-xs leading-5">{item.body}</span>
-          {createdAt ? (
-            <time
-              className="mt-2 block text-[11px] text-brand-muted tabular-nums"
-              dateTime={item.createdAt}
-            >
-              {timeFormat.format(createdAt)}
-            </time>
-          ) : null}
+          <span
+            className={`block text-brand-muted ${compact ? "mt-1 text-xs leading-5" : "mt-0.5 text-[length:var(--portal-meta-size)] leading-[1.125rem]"}`}
+          >
+            {item.body}
+          </span>
+          {compact && time ? <InboxTime className="mt-2 block" item={item} time={time} /> : null}
         </span>
-        {item.entityId && item.entityType ? (
+        {!compact && time ? (
+          <InboxTime className="shrink-0 leading-5" item={item} time={time} />
+        ) : null}
+        {hrefOf(item) ? (
           <ArrowUpRight aria-hidden className="mt-0.5 shrink-0 text-brand-muted" size={15} />
         ) : null}
       </Button>
@@ -218,19 +191,141 @@ function NotificationInboxRow<T extends InboxItem>({
   );
 }
 
+/** One notice of an open run. The run's row has said the title, so this says only what differs. */
+function NotificationRunItem<T extends InboxItem>({
+  hrefOf,
+  item,
+  onActivate,
+}: {
+  hrefOf: HrefOf<T>;
+  item: T;
+  onActivate: (item: T) => void;
+}) {
+  const activate = () => onActivate(item);
+  const time = timeOfDay(item.createdAt);
+  return (
+    <li>
+      <Button
+        className="flex min-h-11 w-full items-start gap-3 rounded-none py-2.5 ps-8 pe-4 text-left transition-colors hover:bg-brand-light sm:ps-9.5 sm:pe-5"
+        onClick={activate}
+        type="button"
+      >
+        <UnreadDot unread={!item.readAt} />
+        <span className="sr-only">{item.readAt ? "Read" : "Unread"}</span>
+        <span
+          className={`min-w-0 flex-1 text-[length:var(--portal-meta-size)] leading-5 ${item.readAt ? "text-brand-muted" : "text-brand-dark"}`}
+        >
+          {item.body || item.title}
+        </span>
+        {time ? <InboxTime className="shrink-0 leading-5" item={item} time={time} /> : null}
+        {hrefOf(item) ? (
+          <ArrowUpRight aria-hidden className="mt-0.5 shrink-0 text-brand-muted" size={15} />
+        ) : null}
+      </Button>
+    </li>
+  );
+}
+
+function runReadState(unread: number, count: number) {
+  if (unread === 0) {
+    return "Read";
+  }
+  return unread === count ? "Unread" : `${unread} of ${count} unread`;
+}
+
+/** The same notice several times in a row, as one row that opens in place. Opening it reads nothing. */
+function NotificationRun<T extends InboxItem>({
+  hrefOf,
+  items,
+  onActivate,
+  onToggle,
+  open,
+}: {
+  hrefOf: HrefOf<T>;
+  items: T[];
+  onActivate: (item: T) => void;
+  onToggle: (items: T[], open: boolean) => void;
+  open: boolean;
+}) {
+  const listId = useId();
+  const [newest] = items;
+  if (!newest) {
+    return null;
+  }
+  const unread = items.filter((item) => !item.readAt).length;
+  const time = timeOfDay(newest.createdAt);
+  const toggle = () => onToggle(items, !open);
+  return (
+    <li>
+      <Button
+        aria-controls={open ? listId : undefined}
+        aria-expanded={open}
+        className="flex min-h-11 w-full items-start gap-3 rounded-none px-4 py-2.5 text-left transition-colors hover:bg-brand-light sm:px-5"
+        onClick={toggle}
+        type="button"
+      >
+        <UnreadDot unread={unread > 0} />
+        <span className="sr-only">{runReadState(unread, items.length)}</span>
+        <span
+          className={`min-w-0 flex-1 text-sm leading-5 ${unread > 0 ? "font-semibold text-brand-dark" : "font-medium text-brand-muted"}`}
+        >
+          {newest.title}{" "}
+          <span className="ms-1 font-normal text-brand-muted tabular-nums">
+            {items.length}
+            <span className="sr-only"> updates</span>
+          </span>
+        </span>
+        {time ? <InboxTime className="shrink-0 leading-5" item={newest} time={time} /> : null}
+        <ChevronDown
+          aria-hidden
+          className={`mt-0.5 shrink-0 text-brand-muted transition-transform duration-150 ease-[var(--portal-ease-out)] [html[data-portal-input=key]_&]:transition-none! ${open ? "rotate-180" : ""}`}
+          size={15}
+        />
+      </Button>
+      {open ? (
+        <ul aria-label={newest.title} className="pb-1" id={listId}>
+          {items.map((item) => (
+            <NotificationRunItem
+              hrefOf={hrefOf}
+              item={item}
+              key={item.id}
+              onActivate={onActivate}
+            />
+          ))}
+        </ul>
+      ) : null}
+    </li>
+  );
+}
+
 function NotificationInboxDayGroups<T extends InboxItem>({
   compact,
+  hrefOf,
   now,
   onActivate,
   visible,
 }: {
   compact: boolean;
+  hrefOf: HrefOf<T>;
   now: number;
   onActivate: (item: T) => void;
   visible: T[];
 }) {
   const idPrefix = useId();
-  const groups = groupInboxItemsByDay(visible, new Date(now));
+  // By notice, not by run: a run stays open while a new notice joins it or a read one leaves.
+  const [openItems, setOpenItems] = useState<ReadonlySet<Key>>(new Set());
+  const toggleRun = (run: T[], open: boolean) => {
+    const next = new Set(openItems);
+    for (const { id } of run) {
+      if (open) {
+        next.add(id);
+      } else {
+        next.delete(id);
+      }
+    }
+    setOpenItems(next);
+  };
+  const groups = groupByDay(visible, new Date(now));
   return (
     <div>
       {groups.map((group, index) => {
@@ -238,20 +333,39 @@ function NotificationInboxDayGroups<T extends InboxItem>({
         return (
           <div className={index > 0 ? "border-brand-border border-t" : ""} key={group.key}>
             <h3
-              className={`px-4 font-semibold text-brand-muted text-xs sm:px-5 ${compact ? "pt-4" : "pt-5"}`}
+              className={`px-4 font-semibold text-brand-muted text-xs sm:px-5 ${compact ? "pt-4" : "pt-4 pb-1"}`}
               id={headingId}
             >
               {group.label}
             </h3>
             <ul aria-labelledby={headingId} className="divide-y divide-brand-border">
-              {group.items.map((item) => (
-                <NotificationInboxRow
-                  compact={compact}
-                  item={item}
-                  key={item.id}
-                  onActivate={onActivate}
-                />
-              ))}
+              {(compact ? group.items.map((item) => [item]) : runsByTitle(group.items)).map(
+                (run) => {
+                  // The oldest notice names the run: newer ones join in front of it.
+                  const oldest = run.at(-1);
+                  if (!oldest) {
+                    return null;
+                  }
+                  return run.length > 1 ? (
+                    <NotificationRun
+                      hrefOf={hrefOf}
+                      items={run}
+                      key={oldest.id}
+                      onActivate={onActivate}
+                      onToggle={toggleRun}
+                      open={run.some((item) => openItems.has(item.id))}
+                    />
+                  ) : (
+                    <NotificationInboxRow
+                      compact={compact}
+                      hrefOf={hrefOf}
+                      item={oldest}
+                      key={oldest.id}
+                      onActivate={onActivate}
+                    />
+                  );
+                }
+              )}
             </ul>
           </div>
         );
@@ -263,6 +377,7 @@ function NotificationInboxDayGroups<T extends InboxItem>({
 function NotificationInboxContents<T extends InboxItem>({
   compact,
   hasItems,
+  hrefOf,
   loading,
   now,
   onActivate,
@@ -271,6 +386,7 @@ function NotificationInboxContents<T extends InboxItem>({
 }: {
   compact: boolean;
   hasItems: boolean;
+  hrefOf: HrefOf<T>;
   loading: boolean;
   now: number;
   onActivate: (item: T) => void;
@@ -278,18 +394,7 @@ function NotificationInboxContents<T extends InboxItem>({
   visible: T[];
 }) {
   if (loading) {
-    return (
-      <div aria-label="Loading notifications" className="space-y-5 px-5 py-6" role="status">
-        {[1, 2, 3].map((row) => (
-          <div aria-hidden className="space-y-2 motion-safe:animate-pulse" key={row}>
-            <div className="h-4 w-3/4 rounded bg-brand-border" />
-            <div className="h-3 w-full rounded bg-brand-light" />
-            <div className="h-3 w-1/2 rounded bg-brand-light" />
-          </div>
-        ))}
-        <span className="sr-only">Loading notifications</span>
-      </div>
-    );
+    return <NotificationsLoading />;
   }
   if (visible.length === 0) {
     return (
@@ -322,6 +427,7 @@ function NotificationInboxContents<T extends InboxItem>({
   return (
     <NotificationInboxDayGroups
       compact={compact}
+      hrefOf={hrefOf}
       now={now}
       onActivate={onActivate}
       visible={visible}

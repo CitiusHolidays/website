@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { until } from "./portalTestWaits";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   url: "https://citiusholidays.com/portal/hotels?tab=rooming",
@@ -14,13 +15,14 @@ beforeAll(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   globalThis.window = dom.window;
   globalThis.document = dom.window.document;
+  globalThis.Element = dom.window.Element;
   globalThis.HTMLElement = dom.window.HTMLElement;
   globalThis.Node = dom.window.Node;
   globalThis.KeyboardEvent = dom.window.KeyboardEvent;
   globalThis.requestAnimationFrame = (callback) => setTimeout(callback, 0);
   globalThis.cancelAnimationFrame = (frame) => clearTimeout(frame);
   ({ PortalTabs } = await import("./PortalTabs"));
-  ({ PipelineModeSelector } = await import("./pipeline/PipelineView"));
+  ({ PipelineModeSelector } = await import("./pipeline/PipelineModeSelector"));
 });
 
 afterAll(() => dom.window.close());
@@ -46,9 +48,17 @@ function Harness({ label = "Rooms", selectionMode = "automatic" }) {
   );
 }
 
-async function settleTabs() {
-  await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
-}
+/** Every tab knows its own panel. */
+const tabsAreReady = (container) =>
+  until(() =>
+    [...container.querySelectorAll('[role="tab"]')].every((tab) =>
+      container.querySelector(`[id="${tab.getAttribute("aria-controls")}"]`)
+    )
+  );
+/** The keyboard is on this tab and it is the chosen one. */
+const isAt = (id) => () =>
+  document.activeElement?.getAttribute("data-tab-id") === id &&
+  document.activeElement.getAttribute("aria-selected") === "true";
 
 describe("Mounted portal tabs", () => {
   test("Uses instance-scoped ownership and renders every controlled panel", async () => {
@@ -63,7 +73,7 @@ describe("Mounted portal tabs", () => {
         </>
       )
     );
-    await settleTabs();
+    await tabsAreReady(container);
 
     const tabs = [...container.querySelectorAll('[role="tab"]')];
     const ids = tabs.map((tab) => tab.id);
@@ -85,7 +95,7 @@ describe("Mounted portal tabs", () => {
     const container = document.createElement("div");
     const root = createRoot(container);
     await act(async () => root.render(<Harness />));
-    await settleTabs();
+    await tabsAreReady(container);
 
     const list = container.querySelector('[role="tablist"]');
     const hotels = container.querySelector('[data-tab-id="hotels"]');
@@ -106,7 +116,7 @@ describe("Mounted portal tabs", () => {
     document.body.append(container);
     const root = createRoot(container);
     await act(async () => root.render(<Harness />));
-    await settleTabs();
+    await tabsAreReady(container);
 
     const hotelsTab = container.querySelector('[data-tab-id="hotels"]');
     const roomingTab = container.querySelector('[data-tab-id="rooming"]');
@@ -129,55 +139,53 @@ describe("Mounted portal tabs", () => {
     document.body.append(container);
     const root = createRoot(container);
     await act(async () => root.render(<Harness />));
-    await settleTabs();
+    await tabsAreReady(container);
 
     const rooming = container.querySelector('[data-tab-id="rooming"]');
     rooming?.focus();
-    await act(async () => {
+    await act(async () =>
       rooming?.dispatchEvent(
         new dom.window.KeyboardEvent("keydown", { bubbles: true, key: "ArrowLeft" })
-      );
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    });
+      )
+    );
+    await until(isAt("hotels"));
     expect(container.querySelector('[data-tab-id="hotels"]')?.getAttribute("aria-selected")).toBe(
       "true"
     );
 
     const hotels = container.querySelector('[data-tab-id="hotels"]');
-    await act(async () => {
-      hotels?.dispatchEvent(new dom.window.KeyboardEvent("keydown", { bubbles: true, key: "End" }));
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    });
+    await act(async () =>
+      hotels?.dispatchEvent(new dom.window.KeyboardEvent("keydown", { bubbles: true, key: "End" }))
+    );
+    await until(isAt("room-count"));
     expect(
       container.querySelector('[data-tab-id="room-count"]')?.getAttribute("aria-selected")
     ).toBe("true");
     expect(document.activeElement?.getAttribute("data-tab-id")).toBe("room-count");
 
     const roomCount = container.querySelector('[data-tab-id="room-count"]');
-    await act(async () => {
+    await act(async () =>
       roomCount?.dispatchEvent(
         new dom.window.KeyboardEvent("keydown", { bubbles: true, key: "Home" })
-      );
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    });
+      )
+    );
+    await until(isAt("hotels"));
     expect(container.querySelector('[data-tab-id="hotels"]')?.getAttribute("aria-selected")).toBe(
       "true"
     );
     expect(document.activeElement?.getAttribute("data-tab-id")).toBe("hotels");
 
-    await act(async () => {
-      roomCount?.focus();
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    });
+    await act(async () => roomCount?.focus());
+    await until(isAt("room-count"));
     expect(
       container.querySelector('[data-tab-id="room-count"]')?.getAttribute("aria-selected")
     ).toBe("true");
-    await act(async () => {
+    await act(async () =>
       roomCount?.dispatchEvent(
         new dom.window.KeyboardEvent("keydown", { bubbles: true, key: "ArrowRight" })
-      );
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    });
+      )
+    );
+    await until(isAt("hotels"));
     expect(container.querySelector('[data-tab-id="hotels"]')?.getAttribute("aria-selected")).toBe(
       "true"
     );
@@ -192,16 +200,16 @@ describe("Mounted portal tabs", () => {
     document.body.append(container);
     const root = createRoot(container);
     await act(async () => root.render(<Harness selectionMode="manual" />));
-    await settleTabs();
+    await tabsAreReady(container);
 
     const rooming = container.querySelector('[data-tab-id="rooming"]');
     rooming?.focus();
-    await act(async () => {
+    await act(async () =>
       rooming?.dispatchEvent(
         new dom.window.KeyboardEvent("keydown", { bubbles: true, key: "ArrowLeft" })
-      );
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    });
+      )
+    );
+    await until(() => document.activeElement?.getAttribute("data-tab-id") === "hotels");
 
     expect(document.activeElement?.getAttribute("data-tab-id")).toBe("hotels");
     expect(container.querySelector('[data-tab-id="rooming"]')?.getAttribute("aria-selected")).toBe(

@@ -470,6 +470,35 @@ describe("ExecuteModalCommand", () => {
     ]);
   });
 
+  test("A cleared travel batch owner is emptied on a saved batch and left out of a new one", async () => {
+    const owners = { contractingOwnerId: "", contractingOwnerName: "", tourManagerName: "" };
+    const trip = {
+      confirmedPax: "8",
+      destination: "Singapore",
+      roomCount: "4",
+      status: "Open",
+      travelEndDate: "2026-09-08",
+      travelStartDate: "2026-09-01",
+    };
+    const { deps, calls } = makeDeps();
+    await executeModalCommand({
+      deps,
+      form: { ...trip, ...owners, entityId: "batch_1", jobCardId: "job_1" },
+      modal: "travelBatch",
+    });
+    await executeModalCommand({
+      deps,
+      form: { ...trip, ...owners, jobCardId: "job_1" },
+      modal: "travelBatch",
+    });
+    const [[updated, saved], [created, fresh]] = calls;
+    expect([updated, created]).toEqual(["updateTravelBatch", "createTravelBatch"]);
+    expect(saved).toMatchObject(owners);
+    for (const owner of Object.keys(owners)) {
+      expect(fresh).not.toHaveProperty(owner);
+    }
+  });
+
   test("Updates travel batches by travel batch id", async () => {
     const { deps, calls } = makeDeps();
     await executeModalCommand({

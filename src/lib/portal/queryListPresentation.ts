@@ -29,6 +29,42 @@ export function getQueryPrimaryActionKind({
   return canAssignTeams ? "assign" : null;
 }
 
+const DAY_MS = 86_400_000;
+
+/**
+ * How long a query has been in its stage, in whole calendar days of the viewer. `today` is their own
+ * date as YYYY-MM-DD. Null for older queries, whose stage change was never recorded.
+ */
+export function timeInStage(changedAt: string | null | undefined, today: string): string | null {
+  const changed = new Date(changedAt || Number.NaN);
+  const [year = 0, month = 1, day = 1] = today.split("-").map(Number);
+  const from = new Date(changed.getFullYear(), changed.getMonth(), changed.getDate());
+  const days = Math.round((new Date(year, month - 1, day).getTime() - from.getTime()) / DAY_MS);
+  if (Number.isNaN(days)) {
+    return null;
+  }
+  if (days <= 0) {
+    return "Today";
+  }
+  return days === 1 ? "1 day" : `${days} days`;
+}
+
+const DATES_OPEN = "Travel dates need confirmation";
+const DESTINATION_OPEN = "Destination needs confirmation";
+const SCOPE_PENDING = "Ticketing scope pending";
+const COLUMN_OF_REASON = new Map([
+  ["Contracting SPOC unassigned", "contracting-spoc"],
+  [DATES_OPEN, "travel-dates"],
+  [DESTINATION_OPEN, "destination"],
+  [SCOPE_PENDING, "ticketing-scope"],
+]);
+
+/** The list columns that say the same as an attention reason, such as "TBD" under Destination. */
+export function queryAttentionColumns(label: string): string[] {
+  const column = COLUMN_OF_REASON.get(label);
+  return column ? [column] : [];
+}
+
 export function getQueryAttentionLabel(query: QueryAttentionInput): string | null {
   if (query.leadStage === "Lost") {
     const reason = query.lostReasonOther?.trim() || query.lostReason?.trim();
@@ -41,17 +77,17 @@ export function getQueryAttentionLabel(query: QueryAttentionInput): string | nul
     return "Contracting SPOC unassigned";
   }
   if (!query.ticketingScope?.trim()) {
-    return "Ticketing scope pending";
+    return SCOPE_PENDING;
   }
   const needsTicketing = Boolean(query.ticketingScope && query.ticketingScope !== "Not required");
   if (needsTicketing && !query.ticketingOwnerId) {
     return "Ticketing SPOC unassigned";
   }
   if (!query.destination?.trim()) {
-    return "Destination needs confirmation";
+    return DESTINATION_OPEN;
   }
   if (!query.travelStartDate) {
-    return "Travel dates need confirmation";
+    return DATES_OPEN;
   }
   return null;
 }

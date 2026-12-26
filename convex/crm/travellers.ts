@@ -4,12 +4,15 @@ import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internalMutation, mutation, query } from "../_generated/server";
+import { endInviteOnEmailChange } from "../customerTripInvites";
+import { forgetConsentTurns } from "../lib/customerAppConsent";
 import { guestContactArgs, guestContactPatch } from "../lib/guestContacts";
 import { resolveRoomCategory } from "../lib/roomTypes";
 import { roomTypeValidator } from "../lib/roomTypeValidators";
 import type { RuntimeObject } from "../lib/runtimeValues";
 import { isRuntimeString, propertiesWhen } from "../lib/runtimeValues";
 import { appSurfaceValidator, requireConnectTrip } from "./appPilot";
+import { listSet } from "./figureLists";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import { completeJobCardDeletionWorker, failJobCardDeletionOperation } from "./jobCardDeletion";
 import {
@@ -31,6 +34,7 @@ import {
   shouldApplyCementScope,
 } from "./lib";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
+import { deleteFeedbackResponse } from "./lib/feedbackResponseDeletion";
 import { checkPassportName } from "./lib/passportNameExtraction";
 import {
   assertListSearchReady,
@@ -50,9 +54,9 @@ import {
 import {
   applyCrmCreatedAtIndexRange,
   applyCrmCursorFilters,
-  boundedPaginationOptions,
   loadRowsByIdInBatches,
   mapInBoundedBatches,
+  paginateRanges,
 } from "./paginationPolicy";
 import { classifyPassportExpiryUrgency, normalizePassportExpiryDate } from "./passportExpiry";
 import {
@@ -60,19 +64,37 @@ import {
   canReadPassportInStaffWorkspace,
   holdsPassportExpiryAuthority,
 } from "./passportPolicy";
-import { resolveTravellerAccess, travellerInGroupScope } from "./tourManagerGroupScope";
+import {
+  assertStillAsSeen,
+  type SeenValues,
+  seenArgs,
+  seenDate,
+  seenFlag,
+  seenLink,
+  seenText,
+} from "./seenValues";
+import {
+  assertInGroup,
+  assertTravellersInGroup,
+  requireWritableJob,
+  resolveTravellerAccess,
+  resolveTravellerGroupScope,
+  type TravellerGroupScope,
+  travellerInGroupScope,
+} from "./tourManagerGroupScope";
 import {
   logParentalConsentChange,
   parentalConsentDecisionFor,
   publicParentalConsent,
 } from "./travellerGuardianConsent";
-import { parentalConsentNoteProblem } from "./travellerGuardianPolicy";
+import { MAX_GUARDIANS, parentalConsentNoteProblem } from "./travellerGuardianPolicy";
 import {
   assertGuardianSet,
   clearGuardianLinksTo,
   guardianIdsOf,
   guardianOptionsFor,
   guardianSlotsPatch,
+  guardiansInScope,
   minorsCoveredBy,
   travellerGuardianFacts,
 } from "./travellerGuardians";
@@ -257,6 +279,111 @@ type TravellerUpdateArgs = Partial<Omit<TravellerCreateArgs, "jobCardId">> & {
   travellerId: string;
 };
 
+const CONSENT_WORDS = {
+  granted: "Granted",
+  not_recorded: "Not recorded",
+  withdrawn: "Withdrawn",
+} as const;
+
+function ageGroupWords(isMinor: boolean | undefined) {
+  if (isMinor === undefined) {
+    return "";
+  }
+  return isMinor ? "Minor" : "Adult";
+}
+
+/**
+ * The guardians this person's form shows, and the ids to save: a guardian in a group they may not
+ * see is neither named to them nor dropped by their change, and cannot be chosen.
+ */
+async function guardianChangeInScope(
+  ctx: MutationCtx,
+  traveller: Doc<"travellers">,
+  args: { guardianTravellerIds?: string[]; seen?: SeenValues },
+  scope: TravellerGroupScope
+) {
+  const compares = args.seen && "guardianTravellerIds" in args.seen;
+  if (args.guardianTravellerIds) {
+    await assertTravellersInGroup(ctx, scope, ...args.guardianTravellerIds);
+  }
+  if (!compares && (scope.kind === "jobCard" || !args.guardianTravellerIds)) {
+    return { save: args.guardianTravellerIds, shown: guardianIdsOf(traveller) };
+  }
+  const { hidden, shown } = await guardiansInScope(ctx, traveller, scope);
+  const chosen = new Set(args.guardianTravellerIds);
+  const clashes =
+    chosen.size + hidden.length > MAX_GUARDIANS || hidden.some(({ isMinor }) => isMinor === true);
+  if (scope.kind === "batches" && chosen.size > 0 && chosen.size <= MAX_GUARDIANS && clashes) {
+    // The usual reasons would be about a guardian this person does not see.
+    throw new ConvexError(
+      "This traveller's guardians cannot be changed here. Ask Operations of this trip."
+    );
+  }
+  return {
+    save: args.guardianTravellerIds && [
+      ...new Set([...chosen, ...hidden.map(({ _id }) => String(_id))]),
+    ],
+    shown: shown.map(({ _id }) => _id),
+  };
+}
+
+/** What the traveller's form shows, with the same stand-ins `publicTraveller` gives it. */
+function seenTravellerFields(
+  traveller: Doc<"travellers">,
+  shownGuardianIds: readonly Id<"travellers">[]
+) {
+  const consent = publicParentalConsent(traveller);
+  const marketingConsent = traveller.marketingConsent ?? "not_recorded";
+  return {
+    arrivingEarly: seenFlag("Arriving Early", traveller.arrivingEarly),
+    biometricAppointmentDate: seenDate("Biometric Date", traveller.biometricAppointmentDate),
+    contactNo: seenText("Guest cell number", traveller.contactNo),
+    domesticTravelRequired: seenFlag("Domestic Travel Required", traveller.domesticTravelRequired),
+    email: seenText("Guest email", traveller.email),
+    extensionOfTour: seenFlag("Extension of Tour", traveller.extensionOfTour),
+    foodPreference: seenText("Food Preference", traveller.foodPreference),
+    fullName: seenText("Full Name", traveller.fullName),
+    gender: seenText("Gender", traveller.gender),
+    givenName: seenText("Given Name", traveller.givenName),
+    guardianTravellerIds: {
+      label: "Parent / guardian",
+      value: shownGuardianIds.map(String),
+    },
+    guestCompanions: seenText("Guests travelling with", traveller.guestCompanions),
+    guestType: seenText("Guest Type", traveller.guestType),
+    hotelAllocation: seenText("Hotel Allocation", traveller.hotelAllocation),
+    isMinor: {
+      label: "Age group",
+      value: traveller.isMinor ?? null,
+      words: ageGroupWords(traveller.isMinor),
+    },
+    marketingConsent: {
+      label: "Promotional email permission",
+      value: marketingConsent,
+      words: CONSENT_WORDS[marketingConsent],
+    },
+    marketingConsentNote: seenText(
+      "Consent evidence or withdrawal note",
+      traveller.marketingConsentNote
+    ),
+    parentalConsentNote: seenText("Consent note", consent?.note),
+    parentalConsentReceived: seenFlag("Parental consent", consent !== null),
+    passportStatus: seenText("Passport Status", traveller.passportStatus),
+    paymentType: seenText("Payment Type", traveller.paymentType),
+    roomType: seenText("Room Type", resolveRoomCategory(traveller.roomType) ?? "Twin"),
+    specialRequests: seenText("Special Requests", traveller.specialRequests),
+    surname: seenText("Surname", traveller.surname),
+    travelBatchId: seenLink(
+      "Travel in Series",
+      traveller.travelBatchId,
+      traveller.travelBatchReference
+    ),
+    travelDate: seenDate("Travel Date", traveller.travelDate),
+    travelHub: seenText("Travel Hub", traveller.travelHub),
+    visaRequired: seenFlag("Visa Required", traveller.visaRequired),
+  };
+}
+
 function buildTravellerCreateRow(
   args: TravellerCreateArgs,
   access: PortalAccess,
@@ -389,7 +516,8 @@ async function addGuardianPatch(
   ctx: MutationCtx,
   traveller: Doc<"travellers">,
   args: GuardianChangeArgs,
-  patch: RuntimeObject
+  patch: RuntimeObject,
+  scope: TravellerGroupScope
 ) {
   const touchesAge = args.isMinor !== undefined;
   const touchesGuardians = args.guardianTravellerIds !== undefined;
@@ -402,6 +530,11 @@ async function addGuardianPatch(
   }
   if (nextIsMinor === true && traveller.isMinor !== true) {
     const covered = await minorsCoveredBy(ctx, traveller._id);
+    if (!covered.every((minor) => travellerInGroupScope(scope, minor))) {
+      throw new ConvexError(
+        "This traveller's age group cannot be changed here. Ask Operations of this trip."
+      );
+    }
     if (covered.length > 0) {
       throw new ConvexError(
         `${traveller.fullName} is the guardian of ${covered.length === 1 ? "a minor" : `${covered.length} minors`}; unlink them before marking this traveller as a minor`
@@ -513,6 +646,7 @@ export const listPage = query({
     passportStatus: v.optional(v.string()),
     roomType: v.optional(roomTypeValidator),
     search: v.optional(v.string()),
+    show: v.optional(v.literal("withoutHotel")),
     surface: appSurfaceValidator,
     ticketStatus: v.optional(v.string()),
     visaStatus: v.optional(v.string()),
@@ -533,22 +667,38 @@ export const listPage = query({
     }
     const search = args.search?.trim();
     await assertListSearchReady(ctx, "travellers", search);
-    const sourceQuery = buildTravellerListSource(ctx, args, search, normalizedJobCardId);
-    const filteredSource = applyCrmCursorFilters(sourceQuery, {
-      createdAtFrom: search ? args.createdAtFrom : undefined,
-      createdAtTo: search ? args.createdAtTo : undefined,
-      equals: {
-        callingStatus: args.callingStatus,
-        ...propertiesWhen(search && normalizedJobCardId, () => ({
-          jobCardId: String(normalizedJobCardId),
-        })),
-        passportStatus: args.passportStatus,
-        roomType: args.roomType,
-        ticketStatus: args.ticketStatus,
-        visaStatus: args.visaStatus,
-      },
-    });
-    const sourcePage = await filteredSource.paginate(boundedPaginationOptions(args.paginationOpts));
+    const narrow = (source: ReturnType<typeof buildTravellerListSource>) =>
+      applyCrmCursorFilters(source, {
+        createdAtFrom: search ? args.createdAtFrom : undefined,
+        createdAtTo: search ? args.createdAtTo : undefined,
+        equals: {
+          callingStatus: args.callingStatus,
+          ...propertiesWhen(search && normalizedJobCardId, () => ({
+            jobCardId: String(normalizedJobCardId),
+          })),
+          passportStatus: args.passportStatus,
+          roomType: args.roomType,
+          ticketStatus: args.ticketStatus,
+          visaStatus: args.visaStatus,
+        },
+      });
+    const sourcePage = await paginateRanges(
+      args.show && !(search || normalizedJobCardId)
+        ? // No hotel is stored as an empty one, or not at all.
+          [undefined, ""].map((hotelAllocation) =>
+            narrow(
+              ctx.db
+                .query("travellers")
+                .withIndex("by_hotelAllocation_and_createdAt", (q) =>
+                  applyCrmCreatedAtIndexRange(q.eq("hotelAllocation", hotelAllocation), args)
+                )
+                .order("desc")
+            )
+          )
+        : [narrow(buildTravellerListSource(ctx, args, search, normalizedJobCardId))],
+      args.paginationOpts
+    );
+    const set = listSet("travellers", args.show);
     const jobs = await loadRowsByIdInBatches(
       ctx,
       "jobCards",
@@ -582,6 +732,9 @@ export const listPage = query({
     const visibleRows = sourcePage.page.flatMap((traveller) => {
       const job = jobById.get(String(traveller.jobCardId));
       const jobAccess = accessByJobId.get(String(traveller.jobCardId));
+      if (set && !set.holds(traveller, "")) {
+        return [];
+      }
       if (!(job && jobAccess && travellerInGroupScope(jobAccess.scope, traveller))) {
         return [];
       }
@@ -673,9 +826,10 @@ export const getRoomCountSummary = query({
       throw new ConvexError("Room Count can summarize at most 100 visible Job Cards per page");
     }
     const access = await requireStaff(ctx, PERMISSIONS.VIEW_TRAVELLERS);
-    const requestedIds = Array.from(
-      new Set([...(args.jobCardId ? [args.jobCardId] : []), ...args.visibleJobCardIds])
-    );
+    // One Job Card picked: its own totals only, whatever else the page has loaded.
+    const requestedIds = args.jobCardId
+      ? [args.jobCardId]
+      : Array.from(new Set(args.visibleJobCardIds));
     const normalizedIds = requestedIds.map((rawId) => {
       const id = ctx.db.normalizeId("jobCards", rawId);
       if (!id) {
@@ -851,9 +1005,12 @@ export const create = mutation({
       throw new ConvexError("Job Card not found");
     }
     const linkedQuery = job.queryId ? await ctx.db.get("queries", job.queryId) : null;
-    if (!canSeeJobCardRecord(access, job, linkedQuery)) {
+    const scope = await resolveTravellerGroupScope(ctx, access, job, linkedQuery);
+    if (!scope) {
       throw new ConvexError("FORBIDDEN");
     }
+    assertInGroup(scope, { travelBatchId: args.travelBatchId?.trim() });
+    await assertTravellersInGroup(ctx, scope, ...(args.guardianTravellerIds ?? []));
     if (!args.fullName.trim()) {
       throw new ConvexError("Traveller name is required");
     }
@@ -888,7 +1045,8 @@ export const create = mutation({
           ctx,
           inserted,
           { guardianTravellerIds: args.guardianTravellerIds },
-          guardianPatch
+          guardianPatch,
+          scope
         );
         await patchWithE2eOwnership(ctx, "travellers", id, guardianPatch);
       }
@@ -992,6 +1150,7 @@ export const update = mutation({
     passportStatus: v.optional(v.string()),
     paymentType: v.optional(paymentTypeValidator),
     roomType: v.optional(roomTypeValidator),
+    ...seenArgs,
     specialRequests: v.optional(v.string()),
     surname: v.optional(v.string()),
     travelBatchId: v.optional(v.string()),
@@ -1010,16 +1169,15 @@ export const update = mutation({
     if (!traveller) {
       throw new ConvexError("Traveller not found");
     }
-    const job = await ctx.db.get("jobCards", traveller.jobCardId);
-    const linkedQuery = await (job?.queryId
-      ? ctx.db.get("queries", job.queryId)
-      : Promise.resolve(null));
-    if (!(job && canSeeJobCardRecord(access, job, linkedQuery))) {
-      throw new ConvexError("FORBIDDEN");
-    }
+    const { job, scope } = await requireWritableJob(ctx, access, traveller.jobCardId);
+    assertInGroup(scope, traveller, {
+      travelBatchId: args.travelBatchId?.trim() ?? traveller.travelBatchId,
+    });
     if (args.fullName !== undefined && !args.fullName.trim()) {
       throw new ConvexError("Traveller name is required");
     }
+    const guardians = await guardianChangeInScope(ctx, traveller, args, scope);
+    assertStillAsSeen(args, seenTravellerFields(traveller, guardians.shown));
 
     const now = Date.now();
     const patch: RuntimeObject = {
@@ -1036,7 +1194,13 @@ export const update = mutation({
     }
     addOptionalTravellerFields(patch, args);
     addVisaRequirementPatch(patch, args, traveller);
-    await addGuardianPatch(ctx, traveller, args, patch);
+    await addGuardianPatch(
+      ctx,
+      traveller,
+      { guardianTravellerIds: guardians.save, isMinor: args.isMinor },
+      patch,
+      scope
+    );
     const consent = parentalConsentForEdit(
       access,
       traveller.parentalConsent,
@@ -1057,6 +1221,7 @@ export const update = mutation({
       : null;
     patch.travelBatchCode = nextTravelBatch?.batchCode ?? "";
     patch.travelBatchReference = nextTravelBatch?.batchReference ?? "";
+    await endInviteOnEmailChange(ctx, access, { job, nextEmail: args.email, traveller });
     await writeTravellerEdit(ctx, traveller, patch, {
       jobCode: job.jobCode,
       travelBatchReference: nextTravelBatch?.batchReference,
@@ -1099,11 +1264,8 @@ export const updateCallingStatus = mutation({
     if (!traveller) {
       throw new ConvexError("Traveller not found");
     }
-    const job = await ctx.db.get("jobCards", traveller.jobCardId);
-    const linkedQuery = job?.queryId ? await ctx.db.get("queries", job.queryId) : null;
-    if (!(job && canSeeJobCardRecord(access, job, linkedQuery))) {
-      throw new ConvexError("FORBIDDEN");
-    }
+    const { scope } = await requireWritableJob(ctx, access, traveller.jobCardId);
+    assertInGroup(scope, traveller);
     await patchWithE2eOwnership(ctx, "travellers", travellerId, {
       callingStatus: args.callingStatus,
       updatedAt: Date.now(),
@@ -1128,10 +1290,14 @@ export async function deleteTravellerRecord(
   if (!traveller) {
     throw new ConvexError("Traveller not found");
   }
-  const job = await ctx.db.get("jobCards", traveller.jobCardId);
-  const linkedQuery = job?.queryId ? await ctx.db.get("queries", job.queryId) : null;
-  if (!(job && canSeeJobCardRecord(access, job, linkedQuery))) {
-    throw new ConvexError("FORBIDDEN");
+  const { scope } = await requireWritableJob(ctx, access, traveller.jobCardId);
+  assertInGroup(scope, traveller);
+  if (scope.kind === "batches") {
+    // Deleting a guardian also edits their minors, who can travel in another group.
+    const minors = await minorsCoveredBy(ctx, travellerId);
+    if (!minors.every((minor) => travellerInGroupScope(scope, minor))) {
+      throw new ConvexError("You cannot delete this traveller. Ask Operations of this trip.");
+    }
   }
 
   await Promise.all([
@@ -1144,6 +1310,7 @@ export async function deleteTravellerRecord(
     }),
     deleteEntityNotifications(ctx, "traveller", travellerId),
     ctx.db.delete("travellers", travellerId),
+    forgetConsentTurns(ctx, traveller.jobCardId, [travellerId]),
     ctx.scheduler.runAfter(0, internal.crm.travellers.continueTravellerCleanup, {
       mode: "all",
       stage: "passportDetails",
@@ -1155,19 +1322,27 @@ export async function deleteTravellerRecord(
 }
 
 const travellerCleanupStageValidator = v.union(
+  v.literal("customerParentalConsents"),
+  v.literal("customerTripInvites"),
   v.literal("mealPreferences"),
   v.literal("passportDetails"),
   v.literal("roomingListEntries"),
   v.literal("seatAllocations"),
   v.literal("tickets"),
+  v.literal("travelerFeedbackResponses"),
+  v.literal("travellerChecklistStates"),
   v.literal("visaRecords")
 );
 type TravellerCleanupStage =
+  | "customerParentalConsents"
+  | "customerTripInvites"
   | "mealPreferences"
   | "passportDetails"
   | "roomingListEntries"
   | "seatAllocations"
   | "tickets"
+  | "travelerFeedbackResponses"
+  | "travellerChecklistStates"
   | "visaRecords";
 const ALL_TRAVELLER_CLEANUP_STAGES: TravellerCleanupStage[] = [
   "passportDetails",
@@ -1176,6 +1351,10 @@ const ALL_TRAVELLER_CLEANUP_STAGES: TravellerCleanupStage[] = [
   "seatAllocations",
   "mealPreferences",
   "roomingListEntries",
+  "travelerFeedbackResponses",
+  "travellerChecklistStates",
+  "customerTripInvites",
+  "customerParentalConsents",
 ];
 const PRIVATE_TRAVELLER_CLEANUP_STAGES: TravellerCleanupStage[] = [
   "passportDetails",
@@ -1186,6 +1365,30 @@ const travellerCleanupResultValidator = v.object({
   complete: v.boolean(),
   deleted: v.number(),
 });
+
+/** A minor's consents go with the minor: they cover the minor's trip, not the guardian's. */
+async function nextCleanupRows(
+  ctx: MutationCtx,
+  stage: TravellerCleanupStage,
+  travellerId: Id<"travellers">
+) {
+  if (stage === "customerParentalConsents") {
+    return await ctx.db
+      .query(stage)
+      .withIndex("by_minorTravellerId_and_recordedAt", (q) => q.eq("minorTravellerId", travellerId))
+      .take(CASCADE_DELETE_PAGE_SIZE);
+  }
+  if (stage === "customerTripInvites") {
+    return await ctx.db
+      .query(stage)
+      .withIndex("by_travellerId_and_createdAt", (q) => q.eq("travellerId", travellerId))
+      .take(CASCADE_DELETE_PAGE_SIZE);
+  }
+  return await ctx.db
+    .query(stage)
+    .withIndex("by_travellerId", (q) => q.eq("travellerId", travellerId))
+    .take(CASCADE_DELETE_PAGE_SIZE);
+}
 
 export const continueTravellerCleanup = internalMutation({
   args: {
@@ -1201,10 +1404,7 @@ export const continueTravellerCleanup = internalMutation({
       if (!travellerId) {
         throw new Error("Invalid traveller cleanup identity");
       }
-      const rows = await ctx.db
-        .query(args.stage)
-        .withIndex("by_travellerId", (q) => q.eq("travellerId", travellerId))
-        .take(CASCADE_DELETE_PAGE_SIZE);
+      const rows = await nextCleanupRows(ctx, args.stage, travellerId);
       const notifications: Array<{ entityId: string; entityType: string }> = [];
       await Promise.all(
         rows.map(async (row) => {
@@ -1213,6 +1413,10 @@ export const continueTravellerCleanup = internalMutation({
           }
           if (args.stage === "tickets") {
             notifications.push({ entityId: String(row._id), entityType: "ticket" });
+          }
+          if ("photoCount" in row) {
+            await deleteFeedbackResponse(ctx, row);
+            return;
           }
           await ctx.db.delete(args.stage, row._id);
           if (args.stage === "tickets" || args.stage === "visaRecords") {

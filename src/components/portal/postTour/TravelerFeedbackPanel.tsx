@@ -8,16 +8,19 @@ import {
 import { useAction, useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import type { Infer } from "convex/values";
-import { useId, useState } from "react";
+import { useState } from "react";
+import { PortalForm } from "@/components/portal/PortalForm";
+import { Input, Select } from "@/components/portal/PortalModalForm";
 import { Button } from "@/components/ui/application-button";
-import { Input } from "@/components/ui/application-field";
-import { inputVariants } from "@/components/ui/application-field-variants";
 import { formatDisplayDate } from "@/lib/formatDate";
 import { MoreRows } from "../travel/TravelWorkspaceUi";
+import { travelError } from "../travel/travelPresentation";
 import { useActiveOperationReferenceNow } from "../workspace/usePortalReferenceClock";
 import { type FeedbackJob, FeedbackPhotoPreview } from "./PostTourFeedbackView";
 
 type ResponseEntry = Infer<typeof travelerFeedbackResponseValidator>;
+const EXPIRY_OPTIONS = [7, 14, 30].map((days) => ({ label: `${days} days`, value: String(days) }));
+
 type FeedbackRequest = FunctionReturnType<
   typeof api.crm.travelerFeedback.listRequests
 >["page"][number];
@@ -48,13 +51,15 @@ function RequestRow({ request, referenceNow }: { request: FeedbackRequest; refer
     state = `Open until ${formatDisplayDate(new Date(request.expiresAt).toISOString().slice(0, 10))}`;
   }
   return (
-    <li className="border-brand-border border-t py-4">
-      <p className="break-words font-medium text-sm">{request.publicTripLabel}</p>
-      <p className="mt-1 text-brand-muted text-xs">
-        {state} · {request.responseCount} responses
-      </p>
+    <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
+      <div className="min-w-0">
+        <p className="break-words font-medium text-brand-dark text-sm">{request.publicTripLabel}</p>
+        <p className="mt-0.5 text-[length:var(--portal-meta-size)] text-brand-muted tabular-nums">
+          {state} · {request.responseCount} responses
+        </p>
+      </div>
       {active ? (
-        <div className="mt-2 flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           {confirm ? (
             <>
               <span className="text-sm">Close this link to new responses?</span>
@@ -66,14 +71,14 @@ function RequestRow({ request, referenceNow }: { request: FeedbackRequest; refer
               </Button>
             </>
           ) : (
-            <Button className="min-h-11" onClick={ask} type="button" variant="bare">
+            <Button onClick={ask} type="button" variant="small">
               Revoke link
             </Button>
           )}
         </div>
       ) : null}
       {error ? (
-        <p className="mt-2 text-red-700 text-sm" role="alert">
+        <p className="w-full text-portal-danger text-sm" role="alert">
           {error}
         </p>
       ) : null}
@@ -82,7 +87,6 @@ function RequestRow({ request, referenceNow }: { request: FeedbackRequest; refer
 }
 
 function RequestComposer({ job }: { job: FeedbackJob }) {
-  const id = useId();
   const referenceNow = useActiveOperationReferenceNow(true);
   const create = useAction(api.crm.travelerFeedbackActions.createRequest);
   const requests = usePaginatedQuery(
@@ -96,9 +100,7 @@ function RequestComposer({ job }: { job: FeedbackJob }) {
   const [link, setLink] = useState("");
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
-  const changeLabel = (event: React.ChangeEvent<HTMLInputElement>) => setLabel(event.target.value);
-  const changeDays = (event: React.ChangeEvent<HTMLSelectElement>) =>
-    setDays(Number(event.target.value));
+  const changeDays = (value: string) => setDays(Number(value));
   const make = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setBusy(true);
@@ -126,116 +128,143 @@ function RequestComposer({ job }: { job: FeedbackJob }) {
     }
   };
   return (
-    <details className={travelFormCard} open>
-      <summary className="min-h-11 cursor-pointer font-heading font-semibold text-lg focus-visible:outline-2 focus-visible:outline-citius-blue">
+    <section aria-labelledby="ask-travellers" className="max-w-3xl">
+      <h3 className="font-heading font-semibold text-base text-brand-dark" id="ask-travellers">
         Ask travellers for feedback
-      </summary>
-      <p className="mt-2 text-brand-muted text-sm leading-relaxed">
+      </h3>
+      <p className="mt-0.5 text-[length:var(--portal-meta-size)] text-brand-muted">
         Create a link for this tour. Anyone with it can submit feedback until it expires or you
         revoke it.
       </p>
-      <form className="mt-5 space-y-4" onSubmit={make}>
-        <label className="block space-y-1" htmlFor={`${id}-label`}>
-          <span className="font-semibold text-sm">Trip name travellers will see</span>
+      <PortalForm className="mt-4" onSubmit={make}>
+        <fieldset
+          className="grid min-w-0 gap-4 sm:grid-cols-[minmax(0,1fr)_9rem] sm:items-end"
+          disabled={busy}
+        >
           <Input
-            className="bg-white"
-            disabled={busy}
-            id={`${id}-label`}
+            id={undefined}
+            label="Trip name travellers will see"
             maxLength={120}
-            onChange={changeLabel}
+            onChange={setLabel}
+            placeholder={undefined}
             required
             value={label}
           />
-        </label>
-        <label className="block space-y-1" htmlFor={`${id}-expiry`}>
-          <span className="font-semibold text-sm">Link stays open for</span>
-          <select
-            className={`${inputVariants({ surface: "staff" })} bg-white`}
-            disabled={busy}
-            id={`${id}-expiry`}
+          <Select
+            label="Link stays open for"
             onChange={changeDays}
-            value={days}
+            options={EXPIRY_OPTIONS}
+            value={String(days)}
+          />
+          <Button
+            className="justify-self-start max-sm:w-full"
+            disabled={busy}
+            loading={busy}
+            type="submit"
+            variant="primary"
           >
-            <option value={7}>7 days</option>
-            <option value={14}>14 days</option>
-            <option value={30}>30 days</option>
-          </select>
-        </label>
-        <Button disabled={busy} loading={busy} type="submit" variant="primary">
-          Create feedback link
-        </Button>
-      </form>
+            Create feedback link
+          </Button>
+        </fieldset>
+      </PortalForm>
       {link ? (
-        <div className="mt-5 space-y-3 rounded-2xl border border-brand-border bg-white p-4">
-          <label className="block space-y-1" htmlFor={`${id}-link`}>
-            <span className="font-semibold text-sm">Traveller feedback link</span>
-            <Input id={`${id}-link`} readOnly value={link} />
-          </label>
+        <div className="mt-4 grid gap-x-4 gap-y-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+          <Input
+            id={undefined}
+            label="Traveller feedback link"
+            onChange={setLink}
+            placeholder={undefined}
+            readOnly
+            value={link}
+          />
           <Button onClick={copy} type="button" variant="outline">
             Copy link
           </Button>
-          <p className="text-brand-muted text-xs">
-            Copy this link before leaving the page. You can revoke it below.
+          <p className="text-[length:var(--portal-meta-size)] text-brand-muted sm:col-span-2">
+            Copy this link before you close this tour. It is not shown again. You can revoke it
+            below.
           </p>
         </div>
       ) : null}
-      <p aria-live="polite" className="mt-3 text-brand-muted text-sm empty:hidden" role="status">
+      <p
+        aria-live="polite"
+        className={status ? "mt-3 text-portal-success text-sm" : ""}
+        role="status"
+      >
         {status}
       </p>
       {error ? (
-        <p className="mt-3 text-red-700 text-sm" role="alert">
+        <p className="mt-3 text-portal-danger text-sm" role="alert">
           {error}
         </p>
       ) : null}
-      <details className="mt-5">
-        <summary className="min-h-11 cursor-pointer font-semibold text-sm focus-visible:outline-2 focus-visible:outline-citius-blue">
+      <details className="mt-4 border-brand-border border-t">
+        <summary className="min-h-11 cursor-pointer content-center font-medium text-brand-dark text-sm">
           Feedback links
         </summary>
-        <ul>
+        <ul className="divide-y divide-brand-border">
           {requests.results.map((request) => (
             <RequestRow key={request.id} referenceNow={referenceNow} request={request} />
           ))}
         </ul>
         {requests.status !== "LoadingFirstPage" && !requests.results.length ? (
-          <p className="text-brand-muted text-sm">No feedback links created yet.</p>
+          <p className="pb-3 text-brand-muted text-sm">No feedback links created yet.</p>
         ) : null}
-        <MoreRows loadMore={requests.loadMore} status={requests.status} />
+        <MoreRows noun={["feedback link", "feedback links"]} page={requests} />
       </details>
-    </details>
+    </section>
   );
 }
 
-function TravelerResponseCard({ entry }: { entry: ResponseEntry }) {
+/** The app always sends a name; without one, it was taken off. A link's form may be left unsigned. */
+function respondent(entry: ResponseEntry) {
+  return entry.respondentName || (entry.source === "app" ? "Name removed" : "Traveller");
+}
+
+const sentFrom = (entry: ResponseEntry) =>
+  entry.source === "app" ? "From the app" : "From a feedback link";
+
+function TravelerResponseCard({
+  entry,
+  withTour,
+}: {
+  entry: ResponseEntry;
+  /** Says which tour it is about, where answers of several stand together. */
+  withTour: boolean;
+}) {
+  const { clientName, destination, jobCode } = entry.job;
   return (
-    <article className={`${travelCard} space-y-5`}>
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h3 className="break-words font-heading font-semibold text-lg">
-            {entry.respondentName || "Traveller"}
-          </h3>
-          <p className="mt-1 break-words text-brand-muted text-xs">
-            {entry.job.jobCode} · {entry.job.clientName} · {entry.job.destination}
+    <article className="space-y-4 border-brand-border border-t py-6">
+      <header className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h4 className="break-words font-semibold text-brand-dark text-sm">{respondent(entry)}</h4>
+          <p className="mt-0.5 break-words text-[length:var(--portal-meta-size)] text-brand-muted">
+            {[sentFrom(entry), ...(withTour ? [jobCode, clientName, destination] : [])]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
         </div>
         <time
-          className="text-brand-muted text-xs"
+          className="shrink-0 text-[length:var(--portal-meta-size)] text-brand-muted tabular-nums"
           dateTime={new Date(entry.createdAt).toISOString()}
         >
-          {formatDisplayDate(new Date(entry.createdAt).toISOString().slice(0, 10))}
+          {formatDisplayDate(entry.createdAt)}
         </time>
       </header>
       {TRAVELER_FEEDBACK_CATEGORIES.map((category) =>
         entry.comments[category.value] ? (
           <section key={category.value}>
-            <h4 className="font-semibold text-brand-dark text-sm">{category.label}</h4>
-            <p className="mt-2 whitespace-pre-wrap break-words text-brand-dark text-sm leading-relaxed">
+            <h5 className="text-[length:var(--portal-meta-size)] text-brand-muted">
+              {category.label}
+            </h5>
+            <p className="mt-0.5 max-w-prose whitespace-pre-wrap break-words text-brand-dark text-sm leading-6">
               {entry.comments[category.value]}
             </p>
           </section>
         ) : null
       )}
       {entry.photos.length ? (
-        <ul className="grid gap-3 sm:grid-cols-2 [&>li:only-child]:sm:col-span-2">
+        <ul className="@container grid @md:grid-cols-2 gap-3">
           {entry.photos.map((photo) => (
             <li className="min-w-0" key={photo.id}>
               <FeedbackPhotoPreview
@@ -271,33 +300,29 @@ export function TravelerFeedbackPanel({
     { initialNumItems: 30 }
   );
   return (
-    <div
-      className={
-        access?.canManage && job
-          ? "grid items-start gap-6 xl:grid-cols-[minmax(0,360px)_minmax(0,1fr)]"
-          : ""
-      }
-    >
+    <div className="grid gap-10">
       {access?.canManage && job ? <RequestComposer job={job} key={job.jobCardId} /> : null}
-      <section aria-label="Traveller responses" className="min-w-0 max-w-3xl space-y-4">
-        <h2 className="font-heading font-semibold text-lg">
+      <section aria-label="Traveller responses" className="min-w-0 max-w-3xl">
+        <h3 className="mb-3 font-heading font-semibold text-base text-brand-dark">
           {job ? "Traveller responses for this tour" : "Latest traveller responses"}
-        </h2>
-        {responses.status === "LoadingFirstPage" ? <p role="status">Loading responses...</p> : null}
+        </h3>
+        {responses.status === "LoadingFirstPage" ? (
+          <p className="text-brand-muted text-sm" role="status">
+            Loading responses...
+          </p>
+        ) : null}
         {responses.status !== "LoadingFirstPage" && !responses.results.length ? (
-          <p className={`${travelCard} text-brand-muted text-sm`}>
+          <p className="text-brand-muted text-sm">
             {job
               ? "No traveller responses for this tour yet."
-              : "No traveller responses yet. Choose a Job Card to create a feedback link."}
+              : "No traveller responses yet. Open a Job Card in the list to create a feedback link."}
           </p>
         ) : null}
         {responses.results.map((entry) => (
-          <TravelerResponseCard entry={entry} key={entry.id} />
+          <TravelerResponseCard entry={entry} key={entry.id} withTour={!job} />
         ))}
-        <MoreRows loadMore={responses.loadMore} status={responses.status} />
+        <MoreRows noun={["response", "responses"]} page={responses} />
       </section>
     </div>
   );
 }
-
-import { travelCard, travelError, travelFormCard } from "../travel/travelPresentation";

@@ -2,6 +2,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { act } from "react";
+import { dialogIsGone, until } from "@/components/portal/portalTestWaits";
 
 const REDUCED_MOTION_QUERY = /prefers-reduced-motion:\s*reduce/;
 const doNothing = () => undefined;
@@ -67,7 +68,8 @@ describe("Mounted GalleryGrid", () => {
     expect(tiles[0].getAttribute("aria-label")).toContain("Sunrise over the Himalayas");
     tiles[0].focus();
     await act(async () => tiles[0].click());
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 350)));
+    const named = () => document.activeElement?.getAttribute("aria-label");
+    await until(() => named() === "Close gallery");
 
     const dialog = document.body.querySelector('[role="dialog"]');
     expect(dialog).not.toBeNull();
@@ -84,7 +86,7 @@ describe("Mounted GalleryGrid", () => {
     await act(async () =>
       dialog.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" }))
     );
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
+    await until(() => dialogIsGone(tiles[0]));
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(tiles[0]);
 

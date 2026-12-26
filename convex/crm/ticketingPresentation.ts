@@ -37,6 +37,16 @@ export const publicPnr = (pnr: Doc<"pnrs">, job: Doc<"jobCards">) => ({
   updatedAt: new Date(pnr.updatedAt).toISOString(),
 });
 
+/**
+ * The flight on the ticket's PNR. Whoever reads a ticket can see its Job Card, and the PNR read asks
+ * for the PNR's own Job Card, so a PNR kept under another one gives nothing away here.
+ */
+function ticketFlight(ticket: Doc<"tickets">, pnr: Doc<"pnrs"> | null) {
+  return pnr && pnr.jobCardId === ticket.jobCardId
+    ? { airline: pnr.airline, route: pnr.route }
+    : { airline: "", route: "" };
+}
+
 export const publicTicket = (
   ticket: Doc<"tickets">,
   traveller: Doc<"travellers"> | null,
@@ -44,6 +54,7 @@ export const publicTicket = (
   job: Doc<"jobCards">,
   travelBatch: Doc<"travelBatches"> | null = null
 ) => ({
+  ...ticketFlight(ticket, pnr),
   cabinClass: ticket.cabinClass ?? "",
   clientName: job?.clientName ?? "",
   createdAt: new Date(ticket.createdAt).toISOString(),

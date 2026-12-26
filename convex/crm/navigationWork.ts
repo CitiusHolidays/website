@@ -2,7 +2,12 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { authorizedCustomerIdentityIds } from "../lib/customerIdentityAccess";
 import { hasOwnKey } from "../lib/runtimeValues";
-import { canSeeJobCardRecord, canSeeProposalRecord, canSeeQueryRecord } from "./lib/recordScope";
+import {
+  canSeeEveryJobCard,
+  canSeeJobCardRecord,
+  canSeeProposalRecord,
+  canSeeQueryRecord,
+} from "./lib/recordScope";
 import { PERMISSIONS as P } from "./lib/rolePolicy";
 import type { PortalAccess } from "./lib/staffAccess";
 import { requiresTicketingSpocAssignment } from "./ticketingIntakePolicy";
@@ -32,14 +37,20 @@ export interface NavigationWorkState {
 }
 type WorkCount = Pick<NavigationWorkState, "complete" | "count">;
 interface Job {
-  linked: Doc<"queries"> | null;
+  /** The query behind the Job Card, read only when it is asked for. */
+  linked: () => Promise<Doc<"queries"> | null>;
   row: Doc<"jobCards">;
 }
+type JobOwner = "contractingOwnerId" | "operationsOwnerId" | "ticketingOwnerId";
 interface Reader {
   access: PortalAccess;
   authIds: string[];
   ctx: QueryCtx;
+  /** The Job Card, if the reader may see it. */
   job: (id: Id<"jobCards">) => Promise<Job | null>;
+  jobRow: (id: Id<"jobCards">) => Promise<Doc<"jobCards"> | null>;
+  /** The Job Cards one duty of which this person has, or nobody has. */
+  jobsWith: (duty: JobOwner, holder: "nobody" | "reader") => Promise<Doc<"jobCards">[]>;
   proposalQueries: (
     row: Doc<"proposals">
   ) => Promise<{ complete: boolean; linked: Doc<"queries">[] }>;
@@ -51,7 +62,7 @@ const hasRole = (access: PortalAccess, roles: string[]) => {
 };
 const owns = (access: PortalAccess, staffId?: string) =>
   Boolean(staffId && access.staffId === staffId);
-const openQuery = (row: Doc<"queries">) =>
+export const openQuery = (row: Doc<"queries">) =>
   !["Order Confirmed", "Order Lost"].includes(row.salesStatus);
 const salesHead = (access: PortalAccess) => hasRole(access, ["Sales Head", "Admin", "Directors"]);
 const contractingHead = (access: PortalAccess) =>
@@ -60,10 +71,12 @@ const operationsHead = (access: PortalAccess) =>
   hasRole(access, ["Operations Head", "Admin", "Directors"]);
 const ticketingHead = (access: PortalAccess) =>
   hasRole(access, ["Head of Ticketing", "Admin", "Directors"]);
+const ticketOversight = (access: PortalAccess) =>
+  hasRole(access, ["Operations Head", "Head of Ticketing"]);
 const ticketRelated = (access: PortalAccess, row: Doc<"jobCards">) =>
   owns(access, row.operationsOwnerId) ||
   owns(access, row.ticketingOwnerId) ||
-  hasRole(access, ["Operations Head", "Head of Ticketing"]);
+  ticketOversight(access);
 function uniqueRows<Row extends { _id: string }>(batches: Row[][]) {
   return [...new Map(batches.flat().map((row) => [row._id, row])).values()];
 }
@@ -102,19 +115,22 @@ function ownJob(access: PortalAccess, row: Doc<"jobCards">) {
     owns(access, row.ticketingOwnerId)
   );
 }
-function jobWork(reader: Reader, work: Job | null) {
-  if (!work || work.row.status === "Closed") {
+async function jobWork(reader: Reader, row: Doc<"jobCards">) {
+  if (row.status === "Closed") {
     return false;
   }
   const { access } = reader;
-  const { row, linked } = work;
+  const work = await reader.job(row._id);
+  if (!work) {
+    return false;
+  }
   return (
     ownJob(access, row) ||
     (!row.operationsOwnerId && operationsHead(access)) ||
     (!row.contractingOwnerId && contractingHead(access)) ||
     (!row.ticketingOwnerId &&
       ticketingHead(access) &&
-      requiresTicketingSpocAssignment(linked?.ticketingScope))
+      requiresTicketingSpocAssignment((await work.linked())?.ticketingScope))
   );
 }
 function proposalWork(reader: Reader, row: Doc<"proposals">, linked: Doc<"queries">[]) {
@@ -135,6 +151,17 @@ function proposalWork(reader: Reader, row: Doc<"proposals">, linked: Doc<"querie
   );
 }
 
+function takeJobs(ctx: QueryCtx, duty: JobOwner, staffId: Id<"staffUsers"> | undefined) {
+  const jobs = ctx.db.query("jobCards");
+  if (duty === "contractingOwnerId") {
+    return jobs.withIndex("by_contractingOwnerId", (q) => q.eq(duty, staffId)).take(READ_LIMIT + 1);
+  }
+  if (duty === "operationsOwnerId") {
+    return jobs.withIndex("by_operationsOwnerId", (q) => q.eq(duty, staffId)).take(READ_LIMIT + 1);
+  }
+  return jobs.withIndex("by_ticketingOwnerId", (q) => q.eq(duty, staffId)).take(READ_LIMIT + 1);
+}
+
 async function createReader(
   ctx: QueryCtx,
   access: PortalAccess,
@@ -147,6 +174,8 @@ async function createReader(
   }
   const queries = new Map<string, Promise<Doc<"queries"> | null>>();
   const jobs = new Map<string, Promise<Job | null>>();
+  const jobRows = new Map<string, Promise<Doc<"jobCards"> | null>>();
+  const jobsWith = new Map<string, Promise<Doc<"jobCards">[]>>();
   const proposals = new Map<string, ReturnType<Reader["proposalQueries"]>>();
   const query: Reader["query"] = (id) => {
     if (!id) {
@@ -156,15 +185,35 @@ async function createReader(
     queries.set(id, pending);
     return pending;
   };
+  const jobRow: Reader["jobRow"] = (id) => {
+    const pending = jobRows.get(id) ?? ctx.db.get("jobCards", id);
+    jobRows.set(id, pending);
+    return pending;
+  };
   const loadJob = async (id: Id<"jobCards">): Promise<Job | null> => {
-    const row = await ctx.db.get("jobCards", id);
+    const row = await jobRow(id);
     if (!row) {
       return null;
     }
-    const linked = await query(row.queryId);
-    return authIds.some((authUserId) => canSeeJobCardRecord({ ...access, authUserId }, row, linked))
+    const linked = () => query(row.queryId);
+    // The query is read only where it can decide: a role that opens every Job Card needs none.
+    const deciding = canSeeEveryJobCard(access) ? null : await linked();
+    return authIds.some((authUserId) =>
+      canSeeJobCardRecord({ ...access, authUserId }, row, deciding)
+    )
       ? { linked, row }
       : null;
+  };
+  const loadJobsWith = async (duty: JobOwner, holder: "nobody" | "reader") => {
+    const { staffId } = access;
+    if (holder === "reader" && !staffId) {
+      return [];
+    }
+    const rows = await takeJobs(ctx, duty, holder === "reader" ? staffId : undefined);
+    for (const row of rows) {
+      jobRows.set(row._id, Promise.resolve(row));
+    }
+    return rows;
   };
   const loadProposalQueries: Reader["proposalQueries"] = async (row) => {
     const links = await ctx.db
@@ -187,6 +236,13 @@ async function createReader(
     job: (id) => {
       const pending = jobs.get(id) ?? loadJob(id);
       jobs.set(id, pending);
+      return pending;
+    },
+    jobRow,
+    jobsWith: (duty, holder) => {
+      const key = `${duty} ${holder}`;
+      const pending = jobsWith.get(key) ?? loadJobsWith(duty, holder);
+      jobsWith.set(key, pending);
       return pending;
     },
     proposalQueries: (row) => {
@@ -238,50 +294,23 @@ async function contractingCount(reader: Reader) {
   );
 }
 async function jobCount(reader: Reader) {
-  const { ctx, access } = reader;
-  const owners = access.staffId ? [access.staffId] : [];
-  const batches = owners.flatMap((id) => [
-    ctx.db
-      .query("jobCards")
-      .withIndex("by_contractingOwnerId", (q) => q.eq("contractingOwnerId", id))
-      .take(READ_LIMIT + 1),
-    ctx.db
-      .query("jobCards")
-      .withIndex("by_operationsOwnerId", (q) => q.eq("operationsOwnerId", id))
-      .take(READ_LIMIT + 1),
-    ctx.db
-      .query("jobCards")
-      .withIndex("by_ticketingOwnerId", (q) => q.eq("ticketingOwnerId", id))
-      .take(READ_LIMIT + 1),
-  ]);
+  const { access } = reader;
+  const batches = [
+    reader.jobsWith("contractingOwnerId", "reader"),
+    reader.jobsWith("operationsOwnerId", "reader"),
+    reader.jobsWith("ticketingOwnerId", "reader"),
+  ];
   if (contractingHead(access)) {
-    batches.push(
-      ctx.db
-        .query("jobCards")
-        .withIndex("by_contractingOwnerId", (q) => q.eq("contractingOwnerId", undefined))
-        .take(READ_LIMIT + 1)
-    );
+    batches.push(reader.jobsWith("contractingOwnerId", "nobody"));
   }
   if (operationsHead(access)) {
-    batches.push(
-      ctx.db
-        .query("jobCards")
-        .withIndex("by_operationsOwnerId", (q) => q.eq("operationsOwnerId", undefined))
-        .take(READ_LIMIT + 1)
-    );
+    batches.push(reader.jobsWith("operationsOwnerId", "nobody"));
   }
   if (ticketingHead(access)) {
-    batches.push(
-      ctx.db
-        .query("jobCards")
-        .withIndex("by_ticketingOwnerId", (q) => q.eq("ticketingOwnerId", undefined))
-        .take(READ_LIMIT + 1)
-    );
+    batches.push(reader.jobsWith("ticketingOwnerId", "nobody"));
   }
   const rows = await Promise.all(batches);
-  const matches = await Promise.all(
-    uniqueRows(rows).map(async (row) => jobWork(reader, await reader.job(row._id)))
-  );
+  const matches = await Promise.all(uniqueRows(rows).map((row) => jobWork(reader, row)));
   return summary(rows, matches);
 }
 async function proposalCount(reader: Reader) {
@@ -295,7 +324,32 @@ async function proposalCount(reader: Reader) {
     count: rows.filter((row, index) => proposalWork(reader, row, links[index].linked)).length,
   };
 }
-async function ticketCount(reader: Reader) {
+async function ticketWork(reader: Reader, id: Id<"jobCards">) {
+  const row = await reader.jobRow(id);
+  return (
+    row !== null &&
+    row.status !== "Closed" &&
+    ticketRelated(reader.access, row) &&
+    (await reader.job(id)) !== null
+  );
+}
+/** Tickets are work for their heads, and for whoever has an open Job Card's operations or ticketing. */
+async function mayHaveTicketWork(reader: Reader) {
+  if (ticketOversight(reader.access)) {
+    return true;
+  }
+  const batches = await Promise.all([
+    reader.jobsWith("operationsOwnerId", "reader"),
+    reader.jobsWith("ticketingOwnerId", "reader"),
+  ]);
+  return batches.some(
+    (rows) => rows.length > READ_LIMIT || rows.some((row) => row.status !== "Closed")
+  );
+}
+async function ticketCount(reader: Reader): Promise<WorkCount> {
+  if (!(await mayHaveTicketWork(reader))) {
+    return { complete: true, count: 0 };
+  }
   const batches = await Promise.all(
     TICKET_WORK.map((status) =>
       reader.ctx.db
@@ -305,12 +359,7 @@ async function ticketCount(reader: Reader) {
     )
   );
   const matches = await Promise.all(
-    uniqueRows(batches).map(async (row) => {
-      const work = await reader.job(row.jobCardId);
-      return Boolean(
-        work && work.row.status !== "Closed" && ticketRelated(reader.access, work.row)
-      );
-    })
+    uniqueRows(batches).map((row) => ticketWork(reader, row.jobCardId))
   );
   return summary(batches, matches);
 }
@@ -373,10 +422,11 @@ async function jobDestinations(reader: Reader, entityId: string) {
     "Admin",
     "Directors",
   ]);
-  const salesOwner = Boolean(
-    work.linked?.salesOwnerId && reader.authIds.includes(work.linked.salesOwnerId)
-  );
-  return ownJob(reader.access, work.row) || oversight || salesOwner ? ["/portal/job-cards"] : [];
+  if (ownJob(reader.access, work.row) || oversight) {
+    return ["/portal/job-cards"];
+  }
+  const salesOwnerId = (await work.linked())?.salesOwnerId;
+  return salesOwnerId && reader.authIds.includes(salesOwnerId) ? ["/portal/job-cards"] : [];
 }
 async function ticketDestinations(reader: Reader, entityId: string) {
   const id = reader.ctx.db.normalizeId("tickets", entityId);
@@ -384,10 +434,7 @@ async function ticketDestinations(reader: Reader, entityId: string) {
   if (!(row && TICKET_WORK.some((status) => status === row.ticketStatus))) {
     return [];
   }
-  const work = await reader.job(row.jobCardId);
-  return work && work.row.status !== "Closed" && ticketRelated(reader.access, work.row)
-    ? ["/portal/tickets", "/portal/ticketing"]
-    : [];
+  return (await ticketWork(reader, row.jobCardId)) ? ["/portal/tickets", "/portal/ticketing"] : [];
 }
 const DESTINATION_READERS = {
   jobCard: jobDestinations,

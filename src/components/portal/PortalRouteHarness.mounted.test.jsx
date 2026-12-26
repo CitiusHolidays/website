@@ -2,28 +2,40 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { act, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { drawBothRowLayouts } from "@/components/portal/rowLayoutTestDom";
 import { resolveTabId } from "@/lib/portal/portalTabs";
 import { parseUrlFilterState, serializeUrlFilterState } from "@/lib/portal/urlFilterState";
-import { PortalFilterActionsProvider } from "./PortalFilterActions";
-import { PortalTabs } from "./PortalTabs";
-import { SelectableDataTable } from "./SelectableDataTable";
 
 const noop = () => undefined;
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   url: "https://citiusholidays.com/portal/hotels",
 });
 
-beforeAll(() => {
+let PortalFilterActionsProvider;
+let PortalTabs;
+let SelectableDataTable;
+
+beforeAll(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   globalThis.window = dom.window;
   globalThis.document = dom.window.document;
   globalThis.HTMLElement = dom.window.HTMLElement;
+  globalThis.Element = dom.window.Element;
+  globalThis.MouseEvent = dom.window.MouseEvent;
+  globalThis.PointerEvent = dom.window.PointerEvent;
   globalThis.Node = dom.window.Node;
   globalThis.KeyboardEvent = dom.window.KeyboardEvent;
   globalThis.Event = dom.window.Event;
   globalThis.PopStateEvent = dom.window.PopStateEvent;
   globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
   globalThis.requestAnimationFrame = (callback) => setTimeout(callback, 0);
+  globalThis.cancelAnimationFrame = clearTimeout;
+  // Base UI picks its layout effects when it loads, so the document has to exist first.
+  [{ PortalFilterActionsProvider }, { PortalTabs }, { SelectableDataTable }] = await Promise.all([
+    import("./PortalFilterActions"),
+    import("./PortalTabs"),
+    import("./SelectableDataTable"),
+  ]);
 });
 
 afterAll(() => dom.window.close());
@@ -285,6 +297,7 @@ describe("Mounted portal route boundary", () => {
         </PortalFilterActionsProvider>
       )
     );
+    await drawBothRowLayouts();
     expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
     expect(container.querySelectorAll('[data-attention="warning"]').length).toBe(2);
 
@@ -296,11 +309,11 @@ describe("Mounted portal route boundary", () => {
     await act(async () => dueHeader.click());
     expect(rowOrder(container).at(-1)).toContain("Bravo");
 
-    const details = container.querySelector("details");
-    details.open = true;
-    const dueVisibility = [...details.querySelectorAll('[role="checkbox"]')].find((checkbox) =>
-      checkbox.textContent.includes("Due")
+    const columnsMenu = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent.trim() === "Columns"
     );
+    await act(async () => columnsMenu.click());
+    const dueVisibility = document.querySelector('[role="checkbox"][aria-label="Due column"]');
     await act(async () => dueVisibility.click());
     expect(container.querySelector('th[aria-sort="descending"]')).toBeNull();
 
@@ -320,8 +333,7 @@ describe("Mounted portal route boundary", () => {
     const root = createRoot(container);
     await act(async () => root.render(<PaginatedGridHarness />));
 
-    expect(container.textContent).toContain("Page 1 of 2");
-    expect(container.textContent).toContain("Showing 1–25 of 30 loaded");
+    expect(container.textContent).toContain("1–25 of 30 loaded so far");
 
     const nameHeader = [...container.querySelectorAll("th button")].find((button) =>
       button.textContent.includes("Name")
@@ -339,8 +351,8 @@ describe("Mounted portal route boundary", () => {
       (button) => button.textContent?.trim() === "Next"
     );
     await act(async () => nextPage?.click());
-    expect(container.textContent).toContain("Page 2 of 2");
-    expect(container.textContent).toContain("Showing 26–30 of 30 loaded");
+    expect(container.textContent).toContain("26–30 of 30 loaded so far");
+    expect(rowOrder(container)).toHaveLength(5);
 
     const selectAll = container.querySelector(
       'thead [role="checkbox"][aria-label="Select all visible rows"]'
@@ -353,7 +365,7 @@ describe("Mounted portal route boundary", () => {
     );
     expect(loadMore).not.toBeUndefined();
     await act(async () => loadMore?.click());
-    expect(container.textContent).toContain("Showing 26–31 of 31 loaded");
+    expect(rowOrder(container)).toHaveLength(6);
     expect(container.querySelector('[role="status"]')?.textContent).toContain("6 records selected");
     expect(container.querySelector('th[aria-sort="ascending"]')).not.toBeNull();
 

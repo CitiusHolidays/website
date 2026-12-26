@@ -26,6 +26,9 @@ export function buildQueryStatusInitial(row) {
   };
 }
 
+/**
+ * @returns {{ initial: ReturnType<typeof buildQueryStatusInitial>, label: string, modal: "queryStatus" | "salesDecision" } | null}
+ */
 export function buildQueryStatusAction(row, has) {
   const isContractingOnly = has(P.MANAGE_CONTRACTING) && !has(P.MANAGE_QUERIES);
   if (!isContractingOnly && ["Order Confirmed", "Order Lost"].includes(row.salesStatus)) {

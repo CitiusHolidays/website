@@ -1,13 +1,15 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
-import { useMutation } from "convex/react";
 import { type FormEvent, useState } from "react";
 import { EntityModal } from "@/components/portal/EntityModal";
 import { usePortalToast } from "@/components/portal/PortalToast";
+import { useDueSoonMutation } from "@/components/portal/useDueSoonMutation";
+import { useFormStillOpen } from "@/components/portal/useFormStillOpen";
 import { createProductionModalCommandAdapter } from "@/lib/portal/modalCommandAdapter";
 import { executeModalCommand } from "@/lib/portal/modalCommandExecutor";
 import { JOB_CARD_MODALS } from "@/lib/portal/modalLifecycle";
+import { UnfinishedSaveError } from "@/lib/portal/recordChanges";
 import { runMutation } from "@/lib/portal/runMutation";
 import { SPREADSHEET_MODALS, TRAVEL_BATCH_MODAL } from "@/lib/portal/workspaceContract";
 import type { PortalTravelBatchModalWorkspaceSlice } from "./portalModalWorkspaceTypes";
@@ -19,11 +21,13 @@ export function TravelBatchEntityModalBridge({
   workspace: PortalTravelBatchModalWorkspaceSlice;
 }) {
   const toast = usePortalToast();
-  const createTravelBatch = useMutation(api.crm.jobCards.createTravelBatch);
-  const updateTravelBatch = useMutation(api.crm.jobCards.updateTravelBatch);
+  const createTravelBatch = useDueSoonMutation(api.crm.jobCards.createTravelBatch);
+  const updateTravelBatch = useDueSoonMutation(api.crm.jobCards.updateTravelBatch);
   const [travelBatchError, setTravelBatchError] = useState("");
   const [travelBatchSaving, setTravelBatchSaving] = useState(false);
-  const [travelBatchSaveFlash, setTravelBatchSaveFlash] = useState(false);
+  const isFormOpen = useFormStillOpen(workspace.modal);
+  const reportLostFailure = (message: string) =>
+    isFormOpen(TRAVEL_BATCH_MODAL) ? "" : toast.error(message);
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     if (workspace.modal !== TRAVEL_BATCH_MODAL) {
@@ -36,7 +40,7 @@ export function TravelBatchEntityModalBridge({
       {
         label: "Save",
         onError: (message: string) => setTravelBatchError(message),
-        showToast: toast,
+        showToast: { error: reportLostFailure, success: toast.success },
         successMessage: "Saved",
       },
       () =>
@@ -59,19 +63,14 @@ export function TravelBatchEntityModalBridge({
           modal: TRAVEL_BATCH_MODAL,
         })
     )
-      .then(
-        () =>
-          new Promise<void>((resolve) => {
-            setTravelBatchSaveFlash(true);
-            setTimeout(resolve, 420);
-          })
-      )
       .then(() => workspace.closeModal())
       .catch((err) => {
+        if (err instanceof UnfinishedSaveError) {
+          workspace.patchForm(err.formPatch);
+        }
         setTravelBatchError(formatConvexError(err, "Unable to save."));
       })
       .finally(() => {
-        setTravelBatchSaveFlash(false);
         setTravelBatchSaving(false);
       });
   };
@@ -113,9 +112,6 @@ export function TravelBatchEntityModalBridge({
       removeFinalizedPdf={workspace.removeFinalizedPdf}
       removeProposalAttachment={workspace.removeProposalAttachment}
       removeQueryAttachment={workspace.removeQueryAttachment}
-      saveFlash={
-        workspace.modal === TRAVEL_BATCH_MODAL ? travelBatchSaveFlash : workspace.saveFlash
-      }
       setPendingExpenseProofFiles={workspace.setPendingExpenseProofFiles}
       setPendingProposalFiles={workspace.setPendingProposalFiles}
       setPendingQueryFiles={workspace.setPendingQueryFiles}

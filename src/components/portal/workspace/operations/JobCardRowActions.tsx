@@ -1,9 +1,40 @@
 "use client";
 
+import {
+  CircleCheck,
+  ClipboardList,
+  Copy,
+  FolderOpen,
+  Layers,
+  MessagesSquare,
+  NotebookText,
+  Pencil,
+  Share2,
+  Ticket,
+  UserMinus,
+  UserRoundCog,
+  UsersRound,
+} from "lucide-react";
 import Link from "next/link";
-
-import { QueryRowActions } from "@/components/portal/QueryRowActions";
-import { Button } from "@/components/ui/application-button";
+import { cloneElement, isValidElement } from "react";
+import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
+import { usePortalToast } from "@/components/portal/PortalToast";
+import {
+  type ActionElement,
+  type OptionalAction,
+  QueryRowActions,
+} from "@/components/portal/QueryRowActions";
+import {
+  JOB_CARD_ASSIGN,
+  JOB_CARD_OWNER_KINDS,
+  type JobCardActionVisibility,
+  jobCardCloseQuestion,
+  jobCardDeleteMessage,
+  jobCardOwnerToAssign,
+  nextJobCardStatus,
+} from "@/lib/portal/jobCardActions";
+import type { JobCardOwnerKind } from "@/lib/portal/jobCardListPresentation";
+import { runMutation } from "@/lib/portal/runMutation";
 import { buildTravelBatchModalInitial, TRAVEL_BATCH_MODAL } from "@/lib/portal/workspaceContract";
 import type {
   JobCardsViewProps,
@@ -11,150 +42,188 @@ import type {
   PortalJobCardListRow,
   PortalModalOpener,
 } from "../portalViewTypes";
-import { DeleteButton, EditButton } from "../portalWorkspaceListUi";
+import { DeleteButton } from "../portalWorkspaceListUi";
+import type { RowHold } from "../useRowDecisions";
 
-export function JobCardRowActions({
-  job,
-  openModal,
-  visibility,
-  updateJobStatus,
-  deleteItem,
-  removeJobCard,
-}: {
+type Icon = typeof Copy;
+
+export interface JobCardRowActionsInput {
   deleteItem: PortalDeleteHandler;
-  job: PortalJobCardListRow;
+  hold: RowHold;
+  isMoving: (row: PortalJobCardListRow) => boolean;
   openModal: PortalModalOpener;
   removeJobCard: JobCardsViewProps["removeJobCard"];
   updateJobStatus: JobCardsViewProps["updateJobStatus"];
-  visibility: {
-    assignContracting: boolean;
-    assignOps: boolean;
-    assignTicketing: boolean;
-    canManage: boolean;
-    canManageTravelBatches: boolean;
-  };
-}) {
-  const { canManage, canManageTravelBatches, assignContracting, assignOps, assignTicketing } =
-    visibility;
-  const showFiles = () => {
-    openModal("commercialFiles", { entityId: String(job.id), entryPoint: "jobCard" });
-  };
-  const assignContractingOwner = () => {
-    openModal("assignContractingOwner", { jobCardId: String(job.id) });
-  };
-  const assignOperationsOwner = () => {
-    openModal("assignOperationsOwner", { jobCardId: String(job.id) });
-  };
-  const assignTicketingOwner = () => {
-    openModal("assignTicketingOwner", { jobCardId: String(job.id) });
-  };
-  const addTravelBatch = () => {
-    openModal(
-      TRAVEL_BATCH_MODAL,
-      buildTravelBatchModalInitial({ job: { ...job, id: String(job.id) } })
+  visibility: JobCardActionVisibility;
+}
+
+const ASSIGN_ICON = {
+  Contracting: UserRoundCog,
+  Operations: UsersRound,
+  Ticketing: Ticket,
+} as const satisfies Record<JobCardOwnerKind, Icon>;
+
+const FEEDBACK = [
+  { Icon: ClipboardList, label: "Internal tour report", view: "report" },
+  { Icon: NotebookText, label: "Earlier team notes", view: "managers" },
+  { Icon: MessagesSquare, label: "Traveller feedback", view: "travellers" },
+] as const;
+
+function menuButton(ItemIcon: Icon, label: string, onSelect: () => void, disabled = false) {
+  return (
+    <button
+      className="portal-small-btn"
+      disabled={disabled}
+      key={label}
+      onClick={onSelect}
+      type="button"
+    >
+      <ItemIcon aria-hidden="true" size={14} />
+      <span>{label}</span>
+    </button>
+  );
+}
+
+/** Joins the groups of the menu. Each one starts apart from the last, whatever of it is allowed. */
+function joinGroups(groups: OptionalAction[][]): ActionElement[] {
+  return groups.flatMap((group, index) => {
+    const [first, ...others] = group.filter((action) => isValidElement(action));
+    return first ? [cloneElement(first, { "data-apart": index > 0 }), ...others] : [];
+  });
+}
+
+function feedbackLinks(jobCardId: string) {
+  return FEEDBACK.map(({ Icon: ItemIcon, label, view }) => (
+    <Link
+      className="portal-small-btn"
+      href={`/portal/post-tour-feedback?jobCardId=${encodeURIComponent(jobCardId)}&view=${view}`}
+      key={view}
+      prefetch={false}
+    >
+      <ItemIcon aria-hidden="true" size={14} />
+      <span>{label}</span>
+    </Link>
+  ));
+}
+
+export function JobCardRowActions({
+  deleteItem,
+  hold,
+  isMoving,
+  job,
+  openModal,
+  removeJobCard,
+  updateJobStatus,
+  visibility,
+}: JobCardRowActionsInput & { job: PortalJobCardListRow }) {
+  const toast = usePortalToast();
+  const { confirm } = usePortalConfirm();
+  const jobCardId = String(job.id);
+  const { canManage, canManageTravelBatches } = visibility;
+  const assignNow = jobCardOwnerToAssign(job, visibility);
+
+  const assign = (kind: JobCardOwnerKind) => openModal(JOB_CARD_ASSIGN[kind].modal, { jobCardId });
+  const copyCode = () =>
+    navigator.clipboard.writeText(job.jobCode).then(
+      () => toast.success(`${job.jobCode} copied.`),
+      () => toast.error("Unable to copy the Job Card code.")
     );
-  };
-  const edit = () => {
-    openModal("jobCard", { entityId: String(job.id), focusedDetailType: "jobCard" });
-  };
-  const share = () => {
-    openModal("addJobCardCollaborator", { jobCardId: String(job.id) });
-  };
-  const unshare = () => {
-    openModal("removeJobCardCollaborator", { jobCardId: String(job.id) });
-  };
-  const advance = () => {
-    updateJobStatus({
-      jobCardId: String(job.id),
-      status: job.status === "Open" ? "In Operations" : "Ready for Departure",
+  const nextStatus = nextJobCardStatus(job.status);
+  const move = (to: NonNullable<typeof nextStatus>, action = "move") =>
+    hold({
+      action,
+      rowId: job.id,
+      save: () =>
+        runMutation({ showToast: toast, successMessage: `${job.jobCode} moved to ${to}.` }, () =>
+          updateJobStatus({ jobCardId, status: to })
+        ),
     });
+  /** The question shows the wait and any refusal itself, so the row behind it only dims. */
+  const askToClose = () => {
+    confirm({ ...jobCardCloseQuestion(job.jobCode), onConfirm: () => move("Closed", "close") });
   };
+  const moveOn = (to: NonNullable<typeof nextStatus>) =>
+    to === "Closed" ? askToClose() : move(to).catch(() => undefined);
   const remove = () => {
     deleteItem(
       job.jobCode,
       removeJobCard,
-      { jobCardId: String(job.id) },
+      { jobCardId },
       {
-        confirmMessage: `Delete ${job.jobCode}? This will also delete linked travellers, passport records, visa records, flight groups and segments, PNRs, tickets, seats, hotels, rooming entries, tour manager assignments, vendors, itineraries, event flows, checklist tasks, invoices, additional services, expenses, proof attachments, approvals, and notifications. This cannot be undone.`,
+        confirmMessage: jobCardDeleteMessage(job.jobCode),
       }
     );
   };
-  const overflowActions = [
-    <Button
-      className="portal-small-btn w-full"
-      key="commercial-files"
-      onClick={showFiles}
-      type="button"
-    >
-      Files
-    </Button>,
-    assignContracting ? (
-      <Button
-        className="portal-small-btn w-full"
-        key="assign-contracting"
-        onClick={assignContractingOwner}
-        type="button"
-      >
-        Assign Contracting
-      </Button>
-    ) : null,
-    assignOps ? (
-      <Button
-        className="portal-small-btn w-full"
-        key="assign-ops"
-        onClick={assignOperationsOwner}
-        type="button"
-      >
-        Assign Ops
-      </Button>
-    ) : null,
-    assignTicketing ? (
-      <Button
-        className="portal-small-btn w-full"
-        key="assign-ticketing"
-        onClick={assignTicketingOwner}
-        type="button"
-      >
-        Assign Ticketing
-      </Button>
-    ) : null,
-    canManageTravelBatches ? (
-      <Button
-        className="portal-small-btn w-full"
-        key="add-batch"
-        onClick={addTravelBatch}
-        type="button"
-      >
-        Add Travel Batch
-      </Button>
-    ) : null,
-    canManage ? <EditButton key="edit" onClick={edit} /> : null,
-    canManage ? (
-      <Button className="portal-small-btn w-full" key="share" onClick={share} type="button">
-        Share
-      </Button>
-    ) : null,
-    canManage && job.hasCollaborators ? (
-      <Button className="portal-small-btn w-full" key="unshare" onClick={unshare} type="button">
-        Unshare
-      </Button>
-    ) : null,
-    canManage ? (
-      <Button className="portal-small-btn w-full" key="advance" onClick={advance} type="button">
-        Advance Status
-      </Button>
-    ) : null,
-    canManage ? <DeleteButton key="delete" label={job.jobCode} onClick={remove} /> : null,
-  ].filter(Boolean);
+
+  const overflowActions = joinGroups([
+    [
+      menuButton(FolderOpen, "Files", () =>
+        openModal("commercialFiles", { entityId: jobCardId, entryPoint: "jobCard" })
+      ),
+      menuButton(Copy, "Copy job card code", copyCode),
+      canManage &&
+        menuButton(Pencil, "Edit", () =>
+          openModal("jobCard", { entityId: jobCardId, focusedDetailType: "jobCard" })
+        ),
+    ],
+    [
+      ...JOB_CARD_OWNER_KINDS.map(
+        (kind) =>
+          visibility[JOB_CARD_ASSIGN[kind].allowed] &&
+          kind !== assignNow &&
+          menuButton(ASSIGN_ICON[kind], `Assign ${JOB_CARD_ASSIGN[kind].team}`, () => assign(kind))
+      ),
+      canManage &&
+        menuButton(Share2, "Share", () => openModal("addJobCardCollaborator", { jobCardId })),
+      canManage &&
+        job.hasCollaborators &&
+        menuButton(UserMinus, "Unshare", () =>
+          openModal("removeJobCardCollaborator", { jobCardId })
+        ),
+    ],
+    [
+      canManageTravelBatches &&
+        menuButton(Layers, "Add Travel Batch", () =>
+          openModal(
+            TRAVEL_BATCH_MODAL,
+            buildTravelBatchModalInitial({ job: { ...job, id: jobCardId } })
+          )
+        ),
+      canManage &&
+        nextStatus &&
+        menuButton(CircleCheck, `Move to ${nextStatus}`, () => moveOn(nextStatus), isMoving(job)),
+    ],
+    feedbackLinks(jobCardId),
+    [
+      canManage && (
+        <DeleteButton
+          className="portal-danger-btn"
+          key="delete"
+          label={job.jobCode}
+          onClick={remove}
+          type="button"
+        />
+      ),
+    ],
+  ]);
 
   return (
     <QueryRowActions
       label={job.jobCode}
       overflowActions={overflowActions}
       primaryAction={
-        <Link className="portal-small-btn" href={`/portal/job-cards/${String(job.id)}`}>
-          Open
-        </Link>
+        assignNow ? (
+          <button
+            className="portal-small-btn"
+            onClick={() => assign(assignNow)}
+            title={`Assign ${JOB_CARD_ASSIGN[assignNow].team}`}
+            type="button"
+          >
+            <span>
+              Assign<span className="md:sr-only"> {JOB_CARD_ASSIGN[assignNow].team}</span>
+            </span>
+          </button>
+        ) : null
       }
     />
   );

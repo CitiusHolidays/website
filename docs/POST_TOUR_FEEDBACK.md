@@ -7,8 +7,8 @@ not create a separate application or change Customer Travel Account access.
 
 ### Structured internal tour report
 
-Open **Feedback** beside a JC number in the Job Card list or detail, then
-**Internal tour report**. The same workspace has a Job Card selector. This is an
+Open a Job Card's **More** menu in the list, or its feedback section, then
+**Internal tour report**. Post-tour feedback in the menu lists every Job Card and opens one beside the list. This is an
 in-app report, not an external feedback invitation.
 
 One current structured report belongs to each JC. Its six sections cover tour
@@ -126,4 +126,4 @@ backend. Desktop and 390 px browser captures use fictional records; the named
 test run is cleaned afterward. Hosted acceptance and production rollout remain
 separate reviewed actions.
 
-Traveller-facing feedback remains a separate tab and retains its existing request links, consent, submission and photo workflow. See [Traveller feedback requests](TRAVELER_FEEDBACK.md). The new internal-report dropdown does not remove guest feedback links.
+Traveller-facing feedback remains a separate tab and retains its existing request links, consent, submission and photo workflow. See [Traveller feedback requests](TRAVELER_FEEDBACK.md). The internal report does not remove guest feedback links.

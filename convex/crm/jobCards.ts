@@ -59,6 +59,7 @@ import {
   travelBatchIdResultValidator,
   travelBatchListPageResultValidator,
 } from "./returnContracts";
+import { seenArgs } from "./seenValues";
 import {
   buildTravelBatchReference as buildTravelBatchReferenceImplementation,
   formatTravelBatchCode as formatTravelBatchCodeImplementation,
@@ -79,7 +80,10 @@ export const listPage = query({
     createdAtTo: v.optional(v.number()),
     paginationOpts: paginationOptsValidator,
     queryType: v.optional(v.string()),
+    /** The reader's own day, YYYY-MM-DD, which "departing" counts from. */
+    referenceDate: v.optional(v.string()),
     search: v.optional(v.string()),
+    show: v.optional(v.union(v.literal("departing"), v.literal("open"))),
     status: v.optional(JOB_CARD_STATUS),
   },
   handler: handleJobCardListPage,
@@ -207,6 +211,7 @@ export const update = mutation({
     destination: v.optional(v.string()),
     jobCardId: v.string(),
     roomCount: v.optional(v.number()),
+    ...seenArgs,
     travelEndDate: v.optional(v.string()),
     travelStartDate: v.optional(v.string()),
   },
@@ -244,6 +249,7 @@ export const updateTravelBatch = mutation({
     operationsOwnerId: v.optional(v.string()),
     operationsOwnerName: v.optional(v.string()),
     roomCount: v.optional(v.number()),
+    ...seenArgs,
     status: v.optional(JOB_CARD_STATUS),
     ticketingOwnerId: v.optional(v.string()),
     ticketingOwnerName: v.optional(v.string()),

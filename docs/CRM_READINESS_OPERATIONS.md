@@ -88,6 +88,18 @@ explicit integrity repair with the internal `crm/listSearch:reconcileAll` entryp
 `{ "force": true }`; this keeps the last complete publication readable while all four source tables
 are traversed in bounded pages. Ordinary cron calls omit `force`.
 
+Stored dashboard totals have two internal repairs. `crm/metricAggregates:reconcileAll` with
+`{ "force": true }` reads every record again, adds the differences, and keeps the last totals
+readable. It cannot mend a total that is already wrong. `crm/metricAggregates:recountProgress` says
+whether it went through every record; `alreadyRunning: false` is also the answer after one that broke
+off an hour ago, and an ordinary call does not start a broken forced one again.
+`crm/metricRebuild:clearAndRebuildStoredTotals` deletes the totals and counts them from nothing.
+Until it ends there is no publication row, so every reader reports `complete: false` and gets no
+stored values. Its place is kept in `dataMigrationRegistry` under `crm-stored-totals-rebuild`, and
+`crm/metricRebuild:rebuildProgress` reads it. The 15-minute job helps on a rebuild that stopped and
+never starts one. While totals are deleted, changed records wait in `crmMetricDirty`. When to use
+which is in [`RELEASE.md`](../RELEASE.md#when-a-stored-total-is-wrong).
+
 Before release, run `bun run test -- convex/crons.test.ts` for the exact local twenty-two-job registry and
 IST boundary contract. Local serialization does not prove installation. After an authorized
 deployment, confirm the names, internal targets, arguments, and schedules in that deployment's

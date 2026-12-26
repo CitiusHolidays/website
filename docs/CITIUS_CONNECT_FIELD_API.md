@@ -44,9 +44,9 @@ For a `"tourManager"` grant, `convex/crm/tourManagerGroupScope.ts` derives the g
   `tourManagerName`;
 - nothing matched: an empty group, never the whole roster.
 
-The group applies to `crm/travellers:listPage` and `getListRow`, `crm/visa:list` and
+The group applies to `crm/travellers:listPage` and `getListRow`, `crm/visa:list`, `getListRow` and
 `listTravellersWithoutVisa`, `crm/ticketing:listTickets`, `getTicketListRow`,
-`listSeatAllocations`, the ticketing dashboard preview, and the traveller rows of
+`listSeatAllocations`, `getSeatListRow`, the ticketing dashboard preview, and the traveller rows of
 `crm/jobCards:getCommandCenter`. A row without a traveller needs whole-Job Card scope. PNRs and
 flight groups carry no traveller names and keep Job Card scope. For a caller without Staff
 Workspace passport access the traveller rows blank `hasPassportScan` (the `passportStatus` word
@@ -66,7 +66,7 @@ All functions require an active staff session. Ids are Convex ids as strings.
 
 | Function | Kind | Args | Returns | Server check |
 | --- | --- | --- | --- | --- |
-| `crm/jobCards:listMyAssignedPage` | query | `{ paginationOpts, status? }` | `PaginationResult<JobCardListRow>`, same row shape as `listPage` | `view:jobCards`; walks the caller's own `Assigned` assignments, one row per Job Card, then `canSeeJobCardRecord` |
+| `crm/jobCards:listMyAssignedPage` | query | `{ paginationOpts, status? }` | a page of Job Cards, same row shape as `listPage` | `view:jobCards`; walks the caller's own `Assigned` assignments, one row per Job Card, then `canSeeJobCardRecord` |
 | `crm/travellers:listPage` | query | unchanged | unchanged | rows narrowed to the caller's group for a Tour Manager-only grant |
 | `crm/fieldSync:pushHeadcountStop` | mutation | `{ clientStopId, clientUpdatedAt?, day: "YYYY-MM-DD", jobCardId, label, presentTravellerIds: string[], startedAt: ms, travelBatchId? }` | `{ applied, id, ignoredTravellerIds }` | `view:travellers`, Job Card visible, batch inside the caller's group |
 | `crm/fieldSync:recordAnnouncement` | mutation | `{ audience?: "trip", body, clientAnnouncementId, clientUpdatedAt?, jobCardId, recipientTravellerIds, seenByTravellerIds, sharedAt: ms, travelBatchId? }` | `{ applied, id, ignoredTravellerIds }` | as above |
@@ -101,6 +101,12 @@ the announcement list with seen-by counts.
   last-minute drop) of the group or batch at push time, so "X of Y" stays stable if the roster
   changes later.
 - **Days.** `day` is the tour manager's local day and cannot change for an existing stop.
+- **After losing a group.** What was recorded for travellers the writer no longer leads stays as it
+  was: a later push changes only the own group's part of the stop, or the own group's `seenBy` ticks.
+  A stop that holds both names no Travel Batch. A push that still names the lost Travel Batch
+  answers `applied: false` when the row is already on the server, and changes nothing. When it is
+  not there yet, it answers `FORBIDDEN`, now and on every retry: the app should drop that item and
+  tell the tour manager that it was not recorded.
 - **Announcements.** Text and batch are fixed once recorded; later pushes update `seenBy`, which
   is limited to the recorded recipients.
 - **Limits.** 2000 travellers per Job Card for field sync; labels are trimmed to 120 characters,
@@ -112,6 +118,31 @@ the announcement list with seen-by counts.
   author). The same author and `clientRef` return the first expense;
   the same `clientRef` on another Job Card is rejected. Callers without `clientRef` keep today's
   behavior.
+
+## Receipts in parts
+
+A receipt can go up in parts when the line is too slow for one upload address (two minutes for the
+whole file). `generateUploadUrl` and `attachProof` stay as they are, and both ways make the same
+checks (`convex/crm/expenseProofFile.ts`, `requireExpenseProofUploader`).
+
+1. `crm/expenseAttachments:startProofUpload` `{ expenseId, fileName, fileSize, mimeType, sha256,
+   replaces? }` starts an upload or picks it up again: the same person, expense and file always get
+   the same one. It answers `open` (with `uploadId`, `partBytes`, `missingParts`, `expiresAt`),
+   `finished` (this very file is already the receipt) or `hasReceipt` (another receipt is there;
+   start again with its `attachmentId` as `replaces` once the person agrees).
+2. `POST /upload-part` on the Convex site address takes one part as raw bytes, with the Convex token
+   as bearer and the headers `X-Upload-Id` and `X-Upload-Part` (from 0). Parts may come in any order
+   and more than once. A 409 means other bytes are already kept for that part: go on with the next
+   one, finishing decides by the file's hash.
+3. `crm/expenseAttachments:finishProofUpload` `{ uploadId }` joins, checks, stores and attaches in
+   one transaction. It answers `finished`, `incomplete` (with `missingParts`), `hasReceipt`, or
+   `damaged`: the hash was wrong and everything was deleted, so start again.
+
+The limits are in `convex/lib/partUploads.ts`: 32 KiB a part, 8 MiB a file (`UPLOAD_TOO_LARGE_FOR_PARTS`
+above it: use the upload address), 20 open uploads and 40 MiB per person (`UPLOAD_LIMIT_REACHED`).
+Parts are deleted when the upload finishes, three days after it began, and with their expense or the
+person's account. They wait unencrypted, so passport scans must not go this way; the list of purposes
+is closed to keep them out.
 
 ## Field passports
 
@@ -263,19 +294,24 @@ counts, saved views, list-search readiness, the field-updates panel) or narrows 
 **Scope.** `jobCardRecordGrant` gives such a login no office route at all (no owner, collaborator,
 name or linked-query match) and no legacy name match: only its own staff-id assignment, as a
 `"tourManager"` grant narrowed to its group. Queries and proposals are never visible to it.
-`getCommandCenter` returns the Job Card, the itinerary summary, the group's traveller passport
+`getCommandCenter` returns the Job Card, the itinerary summary, the published day plans of the trip
+and of the login's own groups (`plans`), the trip's contacts (`localContacts`), with
+`surface: "connect"` what Operations announced to its own groups (`officeAnnouncements`, counting
+only its own travellers), the trip's photo (`destinationCover`: its one group's own photo, else the
+Job Card's, else the destination's; `focus`, `width` and `height` come with each of
+these), the group's traveller passport
 status words and the group's visa and ticket statuses, with empty invoices, files, hotels,
-rooming, checklist and no linked query.
+rooming, checklist and no linked query. Destination information is not returned to Connect.
 Commercial files, query and proposal attachments and the Proposal Doc are refused, although a
 staff Tour Manager reaches them through the Job Card. `crm/ops:listTourManagers` needs a `jobCardId` the login can see and
 then lists the tour managers on that trip; without it the call is `FORBIDDEN` (the app always
-passes one). Expenses: only the login's own, always on a visible Job Card; submitting for approval
+passes one). `getTourManagerListRow`, for the Staff Workspace, is always `FORBIDDEN`. Expenses: only the login's own, always on a visible Job Card; submitting for approval
 goes to the Job Card's Operations owner (`operationsOwnerId`) for the manager step, then Finance
 (owner decision 5).
 
-**Visa, ticket, PNR and seat rows** (owner decision 6). `crm/visa:list`,
+**Visa, ticket, PNR and seat rows** (owner decision 6). `crm/visa:list`, `getListRow`,
 `listTravellersWithoutVisa`, `crm/ticketing:listTickets`, `getTicketListRow`,
-`listSeatAllocations` and `listPnrs` and the flight itinerary work with the same group narrowing
+`listSeatAllocations`, `getSeatListRow`, `listPnrs`, `getPnrListRow` and the flight itinerary work with the same group narrowing
 as for staff tour managers (PNRs and flight groups keep Job Card scope). None of these rows carries
 passport fields. Traveller rows keep the `passportStatus` word the app shows and blank
 `hasPassportScan` and `passportExpiryDate`. `canReadPassportInStaffWorkspace` refuses an external

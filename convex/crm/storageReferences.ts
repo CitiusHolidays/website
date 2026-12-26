@@ -30,6 +30,7 @@ async function hasStorageReference(ctx: QueryCtx, storageId: Id<"_storage">) {
     postTourThumbnail,
     travelerPhoto,
     travelerThumbnail,
+    tripPhoto,
   ] = await Promise.all([
     ctx.db
       .query("commercialFiles")
@@ -87,6 +88,10 @@ async function hasStorageReference(ctx: QueryCtx, storageId: Id<"_storage">) {
       .query("travelerFeedbackPhotos")
       .withIndex("by_thumbnailStorageId", (q) => q.eq("thumbnailStorageId", storageId))
       .first(),
+    ctx.db
+      .query("tripPhotos")
+      .withIndex("by_storageId", (q) => q.eq("storageId", storageId))
+      .first(),
   ]);
   return Boolean(
     commercial ||
@@ -102,7 +107,8 @@ async function hasStorageReference(ctx: QueryCtx, storageId: Id<"_storage">) {
       postTourPhoto ||
       postTourThumbnail ||
       travelerPhoto ||
-      travelerThumbnail
+      travelerThumbnail ||
+      tripPhoto
   );
 }
 

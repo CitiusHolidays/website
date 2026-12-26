@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { checkRuleDraft, draftFromRule, parseCoordinates, type RuleDraft } from "./ruleDraft";
+import {
+  addressField,
+  addressNameField,
+  checkRuleDraft,
+  draftFromRule,
+  parseCoordinates,
+  type RuleDraft,
+} from "./ruleDraft";
 
 const SAVED = {
   enforcementMode: "report_only" as const,
@@ -67,7 +74,7 @@ describe("checkRuleDraft", () => {
 
   test("Turns a valid form into the saveRule payload", () => {
     const result = checkRuleDraft(draft({ location: "19.2183687, 72.9705434" }), SAVED);
-    expect(result.problems).toEqual([]);
+    expect(result.problems).toEqual({});
     expect(result.submission).toEqual({
       enforcementMode: "report_only",
       geofence: {
@@ -84,13 +91,13 @@ describe("checkRuleDraft", () => {
   });
 
   test("Explains missing and swapped locations in plain words", () => {
-    expect(checkRuleDraft(draft({ location: "" }), SAVED).problems).toContain(
+    expect(checkRuleDraft(draft({ location: "" }), SAVED).problems.location).toBe(
       "Paste the office's location from Google Maps."
     );
-    expect(checkRuleDraft(draft({ location: "151.2, -33.8" }), SAVED).problems[0]).toContain(
+    expect(checkRuleDraft(draft({ location: "151.2, -33.8" }), SAVED).problems.location).toContain(
       "Latitude comes first: -33.8, 151.2."
     );
-    expect(checkRuleDraft(draft({ requirement: "" }), SAVED).problems).toContain(
+    expect(checkRuleDraft(draft({ requirement: "" }), SAVED).problems.requirement).toBe(
       "Choose what this office should check."
     );
   });
@@ -101,7 +108,7 @@ describe("checkRuleDraft", () => {
       requirement: "network",
     });
     // The hidden location field isn't validated or cleared.
-    expect(networkOnly.problems).toEqual([]);
+    expect(networkOnly.problems).toEqual({});
     expect(networkOnly.submission?.geofence).toEqual(SAVED.geofence);
 
     const locationOnly = checkRuleDraft(
@@ -111,7 +118,7 @@ describe("checkRuleDraft", () => {
       }),
       SAVED
     );
-    expect(locationOnly.problems).toEqual([]);
+    expect(locationOnly.problems).toEqual({});
     expect(locationOnly.submission?.networks).toEqual(SAVED.networks);
   });
 
@@ -124,9 +131,33 @@ describe("checkRuleDraft", () => {
       SAVED
     );
     expect(result.submission).toBeNull();
-    expect(result.problems[0]).toContain(`"office wifi" isn't an internet address.`);
-    expect(result.problems).toContain(
+    expect(result.problems[addressField("a")]).toContain(
+      `"office wifi" isn't an internet address.`
+    );
+    expect(result.problems.reason).toBe(
       "Enter a reason of at least 3 characters. It's saved in the audit log."
     );
+  });
+
+  test("Puts each server rule beside the field it is about", () => {
+    const { problems } = checkRuleDraft(
+      draft({
+        accuracy: "5000",
+        networks: [
+          { cidr: "10.0.0.0/2", key: "a", kind: "office", label: "Main" },
+          { cidr: "203.0.113.0/24", key: "b", kind: "office", label: "x".repeat(200) },
+        ],
+        radius: "1",
+      }),
+      SAVED
+    );
+    expect(Object.keys(problems).sort()).toEqual(
+      ["accuracy", addressField("a"), addressNameField("b"), "radius"].sort()
+    );
+  });
+
+  test("Keeps a rule about several fields apart from any one field", () => {
+    const { problems } = checkRuleDraft(draft({ networks: [], requirement: "network" }), SAVED);
+    expect(Object.keys(problems)).toEqual(["rule"]);
   });
 });

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Id } from "../_generated/dataModel";
 import type { ScheduledJob } from "../operationalScheduledJobs";
 import schema from "../schema";
+import { seedEarlier } from "../seedClock.fixture";
 import { modules } from "../test.setup";
 import type { OperationalControlKey } from "./lib/operationalControls";
 import { PRODUCTION_TEST_RECIPES, type ProductionTestRecipeId } from "./lib/productionTestRecipes";
@@ -249,6 +250,7 @@ function createHarness() {
 }
 
 async function seedStaff(t: ReturnType<typeof createHarness>) {
+  const backToNow = seedEarlier();
   await t.run(async (ctx) => {
     for (const fixture of [
       {
@@ -276,6 +278,7 @@ async function seedStaff(t: ReturnType<typeof createHarness>) {
       });
     }
   });
+  backToNow();
 }
 
 function identity(subject: string, email: string) {
@@ -588,7 +591,7 @@ describe("registered exact-Admin Operational Controls", () => {
       commandId: "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
       reason: "Retire coarse controls and initialize the precise catalog.",
     });
-    expect(migrated.initializedControlKeys).toHaveLength(41);
+    expect(migrated.initializedControlKeys).toHaveLength(42);
     const direct = await t.run(async (ctx) => ctx.db.query("operationalControlStates").collect());
     expect(direct.filter((row) => row.key === "email.auth.verification")).toHaveLength(1);
     expect(direct.find((row) => row.key === "email.auth.verification")).toMatchObject({
@@ -661,7 +664,7 @@ describe("registered exact-Admin Operational Controls", () => {
 
     const catalog = await asAdmin.query(listOperationalControls, { at: NOW.getTime() });
 
-    expect(catalog).toHaveLength(41);
+    expect(catalog).toHaveLength(42);
     expect(catalog.map((entry) => entry.key)).toEqual(
       expect.arrayContaining([
         "email.auth.verification",
@@ -998,14 +1001,14 @@ describe("registered exact-Admin Operational Controls", () => {
       expectedRevision: 0,
       reason: "Initialize the exact local release target for source verification.",
     });
-    expect(activated.initializedControlKeys).toHaveLength(41);
+    expect(activated.initializedControlKeys).toHaveLength(42);
     const persisted = await t.run(async (ctx) => ({
       audits: await ctx.db.query("operationalControlAuditEvents").collect(),
       markers: await ctx.db.query("operationalControlPlaneState").collect(),
       states: await ctx.db.query("operationalControlStates").collect(),
     }));
     expect(persisted.markers).toHaveLength(1);
-    expect(persisted.states).toHaveLength(41);
+    expect(persisted.states).toHaveLength(42);
     expect(persisted.audits).toContainEqual(
       expect.objectContaining({ action: "plane_activated", actorName: "Release setup" })
     );

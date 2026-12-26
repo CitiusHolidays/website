@@ -1,17 +1,32 @@
 // biome-ignore-all lint/performance/noJsxPropsBind: mounted test callbacks stay close to their harness.
 // biome-ignore-all lint/suspicious/useAwait: React act callbacks intentionally flush synchronously.
 
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { act } from "react";
+import { lateCode } from "@/lib/portal/lateCode";
 
 let createRoot;
 let PortalAccessProvider;
 let PortalCommandPaletteRoot;
-let PortalCommandPaletteTrigger;
+let PortalConfirmProvider;
 let PortalNavigationPalette;
 
 mock.module("next/navigation", () => ({ usePathname: () => "/portal/travel-schedule" }));
+
+// The palette's late code: loaded like on a quiet page, or held back by a test.
+const windows = { ...(await import("@/components/portal/commandWindows")) };
+let late = windows.commandPalette;
+mock.module("@/components/portal/commandWindows", () => ({
+  ...windows,
+  commandPalette: {
+    ahead: () => late.ahead(),
+    load: () => late.load(),
+    need: () => late.need(),
+    read: () => late.read(),
+    subscribe: (onChange) => late.subscribe(onChange),
+  },
+}));
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   pretendToBeVisual: true,
@@ -65,9 +80,8 @@ beforeAll(async () => {
   dom.window.matchMedia = matchMedia;
   globalThis.matchMedia = matchMedia;
   ({ createRoot } = await import("react-dom/client"));
-  ({ PortalCommandPaletteRoot, PortalCommandPaletteTrigger } = await import(
-    "./PortalCommandPalette.js"
-  ));
+  ({ PortalCommandPaletteRoot } = await import("./PortalCommandPalette.js"));
+  ({ PortalConfirmProvider } = await import("./PortalConfirmDialog"));
   ({ PortalAccessProvider } = await import("./PortalAccessContext"));
   ({ default: PortalNavigationPalette } = await import("./PortalNavigationPalette"));
 });
@@ -78,6 +92,7 @@ function buildWorkspace(overrides = {}) {
   return {
     applySavedView: mock(() => undefined),
     clearAllFilters: mock(() => undefined),
+    filtersActive: true,
     has: (permission) => permission === "manage:queries",
     meta: { title: "Dashboard" },
     navGroups: [
@@ -98,14 +113,53 @@ function buildWorkspace(overrides = {}) {
 
 function Harness({ onSaveView = mock(() => undefined), workspace = buildWorkspace() }) {
   return (
-    <PortalCommandPaletteRoot onSaveView={onSaveView} workspace={workspace}>
-      <PortalCommandPaletteTrigger />
-    </PortalCommandPaletteRoot>
+    <PortalConfirmProvider>
+      <PortalCommandPaletteRoot onSaveView={onSaveView} workspace={workspace}>
+        <button type="button">Page button</button>
+      </PortalCommandPaletteRoot>
+    </PortalConfirmProvider>
   );
 }
 
-async function settle() {
-  await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+// Waits for the state a test needs, so a busy machine takes longer instead of failing.
+async function until(condition, tries = 200) {
+  if (condition()) {
+    return;
+  }
+  if (tries === 0) {
+    throw new Error("The expected state never came");
+  }
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+  await until(condition, tries - 1);
+}
+
+const palette = () => document.querySelector('[role="dialog"]');
+/** What Enter runs: the command the text box points at, which is also the one drawn as marked. */
+const marked = () => {
+  const option = document.querySelector('[role="option"][aria-selected="true"]');
+  const id = document.querySelector('[role="combobox"]')?.getAttribute("aria-activedescendant");
+  return option?.id === id ? option : null;
+};
+const groupNames = (dialog) =>
+  [...dialog.querySelectorAll('[role="group"]')].map(
+    (group) => document.getElementById(group.getAttribute("aria-labelledby")).textContent
+  );
+const paletteReady = () => {
+  const input = document.querySelector('[role="combobox"]');
+  return (
+    input !== null &&
+    document.activeElement === input &&
+    document.documentElement.hasAttribute("data-base-ui-scroll-locked") &&
+    marked() !== null
+  );
+};
+const selected = (label) => () => marked()?.textContent.includes(label) === true;
+const closedOnto = (element) => () => palette() === null && document.activeElement === element;
+
+async function pressShortcut(modifier = { metaKey: true }) {
+  await act(async () =>
+    window.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "k", ...modifier }))
+  );
 }
 
 async function enterSearch(input, value) {
@@ -117,11 +171,10 @@ async function enterSearch(input, value) {
     );
     input.dispatchEvent(new Event("change", { bubbles: true }));
   });
-  await settle();
 }
 
 describe("PortalCommandPalette", () => {
-  test("Preserves the established main-content frame, geometry, groups, and cmdk structure", async () => {
+  test("Preserves the established main-content frame, geometry, groups, and listbox structure", async () => {
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
@@ -129,20 +182,22 @@ describe("PortalCommandPalette", () => {
     await act(async () => root.render(<Harness />));
     const trigger = container.querySelector("button");
     trigger.focus();
-    await act(async () => trigger.click());
-    await settle();
+    await pressShortcut();
+    await until(paletteReady);
 
     const viewport = document.querySelector(".portal-command-overlay");
     const backdrop = viewport.querySelector(".portal-command-backdrop");
     const panel = viewport.querySelector(".portal-command-panel");
     const dialog = document.querySelector('[role="dialog"]');
-    const input = dialog.querySelector("[cmdk-input]");
+    const input = dialog.querySelector('[role="combobox"]');
 
-    expect(dialog.hasAttribute("cmdk-root")).toBe(true);
+    const name = document.getElementById(dialog.getAttribute("aria-labelledby"));
+    expect(name.textContent).toBe("Command palette");
+    expect(input.getAttribute("aria-label")).toBe("Search portal commands");
+    expect(input.getAttribute("aria-controls")).toBe(dialog.querySelector('[role="listbox"]').id);
     expect(dialog.getAttribute("aria-modal")).toBe("true");
     expect(dialog.className).toContain("max-w-xl");
     expect(dialog.className).toContain("portal-command-surface");
-    expect(dialog.querySelector("[cmdk-list]")).toBeTruthy();
     expect(document.activeElement).toBe(input);
     expect(container.getAttribute("aria-hidden")).toBe("true");
     expect(document.body.style.overflowY).toBe("hidden");
@@ -159,18 +214,40 @@ describe("PortalCommandPalette", () => {
     expect(panel.style.position).toBe("fixed");
     expect(panel.style.left).toBe("256px");
     expect(panel.style.paddingInline).toBe("0.75rem");
-    expect(panel.style.top).toBe("calc(9.25rem)");
+    expect(panel.style.top).toBe("calc(calc(var(--portal-chrome-height) + 4.5rem) + 0.75rem)");
     expect(panel.style.width).toBe("calc(100vw - 256px)");
     expect(panel.style.zIndex).toBe("55");
-    expect(
-      [...dialog.querySelectorAll("[cmdk-group-heading]")].map((heading) => heading.textContent)
-    ).toEqual(["Navigate", "Create", "Recent", "Saved views", "Actions"]);
+    expect(groupNames(dialog)).toEqual(["Navigate", "Create", "Recent", "Saved views", "Actions"]);
 
     await act(async () => root.unmount());
     container.remove();
   });
 
-  test("Delegates Arrow navigation and Enter selection to cmdk", async () => {
+  test("Offers to clear the filters only while one is set", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const offered = () =>
+      [...document.querySelectorAll('[role="option"]')].some((item) =>
+        item.textContent.includes("Clear filters")
+      );
+
+    await act(async () =>
+      root.render(<Harness workspace={buildWorkspace({ filtersActive: false })} />)
+    );
+    container.querySelector("button").focus();
+    await pressShortcut();
+    await until(paletteReady);
+    expect(offered()).toBe(false);
+
+    await act(async () => root.render(<Harness workspace={buildWorkspace()} />));
+    expect(offered()).toBe(true);
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  test("Moves with the arrow keys and runs the marked command on Enter", async () => {
     const workspace = buildWorkspace();
     const container = document.createElement("div");
     document.body.append(container);
@@ -179,24 +256,20 @@ describe("PortalCommandPalette", () => {
     await act(async () => root.render(<Harness workspace={workspace} />));
     const trigger = container.querySelector("button");
     trigger.focus();
-    await act(async () => trigger.click());
-    await settle();
+    await pressShortcut();
+    await until(paletteReady);
 
-    const input = document.querySelector("[cmdk-input]");
-    expect(document.querySelector('[cmdk-item][data-selected="true"]').textContent).toContain(
-      "Queries"
-    );
+    const input = document.querySelector('[role="combobox"]');
+    expect(marked().textContent).toContain("Queries");
     await act(async () =>
       input.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "ArrowDown" }))
     );
-    await settle();
-    expect(document.querySelector('[cmdk-item][data-selected="true"]').textContent).toContain(
-      "New query"
-    );
+    await until(selected("New query"));
+    expect(marked().textContent).toContain("New query");
     await act(async () =>
       input.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter" }))
     );
-    await settle();
+    await until(closedOnto(trigger));
 
     expect(workspace.openModal).toHaveBeenCalledWith("query");
     expect(document.querySelector('[role="dialog"]')).toBeNull();
@@ -206,7 +279,7 @@ describe("PortalCommandPalette", () => {
     container.remove();
   });
 
-  test("Keeps filtering external, lets cmdk run the selected command, and restores focus", async () => {
+  test("Filters as you type, runs the first match on Enter, and restores focus", async () => {
     const workspace = buildWorkspace();
     const container = document.createElement("div");
     document.body.append(container);
@@ -215,19 +288,22 @@ describe("PortalCommandPalette", () => {
     await act(async () => root.render(<Harness workspace={workspace} />));
     const trigger = container.querySelector("button");
     trigger.focus();
-    await act(async () => trigger.click());
-    await settle();
+    await pressShortcut();
+    await until(paletteReady);
 
-    const input = document.querySelector("[cmdk-input]");
+    const input = document.querySelector('[role="combobox"]');
     await enterSearch(input, "New query");
-    expect([...document.querySelectorAll("[cmdk-item]")].map((item) => item.textContent)).toEqual([
-      expect.stringContaining("New query"),
-    ]);
+    await until(
+      () => document.querySelectorAll('[role="option"]').length === 1 && selected("New query")()
+    );
+    expect(
+      [...document.querySelectorAll('[role="option"]')].map((item) => item.textContent)
+    ).toEqual([expect.stringContaining("New query")]);
 
     await act(async () =>
       input.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter" }))
     );
-    await settle();
+    await until(closedOnto(trigger));
     expect(workspace.openModal).toHaveBeenCalledWith("query");
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(trigger);
@@ -244,17 +320,19 @@ describe("PortalCommandPalette", () => {
     await act(async () => root.render(<Harness />));
     const trigger = container.querySelector("button");
     trigger.focus();
-    await act(async () => trigger.click());
-    await settle();
+    await pressShortcut();
+    await until(paletteReady);
 
-    const input = document.querySelector("[cmdk-input]");
+    const input = document.querySelector('[role="combobox"]');
     await enterSearch(input, "nothing-matches-this");
-    expect(document.querySelector("[cmdk-empty]").textContent).toBe("No matching commands");
+    await until(() => palette().textContent.includes("No matching commands"));
+    expect(document.querySelectorAll('[role="option"]')).toHaveLength(0);
+    expect(input.hasAttribute("aria-activedescendant")).toBe(false);
 
     await act(async () =>
       input.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" }))
     );
-    await settle();
+    await until(closedOnto(trigger));
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(trigger);
 
@@ -270,29 +348,21 @@ describe("PortalCommandPalette", () => {
     await act(async () => root.render(<Harness />));
     const trigger = container.querySelector("button");
     trigger.focus();
-    await act(async () =>
-      window.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "k", metaKey: true }))
-    );
-    await settle();
+    await pressShortcut();
+    await until(paletteReady);
     expect(document.querySelector('[role="dialog"]')).toBeTruthy();
-    expect(document.activeElement).toBe(document.querySelector("[cmdk-input]"));
+    expect(document.activeElement).toBe(document.querySelector('[role="combobox"]'));
 
-    await act(async () =>
-      window.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "k", metaKey: true }))
-    );
-    await settle();
+    await pressShortcut();
+    await until(closedOnto(trigger));
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(trigger);
 
-    await act(async () =>
-      window.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, ctrlKey: true, key: "k" }))
-    );
-    await settle();
+    await pressShortcut({ ctrlKey: true });
+    await until(paletteReady);
     expect(document.querySelector('[role="dialog"]')).toBeTruthy();
-    await act(async () =>
-      window.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, ctrlKey: true, key: "k" }))
-    );
-    await settle();
+    await pressShortcut({ ctrlKey: true });
+    await until(closedOnto(trigger));
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(trigger);
 
@@ -314,26 +384,265 @@ describe("PortalCommandPalette", () => {
     await act(async () =>
       root.render(
         <PortalAccessProvider access={access}>
-          <PortalNavigationPalette>
-            <PortalCommandPaletteTrigger />
-          </PortalNavigationPalette>
+          <PortalConfirmProvider>
+            <PortalNavigationPalette>
+              <button type="button">Page button</button>
+            </PortalNavigationPalette>
+          </PortalConfirmProvider>
         </PortalAccessProvider>
       )
     );
     const trigger = container.querySelector("button");
     trigger.focus();
-    await act(async () => trigger.click());
-    await settle();
+    await pressShortcut();
+    await until(paletteReady);
 
     const dialog = document.querySelector('[role="dialog"]');
-    expect(
-      [...dialog.querySelectorAll("[cmdk-group-heading]")].map((heading) => heading.textContent)
-    ).toEqual(["Navigate"]);
-    const labels = [...dialog.querySelectorAll("[cmdk-item]")].map((item) => item.textContent);
+    expect(groupNames(dialog)).toEqual(["Navigate"]);
+    const labels = [...dialog.querySelectorAll('[role="option"]')].map((item) => item.textContent);
     expect(labels).toContainEqual(expect.stringContaining("Event Photo Booth"));
     expect(labels).not.toContainEqual(expect.stringContaining("Clear filters"));
 
     await act(async () => root.unmount());
     container.remove();
   });
+});
+
+const box = () => document.querySelector('[role="combobox"]');
+const press = (key, init = {}) =>
+  act(async () =>
+    box().dispatchEvent(
+      new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key, ...init })
+    )
+  );
+
+/** Holds the results' code back, as on a page that has only just opened. */
+function holdLateCode() {
+  const answers = [];
+  late = lateCode(() => new Promise((resolve, reject) => answers.push({ reject, resolve })));
+  return {
+    arrive: () =>
+      act(async () => {
+        answers.at(-1).resolve(await windows.commandPalette.load());
+      }),
+    asked: () => answers.length,
+    fail: () => act(async () => answers.at(-1).reject(new Error("offline"))),
+  };
+}
+
+describe("PortalCommandPalette before its results' code is there", () => {
+  let container;
+  let held;
+  let root;
+  let trigger;
+  let workspace;
+
+  beforeEach(async () => {
+    held = holdLateCode();
+    workspace = buildWorkspace();
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => root.render(<Harness workspace={workspace} />));
+    trigger = container.querySelector("button");
+    trigger.focus();
+  });
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    container.remove();
+    late = windows.commandPalette;
+  });
+
+  test("Opens inside the press with the focus in the text box, also when nothing had it", async () => {
+    trigger.blur();
+    // Outside act React keeps its own times: what it draws before the next task is there for the next key.
+    globalThis.IS_REACT_ACT_ENVIRONMENT = false;
+    window.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "k", metaKey: true }));
+    await Promise.resolve();
+    const beforeTheNextKey = document.activeElement?.getAttribute("role");
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    expect(beforeTheNextKey).toBe("combobox");
+    expect(palette().textContent).toContain("Loading…");
+    expect(palette().textContent).not.toContain("No matching commands");
+    expect(palette().querySelector('[role="listbox"]').getAttribute("aria-busy")).toBe("true");
+    expect(held.asked()).toBe(1);
+  });
+
+  test("Keeps the text box, what was typed, the caret and the focus when the results come", async () => {
+    await pressShortcut();
+    const before = box();
+    await enterSearch(before, "New qery");
+    before.setSelectionRange(5, 5);
+    const blurred = mock(() => undefined);
+    before.addEventListener("blur", blurred);
+    await held.arrive();
+    expect(box()).toBe(before);
+    expect(before.value).toBe("New qery");
+    expect(before.selectionStart).toBe(5);
+    expect(document.activeElement).toBe(before);
+    expect(blurred).not.toHaveBeenCalled();
+    expect(palette().textContent).toContain("No matching commands");
+    await enterSearch(before, "New query");
+    await until(selected("New query"));
+  });
+
+  test("Keeps the height it waited with when the results come, until the next letter", async () => {
+    const waitsTall = () => palette().querySelector('[role="listbox"]').classList.contains("h-128");
+    await pressShortcut();
+    await enterSearch(box(), "New qery");
+    expect(waitsTall()).toBe(true);
+    await held.arrive();
+    expect(waitsTall()).toBe(true);
+    await enterSearch(box(), "New query");
+    expect(waitsTall()).toBe(false);
+  });
+
+  test("Is one dialog throughout, and the wait is not a second announcement", async () => {
+    await pressShortcut();
+    const dialog = palette();
+    expect(dialog.querySelectorAll('[role="status"], [role="alert"], [aria-live]')).toHaveLength(0);
+    await held.arrive();
+    expect(palette()).toBe(dialog);
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    expect(marked().textContent).toContain("Queries");
+  });
+
+  test("Enter pressed early runs the first result of what was typed, once", async () => {
+    await pressShortcut();
+    await enterSearch(box(), "New query");
+    await press("Enter");
+    await press("Enter");
+    expect(workspace.openModal).not.toHaveBeenCalled();
+    await held.arrive();
+    await until(closedOnto(trigger));
+    expect(workspace.openModal).toHaveBeenCalledTimes(1);
+    expect(workspace.openModal).toHaveBeenCalledWith("query");
+  });
+
+  test("Typing on, or nothing typed, drops an early Enter", async () => {
+    await pressShortcut();
+    await press("Enter");
+    await enterSearch(box(), "New");
+    await press("Enter");
+    await enterSearch(box(), "New query");
+    await held.arrive();
+    expect(palette()).not.toBeNull();
+    expect(workspace.openModal).not.toHaveBeenCalled();
+  });
+
+  test("Closing drops an early Enter", async () => {
+    await pressShortcut();
+    await enterSearch(box(), "New query");
+    await press("Enter");
+    await press("Escape");
+    await until(closedOnto(trigger));
+    await held.arrive();
+    expect(workspace.openModal).not.toHaveBeenCalled();
+    expect(palette()).toBeNull();
+  });
+
+  test("Enter that ends a word under composition is the word's, not the search's", async () => {
+    await pressShortcut();
+    await enterSearch(box(), "New query");
+    await press("Enter", { isComposing: true });
+    await held.arrive();
+    expect(workspace.openModal).not.toHaveBeenCalled();
+    expect(palette()).not.toBeNull();
+  });
+
+  test("Escape, the shortcut and a press outside close it and give the focus back", async () => {
+    await pressShortcut();
+    await press("Escape");
+    await until(closedOnto(trigger));
+    await pressShortcut();
+    await enterSearch(box(), "query");
+    await pressShortcut();
+    await until(closedOnto(trigger));
+    await pressShortcut();
+    expect(box().value).toBe("");
+    await act(async () => {
+      const backdrop = document.querySelector(".portal-command-backdrop");
+      for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
+        backdrop.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }));
+      }
+    });
+    await until(closedOnto(trigger));
+  });
+
+  test("A failed download says so in the window, keeps the text, and can be tried again", async () => {
+    await pressShortcut();
+    await enterSearch(box(), "New query");
+    await press("Enter");
+    await held.fail();
+    const alert = palette().querySelector('[role="alert"]');
+    expect(alert.textContent).toContain("Search could not be loaded");
+    expect(document.activeElement).toBe(box());
+    const retry = alert.querySelector("button");
+    expect(retry.textContent).toBe("Try again");
+    await act(async () => {
+      retry.focus();
+      retry.click();
+    });
+    expect(document.activeElement).toBe(box());
+    expect(box().value).toBe("New query");
+    expect(palette().textContent).toContain("Loading…");
+    await held.arrive();
+    await until(selected("New query"));
+    expect(workspace.openModal).not.toHaveBeenCalled();
+  });
+
+  test("After a release it offers the page anew", async () => {
+    const { fetch } = globalThis;
+    globalThis.fetch = async () => new Response(null, { status: 200 });
+    try {
+      await pressShortcut();
+      await enterSearch(box(), "New query");
+      await held.fail();
+      await act(async () => palette().querySelector('[role="alert"] button').click());
+      await held.fail();
+      await until(() => palette().querySelector('[role="alert"]') !== null);
+      expect(palette().textContent).toContain("Citius Connect was updated");
+      expect(palette().querySelector('[role="alert"] button').textContent).toBe("Reload page");
+      expect(box().value).toBe("New query");
+    } finally {
+      globalThis.fetch = fetch;
+    }
+  });
+});
+
+test("Keys and the pointer move through the commands as before", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => root.render(<Harness />));
+  container.querySelector("button").focus();
+  await pressShortcut();
+  await until(paletteReady);
+  // Navigate: Queries. Create: New query. Recent: Q-1. Saved views: My jobs. Actions: Clear, Save.
+  const steps = [
+    ["End", {}, "Save current view"],
+    ["ArrowDown", {}, "Save current view"],
+    ["ArrowUp", { altKey: true }, "My jobs"],
+    ["Home", {}, "Queries"],
+    ["ArrowUp", {}, "Queries"],
+    ["ArrowDown", { altKey: true }, "New query"],
+    ["n", { ctrlKey: true }, "Q-1"],
+    ["p", { ctrlKey: true }, "New query"],
+    ["ArrowDown", { metaKey: true }, "Save current view"],
+    ["ArrowUp", { metaKey: true }, "Queries"],
+  ];
+  for (const [key, init, label] of steps) {
+    // biome-ignore lint/performance/noAwaitInLoops: each key starts from where the last one ended.
+    await press(key, init);
+    expect(`${key}: ${marked()?.textContent}`).toContain(`${key}: ${label}`);
+  }
+  const jobs = [...document.querySelectorAll('[role="option"]')].find((option) =>
+    option.textContent.includes("My jobs")
+  );
+  await act(async () => jobs.dispatchEvent(new PointerEvent("pointermove", { bubbles: true })));
+  expect(marked()).toBe(jobs);
+  await enterSearch(box(), "q");
+  expect(marked().textContent).toContain("Queries");
+  await act(async () => root.unmount());
+  container.remove();
 });

@@ -39,9 +39,12 @@ describe("ListFilterConfig", () => {
         .options.map((o) => o.value)
         .filter(Boolean)
     ).toEqual(JOB_CARD_STATUSES);
-    expect(LIST_FILTER_CONFIG.visa[0].options.map((o) => o.value).filter(Boolean)).toEqual(
-      VISA_STATUSES
-    );
+    expect(
+      LIST_FILTER_CONFIG.visa
+        .find((f) => f.field === "status")
+        .options.map((o) => o.value)
+        .filter(Boolean)
+    ).toEqual(VISA_STATUSES);
     expect(
       LIST_FILTER_CONFIG.queries
         .find((f) => f.field === "queryType")
@@ -70,9 +73,21 @@ describe("ListFilterConfig", () => {
     expect(ids("visa and doc")).toEqual(["b"]);
   });
 
-  test("Pipeline sales mode exposes lead stage and query type only", () => {
+  test("The Finance search finds an invoice by its client", () => {
+    const rows = [
+      { clientName: "Konark Build", id: "a", invoiceNumber: "CIT/26-27/0015", jobCode: "JC/1" },
+      { clientName: "Harbourline", id: "b", invoiceNumber: "CIT/26-27/0016", jobCode: "JC/2" },
+    ];
+    const searchKeys = getViewFilterSearchKeys("finance");
+    const ids = (search) =>
+      filterScopeRows(rows, { search, searchKeys, view: "finance" }).map((row) => row.id);
+    expect(ids("konark")).toEqual(["a"]);
+    expect(ids("0016")).toEqual(["b"]);
+  });
+
+  test("The sales board filters like Sales Queries; contracting's has no lead stage", () => {
     const sales = getListFilterConfig("pipeline", { pipelineMode: "sales" });
-    expect(sales.map((f) => f.field)).toEqual(["leadStage", "queryType"]);
+    expect(sales).toEqual(getListFilterConfig("queries"));
     expect(LEAD_STAGES.length).toBeGreaterThan(0);
     const contracting = getListFilterConfig("pipeline", { pipelineMode: "contracting" });
     expect(contracting.some((f) => f.field === "leadStage")).toBe(false);

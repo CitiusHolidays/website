@@ -1,14 +1,42 @@
 import { execFileSync } from "node:child_process";
-import { expect, type Page, type TestInfo, test } from "@playwright/test";
+import { expect, type Locator, type Page, type TestInfo, test } from "@playwright/test";
 import { e2eStaffEmail, loadE2eStaffProfiles } from "../fixtures/staffProfiles";
 import { openPortalAs } from "../helpers/auth";
 import { holdToConfirmDelete } from "../helpers/confirm";
 import { e2eConvexDeployment, e2eConvexRunArguments } from "../helpers/convexAssert";
 import { fillPortalDate } from "../helpers/date";
+import { openRowMenu } from "../helpers/records";
+import { selectOptionByMatchingLabel } from "../helpers/select";
 import { E2E_SKIP_REASON, hasE2eCredentials } from "../helpers/skip";
 
 const JC = "JC-E2E-WORKFLOW-EO";
+/** What the page says, once loaded, to staff who may not read a draft. */
+const DRAFT_IS_PRIVATE =
+  /^No submitted report yet\. |^Select an available Job Card to read|^This tour is not available/;
 const reportForm = (page: Page) => page.getByRole("form", { name: "Internal post-tour report" });
+/** A report its reader cannot edit, as text. */
+const reportDocument = (page: Page) =>
+  page.getByRole("article", { name: "Internal post-tour report" });
+
+/** Answers match in full: "Yes" is also the start of "Yes, with changes". */
+async function answer(select: Locator, value: string) {
+  await selectOptionByMatchingLabel(select, new RegExp(`^${value}$`));
+  await expect(select).toHaveText(value);
+}
+
+function answerQuestion(page: Page, question: string, value: string) {
+  return answer(reportForm(page).getByRole("combobox", { exact: true, name: question }), value);
+}
+
+/** The Job Card's More menu, which holds the feedback links. */
+async function openFeedbackMenu(page: Page) {
+  const menu = await openRowMenu(page.locator("main"), JC);
+  await expect(
+    menu.getByRole("menuitem", { exact: true, name: "Internal tour report" })
+  ).toBeVisible();
+  return menu;
+}
+
 async function capture(page: Page, info: TestInfo, name: string) {
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
@@ -47,19 +75,13 @@ test("@workflow internal tour report preserves drafts, submits once, shares with
   try {
     await page.setViewportSize({ height: 1000, width: 1440 });
     await page.goto("/portal/job-cards");
-    await page
-      .getByRole("button", { exact: true, name: `Feedback for ${JC}` })
-      .filter({ visible: true })
-      .click();
+    await openFeedbackMenu(page);
     await capture(page, info, "jc-feedback-dropdown-desktop");
     await page.keyboard.press("Escape");
     await page.setViewportSize({ height: 844, width: 390 });
-    await page
-      .getByRole("button", { exact: true, name: `Feedback for ${JC}` })
-      .filter({ visible: true })
-      .click();
+    const feedbackMenu = await openFeedbackMenu(page);
     await capture(page, info, "jc-feedback-dropdown-phone");
-    await page.getByRole("menuitem", { exact: true, name: "Internal tour report" }).click();
+    await feedbackMenu.getByRole("menuitem", { exact: true, name: "Internal tour report" }).click();
     await expect(reportForm(page)).toBeVisible();
     reportUrl = page.url();
     await fillPortalDate(
@@ -85,11 +107,17 @@ test("@workflow internal tour report preserves drafts, submits once, shares with
     ).toHaveValue(
       "Clear airport arrivals, useful conference sessions, and a well-paced city visit."
     );
-    const performance = reportForm(page).locator('[data-report-section="2"] select');
+    const performance = reportForm(page).locator('[data-report-section="2"]').getByRole("combobox");
+    await expect(performance).toHaveCount(5);
     for (let i = 0; i < 5; i += 1) {
-      await performance.nth(i).selectOption(String([4, 5, 4, 3, 5][i]));
+      await answer(performance.nth(i), ["4", "5 · Excellent", "4", "3", "5 · Excellent"][i]);
     }
-    await reportForm(page).getByLabel("Itinerary / timing", { exact: true }).check();
+    const timingMiss = reportForm(page).getByRole("checkbox", {
+      exact: true,
+      name: "Itinerary / timing",
+    });
+    await timingMiss.click();
+    await expect(timingMiss).toBeChecked();
     await reportForm(page)
       .getByLabel("Describe the most important issue encountered", { exact: true })
       .fill("The first transfer arrived late.");
@@ -99,9 +127,10 @@ test("@workflow internal tour report preserves drafts, submits once, shares with
     await reportForm(page)
       .getByLabel("What should we do differently next time?", { exact: true })
       .fill("Confirm dispatch and the driver briefing the previous evening.");
-    const suppliers = reportForm(page).locator('[data-report-section="4"] select');
+    const suppliers = reportForm(page).locator('[data-report-section="4"]').getByRole("combobox");
+    await expect(suppliers).toHaveCount(6);
     for (let i = 0; i < 6; i += 1) {
-      await suppliers.nth(i).selectOption(["2", "4", "4", "4", "4", "na"][i]);
+      await answer(suppliers.nth(i), ["2", "4", "4", "4", "4", "N.A."][i]);
     }
     await reportForm(page)
       .getByLabel(
@@ -112,30 +141,22 @@ test("@workflow internal tour report preserves drafts, submits once, shares with
     await expect(
       reportForm(page).getByText("Restaurant / catering: What went wrong", { exact: false })
     ).toHaveCount(0);
-    await reportForm(page)
-      .getByLabel("Unexpected additional cost?", { exact: true })
-      .selectOption("No");
-    await reportForm(page)
-      .getByLabel("Cost variation against approved budget?", { exact: true })
-      .selectOption("No");
-    await reportForm(page)
-      .getByLabel("Refund or recovery pending?", { exact: true })
-      .selectOption("Yes");
-    await reportForm(page)
-      .getByLabel("Billing and supplier closure completed?", { exact: true })
-      .selectOption("Pending");
+    await answerQuestion(page, "Unexpected additional cost?", "No");
+    await answerQuestion(page, "Cost variation against approved budget?", "No");
+    await answerQuestion(page, "Refund or recovery pending?", "Yes");
+    await answerQuestion(page, "Billing and supplier closure completed?", "Pending");
     await reportForm(page)
       .getByLabel("Amount, reason and responsible person for anything additional or pending", {
         exact: true,
       })
       .fill("INR 1,200 transfer refund. Operations owner will recover it.");
-    await reportForm(page)
-      .getByLabel("Overall tour rating, 1 to 10", { exact: true })
-      .selectOption("8");
-    await reportForm(page).getByLabel("Overall status", { exact: true }).selectOption("Good");
-    await reportForm(page)
-      .getByLabel("Repeat this destination and itinerary for a similar group?", { exact: true })
-      .selectOption("Yes, with changes");
+    await answerQuestion(page, "Overall tour rating, 1 to 10", "8");
+    await answerQuestion(page, "Overall status", "Good");
+    await answerQuestion(
+      page,
+      "Repeat this destination and itinerary for a similar group?",
+      "Yes, with changes"
+    );
     await reportForm(page)
       .getByLabel("Top three learnings for future trips", { exact: true })
       .fill("Confirm rooms, allow transfer time, and brief hosts earlier.");
@@ -155,7 +176,10 @@ test("@workflow internal tour report preserves drafts, submits once, shares with
     const hr = await openPortalAs(browser, "hr");
     try {
       await hr.page.goto(reportUrl);
-      await expect(hr.page.getByRole("form", { name: "Internal post-tour report" })).toHaveCount(0);
+      // HR's page has loaded, and holds the report neither as a form nor as text.
+      await expect(hr.page.getByText(DRAFT_IS_PRIVATE)).toBeVisible();
+      await expect(reportForm(hr.page)).toHaveCount(0);
+      await expect(reportDocument(hr.page)).toHaveCount(0);
     } finally {
       await hr.context.close();
     }
@@ -163,6 +187,8 @@ test("@workflow internal tour report preserves drafts, submits once, shares with
     await expect(
       page.getByText("Submitted report. All CRM staff can read this snapshot.", { exact: true })
     ).toBeVisible();
+    await expect(reportDocument(page)).toBeVisible();
+    await expect(reportForm(page)).toHaveCount(0);
     await expect(page.getByRole("button", { exact: true, name: "Submit report" })).toHaveCount(0);
     await capture(page, info, "internal-report-submitted-phone");
   } finally {
@@ -171,7 +197,9 @@ test("@workflow internal tour report preserves drafts, submits once, shares with
   const hr = await openPortalAs(browser, "hr");
   try {
     await hr.page.goto(reportUrl);
-    await expect(reportForm(hr.page)).toBeVisible();
+    await expect(reportDocument(hr.page)).toBeVisible();
+    await expect(reportDocument(hr.page)).toContainText("The first transfer arrived late.");
+    await expect(reportForm(hr.page)).toHaveCount(0);
     await expect(hr.page.getByRole("button", { exact: true, name: "Save draft" })).toHaveCount(0);
     await capture(hr.page, info, "internal-report-staff-read-desktop");
   } finally {
@@ -183,6 +211,12 @@ test("@workflow internal tour report preserves drafts, submits once, shares with
       await session.page.goto("/portal/activity");
       const inbox = session.page.getByRole("region", { name: "Your notifications" });
       await inbox.getByRole("button", { exact: true, name: "All" }).click();
+      await expect(inbox.locator('[aria-busy="false"]')).toBeVisible();
+      // The same notice several times in a row is one closed row.
+      const closedRuns = inbox.locator('li > button[aria-expanded="false"]');
+      while ((await closedRuns.count()) > 0) {
+        await closedRuns.first().click();
+      }
       await expect(
         inbox.getByRole("button").filter({ hasText: `The internal report for ${JC} is ready` })
       ).toHaveCount(role === "admin" ? 1 : 0);
@@ -193,6 +227,7 @@ test("@workflow internal tour report preserves drafts, submits once, shares with
   const directors = await openPortalAs(browser, "admin");
   try {
     await directors.page.goto(reportUrl);
+    await expect(reportDocument(directors.page)).toBeVisible();
     await expect(
       directors.page.getByRole("button", { exact: true, name: "Archive report" })
     ).toHaveCount(0);

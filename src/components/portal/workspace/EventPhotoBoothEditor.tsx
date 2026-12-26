@@ -13,7 +13,12 @@ import {
   useState,
 } from "react";
 import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
+import { PortalFigureStrip } from "@/components/portal/PortalFigureStrip";
+import { FormChecksProvider, PortalForm } from "@/components/portal/PortalForm";
+import { FileField, FormNote, Input, Select } from "@/components/portal/PortalModalForm";
+import { useFormChecks } from "@/components/portal/useFormChecks";
 import { Button } from "@/components/ui/application-button";
+import { Checkbox } from "@/components/ui/application-checkbox";
 import type {
   BoothArtwork,
   BoothAvailability,
@@ -31,12 +36,16 @@ import {
 } from "@/lib/eventPhotoBooth/contracts";
 
 import { loadSourcePhoto, releaseBoothPhoto } from "@/lib/eventPhotoBooth/imageEngine";
+import { errorAsSent } from "@/lib/portal/errorWords";
 import { EventPhotoBoothPreview } from "./EventPhotoBoothPreview";
-import { formatConvexError } from "./portalWorkspaceListHelpers";
+import { Badge, Panel } from "./portalWorkspaceListUi";
 
-const INPUT =
-  "min-h-11 w-full rounded-lg border border-brand-border bg-white px-3 py-2 text-brand-dark text-sm focus-visible:outline-2 focus-visible:outline-citius-blue";
-const PANEL = "rounded-xl border border-brand-border bg-white p-4 sm:p-6";
+const META = "text-[length:var(--portal-meta-size)] text-brand-muted";
+const BACKGROUND_ACCEPT = "image/jpeg,image/png,image/webp";
+const CATEGORY_OPTIONS = [
+  { label: "Travel", value: "travel" },
+  { label: "Pilgrimage", value: "pilgrimage" },
+];
 const METRIC_LABELS = {
   creation_completed: "Photos created",
   download_action: "Download actions",
@@ -63,10 +72,8 @@ export interface EventPhotoBoothEditorProps {
 }
 
 function errorMessage(error: Error) {
-  const message = formatConvexError(
-    error,
-    "The change could not be saved. Your edits are kept; try again."
-  );
+  const message =
+    errorAsSent(error) ?? "The change could not be saved. Your edits are kept; try again.";
   const messages = {
     ARTWORK_TOO_LARGE: "Choose a smaller background image.",
     ARTWORK_UNAVAILABLE: "A background is unavailable. Replace it, then save and publish again.",
@@ -99,88 +106,86 @@ async function prepareArtwork(file: File): Promise<ArrayBuffer> {
   }
 }
 
+function sceneCategory(value: string): BoothScene["category"] {
+  return value === "pilgrimage" ? "pilgrimage" : "travel";
+}
+
 function SceneFields({
+  busy,
+  index,
+  moveScene,
   scene,
+  total,
   update,
 }: {
+  busy: boolean;
+  index: number;
+  moveScene: (position: string) => void;
   scene: BoothScene;
+  total: number;
   update: (scene: BoothScene) => void;
 }) {
-  const changeCategory = (event: ChangeEvent<HTMLSelectElement>) =>
-    update({ ...scene, category: event.target.value === "pilgrimage" ? "pilgrimage" : "travel" });
-  const changeVisibility = (event: ChangeEvent<HTMLInputElement>) =>
-    update({ ...scene, visible: event.target.checked });
-  const changeEnglishTitle = (event: ChangeEvent<HTMLInputElement>) =>
-    update({ ...scene, title: { ...scene.title, en: event.target.value } });
-  const changeHindiTitle = (event: ChangeEvent<HTMLInputElement>) =>
-    update({ ...scene, title: { ...scene.title, hi: event.target.value } });
-  const changeEnglishCaption = (event: ChangeEvent<HTMLInputElement>) =>
-    update({ ...scene, caption: { ...scene.caption, en: event.target.value } });
-  const changeHindiCaption = (event: ChangeEvent<HTMLInputElement>) =>
-    update({ ...scene, caption: { ...scene.caption, hi: event.target.value } });
+  const changeCategory = (value: string) => update({ ...scene, category: sceneCategory(value) });
+  const changeVisibility = (visible: boolean) => update({ ...scene, visible });
+  const changeText = (field: "caption" | "title", language: "en" | "hi") => (value: string) =>
+    update({ ...scene, [field]: { ...scene[field], [language]: value } });
+  const positions = Array.from({ length: total }, (_, position) => ({
+    label: `${position + 1} of ${total}`,
+    value: String(position),
+  }));
   return (
-    <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-      <label className="space-y-1 text-sm">
-        Category
-        <select
-          aria-label="Category"
-          className={INPUT}
-          onChange={changeCategory}
-          value={scene.category}
-        >
-          <option value="travel">Travel</option>
-          <option value="pilgrimage">Pilgrimage</option>
-        </select>
-      </label>
-      <label className="flex min-h-11 items-center gap-2 text-sm">
-        <input
-          checked={scene.visible}
-          className="size-5"
-          onChange={changeVisibility}
-          type="checkbox"
-        />
+    <div className="grid min-w-0 gap-4 border-brand-border border-t pt-5 sm:grid-cols-2">
+      <Input
+        label="English destination"
+        maxLength={80}
+        onChange={changeText("title", "en")}
+        required
+        value={scene.title.en}
+      />
+      <Input
+        label="Hindi destination"
+        lang="hi"
+        maxLength={80}
+        onChange={changeText("title", "hi")}
+        required
+        value={scene.title.hi}
+      />
+      <Input
+        label="English caption"
+        maxLength={160}
+        onChange={changeText("caption", "en")}
+        value={scene.caption.en}
+      />
+      <Input
+        label="Hindi caption"
+        lang="hi"
+        maxLength={160}
+        onChange={changeText("caption", "hi")}
+        value={scene.caption.hi}
+      />
+      <Select
+        disabled={busy}
+        label="Category"
+        onChange={changeCategory}
+        options={CATEGORY_OPTIONS}
+        value={scene.category}
+      />
+      <Select
+        disabled={busy}
+        label="Display order"
+        onChange={moveScene}
+        options={positions}
+        value={String(index)}
+      />
+      <Checkbox
+        aria-label="Show to visitors"
+        checked={scene.visible}
+        className="portal-form-option justify-self-start"
+        disabled={busy}
+        onCheckedChange={changeVisibility}
+      >
         Show to visitors
-      </label>
-      <label className="space-y-1 text-sm">
-        English destination
-        <input
-          className={INPUT}
-          maxLength={80}
-          onChange={changeEnglishTitle}
-          required
-          value={scene.title.en}
-        />
-      </label>
-      <label className="space-y-1 text-sm">
-        Hindi destination
-        <input
-          className={INPUT}
-          lang="hi"
-          maxLength={80}
-          onChange={changeHindiTitle}
-          required
-          value={scene.title.hi}
-        />
-      </label>
-      <label className="space-y-1 text-sm">
-        English caption
-        <input
-          className={INPUT}
-          maxLength={160}
-          onChange={changeEnglishCaption}
-          value={scene.caption.en}
-        />
-      </label>
-      <label className="space-y-1 text-sm">
-        Hindi caption
-        <input
-          className={INPUT}
-          lang="hi"
-          maxLength={160}
-          onChange={changeHindiCaption}
-          value={scene.caption.hi}
-        />
-      </label>
+      </Checkbox>
     </div>
   );
 }
@@ -204,7 +209,7 @@ function BackgroundThumbnail({
   const [failed, setFailed] = useState(false);
   return failed ? (
     <p
-      className="flex h-28 w-40 items-center rounded-lg border border-brand-border p-3 text-brand-muted text-sm"
+      className="flex h-28 w-40 items-center rounded-lg bg-brand-light p-3 text-brand-muted text-sm"
       role="status"
     >
       Background unavailable
@@ -234,55 +239,68 @@ function BackgroundThumbnail({
   );
 }
 
+const TEMPLATE_OPTIONS = [
+  { disabled: true, label: "Choose a template…", value: "" },
+  ...DEFAULT_BOOTH_SCENES.map((scene) => ({ label: scene.title.en, value: scene.id })),
+];
+
+function focusField(id: string) {
+  document.getElementById(id)?.focus();
+}
+
 function TemplateChooser({
   adding,
   apply,
+  busy,
   cancel,
 }: {
   adding: boolean;
   apply: (preset: BoothSceneDraft) => void;
+  busy: boolean;
   cancel: () => void;
 }) {
   const [templateId, setTemplateId] = useState("");
-  const select = useRef<HTMLSelectElement>(null);
+  const selectId = useId();
+  const chooser = useRef<HTMLFieldSetElement>(null);
   const confirmed = useRef(false);
   const preset = DEFAULT_BOOTH_SCENES.find((scene) => scene.id === templateId);
-  useEffect(() => select.current?.focus(), []);
+  useEffect(() => focusField(selectId), [selectId]);
   const confirm = () => {
     if (preset && !confirmed.current) {
       confirmed.current = true;
       apply(preset);
     }
   };
+  useEffect(() => {
+    const element = chooser.current;
+    // The open list sits outside this element: there, Escape closes the list and nothing else.
+    const cancelOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        cancel();
+      }
+    };
+    element?.addEventListener("keydown", cancelOnEscape);
+    return () => element?.removeEventListener("keydown", cancelOnEscape);
+  }, [cancel]);
   return (
-    <div className="space-y-3 rounded-lg border border-brand-border bg-brand-light p-4">
-      <label className="block space-y-1 text-sm">
-        Destination template
-        <select
-          aria-label="Destination template"
-          className={INPUT}
-          onChange={(event) => setTemplateId(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              event.preventDefault();
-              cancel();
-            }
-          }}
-          ref={select}
+    <fieldset className="min-w-0 space-y-4 border-brand-border border-t pt-5" ref={chooser}>
+      <legend className="sr-only">
+        {adding ? "Add a destination from a template" : "Change this scene to a template"}
+      </legend>
+      <div className="max-w-sm">
+        <Select
+          disabled={busy}
+          help={adding ? "" : "Replaces the background and default text. Keeps your custom text."}
+          id={selectId}
+          label="Destination template"
+          onChange={setTemplateId}
+          options={TEMPLATE_OPTIONS}
           value={templateId}
-        >
-          <option disabled value="">
-            Choose a template…
-          </option>
-          {DEFAULT_BOOTH_SCENES.map((scene) => (
-            <option key={scene.id} value={scene.id}>
-              {scene.title.en}
-            </option>
-          ))}
-        </select>
-      </label>
+        />
+      </div>
       {preset?.artwork.kind === "bundled" ? (
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-4">
           <BackgroundThumbnail
             bundled={preset.artwork.key}
             key={preset.id}
@@ -290,41 +308,29 @@ function TemplateChooser({
             src={BOOTH_THUMBNAIL_URLS[preset.artwork.key].large}
           />
           <div className="text-sm">
-            <p>
+            <p className="font-medium">
               {preset.title.en} · <span lang="hi">{preset.title.hi}</span>
             </p>
-            <p className="mt-1 text-brand-muted">
+            <p className={`mt-0.5 ${META}`}>
               {preset.category === "travel" ? "Travel" : "Pilgrimage"}
             </p>
           </div>
         </div>
       ) : null}
-      {adding ? null : (
-        <p className="text-brand-muted text-xs">
-          Replaces the background and default text. Keeps your custom text.
-        </p>
-      )}
       <div className="flex flex-wrap gap-2">
-        <Button
-          className="min-h-11"
-          disabled={!preset}
-          onClick={confirm}
-          type="button"
-          variant="primary"
-        >
+        <Button disabled={!preset} onClick={confirm} type="button" variant="primary">
           {adding ? "Add selected destination" : "Apply template"}
         </Button>
         <Button
           aria-label={adding ? "Cancel adding destination" : "Cancel template change"}
-          className="min-h-11"
           onClick={cancel}
           type="button"
-          variant="bare"
+          variant="outline"
         >
           Cancel
         </Button>
       </div>
-    </div>
+    </fieldset>
   );
 }
 
@@ -334,21 +340,34 @@ interface NewDestination {
   title: BoothScene["title"];
 }
 
+const EMPTY_DESTINATION = { category: "travel", en: "", hasFile: false, hi: "" };
+
 function NewDestinationForm({
+  busy,
   create,
   cancel,
 }: {
+  busy: boolean;
   create: (destination: NewDestination) => Promise<string | null>;
   cancel: () => void;
 }) {
+  const fields = useRef<HTMLFieldSetElement>(null);
   const english = useRef<HTMLInputElement>(null);
-  const hindi = useRef<HTMLInputElement>(null);
   const background = useRef<HTMLInputElement>(null);
-  const category = useRef<HTMLSelectElement>(null);
+  const backgroundId = useId();
   const confirmButton = useRef<HTMLButtonElement>(null);
   const confirming = useRef(false);
   const [error, setError] = useState("");
-  const [hasEdits, setHasEdits] = useState(false);
+  const [form, setForm] = useState(EMPTY_DESTINATION);
+  const { check, checks } = useFormChecks({
+    problems: () => ({
+      en: form.en.trim() ? null : "Enter the English destination name.",
+      hi: form.hi.trim() ? null : "Enter the Hindi destination name.",
+    }),
+    rootRef: fields,
+    values: form,
+  });
+  const hasEdits = Boolean(form.en || form.hi || form.hasFile || form.category === "pilgrimage");
   useEffect(() => english.current?.focus(), []);
   useEffect(() => {
     if (error) {
@@ -363,40 +382,22 @@ function NewDestinationForm({
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [hasEdits]);
-  const change = () => {
-    english.current?.setCustomValidity("");
-    hindi.current?.setCustomValidity("");
-    setHasEdits(
-      Boolean(
-        english.current?.value ||
-          hindi.current?.value ||
-          background.current?.files?.length ||
-          category.current?.value === "pilgrimage"
-      )
-    );
-  };
+  const change = (edit: Partial<typeof EMPTY_DESTINATION>) =>
+    setForm((previous) => ({ ...previous, ...edit }));
   const confirm = async () => {
-    const en = english.current;
-    const hi = hindi.current;
-    const image = background.current;
-    if (confirming.current || !en || !hi || !image) {
+    if (confirming.current || !check()) {
       return;
     }
-    en.setCustomValidity(en.value.trim() ? "" : "Enter the English destination name.");
-    hi.setCustomValidity(hi.value.trim() ? "" : "Enter the Hindi destination name.");
-    if (!(en.reportValidity() && hi.reportValidity() && image.reportValidity())) {
-      return;
-    }
-    const file = image.files?.[0];
+    const file = background.current?.files?.[0];
     if (!file) {
       return;
     }
     confirming.current = true;
     setError("");
     const failure = await create({
-      category: category.current?.value === "pilgrimage" ? "pilgrimage" : "travel",
+      category: sceneCategory(form.category),
       file,
-      title: { en: en.value.trim(), hi: hi.value.trim() },
+      title: { en: form.en.trim(), hi: form.hi.trim() },
     });
     confirming.current = false;
     if (failure) {
@@ -405,118 +406,110 @@ function NewDestinationForm({
   };
   return (
     <fieldset
-      className="space-y-3 rounded-lg border border-brand-border bg-brand-light p-4"
-      onChange={change}
+      className="min-w-0 space-y-4 border-brand-border border-t pt-5"
+      data-own-checks
+      ref={fields}
     >
       <legend className="sr-only">Create a new destination</legend>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="space-y-1 text-sm">
-          English destination
-          <input className={INPUT} maxLength={80} ref={english} required />
-        </label>
-        <label className="space-y-1 text-sm">
-          Hindi destination
-          <input className={INPUT} lang="hi" maxLength={80} ref={hindi} required />
-        </label>
-      </div>
-      <label className="block space-y-1 text-sm">
-        Category
-        <select aria-label="Category" className={INPUT} defaultValue="travel" ref={category}>
-          <option value="travel">Travel</option>
-          <option value="pilgrimage">Pilgrimage</option>
-        </select>
-      </label>
-      <label className="block space-y-1 text-sm">
-        Destination background
-        <input
-          accept="image/jpeg,image/png,image/webp"
+      <FormChecksProvider checks={checks}>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Input
+            fieldKey="en"
+            label="English destination"
+            maxLength={80}
+            onChange={(en: string) => change({ en })}
+            ref={english}
+            required
+            value={form.en}
+          />
+          <Input
+            fieldKey="hi"
+            label="Hindi destination"
+            lang="hi"
+            maxLength={80}
+            onChange={(hi: string) => change({ hi })}
+            required
+            value={form.hi}
+          />
+          <Select
+            disabled={busy}
+            label="Category"
+            onChange={(category: string) => change({ category })}
+            options={CATEGORY_OPTIONS}
+            value={form.category}
+          />
+        </div>
+        <FileField
+          accept={BACKGROUND_ACCEPT}
           aria-label="Destination background"
-          className={`${INPUT} block file:mr-3 file:min-h-11 file:rounded-md file:border-0 file:bg-white file:px-3`}
+          help="JPEG, PNG or WebP, up to 12 MB. Scenery only."
+          inputId={backgroundId}
+          label="Destination background"
+          onChange={(event: ChangeEvent<HTMLInputElement>) =>
+            change({ hasFile: Boolean(event.target.files?.length) })
+          }
           ref={background}
           required
-          type="file"
         />
-        <span className="block text-brand-muted text-xs">
-          JPEG, PNG or WebP, up to 12 MB. Scenery only.
-        </span>
-      </label>
-      {error ? (
-        <p className="text-red-800 text-sm" role="alert">
-          {error}
-        </p>
-      ) : null}
-      <div className="flex flex-wrap gap-2">
-        <Button
-          className="min-h-11"
-          onClick={confirm}
-          ref={confirmButton}
-          type="button"
-          variant="primary"
-        >
-          Add new destination
-        </Button>
-        <Button
-          aria-label="Cancel adding destination"
-          className="min-h-11"
-          onClick={cancel}
-          type="button"
-          variant="bare"
-        >
-          Cancel
-        </Button>
-      </div>
+        {error ? (
+          <p className="portal-form-alert" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={confirm} ref={confirmButton} type="button" variant="primary">
+            Add new destination
+          </Button>
+          <Button
+            aria-label="Cancel adding destination"
+            onClick={cancel}
+            type="button"
+            variant="outline"
+          >
+            Cancel
+          </Button>
+        </div>
+      </FormChecksProvider>
     </fieldset>
   );
 }
 
 function AddDestinationChooser({
   apply,
+  busy,
   create,
   cancel,
 }: {
   apply: (preset: BoothSceneDraft) => void;
+  busy: boolean;
   create: (destination: NewDestination) => Promise<string | null>;
   cancel: () => void;
 }) {
   const [mode, setMode] = useState<"template" | "custom" | null>(null);
   const firstChoice = useRef<HTMLButtonElement>(null);
   useEffect(() => firstChoice.current?.focus(), []);
+  if (mode === "template") {
+    return <TemplateChooser adding apply={apply} busy={busy} cancel={cancel} />;
+  }
+  if (mode === "custom") {
+    return <NewDestinationForm busy={busy} cancel={cancel} create={create} />;
+  }
   return (
-    <div className="space-y-3">
-      {mode ? null : (
-        <div className="flex flex-wrap gap-2">
-          <Button
-            className="min-h-11"
-            onClick={() => setMode("template")}
-            ref={firstChoice}
-            type="button"
-            variant="outline"
-          >
-            Use a template
-          </Button>
-          <Button
-            className="min-h-11"
-            onClick={() => setMode("custom")}
-            type="button"
-            variant="outline"
-          >
-            Create a new destination
-          </Button>
-        </div>
-      )}
-      {mode === "template" ? <TemplateChooser adding apply={apply} cancel={cancel} /> : null}
-      {mode === "custom" ? <NewDestinationForm cancel={cancel} create={create} /> : null}
-      {mode ? null : (
-        <Button
-          aria-label="Cancel adding destination"
-          className="min-h-11"
-          onClick={cancel}
-          type="button"
-          variant="bare"
-        >
-          Cancel
-        </Button>
-      )}
+    <div className="flex flex-wrap gap-2 border-brand-border border-t pt-5">
+      <Button onClick={() => setMode("template")} ref={firstChoice} type="button" variant="outline">
+        Use a template
+      </Button>
+      <Button onClick={() => setMode("custom")} type="button" variant="outline">
+        Create a new destination
+      </Button>
+      <Button
+        aria-label="Cancel adding destination"
+        className="min-h-11 px-3 font-semibold text-citius-blue text-sm"
+        onClick={cancel}
+        type="button"
+      >
+        Cancel
+      </Button>
     </div>
   );
 }
@@ -538,7 +531,6 @@ function SceneNavigation({
     <div className="flex items-center gap-1">
       <Button
         aria-label="Previous scene"
-        className="min-h-11 px-2!"
         disabled={index <= 0 || disabled}
         onClick={previous}
         type="button"
@@ -548,14 +540,13 @@ function SceneNavigation({
       </Button>
       <span
         aria-live="polite"
-        className="whitespace-nowrap px-1 text-brand-muted text-sm tabular-nums"
+        className="whitespace-nowrap px-2 text-brand-muted text-sm tabular-nums"
       >
         <span className="sr-only">Scene </span>
         {index + 1} of {total}
       </span>
       <Button
         aria-label="Next scene"
-        className="min-h-11 px-2!"
         disabled={index < 0 || index >= total - 1 || disabled}
         onClick={next}
         type="button"
@@ -579,26 +570,26 @@ function StaffAssignment({
   const toggle = () => change(person);
   const privileged = hasAutomaticAccess(person);
   return (
-    <li className="flex flex-wrap items-center justify-between gap-3 border-brand-border border-t py-3">
+    <li className="flex min-h-14 items-center justify-between gap-4 border-brand-border border-t py-2 first:border-t-0">
       <div className="min-w-0">
-        <p className="break-words font-medium">{person.name}</p>
-        <p className="text-brand-muted text-sm">
+        <p className="break-words font-medium text-sm">{person.name}</p>
+        <p className={META}>
           {person.roles.join(", ")}
           {person.active ? "" : " · Inactive"}
         </p>
       </div>
       {privileged ? (
-        <span className="text-brand-muted text-sm">Automatic access</span>
+        <span className={`shrink-0 ${META}`}>Automatic access</span>
       ) : (
         <Button
           aria-label={
             person.assigned ? `Remove access for ${person.name}` : `Give access to ${person.name}`
           }
-          className="min-h-11"
+          className="shrink-0 max-md:min-h-11!"
           disabled={busy || !(person.active || person.assigned)}
           onClick={toggle}
           type="button"
-          variant="outline"
+          variant="small"
         >
           {person.assigned ? "Remove access" : "Give access"}
         </Button>
@@ -636,7 +627,8 @@ function StaffSearch({
   const shown = matches.slice(0, SEARCH_RESULT_LIMIT);
   const { staffStatus } = props;
   const canLoadMore = staffStatus === "CanLoadMore" || staffStatus === "LoadingMore";
-  let summary = "Type a name or role to find someone.";
+  const loadedStaff = canLoadMore ? `${props.staff.length} staff loaded so far.` : "";
+  let summary = `Type a name or role to find someone. ${loadedStaff}`.trim();
   if (term && matches.length === 0) {
     summary = canLoadMore
       ? "No match among the staff loaded so far. Load more staff to search everyone."
@@ -647,26 +639,19 @@ function StaffSearch({
     summary = "";
   }
   return (
-    <div className="mt-6 border-brand-border border-t pt-5">
-      <label className="block font-semibold text-sm" htmlFor={searchId}>
-        Give someone access
-      </label>
-      <input
+    <div className="min-w-0">
+      <Input
         aria-controls={resultsId}
         aria-describedby={`${resultsId}-summary`}
         autoComplete="off"
-        className={`${INPUT} mt-2 max-w-md`}
         id={searchId}
-        onChange={(event) => setQuery(event.target.value)}
+        label="Give someone access"
+        onChange={setQuery}
         placeholder="Search by name or role"
         type="search"
         value={query}
       />
-      <p
-        aria-live="polite"
-        className="mt-2 text-brand-muted text-sm empty:hidden"
-        id={`${resultsId}-summary`}
-      >
+      <p aria-live="polite" className={`mt-1.5 empty:hidden ${META}`} id={`${resultsId}-summary`}>
         {summary}
       </p>
       <ul className="mt-2" id={resultsId}>
@@ -676,11 +661,11 @@ function StaffSearch({
       </ul>
       {canLoadMore ? (
         <Button
-          className="mt-3 min-h-11"
+          className="mt-3 max-md:min-h-11!"
           disabled={staffStatus === "LoadingMore"}
           onClick={props.loadMoreStaff}
           type="button"
-          variant="outline"
+          variant="small"
         >
           {staffStatus === "LoadingMore" ? "Loading staff…" : "Load more staff"}
         </Button>
@@ -708,40 +693,40 @@ function StaffAssignments({
     (person.assigned && !hasAutomaticAccess(person) ? assigned : candidates).push(person);
   }
   return (
-    <section className={PANEL}>
-      <h2 className="font-semibold text-lg">Event staff access</h2>
-      <p className="mt-1 text-brand-muted text-sm">
-        Assigned staff can edit and publish scenes, and open or close the booth. Admins and
-        Directors always have access.
-      </p>
+    <Panel
+      subtitle="Assigned staff can edit and publish scenes, and open or close the booth. Admins and Directors always have access."
+      title="Event staff access"
+    >
       {staffStatus === "LoadingFirstPage" ? (
-        <p className="mt-3" role="status">
+        <p className="text-brand-muted text-sm" role="status">
           Loading staff…
         </p>
       ) : (
-        <>
-          <h3 className="mt-5 flex items-baseline gap-2 font-semibold text-base">
-            Has access
-            <span aria-hidden="true" className="font-normal text-brand-muted text-sm tabular-nums">
-              {assigned.length}
-            </span>
-            <span className="sr-only">, {assigned.length} assigned</span>
-          </h3>
-          {assigned.length > 0 ? (
-            <ul className="mt-2">
-              {assigned.map((person) => (
-                <StaffAssignment busy={busy} change={change} key={person.id} person={person} />
-              ))}
-            </ul>
-          ) : (
-            <p className="mt-2 text-brand-muted text-sm">
-              {staff.length === 0 ? "No staff records available." : "No one is assigned yet."}
-            </p>
-          )}
+        <div className="grid @3xl:grid-cols-2 items-start @3xl:gap-10 gap-6">
+          <div className="min-w-0">
+            <h3 className="flex items-baseline gap-2 font-medium text-brand-dark text-sm">
+              Has access
+              <span aria-hidden="true" className="font-normal text-brand-muted tabular-nums">
+                {assigned.length}
+              </span>
+              <span className="sr-only">, {assigned.length} assigned</span>
+            </h3>
+            {assigned.length > 0 ? (
+              <ul className="mt-1">
+                {assigned.map((person) => (
+                  <StaffAssignment busy={busy} change={change} key={person.id} person={person} />
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-1.5 text-brand-muted text-sm">
+                {staff.length === 0 ? "No staff records available." : "No one is assigned yet."}
+              </p>
+            )}
+          </div>
           <StaffSearch busy={busy} candidates={candidates} change={change} props={props} />
-        </>
+        </div>
       )}
-    </section>
+    </Panel>
   );
 }
 
@@ -751,6 +736,44 @@ type EditorNotice =
   | { kind: "status"; text: string }
   | { kind: "error"; text: string };
 
+type TemplateAction = "add" | "replace" | null;
+type NextStep = "open" | "publish" | "save" | null;
+
+/** The one step the page points at with its filled button. A clash has no safe step to point at. */
+function nextStep({
+  availability,
+  conflict,
+  dirty,
+  templateAction,
+  unpublished,
+}: {
+  availability: BoothAvailability;
+  conflict: boolean;
+  dirty: boolean;
+  templateAction: TemplateAction;
+  unpublished: boolean;
+}): NextStep {
+  if (conflict || templateAction) {
+    return null;
+  }
+  if (dirty) {
+    return "save";
+  }
+  if (unpublished) {
+    return "publish";
+  }
+  return availability === "closed" ? "open" : null;
+}
+
+function draftStatusFor(dirty: boolean, unpublished: boolean) {
+  if (dirty) {
+    return { label: "Unsaved changes", tone: "amber" };
+  }
+  return unpublished
+    ? { label: "Saved draft · not published", tone: "blue" }
+    : { label: "Published", tone: "green" };
+}
+
 function useBoothEditor(props: EventPhotoBoothEditorProps) {
   const { state } = props;
   const [draft, setDraft] = useState({
@@ -759,6 +782,7 @@ function useBoothEditor(props: EventPhotoBoothEditorProps) {
     scenes: state.draftScenes,
   });
   const [selectedId, setSelectedId] = useState(state.draftScenes[0]?.id ?? "");
+  const [templateAction, setTemplateAction] = useState<TemplateAction>(null);
   const [busy, setBusy] = useState<false | "saving" | "uploading">(false);
   // One outcome at a time, so a fresh failure never sits beside the previous success.
   const [notice, setNotice] = useState<EditorNotice>({ kind: "none" });
@@ -779,11 +803,6 @@ function useBoothEditor(props: EventPhotoBoothEditorProps) {
   const unpublished =
     JSON.stringify(draft.scenes.map(({ artworkUrl: _url, ...scene }) => scene)) !==
     JSON.stringify(state.publishedScenes.map(({ artworkUrl: _url, ...scene }) => scene));
-
-  let draftStatus = unpublished ? "Saved draft · not published" : "Published";
-  if (draft.dirty) {
-    draftStatus = "Unsaved changes";
-  }
 
   useEffect(() => {
     if (!draft.dirty) {
@@ -807,7 +826,6 @@ function useBoothEditor(props: EventPhotoBoothEditorProps) {
       dirty: true,
       scenes: previous.scenes.map((item) => (item.id === scene.id ? scene : item)),
     }));
-  const selectScene = (event: ChangeEvent<HTMLSelectElement>) => setSelectedId(event.target.value);
   const addScene = (content: Omit<BoothScene, "id">) => {
     if (draft.scenes.length >= 24) {
       return false;
@@ -878,8 +896,8 @@ function useBoothEditor(props: EventPhotoBoothEditorProps) {
       setSelectedId(draft.scenes[index + 1].id);
     }
   };
-  const moveScene = (event: ChangeEvent<HTMLSelectElement>) => {
-    const position = Number(event.target.value);
+  const moveScene = (value: string) => {
+    const position = Number(value);
     if (
       !(selected && Number.isInteger(position)) ||
       position < 0 ||
@@ -1001,7 +1019,7 @@ function useBoothEditor(props: EventPhotoBoothEditorProps) {
     conflict,
     createDestination,
     draft,
-    draftStatus,
+    draftStatus: draftStatusFor(draft.dirty, unpublished),
     error,
     index,
     loadLatest,
@@ -1011,8 +1029,17 @@ function useBoothEditor(props: EventPhotoBoothEditorProps) {
     publish,
     save,
     selected,
-    selectScene,
+    selectScene: setSelectedId,
+    setTemplateAction,
     statusMessage,
+    step: nextStep({
+      availability: state.availability,
+      conflict,
+      dirty: draft.dirty,
+      templateAction,
+      unpublished,
+    }),
+    templateAction,
     toggleAvailability,
     unpublished,
     update,
@@ -1035,10 +1062,9 @@ function publishHintFor({
   return unpublished && !conflict ? "Publishing shows the saved draft to guests." : "";
 }
 
-type TemplateAction = "add" | "replace" | null;
-
 function SelectedSceneFields({
   applyTemplate,
+  busy,
   cancelTemplate,
   index,
   moveScene,
@@ -1052,9 +1078,10 @@ function SelectedSceneFields({
   upload,
 }: {
   applyTemplate: (preset: BoothSceneDraft) => void;
+  busy: boolean;
   cancelTemplate: () => void;
   index: number;
-  moveScene: (event: ChangeEvent<HTMLSelectElement>) => void;
+  moveScene: (position: string) => void;
   openTemplates: () => void;
   revision: number;
   scene: BoothScene;
@@ -1064,22 +1091,30 @@ function SelectedSceneFields({
   update: (scene: BoothScene) => void;
   upload: (event: ChangeEvent<HTMLInputElement>) => void;
 }) {
+  const uploadId = useId();
   return (
     <>
-      <div className="flex flex-col items-start gap-4 border-brand-border border-t pt-4 sm:flex-row">
-        <figure className="space-y-2">
+      <div className="flex flex-col items-start gap-x-6 gap-y-4 border-brand-border border-t pt-5 sm:flex-row">
+        <figure className="space-y-1.5">
           <BackgroundThumbnail
             bundled={scene.artwork.kind === "bundled" ? scene.artwork.key : null}
             key={`${scene.id}:${scene.artworkUrl}`}
             label={`Current background for ${scene.title.en}`}
             src={scene.artworkUrl}
           />
-          <figcaption className="text-brand-muted text-sm">Current background</figcaption>
+          <figcaption className={META}>Current background</figcaption>
         </figure>
-        <div className="w-full min-w-0 flex-1 space-y-3">
+        <div className="w-full min-w-0 flex-1 space-y-4">
+          <FileField
+            accept={BACKGROUND_ACCEPT}
+            aria-label="Upload replacement background"
+            help="JPEG, PNG or WebP, up to 12 MB. Keeps destination names. Scenery only."
+            inputId={uploadId}
+            label="Upload replacement background"
+            onChange={upload}
+          />
           <Button
             aria-expanded={templateAction === "replace"}
-            className="min-h-11"
             onClick={openTemplates}
             ref={templateButtonRef}
             type="button"
@@ -1087,40 +1122,25 @@ function SelectedSceneFields({
           >
             Choose destination template
           </Button>
-          <label className="block space-y-1 text-sm">
-            Upload replacement background
-            <input
-              accept="image/jpeg,image/png,image/webp"
-              aria-label="Upload replacement background"
-              className={`${INPUT} block file:mr-3 file:min-h-11 file:rounded-md file:border-0 file:bg-brand-light file:px-3`}
-              onChange={upload}
-              type="file"
-            />
-            <span className="block text-brand-muted text-xs">
-              JPEG, PNG or WebP, up to 12 MB. Keeps destination names. Scenery only.
-            </span>
-          </label>
         </div>
       </div>
       {templateAction === "replace" ? (
         <TemplateChooser
           adding={false}
           apply={applyTemplate}
+          busy={busy}
           cancel={cancelTemplate}
           key={`replace-${scene.id}-${revision}`}
         />
       ) : null}
-      <SceneFields scene={scene} update={update} />
-      <label className="block max-w-xs space-y-1 text-sm">
-        Display order
-        <select aria-label="Display order" className={INPUT} onChange={moveScene} value={index}>
-          {scenes.map((item, position) => (
-            <option key={item.id} value={position}>
-              {position + 1} of {scenes.length}
-            </option>
-          ))}
-        </select>
-      </label>
+      <SceneFields
+        busy={busy}
+        index={index}
+        moveScene={moveScene}
+        scene={scene}
+        total={scenes.length}
+        update={update}
+      />
     </>
   );
 }
@@ -1133,6 +1153,7 @@ function SceneDraftActions({
   publish,
   publishHint,
   publishHintId,
+  step,
   templateAction,
   unpublished,
 }: {
@@ -1143,45 +1164,43 @@ function SceneDraftActions({
   publish: () => void;
   publishHint: string;
   publishHintId: string;
+  step: NextStep;
   templateAction: TemplateAction;
   unpublished: boolean;
 }) {
   const templateOpen = templateAction !== null;
   return (
     <>
-      <div className="mt-5 flex flex-wrap gap-2">
+      <div className="mt-5 flex flex-wrap gap-2 border-brand-border border-t pt-5">
         <Button
-          className="min-h-11"
           disabled={busy || !dirty || conflict || templateOpen}
           type="submit"
-          variant="primary"
+          variant={step === "save" ? "primary" : "outline"}
         >
           Save draft
         </Button>
         <Button
           aria-describedby={publishHint ? publishHintId : undefined}
-          className="min-h-11"
           disabled={busy || dirty || conflict || !unpublished || templateOpen}
           onClick={publish}
           type="button"
-          variant="outline"
+          variant={step === "publish" ? "primary" : "outline"}
         >
           Publish scenes
         </Button>
         {dirty || conflict ? (
           <Button
-            className="min-h-11"
+            className="min-h-11 px-3 font-semibold text-citius-blue text-sm"
             disabled={busy || templateAction === "add"}
             onClick={discardEdits}
             type="button"
-            variant="bare"
           >
             Discard edits and reload
           </Button>
         ) : null}
       </div>
       {publishHint ? (
-        <p className="mt-2 text-brand-muted text-sm" id={publishHintId}>
+        <p className={`mt-2 ${META}`} id={publishHintId}>
           {publishHint}
         </p>
       ) : null}
@@ -1210,26 +1229,29 @@ function SceneEditor({ editor }: { editor: ReturnType<typeof useBoothEditor> }) 
     save,
     publish,
     upload,
+    setTemplateAction,
+    step,
+    templateAction,
   } = editor;
 
-  const [templateAction, setTemplateAction] = useState<TemplateAction>(null);
   const addButton = useRef<HTMLButtonElement>(null);
-  const sceneSelect = useRef<HTMLSelectElement>(null);
+  const sceneSelectId = useId();
   const templateButton = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<"add" | "scene" | "template" | null>(null);
   useEffect(() => {
     if (templateAction !== null) {
       return;
     }
-    const targets = {
-      add: addButton.current,
-      scene: sceneSelect.current,
-      template: templateButton.current,
-    };
-    const target = returnFocus.current ? targets[returnFocus.current] : null;
-    (target?.disabled ? sceneSelect.current : target)?.focus();
+    const target = { add: addButton.current, scene: null, template: templateButton.current };
+    const button = returnFocus.current ? target[returnFocus.current] : null;
+    if (button && !button.disabled) {
+      button.focus();
+    } else if (returnFocus.current) {
+      // The shared select turns enabled one render after its prop does; focus has to wait for it.
+      requestAnimationFrame(() => focusField(sceneSelectId));
+    }
     returnFocus.current = null;
-  }, [templateAction]);
+  }, [sceneSelectId, templateAction]);
   const closeTemplates = () => {
     returnFocus.current = templateAction === "add" ? "add" : "template";
     setTemplateAction(null);
@@ -1260,114 +1282,115 @@ function SceneEditor({ editor }: { editor: ReturnType<typeof useBoothEditor> }) 
   const publishHint = publishHintFor({ conflict, dirty: draft.dirty, unpublished });
 
   return (
-    <form
-      className={PANEL}
-      onSubmit={(event) => {
-        if (templateAction) {
-          event.preventDefault();
-        } else {
-          save(event);
-        }
-      }}
+    <Panel
+      action={<Badge label={draftStatus.label} tone={draftStatus.tone} />}
+      title="Destination scenes"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-semibold text-lg">Destination scenes</h2>
-        <span className="text-brand-muted text-sm">{draftStatus}</span>
-      </div>
       {conflict ? (
-        <p className="mt-3 text-amber-800 text-sm" role="alert">
+        <p
+          className="mb-4 rounded-lg border border-portal-attention-line bg-portal-attention-soft px-3 py-2 text-portal-attention text-sm"
+          role="alert"
+        >
           A newer draft is available. Your unsaved edits are still here.
         </p>
       ) : null}
-      <fieldset className="mt-4 min-w-0 space-y-4" disabled={busy}>
-        <legend className="sr-only">Edit destination scene</legend>
-        <div className="flex flex-wrap items-end gap-2">
-          <label className="min-w-0 flex-1 basis-56 space-y-1 text-sm">
-            Edit scene
-            <select
-              aria-label="Edit scene"
-              className={INPUT}
-              disabled={templateAction === "add"}
-              onChange={(event) => {
-                setTemplateAction(null);
-                selectScene(event);
-              }}
-              ref={sceneSelect}
-              value={selected?.id ?? ""}
-            >
-              {draft.scenes.map((scene, position) => (
-                <option key={scene.id} value={scene.id}>
-                  {position + 1}. {scene.title.en || "New scene"}
-                  {scene.visible ? "" : " (hidden)"}
-                </option>
-              ))}
-            </select>
-          </label>
-          <Button
-            aria-expanded={templateAction === "add"}
-            className="min-h-11"
-            disabled={draft.scenes.length >= 24}
-            onClick={() => setTemplateAction("add")}
-            ref={addButton}
-            type="button"
-            variant="outline"
-          >
-            Add destination
-          </Button>
-        </div>
-        {draft.scenes.length >= 24 ? (
-          <p className="text-brand-muted text-sm">24-scene limit reached.</p>
-        ) : null}
-        <SceneNavigation
-          disabled={templateAction === "add"}
-          index={index}
-          next={() => {
-            setTemplateAction(null);
-            nextScene();
+      <div className="grid @4xl:grid-cols-[minmax(0,1fr)_24rem] @4xl:gap-10 gap-8">
+        <PortalForm
+          className="min-w-0"
+          onSubmit={(event) => {
+            if (templateAction) {
+              event.preventDefault();
+            } else {
+              save(event);
+            }
           }}
-          previous={() => {
-            setTemplateAction(null);
-            previousScene();
-          }}
-          total={draft.scenes.length}
-        />
-        {templateAction === "add" ? (
-          <AddDestinationChooser
-            apply={confirmTemplate}
-            cancel={closeTemplates}
-            create={confirmNewDestination}
-          />
-        ) : null}
-        {editingScene ? (
-          <SelectedSceneFields
-            applyTemplate={confirmTemplate}
-            cancelTemplate={closeTemplates}
-            index={index}
-            moveScene={moveScene}
-            openTemplates={() => setTemplateAction("replace")}
-            revision={draft.revision}
-            scene={selected}
-            scenes={draft.scenes}
+        >
+          <fieldset className="min-w-0 space-y-5" disabled={busy}>
+            <legend className="sr-only">Edit destination scene</legend>
+            <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
+              <div className="min-w-0 flex-1 basis-56">
+                <Select
+                  disabled={busy || templateAction === "add"}
+                  id={sceneSelectId}
+                  label="Edit scene"
+                  onChange={(id: string) => {
+                    setTemplateAction(null);
+                    selectScene(id);
+                  }}
+                  options={draft.scenes.map((scene, position) => ({
+                    label: `${position + 1}. ${scene.title.en || "New scene"}${scene.visible ? "" : " (hidden)"}`,
+                    value: scene.id,
+                  }))}
+                  value={selected?.id ?? ""}
+                />
+              </div>
+              <SceneNavigation
+                disabled={templateAction === "add"}
+                index={index}
+                next={() => {
+                  setTemplateAction(null);
+                  nextScene();
+                }}
+                previous={() => {
+                  setTemplateAction(null);
+                  previousScene();
+                }}
+                total={draft.scenes.length}
+              />
+              <Button
+                aria-expanded={templateAction === "add"}
+                disabled={draft.scenes.length >= 24}
+                onClick={() => setTemplateAction("add")}
+                ref={addButton}
+                type="button"
+                variant="outline"
+              >
+                Add destination
+              </Button>
+            </div>
+            {draft.scenes.length >= 24 ? <FormNote>24-scene limit reached.</FormNote> : null}
+            {templateAction === "add" ? (
+              <AddDestinationChooser
+                apply={confirmTemplate}
+                busy={busy}
+                cancel={closeTemplates}
+                create={confirmNewDestination}
+              />
+            ) : null}
+            {editingScene ? (
+              <SelectedSceneFields
+                applyTemplate={confirmTemplate}
+                busy={busy}
+                cancelTemplate={closeTemplates}
+                index={index}
+                moveScene={moveScene}
+                openTemplates={() => setTemplateAction("replace")}
+                revision={draft.revision}
+                scene={selected}
+                scenes={draft.scenes}
+                templateAction={templateAction}
+                templateButtonRef={templateButton}
+                update={update}
+                upload={upload}
+              />
+            ) : null}
+          </fieldset>
+          <SceneDraftActions
+            busy={busy}
+            conflict={conflict}
+            dirty={draft.dirty}
+            discardEdits={discardEdits}
+            publish={publish}
+            publishHint={publishHint}
+            publishHintId={publishHintId}
+            step={step}
             templateAction={templateAction}
-            templateButtonRef={templateButton}
-            update={update}
-            upload={upload}
+            unpublished={unpublished}
           />
-        ) : null}
-      </fieldset>
-      <SceneDraftActions
-        busy={busy}
-        conflict={conflict}
-        dirty={draft.dirty}
-        discardEdits={discardEdits}
-        publish={publish}
-        publishHint={publishHint}
-        publishHintId={publishHintId}
-        templateAction={templateAction}
-        unpublished={unpublished}
-      />
-      {editingScene ? <EventPhotoBoothPreview scene={selected} /> : null}
-    </form>
+        </PortalForm>
+        {editingScene ? <EventPhotoBoothPreview scene={selected} /> : null}
+      </div>
+    </Panel>
   );
 }
 
@@ -1388,74 +1411,62 @@ function BoothStatus({
   busy,
   requestToggle,
   state,
+  step,
 }: {
   busy: boolean;
   requestToggle: () => void;
   state: BoothManagementState;
+  step: NextStep;
 }) {
   const open = state.availability === "open";
   return (
-    <section aria-labelledby="event-photo-booth-heading" className={PANEL}>
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <h2 className="font-semibold text-xl" id="event-photo-booth-heading">
+    <div className="portal-list-head flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+      <div className="min-w-0">
+        <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1">
+          <h2 className="portal-page-title font-heading font-semibold text-brand-dark">
             Event Photo Booth
           </h2>
-          <span
-            className={`rounded-full px-3 py-1 font-medium text-sm ${open ? "bg-emerald-50 text-emerald-800" : "bg-brand-light text-brand-dark"}`}
-          >
-            {open ? "Open" : "Closed"}
-          </span>
+          <Badge label={open ? "Open" : "Closed"} tone={open ? "green" : "gray"} />
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <a
-            className="flex min-h-11 items-center rounded-lg px-3 font-medium text-citius-blue text-sm underline underline-offset-4"
-            href="/photo-booth"
-            rel="noopener"
-            target="_blank"
-          >
-            View booth<span className="sr-only"> in a new tab</span>
-          </a>
-          <Button
-            className="min-h-11"
-            disabled={busy}
-            onClick={requestToggle}
-            type="button"
-            variant="outline"
-          >
-            {open ? "Close booth" : "Open booth"}
-          </Button>
-        </div>
+        {open ? null : <p className={META}>Admins and Directors can try the booth while closed.</p>}
       </div>
-      {open ? null : (
-        <p className="mt-2 text-brand-muted text-sm">
-          Admins and Directors can try the booth while closed.
-        </p>
-      )}
-      <div className="mt-5 border-brand-border border-t pt-5">
-        <h3 className="font-semibold text-base">Event totals</h3>
-        <p className="mt-1 text-brand-muted text-sm">
-          Action counts, not unique visitors or confirmed saves and shares.
-        </p>
-        <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-5">
-          {BOOTH_METRICS.map((key) => (
-            <div key={key}>
-              <dt className="text-brand-muted text-sm">{METRIC_LABELS[key]}</dt>
-              <dd className="mt-1 font-semibold text-2xl tabular-nums">
-                {state.metrics[key].toLocaleString("en-IN")}
-              </dd>
-            </div>
-          ))}
-        </dl>
+      <div className="flex shrink-0 items-center gap-2">
+        <a className="portal-outline-btn" href="/photo-booth" rel="noopener" target="_blank">
+          View booth<span className="sr-only"> in a new tab</span>
+        </a>
+        <Button
+          disabled={busy}
+          onClick={requestToggle}
+          type="button"
+          variant={step === "open" ? "primary" : "outline"}
+        >
+          {open ? "Close booth" : "Open booth"}
+        </Button>
       </div>
-    </section>
+    </div>
+  );
+}
+
+function BoothTotals({ metrics }: { metrics: BoothManagementState["metrics"] }) {
+  return (
+    <Panel
+      subtitle="Action counts, not unique visitors or confirmed saves and shares."
+      title="Event totals"
+    >
+      <PortalFigureStrip
+        figures={BOOTH_METRICS.map((key) => ({
+          label: METRIC_LABELS[key],
+          value: metrics[key].toLocaleString("en-IN"),
+        }))}
+      />
+    </Panel>
   );
 }
 
 export function EventPhotoBoothEditor(props: EventPhotoBoothEditorProps) {
   const { state } = props;
   const editor = useBoothEditor(props);
-  const { busy, error, statusMessage, toggleAvailability, assign } = editor;
+  const { busy, error, statusMessage, step, toggleAvailability, assign } = editor;
   const { confirm } = usePortalConfirm();
   const requestToggle = async () => {
     const next = state.availability === "open" ? "closed" : "open";
@@ -1466,19 +1477,23 @@ export function EventPhotoBoothEditor(props: EventPhotoBoothEditorProps) {
   };
 
   return (
-    <div className="space-y-5 text-brand-dark">
-      <BoothStatus busy={busy} requestToggle={requestToggle} state={state} />
-      {error ? (
+    <div className="@container grid grid-cols-[minmax(0,1fr)] gap-6 text-brand-dark">
+      <div>
+        <BoothStatus busy={busy} requestToggle={requestToggle} state={state} step={step} />
+        {error ? (
+          <p className="portal-form-alert mt-3" role="alert">
+            {error}
+          </p>
+        ) : null}
         <p
-          className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-800 text-sm"
-          role="alert"
+          aria-atomic="true"
+          className="mt-3 font-medium text-brand-dark text-sm empty:mt-0"
+          role="status"
         >
-          {error}
+          {statusMessage}
         </p>
-      ) : null}
-      <p aria-atomic="true" className="text-brand-muted text-sm" role="status">
-        {statusMessage}
-      </p>
+      </div>
+      <BoothTotals metrics={state.metrics} />
       <SceneEditor editor={editor} />
       <StaffAssignments busy={busy} change={assign} props={props} />
     </div>

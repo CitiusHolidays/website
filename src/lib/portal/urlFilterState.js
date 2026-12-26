@@ -1,21 +1,30 @@
+import { isRecordKind } from "./recordLink";
+import { isCalendarMonth } from "./travelCalendar";
+
 const FILTER_PARAM_PREFIX = "f_";
-const HOTEL_ROOMING_TABS = new Set(["hotels", "rooming", "room-count"]);
-const ENTITY_DEEP_LINKS = new Set([
-  "approval",
+/** The calendar view of Sales Queries; `month` belongs to it. */
+export const QUERY_CALENDAR_TAB = "calendar";
+const KEPT_TABS = new Set([
+  "hotels",
+  "invoices",
+  "rooming",
+  "room-count",
+  "schedule",
+  "pnrs",
+  QUERY_CALENDAR_TAB,
+]);
+/** Links that open a form. Those that open a record are in `RECORD_KINDS`. */
+const FORM_DEEP_LINKS = new Set([
   "assignContracting",
   "assignContractingOwner",
   "assignOperationsOwner",
   "assignQueryTeams",
   "assignQueryTicketing",
   "assignTicketingOwner",
-  "expense",
   "jobCard",
   "leave_create",
-  "proposal",
-  "query",
   "queryStatus",
   "salesDecision",
-  "ticket",
 ]);
 
 function parsePortalFilterParams(searchParams) {
@@ -41,6 +50,7 @@ function parsePortalFilterParams(searchParams) {
 export function parseUrlFilterState(searchParams, filterConfig = []) {
   const parsed = parsePortalFilterParams(searchParams);
   const allowed = new Set(filterConfig.map((def) => def.field));
+  /** @type {Record<string, string>} */
   const listFilters = {};
   for (const [field, value] of Object.entries(parsed.listFilters)) {
     if (!allowed.size || allowed.has(field)) {
@@ -57,6 +67,7 @@ function serializePortalFilterParams({
   listFilters,
   deepLink = null,
   tab = null,
+  month = null,
 }) {
   const params = new URLSearchParams();
   const term = (search || "").trim();
@@ -86,17 +97,26 @@ function serializePortalFilterParams({
       params.set("queryId", deepLink.queryId);
     }
   }
-  if (HOTEL_ROOMING_TABS.has(tab)) {
+  if (KEPT_TABS.has(tab)) {
     params.set("tab", tab);
   }
+  if (month) {
+    params.set("month", month);
+  }
   return params;
+}
+
+/** The month a calendar address names, or null for "the current month". */
+export function calendarMonthParam(searchParams) {
+  const month = searchParams.get("month") || "";
+  return isCalendarMonth(month) ? month : null;
 }
 
 function recognizedDeepLink(searchParams) {
   const open = searchParams?.get("open") || "";
   const id = searchParams?.get("id") || "";
   const queryId = searchParams?.get("queryId") || "";
-  if (!(ENTITY_DEEP_LINKS.has(open) && (id || queryId))) {
+  if (!((isRecordKind(open) || FORM_DEEP_LINKS.has(open)) && (id || queryId))) {
     return null;
   }
   return {
@@ -116,7 +136,8 @@ export function serializeUrlFilterState(state, filterConfig = [], options = {}) 
   const preserveTab = options.preserveRouteContext || options.preserveTab;
   const deepLink = preserveDeepLink ? recognizedDeepLink(options.searchParams) : null;
   const currentTab = options.searchParams?.get("tab") || "";
-  const tab = preserveTab && HOTEL_ROOMING_TABS.has(currentTab) ? currentTab : null;
+  const tab = preserveTab && KEPT_TABS.has(currentTab) ? currentTab : null;
+  const month = tab === QUERY_CALENDAR_TAB ? calendarMonthParam(options.searchParams) : null;
   const allowed = new Set(filterConfig.map((def) => def.field));
   const listFilters = {};
   for (const [field, value] of Object.entries(state.listFilters || {})) {
@@ -129,6 +150,7 @@ export function serializeUrlFilterState(state, filterConfig = [], options = {}) 
     deepLink: deepLink?.open ? deepLink : null,
     jobCardFilter: state.jobCardFilter,
     listFilters,
+    month,
     search: state.search,
     tab,
   });

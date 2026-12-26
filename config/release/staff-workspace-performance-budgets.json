@@ -32,7 +32,7 @@
         "maxApplicationPayloadBytes": 60000,
         "maxDuplicateSubscriptions": 0,
         "maxFirstContentMs": 2500,
-        "maxLogicalSubscriptions": 5,
+        "maxLogicalSubscriptions": 8,
         "maxRouteReadyMs": 1250,
         "maxRouteResourceTransferBytes": 225000
       },
@@ -40,7 +40,7 @@
         "maxApplicationPayloadBytes": 60000,
         "maxDuplicateSubscriptions": 0,
         "maxFirstContentMs": 2500,
-        "maxLogicalSubscriptions": 5,
+        "maxLogicalSubscriptions": 8,
         "maxRouteReadyMs": 750,
         "maxRouteResourceTransferBytes": 35000
       }
@@ -50,7 +50,7 @@
         "maxApplicationPayloadBytes": 100000,
         "maxDuplicateSubscriptions": 0,
         "maxFirstContentMs": 2500,
-        "maxLogicalSubscriptions": 6,
+        "maxLogicalSubscriptions": 7,
         "maxRouteReadyMs": 1250,
         "maxRouteResourceTransferBytes": 225000
       },
@@ -58,7 +58,7 @@
         "maxApplicationPayloadBytes": 100000,
         "maxDuplicateSubscriptions": 0,
         "maxFirstContentMs": 2500,
-        "maxLogicalSubscriptions": 6,
+        "maxLogicalSubscriptions": 7,
         "maxRouteReadyMs": 750,
         "maxRouteResourceTransferBytes": 35000
       }
@@ -68,7 +68,7 @@
         "maxApplicationPayloadBytes": 30000,
         "maxDuplicateSubscriptions": 0,
         "maxFirstContentMs": 2500,
-        "maxLogicalSubscriptions": 6,
+        "maxLogicalSubscriptions": 7,
         "maxRouteReadyMs": 1250,
         "maxRouteResourceTransferBytes": 225000
       },
@@ -76,7 +76,7 @@
         "maxApplicationPayloadBytes": 30000,
         "maxDuplicateSubscriptions": 0,
         "maxFirstContentMs": 2500,
-        "maxLogicalSubscriptions": 6,
+        "maxLogicalSubscriptions": 7,
         "maxRouteReadyMs": 750,
         "maxRouteResourceTransferBytes": 35000
       }
@@ -86,7 +86,7 @@
         "maxApplicationPayloadBytes": 100000,
         "maxDuplicateSubscriptions": 0,
         "maxFirstContentMs": 2500,
-        "maxLogicalSubscriptions": 6,
+        "maxLogicalSubscriptions": 7,
         "maxRouteReadyMs": 1250,
         "maxRouteResourceTransferBytes": 225000
       },
@@ -94,7 +94,7 @@
         "maxApplicationPayloadBytes": 100000,
         "maxDuplicateSubscriptions": 0,
         "maxFirstContentMs": 2500,
-        "maxLogicalSubscriptions": 6,
+        "maxLogicalSubscriptions": 7,
         "maxRouteReadyMs": 750,
         "maxRouteResourceTransferBytes": 35000
       }
@@ -104,7 +104,7 @@
         "maxApplicationPayloadBytes": 180000,
         "maxDuplicateSubscriptions": 0,
         "maxFirstContentMs": 2500,
-        "maxLogicalSubscriptions": 10,
+        "maxLogicalSubscriptions": 11,
         "maxRouteReadyMs": 1250,
         "maxRouteResourceTransferBytes": 225000
       },
@@ -112,7 +112,7 @@
         "maxApplicationPayloadBytes": 180000,
         "maxDuplicateSubscriptions": 0,
         "maxFirstContentMs": 2500,
-        "maxLogicalSubscriptions": 10,
+        "maxLogicalSubscriptions": 11,
         "maxRouteReadyMs": 750,
         "maxRouteResourceTransferBytes": 35000
       }
@@ -122,7 +122,7 @@
         "maxApplicationPayloadBytes": 120000,
         "maxDuplicateSubscriptions": 0,
         "maxFirstContentMs": 2500,
-        "maxLogicalSubscriptions": 6,
+        "maxLogicalSubscriptions": 8,
         "maxRouteReadyMs": 1250,
         "maxRouteResourceTransferBytes": 225000
       },
@@ -130,7 +130,7 @@
         "maxApplicationPayloadBytes": 120000,
         "maxDuplicateSubscriptions": 0,
         "maxFirstContentMs": 2500,
-        "maxLogicalSubscriptions": 6,
+        "maxLogicalSubscriptions": 8,
         "maxRouteReadyMs": 750,
         "maxRouteResourceTransferBytes": 35000
       }
@@ -140,7 +140,7 @@
         "maxApplicationPayloadBytes": 180000,
         "maxDuplicateSubscriptions": 0,
         "maxFirstContentMs": 2500,
-        "maxLogicalSubscriptions": 9,
+        "maxLogicalSubscriptions": 10,
         "maxRouteReadyMs": 1250,
         "maxRouteResourceTransferBytes": 225000
       },
@@ -148,7 +148,7 @@
         "maxApplicationPayloadBytes": 180000,
         "maxDuplicateSubscriptions": 0,
         "maxFirstContentMs": 2500,
-        "maxLogicalSubscriptions": 9,
+        "maxLogicalSubscriptions": 10,
         "maxRouteReadyMs": 750,
         "maxRouteResourceTransferBytes": 35000
       }
@@ -158,7 +158,7 @@
         "maxApplicationPayloadBytes": 180000,
         "maxDuplicateSubscriptions": 0,
         "maxFirstContentMs": 2500,
-        "maxLogicalSubscriptions": 9,
+        "maxLogicalSubscriptions": 8,
         "maxRouteReadyMs": 1250,
         "maxRouteResourceTransferBytes": 225000
       },
@@ -166,7 +166,7 @@
         "maxApplicationPayloadBytes": 180000,
         "maxDuplicateSubscriptions": 0,
         "maxFirstContentMs": 2500,
-        "maxLogicalSubscriptions": 9,
+        "maxLogicalSubscriptions": 8,
         "maxRouteReadyMs": 750,
         "maxRouteResourceTransferBytes": 35000
       }

@@ -1,74 +1,98 @@
 "use client";
 
-import { cloneElement, type ReactElement, type ReactNode, useId } from "react";
+import { cloneElement, type FocusEvent, type ReactElement, type ReactNode, useId } from "react";
+import { useFieldMessage } from "@/components/portal/formChecksContext";
+import { FieldMessage } from "@/components/portal/PortalForm";
+import { Select } from "@/components/portal/PortalModalForm";
+import { Checkbox } from "@/components/ui/application-checkbox";
 import { inputVariants, textareaVariants } from "@/components/ui/application-field-variants";
+import { ReportSection } from "./ReportLayout";
 
-const fieldClass = inputVariants({ surface: "staff" });
+export const reportFieldClass = `${inputVariants({ surface: "staff" })} portal-field`;
+
+interface FieldControlProps {
+  "aria-describedby"?: string;
+  "aria-invalid"?: true;
+  "data-field-label"?: string;
+  id?: string;
+}
 
 export function Field({
   label,
   children,
 }: {
   label: string;
-  children: ReactElement<{ id?: string }>;
+  children: ReactElement<FieldControlProps>;
 }) {
   const id = useId();
+  const message = useFieldMessage(id);
   return (
-    <div className="min-w-0 space-y-1.5">
-      <label className="block font-medium text-brand-dark text-sm" htmlFor={id}>
+    <div className="min-w-0">
+      <label className="mb-1.5 block font-medium text-brand-dark text-sm" htmlFor={id}>
         {label}
       </label>
-      {cloneElement(children, { id })}
+      {cloneElement(children, {
+        "aria-describedby": message ? `${id}-message` : undefined,
+        "aria-invalid": message ? true : undefined,
+        "data-field-label": label,
+        id,
+      })}
+      <FieldMessage fieldId={id} id={`${id}-message`} />
     </div>
   );
 }
+
+/** One numbered part of the report, with a line of help under its heading. */
 export function Section({
-  number,
-  title,
   children,
+  help,
+  number,
 }: {
-  number: number;
-  title: string;
   children: ReactNode;
+  help?: string;
+  number: number;
 }) {
   return (
-    <section className="space-y-4 border-brand-border border-t pt-6" data-report-section={number}>
-      <h3 className="font-heading font-semibold text-brand-dark text-lg">
-        <span className="mr-2 text-brand-muted">{number}.</span>
-        {title}
-      </h3>
-      {children}
-    </section>
+    <ReportSection help={help} number={number}>
+      <div className="grid gap-5">{children}</div>
+    </ReportSection>
   );
 }
+
+type ChoiceOption = string | { label: string; value: string };
+
 export function Choices({
+  fieldKey,
   label,
   options,
+  placeholder = "Choose...",
   value,
   onChange,
 }: {
+  /** Names the question for `reportFieldProblems`. */
+  fieldKey?: string;
   label: string;
-  options: readonly string[];
+  options: readonly ChoiceOption[];
+  placeholder?: string;
   value: string;
   onChange: (value: string) => void;
 }) {
   return (
-    <Field label={label}>
-      <select
-        className={`${fieldClass} bg-white`}
-        onChange={(event) => onChange(event.target.value)}
-        value={value}
-      >
-        <option value="">Choose...</option>
-        {options.map((option) => (
-          <option key={option} value={option}>
-            {option}
-          </option>
-        ))}
-      </select>
-    </Field>
+    <Select
+      fieldKey={fieldKey}
+      label={label}
+      onChange={onChange}
+      options={[{ label: placeholder, value: "" }, ...options]}
+      value={value}
+    />
   );
 }
+
+/** A browser only brings the caret of a long text field into view; this brings the whole box. */
+function showWholeField({ currentTarget }: FocusEvent<HTMLTextAreaElement>) {
+  requestAnimationFrame(() => currentTarget.scrollIntoView?.({ block: "nearest" }));
+}
+
 export function Comment({
   label,
   value,
@@ -83,9 +107,10 @@ export function Comment({
   return (
     <Field label={label}>
       <textarea
-        className={`${textareaVariants({ surface: "staff" })} bg-white`}
+        className={`${textareaVariants({ surface: "staff" })} portal-field`}
         maxLength={4000}
         onChange={(event) => onChange(event.target.value)}
+        onFocus={showWholeField}
         required={required}
         rows={3}
         value={value}
@@ -93,6 +118,7 @@ export function Comment({
     </Field>
   );
 }
+
 export function CheckList({
   label,
   options,
@@ -106,25 +132,25 @@ export function CheckList({
 }) {
   const selectedOptions = new Set(selected);
   return (
-    <fieldset className="min-w-0 space-y-2">
-      <legend className="mb-2 font-semibold text-brand-dark text-sm">{label}</legend>
-      {options.map((option) => (
-        <label className="flex min-h-11 items-center gap-2 text-sm" key={option}>
-          <input
+    <fieldset className="min-w-0">
+      <legend className="mb-1.5 font-medium text-brand-dark text-sm">{label}</legend>
+      <div className="grid">
+        {options.map((option) => (
+          <Checkbox
+            aria-label={option}
             checked={selectedOptions.has(option)}
-            className="size-4 accent-citius-blue"
-            onChange={(event) =>
+            className="portal-form-option"
+            key={option}
+            onCheckedChange={(checked) =>
               onChange(
-                event.target.checked
-                  ? [...selected, option]
-                  : selected.filter((value) => value !== option)
+                checked ? [...selected, option] : selected.filter((value) => value !== option)
               )
             }
-            type="checkbox"
-          />
-          {option}
-        </label>
-      ))}
+          >
+            {option}
+          </Checkbox>
+        ))}
+      </div>
     </fieldset>
   );
 }

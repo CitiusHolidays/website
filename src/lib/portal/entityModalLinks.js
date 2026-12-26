@@ -1,5 +1,8 @@
 "use client";
 
+import { flightStops } from "@/lib/portal/bookingFlights";
+import { INITIAL_FORM } from "@/lib/portal/workspaceContract";
+
 function jobCardSelectOptions(jobCards, { required = false, allowUnassigned = false } = {}) {
   const options = jobCards.map((job) => ({
     label: `${job.jobCode} - ${job.clientName}`,
@@ -12,6 +15,53 @@ function jobCardSelectOptions(jobCards, { required = false, allowUnassigned = fa
     return [{ label: "Select job card…", value: "" }, ...options];
   }
   return options;
+}
+
+/**
+ * The record a form is already linked to can sit outside the loaded list. `saved` then names it by
+ * what its own row carries, so the field reads as that record and not as an unknown one.
+ */
+function withSavedLink(options, saved, value) {
+  if (
+    !(value && saved?.label) ||
+    value !== saved.id ||
+    options.some((option) => option.value === value)
+  ) {
+    return options;
+  }
+  return [...options, { disabled: true, label: saved.label, value }];
+}
+
+function withLinkedRecord(options, form, value) {
+  return withSavedLink(
+    options,
+    { id: form._linkedRecordId, label: form._linkedRecordLabel },
+    value
+  );
+}
+
+/** What a read-only link shows: the record's own name, and never its id. */
+function linkedRecordName(options, form, value) {
+  if (!value) {
+    return "";
+  }
+  const { _linkedRecordId: id, _linkedRecordLabel: label } = form;
+  const listed = options.find((option) => option.value === value)?.label;
+  return listed || (value === id && label) || "Current record (not in this list)";
+}
+
+const NAMED_ONLY = "named-only";
+
+/**
+ * A person saved on the record can be missing from `options`: the list is loading, they have left,
+ * or they never had a staff record. The field then still reads as that person's saved name.
+ */
+function personChoice(options, { id, name }) {
+  const value = id || (name ? NAMED_ONLY : "");
+  if (!name || options.some((option) => option.value === value)) {
+    return { options, value };
+  }
+  return { options: [...options, { disabled: true, label: name, value }], value };
 }
 
 function linkedTravellerOptions(travellers, jobCardId) {
@@ -28,20 +78,27 @@ function linkedTravellerOptions(travellers, jobCardId) {
   ];
 }
 
-function travelBatchLabel(batch) {
-  return batch.batchReference || batch.batchCode || batch.id;
-}
-
-function travelBatchSelectOptions(jobCards, jobCardId) {
-  const job = jobCards.find((entry) => entry.id === jobCardId);
-  const batches = job?.travelBatches || [];
-  return [
+/**
+ * The series of the chosen Job Card. A saved series that is not in `batches` stays selected and is
+ * named by the label its row carried, so a list that is loading or partial never reads as Unbatched.
+ */
+function travelBatchSelectOptions(batches, form, { loading = false } = {}) {
+  const { _savedTravelBatch: saved, jobCardId, travelBatchId } = form;
+  const options = [
     { label: jobCardId ? "Unbatched" : "Select job card first…", value: "" },
     ...batches.map((batch) => ({
-      label: travelBatchLabel(batch),
+      label: batch.batchReference || batch.batchCode || batch.id,
       value: batch.id,
     })),
   ];
+  if (travelBatchId && !options.some((option) => option.value === travelBatchId)) {
+    const savedLabel = saved?.id === travelBatchId ? saved.label : "";
+    const unnamedLabel = loading ? "Loading series…" : "Current series (not in this list)";
+    options.push({ disabled: true, label: savedLabel || unnamedLabel, value: travelBatchId });
+  } else if (loading) {
+    options.push({ disabled: true, label: "Loading series…", value: "loading" });
+  }
+  return options;
 }
 
 function linkedPnrOptions(pnrs, jobCardId) {
@@ -76,16 +133,13 @@ function applyJobCardLink(form, job, modal, { onlyEmpty = false } = {}) {
 
   if (modal === "traveller") {
     set("travelDate", job.travelStartDate);
-    if (!(onlyEmpty && form.travelBatchId)) {
-      patch.travelBatchId = "";
-    }
   }
   if (modal === "hotel") {
     set("checkInDate", job.travelStartDate);
     set("checkOutDate", job.travelEndDate);
     set("city", job.destination);
   }
-  if (modal === "expense" || modal === "tourManager") {
+  if (modal === "expense") {
     set("tourManagerName", job.tourManagerName);
   }
   if (modal === "travelBatch") {
@@ -200,10 +254,29 @@ function applyQueryLink(form, query, { onlyEmpty = false } = {}) {
   return patch;
 }
 
+const PROPOSAL_COSTS = ["landCostPerPax", "airfarePerPax", "visaCostPerPax"];
+
+/**
+ * A proposal takes its client and costs from its first Query. When another Query comes first, its
+ * values replace the ones the last Query filled in, and never one a person typed. A new proposal
+ * is always stored under its Query's client, so only a saved one can keep a typed client.
+ */
+function applyProposalQueryLink(form, lastQuery, query) {
+  const lastLink = applyQueryLink({}, lastQuery);
+  const typed = new Set(
+    [...PROPOSAL_COSTS, form.entityId ? "clientName" : ""].filter(
+      (field) => form[field] && form[field] !== lastLink[field]
+    )
+  );
+  return Object.fromEntries(
+    Object.entries(applyQueryLink(form, query)).filter(([field]) => !typed.has(field))
+  );
+}
+
 function applyStaffLink(staffId, member, modal) {
   const patch = { staffId: staffId || "" };
   if (!member) {
-    return patch;
+    return modal === "tourManager" ? { ...patch, tourManagerName: "" } : patch;
   }
   if (modal === "tourManager") {
     patch.tourManagerName = member.name;
@@ -218,68 +291,114 @@ function applyVisaRecordLink(form, visa, { onlyEmpty = false } = {}) {
     return {};
   }
 
-  const patch = { visaRecordId: visa.id };
-  const set = (field, value) => {
-    if (value === undefined || value === null || value === "") {
-      return;
-    }
-    if (onlyEmpty && form[field]) {
-      return;
-    }
-    patch[field] = value;
+  // Save writes these onto the chosen record, so its blanks must replace the last record's values.
+  const own = {
+    appointmentDate: visa.appointmentDate || "",
+    notes: visa.notes || "",
+    visaStatus: visa.status || "",
   };
-
-  set("visaStatus", visa.status);
-  set("appointmentDate", visa.appointmentDate || "");
-  set("notes", visa.notes || "");
+  const patch = { visaRecordId: visa.id };
+  for (const [field, value] of Object.entries(own)) {
+    if (!(onlyEmpty && (form[field] || !value))) {
+      patch[field] = value;
+    }
+  }
   return patch;
 }
 
-function reconcileTravelBatchSelection(form, jobCards) {
-  if (!(form.travelBatchId && form.jobCardId)) {
-    return {};
+/**
+ * A new record's fields can still hold what its last link filled in. Those the next link has no
+ * value for go back to how the form starts. What a person typed stays, and so does a saved record.
+ */
+function withoutLastLink(form, lastLink, patch) {
+  const next = { ...patch };
+  for (const [field, value] of Object.entries(lastLink)) {
+    if (!form.entityId && value && form[field] === value && !(field in patch)) {
+      next[field] = INITIAL_FORM[field] ?? "";
+    }
   }
-  const job = jobCards.find((entry) => entry.id === form.jobCardId);
-  const batches = job?.travelBatches || [];
-  if (!batches.some((batch) => batch.id === form.travelBatchId)) {
-    return { travelBatchId: "" };
-  }
-  return {};
+  return next;
 }
 
-function reconcileLinkedSelections(form, travellers, pnrs, jobCards) {
-  const patch = {};
+const flightFill = (flight) =>
+  flight ? { airline: flight.airline, route: flightStops(flight) } : {};
 
-  if (form.travellerId) {
-    const traveller = travellers.find((entry) => entry.id === form.travellerId);
-    if (!traveller || (form.jobCardId && traveller.jobCardId !== form.jobCardId)) {
-      patch.travellerId = "";
+/**
+ * Choosing a flight fills in Airline and Route where they are blank or still hold what the last
+ * flight filled in, and never over what a person typed. `_flightFill` is what flights have filled
+ * in so far; a saved PNR opens without it, and there it is what its saved flight would fill in.
+ * Without a flight a new PNR loses those values again, and a saved one keeps them.
+ */
+function applyFlightLink(form, flights, flightGroupId) {
+  const flightWith = (id) => flights.find((flight) => flight.id === id);
+  const last = form._flightFill ?? flightFill(flightWith(form.flightGroupId));
+  const next = flightFill(flightWith(flightGroupId));
+  const patch = { flightGroupId: flightGroupId || "" };
+  const filled = {};
+  for (const field of ["airline", "route"]) {
+    const open = !form[field] || form[field] === last[field];
+    const value = next[field] || (form.entityId && form[field]) || "";
+    if (open) {
+      patch[field] = value;
+    }
+    if (open && value) {
+      filled[field] = value;
     }
   }
+  return { ...patch, _flightFill: filled };
+}
 
-  if (form.pnrId) {
-    const pnr = pnrs.find((entry) => entry.id === form.pnrId);
-    if (!pnr || (form.jobCardId && pnr.jobCardId !== form.jobCardId)) {
-      patch.pnrId = "";
+const changesJobCard = (previous, next) => (previous.jobCardId || "") !== (next.jobCardId || "");
+
+/** A Travel Batch belongs to one Job Card, so choosing another Job Card always leaves it. */
+function reconcileTravelBatchSelection(previous, next) {
+  const keptBatch = next.travelBatchId && next.travelBatchId === previous.travelBatchId;
+  return keptBatch && changesJobCard(previous, next) ? { travelBatchId: "" } : {};
+}
+
+/**
+ * Clears the links that depended on the Job Card the person just changed. While the Job Card stays
+ * the same nothing is cleared: a linked record missing from a loaded list says nothing about the
+ * link, because that list can be loading, filtered or one page long.
+ */
+function reconcileLinkedSelections(previous, next, { pnrs, travellers }) {
+  if (!changesJobCard(previous, next)) {
+    return {};
+  }
+  const patch = reconcileTravelBatchSelection(previous, next);
+  if (next.flightGroupId) {
+    Object.assign(patch, applyFlightLink(next, [], ""));
+  }
+  for (const [field, rows] of [
+    ["travellerId", travellers],
+    ["pnrId", pnrs],
+  ]) {
+    const kept = next[field] && next[field] === previous[field];
+    if (kept && !rows.some((row) => row.id === next[field] && row.jobCardId === next.jobCardId)) {
+      patch[field] = "";
     }
   }
-
-  Object.assign(patch, reconcileTravelBatchSelection(form, jobCards));
-
   return patch;
 }
 
 export {
+  applyFlightLink,
   applyJobCardLink,
   applyPnrLink,
+  applyProposalQueryLink,
   applyQueryLink,
   applyStaffLink,
   applyTravellerLink,
   applyVisaRecordLink,
   jobCardSelectOptions,
   linkedPnrOptions,
+  linkedRecordName,
   linkedTravellerOptions,
+  personChoice,
   reconcileLinkedSelections,
   reconcileTravelBatchSelection,
   travelBatchSelectOptions,
+  withLinkedRecord,
+  withoutLastLink,
+  withSavedLink,
 };

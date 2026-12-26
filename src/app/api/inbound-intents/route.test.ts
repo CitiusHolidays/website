@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { fromAny, fromPartial } from "@total-typescript/shoehorn";
 import type { JsonObject, JsonValue } from "@/lib/jsonValue";
 import { handleInboundIntentRequest } from "./route";
@@ -266,6 +266,36 @@ describe("Protected inbound intent route", () => {
       error: "Enquiry intake is temporarily paused. Please try again shortly.",
       status: "disabled",
     });
+  });
+
+  test("logs why an enquiry was refused, without the visitor's details", async () => {
+    configureGateway();
+    const error = spyOn(console, "error").mockImplementation(() => undefined);
+    const fault = new Error("[Request ID: 5382bd8604a222fb] Server Error for A Traveller");
+    const stub = () => Promise.reject(fault);
+    const response = await handleInboundIntentRequest(request(validBody()), {
+      checkRateLimit: () => ({ allowed: true, remaining: 1 }),
+      // SAFETY: the route test supplies the exact fetchMutation call shape through its options contract.
+      fetchMutationImpl: fromPartial<typeof stub & FetchMutationStub>(stub),
+      requestId: "req_test",
+    });
+    const lines = error.mock.calls.map(([line]) => JSON.parse(String(line)));
+    error.mockRestore();
+
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({
+      error: "Enquiry service is temporarily unavailable.",
+    });
+    expect(lines).toEqual([
+      {
+        convexRequestId: "5382bd8604a222fb",
+        errorName: "Error",
+        event: "inbound_enquiry_refused",
+        reason: "gateway_call_failed",
+        requestId: "req_test",
+        source: String(validBody().source),
+      },
+    ]);
   });
 
   test("Canonicalizes Sacred Bharat context and redacts progress and generated text", async () => {

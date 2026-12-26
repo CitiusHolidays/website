@@ -9,6 +9,7 @@ export const OPERATIONAL_CONTROL_KEYS = [
   "email.auth.verification",
   "email.crm_workflow",
   "email.customer_booking",
+  "email.customer_trip_invite",
   "files.document_preview_preparation",
   "inbound.crm_intake",
   "inbound.info_mailbox_email",

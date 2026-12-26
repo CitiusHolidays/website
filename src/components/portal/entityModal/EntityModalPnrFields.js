@@ -1,11 +1,13 @@
 "use client";
 
-import { Input, Select } from "@/components/portal/PortalModalForm";
-import { jobCardSelectOptions } from "@/lib/portal/entityModalLinks";
+import { Input } from "@/components/portal/PortalModalForm";
+import { EntityModalFlightSelect } from "./EntityModalFlightSelect";
+import { EntityModalJobCardField } from "./EntityModalJobCardField";
 
 export function EntityModalPnrFields({
   modal,
   form,
+  patchForm,
   updateForm,
 
   jobCards,
@@ -16,12 +18,10 @@ export function EntityModalPnrFields({
     <>
       {modal === "pnr" && (
         <>
-          <Select
-            label="Job Card"
-            onChange={handleJobCardSelect}
-            options={jobCardSelectOptions(jobCards, { required: true })}
-            required
-            value={form.jobCardId}
+          <EntityModalJobCardField
+            form={form}
+            handleJobCardSelect={handleJobCardSelect}
+            jobCards={jobCards}
           />
           <Input
             formField="pnrCode"
@@ -30,6 +30,7 @@ export function EntityModalPnrFields({
             required
             value={form.pnrCode}
           />
+          <EntityModalFlightSelect form={form} patchForm={patchForm} />
           <Input formField="airline" label="Airline" onChange={updateForm} value={form.airline} />
           <Input formField="route" label="Route" onChange={updateForm} value={form.route} />
           <Input

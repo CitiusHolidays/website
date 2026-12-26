@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { ConvexError } from "convex/values";
+import {
+  PathnameContext,
+  SearchParamsContext,
+} from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
 import { classifyPortalRouteError } from "@/lib/portal/portalRouteError";
 import PortalRouteError from "./PortalRouteError";
@@ -24,8 +28,14 @@ describe("classifyPortalRouteError", () => {
 });
 
 describe("PortalRouteError", () => {
-  const render = (error: Error) =>
-    renderToStaticMarkup(<PortalRouteError error={error} retry={() => undefined} />);
+  const render = (error: Error, search = "") =>
+    renderToStaticMarkup(
+      <PathnameContext.Provider value="/portal/flights">
+        <SearchParamsContext.Provider value={new URLSearchParams(search)}>
+          <PortalRouteError error={error} retry={() => undefined} />
+        </SearchParamsContext.Provider>
+      </PathnameContext.Provider>
+    );
 
   test("Access errors say so and offer the workspace and sign-in, not a retry", () => {
     const html = render(new ConvexError("FORBIDDEN"));
@@ -48,11 +58,20 @@ describe("PortalRouteError", () => {
     expect(html).toContain("This page could not be loaded");
     expect(html).toContain("Try again");
     expect(html).toContain('href="/portal"');
+    expect(html).not.toContain("Open without the link");
+  });
+
+  test("A page opened from a link can also be opened without it, as a bad id fails every retry", () => {
+    const html = render(new Error("ArgumentValidationError"), "jc=nonsense");
+    expect(html).toContain("The link you opened may also be incomplete");
+    expect(html).toContain("Open without the link");
+    expect(render(new ConvexError("FORBIDDEN"), "jc=nonsense")).not.toContain("without the link");
   });
 
   test("Every Staff Workspace error boundary uses this panel", () => {
     for (const file of [
       "src/app/portal/error.js",
+      "src/app/portal/destination-pages/error.tsx",
       "src/app/portal/travel-schedule/error.tsx",
       "src/app/portal/external-tour-managers/error.tsx",
     ]) {

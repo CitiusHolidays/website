@@ -191,6 +191,7 @@ describe("Change-driven CRM metric maintenance", () => {
                 expect(options).toEqual({ cursor: null, numItems: 20 });
                 return { continueCursor: "page-2", isDone: false, page: [] };
               },
+              unique: async () => null,
             };
           },
         }),

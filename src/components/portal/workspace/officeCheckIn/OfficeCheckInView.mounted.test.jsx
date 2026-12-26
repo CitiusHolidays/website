@@ -7,6 +7,7 @@ const dom = installPortalDom("https://citiusholidays.com/portal/office-check-in"
 
 let createRoot;
 let OfficeCheckInView;
+let PortalConfirmProvider;
 let state;
 const review = mock(async () => null);
 const correctTimes = mock(async () => null);
@@ -164,6 +165,7 @@ beforeAll(async () => {
   });
   ({ createRoot } = await import("react-dom/client"));
   ({ OfficeCheckInView } = await import("./OfficeCheckInView"));
+  ({ PortalConfirmProvider } = await import("@/components/portal/PortalConfirmDialog"));
 });
 
 beforeEach(() => {
@@ -202,7 +204,11 @@ async function mount({ admin = false } = {}) {
   const root = createRoot(container);
   const has = (permission) => admin && permission === "manage:staff";
   await act(async () =>
-    root.render(<OfficeCheckInView access={{ roles: ["Sales"] }} allowed canFetch has={has} />)
+    root.render(
+      <PortalConfirmProvider>
+        <OfficeCheckInView access={{ roles: ["Sales"] }} allowed canFetch has={has} />
+      </PortalConfirmProvider>
+    )
   );
   return {
     container,
@@ -680,6 +686,28 @@ describe("Office check-in: team today", () => {
     await view.unmount();
   });
 
+  test("Keeps the column names over a team that scrolls, as every list does", async () => {
+    state.status = myStatus({ canOversee: true });
+    state.team = team();
+    const view = await mount();
+    const box = view.container.querySelector('[aria-label="Scrollable records table"]');
+    const pinned = () => view.container.querySelector('[data-slot="pinned-column-names"]');
+    expect(box.querySelector("thead").classList.contains("sticky")).toBe(true);
+    expect(pinned()).toBeNull();
+    Object.defineProperty(box, "clientWidth", { configurable: true, value: 400 });
+    Object.defineProperty(box, "scrollWidth", { configurable: true, value: 700 });
+    await act(() => {
+      box.dispatchEvent(new dom.window.Event("scroll"));
+    });
+    expect([...pinned().querySelectorAll("th")].map((name) => name.textContent)).toEqual([
+      "Name",
+      "Status",
+      "In → out",
+      "Action",
+    ]);
+    await view.unmount();
+  });
+
   test("Lets a reviewer open the location someone shared in Google Maps", async () => {
     state.status = myStatus({ canOversee: true });
     state.team = team();
@@ -856,8 +884,11 @@ describe("Office check-in: several sessions a day", () => {
     expect(dialog.textContent).toContain("This removes the session and its history completely.");
     expect(deleteCheckIn).not.toHaveBeenCalled();
 
+    // Both words have a place in the button, so it keeps its width while it deletes.
+    const remove = findButton(dialog, "Delete session");
+    expect(remove.querySelector("[data-label]").dataset.label).toBe("Deleting…");
     // The reason is optional for Admin.
-    await press(findButton(dialog, "Delete session"));
+    await press(remove);
     expect(deleteCheckIn).toHaveBeenCalledWith({ checkInId: "officeCheckIns_morning" });
     expect(toastSuccess).toHaveBeenCalledWith("Session deleted.");
     await view.unmount();

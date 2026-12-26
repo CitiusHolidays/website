@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import schema from "../schema";
+import { seedEarlier } from "../seedClock.fixture";
 import { modules } from "../test.setup";
 import {
   AUDIT_RETENTION_PAGE_SIZE,
@@ -50,7 +51,8 @@ afterEach(() => {
 });
 
 async function seedOfficeAndStaff(t: Harness) {
-  return await t.run(async (ctx) => {
+  const backToNow = seedEarlier();
+  const seeded = await t.run(async (ctx) => {
     const officeId = await ctx.db.insert("offices", {
       active: true,
       city: "Delhi",
@@ -72,6 +74,8 @@ async function seedOfficeAndStaff(t: Harness) {
     });
     return { officeId, staffId };
   });
+  backToNow();
+  return seeded;
 }
 
 function checkInFixture(

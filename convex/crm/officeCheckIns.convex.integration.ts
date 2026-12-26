@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import schema from "../schema";
+import { seedEarlier } from "../seedClock.fixture";
 import { modules } from "../test.setup";
 
 // Synthetic fixtures only: documentation IP ranges (RFC 5737 / RFC 3849),
@@ -95,6 +96,7 @@ async function insertStaff(t: Harness, fixture: StaffFixture) {
  * - unassigned: Sales with no office.
  */
 async function seed(t: Harness) {
+  const backToNow = seedEarlier();
   const [delhi, mumbai] = await t.run(async (ctx) => {
     const base = { active: true, createdAt: NOW.getTime(), updatedAt: NOW.getTime() };
     return [
@@ -136,6 +138,7 @@ async function seed(t: Harness) {
     subject: "mumbai_rep",
   });
   const unassigned = await insertStaff(t, { roles: ["Sales"], subject: "unassigned" });
+  backToNow();
   return {
     offices: { delhi, mumbai },
     staff: {
@@ -920,6 +923,7 @@ describe("Manager review, correction and manual entry", () => {
     const t = createHarness();
     const { pending, staff } = await pendingDay(t);
     expect(pending.admission).toBe("pending_review");
+    vi.setSystemTime(NOW.getTime() + 60_000);
     await review(t, "delhi_head", pending._id, "  Confirmed at the front desk  ");
     const [record] = await t.run(async (ctx) => [await ctx.db.get("officeCheckIns", pending._id)]);
     expect(record).toMatchObject({
@@ -928,7 +932,7 @@ describe("Manager review, correction and manual entry", () => {
       review: {
         decision: "accepted",
         reason: "Confirmed at the front desk",
-        reviewedAt: NOW.getTime(),
+        reviewedAt: NOW.getTime() + 60_000,
         reviewerName: "delhi_head",
         reviewerStaffId: staff.delhiHead,
       },
@@ -1293,8 +1297,8 @@ describe("Several sessions a day", () => {
   test("Clock in, out, in and out again gives two closed sessions with their own times", async () => {
     const t = createHarness();
     const { offices } = await seed(t);
-    await seedRule(t, offices.delhi);
     vi.setSystemTime(at(-2));
+    await seedRule(t, offices.delhi);
     const morning = (await clockIn(t, "delhi_rep", IN_OFFICE_IP)).checkIn;
     vi.setSystemTime(at(-1));
     await clockOut(t, "delhi_rep");
@@ -1679,6 +1683,7 @@ describe("Where someone says they are working", () => {
 describe("Deleting a session", () => {
   async function seedDeletion(t: Harness) {
     const seeded = await seed(t);
+    vi.setSystemTime(NOW.getTime() - 2 * 60 * 60 * 1000);
     const director = await insertStaff(t, {
       officeId: seeded.offices.delhi,
       roles: ["Directors"],
@@ -1689,7 +1694,6 @@ describe("Deleting a session", () => {
       roles: ["Director Cement"],
       subject: "cement_director",
     });
-    vi.setSystemTime(NOW.getTime() - 2 * 60 * 60 * 1000);
     const repSession = (await clockIn(t, "delhi_rep")).checkIn;
     vi.setSystemTime(NOW.getTime() - 60 * 60 * 1000);
     await clockOut(t, "delhi_rep");

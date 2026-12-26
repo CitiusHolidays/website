@@ -67,7 +67,7 @@ Read-only. It runs `bun run dev:doctor -- --profile public` (repo policy: runtim
 dev-only target, no E2E settings in the plain shell), then checks that the port is owned by the
 process group this script started, the revision, the required `.env.local` key names, `GET /` = 200,
 `GET /account` = 307 → `/auth/guest`, and `/_next/mcp` `get_compilation_issues`. Exit 0 means the
-instance is worth driving. `dev:doctor` requires Bun exactly `1.4.4` (`package.json#packageManager`);
+instance is worth driving. `dev:doctor` requires Bun exactly `1.5.0` (`package.json#packageManager`);
 on another patch it prints a finding — record it in the report rather than claiming a clean doctor.
 Never drive a port the doctor says you do not own.
 
@@ -150,8 +150,8 @@ the owner run their own servers.
   `SACRED_BHARAT_EVENT_GATEWAY_SECRET` is configured. That 503 is the intended unconfigured response;
   configuring the secret makes browsing write analytics events to the dev deployment. Report the case
   as failed for that reason; do not configure the secret just to turn it green.
-- `/portal` returns HTTP 200 to curl; the Staff gate is client-side (`PortalAuthBoundary`). Prove it in
-  a browser: the URL settles on `/auth/connect`.
+- `/portal` returns HTTP 200 to curl: the shell streams first and the server's gate
+  (`PortalAuthBoundary`) sends the redirect after it. Prove it in a browser: the URL settles on `/auth/connect`.
 - Better Auth runs on the Convex deployment with that deployment's `SITE_URL` (`http://localhost:3000`
   for the owner's dev target). Anonymous pages work on any port; a real sign-in from another port may
   be refused as an untrusted origin. Signed-in proof belongs to the isolated E2E target.

@@ -1,8 +1,28 @@
 import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
 import { JSDOM } from "jsdom";
-import { act } from "react";
+import { act, useSyncExternalStore } from "react";
+import { until } from "@/components/portal/portalTestWaits";
 
-const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "https://citius.test" });
+const dom = new JSDOM("<!doctype html><html><body></body></html>", {
+  pretendToBeVisual: true,
+  url: "https://citius.test/portal/post-tour-feedback",
+});
+const addressListeners = new Set();
+// Next.js keeps useSearchParams in step with the History API; this stand-in does the same.
+for (const method of ["pushState", "replaceState"]) {
+  const original = dom.window.history[method].bind(dom.window.history);
+  dom.window.history[method] = (...args) => {
+    original(...args);
+    for (const listener of addressListeners) {
+      listener();
+    }
+  };
+}
+const subscribeToAddress = (listener) => {
+  addressListeners.add(listener);
+  return () => addressListeners.delete(listener);
+};
+const readAddress = () => dom.window.location.search;
 const queries = [];
 const mutations = [];
 const loads = [];
@@ -52,6 +72,11 @@ mock.module("convex/react", () => ({
     return reference === "workspace" ? state.structured : state.job;
   },
 }));
+mock.module("next/navigation", () => ({
+  usePathname: () => dom.window.location.pathname,
+  useSearchParams: () =>
+    new URLSearchParams(useSyncExternalStore(subscribeToAddress, readAddress, readAddress)),
+}));
 mock.module("./StructuredPostTourReport", () => ({
   StructuredPostTourReport: ({ workspace }) => (
     <p data-view="report">{workspace ? workspace.jobCardId : String(workspace)}</p>
@@ -62,6 +87,8 @@ mock.module("./TravelerFeedbackPanel", () => ({
 }));
 
 let createRoot;
+let PortalConfirmProvider;
+let PortalToastProvider;
 let PostTourFeedbackWorkspace;
 let root;
 beforeAll(async () => {
@@ -78,11 +105,29 @@ beforeAll(async () => {
     "Event",
     "MouseEvent",
     "MutationObserver",
+    "localStorage",
+    "navigator",
+    "history",
+    "FocusEvent",
+    "KeyboardEvent",
+    "SVGElement",
+    "requestAnimationFrame",
+    "cancelAnimationFrame",
   ]) {
     globalThis[name] = dom.window[name] ?? dom.window;
   }
   globalThis.getComputedStyle = dom.window.getComputedStyle;
+  globalThis.PointerEvent = dom.window.MouseEvent;
+  dom.window.Element.prototype.getClientRects = () => [{}];
+  dom.window.matchMedia = (media) => ({
+    addEventListener: () => undefined,
+    matches: media.includes("1024px"),
+    media,
+    removeEventListener: () => undefined,
+  });
   ({ createRoot } = await import("react-dom/client"));
+  ({ PortalConfirmProvider } = await import("@/components/portal/PortalConfirmDialog"));
+  ({ PortalToastProvider } = await import("@/components/portal/PortalToast"));
   ({ default: PostTourFeedbackWorkspace } = await import("./PostTourFeedbackWorkspace"));
 });
 afterEach(async () => {
@@ -100,67 +145,144 @@ afterAll(() => {
   dom.window.close();
 });
 
-async function mount(props = {}) {
+async function mount(search = "") {
+  dom.window.history.replaceState(null, "", `/portal/post-tour-feedback${search}`);
   const container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-  await act(async () => root.render(<PostTourFeedbackWorkspace {...props} />));
+  await act(async () =>
+    root.render(
+      <PortalToastProvider>
+        <PortalConfirmProvider>
+          <PostTourFeedbackWorkspace />
+        </PortalConfirmProvider>
+      </PortalToastProvider>
+    )
+  );
+  await settle();
   return container;
 }
+const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+const drawer = () => document.querySelector('[data-testid="portal-record-drawer"]');
+async function press(text, scope = document) {
+  await act(async () => button(scope, text).click());
+  await settle();
+}
+async function write(textarea, value) {
+  await act(() => {
+    Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, "value").set.call(
+      textarea,
+      value
+    );
+    textarea.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  });
+}
 function button(container, text) {
-  return [...container.querySelectorAll("button")].find((item) => item.textContent === text);
+  return [...container.querySelectorAll("button")].find(
+    (item) => item.textContent === text || item.getAttribute("aria-label") === text
+  );
+}
+function jobRows(container) {
+  return [...container.querySelectorAll("tbody tr")];
 }
 function lastArgs(reference) {
   return queries.findLast(([name]) => name === reference)?.[1];
 }
 
-test("a report link resolves its Job Card, and choosing another card drops the link", async () => {
-  state.structured = { jobCardId: "job-2" };
-  state.job = job("job-2");
-  state.jobs = page("jobs", [job("job-1"), job("job-2", false)], "CanLoadMore");
+const JOBS = [job("job-1"), job("job-2", false)];
+function serve({
+  found = job("job-1"),
+  jobs = JOBS,
+  status = "Exhausted",
+  structured = null,
+} = {}) {
+  state.structured = structured;
+  state.job = found;
+  state.jobs = page("jobs", jobs, status);
   state.feedback = page("feedback", [], "Exhausted");
-  const container = await mount({ initialReportId: "report-1" });
+}
+
+test("a report link opens its tour, and choosing another one drops the link", async () => {
+  serve({ found: job("job-2"), status: "CanLoadMore", structured: { jobCardId: "job-2" } });
+  const container = await mount("?reportId=report-1&view=report");
+  expect(readAddress()).toBe("?view=report&open=tourFeedback&id=report-report-1");
   expect(lastArgs("workspace")).toEqual({ reportId: "report-1" });
-  expect(lastArgs("getJobContext")).toEqual({ jobCardId: "job-2" });
-  const select = container.querySelector("select");
-  expect(select.value).toBe("job-2");
-  expect(container.querySelector('[data-view="report"]').textContent).toBe("job-2");
-  expect([...select.options].map((option) => option.textContent)).toEqual([
-    "Choose a Job Card...",
-    "JC-job-1 · Client job-1 · Assigned to you",
-    "JC-job-2 · Client job-2",
-  ]);
-  await act(async () => button(container, "Load more Job Cards").click());
+  expect(drawer().querySelector("h2").textContent).toBe("Client job-2");
+  expect(drawer().querySelector('[data-view="report"]').textContent).toBe("job-2");
+
+  await press("Close tour");
+  expect(readAddress()).toBe("?view=report");
+  await press("Load more records");
   expect(loads).toEqual([["jobs", 30]]);
-  await act(() => {
-    Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, "value").set.call(
-      select,
-      "job-1"
-    );
-    select.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
-  });
+  await act(async () => jobRows(container)[0].querySelector("td").click());
+  await settle();
+  expect(readAddress()).toBe("?view=report&open=tourFeedback&id=job-1");
   expect(lastArgs("workspace")).toEqual({ jobCardId: "job-1" });
 });
 
-test("a Job Card outside the loaded list stays selectable, and a removed one is explained", async () => {
-  state.structured = undefined;
-  state.job = job("job-9");
-  state.jobs = page("jobs", [job("job-1")], "LoadingMore");
-  state.feedback = page("feedback", [], "Exhausted");
-  const container = await mount({ initialJobCardId: "job-9", initialView: "travellers" });
-  expect([...container.querySelector("select").options].map((option) => option.value)).toEqual([
-    "",
-    "job-9",
-    "job-1",
-  ]);
-  expect(container.querySelector("select option").textContent).toBe("All Job Cards");
-  expect(button(container, "Load more Job Cards").disabled).toBe(true);
-  expect(container.querySelector('[data-view="travellers"]').textContent).toBe("job-9");
-  state.job = null;
-  await act(async () => root.render(<PostTourFeedbackWorkspace initialJobCardId="job-9" />));
-  expect(container.textContent).toContain("This Job Card is no longer available.");
-  expect(container.querySelector('[data-view="report"]')).toBeNull();
-  expect(container.querySelector('[data-view="travellers"]').textContent).toBe("none");
+test("a link to a tour outside the loaded list replaces itself, so Back does not return to it", async () => {
+  serve({ found: job("job-9"), status: "LoadingMore", structured: undefined });
+  const before = window.history.length;
+  await mount("?jobCardId=job-9&view=travellers");
+  expect(readAddress()).toBe("?view=travellers&open=tourFeedback&id=job-9");
+  expect(window.history.length).toBe(before);
+  expect(lastArgs("getJobContext")).toEqual({ jobCardId: "job-9" });
+  expect(drawer().querySelector("h2").textContent).toBe("Client job-9");
+  expect(drawer().querySelector('[data-view="travellers"]').textContent).toBe("job-9");
+  await press("Internal tour report");
+  expect(readAddress()).toBe("?view=report&open=tourFeedback&id=job-9");
+  expect(drawer().querySelector('[data-view="report"]')).not.toBeNull();
+});
+
+test.each([
+  ["?jobCardId=job-9&view=travellers", "getJobContext"],
+  ["?reportId=gone&view=managers", "workspace"],
+])("%s: what is gone is explained and never shows other tours' feedback", async (search) => {
+  serve({ found: null });
+  await mount(search);
+  expect(drawer().textContent).toContain("This tour is not available");
+  expect(document.querySelector("[data-view]")).toBeNull();
+  expect(queries.some(([name]) => name === "list")).toBe(false);
+});
+
+test("a report open to someone who may not read its Job Card still opens", async () => {
+  const tour = { client: "Client job-2", destination: "Kochi", endDate: "", startDate: "" };
+  const structured = { initial: { tour }, jobCardId: "job-7", jobCode: "JC-7" };
+  serve({ found: null, structured });
+  await mount("?jobCardId=job-7&view=report");
+  expect(drawer().querySelector("h2").textContent).toBe("Client job-2");
+  expect(drawer().querySelector('[data-view="report"]').textContent).toBe("job-7");
+});
+
+test("a note being written stays through the other views, and the next tour asks first", async () => {
+  serve();
+  await mount("?jobCardId=job-1&view=managers");
+  await write(drawer().querySelector("textarea"), "Coach was late.");
+  await press("Traveller feedback");
+  expect(drawer().querySelector("textarea").closest("[hidden]")).not.toBeNull();
+  await press("Earlier team notes");
+  expect(drawer().querySelector("textarea").closest("[hidden]")).toBeNull();
+  expect(drawer().querySelector("textarea").value).toBe("Coach was late.");
+  await press("Next tour");
+  await until(() => document.querySelector('[role="alertdialog"]'));
+  expect(document.querySelector('[role="alertdialog"]').textContent).toContain("Discard changes?");
+  expect(readAddress()).toContain("id=job-1");
+  await press("Discard changes", document.querySelector('[role="alertdialog"]'));
+  await until(() => readAddress().includes("id=job-2"));
+  expect(readAddress()).toContain("id=job-2");
+});
+
+test("the latest feedback of any tour opens from the list, without the report", async () => {
+  serve();
+  await mount();
+  await press("Latest feedback");
+  expect(readAddress()).toBe("?open=tourFeedback&id=latest");
+  expect(drawer().querySelector('[data-view="travellers"]').textContent).toBe("none");
+  expect(button(drawer(), "Internal tour report")).toBeUndefined();
+  await press("Earlier team notes");
+  expect(lastArgs("list")).toEqual({});
+  expect(drawer().querySelector("form")).toBeNull();
+  expect(lastArgs("getJobContext")).toBeUndefined();
 });
 
 test("team notes save against the chosen Job Card, page on demand and report a failed upload", async () => {
@@ -192,20 +314,15 @@ test("team notes save against the chosen Job Card, page on demand and report a f
     uploads.push([url, init.method, init.headers["Content-Type"]]);
     return Promise.resolve({ ok: false });
   };
-  const container = await mount({ initialJobCardId: "job-1" });
-  expect(button(container, "Load more Job Cards")).toBeUndefined();
-  await act(async () => button(container, "Earlier team notes").click());
+  await mount("?jobCardId=job-1");
+  const container = drawer();
+  expect(queries.some(([name]) => name === "list")).toBe(false);
+  await press("Earlier team notes");
   expect(lastArgs("list")).toEqual({ jobCardId: "job-1" });
   await act(async () => button(container, "Load more feedback").click());
   expect(loads).toEqual([["feedback", 20]]);
   const textarea = container.querySelector("textarea");
-  await act(() => {
-    Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, "value").set.call(
-      textarea,
-      "Coach was late."
-    );
-    textarea.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
-  });
+  await write(textarea, "Coach was late.");
   await act(async () =>
     container
       .querySelector("form")
@@ -223,6 +340,25 @@ test("team notes save against the chosen Job Card, page on demand and report a f
       },
     ],
   ]);
+  // Editing sends the words of the feedback, and what the changed one held before.
+  await act(async () => button(container, "Edit feedback").click());
+  await write(container.querySelector("article textarea"), "Quiet rooms, late breakfast.");
+  await act(async () =>
+    container
+      .querySelector("article form")
+      .dispatchEvent(new dom.window.Event("submit", { bubbles: true, cancelable: true }))
+  );
+  expect(mutations.at(-1)).toEqual([
+    "update",
+    {
+      category: "hotel",
+      comment: "Quiet rooms, late breakfast.",
+      feedbackId: "feedback-1",
+      seen: { comment: "Quiet rooms." },
+      vendorName: "",
+      vendorRating: null,
+    },
+  ]);
   const input = container.querySelector('input[type="file"]');
   Object.defineProperty(input, "files", {
     configurable: true,
@@ -237,17 +373,4 @@ test("team notes save against the chosen Job Card, page on demand and report a f
     ],
   ]);
   expect(container.textContent).toContain("Photo upload failed. Your comments are saved.");
-});
-
-test("a reader without an assigned Job Card cannot save team notes", async () => {
-  state.structured = null;
-  state.job = undefined;
-  state.jobs = page("jobs", [], "Exhausted");
-  state.feedback = page("feedback", [], "LoadingFirstPage");
-  const container = await mount({ initialView: "managers" });
-  expect(lastArgs("list")).toEqual({});
-  expect(lastArgs("getJobContext")).toBe("skip");
-  expect(container.querySelector("form")).toBeNull();
-  expect(container.textContent).toContain("Loading feedback...");
-  expect(button(container, "Load more feedback")).toBeUndefined();
 });

@@ -51,21 +51,21 @@ delivery status are separate domains.
 | Passenger import `stalled` | “Progress paused” guidance | Re-select the same file to resume safely; Cancel closes | Same source digest/batch identities resume; exact threshold is two minutes plus one millisecond | Polite region source-observed; keyboard resume browser cell unproven |
 | Passenger import `partial` | Partial result message plus reconciliation counts/failed rows | Review reconciliation; Download CSV; Done | Retryable work keeps identity; terminal rows require corrected source | Reconciliation dialog/source tests exist; row-table screen-reader and 390px checks unproven |
 | Passenger import `completed` | Success toast, completed operation counts, and reconciliation | Review/Download CSV, then Done | Durable counts are completion evidence; raw workbook content is not retained as status evidence | Mounted reconciliation coverage exists; nested-dialog focus return unproven |
-| Passenger import `failed` | Inline command/parse/Preview error; durable row failure is represented as partial, not false complete | Correct input or retry the same source | The current UI has no separate durable terminal `failed` import status | Source-observed gap: inline error alert/focus behavior needs a separate implementation ticket |
+| Passenger import `failed` | Inline command/parse/Preview error at the top of the dialog; durable row failure is represented as partial, not false complete | Correct input or retry the same source | The current UI has no separate durable terminal `failed` import status | Source-observed: the error is `role="alert"` and scrolls into view; it does not take focus |
 | Passenger export `empty` | “Not started,” zero rows, selected/no selected Job Card | Generate Spreadsheet after Job Card selection; Cancel closes | A UUID command is created only on start | Source-observed; authenticated mobile cell unproven |
 | Passenger export `running` | “In progress,” processed row count, and explicit permission to close | Wait or Cancel/close | Reopen shows persisted cursor progress; duplicate generation is disabled | Polite live region source-observed |
 | Passenger export `stalled` | “Needs retry” and stopped-progress explanation | Retry Export; Cancel closes | Retry reuses the same command ID and durable cursor | Boundary/unit tests exist; authenticated keyboard retry unproven |
-| Passenger export `failed` | Failed status and privacy-safe generic reason | Retry Export | Retry reuses command ID; failure does not expose provider/storage detail | Source-observed; inline command error alert/focus remains unproven |
+| Passenger export `failed` | Failed status and privacy-safe generic reason | Retry Export | Retry reuses command ID; failure does not expose provider/storage detail | Source-observed: an inline command error is `role="alert"`; it does not take focus |
 | Passenger export `completed` | “Ready,” row count, Download Spreadsheet, and Generate New | Download Spreadsheet; Generate New is a separate primary command | Same-origin reauthorized download is completion proof, not the storage ID | Mounted download test exists; private deployed download is separate target-bound proof |
 | Passenger export `expired` | Expired explanation | Generate Again | A new command creates a new artifact; old storage is inaccessible | Fixed-time expiry tests exist; live 15-minute browser transition unproven |
 | Focused list detail `loading` | “Loading the current record”; form save is disabled | Wait or close | A compact list row is not accepted as edit authority | Mounted loading test exists; dialog focus/browser latency cell unproven |
-| Focused list detail `empty` | “Record no longer available”; save remains disabled | Close and return to list | Missing authoritative detail cannot become an empty editable form | Mounted missing-record test exists |
+| Focused list detail `empty` | “This record is no longer available or you do not have access.”; save remains disabled | Close and return to list | Missing authoritative detail cannot become an empty editable form | Mounted missing-record test exists |
 | Job Card deletion `running` / `stalled` | Up to three current-user operations, current stage and removed count; stalled copy asks for admin help | Observe or contact Admin | Background cleanup survives navigation; Admin owns safe retry | Region is labelled and each row is `role="status"`; the coarse clock runs only while this route surface is active |
 | Job Card deletion `completed` / `failed` | Green completion or red stopped panel with privacy-safe summary | No action or contact Admin | Durable stage/counts are evidence; only three newest are visible | Mounted running/complete/failed role-status test exists |
 | Activity email `empty` | “No email delivery events yet” | No action | Empty means no visible authorized summaries, not that bell delivery is complete | Mounted deterministic empty test exists |
 | Activity email `running` / `retrying` | In-progress and retrying count chips grouped by event | Monitor permitted origin; scheduler owns retry | Counts derive from monotonic ledger projection | Polite region and mounted count test exist; update cadence screen-reader smoke unproven |
 | Activity email `partial` | Amber notice says counts are still reconciling and “currently counted” replaces “total” | Monitor; do not infer completeness | A second verified reconciliation pass is required for complete coverage | Mounted partial-copy test exists |
-| Activity email `completed` / `skipped` / `exhausted` | Sent, skipped, and exhausted counts; permitted origin link when available | Follow origin or escalate exhausted delivery | Terminal email state does not alter bell read state; opening Activity marks nothing read | Permission/return tests and privacy-safe mounted tests exist; least-privilege browser cells unproven |
+| Activity email `completed` / `skipped` / `exhausted` | Accepted (the ledger's `sent`), skipped, and exhausted counts; permitted origin link when available | Follow origin or escalate exhausted delivery | Terminal email state does not alter bell read state; opening Activity marks nothing read | Permission/return tests and privacy-safe mounted tests exist; least-privilege browser cells unproven |
 
 ## Permission and privacy matrix
 
@@ -88,14 +88,14 @@ delivery status are separate domains.
 | Focused detail loading/missing authority | `src/components/portal/EntityModal.mounted.test.jsx`, `src/lib/portal/modalLifecycle.test.js` |
 | Job Card deletion state | `src/components/portal/workspace/portalOperationsViews.mounted.test.jsx` |
 | Activity delivery empty/partial/retrying/skipped/exhausted | `src/components/portal/workspace/admin/ActivityView.mounted.test.jsx` |
-| Role and privacy return contracts | `convex/crm/notificationEmailLedger.test.ts`, `convex/crm/passengerExportOperations.test.ts`, `convex/crm/importFacade.test.ts` |
+| Role and privacy return contracts | `convex/crm/notificationEmailLedger.test.ts`, `convex/crm/passengerExportOperations.test.ts`, `convex/crm/importCommit.test.ts` |
 
 No authenticated desktop/390px least-privilege browser matrix, screen-reader announcement smoke,
 live interruption/takeover, private download/expiry, or cleanup run was performed for this source
 change. Those cells are explicitly unproven and require a separately authorized, exactly identified
 non-production frontend and Convex deployment. Source tests are not Production evidence.
 
-Source-observed follow-up gaps—import/export inline error announcement and focus, nested
+Source-observed follow-up gaps—import/export inline error focus, nested
 reconciliation focus return, long-row table behavior at 390px, and Activity live-region cadence—must
 be handled as separate implementation tickets after browser characterization. This document does not
 silently redefine those gaps as already implemented.

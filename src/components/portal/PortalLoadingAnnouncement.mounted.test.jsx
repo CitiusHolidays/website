@@ -3,8 +3,12 @@ import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { PortalLoadingAnnouncement } from "./PortalLoadingAnnouncement";
-import { beginPortalLoading, endPortalLoading } from "./portalLoadingStore";
-import { LoadingPanel, PortalViewLoading } from "./workspace/portalAdminHelpers";
+import { beginPortalLoading, endPortalLoading, PageBodyLoadingContext } from "./portalLoadingStore";
+import {
+  LoadingPanel,
+  PortalLoadingMessage,
+  PortalViewLoading,
+} from "./workspace/portalAdminHelpers";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>");
 
@@ -45,6 +49,49 @@ describe("Staff Workspace loading announcement", () => {
     });
     expect(announcer?.textContent).toBe("Loading Staff Workspace view");
     await act(() => endPortalLoading(destinationWait));
+    await act(() => root.unmount());
+    container.remove();
+  });
+
+  test("A stand-in that hands its wait to the next one says loading once", async () => {
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const draw = (standIn) =>
+      act(() =>
+        root.render(
+          <>
+            <PortalLoadingAnnouncement />
+            {standIn}
+          </>
+        )
+      );
+    await draw(null);
+    const announcer = container.querySelector("[data-portal-loading-announcer]");
+    const said = [];
+    const listener = new dom.window.MutationObserver(() => said.push(announcer.textContent));
+    listener.observe(announcer, { characterData: true, childList: true, subtree: true });
+
+    await draw(<PortalLoadingMessage key="route" title="Leave" />);
+    await draw(<PortalViewLoading key="code" />);
+    await draw(<p>Here</p>);
+    listener.disconnect();
+    expect(said).toEqual(["Loading Leave", ""]);
+
+    await act(() => root.unmount());
+    container.remove();
+  });
+
+  test("A page's code is awaited behind the page's own shape, out of reach and unspoken", async () => {
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    await act(() =>
+      root.render(
+        <PageBodyLoadingContext value={<a href="/portal/tickets">Tickets</a>}>
+          <PortalViewLoading />
+        </PageBodyLoadingContext>
+      )
+    );
+    expect(container.querySelector('[aria-busy="true"] [inert] a')).not.toBeNull();
     await act(() => root.unmount());
     container.remove();
   });

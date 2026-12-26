@@ -9,10 +9,16 @@ instead of silently choosing a behavior change.
 | Domain names, Staff Workspace vs Customer Account boundaries, Travel Batch language, Sacred Bharat concepts | `CONTEXT.md`, relevant ADRs under `docs/adr/`, and `docs/agents/domain.md` |
 | Convex schema, API, query, mutation, action, cron, authz, migration, or data work | Generated Convex block in `AGENTS.md`, `convex/_generated/ai/guidelines.md`, the matching local `convex-*` skill, `docs/BACKEND_INFRASTRUCTURE.md`, and relevant ADRs |
 | Next.js route, rendering, caching, runtime, or build work | Generated Next.js block in `AGENTS.md`, the relevant installed guide under `node_modules/next/dist/docs/`, and `docs/CACHE_COMPONENTS.md` when caching is involved |
-| Staff commercial, Query, Proposal, Job Card, leave, notification, expense, file, list, date, dashboard, or portal-chrome workflow | `docs/PORTAL_CRM_WORKFLOWS.md` |
+| Staff commercial, Query, Proposal, Job Card, leave, notification, expense, file, list, record drawer, form, date, or pipeline workflow | `docs/PORTAL_CRM_WORKFLOWS.md` |
+| Portal home of a role | `docs/ROLE_DASHBOARD.md` |
+| Sidebar, phone bar, menu sheet, or Due soon | `docs/STAFF_WORKSPACE_DESIGN.md` |
+| A route: who reaches it, its states and links | `docs/UX_MAP.md` |
+| Traveller app tab, day plan, trip photo, checklist, Destination pages, app invites, or app feedback | `docs/PORTAL_CRM_WORKFLOWS.md` and `docs/adr/0020-customer-app-trip-invites.md`; for invite emails also `docs/NOTIFICATION_EMAIL_DELIVERY.md` |
+| Post-tour feedback, Travel schedule, external tour managers, or Office check-in | `docs/POST_TOUR_FEEDBACK.md`, `docs/TRAVELER_FEEDBACK.md`, `docs/TEAM_TRAVEL.md`, and `docs/office-check-in/` |
+| Deletion, anonymisation, or how long a record is kept | `docs/DATA_RETENTION.md` and `docs/adr/0019-self-service-customer-account-deletion.md` |
 | Role, permission, picker, assignment, Cement scope, or sensitive-record access | Executable server/client role policy and parity tests first, then `docs/PORTAL_ROLES_AND_ACCESS.md` and `docs/PORTAL_PERMISSIONS_ARCHITECTURE.md` |
 | Spreadsheet import, export, passenger, traveller, passport, visa, ticketing, rooming, or Travel Batch work | Spreadsheet sections in `docs/PORTAL_CRM_WORKFLOWS.md`, `docs/STAFF_WORKSPACE_PERFORMANCE.md`, and the relevant import/export ADR or migration note |
-| Portal UI, motion, overlay, command palette, table, modal, or layout work | `CONTEXT.md`, `docs/PORTAL_CRM_WORKFLOWS.md`, `docs/TRANSITION_POLICY.md`, and the installed frontend/motion skill required by the task |
+| Portal UI, motion, overlay, command palette, table, modal, or layout work | `CONTEXT.md`, `docs/PORTAL_CRM_WORKFLOWS.md`, `docs/STAFF_WORKSPACE_DESIGN.md`, `docs/TRANSITION_POLICY.md`, and the installed frontend/motion skill required by the task |
 | Authentication, password reset, account linking, origin, session, or privileged-auth work | `docs/BACKEND_INFRASTRUCTURE.md`, `docs/LOCAL_DEV.md`, `docs/AUTH_DOMAIN_CUTOVER.md`, and relevant security/identity ADRs |
 | TypeScript migration or proposed Effect usage | `docs/adr/0004-typescript-first-effect-adoption.md` and direct behavior tests for each retained seam |
 | Public website, Concierge, contact, policy, MICE, pilgrimage, or visual-identity work | `CONTEXT.md`, the relevant public design/brand document, and focused behavior or mounted tests |

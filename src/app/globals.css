@@ -12,11 +12,12 @@
 }
 
 @theme inline {
-  --color-citius-blue: oklch(0.335 0.152 265.502);
-  --color-citius-orange: oklch(0.722 0.171 53.919);
-  --color-citius-orange-ink: oklch(0.443 0.128 44.307);
-  --color-citius-green: oklch(0.761 0.174 129.577);
-  --color-citius-lime: oklch(0.82 0.176 120.498);
+  /* citius-* and brand-* utilities read a --surface-* variable that only the Staff Workspace sets.
+     Everywhere else they use the fallback, which is the public value. */
+  --color-citius-orange-ink: var(
+    --surface-citius-orange-ink,
+    oklch(0.443 0.128 44.307)
+  );
 
   --color-brand-dark: var(--surface-brand-dark, oklch(0.208 0.04 265.755));
   --color-brand-muted: var(--surface-brand-muted, oklch(0.554 0.041 257.417));
@@ -40,11 +41,34 @@
   --color-public-lime: oklch(0.82 0.176 120.498);
 
   /* The logo's own colours, sampled from src/static/logos/logo.webp. Public pages only. */
-  --color-citius-blue: #1a4387;
+  --color-citius-blue: var(--surface-citius-blue, #1a4387);
   --color-citius-blue-deep: #10295a;
-  --color-citius-orange: #f7941d;
-  --color-citius-green: #75bf44;
-  --color-citius-lime: #b8d432;
+  --color-citius-orange: var(--surface-citius-orange, #f7941d);
+  --color-citius-green: var(--surface-citius-green, #75bf44);
+  --color-citius-lime: var(--surface-citius-lime, #b8d432);
+
+  /* Staff Workspace meaning roles. Values live in the portal token block below. Only the
+     field edge has a public fallback: the public trip feedback form uses the staff field variant. */
+  --color-brand-text: var(--color-brand-dark);
+  --color-brand-surface: var(--portal-panel);
+  --color-portal-canvas: var(--portal-canvas);
+  --color-portal-panel: var(--portal-panel);
+  --color-portal-control: var(
+    --portal-control-line,
+    var(--surface-brand-border, oklch(0.929 0.013 255.508))
+  );
+  --color-portal-accent-soft: var(--portal-accent-soft);
+  --color-portal-attention: var(--portal-attention);
+  --color-portal-attention-soft: var(--portal-attention-soft);
+  --color-portal-attention-line: var(--portal-attention-line);
+  --color-portal-attention-mark: var(--portal-attention-mark);
+  --color-portal-danger: var(--portal-danger);
+  --color-portal-danger-soft: var(--portal-danger-soft);
+  --color-portal-danger-line: var(--portal-danger-line);
+  --color-portal-success: var(--portal-success);
+  --color-portal-success-soft: var(--portal-success-soft);
+  --color-portal-success-line: var(--portal-success-line);
+  --shadow-portal: var(--portal-elevation);
 
   /* Sacred Bharat editions compose reviewed public tokens; they are not a parallel brand palette. */
   --color-sacred-temple: color-mix(
@@ -187,6 +211,17 @@ body {
 html:has(.public-site),
 html:has(.public-site) body {
   overflow-x: clip;
+}
+
+/* The Staff Workspace needs the same fix: the page scrolls and the list toolbar sticks under the
+   panel's top edge. PortalSurface sets data-portal only while a portal route is on screen. */
+html[data-portal],
+html[data-portal] body {
+  overflow-x: clip;
+}
+
+html[data-portal] body {
+  background: var(--portal-canvas);
 }
 
 body {
@@ -366,6 +401,121 @@ body {
   content: "";
 }
 
+/* Where the column names of a long list stop: under the phone header or the panel's edge, then under the
+   page head while that is pinned (listHeadHeight.ts measures it). In a dialog both are 0, its own top. */
+.portal-content-panel {
+  --portal-table-chrome: var(--portal-chrome-height);
+}
+
+.portal-record-frame {
+  --portal-column-names-top: calc(
+    var(--portal-table-chrome, 0px) +
+    var(--portal-list-head-height, 0px)
+  );
+
+  scroll-margin-top: calc(var(--portal-column-names-top) + 0.75rem);
+  /* Sorting moves the rows on screen; the page must not travel after one of them. */
+  overflow-anchor: none;
+}
+
+/* Focus that moves up the rows stops below the column names, not behind them. */
+.portal-record-frame :is(a, button, [role="checkbox"]) {
+  scroll-margin-top: calc(var(--portal-column-names-top) + 3rem);
+}
+
+.portal-list-head
+  :is(.portal-primary-btn, .portal-outline-btn, .portal-small-btn) {
+  padding-inline: 0.85rem;
+  font-size: var(--portal-meta-size);
+}
+
+/* Colour sits in the components layer so a colour utility in the markup wins. Geometry stays unlayered,
+   so size and display utilities keep losing to it as they always have. */
+@layer components {
+  .portal-primary-btn {
+    color: #fff;
+    background: var(--color-citius-blue);
+    border-color: var(--color-citius-blue);
+  }
+
+  .portal-outline-btn,
+  .portal-input {
+    color: var(--color-brand-dark);
+    background: #fff;
+    border-color: var(--color-brand-border);
+  }
+
+  .portal-input {
+    border-color: var(--portal-control-line, var(--color-brand-border));
+  }
+
+  .portal-small-btn {
+    color: var(--color-citius-blue);
+    background: #fff;
+    border-color: var(--color-brand-border);
+  }
+
+  .portal-danger-btn {
+    color: var(--portal-danger, #b42318);
+    background: #fff;
+    border-color: var(--portal-danger-line, #f1c4bf);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .portal-primary-btn:hover {
+      background: color-mix(in srgb, var(--color-citius-blue) 88%, black);
+      border-color: color-mix(in srgb, var(--color-citius-blue) 88%, black);
+    }
+
+    .portal-outline-btn:hover {
+      color: var(--color-citius-blue);
+      border-color: var(--color-citius-blue);
+    }
+
+    .portal-small-btn:hover {
+      background: var(--portal-accent-soft, #fff);
+      border-color: var(--color-citius-blue);
+    }
+
+    .portal-danger-btn:hover {
+      background: var(--portal-danger-soft, #fff4f2);
+      border-color: var(--portal-danger, #d92d20);
+    }
+  }
+
+  /* A record's row opens the record, so its own actions stay quiet: named text, no fill, no box. */
+  .portal-record-table
+    tbody
+    :is(.portal-primary-btn, .portal-outline-btn, .portal-small-btn) {
+    color: var(--color-citius-blue);
+    background: transparent;
+    border-color: transparent;
+  }
+
+  .portal-record-table tbody .portal-danger-btn {
+    background: transparent;
+    border-color: transparent;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .portal-record-table
+      tbody
+      :is(.portal-primary-btn, .portal-outline-btn, .portal-small-btn):hover {
+      background: var(--portal-accent-soft);
+    }
+
+    .portal-record-table tbody .portal-danger-btn:hover {
+      background: var(--portal-danger-soft);
+    }
+  }
+
+  .portal-record-cards .portal-primary-btn {
+    color: var(--color-citius-blue);
+    background: #fff;
+    border-color: var(--color-brand-border);
+  }
+}
+
 .portal-primary-btn,
 .portal-outline-btn,
 .portal-small-btn,
@@ -375,69 +525,92 @@ body {
   align-items: center;
   justify-content: center;
   font-weight: 700;
-  border-radius: var(--portal-control-radius);
+  border-style: solid;
+  border-width: 1px;
+  border-radius: var(--portal-control-radius, 0.5rem);
   transition:
     background-color 160ms var(--portal-ease-out),
     border-color 160ms var(--portal-ease-out),
     color 160ms var(--portal-ease-out),
-    box-shadow 160ms var(--portal-ease-out),
     transform 120ms var(--portal-ease-out);
 }
 
-.portal-primary-btn {
-  min-height: 2.75rem;
-  padding: 0 1.15rem;
-  font-size: 0.875rem;
-  color: #fff;
-  background: var(--color-citius-blue);
-  border: 1px solid var(--color-citius-blue);
-  border-radius: var(--portal-control-radius, 0.5rem);
-}
-
+.portal-primary-btn,
 .portal-outline-btn {
   min-height: 2.75rem;
   padding: 0 1.15rem;
-  font-size: 0.875rem;
-  color: var(--color-brand-dark);
-  background: #fff;
-  border: 1px solid var(--color-brand-border);
-  border-radius: var(--portal-control-radius, 0.5rem);
+  font-size: var(--portal-body-size, 0.875rem);
 }
 
-.portal-small-btn {
+.portal-small-btn,
+.portal-danger-btn {
   min-height: 2.5rem;
   padding: 0 0.85rem;
-  font-size: 0.75rem;
-  color: var(--color-citius-blue);
-  background: #fff;
-  border: 1px solid var(--color-brand-border);
-  border-radius: var(--portal-control-radius, 0.5rem);
+  font-size: var(--portal-meta-size, 0.75rem);
+}
+
+/* The two answers to a question are one size, whichever of them is the red one. */
+.portal-confirm-actions > button {
+  min-height: 2.75rem;
+  padding: 0 1.15rem;
+  font-size: var(--portal-body-size);
+}
+
+/* Row actions sit on one line and fit a 48px row; a touch screen keeps the 44px target. */
+.portal-record-table
+  tbody
+  :is(
+    .portal-primary-btn,
+    .portal-outline-btn,
+    .portal-small-btn,
+    .portal-danger-btn
+  ) {
+  min-height: 2.25rem;
+  padding: 0 0.6rem;
+  font-size: var(--portal-meta-size);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .portal-record-table
+    tbody
+    :is(
+      .portal-primary-btn,
+      .portal-outline-btn,
+      .portal-small-btn,
+      .portal-danger-btn
+    ) {
+    min-height: 2.75rem;
+  }
+}
+
+/* Every control on a phone card is a full touch target, copy icons included. */
+.portal-record-cards button {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+}
+
+/* Quiet buttons have no edge, so their text, not their padding, lines up with the column heading. */
+.portal-record-table td[data-kind="action"] > .flex {
+  flex-wrap: nowrap;
+  gap: 0.25rem;
+  margin-inline-start: -0.6rem;
 }
 
 .portal-input {
   width: 100%;
   min-height: 2.75rem;
   padding: 0 0.85rem;
-  font-size: 0.875rem;
-  color: var(--color-brand-dark);
-  background: #fff;
-  border: 1px solid var(--color-brand-border);
+  font-size: var(--portal-body-size, 0.875rem);
+  border-style: solid;
+  border-width: 1px;
   border-radius: var(--portal-control-radius, 0.5rem);
 }
 
 .portal-input:focus-visible {
-  outline: 2px solid var(--color-citius-blue);
+  outline: 2px solid var(--portal-focus, var(--color-citius-blue));
   outline-offset: 2px;
-}
-
-.portal-danger-btn {
-  min-height: 2.5rem;
-  padding: 0 0.85rem;
-  font-size: 0.75rem;
-  color: #b42318;
-  background: #fff;
-  border: 1px solid #f1c4bf;
-  border-radius: var(--portal-control-radius, 0.5rem);
 }
 
 .portal-primary-btn:active,
@@ -451,7 +624,7 @@ body {
 .portal-outline-btn:focus-visible,
 .portal-small-btn:focus-visible,
 .portal-danger-btn:focus-visible {
-  outline: 2px solid var(--color-citius-blue);
+  outline: 2px solid var(--portal-focus, var(--color-citius-blue));
   outline-offset: 2px;
 }
 
@@ -470,30 +643,6 @@ body {
   min-height: 2.75rem;
 }
 
-@media (hover: hover) and (pointer: fine) {
-  .portal-primary-btn:hover {
-    background: color-mix(in srgb, var(--color-citius-blue) 88%, black);
-    border-color: color-mix(in srgb, var(--color-citius-blue) 88%, black);
-    box-shadow: 0 8px 18px rgb(16 42 131 / 0.16);
-  }
-
-  .portal-outline-btn:hover {
-    color: var(--color-citius-blue);
-    border-color: var(--color-citius-blue);
-  }
-
-  .portal-small-btn:hover {
-    color: var(--color-citius-blue);
-    background: color-mix(in srgb, var(--color-citius-orange) 8%, white);
-    border-color: var(--color-citius-orange);
-  }
-
-  .portal-danger-btn:hover {
-    background: #fff4f2;
-    border-color: #d92d20;
-  }
-}
-
 .portal-period-select {
   -moz-appearance: none;
   -webkit-appearance: none;
@@ -505,33 +654,205 @@ body {
   display: none;
 }
 
+/* Staff Workspace tokens, the only place portal colours are declared. PortalSurface puts data-portal on
+   the root element while a portal route is on screen, so menus, dialogs, tooltips and toasts that mount
+   in <body> read the same values. .portal-shell carries them in the server HTML before that runs.
+   Ratios are asserted in portalTokens.contract.test.ts. */
+:root[data-portal],
 .portal-shell {
-  /* Citius Connect keeps the canonical Citius blue for primary actions while
-     using quieter operational neutrals for dense CRM surfaces. */
-  --color-citius-blue: oklch(0.335 0.152 265.502);
-  --color-citius-orange: oklch(0.657 0.107 74.398);
-  --color-citius-orange-ink: oklch(0.486 0.081 68.309);
-  --color-citius-green: oklch(0.512 0.074 164.032);
-  --color-citius-lime: oklch(0.73 0.093 81.901);
-  --surface-brand-dark: #24272d;
-  --surface-brand-muted: #686b72;
-  --surface-brand-light: #fafafa;
-  --surface-brand-border: #e7e7e9;
+  /* Ground and text */
+  --portal-canvas: oklch(0.965 0.002 265);
+  --portal-panel: oklch(1 0 0);
+  --portal-ink: oklch(0.27 0.012 265);
+  --portal-ink-muted: oklch(0.5 0.014 265);
+  --portal-line: oklch(0.915 0.004 265);
+  --portal-control-line: oklch(0.64 0.012 265);
+
+  /* The one Citius blue: primary button, selection, focus, links */
+  --portal-accent: oklch(0.335 0.152 265.502);
+  --portal-accent-soft: oklch(0.955 0.018 265);
+  --portal-focus: var(--portal-accent);
+
+  /* Amber: needs attention. Red: destructive or failed. Green: done or confirmed. */
+  --portal-attention: oklch(0.47 0.105 62);
+  --portal-attention-soft: oklch(0.97 0.03 85);
+  --portal-attention-line: oklch(0.87 0.085 82);
+  --portal-attention-mark: oklch(0.652 0.143 62);
+  --portal-danger: oklch(0.5 0.18 28);
+  --portal-danger-soft: oklch(0.968 0.014 20);
+  --portal-danger-line: oklch(0.875 0.06 20);
+  --portal-success: oklch(0.46 0.095 160);
+  --portal-success-soft: oklch(0.968 0.022 165);
+  --portal-success-line: oklch(0.87 0.06 165);
+
+  /* Radii */
+  --portal-surface-radius: 0.75rem;
+  --portal-control-radius: 0.5rem;
+  --portal-chip-radius: 9999px;
+
+  /* Type sizes: 20, 24, 24 to 28, 14, 13, and the 12px floor */
+  --portal-page-title-size: 1.25rem;
+  --portal-record-title-size: 1.5rem;
+  --portal-figure-size: clamp(1.5rem, 1.32rem + 0.5vw, 1.75rem);
+  --portal-body-size: 0.875rem;
+  --portal-meta-size: 0.8125rem;
+  --portal-label-size: 0.8125rem;
+  --portal-min-size: 0.75rem;
+
+  /* The one elevation, for drawers, menus and dialogs. Resting panels have none. */
+  --portal-elevation:
+    0 2px 6px oklch(0.27 0.012 265 / 0.06),
+    0 16px 40px -8px oklch(0.27 0.012 265 / 0.2);
+  --portal-scrim: oklch(0.27 0.012 265 / 0.48);
+
+  /* Frame. Below 1024px the content sits between a phone header and a bottom bar; from 1024px there
+     is neither, and the content is a white panel inset from the viewport, beside the sidebar. */
+  --portal-rail-width: 4.75rem;
+  --portal-nav-panel-width: 14.5rem;
+  --portal-sidebar-width: calc(
+    var(--portal-rail-width) +
+    var(--portal-nav-panel-width)
+  );
+  --portal-panel-inset: 0.5rem;
+  /* Where a sticky toolbar stops: under the phone header, or at the panel's top edge. */
+  --portal-chrome-height: 3.75rem;
+  /* What the bottom bar covers, the phone's home indicator included. Anything fixed or sticky at the
+     bottom of a page stops here. */
+  --portal-bottom-bar-height: calc(3.5rem + var(--safe-area-inset-bottom));
+  --portal-toolbar-height: 2.75rem;
+
+  /* Motion: one curve and these times. docs/TRANSITION_POLICY.md says what may move. */
+  --portal-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --portal-t-press: 120ms;
+  --portal-t-state: 150ms;
+  --portal-t-out: 100ms;
+  --portal-t-panel: 200ms;
+  --portal-t-panel-out: 150ms;
+  --portal-press: color-mix(in oklab, var(--portal-ink) 8%, transparent);
+
+  /* What the shared citius-* and brand-* utilities read. Orange, green and lime have no brand use in the
+     portal, so they take the attention and success roles. */
+  --surface-citius-blue: var(--portal-accent);
+  --surface-citius-orange: var(--portal-attention-mark);
+  --surface-citius-orange-ink: var(--portal-attention);
+  --surface-citius-green: var(--portal-success);
+  --surface-citius-lime: var(--portal-attention-mark);
+  --surface-brand-dark: var(--portal-ink);
+  --surface-brand-muted: var(--portal-ink-muted);
+  --surface-brand-light: var(--portal-canvas);
+  --surface-brand-border: var(--portal-line);
+
+  /* :root resolved these to the public values, so restate them for rules that read them by name. */
+  --color-citius-blue: var(--surface-citius-blue);
+  --color-citius-orange: var(--surface-citius-orange);
+  --color-citius-orange-ink: var(--surface-citius-orange-ink);
+  --color-citius-green: var(--surface-citius-green);
+  --color-citius-lime: var(--surface-citius-lime);
   --color-brand-dark: var(--surface-brand-dark);
   --color-brand-muted: var(--surface-brand-muted);
   --color-brand-light: var(--surface-brand-light);
   --color-brand-border: var(--surface-brand-border);
-  --portal-sidebar-width: 17.5rem;
-  --portal-chrome-height: 3.75rem;
-  --portal-toolbar-height: 2.75rem;
-  --portal-page-title-size: clamp(1.25rem, 1.05rem + 0.55vw, 1.625rem);
-  --portal-label-size: clamp(0.75rem, 0.72rem + 0.14vw, 0.8125rem);
-  --portal-meta-size: clamp(0.8125rem, 0.78rem + 0.14vw, 0.875rem);
-  --portal-surface-radius: 0.75rem;
-  --portal-control-radius: 0.5rem;
-  --portal-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.portal-shell {
   font-family: var(--font-inter), system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Set by PortalShell. Unset (loading shell) means rail plus area panel. */
+.portal-shell[data-sidebar="rail"] {
+  --portal-sidebar-width: var(--portal-rail-width);
+}
+
+.portal-shell[data-sidebar="plain"] {
+  --portal-sidebar-width: var(--portal-nav-panel-width);
+}
+
+@media (min-width: 64rem) {
+  :root[data-portal],
+  .portal-shell {
+    --portal-chrome-height: var(--portal-panel-inset);
+    --portal-bottom-bar-height: 0px;
+  }
+
+  .portal-content-panel {
+    min-height: calc(100dvh - 2 * var(--portal-panel-inset));
+    margin: var(--portal-panel-inset);
+    margin-left: var(--portal-sidebar-width);
+    border-radius: var(--portal-surface-radius);
+  }
+
+  /* The panel's hairline and rounded corners stay on screen while the page scrolls under them. The
+     spread is canvas-coloured: it hides rows passing through the inset and is not a shadow. */
+  .portal-panel-edge {
+    position: fixed;
+    inset: var(--portal-panel-inset);
+    left: var(--portal-sidebar-width);
+    pointer-events: none;
+    border: 1px solid var(--portal-line);
+    border-radius: var(--portal-surface-radius);
+    box-shadow: 0 0 0 1rem var(--portal-canvas);
+  }
+
+  @media print {
+    .portal-panel-edge {
+      display: none;
+    }
+  }
+}
+
+/* Wide phones and tablets keep the bar's links under the thumb, not spread to the edges. */
+.portal-bottom-bar {
+  position: fixed;
+  inset: auto 0 0;
+  height: var(--portal-bottom-bar-height);
+  padding-right: var(--safe-area-inset-right);
+  padding-bottom: var(--safe-area-inset-bottom);
+  padding-left: var(--safe-area-inset-left);
+}
+
+@media (max-width: 63.99rem) {
+  .portal-content-panel {
+    padding-bottom: calc(var(--portal-bottom-bar-height) + 1.5rem);
+  }
+
+  /* Save bars that stick to the bottom of a page stop above the bar. */
+  .portal-content-panel .sticky.bottom-0 {
+    bottom: var(--portal-bottom-bar-height);
+  }
+
+  .portal-content-panel .sticky.bottom-4 {
+    bottom: calc(var(--portal-bottom-bar-height) + 0.5rem);
+  }
+
+  /* Tabbing to something under the bar scrolls it clear. */
+  html[data-portal] {
+    scroll-padding-bottom: calc(var(--portal-bottom-bar-height) + 0.5rem);
+  }
+
+  @media print {
+    .portal-content-panel {
+      padding-bottom: 0;
+    }
+  }
+}
+
+/* The loading shell's blocks follow the remembered sidebar. */
+.portal-shell[data-sidebar="rail"] .portal-loading-pages,
+.portal-shell[data-sidebar="plain"] .portal-loading-rail {
+  display: none;
+}
+
+/* Tailwind's default placeholder is half-strength ink, which misses AA. */
+@layer base {
+  :is(:root[data-portal], .portal-shell) ::placeholder {
+    color: var(--portal-ink-muted);
+  }
+}
+
+/* A field needs a 3:1 edge; a hairline does not. The focus border comes from the markup. */
+:is(.portal-toolbar-control, .portal-period-select):not(:focus) {
+  border-color: var(--portal-control-line);
 }
 
 .portal-toolbar-control {
@@ -551,6 +872,120 @@ body {
   border-radius: 0.5rem;
 }
 
+/* Page head and toolbar: 36px controls with a mouse, 44px on phones and touch screens. */
+.portal-list-head {
+  --portal-toolbar-height: 2.25rem;
+}
+
+.portal-list-head
+  :is(
+    .portal-primary-btn,
+    .portal-outline-btn,
+    .portal-small-btn,
+    .portal-toolbar-btn
+  ),
+.portal-stage-button,
+.portal-filter-chip {
+  min-height: var(--portal-toolbar-height);
+}
+
+.portal-list-head .portal-toolbar-btn {
+  flex-shrink: 0;
+  min-width: var(--portal-toolbar-height);
+}
+
+.portal-filter-chip {
+  display: inline-flex;
+  gap: 0.35rem;
+  align-items: center;
+  max-width: 14rem;
+  padding-inline: 0.75rem 0.5rem;
+  font-size: var(--portal-meta-size);
+  color: var(--portal-ink);
+  background: var(--portal-canvas);
+  border-radius: var(--portal-chip-radius);
+}
+
+.portal-stage-buttons {
+  display: flex;
+  justify-content: space-between;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+/* Two short lines on a phone, so five stages fit across it: the stage, then its dot and count.
+   Equal rows keep every stage on one line, also those without a count. */
+.portal-stage-button {
+  display: grid;
+  flex-shrink: 0;
+  grid-template-rows: 1fr 1fr;
+  grid-template-columns: auto 1fr;
+  gap: 0 0.375rem;
+  align-items: center;
+  min-width: 2.75rem;
+  padding: 0.125rem 0.25rem;
+  font-size: var(--portal-min-size);
+  text-align: start;
+  white-space: nowrap;
+  border-radius: var(--portal-control-radius);
+}
+
+.portal-filter-chip:focus-visible,
+.portal-stage-button:focus-visible {
+  outline: 2px solid var(--portal-focus);
+  outline-offset: -2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .portal-filter-chip:hover {
+    color: var(--portal-accent);
+    background: var(--portal-accent-soft);
+  }
+}
+
+@media (min-width: 48rem) {
+  /* The first dot lines up with the bar above it. */
+  .portal-stage-buttons {
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    justify-content: flex-start;
+    margin-inline-start: -0.625rem;
+  }
+
+  .portal-stage-button {
+    display: inline-flex;
+    padding-inline: 0.625rem;
+    font-size: var(--portal-meta-size);
+  }
+}
+
+@media (max-width: 47.99rem), (pointer: coarse) {
+  .portal-list-head {
+    --portal-toolbar-height: 2.75rem;
+  }
+}
+
+/* The pipeline's columns. From a tablet up they fill the window under the page head and scroll one by
+   one, so headings and "Load more" stay in view; a board too wide for the page scrolls inside itself. */
+.portal-pipeline-board {
+  display: flex;
+  gap: 0.5rem;
+}
+
+@media (min-width: 48rem) {
+  .portal-pipeline-board {
+    height: max(24rem, calc(100dvh - 18.75rem));
+    padding: 2px;
+    margin: -2px;
+    overflow-x: auto;
+  }
+
+  /* Seven stages take two rows in the stage bar above. */
+  .portal-pipeline-board[data-pipeline="contracting"] {
+    height: max(24rem, calc(100dvh - 21.25rem));
+  }
+}
+
 .portal-page-title {
   font-size: var(--portal-page-title-size);
   line-height: 1.15;
@@ -561,20 +996,385 @@ body {
   border-radius: var(--portal-surface-radius);
 }
 
-.portal-mobile-drawer {
-  padding-bottom: var(--safe-area-inset-bottom);
+/* The phone menu: a sheet from the bottom edge that leaves a strip of the page above it. */
+.portal-menu-sheet {
+  position: fixed;
+  inset: calc(var(--safe-area-inset-top) + 2.5rem) 0 0;
+  display: flex;
+  flex-direction: column;
+  max-width: 36rem;
+  padding-right: var(--safe-area-inset-right);
+  padding-bottom: max(0.5rem, var(--safe-area-inset-bottom));
   padding-left: var(--safe-area-inset-left);
-  border-radius: 0 var(--portal-surface-radius) var(--portal-surface-radius) 0;
+  margin-inline: auto;
+  overflow: hidden;
+  color: var(--color-brand-dark);
+  outline: none;
+  background: var(--portal-panel);
+  border-radius: var(--portal-surface-radius) var(--portal-surface-radius) 0 0;
+  box-shadow: var(--portal-elevation);
+  transition: transform var(--portal-t-panel) var(--portal-ease-out);
+}
+
+.portal-menu-scrim {
+  transition: opacity var(--portal-t-panel) var(--portal-ease-out);
+}
+
+.portal-menu-sheet[data-starting-style],
+.portal-menu-sheet[data-ending-style] {
+  transform: translate3d(0, 100%, 0);
+}
+
+.portal-menu-scrim[data-starting-style],
+.portal-menu-scrim[data-ending-style] {
+  opacity: 0;
+}
+
+.portal-menu-sheet[data-ending-style],
+.portal-menu-scrim[data-ending-style] {
+  pointer-events: none;
+  transition-duration: var(--portal-t-panel-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .portal-menu-sheet {
+    transition-property: opacity;
+  }
+
+  .portal-menu-sheet[data-starting-style],
+  .portal-menu-sheet[data-ending-style] {
+    opacity: 0;
+    transform: none;
+  }
+}
+
+/* The record drawer: over the right part of the panel from 1024px, a sheet below that. */
+.portal-record-drawer {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--color-brand-dark);
+  outline: none;
+  background: #fff;
+  box-shadow: var(--portal-elevation);
+  transition: transform var(--portal-t-panel) var(--portal-ease-out);
+}
+
+.portal-record-drawer[data-starting-style],
+.portal-record-drawer[data-ending-style] {
+  transform: translate3d(100%, 0, 0);
+}
+
+.portal-record-drawer[data-ending-style] {
+  transition-duration: var(--portal-t-panel-out);
+}
+
+.portal-record-scrim {
+  transition: opacity var(--portal-t-panel) var(--portal-ease-out);
+}
+
+.portal-record-scrim[data-starting-style],
+.portal-record-scrim[data-ending-style] {
+  opacity: 0;
+}
+
+.portal-record-scrim[data-ending-style] {
+  transition-duration: var(--portal-t-panel-out);
+}
+
+.portal-record-drawer[data-still],
+.portal-record-scrim[data-still] {
+  transition: none !important;
+}
+
+@media (min-width: 640px) {
+  .portal-record-drawer {
+    left: auto;
+    width: min(36rem, calc(100vw - 4rem));
+    border-left: 1px solid var(--color-brand-border);
+  }
+}
+
+@media (min-width: 1024px) {
+  .portal-record-drawer {
+    inset: var(--portal-panel-inset) var(--portal-panel-inset)
+      var(--portal-panel-inset) auto;
+    width: clamp(26rem, 42vw, 40rem);
+    border-radius: 0 var(--portal-surface-radius) var(--portal-surface-radius) 0;
+  }
+
+  .portal-record-drawer[data-starting-style],
+  .portal-record-drawer[data-ending-style] {
+    transform: translate3d(calc(100% + var(--portal-panel-inset)), 0, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .portal-record-drawer {
+    transition-property: opacity;
+  }
+
+  .portal-record-drawer[data-starting-style],
+  .portal-record-drawer[data-ending-style] {
+    opacity: 0;
+    transform: none;
+  }
+}
+
+.portal-record-icon-btn {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  color: var(--color-brand-dark);
+  border-radius: var(--portal-control-radius);
+  transition: background-color 150ms var(--portal-ease-out);
+}
+
+.portal-record-icon-btn:disabled {
+  color: var(--color-brand-muted);
+  opacity: 0.5;
+}
+
+.portal-quiet-btn {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  min-height: 2.25rem;
+  padding: 0 0.6rem;
+  margin-right: -0.6rem;
+  font-size: var(--portal-meta-size);
+  font-weight: 600;
+  color: var(--color-citius-blue);
+  border-radius: var(--portal-control-radius);
+  transition: background-color 150ms var(--portal-ease-out);
+}
+
+.portal-record-main {
+  min-height: 2.25rem;
+}
+
+.portal-record-menu-danger {
+  position: relative;
+  color: var(--portal-danger);
+}
+
+/* Apart from the ordinary actions, when there are any. */
+.portal-record-menu-danger:not(:first-child) {
+  margin-top: 0.5rem;
+}
+
+.portal-record-menu-danger:not(:first-child)::before {
+  position: absolute;
+  inset: -0.3rem 0.4rem auto;
+  height: 1px;
+  content: "";
+  background: var(--color-brand-border);
+}
+
+.portal-record-row {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 2.75rem;
+  font-size: var(--portal-body-size);
+  text-align: left;
+}
+
+.portal-form-alert {
+  padding: 0.625rem 0.75rem;
+  font-size: var(--portal-body-size);
+  color: var(--portal-danger);
+  overflow-wrap: anywhere;
+  background: var(--portal-danger-soft);
+  border: 1px solid var(--portal-danger-line);
+  border-radius: var(--portal-control-radius);
+}
+
+/* Every field in a staff form, the date field included. Size, edge and radius come from inputVariants;
+   this adds what depends on state or on the pointer. */
+.portal-field {
+  /* Focus scrolls a field into view with its label, not only its box. */
+  scroll-margin-block: 2.5rem;
+}
+
+.portal-field[aria-invalid="true"] {
+  border-color: var(--portal-danger);
+}
+
+/* A value nobody can change here reads as text, like the facts in the record drawer. */
+.portal-field[readonly] {
+  padding-inline: 0;
+  font-weight: 600;
+  resize: none;
+  background: transparent;
+  border-color: transparent;
+  border-inline-width: 0;
+}
+
+.portal-field[readonly]::placeholder {
+  font-weight: 400;
+}
+
+/* Fixed text is a text area, so a long record name takes the lines it needs. One line is as tall as
+   the field beside it. A browser that cannot size a text area to its text gets room for two lines. */
+textarea.portal-field[readonly] {
+  field-sizing: content;
+  min-height: 2.75rem;
+  padding-block: calc((2.75rem - 2px - 1lh) / 2);
+  overflow-wrap: anywhere;
+}
+
+/* A section of fixed values only: closer rows, since nothing there needs a box or a target. */
+.portal-form-facts .portal-field[readonly] {
+  height: 1.5rem;
+}
+
+.portal-form-facts textarea.portal-field[readonly] {
+  height: auto;
+  min-height: 1.5rem;
+  padding-block: 0;
+}
+
+@supports not (field-sizing: content) {
+  textarea.portal-field[readonly] {
+    min-height: calc(2.75rem + 1lh);
+  }
+
+  .portal-form-facts textarea.portal-field[readonly] {
+    min-height: 2lh;
+  }
+}
+
+/* The chosen record's name wraps, so the closed list shows it whole. */
+.portal-field[data-slot="select-trigger"] {
+  height: auto;
+  min-height: 2.75rem;
+  padding-block: 0.375rem;
+}
+
+.portal-field[data-slot="select-trigger"] > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.portal-form-option {
+  display: flex;
+  gap: 0.625rem;
+  align-items: center;
+  min-height: 2.25rem;
+  padding-block: 0.25rem;
+  font-size: var(--portal-body-size);
+  color: var(--color-brand-dark);
+}
+
+textarea.portal-field {
+  display: block;
+}
+
+.portal-file-input {
+  display: block;
+  width: 100%;
+  font-size: var(--portal-meta-size);
+  color: var(--color-brand-muted);
+  border-radius: var(--portal-control-radius);
+}
+
+.portal-file-input::file-selector-button {
+  min-height: 2.5rem;
+  padding: 0 0.85rem;
+  margin-right: 0.75rem;
+  font: inherit;
+  font-weight: 700;
+  color: var(--color-citius-blue);
+  cursor: pointer;
+  background: var(--portal-panel);
+  border: 1px solid var(--color-brand-border);
+  border-radius: var(--portal-control-radius);
+}
+
+/* The two-second hold, in the dialog's own shape and red. */
+.portal-hold-btn {
+  color: var(--portal-danger);
+  border-color: var(--portal-danger-line);
+  border-radius: var(--portal-control-radius);
+}
+
+.portal-hold-btn > [aria-hidden="true"] {
+  background: var(--portal-danger);
+}
+
+.portal-record-opener {
+  text-align: left;
+  border-radius: 4px;
+}
+
+tr:has([data-record-opener][aria-current="true"]) > td {
+  background: var(--portal-accent-soft);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .portal-record-icon-btn:not(:disabled):hover,
+  .portal-quiet-btn:hover {
+    background: var(--color-brand-light);
+  }
+
+  .portal-record-opener:hover {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  button.portal-record-row:hover > :first-child,
+  a.portal-record-row:hover {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .portal-file-input:not(:disabled)::file-selector-button:hover {
+    background: var(--portal-accent-soft);
+    border-color: var(--color-citius-blue);
+  }
+}
+
+@media (pointer: coarse), (max-width: 767px) {
+  .portal-record-icon-btn,
+  .portal-quiet-btn,
+  .portal-record-main {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+
+  .portal-record-opener {
+    display: inline-flex;
+    align-items: center;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+
+  .portal-form-option,
+  .portal-file-input::file-selector-button {
+    min-height: 2.75rem;
+  }
+
+  .portal-field {
+    font-size: 1rem;
+  }
 }
 
 .portal-shell :is(a, button, input, select, textarea):focus-visible {
-  outline: 2px solid var(--color-citius-blue);
+  outline: 2px solid var(--portal-focus);
   outline-offset: 2px;
 }
 
 .portal-command-backdrop {
   cursor: default;
-  background: rgb(15 23 42 / 0.44);
+  background: var(--portal-scrim);
   border: 0;
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
@@ -582,7 +1382,6 @@ body {
 
 @media (prefers-reduced-transparency: reduce) {
   .portal-command-backdrop {
-    background: rgb(15 23 42 / 0.52);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
@@ -658,27 +1457,29 @@ body {
   line-height: 1.25rem;
   color: var(--color-brand-dark);
   pointer-events: auto;
-  background: white;
+  background: var(--portal-panel);
   border: 1px solid var(--color-brand-border);
-  border-radius: 0.75rem;
-  box-shadow:
-    0 10px 15px -3px rgb(15 23 42 / 0.1),
-    0 4px 6px -4px rgb(15 23 42 / 0.1);
+  border-radius: var(--portal-surface-radius);
+  box-shadow: var(--portal-elevation);
   transition:
     transform 180ms var(--portal-ease-out),
     opacity 180ms var(--portal-ease-out) !important;
 }
 
+.portal-toast-safe-area .portal-sonner-toast[data-swiping="true"] {
+  transition: none !important;
+}
+
 .portal-toast-safe-area .portal-sonner-toast[data-type="error"] {
-  color: #991b1b;
-  background: #fef2f2;
-  border-color: #fecaca;
+  color: var(--portal-danger);
+  background: var(--portal-danger-soft);
+  border-color: var(--portal-danger-line);
 }
 
 .portal-toast-safe-area .portal-sonner-toast[data-type="success"] {
-  color: #064e3b;
-  background: #ecfdf5;
-  border-color: #a7f3d0;
+  color: var(--portal-success);
+  background: var(--portal-success-soft);
+  border-color: var(--portal-success-line);
 }
 
 .portal-toast-safe-area .portal-sonner-content {
@@ -703,10 +1504,16 @@ body {
   background: transparent;
   border: 0;
   opacity: 0.7;
-  transition: opacity 150ms ease-out;
+  transition: opacity var(--portal-t-state) var(--portal-ease-out);
 }
 
-.portal-toast-safe-area .portal-sonner-dismiss:hover {
+@media (hover: hover) and (pointer: fine) {
+  .portal-toast-safe-area .portal-sonner-dismiss:hover {
+    opacity: 1;
+  }
+}
+
+.portal-toast-safe-area .portal-sonner-dismiss:active {
   opacity: 1;
 }
 
@@ -767,8 +1574,7 @@ body {
   pointer-events: none;
 }
 
-.portal-command-panel,
-.portal-save-view-panel {
+.portal-command-panel {
   pointer-events: none;
 }
 
@@ -799,7 +1605,7 @@ body {
 }
 
 .portal-command-scroll::-webkit-scrollbar-thumb {
-  background: rgb(148 163 184 / 0.45);
+  background: color-mix(in oklab, var(--portal-control-line) 45%, transparent);
   background-clip: padding-box;
   border: 2px solid transparent;
   border-radius: 999px;
@@ -853,7 +1659,6 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .portal-command-backdrop {
-    background: rgb(15 23 42 / 0.48);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
@@ -867,13 +1672,343 @@ body {
 
 .portal-shell .portal-row-action {
   padding-inline: 0.625rem;
-  font-size: 0.75rem;
-  font-weight: 500;
+  font-size: var(--portal-meta-size);
+  font-weight: 600;
   line-height: 1.25rem;
 }
 
 @media (hover: hover) and (pointer: fine) and (min-width: 768px) {
   .portal-shell .portal-row-action {
     min-height: 2.25rem;
+  }
+}
+
+/* Staff Workspace motion. A keyboard action plays nothing: data-portal-input on the root element holds
+   the last input (src/lib/portal/inputMode.ts) and removes overlay transitions and press feedback. */
+
+/* Menus and popovers start 4px towards their trigger and grow from it. */
+.portal-pop {
+  --portal-pop-from: none;
+
+  transform-origin: var(--transform-origin);
+  transition:
+    opacity var(--portal-t-state) var(--portal-ease-out),
+    transform var(--portal-t-state) var(--portal-ease-out);
+}
+
+.portal-pop[data-side="bottom"] {
+  --portal-pop-from: translate3d(0, -4px, 0) scale(0.98);
+}
+
+.portal-pop[data-side="top"] {
+  --portal-pop-from: translate3d(0, 4px, 0) scale(0.98);
+}
+
+.portal-pop[data-side="right"] {
+  --portal-pop-from: translate3d(-4px, 0, 0) scale(0.98);
+}
+
+.portal-pop[data-side="left"] {
+  --portal-pop-from: translate3d(4px, 0, 0) scale(0.98);
+}
+
+.portal-pop[data-starting-style],
+.portal-pop[data-ending-style] {
+  opacity: 0;
+  transform: var(--portal-pop-from);
+}
+
+.portal-pop[data-ending-style] {
+  pointer-events: none;
+  transition-duration: var(--portal-t-out);
+}
+
+/* Dialogs open from their own centre. */
+.portal-dialog {
+  transition:
+    opacity var(--portal-t-panel) var(--portal-ease-out),
+    transform var(--portal-t-panel) var(--portal-ease-out);
+}
+
+.portal-dialog-scrim {
+  transition: opacity var(--portal-t-panel) var(--portal-ease-out);
+}
+
+.portal-dialog[data-starting-style],
+.portal-dialog[data-ending-style] {
+  opacity: 0;
+  transform: scale(0.98);
+}
+
+.portal-dialog-scrim[data-starting-style],
+.portal-dialog-scrim[data-ending-style] {
+  opacity: 0;
+}
+
+.portal-dialog[data-ending-style],
+.portal-dialog-scrim[data-ending-style] {
+  transition-duration: var(--portal-t-panel-out);
+}
+
+/* A tooltip fades in and goes at once. Its neighbour, already asked for, does not fade. */
+.portal-tip {
+  transition: opacity 125ms var(--portal-ease-out);
+}
+
+.portal-tip[data-starting-style] {
+  opacity: 0;
+}
+
+.portal-tip:is([data-ending-style], [data-instant]) {
+  transition: none !important;
+}
+
+/* Important, to beat .motion-reduce-spatial. */
+html[data-portal-input="key"]
+:is(
+  .portal-pop,
+  .portal-dialog,
+  .portal-dialog-scrim,
+  .portal-menu-sheet,
+  .portal-menu-scrim,
+  .portal-record-drawer,
+  .portal-record-scrim,
+  .portal-bulk-bar
+) {
+  transition: none !important;
+}
+
+/* Press, for a pointer. Solid and outlined buttons shrink a little. */
+.portal-shell
+:is(
+  .portal-primary-btn,
+  .portal-outline-btn,
+  .portal-small-btn,
+  .portal-danger-btn,
+  .portal-hold-btn
+) {
+  transition:
+    color var(--portal-t-state) var(--portal-ease-out),
+    background-color var(--portal-t-state) var(--portal-ease-out),
+    border-color var(--portal-t-state) var(--portal-ease-out),
+    transform var(--portal-t-press) var(--portal-ease-out);
+}
+
+.portal-shell
+  :is(
+    .portal-primary-btn,
+    .portal-outline-btn,
+    .portal-small-btn,
+    .portal-danger-btn
+  ):active {
+  transform: none;
+}
+
+html:not([data-portal-input="key"])
+  .portal-shell
+  :is(
+    .portal-primary-btn,
+    .portal-outline-btn,
+    .portal-small-btn,
+    .portal-danger-btn,
+    .portal-hold-btn
+  ):active:not(:disabled, [aria-disabled="true"]) {
+  transform: scale(0.97);
+}
+
+/* Ink does not show on a deep fill, so a control with white words takes the tint from its words. */
+.portal-shell :is(button, a).text-white,
+.portal-shell
+  :is(
+    [data-slot="checkbox"][data-checked],
+    [data-slot="checkbox"][data-indeterminate]
+  )
+  > span:first-child {
+  --portal-press: color-mix(in oklab, currentcolor 12%, transparent);
+}
+
+/* Reduced motion takes the shrinking away, so the tint answers instead, from the words as well: the same
+   button is blue in one place and white in another. */
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-portal-input="key"])
+    .portal-shell
+    :is(
+      .portal-primary-btn,
+      .portal-outline-btn,
+      .portal-small-btn,
+      .portal-danger-btn,
+      .portal-hold-btn
+    ):active:not(:disabled, [aria-disabled="true"]) {
+    box-shadow: inset 0 0 0 999px
+      color-mix(in oklab, currentcolor 12%, transparent);
+  }
+}
+
+/* Every other control takes the pressed tint, at once, over whatever fill it has. .portal-press is for
+   a link whose hover fades like a button's. */
+html:not([data-portal-input="key"])
+  :is(.portal-shell, .portal-command-surface)
+  :is(
+    .portal-toolbar-btn,
+    .portal-filter-chip,
+    .portal-stage-button,
+    .portal-record-icon-btn,
+    .portal-quiet-btn,
+    .portal-nav-link,
+    .portal-bottom-bar a,
+    .portal-bottom-bar button,
+    .portal-press,
+    [data-slot="select-trigger"]
+  ) {
+  transition:
+    color var(--portal-t-state) var(--portal-ease-out),
+    background-color var(--portal-t-state) var(--portal-ease-out),
+    border-color var(--portal-t-state) var(--portal-ease-out),
+    box-shadow var(--portal-t-state) var(--portal-ease-out);
+}
+
+/* Any control that is in no list above answers in the same way without asking for it. A link's hover does
+   not fade: most of them stand in lists. :where keeps this below every rule that names its control. */
+html:not([data-portal-input="key"])
+  :where(.portal-shell, .portal-command-surface, .portal-toast-safe-area)
+  :where(button, summary, [role="tab"], [role="radio"], [role="switch"]):where(
+    :not([role="presentation"])
+  ) {
+  transition:
+    color var(--portal-t-state) var(--portal-ease-out),
+    background-color var(--portal-t-state) var(--portal-ease-out),
+    border-color var(--portal-t-state) var(--portal-ease-out),
+    box-shadow var(--portal-t-state) var(--portal-ease-out);
+}
+
+html:not([data-portal-input="key"])
+  :where(.portal-shell, .portal-command-surface, .portal-toast-safe-area)
+  :where(a[href]) {
+  transition: box-shadow var(--portal-t-state) var(--portal-ease-out);
+}
+
+html:not([data-portal-input="key"])
+  :where(.portal-shell, .portal-command-surface, .portal-toast-safe-area)
+  :where(
+    button,
+    a[href],
+    summary,
+    [role="tab"],
+    [role="radio"],
+    [role="switch"]
+  ):active:where(
+    :not(
+      :disabled,
+      [data-disabled],
+      [aria-disabled="true"],
+      [role="presentation"],
+      .portal-primary-btn,
+      .portal-outline-btn,
+      .portal-small-btn,
+      .portal-danger-btn,
+      .portal-hold-btn,
+      .portal-press-row [data-record-opener]
+    )
+  ),
+html:not([data-portal-input="key"])
+  .portal-shell
+  [data-slot="checkbox"]:active:not([data-disabled])
+  > span:first-child {
+  box-shadow: inset 0 0 0 999px var(--portal-press);
+  transition: none;
+}
+
+/* The pointer crosses menu items, options and search results quickly, so their hover does not fade. */
+html:not([data-portal-input="key"])
+:is(
+  .portal-pop [role="menuitem"],
+  .portal-command-surface [role="option"],
+  [data-slot="select-popup"] [role="option"]
+) {
+  transition: box-shadow var(--portal-t-state) var(--portal-ease-out);
+}
+
+html:not([data-portal-input="key"])
+  :is(
+    :is(.portal-shell, .portal-command-surface)
+      :is(
+        .portal-toolbar-btn,
+        .portal-filter-chip,
+        .portal-stage-button,
+        .portal-record-icon-btn,
+        .portal-quiet-btn,
+        .portal-nav-link,
+        .portal-bottom-bar a,
+        .portal-bottom-bar button,
+        .portal-press,
+        [data-slot="select-trigger"]
+      ),
+    .portal-pop [role="menuitem"],
+    .portal-command-surface [role="option"],
+    [data-slot="select-popup"] [role="option"]
+  ):active:not(:disabled, [data-disabled], [aria-disabled="true"]) {
+  box-shadow: inset 0 0 0 999px var(--portal-press);
+  transition: none;
+}
+
+/* A row or phone card that opens a record. A control inside it answers for itself; the opener is the
+   row's own. A pinned cell keeps the hairline that Tailwind holds in --tw-shadow. */
+html:not([data-portal-input="key"])
+.portal-press-row:not(tr):active:not(
+  :has(
+    :is(a, button, input, select, textarea, label, [role="checkbox"]):not(
+        [data-record-opener]
+      ):active
+  )
+),
+html:not([data-portal-input="key"])
+  tr.portal-press-row:active:not(
+    :has(
+      :is(a, button, input, select, textarea, label, [role="checkbox"]):not(
+          [data-record-opener]
+        ):active
+    )
+  )
+  > td {
+  box-shadow:
+    var(--tw-shadow, 0 0 #0000),
+    inset 0 0 0 999px var(--portal-press);
+}
+
+/* The page that was asked for and has not arrived. */
+.portal-shell a:has([data-nav-pending]) {
+  color: var(--portal-ink);
+  box-shadow: inset 0 0 0 999px var(--portal-press);
+  transition: none;
+}
+
+/* Rows on screen while their replacements load. A quick answer never dims them, and they come back at
+   once. */
+.portal-waiting {
+  opacity: 0.6;
+  transition: opacity var(--portal-t-state) var(--portal-ease-out) 150ms;
+}
+
+/* One row whose decision is being saved. */
+.portal-saving {
+  opacity: 0.6;
+  transition: opacity var(--portal-t-state) var(--portal-ease-out);
+}
+
+.portal-bulk-bar {
+  transition: opacity var(--portal-t-state) var(--portal-ease-out);
+}
+
+@starting-style {
+  .portal-bulk-bar {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .portal-waiting,
+  .portal-saving,
+  .portal-bulk-bar {
+    transition-duration: var(--portal-t-state) !important;
   }
 }

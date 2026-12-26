@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { act } from "react";
+import { until } from "@/components/portal/portalTestWaits";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   url: "https://citiusholidays.com/portal/settings",
@@ -131,11 +132,11 @@ function buttonNamed(root, name) {
 }
 
 async function openMenu(button) {
-  await act(async () => {
+  await act(() => {
     button?.focus();
     button?.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "ArrowDown" }));
-    await new Promise((resolve) => setTimeout(resolve, 20));
   });
+  await until(() => document.querySelector('[role="menuitem"]'));
 }
 
 describe("Settings view", () => {
@@ -190,8 +191,11 @@ describe("Settings view", () => {
     const dropdownTab = [...view.container.querySelectorAll('[role="tab"]')].find(
       (tab) => tab.textContent === "Dropdown values"
     );
+    // A search committed by the same click is in the address bar before useSearchParams has it.
+    window.history.replaceState(null, "", "/portal/settings?q=Nina&tab=workbook");
     await act(async () => dropdownTab.click());
-    expect(replacedUrls.at(-1)).toBe("/portal/settings?tab=dropdowns");
+    expect(replacedUrls.at(-1)).toBe("/portal/settings?q=Nina&tab=dropdowns");
+    window.history.replaceState(null, "", "/portal/settings");
     await view.unmount();
 
     const dropdowns = await mountSettings({ search: "tab=dropdowns" });
@@ -256,6 +260,8 @@ describe("Settings view", () => {
     await openMenu(row.querySelector('button[aria-label="More actions for Nina Sales"]'));
     const menu = document.querySelector('[role="menu"]');
     expect(menu?.textContent).toContain("Resend verification");
+    // Both words have a place in the item, so the menu keeps its width while the email is sent.
+    expect(menu?.querySelector("[data-label]")?.dataset.label).toBe("Sending…");
     const deleteItem = menu?.querySelector('[aria-label="Delete nina@citiusholidays.com"]');
     expect(deleteItem).toBeTruthy();
     await act(async () => deleteItem.click());

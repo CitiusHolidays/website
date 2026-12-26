@@ -30,6 +30,27 @@ describe("Bounded finance overview", () => {
     });
   });
 
+  test("Keeps each currency apart from the INR totals", () => {
+    const overview = buildFinanceOverviewFromMetrics({
+      "expenseEntries.approved": 40_000,
+      "expenseEntries.approved.AED": 1200,
+      "expenseEntries.approved.USD": 500,
+      "expenseEntries.pendingReimbursement.USD": 90,
+    });
+    expect(overview.summary).toMatchObject({
+      approvedExpenses: 40_000,
+      approvedExpensesOtherCurrencies: [
+        { amount: 500, currency: "USD" },
+        { amount: 1200, currency: "AED" },
+      ],
+    });
+    expect(overview.fundProjections).toMatchObject({
+      pendingReimbursements: 0,
+      pendingReimbursementsOtherCurrencies: [{ amount: 90, currency: "USD" }],
+    });
+    expect(overview.fundProjections.pendingExpenseApprovalsOtherCurrencies).toBeUndefined();
+  });
+
   test("Returns a 135-row outstanding dataset through three stable cursor pages", async () => {
     const invoices = Array.from({ length: 135 }, (_, index) => ({
       _id: `invoice-${index + 1}`,

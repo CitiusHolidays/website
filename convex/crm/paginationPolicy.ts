@@ -38,6 +38,29 @@ export function applyCrmCreatedAtIndexRange(
   return filters.createdAtTo === undefined ? range : range.lte("createdAt", filters.createdAtTo);
 }
 
+type DateUpperBoundBuilder<Field extends string> = IndexRange & {
+  lt: (fieldName: Field, value: string) => IndexRange;
+};
+
+type DateIndexRangeBuilder<Field extends string> = DateUpperBoundBuilder<Field> & {
+  gte: (fieldName: Field, value: string) => DateUpperBoundBuilder<Field>;
+};
+
+/** Half-open range over a stored YYYY-MM-DD string: `from` is included, `before` is not. */
+export interface CrmDateRange {
+  before?: string;
+  from: string;
+}
+
+export function applyCrmDateIndexRange<Field extends string>(
+  range: DateIndexRangeBuilder<Field>,
+  field: Field,
+  { before, from }: CrmDateRange
+): IndexRange {
+  const lowerBound = range.gte(field, from);
+  return before === undefined ? lowerBound : lowerBound.lt(field, before);
+}
+
 /**
  * Applies filters to the indexed source query before Convex advances the
  * pagination cursor. This keeps an active filter from being evaluated only
@@ -76,6 +99,52 @@ export function boundedPaginationOptions(options: PaginationOptions): Pagination
       CRM_LIST_MAX_ROWS_READ
     ),
     numItems: Math.max(1, Math.min(options.numItems, CRM_LIST_MAX_PAGE_SIZE)),
+  };
+}
+
+/** "2|cursor" is a place in the third range. "2>cursor" is its start, and where the second one ended. */
+const RANGE_CURSOR = /^(\d+)([|>])(.*)$/s;
+
+function rangePosition(cursor: string | null | undefined, count: number) {
+  if (!cursor) {
+    return { ended: null, index: 0, inner: null };
+  }
+  const [, range = "", kind = "", place = ""] = RANGE_CURSOR.exec(cursor) ?? [];
+  const index = Number(range);
+  if (!range || index >= count) {
+    throw new ConvexError("Invalid list cursor");
+  }
+  return kind === "|" ? { ended: null, index, inner: place } : { ended: place, index, inner: null };
+}
+
+/**
+ * Pages through several index ranges, one after the other, as one list. A query may read one page of
+ * one range only, so a page can be shorter than asked for while more ranges follow.
+ */
+export async function paginateRanges<TableInfo extends GenericTableInfo>(
+  ranges: readonly OrderedQuery<TableInfo>[],
+  options: PaginationOptions
+) {
+  if (ranges.length === 1) {
+    return await ranges[0].paginate(boundedPaginationOptions(options));
+  }
+  const { index, inner } = rangePosition(options.cursor, ranges.length);
+  // A page that is read again ends where it ended before, also when the next range began there.
+  const end = options.endCursor ? rangePosition(options.endCursor, ranges.length) : null;
+  const endCursor = end && (end.index === index ? end.inner : end.ended);
+  const page = await ranges[index].paginate({
+    ...boundedPaginationOptions(options),
+    cursor: inner,
+    endCursor,
+  });
+  const at = (cursor: string) => `${index}|${cursor}`;
+  const isLast = index === ranges.length - 1;
+  return {
+    ...page,
+    continueCursor:
+      page.isDone && !isLast ? `${index + 1}>${page.continueCursor}` : at(page.continueCursor),
+    isDone: page.isDone && isLast,
+    splitCursor: page.splitCursor ? at(page.splitCursor) : page.splitCursor,
   };
 }
 

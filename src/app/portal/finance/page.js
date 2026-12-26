@@ -1,5 +1,6 @@
-import PortalWorkspace from "@/components/portal/PortalWorkspace";
+import { FinanceBodyLoading } from "@/components/portal/PageLoadingPanels";
+import WorkspacePage from "@/components/portal/WorkspacePage";
 
 export default function PortalFinancePage() {
-  return <PortalWorkspace view="finance" />;
+  return <WorkspacePage body={<FinanceBodyLoading />} head view="finance" />;
 }

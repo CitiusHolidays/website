@@ -1,5 +1,9 @@
-import { paginationOptsValidator, paginationResultValidator } from "convex/server";
-import { ConvexError, v } from "convex/values";
+import {
+  makeFunctionReference,
+  paginationOptsValidator,
+  paginationResultValidator,
+} from "convex/server";
+import { ConvexError, type Infer, v } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internalMutation, type MutationCtx, mutation, query } from "../_generated/server";
@@ -36,6 +40,7 @@ const INBOUND_RATE_LIMIT = 5;
 const INBOUND_RATE_WINDOW_MS = 15 * 60 * 1000;
 const INBOUND_RATE_RETENTION_MS = 24 * 60 * 60 * 1000;
 const INBOUND_DEDUPE_WINDOW_MS = 24 * 60 * 60 * 1000;
+const NOTIFICATION_RETRY_MS = 60 * 1000;
 const INBOUND_SALES_ROLES = new Set(["Sales", "Sales Head"]);
 
 const inboundIntentPublicValidator = v.object({
@@ -110,6 +115,19 @@ function presentInboundIntentPage<T extends { page: Doc<"inboundQueryIntents">[]
   return { ...page, page: page.page.map(presentInboundIntent) };
 }
 
+const notificationEffectValidator = v.union(
+  v.literal("failed"),
+  v.literal("not_applicable"),
+  v.literal("queued"),
+  v.literal("suppressed")
+);
+const notificationEffectsValidator = v.object({
+  infoMailboxEmail: notificationEffectValidator,
+  salesBell: notificationEffectValidator,
+  salesEmail: notificationEffectValidator,
+});
+type NotificationEffects = Infer<typeof notificationEffectsValidator>;
+
 const gatewayResultValidator = v.object({
   effects: v.object({
     crmIntake: v.union(
@@ -118,13 +136,9 @@ const gatewayResultValidator = v.object({
       v.literal("suppressed"),
       v.literal("throttled")
     ),
-    infoMailboxEmail: v.union(
-      v.literal("not_applicable"),
-      v.literal("queued"),
-      v.literal("suppressed")
-    ),
-    salesBell: v.union(v.literal("not_applicable"), v.literal("queued"), v.literal("suppressed")),
-    salesEmail: v.union(v.literal("not_applicable"), v.literal("queued"), v.literal("suppressed")),
+    infoMailboxEmail: notificationEffectValidator,
+    salesBell: notificationEffectValidator,
+    salesEmail: notificationEffectValidator,
   }),
   intentId: v.union(v.id("inboundQueryIntents"), v.null()),
   status: v.union(
@@ -149,11 +163,8 @@ const dismissResultValidator = v.object({
 });
 
 interface GatewayResult {
-  effects: {
+  effects: NotificationEffects & {
     crmIntake: "created" | "duplicate" | "suppressed" | "throttled";
-    infoMailboxEmail: "not_applicable" | "queued" | "suppressed";
-    salesBell: "not_applicable" | "queued" | "suppressed";
-    salesEmail: "not_applicable" | "queued" | "suppressed";
   };
   intentId: Id<"inboundQueryIntents"> | null;
   status: "created" | "disabled" | "duplicate" | "throttled";
@@ -193,6 +204,74 @@ async function requireInboundSales(ctx: Parameters<typeof requireStaff>[0]) {
     return access;
   }
   throw new ConvexError("FORBIDDEN");
+}
+
+const notificationPlanFields = {
+  additionalEmailRecipients: v.array(v.string()),
+  body: v.string(),
+  intentId: v.id("inboundQueryIntents"),
+  recipientRoles: v.array(v.string()),
+  title: v.string(),
+};
+const notificationPlanValidator = v.object(notificationPlanFields);
+type NotificationPlan = Infer<typeof notificationPlanValidator>;
+
+const publishIntentNotificationRef = makeFunctionReference<
+  "mutation",
+  NotificationPlan,
+  NotificationEffects
+>("crm/inboundQueryIntents:publishIntentNotification");
+
+export const publishIntentNotification = internalMutation({
+  args: notificationPlanFields,
+  handler: async (ctx, plan) => {
+    const notification = await publishWorkflowNotification(ctx, {
+      ...propertiesWhen(plan.additionalEmailRecipients.length > 0, () => ({
+        additionalEmailRecipients: plan.additionalEmailRecipients,
+      })),
+      bellTargets: { kind: "roles", roles: plan.recipientRoles },
+      content: {
+        body: plan.body,
+        entityId: String(plan.intentId),
+        entityType: "inboundQueryIntent",
+        title: plan.title,
+      },
+      emailTargets: { kind: "roles", roles: plan.recipientRoles },
+      operationalControls: {
+        additionalEmailKey: "inbound.info_mailbox_email",
+        bellKey: "inbound.sales_bell",
+        effectId: `inbound:${String(plan.intentId)}`,
+        emailKey: "inbound.sales_email",
+      },
+    });
+    return {
+      infoMailboxEmail: notification.additionalEmail?.disposition ?? "not_applicable",
+      salesBell: notification.bell.disposition,
+      salesEmail: notification.email.disposition,
+    };
+  },
+  returns: notificationEffectsValidator,
+});
+
+/**
+ * The enquiry is worth more than the news of it. The bell and emails run in a transaction of their
+ * own inside this one: when they fail, only they are undone, and they are tried once more.
+ */
+async function tellSales(ctx: MutationCtx, plan: NotificationPlan): Promise<NotificationEffects> {
+  try {
+    return await ctx.runMutation(publishIntentNotificationRef, plan);
+  } catch (cause) {
+    // The message may quote what the visitor typed, so it stays out of the log.
+    console.error(
+      JSON.stringify({
+        errorName: cause instanceof Error ? cause.name : "unknown",
+        event: "inbound_enquiry_notification_failed",
+        intentId: plan.intentId,
+      })
+    );
+    await ctx.scheduler.runAfter(NOTIFICATION_RETRY_MS, publishIntentNotificationRef, plan);
+    return { infoMailboxEmail: "failed", salesBell: "failed", salesEmail: "failed" };
+  }
 }
 
 async function createIntent(ctx: MutationCtx, args: InboundIntentInput) {
@@ -239,26 +318,7 @@ async function createIntent(ctx: MutationCtx, args: InboundIntentInput) {
       await ctx.db.patch("inboundQueryIntents", createdIntentId, { handoffEventId });
       return createdIntentId;
     },
-    publishNotification: async (plan) =>
-      await publishWorkflowNotification(ctx, {
-        ...propertiesWhen(plan.additionalEmailRecipients.length > 0, () => ({
-          additionalEmailRecipients: plan.additionalEmailRecipients,
-        })),
-        bellTargets: { kind: "roles", roles: plan.recipientRoles },
-        content: {
-          body: plan.body,
-          entityId: String(plan.intentId),
-          entityType: "inboundQueryIntent",
-          title: plan.title,
-        },
-        emailTargets: { kind: "roles", roles: plan.recipientRoles },
-        operationalControls: {
-          additionalEmailKey: "inbound.info_mailbox_email",
-          bellKey: "inbound.sales_bell",
-          effectId: `inbound:${String(plan.intentId)}`,
-          emailKey: "inbound.sales_email",
-        },
-      }),
+    publishNotification: (plan) => tellSales(ctx, plan),
     recordCreatedIntent: async (createdIntentId) => {
       await recordOperationalEffect(ctx, {
         control: intakeControl,
@@ -273,9 +333,7 @@ async function createIntent(ctx: MutationCtx, args: InboundIntentInput) {
     duplicate: false,
     effects: {
       crmIntake: "created" as const,
-      infoMailboxEmail: notification.additionalEmail?.disposition ?? "not_applicable",
-      salesBell: notification.bell.disposition,
-      salesEmail: notification.email.disposition,
+      ...notification,
     },
     id: intentId,
   } as const;

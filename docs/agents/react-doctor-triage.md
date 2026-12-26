@@ -1,6 +1,6 @@
 # React Doctor triage record
 
-This repository pins React Doctor `0.9.22`; the 2026-08-20 review below was made with `0.9.11`.
+This repository pins React Doctor `0.9.23`; the 2026-08-20 review below was made with `0.9.11`.
 That repository-wide review began from an
 ignore-free scan of 1,394 files: 614 diagnostics (20 errors and 594 warnings) across 210 files. The
 previous configuration displayed five warnings in four files and suppressed 609 diagnostics.
@@ -40,6 +40,7 @@ limitations. Every override names the exact file and rule whose behavior was ins
 
 | Scope | Rule | Evidence |
 |---|---|---|
+| `PortalEntry.tsx` | `click-events-have-key-events` | The wrapper is not a control. It hears that React answered a click inside it, and Enter or Space on a button arrives as that same click. `earlyPress.mounted.test.tsx` covers the keyboard. |
 | Listed Convex migrations, projections, paginated transactions, and integration tests | `async-await-in-loop`, `server-sequential-independent-await` | Iterations carry cursors, revisions, transaction ordering, deterministic test state, or bounded external pacing. Reordering changes behavior. |
 | `config/release/migration-rehearsal.ts` | `path-traversal-risk` | The CLI validates the requested migration against its checked-in registry before constructing the local path. |
 | `convex/crm/e2eSeedActions.ts` | `async-parallel` | Seed registration is deliberately ordered so later fixtures can reference earlier durable IDs. |
@@ -63,8 +64,11 @@ limitations. Every override names the exact file and rule whose behavior was ins
 | Delete session form | `no-loading-flag-reset-outside-finally` | The request is settled with `.then(onFulfilled, onRejected)` before the busy flags reset, so no path skips the reset. A `finally` block would make React Compiler skip the component (`Handle TryStatement with a finalizer`). |
 | Customer account erasure (`convex/lib/accountErasure.ts`) | `async-await-in-loop`, `async-parallel`, `server-sequential-independent-await` | The app-table steps run together, then the Better Auth login is erased last, so a too-large refusal never starts the component's writes. Within a login, sessions, accounts, live verifications and the user row are erased in that order through Better Auth component mutations, and logins are erased one at a time. This pass kept that existing order rather than change deletion behaviour; `accountDeletion.convex.integration.ts` and `dataRetention.convex.integration.ts` pin the outcome. |
 | Retention page apply (`convex/crm/lib/retentionRun.ts`) | `async-await-in-loop` | Decisions on one page may touch the same rows (guardian links, Job Cards), so they apply in plan order. |
+| Stuck email repair (`convex/crm/notificationEmailRepair.ts`) | `async-await-in-loop` | The late emails of one event change the same summary row, so they are dropped one after another. Side by side they would each read the old counts, the fault this module repairs. `notificationEmailRepair.convex.integration.ts` checks the counts. |
 | Portal home redirect (`PortalWorkspace.tsx`) | `nextjs-no-client-side-redirect` | The server boundary already redirects a login without Staff Workspace access. The remaining `/portal` to first-allowed-page redirect follows the live `getMyPortalAccess` subscription, so it also fires when permissions change while the page is open; a server `redirect()` cannot see that. |
+| Record rows and cards (`SelectableDataTable.tsx`, `ResponsiveDataCards.tsx`) | `click-events-have-key-events`, `no-static-element-interactions` | Each row or card holds a real button that opens the same record by keyboard. The click on the row itself only makes that target larger for a mouse or finger, and skips controls, selected text and modified clicks. A row role or key handler would announce every row as a second control and hide its cells. `SelectableDataTable.records.mounted.test.jsx` covers the button, the row click and what it skips. |
 | Auth sign-in redirect (`src/lib/auth-login-pages.js`) | `clickjacking-redirect-risk` | The target is `resolveAuthReturnPath`, which accepts only a same-origin path inside the variant's own area (`auth-return-path.test.js` covers off-site, protocol-relative, backslash and control-character values), or the variant's fixed home. Every route sends `X-Frame-Options: DENY` (`next.config.mjs`). |
+| Public error page (`PublicRouteError.js`) | `nextjs-no-a-element` | The full load is meant: it starts the site anew after a failure. `next/link` here is sent twice more with every page, about 6 KB, because the root and global boundaries each bundle their own copy. `PublicRouteError.mounted.test.jsx` keeps it out. |
 | Customer app guardian consent at claim (`convex/customerApp.ts`, `claimInvite`) | `async-await-in-loop` | One append-only consent record is written per minor, in the order the guardian listed them, after every minor is checked against the guardian's own minors (now a `Map`). The loop is already annotated `noAwaitInLoops` by its author for that reason. |
 | Customer app invite revoke (`convex/customerTripInvites.ts`, `revokeInvite`) | `async-defer-await` | `loadInviteJob` is the Job Card access check, not just a read. Moving the "not pending" early return above it would hand a caller without access to that Job Card a silent success for any invite id instead of a refusal. |
 

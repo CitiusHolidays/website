@@ -1,5 +1,6 @@
-import PortalWorkspace from "@/components/portal/PortalWorkspace";
+import { SettingsBodyLoading } from "@/components/portal/PageLoadingPanels";
+import WorkspacePage from "@/components/portal/WorkspacePage";
 
 export default function PortalSettingsPage() {
-  return <PortalWorkspace view="settings" />;
+  return <WorkspacePage body={<SettingsBodyLoading />} head view="settings" />;
 }

@@ -1,13 +1,21 @@
 import { ConvexError } from "convex/values";
-import type { Doc } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
-import { destinationCover } from "../lib/customerAppCovers";
+import { planTextWithGroups } from "../lib/dayPlan";
+import { latestPublishedPlan, publicPlan } from "../lib/publishedPlan";
+import { tripCover } from "../lib/tripCover";
 import { type AppSurface, requireAppPilotForSurface } from "./appPilot";
 import { loadCommercialChainFilesForEntryPoint } from "./commercialRecordChainReads";
 import { getChecklistTasksWithFallback } from "./jobCardChecklist";
 import { isExternalTourManagerAccess, PERMISSIONS, publicJobCard, requireStaff } from "./lib";
+import { officeAnnouncementsFor } from "./officeAnnouncementReads";
 import { publicProposalAttachment } from "./proposalAttachments";
-import { resolveTravellerGroupScope, travellerInGroupScope } from "./tourManagerGroupScope";
+import {
+  resolveTravellerGroupScope,
+  type TravellerGroupScope,
+  travellerInGroupScope,
+} from "./tourManagerGroupScope";
+import { tripContactsOf } from "./tripContactReads";
 
 type ChecklistTaskFields = Pick<
   Doc<"checklistTasks">,
@@ -41,6 +49,66 @@ function publicOperationalProposalSummary(
   };
 }
 
+/** Published plans within the caller's groups: the trip's first, then each Travel Batch's own. */
+async function publishedPlans(
+  ctx: QueryCtx,
+  jobCardId: Id<"jobCards">,
+  scope: TravellerGroupScope
+) {
+  const batches = await ctx.db
+    .query("travelBatches")
+    .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
+    .collect();
+  const targets = [
+    undefined,
+    ...batches.filter((batch) => travellerInGroupScope(scope, { travelBatchId: batch._id })),
+  ];
+  const plans = await Promise.all(
+    targets.map(async (batch) => {
+      const row = await latestPublishedPlan(ctx, jobCardId, batch?._id);
+      return row
+        ? [
+            {
+              ...publicPlan(row),
+              groupCode: batch?.batchCode ?? null,
+              travelBatchId: batch?._id ?? null,
+            },
+          ]
+        : [];
+    })
+  );
+  return plans.flat();
+}
+
+/**
+ * The plan an installed Citius Connect reads: it knows one text for the Job Card, the proposal's.
+ * A tour manager of one group gets that group's own plan. Everyone else gets the trip's, or what
+ * was sold until it has one, with every group in their scope named where its own plan differs.
+ */
+function connectPlanText(
+  plans: Awaited<ReturnType<typeof publishedPlans>>,
+  scope: TravellerGroupScope,
+  soldText: string
+) {
+  const [onlyGroup, ...otherGroups] = scope.kind === "batches" ? scope.travelBatchIds : [];
+  const own = otherGroups.length === 0 && plans.find((plan) => plan.travelBatchId === onlyGroup);
+  if (own) {
+    return own.content;
+  }
+  return planTextWithGroups(
+    plans.find((plan) => plan.travelBatchId === null) ?? { content: soldText },
+    plans.flatMap((plan) => (plan.groupCode === null ? [] : [{ ...plan, code: plan.groupCode }]))
+  );
+}
+
+/** A tour manager of one group sees that group's photo, as its travellers do. */
+async function connectCover(ctx: QueryCtx, job: Doc<"jobCards">, scope: TravellerGroupScope) {
+  const [onlyGroup, ...others] = scope.kind === "batches" ? scope.travelBatchIds : [];
+  const batchId =
+    onlyGroup && others.length === 0 ? ctx.db.normalizeId("travelBatches", onlyGroup) : null;
+  return await tripCover(ctx, job, batchId && (await ctx.db.get("travelBatches", batchId)));
+}
+
 export async function handleGetCommandCenter(
   ctx: QueryCtx,
   args: {
@@ -63,8 +131,6 @@ export async function handleGetCommandCenter(
     throw new ConvexError("FORBIDDEN");
   }
   requireAppPilotForSurface(job, args.surface);
-  // Citius Connect shows the trip on the same destination photo as the customer app.
-  const cover = destinationCover(job.destination);
   const linkedProposalId = job.proposalId;
   const [
     proposal,
@@ -77,6 +143,9 @@ export async function handleGetCommandCenter(
     checklistTasks,
     proposalAttachments,
     commercialFiles,
+    plans,
+    localContacts,
+    cover,
   ] = await Promise.all([
     linkedProposalId ? ctx.db.get("proposals", linkedProposalId) : null,
     ctx.db
@@ -111,7 +180,19 @@ export async function handleGetCommandCenter(
           .collect()
       : Promise.resolve([]),
     loadCommercialChainFilesForEntryPoint(ctx, "jobCard", String(jobCardId)),
+    publishedPlans(ctx, jobCardId, travellerScope),
+    tripContactsOf(ctx, jobCardId),
+    // Citius Connect shows the trip on the same photo as the customer app.
+    connectCover(ctx, job, travellerScope),
   ]);
+  const office =
+    args.surface === "connect"
+      ? await officeAnnouncementsFor(ctx, jobCardId, travellers, travellerScope)
+      : null;
+  const connectText =
+    args.surface === "connect" &&
+    connectPlanText(plans, travellerScope, proposal?.itinerarySummary ?? "");
+  const itinerary = connectText ? { itinerarySummary: connectText } : {};
   if (isExternalTourManagerAccess(access)) {
     // An external tour manager gets the trip, not the commercial chain: the itinerary and its
     // own group's visa and ticket statuses stay; invoices, the linked query, proposal files and
@@ -128,9 +209,14 @@ export async function handleGetCommandCenter(
       hotels: [],
       invoices: [],
       jobCard: publicJobCard(job),
+      localContacts,
+      officeAnnouncements: office?.announcements,
+      officeAnnouncementsMore: office?.more || undefined,
+      plans,
       proposal: proposal
         ? {
             ...publicOperationalProposalSummary(proposal),
+            ...itinerary,
             finalizedPdf: null,
           }
         : null,
@@ -170,7 +256,13 @@ export async function handleGetCommandCenter(
       id: invoice._id,
     })),
     jobCard: publicJobCard(job),
-    proposal: proposal ? publicOperationalProposalSummary(proposal, proposalAttachments) : null,
+    localContacts,
+    officeAnnouncements: office?.announcements,
+    officeAnnouncementsMore: office?.more || undefined,
+    plans,
+    proposal: proposal
+      ? { ...publicOperationalProposalSummary(proposal, proposalAttachments), ...itinerary }
+      : null,
     query: linkedQuery
       ? {
           clientName: linkedQuery.clientName,
@@ -189,5 +281,6 @@ export async function handleGetCommandCenter(
         passportStatus: traveller.passportStatus ?? "",
       })),
     visaRecords: visaRecords.map((visa) => ({ status: visa.status })),
+    wholeTrip: args.surface === "connect" ? undefined : travellerScope.kind === "jobCard",
   };
 }

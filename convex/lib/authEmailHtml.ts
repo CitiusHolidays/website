@@ -88,7 +88,7 @@ export async function prepareAccountDeletedEmailMessage(input: { contactHref: st
       greeting: "there",
       paragraphs: [
         "Your Citius Holidays account was deleted at your request. You have been signed out everywhere, and your login, profile, saved trips and Sacred Bharat profile are gone.",
-        "We keep the booking, payment and invoice records the tax rules require, detached from your login. Trip records our operations team holds for travellers are unchanged.",
+        "We keep the booking, payment and invoice records the tax rules require, detached from your login. Trip records our operations team holds for travellers are unchanged. Your trip feedback comments stay, without your name.",
       ],
       title: "Your account was deleted",
     })

@@ -1,7 +1,9 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { type FigureId, isCounted } from "./figureLists";
 import { isCementQueryType } from "./lib";
 import type { AggregatePeriodType, MetricSourceType, MetricValues } from "./metricTypes";
+import { resolveSalesPipelineStage } from "./salesPipelinePolicy";
 
 interface MetricSourceRecord {
   _creationTime: number;
@@ -9,7 +11,9 @@ interface MetricSourceRecord {
   approvalStatus?: string;
   balanceAmount?: number;
   budgetAmount?: number;
+  contractingStatus?: string;
   createdAt?: number;
+  currency?: string;
   dueDate?: string;
   expectedAmount?: number;
   foodPreference?: string;
@@ -18,6 +22,7 @@ interface MetricSourceRecord {
   issuedSeats?: number;
   jobCardId?: Id<"jobCards">;
   leadStage?: string;
+  managerReviewStatus?: string;
   passportStatus?: string;
   paxCount?: number;
   queryId?: Id<"queries">;
@@ -27,6 +32,7 @@ interface MetricSourceRecord {
   roomType?: string;
   salesStatus?: string;
   status?: string;
+  submittedForApprovalAt?: number;
   ticketStatus?: string;
   ticketType?: string;
   totalSeats?: number;
@@ -48,6 +54,16 @@ function addValue(values: MetricValues, key: string, amount: number | undefined)
   }
 }
 
+/** INR, or no currency, keeps the plain key. Any other currency has a total of its own. */
+export function expenseMetricKey(metric: string, currency?: string) {
+  return currency && currency !== "INR" ? `${metric}.${currency}` : metric;
+}
+
+/** A draft waits for nobody. The expense list calls exactly these rows "Not submitted". */
+function waitsForApproval(expense: MetricSourceRecord) {
+  return Boolean(expense.submittedForApprovalAt) || expense.managerReviewStatus === "Approved";
+}
+
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: this exhaustive source-to-metric mapping is intentionally centralized
 export function buildMetricValues(
   sourceType: MetricSourceType,
@@ -60,10 +76,10 @@ export function buildMetricValues(
   } = {}
 ): MetricValues {
   const values: MetricValues = {};
+  const counts = (figure: FigureId) => isCounted(figure, source);
   if (sourceType === "queries") {
-    const status = String(source.salesStatus ?? "");
     const type = String(source.queryType ?? "Unknown");
-    const stage = String(source.leadStage || "Inquiry");
+    const stage = resolveSalesPipelineStage(source);
     const budget = Number(source.budgetAmount ?? 0);
     const pax = Math.max(Number(source.paxCount ?? 0), 0);
     const opportunityBudget = budget * (pax > 0 ? pax : 1);
@@ -72,24 +88,24 @@ export function buildMetricValues(
     addValue(values, `queries.type.${type}.budget`, opportunityBudget);
     addValue(values, `queries.stage.${stage}.count`, 1);
     addValue(values, `queries.stage.${stage}.budget`, opportunityBudget);
-    if (status === "Order Confirmed") {
+    if (counts("confirmedJobs")) {
       addValue(values, "queries.confirmed", 1);
       addValue(values, `queries.type.${type}.confirmed`, 1);
       addValue(values, `queries.type.${type}.confirmedBudget`, opportunityBudget);
-    } else if (status === "Order Lost") {
+    } else if (counts("lostQueries")) {
       addValue(values, "queries.lost", 1);
       addValue(values, `queries.type.${type}.lost`, 1);
-    } else {
+    } else if (counts("activeQueries")) {
       addValue(values, "queries.active", 1);
       addValue(values, `queries.type.${type}.active`, 1);
     }
   } else if (sourceType === "proposals") {
-    if (source.status === "Sent") {
+    if (counts("proposalsSent")) {
       addValue(values, "proposals.sent", 1);
     }
   } else if (sourceType === "jobCards") {
     addValue(values, "jobCards.total", 1);
-    if (source.status !== "Closed") {
+    if (counts("jobCardsOpen")) {
       addValue(values, "jobCards.open", 1);
     }
   } else if (sourceType === "travellers") {
@@ -121,17 +137,13 @@ export function buildMetricValues(
     addValue(values, "tickets.total", 1);
     addValue(values, `tickets.status.${String(source.ticketStatus ?? "Unknown")}`, 1);
     addValue(values, `tickets.type.${String(source.ticketType ?? "Unknown")}`, 1);
-    if (source.ticketStatus === "Issued") {
+    if (counts("ticketsIssued")) {
       addValue(values, "tickets.issued", 1);
     }
-    if (source.ticketStatus === "Pending Issue") {
+    if (counts("ticketsPending")) {
       addValue(values, "tickets.pending", 1);
     }
-    if (
-      ["Name Change Required", "Reissue Required", "Refund Pending"].some(
-        (status) => status === source.ticketStatus
-      )
-    ) {
+    if (counts("ticketsAttention")) {
       addValue(values, "tickets.attention", 1);
     }
   } else if (sourceType === "pnrs") {
@@ -142,11 +154,7 @@ export function buildMetricValues(
     if (!["Approved", "Not Required"].some((status) => status === source.status)) {
       addValue(values, "visas.blockers", 1);
     }
-    if (
-      ["Not Started", "Checklist Shared", "Documents Pending", "Awaiting"].some(
-        (status) => status === source.status
-      )
-    ) {
+    if (counts("visaPending")) {
       addValue(values, "visas.pending", 1);
     }
   } else if (sourceType === "invoices") {
@@ -162,7 +170,7 @@ export function buildMetricValues(
         (expectedAmount * (context.minAdvancePercent ?? 70)) / 100
       );
     }
-    if (balanceAmount > 0) {
+    if (counts("outstanding")) {
       addValue(values, "invoices.pending", 1);
     }
     const referenceDate = context.referenceDate ?? new Date(Date.now()).toISOString().slice(0, 10);
@@ -173,16 +181,17 @@ export function buildMetricValues(
       addValue(values, "invoices.overdue", 1);
     }
   } else if (sourceType === "expenseEntries") {
-    const amount = Number(source.amount ?? 0);
+    const addExpense = (metric: string) =>
+      addValue(values, expenseMetricKey(metric, source.currency), Number(source.amount ?? 0));
     if (source.approvalStatus === "Approved") {
-      addValue(values, "expenseEntries.approved", amount);
+      addExpense("expenseEntries.approved");
       if (source.reimbursementStatus === "Pending") {
-        addValue(values, "expenseEntries.pendingReimbursement", amount);
+        addExpense("expenseEntries.pendingReimbursement");
       }
-    } else if (source.approvalStatus === "Pending") {
-      addValue(values, "expenseEntries.pendingApproval", amount);
+    } else if (source.approvalStatus === "Pending" && waitsForApproval(source)) {
+      addExpense("expenseEntries.pendingApproval");
     }
-  } else if (sourceType === "approvalRequests" && source.status === "Pending") {
+  } else if (sourceType === "approvalRequests" && counts("pendingApprovals")) {
     addValue(values, "approvals.pending", 1);
   }
   return values;
@@ -210,6 +219,8 @@ export function mergeValues(target: MetricValues, source: MetricValues, multipli
   return target;
 }
 
+const MAX_DOUBLED_PERIODS = 50;
+
 async function applyBucketDelta(
   ctx: MutationCtx,
   scope: string,
@@ -221,13 +232,20 @@ async function applyBucketDelta(
   if (Object.keys(values).length === 0) {
     return;
   }
-  const existing = await ctx.db
+  // Two records saved at the same moment could each store the same new period. Readers add such rows
+  // up, so they become one row with the same total.
+  const [existing, ...doubled] = await ctx.db
     .query("crmMetricBuckets")
     .withIndex("by_scope_period", (q) =>
       q.eq("scope", scope).eq("periodType", periodType).eq("periodKey", periodKey)
     )
-    .unique();
-  const nextValues = mergeValues({ ...existing?.values }, values, multiplier);
+    .take(MAX_DOUBLED_PERIODS);
+  const storedValues: MetricValues = { ...existing?.values };
+  for (const row of doubled) {
+    mergeValues(storedValues, row.values ?? {});
+  }
+  await Promise.all(doubled.map((row) => ctx.db.delete("crmMetricBuckets", row._id)));
+  const nextValues = mergeValues(storedValues, values, multiplier);
   if (existing) {
     await ctx.db.patch("crmMetricBuckets", existing._id, {
       updatedAt: Date.now(),

@@ -80,6 +80,16 @@ describe("Public error boundaries", () => {
     }
   });
 
+  test("Sends no link component: every page of the site downloads these boundaries", () => {
+    for (const file of [
+      resolve(APP_ROOT, "error.js"),
+      resolve(APP_ROOT, "global-error.js"),
+      resolve(import.meta.dir, "PublicRouteError.js"),
+    ]) {
+      expect(readFileSync(file, "utf8"), file).not.toContain('from "next/link"');
+    }
+  });
+
   test("Clears the public header only inside the public chrome, and fills the screen otherwise", () => {
     const underHeader = renderToStaticMarkup(
       <PublicRouteError error={null} retry={() => undefined} underPublicHeader />

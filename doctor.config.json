@@ -7,6 +7,10 @@
         "rules": ["deslop/unused-dependency"]
       },
       {
+        "files": ["src/app/portal/PortalEntry.tsx"],
+        "rules": ["react-doctor/click-events-have-key-events"]
+      },
+      {
         "files": [
           "tools/oxlint/anti-slop/index.ts",
           "tools/oxlint/anti-slop/rules/no-chained-type-assertions.ts",
@@ -50,6 +54,7 @@
           "convex/crm/metricDirty.ts",
           "convex/crm/notificationEmailLedger.convex.integration.ts",
           "convex/crm/notificationEmailLedger.ts",
+          "convex/crm/notificationEmailRepair.ts",
           "convex/crm/notificationUnreadProjection.convex.integration.ts",
           "convex/crm/notificationUnreadProjection.ts",
           "convex/crm/notificationUnreadProjectionMigration.ts",
@@ -228,6 +233,20 @@
       {
         "files": ["src/components/portal/PortalWorkspace.tsx"],
         "rules": ["react-doctor/nextjs-no-client-side-redirect"]
+      },
+      {
+        "files": [
+          "src/components/portal/ResponsiveDataCards.tsx",
+          "src/components/portal/SelectableDataTable.tsx"
+        ],
+        "rules": [
+          "react-doctor/click-events-have-key-events",
+          "react-doctor/no-static-element-interactions"
+        ]
+      },
+      {
+        "files": ["src/components/layout/PublicRouteError.js"],
+        "rules": ["react-doctor/nextjs-no-a-element"]
       },
       {
         "files": ["src/lib/auth-login-pages.js"],

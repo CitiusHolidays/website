@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { act } from "react";
+import { until } from "@/components/portal/portalTestWaits";
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
@@ -49,14 +50,16 @@ async function mount(element) {
 }
 async function choose(view, row, label) {
   const more = view.container.querySelector(`[aria-label="More actions for ${row}"]`);
-  await act(async () => {
+  await act(() => {
     more.focus();
     more.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, key: "ArrowDown" }));
-    await new Promise((resolve) => setTimeout(resolve, 20));
   });
-  const item = [...document.querySelectorAll('[role="menuitem"]')].find(
-    (node) => node.textContent.trim() === label
-  );
+  const named = () =>
+    [...document.querySelectorAll('[role="menuitem"]')].find(
+      (node) => node.textContent.trim() === label
+    );
+  await until(named);
+  const item = named();
   expect(item).toBeDefined();
   await act(async () => item.click());
 }

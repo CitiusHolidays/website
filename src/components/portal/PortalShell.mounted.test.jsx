@@ -1,8 +1,15 @@
 // biome-ignore-all lint/performance/noJsxPropsBind: mounted test mocks and callbacks are intentionally local.
-import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { JSDOM } from "jsdom";
+import { RouterContext } from "next/dist/shared/lib/router-context.shared-runtime";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { PORTAL_PERMISSIONS as P, ROLE_PERMISSIONS } from "@/lib/portal/constants";
+import { guardPageLeave } from "@/lib/portal/pageLeave";
+import { getAccessibleNavGroups, getPermissionsForRoles } from "@/lib/portal/permissions";
+import { getPortalNavAreas, usesPlainSidebar } from "@/lib/portal/portalNavAreas";
+import { updatePortalNavPreference } from "@/lib/portal/portalNavPersistence";
+import { aMoment, dialogIsGone, dialogIsIn, until } from "./portalTestWaits";
 
 const pushed = [];
 const prefetched = [];
@@ -22,6 +29,12 @@ const DEFAULT_BELL_STATE = {
   unreadCount: 1,
 };
 let bellState = DEFAULT_BELL_STATE;
+let pathname = "/portal";
+let boothAccess;
+let stopGuarding;
+const NO_BOOTH = { canManage: false, canManageAssignments: false, canParticipateWhenClosed: false };
+/** What the menu's links push to. Without it a link in a test does nothing. */
+const linkRouter = { prefetch: async () => undefined, push: (href) => pushed.push(href) };
 
 mock.module("@convex/_generated/api", () => ({
   api: {
@@ -41,6 +54,7 @@ mock.module("@convex/_generated/api", () => ({
 }));
 
 mock.module("convex/react", () => ({
+  useConvex: () => ({ query: () => new Promise(() => undefined) }),
   useConvexAuth: () => ({ isAuthenticated: true }),
   useMutation: () => (args) => {
     readCalls.push(args);
@@ -52,7 +66,7 @@ mock.module("convex/react", () => ({
       return { byHref: {}, viewerKey: "staff-test" };
     }
     if (query === "boothAccess") {
-      return { canManage: false, canManageAssignments: false, canParticipateWhenClosed: false };
+      return boothAccess;
     }
     if (query === "notificationBellState") {
       return bellState;
@@ -62,7 +76,7 @@ mock.module("convex/react", () => ({
 }));
 
 mock.module("next/navigation", () => ({
-  usePathname: () => "/portal",
+  usePathname: () => pathname,
   useRouter: () => ({
     prefetch: (href) => prefetched.push(href),
     push: (href) => pushed.push(href),
@@ -108,44 +122,369 @@ afterAll(() => {
   dom.window.close();
 });
 
+// Also after a failed test, whose guard would hold every later click.
+afterEach(() => {
+  stopGuarding?.();
+  stopGuarding = undefined;
+});
+
 beforeEach(() => {
   prefetched.length = 0;
   pushed.length = 0;
   readCalls.length = 0;
   bellState = DEFAULT_BELL_STATE;
+  boothAccess = NO_BOOTH;
+  pathname = "/portal";
+  updatePortalNavPreference("collapsedPanels", new Set());
+});
+
+// Four pages come with every login; each list below adds to them.
+const TEN_PAGES = [
+  P.VIEW_DASHBOARD,
+  P.REQUEST_LEAVE,
+  P.VIEW_EXPENSES,
+  P.VIEW_FINANCE,
+  P.VIEW_TEAM,
+  P.VIEW_APPROVALS,
+  P.VIEW_PROPOSALS,
+];
+const ELEVEN_PAGES = [...TEN_PAGES, P.MANAGE_JOB_CARDS];
+
+/** A mouse press, which also tells the workspace that the pointer was used last. */
+const press = (element, init) =>
+  act(() => {
+    element.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    element.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, ...init })
+    );
+  });
+
+/** A key press, and the click that the browser makes from Enter. */
+const pressKey = (element, key) =>
+  act(() => {
+    element.focus();
+    element.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key }));
+    if (key === "Enter") {
+      element.click();
+    }
+  });
+
+const flyout = () => document.querySelector('[role="dialog"]');
+const hrefsIn = (root) => [...root.querySelectorAll("a")].map((link) => link.getAttribute("href"));
+
+async function mountShell(permissions, roles = ["Any"]) {
+  const { default: PortalShell } = await import("./PortalShell");
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const render = () =>
+    act(async () =>
+      root.render(
+        <RouterContext value={linkRouter}>
+          <PortalShell access={{ allowed: true, permissions, roles }}>
+            <p>Workspace</p>
+          </PortalShell>
+        </RouterContext>
+      )
+    );
+  await render();
+  return {
+    /** An area of the rail, whatever element it is. */
+    area: (name) =>
+      [...container.querySelectorAll('nav[aria-label="Workspace areas"] li')].find((entry) =>
+        entry.textContent.startsWith(name)
+      )?.firstElementChild,
+    button: (name) =>
+      [...container.querySelectorAll("aside button")].find(
+        (button) => (button.getAttribute("aria-label") ?? button.textContent.trim()) === name
+      ),
+    close: async () => {
+      await act(async () => root.unmount());
+      container.remove();
+    },
+    form: () => container.querySelector(".portal-shell").dataset.sidebar,
+    links: () =>
+      [...container.querySelectorAll('aside nav[aria-label$="pages"] a')].map((link) =>
+        link.getAttribute("href")
+      ),
+    render,
+    sidebar: () => container.querySelector("aside"),
+  };
+}
+
+describe("Desktop sidebar", () => {
+  test("Ten visible pages get one plain sidebar and eleven get the rail", async () => {
+    const ten = await mountShell(TEN_PAGES);
+    expect(ten.form()).toBe("plain");
+    expect(ten.links()).toHaveLength(10);
+    await ten.close();
+
+    const eleven = await mountShell(ELEVEN_PAGES);
+    expect(eleven.form()).toBe("panel");
+    expect(eleven.area("Finance")).toBeDefined();
+    await eleven.close();
+  });
+
+  test("An area's pages show from the click on, and the list then follows the page", async () => {
+    pathname = "/portal/finance";
+    const shell = await mountShell(ELEVEN_PAGES);
+    expect(shell.links()).toEqual(["/portal/finance", "/portal/expenses", "/portal/approvals"]);
+
+    await press(shell.area("Me"));
+    expect(pushed).toEqual(["/portal/activity"]);
+    expect(shell.links()).toContain("/portal/travel-schedule");
+    expect(shell.area("Me").className).toContain(" bg-brand-dark/5");
+    expect(shell.area("Me").getAttribute("aria-current")).toBeNull();
+    expect(shell.area("Finance").getAttribute("aria-current")).toBe("page");
+
+    pathname = "/portal/activity";
+    await shell.render();
+    expect(shell.area("Me").getAttribute("aria-current")).toBe("page");
+    pathname = "/portal/finance";
+    await shell.render();
+    expect(shell.links()).toContain("/portal/finance");
+    await shell.close();
+  });
+
+  test("From another page of its area, an area opens its first page", async () => {
+    pathname = "/portal/expenses";
+    const shell = await mountShell(ELEVEN_PAGES);
+    expect(shell.area("Finance").getAttribute("aria-current")).toBe("true");
+    await press(shell.area("Finance"));
+    expect(pushed).toEqual(["/portal/finance"]);
+    await shell.close();
+  });
+
+  test.each([false, true])(
+    "A click for a new tab changes nothing here (list hidden: %p)",
+    async (hidden) => {
+      updatePortalNavPreference("collapsedPanels", new Set(hidden ? ["panel"] : []));
+      const shell = await mountShell(ELEVEN_PAGES);
+      const before = shell.links();
+      const area = shell.area("Finance");
+      expect(area.tagName).toBe("A");
+      expect(area.getAttribute("role")).toBeNull();
+      expect(area.getAttribute("href")).toBe("/portal/finance");
+      // The browser opens the tab, which this page cannot do.
+      const stay = (event) => event.preventDefault();
+      window.addEventListener("click", stay);
+      await press(area, { metaKey: true });
+      await press(area, { ctrlKey: true });
+      window.removeEventListener("click", stay);
+      expect(pushed).toEqual([]);
+      expect(shell.links()).toEqual(before);
+      expect(flyout()).toBeNull();
+      await shell.close();
+    }
+  );
+
+  test.each([false, true])(
+    "Unsaved work is asked about first, and keeping it changes nothing (list hidden: %p)",
+    async (hidden) => {
+      updatePortalNavPreference("collapsedPanels", new Set(hidden ? ["panel"] : []));
+      const shell = await mountShell(ELEVEN_PAGES);
+      const before = shell.links();
+      const asked = [];
+      stopGuarding = guardPageLeave({
+        ask: (move) => asked.push(move),
+        check: () => "ask",
+        discard: () => undefined,
+      });
+      await press(shell.area("Finance"));
+      expect(asked).toHaveLength(1);
+      expect(pushed).toEqual([]);
+      expect(shell.links()).toEqual(before);
+      expect(flyout()).toBeNull();
+
+      await act(async () => asked[0]());
+      expect(pushed).toEqual(["/portal/finance"]);
+      expect(hrefsIn(hidden ? flyout() : shell.sidebar())).toContain("/portal/expenses");
+      await shell.close();
+    }
+  );
+
+  test("Opening an area by keyboard opens its page and leaves the focus alone", async () => {
+    const shell = await mountShell(ELEVEN_PAGES);
+    await pressKey(shell.area("Finance"), "Enter");
+    expect(pushed).toEqual(["/portal/finance"]);
+    expect(shell.links()).toContain("/portal/expenses");
+    expect(document.activeElement).toBe(shell.area("Finance"));
+    await shell.close();
+  });
+
+  test("A collapsed panel is remembered and keeps its switch focused", async () => {
+    const first = await mountShell(ELEVEN_PAGES);
+    first.button("Hide page list").focus();
+    await act(async () => first.button("Hide page list").click());
+    expect(first.form()).toBe("rail");
+    expect(first.links()).toEqual([]);
+    expect(document.activeElement).toBe(first.button("Show page list"));
+    expect(dom.window.localStorage.getItem("portal-nav-panel-collapsed")).toBe('["panel"]');
+    await first.close();
+
+    const second = await mountShell(ELEVEN_PAGES);
+    expect(second.form()).toBe("rail");
+    await act(async () => second.button("Show page list").click());
+    expect(second.form()).toBe("panel");
+    await second.close();
+  });
+
+  test("With the panel collapsed, every page is reachable by keyboard", async () => {
+    updatePortalNavPreference("collapsedPanels", new Set(["panel"]));
+    const shell = await mountShell(ELEVEN_PAGES);
+    const reached = hrefsIn(shell.sidebar());
+    const showPages = [...shell.sidebar().querySelectorAll('button[aria-label$=" pages"]')];
+    expect(showPages.map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Show Job Cards pages",
+      "Show Finance pages",
+      "Show Me pages",
+    ]);
+    for (const button of showPages) {
+      expect(button.tabIndex).toBe(0);
+      // biome-ignore lint/performance/noAwaitInLoops: one flyout is open at a time.
+      await pressKey(button, "Enter");
+      await until(dialogIsIn);
+      expect(flyout().contains(document.activeElement)).toBe(true);
+      reached.push(...hrefsIn(flyout()));
+      await pressKey(document.activeElement, "Escape");
+      await until(() => dialogIsGone(button));
+      expect(flyout()).toBeNull();
+      expect(document.activeElement).toBe(button);
+    }
+    expect(pushed).toEqual([]);
+    expect(new Set(reached)).toEqual(
+      new Set([
+        "/portal",
+        "/portal/accounts/job-cards",
+        "/portal/activity",
+        "/portal/approvals",
+        "/portal/expenses",
+        "/portal/finance",
+        "/portal/office-check-in",
+        "/portal/post-tour-feedback",
+        "/portal/proposals",
+        "/portal/team",
+        "/portal/travel-schedule",
+      ])
+    );
+    await shell.close();
+  });
+
+  test("With the panel collapsed, a click shows the area's pages and leaves focus to the new page", async () => {
+    updatePortalNavPreference("collapsedPanels", new Set(["panel"]));
+    const shell = await mountShell(ELEVEN_PAGES);
+    const main = document.getElementById("portal-main");
+    await press(shell.area("Finance"));
+    await aMoment();
+    expect(hrefsIn(flyout())).toEqual(["/portal/finance", "/portal/expenses", "/portal/approvals"]);
+    expect(flyout().contains(document.activeElement)).toBe(false);
+
+    // The new page's heading takes the focus when it is ready. The pages stay on show.
+    pathname = "/portal/finance";
+    await shell.render();
+    await act(async () => main.focus());
+    await aMoment();
+    expect(flyout()).not.toBeNull();
+    await press(shell.area("Finance"));
+    await aMoment();
+    expect(flyout()).not.toBeNull();
+
+    await pressKey(main, "Escape");
+    await until(dialogIsGone);
+    expect(flyout()).toBeNull();
+    expect(document.activeElement).toBe(main);
+
+    await press(shell.area("Me"));
+    await until(() => flyout());
+    await press(main);
+    await until(dialogIsGone);
+    expect(flyout()).toBeNull();
+
+    await press(shell.area("Me"));
+    await until(() => flyout());
+    await press(flyout().querySelector('a[href="/portal/travel-schedule"]'));
+    await until(dialogIsGone);
+    expect(flyout()).toBeNull();
+    expect(pushed.at(-1)).toBe("/portal/travel-schedule");
+    await shell.close();
+  });
+
+  test("With the panel collapsed, Enter on an area opens its page and no flyout", async () => {
+    updatePortalNavPreference("collapsedPanels", new Set(["panel"]));
+    const shell = await mountShell(ELEVEN_PAGES);
+    await pressKey(shell.area("Finance"), "Enter");
+    await aMoment();
+    expect(pushed).toEqual(["/portal/finance"]);
+    expect(flyout()).toBeNull();
+    await shell.close();
+  });
+});
+
+const EVERYTHING = "a person who sees everything";
+const PEOPLE = [EVERYTHING, ...Object.keys(ROLE_PERMISSIONS)];
+
+/** Clicks every area as this person and gives what each opened beside what it lists first. */
+async function openEveryArea(shell, areas, hidden) {
+  const opened = [];
+  for (const { items, label } of areas) {
+    pathname = "/portal/elsewhere";
+    // biome-ignore lint/performance/noAwaitInLoops: one page is open at a time.
+    await shell.render();
+    pushed.length = 0;
+    await press(shell.area(label));
+    opened.push([label, ...pushed]);
+    if (!hidden) {
+      expect(shell.links()).toEqual(items.map((item) => item.href));
+      pathname = items[0].href;
+      await shell.render();
+      expect(shell.links()).toEqual(items.map((item) => item.href));
+    }
+  }
+  return opened;
+}
+
+describe("Every area opens the first page it lists", () => {
+  test.each(PEOPLE.flatMap((person) => [false, true].map((hidden) => [person, hidden])))(
+    "For %s (list hidden: %p)",
+    async (person, hidden) => {
+      const roles = person === EVERYTHING ? ["Admin"] : [person];
+      const permissions =
+        person === EVERYTHING ? Object.values(P) : getPermissionsForRoles([person]);
+      boothAccess = { ...NO_BOOTH, canManage: person === EVERYTHING };
+      updatePortalNavPreference("collapsedPanels", new Set(hidden ? ["panel"] : []));
+      const groups = getAccessibleNavGroups({ allowed: true, permissions, roles }, boothAccess);
+      const areas = getPortalNavAreas(groups);
+      const shell = await mountShell(permissions, roles);
+      if (usesPlainSidebar(groups)) {
+        expect(shell.form()).toBe("plain");
+        const pages = areas.flatMap((area) => area.items.map((item) => item.href));
+        expect(shell.links()).toEqual(pages);
+        for (const href of pages) {
+          // biome-ignore lint/performance/noAwaitInLoops: one page is open at a time.
+          await press(shell.sidebar().querySelector(`nav a[href="${href}"]`));
+        }
+        expect(pushed).toEqual(pages);
+      } else {
+        expect(shell.form()).toBe(hidden ? "rail" : "panel");
+        expect(await openEveryArea(shell, areas, hidden)).toEqual(
+          areas.map((area) => [area.label, area.items[0].href])
+        );
+      }
+      await shell.close();
+    }
+  );
 });
 
 describe("PortalShell menu and notification contracts", () => {
-  test("Prefetches performance routes when a collapsed navigation group shows intent", async () => {
-    const { default: PortalShell } = await import("./PortalShell");
-    const container = document.createElement("div");
-    document.body.append(container);
-    const root = createRoot(container);
+  test("Prefetches performance routes when a navigation area shows intent", async () => {
+    const shell = await mountShell(ELEVEN_PAGES);
     await act(async () =>
-      root.render(
-        <PortalShell
-          access={{
-            allowed: true,
-            permissions: ["view:expenses", "view:finance"],
-            roles: ["Finance"],
-          }}
-        >
-          <p>Workspace</p>
-        </PortalShell>
-      )
+      shell.area("Finance").dispatchEvent(new MouseEvent("mouseover", { bubbles: true }))
     );
-
-    const financeGroup = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent.trim() === "Finance"
+    expect(new Set(prefetched)).toEqual(
+      new Set(["/portal/finance", "/portal/expenses", "/portal/approvals"])
     );
-    expect(financeGroup).not.toBeUndefined();
-    await act(async () =>
-      financeGroup?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }))
-    );
-    expect(prefetched).toContain("/portal/finance");
-
-    await act(async () => root.unmount());
-    container.remove();
+    await shell.close();
   });
 
   test("Opening and closing performs zero reads; item activation reads once and deep-links once", async () => {
@@ -155,7 +494,7 @@ describe("PortalShell menu and notification contracts", () => {
     const root = createRoot(container);
     await act(async () =>
       root.render(
-        <PortalShell access={{ allowed: true, permissions: [], roles: ["Sales"] }}>
+        <PortalShell access={{ allowed: true, permissions: ["view:proposals"], roles: ["Sales"] }}>
           <p>Workspace</p>
         </PortalShell>
       )
@@ -257,61 +596,6 @@ describe("PortalShell menu and notification contracts", () => {
     expect(document.querySelector('[aria-label="notifications"]')).toBeNull();
     expect(document.activeElement).toBe(trigger);
     expect(readCalls).toEqual([]);
-
-    await act(async () => root.unmount());
-    container.remove();
-  });
-
-  test("Mobile navigation locks the document and restores its trigger after Escape", async () => {
-    const { default: PortalShell } = await import("./PortalShell");
-    const container = document.createElement("div");
-    document.body.append(container);
-    const root = createRoot(container);
-    await act(async () =>
-      root.render(
-        <PortalShell access={{ allowed: true, permissions: [], roles: ["Sales"] }}>
-          <p>Workspace</p>
-        </PortalShell>
-      )
-    );
-
-    const trigger = container.querySelector('button[aria-label="Open portal navigation"]');
-    await act(async () => trigger.click());
-    const drawer = document.querySelector("aside.portal-mobile-drawer");
-    const backdrop = document.querySelector(
-      'button[aria-label="Close portal navigation backdrop"]'
-    );
-    expect(drawer).not.toBeNull();
-    expect(drawer.tagName).toBe("ASIDE");
-    expect(drawer.className).toContain("fixed inset-y-0 left-0");
-    expect(drawer.className).toContain("w-[min(20rem,calc(100vw-1.5rem))]");
-    expect(backdrop?.className).toContain("fixed inset-0");
-    expect(backdrop?.className).toContain("bg-slate-950/70");
-    expect(document.documentElement.hasAttribute("data-base-ui-scroll-locked")).toBe(true);
-
-    await act(async () => {
-      document.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" }));
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    expect(document.querySelector("aside.portal-mobile-drawer")).toBeNull();
-    expect(document.documentElement.hasAttribute("data-base-ui-scroll-locked")).toBe(false);
-    expect(document.activeElement).toBe(trigger);
-
-    await act(async () => trigger.click());
-    await act(async () =>
-      document.querySelector('button[aria-label="Close portal navigation"]')?.click()
-    );
-    expect(document.querySelector("aside.portal-mobile-drawer")).toBeNull();
-    expect(document.activeElement).toBe(trigger);
-
-    await act(async () => trigger.click());
-    const navigationLink = document.querySelector('aside.portal-mobile-drawer a[href^="/portal"]');
-    expect(navigationLink).not.toBeNull();
-    navigationLink?.addEventListener("click", (event) => event.preventDefault(), { once: true });
-    await act(async () =>
-      navigationLink?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }))
-    );
-    expect(document.querySelector("aside.portal-mobile-drawer")).toBeNull();
 
     await act(async () => root.unmount());
     container.remove();

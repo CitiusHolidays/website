@@ -2,11 +2,13 @@ import { ConvexError } from "convex/values";
 import { components } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
+import { eraseFeedbackSender } from "../crm/lib/feedbackResponseDeletion";
 import { normalizeEmail } from "../crm/lib/staffAccess";
 import { ACCOUNT_DELETION_ERRORS } from "./accountDeletionContract";
 import { withoutIdentityDocuments } from "./bookingTravellerDocuments";
 import { signInRecipientDigest } from "./customerAppSignIn";
 import { deleteSignInVerifications } from "./customerAppSignInVerification";
+import { discardPartUpload } from "./partUploads";
 import { isRuntimeObject, isRuntimeString } from "./runtimeValues";
 
 /** Better Auth's stored value for an unused email sign-in link. */
@@ -367,25 +369,18 @@ async function detachTripRecords(
   target: AccountErasureTarget,
   entitlements: Doc<"customerJourneyEntitlements">[]
 ) {
-  const holders = new Set(target.identityIds);
-  const travellerIds = [
-    ...new Set(entitlements.flatMap((row) => (row.travellerId ? [row.travellerId] : []))),
-  ];
+  // Looked up by the account: staff may have taken the Traveller off the entitlement since.
   const invites = bounded(
     (
       await Promise.all(
-        travellerIds.map((travellerId) =>
+        target.identityIds.map((authUserId) =>
           ctx.db
             .query("customerTripInvites")
-            .withIndex("by_travellerId_and_createdAt", (q) => q.eq("travellerId", travellerId))
+            .withIndex("by_claimedByAuthUserId", (q) => q.eq("claimedByAuthUserId", authUserId))
             .take(MAX_ROWS_PER_STORE + 1)
         )
       )
-    )
-      .flat()
-      .filter(
-        (row) => row.claimedByAuthUserId !== undefined && holders.has(row.claimedByAuthUserId)
-      )
+    ).flat()
   );
   const consents = bounded(
     (
@@ -408,6 +403,46 @@ async function detachTripRecords(
     ),
     ...consents.map((row) => ctx.db.delete("customerParentalConsents", row._id)),
   ]);
+}
+
+/**
+ * Feedback the account sent from the customer app keeps its comments without the person; its photos
+ * are deleted and counted (ADR 0019).
+ */
+async function eraseTripFeedback(ctx: MutationCtx, target: AccountErasureTarget) {
+  const rows = bounded(
+    (
+      await Promise.all(
+        target.identityIds.map((authUserId) =>
+          ctx.db
+            .query("travelerFeedbackResponses")
+            .withIndex("by_sentByAuthUserId", (q) => q.eq("sentByAuthUserId", authUserId))
+            .take(MAX_ROWS_PER_STORE + 1)
+        )
+      )
+    ).flat()
+  );
+  const photoCounts = await Promise.all(rows.map((row) => eraseFeedbackSender(ctx, row)));
+  return photoCounts.reduce((total, count) => total + count, 0);
+}
+
+/** Files the account was still sending in parts, and the notes of those that arrived. */
+async function erasePartUploads(ctx: MutationCtx, target: AccountErasureTarget) {
+  const rows = bounded(
+    (
+      await Promise.all(
+        target.identityIds.map((ownerAuthUserId) =>
+          ctx.db
+            .query("partUploads")
+            .withIndex("by_ownerAuthUserId_and_status_and_expiresAt", (q) =>
+              q.eq("ownerAuthUserId", ownerAuthUserId)
+            )
+            .take(MAX_ROWS_PER_STORE + 1)
+        )
+      )
+    ).flat()
+  );
+  await Promise.all(rows.map((row) => discardPartUpload(ctx, row)));
 }
 
 /** The customer app's sign-in link requests for the account's addresses (digests only). */
@@ -455,6 +490,7 @@ async function endEntitlements(ctx: MutationCtx, target: AccountErasureTarget) {
         : ctx.db.patch("customerJourneyEntitlements", row._id, {
             accountHolderProfileId: undefined,
             authUserId: target.tombstone,
+            consentTurns: undefined,
             revokedAt: row.revokedAt ?? target.now,
             updatedAt: target.now,
           })
@@ -507,23 +543,33 @@ async function detachBookings(ctx: MutationCtx, target: AccountErasureTarget) {
  * Every step only touches rows still keyed to the identity, so running it again is a no-op.
  *
  * Not touched: Job Card Travellers and CRM records (the operation's), enquiries, invoices,
- * content-free email receipts, and staff records. Feedback photos: no website photo store records a
- * customer account as its author (ADR 0019), so the count is reported as zero.
+ * content-free email receipts, and staff records. Feedback sent through a public link names no
+ * account, so it stays; `feedbackPhotos` counts the deleted photos sent from the customer app
+ * (ADR 0019).
  */
 export async function eraseCustomerAccount(
   ctx: MutationCtx,
   target: AccountErasureTarget
 ): Promise<AccountErasureCounts> {
   // Each step owns its own tables, so they run together inside the one transaction.
-  const [profiles, sacredBharatRows, entitlementsRevoked, bookings, identityLinks, signInTokens] =
-    await Promise.all([
-      eraseProfiles(ctx, target),
-      eraseSacredBharat(ctx, target),
-      endEntitlements(ctx, target),
-      detachBookings(ctx, target),
-      eraseIdentityLinks(ctx, target),
-      eraseSignInLinkRows(ctx, target),
-    ]);
+  const [
+    profiles,
+    sacredBharatRows,
+    entitlementsRevoked,
+    bookings,
+    identityLinks,
+    signInTokens,
+    feedbackPhotos,
+  ] = await Promise.all([
+    eraseProfiles(ctx, target),
+    eraseSacredBharat(ctx, target),
+    endEntitlements(ctx, target),
+    detachBookings(ctx, target),
+    eraseIdentityLinks(ctx, target),
+    eraseSignInLinkRows(ctx, target),
+    eraseTripFeedback(ctx, target),
+    erasePartUploads(ctx, target),
+  ]);
   // The Better Auth login goes last, only once every app-owned row is bounded and resolved, so a
   // too-large refusal never starts the component's writes. Sign-in links the app sent hold the
   // address even after they expire, so their verification rows go by identifier.
@@ -539,7 +585,7 @@ export async function eraseCustomerAccount(
     authVerifications: login.authVerifications + signInLinkVerifications,
     ...bookings,
     entitlementsRevoked,
-    feedbackPhotos: 0,
+    feedbackPhotos,
     identityLinks,
     profiles,
     sacredBharatRows,

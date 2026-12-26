@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { PortalPageMessage } from "@/components/portal/PortalPageMessage";
 import { Button } from "@/components/ui/application-button";
 import { buttonVariants } from "@/components/ui/application-button-variants";
 import { classifyPortalRouteError } from "@/lib/portal/portalRouteError";
@@ -20,39 +22,59 @@ const COPY = {
   },
 } as const;
 
+const LINK_BODY =
+  "Check your connection and try again. The link you opened may also be incomplete: then open the page without it.";
+
 /**
- * The Staff Workspace error panel. It renders inside the portal shell, so it uses the same card
- * as the "no access" route panel and always offers a way back to the workspace.
+ * The Staff Workspace error panel. It renders inside the portal shell, so it reads like
+ * the "no access" page and always offers a way back to the workspace. A mistyped record or Job Card
+ * in the address fails every retry, so an address that carries one can also be opened without it.
  */
 export default function PortalRouteError({ error, retry }: { error: unknown; retry?: () => void }) {
   const kind = classifyPortalRouteError(error);
   const copy = COPY[kind];
+  const fromLink = Boolean(useSearchParams()?.size) && kind === "unavailable";
   return (
-    <div
-      className="rounded-2xl border border-brand-border bg-white p-8 shadow-sm"
+    <PortalPageMessage
+      actions={
+        <>
+          {kind === "unavailable" && retry ? (
+            <Button onClick={() => retry()} type="button" variant="primary">
+              Try again
+            </Button>
+          ) : null}
+          {fromLink ? (
+            // A full load: the error screen stays while only the search part of an address changes.
+            <Button
+              onClick={() => window.location.assign(window.location.pathname)}
+              type="button"
+              variant="outline"
+            >
+              Open without the link
+            </Button>
+          ) : null}
+          <Link
+            className={buttonVariants({ variant: kind === "unavailable" ? "outline" : "primary" })}
+            href="/portal"
+            prefetch={false}
+          >
+            Go to your workspace
+          </Link>
+          {kind === "forbidden" ? (
+            <Link
+              className={buttonVariants({ variant: "outline" })}
+              href="/auth/connect"
+              prefetch={false}
+            >
+              Sign in again
+            </Link>
+          ) : null}
+        </>
+      }
+      body={fromLink ? LINK_BODY : copy.body}
       data-portal-route-error={kind}
       role="alert"
-    >
-      <h2 className="font-heading font-semibold text-citius-blue text-xl">{copy.title}</h2>
-      <p className="mt-2 text-brand-muted text-sm">{copy.body}</p>
-      <div className="mt-6 flex flex-wrap gap-3">
-        {kind === "unavailable" && retry ? (
-          <Button onClick={() => retry()} type="button" variant="primary">
-            Try again
-          </Button>
-        ) : null}
-        <Link
-          className={buttonVariants({ variant: kind === "unavailable" ? "outline" : "primary" })}
-          href="/portal"
-        >
-          Go to your workspace
-        </Link>
-        {kind === "forbidden" ? (
-          <Link className={buttonVariants({ variant: "outline" })} href="/auth/connect">
-            Sign in again
-          </Link>
-        ) : null}
-      </div>
-    </div>
+      title={copy.title}
+    />
   );
 }

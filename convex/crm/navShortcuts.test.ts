@@ -72,7 +72,7 @@ function makeCtx(tables: Record<string, unknown[]>) {
 }
 
 describe("NavShortcuts list", () => {
-  test("Requests bounded newest rows before visibility filtering", async () => {
+  test("Reads no more rows than the list shows when all of them are visible", async () => {
     const queries = Array.from({ length: 20 }, (_, index) => ({
       _id: `query_${index}`,
       clientName: "Client",
@@ -92,7 +92,7 @@ describe("NavShortcuts list", () => {
     // SAFETY: This test controls the asserted value at the framework boundary below.
     const result = await list._handler(fromAny<never, unknown>(ctx), {});
 
-    expect(takeCalls).toContainEqual({ table: "queries", take: 36 });
+    expect(takeCalls).toContainEqual({ table: "queries", take: 12 });
     expect(result.queries).toHaveLength(12);
     expect(result.queries[0]?.id).toBe("query_19");
   });

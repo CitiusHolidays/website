@@ -11,6 +11,7 @@ import {
   PERMISSIONS,
   requireAnyPermission,
 } from "./lib";
+import { assertWholeJobCard } from "./tourManagerGroupScope";
 
 function optionalStaffRole(value: string | undefined) {
   if (!value) {
@@ -51,6 +52,7 @@ export async function handleUpdateChecklist(
       "Only assigned SPOCs, collaborators, and heads can update this checklist"
     );
   }
+  await assertWholeJobCard(ctx, access, job, linkedQuery);
   await ctx.db.patch("jobCards", id, {
     preDepartureChecklist: args.checklist,
     ...editorPatch(access),
@@ -98,6 +100,7 @@ export async function handleUpdateChecklistTask(
   if (!(canEditOperationsRecord(access, job) || canEditContractingRecord(access, job))) {
     throw new ConvexError("Only assigned SPOCs, collaborators, and heads can update this task");
   }
+  await assertWholeJobCard(ctx, access, job, linkedQuery);
   await ctx.db.patch("checklistTasks", taskId, {
     completed: args.completed,
     completedAt: args.completed ? Date.now() : undefined,
@@ -138,6 +141,7 @@ export async function handleCreateChecklistTask(
   if (!(canEditOperationsRecord(access, job) || canEditContractingRecord(access, job))) {
     throw new ConvexError("Only assigned SPOCs, collaborators, and heads can add tasks");
   }
+  await assertWholeJobCard(ctx, access, job, linkedQuery);
   const now = Date.now();
   const id = await ctx.db.insert("checklistTasks", {
     category: args.category.trim() || "Operations",
@@ -183,6 +187,7 @@ export async function handleRemoveChecklistTask(
   if (!(canEditOperationsRecord(access, job) || canEditContractingRecord(access, job))) {
     throw new ConvexError("Only assigned SPOCs, collaborators, and heads can remove tasks");
   }
+  await assertWholeJobCard(ctx, access, job, linkedQuery);
   await ctx.db.delete("checklistTasks", taskId);
   return { id: taskId };
 }

@@ -2,47 +2,35 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { cache } from "react";
 import SacredBharatEdition from "@/components/sacredBharat/edition/SacredBharatEdition";
+import { socialMetadata } from "@/data/socialCards";
 import { resolveOperationalControl } from "@/lib/operationalControls/runtimeService";
 
 // Edition availability is an operational control resolved for each request.
 export const instant = false;
 
+const EDITION_DESCRIPTION =
+  "Five sacred places. One visual detail each. How many do you recognise?";
 const EDITION_METADATA = {
-  description: "Five sacred places. One visual detail each. How many do you recognise?",
-  openGraph: {
-    description: "Five sacred places. One visual detail each. How many do you recognise?",
-    images: [
-      {
-        alt: "Sacred Bharat — Sacred Details",
-        height: 1800,
-        url: "/images/sacred-bharat/001/amritsar.webp",
-        width: 1440,
-      },
-    ],
-    title: "Sacred Bharat — Sacred Details",
-  },
+  description: EDITION_DESCRIPTION,
   title: "Sacred Bharat — Sacred Details",
-  twitter: {
-    card: "summary_large_image",
-    description: "Five sacred places. One visual detail each. How many do you recognise?",
-    images: ["/images/sacred-bharat/001/amritsar.webp"],
+  ...socialMetadata("sacred-bharat", {
+    description: EDITION_DESCRIPTION,
+    path: "/sacred-bharat",
     title: "Sacred Bharat — Sacred Details",
-  },
+  }),
 };
 
+const WITHDRAWN_DESCRIPTION =
+  "This Sacred Bharat edition is temporarily unavailable while it is reviewed.";
 const WITHDRAWN_METADATA = {
-  description: "This Sacred Bharat edition is temporarily unavailable while it is reviewed.",
-  openGraph: {
-    description: "This Sacred Bharat edition is temporarily unavailable while it is reviewed.",
-    title: "Sacred Bharat — Edition under review",
-  },
+  description: WITHDRAWN_DESCRIPTION,
   robots: { follow: true, index: false },
   title: "Sacred Bharat — Edition under review",
-  twitter: {
-    card: "summary",
-    description: "This Sacred Bharat edition is temporarily unavailable while it is reviewed.",
+  ...socialMetadata("sacred-bharat", {
+    description: WITHDRAWN_DESCRIPTION,
+    path: "/sacred-bharat",
     title: "Sacred Bharat — Edition under review",
-  },
+  }),
 };
 
 const getEditionAvailability = cache(async () => {

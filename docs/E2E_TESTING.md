@@ -119,10 +119,9 @@ default worker count is one because profiles share a single isolated non-product
 
 `e2e/registry/portalViews.ts` lists every portal view ID and exact covered role/action cells.
 Remaining cells emit explicitly categorized planned-matrix `@smoke` stubs. The evidence reporter
-writes passed/failed/skipped totals, exact matrix coverage (currently 9/25 views, 13/15 distinct
-actions, 11/11 planned roles, and 19/42 exact role/action/view cells), plus missing-credential,
-missing-record-URL,
-product-precondition, and planned-matrix skip counts to the ignored Playwright result directory.
+writes passed/failed/skipped totals, exact matrix coverage (views, actions, roles and
+role/action/view cells), plus missing-credential, missing-record-URL, product-precondition, and
+planned-matrix skip counts to the ignored Playwright result directory.
 
 The strict workflow lane also provisions deterministic, idempotent non-production fixtures for a
 distinct leave head, Cement-scoped roles, and an incomplete Proposal. It proves head approval before

@@ -1,10 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import {
-  buildModalInitial,
-  getNotificationHref,
-  isDeepLinkDataReady,
-  resolveDeepLink,
-} from "./notificationTargets";
+import { getNotificationHref } from "./notificationPaths";
+import { buildModalInitial, isDeepLinkDataReady, resolveDeepLink } from "./notificationTargets";
 
 describe("NotificationTargets", () => {
   test("Maps query notifications to team assignment on queries list", () => {
@@ -55,7 +51,7 @@ describe("NotificationTargets", () => {
         entityType: "query",
         title: "Order confirmed — assign owners",
       })
-    ).toBe("/portal/job-cards");
+    ).toBe("/portal/queries?open=query&id=query123");
   });
 
   test("Maps inbound intent notifications to the inbound lead review workspace", () => {
@@ -68,14 +64,14 @@ describe("NotificationTargets", () => {
     ).toBe("/portal/inbound-leads?open=inboundIntent&id=inbound123");
   });
 
-  test("Maps job card notifications to job card modal", () => {
+  test("Maps job card notifications to the Job Card, and assignment ones to their form", () => {
     expect(
       getNotificationHref({
         entityId: "job123",
         entityType: "jobCard",
         title: "Job Card opened",
       })
-    ).toBe("/portal/job-cards?open=jobCard&id=job123");
+    ).toBe("/portal/job-cards/job123");
     expect(
       getNotificationHref({
         entityId: "job123",
@@ -105,28 +101,6 @@ describe("NotificationTargets", () => {
         getNotificationHref({ entityId: "assignment123", entityType: "tourManager", title })
       ).toBe("/portal/job-cards/tour-manager/assignment123");
     }
-  });
-
-  test("Resolves approval deep links to expense modal data", () => {
-    const resolved = resolveDeepLink(
-      { id: "approval123", open: "approval", queryId: null },
-      {
-        approvals: [
-          {
-            entityId: "expense456",
-            entityType: "expense",
-            id: "approval123",
-          },
-        ],
-      }
-    );
-
-    expect(resolved).toEqual({
-      entityId: "expense456",
-      modal: "expense",
-      queryId: null,
-      status: "resolved",
-    });
   });
 
   test("Builds proposal edit prefill with multi-query links", () => {
@@ -201,12 +175,6 @@ describe("NotificationTargets", () => {
     expect(isDeepLinkDataReady("ticket", { tickets: [] })).toBe(true);
   });
 
-  test("ResolveDeepLink returns missing when approval row is not found", () => {
-    expect(
-      resolveDeepLink({ id: "gone", open: "approval", queryId: null }, { approvals: [] })
-    ).toEqual({ status: "missing" });
-  });
-
   test("BuildModalInitial returns null when deep-linked row is missing", () => {
     expect(
       buildModalInitial("query", { entityId: "missing", queryId: null }, { queries: [] })
@@ -220,7 +188,7 @@ describe("NotificationTargets", () => {
   });
 
   test("ResolveDeepLink reports missing targets when id is absent", () => {
-    expect(resolveDeepLink({ id: null, open: "approval" }, { approvals: [] })).toEqual({
+    expect(resolveDeepLink({ id: null, open: "jobCard" }, { queries: [] })).toEqual({
       status: "missing",
     });
     expect(

@@ -37,7 +37,10 @@ export function buildAggregateReport(values: MetricValues, confirmedOnly: boolea
   };
 }
 
-function buildFallbackReport(queries: Doc<"queries">[]) {
+function buildFallbackReport(visibleQueries: Doc<"queries">[], confirmedOnly: boolean) {
+  const queries = confirmedOnly
+    ? visibleQueries.filter((row) => row.salesStatus === "Order Confirmed")
+    : visibleQueries;
   const revenueByType = new Map<string, { queryType: string; revenue: number; count: number }>();
   for (const queryRow of queries) {
     const current = revenueByType.get(queryRow.queryType) ?? {
@@ -84,8 +87,7 @@ export const overview = query({
       loadMetricTotals(ctx, shouldApplyCementScope(access) ? "cement" : "all", dateRange),
       loadReportsSnapshot(ctx, access, dateRange),
     ]);
-    const { invoices, offices, queries, staff } = snapshot;
-    const fallbackReport = buildFallbackReport(queries);
+    const { cut, invoices, offices, queries, staff } = snapshot;
 
     const confirmedRevenue = aggregate.complete
       ? aggregateMetric(aggregate.values, "invoices.expected")
@@ -93,6 +95,7 @@ export const overview = query({
     const confirmedOnly =
       !(isDirectorOrAdmin(access) || hasRole(access, "Accounts Head")) &&
       (hasRole(access, "Accounts") || hasRole(access, "Finance"));
+    const fallbackReport = buildFallbackReport(queries, confirmedOnly);
     const aggregateReport = buildAggregateReport(aggregate.values, confirmedOnly);
     return {
       aggregateCoverage: {
@@ -108,12 +111,15 @@ export const overview = query({
         freshnessMinutes: 15,
         updatedAt: aggregate.updatedAt ? new Date(aggregate.updatedAt).toISOString() : null,
       },
+      cut: { headcount: cut.headcount, totals: cut.rows && !aggregate.complete },
       locationHeadcount: buildLocationHeadcount(offices, staff),
       revenueByType: (aggregate.complete
         ? aggregateReport.revenueByType
         : fallbackReport.revenueByType
       ).sort((a, b) => b.revenue - a.revenue),
       summary: {
+        /** Every other figure of the queries then counts confirmed ones alone, and none that is lost. */
+        confirmedOnly,
         confirmedQueries: aggregate.complete
           ? aggregateReport.confirmedQueries
           : fallbackReport.confirmedQueries,

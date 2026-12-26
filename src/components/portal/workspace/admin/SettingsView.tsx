@@ -8,6 +8,7 @@ import { PortalTabs } from "@/components/portal/PortalTabs";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import { QueryRowActions } from "@/components/portal/QueryRowActions";
 import { SelectableDataTable } from "@/components/portal/SelectableDataTable";
+import { SteadyLabel } from "@/components/portal/SteadyLabel";
 import { GoogleDriveConnectionPanel } from "@/components/portal/settings/GoogleDriveConnectionPanel";
 import { OperationalControlsPanel } from "@/components/portal/settings/OperationalControlsPanel";
 import { isExactAdmin } from "@/components/portal/settings/operationalControlViewModel";
@@ -136,7 +137,12 @@ function StaffRowActions({
       label={row.name}
       overflowActions={[
         <button disabled={isSending} key="onboarding" onClick={sendOnboarding} type="button">
-          {isSending ? "Sending…" : onboardingActionLabel(row)}
+          <SteadyLabel
+            className="justify-items-start"
+            label={onboardingActionLabel(row)}
+            saving={isSending}
+            savingLabel="Sending…"
+          />
         </button>,
         <button
           aria-label={`Delete ${row.email}`}
@@ -313,7 +319,8 @@ function StaffTab({
         <SelectableDataTable
           columns={showAllColumns ? allStaffColumns(actions) : compactStaffColumns(actions)}
           compact
-          empty={searchTerm ? "No staff match your search." : "No staff records yet."}
+          empty="No staff records yet."
+          filtersActive={Boolean(searchTerm)}
           rowLabel={(row: StaffRow) => row.name}
           rows={staff}
         />
@@ -338,21 +345,21 @@ function DropdownValuesTab({
       {searchTerm && Object.keys(visibleDropdowns).length === 0 ? (
         <EmptyState label="No workflow dropdown values match your search." />
       ) : (
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <dl>
           {Object.entries(visibleDropdowns).map(([category, values]) => (
             <div
-              className="rounded-md border border-brand-border bg-brand-light p-4"
+              className="grid gap-x-6 gap-y-2 border-brand-border border-t py-3 first:border-t-0 md:grid-cols-[12rem_minmax(0,1fr)]"
               key={category}
             >
-              <div className="mb-2 font-semibold text-sm capitalize">{category}</div>
-              <div className="flex flex-wrap gap-2">
+              <dt className="font-medium text-brand-dark text-sm capitalize">{category}</dt>
+              <dd className="flex flex-wrap gap-2">
                 {values.map((value) => (
                   <Badge key={value} label={value} tone="gray" />
                 ))}
-              </div>
+              </dd>
             </div>
           ))}
-        </div>
+        </dl>
       )}
     </Panel>
   );
@@ -364,18 +371,14 @@ function WorkbookTab() {
     return <LazyStaffWorkbookImportPanel onClose={() => setOpen(false)} />;
   }
   return (
-    <section className="rounded-lg border border-brand-border bg-white p-5 shadow-sm md:p-6">
-      <h2 className="font-heading font-semibold text-citius-blue text-lg md:text-xl">
-        Leave matrix workbook
-      </h2>
-      <p className="mt-1 max-w-2xl text-brand-muted text-sm">
-        Upload the leave matrix spreadsheet to preview new or changed staff records and approver
-        routing before you apply them.
-      </p>
-      <button className="portal-primary-btn mt-4" onClick={() => setOpen(true)} type="button">
+    <Panel
+      subtitle="Upload the leave matrix spreadsheet to preview new or changed staff records and approver routing before you apply them."
+      title="Leave matrix workbook"
+    >
+      <button className="portal-outline-btn" onClick={() => setOpen(true)} type="button">
         Open workbook import
       </button>
-    </section>
+    </Panel>
   );
 }
 
@@ -404,7 +407,8 @@ export function SettingsView({
     STAFF_TAB
   );
   const setTab = (nextTab: string) => {
-    const params = new URLSearchParams(searchParams.toString());
+    // The address bar already holds a search committed by this same click; useSearchParams lags it.
+    const params = new URLSearchParams(window.location.search);
     params.set("tab", nextTab);
     router.replace(`${window.location.pathname}?${params.toString()}`, { scroll: false });
   };

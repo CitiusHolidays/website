@@ -188,6 +188,32 @@ export function projectProposalListRow(
   };
 }
 
+function proposalListSource(
+  ctx: QueryCtx,
+  args: { createdAtFrom?: number; createdAtTo?: number; status?: string },
+  search: string
+) {
+  const proposals = ctx.db.query("proposals");
+  if (search) {
+    return proposals.withSearchIndex("search_list", (query) =>
+      query.search("listSearchText", search)
+    );
+  }
+  return args.status
+    ? proposals
+        .withIndex("by_status_and_createdAt", (query) =>
+          applyCrmCreatedAtIndexRange(
+            // SAFETY: a status no proposal has finds no row, as it did when the rows were filtered.
+            query.eq("status", args.status as Doc<"proposals">["status"]),
+            args
+          )
+        )
+        .order("desc")
+    : proposals
+        .withIndex("by_createdAt", (query) => applyCrmCreatedAtIndexRange(query, args))
+        .order("desc");
+}
+
 export async function handleProposalListPage(
   ctx: QueryCtx,
   args: {
@@ -204,14 +230,7 @@ export async function handleProposalListPage(
   ]);
   const search = args.search?.trim() ?? "";
   await assertListSearchReady(ctx, "proposals", search);
-  const source = search
-    ? ctx.db
-        .query("proposals")
-        .withSearchIndex("search_list", (query) => query.search("listSearchText", search))
-    : ctx.db
-        .query("proposals")
-        .withIndex("by_createdAt", (query) => applyCrmCreatedAtIndexRange(query, args))
-        .order("desc");
+  const source = proposalListSource(ctx, args, search);
   const page = await applyCrmCursorFilters(source, {
     createdAtFrom: search ? args.createdAtFrom : undefined,
     createdAtTo: search ? args.createdAtTo : undefined,

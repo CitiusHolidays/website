@@ -1,16 +1,18 @@
 import { ConvexError } from "convex/values";
 import { internal } from "../_generated/api";
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
+import { discardExpensePartUploads } from "../lib/partUploads";
 import type { RuntimeObject } from "../lib/runtimeValues";
 import { requireAppPilotOn } from "./appPilot";
-import { hasExpenseApprovalHistory, isNeverSubmittedExpenseDraft } from "./expenseLifecycle";
+import { isUnsentExpenseDraft } from "./expenseLifecycle";
 import {
   hasMaterialExpenseChange,
   invalidatePendingExpenseApprovals,
   resetExpenseApprovalPatch,
   splitTotal,
 } from "./expenseMaterialIntegrity";
+import { expenseListScope } from "./expenseReads";
 import { assertExpenseAccess } from "./expenseScope";
 import { scheduleFinanceMetricSync } from "./financeMetricSync";
 import { getVisibleJob } from "./jobCardVisibility";
@@ -24,6 +26,7 @@ import {
   requireStaff,
 } from "./lib";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
+import { assertStillAsSeen, type SeenValues, seenDate, seenMoney, seenText } from "./seenValues";
 
 type ExpenseCurrency = "INR" | "USD" | "AED" | "EUR" | "THB" | "SGD";
 
@@ -39,7 +42,24 @@ export interface UpdateExpenseArgs {
   notes?: string;
   paidBy?: string;
   particulars?: string;
+  seen?: SeenValues;
   tourManagerName?: string;
+}
+
+function seenExpenseFields(expense: Doc<"expenseEntries">) {
+  const currency = expense.currency ?? "INR";
+  return {
+    cardAmount: seenMoney("Card Amount", expense.cardAmount, currency),
+    cashAmount: seenMoney("Cash Amount", expense.cashAmount, currency),
+    category: seenText("Category", expense.category),
+    currency: seenText("Currency", currency),
+    epayAmount: seenMoney("E-Pay Amount", expense.epayAmount, currency),
+    expenseDate: seenDate("Expense Date", expense.expenseDate),
+    notes: seenText("Notes", expense.notes),
+    paidBy: seenText("Paid By", expense.paidBy),
+    particulars: seenText("Particulars", expense.particulars),
+    tourManagerName: seenText("Tour Manager", expense.tourManagerName),
+  };
 }
 
 function expenseAmountPatch(args: UpdateExpenseArgs, expense: RuntimeObject) {
@@ -284,10 +304,15 @@ export async function handleUpdateExpense(ctx: MutationCtx, args: UpdateExpenseA
     throw new ConvexError("Approved expenses cannot be edited");
   }
   await assertExpenseAccess(ctx, access, expense, "mutate");
+  if (args.seen && !(await expenseListScope(ctx, access, expense))) {
+    // A refusal names stored amounts, so only an expense in this person's own list is compared.
+    throw new ConvexError("FORBIDDEN");
+  }
+  assertStillAsSeen(args, seenExpenseFields(expense));
 
   const patch = buildExpenseUpdatePatch(args, expense);
 
-  if (hasMaterialExpenseChange(expense, patch)) {
+  if (hasMaterialExpenseChange(expense, patch) && !(await isUnsentExpenseDraft(ctx, expense))) {
     const now = Date.now();
     Object.assign(patch, resetExpenseApprovalPatch(expense, now));
     await invalidatePendingExpenseApprovals(ctx, id, now);
@@ -321,8 +346,7 @@ export async function handleRemoveExpense(ctx: MutationCtx, args: { expenseId: s
     throw new ConvexError("Expense not found");
   }
   await assertExpenseAccess(ctx, access, expense, "mutate");
-  const hasApprovalHistory = await hasExpenseApprovalHistory(ctx, id);
-  if (!isNeverSubmittedExpenseDraft(expense, hasApprovalHistory)) {
+  if (!(await isUnsentExpenseDraft(ctx, expense))) {
     throw new ConvexError(
       "Expenses that entered approval cannot be deleted; retain them for audit"
     );
@@ -345,6 +369,7 @@ export async function handleRemoveExpense(ctx: MutationCtx, args: { expenseId: s
     }
   }
   await deleteEntityNotifications(ctx, "expense", id);
+  await discardExpensePartUploads(ctx, id);
   await ctx.db.delete("expenseEntries", id);
   await scheduleFinanceMetricSync(ctx, "expenseEntries", id);
   if (proofStorageId) {

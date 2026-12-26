@@ -6,13 +6,17 @@
 import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 import { internalMutation, mutation, query } from "../_generated/server";
+import { bookingFlightsResultValidator, handleListBookingFlights } from "./bookingFlights";
+import { TICKET_ATTENTION_STATUSES as TICKET_ATTENTION_STATUSES_DEFINITION } from "./figureLists";
 import {
   deletedCountResultValidator,
   jobCardIdResultValidator,
   pnrIdResultValidator,
   pnrListPageResultValidator,
+  pnrListRowResultValidator,
   seatAllocationIdResultValidator,
   seatAllocationListPageResultValidator,
+  seatAllocationListRowResultValidator,
   ticketIdResultValidator,
   ticketingDashboardResultValidator,
   ticketListPageResultValidator,
@@ -30,14 +34,15 @@ import {
   handleRemovePnr,
   handleUpdatePnr,
 } from "./pnrCommands";
-import { handleListPnrs } from "./pnrReads";
+import { handleGetPnrListRow, handleListPnrs } from "./pnrReads";
 import {
   handleRemoveManySeatAllocations,
   handleRemoveSeatAllocation,
   handleSaveSeatAllocation,
   handleUpdateSeatAllocation,
 } from "./seatCommands";
-import { handleListSeatAllocations } from "./seatReads";
+import { handleGetSeatListRow, handleListSeatAllocations } from "./seatReads";
+import { seenArgs } from "./seenValues";
 import {
   handleCreateTicket,
   handleRemoveManyTickets,
@@ -55,10 +60,7 @@ import {
   ticketTypeValidator,
 } from "./ticketingValidators";
 import { handleGetTicketListRow, handleListTickets } from "./ticketReads";
-import {
-  isTicketAttentionStatus as isTicketAttentionStatusImplementation,
-  TICKET_ATTENTION_STATUSES as TICKET_ATTENTION_STATUSES_DEFINITION,
-} from "./ticketStatusPolicy";
+import { isTicketAttentionStatus as isTicketAttentionStatusImplementation } from "./ticketStatusPolicy";
 
 export const isTicketAttentionStatus = isTicketAttentionStatusImplementation;
 export const TICKET_ATTENTION_STATUSES = TICKET_ATTENTION_STATUSES_DEFINITION;
@@ -74,6 +76,8 @@ export const dashboard = query({
 
 export const listPnrs = query({
   args: {
+    createdAtFrom: v.optional(v.number()),
+    createdAtTo: v.optional(v.number()),
     jobCardId: v.optional(v.string()),
     paginationOpts: paginationOptsValidator,
     status: v.optional(v.string()),
@@ -82,10 +86,29 @@ export const listPnrs = query({
   returns: pnrListPageResultValidator,
 });
 
+export const getPnrListRow = query({
+  args: { pnrId: v.string() },
+  handler: handleGetPnrListRow,
+  returns: pnrListRowResultValidator,
+});
+
+/** The flights of one Job Card for the PNR, ticket and seat forms, and what one PNR has of them. */
+export const listBookingFlights = query({
+  args: {
+    jobCardId: v.string(),
+    pnrId: v.optional(v.string()),
+    ticketId: v.optional(v.string()),
+    travellerId: v.optional(v.string()),
+  },
+  handler: handleListBookingFlights,
+  returns: bookingFlightsResultValidator,
+});
+
 export const createPnr = mutation({
   args: {
     airline: v.string(),
     fareType: v.optional(v.string()),
+    flightGroupId: v.optional(v.string()),
     jobCardId: v.string(),
     pnrCode: v.string(),
     route: v.string(),
@@ -99,9 +122,11 @@ export const updatePnr = mutation({
   args: {
     airline: v.optional(v.string()),
     fareType: v.optional(v.string()),
+    flightGroupId: v.optional(v.string()),
     pnrCode: v.optional(v.string()),
     pnrId: v.string(),
     route: v.optional(v.string()),
+    ...seenArgs,
     status: v.optional(v.string()),
     totalSeats: v.optional(v.number()),
   },
@@ -111,11 +136,15 @@ export const updatePnr = mutation({
 
 export const listTickets = query({
   args: {
+    createdAtFrom: v.optional(v.number()),
+    createdAtTo: v.optional(v.number()),
     jobCardId: v.optional(v.string()),
     paginationOpts: paginationOptsValidator,
+    show: v.optional(v.union(v.literal("attention"), v.literal("refundOrCancelled"))),
     ticketStatus: v.optional(ticketStatusValidator),
+    ticketType: v.optional(ticketTypeValidator),
   },
-  handler: handleListTickets,
+  handler: async (ctx, args) => await handleListTickets(ctx, args),
   returns: ticketListPageResultValidator,
 });
 
@@ -151,6 +180,7 @@ export const updateTicket = mutation({
     pnrId: v.optional(v.string()),
     seatNumber: v.optional(v.string()),
     seatPreference: v.optional(v.string()),
+    ...seenArgs,
     ticketId: v.string(),
     ticketNumber: v.optional(v.string()),
     ticketStatus: v.optional(ticketStatusValidator),
@@ -196,6 +226,12 @@ export const listSeatAllocations = query({
   returns: seatAllocationListPageResultValidator,
 });
 
+export const getSeatListRow = query({
+  args: { seatAllocationId: v.string() },
+  handler: handleGetSeatListRow,
+  returns: seatAllocationListRowResultValidator,
+});
+
 export const saveSeatAllocation = mutation({
   args: {
     jobCardId: v.string(),
@@ -215,6 +251,7 @@ export const updateSeatAllocation = mutation({
     pnrId: v.optional(v.string()),
     seatAllocationId: v.string(),
     seatNumber: v.optional(v.string()),
+    ...seenArgs,
     status: v.optional(seatStatusValidator),
     travellerId: v.optional(v.string()),
   },

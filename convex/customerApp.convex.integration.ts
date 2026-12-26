@@ -256,7 +256,24 @@ describe("customer app trip invites", () => {
     expect(rows.find((row) => row.travellerId === ids.child)?.isMinor).toBe(true);
   });
 
-  test("a claimed trip stays hidden until the pilot starts, then shows only the guardian's own view", async () => {
+  test("once the trip is open, the invite preview names the traveller's group", async () => {
+    vi.useFakeTimers({ now: NOW });
+    const t = harness();
+    const ids = await seed(t);
+    await startPilot(t, ids.jobCardId);
+    const raw = await invite(t, ids.jobCardId, ids.parent, 5);
+
+    const preview = await asCustomer(t, "asha").query(api.customerApp.previewInvite, {
+      referenceNow: NOW,
+      token: raw,
+    });
+    expect(preview).toMatchObject({
+      status: "valid",
+      trip: { destination: "Bali", groupCode: "B01" },
+    });
+  });
+
+  test("a claimed trip stays hidden until the pilot starts, then shows only the guardian's own and their minors' rows", async () => {
     vi.useFakeTimers({ now: NOW });
     const t = harness();
     const ids = await seed(t);
@@ -297,7 +314,10 @@ describe("customer app trip invites", () => {
     expect(detail?.minors).toEqual([
       expect.objectContaining({ consent: "granted", fullName: "Kiran Testguest" }),
     ]);
-    expect(detail?.documents.map((row) => row.fullName)).toEqual(["Asha Testguest"]);
+    expect(detail?.documents.map((row) => row.fullName)).toEqual([
+      "Asha Testguest",
+      "Kiran Testguest",
+    ]);
     expect(detail?.contacts.map((row) => row.name).sort()).toEqual([
       "Group A Manager",
       "Trip Lead",
@@ -423,6 +443,36 @@ describe("customer app trip invites", () => {
     const consents = await t.run((ctx) => ctx.db.query("customerParentalConsents").collect());
     expect(consents).toEqual([]);
     expect(await asha.query(api.customerApp.listMyTrips, { referenceNow: NOW })).toEqual([]);
+  });
+
+  test("deleting the account detaches an invite whose traveller staff took off the account's grant", async () => {
+    vi.useFakeTimers({ now: NOW });
+    const t = harness();
+    const ids = await seed(t);
+    const [offer, raw] = await Promise.all([
+      seedConfirmedQuery(t, ids.jobCardId),
+      invite(t, ids.jobCardId, ids.parent, 9),
+    ]);
+    const grant = await operatorGrant(t, "asha", { ...offer, role: "organizer" });
+    await asCustomer(t, "asha").mutation(api.customerApp.claimInvite, { token: raw });
+    await asStaff(t, "ops-head").mutation(api.customerTripInvites.revokeTravellerAccess, {
+      travellerId: ids.parent,
+    });
+    const tombstone = "deleted-account:test";
+    const claimedBy = await t.run(async (ctx) => {
+      const holder = await ctx.db.get("customerJourneyEntitlements", grant);
+      await eraseCustomerAccount(ctx, {
+        betterAuthUserIds: [],
+        entitlements: "revoke",
+        identityIds: [holder?.authUserId ?? ""],
+        loginEmails: [],
+        now: NOW,
+        tombstone,
+      });
+      const invites = await ctx.db.query("customerTripInvites").collect();
+      return invites.map((row) => row.claimedByAuthUserId);
+    });
+    expect(claimedBy).toEqual([tombstone]);
   });
 
   test("ending a traveller's access hides the trip; past trips are listed as past", async () => {
@@ -597,7 +647,7 @@ describe("customer app privacy and safety (review of PR 315)", () => {
     expect(detail?.announcements.map((row) => row.body)).toEqual(["Coach at 08:00"]);
   });
 
-  test("F2: a guardian sees their minors by name, and only their own documents", async () => {
+  test("a guardian sees document status for themselves and their minors, and nobody else", async () => {
     vi.useFakeTimers({ now: NOW });
     const t = harness();
     const ids = await seed(t);
@@ -606,7 +656,12 @@ describe("customer app privacy and safety (review of PR 315)", () => {
     const { tripId } = await asha.mutation(api.customerApp.claimInvite, { token: raw });
     await startPilot(t, ids.jobCardId);
     const detail = await asha.query(api.customerApp.getMyTrip, { referenceNow: NOW, tripId });
-    expect(detail?.documents.map((row) => row.travellerId)).toEqual([ids.parent]);
+    expect(
+      detail?.documents.map((row) => [row.travellerId, row.isMinor, row.passportStatus])
+    ).toEqual([
+      [ids.parent, false, "Received"],
+      [ids.child, true, "Pending"],
+    ]);
     expect(detail?.minors.map((row) => row.fullName)).toEqual(["Kiran Testguest"]);
   });
 

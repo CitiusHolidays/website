@@ -1,6 +1,7 @@
 import {
   workbookFromSheets as buildWorkbookFromSheets,
-  workbookRowsFromArrayBuffer,
+  WORKBOOK_ACCEPT,
+  workbookRowsFromFile,
 } from "./workbookAdapter";
 
 export const workbookFromSheets = buildWorkbookFromSheets;
@@ -50,8 +51,16 @@ function staffSheetEntries(workbook) {
   );
 }
 
+export const STAFF_WORKBOOK_ACCEPT = WORKBOOK_ACCEPT;
+
 export async function parseStaffWorkbookFile(file) {
-  return parseStaffWorkbook(await workbookRowsFromArrayBuffer(await file.arrayBuffer()));
+  const result = parseStaffWorkbook(await workbookRowsFromFile(file));
+  if (result.rows.length === 0 && result.skipped.length === 0) {
+    throw new Error(
+      `${file.name} has no staff rows. The leave matrix needs a heading row with Name, Email and Job Role.`
+    );
+  }
+  return result;
 }
 
 export function parseStaffWorkbook(workbook) {

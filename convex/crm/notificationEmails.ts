@@ -7,7 +7,9 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { type ActionCtx, internalAction } from "../_generated/server";
 import { resolveAuthOrigin } from "../lib/authOriginPolicy";
 import { BOOKING_SUPPORT_EMAIL, renderBookingEmail } from "../lib/bookingEmailContent";
+import { emailedInviteToken } from "../lib/customerTripInvites";
 import { AUTH_EMAIL_FROM } from "../lib/emailConfig";
+import { renderTripInviteEmail, withInviteToken } from "../lib/tripInviteEmail";
 import { resolveNotificationResendKey } from "./notificationEmailConfig";
 import {
   notificationEmailSummaryDetails,
@@ -20,12 +22,12 @@ import {
 import { normalizeNotificationEmailFailure } from "./notificationEmailLedger";
 import {
   isCustomerBookingJob,
+  isTripInviteJob,
   NOTIFICATION_PROVIDER_TIMEOUT_MS,
   type NotificationEmailEnvelope,
   notificationEmailEnvelopeFields,
 } from "./notificationEmailOutbox";
 import { sendNotificationEmailWithResend } from "./notificationEmailProvider";
-import { getNotificationHref } from "./notificationPaths";
 
 const TRAILING_SLASH = /\/$/;
 
@@ -73,10 +75,13 @@ async function prepareStaffMessage(
           jobId,
         })
       : null;
+  const href = await ctx.runQuery(internal.crm.notificationEmailDetails.getNotificationEmailHref, {
+    jobId,
+  });
   const content = {
     body: job.body,
     details: notificationEmailSummaryDetails(details, job.entityType),
-    href: `${siteOrigin()}${getNotificationHref(job)}`,
+    href: `${siteOrigin()}${href}`,
     title: job.title,
   };
   const rendered = await renderNotificationEmail(content);
@@ -104,6 +109,46 @@ async function prepareCustomerBookingMessage(
     subject: rendered.subject,
     text: rendered.text,
   };
+}
+
+async function prepareTripInviteMessage(
+  ctx: ActionCtx,
+  jobId: Id<"notificationEmailOutbox">
+): Promise<NotificationEmailMessage> {
+  const content = await ctx.runQuery(internal.customerTripInviteEmails.getEmailContent, { jobId });
+  if (!content) {
+    throw new ConvexError("NOTIFICATION_EMAIL_RECIPIENT_ACCESS_CHANGED");
+  }
+  return {
+    ...(await renderTripInviteEmail(content, siteOrigin())),
+    from: AUTH_EMAIL_FROM,
+    replyTo: BOOKING_SUPPORT_EMAIL,
+  };
+}
+
+function prepareMessage(
+  ctx: ActionCtx,
+  job: Doc<"notificationEmailOutbox">,
+  jobId: Id<"notificationEmailOutbox">
+) {
+  if (isCustomerBookingJob(job)) {
+    return prepareCustomerBookingMessage(ctx, jobId);
+  }
+  return isTripInviteJob(job)
+    ? prepareTripInviteMessage(ctx, jobId)
+    : prepareStaffMessage(ctx, job, jobId);
+}
+
+/** The frozen message as the provider gets it. Only an invite's differs: its link goes in here. */
+async function outgoingMessage(
+  job: Doc<"notificationEmailOutbox">,
+  message: NotificationEmailMessage
+) {
+  if (!isTripInviteJob(job)) {
+    return message;
+  }
+  const token = await emailedInviteToken(process.env.BETTER_AUTH_SECRET ?? "", job.entityId ?? "");
+  return withInviteToken(message, token);
 }
 
 // Retains the old scheduled function's arguments while routing replays through durable dedupe.
@@ -142,9 +187,7 @@ export const dispatchNotificationEmail = internalAction({
     let { message } = job;
     if (!message) {
       try {
-        const prepared = isCustomerBookingJob(job)
-          ? await prepareCustomerBookingMessage(ctx, jobId)
-          : await prepareStaffMessage(ctx, job, jobId);
+        const prepared = await prepareMessage(ctx, job, jobId);
         message =
           (await ctx.runMutation(freezeRef, {
             attempt: job.attempts,
@@ -173,7 +216,7 @@ export const dispatchNotificationEmail = internalAction({
         requestTimeoutMs: NOTIFICATION_PROVIDER_TIMEOUT_MS,
       },
       eventId: job.eventId,
-      message,
+      message: await outgoingMessage(job, message),
       onStatus: async (event) => {
         if (event.status === "sent") {
           await complete({

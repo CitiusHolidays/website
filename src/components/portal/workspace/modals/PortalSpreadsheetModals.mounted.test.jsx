@@ -1,13 +1,29 @@
-import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { act, useState } from "react";
+import { aMoment, dialogIsGone, dialogIsIn, questionIsIn, until } from "../../portalTestWaits";
+
+let savedFlightPage = { loadMore: () => undefined, results: [], status: "Exhausted" };
+/** What the server lists of the booked flights a flight sheet changes. */
+let bookedChanges = null;
+mock.module("convex/react", () => ({
+  useAction: () => async () => undefined,
+  useMutation: () => async () => undefined,
+  usePaginatedQuery: (_query, args) =>
+    args === "skip"
+      ? { ...savedFlightPage, results: [], status: "LoadingFirstPage" }
+      : savedFlightPage,
+  useQuery: (_query, args) => (args === "skip" ? undefined : bookedChanges),
+}));
 
 let createRoot;
 let FlightExportModal;
 let FlightImportModal;
 let PassengerExportModal;
 let PassengerImportModal;
+let ImportModalShell;
 let PASSENGER_IMPORT_MODAL_CONFIGS;
+let PortalConfirmProvider;
 let PortalToastProvider;
 let PortalWorkspaceSpreadsheetModals;
 
@@ -47,10 +63,12 @@ beforeAll(async () => {
   dom.window.matchMedia = matchMedia;
   ({ createRoot } = await import("react-dom/client"));
   ({ PortalToastProvider } = await import("@/components/portal/PortalToast"));
+  ({ PortalConfirmProvider } = await import("@/components/portal/PortalConfirmDialog"));
   ({ FlightExportModal } = await import("./FlightExportModal"));
   ({ FlightImportModal } = await import("./FlightImportModal"));
   ({ PassengerExportModal } = await import("./PassengerExportModal"));
   ({ PassengerImportModal } = await import("./PassengerImportModal"));
+  ({ ImportModalShell } = await import("./spreadsheetModalShell"));
   ({ PASSENGER_IMPORT_MODAL_CONFIGS } = await import("./spreadsheetModalConfigs"));
   ({ PortalWorkspaceSpreadsheetModals } = await import("./PortalWorkspaceSpreadsheetModals"));
 });
@@ -77,21 +95,78 @@ function SpreadsheetHarness({ onClose }) {
   };
   return (
     <PortalToastProvider>
-      <button data-testid="spreadsheet-opener" onClick={openModal} type="button">
-        Import passengers
-      </button>
-      <PassengerImportModal
-        close={closeModal}
-        commitPassengerImport={returnImportResult}
-        jobCards={[]}
-        open={open}
-        previewPassengerImport={returnEmptyPreview}
-      />
+      <PortalConfirmProvider>
+        <button data-testid="spreadsheet-opener" onClick={openModal} type="button">
+          Import passengers
+        </button>
+        <PassengerImportModal
+          close={closeModal}
+          commitPassengerImport={returnImportResult}
+          jobCards={[]}
+          open={open}
+          previewPassengerImport={returnEmptyPreview}
+        />
+      </PortalConfirmProvider>
     </PortalToastProvider>
   );
 }
 
-const flushDialog = () => act(async () => new Promise((resolve) => setTimeout(resolve, 350)));
+const figures = () =>
+  Object.fromEntries(
+    [...document.querySelector("dl").children].map((figure) => [
+      figure.querySelector("dt").textContent,
+      figure.querySelector("dd").textContent,
+    ])
+  );
+const buttonNamed = (scope, name) =>
+  [...scope.querySelectorAll("button")].find(
+    (button) => (button.getAttribute("aria-label") || button.textContent.trim()) === name
+  );
+async function chooseFile(name, content = new Blob(["workbook"])) {
+  const input = document.querySelector('input[type="file"]');
+  Object.defineProperty(input, "files", {
+    configurable: true,
+    value: [new File([content], name)],
+  });
+  await act(async () => input.dispatchEvent(new dom.window.Event("change", { bubbles: true })));
+  await until(() => document.querySelector('[role="dialog"]').textContent.includes(name));
+}
+async function chooseJobCard(code) {
+  const select = document.querySelector('[role="combobox"]');
+  await act(async () => {
+    select.focus();
+    select.dispatchEvent(
+      new dom.window.KeyboardEvent("keydown", { bubbles: true, key: "ArrowDown" })
+    );
+    await Promise.resolve();
+  });
+  const option = [...document.body.querySelectorAll('[role="option"]')].find((candidate) =>
+    candidate.textContent.includes(code)
+  );
+  await act(async () => option.click());
+  await until(() => select.textContent.includes(code));
+}
+const FLIGHT_ROWS = [
+  ["12-Jan-27", "Test Air", "TA 101", "10:00", "DEL", "12:00", "BOM", "2h", ""],
+  ["14-Jan-27", "Test Air", "TA 102", "18:00", "BOM", "20:00", "DEL", "2h", ""],
+  ["15-Jan-27", "Test Air", "", "18:00", "BOM", "20:00", "DEL", "2h", ""],
+];
+async function flightWorkbook() {
+  const [{ default: ExcelJS }, { FLIGHT_EXPORT_HEADER }] = await Promise.all([
+    import("exceljs"),
+    import("@/lib/portal/spreadsheetImports"),
+  ]);
+  const workbook = new ExcelJS.Workbook();
+  workbook.addWorksheet("Group A").addRows([FLIGHT_EXPORT_HEADER, ...FLIGHT_ROWS]);
+  return new File([await workbook.xlsx.writeBuffer()], "flights.xlsx");
+}
+
+const pressEscape = () =>
+  act(() => {
+    document.activeElement.dispatchEvent(
+      new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Escape" })
+    );
+  });
 
 describe("Mounted spreadsheet modal loading boundary", () => {
   test("Maps all passenger-family imports to durable operation kinds", () => {
@@ -113,20 +188,22 @@ describe("Mounted spreadsheet modal loading boundary", () => {
     await act(async () =>
       root.render(
         <PortalToastProvider>
-          <PassengerImportModal
-            close={doNothing}
-            commitPassengerImport={returnImportResult}
-            jobCards={[]}
-            open
-            previewPassengerImport={returnEmptyPreview}
-          />
+          <PortalConfirmProvider>
+            <PassengerImportModal
+              close={doNothing}
+              commitPassengerImport={returnImportResult}
+              jobCards={[]}
+              open
+              previewPassengerImport={returnEmptyPreview}
+            />
+          </PortalConfirmProvider>
         </PortalToastProvider>
       )
     );
-    await flushDialog();
+    await until(() => document.querySelector('input[type="file"]'));
 
     const input = document.querySelector('input[type="file"]');
-    expect(input?.getAttribute("accept")).toBe(".xlsx,.xls");
+    expect(input?.getAttribute("accept")).toBe(".xlsx");
     expect(document.body.textContent).toContain("Passenger spreadsheet");
     expect(document.body.textContent).toContain("Upload Passengers");
     expect(document.body.textContent).toContain("Job Card * required");
@@ -135,7 +212,7 @@ describe("Mounted spreadsheet modal loading boundary", () => {
     container.remove();
   });
 
-  test("Keeps spreadsheet geometry and blocks outside or Escape until an explicit close", async () => {
+  test("Keeps spreadsheet geometry, ignores a click outside and closes on Escape", async () => {
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
@@ -147,44 +224,27 @@ describe("Mounted spreadsheet modal loading boundary", () => {
     const opener = container.querySelector('[data-testid="spreadsheet-opener"]');
     opener.focus();
     await act(async () => opener.click());
-    await flushDialog();
+    await until(dialogIsIn);
 
     const dialog = document.querySelector('[role="dialog"]');
-    expect(dialog?.className).toContain("max-w-6xl");
+    expect(dialog?.className).toContain("max-w-5xl");
     expect(dialog?.className).toContain("max-h-[90vh]");
+    expect(dialog?.className).toContain("max-sm:h-[100dvh]");
     expect(dialog?.parentElement.className).toContain("z-[75]");
     expect(dialog?.hasAttribute("data-starting-style")).toBe(false);
     expect(dialog?.contains(document.activeElement)).toBe(true);
 
-    act(() => {
-      document.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" }));
-    });
-    await flushDialog();
-    expect(closeCount).toBe(0);
-    expect(document.querySelector('[role="dialog"]')).toBe(dialog);
-
-    const backdrop = document.querySelector(".bg-slate-950\\/65");
+    const backdrop = document.querySelector(".portal-entity-modal-backdrop");
     act(() => {
       backdrop.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
       backdrop.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
-    await flushDialog();
+    await aMoment();
     expect(closeCount).toBe(0);
     expect(document.querySelector('[role="dialog"]')).toBe(dialog);
 
-    const closeButton = [...dialog.querySelectorAll("button")].find(
-      (button) => button.textContent === "Close"
-    );
-    await act(async () => {
-      closeButton.click();
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
-    expect(document.querySelector('[role="dialog"]')).toBe(dialog);
-    expect(dialog.contains(document.activeElement)).toBe(true);
-    await act(() => {
-      dialog.dispatchEvent(new dom.window.Event("animationend", { bubbles: true }));
-    });
-    await flushDialog();
+    pressEscape();
+    await until(() => dialogIsGone(opener));
     expect(closeCount).toBe(1);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(opener);
@@ -200,22 +260,24 @@ describe("Mounted spreadsheet modal loading boundary", () => {
     await act(async () =>
       root.render(
         <PortalToastProvider>
-          <PortalWorkspaceSpreadsheetModals
-            workspace={{
-              closeModal: doNothing,
-              commitFlightImport: returnFlightImportResult,
-              commitPassengerImport: returnImportResult,
-              flightItinerary: undefined,
-              form: {},
-              getPassengerExportDownload: returnExportDownload,
-              jobCards: undefined,
-              modal: null,
-              passengerExportOperations: undefined,
-              passengerImportOperations: undefined,
-              previewPassengerImport: returnEmptyPreview,
-              startPassengerExport: returnExportOperation,
-            }}
-          />
+          <PortalConfirmProvider>
+            <PortalWorkspaceSpreadsheetModals
+              workspace={{
+                closeModal: doNothing,
+                commitFlightImport: returnFlightImportResult,
+                commitPassengerImport: returnImportResult,
+                flightItinerary: undefined,
+                form: {},
+                getPassengerExportDownload: returnExportDownload,
+                jobCards: undefined,
+                modal: null,
+                passengerExportOperations: undefined,
+                passengerImportOperations: undefined,
+                previewPassengerImport: returnEmptyPreview,
+                startPassengerExport: returnExportOperation,
+              }}
+            />
+          </PortalConfirmProvider>
         </PortalToastProvider>
       )
     );
@@ -232,33 +294,34 @@ describe("Mounted spreadsheet modal loading boundary", () => {
     await act(async () =>
       root.render(
         <PortalToastProvider>
-          <PassengerImportModal
-            close={doNothing}
-            commitPassengerImport={returnImportResult}
-            jobCards={undefined}
-            open={false}
-            previewPassengerImport={returnEmptyPreview}
-          />
-          <FlightImportModal
-            close={doNothing}
-            commitFlightImport={returnFlightImportResult}
-            itinerary={undefined}
-            jobCards={undefined}
-            open={false}
-          />
-          <PassengerExportModal
-            close={doNothing}
-            getPassengerExportDownload={returnExportDownload}
-            jobCards={undefined}
-            open={false}
-            startPassengerExport={returnExportOperation}
-          />
-          <FlightExportModal
-            close={doNothing}
-            itinerary={undefined}
-            jobCards={undefined}
-            open={false}
-          />
+          <PortalConfirmProvider>
+            <PassengerImportModal
+              close={doNothing}
+              commitPassengerImport={returnImportResult}
+              jobCards={undefined}
+              open={false}
+              previewPassengerImport={returnEmptyPreview}
+            />
+            <FlightImportModal
+              close={doNothing}
+              commitFlightImport={returnFlightImportResult}
+              jobCards={undefined}
+              open={false}
+            />
+            <PassengerExportModal
+              close={doNothing}
+              getPassengerExportDownload={returnExportDownload}
+              jobCards={undefined}
+              open={false}
+              startPassengerExport={returnExportOperation}
+            />
+            <FlightExportModal
+              close={doNothing}
+              itinerary={undefined}
+              jobCards={undefined}
+              open={false}
+            />
+          </PortalConfirmProvider>
         </PortalToastProvider>
       )
     );
@@ -286,27 +349,29 @@ describe("Mounted spreadsheet modal loading boundary", () => {
       await act(async () =>
         root.render(
           <PortalToastProvider>
-            <PassengerExportModal
-              close={doNothing}
-              getPassengerExportDownload={returnExportDownload}
-              jobCards={[{ id: "jobCards_1", jobCode: "JC-0001" }]}
-              open
-              operations={[
-                {
-                  exportKind: "passenger",
-                  id: "passengerExportOperations_1",
-                  jobCardId: "jobCards_1",
-                  rowsProcessed: 325,
-                  stalled: false,
-                  status: "completed",
-                },
-              ]}
-              startPassengerExport={returnExportOperation}
-            />
+            <PortalConfirmProvider>
+              <PassengerExportModal
+                close={doNothing}
+                getPassengerExportDownload={returnExportDownload}
+                jobCards={[{ id: "jobCards_1", jobCode: "JC-0001" }]}
+                open
+                operations={[
+                  {
+                    exportKind: "passenger",
+                    id: "passengerExportOperations_1",
+                    jobCardId: "jobCards_1",
+                    rowsProcessed: 325,
+                    stalled: false,
+                    status: "completed",
+                  },
+                ]}
+                startPassengerExport={returnExportOperation}
+              />
+            </PortalConfirmProvider>
           </PortalToastProvider>
         )
       );
-      await flushDialog();
+      await until(dialogIsIn);
       const select = document.querySelector('[role="combobox"]');
       await act(async () => {
         select.focus();
@@ -329,7 +394,7 @@ describe("Mounted spreadsheet modal loading boundary", () => {
       });
       expect(createObjectUrl).toHaveBeenCalledTimes(1);
       expect(anchorClick).toHaveBeenCalledTimes(1);
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await until(() => revokeObjectUrl.mock.calls.length > 0);
       expect(revokeObjectUrl).toHaveBeenCalledWith("blob:https://citiusholidays.com/export");
     } finally {
       revokeObjectUrl.mockRestore();
@@ -354,36 +419,54 @@ describe("Mounted spreadsheet modal loading boundary", () => {
       await act(async () =>
         root.render(
           <PortalToastProvider>
-            <PassengerImportModal
-              close={doNothing}
-              commitPassengerImport={returnImportResult}
-              jobCards={[{ id: "jobCards_1", jobCode: "JC-0001" }]}
-              open
-              operations={[
-                {
-                  batchTotal: 3,
-                  completedBatches: 1,
-                  failed: 1,
-                  importKinds: ["passenger"],
-                  jobCardId: "jobCards_1",
-                  processed: 10,
-                  stalled: true,
-                  status: "running",
-                  total: 30,
-                },
-              ]}
-              parseWorkbookFile={async () => ({ rows: parsedRows })}
-              previewPassengerImport={async () => ({
-                rows: [
-                  { action: "create", id: "row-1" },
-                  { action: "update", id: "row-2" },
-                ],
-              })}
-            />
+            <PortalConfirmProvider>
+              <PassengerImportModal
+                close={doNothing}
+                commitPassengerImport={returnImportResult}
+                jobCards={[{ id: "jobCards_1", jobCode: "JC-0001" }]}
+                open
+                operations={[
+                  {
+                    batchTotal: 3,
+                    completedBatches: 1,
+                    failed: 1,
+                    importKinds: ["passenger"],
+                    jobCardId: "jobCards_1",
+                    processed: 10,
+                    stalled: true,
+                    status: "running",
+                    total: 30,
+                  },
+                ]}
+                parseWorkbookFile={async () => ({
+                  errors: [
+                    {
+                      id: "row-5",
+                      message: "Row is missing SURNAME/GIVEN NAME or passenger name.",
+                      sourceRowNumber: 5,
+                      sourceSheet: "Guests",
+                    },
+                  ],
+                  rows: parsedRows,
+                  skipped: Array.from({ length: 10 }, (_, index) => ({
+                    id: `row-${index + 6}`,
+                    reason: "Duplicate passenger row already included in this upload.",
+                    sourceRowNumber: index + 6,
+                    sourceSheet: "Guests",
+                  })),
+                })}
+                previewPassengerImport={async () => ({
+                  rows: [
+                    { action: "create", id: "row-1" },
+                    { action: "update", id: "row-2" },
+                  ],
+                })}
+              />
+            </PortalConfirmProvider>
           </PortalToastProvider>
         )
       );
-      await flushDialog();
+      await until(dialogIsIn);
       expect(document.body.textContent).toContain("JC-0001: running");
       expect(document.body.textContent).toContain(
         "1 of 3 batches complete · 10 rows processed · 1 row failed"
@@ -402,7 +485,7 @@ describe("Mounted spreadsheet modal loading boundary", () => {
         Array.from(document.querySelectorAll("tbody tr")).map(
           (row) => row.querySelector("td")?.textContent
         );
-      expect(actionCells()).toEqual(["upsert", "upsert", "upsert"]);
+      expect(actionCells()).toEqual(["Add or update", "Add or update", "Add or update"]);
 
       const select = document.querySelector('[role="combobox"]');
       await act(async () => {
@@ -417,10 +500,371 @@ describe("Mounted spreadsheet modal loading boundary", () => {
       );
       await act(async () => option.click());
       await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
-      expect(actionCells()).toEqual(["create", "update", "upsert"]);
+      expect(actionCells()).toEqual(["Add", "Update", "Add or update"]);
+      expect(figures()).toEqual({
+        "Need correction": "1",
+        Ready: "3",
+        Skipped: "10",
+        "Will be added": "1",
+        "Will be updated": "1",
+      });
+      expect(document.body.textContent).toContain("1 to add, 1 to update, 11 not uploaded");
+      expect(document.body.textContent).toContain(
+        "Guests row 5: Row is missing SURNAME/GIVEN NAME or passenger name."
+      );
+      expect(document.body.textContent).toContain("Guests row 15: Duplicate passenger row");
     } finally {
       await act(async () => root.unmount());
       container.remove();
     }
+  });
+
+  test.each([
+    ["passenger", (props) => <PassengerImportModal {...props} />],
+    ["flight", (props) => <FlightImportModal {...props} />],
+  ])("Says what to do with a file the %s import cannot read", async (_kind, renderModal) => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const modal = renderModal({ close: doNothing, jobCards: [], open: true });
+    await act(async () =>
+      root.render(
+        <PortalToastProvider>
+          <PortalConfirmProvider>{modal}</PortalConfirmProvider>
+        </PortalToastProvider>
+      )
+    );
+    await until(dialogIsIn);
+    const alert = () => document.querySelector('[role="alert"]')?.textContent;
+    await chooseFile("old.xls");
+    await until(alert);
+    expect(alert()).toBe(
+      "old.xls is not an Excel workbook (.xlsx). Open it in Excel, save it as .xlsx, and choose it again."
+    );
+    await chooseFile("broken.xlsx");
+    await until(() => alert()?.includes("broken.xlsx"));
+    expect(alert()).toBe(
+      "broken.xlsx could not be read as an Excel workbook. Open it in Excel, save it as .xlsx without a password, and choose it again."
+    );
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  test("Says in numbers what a flight upload adds, updates, removes and leaves out", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const uploads = [];
+    const file = await flightWorkbook();
+    const { parseFlightWorkbookFile } = await import("@/lib/portal/spreadsheetImports");
+    const kept = (await parseFlightWorkbookFile(file)).groups[0].segments[0].importKey;
+    savedFlightPage = {
+      ...savedFlightPage,
+      results: [
+        {
+          id: "flightGroups_1",
+          importKey: "group a|0",
+          name: "Group A itinerary 1",
+          segments: [
+            { airline: "Test Air", flightNumber: "TA 101", id: "s1", importKey: kept },
+            {
+              airline: "Test Air",
+              dateLabel: "13-Jan-27",
+              destination: "DEL",
+              flightNumber: "TA 99",
+              id: "s2",
+              importKey: "old",
+              origin: "BOM",
+            },
+          ],
+        },
+      ],
+    };
+    try {
+      await act(async () =>
+        root.render(
+          <PortalToastProvider>
+            <PortalConfirmProvider>
+              <FlightImportModal
+                close={doNothing}
+                commitFlightImport={(args) => {
+                  uploads.push(args);
+                  return returnFlightImportResult();
+                }}
+                jobCards={[{ id: "jobCards_1", jobCode: "JC-0001" }]}
+                open
+              />
+            </PortalConfirmProvider>
+          </PortalToastProvider>
+        )
+      );
+      await until(dialogIsIn);
+      await chooseFile("flights.xlsx", file);
+      await until(() => document.querySelector("dl"));
+      expect(figures()).toMatchObject({ Segments: "2", "Will be added": "–" });
+      expect(document.body.textContent).toContain("Choose a Job Card to see what will change.");
+      expect(buttonNamed(document, "Upload Flights").disabled).toBe(true);
+
+      await chooseJobCard("JC-0001");
+      expect(figures()).toEqual({
+        Groups: "1",
+        "Need correction": "1",
+        Segments: "2",
+        "Will be added": "1",
+        "Will be removed": "1",
+        "Will be updated": "1",
+      });
+      expect(document.body.textContent).toContain(
+        "Group A itinerary 1: 13-Jan-27, Test Air TA 99, BOM to DEL"
+      );
+      expect(document.body.textContent).toContain(
+        "Group A row 4: Flight row is missing Flight No."
+      );
+      expect(document.body.textContent).toContain(
+        "1 to add, 1 to update, 1 to remove, 1 not uploaded"
+      );
+      expect(uploads).toEqual([]);
+
+      await act(async () => buttonNamed(document, "Upload Flights").click());
+      expect(uploads).toHaveLength(1);
+      expect(uploads[0].jobCardId).toBe("jobCards_1");
+      expect(uploads[0].groups[0].segments[0].importKey).toBe(kept);
+    } finally {
+      savedFlightPage = { ...savedFlightPage, results: [] };
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  test("A flight upload that changes a booked flight waits for the answer to exactly that change", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const uploads = [];
+    const itinerary = (departTime) => ({
+      group: null,
+      legs: [
+        {
+          airline: "Test Air",
+          arriveTime: "11:25",
+          date: "2027-01-12",
+          dateLabel: null,
+          departTime,
+          flightNumber: "TA 101",
+          from: "DEL",
+          to: "BOM",
+        },
+      ],
+    });
+    const change = (key, travellers) => ({
+      apps: [
+        {
+          change: "leaves",
+          id: "flight-2",
+          name: "Feeder",
+          sameDayAs: ["Group A itinerary 1"],
+          travellers: 1,
+        },
+      ],
+      flights: [
+        {
+          becomes: itinerary("05:10"),
+          id: "flight-1",
+          name: "Group A itinerary 1",
+          now: itinerary("02:40"),
+          travellers,
+        },
+      ],
+      key,
+    });
+    const render = () =>
+      act(async () =>
+        root.render(
+          <PortalToastProvider>
+            <PortalConfirmProvider>
+              <FlightImportModal
+                close={doNothing}
+                commitFlightImport={(args) => {
+                  uploads.push(args);
+                  return returnFlightImportResult();
+                }}
+                jobCards={[{ id: "jobCards_1", jobCode: "JC-0001" }]}
+                open
+              />
+            </PortalConfirmProvider>
+          </PortalToastProvider>
+        )
+      );
+    const box = () => document.querySelector('[role="dialog"] [role="checkbox"]');
+    const upload = () => buttonNamed(document, "Upload Flights");
+    try {
+      bookedChanges = undefined;
+      await render();
+      await until(dialogIsIn);
+      await chooseFile("flights.xlsx", await flightWorkbook());
+      await until(() => document.querySelector("dl"));
+      await chooseJobCard("JC-0001");
+      expect(document.body.textContent).toContain("Checking the flights on this Job Card…");
+      expect(upload().disabled).toBe(true);
+
+      bookedChanges = change("two", 2);
+      await render();
+      expect(document.body.textContent).toContain(
+        "1 flight will change for travellers with a booking"
+      );
+      expect(document.body.textContent).toContain("Group A itinerary 1 · 2 travellers");
+      expect(document.body.textContent).toContain(
+        "“Feeder” will no longer show for 1 traveller: “Group A itinerary 1” is on the same day."
+      );
+      expect(document.body.textContent).toContain("Tue 12/01/2027, 05:10 to 11:25 · TA\u00a0101");
+      expect(document.body.textContent).toContain("changes to confirm");
+      expect(upload().disabled).toBe(true);
+
+      await act(async () => box().click());
+      expect(upload().disabled).toBe(false);
+
+      // No flight reads otherwise, but their app shows others.
+      const only = { apps: [{ ...bookedChanges.apps[0], change: "comes", sameDayAs: [] }] };
+      bookedChanges = { ...only, flights: [], key: "only" };
+      await render();
+      expect(document.body.textContent).toContain(
+        "Travellers with a booking will see other flights"
+      );
+      expect(document.body.textContent).toContain("“Feeder” will also show for 1 traveller.");
+      expect(document.body.textContent).toContain("Change what they see");
+      bookedChanges = { ...only, apps: [{ ...only.apps[0], change: "moves" }], flights: [] };
+      await render();
+      expect(document.body.textContent).toContain(
+        "“Feeder” will show on another day or in another order for 1 traveller."
+      );
+      // Too much to read.
+      bookedChanges = { ...change("large", null), apps: null };
+      await render();
+      expect(document.body.textContent).toContain("Some may see fewer flights than now.");
+      bookedChanges = change("two", 2);
+      await render();
+      await act(async () => box().click());
+
+      // Someone else booked it meanwhile: the answer was to two travellers.
+      bookedChanges = change("three", 3);
+      await render();
+      expect(box().getAttribute("aria-checked")).toBe("false");
+      expect(upload().disabled).toBe(true);
+      await act(async () => box().click());
+      await act(async () => upload().click());
+      expect(uploads.map(({ acceptedChanges }) => acceptedChanges)).toEqual(["three"]);
+    } finally {
+      bookedChanges = null;
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  test.each([
+    [
+      "passenger",
+      (close) => (
+        <PassengerImportModal
+          close={close}
+          commitPassengerImport={returnImportResult}
+          jobCards={[]}
+          open
+          parseWorkbookFile={async () => ({ rows: [] })}
+          previewPassengerImport={returnEmptyPreview}
+        />
+      ),
+    ],
+    [
+      "flight",
+      (close) => (
+        <FlightImportModal
+          close={close}
+          commitFlightImport={returnFlightImportResult}
+          jobCards={[]}
+          open
+        />
+      ),
+    ],
+  ])(
+    "Asks before a %s import closes over a chosen file, and not before one is chosen",
+    async (_kind, renderModal) => {
+      const container = document.createElement("div");
+      document.body.append(container);
+      const root = createRoot(container);
+      const closes = [];
+      await act(async () =>
+        root.render(
+          <PortalToastProvider>
+            <PortalConfirmProvider>
+              {renderModal(() => closes.push("closed"))}
+            </PortalConfirmProvider>
+          </PortalToastProvider>
+        )
+      );
+      await until(dialogIsIn);
+      const dialog = document.querySelector('[role="dialog"]');
+
+      await act(async () => buttonNamed(dialog, "Cancel").click());
+      expect(closes).toEqual(["closed"]);
+
+      await chooseFile("guests.xlsx");
+      const answers = [
+        ["Cancel", "Keep editing", 1],
+        ["Close dialog", "Keep editing", 1],
+        ["Escape", "Keep editing", 1],
+        ["Escape", "Discard changes", 2],
+      ];
+      for (const [leave, answer, closeCount] of answers) {
+        // biome-ignore lint/performance/noAwaitInLoops: each question must be answered before the next.
+        await (leave === "Escape"
+          ? pressEscape()
+          : act(async () => buttonNamed(dialog, leave).click()));
+        await until(questionIsIn);
+        const question = document.querySelector('[role="alertdialog"]');
+        expect(question?.textContent).toContain("Discard changes?");
+        expect(closes).toHaveLength(1);
+        expect(dialog.textContent).toContain("guests.xlsx");
+        await act(async () => buttonNamed(question, answer).click());
+        await until(() => dialogIsIn() && closes.length === closeCount);
+        expect(closes).toHaveLength(closeCount);
+      }
+
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  );
+
+  test("Nothing closes a spreadsheet dialog while its file is uploading", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const closes = [];
+    await act(async () =>
+      root.render(
+        <PortalConfirmProvider>
+          <ImportModalShell
+            actions={null}
+            busy
+            close={() => closes.push("closed")}
+            open
+            title="Import Flights"
+          >
+            <input aria-label="Any field" />
+          </ImportModalShell>
+        </PortalConfirmProvider>
+      )
+    );
+    await until(dialogIsIn);
+    const dialog = document.querySelector('[role="dialog"]');
+    dialog.querySelector("input").focus();
+    pressEscape();
+    await aMoment();
+    for (const name of ["Cancel", "Close dialog"]) {
+      act(() => buttonNamed(dialog, name).click());
+    }
+    expect(closes).toEqual([]);
+    expect(document.querySelector('[role="dialog"]')).toBe(dialog);
+    await act(async () => root.unmount());
+    container.remove();
   });
 });

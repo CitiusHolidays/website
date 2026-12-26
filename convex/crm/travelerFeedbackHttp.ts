@@ -3,6 +3,8 @@ import { ConvexError } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { type ActionCtx, httpAction } from "../_generated/server";
+import { APP_FEEDBACK_ERRORS } from "../lib/appTripFeedback";
+import { readBoundedBody } from "../lib/boundedBody";
 import { hasOwnKey, isRuntimeObject, isRuntimeString } from "../lib/runtimeValues";
 import {
   TRAVELER_FEEDBACK_CATEGORIES,
@@ -39,33 +41,14 @@ interface UnparsedTravelerSubmission {
 }
 
 async function boundedBody(request: Request, maxBytes: number) {
-  if (Number(request.headers.get("content-length")) > maxBytes) {
-    throw new FeedbackBodyTooLarge();
-  }
-  const reader = request.body?.getReader();
-  if (!reader) {
+  if (!request.body) {
     throw new ConvexError("Add your feedback before submitting.");
   }
-  const chunks: ArrayBuffer[] = [];
-  let size = 0;
-  try {
-    while (true) {
-      // biome-ignore lint/performance/noAwaitInLoops: Read sequentially to reject oversized bodies before buffering another chunk.
-      const chunk = await reader.read();
-      if (chunk.done) {
-        break;
-      }
-      size += chunk.value.byteLength;
-      if (size > maxBytes) {
-        await reader.cancel();
-        throw new FeedbackBodyTooLarge();
-      }
-      chunks.push(new Uint8Array(chunk.value).buffer);
-    }
-  } finally {
-    reader.releaseLock();
+  const body = await readBoundedBody(request, maxBytes);
+  if (!body) {
+    throw new FeedbackBodyTooLarge();
   }
-  return new Blob(chunks);
+  return body;
 }
 
 async function requestHash(request: Request) {
@@ -172,8 +155,42 @@ export const travelerFeedbackSubmit = httpAction(async (ctx, request) => {
   }
 });
 
+interface UploadedPhoto {
+  category: (typeof TRAVELER_FEEDBACK_CATEGORIES)[number]["value"];
+  fileName: string;
+  mimeType: string;
+  storageId: Id<"_storage">;
+}
+
+/** Reads one photo from an authorized request and hands it to `save`; the raw file never stays. */
+async function receivePhoto(
+  ctx: ActionCtx,
+  request: Request,
+  save: (photo: UploadedPhoto) => Promise<{ photoCount: number; success: boolean }>
+) {
+  const mimeType = request.headers.get("content-type")?.trim().toLowerCase() ?? "";
+  const category = TRAVELER_FEEDBACK_CATEGORIES.find(
+    (candidate) => candidate.value === (request.headers.get("x-feedback-category") ?? "overall")
+  )?.value;
+  if (!(IMAGE_TYPES.has(mimeType) && category)) {
+    throw new ConvexError("Choose a JPEG, PNG or WebP photo and a feedback category.");
+  }
+  const body = await boundedBody(request, TRAVELER_PHOTO_MAX_BYTES);
+  const storageId = await ctx.storage.store(body);
+  try {
+    const result = await save({
+      category,
+      fileName: decodeURIComponent(request.headers.get("x-file-name") ?? "tour-photo"),
+      mimeType,
+      storageId,
+    });
+    return Response.json(result, { headers: PRIVATE_HEADERS, status: 201 });
+  } finally {
+    await ctx.runMutation(internal.crm.storageReferences.deleteIfUnreferenced, { storageId });
+  }
+}
+
 export async function handleTravelerPhoto(ctx: ActionCtx, request: Request) {
-  let rawStorageId: Id<"_storage"> | undefined;
   try {
     const tokenHash = await requestHash(request);
     const responseTokenHash = await feedbackTokenHash(
@@ -183,34 +200,52 @@ export async function handleTravelerPhoto(ctx: ActionCtx, request: Request) {
       responseTokenHash,
       tokenHash,
     });
-    const mimeType = request.headers.get("content-type")?.trim().toLowerCase() ?? "";
-    const category = TRAVELER_FEEDBACK_CATEGORIES.find(
-      (candidate) => candidate.value === (request.headers.get("x-feedback-category") ?? "overall")
-    )?.value;
-    if (!(IMAGE_TYPES.has(mimeType) && category)) {
-      throw new ConvexError("Choose a JPEG, PNG or WebP photo and a feedback category.");
-    }
-    const body = await boundedBody(request, TRAVELER_PHOTO_MAX_BYTES);
-    const storageId = await ctx.storage.store(body);
-    rawStorageId = storageId;
-    const result = await ctx.runAction(internal.crm.travelerFeedbackActions.normalizeAndSavePhoto, {
-      category,
-      fileName: decodeURIComponent(request.headers.get("x-file-name") ?? "tour-photo"),
-      mimeType,
-      responseTokenHash,
-      storageId,
-      tokenHash,
-    });
-    return Response.json(result, { headers: PRIVATE_HEADERS, status: 201 });
+    return await receivePhoto(ctx, request, (photo) =>
+      ctx.runAction(internal.crm.travelerFeedbackActions.normalizeAndSavePhoto, {
+        ...photo,
+        responseTokenHash,
+        tokenHash,
+      })
+    );
   } catch (error) {
     return publicError(error);
-  } finally {
-    if (rawStorageId) {
-      await ctx.runMutation(internal.crm.storageReferences.deleteIfUnreferenced, {
-        storageId: rawStorageId,
-      });
-    }
   }
 }
 
 export const travelerFeedbackPhoto = httpAction(handleTravelerPhoto);
+
+const APP_ERROR_STATUS = new Map<unknown, number>([
+  [APP_FEEDBACK_ERRORS.unauthorized, 401],
+  [APP_FEEDBACK_ERRORS.notYours, 403],
+  [APP_FEEDBACK_ERRORS.notSent, 409],
+  [APP_FEEDBACK_ERRORS.closed, 410],
+]);
+
+/**
+ * A photo from the customer app, added to the feedback the signed-in caller already sent. The
+ * bearer is their Convex token, and the trip is named by `X-Feedback-Trip`.
+ */
+export const appFeedbackPhoto = httpAction(async (ctx, request) => {
+  try {
+    const tripId = request.headers.get("x-feedback-trip") ?? "";
+    // An expired token must read as signed out, so the phone gets a new one and tries again.
+    if (!(await ctx.auth.getUserIdentity().catch(() => null))) {
+      throw new ConvexError(APP_FEEDBACK_ERRORS.unauthorized);
+    }
+    await ctx.runMutation(internal.customerTripFeedback.authorizePhoto, { tripId });
+    return await receivePhoto(ctx, request, (photo) =>
+      ctx.runAction(internal.crm.travelerFeedbackActions.normalizeAndSaveAppPhoto, {
+        ...photo,
+        tripId,
+      })
+    );
+  } catch (error) {
+    if (error instanceof ConvexError) {
+      const status = APP_ERROR_STATUS.get(error.data);
+      if (status) {
+        return Response.json({ error: error.data }, { headers: PRIVATE_HEADERS, status });
+      }
+    }
+    return publicError(error);
+  }
+});

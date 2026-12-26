@@ -10,11 +10,14 @@ This doc records the current Citius Connect behavior implemented across recent p
 | Shared portal state and Convex hooks | `src/components/portal/usePortalWorkspaceState.ts` |
 | Bounded route data and navigation measurements | `src/components/portal/workspace/usePortalWorkspaceData.ts`, `src/lib/portal/navigationPerformance.ts` |
 | Shared lists, actions, and pagination | `src/components/portal/SelectableDataTable.tsx`, `src/components/portal/PortalActionMenu.tsx`, `src/components/portal/QueryRowActions.tsx` |
-| Modal form lifecycle and submit routing | `src/lib/portal/modalLifecycle.js`, `src/lib/portal/modalCommandExecutor.ts` |
+| Record drawer | `src/components/portal/record/`, `src/lib/portal/recordLink.ts` |
+| Pipeline board, stage bar and calendar | `src/components/portal/pipeline/`, `src/components/portal/workspace/stageBar/`, `src/components/portal/workspace/queryCalendar/` |
+| Forms and their checks | `src/components/portal/PortalForm.tsx`, `src/components/portal/PortalUnsavedChanges.tsx`, `src/lib/portal/modalLifecycle.js`, `src/lib/portal/modalCommandExecutor.ts` |
 | Query team assignment | `convex/crm/queryTeamAssignment.ts`, `src/lib/portal/permissions.js` |
 | Sales Decision and Confirmed Offer | `convex/crm/queryCommands.ts`, `convex/crm/queryStatusPolicy.ts`, `convex/crm/confirmedOffer.ts` |
 | Replay-safe command receipts | `convex/crm/commandReceipts.ts`, `src/components/portal/workspace/usePortalWorkspaceMutations.ts` |
-| Job cards and downstream operations | `convex/crm/jobCards.ts`, `src/components/portal/jobCard/JobCardCommandCenter.js` |
+| Job cards and downstream operations | `convex/crm/jobCards.ts`, `src/components/portal/jobCard/JobCardCommandCenter.tsx` |
+| Traveller app tab and Destination pages | `src/components/portal/travellerApp/`, `src/components/portal/destinations/` |
 | Spreadsheet import/export | `src/lib/portal/spreadsheetImports.ts`, `src/lib/portal/spreadsheetExports.ts`, `convex/crm/imports.ts`, `convex/crm/importActions.ts` |
 | Notifications | `convex/crm/activity.ts`, `convex/crm/notificationReads.ts`, `convex/crm/notificationSummary.ts`, `convex/crm/notificationEmails.ts`, `convex/crm/notificationEmailDetails.ts` |
 | Notification delivery ledger | `convex/crm/notificationEmailLedger.ts` |
@@ -130,6 +133,10 @@ Proposal Doc is separate from the sales proposal handoff action. Query rows keep
 
 Order Confirmed alerts Accounts plus the assigned contracting, operations, and ticketing teams. Any Accounts team member can create a job card for a confirmed query, and Accounts Head/Admin/Directors/Director Cement can manage the job-card creator allowlist.
 
+The Accounts queue is every order Sales has confirmed that has no Job Card, newest Query first, in
+the caller's Query scope. The server pages it (`crm/queries:listPage` with `needsJobCard`), so it
+does not depend on which Queries are loaded. An order leaves the queue when its Job Card is opened.
+
 The Confirmed Offer copies commercial amounts only from the exact immutable Proposal-Query handoff
 and records the same confirmation clock as the Query. The Accounts modal loads focused Query detail,
 locks the selected Proposal and commercial fields, and refuses Save while the offer is loading or
@@ -151,6 +158,95 @@ After Accounts opens a job card, downstream teams are notified to start travelle
 The editable source is `diagrams/crm-query-to-job-card.mmd`; the Excalidraw, SVG, and PNG renders
 are kept beside it.
 
+## The Job Card page
+
+A Job Card opens on its own page, `/portal/job-cards/[jobCardId]`, not in the drawer. It starts with **What needs doing** (blockers, then next actions) and **Readiness**, whose counts lead to the lists they count. The checklist, trip, team, documents, app pilot, field updates and passport views follow, each shown only to people the server lets read it. The head has one main button and the row's other actions under **More**.
+
+## Job-card status and deletion
+
+The next-status action continues to the end of the tour: In Operations, Ready for Departure, On Tour, Closed. Moving to Closed is confirmed first, because the app offers no step back.
+
+Deleting a Job Card also deletes its post-tour report, feedback, customer app invites, parental consents and every other record linked to it. The confirmation names all of it, group by group (`jobCardDeleteMessage`), and a test fails when the deletion gets a step the confirmation does not name.
+
+## Day plan
+
+Operations write the trip's day plan on the Job Card (`convex/crm/dayPlans.ts`): days with a date and a title, and stops with a time, place, note, meeting point and map place. A Travel Batch can have its own plan, which replaces the trip's for that group.
+
+A draft is seen only by Operations. Publishing makes the next version, and from the second version on it needs a line saying what changed. A published version never changes. Saving, publishing and discarding name the draft and the revision they read, so an old copy, also of a draft that was thrown away or published since, is refused instead of overwriting someone's work.
+
+The installed Citius Connect reads one text (`planTextWithGroups` in `convex/lib/dayPlan.ts`). A tour manager of one group gets that group's plan. Anyone with several groups, or the whole trip, gets the trip's, and each stop a group's own plan changes says whose it is: `08:30 Not B02: Coaches leave. 09:30 B02: Coaches leave.` The name stands after the time because Connect splits a day at its times. A plan from before day plans is only text: the group is then named with "ask the office for it".
+
+A group can go back to the trip's plan (`dayPlans:returnToTripPlan`). Its travellers and tour managers then read the trip's plan and every new version of it. The group's versions are kept, and its next own plan continues their numbers. It is refused while the trip has no published plan, while the group has a draft, and when the group's plan changed since it was read.
+
+The editor also says how many people travel in each group and how many read each plan, without those who cancelled or dropped out. Above 2,000 travellers it gives no number.
+
+The customer app, Citius Connect and the website's confirmed-trip page read the published plan (`convex/lib/publishedPlan.ts`). The text that installed apps read is written from the days on publishing (`dayPlanText`), one line per day. The proposal's itinerary summary stays what was sold.
+
+## What travellers read from a Job Card
+
+Besides the day plan, the customer app shows a traveller (`convex/lib/customerTripDetails.ts`):
+
+- **Hotels** of the whole trip and of their own Travel Batch: dates, city, address, map place, phone and the note for travellers. Special Instructions stay with the office and the hotel.
+- **Flights** the records say are theirs (`convex/lib/travellerFlights.ts`, the one rule for the app, the Traveller app tab and the PNR form):
+  - First a flight their own seat names, and the flight of every booking they are on: a seat Assigned or Held on its PNR, or a ticket that is Pending Issue, Issued, Name Change Required or Reissue Required.
+  - Two of those on one day are both shown when they connect: each leg lands where the next one leaves, and not after it leaves. A place or time that is not known yet ("TBA", "N / A", "XXX", "Later", anything that says confirm, await, pending or advise) connects nothing and proves nothing. Otherwise neither is shown, on any of their days, and staff are told why.
+  - For days none of these flights has: their Travel Batch's flight, else the trip's. Two on one day, or a trip flight that seats others but not them, shows nothing rather than a guess. A trip with more than 200 flights gets no guesses; booked flights are still right, and staff read that the trip is too large to count.
+  - A flight is not guessed for someone whose own ticket on it was cancelled or refunded, or whose seat was released, until a live ticket or seat gives it to them. Released is the status Available; a Blocked seat says nothing of who flies. Staff read them as having no flight, each with the reason. Somebody who already has a live ticket or seat on a PNR without a flight is not told to need a ticket: that PNR needs its flight. On a PNR without a flight a cancelled ticket says nothing.
+  - Never a PNR, ticket number or fare.
+- **Contacts** marked for travellers (`convex/crm/tripContacts.ts`), such as a local agent or an emergency number. Citius Connect shows a tour manager all of them.
+- **Announcements from the office** (`convex/crm/officeAnnouncements.ts`), to the whole trip, a Travel Batch or chosen travellers. Sending names the number of people the sender confirmed and is refused if that number changed. Someone who dropped out is not a recipient. A sent announcement cannot be changed, and no phone buzzes. The trip must be open in the app.
+- **A checklist** for each traveller (`convex/crm/travellerChecklists.ts`), described below.
+- **A photo of the trip** on its card and at the top of its page, described below.
+- **Destination information** from the library, once the Job Card names a published page, described below.
+
+Only Operations write these. Contacts, a photo's point, and a trip's destination page with its note have no version: a change can name what it was made on (`seen`), and is then refused when someone else saved something else meanwhile.
+
+### Trip photo
+
+Operations choose one photo for the Job Card and, when a group goes elsewhere, one for its Travel Batch (`convex/crm/tripPhotos.ts`). Travellers see their Travel Batch's photo, else the Job Card's, else the photo of the published destination page, else one of the website's photos for the destination, else none. A tour manager with one group sees what that group sees in Citius Connect.
+
+A photo is a JPG, PNG or WebP up to 4.5 MB, at least 750 wide and 1,000 tall. The upload (`tripPhotoActions:upload`) turns it upright, drops its camera data and location, makes it at most 2,600 on its longer side and saves it as WebP. Operations then move the point that stays in view when a phone crops it.
+
+Anyone who has a photo's address can open it without signing in, at `/trip-photo/<random id>.webp`. The address cannot be guessed, but the photo must show a place, never a traveller. A new photo gets a new address; the old file is deleted at once, and copies kept by caches go within a day. A photo goes with its Job Card or destination page.
+
+### Destination information
+
+A library with one page per destination, reused by every trip there (`convex/crm/destinationGuides.ts`): a title, an introduction, sections and a photo. The sections are getting around, money, food, dress and customs, plugs and phone, useful words, emergency numbers and places on the map. Useful words and emergency numbers can be written as pairs; an emergency number must be one a phone can call, because the app puts a call button on it.
+
+Staff write the pages under **Job Cards**, **Destination pages**. A draft saves by itself; when two people change the same part, the second one chooses which text stays. Travellers read the published text; a draft stays in the CRM. Saving and publishing name the revision they read, so an old copy is refused instead of overwriting someone's work. Publishing a change changes it for every trip that uses the page, and taking a page back hides it on all of them. A page that a Job Card uses cannot be removed.
+
+A Job Card shows nothing until Operations choose its page. The CRM suggests one from the destination's words and never picks it by itself. The Job Card can add a note that only its own travellers see. `destinationGuides:tripsWithoutPage` lists the open Job Cards that start today or later and name no page. `destinationGuides:get` gives one page as it is written and as travellers read it, with the trips that use it.
+
+### Traveller checklist
+
+One list per Job Card, apart from the Job Card's own office checklist. It starts from passport, visa, tickets, insurance, briefing, packing and airport reporting, holds up to 12 items, and reaches travellers when it is published. Operations keep editing a draft, which nobody else sees.
+
+- **Passport, visa and tickets** follow the traveller's record and cannot be ticked by anyone: done when the passport is `Received`, the visa `Approved` and the ticket `Issued`. A traveller who needs no visa has it as not needed.
+- **Other Citius items**, such as insurance, are set by Operations as done, not needed or to do, for up to 500 travellers at a time.
+- **Traveller items** are ticked in the app by the traveller, or by the guardian of a minor. Operations can correct them, and an item they set as not needed stays so. If an item becomes a Citius item, a traveller's earlier tick no longer counts.
+
+`travellerChecklists:grid` lists travellers by item, a page at a time, and `travellerChecklists:progress` counts who is behind across a trip of up to 2,000 travellers. `travellerChecklists:order` lists everyone's id, group and number of items behind, most behind first, and `travellerChecklists:rows` gives the rows of up to 100 of them. A traveller is behind on an item that is still to do when its day has passed or it has no day; due today is not late yet (`isBehind` in `convex/lib/travellerChecklist.ts`). The page sends the day, and travellers never see the number. All four leave out travellers who cancelled or dropped out, and need access to the whole Job Card, not one group. Taking an item off the list hides its ticks; they are back if it returns. The server sends no reminders: the app sets them from the due dates.
+
+## The Traveller app tab on a Job Card
+
+People who may manage operations and have the whole Job Card, not one group, have a second tab on the Job Card, **Traveller app**, with everything travellers see of the trip in nine parts. The list says where each part stands and puts a dot on a part that needs someone: travellers without a flight, with bookings that clash, or behind on the checklist (`convex/crm/travellerAppParts.ts` returns counts, dates and states, never who).
+
+**Travellers see this trip** in that list is the tour manager app pilot of the Job Card under another name: the same setting, the same people who may change it, and the same question before it stops. Off, the trip shows in nobody's app.
+
+Each part shows the traveller's phone beside what is written, from the same data. A part that is written first and published after (day plan, checklist, destination page) shows either the draft or what travellers read now. Some parts can take the whole page. The addresses are in [the UX map](UX_MAP.md#stand-alone-portal-pages).
+
+Customer app invites and post-tour feedback are parts of this tab. Everyone without the tab keeps them as sections of the Job Card.
+
+## Inviting travellers to the app by email
+
+Operations email the invite link to one traveller or many (`convex/customerTripInviteEmails.ts`), once the trip is open in the app. The preview says how many get it and who does not: no email, an address that cannot be right, already in the app, a minor, age not recorded, cancelled or dropped out. Sending names the confirmed number and is refused if it changed; at most 200 go at once. A repeated press sends once. Sending again ends the traveller's earlier unused link. Two travellers with one address each get their own email, but one account can hold only one of them on a trip.
+
+Each traveller then shows sending, sent, failed with a reason, or using the app (`customerTripInvites:listForJobCard`). If the email service once gave no clear answer, the reason is that the email may have arrived, even when a later attempt was refused, paused or dropped.
+
+Changing or removing a traveller's email on the traveller form ends their unused invite, so a link sent to a wrong address stops working. Send a new one. A change of capitals or spaces only, or a first email address, ends nothing.
+
+Phone numbers are read, never guessed (`convex/lib/phoneNumber.ts`): a number typed or edited with its country code is saved as `+` and digits, any other stays as typed, and imported numbers are not touched. The preview notes whose number has no country code. When a phone channel is set up, the server picks it: WhatsApp for +91, RCS for every other country.
+
 ## Legacy lead-stage migration
 
 `Closed` remains accepted by storage only during the widening window. Public writer validators
@@ -166,6 +262,13 @@ The portal UI labels the query option as Travel in Series. Backend fields, table
 
 A job card can have multiple travel batches. A travel batch can scope travellers, flight groups, and tour manager assignment. Tour manager calling board rows must filter by the traveller's batch when a job card is split.
 
+The Tour Managers screen reads its calling board and its three figures from
+`crm/callingBoard:forTourManagers`. They cover the travellers of the Tour Managers listed on the
+screen: an assignment that names a batch brings that batch, one that names none brings the whole Job
+Card, and nobody is counted twice. The caller's own Job Card and group scope still decides which
+travellers come back. Counting stops at 2,000 travellers; the figures then read "2,000+" and the
+screen asks for one Job Card.
+
 Import behavior:
 
 - A present Travel Batch column maps rows to that batch.
@@ -180,8 +283,11 @@ manual thank-you email drafts, and separately recorded promotional permission.
 The Job Card links to categorized post-tour comments and private photos that
 all active staff can read. Assigned tour managers submit their own entries.
 See [post-tour feedback and guest contacts](POST_TOUR_FEEDBACK.md).
-The Feedback dropdown beside each JC also opens the six-section internal tour
-report. Assigned Tour Managers and existing Operations owner/head equivalents
+Post-tour feedback lists every Job Card and opens one in the record drawer: the six-section
+internal tour report, the travellers' answers and the team's earlier notes. **Latest feedback** opens
+what came in last for any tour. Links with `?jobCardId=` or `?reportId=` open the same drawer. The
+Feedback part of the Job Card's Traveller app tab leads there, as does the Post-tour feedback
+section of the Job Card for people without that tab. Assigned Tour Managers and existing Operations owner/head equivalents
 prepare it. Submitted reports are readable by CRM staff; drafts remain narrow.
 Admin can archive/restore the structured report without changing legacy note or
 traveller-feedback permissions. No new approval stage is added.
@@ -191,7 +297,8 @@ Traveller master and aligned lists filter by Job Card. They are not unscoped all
 
 A Tour Manager reached only through their assignment sees the travellers of their assigned Travel
 Batches (the whole Job Card when the assignment has no batch) and no passport scans in the
-portal. Their headcounts and announcements from the tour manager app appear read-only in the Job
+portal. With another role that may edit, such as Operations or Ticketing, they save only in those
+groups: see "Writing with a one-group grant" in [roles and access](PORTAL_ROLES_AND_ACCESS.md). Their headcounts and announcements from the tour manager app appear read-only in the Job
 Card's **Field updates** panel for Operations. See [the field API](CITIUS_CONNECT_FIELD_API.md).
 
 A traveller can be recorded as a Minor and linked to up to two Guardians: adult travellers on the
@@ -246,6 +353,10 @@ Room type labels are canonicalized as Single, Twin, Double, Triple, Child with B
 
 Flight import/export uses a flight itinerary workbook grouped by job card and optional Travel Batch. `commitFlightImport` upserts flight groups and segments using import keys so repeated imports update existing rows instead of blindly duplicating them.
 
+A PNR can name the flight it books (`pnrs.flightGroupId`): one of its Job Card's imported itineraries, chosen in the PNR form and optional (`convex/crm/bookingFlights.ts`). Choosing fills Airline and Route only where they are empty or were filled by an earlier choice. Another Job Card clears the flight. A saved flight that cannot be chosen any more stays selected and named. The ticket and seat forms show the flight of the chosen PNR and do not change it. A ticket moved to another PNR leaves the traveller's seat where it is; the form then names every seat still on the old PNR and links to them. Everyone on the booking sees this flight in their app: see "What travellers read from a Job Card".
+
+A sheet imported again can change a flight that a booking has. When it changes a stop, the day, a time, the airline, the flight number or the Travel Batch, or when the app of anyone with a booked flight would show something else, the preview lists each such flight, now and after, with how many travellers with a booking have it, and Ticketing ticks a box before uploading (`convex/crm/bookedFlightChanges.ts`). It also names each flight that leaves or enters the app of someone with a booking, or changes its day or place there, for how many, and which flight of that day it gives way to. A flight that reads the same before and after is not listed. The upload carries what the person saw, and the server refuses it when the list has changed since, also because a booking was made meanwhile. Only spacing, capitals and the way a clock time is written ("0240" for "02:40") ask nothing; "BOM" for "Mumbai (BOM)" does, because travellers read it. When a trip is too large to compare, every changed flight is asked about, without a number.
+
 Passenger-family exports run as durable operations. The UI shows running, completed, failed, or
 expired state and requests the private download only after the operation is complete.
 
@@ -257,22 +368,40 @@ The cross-surface user-visible state, action, accessibility, mobile, privacy, an
 maintained in [`PORTAL_OPERATION_STATUS_UX.md`](PORTAL_OPERATION_STATUS_UX.md). It keeps current
 source-observed behavior separate from authenticated browser cells that have not yet been proven.
 
-## Dashboard and list views
+## Dashboard
 
-Portal dashboard summary data comes from `convex/crm/dashboard.ts` `getPortalSummary`. The dashboard uses role-aware persona slices, actionable KPI groups, drill-down links, and the shared period control.
+Portal dashboard summary data comes from `convex/crm/dashboard.ts` `getPortalSummary`. The queues, departures and trend on each home come from the `getHome*` reads beside it. `docs/ROLE_DASHBOARD.md` owns the order for each persona.
 
-List views use one sticky `PortalListToolbar` with compact titles, search, filters, date range, save-view actions, and filtered result counts. Saved views live in sidebar Pinned and the command palette, not as a persistent chip row.
+## Lists
+
+The staff lists share one head, `PortalListToolbar`: the title with how much of the list is loaded, the main action, then one row with search, **Filters** (the period among them), from a tablet up a chip per active filter, **Clear filters** and **Columns**. The browser remembers the chosen columns. The head stays in view from 1024px. An amount is called a total only when the server counted it; otherwise it reads "loaded so far".
+
+Saved views live in the sidebar, the phone menu and the command palette. **Save view** is in the sidebar once a view exists and while filters or a search are on, and **Save current view** is always in the palette.
+
+In a list whose [records have a kind](#the-record-drawer), a row opens its record in the drawer. A Job Card and a Destination page open on a page of their own. A row that needs someone has a mark that says why. A phone shows cards instead of rows.
+
+A row says less than its record. Travel dates, destinations and staff names in the Queries, Contracting
+and Proposals lists are shortened by `src/lib/portal/shortText.ts`: "20 – 25 Feb" (with the year once the
+trip is over or more than eleven months away), "Kochi +2", "Ananya B.". One or two places stay as written ("Kochi, Kerala"). An
+Indian state is left out of the count only when it closes a list ("Kochi, Munnar & Kumarakom, Kerala"). A client name takes a second line when one is too short. `ShortText` keeps the whole value
+on hover and for a screen reader; the record drawer shows it to everyone. Sorting, search and exports use
+the whole value. A proposal's itinerary is in its record and behind **Columns**.
 
 The primary action for the current workflow remains visible. Secondary actions use an anchored
 **More** dropdown, not a modal. Query rows keep Sales Decision or the relevant workflow action
 visible; Edit query, Reference Itinerary, Assign teams, and Delete live under More. Traveller,
 Ticketing, Flights, Hotel/Rooming, Passport, and Visa keep their create action visible and place
-secondary import/export actions under the toolbar More menu.
+secondary import/export actions under the toolbar More menu. An open approval keeps Approve visible,
+on the Approvals page and on the home; Request Details and Reject live under More.
 
 Shared data tables show 25 loaded rows per page. Selection can span pages; the visible select-all
 control applies only to the current page. Replacing rows after filters or search returns to page 1,
-while appending another server cursor page preserves the current page. When more authorized server
-records exist, the list exposes a separate **Load more records** action.
+while appending another server cursor page preserves the current page, unless the sort moves rows that
+were already on screen; then the list starts again at page 1. One control pages the list. On the last
+page, **Next** loads the next authorized records and opens them; when that page is part full, or the
+list is sorted, the same button reads **Load more records**. While more records exist, the row count
+says it covers only the loaded ones. A list that has no row yet keeps reading by itself, with its loading
+look, until it has one or has reached its end, so "nothing to show" is always true of the whole list.
 
 Queries, Proposals, and Job Cards also record a privacy-safe navigation snapshot. The release gate
 checks cold and warm route-ready time, first content time, payload bytes, resource transfer bytes,
@@ -280,9 +409,52 @@ logical subscriptions, and duplicate subscriptions. See
 [`STAFF_WORKSPACE_PERFORMANCE.md`](STAFF_WORKSPACE_PERFORMANCE.md) for the budgets and evidence
 command.
 
-Date ranges are stored as ISO values and displayed as DD/MM/YYYY. Inverted From/To ranges must error and skip filtering; they should not silently swap.
+Date ranges are stored as ISO values and displayed as DD/MM/YYYY. The short travel dates of [a list](#lists) are the exception. Inverted From/To ranges must error and skip filtering; they should not silently swap.
 
 The Pipeline page is available when the user can manage queries or view contracting.
+It is the board view of Sales Queries: the title row, search, filters and stage bar are the same, and
+switching between List, Board and Calendar keeps them. Column headings show the server's totals, and a
+column says how many of them are loaded. Columns, or the whole board, can be folded away; the browser
+remembers it. A phone shows one stage at a time.
+
+A card is closed until someone opens it. Closed, it shows the client, destination, dates and pax in short,
+the owner's initials, the days in the stage and the warning mark. Its **Details** button opens it in place
+with the query code, every fact in full and **Move to**. **Show details** beside **Fold board** opens or
+closes all cards and is remembered in the browser. A card opened or closed by hand stays that way, also when
+it moves, until **Show details** is used again or the page is left.
+
+Someone who may move a card does it by dragging or from the **Move to** menu of an open card. On the Sales board, Confirmation and Lost cannot be reached or left that way, and a Query waiting for a date or destination change does not move: those come from Sales Decision (`convex/crm/salesPipelinePolicy.ts`). The Contracting board has its own steps. `pipelineMoveRefusal` says why a move is refused.
+
+List and Calendar are one page, so the switch between them only changes the address. The Board is a page of its own, and the switch opens it, or leaves it, as an ordinary link (`QueryViewSwitch.tsx`).
+
+The Calendar shows Queries by travel dates (`queries:travelCalendar`) and says how many have none. A stage bar never writes 0 for a total the server could not give, and shows no totals while another filter is on.
+
+The Job Cards list gives each fact one line: destination, dates and owners by the shared short texts
+(`src/lib/portal/shortText.ts`), with the whole text on hover, for a screen reader and on the Job Card's
+page. Days to go show only from 30 days before the start. A finished cleanup line can be closed and stays closed in that
+browser; one that is running, stalled or failed cannot.
+
+A line of the flight schedule (Flights & PNR) names the group and its client. **Show codes and routes** adds
+the Job Card code and the group's own route, and the browser remembers it. The search finds a code either way.
+
+## The record drawer
+
+A record from a list opens beside it: from 1024px over the right part of the list, which stays usable, and below that as a sheet. The address is `?open=<kind>&id=<id>` on the list's page, so it can be shared, and Back closes it. **Previous** and **Next** follow the order on screen.
+
+`RECORD_KINDS` in `src/lib/portal/recordLink.ts` names the kinds. The shared pages show approval, expense, hotel, invoice, leave, passport, PNR, proposal, query, rooming, seat, ticket, tour manager, traveller and visa. Four pages load a list of their own and show one kind each: trip, external tour manager, inbound lead and tour feedback. Any other `?open=` value opens a form.
+
+- The head has the way back, the record's state, one main button and the rest under **More**. The actions are the row's own. Facts come from the list's columns, only those the person may see.
+- A field or section is edited in place, through the same checks and command as the form. A failed save keeps what was typed.
+- Closing, stepping to another record or leaving the page asks first when something is not saved.
+- A record that is gone, or closed to this person, says so in the drawer.
+
+To add a kind, give it an entry in `RECORD_KINDS`, `recordNames.ts`, `recordKinds.tsx` and `recordPreviews.ts`.
+
+## Forms
+
+Use `PortalForm` in place of `<form>`. On save it checks every field, writes under each what it needs, says how many need attention and moves to the first. A message goes when its field is right. The browser's own message bubbles never show. Rules that a field cannot state itself go in `problems`, by field name. Where a form cannot go, `useFormChecks` does the same.
+
+A form with unsaved work asks "Discard changes?" before it closes and before a link, Back, the command palette or a reload takes it away (`useUnsavedChangesGuard`). A part of a page with its own address, such as a part of the Traveller app, sets `LeaveScope`.
 
 ## Notifications
 
@@ -308,6 +480,21 @@ and email diagnostics remain separately permissioned. Unread state changes only 
 activates a notification. Opening the bell or changing Unread/All does not mark rows read.
 Date filters carried from another workspace do not hide unread notifications.
 
+On the Notifications page, notices with the same title that stand next to each other on one day fold into
+one row with their count. The row opens in place and reads nothing. Each notice in it opens its own
+record and is read by itself, and the row is unread while one of them is. The Unread count is always
+notices, not rows. The bell's small list does not fold.
+
+The email log stands above the notices behind one row, **Notification email delivery**, for people with
+`view:emailDeliveryStatus`. The closed row says how many emails need attention or are being retried, or that
+no recent email needs attention once all of them are counted, and the warning that the counts are too low stays in view.
+
+Every notice opens the record it names. `convex/crm/notificationPaths.ts` is the one table of
+destinations for the bell, the homes and the emails; a notice can only be written about a kind that is
+in it. A person without the record's page gets the notice without an arrow, and an email whose reader
+has no page for the record leads to Notifications. A decided approval opens the expense it was for, through
+`/portal/expenses/approval/<id>`. `notificationDestinations.test.ts` walks every notice against every role.
+
 Notification deep links use `?open=` and `?id=`. Entity-detail loaders remain in
 `convex/crm/notificationEmailDetails.ts`; the delivery worker checks the recipient's current
 record visibility and limits portable email context through `notificationEmailSummaryDetails`.
@@ -326,9 +513,13 @@ Leave approvals are two-stage:
 1. The designated leave head approver approves first.
 2. HR/final authority approves second.
 
+On the Leave page a request stands once. While it waits for the person who looks, it is in **Waiting for approval**; every other request is in the table. Both give the same actions to the same people: the next approval is a button, and later stages, Edit, Reject and Delete are under More. Stage and dates are short words, with the whole text on hover, for a screen reader and, for the stage, on a touch screen. The table's **End date** column, off at first, gives the whole date. **My leave balances** is a closed row for a person with requests to approve and open for everybody else.
+
 One approval must never complete both stages. HR does not approve the head stage unless HR is the assigned head approver or an Admin/Director override is being used.
 
 Leave head approver defaults come from staff profile or leave matrix data, with a manual staff override still available. The Settings allowlist hides Sync leave approvers from matrix, but the matrix-backed column and manual override remain part of the model.
+
+The leave balance follows the approved leave. Deleting an approved leave returns its days to the fiscal year and leave type they were taken from, and changing its dates or type moves them. A fiscal year that has lapsed stays at 0 available.
 
 Unused Casual/Sick leave lapses automatically on 31 March IST through `convex/crons.ts` -> `convex/crm/leaveLapse.ts`. The operation pages a fixed active-staff cutoff and reports queued/running/completed/failed state with processed/lapsed counts. An authorized manual start must supply the explicit consecutive fiscal year (for example, `2025-2026`); it never falls back to a historical year. Replays and overlapping automatic/manual starts reuse the current fiscal-year run.
 
@@ -336,7 +527,11 @@ Unused Casual/Sick leave lapses automatically on 31 March IST through `convex/cr
 
 Every staff user with a portal role can view and create expenses. Tour Managers can manage their own expenses. Finance can approve expenses. A create may carry an optional `clientRef`; a retried create from the same author with the same reference returns the first expense instead of a duplicate.
 
-Expense files use Convex storage and authenticated same-origin portal file routes. The same pattern applies to query/proposal files and Proposal Docs. Browser-visible Convex storage URLs should not be exposed for portal documents.
+Expense files use Convex storage and authenticated same-origin portal file routes. The same pattern applies to query/proposal files and Proposal Docs. Browser-visible Convex storage URLs should not be exposed for portal documents. The phone app can also send a receipt in parts; see [Receipts in parts](CITIUS_CONNECT_FIELD_API.md#receipts-in-parts).
+
+An expense amount is shown in the currency stored on the expense, everywhere it appears: lists, the form total, approvals, notification text and emails. A missing currency means INR. An approval stores only the amount, so its currency is read from the linked expense. Finance totals keep one total per currency (`INR 40,000 + USD 500`) and never convert. A Job Card's profit is its revenue less its approved INR expenses, marked "before USD" where another currency was spent, and it has no margin.
+
+Rejecting an expense needs a short reason, from the manager, from Finance and on the Approvals page. The reason is kept on the expense as `rejectionReason`, shown to the person who claimed it and to those who may approve or review that expense, and included in the claimant's notification. Anyone else who sees the expense sees that it was rejected, not why. It is cleared when the expense is edited or submitted again.
 
 Expense form labels should use Category with the `Select category...` placeholder. Do not reintroduce Expense Head terminology in portal forms.
 
@@ -344,22 +539,27 @@ Expense form labels should use Category with the `Select category...` placeholde
 
 Portal z-index values are centralized in `src/lib/portal/zIndex.ts`.
 
-The header renders the signed-in Google profile image when available and falls back to the user
-icon. The shell uses the existing `/gallery/bgfooter.webp` texture at low opacity so light pages
-retain the established Citius visual language. Finance, Ticketing, dashboard, and other metric
+[`STAFF_WORKSPACE_DESIGN.md`](STAFF_WORKSPACE_DESIGN.md) describes the sidebar, the phone's bottom
+bar and menu sheet, and Due soon. The account control at the foot of the sidebar and of the phone
+menu shows the signed-in Google profile image and falls back to the user icon. Finance, Ticketing, dashboard, and other metric
 cards use fluid grids rather than fixed-width legacy cards, and entity forms share the sectioned
 hierarchy introduced by the Sales Query form.
 
 Current ordering principles:
 
-- Sticky list toolbar stays below header chrome.
-- Bell and notification dropdowns sit above toolbar blur.
-- Command palette blurs main content only, not the sidebar.
-- Toasts sit above modals so validation feedback stays visible.
+- Sticky list toolbars stay below the panel edge, the phone header and the bottom bar.
+- The record drawer covers the phone header and bottom bar.
+- The notifications popover, menus and tooltips sit above the drawer.
+- The command palette sits above those and below the phone menu sheet, so the sheet closes before it opens.
+- Dialogs sit above the menu sheet. Toasts sit above modals so validation feedback stays visible, and clear the bottom bar on phones.
 - Confirm dialogs stay above toasts.
 
-The command palette result list scrolls and skips open/close animation. Sidebar shortcut submenus must stay closable even on the active route, and the sidebar must scroll when nav is expanded so the mod-key footer hint never overlaps open menus.
+The command palette's window and text box open inside the press, also before its results have loaded; what is typed meanwhile is kept, and Enter pressed early runs the first result once it is there. Its result list scrolls and skips open/close animation. The latest records under a sidebar page start closed, also on the active route, and the sidebar and phone menu must scroll when they hold more than fits.
 
 ## Travel visibility and traveller feedback
 
-Active staff can view shared travel plans and safe post-tour traveller responses. JC links in travel retain ordinary JC scope. Staff manage their own travel; HR, Operations Head and directors/admins manage others. External tour-manager contacts retain VIEW_TOUR_MANAGERS; Operations Head and directors/admins maintain them. Feedback request creation/revocation requires ordinary JC scope plus an existing management permission. Public feedback links grant submission only, without staff, Account or Journey access. See [Team travel](TEAM_TRAVEL.md) and [Traveller feedback](TRAVELER_FEEDBACK.md).
+Active staff can view shared travel plans and safe post-tour traveller responses. JC links in travel retain ordinary JC scope. Staff manage their own travel; HR, Operations Head and directors/admins manage others. External tour-manager contacts retain VIEW_TOUR_MANAGERS; Operations Head and directors/admins maintain them. Feedback request creation/revocation requires the whole JC, not one group, plus an existing management permission. Public feedback links grant submission only, without staff, Account or Journey access.
+
+While a trip is open in the customer app, each traveller can also send the same six comments and up to eight photos from the app (`convex/customerTripFeedback.ts`), once, from the trip's last day in India (their Travel Batch's, when it has its own dates). Operations with the whole Job Card can close and reopen this in the Feedback part of the Traveller app tab, also ahead of the day, but not open it before that day (`travelerFeedback:getAppFeedback`, `setAppFeedbackOpen`); feedback links are not affected. The responses appear with the links' responses, with `source: "app"`. The app's own request is never listed as a link and cannot be opened or revoked as one. Deleting a traveller deletes the feedback they sent from the app.
+
+See [Team travel](TEAM_TRAVEL.md) and [Traveller feedback](TRAVELER_FEEDBACK.md).
