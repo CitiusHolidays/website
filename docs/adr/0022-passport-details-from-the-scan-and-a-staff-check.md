@@ -83,7 +83,8 @@ and imports would not recognise a guest by number until that is done. This branc
 
 **A person decides, and the decision is on the record.** A passport's check is `pending`,
 `verified` or `correction_required`. In `passportDetails` pending is stored as the absence of a
-decision, so every record from before this decision is pending and nothing had to be migrated.
+decision, so every record from before this decision is pending and nothing had to be migrated. Staff
+read it as "Not checked", because "Pending" already means a passport that has not come in.
 
 - *Opening* a check decrypts the fields for a caller who may open the scan (`view:visa` and office
   passport read authority on the Job Card). It is a mutation, so the fields are never returned
@@ -92,7 +93,8 @@ decision, so every record from before this decision is pending and nothing had t
 - *Deciding* needs the passport upload authority on that Job Card (`manage:visa` from an office role
   and an office grant). The reviewer sends the whole set of fields, which replaces the stored set.
 - *Verified* means the fields match the document. It needs every field except place of birth, real
-  dates in order (birth, issue, expiry), and a number no other traveller on the Job Card has. An
+  dates in order (birth, issue, expiry), and a number no other traveller on the Job Card has. A birth
+  or issue date after today, by the day in India, is refused in a correction as well. An
   expired passport can be verified: whether it is still good to travel on is another question. The
   search for the same number goes by the last four characters (`passportDetails.by_lastFour`) and
   compares the opened numbers without spaces or letter case, so it also finds records from before
@@ -130,8 +132,11 @@ changes:
 A write that says the same thing again changes nothing: a sheet that repeats stored fields, or a
 name that differs only in letter case, spacing, or a full name spelled surname first. Filling in a
 surname or given names for the first time is a change of name. Every change also grows the record's
-`checkRevision`. A decision names the revision the reviewer opened, and is refused when it has moved,
-so a decision never lands on details or a name the reviewer did not see.
+`checkRevision`. A decision names the revision and the traveller's name that the reviewer opened. It
+is refused when the revision has moved, and when the traveller's name is another one now, so a
+decision never lands on details or a name the reviewer did not see. The name is compared by itself
+because a traveller with nothing stored has no revision that could move. The refusal says which of
+the two changed, and holds neither the name nor a detail.
 
 **The list says when there is something to check.** The traveller row carries a copy of the status,
 `passportCheckStatus`. The copy does say `pending`, from the moment a scan or details are stored, and
@@ -181,7 +186,8 @@ measured. This is why nothing a scan reads counts as checked until a person has 
 ## Consequences
 
 - Staff correct what was read instead of typing all of it, and "Verified" names who compared it and
-  when.
+  when. The decision keeps that person's name beside their staff id (`checkedByName`), so it still
+  names them after they are removed from the staff. While they are staff, the name they have now shows.
 - The CRM holds more passport data than under ADR 0021, but in the same encrypted form and behind the
   same authority as an uploaded passport. No permission, job or Live Feature Control was added.
 - The number hash, which can be reversed, is stored for more passports than before. Whether to key it

@@ -12,9 +12,11 @@ import {
   passportCheckStatusValidator,
   passportCorrectionReasonValidator,
   passportFieldsValidator,
+  shownTravellerNameValidator,
 } from "./lib/passportCheckRules";
 import { normalizePassportNumber, passportLastFour, storedLastFours } from "./lib/passportFields";
 import { portalFileRateLimitedError } from "./lib/portalFileDownloadLimit";
+import { sameTravellerName } from "./lib/travellerNames";
 import { requirePassportTraveller } from "./passport";
 import {
   passportDetailsOf,
@@ -30,11 +32,13 @@ import { consumePortalFileDownloadWindow } from "./rateLimitMaintenance";
  * for a caller who may open the scan, and leaves an access record in the same transaction. The
  * decision comes from `passportCheckActions`, which validates and encrypts the fields; this module
  * then checks, in one transaction with the write, everything that can change under a reviewer:
- * their authority, the revision they reviewed and the numbers on the Job Card.
+ * their authority, the name and the revision they reviewed and the numbers on the Job Card.
  */
 
 const STALE_CHECK =
   "This passport changed while you were checking it. Open it again and check the new details.";
+const STALE_NAME =
+  "The traveller's name changed while you were checking this passport. Open it again and check the name and the details.";
 const NOTHING_TO_CHECK = "This traveller has no passport scan or details to check yet.";
 
 /** How many records with one last four are looked at before the Job Card's own guests are. */
@@ -174,7 +178,7 @@ export const openPassportCheck = mutation({
     return {
       canDecide: mayDecide(caller),
       checkedAt: details?.checkedAt ?? null,
-      checkedByName: checker?.name ?? "",
+      checkedByName: checker?.name ?? details?.checkedByName ?? "",
       detailsUnreadable: fields === null,
       driveFileId: details?.storageId ? null : (details?.driveFileId ?? null),
       duplicateTraveller,
@@ -230,6 +234,7 @@ export const recordPassportDecision = internalMutation({
     passportNumberHash: v.optional(v.string()),
     reason: v.optional(passportCorrectionReasonValidator),
     revision: v.number(),
+    shownName: shownTravellerNameValidator,
     travellerId: v.string(),
   },
   handler: async (ctx, args) => {
@@ -238,6 +243,11 @@ export const recordPassportDecision = internalMutation({
     const checkedBy = access.staffId;
     if (!(checkedBy && mayDecide(caller))) {
       throw new ConvexError("FORBIDDEN");
+    }
+    // The name first: it is what the reviewer has to see, also when the revision moved with it.
+    const { fullName, givenNames: givenName, surname } = args.shownName;
+    if (!sameTravellerName(traveller, { fullName, givenName, surname })) {
+      throw new ConvexError(STALE_NAME);
     }
     if (args.revision !== passportCheckRevision(existing)) {
       throw new ConvexError(STALE_CHECK);
@@ -254,16 +264,18 @@ export const recordPassportDecision = internalMutation({
     }
     const now = Date.now();
     const checkRevision = nextPassportCheckRevision(existing, now);
+    const check = {
+      checkedAt: now,
+      checkedBy,
+      checkedByName: access.name,
+      checkReason: verified ? undefined : args.reason,
+      checkRevision,
+      checkStatus: args.decision,
+      // A person has now settled what the scan could not.
+      checkWarnings: verified ? undefined : existing?.checkWarnings,
+    };
     await savePassportDetails(ctx, {
-      check: {
-        checkedAt: now,
-        checkedBy,
-        checkReason: verified ? undefined : args.reason,
-        checkRevision,
-        checkStatus: args.decision,
-        // A person has now settled what the scan could not.
-        checkWarnings: verified ? undefined : existing?.checkWarnings,
-      },
+      check,
       createdBy: access.authUserId || "unknown",
       details: {
         // Whatever the reviewer corrected, this is the scan they compared it with.

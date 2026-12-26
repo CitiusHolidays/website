@@ -467,8 +467,8 @@ function ScanHeader({ onClose }: { onClose: () => void }) {
       </div>
       <p className="text-brand-muted text-sm">
         Reads the name and the other details of each passport, and keeps the details encrypted.
-        Applying a name also saves that passport's details as Pending, until someone compares them
-        with the scan. Check every name before applying it.
+        Applying a name also saves that passport's details as Not checked, until someone compares
+        them with the scan. Check every name before applying it.
       </p>
     </>
   );

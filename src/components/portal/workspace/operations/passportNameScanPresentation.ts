@@ -158,9 +158,10 @@ const WARNING_MESSAGES = new Map([
   ["possibly_truncated", "The name may be cut short on the passport."],
 ]);
 
-/** Why a detail has to be compared with the scan, by the kind of doubt. */
+/** Why a detail has to be compared with the scan, by the kind of doubt or by the whole code. */
 const DETAIL_DOUBTS = new Map([
   ["century", "the 1900s or the 2000s"],
+  ["issueDate_mismatch", "does not fit the other dates"],
   ["mismatch", "shown twice and different"],
   ["unconfirmed", "read in one place only"],
 ]);
@@ -175,7 +176,7 @@ const DETAILS_OUTCOMES = {
   kept_existing:
     "This traveller already had passport details. They were kept, and the ones read here were not saved.",
   none_read: "Only the name was applied: no other details were read.",
-  saved: "Details saved as Pending. Compare them with the scan in Check details.",
+  saved: "Details saved as Not checked. Compare them with the scan in Check details.",
 } satisfies Record<NonNullable<ApplyOutcome["details"]>, string>;
 
 /** A batch the server never answered; its rows were not applied and can be sent again. */
@@ -230,7 +231,9 @@ export function detailsReadLines({
   const doubts = PASSPORT_FIELDS.flatMap(({ label, name }) => {
     const prefix = `${name}_`;
     const reasons = detailsWarnings.flatMap((warning) =>
-      warning.startsWith(prefix) ? (DETAIL_DOUBTS.get(warning.slice(prefix.length)) ?? []) : []
+      warning.startsWith(prefix)
+        ? (DETAIL_DOUBTS.get(warning) ?? DETAIL_DOUBTS.get(warning.slice(prefix.length)) ?? [])
+        : []
     );
     return reasons.length > 0 ? [`${lower(label)} (${reasons.join(", ")})`] : [];
   });
@@ -260,7 +263,7 @@ export function appliedSummary(outcomes: readonly ApplyOutcome[]) {
   return [
     `${applied.length} ${applied.length === 1 ? "name" : "names"} applied to travellers.`,
     saved > 0
-      ? `The details of ${saved} ${saved === 1 ? "passport are" : "passports are"} saved as Pending.`
+      ? `The details of ${saved} ${saved === 1 ? "passport are" : "passports are"} saved as Not checked.`
       : "",
     kept > 0
       ? `${kept} ${kept === 1 ? "traveller" : "travellers"} already had details, which were kept.`

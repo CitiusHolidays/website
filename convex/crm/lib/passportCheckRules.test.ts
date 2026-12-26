@@ -21,6 +21,7 @@ const FIELDS: PassportFields = {
   sex: "F",
 };
 const MISSING_ONE = /^Add the [a-z ]+ before marking/;
+const TODAY = "2026-12-26";
 const problem = (change: PassportFields) => passportVerificationProblem({ ...FIELDS, ...change });
 
 describe("what a passport needs to be verified", () => {
@@ -78,10 +79,23 @@ test("fields are stored as the passport prints them, with unknown ones absent", 
 });
 
 test("a field longer than 80 characters is refused", () => {
-  expect(passportFieldsProblem({ placeOfBirth: "A".repeat(80) })).toBeNull();
-  expect(passportFieldsProblem({ placeOfBirth: "A".repeat(81) })).toBe(
+  expect(passportFieldsProblem({ placeOfBirth: "A".repeat(80) }, TODAY)).toBeNull();
+  expect(passportFieldsProblem({ placeOfBirth: "A".repeat(81) }, TODAY)).toBe(
     "Keep each passport field to 80 characters."
   );
+});
+
+test("a birth or issue date after today is refused, and an expiry date is not", () => {
+  const future = (change: PassportFields) => passportFieldsProblem({ ...FIELDS, ...change }, TODAY);
+  expect(future({ dateOfBirth: TODAY, expiryDate: "2036-12-25", issueDate: TODAY })).toBeNull();
+  expect(future({ dateOfBirth: "2026-12-27" })).toBe(
+    "The date of birth cannot be in the future. Check the year."
+  );
+  expect(future({ issueDate: "2027-01-01" })).toBe(
+    "The issue date cannot be in the future. Check the year."
+  );
+  // Other text is no date to compare; a correction may keep it.
+  expect(future({ issueDate: "not legible" })).toBeNull();
 });
 
 describe("the revision", () => {

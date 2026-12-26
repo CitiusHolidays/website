@@ -250,16 +250,27 @@ Test files:
     slows passport downloads. *C: "shows the fields, the warnings and who checked, and records the
     access"; "%s gets nothing, and no access record"; "an Operations executive opens only the Job
     Cards they work on"; "counts on the limit that slows passport downloads".*
-30c. **Deciding needs the scan authority and the reviewed revision.** A decision on an older revision
-    is refused and changes nothing; a revision never comes back, even after the passport is deleted.
+30c. **Deciding needs the scan authority, the reviewed revision and the reviewed name.** A decision on
+    an older revision, or on another name than the traveller has now, is refused and changes nothing,
+    with or without a stored record; a revision never comes back, even after the passport is deleted.
     *C: "%s cannot decide where they cannot scan"; "a decision on an older revision is refused and
-    changes nothing"; "a deleted passport's revision never comes back"; K: "grows with every change,
-    also within one millisecond or a clock set back".*
+    changes nothing"; under "is refused when the traveller has another name than the one shown":
+    "without a stored record", "with one", "when a sheet of names only fills in the surname and
+    given names" and "and not for another letter case or spacing"; "a deleted passport's revision
+    never comes back"; W: "Renamed while open: it says so, and opens again under the new name"; K:
+    "grows with every change, also within one millisecond or a clock set back".* The decision keeps
+    naming who made it after they were removed from the staff, until a change ends the check. *C, "who
+    checked a passport": "is still named on a %s passport once they have left the staff"; "goes by the
+    name they have now while they are staff"; "goes with the decision, and a decision from before it
+    was kept stays unnamed".*
 30d. **Verified needs a complete, possible set and a number nobody else on the Job Card has.** The
     same number is found whatever its spacing or letter case, in records from before numbers were
     hashed, and when thousands of records share one filler value. Only the place of birth may be
     missing. An expired passport can be verified. A correction needs a
-    reason from the fixed list and takes an incomplete set. *K: "every other field is needed, by its
+    reason from the fixed list and takes an incomplete set. Neither takes a birth or issue date after
+    today, by the day in India. *K: "a birth or issue date after today is refused, and an expiry date
+    is not"; C: "a birth or issue date that has not come yet in India is refused, whatever is
+    decided"; K: "every other field is needed, by its
     name"; "each value must be one a passport can print"; "birth comes before issue, and issue before
     expiry"; C: "a number another traveller on the Job Card holds is refused by name"; "finds the same
     number on the Job Card"; "a word in place of a number is nobody's duplicate"; "an expired
@@ -315,12 +326,14 @@ Test files:
 30k. **The list says `pending` exactly where there is something to check.** That is wherever a scan or
     details are stored, with or without an expiry date, and never because of `Received` alone, which
     answers `none`. A row from before the traveller's copy said `pending` is read by its scan or
-    expiry date, as before. The filter, the column and "Check next traveller" use this answer. *C:
+    expiry date, as before. The filter, the column and "Check next traveller" use this answer. Staff
+    read "Not checked" for it in the list, the filter, the record and the check window. *C:
     "tells details saved without an expiry date from a passport marked Received by hand"; "says
     pending again after a new name, and nothing once the passport is deleted"; "answers for a row
     from before it was told as the list did then"; W: "Each traveller shows the check apart from the
     scan, and none where nothing came in"; "The next traveller can be one whose details came without
-    an expiry date, never one marked by hand".*
+    an expiry date, never one marked by hand"; `src/lib/portal/listFilterConfig.test.js`: "The passport
+    check filter says Not checked and still asks for pending".*
 
 30l. **A sheet or an upload never silently loses saved details.** Another number replaces the set, and
     no old expiry date outlives it. The same number or none leaves verified details as they are, and

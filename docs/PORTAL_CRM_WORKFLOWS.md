@@ -480,22 +480,23 @@ To add a kind, give it an entry in `RECORD_KINDS`, `recordNames.ts`, `recordKind
 
 ## Passport Documents
 
-Every traveller of the list has two separate states. **Passport Scan Status** says whether the passport came in. **Details Check** says whether a person has compared its details with it: Pending, Verified or Correction required. Only the last is amber, because someone has to act on it.
+Every traveller of the list has two separate states. **Passport Scan Status** says whether the passport came in. **Details Check** says whether a person has compared its details with it: Not checked, Verified or Correction required. Only the last is amber, because someone has to act on it.
 
 - Details Check, its filter and **Check details** show only to people who may open the scan. The server's answer for the row decides, and a blank one shows nothing.
-- Pending shows as soon as the CRM stores a scan or any details, whichever fields are among them. A traveller marked Received by hand or by a sheet, with neither, shows no check. The server tells the two apart (`travellerPassportCheck`), and the column, the filter and **Check next traveller** all use its answer. Details without a scan or an expiry date saved before the server told them apart show no check until they change. **Check details** is offered for every passport that came in (`src/lib/portal/passportCheck.ts`).
+- Not checked (`pending` in the code and the API) shows as soon as the CRM stores a scan or any details, whichever fields are among them. A traveller marked Received by hand or by a sheet, with neither, shows no check. The server tells the two apart (`travellerPassportCheck`), and the column, the filter and **Check next traveller** all use its answer. Details without a scan or an expiry date saved before the server told them apart show no check until they change. **Check details** is offered for every passport that came in (`src/lib/portal/passportCheck.ts`).
 
 **Check details** is under More in the row and in the open record. It opens one window: the scan beside the fields from 1024px, and above them on a smaller screen. The viewer is the one of Decrypt & View.
 
 - A field that was read with a doubt says why under it. Place of birth and place of issue always ask to be compared with the scan, because nothing else on the passport confirms them.
 - A date is typed as DD/MM/YYYY and repeated with the month as a word. It needs all four digits of its year: the usual date field completes "05" to 2005, and here that would decide a birth in 1905 wrongly.
-- **Mark verified** needs every field but the place of birth. **Needs correction** needs a reason from the list and may leave fields empty. An expired passport says so and can still be verified.
+- **Mark verified** needs every field but the place of birth. **Needs correction** needs a reason from the list and may leave fields empty. An expired passport says so and can still be verified. A birth or issue date after today in India is refused either way.
+- A decided passport says who decided and when, also after that person was removed from the staff.
 - Control or Command with Enter decides. Enter alone in a field does nothing. After a decision the focus is on **Check next traveller**, which goes through the waiting travellers loaded in the list, in the order they had at the first press.
-- When the passport changed meanwhile, what was typed stays, and **Open it again** shows it beside the new details. Closing asks first when something was typed.
+- A decision counts only for the details and the name in the window. When the passport or the traveller's name changed meanwhile, the window says which, what was typed stays, and **Open it again** shows it beside the new details, under the name as it is now. Closing asks first when something was typed.
 - Someone who may look but not decide gets the details as text.
 - Each opening writes an access record, so the window opens only on a press and never tries again by itself. The details and the scan live in the open window alone and go when it closes, after a decision and on the way to the next traveller.
 
-**Read passports from Google Drive** reads the name and the other details of every passport in a Job Card's folder. The window shows which details were read and which are in doubt, never a value. Applying a name also saves that passport's details as Pending. A traveller who already had details keeps them, and the row says so. Once a passport or its traveller is deleted, applying the same row again brings no details back: upload or type them, or replace the file in Drive and read the names again. The scan itself stays in Drive, so in place of a scan its check has the link **Open the scan in Google Drive**. Drive decides whether the person's own Google account may open it. Once a scan is uploaded, the check shows that one.
+**Read passports from Google Drive** reads the name and the other details of every passport in a Job Card's folder. The window shows which details were read and which are in doubt, never a value. Applying a name also saves that passport's details as Not checked. A traveller who already had details keeps them, and the row says so. Once a passport or its traveller is deleted, applying the same row again brings no details back: upload or type them, or replace the file in Drive and read the names again. The scan itself stays in Drive, so in place of a scan its check has the link **Open the scan in Google Drive**. Drive decides whether the person's own Google account may open it. Once a scan is uploaded, the check shows that one.
 
 ## Forms
 
