@@ -576,8 +576,8 @@ describe("Mounted spreadsheet modal loading boundary", () => {
         Array.from(document.querySelectorAll("section")).find((section) =>
           section.querySelector("h3")?.textContent.startsWith(title)
         )?.textContent;
-      expect(listed("Rows that fit more than one guest")).toBe(
-        "Rows that fit more than one guest 1 row, not uploadedG row 2: Two guests have this name."
+      expect(listed("Rows that could change the wrong guest")).toBe(
+        "Rows that could change the wrong guest 1 row, not uploadedG row 2: Two guests have this name."
       );
       expect(listed("Saved passport details")).toBe(
         "Saved passport details 1 rowG row 3: The saved details stay."
