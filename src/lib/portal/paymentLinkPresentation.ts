@@ -131,25 +131,13 @@ function isLinkPhone(text: string) {
 const MAX_NAME_LENGTH = 100;
 const MAX_PURPOSE_LENGTH = 500;
 
-/** The form's values. A tick is "yes" or empty, since a record's form holds text. */
-export type PaymentLinkDraft = Record<
-  | "amount"
-  | "customerEmail"
-  | "customerName"
-  | "customerPhone"
-  | "expiresInDays"
-  | "purpose"
-  | "sendEmail"
-  | "sendSms",
-  string
->;
-
+/** A tick's value in the form, which holds text only. No tick is "". */
 export const TICKED = "yes";
 
 export function newLinkDraft(
   invoice: { clientName?: string; invoiceNumber: string },
   { leftMinor }: LeftToAsk
-): PaymentLinkDraft {
+) {
   const client = (invoice.clientName ?? "").trim();
   return {
     amount: amountInField(leftMinor),
@@ -162,6 +150,9 @@ export function newLinkDraft(
     sendSms: TICKED,
   };
 }
+
+/** The form's values. */
+export type PaymentLinkDraft = ReturnType<typeof newLinkDraft>;
 
 function amountProblem(text: string, mostMinor: number | null) {
   const minor = readAmount(text);

@@ -2,7 +2,7 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
-import { useRef } from "react";
+import { type RefObject, useRef } from "react";
 import { RecordRows } from "@/components/portal/record/RecordParts";
 import { RecordSection } from "@/components/portal/record/RecordSection";
 import { useRecordFrame } from "@/components/portal/record/recordDrawerContext";
@@ -14,9 +14,15 @@ import { useTrackedQuery } from "@/lib/portal/trackedConvexSubscriptions";
 import { PaymentLinkForm } from "./PaymentLinkForm";
 import { PaymentLinkMade } from "./PaymentLinkMade";
 import { type PaymentLink, PaymentLinkRow } from "./PaymentLinkRow";
-import { usePaymentLinkForm } from "./usePaymentLinkForm";
+import { type MadeLink, type PaymentLinkFormState, usePaymentLinkForm } from "./usePaymentLinkForm";
 
 type LinkInvoice = Pick<PortalInvoiceListRow, "balanceAmount" | "clientName" | "invoiceNumber">;
+
+interface LinksAnswer {
+  canManage: boolean;
+  enabled: boolean;
+  links: PaymentLink[];
+}
 
 const TITLE = "Payment links";
 const ADDED_BY_ITSELF =
@@ -25,7 +31,10 @@ const SWITCHED_OFF =
   "New links are switched off. An Admin can turn on “Cashfree payment links” in Settings, under Live feature controls.";
 
 /** Why there is no New link button, or what the button is for. "" when the links say enough. */
-function stateLine({ enabled, left, links }: { enabled: boolean; left: LeftToAsk; links: number }) {
+function stateLine({ canManage, enabled, links: { length } }: LinksAnswer, left: LeftToAsk) {
+  if (!canManage) {
+    return length === 0 ? "No payment links yet." : "";
+  }
   if (!enabled) {
     return SWITCHED_OFF;
   }
@@ -34,7 +43,7 @@ function stateLine({ enabled, left, links }: { enabled: boolean; left: LeftToAsk
       ? "Open links already ask for everything this invoice still owes."
       : "This invoice has nothing left to ask for.";
   }
-  return links === 0
+  return length === 0
     ? "No payment links yet. Make one to ask the customer for all or part of the balance."
     : "";
 }
@@ -59,15 +68,70 @@ export function PaymentLinksSection({ id, invoice }: { id: string; invoice: Link
   return answer ? <PaymentLinks answer={answer} id={id} invoice={invoice} /> : <Loading />;
 }
 
+function LinkList({
+  apart,
+  links,
+  manage,
+  now,
+  sending,
+}: {
+  /** Sets the list off from the form above it. */
+  apart: boolean;
+  links: readonly PaymentLink[];
+  manage: boolean;
+  now: number;
+  /** A new link's request is on its way: it is the newest one here. */
+  sending: boolean;
+}) {
+  return links.length > 0 ? (
+    <div className={apart ? "mt-6 border-brand-border border-t pt-3.5" : ""}>
+      <RecordRows>
+        {links.map((link, index) => (
+          <PaymentLinkRow
+            beingCreated={sending && index === 0 && link.status === "creating"}
+            key={link.id}
+            link={link}
+            manage={manage}
+            now={now}
+          />
+        ))}
+      </RecordRows>
+    </div>
+  ) : null;
+}
+
+/** The form for a new link, or the link it just made. */
+function NewLink({
+  copyRef,
+  edit,
+  formRef,
+  left,
+  made,
+  onDone,
+}: {
+  copyRef: RefObject<HTMLButtonElement | null>;
+  edit: Omit<PaymentLinkFormState, "made">;
+  formRef: RefObject<HTMLFormElement | null>;
+  left: LeftToAsk;
+  made: MadeLink | null;
+  onDone: () => void;
+}) {
+  if (edit.editing) {
+    return <PaymentLinkForm edit={edit} formRef={formRef} left={left} />;
+  }
+  return made ? <PaymentLinkMade copyRef={copyRef} made={made} onDone={onDone} /> : null;
+}
+
 function PaymentLinks({
-  answer: { canManage, enabled, links },
+  answer,
   id: invoiceId,
   invoice,
 }: {
-  answer: { canManage: boolean; enabled: boolean; links: PaymentLink[] };
+  answer: LinksAnswer;
   id: string;
   invoice: LinkInvoice;
 }) {
+  const { canManage, enabled, links } = answer;
   const now = useActiveOperationReferenceNow(true);
   const frame = useRecordFrame();
   const formRef = useRef<HTMLFormElement>(null);
@@ -79,9 +143,7 @@ function PaymentLinks({
   // The panel is for a link that waits for its payment; after that the row says it all.
   const ready =
     made && (!row || row.status === "active" || row.status === "creating") ? made : null;
-  const line = canManage
-    ? stateLine({ enabled, left, links: links.length })
-    : links.length === 0 && "No payment links yet.";
+  const line = editing ? "" : stateLine(answer, left);
 
   const done = () => {
     edit.forgetMade();
@@ -112,26 +174,16 @@ function PaymentLinks({
       help={canManage && (editing || links.length > 0) ? ADDED_BY_ITSELF : undefined}
       title={TITLE}
     >
-      {editing ? <PaymentLinkForm edit={edit} formRef={formRef} left={left} /> : null}
-      {ready && !editing ? (
-        <PaymentLinkMade copyRef={triggerRef} made={ready} onDone={done} />
-      ) : null}
-      {line && !editing ? <p className="mb-3 text-brand-muted text-sm last:mb-0">{line}</p> : null}
-      {links.length > 0 ? (
-        <div className={editing ? "mt-6 border-brand-border border-t pt-3.5" : ""}>
-          <RecordRows>
-            {links.map((link, index) => (
-              <PaymentLinkRow
-                beingCreated={edit.saving && index === 0 && link.status === "creating"}
-                key={link.id}
-                link={link}
-                manage={canManage}
-                now={now}
-              />
-            ))}
-          </RecordRows>
-        </div>
-      ) : null}
+      <NewLink
+        copyRef={triggerRef}
+        edit={edit}
+        formRef={formRef}
+        left={left}
+        made={ready}
+        onDone={done}
+      />
+      {line ? <p className="mb-3 text-brand-muted text-sm last:mb-0">{line}</p> : null}
+      <LinkList apart={editing} links={links} manage={canManage} now={now} sending={edit.saving} />
     </RecordSection>
   );
 }

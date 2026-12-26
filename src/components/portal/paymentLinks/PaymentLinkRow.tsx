@@ -57,6 +57,123 @@ function useKeptFocus(status: string) {
   return { hold, rowRef };
 }
 
+type LinkActions = ReturnType<typeof usePaymentLinkActions>;
+
+/** The buttons a link's status allows. */
+function RowActions({
+  actions,
+  amountId,
+  can,
+  copy,
+  hold,
+}: {
+  actions: LinkActions;
+  amountId: string;
+  can: { cancel: boolean; check: boolean; copy: boolean };
+  copy: () => void;
+  /** Called before an action whose button can leave with the old status. */
+  hold: () => void;
+}) {
+  if (!(can.copy || can.check || can.cancel)) {
+    return null;
+  }
+  const { checking } = actions;
+  return (
+    <div className="mt-2.5 flex flex-wrap gap-2">
+      {can.copy ? (
+        <Button
+          aria-describedby={amountId}
+          className="portal-small-btn"
+          onClick={copy}
+          type="button"
+        >
+          Copy link
+        </Button>
+      ) : null}
+      {can.check ? (
+        <Button
+          aria-busy={checking || undefined}
+          aria-describedby={amountId}
+          className="portal-small-btn"
+          disabled={checking}
+          focusableWhenDisabled
+          onClick={() => {
+            hold();
+            actions.check();
+          }}
+          type="button"
+        >
+          <SteadyLabel label="Check status" saving={checking} savingLabel="Checking…" />
+        </Button>
+      ) : null}
+      {can.cancel ? (
+        <Button
+          aria-describedby={amountId}
+          className="portal-danger-btn"
+          disabled={checking}
+          onClick={() => {
+            hold();
+            actions.cancel();
+          }}
+          type="button"
+        >
+          Cancel link
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+/** What the last press said. */
+function RowNotes({
+  failed,
+  note,
+  refusedUrl,
+}: {
+  failed: string;
+  note: string;
+  /** The link, when the browser would not copy it. */
+  refusedUrl: string | null;
+}) {
+  return (
+    <>
+      <p className="mt-2 text-brand-dark text-sm empty:hidden" role="status">
+        {note}
+      </p>
+      {failed ? (
+        <p className="mt-2 text-portal-danger text-sm" role="alert">
+          {failed}
+        </p>
+      ) : null}
+      {refusedUrl ? (
+        <p className="mt-2 text-sm" role="alert">
+          <span className="text-portal-danger">
+            Your browser would not copy it. Select the link and copy it by hand:
+          </span>{" "}
+          <span className="select-all break-all text-brand-dark">{refusedUrl}</span>
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+function RowFacts({ link, now }: { link: PaymentLink; now: number }) {
+  const money = moneyText(link);
+  return (
+    <>
+      <p className="mt-0.5 text-brand-dark text-sm [overflow-wrap:anywhere]">
+        {link.customerName}, {link.purpose}
+      </p>
+      {money ? <p className="mt-0.5 text-brand-dark text-sm tabular-nums">{money}</p> : null}
+      <p className={`mt-1 ${META}`}>{sentToText(link.sentTo)}</p>
+      <p className={META}>{expiryText(link, now)}</p>
+      <p className={META}>
+        Made by {link.createdByName} on {formatDisplayDate(link.createdAt)}
+      </p>
+    </>
+  );
+}
+
 export function PaymentLinkRow({
   beingCreated,
   link,
@@ -75,11 +192,12 @@ export function PaymentLinkRow({
   const status = shownStatus(link, now);
   const { hold, rowRef } = useKeptFocus(status);
   const payable = status === "active";
-  const money = moneyText(link);
   const step = beingCreated || actions.note ? "" : nextStep(status, manage);
-  const canCheck = manage && !beingCreated && CHECKABLE.has(link.status);
-  const canCopy = manage && payable && Boolean(link.url);
-  const canCancel = payable && link.canCancel;
+  const can = {
+    cancel: payable && link.canCancel,
+    check: manage && !beingCreated && CHECKABLE.has(link.status),
+    copy: manage && payable && Boolean(link.url),
+  };
   return (
     <li className="py-3.5 outline-none first:pt-0 last:pb-0" ref={rowRef} tabIndex={-1}>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
@@ -91,76 +209,14 @@ export function PaymentLinkRow({
           status={beingCreated ? BEING_CREATED : PAYMENT_LINK_WORDS[status]}
         />
       </div>
-      <p className="mt-0.5 text-brand-dark text-sm [overflow-wrap:anywhere]">
-        {link.customerName}, {link.purpose}
-      </p>
-      {money ? <p className="mt-0.5 text-brand-dark text-sm tabular-nums">{money}</p> : null}
-      <p className={`mt-1 ${META}`}>{sentToText(link.sentTo)}</p>
-      <p className={META}>{expiryText(link, now)}</p>
-      <p className={META}>
-        Made by {link.createdByName} on {formatDisplayDate(link.createdAt)}
-      </p>
+      <RowFacts link={link} now={now} />
       {step ? <p className="mt-2 text-brand-dark text-sm">{step}</p> : null}
-      <p className="mt-2 text-brand-dark text-sm empty:hidden" role="status">
-        {actions.note}
-      </p>
-      {actions.failed ? (
-        <p className="mt-2 text-portal-danger text-sm" role="alert">
-          {actions.failed}
-        </p>
-      ) : null}
-      {refused ? (
-        <p className="mt-2 text-sm" role="alert">
-          <span className="text-portal-danger">
-            Your browser would not copy it. Select the link and copy it by hand:
-          </span>{" "}
-          <span className="select-all break-all text-brand-dark">{link.url}</span>
-        </p>
-      ) : null}
-      {canCopy || canCheck || canCancel ? (
-        <div className="mt-2.5 flex flex-wrap gap-2">
-          {canCopy ? (
-            <Button
-              aria-describedby={amountId}
-              className="portal-small-btn"
-              onClick={copy}
-              type="button"
-            >
-              Copy link
-            </Button>
-          ) : null}
-          {canCheck ? (
-            <Button
-              aria-busy={actions.checking || undefined}
-              aria-describedby={amountId}
-              className="portal-small-btn"
-              disabled={actions.checking}
-              focusableWhenDisabled
-              onClick={() => {
-                hold();
-                actions.check();
-              }}
-              type="button"
-            >
-              <SteadyLabel label="Check status" saving={actions.checking} savingLabel="Checking…" />
-            </Button>
-          ) : null}
-          {canCancel ? (
-            <Button
-              aria-describedby={amountId}
-              className="portal-danger-btn"
-              disabled={actions.checking}
-              onClick={() => {
-                hold();
-                actions.cancel();
-              }}
-              type="button"
-            >
-              Cancel link
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
+      <RowNotes
+        failed={actions.failed}
+        note={actions.note}
+        refusedUrl={refused ? link.url : null}
+      />
+      <RowActions actions={actions} amountId={amountId} can={can} copy={copy} hold={hold} />
     </li>
   );
 }

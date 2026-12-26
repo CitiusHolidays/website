@@ -30,14 +30,43 @@ interface Refused {
   status: number | null;
 }
 
-type LinkAnswer = Refused | { message: string; ok: true; status: PaymentLinkStatus };
-type CreateAnswer = Refused | { id: string; ok: true; status: PaymentLinkStatus; url: string };
+/** Nothing readable came back, so the server may or may not have done it. */
+const NO_ANSWER: Refused = { message: null, ok: false, status: null };
+
+interface Answered {
+  answer: JsonObject;
+  ok: true;
+  status: PaymentLinkStatus;
+}
+
+interface CreatedLink {
+  id: string;
+  ok: true;
+  status: PaymentLinkStatus;
+  url: string;
+}
+
+interface ChangedLink {
+  /** What the server adds to the status, or "". */
+  message: string;
+  ok: true;
+  status: PaymentLinkStatus;
+}
 
 const textOf = (value: JsonValue) => (isRuntimeString(value) ? value.trim() : "");
 
-async function post(path: string, body?: NewPaymentLink) {
+/** The answer's body. {} for a page instead of an answer, such as a proxy's error page. */
+async function readAnswer(response: Response): Promise<JsonObject> {
+  try {
+    const parsed: JsonValue = await response.json();
+    return isJsonObject(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+async function post(path: string, body?: NewPaymentLink): Promise<Refused | Answered> {
   let response: Response;
-  let answer: JsonObject = {};
   try {
     response = await fetch(path, {
       body: JSON.stringify(body ?? {}),
@@ -45,35 +74,30 @@ async function post(path: string, body?: NewPaymentLink) {
       method: "POST",
     });
   } catch {
-    return { answer, refused: { message: null, ok: false, status: null } satisfies Refused };
+    return NO_ANSWER;
   }
-  try {
-    const parsed: JsonValue = await response.json();
-    answer = isJsonObject(parsed) ? parsed : {};
-  } catch {
-    // A page instead of an answer, such as a proxy's error page: treated as no answer below.
+  const { ok, status } = response;
+  const answer = await readAnswer(response);
+  if (!ok) {
+    return { message: textOf(answer.error) || null, ok, status };
   }
-  const { status } = response;
-  return {
-    answer,
-    ok: response.ok,
-    refused: { message: textOf(answer.error) || null, ok: false, status } satisfies Refused,
-  };
+  return isPaymentLinkStatus(answer.status) ? { answer, ok, status: answer.status } : NO_ANSWER;
 }
 
-export async function createPaymentLink(link: NewPaymentLink): Promise<CreateAnswer> {
-  const { answer, ok, refused } = await post(ROUTE, link);
-  const id = textOf(answer.id);
-  return ok && id && isPaymentLinkStatus(answer.status)
-    ? { id, ok: true, status: answer.status, url: textOf(answer.url) }
-    : { ...refused, status: ok ? null : refused.status };
+export async function createPaymentLink(link: NewPaymentLink): Promise<Refused | CreatedLink> {
+  const reply = await post(ROUTE, link);
+  if (!reply.ok) {
+    return reply;
+  }
+  const id = textOf(reply.answer.id);
+  return id ? { id, ok: true, status: reply.status, url: textOf(reply.answer.url) } : NO_ANSWER;
 }
 
-async function act(linkId: string, action: "cancel" | "check"): Promise<LinkAnswer> {
-  const { answer, ok, refused } = await post(`${ROUTE}/${encodeURIComponent(linkId)}/${action}`);
-  return ok && isPaymentLinkStatus(answer.status)
-    ? { message: textOf(answer.message), ok: true, status: answer.status }
-    : refused;
+async function act(linkId: string, action: "cancel" | "check"): Promise<Refused | ChangedLink> {
+  const reply = await post(`${ROUTE}/${encodeURIComponent(linkId)}/${action}`);
+  return reply.ok
+    ? { message: textOf(reply.answer.message), ok: true, status: reply.status }
+    : reply;
 }
 
 export const cancelPaymentLink = (linkId: string) => act(linkId, "cancel");
