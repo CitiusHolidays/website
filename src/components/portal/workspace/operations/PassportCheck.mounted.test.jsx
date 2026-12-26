@@ -457,10 +457,8 @@ describe("The check", () => {
       expect(linesOf(field(label))).toContain("with all four digits of the year.");
       // Leaving the field for the button does not fill the year in either.
       await type(label, short);
-      await act(async () => {
-        field(label).focus();
-        findButton(dialog(), "Mark verified").focus();
-      });
+      await act(async () => field(label).focus());
+      await act(async () => findButton(dialog(), "Mark verified").focus());
       await press("Mark verified");
       expect([calls(DECIDE), field(label).value]).toEqual([[], short]);
       await type(label, full);
