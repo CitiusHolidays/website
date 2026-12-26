@@ -450,6 +450,25 @@ A record from a list opens beside it: from 1024px over the right part of the lis
 
 To add a kind, give it an entry in `RECORD_KINDS`, `recordNames.ts`, `recordKinds.tsx` and `recordPreviews.ts`.
 
+## Passport Documents
+
+Every traveller of the list has two separate states. **Passport Scan Status** says whether the passport came in. **Details Check** says whether a person has compared its details with it: Pending, Verified or Correction required. Only the last is amber, because someone has to act on it.
+
+- Details Check, its filter and **Check details** show only to people who may open the scan. The server's answer for the row decides, and a blank one shows nothing.
+- Pending shows where a scan or an expiry date is on record. A traveller marked Received by hand or by a sheet, with neither, shows no check. Details saved without an expiry date look the same in a row, so they show none either. **Check details** is offered for every passport that came in (`src/lib/portal/passportCheck.ts`).
+
+**Check details** is under More in the row and in the open record. It opens one window: the scan beside the fields from 1024px, and above them on a smaller screen. The viewer is the one of Decrypt & View.
+
+- A field that was read with a doubt says why under it. Place of birth and place of issue always ask to be compared with the scan, because nothing else on the passport confirms them.
+- A date is typed as DD/MM/YYYY and repeated with the month as a word. It needs all four digits of its year: the usual date field completes "05" to 2005, and here that would decide a birth in 1905 wrongly.
+- **Mark verified** needs every field but the place of birth. **Needs correction** needs a reason from the list and may leave fields empty. An expired passport says so and can still be verified.
+- Control or Command with Enter decides. Enter alone in a field does nothing. After a decision the focus is on **Check next traveller**, which goes through the waiting travellers loaded in the list, in the order they had at the first press.
+- When the passport changed meanwhile, what was typed stays, and **Open it again** shows it beside the new details. Closing asks first when something was typed.
+- Someone who may look but not decide gets the details as text.
+- Each opening writes an access record, so the window opens only on a press and never tries again by itself. The details and the scan live in the open window alone and go when it closes, after a decision and on the way to the next traveller.
+
+**Read passports from Google Drive** reads the name and the other details of every passport in a Job Card's folder. The window shows which details were read and which are in doubt, never a value. Applying a name also saves that passport's details as Pending. A traveller who already had details keeps them, and the row says so. The scan itself stays in Drive, so its check has no scan beside the fields until one is uploaded.
+
 ## Forms
 
 Use `PortalForm` in place of `<form>`. On save it checks every field, writes under each what it needs, says how many need attention and moves to the first. A message goes when its field is right. The browser's own message bubbles never show. Rules that a field cannot state itself go in `problems`, by field name. Where a form cannot go, `useFormChecks` does the same.
