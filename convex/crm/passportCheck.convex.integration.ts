@@ -950,6 +950,29 @@ describe("a verified check goes back to pending", () => {
     await expectPending(h, again.revision);
   });
 
+  test.each([
+    ["typed beside it", { expiryDate: "2034-01-01" }],
+    ["typed beside it with the same number", { expiryDate: "2034-01-01", number: "z1234567" }],
+  ])("when one other field is %s, and every other field stays", async (_case, typed) => {
+    const { h } = await verified();
+    const { revision } = await open(h);
+    await upload(h, h.ids.asha, typed);
+    await expectPending(h, revision);
+    expect((await open(h)).fields).toEqual({ ...ASHA_FIELDS, expiryDate: "2034-01-01" });
+    expect(await travellerOf(h, h.ids.asha)).toMatchObject({
+      hasPassportScan: true,
+      passportExpiryDate: "2034-01-01",
+    });
+  });
+
+  test("and another number typed beside a scan replaces the whole set", async () => {
+    const { h } = await verified();
+    await upload(h, h.ids.asha, { number: ROHIT.number });
+    const passport = await passportOf(h, h.ids.asha);
+    expect(passport?.fields).toEqual({ number: ROHIT.number });
+    expect(passport?.row.expiryDate).toBeUndefined();
+  });
+
   test("when the scan is deleted", async () => {
     const { h } = await verified();
     await h

@@ -243,8 +243,8 @@ Test files:
     expiry"; C: "a number another traveller on the Job Card holds is refused by name"; "an expired
     passport can be verified"; "a correction needs a reason, keeps the file and takes incomplete
     fields".*
-30e. **Verified never outlives what was verified.** A new scan, a deleted scan, an import with other
-    details, or another surname, given names or full name (by an edit, an import or an applied scan)
+30e. **Verified never outlives what was verified.** A new scan, a deleted scan, an import with another
+    passport number, or another surname, given names or full name (by an edit, an import or an applied scan)
     puts a decided check back to pending and names nobody as the checker. A check open at that moment
     is refused as stale. *C, "a verified check goes back to pending": "when a new scan is uploaded,
     with or without details"; "when the scan is deleted"; "when an import brings other details, and
@@ -291,6 +291,18 @@ Test files:
     from before it was told as the list did then"; W: "Each traveller shows the check apart from the
     scan, and none where nothing came in"; "The next traveller can be one whose details came without
     an expiry date, never one marked by hand".*
+
+30l. **A sheet or an upload never silently loses saved details.** Another number replaces the set, and
+    no old expiry date outlives it. The same number or none leaves verified details as they are, and
+    changes only the fields it carries in details nobody verified, with the warnings and the Drive
+    scan kept. Typed details beside a new scan do the same to any stored set. The preview and the
+    result say it in the same words, by field name and never by value. Details that cannot be opened
+    stay. *G, "the saved passport details of the guest a row updates": "stay verified when a row with
+    %s differs from them"; "%s, take the fields the row carries and keep the others"; "give way to
+    another passport number, and leave no old expiry date behind"; "say nothing when the row repeats
+    them"; "stay when they cannot be opened, and the row says so"; "keep what two rows of one sheet
+    each bring"; C: "when one other field is %s, and every other field stays"; "and another number
+    typed beside a scan replaces the whole set".*
 
 ## Attempts, stalls and retention
 

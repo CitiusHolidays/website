@@ -203,13 +203,18 @@ export function ImportSummary({
 
 const VISIBLE_ISSUES = 8;
 
-/** Rows of the file that will not be uploaded, each with its sheet, row number and reason. */
+/**
+ * Rows of the file that staff should look at, each with its sheet, row number and reason. They are
+ * not uploaded, unless `uploaded` says that they are.
+ */
 export function ImportIssueList({
   rows,
   title,
+  uploaded = false,
 }: {
   rows: SpreadsheetImportIssueRow[];
   title: string;
+  uploaded?: boolean;
 }) {
   if (rows.length === 0) {
     return null;
@@ -219,7 +224,8 @@ export function ImportIssueList({
       <h3 className="font-medium text-brand-dark text-sm">
         {title}{" "}
         <span className="font-normal text-brand-muted tabular-nums">
-          {formatCount(rows.length, "row")}, not uploaded
+          {formatCount(rows.length, "row")}
+          {uploaded ? null : ", not uploaded"}
         </span>
       </h3>
       <IssueLines rows={rows.slice(0, VISIBLE_ISSUES)} />

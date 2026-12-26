@@ -497,6 +497,14 @@ function PassengerImportPreviewTable({
   );
 }
 
+/** The rows of the file that the preview has something to say about, with their place in it. */
+function rowsWithMessage({ previewById, rows }: PassengerImportView) {
+  return rows.flatMap(({ id, sourceRowNumber, sourceSheet }) => {
+    const message = previewById.get(String(id))?.message;
+    return message ? [{ id, message, sourceRowNumber, sourceSheet }] : [];
+  });
+}
+
 function PassengerImportPreview({ view }: { view: PassengerImportView }) {
   const { createCount, errors, isPreviewing, preview, rows, skipped, updateCount } = view;
   const isKnown = Boolean(preview) && !isPreviewing;
@@ -518,6 +526,11 @@ function PassengerImportPreview({ view }: { view: PassengerImportView }) {
       />
       <ImportIssueList rows={errors} title="Rows needing correction" />
       <ImportIssueList rows={skipped} title="Skipped rows" />
+      <ImportIssueList
+        rows={isKnown ? rowsWithMessage(view) : []}
+        title="Saved passport details"
+        uploaded
+      />
       {view.showRoomSummary ? (
         <RoomSummaryPanel jobCode={view.selectedJob?.jobCode} summary={view.previewRoomSummary} />
       ) : null}

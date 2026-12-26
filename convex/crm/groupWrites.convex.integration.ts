@@ -493,7 +493,7 @@ async function importRow(w: World, fields: Partial<ImportRow>) {
   if (!access) {
     throw new Error("No access");
   }
-  return await w.t.mutation(internal.crm.imports.commitPassengerImportRow, {
+  const result = await w.t.mutation(internal.crm.imports.commitPassengerImportRow, {
     access,
     jobCardId: w.jobCardId,
     row: {
@@ -505,6 +505,10 @@ async function importRow(w: World, fields: Partial<ImportRow>) {
       ...fields,
     },
   });
+  if (!("travellerId" in result)) {
+    throw new Error("expected a saved row");
+  }
+  return result;
 }
 const flight = {
   airline: "AI",

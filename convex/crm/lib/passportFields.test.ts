@@ -5,7 +5,13 @@ import {
   encryptPassportFields,
 } from "../../lib/encryption";
 import { decryptPassportPayloadJson } from "../../lib/passportPayloadCrypto";
-import { knownPassportFields, type PassportFields } from "./passportFields";
+import {
+  arrivingPassportDetails,
+  knownPassportFields,
+  mergedPassportFields,
+  PASSPORT_DETAIL_FIELDS,
+  type PassportFields,
+} from "./passportFields";
 
 const previousKey = process.env.ENCRYPTION_KEY;
 beforeAll(() => {
@@ -61,5 +67,36 @@ describe("encrypted passport fields", () => {
       number: "Z1234567",
     });
     expect(await readBack(old)).toEqual([before, before]);
+  });
+});
+
+describe("details that arrive beside stored ones", () => {
+  /** Every set in which each of these fields is absent, stored as now, or another value. */
+  const sets = (["number", "sex", "expiryDate"] as const).reduce<PassportFields[]>(
+    (found, field) =>
+      found.flatMap((set) => [
+        set,
+        { ...set, [field]: FULL[field] },
+        { ...set, [field]: `OTHER ${field}` },
+      ]),
+    [{}]
+  );
+
+  test("only another passport number loses a stored field, and only unverified ones change", () => {
+    for (const stored of sets) {
+      for (const incoming of sets) {
+        for (const verified of [true, false]) {
+          const { kind } = arrivingPassportDetails({ incoming, stored, verified });
+          const otherNumber =
+            Boolean(stored.number && incoming.number) && stored.number !== incoming.number;
+          expect(kind === "replace").toBe(otherNumber);
+          expect(kind === "merge" && verified).toBe(false);
+          const merged = mergedPassportFields(stored, incoming);
+          for (const field of PASSPORT_DETAIL_FIELDS) {
+            expect(merged[field]).toBe(incoming[field] ?? stored[field]);
+          }
+        }
+      }
+    }
   });
 });

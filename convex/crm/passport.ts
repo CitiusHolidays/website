@@ -10,8 +10,8 @@ import { jobCardRecordGrant, PERMISSIONS, requireStaff } from "./lib";
 import { passportMetadataResultValidator } from "./operationsReturnContracts";
 import {
   passportDetailsOf,
-  passportPayloadAddsNothing,
   patchPassportTraveller,
+  planPassportWrite,
   savePassportDetails,
 } from "./passportDetailsWrite";
 import { normalizePassportExpiryDate } from "./passportExpiry";
@@ -68,6 +68,10 @@ export const getPassportMetadata = query({
   returns: passportMetadataResultValidator,
 });
 
+/**
+ * Stores an uploaded scan and the details typed beside it. When staff typed only some of the stored
+ * details, nothing is written and the stored payload comes back for the action to merge.
+ */
 export const savePassportMetadata = internalMutation({
   args: {
     createdBy: v.string(),
@@ -75,6 +79,8 @@ export const savePassportMetadata = internalMutation({
     expiryDate: v.optional(v.string()),
     fileName: v.string(),
     lastFour: v.optional(v.string()),
+    /** The typed details merged with the stored ones, once an earlier call asked for that. */
+    mergedPayload: v.optional(v.string()),
     mimeType: v.string(),
     passportNumberHash: v.optional(v.string()),
     storageId: v.id("_storage"),
@@ -86,43 +92,43 @@ export const savePassportMetadata = internalMutation({
       args.travellerId,
       PERMISSIONS.MANAGE_VISA
     );
-    await invalidateDocumentPreviewSource(ctx, "passport", String(traveller._id));
-    // A new scan sent without details, or with the ones already stored, keeps the stored ones.
-    // The file is new either way, so the staff check starts again.
+    const typed = {
+      encryptedPayload: args.encryptedPayload,
+      expiryDate: normalizePassportExpiryDate(args.expiryDate),
+      lastFour: args.lastFour,
+      passportNumberHash: args.passportNumberHash,
+    };
+    // The file is new, so no earlier check protects the stored details from what staff type now.
+    const plan = await planPassportWrite({
+      existing,
+      incoming: typed,
+      mergedPayload: args.mergedPayload,
+      verified: false,
+    });
+    if (plan.kind === "needsMerge") {
+      return { mergeWith: plan.storedPayload };
+    }
     const displacedStorageId = existing?.storageId ?? null;
-    const kept =
-      existing &&
-      (await passportPayloadAddsNothing(existing.encryptedPayload, args.encryptedPayload))
-        ? existing
-        : null;
+    await invalidateDocumentPreviewSource(ctx, "passport", String(traveller._id));
     await savePassportDetails(ctx, {
       createdBy: args.createdBy,
-      details: kept
-        ? {
-            driveFileId: kept.driveFileId,
-            encryptedPayload: kept.encryptedPayload,
-            expiryDate: kept.expiryDate,
-            lastFour: kept.lastFour,
-            passportNumberHash: kept.passportNumberHash ?? args.passportNumberHash,
-          }
-        : {
-            encryptedPayload: args.encryptedPayload,
-            expiryDate: normalizePassportExpiryDate(args.expiryDate),
-            lastFour: args.lastFour,
-            passportNumberHash: args.passportNumberHash,
-          },
+      // Typed details replace stored ones that cannot be opened: nothing can be merged with those.
+      details: plan.kind === "unreadable" ? typed : plan.details,
       existing,
       file: { fileName: args.fileName, mimeType: args.mimeType, storageId: args.storageId },
       now: Date.now(),
       travellerId: traveller._id,
       // Still true of the details that stay.
-      warnings: kept?.checkWarnings,
+      warnings: plan.kind === "unreadable" ? undefined : plan.warnings,
     });
     await scheduleDocumentPreviewPreparation(ctx, "passport", String(traveller._id));
 
-    return displacedStorageId;
+    return { displacedStorageId };
   },
-  returns: v.union(v.id("_storage"), v.null()),
+  returns: v.union(
+    v.object({ displacedStorageId: v.union(v.id("_storage"), v.null()) }),
+    v.object({ mergeWith: v.string() })
+  ),
 });
 
 export const deletePassportMetadata = internalMutation({

@@ -1,11 +1,14 @@
 import { ConvexError, type Infer, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { propertiesWhen } from "../lib/runtimeValues";
 import {
   buildTravellerMatchIndex,
   findGuestByNameParts,
   findTravellerMatchInIndex,
   guestsByNameKey,
+  PassportMergeNeeded,
+  planImportedPassport,
   processImportRows,
   summarizeRoomTypesFromRows,
 } from "./importProcessor";
@@ -72,17 +75,26 @@ export async function previewPassengerImportRowsHandler(
     throw new ConvexError("Invalid Job Card id");
   }
   const { scope } = await requireWritableJob(ctx, args.access, jobCardId);
-  const { guestsByName, ...matchIndex } = await buildTravellerMatchIndex(ctx, jobCardId, scope);
-  const results = args.rows.map((row) => {
-    const match =
-      findTravellerMatchInIndex(matchIndex, row) ?? findGuestByNameParts(guestsByName, row);
-    return {
-      action: match ? ("update" as const) : ("create" as const),
-      id: row.id,
-      travellerId: match?._id ?? null,
-      travellerName: match ? match.fullName : "",
-    };
-  });
+  const { guestsByName, passports, ...matchIndex } = await buildTravellerMatchIndex(
+    ctx,
+    jobCardId,
+    scope
+  );
+  const results = await Promise.all(
+    args.rows.map(async (row) => {
+      const match =
+        findTravellerMatchInIndex(matchIndex, row) ?? findGuestByNameParts(guestsByName, row);
+      const saved = match ? passports.get(match._id) : undefined;
+      const message = saved && (await planImportedPassport(row, saved))?.message;
+      return {
+        action: match ? ("update" as const) : ("create" as const),
+        id: row.id,
+        ...propertiesWhen(message, () => ({ message })),
+        travellerId: match?._id ?? null,
+        travellerName: match ? match.fullName : "",
+      };
+    })
+  );
   return { roomSummary: summarizeRoomTypesFromRows(args.rows), rows: results };
 }
 
@@ -117,12 +129,18 @@ async function resolveBoundedTravellerMatch(
     .unique();
 }
 
+/**
+ * Saves one row. When the row changes only some of the guest's saved passport details, nothing is
+ * written and the saved payload comes back: the action merges the two and sends the row again with
+ * `mergedPassportPayload`.
+ */
 export async function commitPassengerImportRowHandler(
   ctx: MutationCtx,
   args: {
     access: PortalAccess;
     expectedTravellerId?: Id<"travellers">;
     jobCardId: Id<"jobCards">;
+    mergedPassportPayload?: string;
     row: PassengerImportRow;
   }
 ) {
@@ -164,9 +182,19 @@ export async function commitPassengerImportRowHandler(
     job,
     jobCardId,
     matchIndex,
+    mergedPassportPayload: args.mergedPassportPayload,
     rows: [args.row],
     scope,
+  }).catch((error: unknown) => {
+    // It is thrown before the row's first write, so there is nothing to undo.
+    if (error instanceof PassportMergeNeeded) {
+      return error;
+    }
+    throw error;
   });
+  if (result instanceof PassportMergeNeeded) {
+    return { mergePassportWith: result.storedPayload };
+  }
   const [travellerId] = result.committedTravellerIds;
   if (!travellerId) {
     throw new ConvexError("Passenger import row did not commit");

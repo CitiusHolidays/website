@@ -15,6 +15,26 @@ export const PASSPORT_DETAIL_FIELDS = [
 
 export type PassportDetailField = (typeof PASSPORT_DETAIL_FIELDS)[number];
 
+/** Each field in the words staff read inside a sentence. */
+export const PASSPORT_FIELD_WORDS = {
+  dateOfBirth: "date of birth",
+  expiryDate: "expiry date",
+  issueDate: "issue date",
+  nationality: "nationality",
+  number: "passport number",
+  placeOfBirth: "place of birth",
+  placeOfIssue: "place of issue",
+  sex: "sex",
+} as const satisfies Record<PassportDetailField, string>;
+
+/** Fields as one list in a sentence: "sex, issue date and expiry date". */
+export function passportFieldWords(fields: readonly PassportDetailField[]) {
+  const words = fields.map((field) => PASSPORT_FIELD_WORDS[field]);
+  return words.length > 1
+    ? `${words.slice(0, -1).join(", ")} and ${words.slice(-1)}`
+    : (words[0] ?? "");
+}
+
 export interface PassportFields {
   dateOfBirth?: string;
   expiryDate?: string;
@@ -68,4 +88,54 @@ export function knownPassportFields(payload: Partial<Record<string, string>>): P
     }
   }
   return fields;
+}
+
+const SPACES = /\s+/g;
+const INDIAN = new Set(["INDIA", "INDIAN"]);
+
+/** One value as compared, so the same value in another letter case or spacing is not a change. */
+function comparable(field: PassportDetailField, value: string | undefined) {
+  const text = (value ?? "").toUpperCase().replace(SPACES, field === "number" ? "" : " ");
+  return field === "nationality" && INDIAN.has(text) ? "IND" : text;
+}
+
+/** The fields the incoming set knows and the stored one does not hold with the same value. */
+export function differingPassportFields(stored: PassportFields, incoming: PassportFields) {
+  return passportFieldNames(incoming).filter(
+    (field) => comparable(field, stored[field]) !== comparable(field, incoming[field])
+  );
+}
+
+/** The stored fields with the ones the incoming set really changes; the rest keep their spelling. */
+export function mergedPassportFields(stored: PassportFields, incoming: PassportFields) {
+  const merged = { ...stored };
+  for (const field of differingPassportFields(stored, incoming)) {
+    merged[field] = incoming[field];
+  }
+  return merged;
+}
+
+/**
+ * What details that arrive from a sheet or beside an upload do to the ones already stored.
+ * `replace`: another passport number, so another passport. `keep`: a person verified the stored
+ * ones. `merge`: the fields that arrive win and every other field stays.
+ */
+export type ArrivingPassportDetails =
+  | { differs: PassportDetailField[]; kind: "keep" | "merge" }
+  | { kind: "replace" | "same" };
+
+export function arrivingPassportDetails(input: {
+  incoming: PassportFields;
+  stored: PassportFields;
+  verified: boolean;
+}): ArrivingPassportDetails {
+  const { incoming, stored, verified } = input;
+  const differs = differingPassportFields(stored, incoming);
+  if (differs.length === 0) {
+    return { kind: "same" };
+  }
+  if (stored.number && differs.includes("number")) {
+    return { kind: "replace" };
+  }
+  return { differs, kind: verified ? "keep" : "merge" };
 }

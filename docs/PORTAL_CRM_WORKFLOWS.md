@@ -345,9 +345,21 @@ leaves the stored ones, and their check, alone. A passenger sheet still sets the
 
 A staff check marks a traveller's passport verified or in need of a correction
 ([ADR 0022](adr/0022-passport-details-from-the-scan-and-a-staff-check.md)). It goes back to pending
-when a new scan is uploaded, the scan is deleted, a sheet brings other passport details, or the
+when a new scan is uploaded, the scan is deleted, a sheet brings another passport number, or the
 traveller's surname, given names or full name changes, whether by an edit, a sheet or a name applied
 from a Drive scan. A sheet or a save that repeats what is stored leaves it as it is.
+
+A sheet never silently loses saved passport details:
+
+- **Another passport number** is a new passport. Its details replace the saved ones.
+- **The same number, or none, for a verified passport** changes nothing. The row says which fields
+  differ.
+- **The same number, or none, for a passport nobody verified** changes the fields the row carries and
+  keeps every other one. The row says which fields change.
+
+The import window lists these rows under **Saved passport details** before the upload, and the
+reconciliation report repeats them after it. They name fields, never values. Typing only some fields
+beside a new scan also keeps the others, unless the typed number is another one.
 
 Any passenger-family sheet may carry Parent/Guardian name and contact columns (a second pair such
 as Parent 2 / Guardian 2, or one cell naming two people joined by "&", "and" or "/") plus Minor or

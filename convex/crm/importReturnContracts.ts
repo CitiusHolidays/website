@@ -21,6 +21,8 @@ export const passengerImportPreviewResultValidator = v.object({
     v.object({
       action: v.union(v.literal("create"), v.literal("update")),
       id: v.string(),
+      /** What the row does to the guest's saved passport details, as the import will report it. */
+      message: v.optional(v.string()),
       travellerId: v.union(v.id("travellers"), v.null()),
       travellerName: v.string(),
     })

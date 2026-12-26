@@ -36,8 +36,9 @@ scan stores no passport file in the CRM.
 window offers "Open the scan in Google Drive" in place of the scan. The CRM fetches nothing for this
 and gives nobody access: Drive decides whether the person's own Google account may open the file. A
 scan stored in the CRM is shown instead, and the id is then not returned. A staff decision and a new
-name keep the id. It goes when an upload or a sheet replaces the details, and with the record when
-the scan is deleted or retention clears it. Only the opened check tells it: never a list row, a
+name keep the id, and so does a sheet that changes only some of the details. It goes when an upload
+or a sheet brings another passport, and with the record when the scan is deleted or retention clears
+it. Only the opened check tells it: never a list row, a
 sheet, an activity entry or an error.
 
 **One encrypted record.** Details from an upload, an import, a scan and a check are the same
@@ -62,13 +63,29 @@ decision, so every record from before this decision is pending and nothing had t
 - *Correction required* needs one reason from a fixed list. There is no free text, because people
   paste passport numbers into notes.
 
+**A sheet or an upload never silently loses saved details.** The passport number says whose details
+they are (`arrivingPassportDetails`):
+
+- another number than the stored one is another passport, and its details replace the whole set;
+- the same number, or none, beside details a person verified: a sheet changes nothing, and the row's
+  message names the fields in which it differs;
+- the same number, or none, beside details nobody verified: the fields that arrive win, every other
+  field stays with its warnings and its scan, and the row's message names the fields that change.
+
+Details typed beside a new scan follow the last rule even when the stored ones were verified, because
+the file they were compared with is gone. The import preview decides with the same code as the import,
+so both say the same. A row never replaces stored details that cannot be opened, and says so. No
+message holds a value. Only a Node action can encrypt, so the mutation that finds a merge writes
+nothing and hands back the stored ciphertext; the action merges and calls again, and the mutation
+takes the result only if it holds the very fields it would merge itself.
+
 **Verified never outlives what was verified.** The check compared one name and one set of fields
 with one document. It goes back to pending, with nobody named as the checker, when any of these
 changes:
 
 - the scan file: a new upload, or the scan deleted;
-- the details: an import that brings any field the stored set does not have with the same value,
-  which replaces the whole stored set;
+- the details: an import that brings another passport number, or fills in or changes a field of a set
+  nobody verified;
 - the traveller's surname, given names or full name, whoever writes it: an edit, an import or an
   applied scan row.
 

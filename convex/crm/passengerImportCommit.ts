@@ -6,6 +6,7 @@ import { ConvexError } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
+import { mergePassportPayloads } from "../lib/encryption";
 import { propertiesWhen } from "../lib/runtimeValues";
 import { passengerImportBatchCount, passengerImportBatchRowCount } from "./importBatchPolicy";
 import {
@@ -39,6 +40,10 @@ import type {
 const SOURCE_DIGEST_PATTERN = /^[0-9a-f]{64}$/i;
 const ACTIVE_BATCH_RETRY_INTERVAL_MS = 250;
 const ACTIVE_BATCH_RETRY_LIMIT = 80;
+/** A merge is asked for again only when someone changes the same passport in between. */
+const PASSPORT_MERGE_ATTEMPTS = 4;
+const PASSPORT_KEEPS_CHANGING_MESSAGE =
+  "This guest's passport details changed while the row was saved. Retry the import.";
 
 const recordPassengerImportOperationBatchRef = makeFunctionReference<
   "mutation",
@@ -105,7 +110,8 @@ export type PassengerImportCommitResult = PassengerImportCommitSummary & {
   total: number;
 };
 
-type CommittedPassengerRow = Awaited<ReturnType<typeof commitPassengerImportRowHandler>>;
+type PassengerRowCommit = Awaited<ReturnType<typeof commitPassengerImportRowHandler>>;
+type CommittedPassengerRow = Extract<PassengerRowCommit, { travellerId: Id<"travellers"> }>;
 type PassengerImportBatchClaim = Awaited<
   ReturnType<typeof claimPassengerImportOperationBatchHandler>
 >;
@@ -262,6 +268,37 @@ function recordFailedRow(
   result.rowResults = (result.rowResults ?? []).concat(failedRowResult(row, message));
 }
 
+/**
+ * Commits one row, merging its passport details with the saved ones whenever the transaction finds
+ * that the row changes only some of them.
+ */
+async function commitRow(
+  ctx: ActionCtx,
+  args: {
+    access: PortalAccess;
+    expectedTravellerId?: Id<"travellers">;
+    jobCardId: Id<"jobCards">;
+    row: InternalPassengerImportRow;
+  }
+): Promise<CommittedPassengerRow> {
+  let mergedPassportPayload: string | undefined;
+  for (let attempt = 0; attempt < PASSPORT_MERGE_ATTEMPTS; attempt += 1) {
+    // biome-ignore lint/performance/noAwaitInLoops: each attempt merges what the last one found.
+    const result: PassengerRowCommit = await ctx.runMutation(
+      internal.crm.imports.commitPassengerImportRow,
+      { ...args, ...propertiesWhen(mergedPassportPayload, () => ({ mergedPassportPayload })) }
+    );
+    if (result.mergePassportWith === undefined) {
+      return result;
+    }
+    mergedPassportPayload = mergePassportPayloads(
+      result.mergePassportWith,
+      args.row.encryptedPassportPayload ?? ""
+    );
+  }
+  throw new ConvexError(PASSPORT_KEEPS_CHANGING_MESSAGE);
+}
+
 async function commitPreparedRow(
   ctx: ActionCtx,
   access: PortalAccess,
@@ -274,15 +311,12 @@ async function commitPreparedRow(
 ) {
   const matchId = expectedTravellerId(state, row);
   try {
-    const rowResult: CommittedPassengerRow = await ctx.runMutation(
-      internal.crm.imports.commitPassengerImportRow,
-      {
-        access,
-        ...propertiesWhen(matchId, () => ({ expectedTravellerId: matchId })),
-        jobCardId,
-        row,
-      }
-    );
+    const rowResult = await commitRow(ctx, {
+      access,
+      ...propertiesWhen(matchId, () => ({ expectedTravellerId: matchId })),
+      jobCardId,
+      row,
+    });
     recordSuccessfulRow(state, result, row, rowResult);
   } catch (error) {
     recordFailedRow(result, batchId, rowIndex, row, error);

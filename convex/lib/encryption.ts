@@ -1,7 +1,12 @@
 "use node";
 
 import crypto from "node:crypto";
-import { type PassportFields, UNKNOWN_PASSPORT_VALUE } from "../crm/lib/passportFields";
+import {
+  knownPassportFields,
+  mergedPassportFields,
+  type PassportFields,
+  UNKNOWN_PASSPORT_VALUE,
+} from "../crm/lib/passportFields";
 import { isRuntimeObject, isRuntimeString } from "./runtimeValues";
 
 const ALGORITHM = "aes-256-gcm";
@@ -184,4 +189,12 @@ export function decryptPassportDetails(
   encryptedDetails: string
 ): PassportDetailsPayload & { encryptedAt: string; issueDate?: string } {
   return decrypt(encryptedDetails, true);
+}
+
+/** The stored details with what the incoming ones change (`mergedPassportFields`), as one payload. */
+export function mergePassportPayloads(stored: string, incoming: string): string {
+  const [storedFields, incomingFields] = [stored, incoming].map((payload) =>
+    knownPassportFields({ ...decryptPassportDetails(payload) })
+  );
+  return encryptPassportFields(mergedPassportFields(storedFields, incomingFields));
 }

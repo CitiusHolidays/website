@@ -1,17 +1,23 @@
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { decryptPassportPayloadJson } from "../lib/passportPayloadCrypto";
+import { decryptPassportPayloadJson, hashPassportNumber } from "../lib/passportPayloadCrypto";
 import type { RuntimeObject } from "../lib/runtimeValues";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import { pendingPassportCheck } from "./lib/passportCheckRules";
 import {
+  type ArrivingPassportDetails,
+  arrivingPassportDetails,
   knownPassportFields,
-  type PassportDetailField,
+  mergedPassportFields,
+  PASSPORT_DETAIL_FIELDS,
+  type PassportFields,
   passportFieldNames,
+  passportFieldWords,
 } from "./lib/passportFields";
 import { sameTravellerName } from "./lib/travellerNames";
 import { buildTravellerListSearchText, markListSearchDirty } from "./listSearch";
+import { normalizePassportExpiryDate } from "./passportExpiry";
 
 /**
  * The writes to a traveller's `passportDetails` and the copies of them on the traveller row. A
@@ -33,36 +39,6 @@ export async function passportDetailsOf(
 export async function readPassportPayload(ciphertext: string) {
   const payload = await decryptPassportPayloadJson(ciphertext);
   return payload && knownPassportFields(payload);
-}
-
-const SPACES = /\s+/g;
-const INDIAN = new Set(["INDIA", "INDIAN"]);
-
-/** One value as compared, so a re-import in another letter case is not a change. */
-function comparable(field: PassportDetailField, value: string | undefined) {
-  const text = (value ?? "").toUpperCase().replace(SPACES, field === "number" ? "" : " ");
-  return field === "nationality" && INDIAN.has(text) ? "IND" : text;
-}
-
-/**
- * Whether storing the incoming payload would tell the CRM nothing new: every field it knows is
- * stored already with the same value. Such a write must leave the details alone, or it would
- * replace the fields it does not know with "unknown".
- */
-export async function passportPayloadAddsNothing(stored: string, incoming: string) {
-  const next = await readPassportPayload(incoming);
-  if (!next) {
-    return false;
-  }
-  const names = passportFieldNames(next);
-  if (names.length === 0) {
-    return true;
-  }
-  const current = await readPassportPayload(stored);
-  return (
-    current !== null &&
-    names.every((field) => comparable(field, current[field]) === comparable(field, next[field]))
-  );
 }
 
 /** Patches the traveller's copies of the passport state and keeps the list search in step. */
@@ -101,6 +77,117 @@ export type StoredPassportDetails = Pick<
   Doc<"passportDetails">,
   "driveFileId" | "encryptedPayload" | "expiryDate" | "lastFour" | "passportNumberHash"
 >;
+
+/** What is stored for these fields: the payload, and the few facts lists and searches need. */
+async function storedDetailsOf(
+  encryptedPayload: string,
+  fields: PassportFields,
+  driveFileId: string | undefined
+): Promise<StoredPassportDetails> {
+  return {
+    driveFileId,
+    encryptedPayload,
+    expiryDate: normalizePassportExpiryDate(fields.expiryDate),
+    lastFour: fields.number?.slice(-4),
+    passportNumberHash: fields.number ? await hashPassportNumber(fields.number) : undefined,
+  };
+}
+
+/**
+ * What arriving details do to a traveller's record. `needsMerge` writes nothing yet: only a Node
+ * action can encrypt, so it merges the two payloads and asks again. `message` tells staff about
+ * details that were saved already, by field name and never by value.
+ */
+export type PassportWritePlan =
+  | { kind: "needsMerge"; message?: string; storedPayload: string }
+  | {
+      details: StoredPassportDetails;
+      kind: "keep" | "save";
+      message?: string;
+      warnings?: Doc<"passportDetails">["checkWarnings"];
+    }
+  | { kind: "unreadable"; message: string };
+
+const UNREADABLE_DETAILS_MESSAGE =
+  "The saved passport details cannot be opened, so this row's were not added. Open the passport check and enter them there.";
+
+function arrivingDetailsMessage(arriving: ArrivingPassportDetails) {
+  switch (arriving.kind) {
+    case "keep":
+      return `The verified passport details stay as they are. This row has a different ${passportFieldWords(arriving.differs)}.`;
+    case "merge":
+      return `This row changes the saved ${passportFieldWords(arriving.differs)}. The passport then needs a staff check.`;
+    case "replace":
+      return "This row has another passport number, so its details replace the saved ones. The passport then needs a staff check.";
+    case "same":
+      return;
+    default: {
+      const unhandled: never = arriving;
+      return unhandled;
+    }
+  }
+}
+
+/** Whether a payload holds exactly these fields, so what is written is what was decided here. */
+async function holdsExactly(payload: string | undefined, fields: PassportFields) {
+  const held = payload ? await readPassportPayload(payload) : null;
+  return held !== null && PASSPORT_DETAIL_FIELDS.every((field) => held[field] === fields[field]);
+}
+
+/**
+ * Decides, before anything is written, what details from a sheet or beside an upload do to the
+ * stored record (`arrivingPassportDetails`). `verified` says whether a person's check protects the
+ * stored ones from this write. A merged payload is taken only when it holds the very fields this
+ * transaction merges, so a record that changed since the action read it is merged again.
+ */
+export async function planPassportWrite(input: {
+  existing: Doc<"passportDetails"> | null;
+  incoming: StoredPassportDetails;
+  mergedPayload?: string;
+  verified: boolean;
+}): Promise<PassportWritePlan> {
+  const { existing, incoming, mergedPayload, verified } = input;
+  if (!existing) {
+    return { details: incoming, kind: "save" };
+  }
+  const [fields, stored] = await Promise.all([
+    readPassportPayload(incoming.encryptedPayload),
+    readPassportPayload(existing.encryptedPayload),
+  ]);
+  // A record from before the number was stored in this form gets its facts with the first write.
+  const kept = stored
+    ? await storedDetailsOf(existing.encryptedPayload, stored, existing.driveFileId)
+    : existing;
+  if (fields && passportFieldNames(fields).length === 0) {
+    return { details: kept, kind: "keep", warnings: existing.checkWarnings };
+  }
+  if (!(fields && stored)) {
+    return { kind: "unreadable", message: UNREADABLE_DETAILS_MESSAGE };
+  }
+  const arriving = arrivingPassportDetails({ incoming: fields, stored, verified });
+  // Filling in a record that held no details changes nothing staff saved.
+  const message =
+    passportFieldNames(stored).length > 0 ? arrivingDetailsMessage(arriving) : undefined;
+  if (arriving.kind === "same" || arriving.kind === "keep") {
+    return { details: kept, kind: "keep", message, warnings: existing.checkWarnings };
+  }
+  if (arriving.kind === "replace") {
+    return { details: incoming, kind: "save", message };
+  }
+  const merged = mergedPassportFields(stored, fields);
+  for (const encryptedPayload of [incoming.encryptedPayload, mergedPayload]) {
+    // biome-ignore lint/performance/noAwaitInLoops: the merged payload is opened only when needed.
+    if (encryptedPayload && (await holdsExactly(encryptedPayload, merged))) {
+      return {
+        details: await storedDetailsOf(encryptedPayload, merged, existing.driveFileId),
+        kind: "save",
+        message,
+        warnings: existing.checkWarnings,
+      };
+    }
+  }
+  return { kind: "needsMerge", message, storedPayload: existing.encryptedPayload };
+}
 
 /**
  * Ends the staff check when a write changes the traveller's name, because the check compared that
