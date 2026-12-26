@@ -545,7 +545,10 @@ function PassengerImportPreview({ view }: { view: PassengerImportView }) {
         ]}
       />
       <ImportIssueList rows={errors} title="Rows needing correction" />
-      <ImportIssueList rows={isKnown ? refused : []} title="Rows that fit more than one guest" />
+      <ImportIssueList
+        rows={isKnown ? refused : []}
+        title="Rows that could change the wrong guest"
+      />
       <ImportIssueList rows={skipped} title="Skipped rows" />
       <ImportIssueList rows={isKnown ? uploaded : []} title="Saved passport details" uploaded />
       {view.showRoomSummary ? (
