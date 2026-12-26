@@ -44,6 +44,20 @@ export function canViewPassportScansInWorkspace(access) {
 }
 
 /**
+ * Reading passport names from a Google Drive folder (Passport Name Scan, ADR 0021) needs the
+ * passport upload authority: manage:visa from an office role, never the Tour Manager role or an
+ * external tour manager. Mirrors `canScanPassportNamesInStaffWorkspace` in
+ * convex/crm/passportPolicy.ts; the server also requires office scope on the Job Card.
+ */
+export function canScanPassportNamesInWorkspace(access) {
+  if (isExternalTourManager(access)) {
+    return false;
+  }
+  const roles = (access?.roles ?? []).filter((role) => role !== "Tour Manager");
+  return getPermissionsForRoles(roles).includes(PORTAL_PERMISSIONS.MANAGE_VISA);
+}
+
+/**
  * Passport expiry dates reach visa and ticketing staff (Ticketing books against them) but never
  * a Tour Manager-only user. Mirrors `holdsPassportExpiryAuthority` in
  * convex/crm/passportPolicy.ts; the server also requires office scope on the Job Card.
