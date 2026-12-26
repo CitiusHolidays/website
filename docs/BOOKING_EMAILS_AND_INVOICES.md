@@ -10,17 +10,19 @@ staff-entered receivables record and are unchanged.
 ## Flow
 
 ```text
-create-order ─► pending Booking ─► Razorpay checkout
+create-order ─► pending Booking ─► Cashfree checkout
                                      │
      /api/verify-payment (checkout) ─┤─► bookings.confirmBookingByOrderId
-  webhook payment.captured (backup) ─┘        │ first accepted confirmation only
+   webhook PAYMENT_SUCCESS (backup) ─┘        │ first accepted confirmation only
                                               ├─► seats debited, payment event recorded
                                               └─► schedules bookingPaymentFollowUps
                                                     ├─► GST invoice issued (or recorded as not configured)
                                                     └─► confirmation email queued
-  webhook refund.created ─► bookings.markRefundedByPaymentId
-                                              │ accepted confirmed → refunded only
-                                              └─► schedules the follow-up ─► refund email queued
+  webhook REFUND_STATUS or
+          AUTO_REFUND_STATUS ─► bookings.markRefundedByPaymentId
+                                              ├─► a full payment is left: no email
+                                              └─► every full payment has gone back:
+                                                  schedules the follow-up ─► refund email queued
 ```
 
 The payment mutation only schedules the follow-up, and the schedule commits with the payment
@@ -32,20 +34,33 @@ the Convex logs.
 ## Exactly once
 
 - A booking is confirmed by whichever arrives first: the checkout verification or the
-  `payment.captured` webhook. Every later path, and every replay of either, takes the
-  already-confirmed branch and issues no invoice and queues no email.
+  `PAYMENT_SUCCESS_WEBHOOK` notification. Every later path, and every replay of either, takes the
+  already-confirmed branch and issues no invoice and queues no email. The one exception, a further
+  payment after a refund, is described below.
 - A payment whose amount or currency does not match the booking never confirms it, so it
   issues no invoice and queues no email; the booking records the mismatch for staff.
-- A payment held for staff (sold out after payment, for example) or refunded before its capture
-  issues no invoice and queues no email either; see
+- A payment held for staff (sold out after payment, for example) issues no invoice and queues no
+  email while it is held. Once every full payment has gone back in full, also when we heard of the
+  refund before the payment, the customer gets the refund email; see
   [Payments held for staff](BOOKING_PAYMENT_TRANSITIONS.md#payments-held-for-staff).
-- Each email kind has one event identity per booking: `booking_confirmation/<bookingId>`,
-  `booking_invoice_ready/<bookingId>`, and `booking_refund/<bookingId>`. The notification outbox
-  holds one job per event and recipient, so even a repeated enqueue reuses the same job.
+- Each email has one event identity: `booking_confirmation/<bookingId>/<paymentId>` and
+  `booking_refund/<bookingId>/<paymentId>` with the payment behind the booking, and
+  `booking_invoice_ready/<bookingId>`. The notification outbox holds one job per event and
+  recipient, so even a repeated enqueue reuses the same job.
+- The payment is part of the identity for one case: a booking whose only known payment was refunded,
+  and which a further payment then confirms again. The customer has been told of a refund, so a new
+  confirmation follows. If that payment is refunded too, that is a second refund email. A refund
+  email not yet sent when the booking is confirmed again is skipped.
 - The Resend request carries the idempotency key
   `crm-notification/<event>/<recipient-hash>`; dispatcher retries and recoveries reuse it.
-- A refund email is queued only on the accepted `confirmed → refunded` transition. A repeated or
-  second (partial) `refund.created` event is ignored by the transition and queues nothing.
+- A refund email is queued only when the booking becomes `refunded`: every full payment we know of
+  has gone back in full. It shows the amount and references of the refunds of the payment behind the
+  booking, never of another payment that went back as well. When a customer paid
+  twice and one payment goes back, the booking stands and no email goes out. A repeated event queues
+  nothing.
+- A part refund queues no email: the refund message has no wording for "part of your money, and
+  your booking still stands", so sending it would read as the whole. Whoever makes a part refund
+  tells the customer.
 
 `convex/bookingCustomerEmails.convex.integration.ts` exercises these guarantees through the real
 mutations, outbox, dispatcher and a captured provider.
@@ -69,7 +84,7 @@ dedicated `customer_booking` recipient purpose:
 | --- | --- |
 | Booking confirmation | Booking ID, trip, travel dates, travellers, amount paid, payment reference, invoice number or "Being prepared", what happens next, support contact, link to `/account`. This doubles as the system-generated payment receipt. |
 | Tax invoice ready | Sent only when an invoice is issued after confirmation (see *Not configured*): invoice number, booking, trip, amount, link to `/account`. |
-| Refund started | Booking ID, trip, refund amount and Razorpay refund reference when supplied, payment reference, the 7–14 working-day timeline, support contact. |
+| Refund started | Booking ID, trip, amount and references of the refunds of the payment behind the booking, payment reference, the 7–14 working-day timeline, support contact. |
 
 ### Live Feature Control
 
@@ -190,7 +205,12 @@ director is supplying the values; none is committed.
 
 ## Known limits
 
-- No credit note is generated for a refund; Accounts must raise one for a refunded invoiced booking.
+- When a second payment takes the place of a refunded one, the invoice stays as issued and names
+  the first payment's reference.
+- No credit note is generated for a refund, whole or in part; Accounts must raise one. An issued
+  invoice keeps the amount first paid, and one still waiting for configuration is issued for that
+  amount even after a part refund.
+- A part refund is not shown in the customer's Account.
 - Recipient billing address, state and GSTIN are not collected, so B2B input-tax-credit invoices
   and recipient-state place of supply are not yet possible.
 - The PDF uses the standard Helvetica font: names in non-Latin scripts print as `?`.

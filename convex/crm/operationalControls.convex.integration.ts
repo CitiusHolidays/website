@@ -6,7 +6,10 @@ import type { ScheduledJob } from "../operationalScheduledJobs";
 import schema from "../schema";
 import { seedEarlier } from "../seedClock.fixture";
 import { modules } from "../test.setup";
-import type { OperationalControlKey } from "./lib/operationalControls";
+import {
+  type OperationalControlKey,
+  RETIRED_PAYMENT_CONTROL_KEYS,
+} from "./lib/operationalControls";
 import { PRODUCTION_TEST_RECIPES, type ProductionTestRecipeId } from "./lib/productionTestRecipes";
 
 const NOW = new Date("2026-08-19T14:00:00.000Z");
@@ -16,6 +19,10 @@ const RELEASE_TARGET = {
   expectedTargetEnvironment: "development",
   expectedTargetRevision: "working-tree",
 } as const;
+const CASHFREE_CONTROL_KEYS = [
+  "payments.cashfree_new_order",
+  "payments.cashfree_payment_links",
+] as const;
 const RETENTION_JOB_CONTROLS = [
   ["anonymise_past_travellers", "jobs.anonymise_past_travellers"],
   ["purge_activity_logs", "jobs.purge_activity_logs"],
@@ -96,10 +103,14 @@ const resolveOperationalControlsForGateway = makeFunctionReference<
   {
     gatewaySecret: string;
     keys: Array<
+      | "email.auth"
+      | "email.auth.verification"
       | "email.crm_workflow"
       | "inbound.crm_intake"
       | "jobs.cleanup_ai_runtime"
       | "jobs.cleanup_passenger_exports"
+      | "payments.cashfree_new_order"
+      | "payments.cashfree_payment_links"
       | "payments.razorpay"
       | "payments.razorpay_new_order"
     >;
@@ -230,6 +241,26 @@ const runProductionTestRecipes = makeFunctionReference<
     };
   }
 >("crm/productionTestLab:runRecipes");
+interface StoredProductionTestRun {
+  recipeIds: string[];
+  results?: Array<{ recipeId: string; recordedEffects: string[]; status: string }>;
+  status: string;
+}
+const listActiveProductionTestRuns = makeFunctionReference<
+  "query",
+  Record<string, never>,
+  StoredProductionTestRun[]
+>("crm/productionTestLab:listActiveRuns");
+const listProductionTestRuns = makeFunctionReference<
+  "query",
+  { paginationOpts: { cursor: string | null; numItems: number } },
+  { page: StoredProductionTestRun[] }
+>("crm/productionTestLab:listRuns");
+const resumeProductionTestRun = makeFunctionReference<
+  "action",
+  { runId: Id<"productionTestRuns"> },
+  { run: StoredProductionTestRun }
+>("crm/productionTestLab:resumeRun");
 const beginProductionTestRun = makeFunctionReference<
   "mutation",
   {
@@ -366,16 +397,18 @@ describe("registered exact-Admin Operational Controls", () => {
       status: "passed",
     });
     expect(result.run.results).toHaveLength(recipeIds.length);
-    // The retention jobs are off by default, so their recipes report a skip, never an effect.
-    const retentionRecipeIds = new Set<string>(
-      RETENTION_JOB_CONTROLS.map(([job]) => `scheduled_job:${job}`)
-    );
-    const ran = result.run.results.filter((entry) => !retentionRecipeIds.has(entry.recipeId));
+    // Cashfree and the retention jobs are off by default, so their recipes report a skip, never an
+    // effect.
+    const offRecipeIds = new Set<string>([
+      "cashfree_new_order",
+      ...RETENTION_JOB_CONTROLS.map(([job]) => `scheduled_job:${job}`),
+    ]);
+    const ran = result.run.results.filter((entry) => !offRecipeIds.has(entry.recipeId));
     expect(
       result.run.results
-        .filter((entry) => retentionRecipeIds.has(entry.recipeId))
+        .filter((entry) => offRecipeIds.has(entry.recipeId))
         .map((entry) => [entry.status, entry.recordedEffects.length])
-    ).toEqual(RETENTION_JOB_CONTROLS.map(() => ["skipped", 0]));
+    ).toEqual(Array.from(offRecipeIds, () => ["skipped", 0]));
     expect(ran.filter((entry) => entry.status !== "passed")).toEqual([]);
     expect(ran.every((entry) => entry.recordedEffects.length > 0)).toBe(true);
     expect(result.run.results.flatMap((entry) => entry.recordedEffects).join(" ")).not.toMatch(
@@ -405,6 +438,77 @@ describe("registered exact-Admin Operational Controls", () => {
         recipeIds: ["inbound_leads"],
       })
     ).rejects.toThrow("FORBIDDEN");
+  });
+
+  test("dry-runs the Cashfree order recipe once an Admin switches new orders on", async () => {
+    const t = createHarness();
+    await seedStaff(t);
+    const asAdmin = t.withIdentity(identity("auth_admin", "admin@citius.test"));
+    await t.mutation(activateOperationalControlPlane, {
+      ...RELEASE_TARGET,
+      commandId: "45454545-1010-4010-8010-101010101010",
+      expectedRevision: 0,
+      reason: "Initialize the local release target for the Cashfree recipe.",
+    });
+    await asAdmin.mutation(applyOperationalChangeSet, {
+      ...RELEASE_TARGET,
+      changes: [{ expectedRevision: 1, key: "payments.cashfree_new_order", state: "enabled" }],
+      commandId: "46464646-1010-4010-8010-101010101010",
+      reason: "Start new Cashfree orders.",
+      restorationAfterMs: null,
+    });
+    const reachedNetwork = vi.spyOn(globalThis, "fetch").mockImplementation(() => {
+      throw new Error("The recipe must not reach a provider");
+    });
+    const result = await asAdmin
+      .action(runProductionTestRecipes, {
+        ...RELEASE_TARGET,
+        commandId: "47474747-1010-4010-8010-101010101010",
+        recipeIds: ["cashfree_new_order"],
+      })
+      .finally(() => reachedNetwork.mockRestore());
+    expect(reachedNetwork).not.toHaveBeenCalled();
+    expect(result.run.results).toEqual([
+      expect.objectContaining({
+        recordedEffects: [
+          expect.stringContaining("Cashfree new-order request suppressed"),
+          expect.stringContaining("Pending booking write suppressed"),
+        ],
+        status: "passed",
+      }),
+    ]);
+    expect(await t.run((ctx) => ctx.db.query("bookings").collect())).toEqual([]);
+  });
+
+  test("loads stored runs of the old payment recipe and closes an unfinished one", async () => {
+    const t = createHarness();
+    await seedStaff(t);
+    const asAdmin = t.withIdentity(identity("auth_admin", "admin@citius.test"));
+    const runId = await t.run((ctx) =>
+      ctx.db.insert("productionTestRuns", {
+        actorId: "https://auth.citius.test|auth_admin",
+        actorName: "Admin",
+        commandId: "48484848-1010-4010-8010-101010101010",
+        recipeIds: ["razorpay_new_order"],
+        startedAt: NOW.getTime(),
+        status: "running",
+        targetDeployment: RELEASE_TARGET.expectedTargetDeployment,
+        targetEnvironment: RELEASE_TARGET.expectedTargetEnvironment,
+        targetRevision: RELEASE_TARGET.expectedTargetRevision,
+      })
+    );
+    expect(await asAdmin.query(listActiveProductionTestRuns, {})).toHaveLength(1);
+    const { run } = await asAdmin.action(resumeProductionTestRun, { runId });
+    expect(run).toMatchObject({
+      results: [{ recipeId: "razorpay_new_order", recordedEffects: [], status: "failed" }],
+      status: "failed",
+    });
+    const history = await asAdmin.query(listProductionTestRuns, {
+      paginationOpts: { cursor: null, numItems: 10 },
+    });
+    expect(history.page).toEqual([
+      expect.objectContaining({ recipeIds: ["razorpay_new_order"], status: "failed" }),
+    ]);
   });
 
   test("skips a paused major feature without recordings or business writes", async () => {
@@ -559,7 +663,7 @@ describe("registered exact-Admin Operational Controls", () => {
         ["email.auth", "disabled", undefined],
         ["files.document_preview_worker", "enabled", undefined],
         ["jobs.scheduled", "safe_default", NOW.getTime() + 60_000],
-        ["payments.razorpay", "disabled", NOW.getTime() - 1],
+        ["payments.razorpay", "enabled", undefined],
       ] as const) {
         await ctx.db.insert("operationalControlStates", {
           expiresAt,
@@ -589,7 +693,7 @@ describe("registered exact-Admin Operational Controls", () => {
       commandId: "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
       reason: "Retire coarse controls and initialize the precise catalog.",
     });
-    expect(migrated.initializedControlKeys).toHaveLength(40);
+    expect(migrated.initializedControlKeys).toHaveLength(41);
     const direct = await t.run(async (ctx) => ctx.db.query("operationalControlStates").collect());
     expect(direct.filter((row) => row.key === "email.auth.verification")).toHaveLength(1);
     expect(direct.find((row) => row.key === "email.auth.verification")).toMatchObject({
@@ -607,21 +711,23 @@ describe("registered exact-Admin Operational Controls", () => {
       revision: 4,
       state: "safe_default",
     });
-    expect(direct.find((row) => row.key === "payments.razorpay_new_order")).toMatchObject({
-      expiresAt: NOW.getTime() - 1,
-      revision: 4,
-      state: "disabled",
-    });
+    // The old provider's enabled switch is not handed on: both start at normal behavior, off.
+    expect(
+      direct
+        .filter((row) => row.key.startsWith("payments.cashfree_"))
+        .map(({ key, revision, state }) => ({ key, revision, state }))
+        .sort((left, right) => left.key.localeCompare(right.key))
+    ).toEqual(CASHFREE_CONTROL_KEYS.map((key) => ({ key, revision: 1, state: "default" })));
     expect(
       direct.some((row) =>
-        [
-          "email.auth",
-          "files.document_preview_worker",
-          "jobs.scheduled",
-          "payments.razorpay",
-        ].includes(row.key)
+        ["email.auth", "files.document_preview_worker", "jobs.scheduled"].includes(row.key)
       )
     ).toBe(false);
+    // The retired payment row stays as it was, for a rollback to find.
+    expect(direct.find((row) => row.key === "payments.razorpay")).toMatchObject({
+      revision: 4,
+      state: "enabled",
+    });
   });
 
   test("projects retained legacy activity into the current evidence contract", async () => {
@@ -662,7 +768,7 @@ describe("registered exact-Admin Operational Controls", () => {
 
     const catalog = await asAdmin.query(listOperationalControls, { at: NOW.getTime() });
 
-    expect(catalog).toHaveLength(40);
+    expect(catalog).toHaveLength(41);
     expect(catalog.map((entry) => entry.key)).toEqual(
       expect.arrayContaining([
         "email.auth.verification",
@@ -997,14 +1103,14 @@ describe("registered exact-Admin Operational Controls", () => {
       expectedRevision: 0,
       reason: "Initialize the exact local release target for source verification.",
     });
-    expect(activated.initializedControlKeys).toHaveLength(40);
+    expect(activated.initializedControlKeys).toHaveLength(41);
     const persisted = await t.run(async (ctx) => ({
       audits: await ctx.db.query("operationalControlAuditEvents").collect(),
       markers: await ctx.db.query("operationalControlPlaneState").collect(),
       states: await ctx.db.query("operationalControlStates").collect(),
     }));
     expect(persisted.markers).toHaveLength(1);
-    expect(persisted.states).toHaveLength(40);
+    expect(persisted.states).toHaveLength(41);
     expect(persisted.audits).toContainEqual(
       expect.objectContaining({ action: "plane_activated", actorName: "Release setup" })
     );
@@ -1152,8 +1258,8 @@ describe("registered exact-Admin Operational Controls", () => {
         revision: 1,
       });
       await ctx.db.insert("operationalControlStates", {
-        key: "payments.razorpay",
-        reason: "Pause provider order creation during the rolling deployment.",
+        key: "email.auth",
+        reason: "Pause authentication email during the rolling deployment.",
         revision: 2,
         state: "disabled",
         updatedAt: NOW.getTime(),
@@ -1165,27 +1271,235 @@ describe("registered exact-Admin Operational Controls", () => {
     await expect(
       t.mutation(resolveOperationalControlsForGateway, {
         gatewaySecret: GATEWAY_SECRET,
-        keys: ["payments.razorpay"],
+        keys: ["email.auth"],
         synthetic: false,
       })
     ).resolves.toMatchObject({
-      controls: [{ enabled: false, key: "payments.razorpay" }],
+      controls: [{ enabled: false, key: "email.auth" }],
     });
     await expect(
       t.mutation(resolveOperationalControlsForGateway, {
         gatewaySecret: GATEWAY_SECRET,
-        keys: ["payments.razorpay_new_order"],
+        keys: ["email.auth.verification"],
       })
     ).resolves.toMatchObject({
-      controls: [{ enabled: false, key: "payments.razorpay_new_order" }],
+      controls: [{ enabled: false, key: "email.auth.verification" }],
     });
     await expect(
       t.mutation(resolveOperationalControlsForGateway, {
         gatewaySecret: GATEWAY_SECRET,
-        keys: ["payments.razorpay"],
+        keys: ["email.auth"],
         synthetic: true,
       })
     ).rejects.toThrow("OPERATIONAL_TEST_OVERRIDE_RETIRED");
+  });
+
+  describe("Cashfree switches", () => {
+    const paymentKeys = [...CASHFREE_CONTROL_KEYS, ...RETIRED_PAYMENT_CONTROL_KEYS];
+    const resolvePayments = async (t: ReturnType<typeof createHarness>) => {
+      const { controls } = await t.mutation(resolveOperationalControlsForGateway, {
+        gatewaySecret: GATEWAY_SECRET,
+        keys: paymentKeys,
+      });
+      return Object.fromEntries(controls.map((control) => [control.key, control.enabled]));
+    };
+    const allOff = Object.fromEntries(paymentKeys.map((key) => [key, false]));
+    const activatePlane = (t: ReturnType<typeof createHarness>) =>
+      t.run((ctx) =>
+        ctx.db.insert("operationalControlPlaneState", {
+          activatedAt: NOW.getTime(),
+          activatedBy: "release-fixture",
+          activatedByName: "Release fixture",
+          key: "global",
+          reason: "Existing deployment fixture.",
+          revision: 1,
+        })
+      );
+    const storeState = (
+      t: ReturnType<typeof createHarness>,
+      key: string,
+      state: "default" | "enabled" | "safe_default",
+      expiresAt?: number
+    ) =>
+      t.run((ctx) =>
+        ctx.db.insert("operationalControlStates", {
+          expiresAt,
+          key,
+          reason: "Stored state fixture.",
+          revision: 4,
+          state,
+          updatedAt: NOW.getTime(),
+          updatedBy: "release-fixture",
+          updatedByName: "Release fixture",
+        })
+      );
+
+    test("stay off before activation, even over an enabled switch of the old provider", async () => {
+      const t = createHarness();
+      expect(await resolvePayments(t)).toEqual(allOff);
+      for (const key of RETIRED_PAYMENT_CONTROL_KEYS) {
+        await storeState(t, key, "enabled");
+      }
+      expect(await resolvePayments(t)).toEqual(allOff);
+    });
+
+    test("stay off after activation without a row, beside enabled old rows, and after the catalog migration", async () => {
+      const t = createHarness();
+      await seedStaff(t);
+      await activatePlane(t);
+      expect(await resolvePayments(t)).toEqual(allOff);
+      for (const key of RETIRED_PAYMENT_CONTROL_KEYS) {
+        await storeState(t, key, "enabled");
+      }
+      expect(await resolvePayments(t)).toEqual(allOff);
+      await t.mutation(migrateOperationalControlCatalog, {
+        ...RELEASE_TARGET,
+        commandId: "41414141-1010-4010-8010-101010101010",
+        reason: "Add the Cashfree switches beside the old rows.",
+      });
+      expect(await resolvePayments(t)).toEqual(allOff);
+
+      const asAdmin = t.withIdentity(identity("auth_admin", "admin@citius.test"));
+      const listed = await asAdmin.query(listOperationalControls, { at: NOW.getTime() });
+      expect(
+        listed
+          .filter((entry) => entry.key.startsWith("payments."))
+          .map(({ effectiveEnabled, key, standardEnabled, state }) => ({
+            effectiveEnabled,
+            key,
+            standardEnabled,
+            state,
+          }))
+      ).toEqual(
+        CASHFREE_CONTROL_KEYS.map((key) => ({
+          effectiveEnabled: false,
+          key,
+          standardEnabled: false,
+          state: "default",
+        }))
+      );
+    });
+
+    test.each([
+      ["default", undefined, 1],
+      ["safe_default", undefined, 1],
+      ["enabled", NOW.getTime() - 1, 1],
+      ["enabled", undefined, 2],
+    ] as const)(
+      "stay off for a stored %s state (expiry %s, %s rows)",
+      async (state, expiresAt, copies) => {
+        const t = createHarness();
+        await activatePlane(t);
+        for (const key of CASHFREE_CONTROL_KEYS) {
+          for (let copy = 0; copy < copies; copy += 1) {
+            await storeState(t, key, state, expiresAt);
+          }
+        }
+        expect(await resolvePayments(t)).toEqual(allOff);
+      }
+    );
+
+    test("turn on one at a time, only by an Admin's own change", async () => {
+      const t = createHarness();
+      await seedStaff(t);
+      await t.mutation(activateOperationalControlPlane, {
+        ...RELEASE_TARGET,
+        commandId: "42424242-1010-4010-8010-101010101010",
+        expectedRevision: 0,
+        reason: "Initialize the local release target for the Cashfree switches.",
+      });
+      expect(await resolvePayments(t)).toEqual(allOff);
+      const change = {
+        ...RELEASE_TARGET,
+        changes: [
+          {
+            expectedRevision: 1,
+            key: "payments.cashfree_payment_links" as const,
+            state: "enabled" as const,
+          },
+        ],
+        commandId: "43434343-1010-4010-8010-101010101010",
+        reason: "Start payment links.",
+        restorationAfterMs: null,
+      };
+      await expect(
+        t
+          .withIdentity(identity("auth_director", "director@citius.test"))
+          .mutation(applyOperationalChangeSet, change)
+      ).rejects.toThrow("FORBIDDEN");
+      expect(await resolvePayments(t)).toEqual(allOff);
+      await t
+        .withIdentity(identity("auth_admin", "admin@citius.test"))
+        .mutation(applyOperationalChangeSet, change);
+      expect(await resolvePayments(t)).toEqual({
+        ...allOff,
+        "payments.cashfree_payment_links": true,
+      });
+    });
+
+    test("keep the history of the old switches readable and beyond undo", async () => {
+      const t = createHarness();
+      await seedStaff(t);
+      await activatePlane(t);
+      const oldKey = "payments.razorpay_new_order";
+      await t.run(async (ctx) => {
+        const target = {
+          targetDeployment: RELEASE_TARGET.expectedTargetDeployment,
+          targetEnvironment: RELEASE_TARGET.expectedTargetEnvironment,
+          targetRevision: RELEASE_TARGET.expectedTargetRevision,
+        };
+        const auditEventId = await ctx.db.insert("operationalControlAuditEvents", {
+          action: "change_set_applied",
+          actorId: "auth_admin",
+          actorName: "Admin",
+          commandId: "44444444-1010-4010-8010-101010101010",
+          createdAt: NOW.getTime(),
+          reason: "Paused the old provider.",
+          ...target,
+        });
+        const changeSetId = await ctx.db.insert("operationalControlChangeSets", {
+          appliedAt: NOW.getTime(),
+          appliedBy: "auth_admin",
+          appliedByName: "Admin",
+          auditEventId,
+          changes: [
+            {
+              after: { state: "disabled" },
+              appliedRevision: 5,
+              before: { state: "default" },
+              beforeRevision: 4,
+              key: oldKey,
+            },
+          ],
+          commandId: "44444444-1010-4010-8010-101010101010",
+          reason: "Paused the old provider.",
+          status: "applied",
+          ...target,
+        });
+        await ctx.db.patch("operationalControlAuditEvents", auditEventId, { changeSetId });
+        await ctx.db.insert("operationalControlStates", {
+          changeSetId,
+          key: oldKey,
+          reason: "Paused the old provider.",
+          revision: 5,
+          state: "disabled",
+          updatedAt: NOW.getTime(),
+          updatedBy: "auth_admin",
+          updatedByName: "Admin",
+        });
+      });
+      const asAdmin = t.withIdentity(identity("auth_admin", "admin@citius.test"));
+      const paginationOpts = { cursor: null, numItems: 10 };
+      const history = await asAdmin.query(listOperationalChangeSets, { paginationOpts });
+      expect(history.page).toEqual([
+        expect.objectContaining({
+          changes: [expect.objectContaining({ key: oldKey })],
+          undoAvailable: false,
+        }),
+      ]);
+      const audit = await asAdmin.query(listOperationalControlAudit, { paginationOpts });
+      expect(audit.page[0]?.changes).toEqual([expect.objectContaining({ key: oldKey })]);
+    });
   });
 
   test("suppresses and records every one of the twenty-three scheduled jobs at execution time", async () => {

@@ -1,20 +1,22 @@
 /**
- * API Route: Verify Razorpay Payment
- * POST /api/verify-payment
+ * API Route: Verify a booking payment
+ * POST /api/verify-payment with { orderId }
  *
- * Verifies the payment signature after successful checkout.
- * Called by the frontend after Razorpay Checkout returns success.
+ * Called when the customer's browser is back from Cashfree's checkout. The server asks Cashfree
+ * what was paid and what went back; the webhook confirms the booking on its own if this call never comes.
  */
 
 import { anyApi } from "convex/server";
 import { NextResponse } from "next/server";
-import { fetchAuthMutation } from "@/lib/auth-server";
+import { fetchAuthMutation, fetchAuthQuery } from "@/lib/auth-server";
+import { fetchCapturedPayments } from "@/lib/cashfree/bookingOrders";
 import { isCrossSiteBrowserRequest } from "@/lib/http/crossSiteRequest";
-import { isJsonObject } from "@/lib/jsonValue";
 import { withApiRequestLogging } from "@/lib/observability/api-log";
-import type { ConfirmBookingArgs, VerifyPaymentPayload } from "@/lib/paymentVerification";
-import { verifyPaymentRequest } from "@/lib/paymentVerification";
-import { fetchPayment, verifyPaymentSignature } from "@/lib/razorpay";
+import {
+  describeFailure,
+  type VerifyPaymentPayload,
+  verifyPaymentRequest,
+} from "@/lib/paymentVerification";
 
 async function handleVerifyPayment(request: Request) {
   // Cookie-authenticated state change: refuse a forged cross-site browser request.
@@ -26,43 +28,25 @@ async function handleVerifyPayment(request: Request) {
 
     const result = await verifyPaymentRequest({
       body,
-      confirmBooking: (args: ConfirmBookingArgs) =>
-        fetchAuthMutation(anyApi.bookings.confirmBookingByOrderId, args),
-      fetchPayment: async (paymentId) => {
-        const payment = await fetchPayment(paymentId);
-        return isJsonObject(payment) ? payment : null;
-      },
-      verifySignature: verifyPaymentSignature,
+      confirmBooking: (args) => fetchAuthMutation(anyApi.bookings.confirmBookingByOrderId, args),
+      fetchPayments: (orderId) => fetchCapturedPayments(orderId),
+      findBooking: (orderId) => fetchAuthQuery(anyApi.bookings.getMyPaymentOrder, { orderId }),
     });
 
     if (!result.ok) {
       return NextResponse.json({ error: result.error }, { status: result.status });
     }
 
-    const { confirmed } = result;
-
-    if (confirmed.alreadyConfirmed) {
-      return NextResponse.json({
-        booking: {
-          id: confirmed.booking?.id,
-          status: confirmed.booking?.status,
-        },
-        message: "Payment already confirmed",
-        success: true,
-      });
-    }
-
+    const { confirmedAt, id, status } = result.booking;
     return NextResponse.json({
-      booking: {
-        confirmedAt: confirmed.booking?.confirmedAt,
-        id: confirmed.booking?.id,
-        status: confirmed.booking?.status,
-      },
-      message: "Payment verified and booking confirmed",
+      booking: { confirmedAt, id, status },
+      message: result.alreadyConfirmed
+        ? "Payment already confirmed"
+        : "Payment verified and booking confirmed",
       success: true,
     });
   } catch (error) {
-    console.error("Payment verification error:", error);
+    console.error(`Payment verification error: ${describeFailure(error)}`);
     return NextResponse.json(
       { error: "Failed to verify payment. Please contact support." },
       { status: 500 }

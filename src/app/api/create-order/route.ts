@@ -1,26 +1,31 @@
-import type { JsonObject, JsonValue } from "@/lib/jsonValue";
-
 /**
- * API Route: Create Razorpay Order
+ * API Route: Create a booking payment order
  * POST /api/create-order
  *
- * Creates a Razorpay order for a trip booking.
- * Returns the order_id to be used with Razorpay Checkout on the frontend.
+ * Creates a Cashfree order for a trip booking and the pending booking that owes exactly its
+ * amount. Returns what Cashfree's browser checkout needs to take the payment.
  */
 
-import { randomUUID } from "node:crypto";
-import { executeRazorpayNewOrderOrchestration } from "@convex/crm/lib/majorCapabilityPreparation";
+import { executeCashfreeNewOrderOrchestration } from "@convex/crm/lib/majorCapabilityPreparation";
+import { readPhoneNumber } from "@convex/lib/phoneNumber";
 import { anyApi } from "convex/server";
 import { NextResponse } from "next/server";
 import { fetchAuthMutation, fetchAuthQuery } from "@/lib/auth-server";
+import { newBookingOrderId } from "@/lib/cashfree/bookingOrderId";
+import {
+  type BookingOrder,
+  type BookingOrderInput,
+  createBookingOrder,
+} from "@/lib/cashfree/bookingOrders";
+import { type CashfreeConfig, readCashfreeConfig } from "@/lib/cashfree/client";
 import { isCrossSiteBrowserRequest } from "@/lib/http/crossSiteRequest";
+import type { JsonObject, JsonValue } from "@/lib/jsonValue";
 import { withApiRequestLogging } from "@/lib/observability/api-log";
 import {
   type OperationalControlDecision,
   resolveOperationalControl,
 } from "@/lib/operationalControls/runtimeService";
-import { getPaymentMutationSecret } from "@/lib/paymentVerification";
-import { createOrder, razorpayKeyId } from "@/lib/razorpay";
+import { describeFailure, getPaymentMutationSecret } from "@/lib/paymentVerification";
 import { isRuntimeNumber, isRuntimeObject, isRuntimeString } from "../../../lib/runtimeValues";
 
 const AVAILABLE_SEATS_ERROR_PATTERN = /^Only \d+ seats available$/;
@@ -47,13 +52,6 @@ interface PreparedCheckout {
   };
 }
 
-interface RazorpayOrder {
-  amount: number;
-  currency: string;
-  id: string;
-  receipt: string;
-}
-
 interface PendingBookingResult {
   booking: {
     id: string;
@@ -61,27 +59,20 @@ interface PendingBookingResult {
   };
 }
 
-export interface ProviderCreateOrderArgs {
-  amount: number;
-  currency: string;
-  notes: Record<string, string>;
-  receipt: string;
-}
-
 export interface CreateOrderDependencies {
   createPendingBooking: (args: JsonObject) => Promise<JsonValue>;
-  createProviderOrder: (args: ProviderCreateOrderArgs) => Promise<JsonValue>;
+  createProviderOrder: (input: BookingOrderInput, config: CashfreeConfig) => Promise<BookingOrder>;
   ensureProfile: () => Promise<JsonValue>;
   establishIdentity: () => Promise<JsonValue>;
+  getProviderConfig: () => CashfreeConfig | null;
   getServerSecret: () => string | null;
   prepareCheckout: (args: JsonObject) => Promise<JsonValue>;
-  providerKeyId?: string;
   resolvePaymentControl: () => Promise<OperationalControlDecision>;
 }
 
 export interface CreateOrderOptions {
   deps?: Partial<CreateOrderDependencies>;
-  logFailure?: (message: string, cause: unknown) => void;
+  logFailure?: (message: string) => void;
 }
 
 type CreateOrderFailureTag =
@@ -91,6 +82,7 @@ type CreateOrderFailureTag =
   | "invalid_configuration"
   | "invalid_payload"
   | "mutation_unavailable"
+  | "phone_required"
   | "provider_unavailable"
   | "trip_not_found"
   | "unauthorized"
@@ -147,19 +139,13 @@ async function runDependency<Result>(
 function defaultDependencies(): CreateOrderDependencies {
   return {
     createPendingBooking: (args) => fetchAuthMutation(anyApi.bookings.createPendingBooking, args),
-    createProviderOrder: async (args) => {
-      const order = await createOrder(args);
-      if (!isRecord(order)) {
-        throw new CreateOrderDomainError("provider_unavailable");
-      }
-      return order;
-    },
+    createProviderOrder: (input, config) => createBookingOrder(input, { config }),
     ensureProfile: () => fetchAuthMutation(anyApi.userProfiles.ensureMyProfile, {}),
     establishIdentity: () => fetchAuthMutation(anyApi.userProfiles.establishMyIdentity, {}),
+    getProviderConfig: () => readCashfreeConfig(),
     getServerSecret: () => getPaymentMutationSecret(),
     prepareCheckout: (args) => fetchAuthQuery(anyApi.bookings.prepareCheckout, args),
-    providerKeyId: razorpayKeyId,
-    resolvePaymentControl: () => resolveOperationalControl("payments.razorpay_new_order"),
+    resolvePaymentControl: () => resolveOperationalControl("payments.cashfree_new_order"),
   };
 }
 
@@ -192,6 +178,11 @@ export function mapCreateOrderError(cause: unknown) {
       error: "Checkout is temporarily unavailable. Please try again later.",
       status: 503,
     },
+    phone_required: {
+      error:
+        "Add your phone number with its country code to your profile, for example +91 98765 43210, then try again. The payment page needs it.",
+      status: 400,
+    },
     provider_unavailable: {
       error: "Payment gateway error. Please try again later.",
       status: 503,
@@ -210,7 +201,7 @@ function parsePreparedCheckout(value: JsonValue): PreparedCheckout {
   }
   const { totalAmount, trip, user } = value;
   if (
-    !(isRuntimeNumber(totalAmount) && Number.isFinite(totalAmount)) ||
+    !(isRuntimeNumber(totalAmount) && Number.isSafeInteger(totalAmount)) ||
     totalAmount <= 0 ||
     !isRuntimeString(trip.id) ||
     !trip.id ||
@@ -236,24 +227,13 @@ function parsePreparedCheckout(value: JsonValue): PreparedCheckout {
   };
 }
 
-export function parseRazorpayOrder(
-  value: JsonValue,
-  expected: { amount: number; currency: string; receipt: string }
-): RazorpayOrder {
-  if (
-    !(isRecord(value) && isRuntimeString(value.id) && value.id) ||
-    value.amount !== expected.amount ||
-    value.currency !== expected.currency ||
-    value.receipt !== expected.receipt
-  ) {
-    throw new CreateOrderDomainError("provider_unavailable");
+/** Cashfree needs a phone number, and refuses one it cannot read. */
+function requirePhone(checkout: PreparedCheckout) {
+  const phone = readPhoneNumber(checkout.user.phoneNumber ?? "");
+  if (phone.kind !== "international") {
+    throw new CreateOrderDomainError("phone_required");
   }
-  return {
-    amount: value.amount,
-    currency: value.currency,
-    id: value.id,
-    receipt: value.receipt,
-  };
+  return phone.number;
 }
 
 function parsePendingBooking(value: JsonValue): PendingBookingResult {
@@ -329,96 +309,75 @@ export async function handleCreateOrder(request: Request, options: CreateOrderOp
       )
     );
 
-    const { totalAmount } = checkout;
-    const receiptId = `rcpt_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
-    if (!(isRuntimeString(deps.providerKeyId) && deps.providerKeyId.trim())) {
-      throw new CreateOrderDomainError("invalid_configuration");
-    }
-    // createPendingBooking is server-only; without the secret no Razorpay order is created.
+    const customer = { ...checkout.user, phoneNumber: requirePhone(checkout) };
+    const providerConfig = deps.getProviderConfig();
+    // createPendingBooking is server-only; without the secret no provider order is created.
     const serverSecret = deps.getServerSecret();
-    if (!serverSecret) {
+    if (!(providerConfig && serverSecret)) {
       throw new CreateOrderDomainError("invalid_configuration");
     }
-    const { pendingBooking: booking, providerOrder: razorpayOrder } =
-      await executeRazorpayNewOrderOrchestration<RazorpayOrder, PendingBookingResult>(
-        {
-          checkout,
-          currency: normalizedCurrency,
-          receipt: receiptId,
-          travelers: normalizedTravelers,
+    const { pendingBooking, providerOrder } = await executeCashfreeNewOrderOrchestration<
+      BookingOrder,
+      PendingBookingResult
+    >(
+      {
+        checkout: { ...checkout, user: customer },
+        currency: normalizedCurrency,
+        orderId: newBookingOrderId(),
+        travelers: normalizedTravelers,
+      },
+      {
+        createPendingBooking: async (order) =>
+          parsePendingBooking(
+            await runDependency("mutation_unavailable", () =>
+              deps.createPendingBooking({
+                amount: order.amountMinor,
+                currency: normalizedCurrency,
+                notes: isRuntimeString(notes) ? notes : "",
+                orderId: order.orderId,
+                serverSecret,
+                travelerDetails:
+                  Array.isArray(travelerDetails) && travelerDetails.length > 0
+                    ? travelerDetails
+                    : null,
+                travelers: normalizedTravelers,
+                tripIdentifier: tripId,
+              })
+            )
+          ),
+        createProviderOrder: async (input) => {
+          const finalControl = await runDependency(
+            "checkout_unavailable",
+            deps.resolvePaymentControl
+          );
+          if (!finalControl.enabled) {
+            throw new CreateOrderDomainError("checkout_unavailable");
+          }
+          return await runDependency("provider_unavailable", () =>
+            deps.createProviderOrder(input, providerConfig)
+          );
         },
-        {
-          createPendingBooking: async (providerOrder) =>
-            parsePendingBooking(
-              await runDependency("mutation_unavailable", () =>
-                deps.createPendingBooking({
-                  amount: providerOrder.amount,
-                  currency: normalizedCurrency,
-                  notes: isRuntimeString(notes) ? notes : "",
-                  razorpayOrderId: providerOrder.id,
-                  serverSecret,
-                  travelerDetails:
-                    Array.isArray(travelerDetails) && travelerDetails.length > 0
-                      ? travelerDetails
-                      : null,
-                  travelers: normalizedTravelers,
-                  tripIdentifier: tripId,
-                })
-              )
-            ),
-          createProviderOrder: async (providerInput) => {
-            const finalControl = await runDependency(
-              "checkout_unavailable",
-              deps.resolvePaymentControl
-            );
-            if (!finalControl.enabled) {
-              throw new CreateOrderDomainError("checkout_unavailable");
-            }
-            return parseRazorpayOrder(
-              await runDependency("provider_unavailable", () =>
-                deps.createProviderOrder(providerInput)
-              ),
-              { amount: totalAmount, currency: normalizedCurrency, receipt: receiptId }
-            );
-          },
-        }
-      );
+      }
+    );
 
     return NextResponse.json({
-      booking: {
-        id: booking.booking.id,
-        status: booking.booking.status,
-      },
-      order: {
-        amount: razorpayOrder.amount,
-        currency: razorpayOrder.currency,
-        id: razorpayOrder.id,
-        receipt: razorpayOrder.receipt,
-      },
-      razorpay: {
-        amount: totalAmount,
-        currency: normalizedCurrency,
-        description: `${checkout.trip.name} - ${normalizedTravelers} traveler(s)`,
-        key: deps.providerKeyId,
-        name: "Spiritual Trails",
-        notes: {
-          bookingId: booking.booking.id,
-          tripId,
-        },
-        orderId: razorpayOrder.id,
-        prefill: {
-          contact: checkout.user.phoneNumber || "",
-          email: checkout.user.email,
-          name: checkout.user.name,
-        },
-        theme: {
-          color: "#8B4513",
-        },
+      booking: { id: pendingBooking.booking.id, status: pendingBooking.booking.status },
+      cashfree: {
+        // Paise, as everywhere on this site. Cashfree's checkout reads the order's own amount.
+        amount: providerOrder.amountMinor,
+        currency: providerOrder.currency,
+        environment: providerConfig.environment,
+        orderId: providerOrder.orderId,
+        paymentSessionId: providerOrder.paymentSessionId,
       },
       success: true,
     });
   } catch (error) {
-    (options.logFailure ?? console.error)("Create order error", error);
+    const reason =
+      error instanceof CreateOrderDomainError
+        ? `${error.tag}, ${describeFailure(error.cause)}`
+        : describeFailure(error);
+    (options.logFailure ?? console.error)(`Create order error: ${reason}`);
     return mapCreateOrderError(error);
   }
 }

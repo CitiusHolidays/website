@@ -2,6 +2,7 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { fieldPassportVariantValidator } from "./crm/fieldPassportOpenPolicy";
 import { leaveTypeValidator } from "./crm/leavePolicy";
+import { paymentLinkStatusValidator } from "./crm/lib/paymentLinkMoney";
 import { staffRoleValidator } from "./crm/lib/rolePolicy";
 import { officeCheckInTables } from "./crm/officeCheckInValidators";
 import {
@@ -119,6 +120,8 @@ const productionTestRecipeIdValidator = v.union(
   v.literal("crm_notifications"),
   v.literal("concierge"),
   v.literal("journey_planner"),
+  v.literal("cashfree_new_order"),
+  // Only stored runs from before the move to Cashfree name this recipe.
   v.literal("razorpay_new_order"),
   v.literal("document_preview"),
   v.literal("sacred_bharat_publication"),
@@ -357,9 +360,11 @@ export default defineSchema({
     reason: v.string(),
     // The amount of this one refund, for refund events (minor units).
     refundAmount: v.optional(v.number()),
+    refundId: v.optional(v.string()),
     statusAfter: v.optional(bookingStatus),
     statusBefore: v.optional(bookingStatus),
     transition: v.union(
+      // Only on older rows: Cashfree has no separate authorization step.
       v.literal("authorized"),
       v.literal("confirmed"),
       v.literal("failed"),
@@ -389,6 +394,8 @@ export default defineSchema({
     confirmedAt: v.optional(v.number()),
     createdAt: v.number(),
     currency: v.string(),
+    // When the booking took its seats, which it does once. A refund leaves it set: staff put the
+    // seats back on sale by hand. Bookings confirmed on the old site get it when they are refunded.
     inventoryDebitedAt: v.optional(v.number()),
     inventoryDebitedEventId: v.optional(v.string()),
     legacyBookingId: v.optional(v.string()),
@@ -397,11 +404,20 @@ export default defineSchema({
     paymentCases: v.optional(v.array(paymentCaseValidator)),
     // Superseded by `paymentCases`; kept so that rows written before it still load.
     paymentMismatch: v.optional(legacyPaymentMismatchValidator),
+    // Absent on bookings taken through the provider before Cashfree.
+    paymentProvider: v.optional(v.literal("cashfree")),
+    // The payment provider's order and payment ids, whichever provider it is. The names are from
+    // the first one and stay, so that older rows and indexes keep loading.
     razorpayOrderId: v.string(),
     razorpayPaymentId: v.string(),
+    // Only on older rows. Nothing writes it any more.
     razorpaySignature: v.optional(v.string()),
+    // Refunded so far (minor units): of the payment behind a confirmed booking, or on the whole
+    // order of a refunded one.
     refundAmount: v.optional(v.number()),
+    // When every full payment had gone back and the booking became refunded.
     refundedAt: v.optional(v.number()),
+    // The provider ids of the refunds in `refundAmount`, comma-separated.
     refundReference: v.optional(v.string()),
     // Set when crm/retention/financialRecords has anonymised the booking (8 years).
     retentionAnonymisedAt: v.optional(v.number()),
@@ -1526,6 +1542,75 @@ export default defineSchema({
     .index("by_createdAt", ["createdAt"])
     .index("by_hasOutstandingBalance_and_createdAt", ["hasOutstandingBalance", "createdAt"])
     .index("by_hasOutstandingBalance_and_dueDate", ["hasOutstandingBalance", "dueDate"]),
+
+  // Cashfree payment links staff made for an invoice (crm/paymentLinks). Amounts are paise. The
+  // customer's full phone and email go to Cashfree only; what is kept here cannot reach them.
+  paymentLinks: defineTable({
+    amountMinor: v.number(),
+    clientRequestId: v.string(),
+    /** Create requests that may have made the link at Cashfree. One it was too busy to read is not. */
+    createAttempts: v.number(),
+    createdAt: v.number(),
+    createdByName: v.string(),
+    createdByStaffId: v.optional(v.id("staffUsers")),
+    customerName: v.string(),
+    emailHint: v.optional(v.string()),
+    expiresAt: v.number(),
+    idempotencyKey: v.string(),
+    invoiceId: v.id("invoices"),
+    jobCardId: v.id("jobCards"),
+    lastAttemptAt: v.number(),
+    /** Our own id for the link at Cashfree. */
+    linkId: v.string(),
+    notifyEmail: v.boolean(),
+    notifySms: v.boolean(),
+    phoneEnding: v.string(),
+    purpose: v.string(),
+    /** What is with Citius now: payments less refunds. The invoice holds exactly this much of it. */
+    receivedMinor: v.number(),
+    /**
+     * A keyed digest of the full phone and email, which are not stored (lib/paymentLinkRecipient).
+     * A repeated request with another one, or a row without one, is not the same request.
+     */
+    recipientDigest: v.optional(v.string()),
+    refundedMinor: v.number(),
+    status: paymentLinkStatusValidator,
+    /** Refunded, but not taken off the invoice, because staff had already lowered its received amount. */
+    unappliedRefundMinor: v.optional(v.number()),
+    updatedAt: v.number(),
+    url: v.optional(v.string()),
+  })
+    .index("by_linkId", ["linkId"])
+    .index("by_clientRequestId", ["clientRequestId"])
+    .index("by_invoiceId_and_createdAt", ["invoiceId", "createdAt"])
+    .index("by_invoiceId_and_status", ["invoiceId", "status"])
+    .index("by_jobCardId_and_status", ["jobCardId", "status"])
+    .index("by_createdAt", ["createdAt"]),
+
+  // What Cashfree's signed notifications said, one row per payment, link order, refund or link
+  // state, kept even when no payment link here knows it (crm/paymentLinkEvents).
+  paymentLinkFacts: defineTable({
+    amountMinor: v.optional(v.number()),
+    automatic: v.optional(v.boolean()),
+    createdAt: v.number(),
+    currency: v.optional(v.string()),
+    kind: v.union(
+      v.literal("payment"),
+      v.literal("link_order"),
+      v.literal("link_status"),
+      v.literal("refund")
+    ),
+    linkId: v.optional(v.string()),
+    linkStatus: v.optional(v.union(v.literal("cancelled"), v.literal("expired"))),
+    orderId: v.optional(v.string()),
+    paymentId: v.optional(v.string()),
+    providerKey: v.string(),
+  })
+    .index("by_providerKey", ["providerKey"])
+    .index("by_linkId", ["linkId"])
+    .index("by_orderId", ["orderId"])
+    .index("by_paymentId", ["paymentId"])
+    .index("by_createdAt", ["createdAt"]),
 
   invoiceOutstandingProjectionReadiness: defineTable({
     cursor: v.union(v.string(), v.null()),

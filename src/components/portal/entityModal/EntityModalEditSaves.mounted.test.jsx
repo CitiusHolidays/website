@@ -1160,3 +1160,16 @@ describe("A ticket moved to another PNR", () => {
     await close();
   });
 });
+
+test("An invoice's received amount says that link payments are added by themselves", async () => {
+  const { close, dialog } = await openSaved("invoice");
+  const label = [...dialog.querySelectorAll("label")].find((candidate) =>
+    candidate.textContent.startsWith("Received Amount")
+  );
+  const input = document.getElementById(label.htmlFor);
+  const help = document.getElementById(input.getAttribute("aria-describedby").split(" ")[0]);
+  expect(help.textContent).toBe(
+    "Money paid on a payment link is added here by itself. Do not type it in."
+  );
+  await close();
+});

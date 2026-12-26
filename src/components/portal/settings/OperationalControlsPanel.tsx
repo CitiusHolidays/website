@@ -28,6 +28,8 @@ import {
   type PersistedControlState,
   type ProductionTestResult,
   persistedStateForConfiguredState,
+  RETIRED_CONTROL_LABELS,
+  type RecordedControlKey,
   type RestorationChoice,
   restorationDelayMsFor,
 } from "./operationalControlViewModel";
@@ -117,7 +119,10 @@ function useOperationalControlsPanel(tab: PanelTab, onUndoClosed: () => void) {
 
   const rows: OperationalControlRow[] = controls ?? [];
   const controlsByKey = new Map(rows.map((control) => [control.key, control]));
-  const controlLabels = new Map(rows.map((control) => [control.key, control.label]));
+  const controlLabels = new Map<RecordedControlKey, string>([
+    ...RETIRED_CONTROL_LABELS,
+    ...rows.map((control) => [control.key, control.label] as const),
+  ]);
   const visibleControls = filterOperationalControls(rows, staged, search, filter);
   const stagedRows = Array.from(staged, ([key, state]) => ({
     control: controlsByKey.get(key),

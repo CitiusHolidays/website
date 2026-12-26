@@ -12,8 +12,9 @@ import type { BookingEmailContent, BookingEmailKind } from "./lib/bookingEmailCo
  * (event, recipient), the opaque delivery ledger, Resend idempotency keys, and
  * the `email.customer_booking` Live Feature Control checked when a job is claimed.
  *
- * Each email kind has one event identity per booking, so a replayed webhook or a
- * second confirmation path can never queue a second message.
+ * A confirmation or refund email has one event identity per booking and payment behind it, so a
+ * replayed webhook or a second confirmation path can never queue a second message, while a booking
+ * that a further payment confirms again after a refund tells the customer so.
  */
 
 export const BOOKING_EMAIL_CONTROL_KEY = "email.customer_booking" as const;
@@ -23,8 +24,11 @@ const BOOKING_EMAIL_KINDS = new Set<string>([
   "booking_refund",
 ]);
 
-export function bookingEmailEventId(kind: BookingEmailKind, bookingId: Id<"bookings">) {
-  return `${kind}/${bookingId}`;
+export function bookingEmailEventId(kind: BookingEmailKind, booking: Doc<"bookings">) {
+  // A booking has one invoice, whichever payment stands behind it.
+  return kind === "booking_invoice_ready"
+    ? `${kind}/${booking._id}`
+    : `${kind}/${booking._id}/${booking.razorpayPaymentId}`;
 }
 
 /**
@@ -68,7 +72,7 @@ export async function queueBookingEmail(
     controlKeys: [BOOKING_EMAIL_CONTROL_KEY],
     entityId: booking._id,
     entityType: "booking",
-    eventId: bookingEmailEventId(kind, booking._id),
+    eventId: bookingEmailEventId(kind, booking),
     recipientPurpose: { kind: "customer_booking" },
     recipients: [recipient],
     title: kind,
@@ -136,6 +140,19 @@ export const getBookingEmailContent = internalQuery({
     const bookingId = ctx.db.normalizeId("bookings", job.entityId ?? "");
     const booking = bookingId ? await ctx.db.get("bookings", bookingId) : null;
     if (!booking) {
+      return null;
+    }
+    // Not yet sent, and a further payment has confirmed the booking again: the refund is not its
+    // end. If that payment was refunded too, its own email says so, and this one would repeat it.
+    // Emails queued by the version before Cashfree name the booking alone.
+    const currentRefunds = [
+      bookingEmailEventId("booking_refund", booking),
+      `booking_refund/${booking._id}`,
+    ];
+    if (
+      job.title === "booking_refund" &&
+      !(booking.status === "refunded" && currentRefunds.includes(job.eventId))
+    ) {
       return null;
     }
     const [trip, profile, invoice] = await Promise.all([

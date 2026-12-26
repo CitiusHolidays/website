@@ -18,7 +18,7 @@ interface Capability {
 }
 
 const CONVEX_ROOT = dirname(fileURLToPath(import.meta.url));
-const EXPECTED_CAPABILITY_HASH = "b00178b6bc3bb97776dfbbc5f66dd356c264d741d6d678bd7ce02abe281a20d1";
+const EXPECTED_CAPABILITY_HASH = "5807f63244cc19904725fd63bc34ca993ddb14225f1eed26aa52b406b5fdb96e";
 const ALLOWED_REGISTRATION_FACTORIES = new Set(["crm/commercialFiles.ts:mutationWithAccess"]);
 
 const ADMIN_ONLY_CAPABILITIES = new Set(["crm/postTourReports.archive"]);
@@ -44,7 +44,10 @@ const PAYMENT_SERVER_ONLY_CAPABILITIES = new Set([
   "bookings.createPendingBooking",
   "bookings.markPaymentFailedByOrderId",
   "bookings.markRefundedByPaymentId",
-  "bookings.recordPaymentAuthorized",
+]);
+
+const PAYMENT_LINK_SERVER_ONLY_CAPABILITIES = new Set([
+  "crm/paymentLinkEvents.recordCashfreeLinkEvent",
 ]);
 
 const E2E_SERVER_ONLY_CAPABILITIES = new Set([
@@ -56,6 +59,7 @@ const E2E_SERVER_ONLY_CAPABILITIES = new Set([
 const SERVER_ONLY_CAPABILITIES = new Set([
   ...AI_SERVER_ONLY_CAPABILITIES,
   ...E2E_SERVER_ONLY_CAPABILITIES,
+  ...PAYMENT_LINK_SERVER_ONLY_CAPABILITIES,
   ...PAYMENT_SERVER_ONLY_CAPABILITIES,
   "crm/officeCheckIns.clockInViaGateway",
   "crm/officeCheckIns.clockOutViaGateway",
@@ -857,7 +861,18 @@ describe("Convex capability inventory", () => {
     for (const name of PAYMENT_SERVER_ONLY_CAPABILITIES) {
       expect(source).toContain(`export const ${name.split(".")[1]} = mutation`);
     }
-    expect(source.match(/assertPaymentMutationSecret\(args\.serverSecret\)/g)).toHaveLength(5);
+    expect(source.match(/assertPaymentMutationSecret\(args\.serverSecret\)/g)).toHaveLength(4);
+  });
+
+  test("Server-only payment-link functions retain the secret guard", () => {
+    for (const identity of PAYMENT_LINK_SERVER_ONLY_CAPABILITIES) {
+      const [module, name] = identity.split(".");
+      const source = readFileSync(join(CONVEX_ROOT, `${module}.ts`), "utf8");
+      const [, body = ""] = source.split(`export const ${name} = `);
+      expect(body.split("handler: async (ctx, args) => {\n")[1]?.trimStart(), identity).toStartWith(
+        "assertPaymentMutationSecret(args.serverSecret);"
+      );
+    }
   });
 
   test("Server-only AI runtime writers retain their secret guard", () => {

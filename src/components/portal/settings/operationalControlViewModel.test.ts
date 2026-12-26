@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  controlSwitchedOn,
   filterOperationalControls,
   isExactAdmin,
   OPERATIONAL_CONTROL_KEYS,
@@ -33,7 +34,7 @@ describe("Live feature control view model", () => {
   });
 
   test("exposes all independently recoverable control keys", () => {
-    expect(OPERATIONAL_CONTROL_KEYS).toHaveLength(40);
+    expect(OPERATIONAL_CONTROL_KEYS).toHaveLength(41);
     expect(OPERATIONAL_CONTROL_KEYS).toContain("jobs.purge_customer_app_sign_in_links");
     expect(OPERATIONAL_CONTROL_KEYS).toContain("jobs.purge_passport_scans");
     expect(OPERATIONAL_CONTROL_KEYS).toContain("email.auth.staff_setup");
@@ -58,10 +59,19 @@ describe("Live feature control view model", () => {
     expect(filterOperationalControls([blocked], new Map(), "", "paused")).toEqual([]);
   });
 
+  test("shows a switch that is off by default as off until it is switched on", () => {
+    const cashfree = { ...control, standardEnabled: false } satisfies OperationalControlRow;
+    expect(controlSwitchedOn(cashfree, "default")).toBe(false);
+    expect(controlSwitchedOn(cashfree, "enabled")).toBe(true);
+    expect(controlSwitchedOn(cashfree, "disabled")).toBe(false);
+    expect(controlSwitchedOn(control, "default")).toBe(true);
+    expect(controlSwitchedOn(control, "disabled")).toBe(false);
+  });
+
   test("filters a scalable catalog by text and staged state", () => {
     const staged = new Map([["ai.concierge" as const, "disabled" as const]]);
     expect(filterOperationalControls([control], staged, "concierge", "changed")).toEqual([control]);
-    expect(filterOperationalControls([control], staged, "razorpay", "all")).toEqual([]);
+    expect(filterOperationalControls([control], staged, "cashfree", "all")).toEqual([]);
     const temporary = { ...control, expiresAt: 2000 } satisfies OperationalControlRow;
     expect(filterOperationalControls([temporary], new Map(), "", "temporary")).toEqual([temporary]);
   });

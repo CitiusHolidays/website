@@ -1,21 +1,23 @@
 import rateLimiterTest from "@convex-dev/rate-limiter/test";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { type CashfreeWebhookDeps, processCashfreeWebhook } from "../src/lib/cashfree/webhook";
+import type { JsonObject } from "../src/lib/jsonValue";
 import { api } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import schema from "./schema";
 import { modules } from "./test.setup";
 
 /**
- * Money rule: a fully refunded payment never ends confirmed, and money taken always ends as a
- * booking or as a case staff can find. Razorpay delivers events more than once and out of order,
- * so each test is one order of events, sent into the real payment mutations with the arguments the
- * webhook and checkout routes send (src/lib/razorpayWebhook.test.ts and paymentVerification.test.js
- * hold that mapping and what each road answers). No provider is called; every payment is made up.
+ * Money rules: a booking confirms only for its exact amount; one refund counts once however many
+ * events name it; a booking stands while any full payment has not gone back in full, and is refunded
+ * once all have; and money taken always ends as a booking or as a case staff can find. Cashfree delivers events more than once and out of order, so each test
+ * is one order of events: their text goes through the webhook's own reading and routing into the
+ * real payment mutations. No provider is called; every payment is made up.
  */
 
 const SECRET = "payment-secret-for-tests";
-const ORDER = "order_1";
+const ORDER = "cit_bk_0123456789abcdef";
 const DUE = 12_500_000;
 const TRAVELERS = 2;
 
@@ -29,15 +31,10 @@ const CASES = new Set([
   "trip_missing",
 ]);
 
+/** What Cashfree sends: `{ type, data }`, before it becomes text. */
 interface ProviderEvent {
-  /** Absent only for a refund whose amount the provider did not send. */
-  amount?: number;
-  /** The payment id, or the refund id for a refund. */
-  entityId: string;
-  kind: "payment.authorized" | "payment.captured" | "payment.failed" | "refund.created";
-  /** A refund that reaches us without its order. */
-  orderless?: boolean;
-  paymentId: string;
+  data: JsonObject;
+  type: string;
 }
 
 function harness() {
@@ -104,43 +101,25 @@ async function patchBooking(t: Harness, patch: Partial<Doc<"bookings">>) {
   });
 }
 
-async function applyEvent(
-  t: Harness,
-  { amount, entityId, kind, orderless, paymentId }: ProviderEvent
-) {
-  const shared = {
-    orderId: ORDER,
-    paymentId,
-    providerEventId: `razorpay:${kind}:${entityId}`,
-    reason: `Razorpay ${kind} webhook`,
-    serverSecret: SECRET,
-  };
-  switch (kind) {
-    case "payment.authorized":
-      return await t.mutation(api.bookings.recordPaymentAuthorized, shared);
-    case "payment.failed":
-      return await t.mutation(api.bookings.markPaymentFailedByOrderId, shared);
-    case "refund.created":
-      return await t.mutation(api.bookings.markRefundedByPaymentId, {
-        ...shared,
-        orderId: orderless ? undefined : ORDER,
-        refundAmount: amount,
-        refundId: entityId,
-      });
-    default:
-      return await t.mutation(api.bookings.confirmBookingByOrderId, {
-        ...shared,
-        paidAmount: amount ?? DUE,
-        paidCurrency: "INR",
-      });
-  }
-}
-
-/** One webhook delivery. A throw here is a 500 there, which Razorpay delivers again. */
+/** One webhook delivery, and what the booking mutation answered. A throw here is a 500 there. */
 async function deliver(t: Harness, event: ProviderEvent) {
-  const result = await applyEvent(t, event);
+  const answers: object[] = [];
+  const keep = async <Answer extends object>(mutation: Promise<Answer>) => {
+    const answer = await mutation;
+    answers.push(answer);
+    return answer;
+  };
+  const deps: CashfreeWebhookDeps = {
+    confirmBookingByOrderId: (args) => keep(t.mutation(api.bookings.confirmBookingByOrderId, args)),
+    getServerSecret: () => SECRET,
+    markPaymentFailedByOrderId: (args) =>
+      keep(t.mutation(api.bookings.markPaymentFailedByOrderId, args)),
+    markRefundedByPaymentId: (args) => keep(t.mutation(api.bookings.markRefundedByPaymentId, args)),
+    recordLinkEvent: (args) => t.mutation(api.crm.paymentLinkEvents.recordCashfreeLinkEvent, args),
+  };
+  await processCashfreeWebhook(JSON.stringify(event), deps);
   await runScheduledFollowUps(t);
-  return result;
+  return answers[0];
 }
 
 async function runScheduledFollowUps(t: Harness) {
@@ -149,43 +128,92 @@ async function runScheduledFollowUps(t: Harness) {
 }
 
 function paymentEvent(
-  kind: Exclude<ProviderEvent["kind"], "refund.created">,
-  paymentId: string,
-  amount = DUE
-): ProviderEvent {
-  return { amount, entityId: paymentId, kind, paymentId };
+  paymentId: string | number,
+  status: string,
+  amount: number,
+  currency: string
+) {
+  return {
+    data: {
+      order: { order_amount: amount / 100, order_currency: currency, order_id: ORDER },
+      // The customer can be charged a fee on top. The booking is owed the order amount.
+      payment: {
+        cf_payment_id: paymentId,
+        payment_amount: amount / 100 + 25,
+        payment_currency: currency,
+        payment_status: status,
+      },
+    },
+    type: `PAYMENT_${status}_WEBHOOK`,
+  };
 }
 
-function refundEvent(paymentId: string, refundId: string, amount = DUE): ProviderEvent {
-  return { amount, entityId: refundId, kind: "refund.created", paymentId };
+function success(paymentId: string | number, amount = DUE, currency = "INR"): ProviderEvent {
+  return paymentEvent(paymentId, "SUCCESS", amount, currency);
+}
+
+function failure(paymentId: string | number): ProviderEvent {
+  return paymentEvent(paymentId, "FAILED", DUE, "INR");
+}
+
+interface RefundOptions {
+  /** Which of the two event types reports it. */
+  automatic?: boolean;
+  /** A refund that reaches us without its order. */
+  orderless?: boolean;
+  status?: string;
+}
+
+function refund(
+  paymentId: string | number,
+  refundId: string | number,
+  amount = DUE,
+  { automatic = false, orderless = false, status = "SUCCESS" }: RefundOptions = {}
+): ProviderEvent {
+  const entity = {
+    cf_payment_id: paymentId,
+    cf_refund_id: refundId,
+    order_id: orderless ? undefined : ORDER,
+    refund_amount: amount / 100,
+    refund_currency: "INR",
+    refund_status: status,
+  };
+  return automatic
+    ? { data: { auto_refund: entity }, type: "AUTO_REFUND_STATUS_WEBHOOK" }
+    : { data: { refund: entity }, type: "REFUND_STATUS_WEBHOOK" };
 }
 
 /** The customer's browser returning from checkout, for the same payment the webhook reports. */
-async function checkout(t: Harness, paymentId: string, paidAmount = DUE) {
+async function checkout(t: Harness, paymentId: string, paidAmount = DUE, paidCurrency = "INR") {
   const result = await t.mutation(api.bookings.confirmBookingByOrderId, {
     orderId: ORDER,
     paidAmount,
-    paidCurrency: "INR",
+    paidCurrency,
     paymentId,
     providerEventId: `checkout:payment.confirmed:${ORDER}:${paymentId}`,
-    reason: "Checkout signature verified",
+    reason: "Checkout payment verified with Cashfree",
     serverSecret: SECRET,
-    signature: "fixture-signature",
   });
   await runScheduledFollowUps(t);
   return result;
 }
 
 async function stateOf(t: Harness) {
-  return await t.run(async (ctx) => ({
-    booking: await ctx.db.query("bookings").first(),
-    confirmationEmails: (await ctx.db.query("notificationEmailOutbox").collect()).filter((job) =>
-      job.eventId.startsWith("booking_confirmation/")
-    ).length,
-    events: await ctx.db.query("bookingPaymentEvents").collect(),
-    invoices: (await ctx.db.query("bookingInvoices").collect()).length,
-    seats: (await ctx.db.query("trips").first())?.availableSeats,
-  }));
+  return await t.run(async (ctx) => {
+    const emails = await ctx.db.query("notificationEmailOutbox").collect();
+    const [last] = emails.slice(-1);
+    const emailsOf = (kind: string) =>
+      emails.filter((job) => job.eventId.startsWith(`${kind}/`)).length;
+    return {
+      booking: await ctx.db.query("bookings").first(),
+      confirmationEmails: emailsOf("booking_confirmation"),
+      events: await ctx.db.query("bookingPaymentEvents").collect(),
+      invoices: (await ctx.db.query("bookingInvoices").collect()).length,
+      lastEmail: last?.eventId.split("/")[0],
+      refundEmails: emailsOf("booking_refund"),
+      seats: (await ctx.db.query("trips").first())?.availableSeats,
+    };
+  });
 }
 
 function casesFor(state: State, paymentId: string) {
@@ -209,6 +237,8 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-11-07T04:00:00Z"));
   vi.stubEnv("PAYMENT_MUTATION_SECRET", SECRET);
   vi.stubEnv("SITE_URL", "https://fixture.example");
+  // The webhook logs each case for staff, which here is every other event.
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
   vi.stubGlobal("fetch", () => {
     throw new Error("Test forbids external requests");
   });
@@ -216,77 +246,87 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
 
 describe("a payment refunded before its capture is accepted", () => {
-  test("sold out, refunded by staff, seat freed, capture retried: stays unconfirmed", async () => {
+  test("sold out, refunded by staff, seat freed, capture retried: refunded, never confirmed", async () => {
     const t = harness();
     await seed(t, 1);
-    await deliver(t, paymentEvent("payment.captured", "pay_a"));
-    await deliver(t, refundEvent("pay_a", "rfnd_1"));
+    await deliver(t, success("pay_a"));
+    await deliver(t, refund("pay_a", "rfnd_1"));
     await setSeats(t, 5);
-    await deliver(t, paymentEvent("payment.captured", "pay_a"));
+    await deliver(t, success("pay_a"));
 
     const state = await stateOf(t);
-    expect(state.booking?.status).toBe("pending");
+    expect(state.booking).toMatchObject({ refundAmount: DUE, status: "refunded" });
+    expect(state.refundEmails).toBe(1);
     expect(state.seats).toBe(5);
     expect(state.invoices + state.confirmationEmails).toBe(0);
     expect(shownCases(state)).toEqual([`pay_a seats_unavailable ${DUE}/${DUE}`]);
   });
 
-  for (const authorizedFirst of [true, false]) {
-    test(`full refund delivered before the capture${authorizedFirst ? ", after the authorization" : ""}: stays unconfirmed`, async () => {
-      const t = harness();
-      await seed(t, 5);
-      if (authorizedFirst) {
-        await deliver(t, paymentEvent("payment.authorized", "pay_a"));
-      }
-      await deliver(t, refundEvent("pay_a", "rfnd_1"));
-      const refunded = { paymentRefunded: true, success: false };
-      expect(await deliver(t, paymentEvent("payment.captured", "pay_a"))).toMatchObject(refunded);
-      expect(await checkout(t, "pay_a")).toMatchObject(refunded);
-      expect(await checkout(t, "pay_a")).toMatchObject({ ...refunded, duplicateEvent: true });
+  test("full refund delivered before the capture: refunded, exactly as the other way round", async () => {
+    const t = harness();
+    await seed(t, 5);
+    await deliver(t, refund("pay_a", "rfnd_1"));
+    const refunded = { paymentRefunded: true, success: false };
+    expect(await deliver(t, success("pay_a"))).toMatchObject(refunded);
+    expect(await checkout(t, "pay_a")).toMatchObject(refunded);
+    expect(await checkout(t, "pay_a")).toMatchObject({ ...refunded, duplicateEvent: true });
 
-      const state = await stateOf(t);
-      expect(state.booking?.status).toBe("pending");
-      expect(state.seats).toBe(5);
-      // Nothing is owed either way, so this is history, not a case.
-      expect(casesFor(state, "pay_a")).toEqual([]);
-      expect(state.events.map((event) => event.outcome)).toContain("refunded_before_capture");
-    });
-  }
+    const state = await stateOf(t);
+    expect(state.booking).toMatchObject({ refundAmount: DUE, status: "refunded" });
+    expect([state.confirmationEmails, state.refundEmails]).toEqual([0, 1]);
+    expect(state.seats).toBe(5);
+    // Nothing is owed either way, so this is history, not a case.
+    expect(casesFor(state, "pay_a")).toEqual([]);
+    expect(state.events.map((event) => event.outcome)).toContain("refunded_before_capture");
+  });
 
   test("a refund that does not name its order still finds the held payment", async () => {
     const t = harness();
     await seed(t, 0);
-    await deliver(t, paymentEvent("payment.captured", "pay_a"));
-    await deliver(t, { ...refundEvent("pay_a", "rfnd_1"), orderless: true });
+    await deliver(t, success("pay_a"));
+    await deliver(t, refund("pay_a", "rfnd_1", DUE, { orderless: true }));
     expect(shownCases(await stateOf(t))).toEqual([`pay_a seats_unavailable ${DUE}/${DUE}`]);
   });
 
   test("a refund that finds no booking at all still stops a later capture", async () => {
     const t = harness();
     await seed(t, 5);
-    const refund = { ...refundEvent("pay_a", "rfnd_1"), orderless: true };
-    expect(await deliver(t, refund)).toEqual({
-      message: "Booking not found for this payment event",
-      success: false,
-    });
-    expect(await deliver(t, refund)).toEqual({ duplicateEvent: true });
-    expect(await deliver(t, paymentEvent("payment.captured", "pay_a"))).toMatchObject({
+    const unplaced = refund("pay_a", "rfnd_1", DUE, { orderless: true });
+    const unknown = { message: "Booking not found for this payment event", success: false };
+    expect(await deliver(t, unplaced)).toEqual(unknown);
+    // The same answer again, so that a retry still passes the refund on to the payment links.
+    expect(await deliver(t, unplaced)).toEqual({ ...unknown, duplicateEvent: true });
+    expect(await t.run((ctx) => ctx.db.query("paymentLinkFacts").collect())).toEqual([
+      expect.objectContaining({ amountMinor: DUE, kind: "refund", paymentId: "pay_a" }),
+    ]);
+    expect(await deliver(t, success("pay_a"))).toMatchObject({
       paymentRefunded: true,
       success: false,
     });
-    expect((await stateOf(t)).booking?.status).toBe("pending");
+    expect((await stateOf(t)).booking?.status).toBe("refunded");
   });
 
-  test("a refund without an amount before the capture is held: nobody can say how much went back", async () => {
+  test("an older refund on record without its amount holds the capture: nobody can say how much went back", async () => {
     const t = harness();
-    await seed(t, 5);
-    await deliver(t, { ...refundEvent("pay_a", "rfnd_1"), amount: undefined });
-    await deliver(t, paymentEvent("payment.captured", "pay_a"));
+    const { bookingId } = await seed(t, 5);
+    await t.run((ctx) =>
+      ctx.db.insert("bookingPaymentEvents", {
+        bookingId,
+        createdAt: 1,
+        outcome: "recorded",
+        paymentId: "pay_a",
+        providerEventId: "older-provider:refund:rfnd_1",
+        reason: "Older provider refund",
+        transition: "refunded",
+      })
+    );
+    await deliver(t, success("pay_a"));
     await checkout(t, "pay_a");
 
     const state = await stateOf(t);
@@ -298,27 +338,30 @@ describe("a payment refunded before its capture is accepted", () => {
   test("two part refunds that add up to the payment count as a full refund", async () => {
     const t = harness();
     await seed(t, 5);
-    await deliver(t, refundEvent("pay_a", "rfnd_1", DUE - 1));
-    await deliver(t, refundEvent("pay_a", "rfnd_1", DUE - 1));
-    await deliver(t, refundEvent("pay_a", "rfnd_2", 1));
-    await deliver(t, paymentEvent("payment.captured", "pay_a"));
+    await deliver(t, refund("pay_a", "rfnd_1", DUE - 1));
+    await deliver(t, refund("pay_a", "rfnd_1", DUE - 1));
+    await deliver(t, refund("pay_a", "rfnd_2", 1));
+    await deliver(t, success("pay_a"));
 
     const state = await stateOf(t);
-    expect(state.booking?.status).toBe("pending");
+    expect(state.booking?.status).toBe("refunded");
     expect(casesFor(state, "pay_a")).toEqual([]);
   });
 
-  test("a part refund before the capture is held for staff, not confirmed and not lost", async () => {
+  test("a part refund before the capture confirms and shows, as it does after the capture", async () => {
     const t = harness();
     await seed(t, 5);
-    await deliver(t, refundEvent("pay_a", "rfnd_1", 100));
-    await deliver(t, paymentEvent("payment.captured", "pay_a"));
+    await deliver(t, refund("pay_a", "rfnd_1", 100));
+    await deliver(t, success("pay_a"));
 
     const state = await stateOf(t);
-    expect(state.booking?.status).toBe("pending");
-    expect(shownCases(state)).toEqual([`pay_a partly_refunded 100/${DUE}`]);
-    expect(casesFor(state, "pay_a")).toEqual(["partly_refunded"]);
-    expect(state.seats).toBe(5);
+    expect(state.booking).toMatchObject({
+      refundAmount: 100,
+      refundReference: "rfnd_1",
+      status: "confirmed",
+    });
+    expect(shownCases(state)).toEqual([]);
+    expect(state.seats).toBe(3);
   });
 });
 
@@ -327,8 +370,8 @@ describe("money taken with no booking to give for it", () => {
     const t = harness();
     await seed(t, 1);
     const held = { paymentHold: "seats_unavailable", success: false };
-    expect(await deliver(t, paymentEvent("payment.captured", "pay_a"))).toMatchObject(held);
-    expect(await deliver(t, paymentEvent("payment.captured", "pay_a"))).toMatchObject({
+    expect(await deliver(t, success("pay_a"))).toMatchObject(held);
+    expect(await deliver(t, success("pay_a"))).toMatchObject({
       ...held,
       duplicateEvent: true,
     });
@@ -347,7 +390,7 @@ describe("money taken with no booking to give for it", () => {
     await seed(t, 0);
     await checkout(t, "pay_a");
     await setSeats(t, 5);
-    await deliver(t, paymentEvent("payment.captured", "pay_a"));
+    await deliver(t, success("pay_a"));
 
     const state = await stateOf(t);
     expect(state.booking?.status).toBe("pending");
@@ -358,20 +401,20 @@ describe("money taken with no booking to give for it", () => {
     const t = harness();
     const { tripId } = await seed(t, 5);
     await t.run((ctx) => ctx.db.delete("trips", tripId));
-    await deliver(t, paymentEvent("payment.captured", "pay_a"));
+    await deliver(t, success("pay_a"));
     expect(await checkout(t, "pay_a")).toMatchObject({ paymentHold: "trip_missing" });
     expect(casesFor(await stateOf(t), "pay_a")).toEqual(["trip_missing", "trip_missing"]);
   });
 
-  test("a passing fault still throws, so Razorpay retries it, and records nothing", async () => {
+  test("a passing fault still throws, so Cashfree retries it, and records nothing", async () => {
     const t = harness();
     await seed(t, 5);
     vi.stubEnv("PAYMENT_MUTATION_SECRET", "rotated-elsewhere");
-    await expect(deliver(t, paymentEvent("payment.captured", "pay_a"))).rejects.toThrow();
+    await expect(deliver(t, success("pay_a"))).rejects.toThrow();
     expect((await stateOf(t)).events).toEqual([]);
 
     vi.stubEnv("PAYMENT_MUTATION_SECRET", SECRET);
-    await deliver(t, paymentEvent("payment.captured", "pay_a"));
+    await deliver(t, success("pay_a"));
     expect((await stateOf(t)).booking?.status).toBe("confirmed");
   });
 });
@@ -380,9 +423,9 @@ describe("two payments on one order", () => {
   test("a refund of the first does not block a true capture of the second", async () => {
     const t = harness();
     await seed(t, 5);
-    await deliver(t, refundEvent("pay_a", "rfnd_1"));
-    await deliver(t, paymentEvent("payment.captured", "pay_a"));
-    await deliver(t, paymentEvent("payment.captured", "pay_b"));
+    await deliver(t, refund("pay_a", "rfnd_1"));
+    await deliver(t, success("pay_a"));
+    await deliver(t, success("pay_b"));
 
     const state = await stateOf(t);
     expect(state.booking).toMatchObject({ razorpayPaymentId: "pay_b", status: "confirmed" });
@@ -392,45 +435,191 @@ describe("two payments on one order", () => {
   test("a refund of the payment that did not pay leaves the booking confirmed, and is recorded", async () => {
     const t = harness();
     await seed(t, 5);
-    await deliver(t, paymentEvent("payment.authorized", "pay_a"));
-    await deliver(t, paymentEvent("payment.captured", "pay_b"));
-    await deliver(t, refundEvent("pay_a", "rfnd_1"));
+    await deliver(t, success("pay_b"));
+    await deliver(t, refund("pay_a", "rfnd_1"));
 
     const state = await stateOf(t);
     expect(state.booking).toMatchObject({ razorpayPaymentId: "pay_b", status: "confirmed" });
     expect(state.booking?.refundedAt).toBeUndefined();
     expect(state.events).toContainEqual(
-      expect.objectContaining({ paymentId: "pay_a", refundAmount: DUE, transition: "refunded" })
+      expect.objectContaining({
+        paymentId: "pay_a",
+        providerEventId: "cashfree:refund:rfnd_1",
+        refundAmount: DUE,
+        refundId: "rfnd_1",
+        transition: "refunded",
+      })
     );
   });
 
-  test("a second capture is a case, and still is after the first payment is refunded", async () => {
+  test("the second takes over when the first is refunded in full, and its case closes", async () => {
     const t = harness();
     await seed(t, 5);
-    await deliver(t, paymentEvent("payment.captured", "pay_a"));
-    expect(await deliver(t, paymentEvent("payment.captured", "pay_b"))).toMatchObject({
+    await deliver(t, success("pay_a"));
+    expect(await deliver(t, success("pay_b"))).toMatchObject({
       alreadyConfirmed: true,
       paymentHold: "second_payment",
     });
-    expect((await stateOf(t)).booking?.status).toBe("confirmed");
-    await deliver(t, refundEvent("pay_a", "rfnd_1"));
+    expect(shownCases(await stateOf(t))).toEqual([`pay_b second_payment 0/${DUE}`]);
+    await deliver(t, refund("pay_a", "rfnd_1"));
 
     const state = await stateOf(t);
-    expect(state.booking?.status).toBe("refunded");
-    expect(shownCases(state)).toEqual([`pay_b second_payment 0/${DUE}`]);
-    expect(casesFor(state, "pay_b")).toEqual(["second_payment"]);
+    expect(state.booking).toMatchObject({ razorpayPaymentId: "pay_b", status: "confirmed" });
+    expect(state.booking?.refundAmount).toBeUndefined();
+    expect(shownCases(state)).toEqual([]);
+    expect(state.seats).toBe(3);
+    expect([state.confirmationEmails, state.refundEmails]).toEqual([1, 0]);
   });
 
-  test("a capture on a booking already refunded is a case, not a silent loss", async () => {
+  test("a capture on a booking already refunded confirms it again, with the seats it still has and an email", async () => {
     const t = harness();
     await seed(t, 5);
-    await deliver(t, paymentEvent("payment.captured", "pay_a"));
-    await deliver(t, refundEvent("pay_a", "rfnd_1"));
-    await deliver(t, paymentEvent("payment.captured", "pay_b"));
+    await deliver(t, success("pay_a"));
+    await deliver(t, refund("pay_a", "rfnd_1"));
+    const refunded = await stateOf(t);
+    expect(refunded).toMatchObject({ lastEmail: "booking_refund", seats: 3 });
+    expect(refunded.booking?.inventoryDebitedAt).toBeGreaterThan(0);
+    await deliver(t, success("pay_b"));
 
     const state = await stateOf(t);
-    expect(state.booking?.status).toBe("refunded");
-    expect(casesFor(state, "pay_b")).toEqual(["booking_refunded"]);
+    expect(state.booking?.inventoryDebitedAt).toBe(refunded.booking?.inventoryDebitedAt);
+    expect(state.booking?.inventoryDebitedEventId).toBe(refunded.booking?.inventoryDebitedEventId);
+    expect(state.booking).toMatchObject({ razorpayPaymentId: "pay_b", status: "confirmed" });
+    expect(state.booking?.refundedAt).toBeUndefined();
+    expect(state).toMatchObject({ lastEmail: "booking_confirmation", seats: 3 });
+  });
+
+  test("a sold out trip does not hold a capture on a refunded booking that still has its seats", async () => {
+    const t = harness();
+    await seed(t, 5);
+    await deliver(t, success("pay_a"));
+    await deliver(t, refund("pay_a", "rfnd_1"));
+    await setSeats(t, 0);
+    await deliver(t, success("pay_b"));
+
+    const state = await stateOf(t);
+    expect(state.booking).toMatchObject({ razorpayPaymentId: "pay_b", status: "confirmed" });
+    expect(shownCases(state)).toEqual([]);
+    expect(state.seats).toBe(0);
+  });
+
+  test("a sold out trip holds a capture on a booking refunded before it ever had seats", async () => {
+    const t = harness();
+    await seed(t, 5);
+    await deliver(t, refund("pay_a", "rfnd_1"));
+    await deliver(t, success("pay_a"));
+    await setSeats(t, 1);
+    await deliver(t, success("pay_b"));
+
+    const state = await stateOf(t);
+    // Not refunded: Citius has this payment. Not confirmed: there is no seat for it.
+    expect(state.booking?.status).toBe("pending");
+    expect(shownCases(state)).toEqual([`pay_b seats_unavailable 0/${DUE}`]);
+    expect(state.seats).toBe(1);
+  });
+
+  test("a payment held for want of a seat takes over once the booking has seats and is left alone", async () => {
+    const t = harness();
+    await seed(t, 0);
+    await deliver(t, success("pay_a"));
+    await setSeats(t, 5);
+    await deliver(t, success("pay_b"));
+    expect(shownCases(await stateOf(t))).toEqual([`pay_a seats_unavailable 0/${DUE}`]);
+    await deliver(t, refund("pay_b", "rfnd_1"));
+
+    const state = await stateOf(t);
+    expect(state.booking).toMatchObject({ razorpayPaymentId: "pay_a", status: "confirmed" });
+    expect(shownCases(state)).toEqual([]);
+    expect(state).toMatchObject({ refundEmails: 0, seats: 3 });
+  });
+
+  test("a booking stored as refunded with its seats still taken does not take them twice", async () => {
+    const t = harness();
+    await seed(t, 5);
+    await patchBooking(t, {
+      inventoryDebitedAt: 1,
+      paymentCases: [
+        {
+          detectedAt: 1,
+          expectedAmount: DUE,
+          expectedCurrency: "INR",
+          paidAmount: DUE,
+          paidCurrency: "INR",
+          paymentId: "pay_b",
+          providerEventId: "older-provider:pay_b",
+          reason: "booking_refunded",
+          refundedAmount: 0,
+        },
+      ],
+      razorpayPaymentId: "pay_a",
+      refundAmount: 100,
+      refundReference: "rfnd_old",
+      status: "refunded",
+    });
+    await deliver(t, refund("pay_b", "rfnd_1"));
+    const refunded = await stateOf(t);
+    expect(refunded.booking?.status).toBe("refunded");
+    expect(refunded.refundEmails).toBe(0);
+    expect(shownCases(refunded)).toEqual([`pay_b booking_refunded ${DUE}/${DUE}`]);
+
+    await deliver(t, success("pay_c"));
+    const state = await stateOf(t);
+    expect(state.booking).toMatchObject({
+      inventoryDebitedAt: 1,
+      razorpayPaymentId: "pay_c",
+      status: "confirmed",
+    });
+    expect(state.seats).toBe(5);
+  });
+});
+
+describe("a refund of the payment that confirmed the booking", () => {
+  test("a part refund keeps the booking, its seats and its email; the last part refunds it once", async () => {
+    const t = harness();
+    await seed(t, 5);
+    await deliver(t, success("pay_a"));
+    await deliver(t, refund("pay_a", "rfnd_2", 100));
+    await deliver(t, refund("pay_a", "rfnd_1", 250));
+
+    const partly = await stateOf(t);
+    expect(partly.booking).toMatchObject({
+      refundAmount: 350,
+      refundReference: "rfnd_1, rfnd_2",
+      status: "confirmed",
+    });
+    expect(partly.booking?.refundedAt).toBeUndefined();
+    expect(partly.seats).toBe(3);
+    expect(partly.refundEmails).toBe(0);
+
+    await deliver(t, refund("pay_a", "rfnd_3", DUE - 350));
+    const fully = await stateOf(t);
+    expect(fully.booking).toMatchObject({ refundAmount: DUE, status: "refunded" });
+    expect(fully.booking?.refundedAt).toBeGreaterThan(0);
+    expect(fully.refundEmails).toBe(1);
+  });
+
+  test("the same refund counts once, whichever of the two event types reports it", async () => {
+    const t = harness();
+    await seed(t, 5);
+    await deliver(t, success("5114910001"));
+    const half = DUE / 2;
+    await deliver(t, refund(5_114_910_001, 11_325_632, half));
+    await deliver(t, refund("5114910001", "11325632", half, { automatic: true }));
+    await deliver(t, refund("5114910001", "11325632", half, { orderless: true }));
+
+    const state = await stateOf(t);
+    expect(state.booking).toMatchObject({ refundAmount: half, status: "confirmed" });
+    expect(state.events.filter((event) => event.transition === "refunded")).toHaveLength(1);
+  });
+
+  test("a refund Cashfree gave up on changes nothing", async () => {
+    const t = harness();
+    await seed(t, 5);
+    await deliver(t, success("pay_a"));
+    await deliver(t, refund("pay_a", "rfnd_1", DUE, { status: "CANCELLED" }));
+    const { booking } = await stateOf(t);
+    expect(booking?.status).toBe("confirmed");
+    expect(booking?.refundAmount).toBeUndefined();
   });
 });
 
@@ -438,19 +627,19 @@ describe("the cases a booking shows", () => {
   test("a held payment refunded in two parts closes on their sum", async () => {
     const t = harness();
     await seed(t, 0);
-    await deliver(t, paymentEvent("payment.captured", "pay_a"));
-    await deliver(t, refundEvent("pay_a", "rfnd_1", 100));
+    await deliver(t, success("pay_a"));
+    await deliver(t, refund("pay_a", "rfnd_1", 100));
     expect(shownCases(await stateOf(t))).toEqual([`pay_a seats_unavailable 100/${DUE}`]);
-    await deliver(t, refundEvent("pay_a", "rfnd_2", DUE - 100));
+    await deliver(t, refund("pay_a", "rfnd_2", DUE - 100));
     expect(shownCases(await stateOf(t))).toEqual([`pay_a seats_unavailable ${DUE}/${DUE}`]);
   });
 
   test("a later payment that is held and refunded does not hide an earlier open one", async () => {
     const t = harness();
     await seed(t, 0);
-    await deliver(t, paymentEvent("payment.captured", "pay_a"));
-    await deliver(t, paymentEvent("payment.captured", "pay_b"));
-    await deliver(t, refundEvent("pay_b", "rfnd_1"));
+    await deliver(t, success("pay_a"));
+    await deliver(t, success("pay_b"));
+    await deliver(t, refund("pay_b", "rfnd_1"));
     expect(shownCases(await stateOf(t))).toEqual([
       `pay_a seats_unavailable 0/${DUE}`,
       `pay_b seats_unavailable ${DUE}/${DUE}`,
@@ -460,10 +649,10 @@ describe("the cases a booking shows", () => {
   test("wrong amounts are listed the same way, and one refunded in full reads closed", async () => {
     const t = harness();
     await seed(t, 5);
-    await deliver(t, paymentEvent("payment.captured", "pay_a", 777));
+    await deliver(t, success("pay_a", 777));
     await checkout(t, "pay_a", 777);
-    await deliver(t, paymentEvent("payment.captured", "pay_b", 5));
-    await deliver(t, refundEvent("pay_b", "rfnd_1", 5));
+    await deliver(t, success("pay_b", 5));
+    await deliver(t, refund("pay_b", "rfnd_1", 5));
     expect(shownCases(await stateOf(t))).toEqual([
       "pay_a amount_mismatch 0/777",
       "pay_b amount_mismatch 5/5",
@@ -481,11 +670,11 @@ describe("the cases a booking shows", () => {
         paidAmount: 777,
         paidCurrency: "INR",
         paymentId: "pay_old",
-        providerEventId: "razorpay:payment.captured:pay_old",
+        providerEventId: "older-provider:pay_old",
       },
     });
-    await deliver(t, paymentEvent("payment.captured", "pay_a"));
-    await deliver(t, refundEvent("pay_old", "rfnd_1", 777));
+    await deliver(t, success("pay_a"));
+    await deliver(t, refund("pay_old", "rfnd_1", 777));
 
     const state = await stateOf(t);
     expect(shownCases(state)).toEqual([
@@ -500,9 +689,9 @@ describe("the cases a booking shows", () => {
     await seed(t, 0);
     const payments = Array.from({ length: 22 }, (_, index) => `pay_${index}`);
     const capture = (previous: Promise<unknown>, paymentId: string) =>
-      previous.then(() => deliver(t, paymentEvent("payment.captured", paymentId)));
+      previous.then(() => deliver(t, success(paymentId)));
     await payments.slice(0, 20).reduce(capture, Promise.resolve());
-    await deliver(t, refundEvent("pay_3", "rfnd_1"));
+    await deliver(t, refund("pay_3", "rfnd_1"));
     await payments.slice(20).reduce(capture, Promise.resolve());
 
     const state = await stateOf(t);
@@ -523,7 +712,7 @@ describe("a booking from the old site, confirmed without a payment id", () => {
   test("its own capture, repeated on both roads, is no second payment and takes no seats", async () => {
     const t = harness();
     await seedOldBooking(t);
-    expect(await deliver(t, paymentEvent("payment.captured", "pay_a"))).toEqual(
+    expect(await deliver(t, success("pay_a"))).toEqual(
       expect.objectContaining({ alreadyConfirmed: true, success: true })
     );
     await checkout(t, "pay_a");
@@ -539,34 +728,82 @@ describe("a booking from the old site, confirmed without a payment id", () => {
   test("another payment after that is a second payment", async () => {
     const t = harness();
     await seedOldBooking(t);
-    await deliver(t, paymentEvent("payment.captured", "pay_a"));
-    await deliver(t, paymentEvent("payment.captured", "pay_b"));
+    await deliver(t, success("pay_a"));
+    await deliver(t, success("pay_b"));
     expect(shownCases(await stateOf(t))).toEqual([`pay_b second_payment 0/${DUE}`]);
   });
 
   test("a full refund on its order marks it refunded, and a later capture is no new case", async () => {
     const t = harness();
     await seedOldBooking(t);
-    await deliver(t, refundEvent("pay_a", "rfnd_1"));
+    await deliver(t, refund("pay_a", "rfnd_1"));
     expect((await stateOf(t)).booking).toMatchObject({
       razorpayPaymentId: "pay_a",
       refundAmount: DUE,
       refundReference: "rfnd_1",
       status: "refunded",
     });
-    await deliver(t, paymentEvent("payment.captured", "pay_a"));
+    await deliver(t, success("pay_a"));
     const state = await stateOf(t);
     expect(state.booking?.status).toBe("refunded");
     expect(shownCases(state)).toEqual([]);
   });
 
+  test("a further payment after its refund confirms it without taking seats it already had", async () => {
+    const t = harness();
+    await seedOldBooking(t);
+    await deliver(t, refund("pay_a", "rfnd_1"));
+    await deliver(t, success("pay_b"));
+    const state = await stateOf(t);
+    expect(state.booking).toMatchObject({ razorpayPaymentId: "pay_b", status: "confirmed" });
+    expect(state.seats).toBe(5);
+  });
+
   test("already refunded there: a repeated capture is no new case", async () => {
     const t = harness();
     await seedOldBooking(t, "refunded");
-    await deliver(t, paymentEvent("payment.captured", "pay_a"));
+    await deliver(t, success("pay_a"));
     const state = await stateOf(t);
     expect(state.booking?.status).toBe("refunded");
     expect(shownCases(state)).toEqual([]);
+  });
+});
+
+describe("events that are not a booking's", () => {
+  test("every kind the webhook passes on is one the payment links accept and keep", async () => {
+    const t = harness();
+    await seed(t, 5);
+    const order = { order_amount: "22.00", order_id: "CFPay_fake", transaction_status: "SUCCESS" };
+    const paid = success("5114910001");
+    await deliver(t, {
+      ...paid,
+      data: {
+        ...paid.data,
+        order: {
+          order_amount: 22,
+          order_currency: "INR",
+          order_id: "CFPay_fake",
+          order_tags: { link_id: "cit_pl_fake" },
+        },
+      },
+    });
+    await deliver(t, {
+      data: { link_id: "cit_pl_fake", link_status: "EXPIRED", order },
+      type: "PAYMENT_LINK_EVENT",
+    });
+    const back = refund("5114910001", "11325632", 500, { orderless: true });
+    await deliver(t, back);
+
+    const facts = await t.run((ctx) => ctx.db.query("paymentLinkFacts").collect());
+    expect(facts.map(({ amountMinor, kind }) => [kind, amountMinor])).toEqual([
+      ["payment", 2200],
+      ["link_order", 2200],
+      ["link_status", undefined],
+      ["refund", 500],
+    ]);
+    const { booking, seats } = await stateOf(t);
+    expect(booking?.status).toBe("pending");
+    expect(seats).toBe(5);
   });
 });
 
@@ -579,102 +816,153 @@ function randomFrom(seedNumber: number) {
   };
 }
 
+type Pick = (limit: number) => number;
+
 type Step =
-  | { amount: number; kind: "checkout"; paymentId: string }
+  | { kind: "checkout"; payment: GeneratedPayment }
   | { event: ProviderEvent; kind: "event" }
   | { kind: "seats"; seats: number };
 
 interface GeneratedPayment {
+  currency: string;
   paid: number;
   paymentId: string;
-  /** Refund amounts as sent; undefined when the provider names none. */
-  refunds: Array<number | undefined>;
+  /** What really went back, one amount per refund. Everything else sent about refunds is noise. */
+  refunds: number[];
 }
 
-function randomPayment(pick: (limit: number) => number, paymentId: string): GeneratedPayment {
-  const paid = pick(4) === 0 ? 777 : DUE;
-  const refunds = [[], [], [paid], [100], [paid - 100, 100], [undefined]][pick(6)] ?? [];
-  return { paid, paymentId, refunds };
+function randomPayment(pick: Pick, paymentId: string, oldSite: boolean): GeneratedPayment {
+  // The old site confirmed only bookings paid in full.
+  const odd = oldSite ? 0 : pick(6);
+  const paid = odd === 1 ? 777 : DUE;
+  const third = Math.floor(paid / 3);
+  const refunds =
+    [[], [paid], [100], [100, 250], [paid - 100, 100], [third, third, paid - 2 * third]][pick(6)] ??
+    [];
+  return { currency: odd === 2 ? "USD" : "INR", paid, paymentId, refunds };
 }
 
-function paymentSteps(
-  pick: (limit: number) => number,
-  { paid, paymentId, refunds }: GeneratedPayment,
-  oldSite: boolean
-) {
+/** Cashfree writes the same id as a number in one event and as text in another. */
+function writtenId(pick: Pick, id: string) {
+  return pick(2) === 0 ? id : Number(id);
+}
+
+function refundSteps(pick: Pick, payment: GeneratedPayment, index: number, oldSite: boolean) {
+  const refundId = `${payment.paymentId}${index}`;
+  const report = (automatic: boolean, status: string): Step => ({
+    event: refund(
+      writtenId(pick, payment.paymentId),
+      writtenId(pick, refundId),
+      payment.refunds[index],
+      // Without a payment id on the booking, a refund that names no order cannot be placed.
+      { automatic, orderless: !oldSite && pick(4) === 0, status }
+    ),
+    kind: "event",
+  });
+  const both = pick(3) === 0;
+  const first = pick(2) === 0;
+  return [
+    report(first, "SUCCESS"),
+    ...(both ? [report(!first, "SUCCESS")] : []),
+    ...(pick(4) === 0 ? [report(first, "PENDING")] : []),
+  ];
+}
+
+function paymentSteps(pick: Pick, payment: GeneratedPayment, oldSite: boolean) {
+  const { currency, paid, paymentId, refunds } = payment;
   const steps: Step[] = [
-    { event: paymentEvent("payment.captured", paymentId, paid), kind: "event" },
+    { event: success(writtenId(pick, paymentId), paid, currency), kind: "event" },
+    ...refunds.flatMap((_, index) => refundSteps(pick, payment, index, oldSite)),
   ];
   if (pick(2) === 0) {
-    steps.push({ amount: paid, kind: "checkout", paymentId });
+    steps.push({ kind: "checkout", payment });
   }
-  for (const kind of ["payment.authorized", "payment.failed"] as const) {
-    if (pick(3) === 0) {
-      steps.push({ event: paymentEvent(kind, paymentId), kind: "event" });
-    }
+  if (pick(3) === 0) {
+    steps.push({ event: failure(writtenId(pick, paymentId)), kind: "event" });
   }
-  for (const [index, amount] of refunds.entries()) {
-    const refund = { ...refundEvent(paymentId, `rfnd_${paymentId}_${index}`), amount };
-    // Without a payment id on the booking, a refund that names no order cannot be placed.
-    steps.push({ event: { ...refund, orderless: !oldSite && pick(4) === 0 }, kind: "event" });
+  if (pick(4) === 0) {
+    const gaveUp = refund(paymentId, `${paymentId}9`, paid, { status: "CANCELLED" });
+    steps.push({ event: gaveUp, kind: "event" });
   }
   return steps;
 }
 
 /** At-least-once delivery: some steps happen again. Then any order at all. */
-function repeatAndShuffle(pick: (limit: number) => number, steps: Step[]) {
+function repeatAndShuffle(pick: Pick, steps: Step[]) {
   return [...steps, ...steps.filter(() => pick(3) === 0)]
     .map((step) => ({ rank: pick(1_000_000), step }))
     .sort((left, right) => left.rank - right.rank)
     .map(({ step }) => step);
 }
 
-/** Checks one payment against what was sent for it, and names what it became. */
-function checkPayment(state: State, payerId: string | undefined, payment: GeneratedPayment) {
-  const { paid, paymentId, refunds } = payment;
-  const refunded = refunds.reduce<number>((sum, amount) => sum + (amount ?? 0), 0);
-  const shown = (state.booking?.paymentCases ?? []).filter(
-    (entry) => entry.paymentId === paymentId
-  );
-  if (paymentId === payerId) {
-    expect(shown, `${paymentId} paid the booking and is a case too`).toEqual([]);
-    if (state.booking?.status === "confirmed") {
-      expect(refunds, `${paymentId} was refunded and its booking is confirmed`).toEqual([]);
+const sum = (amounts: number[]) => amounts.reduce((total, amount) => total + amount, 0);
+const isFull = ({ currency, paid }: GeneratedPayment) => paid === DUE && currency === "INR";
+const isKept = ({ paid, refunds }: GeneratedPayment) => sum(refunds) < paid;
+
+/**
+ * Checks the booking against what was really paid and sent back. The expected answer comes from the
+ * payments alone, so it is the same for every order of the events that report them.
+ */
+function checkBooking(state: State, payments: GeneratedPayment[], sawFailure: boolean) {
+  const { booking } = state;
+  const full = payments.filter(isFull);
+  const kept = full.filter(isKept);
+  const nothingPaid = sawFailure ? ["failed"] : ["pending"];
+  const goneBack = full.length > 0 ? ["refunded"] : nothingPaid;
+  // Pending with money kept: there was no seat for it when it came.
+  expect(kept.length > 0 ? ["confirmed", "pending"] : goneBack).toContain(booking?.status);
+
+  const payer = booking?.status === "confirmed" ? booking.razorpayPaymentId : undefined;
+  if (payer !== undefined) {
+    expect(kept.map(({ paymentId }) => paymentId)).toContain(payer);
+  }
+  for (const payment of payments) {
+    const { currency, paid, paymentId, refunds } = payment;
+    const shown = (booking?.paymentCases ?? []).filter((entry) => entry.paymentId === paymentId);
+    if (paymentId === payer) {
+      expect(shown, `${paymentId} paid the booking and is a case too`).toEqual([]);
+      expect(booking?.refundAmount ?? 0, `${paymentId}: refunded total`).toBe(sum(refunds));
+    } else if (isKept(payment)) {
+      expect(shown, `${paymentId} was taken and shows no open case`).toEqual([
+        expect.objectContaining({
+          paidAmount: paid,
+          paidCurrency: currency,
+          refundedAmount: sum(refunds),
+        }),
+      ]);
+      expect(casesFor(state, paymentId).length).toBeGreaterThan(0);
+    } else {
+      expect(shown.length).toBeLessThanOrEqual(1);
+      for (const entry of shown) {
+        expect(entry.refundedAmount, `${paymentId} went back and reads open`).toBe(paid);
+      }
     }
-    return "payer";
   }
-  if (refunded < paid) {
-    expect(shown, `${paymentId} was taken and shows no open case`).toEqual([
-      expect.objectContaining({ paidAmount: paid, refundedAmount: refunded }),
-    ]);
-    expect(casesFor(state, paymentId).length).toBeGreaterThan(0);
-    return "open";
+  if (booking?.status === "refunded") {
+    const paidBy = payments.find(({ paymentId }) => paymentId === booking.razorpayPaymentId);
+    expect(booking.refundAmount).toBe(sum(paidBy?.refunds ?? []));
+    expect(state.lastEmail).toBe("booking_refund");
   }
-  expect(shown.length).toBeLessThanOrEqual(1);
-  for (const entry of shown) {
-    expect(entry.refundedAmount, `${paymentId} went back and reads open`).toBe(refunded);
-  }
-  return "closed";
 }
 
-async function runGeneratedOrder(seedNumber: number) {
-  const pick = randomFrom(seedNumber);
-  const oldSite = pick(4) === 0;
-  const payments = ["pay_a", "pay_b"]
-    .slice(0, 1 + pick(2))
-    .map((paymentId) => randomPayment(pick, paymentId));
-  const steps = repeatAndShuffle(pick, [
-    { kind: "seats", seats: pick(3) },
-    { kind: "seats", seats: TRAVELERS + pick(4) },
-    ...payments.flatMap((payment) => paymentSteps(pick, payment, oldSite)),
-  ]);
+interface Scenario {
+  oldSite: boolean;
+  payments: GeneratedPayment[];
+  seats: number;
+  steps: Step[];
+}
+
+async function runScenario({ oldSite, payments, seats: seatsAtStart, steps }: Scenario) {
   const t = harness();
-  let expectedSeats = pick(6);
+  let expectedSeats = seatsAtStart;
   await seed(t, expectedSeats);
   if (oldSite) {
     await patchBooking(t, { status: "confirmed" });
   }
-  let takenOnce = false;
+  let status: string | undefined = oldSite ? "confirmed" : "pending";
+  // The old site's trips came over with their confirmed bookings already taken off.
+  let seatsTaken = oldSite;
+  let timesRefunded = 0;
 
   const applyStep = async (step: Step) => {
     if (step.kind === "seats") {
@@ -684,59 +972,247 @@ async function runGeneratedOrder(seedNumber: number) {
     }
     // Every one of these events has an answer: a throw would fail the run.
     if (step.kind === "checkout") {
-      await checkout(t, step.paymentId, step.amount);
+      const { currency, paid, paymentId } = step.payment;
+      await checkout(t, paymentId, paid, currency);
     } else {
       await deliver(t, step.event);
     }
     const { booking, seats } = await stateOf(t);
-    if (!takenOnce && booking?.confirmedAt) {
-      takenOnce = true;
+    // Seats go with the first confirmation, by exactly the travellers, and nothing else moves them.
+    if (booking?.status === "confirmed" && !seatsTaken) {
       expectedSeats -= TRAVELERS;
+      seatsTaken = true;
     }
-    // Seats move exactly once, by exactly the travellers, and only for a confirmation.
+    timesRefunded += Number(status !== "refunded" && booking?.status === "refunded");
+    ({ status } = booking ?? { status });
     expect(seats).toBe(expectedSeats);
     expect(seats).toBeGreaterThanOrEqual(0);
   };
   await steps.reduce((previous, step) => previous.then(() => applyStep(step)), Promise.resolve());
 
   const state = await stateOf(t);
-  const payerId =
-    oldSite || state.booking?.confirmedAt ? state.booking?.razorpayPaymentId : undefined;
-  const outcomes = payments.map((payment) => checkPayment(state, payerId, payment));
-  if (state.booking?.confirmedAt) {
-    expect(payments.find((payment) => payment.paymentId === payerId)?.paid).toBe(DUE);
+  const sawFailure = steps.some(
+    (step) => step.kind === "event" && step.event.type === "PAYMENT_FAILED_WEBHOOK"
+  );
+  checkBooking(state, payments, sawFailure);
+  if (seatsTaken && payments.some((payment) => isFull(payment) && isKept(payment))) {
+    expect(state.booking?.status, "held, though it has its seats").toBe("confirmed");
+  }
+  if (!oldSite) {
+    expect(state.booking?.inventoryDebitedAt !== undefined).toBe(seatsTaken);
   }
   expect(state.invoices).toBeLessThanOrEqual(1);
-  expect(state.confirmationEmails).toBeLessThanOrEqual(1);
+  // Never more refund emails than times the money known of had all gone back.
+  expect(state.refundEmails).toBeLessThanOrEqual(timesRefunded);
+  expect(state.refundEmails > 0).toBe(timesRefunded > 0);
+  if (state.booking?.confirmedAt && state.booking.status === "confirmed") {
+    expect(state.lastEmail).toBe("booking_confirmation");
+  }
+  return state;
+}
+
+async function runGeneratedOrder(seedNumber: number) {
+  const pick = randomFrom(seedNumber);
+  const oldSite = pick(5) === 0;
+  const payments = ["5114910001", "5114910002"]
+    .slice(0, 1 + pick(2))
+    .map((paymentId) => randomPayment(pick, paymentId, oldSite));
+  const steps = repeatAndShuffle(pick, [
+    { kind: "seats", seats: pick(3) },
+    { kind: "seats", seats: TRAVELERS + pick(4) },
+    ...payments.flatMap((payment) => paymentSteps(pick, payment, oldSite)),
+  ]);
+  const state = await runScenario({
+    oldSite,
+    payments,
+    seats: pick(6),
+    steps,
+  });
+  const { booking } = state;
+  const cases = booking?.paymentCases ?? [];
   return {
+    "a booking confirmed here": Boolean(booking?.confirmedAt),
     "a booking from the old site": oldSite,
-    "a closed case": outcomes.includes("closed") && shownCases(state).length > 0,
-    "a refund without an amount": payments.some(({ refunds }) => refunds.includes(undefined)),
+    "a closed case": cases.some((entry) => entry.refundedAmount === entry.paidAmount),
+    "a confirmed booking partly refunded":
+      booking?.status === "confirmed" && booking.refundAmount !== undefined,
+    "a refunded booking": booking?.status === "refunded",
+    "a refunded booking that never had seats":
+      booking?.status === "refunded" && booking.inventoryDebitedAt === undefined,
+    "a refunded booking that still has its seats":
+      booking?.status === "refunded" && booking.inventoryDebitedAt !== undefined,
     "a wrong amount": payments.some(({ paid }) => paid !== DUE),
-    "two cases on one booking": shownCases(state).length === 2,
+    "a wrong currency": payments.some(({ currency }) => currency !== "INR"),
+    "two cases on one booking": cases.length === 2,
+  };
+}
+
+function permutations<Item>(items: Item[]): Item[][] {
+  return items.length < 2
+    ? [items]
+    : items.flatMap((item) =>
+        permutations(items.filter((other) => other !== item)).map((rest) => [item, ...rest])
+      );
+}
+
+/** Runs one after another and returns every failure by name, not only the first. */
+async function runEach<Item>(items: Item[], run: (item: Item, index: number) => Promise<void>) {
+  const failures: string[] = [];
+  await items.reduce(
+    (previous, item, index) =>
+      previous.then(async () => {
+        try {
+          await run(item, index);
+        } catch (cause) {
+          const message = cause instanceof Error ? cause.message.split("\n")[0] : String(cause);
+          failures.push(`run ${index + 1}: ${message}`);
+        }
+      }),
+    Promise.resolve()
+  );
+  return failures;
+}
+
+/** What must be the same for every order of the same facts. */
+function endState({ booking, lastEmail }: State) {
+  const isConfirmed = booking?.status === "confirmed";
+  const open = (booking?.paymentCases ?? []).filter(
+    (entry) => entry.refundedAmount < (entry.paidAmount ?? 0)
+  );
+  return {
+    // The payment behind a confirmed booking first or as a case: which of two is which can differ.
+    keptPayments: [
+      ...open.map((entry) => `${entry.paymentId} ${entry.refundedAmount}`),
+      ...(isConfirmed ? [`${booking.razorpayPaymentId} ${booking.refundAmount ?? 0}`] : []),
+    ].sort((left, right) => left.localeCompare(right)),
+    lastEmail,
+    openCases: open.length,
+    refundReference: isConfirmed ? undefined : booking?.refundReference,
+    status: booking?.status,
   };
 }
 
 describe("any order of events", () => {
-  test("keeps the money rule, the cases, the seats, one invoice and one confirmation email", async () => {
-    const failures: string[] = [];
+  const A = "5114910001";
+  const B = "5114910002";
+  test.each<[string, Record<string, number[]>, object]>([
+    ["none refunded", { [A]: [], [B]: [] }, { openCases: 1, status: "confirmed" }],
+    ["one refunded", { [A]: [DUE], [B]: [] }, { openCases: 0, status: "confirmed" }],
+    [
+      "one refunded in part and then the rest",
+      { [A]: [100, DUE - 100], [B]: [] },
+      { openCases: 0, status: "confirmed" },
+    ],
+    [
+      "one refunded, the other in part",
+      { [A]: [DUE], [B]: [100] },
+      { openCases: 0, status: "confirmed" },
+    ],
+    ["one refunded in part", { [A]: [100], [B]: [] }, { openCases: 1, status: "confirmed" }],
+    ["both refunded", { [A]: [DUE], [B]: [DUE] }, { openCases: 0, status: "refunded" }],
+    [
+      "both refunded, one in parts",
+      { [A]: [100, DUE - 100], [B]: [DUE] },
+      { openCases: 0, status: "refunded" },
+    ],
+  ])(
+    "two payments, %s: every order ends the same",
+    async (_name, refundsOf, expected) => {
+      const payments = Object.entries(refundsOf).map(([paymentId, refunds]) => ({
+        currency: "INR",
+        paid: DUE,
+        paymentId,
+        refunds,
+      }));
+      const facts = payments.flatMap(({ paymentId, refunds }) => [
+        { event: success(paymentId), kind: "paid", paymentId },
+        ...refunds.map((amount, index) => ({
+          event: refund(paymentId, `${paymentId}${index}`, amount, { automatic: index === 0 }),
+          kind: "refund",
+          paymentId,
+        })),
+      ]);
+      const orders = permutations(facts);
+      const failures = await runEach(orders, async (order) => {
+        const steps = order.map(({ event }): Step => ({ event, kind: "event" }));
+        const state = await runScenario({ oldSite: false, payments, seats: 5, steps });
+        expect(endState(state)).toMatchObject(expected);
+        expect(endState(state).keptPayments).toEqual(
+          payments.filter(isKept).map(({ paymentId, refunds }) => `${paymentId} ${sum(refunds)}`)
+        );
+        // Once both payments are known, no refund email goes out while one of them stands.
+        const lastPaid = order.map(({ kind }) => kind).lastIndexOf("paid");
+        const allBackEarlier = payments.some(({ paymentId, refunds }) => {
+          const own = order.slice(0, lastPaid).filter((fact) => fact.paymentId === paymentId);
+          return (
+            !isKept({ currency: "INR", paid: DUE, paymentId, refunds }) &&
+            own.length === refunds.length + 1
+          );
+        });
+        // Taken unless every payment had gone back in full before we heard of it.
+        const everStood = payments.some(({ paymentId, refunds }) => {
+          const own = order.filter((fact) => fact.paymentId === paymentId);
+          return (
+            isKept({ currency: "INR", paid: DUE, paymentId, refunds }) ||
+            own.findIndex(({ kind }) => kind === "paid") < refunds.length
+          );
+        });
+        expect(state.seats).toBe(everStood ? 5 - TRAVELERS : 5);
+        const endsRefunded = payments.every((payment) => !isKept(payment));
+        expect(state.refundEmails > 0).toBe(endsRefunded || allBackEarlier);
+      });
+      expect(failures).toEqual([]);
+    },
+    60_000
+  );
+
+  test("two payments and no seat: every order leaves the one Citius keeps with staff", async () => {
+    const payments = [
+      { currency: "INR", paid: DUE, paymentId: A, refunds: [DUE] },
+      { currency: "INR", paid: DUE, paymentId: B, refunds: [] },
+    ];
+    const events = [failure(A), success(A), refund(A, "1"), success(B)];
+    const failures = await runEach(permutations(events), async (order) => {
+      const steps = order.map((event): Step => ({ event, kind: "event" }));
+      const state = await runScenario({ oldSite: false, payments, seats: 0, steps });
+      expect(endState(state)).toMatchObject({
+        keptPayments: [`${B} 0`],
+        openCases: 1,
+        status: "pending",
+      });
+      expect(state.seats).toBe(0);
+    });
+    expect(failures).toEqual([]);
+  });
+
+  test("every order of one payment, its failed try, and two refunds reported by both events", async () => {
+    const payment = { currency: "INR", paid: DUE, paymentId: "5114910001", refunds: [100, 250] };
+    const events = [
+      failure(payment.paymentId),
+      success(payment.paymentId),
+      refund(payment.paymentId, "1", 100),
+      refund(payment.paymentId, "1", 100, { automatic: true }),
+      refund(payment.paymentId, "2", 250),
+    ];
+    const orders = permutations(events);
+    expect(orders).toHaveLength(120);
+    const failures = await runEach(orders, async (order) => {
+      const steps = order.map((event): Step => ({ event, kind: "event" }));
+      await runScenario({ oldSite: false, payments: [payment], seats: 5, steps });
+    });
+    expect(failures).toEqual([]);
+  }, 60_000);
+
+  test("random payments, refunds, repeats and seats keep every money rule", async () => {
     const seen = new Map<string, number>();
-    await Array.from({ length: 400 }, (_, index) => index + 1).reduce(
-      (previous, seedNumber) =>
-        previous.then(async () => {
-          try {
-            for (const [situation, met] of Object.entries(await runGeneratedOrder(seedNumber))) {
-              seen.set(situation, (seen.get(situation) ?? 0) + Number(met));
-            }
-          } catch (cause) {
-            const message = cause instanceof Error ? cause.message.split("\n")[0] : String(cause);
-            failures.push(`seed ${seedNumber}: ${message}`);
-          }
-        }),
-      Promise.resolve()
-    );
+    const seeds = Array.from({ length: 400 }, (_, index) => index + 1);
+    const failures = await runEach(seeds, async (seedNumber) => {
+      for (const [situation, met] of Object.entries(await runGeneratedOrder(seedNumber))) {
+        seen.set(situation, (seen.get(situation) ?? 0) + Number(met));
+      }
+    });
     expect(failures).toEqual([]);
     // The random orders really reach the situations they are here for.
     expect([...seen].filter(([, times]) => times < 10)).toEqual([]);
-  }, 120_000);
+  }, 60_000);
 });

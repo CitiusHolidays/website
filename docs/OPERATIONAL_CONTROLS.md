@@ -14,14 +14,16 @@ Preview result, and a Production result are separate evidence.
 
 ## Live Feature Controls
 
-The catalog contains 40 independently recoverable controls:
+The catalog contains 41 independently recoverable controls:
 
 - public Sacred Bharat / 001 availability;
 - inbound CRM intake, Sales bell, Sales email, and `info@citius.in` mailbox email;
 - master CRM bell and workflow-email channels;
 - Auth verification, password-reset, staff-setup, and account-deleted emails;
 - Citius Concierge and Journey Planner provider requests;
-- Razorpay new-order creation (not verification, webhooks, or in-flight completion);
+- new Cashfree orders (not verification, webhooks, or in-flight completion), off by default;
+- new Cashfree payment links for invoices (links already sent stay payable and their payments are
+  still recorded), off by default;
 - customer booking emails (confirmation, tax-invoice-ready and refund); pausing them never
   affects payment completion or invoice issue — see
   [Booking emails and invoices](BOOKING_EMAILS_AND_INVOICES.md);
@@ -41,11 +43,34 @@ details are configured.
 The catalog shows **Configured State** separately from **Blocked Capability**. A control can be
 configured as Available while a paused dependency prevents the capability from running. The
 switch always represents the configured state; the blocking feature is named separately. **Use
-normal behavior** removes the explicit override and returns to the catalog behavior.
+normal behavior** removes the explicit override and returns to the catalog behavior. A control
+whose normal behavior is off shows its switch as off, marked **Off by default**.
 
 The catalog is grouped by product area and supports search plus Paused, Temporary, Blocked, and
 Staged filters. Technical keys, revisions, dependencies, and enforcement seams stay in expandable
 details.
+
+### The switches of the old payment provider
+
+`payments.razorpay` and `payments.razorpay_new_order` belonged to the provider used before
+Cashfree. They are no longer controls: they do not appear in the catalog, the gateway always
+answers them with off, and their stored state is never handed to a Cashfree control, not even by
+the catalog migration. Their stored rows are left as they are, and past change sets, audit events
+and Test Lab runs that name them stay readable but cannot be undone or run again.
+
+### Switching Cashfree on
+
+Both Cashfree controls resolve to off before activation, without a stored state, at normal
+behavior, and when their state is expired or corrupt. Only an Admin's own Apply turns one on. On a
+target whose control plane was activated before these controls existed, run
+`migrateOperationalControlCatalog` first: Apply refuses a control that has no stored state yet.
+A local Next.js server without the gateway settings also keeps them off.
+
+Before turning on **new Cashfree orders**, add the webhook endpoint
+`https://<final site host>/api/webhooks/cashfree` in Cashfree's dashboard, with API version
+`2026-01-01` and the success payment, failed payment, user dropped payment, refund, auto refund and
+payment link events. The host must answer without a redirect. The control does not check this. The
+steps are in [Before new orders are switched on](BOOKING_PAYMENT_TRANSITIONS.md#before-new-orders-are-switched-on).
 
 ### Review and apply
 
@@ -91,7 +116,7 @@ already has automated test coverage. The initial recipes are:
 - CRM notifications;
 - Citius Concierge;
 - Journey Planner;
-- Razorpay new-order creation;
+- new Cashfree order creation;
 - document-preview preparation;
 - Sacred Bharat publication; and
 - all twenty-three scheduled-job registrations.
@@ -118,7 +143,7 @@ of temporarily overriding normal traffic.
 ## Runtime behavior and safety kernel
 
 All runtime enforcement resolves on the server at the final effect boundary. A dependent effect
-cannot bypass its master control. New Razorpay order creation can be paused, while verification,
+cannot bypass its master control. New Cashfree orders and payment links can be paused, while verification,
 webhooks, and already-started payment completion remain available. The exact-Admin authorization,
 control reads and writes, audit/evidence storage, Automatic Restoration, and in-flight payment
 completion are part of the Operational Safety Kernel and are not exposed as controls.
@@ -127,7 +152,7 @@ The activation marker remains only for release setup. Activation, status inspect
 migration are internal Convex functions and are not callable by Staff Workspace. Both activation
 and `migrateOperationalControlCatalog` require the operator to pass the expected environment,
 deployment identity, and source revision; a mismatch rejects the complete operation. During a
-mixed-version rollout, the server temporarily accepts the four retired coarse keys and an old
+mixed-version rollout, the server temporarily accepts the three retired coarse keys and an old
 gateway payload with `synthetic: false`. Fine-grained state takes precedence; otherwise the coarse
 row supplies the compatible state. Catalog migration copies that row's state, expiry, reason,
 revision, and actor provenance to its fine-grained replacements before deleting it. Legacy clients
