@@ -36,8 +36,9 @@ scan stores no passport file in the CRM.
 window offers "Open the scan in Google Drive" in place of the scan. The CRM fetches nothing for this
 and gives nobody access: Drive decides whether the person's own Google account may open the file. A
 scan stored in the CRM is shown instead, and the id is then not returned. A staff decision and a new
-name keep the id. It goes when an upload or a sheet replaces the details, and with the record when
-the scan is deleted or retention clears it. Only the opened check tells it: never a list row, a
+name keep the id, and so does a sheet that changes only some of the details. It goes when an upload
+or a sheet brings another passport, and with the record when the scan is deleted or retention clears
+it. Only the opened check tells it: never a list row, a
 sheet, an activity entry or an error.
 
 **One encrypted record.** Details from an upload, an import, a scan and a check are the same
@@ -58,17 +59,37 @@ decision, so every record from before this decision is pending and nothing had t
   and an office grant). The reviewer sends the whole set of fields, which replaces the stored set.
 - *Verified* means the fields match the document. It needs every field except place of birth, real
   dates in order (birth, issue, expiry), and a number no other traveller on the Job Card has. An
-  expired passport can be verified: whether it is still good to travel on is another question.
+  expired passport can be verified: whether it is still good to travel on is another question. The
+  search for the same number goes by the last four characters (`passportDetails.by_lastFour`) and
+  compares the opened numbers without spaces or letter case, so it also finds records from before
+  numbers were hashed, or hashed with their spaces. Nothing had to be migrated. When 100 or more
+  records share a last four, it reads the first 1,500 guests of the Job Card instead.
 - *Correction required* needs one reason from a fixed list. There is no free text, because people
   paste passport numbers into notes.
+
+**A sheet or an upload never silently loses saved details.** The passport number says whose details
+they are (`arrivingPassportDetails`):
+
+- another number than the stored one is another passport, and its details replace the whole set;
+- the same number, or none, beside details a person verified: a sheet changes nothing, and the row's
+  message names the fields in which it differs;
+- the same number, or none, beside details nobody verified: the fields that arrive win, every other
+  field stays with its warnings and its scan, and the row's message names the fields that change.
+
+Details typed beside a new scan follow the last rule even when the stored ones were verified, because
+the file they were compared with is gone. The import preview decides with the same code as the import,
+so both say the same. A row never replaces stored details that cannot be opened, and says so. No
+message holds a value. Only a Node action can encrypt, so the mutation that finds a merge writes
+nothing and hands back the stored ciphertext; the action merges and calls again, and the mutation
+takes the result only if it holds the very fields it would merge itself.
 
 **Verified never outlives what was verified.** The check compared one name and one set of fields
 with one document. It goes back to pending, with nobody named as the checker, when any of these
 changes:
 
 - the scan file: a new upload, or the scan deleted;
-- the details: an import that brings any field the stored set does not have with the same value,
-  which replaces the whole stored set;
+- the details: an import that brings another passport number, or fills in or changes a field of a set
+  nobody verified;
 - the traveller's surname, given names or full name, whoever writes it: an edit, an import or an
   applied scan row.
 
@@ -92,7 +113,15 @@ a caller with no office passport read authority.
 **A sheet row without a number finds its guest.** Matching on the exact full name made a second
 guest when the CRM had "PAT PENDING" and the sheet had surname PENDING, given name PAT. Such a row
 now also matches the one guest on the Job Card whose surname and given names agree in either order,
-ignoring case and spaces. When two fit, or the row has a passport number, it matches as before.
+ignoring case and spaces. When two fit that way, or the row has a passport number, it matches as
+before.
+
+**A sheet row that fits two guests of one name is refused.** Nothing in such a row says which guest
+it means, and the import used to update the last one. With no passport number and no known import
+key, a row whose full name is exactly that of two or more guests now changes none of them and adds
+nobody. The window lists it before the upload, and the import reports it, with the reason. Rows
+recognised by their number or their import key are not affected. A row with a number that no guest on
+the Job Card has still goes by the name.
 
 ## What the parser can get wrong
 

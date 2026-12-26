@@ -33,6 +33,10 @@ export function sameTravellerName(left: TravellerNames, right: TravellerNames) {
   );
 }
 
+/** The key under which a full name is exactly the same but for letter case and outer spaces. */
+export const fullNameKey = ({ fullName }: Pick<TravellerNames, "fullName">) =>
+  fullName.trim().toLowerCase();
+
 const withoutSpaces = (name: string) => name.replace(SPACES, "");
 
 /** The keys a guest is found under: both orders of the parts, or the full name without them. */

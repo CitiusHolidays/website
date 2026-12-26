@@ -1,5 +1,6 @@
 "use node";
 
+import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { ConvexError, v } from "convex/values";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
@@ -11,9 +12,10 @@ import {
   EncryptionConfigurationError,
   encryptBuffer,
   encryptPassportFields,
-  hash,
+  mergePassportPayloads,
+  passportNumberFacts,
 } from "../lib/encryption";
-import { hasOwnKey } from "../lib/runtimeValues";
+import { hasOwnKey, propertiesWhen } from "../lib/runtimeValues";
 import { cleanupUnreferencedUpload } from "./attachmentStorage";
 import { recordCompletedDocumentAccess } from "./documentPreviewAudit";
 import {
@@ -110,10 +112,37 @@ function typedPassportDetails(args: {
   return {
     encryptedPayload: encryptPassportFields(fields),
     expiryDate: normalizePassportExpiryDate(fields.expiryDate),
-    lastFour: fields.number?.slice(-4),
-    // The same hash as the spreadsheet import, so the same number is found either way.
-    passportNumberHash: fields.number ? hash(fields.number.toUpperCase()) : undefined,
+    ...passportNumberFacts(fields.number),
   };
+}
+
+const savePassportMetadataRef = internal.crm.passport.savePassportMetadata;
+type UploadedPassport = FunctionReturnType<typeof savePassportMetadataRef>;
+
+/** A merge is asked for again only when someone changes the same passport in between. */
+const PASSPORT_MERGE_ATTEMPTS = 4;
+
+/**
+ * Stores an upload, merging the typed details with the stored ones whenever the transaction finds
+ * that staff typed only some of them. Returns the scan it took the place of.
+ */
+async function saveUploadedPassport(
+  ctx: ActionCtx,
+  upload: Omit<FunctionArgs<typeof savePassportMetadataRef>, "mergedPayload">
+): Promise<Id<"_storage"> | null> {
+  let mergedPayload: string | undefined;
+  for (let attempt = 0; attempt < PASSPORT_MERGE_ATTEMPTS; attempt += 1) {
+    // biome-ignore lint/performance/noAwaitInLoops: each attempt merges what the last one found.
+    const result: UploadedPassport = await ctx.runMutation(savePassportMetadataRef, {
+      ...upload,
+      ...propertiesWhen(mergedPayload, () => ({ mergedPayload })),
+    });
+    if (result.mergeWith === undefined) {
+      return result.displacedStorageId;
+    }
+    mergedPayload = mergePassportPayloads(result.mergeWith, upload.encryptedPayload);
+  }
+  throw new ConvexError("This passport changed while the scan was saved. Upload it again.");
 }
 
 export const generateUploadUrl = action({
@@ -187,7 +216,7 @@ export const encryptAndStorePassport = action({
         new Blob([new Uint8Array(encryptedBuffer)], { type: "application/octet-stream" })
       );
 
-      displacedStorageId = await ctx.runMutation(internal.crm.passport.savePassportMetadata, {
+      displacedStorageId = await saveUploadedPassport(ctx, {
         ...typedPassportDetails(args),
         createdBy: access.authUserId || "unknown",
         fileName: args.fileName,

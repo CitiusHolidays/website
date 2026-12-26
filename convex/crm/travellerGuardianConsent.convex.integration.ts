@@ -123,11 +123,15 @@ async function importAs(f: Harness, who: string, rowFields: Parameters<typeof im
   if (!access) {
     throw new Error("missing access");
   }
-  return await f.t.mutation(internal.crm.imports.commitPassengerImportRow, {
+  const result = await f.t.mutation(internal.crm.imports.commitPassengerImportRow, {
     access,
     jobCardId: f.jobCardId,
     row: importRow(rowFields),
   });
+  if (!("travellerId" in result)) {
+    throw new Error("expected a saved row");
+  }
+  return result;
 }
 
 describe("parental consent mark set by Operations", () => {

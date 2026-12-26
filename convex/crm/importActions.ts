@@ -2,7 +2,7 @@
 
 import { randomUUID } from "node:crypto";
 import { makeFunctionReference, type PaginationOptions } from "convex/server";
-import { ConvexError, v } from "convex/values";
+import { ConvexError, type Infer, v } from "convex/values";
 import type { PassengerExportPassportCounts } from "../../src/lib/portal/passengerExportContract";
 import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -93,10 +93,7 @@ export const previewPassengerImport = action({
     jobCardId: v.id("jobCards"),
     rows: v.array(publicPassengerImportRow),
   },
-  handler: async (
-    ctx,
-    args
-  ): Promise<{ roomSummary: Record<string, number>; rows: PassengerImportPreview["rows"] }> => {
+  handler: async (ctx, args): Promise<Infer<typeof passengerImportPreviewResultValidator>> => {
     if (args.rows.length > IMPORT_BATCH_SIZE) {
       throw new ConvexError(`Passenger import previews cannot exceed ${IMPORT_BATCH_SIZE} rows`);
     }
@@ -116,7 +113,12 @@ export const previewPassengerImport = action({
       roomSummary = mergeRoomSummaries(roomSummary, result.roomSummary ?? {});
     }
 
-    return { roomSummary, rows: batchResults.flatMap((result) => result.rows) };
+    return {
+      roomSummary,
+      rows: batchResults.flatMap((result) =>
+        result.rows.map(({ basis: _basis, sameNameTravellerIds: _sameName, ...row }) => row)
+      ),
+    };
   },
   returns: passengerImportPreviewResultValidator,
 });

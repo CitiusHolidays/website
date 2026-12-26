@@ -1,3 +1,4 @@
+import { normalizePassportNumber } from "../crm/lib/passportFields";
 import { isRuntimeObject, isRuntimeString } from "./runtimeValues";
 
 const ALGORITHM = "AES-GCM";
@@ -33,11 +34,11 @@ function importAesKey(keyBytes: Uint8Array<ArrayBuffer>) {
 }
 
 /**
- * The hash that finds the same passport number twice. The spreadsheet import makes the same one
- * with Node's crypto: SHA-256, in hex, of the trimmed, upper-case number.
+ * The hash that finds the same passport number twice, whatever its spacing or letter case.
+ * `passportNumberFacts` makes the same one with Node's crypto: SHA-256, in hex.
  */
 export async function hashPassportNumber(number: string) {
-  const bytes = new TextEncoder().encode(number.trim().toUpperCase());
+  const bytes = new TextEncoder().encode(normalizePassportNumber(number));
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }

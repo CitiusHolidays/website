@@ -909,6 +909,79 @@ describe("deciding a check", () => {
     });
   });
 
+  describe("finds the same number on the Job Card", () => {
+    const refused = "Rohit Verma on this Job Card has the same passport number.";
+    /** Changes Rohit's stored record to what an older version of the CRM stored. */
+    const storedAs = async (h: Harness, fields: Partial<Doc<"passportDetails">>) =>
+      await h.t.run(async (ctx) => {
+        const [row] = await ctx.db.query("passportDetails").collect();
+        await ctx.db.patch("passportDetails", row._id, fields);
+      });
+    const expectFound = async (h: Harness, fields: PassportFields = ASHA_FIELDS) => {
+      await expect(decide(h, { fields })).rejects.toThrow(refused);
+      await decide(h, { decision: "correction_required", fields, reason: "duplicate_number" });
+      expect((await open(h)).duplicateTraveller?.id).toBe(h.ids.rohit);
+    };
+
+    test.each(["Z1234567", "z1234567", "Z123 4567", " Z 12345 67", "Z 1 2 3 4 5 6 7"])(
+      "typed as %j",
+      async (number) => {
+        const h = await seed();
+        await upload(h, h.ids.rohit, { number });
+        expect((await passportOf(h, h.ids.rohit))?.row).toMatchObject({
+          lastFour: "4567",
+          passportNumberHash: sha256("Z1234567"),
+        });
+        await expectFound(h);
+      }
+    );
+
+    test.each(["Z1234567", "z1234567", "Z123 4567", "Z12345 67", "Z123456 7", "Z 1 2 3 4 5 6 7"])(
+      "stored as %j before numbers were hashed",
+      async (number) => {
+        const h = await seed();
+        await upload(h, h.ids.rohit, { number });
+        await storedAs(h, { lastFour: number.slice(-4), passportNumberHash: undefined });
+        await expectFound(h);
+      }
+    );
+
+    test("stored with a space and hashed that way, ending in a letter", async () => {
+      const h = await seed();
+      await upload(h, h.ids.rohit, { number: "ut12 34ab" });
+      await storedAs(h, { lastFour: "34ab", passportNumberHash: sha256("UT12 34AB") });
+      await expectFound(h, { ...ASHA_FIELDS, number: "UT1234AB" });
+    });
+
+    test("among thousands of passports that share one filler value", async () => {
+      const h = await seed();
+      const filler = "00000000";
+      await h.t.run(async (ctx) => {
+        const record = {
+          createdAt: 1,
+          createdBy: "synthetic",
+          encryptedPayload: encryptPassportFields({ number: filler }),
+          lastFour: "0000",
+          passportNumberHash: sha256(filler),
+          travellerId: h.ids.other,
+          updatedAt: 1,
+        };
+        for (let index = 0; index < 4500; index += 1) {
+          await ctx.db.insert("passportDetails", record);
+        }
+      });
+      await upload(h, h.ids.rohit, { number: filler });
+      await expectFound(h, { ...ASHA_FIELDS, number: filler });
+    });
+  });
+
+  test("a word in place of a number is nobody's duplicate", async () => {
+    const h = await seed();
+    await upload(h, h.ids.rohit, { number: "NA" });
+    await upload(h, h.ids.asha, { number: "NA" }, "synthetic second scan");
+    expect((await open(h)).duplicateTraveller).toBeNull();
+  });
+
   test("a traveller with no scan and no details has nothing to check", async () => {
     const h = await seed();
     await expect(
@@ -948,6 +1021,29 @@ describe("a verified check goes back to pending", () => {
     const again = await open(h);
     await upload(h, h.ids.asha, { number: ROHIT.number }, "synthetic replacement");
     await expectPending(h, again.revision);
+  });
+
+  test.each([
+    ["typed beside it", { expiryDate: "2034-01-01" }],
+    ["typed beside it with the same number", { expiryDate: "2034-01-01", number: "z1234567" }],
+  ])("when one other field is %s, and every other field stays", async (_case, typed) => {
+    const { h } = await verified();
+    const { revision } = await open(h);
+    await upload(h, h.ids.asha, typed);
+    await expectPending(h, revision);
+    expect((await open(h)).fields).toEqual({ ...ASHA_FIELDS, expiryDate: "2034-01-01" });
+    expect(await travellerOf(h, h.ids.asha)).toMatchObject({
+      hasPassportScan: true,
+      passportExpiryDate: "2034-01-01",
+    });
+  });
+
+  test("and another number typed beside a scan replaces the whole set", async () => {
+    const { h } = await verified();
+    await upload(h, h.ids.asha, { number: ROHIT.number });
+    const passport = await passportOf(h, h.ids.asha);
+    expect(passport?.fields).toEqual({ number: ROHIT.number });
+    expect(passport?.row.expiryDate).toBeUndefined();
   });
 
   test("when the scan is deleted", async () => {

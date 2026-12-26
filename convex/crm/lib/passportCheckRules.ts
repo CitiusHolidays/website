@@ -6,6 +6,7 @@ import {
   type PassportDetailField,
   type PassportFields,
   passportFieldNames,
+  passportFieldWords,
 } from "./passportFields";
 
 /**
@@ -108,16 +109,16 @@ const SEX = /^[FMX]$/;
 const WORDS = /\p{L}.*\p{L}/u;
 const SPACES = /\s+/g;
 
-/** What must be there before a passport is verified, in the words staff read. */
-const REQUIRED_FIELDS: readonly [PassportDetailField, string][] = [
-  ["number", "passport number"],
-  ["nationality", "nationality"],
-  ["dateOfBirth", "date of birth"],
-  ["sex", "sex"],
-  ["issueDate", "issue date"],
-  ["expiryDate", "expiry date"],
-  ["placeOfIssue", "place of issue"],
-];
+/** What must be there before a passport is verified, in the order staff read them. */
+const REQUIRED_FIELDS = [
+  "number",
+  "nationality",
+  "dateOfBirth",
+  "sex",
+  "issueDate",
+  "expiryDate",
+  "placeOfIssue",
+] as const satisfies readonly PassportDetailField[];
 
 /**
  * The fields as stored: single-spaced, blanks and "unknown" absent, and codes in capitals as the
@@ -143,18 +144,14 @@ export function passportFieldsProblem(fields: PassportFields) {
     : null;
 }
 
-function joinWords(words: string[]) {
-  return words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.slice(-1)}` : words[0];
-}
-
 /**
  * Why these fields cannot be verified, or null. An expired passport can: verified means the
  * fields match the document, not that the document is still good to travel on.
  */
 export function passportVerificationProblem(fields: PassportFields) {
-  const missing = REQUIRED_FIELDS.filter(([field]) => !fields[field]).map(([, words]) => words);
+  const missing = REQUIRED_FIELDS.filter((field) => !fields[field]);
   if (missing.length > 0) {
-    return `Add the ${joinWords(missing)} before marking this passport verified.`;
+    return `Add the ${passportFieldWords(missing)} before marking this passport verified.`;
   }
   if (!PASSPORT_NUMBER.test(fields.number ?? "")) {
     return "The passport number must be 5 to 20 letters and digits, with no spaces.";

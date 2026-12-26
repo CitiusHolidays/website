@@ -1,16 +1,22 @@
 import { ConvexError, type Infer, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { propertiesWhen } from "../lib/runtimeValues";
 import {
   buildTravellerMatchIndex,
   findGuestByNameParts,
   findTravellerMatchInIndex,
   guestsByNameKey,
+  PassportMergeNeeded,
+  planImportedPassport,
   processImportRows,
   summarizeRoomTypesFromRows,
+  travellerMatchBasis,
 } from "./importProcessor";
 import type { internalPassengerImportRow } from "./importRowValidators";
+import { passportHashesOf, SAME_NAME_GUESTS_MESSAGE } from "./importWorkerPolicy";
 import type { PortalAccess } from "./lib";
+import { fullNameKey } from "./lib/travellerNames";
 import { canManagePassengerKinds } from "./passengerKindPolicy";
 import { requireWritableJob } from "./tourManagerGroupScope";
 
@@ -72,17 +78,38 @@ export async function previewPassengerImportRowsHandler(
     throw new ConvexError("Invalid Job Card id");
   }
   const { scope } = await requireWritableJob(ctx, args.access, jobCardId);
-  const { guestsByName, ...matchIndex } = await buildTravellerMatchIndex(ctx, jobCardId, scope);
-  const results = args.rows.map((row) => {
-    const match =
-      findTravellerMatchInIndex(matchIndex, row) ?? findGuestByNameParts(guestsByName, row);
-    return {
-      action: match ? ("update" as const) : ("create" as const),
-      id: row.id,
-      travellerId: match?._id ?? null,
-      travellerName: match ? match.fullName : "",
-    };
-  });
+  const { guestsByFullName, guestsByName, passports, ...matchIndex } =
+    await buildTravellerMatchIndex(ctx, jobCardId, scope);
+  const results = await Promise.all(
+    args.rows.map(async (row) => {
+      const sameNameTravellerIds = guestsByFullName.get(fullNameKey(row)) ?? [];
+      const found = findTravellerMatchInIndex(matchIndex, row);
+      const basis = found ? travellerMatchBasis(matchIndex, row, found) : ("name" as const);
+      if (basis === "name" && !row.passportNumberHash && sameNameTravellerIds.length > 1) {
+        return {
+          action: "refuse" as const,
+          basis,
+          id: row.id,
+          message: SAME_NAME_GUESTS_MESSAGE,
+          sameNameTravellerIds,
+          travellerId: null,
+          travellerName: "",
+        };
+      }
+      const match = found ?? findGuestByNameParts(guestsByName, row);
+      const saved = match ? passports.get(match._id) : undefined;
+      const message = saved && (await planImportedPassport(row, saved))?.message;
+      return {
+        action: match ? ("update" as const) : ("create" as const),
+        basis,
+        id: row.id,
+        ...propertiesWhen(message, () => ({ message })),
+        sameNameTravellerIds,
+        travellerId: match?._id ?? null,
+        travellerName: match ? match.fullName : "",
+      };
+    })
+  );
   return { roomSummary: summarizeRoomTypesFromRows(args.rows), rows: results };
 }
 
@@ -99,10 +126,11 @@ async function resolveBoundedTravellerMatch(
     }
     return expected;
   }
-  if (row.passportNumberHash) {
+  for (const passportHash of passportHashesOf(row)) {
+    // biome-ignore lint/performance/noAwaitInLoops: the second hash counts only when the first finds nobody.
     const passport = await ctx.db
       .query("passportDetails")
-      .withIndex("by_passportNumberHash", (q) => q.eq("passportNumberHash", row.passportNumberHash))
+      .withIndex("by_passportNumberHash", (q) => q.eq("passportNumberHash", passportHash))
       .first();
     const traveller = passport ? await ctx.db.get("travellers", passport.travellerId) : null;
     if (traveller && String(traveller.jobCardId) === String(jobCardId)) {
@@ -117,12 +145,18 @@ async function resolveBoundedTravellerMatch(
     .unique();
 }
 
+/**
+ * Saves one row. When the row changes only some of the guest's saved passport details, nothing is
+ * written and the saved payload comes back: the action merges the two and sends the row again with
+ * `mergedPassportPayload`.
+ */
 export async function commitPassengerImportRowHandler(
   ctx: MutationCtx,
   args: {
     access: PortalAccess;
     expectedTravellerId?: Id<"travellers">;
     jobCardId: Id<"jobCards">;
+    mergedPassportPayload?: string;
     row: PassengerImportRow;
   }
 ) {
@@ -153,20 +187,30 @@ export async function commitPassengerImportRowHandler(
     if (findGuestByNameParts(guestsByNameKey([match]), args.row)) {
       matchIndex.byImportKey.set(args.row.importKey, match);
     }
-    matchIndex.byNormalizedName.set(match.fullName.trim().toLowerCase(), match);
+    matchIndex.byNormalizedName.set(fullNameKey(match), match);
     if (args.row.passportNumberHash) {
       matchIndex.byPassportHash.set(args.row.passportNumberHash, match);
     }
   }
-  const result = await processImportRows(ctx, {
-    access: args.access,
-    failFast: true,
-    job,
-    jobCardId,
-    matchIndex,
-    rows: [args.row],
-    scope,
-  });
+  let result: Awaited<ReturnType<typeof processImportRows>>;
+  try {
+    result = await processImportRows(ctx, {
+      access: args.access,
+      failFast: true,
+      job,
+      jobCardId,
+      matchIndex,
+      mergedPassportPayload: args.mergedPassportPayload,
+      rows: [args.row],
+      scope,
+    });
+  } catch (error) {
+    // It is thrown before the row's first write, so there is nothing to undo.
+    if (error instanceof PassportMergeNeeded) {
+      return { mergePassportWith: error.storedPayload };
+    }
+    throw error;
+  }
   const [travellerId] = result.committedTravellerIds;
   if (!travellerId) {
     throw new ConvexError("Passenger import row did not commit");

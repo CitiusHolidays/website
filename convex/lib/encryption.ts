@@ -1,7 +1,14 @@
 "use node";
 
 import crypto from "node:crypto";
-import { type PassportFields, UNKNOWN_PASSPORT_VALUE } from "../crm/lib/passportFields";
+import {
+  knownPassportFields,
+  mergedPassportFields,
+  normalizePassportNumber,
+  type PassportFields,
+  passportLastFour,
+  UNKNOWN_PASSPORT_VALUE,
+} from "../crm/lib/passportFields";
 import { isRuntimeObject, isRuntimeString } from "./runtimeValues";
 
 const ALGORITHM = "aes-256-gcm";
@@ -132,6 +139,16 @@ export function hash(data: string): string {
   return crypto.createHash("sha256").update(data).digest("hex");
 }
 
+/** What is stored in the clear about a passport number: its hash and its last four characters. */
+export function passportNumberFacts(number: string | undefined) {
+  return number
+    ? {
+        lastFour: passportLastFour(number),
+        passportNumberHash: hash(normalizePassportNumber(number)),
+      }
+    : {};
+}
+
 export interface PassportDetailsPayload {
   dateOfBirth: string;
   expiryDate: string;
@@ -184,4 +201,12 @@ export function decryptPassportDetails(
   encryptedDetails: string
 ): PassportDetailsPayload & { encryptedAt: string; issueDate?: string } {
   return decrypt(encryptedDetails, true);
+}
+
+/** The stored details with what the incoming ones change (`mergedPassportFields`), as one payload. */
+export function mergePassportPayloads(stored: string, incoming: string): string {
+  const [storedFields, incomingFields] = [stored, incoming].map((payload) =>
+    knownPassportFields({ ...decryptPassportDetails(payload) })
+  );
+  return encryptPassportFields(mergedPassportFields(storedFields, incomingFields));
 }

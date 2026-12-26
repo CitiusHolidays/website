@@ -8,6 +8,7 @@ import {
   publicImportErrorMessage,
   ROW_OUTSIDE_GROUP_MESSAGE,
   resumeImportBatch,
+  SAME_NAME_GUESTS_MESSAGE,
   stableImportBatchId,
   summarizeImportBatchResults,
 } from "./importWorkerPolicy";
@@ -33,6 +34,8 @@ describe("Bounded import worker policy", () => {
     const refusal = new ConvexError("Uncaught ConvexError: at crm/imports.ts");
     refusal.data = ROW_OUTSIDE_GROUP_MESSAGE;
     expect(publicImportErrorMessage(refusal)).toBe(ROW_OUTSIDE_GROUP_MESSAGE);
+    expect(classifyImportError(refusal)).toBe("retryable");
+    refusal.data = SAME_NAME_GUESTS_MESSAGE;
     expect(classifyImportError(refusal)).toBe("retryable");
   });
 

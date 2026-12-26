@@ -11,16 +11,28 @@ const WHITESPACE_PATTERN = /\s+/g;
 export const ROW_OUTSIDE_GROUP_MESSAGE =
   "This row cannot be saved for your group. Ask Operations of this trip.";
 
+/** Two guests fit the row's name and nothing else tells which of them it means. */
+export const SAME_NAME_GUESTS_MESSAGE =
+  "Two or more guests on this Job Card have this name. Add the passport number saved for the right guest to the row, or give one of the guests another name, then import again.";
+
+/** Refusals that the same sheet can get past later: a group or a guest's name can change. */
+const RETRYABLE_REFUSALS = new Set([ROW_OUTSIDE_GROUP_MESSAGE, SAME_NAME_GUESTS_MESSAGE]);
+
 export type ImportFailureKind = "retryable" | "terminal";
 
 export function classifyImportError(cause: unknown): ImportFailureKind {
-  // The person's group can change, and then the same sheet must save the row.
-  if (publicImportErrorMessage(cause) === ROW_OUTSIDE_GROUP_MESSAGE) {
+  if (RETRYABLE_REFUSALS.has(publicImportErrorMessage(cause))) {
     return "retryable";
   }
   const message = cause instanceof Error ? cause.message : String(cause ?? "");
   return RETRYABLE_IMPORT_ERROR_PATTERN.test(message) ? "retryable" : "terminal";
 }
+
+/** The hashes a row's passport number may be stored under, the one written now first. */
+export const passportHashesOf = (row: {
+  passportNumberHash?: string;
+  passportNumberSpacedHash?: string;
+}) => [row.passportNumberHash, row.passportNumberSpacedHash].filter((hash) => hash !== undefined);
 
 /** A refusal's own words are in its `data`; a backend can put the function's name before `message`. */
 export function publicImportErrorMessage(cause: unknown) {
