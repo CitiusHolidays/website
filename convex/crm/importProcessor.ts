@@ -14,8 +14,13 @@ import {
 import { createActivity, jobCardRecordGrant, PERMISSIONS, type PortalAccess } from "./lib";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { nextPassportCheckRevision, pendingPassportCheck } from "./lib/passportCheckRules";
+import { sheetNameKeys, storedNameKeys } from "./lib/travellerNames";
 import { buildTravellerListSearchText, markListSearchDirty } from "./listSearch";
-import { passportDetailsOf, passportPayloadAddsNothing } from "./passportDetailsWrite";
+import {
+  endPassportCheckOnRename,
+  passportDetailsOf,
+  passportPayloadAddsNothing,
+} from "./passportDetailsWrite";
 import {
   isPnrInGroup,
   type TravellerGroupScope,
@@ -49,6 +54,9 @@ export interface TravellerMatchIndex {
   byNormalizedName: Map<string, TravellerDoc>;
   byPassportHash: Map<string, TravellerDoc>;
 }
+
+/** The Job Card's guests by the keys of `storedNameKeys`; one key may name several. */
+type GuestsByName = Map<string, Doc<"travellers">[]>;
 
 interface TravellerMatchRow {
   fullName: string;
@@ -84,7 +92,7 @@ export async function buildTravellerMatchIndex(
   ctx: QueryCtx,
   jobCardId: Id<"jobCards">,
   scope: TravellerGroupScope
-): Promise<TravellerMatchIndex> {
+): Promise<TravellerMatchIndex & { guestsByName: GuestsByName }> {
   const onJob = await ctx.db
     .query("travellers")
     .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
@@ -117,7 +125,30 @@ export async function buildTravellerMatchIndex(
     }
   }
 
-  return { byImportKey, byNormalizedName, byPassportHash };
+  return { byImportKey, byNormalizedName, byPassportHash, guestsByName: guestsByNameKey(sameJob) };
+}
+
+export function guestsByNameKey(travellers: Doc<"travellers">[]) {
+  const guests: GuestsByName = new Map();
+  for (const traveller of travellers) {
+    for (const key of storedNameKeys(traveller)) {
+      guests.set(key, [...(guests.get(key) ?? []), traveller]);
+    }
+  }
+  return guests;
+}
+
+/**
+ * The guest a row without a passport number means when nothing else found them: the only one of
+ * these whose surname and given names agree with the row's, in either order. A sheet writes the
+ * surname first, and a guest may be stored the other way round.
+ */
+export function findGuestByNameParts(guestsByName: GuestsByName, row: InternalPassengerImportRow) {
+  if (row.passportNumberHash) {
+    return null;
+  }
+  const guests = new Set(sheetNameKeys(row).flatMap((key) => guestsByName.get(key) ?? []));
+  return guests.size === 1 ? ([...guests][0] ?? null) : null;
 }
 
 export function findTravellerMatchInIndex(
@@ -1074,6 +1105,7 @@ async function saveImportedTraveller(
     if (importKind === "passenger") {
       patch.visaStatus = nextTravellerVisaStatus(row, match.visaStatus);
     }
+    Object.assign(patch, await endPassportCheckOnRename(ctx, match._id, patch));
     await patchWithE2eOwnership(ctx, "travellers", match._id, patch, {
       authUserId: access.authUserId,
     });

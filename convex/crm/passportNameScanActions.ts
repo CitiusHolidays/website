@@ -22,9 +22,9 @@ import type { fileOutcomeValidator } from "./passportNameScans";
 import { PASSPORT_NAME_SCAN_FILE_CAP } from "./passportNameScanValidators";
 
 /**
- * The Passport Name Scan's Google Drive work (ADR 0021), in small scheduled batches. OCR text
- * and Drive file names live only in this action's memory: names order the listing and are then
- * dropped, and OCR text is parsed here. The passport name is passed on as read; every other
+ * The Passport Name Scan's Google Drive work (ADR 0021, ADR 0022), in small scheduled batches.
+ * OCR text and Drive file names live only in this action's memory: names order the listing and are
+ * then dropped, and OCR text is parsed here. The passport name is passed on as read; every other
  * passport field is encrypted here first, so no mutation sees it in the clear. Logs carry counts
  * and failure codes, never names, file names or text. Every step carries the run's attempt; each
  * file read checks it before the Drive calls that start new work, and the mutations discard work

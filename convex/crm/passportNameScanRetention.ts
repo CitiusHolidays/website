@@ -13,12 +13,12 @@ import {
 import { PASSPORT_NAME_SCAN_RETENTION_MS } from "./passportNameScanValidators";
 
 /**
- * Passport Name Scan runs, their result rows and their application records (ADR 0021) are
- * working data for one review: the names staff confirm are written to the traveller. This daily
- * job deletes a scan 30 days after it last started, with its rows and applications, a bounded
- * page at a time. Temporary Doc records are not purged here: each stays until Drive confirms
- * the Doc deleted. A scan with more rows than one page
- * holds keeps its run row until a later page has deleted the rest.
+ * Passport Name Scan runs, their result rows and their application records (ADR 0021, ADR 0022)
+ * are working data for one review: the names staff confirm, and the encrypted details saved with
+ * them, are written to the traveller. This daily job deletes a scan 30 days after it last started,
+ * with its rows (their encrypted details included) and applications, a bounded page at a time.
+ * Temporary Doc records are not purged here: each stays until Drive confirms the Doc deleted. A
+ * scan with more rows than one page holds keeps its run row until a later page has deleted the rest.
  */
 export const PASSPORT_NAME_SCAN_RETENTION_BATCH_SIZE = 4;
 export const PASSPORT_NAME_SCAN_RESULTS_PER_RUN_PAGE = 500;

@@ -3,7 +3,9 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import {
   buildTravellerMatchIndex,
+  findGuestByNameParts,
   findTravellerMatchInIndex,
+  guestsByNameKey,
   processImportRows,
   summarizeRoomTypesFromRows,
 } from "./importProcessor";
@@ -70,9 +72,10 @@ export async function previewPassengerImportRowsHandler(
     throw new ConvexError("Invalid Job Card id");
   }
   const { scope } = await requireWritableJob(ctx, args.access, jobCardId);
-  const matchIndex = await buildTravellerMatchIndex(ctx, jobCardId, scope);
+  const { guestsByName, ...matchIndex } = await buildTravellerMatchIndex(ctx, jobCardId, scope);
   const results = args.rows.map((row) => {
-    const match = findTravellerMatchInIndex(matchIndex, row);
+    const match =
+      findTravellerMatchInIndex(matchIndex, row) ?? findGuestByNameParts(guestsByName, row);
     return {
       action: match ? ("update" as const) : ("create" as const),
       id: row.id,
@@ -146,6 +149,9 @@ export async function commitPassengerImportRowHandler(
   if (match) {
     if (match.importKey) {
       matchIndex.byImportKey.set(match.importKey, match);
+    }
+    if (findGuestByNameParts(guestsByNameKey([match]), args.row)) {
+      matchIndex.byImportKey.set(args.row.importKey, match);
     }
     matchIndex.byNormalizedName.set(match.fullName.trim().toLowerCase(), match);
     if (args.row.passportNumberHash) {

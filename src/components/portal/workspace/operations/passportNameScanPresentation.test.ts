@@ -25,6 +25,8 @@ import {
 } from "./passportNameScanPresentation";
 
 const named: ScanResultRow = {
+  detailsRead: [],
+  detailsWarnings: [],
   driveFileId: "drive-file-asha",
   givenNames: "ASHA KIRAN",
   id: "result-asha",

@@ -822,9 +822,10 @@ async function seedTravelRows(t: ReturnType<typeof harness>, f: Awaited<ReturnTy
         travellerId,
         updatedAt: NOW,
       });
-      // A scan exists for every traveller, so a leak would show up as a flag or expiry.
+      // A verified scan exists for every traveller, so a leak shows as a flag, status or expiry.
       const storageId = await ctx.storage.store(new Blob(["synthetic-encrypted"]));
       await ctx.db.insert("passportDetails", {
+        checkStatus: "verified",
         createdAt: NOW,
         createdBy: "ops-head",
         encryptedPayload: "synthetic",
@@ -838,6 +839,7 @@ async function seedTravelRows(t: ReturnType<typeof harness>, f: Awaited<ReturnTy
       });
       await ctx.db.patch("travellers", travellerId, {
         hasPassportScan: true,
+        passportCheckStatus: "verified",
         passportExpiryDate: "2031-01-01",
         passportStatus: "Received",
         visaRequired: true,
@@ -915,6 +917,7 @@ describe("visa, ticket and seat rows for an external tour manager", () => {
     const traveller = await ext.query(api.crm.travellers.getListRow, { travellerId: rows.a1 });
     expect(passportFields(Object.entries(traveller ?? {}))).toEqual([
       ["hasPassportScan", false],
+      ["passportCheckStatus", ""],
       ["passportExpiryDate", ""],
       ["passportStatus", "Received"],
     ]);

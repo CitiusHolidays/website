@@ -542,7 +542,7 @@ describe("Mounted portal operations views", () => {
     };
     const hasScanButton = (container) =>
       [...container.querySelectorAll("button")].some((button) =>
-        button.textContent?.includes("Read names from Google Drive")
+        button.textContent?.includes("Read passports from Google Drive")
       );
 
     const allowed = await mount(<PassportDocumentsView {...props} canScanPassportNames />);

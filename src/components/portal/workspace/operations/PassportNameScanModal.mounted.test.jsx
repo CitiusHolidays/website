@@ -129,8 +129,20 @@ function run(overrides = {}) {
   };
 }
 
+const EVERY_DETAIL = [
+  "number",
+  "nationality",
+  "dateOfBirth",
+  "sex",
+  "placeOfBirth",
+  "placeOfIssue",
+  "issueDate",
+  "expiryDate",
+];
 const results = [
   {
+    detailsRead: EVERY_DETAIL,
+    detailsWarnings: [],
     driveFileId: "drive-asha",
     givenNames: "ASHA KIRAN",
     id: "result-asha",
@@ -145,6 +157,8 @@ const results = [
     warnings: [],
   },
   {
+    detailsRead: [],
+    detailsWarnings: [],
     driveFileId: "drive-big",
     failureCode: "too_large_for_drive_ocr",
     id: "result-big",
@@ -155,6 +169,8 @@ const results = [
     warnings: [],
   },
   {
+    detailsRead: ["number", "nationality", "dateOfBirth", "sex"],
+    detailsWarnings: ["number_unconfirmed", "expiryDate_mismatch"],
     driveFileId: "drive-unknown",
     givenNames: "ROHIT",
     id: "result-unknown",
@@ -223,11 +239,11 @@ describe("PassportNameScanModal", () => {
     const jobCard = view.dialog.querySelector("#passport-name-scan-job-card");
     expect(jobCard.value).toBe("job-a");
     const folder = view.dialog.querySelector("#passport-name-scan-folder");
-    expect(button(view.dialog, "Read names").disabled).toBe(true);
+    expect(button(view.dialog, "Read passports").disabled).toBe(true);
     await act(async () =>
       setValue(folder, " https://drive.google.com/drive/folders/folderAAAAAAAAAAAAAA ")
     );
-    await act(async () => button(view.dialog, "Read names").click());
+    await act(async () => button(view.dialog, "Read passports").click());
     expect(mutationCalls).toEqual([
       {
         args: {
@@ -251,7 +267,7 @@ describe("PassportNameScanModal", () => {
     await act(async () =>
       setValue(view.dialog.querySelector("#passport-name-scan-folder"), "folderAAAAAAAAAAAAAA")
     );
-    await act(async () => button(view.dialog, "Read names").click());
+    await act(async () => button(view.dialog, "Read passports").click());
     expect(view.dialog.querySelector('[role="alert"]')?.textContent).toBeTruthy();
     await view.unmount();
   });
@@ -269,7 +285,7 @@ describe("PassportNameScanModal", () => {
     expect(progress.getAttribute("aria-valuemax")).toBe("10");
     expect(view.dialog.textContent).toContain("Reading passport 4 of 10");
     expect(view.dialog.querySelector("#passport-name-scan-folder")).toBeNull();
-    expect(button(view.dialog, "Apply selected names")).toBeUndefined();
+    expect(button(view.dialog, "Apply names and details")).toBeUndefined();
     await view.unmount();
   });
 
@@ -288,17 +304,17 @@ describe("PassportNameScanModal", () => {
     expect(dialog.textContent).toContain("No machine-readable lines");
     expect(dialog.textContent).toContain("Suggested match");
 
-    const ashaBox = dialog.querySelector('[aria-label="Apply the name read from Passport 1 of 3"]');
+    const ashaBox = dialog.querySelector('[aria-label="Apply what was read from Passport 1 of 3"]');
     const unknownBox = dialog.querySelector(
-      '[aria-label="Apply the name read from Passport 3 of 3"]'
+      '[aria-label="Apply what was read from Passport 3 of 3"]'
     );
     expect(ashaBox.checked).toBe(true);
     expect(unknownBox.checked).toBe(false);
     expect(unknownBox.disabled).toBe(true);
     expect(
-      dialog.querySelector('[aria-label="Apply the name read from Passport 2 of 3"]')
+      dialog.querySelector('[aria-label="Apply what was read from Passport 2 of 3"]')
     ).toBeNull();
-    expect(button(dialog, "Apply selected names").textContent).toContain("(1)");
+    expect(button(dialog, "Apply names and details").textContent).toContain("(1)");
 
     await act(async () =>
       setValue(dialog.querySelector('[aria-label="Given names from Passport 1 of 3"]'), "ASHA K")
@@ -310,9 +326,9 @@ describe("PassportNameScanModal", () => {
       )
     );
     expect(unknownBox.checked).toBe(true);
-    expect(button(dialog, "Apply selected names").textContent).toContain("(2)");
+    expect(button(dialog, "Apply names and details").textContent).toContain("(2)");
 
-    await act(async () => button(dialog, "Apply selected names").click());
+    await act(async () => button(dialog, "Apply names and details").click());
     expect(mutationCalls).toEqual([
       {
         args: {
@@ -357,6 +373,90 @@ describe("PassportNameScanModal", () => {
     await view.unmount();
   });
 
+  test("says what is read and kept, and which details each passport gave, without a value", async () => {
+    queryResults.set("getScanAvailability", { connection: "connected" });
+    const several = {
+      ...results[2],
+      detailsRead: [],
+      detailsWarnings: ["several_passports"],
+      driveFileId: "drive-several",
+      id: "result-several",
+      ordinal: 4,
+    };
+    const none = { ...several, detailsWarnings: [], id: "result-none", ordinal: 5 };
+    queryResults.set("getLatestScan", {
+      results: [...results, several, none],
+      run: run(),
+      travellers,
+    });
+    const view = await mountModal();
+    const { dialog } = view;
+    expect(dialog.querySelector("h2").textContent).toBe("Read passports from Google Drive");
+    expect(dialog.textContent).toContain("keeps the details encrypted");
+    expect(dialog.textContent).toContain("saves that passport's details as Pending");
+    expect(dialog.textContent).not.toContain("never stored");
+    const heads = [...dialog.querySelectorAll("thead th")].map((head) => head.textContent);
+    const at = heads.indexOf("Other details");
+    const lines = (index) =>
+      [...dialog.querySelectorAll("tbody tr")[index].children[at].querySelectorAll("p")].map(
+        (line) => line.textContent
+      );
+    expect(lines(0)).toEqual(["8 of 8 read."]);
+    expect(lines(2)).toEqual([
+      "4 of 8 read.",
+      "Not read: place of birth, place of issue, issue date, expiry date.",
+      "In doubt: passport number (read in one place only), expiry date (shown twice and different).",
+    ]);
+    expect(lines(3)).toEqual(["None read: there is more than one passport on this scan."]);
+    expect(lines(4)).toEqual(["None read."]);
+    // A row that was not read spans the columns that a read one fills.
+    const cells = [...dialog.querySelectorAll("tbody tr")[1].children];
+    expect(cells.reduce((sum, cell) => sum + cell.colSpan, 0)).toBe(heads.length);
+    await view.unmount();
+  });
+
+  test("says after an Apply whose details were saved and whose were kept", async () => {
+    queryResults.set("getScanAvailability", { connection: "connected" });
+    const rows = [1, 2, 3, 4].map((ordinal) => ({
+      ...results[0],
+      detailsRead: ordinal === 4 ? ["number", "sex"] : EVERY_DETAIL,
+      id: `result-${ordinal}`,
+      ordinal,
+      suggestedTravellerId: `traveller-${ordinal}`,
+    }));
+    queryResults.set("getLatestScan", { results: rows, run: run(), travellers });
+    queryResults.set("applyNames:result", {
+      outcomes: [
+        { details: "saved", outcome: "applied", resultId: "result-1" },
+        { details: "kept_existing", outcome: "applied", resultId: "result-2" },
+        { details: "none_read", outcome: "applied", resultId: "result-3" },
+        { details: "saved", outcome: "applied", resultId: "result-4" },
+      ],
+    });
+    const view = await mountModal();
+    await act(async () => button(view.dialog, "Apply names and details").click());
+    expect(toastCalls).toEqual([
+      [
+        "success",
+        "4 names applied to travellers. The details of 2 passports are saved as Pending. 1 traveller already had details, which were kept.",
+      ],
+    ]);
+    queryResults.set("getLatestScan", {
+      results: rows.map((row) => ({ ...row, reviewStatus: "applied" })),
+      run: run(),
+      travellers,
+    });
+    await view.rerender();
+    const notes = [...view.dialog.querySelectorAll("tbody tr")].map(
+      (row) => row.lastElementChild.textContent
+    );
+    expect(notes[0]).toContain("Details saved as Pending.");
+    expect(notes[1]).toContain("already had passport details. They were kept");
+    expect(notes[2]).toContain("Only the name was applied");
+    expect(notes[3]).toContain("saved without an expiry date, so the list does not show them");
+    await view.unmount();
+  });
+
   test("says which traveller a re-read row was applied to before", async () => {
     queryResults.set("getScanAvailability", { connection: "connected" });
     queryResults.set("getLatestScan", {
@@ -380,12 +480,12 @@ describe("PassportNameScanModal", () => {
     });
     const view = await mountModal();
     const box = view.dialog.querySelector(
-      '[aria-label="Apply the name read from Passport 1 of 1"]'
+      '[aria-label="Apply what was read from Passport 1 of 1"]'
     );
     expect(box.checked).toBe(false);
     expect(box.disabled).toBe(false);
     expect(view.dialog.textContent).toContain("Check this name before ticking it.");
-    expect(button(view.dialog, "Apply selected names").disabled).toBe(true);
+    expect(button(view.dialog, "Apply names and details").disabled).toBe(true);
     await view.unmount();
   });
 
@@ -407,7 +507,7 @@ describe("PassportNameScanModal", () => {
           }
     );
     const view = await mountModal();
-    await act(async () => button(view.dialog, "Apply selected names").click());
+    await act(async () => button(view.dialog, "Apply names and details").click());
     expect(mutationCalls.map((call) => call.args.items.length)).toEqual([25, 5]);
     expect(view.dialog.textContent.split("Not applied. Try again.").length - 1).toBe(25);
     expect(toastCalls).toContainEqual(["success", "5 names applied to travellers."]);
@@ -429,7 +529,7 @@ describe("PassportNameScanModal", () => {
       ),
     }));
     const view = await mountModal();
-    await act(async () => button(view.dialog, "Apply selected names").click());
+    await act(async () => button(view.dialog, "Apply names and details").click());
     expect(confirmCalls).toHaveLength(1);
     expect(confirmCalls[0].message).toContain("another row already named");
     expect(mutationCalls.map((call) => call.args.items[0].reconfirm)).toEqual([undefined, true]);
@@ -505,7 +605,7 @@ describe("PassportNameScanModal", () => {
     queryResults.set("getLatestScan", new Error("[CONVEX Q] Uncaught ConvexError: FORBIDDEN"));
     const view = await mountModal();
     expect(view.dialog.querySelector('[role="alert"]').textContent).toContain(
-      "cannot read passport names for this Job Card"
+      "cannot read passports for this Job Card"
     );
     expect(view.dialog.querySelector("#passport-name-scan-job-card")).not.toBeNull();
     await view.unmount();
@@ -531,7 +631,7 @@ describe("PassportNameScanModal", () => {
       }),
     }));
     const view = await mountModal();
-    await act(async () => button(view.dialog, "Apply selected names").click());
+    await act(async () => button(view.dialog, "Apply names and details").click());
     expect(confirmCalls.map((call) => call.message)).toEqual([
       expect.stringContaining("another row already named"),
       expect.stringContaining("would clear a name"),
@@ -565,9 +665,9 @@ describe("PassportNameScanModal", () => {
     const surname = () => view.dialog.querySelector('[aria-label="Surname from Passport 2 of 2"]');
     // Untick the second row so the first Apply sends only the first.
     await act(async () =>
-      view.dialog.querySelector('[aria-label="Apply the name read from Passport 2 of 2"]').click()
+      view.dialog.querySelector('[aria-label="Apply what was read from Passport 2 of 2"]').click()
     );
-    await act(async () => button(view.dialog, "Apply selected names").click());
+    await act(async () => button(view.dialog, "Apply names and details").click());
     expect(confirmCalls).toHaveLength(1);
     await act(async () => setValue(surname(), "VERMA-KAPOOR"));
     await act(async () => {

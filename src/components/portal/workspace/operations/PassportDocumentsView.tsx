@@ -7,18 +7,26 @@ import { useRecordDrawer } from "@/components/portal/record/recordDrawerContext"
 import { SelectableDataTable } from "@/components/portal/SelectableDataTable";
 import { Button } from "@/components/ui/application-button";
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
+import { mayOpenPassportCheck } from "@/lib/portal/passportCheck";
 import { deleteTravellerMessage } from "../portalOperationsHelpers";
 import type { PassportDocumentsViewProps } from "../portalViewTypes";
 import { DeleteTravellerButton } from "./DeleteTravellerButton";
+import { PassportCheckDialog } from "./PassportCheckDialog";
 import { type PassportNameScanJobCard, PassportNameScanModal } from "./PassportNameScanModal";
 import { PassportUpload } from "./PassportUpload";
-import { PASSPORT_COLUMNS } from "./passportColumns";
+import { PASSPORT_CHECK_COLUMN, PASSPORT_COLUMNS } from "./passportColumns";
 import { OPENS_IN_APP, passportScanUpload } from "./passportScan";
+import { usePassportCheck } from "./usePassportCheck";
 import { usePassportScans } from "./usePassportScans";
 
 type PassportRow = NonNullable<PassportDocumentsViewProps["travellers"]>[number];
 /** One table page, so the list keeps its size when the rows arrive. */
 const LOADING_ROWS = 25;
+const NO_TRAVELLERS: PassportRow[] = [];
+/** The check stands beside the scan's own status, for people who may open the passport. */
+const CHECKER_COLUMNS = PASSPORT_COLUMNS.flatMap((column) =>
+  column.id === "passport-scan-status" ? [column, PASSPORT_CHECK_COLUMN] : [column]
+);
 
 /** The Job Cards on screen, for the Passport Name Scan picker. The server re-checks each one. */
 function scanJobCards(rows: PassportRow[]): PassportNameScanJobCard[] {
@@ -43,6 +51,7 @@ function PassportRowActions({
   canManageVisa,
   canViewPassportScans,
   deleteItem,
+  onCheck,
   onDeletePassport,
   onSelectUpload,
   onView,
@@ -54,6 +63,7 @@ function PassportRowActions({
   canManageVisa: boolean;
   canViewPassportScans: boolean;
   deleteItem: PassportDocumentsViewProps["deleteItem"];
+  onCheck: (row: PassportRow) => Promise<void>;
   onDeletePassport: (travellerName: string, travellerId: string) => Promise<void>;
   onSelectUpload: (row: PassportRow) => void;
   onView: (travellerId: string) => Promise<void>;
@@ -65,6 +75,7 @@ function PassportRowActions({
   const view = () => onView(travellerId);
   const deletePassport = () => onDeletePassport(String(row.fullName), travellerId);
   const selectUpload = () => onSelectUpload(row);
+  const check = () => onCheck(row);
   const remove = () => {
     deleteItem(
       String(row.fullName),
@@ -111,6 +122,11 @@ function PassportRowActions({
       <QueryRowActions
         label={String(row.fullName)}
         overflowActions={[
+          canViewPassportScans && mayOpenPassportCheck(row) ? (
+            <Button key="check" onClick={check} type="button">
+              Check details
+            </Button>
+          ) : null,
           row.hasPassportScan && canViewPassportScans && canManageVisa ? (
             <Button
               className="portal-danger-btn"
@@ -158,6 +174,7 @@ export function PassportDocumentsView({
   const openNameScan = () => setNameScanOpen(true);
   const closeNameScan = () => setNameScanOpen(false);
   const { deleteScan, openScan, viewingTravellerId } = usePassportScans(removePassport);
+  const passportCheck = usePassportCheck(travellers ?? NO_TRAVELLERS);
   const selectUploadTraveller = (row: PassportRow) => setUploadTraveller(row);
   const closeUpload = () => setUploadTraveller(null);
   const handleBulkDelete = async (ids: string[]) => {
@@ -178,13 +195,13 @@ export function PassportDocumentsView({
             onClick={openNameScan}
             type="button"
           >
-            Read names from Google Drive
+            Read passports from Google Drive
           </Button>
         </div>
       ) : null}
       <SelectableDataTable
         columns={[
-          ...PASSPORT_COLUMNS,
+          ...(canViewPassportScans ? CHECKER_COLUMNS : PASSPORT_COLUMNS),
           {
             id: "action",
             kind: "action",
@@ -195,6 +212,7 @@ export function PassportDocumentsView({
                 canManageVisa={canManageVisa}
                 canViewPassportScans={canViewPassportScans}
                 deleteItem={deleteItem}
+                onCheck={passportCheck.start}
                 onDeletePassport={deleteScan}
                 onSelectUpload={selectUploadTraveller}
                 onView={openScan}
@@ -225,6 +243,7 @@ export function PassportDocumentsView({
         onClose={closeUpload}
         traveller={uploadTraveller}
       />
+      <PassportCheckDialog run={passportCheck} />
       {canScanPassportNames ? (
         <PassportNameScanModal
           jobCards={scanJobCards(travellers ?? [])}

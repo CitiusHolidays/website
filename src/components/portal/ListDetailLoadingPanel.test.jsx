@@ -27,7 +27,7 @@ const LIST_ROUTES = [
   [ProposalsLoading, "Proposals", 7],
   [JobCardsLoading, "Job Cards", 9],
   [VisaLoading, "Visa Tracking", 8],
-  [PassportLoading, "Passport Documents", 6],
+  [PassportLoading, "Passport Documents", 7],
   [TravellersLoading, "Traveller Master Sheet", 9],
   [TourManagersLoading, "Tour Managers", 8],
   [SeatAllocationLoading, "Seat Allocation", 7],

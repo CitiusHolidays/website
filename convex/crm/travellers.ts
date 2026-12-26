@@ -59,6 +59,7 @@ import {
   mapInBoundedBatches,
   paginateRanges,
 } from "./paginationPolicy";
+import { endPassportCheckOnRename } from "./passportDetailsWrite";
 import { classifyPassportExpiryUrgency, normalizePassportExpiryDate } from "./passportExpiry";
 import {
   canReadPassportExpiryInStaffWorkspace,
@@ -1112,7 +1113,8 @@ export const create = mutation({
 
 /**
  * The write every traveller edit shares: rebuild the list search text from the edited row, patch
- * it, and queue the search and metric refreshes. Callers check authority first.
+ * it, end the passport check if the name changed, and queue the search and metric refreshes.
+ * Callers check authority first.
  */
 async function writeTravellerEdit(
   ctx: MutationCtx,
@@ -1121,7 +1123,10 @@ async function writeTravellerEdit(
   searchContext: { jobCode: string | undefined; travelBatchReference: string | undefined }
 ) {
   patch.listSearchText = buildTravellerListSearchText({ ...traveller, ...patch }, searchContext);
-  await patchWithE2eOwnership(ctx, "travellers", traveller._id, patch);
+  await patchWithE2eOwnership(ctx, "travellers", traveller._id, {
+    ...patch,
+    ...(await endPassportCheckOnRename(ctx, traveller._id, patch)),
+  });
   await markListSearchDirty(ctx, "travellers", String(traveller._id));
   await scheduleCrmMetricSync(ctx, "travellers", String(traveller._id));
 }

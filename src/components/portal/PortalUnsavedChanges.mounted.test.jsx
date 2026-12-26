@@ -265,6 +265,7 @@ beforeAll(async () => {
     import("./workspace/modals/PassengerImportModal"),
     import("./workspace/officeCheckIn/OfficeCheckInParts"),
     import("./workspace/operations/PassportUploadModal"),
+    import("./workspace/operations/PassportCheckDialog"),
     import("@/lib/portal/pageLeave").catch(() => ({})),
     import("next/dist/shared/lib/hooks-client-context.shared-runtime"),
     import("next/dist/shared/lib/app-router-context.shared-runtime"),
@@ -487,6 +488,45 @@ function PassportForm() {
   );
 }
 
+const PASSPORT_CHECK_RUN = {
+  close: closed,
+  next: null,
+  opening: {
+    decided: null,
+    details: {
+      canDecide: true,
+      checkedAt: null,
+      checkedByName: "",
+      detailsUnreadable: false,
+      duplicateTraveller: null,
+      fields: {
+        dateOfBirth: "1974-08-12",
+        expiryDate: "2034-04-15",
+        issueDate: "2024-04-16",
+        nationality: "UTOPIAN",
+        number: "L898902C3",
+        placeOfBirth: "ZENITH",
+        placeOfIssue: "NORTHPORT",
+        sex: "F",
+      },
+      fullName: "Anna Maria Eriksson",
+      givenNames: "Anna Maria",
+      hasScan: false,
+      reason: null,
+      revision: 1,
+      status: "pending",
+      surname: "Eriksson",
+      travellerId: "traveller_1",
+      warnings: [],
+    },
+    error: "",
+    id: 1,
+    scan: { status: "none" },
+    traveller: { fullName: "Anna Maria Eriksson", id: "traveller_1" },
+  },
+  waitingCount: 0,
+};
+
 const NO_PARAMS = new URLSearchParams();
 const NOTES_VIEW = new URLSearchParams("view=managers");
 const PLAN_PLACE = {
@@ -595,6 +635,11 @@ const GUARDED = [
     change: () => type("Passport Number"),
     file: "workspace/operations/PassportUploadModal.tsx",
     show: () => <PassportForm />,
+  },
+  {
+    change: () => type("Passport number"),
+    file: "workspace/operations/PassportCheckDialog.tsx",
+    show: () => <parts.PassportCheckDialog run={PASSPORT_CHECK_RUN} />,
   },
   {
     change: () => type(),
