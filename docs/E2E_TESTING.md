@@ -13,6 +13,7 @@ provisioning is allowed.
 |---------|----------------|
 | `bun run test` | Unit + contract tests (Playwright specs excluded) |
 | `bun run test:local` | Target-neutral tests, then strict authenticated Playwright |
+| `bunx vitest run --config vitest.flows.config.mts` | Staff flows on the real screens and the real Convex functions, in memory |
 | `bun run test:e2e` | All Playwright specs in strict mode |
 | `bun run test:e2e:optional` | Skip-friendly discovery; never authenticated proof |
 | `bun run test:e2e:critical` | `@critical` tag only |
@@ -32,6 +33,20 @@ Tags: `@critical`, `@smoke`, `@workflow`, `@performance`.
 overflow, mobile navigation focus restoration, account-menu focus restoration, and the Sales Query
 primary/More action contract. A missing disposable Sales Query is reported as a product-precondition
 skip rather than silently counted as executed action proof.
+
+## Flows without a browser
+
+`bunx vitest run --config vitest.flows.config.mts` draws the Staff Workspace in jsdom and answers it from the real Convex functions on
+a made-up database, all in one process. It needs no sign-in, no backend and no browser, and every
+`fetch` is refused. A flow presses the buttons and fills the fields a person would, so it finds what
+breaks between a screen and the backend.
+
+Add a flow as `src/flows/<name>.flow.tsx`. `openOffice()` hires staff and files records, and
+`workAs()` opens a page as one of them. A flow that stops prints what the page said and the backend
+error behind it.
+
+It has no layout, no real sign-in and no real network, so Playwright still proves those. It is not a
+required check.
 
 ## Local acceptance does not require a hosted Preview
 

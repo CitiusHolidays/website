@@ -13,7 +13,10 @@
     "scripts/generate-public-brand-assets.ts",
     "src/**/*.test.{js,jsx,ts,tsx}",
     "src/**/*.mounted.test.{js,jsx,ts,tsx}",
-    "src/app/**/{default,error,layout,loading,not-found,page,route,template}.{js,jsx,ts,tsx}"
+    "src/app/**/{default,error,layout,loading,not-found,page,route,template}.{js,jsx,ts,tsx}",
+    "src/flows/*.flow.tsx",
+    "src/flows/browserGaps.ts",
+    "vitest.flows.config.mts"
   ],
   "project": [
     ".claude/hooks/*.mjs",
