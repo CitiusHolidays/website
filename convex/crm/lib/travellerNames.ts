@@ -8,6 +8,7 @@ export interface TravellerNames {
 }
 
 const SPACES = /\s+/g;
+const EMPTY_PARTS = { given: "", surname: "" };
 
 const comparable = (value: string | undefined) => normalizeNamePart((value ?? "").normalize("NFC"));
 
@@ -19,15 +20,27 @@ function spelledFromParts(names: Pick<TravellerNames, "givenName" | "surname">) 
 }
 
 /**
+ * The parts that say more than the full name does. A sheet prints a full name nobody has split under
+ * the given names, whole and without a surname, so given names that only repeat it are no part.
+ */
+function partsBeyondFullName(names: TravellerNames) {
+  const given = comparable(names.givenName);
+  const surname = comparable(names.surname);
+  return surname || given !== comparable(names.fullName) ? { given, surname } : EMPTY_PARTS;
+}
+
+/**
  * Whether two versions of a traveller's name say the same. Letter case and extra spaces do not
  * count, and neither does a full name that puts the same surname and given names the other way
  * round, as a passport sheet does. Any other difference in the surname, the given names or the
  * full name is another name, a part filled in for the first time included.
  */
 export function sameTravellerName(left: TravellerNames, right: TravellerNames) {
+  const leftParts = partsBeyondFullName(left);
+  const rightParts = partsBeyondFullName(right);
   return (
-    comparable(left.surname) === comparable(right.surname) &&
-    comparable(left.givenName) === comparable(right.givenName) &&
+    leftParts.surname === rightParts.surname &&
+    leftParts.given === rightParts.given &&
     (comparable(left.fullName) === comparable(right.fullName) ||
       [left, right].every((names) => spelledFromParts(names).includes(comparable(names.fullName))))
   );

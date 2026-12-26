@@ -84,6 +84,36 @@ describe("importing a verified-only sheet back", () => {
       ])
     );
 
+  test("the insurance sheet, taken for a passport sheet, ends no check of a full name only", async () => {
+    const f = await setup();
+    await addGuests(f, {
+      "full name only": {
+        checkStatus: "verified",
+        fields: SPECIMEN,
+        scan: true,
+        traveller: {
+          fullName: "Anna Maria Eriksson",
+          givenName: undefined,
+          hasPassportScan: true,
+          passportCheckStatus: "verified",
+          passportExpiryDate: SPECIMEN.expiryDate,
+          passportStatus: "Received",
+          surname: undefined,
+        },
+      },
+    });
+    const before = await stored(f);
+    const sheet = await exportSheet(f, "insurance");
+    const parsed = parsePassportWorkbook(sheet.asWorkbook);
+    expect(parsed.rows).toHaveLength(1);
+    const result = await f.ops.action(api.crm.importActions.commitPassengerImport, {
+      jobCardId: f.jobCardId,
+      rows: parsed.rows.map(toPassengerImportInput),
+    });
+    expect(result).toMatchObject({ created: 0, failed: 0, updated: 1 });
+    expect(await stored(f)).toEqual(before);
+  });
+
   for (const kind of PASSENGER_KINDS) {
     test(`the ${kind} sheet changes no stored passport`, async () => {
       const f = await setup();

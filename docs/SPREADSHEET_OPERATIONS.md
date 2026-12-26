@@ -23,7 +23,7 @@ narrowest rule that already opens both the Traveller Master and the passport she
 validators, parsers and templates know nothing of the two export-only kinds, and no permission can
 import them. Import Passport still reads an insurance file as a passport sheet, because the file has
 the three columns that import looks for. A guest stored by full name only then gets the whole name as
-given names, and the staff check goes back to pending. No import reads an exceptions file.
+given names, and the staff check stands. No import reads an exceptions file.
 
 Authorization is also scoped to the selected Job Card. A displayed button is not authority; each source read, operation query, and download rechecks the current actor.
 

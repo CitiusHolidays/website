@@ -25,6 +25,15 @@ describe("sameTravellerName", () => {
     expect(sameTravellerName(other, ANNA)).toBe(false);
   });
 
+  test("given names that only repeat the full name are no part of it", () => {
+    const unsplit = { fullName: ANNA.fullName };
+    const repeated = { fullName: "Anna Maria Eriksson", givenName: "Anna Maria Eriksson" };
+    expect(sameTravellerName(unsplit, repeated)).toBe(true);
+    expect(sameTravellerName(repeated, unsplit)).toBe(true);
+    expect(sameTravellerName(ANNA, repeated)).toBe(false);
+    expect(sameTravellerName(unsplit, { ...unsplit, givenName: "ANNA MARIA" })).toBe(false);
+  });
+
   test("without parts, the order of the full name counts", () => {
     expect(sameTravellerName({ fullName: "PAT LEE" }, { fullName: "Lee Pat" })).toBe(false);
   });
