@@ -39,6 +39,7 @@ import type {
 } from "./passengerExportSourceContract";
 import { writePassengerExportFile } from "./passengerExportWorkbook";
 import { cleanPassportField } from "./passportExpiry";
+import { indiaCalendarDate } from "./referenceTimePolicy";
 
 const WORKBOOK_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
@@ -134,6 +135,7 @@ export function mapPassengerExportRow(row: PassengerExportSourceRow): PassengerE
     travelBatchCode: row.travelBatchCode,
     travelBatchId: row.travelBatchId,
     travelBatchReference: row.travelBatchReference,
+    travelDate: row.travelDate,
     travelHub: row.travelHub,
     visa: row.visa,
     visaRequired: row.visaRequired,
@@ -343,7 +345,8 @@ async function finalizePassengerExport(
       args.exportKind,
       operation.jobCode,
       rowsFromJsonLines(mergedPath),
-      workbookPath
+      workbookPath,
+      indiaCalendarDate(Date.now())
     );
     if (file.rowCount !== operation.rowsProcessed) {
       throw new ConvexError("Passenger export workbook row count does not match its manifest");

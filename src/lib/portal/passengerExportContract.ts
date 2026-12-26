@@ -58,6 +58,8 @@ export interface PassengerExportRow {
   travelBatchCode?: string;
   travelBatchId?: string;
   travelBatchReference?: string;
+  /** The guest's YYYY-MM-DD travel date; absent from source chunks stored before rows carried it. */
+  travelDate?: string;
   travelHub?: string;
   visa?: PassengerExportVisa;
   visaRequired?: boolean;

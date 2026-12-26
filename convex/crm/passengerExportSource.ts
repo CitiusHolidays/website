@@ -40,7 +40,23 @@ function presentVisa(traveller: Doc<"travellers">, visaRecord: Doc<"visaRecords"
   };
 }
 
-async function passengerExportSourceRow(ctx: QueryCtx, traveller: Doc<"travellers">) {
+/**
+ * The Travel Batch's start, then the Job Card's. The traveller's own date comes last: it is copied
+ * from the Job Card when the traveller is added and does not follow when the trip moves.
+ */
+function guestTravelDate(
+  traveller: Doc<"travellers">,
+  travelBatch: Doc<"travelBatches"> | null,
+  job: Doc<"jobCards">
+) {
+  return travelBatch?.travelStartDate || job.travelStartDate || traveller.travelDate || "";
+}
+
+async function passengerExportSourceRow(
+  ctx: QueryCtx,
+  traveller: Doc<"travellers">,
+  job: Doc<"jobCards">
+) {
   const [passport, visaRecord, ticketRows, travelBatch, ...guardians] = await Promise.all([
     ctx.db
       .query("passportDetails")
@@ -109,6 +125,7 @@ async function passengerExportSourceRow(ctx: QueryCtx, traveller: Doc<"traveller
     travelBatchCode: textOrEmpty(travelBatch?.batchCode),
     travelBatchId: textOrEmpty(traveller.travelBatchId),
     travelBatchReference: textOrEmpty(travelBatch?.batchReference),
+    travelDate: guestTravelDate(traveller, travelBatch, job),
     travelHub: textOrEmpty(traveller.travelHub),
     travellerId: traveller._id,
     visa: presentVisa(traveller, visaRecord),
@@ -137,7 +154,7 @@ export async function getPassengerExportSourcePageHandler(
     .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
     .paginate(args.paginationOpts);
   const rows = await mapInBoundedBatches(page.page, (traveller) =>
-    passengerExportSourceRow(ctx, traveller)
+    passengerExportSourceRow(ctx, traveller, job)
   );
   return {
     ...page,
