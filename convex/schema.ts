@@ -119,6 +119,8 @@ const productionTestRecipeIdValidator = v.union(
   v.literal("crm_notifications"),
   v.literal("concierge"),
   v.literal("journey_planner"),
+  v.literal("cashfree_new_order"),
+  // Only stored runs from before the move to Cashfree name this recipe.
   v.literal("razorpay_new_order"),
   v.literal("document_preview"),
   v.literal("sacred_bharat_publication"),

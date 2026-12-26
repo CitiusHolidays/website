@@ -1,4 +1,8 @@
-import type { ProductionTestRecipeId } from "@convex/crm/lib/productionTestRecipes";
+import type { RetiredPaymentControlKey } from "@convex/crm/lib/operationalControls";
+import type {
+  ProductionTestRecipeId,
+  RecordedProductionTestRecipeId,
+} from "@convex/crm/lib/productionTestRecipes";
 
 export const OPERATIONAL_CONTROL_KEYS = [
   "ai.concierge",
@@ -39,11 +43,19 @@ export const OPERATIONAL_CONTROL_KEYS = [
   "jobs.retire_financial_records",
   "jobs.run_workflow_nudges",
   "notifications.crm_bell",
-  "payments.razorpay_new_order",
+  "payments.cashfree_new_order",
+  "payments.cashfree_payment_links",
   "public.sacred_bharat_001",
 ] as const;
 
 export type OperationalControlKey = (typeof OPERATIONAL_CONTROL_KEYS)[number];
+
+/** Old payment switches: only past change sets still name them, so they need a label there. */
+export const RETIRED_CONTROL_LABELS = [
+  ["payments.razorpay", "Online payments (retired switch)"],
+  ["payments.razorpay_new_order", "New online payment orders (retired switch)"],
+] as const satisfies ReadonlyArray<readonly [RetiredPaymentControlKey, string]>;
+export type RecordedControlKey = OperationalControlKey | RetiredPaymentControlKey;
 export type ConfiguredControlState = "available" | "normal" | "paused" | "unavailable";
 export type PersistedControlState = "default" | "disabled" | "enabled";
 export type StoredControlState = PersistedControlState | "safe_default";
@@ -88,7 +100,7 @@ export interface ProductionTestResult {
   detail: string;
   durationMs: number;
   label: string;
-  recipeId: ProductionTestRecipeId;
+  recipeId: RecordedProductionTestRecipeId;
   recordedEffects: string[];
   status: "failed" | "passed" | "skipped";
   steps: Array<{
@@ -104,7 +116,7 @@ export interface ProductionTestRun {
   actorName: string;
   completedAt?: number;
   note?: string;
-  recipeIds: ProductionTestRecipeId[];
+  recipeIds: RecordedProductionTestRecipeId[];
   results?: ProductionTestResult[];
   startedAt: number;
   status: "failed" | "passed" | "running";
@@ -122,7 +134,7 @@ export interface OperationalChangeSet {
   changes: Array<{
     after: { state: PersistedControlState };
     before: { expiresAt?: number; state: StoredControlState };
-    key: OperationalControlKey;
+    key: RecordedControlKey;
   }>;
   reason: string;
   resolutionAuditEventId?: Id<"operationalControlAuditEvents">;
@@ -155,7 +167,7 @@ export interface OperationalAuditEvent {
   changes: Array<{
     after: { state: PersistedControlState };
     before: { expiresAt?: number; state: StoredControlState };
-    key: OperationalControlKey;
+    key: RecordedControlKey;
   }>;
   commandId: string;
   createdAt: number;
@@ -197,6 +209,11 @@ export function persistedStateForConfiguredState(state: ConfiguredControlState) 
     default:
       return "default" as const;
   }
+}
+
+/** Whether the switch stands at on: at normal behavior that is the catalog's own standard. */
+export function controlSwitchedOn(control: OperationalControlRow, state: PersistedControlState) {
+  return state === "enabled" || (state === "default" && control.standardEnabled);
 }
 
 export function filterOperationalControls(

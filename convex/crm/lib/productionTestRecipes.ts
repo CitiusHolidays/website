@@ -12,11 +12,14 @@ type CoreProductionTestRecipeId =
   | "crm_notifications"
   | "concierge"
   | "journey_planner"
-  | "razorpay_new_order"
+  | "cashfree_new_order"
   | "document_preview"
   | "sacred_bharat_publication";
 
 export type ProductionTestRecipeId = CoreProductionTestRecipeId | `scheduled_job:${ScheduledJob}`;
+
+/** Recipe of the payment provider used before Cashfree: only stored runs still name it. */
+export type RecordedProductionTestRecipeId = ProductionTestRecipeId | "razorpay_new_order";
 
 export interface ProductionTestRecipe {
   controls: readonly OperationalControlKey[];
@@ -64,11 +67,11 @@ const CORE_PRODUCTION_TEST_RECIPES = [
     label: "Journey Planner",
   },
   {
-    controls: ["payments.razorpay_new_order"],
-    description: "Validate new-order preparation without creating a Razorpay order or booking.",
-    id: "razorpay_new_order",
-    kind: "razorpay_new_order",
-    label: "New Razorpay order",
+    controls: ["payments.cashfree_new_order"],
+    description: "Validate new-order preparation without creating a Cashfree order or booking.",
+    id: "cashfree_new_order",
+    kind: "cashfree_new_order",
+    label: "New Cashfree order",
   },
   {
     controls: ["files.document_preview_preparation"],
@@ -108,11 +111,16 @@ export const PRODUCTION_TEST_RECIPES: readonly ProductionTestRecipe[] = [
 ];
 
 const RECIPE_BY_ID = new Map(
-  PRODUCTION_TEST_RECIPES.map((recipe): [ProductionTestRecipeId, ProductionTestRecipe] => [
+  PRODUCTION_TEST_RECIPES.map((recipe): [RecordedProductionTestRecipeId, ProductionTestRecipe] => [
     recipe.id,
     recipe,
   ])
 );
+
+/** Undefined for a recipe that only stored runs still name. */
+export function registeredProductionTestRecipe(recipeId: RecordedProductionTestRecipeId) {
+  return RECIPE_BY_ID.get(recipeId);
+}
 
 export class RecipeProbeFailure extends Schema.TaggedError<RecipeProbeFailure>(
   "RecipeProbeFailure"
@@ -140,7 +148,7 @@ export interface ProductionTestRecipeResult {
   detail: string;
   durationMs: number;
   label: string;
-  recipeId: ProductionTestRecipeId;
+  recipeId: RecordedProductionTestRecipeId;
   recordedEffects: string[];
   status: "failed" | "passed" | "skipped";
   steps: Array<{
@@ -162,7 +170,7 @@ interface ProbeOutcome {
 }
 
 function unregisteredRecipeResult(
-  recipeId: ProductionTestRecipeId,
+  recipeId: RecordedProductionTestRecipeId,
   durationMs: number
 ): ProductionTestRecipeResult {
   return {
@@ -186,7 +194,7 @@ function unregisteredRecipeResult(
 
 function failedRecipeResult(
   recipe: ProductionTestRecipe,
-  recipeId: ProductionTestRecipeId,
+  recipeId: RecordedProductionTestRecipeId,
   durationMs: number,
   outcome: Exit.Exit<ProbeOutcome, unknown>,
   cleanup: Exit.Exit<void, unknown>
@@ -232,7 +240,7 @@ function failedRecipeResult(
 
 function completedRecipeResult(
   recipe: ProductionTestRecipe,
-  recipeId: ProductionTestRecipeId,
+  recipeId: RecordedProductionTestRecipeId,
   durationMs: number,
   outcome: ProbeOutcome,
   cleanup: Exit.Exit<void, unknown>
@@ -279,7 +287,7 @@ function completedRecipeResult(
 }
 
 function runProductionTestRecipe(
-  recipeId: ProductionTestRecipeId,
+  recipeId: RecordedProductionTestRecipeId,
   probe: DryRunProbeService,
   timeoutMs: number
 ): Effect.Effect<ProductionTestRecipeResult> {
@@ -312,7 +320,7 @@ function runProductionTestRecipe(
 }
 
 export function runProductionTestRecipes(
-  recipeIds: readonly ProductionTestRecipeId[],
+  recipeIds: readonly RecordedProductionTestRecipeId[],
   options: { timeoutMs?: number } = {}
 ) {
   const timeoutMs = options.timeoutMs ?? 5000;
