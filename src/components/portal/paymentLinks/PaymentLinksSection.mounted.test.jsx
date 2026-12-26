@@ -132,7 +132,7 @@ test("Who may only read Finance sees the links and can change nothing", async ()
   expect(words(page)).toContain("INR 15,000");
   expect(words(page)).toContain("Waiting for payment");
   expect(words(page)).toContain(
-    "By text to the number ending 3210 and by email to r•••@example.com"
+    "Sent by text to the number ending 3210 and by email to r•••@example.com"
   );
   expect(words(page)).toContain("Made by Asha Mills");
   expect(section(page).querySelectorAll("button")).toHaveLength(0);

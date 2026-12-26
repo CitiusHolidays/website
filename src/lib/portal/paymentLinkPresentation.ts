@@ -58,21 +58,35 @@ export function moneyText({ receivedMinor, refundedMinor }: PaymentLinkFacts) {
   return receivedMinor > 0 ? `${paiseText(receivedMinor)} received` : "";
 }
 
-/** Who the link went to, true whether or not Cashfree has the link yet. */
-export function sentToText({ email, emailHint, phoneEnding, sms }: PaymentLinkFacts["sentTo"]) {
+/** Who the link went to. It never says "sent" of a link that Cashfree has not confirmed. */
+export function sentToText({ sentTo, status }: Pick<PaymentLinkFacts, "sentTo" | "status">) {
+  const { email, emailHint, phoneEnding, sms } = sentTo;
   const phone = `the number ending ${phoneEnding}`;
+  if (status === "failed") {
+    return `It was for ${phone}`;
+  }
   const ways = [sms && `text to ${phone}`, email && `email to ${emailHint ?? "the customer"}`];
   const sent = ways.filter(Boolean).join(" and by ");
-  return sent ? `By ${sent}` : `Not texted or emailed. The customer's number ends ${phoneEnding}`;
+  if (!sent) {
+    return `Not texted or emailed. The customer's number ends ${phoneEnding}`;
+  }
+  return status === "creating" ? `To be sent by ${sent}` : `Sent by ${sent}`;
 }
 
+/** Until when the customer could pay. "" for a link that was never made. */
 export function expiryText(link: PaymentLinkFacts, now: number) {
   const time = formatDisplayDateTime(link.expiresAt);
-  const status = shownStatus(link, now);
-  if (status === "expired") {
-    return `Expired ${time}`;
+  switch (shownStatus(link, now)) {
+    case "failed":
+      return "";
+    case "expired":
+      return `Expired ${time}`;
+    case "active":
+    case "creating":
+      return `Open until ${time}`;
+    default:
+      return `Was to stay open until ${time}`;
   }
-  return status === "active" || status === "creating" ? `Open until ${time}` : `Set to end ${time}`;
 }
 
 const SMALLEST_LINK_MINOR = 100;

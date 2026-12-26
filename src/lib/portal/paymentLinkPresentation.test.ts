@@ -75,6 +75,8 @@ test("A link reads as expired once its time is over, and its money in plain word
   expect(shownStatus(link({ expiresAt: EARLIER, status: "paid" }), NOW)).toBe("paid");
   expect(expiryText(link(), NOW)).toStartWith("Open until ");
   expect(expiryText(link({ expiresAt: EARLIER }), NOW)).toStartWith("Expired ");
+  expect(expiryText(link({ status: "cancelled" }), NOW)).toStartWith("Was to stay open until ");
+  expect(expiryText(link({ status: "failed" }), NOW)).toBe("");
   expect(moneyText(link())).toBe("");
   expect(plain(moneyText(link({ receivedMinor: 2_500_000 })))).toBe("INR 25,000 received");
   expect(plain(moneyText(link({ receivedMinor: 1_500_000, refundedMinor: 1_000_000 })))).toBe(
@@ -85,12 +87,17 @@ test("A link reads as expired once its time is over, and its money in plain word
 
 test("Who a link went to is said without the whole number or address", () => {
   const sentTo = { email: true, emailHint: "r•••@example.com", phoneEnding: "3210", sms: true };
-  expect(sentToText(sentTo)).toBe(
-    "By text to the number ending 3210 and by email to r•••@example.com"
+  expect(sentToText(link({ sentTo }))).toBe(
+    "Sent by text to the number ending 3210 and by email to r•••@example.com"
   );
-  expect(sentToText({ ...sentTo, email: false, sms: false })).toBe(
+  expect(sentToText(link({ sentTo: { ...sentTo, email: false, sms: false } }))).toBe(
     "Not texted or emailed. The customer's number ends 3210"
   );
+  // Nothing says "sent" of a link that Cashfree has not confirmed or did not make.
+  expect(sentToText(link({ status: "creating" }))).toBe(
+    "To be sent by text to the number ending 3210"
+  );
+  expect(sentToText(link({ status: "failed" }))).toBe("It was for the number ending 3210");
 });
 
 test("The form starts with what is known and names what is missing", () => {

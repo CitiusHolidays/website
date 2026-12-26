@@ -159,14 +159,15 @@ function RowNotes({
 
 function RowFacts({ link, now }: { link: PaymentLink; now: number }) {
   const money = moneyText(link);
+  const expiry = expiryText(link, now);
   return (
     <>
       <p className="mt-0.5 text-brand-dark text-sm [overflow-wrap:anywhere]">
         {link.customerName}, {link.purpose}
       </p>
       {money ? <p className="mt-0.5 text-brand-dark text-sm tabular-nums">{money}</p> : null}
-      <p className={`mt-1 ${META}`}>{sentToText(link.sentTo)}</p>
-      <p className={META}>{expiryText(link, now)}</p>
+      <p className={`mt-1 ${META}`}>{sentToText(link)}</p>
+      {expiry ? <p className={META}>{expiry}</p> : null}
       <p className={META}>
         Made by {link.createdByName} on {formatDisplayDate(link.createdAt)}
       </p>
