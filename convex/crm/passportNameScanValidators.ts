@@ -1,10 +1,13 @@
 import { v } from "convex/values";
+import { literalUnion } from "../lib/literalValidators";
+import { PASSPORT_DETAIL_FIELDS, PASSPORT_DETAIL_WARNINGS } from "./lib/passportFields";
 
 /**
- * Tables and validators for the Passport Name Scan (ADR 0021). Rows hold names only: never a
- * passport number, date, nationality, sex, MRZ text, OCR text or Drive file name. The invariants
- * these tables serve are listed, with the tests that enforce them, in
- * docs/passport-name-scan-invariants.md.
+ * Tables and validators for the Passport Name Scan (ADR 0021, ADR 0022). Names are the only
+ * passport data a row holds in the clear. The number, dates, nationality, sex and places are
+ * held as ciphertext only, beside which fields were read and what staff should look at. MRZ
+ * text, OCR text and Drive file names are never stored. The invariants these tables serve are
+ * listed, with the tests that enforce them, in docs/passport-name-scan-invariants.md.
  */
 
 export const PASSPORT_NAME_SCAN_FILE_CAP = 300;
@@ -77,6 +80,22 @@ export const scanNameWarningValidator = v.union(
   v.literal("no_machine_readable_zone"),
   v.literal("possibly_truncated")
 );
+
+export const passportDetailFieldValidator = literalUnion(PASSPORT_DETAIL_FIELDS);
+
+export const passportDetailWarningValidator = literalUnion(PASSPORT_DETAIL_WARNINGS);
+
+/**
+ * The passport details one file gave, as every step after the Drive action sees them: encrypted
+ * there with the passport details format, beside content-free facts about the reading.
+ */
+export const scannedPassportDetailsFields = {
+  /** Absent when no field was read. */
+  detailsCiphertext: v.optional(v.string()),
+  /** Absent on rows read before the scan took more than names. */
+  detailsRead: v.optional(v.array(passportDetailFieldValidator)),
+  detailsWarnings: v.optional(v.array(passportDetailWarningValidator)),
+};
 
 /**
  * The stored connection status. The connection row is never deleted: disconnecting clears the
@@ -161,6 +180,7 @@ export const passportNameScanTables = {
   },
   passportNameScanResults: {
     createdAt: v.number(),
+    ...scannedPassportDetailsFields,
     driveFileId: v.string(),
     driveMimeType: v.optional(v.string()),
     /** Drive's version (or modified time) when the file was last read; a change re-reads it. */

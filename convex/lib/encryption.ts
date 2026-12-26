@@ -1,6 +1,7 @@
 "use node";
 
 import crypto from "node:crypto";
+import { type PassportFields, UNKNOWN_PASSPORT_VALUE } from "../crm/lib/passportFields";
 import { isRuntimeObject, isRuntimeString } from "./runtimeValues";
 
 const ALGORITHM = "aes-256-gcm";
@@ -94,6 +95,14 @@ function decrypt(encryptedData: string, parseJson = true): EncryptedPassportDeta
     issueDate: parsed.issueDate,
     nationality: parsed.nationality,
     number: parsed.number,
+    // Absent from every payload written before the passport check existed.
+    ...("placeOfBirth" in parsed && isRuntimeString(parsed.placeOfBirth)
+      ? { placeOfBirth: parsed.placeOfBirth }
+      : {}),
+    ...("placeOfIssue" in parsed && isRuntimeString(parsed.placeOfIssue)
+      ? { placeOfIssue: parsed.placeOfIssue }
+      : {}),
+    ...("sex" in parsed && isRuntimeString(parsed.sex) ? { sex: parsed.sex } : {}),
   };
 }
 
@@ -133,6 +142,9 @@ export interface PassportDetailsPayload {
   issueDate?: string;
   nationality: string;
   number: string;
+  placeOfBirth?: string;
+  placeOfIssue?: string;
+  sex?: string;
 }
 
 export function encryptPassportDetails(passportDetails: PassportDetailsPayload): string {
@@ -154,6 +166,21 @@ export function encryptPassportDetails(passportDetails: PassportDetailsPayload):
     issueDate: passportDetails.issueDate ?? "",
     nationality: passportDetails.nationality,
     number: passportDetails.number,
+    // JSON leaves an undefined field out, so these stay absent when nobody knows them.
+    placeOfBirth: passportDetails.placeOfBirth,
+    placeOfIssue: passportDetails.placeOfIssue,
+    sex: passportDetails.sex,
+  });
+}
+
+/** Encrypts the fields that are known; the required ones nobody knows are stored as unknown. */
+export function encryptPassportFields(fields: PassportFields): string {
+  return encryptPassportDetails({
+    ...fields,
+    dateOfBirth: fields.dateOfBirth || UNKNOWN_PASSPORT_VALUE,
+    expiryDate: fields.expiryDate || UNKNOWN_PASSPORT_VALUE,
+    nationality: fields.nationality || UNKNOWN_PASSPORT_VALUE,
+    number: fields.number || UNKNOWN_PASSPORT_VALUE,
   });
 }
 

@@ -19,9 +19,12 @@ import {
   PASSPORT_NAME_SCAN_BATCH_SIZE,
   PASSPORT_NAME_SCAN_FILE_CAP,
   PASSPORT_NAME_SCAN_STALL_MS,
+  passportDetailFieldValidator,
+  passportDetailWarningValidator,
   scanFileFailureValidator,
   scanNameSourceValidator,
   scanNameWarningValidator,
+  scannedPassportDetailsFields,
   scanOcrStatusValidator,
   scanReviewStatusValidator,
   scanRunFailureValidator,
@@ -333,6 +336,9 @@ const scanRunView = v.object({
 const scanResultView = v.object({
   /** The traveller this row was applied to at its current review revision. */
   appliedTravellerId: v.optional(v.id("travellers")),
+  /** Passport fields other than the name that were read; their values are never returned here. */
+  detailsRead: v.array(passportDetailFieldValidator),
+  detailsWarnings: v.array(passportDetailWarningValidator),
   /** Staff with Drive access open the file from this id; the file name is never stored. */
   driveFileId: v.string(),
   failureCode: v.optional(scanFileFailureValidator),
@@ -427,6 +433,8 @@ export const getLatestScan = query({
         .sort((left, right) => left.ordinal - right.ordinal)
         .map((row) => ({
           appliedTravellerId: applied.get(row._id)?.current,
+          detailsRead: row.detailsRead ?? [],
+          detailsWarnings: row.detailsWarnings ?? [],
           driveFileId: row.driveFileId,
           failureCode: row.failureCode,
           givenNames: row.givenNames,
@@ -720,8 +728,8 @@ export const dismissResult = mutation({
 });
 
 // ---------------------------------------------------------------------------------------------
-// Internal pipeline. Actions in `passportNameScanActions` call these; they carry no OCR text
-// and no Drive file names.
+// Internal pipeline. Actions in `passportNameScanActions` call these; they carry no OCR text, no
+// Drive file names, and passport fields other than the name only as ciphertext.
 
 const attemptArgs = { attempt: v.number(), runId: v.id("passportNameScanRuns") };
 
@@ -891,8 +899,11 @@ function initialStatus(file: ListedFile) {
   return { failureCode: undefined, ocrStatus: "queued" as const };
 }
 
-/** A row read again from scratch: names, suggestion and review state are cleared. */
+/** A row read again from scratch: names, details, suggestion and review state are cleared. */
 const FRESH_READ = {
+  detailsCiphertext: undefined,
+  detailsRead: undefined,
+  detailsWarnings: undefined,
   givenNames: undefined,
   mrzChecksumValid: undefined,
   possiblyTruncated: undefined,
@@ -1256,6 +1267,7 @@ export const leftoverTempDocsFor = internalQuery({
 
 export const fileOutcomeValidator = v.union(
   v.object({
+    ...scannedPassportDetailsFields,
     givenNames: v.string(),
     kind: v.literal("name"),
     mrzChecksumValid: v.boolean(),
@@ -1271,8 +1283,9 @@ export const fileOutcomeValidator = v.union(
 );
 
 /**
- * Records one file's names (or failure) and suggests a traveller; never sees OCR text. A name
- * the passport name validator refuses is recorded as no name found, never stored.
+ * Records one file's names and encrypted details (or its failure) and suggests a traveller; never
+ * sees OCR text or a detail in the clear. A name the passport name validator refuses is recorded
+ * as no name found, and nothing of that reading is stored.
  */
 export const recordFileOutcome = internalMutation({
   args: {
@@ -1310,6 +1323,9 @@ export const recordFileOutcome = internalMutation({
         }))
       );
       await ctx.db.patch("passportNameScanResults", result._id, {
+        detailsCiphertext: outcome.detailsCiphertext,
+        detailsRead: outcome.detailsRead,
+        detailsWarnings: outcome.detailsWarnings,
         failureCode: undefined,
         givenNames: names.givenNames,
         mrzChecksumValid: outcome.mrzChecksumValid,
