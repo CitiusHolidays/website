@@ -360,9 +360,11 @@ export default defineSchema({
     reason: v.string(),
     // The amount of this one refund, for refund events (minor units).
     refundAmount: v.optional(v.number()),
+    refundId: v.optional(v.string()),
     statusAfter: v.optional(bookingStatus),
     statusBefore: v.optional(bookingStatus),
     transition: v.union(
+      // Only on older rows: Cashfree has no separate authorization step.
       v.literal("authorized"),
       v.literal("confirmed"),
       v.literal("failed"),
@@ -400,11 +402,19 @@ export default defineSchema({
     paymentCases: v.optional(v.array(paymentCaseValidator)),
     // Superseded by `paymentCases`; kept so that rows written before it still load.
     paymentMismatch: v.optional(legacyPaymentMismatchValidator),
+    // Absent on bookings taken through the provider before Cashfree.
+    paymentProvider: v.optional(v.literal("cashfree")),
+    // The payment provider's order and payment ids, whichever provider it is. The names are from
+    // the first one and stay, so that older rows and indexes keep loading.
     razorpayOrderId: v.string(),
     razorpayPaymentId: v.string(),
+    // Only on older rows. Nothing writes it any more.
     razorpaySignature: v.optional(v.string()),
+    // Total refunded so far of the payment that confirmed the booking (minor units).
     refundAmount: v.optional(v.number()),
+    // When that total reached what was paid and the booking became refunded.
     refundedAt: v.optional(v.number()),
+    // The provider ids of the refunds in `refundAmount`, comma-separated.
     refundReference: v.optional(v.string()),
     // Set when crm/retention/financialRecords has anonymised the booking (8 years).
     retentionAnonymisedAt: v.optional(v.number()),

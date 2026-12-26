@@ -18,7 +18,7 @@ interface Capability {
 }
 
 const CONVEX_ROOT = dirname(fileURLToPath(import.meta.url));
-const EXPECTED_CAPABILITY_HASH = "0697c86b9b2cc19f470f7255df6b25cf21c03851e043ade352e3bd320e88cd9f";
+const EXPECTED_CAPABILITY_HASH = "5807f63244cc19904725fd63bc34ca993ddb14225f1eed26aa52b406b5fdb96e";
 const ALLOWED_REGISTRATION_FACTORIES = new Set(["crm/commercialFiles.ts:mutationWithAccess"]);
 
 const ADMIN_ONLY_CAPABILITIES = new Set(["crm/postTourReports.archive"]);
@@ -44,7 +44,6 @@ const PAYMENT_SERVER_ONLY_CAPABILITIES = new Set([
   "bookings.createPendingBooking",
   "bookings.markPaymentFailedByOrderId",
   "bookings.markRefundedByPaymentId",
-  "bookings.recordPaymentAuthorized",
 ]);
 
 const PAYMENT_LINK_SERVER_ONLY_CAPABILITIES = new Set([
@@ -862,7 +861,7 @@ describe("Convex capability inventory", () => {
     for (const name of PAYMENT_SERVER_ONLY_CAPABILITIES) {
       expect(source).toContain(`export const ${name.split(".")[1]} = mutation`);
     }
-    expect(source.match(/assertPaymentMutationSecret\(args\.serverSecret\)/g)).toHaveLength(5);
+    expect(source.match(/assertPaymentMutationSecret\(args\.serverSecret\)/g)).toHaveLength(4);
   });
 
   test("Server-only payment-link functions retain the secret guard", () => {

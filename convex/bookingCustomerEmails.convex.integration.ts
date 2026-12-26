@@ -174,9 +174,8 @@ async function confirmViaCheckout(
     ...(paid ?? (await bookingDue(t, orderId))),
     paymentId,
     providerEventId: `checkout:payment.confirmed:${orderId}:${paymentId}`,
-    reason: "Checkout signature verified",
+    reason: "Checkout payment verified with Cashfree",
     serverSecret: SECRET,
-    signature: "fixture-signature",
   });
   await runScheduledFollowUps(t);
   return result;
@@ -192,20 +191,19 @@ async function confirmViaWebhook(
     orderId,
     ...(paid ?? (await bookingDue(t, orderId))),
     paymentId,
-    providerEventId: `razorpay:payment.captured:${paymentId}`,
-    reason: "Razorpay payment.captured webhook",
+    providerEventId: `cashfree:payment_success:${paymentId}`,
+    reason: "Cashfree PAYMENT_SUCCESS_WEBHOOK",
     serverSecret: SECRET,
   });
   await runScheduledFollowUps(t);
   return result;
 }
 
-async function refundViaWebhook(t: Harness, refundId: string, paymentId = "pay_1") {
+async function refundViaWebhook(t: Harness, refundId: string, refundAmount = 12_500_000) {
   const result = await t.mutation(api.bookings.markRefundedByPaymentId, {
-    paymentId,
-    providerEventId: `razorpay:refund.created:${refundId}`,
-    reason: "Razorpay refund.created webhook",
-    refundAmount: 12_500_000,
+    paymentId: "pay_1",
+    reason: "Cashfree REFUND_STATUS_WEBHOOK",
+    refundAmount,
     refundId,
     serverSecret: SECRET,
   });
@@ -339,8 +337,8 @@ describe("booking confirmation email", () => {
     await t.mutation(api.bookings.markPaymentFailedByOrderId, {
       orderId: "order_1",
       paymentId: "pay_failed",
-      providerEventId: "razorpay:payment.failed:pay_failed",
-      reason: "Razorpay payment.failed webhook",
+      providerEventId: "cashfree:payment_failed:pay_failed",
+      reason: "Cashfree PAYMENT_FAILED_WEBHOOK",
       serverSecret: SECRET,
     });
     expect(await customerJobs(t)).toEqual([]);
@@ -423,8 +421,8 @@ describe("payment safety and recipient identity", () => {
       paidAmount: 12_500_000,
       paidCurrency: "INR",
       paymentId: "pay_1",
-      providerEventId: "razorpay:payment.captured:pay_1",
-      reason: "Razorpay payment.captured webhook",
+      providerEventId: "cashfree:payment_success:pay_1",
+      reason: "Cashfree PAYMENT_SUCCESS_WEBHOOK",
       serverSecret: SECRET,
     });
     expect(result).toMatchObject({ alreadyConfirmed: false, success: true });
@@ -501,14 +499,14 @@ describe("refund email", () => {
 
     await refundViaWebhook(t, "rfnd_1");
     await refundViaWebhook(t, "rfnd_1");
-    await refundViaWebhook(t, "rfnd_2");
+    await dispatchAll(t);
+    await refundViaWebhook(t, "rfnd_2", 100);
 
     const refundJobs = (await customerJobs(t)).filter((job) =>
       job.eventId.startsWith("booking_refund/")
     );
     expect(refundJobs.map((job) => job.eventId)).toEqual([`booking_refund/${bookingId}`]);
 
-    await dispatchAll(t);
     await dispatchAll(t);
     const refundRequests = requests.filter((request) =>
       request.body.subject.startsWith("Refund started")
@@ -517,6 +515,35 @@ describe("refund email", () => {
     const text = refundRequests[0]?.body.text.replace(/\s+/g, " ") ?? "";
     expect(text).toContain("Refund amount ₹1,25,000.00");
     expect(text).toContain("Refund reference rfnd_1");
+  });
+
+  test("a part refund sends nothing and leaves the invoice; the one that completes it sends the total", async () => {
+    const t = harness();
+    stubInvoiceConfig();
+    const requests = captureResend();
+    const bookingId = await seedBooking(t);
+    await confirmViaWebhook(t);
+    const invoicesBefore = await t.run((ctx) => ctx.db.query("bookingInvoices").collect());
+    expect(invoicesBefore).toHaveLength(1);
+
+    await refundViaWebhook(t, "rfnd_1", 2_500_000);
+    await dispatchAll(t);
+    expect(await t.run((ctx) => ctx.db.get("bookings", bookingId))).toMatchObject({
+      refundAmount: 2_500_000,
+      status: "confirmed",
+    });
+    expect(requests.map((request) => request.body.subject)).toEqual([
+      "Booking confirmed: Kailash Mansarovar Yatra",
+    ]);
+
+    await refundViaWebhook(t, "rfnd_2", 10_000_000);
+    await dispatchAll(t);
+    expect(requests).toHaveLength(2);
+    expect(requests[1]?.body.subject).toMatch(/^Refund started/);
+    const text = requests[1]?.body.text.replace(/\s+/g, " ") ?? "";
+    expect(text).toContain("Refund amount ₹1,25,000.00");
+    expect(text).toContain("Refund reference rfnd_1, rfnd_2");
+    expect(await t.run((ctx) => ctx.db.query("bookingInvoices").collect())).toEqual(invoicesBefore);
   });
 });
 
