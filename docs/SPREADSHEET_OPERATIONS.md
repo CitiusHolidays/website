@@ -208,6 +208,7 @@ The public Convex registration facade stays in `convex/crm/imports.ts`; focused 
 - `src/app/api/portal/exports/[operationId]/route.ts` provides the private, reauthorized download boundary.
 - `src/components/portal/workspace/modals/PortalWorkspaceSpreadsheetModals.tsx` presents durable operation progress and safe retry actions.
 - `src/components/portal/workspace/modals/PassengerExportModal.tsx` is the export dialog; `usePassengerExportCounts.ts` beside it asks for the counts, and `passengerExportWords.ts` holds what the dialog says about the choice and the last run.
+- `src/components/portal/workspace/PortalWorkspaceHeader.tsx` puts each export in its list's More menu.
 
 ## Explanation
 
@@ -230,7 +231,7 @@ Sensitive source values, passport payloads, storage IDs, actor emails, and deplo
 
 ### Generate and download an export
 
-1. Open the export from its list's **More** menu.
+1. Open the export from its list's **More** menu. The Passport list holds three: Export Passport, Export Insurance and Export Passport Exceptions. A line you may not use is not there.
 2. Choose the Job Card and read the counts under it. When they are unavailable, choose Try again or go on without them.
 3. Leave **Verified passports only** on for a file that goes to an airline, hotel, visa agent or insurer. A guest who is not verified stays in the sheet with blank passport cells. On a group's first day nobody is verified, and the dialog says that every passport cell will be blank: check the passports first, or go on for the names alone. Off, the dialog says that unverified details will be included. The exceptions sheet prints no passport detail, so it has no such choice.
 4. Choose Generate Spreadsheet once.
@@ -264,7 +265,7 @@ bun run convex:typecheck
 bun run typecheck
 bun run test -- convex/crm/importFacade.test.ts convex/crm/importCommit.test.ts convex/crm/passengerImportCommit.test.ts convex/crm/importWorkerPolicy.test.ts convex/crm/passengerExportOperations.test.ts convex/crm/passengerExportWorker.test.ts convex/crm/passengerExportWorkbook.test.ts convex/crm/passengerExportReadiness.test.ts convex/crm/passengerExportCounts.test.ts convex/crm/passengerKindPolicy.test.ts
 bun run test:convex convex/crm/passengerExportSheets.convex.integration.ts convex/crm/passengerExportValidity.convex.integration.ts src/lib/portal/passengerExportImportBack.convex.integration.ts
-bun run test -- src/components/portal/workspace/modals/PortalSpreadsheetModals.mounted.test.jsx src/components/portal/workspace/modals/PassengerExportModal.mounted.test.jsx src/components/portal/workspace/usePortalWorkspaceMutations.mounted.test.jsx 'src/app/api/portal/exports/[operationId]/route.test.ts'
+bun run test -- src/components/portal/workspace/modals/PortalSpreadsheetModals.mounted.test.jsx src/components/portal/workspace/modals/PassengerExportModal.mounted.test.jsx src/components/portal/workspace/passportListMenu.mounted.test.jsx src/components/portal/workspace/usePortalWorkspaceMutations.mounted.test.jsx 'src/app/api/portal/exports/[operationId]/route.test.ts'
 ```
 
 These checks do not prove a deployed target. Authenticated performance, interruption/takeover, private download, expiry, and zero-residual cleanup evidence must run only against an explicitly identified dedicated non-production frontend and Convex deployment. Record target-bound evidence separately; never substitute local source results or hand-edited output.

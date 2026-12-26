@@ -372,6 +372,9 @@ A PNR can name the flight it books (`pnrs.flightGroupId`): one of its Job Card's
 
 A sheet imported again can change a flight that a booking has. When it changes a stop, the day, a time, the airline, the flight number or the Travel Batch, or when the app of anyone with a booked flight would show something else, the preview lists each such flight, now and after, with how many travellers with a booking have it, and Ticketing ticks a box before uploading (`convex/crm/bookedFlightChanges.ts`). It also names each flight that leaves or enters the app of someone with a booking, or changes its day or place there, for how many, and which flight of that day it gives way to. A flight that reads the same before and after is not listed. The upload carries what the person saw, and the server refuses it when the list has changed since, also because a booking was made meanwhile. Only spacing, capitals and the way a clock time is written ("0240" for "02:40") ask nothing; "BOM" for "Mumbai (BOM)" does, because travellers read it. When a trip is too large to compare, every changed flight is asked about, without a number.
 
+Every list's exports stand in its More menu. The Passport list's also holds the insurance and the
+passport exceptions sheets, each for exactly the staff the server lets make it.
+
 Passenger-family exports run as durable operations. The UI shows running, completed, failed, or
 expired state and requests the private download only after the operation is complete.
 
