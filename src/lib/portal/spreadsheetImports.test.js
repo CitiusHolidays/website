@@ -1,6 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import {
   normalizeFoodPreference,
+  normalizeImportedDate,
   normalizeRoomType,
   parseFlightWorkbook,
   parsePassengerWorkbook,
@@ -733,5 +734,49 @@ describe("Flight spreadsheet imports", () => {
     const result = parseFlightWorkbook(workbook);
     expect(result.groups).toHaveLength(0);
     expect(result.errors[0].message).toContain("Flight No");
+  });
+});
+
+describe("Imported spreadsheet dates", () => {
+  const previousTimeZone = process.env.TZ;
+  afterEach(() => {
+    process.env.TZ = previousTimeZone ?? "UTC";
+  });
+
+  test("Reads a named month as the day it says, in any time zone", () => {
+    for (const timeZone of ["Asia/Kolkata", "UTC", "America/New_York"]) {
+      process.env.TZ = timeZone;
+      expect(
+        ["05-Jan-2031", "5-jan-2031", "31-DEC-2030", "05 Jan 2031", "05/Jan/2031"].map(
+          normalizeImportedDate
+        )
+      ).toEqual(["2031-01-05", "2031-01-05", "2030-12-31", "2031-01-05", "2031-01-05"]);
+    }
+  });
+
+  test("Reads day-first numbers, ISO text and other text as before", () => {
+    process.env.TZ = "Asia/Kolkata";
+    expect(
+      ["05/01/2031", "5.1.2031", "05-01-31", "2031-01-05", "05-Foo-2031", ""].map(
+        normalizeImportedDate
+      )
+    ).toEqual(["2031-01-05", "2031-01-05", "2031-01-05", "2031-01-05", "05-Foo-2031", ""]);
+  });
+
+  test("Gives the same traveller identity for the older and the current export date format", () => {
+    process.env.TZ = "Asia/Kolkata";
+    const importKeys = ["12/06/1967", "12-Jun-1967"].map((dateOfBirth) => {
+      const result = parsePassportWorkbook(
+        workbookFromSheets({
+          Passport: [
+            ["SURNAME", "GIVEN NAME", "Passport Number", "Date of Birth As per passport"],
+            ["ERIKSSON", "ANNA MARIA", "", dateOfBirth],
+          ],
+        })
+      );
+      return result.rows[0]?.importKey;
+    });
+    expect(importKeys[0]).toContain("1967-06-12");
+    expect(importKeys[1]).toBe(importKeys[0]);
   });
 });

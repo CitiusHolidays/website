@@ -1,3 +1,19 @@
+/** Month names in passenger sheet dates such as 05-Jan-2031, written by export and read by import. */
+export const SPREADSHEET_MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
 export const PASSENGER_EXPORT_HEADERS = [
   "NO",
   "",
