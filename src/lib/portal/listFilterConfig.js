@@ -23,6 +23,11 @@ import {
 import { VIEWS_WITH_JOB_CARD_FILTER as JOB_CARD_FILTER_VIEWS } from "@/lib/portal/jobCardFilterViews.js";
 import { buildFilterOptions } from "@/lib/portal/listFilters";
 import {
+  filterByPassportCheck,
+  PASSPORT_CHECK_STATUSES,
+  PASSPORT_CHECKS,
+} from "@/lib/portal/passportCheck";
+import {
   filterByPassportExpiryUrgency,
   PASSPORT_EXPIRY_URGENCY_OPTIONS,
 } from "@/lib/portal/passportExpiry";
@@ -200,6 +205,16 @@ export const LIST_FILTER_CONFIG = {
       label: "Passport status",
       options: staticOptions(["Pending", "Received"], "All passport statuses"),
     },
+    {
+      field: "passportCheckStatus",
+      filterFn: filterByPassportCheck,
+      label: "Details check",
+      options: staticOptions(
+        PASSPORT_CHECK_STATUSES,
+        "All details checks",
+        (status) => PASSPORT_CHECKS[status].label
+      ),
+    },
   ],
   // Contracting's board. Sales's board takes the filters of Sales Queries.
   pipeline: [
@@ -351,14 +366,17 @@ export function getViewFilterSearchKeys(view) {
 /**
  * `canViewPassportExpiry: false` (for example a Tour Manager-only user) drops the passport-expiry
  * filter: those users see no expiry dates, and the server refuses the expiry-urgency filter.
+ * `canViewPassportScans: false` drops the filter by details check for the same reason.
  */
 export function getListFilterConfig(
   view,
-  { canViewPassportExpiry = true, pipelineMode = "sales" } = {}
+  { canViewPassportExpiry = true, canViewPassportScans = true, pipelineMode = "sales" } = {}
 ) {
-  if (!canViewPassportExpiry) {
+  if (!(canViewPassportExpiry && canViewPassportScans)) {
     return getListFilterConfig(view, { pipelineMode }).filter(
-      (def) => def.field !== "passportExpiryUrgency"
+      (def) =>
+        (canViewPassportExpiry || def.field !== "passportExpiryUrgency") &&
+        (canViewPassportScans || def.field !== "passportCheckStatus")
     );
   }
   if (view === "pipeline") {

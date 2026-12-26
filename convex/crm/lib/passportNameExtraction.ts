@@ -2,9 +2,8 @@
  * Reads a traveller's name from the OCR text of a passport scan.
  *
  * The machine-readable zone (ICAO 9303 TD3, two 44-character lines) is the primary source; the
- * printed "Surname" / "Given Name(s)" labels are a cross-check and a fallback. Only the name ever
- * leaves this module. The document number, dates, nationality and sex are read solely to compute
- * the MRZ check digits for a confidence flag, and are never returned.
+ * printed "Surname" / "Given Name(s)" labels are a cross-check and a fallback. This module returns
+ * the name alone; `passportDetailsExtraction.ts` reads the passport's other fields.
  */
 
 export type PassportNameSource = "mrz" | "mrz+visual" | "visual";
@@ -29,7 +28,7 @@ export type PassportNameExtraction =
     }
   | { failure: "no_name_found"; ok: false };
 
-const TD3_LINE_LENGTH = 44;
+export const TD3_LINE_LENGTH = 44;
 const TD3_NAME_FIELD_LENGTH = 39;
 const WHITESPACE = /\s+/g;
 const LINE_BREAK = /\r?\n/;
@@ -38,7 +37,7 @@ const FILLER_LOOKALIKES = /[«‹〈{[(]/g;
 // A line is read as MRZ only when it could be one: at most both TD3 lines joined, plus a little
 // OCR noise, and holding the "<<" every name field has. Longer lines are never parsed, which keeps
 // the pattern below linear however long the OCR text is.
-const MAX_MRZ_CANDIDATE_LENGTH = TD3_LINE_LENGTH * 2 + 8;
+export const MAX_MRZ_CANDIDATE_LENGTH = TD3_LINE_LENGTH * 2 + 8;
 // "P", the document subtype, the issuing state, then the 39-character name field holding the "<<"
 // between surname and given names. Every quantifier is bounded to TD3 dimensions.
 const MRZ_LINE_ONE = /P[A-Z0-9<][A-Z0-9<]{3}[A-Z0-9<]{0,37}<<[A-Z0-9<]{0,83}/;
@@ -76,7 +75,8 @@ const LABEL_WORDS =
 const VALUE_AFTER_LABEL_SEPARATORS = /^[\s:/|.-]+/;
 const MAX_NAME_LENGTH = 60;
 
-function compact(line: string) {
+/** One OCR line as MRZ text: upper case, no spaces, filler lookalikes as "<". */
+export function compactMrzLine(line: string) {
   return line.toUpperCase().replace(WHITESPACE, "").replace(FILLER_LOOKALIKES, "<");
 }
 
@@ -98,7 +98,7 @@ function checkDigitValue(char: string) {
   return -1;
 }
 
-/** ICAO 9303 check digit: weights 7, 3, 1 repeating, modulo 10. Exported for tests only. */
+/** ICAO 9303 check digit: weights 7, 3, 1 repeating, modulo 10; -1 for a character with no value. */
 export function mrzCheckDigit(field: string) {
   const weights = [7, 3, 1];
   let sum = 0;
@@ -156,20 +156,28 @@ function couldBeMrzLineOne(line: string) {
   return line.length <= MAX_MRZ_CANDIDATE_LENGTH && line.includes("<<");
 }
 
+/** Where TD3 line one starts in a compacted line, or -1 when the line does not hold one. */
+export function mrzLineOneStart(line: string) {
+  const match = couldBeMrzLineOne(line) ? MRZ_LINE_ONE.exec(line) : null;
+  if (
+    !match ||
+    (match[0].slice(0, TD3_LINE_LENGTH).match(DIGIT)?.length ?? 0) > MAX_DIGITS_IN_LINE_ONE
+  ) {
+    return -1;
+  }
+  return match.index;
+}
+
 function findMrzLines(text: string): MrzLines | null {
   const lines = text
     .split(LINE_BREAK)
-    .map(compact)
+    .map(compactMrzLine)
     .filter((line) => line.length > 0);
   for (let index = 0; index < lines.length; index += 1) {
-    const match = couldBeMrzLineOne(lines[index]) ? MRZ_LINE_ONE.exec(lines[index]) : null;
-    if (
-      !match ||
-      (match[0].slice(0, TD3_LINE_LENGTH).match(DIGIT)?.length ?? 0) > MAX_DIGITS_IN_LINE_ONE
-    ) {
+    const start = mrzLineOneStart(lines[index]);
+    if (start < 0) {
       continue;
     }
-    const start = match.index;
     const rest = lines[index].slice(start);
     // OCR sometimes joins both MRZ lines into one.
     if (rest.length >= TD3_LINE_LENGTH * 2 - 4) {

@@ -1,7 +1,7 @@
 "use node";
 
 import type { Infer } from "convex/values";
-import { encryptPassportDetails, hash } from "../lib/encryption";
+import { encryptPassportDetails, hash, passportNumberFacts } from "../lib/encryption";
 import { resolveRoomCategory } from "../lib/roomTypes";
 import { propertiesWhen } from "../lib/runtimeValues";
 import { PASSENGER_IMPORT_BATCH_SIZE } from "./importBatchPolicy";
@@ -76,13 +76,32 @@ function normalizePassport(passport: PublicPassengerImportRow["passport"], passp
   };
 }
 
+/** What finds a guest by a passport number, for the numbers of a sheet's other batches. */
+export function sheetPassportNumbers(numbers: string[] = []) {
+  return numbers.map((number) => sheetPassportNumber(clean(number)));
+}
+
+function sheetPassportNumber(passportNumber: string) {
+  const { lastFour: passportLastFour, passportNumberHash } = passportNumberFacts(passportNumber);
+  const passportNumberSpacedHash = hash(passportNumber.toUpperCase());
+  return {
+    passportLastFour,
+    passportNumberHash,
+    ...propertiesWhen(
+      passportNumberHash && passportNumberSpacedHash !== passportNumberHash,
+      () => ({
+        passportNumberSpacedHash,
+      })
+    ),
+  };
+}
+
 export function preparePassengerRows(
   rows: PublicPassengerImportRow[]
 ): InternalPassengerImportRow[] {
   return rows.map((row) => {
     const { passport, sourceStatus: _sourceStatus, ...rest } = row;
     const passportNumber = clean(passport?.number);
-    const passportNumberHash = passportNumber ? hash(passportNumber.toUpperCase()) : undefined;
     const normalizedPassport = normalizePassport(passport, passportNumber);
 
     const roomType = row.roomType === undefined ? undefined : resolveRoomCategory(row.roomType);
@@ -105,8 +124,7 @@ export function preparePassengerRows(
         ? hash(JSON.stringify(normalizedPassport))
         : undefined,
       passportExpiryDate: normalizePassportExpiryDate(clean(passport?.expiryDate)),
-      passportLastFour: passportNumber ? passportNumber.slice(-4) : undefined,
-      passportNumberHash,
+      ...sheetPassportNumber(passportNumber),
       // SAFETY: roomType is selected from the canonical room-type aliases immediately above.
       roomType: roomType as InternalPassengerImportRow["roomType"],
     };

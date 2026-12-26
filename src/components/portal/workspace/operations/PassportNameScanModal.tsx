@@ -16,11 +16,14 @@ import { Badge } from "../portalWorkspaceListUi";
 import {
   type ApplyItem,
   type ApplyOutcome,
+  appliedSummary,
   applyItems,
   applyRefusalMessage,
   CONNECTION_MESSAGES,
   confirmableRefusals,
   confirmationMessage,
+  detailsOutcomeMessage,
+  detailsReadLines,
   driveFileUrl,
   effectiveReviewRow,
   fileFailureMessage,
@@ -42,7 +45,8 @@ import {
 /**
  * Passport Name Scan (ADR 0021): staff point a scan at the Drive folder holding one Job Card's
  * passport scans, then confirm the names it read. Nothing reaches a traveller until staff tick a
- * row and press Apply; the server re-checks every row.
+ * row and press Apply; the server re-checks every row. The other details are read too. This window
+ * says which, never their values: those are compared with the scan in the passport check.
  */
 
 export interface PassportNameScanJobCard {
@@ -95,7 +99,7 @@ function FolderForm({
           {starting ? (
             <Loader2 aria-hidden="true" className="size-3 motion-safe:animate-spin" />
           ) : null}
-          Read names
+          Read passports
         </Button>
       </div>
       <p className="text-brand-muted text-xs" id="passport-name-scan-folder-help">
@@ -122,7 +126,7 @@ function ScanProgress({ processed, total }: { processed: number; total: number }
         {total > 0 ? `Reading passport ${processed} of ${total}…` : "Listing the folder…"}
       </p>
       <div
-        aria-label="Passport name scan progress"
+        aria-label="Passport scan progress"
         aria-valuemax={total || 1}
         aria-valuemin={0}
         aria-valuenow={processed}
@@ -174,23 +178,86 @@ function PreviouslyApplied({
   );
 }
 
+/** Which of the other details were read, and what is in doubt. Never a value. */
+function DetailsCell({ row }: { row: ScanResultRow }) {
+  const [count, ...rest] = detailsReadLines(row);
+  return (
+    <td className="space-y-1 p-2 text-brand-muted text-xs">
+      <p className="text-brand-dark">{count}</p>
+      {rest.map((line) => (
+        <p key={line}>{line}</p>
+      ))}
+    </td>
+  );
+}
+
+interface ReviewRowProps {
+  draft: ScanReviewDraft | undefined;
+  onDismiss: (resultId: string) => void;
+  onDraftChange: (row: ScanResultRow, patch: ScanReviewDraftPatch) => void;
+  /** What the last Apply answered for this row. */
+  outcome: ApplyOutcome | undefined;
+  row: ScanResultRow;
+  total: number;
+  travellers: ScanTraveller[];
+}
+
+/** Where the row stands: what was applied, what to check first, and why an Apply was refused. */
+function StateCell({
+  effective,
+  onDismiss,
+  outcome,
+  row,
+  travellers,
+}: Pick<ReviewRowProps, "onDismiss" | "outcome" | "row" | "travellers"> & {
+  effective: ReturnType<typeof effectiveReviewRow>;
+}) {
+  const applied = row.reviewStatus === "applied";
+  const dismissed = row.reviewStatus === "dismissed";
+  const editable = effective.selectable;
+  const refusal = outcome?.outcome === "refused" ? applyRefusalMessage(outcome.reason) : "";
+  const detailsOutcome = applied && outcome ? detailsOutcomeMessage(outcome) : "";
+  return (
+    <td className="space-y-1 p-2 text-xs">
+      {applied ? <Badge label="Applied" tone="green" /> : null}
+      {detailsOutcome ? <p className="text-brand-dark">{detailsOutcome}</p> : null}
+      {dismissed ? <Badge label="Dismissed" tone="gray" /> : null}
+      <PreviouslyApplied row={row} travellers={travellers} />
+      {editable && effective.incomplete ? (
+        <p className="text-orange-700">Check this name before ticking it.</p>
+      ) : null}
+      {row.warnings.map((warning) => (
+        <p className="text-orange-700" key={warning}>
+          {warningMessage(warning)}
+        </p>
+      ))}
+      {refusal ? (
+        <p className="text-red-600" role="alert">
+          {refusal}
+        </p>
+      ) : null}
+      {editable ? (
+        <button
+          className="text-brand-muted underline hover:text-brand-dark"
+          onClick={() => onDismiss(row.id)}
+          type="button"
+        >
+          Dismiss
+        </button>
+      ) : null}
+    </td>
+  );
+}
+
 function ReviewRow({
   draft,
   onDismiss,
   onDraftChange,
-  refusal,
+  outcome,
   row,
   total,
   travellers,
-}: {
-  draft: ScanReviewDraft | undefined;
-  onDismiss: (resultId: string) => void;
-  onDraftChange: (row: ScanResultRow, patch: ScanReviewDraftPatch) => void;
-  refusal: string | undefined;
-  row: ScanResultRow;
-  total: number;
-  travellers: ScanTraveller[];
-}) {
+}: ReviewRowProps) {
   const effective = effectiveReviewRow(row, draft);
   const fileName = passportLabel(row, total);
   if (row.ocrStatus === "queued") {
@@ -200,7 +267,7 @@ function ReviewRow({
         <td className="p-2 text-brand-dark">
           <FileCell label={fileName} row={row} />
         </td>
-        <td className="p-2 text-brand-muted" colSpan={4}>
+        <td className="p-2 text-brand-muted" colSpan={5}>
           Waiting to be read
         </td>
       </tr>
@@ -213,21 +280,19 @@ function ReviewRow({
         <td className="p-2 text-brand-dark">
           <FileCell label={fileName} row={row} />
         </td>
-        <td className="p-2 text-red-600" colSpan={4}>
+        <td className="p-2 text-red-600" colSpan={5}>
           {fileFailureMessage(row.failureCode)}
         </td>
       </tr>
     );
   }
-  const applied = row.reviewStatus === "applied";
-  const dismissed = row.reviewStatus === "dismissed";
   const editable = effective.selectable;
   const set = (patch: ScanReviewDraftPatch) => onDraftChange(row, patch);
   return (
     <tr className="border-brand-border border-t align-top">
       <td className="p-2">
         <input
-          aria-label={`Apply the name read from ${fileName}`}
+          aria-label={`Apply what was read from ${fileName}`}
           checked={effective.selected}
           className="mt-2 size-4"
           disabled={!(editable && effective.travellerId)}
@@ -285,33 +350,14 @@ function ReviewRow({
           <p className="mt-1 text-brand-muted text-xs">Suggested match</p>
         ) : null}
       </td>
-      <td className="space-y-1 p-2 text-xs">
-        {applied ? <Badge label="Applied" tone="green" /> : null}
-        {dismissed ? <Badge label="Dismissed" tone="gray" /> : null}
-        <PreviouslyApplied row={row} travellers={travellers} />
-        {editable && effective.incomplete ? (
-          <p className="text-orange-700">Check this name before ticking it.</p>
-        ) : null}
-        {row.warnings.map((warning) => (
-          <p className="text-orange-700" key={warning}>
-            {warningMessage(warning)}
-          </p>
-        ))}
-        {refusal ? (
-          <p className="text-red-600" role="alert">
-            {refusal}
-          </p>
-        ) : null}
-        {editable ? (
-          <button
-            className="text-brand-muted underline hover:text-brand-dark"
-            onClick={() => onDismiss(row.id)}
-            type="button"
-          >
-            Dismiss
-          </button>
-        ) : null}
-      </td>
+      <DetailsCell row={row} />
+      <StateCell
+        effective={effective}
+        onDismiss={onDismiss}
+        outcome={outcome}
+        row={row}
+        travellers={travellers}
+      />
     </tr>
   );
 }
@@ -320,21 +366,21 @@ function ReviewTable({
   drafts,
   onDismiss,
   onDraftChange,
-  refusals,
+  outcomes,
   results,
   travellers,
 }: {
   drafts: Record<string, ScanReviewDraft | undefined>;
   onDismiss: (resultId: string) => void;
   onDraftChange: (row: ScanResultRow, patch: ScanReviewDraftPatch) => void;
-  refusals: Record<string, string | undefined>;
+  outcomes: Record<string, ApplyOutcome | undefined>;
   results: ScanResultRow[];
   travellers: ScanTraveller[];
 }) {
   return (
     <div className="max-h-[50vh] overflow-auto rounded-lg border border-brand-border">
-      <table className="w-full min-w-[48rem] text-left text-sm">
-        <caption className="sr-only">Names read from the Drive folder</caption>
+      <table className="w-full min-w-[58rem] text-left text-sm">
+        <caption className="sr-only">Passports read from the Drive folder</caption>
         <thead className="bg-brand-light text-brand-muted text-xs">
           <tr>
             <th className="p-2" scope="col">
@@ -353,6 +399,9 @@ function ReviewTable({
               Traveller
             </th>
             <th className="p-2" scope="col">
+              Other details
+            </th>
+            <th className="p-2" scope="col">
               Notes
             </th>
           </tr>
@@ -364,7 +413,7 @@ function ReviewTable({
               key={row.id}
               onDismiss={onDismiss}
               onDraftChange={onDraftChange}
-              refusal={refusals[row.id]}
+              outcome={outcomes[row.id]}
               row={row}
               total={results.length}
               travellers={travellers}
@@ -394,11 +443,9 @@ type ScanToast = ReturnType<typeof usePortalToast>;
 
 function announceApplyOutcomes(toast: ScanToast, outcomes: ApplyOutcome[]) {
   const refusedCount = outcomes.filter((outcome) => outcome.outcome === "refused").length;
-  const appliedCount = outcomes.length - refusedCount;
-  if (appliedCount > 0) {
-    toast.success(
-      `${appliedCount} ${appliedCount === 1 ? "name" : "names"} applied to travellers.`
-    );
+  const applied = appliedSummary(outcomes);
+  if (applied) {
+    toast.success(applied);
   }
   if (refusedCount > 0) {
     toast.error(
@@ -412,15 +459,16 @@ function ScanHeader({ onClose }: { onClose: () => void }) {
     <>
       <div className="flex items-center justify-between border-brand-border border-b pb-3">
         <ControlledDialogTitle className="font-heading font-semibold text-citius-blue text-lg">
-          Read names from Google Drive
+          Read passports from Google Drive
         </ControlledDialogTitle>
         <button className="text-brand-muted hover:text-brand-dark" onClick={onClose} type="button">
           Close
         </button>
       </div>
       <p className="text-brand-muted text-sm">
-        Reads each passport's name only. Passport numbers, dates and other details are never stored.
-        Check every name before applying it.
+        Reads the name and the other details of each passport, and keeps the details encrypted.
+        Applying a name also saves that passport's details as Not checked, until someone compares
+        them with the scan. Check every name before applying it.
       </p>
     </>
   );
@@ -586,7 +634,7 @@ function ScanSummary({
         <p className="text-brand-muted text-xs" role="status">
           Temporary copy cleanup pending: {run.cleanupPending}{" "}
           {run.cleanupPending === 1 ? "copy" : "copies"} in the CRM Google account could not be
-          deleted yet. The CRM retries automatically; the names read are not affected.
+          deleted yet. The CRM retries automatically; what was read is not affected.
         </p>
       ) : null}
     </div>
@@ -620,7 +668,7 @@ function ScanFooter({
         {applying ? (
           <Loader2 aria-hidden="true" className="size-3 motion-safe:animate-spin" />
         ) : null}
-        Apply selected names{count > 0 ? ` (${count})` : ""}
+        Apply names and details{count > 0 ? ` (${count})` : ""}
       </Button>
     </div>
   );
@@ -692,7 +740,7 @@ function ScanReview({
   const dismissResult = useMutation(api.crm.passportNameScans.dismissResult);
   const [applying, setApplying] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, ScanReviewDraft | undefined>>({});
-  const [refusals, setRefusals] = useState<Record<string, string | undefined>>({});
+  const [answers, setAnswers] = useState<Record<string, ApplyOutcome | undefined>>({});
 
   const results: ScanResultRow[] = scan.results;
   const items = applyItems(results, drafts);
@@ -713,14 +761,10 @@ function ScanReview({
       batches.map((batch) => applyNames({ items: batch, runId: scan.run.id }))
     );
     const outcomes = [...localRefusals, ...mergeApplyResults(batches, settled)];
-    setRefusals((current) => {
-      const next = { ...current };
-      for (const outcome of outcomes) {
-        next[outcome.resultId] =
-          outcome.outcome === "refused" ? applyRefusalMessage(outcome.reason) : undefined;
-      }
-      return next;
-    });
+    setAnswers((current) => ({
+      ...current,
+      ...Object.fromEntries(outcomes.map((outcome) => [outcome.resultId, outcome])),
+    }));
     announceApplyOutcomes(toast, outcomes);
     return outcomes;
   };
@@ -782,7 +826,7 @@ function ScanReview({
           drafts={drafts}
           onDismiss={handleDismiss}
           onDraftChange={handleDraftChange}
-          refusals={refusals}
+          outcomes={answers}
           results={results}
           travellers={scan.travellers}
         />
@@ -800,7 +844,7 @@ function ScanReview({
 }
 
 const SCAN_ACCESS_REFUSED =
-  "You cannot read passport names for this Job Card. It needs passport upload access to the Job Card; ask an Operations Head if you should have it.";
+  "You cannot read passports for this Job Card. It needs passport upload access to the Job Card; ask an Operations Head if you should have it.";
 const SCAN_LOAD_FAILED =
   "The scan for this Job Card could not be loaded. Close this and try again.";
 

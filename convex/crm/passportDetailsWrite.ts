@@ -1,0 +1,281 @@
+import { ConvexError } from "convex/values";
+import type { Doc, Id } from "../_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { decryptPassportPayloadJson, hashPassportNumber } from "../lib/passportPayloadCrypto";
+import type { RuntimeObject } from "../lib/runtimeValues";
+import { scheduleCrmMetricSync } from "./financeMetricSync";
+import {
+  type E2eOwnershipActor,
+  insertWithE2eOwnership,
+  patchWithE2eOwnership,
+} from "./lib/e2eOwnership";
+import { pendingPassportCheck } from "./lib/passportCheckRules";
+import {
+  type ArrivingPassportDetails,
+  arrivingPassportDetails,
+  knownPassportFields,
+  mergedPassportFields,
+  PASSPORT_DETAIL_FIELDS,
+  type PassportFields,
+  passportFieldNames,
+  passportFieldWords,
+  passportLastFour,
+} from "./lib/passportFields";
+import { sameTravellerName } from "./lib/travellerNames";
+import { buildTravellerListSearchText, markListSearchDirty } from "./listSearch";
+import { normalizePassportExpiryDate } from "./passportExpiry";
+
+/**
+ * The writes to a traveller's `passportDetails` and the copies of them on the traveller row. A
+ * write that changes the details, the scan or the traveller's name resets the staff check; only the
+ * check itself passes a decision.
+ */
+
+export async function passportDetailsOf(
+  ctx: QueryCtx | MutationCtx,
+  travellerId: Id<"travellers">
+) {
+  return await ctx.db
+    .query("passportDetails")
+    .withIndex("by_travellerId", (q) => q.eq("travellerId", travellerId))
+    .unique();
+}
+
+/** The fields a stored payload holds, or null when it cannot be opened. */
+export async function readPassportPayload(ciphertext: string) {
+  const payload = await decryptPassportPayloadJson(ciphertext);
+  return payload && knownPassportFields(payload);
+}
+
+/** The hash of the number a stored payload holds, however the number was hashed beside it. */
+export async function payloadNumberHash(ciphertext: string) {
+  const number = (await readPassportPayload(ciphertext))?.number;
+  return number ? await hashPassportNumber(number) : undefined;
+}
+
+/** Patches the traveller's copies of the passport state and keeps the list search in step. */
+export async function patchPassportTraveller(
+  ctx: MutationCtx,
+  travellerId: Id<"travellers">,
+  patch: Partial<Doc<"travellers">>
+) {
+  const traveller = await ctx.db.get("travellers", travellerId);
+  if (!traveller) {
+    throw new ConvexError("Invalid traveller id");
+  }
+  const job = await ctx.db.get("jobCards", traveller.jobCardId);
+  const next = { ...traveller, ...patch };
+  await patchWithE2eOwnership(ctx, "travellers", travellerId, {
+    ...patch,
+    listSearchText: buildTravellerListSearchText(next, {
+      jobCode: job?.jobCode,
+      travelBatchReference: next.travelBatchReference,
+    }),
+  });
+  await markListSearchDirty(ctx, "travellers", String(travellerId));
+  await scheduleCrmMetricSync(ctx, "travellers", String(travellerId));
+}
+
+type PassportCheck = Pick<
+  Doc<"passportDetails">,
+  "checkedAt" | "checkedBy" | "checkReason" | "checkStatus" | "checkWarnings"
+> & { checkRevision: number };
+
+/**
+ * The encrypted details and the few facts about them that are stored in the clear. A write that
+ * leaves `driveFileId` out says that the details do not come from a scan in Google Drive.
+ */
+export type StoredPassportDetails = Pick<
+  Doc<"passportDetails">,
+  "driveFileId" | "encryptedPayload" | "expiryDate" | "lastFour" | "passportNumberHash"
+>;
+
+/** What is stored for these fields: the payload, and the few facts lists and searches need. */
+export async function storedDetailsOf(
+  encryptedPayload: string,
+  fields: PassportFields,
+  driveFileId: string | undefined
+): Promise<StoredPassportDetails> {
+  return {
+    driveFileId,
+    encryptedPayload,
+    expiryDate: normalizePassportExpiryDate(fields.expiryDate),
+    lastFour: fields.number && passportLastFour(fields.number),
+    passportNumberHash: fields.number ? await hashPassportNumber(fields.number) : undefined,
+  };
+}
+
+/**
+ * What arriving details do to a traveller's record. `needsMerge` writes nothing yet: only a Node
+ * action can encrypt, so it merges the two payloads and asks again. `message` tells staff about
+ * details that were saved already, by field name and never by value.
+ */
+export type PassportWritePlan =
+  | { kind: "needsMerge"; message?: string; storedPayload: string }
+  | {
+      details: StoredPassportDetails;
+      kind: "keep" | "save";
+      message?: string;
+      warnings?: Doc<"passportDetails">["checkWarnings"];
+    }
+  | { kind: "unreadable"; message: string };
+
+const UNREADABLE_DETAILS_MESSAGE =
+  "The saved passport details cannot be opened, so this row's were not added. Open the passport check and enter them there.";
+
+function arrivingDetailsMessage(arriving: ArrivingPassportDetails) {
+  switch (arriving.kind) {
+    case "keep":
+      return `The verified passport details stay as they are. This row has a different ${passportFieldWords(arriving.differs)}.`;
+    case "merge":
+      return `This row changes the saved ${passportFieldWords(arriving.differs)}. The passport then needs a staff check.`;
+    case "replace":
+      return "This row has another passport number, so its details replace the saved ones. The passport then needs a staff check.";
+    case "same":
+      return;
+    default: {
+      const unhandled: never = arriving;
+      return unhandled;
+    }
+  }
+}
+
+/** Whether a payload holds exactly these fields, so what is written is what was decided here. */
+async function holdsExactly(payload: string | undefined, fields: PassportFields) {
+  const held = payload ? await readPassportPayload(payload) : null;
+  return held !== null && PASSPORT_DETAIL_FIELDS.every((field) => held[field] === fields[field]);
+}
+
+/**
+ * Decides, before anything is written, what details from a sheet or beside an upload do to the
+ * stored record (`arrivingPassportDetails`). `verified` says whether a person's check protects the
+ * stored ones from this write. A merged payload is taken only when it holds the very fields this
+ * transaction merges, so a record that changed since the action read it is merged again.
+ */
+export async function planPassportWrite(input: {
+  existing: Doc<"passportDetails"> | null;
+  incoming: StoredPassportDetails;
+  mergedPayload?: string;
+  verified: boolean;
+}): Promise<PassportWritePlan> {
+  const { existing, incoming, mergedPayload, verified } = input;
+  if (!existing) {
+    return { details: incoming, kind: "save" };
+  }
+  const [fields, stored] = await Promise.all([
+    readPassportPayload(incoming.encryptedPayload),
+    readPassportPayload(existing.encryptedPayload),
+  ]);
+  // A record from before the number was stored in this form gets its facts with the first write.
+  const kept = stored
+    ? await storedDetailsOf(existing.encryptedPayload, stored, existing.driveFileId)
+    : existing;
+  if (fields && passportFieldNames(fields).length === 0) {
+    return { details: kept, kind: "keep", warnings: existing.checkWarnings };
+  }
+  if (!(fields && stored)) {
+    return { kind: "unreadable", message: UNREADABLE_DETAILS_MESSAGE };
+  }
+  const arriving = arrivingPassportDetails({ incoming: fields, stored, verified });
+  // Filling in a record that held no details changes nothing staff saved.
+  const message =
+    passportFieldNames(stored).length > 0 ? arrivingDetailsMessage(arriving) : undefined;
+  if (arriving.kind === "same" || arriving.kind === "keep") {
+    return { details: kept, kind: "keep", message, warnings: existing.checkWarnings };
+  }
+  if (arriving.kind === "replace") {
+    return { details: incoming, kind: "save", message };
+  }
+  const merged = mergedPassportFields(stored, fields);
+  for (const encryptedPayload of [incoming.encryptedPayload, mergedPayload]) {
+    // biome-ignore lint/performance/noAwaitInLoops: the merged payload is opened only when needed.
+    if (encryptedPayload && (await holdsExactly(encryptedPayload, merged))) {
+      return {
+        details: await storedDetailsOf(encryptedPayload, merged, existing.driveFileId),
+        kind: "save",
+        message,
+        warnings: existing.checkWarnings,
+      };
+    }
+  }
+  return { kind: "needsMerge", message, storedPayload: existing.encryptedPayload };
+}
+
+/**
+ * Ends the staff check when a write changes the traveller's name, because the check compared that
+ * name with the passport too. The details and the scan's warnings stay; the check goes back to
+ * pending, and its revision grows, so a decision made on the old name is refused as well. Every
+ * write of a traveller's name calls this and adds what it returns to its own traveller patch.
+ */
+export async function endPassportCheckOnRename(
+  ctx: MutationCtx,
+  travellerId: Id<"travellers">,
+  patch: RuntimeObject,
+  actor?: E2eOwnershipActor
+) {
+  const traveller = await ctx.db.get("travellers", travellerId);
+  if (!traveller || sameTravellerName(traveller, { ...traveller, ...patch })) {
+    return {};
+  }
+  const details = await passportDetailsOf(ctx, travellerId);
+  if (details) {
+    await patchWithE2eOwnership(
+      ctx,
+      "passportDetails",
+      details._id,
+      {
+        ...pendingPassportCheck(details, Date.now()),
+        checkWarnings: details.checkWarnings,
+      },
+      actor
+    );
+  }
+  return { passportCheckStatus: details ? ("pending" as const) : undefined };
+}
+
+/** Writes one traveller's details (and scan file, when given) and resets or records the check. */
+export async function savePassportDetails(
+  ctx: MutationCtx,
+  input: {
+    /** The staff decision; absent for every other write, which leaves the check pending. */
+    check?: PassportCheck;
+    createdBy: string;
+    details: StoredPassportDetails;
+    existing: Doc<"passportDetails"> | null;
+    file?: { fileName: string; mimeType: string; storageId: Id<"_storage"> };
+    now: number;
+    travellerId: Id<"travellers">;
+    warnings?: Doc<"passportDetails">["checkWarnings"];
+  }
+) {
+  const { createdBy, details, existing, file, now, travellerId, warnings } = input;
+  const check = input.check ?? { ...pendingPassportCheck(existing, now), checkWarnings: warnings };
+  const row = {
+    driveFileId: details.driveFileId,
+    encryptedPayload: details.encryptedPayload,
+    expiryDate: details.expiryDate,
+    lastFour: details.lastFour,
+    passportNumberHash: details.passportNumberHash,
+    ...file,
+    ...check,
+    status: "Received",
+    updatedAt: now,
+  };
+  if (existing) {
+    await patchWithE2eOwnership(ctx, "passportDetails", existing._id, row);
+  } else {
+    await insertWithE2eOwnership(ctx, "passportDetails", {
+      ...row,
+      createdAt: now,
+      createdBy,
+      travellerId,
+    });
+  }
+  await patchPassportTraveller(ctx, travellerId, {
+    hasPassportScan: Boolean(file ?? existing?.storageId),
+    passportCheckStatus: check.checkStatus ?? "pending",
+    passportExpiryDate: details.expiryDate,
+    passportStatus: "Received",
+    updatedAt: now,
+  });
+}

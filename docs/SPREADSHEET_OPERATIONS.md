@@ -44,6 +44,29 @@ Each row is atomic. A later Visa, Passport, PNR, Vendor, Ticket, or metric-sched
 
 Editable sources: [Mermaid](../diagrams/passenger-import-operation.mmd) and [Excalidraw scene](../diagrams/passenger-import-operation.excalidraw).
 
+### Which guest a row changes
+
+A row looks for its guest on the Job Card by passport number, then by import key, then by name. A
+number is found whether it was saved with spaces or without. An import key that holds only the name
+counts as the name. The name is the full name, or for a row without a number the surname and given
+names in either order. A row that finds nobody adds a guest.
+
+Import refuses two kinds of row, because the wrong guest could lose their passport details. A refused
+row changes nobody and adds nobody. The preview and the reconciliation report both give the reason.
+
+| Refused row | What to do |
+| --- | --- |
+| Neither its number nor its import key belongs to a guest, and two or more guests have its name: the same full name, or the same surname and given names in either order | Give the row the passport number saved for the right guest, or change the guest on the Job Card |
+| No guest has its number, and the guest it fits has their own saved number on another row of the sheet | Add the person to the Job Card with that number, then import again |
+
+A row that finds its guest can also change their full name, surname or given names. If the guest's
+passport was verified, the check then goes back to pending, even when the details stay as they are. The
+preview and the report say that the name changed and that staff must check the passport again. A row
+for a guest with no verified passport changes the name without a message.
+
+The browser sends each 50-row request the passport numbers of the other requests, so the second rule
+covers the whole sheet. The server hashes them on arrival and stores and logs none of them.
+
 ### Export identity and states
 
 Starting an export requires a UUID command ID. The current actor, kind, Job Card, and command identify one durable operation. A running operation owns a short lease; a failed operation or stale lease can be taken over with the same command and resumes from the persisted source cursor.

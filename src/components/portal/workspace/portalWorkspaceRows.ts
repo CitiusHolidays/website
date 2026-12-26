@@ -144,7 +144,12 @@ export function buildPortalWorkspaceRows({
   const filteredAccountsQueries = viewRows("queries", "accounts-job-cards");
   const filteredJobCards = viewRows("jobCards", "job-cards");
   const filteredTravellers = viewRows("travellers", "travellers");
-  const filteredPassportTravellers = viewRows("travellers", "passport");
+  // The page's own filters: someone who may not filter by the check has it dropped, not applied.
+  const filteredPassportTravellers = viewRows(
+    "travellers",
+    "passport",
+    view === "passport" ? listFilterConfig : undefined
+  );
   const filteredVisas = viewRows("visas", "visa");
   const filteredTickets = viewRows("tickets", "ticketing");
   const filteredPnrs = viewRows("pnrs", "flights");

@@ -1,3 +1,5 @@
+import { PASSPORT_FIELDS, type PassportFieldName } from "./passportCheckPresentation";
+
 /**
  * Plain-words copy and review-row logic for the Passport Name Scan modal (ADR 0021). Kept apart
  * from the component so the wording and the selection rules are tested without rendering.
@@ -12,6 +14,10 @@ export type ScanConnectionState =
 
 export interface ScanResultRow {
   appliedTravellerId?: string;
+  /** Which details other than the name were read. Their values never come to the browser here. */
+  detailsRead: readonly PassportFieldName[];
+  /** What the scan could not settle about them: a field's name and the kind of doubt. */
+  detailsWarnings: readonly string[];
   /** Staff with Drive access open the file from its id; its name is never stored. */
   driveFileId: string;
   failureCode?: string;
@@ -152,11 +158,26 @@ const WARNING_MESSAGES = new Map([
   ["possibly_truncated", "The name may be cut short on the passport."],
 ]);
 
+/** Why a detail has to be compared with the scan, by the kind of doubt or by the whole code. */
+const DETAIL_DOUBTS = new Map([
+  ["century", "the 1900s or the 2000s"],
+  ["issueDate_mismatch", "does not fit the other dates"],
+  ["mismatch", "shown twice and different"],
+  ["unconfirmed", "read in one place only"],
+]);
+
 const SOURCE_LABELS = new Map([
   ["mrz", "Machine-readable"],
   ["mrz+visual", "Machine-readable + printed"],
   ["visual", "Printed name"],
 ]);
+
+const DETAILS_OUTCOMES = {
+  kept_existing:
+    "This traveller already had passport details. They were kept, and the ones read here were not saved.",
+  none_read: "Only the name was applied: no other details were read.",
+  saved: "Details saved as Not checked. Compare them with the scan in Check details.",
+} satisfies Record<NonNullable<ApplyOutcome["details"]>, string>;
 
 /** A batch the server never answered; its rows were not applied and can be sent again. */
 const NOT_APPLIED = "not_applied";
@@ -193,6 +214,63 @@ export function sourceLabel(source: string | undefined) {
 
 export function applyRefusalMessage(reason: string | undefined) {
   return APPLY_REFUSALS.get(reason ?? "") ?? "This name was not applied.";
+}
+
+const lower = (label: string) => label.toLowerCase();
+
+/** What was read besides the name, in plain words: how much, what is missing and what is in doubt. */
+export function detailsReadLines({
+  detailsRead,
+  detailsWarnings,
+}: Pick<ScanResultRow, "detailsRead" | "detailsWarnings">) {
+  if (detailsWarnings.includes("several_passports")) {
+    return ["None read: there is more than one passport on this scan."];
+  }
+  const read = new Set(detailsRead);
+  const missing = PASSPORT_FIELDS.filter(({ name }) => !read.has(name));
+  const doubts = PASSPORT_FIELDS.flatMap(({ label, name }) => {
+    const prefix = `${name}_`;
+    const reasons = detailsWarnings.flatMap((warning) =>
+      warning.startsWith(prefix)
+        ? (DETAIL_DOUBTS.get(warning) ?? DETAIL_DOUBTS.get(warning.slice(prefix.length)) ?? [])
+        : []
+    );
+    return reasons.length > 0 ? [`${lower(label)} (${reasons.join(", ")})`] : [];
+  });
+  const count = PASSPORT_FIELDS.length - missing.length;
+  return [
+    count === 0 ? "None read." : `${count} of ${PASSPORT_FIELDS.length} read.`,
+    count > 0 && missing.length > 0
+      ? `Not read: ${missing.map(({ label }) => lower(label)).join(", ")}.`
+      : "",
+    doubts.length > 0 ? `In doubt: ${doubts.join(", ")}.` : "",
+  ].filter(Boolean);
+}
+
+/** What became of the details when the row's name was applied. */
+export function detailsOutcomeMessage({ details }: ApplyOutcome) {
+  return details ? DETAILS_OUTCOMES[details] : "";
+}
+
+/** What an Apply did, for the message at the foot of the page. "" where nothing was applied. */
+export function appliedSummary(outcomes: readonly ApplyOutcome[]) {
+  const applied = outcomes.filter(({ outcome }) => outcome !== "refused");
+  const saved = applied.filter(({ details }) => details === "saved").length;
+  const kept = applied.filter(({ details }) => details === "kept_existing").length;
+  if (applied.length === 0) {
+    return "";
+  }
+  return [
+    `${applied.length} ${applied.length === 1 ? "name" : "names"} applied to travellers.`,
+    saved > 0
+      ? `The details of ${saved} ${saved === 1 ? "passport are" : "passports are"} saved as Not checked.`
+      : "",
+    kept > 0
+      ? `${kept} ${kept === 1 ? "traveller" : "travellers"} already had details, which were kept.`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 /** A row staff can apply: read successfully and still awaiting review. */
@@ -323,6 +401,8 @@ export function applyItems(
 }
 
 export interface ApplyOutcome {
+  /** What became of the details of an applied row. */
+  details?: "kept_existing" | "none_read" | "saved";
   outcome: "already_applied" | "applied" | "refused";
   reason?: string;
   resultId: string;

@@ -12,16 +12,26 @@ import {
 import { jobCardRecordGrant, PERMISSIONS, type PortalAccess, requireStaff } from "./lib";
 import { parseDriveFolderId } from "./lib/driveFolderLink";
 import { DRIVE_OCR_MIME_TYPES, MAX_OCR_SOURCE_BYTES } from "./lib/googleDriveApi";
+import { passportFieldNames } from "./lib/passportFields";
 import { checkPassportName } from "./lib/passportNameExtraction";
 import { suggestTravellerForPassportName } from "./lib/passportNameMatching";
 import { portalAccessForStaff } from "./lib/staffAccess";
 import {
+  passportDetailsOf,
+  readPassportPayload,
+  savePassportDetails,
+  storedDetailsOf,
+} from "./passportDetailsWrite";
+import {
   PASSPORT_NAME_SCAN_BATCH_SIZE,
   PASSPORT_NAME_SCAN_FILE_CAP,
   PASSPORT_NAME_SCAN_STALL_MS,
+  passportDetailFieldValidator,
+  passportDetailWarningValidator,
   scanFileFailureValidator,
   scanNameSourceValidator,
   scanNameWarningValidator,
+  scannedPassportDetailsFields,
   scanOcrStatusValidator,
   scanReviewStatusValidator,
   scanRunFailureValidator,
@@ -31,11 +41,13 @@ import {
   canRebindPassportScanFolder,
   canScanPassportNamesInStaffWorkspace,
 } from "./passportPolicy";
+import { NO_ROW_DETAILS } from "./passportScanRowDetails";
 import { applyTravellerNames } from "./travellers";
 
 /**
- * Passport Name Scan (ADR 0021): read names from a Google Drive folder of passport scans for one
- * Job Card, suggest the matching traveller, and apply only the names a staff member confirms.
+ * Passport Name Scan (ADR 0021, ADR 0022): read a Google Drive folder of passport scans for one
+ * Job Card, suggest the matching traveller, and apply the names a staff member confirms. The other
+ * passport fields travel with the names, encrypted, and reach the traveller unchecked.
  * Authority is the passport upload authority on that Job Card, checked on the server for every
  * call; nothing the browser sends is authority. The invariants this module keeps, and the tests
  * that enforce them, are in docs/passport-name-scan-invariants.md.
@@ -333,6 +345,9 @@ const scanRunView = v.object({
 const scanResultView = v.object({
   /** The traveller this row was applied to at its current review revision. */
   appliedTravellerId: v.optional(v.id("travellers")),
+  /** Passport fields other than the name that were read; their values are never returned here. */
+  detailsRead: v.array(passportDetailFieldValidator),
+  detailsWarnings: v.array(passportDetailWarningValidator),
   /** Staff with Drive access open the file from this id; the file name is never stored. */
   driveFileId: v.string(),
   failureCode: v.optional(scanFileFailureValidator),
@@ -427,6 +442,8 @@ export const getLatestScan = query({
         .sort((left, right) => left.ordinal - right.ordinal)
         .map((row) => ({
           appliedTravellerId: applied.get(row._id)?.current,
+          detailsRead: row.detailsRead ?? [],
+          detailsWarnings: row.detailsWarnings ?? [],
           driveFileId: row.driveFileId,
           failureCode: row.failureCode,
           givenNames: row.givenNames,
@@ -500,7 +517,15 @@ type RefusalReason =
   | "traveller_not_on_job_card"
   | "would_clear_name";
 
+/**
+ * What became of the row's other passport fields, as a content-free word: `saved` as the
+ * traveller's details, to be checked; `kept_existing` because the traveller already had some,
+ * which a scan never replaces; `none_read` because the row holds none.
+ */
+type DetailsOutcome = "kept_existing" | "none_read" | "saved";
+
 interface ApplyOutcome {
+  details?: DetailsOutcome;
   outcome: "already_applied" | "applied" | "refused";
   reason?: RefusalReason;
   resultId: string;
@@ -517,6 +542,10 @@ interface ApplyItem {
 }
 
 const applyOutcomeValidator = v.object({
+  /** Present only when this call applied the row. */
+  details: v.optional(
+    v.union(v.literal("saved"), v.literal("kept_existing"), v.literal("none_read"))
+  ),
   outcome: v.union(v.literal("applied"), v.literal("already_applied"), v.literal("refused")),
   reason: v.optional(refusalReasonValidator),
   resultId: v.string(),
@@ -539,6 +568,8 @@ function duplicateTravellers(items: ApplyItem[]) {
  * earlier application from another row named, or a name that would clear a stored given name or
  * surname, needs the row's explicit confirmation. The caller must hold passport upload and
  * traveller edit authority there. Re-applying the same row with the same names changes nothing.
+ * The row's other passport fields are saved in the same transaction, waiting for the staff check,
+ * unless the traveller already has passport details. Either way the row then holds them no longer.
  */
 export const applyNames = mutation({
   args: {
@@ -621,6 +652,37 @@ async function namedByAnotherRow(
   return applications.some((application) => application.resultId !== result._id);
 }
 
+/** Saves the row's encrypted details as the traveller's unchecked passport details. */
+async function applyScannedDetails(
+  ctx: MutationCtx,
+  access: PortalAccess,
+  result: Doc<"passportNameScanResults">,
+  travellerId: Id<"travellers">
+): Promise<DetailsOutcome> {
+  const ciphertext = result.detailsCiphertext;
+  const fields = ciphertext ? await readPassportPayload(ciphertext) : null;
+  if (!(ciphertext && fields)) {
+    return "none_read";
+  }
+  const existing = await passportDetailsOf(ctx, travellerId);
+  if (existing) {
+    const stored = await readPassportPayload(existing.encryptedPayload);
+    // Details that cannot be opened may still be real ones.
+    if (!stored || passportFieldNames(stored).length > 0) {
+      return "kept_existing";
+    }
+  }
+  await savePassportDetails(ctx, {
+    createdBy: access.authUserId || "unknown",
+    details: await storedDetailsOf(ciphertext, fields, result.driveFileId),
+    existing,
+    now: Date.now(),
+    travellerId,
+    warnings: result.detailsWarnings,
+  });
+  return "saved";
+}
+
 async function applyOne(
   ctx: MutationCtx,
   input: {
@@ -678,9 +740,11 @@ async function applyOne(
     givenNames: names.givenNames,
     surname: names.surname,
   });
+  const details = await applyScannedDetails(ctx, access, result, traveller._id);
   const now = Date.now();
   await Promise.all([
     ctx.db.patch("passportNameScanResults", result._id, {
+      detailsCiphertext: undefined,
       givenNames: names.givenNames,
       reviewStatus: "applied",
       surname: names.surname,
@@ -696,7 +760,7 @@ async function applyOne(
       travellerId: traveller._id,
     }),
   ]);
-  return { outcome: "applied", resultId: item.resultId };
+  return { details, outcome: "applied", resultId: item.resultId };
 }
 
 export const dismissResult = mutation({
@@ -710,6 +774,7 @@ export const dismissResult = mutation({
     await requireScanAccess(ctx, result.jobCardId);
     if (result.reviewStatus === "pending") {
       await ctx.db.patch("passportNameScanResults", result._id, {
+        detailsCiphertext: undefined,
         reviewStatus: "dismissed",
         updatedAt: Date.now(),
       });
@@ -720,8 +785,8 @@ export const dismissResult = mutation({
 });
 
 // ---------------------------------------------------------------------------------------------
-// Internal pipeline. Actions in `passportNameScanActions` call these; they carry no OCR text
-// and no Drive file names.
+// Internal pipeline. Actions in `passportNameScanActions` call these; they carry no OCR text, no
+// Drive file names, and passport fields other than the name only as ciphertext.
 
 const attemptArgs = { attempt: v.number(), runId: v.id("passportNameScanRuns") };
 
@@ -891,8 +956,9 @@ function initialStatus(file: ListedFile) {
   return { failureCode: undefined, ocrStatus: "queued" as const };
 }
 
-/** A row read again from scratch: names, suggestion and review state are cleared. */
+/** A row read again from scratch: names, details, suggestion and review state are cleared. */
 const FRESH_READ = {
+  ...NO_ROW_DETAILS,
   givenNames: undefined,
   mrzChecksumValid: undefined,
   possiblyTruncated: undefined,
@@ -911,9 +977,14 @@ function listedRowUpdate(row: Doc<"passportNameScanResults">, file: ListedFile, 
   const status = initialStatus(file);
   if (row.removedFromFolder || row.driveRevision !== file.revision) {
     // The file came back or changed in Drive: read it again and review it again. Who applied
-    // it before stays in its applications.
+    // it before stays in its applications. A new version of the file may be another passport, so
+    // it can bring details again; the same file put back cannot.
+    const isNewVersion = Boolean(
+      row.driveRevision && file.revision && row.driveRevision !== file.revision
+    );
     return {
       ...FRESH_READ,
+      keepsNoDetails: isNewVersion ? undefined : row.keepsNoDetails,
       ...listed,
       ...status,
       driveRevision: file.revision,
@@ -934,7 +1005,8 @@ function listedRowUpdate(row: Doc<"passportNameScanResults">, file: ListedFile, 
 
 /**
  * Marks the rows a complete listing no longer has as removed. A removed file is never read again,
- * so a row still queued is failed as inaccessible.
+ * so a row still queued is failed as inaccessible. Nobody can review a removed row, so its
+ * encrypted details go.
  */
 function markRemovedRows(
   ctx: MutationCtx,
@@ -952,6 +1024,7 @@ function markRemovedRows(
         : {};
     return ctx.db.patch("passportNameScanResults", row._id, {
       ...unqueue,
+      detailsCiphertext: undefined,
       removedFromFolder: true,
       updatedAt: now,
     });
@@ -1256,6 +1329,7 @@ export const leftoverTempDocsFor = internalQuery({
 
 export const fileOutcomeValidator = v.union(
   v.object({
+    ...scannedPassportDetailsFields,
     givenNames: v.string(),
     kind: v.literal("name"),
     mrzChecksumValid: v.boolean(),
@@ -1271,8 +1345,10 @@ export const fileOutcomeValidator = v.union(
 );
 
 /**
- * Records one file's names (or failure) and suggests a traveller; never sees OCR text. A name
- * the passport name validator refuses is recorded as no name found, never stored.
+ * Records one file's names and encrypted details (or its failure) and suggests a traveller; never
+ * sees OCR text or a detail in the clear. A name the passport name validator refuses is recorded
+ * as no name found, and nothing of that reading is stored. The row of a guest who was deleted or
+ * anonymised gets the names alone until its file changes in Drive.
  */
 export const recordFileOutcome = internalMutation({
   args: {
@@ -1310,6 +1386,13 @@ export const recordFileOutcome = internalMutation({
         }))
       );
       await ctx.db.patch("passportNameScanResults", result._id, {
+        ...(result.keepsNoDetails
+          ? NO_ROW_DETAILS
+          : {
+              detailsCiphertext: outcome.detailsCiphertext,
+              detailsRead: outcome.detailsRead,
+              detailsWarnings: outcome.detailsWarnings,
+            }),
         failureCode: undefined,
         givenNames: names.givenNames,
         mrzChecksumValid: outcome.mrzChecksumValid,

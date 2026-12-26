@@ -90,6 +90,8 @@ export interface SpreadsheetImportPreviewRow {
   foodPreference?: string;
   fullName?: string;
   id: Key;
+  /** What the preview says about the row, for example about the guest's saved passport details. */
+  message?: string;
   passport?: { number?: string };
   roomType?: string;
   sourceRowNumber?: number;

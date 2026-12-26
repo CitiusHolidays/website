@@ -114,6 +114,7 @@ interface FakeDriveState {
 export function createFakeGoogleDrive() {
   const folders = new Set<string>();
   const files = new Map<string, FakeFile>();
+  const removed = new Map<string, FakeFile>();
   const docs = new Map<string, FakeDoc>();
   let uploads = 0;
   const calls: string[] = [];
@@ -421,7 +422,18 @@ export function createFakeGoogleDrive() {
       };
     },
     removeFile(fileId: string) {
+      const file = files.get(fileId);
+      if (file) {
+        removed.set(fileId, file);
+      }
       files.delete(fileId);
+    },
+    /** Puts a removed file back as it was, as restoring it from Drive's bin would. */
+    returnFile(fileId: string) {
+      const file = removed.get(fileId);
+      if (file) {
+        files.set(fileId, file);
+      }
     },
     signals,
     state,

@@ -26,6 +26,7 @@ import * as crm_notificationEmails from "./crm/notificationEmails";
 import * as crm_notificationSummary from "./crm/notificationSummary";
 import * as crm_ops from "./crm/ops";
 import * as crm_passport from "./crm/passport";
+import * as crm_passportCheck from "./crm/passportCheck";
 import * as crm_proposalAttachments from "./crm/proposalAttachments";
 import * as crm_proposals from "./crm/proposals";
 import * as crm_queries from "./crm/queries";
@@ -205,9 +206,10 @@ export const __convexExportSurface = [
   crm_ops.removeManyTourManagers,
   crm_passport.getPassportMetadata,
   crm_passport.savePassportMetadata,
-  crm_passport.savePassportDetailsOnly,
   crm_passport.deletePassportMetadata,
   crm_passport.logViewActivity,
+  crm_passportCheck.openPassportCheck,
+  crm_passportCheck.recordPassportDecision,
   crm_proposalAttachments.publicProposalAttachment,
   crm_proposalAttachments.listForProposal,
   crm_proposalAttachments.verifyProposalAccess,

@@ -101,6 +101,8 @@ export const internalPassengerImportRow = v.object({
   passportExpiryDate: v.optional(v.string()),
   passportLastFour: v.optional(v.string()),
   passportNumberHash: v.optional(v.string()),
+  /** The hash of the number with the spaces it was typed with, as older records hold it. */
+  passportNumberSpacedHash: v.optional(v.string()),
   passportStatus: v.optional(v.string()),
   paymentType: v.union(
     v.literal("Company Paid"),

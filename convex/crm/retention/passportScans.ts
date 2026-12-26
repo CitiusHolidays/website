@@ -17,16 +17,19 @@ import {
 } from "../lib/retentionRun";
 import { RETENTION_PERIODS, retentionCutoff, tripRetentionVerdict } from "../lib/retentionSchedule";
 import { tripEndLookup } from "../lib/retentionTrips";
+import { forgetScannedDetails } from "../passportScanRowDetails";
 
 /**
- * Passport scans (director decision, 7 Nov 2026) are deleted 90 days after the trip ends: the
- * scan file in storage and the whole `passportDetails` row, which holds the encrypted passport
- * payload, the number hash, the last four digits, the expiry date and the file name. The last
- * four digits exist so staff can recognise the right passport while it is in use; with the scan
- * gone there is nothing to recognise, so they go too. The traveller keeps the content-free
- * status word (`passportStatus`, for example "Received") so the trip history still shows that
- * the passport was collected; `hasPassportScan` and the expiry date copy are cleared. A rendered
+ * Passport scans (director decision, 7 Nov 2026) are deleted 90 days after the trip ends: the scan
+ * file in storage and the whole `passportDetails` row, which holds the encrypted passport payload,
+ * the number hash, the last four digits, the expiry date, the file name, the Drive file id of the
+ * scan the details were read from, and the staff check with who made it. The last four digits exist
+ * so staff can recognise the right passport while it is in use; with the scan gone there is nothing
+ * to recognise, so they go too. The traveller keeps the content-free status word (`passportStatus`,
+ * for example "Received") so the trip history still shows that the passport was collected;
+ * `hasPassportScan`, the copy of the staff check and the expiry date copy are cleared. A rendered
  * document preview of the scan is deleted too, and the file is deleted once nothing references it.
+ * Encrypted details that a Passport Name Scan's rows still hold of the same passport are cleared.
  *
  * A traveller whose trip has no dates, whose Job Card is gone, or who no longer exists is kept
  * and counted. Run by `jobs.purge_passport_scans`, which is off until the owner switches it on.
@@ -37,13 +40,19 @@ const continuePurgeRef = makeFunctionReference<"mutation", { asOf: number; curso
   "crm/retention/passportScans:continuePurge"
 );
 
-async function deletePassport(ctx: MutationCtx, passport: Doc<"passportDetails">) {
+async function deletePassport(
+  ctx: MutationCtx,
+  passport: Doc<"passportDetails">,
+  traveller: Doc<"travellers">
+) {
   // The rendered preview of the scan is a copy and goes with it.
   await invalidateDocumentPreviewSource(ctx, "passport", String(passport.travellerId));
   await ctx.db.delete("passportDetails", passport._id);
+  await forgetScannedDetails(ctx, { guestLeaves: false, passports: [passport], traveller });
   await deleteStorageWhenUnreferenced(ctx, passport.storageId);
   await ctx.db.patch("travellers", passport.travellerId, {
     hasPassportScan: false,
+    passportCheckStatus: undefined,
     passportExpiryDate: undefined,
   });
   await scheduleCrmMetricSync(ctx, "travellers", String(passport.travellerId));
@@ -68,7 +77,7 @@ async function plan(ctx: QueryCtx, asOf: number, cursor: string | null): Promise
         return { outcome: verdict };
       }
       return {
-        apply: async (writer) => await deletePassport(writer, passport),
+        apply: async (writer) => await deletePassport(writer, passport, traveller),
         outcome: "deleted",
       };
     })

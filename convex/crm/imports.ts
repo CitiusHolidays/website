@@ -19,8 +19,8 @@ import {
   flightItineraryListPageResultValidator,
   guardianImportLinkResultValidator,
   passengerExportOperationListValidator,
+  passengerImportMatchesValidator,
   passengerImportOperationListValidator,
-  passengerImportPreviewResultValidator,
 } from "./importReturnContracts";
 import { exportKindValidator, internalPassengerImportRow } from "./importRowValidators";
 import { purgeExpiredPassengerExportsHandler } from "./passengerExportCleanup";
@@ -55,6 +55,7 @@ import {
   importRowResultValidator,
   passengerImportBatchResultValidator,
   previewPassengerImportRowsHandler,
+  sheetPassportNumberValidator,
 } from "./passengerImportRows";
 import { resolveImportedGuardianLinksHandler } from "./travellerGuardians";
 
@@ -62,10 +63,11 @@ export const previewPassengerImportRows = internalQuery({
   args: {
     access: portalAccessArgumentValidator,
     jobCardId: v.id("jobCards"),
+    otherPassportNumbers: v.optional(v.array(sheetPassportNumberValidator)),
     rows: v.array(internalPassengerImportRow),
   },
   handler: previewPassengerImportRowsHandler,
-  returns: passengerImportPreviewResultValidator,
+  returns: passengerImportMatchesValidator,
 });
 
 export const commitPassengerImportRow = internalMutation({
@@ -73,22 +75,26 @@ export const commitPassengerImportRow = internalMutation({
     access: portalAccessArgumentValidator,
     expectedTravellerId: v.optional(v.id("travellers")),
     jobCardId: v.id("jobCards"),
+    mergedPassportPayload: v.optional(v.string()),
     row: internalPassengerImportRow,
   },
   handler: commitPassengerImportRowHandler,
-  returns: v.object({
-    accepted: v.number(),
-    created: v.number(),
-    errors: v.array(importErrorResultValidator),
-    failed: v.number(),
-    processed: v.number(),
-    remaining: v.number(),
-    roomSummary: v.record(v.string(), v.number()),
-    rowResults: v.array(importRowResultValidator),
-    total: v.number(),
-    travellerId: v.id("travellers"),
-    updated: v.number(),
-  }),
+  returns: v.union(
+    v.object({
+      accepted: v.number(),
+      created: v.number(),
+      errors: v.array(importErrorResultValidator),
+      failed: v.number(),
+      processed: v.number(),
+      remaining: v.number(),
+      roomSummary: v.record(v.string(), v.number()),
+      rowResults: v.array(importRowResultValidator),
+      total: v.number(),
+      travellerId: v.id("travellers"),
+      updated: v.number(),
+    }),
+    v.object({ mergePassportWith: v.string() })
+  ),
 });
 
 /** Links imported minors to their sheet-named guardian once the whole sheet is committed. */

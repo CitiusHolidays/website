@@ -85,7 +85,7 @@ export function jobCardOwnerToAssign(
  * beside this file fails when the deletion gets a step that is not named here.
  */
 const DELETED_WITH_JOB_CARD = [
-  "Travellers: all travellers and Travel in Series groups, passport records, visa records, meal preferences and parental consents",
+  "Travellers: all travellers and Travel in Series groups, passport records, passport name scans, visa records, meal preferences and parental consents",
   "Travel: flight groups, flight segments, PNRs, tickets, seats, hotels, rooming entries, vendors and additional services",
   "Tour: tour manager assignments, itineraries and day plans, event flows, checklist tasks, headcounts and announcements",
   "Traveller app: app invites, trip photos, contacts and the travellers' checklist",

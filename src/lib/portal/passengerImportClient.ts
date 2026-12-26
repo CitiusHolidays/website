@@ -91,6 +91,21 @@ export function chunkPassengerImportRows<T>(rows: T[]) {
   );
 }
 
+interface PassportNumberRow {
+  passport: { number?: string };
+}
+
+/**
+ * The passport numbers on the rows of a sheet's other batches, for each batch of it. The server
+ * sees one batch at a time, and refuses a row for a guest whose own number is anywhere on the sheet.
+ */
+export function otherPassportNumbersOf(batches: PassportNumberRow[][]) {
+  const numbers = batches.map((rows) => rows.flatMap(({ passport }) => passport.number || []));
+  return numbers.map((_own, batchIndex) => [
+    ...new Set(numbers.filter((_other, index) => index !== batchIndex).flat()),
+  ]);
+}
+
 export async function runPassengerImportBatchSequence<Row, Result>(
   batches: Row[][],
   commitBatch: (rows: Row[], batchIndex: number, batchTotal: number) => Promise<Result>,

@@ -18,7 +18,7 @@ interface Capability {
 }
 
 const CONVEX_ROOT = dirname(fileURLToPath(import.meta.url));
-const EXPECTED_CAPABILITY_HASH = "9a5ade6fa064bb1f985702d2f7cb3e2ab566e42aa21e40ee67b49c6863097f70";
+const EXPECTED_CAPABILITY_HASH = "f2a3a98cf3f2e052656b3f1deedfff5c3f2c4f2edf25ea9d9f4bda726670682e";
 const ALLOWED_REGISTRATION_FACTORIES = new Set(["crm/commercialFiles.ts:mutationWithAccess"]);
 
 const ADMIN_ONLY_CAPABILITIES = new Set(["crm/postTourReports.archive"]);
@@ -157,6 +157,8 @@ describe("Convex capability inventory", () => {
       "crm/googleDriveMaintenance",
       "crm/googleDriveMaintenanceActions",
       "crm/passportNameScanActions",
+      "crm/passportCheck",
+      "crm/passportCheckActions",
       "crm/passportNameScanRetention",
       "crm/passportNameScans",
     ]);
@@ -171,6 +173,9 @@ describe("Convex capability inventory", () => {
       "crm/googleDriveConnectionActions.disconnect:action:admin-only",
       "crm/googleDriveConnectionActions.retryRevocations:action:admin-only",
       "crm/googleDriveConnectionActions.startConnection:action:admin-only",
+      // The staff check of passport details checks office access and authority itself (ADR 0022).
+      "crm/passportCheck.openPassportCheck:mutation:public-product",
+      "crm/passportCheckActions.decidePassportCheck:action:public-product",
       // Each Passport Name Scan entry point checks Manage Visa plus a Job Card grant itself.
       "crm/passportNameScans.applyNames:mutation:public-product",
       "crm/passportNameScans.dismissResult:mutation:public-product",

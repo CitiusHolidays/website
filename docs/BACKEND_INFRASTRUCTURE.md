@@ -210,7 +210,7 @@ Next payment routes and the Razorpay webhook obtain that server capability from
 
 Portal uploads use Convex generated upload URLs. Browser reads go through same-origin Next API routes under `/api/portal/files/...`. Those routes call Convex with the current user's auth context and respond with private no-store headers. Passport payloads are encrypted before durable storage.
 
-Passport Name Scan reads names from a Job Card's Google Drive folder through one Admin-connected CRM Google account (ADR 0021): the OAuth callback is the Convex HTTP route `/google-drive/oauth/callback`, the refresh token is encrypted with `ENCRYPTION_KEY`, Drive's own OCR reads each file into a temporary Doc that is deleted afterwards, and only names are stored. Setup is in [`GOOGLE_DRIVE_PASSPORT_NAME_SCAN.md`](GOOGLE_DRIVE_PASSPORT_NAME_SCAN.md).
+Passport Name Scan reads names and the other passport fields from a Job Card's Google Drive folder through one Admin-connected CRM Google account (ADR 0021, ADR 0022): the OAuth callback is the Convex HTTP route `/google-drive/oauth/callback`, the refresh token is encrypted with `ENCRYPTION_KEY`, Drive's own OCR reads each file into a temporary Doc that is deleted afterwards, and only the names are stored in the clear: the other fields are encrypted with `ENCRYPTION_KEY` in the action that reads them. Setup is in [`GOOGLE_DRIVE_PASSPORT_NAME_SCAN.md`](GOOGLE_DRIVE_PASSPORT_NAME_SCAN.md).
 
 ## Build and verification
 

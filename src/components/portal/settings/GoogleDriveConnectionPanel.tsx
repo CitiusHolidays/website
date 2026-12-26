@@ -371,7 +371,7 @@ export function GoogleDriveConnectionPanel() {
   return (
     <Panel
       action={<Badge label={badge.label} tone={badge.tone} />}
-      subtitle="Staff read passport names from Drive folders through this account. Use a Google account made for the CRM, not a person's own account."
+      subtitle="Staff read passports from Drive folders through this account. Use a Google account made for the CRM, not a person's own account."
       title="Google Drive"
     >
       <div className="space-y-4 text-sm">

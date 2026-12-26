@@ -16,7 +16,7 @@ anonymised until an Admin has reviewed that job's dry-run report and switched it
 | Traveller feedback | 3 years | `purge_old_feedback`, `jobs.purge_old_feedback` | Deletes the response and its photos in storage |
 | Field passport views (`fieldPassportAccessAudit`) | 1 year after the trip | `purge_field_passport_audit`, `jobs.purge_field_passport_audit` | Deletes the audit row (this job already existed and stays on) |
 | Customer app sign-in requests (`customerAppSignInLinks`) | 1 day | `purge_customer_app_sign_in_links`, `jobs.purge_customer_app_sign_in_links` | Deletes the request (address, device and link digests) and the link's Better Auth verification row, which holds the address; on by default |
-| Passport Name Scans (`passportNameScanRuns`, `passportNameScanResults`, `passportNameScanApplications`) | 30 days after the scan last started | `purge_passport_name_scans`, `jobs.purge_passport_name_scans` | Deletes the scan's result rows (ordinal, Drive file id, the name read, warnings), their application records, and then the run; runs by default once the catalog migration initialises it (ADR 0021) |
+| Passport Name Scans (`passportNameScanRuns`, `passportNameScanResults`, `passportNameScanApplications`) | 30 days after the scan last started | `purge_passport_name_scans`, `jobs.purge_passport_name_scans` | Deletes the scan's result rows (ordinal, Drive file id, the name read, the other passport fields encrypted while the row waits for review, warnings), their application records, and then the run; runs by default once the catalog migration initialises it (ADR 0021, ADR 0022) |
 
 Only the Operations Head and Admin read the field passport view log
 (`crm/fieldPassports:listFieldPassportAccess`), shown on the Job Card as the **Passport views**
@@ -48,8 +48,8 @@ panel.
   gender, given name and surname, special requests, companions, hotel allocation, biometric
   appointment, the traveller's own guardian links, the minor flag with its "Parental consent
   received" mark, unresolved guardian names, import key and import names (dealer, RSO, SO,
-  description), the marketing consent note, and the passport expiry copy. Passport details and scans
-  still left are deleted; meal preference rows are deleted; rooming, seat and visa notes and the
+  description), the marketing consent note, and the copies of the passport expiry and check. Passport details and scans
+  still left are deleted, and so are the encrypted details of them in Passport Name Scan rows; meal preference rows are deleted; rooming, seat and visa notes and the
   rooming "sharing with" text are cleared; the traveller's bell rows are deleted.
   `foodPreference` and `roomType` are required fields that feed the Job Card's meal and room
   counts, so they stay. Tickets keep their number as a financial reference. A minor on a later
@@ -58,10 +58,14 @@ panel.
   consents recorded for a minor, the app invites issued to a traveller and the traveller's checklist
   ticks are deleted when that traveller is anonymised. A parent who deletes their account takes their consent records with it.
 - **Passport scans.** The whole `passportDetails` row goes: the encrypted payload, number hash,
-  last four digits, expiry date and file name. The last four digits only help staff recognise the
+  last four digits, expiry date, file name, the Drive file id of the scan the details were read
+  from, and the staff check with who made it
+  ([ADR 0022](adr/0022-passport-details-from-the-scan-and-a-staff-check.md)). The last four digits only help staff recognise the
   right passport while it is in use; once the scan is gone there is nothing to recognise. The
-  traveller keeps the content-free status word (`passportStatus`, such as `Received`). A rendered
-  document preview of the scan is deleted with it.
+  traveller keeps the content-free status word (`passportStatus`, such as `Received`), and loses the
+  copy of the check (`passportCheckStatus`), so it never shows Verified for a deleted passport. A
+  rendered document preview of the scan is deleted with it, and so are the encrypted details that
+  Passport Name Scan rows still hold of the same passport.
 - **Bookings.** Amounts, status, currency, traveller count, the trip and the Razorpay order and
   payment ids stay as the payment record. Removed: traveller details, notes, the payment
   signature, the account link (replaced by `retention:anonymised`) and the booking's journey
@@ -98,11 +102,23 @@ panel.
 
 - **Passport Name Scans.** A scan keeps only what staff need to review it: the file's place in
   the folder (shown as "Passport 12 of 42"), the Drive file id and version, the surname and given
-  names read, where they came from, warning codes, the review state and revision, and who applied
+  names read, where they came from, the other passport fields as ciphertext with the names of the
+  fields read, warning codes, the review state and revision, and who applied
   a row to which traveller (`passportNameScanApplications`, kept apart from the review state so a
-  re-read keeps it). Drive file names, passport numbers, dates, nationality and the OCR text are
-  never stored (ADR 0021). Names staff
-  apply live on in the traveller row under that row's own rule. Scanning the same folder again
+  re-read keeps it). Drive file names, machine-readable text and the OCR text are
+  never stored (ADR 0021, ADR 0022). The encrypted details stay only while the row waits for review:
+  they go when it is applied or dismissed, when its file leaves the folder, and when the passport or
+  the guest they belong to is deleted or anonymised, by staff or by the jobs above
+  (`crm/passportScanRowDetails`). When only a passport goes, a row that was merely suggested for its
+  guest keeps its details if it holds another number, because it is then another passport. After a guest
+  is gone, scanning the same folder again reads their file's name but stores no details from it
+  (`keepsNoDetails`) until Drive says that the file changed. Deleting a Job Card deletes its scans, rows
+  and application records at once. Three limits: a row that nothing ties to the deleted guest keeps its
+  details until the 30 days are up; a file that changes in Drive, by a rename too, brings its details
+  back into the row; and a new scan after the 30 days, or of another folder, reads whatever is still in
+  Drive. So delete the file there too. Names staff
+  apply live on in the traveller row, and the details saved with them, with the Drive file id, in
+  `passportDetails`, each under its own rule. Scanning the same folder again
   reuses the scan and restarts its 30 days, counted as exact time from the start, not office
   dates. This job's standard state is on, like the sign-in request
   job, because the data exists only for one review. On a target whose control plane is already

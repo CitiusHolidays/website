@@ -8,12 +8,28 @@ import { scheduleCrmMetricSync } from "./financeMetricSync";
 import type { InternalPassengerImportRow } from "./importRows";
 import {
   classifyImportError,
+  passportHashesOf,
   publicImportErrorMessage,
   ROW_OUTSIDE_GROUP_MESSAGE,
 } from "./importWorkerPolicy";
 import { createActivity, jobCardRecordGrant, PERMISSIONS, type PortalAccess } from "./lib";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
+import { pendingPassportCheck } from "./lib/passportCheckRules";
+import {
+  fullNameKey,
+  sameTravellerName,
+  sharedNameKeys,
+  sheetNameKeys,
+  storedNameKeys,
+  type TravellerNames,
+} from "./lib/travellerNames";
 import { buildTravellerListSearchText, markListSearchDirty } from "./listSearch";
+import {
+  endPassportCheckOnRename,
+  type PassportWritePlan,
+  passportDetailsOf,
+  planPassportWrite,
+} from "./passportDetailsWrite";
 import {
   isPnrInGroup,
   type TravellerGroupScope,
@@ -32,6 +48,24 @@ const CONSENT_NOT_PERMITTED_MESSAGE =
 /** The row is saved; the PNR is not this group's to change, so its blank details were not filled. */
 export const PNR_LEFT_MESSAGE = "The PNR details were left as they were.";
 
+/** The row is saved; the check compared the old name with the passport. */
+const RENAME_ENDS_CHECK_MESSAGE =
+  "This row changes the guest's name, surname or given names, so staff must check the passport again.";
+
+/**
+ * The row changes some of the guest's saved passport details, and nothing is written yet: the
+ * import action has to merge the two payloads first, because only it can encrypt.
+ */
+export class PassportMergeNeeded extends Error {
+  readonly storedPayload: string;
+
+  constructor(storedPayload: string) {
+    super("The row's passport details have to be merged with the saved ones first");
+    this.name = "PassportMergeNeeded";
+    this.storedPayload = storedPayload;
+  }
+}
+
 export interface TravellerDoc {
   _id: Id<"travellers">;
   fullName: string;
@@ -48,10 +82,24 @@ export interface TravellerMatchIndex {
   byPassportHash: Map<string, TravellerDoc>;
 }
 
+/** What told a row's guest apart: the passport number, the import key, or only the name. */
+export type TravellerMatchBasis = "importKey" | "name" | "passport";
+
+/** The Job Card's guests as the preview looks them up. */
+export interface GuestIndex {
+  byId: Map<Id<"travellers">, Doc<"travellers">>;
+  byImportKey: Map<string, Doc<"travellers">>;
+  /** The guests under each of their `sharedNameKeys`; one key may name several. */
+  byName: Map<string, Doc<"travellers">[]>;
+  byPassportHash: Map<string, Doc<"travellers">>;
+  passports: Map<Id<"travellers">, Doc<"passportDetails">>;
+}
+
 interface TravellerMatchRow {
   fullName: string;
   importKey?: string;
   passportNumberHash?: string;
+  passportNumberSpacedHash?: string;
 }
 
 interface TravelBatchSelection {
@@ -78,52 +126,65 @@ export async function getOfficeVisibleJob(
 }
 
 /** Only travellers the importer may see are matched, so a preview names nobody else. */
-export async function buildTravellerMatchIndex(
+export async function buildGuestIndex(
   ctx: QueryCtx,
   jobCardId: Id<"jobCards">,
   scope: TravellerGroupScope
-): Promise<TravellerMatchIndex> {
+): Promise<GuestIndex> {
   const onJob = await ctx.db
     .query("travellers")
     .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
     .collect();
-  const sameJob = onJob.filter((traveller) => travellerInGroupScope(scope, traveller));
-
-  const byImportKey = new Map<string, TravellerDoc>();
-  const byNormalizedName = new Map<string, TravellerDoc>();
-  const byPassportHash = new Map<string, TravellerDoc>();
-
-  for (const traveller of sameJob) {
-    if (traveller.importKey) {
-      byImportKey.set(traveller.importKey, traveller);
+  const guests = onJob.filter((traveller) => travellerInGroupScope(scope, traveller));
+  const records = await Promise.all(guests.map(({ _id }) => passportDetailsOf(ctx, _id)));
+  const index: GuestIndex = {
+    byId: new Map(),
+    byImportKey: new Map(),
+    byName: new Map(),
+    byPassportHash: new Map(),
+    passports: new Map(),
+  };
+  for (const [position, guest] of guests.entries()) {
+    index.byId.set(guest._id, guest);
+    if (guest.importKey) {
+      index.byImportKey.set(guest.importKey, guest);
     }
-    byNormalizedName.set(traveller.fullName.trim().toLowerCase(), traveller);
-  }
-
-  const passportRows = await Promise.all(
-    sameJob.map((traveller: TravellerDoc) =>
-      ctx.db
-        .query("passportDetails")
-        .withIndex("by_travellerId", (q) => q.eq("travellerId", traveller._id))
-        .unique()
-    )
-  );
-  for (let index = 0; index < sameJob.length; index += 1) {
-    const passport = passportRows[index];
+    for (const key of sharedNameKeys(guest)) {
+      index.byName.set(key, [...(index.byName.get(key) ?? []), guest]);
+    }
+    const passport = records[position];
+    if (passport) {
+      index.passports.set(guest._id, passport);
+    }
     if (passport?.passportNumberHash) {
-      byPassportHash.set(passport.passportNumberHash, sameJob[index]);
+      index.byPassportHash.set(passport.passportNumberHash, guest);
     }
   }
+  return index;
+}
 
-  return { byImportKey, byNormalizedName, byPassportHash };
+const NOT_KEY_TEXT = /[^a-z0-9]+/g;
+const keyText = (value: string) => value.toLowerCase().replace(NOT_KEY_TEXT, "");
+
+/** Whether a row's import key says no more than its name: no number, birth date or contact. */
+export const isNameOnlyKey = ({ fullName, importKey }: { fullName: string; importKey: string }) =>
+  keyText(importKey) === keyText(fullName);
+
+/**
+ * Whether a row without a passport number means this guest by surname and given names, in either
+ * order. A sheet writes the surname first, and a guest may be stored the other way round.
+ */
+export function fitsByNameParts(row: InternalPassengerImportRow, guest: TravellerNames) {
+  const keys = storedNameKeys(guest);
+  return !row.passportNumberHash && sheetNameKeys(row).some((key) => keys.has(key));
 }
 
 export function findTravellerMatchInIndex(
   index: TravellerMatchIndex,
   row: TravellerMatchRow
 ): TravellerDoc | null {
-  if (row.passportNumberHash) {
-    const byPassport = index.byPassportHash.get(row.passportNumberHash);
+  for (const passportHash of passportHashesOf(row)) {
+    const byPassport = index.byPassportHash.get(passportHash);
     if (byPassport) {
       return byPassport;
     }
@@ -134,7 +195,7 @@ export function findTravellerMatchInIndex(
       return byImportKey;
     }
   }
-  return index.byNormalizedName.get(row.fullName.trim().toLowerCase()) ?? null;
+  return index.byNormalizedName.get(fullNameKey(row)) ?? null;
 }
 
 export function summarizeRoomTypesFromRows(rows: Array<{ roomType?: string }>) {
@@ -153,7 +214,7 @@ function registerTravellerInIndex(index: TravellerMatchIndex, traveller: Travell
   if (traveller.importKey) {
     index.byImportKey.set(traveller.importKey, traveller);
   }
-  index.byNormalizedName.set(traveller.fullName.trim().toLowerCase(), traveller);
+  index.byNormalizedName.set(fullNameKey(traveller), traveller);
 }
 
 function includeText(value: string | undefined): value is string {
@@ -924,85 +985,132 @@ async function upsertImportedVisaRecords(
   );
 }
 
-async function upsertImportedPassport(
+/**
+ * What a row does to its guest's saved passport details, or null for a row that carries none. The
+ * preview and the import both ask here, so they tell staff the same.
+ */
+export async function planImportedPassport(
+  row: InternalPassengerImportRow,
+  existing: Doc<"passportDetails"> | null,
+  mergedPayload?: string
+): Promise<PassportWritePlan | null> {
+  return row.encryptedPassportPayload
+    ? await planPassportWrite({
+        existing,
+        incoming: {
+          encryptedPayload: row.encryptedPassportPayload,
+          expiryDate: row.passportExpiryDate,
+          lastFour: row.passportLastFour,
+          passportNumberHash: row.passportNumberHash,
+        },
+        mergedPayload,
+        verified: existing?.checkStatus === "verified",
+      })
+    : null;
+}
+
+/**
+ * What the report says about the guest's saved passport: what the row does to its details, and that
+ * a new name ends a verified check (`endPassportCheckOnRename`). The preview and the import share it.
+ */
+export function importedPassportMessage(
+  row: InternalPassengerImportRow,
+  guest: TravellerNames | null,
+  existing: Doc<"passportDetails"> | null | undefined,
+  plan: PassportWritePlan | null | undefined
+) {
+  const endsCheck = guest && existing?.checkStatus === "verified" && !sameTravellerName(guest, row);
+  return [plan?.message, endsCheck && RENAME_ENDS_CHECK_MESSAGE].filter(Boolean).join(" ");
+}
+
+interface ImportedPassport {
+  existing: Doc<"passportDetails"> | null;
+  plan: PassportWritePlan;
+}
+
+/** Plans the passport of one row before the import writes anything about its guest. */
+async function importedPassportOf(
+  ctx: MutationCtx,
+  guest: TravellerDoc | null,
+  row: InternalPassengerImportRow,
+  mergedPayload: string | undefined
+): Promise<{ message: string; passport: ImportedPassport | null }> {
+  const existing = guest ? await passportDetailsOf(ctx, guest._id) : null;
+  const plan = await planImportedPassport(row, existing, mergedPayload);
+  return {
+    message: importedPassportMessage(row, guest, existing, plan),
+    passport: plan && { existing, plan },
+  };
+}
+
+async function saveImportedPassport(
   ctx: MutationCtx,
   {
     access,
-    jobCardId,
-    matchIndex,
     now,
-    row,
+    passport: { existing, plan },
     travellerId,
   }: {
     access: PortalAccess;
-    jobCardId: Id<"jobCards">;
-    matchIndex: TravellerMatchIndex;
     now: number;
-    row: InternalPassengerImportRow;
+    passport: ImportedPassport;
     travellerId: Id<"travellers">;
   }
 ) {
-  if (!row.encryptedPassportPayload) {
-    return;
-  }
-  const existingPassport = await ctx.db
-    .query("passportDetails")
-    .withIndex("by_travellerId", (q) => q.eq("travellerId", travellerId))
-    .unique();
-  const passportPatch: RuntimeObject = {
-    encryptedPayload: row.encryptedPassportPayload,
-    lastFour: row.passportLastFour,
-    passportNumberHash: row.passportNumberHash,
-    status: "Received",
-    updatedAt: now,
-  };
-  if (row.passportExpiryDate) {
-    passportPatch.expiryDate = row.passportExpiryDate;
-  }
-  if (existingPassport) {
-    await patchWithE2eOwnership(ctx, "passportDetails", existingPassport._id, passportPatch, {
-      authUserId: access.authUserId,
-    });
-  } else {
-    await insertWithE2eOwnership(
+  const actor = { authUserId: access.authUserId };
+  const saved = plan.kind === "save" ? plan.details : null;
+  if (plan.kind === "save") {
+    const { driveFileId, encryptedPayload, expiryDate, lastFour, passportNumberHash } =
+      plan.details;
+    const record = {
+      driveFileId,
+      encryptedPayload,
+      expiryDate,
+      lastFour,
+      passportNumberHash,
+      ...pendingPassportCheck(existing, now),
+      checkWarnings: plan.warnings,
+      status: "Received",
+      updatedAt: now,
+    };
+    if (existing) {
+      await patchWithE2eOwnership(ctx, "passportDetails", existing._id, record, actor);
+    } else {
+      await insertWithE2eOwnership(
+        ctx,
+        "passportDetails",
+        { ...record, createdAt: now, createdBy: access.authUserId ?? "unknown", travellerId },
+        actor
+      );
+    }
+  } else if (
+    existing &&
+    plan.kind === "keep" &&
+    (plan.details.passportNumberHash !== existing.passportNumberHash ||
+      plan.details.lastFour !== existing.lastFour)
+  ) {
+    const { lastFour, passportNumberHash } = plan.details;
+    await patchWithE2eOwnership(
       ctx,
       "passportDetails",
-      {
-        createdAt: now,
-        createdBy: access.authUserId ?? "unknown",
-        encryptedPayload: row.encryptedPassportPayload,
-        ...propertiesWhen(row.passportExpiryDate, () => ({
-          expiryDate: row.passportExpiryDate,
-        })),
-        lastFour: row.passportLastFour,
-        passportNumberHash: row.passportNumberHash,
-        status: "Received",
-        travellerId,
-        updatedAt: now,
-      },
-      { authUserId: access.authUserId }
+      existing._id,
+      { lastFour, passportNumberHash },
+      actor
     );
-  }
-  if (row.passportNumberHash) {
-    const travellerDoc = matchIndex.byImportKey.get(row.importKey) ??
-      matchIndex.byNormalizedName.get(row.fullName.trim().toLowerCase()) ?? {
-        _id: travellerId,
-        fullName: row.fullName.trim(),
-        importKey: row.importKey,
-        jobCardId,
-      };
-    matchIndex.byPassportHash.set(row.passportNumberHash, travellerDoc);
   }
   await patchWithE2eOwnership(
     ctx,
     "travellers",
     travellerId,
     {
-      passportExpiryDate: row.passportExpiryDate,
+      ...propertiesWhen(saved, () => ({
+        passportCheckStatus: "pending",
+        passportExpiryDate: saved?.expiryDate,
+      })),
       passportStatus: "Received",
       updatedAt: now,
     },
-    { authUserId: access.authUserId }
+    actor
   );
 }
 
@@ -1013,6 +1121,7 @@ async function saveImportedTraveller(
     job,
     jobCardId,
     matchIndex,
+    mergedPassportPayload,
     now,
     row,
     scope,
@@ -1021,6 +1130,7 @@ async function saveImportedTraveller(
     job: Doc<"jobCards">;
     jobCardId: Id<"jobCards">;
     matchIndex: TravellerMatchIndex;
+    mergedPassportPayload?: string;
     now: number;
     row: InternalPassengerImportRow;
     scope: TravellerGroupScope;
@@ -1045,12 +1155,25 @@ async function saveImportedTraveller(
   if (consent.change) {
     travellerPatch.parentalConsent = consent.next;
   }
+  const { message: passportMessage, passport } = await importedPassportOf(
+    ctx,
+    match,
+    row,
+    mergedPassportPayload
+  );
+  if (passport?.plan.kind === "needsMerge") {
+    throw new PassportMergeNeeded(passport.plan.storedPayload);
+  }
   let travellerId: Id<"travellers">;
   if (match) {
     const patch = { ...travellerPatch };
     if (importKind === "passenger") {
       patch.visaStatus = nextTravellerVisaStatus(row, match.visaStatus);
     }
+    Object.assign(
+      patch,
+      await endPassportCheckOnRename(ctx, match._id, patch, { authUserId: access.authUserId })
+    );
     await patchWithE2eOwnership(ctx, "travellers", match._id, patch, {
       authUserId: access.authUserId,
     });
@@ -1082,14 +1205,9 @@ async function saveImportedTraveller(
     row,
     travellerId,
   });
-  await upsertImportedPassport(ctx, {
-    access,
-    jobCardId,
-    matchIndex,
-    now,
-    row,
-    travellerId,
-  });
+  if (passport) {
+    await saveImportedPassport(ctx, { access, now, passport, travellerId });
+  }
   const pnrLeftAsIs =
     importKind === "passenger" &&
     (await upsertTicketingRowsForTraveller(ctx, {
@@ -1125,6 +1243,7 @@ async function saveImportedTraveller(
     consent.refused && !consent.notPermitted && CONSENT_IGNORED_MESSAGE,
     consent.notPermitted && CONSENT_NOT_PERMITTED_MESSAGE,
     pnrLeftAsIs && PNR_LEFT_MESSAGE,
+    passportMessage,
   ].filter(Boolean);
   return {
     committedTraveller,
@@ -1201,6 +1320,7 @@ async function processAndRecordImportRow(
       job: args.job,
       jobCardId: args.jobCardId,
       matchIndex: args.matchIndex,
+      mergedPassportPayload: args.mergedPassportPayload,
       now: args.now,
       row,
       scope: args.scope,
@@ -1221,6 +1341,7 @@ interface ProcessImportRowsArgs {
   jobCardId: Id<"jobCards">;
   logActivity?: boolean;
   matchIndex: TravellerMatchIndex;
+  mergedPassportPayload?: string;
   rows: InternalPassengerImportRow[];
   scope: TravellerGroupScope;
 }

@@ -1,3 +1,4 @@
+import { normalizePassportNumber } from "../crm/lib/passportFields";
 import { isRuntimeObject, isRuntimeString } from "./runtimeValues";
 
 const ALGORITHM = "AES-GCM";
@@ -32,6 +33,16 @@ function importAesKey(keyBytes: Uint8Array<ArrayBuffer>) {
   ]);
 }
 
+/**
+ * The hash that finds the same passport number twice, whatever its spacing or letter case.
+ * `passportNumberFacts` makes the same one with Node's crypto: SHA-256, in hex.
+ */
+export async function hashPassportNumber(number: string) {
+  const bytes = new TextEncoder().encode(normalizePassportNumber(number));
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 /** Decrypt passport JSON payloads in query/mutation runtime (matches convex/lib/encryption.ts). */
 export async function decryptPassportPayloadJson(
   encryptedData: string
@@ -50,21 +61,18 @@ export async function decryptPassportPayloadJson(
     return null;
   }
 
-  const [ivBase64, authTagBase64, ciphertextBase64] = parts;
-  const iv = base64ToBytes(ivBase64);
-  const authTag = base64ToBytes(authTagBase64);
-  const ciphertext = base64ToBytes(ciphertextBase64);
-  if (iv.length !== IV_LENGTH || authTag.length !== AUTH_TAG_LENGTH) {
-    return null;
-  }
-
-  const combined = new Uint8Array(ciphertext.length + authTag.length);
-  combined.set(ciphertext);
-  combined.set(authTag, ciphertext.length);
-  const ivSource = toBufferSource(iv);
-  const combinedSource = toBufferSource(combined);
-
   try {
+    const [iv, authTag, ciphertext] = parts.map(base64ToBytes);
+    if (iv.length !== IV_LENGTH || authTag.length !== AUTH_TAG_LENGTH) {
+      return null;
+    }
+
+    const combined = new Uint8Array(ciphertext.length + authTag.length);
+    combined.set(ciphertext);
+    combined.set(authTag, ciphertext.length);
+    const ivSource = toBufferSource(iv);
+    const combinedSource = toBufferSource(combined);
+
     const cryptoKey = await importAesKey(keyBytes);
     const decrypted = await crypto.subtle.decrypt(
       { iv: ivSource, name: ALGORITHM },

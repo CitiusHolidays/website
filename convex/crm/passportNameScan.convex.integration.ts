@@ -935,7 +935,7 @@ describe("scan authority", () => {
 });
 
 describe("scan run", () => {
-  test("reads names, records per-file failures, and stores names only", async () => {
+  test("reads names, records per-file failures, and stores nothing else in the clear", async () => {
     const h = await seed();
     await connect(h);
     addStandardFolder();
@@ -1128,7 +1128,9 @@ describe("apply", () => {
       ],
       runId,
     });
-    expect(result.outcomes).toEqual([{ outcome: "applied", resultId: scan.byFile["asha.jpg"].id }]);
+    expect(result.outcomes).toEqual([
+      { details: "saved", outcome: "applied", resultId: scan.byFile["asha.jpg"].id },
+    ]);
     const traveller = await h.t.run((ctx) => ctx.db.get("travellers", h.ids.asha));
     expect(traveller).toMatchObject({
       fullName: "ASHA KIRAN VERMA",
@@ -1819,7 +1821,7 @@ describe("apply checks", () => {
       { outcome: "refused", reason: "traveller_already_named", resultId: second.resultId },
     ]);
     expect((await apply([{ ...second, reconfirm: true }])).outcomes).toEqual([
-      { outcome: "applied", resultId: second.resultId },
+      { details: "kept_existing", outcome: "applied", resultId: second.resultId },
     ]);
   });
 
@@ -1839,7 +1841,7 @@ describe("apply checks", () => {
       { outcome: "refused", reason: "would_clear_name", resultId: item.resultId },
     ]);
     expect((await apply([{ ...item, confirmClear: true }])).outcomes).toEqual([
-      { outcome: "applied", resultId: item.resultId },
+      { details: "saved", outcome: "applied", resultId: item.resultId },
     ]);
     expect(await h.t.run((ctx) => ctx.db.get("travellers", h.ids.asha))).toMatchObject({
       fullName: "VERMA",
@@ -2323,7 +2325,7 @@ describe("review revisions", () => {
     });
     expect(
       (await apply(reviewerB, { givenNames: "ASHA", travellerId: h.ids.asha })).outcomes
-    ).toEqual([{ outcome: "applied", resultId: reviewerB.id }]);
+    ).toEqual([{ details: "saved", outcome: "applied", resultId: reviewerB.id }]);
   });
 
   test("two reviewers of one revision: the second replays the same names or is refused", async () => {
@@ -2359,11 +2361,11 @@ describe("review revisions", () => {
     expect(
       (await apply(copy, { givenNames: "ASHA KIRAN", reconfirm: true, travellerId: h.ids.asha }))
         .outcomes
-    ).toEqual([{ outcome: "applied", resultId: copy.id }]);
+    ).toEqual([{ details: "kept_existing", outcome: "applied", resultId: copy.id }]);
   });
 });
 
-describe("names only", () => {
+describe("what may be stored as a name", () => {
   // Synthetic non-name data: document numbers, dates, MRZ text, contact details, an overlong run.
   const NON_NAMES = [
     { givenNames: "Z1234567", surname: "VERMA" },

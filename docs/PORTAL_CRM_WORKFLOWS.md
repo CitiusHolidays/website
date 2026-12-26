@@ -221,7 +221,7 @@ A Job Card shows nothing until Operations choose its page. The CRM suggests one 
 
 One list per Job Card, apart from the Job Card's own office checklist. It starts from passport, visa, tickets, insurance, briefing, packing and airport reporting, holds up to 12 items, and reaches travellers when it is published. Operations keep editing a draft, which nobody else sees.
 
-- **Passport, visa and tickets** follow the traveller's record and cannot be ticked by anyone: done when the passport is `Received`, the visa `Approved` and the ticket `Issued`. A traveller who needs no visa has it as not needed.
+- **Passport, visa and tickets** follow the traveller's record and cannot be ticked by anyone: done when the passport is `Received` (checked by staff or not), the visa `Approved` and the ticket `Issued`. A traveller who needs no visa has it as not needed.
 - **Other Citius items**, such as insurance, are set by Operations as done, not needed or to do, for up to 500 travellers at a time.
 - **Traveller items** are ticked in the app by the traveller, or by the guardian of a minor. Operations can correct them, and an item they set as not needed stays so. If an item becomes a Citius item, a traveller's earlier tick no longer counts.
 
@@ -337,6 +337,45 @@ Passenger import/export supports:
 
 Traveller master, rooming, passport, visa, and ticketing templates include Travel Batch and gender where relevant.
 
+A row that has no passport number and is not recognised by its import key or full name updates the
+one guest on the Job Card whose surname and given names agree with the row's, in either order and
+ignoring case and spaces. An import key made of the name alone counts as the name, not as a key.
+
+A row that may mean the wrong guest is not uploaded. It changes nobody and adds nobody, and the import
+window lists it with the reason, before the upload and after it. There are two such rows:
+
+- **Its name fits two or more guests**, and neither its passport number nor its import key belongs to
+  one. The full name counts, and so do the surname and given names in either order. Give the row the
+  passport number saved for the right guest and import again, or change the guest on the Job Card.
+- **It has a passport number that no guest has, and the guest it fits has their own saved number on
+  another row of the sheet.** Add the person to the Job Card with that number and import again.
+
+A new passport number typed for the one guest who has the name still updates that guest.
+
+A row with no passport details leaves the stored ones, and their check, alone. A passenger sheet still
+sets the passport status: `Pending` when the row gives neither a status nor passport details.
+
+A staff check marks a traveller's passport verified or in need of a correction
+([ADR 0022](adr/0022-passport-details-from-the-scan-and-a-staff-check.md)). It goes back to pending
+when a new scan is uploaded, the scan is deleted, a sheet brings another passport number, or the
+traveller's surname, given names or full name changes, whether by an edit, a sheet or a name applied
+from a Drive scan. A sheet or a save that repeats what is stored leaves it as it is.
+
+A sheet never silently loses saved passport details:
+
+- **Another passport number** is a new passport. Its details replace the saved ones.
+- **The same number, or none, for a verified passport** changes nothing. The row says which fields
+  differ.
+- **The same number, or none, for a passport nobody verified** changes the fields the row carries and
+  keeps every other one. The row says which fields change.
+
+A row that also changes the guest's surname, given names or full name ends a verified check, whatever
+it does to the details. The row says that staff must check the passport again.
+
+The import window lists these rows under **Saved passport details** before the upload, and the
+reconciliation report repeats them after it. They name fields, never values. Typing only some fields
+beside a new scan also keeps the others, unless the typed number is another one.
+
 Any passenger-family sheet may carry Parent/Guardian name and contact columns (a second pair such
 as Parent 2 / Guardian 2, or one cell naming two people joined by "&", "and" or "/") plus Minor or
 Age columns. Minor status comes from Minor, then Age, then Date of Birth on the trip start date.
@@ -449,6 +488,26 @@ A record from a list opens beside it: from 1024px over the right part of the lis
 - A record that is gone, or closed to this person, says so in the drawer.
 
 To add a kind, give it an entry in `RECORD_KINDS`, `recordNames.ts`, `recordKinds.tsx` and `recordPreviews.ts`.
+
+## Passport Documents
+
+Every traveller of the list has two separate states. **Passport Scan Status** says whether the passport came in. **Details Check** says whether a person has compared its details with it: Not checked, Verified or Correction required. Only the last is amber, because someone has to act on it.
+
+- Details Check, its filter and **Check details** show only to people who may open the scan. The server's answer for the row decides, and a blank one shows nothing.
+- Not checked (`pending` in the code and the API) shows as soon as the CRM stores a scan or any details, whichever fields are among them. A traveller marked Received by hand or by a sheet, with neither, shows no check. The server tells the two apart (`travellerPassportCheck`), and the column, the filter and **Check next traveller** all use its answer. Details without a scan or an expiry date saved before the server told them apart show no check until they change. **Check details** is offered for every passport that came in (`src/lib/portal/passportCheck.ts`).
+
+**Check details** is under More in the row and in the open record. It opens one window: the scan beside the fields from 1024px, and above them on a smaller screen. The viewer is the one of Decrypt & View.
+
+- A field that was read with a doubt says why under it. Place of birth and place of issue always ask to be compared with the scan, because nothing else on the passport confirms them.
+- A date is typed as DD/MM/YYYY and repeated with the month as a word. It needs all four digits of its year: the usual date field completes "05" to 2005, and here that would decide a birth in 1905 wrongly.
+- **Mark verified** needs every field but the place of birth. **Needs correction** needs a reason from the list and may leave fields empty. An expired passport says so and can still be verified. A birth or issue date after today in India is refused either way.
+- A decided passport says who decided and when, also after that person was removed from the staff.
+- Control or Command with Enter decides. Enter alone in a field does nothing. After a decision the focus is on **Check next traveller**, which goes through the waiting travellers loaded in the list, in the order they had at the first press.
+- A decision counts only for the details and the name in the window. When the passport or the traveller's name changed meanwhile, the window says which, what was typed stays, and **Open it again** shows it beside the new details, under the name as it is now. Closing asks first when something was typed.
+- Someone who may look but not decide gets the details as text.
+- Each opening writes an access record, so the window opens only on a press and never tries again by itself. The details and the scan live in the open window alone and go when it closes, after a decision and on the way to the next traveller.
+
+**Read passports from Google Drive** reads the name and the other details of every passport in a Job Card's folder. The window shows which details were read and which are in doubt, never a value. Applying a name also saves that passport's details as Not checked. A traveller who already had details keeps them, and the row says so. Once a passport is deleted, the rows that held it bring no details back: upload or type them, or replace the file in Drive and read the names again. The same goes for the rows of a deleted traveller, also when a row is then applied to somebody else. A row that was only suggested for the traveller and holds another passport number keeps its details, so after a wrong passport is deleted the traveller's own row still brings theirs. The scan itself stays in Drive, so in place of a scan its check has the link **Open the scan in Google Drive**. Drive decides whether the person's own Google account may open it. Once a scan is uploaded, the check shows that one.
 
 ## Forms
 

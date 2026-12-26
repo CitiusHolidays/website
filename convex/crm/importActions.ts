@@ -2,7 +2,7 @@
 
 import { randomUUID } from "node:crypto";
 import { makeFunctionReference, type PaginationOptions } from "convex/server";
-import { ConvexError, v } from "convex/values";
+import { ConvexError, type Infer, v } from "convex/values";
 import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { type ActionCtx, action, internalAction } from "../_generated/server";
@@ -21,6 +21,7 @@ import {
   mergeRoomSummaries,
   preparePassengerRows,
   publicPassengerImportRow,
+  sheetPassportNumbers,
 } from "./importRows";
 import { IMPORT_WORKER_CONCURRENCY, mapWithConcurrency } from "./importWorkerPolicy";
 import type { PortalAccess } from "./lib";
@@ -42,6 +43,7 @@ const previewPassengerImportRowsRef = makeFunctionReference<
   {
     access: PortalAccess;
     jobCardId: Id<"jobCards">;
+    otherPassportNumbers: ReturnType<typeof sheetPassportNumbers>;
     rows: ReturnType<typeof preparePassengerRows>;
   },
   PassengerImportPreview
@@ -88,24 +90,24 @@ export function passengerExportPaginationOptions(cursor: string | null): Paginat
 export const previewPassengerImport = action({
   args: {
     jobCardId: v.id("jobCards"),
+    otherPassportNumbers: v.optional(v.array(v.string())),
     rows: v.array(publicPassengerImportRow),
   },
-  handler: async (
-    ctx,
-    args
-  ): Promise<{ roomSummary: Record<string, number>; rows: PassengerImportPreview["rows"] }> => {
+  handler: async (ctx, args): Promise<Infer<typeof passengerImportPreviewResultValidator>> => {
     if (args.rows.length > IMPORT_BATCH_SIZE) {
       throw new ConvexError(`Passenger import previews cannot exceed ${IMPORT_BATCH_SIZE} rows`);
     }
     const access = await requireImportAccess(ctx, args.rows);
     const preparedRows = preparePassengerRows(args.rows);
     const batches = chunkRows(preparedRows, IMPORT_BATCH_SIZE);
+    const otherPassportNumbers = sheetPassportNumbers(args.otherPassportNumbers);
     let roomSummary: Record<string, number> = {};
 
     const batchResults = await mapWithConcurrency(batches, IMPORT_WORKER_CONCURRENCY, (batch) =>
       ctx.runQuery(previewPassengerImportRowsRef, {
         access,
         jobCardId: args.jobCardId,
+        otherPassportNumbers,
         rows: batch,
       })
     );
@@ -113,7 +115,12 @@ export const previewPassengerImport = action({
       roomSummary = mergeRoomSummaries(roomSummary, result.roomSummary ?? {});
     }
 
-    return { roomSummary, rows: batchResults.flatMap((result) => result.rows) };
+    return {
+      roomSummary,
+      rows: batchResults.flatMap((result) =>
+        result.rows.map(({ basis: _basis, sameNameTravellerIds: _sameName, ...row }) => row)
+      ),
+    };
   },
   returns: passengerImportPreviewResultValidator,
 });
@@ -131,6 +138,7 @@ export const commitPassengerImport = action({
         total: v.number(),
       })
     ),
+    otherPassportNumbers: v.optional(v.array(v.string())),
     rows: v.array(publicPassengerImportRow),
   },
   handler: async (ctx, args): Promise<PassengerImportCommitResult> => {
