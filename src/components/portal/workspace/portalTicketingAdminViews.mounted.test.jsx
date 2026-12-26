@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { ConvexProvider, ConvexReactClient } from "convex/react";
 import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -55,6 +56,8 @@ async function mount(element) {
   };
 }
 
+/** Never asked for anything, so it opens no connection. */
+const convex = new ConvexReactClient("https://test.convex.cloud");
 const noopMutation = async () => undefined;
 const noopDelete = async () => undefined;
 const noopBulkDelete = async () => true;
@@ -78,22 +81,24 @@ function ActivityHarness({ deleteCalls, readCalls }) {
     return Promise.resolve();
   };
   return (
-    <ActivityView
-      access={{ allowed: true, permissions: [P.VIEW_PROPOSALS] }}
-      deleteItem={deleteItem}
-      markNotificationRead={markNotificationRead}
-      notifications={[
-        {
-          body: "Review proposal",
-          createdAt: "2026-07-14",
-          entityId: "proposal-1",
-          entityType: "proposal",
-          id: "notif-1",
-          title: "Proposal ready",
-        },
-      ]}
-      removeNotification={noopMutation}
-    />
+    <ConvexProvider client={convex}>
+      <ActivityView
+        access={{ allowed: true, permissions: [P.VIEW_PROPOSALS] }}
+        deleteItem={deleteItem}
+        markNotificationRead={markNotificationRead}
+        notifications={[
+          {
+            body: "Review proposal",
+            createdAt: "2026-07-14",
+            entityId: "proposal-1",
+            entityType: "proposal",
+            id: "notif-1",
+            title: "Proposal ready",
+          },
+        ]}
+        removeNotification={noopMutation}
+      />
+    </ConvexProvider>
   );
 }
 

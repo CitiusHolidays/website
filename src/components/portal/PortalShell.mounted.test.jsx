@@ -40,6 +40,7 @@ mock.module("@convex/_generated/api", () => ({
   api: {
     crm: {
       activity: {
+        markAllNotificationsRead: "markAllNotificationsRead",
         markNotificationRead: "markNotificationRead",
         notificationBellState: "notificationBellState",
       },
@@ -567,6 +568,35 @@ describe("PortalShell menu and notification contracts", () => {
     bellState = { ...bellState, coverage: "partial", hasMoreUnread: true, unreadCount: 40 };
     expect(await renderBell()).toBe("Notifications8 of 40+ unread");
     expect(readCalls).toEqual([]);
+  });
+
+  test("The bell offers Clear all while older updates are unread, even if the newest are read", async () => {
+    const { default: PortalShell } = await import("./PortalShell");
+    bellState = {
+      ...DEFAULT_BELL_STATE,
+      notifications: DEFAULT_BELL_STATE.notifications.map((item) => ({ ...item, readAt: 1 })),
+      unreadCount: 12,
+    };
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () =>
+      root.render(
+        <PortalShell access={{ allowed: true, permissions: [], roles: ["Sales"] }}>
+          <p>Workspace</p>
+        </PortalShell>
+      )
+    );
+    await act(async () =>
+      container.querySelector('button[aria-label="Open notifications"]').click()
+    );
+    const clearAll = [...document.querySelectorAll('[aria-label="notifications"] button')].find(
+      (button) => button.textContent === "Clear all"
+    );
+    await act(async () => clearAll.click());
+    expect(readCalls).toEqual([{}]);
+    await act(async () => root.unmount());
+    container.remove();
   });
 
   test("Notifications close on Escape and restore bell focus without marking anything read", async () => {

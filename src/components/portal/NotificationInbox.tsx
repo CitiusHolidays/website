@@ -1,7 +1,8 @@
 "use client";
 
 import { ArrowUpRight, Bell, Check, ChevronDown } from "lucide-react";
-import { type Key, useId, useState } from "react";
+import { type Key, useId, useRef, useState } from "react";
+import { ClearNotificationsButton } from "@/components/portal/ClearNotificationsButton";
 import { NotificationsLoading } from "@/components/portal/NotificationsLoading";
 import { PortalViewToggle } from "@/components/portal/PortalViewToggle";
 import { Button } from "@/components/ui/application-button";
@@ -37,6 +38,7 @@ export function NotificationInbox<T extends InboxItem>({
   loading = false,
   now,
   onActivate,
+  unreadCount,
 }: {
   compact?: boolean;
   history?: NotificationHistoryControl;
@@ -46,15 +48,23 @@ export function NotificationInbox<T extends InboxItem>({
   /** Fixed reference time for tests; defaults to the time the inbox mounted. */
   now?: number;
   onActivate: (item: T) => void;
+  /** All this person's unread notices, when more are unread than `items` holds. */
+  unreadCount?: number;
 }) {
+  const filterRef = useRef<HTMLDivElement>(null);
   const [filter, setFilter] = useState<"unread" | "all">("unread");
   const [mountedAt] = useState(() => Date.now());
   const unread = items.filter((item) => !item.readAt);
   const visible = filter === "unread" ? unread : items;
   const showAll = () => setFilter("all");
+  // The button goes once nothing is unread, so the filter beside it takes the focus.
+  const focusFilter = () => filterRef.current?.querySelector("button")?.focus();
   return (
     <div aria-busy={loading}>
-      <div className={compact ? "border-brand-border border-b px-4 py-2 sm:px-5" : "mb-4"}>
+      <div
+        className={`flex flex-wrap items-center justify-between gap-2 ${compact ? "border-brand-border border-b px-4 py-2 sm:px-5" : "mb-4"}`}
+        ref={filterRef}
+      >
         <PortalViewToggle
           label="Notification filter"
           onChange={setFilter}
@@ -64,6 +74,9 @@ export function NotificationInbox<T extends InboxItem>({
           ]}
           value={filter}
         />
+        {!loading && (unreadCount ?? unread.length) > 0 ? (
+          <ClearNotificationsButton onCleared={focusFilter} />
+        ) : null}
       </div>
       <div
         className={

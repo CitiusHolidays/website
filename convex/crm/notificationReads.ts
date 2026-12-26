@@ -5,7 +5,7 @@ import { canReceiveNotification } from "./lib/notificationRecipients";
 import { isStaffRole } from "./lib/rolePolicy";
 import { notificationUnreadSummaryFromProjection } from "./notificationUnreadProjection";
 
-interface NotificationAccess {
+export interface NotificationAccess {
   authUserId?: string | null;
   roles: string[];
   staffId?: Id<"staffUsers"> | null;
@@ -76,7 +76,7 @@ function dedupeNotifications(rows: NotificationRow[]) {
   return deduped;
 }
 
-async function fetchIndexedNotificationBatches(
+export async function fetchIndexedNotificationBatches(
   ctx: QueryCtx,
   access: NotificationAccess,
   takePerSource: number
@@ -149,48 +149,6 @@ export async function fetchNotificationsForAccess(
     .filter((row) => canReceiveNotification(row, access))
     .sort((a, b) => b.createdAt - a.createdAt)
     .slice(0, limit);
-}
-
-export async function fetchAllNotificationsForAccess(ctx: QueryCtx, access: NotificationAccess) {
-  const batches: NotificationRow[][] = [];
-
-  if (access.authUserId) {
-    batches.push(
-      await ctx.db
-        .query("notifications")
-        .withIndex("by_recipientUserId", (q) =>
-          q.eq("recipientUserId", access.authUserId ?? undefined)
-        )
-        .collect()
-    );
-  }
-
-  if (access.staffId) {
-    batches.push(
-      await ctx.db
-        .query("notifications")
-        .withIndex("by_recipientStaffId", (q) =>
-          q.eq("recipientStaffId", access.staffId ?? undefined)
-        )
-        .collect()
-    );
-  }
-
-  const roleBatches = await Promise.all(
-    access.roles.flatMap((role) =>
-      isStaffRole(role)
-        ? [
-            ctx.db
-              .query("notifications")
-              .withIndex("by_recipientRole", (q) => q.eq("recipientRole", role))
-              .collect(),
-          ]
-        : []
-    )
-  );
-  batches.push(...roleBatches);
-
-  return dedupeNotifications(batches.flat()).filter((row) => canReceiveNotification(row, access));
 }
 
 export async function notificationSummaryForAccessFromDb(
