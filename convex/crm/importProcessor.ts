@@ -536,11 +536,14 @@ async function upsertTicketingRowsForTraveller(
   }
 
   const actor = { authUserId: access.authUserId };
-  const traveller = await ctx.db.get("travellers", travellerId);
-  let tickets = await ctx.db
-    .query("tickets")
-    .withIndex("by_travellerId", (q) => q.eq("travellerId", travellerId))
-    .collect();
+  const [traveller, savedTickets] = await Promise.all([
+    ctx.db.get("travellers", travellerId),
+    ctx.db
+      .query("tickets")
+      .withIndex("by_travellerId", (q) => q.eq("travellerId", travellerId))
+      .collect(),
+  ]);
+  let tickets = savedTickets;
   const issuedByPnrId = new Map<string, number>();
   let pnrLeftAsIs = false;
   let issued = false;

@@ -1,3 +1,4 @@
+import { expect } from "vitest";
 import { api } from "../convex/_generated/api";
 import type { PassengerKind } from "../convex/crm/passengerKindPolicy";
 import { toPassengerImportInput } from "../src/lib/portal/passengerImportRows";
@@ -50,6 +51,7 @@ export async function importSheet(
 ) {
   const args = { jobCardId: f.jobCardId, rows: rowsOfSheet(kind, header, ...cells) };
   const preview = await f.ops.action(api.crm.importActions.previewPassengerImport, args);
+  expect(preview.rows).toHaveLength(args.rows.length);
   const result = await f.ops.action(api.crm.importActions.commitPassengerImport, args);
   return {
     messages: result.rowResults.map(({ message }) => message),

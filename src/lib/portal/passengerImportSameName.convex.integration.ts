@@ -22,8 +22,10 @@ const HEADER = [
 ];
 const FIRST = ["Kumar", "Amit", "12/06/1980", "9811100001", "P1000001", "JAIN"];
 const SECOND = ["Kumar", "Amit", "03/09/1991", "9811100002", "P1000002", "VEG"];
+const withCell = (row: string[], column: number, value: string) =>
+  row.map((cell, index) => (index === column ? value : cell));
 const without = (row: string[], ...columns: number[]) =>
-  row.map((cell, index) => (columns.includes(index) ? "" : cell));
+  columns.reduce((cells, column) => withCell(cells, column, ""), row);
 const [DOB, PHONE, PASSPORT] = [2, 3, 4];
 
 const people = async (f: Harness) =>
@@ -94,7 +96,7 @@ describe("two travellers with the same name", () => {
     ]);
     const { jobCardId } = f;
     const upload = async (food: string) => {
-      const guests = others.map((cells) => cells.with(5, food));
+      const guests = others.map((cells) => withCell(cells, 5, food));
       const batches = passengerImportBatches(
         rowsOfSheet("traveller", HEADER, first, ...guests, second)
       );
@@ -127,9 +129,9 @@ describe("two travellers with the same name", () => {
 test("the only guest of a name takes a new phone or a corrected birth date", async () => {
   const f = await setup();
   await importSheet(f, "traveller", HEADER, without(FIRST, PASSPORT));
-  const newPhone = without(FIRST, PASSPORT).with(PHONE, "9811100009");
+  const newPhone = withCell(without(FIRST, PASSPORT), PHONE, "9811100009");
   expect((await importSheet(f, "traveller", HEADER, newPhone)).previewed).toEqual(["update"]);
-  const newDate = newPhone.with(DOB, "12/06/1981");
+  const newDate = withCell(newPhone, DOB, "12/06/1981");
   expect((await importSheet(f, "traveller", HEADER, newDate)).previewed).toEqual(["update"]);
   expect(await people(f)).toEqual([["9811100009", "Jain"]]);
 });
@@ -137,7 +139,7 @@ test("the only guest of a name takes a new phone or a corrected birth date", asy
 test("a new passport of the same name and birth date is the same guest", async () => {
   const f = await setup();
   await importSheet(f, "traveller", HEADER, FIRST);
-  const renewed = without(FIRST, PHONE).with(PASSPORT, "P7000001");
+  const renewed = withCell(without(FIRST, PHONE), PASSPORT, "P7000001");
   expect((await importSheet(f, "traveller", HEADER, renewed)).previewed).toEqual(["update"]);
   expect(await travellersOf(f)).toHaveLength(1);
 });
@@ -165,9 +167,12 @@ describe("uploading the same sheet again", () => {
   test("writes nothing when a request comes twice", async () => {
     const f = await setup();
     const first = await importSheet(f, "traveller", HEADER, ...rows);
+    expect(first.result).toMatchObject({ created: 2, updated: 0 });
     const before = await travellersOf(f);
-    const again = await importSheet(f, "traveller", HEADER, ...rows);
-    expect(again.result).toMatchObject({ created: first.result.created, updated: 0 });
+    expect((await importSheet(f, "traveller", HEADER, ...rows)).result).toMatchObject({
+      created: 2,
+      updated: 0,
+    });
     expect(await travellersOf(f)).toEqual(before);
   });
 });

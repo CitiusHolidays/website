@@ -1,4 +1,4 @@
 // This code-baked marker is the SHA-256 fingerprint of the deployable Convex source closure.
 // Update it only after reviewing the exact non-production deployment candidate.
 export const CONVEX_E2E_DEPLOYMENT_SOURCE_HASH =
-  "23884a7f75b09ded41d6216a1617ce3f942e56b12c0141444fd756c21f9a87fd";
+  "2dda2625c437309485a665d8d654467f94cdc8e4d13b164f261d4d808031c7dd";
