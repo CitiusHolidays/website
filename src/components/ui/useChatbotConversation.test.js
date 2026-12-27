@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { boundStoredMessages } from "./useChatbotConversation";
+import { boundStoredMessages, messagesToSend } from "./useChatbotConversation";
 
 describe("Chat history persistence bounds", () => {
   test("Keeps only the most recent messages and caps part text", () => {
@@ -25,5 +25,41 @@ describe("Chat history persistence bounds", () => {
       },
     ]);
     expect(longMessage[0]?.parts[0].text).toHaveLength(8000);
+  });
+});
+
+describe("What a question sends to the server", () => {
+  const conversation = (count, text = "hi") =>
+    Array.from({ length: count }, (_, index) => ({
+      id: `message-${index}`,
+      parts: [
+        { id: `tool-${index}`, type: "tool-citius" },
+        { id: `part-${index}`, text, type: "text" },
+      ],
+      role: index % 2 === 0 ? "user" : "assistant",
+      terminalState: "complete",
+    }));
+  const sentIds = (messages) => messagesToSend(messages).map(({ id }) => id);
+
+  test("sends a short conversation whole, as plain text", () => {
+    expect(messagesToSend(conversation(1))).toEqual([
+      { id: "message-0", parts: [{ text: "hi", type: "text" }], role: "user" },
+    ]);
+    expect(sentIds(conversation(19))).toHaveLength(19);
+  });
+
+  test("keeps the 11th question and later ones within 20 messages, from a question on", () => {
+    const sent = messagesToSend(conversation(21));
+    expect(sent).toHaveLength(19);
+    expect(sent[0]).toMatchObject({ id: "message-2", role: "user" });
+    expect(sent.at(-1).id).toBe("message-20");
+    expect(sentIds(conversation(61)).at(-1)).toBe("message-60");
+  });
+
+  test("fits long answers in any script into the 64 KB the server reads", () => {
+    const sent = messagesToSend(conversation(21, "यात्रा ".repeat(1000)));
+    expect(new TextEncoder().encode(JSON.stringify(sent)).length).toBeLessThan(60 * 1024);
+    expect(sent[0].role).toBe("user");
+    expect(sent.at(-1).id).toBe("message-20");
   });
 });

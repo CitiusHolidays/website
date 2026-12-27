@@ -1,10 +1,9 @@
 import { anyApi } from "convex/server";
 import { NextResponse } from "next/server";
 import { fetchAuthMutation, fetchAuthQuery } from "@/lib/auth-server";
+import { isPhoneNumber, PHONE_NUMBER_MESSAGE } from "@/lib/contact/phoneNumber";
 import { isCrossSiteBrowserRequest } from "@/lib/http/crossSiteRequest";
 import { withApiRequestLogging } from "@/lib/observability/api-log";
-
-const phoneRegex = /^(\+\d{1,3}[\s.-]?)?\(?([0-9]{3})\)?[\s.-]?([0-9]{3})[\s.-]?([0-9]{4})$/;
 
 async function handleProfileUpdate(request) {
   // Cookie-authenticated state change: refuse a forged cross-site browser request.
@@ -46,11 +45,8 @@ async function handleProfileUpdate(request) {
       );
     }
 
-    if (trimmedPhone && !phoneRegex.test(trimmedPhone)) {
-      return NextResponse.json(
-        { error: "Please provide a valid phone number (e.g., +1 555-123-4567)." },
-        { status: 400 }
-      );
+    if (trimmedPhone && !isPhoneNumber(trimmedPhone)) {
+      return NextResponse.json({ error: PHONE_NUMBER_MESSAGE }, { status: 400 });
     }
 
     const updated = await fetchAuthMutation(anyApi.userProfiles.updateMyProfile, {

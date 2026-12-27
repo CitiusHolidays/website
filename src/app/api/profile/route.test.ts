@@ -15,10 +15,10 @@ mock.module("@/lib/auth-server", () => ({
 
 const { PUT } = await import("./route");
 
-function put(headers: Record<string, string>) {
+function put(headers: Record<string, string>, phoneNumber = "") {
   return PUT(
     new Request("http://localhost/api/profile", {
-      body: JSON.stringify({ name: "A Traveller", phoneNumber: "" }),
+      body: JSON.stringify({ name: "A Traveller", phoneNumber }),
       headers: { "Content-Type": "application/json", ...headers },
       method: "PUT",
     })
@@ -42,5 +42,20 @@ describe("Profile route", () => {
 
     expect(response.status).toBe(200);
     expect(calls).toEqual(["query", "mutation"]);
+  });
+
+  test.each(["98765 43210", "+91 98765 43210", "09876543210"])(
+    "saves the phone number %s",
+    async (phoneNumber) => {
+      const response = await put({ "Sec-Fetch-Site": "same-origin" }, phoneNumber);
+      expect(response.status).toBe(200);
+      expect(calls).toEqual(["query", "mutation"]);
+    }
+  );
+
+  test("refuses a phone number that isn't one", async () => {
+    const response = await put({ "Sec-Fetch-Site": "same-origin" }, "call me");
+    expect(response.status).toBe(400);
+    expect(calls).toEqual(["query"]);
   });
 });

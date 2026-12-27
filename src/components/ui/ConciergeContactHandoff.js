@@ -515,6 +515,8 @@ function InboundContactHandoff({ sacredBharatContext, source, successMessage, tr
       sacredBharatContext,
       source,
     });
+    // Cloudflare accepts a token once, so every send uses it up, a failed one too.
+    turnstileToken.current = "";
     submissionKey.current = isSacredBharat
       ? await replaySafeSacredSubmissionKey(sacredBharatContext, payload)
       : submissionKey.current || crypto.randomUUID();
@@ -526,7 +528,6 @@ function InboundContactHandoff({ sacredBharatContext, source, successMessage, tr
           return;
         }
         setForm(initialForm(defaultDestination));
-        turnstileToken.current = "";
         formLoadedAt.current = Date.now();
         if (isSacredBharat) {
           clearSacredSubmissionKey(sacredBharatContext, activeSubmissionKey);
@@ -534,7 +535,6 @@ function InboundContactHandoff({ sacredBharatContext, source, successMessage, tr
         } else {
           submissionKey.current = crypto.randomUUID();
         }
-        setTurnstileGeneration((current) => current + 1);
         setStatus({
           message: successMessage,
           state: "success",
@@ -547,6 +547,7 @@ function InboundContactHandoff({ sacredBharatContext, source, successMessage, tr
         });
       })
       .finally(() => {
+        setTurnstileGeneration((current) => current + 1);
         sending.current = false;
       });
   };

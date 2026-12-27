@@ -9,6 +9,7 @@ import {
   User,
 } from "lucide-react";
 import { useEffect, useReducer, useRef } from "react";
+import { isPhoneNumber, PHONE_NUMBER_MESSAGE } from "@/lib/contact/phoneNumber";
 import { formatContactSubmissionError, readJsonError } from "@/lib/userFacingErrors";
 import AnimatedSubmitButton from "./AnimatedSubmitButton";
 import TurnstileWidget from "./TurnstileWidget";
@@ -25,6 +26,8 @@ const EMPTY_FORM_VALUES = {
   subject: "",
 };
 
+const EMAIL_PATTERN = /^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$/i;
+
 const INPUT_FIELDS = [
   {
     autoComplete: "name",
@@ -40,8 +43,8 @@ const INPUT_FIELDS = [
     label: "Email Address",
     name: "email",
     pattern: {
+      accepts: (value) => EMAIL_PATTERN.test(value),
       message: "Invalid email address",
-      value: /^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$/i,
     },
     required: "A valid email is required.",
     type: "email",
@@ -52,8 +55,8 @@ const INPUT_FIELDS = [
     label: "Phone Number",
     name: "phone",
     pattern: {
-      message: "Please enter a valid phone number (e.g., +1 555-123-4567)",
-      value: /^(\+\d{1,3}[\s.-]?)?\(?([0-9]{3})\)?[\s.-]?([0-9]{3})[\s.-]?([0-9]{4})$/,
+      accepts: isPhoneNumber,
+      message: PHONE_NUMBER_MESSAGE,
     },
     required: false,
     type: "tel",
@@ -107,7 +110,7 @@ function validateContactForm(values) {
     const value = values[field.name]?.trim() || "";
     if (field.required && !value) {
       nextErrors[field.name] = field.required;
-    } else if (field.pattern && value && !field.pattern.value.test(value)) {
+    } else if (field.pattern && value && !field.pattern.accepts(value)) {
       nextErrors[field.name] = field.pattern.message;
     }
   }
@@ -129,6 +132,7 @@ const INITIAL_FORM_STATE = {
   focusedField: null,
   formValues: EMPTY_FORM_VALUES,
   submitted: false,
+  turnstileGeneration: 0,
 };
 
 // Moves focus to the success message once, when it replaces the form.
@@ -170,12 +174,19 @@ function contactFormReducer(state, action) {
       };
     },
     SET_FOCUSED: () => ({ ...state, focusedField: action.field }),
-    START_ANOTHER: () => ({ ...state, announcement: "", buttonState: "idle", submitted: false }),
+    START_ANOTHER: () => ({
+      ...state,
+      announcement: "",
+      buttonState: "idle",
+      submitted: false,
+      turnstileGeneration: state.turnstileGeneration + 1,
+    }),
     SUBMIT_ERROR: () => ({
       ...state,
       announcement: action.announcement,
       buttonState: "error",
       errors: action.errors,
+      turnstileGeneration: state.turnstileGeneration + 1,
     }),
     SUBMIT_SUCCESS: () => ({
       announcement: "Your enquiry was received. Our team will contact you soon.",
@@ -184,6 +195,7 @@ function contactFormReducer(state, action) {
       focusedField: state.focusedField,
       formValues: EMPTY_FORM_VALUES,
       submitted: true,
+      turnstileGeneration: state.turnstileGeneration,
     }),
   };
   const reduce = reducers[action.type];
@@ -194,8 +206,8 @@ function contactFormReducer(state, action) {
 }
 
 function useModernContactForm(initialValues) {
-  const [{ announcement, formValues, errors, focusedField, buttonState, submitted }, dispatch] =
-    useReducer(contactFormReducer, initialValues, createInitialFormState);
+  const [state, dispatch] = useReducer(contactFormReducer, initialValues, createInitialFormState);
+  const { announcement, formValues, errors, focusedField, buttonState, submitted } = state;
   const turnstileTokenRef = useRef("");
   const formLoadedAtRef = useRef(0);
   const formRef = useRef(null);
@@ -269,6 +281,8 @@ function useModernContactForm(initialValues) {
 
     submittingRef.current = true;
     dispatch({ buttonState: "processing", type: "SET_BUTTON" });
+    // Cloudflare accepts a token once, so every send uses it up, a failed one too.
+    turnstileTokenRef.current = "";
     try {
       const { company, ...fields } = formValues;
       const response = await fetch("/api/inbound-intents", {
@@ -293,7 +307,6 @@ function useModernContactForm(initialValues) {
 
       if (response.ok) {
         dispatch({ type: "SUBMIT_SUCCESS" });
-        turnstileTokenRef.current = "";
         formLoadedAtRef.current = Date.now();
         submissionKeyRef.current = crypto.randomUUID();
       } else {
@@ -332,6 +345,7 @@ function useModernContactForm(initialValues) {
     onSubmit,
     startAnother,
     submitted,
+    turnstileGeneration: state.turnstileGeneration,
     updateFormValue,
   };
 }
@@ -379,6 +393,7 @@ function ContactEnquiryForm({ form, initialValues }) {
     messageRef,
     onSubmit,
     submitted,
+    turnstileGeneration,
     updateFormValue,
   } = form;
 
@@ -549,6 +564,7 @@ function ContactEnquiryForm({ form, initialValues }) {
 
       {TURNSTILE_SITE_KEY ? (
         <TurnstileWidget
+          key={turnstileGeneration}
           onError={handleTurnstileExpire}
           onExpire={handleTurnstileExpire}
           onVerify={handleTurnstileVerify}
