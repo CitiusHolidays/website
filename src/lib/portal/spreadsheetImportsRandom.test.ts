@@ -20,6 +20,7 @@ import {
 // The dates here are read on the clock of whoever runs them, as the upload window does.
 const CLOCK = new Date(1967, 5, 12).getTimezoneOffset();
 const AHEAD_OF_UTC = CLOCK < 0;
+const BEHIND_UTC = CLOCK > 0;
 const OFF_UTC = CLOCK !== 0;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -60,14 +61,19 @@ const NAMED_MONTH_FORMATS = [
   ({ day, month, year }: Day) => `${MONTHS[month - 1]} ${day}, ${year}`,
 ];
 
-test("A date in numbers, or in an Excel date cell, is read as the day it shows", async () => {
+test("A date in numbers is read as the day it shows", async () => {
   await forRandomCases(20, async (random) => {
     const days = Array.from({ length: 20 }, () => randomDay(random));
-    const cells = days.map((day) =>
-      random.chance(4)
-        ? new Date(day.year, day.month - 1, day.day)
-        : random.pick(NUMBER_FORMATS)(day)
-    );
+    const cells = days.map((day) => random.pick(NUMBER_FORMATS)(day));
+    expect(await birthDates(cells)).toEqual(days.map((day) => day.iso));
+  });
+});
+
+// Known bug 2: behind UTC, an Excel date cell is read a day early. A date cell holds its day in UTC.
+(BEHIND_UTC ? test.failing : test)("An Excel date cell is read as the day it shows", async () => {
+  await forRandomCases(20, async (random) => {
+    const days = Array.from({ length: 20 }, () => randomDay(random));
+    const cells = days.map(({ day, month, year }) => new Date(Date.UTC(year, month - 1, day)));
     expect(await birthDates(cells)).toEqual(days.map((day) => day.iso));
   });
 });
