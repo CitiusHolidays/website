@@ -3,11 +3,10 @@ import { useAction, useMutation } from "convex/react";
 import { useRef } from "react";
 import { useDueSoonMutation } from "@/components/portal/useDueSoonMutation";
 import {
-  chunkPassengerImportRows,
   combinePassengerImportBatchResults,
   digestPassengerImportSource,
-  otherPassportNumbersOf,
   type PassengerImportBatchProgress,
+  passengerImportBatches,
   runPassengerImportBatchSequence,
 } from "@/lib/portal/passengerImportClient";
 
@@ -243,14 +242,12 @@ export function usePortalWorkspaceMutations() {
   const previewPassengerImport = async (
     args: Parameters<typeof previewPassengerImportBatch>[0]
   ) => {
-    const batches = chunkPassengerImportRows(args.rows);
-    const otherPassportNumbers = otherPassportNumbersOf(batches);
+    const batches = passengerImportBatches(args.rows);
     const results = await Promise.all(
-      batches.map((rows, batchIndex) =>
+      batches.map((batch) =>
         previewPassengerImportBatch({
+          ...batch,
           jobCardId: args.jobCardId,
-          otherPassportNumbers: otherPassportNumbers[batchIndex],
-          rows,
         })
       )
     );
@@ -270,19 +267,19 @@ export function usePortalWorkspaceMutations() {
     args: Parameters<typeof commitPassengerImportBatch>[0],
     onBatchCompleted?: (progress: PassengerImportBatchProgress) => Promise<void> | void
   ) => {
-    const batches = chunkPassengerImportRows(args.rows);
+    const batches = passengerImportBatches(args.rows);
     if (batches.length === 0) {
       throw new Error("Passenger import requires at least one row");
     }
-    const otherPassportNumbers = otherPassportNumbersOf(batches);
     const sourceDigest = await digestPassengerImportSource(args.jobCardId, args.rows);
     const importKinds = Array.from(
       new Set(args.rows.map((row) => String(row.importKind ?? "passenger")))
     ).sort();
     const results = await runPassengerImportBatchSequence(
       batches,
-      async (rows, batchIndex, batchTotal) =>
+      async (batch, batchIndex, batchTotal) =>
         await commitPassengerImportBatch({
+          ...batch,
           jobCardId: args.jobCardId,
           operation: {
             batchIndex,
@@ -292,8 +289,6 @@ export function usePortalWorkspaceMutations() {
             sourceDigest,
             total: args.rows.length,
           },
-          otherPassportNumbers: otherPassportNumbers[batchIndex],
-          rows,
         }),
       onBatchCompleted
     );

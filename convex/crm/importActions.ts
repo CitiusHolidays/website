@@ -21,9 +21,10 @@ import {
   exportKindValidator,
   IMPORT_BATCH_SIZE,
   mergeRoomSummaries,
+  type OtherRowsOfSheet,
+  prepareOtherRows,
   preparePassengerRows,
   publicPassengerImportRow,
-  sheetPassportNumbers,
 } from "./importRows";
 import { IMPORT_WORKER_CONCURRENCY, mapWithConcurrency } from "./importWorkerPolicy";
 import type { PortalAccess } from "./lib";
@@ -36,6 +37,7 @@ import {
   commitPassengerImportAction,
   type PassengerImportCommitResult,
 } from "./passengerImportCommit";
+import { publicSheetMateValidator } from "./passengerImportMatching";
 import type { PassengerImportPreview } from "./passengerImportRows";
 import { canManagePassengerKinds, canViewPassengerKinds } from "./passengerKindPolicy";
 
@@ -46,9 +48,8 @@ const previewPassengerImportRowsRef = makeFunctionReference<
   {
     access: PortalAccess;
     jobCardId: Id<"jobCards">;
-    otherPassportNumbers: ReturnType<typeof sheetPassportNumbers>;
     rows: ReturnType<typeof preparePassengerRows>;
-  },
+  } & OtherRowsOfSheet,
   PassengerImportPreview
 >("crm/imports:previewPassengerImportRows");
 
@@ -94,6 +95,7 @@ export const previewPassengerImport = action({
   args: {
     jobCardId: v.id("jobCards"),
     otherPassportNumbers: v.optional(v.array(v.string())),
+    otherRows: v.optional(v.array(publicSheetMateValidator)),
     rows: v.array(publicPassengerImportRow),
   },
   handler: async (ctx, args): Promise<Infer<typeof passengerImportPreviewResultValidator>> => {
@@ -103,14 +105,14 @@ export const previewPassengerImport = action({
     const access = await requireImportAccess(ctx, args.rows);
     const preparedRows = preparePassengerRows(args.rows);
     const batches = chunkRows(preparedRows, IMPORT_BATCH_SIZE);
-    const otherPassportNumbers = sheetPassportNumbers(args.otherPassportNumbers);
+    const otherRowsOfSheet = prepareOtherRows(args);
     let roomSummary: Record<string, number> = {};
 
     const batchResults = await mapWithConcurrency(batches, IMPORT_WORKER_CONCURRENCY, (batch) =>
       ctx.runQuery(previewPassengerImportRowsRef, {
         access,
         jobCardId: args.jobCardId,
-        otherPassportNumbers,
+        ...otherRowsOfSheet,
         rows: batch,
       })
     );
@@ -120,9 +122,7 @@ export const previewPassengerImport = action({
 
     return {
       roomSummary,
-      rows: batchResults.flatMap((result) =>
-        result.rows.map(({ basis: _basis, sameNameTravellerIds: _sameName, ...row }) => row)
-      ),
+      rows: batchResults.flatMap((result) => result.rows),
     };
   },
   returns: passengerImportPreviewResultValidator,
@@ -142,6 +142,7 @@ export const commitPassengerImport = action({
       })
     ),
     otherPassportNumbers: v.optional(v.array(v.string())),
+    otherRows: v.optional(v.array(publicSheetMateValidator)),
     rows: v.array(publicPassengerImportRow),
   },
   handler: async (ctx, args): Promise<PassengerImportCommitResult> => {

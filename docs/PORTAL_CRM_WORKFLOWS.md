@@ -351,9 +351,11 @@ window lists it with the reason, before the upload and after it. There are two s
   one. The full name counts, and so do the surname and given names in either order. Give the row the
   passport number saved for the right guest and import again, or change the guest on the Job Card.
 - **It has a passport number that no guest has, and the guest it fits has their own saved number on
-  another row of the sheet.** Add the person to the Job Card with that number and import again.
+  another row of the sheet**, and neither birth date nor phone shows that they are two people. Add the person to the Job Card with that number and import again.
 
-A new passport number typed for the one guest who has the name still updates that guest.
+A new passport number typed for the one guest who has the name still updates that guest. Two rows with
+one name are two people: see
+[which guest a row changes](SPREADSHEET_OPERATIONS.md#which-guest-a-row-changes).
 
 A row with no passport details leaves the stored ones, their check and the passport status alone. The
 same goes for everything else a sheet leaves out or blank: see

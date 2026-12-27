@@ -490,7 +490,11 @@ describe("the saved passport details of the guest a row updates", () => {
 
   test("keep what two rows of one sheet each bring", async () => {
     const f = await asha(UNCHECKED);
-    const rows = [rowWith({ dateOfBirth: "1990-01-10" }), rowWith({ issueDate: "2023-02-02" })];
+    // Without the number, two rows with one name are two people.
+    const rows = [
+      rowWith({ dateOfBirth: "1990-01-10", number: KNOWN_NUMBER }),
+      rowWith({ issueDate: "2023-02-02", number: KNOWN_NUMBER }),
+    ];
     await commitRows(
       f,
       rows.map((row, index) => ({

@@ -28,19 +28,6 @@ export const passengerImportPreviewResultValidator = v.object({
   roomSummary: v.record(v.string(), v.number()),
   rows: v.array(v.object(importPreviewRowFields)),
 });
-/** The preview as the import itself reads it, with how each row found its guest. */
-export const passengerImportMatchesValidator = v.object({
-  guestsWithNumberOnSheet: v.array(v.id("travellers")),
-  roomSummary: v.record(v.string(), v.number()),
-  rows: v.array(
-    v.object({
-      ...importPreviewRowFields,
-      basis: v.union(v.literal("importKey"), v.literal("name"), v.literal("passport")),
-      sameNameTravellerIds: v.array(v.id("travellers")),
-    })
-  ),
-});
-
 const importErrorValidator = v.object({
   id: v.string(),
   kind: v.union(v.literal("retryable"), v.literal("terminal")),

@@ -83,9 +83,6 @@ export interface TravellerMatchIndex {
   byPassportHash: Map<string, TravellerDoc>;
 }
 
-/** What told a row's guest apart: the passport number, the import key, or only the name. */
-export type TravellerMatchBasis = "importKey" | "name" | "passport";
-
 /** The Job Card's guests as the preview looks them up. */
 export interface GuestIndex {
   byId: Map<Id<"travellers">, Doc<"travellers">>;
@@ -175,7 +172,13 @@ export const isNameOnlyKey = ({ fullName, importKey }: { fullName: string; impor
  * Whether a row without a passport number means this guest by surname and given names, in either
  * order. A sheet writes the surname first, and a guest may be stored the other way round.
  */
-export function fitsByNameParts(row: InternalPassengerImportRow, guest: TravellerNames) {
+export function fitsByNameParts(
+  row: Pick<
+    InternalPassengerImportRow,
+    "fullName" | "givenName" | "passportNumberHash" | "surname"
+  >,
+  guest: TravellerNames
+) {
   const keys = storedNameKeys(guest);
   return !row.passportNumberHash && sheetNameKeys(row).some((key) => keys.has(key));
 }

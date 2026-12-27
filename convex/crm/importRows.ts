@@ -10,6 +10,7 @@ import {
   internalPassengerImportRow as internalPassengerImportRowDefinition,
   publicPassengerImportRow as publicPassengerImportRowDefinition,
 } from "./importRowValidators";
+import type { publicSheetMateValidator } from "./passengerImportMatching";
 import { normalizePassportExpiryDate } from "./passportExpiry";
 import { normalizeIsoDate } from "./travellerGuardianPolicy";
 
@@ -77,9 +78,26 @@ function normalizePassport(passport: PublicPassengerImportRow["passport"], passp
 }
 
 /** What finds a guest by a passport number, for the numbers of a sheet's other batches. */
-export function sheetPassportNumbers(numbers: string[] = []) {
-  return numbers.map((number) => sheetPassportNumber(clean(number)));
+export type PublicSheetMate = Infer<typeof publicSheetMateValidator>;
+
+/** What the browser says of the sheet's rows that come in other batches, as the preview reads it. */
+export function prepareOtherRows({
+  otherPassportNumbers = [],
+  otherRows = [],
+}: {
+  otherPassportNumbers?: string[];
+  otherRows?: PublicSheetMate[];
+}) {
+  return {
+    otherPassportNumbers: otherPassportNumbers.map((number) => sheetPassportNumber(clean(number))),
+    otherRows: otherRows.map(({ dateOfBirth, passportNumber, ...row }) => ({
+      ...row,
+      ...sheetPassportNumber(clean(passportNumber)),
+      ...propertiesWhen(dateOfBirth, () => ({ birthDate: dateOfBirth })),
+    })),
+  };
 }
+export type OtherRowsOfSheet = ReturnType<typeof prepareOtherRows>;
 
 function sheetPassportNumber(passportNumber: string) {
   const { lastFour: passportLastFour, passportNumberHash } = passportNumberFacts(passportNumber);

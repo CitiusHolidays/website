@@ -19,8 +19,8 @@ import {
   flightItineraryListPageResultValidator,
   guardianImportLinkResultValidator,
   passengerExportOperationListValidator,
-  passengerImportMatchesValidator,
   passengerImportOperationListValidator,
+  passengerImportPreviewResultValidator,
 } from "./importReturnContracts";
 import { exportKindValidator, internalPassengerImportRow } from "./importRowValidators";
 import { purgeExpiredPassengerExportsHandler } from "./passengerExportCleanup";
@@ -43,6 +43,7 @@ import {
   passengerExportPassportPageValidator,
   passengerExportSourcePageValidator,
 } from "./passengerExportSourceContract";
+import { sheetMateValidator, sheetPassportNumberValidator } from "./passengerImportMatching";
 import {
   beginPassengerImportOperationHandler,
   completePassengerImportOperationHandler,
@@ -61,7 +62,6 @@ import {
   importRowResultValidator,
   passengerImportBatchResultValidator,
   previewPassengerImportRowsHandler,
-  sheetPassportNumberValidator,
 } from "./passengerImportRows";
 import { resolveImportedGuardianLinksHandler } from "./travellerGuardians";
 
@@ -70,10 +70,11 @@ export const previewPassengerImportRows = internalQuery({
     access: portalAccessArgumentValidator,
     jobCardId: v.id("jobCards"),
     otherPassportNumbers: v.optional(v.array(sheetPassportNumberValidator)),
+    otherRows: v.optional(v.array(sheetMateValidator)),
     rows: v.array(internalPassengerImportRow),
   },
   handler: previewPassengerImportRowsHandler,
-  returns: passengerImportMatchesValidator,
+  returns: passengerImportPreviewResultValidator,
 });
 
 export const commitPassengerImportRow = internalMutation({

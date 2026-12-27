@@ -45,6 +45,7 @@ The durable operation records total, processed, remaining, created, updated, fai
 Batch failures are classified separately:
 
 - Retryable failures are temporary infrastructure outcomes such as timeouts, rate limits, unavailable services, or conflicts. Retry the same operation and batch identity.
+- A receipt answers a request that comes twice without writing again. When a guest that the batch saved has been deleted since, the batch is imported again, so uploading the same sheet brings them back.
 - Terminal failures are invalid or unrecoverable row outcomes. Correct the source content; do not manufacture a new identity merely to bypass the receipt.
 
 Each row is atomic. A later Visa, Passport, PNR, Vendor, Ticket, or metric-scheduling failure rolls back that row instead of leaving partial dependent data.
@@ -60,21 +61,27 @@ number is found whether it was saved with spaces or without. An import key that 
 counts as the name. The name is the full name, or for a row without a number the surname and given
 names in either order. A row that finds nobody adds a guest.
 
+Two rows with one name are two people. Each saved guest goes to one row at most: the row that fits
+their birth date and phone best, then the first. The other row adds a guest. Where only one row has the
+name of the only guest with it, the row can bring that guest a new phone or a corrected birth date, but
+when both differ it adds a guest. A row with another passport number than the guest's adds a guest too,
+unless the birth date is the same: then the passport is a new one.
+
 Import refuses two kinds of row, because the wrong guest could lose their passport details. A refused
 row changes nobody and adds nobody. The preview and the reconciliation report both give the reason.
 
 | Refused row | What to do |
 | --- | --- |
 | Neither its number nor its import key belongs to a guest, and two or more guests have its name: the same full name, or the same surname and given names in either order | Give the row the passport number saved for the right guest, or change the guest on the Job Card |
-| No guest has its number, and the guest it fits has their own saved number on another row of the sheet | Add the person to the Job Card with that number, then import again |
+| No guest has its number, the guest it fits has their own saved number on another row of the sheet, and neither birth date nor phone shows that they are two people | Add the person to the Job Card with that number, then import again |
 
 A row that finds its guest can also change their full name, surname or given names. If the guest's
 passport was verified, the check then goes back to pending, even when the details stay as they are. The
 preview and the report say that the name changed and that staff must check the passport again. A row
 for a guest with no verified passport changes the name without a message.
 
-The browser sends each 50-row request the passport numbers of the other requests, so the second rule
-covers the whole sheet. The server hashes them on arrival and stores and logs none of them.
+The browser sends each 50-row request the passport numbers of the other requests, and the names, birth
+dates and phones of those rows that share a name with a row in it. So these rules cover the whole sheet. The server hashes them on arrival and stores and logs none of them.
 
 ### What a row leaves alone
 
