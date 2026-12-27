@@ -4,8 +4,12 @@ import {
   combinePassengerImportBatchResults,
   digestPassengerImportSource,
   otherPassportNumbersOf,
+  passengerImportCommitRequests,
+  passengerImportPreviewRequests,
   runPassengerImportBatchSequence,
 } from "./passengerImportClient";
+
+const DIGEST_PATTERN = /^[0-9a-f]{64}$/;
 
 describe("Passenger import client batching", () => {
   test("Keeps every row while bounding each request", () => {
@@ -62,6 +66,74 @@ describe("Passenger import client batching", () => {
       "commit:2:c",
       "progress:3/3",
     ]);
+  });
+
+  test("Builds one preview request per batch with the other rows' numbers and source digest", async () => {
+    const rows = Array.from({ length: 51 }, (_, index) => ({
+      id: `row-${index}`,
+      importKind: "passport",
+      passport: { number: index === 0 || index === 50 ? "X0000001" : "" },
+    }));
+    const previews = await passengerImportPreviewRequests("job-1", rows);
+    const commits = await passengerImportCommitRequests("job-1", rows);
+    expect(previews.map((request) => request.rows.length)).toEqual([50, 1]);
+    expect(previews.map((request) => request.otherPassportNumbers)).toEqual([
+      ["X0000001"],
+      ["X0000001"],
+    ]);
+    expect(previews.map((request) => request.sourceDigest)).toEqual([
+      expect.stringMatching(DIGEST_PATTERN),
+      expect.stringMatching(DIGEST_PATTERN),
+    ]);
+    expect(previews[0]?.sourceDigest).toBe(previews[1]?.sourceDigest);
+    expect(previews[0]?.sourceDigest).toBe(commits[0]?.operation.sourceDigest);
+    expect(previews.flatMap((request) => request.rows)).toEqual(rows);
+  });
+
+  test("Carries each commit batch every row and its manifest without client refusal text", async () => {
+    const rows = Array.from({ length: 51 }, (_, index) => ({
+      id: `row-${index}`,
+      importKind: index % 2 ? "passport" : "passenger",
+      passport: { number: index === 7 || index === 50 ? "X0000001" : "" },
+    }));
+    const requests = await passengerImportCommitRequests("job-1", rows);
+    expect(requests.map((request) => request.rows.length)).toEqual([50, 1]);
+    expect(requests.map((request) => "refusedRows" in request)).toEqual([false, false]);
+    expect(requests[0]?.operation).toEqual({
+      batchIndex: 0,
+      batchTotal: 2,
+      complete: false,
+      importKinds: ["passenger", "passport"],
+      sourceDigest: expect.stringMatching(DIGEST_PATTERN),
+      total: 51,
+    });
+    expect(requests[1]?.operation).toMatchObject({
+      batchIndex: 1,
+      batchTotal: 2,
+      complete: true,
+      importKinds: ["passenger", "passport"],
+      total: 51,
+    });
+    expect(requests[0]?.operation.sourceDigest).toBe(requests[1]?.operation.sourceDigest);
+    expect(requests.map((request) => request.otherPassportNumbers)).toEqual([
+      ["X0000001"],
+      ["X0000001"],
+    ]);
+    expect(requests.flatMap((request) => request.rows)).toEqual(rows);
+  });
+
+  test("Sends commit requests without client refusal fields and refuses an empty import", async () => {
+    const rows = [{ id: "row-1", importKind: "passport", passport: { number: "" } }];
+    const single = await passengerImportCommitRequests("job-1", rows);
+    expect(single).toHaveLength(1);
+    expect(single[0]).not.toHaveProperty("refusedRows");
+    expect(single[0]?.operation).toMatchObject({
+      batchIndex: 0,
+      batchTotal: 1,
+      complete: true,
+      total: 1,
+    });
+    await expect(passengerImportCommitRequests("job-1", [])).rejects.toThrow("at least one row");
   });
 
   test("Combines bounded batch results into the existing modal contract", () => {

@@ -122,6 +122,7 @@ export async function claimPassengerImportOperationBatchHandler(
       createdAt: now,
       errorSummary: { retryable: 0, terminal: 0 },
       failed: 0,
+      introducedPassports: [],
       operationId: args.operationId,
       processed: 0,
       remaining: args.rowCount,

@@ -15,6 +15,7 @@ import {
 import { createActivity, jobCardRecordGrant, PERMISSIONS, type PortalAccess } from "./lib";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { pendingPassportCheck } from "./lib/passportCheckRules";
+import { passportFieldNames } from "./lib/passportFields";
 import {
   fullNameKey,
   sameTravellerName,
@@ -29,6 +30,7 @@ import {
   type PassportWritePlan,
   passportDetailsOf,
   planPassportWrite,
+  readPassportPayload,
 } from "./passportDetailsWrite";
 import {
   isPnrInGroup,
@@ -91,7 +93,8 @@ export interface GuestIndex {
   byImportKey: Map<string, Doc<"travellers">>;
   /** The guests under each of their `sharedNameKeys`; one key may name several. */
   byName: Map<string, Doc<"travellers">[]>;
-  byPassportHash: Map<string, Doc<"travellers">>;
+  /** Every guest holding each passport number hash; two guests can hold the same one. */
+  byPassportHash: Map<string, Doc<"travellers">[]>;
   passports: Map<Id<"travellers">, Doc<"passportDetails">>;
 }
 
@@ -157,7 +160,9 @@ export async function buildGuestIndex(
       index.passports.set(guest._id, passport);
     }
     if (passport?.passportNumberHash) {
-      index.byPassportHash.set(passport.passportNumberHash, guest);
+      const holders = index.byPassportHash.get(passport.passportNumberHash) ?? [];
+      holders.push(guest);
+      index.byPassportHash.set(passport.passportNumberHash, holders);
     }
   }
   return index;
@@ -605,6 +610,10 @@ function addImportSourceFields(patch: RuntimeObject, row: InternalPassengerImpor
   patch.contactNo = trimmed(row.contactNo);
 }
 
+/** A row with no passport details leaves the guest's passport status as it was. */
+const rowBringsPassportDetails = (row: InternalPassengerImportRow) =>
+  Boolean(row.encryptedPassportPayload);
+
 function addPassengerFields(patch: RuntimeObject, row: InternalPassengerImportRow) {
   patch.travelHub = trimmed(row.travelHub);
   patch.foodPreference = row.foodPreference;
@@ -613,7 +622,9 @@ function addPassengerFields(patch: RuntimeObject, row: InternalPassengerImportRo
   patch.roomType = resolveRoomCategory(row.roomType) ?? row.roomType;
   patch.visaRequired = row.visaRequired;
   patch.domesticTravelRequired = row.domesticTravelRequired ?? false;
-  patch.passportStatus = trimmed(row.passportStatus, "Pending");
+  if (rowBringsPassportDetails(row)) {
+    patch.passportStatus = trimmed(row.passportStatus, "Pending");
+  }
   patch.specialRequests = trimmed(row.specialRequests);
 }
 
@@ -633,13 +644,13 @@ function addRoomingFields(patch: RuntimeObject, row: InternalPassengerImportRow)
   } else if (includeText(row.hotelAllocation)) {
     patch.hotelAllocation = row.hotelAllocation.trim();
   }
-  if (includeText(row.passportStatus)) {
+  if (rowBringsPassportDetails(row) && includeText(row.passportStatus)) {
     patch.passportStatus = row.passportStatus.trim();
   }
 }
 
 function addPassportFields(patch: RuntimeObject, row: InternalPassengerImportRow) {
-  if (includeText(row.passportStatus)) {
+  if (rowBringsPassportDetails(row) && includeText(row.passportStatus)) {
     patch.passportStatus = row.passportStatus.trim();
   }
 }
@@ -994,19 +1005,25 @@ export async function planImportedPassport(
   existing: Doc<"passportDetails"> | null,
   mergedPayload?: string
 ): Promise<PassportWritePlan | null> {
-  return row.encryptedPassportPayload
-    ? await planPassportWrite({
-        existing,
-        incoming: {
-          encryptedPayload: row.encryptedPassportPayload,
-          expiryDate: row.passportExpiryDate,
-          lastFour: row.passportLastFour,
-          passportNumberHash: row.passportNumberHash,
-        },
-        mergedPayload,
-        verified: existing?.checkStatus === "verified",
-      })
-    : null;
+  if (!row.encryptedPassportPayload) {
+    return null;
+  }
+  const fields = await readPassportPayload(row.encryptedPassportPayload);
+  if (fields && passportFieldNames(fields).length === 0) {
+    return null;
+  }
+  return await planPassportWrite({
+    existing,
+    incoming: {
+      encryptedPayload: row.encryptedPassportPayload,
+      expiryDate: row.passportExpiryDate,
+      lastFour: row.passportLastFour,
+      passportNumberHash: row.passportNumberHash,
+    },
+    incomingFields: fields,
+    mergedPayload,
+    verified: existing?.checkStatus === "verified",
+  });
 }
 
 /**

@@ -332,6 +332,16 @@ describe("reading details into the scan", () => {
     expect(storedFields(stored.detailsCiphertext)).toEqual(ASHA_FIELDS);
   });
 
+  test("an issue date that is today in India is kept just after midnight there", async () => {
+    // 19:00 UTC is 00:30 the next day in India.
+    vi.setSystemTime(Date.parse("2026-12-26T19:00:00Z"));
+    const { h, row } = await scanned({ ...ASHA, issue: "2026-12-27" });
+    expect(row("file-asha").detailsRead).toContain("issueDate");
+    expect(row("file-asha").detailsWarnings).not.toContain("issueDate_mismatch");
+    const [stored] = await rowsOf(h, "passportNameScanResults");
+    expect(storedFields(stored.detailsCiphertext)?.issueDate).toBe("2026-12-27");
+  });
+
   test("a page whose name alone can be read holds no ciphertext", async () => {
     const h = await seed();
     await connect(h);

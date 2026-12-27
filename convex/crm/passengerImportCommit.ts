@@ -21,6 +21,7 @@ import {
 import {
   classifyImportError,
   GUEST_ON_ANOTHER_ROW_MESSAGE,
+  IMPORT_CONFLICT_MESSAGE,
   type ImportBatchResult,
   passportHashesOf,
   publicImportErrorMessage,
@@ -31,7 +32,7 @@ import {
   summarizeImportBatchResults,
 } from "./importWorkerPolicy";
 import type { PortalAccess } from "./lib";
-import { fullNameKey, sharedNameKeys } from "./lib/travellerNames";
+import { sameTravellerName, sharedNameKeys } from "./lib/travellerNames";
 import type { RecordPassengerImportBatchArgs } from "./passengerImportOperations";
 import type {
   claimPassengerImportOperationBatchHandler,
@@ -39,6 +40,8 @@ import type {
 } from "./passengerImportReceipts";
 import type {
   commitPassengerImportRowHandler,
+  PassengerImportMatchDecision,
+  PassengerImportOperationBatch,
   PassengerImportPreview,
 } from "./passengerImportRows";
 
@@ -126,15 +129,22 @@ type StoredPassengerImportBatch = Awaited<ReturnType<typeof getPassengerImportBa
 
 /**
  * What the batch knows about the Job Card's guests: what the preview found, kept up to date with
- * the rows it has committed since.
+ * the rows it has committed since. Each row's preview match stays its own; only rows that previewed
+ * with nobody can follow an earlier row of this batch by name or import key.
  */
 interface RowMatchState {
+  /** All same-batch guests by passport number, one entry per row that wrote one. */
+  batchNumberMatches: Map<
+    string,
+    Array<{ row: InternalPassengerImportRow; travellerId: Id<"travellers"> }>
+  >;
   byImportKey: Map<string, Id<"travellers">>;
-  byPassportHash: Map<string, Id<"travellers">>;
   /** The guest each row means by its name alone. */
   meant: Map<string, Id<"travellers">>;
   /** Every guest each row can mean by its name; one row can name several. */
   named: Map<string, Set<Id<"travellers">>>;
+  /** The guest the preview matched to each row by its own passport number. */
+  numberMatches: Map<string, Id<"travellers">>;
   /** Why the preview refused a row. Nothing an earlier row of the batch does makes it safe. */
   refused: Map<string, string>;
   rows: InternalPassengerImportRow[];
@@ -147,10 +157,11 @@ function matchStateFrom(
   rows: InternalPassengerImportRow[]
 ): RowMatchState {
   const state: RowMatchState = {
+    batchNumberMatches: new Map(),
     byImportKey: new Map(),
-    byPassportHash: new Map(),
     meant: new Map(),
     named: new Map(),
+    numberMatches: new Map(),
     refused: new Map(),
     rows,
     withNumberOnSheet: new Set(preview.guestsWithNumberOnSheet),
@@ -171,9 +182,7 @@ function matchStateFrom(
     if (basis === "importKey") {
       state.byImportKey.set(row.importKey, travellerId);
     } else if (basis === "passport") {
-      for (const passportHash of passportHashesOf(row)) {
-        state.byPassportHash.set(passportHash, travellerId);
-      }
+      state.numberMatches.set(id, travellerId);
     } else {
       state.meant.set(id, travellerId);
     }
@@ -266,6 +275,17 @@ function emptyBatchResult(batchId: string, accepted: number): ImportBatchResult 
   };
 }
 
+/** The guests of this batch an earlier exact-name row gave this row's passport number. */
+function batchNumberMatchIds(state: RowMatchState, row: InternalPassengerImportRow) {
+  return new Set(
+    passportHashesOf(row).flatMap((passportHash) =>
+      (state.batchNumberMatches.get(passportHash) ?? [])
+        .filter((candidate) => sameTravellerName(candidate.row, row))
+        .map((candidate) => candidate.travellerId)
+    )
+  );
+}
+
 /**
  * The guest a row means, by number, by import key and then by name, as the preview found them or an
  * earlier row of the batch made them. Two kinds of row are refused, because the wrong guest could
@@ -273,18 +293,20 @@ function emptyBatchResult(batchId: string, accepted: number): ImportBatchResult 
  * has for a guest whose own number is on another row.
  */
 function expectedTravellerId(state: RowMatchState, row: InternalPassengerImportRow) {
-  const byNumber = passportHashesOf(row)
-    .map((passportHash) => state.byPassportHash.get(passportHash))
-    .find(Boolean);
-  if (byNumber) {
-    return byNumber;
-  }
   const refusal = state.refused.get(row.id);
   if (refusal) {
     throw new ConvexError(refusal);
   }
+  const previewNumber = state.numberMatches.get(row.id);
+  if (previewNumber) {
+    return previewNumber;
+  }
+  const batchNumberMatches = batchNumberMatchIds(state, row);
+  if (batchNumberMatches.size === 1) {
+    return [...batchNumberMatches][0];
+  }
   const keyed = state.byImportKey.get(row.importKey);
-  if (!keyed && (state.named.get(row.id)?.size ?? 0) > 1) {
+  if (!keyed && (batchNumberMatches.size > 1 || (state.named.get(row.id)?.size ?? 0) > 1)) {
     throw new ConvexError(SAME_NAME_GUESTS_MESSAGE);
   }
   const match = keyed ?? state.meant.get(row.id);
@@ -305,7 +327,7 @@ function recordGuestName(
     if ([...sharedNameKeys(row)].some((key) => keys.has(key))) {
       state.named.set(row.id, (state.named.get(row.id) ?? new Set()).add(travellerId));
     }
-    if (fullNameKey(row) === fullNameKey(saved)) {
+    if (sameTravellerName(row, saved)) {
       state.meant.set(row.id, travellerId);
     }
   }
@@ -325,7 +347,13 @@ function recordSuccessfulRow(
   result.roomSummary = mergeRoomSummaries(result.roomSummary, rowResult.roomSummary);
   recordGuestName(state, row, rowResult.travellerId);
   if (row.passportNumberHash) {
-    state.byPassportHash.set(row.passportNumberHash, rowResult.travellerId);
+    const entry = { row, travellerId: rowResult.travellerId };
+    for (const passportHash of passportHashesOf(row)) {
+      state.batchNumberMatches.set(passportHash, [
+        ...(state.batchNumberMatches.get(passportHash) ?? []),
+        entry,
+      ]);
+    }
   }
 }
 
@@ -368,8 +396,9 @@ async function commitRow(
   ctx: ActionCtx,
   args: {
     access: PortalAccess;
-    expectedTravellerId?: Id<"travellers">;
     jobCardId: Id<"jobCards">;
+    matchDecision: PassengerImportMatchDecision;
+    operationBatch: PassengerImportOperationBatch;
     row: InternalPassengerImportRow;
   }
 ): Promise<CommittedPassengerRow> {
@@ -380,6 +409,9 @@ async function commitRow(
       internal.crm.imports.commitPassengerImportRow,
       { ...args, ...propertiesWhen(mergedPassportPayload, () => ({ mergedPassportPayload })) }
     );
+    if ("conflictMessage" in result) {
+      throw new ConvexError(result.conflictMessage);
+    }
     if (result.mergePassportWith === undefined) {
       return result;
     }
@@ -396,6 +428,8 @@ async function commitPreparedRow(
   access: PortalAccess,
   jobCardId: Id<"jobCards">,
   batchId: string,
+  batchIndex: number,
+  operationId: Id<"passengerImportOperations">,
   rowIndex: number,
   row: InternalPassengerImportRow,
   state: RowMatchState,
@@ -405,8 +439,9 @@ async function commitPreparedRow(
     const matchId = expectedTravellerId(state, row);
     const rowResult = await commitRow(ctx, {
       access,
-      ...propertiesWhen(matchId, () => ({ expectedTravellerId: matchId })),
       jobCardId,
+      matchDecision: matchId ? { action: "update", travellerId: matchId } : { action: "create" },
+      operationBatch: { batchId, batchIndex, operationId },
       row,
     });
     recordSuccessfulRow(state, result, row, rowResult);
@@ -420,10 +455,18 @@ async function recordBatchResult(
   jobCardId: Id<"jobCards">,
   operationId: Id<"passengerImportOperations">,
   batchIndex: number,
+  batch: InternalPassengerImportRow[],
   result: ImportBatchResult
 ) {
   // SAFETY: the preceding guard restricts result.status to completed or retryable.
   const status = result.status as "completed" | "retryable";
+  const conflictedRowIds = result.errors.flatMap(({ id, message }) => {
+    if (message !== IMPORT_CONFLICT_MESSAGE) {
+      return [];
+    }
+    const row = batch[rowIndexOf(result.batchId, id)];
+    return row ? [row.id] : [];
+  });
   await ctx.runMutation(internal.crm.imports.finalizePassengerImportBatch, {
     accepted: result.accepted,
     batchId: result.batchId,
@@ -442,6 +485,7 @@ async function recordBatchResult(
     accepted: result.accepted,
     batchId: result.batchId,
     batchIndex,
+    conflictedRowIds,
     created: result.created,
     errorSummary: result.errors.reduce(
       (counts, error) => {
@@ -451,6 +495,8 @@ async function recordBatchResult(
       { retryable: 0, terminal: 0 }
     ),
     failed: result.failed,
+    // Row mutations already recorded each introduced passport in its own batch transaction.
+    introducedPassports: [],
     operationId,
     processed: result.processed,
     remaining: result.remaining,
@@ -512,10 +558,26 @@ async function processClaimedBatch(
     return { ...earlier, rowResults: failedBefore(earlier.errors) };
   }
   const resumed = earlier && resumeImportBatch(earlier, batch.length);
+  const receiptConflictedRowIds = (earlier?.errors ?? []).flatMap(({ id, message }) => {
+    if (message !== IMPORT_CONFLICT_MESSAGE) {
+      return [];
+    }
+    const row = batch[rowIndexOf(batchId, id)];
+    return row ? [row.id] : [];
+  });
 
   const preview: PassengerImportPreview = await ctx.runQuery(
     internal.crm.imports.previewPassengerImportRows,
-    { access, jobCardId, otherPassportNumbers, rows: batch }
+    {
+      access,
+      ...propertiesWhen(receiptConflictedRowIds.length > 0, () => ({
+        conflictedRowIds: receiptConflictedRowIds,
+      })),
+      jobCardId,
+      operationId,
+      otherPassportNumbers,
+      rows: batch,
+    }
   );
   const state = matchStateFrom(preview, batch);
   const result = resumed ? resumed.result : emptyBatchResult(batchId, batch.length);
@@ -525,10 +587,21 @@ async function processClaimedBatch(
       continue;
     }
     // biome-ignore lint/performance/noAwaitInLoops: dependent identity matches must commit in source order.
-    await commitPreparedRow(ctx, access, jobCardId, batchId, rowIndex, row, state, result);
+    await commitPreparedRow(
+      ctx,
+      access,
+      jobCardId,
+      batchId,
+      batchIndex,
+      operationId,
+      rowIndex,
+      row,
+      state,
+      result
+    );
   }
   result.status = result.remaining > 0 ? "retryable" : "completed";
-  await recordBatchResult(ctx, jobCardId, operationId, batchIndex, result);
+  await recordBatchResult(ctx, jobCardId, operationId, batchIndex, batch, result);
   return result;
 }
 

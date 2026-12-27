@@ -108,14 +108,23 @@ const FULL_DATE_DIGITS = 8;
 /** "12 August 1974": with the month as a word, a day is never taken for a month. */
 function dateInWords(value: string) {
   const [, year, month, day] = ISO_DAY.exec(value) ?? [];
-  return day
-    ? new Date(Date.UTC(Number(year), Number(month) - 1, Number(day))).toLocaleDateString("en-GB", {
-        day: "numeric",
-        month: "long",
-        timeZone: "UTC",
-        year: "numeric",
-      })
-    : "";
+  if (!day) {
+    return "";
+  }
+  const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+  if (
+    date.getUTCFullYear() !== Number(year) ||
+    date.getUTCMonth() !== Number(month) - 1 ||
+    date.getUTCDate() !== Number(day)
+  ) {
+    return "";
+  }
+  return date.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "long",
+    timeZone: "UTC",
+    year: "numeric",
+  });
 }
 
 /** A field's value as text, for someone who may only look. */

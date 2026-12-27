@@ -20,6 +20,7 @@ import { extractPassportDetails } from "./lib/passportDetailsExtraction";
 import { extractPassportName } from "./lib/passportNameExtraction";
 import type { fileOutcomeValidator } from "./passportNameScans";
 import { PASSPORT_NAME_SCAN_FILE_CAP } from "./passportNameScanValidators";
+import { indiaCalendarDate } from "./referenceTimePolicy";
 
 /**
  * The Passport Name Scan's Google Drive work (ADR 0021, ADR 0022), in small scheduled batches.
@@ -212,7 +213,7 @@ async function readOneFile(
   if (!name.ok) {
     return { failureCode: name.failure, kind: "failure" };
   }
-  const details = extractPassportDetails(ocr.text, new Date().toISOString().slice(0, 10));
+  const details = extractPassportDetails(ocr.text, indiaCalendarDate(Date.now()));
   return {
     detailsCiphertext:
       details.fieldsRead.length > 0 ? encryptPassportFields(details.fields) : undefined,

@@ -596,6 +596,84 @@ describe("Mounted spreadsheet modal loading boundary", () => {
     }
   });
 
+  test("Sends every row with the upload and no client refusal strings", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const commits = [];
+    const commitPassengerImport = (args) => {
+      commits.push(args);
+      return {
+        batches: [],
+        created: 1,
+        failed: 1,
+        rowResults: [
+          {
+            disposition: "failed",
+            fullName: "Anna Eriksson",
+            id: "row-1",
+            message: "Two guests have this name.",
+          },
+          { disposition: "created", fullName: "Asha Rao", id: "row-2" },
+        ],
+        total: 2,
+        updated: 0,
+      };
+    };
+    try {
+      await act(async () =>
+        root.render(
+          <PortalToastProvider>
+            <PortalConfirmProvider>
+              <PassengerImportModal
+                close={doNothing}
+                commitPassengerImport={commitPassengerImport}
+                jobCards={[{ id: "jobCards_1", jobCode: "JC-0001" }]}
+                open
+                parseWorkbookFile={async () => ({
+                  errors: [],
+                  rows: [
+                    {
+                      fullName: "Anna Eriksson",
+                      id: "row-1",
+                      sourceRowNumber: 2,
+                      sourceSheet: "G",
+                    },
+                    {
+                      fullName: "Asha Rao",
+                      id: "row-2",
+                      sourceRowNumber: 3,
+                      sourceSheet: "G",
+                    },
+                  ],
+                  skipped: [],
+                })}
+                previewPassengerImport={async () => ({
+                  rows: [
+                    { action: "refuse", id: "row-1", message: "Two guests have this name." },
+                    { action: "update", id: "row-2", message: "The saved details stay." },
+                  ],
+                })}
+              />
+            </PortalConfirmProvider>
+          </PortalToastProvider>
+        )
+      );
+      await until(dialogIsIn);
+      await chooseFile("guests.xlsx");
+      await chooseJobCard("JC-0001");
+      await until(() => document.body.textContent.includes("1 not uploaded"));
+      await act(async () => buttonNamed(document, "Upload Passengers").click());
+      await until(() => commits.length === 1);
+      expect(commits[0]).toMatchObject({ jobCardId: "jobCards_1" });
+      expect(commits[0]).not.toHaveProperty("refusedRows");
+      expect(commits[0].rows.map(({ id }) => id)).toEqual(["row-1", "row-2"]);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
   test.each([
     ["passenger", (props) => <PassengerImportModal {...props} />],
     ["flight", (props) => <FlightImportModal {...props} />],

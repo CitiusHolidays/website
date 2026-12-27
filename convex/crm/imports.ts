@@ -54,6 +54,8 @@ import {
   importErrorResultValidator,
   importRowResultValidator,
   passengerImportBatchResultValidator,
+  passengerImportMatchDecisionValidator,
+  passengerImportOperationBatchValidator,
   previewPassengerImportRowsHandler,
   sheetPassportNumberValidator,
 } from "./passengerImportRows";
@@ -62,9 +64,12 @@ import { resolveImportedGuardianLinksHandler } from "./travellerGuardians";
 export const previewPassengerImportRows = internalQuery({
   args: {
     access: portalAccessArgumentValidator,
+    conflictedRowIds: v.optional(v.array(v.string())),
     jobCardId: v.id("jobCards"),
+    operationId: v.optional(v.id("passengerImportOperations")),
     otherPassportNumbers: v.optional(v.array(sheetPassportNumberValidator)),
     rows: v.array(internalPassengerImportRow),
+    sourceDigest: v.optional(v.string()),
   },
   handler: previewPassengerImportRowsHandler,
   returns: passengerImportMatchesValidator,
@@ -75,7 +80,9 @@ export const commitPassengerImportRow = internalMutation({
     access: portalAccessArgumentValidator,
     expectedTravellerId: v.optional(v.id("travellers")),
     jobCardId: v.id("jobCards"),
+    matchDecision: v.optional(passengerImportMatchDecisionValidator),
     mergedPassportPayload: v.optional(v.string()),
+    operationBatch: v.optional(passengerImportOperationBatchValidator),
     row: internalPassengerImportRow,
   },
   handler: commitPassengerImportRowHandler,
@@ -93,7 +100,8 @@ export const commitPassengerImportRow = internalMutation({
       travellerId: v.id("travellers"),
       updated: v.number(),
     }),
-    v.object({ mergePassportWith: v.string() })
+    v.object({ mergePassportWith: v.string() }),
+    v.object({ conflictMessage: v.string() })
   ),
 });
 
@@ -173,9 +181,13 @@ export const recordPassengerImportOperationBatch = internalMutation({
     accepted: v.number(),
     batchId: v.string(),
     batchIndex: v.number(),
+    conflictedRowIds: v.optional(v.array(v.string())),
     created: v.number(),
     errorSummary: v.object({ retryable: v.number(), terminal: v.number() }),
     failed: v.number(),
+    introducedPassports: v.optional(
+      v.array(v.object({ passportNumberHash: v.string(), travellerId: v.id("travellers") }))
+    ),
     operationId: v.id("passengerImportOperations"),
     processed: v.number(),
     remaining: v.number(),

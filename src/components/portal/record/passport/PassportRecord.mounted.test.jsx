@@ -131,3 +131,41 @@ test("Someone whose passport access is blank sees neither the check nor a way to
   expect(drawerFacts(page)).not.toHaveProperty("Details Check");
   expect(await drawerActions(page)).not.toContain("Check details");
 });
+
+test("A deep-linked passport opens before the list arrives, and the list that arrives is used", async () => {
+  server.pages = { "crm/travellers:listPage": "loading" };
+  server.reads = {
+    "crm/travellers:getListRow": ({ travellerId }) =>
+      ROWS.find((one) => one.id === travellerId) ?? null,
+  };
+  server.onCall = (name, { travellerId }) => {
+    if (name === OPEN) {
+      const { fullName } = ROWS.find(({ id }) => id === travellerId);
+      return { ...DETAILS, fullName, travellerId };
+    }
+    return { revision: 8, status: "verified" };
+  };
+  const page = await openListPage({
+    path: "/portal/passport",
+    roles: ["Admin"],
+    search: "?open=passport&id=t-1",
+    view: "passport",
+  });
+  expect(page.heading()).toBe("Anna Maria Eriksson");
+  await runDrawerAction(page, "Check details");
+  await until(() => page.button("Mark verified"));
+  // The list arrives while the record and its check are open.
+  server.pages["crm/travellers:listPage"] = ROWS;
+  await act(() => page.redraw());
+  await click(page.button("Mark verified"));
+  await until(() => page.button("Check next traveller"));
+  expect(openedDialog(page)).toContain("Anna Maria Eriksson is marked verified.");
+  await click(page.button("Check next traveller"));
+  await until(() => page.button("Mark verified"));
+  expect(openedDialog(page)).toContain("Check passport: Bo Eriksson");
+  expect(server.calls.map(({ args, name }) => [name, args.travellerId])).toEqual([
+    [OPEN, "t-1"],
+    [DECIDE, "t-1"],
+    [OPEN, "t-2"],
+  ]);
+});

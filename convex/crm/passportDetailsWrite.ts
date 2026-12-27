@@ -155,6 +155,8 @@ async function holdsExactly(payload: string | undefined, fields: PassportFields)
 export async function planPassportWrite(input: {
   existing: Doc<"passportDetails"> | null;
   incoming: StoredPassportDetails;
+  /** Fields already read from `incoming.encryptedPayload`, null when it cannot be opened. */
+  incomingFields?: PassportFields | null;
   mergedPayload?: string;
   verified: boolean;
 }): Promise<PassportWritePlan> {
@@ -163,7 +165,9 @@ export async function planPassportWrite(input: {
     return { details: incoming, kind: "save" };
   }
   const [fields, stored] = await Promise.all([
-    readPassportPayload(incoming.encryptedPayload),
+    input.incomingFields === undefined
+      ? readPassportPayload(incoming.encryptedPayload)
+      : Promise.resolve(input.incomingFields),
     readPassportPayload(existing.encryptedPayload),
   ]);
   // A record from before the number was stored in this form gets its facts with the first write.
@@ -187,16 +191,25 @@ export async function planPassportWrite(input: {
     return { details: incoming, kind: "save", message };
   }
   const merged = mergedPassportFields(stored, fields);
-  for (const encryptedPayload of [incoming.encryptedPayload, mergedPayload]) {
-    // biome-ignore lint/performance/noAwaitInLoops: the merged payload is opened only when needed.
-    if (encryptedPayload && (await holdsExactly(encryptedPayload, merged))) {
-      return {
-        details: await storedDetailsOf(encryptedPayload, merged, existing.driveFileId),
-        kind: "save",
-        message,
-        warnings: existing.checkWarnings,
-      };
-    }
+  const incomingHoldsMerged =
+    input.incomingFields === undefined
+      ? await holdsExactly(incoming.encryptedPayload, merged)
+      : PASSPORT_DETAIL_FIELDS.every((field) => fields[field] === merged[field]);
+  if (incomingHoldsMerged) {
+    return {
+      details: await storedDetailsOf(incoming.encryptedPayload, merged, existing.driveFileId),
+      kind: "save",
+      message,
+      warnings: existing.checkWarnings,
+    };
+  }
+  if (mergedPayload && (await holdsExactly(mergedPayload, merged))) {
+    return {
+      details: await storedDetailsOf(mergedPayload, merged, existing.driveFileId),
+      kind: "save",
+      message,
+      warnings: existing.checkWarnings,
+    };
   }
   return { kind: "needsMerge", message, storedPayload: existing.encryptedPayload };
 }
