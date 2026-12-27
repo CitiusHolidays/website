@@ -54,7 +54,7 @@ function endScan(work: ScanWork | null) {
  * the person's press and nowhere else: not on render, on hover or by a retry of its own. The details
  * live in this state alone, and closing, deciding or going on drops them with the scan.
  */
-export function usePassportCheck(travellers: readonly PortalPassportTravellerRow[]) {
+export function usePassportCheck(travellers: readonly PortalPassportTravellerRow[] | undefined) {
   const openPassportCheck = useMutation(api.crm.passportCheck.openPassportCheck);
   const [opening, setOpening] = useState<PassportCheckOpening | null>(null);
   /** Where the list stood at the first press, and who was opened since. */
@@ -66,7 +66,7 @@ export function usePassportCheck(travellers: readonly PortalPassportTravellerRow
   const scanWorkRef = useRef<ScanWork | null>(null);
   useEffect(() => () => endScan(scanWorkRef.current), []);
 
-  const rows: CheckTraveller[] = travellers.map((row) => ({
+  const rows: CheckTraveller[] = (travellers ?? []).map((row) => ({
     fullName: row.fullName,
     id: String(row.id),
     passportCheckStatus: row.passportCheckStatus,

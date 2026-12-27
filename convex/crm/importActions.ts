@@ -8,7 +8,7 @@ import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { type ActionCtx, action, internalAction } from "../_generated/server";
 import { portalAccessArgumentValidator } from "../lib/importContractValidators";
-import type { RuntimeValue } from "../lib/runtimeValues";
+import { propertiesWhen, type RuntimeValue } from "../lib/runtimeValues";
 import {
   passengerExportDownloadValidator,
   passengerExportOperationResultValidator,
@@ -48,6 +48,7 @@ const previewPassengerImportRowsRef = makeFunctionReference<
     jobCardId: Id<"jobCards">;
     otherPassportNumbers: ReturnType<typeof sheetPassportNumbers>;
     rows: ReturnType<typeof preparePassengerRows>;
+    sourceDigest?: string;
   },
   PassengerImportPreview
 >("crm/imports:previewPassengerImportRows");
@@ -95,6 +96,7 @@ export const previewPassengerImport = action({
     jobCardId: v.id("jobCards"),
     otherPassportNumbers: v.optional(v.array(v.string())),
     rows: v.array(publicPassengerImportRow),
+    sourceDigest: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<Infer<typeof passengerImportPreviewResultValidator>> => {
     if (args.rows.length > IMPORT_BATCH_SIZE) {
@@ -104,6 +106,7 @@ export const previewPassengerImport = action({
     const preparedRows = preparePassengerRows(args.rows);
     const batches = chunkRows(preparedRows, IMPORT_BATCH_SIZE);
     const otherPassportNumbers = sheetPassportNumbers(args.otherPassportNumbers);
+    const { sourceDigest } = args;
     let roomSummary: Record<string, number> = {};
 
     const batchResults = await mapWithConcurrency(batches, IMPORT_WORKER_CONCURRENCY, (batch) =>
@@ -112,6 +115,7 @@ export const previewPassengerImport = action({
         jobCardId: args.jobCardId,
         otherPassportNumbers,
         rows: batch,
+        ...propertiesWhen(sourceDigest, () => ({ sourceDigest })),
       })
     );
     for (const result of batchResults) {

@@ -19,9 +19,19 @@ export const SAME_NAME_GUESTS_MESSAGE =
 export const GUEST_ON_ANOTHER_ROW_MESSAGE =
   "This row has the name of a guest whose own passport number is on another row of this sheet, so it may mean another person. Add that person to the Job Card with this passport number, then import again.";
 
+/** An explicit create met a holder that appeared after the preview instead of writing to them. */
+export const IMPORT_CONFLICT_MESSAGE =
+  "Another guest on this Job Card now matches this row by passport number or import identity. Resolve the conflict on the Job Card before retrying, or update the guest directly.";
+
+/** The earlier receipt does not prove which passport numbers its rows assigned. */
+export const IMPORT_PROVENANCE_INCOMPLETE_MESSAGE =
+  "This row matches a guest by passport number, but an earlier import receipt for this sheet does not record the passport numbers it assigned. Verify the guest on the Job Card and update them directly, or resolve the difference there before importing an updated sheet.";
+
 /** Refusals that the same sheet can get past later: a group or the guests can change. */
 const RETRYABLE_REFUSALS = new Set([
   GUEST_ON_ANOTHER_ROW_MESSAGE,
+  IMPORT_CONFLICT_MESSAGE,
+  IMPORT_PROVENANCE_INCOMPLETE_MESSAGE,
   ROW_OUTSIDE_GROUP_MESSAGE,
   SAME_NAME_GUESTS_MESSAGE,
 ]);

@@ -935,6 +935,7 @@ export default defineSchema({
     initiatedByStaffId: v.optional(v.id("staffUsers")),
     jobCardId: v.id("jobCards"),
     processed: v.number(),
+    provenanceTracked: v.optional(v.boolean()),
     remaining: v.number(),
     roomSummary: importRoomSummaryValidator,
     sourceDigest: v.string(),
@@ -952,10 +953,14 @@ export default defineSchema({
     accepted: v.number(),
     batchId: v.string(),
     batchIndex: v.optional(v.number()),
+    conflictedRowIds: v.optional(v.array(v.string())),
     created: v.number(),
     createdAt: v.number(),
     errorSummary: v.object({ retryable: v.number(), terminal: v.number() }),
     failed: v.number(),
+    introducedPassports: v.optional(
+      v.array(v.object({ passportNumberHash: v.string(), travellerId: v.id("travellers") }))
+    ),
     operationId: v.id("passengerImportOperations"),
     processed: v.number(),
     remaining: v.number(),

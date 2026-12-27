@@ -80,7 +80,7 @@ function canonicalize<Value>(value: Value): JsonValue {
   }
 }
 
-export function chunkPassengerImportRows<T>(rows: T[]) {
+export function chunkPassengerImportRows<T>(rows: readonly T[]) {
   return Array.from(
     { length: Math.ceil(rows.length / PASSENGER_IMPORT_CLIENT_BATCH_SIZE) },
     (_, index) =>
@@ -95,6 +95,82 @@ interface PassportNumberRow {
   passport: { number?: string };
 }
 
+interface PassengerImportKindRow {
+  importKind?: string;
+}
+
+interface PassengerImportCommitRow extends PassportNumberRow, PassengerImportKindRow {
+  id: string;
+}
+
+interface PassengerImportCommitRequest<JobCardId, Row> {
+  jobCardId: JobCardId;
+  operation: {
+    batchIndex: number;
+    batchTotal: number;
+    complete: boolean;
+    importKinds: string[];
+    sourceDigest: string;
+    total: number;
+  };
+  otherPassportNumbers: string[];
+  rows: Row[];
+}
+
+/**
+ * The bounded preview requests of one workbook, each with the passport numbers of the others and the
+ * sheet's digest, so the server can keep refusals made by an earlier batch of this operation.
+ */
+export async function passengerImportPreviewRequests<
+  Row extends PassportNumberRow,
+  JobCardId extends string,
+>(jobCardId: JobCardId, rows: readonly Row[]) {
+  const batches = chunkPassengerImportRows(rows);
+  const otherPassportNumbers = otherPassportNumbersOf(batches);
+  const sourceDigest = await digestPassengerImportSource(jobCardId, [...rows]);
+  return batches.map((batchRows, batchIndex) => ({
+    jobCardId,
+    otherPassportNumbers: otherPassportNumbers[batchIndex] ?? [],
+    rows: batchRows,
+    sourceDigest,
+  }));
+}
+
+/**
+ * The bounded commit requests of one workbook. Every batch carries its part of the source manifest
+ * and the other rows' passport numbers; the server keeps a refused row refused from the operation's
+ * own records, so no refusal text is sent back by the client.
+ */
+export async function passengerImportCommitRequests<
+  JobCardId extends string,
+  Row extends PassengerImportCommitRow,
+>(jobCardId: JobCardId, rows: readonly Row[]) {
+  const batches = chunkPassengerImportRows(rows);
+  if (batches.length === 0) {
+    throw new Error("Passenger import requires at least one row");
+  }
+  const otherPassportNumbers = otherPassportNumbersOf(batches);
+  const sourceDigest = await digestPassengerImportSource(jobCardId, [...rows]);
+  const importKinds = Array.from(
+    new Set(rows.map((row) => String(row.importKind ?? "passenger")))
+  ).sort();
+  return batches.map(
+    (batchRows, batchIndex): PassengerImportCommitRequest<JobCardId, Row> => ({
+      jobCardId,
+      operation: {
+        batchIndex,
+        batchTotal: batches.length,
+        complete: batchIndex === batches.length - 1,
+        importKinds,
+        sourceDigest,
+        total: rows.length,
+      },
+      otherPassportNumbers: otherPassportNumbers[batchIndex] ?? [],
+      rows: batchRows,
+    })
+  );
+}
+
 /**
  * The passport numbers on the rows of a sheet's other batches, for each batch of it. The server
  * sees one batch at a time, and refuses a row for a guest whose own number is anywhere on the sheet.
@@ -106,15 +182,15 @@ export function otherPassportNumbersOf(batches: PassportNumberRow[][]) {
   ]);
 }
 
-export async function runPassengerImportBatchSequence<Row, Result>(
-  batches: Row[][],
-  commitBatch: (rows: Row[], batchIndex: number, batchTotal: number) => Promise<Result>,
+export async function runPassengerImportBatchSequence<Batch, Result>(
+  batches: readonly Batch[],
+  commitBatch: (batch: Batch, batchIndex: number, batchTotal: number) => Promise<Result>,
   onBatchCompleted?: (progress: PassengerImportBatchProgress) => Promise<void> | void
 ) {
   const results: Result[] = [];
-  for (const [batchIndex, rows] of batches.entries()) {
+  for (const [batchIndex, batch] of batches.entries()) {
     // biome-ignore lint/performance/noAwaitInLoops: import batches must commit in manifest order.
-    const result = await commitBatch(rows, batchIndex, batches.length);
+    const result = await commitBatch(batch, batchIndex, batches.length);
     results.push(result);
     await onBatchCompleted?.({
       batchTotal: batches.length,

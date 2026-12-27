@@ -540,6 +540,21 @@ describe("The check", () => {
     expect(calls(DECIDE)[0].fields.issueDate).toBe("April 2024");
   });
 
+  test("A stored date that is not a real day is shown as stored and stops a verified passport", async () => {
+    server.answers[OPEN] = {
+      ...DETAILS,
+      fields: { ...FIELDS, expiryDate: "2030-02-31" },
+    };
+    await check();
+    expect(linesOf(field("Expiry date"))).toContain("“2030-02-31” is not a full date.");
+    expect(linesOf(field("Expiry date"))).not.toContain("3 March 2030");
+    await press("Mark verified");
+    expect(calls(DECIDE)).toEqual([]);
+    expect(linesOf(field("Expiry date"))).toContain(
+      "Type it as DD/MM/YYYY, with all four digits of the year."
+    );
+  });
+
   test("Closing drops the details everywhere, and typed changes are asked about first", async () => {
     const { container } = await check();
     await until(() => dialog().querySelector('[data-testid="viewer"]'));

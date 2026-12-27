@@ -3,6 +3,8 @@ import { ConvexError } from "convex/values";
 import { preparePassengerRows } from "./importRows";
 import {
   classifyImportError,
+  IMPORT_CONFLICT_MESSAGE,
+  IMPORT_PROVENANCE_INCOMPLETE_MESSAGE,
   IMPORT_WORKER_CONCURRENCY,
   mapWithConcurrency,
   publicImportErrorMessage,
@@ -188,5 +190,20 @@ describe("Bounded import worker policy", () => {
     expect(
       classifyImportError(new Error("Travel Batch must belong to the selected Job Card"))
     ).toBe("terminal");
+  });
+
+  test("Explains create conflicts and incomplete provenance with current guidance", () => {
+    expect(classifyImportError(new ConvexError(IMPORT_CONFLICT_MESSAGE))).toBe("retryable");
+    expect(classifyImportError(new ConvexError(IMPORT_PROVENANCE_INCOMPLETE_MESSAGE))).toBe(
+      "retryable"
+    );
+    expect(IMPORT_CONFLICT_MESSAGE).toContain("passport number");
+    expect(IMPORT_CONFLICT_MESSAGE).toContain("import identity");
+    expect(IMPORT_CONFLICT_MESSAGE).toContain("Job Card");
+    expect(IMPORT_CONFLICT_MESSAGE).not.toContain("Re-preview");
+    expect(IMPORT_CONFLICT_MESSAGE).not.toContain("retry the import");
+    expect(IMPORT_PROVENANCE_INCOMPLETE_MESSAGE).toContain("earlier import");
+    expect(IMPORT_PROVENANCE_INCOMPLETE_MESSAGE).toContain("Job Card");
+    expect(IMPORT_PROVENANCE_INCOMPLETE_MESSAGE).not.toContain("start a fresh import");
   });
 });
