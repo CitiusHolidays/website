@@ -48,14 +48,18 @@ describe("importing a verified-only sheet back", () => {
     f.t.run(async (ctx) => {
       const travellers = await ctx.db.query("travellers").collect();
       return {
-        passports: await ctx.db.query("passportDetails").collect(),
-        travellers: travellers.map((traveller) => ({
-          hasPassportScan: traveller.hasPassportScan,
-          id: traveller._id,
-          passportCheckStatus: traveller.passportCheckStatus,
-          passportExpiryDate: traveller.passportExpiryDate,
-          passportStatus: traveller.passportStatus,
-        })),
+        passports: (await ctx.db.query("passportDetails").collect()).sort((left, right) =>
+          String(left.travellerId).localeCompare(String(right.travellerId))
+        ),
+        travellers: travellers
+          .map((traveller) => ({
+            hasPassportScan: traveller.hasPassportScan,
+            id: traveller._id,
+            passportCheckStatus: traveller.passportCheckStatus,
+            passportExpiryDate: traveller.passportExpiryDate,
+            passportStatus: traveller.passportStatus,
+          }))
+          .sort((left, right) => String(left.id).localeCompare(String(right.id))),
       };
     });
 
@@ -103,6 +107,7 @@ describe("importing a verified-only sheet back", () => {
       },
     });
     const before = await stored(f);
+    expect(before.passports).toHaveLength(1);
     const sheet = await exportSheet(f, "insurance");
     const parsed = parsePassportWorkbook(sheet.asWorkbook);
     expect(parsed.rows).toHaveLength(1);
@@ -128,6 +133,46 @@ describe("importing a verified-only sheet back", () => {
       expect(JSON.stringify(sheet.rows)).not.toContain("L898902C4");
       expect(JSON.stringify(sheet.rows)).not.toContain("L898902C5");
       expect(result).toMatchObject({ created: 0, failed: 0, updated: 3 });
+
+      expect(await stored(f)).toEqual(before);
+    });
+
+    test(`the ${kind} sheet leaves both Pending guests' passports unchanged`, async () => {
+      const f = await setup();
+      // One Pending guest has no passport record; the other has unverified details and a scan.
+      await addGuests(f, {
+        "MISSING MIRA": {
+          traveller: {
+            fullName: kind === "passenger" ? "MIRA MISSING" : "MISSING MIRA",
+            hasPassportScan: false,
+            passportStatus: "Pending",
+          },
+        },
+        "STORED SOREN": {
+          fields: { ...SPECIMEN, number: "L898902C6" },
+          scan: true,
+          traveller: {
+            fullName: kind === "passenger" ? "SOREN STORED" : "STORED SOREN",
+            hasPassportScan: true,
+            passportCheckStatus: "pending",
+            passportExpiryDate: SPECIMEN.expiryDate,
+            passportStatus: "Pending",
+          },
+        },
+      });
+      const before = await stored(f);
+      expect(before.passports).toHaveLength(1);
+      expect(before.travellers.map((traveller) => traveller.passportStatus)).toEqual([
+        "Pending",
+        "Pending",
+      ]);
+
+      const { result, sheet } = await importBack(f, kind);
+      // Both blank rows were in the verified-only sheet, with no unverified number on it.
+      expect(JSON.stringify(sheet.rows)).toContain("MISSING");
+      expect(JSON.stringify(sheet.rows)).toContain("STORED");
+      expect(JSON.stringify(sheet.rows)).not.toContain("L898902C6");
+      expect(result).toMatchObject({ created: 0, failed: 0, updated: 2 });
 
       expect(await stored(f)).toEqual(before);
     });

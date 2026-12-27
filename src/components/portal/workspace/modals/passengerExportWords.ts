@@ -34,8 +34,11 @@ const plain = (text: string): ExportLine => ({ attention: false, text });
 const attention = (text: string): ExportLine => ({ attention: true, text });
 
 function verifiedOnlyLine(counts: PassengerExportPassportCounts | null): ExportLine {
-  if (!counts?.total) {
+  if (!counts) {
     return plain("A guest whose passport is not verified stays in, with blank passport cells.");
+  }
+  if (counts.total === 0) {
+    return plain(counts.complete ? "There are no guests to list." : "No guests counted so far.");
   }
   if (counts.verified === 0) {
     return attention(
@@ -46,6 +49,11 @@ function verifiedOnlyLine(counts: PassengerExportPassportCounts | null): ExportL
   }
   const others = counts.total - counts.verified;
   if (others > 0) {
+    if (!counts.complete) {
+      return plain(
+        `At least ${formatCount(others, "guest")} counted so far ${others === 1 ? "is" : "are"} not verified and ${others === 1 ? "stays" : "stay"} in, with blank passport cells.`
+      );
+    }
     return plain(
       others === 1
         ? "1 guest is not verified and stays in, with blank passport cells."
@@ -76,13 +84,26 @@ function everyDetailLine(counts: PassengerExportPassportCounts | null): ExportLi
 }
 
 function exceptionsLine(counts: PassengerExportPassportCounts | null): ExportLine {
-  if (!counts?.total) {
+  if (!counts) {
     return plain("The sheet lists only guests whose passport still needs work, and why.");
+  }
+  if (counts.total === 0) {
+    return plain(counts.complete ? "There are no guests to list." : "No guests counted so far.");
   }
   const others = counts.total - counts.verified;
   if (others > 0) {
+    if (!counts.complete) {
+      return plain(
+        `The sheet will list at least ${formatCount(others, "guest")} counted so far ${others === 1 ? "who is" : "who are"} not verified, and any verified passport with another problem.`
+      );
+    }
     return plain(
       `The sheet will list the ${formatCount(others, "guest")} not verified, and any verified passport with another problem.`
+    );
+  }
+  if (!counts.complete) {
+    return plain(
+      "The sheet will list any verified passport counted so far that still has a problem, and any guest not counted yet who needs work."
     );
   }
   return plain("The sheet will list any verified passport that still has a problem.");

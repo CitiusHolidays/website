@@ -307,6 +307,131 @@ describe("Counts before exporting", () => {
     expect(words()).not.toContain("every passport cell will be blank");
   });
 
+  test("Counts that stop early with mixed groups give a floor for the not-verified guests", async () => {
+    await openWindow();
+    await choose("JC-1");
+    await answer(asked[0], {
+      ...MIXED,
+      complete: false,
+      correctionRequired: 100,
+      noPassport: 300,
+      notChecked: 600,
+      total: 5000,
+      verified: 4000,
+    });
+    expect(figures()).toMatchObject({ "Guests counted": "5000", Verified: "4000" });
+    expect(words()).toContain("Only the first 5000 guests were counted. The Job Card has more.");
+    expect(words()).toContain(
+      "At least 1000 guests counted so far are not verified and stay in, with blank passport cells."
+    );
+    expect(words()).not.toContain("1000 guests are not verified and stay in");
+  });
+
+  test("A count that stops early with one not verified guest keeps the singular", async () => {
+    await openWindow();
+    await choose("JC-1");
+    await answer(asked[0], {
+      ...NOBODY,
+      complete: false,
+      notChecked: 1,
+      total: 5000,
+      verified: 4999,
+    });
+    expect(words()).toContain(
+      "At least 1 guest counted so far is not verified and stays in, with blank passport cells."
+    );
+  });
+
+  test("Counts that stop early with every counted passport verified do not claim the whole Job Card", async () => {
+    await openWindow();
+    await choose("JC-1");
+    await answer(asked[0], { ...NOBODY, complete: false, total: 5000, verified: 5000 });
+    expect(words()).toContain("Only the first 5000 guests were counted. The Job Card has more.");
+    expect(words()).toContain("Every passport counted so far is verified.");
+    expect(words()).not.toContain("Every passport on this Job Card is verified.");
+  });
+
+  test("Exceptions sheet counts that stop early with mixed groups give a floor", async () => {
+    await openWindow("passportExceptionsExport");
+    await choose("JC-1");
+    await answer(asked[0], {
+      ...MIXED,
+      complete: false,
+      correctionRequired: 100,
+      noPassport: 300,
+      notChecked: 600,
+      total: 5000,
+      verified: 4000,
+    });
+    expect(words()).toContain(
+      "The sheet will list at least 1000 guests counted so far who are not verified, and any verified passport with another problem."
+    );
+    expect(words()).not.toContain("The sheet will list the 1000 guests not verified");
+  });
+
+  test("Exceptions sheet counts that stop early with one not verified guest keep the singular", async () => {
+    await openWindow("passportExceptionsExport");
+    await choose("JC-1");
+    await answer(asked[0], {
+      ...NOBODY,
+      complete: false,
+      notChecked: 1,
+      total: 5000,
+      verified: 4999,
+    });
+    expect(words()).toContain(
+      "The sheet will list at least 1 guest counted so far who is not verified, and any verified passport with another problem."
+    );
+  });
+
+  test("Exceptions sheet counts that stop early with every counted passport verified allow for uncounted guests", async () => {
+    await openWindow("passportExceptionsExport");
+    await choose("JC-1");
+    await answer(asked[0], { ...NOBODY, complete: false, total: 5000, verified: 5000 });
+    expect(words()).toContain(
+      "The sheet will list any verified passport counted so far that still has a problem, and any guest not counted yet who needs work."
+    );
+    expect(words()).not.toContain(
+      "The sheet will list any verified passport that still has a problem."
+    );
+  });
+
+  test("A Job Card without guests shows no choice line about a guest", async () => {
+    await openWindow();
+    await choose("JC-1");
+    await answer(asked[0], NOBODY);
+    expect(words()).toContain("This Job Card has no guests, so the spreadsheet will list nobody.");
+    expect(words()).toContain("There are no guests to list.");
+    expect(words()).not.toContain("A guest whose passport is not verified stays in");
+  });
+
+  test("A Job Card without guests shows no exceptions list line", async () => {
+    await openWindow("passportExceptionsExport");
+    await choose("JC-1");
+    await answer(asked[0], NOBODY);
+    expect(words()).toContain("This Job Card has no guests, so the spreadsheet will list nobody.");
+    expect(words()).toContain("There are no guests to list.");
+    expect(words()).not.toContain("The sheet lists only guests whose passport still needs work");
+  });
+
+  test("A count that stops before reaching any guest claims no guest or list", async () => {
+    await openWindow();
+    await choose("JC-1");
+    await answer(asked[0], { ...NOBODY, complete: false, total: 0 });
+    expect(words()).toContain("Only the first 0 guests were counted. The Job Card has more.");
+    expect(words()).toContain("No guests counted so far.");
+    expect(words()).not.toContain("A guest whose passport is not verified stays in");
+  });
+
+  test("An exceptions count that stops before reaching any guest claims no list", async () => {
+    await openWindow("passportExceptionsExport");
+    await choose("JC-1");
+    await answer(asked[0], { ...NOBODY, complete: false, total: 0 });
+    expect(words()).toContain("Only the first 0 guests were counted. The Job Card has more.");
+    expect(words()).toContain("No guests counted so far.");
+    expect(words()).not.toContain("The sheet lists only guests whose passport still needs work");
+  });
+
   test("A Job Card without guests says so in place of a row of zeros", async () => {
     await openWindow();
     await choose("JC-1");
