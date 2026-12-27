@@ -1165,17 +1165,13 @@ describe("Imports", () => {
     expect(preview.rows).toEqual([
       {
         action: "update",
-        basis: "name",
         id: "own",
-        sameNameTravellerIds: [w.mine.travellerId],
         travellerId: w.mine.travellerId,
         travellerName: "Traveller A",
       },
       ...["name", "key"].map((id) => ({
         action: "create",
-        basis: "name",
         id,
-        sameNameTravellerIds: [],
         travellerId: null,
         travellerName: "",
       })),
