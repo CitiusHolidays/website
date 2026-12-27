@@ -211,3 +211,66 @@ describe("Issued Seats", () => {
     });
   });
 });
+
+// Two rules Citius set after these tests were written, and the CRM does not keep yet. Each `.fails`
+// here starts to fail once its rule is built; drop it then.
+describe("A PNR refuses", () => {
+  const seat = (lab: World, pnrId: string, travellerId: string) =>
+    outcome(
+      lab.actor.mutation(api.crm.ticketing.saveSeatAllocation, {
+        jobCardId: lab.jobCardId,
+        pnrId,
+        seatNumber: "14C",
+        status: "Assigned",
+        travellerId,
+      })
+    );
+  const holding14C = async (lab: World, pnrId: string) =>
+    (await rows(lab)).seats.filter((row) => row.pnrId === pnrId && row.seatNumber === "14C").length;
+
+  test.fails("a seat number that another of its travellers has", async () => {
+    const lab = await desk();
+    await seat(lab, lab.emptyPnrId, lab.mine.travellerId);
+    await seat(lab, lab.emptyPnrId, lab.mine.withoutVisaId);
+    expect(await holding14C(lab, lab.emptyPnrId)).toBe(1);
+  });
+
+  test("no seat number for being taken on another PNR", async () => {
+    const lab = await desk();
+    expect(await seat(lab, lab.emptyPnrId, lab.mine.travellerId)).toBe("saved");
+    expect(await seat(lab, lab.mine.pnrId, lab.mine.withoutVisaId)).toBe("saved");
+  });
+
+  /** Issues two tickets, by the given way, on a PNR with one seat. */
+  async function issueOneTooMany(issue: (lab: World) => Promise<{ id: string }>) {
+    const lab = await desk();
+    await lab.t.run((ctx) => ctx.db.patch("pnrs", lab.emptyPnrId, { totalSeats: 1 }));
+    await outcome(issue(lab));
+    await outcome(issue(lab));
+    await settle(lab);
+    const { issued } = seatCounts(await rows(lab));
+    expect(issued).toContainEqual(["EMPTY", 1]);
+  }
+  const ticket = (lab: World, ticketStatus: Doc<"tickets">["ticketStatus"]) =>
+    lab.actor.mutation(api.crm.ticketing.createTicket, {
+      jobCardId: lab.jobCardId,
+      paymentType: "Company Paid",
+      pnrId: lab.emptyPnrId,
+      ticketStatus,
+      travellerId: lab.mine.withoutVisaId,
+    });
+
+  test.fails("a new issued ticket beyond its Total Seats", async () => {
+    await issueOneTooMany((lab) => ticket(lab, "Issued"));
+  });
+
+  test.fails("to issue a waiting ticket beyond its Total Seats", async () => {
+    await issueOneTooMany(async (lab) => {
+      const { id } = await ticket(lab, "Pending Issue");
+      return await lab.actor.mutation(api.crm.ticketing.updateTicketStatus, {
+        ticketId: id,
+        ticketStatus: "Issued",
+      });
+    });
+  });
+});

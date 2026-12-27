@@ -191,3 +191,40 @@ describe("Privilege leave", () => {
     expect(after).toEqual({ available: Number(before.available) - 2, used: 2 });
   });
 });
+
+describe("Changing an approved leave", () => {
+  /** Eight of the year's ten Sick days are approved, as leaves of six and of two days. */
+  async function twoDaysLeft() {
+    const lab = await office();
+    const take = async (startDate: string, endDate: string) => {
+      const { answer, leaveId } = await lab.ask({ endDate, leaveType: "Sick", startDate });
+      if (!leaveId) {
+        throw new Error(answer);
+      }
+      expect((await lab.approve(leaveId)).approved).toBe(true);
+      return leaveId;
+    };
+    await take("2026-12-01", "2026-12-06");
+    const leaveId = await take("2026-12-10", "2026-12-11");
+    expect(await lab.balance("2026-2027", "Sick")).toEqual({ available: 2, used: 8 });
+    return {
+      changeEnd: (endDate: string) =>
+        outcome(lab.admin.mutation(api.crm.leave.update, { endDate, leaveId })),
+      lab,
+    };
+  }
+
+  test("is saved when the balance covers it", async () => {
+    const { changeEnd, lab } = await twoDaysLeft();
+    expect(await changeEnd("2026-12-13")).toBe("saved");
+    expect(await lab.balance("2026-2027", "Sick")).toEqual({ available: 0, used: 10 });
+  });
+
+  // A rule Citius set after these tests were written, and the CRM does not keep yet. This starts to
+  // fail once it is built; drop `.fails` then.
+  test.fails("is refused when the balance does not cover it", async () => {
+    const { changeEnd, lab } = await twoDaysLeft();
+    expect(await changeEnd("2026-12-14")).not.toBe("saved");
+    expect(await lab.balance("2026-2027", "Sick")).toEqual({ available: 2, used: 8 });
+  });
+});
