@@ -3,6 +3,7 @@ import { ConvexError, v } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import { type MutationCtx, mutation, type QueryCtx, query } from "../_generated/server";
 import { expenseRejectionReason } from "./expenseLifecycle";
+import { resetExpenseApprovalPatch } from "./expenseMaterialIntegrity";
 import {
   getApprovalExpense,
   matchesExpenseApprovalRequest,
@@ -89,6 +90,7 @@ async function requireCurrentExpenseApproval(ctx: MutationCtx, approval: Doc<"ap
 }
 
 function expenseDecisionPatch(
+  expense: Doc<"expenseEntries">,
   status: "Approved" | "Needs Info" | "Rejected",
   access: { authUserId?: string; name: string },
   now: number,
@@ -106,12 +108,9 @@ function expenseDecisionPatch(
     };
   }
   if (status === "Needs Info") {
-    return {
-      approvalStatus: "Pending" as const,
-      financeReviewStatus: "Pending" as const,
-      reimbursementStatus: "Not Submitted" as const,
-      updatedAt: now,
-    };
+    // The question goes to the person who claimed it, so the expense is theirs to submit again.
+    // Whatever they change, the answer reaches the manager and Finance the way a new claim does.
+    return resetExpenseApprovalPatch(expense, now);
   }
   return {
     approvalStatus: "Rejected" as const,
@@ -243,7 +242,7 @@ export const decide = mutation({
       await ctx.db.patch(
         "expenseEntries",
         expenseContext.expenseId,
-        expenseDecisionPatch(args.status, access, now, args.decisionNote)
+        expenseDecisionPatch(expenseContext.expense, args.status, access, now, args.decisionNote)
       );
       await scheduleFinanceMetricSync(ctx, "expenseEntries", expenseContext.expenseId);
     }

@@ -26,6 +26,31 @@ export function hasMaterialExpenseChange(expense: Doc<"expenseEntries">, patch: 
   );
 }
 
+export function changesExpense(expense: Doc<"expenseEntries">, patch: RuntimeObject) {
+  const before: RuntimeObject = expense;
+  return Object.keys(patch).some(
+    (field) => field !== "updatedAt" && !Object.is(before[field] ?? "", patch[field] ?? "")
+  );
+}
+
+/**
+ * Whether the next step is the claimant's: the expense was rejected, or Finance asked for details
+ * and closed its request. The answer may be in any field, the notes and the date included.
+ */
+export async function isHandedBackExpense(ctx: MutationCtx, expense: Doc<"expenseEntries">) {
+  if (expense.approvalStatus === "Rejected") {
+    return true;
+  }
+  if (!expense.submittedForApprovalAt || expense.managerReviewStatus !== "Approved") {
+    return false;
+  }
+  const requests = await ctx.db
+    .query("approvalRequests")
+    .withIndex("by_entity", (q) => q.eq("entityType", "expense").eq("entityId", expense._id))
+    .collect();
+  return !requests.some((request) => request.status === "Pending");
+}
+
 export async function invalidatePendingExpenseApprovals(
   ctx: MutationCtx,
   expenseId: Id<"expenseEntries">,

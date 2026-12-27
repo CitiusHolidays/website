@@ -94,7 +94,7 @@ export function expenseDecisions(
       }
     );
   }
-  if (!row.submittedForApprovalAt) {
+  if (!row.submittedForApprovalAt || row.approvalStatus === "Rejected") {
     steps.push({
       key: "submit",
       label: "Submit for approval",
