@@ -1,10 +1,15 @@
+import {
+  parseIsoCalendarDate,
+  parseNamedCalendarDate,
+  parseNumericDmyCalendarDate,
+  parseNumericYmdCalendarDate,
+} from "@convex/crm/referenceTimePolicy";
 import { isRuntimeNumber } from "../runtimeValues";
 import {
   FLIGHT_EXPORT_HEADER as flightExportHeader,
   PASSENGER_EXPORT_HEADERS as passengerExportHeaders,
   PASSPORT_EXPORT_HEADERS as passportExportHeaders,
   ROOMING_EXPORT_HEADERS as roomingExportHeaders,
-  SPREADSHEET_MONTHS,
   TRAVELLER_MASTER_EXPORT_HEADERS as travellerMasterExportHeaders,
   VISA_EXPORT_HEADERS as visaExportHeaders,
 } from "./passengerSpreadsheetHeaders";
@@ -183,9 +188,6 @@ const TICKETING_TEMPLATE_REQUIRED_HEADERS = [
   "Name As per Govt. ID Proof",
   "Passport no ",
 ];
-const ISO_DATE_PREFIX_RE = /^\d{4}-\d{2}-\d{2}/;
-const DMY_DATE_RE = /^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})$/;
-const NAMED_MONTH_DATE_RE = /^(\d{1,2})[ ./-]([a-z]{3})[ ./-](\d{4})$/i;
 
 function clean(value: WorkbookCellValue): string {
   if (value instanceof Date) {
@@ -264,9 +266,9 @@ export async function parseVisaWorkbookFile(file: File): Promise<TravellerWorkbo
 
 function formatDateObject(value: Date): string {
   return [
-    String(value.getFullYear()).padStart(4, "0"),
-    String(value.getMonth() + 1).padStart(2, "0"),
-    String(value.getDate()).padStart(2, "0"),
+    String(value.getUTCFullYear()).padStart(4, "0"),
+    String(value.getUTCMonth() + 1).padStart(2, "0"),
+    String(value.getUTCDate()).padStart(2, "0"),
   ].join("-");
 }
 
@@ -385,42 +387,36 @@ export function normalizeImportedDate(value: WorkbookCellValue): string {
       ].join("-");
     }
   }
-  const text = clean(value);
+  const text = String(value ?? "").trim();
   if (!text) {
     return "";
   }
-  if (ISO_DATE_PREFIX_RE.test(text)) {
-    return text.slice(0, 10);
+
+  // Read every supported shape strictly without a local-time guess or `new Date` rollover:
+  // padded/unpadded ISO or numeric YMD, numeric DMY (two-digit years stay 20xx), then named
+  // months. Impossible calendar days, bad year lengths, repeated or mixed whitespace delimiters and
+  // malformed suffixes stay as raw text so server validation rejects them instead of turning them
+  // into a valid-looking date.
+  const isoDate = parseIsoCalendarDate(text);
+  if (isoDate.matched) {
+    return isoDate.date ?? text;
   }
 
-  const dotMatch = text.match(DMY_DATE_RE);
-  if (dotMatch) {
-    const [, day, month, year] = dotMatch;
-    const fullYear = year.length === 2 ? Number(`20${year}`) : Number(year);
-    return [
-      String(fullYear).padStart(4, "0"),
-      String(Number(month)).padStart(2, "0"),
-      String(Number(day)).padStart(2, "0"),
-    ].join("-");
+  const numericYmd = parseNumericYmdCalendarDate(text);
+  if (numericYmd.matched) {
+    return numericYmd.date ?? text;
   }
 
-  // Read by hand: Date.parse takes 05-Jan-2031 as local midnight, which is the day before in UTC
-  // for a browser in India.
-  const namedMonthMatch = text.match(NAMED_MONTH_DATE_RE);
-  if (namedMonthMatch) {
-    const [, day, monthName, year] = namedMonthMatch;
-    const month = SPREADSHEET_MONTHS.findIndex(
-      (name) => name.toLowerCase() === monthName.toLowerCase()
-    );
-    if (month >= 0) {
-      return [year, String(month + 1).padStart(2, "0"), day.padStart(2, "0")].join("-");
-    }
+  const numericDmy = parseNumericDmyCalendarDate(text);
+  if (numericDmy.matched) {
+    return numericDmy.date ?? text;
   }
 
-  const parsed = new Date(text);
-  if (!Number.isNaN(parsed.getTime())) {
-    return parsed.toISOString().slice(0, 10);
+  const namedDate = parseNamedCalendarDate(text);
+  if (namedDate.matched) {
+    return namedDate.date ?? text;
   }
+
   return text;
 }
 

@@ -204,6 +204,7 @@ async function openList(person: Person, href: string) {
       jobCardFilter,
       listFilters,
       normalizedSearch: search,
+      passportReferenceDate: TODAY,
       pnrListOpen: searchParams.get("tab") === "pnrs",
       referenceDate: TODAY,
       view: list.view,

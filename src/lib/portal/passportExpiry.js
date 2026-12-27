@@ -1,16 +1,22 @@
+import { indiaCalendarDate, isCalendarDate } from "@convex/crm/referenceTimePolicy";
+
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const SIX_MONTHS_MS = 183 * MS_PER_DAY;
 
 function parseDate(value) {
-  if (!value || value === "UNKNOWN") {
+  if (!value) {
     return null;
   }
-  const parsed = Date.parse(`${value}T12:00:00.000Z`);
+  const text = String(value).trim();
+  if (!text || text.toUpperCase() === "UNKNOWN" || !isCalendarDate(text)) {
+    return null;
+  }
+  const parsed = Date.parse(`${text}T12:00:00.000Z`);
   return Number.isNaN(parsed) ? null : parsed;
 }
 
 function startOfTodayMs(today = new Date()) {
-  return Date.parse(`${today.toISOString().slice(0, 10)}T12:00:00.000Z`);
+  return Date.parse(`${indiaCalendarDate(today.getTime())}T12:00:00.000Z`);
 }
 
 export function getPassportExpiryInfo({ expiryDate, travelDate, today = new Date() }) {

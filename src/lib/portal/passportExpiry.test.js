@@ -76,4 +76,47 @@ describe("PassportExpiry", () => {
     expect(filterByPassportExpiryUrgency(rows, "critical").map((row) => row.id)).toEqual(["a"]);
     expect(filterByPassportExpiryUrgency(rows, "ok").map((row) => row.id)).toEqual(["b"]);
   });
+
+  test("Rejects malformed stored expiry dates without rolling them over", () => {
+    for (const expiryDate of ["2031-02-31", "2031-01-32", "2031-02-29", "2031-13-01"]) {
+      const info = getPassportExpiryInfo({
+        expiryDate,
+        today: TODAY,
+        travelDate: "2026-08-01",
+      });
+      expect(info).toEqual({ daysLeft: null, daysPast: null, level: "unknown" });
+    }
+  });
+
+  test("Accepts a real leap day", () => {
+    const info = getPassportExpiryInfo({
+      expiryDate: "2028-02-29",
+      today: TODAY,
+      travelDate: "2026-08-01",
+    });
+    expect(info.level).toBe("ok");
+  });
+
+  test("Uses India's calendar day for the expiry badge and filter", () => {
+    const beforeIndiaMidnight = new Date("2026-12-26T18:29:59.999Z");
+    const atIndiaMidnight = new Date("2026-12-26T18:30:00.000Z");
+    expect(
+      getPassportExpiryInfo({ expiryDate: "2026-12-26", today: beforeIndiaMidnight }).level
+    ).toBe("warning");
+    const atMidnight = getPassportExpiryInfo({
+      expiryDate: "2026-12-26",
+      today: atIndiaMidnight,
+    });
+    expect(atMidnight).toMatchObject({ daysPast: 1, level: "expired" });
+
+    const rows = attachPassportExpiryUrgency(
+      [{ id: "expired-today", passportExpiryDate: "2026-12-26" }],
+      atIndiaMidnight
+    );
+    expect(rows[0]._passportExpiryUrgency).toBe("expired");
+    expect(filterByPassportExpiryUrgency(rows, "expired").map((row) => row.id)).toEqual([
+      "expired-today",
+    ]);
+    expect(filterByPassportExpiryUrgency(rows, "warning")).toEqual([]);
+  });
 });
