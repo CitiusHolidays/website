@@ -1120,7 +1120,7 @@ export const update = mutation({
     });
     await patchWithE2eOwnership(ctx, "staffLeaveRecords", leaveId, {
       ...editedLeaveFields(args),
-      ...(askedAgain ? REVIEWS_START_OVER : {}),
+      ...propertiesWhen(askedAgain, () => REVIEWS_START_OVER),
       updatedAt: Date.now(),
     });
     const [changed, staff] = await Promise.all([

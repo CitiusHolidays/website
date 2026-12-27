@@ -9,9 +9,11 @@ import { modules } from "../test.setup";
 const NOW = Date.parse("2026-12-01T06:00:00Z");
 const ISSUER = "https://leave-requests.test";
 type Role = Doc<"staffUsers">["roles"][number];
-const DAYS = {
+interface LeaveDays
+  extends Pick<Doc<"staffLeaveRecords">, "endDate" | "leaveType" | "reason" | "startDate"> {}
+const DAYS: LeaveDays = {
   endDate: "2026-12-29",
-  leaveType: "Casual" as Doc<"staffLeaveRecords">["leaveType"],
+  leaveType: "Casual",
   reason: "Synthetic request",
   startDate: "2026-12-28",
 };
