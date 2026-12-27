@@ -137,6 +137,7 @@ export function PortalNotificationsMenu({
           items={notificationRows}
           loading={loading}
           onActivate={onActivate}
+          unreadCount={unreadCount}
         />
       ) : (
         <NotificationListWait failed={status === "failed"} outdated={outdated} />

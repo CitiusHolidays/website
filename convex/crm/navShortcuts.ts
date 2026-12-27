@@ -24,6 +24,7 @@ import {
 import {
   canViewDestination,
   NAVIGATION_EVENT_LIMIT,
+  navigationArrivals,
   navigationStateForAccess,
   openQuery,
 } from "./navigationWork";
@@ -68,10 +69,7 @@ export const acknowledgeActivity = mutation({
     if (!canViewDestination(access, args.href)) {
       return null;
     }
-    const activity = await ctx.db
-      .query("portalNavigationActivity")
-      .withIndex("by_staffId_and_href", (q) => q.eq("staffId", staffId).eq("href", args.href))
-      .unique();
+    const [activity] = await navigationArrivals(ctx, staffId, args.href);
     // A newer arrival must survive an acknowledgement of an older snapshot.
     if (
       activity &&
