@@ -65,7 +65,7 @@ A booking takes its seats once in its life, the first time it is confirmed; `inv
 
 - Anonymous callers cannot invoke payment transitions; the server-to-server Convex mutations require the payment mutation secret.
 - Every callback has a stable `providerEventId`, stored in `bookingPaymentEvents` with the transition, before/after status, outcome, reason, and timestamp.
-- Replaying the same event is idempotent. Reusing its identity for another transition is rejected.
+- Replaying the same event is idempotent and changes nothing. Reusing its identity for another transition is rejected. A capture replay reports the booking as its money now stands: a payment behind the booking reports the paid booking (or the refunded booking once it has also gone back), a payment refunded in full reports refunded, never an old hold, a payment still held keeps reporting its hold, and a mismatched payment keeps reporting its mismatch.
 - `pending -> failed -> confirmed` is allowed after a valid capture and debits inventory once.
 - `confirmed -> failed` is ignored, `confirmed -> confirmed` is idempotent, and `refunded -> confirmed` needs a further full payment, and free seats only if the booking never had any.
 - A captured payment that cannot be given a booking is recorded, never thrown: a throw would undo the write and leave no trace of the money. See [Payments held for staff](#payments-held-for-staff).

@@ -582,12 +582,40 @@ function captureResult(booking: Doc<"bookings">, outcome: string) {
   };
 }
 
-function duplicateTransitionResult(booking: Doc<"bookings">, event: Doc<"bookingPaymentEvents">) {
+/**
+ * A stored capture says what the payment was when it arrived. A replay answers for the money as
+ * it stands now: the payment behind a paid booking reports the booking as it stands, and a payment
+ * refunded in full reports refunded. Any other stored outcome stays, so an open hold still holds.
+ */
+async function replayOutcome(
+  ctx: MutationCtx,
+  booking: Doc<"bookings">,
+  event: Doc<"bookingPaymentEvents">
+) {
+  if (event.paymentId === undefined) {
+    return event.outcome;
+  }
+  if (isPaidBooking(booking) && booking.razorpayPaymentId === event.paymentId) {
+    return "ignored";
+  }
+  const own = await paymentEventsFor(ctx, event.paymentId);
+  const { refundAmount } = refundsIn(own);
+  const paidAmount = event.paidAmount ?? booking.totalAmount;
+  return refundAmount > 0 && refundAmount >= paidAmount ? "refunded_before_capture" : event.outcome;
+}
+
+async function duplicateTransitionResult(
+  ctx: MutationCtx,
+  booking: Doc<"bookings">,
+  event: Doc<"bookingPaymentEvents">
+) {
   if (event.transition !== "confirmed") {
     return { duplicateEvent: true, id: booking._id, status: booking.status };
   }
+  const outcome =
+    event.outcome === "amount_mismatch" ? event.outcome : await replayOutcome(ctx, booking, event);
   return {
-    ...captureResult(booking, event.outcome),
+    ...captureResult(booking, outcome),
     alreadyConfirmed: booking.status === "confirmed",
     duplicateEvent: true,
   };
@@ -775,7 +803,7 @@ async function applyBookingPaymentTransition(ctx: MutationCtx, args: BookingTran
     // Without a booking a repeat gives the first answer again: the webhook passes such a refund on
     // to the payment links, and must do so again if that step failed the first time.
     return existingBooking
-      ? duplicateTransitionResult(existingBooking, existingEvent)
+      ? await duplicateTransitionResult(ctx, existingBooking, existingEvent)
       : { ...BOOKING_NOT_FOUND, duplicateEvent: true };
   }
 

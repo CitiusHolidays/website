@@ -31,6 +31,9 @@ const CASES = new Set([
   "trip_missing",
 ]);
 
+/** Hold outcomes leave money with staff; a full refund closes them too. */
+const HOLDS = new Set([...CASES].filter((reason) => reason !== "amount_mismatch"));
+
 /** What Cashfree sends: `{ type, data }`, before it becomes text. */
 interface ProviderEvent {
   data: JsonObject;
@@ -101,10 +104,22 @@ async function patchBooking(t: Harness, patch: Partial<Doc<"bookings">>) {
   });
 }
 
-/** One webhook delivery, and what the booking mutation answered. A throw here is a 500 there. */
-async function deliver(t: Harness, event: ProviderEvent) {
-  const answers: object[] = [];
-  const keep = async <Answer extends object>(mutation: Promise<Answer>) => {
+interface BookingAnswer {
+  alreadyConfirmed?: boolean;
+  duplicateEvent?: boolean;
+  ignored?: boolean;
+  message?: string;
+  paymentHold?: string;
+  paymentMismatch?: boolean;
+  paymentRefunded?: boolean;
+  status?: string;
+  success?: boolean;
+}
+
+/** One webhook delivery, its action, and what the booking mutation answered. A throw is a 500. */
+async function deliverWebhook(t: Harness, event: ProviderEvent) {
+  const answers: BookingAnswer[] = [];
+  const keep = async (mutation: Promise<BookingAnswer>) => {
     const answer = await mutation;
     answers.push(answer);
     return answer;
@@ -117,9 +132,14 @@ async function deliver(t: Harness, event: ProviderEvent) {
     markRefundedByPaymentId: (args) => keep(t.mutation(api.bookings.markRefundedByPaymentId, args)),
     recordLinkEvent: (args) => t.mutation(api.crm.paymentLinkEvents.recordCashfreeLinkEvent, args),
   };
-  await processCashfreeWebhook(JSON.stringify(event), deps);
+  const { action } = await processCashfreeWebhook(JSON.stringify(event), deps);
   await runScheduledFollowUps(t);
-  return answers[0];
+  return { action, answer: answers[0] };
+}
+
+/** One webhook delivery, and what the booking mutation answered. */
+async function deliver(t: Harness, event: ProviderEvent) {
+  return (await deliverWebhook(t, event)).answer;
 }
 
 async function runScheduledFollowUps(t: Harness) {
@@ -469,6 +489,235 @@ describe("two payments on one order", () => {
     expect(shownCases(state)).toEqual([]);
     expect(state.seats).toBe(3);
     expect([state.confirmationEmails, state.refundEmails]).toEqual([1, 0]);
+  });
+
+  test("replaying the promoted second payment reports the paid booking, not a hold", async () => {
+    const t = harness();
+    await seed(t, 5);
+    await deliver(t, success("pay_a"));
+    await deliver(t, success("pay_b"));
+    await deliver(t, refund("pay_a", "rfnd_1"));
+    const before = await stateOf(t);
+    expect(before.booking).toMatchObject({ razorpayPaymentId: "pay_b", status: "confirmed" });
+    expect(before.events).toHaveLength(3);
+    vi.mocked(console.error).mockClear();
+
+    const { action, answer } = await deliverWebhook(t, success("pay_b"));
+
+    expect(answer).toMatchObject({
+      alreadyConfirmed: true,
+      duplicateEvent: true,
+      status: "confirmed",
+      success: true,
+    });
+    expect(answer.paymentHold).toBeUndefined();
+    expect(answer.paymentMismatch).toBe(false);
+    expect(action).toBe("booking.payment");
+    expect(vi.mocked(console.error)).not.toHaveBeenCalled();
+    expect(await stateOf(t)).toEqual(before);
+  });
+
+  test("replaying the promoted payment after its own full refund reports refunded, not held", async () => {
+    const t = harness();
+    await seed(t, 5);
+    await deliver(t, success("pay_a"));
+    await deliver(t, success("pay_b"));
+    await deliver(t, refund("pay_a", "rfnd_1"));
+    await deliver(t, refund("pay_b", "rfnd_2"));
+    const before = await stateOf(t);
+    expect(before.booking).toMatchObject({ razorpayPaymentId: "pay_b", status: "refunded" });
+    vi.mocked(console.error).mockClear();
+
+    const { action, answer } = await deliverWebhook(t, success("pay_b"));
+
+    expect(answer).toMatchObject({
+      duplicateEvent: true,
+      paymentRefunded: true,
+      status: "refunded",
+      success: false,
+    });
+    expect(answer.paymentHold).toBeUndefined();
+    expect(action).toBe("booking.already_refunded");
+    expect(vi.mocked(console.error)).not.toHaveBeenCalled();
+    expect(await stateOf(t)).toEqual(before);
+  });
+
+  test("a second payment that is still held keeps reporting the hold on replay", async () => {
+    const t = harness();
+    await seed(t, 5);
+    await deliver(t, success("pay_a"));
+    await deliver(t, success("pay_b"));
+    const before = await stateOf(t);
+    vi.mocked(console.error).mockClear();
+
+    const { action, answer } = await deliverWebhook(t, success("pay_b"));
+
+    expect(answer).toMatchObject({
+      duplicateEvent: true,
+      paymentHold: "second_payment",
+      status: "confirmed",
+      success: true,
+    });
+    expect(action).toBe("booking.held");
+    expect(vi.mocked(console.error)).toHaveBeenCalledTimes(1);
+    expect(String(vi.mocked(console.error).mock.calls[0]?.[0])).toContain(
+      "payment is held for staff (second_payment)"
+    );
+    expect(await stateOf(t)).toEqual(before);
+  });
+
+  test("refunding a promoted payer and promoting a third never resurrects the old hold", async () => {
+    const t = harness();
+    await seed(t, 5);
+    const paymentA = "review_a";
+    const paymentB = "review_b";
+    const paymentC = "review_c";
+    await deliver(t, success(paymentA));
+    await deliver(t, success(paymentB));
+    await deliver(t, refund(paymentA, "review_rf_a"));
+    const whileBIsPayer = await stateOf(t);
+    expect(whileBIsPayer.booking).toMatchObject({
+      razorpayPaymentId: paymentB,
+      status: "confirmed",
+    });
+    expect(shownCases(whileBIsPayer)).toEqual([]);
+    vi.mocked(console.error).mockClear();
+    const promotedReplay = await deliverWebhook(t, success(paymentB));
+    expect(promotedReplay.action).toBe("booking.payment");
+    expect(promotedReplay.answer).toMatchObject({
+      duplicateEvent: true,
+      paymentMismatch: false,
+      status: "confirmed",
+      success: true,
+    });
+    expect(promotedReplay.answer.paymentHold).toBeUndefined();
+    expect(vi.mocked(console.error)).not.toHaveBeenCalled();
+    expect(await stateOf(t)).toEqual(whileBIsPayer);
+
+    await deliver(t, success(paymentC));
+    expect(shownCases(await stateOf(t))).toEqual([`${paymentC} second_payment 0/${DUE}`]);
+
+    const part = Math.floor(DUE / 3);
+    await deliver(t, refund(paymentB, "review_rf_b_part", part, { orderless: true }));
+    const partlyRefunded = await stateOf(t);
+    expect(partlyRefunded.booking).toMatchObject({
+      razorpayPaymentId: paymentB,
+      status: "confirmed",
+    });
+    expect(partlyRefunded.booking?.refundAmount).toBe(part);
+    vi.mocked(console.error).mockClear();
+    const partialReplay = await deliverWebhook(t, success(paymentB));
+    expect(partialReplay.action).toBe("booking.payment");
+    expect(partialReplay.answer).toMatchObject({
+      duplicateEvent: true,
+      paymentMismatch: false,
+      status: "confirmed",
+      success: true,
+    });
+    expect(partialReplay.answer.paymentHold).toBeUndefined();
+    expect(vi.mocked(console.error)).not.toHaveBeenCalled();
+    expect(await stateOf(t)).toEqual(partlyRefunded);
+
+    await deliver(t, refund(paymentB, "review_rf_b_rest", DUE - part, { orderless: true }));
+    const afterReplacement = await stateOf(t);
+    expect(afterReplacement.booking).toMatchObject({
+      razorpayPaymentId: paymentC,
+      status: "confirmed",
+    });
+    expect(afterReplacement.booking?.refundAmount).toBeUndefined();
+    expect(afterReplacement.booking?.refundReference).toBeUndefined();
+    expect(shownCases(afterReplacement)).toEqual([]);
+    expect(
+      afterReplacement.events
+        .filter((event) => event.paymentId === paymentB)
+        .reduce((total, event) => total + (event.refundAmount ?? 0), 0)
+    ).toBe(DUE);
+    expect(afterReplacement).toMatchObject({ confirmationEmails: 1, refundEmails: 0, seats: 3 });
+
+    vi.mocked(console.error).mockClear();
+    const { action, answer } = await deliverWebhook(t, success(paymentB));
+    expect(answer).toMatchObject({
+      duplicateEvent: true,
+      paymentMismatch: false,
+      paymentRefunded: true,
+      status: "confirmed",
+      success: true,
+    });
+    expect(answer.paymentHold).toBeUndefined();
+    expect(action).toBe("booking.already_refunded");
+    expect(vi.mocked(console.error)).not.toHaveBeenCalled();
+    expect(await stateOf(t)).toEqual(afterReplacement);
+  });
+
+  test("a held second payment refunded in part stays held, and reports refunded at the full amount", async () => {
+    const t = harness();
+    await seed(t, 5);
+    await deliver(t, success("pay_a"));
+    await deliver(t, success("pay_b"));
+    await deliver(t, refund("pay_b", "rfnd_b_1", DUE - 1, { orderless: true }));
+    const beforeFull = await stateOf(t);
+    expect(beforeFull.booking).toMatchObject({ razorpayPaymentId: "pay_a", status: "confirmed" });
+    expect(shownCases(beforeFull)).toEqual([`pay_b second_payment ${DUE - 1}/${DUE}`]);
+    vi.mocked(console.error).mockClear();
+
+    const stillHeld = await deliverWebhook(t, success("pay_b"));
+    expect(stillHeld.action).toBe("booking.held");
+    expect(stillHeld.answer).toMatchObject({
+      duplicateEvent: true,
+      paymentHold: "second_payment",
+      status: "confirmed",
+      success: true,
+    });
+    expect(vi.mocked(console.error)).toHaveBeenCalledTimes(1);
+    expect(String(vi.mocked(console.error).mock.calls[0]?.[0])).toContain(
+      "payment is held for staff (second_payment)"
+    );
+    expect(await stateOf(t)).toEqual(beforeFull);
+
+    await deliver(t, refund("pay_b", "rfnd_b_2", 1, { orderless: true }));
+    const afterFull = await stateOf(t);
+    expect(afterFull.booking).toMatchObject({ razorpayPaymentId: "pay_a", status: "confirmed" });
+    expect(shownCases(afterFull)).toEqual([`pay_b second_payment ${DUE}/${DUE}`]);
+    vi.mocked(console.error).mockClear();
+
+    const refunded = await deliverWebhook(t, success("pay_b"));
+    expect(refunded.answer).toMatchObject({
+      duplicateEvent: true,
+      paymentMismatch: false,
+      paymentRefunded: true,
+      status: "confirmed",
+      success: true,
+    });
+    expect(refunded.answer.paymentHold).toBeUndefined();
+    expect(refunded.action).toBe("booking.already_refunded");
+    expect(vi.mocked(console.error)).not.toHaveBeenCalled();
+    expect(await stateOf(t)).toEqual(afterFull);
+  });
+
+  test("a mismatch replay still reports the mismatch after another payment confirms", async () => {
+    const t = harness();
+    await seed(t, 5);
+    await deliver(t, success("pay_m", 777));
+    await deliver(t, success("pay_a"));
+    const before = await stateOf(t);
+    expect(before.booking).toMatchObject({ razorpayPaymentId: "pay_a", status: "confirmed" });
+    vi.mocked(console.error).mockClear();
+
+    const { action, answer } = await deliverWebhook(t, success("pay_m", 777));
+
+    expect(answer).toMatchObject({
+      duplicateEvent: true,
+      paymentMismatch: true,
+      status: "confirmed",
+      success: true,
+    });
+    expect(answer.paymentHold).toBeUndefined();
+    expect(action).toBe("booking.amount_mismatch");
+    expect(vi.mocked(console.error)).toHaveBeenCalledTimes(1);
+    expect(String(vi.mocked(console.error).mock.calls[0]?.[0])).toContain(
+      "payment does not match the booking amount"
+    );
+    expect(await stateOf(t)).toEqual(before);
   });
 
   test("a capture on a booking already refunded confirms it again, with the seats it still has and an email", async () => {
@@ -1092,6 +1341,92 @@ function endState({ booking, lastEmail }: State) {
   };
 }
 
+/**
+ * Checks one success delivery against the money as it stands afterwards, using the payment's own
+ * refund facts rather than trusting a reported hold: the payment behind a paid booking is never
+ * reported held or mismatched, a payment refunded in full is reported refunded, a still-open hold
+ * keeps reporting its reason, and a duplicate event leaves every stored value untouched. Returns
+ * which kinds of duplicate hold replay it saw, counted from those facts.
+ */
+async function expectReplayAnswerMatchesMoney(t: Harness, event: ProviderEvent, paymentId: string) {
+  const before = await stateOf(t);
+  vi.mocked(console.error).mockClear();
+  const { action, answer } = await deliverWebhook(t, event);
+  const after = await stateOf(t);
+  const log = vi.mocked(console.error).mock.calls.map(([line]) => String(line));
+  const { booking } = after;
+  const stored = after.events.find(
+    (row) => row.providerEventId === `cashfree:payment_success:${paymentId}`
+  );
+  const paidAmount = stored?.paidAmount ?? booking?.totalAmount ?? DUE;
+  const refunded = after.events
+    .filter((row) => row.paymentId === paymentId)
+    .reduce((total, row) => total + (row.refundAmount ?? 0), 0);
+  const fullyRefunded = refunded > 0 && refunded >= paidAmount;
+  const isPaid = booking?.status === "confirmed" || booking?.status === "refunded";
+  const payer = Boolean(isPaid && booking?.razorpayPaymentId === paymentId);
+  const hold = HOLDS.has(stored?.outcome ?? "");
+  if (payer) {
+    expect(
+      answer.paymentHold,
+      `${paymentId} behind the booking still reported held`
+    ).toBeUndefined();
+    expect(
+      answer.paymentMismatch,
+      `${paymentId} behind the booking still reported mismatched`
+    ).toBe(false);
+    if (booking?.status === "confirmed") {
+      expect(answer).toMatchObject({ status: "confirmed", success: true });
+      expect(action).toBe("booking.payment");
+      expect(log).toEqual([]);
+    } else {
+      expect(answer).toMatchObject({
+        paymentRefunded: true,
+        status: "refunded",
+        success: false,
+      });
+      expect(action).toBe("booking.already_refunded");
+      expect(log).toEqual([]);
+    }
+  } else if (fullyRefunded) {
+    expect(
+      answer.paymentHold,
+      `${paymentId} refunded in full (${refunded}/${paidAmount}) still reported held`
+    ).toBeUndefined();
+    expect(answer.paymentMismatch).toBe(false);
+    expect(answer.paymentRefunded, `${paymentId} refunded in full`).toBe(true);
+    expect(action, `${paymentId} refunded in full`).toBe("booking.already_refunded");
+    expect(log, `${paymentId} refunded in full logged for staff`).toEqual([]);
+  } else if (hold) {
+    expect(answer.paymentHold, `${paymentId} still has an open hold and did not report it`).toBe(
+      stored?.outcome
+    );
+    expect(answer.paymentMismatch).toBe(false);
+    expect(action).toBe("booking.held");
+    expect(log).toContain(
+      `Cashfree payment is held for staff (${stored?.outcome}): ${paymentId} ${ORDER}`
+    );
+  } else if (stored?.outcome === "amount_mismatch") {
+    expect(answer.paymentMismatch).toBe(true);
+    expect(answer.paymentHold).toBeUndefined();
+    expect(action).toBe("booking.amount_mismatch");
+    expect(log).toContain(
+      `Cashfree payment does not match the booking amount: ${paymentId} ${ORDER}`
+    );
+  } else {
+    expect(answer.paymentHold, `${paymentId} reported held without a hold outcome`).toBeUndefined();
+    expect(answer.paymentMismatch).toBe(false);
+  }
+  if (answer.duplicateEvent) {
+    expect(after).toEqual(before);
+  }
+  return {
+    openHold: Boolean(answer.duplicateEvent && hold && !payer && !fullyRefunded),
+    resolvedHoldToPayer: Boolean(answer.duplicateEvent && hold && payer),
+    resolvedHoldToRefund: Boolean(answer.duplicateEvent && hold && !payer && fullyRefunded),
+  };
+}
+
 describe("any order of events", () => {
   const A = "5114910001";
   const B = "5114910002";
@@ -1165,6 +1500,82 @@ describe("any order of events", () => {
     },
     60_000
   );
+
+  test("every order with a repeated capture reports the money as it stands", async () => {
+    const capturesAndRefunds: [string, ProviderEvent, string][] = [
+      ["A", success(A), A],
+      ["B", success(B), B],
+      ["refund A", refund(A, "refund_a"), A],
+      ["refund B", refund(B, "refund_b"), B],
+      ["repeat B", success(B), B],
+    ];
+    let resolvedHoldToPayer = 0;
+    let resolvedHoldToRefund = 0;
+    let openHolds = 0;
+    const failures = await runEach(permutations(capturesAndRefunds), async (order) => {
+      const t = harness();
+      await seed(t, 5);
+      for (const [, event, paymentId] of order) {
+        if (event.type === "PAYMENT_SUCCESS_WEBHOOK") {
+          const replay = await expectReplayAnswerMatchesMoney(t, event, paymentId);
+          resolvedHoldToPayer += Number(replay.resolvedHoldToPayer);
+          resolvedHoldToRefund += Number(replay.resolvedHoldToRefund);
+          openHolds += Number(replay.openHold);
+        } else {
+          await deliver(t, event);
+        }
+      }
+    });
+    expect(failures).toEqual([]);
+    expect(resolvedHoldToPayer).toBeGreaterThan(0);
+    expect(resolvedHoldToRefund).toBeGreaterThan(0);
+    expect(openHolds).toBeGreaterThan(0);
+  }, 60_000);
+
+  test("generated orders of three payments and repeated captures keep replay answers true", async () => {
+    const PAYMENTS = ["5114910001", "5114910002", "5114910003"];
+    const seeds = Array.from({ length: 48 }, (_, index) => index + 1);
+    let resolvedHoldToPayer = 0;
+    let resolvedHoldToRefund = 0;
+    let openHolds = 0;
+    const failures = await runEach(seeds, async (seedNumber) => {
+      const pick = randomFrom(seedNumber);
+      const facts = PAYMENTS.flatMap((paymentId) => [
+        { event: success(paymentId), paymentId },
+        { event: refund(paymentId, `${paymentId}_refund`), paymentId },
+      ]);
+      const order: { event: ProviderEvent; paymentId: string }[] = [];
+      const remaining = [...facts];
+      while (remaining.length > 0) {
+        const [fact] = remaining.splice(pick(remaining.length), 1);
+        if (fact) {
+          order.push(fact);
+        }
+      }
+      // Put one or more captures again at any point, including after payer changes.
+      const repeated = PAYMENTS[pick(PAYMENTS.length)];
+      order.splice(pick(order.length + 1), 0, { event: success(repeated), paymentId: repeated });
+      for (const paymentId of PAYMENTS.filter(() => pick(2) === 0)) {
+        order.splice(pick(order.length + 1), 0, { event: success(paymentId), paymentId });
+      }
+      const t = harness();
+      await seed(t, 5);
+      for (const { event, paymentId } of order) {
+        if (event.type === "PAYMENT_SUCCESS_WEBHOOK") {
+          const replay = await expectReplayAnswerMatchesMoney(t, event, paymentId);
+          resolvedHoldToPayer += Number(replay.resolvedHoldToPayer);
+          resolvedHoldToRefund += Number(replay.resolvedHoldToRefund);
+          openHolds += Number(replay.openHold);
+        } else {
+          await deliver(t, event);
+        }
+      }
+    });
+    expect(failures).toEqual([]);
+    expect(resolvedHoldToPayer).toBeGreaterThan(0);
+    expect(resolvedHoldToRefund).toBeGreaterThan(0);
+    expect(openHolds).toBeGreaterThan(0);
+  }, 60_000);
 
   test("two payments and no seat: every order leaves the one Citius keeps with staff", async () => {
     const payments = [

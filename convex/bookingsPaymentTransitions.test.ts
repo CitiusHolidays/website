@@ -118,6 +118,38 @@ function baseBooking(overrides: RuntimeObject = {}) {
   };
 }
 
+/** A stored capture row, as an earlier delivery of the same webhook event left it. */
+function storedCapture(paymentId: string, outcome: string) {
+  return {
+    _id: `bookingPaymentEvents_${paymentId}`,
+    bookingId,
+    createdAt: 1,
+    outcome,
+    paidAmount: 1000,
+    paidCurrency: "INR",
+    paymentId,
+    providerEventId: `cashfree:payment_success:${paymentId}`,
+    reason: "Cashfree PAYMENT_SUCCESS_WEBHOOK",
+    transition: "confirmed",
+  };
+}
+
+/** A stored refund row; its amount is what the provider said went back. */
+function storedRefund(paymentId: string, refundId: string, refundAmount: number) {
+  return {
+    _id: `bookingPaymentEvents_${refundId}`,
+    bookingId,
+    createdAt: 2,
+    outcome: "recorded",
+    paymentId,
+    providerEventId: `cashfree:refund:${refundId}`,
+    reason: "Cashfree REFUND_STATUS_WEBHOOK",
+    refundAmount,
+    refundId,
+    transition: "refunded",
+  };
+}
+
 function baseTrip(overrides: RuntimeObject = {}) {
   return {
     _id: tripId,
@@ -352,6 +384,300 @@ describe("ConfirmBookingByOrderId transitions", () => {
     expect(results.filter((result) => result.duplicateEvent === true)).toHaveLength(1);
     expect(tables.trips[0]?.availableSeats).toBe(6);
     expect(tables.bookingPaymentEvents).toHaveLength(1);
+  });
+
+  test("Replaying a promoted second payment reports the confirmed booking, not a hold", async () => {
+    const { ctx, tables } = makeBookingsCtx({
+      bookingPaymentEvents: [storedCapture("pay_b", "second_payment")],
+      bookings: [
+        baseBooking({
+          confirmedAt: 123,
+          razorpayPaymentId: "pay_b",
+          status: "confirmed",
+          updatedAt: 9,
+        }),
+      ],
+      trips: [baseTrip()],
+    });
+
+    const result = await confirmBookingByOrderIdHandler(
+      // SAFETY: This test controls the asserted value at the framework boundary below.
+      fromAny<never, unknown>(ctx),
+      captureArgs("pay_b", "payment_success")
+    );
+
+    expect(result).toMatchObject({
+      alreadyConfirmed: true,
+      duplicateEvent: true,
+      paymentMismatch: false,
+      status: "confirmed",
+      success: true,
+    });
+    expect(result).not.toHaveProperty("paymentHold", expect.anything());
+    expect(tables.bookings[0]?.updatedAt).toBe(9);
+    expect(tables.bookingPaymentEvents).toHaveLength(1);
+  });
+
+  test("Replaying a promoted payment after its own refund reports refunded, not held", async () => {
+    const { ctx, tables } = makeBookingsCtx({
+      bookingPaymentEvents: [storedCapture("pay_b", "second_payment")],
+      bookings: [
+        baseBooking({
+          confirmedAt: 123,
+          razorpayPaymentId: "pay_b",
+          refundAmount: 1000,
+          refundReference: "rfnd_1",
+          status: "refunded",
+          updatedAt: 9,
+        }),
+      ],
+      trips: [baseTrip()],
+    });
+
+    const result = await confirmBookingByOrderIdHandler(
+      // SAFETY: This test controls the asserted value at the framework boundary below.
+      fromAny<never, unknown>(ctx),
+      captureArgs("pay_b", "payment_success")
+    );
+
+    expect(result).toMatchObject({
+      duplicateEvent: true,
+      paymentMismatch: false,
+      paymentRefunded: true,
+      status: "refunded",
+      success: false,
+    });
+    expect(result).not.toHaveProperty("paymentHold", expect.anything());
+    expect(tables.bookings[0]?.updatedAt).toBe(9);
+    expect(tables.bookingPaymentEvents).toHaveLength(1);
+  });
+
+  test("Replaying a held payment that has taken over the booking reports confirmed", async () => {
+    const { ctx, tables } = makeBookingsCtx({
+      bookingPaymentEvents: [storedCapture("pay_a", "seats_unavailable")],
+      bookings: [
+        baseBooking({
+          confirmedAt: 123,
+          razorpayPaymentId: "pay_a",
+          status: "confirmed",
+          updatedAt: 9,
+        }),
+      ],
+      trips: [baseTrip()],
+    });
+
+    const result = await confirmBookingByOrderIdHandler(
+      // SAFETY: This test controls the asserted value at the framework boundary below.
+      fromAny<never, unknown>(ctx),
+      captureArgs("pay_a", "payment_success")
+    );
+
+    expect(result).toMatchObject({
+      alreadyConfirmed: true,
+      duplicateEvent: true,
+      paymentMismatch: false,
+      status: "confirmed",
+      success: true,
+    });
+    expect(result).not.toHaveProperty("paymentHold", expect.anything());
+    expect(tables.bookings[0]?.updatedAt).toBe(9);
+    expect(tables.bookingPaymentEvents).toHaveLength(1);
+  });
+
+  test("Replaying a second payment that is still held keeps reporting the hold", async () => {
+    const { ctx } = makeBookingsCtx({
+      bookingPaymentEvents: [storedCapture("pay_b", "second_payment")],
+      bookings: [
+        baseBooking({ confirmedAt: 123, razorpayPaymentId: "pay_a", status: "confirmed" }),
+      ],
+      trips: [baseTrip()],
+    });
+
+    const result = await confirmBookingByOrderIdHandler(
+      // SAFETY: This test controls the asserted value at the framework boundary below.
+      fromAny<never, unknown>(ctx),
+      captureArgs("pay_b", "payment_success")
+    );
+
+    expect(result).toMatchObject({
+      alreadyConfirmed: true,
+      duplicateEvent: true,
+      paymentHold: "second_payment",
+      status: "confirmed",
+      success: true,
+    });
+  });
+
+  test("Replaying a fully refunded held payment now behind another payment reports refunded, not held", async () => {
+    const { ctx, tables } = makeBookingsCtx({
+      bookingPaymentEvents: [
+        storedCapture("pay_b", "second_payment"),
+        storedRefund("pay_b", "rfnd_1", 400),
+        storedRefund("pay_b", "rfnd_2", 600),
+      ],
+      bookings: [
+        baseBooking({
+          confirmedAt: 123,
+          paymentCases: [],
+          razorpayPaymentId: "pay_c",
+          status: "confirmed",
+          updatedAt: 9,
+        }),
+      ],
+      trips: [baseTrip()],
+    });
+
+    const result = await confirmBookingByOrderIdHandler(
+      // SAFETY: This test controls the asserted value at the framework boundary below.
+      fromAny<never, unknown>(ctx),
+      captureArgs("pay_b", "payment_success")
+    );
+
+    expect(result).toMatchObject({
+      alreadyConfirmed: true,
+      duplicateEvent: true,
+      paymentMismatch: false,
+      paymentRefunded: true,
+      status: "confirmed",
+      success: true,
+    });
+    expect(result).not.toHaveProperty("paymentHold", expect.anything());
+    expect(tables.bookings[0]).toMatchObject({ razorpayPaymentId: "pay_c", updatedAt: 9 });
+    expect(tables.bookingPaymentEvents).toHaveLength(3);
+  });
+
+  test("Replaying a fully refunded second payment that never took over reports refunded, not held", async () => {
+    const { ctx } = makeBookingsCtx({
+      bookingPaymentEvents: [
+        storedCapture("pay_b", "second_payment"),
+        storedRefund("pay_b", "rfnd_1", 1000),
+      ],
+      bookings: [
+        baseBooking({ confirmedAt: 123, razorpayPaymentId: "pay_a", status: "confirmed" }),
+      ],
+      trips: [baseTrip()],
+    });
+
+    const result = await confirmBookingByOrderIdHandler(
+      // SAFETY: This test controls the asserted value at the framework boundary below.
+      fromAny<never, unknown>(ctx),
+      captureArgs("pay_b", "payment_success")
+    );
+
+    expect(result).toMatchObject({
+      duplicateEvent: true,
+      paymentMismatch: false,
+      paymentRefunded: true,
+      status: "confirmed",
+      success: true,
+    });
+    expect(result).not.toHaveProperty("paymentHold", expect.anything());
+  });
+
+  test("Replaying a held payment refunded one minor unit short of its paid amount keeps the hold", async () => {
+    const { ctx } = makeBookingsCtx({
+      bookingPaymentEvents: [
+        storedCapture("pay_b", "second_payment"),
+        storedRefund("pay_b", "rfnd_1", 999),
+      ],
+      bookings: [
+        baseBooking({ confirmedAt: 123, razorpayPaymentId: "pay_a", status: "confirmed" }),
+      ],
+      trips: [baseTrip()],
+    });
+
+    const result = await confirmBookingByOrderIdHandler(
+      // SAFETY: This test controls the asserted value at the framework boundary below.
+      fromAny<never, unknown>(ctx),
+      captureArgs("pay_b", "payment_success")
+    );
+
+    expect(result).toMatchObject({
+      duplicateEvent: true,
+      paymentHold: "second_payment",
+      paymentMismatch: false,
+      paymentRefunded: false,
+      status: "confirmed",
+      success: true,
+    });
+  });
+
+  test("Replaying a fully refunded hold of another reason reports refunded too", async () => {
+    const { ctx } = makeBookingsCtx({
+      bookingPaymentEvents: [
+        storedCapture("pay_b", "seats_unavailable"),
+        storedRefund("pay_b", "rfnd_1", 1000),
+      ],
+      bookings: [
+        baseBooking({ confirmedAt: 123, razorpayPaymentId: "pay_a", status: "confirmed" }),
+      ],
+      trips: [baseTrip()],
+    });
+
+    const result = await confirmBookingByOrderIdHandler(
+      // SAFETY: This test controls the asserted value at the framework boundary below.
+      fromAny<never, unknown>(ctx),
+      captureArgs("pay_b", "payment_success")
+    );
+
+    expect(result).toMatchObject({
+      duplicateEvent: true,
+      paymentMismatch: false,
+      paymentRefunded: true,
+      status: "confirmed",
+      success: true,
+    });
+    expect(result).not.toHaveProperty("paymentHold", expect.anything());
+  });
+
+  test("Replaying a held payment refunded in full on a pending booking reports refunded, not held", async () => {
+    const { ctx } = makeBookingsCtx({
+      bookingPaymentEvents: [
+        storedCapture("pay_b", "seats_unavailable"),
+        storedRefund("pay_b", "rfnd_1", 1000),
+      ],
+      bookings: [baseBooking({ razorpayPaymentId: "pay_c", status: "pending", updatedAt: 9 })],
+      trips: [baseTrip()],
+    });
+
+    const result = await confirmBookingByOrderIdHandler(
+      // SAFETY: This test controls the asserted value at the framework boundary below.
+      fromAny<never, unknown>(ctx),
+      captureArgs("pay_b", "payment_success")
+    );
+
+    expect(result).toMatchObject({
+      duplicateEvent: true,
+      paymentMismatch: false,
+      paymentRefunded: true,
+      status: "pending",
+      success: false,
+    });
+    expect(result).not.toHaveProperty("paymentHold", expect.anything());
+  });
+
+  test("Replaying a mismatched payment still reports the mismatch after another payment confirms", async () => {
+    const { ctx } = makeBookingsCtx({
+      bookingPaymentEvents: [storedCapture("pay_m", "amount_mismatch")],
+      bookings: [
+        baseBooking({ confirmedAt: 123, razorpayPaymentId: "pay_a", status: "confirmed" }),
+      ],
+      trips: [baseTrip()],
+    });
+
+    const result = await confirmBookingByOrderIdHandler(
+      // SAFETY: This test controls the asserted value at the framework boundary below.
+      fromAny<never, unknown>(ctx),
+      captureArgs("pay_m", "payment_success")
+    );
+
+    expect(result).toMatchObject({
+      duplicateEvent: true,
+      paymentMismatch: true,
+      status: "confirmed",
+      success: true,
+    });
+    expect(result).not.toHaveProperty("paymentHold", expect.anything());
   });
 });
 
