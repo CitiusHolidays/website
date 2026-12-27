@@ -1,5 +1,12 @@
 import { spawnSync } from "node:child_process";
 
+/**
+ * Citius staff work in India, so this lane runs on their clock. A date read on a UTC machine can
+ * look right there and be a day early on theirs. The coverage gate runs the same tests in UTC, as
+ * the hosted app does, so both clocks are covered. Set TZ to try another.
+ */
+export const STAFF_TIME_ZONE = "Asia/Kolkata";
+
 const CONVEX_INTEGRATION_PATTERN = /\.convex\.integration\.[cm]?[jt]sx?$/;
 
 export function classifyTargetNeutralTestArgs(args: string[]) {
@@ -19,10 +26,11 @@ export function classifyTargetNeutralTestArgs(args: string[]) {
   return { bun: true, convex: true } as const;
 }
 
-function run(command: string, args: string[]) {
+function run(command: string, args: string[], env: NodeJS.ProcessEnv = process.env) {
   return (
     spawnSync(command, args, {
       cwd: process.cwd(),
+      env,
       stdio: "inherit",
     }).status ?? 1
   );
@@ -33,14 +41,18 @@ if (import.meta.main) {
     const args = process.argv.slice(2);
     const lanes = classifyTargetNeutralTestArgs(args);
     if (lanes.bun) {
-      const status = run("bun", [
-        "test",
-        "--isolate",
-        "--max-concurrency=1",
-        "--path-ignore-patterns=e2e/specs/**",
-        "--path-ignore-patterns=e2e/public/**",
-        ...args,
-      ]);
+      const status = run(
+        "bun",
+        [
+          "test",
+          "--isolate",
+          "--max-concurrency=1",
+          "--path-ignore-patterns=e2e/specs/**",
+          "--path-ignore-patterns=e2e/public/**",
+          ...args,
+        ],
+        { ...process.env, TZ: process.env.TZ || STAFF_TIME_ZONE }
+      );
       if (status !== 0) {
         process.exit(status);
       }

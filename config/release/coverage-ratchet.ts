@@ -213,7 +213,8 @@ function runCoverage(root: string, lcovPath: string) {
       "--coverage-reporter=lcov",
       `--coverage-dir=${dirname(lcovPath)}`,
     ],
-    { cwd: root, stdio: "inherit" }
+    // The Tests gate runs these on the staff clock, so this run keeps the hosted app's.
+    { cwd: root, env: { ...process.env, TZ: "UTC" }, stdio: "inherit" }
   );
   if (result.status !== 0) {
     throw new Error(`Coverage test suite failed with exit ${result.status ?? "unknown"}`);
