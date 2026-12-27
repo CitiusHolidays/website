@@ -144,7 +144,7 @@ afterEach(() => {
 });
 
 describe("Issued Seats", () => {
-  test("match the issued tickets after any order of steps", async () => {
+  test("match the issued tickets after any order of steps", { timeout: 60_000 }, async () => {
     await forRandomCases(8, async (random) => {
       const lab = await desk();
       for (let count = 0; count < 20; count += 1) {

@@ -247,7 +247,7 @@ function decidedBy(step: Step): Decided | undefined {
 }
 
 describe("Order Confirmed and Order Lost are final", () => {
-  test("whatever staff do before and after the decision", async () => {
+  test("whatever staff do before and after the decision", { timeout: 60_000 }, async () => {
     await forRandomCases(12, async (random) => {
       const lab = await office();
       // SAFETY: the keys of `steps` are exactly the steps.

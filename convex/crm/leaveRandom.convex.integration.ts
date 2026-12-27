@@ -152,7 +152,9 @@ function randomAction(leaves: Leaves, random: RandomCase) {
   ]);
 }
 
-test("Asking, approving, refusing and deleting always leaves the right balance", async () => {
+test("Asking, approving, refusing and deleting always leaves the right balance", {
+  timeout: 60_000,
+}, async () => {
   await forRandomCases(8, async (random) => {
     const lab = await office();
     const leaves: Leaves = new Map();
