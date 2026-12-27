@@ -1,0 +1,227 @@
+import { convexTest } from "convex-test";
+import { describe, expect, test } from "vitest";
+import { api } from "../_generated/api";
+import type { Doc, Id } from "../_generated/dataModel";
+import schema from "../schema";
+import { modules } from "../test.setup";
+
+// Synthetic data only.
+const NOW = Date.parse("2026-12-01T06:00:00Z");
+const ISSUER = "https://leave-requests.test";
+type Role = Doc<"staffUsers">["roles"][number];
+const DAYS = {
+  endDate: "2026-12-29",
+  leaveType: "Casual" as Doc<"staffLeaveRecords">["leaveType"],
+  reason: "Synthetic request",
+  startDate: "2026-12-28",
+};
+
+function setup() {
+  const t = convexTest({ modules, schema, transactionLimits: true });
+  const as = (name: string) => t.withIdentity({ issuer: ISSUER, subject: name });
+  return {
+    as,
+    balance: async (name: string, leaveType: string) => {
+      const rows = await as(name).query(api.crm.leave.balances, { referenceDate: "2026-12-26" });
+      const row = rows.find((entry) => entry.leaveType === leaveType);
+      return { available: row?.availableDays, used: row?.usedDays };
+    },
+    decide: (name: string, leaveId: Id<"staffLeaveRecords">, status: "Approved" | "Rejected") =>
+      as(name).mutation(api.crm.leave.decide, { leaveId, status }),
+    leave: (leaveId: Id<"staffLeaveRecords">) =>
+      t.run(async (ctx) => await ctx.db.get("staffLeaveRecords", leaveId)),
+    person: (name: string, roles: Role[], headApproverId?: Id<"staffUsers">) =>
+      t.run(async (ctx) => {
+        const email = `${name}@leave-requests.test`;
+        await ctx.db.insert("authIdentityLinks", {
+          canonicalAuthUserId: `${ISSUER}|${name}`,
+          createdAt: NOW,
+          legacyAuthUserId: name,
+          status: "linked",
+          updatedAt: NOW,
+        });
+        return await ctx.db.insert("staffUsers", {
+          active: true,
+          authUserId: name,
+          createdAt: NOW,
+          email,
+          emailNormalized: email,
+          leaveHeadApproverId: headApproverId,
+          name: `Synthetic ${name}`,
+          roles,
+          updatedAt: NOW,
+        });
+      }),
+    request: async (name: string, days: Partial<typeof DAYS> = {}) =>
+      (await as(name).mutation(api.crm.leave.create, { ...DAYS, ...days })).id,
+    t,
+    told: (title: string) =>
+      t.run(async (ctx) =>
+        (await ctx.db.query("notifications").collect())
+          .filter((row) => row.title === title)
+          .map((row) => row.recipientUserId ?? row.recipientRole)
+          .sort()
+      ),
+  };
+}
+
+describe("The named head approver decides, whatever their role", () => {
+  test("a Finance Head approves for Accounts, and nobody else in Finance can", async () => {
+    const lab = setup();
+    const head = await lab.person("financeHead", ["Finance"]);
+    await lab.person("colleague", ["Finance"]);
+    await lab.person("accounts", ["Accounts"], head);
+    const leaveId = await lab.request("accounts");
+
+    await expect(lab.decide("colleague", leaveId, "Approved")).rejects.toThrow("FORBIDDEN");
+    await expect(lab.decide("accounts", leaveId, "Approved")).rejects.toThrow("FORBIDDEN");
+    await lab.decide("financeHead", leaveId, "Approved");
+    expect(await lab.leave(leaveId)).toMatchObject({
+      headReviewStatus: "Approved",
+      status: "Pending",
+    });
+    await expect(lab.decide("financeHead", leaveId, "Approved")).rejects.toThrow("FORBIDDEN");
+  });
+
+  test("they can say no as well", async () => {
+    const lab = setup();
+    const head = await lab.person("financeHead", ["Finance"]);
+    await lab.person("accounts", ["Accounts"], head);
+    const leaveId = await lab.request("accounts");
+    await lab.decide("financeHead", leaveId, "Rejected");
+    expect(await lab.leave(leaveId)).toMatchObject({ status: "Rejected" });
+  });
+});
+
+describe("Privilege leave takes the days that were approved", () => {
+  test("two days off leave two fewer, and come back when the leave is deleted", async () => {
+    const lab = setup();
+    await lab.person("admin", ["Admin"]);
+    await lab.person("seller", ["Sales"]);
+    expect(await lab.balance("seller", "Privilege")).toEqual({ available: 21, used: 0 });
+    const leaveId = await lab.request("seller", { leaveType: "Privilege" });
+    await lab.decide("admin", leaveId, "Approved");
+    await lab.decide("admin", leaveId, "Approved");
+    expect(await lab.balance("seller", "Privilege")).toEqual({ available: 19, used: 2 });
+    await lab.as("admin").mutation(api.crm.leave.remove, { leaveId });
+    expect(await lab.balance("seller", "Privilege")).toEqual({ available: 21, used: 0 });
+  });
+});
+
+describe("An approval covers the days it was given for", () => {
+  async function approvedByHead() {
+    const lab = setup();
+    const head = await lab.person("head", ["Sales Head"]);
+    await lab.person("hr", ["HR"]);
+    await lab.person("seller", ["Sales"], head);
+    const leaveId = await lab.request("seller");
+    await lab.decide("head", leaveId, "Approved");
+    return { ...lab, leaveId };
+  }
+
+  test("a longer leave goes back to the head, who is told", async () => {
+    const lab = await approvedByHead();
+    await lab.as("seller").mutation(api.crm.leave.update, {
+      endDate: "2026-12-30",
+      leaveId: lab.leaveId,
+    });
+    const leave = await lab.leave(lab.leaveId);
+    expect(leave).toMatchObject({ headReviewStatus: "Pending", status: "Pending" });
+    expect(leave?.headReviewedByName).toBeUndefined();
+    expect(await lab.told("Leave awaiting your approval")).toEqual(["head", "head"]);
+    await expect(lab.decide("hr", lab.leaveId, "Approved")).rejects.toThrow();
+    await lab.decide("head", lab.leaveId, "Approved");
+    await lab.decide("hr", lab.leaveId, "Approved");
+    expect(await lab.leave(lab.leaveId)).toMatchObject({ status: "Approved" });
+  });
+
+  test("another type of leave goes back too", async () => {
+    const lab = await approvedByHead();
+    await lab.as("seller").mutation(api.crm.leave.update, {
+      leaveId: lab.leaveId,
+      leaveType: "Sick",
+    });
+    expect(await lab.leave(lab.leaveId)).toMatchObject({ headReviewStatus: "Pending" });
+  });
+
+  test("fewer of the same days, or a new reason, keep the approval", async () => {
+    const lab = await approvedByHead();
+    await lab.as("seller").mutation(api.crm.leave.update, {
+      endDate: "2026-12-28",
+      leaveId: lab.leaveId,
+      reason: "Synthetic shorter request",
+    });
+    expect(await lab.leave(lab.leaveId)).toMatchObject({
+      endDate: "2026-12-28",
+      headReviewStatus: "Approved",
+    });
+    expect(await lab.told("Leave awaiting your approval")).toEqual(["head"]);
+  });
+});
+
+describe("One day off is one request", () => {
+  test("the same days cannot be asked for twice, until the first request is turned down", async () => {
+    const lab = setup();
+    await lab.person("admin", ["Admin"]);
+    await lab.person("seller", ["Sales"]);
+    await lab.person("other", ["Sales"]);
+    const first = await lab.request("seller");
+    await expect(lab.request("seller")).rejects.toThrow("already a leave request");
+    await expect(
+      lab.request("seller", { endDate: "2026-12-30", startDate: "2026-12-29" })
+    ).rejects.toThrow("2026-12-28 to 2026-12-29");
+    await lab.request("seller", { endDate: "2026-12-30", startDate: "2026-12-30" });
+    await lab.request("other");
+    await lab.decide("admin", first, "Rejected");
+    await lab.request("seller");
+  });
+
+  test("an edit cannot move a leave onto days already asked for", async () => {
+    const lab = setup();
+    await lab.person("seller", ["Sales"]);
+    await lab.request("seller");
+    const second = await lab.request("seller", { endDate: "2026-12-31", startDate: "2026-12-31" });
+    await expect(
+      lab.as("seller").mutation(api.crm.leave.update, { leaveId: second, startDate: "2026-12-29" })
+    ).rejects.toThrow("already a leave request");
+  });
+
+  test("two requests for one day saved before this rule: only one can be approved", async () => {
+    const lab = setup();
+    await lab.person("admin", ["Admin"]);
+    const staffId = await lab.person("seller", ["Sales"]);
+    const [first, second] = await lab.t.run(async (ctx) => {
+      const row = {
+        ...DAYS,
+        createdAt: NOW,
+        createdBy: "seller",
+        headReviewStatus: "Approved" as const,
+        staffId,
+        status: "Pending" as const,
+        updatedAt: NOW,
+      };
+      return [
+        await ctx.db.insert("staffLeaveRecords", row),
+        await ctx.db.insert("staffLeaveRecords", row),
+      ];
+    });
+    await lab.decide("admin", first, "Approved");
+    await expect(lab.decide("admin", second, "Approved")).rejects.toThrow("already approved leave");
+    expect(await lab.balance("seller", "Casual")).toEqual({ available: 6, used: 2 });
+    await lab.decide("admin", second, "Rejected");
+  });
+});
+
+test("With no head approver set, the Directors and Admins who can approve are told", async () => {
+  const lab = setup();
+  await lab.person("director", ["Directors"]);
+  await lab.person("admin", ["Admin"]);
+  await lab.person("hr", ["HR"]);
+  await lab.person("newJoiner", ["Sales"]);
+  const leaveId = await lab.request("newJoiner");
+  expect(await lab.told("Leave awaiting your approval")).toEqual(["Admin", "Directors"]);
+  expect(await lab.told("Leave submitted for HR review")).toEqual(["HR"]);
+  await lab.decide("director", leaveId, "Approved");
+  await lab.decide("hr", leaveId, "Approved");
+  expect(await lab.leave(leaveId)).toMatchObject({ status: "Approved" });
+});
