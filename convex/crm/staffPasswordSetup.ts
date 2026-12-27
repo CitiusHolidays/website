@@ -18,6 +18,8 @@ import { normalizeEmail } from "./lib";
 
 const BETTER_AUTH_PAGE_SIZE = 100;
 
+const paginationOpts = (cursor: string | null) => ({ cursor, numItems: BETTER_AUTH_PAGE_SIZE });
+
 interface DeletedPage {
   continueCursor: string;
   count: number;
@@ -74,7 +76,6 @@ export const discardPasswordNotSetByLink = internalMutation({
     if (await staffSetPasswordByLink(ctx, args.staffId)) {
       return false;
     }
-    const paginationOpts = (cursor: string | null) => ({ cursor, numItems: BETTER_AUTH_PAGE_SIZE });
     const removed = await deleteEveryPage((cursor) =>
       ctx.runMutation(components.betterAuth.adapter.deleteMany, {
         input: {
@@ -103,4 +104,78 @@ export const discardPasswordNotSetByLink = internalMutation({
     return true;
   },
   returns: v.boolean(),
+});
+
+/**
+ * After the office corrects a staff email, the sign-in account is still on the old address and
+ * nobody can reach it from the new one. This moves the account, so what the person already owns
+ * stays theirs, and takes away every way in that the old address had: its password, Google link,
+ * sessions and unused reset links. The new address has to be verified before it opens anything.
+ *
+ * If the new address already has an account of its own, the staff record lets go of the old one and
+ * provisioning links the other.
+ */
+export const moveSignInToStaffEmail = internalMutation({
+  args: { staffId: v.id("staffUsers") },
+  handler: async (ctx, args) => {
+    const staff = await ctx.db.get("staffUsers", args.staffId);
+    const authUserId = staff?.authUserId;
+    if (!(staff && authUserId)) {
+      return "unchanged" as const;
+    }
+    const email = normalizeEmail(staff.email);
+    const [account, accountOnNewEmail] = await Promise.all([
+      ctx.runQuery(components.betterAuth.adapter.findOne, {
+        model: "user",
+        where: [{ field: "_id", value: authUserId }],
+      }),
+      ctx.runQuery(components.betterAuth.adapter.findOne, {
+        model: "user",
+        where: [{ field: "email", value: email }],
+      }),
+    ]);
+    if (!account || normalizeEmail(account.email) === email) {
+      return "unchanged" as const;
+    }
+    if (accountOnNewEmail) {
+      await ctx.db.patch("staffUsers", staff._id, {
+        authUserId: undefined,
+        passwordSetByLinkAt: undefined,
+        updatedAt: Date.now(),
+      });
+      return "unlinked" as const;
+    }
+
+    await ctx.runMutation(components.betterAuth.adapter.updateOne, {
+      input: {
+        model: "user",
+        update: { email, emailVerified: false, updatedAt: Date.now() },
+        where: [{ field: "_id", value: authUserId }],
+      },
+    });
+    for (const model of ["account", "session"] as const) {
+      // biome-ignore lint/performance/noAwaitInLoops: one component write at a time in this transaction.
+      await deleteEveryPage((cursor) =>
+        ctx.runMutation(components.betterAuth.adapter.deleteMany, {
+          input: { model, where: [{ field: "userId", operator: "eq", value: authUserId }] },
+          paginationOpts: paginationOpts(cursor),
+        })
+      );
+    }
+    await deleteEveryPage((cursor) =>
+      ctx.runMutation(components.betterAuth.adapter.deleteMany, {
+        input: {
+          model: "verification",
+          where: [{ field: "value", operator: "eq", value: authUserId }],
+        },
+        paginationOpts: paginationOpts(cursor),
+      })
+    );
+    await ctx.db.patch("staffUsers", staff._id, {
+      passwordSetByLinkAt: undefined,
+      updatedAt: Date.now(),
+    });
+    return "moved" as const;
+  },
+  returns: v.union(v.literal("moved"), v.literal("unlinked"), v.literal("unchanged")),
 });

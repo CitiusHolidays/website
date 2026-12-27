@@ -558,6 +558,11 @@ export const upsertStaff = mutation({
         normalizedStaffId,
         Object.fromEntries(Object.entries(payload).filter(([field]) => isChanged(field)))
       );
+      if (current.authUserId && current.emailNormalized !== emailNormalized) {
+        await ctx.scheduler.runAfter(0, internal.crm.staffAction.inviteAtCorrectedEmail, {
+          staffId: normalizedStaffId,
+        });
+      }
 
       await recordBootstrapProvisioning(ctx, access, normalizedStaffId, "bootstrap_staff_updated");
 
