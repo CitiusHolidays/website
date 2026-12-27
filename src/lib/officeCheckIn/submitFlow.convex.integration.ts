@@ -42,6 +42,7 @@ const originalEnv = Object.fromEntries(keys.map((key) => [key, process.env[key]]
 
 beforeEach(() => {
   vi.useFakeTimers();
+  vi.setSystemTime(IST_MIDNIGHT);
   process.env.NEXT_PUBLIC_CONVEX_URL = "https://example.convex.cloud";
   process.env.OFFICE_CHECK_IN_GATEWAY_SECRET = SECRET;
 });
@@ -208,13 +209,14 @@ describe("Submit -> gateway -> real check-in mutation with a lost reply", () => 
     });
 
     // The next press is a new press: it closes the one session it finds.
+    vi.setSystemTime(start + 2000);
     const next = await submitOfficeCheckIn({ action: "clock_out", location: NO_LOCATION }, fetcher);
     expect(next).toEqual({ ok: true, replayed: false });
     const after = await allCheckIns(t);
     expect(after).toHaveLength(1);
     expect(after[0]).toMatchObject({
       _id: firstRows[0]?._id,
-      clockOutAt: start + 1000,
+      clockOutAt: start + 2000,
       status: "closed",
       workDate: "2026-03-30",
     });
@@ -280,6 +282,7 @@ describe("Submit -> gateway -> real check-in mutation with a lost reply", () => 
       });
 
       // A normal next press still works after the replayed retry.
+      vi.setSystemTime(start + 2000);
       const next = await submitOfficeCheckIn(
         { action: "clock_out", location: NO_LOCATION },
         fetcher
@@ -288,7 +291,7 @@ describe("Submit -> gateway -> real check-in mutation with a lost reply", () => 
       const closed = await allCheckIns(t);
       expect(closed).toHaveLength(1);
       expect(closed[0]).toMatchObject({
-        clockOutAt: start + 1000,
+        clockOutAt: start + 2000,
         status: "closed",
         workDate: workDateFor(start, OFFICE_TIME_ZONE),
       });

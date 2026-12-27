@@ -7,13 +7,16 @@ import {
   DEFAULT_OFFICE_TIME_ZONE,
   LATE_CLOCK_OUT_MS,
 } from "@convex/crm/officeCheckInVerification";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { PortalViewToggle } from "@/components/portal/PortalViewToggle";
 import { isExactAdmin } from "@/components/portal/settings/operationalControlViewModel";
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
 import { useTrackedQuery as useQuery } from "@/lib/portal/trackedConvexSubscriptions";
 import { Panel } from "../portalWorkspaceListUi";
-import { useActiveOperationReferenceNow } from "../usePortalReferenceClock";
+import {
+  OPERATION_REFERENCE_TICK_MS,
+  useActiveOperationReferenceNow,
+} from "../usePortalReferenceClock";
 import { MyDayPanel } from "./MyDayPanel";
 import { OfficeSetupPanel } from "./OfficeSetupPanel";
 import type { MyCheckInStatus, OfficeCheckInAccess, TeamDayRow } from "./officeCheckInTypes";
@@ -53,27 +56,34 @@ function monotonicNow() {
   return clock === undefined || clock.now === undefined ? Date.now() : clock.now();
 }
 
-/**
- * Advances the server clock using monotonic elapsed time since a `serverNow`
- * sample was delivered. Delivery itself anchors a fresh sample; device wall
- * clock changes and time spent before the sample arrived never move the office
- * cutoff. Re-delivering the same `serverNow` keeps the existing anchor, and the
- * effective clock never moves backwards while active. Pausing the fetch resets
- * the anchor so a resumed subscription starts fresh.
- */
-function useAnchoredServerNow(status: MyCheckInStatus | undefined, active: boolean, tick: number) {
-  const [clock, setClock] = useState<ServerClockState>(() => EMPTY_SERVER_CLOCK);
-  const deliveredServerNow = status?.serverNow;
-
-  useLayoutEffect(() => {
-    if (!active) {
-      setClock((current) => (current === EMPTY_SERVER_CLOCK ? current : EMPTY_SERVER_CLOCK));
-      return;
+function createServerClockStore() {
+  let state: ServerClockState = EMPTY_SERVER_CLOCK;
+  const listeners = new Set<() => void>();
+  const notify = () => {
+    for (const listener of listeners) {
+      listener();
     }
-    const monotonicAt = monotonicNow();
-    setClock((current) => {
-      let { anchor } = current;
-      let delivered = current.deliveredServerNow;
+  };
+  return {
+    getServerSnapshot: () => null,
+    getSnapshot: () => state.effectiveServerNow,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    sync: (active: boolean, deliveredServerNow: number | undefined, tick: number) => {
+      if (!active) {
+        if (state !== EMPTY_SERVER_CLOCK) {
+          state = EMPTY_SERVER_CLOCK;
+          notify();
+        }
+        return;
+      }
+      const monotonicAt = monotonicNow();
+      let { anchor } = state;
+      let delivered = state.deliveredServerNow;
       if (deliveredServerNow !== undefined && deliveredServerNow !== delivered) {
         if (anchor === null) {
           anchor = { monotonicAt, serverAtAnchor: deliveredServerNow };
@@ -93,23 +103,50 @@ function useAnchoredServerNow(status: MyCheckInStatus | undefined, active: boole
       const effectiveServerNow =
         elapsedServerNow === null
           ? null
-          : Math.max(current.effectiveServerNow ?? elapsedServerNow, elapsedServerNow);
+          : Math.max(state.effectiveServerNow ?? elapsedServerNow, elapsedServerNow);
       if (
-        current.anchor === anchor &&
-        current.deliveredServerNow === delivered &&
-        current.effectiveServerNow === effectiveServerNow &&
-        current.sourceTick === tick
+        state.anchor === anchor &&
+        state.deliveredServerNow === delivered &&
+        state.effectiveServerNow === effectiveServerNow &&
+        state.sourceTick === tick
       ) {
-        return current;
+        return;
       }
-      return { anchor, deliveredServerNow: delivered, effectiveServerNow, sourceTick: tick };
-    });
-  }, [active, deliveredServerNow, tick]);
+      const changedEffective = state.effectiveServerNow !== effectiveServerNow;
+      state = { anchor, deliveredServerNow: delivered, effectiveServerNow, sourceTick: tick };
+      if (changedEffective) {
+        notify();
+      }
+    },
+  };
+}
+
+/**
+ * Advances the server clock using monotonic elapsed time since a `serverNow`
+ * sample was delivered. Delivery itself anchors a fresh sample; device wall
+ * clock changes and time spent before the sample arrived never move the office
+ * cutoff. Re-delivering the same `serverNow` keeps the existing anchor, and the
+ * effective clock never moves backwards while active. Pausing the fetch resets
+ * the anchor so a resumed subscription starts fresh.
+ */
+function useAnchoredServerNow(status: MyCheckInStatus | undefined, active: boolean, tick: number) {
+  const [store] = useState(createServerClockStore);
+  const deliveredServerNow = status?.serverNow;
+
+  useLayoutEffect(() => {
+    store.sync(active, deliveredServerNow, tick);
+  }, [active, deliveredServerNow, store, tick]);
+
+  const effectiveServerNow = useSyncExternalStore(
+    store.subscribe,
+    store.getSnapshot,
+    store.getServerSnapshot
+  );
 
   if (!active) {
     return null;
   }
-  return clock.effectiveServerNow ?? status?.serverNow ?? null;
+  return effectiveServerNow ?? status?.serverNow ?? null;
 }
 
 function useLateClockOutWindowOpen(
@@ -160,18 +197,20 @@ function useOfficeCheckInData(shouldFetch: boolean, wantsOverview: boolean) {
   const [mountBase] = useState(() => Date.now());
   const [mountMonotonic] = useState(() => monotonicNow());
   const tick = useActiveOperationReferenceNow(shouldFetch);
-  const [referenceClock, setReferenceClock] = useState(() => ({ step: 0, tick }));
-  useLayoutEffect(() => {
+  const [step, setStep] = useState(0);
+  useEffect(() => {
     if (!shouldFetch) {
       return;
     }
-    const elapsed = Math.max(0, monotonicNow() - mountMonotonic);
-    const step = Math.floor(elapsed / REFERENCE_QUANTUM_MS);
-    setReferenceClock((current) =>
-      current.step === step && current.tick === tick ? current : { step, tick }
-    );
-  }, [mountMonotonic, shouldFetch, tick]);
-  const referenceNow = mountBase + referenceClock.step * REFERENCE_QUANTUM_MS;
+    const syncStep = () => {
+      const elapsed = Math.max(0, monotonicNow() - mountMonotonic);
+      const nextStep = Math.floor(elapsed / REFERENCE_QUANTUM_MS);
+      setStep((current) => (current === nextStep ? current : nextStep));
+    };
+    const interval = globalThis.setInterval(syncStep, OPERATION_REFERENCE_TICK_MS);
+    return () => globalThis.clearInterval(interval);
+  }, [mountMonotonic, shouldFetch]);
+  const referenceNow = mountBase + step * REFERENCE_QUANTUM_MS;
   const status = useQuery(api.crm.officeCheckIns.myStatus, shouldFetch ? { referenceNow } : "skip");
   const [chosenDate, setChosenDate] = useState<string | null>(null);
   const [officeFilter, setOfficeFilter] = useState<Id<"offices"> | null>(null);

@@ -2,7 +2,7 @@
 
 import { type LocationReading, needsAwayReason } from "@convex/crm/officeCheckInVerification";
 import { Loader2 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import type { OfficeCheckInAction } from "@/lib/officeCheckIn/contracts";
 import { CLOCK_OUT_WAITS, readLocation } from "@/lib/officeCheckIn/location";
 import { useReloadWhenPageBlocksLocation } from "@/lib/officeCheckIn/pagePolicy";
@@ -448,12 +448,22 @@ function DayAction({ status, clock }: { clock: ClockState; status: MyCheckInStat
   );
 }
 
+const subscribeStaticPlatform = () => () => undefined;
+const getServerLocationHelpPlatform = (): LocationHelpPlatform | null => null;
+const getClientLocationHelpPlatform = (): LocationHelpPlatform | null =>
+  globalThis.navigator === undefined ? null : locationHelpPlatform(globalThis.navigator);
+
 /** What to do when the clock-in check didn't pass, and a button that repeats the check. */
 function CheckAgain({ clock, record }: { clock: ClockState; record: CheckInRecord }) {
+  const platform = useSyncExternalStore(
+    subscribeStaticPlatform,
+    getClientLocationHelpPlatform,
+    getServerLocationHelpPlatform
+  );
   return (
     <div className="grid justify-items-start gap-2 border-brand-border border-t pt-4">
       <p className="max-w-prose text-pretty text-brand-dark text-sm">
-        {describeNextStep(record.clockIn, locationHelpPlatform(navigator))}
+        {describeNextStep(record.clockIn, platform)}
       </p>
       <ClockButton
         busy={clock.phase !== "idle" && clock.pressed === "recheck"}

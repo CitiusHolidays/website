@@ -1527,9 +1527,11 @@ describe("Team day scoping", () => {
 
   test("Status uses the server clock for the day and 16h cutoff across device skew and bucket rounding", async () => {
     const t = createHarness();
+    const clockInAt = Date.parse("2026-03-29T04:00:00.000Z"); // 09:30 IST on 29 March
+    // Seed before `clockInAt` so convex-test's monotonic commit clock stays behind the test times.
+    vi.setSystemTime(clockInAt - 1000);
     const { offices } = await seed(t);
     await seedRule(t, offices.delhi);
-    const clockInAt = Date.parse("2026-03-29T04:00:00.000Z"); // 09:30 IST on 29 March
     vi.setSystemTime(clockInAt);
     const { checkIn } = await clockIn(t, "delhi_rep");
     const QUANTUM = 5 * 60 * 1000;

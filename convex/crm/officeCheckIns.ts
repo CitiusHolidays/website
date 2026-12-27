@@ -230,7 +230,7 @@ async function recordPressReceipt(
   if (!input.pressId) {
     return;
   }
-  await ctx.db.insert("officeCheckInPresses", {
+  await insertWithE2eOwnership(ctx, "officeCheckInPresses", {
     action: input.action,
     checkInId: input.checkInId,
     createdAt: input.at,

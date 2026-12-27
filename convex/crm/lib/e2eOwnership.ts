@@ -40,6 +40,7 @@ export const E2E_CLEANUP_TABLE_ORDER = {
   notificationReads: 100,
   notifications: 100,
   officeCheckInAudit: 100,
+  officeCheckInPresses: 100,
   officeCheckIns: 90,
   passengerExportOperations: 90,
   passengerExportSourceChunks: 100,

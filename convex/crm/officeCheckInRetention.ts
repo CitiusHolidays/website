@@ -220,10 +220,7 @@ async function purgeAuditPage(ctx: MutationCtx, auditBefore: number, cursor: str
   };
 }
 
-async function runRetentionBatch(
-  ctx: MutationCtx,
-  cursor: RetentionCursor
-): Promise<RetentionBatchResult> {
+async function purgeCheckInsAndOrphans(ctx: MutationCtx, cursor: RetentionCursor) {
   const checkIns = await purgeCheckInBatch(
     ctx,
     cursor.workDateBefore,
@@ -242,7 +239,17 @@ async function runRetentionBatch(
     pressCursor,
     checkIns.remainingReceiptBudget
   );
-  const audit = await purgeAuditPage(ctx, cursor.auditBefore, cursor.auditCursor);
+  return { checkIns, orphans };
+}
+
+async function runRetentionBatch(
+  ctx: MutationCtx,
+  cursor: RetentionCursor
+): Promise<RetentionBatchResult> {
+  const [{ checkIns, orphans }, audit] = await Promise.all([
+    purgeCheckInsAndOrphans(ctx, cursor),
+    purgeAuditPage(ctx, cursor.auditBefore, cursor.auditCursor),
+  ]);
   // A finished audit scan restarts from the beginning only while check-ins
   // remain; that rescan sees nothing but retained configuration rows.
   const scheduledContinuation =
