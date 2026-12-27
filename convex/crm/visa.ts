@@ -331,10 +331,11 @@ async function deleteVisaRecord(
   }
   const { scope } = await requireWritableJob(ctx, access, record.jobCardId);
   await assertTravellersInGroup(ctx, scope, record.travellerId);
+  const traveller = await ctx.db.get("travellers", record.travellerId);
   await Promise.all([
     ctx.db.patch("travellers", record.travellerId, {
       updatedAt: Date.now(),
-      visaStatus: "Not Started",
+      visaStatus: traveller?.visaRequired === false ? "Not Required" : "Not Started",
     }),
     createActivity(ctx, access, {
       action: "deleted",
