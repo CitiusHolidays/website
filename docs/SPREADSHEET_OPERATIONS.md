@@ -109,6 +109,11 @@ ticket on its PNR:
 - A `Pending Issue` ticket becomes `Issued` and takes a seat. Any other status, the cabin class and
   the typed number stay, and the seat count does not change.
 
+The passenger export joins a guest's PNRs, and their ticket numbers, into one cell with ` / ` between
+them. An import reads such a cell as that many PNRs. The numbers go with the PNRs in order when there
+are as many of each. Otherwise no saved ticket gets a number, and a new ticket keeps the whole cell for
+staff to sort out.
+
 ### Export identity and states
 
 Starting an export requires a UUID command ID. The current actor, kind, Job Card, and command identify one durable operation. A running operation owns a short lease; a failed operation or stale lease can be taken over with the same command. A takeover deletes the source chunks stored so far, in the same transaction, and reads every guest again. Those chunks may hold details read before a staff check was reset or a passport was deleted, so a retried sheet never prints them. A retry is refused past 500 chunks (50,000 guests); generate a new export once that one has expired.

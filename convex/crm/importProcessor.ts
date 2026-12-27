@@ -273,27 +273,94 @@ export async function resolveImportTravelBatchId(
   return match._id;
 }
 
-function ticketingEntries(row: InternalPassengerImportRow) {
-  const ticketing = row.ticketing ?? {};
-  return [
-    {
-      fare: String(ticketing.internationalFare ?? "").trim(),
-      kind: "International",
-      pnrCode: String(ticketing.internationalPnr ?? "").trim(),
-      ticketNumber: "",
-      vendor: String(ticketing.internationalVendor ?? "").trim(),
-    },
-    {
-      fare: "",
-      kind: "Domestic",
-      pnrCode: String(ticketing.domesticPnr ?? "").trim(),
-      ticketNumber: String(ticketing.domesticTicket ?? "").trim(),
-      vendor: String(ticketing.domesticVendor ?? "").trim(),
-    },
-  ].filter((entry) => entry.pnrCode || entry.ticketNumber || entry.vendor || entry.fare);
+/** The passenger export joins a guest's PNRs, and their ticket numbers, into one cell with this. */
+const JOINED_CODES = /\s+\/\s+/;
+
+function codesInCell(value: string | undefined) {
+  const byKey = new Map<string, string>();
+  for (const part of (value ?? "").trim().split(JOINED_CODES)) {
+    if (part) {
+      byKey.set(part.toUpperCase(), part);
+    }
+  }
+  return [...byKey.values()];
 }
 
-type TicketingEntry = ReturnType<typeof ticketingEntries>[number];
+interface TicketingEntry {
+  fare: string;
+  kind: "Domestic" | "International";
+  pnrCode: string;
+  ticketNumber: string;
+  /** The ticket numbers of a cell that does not say which PNR each one is on. */
+  unmatchedNumbers?: string;
+  vendor: string;
+}
+
+/** One entry per PNR in the cell, each with its own number where the two cells pair up. */
+function entriesOfJourney(
+  journey: Pick<TicketingEntry, "fare" | "kind" | "vendor">,
+  pnrCell: string | undefined,
+  numberCell: string | undefined,
+  tickets: Doc<"tickets">[]
+): TicketingEntry[] {
+  const pnrCodes = codesInCell(pnrCell);
+  const wholeCell = (numberCell ?? "").trim();
+  // Staff may have typed two numbers on one ticket themselves: then the cell is that ticket's own.
+  const isOneTicket = tickets.some(
+    ({ ticketNumber }) => ticketNumberKey(ticketNumber) === ticketNumberKey(wholeCell)
+  );
+  const numbers = isOneTicket ? [wholeCell].filter(Boolean) : codesInCell(wholeCell);
+  if (pnrCodes.length <= 1) {
+    const [pnrCode = ""] = pnrCodes;
+    return (numbers.length > 0 ? numbers : [""]).map((ticketNumber) => ({
+      ...journey,
+      pnrCode,
+      ticketNumber,
+    }));
+  }
+  if (numbers.length === pnrCodes.length) {
+    return pnrCodes.map((pnrCode, index) => ({
+      ...journey,
+      pnrCode,
+      ticketNumber: numbers[index] ?? "",
+    }));
+  }
+  return pnrCodes.map((pnrCode) => ({
+    ...journey,
+    pnrCode,
+    ticketNumber: "",
+    unmatchedNumbers: wholeCell,
+  }));
+}
+
+function ticketingEntries(
+  row: InternalPassengerImportRow,
+  tickets: Doc<"tickets">[]
+): TicketingEntry[] {
+  const ticketing = row.ticketing ?? {};
+  return [
+    ...entriesOfJourney(
+      {
+        fare: String(ticketing.internationalFare ?? "").trim(),
+        kind: "International",
+        vendor: String(ticketing.internationalVendor ?? "").trim(),
+      },
+      ticketing.internationalPnr,
+      "",
+      tickets
+    ),
+    ...entriesOfJourney(
+      {
+        fare: "",
+        kind: "Domestic",
+        vendor: String(ticketing.domesticVendor ?? "").trim(),
+      },
+      ticketing.domesticPnr,
+      ticketing.domesticTicket,
+      tickets
+    ),
+  ].filter((entry) => entry.pnrCode || entry.ticketNumber || entry.vendor || entry.fare);
+}
 
 /**
  * One code is one PNR on a Job Card, also when a sheet gives it for both journeys. An older import
@@ -530,11 +597,6 @@ async function upsertTicketingRowsForTraveller(
     scope: TravellerGroupScope;
   }
 ) {
-  const entries = ticketingEntries(row);
-  if (entries.length === 0) {
-    return false;
-  }
-
   const actor = { authUserId: access.authUserId };
   const [traveller, savedTickets] = await Promise.all([
     ctx.db.get("travellers", travellerId),
@@ -543,6 +605,10 @@ async function upsertTicketingRowsForTraveller(
       .withIndex("by_travellerId", (q) => q.eq("travellerId", travellerId))
       .collect(),
   ]);
+  const entries = ticketingEntries(row, savedTickets);
+  if (entries.length === 0) {
+    return false;
+  }
   let tickets = savedTickets;
   const issuedByPnrId = new Map<string, number>();
   let pnrLeftAsIs = false;
@@ -594,7 +660,7 @@ async function upsertTicketingRowsForTraveller(
           pnrId: pnr?._id,
           seatNumber: "",
           seatPreference: "",
-          ticketNumber: entry.ticketNumber,
+          ticketNumber: entry.ticketNumber || (entry.unmatchedNumbers ?? ""),
           ticketStatus: "Issued",
           ticketType: "Group Ticket",
           travellerId,

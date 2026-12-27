@@ -142,4 +142,40 @@ describe("uploading a ticketing sheet again", () => {
       ],
     });
   });
+
+  test("keeps a guest's two PNRs apart when an exported sheet comes back", async () => {
+    const f = await setup();
+    const sheet = (international: string, number: string, domestic: string) =>
+      ["SHAH", "RAVI", "", international, ""].concat(number, domestic, "");
+    await upload(f, sheet("INT1", "D-1", "DOM1"));
+    await upload(f, sheet("INT2", "D-2", "DOM2"));
+    const before = await saved(f);
+    expect(before.pnrs.map(([code]) => code).sort()).toEqual(["DOM1", "DOM2", "INT1", "INT2"]);
+
+    // What the passenger export writes for a guest with two PNRs on each journey.
+    await upload(f, sheet("INT1 / INT2", "D-1 / D-2", "DOM1 / DOM2"));
+    expect(await saved(f)).toEqual(before);
+
+    // One number for two PNRs does not say whose it is, and both tickets have theirs already.
+    await upload(f, sheet("INT1 / INT2", "D-2", "DOM1 / DOM2"));
+    expect(await saved(f)).toEqual(before);
+  });
+
+  test("two numbers on one PNR are two tickets, unless staff typed both on one", async () => {
+    const f = await setup();
+    const both = ["SHAH", "RAVI", "", "", "", "D-1 / D-2", "DOM1", ""];
+    await upload(f, both);
+    expect(await saved(f)).toMatchObject({
+      pnrs: [["DOM1", 2, 2]],
+      tickets: [
+        ["D-1", "Issued"],
+        ["D-2", "Issued"],
+      ],
+    });
+    const typed = await setup();
+    await upload(typed, ["SHAH", "RAVI", "", "", "", "", "DOM1", ""]);
+    await editTicket(typed, { ticketNumber: "D-1 / D-2" });
+    await upload(typed, both);
+    expect((await saved(typed)).tickets).toEqual([["D-1 / D-2", "Issued"]]);
+  });
 });
