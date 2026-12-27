@@ -42,11 +42,13 @@ async function setup() {
         updatedAt: 1,
       })
     );
-  await staff("admin", "Admin");
-  await staff("otherSales", "Sales");
-  const salesId = await staff("sales", "Sales");
-  const spocId = await staff("spoc", "Contracting");
-  const nextSpocId = await staff("nextSpoc", "Contracting");
+  const [salesId, spocId, nextSpocId] = await Promise.all([
+    staff("sales", "Sales"),
+    staff("spoc", "Contracting"),
+    staff("nextSpoc", "Contracting"),
+    staff("admin", "Admin"),
+    staff("otherSales", "Sales"),
+  ]);
   const as = (login: string) =>
     t.withIdentity({ issuer: ISSUER, subject: login, tokenIdentifier: `${ISSUER}|${login}` });
   const newQuery = async (clientName: string) => {
