@@ -1352,8 +1352,8 @@ async function expectReplayAnswerMatchesMoney(t: Harness, event: ProviderEvent, 
   const before = await stateOf(t);
   vi.mocked(console.error).mockClear();
   const { action, answer } = await deliverWebhook(t, event);
-  const after = await stateOf(t);
   const log = vi.mocked(console.error).mock.calls.map(([line]) => String(line));
+  const after = await stateOf(t);
   const { booking } = after;
   const stored = after.events.find(
     (row) => row.providerEventId === `cashfree:payment_success:${paymentId}`
