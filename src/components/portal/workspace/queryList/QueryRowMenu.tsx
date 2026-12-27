@@ -4,6 +4,7 @@ import { CircleCheck, Copy, FolderOpen, MapIcon, Pencil, Send, UsersRound } from
 import type { ReactNode } from "react";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import { type OptionalAction, QueryRowActions } from "@/components/portal/QueryRowActions";
+import { assignTeamsForm } from "@/lib/portal/assignTeamsForm";
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
 import {
   assignQueryTeamsButtonLabel,
@@ -109,7 +110,7 @@ export function QueryRowMenu({
     workflowButton(
       "assign",
       canAssignTeams ? assignQueryTeamsButtonLabel(access) : null,
-      () => openModal("assignQueryTeams", { queryId }),
+      () => openModal("assignQueryTeams", assignTeamsForm(row)),
       primary
     );
   const status = (primary: boolean) =>

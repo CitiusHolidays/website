@@ -463,10 +463,10 @@ describe("Bounded workflow nudge pages", () => {
     };
     const { ctx, paginatedTables, tables } = makeRunCtx({ initialRun });
 
-    expect(
-      isScheduledNudgeCadenceEligible(initialRun, referenceNow + 24 * 60 * 60 * 1000 - 1)
-    ).toBe(false);
-    expect(await runNudgePage(ctx, "scheduled", referenceNow + 24 * 60 * 60 * 1000 - 1)).toEqual({
+    expect(isScheduledNudgeCadenceEligible(initialRun, referenceNow + 19 * 60 * 60 * 1000)).toBe(
+      false
+    );
+    expect(await runNudgePage(ctx, "scheduled", referenceNow + 19 * 60 * 60 * 1000)).toEqual({
       checked: 0,
       sent: 0,
       status: "failed",
@@ -636,6 +636,8 @@ describe("Bounded workflow nudge pages", () => {
     };
 
     expect(await shouldTrigger(ctx, item, 24, referenceNow + 1000)).toBe(false);
+    expect(await shouldTrigger(ctx, item, 24, referenceNow + 19 * 60 * 60 * 1000)).toBe(false);
+    expect(await shouldTrigger(ctx, item, 24, referenceNow + 24 * 60 * 60 * 1000 - 700)).toBe(true);
     expect(await shouldTrigger(ctx, item, 24, referenceNow + 25 * 60 * 60 * 1000)).toBe(true);
   });
 

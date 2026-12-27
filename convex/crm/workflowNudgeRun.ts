@@ -13,6 +13,11 @@ const TRANSIENT_FAILURE_PATTERN =
   /429|connection|fetch|network|rate.?limit|temporar|timeout|unavailable/i;
 
 export const WORKFLOW_NUDGE_REPEAT_HOURS = 24;
+/**
+ * The daily job starts a little earlier or later each day. Without this slack, a start seconds
+ * earlier than yesterday's counted as "already ran today" and skipped the whole day.
+ */
+export const WORKFLOW_NUDGE_START_SLACK_HOURS = 4;
 export const WORKFLOW_NUDGE_STAGES = [
   "queries",
   "jobCards",
@@ -244,7 +249,8 @@ async function persistStaleRun(ctx: MutationCtx, run: NudgeRun, referenceNow: nu
 export function isScheduledNudgeCadenceEligible(run: NudgeRun | null, referenceNow = Date.now()) {
   return (
     run?.key === NUDGE_RUN_KEY &&
-    referenceNow >= run.startedAt + WORKFLOW_NUDGE_REPEAT_HOURS * HOUR_MS
+    referenceNow >=
+      run.startedAt + (WORKFLOW_NUDGE_REPEAT_HOURS - WORKFLOW_NUDGE_START_SLACK_HOURS) * HOUR_MS
   );
 }
 

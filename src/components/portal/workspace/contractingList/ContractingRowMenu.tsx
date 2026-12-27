@@ -2,6 +2,7 @@
 
 import { CircleCheck, FolderOpen, UsersRound } from "lucide-react";
 import { QueryRowActions } from "@/components/portal/QueryRowActions";
+import { assignTeamsForm } from "@/lib/portal/assignTeamsForm";
 import { buildContractingSurfaceStatusAction } from "@/lib/portal/contractingQueryActions";
 import { canDeleteQuery } from "@/lib/portal/queryDeletionAccess";
 import type { ContractingViewProps, PortalQueryListRow } from "../portalViewTypes";
@@ -53,7 +54,7 @@ export function ContractingRowMenu({
 
   const actions = {
     assign: canAssign
-      ? actionButton("assign", "Assign", () => openModal("assignQueryTeams", { queryId }))
+      ? actionButton("assign", "Assign", () => openModal("assignQueryTeams", assignTeamsForm(row)))
       : null,
     files: actionButton("files", "Files", () =>
       openModal("commercialFiles", { entityId: queryId, entryPoint: "query" })
