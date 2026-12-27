@@ -38,6 +38,7 @@ import {
   useTrackedQuery as useQuery,
 } from "@/lib/portal/trackedConvexSubscriptions";
 import {
+  useActiveIndiaReferenceDate,
   useActiveLocalReferenceDate,
   useActiveOperationReferenceNow,
 } from "./usePortalReferenceClock";
@@ -246,6 +247,7 @@ interface WorkspaceRuntimeState {
   pageNeedsTeam: boolean;
   passengerExportModalActive: boolean;
   passengerImportModalActive: boolean;
+  passportReferenceDate: string;
   portalSubscriptionSummary: ReturnType<typeof usePortalSubscriptionSummary>;
   proposalSearchPreparing: boolean;
   querySearchPreparing: boolean;
@@ -282,8 +284,13 @@ function shouldActivateReferenceDate(
   if (input.view === "job-cards" && input.listFilters.show === "departing") {
     return true;
   }
+  return false;
+}
+
+function shouldActivatePassportReferenceDate(input: UsePortalWorkspaceDataInput) {
   return Boolean(
-    input.view === "passport" &&
+    input.canFetch &&
+      input.view === "passport" &&
       input.has(P.VIEW_TRAVELLERS) &&
       input.listFilters.passportExpiryUrgency
   );
@@ -377,6 +384,9 @@ function useWorkspaceRuntimeState(input: UsePortalWorkspaceDataInput): Workspace
     passengerImportModalActive || passengerExportModalActive || jobCardDeletionClockActive
   );
   const referenceDate = useActiveLocalReferenceDate(shouldActivateReferenceDate(input, needs));
+  const passportReferenceDate = useActiveIndiaReferenceDate(
+    shouldActivatePassportReferenceDate(input)
+  );
   const views = searchViewState(input.view);
   const shouldLoadSearchReadiness = Boolean(
     input.canFetch && normalizedSearch && views.isSearchableListView
@@ -405,6 +415,7 @@ function useWorkspaceRuntimeState(input: UsePortalWorkspaceDataInput): Workspace
       (input.view !== "contracting" || canHeadAssignQueryTeams(input.access ?? {})),
     passengerExportModalActive,
     passengerImportModalActive,
+    passportReferenceDate,
     portalSubscriptionSummary,
     referenceDate,
     searchReadiness,
