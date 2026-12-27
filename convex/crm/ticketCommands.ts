@@ -1,5 +1,5 @@
 import { ConvexError } from "convex/values";
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import type { RuntimeObject } from "../lib/runtimeValues";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
@@ -16,6 +16,7 @@ import {
 } from "./lib";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { mapInBoundedBatches } from "./paginationPolicy";
+import { assertNewSeatsAreFree, seatClaim } from "./pnrSeatRules";
 import { assertStillAsSeen, type SeenValues, seenLink, seenText } from "./seenValues";
 import {
   applyTicketStatusTransitionEffects,
@@ -30,6 +31,19 @@ import {
 
 function updatedRelation<Value>(next: Value | null | undefined, current: Value | undefined) {
   return next === undefined ? current : next;
+}
+
+/** Call it after the write, with the ticket as it stood before. */
+async function assertTicketSeatIsFree(
+  ctx: MutationCtx,
+  ticketId: Id<"tickets">,
+  before?: Doc<"tickets">
+) {
+  const ticket = await ctx.db.get("tickets", ticketId);
+  await assertNewSeatsAreFree(ctx, {
+    after: [ticket && seatClaim(ticket)],
+    before: [before ? seatClaim(before) : null],
+  });
 }
 
 export async function handleCreateTicket(
@@ -96,6 +110,7 @@ export async function handleCreateTicket(
     updatedAt: now,
   });
 
+  await assertTicketSeatIsFree(ctx, id);
   await applyTicketStatusTransitionEffects(ctx, {
     effectivePnrId: pnrId ?? undefined,
     entityId: id,
@@ -216,6 +231,7 @@ export async function handleUpdateTicket(
 
   const effectivePnrId = updatedRelation(pnrId, ticket.pnrId) ?? undefined;
   await patchWithE2eOwnership(ctx, "tickets", ticketId, patch);
+  await assertTicketSeatIsFree(ctx, ticketId, ticket);
 
   const linkedTravellerId = updatedRelation(travellerId, ticket.travellerId);
   await applyTicketStatusTransitionEffects(ctx, {
@@ -274,6 +290,7 @@ export async function handleUpdateTicketStatus(
     ticketStatus: args.ticketStatus,
     updatedAt: now,
   });
+  await assertTicketSeatIsFree(ctx, ticketId, ticket);
   await applyTicketStatusTransitionEffects(ctx, {
     effectivePnrId: ticket.pnrId,
     entityId: ticketId,

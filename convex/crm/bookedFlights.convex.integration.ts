@@ -76,7 +76,7 @@ async function setup(who: Parameters<typeof world>[0] = "head") {
       jobCardId,
       pnrCode,
       route: "BOM-DPS",
-      totalSeats: 1,
+      totalSeats: 9,
     });
     return id;
   };

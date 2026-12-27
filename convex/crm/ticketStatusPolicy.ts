@@ -2,6 +2,7 @@ import { isCounted } from "./figureLists";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import { patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { publishWorkNotification } from "./lib/notifications";
+import { assertIssuedTicketFits } from "./pnrSeatRules";
 
 type TicketStatus = Doc<"tickets">["ticketStatus"];
 
@@ -49,6 +50,9 @@ async function adjustPnrIssuedSeats(
 ) {
   const pnr = await ctx.db.get("pnrs", pnrId);
   if (pnr) {
+    if (delta > 0) {
+      await assertIssuedTicketFits(ctx, pnr);
+    }
     await ctx.db.patch("pnrs", pnrId, {
       issuedSeats: Math.max((pnr.issuedSeats ?? 0) + delta, 0),
       updatedAt: now,

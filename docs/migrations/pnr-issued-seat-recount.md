@@ -13,6 +13,10 @@ No cron or deploy starts it. Its two entry points are internal and answer with n
 - `repairWrongSeats`: refuses without the exact words below, then repairs and counts again. Running
   it twice is safe, also while staff work.
 
+The rule that a PNR never has more Issued tickets than Total Seats
+(`convex/crm/pnrSeatRules.ts`) counts the tickets themselves, so a stored number that is too high
+does not stop staff from issuing a ticket.
+
 ## Steps
 
 Name the exact deployment first. Production needs the owner's yes for each step.
