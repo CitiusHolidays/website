@@ -1,10 +1,11 @@
-import type { Doc } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { authorizedCustomerIdentityIds } from "../lib/customerIdentityAccess";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { canReceiveNotification } from "./lib/notificationRecipients";
 import { portalAccessForStaff } from "./lib/staffAccess";
-import { createNavigationWorkReader } from "./navigationWork";
+import { createNavigationWorkReader, navigationArrivals } from "./navigationWork";
+import { serializeProjectionUpdate } from "./notificationUnreadProjection";
 
 async function identityIdsForStaff(ctx: MutationCtx, staff: Doc<"staffUsers">) {
   if (!staff.authUserId) {
@@ -56,6 +57,32 @@ type NavigationNotice = Pick<
   | "recipientUserId"
   | "recipientRole"
 >;
+/** Keeps one arrival per person and destination, and removes extra rows an earlier version left. */
+async function recordArrival(
+  ctx: MutationCtx,
+  staffId: Id<"staffUsers">,
+  href: string,
+  notice: NavigationNotice
+) {
+  await serializeProjectionUpdate(ctx, `arrival:${staffId}:${href}`, async () => {
+    const [current, ...extra] = await navigationArrivals(ctx, staffId, href);
+    await Promise.all(extra.map((row) => ctx.db.delete("portalNavigationActivity", row._id)));
+    if (current?.notificationId === notice._id) {
+      return;
+    }
+    const patch = {
+      notificationId: notice._id,
+      seenAt: undefined,
+      updatedAt: notice.createdAt,
+    };
+    if (current) {
+      await patchWithE2eOwnership(ctx, "portalNavigationActivity", current._id, patch);
+    } else {
+      await insertWithE2eOwnership(ctx, "portalNavigationActivity", { ...patch, href, staffId });
+    }
+  });
+}
+
 export async function projectNavigationActivity(
   ctx: MutationCtx,
   notices: NavigationNotice[],
@@ -91,29 +118,7 @@ export async function projectNavigationActivity(
       );
       const latest = new Map(destinations.flat().map(({ href, notice }) => [href, notice]));
       await Promise.all(
-        [...latest].map(async ([href, notice]) => {
-          const current = await ctx.db
-            .query("portalNavigationActivity")
-            .withIndex("by_staffId_and_href", (q) => q.eq("staffId", staff._id).eq("href", href))
-            .unique();
-          if (current?.notificationId === notice._id) {
-            return;
-          }
-          const patch = {
-            notificationId: notice._id,
-            seenAt: undefined,
-            updatedAt: notice.createdAt,
-          };
-          if (current) {
-            await patchWithE2eOwnership(ctx, "portalNavigationActivity", current._id, patch);
-          } else {
-            await insertWithE2eOwnership(ctx, "portalNavigationActivity", {
-              ...patch,
-              href,
-              staffId: staff._id,
-            });
-          }
-        })
+        [...latest].map(([href, notice]) => recordArrival(ctx, staff._id, href, notice))
       );
     })
   );
