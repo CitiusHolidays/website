@@ -58,8 +58,10 @@ async function setup() {
         visaRequired: false,
         visaStatus: "Not Required",
       });
-    const asha = await traveller("Synthetic Asha");
-    const ravi = await traveller("Synthetic Ravi");
+    const [asha, ravi] = await Promise.all([
+      traveller("Synthetic Asha"),
+      traveller("Synthetic Ravi"),
+    ]);
     return { jobCardId: jobId, travellerIds: { asha, ravi } };
   });
   const staff = t.withIdentity({
@@ -125,8 +127,7 @@ describe("a deleted ticket frees its seat once", () => {
 
   test("many issued tickets of two PNRs, and none for one that was not issued", async () => {
     const f = await setup();
-    const pnrId = await f.addPnr("MANY11");
-    const otherPnrId = await f.addPnr("MANY22");
+    const [pnrId, otherPnrId] = await Promise.all([f.addPnr("MANY11"), f.addPnr("MANY22")]);
     const ticketIds: Id<"tickets">[] = [];
     for (let index = 0; index < 5; index += 1) {
       ticketIds.push(await f.addTicket(pnrId));
@@ -187,8 +188,10 @@ describe("a traveller's ticket status follows the tickets they hold", () => {
   test("one of two deleted, then the last", async () => {
     const f = await setup();
     const pnrId = await f.addPnr("SPARE1");
-    const spare = await f.addTicket(pnrId, f.travellerIds.asha, "Pending Issue");
-    const issued = await f.addTicket(pnrId, f.travellerIds.asha);
+    const [spare, issued] = await Promise.all([
+      f.addTicket(pnrId, f.travellerIds.asha, "Pending Issue"),
+      f.addTicket(pnrId, f.travellerIds.asha),
+    ]);
     await f.staff.mutation(api.crm.ticketing.removeTicket, { ticketId: spare });
     expect((await f.statuses())[0]).toBe("Issued");
     await f.staff.mutation(api.crm.ticketing.removeTicket, { ticketId: issued });
@@ -209,8 +212,7 @@ describe("a traveller's ticket status follows the tickets they hold", () => {
 
   test("a deleted PNR takes only its own tickets, also those of someone already deleted", async () => {
     const f = await setup();
-    const pnrId = await f.addPnr("GOES11");
-    const keptPnrId = await f.addPnr("STAYS1");
+    const [pnrId, keptPnrId] = await Promise.all([f.addPnr("GOES11"), f.addPnr("STAYS1")]);
     await f.addTicket(pnrId, f.travellerIds.asha);
     await f.addTicket(keptPnrId, f.travellerIds.asha);
     await f.addTicket(pnrId, f.travellerIds.ravi);
