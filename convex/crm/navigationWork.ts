@@ -15,6 +15,7 @@ import { requiresTicketingSpocAssignment } from "./ticketingIntakePolicy";
 // A bounded lower bound of existing workflow queues, independent of inbox reads.
 const READ_LIMIT = 120;
 export const NAVIGATION_EVENT_LIMIT = 24;
+const ARRIVAL_READ_LIMIT = 100;
 const TICKET_WORK = [
   "Pending Issue",
   "Name Change Required",
@@ -490,6 +491,23 @@ export async function createNavigationWorkReader(
     },
   };
 }
+/**
+ * The arrivals held for one person and destination, newest first. There should be one, but
+ * parallel publications could once store more, so a reader takes the first and never throws.
+ */
+export async function navigationArrivals(
+  ctx: Pick<QueryCtx, "db">,
+  staffId: Id<"staffUsers">,
+  href: string
+) {
+  const rows = await ctx.db
+    .query("portalNavigationActivity")
+    .withIndex("by_staffId_and_href", (q) => q.eq("staffId", staffId).eq("href", href))
+    .take(ARRIVAL_READ_LIMIT);
+  return rows.sort(
+    (left, right) => right.updatedAt - left.updatedAt || right._creationTime - left._creationTime
+  );
+}
 export async function navigationStateForAccess(ctx: QueryCtx, access: PortalAccess) {
   const reader = await createNavigationWorkReader(ctx, access);
   const byHref = await reader.counts();
@@ -499,10 +517,7 @@ export async function navigationStateForAccess(ctx: QueryCtx, access: PortalAcce
   }
   await Promise.all(
     Object.entries(byHref).map(async ([href, state]) => {
-      const activity = await ctx.db
-        .query("portalNavigationActivity")
-        .withIndex("by_staffId_and_href", (q) => q.eq("staffId", staffId).eq("href", href))
-        .unique();
+      const [activity] = await navigationArrivals(ctx, staffId, href);
       if (activity) {
         state.eventIds = [activity.notificationId];
         state.newActivity = activity.seenAt === undefined;

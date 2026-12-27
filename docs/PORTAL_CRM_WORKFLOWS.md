@@ -480,8 +480,13 @@ permitted links without recipient addresses or provider response bodies.
 
 Every allowed staff member can open their own Notifications page. Administrative activity logs
 and email diagnostics remain separately permissioned. Unread state changes only when a user
-activates a notification. Opening the bell or changing Unread/All does not mark rows read.
+activates a notification or presses **Clear all**. Opening the bell or changing Unread/All does not mark rows read.
 Date filters carried from another workspace do not hide unread notifications.
+
+**Clear all** stands beside the Unread/All filter in the bell and on the Notifications page while something
+is unread. It reads every notice that person can see, for that person only: the notices stay under All, and
+nobody else's inbox changes. The newest are read at once and a longer history in the background. Notices
+that arrive after the press stay unread. It does not change the sidebar's new activity dots.
 
 On the Notifications page, notices with the same title that stand next to each other on one day fold into
 one row with their count. The row opens in place and reads nothing. Each notice in it opens its own

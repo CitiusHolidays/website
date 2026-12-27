@@ -10,12 +10,25 @@ const pushed = [];
 const historyQueries = [];
 const historyResults = new Map();
 let historyRows;
+const clears = [];
+let clearResult = () => Promise.resolve({ marked: 2 });
 
 mock.module("@convex/_generated/api", () => ({
-  api: { crm: { activity: { listNotifications: "listNotifications" } } },
+  api: {
+    crm: {
+      activity: {
+        listNotifications: "listNotifications",
+        markAllNotificationsRead: "markAllNotificationsRead",
+      },
+    },
+  },
 }));
 
 mock.module("convex/react", () => ({
+  useMutation: (mutation) => () => {
+    clears.push(mutation);
+    return clearResult();
+  },
   useQuery: (query, args) => {
     if (args === "skip") {
       return;
@@ -34,6 +47,12 @@ mock.module("convex/react", () => ({
 
 mock.module("next/navigation", () => ({
   useRouter: () => ({ push: (href) => pushed.push(href) }),
+}));
+
+const toastErrors = [];
+
+mock.module("@/components/portal/PortalToast", () => ({
+  usePortalToast: () => ({ error: (message) => toastErrors.push(message) }),
 }));
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>");
@@ -58,6 +77,9 @@ beforeEach(() => {
   historyQueries.length = 0;
   historyResults.clear();
   historyRows = undefined;
+  clears.length = 0;
+  toastErrors.length = 0;
+  clearResult = () => Promise.resolve({ marked: 2 });
 });
 
 async function render(element) {
@@ -749,6 +771,44 @@ describe("Notification inbox states", () => {
     );
     await act(async () => buttonNamed(mounted.container, "All").click());
     expect(buttonNamed(mounted.container, "Show older updates")).toBeUndefined();
+    await mounted.unmount();
+  });
+});
+
+describe("Clear all notifications", () => {
+  test("Clear all reads everything once and goes when nothing is unread", async () => {
+    const { ActivityView } = await import("./ActivityView");
+    const { promise, resolve: finish } = Promise.withResolvers();
+    clearResult = () => promise;
+    const { props, reads } = activityProps();
+    const mounted = await render(<ActivityView {...props} />);
+    const button = buttonNamed(mounted.container, "Clear all");
+    await act(async () => button.click());
+    expect(button.textContent).toBe("Clearing…");
+    await act(async () => button.click());
+    expect(clears).toEqual(["markAllNotificationsRead"]);
+
+    await act(async () => finish({ marked: 2 }));
+    expect(document.activeElement?.textContent).toContain("Unread");
+    await mounted.rerender(
+      <ActivityView
+        {...props}
+        notifications={props.notifications.map((item) => ({ ...item, readAt: hoursAgo(0) }))}
+      />
+    );
+    expect(buttonNamed(mounted.container, "Clear all")).toBeUndefined();
+    expect(mounted.container.textContent).toContain("You're all caught up");
+    expect(reads).toEqual([]);
+    await mounted.unmount();
+  });
+
+  test("A failed clear says so and can be pressed again", async () => {
+    const { ActivityView } = await import("./ActivityView");
+    clearResult = () => Promise.reject(new Error("offline"));
+    const mounted = await render(<ActivityView {...activityProps().props} />);
+    await act(async () => buttonNamed(mounted.container, "Clear all").click());
+    expect(toastErrors).toEqual(["Notifications could not be cleared. Try again."]);
+    expect(buttonNamed(mounted.container, "Clear all")).toBeDefined();
     await mounted.unmount();
   });
 });
