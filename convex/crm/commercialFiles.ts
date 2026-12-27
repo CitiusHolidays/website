@@ -52,7 +52,9 @@ import {
   type PortalAccess,
   requireAnyPermission,
 } from "./lib";
+import { removeProposalAttachment } from "./proposalAttachments";
 import { linkedQueriesForProposal } from "./proposalRelations";
+import { removeQueryAttachment } from "./queryAttachments";
 import { enqueueProposalQueryCommercialProjections } from "./queryCommercialProjection";
 import { assertStillAsSeen, seenArgs, seenText } from "./seenValues";
 import { resolveTravellerGroupScope } from "./tourManagerGroupScope";
@@ -519,6 +521,7 @@ function rowFromLegacy(
     fileSize: number;
     mimeType: string;
     id: string;
+    note?: string;
     storageId: string;
     category: CommercialFileCategory;
   },
@@ -542,7 +545,7 @@ function rowFromLegacy(
     id: file.id,
     lifecycle: "active" as const,
     mimeType: file.mimeType,
-    note: undefined,
+    note: file.note,
     readOnly: !canManage,
     sourceCode: source.code,
     sourceId: source.id,
@@ -568,6 +571,7 @@ async function legacyRowsForSource(ctx: QueryCtx, source: SourceDescriptor) {
       fileSize: row.fileSize,
       id: `legacy-query:${row._id}`,
       mimeType: row.mimeType,
+      note: row.note,
       storageId: String(row.storageId),
     }));
   }
@@ -584,6 +588,7 @@ async function legacyRowsForSource(ctx: QueryCtx, source: SourceDescriptor) {
       fileSize: number;
       id: string;
       mimeType: string;
+      note?: string;
       storageId: string;
     }> = rows.map((row) => ({
       category: "workingFile" as const,
@@ -593,6 +598,7 @@ async function legacyRowsForSource(ctx: QueryCtx, source: SourceDescriptor) {
       fileSize: row.fileSize,
       id: `legacy-proposal:${row._id}`,
       mimeType: row.mimeType,
+      note: row.note,
       storageId: String(row.storageId),
     }));
     if (source.proposal.finalizedPdfStorageId && source.proposal.finalizedPdfFileName) {
@@ -746,6 +752,7 @@ async function materializeLegacyQueryFile(
         fileName: row.fileName,
         fileSize: row.fileSize,
         mimeType: row.mimeType,
+        note: row.note,
         storageId: row.storageId,
         teamArea: "sales",
         uploaderTeam: "Sales",
@@ -753,8 +760,7 @@ async function materializeLegacyQueryFile(
       row.createdAt
     )
   );
-  await ctx.db.delete("queryAttachments", row._id);
-  await invalidateDocumentPreviewSource(ctx, "queryAttachment", String(row._id));
+  await removeQueryAttachment(ctx, row);
   await scheduleDocumentPreviewPreparation(ctx, "commercialFile", String(id));
   return id;
 }
@@ -781,6 +787,7 @@ async function materializeLegacyProposalAttachment(
         fileName: row.fileName,
         fileSize: row.fileSize,
         mimeType: row.mimeType,
+        note: row.note,
         storageId: row.storageId,
         teamArea,
         uploaderTeam: "Contracting",
@@ -788,8 +795,7 @@ async function materializeLegacyProposalAttachment(
       row.createdAt
     )
   );
-  await ctx.db.delete("proposalAttachments", row._id);
-  await invalidateDocumentPreviewSource(ctx, "proposalAttachment", String(row._id));
+  await removeProposalAttachment(ctx, row);
   await scheduleDocumentPreviewPreparation(ctx, "commercialFile", String(id));
   return id;
 }
@@ -1281,18 +1287,71 @@ async function loadMutableFile(ctx: MutationCtx, access: PortalAccess, fileId: s
   return { row, source: await withGroupScope(ctx, access, source), timestamp };
 }
 
+/**
+ * A file from the Query or Proposal form: its own record, and how to save a note on it. The record
+ * stays where it is, because the row in the Query or Proposal list opens the file through it.
+ */
+async function loadFormAttachment(ctx: MutationCtx, fileId: string) {
+  const parsed = parseLegacyFileId(fileId);
+  if (parsed?.kind === "query") {
+    const id = ctx.db.normalizeId("queryAttachments", parsed.id);
+    const row = id ? await ctx.db.get("queryAttachments", id) : null;
+    return row
+      ? {
+          row,
+          saveNote: async (note?: string) =>
+            await ctx.db.patch("queryAttachments", row._id, { note }),
+          source: await descriptorForSource(ctx, "query", String(row.queryId)),
+        }
+      : null;
+  }
+  if (parsed?.kind === "proposal") {
+    const id = ctx.db.normalizeId("proposalAttachments", parsed.id);
+    const row = id ? await ctx.db.get("proposalAttachments", id) : null;
+    return row
+      ? {
+          row,
+          saveNote: async (note?: string) =>
+            await ctx.db.patch("proposalAttachments", row._id, { note }),
+          source: await descriptorForSource(ctx, "proposal", String(row.proposalId)),
+        }
+      : null;
+  }
+  return null;
+}
+
+async function loadNoteTarget(ctx: MutationCtx, access: PortalAccess, fileId: string) {
+  const attachment = await loadFormAttachment(ctx, fileId);
+  if (attachment) {
+    const { row, saveNote, source } = attachment;
+    const teamArea = source ? defaultTeamAreaForSource(source.sourceType) : null;
+    if (!(source && teamArea && sourceCanManage(access, source, teamArea))) {
+      throw new ConvexError("FORBIDDEN");
+    }
+    const scoped = await withGroupScope(ctx, access, source);
+    if (!canManageFile(access, scoped, { createdBy: row.createdBy, teamArea })) {
+      throw new ConvexError("FORBIDDEN");
+    }
+    return { row, saveNote, source: scoped };
+  }
+  const { row, source, timestamp } = await loadMutableFile(ctx, access, fileId);
+  if (!canManageFile(access, source, row) || row.lifecycle !== "active") {
+    throw new ConvexError("FORBIDDEN");
+  }
+  return {
+    row,
+    saveNote: async (note?: string) =>
+      await ctx.db.patch("commercialFiles", row._id, { note, updatedAt: timestamp }),
+    source,
+  };
+}
+
 export const updateNote = mutationWithAccess({
   args: { fileId: v.string(), note: v.optional(v.string()), ...seenArgs },
   handler: async (ctx, args, access) => {
-    const { row, source, timestamp } = await loadMutableFile(ctx, access, args.fileId);
-    if (!canManageFile(access, source, row) || row.lifecycle !== "active") {
-      throw new ConvexError("FORBIDDEN");
-    }
+    const { row, saveNote, source } = await loadNoteTarget(ctx, access, args.fileId);
     assertStillAsSeen(args, { note: seenText("Note", row.note) });
-    await ctx.db.patch("commercialFiles", row._id, {
-      note: args.note?.trim() || undefined,
-      updatedAt: timestamp,
-    });
+    await saveNote(args.note?.trim() || undefined);
     await createActivity(ctx, access, {
       action: "commercial_file_note_updated",
       entityId: source.id,

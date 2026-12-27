@@ -14,7 +14,16 @@ export const TRAVELER_PHOTO_MAX_BYTES = 4 * 1024 * 1024;
 export const TRAVELER_JSON_MAX_BYTES = 64 * 1024;
 export const TRAVELER_THUMBNAIL_MAX_BYTES = 256 * 1024;
 export const TRAVELER_MAX_PHOTOS = 8;
-export const TRAVELER_MAX_RESPONSES = 300;
+const TRAVELER_MIN_RESPONSE_LIMIT = 300;
+
+/**
+ * How many answers one link takes. The link is public, so there is a limit, but it grows with the
+ * trip: everyone on a large group can answer, with room for a second try.
+ */
+export function travelerResponseLimit(confirmedPax: number | undefined) {
+  return Math.max(TRAVELER_MIN_RESPONSE_LIMIT, 2 * (confirmedPax ?? 0));
+}
+
 export const TRAVELER_FEEDBACK_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 export const TRAVELER_FEEDBACK_HASH_PATTERN = /^[a-f0-9]{64}$/;
 
@@ -52,6 +61,8 @@ export const travelerFeedbackRequestValidator = v.object({
   id: v.id("travelerFeedbackRequests"),
   publicTripLabel: v.string(),
   responseCount: v.number(),
+  /** The link takes no more answers after this many. */
+  responseLimit: v.number(),
   revokedAt: v.union(v.number(), v.null()),
 });
 

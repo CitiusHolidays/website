@@ -138,6 +138,30 @@ export async function activeTravellerEntitlements(ctx: MutationCtx, travellerId:
   return await activeAccess(ctx, travellerId).collect();
 }
 
+/** An invite's own access ends. An operator grant keeps its role and only lets go of the Traveller. */
+async function endEntitlements(
+  ctx: MutationCtx,
+  entitlements: Doc<"customerJourneyEntitlements">[],
+  now: number
+) {
+  await Promise.all(
+    entitlements.map((entitlement) =>
+      ctx.db.patch(
+        "customerJourneyEntitlements",
+        entitlement._id,
+        entitlement.source === "trip_invite"
+          ? { revokedAt: now, updatedAt: now }
+          : { travellerId: undefined, updatedAt: now }
+      )
+    )
+  );
+}
+
+/** For a Traveller being deleted, so that the same person can join again on a new row. */
+export async function endTravellerAppAccess(ctx: MutationCtx, travellerId: Id<"travellers">) {
+  await endEntitlements(ctx, await activeTravellerEntitlements(ctx, travellerId), Date.now());
+}
+
 /** Ends the Traveller's unused invite; its link stops working. False when they had none. */
 async function endUnusedInvite(
   ctx: MutationCtx,
@@ -437,17 +461,7 @@ export const revokeTravellerAccess = mutation({
       return null;
     }
     const now = Date.now();
-    await Promise.all(
-      entitlements.map((entitlement) =>
-        ctx.db.patch(
-          "customerJourneyEntitlements",
-          entitlement._id,
-          entitlement.source === "trip_invite"
-            ? { revokedAt: now, updatedAt: now }
-            : { travellerId: undefined, updatedAt: now }
-        )
-      )
-    );
+    await endEntitlements(ctx, entitlements, now);
     await createActivity(ctx, access, {
       action: "customer_app_access_revoked",
       entityId: job._id,

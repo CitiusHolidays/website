@@ -47,6 +47,8 @@ function RequestRow({ request, referenceNow }: { request: FeedbackRequest; refer
   let state = "Expired";
   if (request.revokedAt) {
     state = "Revoked";
+  } else if (active && request.responseCount >= request.responseLimit) {
+    state = "Full. Create another link for more answers";
   } else if (active) {
     state = `Open until ${formatDisplayDate(new Date(request.expiresAt).toISOString().slice(0, 10))}`;
   }

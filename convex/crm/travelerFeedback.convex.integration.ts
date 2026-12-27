@@ -161,6 +161,7 @@ describe("scoped traveller feedback", () => {
       "id",
       "publicTripLabel",
       "responseCount",
+      "responseLimit",
       "revokedAt",
     ]);
     for (const subject of ["hr", "unassigned", "customer"]) {
@@ -608,6 +609,27 @@ describe("scoped traveller feedback", () => {
     await t.run(async (ctx) => {
       expect(await ctx.db.query("travelerFeedbackResponses").collect()).toEqual([]);
     });
+  });
+
+  test("everyone on a trip of more than 300 can answer, and staff see when a link is full", async () => {
+    const { actor, issue, jobCardId, t } = await setup();
+    const { id, token } = await issue();
+    const answers = (responseCount: number) =>
+      t.run(async (ctx) => {
+        await ctx.db.patch("jobCards", jobCardId, { confirmedPax: 400 });
+        await ctx.db.patch("travelerFeedbackRequests", id, { responseCount });
+      });
+    await answers(300);
+    expect((await t.fetch("/traveler-feedback/submit", submit(token))).status).toBe(201);
+    await answers(800);
+    expect(
+      (await t.fetch("/traveler-feedback/submit", submit(token, OTHER_RESPONSE_TOKEN))).status
+    ).toBe(410);
+    const { page } = await actor("operator").query(api.crm.travelerFeedback.listRequests, {
+      jobCardId,
+      paginationOpts,
+    });
+    expect(page).toMatchObject([{ responseCount: 800, responseLimit: 800 }]);
   });
 
   test("JC cascade deletes requests, responses and both private photo variants", async () => {
