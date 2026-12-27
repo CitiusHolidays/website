@@ -236,6 +236,8 @@ export function queryActions(query: QueryDetail, workspace: RecordWorkspace) {
   const primaryKind = getQueryPrimaryActionKind({
     canAssignTeams: canAssign,
     canManageQueries: canManage,
+    contractingStatus: query.contractingStatus,
+    salesStatus: query.salesStatus,
     submittedToContractingAt: query.submittedToContractingAt,
   });
   const opens = (id: string, label: string, target: FormOpener): RecordAction | null =>

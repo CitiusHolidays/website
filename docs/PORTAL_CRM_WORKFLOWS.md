@@ -105,7 +105,7 @@ Assignable contracting staff include `Contracting`, `Contracting Head`, and `Con
 
 Assignments patch the query, mirror owner fields onto linked job cards, create assignment activity, notify assigned staff, and notify relevant heads. Query-intake handoffs also copy active Directors and Admin as Management. This is an intake audience, not a blanket CC for later or private workflows. If ticketing is assigned or ticketing scope is not `Not required`, Head of Ticketing is included in head notifications.
 
-A new Contracting SPOC starts the query over at Query Received while the work is still in progress. A query that is With Sales, Order Confirmed or Order Lost keeps its status.
+A new Contracting SPOC starts the query over at Query Received while the work is still in progress. A query that is With Sales, Order Confirmed or Order Lost keeps its status. A query that is confirmed or lost cannot be submitted to Contracting: the button is not shown, and the server refuses.
 
 Email and bell delivery intentionally differ for query-team assignment:
 

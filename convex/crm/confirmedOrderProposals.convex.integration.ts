@@ -298,6 +298,25 @@ test("A lost query is not sent to Sales again", async () => {
   expect((await f.query(queryId)).contractingStatus).toBe("Order Lost");
 });
 
+test("Submitting a decided order to Contracting is refused and changes nothing", async () => {
+  const f = await setup();
+  const [confirmed, lost] = [await f.newQuery("One"), await f.newQuery("Two")];
+  const { id } = await f.newProposal(confirmed);
+  await f.send(id, confirmed);
+  await f.confirm(id, confirmed);
+  await f.lose(lost);
+  const before = [await f.query(confirmed), await f.query(lost)];
+  const submit = (queryId: QueryId) =>
+    f.as("sales").mutation(api.crm.queries.submitToContracting, { queryId });
+  await expect(submit(confirmed)).rejects.toThrow(
+    "is already confirmed, so it can't be submitted to Contracting."
+  );
+  await expect(submit(lost)).rejects.toThrow(
+    "is already lost, so it can't be submitted to Contracting."
+  );
+  expect([await f.query(confirmed), await f.query(lost)]).toEqual(before);
+});
+
 test("A deleted proposal's code is never given to another", async () => {
   const f = await setup();
   const queryId = await f.newQuery("One");
