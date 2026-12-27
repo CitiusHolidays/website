@@ -92,7 +92,8 @@ didn't expect. Ask the person what happened, then use **Review**, **Correct time
 session**. A result is a prompt to ask, not proof someone was absent.
 
 Someone who works past midnight sees **Clock out now** for the day before, up to 16 hours after they
-clocked in. After that, use **Correct times**.
+clocked in, measured by the server's clock rather than the device's. After that, use **Correct
+times**.
 
 After clocking out, anyone can press **Clock in again** the same day. To remove a wrong session,
 open the person and press **Delete session**: Admin's delete removes it completely, and a

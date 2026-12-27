@@ -14,7 +14,13 @@ import {
 type Options = NonNullable<Parameters<typeof handleOfficeCheckIn>[1]>;
 type Send = NonNullable<Options["send"]>;
 interface Call {
-  args: { gatewaySecret: string; location: unknown; observedIp: string | null };
+  args: {
+    gatewaySecret: string;
+    location: unknown;
+    observedIp: string | null;
+    pressId?: string;
+    targetCheckInId?: string;
+  };
   name: string;
   token: unknown;
 }
@@ -137,6 +143,90 @@ describe("office check-in gateway", () => {
       observedIp: "203.0.113.7",
     });
     expect(calls[0].token).toBe("verified-jwt");
+  });
+
+  test("forwards one valid press id, and rejects a malformed one before any work", async () => {
+    const { calls, send } = recorder();
+    const response = await handleOfficeCheckIn(
+      request({ ...good, pressId: "press-1234" }),
+      setup(send)
+    );
+    expect(response.status).toBe(200);
+    expect(calls[0].args).toMatchObject({ pressId: "press-1234" });
+
+    for (const pressId of ["", "has space", "x".repeat(65), 123, null]) {
+      const rejected = recorder();
+      // biome-ignore lint/performance/noAwaitInLoops: each malformed press id must be refused unchanged.
+      const bad = await handleOfficeCheckIn(request({ ...good, pressId }), setup(rejected.send));
+      expect(bad.status).toBe(400);
+      expect(await payloadOf(bad)).toMatchObject({ code: "INVALID_REQUEST", ok: false });
+      expect(rejected.calls).toHaveLength(0);
+    }
+  });
+
+  test("forwards a clock-out target session only on valid clock-outs", async () => {
+    const target = "officeCheckIns_abc-123";
+    const { calls, send } = recorder();
+    const response = await handleOfficeCheckIn(
+      request({
+        action: "clock_out",
+        location: { kind: "not_requested" },
+        pressId: "press-1234",
+        targetCheckInId: target,
+      }),
+      setup(send)
+    );
+    expect(response.status).toBe(200);
+    expect(calls[0].name).toBe("crm/officeCheckIns:clockOutViaGateway");
+    expect(calls[0].args).toMatchObject({ pressId: "press-1234", targetCheckInId: target });
+
+    const longest = "a".repeat(128);
+    const maxTarget = recorder();
+    const maxResponse = await handleOfficeCheckIn(
+      request({
+        action: "clock_out",
+        location: { kind: "not_requested" },
+        targetCheckInId: longest,
+      }),
+      setup(maxTarget.send)
+    );
+    expect(maxResponse.status).toBe(200);
+    expect(maxTarget.calls[0].args).toMatchObject({ targetCheckInId: longest });
+
+    const withoutTarget = recorder();
+    await handleOfficeCheckIn(
+      request({ action: "clock_out", location: { kind: "not_requested" } }),
+      setup(withoutTarget.send)
+    );
+    expect(withoutTarget.calls[0].args).not.toHaveProperty("targetCheckInId");
+
+    for (const targetCheckInId of ["", "has space", "a/b", "x".repeat(129), 123, null]) {
+      const rejected = recorder();
+      // biome-ignore lint/performance/noAwaitInLoops: each malformed target session must be refused unchanged.
+      const bad = await handleOfficeCheckIn(
+        request({
+          action: "clock_out",
+          location: { kind: "not_requested" },
+          targetCheckInId,
+        }),
+        setup(rejected.send)
+      );
+      expect(bad.status).toBe(400);
+      expect(await payloadOf(bad)).toMatchObject({ code: "INVALID_REQUEST", ok: false });
+      expect(rejected.calls).toHaveLength(0);
+    }
+
+    const clockIn = recorder();
+    const clockInWithTarget = await handleOfficeCheckIn(
+      request({ ...good, targetCheckInId: target }),
+      setup(clockIn.send)
+    );
+    expect(clockInWithTarget.status).toBe(400);
+    expect(await payloadOf(clockInWithTarget)).toMatchObject({
+      code: "INVALID_REQUEST",
+      ok: false,
+    });
+    expect(clockIn.calls).toHaveLength(0);
   });
 
   test("sends a null IP in untrusted mode even when x-forwarded-for is present", async () => {

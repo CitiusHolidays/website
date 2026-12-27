@@ -9,6 +9,7 @@ import type {
   NetworkReason,
   SignalOutcome,
 } from "@convex/crm/officeCheckInVerification";
+import { canClockOutLate as sharedCanClockOutLate } from "@convex/crm/officeCheckInVerification";
 import { displayDateFromIsoDay } from "@/lib/formatDate";
 import type { OfficeCheckInSubmitCode } from "./submit";
 
@@ -204,7 +205,8 @@ const LOCATION_ADVICE = {
   outside: "check again. If it still says outside, ask an admin to check the office's location.",
   permission_denied: "allow location for this site, then check again.",
   position_unavailable: "check that location is on for this device, then check again.",
-  stale_reading: "set this device's date and time to automatic, then check again.",
+  stale_reading:
+    "wait a moment, keep location on, then check again. If it still uses an old location, reload the page.",
   timeout: "check again, near a window if you can.",
 } satisfies Partial<Record<GeofenceReason, string>>;
 
@@ -219,6 +221,8 @@ const LAPTOP_LOCATION_ADVICE = {
   accuracy_too_low: LAPTOP_WIFI_ADVICE,
   boundary_uncertain: LAPTOP_WIFI_ADVICE,
   position_unavailable: LAPTOP_WIFI_ADVICE,
+  stale_reading:
+    "turn Wi-Fi on, even if you use a cable, wait a moment, then reload this page and check again. If that doesn't work, open this page on your phone and press Check again there.",
   timeout: LAPTOP_WIFI_ADVICE,
 } satisfies Partial<Record<GeofenceReason, string>>;
 
@@ -393,7 +397,7 @@ const CHECK_IN_ERROR_COPY = {
   FORBIDDEN: "This account can't clock in. Contact an admin if that's wrong.",
   INVALID_REQUEST: "The check-in couldn't be sent. Reload the page and try again.",
   NO_CONNECTION:
-    "Citius Connect couldn't be reached, so this may not be recorded. Check your internet and press again. Pressing twice is safe.",
+    "Citius Connect couldn't be reached, so this may not be recorded. Check your internet, then reload the page to see whether it was recorded before pressing again.",
   NO_OFFICE_ASSIGNED: "You aren't assigned to an office yet. Ask an admin to assign you.",
   NO_STAFF_PROFILE: "Your staff profile isn't active. Contact an admin.",
   NOT_CLOCKED_IN: "You aren't clocked in, so there's nothing to clock out.",
@@ -405,18 +409,24 @@ const CHECK_IN_ERROR_COPY = {
     "Check-in is unavailable right now. Try again in a minute, and tell an admin if it keeps happening.",
 } satisfies Record<OfficeCheckInSubmitCode, string>;
 
+/**
+ * After a clock-out got no answer (`NO_CONNECTION`), a later press can find
+ * the session already closed and read `NOT_CLOCKED_IN`. That does not mean
+ * nothing was recorded: reload first instead of believing the clock-out failed.
+ */
+export const UNCONFIRMED_CLOCK_OUT_COPY =
+  "Your clock-out may already be recorded. Reload the page to check your times before pressing again.";
+
 export function describeCheckInError(code: OfficeCheckInSubmitCode) {
   return CHECK_IN_ERROR_COPY[code];
 }
 
 /**
- * A session left open past midnight can still be clocked out from the page for this long after it
- * started. Later than that it was most likely forgotten, and a manager adds the real time.
+ * A session left open past midnight can still be clocked out from the page for
+ * this long after it started; later a manager adds the real time.
  */
-const LATE_CLOCK_OUT_MS = 16 * 60 * 60 * 1000;
-
 export function canClockOutLate(session: { clockInAt: number }, now: number) {
-  return now - session.clockInAt <= LATE_CLOCK_OUT_MS;
+  return sharedCanClockOutLate(session, now);
 }
 
 /** Phones that share only an approximate location answer with an area at least this wide. */

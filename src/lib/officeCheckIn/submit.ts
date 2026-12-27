@@ -39,8 +39,20 @@ export type OfficeCheckInSubmitResult =
 const ANSWER_TIMEOUT_MS = 15_000;
 const RETRY_DELAY_MS = 1000;
 
+/** The one route call this module makes; a narrower type than `fetch` for test doubles. */
+export type OfficeCheckInFetcher = (input: string, init?: RequestInit) => Promise<Response>;
+
+/** One value per button press; the automatic retry reuses it so the server replays this press. */
+function newPressId() {
+  const uuid = globalThis.crypto?.randomUUID?.();
+  if (uuid) {
+    return uuid;
+  }
+  return `press-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
 /** One request, or null when no answer came back. */
-async function send(body: OfficeCheckInRequest, fetcher: typeof fetch) {
+async function send(body: OfficeCheckInRequest, fetcher: OfficeCheckInFetcher) {
   try {
     const response = await fetcher(OFFICE_CHECK_IN_PATH, {
       body: JSON.stringify(body),
@@ -59,20 +71,27 @@ async function send(body: OfficeCheckInRequest, fetcher: typeof fetch) {
 }
 
 /**
- * Sends a clock-in or clock-out to the portal route. The body carries only
- * the action and the location reading: the route reads the client IP from
- * the edge, so the browser never sends one.
+ * Sends a clock-in or clock-out for one press to the portal route. The body
+ * carries the action, the location reading and a fresh press id. The route
+ * reads the client IP from the edge, so the browser never sends one.
  *
  * A request that gets no answer, or finds check-in briefly unavailable, is
- * sent once more. That is safe: while a session is open a second clock-in
- * returns it, and a second clock-out returns the one just closed.
+ * sent once more with the same press id. That is safe across office midnight:
+ * the server replays the session this press already recorded or closed.
  */
 export async function submitOfficeCheckIn(
   request: OfficeCheckInRequest,
-  fetcher: typeof fetch = fetch,
+  fetcher: OfficeCheckInFetcher = fetch,
   retryDelayMs = RETRY_DELAY_MS
 ): Promise<OfficeCheckInSubmitResult> {
-  const body: OfficeCheckInRequest = { action: request.action, location: request.location };
+  const body: OfficeCheckInRequest = {
+    action: request.action,
+    location: request.location,
+    pressId: newPressId(),
+  };
+  if (request.targetCheckInId !== undefined) {
+    body.targetCheckInId = request.targetCheckInId;
+  }
   const first = await send(body, fetcher);
   if (first && (first.ok || first.code !== "UNAVAILABLE")) {
     return first;

@@ -6,6 +6,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import schema from "../schema";
 import { seedEarlier } from "../seedClock.fixture";
 import { modules } from "../test.setup";
+import { canClockOutLate, LATE_CLOCK_OUT_MS } from "./officeCheckInVerification";
 
 // Synthetic fixtures only: documentation IP ranges (RFC 5737 / RFC 3849),
 // made-up office coordinates and test-domain staff.
@@ -203,6 +204,37 @@ function clockOut(t: Harness, subject: string, observedIp: string | null = IN_OF
   });
 }
 
+function clockInPress(t: Harness, subject: string, pressId: string) {
+  return as(t, subject).mutation(api.crm.officeCheckIns.clockInViaGateway, {
+    gatewaySecret: GATEWAY_SECRET,
+    location: NO_LOCATION,
+    observedIp: IN_OFFICE_IP,
+    pressId,
+  });
+}
+
+function clockOutPress(t: Harness, subject: string, pressId: string) {
+  return as(t, subject).mutation(api.crm.officeCheckIns.clockOutViaGateway, {
+    gatewaySecret: GATEWAY_SECRET,
+    location: NO_LOCATION,
+    observedIp: IN_OFFICE_IP,
+    pressId,
+  });
+}
+
+function clockOutTargeted(t: Harness, subject: string, targetCheckInId: string, pressId?: string) {
+  const args: FunctionArgs<typeof api.crm.officeCheckIns.clockOutViaGateway> = {
+    gatewaySecret: GATEWAY_SECRET,
+    location: NO_LOCATION,
+    observedIp: IN_OFFICE_IP,
+    targetCheckInId,
+  };
+  if (pressId) {
+    args.pressId = pressId;
+  }
+  return as(t, subject).mutation(api.crm.officeCheckIns.clockOutViaGateway, args);
+}
+
 async function allCheckIns(t: Harness) {
   return await t.run(async (ctx) => ctx.db.query("officeCheckIns").collect());
 }
@@ -211,6 +243,107 @@ async function auditFor(t: Harness, kind: Doc<"officeCheckInAudit">["kind"]) {
   return await t.run(async (ctx) =>
     (await ctx.db.query("officeCheckInAudit").collect()).filter((event) => event.kind === kind)
   );
+}
+
+async function pressReceiptsForCheckIn(t: Harness, checkInId: Id<"officeCheckIns">) {
+  return await t.run(async (ctx) =>
+    ctx.db
+      .query("officeCheckInPresses")
+      .withIndex("by_checkInId", (q) => q.eq("checkInId", checkInId))
+      .collect()
+  );
+}
+
+async function allPressReceipts(t: Harness) {
+  return await t.run(async (ctx) => ctx.db.query("officeCheckInPresses").collect());
+}
+
+interface InterveningClockOutOutcome {
+  closeCount: number;
+  older: string | undefined;
+  replayed: boolean;
+  target: "intended" | "older" | "today";
+  today: string | null;
+}
+
+function targetName(
+  id: Id<"officeCheckIns">,
+  intendedId: Id<"officeCheckIns">,
+  olderId: Id<"officeCheckIns">
+) {
+  if (id === intendedId) {
+    return "intended";
+  }
+  return id === olderId ? "older" : "today";
+}
+
+async function interveningClockOutReplay(t: Harness, offset: number, todayOpen: boolean) {
+  await seed(t);
+  vi.setSystemTime(new Date("2026-03-28T04:00:00Z"));
+  const older = (await clockIn(t, "delhi_rep")).checkIn;
+  vi.setSystemTime(new Date("2026-03-29T12:00:00Z"));
+  const intended = (await clockIn(t, "delhi_rep")).checkIn;
+  const closedAt = Date.parse("2026-03-29T19:00:00Z");
+  vi.setSystemTime(closedAt);
+  const original = await clockOutPress(t, "delhi_rep", "out-original");
+  vi.setSystemTime(closedAt + 100);
+  const intervening = await clockOutPress(t, "delhi_rep", "out-second-tab");
+  vi.setSystemTime(closedAt + 200);
+  const today = todayOpen ? (await clockInPress(t, "delhi_rep", "in-today")).checkIn : null;
+  vi.setSystemTime(closedAt + offset);
+  const outcomes: InterveningClockOutOutcome[] = [];
+  for (const pressId of ["out-original", "out-second-tab"]) {
+    const retry = await clockOutPress(t, "delhi_rep", pressId);
+    const stored = await allCheckIns(t);
+    outcomes.push({
+      closeCount: (await auditFor(t, "clock_out")).length,
+      older: stored.find((row) => row._id === older._id)?.status,
+      replayed: retry.replayed,
+      target: targetName(retry.checkIn._id, intended._id, older._id),
+      today: today ? (stored.find((row) => row._id === today._id)?.status ?? null) : null,
+    });
+  }
+  return { intended, intervening, older, original, outcomes, today };
+}
+
+async function reopenedClockOutRetry(t: Harness, closedDay: "today" | "earlier") {
+  await seed(t);
+  const openedAt = closedDay === "today" ? NOW.getTime() : Date.parse("2026-03-29T12:00:00Z");
+  const closedAt =
+    closedDay === "today" ? NOW.getTime() + 60_000 : Date.parse("2026-03-29T19:00:00Z");
+  const reopenAt = closedDay === "today" ? closedAt + 250 : NOW.getTime() + 250;
+  vi.setSystemTime(openedAt);
+  const opened = await clockIn(t, "delhi_rep");
+  vi.setSystemTime(closedAt);
+  const closed = await clockOutPress(t, "delhi_rep", "out-before-correction");
+  vi.setSystemTime(reopenAt);
+  await as(t, "hr").mutation(api.crm.officeCheckIns.correctTimes, {
+    checkInId: opened.checkIn._id,
+    clockInAt: opened.checkIn.clockInAt,
+    clockOutAt: null,
+    reason: "Reopened after review",
+  });
+  const reopened = await t.run(async (ctx) => ctx.db.get("officeCheckIns", opened.checkIn._id));
+  const auditBefore = await t.run(
+    async (ctx) => (await ctx.db.query("officeCheckInAudit").collect()).length
+  );
+  vi.setSystemTime(reopenAt + 1000);
+  const retry = await clockOutPress(t, "delhi_rep", "out-before-correction");
+  const stored = await t.run(async (ctx) => ctx.db.get("officeCheckIns", opened.checkIn._id));
+  const auditAfter = await t.run(
+    async (ctx) => (await ctx.db.query("officeCheckInAudit").collect()).length
+  );
+  const outcome = {
+    auditAfter,
+    auditBefore,
+    closeEvents: (await auditFor(t, "clock_out")).length,
+    replayed: retry.replayed,
+    sameRecord: JSON.stringify(stored) === JSON.stringify(reopened),
+    state: stored?.status,
+  };
+  vi.setSystemTime(reopenAt + 2000);
+  const fresh = await clockOutPress(t, "delhi_rep", "out-after-correction");
+  return { closed, fresh, opened, outcome, reopened };
 }
 
 function teamDay(t: Harness, subject: string, officeId?: Id<"offices">) {
@@ -739,6 +872,213 @@ describe("Duplicate, concurrent and closing calls", () => {
     expect(older).toMatchObject({ status: "open" });
   });
 
+  test("A retried clock-out press keeps its session at 2 minutes, beside a newer session today", async () => {
+    const t = createHarness();
+    await seed(t);
+    vi.setSystemTime(new Date("2026-03-28T04:00:00.000Z"));
+    const older = (await clockIn(t, "delhi_rep")).checkIn;
+    vi.setSystemTime(new Date("2026-03-29T12:00:00.000Z"));
+    const newer = (await clockIn(t, "delhi_rep")).checkIn;
+    const closedAt = new Date("2026-03-29T19:00:00.000Z"); // 00:30 IST on 30 March
+    vi.setSystemTime(closedAt);
+    const closed = await clockOutPress(t, "delhi_rep", "press-close-newer");
+    expect(closed).toMatchObject({
+      checkIn: { _id: newer._id, clockOutAt: closedAt.getTime(), status: "closed" },
+      replayed: false,
+    });
+
+    for (const offset of [60_000, 119_999, 120_000, 120_001, 60 * 60 * 1000]) {
+      vi.setSystemTime(closedAt.getTime() + offset);
+      const retry = await clockOutPress(t, "delhi_rep", "press-close-newer");
+      expect(retry).toMatchObject({
+        checkIn: { _id: newer._id, clockOutAt: closedAt.getTime(), status: "closed" },
+        replayed: true,
+      });
+      const stored = await t.run(async (ctx) => ({
+        newer: await ctx.db.get("officeCheckIns", newer._id),
+        older: await ctx.db.get("officeCheckIns", older._id),
+      }));
+      expect(stored.newer?.clockOutAt).toBe(closedAt.getTime());
+      expect(stored.older).toMatchObject({ status: "open" });
+      expect(stored.older?.clockOutAt).toBeUndefined();
+    }
+    expect(await auditFor(t, "clock_out")).toHaveLength(1);
+
+    // A newer open session today must not capture a stale retry of that press.
+    vi.setSystemTime(new Date("2026-03-30T04:00:00.000Z"));
+    const today = await clockInPress(t, "delhi_rep", "press-in-today");
+    expect(today.checkIn).toMatchObject({ status: "open", workDate: "2026-03-30" });
+    vi.setSystemTime(new Date("2026-03-30T04:05:00.000Z"));
+    const stale = await clockOutPress(t, "delhi_rep", "press-close-newer");
+    expect(stale).toMatchObject({
+      checkIn: { _id: newer._id, clockOutAt: closedAt.getTime() },
+      replayed: true,
+    });
+    const todayAfter = await t.run(async (ctx) => ctx.db.get("officeCheckIns", today.checkIn._id));
+    expect(todayAfter).toMatchObject({ status: "open" });
+    expect(await auditFor(t, "clock_out")).toHaveLength(1);
+  });
+
+  test("Legacy clock-out without a press id keeps the repeat window and older-close contract", async () => {
+    const t = createHarness();
+    await seed(t);
+    vi.setSystemTime(new Date("2026-03-28T04:00:00.000Z"));
+    const older = (await clockIn(t, "delhi_rep")).checkIn;
+    vi.setSystemTime(new Date("2026-03-29T12:00:00.000Z"));
+    const newer = (await clockIn(t, "delhi_rep")).checkIn;
+    const closedAt = new Date("2026-03-29T19:00:00.000Z");
+    vi.setSystemTime(closedAt);
+    expect((await clockOut(t, "delhi_rep")).checkIn._id).toBe(newer._id);
+    vi.setSystemTime(closedAt.getTime() + 119_999);
+    expect(await clockOut(t, "delhi_rep")).toMatchObject({
+      checkIn: { _id: newer._id },
+      replayed: true,
+    });
+    vi.setSystemTime(closedAt.getTime() + 120_000);
+    expect(await clockOut(t, "delhi_rep")).toMatchObject({
+      checkIn: { _id: newer._id },
+      replayed: true,
+    });
+    // A legacy request carries no press id, so after the 2-minute repeat window it is a new clock-out and closes the older open session.
+    vi.setSystemTime(closedAt.getTime() + 120_001);
+    expect(await clockOut(t, "delhi_rep")).toMatchObject({
+      checkIn: { _id: older._id, clockOutAt: closedAt.getTime() + 120_001 },
+      replayed: false,
+    });
+    expect((await clockOut(t, "delhi_rep")).replayed).toBe(true);
+  });
+
+  test("A press that only replayed a closed session still targets it on a later retry", async () => {
+    const t = createHarness();
+    await seed(t);
+    vi.setSystemTime(new Date("2026-03-29T04:00:00.000Z"));
+    const older = (await clockIn(t, "delhi_rep")).checkIn;
+    vi.setSystemTime(new Date("2026-03-30T04:00:00.000Z"));
+    const today = (await clockIn(t, "delhi_rep")).checkIn;
+    vi.setSystemTime(new Date("2026-03-30T04:30:00.000Z"));
+    expect((await clockOutPress(t, "delhi_rep", "press-close-today")).checkIn._id).toBe(today._id);
+    // A second press while today's records are all closed replays the latest close and is attributed to this press.
+    const replayed = await clockOutPress(t, "delhi_rep", "press-replay-today");
+    expect(replayed).toMatchObject({ checkIn: { _id: today._id }, replayed: true });
+    // A day later today has no records; this press's retry must still return that session, leaving the older open session alone.
+    vi.setSystemTime(new Date("2026-03-31T04:00:00.000Z"));
+    const retry = await clockOutPress(t, "delhi_rep", "press-replay-today");
+    expect(retry).toMatchObject({ checkIn: { _id: today._id }, replayed: true });
+    const storedOlder = await t.run(async (ctx) => ctx.db.get("officeCheckIns", older._id));
+    expect(storedOlder).toMatchObject({ status: "open" });
+    expect(storedOlder?.clockOutAt).toBeUndefined();
+  });
+
+  test("A press that replayed an open clock-in is replayed again by its retry across midnight", async () => {
+    const t = createHarness();
+    await seed(t);
+    vi.setSystemTime(new Date("2026-03-30T18:29:59.000Z")); // 23:59:59 IST
+    const created = await clockInPress(t, "delhi_rep", "press-creator");
+    expect(created.replayed).toBe(false);
+    const replayed = await clockInPress(t, "delhi_rep", "press-replayer");
+    expect(replayed).toMatchObject({ checkIn: { _id: created.checkIn._id }, replayed: true });
+    vi.setSystemTime(new Date("2026-03-30T18:30:00.500Z")); // 00:00:00.5 IST next day
+    const retry = await clockInPress(t, "delhi_rep", "press-replayer");
+    expect(retry).toMatchObject({ checkIn: { _id: created.checkIn._id }, replayed: true });
+    expect(await allCheckIns(t)).toHaveLength(1);
+  });
+
+  test("A stale clock-in press replays the session it created, across midnight and beside a newer today session", async () => {
+    const t = createHarness();
+    await seed(t);
+    const startedAt = new Date("2026-03-30T18:29:59.500Z"); // 23:59:59.5 IST
+    vi.setSystemTime(startedAt);
+    const created = await clockInPress(t, "delhi_rep", "press-in-midnight");
+    expect(created).toMatchObject({
+      checkIn: { status: "open", workDate: "2026-03-30" },
+      replayed: false,
+    });
+    vi.setSystemTime(startedAt.getTime() + 1000);
+    const retry = await clockInPress(t, "delhi_rep", "press-in-midnight");
+    expect(retry).toMatchObject({
+      checkIn: { _id: created.checkIn._id, workDate: "2026-03-30" },
+      replayed: true,
+    });
+    expect(await allCheckIns(t)).toHaveLength(1);
+
+    // A normal next press closes that session, then another starts today's.
+    const closed = await clockOutPress(t, "delhi_rep", "press-out-after");
+    expect(closed).toMatchObject({
+      checkIn: { _id: created.checkIn._id, status: "closed" },
+      replayed: false,
+    });
+    const today = await clockInPress(t, "delhi_rep", "press-in-today");
+    expect(today).toMatchObject({
+      checkIn: { status: "open", workDate: "2026-03-31" },
+      replayed: false,
+    });
+    expect(await allCheckIns(t)).toHaveLength(2);
+
+    // The stale retry of the first press still targets the first session, not today's.
+    const stale = await clockInPress(t, "delhi_rep", "press-in-midnight");
+    expect(stale).toMatchObject({
+      checkIn: { _id: created.checkIn._id, status: "closed" },
+      replayed: true,
+    });
+    const storedToday = await t.run(async (ctx) => ctx.db.get("officeCheckIns", today.checkIn._id));
+    expect(storedToday).toMatchObject({ status: "open" });
+    expect(await allCheckIns(t)).toHaveLength(2);
+  });
+
+  test("Generated midnight and press-order permutations never duplicate or retarget a session", async () => {
+    const hour = 60 * 60 * 1000;
+    const scenarios = [
+      { action: "clock_in", firstOffset: -1500, retryDelay: 1000 },
+      { action: "clock_in", firstOffset: -501, retryDelay: 1000 },
+      { action: "clock_in", firstOffset: -1, retryDelay: 1000 },
+      { action: "clock_in", firstOffset: 0, retryDelay: 1000 },
+      { action: "clock_out", firstOffset: -1, retryDelay: 1000 },
+      { action: "clock_in", firstOffset: -1, retryDelay: 2 * hour },
+    ] as const;
+    const midnight = Date.parse("2026-03-30T18:30:00.000Z"); // 00:00 IST on 31 March
+    for (const [index, scenario] of scenarios.entries()) {
+      const t = createHarness();
+      await seed(t);
+      const at = midnight + scenario.firstOffset;
+      let original: Id<"officeCheckIns"> | null = null;
+      if (scenario.action === "clock_out") {
+        vi.setSystemTime(at - 60_000);
+        original = (await clockIn(t, "delhi_rep")).checkIn._id;
+      }
+      vi.setSystemTime(at);
+      const pressId = `press-generated-${index}`;
+      const first =
+        scenario.action === "clock_in"
+          ? await clockInPress(t, "delhi_rep", pressId)
+          : await clockOutPress(t, "delhi_rep", pressId);
+      original ??= first.checkIn._id;
+      expect(first.replayed).toBe(false);
+      vi.setSystemTime(at + scenario.retryDelay);
+      const retry =
+        scenario.action === "clock_in"
+          ? await clockInPress(t, "delhi_rep", pressId)
+          : await clockOutPress(t, "delhi_rep", pressId);
+      expect(retry).toMatchObject({ checkIn: { _id: original }, replayed: true });
+      expect(await allCheckIns(t)).toHaveLength(1);
+      expect(await auditFor(t, scenario.action)).toHaveLength(1);
+
+      // A fresh press still behaves normally after the replayed retry.
+      const nextPress = `press-generated-next-${index}`;
+      vi.setSystemTime(at + scenario.retryDelay + 1000);
+      if (scenario.action === "clock_in") {
+        expect(await clockOutPress(t, "delhi_rep", nextPress)).toMatchObject({
+          checkIn: { _id: original, status: "closed" },
+          replayed: false,
+        });
+      } else {
+        expect(await clockInPress(t, "delhi_rep", nextPress)).toMatchObject({
+          checkIn: { status: "open" },
+          replayed: false,
+        });
+      }
+    }
+  });
+
   test("Clock-out without an open record is refused and writes nothing", async () => {
     const t = createHarness();
     await seed(t);
@@ -755,6 +1095,250 @@ describe("Duplicate, concurrent and closing calls", () => {
     vi.setSystemTime(new Date("2026-03-30T18:31:00.000Z"));
     const next = await clockIn(t, "delhi_rep");
     expect([late.checkIn.workDate, next.checkIn.workDate]).toEqual(["2026-03-30", "2026-03-31"]);
+  });
+});
+
+describe("Press identity across replays, corrections and targeted clock-outs", () => {
+  test("Equal press identifiers isolate by staff and action and stay replayable", async () => {
+    const t = createHarness();
+    await seed(t);
+    const shared = "shared-press";
+    const delhi = await clockInPress(t, "delhi_rep", shared);
+    const mumbai = await clockInPress(t, "mumbai_rep", shared);
+    expect(mumbai.replayed).toBe(false);
+    expect(mumbai.checkIn.staffId).not.toBe(delhi.checkIn.staffId);
+    expect(mumbai.checkIn._id).not.toBe(delhi.checkIn._id);
+    expect(await clockOutPress(t, "delhi_rep", shared)).toMatchObject({
+      checkIn: { _id: delhi.checkIn._id, status: "closed" },
+      replayed: false,
+    });
+    expect(await clockOutPress(t, "mumbai_rep", shared)).toMatchObject({
+      checkIn: { _id: mumbai.checkIn._id, status: "closed" },
+      replayed: false,
+    });
+    for (const [subject, id] of [
+      ["delhi_rep", delhi.checkIn._id],
+      ["mumbai_rep", mumbai.checkIn._id],
+    ] as const) {
+      expect(await clockInPress(t, subject, shared)).toMatchObject({
+        checkIn: { _id: id, status: "closed" },
+        replayed: true,
+      });
+      expect(await clockOutPress(t, subject, shared)).toMatchObject({
+        checkIn: { _id: id, status: "closed" },
+        replayed: true,
+      });
+    }
+    expect(await allCheckIns(t)).toHaveLength(2);
+    expect(await auditFor(t, "clock_out")).toHaveLength(2);
+    expect(await allPressReceipts(t)).toHaveLength(4);
+  });
+
+  test("A second tab's replay preserves the creating clock-in press across midnight", async () => {
+    const t = createHarness();
+    await seed(t);
+    const midnight = Date.parse("2026-03-30T18:30:00.000Z");
+    vi.setSystemTime(midnight - 500);
+    const original = await clockInPress(t, "delhi_rep", "press-original");
+    expect(original).toMatchObject({
+      checkIn: { status: "open", workDate: "2026-03-30" },
+      replayed: false,
+    });
+    vi.setSystemTime(midnight - 250);
+    const intervening = await clockInPress(t, "delhi_rep", "press-second-tab");
+    expect(intervening).toMatchObject({
+      checkIn: { _id: original.checkIn._id, workDate: "2026-03-30" },
+      replayed: true,
+    });
+    vi.setSystemTime(midnight + 500);
+    for (const pressId of ["press-original", "press-second-tab"]) {
+      const retry = await clockInPress(t, "delhi_rep", pressId);
+      expect(retry).toMatchObject({
+        checkIn: { _id: original.checkIn._id, workDate: "2026-03-30" },
+        replayed: true,
+      });
+    }
+    expect(await allCheckIns(t)).toHaveLength(1);
+    expect(await auditFor(t, "clock_in")).toHaveLength(1);
+    expect(await auditFor(t, "clock_in_retry")).toEqual([]);
+  });
+
+  test("A rechecking press keeps creating and rechecking press identities across a newer session", async () => {
+    const t = createHarness();
+    const { offices } = await seed(t);
+    await seedRule(t, offices.delhi, { enforcementMode: "enforce", requirement: "geofence" });
+    vi.setSystemTime(NOW);
+    const created = await as(t, "delhi_rep").mutation(api.crm.officeCheckIns.clockInViaGateway, {
+      gatewaySecret: GATEWAY_SECRET,
+      location: LOCATION_DENIED,
+      observedIp: IN_OFFICE_IP,
+      pressId: "press-recheck-first",
+    });
+    expect(created).toMatchObject({
+      checkIn: { admission: "pending_review", status: "open" },
+      replayed: false,
+    });
+    vi.setSystemTime(NOW.getTime() + 1000);
+    const rechecked = await as(t, "delhi_rep").mutation(api.crm.officeCheckIns.clockInViaGateway, {
+      gatewaySecret: GATEWAY_SECRET,
+      location: IN_FENCE,
+      observedIp: IN_OFFICE_IP,
+      pressId: "press-recheck-second",
+    });
+    expect(rechecked).toMatchObject({
+      checkIn: {
+        _id: created.checkIn._id,
+        admission: "admitted",
+        clockIn: { outcome: "pass" },
+        status: "open",
+      },
+      replayed: false,
+    });
+    vi.setSystemTime(NOW.getTime() + 2000);
+    const closed = await clockOutPress(t, "delhi_rep", "press-recheck-close");
+    expect(closed).toMatchObject({
+      checkIn: { _id: created.checkIn._id, status: "closed" },
+      replayed: false,
+    });
+    vi.setSystemTime(NOW.getTime() + 3000);
+    const replacement = await clockInPress(t, "delhi_rep", "press-recheck-replacement");
+    expect(replacement).toMatchObject({
+      checkIn: { status: "open", workDate: WORK_DATE },
+      replayed: false,
+    });
+    expect(replacement.checkIn._id).not.toBe(created.checkIn._id);
+    vi.setSystemTime(NOW.getTime() + 4000);
+    for (const pressId of ["press-recheck-first", "press-recheck-second", "press-recheck-close"]) {
+      const retry =
+        pressId === "press-recheck-close"
+          ? await clockOutPress(t, "delhi_rep", pressId)
+          : await clockInPress(t, "delhi_rep", pressId);
+      expect(retry).toMatchObject({
+        checkIn: { _id: created.checkIn._id, status: "closed" },
+        replayed: true,
+      });
+    }
+    expect(
+      await t.run(async (ctx) => ctx.db.get("officeCheckIns", replacement.checkIn._id))
+    ).toMatchObject({
+      status: "open",
+    });
+    expect(await allCheckIns(t)).toHaveLength(2);
+    expect(await auditFor(t, "clock_in")).toHaveLength(2);
+    expect(await auditFor(t, "clock_in_retry")).toHaveLength(1);
+    expect(await auditFor(t, "clock_out")).toHaveLength(1);
+  });
+
+  for (const offset of [119_999, 120_000, 120_001]) {
+    for (const todayOpen of [false, true]) {
+      test(`Intervening clock-out replay preserves the first press at +${offset} ms (today open: ${todayOpen})`, async () => {
+        const t = createHarness();
+        const result = await interveningClockOutReplay(t, offset, todayOpen);
+        expect(result.original).toMatchObject({
+          checkIn: { _id: result.intended._id },
+          replayed: false,
+        });
+        expect(result.intervening).toMatchObject({
+          checkIn: { _id: result.intended._id },
+          replayed: true,
+        });
+        const expected = {
+          closeCount: 1,
+          older: "open",
+          replayed: true,
+          target: "intended",
+          today: todayOpen ? "open" : null,
+        };
+        expect(result.outcomes).toEqual([expected, expected]);
+      });
+    }
+  }
+
+  for (const closedDay of ["today", "earlier"] as const) {
+    test(`A retrying committed clock-out press never re-closes an HR-reopened ${closedDay} session`, async () => {
+      const t = createHarness();
+      const result = await reopenedClockOutRetry(t, closedDay);
+      expect(result.closed).toMatchObject({
+        checkIn: { _id: result.opened.checkIn._id, status: "closed" },
+        replayed: false,
+      });
+      expect(result.reopened).toMatchObject({ status: "open" });
+      expect(result.outcome).toEqual({
+        auditAfter: 3,
+        auditBefore: 3,
+        closeEvents: 1,
+        replayed: true,
+        sameRecord: true,
+        state: "open",
+      });
+      expect(result.fresh).toMatchObject({
+        checkIn: { _id: result.opened.checkIn._id, status: "closed" },
+        replayed: false,
+      });
+      expect(await auditFor(t, "clock_out")).toHaveLength(2);
+    });
+  }
+
+  test("Targeted clock-out rejects malformed, foreign and deleted targets without touching open sessions", async () => {
+    const t = createHarness();
+    await seed(t);
+    vi.setSystemTime(NOW);
+    const own = await clockIn(t, "delhi_rep");
+    const foreign = await clockIn(t, "mumbai_rep");
+    const deleted = await clockIn(t, "delhi_report");
+    await t.run(async (ctx) => ctx.db.delete("officeCheckIns", deleted.checkIn._id));
+    for (const target of ["not-an-office-check-in-id", foreign.checkIn._id, deleted.checkIn._id]) {
+      await expect(clockOutTargeted(t, "delhi_rep", target)).rejects.toThrow("NOT_CLOCKED_IN");
+    }
+    const stored = await t.run(async (ctx) => ({
+      foreign: await ctx.db.get("officeCheckIns", foreign.checkIn._id),
+      own: await ctx.db.get("officeCheckIns", own.checkIn._id),
+    }));
+    expect(stored.own).toMatchObject({ status: "open" });
+    expect(stored.foreign).toMatchObject({ status: "open" });
+    expect(await auditFor(t, "clock_out")).toEqual([]);
+
+    const closed = await clockOutTargeted(t, "delhi_rep", own.checkIn._id, "target-close-press");
+    expect(closed).toMatchObject({
+      checkIn: { _id: own.checkIn._id, status: "closed" },
+      replayed: false,
+    });
+    expect(await auditFor(t, "clock_out")).toHaveLength(1);
+  });
+
+  test("A targeted clock-out of an already closed session replays it without closing its replacement", async () => {
+    const t = createHarness();
+    await seed(t);
+    vi.setSystemTime(NOW);
+    const original = await clockInPress(t, "delhi_rep", "target-in-first");
+    vi.setSystemTime(NOW.getTime() + 60_000);
+    const closed = await clockOutTargeted(t, "delhi_rep", original.checkIn._id, "target-out-first");
+    expect(closed).toMatchObject({
+      checkIn: { _id: original.checkIn._id, status: "closed" },
+      replayed: false,
+    });
+    vi.setSystemTime(NOW.getTime() + 120_000);
+    const replacement = await clockInPress(t, "delhi_rep", "target-in-second");
+    expect(replacement).toMatchObject({ checkIn: { status: "open" }, replayed: false });
+    vi.setSystemTime(NOW.getTime() + 180_000);
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const replay = await clockOutTargeted(
+        t,
+        "delhi_rep",
+        original.checkIn._id,
+        "target-out-first"
+      );
+      expect(replay).toMatchObject({
+        checkIn: { _id: original.checkIn._id, status: "closed" },
+        replayed: true,
+      });
+    }
+    expect(
+      await t.run(async (ctx) => ctx.db.get("officeCheckIns", replacement.checkIn._id))
+    ).toMatchObject({
+      status: "open",
+    });
+    expect(await auditFor(t, "clock_out")).toHaveLength(1);
   });
 });
 
@@ -939,6 +1523,40 @@ describe("Team day scoping", () => {
         })
       ).canOversee
     ).toBe(true);
+  });
+
+  test("Status uses the server clock for the day and 16h cutoff across device skew and bucket rounding", async () => {
+    const t = createHarness();
+    const { offices } = await seed(t);
+    await seedRule(t, offices.delhi);
+    const clockInAt = Date.parse("2026-03-29T04:00:00.000Z"); // 09:30 IST on 29 March
+    vi.setSystemTime(clockInAt);
+    const { checkIn } = await clockIn(t, "delhi_rep");
+    const QUANTUM = 5 * 60 * 1000;
+    for (const elapsed of [
+      LATE_CLOCK_OUT_MS - 1,
+      LATE_CLOCK_OUT_MS,
+      LATE_CLOCK_OUT_MS + 1,
+      LATE_CLOCK_OUT_MS + 60_000,
+    ]) {
+      const serverNow = clockInAt + elapsed;
+      vi.setSystemTime(serverNow);
+      for (const skew of [-6 * 3_600_000, -QUANTUM, 0, QUANTUM, 6 * 3_600_000]) {
+        // The page sends a rounded device tick; it must not move the day or cutoff.
+        const referenceNow = Math.floor((serverNow + skew) / QUANTUM) * QUANTUM;
+        const status = await as(t, "delhi_rep").query(api.crm.officeCheckIns.myStatus, {
+          referenceNow,
+        });
+        const earlier = status.openFromEarlierDay;
+        expect(status.serverNow).toBe(serverNow);
+        expect(status.workDate).toBe("2026-03-30");
+        expect(status.today).toBeNull();
+        expect(earlier?._id).toBe(checkIn._id);
+        expect(earlier && canClockOutLate(earlier, status.serverNow)).toBe(
+          elapsed <= LATE_CLOCK_OUT_MS
+        );
+      }
+    }
   });
 });
 
@@ -1829,6 +2447,62 @@ describe("Deleting a session", () => {
     await expect(
       as(t, "mumbai_head").query(api.crm.officeCheckIns.history, { checkInId: repSession._id })
     ).rejects.toThrow("FORBIDDEN");
+  });
+
+  test("Deleting a session erases its press receipts in both erase and trail modes", async () => {
+    const t = createHarness();
+    await seedDeletion(t);
+
+    vi.setSystemTime(NOW.getTime() + 1000);
+    const erasedSession = await clockInPress(t, "delhi_rep", "erase-press-in");
+    await clockOutPress(t, "delhi_rep", "erase-press-out");
+    expect(await pressReceiptsForCheckIn(t, erasedSession.checkIn._id)).toHaveLength(2);
+    expect(await deleteAs(t, "admin", erasedSession.checkIn._id)).toEqual({ mode: "erase" });
+    expect(await pressReceiptsForCheckIn(t, erasedSession.checkIn._id)).toEqual([]);
+
+    vi.setSystemTime(NOW.getTime() + 2000);
+    const trailedSession = await clockInPress(t, "delhi_rep", "trail-press-in");
+    await clockOutPress(t, "delhi_rep", "trail-press-out");
+    expect(await pressReceiptsForCheckIn(t, trailedSession.checkIn._id)).toHaveLength(2);
+    expect(
+      await deleteAs(t, "director", trailedSession.checkIn._id, "Duplicate after test")
+    ).toEqual({ mode: "trail" });
+    expect(await pressReceiptsForCheckIn(t, trailedSession.checkIn._id)).toEqual([]);
+
+    const remaining = await allPressReceipts(t);
+    expect(remaining).toEqual([]);
+  });
+
+  test("Deleting a session erases more than 1,800 press receipts in both erase and trail modes", async () => {
+    const t = createHarness();
+    const { repSession, staff } = await seedDeletion(t);
+    const insertBulkReceipts = (checkInId: Id<"officeCheckIns">, count: number) =>
+      t.run(async (ctx) => {
+        await Promise.all(
+          Array.from({ length: count }, (_, index) =>
+            ctx.db.insert("officeCheckInPresses", {
+              action: "clock_in",
+              checkInId,
+              createdAt: NOW.getTime(),
+              pressId: `bulk-${String(checkInId)}-${index}`,
+              staffId: staff.delhiRep,
+            })
+          )
+        );
+      });
+
+    await insertBulkReceipts(repSession._id, 1801);
+    expect(await deleteAs(t, "admin", repSession._id)).toEqual({ mode: "erase" });
+    expect(await pressReceiptsForCheckIn(t, repSession._id)).toEqual([]);
+
+    vi.setSystemTime(NOW.getTime() + 1000);
+    const trailedSession = (await clockIn(t, "delhi_rep")).checkIn;
+    await insertBulkReceipts(trailedSession._id, 2000);
+    expect(await deleteAs(t, "director", trailedSession._id, "Duplicate after bulk test")).toEqual({
+      mode: "trail",
+    });
+    expect(await pressReceiptsForCheckIn(t, trailedSession._id)).toEqual([]);
+    expect(await allPressReceipts(t)).toEqual([]);
   });
 
   test("A Director cannot delete their own session or delete without a reason", async () => {

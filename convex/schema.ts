@@ -2249,6 +2249,11 @@ export default defineSchema({
     "officeId",
   ]),
 
+  officeCheckInPresses: defineTable(officeCheckInTables.officeCheckInPresses)
+    .index("by_staffId_and_action_and_pressId", ["staffId", "action", "pressId"])
+    .index("by_checkInId", ["checkInId"])
+    .index("by_createdAt", ["createdAt"]),
+
   officeCheckIns: defineTable(officeCheckInTables.officeCheckIns)
     .index("by_staffId_and_workDate", ["staffId", "workDate"])
     .index("by_officeId_and_workDate", ["officeId", "workDate"])

@@ -121,6 +121,16 @@ function auditFixture(
   };
 }
 
+function pressFixture(
+  checkInId: Id<"officeCheckIns">,
+  staffId: Id<"staffUsers">,
+  pressId: string,
+  createdAt: number,
+  action: "clock_in" | "clock_out" = "clock_in"
+): Omit<Doc<"officeCheckInPresses">, "_creationTime" | "_id"> {
+  return { action, checkInId, createdAt, pressId, staffId };
+}
+
 function isoDate(daysBeforeCutoff: number) {
   return new Date(Date.parse(`${LAST_EXPIRED_WORK_DATE}T00:00:00.000Z`) - daysBeforeCutoff * DAY_MS)
     .toISOString()
@@ -217,6 +227,57 @@ describe("office check-in retention purge", () => {
     const expiredAttendance = new Set(ids.expiredAttendance);
     expect(after.audit.some((row) => expiredAttendance.has(row._id))).toBe(false);
     expect(after.checkIns.some((row) => row._id === ids.expiredCheckIn)).toBe(false);
+  });
+
+  test("deletes press receipts with their expired sessions and keeps retained receipts", async () => {
+    const t = createHarness();
+    const { officeId, staffId } = await seedOfficeAndStaff(t);
+    const ids = await t.run(async (ctx) => {
+      const expired = await ctx.db.insert(
+        "officeCheckIns",
+        checkInFixture(officeId, staffId, LAST_EXPIRED_WORK_DATE)
+      );
+      const boundary = await ctx.db.insert(
+        "officeCheckIns",
+        checkInFixture(officeId, staffId, FIRST_RETAINED_WORK_DATE)
+      );
+      const today = await ctx.db.insert(
+        "officeCheckIns",
+        checkInFixture(officeId, staffId, "2026-11-05")
+      );
+      const expiredIn = await ctx.db.insert(
+        "officeCheckInPresses",
+        pressFixture(expired, staffId, "expired-in", AUDIT_CUTOFF - DAY_MS)
+      );
+      const expiredOut = await ctx.db.insert(
+        "officeCheckInPresses",
+        pressFixture(expired, staffId, "expired-out", AUDIT_CUTOFF, "clock_out")
+      );
+      const boundaryReceipt = await ctx.db.insert(
+        "officeCheckInPresses",
+        pressFixture(boundary, staffId, "boundary-in", AUDIT_CUTOFF - DAY_MS)
+      );
+      const todayReceipt = await ctx.db.insert(
+        "officeCheckInPresses",
+        pressFixture(today, staffId, "today-in", NOW.getTime())
+      );
+      return { boundaryReceipt, expiredIn, expiredOut, todayReceipt };
+    });
+
+    const result = await t.mutation(internal.crm.officeCheckInRetention.purgeExpired, {});
+
+    expect(result.deletedCheckIns).toBe(1);
+    const after = await t.run(async (ctx) => ({
+      checkIns: await ctx.db.query("officeCheckIns").collect(),
+      receipts: await ctx.db.query("officeCheckInPresses").collect(),
+    }));
+    expect(after.receipts.map((row) => row._id).sort()).toEqual(
+      [ids.boundaryReceipt, ids.todayReceipt].sort()
+    );
+    const remainingCheckIns = new Set(after.checkIns.map((row) => row._id));
+    for (const receipt of after.receipts) {
+      expect(remainingCheckIns.has(receipt.checkInId)).toBe(true);
+    }
   });
 
   test("treats a Director's record_deleted trail as attendance and purges it after 92 days", async () => {
@@ -320,5 +381,250 @@ describe("office check-in retention purge", () => {
       scheduledContinuation: false,
     });
     expect(await tableSnapshot(t)).toEqual(after);
+  });
+});
+
+describe("Round 3 retention receipt budgets and orphan cleanup", () => {
+  test("purges an expired session with 1,801 receipts alongside other expired data and retained rows", async () => {
+    const t = createHarness();
+    const { officeId, staffId } = await seedOfficeAndStaff(t);
+    const ids = await t.run(async (ctx) => {
+      const retainedBoundary = await ctx.db.insert(
+        "officeCheckIns",
+        checkInFixture(officeId, staffId, FIRST_RETAINED_WORK_DATE)
+      );
+      const retainedToday = await ctx.db.insert(
+        "officeCheckIns",
+        checkInFixture(officeId, staffId, "2026-11-05")
+      );
+      const bigSession = await ctx.db.insert(
+        "officeCheckIns",
+        checkInFixture(officeId, staffId, LAST_EXPIRED_WORK_DATE)
+      );
+      const otherSession = await ctx.db.insert(
+        "officeCheckIns",
+        checkInFixture(officeId, staffId, isoDate(1))
+      );
+      const bigReceipts = await Promise.all(
+        Array.from({ length: 1801 }, (_, index) =>
+          ctx.db.insert(
+            "officeCheckInPresses",
+            pressFixture(bigSession, staffId, `big-${index}`, AUDIT_CUTOFF - DAY_MS - index)
+          )
+        )
+      );
+      const otherReceipt = await ctx.db.insert(
+        "officeCheckInPresses",
+        pressFixture(otherSession, staffId, "other", AUDIT_CUTOFF - DAY_MS)
+      );
+      const boundaryReceipt = await ctx.db.insert(
+        "officeCheckInPresses",
+        pressFixture(retainedBoundary, staffId, "boundary", AUDIT_CUTOFF - DAY_MS)
+      );
+      const todayReceipt = await ctx.db.insert(
+        "officeCheckInPresses",
+        pressFixture(retainedToday, staffId, "today", NOW.getTime())
+      );
+      const expiredAudit = await Promise.all(
+        ATTENDANCE_KINDS.slice(0, 3).map((kind, index) =>
+          ctx.db.insert(
+            "officeCheckInAudit",
+            auditFixture(officeId, staffId, kind, AUDIT_CUTOFF - 1 - index * 1000)
+          )
+        )
+      );
+      const boundaryAudit = await ctx.db.insert(
+        "officeCheckInAudit",
+        auditFixture(officeId, staffId, "clock_in", AUDIT_CUTOFF)
+      );
+      const configAudit = await ctx.db.insert(
+        "officeCheckInAudit",
+        auditFixture(officeId, staffId, "rule_saved", AUDIT_CUTOFF - DAY_MS)
+      );
+      return {
+        bigReceipts,
+        boundaryAudit,
+        boundaryReceipt,
+        configAudit,
+        expiredAudit,
+        otherReceipt,
+        retainedBoundary,
+        retainedToday,
+        todayReceipt,
+      };
+    });
+
+    const first = await t.mutation(internal.crm.officeCheckInRetention.purgeExpired, {});
+    expect(first.scheduledContinuation).toBe(true);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    const after = await t.run(async (ctx) => ({
+      audit: await ctx.db.query("officeCheckInAudit").collect(),
+      checkIns: await ctx.db.query("officeCheckIns").collect(),
+      receipts: await ctx.db.query("officeCheckInPresses").collect(),
+    }));
+    expect(after.checkIns.map((row) => row._id).sort()).toEqual(
+      [ids.retainedBoundary, ids.retainedToday].sort()
+    );
+    expect(after.receipts.map((row) => row._id).sort()).toEqual(
+      [ids.boundaryReceipt, ids.todayReceipt].sort()
+    );
+    expect(after.audit.map((row) => row._id).sort()).toEqual(
+      [ids.boundaryAudit, ids.configAudit].sort()
+    );
+  });
+
+  test("purges 100 expired sessions with 160 receipts each across fresh transactions", async () => {
+    const t = createHarness();
+    const { officeId, staffId } = await seedOfficeAndStaff(t);
+    for (let sessionIndex = 0; sessionIndex < 100; sessionIndex += 1) {
+      await t.run(async (ctx) => {
+        const checkInId = await ctx.db.insert(
+          "officeCheckIns",
+          checkInFixture(officeId, staffId, isoDate(sessionIndex % 60))
+        );
+        await Promise.all(
+          Array.from({ length: 160 }, (_, receiptIndex) =>
+            ctx.db.insert(
+              "officeCheckInPresses",
+              pressFixture(
+                checkInId,
+                staffId,
+                `bulk-${sessionIndex}-${receiptIndex}`,
+                AUDIT_CUTOFF - DAY_MS - sessionIndex * 1000 - receiptIndex
+              )
+            )
+          )
+        );
+      });
+    }
+
+    const first = await t.mutation(internal.crm.officeCheckInRetention.purgeExpired, {});
+    expect(first.scheduledContinuation).toBe(true);
+    expect(first.deletedCheckIns).toBeLessThan(100);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    const remaining = await t.run(async (ctx) => ({
+      checkIns: await ctx.db.query("officeCheckIns").collect(),
+      receipts: await ctx.db.query("officeCheckInPresses").collect(),
+    }));
+    expect(remaining.checkIns).toEqual([]);
+    expect(remaining.receipts).toEqual([]);
+    const rerun = await t.mutation(internal.crm.officeCheckInRetention.purgeExpired, {});
+    expect(rerun).toEqual({
+      deletedAuditEvents: 0,
+      deletedCheckIns: 0,
+      scheduledContinuation: false,
+    });
+  });
+
+  test("purges an expired orphan receipt while keeping a retained receipt in one batch", async () => {
+    const t = createHarness();
+    const { officeId, staffId } = await seedOfficeAndStaff(t);
+    const ids = await t.run(async (ctx) => {
+      const retainedBoundary = await ctx.db.insert(
+        "officeCheckIns",
+        checkInFixture(officeId, staffId, FIRST_RETAINED_WORK_DATE)
+      );
+      const retainedToday = await ctx.db.insert(
+        "officeCheckIns",
+        checkInFixture(officeId, staffId, "2026-11-05")
+      );
+      const orphanCheckIn = await ctx.db.insert(
+        "officeCheckIns",
+        checkInFixture(officeId, staffId, LAST_EXPIRED_WORK_DATE)
+      );
+      await ctx.db.delete("officeCheckIns", orphanCheckIn);
+      const orphanReceipt = await ctx.db.insert(
+        "officeCheckInPresses",
+        pressFixture(orphanCheckIn, staffId, "orphan", AUDIT_CUTOFF - DAY_MS)
+      );
+      const boundaryReceipt = await ctx.db.insert(
+        "officeCheckInPresses",
+        pressFixture(retainedBoundary, staffId, "boundary", AUDIT_CUTOFF - DAY_MS - 1)
+      );
+      const todayReceipt = await ctx.db.insert(
+        "officeCheckInPresses",
+        pressFixture(retainedToday, staffId, "today", NOW.getTime())
+      );
+      return { boundaryReceipt, orphanReceipt, retainedBoundary, retainedToday, todayReceipt };
+    });
+
+    const result = await t.mutation(internal.crm.officeCheckInRetention.purgeExpired, {});
+
+    expect(result).toEqual({
+      deletedAuditEvents: 0,
+      deletedCheckIns: 0,
+      scheduledContinuation: false,
+    });
+    const after = await t.run(async (ctx) => ({
+      checkIns: await ctx.db.query("officeCheckIns").collect(),
+      receipts: await ctx.db.query("officeCheckInPresses").collect(),
+    }));
+    expect(after.checkIns.map((row) => row._id).sort()).toEqual(
+      [ids.retainedBoundary, ids.retainedToday].sort()
+    );
+    expect(after.receipts.map((row) => row._id).sort()).toEqual(
+      [ids.boundaryReceipt, ids.todayReceipt].sort()
+    );
+  });
+
+  test("continues purging expired orphan receipts across more than one page", async () => {
+    const t = createHarness();
+    const { officeId, staffId } = await seedOfficeAndStaff(t);
+    const orphanCount = 500;
+    const ids = await t.run(async (ctx) => {
+      const retainedBoundary = await ctx.db.insert(
+        "officeCheckIns",
+        checkInFixture(officeId, staffId, FIRST_RETAINED_WORK_DATE)
+      );
+      const retainedToday = await ctx.db.insert(
+        "officeCheckIns",
+        checkInFixture(officeId, staffId, "2026-11-05")
+      );
+      const orphanCheckIn = await ctx.db.insert(
+        "officeCheckIns",
+        checkInFixture(officeId, staffId, LAST_EXPIRED_WORK_DATE)
+      );
+      await ctx.db.delete("officeCheckIns", orphanCheckIn);
+      const boundaryReceipt = await ctx.db.insert(
+        "officeCheckInPresses",
+        pressFixture(retainedBoundary, staffId, "boundary", AUDIT_CUTOFF - DAY_MS - 1000)
+      );
+      const todayReceipt = await ctx.db.insert(
+        "officeCheckInPresses",
+        pressFixture(retainedToday, staffId, "today", NOW.getTime())
+      );
+      await Promise.all(
+        Array.from({ length: orphanCount }, (_, index) =>
+          ctx.db.insert(
+            "officeCheckInPresses",
+            pressFixture(orphanCheckIn, staffId, `orphan-${index}`, AUDIT_CUTOFF - DAY_MS + index)
+          )
+        )
+      );
+      return { boundaryReceipt, retainedBoundary, retainedToday, todayReceipt };
+    });
+
+    const first = await t.mutation(internal.crm.officeCheckInRetention.purgeExpired, {});
+    expect(first.scheduledContinuation).toBe(true);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    const after = await t.run(async (ctx) => ({
+      checkIns: await ctx.db.query("officeCheckIns").collect(),
+      receipts: await ctx.db.query("officeCheckInPresses").collect(),
+    }));
+    expect(after.checkIns.map((row) => row._id).sort()).toEqual(
+      [ids.retainedBoundary, ids.retainedToday].sort()
+    );
+    expect(after.receipts.map((row) => row._id).sort()).toEqual(
+      [ids.boundaryReceipt, ids.todayReceipt].sort()
+    );
+    const rerun = await t.mutation(internal.crm.officeCheckInRetention.purgeExpired, {});
+    expect(rerun).toEqual({
+      deletedAuditEvents: 0,
+      deletedCheckIns: 0,
+      scheduledContinuation: false,
+    });
   });
 });

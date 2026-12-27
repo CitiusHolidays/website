@@ -19,10 +19,12 @@ import {
   sharesApproximateLocation,
   teamStatusFor,
   timestampToClockTime,
+  UNCONFIRMED_CLOCK_OUT_COPY,
 } from "./presentation";
 import { parseOfficeCheckInResponse, submitOfficeCheckIn } from "./submit";
 
 const originalNavigator = globalThis.navigator;
+const PRESS_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 function setGeolocation(geolocation) {
   Object.defineProperty(globalThis, "navigator", {
@@ -201,6 +203,34 @@ describe("readLocation with a remembered position", () => {
     expect(watch.cleared).toEqual([7]);
   });
 
+  test("Sends the remembered position when no fresh one arrives, and advises waiting or reloading", async () => {
+    const fence = { latitude: 12.5, longitude: 77.25, maxAccuracyMeters: 75, radiusMeters: 150 };
+    const watch = fakeWatch();
+    const pending = readLocation({ staleMs: 20 });
+    const old = Date.now() - 45 * 60_000;
+    watch.emit(position({ timestamp: old }));
+    const reading = await pending;
+    expect(reading).toMatchObject({
+      capturedAt: old,
+      kind: "position",
+      readAt: expect.any(Number),
+    });
+    const result = evaluateGeofence(reading, fence, Date.now());
+    expect(result).toMatchObject({ outcome: "uncertain", reason: "stale_reading" });
+    for (const platform of [null, "android", "iphone"]) {
+      const advice = describeNextStep({ geofence: result }, platform);
+      expect(advice).toContain("wait a moment");
+      expect(advice).toContain("reload the page");
+      expect(advice).not.toContain("date and time");
+    }
+    for (const platform of ["mac", "windows"]) {
+      const advice = describeNextStep({ geofence: result }, platform);
+      expect(advice).toContain("turn Wi-Fi on");
+      expect(advice).toContain("reload this page");
+      expect(advice).not.toContain("date and time");
+    }
+  });
+
   test("Sends the old reading rather than an error when the browser then gives up", async () => {
     const watch = fakeWatch();
     const pending = readLocation({ fallbackMs: 20 });
@@ -237,7 +267,7 @@ describe("readLocation watchdog", () => {
 });
 
 describe("submitOfficeCheckIn", () => {
-  test("Posts only the action and location, never an IP", async () => {
+  test("Posts only the action, location and press id, never an IP", async () => {
     const fetcher = mock(async () => Response.json({ ok: true, replayed: false }));
     const request = {
       action: "clock_in",
@@ -249,10 +279,62 @@ describe("submitOfficeCheckIn", () => {
     const [path, init] = fetcher.mock.calls[0];
     expect(path).toBe("/api/portal/office-check-in");
     expect(init.method).toBe("POST");
-    expect(JSON.parse(String(init.body))).toEqual({
+    const body = JSON.parse(String(init.body));
+    expect(body).toEqual({
       action: "clock_in",
       location: { kind: "not_requested" },
+      pressId: expect.any(String),
     });
+    expect(Object.keys(body)).not.toContain("ip");
+  });
+
+  test("Reuses one press id on the automatic retry and gives a new press a new one", async () => {
+    const fetcher = mock(async () => Response.json({ ok: true, replayed: true }));
+    fetcher.mockImplementationOnce(() => Promise.reject(new TypeError("reply lost")));
+    await submitOfficeCheckIn(
+      { action: "clock_in", location: { kind: "not_requested" } },
+      fetcher,
+      0
+    );
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    const first = JSON.parse(String(fetcher.mock.calls[0][1].body));
+    const retry = JSON.parse(String(fetcher.mock.calls[1][1].body));
+    expect(retry).toEqual(first);
+    expect(first.pressId).toMatch(PRESS_ID_PATTERN);
+
+    const nextFetcher = mock(async () => Response.json({ ok: true, replayed: false }));
+    await submitOfficeCheckIn(
+      { action: "clock_in", location: { kind: "not_requested" } },
+      nextFetcher,
+      0
+    );
+    const next = JSON.parse(String(nextFetcher.mock.calls[0][1].body));
+    expect(next.pressId).toEqual(expect.any(String));
+    expect(next.pressId).not.toBe(first.pressId);
+  });
+
+  test("Forwards a target session on clock-out and keeps it on the automatic retry", async () => {
+    const fetcher = mock(async () => Response.json({ ok: true, replayed: false }));
+    fetcher.mockImplementationOnce(() => Promise.reject(new TypeError("reply lost")));
+    await submitOfficeCheckIn(
+      {
+        action: "clock_out",
+        location: { kind: "not_requested" },
+        targetCheckInId: "officeCheckIns_earlier",
+      },
+      fetcher,
+      0
+    );
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    const first = JSON.parse(String(fetcher.mock.calls[0][1].body));
+    const retry = JSON.parse(String(fetcher.mock.calls[1][1].body));
+    expect(first).toEqual({
+      action: "clock_out",
+      location: { kind: "not_requested" },
+      pressId: expect.any(String),
+      targetCheckInId: "officeCheckIns_earlier",
+    });
+    expect(retry).toEqual(first);
   });
 
   const press = { action: "clock_in", location: { kind: "not_requested" } };
@@ -274,7 +356,12 @@ describe("submitOfficeCheckIn", () => {
       code: "NO_CONNECTION",
       ok: false,
     });
-    expect(describeCheckInError("NO_CONNECTION")).toContain("may not be recorded");
+    const advice = describeCheckInError("NO_CONNECTION");
+    expect(advice).toContain("may not be recorded");
+    expect(advice).toContain("reload the page");
+    expect(advice).not.toContain("Pressing twice is safe");
+    expect(UNCONFIRMED_CLOCK_OUT_COPY).toContain("may already be recorded");
+    expect(UNCONFIRMED_CLOCK_OUT_COPY).toContain("Reload the page");
   });
 
   test("Retries a brief outage, but never a refusal", async () => {
@@ -396,7 +483,10 @@ describe("What to do about a check that didn't pass", () => {
     expect(describeNextStep({ geofence: signal("accuracy_too_low") })).toBe(
       "If you're at the office, turn on precise location for your browser, or use your phone near a window, then check again."
     );
-    expect(describeNextStep({ geofence: signal("stale_reading") })).toContain("date and time");
+    const stale = describeNextStep({ geofence: signal("stale_reading") });
+    expect(stale).toContain("wait a moment");
+    expect(stale).toContain("reload the page");
+    expect(stale).not.toContain("date and time");
     expect(
       describeNextStep({
         geofence: signal("inside", "pass"),

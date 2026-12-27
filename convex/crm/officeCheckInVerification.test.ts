@@ -4,6 +4,7 @@ import {
   awayReasonNeedsLocation,
   type BranchRule,
   type CheckInRequirement,
+  canClockOutLate,
   cidrContains,
   distanceMeters,
   type EnforcementMode,
@@ -12,6 +13,7 @@ import {
   evaluateNetwork,
   GEOLOCATION_ERROR_CODES,
   type GeofenceRule,
+  LATE_CLOCK_OUT_MS,
   type LocationReading,
   MAX_LOCATION_AGE_MS,
   MAX_LOCATION_CLOCK_LEAD_MS,
@@ -426,6 +428,23 @@ describe("Geofence signal", () => {
     expect(evaluateGeofence(position(OFFICE.latitude, 2), FENCE, NOW).accuracyMeters).toBe(0);
   });
 
+  test("A legacy reading without readAt still uses server time", () => {
+    // Older pages send only capturedAt; the server compares it with its own clock.
+    expect(evaluateGeofence(position(OFFICE.latitude, 10, NOW - 5000), FENCE, NOW)).toMatchObject({
+      outcome: "pass",
+    });
+    expect(
+      evaluateGeofence(position(OFFICE.latitude, 10, NOW - MAX_LOCATION_AGE_MS - 1), FENCE, NOW)
+    ).toMatchObject({ outcome: "uncertain", reason: "stale_reading" });
+    expect(
+      evaluateGeofence(
+        position(OFFICE.latitude, 10, NOW + MAX_LOCATION_CLOCK_LEAD_MS + 1),
+        FENCE,
+        NOW
+      )
+    ).toMatchObject({ outcome: "uncertain", reason: "stale_reading" });
+  });
+
   test("A stale reading or one from a device clock far ahead is uncertain", () => {
     const stale = position(OFFICE.latitude, 10, NOW - MAX_LOCATION_AGE_MS - 1);
     expect(evaluateGeofence(stale, FENCE, NOW)).toEqual({
@@ -816,6 +835,17 @@ describe("Work date", () => {
     expect(workDateFor(instant, "UTC")).toBe("2026-03-30");
     expect(workDateFor(instant, "Asia/Dubai")).toBe("2026-03-30");
     expect(workDateFor(instant, "Asia/Kolkata")).toBe("2026-03-31");
+  });
+
+  test("The late clock-out window includes the 16th hour and ends 1 ms later", () => {
+    const clockInAt = 1_770_000_000_000;
+    expect(canClockOutLate({ clockInAt }, clockInAt)).toBe(true);
+    expect(canClockOutLate({ clockInAt }, clockInAt + LATE_CLOCK_OUT_MS - 1)).toBe(true);
+    expect(canClockOutLate({ clockInAt }, clockInAt + LATE_CLOCK_OUT_MS)).toBe(true);
+    expect(canClockOutLate({ clockInAt }, clockInAt + LATE_CLOCK_OUT_MS + 1)).toBe(false);
+    for (const hours of [16.0001, 20, 26, 48]) {
+      expect(canClockOutLate({ clockInAt }, clockInAt + hours * 60 * 60 * 1000)).toBe(false);
+    }
   });
 });
 

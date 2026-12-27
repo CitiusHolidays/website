@@ -49,10 +49,12 @@ check-ins came from but did not match. Confirm any candidate with IT before addi
   A device can also answer with the position it remembers from earlier (common on a Mac after
   sleep), so the press waits up to 10 seconds for a reading taken after it; only if none arrives is
   the old one sent, and it is recorded as uncertain. Clocking out never waits more than 12 seconds,
-  and clocking in 30.
+  and clocking in 30. When only a remembered position arrives, the page asks the person to wait a
+  moment or reload, not to change the device clock.
 - A device whose clock is wrong can still pass. The page sends when the reading was taken and when
   it was received, both by the device's clock, and the server uses the time between them as the
-  reading's age. Clock-in and clock-out times always come from the server.
+  reading's age. Clock-in and clock-out times always come from the server, and the office day and
+  the 16-hour **Clock out now** window are measured by the server's clock too.
 - A laptop works out its place from the Wi-Fi networks around it, so keep its Wi-Fi on even when a
   cable carries the internet. Without Wi-Fi it can only guess from its internet address, which is
   often the wrong part of the city. No library or paid location service improves this from a web
@@ -78,9 +80,9 @@ check-ins came from but did not match. Confirm any candidate with IT before addi
   returns "unavailable" or records the IP as unavailable.
 - The Staff Workspace sends `Permissions-Policy: geolocation=(self)` for `/portal` routes only; the
   public site keeps geolocation disabled.
-- Retention: check-ins and attendance audit events are deleted automatically after 92 days by the
-  daily **Office check-in retention** Live Feature Control; office and rule configuration history is
-  kept.
+- Retention: check-ins, their press retry receipts and attendance audit events are deleted
+  automatically after 92 days by the daily **Office check-in retention** Live Feature Control; office
+  and rule configuration history is kept.
 
 ## 5. Pilot and exit criteria
 

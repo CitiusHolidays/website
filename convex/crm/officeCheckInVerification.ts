@@ -237,6 +237,19 @@ export interface CheckInEvaluation {
 export const MAX_LOCATION_AGE_MS = 120_000;
 /** Allowed device clock lead over server time before a reading is rejected. */
 export const MAX_LOCATION_CLOCK_LEAD_MS = 30_000;
+
+/**
+ * A session left open past midnight can be clocked out from the page for this
+ * long after it started. The 16th hour is inclusive; later a manager adds the
+ * real time. This gates the page only: the server still closes an older open
+ * session when asked (older-close contract).
+ */
+export const LATE_CLOCK_OUT_MS = 16 * 60 * 60 * 1000;
+
+/** Whether `now` on the server's clock is still inside the late clock-out window. */
+export function canClockOutLate(session: { clockInAt: number }, now: number) {
+  return now - session.clockInAt <= LATE_CLOCK_OUT_MS;
+}
 export const MAX_NETWORK_ENTRIES = 32;
 export const MAX_NETWORK_LABEL_LENGTH = 60;
 /** Office exits are normally a handful of addresses; broader ranges catch whole ISPs. */

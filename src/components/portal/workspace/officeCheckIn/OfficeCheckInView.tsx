@@ -2,8 +2,12 @@
 
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
-import { DEFAULT_OFFICE_TIME_ZONE } from "@convex/crm/officeCheckInVerification";
-import { useState } from "react";
+import {
+  canClockOutLate,
+  DEFAULT_OFFICE_TIME_ZONE,
+  LATE_CLOCK_OUT_MS,
+} from "@convex/crm/officeCheckInVerification";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { PortalViewToggle } from "@/components/portal/PortalViewToggle";
 import { isExactAdmin } from "@/components/portal/settings/operationalControlViewModel";
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
@@ -12,16 +16,124 @@ import { Panel } from "../portalWorkspaceListUi";
 import { useActiveOperationReferenceNow } from "../usePortalReferenceClock";
 import { MyDayPanel } from "./MyDayPanel";
 import { OfficeSetupPanel } from "./OfficeSetupPanel";
-import type { OfficeCheckInAccess, TeamDayRow } from "./officeCheckInTypes";
+import type { MyCheckInStatus, OfficeCheckInAccess, TeamDayRow } from "./officeCheckInTypes";
 import { TeamDayPanel } from "./TeamDayPanel";
 import { TeamRecordDialog, type TeamRecordDialogTarget } from "./TeamRecordDialogs";
 
 /**
- * The status query takes a reference time so its "today" follows the office
- * day. Rounding it keeps the subscription arguments stable between ticks
- * instead of opening a new subscription every 30 seconds.
+ * The status query takes a reference time so it re-runs as the day moves; the
+ * server reads its own clock for the office day and late clock-out cutoff.
+ * Rounding elapsed time from mount keeps the subscription argument stable
+ * between ticks while a fresh mount starts its own five-minute bucket instead
+ * of reusing an earlier visit's cached result.
  */
 const REFERENCE_QUANTUM_MS = 5 * 60 * 1000;
+
+interface ServerClockAnchor {
+  monotonicAt: number;
+  serverAtAnchor: number;
+}
+
+interface ServerClockState {
+  anchor: ServerClockAnchor | null;
+  deliveredServerNow: number | null;
+  effectiveServerNow: number | null;
+  sourceTick: number;
+}
+
+const EMPTY_SERVER_CLOCK: ServerClockState = {
+  anchor: null,
+  deliveredServerNow: null,
+  effectiveServerNow: null,
+  sourceTick: 0,
+};
+
+function monotonicNow() {
+  const clock = globalThis.performance;
+  return clock === undefined || clock.now === undefined ? Date.now() : clock.now();
+}
+
+/**
+ * Advances the server clock using monotonic elapsed time since a `serverNow`
+ * sample was delivered. Delivery itself anchors a fresh sample; device wall
+ * clock changes and time spent before the sample arrived never move the office
+ * cutoff. Re-delivering the same `serverNow` keeps the existing anchor, and the
+ * effective clock never moves backwards while active. Pausing the fetch resets
+ * the anchor so a resumed subscription starts fresh.
+ */
+function useAnchoredServerNow(status: MyCheckInStatus | undefined, active: boolean, tick: number) {
+  const [clock, setClock] = useState<ServerClockState>(() => EMPTY_SERVER_CLOCK);
+  const deliveredServerNow = status?.serverNow;
+
+  useLayoutEffect(() => {
+    if (!active) {
+      setClock((current) => (current === EMPTY_SERVER_CLOCK ? current : EMPTY_SERVER_CLOCK));
+      return;
+    }
+    const monotonicAt = monotonicNow();
+    setClock((current) => {
+      let { anchor } = current;
+      let delivered = current.deliveredServerNow;
+      if (deliveredServerNow !== undefined && deliveredServerNow !== delivered) {
+        if (anchor === null) {
+          anchor = { monotonicAt, serverAtAnchor: deliveredServerNow };
+        } else {
+          const previousEffective =
+            anchor.serverAtAnchor + Math.max(0, monotonicAt - anchor.monotonicAt);
+          anchor = {
+            monotonicAt,
+            serverAtAnchor: Math.max(previousEffective, deliveredServerNow),
+          };
+        }
+        delivered = deliveredServerNow;
+      }
+      const elapsedServerNow = anchor
+        ? anchor.serverAtAnchor + Math.max(0, monotonicAt - anchor.monotonicAt)
+        : null;
+      const effectiveServerNow =
+        elapsedServerNow === null
+          ? null
+          : Math.max(current.effectiveServerNow ?? elapsedServerNow, elapsedServerNow);
+      if (
+        current.anchor === anchor &&
+        current.deliveredServerNow === delivered &&
+        current.effectiveServerNow === effectiveServerNow &&
+        current.sourceTick === tick
+      ) {
+        return current;
+      }
+      return { anchor, deliveredServerNow: delivered, effectiveServerNow, sourceTick: tick };
+    });
+  }, [active, deliveredServerNow, tick]);
+
+  if (!active) {
+    return null;
+  }
+  return clock.effectiveServerNow ?? status?.serverNow ?? null;
+}
+
+function useLateClockOutWindowOpen(
+  session: MyCheckInStatus["openFromEarlierDay"],
+  serverNow: number | null
+) {
+  const deadline = session ? session.clockInAt + LATE_CLOCK_OUT_MS : null;
+  const [expiredDeadline, setExpiredDeadline] = useState<number | null>(null);
+  useEffect(() => {
+    if (deadline === null || serverNow === null) {
+      return;
+    }
+    const remaining = deadline - serverNow;
+    if (remaining < 0) {
+      return;
+    }
+    const timer = globalThis.setTimeout(() => setExpiredDeadline(deadline), remaining + 1);
+    return () => globalThis.clearTimeout(timer);
+  }, [deadline, serverNow]);
+  if (!session || deadline === null || serverNow === null) {
+    return false;
+  }
+  return canClockOutLate(session, serverNow) && expiredDeadline !== deadline;
+}
 
 export interface OfficeCheckInViewProps {
   access: OfficeCheckInAccess | null | undefined;
@@ -45,8 +157,21 @@ const SECTIONS: { label: string; value: Section }[] = [
 ];
 
 function useOfficeCheckInData(shouldFetch: boolean, wantsOverview: boolean) {
+  const [mountBase] = useState(() => Date.now());
+  const [mountMonotonic] = useState(() => monotonicNow());
   const tick = useActiveOperationReferenceNow(shouldFetch);
-  const referenceNow = Math.floor(tick / REFERENCE_QUANTUM_MS) * REFERENCE_QUANTUM_MS;
+  const [referenceClock, setReferenceClock] = useState(() => ({ step: 0, tick }));
+  useLayoutEffect(() => {
+    if (!shouldFetch) {
+      return;
+    }
+    const elapsed = Math.max(0, monotonicNow() - mountMonotonic);
+    const step = Math.floor(elapsed / REFERENCE_QUANTUM_MS);
+    setReferenceClock((current) =>
+      current.step === step && current.tick === tick ? current : { step, tick }
+    );
+  }, [mountMonotonic, shouldFetch, tick]);
+  const referenceNow = mountBase + referenceClock.step * REFERENCE_QUANTUM_MS;
   const status = useQuery(api.crm.officeCheckIns.myStatus, shouldFetch ? { referenceNow } : "skip");
   const [chosenDate, setChosenDate] = useState<string | null>(null);
   const [officeFilter, setOfficeFilter] = useState<Id<"offices"> | null>(null);
@@ -67,9 +192,9 @@ function useOfficeCheckInData(shouldFetch: boolean, wantsOverview: boolean) {
     changeOffice,
     officeFilter,
     overview,
-    referenceNow,
     status,
     team,
+    tick,
     workDate,
   };
 }
@@ -99,17 +224,19 @@ function liveDialogTarget(dialog: TeamRecordDialogTarget | null, team: OfficeChe
 
 function OfficeTodaySection({
   data,
+  earlierDayClockOutOpen,
   onOpen,
   status,
 }: {
   data: OfficeCheckInData;
+  earlierDayClockOutOpen: boolean;
   onOpen: (row: TeamDayRow) => void;
   status: NonNullable<OfficeCheckInData["status"]>;
 }) {
   const { workDate } = data;
   return (
     <>
-      <MyDayPanel referenceNow={data.referenceNow} status={status} />
+      <MyDayPanel earlierDayClockOutOpen={earlierDayClockOutOpen} status={status} />
       {status.canOversee && workDate ? (
         <TeamDayPanel
           officeId={data.officeFilter ?? ""}
@@ -133,6 +260,11 @@ export function OfficeCheckInView({ access, allowed, canFetch, has }: OfficeChec
   const data = useOfficeCheckInData(shouldFetch, section === "setup");
   const [dialog, setDialog] = useState<TeamRecordDialogTarget | null>(null);
   const { status, team } = data;
+  const effectiveServerNow = useAnchoredServerNow(status, shouldFetch, data.tick);
+  const earlierDayClockOutOpen = useLateClockOutWindowOpen(
+    status?.openFromEarlierDay ?? null,
+    effectiveServerNow
+  );
 
   if (!shouldFetch) {
     return null;
@@ -176,7 +308,12 @@ export function OfficeCheckInView({ access, allowed, canFetch, has }: OfficeChec
             timeZone={status.timeZone || DEFAULT_OFFICE_TIME_ZONE}
           />
         ) : (
-          <OfficeTodaySection data={data} onOpen={openDialog} status={status} />
+          <OfficeTodaySection
+            data={data}
+            earlierDayClockOutOpen={earlierDayClockOutOpen}
+            onOpen={openDialog}
+            status={status}
+          />
         )}
       </div>
       <TeamRecordDialog

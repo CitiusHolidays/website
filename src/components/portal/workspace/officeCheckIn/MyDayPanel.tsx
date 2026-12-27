@@ -7,7 +7,6 @@ import type { OfficeCheckInAction } from "@/lib/officeCheckIn/contracts";
 import { CLOCK_OUT_WAITS, readLocation } from "@/lib/officeCheckIn/location";
 import { useReloadWhenPageBlocksLocation } from "@/lib/officeCheckIn/pagePolicy";
 import {
-  canClockOutLate,
   chronological,
   dayStatusFor,
   describeCheckInError,
@@ -23,8 +22,9 @@ import {
   locationHelpPlatform,
   needsLocationHelp,
   sharesApproximateLocation,
+  UNCONFIRMED_CLOCK_OUT_COPY,
 } from "@/lib/officeCheckIn/presentation";
-import { submitOfficeCheckIn } from "@/lib/officeCheckIn/submit";
+import { type OfficeCheckInSubmitCode, submitOfficeCheckIn } from "@/lib/officeCheckIn/submit";
 import { Panel } from "../portalWorkspaceListUi";
 import { AwayLocationNote } from "./AwayLocationNote";
 import { AwayReasonPicker } from "./AwayReasonPicker";
@@ -53,20 +53,58 @@ interface ClockFeedback {
 
 const NOT_REQUESTED: LocationReading = { kind: "not_requested" };
 
+function submittedRequest(
+  action: OfficeCheckInAction,
+  location: LocationReading,
+  targetCheckInId?: string
+) {
+  if (action === "clock_out" && targetCheckInId !== undefined) {
+    return { action, location, targetCheckInId };
+  }
+  return { action, location };
+}
+
 const RECORDED = {
   clock_in: "Clock-in recorded.",
   clock_out: "Clock-out recorded.",
   recheck: "Checked again. Your clock-in time hasn't changed.",
 } satisfies Record<ClockPress, string>;
 
-// The page works out "today" from this device's clock, so a wrong date hides a session that the
-// server knows is open.
+// A replayed answer means the page is behind the server (the server now picks
+// the office day), so reloading shows the session that already exists.
 const REPLAYED = {
-  clock_in:
-    "You're already clocked in. If this page still says you aren't, set this device's date and time to automatic, then reload.",
+  clock_in: "You're already clocked in. Reload the page to see your session.",
   clock_out: "You were already clocked out. Nothing changed.",
   recheck: "This check-in already passed or has been reviewed. Nothing changed.",
 } satisfies Record<ClockPress, string>;
+
+interface ClockFailureOutcome {
+  feedback: ClockFeedback;
+  unansweredClockOut: boolean;
+}
+
+function clockFailure(
+  code: OfficeCheckInSubmitCode,
+  action: OfficeCheckInAction,
+  hadUnansweredClockOut: boolean
+): ClockFailureOutcome {
+  if (action === "clock_in") {
+    return {
+      feedback: { message: describeCheckInError(code), tone: "error" },
+      unansweredClockOut: false,
+    };
+  }
+  if (code === "NOT_CLOCKED_IN" && hadUnansweredClockOut) {
+    return {
+      feedback: { message: UNCONFIRMED_CLOCK_OUT_COPY, tone: "error" },
+      unansweredClockOut: true,
+    };
+  }
+  return {
+    feedback: { message: describeCheckInError(code), tone: "error" },
+    unansweredClockOut: hadUnansweredClockOut || code === "NO_CONNECTION",
+  };
+}
 
 /**
  * Owns one Clock in, Clock out or Check again press: an optional single location reading,
@@ -78,8 +116,12 @@ function useClockAction(needsLocation: boolean) {
   const [pressed, setPressed] = useState<ClockPress | null>(null);
   const [feedback, setFeedback] = useState<ClockFeedback | null>(null);
   const inFlightRef = useRef(false);
+  // A clock-out that got no answer may still have been recorded; if the next
+  // press finds nothing open, the page tells the person to reload, not that
+  // they were never clocked in.
+  const unansweredClockOutRef = useRef(false);
 
-  const run = async (press: ClockPress) => {
+  const run = async (press: ClockPress, targetCheckInId?: string) => {
     if (inFlightRef.current) {
       return;
     }
@@ -93,13 +135,16 @@ function useClockAction(needsLocation: boolean) {
       location = await readLocation(action === "clock_out" ? CLOCK_OUT_WAITS : {});
     }
     setPhase("sending");
-    const result = await submitOfficeCheckIn({ action, location });
+    const result = await submitOfficeCheckIn(submittedRequest(action, location, targetCheckInId));
     inFlightRef.current = false;
     setPhase("idle");
     if (!result.ok) {
-      setFeedback({ message: describeCheckInError(result.code), tone: "error" });
+      const failure = clockFailure(result.code, action, unansweredClockOutRef.current);
+      unansweredClockOutRef.current = failure.unansweredClockOut;
+      setFeedback(failure.feedback);
       return;
     }
+    unansweredClockOutRef.current = false;
     const message = (result.replayed ? REPLAYED : RECORDED)[press];
     if (location.kind !== "error") {
       const platform = locationHelpPlatform(navigator);
@@ -144,6 +189,7 @@ function ClockButton({
   describedBy,
   idleLabel,
   press,
+  targetCheckInId,
 }: {
   busy: boolean;
   className: string;
@@ -151,6 +197,7 @@ function ClockButton({
   describedBy?: string;
   idleLabel: string;
   press: ClockPress;
+  targetCheckInId?: string;
 }) {
   const waiting = clock.phase !== "idle";
   const text = busy ? busyLabel(clock.phase) : idleLabel;
@@ -159,7 +206,7 @@ function ClockButton({
   // repeat presses until the first one finishes.
   const handlePress = () => {
     if (!waiting) {
-      clock.run(press);
+      clock.run(press, targetCheckInId);
     }
   };
   return (
@@ -386,6 +433,7 @@ function DayAction({ status, clock }: { clock: ClockState; status: MyCheckInStat
         describedBy={showLocationNote ? LOCATION_NOTE_ID : undefined}
         idleLabel={label}
         press={action}
+        targetCheckInId={action === "clock_out" ? status.today?._id : undefined}
       />
       {showLocationNote ? (
         <p
@@ -421,17 +469,17 @@ function CheckAgain({ clock, record }: { clock: ClockState; record: CheckInRecor
 /** A session from before midnight: clock out now, or leave a forgotten one to a manager. */
 function EarlierSession({
   clock,
-  referenceNow,
+  clockOutOpen,
   session,
   timeZone,
 }: {
   clock: ClockState;
-  referenceNow: number;
+  clockOutOpen: boolean;
   session: CheckInRecord;
   timeZone: string;
 }) {
   const day = formatWorkDate(session.workDate);
-  if (!canClockOutLate(session, referenceNow)) {
+  if (!clockOutOpen) {
     return (
       <AttentionLine>
         Your check-in from {day} has no clock-out. A manager can add the time.
@@ -450,6 +498,7 @@ function EarlierSession({
         clock={clock}
         idleLabel="Clock out now"
         press="clock_out"
+        targetCheckInId={session._id}
       />
     </div>
   );
@@ -475,10 +524,10 @@ function officeLabel(office: { city: string | null; name: string }) {
 }
 
 export function MyDayPanel({
-  referenceNow,
+  earlierDayClockOutOpen = false,
   status,
 }: {
-  referenceNow: number;
+  earlierDayClockOutOpen?: boolean;
   status: MyCheckInStatus;
 }) {
   // On tour and Sales call need location at every office that checks anything.
@@ -532,7 +581,7 @@ export function MyDayPanel({
           {status.openFromEarlierDay && !status.today ? (
             <EarlierSession
               clock={clock}
-              referenceNow={referenceNow}
+              clockOutOpen={earlierDayClockOutOpen}
               session={status.openFromEarlierDay}
               timeZone={status.timeZone}
             />

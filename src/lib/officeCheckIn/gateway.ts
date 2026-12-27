@@ -8,6 +8,7 @@ import { readJsonBodyWithinLimit } from "@/lib/http/readJsonBody";
 import {
   OFFICE_CHECK_IN_BODY_LIMIT_BYTES,
   type OfficeCheckInErrorCode,
+  type OfficeCheckInRequest,
   type OfficeCheckInResponse,
   type OfficeConnectionResponse,
   parseOfficeCheckInRequest,
@@ -84,6 +85,14 @@ interface OfficeCheckInDeps {
   tokenFor?: typeof fetchConvexTokenFromHeaders;
 }
 
+interface OfficeCheckInGatewayArgs {
+  gatewaySecret: string;
+  location: OfficeCheckInRequest["location"];
+  observedIp: string | null;
+  pressId?: string;
+  targetCheckInId?: string;
+}
+
 export async function handleOfficeCheckIn(
   request: Request,
   {
@@ -117,11 +126,14 @@ export async function handleOfficeCheckIn(
   if (!token) {
     return failure("UNAUTHENTICATED");
   }
-  const args = {
+  const args: OfficeCheckInGatewayArgs = {
     gatewaySecret,
     location: body.location,
     observedIp: trustedClientIp(request, env),
   };
+  if (body.pressId) {
+    args.pressId = body.pressId;
+  }
   try {
     if (body.action === "clock_in") {
       const { replayed } = await send(api.crm.officeCheckIns.clockInViaGateway, args, {
@@ -130,7 +142,11 @@ export async function handleOfficeCheckIn(
       });
       return respond({ ok: true, replayed }, 200);
     }
-    const { replayed } = await send(api.crm.officeCheckIns.clockOutViaGateway, args, {
+    const clockOutArgs =
+      body.targetCheckInId === undefined
+        ? args
+        : { ...args, targetCheckInId: body.targetCheckInId };
+    const { replayed } = await send(api.crm.officeCheckIns.clockOutViaGateway, clockOutArgs, {
       token,
       url,
     });

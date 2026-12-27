@@ -124,6 +124,13 @@ export const officeCheckInTables = {
     subjectStaffId: v.optional(v.id("staffUsers")),
     summary: v.string(),
   },
+  officeCheckInPresses: {
+    action: v.union(v.literal("clock_in"), v.literal("clock_out")),
+    checkInId: v.id("officeCheckIns"),
+    createdAt: v.number(),
+    pressId: v.string(),
+    staffId: v.id("staffUsers"),
+  },
   officeCheckInRules: {
     enforcementMode: enforcementModeValidator,
     geofence: v.optional(geofenceRuleValidator),
