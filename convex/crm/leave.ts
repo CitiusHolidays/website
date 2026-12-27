@@ -234,6 +234,18 @@ async function activeLeaveUsage(ctx: MutationCtx, leaveId: Id<"staffLeaveRecords
   return latest && usages.length > reversals ? latest : null;
 }
 
+/** Whether a changed leave takes days that its approval has not already taken from the same balance. */
+function needsMoreDays(
+  usage: Pick<Doc<"staffLeaveLedger">, "days" | "fiscalYear" | "leaveType">,
+  leave: Doc<"staffLeaveRecords">
+) {
+  return (
+    ensureLeaveType(leave.leaveType ?? "Casual") !== usage.leaveType ||
+    fiscalYearForDate(leave.startDate) !== usage.fiscalYear ||
+    inclusiveLeaveDays(leave.startDate, leave.endDate) > usage.days
+  );
+}
+
 async function ledgerUsageForApprovedLeave(
   ctx: MutationCtx,
   access: PortalAccess,
@@ -1132,8 +1144,12 @@ export const update = mutation({
       (changed.leaveType !== leave.leaveType ||
         changed.startDate !== leave.startDate ||
         changed.endDate !== leave.endDate);
-    if (staff && movesDays && (await activeLeaveUsage(ctx, leaveId))) {
+    const usage = movesDays ? await activeLeaveUsage(ctx, leaveId) : null;
+    if (staff && changed && usage) {
       await reverseLeaveUsage(ctx, access, leaveId, staff, "Approved leave changed");
+      if (needsMoreDays(usage, changed)) {
+        await assertLeaveBalanceAllowsApproval(ctx, changed, staff);
+      }
       await ledgerUsageForApprovedLeave(ctx, access, changed, staff);
     }
     if (staff && changed && askedAgain) {

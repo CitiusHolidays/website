@@ -161,6 +161,64 @@ describe("An approval covers the days it was given for", () => {
   });
 });
 
+describe("Changing an approved leave checks the balance again", () => {
+  async function approved(leaveType: LeaveDays["leaveType"] = "Casual") {
+    const lab = setup();
+    await lab.person("admin", ["Admin"]);
+    await lab.person("seller", ["Sales"]);
+    const leaveId = await lab.request("seller", { leaveType });
+    await lab.decide("admin", leaveId, "Approved");
+    await lab.decide("admin", leaveId, "Approved");
+    const edit = (days: Partial<LeaveDays>) =>
+      lab.as("admin").mutation(api.crm.leave.update, { leaveId, ...days });
+    /** Leaves the person this many Casual days for the year, on top of the two days off. */
+    const leftOver = (availableDays: number) =>
+      lab.t.run(async (ctx) => {
+        const [row] = await ctx.db.query("staffLeaveBalances").collect();
+        if (!row) {
+          throw new Error("No balance was saved");
+        }
+        await ctx.db.patch("staffLeaveBalances", row._id, {
+          availableDays,
+          openingDays: availableDays + 2,
+        });
+      });
+    return { ...lab, edit, leaveId, leftOver };
+  }
+
+  test("more days than are left are refused, and nothing changes", async () => {
+    const lab = await approved();
+    await lab.leftOver(0);
+    await expect(lab.edit({ endDate: "2026-12-30" })).rejects.toThrow(
+      "Insufficient Casual leave balance."
+    );
+    expect(await lab.leave(lab.leaveId)).toMatchObject({ endDate: DAYS.endDate });
+    expect(await lab.balance("seller", "Casual")).toEqual({ available: 0, used: 2 });
+  });
+
+  test("the days it already has count towards the new ones", async () => {
+    const lab = await approved();
+    await lab.leftOver(1);
+    await lab.edit({ endDate: "2026-12-30" });
+    expect(await lab.balance("seller", "Casual")).toEqual({ available: 0, used: 3 });
+  });
+
+  test("another type of leave needs enough days of that type", async () => {
+    const lab = await approved("Leave Without Pay");
+    await lab.edit({ endDate: "2027-01-10" });
+    await expect(lab.edit({ leaveType: "Casual" })).rejects.toThrow("Casual leave");
+    expect(await lab.leave(lab.leaveId)).toMatchObject({ leaveType: "Leave Without Pay" });
+  });
+
+  test("a leave saved with too many days before this rule can still be moved or made shorter", async () => {
+    const lab = await approved();
+    await lab.leftOver(-1);
+    await lab.edit({ endDate: "2027-01-05", startDate: "2027-01-04" });
+    await lab.edit({ endDate: "2027-01-04" });
+    expect(await lab.leave(lab.leaveId)).toMatchObject({ endDate: "2027-01-04" });
+  });
+});
+
 describe("One day off is one request", () => {
   test("the same days cannot be asked for twice, until the first request is turned down", async () => {
     const lab = setup();
