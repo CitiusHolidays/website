@@ -52,8 +52,9 @@ async function harness() {
     mimeType: "application/pdf",
     storageId: await t.run(async (ctx) => await ctx.storage.store(new Blob([fileName]))),
   });
-  // SAFETY: both ids were returned by the mutations that created the rows.
+  // SAFETY: the query's own create mutation returned this id.
   const queryId = query.id as Id<"queries">;
+  // SAFETY: the proposal's own create mutation returned this id.
   const proposalId = proposal.id as Id<"proposals">;
   await t.mutation(internal.crm.queryAttachments.saveAttachment, {
     ...(await file("Brief.pdf", "sales")),
