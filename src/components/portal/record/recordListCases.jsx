@@ -418,6 +418,7 @@ export const LISTS = [
       expense("e-2", {
         amount: 0,
         canDelete: true,
+        canSubmit: true,
         cardAmount: 0,
         cashAmount: 0,
         category: "Transport",

@@ -257,7 +257,11 @@ describe("a row decision that is being saved", () => {
   });
 
   test.each([
-    ["Submit for approval", "submitExpenseForApproval", { submittedForApprovalAt: null }],
+    [
+      "Submit for approval",
+      "submitExpenseForApproval",
+      { canSubmit: true, submittedForApprovalAt: null },
+    ],
     ["Manager approve", "decideExpenseManager", { canApproveManager: true }],
     ["Finance approve", "decideExpenseFinance", { canApproveFinance: true }],
     [

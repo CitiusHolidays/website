@@ -187,10 +187,13 @@ export async function handleSubmitExpenseForApproval(
   if (!expense) {
     throw new ConvexError("Expense not found");
   }
+  await assertExpenseAccess(ctx, access, expense, "mutate");
+  if (expense.approvalStatus === "Approved" || expense.reimbursementStatus === "Reimbursed") {
+    throw new ConvexError("Approved or reimbursed expenses cannot be submitted again");
+  }
   const alreadyPendingSubmission =
     Boolean(expense.submittedForApprovalAt) &&
     (expense.managerReviewStatus ?? "Pending") === "Pending";
-  await assertExpenseAccess(ctx, access, expense, "mutate");
   if (alreadyPendingSubmission) {
     return { id: expenseId };
   }
@@ -198,9 +201,15 @@ export async function handleSubmitExpenseForApproval(
   const now = Date.now();
   const submitPatch: RuntimeObject = {
     approvalStatus: "Pending",
+    financeReviewedAt: undefined,
+    financeReviewedBy: undefined,
+    financeReviewedByName: undefined,
     financeReviewStatus: "Pending",
     managerApprovedProofDigest: manager ? undefined : (expense.proofDigest ?? ""),
     managerApprovedVersion: manager ? undefined : (expense.approvalVersion ?? 1),
+    managerReviewedAt: undefined,
+    managerReviewedBy: undefined,
+    managerReviewedByName: undefined,
     managerReviewStatus: manager ? "Pending" : "Approved",
     reimbursementStatus: "Pending",
     rejectionReason: undefined,
