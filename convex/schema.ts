@@ -2560,6 +2560,8 @@ export default defineSchema({
     fileName: v.string(),
     fileSize: v.number(),
     mimeType: v.string(),
+    /** Written in Commercial Files. */
+    note: v.optional(v.string()),
     orderId: v.optional(v.string()),
     proposalId: v.id("proposals"),
     storageId: v.id("_storage"),
@@ -2977,6 +2979,8 @@ export default defineSchema({
     fileName: v.string(),
     fileSize: v.number(),
     mimeType: v.string(),
+    /** Written in Commercial Files. */
+    note: v.optional(v.string()),
     queryId: v.id("queries"),
     storageId: v.id("_storage"),
   })

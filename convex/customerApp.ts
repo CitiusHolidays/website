@@ -689,7 +689,15 @@ async function linkTravellerEntitlement(
       .map(async (row) => ((await entitlementJob(ctx, row))?._id === job._id ? row : null))
   );
   const onTrip = sameTrip.filter((row): row is Entitlement => row !== null);
-  if (onTrip.some((row) => row.travellerId && row.travellerId !== traveller._id)) {
+  const others = await Promise.all(
+    onTrip.flatMap((row) =>
+      row.travellerId && row.travellerId !== traveller._id
+        ? [ctx.db.get("travellers", row.travellerId)]
+        : []
+    )
+  );
+  // A row left by a Traveller deleted since does not count; it is reused for the new one below.
+  if (others.some(Boolean)) {
     throw new ConvexError(TRIP_INVITE_ERRORS.alreadyOnTrip);
   }
   const [existing] = onTrip;
