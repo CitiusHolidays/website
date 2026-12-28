@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
-import { spawn } from "bun";
 import { CONVEX_E2E_DEPLOYMENT_SOURCE_HASH } from "../../../convex/e2eDeploymentIdentity";
 import { seedE2eStaffProfiles } from "../../../e2e/helpers/seed";
 import { resolveBuildRevision } from "../../../next.config.mjs";
@@ -11,8 +10,9 @@ import { computeConvexDeploymentSourceHash } from "../convex-source-fingerprint"
 import { type ApprovedE2eTarget, verifyConvexE2eIdentity } from "../target-identity";
 import { findBackend, setBackendEnvironment, startBackend } from "./backend";
 import { fillCompany } from "./company";
-import { createRunEnvironment } from "./environment";
+import { createRunEnvironment, TARGET_ID } from "./environment";
 import {
+  clearStoppedRun,
   freePorts,
   isRunning,
   runToEnd,
@@ -64,6 +64,9 @@ function say(step: string) {
   console.log(`[${((Date.now() - startedAt) / 1000).toFixed(1).padStart(5)}s] ${step}`);
 }
 
+/** The run Playwright has open. Its records go with its database, so nothing is left to clean up. */
+const forgetRun = () => clearStoppedRun(join(root, ".scratch/e2e/active-run.json"), TARGET_ID);
+
 /** One run at a time in a checkout: its build, logs and sign-ins share one folder. */
 function claimCheckout() {
   const claim = join(folder, "running.pid");
@@ -72,12 +75,15 @@ function claimCheckout() {
     if (isRunning(pid)) {
       throw new Error(`Another signed-in run (process ${pid}) uses this checkout. Stop it first.`);
     }
-    // That run was killed before it could clean up, and its records went with its database.
-    rmSync(join(root, ".scratch/e2e/active-run.json"), { force: true });
   }
+  // A run that was stopped can leave this behind, and the next one would refuse to start.
+  forgetRun();
   mkdirSync(folder, { recursive: true });
   writeFileSync(claim, String(process.pid));
-  process.once("exit", () => rmSync(claim, { force: true }));
+  process.once("exit", () => {
+    forgetRun();
+    rmSync(claim, { force: true });
+  });
 }
 
 function prepareFolders() {
@@ -163,6 +169,8 @@ async function prepare(withCompany: boolean) {
         adminKey: backend.adminKey,
         appUrl,
         password: environment.backend.E2E_STAFF_PASSWORD,
+        paymentSecret: environment.backend.PAYMENT_MUTATION_SECRET,
+        revision,
         siteUrl: backend.siteUrl,
         staffIds: new Map(seed.profiles.map(({ key, staffId }) => [key, staffId])),
         url: backend.url,
@@ -206,12 +214,10 @@ async function prepare(withCompany: boolean) {
 }
 
 async function runSpecs(environment: NodeJS.ProcessEnv, args: readonly string[]) {
-  const child = spawn(["node", bin("@playwright/test/cli.js"), "test", ...args], {
-    cwd: root,
+  const specs = await startProcess("node", [bin("@playwright/test/cli.js"), "test", ...args], {
     env: environment,
-    stdio: ["ignore", "inherit", "inherit"],
   });
-  return await child.exited;
+  return await specs.exited;
 }
 
 async function main() {

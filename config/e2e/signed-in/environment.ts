@@ -15,8 +15,11 @@ const INHERITED = [
   "TMPDIR",
   "USER",
 ] as const;
+/** Names this throwaway target in every record of a run. */
+export const TARGET_ID = "development-local-signed-in-crm";
 const ENV_FILE_PATTERN = /^\.env(?:\..+)?$/;
-const ENV_NAME_PATTERN = /^\s*(?:export\s+)?([A-Za-z_]\w*)\s*=/gm;
+/** Next also reads a line written `NAME: value`. */
+const ENV_NAME_PATTERN = /^\s*(?:export\s+)?([\w.-]+)\s*[=:]/gm;
 
 export interface RunAddresses {
   appUrl: string;
@@ -53,7 +56,8 @@ export function createRunEnvironment(options: {
     E2E_PROVISIONING_TARGET: "development",
     E2E_SEED_SECRET: secret(),
     E2E_STAFF_PASSWORD: secret(),
-    E2E_TARGET_ID: "development-local-signed-in-crm",
+    E2E_TARGET_ID: TARGET_ID,
+    OFFICE_CHECK_IN_GATEWAY_SECRET: secret(),
     SITE_URL: appUrl,
   };
   const inherited = INHERITED.flatMap((name) => {
@@ -75,6 +79,14 @@ export function createRunEnvironment(options: {
     NEXT_TELEMETRY_DISABLED: "1",
     NODE_ENV: "production",
   };
-  const backend = { ...shared, ENCRYPTION_KEY: randomBytes(32).toString("base64") };
+  // The app gets no payment settings, so nothing it does can reach the payment provider.
+  const backend = {
+    ...shared,
+    ENCRYPTION_KEY: randomBytes(32).toString("base64"),
+    OPERATIONAL_CONTROL_SOURCE_REVISION: revision,
+    OPERATIONAL_CONTROL_TARGET_ID: TARGET_ID,
+    PAYMENT_MUTATION_SECRET: secret(),
+    VERCEL_ENV: "development",
+  };
   return { app, backend };
 }

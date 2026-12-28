@@ -1,12 +1,18 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { isRuntimeObject } from "../../../src/lib/runtimeValues";
 import { assertPinnedDownload } from "./backend";
 import { createRunEnvironment } from "./environment";
-import { freePorts, isRunning, startProcess, stopStartedProcesses } from "./processes";
+import {
+  clearStoppedRun,
+  freePorts,
+  isRunning,
+  startProcess,
+  stopStartedProcesses,
+} from "./processes";
 
 const ACTION_REFERENCE = /uses:\s+[^@\s]+@(\S+)/g;
 const COMMIT = /^[a-f0-9]{40}$/;
@@ -30,7 +36,7 @@ describe("Signed-in run", () => {
     const root = temporaryFolder();
     writeFileSync(
       join(root, ".env.local"),
-      "RESEND_API_KEY=real\nexport CONVEX_DEPLOYMENT=dev:x\n"
+      "RESEND_API_KEY=real\nexport CONVEX_DEPLOYMENT=dev:x\nPAYMENT_KEY: real\n  MAPS_KEY : real\n"
     );
     const { app, backend } = createRunEnvironment({
       addresses: {
@@ -45,6 +51,8 @@ describe("Signed-in run", () => {
     });
     expect(app.RESEND_API_KEY).toBe("");
     expect(app.CONVEX_DEPLOYMENT).toBe("");
+    expect(app.PAYMENT_KEY).toBe("");
+    expect(app.MAPS_KEY).toBe("");
     expect(app.ANTHROPIC_API_KEY).toBeUndefined();
     expect(app.PATH).toBe("/bin");
     expect(app.E2E_STAFF_PASSWORD).toBe(backend.E2E_STAFF_PASSWORD);
@@ -75,6 +83,16 @@ describe("Signed-in run", () => {
     expect(isRunning(started.pid)).toBe(true);
     await stopStartedProcesses();
     expect(isRunning(started.pid)).toBe(false);
+  });
+
+  test("Clears the record of its own stopped run and keeps another target's", () => {
+    const record = join(temporaryFolder(), "active-run.json");
+    writeFileSync(record, JSON.stringify({ runId: "1", targetId: "development-local" }));
+    clearStoppedRun(record, "development-local-signed-in-crm");
+    expect(existsSync(record)).toBe(true);
+    clearStoppedRun(record, "development-local");
+    expect(existsSync(record)).toBe(false);
+    clearStoppedRun(record, "development-local");
   });
 });
 

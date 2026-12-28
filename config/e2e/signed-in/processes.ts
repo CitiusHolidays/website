@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { closeSync, openSync, readFileSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -10,21 +10,24 @@ const LOG_TAIL_LINES = 40;
 
 interface ProcessOptions {
   env: NodeJS.ProcessEnv;
-  /** Receives everything the process prints. */
-  log: string;
+  /** Receives everything the process prints. Without one it prints to this command's own output. */
+  log?: string;
 }
 
 export interface StartedProcess {
   exitCode: () => number | null;
   exited: Promise<number>;
-  log: string;
+  log?: string;
   pid: number;
 }
 
 /** Everything this command started that has not ended, and so everything it may stop. */
 const running = new Set<StartedProcess>();
 
-function logTail(log: string) {
+function logTail(log?: string) {
+  if (!log) {
+    return "";
+  }
   return readFileSync(log, "utf8").trimEnd().split("\n").slice(-LOG_TAIL_LINES).join("\n");
 }
 
@@ -34,9 +37,11 @@ export async function startProcess(
   args: readonly string[],
   { env, log }: ProcessOptions
 ): Promise<StartedProcess> {
-  const output = openSync(log, "w", 0o600);
+  const output = log ? openSync(log, "w", 0o600) : "inherit";
   const child = spawn(command, args, { detached: true, env, stdio: ["ignore", output, output] });
-  closeSync(output);
+  if (output !== "inherit") {
+    closeSync(output);
+  }
   await new Promise<void>((resolve, reject) => {
     child.once("error", reject);
     child.once("spawn", resolve);
@@ -101,6 +106,13 @@ async function stop(started: StartedProcess) {
 
 export async function stopStartedProcesses() {
   await Promise.all([...running].map(stop));
+}
+
+/** Removes the record of a run on this throwaway target. A run on any other target keeps its record. */
+export function clearStoppedRun(record: string, targetId: string) {
+  if (existsSync(record) && readFileSync(record, "utf8").includes(`"${targetId}"`)) {
+    rmSync(record);
+  }
 }
 
 export function isRunning(pid: number) {
