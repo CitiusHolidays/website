@@ -17,11 +17,14 @@ import {
   workbookFromSheets,
 } from "./workbookAdapter";
 
-// The dates here are read on the clock of whoever runs them, as the upload window does.
-const CLOCK = new Date(1967, 5, 12).getTimezoneOffset();
-const AHEAD_OF_UTC = CLOCK < 0;
-const BEHIND_UTC = CLOCK > 0;
-const OFF_UTC = CLOCK !== 0;
+// The dates here are read on the clock of whoever runs them, as the upload window does. Some zones
+// (Pacific/Apia, Pacific/Kiritimati) changed offset sign, so probe every year the tests generate.
+const CLOCKS = Array.from({ length: 2060 - 1930 + 1 }, (_, index) =>
+  new Date(1930 + index, 5, 12).getTimezoneOffset()
+);
+const AHEAD_OF_UTC = CLOCKS.some((clock) => clock < 0);
+const BEHIND_UTC = CLOCKS.some((clock) => clock > 0);
+const OFF_UTC = CLOCKS.some((clock) => clock !== 0);
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 const two = (value: number) => String(value).padStart(2, "0");

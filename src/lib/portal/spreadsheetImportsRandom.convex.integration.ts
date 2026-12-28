@@ -137,11 +137,13 @@ async function office() {
     /** Everything the uploads have saved, without the times it was saved at. */
     saved: () =>
       t.run(async (ctx) => {
-        const travellers = await ctx.db.query("travellers").collect();
-        const passports = await ctx.db.query("passportDetails").collect();
-        const pnrs = await ctx.db.query("pnrs").collect();
-        const tickets = await ctx.db.query("tickets").collect();
-        const visas = await ctx.db.query("visaRecords").collect();
+        const [travellers, passports, pnrs, tickets, visas] = await Promise.all([
+          ctx.db.query("travellers").collect(),
+          ctx.db.query("passportDetails").collect(),
+          ctx.db.query("pnrs").collect(),
+          ctx.db.query("tickets").collect(),
+          ctx.db.query("visaRecords").collect(),
+        ]);
         return { passports, pnrs, tickets, travellers, visas };
       }),
     upload: (rows: ReturnType<typeof randomSheet>["rows"]) =>
@@ -172,10 +174,12 @@ function peopleSaved({ passports, travellers }: Saved) {
     .sort((left, right) => String(left.contactNo).localeCompare(String(right.contactNo)));
 }
 
-const peopleIn = (sheets: Person[]) =>
-  PEOPLE.filter((person) => sheets.includes(person)).map(
+const peopleIn = (sheets: Person[]) => {
+  const present = new Set(sheets);
+  return PEOPLE.filter((person) => present.has(person)).map(
     ({ birth: _birth, expiry: _expiry, pnr: _pnr, ...person }) => person
   );
+};
 
 const SAVED_AFRESH = /(?:At|Payload)$/;
 
@@ -217,7 +221,10 @@ test("Whatever sheets are uploaded, each person is there once, with their own de
           .map((pnr) => [pnr, [...ticketed].filter((person) => person.pnr === pnr).length])
       );
 
-      await lab.upload(sheet.rows);
+      expect(await lab.upload(sheet.rows)).toMatchObject({
+        failed: 0,
+        processed: sheet.people.length,
+      });
       const again = await lab.saved();
       expect({
         passports: without(again.passports),

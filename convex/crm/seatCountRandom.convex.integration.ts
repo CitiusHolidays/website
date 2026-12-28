@@ -68,6 +68,7 @@ async function takeStep(lab: World, random: RandomCase) {
   const maybe = (ids: string[]) =>
     ids.length === 0 || random.chance(4) ? undefined : random.pick(ids);
   const ticketStatus = random.pick(STATUSES);
+  let assigned: { seatNumber: string; travellerId: Id<"travellers"> } | undefined;
   const steps = {
     "add a ticket": () =>
       actor.mutation(api.crm.ticketing.createTicket, {
@@ -77,19 +78,17 @@ async function takeStep(lab: World, random: RandomCase) {
         ticketStatus,
         travellerId: maybe(travellerIds),
       }),
-    "assign a seat": async () => {
+    "assign a seat": () => {
       const travellerId = random.pick(travellerIds);
       const seatNumber = `${random.int(1, 40)}C`;
-      await actor.mutation(api.crm.ticketing.saveSeatAllocation, {
+      assigned = { seatNumber, travellerId };
+      return actor.mutation(api.crm.ticketing.saveSeatAllocation, {
         jobCardId,
         pnrId: maybe(pnrIds),
         seatNumber,
         status: "Assigned",
         travellerId,
       });
-      const after = await rows(lab);
-      const theirs = after.tickets.filter((ticket) => ticket.travellerId === travellerId);
-      expect(theirs.map((ticket) => ticket.seatNumber)).toEqual(theirs.map(() => seatNumber));
     },
     "change a ticket": () =>
       actor.mutation(api.crm.ticketing.updateTicket, {
@@ -126,13 +125,19 @@ async function takeStep(lab: World, random: RandomCase) {
   const [step, run] = random.pick(
     Object.entries(steps).filter(([name]) => !name.startsWith("delete the") || random.chance(12))
   );
-  const result = await outcome(
-    Promise.resolve().then(async () => {
-      await run();
-    })
-  );
-  await settle(lab);
+  // Only the mutation promise goes through `outcome`; generator calls above and the assertion
+  // below stay outside, so neither is mistaken for a refusal.
+  const result = await outcome(run());
   random.note(`${step} (${ticketStatus}): ${result}`);
+  const assignment = assigned;
+  if (assignment && result === "saved") {
+    const after = await rows(lab);
+    const theirs = after.tickets.filter((ticket) => ticket.travellerId === assignment.travellerId);
+    expect(theirs.map((ticket) => ticket.seatNumber)).toEqual(
+      theirs.map(() => assignment.seatNumber)
+    );
+  }
+  await settle(lab);
 }
 
 beforeEach(() => {
