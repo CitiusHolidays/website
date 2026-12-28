@@ -66,11 +66,15 @@ const hasLayers = async (page: Page) => (await layersOf(page).count()) > 0;
 
 /**
  * Counts what a person could notice after a press: new or changed content, a control's new state, a
- * jump to another part of the page, or a copy to the clipboard.
+ * jump to another part of the page, or a copy to the clipboard. The pressed button showing that it is
+ * busy is no answer, so of that button itself only its on or off and open or closed count.
  */
-async function watchForChange(page: Page) {
+async function watchForChange(page: Page, button: Locator | null) {
   await page.evaluate(() => {
     const { body } = document;
+    if (body.dataset.pressChanges !== undefined) {
+      return;
+    }
     body.dataset.pressChanges = "0";
     const add = (changes: number) => {
       body.dataset.pressChanges = String(Number(body.dataset.pressChanges) + changes);
@@ -87,7 +91,15 @@ async function watchForChange(page: Page) {
       scrollIntoView.call(this, options);
     };
     new MutationObserver((records) => {
-      add(records.filter(({ target }) => target !== body).length);
+      const isAnswer = ({ attributeName, target }: MutationRecord) => {
+        const element = target instanceof Element ? target : target.parentElement;
+        const isPressed = Boolean(element?.closest("[data-press-now]"));
+        return (
+          target !== body &&
+          (!isPressed || /^aria-(?:checked|expanded|pressed|sort)$/.test(attributeName ?? ""))
+        );
+      };
+      add(records.filter(isAnswer).length);
     }).observe(document.body, {
       attributeFilter: [
         "aria-busy",
@@ -103,6 +115,17 @@ async function watchForChange(page: Page) {
       childList: true,
       subtree: true,
     });
+  });
+  await button?.evaluate((element) => {
+    for (const earlier of document.querySelectorAll("[data-press-now]")) {
+      earlier.removeAttribute("data-press-now");
+    }
+    element.setAttribute("data-press-now", "");
+  });
+  // What the page was still loading is no answer either.
+  await settle(page);
+  await page.evaluate(() => {
+    document.body.dataset.pressChanges = "0";
   });
 }
 
@@ -235,7 +258,7 @@ async function findDeadButtons({ open, page, skip }: Sweep) {
   /** Presses it, once more when a window that an earlier press opened late lies over it. */
   const press = async (kind: string) => {
     const button = await find(kind);
-    await watchForChange(page);
+    await watchForChange(page, button);
     try {
       await button?.click({ timeout: 1500 });
     } catch {
@@ -243,7 +266,7 @@ async function findDeadButtons({ open, page, skip }: Sweep) {
         part = await open();
       }
       const again = await find(kind);
-      await watchForChange(page);
+      await watchForChange(page, again);
       await again?.click({ timeout: 5000 });
     }
   };
@@ -266,11 +289,23 @@ async function findDeadButtons({ open, page, skip }: Sweep) {
     }
     pressed.push(kind);
     const opensMenu = (await button.getAttribute("aria-haspopup")) === "menu";
-    const isAlive = await reacts(
-      page,
-      () => press(kind),
-      async () => page.url() !== address || (await changesSeen(page))
-    );
+    const answers = () =>
+      reacts(
+        page,
+        () => press(kind),
+        async () => page.url() !== address || (await changesSeen(page))
+      );
+    let isAlive = await answers();
+    await settle(page);
+    // With nothing opened, the change may have been the page's own, so the button is pressed again.
+    if (
+      isAlive &&
+      page.url() === address &&
+      !(await hasLayers(page)) &&
+      (await button.isVisible())
+    ) {
+      isAlive = await answers();
+    }
     if (!isAlive) {
       dead.push(kind);
     }
