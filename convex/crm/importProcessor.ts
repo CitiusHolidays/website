@@ -14,6 +14,12 @@ import {
 import { createActivity, jobCardRecordGrant, PERMISSIONS, type PortalAccess } from "./lib";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { buildTravellerListSearchText, markListSearchDirty } from "./listSearch";
+import {
+  assertIssuedTicketFits,
+  assertNewSeatsAreFree,
+  countIssuedTickets,
+  seatClaim,
+} from "./pnrSeatRules";
 import { syncTravellerTicketStatus } from "./ticketStatusPolicy";
 import {
   isPnrInGroup,
@@ -386,26 +392,23 @@ function indexGroupTicketsByLookupKey(tickets: Doc<"tickets">[]) {
   return byKey;
 }
 
-async function patchPnrIssuedSeatsFromImport(
+async function syncPnrIssuedSeatsFromImport(
   ctx: MutationCtx,
-  pnrKey: string,
-  issuedSeatDelta: number,
+  pnrId: Id<"pnrs">,
   now: number,
   access: PortalAccess
 ) {
-  // SAFETY: pnrKey is read from the canonical PNR ID map populated from pnrs table rows.
-  const pnr = await ctx.db.get("pnrs", pnrKey as Id<"pnrs">);
+  const pnr = await ctx.db.get("pnrs", pnrId);
   if (!pnr) {
     return;
   }
-  const nextIssuedSeats = (pnr.issuedSeats ?? 0) + issuedSeatDelta;
+  await assertIssuedTicketFits(ctx, pnr);
   await patchWithE2eOwnership(
     ctx,
     "pnrs",
     pnr._id,
     {
-      issuedSeats: nextIssuedSeats,
-      totalSeats: Math.max(pnr.totalSeats ?? 0, nextIssuedSeats),
+      issuedSeats: await countIssuedTickets(ctx, pnr._id),
       updatedAt: now,
     },
     { authUserId: access.authUserId }
@@ -444,14 +447,12 @@ async function upsertTicketingRowsForTraveller(
     .withIndex("by_travellerId", (q) => q.eq("travellerId", travellerId))
     .collect();
   const ticketsByKey = indexGroupTicketsByLookupKey(existingTickets);
-  const issuedSeatDeltaByPnrId = new Map<string, number>();
+  const issuedPnrIds = new Set<Id<"pnrs">>();
   const flippedTicketIds = new Set<Id<"tickets">>();
   const addIssuedSeats = (pnrId: Id<"pnrs"> | undefined) => {
-    if (!pnrId) {
-      return;
+    if (pnrId) {
+      issuedPnrIds.add(pnrId);
     }
-    const pnrKey = String(pnrId);
-    issuedSeatDeltaByPnrId.set(pnrKey, (issuedSeatDeltaByPnrId.get(pnrKey) ?? 0) + 1);
   };
 
   const pnrsLeftAsIs = await Promise.all(
@@ -485,6 +486,11 @@ async function upsertTicketingRowsForTraveller(
           },
           { authUserId: access.authUserId }
         );
+        const patchedTicket = await ctx.db.get("tickets", existingTicket._id);
+        await assertNewSeatsAreFree(ctx, {
+          after: [patchedTicket && seatClaim(patchedTicket)],
+          before: [seatClaim(existingTicket)],
+        });
         await scheduleCrmMetricSync(ctx, "tickets", String(existingTicket._id), {
           authUserId: access.authUserId,
         });
@@ -522,9 +528,7 @@ async function upsertTicketingRowsForTraveller(
   );
 
   await Promise.all([
-    ...[...issuedSeatDeltaByPnrId.entries()].map(([pnrKey, issuedSeatDelta]) =>
-      patchPnrIssuedSeatsFromImport(ctx, pnrKey, issuedSeatDelta, now, access)
-    ),
+    ...[...issuedPnrIds].map((pnrId) => syncPnrIssuedSeatsFromImport(ctx, pnrId, now, access)),
     syncTravellerTicketStatus(ctx, [travellerId], now, { authUserId: access.authUserId }),
   ]);
   return pnrsLeftAsIs.includes(true);

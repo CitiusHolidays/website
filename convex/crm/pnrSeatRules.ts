@@ -70,7 +70,7 @@ export async function assertNewSeatsAreFree(
 }
 
 /** Counted from the tickets: `pnrs.issuedSeats` was left too high by deletes before December 2026. */
-async function countIssuedTickets(ctx: MutationCtx, pnrId: Id<"pnrs">) {
+export async function countIssuedTickets(ctx: MutationCtx, pnrId: Id<"pnrs">) {
   const tickets = await ctx.db
     .query("tickets")
     .withIndex("by_pnrId", (q) => q.eq("pnrId", pnrId))

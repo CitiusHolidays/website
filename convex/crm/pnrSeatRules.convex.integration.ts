@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { NOW, outcome, type World, world } from "./groupWrites.fixture";
+import type { PublicPassengerImportRow } from "./importRows";
 
 // Two rules the office set in December 2026: two travellers on one PNR never have the same seat,
 // and a PNR never has more Issued tickets than its Total Seats. Synthetic data only.
@@ -32,8 +33,10 @@ async function setup(totalSeats = 9) {
         totalSeats: seats,
       })
     ).id;
-  const pnrId = await addPnr("RULES1", totalSeats);
-  const otherPnrId = await addPnr("RULES2", 9);
+  const [pnrId, otherPnrId] = await Promise.all([
+    addPnr("RULES1", totalSeats),
+    addPnr("RULES2", 9),
+  ]);
   const addTicket = async (
     who: Traveller,
     fields: {
@@ -72,6 +75,54 @@ async function setup(totalSeats = 9) {
 const seatOf = async (w: World, ticketId: Id<"tickets">) =>
   (await w.t.run((ctx) => ctx.db.get("tickets", ticketId)))?.seatNumber || "none";
 
+const sheetRow = (
+  fullName: string,
+  more: Partial<PublicPassengerImportRow> = {}
+): PublicPassengerImportRow => ({
+  foodPreference: "Veg",
+  fullName,
+  guestType: "Client",
+  id: `Sheet1:${fullName}`,
+  importKey: `key-${fullName}`,
+  passport: {},
+  paymentType: "Company Paid",
+  roomType: "Twin",
+  sourceRowNumber: 2,
+  sourceSheet: "Sheet1",
+  visaRequired: false,
+  ...more,
+});
+
+const importRows = async (w: World, rows: PublicPassengerImportRow[]) =>
+  await w.actor.action(api.crm.importActions.commitPassengerImport, {
+    jobCardId: w.jobCardId,
+    rows,
+  });
+
+async function pnrState(w: World, pnrCode: string) {
+  return await w.t.run(async (ctx) => {
+    const pnr = (await ctx.db.query("pnrs").collect()).find((row) => row.pnrCode === pnrCode);
+    const tickets = pnr
+      ? await ctx.db
+          .query("tickets")
+          .withIndex("by_pnrId", (q) => q.eq("pnrId", pnr._id))
+          .collect()
+      : [];
+    const seats = pnr
+      ? await ctx.db
+          .query("seatAllocations")
+          .withIndex("by_pnrId", (q) => q.eq("pnrId", pnr._id))
+          .collect()
+      : [];
+    return {
+      issued: tickets.filter((ticket) => ticket.ticketStatus === "Issued"),
+      pnr,
+      seats,
+      tickets,
+    };
+  });
+}
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date", "setTimeout"] });
   vi.setSystemTime(NOW);
@@ -95,8 +146,10 @@ describe("a seat taken from a traveller leaves their ticket", () => {
 
   test("made available, held or deleted", async () => {
     const f = await setup();
-    const ticketId = await f.addTicket("mine");
-    const seatAllocationId = await f.addSeat("mine");
+    const [ticketId, seatAllocationId] = await Promise.all([
+      f.addTicket("mine"),
+      f.addSeat("mine"),
+    ]);
     const set = (status: "Assigned" | "Available" | "Held") =>
       f.w.actor.mutation(ticketing.updateSeatAllocation, { seatAllocationId, status });
     await set("Available");
@@ -113,6 +166,7 @@ describe("a seat taken from a traveller leaves their ticket", () => {
   test("a seat somebody typed on the ticket stays, and so does one they still have", async () => {
     const f = await setup();
     const ticketId = await f.addTicket("mine");
+    expect(await seatOf(f.w, ticketId)).toBe("none");
     const spare = await f.addSeat("mine");
     await f.addSeat("mine");
     await f.w.actor.mutation(ticketing.removeSeatAllocation, { seatAllocationId: spare });
@@ -125,8 +179,11 @@ describe("a seat taken from a traveller leaves their ticket", () => {
 
   test("a seat on one PNR leaves the ticket on another alone", async () => {
     const f = await setup();
-    const out = await f.addTicket("mine");
-    const back = await f.addTicket("mine", { pnrId: f.otherPnrId, seatNumber: "2A" });
+    const [out, back] = await Promise.all([
+      f.addTicket("mine"),
+      f.addTicket("mine", { pnrId: f.otherPnrId, seatNumber: "2A" }),
+    ]);
+    expect(await seatOf(f.w, out)).toBe("none");
     const seatAllocationId = await f.addSeat("mine");
     expect([await seatOf(f.w, out), await seatOf(f.w, back)]).toEqual(["14C", "2A"]);
     await f.w.actor.mutation(ticketing.updateSeatAllocation, {
@@ -203,9 +260,11 @@ describe("two travellers on one PNR never have the same seat", () => {
 
   test("two who already share a seat can still be edited, and one can move", async () => {
     const f = await setup();
-    const mine = await f.addSeat("mine");
-    const theirs = await f.addSeat("theirs", { seatNumber: "15A" });
-    const ticketId = await f.addTicket("theirs");
+    const [mine, theirs, ticketId] = await Promise.all([
+      f.addSeat("mine"),
+      f.addSeat("theirs", { seatNumber: "15A" }),
+      f.addTicket("theirs"),
+    ]);
     await f.w.t.run((ctx) => ctx.db.patch("seatAllocations", theirs, { seatNumber: "14C" }));
     await f.w.actor.mutation(ticketing.updateSeatAllocation, {
       notes: "Near the exit",
@@ -269,7 +328,7 @@ describe("a PNR never has more Issued tickets than Total Seats", () => {
     const total = (totalSeats: number) =>
       outcome(f.w.actor.mutation(ticketing.updatePnr, { pnrId: f.pnrId, totalSeats }));
     expect(await total(1)).toMatch(/Total Seats can't be lower .*RULES1 \(2\)/);
-    expect(await total(2)).not.toMatch(/Total Seats/);
+    expect(await total(2)).toBe("saved");
   });
 
   test("a stored count that is too high refuses nobody a free seat", async () => {
@@ -294,5 +353,121 @@ describe("a PNR never has more Issued tickets than Total Seats", () => {
     await f.w.actor.mutation(ticketing.updatePnr, { pnrId: f.pnrId, totalSeats: 2 });
     await f.w.actor.mutation(ticketing.updateTicket, { mealPreference: "Veg", ticketId });
     expect(await issued(f)).toBe(3);
+  });
+});
+
+describe("sheet imports follow the seat rules", () => {
+  beforeEach(() => {
+    vi.stubEnv("ENCRYPTION_KEY", btoa("0".repeat(32)));
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  test("a second traveller on a PNR with one seat is refused", async () => {
+    const w = await world("admin");
+    const first = await importRows(w, [
+      sheetRow("Import One", { ticketing: { domesticPnr: "IMPS1", domesticTicket: "TKT-1" } }),
+    ]);
+    expect(first.failed).toBe(0);
+    const second = await importRows(w, [
+      sheetRow("Import Two", { ticketing: { domesticPnr: "IMPS1", domesticTicket: "TKT-2" } }),
+    ]);
+    expect(second.rowResults).toEqual([
+      expect.objectContaining({
+        disposition: "failed",
+        message: expect.stringMatching(/PNR IMPS1 has Total Seats set to 1/),
+      }),
+    ]);
+    const state = await pnrState(w, "IMPS1");
+    expect(state.issued.map((ticket) => ticket.ticketNumber)).toEqual(["TKT-1"]);
+    expect(state.tickets.map((ticket) => ticket.ticketNumber)).toEqual(["TKT-1"]);
+    expect(state.pnr).toMatchObject({ issuedSeats: 1, totalSeats: 1 });
+  });
+
+  test("re-importing over a cancelled ticket is refused once the last seat is taken", async () => {
+    const w = await world("admin");
+    const row = sheetRow("Import One", {
+      ticketing: { domesticPnr: "IMPS2", domesticTicket: "TKT-1" },
+    });
+    const first = await importRows(w, [row]);
+    expect(first.failed).toBe(0);
+    const before = await pnrState(w, "IMPS2");
+    const pnrId = before.pnr?._id;
+    const ticketId = before.tickets[0]?._id;
+    if (!(pnrId && ticketId)) {
+      throw new Error("no imported ticket");
+    }
+    await w.actor.mutation(ticketing.updateTicketStatus, {
+      ticketId: String(ticketId),
+      ticketStatus: "Cancelled",
+    });
+    await w.actor.mutation(ticketing.createTicket, {
+      jobCardId: w.jobCardId,
+      paymentType: "Company Paid",
+      pnrId,
+      ticketNumber: "TKT-2",
+      ticketStatus: "Issued",
+      travellerId: w.mine.travellerId,
+    });
+    const returned = await importRows(w, [
+      { ...row, specialRequests: "Re-imported after cancellation" },
+    ]);
+    expect(returned.rowResults).toEqual([
+      expect.objectContaining({
+        disposition: "failed",
+        message: expect.stringMatching(/PNR IMPS2 has Total Seats set to 1/),
+      }),
+    ]);
+    const after = await pnrState(w, "IMPS2");
+    expect(after.issued.map((ticket) => ticket.ticketNumber)).toEqual(["TKT-2"]);
+    expect(after.tickets.find((ticket) => ticket._id === ticketId)?.ticketStatus).toBe("Cancelled");
+    expect(after.pnr).toMatchObject({ issuedSeats: 1, totalSeats: 1 });
+  });
+
+  test("re-importing a cancelled seated ticket is refused when another traveller has its seat", async () => {
+    const w = await world("admin");
+    const row = sheetRow("Seat Import", {
+      ticketing: { domesticPnr: "IMPS3", domesticTicket: "TKT-S1" },
+    });
+    const first = await importRows(w, [row]);
+    expect(first.failed).toBe(0);
+    const before = await pnrState(w, "IMPS3");
+    const pnrId = before.pnr?._id;
+    const ticketId = before.tickets[0]?._id;
+    if (!(pnrId && ticketId)) {
+      throw new Error("no imported ticket");
+    }
+    await w.actor.mutation(ticketing.updateTicket, {
+      seatNumber: "14C",
+      ticketId: String(ticketId),
+    });
+    await w.actor.mutation(ticketing.updateTicketStatus, {
+      ticketId: String(ticketId),
+      ticketStatus: "Cancelled",
+    });
+    await w.actor.mutation(ticketing.saveSeatAllocation, {
+      jobCardId: w.jobCardId,
+      pnrId,
+      seatNumber: "14C",
+      status: "Assigned",
+      travellerId: w.theirs.travellerId,
+    });
+    const returned = await importRows(w, [{ ...row, specialRequests: "Re-imported" }]);
+    expect(returned.rowResults).toEqual([
+      expect.objectContaining({
+        disposition: "failed",
+        message: expect.stringMatching(/Seat 14C on PNR IMPS3 .* another traveller/),
+      }),
+    ]);
+    const after = await pnrState(w, "IMPS3");
+    expect(after.tickets.find((ticket) => ticket._id === ticketId)?.ticketStatus).toBe("Cancelled");
+    expect(after.issued).toHaveLength(0);
+    expect(
+      after.seats
+        .filter((seat) => seat.seatNumber === "14C" && seat.status === "Assigned")
+        .map((seat) => seat.travellerId)
+    ).toEqual([w.theirs.travellerId]);
   });
 });
