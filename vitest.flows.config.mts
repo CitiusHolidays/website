@@ -26,8 +26,10 @@ export default defineConfig({
   plugins: [jsxInJs],
   resolve: { alias: { "@": folder("./src"), "@convex": folder("./convex") } },
   test: {
-    environment: "jsdom",
-    environmentOptions: { jsdom: { url: "https://citius.test/portal" } },
+    environment: "happy-dom",
+    environmentOptions: {
+      happyDOM: { height: 800, url: "https://citius.test/portal", width: 1280 },
+    },
     include: ["src/flows/**/*.flow.tsx"],
     setupFiles: ["src/flows/browserGaps.ts"],
     testTimeout: 30_000,

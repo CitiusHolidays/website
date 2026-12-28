@@ -5,8 +5,11 @@ import schema from "@convex/schema";
 import { modules } from "@convex/test.setup";
 import rateLimiterTest from "@convex-dev/rate-limiter/test";
 import { convexTest } from "convex-test";
+import { flushFlowTimers } from "./browserGaps";
 import { answerDatabaseCallsTogether, connectFlowBackend } from "./flowBackend";
-import { openPage } from "./flowPage";
+import { openBloodBrowserPage } from "./flowBloodBrowser";
+import { type FlowPage, openPage } from "./flowPage";
+import { getFlowRuntime, recordFlowMetrics } from "./flowRuntime";
 
 const accountOf = (name: string) => `https://auth.citius.test|${name}`;
 
@@ -15,16 +18,35 @@ export function openOffice() {
   const backend = convexTest({ modules, schema });
   rateLimiterTest.register(backend);
   const answerAtOnce = answerDatabaseCallsTogether();
-  const pages: Awaited<ReturnType<typeof openPage>>[] = [];
+  const pages: FlowPage[] = [];
 
   return {
-    /** Closes every page, and says how many steps were taken on them. */
+    /** Closes every page in try/finally, releases runtime hooks, and returns total steps taken. */
     close: () => {
-      for (const page of pages) {
-        page.close();
+      let firstError: Error | null = null;
+      let steps = 0;
+      let frames = 0;
+      try {
+        for (const page of pages) {
+          steps += page.steps();
+          frames += page.frames().length;
+          try {
+            page.close();
+          } catch (caught) {
+            firstError ??= caught instanceof Error ? caught : new Error(String(caught));
+          }
+        }
+      } finally {
+        answerAtOnce();
+        if (getFlowRuntime().mode === "memory") {
+          flushFlowTimers();
+        }
+        recordFlowMetrics({ frames, steps });
       }
-      answerAtOnce();
-      return pages.reduce((steps, page) => steps + page.steps(), 0);
+      if (firstError) {
+        throw firstError;
+      }
+      return steps;
     },
     file: <Result>(records: (ctx: MutationCtx) => Promise<Result>) => backend.run(records),
     hire: (name: string, roles: StaffRole[]) =>
@@ -40,10 +62,14 @@ export function openOffice() {
           updatedAt: 1,
         })
       ),
-    workAs: async (name: string, view: string, address: string) => {
+    workAs: async (name: string, view: string, address: string): Promise<FlowPage> => {
       const person = backend.withIdentity({ subject: name, tokenIdentifier: accountOf(name) });
       const access = await person.query(api.crm.staff.getMyPortalAccess, {});
-      const page = await openPage({ access, address, backend: connectFlowBackend(person), view });
+      const options = { access, address, backend: connectFlowBackend(person), view };
+      const page =
+        getFlowRuntime().mode === "blood"
+          ? await openBloodBrowserPage(options)
+          : await openPage(options);
       pages.push(page);
       return page;
     },

@@ -2,13 +2,16 @@ import { ConvexProviderWithAuth } from "convex/react";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import {
   PathnameContext,
+  PathParamsContext,
   SearchParamsContext,
 } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
-import { type ReactNode, useMemo, useSyncExternalStore } from "react";
-import { createRoot } from "react-dom/client";
+import { type ComponentProps, type ReactNode, useMemo, useSyncExternalStore } from "react";
+import { createRoot, type Root } from "react-dom/client";
 import PortalShell from "@/components/portal/PortalShell";
 import PortalWorkspace from "@/components/portal/PortalWorkspace";
 import type { connectFlowBackend } from "./flowBackend";
+import { resolvePortalRoute } from "./flowPortalRouting";
+import { type FlowFrame, getFlowRuntime, hashFlowContent } from "./flowRuntime";
 
 const DEADLINE_MS = 5000;
 const SCREEN_LETTERS = 600;
@@ -39,14 +42,26 @@ const router = {
   replace: go("replaceState"),
 };
 
-/** The address bar, for pages that read it and links that change it. */
-function Address({ children }: { children: ReactNode }) {
+/** The address bar, for pages that read pathname/params/search and links that navigate between views. */
+function Address({
+  children,
+  initialView,
+}: {
+  children: (view: string) => ReactNode;
+  initialView: string;
+}) {
   const url = new URL(useSyncExternalStore(onAddress, readAddress, readAddress));
   const searchParams = useMemo(() => new URLSearchParams(url.search), [url.search]);
+  const resolved = useMemo(
+    () => resolvePortalRoute(url.pathname, initialView),
+    [initialView, url.pathname]
+  );
   return (
     <AppRouterContext value={router}>
       <PathnameContext value={url.pathname}>
-        <SearchParamsContext value={searchParams}>{children}</SearchParamsContext>
+        <PathParamsContext value={resolved.params}>
+          <SearchParamsContext value={searchParams}>{children(resolved.view)}</SearchParamsContext>
+        </PathParamsContext>
       </PathnameContext>
     </AppRouterContext>
   );
@@ -60,19 +75,78 @@ function namedBy(field: HTMLInputElement) {
   return [field.getAttribute("aria-label") ?? "", ...[...labels].map(text)];
 }
 
-interface OpenPage {
-  access: object;
+export type PortalShellAccess = ComponentProps<typeof PortalShell>["access"];
+
+export interface OpenFlowPageOptions {
+  access: PortalShellAccess;
   address: string;
   backend: ReturnType<typeof connectFlowBackend>;
+  deadlineMs?: number;
   view: string;
 }
 
+export interface FlowPage {
+  close: () => void;
+  fill: (label: string, value: string) => Promise<void>;
+  /** The form in front has been saved and has closed. */
+  formCloses: () => Promise<true>;
+  /** Captures the current screen state frame (and a real PNG screenshot in Tier 2 blood-browser mode). */
+  frame: (label?: string) => Promise<FlowFrame>;
+  frames: () => readonly FlowFrame[];
+  press: (name: string, inRow?: string) => Promise<void>;
+  steps: () => number;
+}
+
+// Single-page-per-worker root reuse cuts repeated React createRoot setup in warm Tier 1 workers
+// while preserving full isolation whenever multiple pages are mounted concurrently.
+let sharedPlace: HTMLDivElement | null = null;
+let sharedRoot: Root | null = null;
+let sharedRootInUse = false;
+
 /** Opens one page of the Staff Workspace as one person, in its real shell, and works it by name. */
-export async function openPage({ access, address, backend, view }: OpenPage) {
+export async function openPage({
+  access,
+  address,
+  backend,
+  deadlineMs = DEADLINE_MS,
+  view,
+}: OpenFlowPageOptions): Promise<FlowPage> {
   window.history.replaceState(null, "", address);
-  const place = document.body.appendChild(document.createElement("div"));
-  const root = createRoot(place);
-  const tick = () => new Promise((resolve) => setImmediate(resolve));
+  const canReuseRoot = getFlowRuntime().reuseRoot && !sharedRootInUse;
+  let place: HTMLDivElement;
+  let root: Root;
+  let usingSharedRoot = false;
+
+  if (canReuseRoot) {
+    if (!(sharedPlace && sharedRoot && document.body.contains(sharedPlace))) {
+      sharedPlace = document.body.appendChild(document.createElement("div"));
+      sharedRoot = createRoot(sharedPlace);
+    }
+    place = sharedPlace;
+    root = sharedRoot;
+    sharedRootInUse = true;
+    usingSharedRoot = true;
+  } else {
+    place = document.body.appendChild(document.createElement("div"));
+    root = createRoot(place);
+  }
+
+  const dialog = () => [...document.querySelectorAll('[role="dialog"]')].at(-1);
+  const inFront = () => dialog() ?? place;
+  const row = (words: string) =>
+    [...place.getElementsByTagName("tr")].find((each) => each.textContent?.includes(words));
+  const button = (name: string, inRow?: string) =>
+    [...((inRow ? row(inRow) : inFront())?.getElementsByTagName("button") ?? [])].find(
+      (each) => !each.disabled && text(each) === name
+    );
+
+  const diagnostic = (what: string) => {
+    const causes = backend.failures.map(({ message, name }) => `\nBehind it: ${name}: ${message}`);
+    const screen = text(inFront()).slice(0, SCREEN_LETTERS);
+    return new Error(`${what}.\nOn screen: ${screen}${causes.join("")}`);
+  };
+
+  const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 
   /** The page is drawn again, or a moment passes: a field can fill without a new element. */
   const change = () =>
@@ -87,61 +161,96 @@ export async function openPage({ access, address, backend, view }: OpenPage) {
       const timer = setTimeout(done, 20);
     });
 
-  /** Everything the page asked for has been answered and drawn. */
-  async function settled(quiet = 0): Promise<void> {
+  /** Everything the page asked for has been answered and drawn, bounded by deadlineMs. */
+  async function settled(deadline = performance.now() + deadlineMs): Promise<void> {
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) {
+      throw diagnostic("The screen did not settle");
+    }
+    if (!backend.idle()) {
+      let timedOut = false;
+      await Promise.race([
+        backend.whenIdle(),
+        new Promise<void>((resolve) => {
+          const timer = setTimeout(() => {
+            timedOut = true;
+            resolve();
+          }, remaining);
+          // Avoid blocking process exit on timer.
+          if ("unref" in timer) {
+            timer.unref();
+          }
+        }),
+      ]);
+      if (timedOut) {
+        throw diagnostic("The screen did not settle");
+      }
+    }
     await tick();
     if (!backend.idle()) {
-      return await settled();
+      return await settled(deadline);
     }
-    return quiet < 2 ? await settled(quiet + 1) : undefined;
   }
 
   async function until<Found>(
     what: string,
     look: () => Found | undefined,
-    deadline = performance.now() + DEADLINE_MS
+    deadline = performance.now() + deadlineMs
   ): Promise<Found> {
     const found = look();
     if (found !== undefined) {
       return found;
     }
     if (performance.now() > deadline) {
-      const causes = backend.failures.map(
-        ({ message, name }) => `\nBehind it: ${name}: ${message}`
-      );
-      const screen = text(inFront()).slice(0, SCREEN_LETTERS);
-      throw new Error(`${what} never came.\nOn screen: ${screen}${causes.join("")}`);
+      throw diagnostic(`${what} never came`);
     }
     await change();
     return await until(what, look, deadline);
   }
 
-  const dialog = () => [...document.querySelectorAll('[role="dialog"]')].at(-1);
-  const inFront = () => dialog() ?? document.body;
-  const row = (words: string) =>
-    [...document.getElementsByTagName("tr")].find((each) => each.textContent?.includes(words));
-  const button = (name: string, inRow?: string) =>
-    [...((inRow ? row(inRow) : inFront())?.getElementsByTagName("button") ?? [])].find(
-      (each) => !each.disabled && text(each) === name
-    );
+  const capturedFrames: FlowFrame[] = [];
+  function captureStateFrame(action: string): FlowFrame {
+    const activeDialog = dialog();
+    const content = (activeDialog ?? place).textContent ?? "";
+    const entry: FlowFrame = {
+      action,
+      dialogOpen: Boolean(activeDialog),
+      hash: hashFlowContent(content),
+      url: window.location.pathname,
+    };
+    capturedFrames.push(entry);
+    return entry;
+  }
 
   root.render(
-    <Address>
-      <ConvexProviderWithAuth client={backend.client} useAuth={useSignedIn}>
-        <PortalShell access={access}>
-          <PortalWorkspace view={view} />
-        </PortalShell>
-      </ConvexProviderWithAuth>
+    <Address initialView={view}>
+      {(activeView) => (
+        <ConvexProviderWithAuth client={backend.client} useAuth={useSignedIn}>
+          <PortalShell access={access}>
+            <PortalWorkspace view={activeView} />
+          </PortalShell>
+        </ConvexProviderWithAuth>
+      )}
     </Address>
   );
   await settled();
+  captureStateFrame("open");
 
   let steps = 0;
+  let closed = false;
   return {
     close: () => {
-      root.unmount();
-      place.remove();
-      document.body.replaceChildren();
+      if (closed) {
+        return;
+      }
+      closed = true;
+      if (usingSharedRoot) {
+        root.render(null);
+        sharedRootInUse = false;
+      } else {
+        root.unmount();
+        place.remove();
+      }
     },
     fill: async (label: string, value: string) => {
       const field = await until(`The field ${label}`, () =>
@@ -154,9 +263,15 @@ export async function openPage({ access, address, backend, view }: OpenPage) {
       set?.call(field, value);
       field.dispatchEvent(new Event("input", { bubbles: true }));
       field.dispatchEvent(new Event("change", { bubbles: true }));
+      captureStateFrame(`fill:${label}`);
     },
-    /** The form in front has been saved and has closed. */
-    formCloses: () => until("The form closing", () => (dialog() ? undefined : true)),
+    formCloses: async () => {
+      const result = await until("The form closing", () => (dialog() ? undefined : true));
+      captureStateFrame("formCloses");
+      return result;
+    },
+    frame: (label = "frame") => Promise.resolve(captureStateFrame(label)),
+    frames: () => capturedFrames,
     press: async (name: string, inRow?: string) => {
       const target = await until(`The button ${name}`, () => button(name, inRow));
       steps += 1;
@@ -164,6 +279,7 @@ export async function openPage({ access, address, backend, view }: OpenPage) {
       target.focus();
       target.click();
       await settled();
+      captureStateFrame(inRow ? `press:${name}:${inRow}` : `press:${name}`);
     },
     steps: () => steps,
   };

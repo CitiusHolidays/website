@@ -1,8 +1,9 @@
 import type { Id } from "@convex/_generated/dataModel";
 import type { MutationCtx } from "@convex/_generated/server";
 import { ALL_ROLES } from "@convex/crm/lib/rolePolicy";
-import { afterAll, expect, test } from "vitest";
+import { expect } from "vitest";
 import { openOffice } from "./flowOffice";
+import { defineFlow, onFlowSuiteFinished } from "./flowRuntime";
 
 const ORDERS = ["Q-1", "Q-2", "Q-3"];
 
@@ -50,14 +51,14 @@ async function confirmOrder({ db }: MutationCtx, ownerId: Id<"staffUsers">, code
 let flows = 0;
 let steps = 0;
 const start = performance.now();
-afterAll(() => {
+onFlowSuiteFinished(() => {
   const seconds = ((performance.now() - start) / 1000).toFixed(1);
   process.stdout.write(`${flows} flows, ${steps} steps on the real screens in ${seconds} s\n`);
 });
 
 // Everyone the notices can reach has a role, and one person can be told several things at once.
 for (const role of ALL_ROLES) {
-  test(`Accounts opens three Job Cards in a row for Queries owned by ${role}`, async () => {
+  defineFlow(`Accounts opens three Job Cards in a row for Queries owned by ${role}`, async () => {
     const office = openOffice();
     try {
       await office.hire("accounts", ["Accounts"]);
@@ -70,6 +71,7 @@ for (const role of ALL_ROLES) {
         "accounts-job-cards",
         "/portal/accounts/job-cards"
       );
+      await page.frame("ready");
       for (const code of ORDERS) {
         // biome-ignore lint/performance/noAwaitInLoops: One person opens them one after another.
         await page.press("Open JC", code);
@@ -77,6 +79,7 @@ for (const role of ALL_ROLES) {
         await page.press("Save");
         await page.formCloses();
       }
+      await page.frame("done");
       const jobCards = await office.file(({ db }) => db.query("jobCards").collect());
       expect(jobCards.map(({ roomCount }) => roomCount)).toEqual([5, 5, 5]);
     } finally {
