@@ -5,10 +5,43 @@ import type { Doc, Id } from "../_generated/dataModel";
 import schema from "../schema";
 import { modules } from "../test.setup";
 import { answerDatabaseCallsTogether } from "../testSupport/databaseCallsTogether.fixture";
+import { NOW as WORLD_NOW, type World, world } from "./groupWrites.fixture";
+import type { PublicPassengerImportRow } from "./importRows";
 
 // Synthetic data only.
 const NOW = Date.parse("2026-12-01T06:00:00Z");
 const ISSUER = "https://ticket-seats.test";
+
+const importRow = (
+  fullName: string,
+  more: Partial<PublicPassengerImportRow> = {}
+): PublicPassengerImportRow => ({
+  foodPreference: "Veg",
+  fullName,
+  guestType: "Client",
+  id: `Sheet1:${fullName}`,
+  importKey: `key-${fullName}`,
+  passport: {},
+  paymentType: "Company Paid",
+  roomType: "Twin",
+  sourceRowNumber: 2,
+  sourceSheet: "Sheet1",
+  visaRequired: false,
+  ...more,
+});
+
+async function importedState(w: World, fullName: string, pnrCode: string) {
+  return await w.t.run(async (ctx) => {
+    const pnr = (await ctx.db.query("pnrs").collect()).find((row) => row.pnrCode === pnrCode);
+    const traveller = (await ctx.db.query("travellers").collect()).find(
+      (row) => row.fullName === fullName
+    );
+    const tickets = traveller
+      ? (await ctx.db.query("tickets").collect()).filter((row) => row.travellerId === traveller._id)
+      : [];
+    return { pnr, tickets, traveller };
+  });
+}
 
 async function setup() {
   const t = convexTest({ modules, schema, transactionLimits: true });
@@ -235,5 +268,171 @@ describe("a traveller's ticket status follows the tickets they hold", () => {
       ticketStatus: "Cancelled",
     });
     expect((await f.statuses())[0]).toBe("Issued");
+  });
+
+  test.each([
+    ["Reissue Required", "Name Change Required"],
+    ["Name Change Required", "Pending Issue"],
+    ["Pending Issue", "Issued"],
+    ["Issued", "Refund Pending"],
+    ["Refund Pending", "Cancelled"],
+    ["Cancelled", "Refunded"],
+  ] as const)("%s outweighs %s, and the lower one speaks once alone", async (higher, lower) => {
+    const f = await setup();
+    const pnrId = await f.addPnr("ORDER1");
+    const higherTicketId = await f.addTicket(pnrId, f.travellerIds.asha, higher);
+    expect((await f.statuses())[0]).toBe(higher);
+    const lowerTicketId = await f.addTicket(pnrId, f.travellerIds.asha, lower);
+    expect((await f.statuses())[0]).toBe(higher);
+    await f.staff.mutation(api.crm.ticketing.removeTicket, { ticketId: higherTicketId });
+    expect((await f.statuses())[0]).toBe(lower);
+    await f.staff.mutation(api.crm.ticketing.removeTicket, { ticketId: lowerTicketId });
+    expect((await f.statuses())[0]).toBe("Pending Issue");
+  });
+});
+
+describe("sheet imports keep the seat count and traveller status in step", () => {
+  beforeEach(() => {
+    vi.stubEnv("ENCRYPTION_KEY", btoa("0".repeat(32)));
+    vi.setSystemTime(WORLD_NOW);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  test("re-importing over a cancelled group ticket counts its seat again", async () => {
+    const w = await world("admin");
+    const first = importRow("Imported One", {
+      ticketing: { domesticPnr: "PNRIMPORT1", domesticTicket: "TI-1" },
+    });
+    await w.actor.action(api.crm.importActions.commitPassengerImport, {
+      jobCardId: w.jobCardId,
+      rows: [first],
+    });
+    const before = await importedState(w, "Imported One", "PNRIMPORT1");
+    expect(before.pnr?.issuedSeats).toBe(1);
+    expect(before.traveller?.ticketStatus).toBe("Issued");
+    const ticketId = before.tickets[0]?._id;
+    if (!ticketId) {
+      throw new Error("no imported ticket");
+    }
+    await w.actor.mutation(api.crm.ticketing.updateTicketStatus, {
+      ticketId: String(ticketId),
+      ticketStatus: "Cancelled",
+    });
+    expect((await importedState(w, "Imported One", "PNRIMPORT1")).pnr?.issuedSeats).toBe(0);
+
+    await w.actor.action(api.crm.importActions.commitPassengerImport, {
+      jobCardId: w.jobCardId,
+      rows: [{ ...first, specialRequests: "Re-imported after cancellation" }],
+    });
+    const after = await importedState(w, "Imported One", "PNRIMPORT1");
+    expect(after.tickets.map((ticket) => [ticket.ticketNumber, ticket.ticketStatus])).toEqual([
+      ["TI-1", "Issued"],
+    ]);
+    expect(after.pnr?.issuedSeats).toBe(1);
+    expect(after.traveller?.ticketStatus).toBe("Issued");
+  });
+
+  test("importing over a Reissue Required ticket keeps the traveller on Reissue Required", async () => {
+    const w = await world("admin");
+    const first = importRow("Imported Two", {
+      ticketing: { domesticPnr: "PNRIMPORT2", domesticTicket: "TI-2" },
+    });
+    await w.actor.action(api.crm.importActions.commitPassengerImport, {
+      jobCardId: w.jobCardId,
+      rows: [first],
+    });
+    const initial = await importedState(w, "Imported Two", "PNRIMPORT2");
+    if (!initial.traveller) {
+      throw new Error("no traveller");
+    }
+    await w.actor.mutation(api.crm.ticketing.createTicket, {
+      jobCardId: w.jobCardId,
+      paymentType: "Company Paid",
+      ticketStatus: "Reissue Required",
+      travellerId: initial.traveller._id,
+    });
+    expect((await importedState(w, "Imported Two", "PNRIMPORT2")).traveller?.ticketStatus).toBe(
+      "Reissue Required"
+    );
+
+    await w.actor.action(api.crm.importActions.commitPassengerImport, {
+      jobCardId: w.jobCardId,
+      rows: [
+        {
+          ...first,
+          specialRequests: "Second sheet with another ticket",
+          ticketing: { domesticPnr: "PNRIMPORT2", domesticTicket: "TI-3" },
+        },
+      ],
+    });
+    const after = await importedState(w, "Imported Two", "PNRIMPORT2");
+    expect(after.tickets.map((ticket) => ticket.ticketStatus).sort()).toEqual([
+      "Issued",
+      "Issued",
+      "Reissue Required",
+    ]);
+    expect(after.pnr?.issuedSeats).toBe(2);
+    expect(after.traveller?.ticketStatus).toBe("Reissue Required");
+  });
+
+  test("importing an issued ticket for a traveller holding Pending Issue keeps Pending Issue", async () => {
+    const w = await world("admin");
+    const first = importRow("Imported Three");
+    await w.actor.action(api.crm.importActions.commitPassengerImport, {
+      jobCardId: w.jobCardId,
+      rows: [first],
+    });
+    const initial = await importedState(w, "Imported Three", "PNRIMPORT3");
+    if (!initial.traveller) {
+      throw new Error("no traveller");
+    }
+    await w.actor.mutation(api.crm.ticketing.createTicket, {
+      jobCardId: w.jobCardId,
+      paymentType: "Company Paid",
+      ticketStatus: "Pending Issue",
+      travellerId: initial.traveller._id,
+    });
+    expect((await importedState(w, "Imported Three", "PNRIMPORT3")).traveller?.ticketStatus).toBe(
+      "Pending Issue"
+    );
+
+    await w.actor.action(api.crm.importActions.commitPassengerImport, {
+      jobCardId: w.jobCardId,
+      rows: [
+        {
+          ...first,
+          specialRequests: "Second sheet adds an issued ticket",
+          ticketing: { domesticPnr: "PNRIMPORT3", domesticTicket: "TI-4" },
+        },
+      ],
+    });
+    const after = await importedState(w, "Imported Three", "PNRIMPORT3");
+    expect(after.tickets.map((ticket) => ticket.ticketStatus).sort()).toEqual([
+      "Issued",
+      "Pending Issue",
+    ]);
+    expect(after.pnr?.issuedSeats).toBe(1);
+    expect(after.traveller?.ticketStatus).toBe("Pending Issue");
+  });
+
+  test("a new ticket on a traveller with no other tickets still makes them Issued", async () => {
+    const w = await world("admin");
+    await w.actor.action(api.crm.importActions.commitPassengerImport, {
+      jobCardId: w.jobCardId,
+      rows: [
+        importRow("Imported Four", {
+          ticketing: { domesticPnr: "PNRIMPORT4", domesticTicket: "TI-5" },
+        }),
+      ],
+    });
+    const state = await importedState(w, "Imported Four", "PNRIMPORT4");
+    expect(state.tickets.map((ticket) => [ticket.ticketNumber, ticket.ticketStatus])).toEqual([
+      ["TI-5", "Issued"],
+    ]);
+    expect(state.pnr?.issuedSeats).toBe(1);
+    expect(state.traveller?.ticketStatus).toBe("Issued");
   });
 });

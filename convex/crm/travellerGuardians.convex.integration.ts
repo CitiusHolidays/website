@@ -377,7 +377,10 @@ describe("setting guardians manually", () => {
     expect(await row(f, child)).toMatchObject({ guardians: [] });
   });
 
-  test("a parent and their child are deleted together, in either order", async () => {
+  test.each([
+    ["parent then child", false],
+    ["child then parent", true],
+  ] as const)("a parent and their child are deleted together, %s", async (_label, childFirst) => {
     const f = await setup();
     const { aunt, child, create, father, mother } = await family(f);
     const { id: sibling } = await create("Arjun Iyer", {
@@ -385,8 +388,14 @@ describe("setting guardians manually", () => {
       isMinor: true,
     });
     onTestFinished(answerDatabaseCallsTogether());
-    await f.ops.mutation(api.crm.travellers.removeMany, { travellerIds: [mother, child] });
-    await f.ops.mutation(api.crm.travellers.removeMany, { travellerIds: [sibling, aunt] });
+    const inOrder = (first: Id<"travellers">, second: Id<"travellers">) =>
+      childFirst ? [second, first] : [first, second];
+    await f.ops.mutation(api.crm.travellers.removeMany, {
+      travellerIds: inOrder(mother, child),
+    });
+    await f.ops.mutation(api.crm.travellers.removeMany, {
+      travellerIds: inOrder(sibling, aunt),
+    });
     const left = await f.t.run((ctx) => ctx.db.query("travellers").collect());
     expect(left.map(({ _id }) => _id)).toEqual([father]);
   });
