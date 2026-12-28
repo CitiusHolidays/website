@@ -19,6 +19,7 @@ export function EntityModalAssignFields({
   modal,
   form,
   updateForm,
+  patchForm,
   access,
   queries,
   proposals,
@@ -46,6 +47,7 @@ export function EntityModalAssignFields({
       <AssignContractingFields
         contractingTeamOptions={contractingTeamOptions}
         form={form}
+        patchForm={patchForm}
         queries={queries}
         updateForm={updateForm}
       />,
@@ -54,6 +56,7 @@ export function EntityModalAssignFields({
       "assignQueryTicketing",
       <AssignQueryTicketingFields
         form={form}
+        patchForm={patchForm}
         queries={queries}
         ticketingTeamOptions={ticketingTeamOptions}
         updateForm={updateForm}
@@ -65,6 +68,7 @@ export function EntityModalAssignFields({
         access={access}
         contractingTeamOptions={contractingTeamOptions}
         form={form}
+        patchForm={patchForm}
         queries={queries}
         ticketingTeamOptions={ticketingTeamOptions}
         updateForm={updateForm}

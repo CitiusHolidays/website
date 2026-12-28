@@ -12,6 +12,7 @@ import {
   retryNudgeRunState,
   runNudgePage as runNudgeRunPage,
   WORKFLOW_NUDGE_REPEAT_HOURS,
+  WORKFLOW_NUDGE_START_JITTER_MS,
 } from "./workflowNudgeRun";
 import {
   collectRiskItemsPage,
@@ -463,10 +464,17 @@ describe("Bounded workflow nudge pages", () => {
     };
     const { ctx, paginatedTables, tables } = makeRunCtx({ initialRun });
 
+    const fullDay = 24 * 60 * 60 * 1000;
+    expect(isScheduledNudgeCadenceEligible(initialRun, referenceNow + 23 * 60 * 60 * 1000)).toBe(
+      false
+    );
     expect(
-      isScheduledNudgeCadenceEligible(initialRun, referenceNow + 24 * 60 * 60 * 1000 - 1)
+      isScheduledNudgeCadenceEligible(
+        initialRun,
+        referenceNow + fullDay - WORKFLOW_NUDGE_START_JITTER_MS - 1
+      )
     ).toBe(false);
-    expect(await runNudgePage(ctx, "scheduled", referenceNow + 24 * 60 * 60 * 1000 - 1)).toEqual({
+    expect(await runNudgePage(ctx, "scheduled", referenceNow + 23 * 60 * 60 * 1000)).toEqual({
       checked: 0,
       sent: 0,
       status: "failed",
@@ -477,7 +485,8 @@ describe("Bounded workflow nudge pages", () => {
       healthStatus: "degraded",
     });
 
-    const nextReference = referenceNow + 24 * 60 * 60 * 1000;
+    const nextReference = referenceNow + fullDay - 700;
+    expect(isScheduledNudgeCadenceEligible(initialRun, nextReference)).toBe(true);
     expect(await runNudgePage(ctx, "scheduled", nextReference)).toMatchObject({
       status: "running",
     });
@@ -636,7 +645,56 @@ describe("Bounded workflow nudge pages", () => {
     };
 
     expect(await shouldTrigger(ctx, item, 24, referenceNow + 1000)).toBe(false);
+    expect(await shouldTrigger(ctx, item, 24, referenceNow + 23 * 60 * 60 * 1000)).toBe(false);
+    expect(await shouldTrigger(ctx, item, 24, referenceNow + 24 * 60 * 60 * 1000 - 1)).toBe(false);
+    expect(await shouldTrigger(ctx, item, 24, referenceNow + 24 * 60 * 60 * 1000)).toBe(true);
     expect(await shouldTrigger(ctx, item, 24, referenceNow + 25 * 60 * 60 * 1000)).toBe(true);
+  });
+
+  test("Keeps the default 24-hour quiet period strict and applies jitter only when supplied", async () => {
+    const { ctx } = makeRunCtx({
+      ruleRun: {
+        entityId: "query_1",
+        entityType: "query",
+        lastTriggeredAt: referenceNow,
+        ruleKey: "confirmed_query_without_job_card",
+      },
+    });
+    const item = {
+      entityId: "query_1",
+      entityType: "query",
+      ruleKey: "confirmed_query_without_job_card",
+    };
+    const hour = 60 * 60 * 1000;
+    const fullDay = 24 * hour;
+
+    expect(await shouldTrigger(ctx, item, 24, referenceNow + fullDay - 700)).toBe(false);
+    expect(await shouldTrigger(ctx, item, 24, referenceNow + fullDay)).toBe(true);
+
+    expect(
+      await shouldTrigger(ctx, item, 24, referenceNow + 23 * hour, WORKFLOW_NUDGE_START_JITTER_MS)
+    ).toBe(false);
+    expect(
+      await shouldTrigger(
+        ctx,
+        item,
+        24,
+        referenceNow + fullDay - WORKFLOW_NUDGE_START_JITTER_MS - 1,
+        WORKFLOW_NUDGE_START_JITTER_MS
+      )
+    ).toBe(false);
+    expect(
+      await shouldTrigger(
+        ctx,
+        item,
+        24,
+        referenceNow + fullDay - 700,
+        WORKFLOW_NUDGE_START_JITTER_MS
+      )
+    ).toBe(true);
+    expect(
+      await shouldTrigger(ctx, item, 0, referenceNow - 1, WORKFLOW_NUDGE_START_JITTER_MS)
+    ).toBe(false);
   });
 
   test("Denies explicit retry to staff without workflow-rule authority", async () => {

@@ -764,8 +764,14 @@ describe("A saved record gets only what this person changed", () => {
       try {
         expect(await save(opened)).toEqual({ sent: [] });
         // Another visa record brings its own values, so choosing one changes nothing yet.
+        // Choosing another Query in Assign teams shows that Query's own team; only its team edits go.
         const edits = editsOf(opened.dialog).filter(
-          (edit) => !(edit.name.startsWith("add to") || edit.name === "change Visa Record")
+          (edit) =>
+            !(
+              edit.name.startsWith("add to") ||
+              edit.name === "change Visa Record" ||
+              (name === "assignQueryTeams" && edit.name === "change Query")
+            )
         );
         const problems = await inTurn(edits, async (listed) => {
           const edit = editsOf(opened.dialog).find((entry) => entry.name === listed.name);

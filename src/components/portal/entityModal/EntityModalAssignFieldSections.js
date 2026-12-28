@@ -2,6 +2,7 @@
 
 import { FormNote, Select } from "@/components/portal/PortalModalForm";
 import { Button } from "@/components/ui/application-button";
+import { assignTeamsQueryPatch } from "@/lib/portal/assignTeamsForm";
 import { TICKETING_SCOPE_OPTIONS } from "@/lib/portal/constants";
 import { jobCardSelectOptions } from "@/lib/portal/entityModalLinks";
 import {
@@ -21,6 +22,17 @@ function queryOptions(queries) {
     label: `${q.queryCode} - ${q.clientName}`,
     value: q.id,
   }));
+}
+
+/** Choosing another Query replaces the team fields with that Query's own team. */
+function queryChangeHandler({ patchForm, queries, updateForm }) {
+  return (queryId) => {
+    if (patchForm) {
+      patchForm(assignTeamsQueryPatch(queryId, queries));
+      return;
+    }
+    updateForm("queryId", queryId);
+  };
 }
 
 function confirmedQueryOptions(queries) {
@@ -45,13 +57,20 @@ export function teamOptionsForIds(team, ids) {
   }, []);
 }
 
-export function AssignContractingFields({ form, updateForm, queries, contractingTeamOptions }) {
+export function AssignContractingFields({
+  form,
+  updateForm,
+  patchForm,
+  queries,
+  contractingTeamOptions,
+}) {
+  const handleQueryChange = queryChangeHandler({ patchForm, queries, updateForm });
   return (
     <>
       <Select
-        formField="queryId"
+        fieldKey="queryId"
         label="Query"
-        onChange={updateForm}
+        onChange={handleQueryChange}
         options={queryOptions(queries)}
         required
         value={form.queryId}
@@ -71,13 +90,20 @@ export function AssignContractingFields({ form, updateForm, queries, contracting
   );
 }
 
-export function AssignQueryTicketingFields({ form, updateForm, queries, ticketingTeamOptions }) {
+export function AssignQueryTicketingFields({
+  form,
+  updateForm,
+  patchForm,
+  queries,
+  ticketingTeamOptions,
+}) {
+  const handleQueryChange = queryChangeHandler({ patchForm, queries, updateForm });
   return (
     <>
       <Select
-        formField="queryId"
+        fieldKey="queryId"
         label="Query"
-        onChange={updateForm}
+        onChange={handleQueryChange}
         options={queryOptions(queries)}
         required
         value={form.queryId}
@@ -100,6 +126,7 @@ export function AssignQueryTicketingFields({ form, updateForm, queries, ticketin
 export function AssignQueryTeamsFields({
   form,
   updateForm,
+  patchForm,
   access,
   queries,
   contractingTeamOptions,
@@ -107,13 +134,14 @@ export function AssignQueryTeamsFields({
 }) {
   const salesInitial = usesSalesInitialAssignmentForm(access);
   const saved = queries.find((query) => query.id === form.queryId);
+  const handleQueryChange = queryChangeHandler({ patchForm, queries, updateForm });
 
   return (
     <>
       <Select
-        formField="queryId"
+        fieldKey="queryId"
         label="Query"
-        onChange={updateForm}
+        onChange={handleQueryChange}
         options={queryOptions(queries)}
         required
         value={form.queryId}

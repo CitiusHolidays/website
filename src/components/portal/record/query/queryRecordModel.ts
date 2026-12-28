@@ -1,6 +1,7 @@
 import type { api } from "@convex/_generated/api";
 import { formatMoney } from "@convex/lib/money";
 import { formatDisplayDate, formatDisplayDateTime } from "@/lib/formatDate";
+import { assignTeamsForm } from "@/lib/portal/assignTeamsForm";
 import { PORTAL_PERMISSIONS as P, QUERY_SOURCES, TRAVEL_TYPES } from "@/lib/portal/constants";
 import { buildContractingSurfaceStatusAction } from "@/lib/portal/contractingQueryActions";
 import { createFocusedEditModalForm } from "@/lib/portal/modalLifecycle";
@@ -247,7 +248,7 @@ export function queryActions(query: QueryDetail, workspace: RecordWorkspace) {
   const contracting = buildContractingSurfaceStatusAction(query, has);
   const assign = canAssign
     ? opens("assign", assignQueryTeamsButtonLabel(access), {
-        initial: { queryId },
+        initial: assignTeamsForm(query),
         modal: "assignQueryTeams",
       })
     : null;
