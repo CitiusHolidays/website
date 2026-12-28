@@ -27,7 +27,7 @@ jobs:
           - group: buttons
             label: Every button a Director has
           - group: own-buttons
-            label: Every button only other roles have
+            label: Buttons of the other roles, approvals and budgets
           - group: workflows
             label: Saves, handoffs and phone menus
     steps:
@@ -43,6 +43,15 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Install the headless browser
         run: bunx playwright install --only-shell chromium
+      # v6.1.0. A build that finds this takes about 5 seconds instead of 40. The key names the commit, so
+      # each one saves its own, and a new commit starts from the newest it may read.
+      - name: Keep the app's build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: .scratch/signed-in-crm/next/cache
+          key: signed-in-crm-build-${{ runner.os }}-${{ hashFiles('bun.lock') }}-${{ github.sha }}
+          restore-keys: |
+            signed-in-crm-build-${{ runner.os }}-${{ hashFiles('bun.lock') }}-
       - name: Sign in as every role and run the specs
         run: bun run test:e2e:signed-in --group ${{ matrix.group }}
       # v6.0.0. The records are made up, and the passwords in the logs ended with the run.

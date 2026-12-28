@@ -70,22 +70,28 @@ running server. It picks free ports, builds in `.scratch/signed-in-crm` and igno
 
 | Option | What it does |
 |---|---|
-| `--group journeys` | Every sidebar button, form, record, tab, search command, notice and link, per role, then performance budgets |
-| `--group workflows` | Saves and handoffs, phone menus, then unread counts |
+| `--group journeys` | Every sidebar button, form, list, record, tab, search command, notice, bell and link, per role |
+| `--group buttons` | Every button a Director has: on each page, in a record of each list, and on a phone |
+| `--group own-buttons` | On each page, the buttons that each other role has and Directors do not, then performance budgets, then buttons that save with one press |
+| `--group workflows` | Saves and handoffs, the phone's bar and menu, then unread counts |
 | `--grep <text>`, `--workers <n>` | Passed to Playwright |
 | `--serve` | Starts everything, prints the address and the password file, and waits for Ctrl+C |
 
 - **The backend program** comes from `CONVEX_LOCAL_BACKEND`, the Convex CLI's own cache, or a download
   from the official release, checked against a pinned SHA-256 (Linux x64 only so far). On a Mac, run
   `bunx convex dev` once so the CLI installs it.
-- **In CI** `.github/workflows/signed-in-crm.yml` runs the two groups as two jobs, without retries.
+- **In CI** `.github/workflows/signed-in-crm.yml` runs the four groups as four jobs, without retries.
+  `Hosted Quality` calls it, and `Required quality` fails unless all four passed.
   A failure keeps its traces, screenshots and server logs for seven days.
-- **Any page error, logged error or server error** during a journey fails it
-  (`e2e/fixtures/portalTest.ts`).
+- **Any page error, logged error or server error** fails the spec that met it (`e2e/helpers/faults.ts`).
+- **A new button** needs nothing: the two button groups find it, press it and fail with its name when
+  nothing happens. They leave out buttons that save with one press, such as Approve (`WRITES` in
+  `e2e/helpers/everyButton.ts`). Those need a line in `writes.spec.ts` or a workflow spec.
 - **What a role should see** is read from the app's own menu and permission tables, so the journeys
   prove that buttons work, not that a role has the right ones. The `*permissions*` tests own that.
-- **A new list** needs a record in `config/e2e/signed-in/company.ts` and a line in `RECORD_LISTS`; a new
-  "New ..." button needs a line in `e2e/helpers/newButtons.ts`.
+- **A new page** fails until it has a record in `config/e2e/signed-in/company.ts` and a line in
+  `e2e/helpers/companyRecords.ts`. A new "New ..." button needs a line in `e2e/helpers/newButtons.ts`,
+  and a new line of a list's More menu one in `e2e/helpers/listMenus.ts`: they say what must open.
 - **After changing `convex/`, `package.json` or `bun.lock`** the command stops at once and prints the
   fingerprint to write in `convex/e2eDeploymentIdentity.ts`.
 

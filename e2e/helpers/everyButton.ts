@@ -7,7 +7,7 @@ import { openPage, type WorkspacePage, workspaceMain } from "./workspacePages";
  * what other journeys read, so they are left to the specs that press them on records of their own.
  */
 const WRITES =
-  /^(?:Approve|Archive|Clear all|Clock|Delete|Disable|Dismiss|Done$|Enable|Finance approve|Mark |Move to|No response$|Pending$|Publish|Remove|Reset|Restore|Save|Send|Sign out|Start pilot|Stop pilot|Submit|Take out)/i;
+  /^(?:Approve|Archive|Clear all|Clock|Convert|Disable|Dismiss|Done$|Enable|Finance approve|Mark |Move to|No response$|Pending$|Reset|Restore|Save|Send|Sign out|Start pilot|Stop pilot|Submit|Take out)/i;
 /** A menu's lines that only copy text, or say why something is not possible. */
 const QUIET_LINES = /^(?:Copy|Retained)/;
 
@@ -64,14 +64,30 @@ export async function buttonsOf(part: Locator) {
 const layersOf = (page: Page) => page.locator(LAYERS).filter({ visible: true });
 const hasLayers = async (page: Page) => (await layersOf(page).count()) > 0;
 
-/** Counts what a person could notice after a press: new or changed content, or a control's new state. */
+/**
+ * Counts what a person could notice after a press: new or changed content, a control's new state, a
+ * jump to another part of the page, or a copy to the clipboard.
+ */
 async function watchForChange(page: Page) {
   await page.evaluate(() => {
-    document.body.dataset.pressChanges = "0";
-    let changes = 0;
+    const { body } = document;
+    body.dataset.pressChanges = "0";
+    const add = (changes: number) => {
+      body.dataset.pressChanges = String(Number(body.dataset.pressChanges) + changes);
+    };
+    const { clipboard } = navigator;
+    const writeText = clipboard.writeText.bind(clipboard);
+    clipboard.writeText = (text) => {
+      add(1);
+      return writeText(text);
+    };
+    const { scrollIntoView } = Element.prototype;
+    Element.prototype.scrollIntoView = function jump(options) {
+      add(1);
+      scrollIntoView.call(this, options);
+    };
     new MutationObserver((records) => {
-      changes += records.filter(({ target }) => target !== document.body).length;
-      document.body.dataset.pressChanges = String(changes);
+      add(records.filter(({ target }) => target !== body).length);
     }).observe(document.body, {
       attributeFilter: [
         "aria-busy",
@@ -162,11 +178,15 @@ async function settle(page: Page) {
 /** Presses each line of an open menu. The menu closing is no answer: a line must open or say something. */
 async function deadLines(page: Page, openMenu: (afresh: boolean) => Promise<void>) {
   const lines = page.getByRole("menuitem").filter({ visible: true });
-  const names = (await lines.allInnerTexts()).map((name) => name.replace(/\s+/g, " ").trim());
+  const namesShown = async () =>
+    (await lines.allInnerTexts()).map((name) => name.replace(/\s+/g, " ").trim());
+  const names = await namesShown();
   const dead: string[] = [];
-  for (const [index, name] of names.entries()) {
+  for (const name of names) {
+    const index = (await namesShown()).indexOf(name);
     const line = lines.nth(index);
     if (
+      index < 0 ||
       WRITES.test(name) ||
       QUIET_LINES.test(name) ||
       (await line.isDisabled()) ||
@@ -215,13 +235,16 @@ async function findDeadButtons({ open, page, skip }: Sweep) {
   /** Presses it, once more when a window that an earlier press opened late lies over it. */
   const press = async (kind: string) => {
     const button = await find(kind);
+    await watchForChange(page);
     try {
       await button?.click({ timeout: 1500 });
     } catch {
       if (!(await returnTo(part, address))) {
         part = await open();
       }
-      await (await find(kind))?.click({ timeout: 5000 });
+      const again = await find(kind);
+      await watchForChange(page);
+      await again?.click({ timeout: 5000 });
     }
   };
 
@@ -243,7 +266,6 @@ async function findDeadButtons({ open, page, skip }: Sweep) {
     }
     pressed.push(kind);
     const opensMenu = (await button.getAttribute("aria-haspopup")) === "menu";
-    await watchForChange(page);
     const isAlive = await reacts(
       page,
       () => press(kind),

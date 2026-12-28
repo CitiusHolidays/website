@@ -38,8 +38,8 @@ const CLI = {
 /** The Playwright projects of each group. Those they depend on come along. */
 const PROJECTS = {
   buttons: ["buttons"],
-  journeys: ["budgets"],
-  "own-buttons": ["own buttons"],
+  journeys: ["journeys"],
+  "own-buttons": ["writes"],
   workflows: ["unread counts"],
 } as const;
 const PREFERRED_PORTS = [4310, 4311, 4300, 4312] as const;

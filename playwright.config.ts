@@ -53,6 +53,8 @@ const PHONE_MENU_JOURNEY = "**/journeys/phoneMenu.spec.ts";
 /** The longest two, so CI gives each a job of its own. */
 const BUTTON_JOURNEYS = "**/journeys/everyButton.spec.ts";
 const OWN_BUTTON_JOURNEYS = "**/journeys/ownButtons.spec.ts";
+/** Changes records of the made-up company, so it runs once nothing else reads them. */
+const WRITE_JOURNEYS = "**/journeys/writes.spec.ts";
 /**
  * These add and remove travellers of one seeded Job Card, and the first exports exactly the ones it
  * imported, so they take turns.
@@ -81,7 +83,7 @@ function createSignedInConfig(environment: NodeJS.ProcessEnv): PlaywrightTestCon
       {
         ...chromium,
         name: "journeys",
-        testIgnore: [PHONE_MENU_JOURNEY, BUTTON_JOURNEYS, OWN_BUTTON_JOURNEYS],
+        testIgnore: [PHONE_MENU_JOURNEY, BUTTON_JOURNEYS, OWN_BUTTON_JOURNEYS, WRITE_JOURNEYS],
         testMatch: JOURNEYS,
       },
       { ...chromium, name: "buttons", testMatch: BUTTON_JOURNEYS },
@@ -115,10 +117,16 @@ function createSignedInConfig(environment: NodeJS.ProcessEnv): PlaywrightTestCon
       },
       {
         ...chromium,
-        dependencies: ["journeys"],
+        dependencies: ["own buttons"],
         name: "budgets",
         testMatch: BUDGET_SPEC,
         workers: 1,
+      },
+      {
+        ...chromium,
+        dependencies: ["budgets"],
+        name: "writes",
+        testMatch: WRITE_JOURNEYS,
       },
     ],
     retries: 0,
