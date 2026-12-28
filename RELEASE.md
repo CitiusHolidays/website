@@ -63,14 +63,16 @@ Convex typechecks, every target-neutral test, and coverage. Its
 third-party actions are commit-pinned, its
 permissions are read-only, and concurrency cancels superseded runs (each merge-queue entry has its
 own ref, so queue runs never cancel each other). The Vercel deploy workflow acts only on
-`pull_request` and `push` runs, so a merge-queue run is checked but never deployed. It never runs Convex
-codegen/deploy, Vercel operations, authenticated browser tests, migrations, or provider commands.
+`pull_request` and `push` runs, so a merge-queue run is checked but never deployed. It also calls
+`signed-in-crm.yml`, which signs in as every staff role on a throwaway backend, and `Required quality`
+fails unless that passed. It never runs Convex codegen, deploys to a hosted target, or runs Vercel
+operations, migrations, or provider commands.
 Branch-rule status is an external setting and remains unverified; do not call this check required
 until GitHub protection is inspected.
 
 Tracked generated Convex API modules make the test suite clean-clone-safe. The hosted lane still
 complements rather than replaces the broader local release gate because it has no target-bound
-codegen, build, or authenticated non-production sessions. It records its exact Git revision and
+codegen or build, and no session on a hosted target. It records its exact Git revision and
 scope in the job summary.
 
 Before merging or deploying, run `bun run verify:local`. It performs frozen root and Studio

@@ -3,6 +3,7 @@ import { availableParallelism } from "node:os";
 import { resolve } from "node:path";
 import { isRuntimeString } from "../../src/lib/runtimeValues";
 import { formatCliHelp, parseCliArguments } from "../commands/cli";
+import { shouldRunTestLanesConcurrently } from "../test/run-target-neutral-tests";
 
 export interface TargetNeutralQualityGate {
   args: string[];
@@ -22,7 +23,18 @@ export const TARGET_NEUTRAL_QUALITY_GATES: readonly TargetNeutralQualityGate[] =
     id: "convex-types",
     label: "Convex types",
   },
-  { args: ["run", "test"], command: "bun", id: "all-tests", label: "Complete test suite" },
+  {
+    args: ["run", "test", "--lane", "bun"],
+    command: "bun",
+    id: "bun-tests",
+    label: "Complete Bun test suite",
+  },
+  {
+    args: ["run", "test", "--lane", "convex"],
+    command: "bun",
+    id: "convex-tests",
+    label: "Complete Convex integration suite",
+  },
   {
     args: ["run", "coverage:check"],
     command: "bun",
@@ -60,7 +72,7 @@ export const TARGET_NEUTRAL_QUALITY_GATES: readonly TargetNeutralQualityGate[] =
   },
 ] as const;
 
-const HEAVY_TEST_GATE_IDS = new Set(["all-tests", "coverage"]);
+const HEAVY_TEST_GATE_IDS = new Set(["bun-tests", "convex-tests", "coverage"]);
 
 const QUALITY_CLI = {
   command: "bun run quality:target-neutral",
@@ -102,20 +114,22 @@ export function assertPinnedBunVersion(version: string | undefined) {
   }
 }
 
-/** Split gates into Wave 1 (fast static/in-memory gates) and Wave 2 (full test/coverage suites). */
+/**
+ * Split gates into the fast static/in-memory ones, then the full test/coverage suites. A machine
+ * with too few cores for both test lanes at once runs the Convex suite last, by itself.
+ */
 export function partitionQualityGateWaves(
-  gates: readonly TargetNeutralQualityGate[]
+  gates: readonly TargetNeutralQualityGate[],
+  lanesTogether = shouldRunTestLanesConcurrently()
 ): TargetNeutralQualityGate[][] {
-  const fast = gates.filter((gate) => !HEAVY_TEST_GATE_IDS.has(gate.id));
+  const runsAlone = (gate: TargetNeutralQualityGate) =>
+    gate.id === "convex-tests" && !lanesTogether;
   const heavy = gates.filter((gate) => HEAVY_TEST_GATE_IDS.has(gate.id));
-  const waves: TargetNeutralQualityGate[][] = [];
-  if (fast.length > 0) {
-    waves.push(fast);
-  }
-  if (heavy.length > 0) {
-    waves.push(heavy);
-  }
-  return waves;
+  return [
+    gates.filter((gate) => !HEAVY_TEST_GATE_IDS.has(gate.id)),
+    heavy.filter((gate) => !runsAlone(gate)),
+    heavy.filter(runsAlone),
+  ].filter((wave) => wave.length > 0);
 }
 
 export function runTargetNeutralQuality(
@@ -241,20 +255,13 @@ async function runTargetNeutralQualityParallel(
   gates: readonly TargetNeutralQualityGate[],
   root: string
 ) {
-  const [firstWave, secondWave] = partitionQualityGateWaves(gates);
   const cpus = availableParallelism();
 
-  if (firstWave) {
-    const firstResult = await runQualityWave(firstWave, root, cpus);
-    if (!firstResult.ok) {
-      return firstResult;
-    }
-  }
-
-  if (secondWave) {
-    const secondResult = await runQualityWave(secondWave, root, cpus);
-    if (!secondResult.ok) {
-      return secondResult;
+  for (const wave of partitionQualityGateWaves(gates)) {
+    // biome-ignore lint/performance/noAwaitInLoops: each wave starts only when the one before it passed
+    const result = await runQualityWave(wave, root, cpus);
+    if (!result.ok) {
+      return result;
     }
   }
 

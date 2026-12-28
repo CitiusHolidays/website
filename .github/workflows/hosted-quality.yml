@@ -22,8 +22,8 @@ concurrency:
 
 jobs:
   # The five gates ran one after another in one job (about 6 minutes, 116 green runs). They now run
-  # as three parallel shards, each a slice of the same shared quality script, so the wall clock is
-  # the slowest shard (tests, about 3 minutes) instead of the sum. Each shard pays its own checkout
+  # as parallel shards, each a slice of the same shared quality script, so the wall clock is the
+  # slowest shard (Bun tests, about 3 minutes) instead of the sum. Each shard pays its own checkout
   # and install (about 15 seconds of runner time). The shards together must name every gate exactly
   # once; config/release/hosted-quality-workflow.test.ts checks that.
   quality-shard:
@@ -41,8 +41,10 @@ jobs:
         include:
           - label: Lint and types
             gates: lint-all,app-types,convex-types
-          - label: Tests
-            gates: all-tests
+          - label: Bun tests
+            gates: bun-tests
+          - label: Convex tests
+            gates: convex-tests
           - label: Coverage
             gates: coverage
           - label: Flows, deadcode, and doctor
@@ -64,32 +66,43 @@ jobs:
       - name: Run the shared required quality suite
         run: bun run quality:target-neutral --only ${{ matrix.gates }}
 
+  # Signs in as every staff role and presses through the Staff Workspace, on a backend that lives
+  # only as long as the job. It needs no secret.
+  signed-in-crm:
+    name: Signed-in CRM
+    uses: ./.github/workflows/signed-in-crm.yml
+
   # The check the merge queue and reviewers wait on keeps its name. It passes only when every shard
-  # passed: a failed, cancelled or skipped shard fails it.
+  # and both signed-in jobs passed: one that failed, was cancelled or was skipped fails it.
   target-neutral:
     name: Required quality
-    needs: quality-shard
-    if: ${{ !cancelled() }}
+    needs: [quality-shard, signed-in-crm]
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require every quality shard to pass
+      - name: Require every quality shard and the signed-in run to pass
         env:
           SHARDS: ${{ needs.quality-shard.result }}
+          SIGNED_IN: ${{ needs.signed-in-crm.result }}
         run: |
           echo "Quality shards: ${SHARDS}"
+          echo "Signed-in CRM: ${SIGNED_IN}"
           test "${SHARDS}" = "success"
+          test "${SIGNED_IN}" = "success"
       - name: Record revision-bound summary
         if: always()
         env:
           SHARDS: ${{ needs.quality-shard.result }}
+          SIGNED_IN: ${{ needs.signed-in-crm.result }}
         run: |
           {
             echo "## Hosted Quality"
             echo "Revision: \`${GITHUB_SHA}\`"
             echo "Scope: zero-warning lint, application and Convex typechecks, all target-neutral tests, coverage, in-memory flows, dead-code ratchet, and zero-warning React Doctor"
             echo "Quality shards: ${SHARDS}"
-            echo "Provider deployment and authenticated proof: not run"
+            echo "Signed-in CRM on a throwaway backend: ${SIGNED_IN}"
+            echo "Provider deployment and proof against a hosted target: not run"
           } >> "${GITHUB_STEP_SUMMARY}"
 
   # Advisory Tier 2 visual flow check via pre-alpha blood-browser (non-blocking until Linux runner stability is proven).

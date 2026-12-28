@@ -34,6 +34,18 @@ export function shouldRunTestLanesConcurrently(cpus: number = availableParalleli
   return cpus >= CONCURRENT_LANE_MIN_CPUS;
 }
 
+/** `--lane bun` or `--lane convex` runs one lane whole. The release gates name both, so each can have its own runner. */
+export function takeLane(args: string[]) {
+  const [flag, lane, ...rest] = args;
+  if (flag !== "--lane") {
+    return null;
+  }
+  if ((lane !== "bun" && lane !== "convex") || rest.length > 0) {
+    throw new Error("Use --lane bun or --lane convex, with nothing after it");
+  }
+  return { bun: lane === "bun", convex: lane === "convex" };
+}
+
 const CONVEX_INTEGRATION_PATTERN = /\.convex\.integration\.[cm]?[jt]sx?$/;
 
 export function classifyTargetNeutralTestArgs(args: string[]) {
@@ -104,8 +116,10 @@ function runStreamingAsync(
 
 if (import.meta.main) {
   try {
-    const args = process.argv.slice(2);
-    const lanes = classifyTargetNeutralTestArgs(args);
+    const given = process.argv.slice(2);
+    const lane = takeLane(given);
+    const args = lane ? [] : given;
+    const lanes = lane ?? classifyTargetNeutralTestArgs(args);
     const bunArgs = [
       "test",
       buildBunParallelArg(process.env),
