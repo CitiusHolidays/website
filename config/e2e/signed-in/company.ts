@@ -191,8 +191,9 @@ export async function fillCompany(options: CompanyOptions) {
     return id;
   };
   const signIn = (role: E2eRoleProfileKey) => signedInClient(options, role);
-  const [admin, sales, contracting, accounts, operations, ticketing, finance] = await Promise.all([
-    signIn("admin"),
+  // First and alone: the first token makes the signing key, and two at once would each make one.
+  const admin = await signIn("admin");
+  const [sales, contracting, accounts, operations, ticketing, finance] = await Promise.all([
     signIn("sales"),
     signIn("contracting"),
     signIn("accounts"),

@@ -3,7 +3,7 @@ import { openPortalAs } from "../helpers/auth";
 import { uniqueE2eLabel } from "../helpers/chainState";
 import { expectEntityModalOpen, modalCombobox, saveEntityModal } from "../helpers/modal";
 import { firstSelectableOptionLabel, selectOptionByMatchingLabel } from "../helpers/select";
-import { E2E_SKIP_REASON, hasE2eCredentials } from "../helpers/skip";
+import { E2E_SKIP_REASON, hasE2eCredentials, requirePrecondition } from "../helpers/skip";
 
 test.describe("@smoke Ticketing row edit", () => {
   test.skip(!hasE2eCredentials(), E2E_SKIP_REASON);
@@ -19,7 +19,10 @@ test.describe("@smoke Ticketing row edit", () => {
     await expectEntityModalOpen(page);
     const jobCardSelect = modalCombobox(page, "Job Card");
     const firstJob = await firstSelectableOptionLabel(jobCardSelect);
-    test.skip(!firstJob, "No Job Card options available for ticketing create precondition.");
+    requirePrecondition(
+      Boolean(firstJob),
+      "No Job Card options available for ticketing create precondition."
+    );
     if (!firstJob) {
       return;
     }

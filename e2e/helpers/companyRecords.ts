@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect } from "@playwright/test";
+import { hasOwnKey } from "../../src/lib/runtimeValues";
 import { E2E_ROLE_PROFILE_KEYS, type E2eRoleProfileKey } from "../fixtures/staffProfiles";
 import { workspaceMain } from "./workspacePages";
 
@@ -25,7 +26,7 @@ const QUERY = { cement: "Q-E2E-CEMENT-VISIBLE", text: "Q-0001" };
  * What the made-up company (config/e2e/signed-in/company.ts) must show on each page and tab. A list
  * that comes up empty fails here, and so does a page that is missing from this table.
  */
-const COMPANY_RECORDS: Readonly<Record<string, readonly CompanyRecord[]>> = {
+const COMPANY_RECORDS = {
   "/portal/accounts/job-cards": [
     { text: "Journey Outfitters" },
     { readOnly: true, tab: "Job Card creators", text: "E2E Accounts" },
@@ -72,25 +73,27 @@ const COMPANY_RECORDS: Readonly<Record<string, readonly CompanyRecord[]>> = {
   "/portal/travel-schedule": [{ text: "E2E Contracting" }],
   "/portal/travellers": [{ text: "Journey Traveller" }],
   "/portal/visa": [{ text: "Journey Traveller" }],
-};
+} satisfies Record<string, readonly CompanyRecord[]>;
 
 /** Pages that are not a list. The spec named beside each presses what they hold. */
-const NOT_A_LIST: Readonly<Record<string, string>> = {
+const NOT_A_LIST = {
   "/portal": "links.spec.ts",
   "/portal/activity": "notices.spec.ts",
   "/portal/event-photo-booth": "sidebar.spec.ts opens it",
   "/portal/office-check-in": "newScreens.spec.ts",
-};
+} satisfies Record<string, string>;
 
 /** The records this role must see on a page. A page nobody has given one fails, so a new list gets it. */
 export function companyRecordsOn(href: string, role: E2eRoleProfileKey) {
-  const records = COMPANY_RECORDS[href];
-  if (!(records || NOT_A_LIST[href])) {
+  const records: readonly CompanyRecord[] = hasOwnKey(COMPANY_RECORDS, href)
+    ? COMPANY_RECORDS[href]
+    : [];
+  if (records.length === 0 && !hasOwnKey(NOT_A_LIST, href)) {
     throw new Error(
       `${href} is new here. Give it a record in config/e2e/signed-in/company.ts and name it in e2e/helpers/companyRecords.ts`
     );
   }
-  return (records ?? [])
+  return records
     .filter(({ none }) => !none?.includes(role))
     .map(({ cement, readOnly = false, tab, text }) => ({
       opens: !readOnly,

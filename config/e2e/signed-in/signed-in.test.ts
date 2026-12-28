@@ -114,7 +114,7 @@ describe("Signed-in CRM workflow", () => {
     expect(workflow).not.toContain("secrets.");
     expect(workflow).not.toContain("continue-on-error");
     const actions = [...workflow.matchAll(ACTION_REFERENCE)].map(([, reference]) => reference);
-    expect(actions).toHaveLength(4);
+    expect(actions).toHaveLength(5);
     expect(actions.every((reference) => COMMIT.test(reference ?? ""))).toBe(true);
   });
 });

@@ -5,6 +5,7 @@ import { getPortalNavAreas, usesPlainSidebar } from "../../src/lib/portal/portal
 import { getMobileQuickNavigation } from "../../src/lib/portal/portalNavPresentation";
 import { PORTAL_ROUTES } from "../../src/lib/portal/portalRouteManifest";
 import { isRecordKind } from "../../src/lib/portal/recordLink";
+import { hasOwnKey } from "../../src/lib/runtimeValues";
 import { type E2eRoleProfileKey, loadE2eStaffProfiles } from "../fixtures/staffProfiles";
 
 export interface WorkspacePage {
@@ -100,7 +101,7 @@ const RECORD_PAGES = ["/portal/destination-pages", "/portal/job-cards"];
 export const hasRecordPages = (href: string) => RECORD_PAGES.includes(href);
 
 /** A record's own page is open below its list's address, loaded and without an error. */
-export async function expectRecordPageOpen(page: Page, listHref: string) {
+async function expectRecordPageOpen(page: Page, listHref: string) {
   await expect(page).toHaveURL((url) => url.pathname.startsWith(`${listHref}/`));
   const main = workspaceMain(page);
   await expect(main.getByRole("heading").filter(onScreen).first()).toBeVisible();
@@ -108,7 +109,7 @@ export async function expectRecordPageOpen(page: Page, listHref: string) {
 }
 
 /** A record's drawer is open, loaded and without an error. */
-export async function expectRecordOpen(page: Page) {
+async function expectRecordOpen(page: Page) {
   const drawer = recordDrawer(page);
   await expect(drawer.getByRole("heading").first()).toBeVisible();
   await expectLoadedWithoutError(drawer);
@@ -148,13 +149,13 @@ export async function openRow(page: Page, listHref: string, row: Locator) {
 }
 
 /** The heading of each form that an address can open. */
-const FORM_LINK_HEADINGS: Readonly<Record<string, RegExp>> = {
+const FORM_LINK_HEADINGS = {
   assignQueryTeams: /^Assign (?:contracting & ticketing teams|Contracting SPOC & Ticketing Scope)$/,
   jobCard: /^(?:Open|Edit) Job Card$/,
   leave_create: /Leave$/,
   queryStatus: /^Update Query Status$/,
   salesDecision: /^Sales Decision$/,
-};
+} satisfies Record<string, RegExp>;
 
 /** A record's code, as links and notices write it. */
 const RECORD_CODE = /(?<![A-Z0-9/-])(?:JC\/ES\/\d+\/\d+-\d+|(?:APR|JC|P|Q)-[A-Z0-9-]*[A-Z0-9])/g;
@@ -200,10 +201,11 @@ export async function expectLinkOpened(page: Page, href: string, pages: readonly
     await expectRecordOpen(page);
     return;
   }
-  const heading = FORM_LINK_HEADINGS[open];
-  if (!heading) {
+  if (!hasOwnKey(FORM_LINK_HEADINGS, open)) {
     throw new Error(`${href} opens a form that has no heading in e2e/helpers/workspacePages.ts`);
   }
   // The page behind a form is hidden from a screen reader, and so from a search by role.
-  await expect(page.getByRole("dialog").getByRole("heading", { name: heading })).toBeVisible();
+  await expect(
+    page.getByRole("dialog").getByRole("heading", { name: FORM_LINK_HEADINGS[open] })
+  ).toBeVisible();
 }

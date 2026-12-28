@@ -45,10 +45,11 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Install the headless browser
         run: bunx playwright install --only-shell chromium
-      # v6.1.0. A build that finds this takes about 5 seconds instead of 40. The key names the commit, so
-      # each one saves its own, and a new commit starts from the newest it may read.
-      - name: Keep the app's build cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      # v6.1.0. A build that finds this takes about 5 seconds instead of 40. Every job reads it, and one
+      # saves it: the key names the commit, so a new commit starts from the newest it may read.
+      - name: Read the app's build cache
+        id: build-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: .scratch/signed-in-crm/next/cache
           key: signed-in-crm-build-${{ runner.os }}-${{ hashFiles('bun.lock') }}-${{ github.sha }}
@@ -56,6 +57,12 @@ jobs:
             signed-in-crm-build-${{ runner.os }}-${{ hashFiles('bun.lock') }}-
       - name: Sign in as every role and run the specs
         run: bun run test:e2e:signed-in --group ${{ matrix.group }}
+      - name: Save the app's build cache
+        if: matrix.group == 'phone' && steps.build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: .scratch/signed-in-crm/next/cache
+          key: ${{ steps.build-cache.outputs.cache-primary-key }}
       # v6.0.0. The records are made up, and the passwords in the logs ended with the run.
       - name: Keep the traces, screenshots and server logs of a failure
         if: failure()

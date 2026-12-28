@@ -6,7 +6,7 @@ import { uniqueE2eLabel } from "../helpers/chainState";
 import { expectConfirmDialog, holdToConfirmDelete } from "../helpers/confirm";
 import { expectEntityModalOpen, saveEntityModal } from "../helpers/modal";
 import { openRowMenu } from "../helpers/records";
-import { E2E_SKIP_REASON, hasE2eCredentials } from "../helpers/skip";
+import { E2E_SKIP_REASON, hasE2eCredentials, requirePrecondition } from "../helpers/skip";
 import { portalPages } from "../pages";
 
 const { TravellersPage } = portalPages;
@@ -38,7 +38,10 @@ test.describe("@smoke Passport upload modal shell", () => {
     if ((await uploadRows.count()) === 0) {
       await travellers.open();
       const jobCode = await travellers.firstAvailableJobCardLabel();
-      test.skip(!jobCode, "No Job Card options available for disposable traveller precondition.");
+      requirePrecondition(
+        Boolean(jobCode),
+        "No Job Card options available for disposable traveller precondition."
+      );
 
       travellerName = uniqueE2eLabel("E2E Passport Traveller");
       if (!jobCode) {
@@ -76,7 +79,10 @@ test.describe("@smoke Passport upload modal shell", () => {
     const travellers = new TravellersPage(page);
     await travellers.open();
     const jobCode = await travellers.firstAvailableJobCardLabel();
-    test.skip(!jobCode, "No Job Card options available for disposable traveller precondition.");
+    requirePrecondition(
+      Boolean(jobCode),
+      "No Job Card options available for disposable traveller precondition."
+    );
     const travellerName = uniqueE2eLabel("E2E Passport Scan");
     await travellers.createTraveller(jobCode ?? "", travellerName);
     await expectEntityModalOpen(page);

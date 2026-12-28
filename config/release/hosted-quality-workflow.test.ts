@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { spawnSync } from "bun";
+import { CHILD_TEST_TIMEOUT_MS, runChild } from "../../test-helpers/runChild";
 import { PRERENDER_CHECK_ENV } from "./prerender-check";
 import { TARGET_NEUTRAL_QUALITY_GATES } from "./run-target-neutral-quality";
 
@@ -119,29 +119,35 @@ describe("Credential-free hosted quality workflow", () => {
     expect(required).toContain(`test "${TEMPLATE_DOLLAR}{SHARDS}" = "success"`);
   });
 
-  test("Blocks a release on the signed-in run, whichever way it did not pass", () => {
-    expect(workflow).toContain(
-      "  signed-in-crm:\n    name: Signed-in CRM\n    uses: ./.github/workflows/signed-in-crm.yml\n"
-    );
-    const required = workflow.slice(workflow.indexOf("  target-neutral:\n"));
-    expect(required).toContain(`SIGNED_IN: ${TEMPLATE_DOLLAR}{{ needs.signed-in-crm.result }}`);
-    const gate = required.match(REQUIRED_SCRIPT_PATTERN)?.[1] ?? "";
-    for (const [shards, signedIn, passes] of [
-      ["success", "success", true],
-      ["success", "failure", false],
-      ["success", "cancelled", false],
-      ["success", "skipped", false],
-      ["success", "", false],
-      ["failure", "success", false],
-    ] as const) {
-      // GitHub runs a step with `bash -e`, so its first failing line ends it.
-      const { exitCode } = spawnSync(["bash", "-e", "-c", gate], {
-        env: { PATH: process.env.PATH, SHARDS: shards, SIGNED_IN: signedIn },
-        stdout: "ignore",
-      });
-      expect(exitCode === 0, `${shards} and ${signedIn}`).toBe(passes);
-    }
-  });
+  test(
+    "Blocks a release on the signed-in run, whichever way it did not pass",
+    async () => {
+      expect(workflow).toContain(
+        "  signed-in-crm:\n    name: Signed-in CRM\n    uses: ./.github/workflows/signed-in-crm.yml\n"
+      );
+      const required = workflow.slice(workflow.indexOf("  target-neutral:\n"));
+      expect(required).toContain(`SIGNED_IN: ${TEMPLATE_DOLLAR}{{ needs.signed-in-crm.result }}`);
+      const gate = required.match(REQUIRED_SCRIPT_PATTERN)?.[1] ?? "";
+      const outcomes = [
+        ["success", "success", true],
+        ["success", "failure", false],
+        ["success", "cancelled", false],
+        ["success", "skipped", false],
+        ["success", "", false],
+        ["failure", "success", false],
+      ] as const;
+      await Promise.all(
+        outcomes.map(async ([shards, signedIn, passes]) => {
+          // GitHub runs a step with `bash -e`, so its first failing line ends it.
+          const { status } = await runChild("bash", ["-e", "-c", gate], {
+            env: { PATH: process.env.PATH, SHARDS: shards, SIGNED_IN: signedIn },
+          });
+          expect(status === 0, `${shards} and ${signedIn}`).toBe(passes);
+        })
+      );
+    },
+    CHILD_TEST_TIMEOUT_MS
+  );
 
   test("Builds and prerenders every route with public values only", () => {
     expect(workflow).toContain("name: Production build");
