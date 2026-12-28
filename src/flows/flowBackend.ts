@@ -1,8 +1,10 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { fromAny } from "@total-typescript/shoehorn";
 import type { ConvexReactClient } from "convex/react";
 import { type FunctionReference, getFunctionName, makeFunctionReference } from "convex/server";
 import { ConvexError, convexToJson, type JSONValue, jsonToConvex, type Value } from "convex/values";
 import { isRuntimeObject, isRuntimeString } from "@/lib/runtimeValues";
+import { createPaginatedWatch } from "./flowPaginatedWatch";
 
 export type FlowRpcKind = "action" | "mutation" | "query";
 type Args = Record<string, Value>;
@@ -37,16 +39,6 @@ interface ReadSubscription {
   valueText?: string;
 }
 
-interface PaginatedPageResult {
-  continueCursor: string;
-  isDone: boolean;
-  page: Value[];
-}
-
-interface PaginatedWatchOptions {
-  initialNumItems: number;
-}
-
 interface ConvexGlobalRuntime {
   Convex: {
     asyncSyscall: (op: string, args: string) => Promise<string>;
@@ -54,9 +46,14 @@ interface ConvexGlobalRuntime {
   };
 }
 
-let activeQueryDepth = 0;
-let activeReadTracker: TableTracker | null = null;
-let activeWriteTracker: TableTracker | null = null;
+interface BackendCallContext {
+  kind: FlowRpcKind;
+  readTracker: TableTracker | null;
+  writeTracker: TableTracker | null;
+}
+
+// One async context per backend call so concurrent connections never clobber each other's trackers.
+const backendCallContext = new AsyncLocalStorage<BackendCallContext>();
 
 // Shared single-setImmediate batch queue coalesces concurrent asyncSyscall waves into one turn.
 let batchWaiters: Array<() => void> = [];
@@ -153,23 +150,29 @@ function recordWriteSyscall(op: string, jsonArgs: string, tracker: TableTracker)
   }
 }
 
-function recordSyscallTables(op: string, jsonArgs: string) {
-  if (op === "1.0/queryStreamNext" || !(activeReadTracker || activeWriteTracker)) {
+function recordSyscallTables(
+  op: string,
+  jsonArgs: string,
+  context: BackendCallContext | undefined
+) {
+  const readTracker = context?.readTracker ?? null;
+  const writeTracker = context?.writeTracker ?? null;
+  if (op === "1.0/queryStreamNext" || !(readTracker || writeTracker)) {
     return;
   }
   try {
-    if (activeReadTracker) {
-      recordReadSyscall(op, jsonArgs, activeReadTracker);
+    if (readTracker) {
+      recordReadSyscall(op, jsonArgs, readTracker);
     }
-    if (activeWriteTracker) {
-      recordWriteSyscall(op, jsonArgs, activeWriteTracker);
+    if (writeTracker) {
+      recordWriteSyscall(op, jsonArgs, writeTracker);
     }
   } catch {
-    if (activeReadTracker) {
-      activeReadTracker.wildcard = true;
+    if (readTracker) {
+      readTracker.wildcard = true;
     }
-    if (activeWriteTracker) {
-      activeWriteTracker.wildcard = true;
+    if (writeTracker) {
+      writeTracker.wildcard = true;
     }
   }
 }
@@ -197,8 +200,9 @@ export function answerDatabaseCallsTogether() {
         configurable: true,
         enumerable: true,
         value: async (op: string, args: string) => {
-          recordSyscallTables(op, args);
-          if (activeQueryDepth === 0) {
+          const context = backendCallContext.getStore();
+          recordSyscallTables(op, args, context);
+          if (context?.kind !== "query") {
             await waitBatchImmediate();
           }
           return await instant.asyncSyscall(op, args);
@@ -208,7 +212,7 @@ export function answerDatabaseCallsTogether() {
         configurable: true,
         enumerable: true,
         value: (op: string, args: string) => {
-          recordSyscallTables(op, args);
+          recordSyscallTables(op, args, backendCallContext.getStore());
           return instant.syscall(op, args);
         },
       },
@@ -294,34 +298,26 @@ export function connectFlowBackend(backend: FlowBackendHandle) {
     writeTracker?: TableTracker
   ): Promise<Value> {
     if (kind === "query") {
-      activeQueryDepth += 1;
       queriesExecuted += 1;
     }
-    const prevRead = activeReadTracker;
-    const prevWrite = activeWriteTracker;
-    if (readTracker) {
-      activeReadTracker = readTracker;
-    }
-    if (writeTracker) {
-      activeWriteTracker = writeTracker;
-    }
-    try {
-      return await fromAny<Ask, unknown>(backend[kind])(reference, args);
-    } catch (caught) {
-      const name = getFunctionName(reference);
-      const normalized = caught instanceof Error ? caught : String(caught);
-      failures.push({
-        message: normalized instanceof Error ? normalized.message : normalized,
-        name,
-      });
-      throw asTheBrowserSeesIt(normalized, kind, name);
-    } finally {
-      activeReadTracker = prevRead;
-      activeWriteTracker = prevWrite;
-      if (kind === "query") {
-        activeQueryDepth -= 1;
+    const context: BackendCallContext = {
+      kind,
+      readTracker: readTracker ?? null,
+      writeTracker: writeTracker ?? null,
+    };
+    return await backendCallContext.run(context, async () => {
+      try {
+        return await fromAny<Ask, unknown>(backend[kind])(reference, args);
+      } catch (caught) {
+        const name = getFunctionName(reference);
+        const normalized = caught instanceof Error ? caught : String(caught);
+        failures.push({
+          message: normalized instanceof Error ? normalized.message : normalized,
+          name,
+        });
+        throw asTheBrowserSeesIt(normalized, kind, name);
       }
-    }
+    });
   }
 
   /** One at a time and in order: the database runs whole transactions one after another. */
@@ -434,93 +430,9 @@ export function connectFlowBackend(backend: FlowBackendHandle) {
   function watchPaginatedQuery(
     reference: FunctionReference<"query">,
     args: Args = {},
-    options: PaginatedWatchOptions = { initialNumItems: 25 }
+    options: { initialNumItems: number } = { initialNumItems: 25 }
   ) {
-    const listeners = new Set<() => void>();
-    const pages: Value[][] = [];
-    let nextCursor: string | null = null;
-    let isDone = false;
-    let loadingFirst = true;
-    let loadingMore = false;
-    let unsubscribes: Array<() => void> = [];
-    let pageCounter = 0;
-
-    function notify() {
-      const listening = Array.from(listeners);
-      for (const listener of listening) {
-        listener();
-      }
-    }
-
-    function subscribePage(cursor: string | null, numItems: number, pageIndex: number) {
-      pageCounter += 1;
-      const watch = createWatch(reference, {
-        ...args,
-        paginationOpts: {
-          cursor,
-          id: pageCounter,
-          numItems,
-        },
-      });
-      const sync = () => {
-        const result = watch.localQueryResult();
-        if (!(result && isRuntimeObject(result) && !Array.isArray(result))) {
-          return;
-        }
-        const paginated = fromAny<PaginatedPageResult, typeof result>(result);
-        pages[pageIndex] = Array.isArray(paginated.page) ? paginated.page : [];
-        if (pageIndex === pages.length - 1) {
-          isDone = Boolean(paginated.isDone);
-          nextCursor = isRuntimeString(paginated.continueCursor) ? paginated.continueCursor : null;
-        }
-        loadingFirst = false;
-        loadingMore = false;
-        notify();
-      };
-      const unsub = watch.onUpdate(sync);
-      unsubscribes.push(unsub);
-      sync();
-    }
-
-    const loadMore = (numItems: number) => {
-      if (isDone || loadingFirst || loadingMore || !nextCursor) {
-        return;
-      }
-      loadingMore = true;
-      notify();
-      subscribePage(nextCursor, numItems, pages.length);
-    };
-
-    return {
-      localQueryResult: () => {
-        const results = pages.flat();
-        let status: "CanLoadMore" | "Exhausted" | "LoadingFirstPage" | "LoadingMore" = "Exhausted";
-        if (loadingFirst) {
-          status = "LoadingFirstPage";
-        } else if (loadingMore) {
-          status = "LoadingMore";
-        } else if (!isDone) {
-          status = "CanLoadMore";
-        }
-        return { loadMore, results, status };
-      },
-      onUpdate: (listener: () => void) => {
-        const firstSubscriber = listeners.size === 0;
-        listeners.add(listener);
-        if (firstSubscriber && unsubscribes.length === 0) {
-          subscribePage(null, options.initialNumItems, 0);
-        }
-        return () => {
-          listeners.delete(listener);
-          if (listeners.size === 0) {
-            for (const unsub of unsubscribes) {
-              unsub();
-            }
-            unsubscribes = [];
-          }
-        };
-      },
-    };
+    return createPaginatedWatch(createWatch, reference, args, options);
   }
 
   const client = {

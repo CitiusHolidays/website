@@ -12,8 +12,9 @@ import { type ReactNode, useMemo, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import PortalShell from "@/components/portal/PortalShell";
 import PortalWorkspace from "@/components/portal/PortalWorkspace";
-import { isRuntimeObject, isRuntimeString } from "@/lib/runtimeValues";
+import { installFlowNetworkGuard } from "./flowNetworkGuard";
 import type { PortalShellAccess } from "./flowPage";
+import { createPaginatedWatch } from "./flowPaginatedWatch";
 import { resolvePortalRoute } from "./flowPortalRouting";
 
 export const FLOW_BROWSER_CLIENT_ENTRY = import.meta.filename;
@@ -40,12 +41,6 @@ interface ReadEntry {
   name: string;
   value?: Value;
   valueText?: string;
-}
-
-interface PaginatedPageResult {
-  continueCursor: string;
-  isDone: boolean;
-  page: Value[];
 }
 
 interface FlowWindowGlobals {
@@ -113,14 +108,16 @@ function BrowserAddress({
   );
 }
 
-function createLoopbackConvexClient(pageId: string): ConvexReactClient {
+type FlowFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+
+function createLoopbackConvexClient(pageId: string, nativeFetch: FlowFetch): ConvexReactClient {
   const reads = new Map<string, ReadEntry>();
   let busy = 0;
 
   async function rpc(kind: "action" | "mutation" | "query", name: string, args: Args) {
     busy += 1;
     try {
-      const response = await fetch(`/__rpc?pageId=${encodeURIComponent(pageId)}`, {
+      const response = await nativeFetch(`/__rpc?pageId=${encodeURIComponent(pageId)}`, {
         body: JSON.stringify({ args: convexToJson(args), kind, name }),
         headers: { "content-type": "application/json" },
         method: "POST",
@@ -205,86 +202,7 @@ function createLoopbackConvexClient(pageId: string): ConvexReactClient {
     args: Args = {},
     options: { initialNumItems: number } = { initialNumItems: 25 }
   ) {
-    const listeners = new Set<() => void>();
-    const pages: Value[][] = [];
-    let nextCursor: string | null = null;
-    let isDone = false;
-    let loadingFirst = true;
-    let loadingMore = false;
-    let unsubscribes: Array<() => void> = [];
-    let pageCounter = 0;
-
-    const notify = () => {
-      const listening = Array.from(listeners);
-      for (const listener of listening) {
-        listener();
-      }
-    };
-
-    const subscribePage = (cursor: string | null, numItems: number, pageIndex: number) => {
-      pageCounter += 1;
-      const watch = createWatch(reference, {
-        ...args,
-        paginationOpts: { cursor, id: pageCounter, numItems },
-      });
-      const sync = () => {
-        const result = watch.localQueryResult();
-        if (!(result && isRuntimeObject(result) && !Array.isArray(result))) {
-          return;
-        }
-        const paginated = fromAny<PaginatedPageResult, typeof result>(result);
-        pages[pageIndex] = Array.isArray(paginated.page) ? paginated.page : [];
-        if (pageIndex === pages.length - 1) {
-          isDone = Boolean(paginated.isDone);
-          nextCursor = isRuntimeString(paginated.continueCursor) ? paginated.continueCursor : null;
-        }
-        loadingFirst = false;
-        loadingMore = false;
-        notify();
-      };
-      unsubscribes.push(watch.onUpdate(sync));
-      sync();
-    };
-
-    const loadMore = (numItems: number) => {
-      if (isDone || loadingFirst || loadingMore || !nextCursor) {
-        return;
-      }
-      loadingMore = true;
-      notify();
-      subscribePage(nextCursor, numItems, pages.length);
-    };
-
-    return {
-      localQueryResult: () => {
-        const results = pages.flat();
-        let status: "CanLoadMore" | "Exhausted" | "LoadingFirstPage" | "LoadingMore" = "Exhausted";
-        if (loadingFirst) {
-          status = "LoadingFirstPage";
-        } else if (loadingMore) {
-          status = "LoadingMore";
-        } else if (!isDone) {
-          status = "CanLoadMore";
-        }
-        return { loadMore, results, status };
-      },
-      onUpdate: (listener: () => void) => {
-        const first = listeners.size === 0;
-        listeners.add(listener);
-        if (first && unsubscribes.length === 0) {
-          subscribePage(null, options.initialNumItems, 0);
-        }
-        return () => {
-          listeners.delete(listener);
-          if (listeners.size === 0) {
-            for (const unsub of unsubscribes) {
-              unsub();
-            }
-            unsubscribes = [];
-          }
-        };
-      },
-    };
+    return createPaginatedWatch(createWatch, reference, args, options);
   }
 
   const globals = fromAny<FlowWindowGlobals, Window>(window);
@@ -312,14 +230,15 @@ function createLoopbackConvexClient(pageId: string): ConvexReactClient {
 async function bootFlowBrowserClient(rootElement: HTMLElement) {
   const globals = fromAny<FlowWindowGlobals, Window>(window);
   try {
+    const nativeFetch = installFlowNetworkGuard(window);
     const pageId = globals.__FLOW_PAGE_ID ?? "default";
-    const response = await fetch(`/__boot?pageId=${encodeURIComponent(pageId)}`);
+    const response = await nativeFetch(`/__boot?pageId=${encodeURIComponent(pageId)}`);
     if (!response.ok) {
       throw new Error(`Flow boot HTTP ${response.status}`);
     }
     // SAFETY: the loopback bridge returns JSON matching `BootEnvelope`.
     const { access, view } = (await response.json()) as BootEnvelope;
-    const client = createLoopbackConvexClient(pageId);
+    const client = createLoopbackConvexClient(pageId, nativeFetch);
     createRoot(rootElement).render(
       <BrowserAddress initialView={view}>
         {(activeView) => (

@@ -6,6 +6,7 @@ import {
   SearchParamsContext,
 } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { type ComponentProps, type ReactNode, useMemo, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import PortalShell from "@/components/portal/PortalShell";
 import PortalWorkspace from "@/components/portal/PortalWorkspace";
@@ -169,19 +170,26 @@ export async function openPage({
     }
     if (!backend.idle()) {
       let timedOut = false;
-      await Promise.race([
-        backend.whenIdle(),
-        new Promise<void>((resolve) => {
-          const timer = setTimeout(() => {
-            timedOut = true;
-            resolve();
-          }, remaining);
-          // Avoid blocking process exit on timer.
-          if ("unref" in timer) {
-            timer.unref();
-          }
-        }),
-      ]);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          backend.whenIdle(),
+          new Promise<void>((resolve) => {
+            timer = setTimeout(() => {
+              timedOut = true;
+              resolve();
+            }, remaining);
+            // Avoid blocking process exit on timer.
+            if ("unref" in timer) {
+              timer.unref();
+            }
+          }),
+        ]);
+      } finally {
+        if (timer !== undefined) {
+          clearTimeout(timer);
+        }
+      }
       if (timedOut) {
         throw diagnostic("The screen did not settle");
       }
@@ -222,18 +230,44 @@ export async function openPage({
     return entry;
   }
 
-  root.render(
-    <Address initialView={view}>
-      {(activeView) => (
-        <ConvexProviderWithAuth client={backend.client} useAuth={useSignedIn}>
-          <PortalShell access={access}>
-            <PortalWorkspace view={activeView} />
-          </PortalShell>
-        </ConvexProviderWithAuth>
-      )}
-    </Address>
-  );
-  await settled();
+  try {
+    root.render(
+      <Address initialView={view}>
+        {(activeView) => (
+          <ConvexProviderWithAuth client={backend.client} useAuth={useSignedIn}>
+            <PortalShell access={access}>
+              <PortalWorkspace view={activeView} />
+            </PortalShell>
+          </ConvexProviderWithAuth>
+        )}
+      </Address>
+    );
+    await settled();
+  } catch (caught) {
+    if (usingSharedRoot) {
+      try {
+        flushSync(() => root.render(null));
+      } catch {
+        // The failed tree may already be gone; unmount and removal below still clear the container.
+      } finally {
+        sharedRootInUse = false;
+      }
+      try {
+        root.unmount();
+      } finally {
+        sharedPlace?.remove();
+        sharedPlace = null;
+        sharedRoot = null;
+      }
+    } else {
+      try {
+        root.unmount();
+      } finally {
+        place.remove();
+      }
+    }
+    throw caught;
+  }
   captureStateFrame("open");
 
   let steps = 0;
@@ -245,7 +279,7 @@ export async function openPage({
       }
       closed = true;
       if (usingSharedRoot) {
-        root.render(null);
+        flushSync(() => root.render(null));
         sharedRootInUse = false;
       } else {
         root.unmount();

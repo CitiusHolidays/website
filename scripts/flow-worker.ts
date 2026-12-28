@@ -29,6 +29,18 @@ function sendToCoordinator(payload: Record<string, boolean | number | string | s
   process.send?.(payload);
 }
 
+async function initializeFlows(files: string[]): Promise<{ error?: string; flowNames?: string[] }> {
+  try {
+    for (const file of files) {
+      // biome-ignore lint/performance/noAwaitInLoops: Flow modules register cases in deterministic order.
+      await import(file);
+    }
+    return { flowNames: getRegisteredFlows().map(({ name }) => name) };
+  } catch (caught) {
+    return { error: caught instanceof Error ? caught.message : String(caught) };
+  }
+}
+
 async function executeFlowJob(message: WorkerRunMessage) {
   const target = getRegisteredFlows()[message.flowIndex];
   if (!target) {
@@ -87,9 +99,10 @@ function startFlowWorker() {
     if (message.type === "init") {
       if (!initialized) {
         initialized = true;
-        for (const file of message.files) {
-          // biome-ignore lint/performance/noAwaitInLoops: Flow modules register cases in deterministic order.
-          await import(file);
+        const { error } = await initializeFlows(message.files);
+        if (error) {
+          sendToCoordinator({ error, type: "init-error" });
+          return;
         }
       }
       sendToCoordinator({

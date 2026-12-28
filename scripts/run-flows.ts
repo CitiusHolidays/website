@@ -69,7 +69,7 @@ interface WorkerInbound {
   name?: string;
   ok?: boolean;
   steps?: number;
-  type: "booted" | "ready" | "result";
+  type: "booted" | "init-error" | "ready" | "result";
 }
 
 interface FlowJob {
@@ -157,20 +157,41 @@ interface PoolState {
   passed: number;
   procs: WorkerProc[];
   repeat?: number;
+  retired: Set<WorkerProc>;
   spawnWorker: () => void;
   totalFrames: number;
   totalSteps: number;
   workerCount: number;
 }
 
+type WorkerOutbound =
+  | { files: string[]; type: "init" }
+  | { flowIndex: number; jobId: number; type: "run" }
+  | { type: "shutdown" };
+
+function sendToWorker(state: PoolState, proc: WorkerProc, message: WorkerOutbound) {
+  try {
+    proc.send(message);
+  } catch (caught) {
+    if (!state.retired.has(proc)) {
+      state.finish(
+        new Error(
+          `Flow worker could not be reached: ${caught instanceof Error ? caught.message : String(caught)}`
+        )
+      );
+    }
+  }
+}
+
 function dispatchNextJob(state: PoolState, proc: WorkerProc) {
   if (!state.jobs || state.nextJob >= state.jobs.length) {
-    proc.send({ type: "shutdown" });
+    state.retired.add(proc);
+    sendToWorker(state, proc, { type: "shutdown" });
     return;
   }
   const job = state.jobs[state.nextJob];
   state.nextJob += 1;
-  proc.send({ flowIndex: job.flowIndex, jobId: job.jobId, type: "run" });
+  sendToWorker(state, proc, { flowIndex: job.flowIndex, jobId: job.jobId, type: "run" });
 }
 
 function recordWorkerResult(state: PoolState, rawMessage: WorkerInbound, selfProc: WorkerProc) {
@@ -192,7 +213,13 @@ function recordWorkerResult(state: PoolState, rawMessage: WorkerInbound, selfPro
 
 function handleWorkerMessage(state: PoolState, rawMessage: WorkerInbound, selfProc: WorkerProc) {
   if (rawMessage.type === "booted") {
-    selfProc.send({ files: state.files, type: "init" });
+    sendToWorker(state, selfProc, { files: state.files, type: "init" });
+    return;
+  }
+  if (rawMessage.type === "init-error") {
+    state.finish(
+      new Error(`Flow worker failed to initialize flows: ${rawMessage.error ?? "unknown error"}`)
+    );
     return;
   }
   if (rawMessage.type === "ready") {
@@ -234,71 +261,89 @@ async function runTier1Pool(
   };
 
   let poolState!: PoolState;
-  await new Promise<void>((resolveAll, rejectAll) => {
-    let settled = false;
-    const finish = (err?: Error) => {
-      if (settled) {
-        return;
+  try {
+    await new Promise<void>((resolveAll, rejectAll) => {
+      let settled = false;
+      const finish = (err?: Error) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        if (err) {
+          rejectAll(err);
+        } else {
+          resolveAll();
+        }
+      };
+
+      const spawnWorker = () => {
+        const proc = globalThis.Bun.spawn(["bun", FLOW_WORKER_ENTRY], {
+          cwd: ROOT,
+          env: workerEnv,
+          ipc(rawMessage: WorkerInbound, selfProc) {
+            handleWorkerMessage(poolState, rawMessage, selfProc);
+          },
+          stdio: ["ignore", "inherit", "inherit"],
+        });
+        poolState.procs.push(proc);
+        proc.exited.then((exitCode) => {
+          if (!(settled || poolState.retired.has(proc))) {
+            finish(
+              new Error(
+                `Flow worker exited unexpectedly before the run completed (exit code ${exitCode}).`
+              )
+            );
+          }
+        });
+      };
+
+      poolState = {
+        completed: 0,
+        errors: [],
+        failed: 0,
+        files,
+        filter,
+        finish,
+        jobs: null,
+        nextJob: 0,
+        passed: 0,
+        procs: [],
+        repeat,
+        retired: new Set(),
+        spawnWorker,
+        totalFrames: 0,
+        totalSteps: 0,
+        workerCount,
+      };
+
+      const discoveryFirst = filter !== undefined;
+      const initialSpawn = discoveryFirst
+        ? 1
+        : Math.max(1, Math.min(workerCount, repeat ?? workerCount));
+      for (let i = 0; i < initialSpawn; i += 1) {
+        spawnWorker();
       }
-      settled = true;
-      if (err) {
-        rejectAll(err);
-      } else {
-        resolveAll();
+    });
+  } finally {
+    for (const proc of poolState.procs) {
+      poolState.retired.add(proc);
+      try {
+        proc.send({ type: "shutdown" });
+      } catch {
+        // Worker may already have exited.
       }
-    };
-
-    const spawnWorker = () => {
-      const proc = globalThis.Bun.spawn(["bun", FLOW_WORKER_ENTRY], {
-        cwd: ROOT,
-        env: workerEnv,
-        ipc(rawMessage: WorkerInbound, selfProc) {
-          handleWorkerMessage(poolState, rawMessage, selfProc);
-        },
-        stdio: ["ignore", "inherit", "inherit"],
-      });
-      poolState.procs.push(proc);
-    };
-
-    poolState = {
-      completed: 0,
-      errors: [],
-      failed: 0,
-      files,
-      filter,
-      finish,
-      jobs: null,
-      nextJob: 0,
-      passed: 0,
-      procs: [],
-      repeat,
-      spawnWorker,
-      totalFrames: 0,
-      totalSteps: 0,
-      workerCount,
-    };
-
-    const initialSpawn = Math.max(1, Math.min(workerCount, repeat ?? workerCount));
-    for (let i = 0; i < initialSpawn; i += 1) {
-      spawnWorker();
     }
-  });
+    for (const proc of poolState.procs) {
+      try {
+        proc.kill();
+      } catch {
+        // Ignore already exited worker.
+      }
+    }
+    await Promise.allSettled(poolState.procs.map((proc) => proc.exited));
+  }
 
   const wallMs = Math.max(1, Math.round(performance.now() - tStart));
-  for (const proc of poolState.procs) {
-    try {
-      proc.send({ type: "shutdown" });
-    } catch {
-      // Worker may already have exited.
-    }
-    try {
-      proc.kill();
-    } catch {
-      // Ignore already exited worker.
-    }
-  }
-  await Promise.allSettled(poolState.procs.map((proc) => proc.exited));
-
   const seconds = wallMs / 1000;
   return {
     errors: poolState.errors,

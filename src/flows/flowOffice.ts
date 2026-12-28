@@ -13,16 +13,27 @@ import { getFlowRuntime, recordFlowMetrics } from "./flowRuntime";
 
 const accountOf = (name: string) => `https://auth.citius.test|${name}`;
 
+let openMemoryOffices = 0;
+
 /** An empty Citius office on a made-up database: hire people, file records, then work as someone. */
 export function openOffice() {
   const backend = convexTest({ modules, schema });
   rateLimiterTest.register(backend);
   const answerAtOnce = answerDatabaseCallsTogether();
+  const countsAsMemoryOffice = getFlowRuntime().mode === "memory";
+  if (countsAsMemoryOffice) {
+    openMemoryOffices += 1;
+  }
   const pages: FlowPage[] = [];
+  let officeClosed = false;
 
   return {
     /** Closes every page in try/finally, releases runtime hooks, and returns total steps taken. */
     close: () => {
+      if (officeClosed) {
+        return 0;
+      }
+      officeClosed = true;
       let firstError: Error | null = null;
       let steps = 0;
       let frames = 0;
@@ -38,8 +49,11 @@ export function openOffice() {
         }
       } finally {
         answerAtOnce();
-        if (getFlowRuntime().mode === "memory") {
-          flushFlowTimers();
+        if (countsAsMemoryOffice) {
+          openMemoryOffices -= 1;
+          if (openMemoryOffices === 0) {
+            flushFlowTimers();
+          }
         }
         recordFlowMetrics({ frames, steps });
       }

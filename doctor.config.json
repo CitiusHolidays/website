@@ -246,6 +246,10 @@
         "rules": ["react-doctor/nextjs-no-a-element"]
       },
       {
+        "files": ["src/flows/flowPage.tsx"],
+        "rules": ["react-doctor/no-flush-sync"]
+      },
+      {
         "files": ["src/lib/auth-login-pages.js"],
         "rules": ["react-doctor/clickjacking-redirect-risk"]
       }
