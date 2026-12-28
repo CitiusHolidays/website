@@ -94,8 +94,11 @@ async function watchForChange(page: Page, button: Locator | null) {
       const isAnswer = ({ attributeName, target }: MutationRecord) => {
         const element = target instanceof Element ? target : target.parentElement;
         const isPressed = Boolean(element?.closest("[data-press-now]"));
+        // The menu around the page keeps its own counts up to date.
+        const isMenu = !element?.closest("#portal-main") && Boolean(element?.closest("aside, nav"));
         return (
           target !== body &&
+          !isMenu &&
           (!isPressed || /^aria-(?:checked|expanded|pressed|sort)$/.test(attributeName ?? ""))
         );
       };
@@ -184,11 +187,11 @@ const shownOn = (page: Page) =>
     .evaluate((main) => `${main.querySelectorAll("input, textarea").length} ${main.textContent}`);
 
 /** Waits until a press has finished changing the page: a window it opens can come after its first sign. */
-async function settle(page: Page) {
+async function settle(page: Page, quiet = 120) {
   const deadline = Date.now() + 2000;
   let last = "";
   let since = Date.now();
-  while (Date.now() < deadline && Date.now() - since < 120) {
+  while (Date.now() < deadline && Date.now() - since < quiet) {
     const now = `${page.url()} ${await page.locator("body").getAttribute("data-press-changes")}`;
     if (now !== last) {
       last = now;
@@ -297,14 +300,22 @@ async function findDeadButtons({ open, page, skip }: Sweep) {
       );
     let isAlive = await answers();
     await settle(page);
-    // With nothing opened, the change may have been the page's own, so the button is pressed again.
+    // With nothing opened, the change may have been the page's own, so the button is pressed again. One
+    // that has gone, turned on or taken another name has answered.
     if (
       isAlive &&
       page.url() === address &&
       !(await hasLayers(page)) &&
-      (await button.isVisible())
+      (await buttonsOf(part)).has(kind)
     ) {
       isAlive = await answers();
+      // One that opened something in the page itself has no more to do there. A fresh page tells.
+      if (!isAlive) {
+        part = await open();
+        await page.waitForLoadState("networkidle");
+        await settle(page, 500);
+        isAlive = await answers();
+      }
     }
     if (!isAlive) {
       dead.push(kind);
