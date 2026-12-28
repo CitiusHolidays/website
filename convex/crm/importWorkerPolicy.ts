@@ -27,13 +27,6 @@ export const IMPORT_CONFLICT_MESSAGE =
 export const IMPORT_PROVENANCE_INCOMPLETE_MESSAGE =
   "This row matches a guest by passport number, but an earlier import receipt for this sheet does not record the passport numbers it assigned. Verify the guest on the Job Card and update them directly, or resolve the difference there before importing an updated sheet.";
 
-/** A full PNR refuses another ticket until staff raise its Total Seats and import again. */
-export function pnrTotalSeatsRefusalMessage(pnrCode: string, totalSeats: number) {
-  return `PNR ${pnrCode} has Total Seats set to ${totalSeats}, and every seat has an issued ticket. Raise its Total Seats first.`;
-}
-const PNR_TOTAL_SEATS_REFUSAL_PATTERN =
-  /^PNR .+ has Total Seats set to \d+, and every seat has an issued ticket\. Raise its Total Seats first\.$/;
-
 /** Refusals that the same sheet can get past later: a group or the guests can change. */
 const RETRYABLE_REFUSALS = new Set([
   GUEST_ON_ANOTHER_ROW_MESSAGE,
@@ -47,7 +40,7 @@ export type ImportFailureKind = "retryable" | "terminal";
 
 export function classifyImportError(cause: unknown): ImportFailureKind {
   const refusal = publicImportErrorMessage(cause);
-  if (RETRYABLE_REFUSALS.has(refusal) || PNR_TOTAL_SEATS_REFUSAL_PATTERN.test(refusal)) {
+  if (RETRYABLE_REFUSALS.has(refusal)) {
     return "retryable";
   }
   const message = cause instanceof Error ? cause.message : String(cause ?? "");

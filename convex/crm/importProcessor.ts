@@ -9,7 +9,6 @@ import type { InternalPassengerImportRow } from "./importRows";
 import {
   classifyImportError,
   passportHashesOf,
-  pnrTotalSeatsRefusalMessage,
   publicImportErrorMessage,
   ROW_OUTSIDE_GROUP_MESSAGE,
 } from "./importWorkerPolicy";
@@ -34,6 +33,8 @@ import {
   planPassportWrite,
   readPassportPayload,
 } from "./passportDetailsWrite";
+import { assertNewSeatsAreFree, countIssuedTickets, seatClaim } from "./pnrSeatRules";
+import { syncTravellerTicketStatus } from "./ticketStatusPolicy";
 import {
   isPnrInGroup,
   type TravellerGroupScope,
@@ -555,25 +556,24 @@ function ticketOfEntry(
   return number ? free.find((ticket) => !ticketNumberKey(ticket.ticketNumber)) : free[0];
 }
 
-async function patchPnrIssuedSeatsFromImport(
+async function syncPnrIssuedSeatsFromImport(
   ctx: MutationCtx,
-  pnrKey: string,
-  addedTickets: number,
+  pnrId: Id<"pnrs">,
   now: number,
   access: PortalAccess
 ) {
-  // SAFETY: pnrKey is read from the canonical PNR ID map populated from pnrs table rows.
-  const pnr = await ctx.db.get("pnrs", pnrKey as Id<"pnrs">);
+  const pnr = await ctx.db.get("pnrs", pnrId);
   if (!pnr) {
     return;
   }
-  const nextIssuedSeats = (pnr.issuedSeats ?? 0) + addedTickets;
+  const issued = await countIssuedTickets(ctx, pnr._id);
   await patchWithE2eOwnership(
     ctx,
     "pnrs",
     pnr._id,
     {
-      issuedSeats: nextIssuedSeats,
+      issuedSeats: issued,
+      totalSeats: Math.max(pnr.totalSeats ?? 0, issued),
       updatedAt: now,
     },
     { authUserId: access.authUserId }
@@ -583,31 +583,11 @@ async function patchPnrIssuedSeatsFromImport(
   });
 }
 
-/** Refuses a row that would issue another ticket than an existing PNR has Total Seats for. */
-async function assertPlannedTicketsFit(
-  ctx: MutationCtx,
-  plannedIssuedByPnr: ReadonlyMap<string, { added: number; pnr: Doc<"pnrs"> }>
-) {
-  await Promise.all(
-    [...plannedIssuedByPnr.values()].map(async ({ pnr, added }) => {
-      const tickets = await ctx.db
-        .query("tickets")
-        .withIndex("by_pnrId", (q) => q.eq("pnrId", pnr._id))
-        .collect();
-      const issued = tickets.filter(({ ticketStatus }) => ticketStatus === "Issued").length;
-      if (issued + added > pnr.totalSeats) {
-        throw new ConvexError(pnrTotalSeatsRefusalMessage(pnr.pnrCode, pnr.totalSeats));
-      }
-    })
-  );
-}
-
-/** Which PNR each entry of the row means, and whether the row would add a ticket to it. */
+/** Which PNR each entry of the row means, and how many seats a brand-new PNR starts with. */
 async function planTicketingWrites(
   ctx: MutationCtx,
   jobCardId: Id<"jobCards">,
-  entries: TicketingEntry[],
-  savedTickets: Doc<"tickets">[]
+  entries: TicketingEntry[]
 ) {
   const plannedEntries = await Promise.all(
     entries.map(async (entry) => ({
@@ -622,25 +602,6 @@ async function planTicketingWrites(
       newPnrSeats.set(key, (newPnrSeats.get(key) ?? 0) + 1);
     }
   }
-  const plannedIssuedByPnr = new Map<string, { added: number; pnr: Doc<"pnrs"> }>();
-  let remainingTickets = [...savedTickets];
-  for (const { entry, existing } of plannedEntries) {
-    if (!existing && entry.pnrCode) {
-      // A brand-new PNR has no saved ticket to meet.
-      continue;
-    }
-    const saved = ticketOfEntry(remainingTickets, entry, entries, existing?._id);
-    if (saved) {
-      remainingTickets = remainingTickets.filter((ticket) => ticket._id !== saved._id);
-    }
-    if (!existing || (saved && saved.ticketStatus !== "Pending Issue")) {
-      continue;
-    }
-    const planned = plannedIssuedByPnr.get(existing._id) ?? { added: 0, pnr: existing };
-    planned.added += 1;
-    plannedIssuedByPnr.set(existing._id, planned);
-  }
-  await assertPlannedTicketsFit(ctx, plannedIssuedByPnr);
   return { newPnrSeats, plannedEntries };
 }
 
@@ -678,6 +639,11 @@ async function updateImportedTicket(
     },
     { authUserId: access.authUserId }
   );
+  const patchedTicket = await ctx.db.get("tickets", saved._id);
+  await assertNewSeatsAreFree(ctx, {
+    after: [patchedTicket && seatClaim(patchedTicket)],
+    before: [seatClaim(saved)],
+  });
   return saved._id;
 }
 
@@ -728,9 +694,9 @@ async function insertImportedTicket(
 
 /**
  * Saves the row's tickets one after another, because both journeys can name the same PNR. A saved
- * ticket keeps its number and any status after Pending Issue. A brand-new PNR starts with room for
- * every ticket this row issues on it; an existing PNR is never given more seats here. Returns
- * whether the details of a PNR in the row were left alone, for another group's sake.
+ * ticket keeps its number and any status after Pending Issue. A PNR's Total Seats starts from the
+ * sheet's count and grows to cover every issued ticket the sheet brings in. Returns whether the
+ * details of a PNR in the row were left alone, for another group's sake.
  */
 async function upsertTicketingRowsForTraveller(
   ctx: MutationCtx,
@@ -764,7 +730,7 @@ async function upsertTicketingRowsForTraveller(
   if (entries.length === 0) {
     return false;
   }
-  const planned = await planTicketingWrites(ctx, jobCardId, entries, savedTickets);
+  const planned = await planTicketingWrites(ctx, jobCardId, entries);
   const { plannedEntries } = planned;
   const newPnrSeats = new Map(planned.newPnrSeats);
   for (const { pnrCode, seatCount } of initialPnrSeats ?? []) {
@@ -772,9 +738,8 @@ async function upsertTicketingRowsForTraveller(
     newPnrSeats.set(key, Math.max(newPnrSeats.get(key) ?? 1, seatCount));
   }
   let tickets = savedTickets;
-  const issuedByPnrId = new Map<string, number>();
+  const issuedPnrIds = new Set<Id<"pnrs">>();
   let pnrLeftAsIs = false;
-  let issued = false;
 
   for (const { entry } of plannedEntries) {
     // biome-ignore lint/performance/noAwaitInLoops: an entry must see the PNR of the one before it.
@@ -806,26 +771,15 @@ async function upsertTicketingRowsForTraveller(
           travellerId,
         });
     await scheduleCrmMetricSync(ctx, "tickets", String(ticketId), actor);
-    issued ||= isIssuedNow;
     if (pnr && isIssuedNow) {
-      issuedByPnrId.set(pnr._id, (issuedByPnrId.get(pnr._id) ?? 0) + 1);
+      issuedPnrIds.add(pnr._id);
     }
   }
 
-  await Promise.all(
-    [...issuedByPnrId.entries()].map(([pnrKey, addedTickets]) =>
-      patchPnrIssuedSeatsFromImport(ctx, pnrKey, addedTickets, now, access)
-    )
-  );
-  if (issued) {
-    await patchWithE2eOwnership(
-      ctx,
-      "travellers",
-      travellerId,
-      { ticketStatus: "Issued", updatedAt: now },
-      actor
-    );
-  }
+  await Promise.all([
+    ...[...issuedPnrIds].map((pnrId) => syncPnrIssuedSeatsFromImport(ctx, pnrId, now, access)),
+    syncTravellerTicketStatus(ctx, [travellerId], now, actor),
+  ]);
   return pnrLeftAsIs;
 }
 

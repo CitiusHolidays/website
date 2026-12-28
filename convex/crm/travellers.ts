@@ -81,6 +81,7 @@ import {
   seenLink,
   seenText,
 } from "./seenValues";
+import { releaseIssuedSeats } from "./ticketStatusPolicy";
 import {
   assertInGroup,
   assertTravellersInGroup,
@@ -1482,6 +1483,13 @@ export const continueTravellerCleanup = internalMutation({
           }
         })
       );
+      if (args.stage === "tickets") {
+        await releaseIssuedSeats(
+          ctx,
+          rows.flatMap((row) => ("ticketStatus" in row ? [row] : [])),
+          Date.now()
+        );
+      }
       if (notifications.length > 0) {
         await flushDeferredNotificationCleanup(ctx, notifications);
       }
@@ -1541,10 +1549,11 @@ export const removeMany = mutation({
       }
       ids.push(travellerId);
     }
+    // One at a time: deleting a guardian also edits their minors, who can be in the same batch.
     await mapInBoundedBatches(
       ids,
       async (travellerId) => await deleteTravellerRecord(ctx, access, travellerId),
-      4
+      1
     );
     return { deletedCount: ids.length };
   },

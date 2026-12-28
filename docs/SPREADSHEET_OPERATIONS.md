@@ -109,9 +109,9 @@ ticket on its PNR:
 - A `Pending Issue` ticket becomes `Issued` and takes a seat. Any other status, the cabin class and
   the typed number stay, and the seat count does not change.
 
-A brand-new PNR starts with a seat for each ticket the row makes on it. An existing PNR is never
-given more seats: a ticket that would go past its Total Seats is refused, and staff raise its Total
-Seats first.
+A brand-new PNR starts with a seat for each ticket the sheet makes on it, and an existing PNR's
+Total Seats grows when a sheet brings in more issued tickets than it held before. Manual ticket
+edits in the portal still refuse tickets past a PNR's Total Seats until staff raise it.
 
 The passenger export joins a guest's PNRs, and their ticket numbers, into one cell with ` / ` between
 them. An import reads such a cell as that many PNRs, ignoring empty pieces. The numbers go with the

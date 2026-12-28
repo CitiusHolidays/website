@@ -243,6 +243,7 @@ import type * as crm_peopleWorkflowReturnContracts from "../crm/peopleWorkflowRe
 import type * as crm_pnrCleanup from "../crm/pnrCleanup.js";
 import type * as crm_pnrCommands from "../crm/pnrCommands.js";
 import type * as crm_pnrReads from "../crm/pnrReads.js";
+import type * as crm_pnrSeatRecount from "../crm/pnrSeatRecount.js";
 import type * as crm_postTourFeedback from "../crm/postTourFeedback.js";
 import type * as crm_postTourFeedbackActions from "../crm/postTourFeedbackActions.js";
 import type * as crm_postTourFeedbackHttp from "../crm/postTourFeedbackHttp.js";
@@ -684,6 +685,7 @@ declare const fullApi: ApiFromModules<{
   "crm/pnrCleanup": typeof crm_pnrCleanup;
   "crm/pnrCommands": typeof crm_pnrCommands;
   "crm/pnrReads": typeof crm_pnrReads;
+  "crm/pnrSeatRecount": typeof crm_pnrSeatRecount;
   "crm/postTourFeedback": typeof crm_postTourFeedback;
   "crm/postTourFeedbackActions": typeof crm_postTourFeedbackActions;
   "crm/postTourFeedbackHttp": typeof crm_postTourFeedbackHttp;

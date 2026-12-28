@@ -3,6 +3,7 @@ import { internal } from "../_generated/api";
 import type { MutationCtx } from "../_generated/server";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import { flushDeferredNotificationCleanup, type NotificationEntityIdentity } from "./lib";
+import { syncTravellerTicketStatus } from "./ticketStatusPolicy";
 
 export const pnrCleanupStageValidator = v.union(v.literal("seatAllocations"), v.literal("tickets"));
 export const pnrCleanupResultValidator = v.object({
@@ -35,13 +36,6 @@ export async function handleContinuePnrCleanup(
   const notifications: NotificationEntityIdentity[] = [];
   await Promise.all(
     rows.map(async (row) => {
-      if (args.stage === "tickets" && "travellerId" in row && row.travellerId) {
-        await ctx.db.patch("travellers", row.travellerId, {
-          ticketStatus: "Pending Issue",
-          updatedAt: Date.now(),
-        });
-        await scheduleCrmMetricSync(ctx, "travellers", String(row.travellerId));
-      }
       notifications.push({
         entityId: String(row._id),
         entityType: args.stage === "tickets" ? "ticket" : "seatAllocation",
@@ -52,6 +46,13 @@ export async function handleContinuePnrCleanup(
       }
     })
   );
+  if (args.stage === "tickets") {
+    await syncTravellerTicketStatus(
+      ctx,
+      rows.map((row) => row.travellerId),
+      Date.now()
+    );
+  }
   await flushDeferredNotificationCleanup(ctx, notifications);
   let nextStage: "seatAllocations" | "tickets" | null = null;
   if (rows.length === PNR_CLEANUP_PAGE_SIZE) {

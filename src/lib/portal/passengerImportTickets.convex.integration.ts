@@ -169,8 +169,6 @@ describe("uploading a ticketing sheet again", () => {
     const domestic = (number: string) => ["SHAH", "RAVI", "", "", "", number, "DOM1", ""];
     await upload(f, domestic(""));
     await upload(f, domestic("D-1"));
-    // The second ticket needs a seat on the existing PNR; staff raise Total Seats first.
-    await raisePnrSeats(f, "DOM1", 2);
     await upload(f, domestic("D-2"));
 
     expect(await saved(f)).toMatchObject({
@@ -182,48 +180,14 @@ describe("uploading a ticketing sheet again", () => {
     });
   });
 
-  test("refuses another issued ticket on a full existing PNR and leaves it unchanged", async () => {
+  test("auto-raises Total Seats when a sheet brings in another issued ticket on an existing PNR", async () => {
     const f = await setup();
     await upload(f, ["SHAH", "RAVI", "", "", "", "D-1", "DOM1", ""]);
-    const before = await saved(f);
-    expect(before.pnrs).toEqual([["DOM1", 1, 1]]);
+    expect((await saved(f)).pnrs).toEqual([["DOM1", 1, 1]]);
 
-    const refused = await upload(f, ["KUMAR", "AMIT", "", "", "", "D-2", "DOM1", ""]);
+    const added = await upload(f, ["KUMAR", "AMIT", "", "", "", "D-2", "DOM1", ""]);
 
-    expect(refused.result).toMatchObject({ created: 0, failed: 1, updated: 0 });
-    expect(refused.messages).toEqual([
-      "PNR DOM1 has Total Seats set to 1, and every seat has an issued ticket. Raise its Total Seats first.",
-    ]);
-    expect(await saved(f)).toEqual(before);
-    expect(await travellersOf(f)).toHaveLength(1);
-  });
-
-  test("saves the refused guest after staff raise Total Seats and upload the same sheet", async () => {
-    const f = await setup();
-    await upload(f, ["SHAH", "RAVI", "", "", "", "D-1", "DOM1", ""]);
-    const before = await saved(f);
-    expect(before.pnrs).toEqual([["DOM1", 1, 1]]);
-
-    const refused = await upload(f, ["KUMAR", "AMIT", "", "", "", "D-2", "DOM1", ""]);
-    expect(refused.result).toMatchObject({
-      completed: false,
-      created: 0,
-      failed: 1,
-      processed: 0,
-      remaining: 1,
-      updated: 0,
-    });
-    expect(refused.result.batches).toMatchObject([
-      { errors: [{ kind: "retryable" }], status: "retryable" },
-    ]);
-    expect(await saved(f)).toEqual(before);
-    expect(await travellersOf(f)).toHaveLength(1);
-
-    await raisePnrSeats(f, "DOM1", 2);
-    const retried = await upload(f, ["KUMAR", "AMIT", "", "", "", "D-2", "DOM1", ""]);
-
-    expect(retried.result.operationId).toBe(refused.result.operationId);
-    expect(retried.result).toMatchObject({
+    expect(added.result).toMatchObject({
       completed: true,
       created: 1,
       failed: 0,
@@ -231,10 +195,27 @@ describe("uploading a ticketing sheet again", () => {
       remaining: 0,
       updated: 0,
     });
-    expect(retried.saved).toEqual(["created"]);
-    expect(retried.result.batches).toMatchObject([{ errors: [], status: "completed" }]);
+    expect(added.saved).toEqual(["created"]);
     expect(await saved(f)).toMatchObject({
       pnrs: [["DOM1", 2, 2]],
+      tickets: [
+        ["D-1", "Issued"],
+        ["D-2", "Issued"],
+      ],
+    });
+    expect(await travellersOf(f)).toHaveLength(2);
+  });
+
+  test("keeps a larger existing Total Seats unchanged when a sheet stays within capacity", async () => {
+    const f = await setup();
+    await upload(f, ["SHAH", "RAVI", "", "", "", "D-1", "DOM1", ""]);
+    await raisePnrSeats(f, "DOM1", 5);
+
+    const added = await upload(f, ["KUMAR", "AMIT", "", "", "", "D-2", "DOM1", ""]);
+
+    expect(added.result).toMatchObject({ completed: true, created: 1, failed: 0 });
+    expect(await saved(f)).toMatchObject({
+      pnrs: [["DOM1", 2, 5]],
       tickets: [
         ["D-1", "Issued"],
         ["D-2", "Issued"],
@@ -275,7 +256,7 @@ describe("uploading a ticketing sheet again", () => {
     expect(tickets.every(({ ticketStatus }) => ticketStatus === "Issued")).toBe(true);
     expect(await travellersOf(f)).toHaveLength(55);
 
-    // A PNR that existed before the upload keeps its own Total Seats and still refuses excess tickets.
+    // A PNR that existed before the upload also grows its Total Seats to cover the imported tickets.
     await upload(f, ["SOLO", "NEHA", "", "", "", "S-1", "SOLO1", ""]);
     const fullCells = [
       ["LATE", "AMIT", "", "", "", "S-2", "SOLO1", ""],
@@ -286,20 +267,16 @@ describe("uploading a ticketing sheet again", () => {
       rowsOfSheet("passenger", HEADER, ...fullCells)
     );
     expect(fullRequests[0]?.initialPnrSeats).toEqual([{ pnrCode: "SOLO1", seatCount: 2 }]);
-    const refused = await runPassengerImportBatchSequence(fullRequests, (request) =>
+    const expanded = await runPassengerImportBatchSequence(fullRequests, (request) =>
       f.ops.action(api.crm.importActions.commitPassengerImport, request)
     );
-    expect(refused[0]).toMatchObject({ completed: false, created: 0, failed: 2, remaining: 2 });
-    expect(refused[0]?.rowResults.map(({ message }) => message)).toEqual([
-      "PNR SOLO1 has Total Seats set to 1, and every seat has an issued ticket. Raise its Total Seats first.",
-      "PNR SOLO1 has Total Seats set to 1, and every seat has an issued ticket. Raise its Total Seats first.",
-    ]);
+    expect(expanded[0]).toMatchObject({ completed: true, created: 2, failed: 0, remaining: 0 });
     const pnrs = await f.t.run((ctx) => ctx.db.query("pnrs").collect());
     expect(pnrs.find(({ pnrCode }) => pnrCode === "SOLO1")).toMatchObject({
-      issuedSeats: 1,
-      totalSeats: 1,
+      issuedSeats: 3,
+      totalSeats: 3,
     });
-    expect(await travellersOf(f)).toHaveLength(56);
+    expect(await travellersOf(f)).toHaveLength(58);
   });
 
   test("keeps a guest's two PNRs apart when an exported sheet comes back", async () => {

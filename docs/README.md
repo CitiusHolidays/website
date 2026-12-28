@@ -94,6 +94,7 @@ provider or production proof.
 - [Auth identity ownership migration](migrations/auth-identity-ownership.md).
 - [Sacred Bharat private-group counts](migrations/sacred-bharat-group-counts.md).
 - [Sacred Bharat ordered leaderboard ranks](migrations/sacred-bharat-leaderboard-ranks.md).
+- [PNR issued-seat recount](migrations/pnr-issued-seat-recount.md).
 - [Import validator migration](IMPORT_VALIDATOR_MIGRATION.md).
 
 ## Architecture decisions

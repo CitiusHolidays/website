@@ -1,5 +1,5 @@
 import { ConvexError } from "convex/values";
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import type { RuntimeObject } from "../lib/runtimeValues";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
@@ -15,6 +15,7 @@ import {
   requireStaff,
 } from "./lib";
 import { mapInBoundedBatches } from "./paginationPolicy";
+import { assertNewSeatsAreFree, sameSeat, seatClaim } from "./pnrSeatRules";
 import { assertStillAsSeen, type SeenValues, seenLink, seenText } from "./seenValues";
 import {
   assertTravellersInGroup,
@@ -24,25 +25,32 @@ import {
 
 export const MAX_TICKETS_PER_TRAVELLER_SEAT_PROPAGATION = 64;
 
+/** A seat and a ticket belong together unless they name two different PNRs. */
+const onSamePnr = (left: Id<"pnrs"> | undefined, right: Id<"pnrs"> | undefined) =>
+  !(left && right) || left === right;
+
+/** Puts an assigned seat on the traveller's tickets, and answers with those as they stood before. */
 export async function updateTravellerTicketSeats(
   ctx: MutationCtx,
   args: {
     jobCardId: Id<"jobCards">;
+    pnrId?: Id<"pnrs">;
     seatNumber: string;
     travellerId: Id<"travellers">;
     updatedAt: number;
   }
 ) {
-  const tickets = await ctx.db
+  const held = await ctx.db
     .query("tickets")
     .withIndex("by_travellerId", (q) => q.eq("travellerId", args.travellerId))
     .take(MAX_TICKETS_PER_TRAVELLER_SEAT_PROPAGATION + 1);
-  if (tickets.length > MAX_TICKETS_PER_TRAVELLER_SEAT_PROPAGATION) {
+  if (held.length > MAX_TICKETS_PER_TRAVELLER_SEAT_PROPAGATION) {
     throw new ConvexError("Traveller has too many tickets for immediate seat propagation");
   }
-  if (tickets.some((ticket) => ticket.jobCardId !== args.jobCardId)) {
+  if (held.some((ticket) => ticket.jobCardId !== args.jobCardId)) {
     throw new ConvexError("Traveller ticket relation crosses the selected Job Card");
   }
+  const tickets = held.filter(({ pnrId }) => onSamePnr(pnrId, args.pnrId));
   await Promise.all(
     tickets.map(async (ticket) => {
       await ctx.db.patch("tickets", ticket._id, {
@@ -52,7 +60,73 @@ export async function updateTravellerTicketSeats(
       await scheduleCrmMetricSync(ctx, "tickets", String(ticket._id));
     })
   );
-  return tickets.length;
+  return tickets;
+}
+
+/**
+ * Takes the seat of a row that no longer assigns it off the traveller's tickets. A seat typed on
+ * the ticket since stays, and so does one that another row still assigns to them.
+ */
+async function releaseTicketSeat(ctx: MutationCtx, seat: Doc<"seatAllocations">, now: number) {
+  const { travellerId } = seat;
+  if (!travellerId || seat.status !== "Assigned") {
+    return;
+  }
+  const [tickets, rows] = await Promise.all([
+    ctx.db
+      .query("tickets")
+      .withIndex("by_travellerId", (q) => q.eq("travellerId", travellerId))
+      .collect(),
+    ctx.db
+      .query("seatAllocations")
+      .withIndex("by_travellerId", (q) => q.eq("travellerId", travellerId))
+      .collect(),
+  ]);
+  const stillAssigned = rows.filter(
+    (row) => row.status === "Assigned" && sameSeat(row.seatNumber, seat.seatNumber)
+  );
+  await Promise.all(
+    tickets.map(async (ticket) => {
+      if (
+        !(sameSeat(ticket.seatNumber, seat.seatNumber) && onSamePnr(ticket.pnrId, seat.pnrId)) ||
+        stillAssigned.some((row) => onSamePnr(ticket.pnrId, row.pnrId))
+      ) {
+        return;
+      }
+      await ctx.db.patch("tickets", ticket._id, { seatNumber: "", updatedAt: now });
+      await scheduleCrmMetricSync(ctx, "tickets", String(ticket._id));
+    })
+  );
+}
+
+/** Brings the tickets in line with a seat row that was just written, and keeps the PNR's seats apart. */
+async function applySeatToTickets(
+  ctx: MutationCtx,
+  id: Id<"seatAllocations">,
+  { now, previous }: { now: number; previous?: Doc<"seatAllocations"> }
+) {
+  if (previous) {
+    await releaseTicketSeat(ctx, previous, now);
+  }
+  const seat = await ctx.db.get("seatAllocations", id);
+  if (!seat) {
+    return;
+  }
+  const { jobCardId, pnrId, seatNumber, travellerId } = seat;
+  const tickets =
+    travellerId && seat.status === "Assigned"
+      ? await updateTravellerTicketSeats(ctx, {
+          jobCardId,
+          pnrId,
+          seatNumber,
+          travellerId,
+          updatedAt: now,
+        })
+      : [];
+  await assertNewSeatsAreFree(ctx, {
+    after: [seatClaim(seat), ...tickets.map((ticket) => seatClaim({ ...ticket, seatNumber }))],
+    before: [previous ? seatClaim(previous) : null, ...tickets.map(seatClaim)],
+  });
 }
 
 export async function handleSaveSeatAllocation(
@@ -97,14 +171,7 @@ export async function handleSaveSeatAllocation(
     travellerId: travellerId ?? undefined,
     updatedAt: now,
   });
-  if (travellerId && args.status === "Assigned") {
-    await updateTravellerTicketSeats(ctx, {
-      jobCardId,
-      seatNumber: args.seatNumber.trim().toUpperCase(),
-      travellerId,
-      updatedAt: now,
-    });
-  }
+  await applySeatToTickets(ctx, id, { now });
   await createActivity(ctx, access, {
     action: "saved",
     entityId: id,
@@ -114,7 +181,6 @@ export async function handleSaveSeatAllocation(
   return { id };
 }
 
-// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: relation validation and the atomic seat/ticket update remain one transaction.
 export async function handleUpdateSeatAllocation(
   ctx: MutationCtx,
   args: {
@@ -165,7 +231,6 @@ export async function handleUpdateSeatAllocation(
 
   const now = Date.now();
   const nextSeatNumber = args.seatNumber?.trim().toUpperCase() ?? seat.seatNumber;
-  const nextStatus = args.status ?? seat.status;
   const patch: RuntimeObject = { updatedAt: now };
   if (travellerId !== undefined) {
     patch.travellerId = travellerId ?? undefined;
@@ -184,16 +249,7 @@ export async function handleUpdateSeatAllocation(
   }
 
   await ctx.db.patch("seatAllocations", id, patch);
-
-  const linkedTravellerId = travellerId === undefined ? seat.travellerId : travellerId;
-  if (linkedTravellerId && nextStatus === "Assigned") {
-    await updateTravellerTicketSeats(ctx, {
-      jobCardId: seat.jobCardId,
-      seatNumber: nextSeatNumber,
-      travellerId: linkedTravellerId,
-      updatedAt: now,
-    });
-  }
+  await applySeatToTickets(ctx, id, { now, previous: seat });
 
   await createActivity(ctx, access, {
     action: "updated",
@@ -226,6 +282,7 @@ export async function deleteSeatAllocationRecord(
     deleteEntityNotifications(ctx, "seatAllocation", id, deferredNotifications),
     ctx.db.delete("seatAllocations", id),
   ]);
+  await releaseTicketSeat(ctx, seat, Date.now());
 }
 
 export async function handleRemoveSeatAllocation(
