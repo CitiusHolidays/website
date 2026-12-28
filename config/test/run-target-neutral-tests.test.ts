@@ -6,6 +6,7 @@ import {
   buildBunParallelArg,
   classifyTargetNeutralTestArgs,
   STAFF_TIME_ZONE,
+  shouldRunTestLanesConcurrently,
 } from "./run-target-neutral-tests";
 
 describe("Target-neutral test runner selection", () => {
@@ -67,5 +68,9 @@ describe("Target-neutral test runner selection", () => {
     expect(buildBunParallelArg({})).toBe("--parallel");
     expect(buildBunParallelArg({ BUN_TEST_PARALLEL: "8" })).toBe("--parallel=8");
     expect(buildBunParallelArg({ BUN_TEST_PARALLEL: "0" })).toBe("--parallel");
+    expect(shouldRunTestLanesConcurrently(4)).toBe(false);
+    expect(shouldRunTestLanesConcurrently(7)).toBe(false);
+    expect(shouldRunTestLanesConcurrently(8)).toBe(true);
+    expect(shouldRunTestLanesConcurrently(18)).toBe(true);
   });
 });
