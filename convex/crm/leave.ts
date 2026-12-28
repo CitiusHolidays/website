@@ -60,7 +60,7 @@ import {
   leaveListPageResultValidator,
   leaveListRowResultValidator,
 } from "./peopleWorkflowReturnContracts";
-import { assertReferenceDate, shiftCalendarDate } from "./referenceTimePolicy";
+import { assertReferenceDate, isCalendarDate, shiftCalendarDate } from "./referenceTimePolicy";
 import { assertStillAsSeen, seenArgs, seenDate, seenText } from "./seenValues";
 
 const leaveStatusValidator = v.union(
@@ -78,6 +78,55 @@ function ensureLeaveType(value: string): LeaveType {
     return leaveType;
   }
   return "Casual";
+}
+
+interface EffectiveLeaveApprovers {
+  finalAuthorityId: Id<"staffUsers"> | null;
+  headApproverId: Id<"staffUsers"> | null;
+}
+
+/**
+ * Who a leave request answers to: the approvers frozen on the record first, then the staff
+ * member's current mapping. Visibility, list rows and decisions all read this same pair, so a
+ * mapping change never hides a pending request from its named approver or shows it to a replacement.
+ */
+async function resolveLeaveApprovers(
+  ctx: QueryCtx | MutationCtx,
+  {
+    approverCache,
+    frozen,
+    staff,
+    staffRows,
+  }: {
+    approverCache?: Map<string, Id<"staffUsers"> | null>;
+    frozen: Pick<Doc<"staffLeaveRecords">, "finalAuthorityStaffId" | "headApproverStaffId">;
+    staff: Doc<"staffUsers">;
+    staffRows?: Doc<"staffUsers">[];
+  }
+): Promise<EffectiveLeaveApprovers> {
+  const cacheKey = String(staff._id);
+  let resolvedHeadApproverId = approverCache?.get(cacheKey);
+  if (resolvedHeadApproverId === undefined) {
+    resolvedHeadApproverId = await resolveLeaveHeadApproverId(ctx, staff, staffRows);
+    approverCache?.set(cacheKey, resolvedHeadApproverId);
+  }
+  const headApproverId = frozen.headApproverStaffId ?? resolvedHeadApproverId;
+  const finalAuthorityId =
+    frozen.finalAuthorityStaffId ??
+    (await resolveLeaveFinalAuthorityId(ctx, staff, headApproverId, staffRows));
+  return { finalAuthorityId, headApproverId };
+}
+
+function assertLeaveDate(value: string, label: string) {
+  if (!isCalendarDate(value)) {
+    throw new ConvexError(`${label} must be a valid calendar date.`);
+  }
+}
+
+function assertLeaveDateRange(startDate: string, endDate: string) {
+  assertLeaveDate(startDate, "Leave start date");
+  assertLeaveDate(endDate, "Leave end date");
+  assertDateRangeOrder(startDate, endDate, "Leave start date", "Leave end date");
 }
 
 async function balanceMapForStaff(
@@ -202,10 +251,11 @@ async function assertDaysNotTaken(
     .query("staffLeaveRecords")
     .withIndex("by_staffId", (q) => q.eq("staffId", days.staffId))
     .collect();
+  const statuses = new Set(days.statuses);
   const other = records.find(
     (leave) =>
       leave._id !== days.exceptLeaveId &&
-      days.statuses.includes(leave.status) &&
+      statuses.has(leave.status) &&
       leave.startDate <= days.endDate &&
       leave.endDate >= days.startDate
   );
@@ -315,22 +365,16 @@ export async function canSeeLeave(
   if (access.staffId && leave.staffId === access.staffId) {
     return true;
   }
-  const cacheKey = String(staff._id);
-  let resolvedApproverId = approverCache.get(cacheKey);
-  if (resolvedApproverId === undefined) {
-    resolvedApproverId = await resolveLeaveHeadApproverId(ctx, staff, staffRows);
-    approverCache.set(cacheKey, resolvedApproverId);
-  }
-  if (resolvedApproverId && access.staffId && access.staffId === resolvedApproverId) {
-    return true;
-  }
-  const finalAuthorityId = await resolveLeaveFinalAuthorityId(
-    ctx,
+  const { finalAuthorityId, headApproverId } = await resolveLeaveApprovers(ctx, {
+    approverCache,
+    frozen: leave,
     staff,
-    resolvedApproverId,
-    staffRows
-  );
-  if (finalAuthorityId && access.staffId && access.staffId === finalAuthorityId) {
+    staffRows,
+  });
+  if (
+    access.staffId &&
+    (access.staffId === headApproverId || access.staffId === finalAuthorityId)
+  ) {
     return true;
   }
   const reviewerRole = leave.headReviewerRole ?? getHeadReviewerRolesForStaff(staff)[0] ?? "HR";
@@ -362,13 +406,12 @@ export async function loadVisibleLeaveListRow(
   if (!(staff && (await canSeeLeave(ctx, access, leave, staff, staffRows, approverCache)))) {
     return null;
   }
-  const resolvedApproverId = await resolveLeaveHeadApproverId(ctx, staff, staffRows);
-  const headApproverId = firstLeaveValue(leave.headApproverStaffId, resolvedApproverId, undefined);
-  const finalAuthorityId = firstLeaveValue(
-    leave.finalAuthorityStaffId,
-    await resolveLeaveFinalAuthorityId(ctx, staff, resolvedApproverId, staffRows),
-    undefined
-  );
+  const { finalAuthorityId, headApproverId } = await resolveLeaveApprovers(ctx, {
+    approverCache,
+    frozen: leave,
+    staff,
+    staffRows,
+  });
   const hrCopyStaffId = firstLeaveValue(
     leave.hrCopyStaffId,
     await resolveLeaveHrCopyStaffId(ctx, staff, staffRows),
@@ -392,7 +435,7 @@ export async function loadVisibleLeaveListRow(
     finalAuthorityStaffId: finalAuthorityId || undefined,
     finalDecisionNote: firstLeaveValue(leave.finalDecisionNote),
     finalReviewedByName: firstLeaveValue(leave.finalReviewedByName),
-    finalReviewStatus: leaveFinalReviewStatus(leave, finalAuthorityId),
+    finalReviewStatus: leaveFinalReviewStatus(leave, finalAuthorityId || ""),
     fiscalYear: fiscalYearForDate(leave.startDate),
     headApproverName: firstLeaveValue(leave.headApproverName, headApprover?.name, "Not assigned"),
     headApproverStaffId: headApproverId || undefined,
@@ -416,8 +459,8 @@ export async function loadVisibleLeaveListRow(
       access,
       leave,
       staff,
-      resolvedApproverId,
-      finalAuthorityId || null,
+      headApproverId,
+      finalAuthorityId,
       isHrReviewer
     ),
     createdAt: new Date(leave.createdAt).toISOString(),
@@ -532,14 +575,13 @@ export async function createLeaveRequest(ctx: MutationCtx, args: CreateLeaveArgs
     throw new ConvexError("Staff member not found");
   }
 
+  assertLeaveDateRange(args.startDate, args.endDate);
+  const leaveType = ensureLeaveType(args.leaveType ?? "Casual");
   const now = Date.now();
-  const headApproverId = await resolveLeaveHeadApproverId(ctx, staff, staffRows);
-  const [finalAuthorityId, hrCopyStaffId] = await Promise.all([
-    resolveLeaveFinalAuthorityId(ctx, staff, headApproverId, staffRows),
+  const [{ finalAuthorityId, headApproverId }, hrCopyStaffId] = await Promise.all([
+    resolveLeaveApprovers(ctx, { frozen: {}, staff, staffRows }),
     resolveLeaveHrCopyStaffId(ctx, staff, staffRows),
   ]);
-  const leaveType = ensureLeaveType(args.leaveType ?? "Casual");
-  assertDateRangeOrder(args.startDate, args.endDate, "Leave start date", "Leave end date");
   const fiscalYear = fiscalYearForDate(args.startDate);
   const [headApprover, finalAuthority, hrCopyStaff, balances] = await Promise.all([
     headApproverId ? ctx.db.get("staffUsers", headApproverId) : Promise.resolve(null),
@@ -866,11 +908,14 @@ export async function decideLeaveRequest(ctx: MutationCtx, args: DecideLeaveArgs
 
   const now = Date.now();
   const staffRows = await ctx.db.query("staffUsers").collect();
-  const resolvedApproverId =
-    leave.headApproverStaffId ?? (await resolveLeaveHeadApproverId(ctx, staff, staffRows));
-  const finalAuthorityId =
-    leave.finalAuthorityStaffId ??
-    (await resolveLeaveFinalAuthorityId(ctx, staff, resolvedApproverId, staffRows));
+  const { finalAuthorityId, headApproverId: resolvedApproverId } = await resolveLeaveApprovers(
+    ctx,
+    {
+      frozen: leave,
+      staff,
+      staffRows,
+    }
+  );
   const hrCopyStaffId =
     leave.hrCopyStaffId ?? (await resolveLeaveHrCopyStaffId(ctx, staff, staffRows));
   const headStatus = leave.headReviewStatus ?? "Pending";
@@ -1102,20 +1147,15 @@ export const update = mutation({
     const access = await requireStaff(ctx, PERMISSIONS.REQUEST_LEAVE);
     const leave = await loadEditableLeave(ctx, access, args.leaveId);
     const leaveId = leave._id;
-    assertDateRangeOrder(
-      args.startDate ?? leave.startDate,
-      args.endDate ?? leave.endDate,
-      "Leave start date",
-      "Leave end date"
-    );
+    const startDate = args.startDate ?? leave.startDate;
+    const endDate = args.endDate ?? leave.endDate;
+    assertLeaveDateRange(startDate, endDate);
     assertStillAsSeen(args, {
       endDate: seenDate("End Date", leave.endDate),
       leaveType: seenText("Leave Type", leave.leaveType || "Casual"),
       reason: seenText("Reason for Leave", leave.reason),
       startDate: seenDate("Start Date", leave.startDate),
     });
-    const startDate = args.startDate ?? leave.startDate;
-    const endDate = args.endDate ?? leave.endDate;
     if (leave.status !== "Rejected" && !withinDays(leave, startDate, endDate)) {
       await assertDaysNotTaken(ctx, {
         endDate,
@@ -1153,9 +1193,10 @@ export const update = mutation({
       await ledgerUsageForApprovedLeave(ctx, access, changed, staff);
     }
     if (staff && changed && askedAgain) {
+      const approvers = await resolveLeaveApprovers(ctx, { frozen: leave, staff });
       await notifyLeaveRequestSubmitted(ctx, {
         endDate: changed.endDate,
-        headApproverId: leave.headApproverStaffId ?? (await resolveLeaveHeadApproverId(ctx, staff)),
+        headApproverId: approvers.headApproverId,
         hrCopyStaffId: leave.hrCopyStaffId ?? (await resolveLeaveHrCopyStaffId(ctx, staff)),
         leaveId,
         leaveType: changed.leaveType ?? "Casual",

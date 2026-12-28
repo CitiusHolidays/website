@@ -32,6 +32,26 @@ function setup() {
       as(name).mutation(api.crm.leave.decide, { leaveId, status }),
     leave: (leaveId: Id<"staffLeaveRecords">) =>
       t.run(async (ctx) => await ctx.db.get("staffLeaveRecords", leaveId)),
+    list: async (name: string) =>
+      (
+        await as(name).query(api.crm.leave.list, {
+          paginationOpts: { cursor: null, numItems: 50 },
+        })
+      ).page,
+    listRow: (name: string, leaveId: Id<"staffLeaveRecords">) =>
+      as(name).query(api.crm.leave.getListRow, { leaveId }),
+    patchPerson: (name: string, patch: Partial<Doc<"staffUsers">>) =>
+      t.run(async (ctx) => {
+        const email = `${name}@leave-requests.test`;
+        const row = await ctx.db
+          .query("staffUsers")
+          .withIndex("by_emailNormalized", (q) => q.eq("emailNormalized", email))
+          .unique();
+        if (!row) {
+          throw new Error(`No staff member ${name}`);
+        }
+        await ctx.db.patch("staffUsers", row._id, patch);
+      }),
     person: (name: string, roles: Role[], headApproverId?: Id<"staffUsers">) =>
       t.run(async (ctx) => {
         const email = `${name}@leave-requests.test`;
@@ -269,6 +289,189 @@ describe("One day off is one request", () => {
     await expect(lab.decide("admin", second, "Approved")).rejects.toThrow("already approved leave");
     expect(await lab.balance("seller", "Casual")).toEqual({ available: 6, used: 2 });
     await lab.decide("admin", second, "Rejected");
+  });
+});
+
+describe("The frozen approver keeps the request after a mapping change", () => {
+  test("a head approver reassignment keeps the request with the named head", async () => {
+    const lab = setup();
+    const [headA, headB] = await Promise.all([
+      lab.person("headA", ["Finance"]),
+      lab.person("headB", ["Finance"]),
+    ]);
+    await lab.person("seller", ["Accounts"], headA);
+    const leaveId = await lab.request("seller");
+    await lab.patchPerson("seller", { leaveHeadApproverId: headB, updatedAt: NOW });
+
+    expect(await lab.list("headB")).toEqual([]);
+    expect(await lab.listRow("headB", leaveId)).toBeNull();
+    await expect(lab.decide("headB", leaveId, "Approved")).rejects.toThrow("FORBIDDEN");
+
+    expect(await lab.listRow("headA", leaveId)).toMatchObject({
+      canApproveHead: true,
+      canReject: true,
+      id: leaveId,
+    });
+    expect((await lab.list("headA")).map((entry) => entry.id)).toContain(leaveId);
+    await lab.decide("headA", leaveId, "Approved");
+    expect(await lab.leave(leaveId)).toMatchObject({
+      headApproverStaffId: headA,
+      headReviewStatus: "Approved",
+    });
+  });
+
+  test("a final authority reassignment keeps the request with the named final authority", async () => {
+    const lab = setup();
+    await lab.person("hr", ["HR"]);
+    const [head, finalA, finalB] = await Promise.all([
+      lab.person("head", ["Finance"]),
+      lab.person("finalA", ["Finance"]),
+      lab.person("finalB", ["Finance"]),
+    ]);
+    await lab.person("seller", ["Accounts"], head);
+    await lab.patchPerson("seller", { leaveFinalAuthorityStaffId: finalA, updatedAt: NOW });
+    const leaveId = await lab.request("seller");
+    await lab.decide("head", leaveId, "Approved");
+    expect(await lab.leave(leaveId)).toMatchObject({
+      finalAuthorityStaffId: finalA,
+      finalReviewStatus: "Pending",
+      headReviewStatus: "Approved",
+    });
+
+    await lab.patchPerson("seller", { leaveFinalAuthorityStaffId: finalB, updatedAt: NOW });
+
+    expect(await lab.list("finalB")).toEqual([]);
+    expect(await lab.listRow("finalB", leaveId)).toBeNull();
+    await expect(lab.decide("finalB", leaveId, "Approved")).rejects.toThrow("FORBIDDEN");
+
+    expect(await lab.listRow("finalA", leaveId)).toMatchObject({
+      canApproveFinal: true,
+      canReject: true,
+      id: leaveId,
+    });
+    expect((await lab.list("finalA")).map((entry) => entry.id)).toContain(leaveId);
+    await lab.decide("finalA", leaveId, "Approved");
+    expect(await lab.leave(leaveId)).toMatchObject({
+      finalAuthorityStaffId: finalA,
+      finalReviewStatus: "Approved",
+    });
+  });
+});
+
+describe("Leave dates must be real calendar days", () => {
+  test("create refuses impossible or blank dates and saves nothing", async () => {
+    const lab = setup();
+    await lab.person("seller", ["Sales"]);
+    const invalidRanges = [
+      {
+        endDate: "2026-02-30",
+        expected: "Leave start date must be a valid calendar date.",
+        startDate: "2026-02-30",
+      },
+      {
+        endDate: "2026-02-29",
+        expected: "Leave start date must be a valid calendar date.",
+        startDate: "2026-02-29",
+      },
+      {
+        endDate: "2026-04-31",
+        expected: "Leave start date must be a valid calendar date.",
+        startDate: "2026-04-31",
+      },
+      {
+        endDate: "2026-03-02",
+        expected: "Leave start date must be a valid calendar date.",
+        startDate: "2026-02-30",
+      },
+      {
+        endDate: "2026-02-29",
+        expected: "Leave end date must be a valid calendar date.",
+        startDate: "2026-03-02",
+      },
+      { endDate: "", expected: "Leave start date must be a valid calendar date.", startDate: "" },
+      {
+        endDate: "2026-12-28",
+        expected: "Leave start date must be a valid calendar date.",
+        startDate: "   ",
+      },
+      {
+        endDate: "   ",
+        expected: "Leave end date must be a valid calendar date.",
+        startDate: "2026-12-28",
+      },
+      {
+        endDate: "",
+        expected: "Leave end date must be a valid calendar date.",
+        startDate: "2026-12-28",
+      },
+    ];
+    for (const { endDate, expected, startDate } of invalidRanges) {
+      await expect(lab.request("seller", { endDate, startDate })).rejects.toThrow(expected);
+    }
+    expect(
+      await lab.t.run(async (ctx) => (await ctx.db.query("staffLeaveRecords").collect()).length)
+    ).toBe(0);
+  });
+
+  test("update refuses impossible or blank dates and keeps the stored range", async () => {
+    const lab = setup();
+    await lab.person("seller", ["Sales"]);
+    const leaveId = await lab.request("seller");
+    const invalidUpdates = [
+      {
+        endDate: "2026-02-30",
+        expected: "Leave start date must be a valid calendar date.",
+        startDate: "2026-02-30",
+      },
+      {
+        endDate: "2026-12-29",
+        expected: "Leave start date must be a valid calendar date.",
+        startDate: "2026-02-29",
+      },
+      {
+        endDate: "2026-12-29",
+        expected: "Leave start date must be a valid calendar date.",
+        startDate: "2026-04-31",
+      },
+      { endDate: "2026-04-31", expected: "Leave end date must be a valid calendar date." },
+      {
+        endDate: "2026-12-29",
+        expected: "Leave start date must be a valid calendar date.",
+        startDate: "",
+      },
+      {
+        endDate: "2026-12-29",
+        expected: "Leave start date must be a valid calendar date.",
+        startDate: "   ",
+      },
+      { endDate: "", expected: "Leave end date must be a valid calendar date." },
+      { endDate: "   ", expected: "Leave end date must be a valid calendar date." },
+    ];
+    for (const { expected, ...days } of invalidUpdates) {
+      await expect(
+        lab.as("seller").mutation(api.crm.leave.update, { leaveId, ...days })
+      ).rejects.toThrow(expected);
+    }
+    expect(await lab.leave(leaveId)).toMatchObject({
+      endDate: DAYS.endDate,
+      startDate: DAYS.startDate,
+    });
+  });
+
+  test("an impossible date cannot slip past the check against its real calendar day", async () => {
+    const lab = setup();
+    await lab.person("seller", ["Sales"]);
+    const realDay = await lab.request("seller", {
+      endDate: "2026-03-02",
+      startDate: "2026-03-02",
+    });
+    await expect(
+      lab.request("seller", { endDate: "2026-02-30", startDate: "2026-02-30" })
+    ).rejects.toThrow("Leave start date must be a valid calendar date.");
+    const records = await lab.t.run(
+      async (ctx) => await ctx.db.query("staffLeaveRecords").collect()
+    );
+    expect(records.map((record) => record._id)).toEqual([realDay]);
   });
 });
 
