@@ -45,6 +45,8 @@ jobs:
             gates: all-tests
           - label: Coverage
             gates: coverage
+          - label: Flows, deadcode, and doctor
+            gates: flows,deadcode,doctor
     steps:
       - name: Check out exact revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -85,10 +87,38 @@ jobs:
           {
             echo "## Hosted Quality"
             echo "Revision: \`${GITHUB_SHA}\`"
-            echo "Scope: zero-warning lint, application and Convex typechecks, all target-neutral tests, and coverage"
+            echo "Scope: zero-warning lint, application and Convex typechecks, all target-neutral tests, coverage, in-memory flows, dead-code ratchet, and zero-warning React Doctor"
             echo "Quality shards: ${SHARDS}"
             echo "Provider deployment and authenticated proof: not run"
           } >> "${GITHUB_STEP_SUMMARY}"
+
+  # Advisory Tier 2 visual flow check via pre-alpha blood-browser (non-blocking until Linux runner stability is proven).
+  flow-visual:
+    name: Visual flows (blood-browser, advisory)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 10
+    steps:
+      - name: Check out exact revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 1
+      - name: Install pinned Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.5.0
+      - name: Install root dependencies
+        run: bun install --frozen-lockfile
+      - name: Install blood-browser in temp directory
+        run: |
+          mkdir -p /tmp/blood-browser-ci
+          cd /tmp/blood-browser-ci
+          bun init -y >/dev/null
+          bun add @context-dot-dev/blood-browser@0.1.10
+      - name: Run Tier 2 visual flow check with screenshots
+        env:
+          BLOOD_BROWSER_BIN: /tmp/blood-browser-ci/node_modules/.bin/blood-browser
+        run: bun run test:flows -- --browser --filter "Operations Head" --screenshots-dir /tmp/flow-visual-shots
 
   production-build:
     name: Production build

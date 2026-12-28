@@ -28,6 +28,35 @@ export const TARGET_NEUTRAL_QUALITY_GATES: readonly TargetNeutralQualityGate[] =
     id: "coverage",
     label: "High-risk coverage contract",
   },
+  {
+    args: ["run", "test:flows"],
+    command: "bun",
+    id: "flows",
+    label: "In-memory Staff screen flows",
+  },
+  {
+    args: ["run", "deadcode:ratchet"],
+    command: "bun",
+    id: "deadcode",
+    label: "Dead-code ratchet",
+  },
+  {
+    args: [
+      "run",
+      "doctor",
+      "--",
+      "--no-score",
+      "--no-supply-chain",
+      "--blocking",
+      "warning",
+      "--scope",
+      "full",
+      "--no-cache",
+    ],
+    command: "bun",
+    id: "doctor",
+    label: "React Doctor zero-warning scan",
+  },
 ] as const;
 
 const QUALITY_CLI = {

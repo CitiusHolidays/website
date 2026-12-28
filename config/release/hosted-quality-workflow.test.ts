@@ -23,8 +23,10 @@ const DEPLOY_JOB_CONDITION_PATTERN = /^ {2}(\w+):\n(?: {4}.*\n)*? {4}if: >-\n((?
 describe("Credential-free hosted quality workflow", () => {
   test("Pins every third-party action to an immutable commit", () => {
     const references = [...workflow.matchAll(ACTION_REFERENCE_PATTERN)].map((match) => match[1]);
-    // Required quality and Production build each check out and install the same pinned pair.
+    // Required quality, advisory visual flows, and Production build each check out and install the same pinned pair.
     expect(references).toEqual([
+      "3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "0c5077e51419868618aeaa5fe8019c62421857d6",
       "3d3c42e5aac5ba805825da76410c181273ba90b1",
       "0c5077e51419868618aeaa5fe8019c62421857d6",
       "3d3c42e5aac5ba805825da76410c181273ba90b1",
@@ -61,18 +63,21 @@ describe("Credential-free hosted quality workflow", () => {
     expect(workflow).not.toMatch(WORKFLOW_ENVIRONMENT_PATTERN);
   });
 
-  test("Runs only lint, both typechecks, all tests, and coverage", () => {
+  test("Runs lint, both typechecks, all tests, coverage, flows, deadcode, and doctor", () => {
     expect(workflow).toContain("bun install --frozen-lockfile");
     expect(workflow).toContain("run: bun run quality:target-neutral");
     expect(workflow).toContain("working-directory: citius-blog");
     expect(workflow).not.toContain("bun run build");
-    expect(sharedQuality.match(/id: "/g)).toHaveLength(5);
+    expect(sharedQuality.match(/id: "/g)).toHaveLength(8);
     for (const required of [
       'args: ["run", "lint:all"]',
       'args: ["run", "typecheck"]',
       'args: ["run", "convex:typecheck"]',
       'args: ["run", "test"]',
       'args: ["run", "coverage:check"]',
+      'args: ["run", "test:flows"]',
+      'args: ["run", "deadcode:ratchet"]',
+      '"--blocking",\n      "warning"',
     ]) {
       expect(sharedQuality).toContain(required);
     }
