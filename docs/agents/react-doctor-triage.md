@@ -90,6 +90,9 @@ builds Job Card batches in a fixed order, and the claim test claims an invite an
 again to prove the second claim is a no-op, so each await depends on the one before.
 On 2026-12-26, with `0.9.23`, the payment link integration test joined it: it switches links off and
 then tries to make one, so the refusal depends on the write before it.
+On 2026-12-27, with React Doctor `0.9.23`, the passenger export download and staff office steps
+integration tests joined the same exception: each seeds staff, proposals, orders and export state
+in a fixed order before asserting on the resulting rows, so the awaits stay ordered.
 
 Each exception is a claim to re-check when the scoped code changes. New suppressions require the
 same source inspection and a focused behavior test; React Doctor output alone is a hypothesis, not
