@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { buildCoverageEnv } from "../release/coverage-ratchet";
 import {
   buildBunLaneEnv,
+  buildBunParallelArg,
   classifyTargetNeutralTestArgs,
   STAFF_TIME_ZONE,
 } from "./run-target-neutral-tests";
@@ -63,5 +64,8 @@ describe("Target-neutral test runner selection", () => {
     expect(runner).toContain('"--max-concurrency=1"');
     expect(packageJson.scripts["test:bun"]).toContain("--max-concurrency=1");
     expect(coverage).not.toContain('"--max-concurrency=1"');
+    expect(buildBunParallelArg({})).toBe("--parallel");
+    expect(buildBunParallelArg({ BUN_TEST_PARALLEL: "8" })).toBe("--parallel=8");
+    expect(buildBunParallelArg({ BUN_TEST_PARALLEL: "0" })).toBe("--parallel");
   });
 });

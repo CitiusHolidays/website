@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 
 /**
  * Citius staff work in India, so this lane runs on their clock. A date read on a UTC machine can
@@ -10,6 +10,17 @@ export const STAFF_TIME_ZONE = "Asia/Kolkata";
 /** Child environment for the Bun lane: keep an explicit TZ, otherwise use the staff clock. */
 export function buildBunLaneEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   return { ...env, TZ: env.TZ || STAFF_TIME_ZONE };
+}
+
+const POSITIVE_INT_PATTERN = /^[1-9]\d*$/;
+
+/** Resolve `--parallel` flag (optionally bounded via `BUN_TEST_PARALLEL` when sharing cores). */
+export function buildBunParallelArg(env: NodeJS.ProcessEnv = process.env): string {
+  const raw = env.BUN_TEST_PARALLEL?.trim();
+  if (raw && POSITIVE_INT_PATTERN.test(raw)) {
+    return `--parallel=${raw}`;
+  }
+  return "--parallel";
 }
 
 const CONVEX_INTEGRATION_PATTERN = /\.convex\.integration\.[cm]?[jt]sx?$/;
@@ -31,7 +42,7 @@ export function classifyTargetNeutralTestArgs(args: string[]) {
   return { bun: true, convex: true } as const;
 }
 
-function run(command: string, args: string[], env: NodeJS.ProcessEnv = process.env) {
+function runSync(command: string, args: string[], env: NodeJS.ProcessEnv = process.env) {
   return (
     spawnSync(command, args, {
       cwd: process.cwd(),
@@ -41,38 +52,88 @@ function run(command: string, args: string[], env: NodeJS.ProcessEnv = process.e
   );
 }
 
+function runBufferedAsync(
+  command: string,
+  args: string[],
+  env: NodeJS.ProcessEnv = process.env
+): Promise<{ output: string; status: number }> {
+  return new Promise((resolvePromise) => {
+    const chunks: Buffer[] = [];
+    const child = spawn(command, args, {
+      cwd: process.cwd(),
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
+    child.stderr.on("data", (chunk: Buffer) => chunks.push(chunk));
+    child.on("close", (code) => {
+      resolvePromise({ output: Buffer.concat(chunks).toString("utf8"), status: code ?? 1 });
+    });
+    child.on("error", (error) => {
+      resolvePromise({ output: `${error.message}\n`, status: 1 });
+    });
+  });
+}
+
+function runStreamingAsync(
+  command: string,
+  args: string[],
+  env: NodeJS.ProcessEnv = process.env
+): Promise<number> {
+  return new Promise((resolvePromise) => {
+    const child = spawn(command, args, {
+      cwd: process.cwd(),
+      env,
+      stdio: "inherit",
+    });
+    child.on("close", (code) => resolvePromise(code ?? 1));
+    child.on("error", () => resolvePromise(1));
+  });
+}
+
 if (import.meta.main) {
   try {
     const args = process.argv.slice(2);
     const lanes = classifyTargetNeutralTestArgs(args);
-    if (lanes.bun) {
-      const status = run(
-        "bun",
-        [
-          "test",
-          "--isolate",
-          "--max-concurrency=1",
-          "--path-ignore-patterns=e2e/specs/**",
-          "--path-ignore-patterns=e2e/public/**",
-          ...args,
-        ],
-        buildBunLaneEnv(process.env)
-      );
-      if (status !== 0) {
-        process.exit(status);
-      }
-    }
-    if (lanes.convex) {
-      const status = run("bunx", [
-        "--no-install",
-        "vitest",
-        "run",
-        "--config",
-        "vitest.convex.config.mts",
-        ...args,
+    const bunArgs = [
+      "test",
+      buildBunParallelArg(process.env),
+      "--isolate",
+      "--max-concurrency=1",
+      "--path-ignore-patterns=e2e/specs/**",
+      "--path-ignore-patterns=e2e/public/**",
+      ...args,
+    ];
+    const vitestArgs = [
+      "--no-install",
+      "vitest",
+      "run",
+      "--config",
+      "vitest.convex.config.mts",
+      ...args,
+    ];
+    if (lanes.bun && lanes.convex) {
+      const [bunStatus, convexResult] = await Promise.all([
+        runStreamingAsync("bun", bunArgs, buildBunLaneEnv(process.env)),
+        runBufferedAsync("bunx", vitestArgs, process.env),
       ]);
+      if (convexResult.output.length > 0) {
+        process.stdout.write(convexResult.output);
+      }
+      if (bunStatus !== 0) {
+        process.exitCode = bunStatus;
+      } else if (convexResult.status !== 0) {
+        process.exitCode = convexResult.status;
+      }
+    } else if (lanes.bun) {
+      const status = runSync("bun", bunArgs, buildBunLaneEnv(process.env));
       if (status !== 0) {
-        process.exit(status);
+        process.exitCode = status;
+      }
+    } else if (lanes.convex) {
+      const status = runSync("bunx", vitestArgs);
+      if (status !== 0) {
+        process.exitCode = status;
       }
     }
   } catch (error) {

@@ -160,6 +160,7 @@ async function seed() {
       staffId,
     });
   }
+  await t.finishAllScheduledFunctions(() => undefined);
   const storeScan = (travellerId: Id<"travellers">, bytes: Buffer, mimeType: string) =>
     t.run(async (ctx) => {
       const storageId = await ctx.storage.store(new Blob([new Uint8Array(encryptBuffer(bytes))]));

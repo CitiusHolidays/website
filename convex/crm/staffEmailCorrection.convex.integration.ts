@@ -405,6 +405,7 @@ describe("Correcting a staff email", { timeout: 60_000 }, () => {
       },
     });
     expect(await canSignIn(h, TYPO, "customer-pass-1")).toBe(true);
+    await h.t.finishAllScheduledFunctions(vi.runAllTimers);
     await addGoogleAccount(h, customerAuthUserId);
     await h.t.run((ctx) =>
       ctx.db.insert("customerJourneyEntitlements", {
@@ -465,6 +466,7 @@ describe("Correcting a staff email", { timeout: 60_000 }, () => {
       },
     });
     expect(await canSignIn(h, TYPO, "customer-pass-1")).toBe(true);
+    await h.t.finishAllScheduledFunctions(vi.runAllTimers);
     await addGoogleAccount(h, customerAuthUserId);
     const canonicalCustomerAuthUserId = `${ISSUER}|${customerAuthUserId}`;
     const customer = h.t.withIdentity({

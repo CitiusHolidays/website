@@ -205,12 +205,23 @@ export function buildCoverageEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.P
   return { ...env, TZ: "UTC" };
 }
 
+const POSITIVE_INT_PATTERN = /^[1-9]\d*$/;
+
+function buildCoverageParallelArg(env: NodeJS.ProcessEnv = process.env): string {
+  const raw = env.BUN_TEST_PARALLEL?.trim();
+  if (raw && POSITIVE_INT_PATTERN.test(raw)) {
+    return `--parallel=${raw}`;
+  }
+  return "--parallel";
+}
+
 function runCoverage(root: string, lcovPath: string) {
   const started = performance.now();
   const result = spawnSync(
     "bun",
     [
       "test",
+      buildCoverageParallelArg(process.env),
       "--isolate",
       "--path-ignore-patterns=e2e/specs/**",
       "--path-ignore-patterns=e2e/public/**",

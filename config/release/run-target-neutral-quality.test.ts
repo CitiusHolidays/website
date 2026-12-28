@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   assertPinnedBunVersion,
   PINNED_BUN_VERSION,
+  partitionQualityGateWaves,
   runTargetNeutralQuality,
   selectTargetNeutralQualityGates,
   TARGET_NEUTRAL_QUALITY_GATES,
@@ -74,5 +75,18 @@ describe("Required target-neutral quality suite", () => {
     expect(result).toEqual({ failedGate: null, ok: true });
     expect(visited).toEqual(["coverage"]);
     expect(lines.at(-1)).toBe("Selected target-neutral quality gates passed: coverage.");
+  });
+
+  test("partitions fast static/flow gates before heavy test/coverage suites", () => {
+    const waves = partitionQualityGateWaves(TARGET_NEUTRAL_QUALITY_GATES);
+    expect(waves.map((wave) => wave.map((gate) => gate.id))).toEqual([
+      ["lint-all", "app-types", "convex-types", "flows", "deadcode", "doctor"],
+      ["all-tests", "coverage"],
+    ]);
+    expect(
+      partitionQualityGateWaves(selectTargetNeutralQualityGates("coverage")).map((wave) =>
+        wave.map((gate) => gate.id)
+      )
+    ).toEqual([["coverage"]]);
   });
 });

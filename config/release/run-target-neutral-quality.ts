@@ -1,4 +1,5 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { availableParallelism } from "node:os";
 import { resolve } from "node:path";
 import { isRuntimeString } from "../../src/lib/runtimeValues";
 import { formatCliHelp, parseCliArguments } from "../commands/cli";
@@ -59,15 +60,22 @@ export const TARGET_NEUTRAL_QUALITY_GATES: readonly TargetNeutralQualityGate[] =
   },
 ] as const;
 
+const HEAVY_TEST_GATE_IDS = new Set(["all-tests", "coverage"]);
+
 const QUALITY_CLI = {
   command: "bun run quality:target-neutral",
   description:
-    "Run the required target-neutral quality gates in order, or only the named ones (hosted CI runs them as parallel shards).",
+    "Run the required target-neutral quality gates in parallel waves (fast static checks first, then test/coverage suites), or only the named ones.",
   options: [
     {
       description: "Comma-separated gate ids to run, for example lint-all,app-types",
       name: "only",
       type: "string",
+    },
+    {
+      description: "Run selected gates strictly one at a time instead of parallel waves",
+      name: "sequential",
+      type: "boolean",
     },
   ],
 } as const;
@@ -94,6 +102,22 @@ export function assertPinnedBunVersion(version: string | undefined) {
   }
 }
 
+/** Split gates into Wave 1 (fast static/in-memory gates) and Wave 2 (full test/coverage suites). */
+export function partitionQualityGateWaves(
+  gates: readonly TargetNeutralQualityGate[]
+): TargetNeutralQualityGate[][] {
+  const fast = gates.filter((gate) => !HEAVY_TEST_GATE_IDS.has(gate.id));
+  const heavy = gates.filter((gate) => HEAVY_TEST_GATE_IDS.has(gate.id));
+  const waves: TargetNeutralQualityGate[][] = [];
+  if (fast.length > 0) {
+    waves.push(fast);
+  }
+  if (heavy.length > 0) {
+    waves.push(heavy);
+  }
+  return waves;
+}
+
 export function runTargetNeutralQuality(
   runGate: (gate: TargetNeutralQualityGate) => number,
   write: (line: string) => void = console.log,
@@ -115,6 +139,133 @@ export function runTargetNeutralQuality(
   return { failedGate: null, ok: true };
 }
 
+function runGateBuffered(
+  gate: TargetNeutralQualityGate,
+  cwd: string,
+  env: NodeJS.ProcessEnv
+): Promise<{
+  durationSec: string;
+  gate: TargetNeutralQualityGate;
+  output: string;
+  status: number;
+}> {
+  return new Promise((resolvePromise) => {
+    const started = performance.now();
+    const chunks: Buffer[] = [];
+    const child = spawn(gate.command, gate.args, {
+      cwd,
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
+    child.stderr.on("data", (chunk: Buffer) => chunks.push(chunk));
+    child.on("close", (code) => {
+      resolvePromise({
+        durationSec: ((performance.now() - started) / 1000).toFixed(1),
+        gate,
+        output: Buffer.concat(chunks).toString("utf8"),
+        status: code ?? 1,
+      });
+    });
+    child.on("error", (error) => {
+      resolvePromise({
+        durationSec: ((performance.now() - started) / 1000).toFixed(1),
+        gate,
+        output: `${error.message}\n`,
+        status: 1,
+      });
+    });
+  });
+}
+
+function runSingleGateStreaming(gate: TargetNeutralQualityGate, root: string) {
+  console.log(`Running ${gate.label}...`);
+  const started = performance.now();
+  const status =
+    spawnSync(gate.command, gate.args, {
+      cwd: root,
+      stdio: "inherit",
+    }).status ?? 1;
+  const durationSec = ((performance.now() - started) / 1000).toFixed(1);
+  if (status !== 0) {
+    console.log(`Failed: ${gate.label} (${durationSec}s)`);
+    return { failedGate: gate.id, ok: false };
+  }
+  console.log(`Passed: ${gate.label} (${durationSec}s)`);
+  return { failedGate: null, ok: true };
+}
+
+async function runQualityWave(
+  wave: readonly TargetNeutralQualityGate[],
+  root: string,
+  cpus: number
+) {
+  if (wave.length === 1) {
+    const [gate] = wave;
+    return runSingleGateStreaming(gate, root);
+  }
+
+  const isHeavyWave = wave.every((gate) => HEAVY_TEST_GATE_IDS.has(gate.id));
+  const perGateWorkers = isHeavyWave
+    ? String(Math.max(2, Math.floor(cpus / wave.length)))
+    : undefined;
+  console.log(
+    `Running ${wave.length} gates in parallel: ${wave.map((gate) => gate.label).join(", ")}...`
+  );
+
+  const results = await Promise.all(
+    wave.map((gate) => {
+      const env: NodeJS.ProcessEnv = perGateWorkers
+        ? { ...process.env, BUN_TEST_PARALLEL: process.env.BUN_TEST_PARALLEL || perGateWorkers }
+        : process.env;
+      return runGateBuffered(gate, root, env);
+    })
+  );
+
+  let failedGate: string | null = null;
+  for (const result of results) {
+    if (result.status === 0) {
+      console.log(`Passed: ${result.gate.label} (${result.durationSec}s)`);
+    } else {
+      failedGate ??= result.gate.id;
+      console.log(`Failed: ${result.gate.label} (${result.durationSec}s)`);
+      if (result.output.trim().length > 0) {
+        process.stderr.write(result.output);
+      }
+    }
+  }
+  return failedGate === null ? { failedGate: null, ok: true } : { failedGate, ok: false };
+}
+
+async function runTargetNeutralQualityParallel(
+  gates: readonly TargetNeutralQualityGate[],
+  root: string
+) {
+  const [firstWave, secondWave] = partitionQualityGateWaves(gates);
+  const cpus = availableParallelism();
+
+  if (firstWave) {
+    const firstResult = await runQualityWave(firstWave, root, cpus);
+    if (!firstResult.ok) {
+      return firstResult;
+    }
+  }
+
+  if (secondWave) {
+    const secondResult = await runQualityWave(secondWave, root, cpus);
+    if (!secondResult.ok) {
+      return secondResult;
+    }
+  }
+
+  console.log(
+    gates.length === TARGET_NEUTRAL_QUALITY_GATES.length
+      ? "All required target-neutral quality gates passed."
+      : `Selected target-neutral quality gates passed: ${gates.map((gate) => gate.id).join(", ")}.`
+  );
+  return { failedGate: null, ok: true };
+}
+
 if (import.meta.main) {
   try {
     const parsed = parseCliArguments(process.argv.slice(2), QUALITY_CLI);
@@ -126,17 +277,20 @@ if (import.meta.main) {
         isRuntimeString(parsed.values.only) ? parsed.values.only : undefined
       );
       const root = resolve(import.meta.dir, "../..");
-      const result = runTargetNeutralQuality(
-        (gate) =>
-          spawnSync(gate.command, gate.args, {
-            cwd: root,
-            stdio: "inherit",
-          }).status === 0
-            ? 0
-            : 1,
-        console.log,
-        gates
-      );
+      const sequential = Boolean(parsed.values.sequential);
+      const result = sequential
+        ? runTargetNeutralQuality(
+            (gate) =>
+              spawnSync(gate.command, gate.args, {
+                cwd: root,
+                stdio: "inherit",
+              }).status === 0
+                ? 0
+                : 1,
+            console.log,
+            gates
+          )
+        : await runTargetNeutralQualityParallel(gates, root);
       if (!result.ok) {
         process.exitCode = 1;
       }

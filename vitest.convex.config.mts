@@ -11,8 +11,10 @@ export default defineConfig({
   resolve: { alias: { "@": folder("./src"), "@convex": folder("./convex") } },
   test: {
     environment: "edge-runtime",
-    fileParallelism: false,
+    fileParallelism: true,
     include: ["convex/**/*.convex.integration.ts", "src/**/*.convex.integration.ts"],
+    pool: "forks",
     setupFiles: ["./config/test/overlapping-database.setup.ts"],
+    testTimeout: 15_000,
   },
 });
