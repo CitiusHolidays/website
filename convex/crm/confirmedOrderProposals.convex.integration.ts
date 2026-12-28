@@ -29,7 +29,7 @@ type QueryId = Id<"queries">;
 
 async function setup() {
   const t = convexTest({ modules, schema });
-  const staff = (login: string, role: Doc<"staffUsers">["roles"][number]) =>
+  const staffWithRoles = (login: string, roles: Doc<"staffUsers">["roles"]) =>
     t.run((ctx) =>
       ctx.db.insert("staffUsers", {
         active: true,
@@ -38,16 +38,20 @@ async function setup() {
         email: `${login}@example.invalid`,
         emailNormalized: `${login}@example.invalid`,
         name: login,
-        roles: [role],
+        roles,
         updatedAt: 1,
       })
     );
-  const [salesId, spocId, nextSpocId] = await Promise.all([
+  const staff = (login: string, role: Doc<"staffUsers">["roles"][number]) =>
+    staffWithRoles(login, [role]);
+  const [salesId, spocId, nextSpocId, multiId] = await Promise.all([
     staff("sales", "Sales"),
     staff("spoc", "Contracting"),
     staff("nextSpoc", "Contracting"),
+    staffWithRoles("multi", ["Contracting", "Sales"]),
     staff("admin", "Admin"),
     staff("otherSales", "Sales"),
+    staff("ticketingHead", "Head of Ticketing"),
   ]);
   const as = (login: string) =>
     t.withIdentity({ issuer: ISSUER, subject: login, tokenIdentifier: `${ISSUER}|${login}` });
@@ -107,19 +111,21 @@ async function setup() {
   const sentFor = async (queryId: QueryId, login = "sales") =>
     (await as(login).query(api.crm.proposals.listSentForQuery, { queryId })).map(({ id }) => id);
   /** The queries the list row and the opened record offer to send for. */
-  const toSend = async (proposalId: ProposalId) => {
+  const toSendAs = async (login: string, proposalId: ProposalId) => {
     const [list, detail] = await Promise.all([
-      as("spoc").query(api.crm.proposals.listPage, { paginationOpts: FIRST_PAGE }),
-      as("spoc").query(api.crm.proposals.getDetail, { proposalId }),
+      as(login).query(api.crm.proposals.listPage, { paginationOpts: FIRST_PAGE }),
+      as(login).query(api.crm.proposals.getDetail, { proposalId }),
     ]);
     const row = list.page.find(({ id }) => id === proposalId);
     expect(detail?.queriesToSend).toEqual(row?.queriesToSend);
     return row?.queriesToSend.map(({ id }) => id);
   };
+  const toSend = (proposalId: ProposalId) => toSendAs("spoc", proposalId);
   return {
     as,
     confirm,
     lose,
+    multiId,
     newProposal,
     newQuery,
     nextSpocId,
@@ -128,9 +134,11 @@ async function setup() {
     revise,
     send,
     sentFor,
+    spocId,
     statuses,
     t,
     toSend,
+    toSendAs,
   };
 }
 
@@ -331,4 +339,120 @@ test("A deleted proposal's code is never given to another", async () => {
   ]);
   await f.remove(third.id);
   expect((await f.newProposal(queryId)).proposalCode).toBe("P-0004");
+});
+
+test("Creating a linked proposal leaves a decided legacy query's status untouched", async () => {
+  const f = await setup();
+  const [confirmed, lost] = await Promise.all([
+    f.newQuery("Legacy confirmed"),
+    f.newQuery("Legacy lost"),
+  ]);
+  await f.t.run(async (ctx) => {
+    await Promise.all([
+      ctx.db.patch("queries", confirmed, {
+        contractingStatus: "Query Received",
+        salesStatus: "Order Confirmed",
+      }),
+      ctx.db.patch("queries", lost, {
+        contractingStatus: "Query Received",
+        salesStatus: "Order Lost",
+      }),
+    ]);
+  });
+  await f.newProposal(confirmed, lost);
+  expect(await f.statuses(confirmed)).toEqual({
+    contractingStatus: "Query Received",
+    salesStatus: "Order Confirmed",
+  });
+  expect(await f.statuses(lost)).toEqual({
+    contractingStatus: "Query Received",
+    salesStatus: "Order Lost",
+  });
+});
+
+test("Head of Ticketing is not offered Send to Sales for a proposal they cannot send", async () => {
+  const f = await setup();
+  const queryId = await f.newQuery("One");
+  const { id } = await f.newProposal(queryId);
+  expect(await f.toSendAs("spoc", id)).toEqual([queryId]);
+  expect(await f.toSendAs("ticketingHead", id)).toEqual([]);
+});
+
+test("A non-assigned Sales and Contracting user is not offered Send for another SPOC's proposal", async () => {
+  const f = await setup();
+  const { id: queryId } = await f.as("admin").mutation(api.crm.queries.create, {
+    clientName: "Multi owner",
+    contractingStaffId: f.spocId,
+    paxCount: 10,
+    queryType: "MICE",
+    salesOwnerStaffId: f.multiId,
+    travelType: "Domestic Travel",
+  });
+  const { id } = await f.newProposal(queryId);
+  expect(await f.toSendAs("spoc", id)).toEqual([queryId]);
+  expect(await f.toSendAs("multi", id)).toEqual([]);
+});
+
+test("A proposal linked to more than 50 queries still offers Send to Sales for all of them", async () => {
+  const f = await setup();
+  const first = await f.newQuery("First");
+  const { id } = await f.newProposal(first);
+  const extra = await f.t.run(async (ctx) => {
+    const ids: QueryId[] = [];
+    for (let index = 1; index <= 55; index += 1) {
+      const queryId = await ctx.db.insert("queries", {
+        clientName: `Linked ${index}`,
+        contractingOwnerId: f.spocId,
+        contractingStatus: "Query Received",
+        createdAt: Date.now() + index,
+        createdBy: "auth-someone",
+        destination: "Bali",
+        paxCount: 2,
+        queryCode: `Q-L${String(index).padStart(3, "0")}`,
+        queryType: "MICE",
+        salesOwnerId: "auth-someone",
+        salesStatus: "Proposal in discussion",
+        travelType: "Domestic Travel",
+        updatedAt: Date.now() + index,
+      });
+      ids.push(queryId);
+      await ctx.db.insert("proposalQueryLinks", {
+        createdAt: Date.now() + index,
+        createdBy: "test",
+        proposalId: id,
+        queryId,
+      });
+    }
+    return ids;
+  });
+  expect(await f.toSend(id)).toEqual([first, ...extra]);
+});
+
+test("Sales Decision still finds a sent proposal behind more than 100 newer links", async () => {
+  const f = await setup();
+  const queryId = await f.newQuery("Old sent");
+  const { id } = await f.newProposal(queryId);
+  await f.send(id, queryId);
+  await f.t.run(async (ctx) => {
+    const stored = await ctx.db.get("proposals", id);
+    if (!stored) {
+      throw new Error("The proposal is missing");
+    }
+    const { _creationTime, _id, ...proposal } = stored;
+    for (let newer = 1; newer <= 110; newer += 1) {
+      const proposalId = await ctx.db.insert("proposals", {
+        ...proposal,
+        createdAt: Date.now() + newer,
+        proposalCode: `P-2${newer}`,
+        status: "Draft",
+      });
+      await ctx.db.insert("proposalQueryLinks", {
+        createdAt: Date.now() + newer,
+        createdBy: "test",
+        proposalId,
+        queryId,
+      });
+    }
+  });
+  expect(await f.sentFor(queryId)).toEqual([id]);
 });

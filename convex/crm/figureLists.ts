@@ -1,5 +1,5 @@
 import type { Doc } from "../_generated/dataModel";
-import { resolveContractingPipelineColumn } from "./contractingPipelinePolicy";
+import { finalOrderOutcome, resolveContractingPipelineColumn } from "./contractingPipelinePolicy";
 import { hasOutstandingInvoiceBalance } from "./invoiceOutstandingPolicy";
 import { shiftCalendarDate } from "./referenceTimePolicy";
 
@@ -59,6 +59,9 @@ type SalesNeed = "dates" | "decision" | "destination" | "handoff" | "revision";
 
 /** What an open query waits for from the person who sells it, or null when it waits for nothing. */
 export function salesNeed(query: QueryFacts): SalesNeed | null {
+  if (finalOrderOutcome(query)) {
+    return null;
+  }
   if (query.salesStatus !== "Proposal in discussion") {
     return "revision";
   }

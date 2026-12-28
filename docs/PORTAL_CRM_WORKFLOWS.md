@@ -123,11 +123,14 @@ Send to Sales targets exactly one `{ proposalId, queryId, proposalRevision }` pa
 immutable handoff snapshot before the command receipt. Sales can confirm only the current revision
 handed to that Query; editable browser prices and a newer unhanded Proposal revision are rejected.
 A shared proposal is sent once for each linked query, with one Send to Sales per query that still
-waits for the current revision. A query that is confirmed or lost cannot be sent a proposal, and the
-refusal names it; the other linked queries can still receive the new revision.
+waits for the current revision. The server reads up to 400 linked queries for these Send actions. A
+query that is confirmed or lost cannot be sent a proposal, and the refusal names it; the other
+linked queries can still receive the new revision.
 
-Sales Decision lists the proposals sent to Sales for that query, whatever their age or how many
-queries share them. It reads them from the server for the query, not from the page's proposal list.
+Sales Decision lists the proposals sent to Sales for that query from the server, not from the page's
+proposal list. It scans the 400 newest proposal links for the query, so sharing a proposal with
+other queries does not hide it; a proposal is listed only while it is Sent and its link matches the
+current proposal revision.
 The retired `proposals.markSent`, `proposals.markAccepted` and generic `queries.updateStatus`
 capabilities are no longer exposed; a call to any of them fails as an unknown function.
 

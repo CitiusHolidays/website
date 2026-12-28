@@ -2,6 +2,7 @@ import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { finalOrderOutcome } from "./contractingPipelinePolicy";
 import {
+  canEditProposalRecord,
   canSeeDepartmentRecords,
   canSeeProposalRecord,
   canSeeQueryRecord,
@@ -16,6 +17,7 @@ import {
   applyCrmCreatedAtIndexRange,
   applyCrmCursorFilters,
   boundedPaginationOptions,
+  CRM_LIST_MAX_ROWS_READ,
   compactPageItems,
   mapInBoundedBatches,
 } from "./paginationPolicy";
@@ -191,8 +193,7 @@ export function projectProposalListRow(
   };
 }
 
-const QUERIES_TO_SEND_LIMIT = 50;
-const SENT_PROPOSALS_LIMIT = 100;
+const PROPOSAL_LINK_SCAN_LIMIT = CRM_LIST_MAX_ROWS_READ;
 
 /** The linked Queries this Proposal, as it stands now, can still be sent to Sales for. */
 async function queriesToSend(ctx: QueryCtx, access: PortalAccess, proposal: Doc<"proposals">) {
@@ -203,20 +204,32 @@ async function queriesToSend(ctx: QueryCtx, access: PortalAccess, proposal: Doc<
   const links = await ctx.db
     .query("proposalQueryLinks")
     .withIndex("by_proposalId", (query) => query.eq("proposalId", proposal._id))
-    .take(QUERIES_TO_SEND_LIMIT);
-  const waiting = links.filter((link) => link.handedOffRevision !== proposalRevision(proposal));
-  const queries = await mapInBoundedBatches(
-    waiting,
-    async (link) => await ctx.db.get("queries", link.queryId)
-  );
-  return compactPageItems(queries).flatMap((query) =>
-    canSeeQueryRecord(access, query) && !finalOrderOutcome(query)
+    .take(PROPOSAL_LINK_SCAN_LIMIT);
+  const linked = await mapInBoundedBatches(links, async (link) => ({
+    link,
+    query: await ctx.db.get("queries", link.queryId),
+  }));
+  const linkedQueries = compactPageItems(linked.map(({ query }) => query));
+  if (proposal.queryId && !linkedQueries.some((query) => query._id === proposal.queryId)) {
+    const primaryQuery = await ctx.db.get("queries", proposal.queryId);
+    if (primaryQuery) {
+      linkedQueries.push(primaryQuery);
+    }
+  }
+  if (!canEditProposalRecord(access, proposal, linkedQueries)) {
+    return [];
+  }
+  return linked.flatMap(({ link, query }) =>
+    query &&
+    link.handedOffRevision !== proposalRevision(proposal) &&
+    canSeeQueryRecord(access, query) &&
+    !finalOrderOutcome(query)
       ? [{ id: query._id, queryCode: query.queryCode }]
       : []
   );
 }
 
-/** Read by Query, so neither the age of a Proposal nor the other Queries it is linked to hide it. */
+/** Read by Query, so the page's Proposal list does not decide which sent Proposals it offers. */
 export async function handleProposalsSentForQuery(ctx: QueryCtx, args: { queryId: string }) {
   const access = await requireAnyPermission(ctx, [
     PERMISSIONS.VIEW_PROPOSALS,
@@ -231,7 +244,7 @@ export async function handleProposalsSentForQuery(ctx: QueryCtx, args: { queryId
     .query("proposalQueryLinks")
     .withIndex("by_queryId", (query) => query.eq("queryId", linkedQuery._id))
     .order("desc")
-    .take(SENT_PROPOSALS_LIMIT);
+    .take(PROPOSAL_LINK_SCAN_LIMIT);
   const sent = await mapInBoundedBatches(links, async (link) => {
     const proposal = await ctx.db.get("proposals", link.proposalId);
     return proposal?.status === "Sent" &&

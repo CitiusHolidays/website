@@ -2,6 +2,7 @@ import { ConvexError } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import type { RuntimeObject } from "../lib/runtimeValues";
+import { finalOrderOutcome } from "./contractingPipelinePolicy";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import {
   canEditProposalRecord,
@@ -79,6 +80,11 @@ function computeProposalCostPrice(
   visaCostPerPax = 0
 ) {
   return Math.max(landCostPerPax, 0) + Math.max(airfarePerPax, 0) + Math.max(visaCostPerPax, 0);
+}
+
+/** A query that is still in Query Received moves on unless an order is already decided. */
+function movesToProposalInProgress(linkedQuery: Doc<"queries">) {
+  return linkedQuery.contractingStatus === "Query Received" && !finalOrderOutcome(linkedQuery);
 }
 
 function normalizeTaxRate(value: number) {
@@ -220,7 +226,7 @@ export async function handleCreateProposal(ctx: MutationCtx, args: CreateProposa
     syncProposalQueryLinks(ctx, id, linkedQueries, access.authUserId ?? "unknown"),
     Promise.all(
       linkedQueries.flatMap((linkedQuery) =>
-        linkedQuery.contractingStatus === "Query Received"
+        movesToProposalInProgress(linkedQuery)
           ? [
               patchWithE2eOwnership(ctx, "queries", linkedQuery._id, {
                 contractingStatus: "Proposal in progress",
@@ -244,7 +250,7 @@ export async function handleCreateProposal(ctx: MutationCtx, args: CreateProposa
   ]);
   await Promise.all(
     linkedQueries.flatMap((linkedQuery) =>
-      linkedQuery.contractingStatus === "Query Received"
+      movesToProposalInProgress(linkedQuery)
         ? [scheduleCrmMetricSync(ctx, "queries", String(linkedQuery._id))]
         : []
     )
