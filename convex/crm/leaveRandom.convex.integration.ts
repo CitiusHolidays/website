@@ -81,8 +81,10 @@ async function office() {
 interface Leave {
   approved: boolean;
   days: number;
+  endDate: string;
   fiscalYear: string;
   leaveType: Counted;
+  startDate: string;
 }
 
 function randomDates(random: RandomCase) {
@@ -119,13 +121,23 @@ const ACTIONS = {
     const leaveType = random.pick(COUNTED);
     const fiscalYear = fiscalYearForDate(dates.startDate);
     const days = inclusiveLeaveDays(dates.startDate, dates.endDate);
+    const overlaps = [...leaves.values()].some(
+      (row) => row.startDate <= dates.endDate && row.endDate >= dates.startDate
+    );
     const allowed =
-      days <= ALLOWED[leaveType].atOnce && days <= left(leaves, fiscalYear, leaveType);
+      !overlaps && days <= ALLOWED[leaveType].atOnce && days <= left(leaves, fiscalYear, leaveType);
     const { answer, leaveId } = await lab.ask({ ...dates, leaveType });
     random.note(`ask for ${leaveType} ${dates.startDate} to ${dates.endDate}: ${answer}`);
     expect(leaveId !== undefined).toBe(allowed);
     if (leaveId) {
-      leaves.set(leaveId, { approved: false, days, fiscalYear, leaveType });
+      leaves.set(leaveId, {
+        approved: false,
+        days,
+        endDate: dates.endDate,
+        fiscalYear,
+        leaveType,
+        startDate: dates.startDate,
+      });
     }
   },
   delete: async (lab: Office, leaves: Leaves, random: RandomCase) => {
@@ -173,9 +185,7 @@ test("Asking, approving, refusing and deleting always leaves the right balance",
 });
 
 describe("Privilege leave", () => {
-  // Known bug 12: the first approved Privilege leave of a year takes one day too many. This starts
-  // to fail once that is fixed; drop `.fails` then.
-  test.fails("takes the days asked for, from the first leave of the year", async () => {
+  test("takes the days asked for, from the first leave of the year", async () => {
     const lab = await office();
     const before = await lab.balance("2026-2027", "Privilege");
     const { answer, leaveId } = await lab.ask({
@@ -220,9 +230,7 @@ describe("Changing an approved leave", () => {
     expect(await lab.balance("2026-2027", "Sick")).toEqual({ available: 0, used: 10 });
   });
 
-  // A rule Citius set after these tests were written, and the CRM does not keep yet. This starts to
-  // fail once it is built; drop `.fails` then.
-  test.fails("is refused when the balance does not cover it", async () => {
+  test("is refused when the balance does not cover it", async () => {
     const { changeEnd, lab } = await twoDaysLeft();
     expect(await changeEnd("2026-12-14")).not.toBe("saved");
     expect(await lab.balance("2026-2027", "Sick")).toEqual({ available: 2, used: 8 });

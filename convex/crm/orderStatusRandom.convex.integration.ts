@@ -204,22 +204,11 @@ async function decision({ look }: Office) {
   return { contractingStatus, leadStage, lostReason, offers, salesStatus };
 }
 
-/**
- * Known faults: each of these still puts the Contracting Status of a decided order back to an
- * earlier one. When one is fixed its test below starts to fail; take the step out of this list then
- * and both tests cover it.
- */
-const REOPENS_A_DECIDED_ORDER: readonly Step[] = [
-  "choose another Contracting person",
-  "edit the proposal and send it again",
-  "send another proposal",
-  "send the proposal",
-  "submit to Contracting",
-];
 const AFTER_THE_DECISION: readonly Step[] = [
   "choose another Contracting person",
   "edit the proposal and send it again",
   "send another proposal",
+  "send the proposal",
   "submit to Contracting",
   "write a proposal",
   "update the Contracting progress",
@@ -252,10 +241,9 @@ describe("Order Confirmed and Order Lost are final", () => {
       const lab = await office();
       // SAFETY: the keys of `steps` are exactly the steps.
       const every = Object.keys(lab.steps) as Step[];
-      const safe = every.filter((step) => !REOPENS_A_DECIDED_ORDER.includes(step));
       let decided: Decided | undefined;
       for (let count = 0; count < 16; count += 1) {
-        const step = random.pick(decided ? safe : every);
+        const step = random.pick(every);
         const result = await outcome(lab.steps[step](random));
         random.note(`${step}: ${result}`);
         const made = result === "saved" ? decidedBy(step) : undefined;
@@ -270,8 +258,7 @@ describe("Order Confirmed and Order Lost are final", () => {
 
   describe.each(["confirmed", "lost"] as const)("After the order is %s", (decided) => {
     for (const step of AFTER_THE_DECISION) {
-      const check = REOPENS_A_DECIDED_ORDER.includes(step) ? test.fails : test;
-      check(`${step} leaves it ${decided}`, async () => {
+      test(`${step} leaves it ${decided}`, async () => {
         const lab = await office();
         await lab.steps["write a proposal"]();
         await lab.steps["send the proposal"]();

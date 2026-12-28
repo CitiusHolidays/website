@@ -132,9 +132,7 @@ describe("visa records", () => {
     expect(await visaOf(w, w.elsewhere.travellerId)).not.toBeNull();
   });
 
-  // Found by this test, not on the list of known faults: `deleteVisaRecord` always writes
-  // "Not Started". Drop `.fails` with the fix.
-  test.fails("deleting the record of a traveller who needs no visa leaves Not Required", async () => {
+  test("deleting the record of a traveller who needs no visa leaves Not Required", async () => {
     const w = await world("admin");
     const { travellerId, visaRecordId } = w.mine;
     await w.actor.mutation(api.crm.travellers.update, { travellerId, visaRequired: false });
@@ -191,9 +189,7 @@ describe("seats", () => {
     ]);
   });
 
-  // Found by these tests, not on the list of known faults: only assigning writes a ticket's
-  // seat, nothing takes it off again. Drop `.fails` with the fix.
-  test.fails("a seat given to someone else leaves the first traveller's ticket", async () => {
+  test("a seat given to someone else leaves the first traveller's ticket", async () => {
     const w = await world("admin");
     const { id } = await assign(w, w.mine.travellerId, "14C");
     await w.actor.mutation(ticketing.updateSeatAllocation, {
@@ -203,7 +199,7 @@ describe("seats", () => {
     expect(await seatOnTicket(w, w.theirs.ticketId)).toBe("14C");
     expect(await seatOnTicket(w, w.mine.ticketId)).toBe("none");
   });
-  test.fails("a released seat leaves the ticket", async () => {
+  test("a released seat leaves the ticket", async () => {
     const w = await world("admin");
     const { id } = await assign(w, w.mine.travellerId, "14C");
     await w.actor.mutation(ticketing.updateSeatAllocation, {
@@ -212,7 +208,7 @@ describe("seats", () => {
     });
     expect(await seatOnTicket(w, w.mine.ticketId)).toBe("none");
   });
-  test.fails("a deleted seat leaves the ticket", async () => {
+  test("a deleted seat leaves the ticket", async () => {
     const w = await world("admin");
     const { id } = await assign(w, w.mine.travellerId, "14C");
     await w.actor.mutation(ticketing.removeSeatAllocation, { seatAllocationId: id });

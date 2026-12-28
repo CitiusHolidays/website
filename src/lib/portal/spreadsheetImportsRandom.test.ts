@@ -17,14 +17,6 @@ import {
   workbookFromSheets,
 } from "./workbookAdapter";
 
-// The dates here are read on the clock of whoever runs them, as the upload window does. Some zones
-// (Pacific/Apia, Pacific/Kiritimati) changed offset sign, so probe every year the tests generate.
-const CLOCKS = Array.from({ length: 2060 - 1930 + 1 }, (_, index) =>
-  new Date(1930 + index, 5, 12).getTimezoneOffset()
-);
-const AHEAD_OF_UTC = CLOCKS.some((clock) => clock < 0);
-const BEHIND_UTC = CLOCKS.some((clock) => clock > 0);
-const OFF_UTC = CLOCKS.some((clock) => clock !== 0);
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 const two = (value: number) => String(value).padStart(2, "0");
@@ -72,8 +64,7 @@ test("A date in numbers is read as the day it shows", async () => {
   });
 });
 
-// Known bug 2: behind UTC, an Excel date cell is read a day early. A date cell holds its day in UTC.
-(BEHIND_UTC ? test.failing : test)("An Excel date cell is read as the day it shows", async () => {
+test("An Excel date cell is read as the day it shows", async () => {
   await forRandomCases(20, async (random) => {
     const days = Array.from({ length: 20 }, () => randomDay(random));
     const cells = days.map(({ day, month, year }) => new Date(Date.UTC(year, month - 1, day)));
@@ -81,21 +72,15 @@ test("A date in numbers is read as the day it shows", async () => {
   });
 });
 
-// Known bug 2: ahead of UTC, as in India, a day typed with its month's name is saved a day early.
-// Whoever fixes it drops the marker.
-(AHEAD_OF_UTC ? test.failing : test)(
-  "A date with its month's name is read as that day",
-  async () => {
-    await forRandomCases(20, async (random) => {
-      const days = Array.from({ length: 20 }, () => randomDay(random));
-      const cells = days.map((day) => random.pick(NAMED_MONTH_FORMATS)(day));
-      expect(await birthDates(cells)).toEqual(days.map((day) => day.iso));
-    });
-  }
-);
+test("A date with its month's name is read as that day", async () => {
+  await forRandomCases(20, async (random) => {
+    const days = Array.from({ length: 20 }, () => randomDay(random));
+    const cells = days.map((day) => random.pick(NAMED_MONTH_FORMATS)(day));
+    expect(await birthDates(cells)).toEqual(days.map((day) => day.iso));
+  });
+});
 
-// Known bug 2: off UTC, a time in an Excel time cell is read hours wrong.
-(OFF_UTC ? test.failing : test)("A flight time in a time cell is the time it shows", async () => {
+test("A flight time in a time cell is the time it shows", async () => {
   await forRandomCases(20, async (random) => {
     const times = Array.from({ length: 10 }, () => [random.int(0, 23), random.int(0, 59)]);
     const rows = times.map(([hour, minute], index) => [

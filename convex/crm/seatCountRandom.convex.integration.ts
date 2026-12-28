@@ -72,7 +72,9 @@ async function takeStep(lab: World, random: RandomCase) {
   const maybe = (ids: string[]) =>
     ids.length === 0 || random.chance(4) ? undefined : random.pick(ids);
   const ticketStatus = random.pick(STATUSES);
-  let assigned: { seatNumber: string; travellerId: Id<"travellers"> } | undefined;
+  let assigned:
+    | { pnrId?: Id<"pnrs">; seatNumber: string; travellerId: Id<"travellers"> }
+    | undefined;
   const steps = {
     "add a ticket": () =>
       actor.mutation(api.crm.ticketing.createTicket, {
@@ -83,12 +85,13 @@ async function takeStep(lab: World, random: RandomCase) {
         travellerId: maybe(travellerIds),
       }),
     "assign a seat": () => {
+      const pnrId = maybe(pnrIds);
       const travellerId = random.pick(travellerIds);
       const seatNumber = `${random.int(1, 40)}C`;
-      assigned = { seatNumber, travellerId };
+      assigned = { pnrId, seatNumber, travellerId };
       return actor.mutation(api.crm.ticketing.saveSeatAllocation, {
         jobCardId,
-        pnrId: maybe(pnrIds),
+        pnrId,
         seatNumber,
         status: "Assigned",
         travellerId,
@@ -143,7 +146,11 @@ async function takeStep(lab: World, random: RandomCase) {
   const assignment = assigned;
   if (assignment && result === "saved") {
     const after = await rows(lab);
-    const theirs = after.tickets.filter((ticket) => ticket.travellerId === assignment.travellerId);
+    const theirs = after.tickets.filter(
+      (ticket) =>
+        ticket.travellerId === assignment.travellerId &&
+        (!(ticket.pnrId && assignment.pnrId) || ticket.pnrId === assignment.pnrId)
+    );
     expect(theirs.map((ticket) => ticket.seatNumber)).toEqual(
       theirs.map(() => assignment.seatNumber)
     );
@@ -208,19 +215,19 @@ describe("Issued Seats", () => {
       await expectSeatsToMatch(lab);
     });
 
-    test.fails("an issued ticket is deleted", async () => {
+    test("an issued ticket is deleted", async () => {
       const { lab, ticketIds } = await deskWithIssuedTickets();
       await lab.actor.mutation(api.crm.ticketing.removeTicket, { ticketId: ticketIds[0] ?? "" });
       await expectSeatsToMatch(lab);
     });
 
-    test.fails("several issued tickets are deleted together", async () => {
+    test("several issued tickets are deleted together", async () => {
       const { lab, ticketIds } = await deskWithIssuedTickets();
       await lab.actor.mutation(api.crm.ticketing.removeManyTickets, { ticketIds });
       await expectSeatsToMatch(lab);
     });
 
-    test.fails("a traveller with issued tickets is deleted", async () => {
+    test("a traveller with issued tickets is deleted", async () => {
       const { lab } = await deskWithIssuedTickets();
       await lab.actor.mutation(api.crm.travellers.remove, { travellerId: lab.mine.withoutVisaId });
       await expectSeatsToMatch(lab);
@@ -228,8 +235,6 @@ describe("Issued Seats", () => {
   });
 });
 
-// Two rules Citius set after these tests were written, and the CRM does not keep yet. Each `.fails`
-// here starts to fail once its rule is built; drop it then.
 describe("A PNR refuses", () => {
   const seat = (lab: World, pnrId: string, travellerId: string) =>
     outcome(
@@ -244,7 +249,7 @@ describe("A PNR refuses", () => {
   const holding14C = async (lab: World, pnrId: string) =>
     (await rows(lab)).seats.filter((row) => row.pnrId === pnrId && row.seatNumber === "14C").length;
 
-  test.fails("a seat number that another of its travellers has", async () => {
+  test("a seat number that another of its travellers has", async () => {
     const lab = await desk();
     await seat(lab, lab.emptyPnrId, lab.mine.travellerId);
     await seat(lab, lab.emptyPnrId, lab.mine.withoutVisaId);
@@ -276,11 +281,11 @@ describe("A PNR refuses", () => {
       travellerId: lab.mine.withoutVisaId,
     });
 
-  test.fails("a new issued ticket beyond its Total Seats", async () => {
+  test("a new issued ticket beyond its Total Seats", async () => {
     await issueOneTooMany((lab) => ticket(lab, "Issued"));
   });
 
-  test.fails("to issue a waiting ticket beyond its Total Seats", async () => {
+  test("to issue a waiting ticket beyond its Total Seats", async () => {
     await issueOneTooMany(async (lab) => {
       const { id } = await ticket(lab, "Pending Issue");
       return await lab.actor.mutation(api.crm.ticketing.updateTicketStatus, {
