@@ -135,8 +135,8 @@ function RequestComposer({ job }: { job: FeedbackJob }) {
         Ask travellers for feedback
       </h3>
       <p className="mt-0.5 text-[length:var(--portal-meta-size)] text-brand-muted">
-        Create a link for this tour. Anyone with it can submit feedback until it expires or you
-        revoke it.
+        Create a link for this tour. Anyone with it can submit feedback until it expires, it is
+        full, or you revoke it.
       </p>
       <PortalForm className="mt-4" onSubmit={make}>
         <fieldset

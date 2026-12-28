@@ -70,3 +70,11 @@ test("A link that takes no more answers reads as full, not as open", () => {
   expect(states[0]).toStartWith("Open until ");
   expect(states[1]).toBe("Full. Create another link for more answers · 300 responses");
 });
+
+test("Helper copy names the full-link limit beside expiry and revoke", () => {
+  const helper = document.querySelector('section[aria-labelledby="ask-travellers"] > p');
+  const copy = helper?.textContent.replace(/\s+/g, " ").trim();
+  expect(copy).toContain(
+    "Anyone with it can submit feedback until it expires, it is full, or you revoke it."
+  );
+});
