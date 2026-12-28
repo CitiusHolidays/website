@@ -34,10 +34,12 @@ The tests run in the conditions staff and the live server work in. `bun run test
 runs the Bun tests on India time, where a date read on the wrong clock lands a day
 early, and the coverage run repeats them in UTC, which is the hosted app's clock.
 Set `TZ` to try another. The Convex integration tests stay in UTC, as Convex does,
-and `config/test/overlapping-database.setup.ts` makes every database call answer a
-moment later, as it does live. Calls started together with `Promise.all` then all
-look before any of them writes, whichever has less to do first. Two separate saves
-still run one after the other, because Convex guarantees that itself.
+and `config/test/overlapping-database.setup.ts` delays asynchronous Convex runtime
+syscalls (reads, writes, scheduling, storage and auth) by one event-loop turn, as
+calls answer against the live database. Synchronous runtime syscalls are not
+delayed. Calls started together with `Promise.all` then all look before any of them
+writes, whichever has less to do first. Two separate saves still run one after the
+other, because Convex guarantees that itself.
 
 Credential-dependent Playwright skips are not passing interaction evidence.
 Use the strict mode documented in [E2E testing](E2E_TESTING.md) when a run is

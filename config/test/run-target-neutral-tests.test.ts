@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { classifyTargetNeutralTestArgs, STAFF_TIME_ZONE } from "./run-target-neutral-tests";
+import { buildCoverageEnv } from "../release/coverage-ratchet";
+import {
+  buildBunLaneEnv,
+  classifyTargetNeutralTestArgs,
+  STAFF_TIME_ZONE,
+} from "./run-target-neutral-tests";
 
 describe("Target-neutral test runner selection", () => {
   test("Composes both lanes only for the unfiltered broad command", () => {
@@ -32,13 +37,19 @@ describe("Target-neutral test runner selection", () => {
   });
 
   test("Runs the tests on the staff clock and measures coverage on the hosted app's", () => {
-    const runner = readFileSync("config/test/run-target-neutral-tests.ts", "utf8");
-    const coverage = readFileSync("config/release/coverage-ratchet.ts", "utf8");
     const workflow = readFileSync(".github/workflows/hosted-quality.yml", "utf8");
+    const inherited = { CI: "1", PATH: "/usr/bin" };
 
     expect(STAFF_TIME_ZONE).toBe("Asia/Kolkata");
-    expect(runner).toContain("TZ: process.env.TZ || STAFF_TIME_ZONE");
-    expect(coverage).toContain('TZ: "UTC"');
+    expect(buildBunLaneEnv(inherited)).toEqual({ ...inherited, TZ: "Asia/Kolkata" });
+    expect(buildBunLaneEnv({ ...inherited, TZ: "" })).toEqual({
+      ...inherited,
+      TZ: "Asia/Kolkata",
+    });
+    for (const zone of ["Asia/Kolkata", "UTC", "America/New_York"]) {
+      expect(buildBunLaneEnv({ ...inherited, TZ: zone })).toEqual({ ...inherited, TZ: zone });
+      expect(buildCoverageEnv({ ...inherited, TZ: zone })).toEqual({ ...inherited, TZ: "UTC" });
+    }
     // A TZ set for the whole workflow would put both runs on the same clock.
     expect(workflow).not.toContain(" TZ:");
   });

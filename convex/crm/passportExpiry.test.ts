@@ -40,9 +40,11 @@ describe("NormalizePassportExpiryDate", () => {
     expect(normalizePassportExpiryDate("2028-03-15")).toBe("2028-03-15");
   });
 
-  // Known bug 2: on the staff clock this comes back a day early. Whoever fixes it drops the marker.
-  const onUtcClock = new Date(2028, 2, 15).getTimezoneOffset() === 0;
-  (onUtcClock ? test : test.failing)("Parses human-readable dates", () => {
+  // Known bug 2: in zones east of UTC, parsing "15 Mar 2028" at local midnight shifts it to the
+  // previous UTC day and the result comes back a day early. UTC and west-of-UTC clocks stay on
+  // 2028-03-15, so the assertion passes there. Whoever fixes the bug drops the marker.
+  const shiftsBackADay = new Date(2028, 2, 15).getTimezoneOffset() < 0;
+  (shiftsBackADay ? test.failing : test)("Parses human-readable dates", () => {
     expect(normalizePassportExpiryDate("15 Mar 2028")).toBe("2028-03-15");
   });
 });

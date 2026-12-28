@@ -7,6 +7,11 @@ import { spawnSync } from "node:child_process";
  */
 export const STAFF_TIME_ZONE = "Asia/Kolkata";
 
+/** Child environment for the Bun lane: keep an explicit TZ, otherwise use the staff clock. */
+export function buildBunLaneEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  return { ...env, TZ: env.TZ || STAFF_TIME_ZONE };
+}
+
 const CONVEX_INTEGRATION_PATTERN = /\.convex\.integration\.[cm]?[jt]sx?$/;
 
 export function classifyTargetNeutralTestArgs(args: string[]) {
@@ -51,7 +56,7 @@ if (import.meta.main) {
           "--path-ignore-patterns=e2e/public/**",
           ...args,
         ],
-        { ...process.env, TZ: process.env.TZ || STAFF_TIME_ZONE }
+        buildBunLaneEnv(process.env)
       );
       if (status !== 0) {
         process.exit(status);

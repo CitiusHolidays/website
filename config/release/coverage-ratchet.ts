@@ -200,6 +200,11 @@ function verifyBranchContracts(root: string, contracts: BranchContract[]) {
   return { covered, findings, mode: "executed-contracts" as const, total };
 }
 
+/** Child environment for coverage: always the hosted app's UTC clock, whatever the caller set. */
+export function buildCoverageEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  return { ...env, TZ: "UTC" };
+}
+
 function runCoverage(root: string, lcovPath: string) {
   const started = performance.now();
   const result = spawnSync(
@@ -214,7 +219,7 @@ function runCoverage(root: string, lcovPath: string) {
       `--coverage-dir=${dirname(lcovPath)}`,
     ],
     // The Tests gate runs these on the staff clock, so this run keeps the hosted app's.
-    { cwd: root, env: { ...process.env, TZ: "UTC" }, stdio: "inherit" }
+    { cwd: root, env: buildCoverageEnv(process.env), stdio: "inherit" }
   );
   if (result.status !== 0) {
     throw new Error(`Coverage test suite failed with exit ${result.status ?? "unknown"}`);

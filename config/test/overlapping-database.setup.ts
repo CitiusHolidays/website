@@ -21,19 +21,26 @@ declare global {
   var Convex: Syscalls;
 }
 const live = globalThis.Convex;
-const answerAtOnce = Object.getOwnPropertyDescriptor(live, "asyncSyscall");
-if (!answerAtOnce?.get) {
-  throw new Error("convex-test no longer exposes asyncSyscall as a getter: update this setup file");
+const installed = Symbol.for("citius.overlappingDatabaseSetupInstalled");
+if (!Reflect.has(live, installed)) {
+  const answerAtOnce = Object.getOwnPropertyDescriptor(live, "asyncSyscall");
+  if (!answerAtOnce?.get) {
+    throw new Error(
+      "convex-test no longer exposes asyncSyscall as a getter: update this setup file"
+    );
+  }
+  Object.defineProperty(live, "asyncSyscall", {
+    ...answerAtOnce,
+    configurable: true,
+    get() {
+      const call: Syscalls["asyncSyscall"] = answerAtOnce.get?.call(live);
+      return async (op: string, args: string) => {
+        await new Promise<void>((resolve) => {
+          answerLater(resolve);
+        });
+        return call(op, args);
+      };
+    },
+  });
+  Object.defineProperty(live, installed, { value: true });
 }
-Object.defineProperty(live, "asyncSyscall", {
-  configurable: true,
-  get() {
-    const call: Syscalls["asyncSyscall"] = answerAtOnce.get?.call(live);
-    return async (op: string, args: string) => {
-      await new Promise<void>((resolve) => {
-        answerLater(resolve);
-      });
-      return call(op, args);
-    };
-  },
-});
