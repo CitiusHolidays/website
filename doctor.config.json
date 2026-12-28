@@ -73,7 +73,8 @@
           "src/components/portal/workspace/modals/CommercialFileUploadEditor.tsx",
           "src/components/portal/workspace/officeCheckIn/OfficeStaffDialog.tsx",
           "src/lib/portal/passengerImportClient.ts",
-          "src/lib/cashfree/webhook.ts"
+          "src/lib/cashfree/webhook.ts",
+          "test-helpers/randomCases.ts"
         ],
         "rules": ["react-doctor/async-await-in-loop"]
       },
@@ -167,6 +168,7 @@
           "convex/crm/invoiceOutstandingProjection.convex.integration.ts",
           "convex/crm/jobCards.convex.integration.ts",
           "convex/crm/leaveLapse.convex.integration.ts",
+          "convex/crm/leaveRandom.convex.integration.ts",
           "convex/crm/lib/e2eOwnership.ts",
           "convex/crm/lib/notifications.ts",
           "convex/crm/metricAggregates.ts",
@@ -178,6 +180,7 @@
           "convex/crm/officeCheckIns.convex.integration.ts",
           "convex/crm/operationalControls.convex.integration.ts",
           "convex/crm/ops.ts",
+          "convex/crm/orderStatusRandom.convex.integration.ts",
           "convex/crm/passengerExportDownload.convex.integration.ts",
           "convex/crm/passportNameScan.convex.integration.ts",
           "convex/crm/paymentLinks.convex.integration.ts",
