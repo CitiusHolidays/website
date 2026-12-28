@@ -40,8 +40,10 @@ async function setup({ projected }: { projected: boolean }) {
     );
     return { as: t.withIdentity({ subject, tokenIdentifier: authUserId }), authUserId, staffId };
   };
-  const asha = await person("asha", ["Sales", "Operations"]);
-  const dev = await person("dev", ["Sales"]);
+  const [asha, dev] = await Promise.all([
+    person("asha", ["Sales", "Operations"]),
+    person("dev", ["Sales"]),
+  ]);
   if (projected) {
     await t.run((ctx) =>
       ctx.db.insert("notificationUnreadProjectionReadiness", {

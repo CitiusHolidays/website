@@ -69,7 +69,7 @@ async function takeStep(lab: World, random: RandomCase) {
   const deletableTravellerIds = travellerIds.filter(
     (id) => !tickets.some((ticket) => ticket.travellerId === id && ticket.ticketStatus === "Issued")
   );
-  const maybe = (ids: string[]) =>
+  const maybe = <T>(ids: T[]) =>
     ids.length === 0 || random.chance(4) ? undefined : random.pick(ids);
   const ticketStatus = random.pick(STATUSES);
   let assigned:
