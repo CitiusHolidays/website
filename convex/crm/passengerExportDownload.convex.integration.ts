@@ -2,6 +2,7 @@
 import ExcelJS from "exceljs";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
+import type { Doc } from "../_generated/dataModel";
 import { NOW, outcome, type World, world } from "./groupWrites.fixture";
 
 // Synthetic data only. A download of the traveller list, from the button to the file.
@@ -9,6 +10,25 @@ import { NOW, outcome, type World, world } from "./groupWrites.fixture";
 const COMMAND_ID = "00000000-0000-4000-8000-000000000001";
 const DAY = 86_400_000;
 const { getPassengerExportDownload, startPassengerExport } = api.crm.importActions;
+
+const addStaff = async (w: World, key: string, roles: Doc<"staffUsers">["roles"]) => {
+  const issuer = "https://passenger-export.test";
+  const email = `${key}@passenger-export.test`;
+  const authUserId = `${issuer}|${key}`;
+  await w.t.run((ctx) =>
+    ctx.db.insert("staffUsers", {
+      active: true,
+      authUserId,
+      createdAt: NOW,
+      email,
+      emailNormalized: email,
+      name: `Synthetic ${key}`,
+      roles,
+      updatedAt: NOW,
+    })
+  );
+  return w.t.withIdentity({ email, issuer, subject: key, tokenIdentifier: authUserId });
+};
 
 beforeEach(() => {
   vi.stubEnv("ENCRYPTION_KEY", btoa("0".repeat(32)));
@@ -111,6 +131,31 @@ describe("downloading the traveller list", () => {
     vi.setSystemTime(NOW + 30 * DAY);
     expect(await outcome(w.actor.action(getPassengerExportDownload, { operationId }))).toBe(
       "Export file is not ready"
+    );
+  });
+  test("a role that cannot view passenger exports cannot start one", async () => {
+    const w = await world("admin");
+    serveStoredFiles(w);
+    const seller = await addStaff(w, "seller", ["Sales"]);
+    expect(
+      await outcome(
+        seller.action(startPassengerExport, {
+          commandId: COMMAND_ID,
+          exportKind: "traveller",
+          jobCardId: w.jobCardId,
+        })
+      )
+    ).toBe("FORBIDDEN");
+    expect(await w.t.run((ctx) => ctx.db.query("passengerExportOperations").collect())).toEqual([]);
+  });
+  test("another Admin cannot download an export they did not start", async () => {
+    const w = await world("admin");
+    serveStoredFiles(w);
+    const otherAdmin = await addStaff(w, "other-admin", ["Admin"]);
+    const { operationId } = await start(w);
+    await finish(w);
+    expect(await outcome(otherAdmin.action(getPassengerExportDownload, { operationId }))).toBe(
+      "FORBIDDEN"
     );
   });
 });

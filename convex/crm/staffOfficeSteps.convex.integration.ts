@@ -233,15 +233,57 @@ describe("sharing a proposal", () => {
     const add = () =>
       admin.actor.mutation(api.crm.proposals.addCollaborator, { proposalId, staffId: second.id });
     await add();
+    expect(await sharedWith()).toEqual([first.id, second.id]);
+    expect(await bellOf(second.id)).toEqual(["Proposal access shared"]);
+    expect(await bellOf(first.id)).toEqual([]);
     await add();
     expect(await sharedWith()).toEqual([first.id, second.id]);
-    expect(await bellOf(second.id)).toContain("Proposal access shared");
-    expect(await bellOf(first.id)).toEqual([]);
     await admin.actor.mutation(api.crm.proposals.removeCollaborator, {
       proposalId,
       staffId: first.id,
     });
     expect(await sharedWith()).toEqual([second.id]);
+  });
+
+  // Pre-existing bug (convex/crm/proposals.ts:242-261): addCollaborator publishes "Proposal access
+  // shared" even when the staff member is already a collaborator. The notification dedupe key
+  // includes Date.now(), so a repeat add after time advances tells the colleague a second time.
+  // Remove `.fails` once addCollaborator stops notifying an existing collaborator.
+  test.fails("adding the same colleague again later does not tell them twice", async () => {
+    const { bellOf, proposal, staff } = setup();
+    const admin = await staff("admin", ["Admin"]);
+    const colleague = await staff("colleague", ["Contracting"]);
+    const proposalId = await proposal();
+    const add = () =>
+      admin.actor.mutation(api.crm.proposals.addCollaborator, {
+        proposalId,
+        staffId: colleague.id,
+      });
+    await add();
+    vi.setSystemTime(NOW + 1000);
+    await add();
+    expect(await bellOf(colleague.id)).toEqual(["Proposal access shared"]);
+  });
+
+  test("someone without a hand in the proposal cannot add or remove collaborators", async () => {
+    const { proposal, staff, t } = setup();
+    const first = await staff("first", ["Contracting"]);
+    const colleague = await staff("colleague", ["Contracting"]);
+    const seller = await staff("seller", ["Sales"]);
+    const outsider = await staff("outsider", ["Contracting"]);
+    const proposalId = await proposal({ collaboratorStaffIds: [first.id] });
+    const sharedWith = async () =>
+      (await t.run((ctx) => ctx.db.get("proposals", proposalId)))?.collaboratorStaffIds;
+    const add = (by: typeof seller, staffId: Id<"staffUsers">) =>
+      outcome(by.actor.mutation(api.crm.proposals.addCollaborator, { proposalId, staffId }));
+    const remove = (by: typeof seller, staffId: Id<"staffUsers">) =>
+      outcome(by.actor.mutation(api.crm.proposals.removeCollaborator, { proposalId, staffId }));
+    expect(await add(seller, colleague.id)).toBe("FORBIDDEN");
+    expect(await add(outsider, colleague.id)).toBe("FORBIDDEN");
+    expect(await sharedWith()).toEqual([first.id]);
+    expect(await remove(seller, first.id)).toBe("FORBIDDEN");
+    expect(await remove(outsider, first.id)).toBe("FORBIDDEN");
+    expect(await sharedWith()).toEqual([first.id]);
   });
 
   test("a colleague who left cannot be added", async () => {
@@ -320,7 +362,9 @@ describe("deciding an expense", () => {
   test("a rejected expense cannot be paid back", async () => {
     const { managerApproves, setStatus, state } = await submitted();
     await managerApproves();
-    expect(await setStatus("Rejected", "Reimbursed")).not.toBe("saved");
+    expect(await setStatus("Rejected", "Reimbursed")).toBe(
+      "Invalid expense lifecycle: Rejected expenses cannot be Reimbursed"
+    );
     expect((await state()).expense?.approvalStatus).toBe("Pending");
   });
 
