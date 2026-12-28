@@ -426,16 +426,17 @@ describe("Google Drive connection", () => {
     ];
     for (const { label, t } of callers) {
       const refusals = [
-        t.query(api.crm.googleDriveConnection.getConnectionStatus, {}),
-        t.action(api.crm.googleDriveConnectionActions.startConnection, {}),
-        t.action(api.crm.googleDriveConnectionActions.disconnect, {}),
-        t.action(api.crm.googleDriveConnectionActions.retryRevocations, {}),
-        t.mutation(api.crm.googleDriveConnection.clearLeftoverTempDocs, {
-          accountEmail: "crm-drive@citius.example",
-        }),
+        () => t.query(api.crm.googleDriveConnection.getConnectionStatus, {}),
+        () => t.action(api.crm.googleDriveConnectionActions.startConnection, {}),
+        () => t.action(api.crm.googleDriveConnectionActions.disconnect, {}),
+        () => t.action(api.crm.googleDriveConnectionActions.retryRevocations, {}),
+        () =>
+          t.mutation(api.crm.googleDriveConnection.clearLeftoverTempDocs, {
+            accountEmail: "crm-drive@citius.example",
+          }),
       ];
-      for (const refusal of refusals) {
-        await expect(refusal, label).rejects.toThrow(/FORBIDDEN|UNAUTHENTICATED|Not authenticated/);
+      for (const call of refusals) {
+        await expect(call(), label).rejects.toThrow(/FORBIDDEN|UNAUTHENTICATED|Not authenticated/);
       }
     }
     expect(await connectionRows(h)).toMatchObject([{ status: "connected" }]);
