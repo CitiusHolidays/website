@@ -2,9 +2,9 @@
 
 import { type LocationReading, needsAwayReason } from "@convex/crm/officeCheckInVerification";
 import { Loader2 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import type { OfficeCheckInAction } from "@/lib/officeCheckIn/contracts";
-import { readLocation } from "@/lib/officeCheckIn/location";
+import { CLOCK_OUT_WAITS, readLocation } from "@/lib/officeCheckIn/location";
 import { useReloadWhenPageBlocksLocation } from "@/lib/officeCheckIn/pagePolicy";
 import {
   chronological,
@@ -12,6 +12,7 @@ import {
   describeCheckInError,
   describeEnforcement,
   describeLocationProblem,
+  describeNextStep,
   describeRule,
   formatOfficeTime,
   formatSessionSpan,
@@ -20,8 +21,10 @@ import {
   type LocationHelpPlatform,
   locationHelpPlatform,
   needsLocationHelp,
+  sharesApproximateLocation,
+  UNCONFIRMED_CLOCK_OUT_COPY,
 } from "@/lib/officeCheckIn/presentation";
-import { submitOfficeCheckIn } from "@/lib/officeCheckIn/submit";
+import { type OfficeCheckInSubmitCode, submitOfficeCheckIn } from "@/lib/officeCheckIn/submit";
 import { Panel } from "../portalWorkspaceListUi";
 import { AwayLocationNote } from "./AwayLocationNote";
 import { AwayReasonPicker } from "./AwayReasonPicker";
@@ -38,6 +41,9 @@ import type { CheckInRecord, MyCheckInStatus } from "./officeCheckInTypes";
 
 type ClockPhase = "idle" | "locating" | "sending";
 
+/** `recheck` sends the same clock-in again while a session is open, to repeat only its check. */
+type ClockPress = OfficeCheckInAction | "recheck";
+
 interface ClockFeedback {
   /** Set when the browser didn't share a location that could have been turned on. */
   locationHelp?: { platform: LocationHelpPlatform | null };
@@ -47,47 +53,106 @@ interface ClockFeedback {
 
 const NOT_REQUESTED: LocationReading = { kind: "not_requested" };
 
-function successMessage(action: OfficeCheckInAction, replayed: boolean) {
-  if (replayed) {
-    return action === "clock_in"
-      ? "You were already clocked in. Nothing changed."
-      : "You were already clocked out. Nothing changed.";
+function submittedRequest(
+  action: OfficeCheckInAction,
+  location: LocationReading,
+  targetCheckInId?: string
+) {
+  if (action === "clock_out" && targetCheckInId !== undefined) {
+    return { action, location, targetCheckInId };
   }
-  return action === "clock_in" ? "Clock-in recorded." : "Clock-out recorded.";
+  return { action, location };
+}
+
+const RECORDED = {
+  clock_in: "Clock-in recorded.",
+  clock_out: "Clock-out recorded.",
+  recheck: "Checked again. Your clock-in time hasn't changed.",
+} satisfies Record<ClockPress, string>;
+
+// A replayed answer means the page is behind the server (the server now picks
+// the office day), so reloading shows the session that already exists.
+const REPLAYED = {
+  clock_in: "You're already clocked in. Reload the page to see your session.",
+  clock_out: "You were already clocked out. Nothing changed.",
+  recheck: "This check-in already passed or has been reviewed. Nothing changed.",
+} satisfies Record<ClockPress, string>;
+
+interface ClockFailureOutcome {
+  feedback: ClockFeedback;
+  unansweredClockOut: boolean;
+}
+
+function clockFailure(
+  code: OfficeCheckInSubmitCode,
+  action: OfficeCheckInAction,
+  hadUnansweredClockOut: boolean
+): ClockFailureOutcome {
+  if (action === "clock_in") {
+    return {
+      feedback: { message: describeCheckInError(code), tone: "error" },
+      unansweredClockOut: false,
+    };
+  }
+  if (code === "NOT_CLOCKED_IN" && hadUnansweredClockOut) {
+    return {
+      feedback: { message: UNCONFIRMED_CLOCK_OUT_COPY, tone: "error" },
+      unansweredClockOut: true,
+    };
+  }
+  return {
+    feedback: { message: describeCheckInError(code), tone: "error" },
+    unansweredClockOut: hadUnansweredClockOut || code === "NO_CONNECTION",
+  };
 }
 
 /**
- * Owns one Clock in / Clock out press: an optional single location reading,
+ * Owns one Clock in, Clock out or Check again press: an optional single location reading,
  * then one POST to the check-in route. A second press while one is running is
  * ignored.
  */
 function useClockAction(needsLocation: boolean) {
   const [phase, setPhase] = useState<ClockPhase>("idle");
+  const [pressed, setPressed] = useState<ClockPress | null>(null);
   const [feedback, setFeedback] = useState<ClockFeedback | null>(null);
   const inFlightRef = useRef(false);
+  // A clock-out that got no answer may still have been recorded; if the next
+  // press finds nothing open, the page tells the person to reload, not that
+  // they were never clocked in.
+  const unansweredClockOutRef = useRef(false);
 
-  const run = async (action: OfficeCheckInAction) => {
+  const run = async (press: ClockPress, targetCheckInId?: string) => {
     if (inFlightRef.current) {
       return;
     }
     inFlightRef.current = true;
+    setPressed(press);
     setFeedback(null);
+    const action = press === "clock_out" ? "clock_out" : "clock_in";
     let location = NOT_REQUESTED;
     if (needsLocation) {
       setPhase("locating");
-      location = await readLocation();
+      location = await readLocation(action === "clock_out" ? CLOCK_OUT_WAITS : {});
     }
     setPhase("sending");
-    const result = await submitOfficeCheckIn({ action, location });
+    const result = await submitOfficeCheckIn(submittedRequest(action, location, targetCheckInId));
     inFlightRef.current = false;
     setPhase("idle");
     if (!result.ok) {
-      setFeedback({ message: describeCheckInError(result.code), tone: "error" });
+      const failure = clockFailure(result.code, action, unansweredClockOutRef.current);
+      unansweredClockOutRef.current = failure.unansweredClockOut;
+      setFeedback(failure.feedback);
       return;
     }
-    const message = successMessage(action, result.replayed);
+    unansweredClockOutRef.current = false;
+    const message = (result.replayed ? REPLAYED : RECORDED)[press];
     if (location.kind !== "error") {
-      setFeedback({ message, tone: "info" });
+      const platform = locationHelpPlatform(navigator);
+      setFeedback(
+        sharesApproximateLocation(location, platform)
+          ? { locationHelp: { platform }, message, tone: "info" }
+          : { message, tone: "info" }
+      );
       return;
     }
     const next: ClockFeedback = {
@@ -100,44 +165,56 @@ function useClockAction(needsLocation: boolean) {
     setFeedback(next);
   };
 
-  return { feedback, phase, run };
+  return { feedback, phase, pressed, run };
 }
 
 function busyLabel(phase: ClockPhase) {
   return phase === "locating" ? "Getting your location…" : "Recording…";
 }
 
+type ClockState = ReturnType<typeof useClockAction>;
+
 const LOCATION_NOTE_ID = "office-check-in-location-note";
 
+const MAIN_BUTTON = "portal-primary-btn min-h-12! w-full px-6 text-base sm:w-auto sm:min-w-48";
+
+/**
+ * A button for one press. `busy` is the one that is running; while any is running the others wait,
+ * so two presses never cross.
+ */
 function ClockButton({
-  action,
+  busy,
+  className,
+  clock,
   describedBy,
   idleLabel,
-  onPress,
-  phase,
+  press,
+  targetCheckInId,
 }: {
-  action: OfficeCheckInAction;
+  busy: boolean;
+  className: string;
+  clock: ClockState;
   describedBy?: string;
   idleLabel: string;
-  onPress: (action: OfficeCheckInAction) => void;
-  phase: ClockPhase;
+  press: ClockPress;
+  targetCheckInId?: string;
 }) {
-  const busy = phase !== "idle";
-  const text = busy ? busyLabel(phase) : idleLabel;
+  const waiting = clock.phase !== "idle";
+  const text = busy ? busyLabel(clock.phase) : idleLabel;
   // Stays focusable while busy (aria-disabled, not disabled) so keyboard focus
   // is not dropped to the page when the press starts; useClockAction ignores
   // repeat presses until the first one finishes.
   const handlePress = () => {
-    if (!busy) {
-      onPress(action);
+    if (!waiting) {
+      clock.run(press, targetCheckInId);
     }
   };
   return (
     <button
       aria-busy={busy || undefined}
       aria-describedby={describedBy}
-      aria-disabled={busy || undefined}
-      className="portal-primary-btn min-h-12! w-full px-6 text-base aria-disabled:cursor-progress aria-disabled:opacity-80 sm:w-auto sm:min-w-48 sm:justify-self-start"
+      aria-disabled={waiting || undefined}
+      className={`${className} aria-disabled:cursor-progress aria-disabled:opacity-80 sm:justify-self-start`}
       onClick={handlePress}
       type="button"
     >
@@ -337,27 +414,26 @@ function nextAction(status: MyCheckInStatus) {
   return { action: "clock_in", label } as const;
 }
 
-function DayAction({
-  status,
-  clock,
-}: {
-  clock: ReturnType<typeof useClockAction>;
-  status: MyCheckInStatus;
-}) {
+function DayAction({ status, clock }: { clock: ClockState; status: MyCheckInStatus }) {
   const blocked = blockedReason(status);
   if (blocked) {
     return <p className="text-brand-dark text-sm">{blocked}</p>;
   }
   const { action, label } = nextAction(status);
+  // Clocking out from "Clock in" is the earlier day's button, not this one.
+  const lateClockOut = clock.pressed === "clock_out" && status.sessions.length === 0;
   const showLocationNote = status.rule.needsLocation;
   return (
     <div className="grid gap-2">
       <ClockButton
-        action={action}
+        // The day can update before the answer arrives, so the label may already have moved on.
+        busy={clock.phase !== "idle" && clock.pressed !== "recheck" && !lateClockOut}
+        className={MAIN_BUTTON}
+        clock={clock}
         describedBy={showLocationNote ? LOCATION_NOTE_ID : undefined}
         idleLabel={label}
-        onPress={clock.run}
-        phase={clock.phase}
+        press={action}
+        targetCheckInId={action === "clock_out" ? status.today?._id : undefined}
       />
       {showLocationNote ? (
         <p
@@ -368,6 +444,72 @@ function DayAction({
           after that.
         </p>
       ) : null}
+    </div>
+  );
+}
+
+const subscribeStaticPlatform = () => () => undefined;
+const getServerLocationHelpPlatform = (): LocationHelpPlatform | null => null;
+const getClientLocationHelpPlatform = (): LocationHelpPlatform | null =>
+  globalThis.navigator === undefined ? null : locationHelpPlatform(globalThis.navigator);
+
+/** What to do when the clock-in check didn't pass, and a button that repeats the check. */
+function CheckAgain({ clock, record }: { clock: ClockState; record: CheckInRecord }) {
+  const platform = useSyncExternalStore(
+    subscribeStaticPlatform,
+    getClientLocationHelpPlatform,
+    getServerLocationHelpPlatform
+  );
+  return (
+    <div className="grid justify-items-start gap-2 border-brand-border border-t pt-4">
+      <p className="max-w-prose text-pretty text-brand-dark text-sm">
+        {describeNextStep(record.clockIn, platform)}
+      </p>
+      <ClockButton
+        busy={clock.phase !== "idle" && clock.pressed === "recheck"}
+        className="portal-outline-btn"
+        clock={clock}
+        idleLabel="Check again"
+        press="recheck"
+      />
+    </div>
+  );
+}
+
+/** A session from before midnight: clock out now, or leave a forgotten one to a manager. */
+function EarlierSession({
+  clock,
+  clockOutOpen,
+  session,
+  timeZone,
+}: {
+  clock: ClockState;
+  clockOutOpen: boolean;
+  session: CheckInRecord;
+  timeZone: string;
+}) {
+  const day = formatWorkDate(session.workDate);
+  if (!clockOutOpen) {
+    return (
+      <AttentionLine>
+        Your check-in from {day} has no clock-out. A manager can add the time.
+      </AttentionLine>
+    );
+  }
+  return (
+    <div className="grid justify-items-start gap-2">
+      <AttentionLine>
+        You're still clocked in from {day}, {formatOfficeTime(session.clockInAt, timeZone)}. If you
+        stopped earlier than now, ask a manager to add the time instead.
+      </AttentionLine>
+      <ClockButton
+        busy={clock.phase !== "idle" && clock.pressed === "clock_out"}
+        className="portal-outline-btn"
+        clock={clock}
+        idleLabel="Clock out now"
+        press="clock_out"
+        targetCheckInId={session._id}
+      />
     </div>
   );
 }
@@ -391,8 +533,15 @@ function officeLabel(office: { city: string | null; name: string }) {
   return `${name}, ${city}`;
 }
 
-export function MyDayPanel({ status }: { status: MyCheckInStatus }) {
-  useReloadWhenPageBlocksLocation(status.rule.needsLocation);
+export function MyDayPanel({
+  earlierDayClockOutOpen = false,
+  status,
+}: {
+  earlierDayClockOutOpen?: boolean;
+  status: MyCheckInStatus;
+}) {
+  // On tour and Sales call need location at every office that checks anything.
+  useReloadWhenPageBlocksLocation(status.rule.configured);
   const clock = useClockAction(status.rule.needsLocation);
   const [deleting, setDeleting] = useState<CheckInRecord | null>(null);
   // Only Admin may delete their own sessions; Directors never delete their own.
@@ -431,16 +580,21 @@ export function MyDayPanel({ status }: { status: MyCheckInStatus }) {
             </div>
           ) : null}
           {status.today && asksWhereWorking(status.today) ? (
-            <AwayReasonPicker session={status.today} />
+            <>
+              <CheckAgain clock={clock} record={status.today} />
+              <AwayReasonPicker session={status.today} />
+            </>
           ) : null}
           {clock.feedback?.locationHelp ? (
             <LocationHelp platform={clock.feedback.locationHelp.platform} />
           ) : null}
           {status.openFromEarlierDay && !status.today ? (
-            <AttentionLine>
-              Your check-in from {formatWorkDate(status.openFromEarlierDay.workDate)} has no
-              clock-out. A manager can add the time.
-            </AttentionLine>
+            <EarlierSession
+              clock={clock}
+              clockOutOpen={earlierDayClockOutOpen}
+              session={status.openFromEarlierDay}
+              timeZone={status.timeZone}
+            />
           ) : null}
         </div>
         <div className="min-w-0 border-brand-border border-t pt-5 md:border-s md:border-t-0 md:ps-8 md:pt-0">

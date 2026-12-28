@@ -7,13 +7,46 @@ export const LOCATION_REQUEST_OPTIONS: PositionOptions = {
   timeout: 15_000,
 };
 
+/** Used beside the first request when a device can't give a precise position, such as a laptop. */
+const COARSE_REQUEST_OPTIONS: PositionOptions = {
+  ...LOCATION_REQUEST_OPTIONS,
+  enableHighAccuracy: false,
+};
+
 /**
- * Upper bound on one Clock in / Clock out location wait. The browser's own
- * `timeout` only starts once permission is granted, so a permission prompt
- * that is dismissed or left open can leave both callbacks uncalled. After
- * this long the press continues without a location, recorded as a timeout.
+ * How long each part of one location wait may take. The browser's own `timeout`
+ * only starts once permission is granted, so a permission prompt that is
+ * dismissed or left open can leave both callbacks uncalled; `watchdogMs` ends
+ * the wait whatever the browser does, and the press continues without a location.
  */
-const LOCATION_WATCHDOG_MS = 30_000;
+export interface LocationWaits {
+  /** After a first failure, how long to keep trying for any position. */
+  fallbackMs: number;
+  /** Once a reading is close enough to be useful, how long to wait for a better one. */
+  refineMs: number;
+  /** After a first rough reading, how long to wait for the device to narrow it down. */
+  roughMs: number;
+  /** Once only a remembered position has arrived, how long to wait for a fresh one. */
+  staleMs: number;
+  /** Upper bound on the whole wait. */
+  watchdogMs: number;
+}
+
+const DEFAULT_WAITS: LocationWaits = {
+  fallbackMs: 6000,
+  refineMs: 3000,
+  roughMs: 8000,
+  staleMs: 10_000,
+  watchdogMs: 30_000,
+};
+
+/** Clocking out is never held back by a check, so it doesn't wait as long for a location. */
+export const CLOCK_OUT_WAITS = { watchdogMs: 12_000 } satisfies Partial<LocationWaits>;
+
+/** A reading this precise is used at once: waiting longer wouldn't change the result. */
+const PRECISE_METERS = 30;
+/** Rougher than this, a reading rarely fits inside an office area, so it's worth a longer wait. */
+const ROUGH_METERS = 100;
 
 /**
  * A reading counts as taken for this press when the device stamped it no more
@@ -22,12 +55,6 @@ const LOCATION_WATCHDOG_MS = 30_000;
  * `maximumAge: 0`), so the wait continues for a fresh one.
  */
 const FRESH_READING_SLACK_MS = 10_000;
-
-/**
- * Once only an old reading has arrived, how long to keep waiting for a fresh
- * one before sending the old one, which the server records as uncertain.
- */
-const STALE_FALLBACK_WAIT_MS = 10_000;
 
 /**
  * Epoch milliseconds stay below this until about year 5138. Some WebKit builds
@@ -75,15 +102,15 @@ function readingFrom(position: GeolocationPosition): PositionReading {
  * that press has its reading, then stops, and never rejects: every failure
  * becomes a reading the server records as "uncertain".
  *
- * The first answer a browser gives can be the device's remembered position
- * with its old timestamp, so readings stamped before the press are held back
- * while a fresh one arrives. If none does, the newest old reading is sent and
- * the server's freshness check marks it uncertain, as before.
+ * A device's first answer is often not its best one. Phones start with a rough
+ * position and narrow it down, laptops can report "unavailable" just before they
+ * find one, and a Mac can hand back the position it remembers. So this keeps the
+ * most precise reading taken after the press, stops as soon as one is precise,
+ * and otherwise gives the device a few seconds to improve on it. A remembered
+ * position is sent only when nothing newer arrives; the server marks it uncertain.
  */
-export function readLocation(
-  watchdogMs = LOCATION_WATCHDOG_MS,
-  staleWaitMs = STALE_FALLBACK_WAIT_MS
-): Promise<LocationReading> {
+export function readLocation(waits: Partial<LocationWaits> = {}): Promise<LocationReading> {
+  const { fallbackMs, refineMs, roughMs, staleMs, watchdogMs } = { ...DEFAULT_WAITS, ...waits };
   const geolocation = geolocationApi();
   if (!geolocation) {
     return Promise.resolve({ code: "not_supported", kind: "error" });
@@ -91,47 +118,104 @@ export function readLocation(
   const pressedAt = Date.now();
   return new Promise((settle) => {
     let settled = false;
-    let watchId: number | null = null;
-    let staleReading: PositionReading | null = null;
-    let staleTimer: ReturnType<typeof setTimeout> | undefined;
-    // Whichever comes first wins: a fresh reading, the browser's error, or a deadline.
-    const resolve = (reading: LocationReading) => {
+    const watchIds: number[] = [];
+    let best: PositionReading | null = null;
+    let remembered: PositionReading | null = null;
+    let failure: GeolocationErrorCode | null = null;
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+
+    const finish = () => {
       if (settled) {
         return;
       }
       settled = true;
       globalThis.clearTimeout(watchdog);
-      globalThis.clearTimeout(staleTimer);
-      if (watchId !== null) {
-        geolocation.clearWatch(watchId);
+      globalThis.clearTimeout(deadline);
+      globalThis.removeEventListener?.("pagehide", finish);
+      for (const id of watchIds) {
+        geolocation.clearWatch(id);
       }
-      settle(reading);
+      const position = best ?? remembered;
+      // `readAt` is the same device clock as `capturedAt`, so the server can tell how old the
+      // reading is even when that clock is wrong.
+      settle(
+        position
+          ? { ...position, readAt: Date.now() }
+          : { code: failure ?? "timeout", kind: "error" }
+      );
     };
-    const watchdog = globalThis.setTimeout(
-      () => resolve(staleReading ?? { code: "timeout", kind: "error" }),
-      watchdogMs
-    );
-    const onPosition = (position: GeolocationPosition) => {
-      const reading = readingFrom(position);
-      if (reading.capturedAt >= pressedAt - FRESH_READING_SLACK_MS) {
-        resolve(reading);
+    const finishWithin = (milliseconds: number) => {
+      globalThis.clearTimeout(deadline);
+      deadline = globalThis.setTimeout(finish, milliseconds);
+    };
+
+    const onFresh = (reading: PositionReading) => {
+      const previous = best?.accuracyMeters ?? Number.POSITIVE_INFINITY;
+      if (best && reading.accuracyMeters >= previous) {
         return;
       }
-      staleReading = reading;
-      staleTimer ??= globalThis.setTimeout(() => resolve(staleReading ?? reading), staleWaitMs);
-    };
-    const onError = (error: GeolocationPositionError) =>
-      resolve(staleReading ?? { code: errorCodeFor(error.code), kind: "error" });
-    try {
-      const id = geolocation.watchPosition(onPosition, onError, LOCATION_REQUEST_OPTIONS);
-      if (settled) {
-        // The browser answered synchronously, before the id existed to clear.
-        geolocation.clearWatch(id);
-      } else {
-        watchId = id;
+      const first = best === null;
+      best = reading;
+      if (reading.accuracyMeters <= PRECISE_METERS) {
+        finish();
+      } else if (reading.accuracyMeters <= ROUGH_METERS && previous > ROUGH_METERS) {
+        finishWithin(refineMs);
+      } else if (first) {
+        finishWithin(roughMs);
       }
-    } catch {
-      resolve({ code: "not_supported", kind: "error" });
-    }
+    };
+    const onPosition = (position: GeolocationPosition) => {
+      if (settled) {
+        return;
+      }
+      const reading = readingFrom(position);
+      if (reading.capturedAt >= pressedAt - FRESH_READING_SLACK_MS) {
+        onFresh(reading);
+        return;
+      }
+      const waiting = remembered !== null || best !== null || failure !== null;
+      remembered = reading;
+      if (!waiting) {
+        finishWithin(staleMs);
+      }
+    };
+    const onError = (error: GeolocationPositionError) => {
+      if (settled) {
+        return;
+      }
+      const code = errorCodeFor(error.code);
+      const first = failure === null;
+      failure = code;
+      if (code === "permission_denied") {
+        finish();
+      } else if (first && !best) {
+        // The browser keeps the first watch going after these errors. A second one that accepts
+        // a less precise position helps devices without GPS.
+        watch(COARSE_REQUEST_OPTIONS);
+        finishWithin(fallbackMs);
+      }
+    };
+    const watch = (options: PositionOptions) => {
+      if (settled) {
+        return;
+      }
+      try {
+        const id = geolocation.watchPosition(onPosition, onError, options);
+        if (settled) {
+          // The browser answered synchronously, before the id existed to clear.
+          geolocation.clearWatch(id);
+        } else {
+          watchIds.push(id);
+        }
+      } catch {
+        failure ??= "not_supported";
+        finish();
+      }
+    };
+
+    const watchdog = globalThis.setTimeout(finish, watchdogMs);
+    // Leaving the page ends the wait, so the press is still sent with what is known by then.
+    globalThis.addEventListener?.("pagehide", finish);
+    watch(LOCATION_REQUEST_OPTIONS);
   });
 }

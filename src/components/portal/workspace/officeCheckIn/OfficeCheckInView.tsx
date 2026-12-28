@@ -2,26 +2,175 @@
 
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
-import { DEFAULT_OFFICE_TIME_ZONE } from "@convex/crm/officeCheckInVerification";
-import { useState } from "react";
+import {
+  canClockOutLate,
+  DEFAULT_OFFICE_TIME_ZONE,
+  LATE_CLOCK_OUT_MS,
+} from "@convex/crm/officeCheckInVerification";
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { PortalViewToggle } from "@/components/portal/PortalViewToggle";
 import { isExactAdmin } from "@/components/portal/settings/operationalControlViewModel";
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
 import { useTrackedQuery as useQuery } from "@/lib/portal/trackedConvexSubscriptions";
 import { Panel } from "../portalWorkspaceListUi";
-import { useActiveOperationReferenceNow } from "../usePortalReferenceClock";
+import {
+  OPERATION_REFERENCE_TICK_MS,
+  useActiveOperationReferenceNow,
+} from "../usePortalReferenceClock";
 import { MyDayPanel } from "./MyDayPanel";
 import { OfficeSetupPanel } from "./OfficeSetupPanel";
-import type { OfficeCheckInAccess, TeamDayRow } from "./officeCheckInTypes";
+import type { MyCheckInStatus, OfficeCheckInAccess, TeamDayRow } from "./officeCheckInTypes";
 import { TeamDayPanel } from "./TeamDayPanel";
 import { TeamRecordDialog, type TeamRecordDialogTarget } from "./TeamRecordDialogs";
 
 /**
- * The status query takes a reference time so its "today" follows the office
- * day. Rounding it keeps the subscription arguments stable between ticks
- * instead of opening a new subscription every 30 seconds.
+ * The status query takes a reference time so it re-runs as the day moves; the
+ * server reads its own clock for the office day and late clock-out cutoff.
+ * Rounding elapsed time from mount keeps the subscription argument stable
+ * between ticks while a fresh mount starts its own five-minute bucket instead
+ * of reusing an earlier visit's cached result.
  */
 const REFERENCE_QUANTUM_MS = 5 * 60 * 1000;
+
+interface ServerClockAnchor {
+  monotonicAt: number;
+  serverAtAnchor: number;
+}
+
+interface ServerClockState {
+  anchor: ServerClockAnchor | null;
+  deliveredServerNow: number | null;
+  effectiveServerNow: number | null;
+  sourceTick: number;
+}
+
+const EMPTY_SERVER_CLOCK: ServerClockState = {
+  anchor: null,
+  deliveredServerNow: null,
+  effectiveServerNow: null,
+  sourceTick: 0,
+};
+
+function monotonicNow() {
+  const clock = globalThis.performance;
+  return clock === undefined || clock.now === undefined ? Date.now() : clock.now();
+}
+
+function createServerClockStore() {
+  let state: ServerClockState = EMPTY_SERVER_CLOCK;
+  const listeners = new Set<() => void>();
+  const notify = () => {
+    for (const listener of listeners) {
+      listener();
+    }
+  };
+  return {
+    getServerSnapshot: () => null,
+    getSnapshot: () => state.effectiveServerNow,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    sync: (active: boolean, deliveredServerNow: number | undefined, tick: number) => {
+      if (!active) {
+        if (state !== EMPTY_SERVER_CLOCK) {
+          state = EMPTY_SERVER_CLOCK;
+          notify();
+        }
+        return;
+      }
+      const monotonicAt = monotonicNow();
+      let { anchor } = state;
+      let delivered = state.deliveredServerNow;
+      if (deliveredServerNow !== undefined && deliveredServerNow !== delivered) {
+        if (anchor === null) {
+          anchor = { monotonicAt, serverAtAnchor: deliveredServerNow };
+        } else {
+          const previousEffective =
+            anchor.serverAtAnchor + Math.max(0, monotonicAt - anchor.monotonicAt);
+          anchor = {
+            monotonicAt,
+            serverAtAnchor: Math.max(previousEffective, deliveredServerNow),
+          };
+        }
+        delivered = deliveredServerNow;
+      }
+      const elapsedServerNow = anchor
+        ? anchor.serverAtAnchor + Math.max(0, monotonicAt - anchor.monotonicAt)
+        : null;
+      const effectiveServerNow =
+        elapsedServerNow === null
+          ? null
+          : Math.max(state.effectiveServerNow ?? elapsedServerNow, elapsedServerNow);
+      if (
+        state.anchor === anchor &&
+        state.deliveredServerNow === delivered &&
+        state.effectiveServerNow === effectiveServerNow &&
+        state.sourceTick === tick
+      ) {
+        return;
+      }
+      const changedEffective = state.effectiveServerNow !== effectiveServerNow;
+      state = { anchor, deliveredServerNow: delivered, effectiveServerNow, sourceTick: tick };
+      if (changedEffective) {
+        notify();
+      }
+    },
+  };
+}
+
+/**
+ * Advances the server clock using monotonic elapsed time since a `serverNow`
+ * sample was delivered. Delivery itself anchors a fresh sample; device wall
+ * clock changes and time spent before the sample arrived never move the office
+ * cutoff. Re-delivering the same `serverNow` keeps the existing anchor, and the
+ * effective clock never moves backwards while active. Pausing the fetch resets
+ * the anchor so a resumed subscription starts fresh.
+ */
+function useAnchoredServerNow(status: MyCheckInStatus | undefined, active: boolean, tick: number) {
+  const [store] = useState(createServerClockStore);
+  const deliveredServerNow = status?.serverNow;
+
+  useLayoutEffect(() => {
+    store.sync(active, deliveredServerNow, tick);
+  }, [active, deliveredServerNow, store, tick]);
+
+  const effectiveServerNow = useSyncExternalStore(
+    store.subscribe,
+    store.getSnapshot,
+    store.getServerSnapshot
+  );
+
+  if (!active) {
+    return null;
+  }
+  return effectiveServerNow ?? status?.serverNow ?? null;
+}
+
+function useLateClockOutWindowOpen(
+  session: MyCheckInStatus["openFromEarlierDay"],
+  serverNow: number | null
+) {
+  const deadline = session ? session.clockInAt + LATE_CLOCK_OUT_MS : null;
+  const [expiredDeadline, setExpiredDeadline] = useState<number | null>(null);
+  useEffect(() => {
+    if (deadline === null || serverNow === null) {
+      return;
+    }
+    const remaining = deadline - serverNow;
+    if (remaining < 0) {
+      return;
+    }
+    const timer = globalThis.setTimeout(() => setExpiredDeadline(deadline), remaining + 1);
+    return () => globalThis.clearTimeout(timer);
+  }, [deadline, serverNow]);
+  if (!session || deadline === null || serverNow === null) {
+    return false;
+  }
+  return canClockOutLate(session, serverNow) && expiredDeadline !== deadline;
+}
 
 export interface OfficeCheckInViewProps {
   access: OfficeCheckInAccess | null | undefined;
@@ -45,8 +194,23 @@ const SECTIONS: { label: string; value: Section }[] = [
 ];
 
 function useOfficeCheckInData(shouldFetch: boolean, wantsOverview: boolean) {
+  const [mountBase] = useState(() => Date.now());
+  const [mountMonotonic] = useState(() => monotonicNow());
   const tick = useActiveOperationReferenceNow(shouldFetch);
-  const referenceNow = Math.floor(tick / REFERENCE_QUANTUM_MS) * REFERENCE_QUANTUM_MS;
+  const [step, setStep] = useState(0);
+  useEffect(() => {
+    if (!shouldFetch) {
+      return;
+    }
+    const syncStep = () => {
+      const elapsed = Math.max(0, monotonicNow() - mountMonotonic);
+      const nextStep = Math.floor(elapsed / REFERENCE_QUANTUM_MS);
+      setStep((current) => (current === nextStep ? current : nextStep));
+    };
+    const interval = globalThis.setInterval(syncStep, OPERATION_REFERENCE_TICK_MS);
+    return () => globalThis.clearInterval(interval);
+  }, [mountMonotonic, shouldFetch]);
+  const referenceNow = mountBase + step * REFERENCE_QUANTUM_MS;
   const status = useQuery(api.crm.officeCheckIns.myStatus, shouldFetch ? { referenceNow } : "skip");
   const [chosenDate, setChosenDate] = useState<string | null>(null);
   const [officeFilter, setOfficeFilter] = useState<Id<"offices"> | null>(null);
@@ -62,7 +226,16 @@ function useOfficeCheckInData(shouldFetch: boolean, wantsOverview: boolean) {
   const changeDate = (value: string) => setChosenDate(value || null);
   const changeOffice = (value: string) =>
     setOfficeFilter(team?.offices.find((office) => office.id === value)?.id ?? null);
-  return { changeDate, changeOffice, officeFilter, overview, status, team, workDate };
+  return {
+    changeDate,
+    changeOffice,
+    officeFilter,
+    overview,
+    status,
+    team,
+    tick,
+    workDate,
+  };
 }
 
 function PageTitle() {
@@ -90,17 +263,19 @@ function liveDialogTarget(dialog: TeamRecordDialogTarget | null, team: OfficeChe
 
 function OfficeTodaySection({
   data,
+  earlierDayClockOutOpen,
   onOpen,
   status,
 }: {
   data: OfficeCheckInData;
+  earlierDayClockOutOpen: boolean;
   onOpen: (row: TeamDayRow) => void;
   status: NonNullable<OfficeCheckInData["status"]>;
 }) {
   const { workDate } = data;
   return (
     <>
-      <MyDayPanel status={status} />
+      <MyDayPanel earlierDayClockOutOpen={earlierDayClockOutOpen} status={status} />
       {status.canOversee && workDate ? (
         <TeamDayPanel
           officeId={data.officeFilter ?? ""}
@@ -124,6 +299,11 @@ export function OfficeCheckInView({ access, allowed, canFetch, has }: OfficeChec
   const data = useOfficeCheckInData(shouldFetch, section === "setup");
   const [dialog, setDialog] = useState<TeamRecordDialogTarget | null>(null);
   const { status, team } = data;
+  const effectiveServerNow = useAnchoredServerNow(status, shouldFetch, data.tick);
+  const earlierDayClockOutOpen = useLateClockOutWindowOpen(
+    status?.openFromEarlierDay ?? null,
+    effectiveServerNow
+  );
 
   if (!shouldFetch) {
     return null;
@@ -167,7 +347,12 @@ export function OfficeCheckInView({ access, allowed, canFetch, has }: OfficeChec
             timeZone={status.timeZone || DEFAULT_OFFICE_TIME_ZONE}
           />
         ) : (
-          <OfficeTodaySection data={data} onOpen={openDialog} status={status} />
+          <OfficeTodaySection
+            data={data}
+            earlierDayClockOutOpen={earlierDayClockOutOpen}
+            onOpen={openDialog}
+            status={status}
+          />
         )}
       </div>
       <TeamRecordDialog

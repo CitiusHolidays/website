@@ -9,9 +9,11 @@ import {
   deleteNotificationReadWithProjection,
   deleteNotificationWithProjection,
 } from "./notificationUnreadProjection";
+import { erasePressReceiptsBatch } from "./officeCheckInRetention";
 
 const RUN_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f-]{27,}$/i;
 const CLEANUP_PAGE_MAX = 50;
+const E2E_CLEANUP_PRESS_RECEIPT_BUDGET = 100;
 
 const cleanupResultValidator = v.object({
   complete: v.boolean(),
@@ -286,6 +288,7 @@ export const cleanupPage = internalMutation({
       .withIndex("by_runId_cleanupOrder_createdAt", (q) => q.eq("runId", args.runId))
       .order("desc")
       .take(pageSize);
+    let deleted = 0;
     for (const record of records) {
       if (!(record.tableName in E2E_CLEANUP_TABLE_ORDER)) {
         throw new ConvexError(`No reviewed cleanup strategy for owned table ${record.tableName}`);
@@ -297,7 +300,22 @@ export const cleanupPage = internalMutation({
       // Treat that as already-clean instead of stranding the resumable ledger.
       // biome-ignore lint/performance/noAwaitInLoops: reviewed table order preserves dependencies
       const existingDocument = documentId ? await ctx.db.get(tableName, documentId) : null;
-      if (documentId && existingDocument) {
+      let awaitingReceipts = false;
+      if (tableName === "officeCheckIns") {
+        const checkInId = ctx.db.normalizeId("officeCheckIns", record.documentId);
+        if (checkInId) {
+          const receipts = await erasePressReceiptsBatch(
+            ctx,
+            checkInId,
+            E2E_CLEANUP_PRESS_RECEIPT_BUDGET
+          );
+          if (receipts.hasMore) {
+            awaitingReceipts = true;
+          } else if (existingDocument) {
+            await ctx.db.delete("officeCheckIns", checkInId);
+          }
+        }
+      } else if (documentId && existingDocument) {
         if (tableName === "notificationReads") {
           // SAFETY: the table discriminator correlates existingDocument with notificationReads.
           await deleteNotificationReadWithProjection(
@@ -325,6 +343,9 @@ export const cleanupPage = internalMutation({
           await ctx.db.delete(tableName as never, documentId as never);
         }
       }
+      if (awaitingReceipts) {
+        continue;
+      }
       await Promise.all(
         record.storageIds.map(async (storageId) => {
           try {
@@ -335,8 +356,9 @@ export const cleanupPage = internalMutation({
         })
       );
       await ctx.db.delete("e2eOwnedRecords", record._id);
+      deleted += 1;
     }
-    let remainingOwned = Math.max(0, run.ownedCount - records.length);
+    let remainingOwned = Math.max(0, run.ownedCount - deleted);
     const ownedBeforeRestore = await ctx.db
       .query("e2eOwnedRecords")
       .withIndex("by_runId_createdAt", (q) => q.eq("runId", args.runId))
@@ -416,7 +438,7 @@ export const cleanupPage = internalMutation({
         actors.map((actor) => ctx.db.patch("e2eRunActors", actor._id, { status: "complete" }))
       );
     }
-    return { complete, deleted: records.length, residualCount, runId: args.runId };
+    return { complete, deleted, residualCount, runId: args.runId };
   },
   returns: cleanupResultValidator,
 });

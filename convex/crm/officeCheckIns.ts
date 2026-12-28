@@ -14,7 +14,7 @@ import {
   ruleForOffice,
   toBranchRule,
 } from "./officeCheckInAccess";
-import { retainedWorkDateFrom } from "./officeCheckInRetention";
+import { erasePressReceiptsForCheckIn, retainedWorkDateFrom } from "./officeCheckInRetention";
 import {
   awayReasonValidator,
   checkInRequirementValidator,
@@ -149,6 +149,7 @@ function canRetryClockIn(record: Doc<"officeCheckIns">) {
 }
 
 type CheckInDoc = Doc<"officeCheckIns">;
+type PressAction = Doc<"officeCheckInPresses">["action"];
 
 /** Newest session first: by clock-in time, then by creation. */
 function newestFirst(left: CheckInDoc, right: CheckInDoc) {
@@ -169,14 +170,73 @@ async function sessionsOn(ctx: Pick<QueryCtx, "db">, staffId: Id<"staffUsers">, 
   return sessions.sort(newestFirst);
 }
 
-/** The newest open session from a work date before `workDate`, if any. */
-async function openBefore(ctx: Pick<QueryCtx, "db">, staffId: Id<"staffUsers">, workDate: string) {
-  const earlier = await ctx.db
+/** A person's most recent sessions from work dates before `workDate`. */
+async function sessionsBefore(
+  ctx: Pick<QueryCtx, "db">,
+  staffId: Id<"staffUsers">,
+  workDate: string
+) {
+  return await ctx.db
     .query("officeCheckIns")
     .withIndex("by_staffId_and_workDate", (q) => q.eq("staffId", staffId).lt("workDate", workDate))
     .order("desc")
     .take(SESSIONS_PER_DAY_LIMIT);
+}
+
+/** The newest open session from a work date before `workDate`, if any. */
+async function openBefore(ctx: Pick<QueryCtx, "db">, staffId: Id<"staffUsers">, workDate: string) {
+  const earlier = await sessionsBefore(ctx, staffId, workDate);
   return earlier.find((record) => record.status === "open") ?? null;
+}
+
+/** One browser press's accepted session, scoped by staff and action in the index range. */
+async function pressReplay(
+  ctx: MutationCtx,
+  staffId: Id<"staffUsers">,
+  action: PressAction,
+  pressId: string | undefined
+) {
+  if (!pressId) {
+    return null;
+  }
+  const receipt = await ctx.db
+    .query("officeCheckInPresses")
+    .withIndex("by_staffId_and_action_and_pressId", (q) =>
+      q.eq("staffId", staffId).eq("action", action).eq("pressId", pressId)
+    )
+    .unique();
+  if (!receipt) {
+    return null;
+  }
+  const checkIn = await ctx.db.get("officeCheckIns", receipt.checkInId);
+  if (!checkIn) {
+    await ctx.db.delete("officeCheckInPresses", receipt._id);
+    return null;
+  }
+  return { checkIn, replayed: true } as const;
+}
+
+/** Records a newly accepted press without replacing any earlier press for the session. */
+async function recordPressReceipt(
+  ctx: MutationCtx,
+  input: {
+    action: PressAction;
+    at: number;
+    checkInId: Id<"officeCheckIns">;
+    pressId: string | undefined;
+    staffId: Id<"staffUsers">;
+  }
+) {
+  if (!input.pressId) {
+    return;
+  }
+  await insertWithE2eOwnership(ctx, "officeCheckInPresses", {
+    action: input.action,
+    checkInId: input.checkInId,
+    createdAt: input.at,
+    pressId: input.pressId,
+    staffId: input.staffId,
+  });
 }
 
 function sessionEnd(session: CheckInDoc) {
@@ -197,8 +257,11 @@ function latestClosed(sessions: readonly CheckInDoc[]) {
  * Which session a clock-out closes. Today's open session first. If every
  * session today is closed the call is a replay (double submit, second tab,
  * retry) of the latest one, so an older forgotten session is never closed by
- * accident. An earlier open session is closed only when today has none.
+ * accident. An earlier open session is closed only when today has none, and
+ * a repeat within CLOCK_OUT_REPEAT_MS of closing one replays it too.
  */
+const CLOCK_OUT_REPEAT_MS = 2 * 60 * 1000;
+
 async function clockOutTarget(
   ctx: MutationCtx,
   staff: Doc<"staffUsers">,
@@ -217,7 +280,12 @@ async function clockOutTarget(
   if (closed) {
     return { record: closed, replayed: true };
   }
-  const earlierOpen = await openBefore(ctx, staff._id, today);
+  const earlier = await sessionsBefore(ctx, staff._id, today);
+  const justClosed = latestClosed(earlier);
+  if (justClosed?.clockOut && now - justClosed.clockOut.evaluatedAt <= CLOCK_OUT_REPEAT_MS) {
+    return { record: justClosed, replayed: true };
+  }
+  const earlierOpen = earlier.find((record) => record.status === "open");
   return earlierOpen ? { record: earlierOpen, replayed: false } : null;
 }
 
@@ -225,6 +293,14 @@ const gatewayArgs = {
   gatewaySecret: v.string(),
   location: locationReadingValidator,
   observedIp: v.union(v.string(), v.null()),
+  /** One browser press id, reused by the client's automatic retry. */
+  pressId: v.optional(v.string()),
+};
+
+const clockOutGatewayArgs = {
+  ...gatewayArgs,
+  /** The open session the browser displayed when the person pressed Clock out. */
+  targetCheckInId: v.optional(v.string()),
 };
 
 function networkObservation(observedIp: string | null) {
@@ -247,12 +323,24 @@ export const clockInViaGateway = mutation({
     const rule = await ruleForOffice(ctx, office._id);
     const now = Date.now();
     const workDate = workDateFor(now, rule?.timeZone ?? DEFAULT_OFFICE_TIME_ZONE);
+    const { pressId } = args;
+    const pressed = await pressReplay(ctx, staff._id, "clock_in", pressId);
+    if (pressed) {
+      return pressed;
+    }
     // One session is open at a time. While it is open a repeat press replays
     // it (or retries its evidence); once it is closed a press starts a new
     // session on the same work date, evaluated like any clock-in.
     const todays = await sessionsOn(ctx, staff._id, workDate);
     const existing = todays.find((record) => record.status === "open") ?? null;
     if (existing && !canRetryClockIn(existing)) {
+      await recordPressReceipt(ctx, {
+        action: "clock_in",
+        at: now,
+        checkInId: existing._id,
+        pressId,
+        staffId: staff._id,
+      });
       return { checkIn: existing, replayed: true };
     }
     if (!existing && todays.length >= SESSIONS_PER_DAY_LIMIT) {
@@ -293,6 +381,13 @@ export const clockInViaGateway = mutation({
       if (!retried) {
         throw new ConvexError("CHECK_IN_NOT_FOUND");
       }
+      await recordPressReceipt(ctx, {
+        action: "clock_in",
+        at: now,
+        checkInId: existing._id,
+        pressId,
+        staffId: staff._id,
+      });
       return { checkIn: retried, replayed: false };
     }
     const checkInId = await insertWithE2eOwnership(ctx, "officeCheckIns", {
@@ -320,17 +415,70 @@ export const clockInViaGateway = mutation({
     if (!checkIn) {
       throw new ConvexError("CHECK_IN_NOT_FOUND");
     }
+    await recordPressReceipt(ctx, {
+      action: "clock_in",
+      at: now,
+      checkInId,
+      pressId,
+      staffId: staff._id,
+    });
     return { checkIn, replayed: false };
   },
   returns: v.object({ checkIn: checkInDocValidator, replayed: v.boolean() }),
 });
+
+async function closeOpenSession(
+  ctx: MutationCtx,
+  access: PortalAccess,
+  staffId: Id<"staffUsers">,
+  open: CheckInDoc,
+  input: { location: LocationReading; observedIp: string | null; pressId: string | undefined },
+  now: number
+) {
+  const rule = await ruleForOffice(ctx, open.officeId);
+  const branchRule = toBranchRule(rule);
+  const evaluation = evaluateCheckIn({
+    location: input.location,
+    network: networkObservation(input.observedIp),
+    rule: branchRule ? { ...branchRule, enforcementMode: "report_only" } : null,
+    serverNow: now,
+  });
+  const clockOut = verificationRecord(evaluation, now, rule?.version);
+  await ctx.db.patch("officeCheckIns", open._id, {
+    clockOut,
+    clockOutAt: now,
+    status: "closed",
+    updatedAt: now,
+  });
+  await audit(ctx, {
+    ...actorFields(access),
+    at: now,
+    checkInId: open._id,
+    kind: "clock_out",
+    officeId: open.officeId,
+    subjectStaffId: staffId,
+    summary: signalSummary(clockOut),
+  });
+  const checkIn = await ctx.db.get("officeCheckIns", open._id);
+  if (!checkIn) {
+    throw new ConvexError("CHECK_IN_NOT_FOUND");
+  }
+  await recordPressReceipt(ctx, {
+    action: "clock_out",
+    at: now,
+    checkInId: open._id,
+    pressId: input.pressId,
+    staffId,
+  });
+  return { checkIn, replayed: false };
+}
 
 /**
  * Clock out. Never blocked by verification: the signals are recorded as
  * report-only evidence so a lost signal cannot trap someone in a session.
  */
 export const clockOutViaGateway = mutation({
-  args: gatewayArgs,
+  args: clockOutGatewayArgs,
   handler: async (ctx, args) => {
     assertCheckInGateway(args.gatewaySecret);
     const access = await requireStaff(ctx);
@@ -339,43 +487,62 @@ export const clockOutViaGateway = mutation({
       throw new ConvexError("NO_STAFF_PROFILE");
     }
     const now = Date.now();
+    const { pressId, targetCheckInId } = args;
+    // A retry of a clock-out press returns the session that press closed, no
+    // matter how much later it arrives, which newer session exists today, or
+    // whether HR later reopened that session.
+    const pressed = await pressReplay(ctx, staff._id, "clock_out", pressId);
+    if (pressed) {
+      return pressed;
+    }
+    if (targetCheckInId !== undefined) {
+      const targetId = ctx.db.normalizeId("officeCheckIns", targetCheckInId);
+      const record = targetId ? await ctx.db.get("officeCheckIns", targetId) : null;
+      if (!record || record.staffId !== staff._id) {
+        throw new ConvexError("NOT_CLOCKED_IN");
+      }
+      if (record.status === "closed") {
+        await recordPressReceipt(ctx, {
+          action: "clock_out",
+          at: now,
+          checkInId: record._id,
+          pressId,
+          staffId: staff._id,
+        });
+        return { checkIn: record, replayed: true };
+      }
+      return await closeOpenSession(
+        ctx,
+        access,
+        staff._id,
+        record,
+        { location: args.location, observedIp: args.observedIp, pressId },
+        now
+      );
+    }
     const target = await clockOutTarget(ctx, staff, now);
     if (!target) {
       throw new ConvexError("NOT_CLOCKED_IN");
     }
     if (target.replayed) {
-      return { checkIn: target.record, replayed: true };
+      const { record } = target;
+      await recordPressReceipt(ctx, {
+        action: "clock_out",
+        at: now,
+        checkInId: record._id,
+        pressId,
+        staffId: staff._id,
+      });
+      return { checkIn: record, replayed: true };
     }
-    const open = target.record;
-    const rule = await ruleForOffice(ctx, open.officeId);
-    const branchRule = toBranchRule(rule);
-    const evaluation = evaluateCheckIn({
-      location: args.location,
-      network: networkObservation(args.observedIp),
-      rule: branchRule ? { ...branchRule, enforcementMode: "report_only" } : null,
-      serverNow: now,
-    });
-    const clockOut = verificationRecord(evaluation, now, rule?.version);
-    await ctx.db.patch("officeCheckIns", open._id, {
-      clockOut,
-      clockOutAt: now,
-      status: "closed",
-      updatedAt: now,
-    });
-    await audit(ctx, {
-      ...actorFields(access),
-      at: now,
-      checkInId: open._id,
-      kind: "clock_out",
-      officeId: open.officeId,
-      subjectStaffId: staff._id,
-      summary: signalSummary(clockOut),
-    });
-    const checkIn = await ctx.db.get("officeCheckIns", open._id);
-    if (!checkIn) {
-      throw new ConvexError("CHECK_IN_NOT_FOUND");
-    }
-    return { checkIn, replayed: false };
+    return await closeOpenSession(
+      ctx,
+      access,
+      staff._id,
+      target.record,
+      { location: args.location, observedIp: args.observedIp, pressId },
+      now
+    );
   },
   returns: v.object({ checkIn: checkInDocValidator, replayed: v.boolean() }),
 });
@@ -494,13 +661,17 @@ const deletionModeValidator = v.union(v.literal("erase"), v.literal("trail"), v.
 export const myStatus = query({
   args: { referenceNow: v.number() },
   handler: async (ctx, args) => {
-    const referenceNow = assertReferenceNow(args.referenceNow);
+    // `referenceNow` only keeps the subscription re-running as the page's
+    // clock moves. The office day and late clock-out cutoff come from the
+    // server's own clock, so a wrong device clock cannot pick the wrong day.
+    assertReferenceNow(args.referenceNow);
     const access = await requireStaff(ctx);
     const staff = access.staffId ? await ctx.db.get("staffUsers", access.staffId) : null;
     const office = staff?.officeId ? await ctx.db.get("offices", staff.officeId) : null;
     const rule = office ? await ruleForOffice(ctx, office._id) : null;
     const timeZone = rule?.timeZone ?? DEFAULT_OFFICE_TIME_ZONE;
-    const workDate = workDateFor(referenceNow, timeZone);
+    const serverNow = Date.now();
+    const workDate = workDateFor(serverNow, timeZone);
     const requirement: CheckInRequirement | "not_configured" =
       rule?.requirement ?? "not_configured";
     const [sessions, openFromEarlierDay] = staff
@@ -524,6 +695,7 @@ export const myStatus = query({
         needsLocation: rule ? requiresLocation(rule.requirement) : false,
         requirement,
       },
+      serverNow,
       sessions,
       timeZone,
       today: sessions[0] ?? null,
@@ -546,6 +718,8 @@ export const myStatus = query({
     ),
     openFromEarlierDay: v.union(checkInDocValidator, v.null()),
     rule: ruleSummaryValidator,
+    /** The server's clock when this status was read; the page anchors the late clock-out cutoff to it. */
+    serverNow: v.number(),
     /** Today's sessions, newest first. */
     sessions: v.array(checkInDocValidator),
     timeZone: v.string(),
@@ -1000,12 +1174,14 @@ export const deleteCheckIn = mutation({
     }
     if (mode === "erase") {
       await eraseSessionHistory(ctx, checkIn._id);
+      await erasePressReceiptsForCheckIn(ctx, checkIn._id);
       await ctx.db.delete("officeCheckIns", checkIn._id);
       return { mode };
     }
     // canOversee refuses the caller's own record, so Directors never delete their own.
     const { subject } = await requireOverseenStaff(ctx, access, checkIn.staffId, checkIn.officeId);
     const timeZone = await timeZoneForOffice(ctx, checkIn.officeId);
+    await erasePressReceiptsForCheckIn(ctx, checkIn._id);
     await ctx.db.delete("officeCheckIns", checkIn._id);
     await audit(ctx, {
       ...actorFields(access),

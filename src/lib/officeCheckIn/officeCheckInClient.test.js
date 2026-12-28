@@ -1,10 +1,14 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
+import { evaluateGeofence } from "@convex/crm/officeCheckInVerification";
 import { LOCATION_REQUEST_OPTIONS, readLocation } from "./location";
 import { pageBlocksLocation, shouldReloadForLocation } from "./pagePolicy";
 import {
+  canClockOutLate,
   checkBadgeFor,
   dayStatusFor,
+  describeCheckInError,
   describeLocationProblem,
+  describeNextStep,
   describeRule,
   formatOfficeTime,
   locationHelpOrder,
@@ -12,12 +16,15 @@ import {
   needsLocationHelp,
   officeTimeToTimestamp,
   reasonProblem,
+  sharesApproximateLocation,
   teamStatusFor,
   timestampToClockTime,
+  UNCONFIRMED_CLOCK_OUT_COPY,
 } from "./presentation";
 import { parseOfficeCheckInResponse, submitOfficeCheckIn } from "./submit";
 
 const originalNavigator = globalThis.navigator;
+const PRESS_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 function setGeolocation(geolocation) {
   Object.defineProperty(globalThis, "navigator", {
@@ -39,14 +46,14 @@ function position({ accuracy = 18.5, latitude = 12.5, longitude = 77.25, timesta
  * `fail` an error, and `cleared` lists the watch ids the code stopped.
  */
 function fakeWatch() {
-  const watch = { cleared: [], emit: undefined, fail: undefined, options: undefined };
+  const watch = { cleared: [], emit: undefined, fail: undefined, options: [] };
   setGeolocation({
     clearWatch: (id) => watch.cleared.push(id),
     watchPosition: (success, error, options) => {
       watch.emit = success;
       watch.fail = error;
-      watch.options = options;
-      return 7;
+      watch.options.push(options);
+      return 6 + watch.options.length;
     },
   });
   return watch;
@@ -69,8 +76,9 @@ describe("readLocation", () => {
       kind: "position",
       latitude: 12.5,
       longitude: 77.25,
+      readAt: expect.any(Number),
     });
-    expect(watch.options).toEqual(LOCATION_REQUEST_OPTIONS);
+    expect(watch.options).toEqual([LOCATION_REQUEST_OPTIONS]);
     expect(watch.cleared).toEqual([7]);
     expect(LOCATION_REQUEST_OPTIONS).toEqual({
       enableHighAccuracy: true,
@@ -79,16 +87,24 @@ describe("readLocation", () => {
     });
   });
 
-  test.each([
-    [1, "permission_denied"],
-    [2, "position_unavailable"],
-    [3, "timeout"],
-  ])("Maps error code %i to %s", async (code, expected) => {
+  test("Stops at once when permission is denied", async () => {
     const watch = fakeWatch();
     const pending = readLocation();
-    watch.fail({ code });
-    expect(await pending).toEqual({ code: expected, kind: "error" });
+    watch.fail({ code: 1 });
+    expect(await pending).toEqual({ code: "permission_denied", kind: "error" });
     expect(watch.cleared).toEqual([7]);
+  });
+
+  test.each([
+    [2, "position_unavailable"],
+    [3, "timeout"],
+  ])("Reports error code %i as %s only after trying for any position", async (code, expected) => {
+    const watch = fakeWatch();
+    const pending = readLocation({ fallbackMs: 20 });
+    watch.fail({ code });
+    expect(watch.options.map((options) => options.enableHighAccuracy)).toEqual([true, false]);
+    expect(await pending).toEqual({ code: expected, kind: "error" });
+    expect(watch.cleared).toEqual([7, 8]);
   });
 
   test("Stops a watch that answered before its id was returned", async () => {
@@ -102,6 +118,66 @@ describe("readLocation", () => {
     });
     expect((await readLocation()).kind).toBe("position");
     expect(cleared).toEqual([3]);
+  });
+});
+
+describe("readLocation when the first answer isn't the best one", () => {
+  const FENCE = { latitude: 12.5, longitude: 77.25, maxAccuracyMeters: 75, radiusMeters: 150 };
+  const checkAt = async (pending, serverNow = Date.now()) =>
+    evaluateGeofence(await pending, FENCE, serverNow).outcome;
+
+  test("A phone that starts rough and narrows down passes at the office", async () => {
+    const watch = fakeWatch();
+    const pending = readLocation();
+    watch.emit(position({ accuracy: 900, timestamp: Date.now() }));
+    watch.emit(position({ accuracy: 15, timestamp: Date.now() }));
+    expect(await checkAt(pending)).toBe("pass");
+  });
+
+  test("Sends the most precise reading when none becomes precise", async () => {
+    const watch = fakeWatch();
+    const pending = readLocation({ refineMs: 20 });
+    watch.emit(position({ accuracy: 900, timestamp: Date.now() }));
+    watch.emit(position({ accuracy: 60, timestamp: Date.now() }));
+    watch.emit(position({ accuracy: 400, timestamp: Date.now() }));
+    expect((await pending).accuracyMeters).toBe(60);
+  });
+
+  test("A rough reading alone is sent after a short wait, not the full one", async () => {
+    const watch = fakeWatch();
+    const pending = readLocation({ roughMs: 20 });
+    watch.emit(position({ accuracy: 900, timestamp: Date.now() }));
+    expect((await pending).accuracyMeters).toBe(900);
+  });
+
+  test("A laptop that says unavailable and then finds itself passes", async () => {
+    const watch = fakeWatch();
+    const pending = readLocation({ refineMs: 20 });
+    watch.fail({ code: 2 });
+    watch.emit(position({ accuracy: 40, timestamp: Date.now() }));
+    expect(await checkAt(pending)).toBe("pass");
+    expect(watch.cleared).toEqual([7, 8]);
+  });
+
+  test.each([-20, 20])("A device clock %i minutes out still passes", async (minutes) => {
+    const watch = fakeWatch();
+    const pending = readLocation();
+    watch.emit(position({ timestamp: Date.now() }));
+    expect(await checkAt(pending, Date.now() - minutes * 60_000)).toBe("pass");
+  });
+
+  test("Leaving the page ends the wait with what is known", async () => {
+    const events = new EventTarget();
+    const { addEventListener, removeEventListener } = globalThis;
+    globalThis.addEventListener = events.addEventListener.bind(events);
+    globalThis.removeEventListener = events.removeEventListener.bind(events);
+    const watch = fakeWatch();
+    const pending = readLocation();
+    watch.emit(position({ accuracy: 80, timestamp: Date.now() }));
+    events.dispatchEvent(new Event("pagehide"));
+    globalThis.addEventListener = addEventListener;
+    globalThis.removeEventListener = removeEventListener;
+    expect((await pending).accuracyMeters).toBe(80);
   });
 });
 
@@ -119,7 +195,7 @@ describe("readLocation with a remembered position", () => {
 
   test("Sends the newest old reading when no fresh one comes in time", async () => {
     const watch = fakeWatch();
-    const pending = readLocation(1000, 20);
+    const pending = readLocation({ staleMs: 20 });
     const old = Date.now() - 45 * 60_000;
     watch.emit(position({ latitude: 1, timestamp: old }));
     watch.emit(position({ latitude: 2, timestamp: old + 1000 }));
@@ -127,9 +203,37 @@ describe("readLocation with a remembered position", () => {
     expect(watch.cleared).toEqual([7]);
   });
 
+  test("Sends the remembered position when no fresh one arrives, and advises waiting or reloading", async () => {
+    const fence = { latitude: 12.5, longitude: 77.25, maxAccuracyMeters: 75, radiusMeters: 150 };
+    const watch = fakeWatch();
+    const pending = readLocation({ staleMs: 20 });
+    const old = Date.now() - 45 * 60_000;
+    watch.emit(position({ timestamp: old }));
+    const reading = await pending;
+    expect(reading).toMatchObject({
+      capturedAt: old,
+      kind: "position",
+      readAt: expect.any(Number),
+    });
+    const result = evaluateGeofence(reading, fence, Date.now());
+    expect(result).toMatchObject({ outcome: "uncertain", reason: "stale_reading" });
+    for (const platform of [null, "android", "iphone"]) {
+      const advice = describeNextStep({ geofence: result }, platform);
+      expect(advice).toContain("wait a moment");
+      expect(advice).toContain("reload the page");
+      expect(advice).not.toContain("date and time");
+    }
+    for (const platform of ["mac", "windows"]) {
+      const advice = describeNextStep({ geofence: result }, platform);
+      expect(advice).toContain("turn Wi-Fi on");
+      expect(advice).toContain("reload this page");
+      expect(advice).not.toContain("date and time");
+    }
+  });
+
   test("Sends the old reading rather than an error when the browser then gives up", async () => {
     const watch = fakeWatch();
-    const pending = readLocation();
+    const pending = readLocation({ fallbackMs: 20 });
     const old = Date.now() - 45 * 60_000;
     watch.emit(position({ timestamp: old }));
     watch.fail({ code: 3 });
@@ -150,20 +254,20 @@ describe("readLocation timestamps", () => {
 describe("readLocation watchdog", () => {
   test("Reports a timeout when the browser never answers, so the press can finish", async () => {
     const watch = fakeWatch();
-    expect(await readLocation(20)).toEqual({ code: "timeout", kind: "error" });
+    expect(await readLocation({ watchdogMs: 20 })).toEqual({ code: "timeout", kind: "error" });
     expect(watch.cleared).toEqual([7]);
   });
 
   test("Ignores a late browser answer after the watchdog has fired", async () => {
     const watch = fakeWatch();
-    const reading = await readLocation(10);
+    const reading = await readLocation({ watchdogMs: 10 });
     watch.emit(position({ timestamp: Date.now() }));
     expect(reading).toEqual({ code: "timeout", kind: "error" });
   });
 });
 
 describe("submitOfficeCheckIn", () => {
-  test("Posts only the action and location, never an IP", async () => {
+  test("Posts only the action, location and press id, never an IP", async () => {
     const fetcher = mock(async () => Response.json({ ok: true, replayed: false }));
     const request = {
       action: "clock_in",
@@ -175,20 +279,101 @@ describe("submitOfficeCheckIn", () => {
     const [path, init] = fetcher.mock.calls[0];
     expect(path).toBe("/api/portal/office-check-in");
     expect(init.method).toBe("POST");
-    expect(JSON.parse(String(init.body))).toEqual({
+    const body = JSON.parse(String(init.body));
+    expect(body).toEqual({
       action: "clock_in",
       location: { kind: "not_requested" },
+      pressId: expect.any(String),
     });
+    expect(Object.keys(body)).not.toContain("ip");
   });
 
-  test("Turns network failures and unknown bodies into UNAVAILABLE", async () => {
+  test("Reuses one press id on the automatic retry and gives a new press a new one", async () => {
+    const fetcher = mock(async () => Response.json({ ok: true, replayed: true }));
+    fetcher.mockImplementationOnce(() => Promise.reject(new TypeError("reply lost")));
+    await submitOfficeCheckIn(
+      { action: "clock_in", location: { kind: "not_requested" } },
+      fetcher,
+      0
+    );
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    const first = JSON.parse(String(fetcher.mock.calls[0][1].body));
+    const retry = JSON.parse(String(fetcher.mock.calls[1][1].body));
+    expect(retry).toEqual(first);
+    expect(first.pressId).toMatch(PRESS_ID_PATTERN);
+
+    const nextFetcher = mock(async () => Response.json({ ok: true, replayed: false }));
+    await submitOfficeCheckIn(
+      { action: "clock_in", location: { kind: "not_requested" } },
+      nextFetcher,
+      0
+    );
+    const next = JSON.parse(String(nextFetcher.mock.calls[0][1].body));
+    expect(next.pressId).toEqual(expect.any(String));
+    expect(next.pressId).not.toBe(first.pressId);
+  });
+
+  test("Forwards a target session on clock-out and keeps it on the automatic retry", async () => {
+    const fetcher = mock(async () => Response.json({ ok: true, replayed: false }));
+    fetcher.mockImplementationOnce(() => Promise.reject(new TypeError("reply lost")));
+    await submitOfficeCheckIn(
+      {
+        action: "clock_out",
+        location: { kind: "not_requested" },
+        targetCheckInId: "officeCheckIns_earlier",
+      },
+      fetcher,
+      0
+    );
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    const first = JSON.parse(String(fetcher.mock.calls[0][1].body));
+    const retry = JSON.parse(String(fetcher.mock.calls[1][1].body));
+    expect(first).toEqual({
+      action: "clock_out",
+      location: { kind: "not_requested" },
+      pressId: expect.any(String),
+      targetCheckInId: "officeCheckIns_earlier",
+    });
+    expect(retry).toEqual(first);
+  });
+
+  const press = { action: "clock_in", location: { kind: "not_requested" } };
+  const refused = (code, status) => () =>
+    Response.json({ code, error: "x", ok: false }, { status });
+
+  test("Sends once more after a dropped connection, and calls the repeat recorded", async () => {
+    const fetcher = mock(async () => Response.json({ ok: true, replayed: true }));
+    fetcher.mockImplementationOnce(() => Promise.reject(new TypeError("dropped")));
+    expect(await submitOfficeCheckIn(press, fetcher, 0)).toEqual({ ok: true, replayed: false });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher.mock.calls[0][1].keepalive).toBe(true);
+    expect(fetcher.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
+  });
+
+  test("Says the connection failed when neither try gets an answer", async () => {
     const failing = mock(() => Promise.reject(new TypeError("offline")));
-    expect(
-      await submitOfficeCheckIn(
-        { action: "clock_out", location: { kind: "not_requested" } },
-        failing
-      )
-    ).toMatchObject({ code: "UNAVAILABLE", ok: false });
+    expect(await submitOfficeCheckIn(press, failing, 0)).toEqual({
+      code: "NO_CONNECTION",
+      ok: false,
+    });
+    const advice = describeCheckInError("NO_CONNECTION");
+    expect(advice).toContain("may not be recorded");
+    expect(advice).toContain("reload the page");
+    expect(advice).not.toContain("Pressing twice is safe");
+    expect(UNCONFIRMED_CLOCK_OUT_COPY).toContain("may already be recorded");
+    expect(UNCONFIRMED_CLOCK_OUT_COPY).toContain("Reload the page");
+  });
+
+  test("Retries a brief outage, but never a refusal", async () => {
+    const down = mock(refused("UNAVAILABLE", 503));
+    expect(await submitOfficeCheckIn(press, down, 0)).toMatchObject({ code: "UNAVAILABLE" });
+    expect(down).toHaveBeenCalledTimes(2);
+    const no = mock(refused("NO_OFFICE_ASSIGNED", 409));
+    expect(await submitOfficeCheckIn(press, no, 0)).toMatchObject({ code: "NO_OFFICE_ASSIGNED" });
+    expect(no).toHaveBeenCalledTimes(1);
+  });
+
+  test("Turns unknown bodies into UNAVAILABLE", () => {
     expect(parseOfficeCheckInResponse({ code: "NOPE", ok: false })).toMatchObject({
       code: "UNAVAILABLE",
     });
@@ -288,6 +473,73 @@ describe("Office check-in presentation", () => {
     expect(reasonProblem("  ok ")).not.toBeNull();
     expect(reasonProblem("Confirmed with branch")).toBeNull();
     expect(reasonProblem("x".repeat(501))).not.toBeNull();
+  });
+});
+
+describe("What to do about a check that didn't pass", () => {
+  const signal = (reason, outcome = "uncertain") => ({ outcome, reason });
+
+  test("Names the one thing to change, location first", () => {
+    expect(describeNextStep({ geofence: signal("accuracy_too_low") })).toBe(
+      "If you're at the office, turn on precise location for your browser, or use your phone near a window, then check again."
+    );
+    const stale = describeNextStep({ geofence: signal("stale_reading") });
+    expect(stale).toContain("wait a moment");
+    expect(stale).toContain("reload the page");
+    expect(stale).not.toContain("date and time");
+    expect(
+      describeNextStep({
+        geofence: signal("inside", "pass"),
+        network: signal("outside_allowlist", "fail"),
+      })
+    ).toContain("connect to the office internet");
+    expect(describeNextStep({ network: signal("ip_unavailable") })).toContain("ask an admin");
+  });
+
+  test("Tells a laptop to turn Wi-Fi on, and to get on the office internet first", () => {
+    for (const platform of ["mac", "windows"]) {
+      const rough = describeNextStep({ geofence: signal("accuracy_too_low") }, platform);
+      expect(rough).toContain("turn Wi-Fi on, even if you use a cable");
+      expect(rough).toContain("on your phone");
+      expect(
+        describeNextStep(
+          {
+            geofence: signal("accuracy_too_low"),
+            network: signal("outside_allowlist", "fail"),
+          },
+          platform
+        )
+      ).toContain("connect to the office internet");
+    }
+    expect(describeNextStep({ geofence: signal("accuracy_too_low") }, "android")).toContain(
+      "precise location"
+    );
+    expect(describeNextStep({ geofence: signal("permission_denied") }, "mac")).toContain(
+      "allow location"
+    );
+    // No addresses are listed yet: the person can still fix the location.
+    expect(
+      describeNextStep(
+        { geofence: signal("accuracy_too_low"), network: signal("no_networks_configured") },
+        "windows"
+      )
+    ).toContain("turn Wi-Fi on");
+  });
+
+  test("Spots a phone that shares only an approximate location, not a rough laptop", () => {
+    const wide = { accuracyMeters: 2500, kind: "position" };
+    expect(sharesApproximateLocation(wide, "android")).toBe(true);
+    expect(sharesApproximateLocation(wide, "iphone")).toBe(true);
+    expect(sharesApproximateLocation(wide, "windows")).toBe(false);
+    expect(sharesApproximateLocation({ accuracyMeters: 80, kind: "position" }, "iphone")).toBe(
+      false
+    );
+  });
+
+  test("Offers a late clock-out for a session that ran past midnight, not a forgotten one", () => {
+    const hour = 3_600_000;
+    expect(canClockOutLate({ clockInAt: 0 }, 9 * hour)).toBe(true);
+    expect(canClockOutLate({ clockInAt: 0 }, 24 * hour)).toBe(false);
   });
 });
 

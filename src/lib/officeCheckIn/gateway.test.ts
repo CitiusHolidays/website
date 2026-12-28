@@ -4,12 +4,23 @@ import { type FunctionReference, getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import type { JsonObject } from "../jsonValue";
 import { OFFICE_CHECK_IN_BODY_LIMIT_BYTES, type OfficeCheckInResponse } from "./contracts";
-import { handleOfficeCheckIn, trustedClientIp } from "./gateway";
+import {
+  handleOfficeCheckIn,
+  handleOfficeConnection,
+  officeAddressFor,
+  trustedClientIp,
+} from "./gateway";
 
 type Options = NonNullable<Parameters<typeof handleOfficeCheckIn>[1]>;
 type Send = NonNullable<Options["send"]>;
 interface Call {
-  args: { gatewaySecret: string; location: unknown; observedIp: string | null };
+  args: {
+    gatewaySecret: string;
+    location: unknown;
+    observedIp: string | null;
+    pressId?: string;
+    targetCheckInId?: string;
+  };
   name: string;
   token: unknown;
 }
@@ -34,6 +45,7 @@ const position = {
   kind: "position",
   latitude: 19.07,
   longitude: 72.87,
+  readAt: 1_700_000_001_000,
 };
 const good = { action: "clock_in", location: position };
 
@@ -131,6 +143,90 @@ describe("office check-in gateway", () => {
       observedIp: "203.0.113.7",
     });
     expect(calls[0].token).toBe("verified-jwt");
+  });
+
+  test("forwards one valid press id, and rejects a malformed one before any work", async () => {
+    const { calls, send } = recorder();
+    const response = await handleOfficeCheckIn(
+      request({ ...good, pressId: "press-1234" }),
+      setup(send)
+    );
+    expect(response.status).toBe(200);
+    expect(calls[0].args).toMatchObject({ pressId: "press-1234" });
+
+    for (const pressId of ["", "has space", "x".repeat(65), 123, null]) {
+      const rejected = recorder();
+      // biome-ignore lint/performance/noAwaitInLoops: each malformed press id must be refused unchanged.
+      const bad = await handleOfficeCheckIn(request({ ...good, pressId }), setup(rejected.send));
+      expect(bad.status).toBe(400);
+      expect(await payloadOf(bad)).toMatchObject({ code: "INVALID_REQUEST", ok: false });
+      expect(rejected.calls).toHaveLength(0);
+    }
+  });
+
+  test("forwards a clock-out target session only on valid clock-outs", async () => {
+    const target = "officeCheckIns_abc-123";
+    const { calls, send } = recorder();
+    const response = await handleOfficeCheckIn(
+      request({
+        action: "clock_out",
+        location: { kind: "not_requested" },
+        pressId: "press-1234",
+        targetCheckInId: target,
+      }),
+      setup(send)
+    );
+    expect(response.status).toBe(200);
+    expect(calls[0].name).toBe("crm/officeCheckIns:clockOutViaGateway");
+    expect(calls[0].args).toMatchObject({ pressId: "press-1234", targetCheckInId: target });
+
+    const longest = "a".repeat(128);
+    const maxTarget = recorder();
+    const maxResponse = await handleOfficeCheckIn(
+      request({
+        action: "clock_out",
+        location: { kind: "not_requested" },
+        targetCheckInId: longest,
+      }),
+      setup(maxTarget.send)
+    );
+    expect(maxResponse.status).toBe(200);
+    expect(maxTarget.calls[0].args).toMatchObject({ targetCheckInId: longest });
+
+    const withoutTarget = recorder();
+    await handleOfficeCheckIn(
+      request({ action: "clock_out", location: { kind: "not_requested" } }),
+      setup(withoutTarget.send)
+    );
+    expect(withoutTarget.calls[0].args).not.toHaveProperty("targetCheckInId");
+
+    for (const targetCheckInId of ["", "has space", "a/b", "x".repeat(129), 123, null]) {
+      const rejected = recorder();
+      // biome-ignore lint/performance/noAwaitInLoops: each malformed target session must be refused unchanged.
+      const bad = await handleOfficeCheckIn(
+        request({
+          action: "clock_out",
+          location: { kind: "not_requested" },
+          targetCheckInId,
+        }),
+        setup(rejected.send)
+      );
+      expect(bad.status).toBe(400);
+      expect(await payloadOf(bad)).toMatchObject({ code: "INVALID_REQUEST", ok: false });
+      expect(rejected.calls).toHaveLength(0);
+    }
+
+    const clockIn = recorder();
+    const clockInWithTarget = await handleOfficeCheckIn(
+      request({ ...good, targetCheckInId: target }),
+      setup(clockIn.send)
+    );
+    expect(clockInWithTarget.status).toBe(400);
+    expect(await payloadOf(clockInWithTarget)).toMatchObject({
+      code: "INVALID_REQUEST",
+      ok: false,
+    });
+    expect(clockIn.calls).toHaveLength(0);
   });
 
   test("sends a null IP in untrusted mode even when x-forwarded-for is present", async () => {
@@ -263,5 +359,45 @@ describe("office check-in gateway", () => {
     Reflect.deleteProperty(processEnv, "NEXT_PUBLIC_CONVEX_URL");
     expect((await handleOfficeCheckIn(request(good), options)).status).toBe(503);
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe("office connection", () => {
+  const edge = { OFFICE_CHECK_IN_CLIENT_IP_SOURCE: "vercel-edge" };
+  const ask = (headers: Record<string, string> = {}) =>
+    new Request("https://citius.test/api/portal/office-check-in", { headers });
+  const signedIn = async () => "verified-jwt";
+
+  test("tells a signed-in person the address their check-ins will be compared with", async () => {
+    const response = await handleOfficeConnection(ask({ "x-forwarded-for": "203.0.113.7" }), {
+      env: edge,
+      tokenFor: signedIn,
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({ address: "203.0.113.7", ok: true });
+  });
+
+  test("gives no address until the deployment trusts the edge header", async () => {
+    const response = await handleOfficeConnection(ask({ "x-forwarded-for": "203.0.113.7" }), {
+      env: {},
+      tokenFor: signedIn,
+    });
+    expect(await response.json()).toEqual({ address: null, ok: true });
+  });
+
+  test("refuses anyone who isn't signed in", async () => {
+    const response = await handleOfficeConnection(ask({ "x-forwarded-for": "203.0.113.7" }), {
+      env: edge,
+      tokenFor: async () => null,
+    });
+    expect(response.status).toBe(401);
+    expect(await response.text()).not.toContain("203.0.113.7");
+  });
+
+  test("covers the local network for IPv6, where each device has its own address", () => {
+    expect(officeAddressFor("2001:db8:12:34:aaaa::1")).toBe("2001:db8:12:34::/64");
+    expect(officeAddressFor("::ffff:203.0.113.7")).toBe("203.0.113.7");
+    expect(officeAddressFor("not an address")).toBeNull();
   });
 });

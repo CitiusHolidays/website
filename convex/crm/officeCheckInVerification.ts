@@ -75,6 +75,30 @@ function roundCoordinate(value: number) {
   return Math.round(value * 1_000_000) / 1_000_000;
 }
 
+function isCurrent(capturedAt: number, now: number) {
+  return now - capturedAt <= MAX_LOCATION_AGE_MS && capturedAt - now <= MAX_LOCATION_CLOCK_LEAD_MS;
+}
+
+/**
+ * When a reading was taken, by the server's clock, or null when it is too old to use. A phone or
+ * laptop whose clock is minutes out stamps every reading in the past or the future, which would
+ * fail that person each time. Its two stamps come from the same clock, so the gap between them is
+ * still the reading's real age. A remembered position keeps its old stamp and stays stale.
+ */
+function capturedAtByServer(
+  reading: Extract<LocationReading, { kind: "position" }>,
+  serverNow: number
+) {
+  const { capturedAt, readAt } = reading;
+  // A page opened before `readAt` existed sends only its own stamp.
+  if (readAt === undefined || !Number.isFinite(readAt)) {
+    return isCurrent(capturedAt, serverNow) ? capturedAt : null;
+  }
+  return isCurrent(capturedAt, readAt)
+    ? Math.min(serverNow, serverNow - (readAt - capturedAt))
+    : null;
+}
+
 /**
  * The location stored with an away answer, or why the reading can't be used. The reading must be
  * a real position, inside the valid coordinate ranges, and fresh by the server's clock, so an old
@@ -98,16 +122,14 @@ export function awayLocationFrom(
   ) {
     return { problem: "invalid" };
   }
-  if (
-    serverNow - reading.capturedAt > MAX_LOCATION_AGE_MS ||
-    reading.capturedAt - serverNow > MAX_LOCATION_CLOCK_LEAD_MS
-  ) {
+  const capturedAt = capturedAtByServer(reading, serverNow);
+  if (capturedAt === null) {
     return { problem: "stale" };
   }
   return {
     location: {
       accuracyMeters: Math.max(1, Math.round(reading.accuracyMeters)),
-      capturedAt: reading.capturedAt,
+      capturedAt,
       latitude: roundCoordinate(reading.latitude),
       longitude: roundCoordinate(reading.longitude),
     },
@@ -151,6 +173,11 @@ export type LocationReading =
       kind: "position";
       latitude: number;
       longitude: number;
+      /**
+       * The device's clock when it handed the reading over, so the reading's age is known even
+       * when that clock is wrong. Older pages don't send it.
+       */
+      readAt?: number;
     }
   | { code: GeolocationErrorCode; kind: "error" }
   | { kind: "not_requested" };
@@ -210,6 +237,19 @@ export interface CheckInEvaluation {
 export const MAX_LOCATION_AGE_MS = 120_000;
 /** Allowed device clock lead over server time before a reading is rejected. */
 export const MAX_LOCATION_CLOCK_LEAD_MS = 30_000;
+
+/**
+ * A session left open past midnight can be clocked out from the page for this
+ * long after it started. The 16th hour is inclusive; later a manager adds the
+ * real time. This gates the page only: the server still closes an older open
+ * session when asked (older-close contract).
+ */
+export const LATE_CLOCK_OUT_MS = 16 * 60 * 60 * 1000;
+
+/** Whether `now` on the server's clock is still inside the late clock-out window. */
+export function canClockOutLate(session: { clockInAt: number }, now: number) {
+  return now - session.clockInAt <= LATE_CLOCK_OUT_MS;
+}
 export const MAX_NETWORK_ENTRIES = 32;
 export const MAX_NETWORK_LABEL_LENGTH = 60;
 /** Office exits are normally a handful of addresses; broader ranges catch whole ISPs. */
@@ -495,10 +535,7 @@ export function evaluateGeofence(
     return { ...none, outcome: "uncertain", reason: "invalid_reading" };
   }
   const accuracyMeters = roundAccuracy(reading.accuracyMeters);
-  if (
-    serverNow - reading.capturedAt > MAX_LOCATION_AGE_MS ||
-    reading.capturedAt - serverNow > MAX_LOCATION_CLOCK_LEAD_MS
-  ) {
+  if (capturedAtByServer(reading, serverNow) === null) {
     return { accuracyMeters, distanceBand: null, outcome: "uncertain", reason: "stale_reading" };
   }
   const distance = distanceMeters(reading, geofence);

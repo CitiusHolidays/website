@@ -280,6 +280,47 @@ describe("Office setup", () => {
     await view.unmount();
   });
 
+  test("Adds the connection this computer is on, once, and saves it only on Save", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = mock(async () => Response.json({ address: "198.51.100.7", ok: true }));
+    try {
+      const view = await mount();
+      const editor = await openEditor(view.container);
+      const press = () => findButton(editor, "Use this connection").click();
+      await settle(press, () => editor.textContent.includes("Added 198.51.100.7."));
+      expect(inputLabelled(editor, "Address 2").value).toBe("198.51.100.7");
+      expect(saveRule).not.toHaveBeenCalled();
+      await settle(press, () => editor.textContent.includes("is already in the list."));
+      expect(inputLabelled(editor, "Address 3")).toBeNull();
+
+      await settle(() => findButton(editor, "Save").click(), saved);
+      expect(saveRule.mock.calls[0][0].networks).toEqual([
+        { cidr: "203.0.113.0/24", kind: "office", label: "Main line" },
+        { cidr: "198.51.100.7", kind: "office", label: "Office internet" },
+      ]);
+      await view.unmount();
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test("Says so when the site can't read internet addresses yet", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = mock(async () => Response.json({ address: null, ok: true }));
+    try {
+      const view = await mount();
+      const editor = await openEditor(view.container);
+      await settle(
+        () => findButton(editor, "Use this connection").click(),
+        () => editor.textContent.includes("can't read internet addresses yet")
+      );
+      expect(inputLabelled(editor, "Address 2")).toBeNull();
+      await view.unmount();
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   test("Asks for confirmation before turning on Enforce", async () => {
     const view = await mount();
     const editor = await openEditor(view.container);
