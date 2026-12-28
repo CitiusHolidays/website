@@ -1,6 +1,6 @@
 import { isCounted } from "./figureLists";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
-import { patchWithE2eOwnership } from "./lib/e2eOwnership";
+import { type E2eOwnershipActor, patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { publishWorkNotification } from "./lib/notifications";
 
 type TicketStatus = Doc<"tickets">["ticketStatus"];
@@ -109,7 +109,8 @@ export async function adjustPnrIssuedSeatsOnStatusChange(
 export async function syncTravellerTicketStatus(
   ctx: MutationCtx,
   travellerIds: (Id<"travellers"> | undefined)[],
-  now: number
+  now: number,
+  actor?: E2eOwnershipActor
 ) {
   await Promise.all(
     [...new Set(travellerIds)].map(async (travellerId) => {
@@ -121,11 +122,18 @@ export async function syncTravellerTicketStatus(
         .withIndex("by_travellerId", (q) => q.eq("travellerId", travellerId))
         .collect();
       const held = new Set(tickets.map(({ ticketStatus }) => ticketStatus));
-      await patchWithE2eOwnership(ctx, "travellers", travellerId, {
-        ticketStatus: TRAVELLER_STATUS_ORDER.find((status) => held.has(status)) ?? "Pending Issue",
-        updatedAt: now,
-      });
-      await scheduleCrmMetricSync(ctx, "travellers", String(travellerId));
+      await patchWithE2eOwnership(
+        ctx,
+        "travellers",
+        travellerId,
+        {
+          ticketStatus:
+            TRAVELLER_STATUS_ORDER.find((status) => held.has(status)) ?? "Pending Issue",
+          updatedAt: now,
+        },
+        actor
+      );
+      await scheduleCrmMetricSync(ctx, "travellers", String(travellerId), actor);
     })
   );
 }

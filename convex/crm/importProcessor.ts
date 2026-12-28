@@ -14,6 +14,7 @@ import {
 import { createActivity, jobCardRecordGrant, PERMISSIONS, type PortalAccess } from "./lib";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { buildTravellerListSearchText, markListSearchDirty } from "./listSearch";
+import { syncTravellerTicketStatus } from "./ticketStatusPolicy";
 import {
   isPnrInGroup,
   type TravellerGroupScope,
@@ -388,7 +389,7 @@ function indexGroupTicketsByLookupKey(tickets: Doc<"tickets">[]) {
 async function patchPnrIssuedSeatsFromImport(
   ctx: MutationCtx,
   pnrKey: string,
-  addedTickets: number,
+  issuedSeatDelta: number,
   now: number,
   access: PortalAccess
 ) {
@@ -397,7 +398,7 @@ async function patchPnrIssuedSeatsFromImport(
   if (!pnr) {
     return;
   }
-  const nextIssuedSeats = (pnr.issuedSeats ?? 0) + addedTickets;
+  const nextIssuedSeats = (pnr.issuedSeats ?? 0) + issuedSeatDelta;
   await patchWithE2eOwnership(
     ctx,
     "pnrs",
@@ -443,7 +444,15 @@ async function upsertTicketingRowsForTraveller(
     .withIndex("by_travellerId", (q) => q.eq("travellerId", travellerId))
     .collect();
   const ticketsByKey = indexGroupTicketsByLookupKey(existingTickets);
-  const newTicketsByPnrId = new Map<string, number>();
+  const issuedSeatDeltaByPnrId = new Map<string, number>();
+  const flippedTicketIds = new Set<Id<"tickets">>();
+  const addIssuedSeats = (pnrId: Id<"pnrs"> | undefined) => {
+    if (!pnrId) {
+      return;
+    }
+    const pnrKey = String(pnrId);
+    issuedSeatDeltaByPnrId.set(pnrKey, (issuedSeatDeltaByPnrId.get(pnrKey) ?? 0) + 1);
+  };
 
   const pnrsLeftAsIs = await Promise.all(
     entries.map(async (entry) => {
@@ -455,6 +464,14 @@ async function upsertTicketingRowsForTraveller(
       const ticketKey = groupTicketLookupKey(pnrId, entry.ticketNumber);
       const existingTicket = ticketsByKey.get(ticketKey);
       if (existingTicket) {
+        if (
+          existingTicket.ticketStatus !== "Issued" &&
+          pnrId &&
+          !flippedTicketIds.has(existingTicket._id)
+        ) {
+          flippedTicketIds.add(existingTicket._id);
+          addIssuedSeats(pnrId);
+        }
         await patchWithE2eOwnership(
           ctx,
           "tickets",
@@ -499,25 +516,16 @@ async function upsertTicketingRowsForTraveller(
         authUserId: access.authUserId,
       });
 
-      if (pnr?._id) {
-        const pnrKey = String(pnr._id);
-        newTicketsByPnrId.set(pnrKey, (newTicketsByPnrId.get(pnrKey) ?? 0) + 1);
-      }
+      addIssuedSeats(pnrId);
       return leftAsIs;
     })
   );
 
   await Promise.all([
-    ...[...newTicketsByPnrId.entries()].map(([pnrKey, addedTickets]) =>
-      patchPnrIssuedSeatsFromImport(ctx, pnrKey, addedTickets, now, access)
+    ...[...issuedSeatDeltaByPnrId.entries()].map(([pnrKey, issuedSeatDelta]) =>
+      patchPnrIssuedSeatsFromImport(ctx, pnrKey, issuedSeatDelta, now, access)
     ),
-    patchWithE2eOwnership(
-      ctx,
-      "travellers",
-      travellerId,
-      { ticketStatus: "Issued", updatedAt: now },
-      { authUserId: access.authUserId }
-    ),
+    syncTravellerTicketStatus(ctx, [travellerId], now, { authUserId: access.authUserId }),
   ]);
   return pnrsLeftAsIs.includes(true);
 }
