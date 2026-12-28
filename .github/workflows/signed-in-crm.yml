@@ -18,12 +18,16 @@ jobs:
     # A run takes about four minutes. This leaves room for a slow runner, not for a hang.
     timeout-minutes: 12
     strategy:
-      # Both report, so one failure does not hide another.
+      # All report, so one failure does not hide another.
       fail-fast: false
       matrix:
         include:
           - group: journeys
-            label: Every button, record and link
+            label: Every page, form, record and link
+          - group: buttons
+            label: Every button a Director has
+          - group: own-buttons
+            label: Every button only other roles have
           - group: workflows
             label: Saves, handoffs and phone menus
     steps:

@@ -15,6 +15,8 @@ import {
 } from "./processes";
 
 const ACTION_REFERENCE = /uses:\s+[^@\s]+@(\S+)/g;
+const GROUP_CHOICES = /choices: \[([^\]]+)\], name: "group"/;
+const WORKFLOW_GROUP = /- group: (\S+)/g;
 const COMMIT = /^[a-f0-9]{40}$/;
 const ROOT = resolve(import.meta.dir, "../../..");
 const folders: string[] = [];
@@ -99,10 +101,12 @@ describe("Signed-in run", () => {
 describe("Signed-in CRM workflow", () => {
   const workflow = readFileSync(join(ROOT, ".github/workflows/signed-in-crm.yml"), "utf8");
 
-  test("Runs both groups, holds no secret and pins every action", () => {
+  test("Runs every group, holds no secret and pins every action", () => {
     expect(workflow).toContain("workflow_call:");
-    expect(workflow).toContain("- group: journeys");
-    expect(workflow).toContain("- group: workflows");
+    const [, choices = ""] =
+      readFileSync(join(ROOT, "config/e2e/signed-in/run.ts"), "utf8").match(GROUP_CHOICES) ?? [];
+    const groups = [...workflow.matchAll(WORKFLOW_GROUP)].map(([, group]) => `"${group}"`);
+    expect(groups.toSorted()).toEqual(choices.split(", ").toSorted());
     expect(workflow).not.toContain("secrets.");
     expect(workflow).not.toContain("continue-on-error");
     const actions = [...workflow.matchAll(ACTION_REFERENCE)].map(([, reference]) => reference);

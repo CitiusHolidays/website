@@ -50,6 +50,9 @@ function createDefaultConfig(environment: NodeJS.ProcessEnv): PlaywrightTestConf
 const JOURNEYS = "**/journeys/*.spec.ts";
 /** Needs no made-up company, so it fills the time the workflows' longest chain leaves free. */
 const PHONE_MENU_JOURNEY = "**/journeys/phoneMenu.spec.ts";
+/** The longest two, so CI gives each a job of its own. */
+const BUTTON_JOURNEYS = "**/journeys/everyButton.spec.ts";
+const OWN_BUTTON_JOURNEYS = "**/journeys/ownButtons.spec.ts";
 /**
  * These add and remove travellers of one seeded Job Card, and the first exports exactly the ones it
  * imported, so they take turns.
@@ -65,8 +68,8 @@ const UNREAD_COUNT_SPEC = "**/notification-inbox.spec.ts";
 const BUDGET_SPEC = "**/staff-workspace-performance.spec.ts";
 
 /**
- * `bun run test:e2e:signed-in`: every signed-in spec against a throwaway backend, in two groups that
- * CI runs as two jobs. It never retries, because a press that works only the second time is a fault.
+ * `bun run test:e2e:signed-in`: every signed-in spec against a throwaway backend, in four groups that
+ * CI runs as four jobs. It never retries, because a press that works only the second time is a fault.
  */
 function createSignedInConfig(environment: NodeJS.ProcessEnv): PlaywrightTestConfig {
   const { projects, ...shared } = createDefaultConfig(environment);
@@ -78,9 +81,11 @@ function createSignedInConfig(environment: NodeJS.ProcessEnv): PlaywrightTestCon
       {
         ...chromium,
         name: "journeys",
-        testIgnore: PHONE_MENU_JOURNEY,
+        testIgnore: [PHONE_MENU_JOURNEY, BUTTON_JOURNEYS, OWN_BUTTON_JOURNEYS],
         testMatch: JOURNEYS,
       },
+      { ...chromium, name: "buttons", testMatch: BUTTON_JOURNEYS },
+      { ...chromium, name: "own buttons", testMatch: OWN_BUTTON_JOURNEYS },
       {
         ...chromium,
         name: "workflows",

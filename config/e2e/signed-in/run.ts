@@ -28,7 +28,7 @@ const CLI = {
     "sign in as every staff profile, run the Playwright specs, then stop what was started. " +
     "Needs no secret and no outside service.",
   options: [
-    { choices: ["journeys", "workflows"], name: "group", type: "string" },
+    { choices: ["journeys", "buttons", "own-buttons", "workflows"], name: "group", type: "string" },
     { name: "grep", type: "string" },
     { name: "workers", type: "string" },
     { name: "serve", type: "boolean" },
@@ -37,7 +37,9 @@ const CLI = {
 
 /** The Playwright projects of each group. Those they depend on come along. */
 const PROJECTS = {
+  buttons: ["buttons"],
   journeys: ["budgets"],
+  "own-buttons": ["own buttons"],
   workflows: ["unread counts"],
 } as const;
 const PREFERRED_PORTS = [4310, 4311, 4300, 4312] as const;

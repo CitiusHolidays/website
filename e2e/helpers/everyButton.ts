@@ -1,0 +1,286 @@
+import type { Locator, Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { openPage, type WorkspacePage, workspaceMain } from "./workspacePages";
+
+/**
+ * Buttons that write to the shared company, by the start of their name. One press here would change
+ * what other journeys read, so they are left to the specs that press them on records of their own.
+ */
+const WRITES =
+  /^(?:Approve|Archive|Clear all|Clock|Delete|Disable|Dismiss|Done$|Enable|Finance approve|Mark |Move to|No response$|Pending$|Publish|Remove|Reset|Restore|Save|Send|Sign out|Start pilot|Stop pilot|Submit|Take out)/i;
+/** A menu's lines that only copy text, or say why something is not possible. */
+const QUIET_LINES = /^(?:Copy|Retained)/;
+
+/** Whatever opens over a page, but not the record drawer: a drawer is one of the parts to press. */
+const LAYERS =
+  '[role="dialog"]:not([data-testid="portal-record-drawer"]), [role="alertdialog"], [role="menu"], [role="listbox"]';
+
+interface Sweep {
+  /** Brings the part to press into view, also after a press led away from it. */
+  open: () => Promise<Locator>;
+  page: Page;
+  /** Kinds to leave out: already pressed for another role. */
+  skip?: ReadonlyMap<string, string>;
+}
+
+/** One button of a kind stands for the same button of every other record. */
+const kindOf = (name: string) =>
+  name.replace(/^((?:Details:|Edit|Fold|More actions for|Needs attention:|Note:)) .*/, "$1");
+
+/** The buttons of a part that a press should change something with: one of each kind, not one per row. */
+export async function buttonsOf(part: Locator) {
+  const found = await part.locator("button").evaluateAll((buttons: HTMLElement[]) => {
+    const names = new Set<string>();
+    // A wide table draws its header twice, and only one copy takes the keyboard and the pointer.
+    for (const button of [...buttons].sort((first, second) => second.tabIndex - first.tabIndex)) {
+      delete button.dataset.press;
+      const row = button.closest("tbody tr, li, article");
+      const isLaterRow = Boolean(row?.previousElementSibling?.querySelector("button"));
+      const isChosen = ["aria-pressed", "aria-selected"].some(
+        (state) => button.getAttribute(state) === "true"
+      );
+      const isLeftOut =
+        button.matches(":disabled, [aria-disabled='true'], [role='tab'], [data-record-opener]") ||
+        !button.checkVisibility({ visibilityProperty: true });
+      const name = (button.getAttribute("aria-label") ?? button.innerText)
+        .replace(/\s+/g, " ")
+        .trim();
+      if (!(isLaterRow || isChosen || isLeftOut || names.has(name))) {
+        names.add(name);
+        // Marked, because its place among the buttons changes as the page goes on loading.
+        button.dataset.press = name;
+      }
+    }
+    return [...names];
+  });
+  const kinds = new Map<string, string>();
+  for (const name of found.filter((candidate) => !WRITES.test(candidate))) {
+    const kind = kindOf(name);
+    kinds.set(kind, kinds.get(kind) ?? name);
+  }
+  return kinds;
+}
+
+const layersOf = (page: Page) => page.locator(LAYERS).filter({ visible: true });
+const hasLayers = async (page: Page) => (await layersOf(page).count()) > 0;
+
+/** Counts what a person could notice after a press: new or changed content, or a control's new state. */
+async function watchForChange(page: Page) {
+  await page.evaluate(() => {
+    document.body.dataset.pressChanges = "0";
+    let changes = 0;
+    new MutationObserver((records) => {
+      changes += records.filter(({ target }) => target !== document.body).length;
+      document.body.dataset.pressChanges = String(changes);
+    }).observe(document.body, {
+      attributeFilter: [
+        "aria-busy",
+        "aria-checked",
+        "aria-expanded",
+        "aria-pressed",
+        "aria-sort",
+        "disabled",
+        "src",
+      ],
+      attributes: true,
+      characterData: true,
+      childList: true,
+      subtree: true,
+    });
+  });
+}
+
+/** Something changed, or the focus went on to another part of the page, as a jump to a section does. */
+const changesSeen = (page: Page) =>
+  page.evaluate(() => {
+    const { activeElement, body } = document;
+    const hasMoved =
+      activeElement instanceof HTMLElement &&
+      activeElement !== body &&
+      activeElement.dataset.press === undefined;
+    return hasMoved || Number(body.dataset.pressChanges) > 0;
+  });
+
+/** Whether `press` led to `happened`, a file picker or a new tab. */
+async function reacts(page: Page, press: () => Promise<void>, happened: () => Promise<boolean>) {
+  let hasOpened = false;
+  const note = () => {
+    hasOpened = true;
+  };
+  page.once("filechooser", note);
+  page.once("popup", note);
+  await press();
+  const deadline = Date.now() + 2000;
+  let hasReacted = false;
+  while (!hasReacted && Date.now() < deadline) {
+    hasReacted = hasOpened || (await happened());
+  }
+  page.off("filechooser", note);
+  page.off("popup", note);
+  return hasReacted;
+}
+
+/** Closes what a press opened over the part. False when the part has to be opened again. */
+async function returnTo(part: Locator, address: string) {
+  const page = part.page();
+  await settle(page);
+  for (let presses = 0; presses < 3 && page.url() === address; presses += 1) {
+    const open = await layersOf(page).count();
+    if (open === 0) {
+      return await part.isVisible();
+    }
+    await page.keyboard.press("Escape");
+    await expect
+      .poll(() => layersOf(page).count(), { intervals: [20, 50, 100], timeout: 1000 })
+      .toBeLessThan(open)
+      .catch(() => undefined);
+  }
+  return false;
+}
+
+/** What the page itself shows, without the menus and windows over it. */
+const shownOn = (page: Page) =>
+  page
+    .locator("#portal-main")
+    .evaluate((main) => `${main.querySelectorAll("input, textarea").length} ${main.textContent}`);
+
+/** Waits until a press has finished changing the page: a window it opens can come after its first sign. */
+async function settle(page: Page) {
+  const deadline = Date.now() + 2000;
+  let last = "";
+  let since = Date.now();
+  while (Date.now() < deadline && Date.now() - since < 120) {
+    const now = `${page.url()} ${await page.locator("body").getAttribute("data-press-changes")}`;
+    if (now !== last) {
+      last = now;
+      since = Date.now();
+    }
+    await page.waitForTimeout(20);
+  }
+}
+
+/** Presses each line of an open menu. The menu closing is no answer: a line must open or say something. */
+async function deadLines(page: Page, openMenu: (afresh: boolean) => Promise<void>) {
+  const lines = page.getByRole("menuitem").filter({ visible: true });
+  const names = (await lines.allInnerTexts()).map((name) => name.replace(/\s+/g, " ").trim());
+  const dead: string[] = [];
+  for (const [index, name] of names.entries()) {
+    const line = lines.nth(index);
+    if (
+      WRITES.test(name) ||
+      QUIET_LINES.test(name) ||
+      (await line.isDisabled()) ||
+      (await line.getAttribute("aria-checked")) === "true" ||
+      (await line.getAttribute("aria-current")) !== null
+    ) {
+      continue;
+    }
+    const address = page.url();
+    const before = await shownOn(page);
+    const answered = await reacts(
+      page,
+      () => line.click({ timeout: 5000 }),
+      async () =>
+        page.url() !== address ||
+        (await page.locator('[role="dialog"], [role="alertdialog"]').last().isVisible()) ||
+        (await shownOn(page)) !== before
+    );
+    if (!answered) {
+      dead.push(name);
+    }
+    // A line can open its form in the record itself, which no Escape closes.
+    await openMenu(!(await hasLayers(page)) && (await shownOn(page)) !== before);
+  }
+  return dead;
+}
+
+/** Presses every button of a part, and every line of the menus they open. Returns those that did nothing. */
+async function findDeadButtons({ open, page, skip }: Sweep) {
+  let part = await open();
+  const address = page.url();
+  const kinds = [...(await buttonsOf(part)).keys()].filter((kind) => !skip?.has(kind));
+  const dead: string[] = [];
+  const pressed: string[] = [];
+
+  /** The button, brought back when an earlier press hid it. Null when that press took it away for good. */
+  const find = async (kind: string) => {
+    let name = (await buttonsOf(part)).get(kind);
+    if (name === undefined) {
+      part = await open();
+      name = (await buttonsOf(part)).get(kind);
+    }
+    return name === undefined ? null : part.locator(`[data-press=${JSON.stringify(name)}]`);
+  };
+
+  /** Presses it, once more when a window that an earlier press opened late lies over it. */
+  const press = async (kind: string) => {
+    const button = await find(kind);
+    try {
+      await button?.click({ timeout: 1500 });
+    } catch {
+      if (!(await returnTo(part, address))) {
+        part = await open();
+      }
+      await (await find(kind))?.click({ timeout: 5000 });
+    }
+  };
+
+  const menu = page.getByRole("menu").filter({ visible: true });
+  const openMenu = async (kind: string, afresh: boolean) => {
+    await expect(async () => {
+      if (!(await returnTo(part, address)) || afresh) {
+        part = await open();
+      }
+      await press(kind);
+      await expect(menu).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 15_000 });
+  };
+
+  for (const kind of kinds) {
+    const button = await find(kind);
+    if (!button) {
+      continue;
+    }
+    pressed.push(kind);
+    const opensMenu = (await button.getAttribute("aria-haspopup")) === "menu";
+    await watchForChange(page);
+    const isAlive = await reacts(
+      page,
+      () => press(kind),
+      async () => page.url() !== address || (await changesSeen(page))
+    );
+    if (!isAlive) {
+      dead.push(kind);
+    }
+    if (isAlive && opensMenu) {
+      await expect(menu).toBeVisible();
+      const found = await deadLines(page, (afresh) => openMenu(kind, afresh));
+      dead.push(...found.map((line) => `${kind}: ${line}`));
+    }
+    if (!(await returnTo(part, address))) {
+      part = await open();
+    }
+  }
+  return { dead, pressed };
+}
+
+/** Presses every button of a part and fails with the names of those that did nothing. */
+export async function expectNoDeadButtons(
+  page: Page,
+  open: Sweep["open"],
+  skip?: ReadonlyMap<string, string>
+) {
+  // A copy button says nothing when the browser refuses it.
+  await page.context().grantPermissions(["clipboard-write"]);
+  const { dead, pressed } = await findDeadButtons({ open, page, skip });
+  await test.info().attach("pressed", { body: pressed.join("\n") });
+  expect(dead, "buttons that did nothing").toEqual([]);
+  return pressed;
+}
+
+/** A page as the part to press, once everything on it has loaded. */
+export async function openMain(page: Page, target: WorkspacePage) {
+  await openPage(page, target);
+  await expect(workspaceMain(page).getByText(/^Loading /)).toHaveCount(0);
+  return workspaceMain(page);
+}
