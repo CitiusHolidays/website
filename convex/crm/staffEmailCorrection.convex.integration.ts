@@ -107,6 +107,49 @@ async function canSignIn(h: Harness, email: string, password: string) {
   return (await post(h, "/sign-in/email", { email, password })).status === 200;
 }
 
+async function authUserId(h: Harness, email: string) {
+  return String((await account(h, email))?._id);
+}
+
+async function authAccountState({ t }: Harness, userId: string) {
+  return await t.run(async (ctx) => {
+    const many = async (model: "account" | "session") =>
+      (
+        await ctx.runQuery(components.betterAuth.adapter.findMany, {
+          model,
+          paginationOpts: { cursor: null, numItems: 50 },
+          where: [{ field: "userId", value: userId }],
+        })
+      ).page;
+    const [accounts, sessions, verifications] = await Promise.all([
+      many("account"),
+      many("session"),
+      ctx.runQuery(components.betterAuth.adapter.findMany, {
+        model: "verification",
+        paginationOpts: { cursor: null, numItems: 50 },
+        where: [{ field: "value", value: userId }],
+      }),
+    ]);
+    return { accounts, sessions, verifications: verifications.page };
+  });
+}
+
+async function addGoogleAccount({ t }: Harness, userId: string) {
+  const now = Date.now();
+  await t.mutation(components.betterAuth.adapter.create, {
+    input: {
+      data: {
+        accountId: `google-${userId}`,
+        createdAt: now,
+        providerId: "google",
+        updatedAt: now,
+        userId,
+      },
+      model: "account",
+    },
+  });
+}
+
 function pressSendSetup({ admin }: Harness, staffId: Id<"staffUsers">) {
   // Called directly, the sign-in library waits on a timer that a fake clock never fires.
   vi.useRealTimers();
@@ -121,7 +164,8 @@ beforeEach(() => {
   vi.stubEnv("RESEND_API_KEY", "re_test_not_real");
   vi.stubEnv("RESEND_FROM_EMAIL", "crm@citius.test");
   vi.stubGlobal("fetch", (_url: string, init: { body: string }) => {
-    mailedTo.push(String([JSON.parse(init.body).to].flat()[0]));
+    const body = JSON.parse(init.body);
+    mailedTo.push(String([body.to].flat()[0]));
     return Promise.resolve(Response.json({ id: `mail-${mailedTo.length}` }));
   });
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
@@ -203,5 +247,208 @@ describe("Correcting a staff email", { timeout: 60_000 }, () => {
       },
     });
     expect(await canSignIn(h, RIGHT, "chosen-before-1")).toBe(false);
+  });
+
+  test("sends one setup email on the first press when the corrected address already has an account", async () => {
+    const h = await harness();
+    const signUp = { email: RIGHT, name: "Someone", password: "chosen-before-1" };
+    expect((await post(h, "/sign-up/email", signUp)).status).toBe(200);
+    const rightAuthUserId = await authUserId(h, RIGHT);
+    const staffId = await save(h, TYPO);
+    await finishSetup(h, TYPO, "old-password-1");
+    await save(h, RIGHT, staffId);
+    mailedTo = [];
+
+    const sent = await pressSendSetup(h, staffId);
+
+    expect(sent.step).toBe("verification_sent");
+    expect(mailedTo).toEqual([RIGHT]);
+    expect(await linkedAccount(h, staffId)).toBe(rightAuthUserId);
+    expect(await canSignIn(h, TYPO, "old-password-1")).toBe(false);
+    await finishSetup(h, RIGHT, "priyas-own-password");
+    expect(await canSignIn(h, RIGHT, "priyas-own-password")).toBe(true);
+  });
+
+  test("uses password setup when the corrected address already has a verified account", async () => {
+    const h = await harness();
+    const signUp = { email: RIGHT, name: "Someone", password: "chosen-before-1" };
+    expect((await post(h, "/sign-up/email", signUp)).status).toBe(200);
+    await h.t.mutation(components.betterAuth.adapter.updateOne, {
+      input: {
+        model: "user",
+        update: { emailVerified: true },
+        where: [{ field: "email", value: RIGHT }],
+      },
+    });
+    const rightAuthUserId = await authUserId(h, RIGHT);
+    const staffId = await save(h, TYPO);
+    await finishSetup(h, TYPO, "old-password-1");
+    await save(h, RIGHT, staffId);
+    mailedTo = [];
+
+    const sent = await pressSendSetup(h, staffId);
+
+    expect(sent.step).toBe("password_setup_sent");
+    expect(mailedTo).toEqual([RIGHT]);
+    expect(await linkedAccount(h, staffId)).toBe(rightAuthUserId);
+    const staff = await h.t.run((ctx) => ctx.db.get("staffUsers", staffId));
+    expect(staff?.pendingPasswordSetup).toBe(false);
+  });
+
+  test("invites unverified staff at the corrected address without a failed scheduled action", async () => {
+    const h = await harness();
+    const signUp = { email: RIGHT, name: "Someone", password: "chosen-before-1" };
+    expect((await post(h, "/sign-up/email", signUp)).status).toBe(200);
+    const rightAuthUserId = await authUserId(h, RIGHT);
+    const staffId = await save(h, TYPO);
+    mailedTo = [];
+    const errorSpy = vi.spyOn(console, "error");
+
+    await h.admin.mutation(api.crm.staff.upsertStaff, {
+      active: true,
+      email: RIGHT,
+      name: "Priya",
+      roles: ["Sales"],
+      staffId,
+    });
+    await h.t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(errorSpy.mock.calls).toEqual([]);
+    expect(mailedTo).toEqual([RIGHT]);
+    expect(await linkedAccount(h, staffId)).toBe(rightAuthUserId);
+    const staff = await h.t.run((ctx) => ctx.db.get("staffUsers", staffId));
+    expect(staff?.pendingPasswordSetup).toBe(true);
+  });
+
+  test("removes the old account's passwords, links, sessions and tokens on collision", async () => {
+    const h = await harness();
+    const signUp = { email: RIGHT, name: "Someone", password: "chosen-before-1" };
+    expect((await post(h, "/sign-up/email", signUp)).status).toBe(200);
+    const rightAuthUserId = await authUserId(h, RIGHT);
+    const staffId = await save(h, TYPO);
+    await finishSetup(h, TYPO, "old-password-1");
+    expect(await canSignIn(h, TYPO, "old-password-1")).toBe(true);
+    const oldAuthUserId = String(await linkedAccount(h, staffId));
+    await addGoogleAccount(h, oldAuthUserId);
+    const [unusedReset, before] = await Promise.all([
+      resetToken(h, TYPO),
+      authAccountState(h, oldAuthUserId),
+    ]);
+    expect(before.accounts).toHaveLength(2);
+    expect(before.sessions.length).toBeGreaterThan(0);
+    await save(h, RIGHT, staffId);
+
+    const sent = await pressSendSetup(h, staffId);
+
+    expect(sent.step).toBe("verification_sent");
+    expect(await linkedAccount(h, staffId)).toBe(rightAuthUserId);
+    expect(await canSignIn(h, TYPO, "old-password-1")).toBe(false);
+    const after = await authAccountState(h, oldAuthUserId);
+    expect(after.accounts).toEqual([]);
+    expect(after.sessions).toEqual([]);
+    expect(after.verifications).toEqual([]);
+    expect(
+      (
+        await post(h, "/reset-password", {
+          newPassword: "taken-1234",
+          token: unusedReset,
+        })
+      ).status
+    ).toBe(400);
+  });
+
+  test("leaves an old account shared with another staff record untouched", async () => {
+    const h = await harness();
+    const signUp = { email: RIGHT, name: "Someone", password: "chosen-before-1" };
+    expect((await post(h, "/sign-up/email", signUp)).status).toBe(200);
+    const rightAuthUserId = await authUserId(h, RIGHT);
+    const staffId = await save(h, TYPO);
+    await finishSetup(h, TYPO, "old-password-1");
+    expect(await canSignIn(h, TYPO, "old-password-1")).toBe(true);
+    const oldAuthUserId = String(await linkedAccount(h, staffId));
+    await addGoogleAccount(h, oldAuthUserId);
+    const before = await authAccountState(h, oldAuthUserId);
+    await h.t.run((ctx) =>
+      ctx.db.insert("staffUsers", {
+        active: true,
+        authUserId: oldAuthUserId,
+        createdAt: Date.now(),
+        email: "shared@citius.test",
+        emailNormalized: "shared@citius.test",
+        name: "Shared Holder",
+        roles: ["Sales"],
+        updatedAt: Date.now(),
+      })
+    );
+    await save(h, RIGHT, staffId);
+
+    const sent = await pressSendSetup(h, staffId);
+
+    expect(sent.step).toBe("verification_sent");
+    expect(await linkedAccount(h, staffId)).toBe(rightAuthUserId);
+    expect(await canSignIn(h, TYPO, "old-password-1")).toBe(true);
+    const after = await authAccountState(h, oldAuthUserId);
+    expect(after.accounts).toHaveLength(before.accounts.length);
+    expect(after.sessions.length).toBeGreaterThanOrEqual(before.sessions.length);
+  });
+
+  test("leaves an active customer's old account untouched", async () => {
+    const h = await harness();
+    const customerSignUp = { email: TYPO, name: "Customer", password: "customer-pass-1" };
+    expect((await post(h, "/sign-up/email", customerSignUp)).status).toBe(200);
+    const customerAuthUserId = await authUserId(h, TYPO);
+    await h.t.mutation(components.betterAuth.adapter.updateOne, {
+      input: {
+        model: "user",
+        update: { emailVerified: true },
+        where: [{ field: "_id", value: customerAuthUserId }],
+      },
+    });
+    expect(await canSignIn(h, TYPO, "customer-pass-1")).toBe(true);
+    await addGoogleAccount(h, customerAuthUserId);
+    await h.t.run((ctx) =>
+      ctx.db.insert("customerJourneyEntitlements", {
+        authUserId: customerAuthUserId,
+        capabilities: ["view_confirmed_trip"],
+        createdAt: Date.now(),
+        role: "traveller",
+        source: "trip_invite",
+        updatedAt: Date.now(),
+      })
+    );
+    const before = await authAccountState(h, customerAuthUserId);
+    const rightSignUp = { email: RIGHT, name: "Someone", password: "chosen-before-1" };
+    expect((await post(h, "/sign-up/email", rightSignUp)).status).toBe(200);
+    const rightAuthUserId = await authUserId(h, RIGHT);
+    const staffId = await h.t.run((ctx) =>
+      ctx.db.insert("staffUsers", {
+        active: true,
+        authUserId: customerAuthUserId,
+        createdAt: Date.now(),
+        email: RIGHT,
+        emailNormalized: RIGHT,
+        name: "Priya",
+        pendingPasswordSetup: true,
+        roles: ["Sales"],
+        updatedAt: Date.now(),
+      })
+    );
+
+    const sent = await pressSendSetup(h, staffId);
+
+    expect(sent.step).toBe("verification_sent");
+    expect(await linkedAccount(h, staffId)).toBe(rightAuthUserId);
+    expect(await canSignIn(h, TYPO, "customer-pass-1")).toBe(true);
+    const after = await authAccountState(h, customerAuthUserId);
+    expect(after.accounts).toHaveLength(before.accounts.length);
+    expect(after.sessions.length).toBeGreaterThanOrEqual(before.sessions.length);
+    expect(
+      await h.t.run((ctx) =>
+        ctx.db
+          .query("customerJourneyEntitlements")
+          .withIndex("by_authUserId_createdAt", (q) => q.eq("authUserId", customerAuthUserId))
+          .first()
+      )
+    ).not.toBeNull();
   });
 });

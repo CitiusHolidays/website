@@ -12,7 +12,7 @@
  */
 import { v } from "convex/values";
 import { components } from "../_generated/api";
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import { internalMutation, type MutationCtx } from "../_generated/server";
 import { normalizeEmail } from "./lib";
 
@@ -106,14 +106,171 @@ export const discardPasswordNotSetByLink = internalMutation({
   returns: v.boolean(),
 });
 
+/** Removes every sign-in method, session and unused verification/reset token of an auth user. */
+async function deleteAuthAccountAccess(ctx: MutationCtx, authUserId: string) {
+  await deleteEveryPage((cursor) =>
+    ctx.runMutation(components.betterAuth.adapter.deleteMany, {
+      input: {
+        model: "account",
+        where: [{ field: "userId", operator: "eq", value: authUserId }],
+      },
+      paginationOpts: paginationOpts(cursor),
+    })
+  );
+  await deleteEveryPage((cursor) =>
+    ctx.runMutation(components.betterAuth.adapter.deleteMany, {
+      input: {
+        model: "session",
+        where: [{ field: "userId", operator: "eq", value: authUserId }],
+      },
+      paginationOpts: paginationOpts(cursor),
+    })
+  );
+  await deleteEveryPage((cursor) =>
+    ctx.runMutation(components.betterAuth.adapter.deleteMany, {
+      input: {
+        model: "verification",
+        where: [{ field: "value", operator: "eq", value: authUserId }],
+      },
+      paginationOpts: paginationOpts(cursor),
+    })
+  );
+}
+
+/** True when someone other than this staff member owns the sign-in account. */
+async function authAccountBelongsToSomeoneElse(
+  ctx: MutationCtx,
+  staff: Doc<"staffUsers">,
+  authUserId: string,
+  accountEmail: string
+) {
+  const emailNormalized = normalizeEmail(accountEmail);
+  const [
+    staffByAuthUserId,
+    staffByAccountEmail,
+    entitlement,
+    booking,
+    tripInvite,
+    feedback,
+    partUpload,
+    profiles,
+    sacredBharatProfile,
+    sacredBharatVisit,
+    sacredBharatWishlist,
+    sacredBharatMembership,
+    sacredBharatGroup,
+    sacredBharatInviteAttempt,
+    sacredBharatLeaderboard,
+  ] = await Promise.all([
+    ctx.db
+      .query("staffUsers")
+      .withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId))
+      .take(2),
+    emailNormalized
+      ? ctx.db
+          .query("staffUsers")
+          .withIndex("by_emailNormalized", (q) => q.eq("emailNormalized", emailNormalized))
+          .take(2)
+      : Promise.resolve([]),
+    ctx.db
+      .query("customerJourneyEntitlements")
+      .withIndex("by_authUserId_createdAt", (q) => q.eq("authUserId", authUserId))
+      .first(),
+    ctx.db
+      .query("bookings")
+      .withIndex("by_userId_createdAt", (q) => q.eq("userId", authUserId))
+      .first(),
+    ctx.db
+      .query("customerTripInvites")
+      .withIndex("by_claimedByAuthUserId", (q) => q.eq("claimedByAuthUserId", authUserId))
+      .first(),
+    ctx.db
+      .query("travelerFeedbackResponses")
+      .withIndex("by_sentByAuthUserId", (q) => q.eq("sentByAuthUserId", authUserId))
+      .first(),
+    ctx.db
+      .query("partUploads")
+      .withIndex("by_ownerAuthUserId_and_status_and_expiresAt", (q) =>
+        q.eq("ownerAuthUserId", authUserId)
+      )
+      .first(),
+    ctx.db
+      .query("userProfiles")
+      .withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId))
+      .collect(),
+    ctx.db
+      .query("sacredBharatProfiles")
+      .withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId))
+      .first(),
+    ctx.db
+      .query("sacredBharatVisits")
+      .withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId))
+      .first(),
+    ctx.db
+      .query("sacredBharatWishlist")
+      .withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId))
+      .first(),
+    ctx.db
+      .query("sacredBharatGroupMembers")
+      .withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId))
+      .first(),
+    ctx.db
+      .query("sacredBharatGroups")
+      .withIndex("by_ownerAuthUserId", (q) => q.eq("ownerAuthUserId", authUserId))
+      .first(),
+    ctx.db
+      .query("sacredBharatInviteAttempts")
+      .withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId))
+      .first(),
+    ctx.db
+      .query("sacredBharatLeaderboardSummaries")
+      .withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId))
+      .first(),
+  ]);
+  if (
+    staffByAuthUserId.some((holder) => holder._id !== staff._id) ||
+    staffByAccountEmail.some((holder) => holder._id !== staff._id)
+  ) {
+    return true;
+  }
+  if (
+    entitlement ||
+    booking ||
+    tripInvite ||
+    feedback ||
+    partUpload ||
+    sacredBharatProfile ||
+    sacredBharatVisit ||
+    sacredBharatWishlist ||
+    sacredBharatMembership ||
+    sacredBharatGroup ||
+    sacredBharatInviteAttempt ||
+    sacredBharatLeaderboard
+  ) {
+    return true;
+  }
+  // Staff provisioning creates an empty profile row too; only details a customer saved to their
+  // Travel Account mark the login as theirs.
+  return profiles.some(
+    (profile) =>
+      Boolean(profile.phoneNumber?.trim()) ||
+      Boolean(profile.passportDetailsEncrypted?.trim()) ||
+      Boolean(profile.legacyUserId?.trim()) ||
+      profile.sacredBharatLeaderboardOptOut !== undefined
+  );
+}
+
 /**
  * After the office corrects a staff email, the sign-in account is still on the old address and
  * nobody can reach it from the new one. This moves the account, so what the person already owns
  * stays theirs, and takes away every way in that the old address had: its password, Google link,
- * sessions and unused reset links. The new address has to be verified before it opens anything.
+ * sessions and unused reset/verification links. The new address has to be verified before it opens
+ * anything.
  *
  * If the new address already has an account of its own, the staff record lets go of the old one and
- * provisioning links the other.
+ * provisioning links the other. The old account loses its password, Google link, sessions and
+ * unused reset/verification links too, unless another staff record or an active customer account
+ * owns it.
  */
 export const moveSignInToStaffEmail = internalMutation({
   args: { staffId: v.id("staffUsers") },
@@ -138,6 +295,16 @@ export const moveSignInToStaffEmail = internalMutation({
       return "unchanged" as const;
     }
     if (accountOnNewEmail) {
+      if (
+        !(await authAccountBelongsToSomeoneElse(
+          ctx,
+          staff,
+          authUserId,
+          String(account.email ?? "")
+        ))
+      ) {
+        await deleteAuthAccountAccess(ctx, authUserId);
+      }
       await ctx.db.patch("staffUsers", staff._id, {
         authUserId: undefined,
         passwordSetByLinkAt: undefined,
@@ -153,24 +320,7 @@ export const moveSignInToStaffEmail = internalMutation({
         where: [{ field: "_id", value: authUserId }],
       },
     });
-    for (const model of ["account", "session"] as const) {
-      // biome-ignore lint/performance/noAwaitInLoops: one component write at a time in this transaction.
-      await deleteEveryPage((cursor) =>
-        ctx.runMutation(components.betterAuth.adapter.deleteMany, {
-          input: { model, where: [{ field: "userId", operator: "eq", value: authUserId }] },
-          paginationOpts: paginationOpts(cursor),
-        })
-      );
-    }
-    await deleteEveryPage((cursor) =>
-      ctx.runMutation(components.betterAuth.adapter.deleteMany, {
-        input: {
-          model: "verification",
-          where: [{ field: "value", operator: "eq", value: authUserId }],
-        },
-        paginationOpts: paginationOpts(cursor),
-      })
-    );
+    await deleteAuthAccountAccess(ctx, authUserId);
     await ctx.db.patch("staffUsers", staff._id, {
       passwordSetByLinkAt: undefined,
       updatedAt: Date.now(),

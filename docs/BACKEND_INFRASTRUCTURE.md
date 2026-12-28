@@ -74,7 +74,7 @@ Production state.
 - Citius Connect staff identity and role rows, synced by email with Better Auth users.
 - Roles drive portal permissions through `convex/crm/lib.ts`.
 - Staff rows also store operational profile details used in team pickers, assignment forms, leave routing, and staff workbook sync.
-- Correcting a staff email: someone who never verified the old address is invited at the new one straight away. Someone already signing in keeps the old address until the office sends the setup email from Settings; that moves the same account to the new address and removes the old password, Google link, sessions and reset links (`moveSignInToStaffEmail` in `convex/crm/staffPasswordSetup.ts`).
+- Correcting a staff email: someone who never verified the old address is invited at the new one straight away. Someone already signing in keeps the old address until the office sends the setup email from Settings; that moves the same account to the new address and removes the old password, Google link, sessions and verification/reset links (`moveSignInToStaffEmail` in `convex/crm/staffPasswordSetup.ts`). If the new address already has a Better Auth account, the staff record is unlinked from the old account and linked to the new address's account, with the onboarding email sent through that account. The old account loses its password, Google link, sessions and verification/reset links too, unless another staff record or an active customer account (entitlement, booking, customer app data, or saved customer profile details) owns it.
 - The staff workbook never switches a deactivated person back on. It gives Sales Head and Accounts Head when the sheet says so, and never takes away Admin or Contracting Cement, which it has no words for.
 
 ### `trips`

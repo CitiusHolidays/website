@@ -141,17 +141,27 @@ async function provisionStaffCore(
   args: { staffId: Id<"staffUsers">; email: string; name: string }
 ): Promise<ProvisionResult> {
   const auth = createAuth(ctx);
-  const tempPassword = `${crypto.randomUUID()}A1!`;
-  const siteUrl = resolveAuthOrigin(process.env);
-  const verificationCorrelation = await createTrustedAuthEmailCorrelation(
-    ctx,
-    "verification",
-    `${siteUrl}/auth/email-verified`,
-    args.email,
-    "email.auth.staff_setup"
-  );
-
   try {
+    if ((await findAuthUserByEmail(ctx, args.email))?._id) {
+      // Better Auth answers a sign-up for an existing address with a generic success and its own
+      // recovery email, not one correlated with this staff setup. Use the account directly so
+      // there is one onboarding email and its delivery is verified under staff_setup.
+      const recovery = await recoverExistingStaffAuth(ctx, args, auth);
+      if (recovery) {
+        return recovery;
+      }
+      return { message: "Verification email delivery failed", ok: false, step: "error" };
+    }
+
+    const tempPassword = `${crypto.randomUUID()}A1!`;
+    const siteUrl = resolveAuthOrigin(process.env);
+    const verificationCorrelation = await createTrustedAuthEmailCorrelation(
+      ctx,
+      "verification",
+      `${siteUrl}/auth/email-verified`,
+      args.email,
+      "email.auth.staff_setup"
+    );
     const result = await auth.api.signUpEmail({
       body: {
         callbackURL: verificationCorrelation.callbackUrl,
