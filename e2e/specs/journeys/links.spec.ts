@@ -41,8 +41,8 @@ async function pressEveryLink(page: Page, container: Locator, pages: readonly Wo
   await expect(workspaceLinks(container).first()).toBeVisible();
   const start = page.url();
   const links = new Map(
-    await workspaceLinks(container).evaluateAll((found) =>
-      found.map((link) => [link.getAttribute("href") ?? "", link.textContent ?? ""] as const)
+    await workspaceLinks(container).evaluateAll((found: HTMLElement[]) =>
+      found.map((link) => [link.getAttribute("href") ?? "", link.innerText] as const)
     )
   );
   for (const [href, words] of [...links].filter(([candidate]) => !hasRecordPages(candidate))) {
@@ -147,6 +147,19 @@ for (const role of ["admin", "finance", "operations"] as const) {
       await toggle.click();
     }
     const rows = sidebar.locator(`#${await toggle.getAttribute("aria-controls")}`);
-    await pressEveryLink(page, rows, pages);
+    await expect(rows.getByRole("link").first()).toBeVisible();
+    for (const row of await rows.getByRole("link").all()) {
+      const [client = "", what = ""] = (await row.innerText()).split("\n");
+      await test.step(`${client}, ${what}`, async () => {
+        const href = (await row.getAttribute("href")) ?? "";
+        expect(href).toMatch(
+          what.startsWith("Invoice") ? /open=invoice/ : /job-cards\/|open=query/
+        );
+        await row.click();
+        await expectLinkOpened(page, href, pages);
+        await expect(openedPart(page)).toContainText(client, { useInnerText: true });
+        await page.goBack();
+      });
+    }
   });
 }
