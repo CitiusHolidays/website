@@ -1,6 +1,6 @@
 # Spreadsheet operations
 
-This guide is the maintained reference, explanation, and operator how-to for Citius Connect passenger-family imports and exports. It covers passenger, Traveller Master, rooming, passport, and visa workbooks; flight workbooks keep their separate Job Card and Travel Batch flow.
+This guide is the maintained reference, explanation, and operator how-to for Citius Connect passenger-family imports and exports. It covers passenger, Traveller Master, rooming, passport, and visa workbooks, and the export-only insurance and exceptions sheets; flight workbooks keep their separate Job Card and Travel Batch flow.
 
 ## Reference
 
@@ -15,6 +15,15 @@ Convex authorizes every requested kind and fails closed for empty or unknown kin
 | Rooming | Manage Operations | View Operations |
 | Passport | Manage Visa | View Visa |
 | Visa | Manage Visa | View Visa |
+| Insurance | None: export only | View Travellers and View Visa |
+| Passport exceptions | None: export only | View Visa |
+
+Permissions that come only from the Tour Manager role never count, for any kind. Insurance uses the
+narrowest rule that already opens both the Traveller Master and the passport sheet. The import
+validators, parsers and templates know nothing of the two export-only kinds, and no permission can
+import them. Import Passport still reads an insurance file as a passport sheet, because the file has
+the three columns that import looks for. A guest stored by full name only then gets the whole name as
+given names, and the staff check stands. No import reads an exceptions file.
 
 Authorization is also scoped to the selected Job Card. A displayed button is not authority; each source read, operation query, and download rechecks the current actor.
 
@@ -36,6 +45,7 @@ The durable operation records total, processed, remaining, created, updated, fai
 Batch failures are classified separately:
 
 - Retryable failures are temporary infrastructure outcomes such as timeouts, rate limits, unavailable services, or conflicts. Retry the same operation and batch identity.
+- A receipt answers a request that comes twice without writing again. When a guest that the batch saved has been deleted since, the batch is imported again, so uploading the same sheet brings them back.
 - Terminal failures are invalid or unrecoverable row outcomes. Correct the source content; do not manufacture a new identity merely to bypass the receipt.
 
 Each row is atomic. A later Visa, Passport, PNR, Vendor, Ticket, or metric-scheduling failure rolls back that row instead of leaving partial dependent data.
@@ -44,19 +54,83 @@ Each row is atomic. A later Visa, Passport, PNR, Vendor, Ticket, or metric-sched
 
 Editable sources: [Mermaid](../diagrams/passenger-import-operation.mmd) and [Excalidraw scene](../diagrams/passenger-import-operation.excalidraw).
 
+### Which guest a row changes
+
+A row looks for its guest on the Job Card by passport number, then by import key, then by name. A
+number is found whether it was saved with spaces or without. An import key that holds only the name
+counts as the name. The name is the full name, or for a row without a number the surname and given
+names in either order. A row that finds nobody adds a guest.
+
+Two rows with one name are two people. Each saved guest goes to one row at most: the row that fits
+their birth date and phone best, then the first. The other row adds a guest. Where only one row has the
+name of the only guest with it, the row can bring that guest a new phone or a corrected birth date, but
+when both differ it adds a guest. A row with another passport number than the guest's adds a guest too,
+unless the birth date is the same: then the passport is a new one.
+
+Import refuses two kinds of row, because the wrong guest could lose their passport details. A refused
+row changes nobody and adds nobody. The preview and the reconciliation report both give the reason.
+
+| Refused row | What to do |
+| --- | --- |
+| Neither its number nor its import key belongs to a guest, and two or more guests have its name: the same full name, or the same surname and given names in either order | Give the row the passport number saved for the right guest, or change the guest on the Job Card |
+| No guest has its number, the guest it fits has their own saved number on another row of the sheet, and neither birth date nor phone shows that they are two people | Add the person to the Job Card with that number, then import again |
+
+A row that finds its guest can also change their full name, surname or given names. If the guest's
+passport was verified, the check then goes back to pending, even when the details stay as they are. The
+preview and the report say that the name changed and that staff must check the passport again. A row
+for a guest with no verified passport changes the name without a message.
+
+The browser sends each 50-row request the passport numbers of the other requests, and the names, birth
+dates and phones of those rows that share a name with a row in it. So these rules cover the whole sheet. The server hashes them on arrival and stores and logs none of them.
+
+### What a row leaves alone
+
+A column that is missing, or a cell that is blank, changes nothing on a guest who is saved already:
+passport details and status, phone, gender, room, hotel room, guest type, payment type, food, hub,
+special requests, dealer fields, visa status, visa required, visa notes and appointment all stay. A
+value in the sheet still updates them. Only a blank cell in a Travel Batch column does something: it
+takes the guest out of their batch, and a sheet without the column does not. A new guest gets the
+usual values instead (Veg, Client, Company Paid, Twin, visa required, passport `Pending`). The
+passport status becomes `Received` only with a passport number.
+
+A row that names its guest with the surname and the given names in the other order leaves the saved
+order.
+
+### Tickets on the passenger sheet
+
+One PNR code is one PNR on a Job Card, also when a row gives it for both journeys. The row then makes
+two tickets on it. The journeys are saved one after another, and each looks for the guest's group
+ticket on its PNR:
+
+- A ticket with the row's number is the same ticket. A row without a number means the ticket on that
+  PNR whatever number staff typed in.
+- A row with a number fills it in on a ticket that has none. When every ticket there has another
+  number, the row makes a new ticket.
+- A `Pending Issue` ticket becomes `Issued` and takes a seat. Any other status, the cabin class and
+  the typed number stay, and the seat count does not change.
+
+A brand-new PNR starts with a seat for each ticket the row makes on it. An existing PNR is never
+given more seats: a ticket that would go past its Total Seats is refused, and staff raise its Total
+Seats first.
+
+The passenger export joins a guest's PNRs, and their ticket numbers, into one cell with ` / ` between
+them. An import reads such a cell as that many PNRs, ignoring empty pieces. The numbers go with the
+PNRs in order when there are as many of each. Otherwise no saved ticket gets a number, and a new ticket
+keeps the whole cell for staff to sort out.
+
 ### Export identity and states
 
-Starting an export requires a UUID command ID. The current actor, kind, Job Card, and command identify one durable operation. A running operation owns a short lease; a failed operation or stale lease can be taken over with the same command and resumes from the persisted source cursor.
+Starting an export requires a UUID command ID. The current actor, kind, Job Card, and command identify one durable operation. A running operation owns a short lease; a failed operation or stale lease can be taken over with the same command. A takeover deletes the source chunks stored so far, in the same transaction, and reads every guest again. Those chunks may hold details read before a staff check was reset or a passport was deleted, so a retried sheet never prints them. A retry is refused past 500 chunks (50,000 guests); generate a new export once that one has expired.
 
 The scheduled worker processes four source pages per invocation. Each page reads up to 100 Travellers, bounds ticket relations to 64 per Traveller, sorts the page, and writes a private source chunk with 256 KiB per-row and 4 MiB per-chunk limits. The operation persists the next cursor, page index, row count, Job Card code, and completion flag before another worker continues.
 
-Finalization performs a bounded 16-way external merge and streams the selected Excel template to a temporary file. The representative 20,000-row fixture is measured against a 128 MiB worker RSS-growth budget. This preserves all five layouts and their stable ordering without collecting the full workbook in browser or action memory.
+Finalization performs a bounded 16-way external merge and streams the selected Excel template to a temporary file. The representative 20,000-row fixture is measured against a 128 MiB worker RSS-growth budget. This preserves every layout and its stable ordering without collecting the full workbook in browser or action memory.
 
 Export states are:
 
 - `running`: source pages or finalization are in progress. The dialog may be closed; recent-operation state remains visible.
 - `completed`: the final workbook is ready for its initiator while the artifact has not expired.
-- `failed`: processing stopped. Retrying the same command resumes durable source progress.
+- `failed`: processing stopped. Retrying the same command starts reading from the first guest again.
 - `expired`: the download and partial source artifacts are no longer available; generate a new export.
 
 Completed workbooks expire after 15 minutes. The browser receives a same-origin `/api/portal/exports/[operationId]` route rather than a storage URL. That route requires a current session, reauthorizes initiator, kind, and Job Card access, disables caching, rejects redirects, and streams the private artifact. Completion and expiry schedule bounded, reference-safe cleanup for both final and partial storage objects.
@@ -67,10 +141,11 @@ Editable sources: [Mermaid](../diagrams/passenger-export-operation.mmd) and [Exc
 
 ### Dates and passport validity on the sheets
 
-Every date on the five passenger-family sheets prints as `DD-MMM-YYYY` with an English month name,
+Every date on the passenger-family sheets prints as `DD-MMM-YYYY` with an English month name,
 such as `05-Jan-2031`. A stored value that is not a real calendar date prints as it is stored. Import
 reads this format in any browser time zone. It still reads the `DD/MM/YYYY` of older exports, ISO
-dates and Excel date cells.
+dates and Excel date cells, and a month name written any other way ("5 January 2031", "Jan 5, 2031").
+An Excel time cell on a flight sheet is the time the sheet shows, too.
 
 The passport and visa sheets carry `PP Valid for Travel Yes /No`. The export decides it from two
 stored dates, with the six-month rule (183 days) of `convex/crm/passportExpiry.ts`, when it writes the
@@ -87,12 +162,127 @@ workbook. The first matching row applies:
 
 The travel date is the start date of the guest's Travel Batch, then the Job Card's, then the
 traveller's own Travel Date. The traveller's own date comes last because it is copied from the Job
-Card when the traveller is added and does not follow when the trip moves. An export that resumes from
+Card when the traveller is added and does not follow when the trip moves. An export that finishes from
 source chunks stored without a travel date leaves those rows blank, or `No` when the passport has
 expired. Generate a new export to have them decided.
 
 Import never stores this column. A row with a passport number is recorded as Received whether the
 cell says `Yes`, `No` or nothing, and its validity is worked out again from the imported expiry date.
+
+### Verified passports only
+
+Each guest's passport carries a staff check: verified, not checked, or correction required
+(`convex/crm/lib/passportCheckRules.ts`). An export of a sheet with passport columns stores one
+choice on its operation, `verifiedPassportsOnly`:
+
+- **On** (the default, also for a caller that says nothing): a guest whose passport is not verified
+  keeps the row, and every cell that comes from the passport is blank: number, dates, place of
+  issue, and the validity decided from them.
+- **Off**: every guest's stored details are printed, checked or not.
+
+The choice belongs to the operation, so a retry prints by the same choice, from the guests as they
+are then. Naming the other choice for an existing command is refused. An operation stored before the
+choice existed has no value and still prints every guest's details.
+
+The check is read in the same query transaction as the encrypted details it covers. When a check
+changes while an export runs, each row follows the check as it stood when that guest was read. A
+verified-only file therefore holds only details that were verified at that moment. A check reset or
+a passport deleted later in the same run does not take them out again: generate a new export.
+
+The activity entry for a finished export ends with `verified passport details only` or
+`including any unverified passport details`. It stays when the operation is cleaned up. The entry for
+an exceptions sheet has no such ending.
+
+`Place of Issue` is printed on the Traveller Master, rooming, passport and visa sheets when the
+stored details hold it. Import does not read that column.
+
+A verified-only sheet can be imported back. A blank passport cell changes nothing that is stored: not
+the details, the scan, the staff check or the passport status. A guest left blank has no passport
+number to be found by, so import finds them by the full name, or by surname and given names in either
+order.
+
+- When two guests on the Job Card have the same full name, or the same surname and given names in
+  either order, a row without a passport number could mean either. Import refuses the row with a
+  reason and changes neither guest. Correct those two in the CRM.
+- A guest stored by full name only comes back from these five sheets with the surname and given names
+  the sheet made of it. That is a change of name, so the staff check goes back to pending. Record the
+  parts before exporting.
+
+### Counts before exporting
+
+For the chosen Job Card, `countPassengerExportPassports` answers how many guests there are and how
+many are verified, not checked, need a correction or have no passport; those four add up to the
+total. It also counts passports that are expired or expire less than six months after travel, which
+can fall in any of the four. The rules are the exceptions sheet's own
+(`convex/crm/passengerExportReadiness.ts`).
+
+The counts need the same permission and Job Card access as the sheet being made. They read 100
+guests at a time, with no ticket or visa reads, for up to 50 pages (5,000 guests); past that the
+answer is marked incomplete. Only numbers are returned, never a passport value.
+
+The export dialog asks for them once a Job Card is chosen. It never shows a count it does not have as 0:
+
+| State | What the dialog shows |
+| --- | --- |
+| Loading | A `…` in place of each figure |
+| Counted | Guests, Verified, Not checked, Correction required, No passport, and Expired or too close to travel |
+| Incomplete | The same figures for the guests counted, and that the Job Card has more |
+| Failed | That the counts are unavailable, no figures, and Try again |
+| No guests | That the spreadsheet will list nobody |
+
+The counts never hold up an export: Generate Spreadsheet works while they load and when they fail.
+An answer for a Job Card that is no longer the chosen one is dropped.
+
+### Names on the sheets
+
+A guest's `SURNAME` and `GIVEN NAME` are the stored parts. A guest may have only a full name: the
+traveller form asks for no more. The insurance and exceptions sheets then leave `SURNAME` blank and
+print the whole name under `GIVEN NAME`, so an insurer never gets a surname that the CRM guessed. The
+exceptions sheet lists the guest until a surname or given names are stored. Importing an insurance
+sheet back unedited stores the whole name as the given names, which also takes the guest off that
+list, so record the surname in the CRM first. The five older sheets still split the full name
+themselves: the ticketing sheet takes the last word as the surname, the others the first.
+
+### The insurance sheet
+
+One row a guest, with no more than an insurer needs: `Sl.no.`, `SURNAME`, `GIVEN NAME`, `Sex`,
+`Date of Birth`, `Nationality`, `Passport Number`, `Passport Expiry`, `Contact Number`,
+`Travel Start Date`, `Travel End Date`, `Travel Batch`.
+
+It carries the verified-only choice. `Sex` is the passport's, or the traveller's own when the
+passport's is unknown or left out. The two travel dates come from one record: the guest's Travel
+Batch when it has a start date, otherwise the Job Card. When only the traveller's own Travel Date is
+known, or that record has no end date, `Travel End Date` is blank.
+
+### The exceptions sheet
+
+The staff work list, one row for each guest whose passport needs work and nobody else: `Sl.no.`,
+`SURNAME`, `GIVEN NAME`, `Contact Number`, `Travel Batch`, `Passport Check`, `What Needs Doing`.
+It has no verified-only choice, because it never prints a passport number, a birth date or any other
+passport value.
+
+`Passport Check` is `Verified`, `Not checked`, `Correction required` or `No passport` (no decision,
+no scan and no details). `What Needs Doing` lists every reason that applies, separated by
+semicolons:
+
+| Reason | When |
+| --- | --- |
+| No passport scan | The CRM stores no scan and the details were not read from one in Google Drive, also for a passport verified without either |
+| No passport details / Passport is missing: ... | None, or some, of the fields staff need before they can verify: number, nationality, date of birth, sex, issue date, expiry date, place of issue |
+| Passport details can't be read | The stored details could not be decrypted |
+| Surname and given names not recorded | Neither is stored, only a full name; a guest with one of the two is not listed for it, because a passport can leave one blank |
+| Details not checked | A scan or details are stored and staff have not decided |
+| Correction required: ... | Staff asked for a correction, with the reason they chose |
+| Passport expired | It expired before today (the calendar day in India) |
+| Passport expires less than six months after travel | Less than 183 days after the travel date |
+| Travel date not known | No Travel Batch, Job Card or traveller date |
+| Same passport number as ... | Another guest on this Job Card has the number, whatever its case and spacing; up to three are named |
+
+When nobody needs work, the sheet says `No guest on this Job Card needs passport work.` The
+operation's row count is the guests listed, not the guests read. The stored source chunks for this
+kind hold the reasons and a hash of the number, never the number or a birth date. The shared numbers
+are found once all chunks are merged, so this kind holds its short rows in memory; 20,000 of them are
+measured against the same 128 MiB budget.
 
 ### Source ownership
 
@@ -102,9 +292,13 @@ The public Convex registration facade stays in `convex/crm/imports.ts`; focused 
 - `convex/crm/importWorkerPolicy.ts` defines import request, concurrency, and replay bounds.
 - `convex/crm/passengerExportPolicy.ts` defines source-page, relation, row, chunk, merge, memory, and expiry bounds.
 - `convex/crm/passengerExportWorker.ts` persists source progress and finalizes the workbook.
-- `convex/crm/passengerExportWorkbook.ts` lays out the five sheets and decides their cells.
+- `convex/crm/passengerExportWorkbook.ts` lays out the seven sheets and decides their cells.
+- `convex/crm/passengerExportReadiness.ts` decides what a guest's passport still needs, for the exceptions sheet, the counts and the validity column.
+- `convex/crm/passengerExportCounts.ts` counts a Job Card's passports for the export dialog.
 - `src/app/api/portal/exports/[operationId]/route.ts` provides the private, reauthorized download boundary.
 - `src/components/portal/workspace/modals/PortalWorkspaceSpreadsheetModals.tsx` presents durable operation progress and safe retry actions.
+- `src/components/portal/workspace/modals/PassengerExportModal.tsx` is the export dialog; `usePassengerExportCounts.ts` beside it asks for the counts, and `passengerExportWords.ts` holds what the dialog says about the choice and the last run.
+- `src/components/portal/workspace/PortalWorkspaceHeader.tsx` puts each export in its list's More menu.
 
 ## Explanation
 
@@ -127,11 +321,14 @@ Sensitive source values, passport payloads, storage IDs, actor emails, and deplo
 
 ### Generate and download an export
 
-1. Select the export kind and Job Card, then choose Generate Spreadsheet once.
-2. The dialog may be closed while the operation is `running`. Reopen it to read recent progress.
-3. If the operation is stalled or `failed`, choose Retry Export; the existing command resumes the durable cursor.
-4. When the operation is `completed`, choose Download Spreadsheet. Download promptly because the private artifact expires after 15 minutes.
-5. If it is `expired`, generate a new export. There is no supported bypass to recover an expired storage object.
+1. Open the export from its list's **More** menu. The Passport list holds three: Export Passport, Export Insurance and Export Passport Exceptions. A line you may not use is not there.
+2. Choose the Job Card and read the counts under it. When they are unavailable, choose Try again or go on without them.
+3. Leave **Verified passports only** on for a file that goes to an airline, hotel, visa agent or insurer. A guest who is not verified stays in the sheet with blank passport cells. On a group's first day nobody is verified, and the dialog says that every passport cell will be blank: check the passports first, or go on for the names alone. Off, the dialog says that unverified details will be included, and for how many guests; when the counts are complete and nobody has any, it says that instead. The exceptions sheet prints no passport detail, so it has no such choice.
+4. Choose Generate Spreadsheet once.
+5. The dialog may be closed while the operation is `running`. Reopen it to read recent progress.
+6. If the operation is stalled or `failed`, choose Retry Export; the existing command reads the guests again from the first. A run is retried only with the choice it was started with. With the other choice the button reads Generate Spreadsheet and starts a new run.
+7. When the operation is `completed`, read which choice the file was made with, then choose Download Spreadsheet. Changing the choice does not change a finished file: Generate New makes another. Download promptly because the private artifact expires after 15 minutes.
+8. If it is `expired`, generate a new export. There is no supported bypass to recover an expired storage object.
 
 ### Troubleshooting
 
@@ -141,7 +338,9 @@ Sensitive source values, passport payloads, storage IDs, actor emails, and deplo
 | Import `partial` | All positions are terminal but rows failed or remain | Review reconciliation; correct terminal rows and retry only retryable work |
 | Same position, different content | The source changed under an existing receipt | Return to the corrected source; do not reuse the conflicting batch position |
 | Export `running` | Bounded source or finalization work continues | Close or reopen the dialog; do not start duplicate commands |
-| Export needs retry / `failed` | Lease expired or a worker stopped | Retry Export with the existing command so the stored cursor resumes |
+| Export needs retry / `failed` | Lease expired or a worker stopped | Retry Export with the existing command and the same passport choice; it reads every guest again |
+| Export has blank passport cells | Those guests were not verified when the export read them, and the file is verified-only | Export the exceptions sheet to see what each guest needs, verify them, then Generate New |
+| Export counts unavailable | The Job Card's passports could not be counted | Try again, or generate the spreadsheet without the counts |
 | Export `completed`, download denied | Session, initiator, permission, or Job Card scope no longer authorizes access | Reauthenticate and confirm current access; do not request a raw storage URL |
 | Export `expired` | The 15-minute private artifact lifetime ended | Generate a new export |
 | Repeated temporary failure | Dependency remains unavailable or rate-limited | Preserve the operation identity and escalate with privacy-safe status only |
@@ -154,8 +353,9 @@ Target-neutral source checks:
 ```bash
 bun run convex:typecheck
 bun run typecheck
-bun run test -- convex/crm/importFacade.test.ts convex/crm/importCommit.test.ts convex/crm/passengerImportCommit.test.ts convex/crm/importWorkerPolicy.test.ts convex/crm/passengerExportOperations.test.ts convex/crm/passengerExportWorker.test.ts convex/crm/passengerExportWorkbook.test.ts
-bun run test -- src/components/portal/workspace/modals/PortalSpreadsheetModals.mounted.test.jsx 'src/app/api/portal/exports/[operationId]/route.test.ts'
+bun run test -- convex/crm/importFacade.test.ts convex/crm/importCommit.test.ts convex/crm/passengerImportCommit.test.ts convex/crm/importWorkerPolicy.test.ts convex/crm/passengerExportOperations.test.ts convex/crm/passengerExportWorker.test.ts convex/crm/passengerExportWorkbook.test.ts convex/crm/passengerExportReadiness.test.ts convex/crm/passengerExportCounts.test.ts convex/crm/passengerKindPolicy.test.ts
+bun run test:convex convex/crm/passengerExportSheets.convex.integration.ts convex/crm/passengerExportDriveScan.convex.integration.ts convex/crm/passengerExportValidity.convex.integration.ts src/lib/portal/passengerExportImportBack.convex.integration.ts
+bun run test -- src/components/portal/workspace/modals/PortalSpreadsheetModals.mounted.test.jsx src/components/portal/workspace/modals/PassengerExportModal.mounted.test.jsx src/components/portal/workspace/passportListMenu.mounted.test.jsx src/components/portal/workspace/usePortalWorkspaceMutations.mounted.test.jsx 'src/app/api/portal/exports/[operationId]/route.test.ts'
 ```
 
 These checks do not prove a deployed target. Authenticated performance, interruption/takeover, private download, expiry, and zero-residual cleanup evidence must run only against an explicitly identified dedicated non-production frontend and Convex deployment. Record target-bound evidence separately; never substitute local source results or hand-edited output.

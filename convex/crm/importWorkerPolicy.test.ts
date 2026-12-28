@@ -3,11 +3,14 @@ import { ConvexError } from "convex/values";
 import { preparePassengerRows } from "./importRows";
 import {
   classifyImportError,
+  IMPORT_CONFLICT_MESSAGE,
+  IMPORT_PROVENANCE_INCOMPLETE_MESSAGE,
   IMPORT_WORKER_CONCURRENCY,
   mapWithConcurrency,
   publicImportErrorMessage,
   ROW_OUTSIDE_GROUP_MESSAGE,
   resumeImportBatch,
+  SAME_NAME_GUESTS_MESSAGE,
   stableImportBatchId,
   summarizeImportBatchResults,
 } from "./importWorkerPolicy";
@@ -33,6 +36,8 @@ describe("Bounded import worker policy", () => {
     const refusal = new ConvexError("Uncaught ConvexError: at crm/imports.ts");
     refusal.data = ROW_OUTSIDE_GROUP_MESSAGE;
     expect(publicImportErrorMessage(refusal)).toBe(ROW_OUTSIDE_GROUP_MESSAGE);
+    expect(classifyImportError(refusal)).toBe("retryable");
+    refusal.data = SAME_NAME_GUESTS_MESSAGE;
     expect(classifyImportError(refusal)).toBe("retryable");
   });
 
@@ -185,5 +190,20 @@ describe("Bounded import worker policy", () => {
     expect(
       classifyImportError(new Error("Travel Batch must belong to the selected Job Card"))
     ).toBe("terminal");
+  });
+
+  test("Explains create conflicts and incomplete provenance with current guidance", () => {
+    expect(classifyImportError(new ConvexError(IMPORT_CONFLICT_MESSAGE))).toBe("retryable");
+    expect(classifyImportError(new ConvexError(IMPORT_PROVENANCE_INCOMPLETE_MESSAGE))).toBe(
+      "retryable"
+    );
+    expect(IMPORT_CONFLICT_MESSAGE).toContain("passport number");
+    expect(IMPORT_CONFLICT_MESSAGE).toContain("import identity");
+    expect(IMPORT_CONFLICT_MESSAGE).toContain("Job Card");
+    expect(IMPORT_CONFLICT_MESSAGE).not.toContain("Re-preview");
+    expect(IMPORT_CONFLICT_MESSAGE).not.toContain("retry the import");
+    expect(IMPORT_PROVENANCE_INCOMPLETE_MESSAGE).toContain("earlier import");
+    expect(IMPORT_PROVENANCE_INCOMPLETE_MESSAGE).toContain("Job Card");
+    expect(IMPORT_PROVENANCE_INCOMPLETE_MESSAGE).not.toContain("start a fresh import");
   });
 });

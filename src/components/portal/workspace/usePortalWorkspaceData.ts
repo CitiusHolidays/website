@@ -101,7 +101,9 @@ const PASSENGER_IMPORT_MODALS = [
   "visaImport",
 ];
 const PASSENGER_EXPORT_MODALS = [
+  "insuranceExport",
   "passengerExport",
+  "passportExceptionsExport",
   "passportExport",
   "roomingExport",
   "travellerExport",

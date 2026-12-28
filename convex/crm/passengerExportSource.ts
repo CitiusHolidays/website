@@ -15,6 +15,7 @@ export interface PassengerExportSourcePageArgs {
   exportKind: PassengerExportKind;
   jobCardId: Id<"jobCards">;
   paginationOpts: PaginationOptions;
+  verifiedPassportsOnly: boolean;
 }
 
 function textOrEmpty(value: string | null | undefined) {
@@ -44,18 +45,47 @@ function presentVisa(traveller: Doc<"travellers">, visaRecord: Doc<"visaRecords"
  * The Travel Batch's start, then the Job Card's. The traveller's own date comes last: it is copied
  * from the Job Card when the traveller is added and does not follow when the trip moves.
  */
-function guestTravelDate(
+function guestTravelDates(
   traveller: Doc<"travellers">,
   travelBatch: Doc<"travelBatches"> | null,
   job: Doc<"jobCards">
 ) {
-  return travelBatch?.travelStartDate || job.travelStartDate || traveller.travelDate || "";
+  // Start and end come from one record, so a batch never ends on the Job Card's date.
+  const trip = [travelBatch, job].find((record) => record?.travelStartDate);
+  return {
+    travelDate: textOrEmpty(trip?.travelStartDate || traveller.travelDate),
+    travelEndDate: textOrEmpty(trip?.travelEndDate),
+  };
+}
+
+function presentPassportCheck(passport: Doc<"passportDetails"> | null) {
+  return {
+    // A scan read from Google Drive stays there (ADR 0022); the record keeps only its file id.
+    hasScan: Boolean(passport?.storageId || passport?.driveFileId),
+    reason: passport?.checkReason,
+    status: passport?.checkStatus ?? ("pending" as const),
+  };
+}
+
+/**
+ * The details a sheet may carry. The check is read in the same transaction as the details it
+ * covers, so a check that changes while an export runs can't let unverified details through.
+ */
+function exportablePassportPayload(
+  passport: Doc<"passportDetails"> | null,
+  verifiedPassportsOnly: boolean
+) {
+  if (verifiedPassportsOnly && passport?.checkStatus !== "verified") {
+    return "";
+  }
+  return textOrEmpty(passport?.encryptedPayload);
 }
 
 async function passengerExportSourceRow(
   ctx: QueryCtx,
   traveller: Doc<"travellers">,
-  job: Doc<"jobCards">
+  job: Doc<"jobCards">,
+  verifiedPassportsOnly: boolean
 ) {
   const [passport, visaRecord, ticketRows, travelBatch, ...guardians] = await Promise.all([
     ctx.db
@@ -93,7 +123,7 @@ async function passengerExportSourceRow(
     cancellation: booleanOrFalse(traveller.cancellation),
     contactNo: textOrEmpty(traveller.contactNo),
     createdAt: traveller.createdAt,
-    encryptedPassportPayload: textOrEmpty(passport?.encryptedPayload),
+    encryptedPassportPayload: exportablePassportPayload(passport, verifiedPassportsOnly),
     foodPreference: traveller.foodPreference,
     fullName: traveller.fullName,
     gender: textOrEmpty(traveller.gender),
@@ -109,6 +139,7 @@ async function passengerExportSourceRow(
     lastMinuteDrop: booleanOrFalse(traveller.lastMinuteDrop),
     // Received or pending for a minor; null for anyone else (ADR 0018).
     parentalConsentReceived: traveller.isMinor === true ? Boolean(traveller.parentalConsent) : null,
+    passportCheck: presentPassportCheck(passport),
     paymentType: traveller.paymentType,
     roomType: traveller.roomType,
     sourceDealerCode: textOrEmpty(traveller.sourceDealerCode),
@@ -125,7 +156,7 @@ async function passengerExportSourceRow(
     travelBatchCode: textOrEmpty(travelBatch?.batchCode),
     travelBatchId: textOrEmpty(traveller.travelBatchId),
     travelBatchReference: textOrEmpty(travelBatch?.batchReference),
-    travelDate: guestTravelDate(traveller, travelBatch, job),
+    ...guestTravelDates(traveller, travelBatch, job),
     travelHub: textOrEmpty(traveller.travelHub),
     travellerId: traveller._id,
     visa: presentVisa(traveller, visaRecord),
@@ -134,9 +165,10 @@ async function passengerExportSourceRow(
   };
 }
 
-export async function getPassengerExportSourcePageHandler(
+/** One bounded page of the Job Card's guests, for someone who may make this sheet of it. */
+async function exportGuestPage(
   ctx: QueryCtx,
-  args: PassengerExportSourcePageArgs
+  args: Omit<PassengerExportSourcePageArgs, "verifiedPassportsOnly">
 ) {
   if (!canViewPassengerKinds(args.access, [args.exportKind])) {
     throw new ConvexError("FORBIDDEN");
@@ -153,8 +185,16 @@ export async function getPassengerExportSourcePageHandler(
     .query("travellers")
     .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
     .paginate(args.paginationOpts);
+  return { job, page };
+}
+
+export async function getPassengerExportSourcePageHandler(
+  ctx: QueryCtx,
+  args: PassengerExportSourcePageArgs
+) {
+  const { job, page } = await exportGuestPage(ctx, args);
   const rows = await mapInBoundedBatches(page.page, (traveller) =>
-    passengerExportSourceRow(ctx, traveller, job)
+    passengerExportSourceRow(ctx, traveller, job, args.verifiedPassportsOnly)
   );
   return {
     ...page,
@@ -162,4 +202,27 @@ export async function getPassengerExportSourcePageHandler(
     jobCode: job.jobCode,
     page: rows,
   };
+}
+
+/** What the counts in the export dialog need of each guest, and none of the sheet's other reads. */
+export async function getPassengerExportPassportPageHandler(
+  ctx: QueryCtx,
+  args: Omit<PassengerExportSourcePageArgs, "verifiedPassportsOnly">
+) {
+  const { job, page } = await exportGuestPage(ctx, args);
+  const rows = await mapInBoundedBatches(page.page, async (traveller) => {
+    const [passport, travelBatch] = await Promise.all([
+      ctx.db
+        .query("passportDetails")
+        .withIndex("by_travellerId", (q) => q.eq("travellerId", traveller._id))
+        .unique(),
+      traveller.travelBatchId ? ctx.db.get("travelBatches", traveller.travelBatchId) : null,
+    ]);
+    return {
+      encryptedPassportPayload: textOrEmpty(passport?.encryptedPayload),
+      passportCheck: presentPassportCheck(passport),
+      travelDate: guestTravelDates(traveller, travelBatch, job).travelDate,
+    };
+  });
+  return { continueCursor: page.continueCursor, isDone: page.isDone, page: rows };
 }

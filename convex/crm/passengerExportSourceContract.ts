@@ -1,6 +1,12 @@
 import { v } from "convex/values";
 import type { PassengerExportRow } from "../../src/lib/portal/passengerExportContract";
 import type { Id } from "../_generated/dataModel";
+import {
+  type PassportCheckStatus,
+  type PassportCorrectionReason,
+  passportCheckStatusValidator,
+  passportCorrectionReasonValidator,
+} from "./lib/passportCheckRules";
 
 export interface PassengerExportSourceTicket {
   airline: string;
@@ -9,6 +15,12 @@ export interface PassengerExportSourceTicket {
   route: string;
   ticketNumber: string;
   ticketType: string;
+}
+
+interface PassengerExportPassportCheck {
+  hasScan: boolean;
+  reason?: PassportCorrectionReason;
+  status: PassportCheckStatus;
 }
 
 export interface PassengerExportSourceRow {
@@ -25,6 +37,7 @@ export interface PassengerExportSourceRow {
   isMinor: boolean | null;
   lastMinuteDrop: boolean;
   parentalConsentReceived: boolean | null;
+  passportCheck: PassengerExportPassportCheck;
   paymentType: string;
   roomType: string;
   sourceDealerCode: string;
@@ -42,6 +55,7 @@ export interface PassengerExportSourceRow {
   travelBatchId: string;
   travelBatchReference: string;
   travelDate: string;
+  travelEndDate: string;
   travelHub: string;
   travellerId: Id<"travellers">;
   visa: { appointmentDate: string; notes: string; status: string };
@@ -49,9 +63,21 @@ export interface PassengerExportSourceRow {
   visaStatus: string;
 }
 
+/** What the counts read of a guest; the encrypted payload never leaves the server. */
+export type PassengerExportPassportRow = Pick<
+  PassengerExportSourceRow,
+  "encryptedPassportPayload" | "passportCheck" | "travelDate"
+>;
+
 export interface PassengerExportSortableRow extends PassengerExportRow {
   createdAt: number;
 }
+
+const passportCheckValidator = v.object({
+  hasScan: v.boolean(),
+  reason: v.optional(passportCorrectionReasonValidator),
+  status: passportCheckStatusValidator,
+});
 
 export const passengerExportSourceRowValidator = v.object({
   cancellation: v.boolean(),
@@ -67,6 +93,7 @@ export const passengerExportSourceRowValidator = v.object({
   isMinor: v.union(v.boolean(), v.null()),
   lastMinuteDrop: v.boolean(),
   parentalConsentReceived: v.union(v.boolean(), v.null()),
+  passportCheck: passportCheckValidator,
   paymentType: v.string(),
   roomType: v.string(),
   sourceDealerCode: v.string(),
@@ -93,6 +120,7 @@ export const passengerExportSourceRowValidator = v.object({
   travelBatchId: v.string(),
   travelBatchReference: v.string(),
   travelDate: v.string(),
+  travelEndDate: v.string(),
   travelHub: v.string(),
   travellerId: v.id("travellers"),
   visa: v.object({ appointmentDate: v.string(), notes: v.string(), status: v.string() }),
@@ -110,4 +138,16 @@ export const passengerExportSourcePageValidator = v.object({
     v.union(v.literal("SplitRecommended"), v.literal("SplitRequired"), v.null())
   ),
   splitCursor: v.optional(v.union(v.string(), v.null())),
+});
+
+export const passengerExportPassportPageValidator = v.object({
+  continueCursor: v.string(),
+  isDone: v.boolean(),
+  page: v.array(
+    v.object({
+      encryptedPassportPayload: v.string(),
+      passportCheck: passportCheckValidator,
+      travelDate: v.string(),
+    })
+  ),
 });

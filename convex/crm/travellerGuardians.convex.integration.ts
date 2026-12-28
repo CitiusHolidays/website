@@ -98,6 +98,9 @@ async function importSheet(f: Harness, rows: ImportRow[]) {
       jobCardId: f.jobCardId,
       row,
     });
+    if (!("travellerId" in result)) {
+      throw new Error("expected a saved row");
+    }
     travellerIds.push(result.travellerId);
   }
   const links = await f.t.mutation(internal.crm.imports.resolveImportedGuardianLinks, {

@@ -56,22 +56,30 @@ const PASSENGER_EXPORT_MEMORY_PROBE = `
   async function* rows() {
     for (let index = 0; index < 20_000; index += 1) {
       peakRss = Math.max(peakRss, process.memoryUsage().rss);
-      yield { createdAt: index, fullName: "Traveller " + String(index).padStart(6, "0") };
+      yield {
+        createdAt: index,
+        exception: { numberHash: String(index).padStart(64, "0"), problems: ["Details not checked"], status: "Not checked" },
+        fullName: "Traveller " + String(index).padStart(6, "0"),
+      };
       if (index % 250 === 0) await Promise.resolve();
     }
   }
-  const result = await writePassengerExportFile("passenger", "JC-0042-NS", rows(), outputPath, "2026-12-26");
+  const result = await writePassengerExportFile(process.env.PASSENGER_EXPORT_TEST_KIND, "JC-0042-NS", rows(), outputPath, "2026-12-26");
   peakRss = Math.max(peakRss, process.memoryUsage().rss);
   process.stdout.write(JSON.stringify({ memoryDelta: peakRss - baselineRss, result }));
 `;
 
-async function runPassengerExportMemoryProbe(outputPath: string) {
+async function runPassengerExportMemoryProbe(outputPath: string, kind = "passenger") {
   const { stdout } = await execFileAsync(
     process.execPath,
     ["--eval", PASSENGER_EXPORT_MEMORY_PROBE],
     {
       cwd: import.meta.dir,
-      env: { ...process.env, PASSENGER_EXPORT_TEST_OUTPUT: outputPath },
+      env: {
+        ...process.env,
+        PASSENGER_EXPORT_TEST_KIND: kind,
+        PASSENGER_EXPORT_TEST_OUTPUT: outputPath,
+      },
       maxBuffer: 1024 * 1024,
       timeout: 30_000,
     }
@@ -131,6 +139,7 @@ describe("Bounded passenger export worker", () => {
 
     expect(result).toEqual({
       fileName: "JC-0042-NS-ticketing-passengers.xlsx",
+      listedCount: 20_000,
       rowCount: 20_000,
     });
     expect(memoryDelta).toBeLessThan(PASSENGER_EXPORT_WORKER_MEMORY_BUDGET_BYTES);
@@ -141,6 +150,16 @@ describe("Bounded passenger export worker", () => {
     expect(workbook.worksheets[0]?.getRow(20_001).getCell(3).value).toBe("019999");
   }, 30_000);
 });
+
+test("Streams 20,000 guests to the exceptions sheet within the worker memory budget", async () => {
+  const directory = await temporaryDirectory();
+  const { memoryDelta, result } = await runPassengerExportMemoryProbe(
+    join(directory, "large-exceptions.xlsx"),
+    "exceptions"
+  );
+  expect(result).toMatchObject({ listedCount: 20_000, rowCount: 20_000 });
+  expect(memoryDelta).toBeLessThan(PASSENGER_EXPORT_WORKER_MEMORY_BUDGET_BYTES);
+}, 30_000);
 
 describe("MapPassengerExportRow", () => {
   const previousKey = process.env.ENCRYPTION_KEY;
@@ -164,12 +183,7 @@ describe("MapPassengerExportRow", () => {
   test("Exports blank passport cells for one unreadable payload", () => {
     process.env.ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
 
-    expect(mapPassengerExportRow(sourceRow("not:a:payload")).passport).toEqual({
-      dateOfBirth: "",
-      expiryDate: "",
-      issueDate: "",
-      number: "",
-    });
+    expect(mapPassengerExportRow(sourceRow("not:a:payload")).passport).toEqual({});
   });
 
   test("Carries the guest's travel date to the workbook row", () => {

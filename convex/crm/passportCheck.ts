@@ -1,0 +1,302 @@
+import { ConvexError, v } from "convex/values";
+import type { Doc, Id } from "../_generated/dataModel";
+import type { MutationCtx } from "../_generated/server";
+import { internalMutation, mutation } from "../_generated/server";
+import { hashPassportNumber } from "../lib/passportPayloadCrypto";
+import { createActivity, PERMISSIONS } from "./lib";
+import {
+  nextPassportCheckRevision,
+  type PassportCheckStatus,
+  passportCheckDecisionValidator,
+  passportCheckRevision,
+  passportCheckStatusValidator,
+  passportCorrectionReasonValidator,
+  passportFieldsValidator,
+  shownTravellerNameValidator,
+} from "./lib/passportCheckRules";
+import { normalizePassportNumber, passportLastFour, storedLastFours } from "./lib/passportFields";
+import { portalFileRateLimitedError } from "./lib/portalFileDownloadLimit";
+import { sameTravellerName } from "./lib/travellerNames";
+import { requirePassportTraveller } from "./passport";
+import {
+  passportDetailsOf,
+  readPassportPayload,
+  savePassportDetails,
+} from "./passportDetailsWrite";
+import { passportDetailWarningValidator } from "./passportNameScanValidators";
+import { canScanPassportNamesInStaffWorkspace } from "./passportPolicy";
+import { consumePortalFileDownloadWindow } from "./rateLimitMaintenance";
+
+/**
+ * The staff check of a traveller's passport details (ADR 0022). Opening it decrypts the details
+ * for a caller who may open the scan, and leaves an access record in the same transaction. The
+ * decision comes from `passportCheckActions`, which validates and encrypts the fields; this module
+ * then checks, in one transaction with the write, everything that can change under a reviewer:
+ * their authority, the name and the revision they reviewed and the numbers on the Job Card.
+ */
+
+const STALE_CHECK =
+  "This passport changed while you were checking it. Open it again and check the new details.";
+const STALE_NAME =
+  "The traveller's name changed while you were checking this passport. Open it again and check the name and the details.";
+const NOTHING_TO_CHECK = "This traveller has no passport scan or details to check yet.";
+
+/** How many records with one last four are looked at before the Job Card's own guests are. */
+const SAME_LAST_FOUR_LIMIT = 100;
+/** The guests of one Job Card that a search for a number looks through. */
+const JOB_CARD_GUEST_LIMIT = 1500;
+const PASSPORT_NUMBER_LIKE = /^(?=.*\d)[A-Z0-9]{5,20}$/;
+
+type NumberFacts = Pick<Doc<"passportDetails">, "lastFour" | "passportNumberHash">;
+
+/** Whether a record holds the number with this hash, however and whenever it was stored. */
+async function holdsNumber(details: Doc<"passportDetails">, passportNumberHash: string) {
+  if (details.passportNumberHash === passportNumberHash) {
+    return true;
+  }
+  const number = (await readPassportPayload(details.encryptedPayload))?.number;
+  return number !== undefined && (await hashPassportNumber(number)) === passportNumberHash;
+}
+
+/**
+ * The records with this last four, in every form older versions stored it, or null when a value is
+ * shared by so many that they are not worth reading.
+ */
+async function recordsWithLastFour(ctx: MutationCtx, lastFour: string) {
+  const found = await Promise.all(
+    storedLastFours(lastFour).map((stored) =>
+      ctx.db
+        .query("passportDetails")
+        .withIndex("by_lastFour", (q) => q.eq("lastFour", stored))
+        .take(SAME_LAST_FOUR_LIMIT)
+    )
+  );
+  return found.some((records) => records.length === SAME_LAST_FOUR_LIMIT) ? null : found.flat();
+}
+
+/** The records of the Job Card's own guests with this last four. */
+async function guestRecordsWithLastFour(
+  ctx: MutationCtx,
+  jobCardId: Id<"jobCards">,
+  lastFour: string
+) {
+  const guests = await ctx.db
+    .query("travellers")
+    .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
+    .take(JOB_CARD_GUEST_LIMIT);
+  const records = await Promise.all(guests.map(({ _id }) => passportDetailsOf(ctx, _id)));
+  const lastFours = new Set(storedLastFours(lastFour));
+  return records.flatMap((record) =>
+    record && lastFours.has(record.lastFour ?? "") ? [record] : []
+  );
+}
+
+/**
+ * Another traveller on the same Job Card whose passport has this number, or null. The hash alone
+ * does not find records from before numbers were hashed, or hashed with their spaces, so the search
+ * goes by the last four and compares the numbers themselves. The same person may travel on many
+ * Job Cards, each with a record of their own.
+ */
+async function duplicateOnJobCard(
+  ctx: MutationCtx,
+  traveller: Doc<"travellers">,
+  { lastFour, passportNumberHash }: NumberFacts
+) {
+  if (!(lastFour && passportNumberHash)) {
+    return null;
+  }
+  const candidates =
+    (await recordsWithLastFour(ctx, lastFour)) ??
+    (await guestRecordsWithLastFour(ctx, traveller.jobCardId, lastFour));
+  for (const details of candidates) {
+    // biome-ignore lint/performance/noAwaitInLoops: the search ends at the first guest it finds.
+    if (details.travellerId !== traveller._id && (await holdsNumber(details, passportNumberHash))) {
+      const other = await ctx.db.get("travellers", details.travellerId);
+      if (other?.jobCardId === traveller.jobCardId) {
+        return { fullName: other.fullName, id: other._id };
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * What the duplicate search needs of a stored record. A word such as "NA" is nobody's number; one
+ * that cannot be opened is searched by what is stored beside it.
+ */
+async function searchableNumber(
+  details: Doc<"passportDetails"> | null,
+  number: string | undefined,
+  unreadable: boolean
+): Promise<NumberFacts> {
+  if (unreadable) {
+    return details ?? {};
+  }
+  return number && PASSPORT_NUMBER_LIKE.test(normalizePassportNumber(number))
+    ? { lastFour: passportLastFour(number), passportNumberHash: await hashPassportNumber(number) }
+    : {};
+}
+
+/** Whether the caller may decide a check, by the authority that uploads and scans passports. */
+function mayDecide({
+  access,
+  grant,
+}: Pick<Awaited<ReturnType<typeof requirePassportTraveller>>, "access" | "grant">) {
+  return (
+    access.permissions.includes(PERMISSIONS.MANAGE_VISA) &&
+    canScanPassportNamesInStaffWorkspace(access, grant)
+  );
+}
+
+/**
+ * Opens one traveller's passport details for the staff check. A mutation, not a query, so the
+ * details are never returned without the access record being written.
+ */
+export const openPassportCheck = mutation({
+  args: { travellerId: v.string() },
+  handler: async (ctx, args) => {
+    const caller = await requirePassportTraveller(ctx, args.travellerId, PERMISSIONS.VIEW_VISA);
+    const { access, details, traveller } = caller;
+    const limit = await consumePortalFileDownloadWindow(ctx, access.authUserId ?? "");
+    if (!limit.allowed) {
+      throw portalFileRateLimitedError(limit.retryAfterSeconds);
+    }
+    const fields = details ? await readPassportPayload(details.encryptedPayload) : {};
+    const number = await searchableNumber(details, fields?.number, fields === null);
+    const status: PassportCheckStatus = details?.checkStatus ?? "pending";
+    const [checker, duplicateTraveller] = await Promise.all([
+      details?.checkedBy ? ctx.db.get("staffUsers", details.checkedBy) : null,
+      duplicateOnJobCard(ctx, traveller, number),
+    ]);
+    await createActivity(ctx, access, {
+      action: "passport_details_opened",
+      entityId: traveller._id,
+      entityType: "passport",
+      message: "Passport details opened",
+      metadata: { operation: "check", sourceType: "passport" },
+    });
+    return {
+      canDecide: mayDecide(caller),
+      checkedAt: details?.checkedAt ?? null,
+      checkedByName: checker?.name ?? details?.checkedByName ?? "",
+      detailsUnreadable: fields === null,
+      driveFileId: details?.storageId ? null : (details?.driveFileId ?? null),
+      duplicateTraveller,
+      fields: fields ?? {},
+      fullName: traveller.fullName,
+      givenNames: traveller.givenName ?? "",
+      hasScan: Boolean(details?.storageId),
+      reason: details?.checkReason ?? null,
+      revision: passportCheckRevision(details),
+      status,
+      surname: traveller.surname ?? "",
+      travellerId: traveller._id,
+      warnings: details?.checkWarnings ?? [],
+    };
+  },
+  returns: v.object({
+    canDecide: v.boolean(),
+    checkedAt: v.union(v.number(), v.null()),
+    checkedByName: v.string(),
+    /** Stored details exist but cannot be decrypted; a decision replaces them. */
+    detailsUnreadable: v.boolean(),
+    /**
+     * The scan in Google Drive that the details were read from, when the CRM stores no scan. Drive
+     * itself decides who may open it.
+     */
+    driveFileId: v.union(v.string(), v.null()),
+    duplicateTraveller: v.union(
+      v.object({ fullName: v.string(), id: v.id("travellers") }),
+      v.null()
+    ),
+    fields: passportFieldsValidator,
+    fullName: v.string(),
+    givenNames: v.string(),
+    hasScan: v.boolean(),
+    reason: v.union(passportCorrectionReasonValidator, v.null()),
+    revision: v.number(),
+    status: passportCheckStatusValidator,
+    surname: v.string(),
+    travellerId: v.id("travellers"),
+    warnings: v.array(passportDetailWarningValidator),
+  }),
+});
+
+/** Records a decision `passportCheckActions.decidePassportCheck` validated and encrypted. */
+export const recordPassportDecision = internalMutation({
+  args: {
+    decision: passportCheckDecisionValidator,
+    encryptedPayload: v.string(),
+    expiryDate: v.optional(v.string()),
+    /** Whether the reviewed set holds any field at all. */
+    hasFields: v.boolean(),
+    lastFour: v.optional(v.string()),
+    passportNumberHash: v.optional(v.string()),
+    reason: v.optional(passportCorrectionReasonValidator),
+    revision: v.number(),
+    shownName: shownTravellerNameValidator,
+    travellerId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const caller = await requirePassportTraveller(ctx, args.travellerId, PERMISSIONS.MANAGE_VISA);
+    const { access, details: existing, traveller } = caller;
+    const checkedBy = access.staffId;
+    if (!(checkedBy && mayDecide(caller))) {
+      throw new ConvexError("FORBIDDEN");
+    }
+    // The name first: it is what the reviewer has to see, also when the revision moved with it.
+    const { fullName, givenNames: givenName, surname } = args.shownName;
+    if (!sameTravellerName(traveller, { fullName, givenName, surname })) {
+      throw new ConvexError(STALE_NAME);
+    }
+    if (args.revision !== passportCheckRevision(existing)) {
+      throw new ConvexError(STALE_CHECK);
+    }
+    if (!(existing || args.hasFields)) {
+      throw new ConvexError(NOTHING_TO_CHECK);
+    }
+    const verified = args.decision === "verified";
+    const duplicate = verified ? await duplicateOnJobCard(ctx, traveller, args) : null;
+    if (duplicate) {
+      throw new ConvexError(
+        `${duplicate.fullName} on this Job Card has the same passport number. Correct one of them before marking this passport verified.`
+      );
+    }
+    const now = Date.now();
+    const checkRevision = nextPassportCheckRevision(existing, now);
+    const check = {
+      checkedAt: now,
+      checkedBy,
+      checkedByName: access.name,
+      checkReason: verified ? undefined : args.reason,
+      checkRevision,
+      checkStatus: args.decision,
+      // A person has now settled what the scan could not.
+      checkWarnings: verified ? undefined : existing?.checkWarnings,
+    };
+    await savePassportDetails(ctx, {
+      check,
+      createdBy: access.authUserId || "unknown",
+      details: {
+        // Whatever the reviewer corrected, this is the scan they compared it with.
+        driveFileId: existing?.driveFileId,
+        encryptedPayload: args.encryptedPayload,
+        expiryDate: args.expiryDate,
+        lastFour: args.lastFour,
+        passportNumberHash: args.passportNumberHash,
+      },
+      existing,
+      now,
+      travellerId: traveller._id,
+    });
+    await createActivity(ctx, access, {
+      action: "passport_checked",
+      entityId: traveller._id,
+      entityType: "passport",
+      message: verified ? "Passport marked verified" : "Passport marked as needing a correction",
+      metadata: { decision: args.decision, reason: verified ? null : args.reason },
+    });
+    return checkRevision;
+  },
+  returns: v.number(),
+});

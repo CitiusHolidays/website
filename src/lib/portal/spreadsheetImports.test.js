@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import ExcelJS from "exceljs";
 import {
+  FLIGHT_EXPORT_HEADER,
   normalizeFoodPreference,
   normalizeImportedDate,
   normalizeRoomType,
+  normalizeVisaStatus,
   parseFlightWorkbook,
+  parseFlightWorkbookFile,
   parsePassengerWorkbook,
   parsePassportWorkbook,
   parseRoomingWorkbook,
@@ -1095,5 +1099,144 @@ describe("Imported spreadsheet dates", () => {
     } finally {
       process.env.TZ = savedTimeZone ?? "UTC";
     }
+  });
+});
+
+describe("Dates, times and words the sheet shows", () => {
+  const ZONES = ["UTC", "Asia/Kolkata", "America/New_York"];
+  const zone = process.env.TZ ?? "UTC";
+  afterEach(() => {
+    process.env.TZ = zone;
+  });
+
+  test.each(ZONES)("Reads Excel time cells as the time the sheet shows in %s", async (name) => {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Flights");
+    sheet.addRow([...FLIGHT_EXPORT_HEADER]);
+    const row = sheet.addRow([
+      "12 FEB",
+      "AI",
+      "AI101",
+      9.5 / 24,
+      "DEL",
+      13.25 / 24,
+      "DXB",
+      26.5 / 24,
+      0.75 / 24,
+    ]);
+    for (const column of [4, 6, 8, 9]) {
+      row.getCell(column).numFmt = "hh:mm";
+    }
+    const file = new File([await workbook.xlsx.writeBuffer()], "flights.xlsx");
+    process.env.TZ = name;
+    const { groups } = await parseFlightWorkbookFile(file);
+    expect(groups[0].segments[0]).toMatchObject({
+      arriveTime: "13:15",
+      departTime: "09:30",
+      duration: "26:30",
+      transit: "00:45",
+    });
+  });
+
+  test("Reads back every visa status the CRM writes", () => {
+    const statuses = [
+      "Not Required",
+      "Not Started",
+      "Checklist Shared",
+      "Documents Pending",
+      "Documents Verified",
+      "Appointment Scheduled",
+      "Submitted",
+      "Awaiting",
+      "Approved",
+      "Rejected",
+      "Re-applied",
+    ];
+    expect(statuses.map((status) => normalizeVisaStatus(status))).toEqual(statuses);
+  });
+
+  test("Leaves out what has no column or a blank cell instead of guessing it", () => {
+    const [passenger] = parsePassengerWorkbook(
+      workbookFromSheets({
+        Sheet1: [
+          ["WILLING TO GO", "Name As per Govt. ID Proof", "Meal Preference"],
+          ["CONFIRMED", "RAVI SHAH", ""],
+        ],
+      })
+    ).rows;
+    const [passport] = parsePassportWorkbook(
+      workbookFromSheets({
+        Passport: [
+          ["SURNAME", "GIVEN NAME", "Passport expiry date", "Passport Number"],
+          ["SHAH", "RAVI", "2031-01-05", ""],
+        ],
+      })
+    ).rows;
+    for (const row of [passenger, passport]) {
+      for (const field of [
+        "foodPreference",
+        "paymentType",
+        "roomType",
+        "visaRequired",
+        "passportStatus",
+      ]) {
+        expect([field, row[field]]).toEqual([field, undefined]);
+      }
+    }
+  });
+
+  test("Keeps two people of one name apart by their passport numbers", () => {
+    const { rows } = parsePassengerWorkbook(
+      workbookFromSheets({
+        Sheet1: [
+          ["WILLING TO GO", "Name As per Govt. ID Proof", "Passport no"],
+          ["CONFIRMED", "RAVI SHAH", "Z1234567"],
+          ["CONFIRMED", "RAVI SHAH", "Z7654321"],
+        ],
+      })
+    );
+    expect(new Set(rows.map((row) => row.importKey)).size).toBe(2);
+  });
+});
+
+describe("Duplicate passenger rows keep the same identity in either order", () => {
+  const HEADER = [
+    "WILLING TO GO",
+    "Name As per Govt. ID Proof",
+    "Date of Birth",
+    "Contact No.",
+    "Passport no ",
+  ];
+  const BLANK = ["CONFIRMED", "RAVI SHAH", "12/06/1980", "9811100001", ""];
+  const NUMBERED = ["CONFIRMED", "RAVI SHAH", "12/06/1980", "9811100001", "Z1234567"];
+
+  const parseOrder = (cells) => {
+    const parsed = parsePassengerWorkbook(
+      workbookFromSheets({ Sheet1: [HEADER, ...cells.map((cell) => [...cell])] })
+    );
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.skipped).toEqual([]);
+    expect(parsed.rows).toHaveLength(2);
+    return parsed.rows.map(({ id: _id, sourceRowNumber: _sourceRowNumber, ...row }) => row);
+  };
+
+  test("Saves the same parsed rows and identities whether the blank or the passport row comes first", () => {
+    const blankFirst = parseOrder([BLANK, NUMBERED]);
+    const passportFirst = parseOrder([NUMBERED, BLANK]);
+    const byKey = (rows) =>
+      [...rows].sort((left, right) => left.importKey.localeCompare(right.importKey));
+    expect(byKey(blankFirst)).toEqual(byKey(passportFirst));
+    expect(byKey(blankFirst).map((row) => row.importKey)).toEqual([
+      "passport:Z1234567",
+      "ravi-shah|1980-06-12|9811100001",
+    ]);
+    expect(blankFirst.map((row) => row.importKey)).toEqual([
+      "ravi-shah|1980-06-12|9811100001",
+      "passport:Z1234567",
+    ]);
+    expect(passportFirst.map((row) => row.importKey)).toEqual([
+      "passport:Z1234567",
+      "ravi-shah|1980-06-12|9811100001",
+    ]);
   });
 });

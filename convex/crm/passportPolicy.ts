@@ -15,6 +15,19 @@ export function holdsPermissionOutsideTourManagerRole(
 }
 
 /**
+ * Whether the caller could open some passport in the Staff Workspace, before any Job Card is
+ * known. Each record still needs `canReadPassportInStaffWorkspace`.
+ */
+export function holdsPassportReadAuthority(
+  access: Pick<PortalAccess, "externalTourManager" | "roles">
+) {
+  return (
+    access.externalTourManager !== true &&
+    holdsPermissionOutsideTourManagerRole(access.roles, PERMISSIONS.VIEW_VISA)
+  );
+}
+
+/**
  * Staff Workspace passport scans and metadata need two things: office access to the Job Card
  * and passport read authority from an office role. The Tour Manager role alone never opens a
  * passport in the CRM (owner decision, 6 Nov 2026). Tour managers read their own group's
@@ -25,11 +38,40 @@ export function canReadPassportInStaffWorkspace(
   grant: JobCardRecordGrant | null
 ) {
   // An external tour manager's login never reads passport data in the CRM, whatever it holds.
+  return grant === "office" && holdsPassportReadAuthority(access);
+}
+
+/**
+ * The Passport Name Scan reads passports from Google Drive for one Job Card, so it needs the
+ * same authority as uploading a passport there: office access to the Job Card and passport write
+ * authority (`manage:visa`) from an office role. The Tour Manager role and an external tour
+ * manager's login are refused whatever else they hold.
+ */
+export function canScanPassportNamesInStaffWorkspace(
+  access: Pick<PortalAccess, "externalTourManager" | "roles">,
+  grant: JobCardRecordGrant | null
+) {
   if (access.externalTourManager === true) {
     return false;
   }
   return (
-    grant === "office" && holdsPermissionOutsideTourManagerRole(access.roles, PERMISSIONS.VIEW_VISA)
+    grant === "office" &&
+    holdsPermissionOutsideTourManagerRole(access.roles, PERMISSIONS.MANAGE_VISA)
+  );
+}
+
+/**
+ * A Job Card reads passport names from one Drive folder, bound at its first scan. Moving the Job
+ * Card to a different folder is an Admin or Operations Head decision, on top of the scan authority
+ * itself, so a mistyped or reused link cannot quietly pull another trip's passports in.
+ */
+export function canRebindPassportScanFolder(
+  access: Pick<PortalAccess, "externalTourManager" | "roles">,
+  grant: JobCardRecordGrant | null
+) {
+  return (
+    canScanPassportNamesInStaffWorkspace(access, grant) &&
+    (access.roles.includes("Admin") || access.roles.includes("Operations Head"))
   );
 }
 

@@ -82,6 +82,18 @@ export const PASSENGER_EXPORT_MODAL_CONFIGS = [
     title: "Export Passport List",
   },
   {
+    exportKind: "insurance",
+    modal: "insuranceExport",
+    subtitle: "Select a job card to download the Insurance sheet, with only what an insurer needs.",
+    title: "Export Insurance List",
+  },
+  {
+    exportKind: "exceptions",
+    modal: "passportExceptionsExport",
+    subtitle: "Select a job card to download the guests whose passport still needs work.",
+    title: "Export Passport Exceptions",
+  },
+  {
     exportKind: "visa",
     modal: "visaExport",
     subtitle: "Select a job card to download the Visa sheet in the master-list format.",

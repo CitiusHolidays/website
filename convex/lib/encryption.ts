@@ -1,6 +1,14 @@
 "use node";
 
 import crypto from "node:crypto";
+import {
+  knownPassportFields,
+  mergedPassportFields,
+  normalizePassportNumber,
+  type PassportFields,
+  passportLastFour,
+  UNKNOWN_PASSPORT_VALUE,
+} from "../crm/lib/passportFields";
 import { isRuntimeObject, isRuntimeString } from "./runtimeValues";
 
 const ALGORITHM = "aes-256-gcm";
@@ -94,6 +102,10 @@ function decrypt(encryptedData: string, parseJson = true): EncryptedPassportDeta
     issueDate: parsed.issueDate,
     nationality: parsed.nationality,
     number: parsed.number,
+    // Absent from every payload written before the passport check existed.
+    placeOfBirth: isRuntimeString(parsed.placeOfBirth) ? parsed.placeOfBirth : undefined,
+    placeOfIssue: isRuntimeString(parsed.placeOfIssue) ? parsed.placeOfIssue : undefined,
+    sex: isRuntimeString(parsed.sex) ? parsed.sex : undefined,
   };
 }
 
@@ -127,12 +139,25 @@ export function hash(data: string): string {
   return crypto.createHash("sha256").update(data).digest("hex");
 }
 
+/** What is stored in the clear about a passport number: its hash and its last four characters. */
+export function passportNumberFacts(number: string | undefined) {
+  return number
+    ? {
+        lastFour: passportLastFour(number),
+        passportNumberHash: hash(normalizePassportNumber(number)),
+      }
+    : {};
+}
+
 export interface PassportDetailsPayload {
   dateOfBirth: string;
   expiryDate: string;
   issueDate?: string;
   nationality: string;
   number: string;
+  placeOfBirth?: string;
+  placeOfIssue?: string;
+  sex?: string;
 }
 
 export function encryptPassportDetails(passportDetails: PassportDetailsPayload): string {
@@ -154,6 +179,21 @@ export function encryptPassportDetails(passportDetails: PassportDetailsPayload):
     issueDate: passportDetails.issueDate ?? "",
     nationality: passportDetails.nationality,
     number: passportDetails.number,
+    // JSON leaves an undefined field out, so these stay absent when nobody knows them.
+    placeOfBirth: passportDetails.placeOfBirth,
+    placeOfIssue: passportDetails.placeOfIssue,
+    sex: passportDetails.sex,
+  });
+}
+
+/** Encrypts the fields that are known; the required ones nobody knows are stored as unknown. */
+export function encryptPassportFields(fields: PassportFields): string {
+  return encryptPassportDetails({
+    ...fields,
+    dateOfBirth: fields.dateOfBirth || UNKNOWN_PASSPORT_VALUE,
+    expiryDate: fields.expiryDate || UNKNOWN_PASSPORT_VALUE,
+    nationality: fields.nationality || UNKNOWN_PASSPORT_VALUE,
+    number: fields.number || UNKNOWN_PASSPORT_VALUE,
   });
 }
 
@@ -161,4 +201,12 @@ export function decryptPassportDetails(
   encryptedDetails: string
 ): PassportDetailsPayload & { encryptedAt: string; issueDate?: string } {
   return decrypt(encryptedDetails, true);
+}
+
+/** The stored details with what the incoming ones change (`mergedPassportFields`), as one payload. */
+export function mergePassportPayloads(stored: string, incoming: string): string {
+  const [storedFields, incomingFields] = [stored, incoming].map((payload) =>
+    knownPassportFields({ ...decryptPassportDetails(payload) })
+  );
+  return encryptPassportFields(mergedPassportFields(storedFields, incomingFields));
 }

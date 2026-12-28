@@ -11,16 +11,54 @@ const WHITESPACE_PATTERN = /\s+/g;
 export const ROW_OUTSIDE_GROUP_MESSAGE =
   "This row cannot be saved for your group. Ask Operations of this trip.";
 
+/** Two guests fit the row's name and nothing else tells which of them it means. */
+export const SAME_NAME_GUESTS_MESSAGE =
+  "Two or more guests on this Job Card have this name. Give the row the passport number saved for the right guest and import again, or change the guest on the Job Card.";
+
+/** The row brings a new number for a guest whom another row of the sheet has by their own. */
+export const GUEST_ON_ANOTHER_ROW_MESSAGE =
+  "This row has the name of a guest whose own passport number is on another row of this sheet, so it may mean another person. Add that person to the Job Card with this passport number, then import again.";
+
+/** An explicit create met a holder that appeared after the preview instead of writing to them. */
+export const IMPORT_CONFLICT_MESSAGE =
+  "Another guest on this Job Card now matches this row by passport number or import identity. Resolve the conflict on the Job Card before retrying, or update the guest directly.";
+
+/** The earlier receipt does not prove which passport numbers its rows assigned. */
+export const IMPORT_PROVENANCE_INCOMPLETE_MESSAGE =
+  "This row matches a guest by passport number, but an earlier import receipt for this sheet does not record the passport numbers it assigned. Verify the guest on the Job Card and update them directly, or resolve the difference there before importing an updated sheet.";
+
+/** A full PNR refuses another ticket until staff raise its Total Seats and import again. */
+export function pnrTotalSeatsRefusalMessage(pnrCode: string, totalSeats: number) {
+  return `PNR ${pnrCode} has Total Seats set to ${totalSeats}, and every seat has an issued ticket. Raise its Total Seats first.`;
+}
+const PNR_TOTAL_SEATS_REFUSAL_PATTERN =
+  /^PNR .+ has Total Seats set to \d+, and every seat has an issued ticket\. Raise its Total Seats first\.$/;
+
+/** Refusals that the same sheet can get past later: a group or the guests can change. */
+const RETRYABLE_REFUSALS = new Set([
+  GUEST_ON_ANOTHER_ROW_MESSAGE,
+  IMPORT_CONFLICT_MESSAGE,
+  IMPORT_PROVENANCE_INCOMPLETE_MESSAGE,
+  ROW_OUTSIDE_GROUP_MESSAGE,
+  SAME_NAME_GUESTS_MESSAGE,
+]);
+
 export type ImportFailureKind = "retryable" | "terminal";
 
 export function classifyImportError(cause: unknown): ImportFailureKind {
-  // The person's group can change, and then the same sheet must save the row.
-  if (publicImportErrorMessage(cause) === ROW_OUTSIDE_GROUP_MESSAGE) {
+  const refusal = publicImportErrorMessage(cause);
+  if (RETRYABLE_REFUSALS.has(refusal) || PNR_TOTAL_SEATS_REFUSAL_PATTERN.test(refusal)) {
     return "retryable";
   }
   const message = cause instanceof Error ? cause.message : String(cause ?? "");
   return RETRYABLE_IMPORT_ERROR_PATTERN.test(message) ? "retryable" : "terminal";
 }
+
+/** The hashes a row's passport number may be stored under, the one written now first. */
+export const passportHashesOf = (row: {
+  passportNumberHash?: string;
+  passportNumberSpacedHash?: string;
+}) => [row.passportNumberHash, row.passportNumberSpacedHash].filter((hash) => hash !== undefined);
 
 /** A refusal's own words are in its `data`; a backend can put the function's name before `message`. */
 export function publicImportErrorMessage(cause: unknown) {

@@ -321,6 +321,11 @@ export interface PortalTravellerListRow {
 
 export interface PortalPassportTravellerRow extends PortalTravellerListRow {
   hasPassportScan?: boolean;
+  /**
+   * Where the staff check of the details stands: "none" where nothing is stored to check, blank for
+   * someone who may not open the passport.
+   */
+  passportCheckStatus?: string;
 }
 
 export interface PortalVisaListRow {
@@ -452,6 +457,8 @@ export interface PortalJobCardOption {
 }
 
 export interface PassportDocumentsViewProps {
+  /** Office manage:visa holders read passport names from a Drive folder (ADR 0021). */
+  canScanPassportNames?: boolean;
   /** False for Tour Manager-only users: scans open in the tour manager app during the trip instead. */
   canViewPassportScans: boolean;
   deleteItem: PortalDeleteHandler;

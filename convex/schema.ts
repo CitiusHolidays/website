@@ -2,8 +2,17 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { fieldPassportVariantValidator } from "./crm/fieldPassportOpenPolicy";
 import { leaveTypeValidator } from "./crm/leavePolicy";
+import {
+  passportCheckDecisionValidator,
+  passportCheckStatusValidator,
+  passportCorrectionReasonValidator,
+} from "./crm/lib/passportCheckRules";
 import { staffRoleValidator } from "./crm/lib/rolePolicy";
 import { officeCheckInTables } from "./crm/officeCheckInValidators";
+import {
+  passportDetailWarningValidator,
+  passportNameScanTables,
+} from "./crm/passportNameScanValidators";
 import {
   contractingStatusValidator,
   inboundSourceValidator,
@@ -129,6 +138,7 @@ const productionTestRecipeIdValidator = v.union(
   v.literal("scheduled_job:cleanup_portal_rate_limits"),
   v.literal("scheduled_job:cleanup_sacred_bharat_rate_limits"),
   v.literal("scheduled_job:issue_pending_booking_invoices"),
+  v.literal("scheduled_job:maintain_google_drive"),
   v.literal("scheduled_job:purge_activity_logs"),
   v.literal("scheduled_job:purge_commercial_files"),
   v.literal("scheduled_job:purge_customer_app_sign_in_links"),
@@ -136,6 +146,7 @@ const productionTestRecipeIdValidator = v.union(
   v.literal("scheduled_job:purge_inactive_customer_accounts"),
   v.literal("scheduled_job:purge_office_check_ins"),
   v.literal("scheduled_job:purge_old_feedback"),
+  v.literal("scheduled_job:purge_passport_name_scans"),
   v.literal("scheduled_job:purge_passport_scans"),
   v.literal("scheduled_job:purge_unconverted_enquiries"),
   v.literal("scheduled_job:reconcile_crm_metrics"),
@@ -924,6 +935,7 @@ export default defineSchema({
     initiatedByStaffId: v.optional(v.id("staffUsers")),
     jobCardId: v.id("jobCards"),
     processed: v.number(),
+    provenanceTracked: v.optional(v.boolean()),
     remaining: v.number(),
     roomSummary: importRoomSummaryValidator,
     sourceDigest: v.string(),
@@ -941,10 +953,14 @@ export default defineSchema({
     accepted: v.number(),
     batchId: v.string(),
     batchIndex: v.optional(v.number()),
+    conflictedRowIds: v.optional(v.array(v.string())),
     created: v.number(),
     createdAt: v.number(),
     errorSummary: v.object({ retryable: v.number(), terminal: v.number() }),
     failed: v.number(),
+    introducedPassports: v.optional(
+      v.array(v.object({ passportNumberHash: v.string(), travellerId: v.id("travellers") }))
+    ),
     operationId: v.id("passengerImportOperations"),
     processed: v.number(),
     remaining: v.number(),
@@ -986,6 +1002,9 @@ export default defineSchema({
     ),
     storageId: v.optional(v.id("_storage")),
     updatedAt: v.number(),
+    // Unverified passport details left blank. Absent on exports made before the choice existed,
+    // which carry every guest's details.
+    verifiedPassportsOnly: v.optional(v.boolean()),
   })
     .index("by_initiatedBy_exportKind_jobCardId_commandId", [
       "initiatedBy",
@@ -1395,6 +1414,20 @@ export default defineSchema({
     .index("by_jobCardId", ["jobCardId"])
     .index("by_flightGroupId", ["flightGroupId"])
     .index("by_jobCardId_importKey", ["jobCardId", "importKey"]),
+
+  // Passport Name Scan (ADR 0021): the CRM's one Google account, and pending OAuth states.
+  googleDriveConnections: defineTable(passportNameScanTables.googleDriveConnections).index(
+    "by_key",
+    ["key"]
+  ),
+  googleDriveOAuthStates: defineTable(passportNameScanTables.googleDriveOAuthStates).index(
+    "by_stateDigest",
+    ["stateDigest"]
+  ),
+  googleDriveRevocations: defineTable(passportNameScanTables.googleDriveRevocations).index(
+    "by_exhausted_and_nextAttemptAt",
+    ["exhausted", "nextAttemptAt"]
+  ),
 
   /** Destination information, written once by staff and reused by every trip there. */
   destinationGuides: defineTable({
@@ -2255,8 +2288,20 @@ export default defineSchema({
     .index("by_workDate", ["workDate"]),
 
   passportDetails: defineTable({
+    checkedAt: v.optional(v.number()),
+    checkedBy: v.optional(v.id("staffUsers")),
+    // Their name at the decision, for when their staff record is gone.
+    checkedByName: v.optional(v.string()),
+    // The staff check (ADR 0022). No status is pending; any change of the details, the scan or the
+    // traveller's name clears the decision, and `checkRevision` grows with every change.
+    checkReason: v.optional(passportCorrectionReasonValidator),
+    checkRevision: v.optional(v.number()),
+    checkStatus: v.optional(passportCheckDecisionValidator),
+    checkWarnings: v.optional(v.array(passportDetailWarningValidator)),
     createdAt: v.number(),
     createdBy: v.string(),
+    // The scan in Google Drive that these details were read from (ADR 0022). It goes with them.
+    driveFileId: v.optional(v.string()),
     encryptedPayload: v.string(),
     expiryDate: v.optional(v.string()),
     fileName: v.optional(v.string()),
@@ -2270,7 +2315,35 @@ export default defineSchema({
   })
     .index("by_travellerId", ["travellerId"])
     .index("by_passportNumberHash", ["passportNumberHash"])
+    .index("by_lastFour", ["lastFour"])
     .index("by_storageId", ["storageId"]),
+
+  // Passport Name Scan (ADR 0021, ADR 0022): names read from a Drive folder, and the other
+  // passport fields as ciphertext until staff review the row. Purged 30 days after the scan last
+  // started.
+  passportNameScanApplications: defineTable(passportNameScanTables.passportNameScanApplications)
+    .index("by_resultId", ["resultId"])
+    .index("by_runId", ["runId"])
+    .index("by_jobCardId_and_travellerId", ["jobCardId", "travellerId"]),
+  passportNameScanFolderBindings: defineTable(passportNameScanTables.passportNameScanFolderBindings)
+    .index("by_folderId", ["folderId"])
+    .index("by_jobCardId", ["jobCardId"]),
+  passportNameScanResults: defineTable(passportNameScanTables.passportNameScanResults)
+    .index("by_runId_and_driveFileId", ["runId", "driveFileId"])
+    .index("by_runId_and_ocrStatus", ["runId", "ocrStatus"])
+    .index("by_jobCardId", ["jobCardId"]),
+  passportNameScanRuns: defineTable(passportNameScanTables.passportNameScanRuns)
+    .index("by_jobCardId_and_folderId", ["jobCardId", "folderId"])
+    .index("by_jobCardId_and_status", ["jobCardId", "status"])
+    .index("by_jobCardId_and_startedAt", ["jobCardId", "startedAt"])
+    .index("by_startedAt", ["startedAt"]),
+  passportNameScanTempDocs: defineTable(passportNameScanTables.passportNameScanTempDocs)
+    .index("by_runId", ["runId"])
+    .index("by_accountEmail_and_exhausted_and_nextAttemptAt", [
+      "accountEmail",
+      "exhausted",
+      "nextAttemptAt",
+    ]),
 
   paymentTerms: defineTable({
     createdAt: v.number(),
@@ -3432,6 +3505,9 @@ export default defineSchema({
         recordedByStaffId: v.optional(v.id("staffUsers")),
       })
     ),
+    // A copy of the passport check for lists: "pending" once a scan or details are stored. It goes
+    // with the passport. Older rows may have none; `travellerPassportCheck` reads those.
+    passportCheckStatus: v.optional(passportCheckStatusValidator),
     passportExpiryDate: v.optional(v.string()),
     passportStatus: v.optional(v.string()),
     paymentType,

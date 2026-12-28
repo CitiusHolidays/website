@@ -1,5 +1,6 @@
 "use client";
 
+import { canViewPassengerKinds } from "@convex/crm/passengerKindPolicy";
 import { Download, MoreHorizontal, Plus, Upload } from "lucide-react";
 import type { ComponentProps, ReactElement } from "react";
 import { useState } from "react";
@@ -180,6 +181,23 @@ function ModalActionButton({
   );
 }
 
+const PASSPORT_LIST_ACTIONS = {
+  exportLabel: "Export Passport",
+  exportModal: "passportExport",
+  importLabel: "Import Passport",
+  importModal: "passportImport",
+} as const;
+
+/** Sheets of the passport list that are only exported, each for exactly the staff the server lets make it. */
+const PASSPORT_EXPORT_ONLY_SHEETS = [
+  { exportKind: "insurance", exportLabel: "Export Insurance", exportModal: "insuranceExport" },
+  {
+    exportKind: "exceptions",
+    exportLabel: "Export Passport Exceptions",
+    exportModal: "passportExceptionsExport",
+  },
+] as const;
+
 const HEADER_BULK_ACTIONS = {
   flights: {
     exportLabel: "Export Flights",
@@ -198,13 +216,6 @@ const HEADER_BULK_ACTIONS = {
     menuLabel: "Hotels and rooming actions",
     primaryLabel: "Add Hotel",
     primaryModal: "hotel",
-  },
-  passport: {
-    exportLabel: "Export Passport",
-    exportModal: "passportExport",
-    importLabel: "Import Passport",
-    importModal: "passportImport",
-    menuLabel: "Passport list actions",
   },
   ticketing: {
     exportLabel: "Export Passengers",
@@ -247,10 +258,58 @@ function bulkActionKind(view: string, has: PortalPermissionChecker): HeaderBulkA
   if (view === "hotels" && has(P.MANAGE_OPERATIONS)) {
     return "hotels";
   }
-  if ((view === "passport" || view === "visa") && has(P.MANAGE_VISA)) {
-    return view;
+  if (view === "visa" && has(P.MANAGE_VISA)) {
+    return "visa";
   }
   return null;
+}
+
+type OpenModal = (modal: PortalDialogId, initial?: JsonObject) => void;
+
+interface ExportEntry {
+  exportLabel: string;
+  exportModal: PortalDialogId;
+}
+
+function exportAction({ exportLabel, exportModal }: ExportEntry, openModal: OpenModal) {
+  return {
+    icon: <Download size={16} />,
+    label: exportLabel,
+    onClick: () => openModal(exportModal),
+  };
+}
+
+function exportAndImportActions(
+  entry: ExportEntry & { importLabel: string; importModal: PortalDialogId },
+  openModal: OpenModal
+) {
+  return [
+    exportAction(entry, openModal),
+    {
+      icon: <Upload size={16} />,
+      label: entry.importLabel,
+      onClick: () => openModal(entry.importModal),
+    },
+  ];
+}
+
+/** The passport list creates nothing, so it has the menu alone, and none for staff who may use no line of it. */
+function PassportListActions({
+  access,
+  has,
+  openModal,
+}: {
+  access: PortalAccessSlice;
+  has: PortalPermissionChecker;
+  openModal: OpenModal;
+}) {
+  const actions = [
+    ...(has(P.MANAGE_VISA) ? exportAndImportActions(PASSPORT_LIST_ACTIONS, openModal) : []),
+    ...PASSPORT_EXPORT_ONLY_SHEETS.filter(({ exportKind }) =>
+      canViewPassengerKinds(access, [exportKind])
+    ).map((sheet) => exportAction(sheet, openModal)),
+  ];
+  return <HeaderMoreMenu actions={actions} label="Passport list actions" />;
 }
 
 function HeaderBulkActions({
@@ -258,28 +317,15 @@ function HeaderBulkActions({
   openModal,
 }: {
   kind: HeaderBulkActionKind;
-  openModal: (modal: PortalDialogId, initial?: JsonObject) => void;
+  openModal: OpenModal;
 }) {
   const config = HEADER_BULK_ACTIONS[kind];
-  const actions = [
-    {
-      icon: <Download size={16} />,
-      label: config.exportLabel,
-      onClick: () => openModal(config.exportModal),
-    },
-    {
-      icon: <Upload size={16} />,
-      label: config.importLabel,
-      onClick: () => openModal(config.importModal),
-    },
-  ];
-  const menu = <HeaderMoreMenu actions={actions} label={config.menuLabel} />;
-  if (!("primaryModal" in config)) {
-    return menu;
-  }
   return (
     <div className="flex shrink-0 flex-nowrap items-center gap-2">
-      {menu}
+      <HeaderMoreMenu
+        actions={exportAndImportActions(config, openModal)}
+        label={config.menuLabel}
+      />
       <ModalActionButton
         label={config.primaryLabel}
         modal={config.primaryModal}
@@ -323,6 +369,9 @@ function HeaderActions({
   openModal: (modal: PortalDialogId, initial?: JsonObject) => void;
   view: string;
 }) {
+  if (view === "passport") {
+    return <PassportListActions access={access} has={has} openModal={openModal} />;
+  }
   const bulkKind = bulkActionKind(view, has);
   if (bulkKind) {
     return <HeaderBulkActions kind={bulkKind} openModal={openModal} />;

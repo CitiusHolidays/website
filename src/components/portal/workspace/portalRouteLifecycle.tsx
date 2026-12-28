@@ -12,6 +12,7 @@ import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
 import {
   canAssignTourManagers,
   canHeadAssignQueryTeams,
+  canScanPassportNamesInWorkspace,
   canViewPassportScansInWorkspace,
 } from "@/lib/portal/permissions";
 import { getHistoryEntryKey } from "@/lib/portal/portalHistoryEntry";
@@ -489,6 +490,7 @@ function selectPortalRouteContent(
     case "PassportDocumentsView":
       return (
         <PassportDocumentsView
+          canScanPassportNames={canScanPassportNamesInWorkspace(workspace.access)}
           canViewPassportScans={canViewPassportScansInWorkspace(workspace.access)}
           deleteItem={workspace.deleteItem}
           deleteSelected={workspace.deleteSelected}

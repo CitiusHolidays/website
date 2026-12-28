@@ -2,7 +2,7 @@ import aggregateTest from "@convex-dev/aggregate/test";
 import { makeFunctionReference } from "convex/server";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { sacredBharatLeaderboardRanks } from "../lib/sacredBharatLeaderboardRank";
 import schema from "../schema";
@@ -495,5 +495,91 @@ describe("durable E2E run ownership", () => {
       expect(await ctx.db.query("passengerImportOperations").collect()).toEqual([]);
       expect(await ctx.db.get("jobCards", persistedJobCardId)).not.toBeNull();
     });
+  });
+
+  test("cleans the passport, the download counter and the views a passport workflow leaves", async () => {
+    vi.stubEnv("ENCRYPTION_KEY", Buffer.alloc(32, 9).toString("base64"));
+    const t = createHarness();
+    const { fixture, travellerId } = await t.run(async (ctx) => {
+      await seedActorIdentityLink(ctx);
+      await ctx.db.insert("staffUsers", {
+        active: true,
+        authUserId: ACTOR,
+        createdAt: 1,
+        email: "ownership@citius-e2e.test",
+        emailNormalized: "ownership@citius-e2e.test",
+        name: "Ownership Fixture",
+        roles: ["Operations Head"],
+        updatedAt: 1,
+      });
+      const guestsJob = await ctx.db.insert("jobCards", {
+        clientName: "Passport Ownership Fixture",
+        confirmedPax: 1,
+        createdAt: 1,
+        createdBy: "fixture",
+        jobCode: "JC-PASSPORT-OWNERSHIP",
+        status: "Open",
+        updatedAt: 1,
+      });
+      const guest = await ctx.db.insert("travellers", {
+        callingStatus: "Pending",
+        createdAt: 1,
+        createdBy: "fixture",
+        foodPreference: "Veg",
+        fullName: "ERIKSSON ANNA MARIA",
+        guestType: "Employee",
+        jobCardId: guestsJob,
+        paymentType: "Company Paid",
+        roomType: "Twin",
+        ticketStatus: "Pending Issue",
+        updatedAt: 1,
+        visaRequired: false,
+        visaStatus: "Not Required",
+      });
+      return { fixture: await ctx.db.get("travellers", guest), travellerId: guest };
+    });
+    await t.mutation(beginRun, {
+      authUserIds: [ACTOR],
+      runId: RUN_ID,
+      targetId: "development-integration",
+    });
+    const asOperations = t.withIdentity({
+      email: "ownership@citius-e2e.test",
+      issuer: "https://auth.citius.test",
+      subject: ACTOR,
+      tokenIdentifier: `https://auth.citius.test|${ACTOR}`,
+    });
+    await asOperations.action(api.crm.passportActions.encryptAndStorePassport, {
+      fileName: "specimen.png",
+      mimeType: "image/png",
+      tempStorageId: await t.run((ctx) =>
+        ctx.storage.store(new Blob(["synthetic scan"], { type: "image/png" }))
+      ),
+      travellerId,
+    });
+    await asOperations.mutation(api.crm.passportCheck.openPassportCheck, { travellerId });
+    await t.mutation(internal.crm.passport.logViewActivity, {
+      authUserId: ACTOR,
+      travellerId,
+      userName: "Ownership Fixture",
+    });
+    const leftBehind = () =>
+      t.run(async (ctx) => ({
+        counters: (await ctx.db.query("portalFileDownloadRateLimits").collect()).length,
+        passports: (await ctx.db.query("passportDetails").collect()).length,
+        scans: (await ctx.db.system.query("_storage").collect()).length,
+        views: (await ctx.db.query("activityLogs").collect()).length,
+      }));
+    expect(await leftBehind()).toEqual({ counters: 1, passports: 1, scans: 1, views: 2 });
+
+    const result = await t.mutation(cleanupPage, {
+      pageSize: 50,
+      runId: RUN_ID,
+      targetId: "development-integration",
+    });
+    expect(result).toMatchObject({ complete: true, residualCount: 0 });
+    expect(await leftBehind()).toEqual({ counters: 0, passports: 0, scans: 0, views: 0 });
+    // The guest is the target's fixture: it stays, as it was before the run.
+    expect(await t.run((ctx) => ctx.db.get("travellers", travellerId))).toEqual(fixture);
   });
 });

@@ -18,12 +18,14 @@ interface Capability {
 }
 
 const CONVEX_ROOT = dirname(fileURLToPath(import.meta.url));
-const EXPECTED_CAPABILITY_HASH = "0285baed53cfae83050a5218289a4185ca907015332ead1c9749b91b1e0ce296";
+const EXPECTED_CAPABILITY_HASH = "584d5c56c2bb1e5256ac46a445536758606d59b07929bb193c05d70f4d20a439";
 const ALLOWED_REGISTRATION_FACTORIES = new Set(["crm/commercialFiles.ts:mutationWithAccess"]);
 
 const ADMIN_ONLY_CAPABILITIES = new Set(["crm/postTourReports.archive"]);
 
 const ADMIN_ONLY_MODULES = new Set([
+  "crm/googleDriveConnection",
+  "crm/googleDriveConnectionActions",
   "crm/leaveApprovers",
   "crm/leavePolicy",
   "crm/officeCheckInAdmin",
@@ -145,6 +147,42 @@ describe("Convex capability inventory", () => {
       "crm/fieldSync.listLatestHeadcounts:query:public-product",
       "crm/fieldSync.pushHeadcountStop:mutation:public-product",
       "crm/fieldSync.recordAnnouncement:mutation:public-product",
+    ]);
+  });
+
+  test("keeps the Google Drive connection Admin-only and Passport Name Scan workers internal", () => {
+    const modules = new Set([
+      "crm/googleDriveConnection",
+      "crm/googleDriveConnectionActions",
+      "crm/googleDriveMaintenance",
+      "crm/googleDriveMaintenanceActions",
+      "crm/passportNameScanActions",
+      "crm/passportCheck",
+      "crm/passportCheckActions",
+      "crm/passportNameScanRetention",
+      "crm/passportNameScans",
+    ]);
+    const publicEntries = discoverCapabilities()
+      .filter(({ kind, module }) => modules.has(module) && !kind.startsWith("internal"))
+      .map(
+        ({ classification, kind, module, name }) => `${module}.${name}:${kind}:${classification}`
+      );
+    expect(publicEntries).toEqual([
+      "crm/googleDriveConnection.clearLeftoverTempDocs:mutation:admin-only",
+      "crm/googleDriveConnection.getConnectionStatus:query:admin-only",
+      "crm/googleDriveConnectionActions.disconnect:action:admin-only",
+      "crm/googleDriveConnectionActions.retryRevocations:action:admin-only",
+      "crm/googleDriveConnectionActions.startConnection:action:admin-only",
+      // The staff check of passport details checks office access and authority itself (ADR 0022).
+      "crm/passportCheck.openPassportCheck:mutation:public-product",
+      "crm/passportCheckActions.decidePassportCheck:action:public-product",
+      // Each Passport Name Scan entry point checks Manage Visa plus a Job Card grant itself.
+      "crm/passportNameScans.applyNames:mutation:public-product",
+      "crm/passportNameScans.dismissResult:mutation:public-product",
+      "crm/passportNameScans.getLatestScan:query:public-product",
+      "crm/passportNameScans.getScanAvailability:query:public-product",
+      "crm/passportNameScans.restartScan:mutation:public-product",
+      "crm/passportNameScans.startScan:mutation:public-product",
     ]);
   });
 

@@ -137,3 +137,30 @@ export const VISA_EXPORT_HEADERS = [
   "Remarks ",
   "Travel Batch",
 ];
+
+/** Sent to insurers; the CRM never reads it back. */
+export const INSURANCE_EXPORT_HEADERS = [
+  "Sl.no.",
+  "SURNAME",
+  "GIVEN NAME",
+  "Sex",
+  "Date of Birth",
+  "Nationality",
+  "Passport Number",
+  "Passport Expiry",
+  "Contact Number",
+  "Travel Start Date",
+  "Travel End Date",
+  "Travel Batch",
+];
+
+/** Staff work list; the CRM never reads it back. */
+export const EXCEPTIONS_EXPORT_HEADERS = [
+  "Sl.no.",
+  "SURNAME",
+  "GIVEN NAME",
+  "Contact Number",
+  "Travel Batch",
+  "Passport Check",
+  "What Needs Doing",
+];

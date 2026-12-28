@@ -8,12 +8,32 @@ import { scheduleCrmMetricSync } from "./financeMetricSync";
 import type { InternalPassengerImportRow } from "./importRows";
 import {
   classifyImportError,
+  passportHashesOf,
+  pnrTotalSeatsRefusalMessage,
   publicImportErrorMessage,
   ROW_OUTSIDE_GROUP_MESSAGE,
 } from "./importWorkerPolicy";
 import { createActivity, jobCardRecordGrant, PERMISSIONS, type PortalAccess } from "./lib";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
+import { pendingPassportCheck } from "./lib/passportCheckRules";
+import { passportFieldNames } from "./lib/passportFields";
+import {
+  fullNameKey,
+  namesAfterRow,
+  sameTravellerName,
+  sharedNameKeys,
+  sheetNameKeys,
+  storedNameKeys,
+  type TravellerNames,
+} from "./lib/travellerNames";
 import { buildTravellerListSearchText, markListSearchDirty } from "./listSearch";
+import {
+  endPassportCheckOnRename,
+  type PassportWritePlan,
+  passportDetailsOf,
+  planPassportWrite,
+  readPassportPayload,
+} from "./passportDetailsWrite";
 import {
   isPnrInGroup,
   type TravellerGroupScope,
@@ -32,6 +52,24 @@ const CONSENT_NOT_PERMITTED_MESSAGE =
 /** The row is saved; the PNR is not this group's to change, so its blank details were not filled. */
 export const PNR_LEFT_MESSAGE = "The PNR details were left as they were.";
 
+/** The row is saved; the check compared the old name with the passport. */
+const RENAME_ENDS_CHECK_MESSAGE =
+  "This row changes the guest's name, surname or given names, so staff must check the passport again.";
+
+/**
+ * The row changes some of the guest's saved passport details, and nothing is written yet: the
+ * import action has to merge the two payloads first, because only it can encrypt.
+ */
+export class PassportMergeNeeded extends Error {
+  readonly storedPayload: string;
+
+  constructor(storedPayload: string) {
+    super("The row's passport details have to be merged with the saved ones first");
+    this.name = "PassportMergeNeeded";
+    this.storedPayload = storedPayload;
+  }
+}
+
 export interface TravellerDoc {
   _id: Id<"travellers">;
   fullName: string;
@@ -48,10 +86,25 @@ export interface TravellerMatchIndex {
   byPassportHash: Map<string, TravellerDoc>;
 }
 
+/** What told a row's guest apart: the passport number, the import key, or only the name. */
+export type TravellerMatchBasis = "importKey" | "name" | "passport";
+
+/** The Job Card's guests as the preview looks them up. */
+export interface GuestIndex {
+  byId: Map<Id<"travellers">, Doc<"travellers">>;
+  byImportKey: Map<string, Doc<"travellers">>;
+  /** The guests under each of their `sharedNameKeys`; one key may name several. */
+  byName: Map<string, Doc<"travellers">[]>;
+  /** Every guest holding each passport number hash; two guests can hold the same one. */
+  byPassportHash: Map<string, Doc<"travellers">[]>;
+  passports: Map<Id<"travellers">, Doc<"passportDetails">>;
+}
+
 interface TravellerMatchRow {
   fullName: string;
   importKey?: string;
   passportNumberHash?: string;
+  passportNumberSpacedHash?: string;
 }
 
 interface TravelBatchSelection {
@@ -78,52 +131,73 @@ export async function getOfficeVisibleJob(
 }
 
 /** Only travellers the importer may see are matched, so a preview names nobody else. */
-export async function buildTravellerMatchIndex(
+export async function buildGuestIndex(
   ctx: QueryCtx,
   jobCardId: Id<"jobCards">,
   scope: TravellerGroupScope
-): Promise<TravellerMatchIndex> {
+): Promise<GuestIndex> {
   const onJob = await ctx.db
     .query("travellers")
     .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
     .collect();
-  const sameJob = onJob.filter((traveller) => travellerInGroupScope(scope, traveller));
-
-  const byImportKey = new Map<string, TravellerDoc>();
-  const byNormalizedName = new Map<string, TravellerDoc>();
-  const byPassportHash = new Map<string, TravellerDoc>();
-
-  for (const traveller of sameJob) {
-    if (traveller.importKey) {
-      byImportKey.set(traveller.importKey, traveller);
+  const guests = onJob.filter((traveller) => travellerInGroupScope(scope, traveller));
+  const records = await Promise.all(guests.map(({ _id }) => passportDetailsOf(ctx, _id)));
+  const index: GuestIndex = {
+    byId: new Map(),
+    byImportKey: new Map(),
+    byName: new Map(),
+    byPassportHash: new Map(),
+    passports: new Map(),
+  };
+  for (const [position, guest] of guests.entries()) {
+    index.byId.set(guest._id, guest);
+    if (guest.importKey) {
+      index.byImportKey.set(guest.importKey, guest);
     }
-    byNormalizedName.set(traveller.fullName.trim().toLowerCase(), traveller);
-  }
-
-  const passportRows = await Promise.all(
-    sameJob.map((traveller: TravellerDoc) =>
-      ctx.db
-        .query("passportDetails")
-        .withIndex("by_travellerId", (q) => q.eq("travellerId", traveller._id))
-        .unique()
-    )
-  );
-  for (let index = 0; index < sameJob.length; index += 1) {
-    const passport = passportRows[index];
+    for (const key of sharedNameKeys(guest)) {
+      index.byName.set(key, [...(index.byName.get(key) ?? []), guest]);
+    }
+    const passport = records[position];
+    if (passport) {
+      index.passports.set(guest._id, passport);
+    }
     if (passport?.passportNumberHash) {
-      byPassportHash.set(passport.passportNumberHash, sameJob[index]);
+      const holders = index.byPassportHash.get(passport.passportNumberHash) ?? [];
+      holders.push(guest);
+      index.byPassportHash.set(passport.passportNumberHash, holders);
     }
   }
+  return index;
+}
 
-  return { byImportKey, byNormalizedName, byPassportHash };
+const NOT_KEY_TEXT = /[^a-z0-9]+/g;
+const keyText = (value: string) => value.toLowerCase().replace(NOT_KEY_TEXT, "");
+
+/** Whether a row's import key says no more than its name: no number, birth date or contact. */
+export const isNameOnlyKey = ({ fullName, importKey }: { fullName: string; importKey: string }) =>
+  keyText(importKey) === keyText(fullName);
+
+/**
+ * Whether a row without a passport number means this guest by surname and given names, in either
+ * order. A sheet writes the surname first, and a guest may be stored the other way round.
+ */
+export function fitsByNameParts(
+  row: Pick<
+    InternalPassengerImportRow,
+    "fullName" | "givenName" | "passportNumberHash" | "surname"
+  >,
+  guest: TravellerNames
+) {
+  const keys = storedNameKeys(guest);
+  return !row.passportNumberHash && sheetNameKeys(row).some((key) => keys.has(key));
 }
 
 export function findTravellerMatchInIndex(
   index: TravellerMatchIndex,
   row: TravellerMatchRow
 ): TravellerDoc | null {
-  if (row.passportNumberHash) {
-    const byPassport = index.byPassportHash.get(row.passportNumberHash);
+  for (const passportHash of passportHashesOf(row)) {
+    const byPassport = index.byPassportHash.get(passportHash);
     if (byPassport) {
       return byPassport;
     }
@@ -134,7 +208,7 @@ export function findTravellerMatchInIndex(
       return byImportKey;
     }
   }
-  return index.byNormalizedName.get(row.fullName.trim().toLowerCase()) ?? null;
+  return index.byNormalizedName.get(fullNameKey(row)) ?? null;
 }
 
 export function summarizeRoomTypesFromRows(rows: Array<{ roomType?: string }>) {
@@ -153,7 +227,7 @@ function registerTravellerInIndex(index: TravellerMatchIndex, traveller: Travell
   if (traveller.importKey) {
     index.byImportKey.set(traveller.importKey, traveller);
   }
-  index.byNormalizedName.set(traveller.fullName.trim().toLowerCase(), traveller);
+  index.byNormalizedName.set(fullNameKey(traveller), traveller);
 }
 
 function includeText(value: string | undefined): value is string {
@@ -208,27 +282,105 @@ export async function resolveImportTravelBatchId(
   return match._id;
 }
 
-function ticketingEntries(row: InternalPassengerImportRow) {
+/** The passenger export joins a guest's PNRs, and their ticket numbers, into one cell with ` / `. */
+function codesInCell(value: string | undefined) {
+  const byKey = new Map<string, string>();
+  for (const raw of (value ?? "").split("/")) {
+    const part = raw.trim();
+    if (part) {
+      byKey.set(part.toUpperCase(), part);
+    }
+  }
+  return [...byKey.values()];
+}
+
+interface TicketingEntry {
+  fare: string;
+  kind: "Domestic" | "International";
+  pnrCode: string;
+  ticketNumber: string;
+  /** The ticket numbers of a cell that does not say which PNR each one is on. */
+  unmatchedNumbers?: string;
+  vendor: string;
+}
+
+const ticketNumberKey = (ticketNumber = "") => ticketNumber.trim().toLowerCase();
+
+/** One entry per PNR in the cell, each with its own number where the two cells pair up. */
+function entriesOfJourney(
+  journey: Pick<TicketingEntry, "fare" | "kind" | "vendor">,
+  pnrCell: string | undefined,
+  numberCell: string | undefined,
+  tickets: Doc<"tickets">[]
+): TicketingEntry[] {
+  const pnrCodes = codesInCell(pnrCell);
+  const wholeCell = (numberCell ?? "").trim();
+  // Staff may have typed two numbers on one ticket themselves: then the cell is that ticket's own.
+  const isOneTicket = tickets.some(
+    ({ ticketNumber }) => ticketNumberKey(ticketNumber) === ticketNumberKey(wholeCell)
+  );
+  const numbers = isOneTicket ? [wholeCell].filter(Boolean) : codesInCell(wholeCell);
+  if (pnrCodes.length <= 1) {
+    const [pnrCode = ""] = pnrCodes;
+    return (numbers.length > 0 ? numbers : [""]).map((ticketNumber) => ({
+      ...journey,
+      pnrCode,
+      ticketNumber,
+    }));
+  }
+  if (numbers.length === pnrCodes.length) {
+    return pnrCodes.map((pnrCode, index) => ({
+      ...journey,
+      pnrCode,
+      ticketNumber: numbers[index] ?? "",
+    }));
+  }
+  return pnrCodes.map((pnrCode) => ({
+    ...journey,
+    pnrCode,
+    ticketNumber: "",
+    unmatchedNumbers: wholeCell,
+  }));
+}
+
+function ticketingEntries(
+  row: InternalPassengerImportRow,
+  tickets: Doc<"tickets">[]
+): TicketingEntry[] {
   const ticketing = row.ticketing ?? {};
   return [
-    {
-      fare: String(ticketing.internationalFare ?? "").trim(),
-      kind: "International",
-      pnrCode: String(ticketing.internationalPnr ?? "").trim(),
-      ticketNumber: "",
-      vendor: String(ticketing.internationalVendor ?? "").trim(),
-    },
-    {
-      fare: "",
-      kind: "Domestic",
-      pnrCode: String(ticketing.domesticPnr ?? "").trim(),
-      ticketNumber: String(ticketing.domesticTicket ?? "").trim(),
-      vendor: String(ticketing.domesticVendor ?? "").trim(),
-    },
+    ...entriesOfJourney(
+      {
+        fare: String(ticketing.internationalFare ?? "").trim(),
+        kind: "International",
+        vendor: String(ticketing.internationalVendor ?? "").trim(),
+      },
+      ticketing.internationalPnr,
+      "",
+      tickets
+    ),
+    ...entriesOfJourney(
+      {
+        fare: "",
+        kind: "Domestic",
+        vendor: String(ticketing.domesticVendor ?? "").trim(),
+      },
+      ticketing.domesticPnr,
+      ticketing.domesticTicket,
+      tickets
+    ),
   ].filter((entry) => entry.pnrCode || entry.ticketNumber || entry.vendor || entry.fare);
 }
 
-async function findPnrByCode(ctx: MutationCtx, jobCardId: Id<"jobCards">, pnrCode: string) {
+/**
+ * One code is one PNR on a Job Card, also when a sheet gives it for both journeys. An older import
+ * could save it twice, once for each journey: then the entry's own one counts.
+ */
+async function findPnrByCode(
+  ctx: MutationCtx,
+  jobCardId: Id<"jobCards">,
+  { kind, pnrCode }: Pick<TicketingEntry, "kind" | "pnrCode">
+) {
   const normalized = pnrCode.trim().toUpperCase();
   if (!normalized) {
     return null;
@@ -237,7 +389,11 @@ async function findPnrByCode(ctx: MutationCtx, jobCardId: Id<"jobCards">, pnrCod
     .query("pnrs")
     .withIndex("by_pnrCode", (q) => q.eq("pnrCode", normalized))
     .collect();
-  return rows.find((row) => String(row.jobCardId) === String(jobCardId)) ?? null;
+  const onJob = rows.filter((row) => String(row.jobCardId) === String(jobCardId));
+  const ofJourney = onJob.find((row) =>
+    [row.route, row.fareType].some((text) => text?.toLowerCase().includes(kind.toLowerCase()))
+  );
+  return ofJourney ?? onJob[0] ?? null;
 }
 
 async function upsertTicketingPnr(
@@ -246,12 +402,14 @@ async function upsertTicketingPnr(
     jobCardId,
     entry,
     access,
+    initialTotalSeats,
     now,
     scope,
   }: {
     jobCardId: Id<"jobCards">;
-    entry: ReturnType<typeof ticketingEntries>[number];
+    entry: TicketingEntry;
     access: PortalAccess;
+    initialTotalSeats: number;
     now: number;
     scope: TravellerGroupScope;
   }
@@ -259,7 +417,7 @@ async function upsertTicketingPnr(
   if (!entry.pnrCode) {
     return { leftAsIs: false, pnr: null };
   }
-  const existing = await findPnrByCode(ctx, jobCardId, entry.pnrCode);
+  const existing = await findPnrByCode(ctx, jobCardId, entry);
   const fareType = entry.fare ? `${entry.kind} fare ${entry.fare}` : entry.kind;
   if (existing) {
     const patch: RuntimeObject = { updatedAt: now };
@@ -300,7 +458,7 @@ async function upsertTicketingPnr(
       pnrCode: entry.pnrCode.trim().toUpperCase(),
       route: entry.kind,
       status: "Active",
-      totalSeats: 1,
+      totalSeats: Math.max(1, initialTotalSeats),
       updatedAt: now,
     },
     { authUserId: access.authUserId }
@@ -320,7 +478,7 @@ async function upsertTicketingVendor(
     now,
   }: {
     jobCardId: Id<"jobCards">;
-    entry: ReturnType<typeof ticketingEntries>[number];
+    entry: TicketingEntry;
     access: PortalAccess;
     now: number;
   }
@@ -370,19 +528,31 @@ async function upsertTicketingVendor(
   );
 }
 
-function groupTicketLookupKey(pnrId: Id<"pnrs"> | undefined, ticketNumber: string) {
-  return `${String(pnrId ?? "")}|Group Ticket|${ticketNumber.trim().toLowerCase()}`;
-}
-
-function indexGroupTicketsByLookupKey(tickets: Doc<"tickets">[]) {
-  const byKey = new Map<string, Doc<"tickets">>();
-  for (const ticket of tickets) {
-    if ((ticket.ticketType ?? "Group Ticket") !== "Group Ticket") {
-      continue;
-    }
-    byKey.set(groupTicketLookupKey(ticket.pnrId, String(ticket.ticketNumber ?? "")), ticket);
+/**
+ * The traveller's group ticket that an entry of the sheet means, out of those on its PNR that no
+ * other entry means. An entry without a number means a ticket whose number staff typed in, too. An
+ * entry with a number means the ticket with that number, or one without a number yet.
+ */
+function ticketOfEntry(
+  tickets: Doc<"tickets">[],
+  entry: TicketingEntry,
+  entries: TicketingEntry[],
+  pnrId: Id<"pnrs"> | undefined
+) {
+  const number = ticketNumberKey(entry.ticketNumber);
+  const onPnr = tickets.filter(
+    (ticket) => (ticket.ticketType ?? "Group Ticket") === "Group Ticket" && ticket.pnrId === pnrId
+  );
+  const sameNumber = onPnr.find((ticket) => ticketNumberKey(ticket.ticketNumber) === number);
+  if (sameNumber) {
+    return sameNumber;
   }
-  return byKey;
+  const otherNumbers = new Set(entries.map((other) => ticketNumberKey(other.ticketNumber)));
+  const free = onPnr.filter((ticket) => {
+    const saved = ticketNumberKey(ticket.ticketNumber);
+    return !(saved && otherNumbers.has(saved));
+  });
+  return number ? free.find((ticket) => !ticketNumberKey(ticket.ticketNumber)) : free[0];
 }
 
 async function patchPnrIssuedSeatsFromImport(
@@ -404,7 +574,6 @@ async function patchPnrIssuedSeatsFromImport(
     pnr._id,
     {
       issuedSeats: nextIssuedSeats,
-      totalSeats: Math.max(pnr.totalSeats ?? 0, nextIssuedSeats),
       updatedAt: now,
     },
     { authUserId: access.authUserId }
@@ -414,10 +583,159 @@ async function patchPnrIssuedSeatsFromImport(
   });
 }
 
-/** Whether the details of a PNR in the row were left alone, for another group's sake. */
+/** Refuses a row that would issue another ticket than an existing PNR has Total Seats for. */
+async function assertPlannedTicketsFit(
+  ctx: MutationCtx,
+  plannedIssuedByPnr: ReadonlyMap<string, { added: number; pnr: Doc<"pnrs"> }>
+) {
+  await Promise.all(
+    [...plannedIssuedByPnr.values()].map(async ({ pnr, added }) => {
+      const tickets = await ctx.db
+        .query("tickets")
+        .withIndex("by_pnrId", (q) => q.eq("pnrId", pnr._id))
+        .collect();
+      const issued = tickets.filter(({ ticketStatus }) => ticketStatus === "Issued").length;
+      if (issued + added > pnr.totalSeats) {
+        throw new ConvexError(pnrTotalSeatsRefusalMessage(pnr.pnrCode, pnr.totalSeats));
+      }
+    })
+  );
+}
+
+/** Which PNR each entry of the row means, and whether the row would add a ticket to it. */
+async function planTicketingWrites(
+  ctx: MutationCtx,
+  jobCardId: Id<"jobCards">,
+  entries: TicketingEntry[],
+  savedTickets: Doc<"tickets">[]
+) {
+  const plannedEntries = await Promise.all(
+    entries.map(async (entry) => ({
+      entry,
+      existing: entry.pnrCode ? await findPnrByCode(ctx, jobCardId, entry) : null,
+    }))
+  );
+  const newPnrSeats = new Map<string, number>();
+  for (const { entry, existing } of plannedEntries) {
+    if (entry.pnrCode && !existing) {
+      const key = entry.pnrCode.trim().toUpperCase();
+      newPnrSeats.set(key, (newPnrSeats.get(key) ?? 0) + 1);
+    }
+  }
+  const plannedIssuedByPnr = new Map<string, { added: number; pnr: Doc<"pnrs"> }>();
+  let remainingTickets = [...savedTickets];
+  for (const { entry, existing } of plannedEntries) {
+    if (!existing && entry.pnrCode) {
+      // A brand-new PNR has no saved ticket to meet.
+      continue;
+    }
+    const saved = ticketOfEntry(remainingTickets, entry, entries, existing?._id);
+    if (saved) {
+      remainingTickets = remainingTickets.filter((ticket) => ticket._id !== saved._id);
+    }
+    if (!existing || (saved && saved.ticketStatus !== "Pending Issue")) {
+      continue;
+    }
+    const planned = plannedIssuedByPnr.get(existing._id) ?? { added: 0, pnr: existing };
+    planned.added += 1;
+    plannedIssuedByPnr.set(existing._id, planned);
+  }
+  await assertPlannedTicketsFit(ctx, plannedIssuedByPnr);
+  return { newPnrSeats, plannedEntries };
+}
+
+async function updateImportedTicket(
+  ctx: MutationCtx,
+  {
+    access,
+    entry,
+    isIssuedNow,
+    now,
+    row,
+    saved,
+  }: {
+    access: PortalAccess;
+    entry: TicketingEntry;
+    isIssuedNow: boolean;
+    now: number;
+    row: InternalPassengerImportRow;
+    saved: Doc<"tickets">;
+  }
+) {
+  const savedNumber = ticketNumberKey(saved.ticketNumber);
+  await patchWithE2eOwnership(
+    ctx,
+    "tickets",
+    saved._id,
+    {
+      ...propertiesWhen(row.foodPreference, () => ({ mealPreference: row.foodPreference })),
+      ...propertiesWhen(row.paymentType, () => ({ paymentType: row.paymentType })),
+      ...propertiesWhen(entry.ticketNumber && !savedNumber, () => ({
+        ticketNumber: entry.ticketNumber,
+      })),
+      ...propertiesWhen(isIssuedNow, () => ({ ticketStatus: "Issued" as const })),
+      updatedAt: now,
+    },
+    { authUserId: access.authUserId }
+  );
+  return saved._id;
+}
+
+async function insertImportedTicket(
+  ctx: MutationCtx,
+  {
+    access,
+    entry,
+    jobCardId,
+    now,
+    pnr,
+    row,
+    traveller,
+    travellerId,
+  }: {
+    access: PortalAccess;
+    entry: TicketingEntry;
+    jobCardId: Id<"jobCards">;
+    now: number;
+    pnr: Doc<"pnrs"> | null;
+    row: InternalPassengerImportRow;
+    traveller: Doc<"travellers"> | null;
+    travellerId: Id<"travellers">;
+  }
+) {
+  return await insertWithE2eOwnership(
+    ctx,
+    "tickets",
+    {
+      cabinClass: "Economy",
+      createdAt: now,
+      createdBy: access.authUserId ?? "unknown",
+      jobCardId,
+      mealPreference: row.foodPreference ?? traveller?.foodPreference,
+      paymentType: row.paymentType ?? traveller?.paymentType ?? "Company Paid",
+      pnrId: pnr?._id,
+      seatNumber: "",
+      seatPreference: "",
+      ticketNumber: entry.ticketNumber || (entry.unmatchedNumbers ?? ""),
+      ticketStatus: "Issued",
+      ticketType: "Group Ticket",
+      travellerId,
+      updatedAt: now,
+    },
+    { authUserId: access.authUserId }
+  );
+}
+
+/**
+ * Saves the row's tickets one after another, because both journeys can name the same PNR. A saved
+ * ticket keeps its number and any status after Pending Issue. A brand-new PNR starts with room for
+ * every ticket this row issues on it; an existing PNR is never given more seats here. Returns
+ * whether the details of a PNR in the row were left alone, for another group's sake.
+ */
 async function upsertTicketingRowsForTraveller(
   ctx: MutationCtx,
   {
+    initialPnrSeats,
     jobCardId,
     travellerId,
     row,
@@ -425,6 +743,7 @@ async function upsertTicketingRowsForTraveller(
     now,
     scope,
   }: {
+    initialPnrSeats?: ReadonlyArray<{ pnrCode: string; seatCount: number }>;
     jobCardId: Id<"jobCards">;
     travellerId: Id<"travellers">;
     row: InternalPassengerImportRow;
@@ -433,93 +752,81 @@ async function upsertTicketingRowsForTraveller(
     scope: TravellerGroupScope;
   }
 ) {
-  const entries = ticketingEntries(row);
+  const actor = { authUserId: access.authUserId };
+  const [traveller, savedTickets] = await Promise.all([
+    ctx.db.get("travellers", travellerId),
+    ctx.db
+      .query("tickets")
+      .withIndex("by_travellerId", (q) => q.eq("travellerId", travellerId))
+      .collect(),
+  ]);
+  const entries = ticketingEntries(row, savedTickets);
   if (entries.length === 0) {
     return false;
   }
+  const planned = await planTicketingWrites(ctx, jobCardId, entries, savedTickets);
+  const { plannedEntries } = planned;
+  const newPnrSeats = new Map(planned.newPnrSeats);
+  for (const { pnrCode, seatCount } of initialPnrSeats ?? []) {
+    const key = pnrCode.trim().toUpperCase();
+    newPnrSeats.set(key, Math.max(newPnrSeats.get(key) ?? 1, seatCount));
+  }
+  let tickets = savedTickets;
+  const issuedByPnrId = new Map<string, number>();
+  let pnrLeftAsIs = false;
+  let issued = false;
 
-  const existingTickets = await ctx.db
-    .query("tickets")
-    .withIndex("by_travellerId", (q) => q.eq("travellerId", travellerId))
-    .collect();
-  const ticketsByKey = indexGroupTicketsByLookupKey(existingTickets);
-  const newTicketsByPnrId = new Map<string, number>();
-
-  const pnrsLeftAsIs = await Promise.all(
-    entries.map(async (entry) => {
-      const [{ leftAsIs, pnr }] = await Promise.all([
-        upsertTicketingPnr(ctx, { access, entry, jobCardId, now, scope }),
-        upsertTicketingVendor(ctx, { access, entry, jobCardId, now }),
-      ]);
-      const pnrId = pnr?._id;
-      const ticketKey = groupTicketLookupKey(pnrId, entry.ticketNumber);
-      const existingTicket = ticketsByKey.get(ticketKey);
-      if (existingTicket) {
-        await patchWithE2eOwnership(
-          ctx,
-          "tickets",
-          existingTicket._id,
-          {
-            cabinClass: "Economy",
-            mealPreference: row.foodPreference,
-            paymentType: row.paymentType,
-            ticketStatus: "Issued",
-            updatedAt: now,
-          },
-          { authUserId: access.authUserId }
-        );
-        await scheduleCrmMetricSync(ctx, "tickets", String(existingTicket._id), {
-          authUserId: access.authUserId,
-        });
-        return leftAsIs;
-      }
-
-      const ticketId = await insertWithE2eOwnership(
-        ctx,
-        "tickets",
-        {
-          cabinClass: "Economy",
-          createdAt: now,
-          createdBy: access.authUserId ?? "unknown",
+  for (const { entry } of plannedEntries) {
+    // biome-ignore lint/performance/noAwaitInLoops: an entry must see the PNR of the one before it.
+    const { leftAsIs, pnr } = await upsertTicketingPnr(ctx, {
+      access,
+      entry,
+      initialTotalSeats: newPnrSeats.get(entry.pnrCode.trim().toUpperCase()) ?? 1,
+      jobCardId,
+      now,
+      scope,
+    });
+    await upsertTicketingVendor(ctx, { access, entry, jobCardId, now });
+    pnrLeftAsIs ||= leftAsIs;
+    const saved = ticketOfEntry(tickets, entry, entries, pnr?._id);
+    const isIssuedNow = !saved || saved.ticketStatus === "Pending Issue";
+    if (saved) {
+      tickets = tickets.filter((ticket) => ticket._id !== saved._id);
+    }
+    const ticketId = saved
+      ? await updateImportedTicket(ctx, { access, entry, isIssuedNow, now, row, saved })
+      : await insertImportedTicket(ctx, {
+          access,
+          entry,
           jobCardId,
-          mealPreference: row.foodPreference,
-          paymentType: row.paymentType,
-          pnrId: pnrId ?? undefined,
-          seatNumber: "",
-          seatPreference: "",
-          ticketNumber: entry.ticketNumber,
-          ticketStatus: "Issued",
-          ticketType: "Group Ticket",
+          now,
+          pnr,
+          row,
+          traveller,
           travellerId,
-          updatedAt: now,
-        },
-        { authUserId: access.authUserId }
-      );
-      await scheduleCrmMetricSync(ctx, "tickets", String(ticketId), {
-        authUserId: access.authUserId,
-      });
+        });
+    await scheduleCrmMetricSync(ctx, "tickets", String(ticketId), actor);
+    issued ||= isIssuedNow;
+    if (pnr && isIssuedNow) {
+      issuedByPnrId.set(pnr._id, (issuedByPnrId.get(pnr._id) ?? 0) + 1);
+    }
+  }
 
-      if (pnr?._id) {
-        const pnrKey = String(pnr._id);
-        newTicketsByPnrId.set(pnrKey, (newTicketsByPnrId.get(pnrKey) ?? 0) + 1);
-      }
-      return leftAsIs;
-    })
-  );
-
-  await Promise.all([
-    ...[...newTicketsByPnrId.entries()].map(([pnrKey, addedTickets]) =>
+  await Promise.all(
+    [...issuedByPnrId.entries()].map(([pnrKey, addedTickets]) =>
       patchPnrIssuedSeatsFromImport(ctx, pnrKey, addedTickets, now, access)
-    ),
-    patchWithE2eOwnership(
+    )
+  );
+  if (issued) {
+    await patchWithE2eOwnership(
       ctx,
       "travellers",
       travellerId,
       { ticketStatus: "Issued", updatedAt: now },
-      { authUserId: access.authUserId }
-    ),
-  ]);
-  return pnrsLeftAsIs.includes(true);
+      actor
+    );
+  }
+  return pnrLeftAsIs;
 }
 
 function trimmed(value: string | null | undefined, fallback = "") {
@@ -530,30 +837,53 @@ function visaStatusForImportRow(row: InternalPassengerImportRow): Doc<"visaRecor
   if (row.visaStatus) {
     return row.visaStatus;
   }
-  return row.visaRequired ? "Not Started" : "Not Required";
+  return row.visaRequired === false ? "Not Required" : "Not Started";
+}
+
+/** Adds the values the sheet gives. An empty one says nothing, so the saved value stays. */
+function addGivenFields(patch: RuntimeObject, given: Record<string, string | undefined>) {
+  for (const [field, value] of Object.entries(given)) {
+    if (includeText(value)) {
+      patch[field] = value.trim();
+    }
+  }
 }
 
 function addImportSourceFields(patch: RuntimeObject, row: InternalPassengerImportRow) {
-  patch.sourceDealerCode = trimmed(row.sourceDealerCode);
-  patch.sourceDealerName = trimmed(row.sourceDealerName);
-  patch.sourceDescription = trimmed(row.sourceDescription);
-  patch.sourceSoName = trimmed(row.sourceSoName);
-  patch.sourceRsoName = trimmed(row.sourceRsoName);
-  patch.sourceGroup = trimmed(row.sourceGroup);
-  patch.gender = trimmed(row.gender);
-  patch.contactNo = trimmed(row.contactNo);
+  addGivenFields(patch, {
+    contactNo: row.contactNo,
+    gender: row.gender,
+    sourceDealerCode: row.sourceDealerCode,
+    sourceDealerName: row.sourceDealerName,
+    sourceDescription: row.sourceDescription,
+    sourceGroup: row.sourceGroup,
+    sourceRsoName: row.sourceRsoName,
+    sourceSoName: row.sourceSoName,
+  });
 }
 
+/** A row with no passport details leaves the guest's passport status as it was. */
+const rowBringsPassportDetails = (row: InternalPassengerImportRow) =>
+  Boolean(row.encryptedPassportPayload);
+
 function addPassengerFields(patch: RuntimeObject, row: InternalPassengerImportRow) {
-  patch.travelHub = trimmed(row.travelHub);
-  patch.foodPreference = row.foodPreference;
-  patch.guestType = row.guestType;
-  patch.paymentType = row.paymentType;
-  patch.roomType = resolveRoomCategory(row.roomType) ?? row.roomType;
-  patch.visaRequired = row.visaRequired;
-  patch.domesticTravelRequired = row.domesticTravelRequired ?? false;
-  patch.passportStatus = trimmed(row.passportStatus, "Pending");
-  patch.specialRequests = trimmed(row.specialRequests);
+  addGivenFields(patch, {
+    foodPreference: row.foodPreference,
+    guestType: row.guestType,
+    paymentType: row.paymentType,
+    roomType: resolveRoomCategory(row.roomType) ?? row.roomType,
+    specialRequests: row.specialRequests,
+    travelHub: row.travelHub,
+  });
+  if (rowBringsPassportDetails(row) && includeText(row.passportStatus)) {
+    patch.passportStatus = row.passportStatus.trim();
+  }
+  if (row.visaRequired !== undefined) {
+    patch.visaRequired = row.visaRequired;
+  }
+  if (row.domesticTravelRequired !== undefined) {
+    patch.domesticTravelRequired = row.domesticTravelRequired;
+  }
 }
 
 function addRoomingFields(patch: RuntimeObject, row: InternalPassengerImportRow) {
@@ -572,20 +902,24 @@ function addRoomingFields(patch: RuntimeObject, row: InternalPassengerImportRow)
   } else if (includeText(row.hotelAllocation)) {
     patch.hotelAllocation = row.hotelAllocation.trim();
   }
-  if (includeText(row.passportStatus)) {
+  if (rowBringsPassportDetails(row) && includeText(row.passportStatus)) {
     patch.passportStatus = row.passportStatus.trim();
   }
 }
 
 function addPassportFields(patch: RuntimeObject, row: InternalPassengerImportRow) {
-  if (includeText(row.passportStatus)) {
+  if (rowBringsPassportDetails(row) && includeText(row.passportStatus)) {
     patch.passportStatus = row.passportStatus.trim();
   }
 }
 
 function addVisaFields(patch: RuntimeObject, row: InternalPassengerImportRow) {
-  patch.visaRequired = row.visaStatus ? row.visaStatus !== "Not Required" : row.visaRequired;
-  patch.visaStatus = visaStatusForImportRow(row);
+  if (row.visaStatus) {
+    patch.visaRequired = row.visaStatus !== "Not Required";
+    patch.visaStatus = row.visaStatus;
+  } else if (row.visaRequired !== undefined) {
+    patch.visaRequired = row.visaRequired;
+  }
   if (includeText(row.biometricAppointmentDate)) {
     patch.biometricAppointmentDate = row.biometricAppointmentDate.trim();
   }
@@ -699,25 +1033,23 @@ function importedParentalConsent(
 
 function travellerPatchForImport(
   row: InternalPassengerImportRow,
+  match: TravellerDoc | null,
   job: Doc<"jobCards">,
   now: number,
   travelBatchId?: Id<"travelBatches">,
   travelBatch?: Doc<"travelBatches"> | null
 ) {
   const importKind = row.importKind ?? "passenger";
+  const names = namesAfterRow(row, match);
   const patch: RuntimeObject = {
-    fullName: row.fullName.trim(),
-    givenName: trimmed(row.givenName),
+    fullName: names.fullName.trim(),
+    givenName: trimmed(names.givenName),
     importKey: row.importKey,
     importSource: `${importKind}-spreadsheet`,
     jobCardId: job._id,
-    listSearchText: buildTravellerListSearchText(row, {
-      jobCode: job.jobCode,
-      travelBatchReference: travelBatch?.batchReference ?? row.travelBatchReference,
-    }),
     sourceRowNumber: row.sourceRowNumber,
     sourceSheet: row.sourceSheet,
-    surname: trimmed(row.surname),
+    surname: trimmed(names.surname),
     updatedAt: now,
   };
   if (row.travelBatchId !== undefined || row.travelBatchReference !== undefined) {
@@ -727,7 +1059,15 @@ function travellerPatchForImport(
   }
   addImportSourceFields(patch, row);
   addKindSpecificTravellerFields(patch, row, importKind);
+  if (match && (importKind === "passenger" || (importKind === "visa" && !row.visaStatus))) {
+    patch.visaStatus = nextTravellerVisaStatus(row, match.visaStatus);
+  }
   Object.assign(patch, guardianFieldsForImport(row, job, now, travelBatch));
+  const saved: RuntimeObject = { ...match, ...patch };
+  patch.listSearchText = buildTravellerListSearchText(saved, {
+    jobCode: job.jobCode,
+    travelBatchReference: saved.travelBatchReference,
+  });
   return patch;
 }
 
@@ -739,6 +1079,12 @@ function travellerCreateDefaults(
   travelBatchId?: Id<"travelBatches">,
   travelBatch?: Doc<"travelBatches"> | null
 ) {
+  const roomType = row.roomType ?? "Twin";
+  const hotelAllocation = trimmed(
+    row.hotelAllocation,
+    row.importKind === "rooming" ? roomType : ""
+  );
+  const passportStatus = trimmed(row.passportStatus, "Pending");
   const visaStatus = visaStatusForImportRow(row);
   return {
     jobCardId: job._id,
@@ -752,24 +1098,27 @@ function travellerCreateDefaults(
     createdBy: access.authUserId ?? "unknown",
     domesticTravelRequired: row.domesticTravelRequired ?? false,
     extensionOfTour: false,
-    foodPreference: row.foodPreference,
+    foodPreference: row.foodPreference ?? "Veg",
     fullName: row.fullName.trim(),
     gender: trimmed(row.gender),
     givenName: trimmed(row.givenName),
     guestCompanions: "",
-    guestType: row.guestType,
+    guestType: row.guestType ?? "Client",
     hasPassportScan: false,
-    hotelAllocation: trimmed(row.hotelAllocation),
+    hotelAllocation,
     importKey: row.importKey,
     importSource: `${row.importKind ?? "passenger"}-spreadsheet`,
     lastMinuteDrop: false,
-    listSearchText: buildTravellerListSearchText(row, {
-      jobCode: job.jobCode,
-      travelBatchReference: travelBatch?.batchReference ?? row.travelBatchReference,
-    }),
-    passportStatus: trimmed(row.passportStatus, "Pending"),
-    paymentType: row.paymentType,
-    roomType: row.roomType,
+    listSearchText: buildTravellerListSearchText(
+      { ...row, hotelAllocation, passportStatus, roomType },
+      {
+        jobCode: job.jobCode,
+        travelBatchReference: travelBatch?.batchReference ?? row.travelBatchReference,
+      }
+    ),
+    passportStatus,
+    paymentType: row.paymentType ?? "Company Paid",
+    roomType,
     sourceDealerCode: trimmed(row.sourceDealerCode),
     sourceDealerName: trimmed(row.sourceDealerName),
     sourceDescription: trimmed(row.sourceDescription),
@@ -786,7 +1135,7 @@ function travellerCreateDefaults(
     travelDate: job.travelStartDate ?? "",
     travelHub: trimmed(row.travelHub),
     updatedAt: now,
-    visaRequired: row.visaStatus ? row.visaStatus !== "Not Required" : row.visaRequired,
+    visaRequired: visaStatus !== "Not Required",
     visaStatus,
     ...guardianFieldsForImport(row, job, now, travelBatch),
   };
@@ -829,8 +1178,11 @@ function nextVisaRecordStatus(
   importKind: string,
   currentStatus: Doc<"visaRecords">["status"]
 ): Doc<"visaRecords">["status"] {
-  if (importKind === "visa") {
-    return visaStatusForImportRow(row);
+  if (importKind === "visa" && row.visaStatus) {
+    return row.visaStatus;
+  }
+  if (row.visaRequired === undefined) {
+    return currentStatus;
   }
   if (!row.visaRequired) {
     return "Not Required";
@@ -842,10 +1194,28 @@ function nextTravellerVisaStatus(
   row: InternalPassengerImportRow,
   currentStatus: string | undefined
 ) {
+  if (row.visaRequired === undefined) {
+    return currentStatus;
+  }
   if (!row.visaRequired) {
     return "Not Required";
   }
   return currentStatus === "Not Required" ? "Not Started" : currentStatus;
+}
+
+/** The status of a visa record that a guest gets with this row. A saved guest keeps their own. */
+function newVisaRecordStatus(
+  row: InternalPassengerImportRow,
+  match: TravellerDoc | null,
+  patch: RuntimeObject
+): Doc<"visaRecords">["status"] {
+  if (!match) {
+    return visaStatusForImportRow(row);
+  }
+  const guest: TravellerDoc = { ...match, ...patch };
+  // SAFETY: a guest here is a stored traveller row, whose visaStatus follows the same schema union.
+  const status = guest.visaStatus as Doc<"travellers">["visaStatus"] | undefined;
+  return status ?? (guest.visaRequired ? "Not Started" : "Not Required");
 }
 
 async function upsertImportedVisaRecords(
@@ -855,6 +1225,7 @@ async function upsertImportedVisaRecords(
     importKind,
     isNewTraveller,
     jobCardId,
+    newRecordStatus,
     now,
     row,
     travellerId,
@@ -863,6 +1234,8 @@ async function upsertImportedVisaRecords(
     importKind: string;
     isNewTraveller: boolean;
     jobCardId: Id<"jobCards">;
+    /** For a guest without a visa record: the status the guest has after this row. */
+    newRecordStatus: Doc<"visaRecords">["status"];
     now: number;
     row: InternalPassengerImportRow;
     travellerId: Id<"travellers">;
@@ -885,7 +1258,7 @@ async function upsertImportedVisaRecords(
         createdAt: now,
         jobCardId,
         notes: trimmed(row.visaNotes),
-        status: visaStatusForImportRow(row),
+        status: newRecordStatus,
         travellerId,
         updatedAt: now,
         updatedBy: authUserId,
@@ -906,10 +1279,10 @@ async function upsertImportedVisaRecords(
         {
           status: nextVisaRecordStatus(row, importKind, visaRecord.status),
           ...propertiesWhen(
-            importKind === "visa" && row.biometricAppointmentDate !== undefined,
+            importKind === "visa" && includeText(row.biometricAppointmentDate),
             () => ({ appointmentDate: trimmed(row.biometricAppointmentDate) })
           ),
-          ...propertiesWhen(importKind === "visa" && row.visaNotes !== undefined, () => ({
+          ...propertiesWhen(importKind === "visa" && includeText(row.visaNotes), () => ({
             notes: trimmed(row.visaNotes),
           })),
           updatedAt: now,
@@ -924,85 +1297,144 @@ async function upsertImportedVisaRecords(
   );
 }
 
-async function upsertImportedPassport(
+/**
+ * What a row does to its guest's saved passport details, or null for a row that carries none. The
+ * preview and the import both ask here, so they tell staff the same.
+ */
+export async function planImportedPassport(
+  row: InternalPassengerImportRow,
+  existing: Doc<"passportDetails"> | null,
+  mergedPayload?: string
+): Promise<PassportWritePlan | null> {
+  if (!row.encryptedPassportPayload) {
+    return null;
+  }
+  const fields = await readPassportPayload(row.encryptedPassportPayload);
+  if (fields && passportFieldNames(fields).length === 0) {
+    return null;
+  }
+  return await planPassportWrite({
+    existing,
+    incoming: {
+      encryptedPayload: row.encryptedPassportPayload,
+      expiryDate: row.passportExpiryDate,
+      lastFour: row.passportLastFour,
+      passportNumberHash: row.passportNumberHash,
+    },
+    incomingFields: fields,
+    mergedPayload,
+    verified: existing?.checkStatus === "verified",
+  });
+}
+
+/**
+ * What the report says about the guest's saved passport: what the row does to its details, and that
+ * a new name ends a verified check (`endPassportCheckOnRename`). The preview and the import share it.
+ */
+export function importedPassportMessage(
+  row: InternalPassengerImportRow,
+  guest: TravellerNames | null,
+  existing: Doc<"passportDetails"> | null | undefined,
+  plan: PassportWritePlan | null | undefined
+) {
+  const endsCheck =
+    guest &&
+    existing?.checkStatus === "verified" &&
+    !sameTravellerName(guest, namesAfterRow(row, guest));
+  return [plan?.message, endsCheck && RENAME_ENDS_CHECK_MESSAGE].filter(Boolean).join(" ");
+}
+
+interface ImportedPassport {
+  existing: Doc<"passportDetails"> | null;
+  plan: PassportWritePlan;
+}
+
+/** Plans the passport of one row before the import writes anything about its guest. */
+async function importedPassportOf(
+  ctx: MutationCtx,
+  guest: TravellerDoc | null,
+  row: InternalPassengerImportRow,
+  mergedPayload: string | undefined
+): Promise<{ message: string; passport: ImportedPassport | null }> {
+  const existing = guest ? await passportDetailsOf(ctx, guest._id) : null;
+  const plan = await planImportedPassport(row, existing, mergedPayload);
+  return {
+    message: importedPassportMessage(row, guest, existing, plan),
+    passport: plan && { existing, plan },
+  };
+}
+
+async function saveImportedPassport(
   ctx: MutationCtx,
   {
     access,
-    jobCardId,
-    matchIndex,
     now,
-    row,
+    passport: { existing, plan },
     travellerId,
   }: {
     access: PortalAccess;
-    jobCardId: Id<"jobCards">;
-    matchIndex: TravellerMatchIndex;
     now: number;
-    row: InternalPassengerImportRow;
+    passport: ImportedPassport;
     travellerId: Id<"travellers">;
   }
 ) {
-  if (!row.encryptedPassportPayload) {
-    return;
-  }
-  const existingPassport = await ctx.db
-    .query("passportDetails")
-    .withIndex("by_travellerId", (q) => q.eq("travellerId", travellerId))
-    .unique();
-  const passportPatch: RuntimeObject = {
-    encryptedPayload: row.encryptedPassportPayload,
-    lastFour: row.passportLastFour,
-    passportNumberHash: row.passportNumberHash,
-    status: "Received",
-    updatedAt: now,
-  };
-  if (row.passportExpiryDate) {
-    passportPatch.expiryDate = row.passportExpiryDate;
-  }
-  if (existingPassport) {
-    await patchWithE2eOwnership(ctx, "passportDetails", existingPassport._id, passportPatch, {
-      authUserId: access.authUserId,
-    });
-  } else {
-    await insertWithE2eOwnership(
+  const actor = { authUserId: access.authUserId };
+  const saved = plan.kind === "save" ? plan.details : null;
+  if (plan.kind === "save") {
+    const { driveFileId, encryptedPayload, expiryDate, lastFour, passportNumberHash } =
+      plan.details;
+    const record = {
+      driveFileId,
+      encryptedPayload,
+      expiryDate,
+      lastFour,
+      passportNumberHash,
+      ...pendingPassportCheck(existing, now),
+      checkWarnings: plan.warnings,
+      status: "Received",
+      updatedAt: now,
+    };
+    if (existing) {
+      await patchWithE2eOwnership(ctx, "passportDetails", existing._id, record, actor);
+    } else {
+      await insertWithE2eOwnership(
+        ctx,
+        "passportDetails",
+        { ...record, createdAt: now, createdBy: access.authUserId ?? "unknown", travellerId },
+        actor
+      );
+    }
+  } else if (
+    existing &&
+    plan.kind === "keep" &&
+    (plan.details.passportNumberHash !== existing.passportNumberHash ||
+      plan.details.lastFour !== existing.lastFour)
+  ) {
+    const { lastFour, passportNumberHash } = plan.details;
+    await patchWithE2eOwnership(
       ctx,
       "passportDetails",
-      {
-        createdAt: now,
-        createdBy: access.authUserId ?? "unknown",
-        encryptedPayload: row.encryptedPassportPayload,
-        ...propertiesWhen(row.passportExpiryDate, () => ({
-          expiryDate: row.passportExpiryDate,
-        })),
-        lastFour: row.passportLastFour,
-        passportNumberHash: row.passportNumberHash,
-        status: "Received",
-        travellerId,
-        updatedAt: now,
-      },
-      { authUserId: access.authUserId }
+      existing._id,
+      { lastFour, passportNumberHash },
+      actor
     );
-  }
-  if (row.passportNumberHash) {
-    const travellerDoc = matchIndex.byImportKey.get(row.importKey) ??
-      matchIndex.byNormalizedName.get(row.fullName.trim().toLowerCase()) ?? {
-        _id: travellerId,
-        fullName: row.fullName.trim(),
-        importKey: row.importKey,
-        jobCardId,
-      };
-    matchIndex.byPassportHash.set(row.passportNumberHash, travellerDoc);
   }
   await patchWithE2eOwnership(
     ctx,
     "travellers",
     travellerId,
     {
-      passportExpiryDate: row.passportExpiryDate,
-      passportStatus: "Received",
+      ...propertiesWhen(saved, () => ({
+        passportCheckStatus: "pending",
+        passportExpiryDate: saved?.expiryDate,
+      })),
+      // Details without a number are no passport yet, so the status stays.
+      ...propertiesWhen(!("details" in plan) || plan.details.passportNumberHash, () => ({
+        passportStatus: "Received",
+      })),
       updatedAt: now,
     },
-    { authUserId: access.authUserId }
+    actor
   );
 }
 
@@ -1010,17 +1442,21 @@ async function saveImportedTraveller(
   ctx: MutationCtx,
   {
     access,
+    initialPnrSeats,
     job,
     jobCardId,
     matchIndex,
+    mergedPassportPayload,
     now,
     row,
     scope,
   }: {
     access: PortalAccess;
+    initialPnrSeats?: ReadonlyArray<{ pnrCode: string; seatCount: number }>;
     job: Doc<"jobCards">;
     jobCardId: Id<"jobCards">;
     matchIndex: TravellerMatchIndex;
+    mergedPassportPayload?: string;
     now: number;
     row: InternalPassengerImportRow;
     scope: TravellerGroupScope;
@@ -1040,17 +1476,28 @@ async function saveImportedTraveller(
     assertRowInGroup(scope, { travelBatchId });
   }
   const travelBatch = travelBatchId ? await ctx.db.get("travelBatches", travelBatchId) : null;
-  const travellerPatch = travellerPatchForImport(row, job, now, travelBatchId, travelBatch);
+  const travellerPatch = travellerPatchForImport(row, match, job, now, travelBatchId, travelBatch);
   const consent = importedParentalConsent(access, row, travellerPatch, match, now);
   if (consent.change) {
     travellerPatch.parentalConsent = consent.next;
   }
+  const { message: passportMessage, passport } = await importedPassportOf(
+    ctx,
+    match,
+    row,
+    mergedPassportPayload
+  );
+  if (passport?.plan.kind === "needsMerge") {
+    throw new PassportMergeNeeded(passport.plan.storedPayload);
+  }
   let travellerId: Id<"travellers">;
   if (match) {
-    const patch = { ...travellerPatch };
-    if (importKind === "passenger") {
-      patch.visaStatus = nextTravellerVisaStatus(row, match.visaStatus);
-    }
+    const patch = {
+      ...travellerPatch,
+      ...(await endPassportCheckOnRename(ctx, match._id, travellerPatch, {
+        authUserId: access.authUserId,
+      })),
+    };
     await patchWithE2eOwnership(ctx, "travellers", match._id, patch, {
       authUserId: access.authUserId,
     });
@@ -1069,7 +1516,7 @@ async function saveImportedTraveller(
   await logParentalConsentChange(
     ctx,
     access,
-    { fullName: row.fullName, id: travellerId },
+    { fullName: String(travellerPatch.fullName), id: travellerId },
     consent.change
   );
   const isNewTraveller = !match;
@@ -1078,22 +1525,19 @@ async function saveImportedTraveller(
     importKind,
     isNewTraveller,
     jobCardId,
+    newRecordStatus: newVisaRecordStatus(row, match, travellerPatch),
     now,
     row,
     travellerId,
   });
-  await upsertImportedPassport(ctx, {
-    access,
-    jobCardId,
-    matchIndex,
-    now,
-    row,
-    travellerId,
-  });
+  if (passport) {
+    await saveImportedPassport(ctx, { access, now, passport, travellerId });
+  }
   const pnrLeftAsIs =
     importKind === "passenger" &&
     (await upsertTicketingRowsForTraveller(ctx, {
       access,
+      initialPnrSeats,
       jobCardId,
       now,
       row,
@@ -1125,6 +1569,7 @@ async function saveImportedTraveller(
     consent.refused && !consent.notPermitted && CONSENT_IGNORED_MESSAGE,
     consent.notPermitted && CONSENT_NOT_PERMITTED_MESSAGE,
     pnrLeftAsIs && PNR_LEFT_MESSAGE,
+    passportMessage,
   ].filter(Boolean);
   return {
     committedTraveller,
@@ -1198,9 +1643,11 @@ async function processAndRecordImportRow(
   try {
     const outcome = await saveImportedTraveller(ctx, {
       access: args.access,
+      initialPnrSeats: args.initialPnrSeats,
       job: args.job,
       jobCardId: args.jobCardId,
       matchIndex: args.matchIndex,
+      mergedPassportPayload: args.mergedPassportPayload,
       now: args.now,
       row,
       scope: args.scope,
@@ -1217,10 +1664,13 @@ async function processAndRecordImportRow(
 interface ProcessImportRowsArgs {
   access: PortalAccess;
   failFast?: boolean;
+  /** Seats a brand-new PNR of this sheet starts with, across all rows of the sheet. */
+  initialPnrSeats?: ReadonlyArray<{ pnrCode: string; seatCount: number }>;
   job: Doc<"jobCards">;
   jobCardId: Id<"jobCards">;
   logActivity?: boolean;
   matchIndex: TravellerMatchIndex;
+  mergedPassportPayload?: string;
   rows: InternalPassengerImportRow[];
   scope: TravellerGroupScope;
 }

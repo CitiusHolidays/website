@@ -4,41 +4,37 @@ import type { Id } from "@convex/_generated/dataModel";
 
 import { Select } from "@/components/portal/PortalModalForm";
 import { Button } from "@/components/ui/application-button";
-import { formatCount } from "@/lib/countMessage";
+import type { PassengerExportKind } from "@/lib/portal/passengerExportContract";
 import { usePatchReducer } from "@/lib/portal/patchReducer";
 import type { PortalJobCardOption } from "../portalViewTypes";
 import { formatConvexError } from "../portalWorkspaceListHelpers";
 import { Badge } from "../portalWorkspaceListUi";
+import { PassengerExportContent, PassengerExportCounts } from "./PassengerExportPassports";
+import {
+  exportChoiceMessage,
+  exportStatusMessage,
+  hasPassportChoice,
+  type PassengerExportOperation,
+  sheetContentLine,
+} from "./passengerExportWords";
 import { jobCardSelectOptions, PASSENGER_EXPORT_INITIAL } from "./spreadsheetModalRuntime";
 import { ImportModalShell } from "./spreadsheetModalShell";
-
-type ExportKind = "passport" | "passenger" | "rooming" | "traveller" | "visa";
-
-interface ExportOperation {
-  commandId: string;
-  errorCode?: string;
-  exportKind: string;
-  fileName?: string;
-  id: Id<"passengerExportOperations">;
-  jobCardId: Id<"jobCards">;
-  rowsProcessed: number;
-  stalled: boolean;
-  status: "completed" | "expired" | "failed" | "running";
-}
+import { usePassengerExportCounts } from "./usePassengerExportCounts";
 
 export interface PassengerExportModalProps {
   close: () => void;
-  exportKind?: ExportKind;
+  exportKind?: PassengerExportKind;
   getPassengerExportDownload: (args: {
     operationId: Id<"passengerExportOperations">;
   }) => Promise<{ fileName: string; url: string }>;
   jobCards: PortalJobCardOption[];
   open: boolean;
-  operations?: ExportOperation[];
+  operations?: PassengerExportOperation[];
   startPassengerExport: (args: {
     commandId?: string;
-    exportKind: ExportKind;
+    exportKind: PassengerExportKind;
     jobCardId: Id<"jobCards">;
+    verifiedPassportsOnly?: boolean;
   }) => Promise<{ operationId: string }>;
   subtitle?: string;
   title?: string;
@@ -64,12 +60,10 @@ async function downloadExport(url: string, fileName: string) {
 
 async function generatePassengerExport(
   startPassengerExport: PassengerExportModalProps["startPassengerExport"],
-  exportKind: ExportKind,
-  jobCardId: Id<"jobCards">,
-  commandId?: string
+  args: Parameters<PassengerExportModalProps["startPassengerExport"]>[0]
 ) {
   try {
-    await startPassengerExport({ commandId, exportKind, jobCardId });
+    await startPassengerExport(args);
     return "";
   } catch (error) {
     return formatConvexError(error, "Passenger export failed.");
@@ -89,7 +83,7 @@ async function downloadPassengerExport(
   }
 }
 
-function exportStatusLabel(operation?: ExportOperation) {
+function exportStatusLabel(operation?: PassengerExportOperation) {
   if (operation?.stalled) {
     return "Needs retry";
   }
@@ -108,56 +102,52 @@ function exportStatusLabel(operation?: ExportOperation) {
   return "Not started";
 }
 
-function exportStatusMessage(operation: ExportOperation) {
-  if (operation.stalled) {
-    return "The last run stopped reporting progress. Retry to create a fresh export.";
-  }
-  if (operation.status === "running") {
-    return `Processed ${formatCount(operation.rowsProcessed, "row")}. You can close this dialog; processing will continue.`;
-  }
-  if (operation.status === "completed") {
-    return `${formatCount(operation.rowsProcessed, "row")} ${operation.rowsProcessed === 1 ? "is" : "are"} ready to download.`;
-  }
-  if (operation.status === "expired") {
-    return "The previous download expired. Generate a fresh private export.";
-  }
-  return "The export did not complete. Retry when ready.";
-}
-
 function ExportState({
   operation,
+  sameChoice,
   statusLabel,
 }: {
-  operation?: ExportOperation;
+  operation?: PassengerExportOperation;
+  sameChoice: boolean;
   statusLabel: string;
 }) {
+  const choice = operation ? exportChoiceMessage(operation, sameChoice) : "";
   return (
     <div aria-live="polite" className="border-brand-border border-t pt-4">
       <Badge label={statusLabel} tone={exportStatusTone(operation)} />
       <p className="mt-2 text-brand-dark text-sm tabular-nums">
         {operation
-          ? exportStatusMessage(operation)
+          ? exportStatusMessage(operation, sameChoice)
           : "No spreadsheet has been generated for this Job Card yet."}
       </p>
+      {choice ? <p className="mt-1 font-medium text-brand-dark text-sm">{choice}</p> : null}
     </div>
   );
 }
 
-function exportStatusTone(operation?: ExportOperation) {
+function exportStatusTone(operation?: PassengerExportOperation) {
   if (operation?.status === "failed" || operation?.stalled) {
     return "red";
   }
   return operation?.status === "completed" ? "green" : "gray";
 }
 
-function generateButtonLabel(isBusy: boolean, operation?: ExportOperation) {
+function canRetry(sameChoice: boolean, operation?: PassengerExportOperation) {
+  return sameChoice && (operation?.status === "failed" || operation?.stalled === true);
+}
+
+function generateButtonLabel(
+  isBusy: boolean,
+  sameChoice: boolean,
+  operation?: PassengerExportOperation
+) {
   if (isBusy) {
     return "Exporting…";
   }
   if (operation?.status === "completed") {
     return "Generate New";
   }
-  if (operation?.status === "failed" || operation?.stalled) {
+  if (canRetry(sameChoice, operation)) {
     return "Retry Export";
   }
   if (operation?.status === "expired") {
@@ -178,37 +168,51 @@ export function PassengerExportModal({
   operations: exportOperations = [],
 }: PassengerExportModalProps) {
   const [exportState, patchExportState] = usePatchReducer(PASSENGER_EXPORT_INITIAL);
-  const { jobCardId, isExporting, error } = exportState;
+  const { jobCardId, isExporting, error, verifiedPassportsOnly } = exportState;
+  const passports = usePassengerExportCounts(exportKind);
+  const hasChoice = hasPassportChoice(exportKind);
   const recentOperation = exportOperations?.find(
     (operation) =>
       operation.exportKind === exportKind && String(operation.jobCardId) === String(jobCardId)
   );
   const isRunning = recentOperation?.status === "running" && !recentOperation.stalled;
 
-  const reset = () => patchExportState(PASSENGER_EXPORT_INITIAL);
+  // The server retries a run only with the choice it began with; the other choice is a new run.
+  const sameChoice = !hasChoice || recentOperation?.verifiedPassportsOnly === verifiedPassportsOnly;
+
   const closeAndReset = () => {
-    reset();
+    patchExportState(PASSENGER_EXPORT_INITIAL);
+    passports.forget();
     close();
   };
 
-  const handleJobCardChange = (value: string) => patchExportState({ error: "", jobCardId: value });
+  const countPassports = (value: string) =>
+    // SAFETY: the value is selected from the validated Job Card options supplied to this modal.
+    passports.countFor(value as Id<"jobCards">);
+  const handleCountRetry = () => countPassports(jobCardId);
+  const handleJobCardChange = async (value: string) => {
+    patchExportState({ error: "", jobCardId: value });
+    if (value) {
+      await countPassports(value);
+    } else {
+      passports.forget();
+    }
+  };
+  const handleChoose = (value: boolean) =>
+    patchExportState({ error: "", verifiedPassportsOnly: value });
 
   const handleGenerate = async () => {
     if (!jobCardId || isRunning) {
       return;
     }
     patchExportState({ error: "", isExporting: true });
-    const retryCommandId =
-      recentOperation?.status === "failed" || recentOperation?.stalled
-        ? recentOperation.commandId
-        : undefined;
-    const nextError = await generatePassengerExport(
-      startPassengerExport,
+    const nextError = await generatePassengerExport(startPassengerExport, {
+      commandId: canRetry(sameChoice, recentOperation) ? recentOperation?.commandId : undefined,
       exportKind,
       // SAFETY: jobCardId is selected from the validated Job Card options supplied to this modal.
-      jobCardId as Id<"jobCards">,
-      retryCommandId
-    );
+      jobCardId: jobCardId as Id<"jobCards">,
+      verifiedPassportsOnly: hasChoice ? verifiedPassportsOnly : undefined,
+    });
     patchExportState({ error: nextError, isExporting: false });
   };
 
@@ -223,7 +227,7 @@ export function PassengerExportModal({
 
   const statusLabel = exportStatusLabel(recentOperation);
   const isBusy = Boolean(isRunning || isExporting);
-  const actionLabel = generateButtonLabel(isBusy, recentOperation);
+  const actionLabel = generateButtonLabel(isBusy, sameChoice, recentOperation);
 
   const isReady = recentOperation?.status === "completed";
 
@@ -266,7 +270,24 @@ export function PassengerExportModal({
         required
         value={jobCardId}
       />
-      {jobCardId ? <ExportState operation={recentOperation} statusLabel={statusLabel} /> : null}
+      <PassengerExportCounts onRetry={handleCountRetry} state={passports.state} />
+      <PassengerExportContent
+        hasChoice={hasChoice}
+        line={sheetContentLine({
+          counts: passports.state.status === "ready" ? passports.state.counts : null,
+          exportKind,
+          verifiedPassportsOnly,
+        })}
+        onChoose={handleChoose}
+        verifiedPassportsOnly={verifiedPassportsOnly}
+      />
+      {jobCardId ? (
+        <ExportState
+          operation={recentOperation}
+          sameChoice={sameChoice}
+          statusLabel={statusLabel}
+        />
+      ) : null}
     </ImportModalShell>
   );
 }
