@@ -21,8 +21,9 @@
  *   the prerendered public pages are built to avoid. 'unsafe-eval' is added only in development,
  *   where React and Turbopack need it.
  *
- * Deliberately left out: Razorpay (checkout happens server-side; no browser script loads) and
- * MediaPipe's usage logging to odml.pa.googleapis.com, which the photo booth does not need.
+ * Deliberately left out: Cashfree (every call is made by the server and a payment link opens on
+ * Cashfree's own site; no page loads its script. A browser checkout would need its hosts here)
+ * and MediaPipe's usage logging to odml.pa.googleapis.com, which the photo booth does not need.
  *
  * To enforce the policy: watch /api/csp-report logs ("csp.violation") on production traffic
  * until real pages produce none, then in next.config.mjs change the header key from

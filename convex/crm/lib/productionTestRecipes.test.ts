@@ -26,7 +26,7 @@ describe("Production Test Lab recipe orchestration", () => {
       "crm_notifications",
       "concierge",
       "journey_planner",
-      "razorpay_new_order",
+      "cashfree_new_order",
       "document_preview",
       "sacred_bharat_publication",
       "scheduled_job:anonymise_past_travellers",

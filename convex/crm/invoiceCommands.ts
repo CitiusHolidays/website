@@ -1,9 +1,18 @@
 import { ConvexError } from "convex/values";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
+import { formatMoney } from "../lib/money";
 import type { RuntimeObject } from "../lib/runtimeValues";
 import { scheduleFinanceMetricSync } from "./financeMetricSync";
 import { hasOutstandingInvoiceBalance } from "./invoiceOutstandingPolicy";
-import { createActivity, deleteEntityNotifications, PERMISSIONS, requireStaff } from "./lib";
+import {
+  createActivity,
+  deleteEntityNotifications,
+  PERMISSIONS,
+  type PortalAccess,
+  requireStaff,
+} from "./lib";
+import { assertInvoiceHasNoLinkMoney } from "./paymentLinkGuards";
 import { assertStillAsSeen, type SeenValues, seenDate, seenMoney, seenText } from "./seenValues";
 import { assertInGroup, loadWritableJob, requireWritableJob } from "./tourManagerGroupScope";
 
@@ -22,6 +31,18 @@ function invoicePaymentStatus(
     return "Draft";
   }
   return "Generated";
+}
+
+/** Everything on an invoice that follows from what it asks for and what has come in. */
+function invoiceMoney(expectedAmount: number, receivedAmount: number, previousStatus?: string) {
+  const balanceAmount = Math.max(expectedAmount - receivedAmount, 0);
+  return {
+    balanceAmount,
+    expectedAmount,
+    hasOutstandingBalance: hasOutstandingInvoiceBalance(balanceAmount),
+    receivedAmount,
+    status: invoicePaymentStatus(balanceAmount, receivedAmount, previousStatus),
+  } satisfies Partial<Doc<"invoices">>;
 }
 
 export async function handleCreateInvoice(
@@ -46,20 +67,14 @@ export async function handleCreateInvoice(
   // An invoice names no group: it bills the whole trip.
   assertInGroup(writable.scope, {});
   const now = Date.now();
-  const receivedAmount = args.receivedAmount ?? 0;
-  const balanceAmount = Math.max(args.expectedAmount - receivedAmount, 0);
   const id = await ctx.db.insert("invoices", {
-    balanceAmount,
+    ...invoiceMoney(args.expectedAmount, args.receivedAmount ?? 0),
     createdAt: now,
     createdBy: access.authUserId ?? "unknown",
     dueDate: args.dueDate || "",
-    expectedAmount: args.expectedAmount,
     generatedAt: now,
-    hasOutstandingBalance: hasOutstandingInvoiceBalance(balanceAmount),
     invoiceNumber: args.invoiceNumber.trim(),
     jobCardId,
-    receivedAmount,
-    status: invoicePaymentStatus(balanceAmount, receivedAmount),
     updatedAt: now,
   });
   await Promise.all([
@@ -106,15 +121,12 @@ export async function handleUpdateInvoice(
     receivedAmount: seenMoney("Received Amount", invoice.receivedAmount),
   });
 
-  const expectedAmount = args.expectedAmount ?? invoice.expectedAmount;
-  const receivedAmount = args.receivedAmount ?? invoice.receivedAmount;
-  const balanceAmount = Math.max(expectedAmount - receivedAmount, 0);
   const patch: RuntimeObject = {
-    balanceAmount,
-    expectedAmount,
-    hasOutstandingBalance: hasOutstandingInvoiceBalance(balanceAmount),
-    receivedAmount,
-    status: invoicePaymentStatus(balanceAmount, receivedAmount, invoice.status),
+    ...invoiceMoney(
+      args.expectedAmount ?? invoice.expectedAmount,
+      args.receivedAmount ?? invoice.receivedAmount,
+      invoice.status
+    ),
     updatedAt: Date.now(),
   };
   if (args.invoiceNumber !== undefined) {
@@ -137,6 +149,62 @@ export async function handleUpdateInvoice(
   return { id: invoiceId };
 }
 
+/** Signed payment notifications arrive with nobody signed in. */
+const CASHFREE: PortalAccess = {
+  allowed: true,
+  email: "",
+  name: "Cashfree",
+  permissions: [],
+  roles: [],
+};
+
+/**
+ * Moves the received amount by exactly `deltaMinor` paise, on top of whatever staff have it at
+ * now. A refund never takes it below 0: the part that did not fit (staff had already lowered the
+ * amount by hand) is returned, and the activity log says so.
+ */
+export async function applyPaymentLinkMoney(
+  ctx: MutationCtx,
+  {
+    deltaMinor,
+    invoiceId,
+    linkId,
+  }: { deltaMinor: number; invoiceId: Id<"invoices">; linkId: string }
+) {
+  const invoice = await ctx.db.get("invoices", invoiceId);
+  if (!invoice) {
+    // Only an invoice without link money can be deleted, so this is a late payment on a closed
+    // link. The link's own row keeps the amount.
+    console.error(`Payment link ${linkId} received money for a deleted invoice`);
+    return Math.max(0, -deltaMinor);
+  }
+  const wantedMinor = Math.round(invoice.receivedAmount * 100) + deltaMinor;
+  const receivedAmount = Math.max(0, wantedMinor) / 100;
+  const unappliedMinor = Math.max(0, -wantedMinor);
+  await ctx.db.patch("invoices", invoiceId, {
+    ...invoiceMoney(invoice.expectedAmount, receivedAmount, invoice.status),
+    updatedAt: Date.now(),
+  });
+  const amount = formatMoney(Math.abs(deltaMinor) / 100);
+  const change =
+    deltaMinor > 0 ? `${amount} received by payment link` : `${amount} refunded on a payment link`;
+  const unapplied =
+    unappliedMinor > 0
+      ? `. ${formatMoney(unappliedMinor / 100)} of it was already off the received amount, so check the invoice`
+      : "";
+  await Promise.all([
+    createActivity(ctx, CASHFREE, {
+      action: deltaMinor > 0 ? "payment_link_received" : "payment_link_refunded",
+      entityId: invoiceId,
+      entityType: "invoice",
+      message: `${invoice.invoiceNumber}: ${change}${unapplied}`,
+      metadata: { deltaMinor, linkId, unappliedMinor },
+    }),
+    scheduleFinanceMetricSync(ctx, "invoices", invoiceId),
+  ]);
+  return unappliedMinor;
+}
+
 export async function handleRemoveInvoice(ctx: MutationCtx, args: { invoiceId: string }) {
   const access = await requireStaff(ctx, PERMISSIONS.MANAGE_FINANCE);
   const invoiceId = ctx.db.normalizeId("invoices", args.invoiceId);
@@ -149,6 +217,7 @@ export async function handleRemoveInvoice(ctx: MutationCtx, args: { invoiceId: s
   }
   const { scope } = await requireWritableJob(ctx, access, invoice.jobCardId);
   assertInGroup(scope, {});
+  await assertInvoiceHasNoLinkMoney(ctx, invoiceId);
   await Promise.all([
     createActivity(ctx, access, {
       action: "deleted",

@@ -2,9 +2,11 @@ import { describe, expect, test } from "bun:test";
 import type { JsonValue } from "@/lib/jsonValue";
 import { isRuntimeString } from "../../../lib/runtimeValues";
 import type { CreateOrderDependencies, CreateOrderOptions } from "./route";
-import { handleCreateOrder, parseRazorpayOrder } from "./route";
+import { handleCreateOrder } from "./route";
 
 type DependencyOverrides = Partial<CreateOrderDependencies>;
+
+const BOOKING_ORDER_ID = /^cit_bk_[A-Za-z0-9]{8,38}$/;
 
 function request(body: JsonValue) {
   return new Request("http://localhost/api/create-order", {
@@ -14,37 +16,37 @@ function request(body: JsonValue) {
   });
 }
 
+const customer = {
+  email: "traveller@example.com",
+  id: "account_opaque",
+  name: "A Traveller",
+  phoneNumber: "+919999999999",
+};
+
+function preparedCheckout(user: JsonValue = customer) {
+  return { totalAmount: 25_000, trip: { id: "trips_1", name: "Kailash Journey" }, user };
+}
+
 function routeOptions(overrides: DependencyOverrides = {}): CreateOrderOptions {
   const deps: CreateOrderDependencies = {
     createPendingBooking: () =>
       Promise.resolve({ booking: { id: "booking_1", status: "pending" } }),
-    createProviderOrder: (args) =>
-      Promise.resolve({
-        amount: args.amount,
-        currency: args.currency,
-        id: "order_1",
-        receipt: args.receipt,
-      }),
+    createProviderOrder: ({ amountMinor, currency, orderId }) =>
+      Promise.resolve({ amountMinor, currency, orderId, paymentSessionId: "session_fake" }),
     ensureProfile: () => Promise.resolve({ id: "profile_1" }),
     establishIdentity: () => Promise.resolve({ status: "linked" }),
+    getProviderConfig: () => ({
+      clientId: "fake-client-id",
+      clientSecret: "fake-client-secret",
+      environment: "sandbox",
+    }),
     getServerSecret: () => "server-secret",
-    prepareCheckout: () =>
-      Promise.resolve({
-        totalAmount: 25_000,
-        trip: { id: "trips_1", name: "Kailash Journey" },
-        user: {
-          email: "traveller@example.com",
-          id: "account_opaque",
-          name: "A Traveller",
-          phoneNumber: "+919999999999",
-        },
-      }),
-    providerKeyId: "rzp_test_public_key",
+    prepareCheckout: () => Promise.resolve(preparedCheckout()),
     resolvePaymentControl: () =>
       Promise.resolve({
         blockedBy: [],
         enabled: true,
-        key: "payments.razorpay_new_order",
+        key: "payments.cashfree_new_order",
         reason: "standard",
       }),
     ...overrides,
@@ -58,34 +60,92 @@ function validBody() {
 
 describe("Create-order route boundary", () => {
   test("Creates one validated provider order before the pending booking", async () => {
-    const operations: string[] = [];
+    const operations: [string, JsonValue][] = [];
     const response = await handleCreateOrder(
       request(validBody()),
       routeOptions({
         createPendingBooking: (args) => {
-          operations.push(`booking:${String(args.razorpayOrderId)}`);
+          operations.push(["booking", args]);
           return Promise.resolve({ booking: { id: "booking_1", status: "pending" } });
         },
-        createProviderOrder: (args) => {
-          operations.push("provider");
+        createProviderOrder: (input) => {
+          operations.push(["provider", { ...input }]);
           return Promise.resolve({
-            amount: args.amount,
-            currency: args.currency,
-            id: "order_1",
-            receipt: args.receipt,
+            amountMinor: input.amountMinor,
+            currency: input.currency,
+            orderId: input.orderId,
+            paymentSessionId: "session_fake",
           });
         },
       })
     );
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
+    const answer = await response.json();
+    const orderId = expect.stringMatching(BOOKING_ORDER_ID);
+    expect(answer).toEqual({
       booking: { id: "booking_1", status: "pending" },
-      order: { amount: 25_000, currency: "INR", id: "order_1" },
-      razorpay: { key: "rzp_test_public_key", orderId: "order_1" },
+      cashfree: {
+        amount: 25_000,
+        currency: "INR",
+        environment: "sandbox",
+        orderId,
+        paymentSessionId: "session_fake",
+      },
       success: true,
     });
-    expect(operations).toEqual(["provider", "booking:order_1"]);
+    expect(operations).toEqual([
+      [
+        "provider",
+        {
+          amountMinor: 25_000,
+          currency: "INR",
+          customer: {
+            email: "traveller@example.com",
+            id: "account_opaque",
+            name: "A Traveller",
+            phone: "+919999999999",
+          },
+          orderId: answer.cashfree.orderId,
+          tags: { travelers: "2", tripId: "trips_1", tripName: "Kailash Journey" },
+        },
+      ],
+      [
+        "booking",
+        expect.objectContaining({
+          amount: 25_000,
+          currency: "INR",
+          orderId: answer.cashfree.orderId,
+          serverSecret: "server-secret",
+        }),
+      ],
+    ]);
+  });
+
+  test("Asks for a phone number in plain words when the profile has none Cashfree can use", async () => {
+    let providerCalls = 0;
+    const responses = await Promise.all(
+      [null, "", "call me", "98765 43210", "+91 12"].map((phoneNumber) =>
+        handleCreateOrder(
+          request(validBody()),
+          routeOptions({
+            createProviderOrder: () => {
+              providerCalls += 1;
+              return Promise.reject(new Error("must not be called"));
+            },
+            prepareCheckout: () => Promise.resolve(preparedCheckout({ ...customer, phoneNumber })),
+          })
+        )
+      )
+    );
+    for (const response of responses) {
+      expect(response.status).toBe(400);
+    }
+    expect(await responses[0]?.json()).toEqual({
+      error:
+        "Add your phone number with its country code to your profile, for example +91 98765 43210, then try again. The payment page needs it.",
+    });
+    expect(providerCalls).toBe(0);
   });
 
   test("Rejects malformed JSON and invalid traveler counts before dependencies", async () => {
@@ -115,7 +175,7 @@ describe("Create-order route boundary", () => {
       routeOptions({
         createProviderOrder: () => {
           providerCalls += 1;
-          return Promise.resolve({});
+          return Promise.reject(new Error("must not be called"));
         },
         establishIdentity: () => {
           identityCalls += 1;
@@ -125,7 +185,7 @@ describe("Create-order route boundary", () => {
           Promise.resolve({
             blockedBy: [],
             enabled: false,
-            key: "payments.razorpay_new_order",
+            key: "payments.cashfree_new_order",
             reason: "operator_disabled",
           }),
       })
@@ -144,14 +204,14 @@ describe("Create-order route boundary", () => {
       routeOptions({
         createProviderOrder: () => {
           providerCalls += 1;
-          return Promise.resolve({});
+          return Promise.reject(new Error("must not be called"));
         },
         resolvePaymentControl: () => {
           controlChecks += 1;
           return Promise.resolve({
             blockedBy: [],
             enabled: controlChecks === 1,
-            key: "payments.razorpay_new_order",
+            key: "payments.cashfree_new_order",
             reason: controlChecks === 1 ? "configured_default" : "explicit_disabled",
           });
         },
@@ -205,37 +265,14 @@ describe("Create-order route boundary", () => {
       routeOptions({
         createProviderOrder: () => {
           providerCalls += 1;
-          return Promise.resolve({});
+          return Promise.reject(new Error("must not be called"));
         },
-        providerKeyId: "",
+        getProviderConfig: () => null,
       })
     );
 
     expect(response.status).toBe(503);
     expect(providerCalls).toBe(0);
-  });
-
-  test("Writes the pending booking server-to-server for exactly the provider order amount", async () => {
-    const bookingArgs: JsonValue[] = [];
-    const response = await handleCreateOrder(
-      request(validBody()),
-      routeOptions({
-        createPendingBooking: (args) => {
-          bookingArgs.push(args);
-          return Promise.resolve({ booking: { id: "booking_1", status: "pending" } });
-        },
-      })
-    );
-
-    expect(response.status).toBe(200);
-    expect(bookingArgs).toEqual([
-      expect.objectContaining({
-        amount: 25_000,
-        currency: "INR",
-        razorpayOrderId: "order_1",
-        serverSecret: "server-secret",
-      }),
-    ]);
   });
 
   test("Creates no provider order when the payment mutation secret is missing", async () => {
@@ -245,7 +282,7 @@ describe("Create-order route boundary", () => {
       routeOptions({
         createProviderOrder: () => {
           providerCalls += 1;
-          return Promise.resolve({});
+          return Promise.reject(new Error("must not be called"));
         },
         getServerSecret: () => null,
       })
@@ -255,30 +292,27 @@ describe("Create-order route boundary", () => {
     expect(providerCalls).toBe(0);
   });
 
-  test("Rejects provider transport and malformed response failures before booking mutation", async () => {
+  test("Writes no booking when Cashfree fails, and logs nothing the customer sent", async () => {
     let bookingCalls = 0;
-    const createPendingBooking = () => {
-      bookingCalls += 1;
-      return Promise.resolve({ booking: { id: "booking_1", status: "pending" } });
-    };
-    const unavailable = await handleCreateOrder(
-      request(validBody()),
-      routeOptions({
-        createPendingBooking,
-        createProviderOrder: () => Promise.reject(new Error("provider unavailable")),
-      })
-    );
-    const malformed = await handleCreateOrder(
-      request(validBody()),
-      routeOptions({
-        createPendingBooking,
-        createProviderOrder: () => Promise.resolve({ id: "unchecked-order" }),
-      })
-    );
+    const logs: string[] = [];
+    const { deps } = routeOptions({
+      createPendingBooking: () => {
+        bookingCalls += 1;
+        return Promise.resolve({ booking: { id: "booking_1", status: "pending" } });
+      },
+      createProviderOrder: () => Promise.reject(new Error(`refused ${customer.phoneNumber}`)),
+    });
+    const response = await handleCreateOrder(request(validBody()), {
+      deps,
+      logFailure: (message) => logs.push(message),
+    });
 
-    expect(unavailable.status).toBe(503);
-    expect(malformed.status).toBe(503);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({
+      error: "Payment gateway error. Please try again later.",
+    });
     expect(bookingCalls).toBe(0);
+    expect(logs).toEqual(["Create order error: provider_unavailable, Error"]);
   });
 
   test("Keeps a pending-booking mutation failure separate from provider failure", async () => {
@@ -318,14 +352,5 @@ describe("Create-order route boundary", () => {
 
     expect(response.status).toBe(403);
     expect(dependencyCalls).toBe(0);
-  });
-
-  test("Validates all provider fields instead of accepting an unchecked cast", () => {
-    expect(() =>
-      parseRazorpayOrder(
-        { amount: 99, currency: "INR", id: "order_1", receipt: "receipt_1" },
-        { amount: 100, currency: "INR", receipt: "receipt_1" }
-      )
-    ).toThrow("provider_unavailable");
   });
 });

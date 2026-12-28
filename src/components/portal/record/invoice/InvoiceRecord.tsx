@@ -3,6 +3,7 @@
 import { api } from "@convex/_generated/api";
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
 import { useTrackedQuery } from "@/lib/portal/trackedConvexSubscriptions";
+import { PaymentLinksSection } from "../../paymentLinks/PaymentLinksSection";
 import type { PortalInvoiceListRow } from "../../workspace/portalViewTypes";
 import { StatusBadge } from "../../workspace/portalWorkspaceListUi";
 import { JobCardFact } from "../JobCardFact";
@@ -62,6 +63,7 @@ export function InvoiceRecord({ id, workspace }: RecordDocumentProps) {
             title="Invoice"
           />
           <RecordSection facts={paymentFacts(invoice)} title="Payment" />
+          <PaymentLinksSection id={id} invoice={invoice} key={id} />
         </div>
       </RecordBody>
     </>

@@ -64,6 +64,7 @@
           "convex/crm/passengerImportCommit.ts",
           "convex/crm/passportNameScanActions.ts",
           "convex/crm/passportNameScans.ts",
+          "convex/crm/paymentLinkEvents.ts",
           "convex/crm/proposalAttachmentSummary.convex.integration.ts",
           "convex/crm/settings.ts",
           "convex/customerApp.ts",
@@ -71,7 +72,8 @@
           "convex/sacredBharatEditionEvents.convex.integration.ts",
           "src/components/portal/workspace/modals/CommercialFileUploadEditor.tsx",
           "src/components/portal/workspace/officeCheckIn/OfficeStaffDialog.tsx",
-          "src/lib/portal/passengerImportClient.ts"
+          "src/lib/portal/passengerImportClient.ts",
+          "src/lib/cashfree/webhook.ts"
         ],
         "rules": ["react-doctor/async-await-in-loop"]
       },
@@ -177,6 +179,7 @@
           "convex/crm/operationalControls.convex.integration.ts",
           "convex/crm/ops.ts",
           "convex/crm/passportNameScan.convex.integration.ts",
+          "convex/crm/paymentLinks.convex.integration.ts",
           "convex/crm/postTourFeedback.convex.integration.ts",
           "convex/crm/postTourReports.convex.integration.ts",
           "convex/crm/proposalAttachmentSummary.convex.integration.ts",

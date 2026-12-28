@@ -36,6 +36,36 @@
       "functionsMinimumPercent": 86.67
     },
     {
+      "path": "src/lib/cashfree/bookingOrders.ts",
+      "risk": "booking order amount and payment check",
+      "linesMinimumPercent": 100,
+      "functionsMinimumPercent": 100
+    },
+    {
+      "path": "src/lib/cashfree/client.ts",
+      "risk": "payment provider calls and settings",
+      "linesMinimumPercent": 100,
+      "functionsMinimumPercent": 100
+    },
+    {
+      "path": "src/lib/cashfree/money.ts",
+      "risk": "exact rupee and paise conversion",
+      "linesMinimumPercent": 100,
+      "functionsMinimumPercent": 100
+    },
+    {
+      "path": "src/lib/cashfree/webhook.ts",
+      "risk": "payment and refund event routing",
+      "linesMinimumPercent": 98,
+      "functionsMinimumPercent": 100
+    },
+    {
+      "path": "src/lib/cashfree/webhookSignature.ts",
+      "risk": "payment webhook authenticity",
+      "linesMinimumPercent": 100,
+      "functionsMinimumPercent": 100
+    },
+    {
       "path": "src/lib/paymentVerification.ts",
       "risk": "payment verification",
       "linesMinimumPercent": 97.22,
@@ -53,12 +83,33 @@
       "testFile": "src/lib/paymentVerification.test.js",
       "risk": "payment verification",
       "requiredTestNames": [
-        "Returns 400 when Razorpay fields are missing",
+        "Returns 400 when the order id is missing",
         "Confirms a valid checkout with a stable recovery event identity",
-        "Returns 400 for invalid Razorpay signature before confirming",
+        "Returns 404 for a booking that is not the customer's before asking Cashfree",
+        "Does not confirm while no payment has gone through",
         "Returns 500 when PAYMENT_MUTATION_SECRET is missing",
         "Treats a whitespace-only PAYMENT_MUTATION_SECRET as missing",
-        "Returns 500 when booking confirmation fails after signature verification"
+        "Returns 500 when booking confirmation fails after payment verification"
+      ]
+    },
+    {
+      "testFile": "src/lib/cashfree/webhook.test.ts",
+      "risk": "payment and refund event routing",
+      "requiredTestNames": [
+        "matches one made by another tool over the timestamp and the exact body",
+        "a successful payment confirms for the order amount, not what the card was charged",
+        "a refund says the same thing whichever event brings it and however its ids are written",
+        "a payment on any other order goes to the links, with its link when named",
+        "a refund without an order asks the bookings first, and the links only when no booking has it"
+      ]
+    },
+    {
+      "testFile": "src/app/api/webhooks/cashfree/route.test.ts",
+      "risk": "payment webhook authenticity and retries",
+      "requiredTestNames": [
+        "applies a signed event, and the same event again, with 200",
+        "answers 500 to a failed write so Cashfree retries, without repeating the cause",
+        "answers 503 while the payment mutation secret is missing or refused"
       ]
     },
     {

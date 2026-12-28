@@ -109,6 +109,21 @@ const ROUTE_DEFINITIONS = {
     methods: ["POST"],
     responseMode: "json",
   },
+  "/api/portal/payment-links": {
+    family: "payments",
+    methods: ["POST"],
+    responseMode: "json",
+  },
+  "/api/portal/payment-links/[linkId]/cancel": {
+    family: "payments",
+    methods: ["POST"],
+    responseMode: "json",
+  },
+  "/api/portal/payment-links/[linkId]/check": {
+    family: "payments",
+    methods: ["POST"],
+    responseMode: "json",
+  },
   "/api/portal/post-tour/photos": {
     family: "staff-files",
     methods: ["POST"],
@@ -144,7 +159,7 @@ const ROUTE_DEFINITIONS = {
     methods: ["POST"],
     responseMode: "json",
   },
-  "/api/webhooks/razorpay": {
+  "/api/webhooks/cashfree": {
     family: "payments",
     methods: ["POST"],
     responseMode: "json",

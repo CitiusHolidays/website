@@ -32,7 +32,7 @@ payload.
 In scope are this repository, its deployed Citius web application, Convex functions and data
 access rules, authentication/session boundaries, CRM and account APIs, payment webhooks, and
 production configuration that is maintained by Citius. Third-party providers (Vercel, Convex,
-Resend, Razorpay, Sanity, and identity providers) are in scope only for a Citius integration
+Resend, Cashfree, Sanity, and identity providers) are in scope only for a Citius integration
 mistake; report a provider-native vulnerability through that provider's own program as well.
 
 Out of scope are denial-of-service testing, social engineering, physical attacks, spam, bulk
