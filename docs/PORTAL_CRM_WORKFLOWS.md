@@ -609,11 +609,15 @@ Leave approvals are two-stage:
 
 On the Leave page a request stands once. While it waits for the person who looks, it is in **Waiting for approval**; every other request is in the table. Both give the same actions to the same people: the next approval is a button, and later stages, Edit, Reject and Delete are under More. Stage and dates are short words, with the whole text on hover, for a screen reader and, for the stage, on a touch screen. The table's **End date** column, off at first, gives the whole date. **My leave balances** is a closed row for a person with requests to approve and open for everybody else.
 
+The named head approver and final authority can decide whatever their role. When a person has no head approver, the Directors and Admins, who take the first step then, are told about the request.
+
+An approval covers the days it was given for. A pending request that is moved to other days, made longer or changed to another type after an approval goes back to the head approver; fewer of the same days keep the approval. A day that a person already asked for, or already has off, cannot be asked for again until the first request is rejected or deleted.
+
 One approval must never complete both stages. HR does not approve the head stage unless HR is the assigned head approver or an Admin/Director override is being used.
 
 Leave head approver defaults come from staff profile or leave matrix data, with a manual staff override still available. The Settings allowlist hides Sync leave approvers from matrix, but the matrix-backed column and manual override remain part of the model.
 
-The leave balance follows the approved leave. Deleting an approved leave returns its days to the fiscal year and leave type they were taken from, and changing its dates or type moves them. A fiscal year that has lapsed stays at 0 available.
+The leave balance follows the approved leave. Deleting an approved leave returns its days to the fiscal year and leave type they were taken from, and changing its dates or type moves them. A change that needs more days, or another year or type, is refused when that balance is too small; the days the leave already has count towards it. What is left is the opening and accrued days less the used ones; the carried forward and encashable figures say what may become of the opening days at the end of the year and are not counted again. A fiscal year that has lapsed stays at 0 available.
 
 Unused Casual/Sick leave lapses automatically on 31 March IST through `convex/crons.ts` -> `convex/crm/leaveLapse.ts`. The operation pages a fixed active-staff cutoff and reports queued/running/completed/failed state with processed/lapsed counts. An authorized manual start must supply the explicit consecutive fiscal year (for example, `2025-2026`); it never falls back to a historical year. Replays and overlapping automatic/manual starts reuse the current fiscal-year run.
 
