@@ -358,4 +358,49 @@ describe("Protected inbound intent route", () => {
     expect(response.status).toBe(400);
     expect(calls).toBe(0);
   });
+
+  const PHONE_PARITY_CASES: [string, string, boolean][] = [
+    ["spaced Indian mobile", "98765 43210", true],
+    ["Indian mobile with country code", "+91 98765 43210", true],
+    ["Indian mobile with trunk prefix", "09876543210", true],
+    ["UAE mobile", "+971 50 123 4567", true],
+    ["US mobile", "+1 (555) 123-4567", true],
+    ["US mobile with parentheses", "(555) 123-4567", true],
+    ["leading dot", ".9876543210", false],
+    ["leading hyphen", "-9876543210", false],
+    ["embedded newline", "98765\n43210", false],
+    ["embedded tab", "98765\t43210", false],
+    ["six digits", "123456", false],
+    ["sixteen digits", "1111111111111111", false],
+    ["oversized padded phone", `1${" ".repeat(10_000)}234567`, false],
+    ["oversized dotted phone", `1${".".repeat(55)}234567`, false],
+  ];
+
+  test.each(PHONE_PARITY_CASES)(
+    "applies the shared phone rule to %s",
+    async (_label, contactMobile, accepted) => {
+      configureGateway();
+      let calls = 0;
+      const response = await handleInboundIntentRequest(
+        request({ ...validBody(), contactMobile }),
+        {
+          checkRateLimit: () => ({ allowed: true, remaining: 1 }),
+          fetchMutationImpl: fakeMutation(
+            { intentId: "inboundQueryIntents_phone", status: "created" },
+            () => {
+              calls += 1;
+            }
+          ),
+        }
+      );
+
+      expect(response.status).toBe(accepted ? 201 : 400);
+      expect(calls).toBe(accepted ? 1 : 0);
+      if (!accepted) {
+        expect(await response.json()).toMatchObject({
+          error: "Please provide a valid mobile number.",
+        });
+      }
+    }
+  );
 });

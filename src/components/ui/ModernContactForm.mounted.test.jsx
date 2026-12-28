@@ -373,6 +373,54 @@ describe("Mounted contact intent", () => {
     await act(async () => root.unmount());
   });
 
+  test("Issues a fresh idempotency key when a retry edits the enquiry", async () => {
+    const calls = [];
+    globalThis.fetch = mock((_url, options) => {
+      calls.push(options);
+      return Promise.resolve(
+        Response.json({ error: "Enquiry service is temporarily unavailable." }, { status: 503 })
+      );
+    });
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () => root.render(<ModernContactForm />));
+
+    await act(() => {
+      setInputValue(container.querySelector('input[name="name"]'), "A Traveller");
+      setInputValue(container.querySelector('input[name="email"]'), "old@example.com");
+      setInputValue(container.querySelector('input[name="subject"]'), "Kerala journey");
+      setInputValue(container.querySelector('textarea[name="message"]'), "Please contact me.");
+      container.querySelector('input[name="consent"]').click();
+    });
+    const submit = async () => {
+      await act(async () => {
+        container
+          .querySelector("form")
+          .dispatchEvent(new dom.window.Event("submit", { bubbles: true, cancelable: true }));
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+    };
+    await submit();
+    expect(calls).toHaveLength(1);
+
+    await submit();
+    expect(calls).toHaveLength(2);
+    expect(calls[1].headers["Idempotency-Key"]).toBe(calls[0].headers["Idempotency-Key"]);
+
+    await act(() => {
+      setInputValue(container.querySelector('input[name="email"]'), "new@example.com");
+    });
+    await submit();
+    expect(calls).toHaveLength(3);
+    expect(calls[2].headers["Idempotency-Key"]).not.toBe(calls[1].headers["Idempotency-Key"]);
+    expect(JSON.parse(calls[2].body)).toMatchObject({ contactEmail: "new@example.com" });
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
   test("Does not render an arbitrary enquiry error body", async () => {
     const privateFailure = "gateway secret-value escaped";
     globalThis.fetch = mock(() =>

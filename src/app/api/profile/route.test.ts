@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { PHONE_NUMBER_MESSAGE } from "@/lib/contact/phoneNumber";
 
 const calls: string[] = [];
 
@@ -57,5 +58,34 @@ describe("Profile route", () => {
     const response = await put({ "Sec-Fetch-Site": "same-origin" }, "call me");
     expect(response.status).toBe(400);
     expect(calls).toEqual(["query"]);
+  });
+});
+
+const PHONE_PARITY_CASES: [string, string, boolean][] = [
+  ["spaced Indian mobile", "98765 43210", true],
+  ["Indian mobile with country code", "+91 98765 43210", true],
+  ["Indian mobile with trunk prefix", "09876543210", true],
+  ["UAE mobile", "+971 50 123 4567", true],
+  ["US mobile", "+1 (555) 123-4567", true],
+  ["US mobile with parentheses", "(555) 123-4567", true],
+  ["leading dot", ".9876543210", false],
+  ["leading hyphen", "-9876543210", false],
+  ["embedded newline", "98765\n43210", false],
+  ["embedded tab", "98765\t43210", false],
+  ["six digits", "123456", false],
+  ["sixteen digits", "1111111111111111", false],
+  ["oversized padded phone", `1${" ".repeat(10_000)}234567`, false],
+  ["oversized dotted phone", `1${".".repeat(55)}234567`, false],
+];
+
+describe("Profile route phone parity with the shared phone rule", () => {
+  test.each(PHONE_PARITY_CASES)("handles %s", async (_label, phoneNumber, accepted) => {
+    const response = await put({ "Sec-Fetch-Site": "same-origin" }, phoneNumber);
+
+    expect(response.status).toBe(accepted ? 200 : 400);
+    expect(calls).toEqual(accepted ? ["query", "mutation"] : ["query"]);
+    if (!accepted) {
+      expect(await response.json()).toEqual({ error: PHONE_NUMBER_MESSAGE });
+    }
   });
 });

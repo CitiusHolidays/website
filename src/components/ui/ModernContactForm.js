@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useEffect, useReducer, useRef } from "react";
 import { isPhoneNumber, PHONE_NUMBER_MESSAGE } from "@/lib/contact/phoneNumber";
+import { submissionIdentity } from "@/lib/contact/submissionIdentity";
 import { formatContactSubmissionError, readJsonError } from "@/lib/userFacingErrors";
 import AnimatedSubmitButton from "./AnimatedSubmitButton";
 import TurnstileWidget from "./TurnstileWidget";
@@ -212,7 +213,7 @@ function useModernContactForm(initialValues) {
   const formLoadedAtRef = useRef(0);
   const formRef = useRef(null);
   const submittingRef = useRef(false);
-  const submissionKeyRef = useRef("");
+  const submissionRef = useRef(null);
 
   const messageRef = useRef(null);
 
@@ -233,7 +234,6 @@ function useModernContactForm(initialValues) {
 
   useEffect(() => {
     formLoadedAtRef.current = Date.now();
-    submissionKeyRef.current = crypto.randomUUID();
     if (messageRef.current) {
       messageRef.current.style.height = "auto";
       messageRef.current.style.height = `${messageRef.current.scrollHeight}px`;
@@ -285,22 +285,25 @@ function useModernContactForm(initialValues) {
     turnstileTokenRef.current = "";
     try {
       const { company, ...fields } = formValues;
+      const payload = {
+        clientName: fields.name,
+        company,
+        consent: fields.consent,
+        contactEmail: fields.email,
+        contactMobile: fields.phone || undefined,
+        destination: fields.destination || undefined,
+        formLoadedAt: formLoadedAtRef.current,
+        notes: `Subject: ${fields.subject}\n\n${fields.message}`,
+        source: "Website",
+        turnstileToken: turnstileToken || undefined,
+      };
+      const submission = submissionIdentity(submissionRef.current, payload);
+      submissionRef.current = submission;
       const response = await fetch("/api/inbound-intents", {
-        body: JSON.stringify({
-          clientName: fields.name,
-          company,
-          consent: fields.consent,
-          contactEmail: fields.email,
-          contactMobile: fields.phone || undefined,
-          destination: fields.destination || undefined,
-          formLoadedAt: formLoadedAtRef.current,
-          notes: `Subject: ${fields.subject}\n\n${fields.message}`,
-          source: "Website",
-          turnstileToken: turnstileToken || undefined,
-        }),
+        body: JSON.stringify(payload),
         headers: {
           "Content-Type": "application/json",
-          "Idempotency-Key": submissionKeyRef.current,
+          "Idempotency-Key": submission.key,
         },
         method: "POST",
       });
@@ -308,7 +311,7 @@ function useModernContactForm(initialValues) {
       if (response.ok) {
         dispatch({ type: "SUBMIT_SUCCESS" });
         formLoadedAtRef.current = Date.now();
-        submissionKeyRef.current = crypto.randomUUID();
+        submissionRef.current = null;
       } else {
         const message = formatContactSubmissionError({
           message: await readJsonError(response),

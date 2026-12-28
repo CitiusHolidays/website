@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { PHONE_NUMBER_MESSAGE } from "./contact/phoneNumber";
 import {
   formatConciergeResponseError,
   formatContactSubmissionError,
@@ -19,6 +20,12 @@ describe("Stable user-facing error mapping", () => {
     expect(formatProfileUpdateError({ status: 401 })).toContain("Sign in again");
     expect(formatConciergeResponseError(413)).toContain("Shorten it");
     expect(formatJourneyPlannerResponseError(429)).toContain("try again shortly");
+  });
+
+  test("Keeps the profile phone validation message intact", () => {
+    expect(formatProfileUpdateError({ message: PHONE_NUMBER_MESSAGE, status: 400 })).toBe(
+      PHONE_NUMBER_MESSAGE
+    );
   });
 
   test("Never exposes arbitrary server or exception messages", () => {

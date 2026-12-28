@@ -2,6 +2,7 @@
 
 import { AnimatePresence, m, useIsPresent, useReducedMotion } from "motion/react";
 import { useId, useRef, useState } from "react";
+import { submissionIdentity } from "@/lib/contact/submissionIdentity";
 import {
   describeSacredBharatIntentContext,
   normalizeSacredBharatIntentContext,
@@ -459,7 +460,7 @@ function InboundContactHandoff({ sacredBharatContext, source, successMessage, tr
   const phoneIconRef = useRef(null);
   const triggerIconMotion = useAnimatedIconTrigger(phoneIconRef, chevronIconRef);
   const sending = useRef(false);
-  const submissionKey = useRef("");
+  const submission = useRef(null);
   const turnstileToken = useRef("");
   const disclosureMotion = conciergeHandoffDisclosureMotion(shouldReduceMotion);
 
@@ -467,9 +468,6 @@ function InboundContactHandoff({ sacredBharatContext, source, successMessage, tr
     const nextExpanded = !expanded;
     if (nextExpanded) {
       formLoadedAt.current = Date.now();
-      if (!(isSacredBharat || submissionKey.current)) {
-        submissionKey.current = crypto.randomUUID();
-      }
     }
     setExpanded(nextExpanded);
   };
@@ -517,10 +515,14 @@ function InboundContactHandoff({ sacredBharatContext, source, successMessage, tr
     });
     // Cloudflare accepts a token once, so every send uses it up, a failed one too.
     turnstileToken.current = "";
-    submissionKey.current = isSacredBharat
-      ? await replaySafeSacredSubmissionKey(sacredBharatContext, payload)
-      : submissionKey.current || crypto.randomUUID();
-    const activeSubmissionKey = submissionKey.current;
+    let activeSubmissionKey;
+    if (isSacredBharat) {
+      activeSubmissionKey = await replaySafeSacredSubmissionKey(sacredBharatContext, payload);
+    } else {
+      const identity = submissionIdentity(submission.current, payload);
+      submission.current = identity;
+      activeSubmissionKey = identity.key;
+    }
     return sendInboundHandoff(payload, activeSubmissionKey)
       .then((result) => {
         if (!result.ok) {
@@ -531,9 +533,8 @@ function InboundContactHandoff({ sacredBharatContext, source, successMessage, tr
         formLoadedAt.current = Date.now();
         if (isSacredBharat) {
           clearSacredSubmissionKey(sacredBharatContext, activeSubmissionKey);
-          submissionKey.current = "";
         } else {
-          submissionKey.current = crypto.randomUUID();
+          submission.current = null;
         }
         setStatus({
           message: successMessage,
