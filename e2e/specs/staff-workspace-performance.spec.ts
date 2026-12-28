@@ -94,7 +94,12 @@ const SCENARIOS: PerformanceScenario[] = [
   },
 ];
 
+/**
+ * Starts counting once Home has finished loading. Counted from any earlier, Home's own late files went
+ * on the next page's bill: 142 to 275 KB for a page that takes 132 KB.
+ */
 async function resetBrowserMetrics(page: import("@playwright/test").Page) {
+  await page.waitForLoadState("networkidle");
   await page.evaluate(() => {
     performance.clearMarks();
     performance.clearMeasures();
