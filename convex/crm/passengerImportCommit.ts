@@ -9,18 +9,20 @@ import type { ActionCtx } from "../_generated/server";
 import { mergePassportPayloads } from "../lib/encryption";
 import { propertiesWhen } from "../lib/runtimeValues";
 import { passengerImportBatchCount, passengerImportBatchRowCount } from "./importBatchPolicy";
+import { newPnrSeatsForRows } from "./importProcessor";
 import {
   chunkRows,
   IMPORT_BATCH_SIZE,
   type InternalPassengerImportRow,
   mergeRoomSummaries,
+  type OtherRowsOfSheet,
   type PublicPassengerImportRow,
+  type PublicSheetMate,
+  prepareOtherRows,
   preparePassengerRows,
-  sheetPassportNumbers,
 } from "./importRows";
 import {
   classifyImportError,
-  GUEST_ON_ANOTHER_ROW_MESSAGE,
   IMPORT_CONFLICT_MESSAGE,
   type ImportBatchResult,
   passportHashesOf,
@@ -95,6 +97,8 @@ export interface PassengerImportCommitArgs {
   operation?: PassengerImportOperationManifest;
   /** The passport numbers on the rows of the same sheet that come in other batches. */
   otherPassportNumbers?: string[];
+  /** The rows of those batches that share a name with a row here. */
+  otherRows?: PublicSheetMate[];
   rows: PublicPassengerImportRow[];
 }
 
@@ -127,10 +131,13 @@ type PassengerImportBatchClaim = Awaited<
 >;
 type StoredPassengerImportBatch = Awaited<ReturnType<typeof getPassengerImportBatchResultHandler>>;
 
+/** What the preview found for each row: the import saves what the import window showed. */
+type PreviewedRows = Map<string, PassengerImportPreview["rows"][number]>;
+
 /**
- * What the batch knows about the Job Card's guests: what the preview found, kept up to date with
- * the rows it has committed since. Each row's preview match stays its own; only rows that previewed
- * with nobody can follow an earlier row of this batch by name or import key.
+ * What rows committed earlier in this batch changed, so a row the preview could not know about yet
+ * follows them: the guest an earlier same-name row gave its number to, and the guests written
+ * under the name keys other rows of the batch share.
  */
 interface RowMatchState {
   /** All same-batch guests by passport number, one entry per row that wrote one. */
@@ -138,56 +145,13 @@ interface RowMatchState {
     string,
     Array<{ row: InternalPassengerImportRow; travellerId: Id<"travellers"> }>
   >;
-  byImportKey: Map<string, Id<"travellers">>;
-  /** The guest each row means by its name alone. */
-  meant: Map<string, Id<"travellers">>;
-  /** Every guest each row can mean by its name; one row can name several. */
+  /** Every guest this batch wrote or updated under a name key other rows share. */
   named: Map<string, Set<Id<"travellers">>>;
-  /** The guest the preview matched to each row by its own passport number. */
-  numberMatches: Map<string, Id<"travellers">>;
-  /** Why the preview refused a row. Nothing an earlier row of the batch does makes it safe. */
-  refused: Map<string, string>;
   rows: InternalPassengerImportRow[];
-  /** The guests whose own number was on the sheet and saved before this batch. */
-  withNumberOnSheet: Set<Id<"travellers">>;
 }
 
-function matchStateFrom(
-  preview: PassengerImportPreview,
-  rows: InternalPassengerImportRow[]
-): RowMatchState {
-  const state: RowMatchState = {
-    batchNumberMatches: new Map(),
-    byImportKey: new Map(),
-    meant: new Map(),
-    named: new Map(),
-    numberMatches: new Map(),
-    refused: new Map(),
-    rows,
-    withNumberOnSheet: new Set(preview.guestsWithNumberOnSheet),
-  };
-  const rowById = new Map(rows.map((row) => [row.id, row]));
-  for (const { action, basis, id, message, sameNameTravellerIds, travellerId } of preview.rows) {
-    const row = rowById.get(id);
-    if (!row) {
-      continue;
-    }
-    state.named.set(id, new Set(sameNameTravellerIds));
-    if (action === "refuse" && message) {
-      state.refused.set(id, message);
-    }
-    if (!travellerId) {
-      continue;
-    }
-    if (basis === "importKey") {
-      state.byImportKey.set(row.importKey, travellerId);
-    } else if (basis === "passport") {
-      state.numberMatches.set(id, travellerId);
-    } else {
-      state.meant.set(id, travellerId);
-    }
-  }
-  return state;
+function matchStateFrom(rows: InternalPassengerImportRow[]): RowMatchState {
+  return { batchNumberMatches: new Map(), named: new Map(), rows };
 }
 
 function operationKinds(rows: PublicPassengerImportRow[]) {
@@ -287,33 +251,30 @@ function batchNumberMatchIds(state: RowMatchState, row: InternalPassengerImportR
 }
 
 /**
- * The guest a row means, by number, by import key and then by name, as the preview found them or an
- * earlier row of the batch made them. Two kinds of row are refused, because the wrong guest could
- * lose their details: one that only its name ties to several guests, and one with a number nobody
- * has for a guest whose own number is on another row.
+ * The guest a row means: the preview's decision is authoritative for refused and update rows. A row
+ * the preview adds only follows an earlier row of this batch when that row wrote the same guest
+ * under the same name and passport number; several same-name guests written by this batch make its
+ * name too ambiguous to add another.
  */
-function expectedTravellerId(state: RowMatchState, row: InternalPassengerImportRow) {
-  const refusal = state.refused.get(row.id);
-  if (refusal) {
-    throw new ConvexError(refusal);
+function expectedTravellerId(
+  state: RowMatchState,
+  previewed: PreviewedRows,
+  row: InternalPassengerImportRow
+) {
+  const found = previewed.get(row.id);
+  if (found?.action === "refuse") {
+    throw new ConvexError(found.message ?? SAME_NAME_GUESTS_MESSAGE);
   }
-  const previewNumber = state.numberMatches.get(row.id);
-  if (previewNumber) {
-    return previewNumber;
+  if (found?.action === "update" && found.travellerId) {
+    return found.travellerId;
   }
   const batchNumberMatches = batchNumberMatchIds(state, row);
   if (batchNumberMatches.size === 1) {
     return [...batchNumberMatches][0];
   }
-  const keyed = state.byImportKey.get(row.importKey);
-  if (!keyed && (batchNumberMatches.size > 1 || (state.named.get(row.id)?.size ?? 0) > 1)) {
+  if (batchNumberMatches.size > 1 || (state.named.get(row.id)?.size ?? 0) > 1) {
     throw new ConvexError(SAME_NAME_GUESTS_MESSAGE);
   }
-  const match = keyed ?? state.meant.get(row.id);
-  if (match && row.passportNumberHash && state.withNumberOnSheet.has(match)) {
-    throw new ConvexError(GUEST_ON_ANOTHER_ROW_MESSAGE);
-  }
-  return match;
 }
 
 /** A committed row can add a guest or give one another name, which other rows then have too. */
@@ -326,9 +287,6 @@ function recordGuestName(
   for (const row of state.rows) {
     if ([...sharedNameKeys(row)].some((key) => keys.has(key))) {
       state.named.set(row.id, (state.named.get(row.id) ?? new Set()).add(travellerId));
-    }
-    if (sameTravellerName(row, saved)) {
-      state.meant.set(row.id, travellerId);
     }
   }
 }
@@ -396,6 +354,7 @@ async function commitRow(
   ctx: ActionCtx,
   args: {
     access: PortalAccess;
+    initialPnrSeats?: Array<{ pnrCode: string; seatCount: number }>;
     jobCardId: Id<"jobCards">;
     matchDecision: PassengerImportMatchDecision;
     operationBatch: PassengerImportOperationBatch;
@@ -433,12 +392,15 @@ async function commitPreparedRow(
   rowIndex: number,
   row: InternalPassengerImportRow,
   state: RowMatchState,
+  previewed: PreviewedRows,
+  initialPnrSeats: Array<{ pnrCode: string; seatCount: number }>,
   result: ImportBatchResult
 ) {
   try {
-    const matchId = expectedTravellerId(state, row);
+    const matchId = expectedTravellerId(state, previewed, row);
     const rowResult = await commitRow(ctx, {
       access,
+      ...propertiesWhen(initialPnrSeats.length > 0, () => ({ initialPnrSeats })),
       jobCardId,
       matchDecision: matchId ? { action: "update", travellerId: matchId } : { action: "create" },
       operationBatch: { batchId, batchIndex, operationId },
@@ -514,7 +476,7 @@ async function processClaimedBatch(
   batchIndex: number,
   batchId: string,
   batch: InternalPassengerImportRow[],
-  otherPassportNumbers: ReturnType<typeof sheetPassportNumbers>
+  otherRowsOfSheet: OtherRowsOfSheet
 ) {
   const claimBatch = async (attempt: number): Promise<PassengerImportBatchClaim> => {
     const claim: PassengerImportBatchClaim = await ctx.runMutation(
@@ -551,13 +513,6 @@ async function processClaimedBatch(
       const row = batch[rowIndexOf(batchId, id)];
       return row ? [failedRowResult(row, message)] : [];
     });
-  if (claim.mode === "replay") {
-    if (earlier?.status !== "completed") {
-      throw new ConvexError("Completed passenger import receipt has no completed batch ledger");
-    }
-    return { ...earlier, rowResults: failedBefore(earlier.errors) };
-  }
-  const resumed = earlier && resumeImportBatch(earlier, batch.length);
   const receiptConflictedRowIds = (earlier?.errors ?? []).flatMap(({ id, message }) => {
     if (message !== IMPORT_CONFLICT_MESSAGE) {
       return [];
@@ -575,11 +530,29 @@ async function processClaimedBatch(
       })),
       jobCardId,
       operationId,
-      otherPassportNumbers,
+      ...otherRowsOfSheet,
       rows: batch,
     }
   );
-  const state = matchStateFrom(preview, batch);
+  if (claim.mode === "replay") {
+    if (earlier?.status !== "completed") {
+      throw new ConvexError("Completed passenger import receipt has no completed batch ledger");
+    }
+    // The receipt answers a request that comes twice. Once a guest it saved is gone, staff deleted
+    // them and import the sheet to have them back, as the import window says it will.
+    const failedRows = new Set(earlier.errors.map(({ id }) => rowIndexOf(batchId, id)));
+    const isGuestGone = preview.rows.some(
+      ({ action }, index) => action === "create" && !failedRows.has(index)
+    );
+    if (!isGuestGone) {
+      return { ...earlier, rowResults: failedBefore(earlier.errors) };
+    }
+  }
+  const resumed =
+    claim.mode === "resume" && earlier ? resumeImportBatch(earlier, batch.length) : null;
+  const state = matchStateFrom(batch);
+  const previewed: PreviewedRows = new Map(preview.rows.map((row) => [row.id, row]));
+  const initialPnrSeats = newPnrSeatsForRows(batch);
   const result = resumed ? resumed.result : emptyBatchResult(batchId, batch.length);
   result.rowResults = failedBefore(result.errors);
   for (const [rowIndex, row] of batch.entries()) {
@@ -597,6 +570,8 @@ async function processClaimedBatch(
       rowIndex,
       row,
       state,
+      previewed,
+      initialPnrSeats,
       result
     );
   }
@@ -685,7 +660,7 @@ export async function commitPassengerImportAction(
     total: manifest ? manifest.total : preparedRows.length,
   });
   const batchResults: ImportBatchResult[] = [];
-  const otherPassportNumbers = sheetPassportNumbers(args.otherPassportNumbers);
+  const otherRowsOfSheet = prepareOtherRows(args);
   for (const [index, batch] of batches.entries()) {
     const batchIndex = firstBatchIndex + index;
     const batchId = batchIds[index] ?? stableImportBatchId(args.jobCardId, batchIndex, batch);
@@ -698,7 +673,7 @@ export async function commitPassengerImportAction(
       batchIndex,
       batchId,
       batch,
-      otherPassportNumbers
+      otherRowsOfSheet
     );
     batchResults.push(result);
   }

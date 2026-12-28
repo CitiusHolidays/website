@@ -43,6 +43,7 @@ import {
   passengerExportPassportPageValidator,
   passengerExportSourcePageValidator,
 } from "./passengerExportSourceContract";
+import { sheetMateValidator, sheetPassportNumberValidator } from "./passengerImportMatching";
 import {
   beginPassengerImportOperationHandler,
   completePassengerImportOperationHandler,
@@ -63,7 +64,6 @@ import {
   passengerImportMatchDecisionValidator,
   passengerImportOperationBatchValidator,
   previewPassengerImportRowsHandler,
-  sheetPassportNumberValidator,
 } from "./passengerImportRows";
 import { resolveImportedGuardianLinksHandler } from "./travellerGuardians";
 
@@ -74,6 +74,7 @@ export const previewPassengerImportRows = internalQuery({
     jobCardId: v.id("jobCards"),
     operationId: v.optional(v.id("passengerImportOperations")),
     otherPassportNumbers: v.optional(v.array(sheetPassportNumberValidator)),
+    otherRows: v.optional(v.array(sheetMateValidator)),
     rows: v.array(internalPassengerImportRow),
     sourceDigest: v.optional(v.string()),
   },
@@ -85,6 +86,7 @@ export const commitPassengerImportRow = internalMutation({
   args: {
     access: portalAccessArgumentValidator,
     expectedTravellerId: v.optional(v.id("travellers")),
+    initialPnrSeats: v.optional(v.array(v.object({ pnrCode: v.string(), seatCount: v.number() }))),
     jobCardId: v.id("jobCards"),
     matchDecision: v.optional(passengerImportMatchDecisionValidator),
     mergedPassportPayload: v.optional(v.string()),

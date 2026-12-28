@@ -45,6 +45,7 @@ The durable operation records total, processed, remaining, created, updated, fai
 Batch failures are classified separately:
 
 - Retryable failures are temporary infrastructure outcomes such as timeouts, rate limits, unavailable services, or conflicts. Retry the same operation and batch identity.
+- A receipt answers a request that comes twice without writing again. When a guest that the batch saved has been deleted since, the batch is imported again, so uploading the same sheet brings them back.
 - Terminal failures are invalid or unrecoverable row outcomes. Correct the source content; do not manufacture a new identity merely to bypass the receipt.
 
 Each row is atomic. A later Visa, Passport, PNR, Vendor, Ticket, or metric-scheduling failure rolls back that row instead of leaving partial dependent data.
@@ -60,21 +61,62 @@ number is found whether it was saved with spaces or without. An import key that 
 counts as the name. The name is the full name, or for a row without a number the surname and given
 names in either order. A row that finds nobody adds a guest.
 
+Two rows with one name are two people. Each saved guest goes to one row at most: the row that fits
+their birth date and phone best, then the first. The other row adds a guest. Where only one row has the
+name of the only guest with it, the row can bring that guest a new phone or a corrected birth date, but
+when both differ it adds a guest. A row with another passport number than the guest's adds a guest too,
+unless the birth date is the same: then the passport is a new one.
+
 Import refuses two kinds of row, because the wrong guest could lose their passport details. A refused
 row changes nobody and adds nobody. The preview and the reconciliation report both give the reason.
 
 | Refused row | What to do |
 | --- | --- |
 | Neither its number nor its import key belongs to a guest, and two or more guests have its name: the same full name, or the same surname and given names in either order | Give the row the passport number saved for the right guest, or change the guest on the Job Card |
-| No guest has its number, and the guest it fits has their own saved number on another row of the sheet | Add the person to the Job Card with that number, then import again |
+| No guest has its number, the guest it fits has their own saved number on another row of the sheet, and neither birth date nor phone shows that they are two people | Add the person to the Job Card with that number, then import again |
 
 A row that finds its guest can also change their full name, surname or given names. If the guest's
 passport was verified, the check then goes back to pending, even when the details stay as they are. The
 preview and the report say that the name changed and that staff must check the passport again. A row
 for a guest with no verified passport changes the name without a message.
 
-The browser sends each 50-row request the passport numbers of the other requests, so the second rule
-covers the whole sheet. The server hashes them on arrival and stores and logs none of them.
+The browser sends each 50-row request the passport numbers of the other requests, and the names, birth
+dates and phones of those rows that share a name with a row in it. So these rules cover the whole sheet. The server hashes them on arrival and stores and logs none of them.
+
+### What a row leaves alone
+
+A column that is missing, or a cell that is blank, changes nothing on a guest who is saved already:
+passport details and status, phone, gender, room, hotel room, guest type, payment type, food, hub,
+special requests, dealer fields, visa status, visa required, visa notes and appointment all stay. A
+value in the sheet still updates them. Only a blank cell in a Travel Batch column does something: it
+takes the guest out of their batch, and a sheet without the column does not. A new guest gets the
+usual values instead (Veg, Client, Company Paid, Twin, visa required, passport `Pending`). The
+passport status becomes `Received` only with a passport number.
+
+A row that names its guest with the surname and the given names in the other order leaves the saved
+order.
+
+### Tickets on the passenger sheet
+
+One PNR code is one PNR on a Job Card, also when a row gives it for both journeys. The row then makes
+two tickets on it. The journeys are saved one after another, and each looks for the guest's group
+ticket on its PNR:
+
+- A ticket with the row's number is the same ticket. A row without a number means the ticket on that
+  PNR whatever number staff typed in.
+- A row with a number fills it in on a ticket that has none. When every ticket there has another
+  number, the row makes a new ticket.
+- A `Pending Issue` ticket becomes `Issued` and takes a seat. Any other status, the cabin class and
+  the typed number stay, and the seat count does not change.
+
+A brand-new PNR starts with a seat for each ticket the row makes on it. An existing PNR is never
+given more seats: a ticket that would go past its Total Seats is refused, and staff raise its Total
+Seats first.
+
+The passenger export joins a guest's PNRs, and their ticket numbers, into one cell with ` / ` between
+them. An import reads such a cell as that many PNRs, ignoring empty pieces. The numbers go with the
+PNRs in order when there are as many of each. Otherwise no saved ticket gets a number, and a new ticket
+keeps the whole cell for staff to sort out.
 
 ### Export identity and states
 
@@ -102,7 +144,8 @@ Editable sources: [Mermaid](../diagrams/passenger-export-operation.mmd) and [Exc
 Every date on the passenger-family sheets prints as `DD-MMM-YYYY` with an English month name,
 such as `05-Jan-2031`. A stored value that is not a real calendar date prints as it is stored. Import
 reads this format in any browser time zone. It still reads the `DD/MM/YYYY` of older exports, ISO
-dates and Excel date cells.
+dates and Excel date cells, and a month name written any other way ("5 January 2031", "Jan 5, 2031").
+An Excel time cell on a flight sheet is the time the sheet shows, too.
 
 The passport and visa sheets carry `PP Valid for Travel Yes /No`. The export decides it from two
 stored dates, with the six-month rule (183 days) of `convex/crm/passportExpiry.ts`, when it writes the

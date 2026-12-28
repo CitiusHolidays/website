@@ -5,32 +5,30 @@ import { propertiesWhen } from "../lib/runtimeValues";
 import {
   buildGuestIndex,
   fitsByNameParts,
-  type GuestIndex,
   importedPassportMessage,
-  isNameOnlyKey,
   PassportMergeNeeded,
   planImportedPassport,
   processImportRows,
   summarizeRoomTypesFromRows,
-  type TravellerMatchBasis,
 } from "./importProcessor";
 import type { internalPassengerImportRow } from "./importRowValidators";
 import {
-  GUEST_ON_ANOTHER_ROW_MESSAGE,
   IMPORT_CONFLICT_MESSAGE,
   IMPORT_PROVENANCE_INCOMPLETE_MESSAGE,
   passportHashesOf,
-  SAME_NAME_GUESTS_MESSAGE,
 } from "./importWorkerPolicy";
 import type { PortalAccess } from "./lib";
 import { patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { storedLastFours } from "./lib/passportFields";
+import { fullNameKey, sameTravellerName } from "./lib/travellerNames";
 import {
-  fullNameKey,
-  sameTravellerName,
-  sharedNameKeys,
-  type TravellerNames,
-} from "./lib/travellerNames";
+  guestsByNumber,
+  matchSheetRows,
+  numberMatchOf,
+  type sheetMateValidator,
+  type sheetPassportNumberValidator,
+  wasIntroducedForName,
+} from "./passengerImportMatching";
 import { type IntroducedPassport, mergeIntroducedPassports } from "./passengerImportOperations";
 import { batchIndexFromServerId } from "./passengerImportReceipts";
 import { canManagePassengerKinds } from "./passengerKindPolicy";
@@ -42,6 +40,7 @@ import {
 } from "./tourManagerGroupScope";
 
 type PassengerImportRow = Infer<typeof internalPassengerImportRow>;
+type SheetPassportNumber = Infer<typeof sheetPassportNumberValidator>;
 
 export const importErrorResultValidator = v.object({
   id: v.string(),
@@ -96,142 +95,6 @@ export const passengerImportOperationBatchValidator = v.object({
   operationId: v.id("passengerImportOperations"),
 });
 export type PassengerImportOperationBatch = Infer<typeof passengerImportOperationBatchValidator>;
-
-/** A passport number on the sheet: the hashes it may be stored under, and its last four. */
-export const sheetPassportNumberValidator = v.object({
-  passportLastFour: v.optional(v.string()),
-  passportNumberHash: v.optional(v.string()),
-  passportNumberSpacedHash: v.optional(v.string()),
-});
-type SheetPassportNumber = Infer<typeof sheetPassportNumberValidator>;
-
-function wasIntroducedForName(
-  introducedPassports: readonly IntroducedPassport[],
-  holder: Doc<"travellers">,
-  passportNumberHash: string | undefined,
-  names: TravellerNames
-) {
-  return (
-    passportNumberHash !== undefined &&
-    introducedPassports.some(
-      (introduced) =>
-        introduced.travellerId === holder._id &&
-        introduced.passportNumberHash === passportNumberHash
-    ) &&
-    !sameTravellerName(holder, names)
-  );
-}
-
-/**
- * Finds every guest holding a passport number. A record from before numbers were hashed without
- * their spaces tells its number only when it is opened, so those that could have it are, once
- * each. A number this import operation gave a guest of another name does not make them this row's
- * guest, so staff still have to correct the Job Card for the row to go through. A known holder
- * with the row's name already settles the row, so legacy records stay unopened.
- */
-interface PassportNumberReader {
-  holdsAnyOf: (
-    saved: Doc<"passportDetails">,
-    numbers: readonly SheetPassportNumber[]
-  ) => Promise<boolean>;
-  openedHash: (saved: Doc<"passportDetails">) => Promise<string | undefined>;
-}
-
-function sheetPassportFacts(numbers: readonly SheetPassportNumber[]) {
-  const hashes = new Set<string>();
-  const lastFours = new Set<string>();
-  for (const number of numbers) {
-    if (!number.passportNumberHash) {
-      continue;
-    }
-    hashes.add(number.passportNumberHash);
-    if (number.passportNumberSpacedHash) {
-      hashes.add(number.passportNumberSpacedHash);
-    }
-    for (const lastFour of storedLastFours(number.passportLastFour ?? "")) {
-      lastFours.add(lastFour);
-    }
-  }
-  return { hashes, lastFours };
-}
-
-function passportNumberReader(): PassportNumberReader {
-  const opened = new Map<Id<"travellers">, Promise<string | undefined>>();
-  const openedHash = ({ encryptedPayload, travellerId }: Doc<"passportDetails">) => {
-    const hash = opened.get(travellerId) ?? payloadNumberHash(encryptedPayload);
-    opened.set(travellerId, hash);
-    return hash;
-  };
-  const holdsAnyOf = async (
-    saved: Doc<"passportDetails">,
-    numbers: readonly SheetPassportNumber[]
-  ) => {
-    const { hashes, lastFours } = sheetPassportFacts(numbers);
-    if (hashes.size === 0) {
-      return false;
-    }
-    if (saved.passportNumberHash && hashes.has(saved.passportNumberHash)) {
-      return true;
-    }
-    const possible = !(saved.passportNumberHash && saved.lastFour) || lastFours.has(saved.lastFour);
-    return possible && hashes.has((await openedHash(saved)) ?? "");
-  };
-  return { holdsAnyOf, openedHash };
-}
-
-function guestsByNumber(
-  index: GuestIndex,
-  introducedPassports: readonly IntroducedPassport[],
-  reader: PassportNumberReader = passportNumberReader()
-) {
-  const { openedHash } = reader;
-  const knownHolders = (number: SheetPassportNumber) => {
-    const holders: Doc<"travellers">[] = [];
-    for (const passportHash of passportHashesOf(number)) {
-      holders.push(...(index.byPassportHash.get(passportHash) ?? []));
-    }
-    return holders;
-  };
-  const legacyHolders = async (number: SheetPassportNumber) => {
-    const { passportLastFour, passportNumberHash } = number;
-    if (!passportNumberHash) {
-      return [];
-    }
-    const lastFours = new Set(storedLastFours(passportLastFour ?? ""));
-    const possible = [...index.passports.values()].filter(
-      (saved) => !(saved.passportNumberHash && saved.lastFour) || lastFours.has(saved.lastFour)
-    );
-    const hashes = await Promise.all(possible.map(openedHash));
-    return possible.flatMap((saved, position) => {
-      const holder = index.byId.get(saved.travellerId);
-      return hashes[position] === passportNumberHash && holder ? [holder] : [];
-    });
-  };
-  return async (number: SheetPassportNumber, names?: TravellerNames) => {
-    const { passportNumberHash } = number;
-    const known = knownHolders(number);
-    const eligible = (holder: Doc<"travellers">) =>
-      names === undefined ||
-      !wasIntroducedForName(introducedPassports, holder, passportNumberHash, names);
-    const eligibleKnown = [...new Map(known.map((holder) => [holder._id, holder])).values()].filter(
-      eligible
-    );
-    if (names !== undefined && eligibleKnown.some((holder) => sameTravellerName(holder, names))) {
-      return eligibleKnown;
-    }
-    const legacy = await legacyHolders(number);
-    const holders = new Map<Id<"travellers">, Doc<"travellers">>();
-    for (const holder of [...known, ...legacy]) {
-      holders.set(holder._id, holder);
-    }
-    return [...holders.values()].filter(eligible);
-  };
-}
-
-/** The guest a row's number means when several guests hold it, preferring the one with its name. */
-function numberMatchOf(holders: readonly Doc<"travellers">[], row: PassengerImportRow) {
-  return holders.find((holder) => sameTravellerName(holder, row)) ?? holders[0] ?? null;
-}
 
 /** The import operation a preview belongs to: the given one, or the sheet's earlier operation. */
 async function previewOperationId(
@@ -302,77 +165,6 @@ async function introducedPassportsOf(
   };
 }
 
-/**
- * The guests a row can mean by its name, and the one it does mean. A name-only import key is no
- * better than the name: it counts only while nobody has the row's full name now.
- */
-function guestsOfName(index: GuestIndex, row: PassengerImportRow) {
-  const named = new Map(
-    [...sharedNameKeys(row)]
-      .flatMap((key) => index.byName.get(key) ?? [])
-      .map((guest) => [guest._id, guest])
-  );
-  const hasFullName = (guest: Doc<"travellers">) => fullNameKey(guest) === fullNameKey(row);
-  const keyed = index.byImportKey.get(row.importKey);
-  if (keyed && ![...named.values()].some(hasFullName)) {
-    named.set(keyed._id, keyed);
-  }
-  const [only, ...others] = named.values();
-  const isMeant = only && (hasFullName(only) || only === keyed || fitsByNameParts(row, only));
-  return { match: isMeant && others.length === 0 ? only : null, named: [...named.keys()] };
-}
-
-function candidateGuestIdsOfRow(index: GuestIndex, row: PassengerImportRow) {
-  const keyed = isNameOnlyKey(row) ? undefined : index.byImportKey.get(row.importKey);
-  const { match: byName, named } = guestsOfName(index, row);
-  const candidates = new Set<Id<"travellers">>();
-  if (keyed) {
-    candidates.add(keyed._id);
-  }
-  if (byName) {
-    candidates.add(byName._id);
-  }
-  for (const id of named) {
-    candidates.add(id);
-  }
-  return candidates;
-}
-
-/** The guest a row means and how they were found, or why nobody can tell. */
-function guestOfRow(
-  index: GuestIndex,
-  row: PassengerImportRow,
-  byNumber: Doc<"travellers"> | null,
-  onOtherRows: Set<Id<"travellers">>,
-  provenanceIncomplete: boolean,
-  createConflicted: boolean
-) {
-  const keyed = isNameOnlyKey(row) ? undefined : index.byImportKey.get(row.importKey);
-  const { match: byName, named } = guestsOfName(index, row);
-  const found = byNumber ?? keyed;
-  const match = found ?? byName;
-  let refusal: string | undefined;
-  if (createConflicted && match) {
-    refusal = IMPORT_CONFLICT_MESSAGE;
-  } else if (
-    provenanceIncomplete &&
-    byNumber &&
-    row.passportNumberHash &&
-    !sameTravellerName(byNumber, row)
-  ) {
-    refusal = IMPORT_PROVENANCE_INCOMPLETE_MESSAGE;
-  } else if (!found && named.length > 1) {
-    refusal = SAME_NAME_GUESTS_MESSAGE;
-  } else if (!byNumber && match && row.passportNumberHash && onOtherRows.has(match._id)) {
-    refusal = GUEST_ON_ANOTHER_ROW_MESSAGE;
-  }
-  let basis: TravellerMatchBasis = keyed ? "importKey" : "name";
-  if (byNumber) {
-    basis = "passport";
-  }
-  return { basis, match: refusal ? null : match, refusal, sameNameTravellerIds: named };
-}
-
 export async function previewPassengerImportRowsHandler(
   ctx: QueryCtx,
   args: {
@@ -384,6 +176,8 @@ export async function previewPassengerImportRowsHandler(
     operationId?: Id<"passengerImportOperations">;
     /** The numbers on the rows of the same sheet that come in other batches. */
     otherPassportNumbers?: SheetPassportNumber[];
+    /** The rows of those batches that share a name with a row here. */
+    otherRows?: Infer<typeof sheetMateValidator>[];
     rows: PassengerImportRow[];
     /** The sheet's digest, to find the operation the same sheet already started. */
     sourceDigest?: string;
@@ -407,54 +201,17 @@ export async function previewPassengerImportRowsHandler(
     await introducedPassportsOf(ctx, args.access, operationId, jobCardId);
   const createConflictedRowIds = new Set([...conflictedRowIds, ...(args.conflictedRowIds ?? [])]);
   const index = await buildGuestIndex(ctx, jobCardId, scope);
-  const passportNumbers = passportNumberReader();
-  const guestByNumber = guestsByNumber(index, introducedPassports, passportNumbers);
-  const [numberHolders, otherNumberHolders] = await Promise.all([
-    Promise.all(args.rows.map((row) => guestByNumber(row, row))),
-    Promise.all((args.otherPassportNumbers ?? []).map((number) => guestByNumber(number))),
-  ]);
-  const guestsWithNumberOnSheet = new Set(
-    [...numberHolders.flat(), ...otherNumberHolders.flat()].map((guest) => guest._id)
-  );
-  const weakCandidates = new Set<Id<"travellers">>();
-  for (const [position, row] of args.rows.entries()) {
-    if (!row.passportNumberHash || numberMatchOf(numberHolders[position] ?? [], row)) {
-      continue;
-    }
-    for (const candidate of candidateGuestIdsOfRow(index, row)) {
-      if (!guestsWithNumberOnSheet.has(candidate)) {
-        weakCandidates.add(candidate);
-      }
-    }
-  }
-  if (weakCandidates.size > 0) {
-    const sheetNumbers: SheetPassportNumber[] = [
-      ...args.rows.map(({ passportLastFour, passportNumberHash, passportNumberSpacedHash }) => ({
-        passportLastFour,
-        passportNumberHash,
-        passportNumberSpacedHash,
-      })),
-      ...(args.otherPassportNumbers ?? []),
-    ];
-    await Promise.all(
-      [...weakCandidates].map(async (candidate) => {
-        const saved = index.passports.get(candidate);
-        if (saved && (await passportNumbers.holdsAnyOf(saved, sheetNumbers))) {
-          guestsWithNumberOnSheet.add(candidate);
-        }
-      })
-    );
-  }
+  const { guestsWithNumberOnSheet, matches } = await matchSheetRows(index, {
+    conflictRowIds: createConflictedRowIds,
+    introducedPassports,
+    mates: args.otherRows ?? [],
+    otherPassportNumbers: args.otherPassportNumbers ?? [],
+    provenanceIncomplete,
+    rows: args.rows,
+  });
   const results = await Promise.all(
     args.rows.map(async (row, position) => {
-      const { basis, match, refusal, sameNameTravellerIds } = guestOfRow(
-        index,
-        row,
-        numberMatchOf(numberHolders[position] ?? [], row),
-        guestsWithNumberOnSheet,
-        provenanceIncomplete,
-        createConflictedRowIds.has(row.id)
-      );
+      const { basis, match, refusal, sameNameTravellerIds } = matches[position];
       const guest = {
         basis,
         id: row.id,
@@ -476,7 +233,7 @@ export async function previewPassengerImportRowsHandler(
     })
   );
   return {
-    guestsWithNumberOnSheet: [...guestsWithNumberOnSheet],
+    guestsWithNumberOnSheet,
     roomSummary: summarizeRoomTypesFromRows(args.rows),
     rows: results,
   };
@@ -854,6 +611,7 @@ export async function commitPassengerImportRowHandler(
   args: {
     access: PortalAccess;
     expectedTravellerId?: Id<"travellers">;
+    initialPnrSeats?: ReadonlyArray<{ pnrCode: string; seatCount: number }>;
     jobCardId: Id<"jobCards">;
     matchDecision?: PassengerImportMatchDecision;
     mergedPassportPayload?: string;
@@ -909,6 +667,7 @@ export async function commitPassengerImportRowHandler(
     result = await processImportRows(ctx, {
       access: args.access,
       failFast: true,
+      initialPnrSeats: args.initialPnrSeats,
       job,
       jobCardId,
       matchIndex,

@@ -1,0 +1,556 @@
+import { type Infer, v } from "convex/values";
+import type { Doc, Id } from "../_generated/dataModel";
+import { fitsByNameParts, type GuestIndex, isNameOnlyKey } from "./importProcessor";
+import type { internalPassengerImportRow } from "./importRowValidators";
+import {
+  GUEST_ON_ANOTHER_ROW_MESSAGE,
+  IMPORT_CONFLICT_MESSAGE,
+  IMPORT_PROVENANCE_INCOMPLETE_MESSAGE,
+  passportHashesOf,
+  SAME_NAME_GUESTS_MESSAGE,
+} from "./importWorkerPolicy";
+import { storedLastFours } from "./lib/passportFields";
+import { fullNameKey, sameTravellerName, sharedNameKeys } from "./lib/travellerNames";
+import type { IntroducedPassport } from "./passengerImportOperations";
+import { payloadNumberHash, readPassportPayload } from "./passportDetailsWrite";
+import { normalizeContact, normalizeIsoDate } from "./travellerGuardianPolicy";
+
+type PassengerImportRow = Infer<typeof internalPassengerImportRow>;
+type Guest = Doc<"travellers">;
+type TravellerIdentity = Pick<Guest, "givenName" | "fullName" | "surname">;
+
+/** A passport number on the sheet: the hashes it may be stored under, and its last four. */
+const sheetPassportNumberFields = {
+  passportLastFour: v.optional(v.string()),
+  passportNumberHash: v.optional(v.string()),
+  passportNumberSpacedHash: v.optional(v.string()),
+};
+export const sheetPassportNumberValidator = v.object(sheetPassportNumberFields);
+export type SheetPassportNumber = Infer<typeof sheetPassportNumberValidator>;
+
+/** What the whole sheet's rows of one name are told apart by. */
+const sheetPersonFields = {
+  contactNo: v.optional(v.string()),
+  fullName: v.string(),
+  givenName: v.optional(v.string()),
+  importKey: v.string(),
+  surname: v.optional(v.string()),
+};
+/** A row that comes in another request of the sheet, as the browser sends it. */
+export const publicSheetMateValidator = v.object({
+  ...sheetPersonFields,
+  dateOfBirth: v.optional(v.string()),
+  isEarlier: v.boolean(),
+  passportNumber: v.optional(v.string()),
+});
+export const sheetMateValidator = v.object({
+  ...sheetPersonFields,
+  ...sheetPassportNumberFields,
+  birthDate: v.optional(v.string()),
+  isEarlier: v.boolean(),
+});
+
+type SheetMate = Infer<typeof sheetMateValidator>;
+type SheetPerson = Omit<SheetMate, "isEarlier">;
+
+/** The status of one row of the sheet against the guests of the Job Card. */
+export interface SheetRowMatch {
+  basis: "importKey" | "name" | "passport";
+  match: Guest | null;
+  refusal?: string;
+  sameNameTravellerIds: Id<"travellers">[];
+}
+
+export interface SheetMatchingResult {
+  guestsWithNumberOnSheet: Id<"travellers">[];
+  matches: SheetRowMatch[];
+}
+
+export function wasIntroducedForName(
+  introducedPassports: readonly IntroducedPassport[],
+  holder: Guest,
+  passportNumberHash: string | undefined,
+  names: TravellerIdentity
+) {
+  return (
+    passportNumberHash !== undefined &&
+    introducedPassports.some(
+      (introduced) =>
+        introduced.travellerId === holder._id &&
+        introduced.passportNumberHash === passportNumberHash
+    ) &&
+    !sameTravellerName(holder, names)
+  );
+}
+
+/**
+ * Finds every guest holding a passport number. A record from before numbers were hashed without
+ * their spaces tells its number only when it is opened, so those that could have it are, once
+ * each. A number this import operation gave a guest of another name does not make them this row's
+ * guest, so staff still have to correct the Job Card for the row to go through. A known holder
+ * with the row's name already settles the row, so legacy records stay unopened.
+ */
+export interface PassportNumberReader {
+  holdsAnyOf: (
+    saved: Doc<"passportDetails">,
+    numbers: readonly SheetPassportNumber[]
+  ) => Promise<boolean>;
+  openedHash: (saved: Doc<"passportDetails">) => Promise<string | undefined>;
+}
+
+function sheetPassportFacts(numbers: readonly SheetPassportNumber[]) {
+  const hashes = new Set<string>();
+  const lastFours = new Set<string>();
+  for (const number of numbers) {
+    if (!number.passportNumberHash) {
+      continue;
+    }
+    hashes.add(number.passportNumberHash);
+    if (number.passportNumberSpacedHash) {
+      hashes.add(number.passportNumberSpacedHash);
+    }
+    for (const lastFour of storedLastFours(number.passportLastFour ?? "")) {
+      lastFours.add(lastFour);
+    }
+  }
+  return { hashes, lastFours };
+}
+
+export function passportNumberReader(): PassportNumberReader {
+  const opened = new Map<Id<"travellers">, Promise<string | undefined>>();
+  const openedHash = ({ encryptedPayload, travellerId }: Doc<"passportDetails">) => {
+    const hash = opened.get(travellerId) ?? payloadNumberHash(encryptedPayload);
+    opened.set(travellerId, hash);
+    return hash;
+  };
+  const holdsAnyOf = async (
+    saved: Doc<"passportDetails">,
+    numbers: readonly SheetPassportNumber[]
+  ) => {
+    const { hashes, lastFours } = sheetPassportFacts(numbers);
+    if (hashes.size === 0) {
+      return false;
+    }
+    if (saved.passportNumberHash && hashes.has(saved.passportNumberHash)) {
+      return true;
+    }
+    const possible = !(saved.passportNumberHash && saved.lastFour) || lastFours.has(saved.lastFour);
+    return possible && hashes.has((await openedHash(saved)) ?? "");
+  };
+  return { holdsAnyOf, openedHash };
+}
+
+export function guestsByNumber(
+  index: GuestIndex,
+  introducedPassports: readonly IntroducedPassport[],
+  reader: PassportNumberReader = passportNumberReader()
+) {
+  const { openedHash } = reader;
+  const knownHolders = (number: SheetPassportNumber) => {
+    const holders: Guest[] = [];
+    for (const passportHash of passportHashesOf(number)) {
+      holders.push(...(index.byPassportHash.get(passportHash) ?? []));
+    }
+    return holders;
+  };
+  const legacyHolders = async (number: SheetPassportNumber) => {
+    const { passportLastFour, passportNumberHash } = number;
+    if (!passportNumberHash) {
+      return [];
+    }
+    const lastFours = new Set(storedLastFours(passportLastFour ?? ""));
+    const possible = [...index.passports.values()].filter(
+      (saved) => !(saved.passportNumberHash && saved.lastFour) || lastFours.has(saved.lastFour)
+    );
+    const hashes = await Promise.all(possible.map(openedHash));
+    return possible.flatMap((saved, position) => {
+      const holder = index.byId.get(saved.travellerId);
+      return hashes[position] === passportNumberHash && holder ? [holder] : [];
+    });
+  };
+  return async (number: SheetPassportNumber, names?: TravellerIdentity) => {
+    const { passportNumberHash } = number;
+    const known = knownHolders(number);
+    const eligible = (holder: Guest) =>
+      names === undefined ||
+      !wasIntroducedForName(introducedPassports, holder, passportNumberHash, names);
+    const eligibleKnown = [...new Map(known.map((holder) => [holder._id, holder])).values()].filter(
+      eligible
+    );
+    if (names !== undefined && eligibleKnown.some((holder) => sameTravellerName(holder, names))) {
+      return eligibleKnown;
+    }
+    const legacy = await legacyHolders(number);
+    const holders = new Map<Id<"travellers">, Guest>();
+    for (const holder of [...known, ...legacy]) {
+      holders.set(holder._id, holder);
+    }
+    return [...holders.values()].filter(eligible);
+  };
+}
+
+/** The guest a row's number means when several guests hold it, preferring the one with its name. */
+export function numberMatchOf(holders: readonly Guest[], names: TravellerIdentity) {
+  return holders.find((holder) => sameTravellerName(holder, names)) ?? holders[0] ?? null;
+}
+
+/**
+ * The guests a row can mean by its name, and the one it does mean. A name-only import key is no
+ * better than the name: it counts only while nobody has the row's full name now.
+ */
+function guestsOfName(index: GuestIndex, person: SheetPerson) {
+  const named = new Map<Id<"travellers">, Guest>();
+  for (const key of sharedNameKeys(person)) {
+    for (const guest of index.byName.get(key) ?? []) {
+      named.set(guest._id, guest);
+    }
+  }
+  const hasFullName = (guest: Guest) => fullNameKey(guest) === fullNameKey(person);
+  const keyed = index.byImportKey.get(person.importKey);
+  if (keyed && ![...named.values()].some(hasFullName)) {
+    named.set(keyed._id, keyed);
+  }
+  const guests = [...named.values()];
+  const [only] = guests;
+  const isMeant =
+    guests.length === 1 && (hasFullName(only) || only === keyed || fitsByNameParts(person, only));
+  return { meant: isMeant ? only : null, named: guests };
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Whether two birth dates are one. Older imports could save a date a day early, or a two-digit year
+ * as 20xx, so a guest saved that way is still known by the date the sheet shows.
+ */
+function isSameBirthDate(saved: string, onSheet: string) {
+  const dayBefore = new Date(Date.parse(onSheet) - DAY_MS).toISOString().slice(0, 10);
+  const centuryLater = `${Number(onSheet.slice(0, 4)) + 100}${onSheet.slice(4)}`;
+  return [onSheet, dayBefore, centuryLater].includes(saved);
+}
+
+/** Null when one side does not say. */
+const agree = (
+  saved: string | null | undefined,
+  onSheet: string | null | undefined,
+  same = (left: string, right: string) => left === right
+) => (saved && onSheet ? same(saved, onSheet) : null);
+
+/** What a row and a guest with its name say of each other. */
+interface Likeness {
+  /** Null when one side has no birth date, or no phone below. */
+  birthDate: boolean | null;
+  hasOtherNumber: boolean;
+  phone: boolean | null;
+  sameKey: boolean;
+}
+
+async function likenessOf(index: GuestIndex, person: SheetPerson, guest: Guest): Promise<Likeness> {
+  const saved = index.passports.get(guest._id);
+  const details = saved && (await readPassportPayload(saved.encryptedPayload));
+  return {
+    birthDate: agree(
+      normalizeIsoDate(details?.dateOfBirth),
+      normalizeIsoDate(person.birthDate),
+      isSameBirthDate
+    ),
+    // Only rows whose number nobody has are compared.
+    hasOtherNumber: Boolean(
+      person.passportNumberHash && (saved?.passportNumberHash || details?.number)
+    ),
+    phone: agree(normalizeContact(guest.contactNo).phone, normalizeContact(person.contactNo).phone),
+    sameKey: guest.importKey === person.importKey,
+  };
+}
+
+/** Another birth date is another person, and so is another phone when no birth date decides. */
+const isAnotherPerson = ({ birthDate, phone }: Likeness) =>
+  birthDate === false || (birthDate === null && phone === false);
+
+/**
+ * How well a row fits the guest it has the name of: null when they are two people. Another passport
+ * number says so, but the same name and birth date with a new passport are one traveller.
+ * The only row for the only guest of a name can correct a birth date or a phone, but not both.
+ */
+function fitOf(likeness: Likeness, isOnlyRow: boolean) {
+  const { birthDate, hasOtherNumber, phone, sameKey } = likeness;
+  const isOther = isOnlyRow ? birthDate === false && phone === false : isAnotherPerson(likeness);
+  return isOther || (hasOtherNumber && !birthDate)
+    ? null
+    : [birthDate, phone, sameKey].filter(Boolean).length;
+}
+
+function personPassportNumberFields({
+  passportLastFour,
+  passportNumberHash,
+  passportNumberSpacedHash,
+}: PassengerImportRow | SheetMate): SheetPassportNumber {
+  return { passportLastFour, passportNumberHash, passportNumberSpacedHash };
+}
+
+interface NamedCandidate {
+  meant: Guest | null;
+  named: Guest[];
+}
+
+async function addWeakCandidates(
+  index: GuestIndex,
+  sheet: {
+    mates: SheetMate[];
+    otherPassportNumbers: SheetPassportNumber[];
+    rows: PassengerImportRow[];
+  },
+  {
+    byName,
+    numberHolders,
+    reader,
+    rowOffset,
+    withNumberOnSheet,
+  }: {
+    byName: NamedCandidate[];
+    numberHolders: Guest[][];
+    reader: PassportNumberReader;
+    rowOffset: number;
+    withNumberOnSheet: Set<Id<"travellers">>;
+  }
+) {
+  const weakCandidates = new Set<Id<"travellers">>();
+  for (const [offset, row] of sheet.rows.entries()) {
+    const position = rowOffset + offset;
+    if (!row.passportNumberHash || numberMatchOf(numberHolders[position] ?? [], row)) {
+      continue;
+    }
+    const candidates = new Set<Id<"travellers">>();
+    const keyed = isNameOnlyKey(row) ? undefined : index.byImportKey.get(row.importKey);
+    if (keyed) {
+      candidates.add(keyed._id);
+    }
+    for (const guest of byName[position]?.named ?? []) {
+      candidates.add(guest._id);
+    }
+    for (const candidate of candidates) {
+      if (!withNumberOnSheet.has(candidate)) {
+        weakCandidates.add(candidate);
+      }
+    }
+  }
+  if (weakCandidates.size === 0) {
+    return;
+  }
+  const sheetNumbers: SheetPassportNumber[] = [
+    ...sheet.rows.map(personPassportNumberFields),
+    ...sheet.otherPassportNumbers,
+    ...sheet.mates.map(personPassportNumberFields),
+  ];
+  await Promise.all(
+    [...weakCandidates].map(async (candidate) => {
+      const saved = index.passports.get(candidate);
+      if (saved && (await reader.holdsAnyOf(saved, sheetNumbers))) {
+        withNumberOnSheet.add(candidate);
+      }
+    })
+  );
+}
+
+async function assignRivals(
+  index: GuestIndex,
+  {
+    byName,
+    contenders,
+    found,
+    people,
+    taken,
+  }: {
+    byName: NamedCandidate[];
+    contenders: Map<Id<"travellers">, number>;
+    found: Array<Guest | undefined>;
+    people: SheetPerson[];
+    taken: Set<Id<"travellers">>;
+  }
+) {
+  const rivals = new Map<Id<"travellers">, { fit: number; position: number }>();
+  await Promise.all(
+    byName.map(async ({ meant }, position) => {
+      const person = people[position];
+      if (!(meant && person) || found[position] || taken.has(meant._id)) {
+        return;
+      }
+      const fit = fitOf(await likenessOf(index, person, meant), contenders.get(meant._id) === 1);
+      if (fit === null) {
+        return;
+      }
+      const current = rivals.get(meant._id);
+      if (!current || fit > current.fit || (fit === current.fit && position < current.position)) {
+        rivals.set(meant._id, { fit, position });
+      }
+    })
+  );
+  return rivals;
+}
+
+function basisOf(numberMatch: Guest | null, keyed: Guest | undefined): SheetRowMatch["basis"] {
+  if (numberMatch) {
+    return "passport";
+  }
+  return keyed ? "importKey" : "name";
+}
+
+function provenanceRefusal(
+  row: PassengerImportRow,
+  numberMatch: Guest,
+  provenanceIncomplete: boolean
+) {
+  return provenanceIncomplete && row.passportNumberHash && !sameTravellerName(numberMatch, row)
+    ? IMPORT_PROVENANCE_INCOMPLETE_MESSAGE
+    : undefined;
+}
+
+async function mayMeanGuestOnAnotherRow(
+  index: GuestIndex,
+  row: PassengerImportRow,
+  named: Guest[],
+  withNumberOnSheet: Set<Id<"travellers">>
+) {
+  if (row.passportNumberHash === undefined) {
+    return false;
+  }
+  const checks = await Promise.all(
+    named.map(async (guest) => {
+      if (!withNumberOnSheet.has(guest._id)) {
+        return false;
+      }
+      return !isAnotherPerson(await likenessOf(index, row, guest));
+    })
+  );
+  return checks.some(Boolean);
+}
+
+async function matchSheetRow(
+  index: GuestIndex,
+  row: PassengerImportRow,
+  {
+    candidate,
+    conflictRowIds,
+    numberHolders,
+    position,
+    provenanceIncomplete,
+    rivals,
+    taken,
+    withNumberOnSheet,
+  }: {
+    candidate: NamedCandidate;
+    conflictRowIds?: ReadonlySet<string>;
+    numberHolders: Guest[];
+    position: number;
+    provenanceIncomplete: boolean;
+    rivals: Map<Id<"travellers">, { fit: number; position: number }>;
+    taken: Set<Id<"travellers">>;
+    withNumberOnSheet: Set<Id<"travellers">>;
+  }
+): Promise<SheetRowMatch> {
+  const { meant, named } = candidate;
+  const namedIds = named.map((guest) => guest._id);
+  const numberMatch = numberMatchOf(numberHolders, row);
+  const keyed = isNameOnlyKey(row) ? undefined : index.byImportKey.get(row.importKey);
+  const result = (match: Guest | null, refusal?: string): SheetRowMatch => ({
+    basis: basisOf(numberMatch, keyed),
+    match: refusal ? null : match,
+    refusal,
+    sameNameTravellerIds: namedIds,
+  });
+  const wouldBeMatch = numberMatch ?? keyed ?? meant ?? undefined;
+  if (conflictRowIds?.has(row.id) && wouldBeMatch) {
+    return result(wouldBeMatch, IMPORT_CONFLICT_MESSAGE);
+  }
+  if (numberMatch) {
+    return result(numberMatch, provenanceRefusal(row, numberMatch, provenanceIncomplete));
+  }
+  if (keyed) {
+    const onAnotherRow = Boolean(row.passportNumberHash) && withNumberOnSheet.has(keyed._id);
+    return result(keyed, onAnotherRow ? GUEST_ON_ANOTHER_ROW_MESSAGE : undefined);
+  }
+  if (named.length > 1) {
+    return result(null, SAME_NAME_GUESTS_MESSAGE);
+  }
+  if (named.length > 0 && named.every(({ _id }) => taken.has(_id))) {
+    const mayMean = await mayMeanGuestOnAnotherRow(index, row, named, withNumberOnSheet);
+    return result(null, mayMean ? GUEST_ON_ANOTHER_ROW_MESSAGE : undefined);
+  }
+  const isRows = meant && rivals.get(meant._id)?.position === position;
+  return result(isRows ? meant : null);
+}
+
+/**
+ * The guest each row of the sheet means. A passport number finds its guest, then an import key that
+ * says more than the name. The rows left over are told apart by name, and two rows are two people:
+ * a guest whom another row has is not theirs. One guest left by name is the row's unless their
+ * details say otherwise (`fitOf`); when several rows could mean them, the one that fits best has
+ * them, then the one that comes first. Everybody else is added.
+ */
+export async function matchSheetRows(
+  index: GuestIndex,
+  sheet: {
+    /** Rows refused as create conflicts, so a retry refuses them again until resolved. */
+    conflictRowIds?: ReadonlySet<string>;
+    introducedPassports: readonly IntroducedPassport[];
+    /** The rows of the sheet's other requests that share a name with one here. */
+    mates: SheetMate[];
+    otherPassportNumbers: SheetPassportNumber[];
+    provenanceIncomplete: boolean;
+    rows: PassengerImportRow[];
+  }
+): Promise<SheetMatchingResult> {
+  const earlier = sheet.mates.filter(({ isEarlier }) => isEarlier);
+  const later = sheet.mates.filter(({ isEarlier }) => !isEarlier);
+  const people: SheetPerson[] = [...earlier, ...sheet.rows, ...later];
+  const reader = passportNumberReader();
+  const guestByNumber = guestsByNumber(index, sheet.introducedPassports, reader);
+  const [numberHolders, otherHolders] = await Promise.all([
+    Promise.all(people.map((person) => guestByNumber(person, person))),
+    Promise.all(sheet.otherPassportNumbers.map((number) => guestByNumber(number))),
+  ]);
+  const withNumberOnSheet = new Set<Id<"travellers">>(
+    [...numberHolders.flat(), ...otherHolders.flat()].map((guest) => guest._id)
+  );
+  const byName = people.map((person) => guestsOfName(index, person));
+  const rowOffset = earlier.length;
+  await addWeakCandidates(index, sheet, {
+    byName,
+    numberHolders,
+    reader,
+    rowOffset,
+    withNumberOnSheet,
+  });
+  const found = people.map(
+    (person, position) =>
+      numberMatchOf(numberHolders[position] ?? [], person) ??
+      (isNameOnlyKey(person) ? undefined : index.byImportKey.get(person.importKey))
+  );
+  const taken = new Set<Id<"travellers">>([
+    ...withNumberOnSheet,
+    ...found.flatMap((guest) => (guest ? [guest._id] : [])),
+  ]);
+  const contenders = new Map<Id<"travellers">, number>();
+  for (const { meant } of byName) {
+    if (meant) {
+      contenders.set(meant._id, (contenders.get(meant._id) ?? 0) + 1);
+    }
+  }
+  const rivals = await assignRivals(index, { byName, contenders, found, people, taken });
+  const matches = await Promise.all(
+    sheet.rows.map((row, offset) => {
+      const position = rowOffset + offset;
+      return matchSheetRow(index, row, {
+        candidate: byName[position] ?? { meant: null, named: [] },
+        conflictRowIds: sheet.conflictRowIds,
+        numberHolders: numberHolders[position] ?? [],
+        position,
+        provenanceIncomplete: sheet.provenanceIncomplete,
+        rivals,
+        taken,
+        withNumberOnSheet,
+      });
+    })
+  );
+  return { guestsWithNumberOnSheet: [...withNumberOnSheet], matches };
+}
