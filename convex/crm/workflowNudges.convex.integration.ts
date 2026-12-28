@@ -156,9 +156,20 @@ describe("registered workflow nudge operation", () => {
     expect(await notifications()).toHaveLength(1);
     expect(await marker()).toMatchObject({ lastTriggeredAt: t0 });
 
-    // At the 24-hour boundary the reminder sends again.
+    // Even one second before 24 hours, a manual run still waits.
+    vi.setSystemTime(new Date(t0 + 24 * hour - 1000));
+    expect(await admin.mutation(api.crm.workflowNudges.runNudgesNow, {})).toEqual({
+      checked: 1,
+      sent: 0,
+      status: "running",
+    });
+    await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(5));
+    expect(await notifications()).toHaveLength(1);
+    expect(await marker()).toMatchObject({ lastTriggeredAt: t0 });
+
+    // At the 24-hour boundary the manual run sends again.
     vi.setSystemTime(new Date(t0 + 24 * hour));
-    expect(await t.mutation(internal.crm.workflowNudges.runScheduledNudges, {})).toEqual({
+    expect(await admin.mutation(api.crm.workflowNudges.runNudgesNow, {})).toEqual({
       checked: 1,
       sent: 1,
       status: "running",

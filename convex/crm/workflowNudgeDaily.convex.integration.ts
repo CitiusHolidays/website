@@ -22,28 +22,9 @@ test("the daily reminders run every day, also when a start is earlier than yeste
     "2026-12-24T03:30:00.900Z",
   ];
   const firstStart = Date.parse(starts[0]);
-  const insertQuery = async (
-    queryCode: string,
-    salesStatus: "Order Confirmed" | "Proposal in discussion"
-  ) => {
-    await t.run(async (ctx) => {
-      await ctx.db.insert("queries", {
-        clientName: `${queryCode} client`,
-        contractingStatus: "Query Received",
-        createdAt: firstStart - 25 * HOUR_MS,
-        createdBy: "integration",
-        paxCount: 1,
-        queryCode,
-        queryType: "FIT",
-        salesStatus,
-        travelType: "Domestic Travel",
-        updatedAt: firstStart,
-      });
-    });
-  };
   vi.setSystemTime(new Date(firstStart));
   const backToNow = seedEarlier();
-  await t.run(async (ctx) => {
+  const queryId = await t.run(async (ctx) => {
     await ctx.db.insert("staffUsers", {
       active: true,
       createdAt: firstStart,
@@ -53,24 +34,23 @@ test("the daily reminders run every day, also when a start is earlier than yeste
       roles: ["Contracting Head", "Accounts Head"],
       updatedAt: firstStart,
     });
+    return await ctx.db.insert("queries", {
+      clientName: "Q-DAILY-1 client",
+      contractingStatus: "Query Received",
+      createdAt: firstStart - 25 * HOUR_MS,
+      createdBy: "integration",
+      paxCount: 1,
+      queryCode: "Q-DAILY-1",
+      queryType: "FIT",
+      salesStatus: "Proposal in discussion",
+      travelType: "Domestic Travel",
+      updatedAt: firstStart,
+    });
   });
-  await insertQuery("Q-DAILY-1", "Proposal in discussion");
   backToNow();
   const ran: number[] = [];
   const sent: number[] = [];
-  for (const [index, start] of starts.entries()) {
-    if (index === 1) {
-      // A second pending query appears after Day 1 so Day 2 still has something to send while
-      // Day 1's reminder stays quiet for its full 24 hours.
-      vi.setSystemTime(new Date(firstStart + 12 * HOUR_MS));
-      await insertQuery("Q-DAILY-2", "Order Confirmed");
-    }
-    if (index === 3) {
-      // A third pending query appears after Day 3's run so Day 4 also dispatches after both
-      // earlier reminders were emitted less than 24 hours before it.
-      vi.setSystemTime(new Date(Date.parse(starts[2]) + 12 * HOUR_MS));
-      await insertQuery("Q-DAILY-3", "Order Confirmed");
-    }
+  for (const start of starts) {
     vi.setSystemTime(new Date(start));
     // Each day follows the one before it.
     const result = await t.mutation(internal.crm.workflowNudges.runScheduledNudges, {});
@@ -83,8 +63,10 @@ test("the daily reminders run every day, also when a start is earlier than yeste
     );
   }
   expect(ran.map((time) => new Date(time).toISOString())).toEqual(starts);
-  expect(sent).toEqual([1, 1, 2, 1]);
-  expect(await t.run(async (ctx) => (await ctx.db.query("notifications").collect()).length)).toBe(
-    5
-  );
+  expect(sent).toEqual([1, 1, 1, 1]);
+  const notifications = await t.run(async (ctx) => await ctx.db.query("notifications").collect());
+  expect(notifications).toHaveLength(4);
+  expect(
+    notifications.map((row) => ({ entityId: row.entityId, entityType: row.entityType }))
+  ).toEqual(Array.from({ length: 4 }, () => ({ entityId: String(queryId), entityType: "query" })));
 });

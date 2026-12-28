@@ -19,6 +19,7 @@ import {
   retryNudgeRunState,
   runNudgePage as runNudgeRunPage,
   WORKFLOW_NUDGE_REPEAT_HOURS,
+  WORKFLOW_NUDGE_START_JITTER_MS,
   WorkflowNudgeDispatchError,
   type WorkflowNudgeStage,
 } from "./workflowNudgeRun";
@@ -324,7 +325,8 @@ export async function shouldTrigger(
   ctx: QueryCtx | MutationCtx,
   item: { ruleKey: string; entityType: string; entityId: string },
   quietHours = WORKFLOW_NUDGE_REPEAT_HOURS,
-  referenceNow = Date.now()
+  referenceNow = Date.now(),
+  jitterMs = 0
 ) {
   const existing = await ctx.db
     .query("portalWorkflowRuleRuns")
@@ -332,7 +334,7 @@ export async function shouldTrigger(
       q.eq("ruleKey", item.ruleKey).eq("entityType", item.entityType).eq("entityId", item.entityId)
     )
     .first();
-  const quietMs = quietHours * HOUR_MS;
+  const quietMs = Math.max(0, quietHours * HOUR_MS - jitterMs);
   return !existing || referenceNow - existing.lastTriggeredAt >= quietMs;
 }
 
@@ -642,7 +644,8 @@ async function dispatchWorkflowNudges(
   ctx: MutationCtx,
   risks: NudgeRisk[],
   referenceNow: number,
-  rules: EffectiveWorkflowRuleMap
+  rules: EffectiveWorkflowRuleMap,
+  jitterMs: number
 ) {
   const results = await Promise.allSettled(
     risks.map(async (risk) => {
@@ -650,7 +653,7 @@ async function dispatchWorkflowNudges(
       if (
         !(
           rule?.enabled &&
-          (await shouldTrigger(ctx, risk, WORKFLOW_NUDGE_REPEAT_HOURS, referenceNow))
+          (await shouldTrigger(ctx, risk, WORKFLOW_NUDGE_REPEAT_HOURS, referenceNow, jitterMs))
         )
       ) {
         return 0;
@@ -684,6 +687,7 @@ async function dispatchWorkflowNudges(
 
 async function processNudgeStagePage(
   ctx: MutationCtx,
+  runKey: string,
   stage: WorkflowNudgeStage,
   cursor: string | null,
   referenceNow: number
@@ -691,7 +695,8 @@ async function processNudgeStagePage(
   const page = await loadNudgePage(ctx, stage, cursor);
   const effectiveRules = await loadEffectiveRules(ctx);
   const risks = await collectRiskItemsPage(ctx, stage, page.page, referenceNow, effectiveRules);
-  const sent = await dispatchWorkflowNudges(ctx, risks, referenceNow, effectiveRules);
+  const jitterMs = runKey === NUDGE_RUN_KEY ? WORKFLOW_NUDGE_START_JITTER_MS : 0;
+  const sent = await dispatchWorkflowNudges(ctx, risks, referenceNow, effectiveRules, jitterMs);
   return {
     checked: page.page.length,
     continueCursor: page.continueCursor,
@@ -706,7 +711,14 @@ export async function runNudgePage(
   referenceNow = Date.now(),
   continuationToken?: number
 ) {
-  return await runNudgeRunPage(ctx, key, processNudgeStagePage, referenceNow, continuationToken);
+  return await runNudgeRunPage(
+    ctx,
+    key,
+    (pageCtx, stage, cursor, pageReferenceNow) =>
+      processNudgeStagePage(pageCtx, key, stage, cursor, pageReferenceNow),
+    referenceNow,
+    continuationToken
+  );
 }
 
 export const runScheduledNudges = internalMutation({
