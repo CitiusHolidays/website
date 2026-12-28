@@ -304,3 +304,15 @@ test("a list without a row yet reads on by itself, in long pages, and still coun
   await record({ view: "expenses" }, "more");
   expect(lastPagination.expenses.awaitingRows).toBe(false);
 });
+
+test("the passport expiry filter asks for India's day when the viewer's day differs", async () => {
+  Date.now = () => Date.parse("2026-12-26T19:00:00.000Z");
+  try {
+    const { subscriptions } = await record({ view: "passport" }, "more");
+    const listCall = subscriptions.find((line) => line.includes("crm/travellers:listPage"));
+    expect(listCall).toContain('"passportExpiryUrgency":"critical"');
+    expect(listCall).toContain('"passportReferenceDate":"2026-12-27"');
+  } finally {
+    Date.now = () => FIXED_NOW;
+  }
+});

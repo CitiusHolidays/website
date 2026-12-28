@@ -51,6 +51,11 @@ export interface ListRequest {
   jobCardFilter: string;
   listFilters: ListFiltersState;
   normalizedSearch: string;
+  /**
+   * The India calendar day, YYYY-MM-DD, for the passport expiry filter.
+   * Falls back to referenceDate when omitted.
+   */
+  passportReferenceDate?: string;
   pnrListOpen?: boolean;
   /** The viewer's own day, YYYY-MM-DD. */
   referenceDate: string;
@@ -137,7 +142,7 @@ export function travellerListArguments(context: ListRequest) {
       : undefined,
     passportReferenceDate:
       urgencyFilterAllowed && context.listFilters.passportExpiryUrgency
-        ? context.referenceDate
+        ? (context.passportReferenceDate ?? context.referenceDate)
         : undefined,
     passportStatus:
       context.view === "passport" ? context.listFilters.passportStatus || undefined : undefined,

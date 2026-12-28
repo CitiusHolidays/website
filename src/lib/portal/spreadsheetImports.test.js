@@ -1,6 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import {
   normalizeFoodPreference,
+  normalizeImportedDate,
   normalizeRoomType,
   parseFlightWorkbook,
   parsePassengerWorkbook,
@@ -9,7 +10,11 @@ import {
   parseTravellerMasterWorkbook,
   parseVisaWorkbook,
 } from "./spreadsheetImports";
-import { workbookFromSheets } from "./workbookAdapter";
+import {
+  workbookArrayBufferFromSheets,
+  workbookFromSheets,
+  workbookRowsFromArrayBuffer,
+} from "./workbookAdapter";
 
 describe("Passenger spreadsheet imports", () => {
   test("Imports confirmed passenger rows and skips other statuses", () => {
@@ -733,5 +738,362 @@ describe("Flight spreadsheet imports", () => {
     const result = parseFlightWorkbook(workbook);
     expect(result.groups).toHaveLength(0);
     expect(result.errors[0].message).toContain("Flight No");
+  });
+});
+
+describe("Imported spreadsheet dates", () => {
+  const previousTimeZone = process.env.TZ;
+  afterEach(() => {
+    process.env.TZ = previousTimeZone ?? "UTC";
+  });
+
+  test("Reads a named month as the day it says, in any time zone", () => {
+    for (const timeZone of ["Asia/Kolkata", "UTC", "America/New_York"]) {
+      process.env.TZ = timeZone;
+      expect(
+        [
+          "05-Jan-2031",
+          "5-jan-2031",
+          "31-DEC-2030",
+          "05 Jan 2031",
+          "05/Jan/2031",
+          "05-January-2031",
+          "5 January 2031",
+          "January 5, 2031",
+          "Jan 5, 2031",
+          "05 January 2031",
+        ].map(normalizeImportedDate)
+      ).toEqual([
+        "2031-01-05",
+        "2031-01-05",
+        "2030-12-31",
+        "2031-01-05",
+        "2031-01-05",
+        "2031-01-05",
+        "2031-01-05",
+        "2031-01-05",
+        "2031-01-05",
+        "2031-01-05",
+      ]);
+    }
+  });
+
+  test("Reads day-first numbers, ISO text and other text as before", () => {
+    process.env.TZ = "Asia/Kolkata";
+    expect(
+      ["05/01/2031", "5.1.2031", "05-01-31", "2031-01-05", "05-Foo-2031", ""].map(
+        normalizeImportedDate
+      )
+    ).toEqual(["2031-01-05", "2031-01-05", "2031-01-05", "2031-01-05", "05-Foo-2031", ""]);
+  });
+
+  test("Gives the same traveller identity for the older and the current export date format", () => {
+    process.env.TZ = "Asia/Kolkata";
+    const importKeys = ["12/06/1967", "12-Jun-1967"].map((dateOfBirth) => {
+      const result = parsePassportWorkbook(
+        workbookFromSheets({
+          Passport: [
+            ["SURNAME", "GIVEN NAME", "Passport Number", "Date of Birth As per passport"],
+            ["ERIKSSON", "ANNA MARIA", "", dateOfBirth],
+          ],
+        })
+      );
+      return result.rows[0]?.importKey;
+    });
+    expect(importKeys[0]).toContain("1967-06-12");
+    expect(importKeys[1]).toBe(importKeys[0]);
+  });
+
+  test("Rejects malformed calendar dates without rolling them over", () => {
+    const malformed = [
+      "31-Feb-2031",
+      "32-Jan-2031",
+      "00-Jan-2031",
+      "29-Feb-2031",
+      "31-Feb-31",
+      "31-February-2031",
+      "February 31, 2031",
+      "31 February 2031",
+      "29-February-2031",
+      "February 29, 2031",
+      "12-Jun-203",
+      "June 12, 203",
+      "12-Jun-2",
+      "June 12, 2",
+      "12-Jun-20311",
+      "31/02/2031",
+      "29/02/2031",
+      "00/01/2031",
+      "2031-02-31",
+      "2031-01-32",
+      "2031-02-29",
+    ];
+    for (const timeZone of ["Asia/Kolkata", "UTC", "America/New_York"]) {
+      process.env.TZ = timeZone;
+      expect(malformed.map(normalizeImportedDate)).toEqual(malformed);
+    }
+  });
+
+  test("Accepts real leap days in every supported date format and time zone", () => {
+    for (const timeZone of ["Asia/Kolkata", "UTC", "America/New_York"]) {
+      process.env.TZ = timeZone;
+      expect(
+        [
+          "29-Feb-2028",
+          "29-Feb-2032",
+          "29/02/2028",
+          "2032-02-29",
+          "29-Feb-28",
+          "29-February-2028",
+          "29 February 2028",
+          "February 29, 2028",
+          "Feb 29, 28",
+        ].map(normalizeImportedDate)
+      ).toEqual([
+        "2028-02-29",
+        "2032-02-29",
+        "2028-02-29",
+        "2032-02-29",
+        "2028-02-29",
+        "2028-02-29",
+        "2028-02-29",
+        "2028-02-29",
+        "2028-02-29",
+      ]);
+    }
+  });
+
+  test("Leaves a malformed named expiry date as raw text on the parsed row", () => {
+    const result = parsePassportWorkbook(
+      workbookFromSheets({
+        Passport: [
+          ["SURNAME", "GIVEN NAME", "Passport Number", "Passport expiry date"],
+          ["ERIKSSON", "ANNA", "X0000001", "31-Feb-2031"],
+        ],
+      })
+    );
+    expect(result.rows[0]?.passport.expiryDate).toBe("31-Feb-2031");
+  });
+
+  test("Leaves impossible full-month dates and malformed named years as raw text on the parsed row", () => {
+    for (const expiryDate of ["31-February-2031", "February 31, 2031", "12-Jun-203"]) {
+      const result = parsePassportWorkbook(
+        workbookFromSheets({
+          Passport: [
+            ["SURNAME", "GIVEN NAME", "Passport Number", "Passport expiry date"],
+            ["ERIKSSON", "ANNA", "X0000001", expiryDate],
+          ],
+        })
+      );
+      expect(result.rows[0]?.passport.expiryDate).toBe(expiryDate);
+    }
+  });
+
+  test("Keeps the head century for two-digit named years while numeric day-first stays 20xx", () => {
+    for (const timeZone of ["Asia/Kolkata", "UTC", "America/New_York"]) {
+      process.env.TZ = timeZone;
+      const birthDates = ["12-Jun-67", "12 Jun 67", "12 June 67", "June 12, 67", "Jun 12, 67"];
+      expect(birthDates.map(normalizeImportedDate)).toEqual([
+        "1967-06-12",
+        "1967-06-12",
+        "1967-06-12",
+        "1967-06-12",
+        "1967-06-12",
+      ]);
+      expect(
+        ["12-Jun-49", "12-Jun-50", "June 12, 49", "June 12, 50"].map(normalizeImportedDate)
+      ).toEqual(["2049-06-12", "1950-06-12", "2049-06-12", "1950-06-12"]);
+      expect(["12/06/67", "05-01-31"].map(normalizeImportedDate)).toEqual([
+        "2067-06-12",
+        "2031-01-05",
+      ]);
+    }
+    process.env.TZ = "UTC";
+
+    const result = parsePassportWorkbook(
+      workbookFromSheets({
+        Passport: [
+          ["SURNAME", "GIVEN NAME", "Passport Number", "Date of Birth As per passport"],
+          ["ERIKSSON", "ANNA", "", "12-Jun-67"],
+        ],
+      })
+    );
+    expect(result.rows[0]?.passport.dateOfBirth).toBe("1967-06-12");
+    expect(result.rows[0]?.importKey).toContain("1967-06-12");
+  });
+
+  test("Reads an Excel date cell as the same day in New York and Kolkata", async () => {
+    const buffer = await workbookArrayBufferFromSheets({
+      Passport: [
+        ["SURNAME", "GIVEN NAME", "Passport Number", "Passport expiry date"],
+        ["ERIKSSON", "ANNA", "X0000001", new Date("2031-01-05T00:00:00.000Z")],
+      ],
+    });
+    const view = buffer instanceof ArrayBuffer ? new Uint8Array(buffer) : new Uint8Array(buffer);
+    const bytes = view.slice();
+    const readExpiryIn = async (timeZone) => {
+      process.env.TZ = timeZone;
+      const workbook = await workbookRowsFromArrayBuffer(bytes.buffer);
+      return parsePassportWorkbook(workbook).rows[0]?.passport.expiryDate;
+    };
+    const results = [await readExpiryIn("America/New_York"), await readExpiryIn("Asia/Kolkata")];
+    expect(results).toEqual(["2031-01-05", "2031-01-05"]);
+  });
+
+  test("Rejects rollover, extra digits and malformed suffixes without falling back to Date", () => {
+    const malformed = [
+      "2031/02/31",
+      "31 Feb 2031 00:00",
+      "12/06/203",
+      "2031-02-28Tgarbage",
+      "2031-02-285",
+      "2031/02/285",
+      "2031-01-04 Typo",
+      "15 Mar 2028 garbage",
+    ];
+    const valid = [
+      "2031-6-12",
+      "2031-02-28T10:30:00.000Z",
+      "15 Mar 2028 00:00",
+      "2031-02-28 10:30",
+    ];
+    for (const timeZone of ["Asia/Kolkata", "UTC", "America/New_York"]) {
+      process.env.TZ = timeZone;
+      expect(malformed.map(normalizeImportedDate)).toEqual(malformed);
+      expect(valid.map(normalizeImportedDate)).toEqual([
+        "2031-06-12",
+        "2031-02-28",
+        "2028-03-15",
+        "2031-02-28",
+      ]);
+    }
+  });
+
+  test("Parses malformed and valid suffixed expiry dates the same way in every time zone", () => {
+    const cases = [
+      ["2031/02/31", "2031/02/31"],
+      ["31 Feb 2031 00:00", "31 Feb 2031 00:00"],
+      ["2031-02-28Tgarbage", "2031-02-28Tgarbage"],
+      ["2031-6-12", "2031-06-12"],
+      ["2031-02-28T10:30:00.000Z", "2031-02-28"],
+      ["15 Mar 2028 00:00", "2028-03-15"],
+    ];
+    for (const timeZone of ["Asia/Kolkata", "UTC", "America/New_York"]) {
+      process.env.TZ = timeZone;
+      for (const [input, expected] of cases) {
+        const result = parsePassportWorkbook(
+          workbookFromSheets({
+            Passport: [
+              ["SURNAME", "GIVEN NAME", "Passport Number", "Passport expiry date"],
+              ["ERIKSSON", "ANNA", "X0000001", input],
+            ],
+          })
+        );
+        expect(result.rows[0]?.passport.expiryDate).toBe(expected);
+      }
+    }
+  });
+
+  test("Keeps repeated or mixed timestamp delimiters as raw expiry text in every time zone", () => {
+    const savedTimeZone = process.env.TZ;
+    try {
+      for (const timeZone of ["Asia/Kolkata", "UTC", "America/New_York"]) {
+        process.env.TZ = timeZone;
+        for (const expiryDate of [
+          "2031-02-28TT10:30Z",
+          "2031-02-28\u00A0T10:30Z",
+          "2031-02-28  10:30Z",
+          "2031-02-28\t10:30Z",
+          "28\u00A0February 2031\u00A0T10:30Z",
+          "28 February 2031TT10:30Z",
+          "2031-02-28\u2003T10:30Z",
+          "2031-02-28\r\n10:30Z",
+          "28\nFebruary 2031",
+        ]) {
+          expect(normalizeImportedDate(expiryDate)).toBe(expiryDate);
+          const result = parsePassportWorkbook(
+            workbookFromSheets({
+              Passport: [
+                ["SURNAME", "GIVEN NAME", "Passport Number", "Passport expiry date"],
+                ["ERIKSSON", "ANNA", "X0000001", expiryDate],
+              ],
+            })
+          );
+          expect(result.rows[0]?.passport.expiryDate).toBe(expiryDate);
+        }
+      }
+    } finally {
+      process.env.TZ = savedTimeZone ?? "UTC";
+    }
+  });
+
+  test("Reads horizontal whitespace inside named dates in every time zone", () => {
+    const savedTimeZone = process.env.TZ;
+    try {
+      for (const timeZone of ["Asia/Kolkata", "UTC", "America/New_York"]) {
+        process.env.TZ = timeZone;
+        for (const expiryDate of [
+          "28\u00A0February 2031",
+          "February\u202F28, 2031",
+          "28\tFebruary 2031",
+          "28\u00A0February 2031 10:30Z",
+          "February\u202F28, 2031 10:30Z",
+          "28\tFebruary 2031 10:30Z",
+        ]) {
+          expect(normalizeImportedDate(expiryDate)).toBe("2031-02-28");
+          const result = parsePassportWorkbook(
+            workbookFromSheets({
+              Passport: [
+                ["SURNAME", "GIVEN NAME", "Passport Number", "Passport expiry date"],
+                ["ERIKSSON", "ANNA", "X0000001", expiryDate],
+              ],
+            })
+          );
+          expect(result.rows[0]?.passport.expiryDate).toBe("2031-02-28");
+        }
+      }
+    } finally {
+      process.env.TZ = savedTimeZone ?? "UTC";
+    }
+  });
+
+  test("Normalizes one to nine fractional ISO second digits and rejects zero or ten in every time zone", () => {
+    const savedTimeZone = process.env.TZ;
+    try {
+      for (const timeZone of ["Asia/Kolkata", "UTC", "America/New_York"]) {
+        process.env.TZ = timeZone;
+        for (const input of [
+          "2031-02-28T10:30:00.1Z",
+          "2031-02-28T10:30:00.1234Z",
+          "2031-02-28T10:30:00.123456Z",
+          "2031-02-28T10:30:00.123456789Z",
+        ]) {
+          expect(normalizeImportedDate(input)).toBe("2031-02-28");
+          const result = parsePassportWorkbook(
+            workbookFromSheets({
+              Passport: [
+                ["SURNAME", "GIVEN NAME", "Passport Number", "Passport expiry date"],
+                ["ERIKSSON", "ANNA", "X0000001", input],
+              ],
+            })
+          );
+          expect(result.rows[0]?.passport.expiryDate).toBe("2031-02-28");
+        }
+        for (const input of ["2031-02-28T10:30:00.Z", "2031-02-28T10:30:00.1234567890Z"]) {
+          expect(normalizeImportedDate(input)).toBe(input);
+          const result = parsePassportWorkbook(
+            workbookFromSheets({
+              Passport: [
+                ["SURNAME", "GIVEN NAME", "Passport Number", "Passport expiry date"],
+                ["ERIKSSON", "ANNA", "X0000001", input],
+              ],
+            })
+          );
+          expect(result.rows[0]?.passport.expiryDate).toBe(input);
+        }
+      }
+    } finally {
+      process.env.TZ = savedTimeZone ?? "UTC";
+    }
   });
 });

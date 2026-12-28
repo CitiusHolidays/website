@@ -1,8 +1,12 @@
 import { decryptPassportPayloadJson } from "../lib/passportPayloadCrypto";
+import {
+  parseIsoCalendarDate,
+  parseNamedCalendarDate,
+  parseNumericYmdCalendarDate,
+} from "./referenceTimePolicy";
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const SIX_MONTHS_MS = 183 * MS_PER_DAY;
-const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 export type PassportExpiryUrgency = "critical" | "expired" | "ok" | "unknown" | "warning";
 
@@ -54,14 +58,15 @@ export function normalizePassportExpiryDate(value?: string | null) {
   if (!trimmed || trimmed.toUpperCase() === "UNKNOWN") {
     return;
   }
-  if (DATE_ONLY_PATTERN.test(trimmed)) {
-    return trimmed;
+  const iso = parseIsoCalendarDate(trimmed);
+  if (iso.matched) {
+    return iso.date ?? undefined;
   }
-  const parsed = Date.parse(trimmed);
-  if (Number.isNaN(parsed)) {
-    return;
+  const numericYmd = parseNumericYmdCalendarDate(trimmed);
+  if (numericYmd.matched) {
+    return numericYmd.date ?? undefined;
   }
-  return new Date(parsed).toISOString().slice(0, 10);
+  return parseNamedCalendarDate(trimmed).date ?? undefined;
 }
 
 /** Resolve expiry from plain column and/or decrypted passport JSON (export parity). */

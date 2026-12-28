@@ -8,17 +8,23 @@ import {
   PASSENGER_EXPORT_HEADERS,
   PASSPORT_EXPORT_HEADERS,
   ROOMING_EXPORT_HEADERS,
+  SPREADSHEET_MONTHS,
   TRAVELLER_MASTER_EXPORT_HEADERS,
   VISA_EXPORT_HEADERS,
 } from "../../src/lib/portal/passengerSpreadsheetHeaders";
 import { hasOwnKey, type RuntimeValue } from "../lib/runtimeValues";
+import { classifyPassportExpiryUrgency } from "./passportExpiry";
+import { isCalendarDate } from "./referenceTimePolicy";
 
-const DATE_ONLY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 const WHITESPACE_PATTERN = /\s+/;
 
 function date(value: RuntimeValue) {
-  const match = String(value ?? "").match(DATE_ONLY_PATTERN);
-  return match ? `${match[3]}/${match[2]}/${match[1]}` : String(value ?? "");
+  const text = String(value ?? "");
+  if (!isCalendarDate(text)) {
+    return text;
+  }
+  const [year, month, day] = text.split("-");
+  return `${day}-${SPREADSHEET_MONTHS[Number(month) - 1]}-${year}`;
 }
 
 function gender(value: RuntimeValue) {
@@ -64,6 +70,29 @@ function names(row: PassengerExportRow, surnameFirst = false) {
     : { givenName: parts.slice(0, -1).join(" "), surname: lastName };
 }
 
+/**
+ * Airlines, hotels and visa agents act on this cell, so it is blank unless the stored dates decide
+ * it. An expired passport needs no travel date to be a No.
+ */
+function passportValidForTravel(row: PassengerExportRow, today: string) {
+  const expiryDate = row.passport?.expiryDate ?? "";
+  const travelDate = row.travelDate ?? "";
+  if (!isCalendarDate(expiryDate)) {
+    return "";
+  }
+  const urgency = classifyPassportExpiryUrgency({ expiryDate, referenceDate: today, travelDate });
+  if (urgency === "expired") {
+    return "No";
+  }
+  if (urgency === "unknown" || !isCalendarDate(travelDate)) {
+    return "";
+  }
+  if (urgency === "critical") {
+    return "No";
+  }
+  return row.passport?.number ? "Yes" : "";
+}
+
 function base(row: PassengerExportRow) {
   const passport = row.passport || {};
   return {
@@ -72,7 +101,6 @@ function base(row: PassengerExportRow) {
     gender: gender(row.gender),
     names: names(row, true),
     passport,
-    passportValid: passport.number && passport.expiryDate ? "Yes" : "",
     remarks: row.specialRequests || "",
   };
 }
@@ -194,7 +222,11 @@ function roomingRow(row: PassengerExportRow, index: number): PassengerExportRowV
   ];
 }
 
-function passportRow(row: PassengerExportRow, index: number): PassengerExportRowValues {
+function passportRow(
+  row: PassengerExportRow,
+  index: number,
+  today: string
+): PassengerExportRowValues {
   const item = base(row);
   return [
     index + 1,
@@ -205,7 +237,7 @@ function passportRow(row: PassengerExportRow, index: number): PassengerExportRow
     item.passport.number || "",
     date(item.passport.issueDate),
     date(item.passport.expiryDate),
-    item.passportValid,
+    passportValidForTravel(row, today),
     date(item.passport.dateOfBirth),
     "",
     item.remarks,
@@ -214,7 +246,7 @@ function passportRow(row: PassengerExportRow, index: number): PassengerExportRow
   ];
 }
 
-function visaRow(row: PassengerExportRow, index: number): PassengerExportRowValues {
+function visaRow(row: PassengerExportRow, index: number, today: string): PassengerExportRowValues {
   const item = base(row);
   const visa = row.visa || {};
   const payment =
@@ -230,7 +262,7 @@ function visaRow(row: PassengerExportRow, index: number): PassengerExportRowValu
     item.passport.number || "",
     date(item.passport.issueDate),
     date(item.passport.expiryDate),
-    item.passportValid,
+    passportValidForTravel(row, today),
     date(item.passport.dateOfBirth),
     "",
     item.remarks,
@@ -276,7 +308,7 @@ const CONFIG = {
   PassengerExportKind,
   {
     headers: string[];
-    row: (row: PassengerExportRow, index: number) => PassengerExportRowValues;
+    row: (row: PassengerExportRow, index: number, today: string) => PassengerExportRowValues;
     sheet: string;
     suffix: string;
   }
@@ -285,14 +317,15 @@ const CONFIG = {
 export async function buildPassengerExportFile(
   kind: PassengerExportKind,
   jobCode: string,
-  rows: PassengerExportRow[]
+  rows: PassengerExportRow[],
+  today: string
 ) {
   const config = CONFIG[kind];
   const workbook = new ExcelJS.Workbook();
   const worksheet = workbook.addWorksheet(config.sheet);
   worksheet.addRow(config.headers);
   rows.forEach((row, index) => {
-    worksheet.addRow(config.row(row, index));
+    worksheet.addRow(config.row(row, index, today));
   });
   const buffer = await workbook.xlsx.writeBuffer();
   return {
@@ -305,7 +338,8 @@ export async function writePassengerExportFile(
   kind: PassengerExportKind,
   jobCode: string,
   rows: AsyncIterable<PassengerExportRow>,
-  outputPath: string
+  outputPath: string,
+  today: string
 ) {
   const config = CONFIG[kind];
   const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
@@ -317,7 +351,7 @@ export async function writePassengerExportFile(
   worksheet.addRow(config.headers).commit();
   let rowCount = 0;
   for await (const row of rows) {
-    worksheet.addRow(config.row(row, rowCount)).commit();
+    worksheet.addRow(config.row(row, rowCount, today)).commit();
     rowCount += 1;
   }
   worksheet.commit();
@@ -330,8 +364,9 @@ export async function writePassengerExportFile(
 
 export function buildPassengerExportRows(
   kind: PassengerExportKind,
-  rows: PassengerExportRow[]
+  rows: PassengerExportRow[],
+  today: string
 ): PassengerExportRowValues[] {
   const config = CONFIG[kind];
-  return [config.headers, ...rows.map((row, index) => config.row(row, index))];
+  return [config.headers, ...rows.map((row, index) => config.row(row, index, today))];
 }

@@ -1,3 +1,9 @@
+import {
+  parseIsoCalendarDate,
+  parseNamedCalendarDate,
+  parseNumericDmyCalendarDate,
+  parseNumericYmdCalendarDate,
+} from "@convex/crm/referenceTimePolicy";
 import { isRuntimeNumber } from "../runtimeValues";
 import {
   FLIGHT_EXPORT_HEADER as flightExportHeader,
@@ -182,8 +188,6 @@ const TICKETING_TEMPLATE_REQUIRED_HEADERS = [
   "Name As per Govt. ID Proof",
   "Passport no ",
 ];
-const ISO_DATE_PREFIX_RE = /^\d{4}-\d{2}-\d{2}/;
-const DMY_DATE_RE = /^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})$/;
 
 function clean(value: WorkbookCellValue): string {
   if (value instanceof Date) {
@@ -262,9 +266,9 @@ export async function parseVisaWorkbookFile(file: File): Promise<TravellerWorkbo
 
 function formatDateObject(value: Date): string {
   return [
-    String(value.getFullYear()).padStart(4, "0"),
-    String(value.getMonth() + 1).padStart(2, "0"),
-    String(value.getDate()).padStart(2, "0"),
+    String(value.getUTCFullYear()).padStart(4, "0"),
+    String(value.getUTCMonth() + 1).padStart(2, "0"),
+    String(value.getUTCDate()).padStart(2, "0"),
   ].join("-");
 }
 
@@ -383,29 +387,36 @@ export function normalizeImportedDate(value: WorkbookCellValue): string {
       ].join("-");
     }
   }
-  const text = clean(value);
+  const text = String(value ?? "").trim();
   if (!text) {
     return "";
   }
-  if (ISO_DATE_PREFIX_RE.test(text)) {
-    return text.slice(0, 10);
+
+  // Read every supported shape strictly without a local-time guess or `new Date` rollover:
+  // padded/unpadded ISO or numeric YMD, numeric DMY (two-digit years stay 20xx), then named
+  // months. Impossible calendar days, bad year lengths, repeated or mixed whitespace delimiters and
+  // malformed suffixes stay as raw text so server validation rejects them instead of turning them
+  // into a valid-looking date.
+  const isoDate = parseIsoCalendarDate(text);
+  if (isoDate.matched) {
+    return isoDate.date ?? text;
   }
 
-  const dotMatch = text.match(DMY_DATE_RE);
-  if (dotMatch) {
-    const [, day, month, year] = dotMatch;
-    const fullYear = year.length === 2 ? Number(`20${year}`) : Number(year);
-    return [
-      String(fullYear).padStart(4, "0"),
-      String(Number(month)).padStart(2, "0"),
-      String(Number(day)).padStart(2, "0"),
-    ].join("-");
+  const numericYmd = parseNumericYmdCalendarDate(text);
+  if (numericYmd.matched) {
+    return numericYmd.date ?? text;
   }
 
-  const parsed = new Date(text);
-  if (!Number.isNaN(parsed.getTime())) {
-    return parsed.toISOString().slice(0, 10);
+  const numericDmy = parseNumericDmyCalendarDate(text);
+  if (numericDmy.matched) {
+    return numericDmy.date ?? text;
   }
+
+  const namedDate = parseNamedCalendarDate(text);
+  if (namedDate.matched) {
+    return namedDate.date ?? text;
+  }
+
   return text;
 }
 
