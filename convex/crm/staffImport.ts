@@ -104,7 +104,6 @@ async function importStaffRow(
       };
     }
     const payload = {
-      active: true,
       confirmationDate: row.confirmationDate || "",
       department: row.department?.trim() || "",
       email: row.email.trim(),
@@ -121,11 +120,13 @@ async function importStaffRow(
       updatedAt: options.now,
     };
     if (existing) {
+      // An import refreshes details, never switches a deactivated leaver back on.
       await ctx.db.patch("staffUsers", existing._id, payload);
       return { action: "updated" as const, email: row.email, name: row.name, roles };
     }
     const id = await ctx.db.insert("staffUsers", {
       ...payload,
+      active: true,
       createdAt: options.now,
       invitedBy: "bulk-import",
       pendingPasswordSetup: true,

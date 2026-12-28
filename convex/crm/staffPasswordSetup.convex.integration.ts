@@ -83,11 +83,17 @@ async function officeAddsStaff(t: Harness) {
       updatedAt: Date.now(),
     })
   );
-  await t.action(internal.crm.staffAction.provisionStaffUser, {
-    email: EMAIL,
-    name: "New Hire",
-    staffId,
-  });
+  // The verification email endpoint waits on a real timer, which a fake clock never fires.
+  vi.useRealTimers();
+  try {
+    await t.action(internal.crm.staffAction.provisionStaffUser, {
+      email: EMAIL,
+      name: "New Hire",
+      staffId,
+    });
+  } finally {
+    vi.useFakeTimers();
+  }
   return staffId;
 }
 

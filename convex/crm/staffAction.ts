@@ -1,7 +1,7 @@
 "use node";
 
 import crypto from "node:crypto";
-import { ConvexError, v } from "convex/values";
+import { ConvexError, type Infer, v } from "convex/values";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { type ActionCtx, action, internalAction } from "../_generated/server";
@@ -141,17 +141,27 @@ async function provisionStaffCore(
   args: { staffId: Id<"staffUsers">; email: string; name: string }
 ): Promise<ProvisionResult> {
   const auth = createAuth(ctx);
-  const tempPassword = `${crypto.randomUUID()}A1!`;
-  const siteUrl = resolveAuthOrigin(process.env);
-  const verificationCorrelation = await createTrustedAuthEmailCorrelation(
-    ctx,
-    "verification",
-    `${siteUrl}/auth/email-verified`,
-    args.email,
-    "email.auth.staff_setup"
-  );
-
   try {
+    if ((await findAuthUserByEmail(ctx, args.email))?._id) {
+      // Better Auth answers a sign-up for an existing address with a generic success and its own
+      // recovery email, not one correlated with this staff setup. Use the account directly so
+      // there is one onboarding email and its delivery is verified under staff_setup.
+      const recovery = await recoverExistingStaffAuth(ctx, args, auth);
+      if (recovery) {
+        return recovery;
+      }
+      return { message: "Verification email delivery failed", ok: false, step: "error" };
+    }
+
+    const tempPassword = `${crypto.randomUUID()}A1!`;
+    const siteUrl = resolveAuthOrigin(process.env);
+    const verificationCorrelation = await createTrustedAuthEmailCorrelation(
+      ctx,
+      "verification",
+      `${siteUrl}/auth/email-verified`,
+      args.email,
+      "email.auth.staff_setup"
+    );
     const result = await auth.api.signUpEmail({
       body: {
         callbackURL: verificationCorrelation.callbackUrl,
@@ -275,11 +285,141 @@ export const sendPasswordSetupAfterVerification = internalAction({
   returns: v.object({ reason: v.optional(v.string()), sent: v.boolean() }),
 });
 
+interface StaffToOnboard {
+  authUserId?: string;
+  email: string;
+  name: string;
+  staffId: Id<"staffUsers">;
+}
+
+async function startOnboarding(
+  ctx: ActionCtx,
+  staff: StaffToOnboard
+): Promise<Infer<typeof staffOnboardingResultValidator>> {
+  const signIn = staff.authUserId
+    ? await ctx.runMutation(internal.crm.staffPasswordSetup.moveSignInToStaffEmail, {
+        staffId: staff.staffId,
+      })
+    : "unlinked";
+  if (!staff.authUserId || signIn === "unlinked") {
+    const result = await provisionStaffCore(ctx, {
+      email: staff.email,
+      name: staff.name,
+      staffId: staff.staffId,
+    });
+    if (!result.ok) {
+      throw new ConvexError(result.message ?? "Failed to start onboarding");
+    }
+    return {
+      message:
+        result.step === "password_setup_sent"
+          ? "Password setup email sent."
+          : "Verification email sent. They must verify before setting a password.",
+      step: result.step,
+    };
+  }
+
+  await ctx.runMutation(internal.crm.staff.markPendingOnboarding, {
+    staffId: staff.staffId,
+  });
+
+  const auth = createAuth(ctx);
+  const linkedAuthUserId = await ensureStaffAuthLink(
+    ctx,
+    staff.staffId,
+    staff.email,
+    staff.name,
+    staff.authUserId
+  );
+
+  let emailVerified = false;
+  if (linkedAuthUserId) {
+    const authUser = await authComponent.getAnyUserById(ctx, linkedAuthUserId);
+    emailVerified = Boolean(authUser?.emailVerified);
+  } else {
+    const authUser = await findAuthUserByEmail(ctx, staff.email);
+    emailVerified = Boolean(authUser?.emailVerified);
+  }
+
+  if (emailVerified) {
+    const passwordDelivery = await sendPasswordSetupEmail(
+      ctx,
+      auth,
+      staff.email,
+      "email.auth.staff_setup"
+    );
+    if (!passwordDelivery.sent) {
+      throw new ConvexError("Failed to send password setup email");
+    }
+    await ctx.runMutation(internal.crm.staff.clearPendingPasswordSetup, {
+      staffId: staff.staffId,
+    });
+    return {
+      message: "Password setup email sent.",
+      step: "password_setup_sent" as const,
+    };
+  }
+
+  const verification = await sendVerificationEmail(
+    ctx,
+    auth,
+    staff.email,
+    "email.auth.staff_setup"
+  );
+  if (verification.sent) {
+    return {
+      message:
+        "Verification email sent. After they verify, they will receive a password setup link.",
+      step: "verification_sent" as const,
+    };
+  }
+
+  const passwordDelivery = await sendPasswordSetupEmail(
+    ctx,
+    auth,
+    staff.email,
+    "email.auth.staff_setup"
+  );
+  if (!passwordDelivery.sent) {
+    throw new ConvexError("Failed to send onboarding email");
+  }
+
+  await ctx.runMutation(internal.crm.staff.clearPendingPasswordSetup, {
+    staffId: staff.staffId,
+  });
+
+  return {
+    message: "Password setup email sent.",
+    step: "password_setup_sent" as const,
+  };
+}
+
+/**
+ * Runs after the office changes a staff email. Someone who never verified the old address has no
+ * way in yet, so they are invited at the new one, as if it had been right from the start. Someone
+ * already signing in keeps doing so until the office sends the setup email.
+ */
+export const inviteAtCorrectedEmail = internalAction({
+  args: { staffId: v.id("staffUsers") },
+  handler: async (ctx, args) => {
+    const staff = await ctx.runQuery(internal.crm.staff.getStaffForOnboarding, args);
+    if (!staff?.authUserId) {
+      return null;
+    }
+    const account = await authComponent.getAnyUserById(ctx, staff.authUserId);
+    if (account && !account.emailVerified) {
+      await startOnboarding(ctx, staff);
+    }
+    return null;
+  },
+  returns: v.null(),
+});
+
 export const startStaffOnboarding = action({
   args: {
     staffId: v.string(),
   },
-  handler: async (ctx, args) => {
+  handler: async (ctx, args): Promise<Infer<typeof staffOnboardingResultValidator>> => {
     const access = await ctx.runQuery(api.crm.staff.getMyPortalAccess);
     if (!(access?.allowed && access.permissions.includes("manage:staff"))) {
       throw new ConvexError("FORBIDDEN");
@@ -294,97 +434,7 @@ export const startStaffOnboarding = action({
       throw new ConvexError("Staff member not found");
     }
 
-    if (!staff.authUserId) {
-      const result = await provisionStaffCore(ctx, {
-        email: staff.email,
-        name: staff.name,
-        staffId: staff.staffId,
-      });
-      if (!result.ok) {
-        throw new ConvexError(result.message ?? "Failed to start onboarding");
-      }
-      return {
-        message:
-          result.step === "password_setup_sent"
-            ? "Password setup email sent."
-            : "Verification email sent. They must verify before setting a password.",
-        step: result.step,
-      };
-    }
-
-    await ctx.runMutation(internal.crm.staff.markPendingOnboarding, {
-      staffId: staff.staffId,
-    });
-
-    const auth = createAuth(ctx);
-    const linkedAuthUserId = await ensureStaffAuthLink(
-      ctx,
-      staff.staffId,
-      staff.email,
-      staff.name,
-      staff.authUserId
-    );
-
-    let emailVerified = false;
-    if (linkedAuthUserId) {
-      const authUser = await authComponent.getAnyUserById(ctx, linkedAuthUserId);
-      emailVerified = Boolean(authUser?.emailVerified);
-    } else {
-      const authUser = await findAuthUserByEmail(ctx, staff.email);
-      emailVerified = Boolean(authUser?.emailVerified);
-    }
-
-    if (emailVerified) {
-      const passwordDelivery = await sendPasswordSetupEmail(
-        ctx,
-        auth,
-        staff.email,
-        "email.auth.staff_setup"
-      );
-      if (!passwordDelivery.sent) {
-        throw new ConvexError("Failed to send password setup email");
-      }
-      await ctx.runMutation(internal.crm.staff.clearPendingPasswordSetup, {
-        staffId: staff.staffId,
-      });
-      return {
-        message: "Password setup email sent.",
-        step: "password_setup_sent" as const,
-      };
-    }
-
-    const verification = await sendVerificationEmail(
-      ctx,
-      auth,
-      staff.email,
-      "email.auth.staff_setup"
-    );
-    if (verification.sent) {
-      return {
-        message:
-          "Verification email sent. After they verify, they will receive a password setup link.",
-        step: "verification_sent" as const,
-      };
-    }
-
-    const passwordDelivery = await sendPasswordSetupEmail(
-      ctx,
-      auth,
-      staff.email,
-      "email.auth.staff_setup"
-    );
-    if (!passwordDelivery.sent) {
-      throw new ConvexError("Failed to send onboarding email");
-    }
-
-    await ctx.runMutation(internal.crm.staff.clearPendingPasswordSetup, {
-      staffId: staff.staffId,
-    });
-
-    return {
-      message: "Password setup email sent.",
-      step: "password_setup_sent" as const,
-    };
+    return await startOnboarding(ctx, staff);
   },
   returns: staffOnboardingResultValidator,
 });
