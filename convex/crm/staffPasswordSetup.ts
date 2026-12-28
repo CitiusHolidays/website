@@ -10,13 +10,14 @@
  * address, a password not set through a link is removed with every session it may have opened.
  * Staff who already set their password through a link keep it.
  */
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { components } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internalMutation, type MutationCtx } from "../_generated/server";
 import { normalizeEmail } from "./lib";
 
 const BETTER_AUTH_PAGE_SIZE = 100;
+const IDENTITY_LINK_LIMIT = 50;
 
 const paginationOpts = (cursor: string | null) => ({ cursor, numItems: BETTER_AUTH_PAGE_SIZE });
 
@@ -137,23 +138,48 @@ async function deleteAuthAccountAccess(ctx: MutationCtx, authUserId: string) {
   );
 }
 
-/** True when someone other than this staff member owns the sign-in account. */
-async function authAccountBelongsToSomeoneElse(
-  ctx: MutationCtx,
-  staff: Doc<"staffUsers">,
-  authUserId: string,
-  accountEmail: string
-) {
-  const emailNormalized = normalizeEmail(accountEmail);
+/** A canonical id is `issuer|subject`; the Better Auth user id is the subject. */
+function betterAuthUserId(authUserId: string) {
+  return authUserId.includes("|") ? authUserId.slice(authUserId.lastIndexOf("|") + 1) : authUserId;
+}
+
+/** Every identity id the sign-in account answers to, including linked canonical and legacy ids. */
+async function identityIds(ctx: MutationCtx, authUserId: string) {
+  const [asCanonical, asLegacy] = await Promise.all([
+    ctx.db
+      .query("authIdentityLinks")
+      .withIndex("by_canonicalAuthUserId", (q) => q.eq("canonicalAuthUserId", authUserId))
+      .take(IDENTITY_LINK_LIMIT),
+    ctx.db
+      .query("authIdentityLinks")
+      .withIndex("by_legacyAuthUserId", (q) => q.eq("legacyAuthUserId", authUserId))
+      .take(IDENTITY_LINK_LIMIT),
+  ]);
+  const ids = new Set([authUserId, betterAuthUserId(authUserId)]);
+  for (const link of [...asCanonical, ...asLegacy]) {
+    ids.add(link.canonicalAuthUserId);
+    ids.add(link.legacyAuthUserId);
+  }
+  return Array.from(ids);
+}
+
+function hasCustomerSavedDetails(profile: Doc<"userProfiles">) {
+  return (
+    Boolean(profile.phoneNumber?.trim()) ||
+    Boolean(profile.passportDetailsEncrypted?.trim()) ||
+    Boolean(profile.legacyUserId?.trim()) ||
+    profile.sacredBharatLeaderboardOptOut !== undefined
+  );
+}
+
+/** True when any customer-owned row names this identity id. */
+async function identityOwnsCustomerData(ctx: MutationCtx, authUserId: string) {
   const [
-    staffByAuthUserId,
-    staffByAccountEmail,
     entitlement,
     booking,
     tripInvite,
     feedback,
     partUpload,
-    profiles,
     sacredBharatProfile,
     sacredBharatVisit,
     sacredBharatWishlist,
@@ -162,16 +188,6 @@ async function authAccountBelongsToSomeoneElse(
     sacredBharatInviteAttempt,
     sacredBharatLeaderboard,
   ] = await Promise.all([
-    ctx.db
-      .query("staffUsers")
-      .withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId))
-      .take(2),
-    emailNormalized
-      ? ctx.db
-          .query("staffUsers")
-          .withIndex("by_emailNormalized", (q) => q.eq("emailNormalized", emailNormalized))
-          .take(2)
-      : Promise.resolve([]),
     ctx.db
       .query("customerJourneyEntitlements")
       .withIndex("by_authUserId_createdAt", (q) => q.eq("authUserId", authUserId))
@@ -194,10 +210,6 @@ async function authAccountBelongsToSomeoneElse(
         q.eq("ownerAuthUserId", authUserId)
       )
       .first(),
-    ctx.db
-      .query("userProfiles")
-      .withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId))
-      .collect(),
     ctx.db
       .query("sacredBharatProfiles")
       .withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId))
@@ -227,36 +239,102 @@ async function authAccountBelongsToSomeoneElse(
       .withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId))
       .first(),
   ]);
+  return Boolean(
+    entitlement ||
+      booking ||
+      tripInvite ||
+      feedback ||
+      partUpload ||
+      sacredBharatProfile ||
+      sacredBharatVisit ||
+      sacredBharatWishlist ||
+      sacredBharatMembership ||
+      sacredBharatGroup ||
+      sacredBharatInviteAttempt ||
+      sacredBharatLeaderboard
+  );
+}
+
+/** True when another staff record is linked to this sign-in account under any of its ids. */
+async function staffRecordOwnsAuthAccount(
+  ctx: MutationCtx,
+  staffId: Id<"staffUsers">,
+  authUserId: string
+) {
+  const ids = await identityIds(ctx, authUserId);
+  const holders = await Promise.all(
+    ids.map((id) =>
+      ctx.db
+        .query("staffUsers")
+        .withIndex("by_authUserId", (q) => q.eq("authUserId", id))
+        .take(2)
+    )
+  );
+  return holders.flat().some((holder) => holder._id !== staffId);
+}
+
+/** True when someone other than this staff member owns the sign-in account. */
+async function authAccountBelongsToSomeoneElse(
+  ctx: MutationCtx,
+  staff: Doc<"staffUsers">,
+  authUserId: string,
+  accountEmail: string
+) {
+  const emailNormalized = normalizeEmail(accountEmail);
+  const ids = await identityIds(ctx, authUserId);
+  const [
+    staffByAuthUserId,
+    staffByAccountEmail,
+    profilesByAuthUserId,
+    profilesByAccountEmail,
+    customerDataOwners,
+  ] = await Promise.all([
+    Promise.all(
+      ids.map((id) =>
+        ctx.db
+          .query("staffUsers")
+          .withIndex("by_authUserId", (q) => q.eq("authUserId", id))
+          .take(2)
+      )
+    ),
+    emailNormalized
+      ? ctx.db
+          .query("staffUsers")
+          .withIndex("by_emailNormalized", (q) => q.eq("emailNormalized", emailNormalized))
+          .take(2)
+      : Promise.resolve([]),
+    Promise.all(
+      ids.map((id) =>
+        ctx.db
+          .query("userProfiles")
+          .withIndex("by_authUserId", (q) => q.eq("authUserId", id))
+          .collect()
+      )
+    ),
+    emailNormalized
+      ? ctx.db
+          .query("userProfiles")
+          .withIndex("by_emailNormalized", (q) => q.eq("emailNormalized", emailNormalized))
+          .collect()
+      : Promise.resolve([]),
+    Promise.all(ids.map((id) => identityOwnsCustomerData(ctx, id))),
+  ]);
   if (
-    staffByAuthUserId.some((holder) => holder._id !== staff._id) ||
+    staffByAuthUserId.flat().some((holder) => holder._id !== staff._id) ||
     staffByAccountEmail.some((holder) => holder._id !== staff._id)
   ) {
     return true;
   }
-  if (
-    entitlement ||
-    booking ||
-    tripInvite ||
-    feedback ||
-    partUpload ||
-    sacredBharatProfile ||
-    sacredBharatVisit ||
-    sacredBharatWishlist ||
-    sacredBharatMembership ||
-    sacredBharatGroup ||
-    sacredBharatInviteAttempt ||
-    sacredBharatLeaderboard
-  ) {
+  if (customerDataOwners.some(Boolean)) {
     return true;
   }
   // Staff provisioning creates an empty profile row too; only details a customer saved to their
   // Travel Account mark the login as theirs.
-  return profiles.some(
-    (profile) =>
-      Boolean(profile.phoneNumber?.trim()) ||
-      Boolean(profile.passportDetailsEncrypted?.trim()) ||
-      Boolean(profile.legacyUserId?.trim()) ||
-      profile.sacredBharatLeaderboardOptOut !== undefined
+  return (
+    profilesByAuthUserId.flat().some(hasCustomerSavedDetails) ||
+    profilesByAccountEmail.some(
+      (profile) => !profile.archivedAt && hasCustomerSavedDetails(profile)
+    )
   );
 }
 
@@ -295,6 +373,9 @@ export const moveSignInToStaffEmail = internalMutation({
       return "unchanged" as const;
     }
     if (accountOnNewEmail) {
+      if (await staffRecordOwnsAuthAccount(ctx, staff._id, String(accountOnNewEmail._id))) {
+        throw new ConvexError("This email's sign-in account belongs to another staff record");
+      }
       if (
         !(await authAccountBelongsToSomeoneElse(
           ctx,

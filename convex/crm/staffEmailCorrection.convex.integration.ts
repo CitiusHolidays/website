@@ -451,4 +451,213 @@ describe("Correcting a staff email", { timeout: 60_000 }, () => {
       )
     ).not.toBeNull();
   });
+
+  test("leaves an active customer's canonical sign-in account and profile untouched", async () => {
+    const h = await harness();
+    const customerSignUp = { email: TYPO, name: "Customer", password: "customer-pass-1" };
+    expect((await post(h, "/sign-up/email", customerSignUp)).status).toBe(200);
+    const customerAuthUserId = await authUserId(h, TYPO);
+    await h.t.mutation(components.betterAuth.adapter.updateOne, {
+      input: {
+        model: "user",
+        update: { emailVerified: true },
+        where: [{ field: "_id", value: customerAuthUserId }],
+      },
+    });
+    expect(await canSignIn(h, TYPO, "customer-pass-1")).toBe(true);
+    await addGoogleAccount(h, customerAuthUserId);
+    const canonicalCustomerAuthUserId = `${ISSUER}|${customerAuthUserId}`;
+    const customer = h.t.withIdentity({
+      email: TYPO,
+      issuer: ISSUER,
+      name: "Customer",
+      subject: customerAuthUserId,
+      tokenIdentifier: canonicalCustomerAuthUserId,
+    });
+    const updated = await customer.mutation(api.userProfiles.updateMyProfile, {
+      name: "Customer",
+      phoneNumber: "+91 98765 43210",
+    });
+    expect(updated.phoneNumber).toBe("+91 98765 43210");
+    await h.t.run((ctx) =>
+      ctx.db.insert("customerJourneyEntitlements", {
+        authUserId: canonicalCustomerAuthUserId,
+        capabilities: ["view_confirmed_trip"],
+        createdAt: Date.now(),
+        role: "traveller",
+        source: "trip_invite",
+        updatedAt: Date.now(),
+      })
+    );
+    await resetToken(h, TYPO);
+    const before = await authAccountState(h, customerAuthUserId);
+    expect(before.accounts).toHaveLength(2);
+    expect(before.sessions.length).toBeGreaterThan(0);
+    expect(before.verifications.length).toBeGreaterThan(0);
+    const rightSignUp = { email: RIGHT, name: "Someone", password: "chosen-before-1" };
+    expect((await post(h, "/sign-up/email", rightSignUp)).status).toBe(200);
+    const rightAuthUserId = await authUserId(h, RIGHT);
+    const staffId = await h.t.run((ctx) =>
+      ctx.db.insert("staffUsers", {
+        active: true,
+        authUserId: customerAuthUserId,
+        createdAt: Date.now(),
+        email: RIGHT,
+        emailNormalized: RIGHT,
+        name: "Priya",
+        pendingPasswordSetup: true,
+        roles: ["Sales"],
+        updatedAt: Date.now(),
+      })
+    );
+
+    const sent = await pressSendSetup(h, staffId);
+
+    expect(sent.step).toBe("verification_sent");
+    expect(await linkedAccount(h, staffId)).toBe(rightAuthUserId);
+    expect(await canSignIn(h, TYPO, "customer-pass-1")).toBe(true);
+    const after = await authAccountState(h, customerAuthUserId);
+    expect(after.accounts).toHaveLength(before.accounts.length);
+    expect(after.sessions.length).toBeGreaterThanOrEqual(before.sessions.length);
+    expect(after.verifications).toHaveLength(before.verifications.length);
+    const profile = await h.t.run((ctx) =>
+      ctx.db
+        .query("userProfiles")
+        .withIndex("by_emailNormalized", (q) => q.eq("emailNormalized", TYPO))
+        .unique()
+    );
+    expect(profile?.phoneNumber).toBe("+91 98765 43210");
+  });
+
+  test("leaves an old account held by another staff record under its canonical id untouched", async () => {
+    const h = await harness();
+    const rightSignUp = { email: RIGHT, name: "Someone", password: "chosen-before-1" };
+    expect((await post(h, "/sign-up/email", rightSignUp)).status).toBe(200);
+    const rightAuthUserId = await authUserId(h, RIGHT);
+    const oldSignUp = { email: TYPO, name: "Priya", password: "old-password-1" };
+    expect((await post(h, "/sign-up/email", oldSignUp)).status).toBe(200);
+    const oldAuthUserId = await authUserId(h, TYPO);
+    await h.t.mutation(components.betterAuth.adapter.updateOne, {
+      input: {
+        model: "user",
+        update: { emailVerified: true },
+        where: [{ field: "_id", value: oldAuthUserId }],
+      },
+    });
+    const staffId = await h.t.run((ctx) =>
+      ctx.db.insert("staffUsers", {
+        active: true,
+        authUserId: oldAuthUserId,
+        createdAt: Date.now(),
+        email: TYPO,
+        emailNormalized: TYPO,
+        name: "Priya",
+        roles: ["Sales"],
+        updatedAt: Date.now(),
+      })
+    );
+    expect(await canSignIn(h, TYPO, "old-password-1")).toBe(true);
+    const canonicalOldAuthUserId = `${ISSUER}|${oldAuthUserId}`;
+    await addGoogleAccount(h, oldAuthUserId);
+    await resetToken(h, TYPO);
+    const before = await authAccountState(h, oldAuthUserId);
+    expect(before.accounts).toHaveLength(2);
+    expect(before.sessions.length).toBeGreaterThan(0);
+    expect(before.verifications.length).toBeGreaterThan(0);
+    const now = Date.now();
+    await h.t.run(async (ctx) => {
+      await ctx.db.insert("authIdentityLinks", {
+        canonicalAuthUserId: canonicalOldAuthUserId,
+        createdAt: now,
+        legacyAuthUserId: oldAuthUserId,
+        status: "linked",
+        updatedAt: now,
+      });
+      await ctx.db.insert("staffUsers", {
+        active: true,
+        authUserId: canonicalOldAuthUserId,
+        createdAt: now,
+        email: "canonical.holder@citius.test",
+        emailNormalized: "canonical.holder@citius.test",
+        name: "Canonical Holder",
+        roles: ["Sales"],
+        updatedAt: now,
+      });
+    });
+    await save(h, RIGHT, staffId);
+
+    const sent = await pressSendSetup(h, staffId);
+
+    expect(sent.step).toBe("verification_sent");
+    expect(await linkedAccount(h, staffId)).toBe(rightAuthUserId);
+    expect(await canSignIn(h, TYPO, "old-password-1")).toBe(true);
+    const after = await authAccountState(h, oldAuthUserId);
+    expect(after.accounts).toHaveLength(before.accounts.length);
+    expect(after.sessions.length).toBeGreaterThanOrEqual(before.sessions.length);
+    expect(after.verifications).toHaveLength(before.verifications.length);
+  });
+
+  test("refuses a corrected address owned by another staff record without scrubbing the old sign-in", async () => {
+    const h = await harness();
+    const rightSignUp = { email: RIGHT, name: "Someone", password: "chosen-before-1" };
+    expect((await post(h, "/sign-up/email", rightSignUp)).status).toBe(200);
+    const rightAuthUserId = await authUserId(h, RIGHT);
+    const otherEmail = "other@citius.test";
+    const now = Date.now();
+    await h.t.run((ctx) =>
+      ctx.db.insert("staffUsers", {
+        active: true,
+        authUserId: rightAuthUserId,
+        createdAt: now,
+        email: otherEmail,
+        emailNormalized: otherEmail,
+        name: "Staff B",
+        roles: ["Sales"],
+        updatedAt: now,
+      })
+    );
+    const oldSignUp = { email: TYPO, name: "Priya", password: "old-password-1" };
+    expect((await post(h, "/sign-up/email", oldSignUp)).status).toBe(200);
+    const oldAuthUserId = await authUserId(h, TYPO);
+    await h.t.mutation(components.betterAuth.adapter.updateOne, {
+      input: {
+        model: "user",
+        update: { emailVerified: true },
+        where: [{ field: "_id", value: oldAuthUserId }],
+      },
+    });
+    const staffId = await h.t.run((ctx) =>
+      ctx.db.insert("staffUsers", {
+        active: true,
+        authUserId: oldAuthUserId,
+        createdAt: Date.now(),
+        email: TYPO,
+        emailNormalized: TYPO,
+        name: "Priya",
+        roles: ["Sales"],
+        updatedAt: Date.now(),
+      })
+    );
+    expect(await canSignIn(h, TYPO, "old-password-1")).toBe(true);
+    await addGoogleAccount(h, oldAuthUserId);
+    await resetToken(h, TYPO);
+    const before = await authAccountState(h, oldAuthUserId);
+    expect(before.accounts).toHaveLength(2);
+    expect(before.sessions.length).toBeGreaterThan(0);
+    expect(before.verifications.length).toBeGreaterThan(0);
+    await save(h, RIGHT, staffId);
+    mailedTo = [];
+
+    await expect(pressSendSetup(h, staffId)).rejects.toThrow(
+      "This email's sign-in account belongs to another staff record"
+    );
+
+    expect(mailedTo).toEqual([]);
+    expect(await linkedAccount(h, staffId)).toBe(oldAuthUserId);
+    expect(await canSignIn(h, TYPO, "old-password-1")).toBe(true);
+    const after = await authAccountState(h, oldAuthUserId);
+    expect(after.accounts).toHaveLength(before.accounts.length);
+    expect(after.sessions.length).toBeGreaterThanOrEqual(before.sessions.length);
+    expect(after.verifications).toHaveLength(before.verifications.length);
+  });
 });
