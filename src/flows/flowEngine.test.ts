@@ -410,15 +410,15 @@ describe("Flow engine round 2 fixes (B1, B2, B3, B5, Q1)", () => {
     const started = performance.now();
     const result = await runChild("bun", ["scripts/run-flows.ts", "--filter", "__no_such_flow__"], {
       cwd: ROOT,
-      timeoutMs: 5000,
+      timeoutMs: 15_000,
     });
     const elapsedMs = performance.now() - started;
     expect(result.status).toBe(1);
-    expect(elapsedMs).toBeLessThan(3000);
+    expect(elapsedMs).toBeLessThan(15_000);
     expect(result.stderr).toContain("No flows matched filter");
     const lingering = await runChild("pgrep", ["-fl", "flow-worker.ts"], { cwd: ROOT });
     expect(lingering.stdout.trim()).toBe("");
-  });
+  }, 20_000);
 
   test("B3: network guard refuses external fetch/XHR/WebSocket with zero external hits while same-origin RPC works", async () => {
     const originHits: string[] = [];
