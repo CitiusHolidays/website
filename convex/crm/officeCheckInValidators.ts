@@ -46,6 +46,7 @@ export const locationReadingValidator = v.union(
     kind: v.literal("position"),
     latitude: v.number(),
     longitude: v.number(),
+    readAt: v.optional(v.number()),
   }),
   v.object({ code: literalUnion(GEOLOCATION_ERROR_CODES), kind: v.literal("error") }),
   v.object({ kind: v.literal("not_requested") })
@@ -122,6 +123,13 @@ export const officeCheckInTables = {
     reason: v.optional(v.string()),
     subjectStaffId: v.optional(v.id("staffUsers")),
     summary: v.string(),
+  },
+  officeCheckInPresses: {
+    action: v.union(v.literal("clock_in"), v.literal("clock_out")),
+    checkInId: v.id("officeCheckIns"),
+    createdAt: v.number(),
+    pressId: v.string(),
+    staffId: v.id("staffUsers"),
   },
   officeCheckInRules: {
     enforcementMode: enforcementModeValidator,

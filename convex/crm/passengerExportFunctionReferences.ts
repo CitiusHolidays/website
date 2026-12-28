@@ -2,7 +2,10 @@ import { makeFunctionReference } from "convex/server";
 import type { PassengerExportKind } from "../../src/lib/portal/passengerExportContract";
 import type { Id } from "../_generated/dataModel";
 import type { PortalAccess } from "./lib";
-import type { PassengerExportSourceRow } from "./passengerExportSourceContract";
+import type {
+  PassengerExportPassportRow,
+  PassengerExportSourceRow,
+} from "./passengerExportSourceContract";
 
 export const continuePassengerExportRef = makeFunctionReference<
   "action",
@@ -23,6 +26,7 @@ export const getPassengerExportSourcePageRef = makeFunctionReference<
     exportKind: PassengerExportKind;
     jobCardId: Id<"jobCards">;
     paginationOpts: { cursor: string | null; maximumRowsRead: number; numItems: number };
+    verifiedPassportsOnly: boolean;
   },
   {
     clientName: string;
@@ -32,6 +36,17 @@ export const getPassengerExportSourcePageRef = makeFunctionReference<
     page: PassengerExportSourceRow[];
   }
 >("crm/imports:getPassengerExportSourcePage");
+
+export const getPassengerExportPassportPageRef = makeFunctionReference<
+  "query",
+  {
+    access: PortalAccess;
+    exportKind: PassengerExportKind;
+    jobCardId: Id<"jobCards">;
+    paginationOpts: { cursor: string | null; maximumRowsRead: number; numItems: number };
+  },
+  { continueCursor: string; isDone: boolean; page: PassengerExportPassportRow[] }
+>("crm/imports:getPassengerExportPassportPage");
 
 export const stagePassengerExportSourceChunkRef = makeFunctionReference<
   "mutation",

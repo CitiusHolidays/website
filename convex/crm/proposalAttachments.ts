@@ -566,6 +566,30 @@ export const saveAttachment = internalMutation({
   returns: v.null(),
 });
 
+/** Deletes the record, not the stored file, and keeps the count and links on the proposal's row right. */
+export async function removeProposalAttachment(ctx: MutationCtx, row: Doc<"proposalAttachments">) {
+  const proposal = await ctx.db.get("proposals", row.proposalId);
+  if (proposal) {
+    assertProposalAttachmentSummaryReady(proposal);
+  }
+  await invalidateDocumentPreviewSource(ctx, "proposalAttachment", String(row._id));
+  await ctx.db.delete("proposalAttachments", row._id);
+  if (proposal) {
+    const remaining = await ctx.db
+      .query("proposalAttachments")
+      .withIndex("by_proposalId_and_createdAt_and_orderId", (q) =>
+        q.eq("proposalId", row.proposalId)
+      )
+      .order("desc")
+      .take(3);
+    await ctx.db.patch("proposals", row.proposalId, {
+      attachmentCount: Math.max(0, (proposal.attachmentCount ?? 0) - 1),
+      attachmentPreview: buildProposalAttachmentPreview(remaining),
+    });
+    await scheduleCrmMetricSync(ctx, "proposals", String(row.proposalId));
+  }
+}
+
 export const deleteAttachmentRecord = internalMutation({
   args: {
     attachmentId: v.id("proposalAttachments"),
@@ -575,26 +599,7 @@ export const deleteAttachmentRecord = internalMutation({
     if (!row) {
       return { storageId: null };
     }
-    const proposal = await ctx.db.get("proposals", row.proposalId);
-    if (proposal) {
-      assertProposalAttachmentSummaryReady(proposal);
-    }
-    await invalidateDocumentPreviewSource(ctx, "proposalAttachment", String(row._id));
-    await ctx.db.delete("proposalAttachments", args.attachmentId);
-    if (proposal) {
-      const remaining = await ctx.db
-        .query("proposalAttachments")
-        .withIndex("by_proposalId_and_createdAt_and_orderId", (q) =>
-          q.eq("proposalId", row.proposalId)
-        )
-        .order("desc")
-        .take(3);
-      await ctx.db.patch("proposals", row.proposalId, {
-        attachmentCount: Math.max(0, (proposal.attachmentCount ?? 0) - 1),
-        attachmentPreview: buildProposalAttachmentPreview(remaining),
-      });
-      await scheduleCrmMetricSync(ctx, "proposals", String(row.proposalId));
-    }
+    await removeProposalAttachment(ctx, row);
     return { storageId: row.storageId };
   },
   returns: v.object({ storageId: v.union(v.id("_storage"), v.null()) }),

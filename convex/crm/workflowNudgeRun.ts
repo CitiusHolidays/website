@@ -13,6 +13,12 @@ const TRANSIENT_FAILURE_PATTERN =
   /429|connection|fetch|network|rate.?limit|temporar|timeout|unavailable/i;
 
 export const WORKFLOW_NUDGE_REPEAT_HOURS = 24;
+/**
+ * The daily job can start a little later on one day than another, so a run seconds earlier than
+ * yesterday's still counts as the next daily run. This covers scheduler start jitter only; the
+ * per-rule and per-entity quiet period stays the full 24 hours.
+ */
+export const WORKFLOW_NUDGE_START_JITTER_MS = 15 * 60 * 1000;
 export const WORKFLOW_NUDGE_STAGES = [
   "queries",
   "jobCards",
@@ -244,7 +250,8 @@ async function persistStaleRun(ctx: MutationCtx, run: NudgeRun, referenceNow: nu
 export function isScheduledNudgeCadenceEligible(run: NudgeRun | null, referenceNow = Date.now()) {
   return (
     run?.key === NUDGE_RUN_KEY &&
-    referenceNow >= run.startedAt + WORKFLOW_NUDGE_REPEAT_HOURS * HOUR_MS
+    referenceNow >=
+      run.startedAt + WORKFLOW_NUDGE_REPEAT_HOURS * HOUR_MS - WORKFLOW_NUDGE_START_JITTER_MS
   );
 }
 

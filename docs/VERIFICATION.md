@@ -7,6 +7,8 @@ the executable script definitions; this page owns the evidence vocabulary.
 | --- | --- | --- | --- |
 | Focused unit/contract evidence | `bun run test -- <path...>` | The named test seams pass under the repository's isolated Bun configuration. | The full suite, browser behavior, deployment, or production state. |
 | Full unit/contract evidence | `bun run test` | All discovered isolated Bun tests and schema-backed Convex integration tests pass; Playwright specs remain excluded. | Authenticated interaction, a build, or a deployed target. |
+| In-memory flow evidence (Tier 1) | `bun run test:flows` (or `bunx vitest run --config vitest.flows.config.mts`) | The named Staff flows work from the real screens through the real Convex functions on an in-memory database across warm `happy-dom` workers. | Layout, sign-in, the network, a browser, or a deployed target. |
+| Visual loopback flow evidence (Tier 2) | `bun run test:flows -- --browser` | The same Staff flows render with real layout and PNG screenshots in `blood-browser` against the in-memory `convex-test` loopback bridge. | Real sign-in, live Convex transport, Chromium/WebKit browser parity, or a deployed target. |
 | Fast local quality evidence | `bun run check` | Raw lint, the lint ratchet, the full isolated Bun coverage suite, the schema-backed Convex integration suite, and reviewed high-risk coverage floors pass. | Type generation, Studio, asset/performance budgets, deployment, or browser proof. |
 | Local release evidence | `bun run verify:local` | The required target-neutral quality gate passes for the current working tree/revision: zero-warning lint, application and Convex typechecks, all target-neutral tests, and coverage. | Diff, asset, configuration, audit, Studio-build, performance, deployment, or authenticated-production evidence. |
 | Hosted credential-free evidence | GitHub `Hosted Quality` for the exact revision | The same pinned-Bun required quality command ran from a clean clone: zero-warning lint, both typechecks, all target-neutral tests, and coverage. Beside it, `Production build` ran `bun run prerender:check`: `next build` with public values only, so every route compiles and prerenders under Cache Components. | Diff, assets, configuration, dependency audits, a Studio build, performance measurement, target-aware codegen, a build against real Production values, deployment, migration, or authenticated browser proof. |
@@ -29,6 +31,17 @@ the executable script definitions; this page owns the evidence vocabulary.
 5. Report every achieved evidence state separately. A later state never
    retroactively proves an earlier command ran, and a local pass never implies
    publication or deployment.
+
+The tests run in the conditions staff and the live server work in. `bun run test`
+runs the Bun tests on India time, where a date read on the wrong clock lands a day
+early, and the coverage run repeats them in UTC, which is the hosted app's clock.
+Set `TZ` to try another. The Convex integration tests stay in UTC, as Convex does,
+and `config/test/overlapping-database.setup.ts` delays asynchronous Convex runtime
+syscalls (reads, writes, scheduling, storage and auth) by one event-loop turn, as
+calls answer against the live database. Synchronous runtime syscalls are not
+delayed. Calls started together with `Promise.all` then all look before any of them
+writes, whichever has less to do first. Two separate saves still run one after the
+other, because Convex guarantees that itself.
 
 Credential-dependent Playwright skips are not passing interaction evidence.
 Use the strict mode documented in [E2E testing](E2E_TESTING.md) when a run is

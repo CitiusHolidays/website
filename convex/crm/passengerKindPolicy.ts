@@ -1,6 +1,8 @@
-import { isRuntimeString } from "../lib/runtimeValues";
+import type { PassengerExportKind } from "../../src/lib/portal/passengerExportContract";
+import { hasOwnKey, isRuntimeString } from "../lib/runtimeValues";
 import { getRolePermissions, PERMISSIONS } from "./lib/rolePolicy";
 
+/** The kinds a sheet can be imported as. Every one can be exported too. */
 export const PASSENGER_KINDS = ["passenger", "traveller", "rooming", "passport", "visa"] as const;
 
 export type PassengerKind = (typeof PASSENGER_KINDS)[number];
@@ -29,11 +31,20 @@ function officePermissions(access: PermissionAccess) {
 }
 
 type PassengerKindPermissionPolicy = Record<
-  PassengerKind,
+  PassengerExportKind,
   Record<PassengerKindCapability, readonly (readonly string[])[]>
 >;
 
 const PASSENGER_KIND_PERMISSION_POLICY = {
+  // Export only: with no manage alternative, no permission can import these two.
+  exceptions: {
+    manage: [],
+    view: [[PERMISSIONS.VIEW_VISA]],
+  },
+  insurance: {
+    manage: [],
+    view: [[PERMISSIONS.VIEW_TRAVELLERS, PERMISSIONS.VIEW_VISA]],
+  },
   passenger: {
     manage: [
       [PERMISSIONS.MANAGE_TICKETING],
@@ -59,10 +70,6 @@ const PASSENGER_KIND_PERMISSION_POLICY = {
   },
 } satisfies PassengerKindPermissionPolicy;
 
-export function isPassengerKind<Value>(value: Value): value is Value & PassengerKind {
-  return isRuntimeString(value) && PASSENGER_KINDS.some((kind) => kind === value);
-}
-
 /**
  * Requires every requested kind to satisfy at least one complete permission alternative.
  * Empty and unknown kind sets fail closed at this server-only authorization boundary.
@@ -77,7 +84,7 @@ export function canAccessPassengerKinds(
   }
   const permissions = officePermissions(access);
   return kinds.every((kind) => {
-    if (!isPassengerKind(kind)) {
+    if (!(isRuntimeString(kind) && hasOwnKey(PASSENGER_KIND_PERMISSION_POLICY, kind))) {
       return false;
     }
     return PASSENGER_KIND_PERMISSION_POLICY[kind][capability].some((alternative) =>

@@ -16,7 +16,7 @@ function menuButton(key: string, icon: ReactNode, label: string, onSelect: () =>
   );
 }
 
-/** A draft's next step is Sales. Everything else leads with its files. */
+/** While a linked query waits, the next step is Sales. Everything else leads with its files. */
 export function ProposalRowMenu({
   canManage,
   deleteItem,
@@ -30,7 +30,7 @@ export function ProposalRowMenu({
 > & { canManage: boolean; row: PortalProposalListRow }) {
   const proposalId = String(row.id);
   const label = row.proposalCode ?? proposalId;
-  const { edit, invite, openFiles, sendToSales, unshare } = proposalActions(row, {
+  const { edit, invite, openFiles, sendsToSales, unshare } = proposalActions(row, {
     openModal,
     sendProposalToSales,
   });
@@ -44,17 +44,19 @@ export function ProposalRowMenu({
     return <QueryRowActions label={label} primaryAction={files} />;
   }
 
-  const handoff = sendToSales ? (
+  const [next, ...later] = sendsToSales;
+  const handoff = next ? (
     <button
-      aria-label={`Send to Sales for ${row.query?.queryCode ?? "Query"}`}
+      aria-label={`Send to Sales for ${next.queryCode}`}
       className="portal-primary-btn"
-      onClick={sendToSales}
+      onClick={next.send}
       title="Send to Sales"
       type="button"
     >
       <Send aria-hidden="true" className="md:hidden" size={14} />
       <span>
         Send<span className="md:sr-only"> to Sales</span>
+        {next.forQuery}
       </span>
     </button>
   ) : null;
@@ -62,6 +64,14 @@ export function ProposalRowMenu({
     <QueryRowActions
       label={label}
       overflowActions={[
+        ...later.map(({ forQuery, queryId, send }) =>
+          menuButton(
+            `send-${queryId}`,
+            <Send aria-hidden="true" size={14} />,
+            `Send to Sales${forQuery}`,
+            send
+          )
+        ),
         handoff
           ? menuButton("files", <FolderOpen aria-hidden="true" size={14} />, "Files", openFiles)
           : null,

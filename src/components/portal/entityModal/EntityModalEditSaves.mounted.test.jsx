@@ -415,7 +415,11 @@ beforeAll(async () => {
       if (args === "skip") {
         return;
       }
-      return getFunctionName(reference) === "crm/ticketing:listBookingFlights"
+      const name = getFunctionName(reference);
+      if (name === "crm/proposals:listSentForQuery") {
+        return args.queryId === id("query1") ? LISTS.proposals : [];
+      }
+      return name === "crm/ticketing:listBookingFlights"
         ? bookingFor(args)
         : [1, 2, 3].map((n) => ({ fullName: `Guardian ${n}`, id: id(`guardian${n}`) }));
     },
@@ -760,8 +764,14 @@ describe("A saved record gets only what this person changed", () => {
       try {
         expect(await save(opened)).toEqual({ sent: [] });
         // Another visa record brings its own values, so choosing one changes nothing yet.
+        // Choosing another Query in Assign teams shows that Query's own team; only its team edits go.
         const edits = editsOf(opened.dialog).filter(
-          (edit) => !(edit.name.startsWith("add to") || edit.name === "change Visa Record")
+          (edit) =>
+            !(
+              edit.name.startsWith("add to") ||
+              edit.name === "change Visa Record" ||
+              (name === "assignQueryTeams" && edit.name === "change Query")
+            )
         );
         const problems = await inTurn(edits, async (listed) => {
           const edit = editsOf(opened.dialog).find((entry) => entry.name === listed.name);
@@ -1159,4 +1169,17 @@ describe("A ticket moved to another PNR", () => {
     expect(dialog.textContent).not.toContain("on the old PNR");
     await close();
   });
+});
+
+test("An invoice's received amount says that link payments are added by themselves", async () => {
+  const { close, dialog } = await openSaved("invoice");
+  const label = [...dialog.querySelectorAll("label")].find((candidate) =>
+    candidate.textContent.startsWith("Received Amount")
+  );
+  const input = document.getElementById(label.htmlFor);
+  const help = document.getElementById(input.getAttribute("aria-describedby").split(" ")[0]);
+  expect(help.textContent).toBe(
+    "Money paid on a payment link is added here by itself. Do not type it in."
+  );
+  await close();
 });

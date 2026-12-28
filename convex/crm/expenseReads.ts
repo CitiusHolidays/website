@@ -55,6 +55,9 @@ function expensePermissions(
     canDelete:
       canMutateUnlinkedExpense(access, expense) &&
       isNeverSubmittedExpenseDraft(expense, hasApprovalHistory),
+    canSubmit:
+      isExpenseCreator(access, expense) &&
+      (!expense.submittedForApprovalAt || expense.approvalStatus === "Rejected"),
   };
 }
 

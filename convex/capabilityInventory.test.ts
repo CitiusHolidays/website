@@ -18,12 +18,14 @@ interface Capability {
 }
 
 const CONVEX_ROOT = dirname(fileURLToPath(import.meta.url));
-const EXPECTED_CAPABILITY_HASH = "0285baed53cfae83050a5218289a4185ca907015332ead1c9749b91b1e0ce296";
+const EXPECTED_CAPABILITY_HASH = "b135df0d1c16a4e5163be775c538c92692cbe83b99e4bacef914e33811d8b072";
 const ALLOWED_REGISTRATION_FACTORIES = new Set(["crm/commercialFiles.ts:mutationWithAccess"]);
 
 const ADMIN_ONLY_CAPABILITIES = new Set(["crm/postTourReports.archive"]);
 
 const ADMIN_ONLY_MODULES = new Set([
+  "crm/googleDriveConnection",
+  "crm/googleDriveConnectionActions",
   "crm/leaveApprovers",
   "crm/leavePolicy",
   "crm/officeCheckInAdmin",
@@ -44,7 +46,10 @@ const PAYMENT_SERVER_ONLY_CAPABILITIES = new Set([
   "bookings.createPendingBooking",
   "bookings.markPaymentFailedByOrderId",
   "bookings.markRefundedByPaymentId",
-  "bookings.recordPaymentAuthorized",
+]);
+
+const PAYMENT_LINK_SERVER_ONLY_CAPABILITIES = new Set([
+  "crm/paymentLinkEvents.recordCashfreeLinkEvent",
 ]);
 
 const E2E_SERVER_ONLY_CAPABILITIES = new Set([
@@ -56,6 +61,7 @@ const E2E_SERVER_ONLY_CAPABILITIES = new Set([
 const SERVER_ONLY_CAPABILITIES = new Set([
   ...AI_SERVER_ONLY_CAPABILITIES,
   ...E2E_SERVER_ONLY_CAPABILITIES,
+  ...PAYMENT_LINK_SERVER_ONLY_CAPABILITIES,
   ...PAYMENT_SERVER_ONLY_CAPABILITIES,
   "crm/officeCheckIns.clockInViaGateway",
   "crm/officeCheckIns.clockOutViaGateway",
@@ -145,6 +151,42 @@ describe("Convex capability inventory", () => {
       "crm/fieldSync.listLatestHeadcounts:query:public-product",
       "crm/fieldSync.pushHeadcountStop:mutation:public-product",
       "crm/fieldSync.recordAnnouncement:mutation:public-product",
+    ]);
+  });
+
+  test("keeps the Google Drive connection Admin-only and Passport Name Scan workers internal", () => {
+    const modules = new Set([
+      "crm/googleDriveConnection",
+      "crm/googleDriveConnectionActions",
+      "crm/googleDriveMaintenance",
+      "crm/googleDriveMaintenanceActions",
+      "crm/passportNameScanActions",
+      "crm/passportCheck",
+      "crm/passportCheckActions",
+      "crm/passportNameScanRetention",
+      "crm/passportNameScans",
+    ]);
+    const publicEntries = discoverCapabilities()
+      .filter(({ kind, module }) => modules.has(module) && !kind.startsWith("internal"))
+      .map(
+        ({ classification, kind, module, name }) => `${module}.${name}:${kind}:${classification}`
+      );
+    expect(publicEntries).toEqual([
+      "crm/googleDriveConnection.clearLeftoverTempDocs:mutation:admin-only",
+      "crm/googleDriveConnection.getConnectionStatus:query:admin-only",
+      "crm/googleDriveConnectionActions.disconnect:action:admin-only",
+      "crm/googleDriveConnectionActions.retryRevocations:action:admin-only",
+      "crm/googleDriveConnectionActions.startConnection:action:admin-only",
+      // The staff check of passport details checks office access and authority itself (ADR 0022).
+      "crm/passportCheck.openPassportCheck:mutation:public-product",
+      "crm/passportCheckActions.decidePassportCheck:action:public-product",
+      // Each Passport Name Scan entry point checks Manage Visa plus a Job Card grant itself.
+      "crm/passportNameScans.applyNames:mutation:public-product",
+      "crm/passportNameScans.dismissResult:mutation:public-product",
+      "crm/passportNameScans.getLatestScan:query:public-product",
+      "crm/passportNameScans.getScanAvailability:query:public-product",
+      "crm/passportNameScans.restartScan:mutation:public-product",
+      "crm/passportNameScans.startScan:mutation:public-product",
     ]);
   });
 
@@ -857,7 +899,18 @@ describe("Convex capability inventory", () => {
     for (const name of PAYMENT_SERVER_ONLY_CAPABILITIES) {
       expect(source).toContain(`export const ${name.split(".")[1]} = mutation`);
     }
-    expect(source.match(/assertPaymentMutationSecret\(args\.serverSecret\)/g)).toHaveLength(5);
+    expect(source.match(/assertPaymentMutationSecret\(args\.serverSecret\)/g)).toHaveLength(4);
+  });
+
+  test("Server-only payment-link functions retain the secret guard", () => {
+    for (const identity of PAYMENT_LINK_SERVER_ONLY_CAPABILITIES) {
+      const [module, name] = identity.split(".");
+      const source = readFileSync(join(CONVEX_ROOT, `${module}.ts`), "utf8");
+      const [, body = ""] = source.split(`export const ${name} = `);
+      expect(body.split("handler: async (ctx, args) => {\n")[1]?.trimStart(), identity).toStartWith(
+        "assertPaymentMutationSecret(args.serverSecret);"
+      );
+    }
   });
 
   test("Server-only AI runtime writers retain their secret guard", () => {

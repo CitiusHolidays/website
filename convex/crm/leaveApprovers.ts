@@ -240,11 +240,26 @@ export async function notifyLeaveRequestSubmitted(
     emailDelayMs += NOTIFICATION_EMAIL_STAGGER_MS;
   };
 
-  await notifyUniqueStaff(args.headApproverId, {
-    ...payload,
-    body: `${summary} You are the department head approver.`,
-    title: "Leave awaiting your approval",
-  });
+  if (args.headApproverId) {
+    await notifyUniqueStaff(args.headApproverId, {
+      ...payload,
+      body: `${summary} You are the department head approver.`,
+      title: "Leave awaiting your approval",
+    });
+  } else {
+    // Without a head approver only a Director or an Admin can take the first step, so tell them.
+    await publishWorkflowNotification(ctx, {
+      bellTargets: { kind: "roles", roles: ["Directors", "Admin"] },
+      content: {
+        ...payload,
+        body: `${summary} ${args.staff.name} has no head approver, so a Director or Admin approves first.`,
+        title: "Leave awaiting your approval",
+      },
+      emailDelayMs,
+      emailTargets: { kind: "roles", roles: ["Directors", "Admin"] },
+    });
+    emailDelayMs += NOTIFICATION_EMAIL_STAGGER_MS;
+  }
 
   const hrCopyPayload = {
     ...payload,

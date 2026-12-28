@@ -24,6 +24,7 @@ export const operationalControlKeyValidator = v.union(
   v.literal("jobs.cleanup_portal_rate_limits"),
   v.literal("jobs.cleanup_sacred_bharat_rate_limits"),
   v.literal("jobs.issue_pending_booking_invoices"),
+  v.literal("jobs.maintain_google_drive"),
   v.literal("jobs.purge_activity_logs"),
   v.literal("jobs.purge_commercial_files"),
   v.literal("jobs.purge_customer_app_sign_in_links"),
@@ -31,6 +32,7 @@ export const operationalControlKeyValidator = v.union(
   v.literal("jobs.purge_inactive_customer_accounts"),
   v.literal("jobs.purge_office_check_ins"),
   v.literal("jobs.purge_old_feedback"),
+  v.literal("jobs.purge_passport_name_scans"),
   v.literal("jobs.purge_passport_scans"),
   v.literal("jobs.purge_unconverted_enquiries"),
   v.literal("jobs.reconcile_crm_metrics"),
@@ -41,7 +43,8 @@ export const operationalControlKeyValidator = v.union(
   v.literal("jobs.retire_financial_records"),
   v.literal("jobs.run_workflow_nudges"),
   v.literal("notifications.crm_bell"),
-  v.literal("payments.razorpay_new_order"),
+  v.literal("payments.cashfree_new_order"),
+  v.literal("payments.cashfree_payment_links"),
   v.literal("public.sacred_bharat_001")
 );
 
@@ -67,6 +70,7 @@ export type OperationalControlKey =
   | "jobs.cleanup_portal_rate_limits"
   | "jobs.cleanup_sacred_bharat_rate_limits"
   | "jobs.issue_pending_booking_invoices"
+  | "jobs.maintain_google_drive"
   | "jobs.purge_activity_logs"
   | "jobs.purge_commercial_files"
   | "jobs.purge_customer_app_sign_in_links"
@@ -74,6 +78,7 @@ export type OperationalControlKey =
   | "jobs.purge_inactive_customer_accounts"
   | "jobs.purge_office_check_ins"
   | "jobs.purge_old_feedback"
+  | "jobs.purge_passport_name_scans"
   | "jobs.purge_passport_scans"
   | "jobs.purge_unconverted_enquiries"
   | "jobs.reconcile_crm_metrics"
@@ -84,14 +89,14 @@ export type OperationalControlKey =
   | "jobs.retire_financial_records"
   | "jobs.run_workflow_nudges"
   | "notifications.crm_bell"
-  | "payments.razorpay_new_order"
+  | "payments.cashfree_new_order"
+  | "payments.cashfree_payment_links"
   | "public.sacred_bharat_001";
 
 export const LEGACY_OPERATIONAL_CONTROL_KEYS = [
   "email.auth",
   "files.document_preview_worker",
   "jobs.scheduled",
-  "payments.razorpay",
 ] as const;
 export type LegacyOperationalControlKey = (typeof LEGACY_OPERATIONAL_CONTROL_KEYS)[number];
 
@@ -105,10 +110,12 @@ export const LEGACY_OPERATIONAL_CONTROL_REPLACEMENTS = {
     "jobs.cleanup_portal_rate_limits",
     "jobs.cleanup_sacred_bharat_rate_limits",
     "jobs.issue_pending_booking_invoices",
+    "jobs.maintain_google_drive",
     "jobs.purge_commercial_files",
     "jobs.purge_customer_app_sign_in_links",
     "jobs.purge_field_passport_audit",
     "jobs.purge_office_check_ins",
+    "jobs.purge_passport_name_scans",
     "jobs.reconcile_crm_metrics",
     "jobs.reconcile_list_search",
     "jobs.reconcile_proposal_links",
@@ -116,7 +123,6 @@ export const LEGACY_OPERATIONAL_CONTROL_REPLACEMENTS = {
     "jobs.reconcile_query_commercial",
     "jobs.run_workflow_nudges",
   ],
-  "payments.razorpay": ["payments.razorpay_new_order"],
 } as const satisfies Record<LegacyOperationalControlKey, readonly OperationalControlKey[]>;
 
 const LEGACY_CONTROL_KEY_BY_REPLACEMENT = new Map<
@@ -134,6 +140,32 @@ const LEGACY_CONTROL_KEYS = new Set<string>(LEGACY_OPERATIONAL_CONTROL_KEYS);
 
 export function isLegacyOperationalControlKey(value: string): value is LegacyOperationalControlKey {
   return LEGACY_CONTROL_KEYS.has(value);
+}
+
+/**
+ * Switches of the payment provider used before Cashfree. Stored states, change
+ * sets and audit events can still hold these keys, so they keep loading, but
+ * they switch nothing and never lend their state to a Cashfree control.
+ */
+export const RETIRED_PAYMENT_CONTROL_KEYS = [
+  "payments.razorpay",
+  "payments.razorpay_new_order",
+] as const;
+export type RetiredPaymentControlKey = (typeof RETIRED_PAYMENT_CONTROL_KEYS)[number];
+export type RecordedOperationalControlKey = OperationalControlKey | RetiredPaymentControlKey;
+
+export const retiredPaymentControlKeyValidator = v.union(
+  v.literal("payments.razorpay"),
+  v.literal("payments.razorpay_new_order")
+);
+export const recordedOperationalControlKeyValidator = v.union(
+  operationalControlKeyValidator,
+  retiredPaymentControlKeyValidator
+);
+const RETIRED_PAYMENT_KEYS = new Set<string>(RETIRED_PAYMENT_CONTROL_KEYS);
+
+export function isRetiredPaymentControlKey(value: string): value is RetiredPaymentControlKey {
+  return RETIRED_PAYMENT_KEYS.has(value);
 }
 
 export const operationalControlStateValidator = v.union(
@@ -293,11 +325,22 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     category: "Payments",
     dependencies: [],
     description:
-      "Allow creation of new Razorpay checkout orders. Verification and webhooks continue for in-flight payments.",
+      "Allow creation of new Cashfree checkout orders. Off until an Admin switches it on. Verification and webhooks continue for in-flight payments.",
     enforcement: "New checkout order route through the Operational Control server gateway",
-    key: "payments.razorpay_new_order",
-    label: "New Razorpay orders",
-    standardEnabled: true,
+    key: "payments.cashfree_new_order",
+    label: "New Cashfree orders",
+    standardEnabled: false,
+  },
+  {
+    availability: "available",
+    category: "Payments",
+    dependencies: [],
+    description:
+      "Allow staff to create Cashfree payment links for an invoice. Off until an Admin switches it on. Links already sent stay payable, and payments on them are still recorded.",
+    enforcement: "Payment-link create route and transaction",
+    key: "payments.cashfree_payment_links",
+    label: "Cashfree payment links",
+    standardEnabled: false,
   },
   {
     availability: "available",
@@ -412,6 +455,28 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     enforcement: "Scheduled-job action gateway",
     key: "jobs.purge_field_passport_audit",
     label: "Field passport audit retention",
+    standardEnabled: true,
+  },
+  {
+    availability: "available",
+    category: "Infrastructure",
+    dependencies: [],
+    description:
+      "Delete Passport Name Scans (names read from a Google Drive folder, held for review) 30 days after each scan last started.",
+    enforcement: "Scheduled-job action gateway",
+    key: "jobs.purge_passport_name_scans",
+    label: "Passport Name Scan retention",
+    standardEnabled: true,
+  },
+  {
+    availability: "available",
+    category: "Infrastructure",
+    dependencies: [],
+    description:
+      "Every 15 minutes, retry revoking Google grants the CRM no longer uses and delete temporary OCR Docs a Passport Name Scan could not delete.",
+    enforcement: "Scheduled-job action gateway",
+    key: "jobs.maintain_google_drive",
+    label: "Google Drive cleanup",
     standardEnabled: true,
   },
   {

@@ -1,10 +1,11 @@
 import type { Infer } from "convex/values";
 import { convexTest } from "convex-test";
-import { describe, expect, test } from "vitest";
+import { describe, expect, onTestFinished, test } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
 import { modules } from "../test.setup";
+import { answerDatabaseCallsTogether } from "../testSupport/databaseCallsTogether.fixture";
 import type { internalPassengerImportRow } from "./importRowValidators";
 
 type ImportRow = Infer<typeof internalPassengerImportRow>;
@@ -98,6 +99,9 @@ async function importSheet(f: Harness, rows: ImportRow[]) {
       jobCardId: f.jobCardId,
       row,
     });
+    if (!("travellerId" in result)) {
+      throw new Error("expected a saved row");
+    }
     travellerIds.push(result.travellerId);
   }
   const links = await f.t.mutation(internal.crm.imports.resolveImportedGuardianLinks, {
@@ -374,6 +378,39 @@ describe("setting guardians manually", () => {
 
     await f.ops.mutation(api.crm.travellers.remove, { travellerId: father });
     expect(await row(f, child)).toMatchObject({ guardians: [] });
+  });
+
+  test.each([
+    ["parent then child", false],
+    ["child then parent", true],
+  ] as const)("a parent and their child are deleted together, %s", async (_label, childFirst) => {
+    const f = await setup();
+    const { aunt, child, create, father, mother } = await family(f);
+    const { id: sibling } = await create("Arjun Iyer", {
+      guardianTravellerIds: [aunt],
+      isMinor: true,
+    });
+    onTestFinished(answerDatabaseCallsTogether());
+    const inOrder = (first: Id<"travellers">, second: Id<"travellers">) =>
+      childFirst ? [second, first] : [first, second];
+    await f.ops.mutation(api.crm.travellers.removeMany, {
+      travellerIds: inOrder(mother, child),
+    });
+    await f.ops.mutation(api.crm.travellers.removeMany, {
+      travellerIds: inOrder(sibling, aunt),
+    });
+    const left = await f.t.run((ctx) => ctx.db.query("travellers").collect());
+    expect(left.map(({ _id }) => _id)).toEqual([father]);
+  });
+
+  test("both parents deleted together leave no missing link on their child", async () => {
+    const f = await setup();
+    const { child, father, mother } = await family(f);
+    onTestFinished(answerDatabaseCallsTogether());
+    await f.ops.mutation(api.crm.travellers.removeMany, { travellerIds: [mother, father] });
+    const stored = await f.t.run((ctx) => ctx.db.get("travellers", child));
+    expect(stored).not.toHaveProperty("firstGuardianTravellerId");
+    expect(stored).not.toHaveProperty("secondGuardianTravellerId");
   });
 });
 

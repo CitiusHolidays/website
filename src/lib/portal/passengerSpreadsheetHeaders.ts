@@ -1,3 +1,19 @@
+/** Month names in passenger sheet dates such as 05-Jan-2031, written by export and read by import. */
+export const SPREADSHEET_MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
 export const PASSENGER_EXPORT_HEADERS = [
   "NO",
   "",
@@ -120,4 +136,31 @@ export const VISA_EXPORT_HEADERS = [
   "Amount",
   "Remarks ",
   "Travel Batch",
+];
+
+/** Sent to insurers; the CRM never reads it back. */
+export const INSURANCE_EXPORT_HEADERS = [
+  "Sl.no.",
+  "SURNAME",
+  "GIVEN NAME",
+  "Sex",
+  "Date of Birth",
+  "Nationality",
+  "Passport Number",
+  "Passport Expiry",
+  "Contact Number",
+  "Travel Start Date",
+  "Travel End Date",
+  "Travel Batch",
+];
+
+/** Staff work list; the CRM never reads it back. */
+export const EXCEPTIONS_EXPORT_HEADERS = [
+  "Sl.no.",
+  "SURNAME",
+  "GIVEN NAME",
+  "Contact Number",
+  "Travel Batch",
+  "Passport Check",
+  "What Needs Doing",
 ];

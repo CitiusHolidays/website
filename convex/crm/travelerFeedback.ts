@@ -10,12 +10,12 @@ import {
   TRAVELER_FEEDBACK_CATEGORIES,
   TRAVELER_FEEDBACK_HASH_PATTERN,
   TRAVELER_MAX_PHOTOS,
-  TRAVELER_MAX_RESPONSES,
   TRAVELER_PHOTO_MAX_BYTES,
   travelerCommentsValidator,
   travelerFeedbackFormValidator,
   travelerFeedbackRequestValidator,
   travelerFeedbackResponseValidator,
+  travelerResponseLimit,
 } from "../lib/travelerFeedbackValidators";
 import { isAppPilotOn } from "./appPilot";
 import { getVisibleJob } from "./jobCardVisibility";
@@ -92,19 +92,18 @@ async function activeRequest(ctx: DatabaseCtx, tokenHash: string) {
     .query("travelerFeedbackRequests")
     .withIndex("by_tokenHash", (q) => q.eq("tokenHash", tokenHash))
     .unique();
-  if (
-    !request ||
-    request.revokedAt !== undefined ||
-    request.expiresAt <= Date.now() ||
-    !(await ctx.db.get("jobCards", request.jobCardId))
-  ) {
+  if (!request || request.revokedAt !== undefined || request.expiresAt <= Date.now()) {
     return unavailable();
   }
-  return request;
+  const job = await ctx.db.get("jobCards", request.jobCardId);
+  if (!job) {
+    return unavailable();
+  }
+  return { isFull: request.responseCount >= travelerResponseLimit(job.confirmedPax), request };
 }
 
 async function responseForUpload(ctx: DatabaseCtx, tokenHash: string, responseTokenHash: string) {
-  const request = await activeRequest(ctx, tokenHash);
+  const { request } = await activeRequest(ctx, tokenHash);
   if (!TRAVELER_FEEDBACK_HASH_PATTERN.test(responseTokenHash)) {
     return unavailable();
   }
@@ -249,9 +248,11 @@ export const listRequests = query({
   args: { jobCardId: v.id("jobCards"), paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
     const access = await requireStaff(ctx, PERMISSIONS.VIEW_JOB_CARDS);
-    if (!(await getVisibleJob(ctx, access, args.jobCardId))) {
+    const job = await getVisibleJob(ctx, access, args.jobCardId);
+    if (!job) {
       throw new ConvexError("FORBIDDEN");
     }
+    const responseLimit = travelerResponseLimit(job.confirmedPax);
     const result = await ctx.db
       .query("travelerFeedbackRequests")
       // Links only: the app's own request is not one staff can copy or revoke.
@@ -268,6 +269,7 @@ export const listRequests = query({
         id: request._id,
         publicTripLabel: request.publicTripLabel,
         responseCount: request.responseCount,
+        responseLimit,
         revokedAt: request.revokedAt ?? null,
       })),
     };
@@ -391,8 +393,8 @@ export const setAppFeedbackOpen = mutation({
 export const openForm = internalMutation({
   args: { tokenHash: v.string() },
   handler: async (ctx, args) => {
-    const request = await activeRequest(ctx, args.tokenHash);
-    if (request.responseCount >= TRAVELER_MAX_RESPONSES) {
+    const { isFull, request } = await activeRequest(ctx, args.tokenHash);
+    if (isFull) {
       return unavailable();
     }
     await consumeRequestWindow(ctx, request, "form");
@@ -417,7 +419,7 @@ export const submitResponse = internalMutation({
     tokenHash: v.string(),
   },
   handler: async (ctx, args) => {
-    const request = await activeRequest(ctx, args.tokenHash);
+    const { isFull, request } = await activeRequest(ctx, args.tokenHash);
     if (
       !(
         TRAVELER_FEEDBACK_HASH_PATTERN.test(args.responseTokenHash) &&
@@ -436,7 +438,7 @@ export const submitResponse = internalMutation({
       }
       return { success: true };
     }
-    if (request.responseCount >= TRAVELER_MAX_RESPONSES) {
+    if (isFull) {
       return unavailable();
     }
     const content = checkedSubmission(args);

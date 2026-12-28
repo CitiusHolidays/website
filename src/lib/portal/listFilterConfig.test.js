@@ -23,6 +23,18 @@ describe("ListFilterConfig", () => {
     }
   });
 
+  test("The passport check filter says Not checked and still asks for pending", () => {
+    const [status, check] = LIST_FILTER_CONFIG.passport;
+    expect(check.options.map(({ label, value }) => [value, label])).toEqual([
+      ["", "All details checks"],
+      ["pending", "Not checked"],
+      ["verified", "Verified"],
+      ["correction_required", "Correction required"],
+    ]);
+    // Whether the passport came in keeps its own word.
+    expect(status.options.map(({ label }) => label)).toContain("Pending");
+  });
+
   test("Option values align with constants for key views", () => {
     const salesOptions = LIST_FILTER_CONFIG.queries.find((f) => f.field === "salesStatus")?.options;
     expect(salesOptions.map((o) => o.value).filter(Boolean)).toEqual(SALES_STATUSES);

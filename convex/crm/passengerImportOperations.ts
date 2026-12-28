@@ -70,6 +70,7 @@ export async function beginPassengerImportOperationHandler(
       ...propertiesWhen(args.access.staffId, () => ({ initiatedByStaffId: args.access.staffId })),
       jobCardId,
       processed: 0,
+      provenanceTracked: true,
       remaining: args.total,
       roomSummary: {},
       sourceDigest: args.sourceDigest,
@@ -84,19 +85,47 @@ export async function beginPassengerImportOperationHandler(
   );
 }
 
+export interface IntroducedPassport {
+  passportNumberHash: string;
+  travellerId: Id<"travellers">;
+}
+
 export interface RecordPassengerImportBatchArgs extends Record<string, Value> {
   accepted: number;
   batchId: string;
   batchIndex: number;
+  /** Rows refused as create conflicts, so a retry refuses them again until resolved. */
+  conflictedRowIds: string[];
   created: number;
   errorSummary: { retryable: number; terminal: number };
   failed: number;
+  /** Passport numbers this operation gave guests, so another name is not matched to them. */
+  introducedPassports: Array<{ passportNumberHash: string; travellerId: Id<"travellers"> }>;
   operationId: Id<"passengerImportOperations">;
   processed: number;
   remaining: number;
   roomSummary: Record<string, number>;
   status: "completed" | "retryable";
   updated: number;
+}
+
+export function mergeIntroducedPassports(
+  existing: readonly IntroducedPassport[] | undefined,
+  next: readonly IntroducedPassport[] | undefined
+): IntroducedPassport[] {
+  const merged: IntroducedPassport[] = [];
+  for (const introduced of [...(existing ?? []), ...(next ?? [])]) {
+    if (
+      !merged.some(
+        (known) =>
+          known.travellerId === introduced.travellerId &&
+          known.passportNumberHash === introduced.passportNumberHash
+      )
+    ) {
+      merged.push(introduced);
+    }
+  }
+  return merged;
 }
 
 function assertBatchResult(args: RecordPassengerImportBatchArgs, expectedRows: number) {
@@ -145,6 +174,11 @@ export async function recordPassengerImportOperationBatchHandler(
   for (const [roomType, count] of Object.entries(args.roomSummary)) {
     roomSummary[roomType] = (roomSummary[roomType] ?? 0) + count;
   }
+  const introducedPassports = mergeIntroducedPassports(
+    existingBatch.introducedPassports,
+    args.introducedPassports
+  );
+  const conflictedRowIds = args.conflictedRowIds ?? existingBatch.conflictedRowIds ?? [];
   const previousResolved = existingBatch.accepted - existingBatch.remaining;
   const nextResolved = args.accepted - args.remaining;
   const previousStatus = receiptBatchStatus(existingBatch);
@@ -172,9 +206,11 @@ export async function recordPassengerImportOperationBatchHandler(
         accepted: args.accepted,
         batchId: args.batchId,
         batchIndex: args.batchIndex,
+        conflictedRowIds,
         created: args.created,
         errorSummary: args.errorSummary,
         failed: args.failed,
+        introducedPassports,
         operationId: args.operationId,
         processed: args.processed,
         remaining: args.remaining,
@@ -205,6 +241,9 @@ export async function recordPassengerImportOperationBatchHandler(
         },
         failed: operation.failed + args.failed - existingBatch.failed,
         processed: operation.processed + args.processed - existingBatch.processed,
+        ...propertiesWhen(existingBatch.introducedPassports === undefined, () => ({
+          provenanceTracked: false,
+        })),
         remaining: Math.max(0, operation.remaining - (nextResolved - previousResolved)),
         roomSummary,
         status: "running",

@@ -17,6 +17,10 @@ const CHAT_HISTORY_KEY = "citius-chat-history:v5";
 const MAX_STORED_MESSAGES = 20;
 const MAX_STORED_PART_CHARS = 8000;
 const MAX_STORED_HISTORY_CHARS = 96_000;
+/** What /api/chat takes: 20 messages of 4,000 characters, in 64 KB with room for the other fields. */
+const MAX_SENT_MESSAGES = 20;
+const MAX_SENT_PART_CHARS = 4000;
+const MAX_SENT_BYTES = 56 * 1024;
 
 function restoredAssistantTerminalState(message) {
   if (message.role !== "assistant") {
@@ -26,6 +30,27 @@ function restoredAssistantTerminalState(message) {
     return "interrupted";
   }
   return message.terminalState || "complete";
+}
+
+/**
+ * The latest part of the conversation, cut to what the server takes. It opens with a question, and
+ * the newest question always goes.
+ */
+export function messagesToSend(messages) {
+  const sent = messages.slice(-MAX_SENT_MESSAGES).map(({ id, parts, role }) => ({
+    id,
+    parts: (parts ?? []).flatMap((part) =>
+      part?.type === "text" && isRuntimeString(part.text)
+        ? [{ text: part.text.slice(0, MAX_SENT_PART_CHARS), type: "text" }]
+        : []
+    ),
+    role,
+  }));
+  const size = () => new TextEncoder().encode(JSON.stringify(sent)).length;
+  while (sent.length > 1 && (sent[0].role !== "user" || size() > MAX_SENT_BYTES)) {
+    sent.shift();
+  }
+  return sent;
 }
 
 export function boundStoredMessages(messages) {
@@ -169,7 +194,7 @@ export function useChatbotConversation({
 
     const result = await streamChatResponse({
       assistantId,
-      messages: requestMessages,
+      messages: messagesToSend(requestMessages),
       onMessage: (nextAssistantMessage) => {
         if (!(mountedRef.current && abortControllerRef.current === activeRequest)) {
           return;

@@ -246,6 +246,7 @@ Every sidebar `href` has a route (code-verified).
 | Dashboard | Skeletons of each block's own size | A line per block, such as "None of your open queries needs a decision or a detail.", "No group leaves in the next 30 days.", "No approvals are waiting.", "No invoice is past its due date." (`src/components/portal/dashboard/Home*.js`) | Code-verified only |
 | Queries | Route `loading.js`, then the table's own loading rows | "No active queries yet." / "No lost queries." (`QueriesView.tsx`) | Code-verified only |
 | Job Cards, Travellers, Finance | Table skeleton (`SelectableDataTable.tsx`) | "No Job Cards yet.", "No travellers yet.", "No invoices yet." | Code-verified only |
+| Payment links in the invoice drawer (`paymentLinks/PaymentLinksSection.tsx`) | One bar in the section; "Loading payment links…" is read out | "No payment links yet." With `manage:finance` it also says what a link is for. Switched off, settled, fully asked for and an expired link that waits for its check each say why there is no New link. An amber line asks staff to cancel a link that could be paid twice | Covered by `PaymentLinksSection.mounted.test.jsx`; not seen in a browser |
 | Any filtered table | — | "No matches. Adjust or clear filters." with Clear filters (`SelectableDataTable.tsx`). While more records can be loaded it says so instead, with Load more records | Code-verified only |
 | Inbound Leads | The table's own loading rows until the first page arrives (`InboundLeadsView.tsx`) | "No pending inbound leads yet." | Covered by `InboundLeadsView.mounted.test.jsx`; Sales page seen locally |
 
@@ -294,7 +295,8 @@ Email links change once the Convex functions are deployed.
 | Auth | `/api/auth/[...all]` | Better Auth |
 | Account | `/api/account/confirmed-trips`, `/api/account/journeys/[bookingId]`, `/invoice`, `/api/account/deletion`, `/api/profile` | Customer Account |
 | Public | `/api/contact`, `/api/inbound-intents`, `/api/chat`, `/api/sacred-bharat/events`, `/api/sacred-bharat/journey-planner`, `/api/event-photo-booth/events`, `/api/tour-feedback/[operation]` | Public pages |
-| Payments | `/api/create-order`, `/api/verify-payment`, `/api/webhooks/razorpay` | Booking flow, Razorpay |
+| Payments | `/api/create-order`, `/api/verify-payment`, `/api/webhooks/cashfree` | Booking flow, Cashfree |
+| Payment links | `/api/portal/payment-links`, `/api/portal/payment-links/[linkId]/cancel`, `/api/portal/payment-links/[linkId]/check` | Staff Workspace |
 | Staff files | `/api/portal/files/*`, `/api/portal/exports/[operationId]`, `/api/portal/post-tour/photos`, `/api/portal/office-check-in` | Staff Workspace |
 | Platform | `/api/revalidate`, `/api/e2e/identity`, `/.well-known/apple-app-site-association`, `/.well-known/assetlinks.json` | Sanity, E2E harness, mobile apps |
 

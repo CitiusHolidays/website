@@ -7,11 +7,12 @@ import { modules } from "./test.setup";
 
 /**
  * The pending booking is written only by the create-order route, with the payment mutation
- * secret, once per Razorpay order and only for the amount that order was created for.
+ * secret, once per payment order and only for the amount that order was created for.
  */
 
 const SECRET = "payment-secret-for-tests";
 const OWNER = "checkout-owner-identity";
+const ORDER = "cit_bk_0123456789abcdef";
 
 function harness() {
   const t = convexTest({ modules, schema, transactionLimits: true });
@@ -44,7 +45,7 @@ function pendingArgs(tripIdentifier: string, overrides: Record<string, number | 
   return {
     amount: 12_500_000,
     currency: "INR",
-    razorpayOrderId: "order_1",
+    orderId: ORDER,
     serverSecret: SECRET,
     travelers: 2,
     tripIdentifier,
@@ -76,7 +77,8 @@ describe("createPendingBooking", () => {
     expect(await bookings(t)).toEqual([
       expect.objectContaining({
         currency: "INR",
-        razorpayOrderId: "order_1",
+        paymentProvider: "cashfree",
+        razorpayOrderId: ORDER,
         status: "pending",
         totalAmount: 12_500_000,
         userId: OWNER,
@@ -97,7 +99,7 @@ describe("createPendingBooking", () => {
     expect(await bookings(t)).toEqual([]);
   });
 
-  test("refuses a second booking for the same Razorpay order, from anyone", async () => {
+  test("refuses a second booking for the same payment order, from anyone", async () => {
     const t = harness();
     const tripId = await seedTrip(t);
     const owner = t.withIdentity({ subject: OWNER, tokenIdentifier: OWNER });
@@ -122,5 +124,24 @@ describe("createPendingBooking", () => {
       owner.mutation(api.bookings.createPendingBooking, pendingArgs(tripId, { amount: 100 }))
     ).rejects.toThrow("Checkout amount changed");
     expect(await bookings(t)).toEqual([]);
+  });
+});
+
+describe("getMyPaymentOrder", () => {
+  test("shows the purchaser their own booking without provider ids, and nothing to anyone else", async () => {
+    const t = harness();
+    const tripId = await seedTrip(t);
+    const owner = t.withIdentity({ subject: OWNER, tokenIdentifier: OWNER });
+    const other = t.withIdentity({ subject: "other-identity", tokenIdentifier: "other-identity" });
+    await owner.mutation(api.bookings.createPendingBooking, pendingArgs(tripId));
+
+    const mine = await owner.query(api.bookings.getMyPaymentOrder, { orderId: ORDER });
+    expect(mine).toMatchObject({ status: "pending", totalAmount: 12_500_000 });
+    expect(JSON.stringify(mine)).not.toContain(ORDER);
+
+    const sameOrder = { orderId: ORDER };
+    expect(await other.query(api.bookings.getMyPaymentOrder, sameOrder)).toBeNull();
+    expect(await t.query(api.bookings.getMyPaymentOrder, sameOrder)).toBeNull();
+    expect(await owner.query(api.bookings.getMyPaymentOrder, { orderId: "cit_bk_no" })).toBeNull();
   });
 });

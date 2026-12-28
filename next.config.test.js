@@ -127,7 +127,7 @@ describe("Content Security Policy", () => {
     ]);
     expect(directive(policy, "img-src")).toContain("https://cdn.sanity.io");
     expect(directive(policy, "object-src")).toEqual(["'none'"]);
-    expect(policy).not.toContain("razorpay");
+    expect(policy).not.toContain("cashfree");
     expect(policy).not.toContain("googleapis");
   });
 

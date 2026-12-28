@@ -1,9 +1,13 @@
 import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
+import { finalOrderOutcome } from "./contractingPipelinePolicy";
 import {
+  canEditProposalRecord,
   canSeeDepartmentRecords,
+  canSeeProposalRecord,
   canSeeQueryRecord,
   PERMISSIONS,
+  type PortalAccess,
   publicQuery,
   requireAnyPermission,
   shouldApplyCementScope,
@@ -13,6 +17,7 @@ import {
   applyCrmCreatedAtIndexRange,
   applyCrmCursorFilters,
   boundedPaginationOptions,
+  CRM_LIST_MAX_ROWS_READ,
   compactPageItems,
   mapInBoundedBatches,
 } from "./paginationPolicy";
@@ -188,6 +193,77 @@ export function projectProposalListRow(
   };
 }
 
+const PROPOSAL_LINK_SCAN_LIMIT = CRM_LIST_MAX_ROWS_READ;
+
+/** The linked Queries this Proposal, as it stands now, can still be sent to Sales for. */
+async function queriesToSend(ctx: QueryCtx, access: PortalAccess, proposal: Doc<"proposals">) {
+  const sentForItsOnlyQuery = proposal.status === "Sent" && proposal.linkedQueryCount === 1;
+  if (sentForItsOnlyQuery || ["Accepted", "Rejected"].includes(proposal.status)) {
+    return [];
+  }
+  const links = await ctx.db
+    .query("proposalQueryLinks")
+    .withIndex("by_proposalId", (query) => query.eq("proposalId", proposal._id))
+    .take(PROPOSAL_LINK_SCAN_LIMIT);
+  const linked = await mapInBoundedBatches(links, async (link) => ({
+    link,
+    query: await ctx.db.get("queries", link.queryId),
+  }));
+  const linkedQueries = compactPageItems(linked.map(({ query }) => query));
+  if (proposal.queryId && !linkedQueries.some((query) => query._id === proposal.queryId)) {
+    const primaryQuery = await ctx.db.get("queries", proposal.queryId);
+    if (primaryQuery) {
+      linkedQueries.push(primaryQuery);
+    }
+  }
+  if (!canEditProposalRecord(access, proposal, linkedQueries)) {
+    return [];
+  }
+  return linked.flatMap(({ link, query }) =>
+    query &&
+    link.handedOffRevision !== proposalRevision(proposal) &&
+    canSeeQueryRecord(access, query) &&
+    !finalOrderOutcome(query)
+      ? [{ id: query._id, queryCode: query.queryCode }]
+      : []
+  );
+}
+
+/** Read by Query, so the page's Proposal list does not decide which sent Proposals it offers. */
+export async function handleProposalsSentForQuery(ctx: QueryCtx, args: { queryId: string }) {
+  const access = await requireAnyPermission(ctx, [
+    PERMISSIONS.VIEW_PROPOSALS,
+    PERMISSIONS.MANAGE_JOB_CARDS,
+  ]);
+  const queryId = ctx.db.normalizeId("queries", args.queryId);
+  const linkedQuery = queryId ? await ctx.db.get("queries", queryId) : null;
+  if (!(linkedQuery && canSeeQueryRecord(access, linkedQuery))) {
+    return [];
+  }
+  const links = await ctx.db
+    .query("proposalQueryLinks")
+    .withIndex("by_queryId", (query) => query.eq("queryId", linkedQuery._id))
+    .order("desc")
+    .take(PROPOSAL_LINK_SCAN_LIMIT);
+  const sent = await mapInBoundedBatches(links, async (link) => {
+    const proposal = await ctx.db.get("proposals", link.proposalId);
+    return proposal?.status === "Sent" &&
+      link.handedOffRevision === proposalRevision(proposal) &&
+      canSeeProposalRecord(access, proposal, linkedQuery)
+      ? proposal
+      : null;
+  });
+  return compactPageItems(sent).map((proposal) => ({
+    airfarePerPax: proposal.airfarePerPax ?? 0,
+    id: proposal._id,
+    landCostPerPax: proposal.landCostPerPax ?? 0,
+    proposalCode: proposal.proposalCode,
+    proposalRevision: proposalRevision(proposal),
+    sellingPrice: proposal.sellingPrice ?? 0,
+    visaCostPerPax: proposal.visaCostPerPax ?? 0,
+  }));
+}
+
 function proposalListSource(
   ctx: QueryCtx,
   args: { createdAtFrom?: number; createdAtTo?: number; status?: string },
@@ -263,12 +339,15 @@ export async function handleProposalListPage(
         "Head of Ticketing",
         "Accounts Head",
       ]);
-    return projectProposalListRow(
-      proposal,
-      visiblePreview,
-      [],
-      canSeeEveryLinkedQuery ? proposal.linkedQueryCount : undefined
-    );
+    return {
+      ...projectProposalListRow(
+        proposal,
+        visiblePreview,
+        [],
+        canSeeEveryLinkedQuery ? proposal.linkedQueryCount : undefined
+      ),
+      queriesToSend: await queriesToSend(ctx, access, proposal),
+    };
   });
   return { ...page, page: compactPageItems(hydrated) };
 }
@@ -287,7 +366,10 @@ export async function handleProposalGetDetail(ctx: QueryCtx, args: { proposalId:
   if (!visibility.visible) {
     return null;
   }
-  return publicProposal(proposal, [], await proposalAttachments(ctx, proposal));
+  return {
+    ...publicProposal(proposal, [], await proposalAttachments(ctx, proposal)),
+    queriesToSend: await queriesToSend(ctx, access, proposal),
+  };
 }
 
 export async function handleProposalLinkedQueriesPage(

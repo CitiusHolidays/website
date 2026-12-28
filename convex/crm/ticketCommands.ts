@@ -1,5 +1,5 @@
 import { ConvexError } from "convex/values";
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import type { RuntimeObject } from "../lib/runtimeValues";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
@@ -16,10 +16,12 @@ import {
 } from "./lib";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { mapInBoundedBatches } from "./paginationPolicy";
+import { assertNewSeatsAreFree, seatClaim } from "./pnrSeatRules";
 import { assertStillAsSeen, type SeenValues, seenLink, seenText } from "./seenValues";
 import {
-  adjustPnrIssuedSeatsOnStatusChange,
   applyTicketStatusTransitionEffects,
+  releaseIssuedSeats,
+  syncTravellerTicketStatus,
 } from "./ticketStatusPolicy";
 import {
   assertTravellersInGroup,
@@ -29,6 +31,19 @@ import {
 
 function updatedRelation<Value>(next: Value | null | undefined, current: Value | undefined) {
   return next === undefined ? current : next;
+}
+
+/** Call it after the write, with the ticket as it stood before. */
+async function assertTicketSeatIsFree(
+  ctx: MutationCtx,
+  ticketId: Id<"tickets">,
+  before?: Doc<"tickets">
+) {
+  const ticket = await ctx.db.get("tickets", ticketId);
+  await assertNewSeatsAreFree(ctx, {
+    after: [ticket && seatClaim(ticket)],
+    before: [before ? seatClaim(before) : null],
+  });
 }
 
 export async function handleCreateTicket(
@@ -95,6 +110,7 @@ export async function handleCreateTicket(
     updatedAt: now,
   });
 
+  await assertTicketSeatIsFree(ctx, id);
   await applyTicketStatusTransitionEffects(ctx, {
     effectivePnrId: pnrId ?? undefined,
     entityId: id,
@@ -215,6 +231,7 @@ export async function handleUpdateTicket(
 
   const effectivePnrId = updatedRelation(pnrId, ticket.pnrId) ?? undefined;
   await patchWithE2eOwnership(ctx, "tickets", ticketId, patch);
+  await assertTicketSeatIsFree(ctx, ticketId, ticket);
 
   const linkedTravellerId = updatedRelation(travellerId, ticket.travellerId);
   await applyTicketStatusTransitionEffects(ctx, {
@@ -225,6 +242,7 @@ export async function handleUpdateTicket(
     now,
     previousPnrId: ticket.pnrId,
     previousStatus: ticket.ticketStatus,
+    previousTravellerId: ticket.travellerId,
     travellerId: linkedTravellerId ?? undefined,
   });
   await scheduleCrmMetricSync(ctx, "tickets", String(ticketId));
@@ -272,6 +290,7 @@ export async function handleUpdateTicketStatus(
     ticketStatus: args.ticketStatus,
     updatedAt: now,
   });
+  await assertTicketSeatIsFree(ctx, ticketId, ticket);
   await applyTicketStatusTransitionEffects(ctx, {
     effectivePnrId: ticket.pnrId,
     entityId: ticketId,
@@ -309,19 +328,7 @@ export async function deleteTicketRecord(
     travellerId: ticket.travellerId,
   });
   const now = Date.now();
-  await adjustPnrIssuedSeatsOnStatusChange(ctx, {
-    effectivePnrId: ticket.pnrId,
-    now,
-    wasIssued: ticket.ticketStatus === "Issued",
-    willBeIssued: false,
-  });
-  if (ticket.travellerId) {
-    await patchWithE2eOwnership(ctx, "travellers", ticket.travellerId, {
-      ticketStatus: "Pending Issue",
-      updatedAt: now,
-    });
-    await scheduleCrmMetricSync(ctx, "travellers", String(ticket.travellerId));
-  }
+  await releaseIssuedSeats(ctx, [ticket], now);
   await Promise.all([
     createActivity(ctx, access, {
       action: "deleted",
@@ -333,6 +340,7 @@ export async function deleteTicketRecord(
     ctx.db.delete("tickets", ticketId),
     scheduleCrmMetricSync(ctx, "tickets", String(ticketId)),
   ]);
+  await syncTravellerTicketStatus(ctx, [ticket.travellerId], now);
 }
 
 export async function handleRemoveTicket(ctx: MutationCtx, args: { ticketId: string }) {
@@ -357,10 +365,12 @@ export async function handleRemoveManyTickets(ctx: MutationCtx, args: { ticketId
     ids.push(ticketId);
   }
   const notifications: NotificationEntityIdentity[] = [];
+  // One at a time: tickets of one PNR share its seat count and those of one traveller their
+  // status, and side by side each would read the old value.
   await mapInBoundedBatches(
     ids,
     async (ticketId) => await deleteTicketRecord(ctx, access, ticketId, notifications),
-    4
+    1
   );
   await flushDeferredNotificationCleanup(ctx, notifications);
   return { deletedCount: ids.length };

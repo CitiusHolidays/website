@@ -1,13 +1,12 @@
 {
-  "configSha256": "e16dee494d493adf74586132e4a7d3d12da79c12d6d40ee59464fbb673cd5c41",
+  "configSha256": "945eef5f4b3f1c964f2f5f1a1744dc51999675be5a91c55cab2b4862e99bd389",
   "counts": {
     "dependencies": 5,
     "devDependencies": 10,
     "duplicates": 1,
-    "exports": 10,
+    "exports": 8,
     "files": 5,
-    "types": 19,
-    "unresolved": 9
+    "types": 17
   },
   "fingerprints": [
     "dependencies|citius-blog/package.json|{\"name\":\"@sanity/sdk\"}",
@@ -27,8 +26,6 @@
     "devDependencies|citius-blog/package.json|{\"name\":\"undici\"}",
     "duplicates|src/components/motion-ui/ui-theme/presets.ts|[{\"name\":\"productive\"},{\"name\":\"defaultTheme\"}]",
     "exports|src/components/motion-ui/hold-to-delete/index.tsx|{\"name\":\"useHoldToDelete\"}",
-    "exports|src/components/motion-ui/skeleton/index.tsx|{\"name\":\"Skeleton\"}",
-    "exports|src/components/motion-ui/skeleton/index.tsx|{\"name\":\"SkeletonReveal\"}",
     "exports|src/components/motion-ui/ui-theme/index.ts|{\"name\":\"cssVarsToStyleString\"}",
     "exports|src/components/motion-ui/ui-theme/index.ts|{\"name\":\"defaultTheme\"}",
     "exports|src/components/motion-ui/ui-theme/index.ts|{\"name\":\"playful\"}",
@@ -57,20 +54,9 @@
     "types|src/components/motion-ui/ui-theme/index.ts|{\"name\":\"TransitionToken\"}",
     "types|src/components/motion-ui/ui-theme/index.ts|{\"name\":\"TransitionTokens\"}",
     "types|src/components/motion-ui/ui-theme/index.ts|{\"name\":\"TravelName\"}",
-    "types|src/components/motion-ui/ui-theme/index.ts|{\"name\":\"TravelTokens\"}",
-    "types|src/components/motion-ui/ui-theme/types.ts|{\"name\":\"StaggerName\"}",
-    "types|src/components/motion-ui/ui-theme/types.ts|{\"name\":\"TravelName\"}",
-    "unresolved|config/commands/manifest.test.ts|{\"name\":\"config/commands/manifest.ts\"}",
-    "unresolved|config/release/agent-automation-policy.test.ts|{\"name\":\"config/release/agent-automation-policy.ts\"}",
-    "unresolved|config/release/environment-preflight.test.ts|{\"name\":\"config/release/environment-preflight.ts\"}",
-    "unresolved|config/release/lint-ratchet.test.ts|{\"name\":\"config/release/lint-ratchet.ts\"}",
-    "unresolved|config/release/migration-rehearsal.test.ts|{\"name\":\"config/release/migration-rehearsal.ts\"}",
-    "unresolved|config/release/summarize-change-range.test.ts|{\"name\":\"config/release/summarize-change-range.ts\"}",
-    "unresolved|config/release/verify-local.test.ts|{\"name\":\"config/release/verify-local.ts\"}",
-    "unresolved|scripts/benchmark-ai-runtime.test.ts|{\"name\":\"scripts/benchmark-ai-runtime.ts\"}",
-    "unresolved|scripts/browser-smoke.test.ts|{\"name\":\"scripts/browser-smoke.ts\"}"
+    "types|src/components/motion-ui/ui-theme/index.ts|{\"name\":\"TravelTokens\"}"
   ],
-  "generatedAt": "2026-11-09T07:55:37.405Z",
+  "generatedAt": "2026-12-27T19:02:52.794Z",
   "knipVersion": "6.57.0",
   "schemaVersion": 1
 }

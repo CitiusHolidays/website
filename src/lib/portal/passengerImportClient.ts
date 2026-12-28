@@ -1,3 +1,5 @@
+import { newPnrSeatsForRows } from "@convex/crm/lib/pnrSeatCounts";
+import { sharedNameKeys } from "@convex/crm/lib/travellerNames";
 import type { JsonValue } from "../jsonValue";
 import {
   isRuntimeBoolean,
@@ -80,7 +82,7 @@ function canonicalize<Value>(value: Value): JsonValue {
   }
 }
 
-export function chunkPassengerImportRows<T>(rows: T[]) {
+export function chunkPassengerImportRows<T>(rows: readonly T[]) {
   return Array.from(
     { length: Math.ceil(rows.length / PASSENGER_IMPORT_CLIENT_BATCH_SIZE) },
     (_, index) =>
@@ -91,15 +93,194 @@ export function chunkPassengerImportRows<T>(rows: T[]) {
   );
 }
 
-export async function runPassengerImportBatchSequence<Row, Result>(
-  batches: Row[][],
-  commitBatch: (rows: Row[], batchIndex: number, batchTotal: number) => Promise<Result>,
+interface PassportNumberRow {
+  passport: { number?: string };
+}
+
+interface PassengerImportKindRow {
+  importKind?: string;
+}
+
+interface PassengerImportCommitRow extends PassportNumberRow, PassengerImportKindRow {
+  id: string;
+}
+
+interface SheetRow {
+  contactNo?: string;
+  fullName?: string;
+  givenName?: string;
+  importKey?: string;
+  passport: { dateOfBirth?: string; number?: string };
+  surname?: string;
+  ticketing?: {
+    domesticPnr?: string;
+    domesticTicket?: string;
+    internationalPnr?: string;
+  };
+}
+
+interface PassengerImportCommitRequest<JobCardId, Row> {
+  initialPnrSeats: Array<{ pnrCode: string; seatCount: number }>;
+  jobCardId: JobCardId;
+  operation: {
+    batchIndex: number;
+    batchTotal: number;
+    complete: boolean;
+    importKinds: string[];
+    sourceDigest: string;
+    total: number;
+  };
+  otherPassportNumbers: string[];
+  otherRows: PassengerImportSheetMate[];
+  rows: Row[];
+}
+
+interface PassengerImportSheetMate {
+  contactNo?: string;
+  dateOfBirth?: string;
+  fullName: string;
+  givenName?: string;
+  importKey: string;
+  isEarlier: boolean;
+  passportNumber?: string;
+  surname?: string;
+}
+
+/**
+ * The bounded preview requests of one workbook, each with the passport numbers of the others and the
+ * sheet's digest, so the server can keep refusals made by an earlier batch of this operation.
+ */
+export async function passengerImportPreviewRequests<
+  Row extends PassportNumberRow,
+  JobCardId extends string,
+>(jobCardId: JobCardId, rows: readonly Row[]) {
+  const sourceDigest = await digestPassengerImportSource(jobCardId, [...rows]);
+  return passengerImportBatches(rows).map((batch) => ({
+    jobCardId,
+    otherPassportNumbers: batch.otherPassportNumbers,
+    otherRows: batch.otherRows,
+    rows: batch.rows,
+    sourceDigest,
+  }));
+}
+
+/**
+ * The bounded commit requests of one workbook. Every batch carries its part of the source manifest
+ * and the other rows' passport numbers; the server keeps a refused row refused from the operation's
+ * own records, so no refusal text is sent back by the client.
+ */
+export async function passengerImportCommitRequests<
+  JobCardId extends string,
+  Row extends PassportNumberRow & PassengerImportCommitRow,
+>(jobCardId: JobCardId, rows: readonly Row[]) {
+  const batches = passengerImportBatches(rows);
+  if (batches.length === 0) {
+    throw new Error("Passenger import requires at least one row");
+  }
+  const sourceDigest = await digestPassengerImportSource(jobCardId, [...rows]);
+  const importKinds = Array.from(
+    new Set(rows.map((row) => String(row.importKind ?? "passenger")))
+  ).sort();
+  return batches.map(
+    (batch, batchIndex): PassengerImportCommitRequest<JobCardId, Row> => ({
+      initialPnrSeats: batch.initialPnrSeats,
+      jobCardId,
+      operation: {
+        batchIndex,
+        batchTotal: batches.length,
+        complete: batchIndex === batches.length - 1,
+        importKinds,
+        sourceDigest,
+        total: rows.length,
+      },
+      otherPassportNumbers: batch.otherPassportNumbers,
+      otherRows: batch.otherRows,
+      rows: batch.rows,
+    })
+  );
+}
+
+/**
+ * The passport numbers on the rows of a sheet's other batches, for each batch of it. The server
+ * sees one batch at a time, and refuses a row for a guest whose own number is anywhere on the sheet.
+ */
+export function otherPassportNumbersOf(batches: PassportNumberRow[][]) {
+  const numbers = batches.map((rows) => rows.flatMap(({ passport }) => passport.number || []));
+  return numbers.map((_own, batchIndex) => [
+    ...new Set(numbers.filter((_other, index) => index !== batchIndex).flat()),
+  ]);
+}
+
+function nameKeysOf(row: SheetRow) {
+  if (!row.fullName?.trim()) {
+    return [];
+  }
+  return [
+    ...sharedNameKeys({ fullName: row.fullName, givenName: row.givenName, surname: row.surname }),
+  ];
+}
+
+/**
+ * For each batch, the rows of the sheet's other batches that share a name with a row of it. Two
+ * rows with one name are two people, and the server can tell only when it knows of both.
+ */
+function otherRowsOf(batches: SheetRow[][]) {
+  const keysOf = batches.map((rows) => rows.map((row) => nameKeysOf(row)));
+  return batches.map((_own, batchIndex) => {
+    const names = new Set(keysOf[batchIndex].flat());
+    return batches.flatMap((rows, otherIndex) =>
+      rows.flatMap((row, position): PassengerImportSheetMate[] => {
+        if (
+          otherIndex === batchIndex ||
+          !row.fullName ||
+          !row.importKey ||
+          !keysOf[otherIndex][position].some((key) => names.has(key))
+        ) {
+          return [];
+        }
+        const { contactNo, fullName, givenName, importKey, passport, surname } = row;
+        return [
+          {
+            contactNo,
+            dateOfBirth: passport.dateOfBirth,
+            fullName,
+            givenName,
+            importKey,
+            isEarlier: otherIndex < batchIndex,
+            passportNumber: passport.number,
+            surname,
+          },
+        ];
+      })
+    );
+  });
+}
+
+/** The rows of a sheet in batches, each with what the server has to know of the other batches. */
+export function passengerImportBatches<Row extends PassportNumberRow & Partial<SheetRow>>(
+  rows: readonly Row[]
+) {
+  const batches = chunkPassengerImportRows(rows);
+  const otherPassportNumbers = otherPassportNumbersOf(batches);
+  const otherRows = otherRowsOf(batches);
+  const initialPnrSeats = newPnrSeatsForRows(rows);
+  return batches.map((batch, index) => ({
+    initialPnrSeats,
+    otherPassportNumbers: otherPassportNumbers[index] ?? [],
+    otherRows: otherRows[index] ?? [],
+    rows: batch,
+  }));
+}
+
+export async function runPassengerImportBatchSequence<Batch, Result>(
+  batches: readonly Batch[],
+  commitBatch: (batch: Batch, batchIndex: number, batchTotal: number) => Promise<Result>,
   onBatchCompleted?: (progress: PassengerImportBatchProgress) => Promise<void> | void
 ) {
   const results: Result[] = [];
-  for (const [batchIndex, rows] of batches.entries()) {
+  for (const [batchIndex, batch] of batches.entries()) {
     // biome-ignore lint/performance/noAwaitInLoops: import batches must commit in manifest order.
-    const result = await commitBatch(rows, batchIndex, batches.length);
+    const result = await commitBatch(batch, batchIndex, batches.length);
     results.push(result);
     await onBatchCompleted?.({
       batchTotal: batches.length,

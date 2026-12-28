@@ -115,6 +115,41 @@ describe("Mounted live feature control sections", () => {
     await view.unmount();
   });
 
+  test("shows a control that is off by default as off, and one press switches it on", async () => {
+    const staged = [];
+    const cashfree = {
+      ...control,
+      blockedBy: [],
+      category: "Payments",
+      configuredState: "normal",
+      dependencies: [],
+      effectiveEnabled: false,
+      key: "payments.cashfree_payment_links",
+      label: "Cashfree payment links",
+      source: "configured_default",
+      standardEnabled: false,
+    };
+    const view = await mount(
+      <OperationalControlCatalog
+        controlLabels={controlLabels}
+        controls={[cashfree]}
+        filter="all"
+        onFilterChange={noop}
+        onSearchChange={noop}
+        onStage={(row, state) => staged.push([row.key, state])}
+        search="cashfree"
+        staged={new Map()}
+      />
+    );
+    expect(view.container.textContent).toContain("1 control · 1 off by default");
+    const toggle = view.container.querySelector('[role="switch"]');
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(toggle.getAttribute("aria-label")).toBe("Make available Cashfree payment links");
+    await act(async () => toggle.click());
+    expect(staged).toEqual([["payments.cashfree_payment_links", "enabled"]]);
+    await view.unmount();
+  });
+
   test("collapses quiet groups and keeps paused, blocked, temporary and staged groups open", async () => {
     const quiet = (key, category, label) => ({
       ...control,
@@ -133,7 +168,7 @@ describe("Mounted live feature control sections", () => {
       control,
       { ...quiet("public.sacred_bharat_001", "Public", "Sacred Bharat / 001"), expiresAt: 1 },
       quiet("email.auth.verification", "Authentication", "Verification email"),
-      quiet("payments.razorpay_new_order", "Payments", "Razorpay new orders"),
+      quiet("payments.cashfree_new_order", "Payments", "New Cashfree orders"),
     ];
     const render = (props) => (
       <OperationalControlCatalog
@@ -144,7 +179,7 @@ describe("Mounted live feature control sections", () => {
         onSearchChange={noop}
         onStage={noop}
         search=""
-        staged={new Map([["payments.razorpay_new_order", "disabled"]])}
+        staged={new Map([["payments.cashfree_new_order", "disabled"]])}
         {...props}
       />
     );

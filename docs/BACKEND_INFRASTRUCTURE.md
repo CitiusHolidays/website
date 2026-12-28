@@ -2,7 +2,7 @@
 
 ## Architecture overview
 
-The application backend is a Convex-first system with Next.js API routes for browser-facing HTTP edges, Better Auth for identity, Resend for email, and Razorpay for public trip payments. The public site, guest account area, and Citius Connect portal share the same Convex deployment.
+The application backend is a Convex-first system with Next.js API routes for browser-facing HTTP edges, Better Auth for identity, Resend for email, and Cashfree for payments (trip bookings and staff payment links). The public site, guest account area, and Citius Connect portal share the same Convex deployment.
 
 ![Citius runtime trust boundaries](../diagrams/citius-runtime-trust-boundaries.svg)
 
@@ -23,7 +23,7 @@ Production state.
 | App database | Convex tables (`userProfiles`, `staffUsers`, `trips`, `bookings`, CRM tables) |
 | Citius Connect backend | Convex CRM modules under `convex/crm/` |
 | Portal frontend state | `src/components/portal/usePortalWorkspaceState.ts` |
-| Payments | Razorpay |
+| Payments | Cashfree |
 | Transactional email | Resend |
 | CMS content | Sanity |
 | Runtime | Bun, Next.js 16, React 19 |
@@ -59,7 +59,8 @@ Production state.
 - `src/lib/auth-server.js`
 - `src/app/api/create-order/route.ts`
 - `src/app/api/verify-payment/route.ts`
-- `src/app/api/webhooks/razorpay/route.ts`
+- `src/app/api/webhooks/cashfree/route.ts`
+- `src/app/api/portal/payment-links/**`
 - `src/app/api/portal/files/*`
 - `src/app/api/portal/exports/[operationId]/route.ts`
 
@@ -74,6 +75,8 @@ Production state.
 - Citius Connect staff identity and role rows, synced by email with Better Auth users.
 - Roles drive portal permissions through `convex/crm/lib.ts`.
 - Staff rows also store operational profile details used in team pickers, assignment forms, leave routing, and staff workbook sync.
+- Correcting a staff email: someone who never verified the old address is invited at the new one straight away. Someone already signing in keeps the old address until the office sends the setup email from Settings; that moves the same account to the new address and removes the old password, Google link, sessions and verification/reset links (`moveSignInToStaffEmail` in `convex/crm/staffPasswordSetup.ts`). If the new address already has a Better Auth account, the staff record is unlinked from the old account and linked to the new address's account, with the onboarding email sent through that account. The old account loses its password, Google link, sessions and verification/reset links too, unless another staff record or an active customer account (entitlement, booking, customer app data, or saved customer profile details) owns it.
+- The staff workbook never switches a deactivated person back on. It gives Sales Head and Accounts Head when the sheet says so, and never takes away Admin or Contracting Cement, which it has no words for.
 
 ### `trips`
 - trip content and pricing (`priceInr`, `priceUsd`)
@@ -83,7 +86,12 @@ Production state.
 
 ### `bookings`
 - booking linkage (`userId`, `tripId`)
-- payment linkage (`razorpayOrderId`, `razorpayPaymentId`, `razorpaySignature`)
+- payment linkage (`razorpayOrderId`, `razorpayPaymentId`, `razorpaySignature`). The columns keep
+  the first provider's name so old rows and their indexes keep working without a migration; they
+  hold the order and payment ids of whichever provider took the payment. `paymentProvider:
+  "cashfree"` marks new rows. The schema from before Cashfree refuses rows with that field, so
+  redeploying an older version fails once one exists; undo with a new commit that keeps the schema
+  fields ([Going back](BOOKING_PAYMENT_TRANSITIONS.md#going-back))
 - status lifecycle (`pending`, `confirmed`, `failed`, `cancelled`, `refunded`)
 - timestamps and migration key (`legacyBookingId`)
 
@@ -195,13 +203,20 @@ target-bound operations and require an explicitly identified non-production depl
 
 ## Payment flow
 
-1. `POST /api/create-order` validates auth + trip via Convex query, creates Razorpay order, then writes pending booking in Convex (server-only, one booking per order, for exactly the order amount).
-2. `POST /api/verify-payment` verifies Razorpay signature, fetches the payment from Razorpay for the paid amount and currency, and calls Convex mutation to idempotently confirm booking + decrement seats only when they match what the booking owes.
-3. `POST /api/webhooks/razorpay` replays status transitions into Convex (`authorized`, `captured`, `failed`, `refunded`).
+1. `POST /api/create-order` validates auth + trip via Convex query, creates a Cashfree order, then writes pending booking in Convex (server-only, one booking per order, for exactly the order amount).
+2. `POST /api/verify-payment` asks Cashfree for the order's payments and refunds and calls a Convex mutation to idempotently confirm the booking and decrement seats only when a successful payment, not refunded in full, matches what the booking owes. Nothing the browser says about the payment is trusted.
+3. `POST /api/webhooks/cashfree` verifies the signature over the raw body, then replays payment and refund events into Convex. Its address must be [added in Cashfree's dashboard](BOOKING_PAYMENT_TRANSITIONS.md#before-new-orders-are-switched-on) before new orders are switched on. Booking orders have ids that start with `cit_bk_`; every other payment belongs to a payment link ([`PAYMENT_LINKS.md`](PAYMENT_LINKS.md)).
 
-`createPendingBooking` and all four public payment-status mutations call
+New orders and new payment links each have a [Live Feature Control](OPERATIONAL_CONTROLS.md) that
+is off until an Admin switches it on. Checking a payment and the webhook run whatever the controls
+say. The Cashfree keys live on the Next.js server only (`CASHFREE_CLIENT_ID`,
+`CASHFREE_CLIENT_SECRET`, `CASHFREE_ENVIRONMENT`). No page loads a Cashfree script, so the content
+security policy lists no Cashfree host; adding a browser checkout means adding its hosts there.
+
+`createPendingBooking` and the three public payment-status mutations (`confirmBookingByOrderId`,
+`markPaymentFailedByOrderId`, `markRefundedByPaymentId`) call
 `assertPaymentMutationSecret(args.serverSecret)` before changing booking state.
-Next payment routes and the Razorpay webhook obtain that server capability from
+Next payment routes and the Cashfree webhook obtain that server capability from
 `PAYMENT_MUTATION_SECRET` and fail closed when it is missing or invalid. See
 [`BOOKING_PAYMENT_TRANSITIONS.md`](BOOKING_PAYMENT_TRANSITIONS.md) and
 `convex/bookingsPaymentSecurity.test.ts`.
@@ -209,6 +224,8 @@ Next payment routes and the Razorpay webhook obtain that server capability from
 ## Files and storage
 
 Portal uploads use Convex generated upload URLs. Browser reads go through same-origin Next API routes under `/api/portal/files/...`. Those routes call Convex with the current user's auth context and respond with private no-store headers. Passport payloads are encrypted before durable storage.
+
+Passport Name Scan reads names and the other passport fields from a Job Card's Google Drive folder through one Admin-connected CRM Google account (ADR 0021, ADR 0022): the OAuth callback is the Convex HTTP route `/google-drive/oauth/callback`, the refresh token is encrypted with `ENCRYPTION_KEY`, Drive's own OCR reads each file into a temporary Doc that is deleted afterwards, and only the names are stored in the clear: the other fields are encrypted with `ENCRYPTION_KEY` in the action that reads them. Setup is in [`GOOGLE_DRIVE_PASSPORT_NAME_SCAN.md`](GOOGLE_DRIVE_PASSPORT_NAME_SCAN.md).
 
 ## Build and verification
 

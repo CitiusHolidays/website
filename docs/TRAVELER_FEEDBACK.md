@@ -24,7 +24,7 @@ After saving, travellers can optionally attach up to eight still JPEG, PNG or We
 
 Text retries use a stable per-page receipt. Photo retries use a server-computed content digest scoped to the response and return the canonical photo count, including after a committed upload whose response was lost. Duplicate processing blobs are removed. Expiry and revocation are checked before replay or storage association, including after processing. Failed saves retain typed comments; failed photo uploads keep saved comments.
 
-Server limits bound request creation, revocation, form reads, submissions, photo attempts and total responses per request. JC deletion and E2E cleanup remove responses, request hashes and both photo variants. Creating a new link after losing the one-time copy is a deliberate staff action; existing hashes cannot reconstruct the original secret.
+Server limits bound request creation, revocation, form reads, submissions, photo attempts and total responses per request. One link takes 300 responses, or twice the confirmed travellers of the Job Card when that is more; the staff panel marks a link that reached it as full, and staff can create another. JC deletion and E2E cleanup remove responses, request hashes and both photo variants. Creating a new link after losing the one-time copy is a deliberate staff action; existing hashes cannot reconstruct the original secret.
 
 ## Separate contact and marketing workflow
 

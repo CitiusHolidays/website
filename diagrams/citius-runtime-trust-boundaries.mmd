@@ -24,7 +24,7 @@ graph LR
   end
 
   subgraph Providers["External providers"]
-    Razorpay["Razorpay"]
+    Cashfree["Cashfree"]
     Resend["Resend"]
     ContentAI["Sanity and OpenRouter"]
   end
@@ -37,7 +37,7 @@ graph LR
   Staff -->|"authorized download"| PrivateRoutes
   AuthProxy --> BetterAuth
   PublicRoutes -->|"validated server call"| PublicFns
-  PublicRoutes -->|"payment provider I/O"| Razorpay
+  PublicRoutes -->|"payment provider I/O"| Cashfree
   PublicRoutes -->|"content and model I/O"| ContentAI
   PrivateRoutes -->|"request auth and record check"| CrmFns
   PublicFns --> Database

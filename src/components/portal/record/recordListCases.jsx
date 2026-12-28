@@ -3,6 +3,8 @@
  * For recordListChecks.jsx.
  */
 
+import { canViewPassportScansInWorkspace } from "@/lib/portal/permissions";
+
 const FOR_QUERY = / for Q-.*$/;
 
 const JOB_CARD = {
@@ -115,6 +117,7 @@ const proposal = (id, fields) => ({
   pricingEnteredAt: "2027-01-11T06:00:00.000Z",
   proposalCode: `P-${id}`,
   proposalRevision: 3,
+  queriesToSend: [{ id: "q-1", queryCode: "Q-q-1" }],
   query: linkedQuery("q-1"),
   queryId: "q-1",
   queryPreview: [linkedQuery("q-1")],
@@ -177,6 +180,7 @@ const traveller = (id, fields) => ({
   jobCardId: "job-1",
   jobCode: "JC-101",
   marketingConsent: "granted",
+  passportCheckStatus: "pending",
   passportExpiryDate: "2031-05-06",
   passportStatus: "Received",
   roomType: "Twin",
@@ -193,6 +197,26 @@ const traveller = (id, fields) => ({
   ...fields,
 });
 
+/** The specimen passport of the ICAO standard. */
+const PASSPORT_CHECK = {
+  canDecide: true,
+  checkedAt: null,
+  checkedByName: "",
+  detailsUnreadable: false,
+  driveFileId: null,
+  duplicateTraveller: null,
+  fields: { nationality: "UTOPIAN", number: "L898902C3" },
+  fullName: "Anna Maria Eriksson",
+  givenNames: "Anna Maria",
+  hasScan: false,
+  reason: null,
+  revision: 1,
+  status: "pending",
+  surname: "Eriksson",
+  travellerId: "tr-1",
+  warnings: [],
+};
+
 const TRAVELLERS = [
   traveller("tr-1"),
   traveller("tr-2", {
@@ -200,12 +224,18 @@ const TRAVELLERS = [
     guardians: [{ fullName: "Kiran Rao", id: "tr-9" }],
     hasPassportScan: false,
     isMinor: true,
+    passportCheckStatus: "none",
     passportExpiryDate: "",
     passportStatus: "Pending",
     travelBatchId: "batch-1",
     travelBatchReference: "Group B",
   }),
-  traveller("tr-3", { hasPassportScan: false, hotelAllocation: "", roomType: "" }),
+  traveller("tr-3", {
+    hasPassportScan: false,
+    hotelAllocation: "",
+    passportCheckStatus: "correction_required",
+    roomType: "",
+  }),
 ];
 
 const visa = (id, fields) => ({
@@ -388,6 +418,7 @@ export const LISTS = [
       expense("e-2", {
         amount: 0,
         canDelete: true,
+        canSubmit: true,
         cardAmount: 0,
         cashAmount: 0,
         category: "Transport",
@@ -481,11 +512,17 @@ export const LISTS = [
     view: "inbound-leads",
   },
   {
+    answers: { "crm/passportCheck:openPassportCheck": PASSPORT_CHECK },
     extra: ["Scan"],
     kind: "passport",
     noun: "passport",
     path: "/portal/passport",
     read: "crm/travellers:getListRow",
+    // The server leaves the check blank for someone who may not open the passport.
+    rowFor: (row, role) =>
+      canViewPassportScansInWorkspace({ roles: [role] })
+        ? row
+        : { ...row, passportCheckStatus: "" },
     rowName: (row) => row.fullName,
     rows: TRAVELLERS,
     source: "crm/travellers:listPage",
@@ -616,7 +653,7 @@ export const LISTS = [
   },
   {
     actionName: (name) => name.replace(FOR_QUERY, ""),
-    decided: { sentToSalesAt: "2027-01-13T06:00:00.000Z", status: "Sent" },
+    decided: { queriesToSend: [], sentToSalesAt: "2027-01-13T06:00:00.000Z", status: "Sent" },
     extra: [],
     kind: "proposal",
     noun: "proposal",
@@ -644,6 +681,7 @@ export const LISTS = [
         hasCollaborators: true,
         linkedQueryCount: 2,
         preparedBy: "",
+        queriesToSend: [],
         queryPreview: [linkedQuery("q-1"), linkedQuery("q-2")],
         sentToSalesAt: "2027-01-13T06:00:00.000Z",
         status: "Sent",
@@ -658,6 +696,7 @@ export const LISTS = [
         lastEditedAt: null,
         lastEditedByName: "",
         linkedQueryCount: 0,
+        queriesToSend: [],
         query: null,
         queryId: null,
         queryPreview: [],

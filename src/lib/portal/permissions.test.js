@@ -10,6 +10,7 @@ import {
   canAssignQueryTicketing,
   canCreateJobCardFromAccounts,
   canManageJobCardCreatorAccess,
+  canScanPassportNamesInWorkspace,
   canUseTeamPicker,
   canViewFieldPassportAccessLog,
   canViewPassportExpiryInWorkspace,
@@ -310,6 +311,23 @@ describe("Passport scans in the Staff Workspace", () => {
     expect(canViewPassportScansInWorkspace({ roles: ["Sales"] })).toBe(false);
     expect(canViewPassportScansInWorkspace({})).toBe(false);
     expect(canViewPassportScansInWorkspace({ roles: ["Ticketing"] })).toBe(false);
+  });
+
+  test("reading passport names from Drive needs office manage:visa, never a Tour Manager", () => {
+    expect(canScanPassportNamesInWorkspace({ roles: ["Operations"] })).toBe(true);
+    expect(canScanPassportNamesInWorkspace({ roles: ["Operations Head"] })).toBe(true);
+    expect(canScanPassportNamesInWorkspace({ roles: ["Admin"] })).toBe(true);
+    expect(canScanPassportNamesInWorkspace({ roles: ["Tour Manager"] })).toBe(false);
+    expect(canScanPassportNamesInWorkspace({ roles: ["Accounts"] })).toBe(false);
+    expect(canScanPassportNamesInWorkspace({ roles: ["Sales"] })).toBe(false);
+    expect(canScanPassportNamesInWorkspace({})).toBe(false);
+    expect(
+      canScanPassportNamesInWorkspace({
+        allowed: true,
+        externalTourManager: true,
+        roles: ["Operations Head"],
+      })
+    ).toBe(false);
   });
 
   test("lets ticketing and visa staff see passport expiry dates, never a Tour Manager alone", () => {

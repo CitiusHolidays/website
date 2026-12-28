@@ -232,6 +232,40 @@ export const saveAttachment = internalMutation({
   returns: v.null(),
 });
 
+/** Deletes the record, not the stored file, and keeps the count and links on the query's row right. */
+export async function removeQueryAttachment(ctx: MutationCtx, row: Doc<"queryAttachments">) {
+  const query = await ctx.db.get("queries", row.queryId);
+  await invalidateDocumentPreviewSource(ctx, "queryAttachment", String(row._id));
+  await ctx.db.delete("queryAttachments", row._id);
+  if (query) {
+    const remaining = await ctx.db
+      .query("queryAttachments")
+      .withIndex("by_queryId_createdAt", (q) => q.eq("queryId", row.queryId))
+      .order("desc")
+      .take(2);
+    const attachmentCount =
+      query.attachmentCount === undefined
+        ? (
+            await ctx.db
+              .query("queryAttachments")
+              .withIndex("by_queryId", (q) => q.eq("queryId", row.queryId))
+              .collect()
+          ).length
+        : Math.max(0, query.attachmentCount - 1);
+    await patchWithE2eOwnership(ctx, "queries", row.queryId, {
+      attachmentCount,
+      attachmentPreview: remaining.map((entry) => ({
+        createdAt: entry.createdAt,
+        fileName: entry.fileName,
+        fileSize: entry.fileSize,
+        id: entry._id,
+        mimeType: entry.mimeType,
+      })),
+    });
+    await scheduleCrmMetricSync(ctx, "queries", String(row.queryId));
+  }
+}
+
 export const deleteAttachmentRecord = internalMutation({
   args: {
     attachmentId: v.id("queryAttachments"),
@@ -241,36 +275,7 @@ export const deleteAttachmentRecord = internalMutation({
     if (!row) {
       return { storageId: null };
     }
-    const query = await ctx.db.get("queries", row.queryId);
-    await invalidateDocumentPreviewSource(ctx, "queryAttachment", String(row._id));
-    await ctx.db.delete("queryAttachments", args.attachmentId);
-    if (query) {
-      const remaining = await ctx.db
-        .query("queryAttachments")
-        .withIndex("by_queryId_createdAt", (q) => q.eq("queryId", row.queryId))
-        .order("desc")
-        .take(2);
-      const attachmentCount =
-        query.attachmentCount === undefined
-          ? (
-              await ctx.db
-                .query("queryAttachments")
-                .withIndex("by_queryId", (q) => q.eq("queryId", row.queryId))
-                .collect()
-            ).length
-          : Math.max(0, query.attachmentCount - 1);
-      await patchWithE2eOwnership(ctx, "queries", row.queryId, {
-        attachmentCount,
-        attachmentPreview: remaining.map((entry) => ({
-          createdAt: entry.createdAt,
-          fileName: entry.fileName,
-          fileSize: entry.fileSize,
-          id: entry._id,
-          mimeType: entry.mimeType,
-        })),
-      });
-      await scheduleCrmMetricSync(ctx, "queries", String(row.queryId));
-    }
+    await removeQueryAttachment(ctx, row);
     return { storageId: row.storageId };
   },
   returns: v.object({ storageId: v.union(v.id("_storage"), v.null()) }),

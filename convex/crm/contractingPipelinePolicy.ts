@@ -57,6 +57,12 @@ export function resolveContractingPipelineColumn(
   );
 }
 
+/** The confirmed or lost outcome that no later Contracting step may undo, or null while the Query is open. */
+export function finalOrderOutcome(query: ContractingPipelineQueryRecord) {
+  const column = resolveContractingPipelineColumn(query);
+  return column === "Order Confirmed" || column === "Order Lost" ? column : null;
+}
+
 export function isContractingPipelineBoardStage(
   stage: string
 ): stage is ContractingPipelineBoardStage {

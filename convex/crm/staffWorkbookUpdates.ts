@@ -15,6 +15,11 @@ import { staffWorkbookResultValidator } from "./staffSettingsReturnContracts";
 type StaffUser = Doc<"staffUsers">;
 type WorkbookValue = string | number | boolean | string[];
 const DIRECTOR_WORD_PATTERN = /\bdirector\b/;
+const SALES_HEAD_PATTERN = /\b(?:sales (?:head|hod)|(?:head|hod) of sales)\b/i;
+const ACCOUNTS_HEAD_PATTERN = /\b(?:accounts (?:head|hod)|(?:head|hod) of accounts)\b/i;
+
+/** Roles no wording in the sheet gives, so leaving them out of the sheet does not take them away. */
+const ROLES_THE_SHEET_CANNOT_NAME: readonly StaffRole[] = ["Admin", "Contracting Cement"];
 
 interface StaffWorkbookRow {
   departmentTeam?: string;
@@ -33,7 +38,6 @@ interface StaffWorkbookRow {
 }
 
 interface StaffWorkbookPatch {
-  active: true;
   department: string;
   email: string;
   emailNormalized: string;
@@ -152,6 +156,9 @@ function inferRolesFromWorkbook(jobRole: string, departmentTeam: string): StaffR
   if (text.includes("sales")) {
     addRole(roles, "Sales");
   }
+  if ([jobRole, departmentTeam].some((words) => SALES_HEAD_PATTERN.test(words))) {
+    addRole(roles, "Sales Head");
+  }
   addDepartmentRole(roles, text, "contracting", "Contracting", "Contracting Head");
   if (text.includes("operation") || text.includes("designing") || text.includes("visa")) {
     addRole(roles, "Operations");
@@ -172,6 +179,9 @@ function inferRolesFromWorkbook(jobRole: string, departmentTeam: string): StaffR
   if (text.includes("accounts") || text.includes("expense") || text.includes("job card")) {
     addRole(roles, "Accounts");
   }
+  if ([jobRole, departmentTeam].some((words) => ACCOUNTS_HEAD_PATTERN.test(words))) {
+    addRole(roles, "Accounts Head");
+  }
   if (text.includes("finance")) {
     addRole(roles, "Finance");
   }
@@ -186,6 +196,11 @@ function inferRolesFromWorkbook(jobRole: string, departmentTeam: string): StaffR
   }
 
   return ALL_ROLES.filter((role) => roles.has(role));
+}
+
+function rolesAfterWorkbook(inferred: StaffRole[], current: readonly string[] = []) {
+  const kept = ROLES_THE_SHEET_CANNOT_NAME.filter((role) => current.includes(role));
+  return ALL_ROLES.filter((role) => inferred.includes(role) || kept.includes(role));
 }
 
 function nameKey(value: RuntimeValue) {
@@ -222,7 +237,7 @@ function normalizeWorkbookPatch(
   row: StaffWorkbookRow,
   options: {
     staffByName: Map<string, StaffUser>;
-    employee?: { name: string; staffId?: Id<"staffUsers"> };
+    employee?: { name: string; roles?: readonly string[]; staffId?: Id<"staffUsers"> };
   }
 ) {
   const email = cleanText(row.email);
@@ -237,14 +252,13 @@ function normalizeWorkbookPatch(
 
   const functionName = canonicalStaffJobRole(row.jobRole);
   const department = cleanText(row.departmentTeam);
-  const employee = options.employee ?? { name };
+  const employee: NonNullable<typeof options.employee> = options.employee ?? { name };
   const level1Name = cleanText(row.level1ApproverName);
   const escalationName = cleanText(row.escalationApproverName);
   const finalAuthorityName = cleanText(row.finalAuthorityName);
   const hrCopyName = cleanText(row.hrCopyName);
 
   return {
-    active: true as const,
     department,
     email,
     emailNormalized,
@@ -268,7 +282,7 @@ function normalizeWorkbookPatch(
     location: cleanText(row.location),
     mobile: cleanText(row.mobile),
     name,
-    roles: inferRolesFromWorkbook(functionName, department),
+    roles: rolesAfterWorkbook(inferRolesFromWorkbook(functionName, department), employee.roles),
   };
 }
 
@@ -371,7 +385,7 @@ export async function buildStaffWorkbookPreviewForTest(
         );
       }
       const after = normalizeWorkbookPatch(row, {
-        employee: { name: cleanText(row.name), staffId: existing?._id },
+        employee: { name: cleanText(row.name), roles: existing?.roles, staffId: existing?._id },
         staffByName,
       });
       const changes = buildChanges(existing, after);
@@ -451,7 +465,7 @@ export async function applyStaffWorkbookRowsForTest(
       const emailNormalized = normalizeEmail(row.email);
       const existing = initialByEmail.get(emailNormalized) ?? null;
       const patch = normalizeWorkbookPatch(row, {
-        employee: { name: cleanText(row.name), staffId: existing?._id },
+        employee: { name: cleanText(row.name), roles: existing?.roles, staffId: existing?._id },
         staffByName: initialByName,
       });
       const changes = buildChanges(existing, patch);
@@ -479,6 +493,7 @@ export async function applyStaffWorkbookRowsForTest(
 
       const id = await ctx.db.insert("staffUsers", {
         ...patch,
+        active: true,
         createdAt: now,
         invitedBy: "staff-workbook",
         pendingPasswordSetup: true,

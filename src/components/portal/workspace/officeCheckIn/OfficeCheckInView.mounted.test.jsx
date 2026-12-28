@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, jest, mock, test } from "bun:test";
 import { getFunctionName } from "convex/server";
 import { act } from "react";
 import { findButton, installPortalDom, typeInto } from "./officeCheckInTestHarness";
@@ -67,6 +67,7 @@ function myStatus(overrides = {}) {
       needsLocation: false,
       requirement: "network",
     },
+    serverNow: Date.now(),
     sessions,
     timeZone: "Asia/Kolkata",
     today: sessions[0] ?? null,
@@ -142,6 +143,7 @@ beforeAll(async () => {
       }
       switch (getFunctionName(reference)) {
         case "crm/officeCheckIns:myStatus":
+          state.statusReferenceNow = args?.referenceNow ?? null;
           return state.status;
         case "crm/officeCheckIns:teamDay":
           return state.team;
@@ -173,6 +175,7 @@ beforeEach(() => {
     overview: { offices: [], recentAudit: [], staff: [], unmatchedNetworks: [] },
     overviewReads: 0,
     status: myStatus(),
+    statusReferenceNow: null,
     team: { ...team(), rows: [] },
   };
   for (const fn of [
@@ -198,20 +201,29 @@ afterAll(() => {
   dom.window.close();
 });
 
-async function mount({ admin = false } = {}) {
+async function mount({ admin = false, canFetch = true } = {}) {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
-  const has = (permission) => admin && permission === "manage:staff";
-  await act(async () =>
-    root.render(
-      <PortalConfirmProvider>
-        <OfficeCheckInView access={{ roles: ["Sales"] }} allowed canFetch has={has} />
-      </PortalConfirmProvider>
-    )
+  let props = { admin, canFetch };
+  const has = (permission) => props.admin && permission === "manage:staff";
+  const element = () => (
+    <PortalConfirmProvider>
+      <OfficeCheckInView
+        access={{ roles: ["Sales"] }}
+        allowed
+        canFetch={props.canFetch}
+        has={has}
+      />
+    </PortalConfirmProvider>
   );
+  await act(async () => root.render(element()));
   return {
     container,
+    rerender: async (next = {}) => {
+      props = { ...props, ...next };
+      await act(async () => root.render(element()));
+    },
     unmount: async () => {
       await act(async () => root.unmount());
       container.remove();
@@ -261,7 +273,7 @@ function postedBody() {
 }
 
 describe("Office check-in: my day", () => {
-  test("Clock in without a location rule sends not_requested and no IP", async () => {
+  test("Clock in without a location rule sends not_requested, a press id and no IP", async () => {
     const view = await mount();
     expect(view.container.textContent).toContain(
       "This office checks that you're on the office internet."
@@ -274,7 +286,11 @@ describe("Office check-in: my day", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0][0]).toBe("/api/portal/office-check-in");
     const body = postedBody();
-    expect(body).toEqual({ action: "clock_in", location: { kind: "not_requested" } });
+    expect(body).toEqual({
+      action: "clock_in",
+      location: { kind: "not_requested" },
+      pressId: expect.any(String),
+    });
     expect(Object.keys(body)).not.toContain("ip");
     expect(view.container.querySelector('[role="status"][aria-live="polite"]').textContent).toBe(
       "Clock-in recorded."
@@ -316,7 +332,9 @@ describe("Office check-in: my day", () => {
         kind: "position",
         latitude: 18.52,
         longitude: 73.85,
+        readAt: expect.any(Number),
       },
+      pressId: expect.any(String),
     });
     await view.unmount();
   });
@@ -351,7 +369,7 @@ describe("Office check-in: my day", () => {
     expect(watchPosition).toHaveBeenCalledTimes(1);
 
     await act(async () => {
-      answer({ code: 3 });
+      answer({ code: 1 });
       await Promise.resolve();
     });
     await act(async () => {
@@ -380,6 +398,7 @@ describe("Office check-in: my day", () => {
     expect(postedBody()).toEqual({
       action: "clock_in",
       location: { code: "permission_denied", kind: "error" },
+      pressId: expect.any(String),
     });
     const status = view.container.querySelector('[role="status"][aria-live="polite"]').textContent;
     expect(status).toBe(
@@ -419,6 +438,47 @@ describe("Office check-in: my day", () => {
     expect(findButton(view.container, "Clock out")).toBeTruthy();
     expect(view.container.textContent).toContain("09:15");
     expect(view.container.textContent).toContain("Clock-in checkPass");
+    await view.unmount();
+  });
+
+  test("Sends today's displayed open session id as targetCheckInId on Clock out", async () => {
+    state.status = myStatus({
+      sessions: [
+        checkIn("staff_me", { _id: "officeCheckIns_open_now" }),
+        checkIn("staff_me", {
+          _id: "officeCheckIns_morning",
+          clockOutAt: Date.UTC(2026, 10, 5, 7, 30),
+          status: "closed",
+        }),
+      ],
+    });
+    const view = await mount();
+    await press(findButton(view.container, "Clock out"));
+    expect(postedBody()).toEqual({
+      action: "clock_out",
+      location: { kind: "not_requested" },
+      pressId: expect.any(String),
+      targetCheckInId: "officeCheckIns_open_now",
+    });
+    await view.unmount();
+  });
+
+  test("Sends the displayed earlier session id as targetCheckInId on Clock out now", async () => {
+    state.status = myStatus({
+      openFromEarlierDay: checkIn("staff_me", {
+        _id: "officeCheckIns_earlier_override",
+        clockInAt: Date.now() - 9 * 3_600_000,
+        workDate: "2026-11-04",
+      }),
+    });
+    const view = await mount();
+    await press(findButton(view.container, "Clock out now"));
+    expect(postedBody()).toEqual({
+      action: "clock_out",
+      location: { kind: "not_requested" },
+      pressId: expect.any(String),
+      targetCheckInId: "officeCheckIns_earlier_override",
+    });
     await view.unmount();
   });
 
@@ -482,6 +542,7 @@ describe("Office check-in: my day", () => {
         kind: "position",
         latitude: 19.076_001,
         longitude: 72.877_656,
+        readAt: expect.any(Number),
       },
       reason: "market_visit",
     });
@@ -618,6 +679,525 @@ describe("Office check-in: my day", () => {
     await settle();
     expect(chooseAwayReason).toHaveBeenCalledTimes(2);
     await view.unmount();
+  });
+});
+
+describe("Office check-in: when a check doesn't pass or a day runs over", () => {
+  const statusText = (view) =>
+    view.container.querySelector('[role="status"][aria-live="polite"]').textContent;
+
+  test("Offers Check again with what to change, and keeps the clock-in time", async () => {
+    state.status = myStatus({
+      today: checkIn("staff_me", { clockIn: verification("fail", "outside_allowlist") }),
+    });
+    const view = await mount();
+    expect(view.container.textContent).toContain(
+      "If you're at the office, connect to the office internet, then check again."
+    );
+    await press(findButton(view.container, "Check again"));
+    expect(postedBody().action).toBe("clock_in");
+    expect(statusText(view)).toBe("Checked again. Your clock-in time hasn't changed.");
+    await view.unmount();
+  });
+
+  test("Shows the busy text on the button that was pressed only", async () => {
+    state.status = myStatus({
+      today: checkIn("staff_me", { clockIn: verification("fail", "outside_allowlist") }),
+    });
+    const { promise, resolve } = Promise.withResolvers();
+    fetchMock.mockImplementationOnce(() => promise);
+    const view = await mount();
+    await press(findButton(view.container, "Check again"));
+    expect(findButton(view.container, "Recording…").getAttribute("aria-busy")).toBe("true");
+    const clockOut = findButton(view.container, "Clock out");
+    expect(clockOut.getAttribute("aria-busy")).toBeNull();
+    expect(clockOut.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => resolve(Response.json({ ok: true, replayed: false })));
+    await settle();
+    expect(findButton(view.container, "Check again")).toBeTruthy();
+    await view.unmount();
+  });
+
+  const FAILED = verification("fail", "outside_allowlist");
+  const REVIEWED = {
+    decision: "accepted",
+    reason: "Seen at desk",
+    reviewedAt: 2,
+    reviewerName: "Asha Rao",
+    reviewerStaffId: "staff_asha",
+  };
+
+  test.each([
+    ["the check passed", {}],
+    ["a manager reviewed it", { clockIn: FAILED, review: REVIEWED }],
+  ])("Offers no Check again once %s", async (_when, overrides) => {
+    state.status = myStatus({ today: checkIn("staff_me", overrides) });
+    const view = await mount();
+    expect(findButton(view.container, "Check again")).toBeUndefined();
+    await view.unmount();
+  });
+
+  test("Explains a replayed session by asking for a reload, not a device clock change", async () => {
+    fetchMock.mockImplementationOnce(async () => Response.json({ ok: true, replayed: true }));
+    const view = await mount();
+    await press(findButton(view.container, "Clock in"));
+    expect(statusText(view)).toContain("You're already clocked in.");
+    expect(statusText(view)).toContain("Reload the page");
+    expect(statusText(view)).not.toContain("date and time");
+    await view.unmount();
+  });
+
+  const hoursAgo = (hours) =>
+    checkIn("staff_me", { clockInAt: Date.now() - hours * 3_600_000, workDate: "2026-11-04" });
+
+  test("Lets someone clock out after midnight, and leaves a forgotten day to a manager", async () => {
+    state.status = myStatus({ openFromEarlierDay: hoursAgo(9) });
+    const late = await mount();
+    expect(late.container.textContent).toContain("You're still clocked in from 04/11/2026");
+    expect(findButton(late.container, "Clock in")).toBeTruthy();
+    await press(findButton(late.container, "Clock out now"));
+    expect(postedBody()).toEqual({
+      action: "clock_out",
+      location: { kind: "not_requested" },
+      pressId: expect.any(String),
+      targetCheckInId: "officeCheckIns_staff_me",
+    });
+    expect(statusText(late)).toBe("Clock-out recorded.");
+    await late.unmount();
+
+    state.status = myStatus({ openFromEarlierDay: hoursAgo(30) });
+    const forgotten = await mount();
+    expect(findButton(forgotten.container, "Clock out now")).toBeUndefined();
+    expect(forgotten.container.textContent).toContain("A manager can add the time.");
+    await forgotten.unmount();
+  });
+
+  const LATE_MS = 16 * 60 * 60 * 1000;
+  const SERVER_NOW = Date.UTC(2026, 2, 30, 5, 0, 0);
+
+  test("Gates Clock out now on the server clock, not device skew, at exactly 16h and +1ms", async () => {
+    for (const skew of [-6 * 3_600_000, -300_000, -1, 0, 1, 300_000, 6 * 3_600_000]) {
+      // Include a page whose rounded device tick sits in another part of the hour.
+      for (const [elapsed, visible] of [
+        [LATE_MS - 1, true],
+        [LATE_MS, true],
+        [LATE_MS + 1, false],
+        [LATE_MS + 300_000, false],
+      ]) {
+        jest.useFakeTimers();
+        try {
+          jest.setSystemTime(SERVER_NOW + skew);
+          state.status = myStatus({
+            openFromEarlierDay: checkIn("staff_me", {
+              clockInAt: SERVER_NOW - elapsed,
+              workDate: "2026-03-29",
+            }),
+            serverNow: SERVER_NOW,
+          });
+          // biome-ignore lint/performance/noAwaitInLoops: each skew and elapsed boundary mounts and unmounts the same view in order.
+          const view = await mount();
+          const button = findButton(view.container, "Clock out now");
+          if (visible) {
+            expect(button, `skew ${skew}, elapsed ${elapsed}`).toBeTruthy();
+            expect(view.container.textContent).toContain("You're still clocked in from");
+          } else {
+            expect(button, `skew ${skew}, elapsed ${elapsed}`).toBeUndefined();
+            expect(view.container.textContent).toContain("A manager can add the time.");
+          }
+          await view.unmount();
+        } finally {
+          jest.useRealTimers();
+        }
+      }
+    }
+  });
+
+  test("Hides Clock out now at 16h + 1ms while the page stays mounted", async () => {
+    jest.useFakeTimers();
+    try {
+      const clockInAt = SERVER_NOW - LATE_MS;
+      state.status = myStatus({
+        openFromEarlierDay: checkIn("staff_me", { clockInAt, workDate: "2026-03-29" }),
+        serverNow: SERVER_NOW - 1000,
+      });
+      const view = await mount();
+      expect(findButton(view.container, "Clock out now")).toBeTruthy();
+
+      await act(() => {
+        jest.advanceTimersByTime(1000);
+      });
+      // Exactly 16 hours is still inclusive.
+      expect(findButton(view.container, "Clock out now")).toBeTruthy();
+
+      await act(() => {
+        jest.advanceTimersByTime(1);
+      });
+      expect(findButton(view.container, "Clock out now")).toBeUndefined();
+      expect(view.container.textContent).toContain("A manager can add the time.");
+      await view.unmount();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test.each([
+    ["-6h", -6 * 3_600_000],
+    ["+6h", 6 * 3_600_000],
+  ])(
+    "Anchors a delayed fresh status at delivery and expires it one second later (skew %s)",
+    async (_label, skew) => {
+      jest.useFakeTimers();
+      try {
+        const clockInAt = SERVER_NOW - LATE_MS;
+        const deliveredServerNow = SERVER_NOW - 1000;
+        jest.setSystemTime(SERVER_NOW - 4000 + skew);
+        state.status = undefined;
+        const view = await mount();
+        try {
+          expect(view.container.textContent).toContain("Loading your check-in");
+          await act(() => jest.advanceTimersByTime(4000));
+          state.status = myStatus({
+            openFromEarlierDay: checkIn("staff_me", { clockInAt, workDate: "2026-03-29" }),
+            serverNow: deliveredServerNow,
+          });
+          await view.rerender();
+          expect(findButton(view.container, "Clock out now")).toBeTruthy();
+          await act(() => jest.advanceTimersByTime(1000));
+          expect(findButton(view.container, "Clock out now")).toBeTruthy();
+          await act(() => jest.advanceTimersByTime(1));
+          expect(findButton(view.container, "Clock out now")).toBeUndefined();
+          expect(view.container.textContent).toContain("A manager can add the time.");
+        } finally {
+          await view.unmount();
+        }
+      } finally {
+        jest.useRealTimers();
+      }
+    }
+  );
+
+  test("A fetch pause before the first status starts a fresh anchor when it resumes", async () => {
+    jest.useFakeTimers();
+    try {
+      const clockInAt = SERVER_NOW - LATE_MS;
+      const deliveredServerNow = SERVER_NOW - 1000;
+      jest.setSystemTime(SERVER_NOW - 4000);
+      state.status = undefined;
+      const view = await mount();
+      try {
+        expect(view.container.textContent).toContain("Loading your check-in");
+        await view.rerender({ canFetch: false });
+        expect(view.container.textContent).toBe("");
+        await act(() => jest.advanceTimersByTime(89_000));
+        await view.rerender({ canFetch: true });
+        state.status = myStatus({
+          openFromEarlierDay: checkIn("staff_me", { clockInAt, workDate: "2026-03-29" }),
+          serverNow: deliveredServerNow,
+        });
+        await view.rerender();
+        expect(findButton(view.container, "Clock out now")).toBeTruthy();
+        await act(() => jest.advanceTimersByTime(1000));
+        expect(findButton(view.container, "Clock out now")).toBeTruthy();
+        await act(() => jest.advanceTimersByTime(1));
+        expect(findButton(view.container, "Clock out now")).toBeUndefined();
+        expect(view.container.textContent).toContain("A manager can add the time.");
+      } finally {
+        await view.unmount();
+      }
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("A fetch pause after a delivered status discards its elapsed time when it resumes", async () => {
+    jest.useFakeTimers();
+    try {
+      const clockInAt = SERVER_NOW - LATE_MS;
+      const sampledAt = SERVER_NOW - 1000;
+      jest.setSystemTime(sampledAt);
+      state.status = myStatus({
+        openFromEarlierDay: checkIn("staff_me", { clockInAt, workDate: "2026-03-29" }),
+        serverNow: sampledAt,
+      });
+      const view = await mount();
+      try {
+        expect(findButton(view.container, "Clock out now")).toBeTruthy();
+        await act(() => jest.advanceTimersByTime(400));
+        await view.rerender({ canFetch: false });
+        expect(view.container.textContent).toBe("");
+        await act(() => jest.advanceTimersByTime(89_000));
+        await view.rerender({ canFetch: true });
+        state.status = myStatus({
+          openFromEarlierDay: checkIn("staff_me", { clockInAt, workDate: "2026-03-29" }),
+          serverNow: SERVER_NOW - 1000,
+        });
+        await view.rerender();
+        expect(findButton(view.container, "Clock out now")).toBeTruthy();
+        await act(() => jest.advanceTimersByTime(1000));
+        expect(findButton(view.container, "Clock out now")).toBeTruthy();
+        await act(() => jest.advanceTimersByTime(1));
+        expect(findButton(view.container, "Clock out now")).toBeUndefined();
+        expect(view.container.textContent).toContain("A manager can add the time.");
+      } finally {
+        await view.unmount();
+      }
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("A backward device wall-clock jump cannot extend an existing cutoff", async () => {
+    jest.useFakeTimers();
+    try {
+      const clockInAt = SERVER_NOW - LATE_MS;
+      const sampledAt = SERVER_NOW - 60_000;
+      jest.setSystemTime(sampledAt);
+      state.status = myStatus({
+        openFromEarlierDay: checkIn("staff_me", { clockInAt, workDate: "2026-03-29" }),
+        serverNow: sampledAt,
+      });
+      const view = await mount();
+      try {
+        expect(findButton(view.container, "Clock out now")).toBeTruthy();
+        await act(() => jest.advanceTimersByTime(30_000));
+        jest.setSystemTime(Date.now() - 2 * 3_600_000);
+        await act(() => jest.advanceTimersByTime(30_000));
+        // Exactly 16 hours is still inclusive under monotonic elapsed time.
+        expect(findButton(view.container, "Clock out now")).toBeTruthy();
+        await act(() => jest.advanceTimersByTime(1));
+        expect(findButton(view.container, "Clock out now")).toBeUndefined();
+        expect(view.container.textContent).toContain("A manager can add the time.");
+      } finally {
+        await view.unmount();
+      }
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("Today / Office setup switch on one subscription never reopens an expired Clock out now", async () => {
+    jest.useFakeTimers();
+    try {
+      const clockInAt = SERVER_NOW - LATE_MS;
+      const sampledAt = SERVER_NOW - 1000;
+      jest.setSystemTime(sampledAt);
+      state.status = myStatus({
+        canOversee: true,
+        openFromEarlierDay: checkIn("staff_me", { clockInAt, workDate: "2026-03-29" }),
+        serverNow: sampledAt,
+      });
+      state.team = team();
+      const view = await mount({ admin: true });
+      try {
+        expect(findButton(view.container, "Clock out now")).toBeTruthy();
+        await act(() => jest.advanceTimersByTime(1001));
+        expect(findButton(view.container, "Clock out now")).toBeUndefined();
+        await press(findButton(view.container, "Office setup"));
+        expect(findButton(view.container, "Clock out now")).toBeUndefined();
+        await press(findButton(view.container, "Today"));
+        expect(findButton(view.container, "Clock out now")).toBeUndefined();
+        expect(view.container.textContent).toContain("A manager can add the time.");
+      } finally {
+        await view.unmount();
+      }
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("Keeps counting down while Office setup is open and stays expired on return", async () => {
+    jest.useFakeTimers();
+    try {
+      const clockInAt = SERVER_NOW - LATE_MS;
+      const sampledAt = SERVER_NOW - 1000;
+      jest.setSystemTime(sampledAt);
+      state.status = myStatus({
+        canOversee: true,
+        openFromEarlierDay: checkIn("staff_me", { clockInAt, workDate: "2026-03-29" }),
+        serverNow: sampledAt,
+      });
+      state.team = team();
+      const view = await mount({ admin: true });
+      try {
+        expect(findButton(view.container, "Clock out now")).toBeTruthy();
+        await act(() => jest.advanceTimersByTime(600));
+        expect(findButton(view.container, "Clock out now")).toBeTruthy();
+        await press(findButton(view.container, "Office setup"));
+        expect(view.container.textContent).not.toContain("My day");
+        await act(() => jest.advanceTimersByTime(401));
+        await press(findButton(view.container, "Today"));
+        expect(findButton(view.container, "Clock out now")).toBeUndefined();
+        expect(view.container.textContent).toContain("A manager can add the time.");
+      } finally {
+        await view.unmount();
+      }
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("Expires a fresh earlier-day button after 15 hours at 16h inclusive and 16h + 1ms", async () => {
+    jest.useFakeTimers();
+    try {
+      const clockInAt = SERVER_NOW - LATE_MS;
+      const sampledAt = SERVER_NOW - 15 * 3_600_000;
+      jest.setSystemTime(sampledAt);
+      state.status = myStatus({
+        openFromEarlierDay: checkIn("staff_me", { clockInAt, workDate: "2026-03-29" }),
+        serverNow: sampledAt,
+      });
+      const view = await mount();
+      try {
+        expect(findButton(view.container, "Clock out now")).toBeTruthy();
+        await act(() => jest.advanceTimersByTime(15 * 3_600_000));
+        expect(findButton(view.container, "Clock out now")).toBeTruthy();
+        await act(() => jest.advanceTimersByTime(1));
+        expect(findButton(view.container, "Clock out now")).toBeUndefined();
+      } finally {
+        await view.unmount();
+      }
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("Anchors myStatus referenceNow to mount time and keeps five-minute stability while mounted", async () => {
+    jest.useFakeTimers();
+    try {
+      const QUANTUM = 5 * 60 * 1000;
+      const mountAt = Date.UTC(2026, 2, 30, 10, 2, 30);
+      jest.setSystemTime(mountAt);
+      const view = await mount();
+      try {
+        expect(state.statusReferenceNow).toBe(mountAt);
+        await act(() => jest.advanceTimersByTime(QUANTUM - 1));
+        expect(state.statusReferenceNow).toBe(mountAt);
+        await act(() => jest.advanceTimersByTime(1));
+        expect(state.statusReferenceNow).toBe(mountAt + QUANTUM);
+      } finally {
+        await view.unmount();
+      }
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("A backward device wall-clock jump cannot stall myStatus referenceNow", async () => {
+    jest.useFakeTimers();
+    try {
+      const QUANTUM = 5 * 60 * 1000;
+      const mountAt = Date.UTC(2026, 2, 30, 10, 2, 30);
+      jest.setSystemTime(mountAt);
+      const view = await mount();
+      try {
+        expect(state.statusReferenceNow).toBe(mountAt);
+        await act(() => jest.advanceTimersByTime(4 * 60 * 1000));
+        expect(state.statusReferenceNow).toBe(mountAt);
+        jest.setSystemTime(Date.now() - 2 * 3_600_000);
+        await act(() => jest.advanceTimersByTime(60 * 1000));
+        expect(state.statusReferenceNow).toBe(mountAt + QUANTUM);
+      } finally {
+        await view.unmount();
+      }
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("A repeated status with the same serverNow keeps elapsed time instead of rewinding", async () => {
+    jest.useFakeTimers();
+    try {
+      const clockInAt = SERVER_NOW - LATE_MS;
+      const start = SERVER_NOW - 5000;
+      jest.setSystemTime(start);
+      const status = () =>
+        myStatus({
+          openFromEarlierDay: checkIn("staff_me", { clockInAt, workDate: "2026-03-29" }),
+          serverNow: start,
+        });
+      state.status = status();
+      const view = await mount();
+      try {
+        expect(findButton(view.container, "Clock out now")).toBeTruthy();
+        await act(() => jest.advanceTimersByTime(4000));
+        state.status = status();
+        await view.rerender();
+        expect(findButton(view.container, "Clock out now")).toBeTruthy();
+        await act(() => jest.advanceTimersByTime(1001));
+        expect(findButton(view.container, "Clock out now")).toBeUndefined();
+      } finally {
+        await view.unmount();
+      }
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("A fresh status push later anchors at delivery without adding mount elapsed", async () => {
+    jest.useFakeTimers();
+    try {
+      const clockInAt = SERVER_NOW - LATE_MS;
+      const start = SERVER_NOW - 5000;
+      jest.setSystemTime(start);
+      state.status = myStatus({
+        openFromEarlierDay: checkIn("staff_me", { clockInAt, workDate: "2026-03-29" }),
+        serverNow: start,
+      });
+      const view = await mount();
+      try {
+        expect(findButton(view.container, "Clock out now")).toBeTruthy();
+        await act(() => jest.advanceTimersByTime(4001));
+        state.status = myStatus({
+          openFromEarlierDay: checkIn("staff_me", { clockInAt, workDate: "2026-03-29" }),
+          serverNow: SERVER_NOW - 999,
+        });
+        await view.rerender();
+        expect(findButton(view.container, "Clock out now")).toBeTruthy();
+        await act(() => jest.advanceTimersByTime(1000));
+        expect(findButton(view.container, "Clock out now")).toBeUndefined();
+      } finally {
+        await view.unmount();
+      }
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("After a clock-out with no answer, NOT_CLOCKED_IN says it may be recorded", async () => {
+    state.status = myStatus({ openFromEarlierDay: hoursAgo(9) });
+    fetchMock
+      .mockImplementationOnce(() => Promise.reject(new TypeError("offline")))
+      .mockImplementationOnce(() => Promise.reject(new TypeError("offline")));
+    const view = await mount();
+    jest.useFakeTimers();
+    try {
+      await press(findButton(view.container, "Clock out now"));
+      await settle();
+      await settle();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await act(() => {
+        jest.advanceTimersByTime(1000);
+      });
+      await settle();
+      await settle();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(view.container.querySelector('[role="alert"]').textContent).toContain(
+        "may not be recorded"
+      );
+
+      fetchMock.mockImplementationOnce(async () =>
+        Response.json({ code: "NOT_CLOCKED_IN", error: "x", ok: false }, { status: 409 })
+      );
+      await press(findButton(view.container, "Clock out now"));
+      await settle();
+      await settle();
+      expect(view.container.querySelector('[role="alert"]').textContent).toBe(
+        "Your clock-out may already be recorded. Reload the page to check your times before pressing again."
+      );
+      await view.unmount();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
 
@@ -858,7 +1438,11 @@ describe("Office check-in: several sessions a day", () => {
     expect(findButton(view.container, "Delete")).toBeUndefined();
 
     await press(findButton(view.container, "Clock in again"));
-    expect(postedBody()).toEqual({ action: "clock_in", location: { kind: "not_requested" } });
+    expect(postedBody()).toEqual({
+      action: "clock_in",
+      location: { kind: "not_requested" },
+      pressId: expect.any(String),
+    });
     expect(view.container.querySelector('[role="status"][aria-live="polite"]').textContent).toBe(
       "Clock-in recorded."
     );

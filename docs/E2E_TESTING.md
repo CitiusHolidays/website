@@ -13,6 +13,9 @@ provisioning is allowed.
 |---------|----------------|
 | `bun run test` | Unit + contract tests (Playwright specs excluded) |
 | `bun run test:local` | Target-neutral tests, then strict authenticated Playwright |
+| `bun run test:flows` | Tier 1 Staff flows on the real screens + real Convex functions in warm multi-worker `happy-dom` pool |
+| `bun run test:flows -- --browser` | Tier 2 Staff flows in `blood-browser` (real layout + PNG screenshots) over a loopback `convex-test` bridge |
+| `bunx vitest run --config vitest.flows.config.mts` | Vitest fallback runner for the same `src/flows/*.flow.tsx` suite |
 | `bun run test:e2e` | All Playwright specs in strict mode |
 | `bun run test:e2e:optional` | Skip-friendly discovery; never authenticated proof |
 | `bun run test:e2e:critical` | `@critical` tag only |
@@ -32,6 +35,30 @@ Tags: `@critical`, `@smoke`, `@workflow`, `@performance`.
 overflow, mobile navigation focus restoration, account-menu focus restoration, and the Sales Query
 primary/More action contract. A missing disposable Sales Query is reported as a product-precondition
 skip rather than silently counted as executed action proof.
+
+## Flows without a live backend (Tier 1 & Tier 2)
+
+Every flow is authored once in `src/flows/<name>.flow.tsx` using `defineFlow()`, `openOffice()`,
+`office.workAs()`, `page.press()`, `page.fill()`, `page.formCloses()`, and `page.frame()`, and runs
+against the real React Staff Workspace screens wired to the real Convex functions on an in-memory
+`convex-test` database — with no sign-in, no live Convex backend, and every external `fetch` refused.
+
+- **Tier 1 (default — max speed):** `bun run test:flows` runs all discovered flows across a warm
+  multi-worker Bun IPC pool using `happy-dom`, `NODE_ENV=production`, table-level reactive Convex
+  invalidation, batched `setImmediate` lost-update emulation on writes, and per-step DOM state
+  frames. Pass `--workers N`, `--filter <text>`, or `--repeat N` for scaled stress runs.
+  (`bunx vitest run --config vitest.flows.config.mts` remains available as a Vitest runner.)
+- **Tier 2 (real layout + PNG screenshots):** `bun run test:flows -- --browser` (or
+  `FLOW_BROWSER=blood bun run test:flows`) bundles `<PortalShell><PortalWorkspace /></PortalShell>`
+  in memory, binds an ephemeral loopback `convex-test` RPC bridge on `127.0.0.1` (OS-assigned port),
+  and drives the exact same flows in `blood-browser` over CDP with real PNG screenshot capture at
+  every `page.frame()` call (`--screenshots-dir <dir>` to persist PNGs). If `blood-browser` is not
+  installed, the command exits with an install hint; CI `quality:target-neutral` never requires it.
+
+When a step times out waiting for a control, a form closing, or the screen settling, the failure
+prints the current screen text and every backend failure recorded behind it (assertion failures
+after steps report through `expect`). Real sign-in, live network transport, and browser/device
+matrix coverage still belong to Playwright. Flows are not a required release check.
 
 ## Local acceptance does not require a hosted Preview
 

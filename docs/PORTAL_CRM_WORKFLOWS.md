@@ -105,6 +105,8 @@ Assignable contracting staff include `Contracting`, `Contracting Head`, and `Con
 
 Assignments patch the query, mirror owner fields onto linked job cards, create assignment activity, notify assigned staff, and notify relevant heads. Query-intake handoffs also copy active Directors and Admin as Management. This is an intake audience, not a blanket CC for later or private workflows. If ticketing is assigned or ticketing scope is not `Not required`, Head of Ticketing is included in head notifications.
 
+A new Contracting SPOC starts the query over at Query Received while the work is still in progress. A query that is With Sales, Order Confirmed or Order Lost keeps its status. A query that is confirmed or lost cannot be submitted to Contracting: the button is not shown, and the server refuses.
+
 Email and bell delivery intentionally differ for query-team assignment:
 
 - Email goes only to the selected Contracting and Ticketing SPOCs through direct staff targeting.
@@ -120,12 +122,23 @@ Contracting sends costing to Sales through Send to Sales. The query shows as Wit
 Send to Sales targets exactly one `{ proposalId, queryId, proposalRevision }` pair. It stores an
 immutable handoff snapshot before the command receipt. Sales can confirm only the current revision
 handed to that Query; editable browser prices and a newer unhanded Proposal revision are rejected.
+A shared proposal is sent once for each linked query, with one Send to Sales per query that still
+waits for the current revision. The server reads up to 400 linked queries for these Send actions. A
+query that is confirmed or lost cannot be sent a proposal, and the refusal names it; the other
+linked queries can still receive the new revision.
+
+Sales Decision lists the proposals sent to Sales for that query from the server, not from the page's
+proposal list. It scans the 400 newest proposal links for the query, so sharing a proposal with
+other queries does not hide it; a proposal is listed only while it is Sent and its link matches the
+current proposal revision.
 The retired `proposals.markSent`, `proposals.markAccepted` and generic `queries.updateStatus`
 capabilities are no longer exposed; a call to any of them fails as an unknown function.
 
 Proposal cost price is per person and auto-calculated from land, airfare, and visa cost per pax. Contracting enters `visaCostPerPax`; manual CP entry is not part of the workflow. Tax supports 5%, 18%, or a custom rate.
 
 Proposal Pricing Complete means ready for Proposal Handoff to Sales only. It does not authorize client delivery or Job Card creation; Sales must record Order Confirmed before Accounts can open a Job Card.
+
+A proposal that is a query's Confirmed Offer, or that a Job Card was opened from, cannot be deleted. The code of a deleted proposal is never given to another one.
 
 Proposal Doc is separate from the sales proposal handoff action. Query rows keep Reference Itinerary editable; Proposal Doc actions are view/download-only from the linked proposal. The `finalizedPdf` storage/API name remains only for compatibility.
 
@@ -221,7 +234,7 @@ A Job Card shows nothing until Operations choose its page. The CRM suggests one 
 
 One list per Job Card, apart from the Job Card's own office checklist. It starts from passport, visa, tickets, insurance, briefing, packing and airport reporting, holds up to 12 items, and reaches travellers when it is published. Operations keep editing a draft, which nobody else sees.
 
-- **Passport, visa and tickets** follow the traveller's record and cannot be ticked by anyone: done when the passport is `Received`, the visa `Approved` and the ticket `Issued`. A traveller who needs no visa has it as not needed.
+- **Passport, visa and tickets** follow the traveller's record and cannot be ticked by anyone: done when the passport is `Received` (checked by staff or not), the visa `Approved` and the ticket `Issued`. A traveller who needs no visa has it as not needed.
 - **Other Citius items**, such as insurance, are set by Operations as done, not needed or to do, for up to 500 travellers at a time.
 - **Traveller items** are ticked in the app by the traveller, or by the guardian of a minor. Operations can correct them, and an item they set as not needed stays so. If an item becomes a Citius item, a traveller's earlier tick no longer counts.
 
@@ -337,6 +350,51 @@ Passenger import/export supports:
 
 Traveller master, rooming, passport, visa, and ticketing templates include Travel Batch and gender where relevant.
 
+Exported dates print as `DD-MMM-YYYY`. How the passport and visa sheets decide `PP Valid for Travel
+Yes /No` is in [`SPREADSHEET_OPERATIONS.md`](SPREADSHEET_OPERATIONS.md#dates-and-passport-validity-on-the-sheets).
+
+A row that has no passport number and is not recognised by its import key or full name updates the
+one guest on the Job Card whose surname and given names agree with the row's, in either order and
+ignoring case and spaces. An import key made of the name alone counts as the name, not as a key.
+
+A row that may mean the wrong guest is not uploaded. It changes nobody and adds nobody, and the import
+window lists it with the reason, before the upload and after it. There are two such rows:
+
+- **Its name fits two or more guests**, and neither its passport number nor its import key belongs to
+  one. The full name counts, and so do the surname and given names in either order. Give the row the
+  passport number saved for the right guest and import again, or change the guest on the Job Card.
+- **It has a passport number that no guest has, and the guest it fits has their own saved number on
+  another row of the sheet**, and neither birth date nor phone shows that they are two people. Add the person to the Job Card with that number and import again.
+
+A new passport number typed for the one guest who has the name still updates that guest. Two rows with
+one name are two people: see
+[which guest a row changes](SPREADSHEET_OPERATIONS.md#which-guest-a-row-changes).
+
+A row with no passport details leaves the stored ones, their check and the passport status alone. The
+same goes for everything else a sheet leaves out or blank: see
+[what a row leaves alone](SPREADSHEET_OPERATIONS.md#what-a-row-leaves-alone).
+
+A staff check marks a traveller's passport verified or in need of a correction
+([ADR 0022](adr/0022-passport-details-from-the-scan-and-a-staff-check.md)). It goes back to pending
+when a new scan is uploaded, the scan is deleted, a sheet brings another passport number, or the
+traveller's surname, given names or full name changes, whether by an edit, a sheet or a name applied
+from a Drive scan. A sheet or a save that repeats what is stored leaves it as it is.
+
+A sheet never silently loses saved passport details:
+
+- **Another passport number** is a new passport. Its details replace the saved ones.
+- **The same number, or none, for a verified passport** changes nothing. The row says which fields
+  differ.
+- **The same number, or none, for a passport nobody verified** changes the fields the row carries and
+  keeps every other one. The row says which fields change.
+
+A row that also changes the guest's surname, given names or full name ends a verified check, whatever
+it does to the details. The row says that staff must check the passport again.
+
+The import window lists these rows under **Saved passport details** before the upload, and the
+reconciliation report repeats them after it. They name fields, never values. Typing only some fields
+beside a new scan also keeps the others, unless the typed number is another one.
+
 Any passenger-family sheet may carry Parent/Guardian name and contact columns (a second pair such
 as Parent 2 / Guardian 2, or one cell naming two people joined by "&", "and" or "/") plus Minor or
 Age columns. Minor status comes from Minor, then Age, then Date of Birth on the trip start date.
@@ -355,10 +413,21 @@ Flight import/export uses a flight itinerary workbook grouped by job card and op
 
 A PNR can name the flight it books (`pnrs.flightGroupId`): one of its Job Card's imported itineraries, chosen in the PNR form and optional (`convex/crm/bookingFlights.ts`). Choosing fills Airline and Route only where they are empty or were filled by an earlier choice. Another Job Card clears the flight. A saved flight that cannot be chosen any more stays selected and named. The ticket and seat forms show the flight of the chosen PNR and do not change it. A ticket moved to another PNR leaves the traveller's seat where it is; the form then names every seat still on the old PNR and links to them. Everyone on the booking sees this flight in their app: see "What travellers read from a Job Card".
 
+A PNR's issued seats go up and down with its Issued tickets, also when a ticket or its traveller is deleted. A traveller's ticket status comes from the tickets they hold (`convex/crm/ticketStatusPolicy.ts`): one that needs a reissue, a name change or issuing comes first, then an issued one, then one that is refunded or cancelled. With no ticket it is Pending Issue. A traveller status stored before this rule stays as stored until that traveller's next ticket change; PNR seat counts stored wrong before it are repaired by the guarded recount in [`docs/migrations/pnr-issued-seat-recount.md`](migrations/pnr-issued-seat-recount.md).
+
 A sheet imported again can change a flight that a booking has. When it changes a stop, the day, a time, the airline, the flight number or the Travel Batch, or when the app of anyone with a booked flight would show something else, the preview lists each such flight, now and after, with how many travellers with a booking have it, and Ticketing ticks a box before uploading (`convex/crm/bookedFlightChanges.ts`). It also names each flight that leaves or enters the app of someone with a booking, or changes its day or place there, for how many, and which flight of that day it gives way to. A flight that reads the same before and after is not listed. The upload carries what the person saw, and the server refuses it when the list has changed since, also because a booking was made meanwhile. Only spacing, capitals and the way a clock time is written ("0240" for "02:40") ask nothing; "BOM" for "Mumbai (BOM)" does, because travellers read it. When a trip is too large to compare, every changed flight is asked about, without a number.
+
+Every list's exports stand in its More menu. The Passport list's also holds the insurance and the
+passport exceptions sheets, each for exactly the staff the server lets make it.
 
 Passenger-family exports run as durable operations. The UI shows running, completed, failed, or
 expired state and requests the private download only after the operation is complete.
+
+Before the start, the export dialog counts the chosen Job Card's passports: verified, not checked, in
+need of a correction, missing, and expired or too close to travel. **Verified passports only** is on by
+default: guests who are not verified stay in the sheet with blank passport cells. With it off, the
+dialog says that unverified passport details will be included, unless the counts show that there are
+none. The finished file says which choice it was made with.
 
 The maintained operation-state, retry, permission, download, expiry, and cleanup reference is
 [`SPREADSHEET_OPERATIONS.md`](SPREADSHEET_OPERATIONS.md). It includes separate editable import and
@@ -450,6 +519,26 @@ A record from a list opens beside it: from 1024px over the right part of the lis
 
 To add a kind, give it an entry in `RECORD_KINDS`, `recordNames.ts`, `recordKinds.tsx` and `recordPreviews.ts`.
 
+## Passport Documents
+
+Every traveller of the list has two separate states. **Passport Scan Status** says whether the passport came in. **Details Check** says whether a person has compared its details with it: Not checked, Verified or Correction required. Only the last is amber, because someone has to act on it.
+
+- Details Check, its filter and **Check details** show only to people who may open the scan. The server's answer for the row decides, and a blank one shows nothing.
+- Not checked (`pending` in the code and the API) shows as soon as the CRM stores a scan or any details, whichever fields are among them. A traveller marked Received by hand or by a sheet, with neither, shows no check. The server tells the two apart (`travellerPassportCheck`), and the column, the filter and **Check next traveller** all use its answer. Details without a scan or an expiry date saved before the server told them apart show no check until they change. **Check details** is offered for every passport that came in (`src/lib/portal/passportCheck.ts`).
+
+**Check details** is under More in the row and in the open record. It opens one window: the scan beside the fields from 1024px, and above them on a smaller screen. The viewer is the one of Decrypt & View.
+
+- A field that was read with a doubt says why under it. Place of birth and place of issue always ask to be compared with the scan, because nothing else on the passport confirms them.
+- A date is typed as DD/MM/YYYY and repeated with the month as a word. It needs all four digits of its year: the usual date field completes "05" to 2005, and here that would decide a birth in 1905 wrongly.
+- **Mark verified** needs every field but the place of birth. **Needs correction** needs a reason from the list and may leave fields empty. An expired passport says so and can still be verified. A birth or issue date after today in India is refused either way.
+- A decided passport says who decided and when, also after that person was removed from the staff.
+- Control or Command with Enter decides. Enter alone in a field does nothing. After a decision the focus is on **Check next traveller**, which goes through the waiting travellers loaded in the list, in the order they had at the first press.
+- A decision counts only for the details and the name in the window. When the passport or the traveller's name changed meanwhile, the window says which, what was typed stays, and **Open it again** shows it beside the new details, under the name as it is now. Closing asks first when something was typed.
+- Someone who may look but not decide gets the details as text.
+- Each opening writes an access record, so the window opens only on a press and never tries again by itself. The details and the scan live in the open window alone and go when it closes, after a decision and on the way to the next traveller.
+
+**Read passports from Google Drive** reads the name and the other details of every passport in a Job Card's folder. The window shows which details were read and which are in doubt, never a value. Applying a name also saves that passport's details as Not checked. A traveller who already had details keeps them, and the row says so. Once a passport is deleted, the rows that held it bring no details back: upload or type them, or replace the file in Drive and read the names again. The same goes for the rows of a deleted traveller, also when a row is then applied to somebody else. A row that was only suggested for the traveller and holds another passport number keeps its details, so after a wrong passport is deleted the traveller's own row still brings theirs. The scan itself stays in Drive, so in place of a scan its check has the link **Open the scan in Google Drive**. Drive decides whether the person's own Google account may open it. Once a scan is uploaded, the check shows that one.
+
 ## Forms
 
 Use `PortalForm` in place of `<form>`. On save it checks every field, writes under each what it needs, says how many need attention and moves to the first. A message goes when its field is right. The browser's own message bubbles never show. Rules that a field cannot state itself go in `problems`, by field name. Where a form cannot go, `useFormChecks` does the same.
@@ -520,11 +609,15 @@ Leave approvals are two-stage:
 
 On the Leave page a request stands once. While it waits for the person who looks, it is in **Waiting for approval**; every other request is in the table. Both give the same actions to the same people: the next approval is a button, and later stages, Edit, Reject and Delete are under More. Stage and dates are short words, with the whole text on hover, for a screen reader and, for the stage, on a touch screen. The table's **End date** column, off at first, gives the whole date. **My leave balances** is a closed row for a person with requests to approve and open for everybody else.
 
+The named head approver and final authority can decide whatever their role. When a person has no head approver, the Directors and Admins, who take the first step then, are told about the request.
+
+An approval covers the days it was given for. A pending request that is moved to other days, made longer or changed to another type after an approval goes back to the head approver; fewer of the same days keep the approval. A day that a person already asked for, or already has off, cannot be asked for again until the first request is rejected or deleted.
+
 One approval must never complete both stages. HR does not approve the head stage unless HR is the assigned head approver or an Admin/Director override is being used.
 
 Leave head approver defaults come from staff profile or leave matrix data, with a manual staff override still available. The Settings allowlist hides Sync leave approvers from matrix, but the matrix-backed column and manual override remain part of the model.
 
-The leave balance follows the approved leave. Deleting an approved leave returns its days to the fiscal year and leave type they were taken from, and changing its dates or type moves them. A fiscal year that has lapsed stays at 0 available.
+The leave balance follows the approved leave. Deleting an approved leave returns its days to the fiscal year and leave type they were taken from, and changing its dates or type moves them. A change that needs more days, or another year or type, is refused when that balance is too small; the days the leave already has count towards it. What is left is the opening and accrued days less the used ones; the carried forward and encashable figures say what may become of the opening days at the end of the year and are not counted again. A fiscal year that has lapsed stays at 0 available.
 
 Unused Casual/Sick leave lapses automatically on 31 March IST through `convex/crons.ts` -> `convex/crm/leaveLapse.ts`. The operation pages a fixed active-staff cutoff and reports queued/running/completed/failed state with processed/lapsed counts. An authorized manual start must supply the explicit consecutive fiscal year (for example, `2025-2026`); it never falls back to a historical year. Replays and overlapping automatic/manual starts reuse the current fiscal-year run.
 
@@ -537,6 +630,8 @@ Expense files use Convex storage and authenticated same-origin portal file route
 An expense amount is shown in the currency stored on the expense, everywhere it appears: lists, the form total, approvals, notification text and emails. A missing currency means INR. An approval stores only the amount, so its currency is read from the linked expense. Finance totals keep one total per currency (`INR 40,000 + USD 500`) and never convert. A Job Card's profit is its revenue less its approved INR expenses, marked "before USD" where another currency was spent, and it has no margin.
 
 Rejecting an expense needs a short reason, from the manager, from Finance and on the Approvals page. The reason is kept on the expense as `rejectionReason`, shown to the person who claimed it and to those who may approve or review that expense, and included in the claimant's notification. Anyone else who sees the expense sees that it was rejected, not why. It is cleared when the expense is edited or submitted again.
+
+An expense that is rejected, or that Finance sends back with Request Details, is the claimant's again. Any edit, the notes and the date included, makes it ready to submit, and the claimant can also submit a rejected expense as it is. Either way it goes through the manager and Finance from the start. An approved or reimbursed expense cannot be submitted again.
 
 Expense form labels should use Category with the `Select category...` placeholder. Do not reintroduce Expense Head terminology in portal forms.
 

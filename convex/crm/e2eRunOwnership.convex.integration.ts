@@ -2,7 +2,7 @@ import aggregateTest from "@convex-dev/aggregate/test";
 import { makeFunctionReference } from "convex/server";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { sacredBharatLeaderboardRanks } from "../lib/sacredBharatLeaderboardRank";
 import schema from "../schema";
@@ -495,5 +495,243 @@ describe("durable E2E run ownership", () => {
       expect(await ctx.db.query("passengerImportOperations").collect()).toEqual([]);
       expect(await ctx.db.get("jobCards", persistedJobCardId)).not.toBeNull();
     });
+  });
+
+  test("cleans the passport, the download counter and the views a passport workflow leaves", async () => {
+    vi.stubEnv("ENCRYPTION_KEY", Buffer.alloc(32, 9).toString("base64"));
+    const t = createHarness();
+    const { fixture, travellerId } = await t.run(async (ctx) => {
+      await seedActorIdentityLink(ctx);
+      await ctx.db.insert("staffUsers", {
+        active: true,
+        authUserId: ACTOR,
+        createdAt: 1,
+        email: "ownership@citius-e2e.test",
+        emailNormalized: "ownership@citius-e2e.test",
+        name: "Ownership Fixture",
+        roles: ["Operations Head"],
+        updatedAt: 1,
+      });
+      const guestsJob = await ctx.db.insert("jobCards", {
+        clientName: "Passport Ownership Fixture",
+        confirmedPax: 1,
+        createdAt: 1,
+        createdBy: "fixture",
+        jobCode: "JC-PASSPORT-OWNERSHIP",
+        status: "Open",
+        updatedAt: 1,
+      });
+      const guest = await ctx.db.insert("travellers", {
+        callingStatus: "Pending",
+        createdAt: 1,
+        createdBy: "fixture",
+        foodPreference: "Veg",
+        fullName: "ERIKSSON ANNA MARIA",
+        guestType: "Employee",
+        jobCardId: guestsJob,
+        paymentType: "Company Paid",
+        roomType: "Twin",
+        ticketStatus: "Pending Issue",
+        updatedAt: 1,
+        visaRequired: false,
+        visaStatus: "Not Required",
+      });
+      return { fixture: await ctx.db.get("travellers", guest), travellerId: guest };
+    });
+    await t.mutation(beginRun, {
+      authUserIds: [ACTOR],
+      runId: RUN_ID,
+      targetId: "development-integration",
+    });
+    const asOperations = t.withIdentity({
+      email: "ownership@citius-e2e.test",
+      issuer: "https://auth.citius.test",
+      subject: ACTOR,
+      tokenIdentifier: `https://auth.citius.test|${ACTOR}`,
+    });
+    await asOperations.action(api.crm.passportActions.encryptAndStorePassport, {
+      fileName: "specimen.png",
+      mimeType: "image/png",
+      tempStorageId: await t.run((ctx) =>
+        ctx.storage.store(new Blob(["synthetic scan"], { type: "image/png" }))
+      ),
+      travellerId,
+    });
+    await asOperations.mutation(api.crm.passportCheck.openPassportCheck, { travellerId });
+    await t.mutation(internal.crm.passport.logViewActivity, {
+      authUserId: ACTOR,
+      travellerId,
+      userName: "Ownership Fixture",
+    });
+    const leftBehind = () =>
+      t.run(async (ctx) => ({
+        counters: (await ctx.db.query("portalFileDownloadRateLimits").collect()).length,
+        passports: (await ctx.db.query("passportDetails").collect()).length,
+        scans: (await ctx.db.system.query("_storage").collect()).length,
+        views: (await ctx.db.query("activityLogs").collect()).length,
+      }));
+    expect(await leftBehind()).toEqual({ counters: 1, passports: 1, scans: 1, views: 2 });
+
+    const result = await t.mutation(cleanupPage, {
+      pageSize: 50,
+      runId: RUN_ID,
+      targetId: "development-integration",
+    });
+    expect(result).toMatchObject({ complete: true, residualCount: 0 });
+    expect(await leftBehind()).toEqual({ counters: 0, passports: 0, scans: 0, views: 0 });
+    // The guest is the target's fixture: it stays, as it was before the run.
+    expect(await t.run((ctx) => ctx.db.get("travellers", travellerId))).toEqual(fixture);
+  });
+
+  test("removes office check-in press receipts when cleaning an owned synthetic session", async () => {
+    const t = createHarness();
+    vi.stubEnv("OFFICE_CHECK_IN_GATEWAY_SECRET", "ownership-office-gateway");
+    await t.run(async (ctx) => {
+      await seedActorIdentityLink(ctx);
+      const officeId = await ctx.db.insert("offices", {
+        active: true,
+        city: "Delhi",
+        code: "DEL",
+        createdAt: 1,
+        name: "Synthetic Office",
+        updatedAt: 1,
+      });
+      await ctx.db.insert("staffUsers", {
+        active: true,
+        authUserId: ACTOR,
+        createdAt: 1,
+        email: "ownership@citius-e2e.test",
+        emailNormalized: "ownership@citius-e2e.test",
+        name: "Ownership Fixture",
+        officeId,
+        roles: ["Sales"],
+        updatedAt: 1,
+      });
+    });
+    await t.mutation(beginRun, {
+      authUserIds: [ACTOR],
+      runId: RUN_ID,
+      targetId: "development-integration",
+    });
+    const actor = t.withIdentity({
+      email: "ownership@citius-e2e.test",
+      issuer: "https://auth.citius.test",
+      subject: ACTOR,
+      tokenIdentifier: `https://auth.citius.test|${ACTOR}`,
+    });
+    const { checkIn } = await actor.mutation(api.crm.officeCheckIns.clockInViaGateway, {
+      gatewaySecret: "ownership-office-gateway",
+      location: { kind: "not_requested" },
+      observedIp: null,
+      pressId: "owned-session-fixture",
+    });
+    expect(await t.run((ctx) => ctx.db.query("officeCheckInPresses").collect())).toHaveLength(1);
+
+    const cleanup = await t.mutation(cleanupPage, {
+      pageSize: 10,
+      runId: RUN_ID,
+      targetId: "development-integration",
+    });
+
+    expect(cleanup).toMatchObject({ complete: true, residualCount: 0 });
+    expect(await t.run((ctx) => ctx.db.get("officeCheckIns", checkIn._id))).toBeNull();
+    expect(await t.run((ctx) => ctx.db.query("officeCheckInPresses").collect())).toEqual([]);
+  });
+
+  test("keeps an owned session until all its press receipts are cleaned in resumable pages", async () => {
+    const t = createHarness();
+    let checkInId: Id<"officeCheckIns"> | null = null;
+    await t.run(async (ctx) => {
+      const officeId = await ctx.db.insert("offices", {
+        active: true,
+        city: "Delhi",
+        code: "DEL",
+        createdAt: 1,
+        name: "Synthetic Office",
+        updatedAt: 1,
+      });
+      const staffId = await ctx.db.insert("staffUsers", {
+        active: true,
+        authUserId: ACTOR,
+        createdAt: 1,
+        email: "ownership@citius-e2e.test",
+        emailNormalized: "ownership@citius-e2e.test",
+        name: "Ownership Fixture",
+        officeId,
+        roles: ["Sales"],
+        updatedAt: 1,
+      });
+      const createdCheckInId = await ctx.db.insert("officeCheckIns", {
+        admission: "admitted",
+        clockIn: {
+          enforcementMode: "report_only",
+          evaluatedAt: 1,
+          outcome: "pass",
+          requirement: "not_configured",
+          wouldBlock: false,
+        },
+        clockInAt: 1,
+        createdAt: 1,
+        officeId,
+        source: "self",
+        staffId,
+        status: "closed",
+        updatedAt: 1,
+        workDate: "2026-03-30",
+      });
+      checkInId = createdCheckInId;
+      await Promise.all(
+        Array.from({ length: 150 }, (_, index) =>
+          ctx.db.insert("officeCheckInPresses", {
+            action: "clock_in",
+            checkInId: createdCheckInId,
+            createdAt: index,
+            pressId: `resumable-${index}`,
+            staffId,
+          })
+        )
+      );
+      await ctx.db.insert("e2eRuns", {
+        createdAt: 1,
+        mutatedCount: 0,
+        ownedCount: 1,
+        runId: RUN_ID,
+        status: "active",
+        target: "development",
+        targetId: "development-integration",
+        updatedAt: 1,
+      });
+      await ctx.db.insert("e2eOwnedRecords", {
+        cleanupOrder: 90,
+        createdAt: 1,
+        documentId: String(createdCheckInId),
+        runId: RUN_ID,
+        storageIds: [],
+        tableName: "officeCheckIns",
+      });
+    });
+    if (!checkInId) {
+      throw new Error("Owned session fixture was not created");
+    }
+    const persistedCheckInId = checkInId;
+
+    const first = await t.mutation(cleanupPage, {
+      pageSize: 1,
+      runId: RUN_ID,
+      targetId: "development-integration",
+    });
+    expect(first).toMatchObject({ complete: false, deleted: 0, residualCount: 1 });
+    expect(await t.run((ctx) => ctx.db.get("officeCheckIns", persistedCheckInId))).not.toBeNull();
+    expect(await t.run((ctx) => ctx.db.query("officeCheckInPresses").collect())).toHaveLength(50);
+
+    const second = await t.mutation(cleanupPage, {
+      pageSize: 1,
+      runId: RUN_ID,
+      targetId: "development-integration",
+    });
+    expect(second).toMatchObject({ complete: true, deleted: 1, residualCount: 0 });
+    expect(await t.run((ctx) => ctx.db.get("officeCheckIns", persistedCheckInId))).toBeNull();
+    expect(await t.run((ctx) => ctx.db.query("officeCheckInPresses").collect())).toEqual([]);
+    expect(await t.run((ctx) => ctx.db.query("e2eOwnedRecords").collect())).toEqual([]);
   });
 });

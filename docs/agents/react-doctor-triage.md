@@ -42,6 +42,8 @@ limitations. Every override names the exact file and rule whose behavior was ins
 |---|---|---|
 | `PortalEntry.tsx` | `click-events-have-key-events` | The wrapper is not a control. It hears that React answered a click inside it, and Enter or Space on a button arrives as that same click. `earlyPress.mounted.test.tsx` covers the keyboard. |
 | Listed Convex migrations, projections, paginated transactions, and integration tests | `async-await-in-loop`, `server-sequential-independent-await` | Iterations carry cursors, revisions, transaction ordering, deterministic test state, or bounded external pacing. Reordering changes behavior. |
+| Random-case leave and order-status integration tests (`convex/crm/leaveRandom.convex.integration.ts`, `convex/crm/orderStatusRandom.convex.integration.ts`) | `server-sequential-independent-await` | Fixtures and steps run in a fixed order so each mutation sees the state the previous one wrote and the deterministic case trace stays reproducible. |
+| Deterministic random case runner (`test-helpers/randomCases.ts`) | `async-await-in-loop` | Cases run one at a time so the first broken seed stops the run with its numbered steps; the loop is already annotated `noAwaitInLoops` for that reason. |
 | `config/release/migration-rehearsal.ts` | `path-traversal-risk` | The CLI validates the requested migration against its checked-in registry before constructing the local path. |
 | `convex/crm/e2eSeedActions.ts` | `async-parallel` | Seed registration is deliberately ordered so later fixtures can reference earlier durable IDs. |
 | Portal action/route lifecycle modules | `only-export-components` | The co-located exports are React component wrappers or route lifecycle models consumed together; the analyzer cannot identify the wrapper contract. |
@@ -55,6 +57,7 @@ limitations. Every override names the exact file and rule whose behavior was ins
 | Better Auth delivery correlation | `url-prefilled-privileged-action` | The URL carries only a random opaque correlation. Staff-setup routing requires a matching server-written, expiring intent bound to the recipient digest and purpose; crafted URL values fall back to the ordinary verification/reset control in regression tests. |
 | Exact vendored Oxlint anti-slop source files | `unused-file` | Oxlint loads the plugin entrypoint and its rule modules through `oxlint.config.ts`; `bun run lint:anti-slop` is the executable contract. |
 | `package.json` | `unused-dependency` | `brace-expansion` and `undici` are deliberate patched transitive security floors protected by ADR 0010 and the package contract test. |
+| Passport Name Scan batch worker, apply mutation, and integration test (`passportNameScanActions.ts`, `passportNameScans.ts`, `passportNameScan.convex.integration.ts`) | `async-await-in-loop`, `server-sequential-independent-await` | `processBatch` reads Drive files one at a time so a `drive_rate_limited` answer stops the batch's pacing before more files are sent to Google OCR. `applyNames` writes rows in order because two rows may name the same traveller, and each row's re-check must see the previous row's write. The integration test's awaits build fixtures and run scans whose later steps read the earlier state. The folder listing upsert, retention page deletes, expired OAuth-state sweep, connection status load, and upload-start/byte read were fixed in code instead. |
 | Office staff assignment dialog | `async-await-in-loop` | Each person is saved in turn so every row shows its own outcome and one failure does not stop the rest. |
 | Transactional email template (`convex/lib/transactionalEmail.tsx`) | `only-export-components` | Rendered to HTML inside Convex; it is never loaded by the browser, so Fast Refresh does not apply. |
 | Auth layout artwork script | `nextjs-no-native-script`, `rendering-script-defer-async` | The script must choose and preload one hero image before first paint. `next/script` `beforeInteractive` is only allowed in the root layout, and `afterInteractive` would flash a different image. The config path uses `[(]auth[)]` because the matcher treats bare parentheses as a group. |
@@ -70,6 +73,8 @@ limitations. Every override names the exact file and rule whose behavior was ins
 | Public error page (`PublicRouteError.js`) | `nextjs-no-a-element` | The full load is meant: it starts the site anew after a failure. `next/link` here is sent twice more with every page, about 6 KB, because the root and global boundaries each bundle their own copy. `PublicRouteError.mounted.test.jsx` keeps it out. |
 | Customer app guardian consent at claim (`convex/customerApp.ts`, `claimInvite`) | `async-await-in-loop` | One append-only consent record is written per minor, in the order the guardian listed them, after every minor is checked against the guardian's own minors (now a `Map`). The loop is already annotated `noAwaitInLoops` by its author for that reason. |
 | Customer app invite revoke (`convex/customerTripInvites.ts`, `revokeInvite`) | `async-defer-await` | `loadInviteJob` is the Job Card access check, not just a read. Moving the "not pending" early return above it would hand a caller without access to that Job Card a silent success for any invite id instead of a refusal. |
+| Cashfree payment link events (`convex/crm/paymentLinkEvents.ts`, `src/lib/cashfree/webhook.ts`) | `async-await-in-loop` | Two links can share an invoice, so each settles on the amount the last one left; and a link's money is recorded before its ending, so an ending never overtakes a payment. `paymentLinks.convex.integration.ts` checks both. |
+| Staff flow harness page cleanup (`src/flows/flowPage.tsx`) | `no-flush-sync` | Tier 1 flow pages are headless happy-dom fixtures with no View Transitions or concurrent rendering contract. The synchronous unmount and failed-page cleanup are what guarantee `document.body` is clean before `office.close()` flushes timers; the B5 reuseRoot regression test pins both the failure cleanup and the clean close. |
 
 On 2026-11-06, with React Doctor `0.9.22`, the integration tests for notification email outbox,
 notification audience, post-tour feedback and reports, team travel and traveler feedback were added
@@ -85,6 +90,11 @@ only then reads it back, so the awaits depend on each other.
 Also on 2026-11-07, the customer app integration test (from main, PR #315) joined it: its seed
 builds Job Card batches in a fixed order, and the claim test claims an invite and then claims it
 again to prove the second claim is a no-op, so each await depends on the one before.
+On 2026-12-26, with `0.9.23`, the payment link integration test joined it: it switches links off and
+then tries to make one, so the refusal depends on the write before it.
+On 2026-12-27, with React Doctor `0.9.23`, the passenger export download and staff office steps
+integration tests joined the same exception: each seeds staff, proposals, orders and export state
+in a fixed order before asserting on the resulting rows, so the awaits stay ordered.
 
 Each exception is a claim to re-check when the scoped code changes. New suppressions require the
 same source inspection and a focused behavior test; React Doctor output alone is a hypothesis, not

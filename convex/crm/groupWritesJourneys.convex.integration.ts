@@ -175,8 +175,12 @@ describe("an import that stops on the way and is sent again", () => {
 
   test("the same person twice at once: one saves, the other waits and says the same", async () => {
     const w = await world("head");
-    const both = Promise.all([send(w, sheetFor(w)), send(w, sheetFor(w))]);
-    await vi.advanceTimersByTimeAsync(10_000);
+    let settled = false;
+    const both = Promise.all([send(w, sheetFor(w)), send(w, sheetFor(w))]).finally(() => {
+      settled = true;
+    });
+    // The second one starts to wait only once the database has answered it, so the clock keeps going.
+    await vi.waitUntil(() => settled, { interval: 10, timeout: 10_000 });
     const [one, other] = await both;
     const told = ({ created, failed, updated }: typeof one) => ({ created, failed, updated });
     expect(told(one)).toEqual({ created: 2, failed: 1, updated: 2 });

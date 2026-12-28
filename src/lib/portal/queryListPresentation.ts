@@ -1,8 +1,12 @@
+import { finalOrderOutcome } from "@convex/crm/contractingPipelinePolicy";
+
 export type QueryPrimaryActionKind = "assign" | "status" | "submit" | null;
 
 interface QueryPrimaryActionInput {
   canAssignTeams: boolean;
   canManageQueries: boolean;
+  contractingStatus?: string | null;
+  salesStatus?: string | null;
   submittedToContractingAt?: unknown;
 }
 
@@ -21,10 +25,13 @@ interface QueryAttentionInput {
 export function getQueryPrimaryActionKind({
   canAssignTeams,
   canManageQueries,
+  contractingStatus,
+  salesStatus,
   submittedToContractingAt,
 }: QueryPrimaryActionInput): QueryPrimaryActionKind {
   if (canManageQueries) {
-    return submittedToContractingAt ? "status" : "submit";
+    const decided = finalOrderOutcome({ contractingStatus, salesStatus });
+    return submittedToContractingAt || decided ? "status" : "submit";
   }
   return canAssignTeams ? "assign" : null;
 }

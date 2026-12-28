@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
 
 let QueriesView;
+let ContractingRowMenu;
 let PortalToastProvider;
 let rowActions = [];
 
@@ -27,6 +28,7 @@ beforeAll(async () => {
   }));
   ({ PortalToastProvider } = await import("@/components/portal/PortalToast"));
   ({ QueriesView } = await import("./QueriesView"));
+  ({ ContractingRowMenu } = await import("./contractingList/ContractingRowMenu"));
 });
 
 function describeAction(action) {
@@ -68,6 +70,74 @@ function renderActions({ permissions, roles, row }) {
 }
 
 describe("Query row actions", () => {
+  test("Opens Assign teams with the people who already have the query", () => {
+    const { opened, props } = renderActions({
+      permissions: [P.MANAGE_QUERIES],
+      roles: ["Admin"],
+      row: {
+        contractingOwnerId: "staff-1",
+        salesStatus: "Proposal in discussion",
+        ticketingOwnerId: "staff-2",
+        ticketingScope: "Not required",
+      },
+    });
+    const assign = [props.primaryAction, ...props.overflowActions]
+      .filter(Boolean)
+      .find((action) => actionText(action).startsWith("Assign"));
+    assign.props.onClick();
+    expect(opened).toEqual([
+      [
+        "assignQueryTeams",
+        {
+          queryId: "query-1",
+          staffId: "staff-1",
+          ticketingScope: "Not required",
+          ticketingStaffId: "staff-2",
+        },
+      ],
+    ]);
+  });
+
+  test("Contracting Assign opens with the people who already have the query", () => {
+    rowActions = [];
+    const opened = [];
+    renderToStaticMarkup(
+      createElement(ContractingRowMenu, {
+        access: { permissions: [], roles: ["Contracting Head"] },
+        canAssign: true,
+        deleteItem: () => undefined,
+        has: () => false,
+        openModal: (...args) => opened.push(args),
+        removeQuery: () => undefined,
+        row: {
+          clientName: "Acme",
+          contractingOwnerId: "staff-1",
+          id: "query-1",
+          queryCode: "Q-1",
+          salesStatus: "Proposal in discussion",
+          ticketingOwnerId: "staff-2",
+          ticketingScope: "Both",
+        },
+      })
+    );
+    const [props] = rowActions;
+    const assign = [props.primaryAction, ...props.overflowActions]
+      .filter(Boolean)
+      .find((action) => actionText(action).startsWith("Assign"));
+    assign.props.onClick();
+    expect(opened).toEqual([
+      [
+        "assignQueryTeams",
+        {
+          queryId: "query-1",
+          staffId: "staff-1",
+          ticketingScope: "Both",
+          ticketingStaffId: "staff-2",
+        },
+      ],
+    ]);
+  });
+
   test("Puts Submit to Contracting first before handoff, with the decision in the overflow", () => {
     const { props, submitted } = renderActions({
       permissions: [P.MANAGE_QUERIES],

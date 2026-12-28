@@ -304,3 +304,39 @@ test("a list without a row yet reads on by itself, in long pages, and still coun
   await record({ view: "expenses" }, "more");
   expect(lastPagination.expenses.awaitingRows).toBe(false);
 });
+
+test("every export window follows its runs, and no other window or page does", async () => {
+  const { PASSENGER_EXPORT_MODAL_CONFIGS } = await import("./modals/spreadsheetModalConfigs");
+  const followsRuns = async (modal) =>
+    (await record({ modal, view: "passport" }, "more")).subscriptions.some((subscription) =>
+      subscription.includes("crm/imports:listMyPassengerExportOperations")
+    );
+  const following = {};
+  for (const { modal } of PASSENGER_EXPORT_MODAL_CONFIGS) {
+    // biome-ignore lint/performance/noAwaitInLoops: the recorder holds one mounted workspace at a time.
+    following[modal] = await followsRuns(modal);
+  }
+  expect(following).toEqual({
+    insuranceExport: true,
+    passengerExport: true,
+    passportExceptionsExport: true,
+    passportExport: true,
+    roomingExport: true,
+    travellerExport: true,
+    visaExport: true,
+  });
+  expect(await followsRuns(null)).toBe(false);
+  expect(await followsRuns("passportImport")).toBe(false);
+});
+
+test("the passport expiry filter asks for India's day when the viewer's day differs", async () => {
+  Date.now = () => Date.parse("2026-12-26T19:00:00.000Z");
+  try {
+    const { subscriptions } = await record({ view: "passport" }, "more");
+    const listCall = subscriptions.find((line) => line.includes("crm/travellers:listPage"));
+    expect(listCall).toContain('"passportExpiryUrgency":"critical"');
+    expect(listCall).toContain('"passportReferenceDate":"2026-12-27"');
+  } finally {
+    Date.now = () => FIXED_NOW;
+  }
+});

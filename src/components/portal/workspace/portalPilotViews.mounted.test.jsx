@@ -499,6 +499,7 @@ describe("Mounted portal pilot views", () => {
             id: "proposal-1",
             proposalCode: "P-0001",
             proposalRevision: 4,
+            queriesToSend: [{ id: "query-1", queryCode: "Q-0001" }],
             query: { id: "query-1", queryCode: "Q-0001" },
             queryId: "query-1",
             sellingPrice: 100_000,

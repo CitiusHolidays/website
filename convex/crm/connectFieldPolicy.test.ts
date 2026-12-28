@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { fromAny } from "@total-typescript/shoehorn";
 import type { FunctionReference } from "convex/server";
 import { getFunctionName } from "convex/server";
+import { PASSENGER_EXPORT_KINDS } from "../../src/lib/portal/passengerExportContract";
 import type { Id } from "../_generated/dataModel";
 import { encryptBuffer } from "../lib/encryption";
 import { getFieldPassportFile } from "./fieldPassportActions";
@@ -181,7 +182,7 @@ describe("review fixes: name fallbacks", () => {
   });
 
   test("passenger exports never count Tour Manager permissions", () => {
-    for (const kind of ["passenger", "passport", "visa", "traveller"]) {
+    for (const kind of PASSENGER_EXPORT_KINDS) {
       expect(canViewPassengerKinds(tm, [kind])).toBe(false);
       expect(canViewPassengerKinds(access(["Operations Head"], "staff_head"), [kind])).toBe(true);
     }

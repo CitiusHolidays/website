@@ -213,6 +213,15 @@ function randomDates(pick: (limit: number) => number) {
   return { endDate: day(first + pick(3)), startDate: day(first) };
 }
 
+/** Days nobody asked for yet: the CRM refuses a day that another request already holds. */
+function freeDates(pick: (limit: number) => number, others: LiveLeave[]) {
+  let dates = randomDates(pick);
+  while (others.some((row) => row.startDate <= dates.endDate && row.endDate >= dates.startDate)) {
+    dates = randomDates(pick);
+  }
+  return dates;
+}
+
 const EVERY_BALANCE = YEARS.flatMap((fiscalYear) =>
   TYPES.map((leaveType) => ({ fiscalYear, leaveType }))
 );
@@ -222,8 +231,12 @@ test.each([11, 29, 47, 83])(
   async (seed) => {
     const lab = await setup();
     const pick = random(seed);
-    const span = () => randomDates(pick);
     const live = new Map<Id<"staffLeaveRecords">, LiveLeave>();
+    const span = (except?: Id<"staffLeaveRecords">) =>
+      freeDates(
+        pick,
+        [...live].flatMap(([id, row]) => (id === except ? [] : [row]))
+      );
     for (let step = 0; step < 24; step += 1) {
       const ids = [...live.keys()];
       const leaveId = ids[pick(Math.max(ids.length, 1))];
@@ -238,7 +251,7 @@ test.each([11, 29, 47, 83])(
         await lab.approve(leaveId);
         record.approved = true;
       } else if (action === 2) {
-        const change = { ...span(), leaveType: TYPES[pick(2)] ?? "Casual" };
+        const change = { ...span(leaveId), leaveType: TYPES[pick(2)] ?? "Casual" };
         await lab.admin.mutation(api.crm.leave.update, { leaveId, ...change });
         Object.assign(record, change);
       } else if (action === 3) {

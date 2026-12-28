@@ -376,4 +376,79 @@ describe("Staff workbook updates", () => {
       "Tour Manager",
     ]);
   });
+
+  test("Leaves someone who was switched off switched off", async () => {
+    const { ctx, tables } = makeCtx({
+      staffUsers: [
+        {
+          _id: "staff_left",
+          active: false,
+          createdAt: 1,
+          department: "Sales",
+          email: "left@citius.in",
+          emailNormalized: "left@citius.in",
+          mobile: "old",
+          name: "Left Last Year",
+          roles: ["Sales"],
+          updatedAt: 1,
+        },
+      ],
+    });
+
+    // SAFETY: This test controls the asserted value at the framework boundary below.
+    await applyStaffWorkbookRowsForTest(fromAny<never, unknown>(ctx), {
+      rows: [
+        {
+          departmentTeam: "Sales",
+          email: "left@citius.in",
+          jobRole: "Sales",
+          mobile: "9686949608",
+          name: "Left Last Year",
+        },
+      ],
+    });
+
+    expect(tables.staffUsers[0]).toMatchObject({ active: false, mobile: "9686949608" });
+  });
+
+  test("Keeps Sales and Accounts heads, and roles the sheet has no words for", async () => {
+    const person = (key: string, roles: string[]) => ({
+      _id: `staff_${key}`,
+      active: true,
+      createdAt: 1,
+      email: `${key}@citius.in`,
+      emailNormalized: `${key}@citius.in`,
+      name: key,
+      roles,
+      updatedAt: 1,
+    });
+    const { ctx } = makeCtx({
+      staffUsers: [
+        person("sales", ["Sales", "Sales Head"]),
+        person("accounts", ["Accounts", "Accounts Head"]),
+        person("admin", ["Admin", "Operations"]),
+      ],
+    });
+    const row = (key: string, departmentTeam: string, jobRole: string) => ({
+      departmentTeam,
+      email: `${key}@citius.in`,
+      jobRole,
+      name: key,
+    });
+
+    // SAFETY: This test controls the asserted value at the framework boundary below.
+    const preview = await buildStaffWorkbookPreviewForTest(fromAny<never, unknown>(ctx), [
+      row("sales", "Sales", "Sales Head"),
+      row("accounts", "Accounts", "Head of Accounts"),
+      row("admin", "Operations", "Operations"),
+      row("new", "Sales", "Sales, Operation Head"),
+    ]);
+
+    expect(preview.rows.map((entry) => entry.after.roles)).toEqual([
+      ["Sales", "Sales Head"],
+      ["Accounts", "Accounts Head"],
+      ["Admin", "Operations"],
+      ["Sales", "Operations", "Operations Head"],
+    ]);
+  });
 });

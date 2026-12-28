@@ -19,8 +19,8 @@ import {
   flightItineraryListPageResultValidator,
   guardianImportLinkResultValidator,
   passengerExportOperationListValidator,
+  passengerImportMatchesValidator,
   passengerImportOperationListValidator,
-  passengerImportPreviewResultValidator,
 } from "./importReturnContracts";
 import { exportKindValidator, internalPassengerImportRow } from "./importRowValidators";
 import { purgeExpiredPassengerExportsHandler } from "./passengerExportCleanup";
@@ -35,8 +35,15 @@ import {
   stagePassengerExportArtifactHandler,
   updatePassengerExportOperationHandler,
 } from "./passengerExportOperations";
-import { getPassengerExportSourcePageHandler } from "./passengerExportSource";
-import { passengerExportSourcePageValidator } from "./passengerExportSourceContract";
+import {
+  getPassengerExportPassportPageHandler,
+  getPassengerExportSourcePageHandler,
+} from "./passengerExportSource";
+import {
+  passengerExportPassportPageValidator,
+  passengerExportSourcePageValidator,
+} from "./passengerExportSourceContract";
+import { sheetMateValidator, sheetPassportNumberValidator } from "./passengerImportMatching";
 import {
   beginPassengerImportOperationHandler,
   completePassengerImportOperationHandler,
@@ -54,6 +61,8 @@ import {
   importErrorResultValidator,
   importRowResultValidator,
   passengerImportBatchResultValidator,
+  passengerImportMatchDecisionValidator,
+  passengerImportOperationBatchValidator,
   previewPassengerImportRowsHandler,
 } from "./passengerImportRows";
 import { resolveImportedGuardianLinksHandler } from "./travellerGuardians";
@@ -61,34 +70,47 @@ import { resolveImportedGuardianLinksHandler } from "./travellerGuardians";
 export const previewPassengerImportRows = internalQuery({
   args: {
     access: portalAccessArgumentValidator,
+    conflictedRowIds: v.optional(v.array(v.string())),
     jobCardId: v.id("jobCards"),
+    operationId: v.optional(v.id("passengerImportOperations")),
+    otherPassportNumbers: v.optional(v.array(sheetPassportNumberValidator)),
+    otherRows: v.optional(v.array(sheetMateValidator)),
     rows: v.array(internalPassengerImportRow),
+    sourceDigest: v.optional(v.string()),
   },
   handler: previewPassengerImportRowsHandler,
-  returns: passengerImportPreviewResultValidator,
+  returns: passengerImportMatchesValidator,
 });
 
 export const commitPassengerImportRow = internalMutation({
   args: {
     access: portalAccessArgumentValidator,
     expectedTravellerId: v.optional(v.id("travellers")),
+    initialPnrSeats: v.optional(v.array(v.object({ pnrCode: v.string(), seatCount: v.number() }))),
     jobCardId: v.id("jobCards"),
+    matchDecision: v.optional(passengerImportMatchDecisionValidator),
+    mergedPassportPayload: v.optional(v.string()),
+    operationBatch: v.optional(passengerImportOperationBatchValidator),
     row: internalPassengerImportRow,
   },
   handler: commitPassengerImportRowHandler,
-  returns: v.object({
-    accepted: v.number(),
-    created: v.number(),
-    errors: v.array(importErrorResultValidator),
-    failed: v.number(),
-    processed: v.number(),
-    remaining: v.number(),
-    roomSummary: v.record(v.string(), v.number()),
-    rowResults: v.array(importRowResultValidator),
-    total: v.number(),
-    travellerId: v.id("travellers"),
-    updated: v.number(),
-  }),
+  returns: v.union(
+    v.object({
+      accepted: v.number(),
+      created: v.number(),
+      errors: v.array(importErrorResultValidator),
+      failed: v.number(),
+      processed: v.number(),
+      remaining: v.number(),
+      roomSummary: v.record(v.string(), v.number()),
+      rowResults: v.array(importRowResultValidator),
+      total: v.number(),
+      travellerId: v.id("travellers"),
+      updated: v.number(),
+    }),
+    v.object({ mergePassportWith: v.string() }),
+    v.object({ conflictMessage: v.string() })
+  ),
 });
 
 /** Links imported minors to their sheet-named guardian once the whole sheet is committed. */
@@ -167,9 +189,13 @@ export const recordPassengerImportOperationBatch = internalMutation({
     accepted: v.number(),
     batchId: v.string(),
     batchIndex: v.number(),
+    conflictedRowIds: v.optional(v.array(v.string())),
     created: v.number(),
     errorSummary: v.object({ retryable: v.number(), terminal: v.number() }),
     failed: v.number(),
+    introducedPassports: v.optional(
+      v.array(v.object({ passportNumberHash: v.string(), travellerId: v.id("travellers") }))
+    ),
     operationId: v.id("passengerImportOperations"),
     processed: v.number(),
     remaining: v.number(),
@@ -226,9 +252,21 @@ export const getPassengerExportSourcePage = internalQuery({
     exportKind: exportKindValidator,
     jobCardId: v.id("jobCards"),
     paginationOpts: paginationOptsValidator,
+    verifiedPassportsOnly: v.boolean(),
   },
   handler: (ctx, args) => getPassengerExportSourcePageHandler(ctx, args),
   returns: passengerExportSourcePageValidator,
+});
+
+export const getPassengerExportPassportPage = internalQuery({
+  args: {
+    access: portalAccessArgumentValidator,
+    exportKind: exportKindValidator,
+    jobCardId: v.id("jobCards"),
+    paginationOpts: paginationOptsValidator,
+  },
+  handler: (ctx, args) => getPassengerExportPassportPageHandler(ctx, args),
+  returns: passengerExportPassportPageValidator,
 });
 
 export const beginPassengerExportOperation = internalMutation({
@@ -238,6 +276,7 @@ export const beginPassengerExportOperation = internalMutation({
     exportKind: exportKindValidator,
     jobCardId: v.id("jobCards"),
     leaseId: v.string(),
+    verifiedPassportsOnly: v.optional(v.boolean()),
   },
   handler: beginPassengerExportOperationHandler,
   returns: v.object({
@@ -318,6 +357,8 @@ export const logPassengerExport = internalMutation({
     exportKind: v.optional(exportKindValidator),
     jobCardId: v.id("jobCards"),
     rowCount: v.number(),
+    // Absent for the exceptions sheet, which prints no passport detail.
+    verifiedPassportsOnly: v.optional(v.boolean()),
   },
   handler: logPassengerExportHandler,
   returns: v.null(),

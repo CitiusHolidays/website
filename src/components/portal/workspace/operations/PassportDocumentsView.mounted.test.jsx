@@ -10,6 +10,8 @@ const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   url: "https://citiusholidays.com/portal/passport",
 });
 let phone = false;
+// The passport check has tests of its own; here nobody opens one.
+mock.module("convex/react", () => ({ useAction: () => noopAsync, useMutation: () => noopAsync }));
 let createRoot, PassportDocumentsView, PortalConfirmProvider, PortalToastProvider;
 
 beforeAll(async () => {
@@ -40,7 +42,10 @@ beforeAll(async () => {
   ({ PortalToastProvider } = await import("@/components/portal/PortalToast"));
   ({ PassportDocumentsView } = await import("./PassportDocumentsView"));
 });
-afterAll(() => dom.window.close());
+afterAll(() => {
+  mock.restore();
+  dom.window.close();
+});
 afterEach(() => {
   phone = false;
   document.body.replaceChildren();

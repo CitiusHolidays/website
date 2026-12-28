@@ -60,14 +60,12 @@ function useProposal(id: string, workspace: RecordWorkspace, readable: boolean) 
     if (!read || status === "LoadingFirstPage") {
       return read === null ? null : undefined;
     }
-    // Which of several queries a draft goes to Sales for is only known to the list.
-    const [query = null] = queries.length === 1 && status === "Exhausted" ? queries : [];
     return {
       ...read,
       hasCollaborators: read.collaboratorStaffIds.length > 0,
       linkedQueryCount: queries.length,
-      query,
-      queryId: query?.id,
+      query: null,
+      queryId: undefined,
       queryPreview: queries,
     };
   }, [listed, queries, read, status]);

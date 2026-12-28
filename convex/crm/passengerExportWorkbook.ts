@@ -5,20 +5,28 @@ import type {
   PassengerExportRowValues,
 } from "../../src/lib/portal/passengerExportContract";
 import {
+  EXCEPTIONS_EXPORT_HEADERS,
+  INSURANCE_EXPORT_HEADERS,
   PASSENGER_EXPORT_HEADERS,
   PASSPORT_EXPORT_HEADERS,
   ROOMING_EXPORT_HEADERS,
+  SPREADSHEET_MONTHS,
   TRAVELLER_MASTER_EXPORT_HEADERS,
   VISA_EXPORT_HEADERS,
 } from "../../src/lib/portal/passengerSpreadsheetHeaders";
 import { hasOwnKey, type RuntimeValue } from "../lib/runtimeValues";
+import { passportTravelState } from "./passengerExportReadiness";
+import { isCalendarDate } from "./referenceTimePolicy";
 
-const DATE_ONLY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 const WHITESPACE_PATTERN = /\s+/;
 
 function date(value: RuntimeValue) {
-  const match = String(value ?? "").match(DATE_ONLY_PATTERN);
-  return match ? `${match[3]}/${match[2]}/${match[1]}` : String(value ?? "");
+  const text = String(value ?? "");
+  if (!isCalendarDate(text)) {
+    return text;
+  }
+  const [year, month, day] = text.split("-");
+  return `${day}-${SPREADSHEET_MONTHS[Number(month) - 1]}-${year}`;
 }
 
 function gender(value: RuntimeValue) {
@@ -47,9 +55,18 @@ function food(value: RuntimeValue) {
   return "VEG";
 }
 
+/** The name as it is recorded: a full name nobody has split goes under given names, whole. */
+function recordedNames(row: PassengerExportRow) {
+  return { givenName: row.givenName || row.fullName || "", surname: row.surname || "" };
+}
+
+/**
+ * The name split for the five sheets that can be imported, which guess where a full name divides.
+ * Insurers and staff act on a surname, so the insurance and exceptions sheets print `recordedNames`.
+ */
 function names(row: PassengerExportRow, surnameFirst = false) {
   if (row.surname || row.givenName) {
-    return { givenName: row.givenName || row.fullName || "", surname: row.surname || "" };
+    return recordedNames(row);
   }
   const parts = String(row.fullName ?? "")
     .trim()
@@ -64,6 +81,19 @@ function names(row: PassengerExportRow, surnameFirst = false) {
     : { givenName: parts.slice(0, -1).join(" "), surname: lastName };
 }
 
+/**
+ * Airlines, hotels and visa agents act on this cell, so it is blank unless the stored dates decide
+ * it. An expired passport needs no travel date to be a No.
+ */
+function passportValidForTravel(row: PassengerExportRow, today: string) {
+  const { expiryDate, number } = row.passport ?? {};
+  const state = passportTravelState({ expiryDate, travelDate: row.travelDate }, today);
+  if (state === "expired" || state === "tooClose") {
+    return "No";
+  }
+  return state === "ok" && number ? "Yes" : "";
+}
+
 function base(row: PassengerExportRow) {
   const passport = row.passport || {};
   return {
@@ -72,7 +102,6 @@ function base(row: PassengerExportRow) {
     gender: gender(row.gender),
     names: names(row, true),
     passport,
-    passportValid: passport.number && passport.expiryDate ? "Yes" : "",
     remarks: row.specialRequests || "",
   };
 }
@@ -124,7 +153,7 @@ function travellerRow(row: PassengerExportRow, index: number): PassengerExportRo
     date(item.passport.issueDate),
     date(item.passport.expiryDate),
     date(item.passport.dateOfBirth),
-    "",
+    item.passport.placeOfIssue || "",
     item.contact,
     "",
     row.sourceSoName || "",
@@ -182,7 +211,7 @@ function roomingRow(row: PassengerExportRow, index: number): PassengerExportRowV
     date(item.passport.issueDate),
     date(item.passport.expiryDate),
     date(item.passport.dateOfBirth),
-    "",
+    item.passport.placeOfIssue || "",
     item.contact,
     "",
     food(row.foodPreference),
@@ -194,7 +223,11 @@ function roomingRow(row: PassengerExportRow, index: number): PassengerExportRowV
   ];
 }
 
-function passportRow(row: PassengerExportRow, index: number): PassengerExportRowValues {
+function passportRow(
+  row: PassengerExportRow,
+  index: number,
+  today: string
+): PassengerExportRowValues {
   const item = base(row);
   return [
     index + 1,
@@ -205,16 +238,16 @@ function passportRow(row: PassengerExportRow, index: number): PassengerExportRow
     item.passport.number || "",
     date(item.passport.issueDate),
     date(item.passport.expiryDate),
-    item.passportValid,
+    passportValidForTravel(row, today),
     date(item.passport.dateOfBirth),
-    "",
+    item.passport.placeOfIssue || "",
     item.remarks,
     item.contact,
     row.travelBatchReference || "",
   ];
 }
 
-function visaRow(row: PassengerExportRow, index: number): PassengerExportRowValues {
+function visaRow(row: PassengerExportRow, index: number, today: string): PassengerExportRowValues {
   const item = base(row);
   const visa = row.visa || {};
   const payment =
@@ -230,9 +263,9 @@ function visaRow(row: PassengerExportRow, index: number): PassengerExportRowValu
     item.passport.number || "",
     date(item.passport.issueDate),
     date(item.passport.expiryDate),
-    item.passportValid,
+    passportValidForTravel(row, today),
     date(item.passport.dateOfBirth),
-    "",
+    item.passport.placeOfIssue || "",
     item.remarks,
     item.contact,
     visa.appointmentDate ? "Yes" : "",
@@ -246,7 +279,89 @@ function visaRow(row: PassengerExportRow, index: number): PassengerExportRowValu
   ];
 }
 
+/** No more than an insurer needs to cover the guest. */
+function insuranceRow(row: PassengerExportRow, index: number): PassengerExportRowValues {
+  const item = base(row);
+  const { givenName, surname } = recordedNames(row);
+  return [
+    index + 1,
+    surname,
+    givenName,
+    // As the passport prints it; the CRM's own field when the passport's is unknown or left out.
+    gender(item.passport.sex) || item.gender,
+    date(item.passport.dateOfBirth),
+    item.passport.nationality || "",
+    item.passport.number || "",
+    date(item.passport.expiryDate),
+    item.contact,
+    date(row.travelDate),
+    date(row.travelEndDate),
+    row.travelBatchReference || "",
+  ];
+}
+
+function exceptionRow(row: PassengerExportRow, index: number): PassengerExportRowValues {
+  const { givenName, surname } = recordedNames(row);
+  return [
+    index + 1,
+    surname,
+    givenName,
+    row.contactNo || "",
+    row.travelBatchReference || "",
+    row.exception?.status || "",
+    (row.exception?.problems ?? []).join("; "),
+  ];
+}
+
+const MAX_NAMED_GUESTS = 3;
+
+/** Names a few guests, so one number typed for a whole group can't fill the cell. */
+function guestList(guests: string[]) {
+  const others = guests.length - MAX_NAMED_GUESTS;
+  if (others <= 0) {
+    return guests.length > 1
+      ? `${guests.slice(0, -1).join(", ")} and ${guests.slice(-1)}`
+      : guests[0];
+  }
+  return `${guests.slice(0, MAX_NAMED_GUESTS).join(", ")} and ${others} more`;
+}
+
+/** The guests who need work, each told which other guests share their passport number. */
+function guestsNeedingWork(rows: PassengerExportRow[]): PassengerExportRow[] {
+  const sharing = new Map<string, PassengerExportRow[]>();
+  for (const row of rows) {
+    const numberHash = row.exception?.numberHash;
+    if (numberHash) {
+      const guests = sharing.get(numberHash) ?? [];
+      guests.push(row);
+      sharing.set(numberHash, guests);
+    }
+  }
+  return rows.flatMap((row) => {
+    const { numberHash = "", problems = [], status = "" } = row.exception ?? {};
+    const others = (sharing.get(numberHash) ?? []).filter((other) => other !== row);
+    const shared =
+      others.length > 0
+        ? [`Same passport number as ${guestList(others.map((other) => other.fullName ?? ""))}`]
+        : [];
+    const all = [...problems, ...shared];
+    return all.length > 0 ? [{ ...row, exception: { problems: all, status } }] : [];
+  });
+}
+
 const CONFIG = {
+  exceptions: {
+    headers: EXCEPTIONS_EXPORT_HEADERS,
+    row: exceptionRow,
+    sheet: "Passport exceptions",
+    suffix: "passport-exceptions",
+  },
+  insurance: {
+    headers: INSURANCE_EXPORT_HEADERS,
+    row: insuranceRow,
+    sheet: "Insurance",
+    suffix: "insurance",
+  },
   passenger: {
     headers: PASSENGER_EXPORT_HEADERS,
     row: passengerRow,
@@ -276,24 +391,43 @@ const CONFIG = {
   PassengerExportKind,
   {
     headers: string[];
-    row: (row: PassengerExportRow, index: number) => PassengerExportRowValues;
+    row: (row: PassengerExportRow, index: number, today: string) => PassengerExportRowValues;
     sheet: string;
     suffix: string;
   }
 >;
 
+/** The rows under the headers, and how many of them are guests. */
+function sheetBody(kind: PassengerExportKind, rows: PassengerExportRow[], today: string) {
+  const config = CONFIG[kind];
+  if (kind !== "exceptions") {
+    return { listedCount: rows.length, values: rows.map((row, i) => config.row(row, i, today)) };
+  }
+  const listed = guestsNeedingWork(rows);
+  if (listed.length > 0) {
+    return {
+      listedCount: listed.length,
+      values: listed.map((row, i) => config.row(row, i, today)),
+    };
+  }
+  // An empty sheet reads like a failed one, so it says why it is empty.
+  const nothing =
+    rows.length > 0
+      ? "No guest on this Job Card needs passport work."
+      : "This Job Card has no guests.";
+  return { listedCount: 0, values: [[nothing]] };
+}
+
 export async function buildPassengerExportFile(
   kind: PassengerExportKind,
   jobCode: string,
-  rows: PassengerExportRow[]
+  rows: PassengerExportRow[],
+  today: string
 ) {
   const config = CONFIG[kind];
   const workbook = new ExcelJS.Workbook();
   const worksheet = workbook.addWorksheet(config.sheet);
-  worksheet.addRow(config.headers);
-  rows.forEach((row, index) => {
-    worksheet.addRow(config.row(row, index));
-  });
+  worksheet.addRows([config.headers, ...sheetBody(kind, rows, today).values]);
   const buffer = await workbook.xlsx.writeBuffer();
   return {
     buffer,
@@ -301,11 +435,16 @@ export async function buildPassengerExportFile(
   };
 }
 
+/**
+ * Streams the workbook. `rowCount` is the guests read, to compare with the source manifest;
+ * `listedCount` is the guests the sheet holds.
+ */
 export async function writePassengerExportFile(
   kind: PassengerExportKind,
   jobCode: string,
   rows: AsyncIterable<PassengerExportRow>,
-  outputPath: string
+  outputPath: string,
+  today: string
 ) {
   const config = CONFIG[kind];
   const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
@@ -316,22 +455,39 @@ export async function writePassengerExportFile(
   const worksheet = workbook.addWorksheet(config.sheet);
   worksheet.addRow(config.headers).commit();
   let rowCount = 0;
-  for await (const row of rows) {
-    worksheet.addRow(config.row(row, rowCount)).commit();
-    rowCount += 1;
+  let listedCount = 0;
+  if (kind === "exceptions") {
+    // A shared number shows only across the whole Job Card. These rows hold a few short fields each.
+    const guests: PassengerExportRow[] = [];
+    for await (const row of rows) {
+      guests.push(row);
+    }
+    const body = sheetBody(kind, guests, today);
+    for (const values of body.values) {
+      worksheet.addRow(values).commit();
+    }
+    rowCount = guests.length;
+    ({ listedCount } = body);
+  } else {
+    for await (const row of rows) {
+      worksheet.addRow(config.row(row, rowCount, today)).commit();
+      rowCount += 1;
+    }
+    listedCount = rowCount;
   }
   worksheet.commit();
   await workbook.commit();
   return {
     fileName: `${jobCode}-${config.suffix}.xlsx`,
+    listedCount,
     rowCount,
   };
 }
 
 export function buildPassengerExportRows(
   kind: PassengerExportKind,
-  rows: PassengerExportRow[]
+  rows: PassengerExportRow[],
+  today: string
 ): PassengerExportRowValues[] {
-  const config = CONFIG[kind];
-  return [config.headers, ...rows.map((row, index) => config.row(row, index))];
+  return [CONFIG[kind].headers, ...sheetBody(kind, rows, today).values];
 }

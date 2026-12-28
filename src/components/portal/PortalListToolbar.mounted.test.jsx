@@ -172,6 +172,29 @@ describe("Staff list filter recovery", () => {
     expect(tourManager).not.toContain("Passport expiry");
   });
 
+  test("Shows the filter by details check only to users who can open passport scans", async () => {
+    const menuFor = async (canViewPassportScans, setListFilters = mock()) => {
+      const view = await mount({
+        filtersActive: false,
+        listFilterConfig: getListFilterConfig("passport", { canViewPassportScans }),
+        listFilters: {},
+        onClearAllFilters: mock(),
+        search: "",
+        searchInput: createPortalSearchInput(""),
+        setListFilters,
+        showPeriodFilter: false,
+      });
+      await act(async () => filtersButton(view.container).click());
+      const text = filterMenu().textContent;
+      await view.unmount();
+      return text;
+    };
+    expect(await menuFor(true)).toContain("Details check");
+    const without = await menuFor(false);
+    expect(without).toContain("Passport status");
+    expect(without).not.toContain("Details check");
+  });
+
   test("The title row says how much is loaded, with a total only when the server gave one", async () => {
     const amount = async (props) => {
       const view = await mount({ searchInput: createPortalSearchInput(""), ...props });

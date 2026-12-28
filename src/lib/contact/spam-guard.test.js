@@ -130,6 +130,11 @@ describe("ValidateFormTiming", () => {
     const loadedAt = Date.now() - (MIN_FORM_SECONDS + 1) * 1000;
     expect(validateFormTiming(loadedAt).ok).toBe(true);
   });
+
+  test("Accepts a visitor whose clock runs a few minutes fast", () => {
+    expect(validateFormTiming(Date.now() + 5 * 60 * 1000).ok).toBe(true);
+    expect(validateFormTiming(Date.now() + 48 * 60 * 60 * 1000).ok).toBe(false);
+  });
 });
 
 describe("DetectSpamContent", () => {
@@ -151,5 +156,32 @@ describe("DetectSpamContent", () => {
       subject: "Kerala trip",
     });
     expect(result.spam).toBe(false);
+  });
+
+  const enquiry = (message, email = "priya@example.com") =>
+    detectSpamContent({ email, message, name: "Priya Sharma", subject: "Trip" });
+
+  test.each([
+    "We are a group of 40 specialist doctors planning a conference in Dubai.",
+    "Does the Macau tour include a casino evening?",
+    "Do you also arrange forex and visa?",
+    "We are a digital marketing agency with 60 staff and want an offsite in Goa.",
+  ])("Allows the real enquiry: %s", (message) => {
+    expect(enquiry(message)).toEqual({ spam: false });
+  });
+
+  test("Allows an email address made of a phone number", () => {
+    expect(enquiry("Please call me.", "9876543210@example.com")).toEqual({ spam: false });
+  });
+
+  test.each([
+    "Buy Cialis today",
+    "Cheap backlinks for your site",
+    "We do guest posting",
+    "Best forex trading signals",
+    "Play at our online casino",
+    "Our digital marketing services will help you",
+  ])("Still flags the pitch: %s", (message) => {
+    expect(enquiry(message).spam).toBe(true);
   });
 });

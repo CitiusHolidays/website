@@ -41,6 +41,9 @@
   "ignoreExportsUsedInFile": { "interface": true, "type": true },
   "next": true,
   "playwright": { "config": ["playwright.config.ts"] },
+  "vitest": {
+    "config": ["vitest.convex.config.mts", "vitest.flows.config.mts"]
+  },
   "postcss": { "config": ["postcss.config.mjs"] },
   "treatConfigHintsAsErrors": true,
   "workspaces": {

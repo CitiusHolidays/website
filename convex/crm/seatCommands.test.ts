@@ -81,7 +81,7 @@ describe("Traveller-indexed seat propagation", () => {
         travellerId,
         updatedAt: 123,
       })
-    ).resolves.toBe(2);
+    ).resolves.toHaveLength(2);
     expect(fixture.indexCalls).toEqual(["by_travellerId"]);
     expect(fixture.patches).toEqual([
       { id: "tickets:1", seatNumber: "12A" },

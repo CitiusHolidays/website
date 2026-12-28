@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { classifyTargetNeutralTestArgs } from "./run-target-neutral-tests";
+import { buildCoverageEnv } from "../release/coverage-ratchet";
+import {
+  buildBunLaneEnv,
+  buildBunParallelArg,
+  classifyTargetNeutralTestArgs,
+  STAFF_TIME_ZONE,
+} from "./run-target-neutral-tests";
 
 describe("Target-neutral test runner selection", () => {
   test("Composes both lanes only for the unfiltered broad command", () => {
@@ -31,6 +37,24 @@ describe("Target-neutral test runner selection", () => {
     }
   });
 
+  test("Runs the tests on the staff clock and measures coverage on the hosted app's", () => {
+    const workflow = readFileSync(".github/workflows/hosted-quality.yml", "utf8");
+    const inherited = { CI: "1", PATH: "/usr/bin" };
+
+    expect(STAFF_TIME_ZONE).toBe("Asia/Kolkata");
+    expect(buildBunLaneEnv(inherited)).toEqual({ ...inherited, TZ: "Asia/Kolkata" });
+    expect(buildBunLaneEnv({ ...inherited, TZ: "" })).toEqual({
+      ...inherited,
+      TZ: "Asia/Kolkata",
+    });
+    for (const zone of ["Asia/Kolkata", "UTC", "America/New_York"]) {
+      expect(buildBunLaneEnv({ ...inherited, TZ: zone })).toEqual({ ...inherited, TZ: zone });
+      expect(buildCoverageEnv({ ...inherited, TZ: zone })).toEqual({ ...inherited, TZ: "UTC" });
+    }
+    // A TZ set for the whole workflow would put both runs on the same clock.
+    expect(workflow).not.toContain(" TZ:");
+  });
+
   test("Serializes shared-process tests without triggering Bun's coverage finalizer hang", () => {
     const runner = readFileSync("config/test/run-target-neutral-tests.ts", "utf8");
     const coverage = readFileSync("config/release/coverage-ratchet.ts", "utf8");
@@ -40,5 +64,8 @@ describe("Target-neutral test runner selection", () => {
     expect(runner).toContain('"--max-concurrency=1"');
     expect(packageJson.scripts["test:bun"]).toContain("--max-concurrency=1");
     expect(coverage).not.toContain('"--max-concurrency=1"');
+    expect(buildBunParallelArg({})).toBe("--parallel");
+    expect(buildBunParallelArg({ BUN_TEST_PARALLEL: "8" })).toBe("--parallel=8");
+    expect(buildBunParallelArg({ BUN_TEST_PARALLEL: "0" })).toBe("--parallel");
   });
 });

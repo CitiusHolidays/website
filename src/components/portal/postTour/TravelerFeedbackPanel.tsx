@@ -47,6 +47,8 @@ function RequestRow({ request, referenceNow }: { request: FeedbackRequest; refer
   let state = "Expired";
   if (request.revokedAt) {
     state = "Revoked";
+  } else if (active && request.responseCount >= request.responseLimit) {
+    state = "Full. Create another link for more answers";
   } else if (active) {
     state = `Open until ${formatDisplayDate(new Date(request.expiresAt).toISOString().slice(0, 10))}`;
   }
@@ -133,8 +135,8 @@ function RequestComposer({ job }: { job: FeedbackJob }) {
         Ask travellers for feedback
       </h3>
       <p className="mt-0.5 text-[length:var(--portal-meta-size)] text-brand-muted">
-        Create a link for this tour. Anyone with it can submit feedback until it expires or you
-        revoke it.
+        Create a link for this tour. Anyone with it can submit feedback until it expires, it is
+        full, or you revoke it.
       </p>
       <PortalForm className="mt-4" onSubmit={make}>
         <fieldset

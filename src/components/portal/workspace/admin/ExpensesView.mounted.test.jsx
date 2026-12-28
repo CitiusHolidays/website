@@ -70,6 +70,7 @@ const draft = {
   amount: 600,
   approvalStatus: "Pending",
   canDelete: true,
+  canSubmit: true,
   category: "Transport",
   expenseDate: "2026-07-15",
   id: "exp-2",
@@ -156,7 +157,12 @@ describe("Expenses list", () => {
     ["Finance approve", waiting],
     ["Manager approve", { ...waiting, canApproveFinance: false, canApproveManager: true }],
     ["Submit for approval", draft],
+    [
+      "Submit for approval",
+      { ...waiting, approvalStatus: "Rejected", canApproveFinance: false, canSubmit: true },
+    ],
     ["Edit", { ...waiting, canApproveFinance: false }],
+    ["Edit", { ...waiting, approvalStatus: "Rejected", canApproveFinance: false }],
     [undefined, { ...waiting, approvalStatus: "Approved", canApproveFinance: false }],
   ])("the main action by state is %s", async (label, row) => {
     const { table } = await mount({ rows: [row] });

@@ -4,7 +4,7 @@ import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internalMutation, mutation, query } from "../_generated/server";
-import { endInviteOnEmailChange } from "../customerTripInvites";
+import { endInviteOnEmailChange, endTravellerAppAccess } from "../customerTripInvites";
 import { forgetConsentTurns } from "../lib/customerAppConsent";
 import { guestContactArgs, guestContactPatch } from "../lib/guestContacts";
 import { resolveRoomCategory } from "../lib/roomTypes";
@@ -36,6 +36,12 @@ import {
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { deleteFeedbackResponse } from "./lib/feedbackResponseDeletion";
 import {
+  passportCheckStatusValidator,
+  type TravellerPassportCheck,
+  travellerPassportCheck,
+} from "./lib/passportCheckRules";
+import { checkPassportName } from "./lib/passportNameExtraction";
+import {
   assertListSearchReady,
   buildTravellerListSearchText,
   markListSearchDirty,
@@ -57,12 +63,15 @@ import {
   mapInBoundedBatches,
   paginateRanges,
 } from "./paginationPolicy";
+import { endPassportCheckOnRename } from "./passportDetailsWrite";
 import { classifyPassportExpiryUrgency, normalizePassportExpiryDate } from "./passportExpiry";
 import {
   canReadPassportExpiryInStaffWorkspace,
   canReadPassportInStaffWorkspace,
   holdsPassportExpiryAuthority,
+  holdsPassportReadAuthority,
 } from "./passportPolicy";
+import { forgetScannedDetails } from "./passportScanRowDetails";
 import {
   assertStillAsSeen,
   type SeenValues,
@@ -72,6 +81,7 @@ import {
   seenLink,
   seenText,
 } from "./seenValues";
+import { releaseIssuedSeats } from "./ticketStatusPolicy";
 import {
   assertInGroup,
   assertTravellersInGroup,
@@ -171,12 +181,18 @@ interface TravelBatchLabel {
   batchReference?: string;
 }
 
+interface PublicPassportState {
+  hasPassportScan: boolean;
+  /** Blank for a caller who may not open this traveller's passport. */
+  passportCheckStatus: TravellerPassportCheck | "";
+  passportExpiryDate: string;
+}
+
 const publicTraveller = (
   traveller: Doc<"travellers">,
   job: Doc<"jobCards">,
-  travelBatch: TravelBatchLabel | null = null,
-  hasPassportScan = traveller.hasPassportScan ?? false,
-  passportExpiryDate = traveller.passportExpiryDate ?? ""
+  travelBatch: TravelBatchLabel | null,
+  passport: PublicPassportState
 ) => ({
   arrivingEarly: travellerFlag(traveller.arrivingEarly),
   biometricAppointmentDate: travellerText(traveller.biometricAppointmentDate),
@@ -194,7 +210,7 @@ const publicTraveller = (
   givenName: travellerText(traveller.givenName),
   guestCompanions: travellerText(traveller.guestCompanions),
   guestType: traveller.guestType,
-  hasPassportScan,
+  hasPassportScan: passport.hasPassportScan,
   hotelAllocation: travellerText(traveller.hotelAllocation),
   id: traveller._id,
   jobCardId: traveller.jobCardId,
@@ -205,7 +221,8 @@ const publicTraveller = (
   marketingConsentRecordedAt: traveller.marketingConsentRecordedAt ?? null,
   marketingConsentRecordedBy: traveller.marketingConsentRecordedBy ?? "",
   parentalConsent: publicParentalConsent(traveller),
-  passportExpiryDate,
+  passportCheckStatus: passport.passportCheckStatus,
+  passportExpiryDate: passport.passportExpiryDate,
   passportStatus: travellerText(traveller.passportStatus),
   paymentType: traveller.paymentType,
   // Storage is widened during the room-type migration. Keep the public
@@ -226,8 +243,9 @@ const publicTraveller = (
 });
 
 /**
- * The passport scan flag follows Staff Workspace passport access; the expiry date also reaches
- * Ticketing (see `passportPolicy`). A Tour Manager-only grant gets both blank; `passportStatus`
+ * The passport scan flag and the staff check follow Staff Workspace passport access; the expiry
+ * date also reaches Ticketing (see `passportPolicy`). A Tour Manager-only grant gets all three
+ * blank; `passportStatus`
  * stays, because it is a status word the tour manager app already shows.
  */
 function scopedPublicTraveller(
@@ -237,13 +255,14 @@ function scopedPublicTraveller(
   job: Doc<"jobCards">,
   travelBatch: TravelBatchLabel | null
 ) {
-  return publicTraveller(
-    traveller,
-    job,
-    travelBatch,
-    canReadPassportInStaffWorkspace(access, grant) ? (traveller.hasPassportScan ?? false) : false,
-    canReadPassportExpiryInStaffWorkspace(access, grant) ? (traveller.passportExpiryDate ?? "") : ""
-  );
+  const canReadPassport = canReadPassportInStaffWorkspace(access, grant);
+  return publicTraveller(traveller, job, travelBatch, {
+    hasPassportScan: canReadPassport && (traveller.hasPassportScan ?? false),
+    passportCheckStatus: canReadPassport ? travellerPassportCheck(traveller) : "",
+    passportExpiryDate: canReadPassportExpiryInStaffWorkspace(access, grant)
+      ? (traveller.passportExpiryDate ?? "")
+      : "",
+  });
 }
 
 interface TravellerCreateArgs {
@@ -632,6 +651,7 @@ export const listPage = query({
     createdAtTo: v.optional(v.number()),
     jobCardId: v.optional(v.string()),
     paginationOpts: paginationOptsValidator,
+    passportCheckStatus: v.optional(passportCheckStatusValidator),
     passportExpiryUrgency: v.optional(
       v.union(
         v.literal("critical"),
@@ -655,6 +675,9 @@ export const listPage = query({
     if (args.passportExpiryUrgency && !holdsPassportExpiryAuthority(access.roles)) {
       throw new ConvexError("FORBIDDEN");
     }
+    if (args.passportCheckStatus && !holdsPassportReadAuthority(access)) {
+      throw new ConvexError("FORBIDDEN");
+    }
     if (args.surface) {
       await requireConnectTrip(ctx, access, args.jobCardId);
     }
@@ -666,8 +689,28 @@ export const listPage = query({
     }
     const search = args.search?.trim();
     await assertListSearchReady(ctx, "travellers", search);
+    const { passportCheckStatus } = args;
+    const withCheckStatus = (source: ReturnType<typeof buildTravellerListSource>) =>
+      passportCheckStatus
+        ? source.filter((q) => {
+            const stored = q.eq(q.field("passportCheckStatus"), passportCheckStatus);
+            // A row from before the copy said "pending": the rule of `travellerPassportCheck`.
+            return passportCheckStatus === "pending"
+              ? q.or(
+                  stored,
+                  q.and(
+                    q.eq(q.field("passportCheckStatus"), undefined),
+                    q.or(
+                      q.eq(q.field("hasPassportScan"), true),
+                      q.gt(q.field("passportExpiryDate"), "")
+                    )
+                  )
+                )
+              : stored;
+          })
+        : source;
     const narrow = (source: ReturnType<typeof buildTravellerListSource>) =>
-      applyCrmCursorFilters(source, {
+      applyCrmCursorFilters(withCheckStatus(source), {
         createdAtFrom: search ? args.createdAtFrom : undefined,
         createdAtTo: search ? args.createdAtTo : undefined,
         equals: {
@@ -739,21 +782,28 @@ export const listPage = query({
       }
       return [{ job, jobAccess, traveller }];
     });
-    const page = await mapInBoundedBatches(visibleRows, async ({ job, jobAccess, traveller }) => ({
-      ...scopedPublicTraveller(
-        access,
-        jobAccess.grant,
-        traveller,
-        job,
-        traveller.travelBatchId
-          ? {
-              batchCode: traveller.travelBatchCode,
-              batchReference: traveller.travelBatchReference,
-            }
-          : null
-      ),
-      ...(await travellerGuardianFacts(ctx, traveller, jobAccess.scope)),
-    }));
+    const readable = await mapInBoundedBatches(
+      visibleRows,
+      async ({ job, jobAccess, traveller }) => ({
+        ...scopedPublicTraveller(
+          access,
+          jobAccess.grant,
+          traveller,
+          job,
+          traveller.travelBatchId
+            ? {
+                batchCode: traveller.travelBatchCode,
+                batchReference: traveller.travelBatchReference,
+              }
+            : null
+        ),
+        ...(await travellerGuardianFacts(ctx, traveller, jobAccess.scope)),
+      })
+    );
+    // A row whose check the caller may not see must not answer the filter either.
+    const page = passportCheckStatus
+      ? readable.filter((traveller) => traveller.passportCheckStatus === passportCheckStatus)
+      : readable;
     if (args.passportExpiryUrgency) {
       const referenceDate = normalizePassportExpiryDate(args.passportReferenceDate);
       if (!referenceDate) {
@@ -1076,6 +1126,63 @@ export const create = mutation({
   returns: travellerIdResultValidator,
 });
 
+/**
+ * The write every traveller edit shares: rebuild the list search text from the edited row, patch
+ * it, end the passport check if the name changed, and queue the search and metric refreshes.
+ * Callers check authority first.
+ */
+async function writeTravellerEdit(
+  ctx: MutationCtx,
+  traveller: Doc<"travellers">,
+  patch: RuntimeObject,
+  searchContext: { jobCode: string | undefined; travelBatchReference: string | undefined }
+) {
+  patch.listSearchText = buildTravellerListSearchText({ ...traveller, ...patch }, searchContext);
+  await patchWithE2eOwnership(ctx, "travellers", traveller._id, {
+    ...patch,
+    ...(await endPassportCheckOnRename(ctx, traveller._id, patch)),
+  });
+  await markListSearchDirty(ctx, "travellers", String(traveller._id));
+  await scheduleCrmMetricSync(ctx, "travellers", String(traveller._id));
+}
+
+/**
+ * Sets a traveller's given name, surname and full name through the same write as a traveller
+ * edit. Used by the Passport Name Scan after a staff member confirms a name; the caller has
+ * already checked traveller and passport authority on this traveller's Job Card. The names pass
+ * the passport name validator before the traveller or the activity message is written.
+ */
+export async function applyTravellerNames(
+  ctx: MutationCtx,
+  access: PortalAccess,
+  traveller: Doc<"travellers">,
+  job: Doc<"jobCards">,
+  names: { givenNames: string; surname: string }
+) {
+  const checked = checkPassportName(names.givenNames, names.surname);
+  if (!checked.ok) {
+    throw new ConvexError("Traveller name is not a valid passport name");
+  }
+  const { fullName } = checked;
+  await writeTravellerEdit(
+    ctx,
+    traveller,
+    {
+      fullName,
+      givenName: checked.givenNames,
+      surname: checked.surname,
+      updatedAt: Date.now(),
+    },
+    { jobCode: job.jobCode, travelBatchReference: traveller.travelBatchReference }
+  );
+  await createActivity(ctx, access, {
+    action: "updated",
+    entityId: traveller._id,
+    entityType: "traveller",
+    message: `${fullName} name confirmed from passport scan`,
+  });
+}
+
 export const update = mutation({
   args: {
     ...guestContactArgs,
@@ -1167,18 +1274,11 @@ export const update = mutation({
       : null;
     patch.travelBatchCode = nextTravelBatch?.batchCode ?? "";
     patch.travelBatchReference = nextTravelBatch?.batchReference ?? "";
-    patch.listSearchText = buildTravellerListSearchText(
-      { ...traveller, ...patch },
-      {
-        jobCode: job.jobCode,
-        travelBatchReference: nextTravelBatch?.batchReference,
-      }
-    );
-
     await endInviteOnEmailChange(ctx, access, { job, nextEmail: args.email, traveller });
-    await patchWithE2eOwnership(ctx, "travellers", travellerId, patch);
-    await markListSearchDirty(ctx, "travellers", String(travellerId));
-    await scheduleCrmMetricSync(ctx, "travellers", String(travellerId));
+    await writeTravellerEdit(ctx, traveller, patch, {
+      jobCode: job.jobCode,
+      travelBatchReference: nextTravelBatch?.batchReference,
+    });
 
     await syncTravellerVisaRecord(ctx, args, access, travellerId, patch, now);
 
@@ -1253,6 +1353,11 @@ export async function deleteTravellerRecord(
     }
   }
 
+  // Read before the cleanup below deletes them: their numbers find the scan rows they came from.
+  const passports = await ctx.db
+    .query("passportDetails")
+    .withIndex("by_travellerId", (q) => q.eq("travellerId", travellerId))
+    .take(CASCADE_DELETE_PAGE_SIZE);
   await Promise.all([
     clearGuardianLinksTo(ctx, travellerId, { authUserId: access.authUserId }),
     createActivity(ctx, access, {
@@ -1262,8 +1367,10 @@ export async function deleteTravellerRecord(
       message: `${traveller.fullName} deleted`,
     }),
     deleteEntityNotifications(ctx, "traveller", travellerId),
+    endTravellerAppAccess(ctx, travellerId),
     ctx.db.delete("travellers", travellerId),
     forgetConsentTurns(ctx, traveller.jobCardId, [travellerId]),
+    forgetScannedDetails(ctx, { guestLeaves: true, passports, traveller }),
     ctx.scheduler.runAfter(0, internal.crm.travellers.continueTravellerCleanup, {
       mode: "all",
       stage: "passportDetails",
@@ -1377,6 +1484,13 @@ export const continueTravellerCleanup = internalMutation({
           }
         })
       );
+      if (args.stage === "tickets") {
+        await releaseIssuedSeats(
+          ctx,
+          rows.flatMap((row) => ("ticketStatus" in row ? [row] : [])),
+          Date.now()
+        );
+      }
       if (notifications.length > 0) {
         await flushDeferredNotificationCleanup(ctx, notifications);
       }
@@ -1436,10 +1550,11 @@ export const removeMany = mutation({
       }
       ids.push(travellerId);
     }
+    // One at a time: deleting a guardian also edits their minors, who can be in the same batch.
     await mapInBoundedBatches(
       ids,
       async (travellerId) => await deleteTravellerRecord(ctx, access, travellerId),
-      4
+      1
     );
     return { deletedCount: ids.length };
   },

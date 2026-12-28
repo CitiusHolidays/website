@@ -2,8 +2,18 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { fieldPassportVariantValidator } from "./crm/fieldPassportOpenPolicy";
 import { leaveTypeValidator } from "./crm/leavePolicy";
+import {
+  passportCheckDecisionValidator,
+  passportCheckStatusValidator,
+  passportCorrectionReasonValidator,
+} from "./crm/lib/passportCheckRules";
+import { paymentLinkStatusValidator } from "./crm/lib/paymentLinkMoney";
 import { staffRoleValidator } from "./crm/lib/rolePolicy";
 import { officeCheckInTables } from "./crm/officeCheckInValidators";
+import {
+  passportDetailWarningValidator,
+  passportNameScanTables,
+} from "./crm/passportNameScanValidators";
 import {
   contractingStatusValidator,
   inboundSourceValidator,
@@ -119,6 +129,8 @@ const productionTestRecipeIdValidator = v.union(
   v.literal("crm_notifications"),
   v.literal("concierge"),
   v.literal("journey_planner"),
+  v.literal("cashfree_new_order"),
+  // Only stored runs from before the move to Cashfree name this recipe.
   v.literal("razorpay_new_order"),
   v.literal("document_preview"),
   v.literal("sacred_bharat_publication"),
@@ -129,6 +141,7 @@ const productionTestRecipeIdValidator = v.union(
   v.literal("scheduled_job:cleanup_portal_rate_limits"),
   v.literal("scheduled_job:cleanup_sacred_bharat_rate_limits"),
   v.literal("scheduled_job:issue_pending_booking_invoices"),
+  v.literal("scheduled_job:maintain_google_drive"),
   v.literal("scheduled_job:purge_activity_logs"),
   v.literal("scheduled_job:purge_commercial_files"),
   v.literal("scheduled_job:purge_customer_app_sign_in_links"),
@@ -136,6 +149,7 @@ const productionTestRecipeIdValidator = v.union(
   v.literal("scheduled_job:purge_inactive_customer_accounts"),
   v.literal("scheduled_job:purge_office_check_ins"),
   v.literal("scheduled_job:purge_old_feedback"),
+  v.literal("scheduled_job:purge_passport_name_scans"),
   v.literal("scheduled_job:purge_passport_scans"),
   v.literal("scheduled_job:purge_unconverted_enquiries"),
   v.literal("scheduled_job:reconcile_crm_metrics"),
@@ -357,9 +371,11 @@ export default defineSchema({
     reason: v.string(),
     // The amount of this one refund, for refund events (minor units).
     refundAmount: v.optional(v.number()),
+    refundId: v.optional(v.string()),
     statusAfter: v.optional(bookingStatus),
     statusBefore: v.optional(bookingStatus),
     transition: v.union(
+      // Only on older rows: Cashfree has no separate authorization step.
       v.literal("authorized"),
       v.literal("confirmed"),
       v.literal("failed"),
@@ -389,6 +405,8 @@ export default defineSchema({
     confirmedAt: v.optional(v.number()),
     createdAt: v.number(),
     currency: v.string(),
+    // When the booking took its seats, which it does once. A refund leaves it set: staff put the
+    // seats back on sale by hand. Bookings confirmed on the old site get it when they are refunded.
     inventoryDebitedAt: v.optional(v.number()),
     inventoryDebitedEventId: v.optional(v.string()),
     legacyBookingId: v.optional(v.string()),
@@ -397,11 +415,20 @@ export default defineSchema({
     paymentCases: v.optional(v.array(paymentCaseValidator)),
     // Superseded by `paymentCases`; kept so that rows written before it still load.
     paymentMismatch: v.optional(legacyPaymentMismatchValidator),
+    // Absent on bookings taken through the provider before Cashfree.
+    paymentProvider: v.optional(v.literal("cashfree")),
+    // The payment provider's order and payment ids, whichever provider it is. The names are from
+    // the first one and stay, so that older rows and indexes keep loading.
     razorpayOrderId: v.string(),
     razorpayPaymentId: v.string(),
+    // Only on older rows. Nothing writes it any more.
     razorpaySignature: v.optional(v.string()),
+    // Refunded so far (minor units): of the payment behind a confirmed booking, or on the whole
+    // order of a refunded one.
     refundAmount: v.optional(v.number()),
+    // When every full payment had gone back and the booking became refunded.
     refundedAt: v.optional(v.number()),
+    // The provider ids of the refunds in `refundAmount`, comma-separated.
     refundReference: v.optional(v.string()),
     // Set when crm/retention/financialRecords has anonymised the booking (8 years).
     retentionAnonymisedAt: v.optional(v.number()),
@@ -924,6 +951,7 @@ export default defineSchema({
     initiatedByStaffId: v.optional(v.id("staffUsers")),
     jobCardId: v.id("jobCards"),
     processed: v.number(),
+    provenanceTracked: v.optional(v.boolean()),
     remaining: v.number(),
     roomSummary: importRoomSummaryValidator,
     sourceDigest: v.string(),
@@ -941,10 +969,14 @@ export default defineSchema({
     accepted: v.number(),
     batchId: v.string(),
     batchIndex: v.optional(v.number()),
+    conflictedRowIds: v.optional(v.array(v.string())),
     created: v.number(),
     createdAt: v.number(),
     errorSummary: v.object({ retryable: v.number(), terminal: v.number() }),
     failed: v.number(),
+    introducedPassports: v.optional(
+      v.array(v.object({ passportNumberHash: v.string(), travellerId: v.id("travellers") }))
+    ),
     operationId: v.id("passengerImportOperations"),
     processed: v.number(),
     remaining: v.number(),
@@ -986,6 +1018,9 @@ export default defineSchema({
     ),
     storageId: v.optional(v.id("_storage")),
     updatedAt: v.number(),
+    // Unverified passport details left blank. Absent on exports made before the choice existed,
+    // which carry every guest's details.
+    verifiedPassportsOnly: v.optional(v.boolean()),
   })
     .index("by_initiatedBy_exportKind_jobCardId_commandId", [
       "initiatedBy",
@@ -1396,6 +1431,20 @@ export default defineSchema({
     .index("by_flightGroupId", ["flightGroupId"])
     .index("by_jobCardId_importKey", ["jobCardId", "importKey"]),
 
+  // Passport Name Scan (ADR 0021): the CRM's one Google account, and pending OAuth states.
+  googleDriveConnections: defineTable(passportNameScanTables.googleDriveConnections).index(
+    "by_key",
+    ["key"]
+  ),
+  googleDriveOAuthStates: defineTable(passportNameScanTables.googleDriveOAuthStates).index(
+    "by_stateDigest",
+    ["stateDigest"]
+  ),
+  googleDriveRevocations: defineTable(passportNameScanTables.googleDriveRevocations).index(
+    "by_exhausted_and_nextAttemptAt",
+    ["exhausted", "nextAttemptAt"]
+  ),
+
   /** Destination information, written once by staff and reused by every trip there. */
   destinationGuides: defineTable({
     createdAt: v.number(),
@@ -1526,6 +1575,75 @@ export default defineSchema({
     .index("by_createdAt", ["createdAt"])
     .index("by_hasOutstandingBalance_and_createdAt", ["hasOutstandingBalance", "createdAt"])
     .index("by_hasOutstandingBalance_and_dueDate", ["hasOutstandingBalance", "dueDate"]),
+
+  // Cashfree payment links staff made for an invoice (crm/paymentLinks). Amounts are paise. The
+  // customer's full phone and email go to Cashfree only; what is kept here cannot reach them.
+  paymentLinks: defineTable({
+    amountMinor: v.number(),
+    clientRequestId: v.string(),
+    /** Create requests that may have made the link at Cashfree. One it was too busy to read is not. */
+    createAttempts: v.number(),
+    createdAt: v.number(),
+    createdByName: v.string(),
+    createdByStaffId: v.optional(v.id("staffUsers")),
+    customerName: v.string(),
+    emailHint: v.optional(v.string()),
+    expiresAt: v.number(),
+    idempotencyKey: v.string(),
+    invoiceId: v.id("invoices"),
+    jobCardId: v.id("jobCards"),
+    lastAttemptAt: v.number(),
+    /** Our own id for the link at Cashfree. */
+    linkId: v.string(),
+    notifyEmail: v.boolean(),
+    notifySms: v.boolean(),
+    phoneEnding: v.string(),
+    purpose: v.string(),
+    /** What is with Citius now: payments less refunds. The invoice holds exactly this much of it. */
+    receivedMinor: v.number(),
+    /**
+     * A keyed digest of the full phone and email, which are not stored (lib/paymentLinkRecipient).
+     * A repeated request with another one, or a row without one, is not the same request.
+     */
+    recipientDigest: v.optional(v.string()),
+    refundedMinor: v.number(),
+    status: paymentLinkStatusValidator,
+    /** Refunded, but not taken off the invoice, because staff had already lowered its received amount. */
+    unappliedRefundMinor: v.optional(v.number()),
+    updatedAt: v.number(),
+    url: v.optional(v.string()),
+  })
+    .index("by_linkId", ["linkId"])
+    .index("by_clientRequestId", ["clientRequestId"])
+    .index("by_invoiceId_and_createdAt", ["invoiceId", "createdAt"])
+    .index("by_invoiceId_and_status", ["invoiceId", "status"])
+    .index("by_jobCardId_and_status", ["jobCardId", "status"])
+    .index("by_createdAt", ["createdAt"]),
+
+  // What Cashfree's signed notifications said, one row per payment, link order, refund or link
+  // state, kept even when no payment link here knows it (crm/paymentLinkEvents).
+  paymentLinkFacts: defineTable({
+    amountMinor: v.optional(v.number()),
+    automatic: v.optional(v.boolean()),
+    createdAt: v.number(),
+    currency: v.optional(v.string()),
+    kind: v.union(
+      v.literal("payment"),
+      v.literal("link_order"),
+      v.literal("link_status"),
+      v.literal("refund")
+    ),
+    linkId: v.optional(v.string()),
+    linkStatus: v.optional(v.union(v.literal("cancelled"), v.literal("expired"))),
+    orderId: v.optional(v.string()),
+    paymentId: v.optional(v.string()),
+    providerKey: v.string(),
+  })
+    .index("by_providerKey", ["providerKey"])
+    .index("by_linkId", ["linkId"])
+    .index("by_orderId", ["orderId"])
+    .index("by_paymentId", ["paymentId"])
+    .index("by_createdAt", ["createdAt"]),
 
   invoiceOutstandingProjectionReadiness: defineTable({
     cursor: v.union(v.string(), v.null()),
@@ -2249,14 +2367,31 @@ export default defineSchema({
     "officeId",
   ]),
 
+  officeCheckInPresses: defineTable(officeCheckInTables.officeCheckInPresses)
+    .index("by_staffId_and_action_and_pressId", ["staffId", "action", "pressId"])
+    .index("by_checkInId", ["checkInId"])
+    .index("by_createdAt", ["createdAt"]),
+
   officeCheckIns: defineTable(officeCheckInTables.officeCheckIns)
     .index("by_staffId_and_workDate", ["staffId", "workDate"])
     .index("by_officeId_and_workDate", ["officeId", "workDate"])
     .index("by_workDate", ["workDate"]),
 
   passportDetails: defineTable({
+    checkedAt: v.optional(v.number()),
+    checkedBy: v.optional(v.id("staffUsers")),
+    // Their name at the decision, for when their staff record is gone.
+    checkedByName: v.optional(v.string()),
+    // The staff check (ADR 0022). No status is pending; any change of the details, the scan or the
+    // traveller's name clears the decision, and `checkRevision` grows with every change.
+    checkReason: v.optional(passportCorrectionReasonValidator),
+    checkRevision: v.optional(v.number()),
+    checkStatus: v.optional(passportCheckDecisionValidator),
+    checkWarnings: v.optional(v.array(passportDetailWarningValidator)),
     createdAt: v.number(),
     createdBy: v.string(),
+    // The scan in Google Drive that these details were read from (ADR 0022). It goes with them.
+    driveFileId: v.optional(v.string()),
     encryptedPayload: v.string(),
     expiryDate: v.optional(v.string()),
     fileName: v.optional(v.string()),
@@ -2270,7 +2405,35 @@ export default defineSchema({
   })
     .index("by_travellerId", ["travellerId"])
     .index("by_passportNumberHash", ["passportNumberHash"])
+    .index("by_lastFour", ["lastFour"])
     .index("by_storageId", ["storageId"]),
+
+  // Passport Name Scan (ADR 0021, ADR 0022): names read from a Drive folder, and the other
+  // passport fields as ciphertext until staff review the row. Purged 30 days after the scan last
+  // started.
+  passportNameScanApplications: defineTable(passportNameScanTables.passportNameScanApplications)
+    .index("by_resultId", ["resultId"])
+    .index("by_runId", ["runId"])
+    .index("by_jobCardId_and_travellerId", ["jobCardId", "travellerId"]),
+  passportNameScanFolderBindings: defineTable(passportNameScanTables.passportNameScanFolderBindings)
+    .index("by_folderId", ["folderId"])
+    .index("by_jobCardId", ["jobCardId"]),
+  passportNameScanResults: defineTable(passportNameScanTables.passportNameScanResults)
+    .index("by_runId_and_driveFileId", ["runId", "driveFileId"])
+    .index("by_runId_and_ocrStatus", ["runId", "ocrStatus"])
+    .index("by_jobCardId", ["jobCardId"]),
+  passportNameScanRuns: defineTable(passportNameScanTables.passportNameScanRuns)
+    .index("by_jobCardId_and_folderId", ["jobCardId", "folderId"])
+    .index("by_jobCardId_and_status", ["jobCardId", "status"])
+    .index("by_jobCardId_and_startedAt", ["jobCardId", "startedAt"])
+    .index("by_startedAt", ["startedAt"]),
+  passportNameScanTempDocs: defineTable(passportNameScanTables.passportNameScanTempDocs)
+    .index("by_runId", ["runId"])
+    .index("by_accountEmail_and_exhausted_and_nextAttemptAt", [
+      "accountEmail",
+      "exhausted",
+      "nextAttemptAt",
+    ]),
 
   paymentTerms: defineTable({
     createdAt: v.number(),
@@ -2397,6 +2560,8 @@ export default defineSchema({
     fileName: v.string(),
     fileSize: v.number(),
     mimeType: v.string(),
+    /** Written in Commercial Files. */
+    note: v.optional(v.string()),
     orderId: v.optional(v.string()),
     proposalId: v.id("proposals"),
     storageId: v.id("_storage"),
@@ -2814,6 +2979,8 @@ export default defineSchema({
     fileName: v.string(),
     fileSize: v.number(),
     mimeType: v.string(),
+    /** Written in Commercial Files. */
+    note: v.optional(v.string()),
     queryId: v.id("queries"),
     storageId: v.id("_storage"),
   })
@@ -2843,6 +3010,17 @@ export default defineSchema({
   })
     .index("by_jobCardId", ["jobCardId"])
     .index("by_travellerId", ["travellerId"]),
+
+  /** The highest number of a deleted record's code, so the next record never takes it. */
+  retiredCodes: defineTable({
+    highest: v.number(),
+    table: v.union(
+      v.literal("approvalRequests"),
+      v.literal("jobCards"),
+      v.literal("proposals"),
+      v.literal("queries")
+    ),
+  }).index("by_table", ["table"]),
 
   sacredBharatGroupMembers: defineTable({
     authUserId: v.string(),
@@ -3432,6 +3610,9 @@ export default defineSchema({
         recordedByStaffId: v.optional(v.id("staffUsers")),
       })
     ),
+    // A copy of the passport check for lists: "pending" once a scan or details are stored. It goes
+    // with the passport. Older rows may have none; `travellerPassportCheck` reads those.
+    passportCheckStatus: v.optional(passportCheckStatusValidator),
     passportExpiryDate: v.optional(v.string()),
     passportStatus: v.optional(v.string()),
     paymentType,

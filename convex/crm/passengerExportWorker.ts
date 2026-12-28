@@ -14,10 +14,11 @@ import type {
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
-import { decryptPassportDetails, EncryptionConfigurationError } from "../lib/encryption";
+import { decryptPassportDetails, EncryptionConfigurationError, hash } from "../lib/encryption";
 import { isRuntimeNumber, isRuntimeObject, isRuntimeString } from "../lib/runtimeValues";
 import { classifyImportError } from "./importWorkerPolicy";
 import type { PortalAccess } from "./lib";
+import { knownPassportFields, type PassportFields } from "./lib/passportFields";
 import { CRM_LIST_MAX_ROWS_READ } from "./paginationPolicy";
 import {
   continuePassengerExportRef,
@@ -26,19 +27,27 @@ import {
   stagePassengerExportSourceChunkRef,
 } from "./passengerExportFunctionReferences";
 import {
+  exportsVerifiedPassportsOnly,
   PASSENGER_EXPORT_MAX_CHUNK_BYTES,
   PASSENGER_EXPORT_MAX_ROW_BYTES,
   PASSENGER_EXPORT_MERGE_FAN_IN,
   PASSENGER_EXPORT_PAGES_PER_WORKER,
   PASSENGER_EXPORT_SOURCE_PAGE_SIZE,
 } from "./passengerExportPolicy";
+import {
+  PASSPORT_READINESS_LABELS,
+  type PassportFacts,
+  passportProblems,
+  passportReadiness,
+} from "./passengerExportReadiness";
 import type {
+  PassengerExportPassportRow,
   PassengerExportSortableRow,
   PassengerExportSourceRow,
   PassengerExportSourceTicket,
 } from "./passengerExportSourceContract";
 import { writePassengerExportFile } from "./passengerExportWorkbook";
-import { cleanPassportField } from "./passportExpiry";
+import { indiaCalendarDate } from "./referenceTimePolicy";
 
 const WORKBOOK_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
@@ -87,25 +96,29 @@ function buildTicketingExport(tickets: PassengerExportSourceTicket[]) {
   };
 }
 
-export function mapPassengerExportRow(row: PassengerExportSourceRow): PassengerExportSortableRow {
-  let passport = { dateOfBirth: "", expiryDate: "", issueDate: "", number: "" };
-  if (row.encryptedPassportPayload) {
-    try {
-      const decrypted = decryptPassportDetails(row.encryptedPassportPayload);
-      passport = {
-        dateOfBirth: cleanPassportField(decrypted.dateOfBirth),
-        expiryDate: cleanPassportField(decrypted.expiryDate),
-        issueDate: cleanPassportField(decrypted.issueDate),
-        number: cleanPassportField(decrypted.number),
-      };
-    } catch (error) {
-      // One unreadable payload exports blank passport cells; a missing key would blank every row.
-      if (error instanceof EncryptionConfigurationError) {
-        throw error;
-      }
-      passport = { dateOfBirth: "", expiryDate: "", issueDate: "", number: "" };
-    }
+interface PassportReading {
+  fields: PassportFields;
+  unreadable: boolean;
+}
+
+/** One unreadable payload is one guest without details; a missing key would blank every guest. */
+function readPassportDetails(encryptedPayload: string): PassportReading {
+  if (!encryptedPayload) {
+    return { fields: {}, unreadable: false };
   }
+  try {
+    const { encryptedAt: _encryptedAt, ...details } = decryptPassportDetails(encryptedPayload);
+    return { fields: knownPassportFields(details), unreadable: false };
+  } catch (error) {
+    if (error instanceof EncryptionConfigurationError) {
+      throw error;
+    }
+    return { fields: {}, unreadable: true };
+  }
+}
+
+export function mapPassengerExportRow(row: PassengerExportSourceRow): PassengerExportSortableRow {
+  const { fields } = readPassportDetails(row.encryptedPassportPayload);
   return {
     contactNo: row.contactNo,
     createdAt: row.createdAt,
@@ -117,7 +130,15 @@ export function mapPassengerExportRow(row: PassengerExportSourceRow): PassengerE
     hotelAllocation: row.hotelAllocation,
     isMinor: row.isMinor,
     parentalConsentReceived: row.parentalConsentReceived,
-    passport,
+    passport: {
+      dateOfBirth: fields.dateOfBirth,
+      expiryDate: fields.expiryDate,
+      issueDate: fields.issueDate,
+      nationality: fields.nationality,
+      number: fields.number,
+      placeOfIssue: fields.placeOfIssue,
+      sex: fields.sex,
+    },
     paymentType: row.paymentType,
     roomType: row.roomType,
     sourceDealerCode: row.sourceDealerCode,
@@ -134,11 +155,55 @@ export function mapPassengerExportRow(row: PassengerExportSourceRow): PassengerE
     travelBatchCode: row.travelBatchCode,
     travelBatchId: row.travelBatchId,
     travelBatchReference: row.travelBatchReference,
+    travelDate: row.travelDate,
+    travelEndDate: row.travelEndDate,
     travelHub: row.travelHub,
     visa: row.visa,
     visaRequired: row.visaRequired,
     visaStatus: row.visaStatus,
     willingToGo: row.cancellation || row.lastMinuteDrop ? "UNABLE TO GO" : "CONFIRMED",
+  };
+}
+
+const PASSPORT_NUMBER_SPACES = /\s+/g;
+
+export function passportFactsOf(row: PassengerExportPassportRow): PassportFacts {
+  return {
+    ...readPassportDetails(row.encryptedPassportPayload),
+    checkReason: row.passportCheck.reason,
+    checkStatus: row.passportCheck.status,
+    hasScan: row.passportCheck.hasScan,
+    travelDate: row.travelDate,
+  };
+}
+
+/**
+ * A guest as the exceptions sheet needs them. The passport number and the birth date stop here:
+ * the stored source chunk holds only what is wrong, and a hash that finds a shared number.
+ */
+export function mapPassportExceptionRow(
+  row: PassengerExportSourceRow,
+  today: string
+): PassengerExportSortableRow {
+  const facts = {
+    ...passportFactsOf(row),
+    hasNameParts: Boolean(clean(row.surname) || clean(row.givenName)),
+  };
+  const number = facts.fields.number?.replace(PASSPORT_NUMBER_SPACES, "").toUpperCase();
+  return {
+    contactNo: row.contactNo,
+    createdAt: row.createdAt,
+    exception: {
+      numberHash: number ? hash(number) : undefined,
+      problems: passportProblems(facts, today),
+      status: PASSPORT_READINESS_LABELS[passportReadiness(facts)],
+    },
+    fullName: row.fullName,
+    givenName: row.givenName,
+    sourceRowNumber: row.sourceRowNumber,
+    sourceSheet: row.sourceSheet,
+    surname: row.surname,
+    travelBatchReference: row.travelBatchReference,
   };
 }
 
@@ -322,7 +387,10 @@ async function downloadSourceChunks(
 async function finalizePassengerExport(
   ctx: ActionCtx,
   args: PassengerExportWorkerArgs,
-  operation: { jobCode?: string; rowsProcessed: number; sourceChunkCount?: number }
+  operation: Pick<
+    Doc<"passengerExportOperations">,
+    "jobCode" | "rowsProcessed" | "sourceChunkCount" | "verifiedPassportsOnly"
+  >
 ) {
   if (!operation.jobCode) {
     throw new ConvexError("Passenger export source identity is incomplete");
@@ -343,7 +411,8 @@ async function finalizePassengerExport(
       args.exportKind,
       operation.jobCode,
       rowsFromJsonLines(mergedPath),
-      workbookPath
+      workbookPath,
+      indiaCalendarDate(Date.now())
     );
     if (file.rowCount !== operation.rowsProcessed) {
       throw new ConvexError("Passenger export workbook row count does not match its manifest");
@@ -360,14 +429,16 @@ async function finalizePassengerExport(
     await ctx.runMutation(internal.crm.imports.completePassengerExportOperation, {
       leaseId: args.leaseId,
       operationId: args.operationId,
-      rowsProcessed: operation.rowsProcessed,
+      rowsProcessed: file.listedCount,
     });
     try {
       await ctx.runMutation(internal.crm.imports.logPassengerExport, {
         access: args.access,
         exportKind: args.exportKind,
         jobCardId: args.jobCardId,
-        rowCount: operation.rowsProcessed,
+        rowCount: file.listedCount,
+        verifiedPassportsOnly:
+          args.exportKind === "exceptions" ? undefined : exportsVerifiedPassportsOnly(operation),
       });
     } catch (activityError) {
       console.error("Failed to log completed passenger export:", activityError);
@@ -413,8 +484,16 @@ async function processPassengerExportPages(
       maximumRowsRead: CRM_LIST_MAX_ROWS_READ,
       numItems: PASSENGER_EXPORT_SOURCE_PAGE_SIZE,
     },
+    verifiedPassportsOnly: exportsVerifiedPassportsOnly(operation),
   });
-  const rows = page.page.map(mapPassengerExportRow).sort(passengerExportSourceOrder);
+  const today = indiaCalendarDate(Date.now());
+  const rows = page.page
+    .map((row) =>
+      args.exportKind === "exceptions"
+        ? mapPassportExceptionRow(row, today)
+        : mapPassengerExportRow(row)
+    )
+    .sort(passengerExportSourceOrder);
   const storageId = await ctx.storage.store(
     new Blob([serializePassengerExportChunk(rows)], { type: "application/x-ndjson" })
   );

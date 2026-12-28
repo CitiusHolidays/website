@@ -18,7 +18,7 @@ import {
 } from "./inboundIntentPreparation";
 import {
   executeAiProviderOrchestration,
-  executeRazorpayNewOrderOrchestration,
+  executeCashfreeNewOrderOrchestration,
 } from "./majorCapabilityPreparation";
 import {
   prepareWorkflowNotificationBoundary,
@@ -203,8 +203,8 @@ export async function executeProductionTestRecipe(
       );
       return;
     }
-    case "razorpay_new_order": {
-      await executeRazorpayNewOrderOrchestration<{ id: string }, { id: string }>(
+    case "cashfree_new_order": {
+      await executeCashfreeNewOrderOrchestration<{ id: string }, { id: string }>(
         {
           checkout: {
             totalAmount: 125_000,
@@ -213,10 +213,11 @@ export async function executeProductionTestRecipe(
               email: "recording-boundary@example.invalid",
               id: "account-redacted",
               name: "Account owner",
+              phoneNumber: "phone-redacted",
             },
           },
           currency: "INR",
-          receipt: "rcpt_recording1234",
+          orderId: "cit_bk_recording1234",
           travelers: 1,
         },
         {
@@ -228,7 +229,7 @@ export async function executeProductionTestRecipe(
           },
           createProviderOrder: async (prepared) => {
             await record(
-              `Razorpay new-order request suppressed; currency=${prepared.currency}; amount=positive; receipt=redacted`
+              `Cashfree new-order request suppressed; currency=${prepared.currency}; amount=positive; customer=redacted`
             );
             return { id: "recorded-provider-order" };
           },

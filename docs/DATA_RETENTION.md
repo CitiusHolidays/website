@@ -10,12 +10,13 @@ anonymised until an Admin has reviewed that job's dry-run report and switched it
 | Office access logs (`activityLogs`) | 1 year | `purge_activity_logs`, `jobs.purge_activity_logs` | Deletes the log rows |
 | Website enquiries that never became a Query | 2 years | `purge_unconverted_enquiries`, `jobs.purge_unconverted_enquiries` | Deletes `pending` and `dismissed` inbound intents and their bell rows |
 | Customer accounts | Until deleted, or 3 years idle | `purge_inactive_customer_accounts`, `jobs.purge_inactive_customer_accounts` | Deletes the sign-in, sessions, live verification tokens, profile (and its archived duplicates), identity links and journey entitlements; detaches bookings and strips their identity documents; keeps trip feedback comments without the person and deletes their photos |
-| Bookings and invoices | 8 years | `retire_financial_records`, `jobs.retire_financial_records` | Anonymises website bookings; deletes CRM invoices |
+| Bookings, invoices and payment links | 8 years | `retire_financial_records`, `jobs.retire_financial_records` | Anonymises website bookings; deletes CRM invoices with their payment links and what Cashfree notified about those |
 | Traveller records | 3 years after the trip | `anonymise_past_travellers`, `jobs.anonymise_past_travellers` | Anonymises the traveller; keeps the row |
 | Passport scans | 90 days after the trip | `purge_passport_scans`, `jobs.purge_passport_scans` | Deletes the scan file and the encrypted passport details |
 | Traveller feedback | 3 years | `purge_old_feedback`, `jobs.purge_old_feedback` | Deletes the response and its photos in storage |
 | Field passport views (`fieldPassportAccessAudit`) | 1 year after the trip | `purge_field_passport_audit`, `jobs.purge_field_passport_audit` | Deletes the audit row (this job already existed and stays on) |
 | Customer app sign-in requests (`customerAppSignInLinks`) | 1 day | `purge_customer_app_sign_in_links`, `jobs.purge_customer_app_sign_in_links` | Deletes the request (address, device and link digests) and the link's Better Auth verification row, which holds the address; on by default |
+| Passport Name Scans (`passportNameScanRuns`, `passportNameScanResults`, `passportNameScanApplications`) | 30 days after the scan last started | `purge_passport_name_scans`, `jobs.purge_passport_name_scans` | Deletes the scan's result rows (ordinal, Drive file id, the name read, the other passport fields encrypted while the row waits for review, warnings), their application records, and then the run; runs by default once the catalog migration initialises it (ADR 0021, ADR 0022) |
 
 Only the Operations Head and Admin read the field passport view log
 (`crm/fieldPassports:listFieldPassportAccess`), shown on the Job Card as the **Passport views**
@@ -47,8 +48,8 @@ panel.
   gender, given name and surname, special requests, companions, hotel allocation, biometric
   appointment, the traveller's own guardian links, the minor flag with its "Parental consent
   received" mark, unresolved guardian names, import key and import names (dealer, RSO, SO,
-  description), the marketing consent note, and the passport expiry copy. Passport details and scans
-  still left are deleted; meal preference rows are deleted; rooming, seat and visa notes and the
+  description), the marketing consent note, and the copies of the passport expiry and check. Passport details and scans
+  still left are deleted, and so are the encrypted details of them in Passport Name Scan rows; meal preference rows are deleted; rooming, seat and visa notes and the
   rooming "sharing with" text are cleared; the traveller's bell rows are deleted.
   `foodPreference` and `roomType` are required fields that feed the Job Card's meal and room
   counts, so they stay. Tickets keep their number as a financial reference. A minor on a later
@@ -57,11 +58,15 @@ panel.
   consents recorded for a minor, the app invites issued to a traveller and the traveller's checklist
   ticks are deleted when that traveller is anonymised. A parent who deletes their account takes their consent records with it.
 - **Passport scans.** The whole `passportDetails` row goes: the encrypted payload, number hash,
-  last four digits, expiry date and file name. The last four digits only help staff recognise the
+  last four digits, expiry date, file name, the Drive file id of the scan the details were read
+  from, and the staff check with who made it
+  ([ADR 0022](adr/0022-passport-details-from-the-scan-and-a-staff-check.md)). The last four digits only help staff recognise the
   right passport while it is in use; once the scan is gone there is nothing to recognise. The
-  traveller keeps the content-free status word (`passportStatus`, such as `Received`). A rendered
-  document preview of the scan is deleted with it.
-- **Bookings.** Amounts, status, currency, traveller count, the trip and the Razorpay order and
+  traveller keeps the content-free status word (`passportStatus`, such as `Received`), and loses the
+  copy of the check (`passportCheckStatus`), so it never shows Verified for a deleted passport. A
+  rendered document preview of the scan is deleted with it, and so are the encrypted details that
+  Passport Name Scan rows still hold of the same passport.
+- **Bookings.** Amounts, status, currency, traveller count, the trip and the provider's order and
   payment ids stay as the payment record. Removed: traveller details, notes, the payment
   signature, the account link (replaced by `retention:anonymised`) and the booking's journey
   entitlements. A booking is past the period when both its booking date and its trip's end are.
@@ -69,7 +74,17 @@ panel.
   creation date and its Job Card's trip end are more than 8 years ago; an undated Job Card keeps
   its invoices, and so does an invoice whose Job Card is gone (its dates are unknown). A booking
   whose trip is gone is kept for the same reason. The CRM finance metrics are told about each
-  deletion.
+  deletion. An invoice also stays while one of its payment links changed within the 8 years.
+- **Payment links** (`paymentLinks`). A row holds personal data: the customer's name, what the
+  payment was for (typed by staff), the last four digits of the phone, an email hint such as
+  `a•••@example.com`, and a keyed digest of the full phone and email. The full phone and email are
+  never stored. It also holds the amounts, the link's address and the staff member who made it. A
+  link is deleted with its invoice. If the invoice is already gone, the link goes once it has not
+  changed for 8 years and its Job Card's trip ended more than 8 years ago. With no Job Card either,
+  it goes only if no payment was ever recorded on it. An undated Job Card keeps it.
+- **Payment link notifications** (`paymentLinkFacts`). Ids, amounts and states from Cashfree, with
+  no personal data. They go with their link. One that belongs to no link here goes 8 years after it
+  arrived.
 - **Customer accounts.** Activity is the latest of the profile's `updatedAt` (rewritten at every
   sign-in by `authSync.syncFromIdentity`), the Better Auth user's dates, any session, and any
   booking or journey entitlement, across every identity id of the account (canonical and legacy
@@ -95,13 +110,49 @@ panel.
   so an extended trip keeps its rows longer. A trip that has lost its dates keeps its rows and is
   looked at again after 30 days. A row whose Job Card is gone keeps the close it recorded.
 
+- **Passport Name Scans.** A scan keeps only what staff need to review it: the file's place in
+  the folder (shown as "Passport 12 of 42"), the Drive file id and version, the surname and given
+  names read, where they came from, the other passport fields as ciphertext with the names of the
+  fields read, warning codes, the review state and revision, and who applied
+  a row to which traveller (`passportNameScanApplications`, kept apart from the review state so a
+  re-read keeps it). Drive file names, machine-readable text and the OCR text are
+  never stored (ADR 0021, ADR 0022). The encrypted details stay only while the row waits for review:
+  they go when it is applied or dismissed, when its file leaves the folder, and when the passport or
+  the guest they belong to is deleted or anonymised, by staff or by the jobs above
+  (`crm/passportScanRowDetails`). When only a passport goes, a row that was merely suggested for its
+  guest keeps its details if it holds another number, because it is then another passport. After a guest
+  is gone, scanning the same folder again reads their file's name but stores no details from it
+  (`keepsNoDetails`) until Drive says that the file changed. Deleting a Job Card deletes its scans, rows
+  and application records at once. Three limits: a row that nothing ties to the deleted guest keeps its
+  details until the 30 days are up; a file that changes in Drive, by a rename too, brings its details
+  back into the row; and a new scan after the 30 days, or of another folder, reads whatever is still in
+  Drive. So delete the file there too. Names staff
+  apply live on in the traveller row, and the details saved with them, with the Drive file id, in
+  `passportDetails`, each under its own rule. Scanning the same folder again
+  reuses the scan and restarts its 30 days, counted as exact time from the start, not office
+  dates. This job's standard state is on, like the sign-in request
+  job, because the data exists only for one review. On a target whose control plane is already
+  active it resolves Paused until `migrateOperationalControlCatalog` (or an Admin) initialises it,
+  so that migration is a required release step (see the Google Drive runbook). Pausing it keeps
+  scans until it is switched back on. A scan with more than 500 rows keeps its run row until a later page deletes the rest
+  (`rows_deleted_run_kept`).
+- **Passport Name Scan temporary copies.** Each temporary Google Doc the scan creates for OCR is
+  recorded (`passportNameScanTempDocs`: Drive file id, the account and connection generation that
+  created it, the run, the time) before it is exported. The record is deleted only once Google
+  confirms the Doc is gone (or answers 404), or an exact Admin confirms in Settings that they
+  deleted it in Drive; never by retention, so a copy is never forgotten. A copy left in an account
+  that is no longer connected, or one Drive refused to delete on 20 automatic tries, stays recorded
+  and is shown to Admins in Settings to delete by hand in Drive.
+
 ## Running the dry-run reports
 
 Every rule has an internal dry-run query, `<module>:dryRun`, with
 `{ asOf, cursor, secret }`. It returns content-free counts for one page:
 `{ counts, continueCursor, isDone }`. `secret` is the deployment's `MIGRATION_SECRET`; a wrong
 secret is refused before anything is read. Outcomes starting with `deleted` or `anonymised` are
-what the job would change; `kept_*` and `already_*` are left alone.
+what the job would change; `kept_*` and `already_*` are left alone. `payment_link_follows_invoice`
+and `payment_link_fact_follows_link` are not decided on their own: they stay or go with that invoice
+or link. A dry run counts such a row there even when its invoice is counted as `deleted_invoice`.
 
 The summary action adds up the pages in one call:
 
@@ -119,12 +170,13 @@ pages (default 50, at most 200). If `isDone` is false, run it again with the ret
 | `purge_activity_logs` | `crm/retention/activityLogs:dryRun` | 200 | `deleted` |
 | `purge_unconverted_enquiries` | `crm/retention/enquiries:dryRun` | 100 | `deleted`, `kept_converted` |
 | `purge_inactive_customer_accounts` | `crm/retention/customerAccounts:dryRun` | 20 | `deleted_account`, `kept_active`, `kept_staff`, `kept_sacred_bharat`, `kept_archived_duplicate`, `kept_too_many_links` |
-| `retire_financial_records` | `crm/retention/financialRecords:dryRun` | 50 | `anonymised_booking`, `already_anonymised_booking`, `kept_booking_recent`, `kept_booking_undated`, `kept_booking_no_trip`, `deleted_invoice`, `kept_invoice_trip_recent`, `kept_invoice_undated`, `kept_invoice_no_job_card` |
+| `retire_financial_records` | `crm/retention/financialRecords:dryRun` | 50 | `anonymised_booking`, `already_anonymised_booking`, `kept_booking_recent`, `kept_booking_undated`, `kept_booking_no_trip`, `deleted_invoice`, `kept_invoice_trip_recent`, `kept_invoice_undated`, `kept_invoice_no_job_card`, `kept_invoice_payment_link_recent`, `deleted_payment_link`, `payment_link_follows_invoice`, `kept_payment_link_recent`, `kept_payment_link_trip_recent`, `kept_payment_link_undated`, `kept_payment_link_no_job_card`, `deleted_payment_link_fact`, `payment_link_fact_follows_link` |
 | `anonymise_past_travellers` | `crm/retention/travellers:dryRun` | 25 | `anonymised`, `already_anonymised`, `kept_trip_recent`, `kept_undated`, `kept_no_job_card` |
 | `purge_passport_scans` | `crm/retention/passportScans:dryRun` | 50 | `deleted`, `kept_trip_recent`, `kept_undated`, `kept_no_job_card`, `kept_no_traveller` |
 | `purge_old_feedback` | `crm/retention/feedback:dryRun` | 50 | `deleted_traveller_feedback` |
 | `purge_field_passport_audit` | `crm/fieldPassportAuditRetention:dryRun` | 100 | `deleted`, `kept_trip_recent`, `kept_undated` |
 | `purge_customer_app_sign_in_links` | `crm/customerAppSignInRetention:dryRun` | 200 | `deleted` |
+| `purge_passport_name_scans` | `crm/passportNameScanRetention:dryRun` | 4 runs (up to 500 rows each) | `deleted`, `rows_deleted_run_kept` |
 
 Name the exact deployment before running anything against it. A dry run on Development or a
 Preview is not evidence for Production; Production needs its own explicit approval and its own

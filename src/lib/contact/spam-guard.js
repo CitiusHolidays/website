@@ -4,6 +4,7 @@ export const MIN_FORM_SECONDS = 3;
 /** Reject stale timing tokens (replay / scraped payloads). */
 const MAX_FORM_AGE_MS = 24 * 60 * 60 * 1000;
 
+/** Whole phrases of a sales pitch. A word a traveller may write, like casino or forex, isn't one. */
 const SPAM_KEYWORDS = [
   "seo services",
   "search engine optimization",
@@ -11,22 +12,23 @@ const SPAM_KEYWORDS = [
   "backlink",
   "cryptocurrency",
   "bitcoin",
-  "forex",
-  "casino",
+  "forex trading",
+  "forex signals",
+  "online casino",
+  "casino bonus",
   "viagra",
   "cialis",
   "weight loss pill",
-  "web design agency",
-  "digital marketing agency",
+  "web design services",
+  "digital marketing services",
   "increase your traffic",
   "rank on google",
   "link building",
 ];
 
 const URL_PATTERN = /https?:\/\/|www\./gi;
-const NUMERIC_EMAIL_LOCAL_PART_PATTERN = /^\d{8,}$/;
 const SPAM_KEYWORD_PATTERN = new RegExp(
-  SPAM_KEYWORDS.map((keyword) => keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"),
+  `\\b(?:${SPAM_KEYWORDS.map((keyword) => keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})(?:s|ing)?\\b`,
   "i"
 );
 
@@ -90,10 +92,11 @@ export function validateFormTiming(formLoadedAt) {
   }
 
   const ageMs = Date.now() - loadedAt;
-  if (ageMs < MIN_FORM_SECONDS * 1000) {
+  // A time still to come means the visitor's clock runs ahead of ours, so it can't tell their speed.
+  if (ageMs >= 0 && ageMs < MIN_FORM_SECONDS * 1000) {
     return { ok: false, reason: "too_fast" };
   }
-  if (ageMs > MAX_FORM_AGE_MS) {
+  if (Math.abs(ageMs) > MAX_FORM_AGE_MS) {
     return { ok: false, reason: "expired" };
   }
 
@@ -128,11 +131,6 @@ export function detectSpamContent({ name, email, subject, message }) {
 
   if (message.length > 80 && message === message.toUpperCase()) {
     return { reason: "shouting", spam: true };
-  }
-
-  const localPart = email.split("@")[0] || "";
-  if (NUMERIC_EMAIL_LOCAL_PART_PATTERN.test(localPart)) {
-    return { reason: "numeric_email", spam: true };
   }
 
   return { spam: false };

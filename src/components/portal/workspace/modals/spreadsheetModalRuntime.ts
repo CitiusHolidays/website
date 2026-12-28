@@ -67,6 +67,7 @@ interface PassengerExportState {
   isExporting: boolean;
   isLoading: boolean;
   jobCardId: string;
+  verifiedPassportsOnly: boolean;
 }
 
 export const PASSENGER_EXPORT_INITIAL: PassengerExportState = {
@@ -75,6 +76,7 @@ export const PASSENGER_EXPORT_INITIAL: PassengerExportState = {
   isExporting: false,
   isLoading: false,
   jobCardId: "",
+  verifiedPassportsOnly: true,
 };
 
 export interface SpreadsheetImportIssueRow {
@@ -90,6 +92,8 @@ export interface SpreadsheetImportPreviewRow {
   foodPreference?: string;
   fullName?: string;
   id: Key;
+  /** What the preview says about the row, for example about the guest's saved passport details. */
+  message?: string;
   passport?: { number?: string };
   roomType?: string;
   sourceRowNumber?: number;

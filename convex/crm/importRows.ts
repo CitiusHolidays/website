@@ -1,7 +1,7 @@
 "use node";
 
 import type { Infer } from "convex/values";
-import { encryptPassportDetails, hash } from "../lib/encryption";
+import { encryptPassportDetails, hash, passportNumberFacts } from "../lib/encryption";
 import { resolveRoomCategory } from "../lib/roomTypes";
 import { propertiesWhen } from "../lib/runtimeValues";
 import { PASSENGER_IMPORT_BATCH_SIZE } from "./importBatchPolicy";
@@ -10,6 +10,8 @@ import {
   internalPassengerImportRow as internalPassengerImportRowDefinition,
   publicPassengerImportRow as publicPassengerImportRowDefinition,
 } from "./importRowValidators";
+import { UNKNOWN_PASSPORT_VALUE } from "./lib/passportFields";
+import type { publicSheetMateValidator } from "./passengerImportMatching";
 import { normalizePassportExpiryDate } from "./passportExpiry";
 import { normalizeIsoDate } from "./travellerGuardianPolicy";
 
@@ -46,6 +48,12 @@ function clean(value?: string) {
   return String(value ?? "").trim();
 }
 
+/** A value the parser or a caller filled with the UNKNOWN placeholder is absent. */
+function knownPassportText(value?: string) {
+  const text = clean(value);
+  return text.toUpperCase() === UNKNOWN_PASSPORT_VALUE ? "" : text;
+}
+
 function normalizePassengerGender(gender: PublicPassengerImportRow["gender"]) {
   if (gender === "M" || gender === "male") {
     return "Male" as const;
@@ -57,22 +65,59 @@ function normalizePassengerGender(gender: PublicPassengerImportRow["gender"]) {
 }
 
 function normalizePassport(passport: PublicPassengerImportRow["passport"], passportNumber: string) {
+  const dateOfBirth = knownPassportText(passport?.dateOfBirth);
+  const issueDate = knownPassportText(passport?.issueDate);
+  const expiryDate = knownPassportText(passport?.expiryDate);
+  const nationality = knownPassportText(passport?.nationality);
   const hasPassportDetails = Boolean(
-    passportNumber ||
-      clean(passport?.dateOfBirth) ||
-      clean(passport?.issueDate) ||
-      clean(passport?.expiryDate) ||
-      clean(passport?.nationality)
+    passportNumber || dateOfBirth || issueDate || expiryDate || nationality
   );
   if (!hasPassportDetails) {
     return null;
   }
   return {
-    dateOfBirth: clean(passport?.dateOfBirth) || "UNKNOWN",
-    expiryDate: clean(passport?.expiryDate) || "UNKNOWN",
-    issueDate: clean(passport?.issueDate),
-    nationality: clean(passport?.nationality) || "UNKNOWN",
-    number: passportNumber || "UNKNOWN",
+    dateOfBirth: dateOfBirth || UNKNOWN_PASSPORT_VALUE,
+    expiryDate: expiryDate || UNKNOWN_PASSPORT_VALUE,
+    issueDate,
+    nationality: nationality || UNKNOWN_PASSPORT_VALUE,
+    number: passportNumber || UNKNOWN_PASSPORT_VALUE,
+  };
+}
+
+/** What finds a guest by a passport number, for the numbers of a sheet's other batches. */
+export type PublicSheetMate = Infer<typeof publicSheetMateValidator>;
+
+/** What the browser says of the sheet's rows that come in other batches, as the preview reads it. */
+export function prepareOtherRows({
+  otherPassportNumbers = [],
+  otherRows = [],
+}: {
+  otherPassportNumbers?: string[];
+  otherRows?: PublicSheetMate[];
+}) {
+  return {
+    otherPassportNumbers: otherPassportNumbers.map((number) => sheetPassportNumber(clean(number))),
+    otherRows: otherRows.map(({ dateOfBirth, passportNumber, ...row }) => ({
+      ...row,
+      ...sheetPassportNumber(clean(passportNumber)),
+      ...propertiesWhen(dateOfBirth, () => ({ birthDate: dateOfBirth })),
+    })),
+  };
+}
+export type OtherRowsOfSheet = ReturnType<typeof prepareOtherRows>;
+
+function sheetPassportNumber(passportNumber: string) {
+  const { lastFour: passportLastFour, passportNumberHash } = passportNumberFacts(passportNumber);
+  const passportNumberSpacedHash = hash(passportNumber.toUpperCase());
+  return {
+    passportLastFour,
+    passportNumberHash,
+    ...propertiesWhen(
+      passportNumberHash && passportNumberSpacedHash !== passportNumberHash,
+      () => ({
+        passportNumberSpacedHash,
+      })
+    ),
   };
 }
 
@@ -81,8 +126,7 @@ export function preparePassengerRows(
 ): InternalPassengerImportRow[] {
   return rows.map((row) => {
     const { passport, sourceStatus: _sourceStatus, ...rest } = row;
-    const passportNumber = clean(passport?.number);
-    const passportNumberHash = passportNumber ? hash(passportNumber.toUpperCase()) : undefined;
+    const passportNumber = knownPassportText(passport?.number);
     const normalizedPassport = normalizePassport(passport, passportNumber);
 
     const roomType = row.roomType === undefined ? undefined : resolveRoomCategory(row.roomType);
@@ -104,9 +148,8 @@ export function preparePassengerRows(
       passportContentFingerprint: normalizedPassport
         ? hash(JSON.stringify(normalizedPassport))
         : undefined,
-      passportExpiryDate: normalizePassportExpiryDate(clean(passport?.expiryDate)),
-      passportLastFour: passportNumber ? passportNumber.slice(-4) : undefined,
-      passportNumberHash,
+      passportExpiryDate: normalizePassportExpiryDate(knownPassportText(passport?.expiryDate)),
+      ...sheetPassportNumber(passportNumber),
       // SAFETY: roomType is selected from the canonical room-type aliases immediately above.
       roomType: roomType as InternalPassengerImportRow["roomType"],
     };

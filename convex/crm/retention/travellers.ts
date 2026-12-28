@@ -21,6 +21,7 @@ import {
 import { RETENTION_PERIODS, retentionCutoff, tripRetentionVerdict } from "../lib/retentionSchedule";
 import { tripEndLookup } from "../lib/retentionTrips";
 import { buildTravellerListSearchText, markListSearchDirty } from "../listSearch";
+import { forgetScannedDetails } from "../passportScanRowDetails";
 import { NO_MINOR_STATUS } from "../travellerGuardianConsent";
 
 /**
@@ -29,7 +30,7 @@ import { NO_MINOR_STATUS } from "../travellerGuardianConsent";
  * visa outcomes and invoices still add up. The name becomes a placeholder; contact details,
  * gender, special requests, companions, hotel allocation, the traveller's own guardian links,
  * minor flag with its parental consent mark, import names and notes are removed; passport details and scans still left are
- * deleted; meal preference rows are deleted; rooming, seat and visa notes are cleared. Customer
+ * deleted, with the encrypted details that rows of a Passport Name Scan hold of them; meal preference rows are deleted; rooming, seat and visa notes are cleared. Customer
  * app records go with the trip records they cover (owner decision, 7 Nov 2026, ADR 0020): the
  * parental consents recorded for a minor and the app invites issued to a traveller are deleted,
  * and so are the traveller's checklist ticks.
@@ -100,6 +101,7 @@ async function stripDependents(ctx: MutationCtx, traveller: Doc<"travellers">) {
       await ctx.db.delete("passportDetails", passport._id);
       await deleteStorageWhenUnreferenced(ctx, passport.storageId);
     }),
+    forgetScannedDetails(ctx, { guestLeaves: true, passports, traveller }),
     ...meals.map((meal) => ctx.db.delete("mealPreferences", meal._id)),
     ...rooming.map((entry) =>
       ctx.db.patch("roomingListEntries", entry._id, { notes: undefined, sharingWith: undefined })
@@ -137,6 +139,7 @@ async function anonymiseTraveller(ctx: MutationCtx, traveller: Doc<"travellers">
     hotelAllocation: undefined,
     importKey: undefined,
     marketingConsentNote: undefined,
+    passportCheckStatus: undefined,
     passportExpiryDate: undefined,
     retentionAnonymisedAt: complete ? now : undefined,
     sourceDealerName: undefined,

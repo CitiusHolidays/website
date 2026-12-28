@@ -14,6 +14,7 @@ import {
   requireStaff,
 } from "./lib";
 import { mapInBoundedBatches } from "./paginationPolicy";
+import { assertTotalSeatsFit } from "./pnrSeatRules";
 import { assertStillAsSeen, type SeenValues, seenLink, seenNumber, seenText } from "./seenValues";
 import { assertPnrInGroup, loadWritableJob, requireWritableJob } from "./tourManagerGroupScope";
 
@@ -109,6 +110,8 @@ export async function handleUpdatePnr(
     route: seenText("Route", pnr.route),
     totalSeats: seenNumber("Total Seats", pnr.totalSeats),
   });
+
+  await assertTotalSeatsFit(ctx, pnr, args.totalSeats);
 
   const patch: RuntimeObject = { updatedAt: Date.now() };
   if (args.pnrCode !== undefined) {

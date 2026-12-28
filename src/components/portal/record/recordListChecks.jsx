@@ -30,12 +30,19 @@ import { isSharedRecordKind } from "./recordNames";
 
 /** What every list whose row opens its record must do. Each recordLists test file checks its share. */
 
-function serve({ pages, read, readsFor, rowFor, rows, source }, listed = rows, role = "Admin") {
+function serve(
+  { answers, pages, read, readsFor, rowFor, rows, source },
+  listed = rows,
+  role = "Admin"
+) {
   const cut = (row) => rowFor?.(row, role) ?? row;
   const one = (args) => {
     const asked = new Set(Object.values(args));
     return rows.find((row) => asked.has(row.id));
   };
+  if (answers) {
+    server.onCall = (name) => answers[name];
+  }
   server.pages = { ...pages, [source]: listed.map(cut) };
   server.reads = readsFor?.(role) ?? {};
   if (read) {

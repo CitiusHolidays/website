@@ -85,7 +85,7 @@ const RISK_DEFINITIONS: readonly RiskDefinition[] = [
   },
   {
     commands: ["bun run convex:typecheck", "bun run test"],
-    pattern: /(payment|razorpay|reconciliation)/i,
+    pattern: /(payment|cashfree|reconciliation)/i,
     tag: "payments",
   },
   {

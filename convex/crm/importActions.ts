@@ -2,15 +2,17 @@
 
 import { randomUUID } from "node:crypto";
 import { makeFunctionReference, type PaginationOptions } from "convex/server";
-import { ConvexError, v } from "convex/values";
+import { ConvexError, type Infer, v } from "convex/values";
+import type { PassengerExportPassportCounts } from "../../src/lib/portal/passengerExportContract";
 import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { type ActionCtx, action, internalAction } from "../_generated/server";
 import { portalAccessArgumentValidator } from "../lib/importContractValidators";
-import type { RuntimeValue } from "../lib/runtimeValues";
+import { propertiesWhen, type RuntimeValue } from "../lib/runtimeValues";
 import {
   passengerExportDownloadValidator,
   passengerExportOperationResultValidator,
+  passengerExportPassportCountsValidator,
   passengerImportCommitResultValidator,
   passengerImportPreviewResultValidator,
 } from "./importReturnContracts";
@@ -19,12 +21,15 @@ import {
   exportKindValidator,
   IMPORT_BATCH_SIZE,
   mergeRoomSummaries,
+  type OtherRowsOfSheet,
+  prepareOtherRows,
   preparePassengerRows,
   publicPassengerImportRow,
 } from "./importRows";
 import { IMPORT_WORKER_CONCURRENCY, mapWithConcurrency } from "./importWorkerPolicy";
 import type { PortalAccess } from "./lib";
 import { CRM_LIST_MAX_ROWS_READ } from "./paginationPolicy";
+import { countPassengerExportPassportsAction } from "./passengerExportCounts";
 import { continuePassengerExportRef } from "./passengerExportFunctionReferences";
 import { PASSENGER_EXPORT_SOURCE_PAGE_SIZE } from "./passengerExportPolicy";
 import { continuePassengerExportAction } from "./passengerExportWorker";
@@ -32,6 +37,7 @@ import {
   commitPassengerImportAction,
   type PassengerImportCommitResult,
 } from "./passengerImportCommit";
+import { publicSheetMateValidator } from "./passengerImportMatching";
 import type { PassengerImportPreview } from "./passengerImportRows";
 import { canManagePassengerKinds, canViewPassengerKinds } from "./passengerKindPolicy";
 
@@ -43,7 +49,8 @@ const previewPassengerImportRowsRef = makeFunctionReference<
     access: PortalAccess;
     jobCardId: Id<"jobCards">;
     rows: ReturnType<typeof preparePassengerRows>;
-  },
+    sourceDigest?: string;
+  } & OtherRowsOfSheet,
   PassengerImportPreview
 >("crm/imports:previewPassengerImportRows");
 
@@ -88,38 +95,48 @@ export function passengerExportPaginationOptions(cursor: string | null): Paginat
 export const previewPassengerImport = action({
   args: {
     jobCardId: v.id("jobCards"),
+    otherPassportNumbers: v.optional(v.array(v.string())),
+    otherRows: v.optional(v.array(publicSheetMateValidator)),
     rows: v.array(publicPassengerImportRow),
+    sourceDigest: v.optional(v.string()),
   },
-  handler: async (
-    ctx,
-    args
-  ): Promise<{ roomSummary: Record<string, number>; rows: PassengerImportPreview["rows"] }> => {
+  handler: async (ctx, args): Promise<Infer<typeof passengerImportPreviewResultValidator>> => {
     if (args.rows.length > IMPORT_BATCH_SIZE) {
       throw new ConvexError(`Passenger import previews cannot exceed ${IMPORT_BATCH_SIZE} rows`);
     }
     const access = await requireImportAccess(ctx, args.rows);
     const preparedRows = preparePassengerRows(args.rows);
     const batches = chunkRows(preparedRows, IMPORT_BATCH_SIZE);
+    const otherRowsOfSheet = prepareOtherRows(args);
+    const { sourceDigest } = args;
     let roomSummary: Record<string, number> = {};
 
     const batchResults = await mapWithConcurrency(batches, IMPORT_WORKER_CONCURRENCY, (batch) =>
       ctx.runQuery(previewPassengerImportRowsRef, {
+        ...otherRowsOfSheet,
         access,
         jobCardId: args.jobCardId,
         rows: batch,
+        ...propertiesWhen(sourceDigest, () => ({ sourceDigest })),
       })
     );
     for (const result of batchResults) {
       roomSummary = mergeRoomSummaries(roomSummary, result.roomSummary ?? {});
     }
 
-    return { roomSummary, rows: batchResults.flatMap((result) => result.rows) };
+    return {
+      roomSummary,
+      rows: batchResults.flatMap((result) =>
+        result.rows.map(({ basis: _basis, sameNameTravellerIds: _sameName, ...row }) => row)
+      ),
+    };
   },
   returns: passengerImportPreviewResultValidator,
 });
 
 export const commitPassengerImport = action({
   args: {
+    initialPnrSeats: v.optional(v.array(v.object({ pnrCode: v.string(), seatCount: v.number() }))),
     jobCardId: v.id("jobCards"),
     operation: v.optional(
       v.object({
@@ -131,6 +148,8 @@ export const commitPassengerImport = action({
         total: v.number(),
       })
     ),
+    otherPassportNumbers: v.optional(v.array(v.string())),
+    otherRows: v.optional(v.array(publicSheetMateValidator)),
     rows: v.array(publicPassengerImportRow),
   },
   handler: async (ctx, args): Promise<PassengerImportCommitResult> => {
@@ -145,6 +164,8 @@ export const startPassengerExport = action({
     commandId: v.string(),
     exportKind: exportKindValidator,
     jobCardId: v.id("jobCards"),
+    // Absent means true, so a browser tab from before the choice can't export unverified details.
+    verifiedPassportsOnly: v.optional(v.boolean()),
   },
   handler: async (ctx, args): Promise<{ operationId: Id<"passengerExportOperations"> }> => {
     if (!COMMAND_ID_PATTERN.test(args.commandId)) {
@@ -161,6 +182,7 @@ export const startPassengerExport = action({
       exportKind: args.exportKind,
       jobCardId: args.jobCardId,
       leaseId,
+      verifiedPassportsOnly: args.verifiedPassportsOnly,
     });
     const { operationId } = operation;
     if (operation.replayed) {
@@ -176,6 +198,16 @@ export const startPassengerExport = action({
     return { operationId };
   },
   returns: passengerExportOperationResultValidator,
+});
+
+/** Shown in the export dialog before the sheet is made, to anyone who may make that sheet. */
+export const countPassengerExportPassports = action({
+  args: { exportKind: exportKindValidator, jobCardId: v.id("jobCards") },
+  handler: async (ctx, args): Promise<PassengerExportPassportCounts> => {
+    const access = await requireExportAccess(ctx, args.exportKind);
+    return await countPassengerExportPassportsAction(ctx, { ...args, access });
+  },
+  returns: passengerExportPassportCountsValidator,
 });
 
 export const continuePassengerExport = internalAction({

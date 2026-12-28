@@ -100,7 +100,7 @@ stored values. Its place is kept in `dataMigrationRegistry` under `crm-stored-to
 never starts one. While totals are deleted, changed records wait in `crmMetricDirty`. When to use
 which is in [`RELEASE.md`](../RELEASE.md#when-a-stored-total-is-wrong).
 
-Before release, run `bun run test -- convex/crons.test.ts` for the exact local twenty-two-job registry and
+Before release, run `bun run test -- convex/crons.test.ts` for the exact local twenty-five-job registry and
 IST boundary contract. Local serialization does not prove installation. After an authorized
 deployment, confirm the names, internal targets, arguments, and schedules in that deployment's
 Convex dashboard. Operators may then invoke the internal reconciliation entrypoints through the

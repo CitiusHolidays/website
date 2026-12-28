@@ -7,8 +7,10 @@ import type { RuntimeObject } from "../lib/runtimeValues";
 import { requireAppPilotOn } from "./appPilot";
 import { isUnsentExpenseDraft } from "./expenseLifecycle";
 import {
+  changesExpense,
   hasMaterialExpenseChange,
   invalidatePendingExpenseApprovals,
+  isHandedBackExpense,
   resetExpenseApprovalPatch,
   splitTotal,
 } from "./expenseMaterialIntegrity";
@@ -312,7 +314,10 @@ export async function handleUpdateExpense(ctx: MutationCtx, args: UpdateExpenseA
 
   const patch = buildExpenseUpdatePatch(args, expense);
 
-  if (hasMaterialExpenseChange(expense, patch) && !(await isUnsentExpenseDraft(ctx, expense))) {
+  const startsOver =
+    (hasMaterialExpenseChange(expense, patch) && !(await isUnsentExpenseDraft(ctx, expense))) ||
+    (changesExpense(expense, patch) && (await isHandedBackExpense(ctx, expense)));
+  if (startsOver) {
     const now = Date.now();
     Object.assign(patch, resetExpenseApprovalPatch(expense, now));
     await invalidatePendingExpenseApprovals(ctx, id, now);

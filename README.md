@@ -70,7 +70,7 @@ is not required to understand or release the repository.
 
 ### Payments
 
-Razorpay integration for trip bookings: create order, verify payment, webhook handling. Convex stores booking state.
+Cashfree takes the payments. The server creates the order for a trip booking, checks its payment and handles the webhooks; staff with invoice rights can send a payment link for an invoice. Convex stores the booking and payment state. Both are off until an Admin switches them on in Settings; see [`docs/OPERATIONAL_CONTROLS.md`](docs/OPERATIONAL_CONTROLS.md) and [`docs/PAYMENT_LINKS.md`](docs/PAYMENT_LINKS.md).
 
 ## Tech stack
 
@@ -83,7 +83,7 @@ Razorpay integration for trip bookings: create order, verify payment, webhook ha
 | Auth | [Better Auth](https://www.better-auth.com/) via `@convex-dev/better-auth` |
 | CMS | [Sanity](https://www.sanity.io/) (Studio in `citius-blog/`) |
 | Email | [Resend](https://resend.com/) + [React Email](https://react.email/) |
-| Payments | [Razorpay](https://razorpay.com/) |
+| Payments | [Cashfree Payments](https://www.cashfree.com/) |
 | AI | [OpenRouter](https://openrouter.ai/) via Vercel AI SDK (Citius Concierge and retained Sacred Bharat journey-planner backend) |
 | Lint / format | [Ultracite](https://www.ultracite.ai/) (Biome presets) |
 | Language | TypeScript migration in progress; JS and TS coexist in `src/` and `convex/` |
@@ -101,7 +101,7 @@ src/
     portal/            # Citius Connect routes (queries, job cards, finance, etc.)
     api/               # Auth, contact, chat, payments, webhooks, portal file downloads
   components/          # UI, layout, portal, sacred-bharat, pilgrimage, account
-  lib/                 # Portal helpers, auth, contact, sacred-bharat, razorpay, email
+  lib/                 # Portal helpers, auth, contact, sacred-bharat, cashfree, email
   data/                # Static content (temples, trails, destinations)
   emails/              # React Email templates
   sanity/              # Sanity client and image URL helpers
@@ -112,7 +112,7 @@ convex/
   lib/                 # Shared backend utilities (auth sync, encryption, room types)
   schema.ts            # Database schema
   sacredBharatEditionEvents.ts # Edition 001 anonymous engagement and attribution
-  bookings.ts          # Razorpay booking mutations
+  bookings.ts          # Booking and payment mutations
 
 citius-blog/           # Sanity Studio (blog + gallery schemas)
 docs/                  # Product, domain, release, and operational documentation
@@ -188,10 +188,10 @@ OPENROUTER_API_KEY=
 AI_RATE_LIMIT_SALT=
 AI_RUNTIME_SECRET=
 
-# Razorpay bookings
-RAZORPAY_KEY_ID=
-RAZORPAY_KEY_SECRET=
-RAZORPAY_WEBHOOK_SECRET=
+# Cashfree payments (Next.js server only; the environment is exactly sandbox or production)
+CASHFREE_CLIENT_ID=
+CASHFREE_CLIENT_SECRET=
+CASHFREE_ENVIRONMENT=
 PAYMENT_MUTATION_SECRET=
 
 # Sanity webhook revalidation

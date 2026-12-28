@@ -1,5 +1,6 @@
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { PASSENGER_EXPORT_KINDS } from "../../src/lib/portal/passengerExportContract";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { emptyPostTourReport } from "../lib/postTourReportContent";
@@ -821,9 +822,10 @@ async function seedTravelRows(t: ReturnType<typeof harness>, f: Awaited<ReturnTy
         travellerId,
         updatedAt: NOW,
       });
-      // A scan exists for every traveller, so a leak would show up as a flag or expiry.
+      // A verified scan exists for every traveller, so a leak shows as a flag, status or expiry.
       const storageId = await ctx.storage.store(new Blob(["synthetic-encrypted"]));
       await ctx.db.insert("passportDetails", {
+        checkStatus: "verified",
         createdAt: NOW,
         createdBy: "ops-head",
         encryptedPayload: "synthetic",
@@ -837,6 +839,7 @@ async function seedTravelRows(t: ReturnType<typeof harness>, f: Awaited<ReturnTy
       });
       await ctx.db.patch("travellers", travellerId, {
         hasPassportScan: true,
+        passportCheckStatus: "verified",
         passportExpiryDate: "2031-01-01",
         passportStatus: "Received",
         visaRequired: true,
@@ -914,6 +917,7 @@ describe("visa, ticket and seat rows for an external tour manager", () => {
     const traveller = await ext.query(api.crm.travellers.getListRow, { travellerId: rows.a1 });
     expect(passportFields(Object.entries(traveller ?? {}))).toEqual([
       ["hasPassportScan", false],
+      ["passportCheckStatus", ""],
       ["passportExpiryDate", ""],
       ["passportStatus", "Received"],
     ]);
@@ -949,13 +953,14 @@ describe("visa, ticket and seat rows for an external tour manager", () => {
     await f.signInExternal();
     await seedTravelRows(t, f);
     const access = await f.external.query(api.crm.staff.getMyPortalAccess, {});
-    for (const exportKind of ["passenger", "passport", "visa", "traveller"] as const) {
+    for (const exportKind of PASSENGER_EXPORT_KINDS) {
       await expect(
         t.query(internal.crm.imports.getPassengerExportSourcePage, {
           access,
           exportKind,
           jobCardId: f.ids.jobCardId,
           paginationOpts: PAGE,
+          verifiedPassportsOnly: false,
         })
       ).rejects.toThrow("FORBIDDEN");
       await expect(
