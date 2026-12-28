@@ -61,7 +61,7 @@ describe("Portal data dependency declarations", () => {
 
     expect(
       [...getPortalDataDependencies({ modal: "salesDecision", view: "queries" })].sort()
-    ).toEqual(["proposals", "queries"]);
+    ).toEqual(["queries"]);
 
     expect(
       [...getPortalDataDependencies({ modal: "jobCard", view: "accounts-job-cards" })].sort()

@@ -101,6 +101,8 @@ export function QueryRowMenu({
   const primaryKind = getQueryPrimaryActionKind({
     canAssignTeams,
     canManageQueries: canManage,
+    contractingStatus: row.contractingStatus,
+    salesStatus: row.salesStatus,
     submittedToContractingAt: row.submittedToContractingAt,
   });
   const statusAction = primaryKind ? buildQueryStatusAction(row, has) : null;

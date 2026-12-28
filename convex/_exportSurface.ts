@@ -232,6 +232,7 @@ export const __convexExportSurface = [
   crm_proposals.getListRow,
   crm_proposals.create,
   crm_proposals.update,
+  crm_proposals.listSentForQuery,
   crm_proposals.sendToSales,
   crm_proposals.remove,
   crm_proposals.addCollaborator,

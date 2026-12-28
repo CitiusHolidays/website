@@ -56,6 +56,8 @@ const finalizedPdfOutputValidator = v.union(
   v.object({ fileName: v.string(), uploadedAt: nullableString })
 );
 
+const queriesToSendValidator = v.array(v.object({ id: v.id("queries"), queryCode: v.string() }));
+
 export const proposalDetailOutputValidator = v.object({
   airfarePerPax: v.number(),
   attachmentCount: v.number(),
@@ -75,6 +77,7 @@ export const proposalDetailOutputValidator = v.object({
   proposalCode: v.string(),
   proposalRevision: v.number(),
   queries: v.array(proposalQueryOutputValidator),
+  queriesToSend: queriesToSendValidator,
   query: v.union(v.null(), proposalQueryOutputValidator),
   queryId: v.union(v.null(), v.id("queries")),
   queryIds: v.array(v.id("queries")),
@@ -121,6 +124,7 @@ export const proposalListOutputValidator = v.object({
   pricingEnteredAt: nullableString,
   proposalCode: v.string(),
   proposalRevision: v.number(),
+  queriesToSend: queriesToSendValidator,
   query: v.union(v.null(), proposalListQueryValidator),
   queryId: v.union(v.null(), v.id("queries")),
   queryPreview: v.array(proposalListQueryValidator),
@@ -152,3 +156,14 @@ export const proposalCreateResultValidator = v.object({
   proposalCode: v.string(),
 });
 export const proposalIdResultValidator = v.object({ id: v.id("proposals") });
+export const proposalsSentForQueryResultValidator = v.array(
+  v.object({
+    airfarePerPax: v.number(),
+    id: v.id("proposals"),
+    landCostPerPax: v.number(),
+    proposalCode: v.string(),
+    proposalRevision: v.number(),
+    sellingPrice: v.number(),
+    visaCostPerPax: v.number(),
+  })
+);

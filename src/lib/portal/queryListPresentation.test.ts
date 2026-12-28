@@ -30,6 +30,18 @@ describe("Query list presentation", () => {
     ).toBe("assign");
   });
 
+  test("Never offers to submit an order that is confirmed or lost", () => {
+    for (const decided of [
+      { salesStatus: "Order Confirmed" },
+      { salesStatus: "Order Lost" },
+      { contractingStatus: "Order Confirmed" },
+    ]) {
+      expect(
+        getQueryPrimaryActionKind({ canAssignTeams: true, canManageQueries: true, ...decided })
+      ).toBe("status");
+    }
+  });
+
   test("Surfaces the most useful query exception on compact cards", () => {
     expect(getQueryAttentionLabel({ leadStage: "Inquiry" })).toBe("Contracting handoff pending");
     expect(

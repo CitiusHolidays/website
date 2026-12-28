@@ -45,4 +45,20 @@ describe("Proposal list presentation", () => {
       )
     ).toEqual({ label: "Draft overdue: 4 days", tone: "warning" });
   });
+
+  test("Says why a revised draft has nothing to send, and does not call it overdue", () => {
+    const revised = {
+      pricingEnteredAt: "2026-07-01T12:00:00.000Z",
+      query: ownedQuery,
+      status: "Draft",
+      updatedAt: "2026-07-01T12:00:00.000Z",
+    };
+    expect(getProposalAttention({ ...revised, queriesToSend: [] }, NOW)).toEqual({
+      label: "Nothing to send: every linked query is confirmed or lost",
+      tone: undefined,
+    });
+    expect(getProposalAttention({ ...revised, queriesToSend: [{ id: "q-1" }] }, NOW).tone).toBe(
+      "warning"
+    );
+  });
 });

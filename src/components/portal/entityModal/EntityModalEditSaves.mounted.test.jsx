@@ -415,7 +415,11 @@ beforeAll(async () => {
       if (args === "skip") {
         return;
       }
-      return getFunctionName(reference) === "crm/ticketing:listBookingFlights"
+      const name = getFunctionName(reference);
+      if (name === "crm/proposals:listSentForQuery") {
+        return args.queryId === id("query1") ? LISTS.proposals : [];
+      }
+      return name === "crm/ticketing:listBookingFlights"
         ? bookingFor(args)
         : [1, 2, 3].map((n) => ({ fullName: `Guardian ${n}`, id: id(`guardian${n}`) }));
     },

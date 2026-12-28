@@ -82,4 +82,15 @@ describe("BuildQueryStatusAction", () => {
       )
     ).toBeNull();
   });
+
+  test("Contracting-final legacy queries expose no further Sales Decision", () => {
+    for (const contractingStatus of ["Order Confirmed", "Order Lost"]) {
+      expect(
+        buildQueryStatusAction(
+          { ...sampleRow, contractingStatus, salesStatus: "Proposal in discussion" },
+          hasPermissions([P.MANAGE_QUERIES])
+        )
+      ).toBeNull();
+    }
+  });
 });

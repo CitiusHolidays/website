@@ -1,6 +1,8 @@
 import { ConvexError } from "convex/values";
+import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import type { RuntimeObject } from "../lib/runtimeValues";
+import { finalOrderOutcome } from "./contractingPipelinePolicy";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import {
   CONTRACTING_TEAM_ROLES,
@@ -136,6 +138,13 @@ function assertAssignmentAccess(
   }
 }
 
+/** A new Contracting SPOC starts open work afresh. A decided order, or one with Sales, is not theirs to restart. */
+function contractingStatusForNewSpoc(query: Doc<"queries">) {
+  return finalOrderOutcome(query) || query.contractingStatus === "Proposal sent"
+    ? query.contractingStatus
+    : "Query Received";
+}
+
 type AssignableStaff = Awaited<ReturnType<typeof loadAssignableStaff>>;
 
 async function notifyAssignedStaff(
@@ -240,14 +249,12 @@ export async function applyQueryTeamAssignments(
     .withIndex("by_queryId", (q) => q.eq("queryId", queryId))
     .collect();
 
+  const contractingStatus = contractingStatusForNewSpoc(current);
   const queryPatch: RuntimeObject = { updatedAt: now };
   applyAssignmentOwners(queryPatch, contracting, ticketing);
   if (contracting) {
-    queryPatch.contractingStatus = "Query Received";
-    Object.assign(
-      queryPatch,
-      stageChangeStamps(current, { contractingStatus: "Query Received" }, now)
-    );
+    queryPatch.contractingStatus = contractingStatus;
+    Object.assign(queryPatch, stageChangeStamps(current, { contractingStatus }, now));
   }
   if (ticketingScope) {
     queryPatch.ticketingScope = ticketingScope;
@@ -270,7 +277,7 @@ export async function applyQueryTeamAssignments(
         ownerId: contracting.staffId,
         ownerName,
         queryId,
-        status: "Query Received",
+        status: contractingStatus,
         updatedAt: now,
       })
     );

@@ -4,6 +4,7 @@ import type { MutationCtx } from "../_generated/server";
 import type { RuntimeObject } from "../lib/runtimeValues";
 import { resolveCommandReceipt, storeCommandReceipt } from "./commandReceipts";
 import { snapshotNewlyConfirmedOffer } from "./confirmedOffer";
+import { finalOrderOutcome } from "./contractingPipelinePolicy";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import {
   assertCementQueryTypeAllowed,
@@ -289,6 +290,12 @@ export async function handleSubmitToContracting(
   }
   if (!canSeeQueryRecord(access, current)) {
     throw new ConvexError("FORBIDDEN");
+  }
+  const outcome = finalOrderOutcome(current);
+  if (outcome) {
+    throw new ConvexError(
+      `${current.queryCode} is already ${outcome === "Order Confirmed" ? "confirmed" : "lost"}, so it can't be submitted to Contracting.`
+    );
   }
   const now = Date.now();
   const stages = {

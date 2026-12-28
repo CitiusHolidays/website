@@ -1,3 +1,4 @@
+import { finalOrderOutcome } from "@convex/crm/contractingPipelinePolicy";
 import { PORTAL_PERMISSIONS as P } from "./constants.js";
 
 export function buildQueryStatusInitial(row) {
@@ -31,7 +32,12 @@ export function buildQueryStatusInitial(row) {
  */
 export function buildQueryStatusAction(row, has) {
   const isContractingOnly = has(P.MANAGE_CONTRACTING) && !has(P.MANAGE_QUERIES);
-  if (!isContractingOnly && ["Order Confirmed", "Order Lost"].includes(row.salesStatus)) {
+  if (
+    finalOrderOutcome({
+      contractingStatus: row.contractingStatus,
+      salesStatus: row.salesStatus,
+    })
+  ) {
     return null;
   }
   return {
