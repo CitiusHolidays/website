@@ -12,6 +12,7 @@ import {
   retryNudgeRunState,
   runNudgePage as runNudgeRunPage,
   WORKFLOW_NUDGE_REPEAT_HOURS,
+  WORKFLOW_NUDGE_START_JITTER_MS,
 } from "./workflowNudgeRun";
 import {
   collectRiskItemsPage,
@@ -463,10 +464,17 @@ describe("Bounded workflow nudge pages", () => {
     };
     const { ctx, paginatedTables, tables } = makeRunCtx({ initialRun });
 
-    expect(isScheduledNudgeCadenceEligible(initialRun, referenceNow + 19 * 60 * 60 * 1000)).toBe(
+    const fullDay = 24 * 60 * 60 * 1000;
+    expect(isScheduledNudgeCadenceEligible(initialRun, referenceNow + 23 * 60 * 60 * 1000)).toBe(
       false
     );
-    expect(await runNudgePage(ctx, "scheduled", referenceNow + 19 * 60 * 60 * 1000)).toEqual({
+    expect(
+      isScheduledNudgeCadenceEligible(
+        initialRun,
+        referenceNow + fullDay - WORKFLOW_NUDGE_START_JITTER_MS - 1
+      )
+    ).toBe(false);
+    expect(await runNudgePage(ctx, "scheduled", referenceNow + 23 * 60 * 60 * 1000)).toEqual({
       checked: 0,
       sent: 0,
       status: "failed",
@@ -477,7 +485,8 @@ describe("Bounded workflow nudge pages", () => {
       healthStatus: "degraded",
     });
 
-    const nextReference = referenceNow + 24 * 60 * 60 * 1000;
+    const nextReference = referenceNow + fullDay - 700;
+    expect(isScheduledNudgeCadenceEligible(initialRun, nextReference)).toBe(true);
     expect(await runNudgePage(ctx, "scheduled", nextReference)).toMatchObject({
       status: "running",
     });
@@ -636,8 +645,9 @@ describe("Bounded workflow nudge pages", () => {
     };
 
     expect(await shouldTrigger(ctx, item, 24, referenceNow + 1000)).toBe(false);
-    expect(await shouldTrigger(ctx, item, 24, referenceNow + 19 * 60 * 60 * 1000)).toBe(false);
-    expect(await shouldTrigger(ctx, item, 24, referenceNow + 24 * 60 * 60 * 1000 - 700)).toBe(true);
+    expect(await shouldTrigger(ctx, item, 24, referenceNow + 23 * 60 * 60 * 1000)).toBe(false);
+    expect(await shouldTrigger(ctx, item, 24, referenceNow + 24 * 60 * 60 * 1000 - 1)).toBe(false);
+    expect(await shouldTrigger(ctx, item, 24, referenceNow + 24 * 60 * 60 * 1000)).toBe(true);
     expect(await shouldTrigger(ctx, item, 24, referenceNow + 25 * 60 * 60 * 1000)).toBe(true);
   });
 

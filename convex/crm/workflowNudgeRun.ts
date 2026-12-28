@@ -14,10 +14,11 @@ const TRANSIENT_FAILURE_PATTERN =
 
 export const WORKFLOW_NUDGE_REPEAT_HOURS = 24;
 /**
- * The daily job starts a little earlier or later each day. Without this slack, a start seconds
- * earlier than yesterday's counted as "already ran today" and skipped the whole day.
+ * The daily job can start a little later on one day than another, so a run seconds earlier than
+ * yesterday's still counts as the next daily run. This covers scheduler start jitter only; the
+ * per-rule and per-entity quiet period stays the full 24 hours.
  */
-export const WORKFLOW_NUDGE_START_SLACK_HOURS = 4;
+export const WORKFLOW_NUDGE_START_JITTER_MS = 15 * 60 * 1000;
 export const WORKFLOW_NUDGE_STAGES = [
   "queries",
   "jobCards",
@@ -250,7 +251,7 @@ export function isScheduledNudgeCadenceEligible(run: NudgeRun | null, referenceN
   return (
     run?.key === NUDGE_RUN_KEY &&
     referenceNow >=
-      run.startedAt + (WORKFLOW_NUDGE_REPEAT_HOURS - WORKFLOW_NUDGE_START_SLACK_HOURS) * HOUR_MS
+      run.startedAt + WORKFLOW_NUDGE_REPEAT_HOURS * HOUR_MS - WORKFLOW_NUDGE_START_JITTER_MS
   );
 }
 

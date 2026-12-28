@@ -19,7 +19,6 @@ import {
   retryNudgeRunState,
   runNudgePage as runNudgeRunPage,
   WORKFLOW_NUDGE_REPEAT_HOURS,
-  WORKFLOW_NUDGE_START_SLACK_HOURS,
   WorkflowNudgeDispatchError,
   type WorkflowNudgeStage,
 } from "./workflowNudgeRun";
@@ -333,8 +332,8 @@ export async function shouldTrigger(
       q.eq("ruleKey", item.ruleKey).eq("entityType", item.entityType).eq("entityId", item.entityId)
     )
     .first();
-  const quietMs = (quietHours - WORKFLOW_NUDGE_START_SLACK_HOURS) * HOUR_MS;
-  return !existing || referenceNow - existing.lastTriggeredAt > quietMs;
+  const quietMs = quietHours * HOUR_MS;
+  return !existing || referenceNow - existing.lastTriggeredAt >= quietMs;
 }
 
 async function markTriggered(

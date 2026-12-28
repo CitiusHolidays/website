@@ -102,8 +102,8 @@ interface OpenedForm {
   visaRecordId?: string;
 }
 
-/** A Query chosen in the team form: nothing on screen came from it, so its team starts unknown. */
-const TEAM_NOT_SEEN = { staffId: "", ticketingScope: "", ticketingStaffId: "" };
+/** Team fields that belong to the selected Query, never to the Query chosen before it. */
+const TEAM_FIELDS = ["staffId", "ticketingScope", "ticketingStaffId"] as const;
 
 /**
  * A form after a person changes some fields. It keeps in `_opened` what each held before they first
@@ -115,7 +115,21 @@ export function changeForm<Form extends OpenedForm>(form: Form, shown: Form, pat
     return { ...form, ...patch, _opened: {}, _saved: {} };
   }
   if (!form.entityId && patch.queryId !== undefined && patch.queryId !== form.queryId) {
-    return { ...form, ...patch, _opened: { ...form._opened, ...TEAM_NOT_SEEN }, _saved: {} };
+    // Another Query in a new form: its team fields start from the chosen record (blank when the
+    // patch has none), never from the previous Query. Earlier edits to them are forgotten.
+    const patchValues = new Map(Object.entries(patch));
+    const teamFields: Record<string, string> = {};
+    for (const field of TEAM_FIELDS) {
+      const chosen = patchValues.get(field);
+      teamFields[field] = isRuntimeString(chosen) ? chosen : "";
+    }
+    return {
+      ...form,
+      ...teamFields,
+      ...patch,
+      _opened: { ...form._opened, ...teamFields },
+      _saved: {},
+    };
   }
   const held = Object.entries(shown).filter(([field]) => field in patch);
   return { ...form, ...patch, _opened: { ...Object.fromEntries(held), ...form._opened } };
