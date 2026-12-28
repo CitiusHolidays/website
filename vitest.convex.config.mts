@@ -13,5 +13,6 @@ export default defineConfig({
     environment: "edge-runtime",
     fileParallelism: false,
     include: ["convex/**/*.convex.integration.ts", "src/**/*.convex.integration.ts"],
+    setupFiles: ["./config/test/overlapping-database.setup.ts"],
   },
 });
