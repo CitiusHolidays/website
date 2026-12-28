@@ -28,8 +28,10 @@ jobs:
             label: Every button a Director has
           - group: own-buttons
             label: Buttons of the other roles, approvals and budgets
+          - group: phone
+            label: Phone menus and buttons
           - group: workflows
-            label: Saves, handoffs and phone menus
+            label: Saves and handoffs
     steps:
       - name: Check out exact revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

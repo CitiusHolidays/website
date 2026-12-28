@@ -71,17 +71,18 @@ running server. It picks free ports, builds in `.scratch/signed-in-crm` and igno
 | Option | What it does |
 |---|---|
 | `--group journeys` | Every sidebar button, form, list, record, tab, search command, notice, bell and link, per role |
-| `--group buttons` | Every button a Director has: on each page, in a record of each list, and on a phone |
+| `--group buttons` | Every button a Director has: on each page, behind its tabs and in a record of each list |
 | `--group own-buttons` | On each page, the buttons that each other role has and Directors do not, then performance budgets, then buttons that save with one press |
-| `--group workflows` | Saves and handoffs, the phone's bar and menu, then unread counts |
+| `--group phone` | The phone's bar and menu for every role, and every button of each page on a phone |
+| `--group workflows` | Saves and handoffs, then unread counts |
 | `--grep <text>`, `--workers <n>` | Passed to Playwright |
 | `--serve` | Starts everything, prints the address and the password file, and waits for Ctrl+C |
 
 - **The backend program** comes from `CONVEX_LOCAL_BACKEND`, the Convex CLI's own cache, or a download
   from the official release, checked against a pinned SHA-256 (Linux x64 only so far). On a Mac, run
   `bunx convex dev` once so the CLI installs it.
-- **In CI** `.github/workflows/signed-in-crm.yml` runs the four groups as four jobs, without retries.
-  `Hosted Quality` calls it, and `Required quality` fails unless all four passed.
+- **In CI** `.github/workflows/signed-in-crm.yml` runs the five groups as five jobs, without retries.
+  `Hosted Quality` calls it, and `Required quality` fails unless all five passed.
   A failure keeps its traces, screenshots and server logs for seven days.
 - **Any page error, logged error or server error** fails the spec that met it (`e2e/helpers/faults.ts`).
 - **A new button** needs nothing: the two button groups find it, press it and fail with its name when

@@ -73,7 +73,7 @@ jobs:
     uses: ./.github/workflows/signed-in-crm.yml
 
   # The check the merge queue and reviewers wait on keeps its name. It passes only when every shard
-  # and both signed-in jobs passed: one that failed, was cancelled or was skipped fails it.
+  # and every signed-in job passed: one that failed, was cancelled or was skipped fails it.
   target-neutral:
     name: Required quality
     needs: [quality-shard, signed-in-crm]

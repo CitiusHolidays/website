@@ -23,11 +23,6 @@ for (const target of workspaceOf("admin").pages) {
     expect(pressed.length).toBeGreaterThan(0);
   });
 
-  test(`admin: every button of ${target.label} on a phone does something`, async ({ openAs }) => {
-    const page = await openAs("admin", { phone: true, saveData: true });
-    await expectNoDeadButtons(page, () => openMain(page, target));
-  });
-
   const records = companyRecordsOn(target.href, "admin");
   for (const { tab, text } of records) {
     if (tab) {
