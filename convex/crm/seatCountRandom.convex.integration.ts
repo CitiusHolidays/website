@@ -65,6 +65,10 @@ async function takeStep(lab: World, random: RandomCase) {
   const pnrIds = here(now.pnrs).map((row) => row._id);
   const travellerIds = here(now.travellers).map((row) => row._id);
   const tickets = here(now.tickets);
+  const nonIssuedTickets = tickets.filter((ticket) => ticket.ticketStatus !== "Issued");
+  const deletableTravellerIds = travellerIds.filter(
+    (id) => !tickets.some((ticket) => ticket.travellerId === id && ticket.ticketStatus === "Issued")
+  );
   const maybe = (ids: string[]) =>
     ids.length === 0 || random.chance(4) ? undefined : random.pick(ids);
   const ticketStatus = random.pick(STATUSES);
@@ -105,26 +109,33 @@ async function takeStep(lab: World, random: RandomCase) {
     // An issued ticket that is deleted, alone or with its traveller, has its own tests below.
     "delete a ticket that isn't issued": () =>
       actor.mutation(api.crm.ticketing.removeTicket, {
-        ticketId: random.pick(tickets.filter((ticket) => ticket.ticketStatus !== "Issued"))._id,
+        ticketId: random.pick(nonIssuedTickets)._id,
       }),
     "delete the PNR": () =>
       actor.mutation(api.crm.ticketing.removePnr, { pnrId: random.pick(pnrIds) }),
     "delete the traveller": () =>
       actor.mutation(api.crm.travellers.remove, {
-        travellerId: random.pick(
-          travellerIds.filter(
-            (id) =>
-              !tickets.some(
-                (ticket) => ticket.travellerId === id && ticket.ticketStatus === "Issued"
-              )
-          )
-        ),
+        travellerId: random.pick(deletableTravellerIds),
       }),
   };
-  // Deleting a PNR or traveller is rare here, or the Job Card would soon be empty.
-  const [step, run] = random.pick(
-    Object.entries(steps).filter(([name]) => !name.startsWith("delete the") || random.chance(12))
-  );
+  // Only steps whose candidates exist stay pickable; deleting a PNR or traveller is rare here,
+  // or the Job Card would soon be empty.
+  const pickable = (
+    [
+      ["add a ticket", true],
+      ["assign a seat", travellerIds.length > 0],
+      ["change a ticket", tickets.length > 0],
+      ["change a ticket's status", tickets.length > 0],
+      ["delete a ticket that isn't issued", nonIssuedTickets.length > 0],
+      ["delete the PNR", pnrIds.length > 0],
+      ["delete the traveller", deletableTravellerIds.length > 0],
+    ] as const
+  )
+    .filter(
+      ([name, available]) => available && (!name.startsWith("delete the") || random.chance(12))
+    )
+    .map(([name]) => [name, steps[name]] as const);
+  const [step, run] = random.pick(pickable);
   // Only the mutation promise goes through `outcome`; generator calls above and the assertion
   // below stay outside, so neither is mistaken for a refusal.
   const result = await outcome(run());
