@@ -538,7 +538,7 @@ An expense amount is shown in the currency stored on the expense, everywhere it 
 
 Rejecting an expense needs a short reason, from the manager, from Finance and on the Approvals page. The reason is kept on the expense as `rejectionReason`, shown to the person who claimed it and to those who may approve or review that expense, and included in the claimant's notification. Anyone else who sees the expense sees that it was rejected, not why. It is cleared when the expense is edited or submitted again.
 
-An expense that is rejected, or that Finance sends back with Request Details, is the claimant's again. Any edit, the notes and the date included, makes it ready to submit, a rejected one can also be submitted as it is, and it goes through the manager and Finance from the start.
+An expense that is rejected, or that Finance sends back with Request Details, is the claimant's again. Any edit, the notes and the date included, makes it ready to submit, and the claimant can also submit a rejected expense as it is. Either way it goes through the manager and Finance from the start. An approved or reimbursed expense cannot be submitted again.
 
 Expense form labels should use Category with the `Select category...` placeholder. Do not reintroduce Expense Head terminology in portal forms.
 

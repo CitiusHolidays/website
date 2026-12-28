@@ -8,10 +8,20 @@ const steps = (row: Partial<PortalExpenseListRow>) =>
     (step) => step.key
   );
 
-test("A rejected expense can be submitted again, one under approval cannot", () => {
+test("A rejected expense can be submitted again by its claimant, not by other viewers", () => {
   const submittedForApprovalAt = "2026-12-01T06:00:00.000Z";
-  expect(steps({ approvalStatus: "Pending" })).toEqual(["submit"]);
-  expect(steps({ approvalStatus: "Rejected", submittedForApprovalAt })).toEqual(["submit"]);
+  const rejected = { approvalStatus: "Rejected", submittedForApprovalAt };
+  expect(steps({ ...rejected, canSubmit: true })).toEqual(["submit"]);
+  for (const viewer of ["reporting manager", "Operations viewer", "Finance", "Admin", "Director"]) {
+    expect([viewer, steps({ ...rejected, canSubmit: false })]).toEqual([viewer, []]);
+  }
+});
+
+test("A draft keeps Submit for its claimant only, and one under approval has none", () => {
+  const submittedForApprovalAt = "2026-12-01T06:00:00.000Z";
+  expect(steps({ approvalStatus: "Pending", canSubmit: true })).toEqual(["submit"]);
+  expect(steps({ approvalStatus: "Pending" })).toEqual([]);
+  expect(steps({ approvalStatus: "Pending", canSubmit: false })).toEqual([]);
   expect(steps({ approvalStatus: "Pending", submittedForApprovalAt })).toEqual([]);
   expect(steps({ approvalStatus: "Approved", submittedForApprovalAt })).toEqual([]);
 });

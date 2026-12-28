@@ -56,6 +56,7 @@ export const expenseOutputValidator = v.object({
   canApproveFinance: v.boolean(),
   canApproveManager: v.boolean(),
   canDelete: v.boolean(),
+  canSubmit: v.boolean(),
   cardAmount: v.number(),
   cashAmount: v.number(),
   category: v.string(),

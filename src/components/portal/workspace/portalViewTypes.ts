@@ -771,6 +771,7 @@ export interface PortalExpenseListRow {
   canApproveFinance?: boolean;
   canApproveManager?: boolean;
   canDelete?: boolean;
+  canSubmit?: boolean;
   cardAmount?: number;
   cashAmount?: number;
   category: string;
