@@ -345,14 +345,9 @@ describe("sheet imports keep the seat count and traveller status in step", () =>
       rows: [first],
     });
     const initial = await importedState(w, "Imported Two", "PNRIMPORT2");
-    if (!(initial.traveller && initial.pnr)) {
-      throw new Error("no traveller or PNR");
+    if (!initial.traveller) {
+      throw new Error("no traveller");
     }
-    // The first import created the PNR with one seat; give it room for the second ticket.
-    await w.actor.mutation(api.crm.ticketing.updatePnr, {
-      pnrId: String(initial.pnr._id),
-      totalSeats: 2,
-    });
     await w.actor.mutation(api.crm.ticketing.createTicket, {
       jobCardId: w.jobCardId,
       paymentType: "Company Paid",

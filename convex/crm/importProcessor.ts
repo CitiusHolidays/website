@@ -14,12 +14,7 @@ import {
 import { createActivity, jobCardRecordGrant, PERMISSIONS, type PortalAccess } from "./lib";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { buildTravellerListSearchText, markListSearchDirty } from "./listSearch";
-import {
-  assertIssuedTicketFits,
-  assertNewSeatsAreFree,
-  countIssuedTickets,
-  seatClaim,
-} from "./pnrSeatRules";
+import { assertNewSeatsAreFree, countIssuedTickets, seatClaim } from "./pnrSeatRules";
 import { syncTravellerTicketStatus } from "./ticketStatusPolicy";
 import {
   isPnrInGroup,
@@ -402,13 +397,14 @@ async function syncPnrIssuedSeatsFromImport(
   if (!pnr) {
     return;
   }
-  await assertIssuedTicketFits(ctx, pnr);
+  const issued = await countIssuedTickets(ctx, pnr._id);
   await patchWithE2eOwnership(
     ctx,
     "pnrs",
     pnr._id,
     {
-      issuedSeats: await countIssuedTickets(ctx, pnr._id),
+      issuedSeats: issued,
+      totalSeats: Math.max(pnr.totalSeats ?? 0, issued),
       updatedAt: now,
     },
     { authUserId: access.authUserId }
@@ -448,7 +444,6 @@ async function upsertTicketingRowsForTraveller(
     .collect();
   const ticketsByKey = indexGroupTicketsByLookupKey(existingTickets);
   const issuedPnrIds = new Set<Id<"pnrs">>();
-  const flippedTicketIds = new Set<Id<"tickets">>();
   const addIssuedSeats = (pnrId: Id<"pnrs"> | undefined) => {
     if (pnrId) {
       issuedPnrIds.add(pnrId);
@@ -465,12 +460,7 @@ async function upsertTicketingRowsForTraveller(
       const ticketKey = groupTicketLookupKey(pnrId, entry.ticketNumber);
       const existingTicket = ticketsByKey.get(ticketKey);
       if (existingTicket) {
-        if (
-          existingTicket.ticketStatus !== "Issued" &&
-          pnrId &&
-          !flippedTicketIds.has(existingTicket._id)
-        ) {
-          flippedTicketIds.add(existingTicket._id);
+        if (existingTicket.ticketStatus !== "Issued" && pnrId) {
           addIssuedSeats(pnrId);
         }
         await patchWithE2eOwnership(

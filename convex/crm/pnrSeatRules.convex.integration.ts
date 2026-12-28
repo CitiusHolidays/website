@@ -146,10 +146,10 @@ describe("a seat taken from a traveller leaves their ticket", () => {
 
   test("made available, held or deleted", async () => {
     const f = await setup();
-    const [ticketId, seatAllocationId] = await Promise.all([
-      f.addTicket("mine"),
-      f.addSeat("mine"),
-    ]);
+    const ticketId = await f.addTicket("mine");
+    expect(await seatOf(f.w, ticketId)).toBe("none");
+    const seatAllocationId = await f.addSeat("mine");
+    expect(await seatOf(f.w, ticketId)).toBe("14C");
     const set = (status: "Assigned" | "Available" | "Held") =>
       f.w.actor.mutation(ticketing.updateSeatAllocation, { seatAllocationId, status });
     await set("Available");
@@ -365,33 +365,41 @@ describe("sheet imports follow the seat rules", () => {
     vi.unstubAllEnvs();
   });
 
-  test("a second traveller on a PNR with one seat is refused", async () => {
+  test("a multi-passenger sheet import on a new PNR raises Total Seats for every ticket", async () => {
     const w = await world("admin");
-    const first = await importRows(w, [
+    const result = await importRows(w, [
       sheetRow("Import One", { ticketing: { domesticPnr: "IMPS1", domesticTicket: "TKT-1" } }),
-    ]);
-    expect(first.failed).toBe(0);
-    const second = await importRows(w, [
-      sheetRow("Import Two", { ticketing: { domesticPnr: "IMPS1", domesticTicket: "TKT-2" } }),
-    ]);
-    expect(second.rowResults).toEqual([
-      expect.objectContaining({
-        disposition: "failed",
-        message: expect.stringMatching(/PNR IMPS1 has Total Seats set to 1/),
+      sheetRow("Import Two", {
+        sourceRowNumber: 3,
+        ticketing: { domesticPnr: "IMPS1", domesticTicket: "TKT-2" },
       }),
     ]);
+    expect(result.failed).toBe(0);
     const state = await pnrState(w, "IMPS1");
-    expect(state.issued.map((ticket) => ticket.ticketNumber)).toEqual(["TKT-1"]);
-    expect(state.tickets.map((ticket) => ticket.ticketNumber)).toEqual(["TKT-1"]);
-    expect(state.pnr).toMatchObject({ issuedSeats: 1, totalSeats: 1 });
+    expect(state.issued.map((ticket) => ticket.ticketNumber)).toEqual(["TKT-1", "TKT-2"]);
+    expect(state.pnr).toMatchObject({ issuedSeats: 2, totalSeats: 2 });
+    const { pnr } = state;
+    if (!pnr) {
+      throw new Error("no imported PNR");
+    }
+    const manual = () =>
+      w.actor.mutation(ticketing.createTicket, {
+        jobCardId: w.jobCardId,
+        paymentType: "Company Paid",
+        pnrId: pnr._id,
+        ticketNumber: "TKT-3",
+        ticketStatus: "Issued",
+        travellerId: w.mine.travellerId,
+      });
+    expect(await outcome(manual())).toMatch(/PNR IMPS1 has Total Seats set to 2/);
   });
 
-  test("re-importing over a cancelled ticket is refused once the last seat is taken", async () => {
+  test("re-importing a cancelled ticket counts every issued ticket even with stale seats", async () => {
     const w = await world("admin");
-    const row = sheetRow("Import One", {
+    const firstRow = sheetRow("Import One", {
       ticketing: { domesticPnr: "IMPS2", domesticTicket: "TKT-1" },
     });
-    const first = await importRows(w, [row]);
+    const first = await importRows(w, [firstRow]);
     expect(first.failed).toBe(0);
     const before = await pnrState(w, "IMPS2");
     const pnrId = before.pnr?._id;
@@ -403,27 +411,42 @@ describe("sheet imports follow the seat rules", () => {
       ticketId: String(ticketId),
       ticketStatus: "Cancelled",
     });
-    await w.actor.mutation(ticketing.createTicket, {
-      jobCardId: w.jobCardId,
-      paymentType: "Company Paid",
-      pnrId,
-      ticketNumber: "TKT-2",
-      ticketStatus: "Issued",
-      travellerId: w.mine.travellerId,
-    });
+    // Simulate a stale stored count and Total Seats lowered to one before re-import.
+    await w.t.run((ctx) => ctx.db.patch("pnrs", pnrId, { issuedSeats: 1, totalSeats: 1 }));
     const returned = await importRows(w, [
-      { ...row, specialRequests: "Re-imported after cancellation" },
+      { ...firstRow, specialRequests: "Re-imported after cancellation" },
     ]);
-    expect(returned.rowResults).toEqual([
-      expect.objectContaining({
-        disposition: "failed",
-        message: expect.stringMatching(/PNR IMPS2 has Total Seats set to 1/),
-      }),
+    expect(returned.failed).toBe(0);
+    const afterReimport = await pnrState(w, "IMPS2");
+    expect(afterReimport.issued).toHaveLength(1);
+    expect(afterReimport.pnr).toMatchObject({ issuedSeats: 1, totalSeats: 1 });
+
+    const second = await importRows(w, [
+      sheetRow("Import Two", { ticketing: { domesticPnr: "IMPS2", domesticTicket: "TKT-2" } }),
     ]);
-    const after = await pnrState(w, "IMPS2");
-    expect(after.issued.map((ticket) => ticket.ticketNumber)).toEqual(["TKT-2"]);
-    expect(after.tickets.find((ticket) => ticket._id === ticketId)?.ticketStatus).toBe("Cancelled");
-    expect(after.pnr).toMatchObject({ issuedSeats: 1, totalSeats: 1 });
+    expect(second.failed).toBe(0);
+    const afterSecond = await pnrState(w, "IMPS2");
+    expect(afterSecond.issued.map((ticket) => ticket.ticketNumber)).toEqual(["TKT-1", "TKT-2"]);
+    expect(afterSecond.pnr?.issuedSeats).toBe(afterSecond.issued.length);
+    expect(afterSecond.pnr?.totalSeats).toBeGreaterThanOrEqual(afterSecond.issued.length);
+    expect(afterSecond.pnr).toMatchObject({ issuedSeats: 2, totalSeats: 2 });
+
+    const { pnr } = afterSecond;
+    if (!pnr) {
+      throw new Error("no imported PNR");
+    }
+    const manual = () =>
+      w.actor.mutation(ticketing.createTicket, {
+        jobCardId: w.jobCardId,
+        paymentType: "Company Paid",
+        pnrId: pnr._id,
+        ticketNumber: "TKT-3",
+        ticketStatus: "Issued",
+        travellerId: w.mine.travellerId,
+      });
+    expect(await outcome(manual())).toMatch(/PNR IMPS2 has Total Seats set to 2/);
+    await w.actor.mutation(ticketing.updatePnr, { pnrId: pnr._id, totalSeats: 3 });
+    expect(await outcome(manual())).toBe("saved");
   });
 
   test("re-importing a cancelled seated ticket is refused when another traveller has its seat", async () => {

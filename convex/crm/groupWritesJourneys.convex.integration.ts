@@ -86,33 +86,6 @@ const giveWholeTrip = (w: World) =>
   w.t.run((ctx) => ctx.db.patch("jobCards", w.jobCardId, { collaboratorStaffIds: [w.staffId] }));
 
 const onPnr = (code: string) => ({ ticketing: { domesticPnr: code, domesticTicket: `T-${code}` } });
-
-/** The sheet's two PNRs with the seats its tickets need: NEW1 takes two, NEW2 one. */
-const worldWithSeats = async (who: Who) => {
-  const w = await world(who);
-  await w.t.run(async (ctx) => {
-    for (const [pnrCode, totalSeats] of [
-      ["NEW1", 2],
-      ["NEW2", 1],
-    ] as const) {
-      await ctx.db.insert("pnrs", {
-        airline: "",
-        createdAt: NOW,
-        createdBy: "someone",
-        fareType: "Domestic",
-        issuedSeats: 0,
-        jobCardId: w.jobCardId,
-        pnrCode,
-        route: "Domestic",
-        status: "Active",
-        totalSeats,
-        updatedAt: NOW,
-      });
-    }
-  });
-  return w;
-};
-
 const sheetFor = (w: World) => [
   passenger("Traveller A", onPnr("NEW1")),
   passenger("New One", { ...onPnr("NEW1"), travelBatchId: w.mine.travelBatchId }),
@@ -152,7 +125,7 @@ describe("an import that stops on the way and is sent again", () => {
   const STEPS = Array.from({ length: 12 }, (_, step) => step);
 
   test.each(STEPS)("after %i saves: every row once, and only the lost one failed", async (step) => {
-    const w = await worldWithSeats("head");
+    const w = await world("head");
     await stopped(send(w, sheetFor(w), step));
     vi.setSystemTime(NOW + 3 * HOURS);
     const result = await send(w, sheetFor(w));
@@ -177,7 +150,7 @@ describe("an import that stops on the way and is sent again", () => {
   });
 
   test.each(STEPS)("one group, then the whole trip after %i saves", async (step) => {
-    const w = await worldWithSeats("oneGroup");
+    const w = await world("oneGroup");
     await stopped(send(w, sheetFor(w), step));
     vi.setSystemTime(NOW + 3 * HOURS);
     const first = await send(w, sheetFor(w));
@@ -201,7 +174,7 @@ describe("an import that stops on the way and is sent again", () => {
   });
 
   test("the same person twice at once: one saves, the other waits and says the same", async () => {
-    const w = await worldWithSeats("head");
+    const w = await world("head");
     const both = Promise.all([send(w, sheetFor(w)), send(w, sheetFor(w))]);
     await vi.advanceTimersByTimeAsync(10_000);
     const [one, other] = await both;
@@ -243,7 +216,7 @@ async function colleague(w: World) {
 
 describe("two people and the same sheet", () => {
   test("each is told about their own try, and nothing is there twice", async () => {
-    const w = await worldWithSeats("oneGroup");
+    const w = await world("oneGroup");
     const office = await colleague(w);
     expect(await send(w, sheetFor(w))).toMatchObject({ created: 2, failed: 2, updated: 1 });
     // The office has everything, so only the row of no known group fails.
