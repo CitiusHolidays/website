@@ -9,6 +9,7 @@ import type { InternalPassengerImportRow } from "./importRows";
 import {
   classifyImportError,
   passportHashesOf,
+  pnrTotalSeatsRefusalMessage,
   publicImportErrorMessage,
   ROW_OUTSIDE_GROUP_MESSAGE,
 } from "./importWorkerPolicy";
@@ -342,20 +343,6 @@ function entriesOfJourney(
   }));
 }
 
-/** How many tickets a sheet's rows will make on each PNR code that has no PNR yet. */
-export function newPnrSeatsForRows(rows: InternalPassengerImportRow[]) {
-  const seats = new Map<string, number>();
-  for (const row of rows) {
-    for (const entry of ticketingEntries(row, [])) {
-      const code = entry.pnrCode.trim().toUpperCase();
-      if (code) {
-        seats.set(code, (seats.get(code) ?? 0) + 1);
-      }
-    }
-  }
-  return [...seats.entries()].map(([pnrCode, seatCount]) => ({ pnrCode, seatCount }));
-}
-
 function ticketingEntries(
   row: InternalPassengerImportRow,
   tickets: Doc<"tickets">[]
@@ -609,9 +596,7 @@ async function assertPlannedTicketsFit(
         .collect();
       const issued = tickets.filter(({ ticketStatus }) => ticketStatus === "Issued").length;
       if (issued + added > pnr.totalSeats) {
-        throw new ConvexError(
-          `PNR ${pnr.pnrCode} has Total Seats set to ${pnr.totalSeats}, and every seat has an issued ticket. Raise its Total Seats first.`
-        );
+        throw new ConvexError(pnrTotalSeatsRefusalMessage(pnr.pnrCode, pnr.totalSeats));
       }
     })
   );
@@ -1679,7 +1664,7 @@ async function processAndRecordImportRow(
 interface ProcessImportRowsArgs {
   access: PortalAccess;
   failFast?: boolean;
-  /** Seats a brand-new PNR of this sheet starts with, from all rows of its batch. */
+  /** Seats a brand-new PNR of this sheet starts with, across all rows of the sheet. */
   initialPnrSeats?: ReadonlyArray<{ pnrCode: string; seatCount: number }>;
   job: Doc<"jobCards">;
   jobCardId: Id<"jobCards">;

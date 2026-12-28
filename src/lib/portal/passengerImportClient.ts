@@ -1,3 +1,4 @@
+import { newPnrSeatsForRows } from "@convex/crm/lib/pnrSeatCounts";
 import { sharedNameKeys } from "@convex/crm/lib/travellerNames";
 import type { JsonValue } from "../jsonValue";
 import {
@@ -111,9 +112,15 @@ interface SheetRow {
   importKey?: string;
   passport: { dateOfBirth?: string; number?: string };
   surname?: string;
+  ticketing?: {
+    domesticPnr?: string;
+    domesticTicket?: string;
+    internationalPnr?: string;
+  };
 }
 
 interface PassengerImportCommitRequest<JobCardId, Row> {
+  initialPnrSeats: Array<{ pnrCode: string; seatCount: number }>;
   jobCardId: JobCardId;
   operation: {
     batchIndex: number;
@@ -176,6 +183,7 @@ export async function passengerImportCommitRequests<
   ).sort();
   return batches.map(
     (batch, batchIndex): PassengerImportCommitRequest<JobCardId, Row> => ({
+      initialPnrSeats: batch.initialPnrSeats,
       jobCardId,
       operation: {
         batchIndex,
@@ -255,7 +263,9 @@ export function passengerImportBatches<Row extends PassportNumberRow & Partial<S
   const batches = chunkPassengerImportRows(rows);
   const otherPassportNumbers = otherPassportNumbersOf(batches);
   const otherRows = otherRowsOf(batches);
+  const initialPnrSeats = newPnrSeatsForRows(rows);
   return batches.map((batch, index) => ({
+    initialPnrSeats,
     otherPassportNumbers: otherPassportNumbers[index] ?? [],
     otherRows: otherRows[index] ?? [],
     rows: batch,

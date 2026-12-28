@@ -9,7 +9,6 @@ import type { ActionCtx } from "../_generated/server";
 import { mergePassportPayloads } from "../lib/encryption";
 import { propertiesWhen } from "../lib/runtimeValues";
 import { passengerImportBatchCount, passengerImportBatchRowCount } from "./importBatchPolicy";
-import { newPnrSeatsForRows } from "./importProcessor";
 import {
   chunkRows,
   IMPORT_BATCH_SIZE,
@@ -34,6 +33,7 @@ import {
   summarizeImportBatchResults,
 } from "./importWorkerPolicy";
 import type { PortalAccess } from "./lib";
+import { newPnrSeatsForRows } from "./lib/pnrSeatCounts";
 import { sameTravellerName, sharedNameKeys } from "./lib/travellerNames";
 import type { RecordPassengerImportBatchArgs } from "./passengerImportOperations";
 import type {
@@ -93,6 +93,8 @@ interface PassengerImportOperationManifest {
 }
 
 export interface PassengerImportCommitArgs {
+  /** Tickets every row of the sheet makes on each brand-new PNR, so all its batches agree. */
+  initialPnrSeats?: Array<{ pnrCode: string; seatCount: number }>;
   jobCardId: Id<"jobCards">;
   operation?: PassengerImportOperationManifest;
   /** The passport numbers on the rows of the same sheet that come in other batches. */
@@ -476,7 +478,8 @@ async function processClaimedBatch(
   batchIndex: number,
   batchId: string,
   batch: InternalPassengerImportRow[],
-  otherRowsOfSheet: OtherRowsOfSheet
+  otherRowsOfSheet: OtherRowsOfSheet,
+  initialPnrSeats: Array<{ pnrCode: string; seatCount: number }>
 ) {
   const claimBatch = async (attempt: number): Promise<PassengerImportBatchClaim> => {
     const claim: PassengerImportBatchClaim = await ctx.runMutation(
@@ -552,7 +555,6 @@ async function processClaimedBatch(
     claim.mode === "resume" && earlier ? resumeImportBatch(earlier, batch.length) : null;
   const state = matchStateFrom(batch);
   const previewed: PreviewedRows = new Map(preview.rows.map((row) => [row.id, row]));
-  const initialPnrSeats = newPnrSeatsForRows(batch);
   const result = resumed ? resumed.result : emptyBatchResult(batchId, batch.length);
   result.rowResults = failedBefore(result.errors);
   for (const [rowIndex, row] of batch.entries()) {
@@ -661,6 +663,7 @@ export async function commitPassengerImportAction(
   });
   const batchResults: ImportBatchResult[] = [];
   const otherRowsOfSheet = prepareOtherRows(args);
+  const initialPnrSeats = args.initialPnrSeats ?? newPnrSeatsForRows(preparedRows);
   for (const [index, batch] of batches.entries()) {
     const batchIndex = firstBatchIndex + index;
     const batchId = batchIds[index] ?? stableImportBatchId(args.jobCardId, batchIndex, batch);
@@ -673,7 +676,8 @@ export async function commitPassengerImportAction(
       batchIndex,
       batchId,
       batch,
-      otherRowsOfSheet
+      otherRowsOfSheet,
+      initialPnrSeats
     );
     batchResults.push(result);
   }

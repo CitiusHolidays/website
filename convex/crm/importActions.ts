@@ -136,6 +136,7 @@ export const previewPassengerImport = action({
 
 export const commitPassengerImport = action({
   args: {
+    initialPnrSeats: v.optional(v.array(v.object({ pnrCode: v.string(), seatCount: v.number() }))),
     jobCardId: v.id("jobCards"),
     operation: v.optional(
       v.object({

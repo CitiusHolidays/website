@@ -136,6 +136,80 @@ describe("Passenger import client batching", () => {
     await expect(passengerImportCommitRequests("job-1", [])).rejects.toThrow("at least one row");
   });
 
+  test("Carries same-name mates and whole-sheet brand-new PNR seats across batches", async () => {
+    const rows = Array.from({ length: 55 }, (_, index) => ({
+      fullName: index === 0 || index === 50 ? "Kumar Amit" : `Guest ${index}`,
+      id: `row-${index}`,
+      importKey: index === 0 || index === 50 ? "kumar-amit||" : `guest-${index}||`,
+      importKind: "passport",
+      passport: { number: "" },
+      ticketing: { internationalPnr: "GRP55" },
+    }));
+    const previews = await passengerImportPreviewRequests("job-1", rows);
+    const requests = await passengerImportCommitRequests("job-1", rows);
+    expect(requests.map(({ rows: batchRows }) => batchRows.length)).toEqual([50, 5]);
+    expect(previews.map(({ otherRows }) => otherRows.length)).toEqual([1, 1]);
+    expect(requests.map(({ otherRows }) => otherRows)).toEqual([
+      [
+        expect.objectContaining({
+          fullName: "Kumar Amit",
+          importKey: "kumar-amit||",
+          isEarlier: false,
+        }),
+      ],
+      [
+        expect.objectContaining({
+          fullName: "Kumar Amit",
+          importKey: "kumar-amit||",
+          isEarlier: true,
+        }),
+      ],
+    ]);
+    expect(requests.map(({ initialPnrSeats }) => initialPnrSeats)).toEqual([
+      [{ pnrCode: "GRP55", seatCount: 55 }],
+      [{ pnrCode: "GRP55", seatCount: 55 }],
+    ]);
+    expect(requests.map(({ operation }) => operation.sourceDigest)).toEqual([
+      expect.stringMatching(DIGEST_PATTERN),
+      expect.stringMatching(DIGEST_PATTERN),
+    ]);
+    expect(requests[0]?.operation.sourceDigest).toBe(requests[1]?.operation.sourceDigest);
+    expect(previews.map(({ sourceDigest }) => sourceDigest)).toEqual([
+      requests[0]?.operation.sourceDigest,
+      requests[0]?.operation.sourceDigest,
+    ]);
+  });
+
+  test("Counts every ticket a sheet makes on a brand-new PNR across its rows", async () => {
+    const rows = [
+      {
+        id: "row-1",
+        importKind: "passport",
+        passport: { number: "" },
+        ticketing: {
+          domesticPnr: "DOM1",
+          domesticTicket: "D-1 / D-2",
+          internationalPnr: "INT1 /  / INT2",
+        },
+      },
+      {
+        id: "row-2",
+        importKind: "passport",
+        passport: { number: "" },
+        ticketing: { domesticPnr: "int1", internationalPnr: "INT2" },
+      },
+    ];
+    const [request] = await passengerImportCommitRequests("job-1", rows);
+    const seats = [...(request?.initialPnrSeats ?? [])].sort((left, right) =>
+      left.pnrCode.localeCompare(right.pnrCode)
+    );
+    expect(seats).toEqual([
+      { pnrCode: "DOM1", seatCount: 2 },
+      { pnrCode: "INT1", seatCount: 2 },
+      { pnrCode: "INT2", seatCount: 2 },
+    ]);
+  });
+
   test("Combines bounded batch results into the existing modal contract", () => {
     const result = combinePassengerImportBatchResults(
       [
