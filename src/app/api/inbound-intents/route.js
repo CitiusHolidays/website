@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { fetchMutation } from "convex/nextjs";
 import { anyApi } from "convex/server";
+import { isPhoneNumber } from "@/lib/contact/phoneNumber";
 import { checkContactRateLimit } from "@/lib/contact/rate-limit";
 import {
   detectSpamContent,
@@ -23,12 +24,10 @@ const MAX_BODY_BYTES = 16 * 1024;
 const MAX_IDEMPOTENCY_KEY_LENGTH = 128;
 const CLIENT_NAME_MAX = 160;
 const EMAIL_MAX = 254;
-const MOBILE_MAX = 50;
 const DESTINATION_MAX = 240;
 const NOTES_MAX = 5000;
 const MAX_PAX_COUNT = 1000;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const MOBILE_PATTERN = /^[+()\d][\d\s().-]{5,49}$/;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const ALLOWED_SOURCES = new Set(["Citius Concierge", "Sacred Bharat", "Website"]);
 const ALLOWED_BODY_FIELDS = new Set([
@@ -127,10 +126,7 @@ function validateContactIdentity({ clientName, consent, contactEmail, contactMob
   ) {
     return "Please provide a valid email address.";
   }
-  if (
-    contactMobile !== undefined &&
-    (!MOBILE_PATTERN.test(contactMobile) || contactMobile.length > MOBILE_MAX)
-  ) {
+  if (contactMobile !== undefined && !isPhoneNumber(contactMobile)) {
     return "Please provide a valid mobile number.";
   }
   return contactEmail || contactMobile ? null : "Please provide an email address or mobile number.";

@@ -266,6 +266,55 @@ describe("Concierge contact handoff", () => {
     await act(async () => view.root.unmount());
   });
 
+  test("Rotates the Concierge idempotency key when a retry edits the request", async () => {
+    const requests = [];
+    globalThis.fetch = (_url, options) => {
+      requests.push(options);
+      return Promise.resolve(
+        Response.json({ error: "Enquiry service is temporarily unavailable." }, { status: 503 })
+      );
+    };
+    const view = await mount(<ConciergeContactHandoff />);
+    await act(async () => view.container.querySelector('button[aria-expanded="false"]').click());
+
+    const setValue = (name, value) => {
+      const input = view.container.querySelector(`[name="${name}"]`);
+      const setter = Object.getOwnPropertyDescriptor(
+        dom.window.HTMLInputElement.prototype,
+        "value"
+      ).set;
+      setter.call(input, value);
+      input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    };
+    await act(() => {
+      setValue("clientName", "Traveller");
+      setValue("contactEmail", "old@example.com");
+      view.container.querySelector('input[name="consent"]').click();
+    });
+    const submit = async (expectedRequests) => {
+      await act(() => {
+        view.container
+          .querySelector("form")
+          .dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+      });
+      await until(
+        () =>
+          requests.length === expectedRequests &&
+          view.container.querySelector("form").getAttribute("aria-busy") === "false"
+      );
+    };
+    await submit(1);
+    await submit(2);
+    expect(requests[1].headers["Idempotency-Key"]).toBe(requests[0].headers["Idempotency-Key"]);
+
+    await act(() => setValue("contactEmail", "new@example.com"));
+    await submit(3);
+    expect(requests[2].headers["Idempotency-Key"]).not.toBe(requests[1].headers["Idempotency-Key"]);
+    expect(JSON.parse(requests[2].body).contactEmail).toBe("new@example.com");
+
+    await act(async () => view.root.unmount());
+  });
+
   test("Keeps Sacred Bharat planning explicit and submits only after consent", async () => {
     const requests = [];
     globalThis.fetch = (_url, options) => {

@@ -1,3 +1,4 @@
+import { PHONE_NUMBER_MESSAGE } from "./contact/phoneNumber";
 import { isRuntimeString } from "./runtimeValues";
 
 const CONTACT_VALIDATION_MESSAGES = new Set([
@@ -11,7 +12,7 @@ const CONTACT_VALIDATION_MESSAGES = new Set([
 const PROFILE_VALIDATION_MESSAGES = new Set([
   "Please provide your full name (at least 2 characters).",
   "Name is too long. Please keep it under 80 characters.",
-  "Please provide a valid phone number (e.g., +1 555-123-4567).",
+  PHONE_NUMBER_MESSAGE,
 ]);
 
 function normalizedMessage(value) {

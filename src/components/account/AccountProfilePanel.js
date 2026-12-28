@@ -3,11 +3,10 @@
 import { m } from "motion/react";
 import { useReducer, useRef } from "react";
 import { Button } from "@/components/ui/application-button";
+import { isPhoneNumber, PHONE_NUMBER_MESSAGE } from "@/lib/contact/phoneNumber";
 import { formatDisplayDate } from "@/lib/formatDate";
 import { formatProfileUpdateError, readJsonError } from "@/lib/userFacingErrors";
 import { ACCOUNT_CONTAINER_VARIANTS, ProfileAlert, ProfileField, ProfileInput } from "./AccountUi";
-
-const PHONE_REGEX = /^(\+\d{1,3}[\s.-]?)?\(?([0-9]{3})\)?[\s.-]?([0-9]{3})[\s.-]?([0-9]{4})$/;
 
 function createProfileState(user) {
   return {
@@ -135,11 +134,11 @@ export function AccountProfilePanel({ user }) {
       return;
     }
 
-    if (trimmedPhone && !PHONE_REGEX.test(trimmedPhone)) {
+    if (trimmedPhone && !isPhoneNumber(trimmedPhone)) {
       dispatch({
         patch: {
           profileAlert: {
-            message: "Please enter a valid phone number (e.g., +1 555-123-4567).",
+            message: PHONE_NUMBER_MESSAGE,
             type: "error",
           },
         },
