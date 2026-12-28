@@ -1,25 +1,20 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { test } from "../../fixtures/portalTest";
 import { E2E_ROLE_PROFILE_KEYS } from "../../fixtures/staffProfiles";
+import { followLink, linksOf, withoutIds } from "../../helpers/links";
 import {
   expectLinkOpened,
+  expectPageOpen,
   hasRecordPages,
   openedPart,
   openPage,
   openRow,
-  recordCodesIn,
   recordDrawer,
   recordRows,
   type WorkspacePage,
   workspaceMain,
   workspaceOf,
 } from "../../helpers/workspacePages";
-
-const withoutIds = (href: string) => href.replace(/[a-z0-9]{32}/g, "…");
-
-function workspaceLinks(container: Locator) {
-  return container.locator('a[href^="/portal"]').filter({ visible: true });
-}
 
 /**
  * Closes a form that a link opened. Left open, it shows again over its page the next time a plain link
@@ -33,32 +28,22 @@ async function closeForm(page: Page) {
   }
 }
 
-/**
- * Presses each different link and goes Back after each, as a person working down the page would.
- * A record page's link to its own list goes Back by itself, so the sidebar journey's Back covers it.
- */
+/** Presses each different link and goes Back after each, as a person working down the page would. */
 async function pressEveryLink(page: Page, container: Locator, pages: readonly WorkspacePage[]) {
-  await expect(workspaceLinks(container).first()).toBeVisible();
+  await expect(
+    container.locator('a[href^="/portal"]').filter({ visible: true }).first()
+  ).toBeVisible();
   const start = page.url();
-  const links = new Map(
-    await workspaceLinks(container).evaluateAll((found: HTMLElement[]) =>
-      found.map((link) => [link.getAttribute("href") ?? "", link.innerText] as const)
-    )
-  );
-  for (const [href, words] of [...links].filter(([candidate]) => !hasRecordPages(candidate))) {
-    await test.step(`${withoutIds(href)} opens`, async () => {
-      await container.locator(`a[href="${href}"]`).filter({ visible: true }).first().click();
-      await expectLinkOpened(page, href, pages);
-      // A link that names a record by its code must show that record.
-      for (const code of recordCodesIn(words)) {
-        await expect(openedPart(page)).toContainText(code, { useInnerText: true });
-      }
+  const links = (await linksOf(container)).filter(({ href }) => href.startsWith("/portal"));
+  for (const link of links) {
+    await test.step(`${withoutIds(link.href)} opens`, async () => {
+      await followLink(container, link, pages);
       await closeForm(page);
       await page.goBack();
       await expect(page).toHaveURL(start);
     });
   }
-  return [...links.keys()].map(withoutIds);
+  return links.map(({ href }) => withoutIds(href));
 }
 
 for (const role of E2E_ROLE_PROFILE_KEYS) {
@@ -163,3 +148,37 @@ for (const role of ["admin", "finance", "operations"] as const) {
     }
   });
 }
+
+/** The ticket overview's figures and shortcuts, and the list that each must lead to. */
+const TICKET_LINKS = [
+  { leadsTo: "/portal/tickets?f_ticketStatus=Pending+Issue", words: /^Pending \d/ },
+  { leadsTo: "/portal/tickets?f_ticketStatus=Issued", words: /^Issued/ },
+  { leadsTo: "/portal/tickets?f_ticketType=Group+Ticket", words: /^Group tickets/ },
+  { leadsTo: "/portal/tickets?f_ticketType=FIT+Ticket", words: /^FIT tickets/ },
+  { leadsTo: "/portal/flights?tab=pnrs", words: /^PNRs/ },
+  { leadsTo: "/portal/flights?tab=pnrs", words: /^Seats issued/ },
+  { leadsTo: "/portal/tickets?f_ticketStatus=Name+Change+Required", words: /^Name change$/ },
+  { leadsTo: "/portal/tickets?f_ticketStatus=Reissue+Required", words: /^Reissue$/ },
+  { leadsTo: "/portal/tickets?f_ticketStatus=Refund+Pending", words: /^Refund pending$/ },
+  { leadsTo: "/portal/tickets", words: /^All tickets$/ },
+] as const;
+
+test("ticketing: every figure and shortcut of the ticket overview opens its list", async ({
+  openAs,
+}) => {
+  const page = await openAs("ticketing", { saveData: true });
+  const { pages } = workspaceOf("ticketing");
+  const overview = pages.find(({ href }) => href === "/portal/ticketing") ?? pages[0];
+  await openPage(page, overview);
+  const links = workspaceMain(page).locator('a[href^="/portal"]').filter({ visible: true });
+  await expect(links).toHaveCount(TICKET_LINKS.length);
+  for (const { leadsTo, words } of TICKET_LINKS) {
+    await test.step(`${words.source} leads to ${leadsTo}`, async () => {
+      await workspaceMain(page).getByRole("link", { name: words }).click();
+      await expect(page).toHaveURL(leadsTo);
+      await expectLinkOpened(page, leadsTo, pages);
+      await page.goBack();
+      await expectPageOpen(page, overview);
+    });
+  }
+});

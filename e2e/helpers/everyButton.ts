@@ -1,10 +1,14 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import { openPage, type WorkspacePage, workspaceMain } from "./workspacePages";
+import type { E2eRoleProfileKey } from "../fixtures/staffProfiles";
+import { followEveryLink, linksOf, withoutIds } from "./links";
+import { openPage, type WorkspacePage, workspaceMain, workspaceOf } from "./workspacePages";
 
 /**
  * Buttons that write to the shared company, by the start of their name. One press here would change
- * what other journeys read, so they are left to the specs that press them on records of their own.
+ * what other journeys read, so each is left to the spec that SAVED_BY names for it.
  */
 const WRITES =
   /^(?:Approve|Archive|Clear all|Clock|Convert|Disable|Dismiss|Done$|Enable|Finance approve|Mark |Move to|No response$|Pending$|Reset|Restore|Save|Send|Sign out|Start pilot|Stop pilot|Submit|Take out)/i;
@@ -23,19 +27,48 @@ interface Sweep {
   skip?: ReadonlyMap<string, string>;
 }
 
-/** One button of a kind stands for the same button of every other record. */
-const kindOf = (name: string) =>
-  name.replace(/^((?:Details:|Edit|Fold|More actions for|Needs attention:|Note:)) .*/, "$1");
+/** Which spec presses each button that WRITES leaves out. A name that is missing here fails the sweep. */
+const SAVED_BY = {
+  Approve: "journeys/writes.spec.ts",
+  "Approve (Head)": "journeys/writes.spec.ts",
+  "Approve APR-": "journeys/writes.spec.ts",
+  "Clear all": "journeys/notices.spec.ts",
+  "Clock in": "journeys/newScreens.spec.ts",
+  "Convert to Query": "journeys/writes.spec.ts",
+  "Dismiss lead": "journeys/writes.spec.ts",
+  Done: "journeys/writes.spec.ts",
+  "Enable E2E Accounts": "journeys/writes.spec.ts",
+  "Finance approve": "journeys/writes.spec.ts",
+  "Move to In Operations": "journeys/writes.spec.ts",
+  "No response": "journeys/writes.spec.ts",
+  Pending: "journeys/writes.spec.ts",
+  "Send password reset": "journeys/writes.spec.ts",
+  "Send to Sales": "workflow/role-semantics.spec.ts",
+  "Start pilot": "journeys/writes.spec.ts",
+  "Submit for approval": "finance-expense.spec.ts",
+  "Take out Baku": "journeys/writes.spec.ts",
+} satisfies Record<string, string>;
 
-/** The buttons of a part that a press should change something with: one of each kind, not one per row. */
-export async function buttonsOf(part: Locator) {
+/** Its figures, codes and names change, but it is the same button. */
+const kindOf = (name: string) =>
+  name
+    .replace(
+      /^((?:Copy PNR|Details:|Edit|More actions for|Needs attention:|Note:|Show only)) .*/,
+      "$1"
+    )
+    .replace(/^(Unread|Read) (?!·).*/, "$1 notice")
+    .replace(/\d+|…/g, "0");
+
+/** In a table each row has the same buttons, named after its record. */
+const kindInTable = (name: string) => kindOf(name).replace(/^Open .*/, "Open");
+
+/** Every kind of button in a part that can be pressed now, by the name of the first of that kind. */
+async function everyKindOf(part: Locator) {
   const found = await part.locator("button").evaluateAll((buttons: HTMLElement[]) => {
-    const names = new Set<string>();
+    const names = new Map<string, boolean>();
     // A wide table draws its header twice, and only one copy takes the keyboard and the pointer.
     for (const button of [...buttons].sort((first, second) => second.tabIndex - first.tabIndex)) {
       delete button.dataset.press;
-      const row = button.closest("tbody tr, li, article");
-      const isLaterRow = Boolean(row?.previousElementSibling?.querySelector("button"));
       const isChosen = ["aria-pressed", "aria-selected"].some(
         (state) => button.getAttribute(state) === "true"
       );
@@ -45,8 +78,8 @@ export async function buttonsOf(part: Locator) {
       const name = (button.getAttribute("aria-label") ?? button.innerText)
         .replace(/\s+/g, " ")
         .trim();
-      if (!(isLaterRow || isChosen || isLeftOut || names.has(name))) {
-        names.add(name);
+      if (!(isChosen || isLeftOut || names.has(name))) {
+        names.set(name, button.closest("tbody tr") !== null);
         // Marked, because its place among the buttons changes as the page goes on loading.
         button.dataset.press = name;
       }
@@ -54,11 +87,28 @@ export async function buttonsOf(part: Locator) {
     return [...names];
   });
   const kinds = new Map<string, string>();
-  for (const name of found.filter((candidate) => !WRITES.test(candidate))) {
-    const kind = kindOf(name);
+  for (const [name, inTable] of found) {
+    const kind = inTable ? kindInTable(name) : kindOf(name);
     kinds.set(kind, kinds.get(kind) ?? name);
   }
   return kinds;
+}
+
+/** The buttons of a part that a press should change something with. */
+async function buttonsOf(part: Locator) {
+  const kinds = await everyKindOf(part);
+  return new Map([...kinds].filter(([kind]) => !WRITES.test(kind)));
+}
+
+/** Whether SAVED_BY names a spec for this button, and that spec names the button. */
+function isPressedElsewhere(name: string) {
+  // The style sheet can write a first letter large, so its size says nothing here.
+  const holds = (text: string, start: string) => text.toLowerCase().includes(start.toLowerCase());
+  return Object.entries(SAVED_BY).some(
+    ([known, spec]) =>
+      name.toLowerCase().startsWith(known.toLowerCase()) &&
+      holds(readFileSync(join(process.cwd(), "e2e/specs", spec), "utf8"), known)
+  );
 }
 
 const layersOf = (page: Page) => page.locator(LAYERS).filter({ visible: true });
@@ -144,7 +194,12 @@ const changesSeen = (page: Page) =>
   });
 
 /** Whether `press` led to `happened`, a file picker or a new tab. */
-async function reacts(page: Page, press: () => Promise<void>, happened: () => Promise<boolean>) {
+async function reacts(
+  page: Page,
+  press: () => Promise<void>,
+  happened: () => Promise<boolean>,
+  patience = 5000
+) {
   let hasOpened = false;
   const note = () => {
     hasOpened = true;
@@ -152,7 +207,7 @@ async function reacts(page: Page, press: () => Promise<void>, happened: () => Pr
   page.once("filechooser", note);
   page.once("popup", note);
   await press();
-  const deadline = Date.now() + 2000;
+  const deadline = Date.now() + patience;
   let hasReacted = false;
   while (!hasReacted && Date.now() < deadline) {
     hasReacted = hasOpened || (await happened());
@@ -202,11 +257,12 @@ async function settle(page: Page, quiet = 120) {
 }
 
 /** Presses each line of an open menu. The menu closing is no answer: a line must open or say something. */
-async function deadLines(page: Page, openMenu: (afresh: boolean) => Promise<void>) {
+async function deadLines(page: Page, openMenu: (afresh: boolean) => Promise<void>, seen: string[]) {
   const lines = page.getByRole("menuitem").filter({ visible: true });
   const namesShown = async () =>
     (await lines.allInnerTexts()).map((name) => name.replace(/\s+/g, " ").trim());
   const names = await namesShown();
+  seen.push(...names);
   const dead: string[] = [];
   for (const name of names) {
     const index = (await namesShown()).indexOf(name);
@@ -244,6 +300,9 @@ async function deadLines(page: Page, openMenu: (afresh: boolean) => Promise<void
 async function findDeadButtons({ open, page, skip }: Sweep) {
   let part = await open();
   const address = page.url();
+  const links = await linksOf(part);
+  // What saves with one press is seen here and pressed elsewhere.
+  const seen = [...(await everyKindOf(part)).values()];
   const kinds = [...(await buttonsOf(part)).keys()].filter((kind) => !skip?.has(kind));
   const dead: string[] = [];
   const pressed: string[] = [];
@@ -292,11 +351,12 @@ async function findDeadButtons({ open, page, skip }: Sweep) {
     }
     pressed.push(kind);
     const opensMenu = (await button.getAttribute("aria-haspopup")) === "menu";
-    const answers = () =>
+    const answers = (patience?: number) =>
       reacts(
         page,
         () => press(kind),
-        async () => page.url() !== address || (await changesSeen(page))
+        async () => page.url() !== address || (await changesSeen(page)),
+        patience
       );
     let isAlive = await answers();
     await settle(page);
@@ -308,7 +368,7 @@ async function findDeadButtons({ open, page, skip }: Sweep) {
       !(await hasLayers(page)) &&
       (await buttonsOf(part)).has(kind)
     ) {
-      isAlive = await answers();
+      isAlive = await answers(1000);
       // One that opened something in the page itself has no more to do there. A fresh page tells.
       if (!isAlive) {
         part = await open();
@@ -322,28 +382,56 @@ async function findDeadButtons({ open, page, skip }: Sweep) {
     }
     if (isAlive && opensMenu) {
       await expect(menu).toBeVisible();
-      const found = await deadLines(page, (afresh) => openMenu(kind, afresh));
+      const found = await deadLines(page, (afresh) => openMenu(kind, afresh), seen);
       dead.push(...found.map((line) => `${kind}: ${line}`));
     }
     if (!(await returnTo(part, address))) {
       part = await open();
     }
   }
-  return { dead, pressed };
+  const saves = seen.filter((name) => WRITES.test(name) && !isPressedElsewhere(name));
+  return { dead, links, pressed, saves };
 }
 
-/** Presses every button of a part and fails with the names of those that did nothing. */
-export async function expectNoDeadButtons(
+/**
+ * Presses every button and every link of a part. Fails with the names of the buttons that did nothing,
+ * and of those that save and that no spec presses.
+ */
+export async function expectNothingDead(
   page: Page,
+  role: E2eRoleProfileKey,
   open: Sweep["open"],
-  skip?: ReadonlyMap<string, string>
+  skip?: Known
 ) {
   // A copy button says nothing when the browser refuses it.
   await page.context().grantPermissions(["clipboard-write"]);
-  const { dead, pressed } = await findDeadButtons({ open, page, skip });
-  await test.info().attach("pressed", { body: pressed.join("\n") });
+  const { dead, links, pressed, saves } = await findDeadButtons({
+    open,
+    page,
+    skip: skip?.buttons,
+  });
+  const followed = await followEveryLink(
+    links.filter(({ href }) => !skip?.links.has(withoutIds(href))),
+    open,
+    workspaceOf(role).pages
+  );
+  await test.info().attach("pressed", { body: [...pressed, ...followed].join("\n") });
   expect(dead, "buttons that did nothing").toEqual([]);
+  expect(saves, "buttons that save and that SAVED_BY names no spec for").toEqual([]);
   return pressed;
+}
+
+/** What one role has on a page, so that another need not press it again. */
+export interface Known {
+  buttons: ReadonlyMap<string, string>;
+  links: ReadonlySet<string>;
+}
+
+export async function knownOn(part: Locator): Promise<Known> {
+  return {
+    buttons: await everyKindOf(part),
+    links: new Set((await linksOf(part)).map(({ href }) => withoutIds(href))),
+  };
 }
 
 /** A page as the part to press, once everything on it has loaded. */

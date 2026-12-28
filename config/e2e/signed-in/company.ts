@@ -387,8 +387,17 @@ export async function fillCompany(options: CompanyOptions) {
       paidBy: "Journey Payer",
     });
   await addExpense("Visa", 300);
-  const { id: expenseId } = await addExpense("F&B", 1200);
-  await admin.mutation(api.crm.finance.submitExpenseForApproval, { expenseId });
+  // Four requests, one for each place that approves one: a row and a record, here and in Expenses.
+  for (const [category, cardAmount] of [
+    ["F&B", 1200],
+    ["F&B", 1300],
+    ["F&B", 1400],
+    ["F&B", 1500],
+  ] as const) {
+    // biome-ignore lint/performance/noAwaitInLoops: the request codes follow this order
+    const { id: expenseId } = await addExpense(category, cardAmount);
+    await admin.mutation(api.crm.finance.submitExpenseForApproval, { expenseId });
+  }
   await submitWebsiteEnquiry(options, "Journey Second Enquiry");
   await submitWebsiteEnquiry(options, "Journey Website Enquiry");
 }
