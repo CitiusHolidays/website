@@ -195,6 +195,54 @@ describe("extractPassportName from the MRZ", () => {
     });
   });
 
+  test("rejects degenerate all-filler, all-zero, and invalid-date line two checksums", () => {
+    const { lineOne } = td3({ name: "VERMA<<ASHA" });
+    const fillerDates = td3({
+      birth: "000000",
+      documentNumber: "Z1234567",
+      expiry: "000000",
+      name: "VERMA<<ASHA",
+    });
+    const zeroDoc = td3({
+      birth: "900101",
+      documentNumber: "000000000",
+      expiry: "330101",
+      name: "VERMA<<ASHA",
+    });
+    const fillerDoc = td3({
+      birth: "900101",
+      documentNumber: "<<<<<<<<<",
+      expiry: "330101",
+      name: "VERMA<<ASHA",
+    });
+    const fillerCheckDigit = `${fillerDates.lineTwo.slice(0, 9)}<${fillerDates.lineTwo.slice(10)}`;
+    const invalidMonth = td3({
+      birth: "901301",
+      documentNumber: "Z1234567",
+      expiry: "330101",
+      name: "VERMA<<ASHA",
+    });
+    for (const lineTwo of [
+      "<".repeat(44),
+      "0".repeat(44),
+      `${"0".repeat(9)}${"<".repeat(35)}`,
+      fillerDates.lineTwo,
+      zeroDoc.lineTwo,
+      fillerDoc.lineTwo,
+      fillerCheckDigit,
+      invalidMonth.lineTwo,
+    ]) {
+      const result = extractPassportName(`${lineOne}\n${lineTwo}`);
+      expect(result).toMatchObject({
+        givenNames: "ASHA",
+        mrzChecksumValid: false,
+        ok: true,
+        surname: "VERMA",
+      });
+      expect(warningsOf(result)).toContain("checksum_failed");
+    }
+  });
+
   test("ignores a line two whose document number starts with P", () => {
     const { lineTwo } = td3({ documentNumber: "P1234567", name: "VERMA<<ASHA" });
     expect(extractPassportName(`unrelated\n${lineTwo}`)).toEqual({
@@ -236,6 +284,38 @@ describe("truncated MRZ names", () => {
     expect(result).toMatchObject({ possiblyTruncated: true, source: "mrz" });
     expect(warningsOf(result)).toEqual(["mrz_visual_mismatch", "possibly_truncated"]);
   });
+
+  test("does not overwrite an empty surname on a truncated single-name MRZ", () => {
+    const longSingleName = "<<CHANDRASEKHARAVENKATARAMANSUBRAHMANYA";
+    const visual = [
+      "उपनाम / Surname",
+      "दिया गया नाम / Given Name(s)",
+      "CHANDRASEKHARAVENKATARAMANSUBRAHMANYAM",
+    ].join("\n");
+    const result = extractPassportName(`${visual}\n${mrzText(longSingleName)}`);
+    expect(result).toMatchObject({
+      givenNames: "CHANDRASEKHARAVENKATARAMANSUBRAHMANYAM",
+      possiblyTruncated: false,
+      source: "mrz+visual",
+      surname: "",
+    });
+    expect(warningsOf(result)).toEqual(["completed_from_visual_zone"]);
+
+    // Even if visual OCR contains an unexpected surname, empty MRZ surname is never treated as a prefix.
+    const conflictingVisual = [
+      "Surname",
+      "UNEXPECTED",
+      "Given Name(s)",
+      "CHANDRASEKHARAVENKATARAMANSUBRAHMANYAM",
+    ].join("\n");
+    const conflict = extractPassportName(`${conflictingVisual}\n${mrzText(longSingleName)}`);
+    expect(conflict).toMatchObject({
+      possiblyTruncated: true,
+      source: "mrz",
+      surname: "",
+    });
+    expect(warningsOf(conflict)).toEqual(["mrz_visual_mismatch", "possibly_truncated"]);
+  });
 });
 
 describe("visual zone", () => {
@@ -269,6 +349,39 @@ describe("visual zone", () => {
   test("skips label lines and non-Latin text when looking for the value", () => {
     const text = "उपनाम / Surname\nउपनाम\nVERMA\nदिया गया नाम / Given Name(s)\nASHA";
     expect(extractPassportName(text)).toMatchObject({ givenNames: "ASHA", surname: "VERMA" });
+  });
+
+  test("stops at adjacent field labels instead of borrowing the next field on single-name passports", () => {
+    expect(extractPassportName("Surname\nGiven names\nASHA")).toMatchObject({
+      givenNames: "ASHA",
+      ok: true,
+      source: "visual",
+      surname: "",
+      warnings: ["no_machine_readable_zone"],
+    });
+    expect(extractPassportName("Given names\nSurname\nVERMA")).toMatchObject({
+      givenNames: "",
+      ok: true,
+      source: "visual",
+      surname: "VERMA",
+      warnings: ["no_machine_readable_zone"],
+    });
+    expect(
+      extractPassportName("उपनाम / Surname\nदिया गया नाम / Given Name(s)\nASHA")
+    ).toMatchObject({
+      givenNames: "ASHA",
+      ok: true,
+      source: "visual",
+      surname: "",
+    });
+    expect(extractPassportName(`Surname\nGiven names\nASHA\n${mrzText("<<ASHA")}`)).toMatchObject({
+      givenNames: "ASHA",
+      mrzChecksumValid: true,
+      ok: true,
+      source: "mrz+visual",
+      surname: "",
+      warnings: [],
+    });
   });
 });
 

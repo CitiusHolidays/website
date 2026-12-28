@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { extractPassportName } from "@convex/crm/lib/passportNameExtraction";
 import { PASSPORT_NAME_SCAN_STALL_MS } from "@convex/crm/passportNameScanValidators";
 import {
   APPLY_BATCH_SIZE,
@@ -117,6 +118,35 @@ describe("Passport Name Scan review rows", () => {
       });
       // Staff can still tick it deliberately.
       expect(effectiveReviewRow(row, draft({ selected: true })).selected).toBe(true);
+    }
+  });
+
+  test("degenerate TD3 line two never passes check digits or auto-preselects a row", () => {
+    const lineOne = "P<INDVERMA<<ASHA<KIRAN<<<<<<<<<<<<<<<<<<<<<<";
+    for (const lineTwo of ["<".repeat(44), "0".repeat(44)]) {
+      const extracted = extractPassportName(`${lineOne}\n${lineTwo}`);
+      expect(extracted.ok).toBe(true);
+      if (!extracted.ok) {
+        continue;
+      }
+      expect(extracted.mrzChecksumValid).toBe(false);
+      const row = effectiveReviewRow(
+        {
+          ...named,
+          givenNames: extracted.givenNames,
+          mrzChecksumValid: extracted.mrzChecksumValid,
+          possiblyTruncated: extracted.possiblyTruncated,
+          source: extracted.source,
+          surname: extracted.surname,
+          warnings: extracted.warnings,
+        },
+        undefined
+      );
+      expect(row).toMatchObject({
+        incomplete: true,
+        selectable: true,
+        selected: false,
+      });
     }
   });
 

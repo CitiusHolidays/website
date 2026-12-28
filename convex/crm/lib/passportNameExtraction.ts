@@ -116,10 +116,26 @@ function asDigits(field: string) {
   return [...field].map((char) => DIGITS_IN_NUMERIC_FIELD.get(char) ?? char).join("");
 }
 
+const ONE_DIGIT = /^[0-9]$/;
+const SIX_DIGITS = /^[0-9]{6}$/;
+const HAS_NON_ZERO_DOC_CHAR = /[A-Z1-9]/;
+
+function isPlausibleMrzDate(yymmdd: string) {
+  if (!SIX_DIGITS.test(yymmdd)) {
+    return false;
+  }
+  const month = Number.parseInt(yymmdd.slice(2, 4), 10);
+  const day = Number.parseInt(yymmdd.slice(4, 6), 10);
+  return month >= 1 && month <= 12 && day >= 1 && day <= 31;
+}
+
 function checkMatches(field: string, digit: string) {
+  const normalizedDigit = asDigits(digit);
+  if (!ONE_DIGIT.test(normalizedDigit)) {
+    return false;
+  }
   const expected = mrzCheckDigit(field);
-  const actual = digit === "<" ? 0 : Number.parseInt(asDigits(digit), 10);
-  return expected >= 0 && expected === actual;
+  return expected >= 0 && expected === Number.parseInt(normalizedDigit, 10);
 }
 
 /**
@@ -134,8 +150,17 @@ function lineTwoChecksumsValid(lineTwo: string) {
   const documentNumber = lineTwo.slice(0, 9);
   const birth = asDigits(lineTwo.slice(13, 19));
   const expiry = asDigits(lineTwo.slice(21, 27));
+  if (
+    !(
+      HAS_NON_ZERO_DOC_CHAR.test(documentNumber) &&
+      isPlausibleMrzDate(birth) &&
+      isPlausibleMrzDate(expiry)
+    )
+  ) {
+    return false;
+  }
   const composite =
-    lineTwo.slice(0, 10) +
+    `${documentNumber}${asDigits(lineTwo[9])}` +
     `${birth}${asDigits(lineTwo[19])}` +
     `${expiry}${asDigits(lineTwo[27])}` +
     lineTwo.slice(28, 43);
@@ -261,6 +286,14 @@ function valueAfterLabel(lines: string[], index: number, label: RegExp) {
     }
   }
   for (const candidate of lines.slice(index + 1, index + 3)) {
+    // Another field's label means this field is blank: do not borrow the next field's value.
+    if (
+      SURNAME_LABEL.test(candidate) ||
+      GIVEN_NAME_LABEL.test(candidate) ||
+      LABEL_WORDS.test(candidate)
+    ) {
+      return null;
+    }
     // The value line itself was misread: do not borrow the next field's value instead.
     if (NOT_NAME_TEXT.test(candidate)) {
       return MISREAD;
@@ -301,7 +334,7 @@ function parseVisualName(text: string): VisualName | null {
 }
 
 function extendsPrefix(full: string, prefix: string) {
-  return full.length > prefix.length && full.startsWith(prefix);
+  return prefix.length > 0 && full.length > prefix.length && full.startsWith(prefix);
 }
 
 /** How a printed value relates to the MRZ value; an unread printed field says nothing. */
