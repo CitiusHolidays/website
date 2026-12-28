@@ -729,7 +729,7 @@ describe("random orders of send, delay, retry and loss from two phones", () => {
     expect(totals.lateRefused).toBeGreaterThan(30);
     expect(totals.lost).toBeGreaterThan(30);
     expect(totals.claimsKeptOff).toBeGreaterThan(5);
-  }, 60_000);
+  }, 120_000);
 
   test("the same orders catch the call without a choice, which old apps still make", async () => {
     const { broken } = await playMany("old", 30);

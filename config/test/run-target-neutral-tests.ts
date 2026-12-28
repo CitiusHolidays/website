@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
+import { availableParallelism } from "node:os";
 
 /**
  * Citius staff work in India, so this lane runs on their clock. A date read on a UTC machine can
@@ -21,6 +22,16 @@ export function buildBunParallelArg(env: NodeJS.ProcessEnv = process.env): strin
     return `--parallel=${raw}`;
   }
   return "--parallel";
+}
+
+const CONCURRENT_LANE_MIN_CPUS = 8;
+
+/**
+ * Overlap Bun `--parallel` and Vitest `pool: "forks"` only on machines with enough cores; on
+ * 4-vCPU CI runners, overlapping both saturates every core 2x and stretches long stress tests.
+ */
+export function shouldRunTestLanesConcurrently(cpus: number = availableParallelism()): boolean {
+  return cpus >= CONCURRENT_LANE_MIN_CPUS;
 }
 
 const CONVEX_INTEGRATION_PATTERN = /\.convex\.integration\.[cm]?[jt]sx?$/;
@@ -112,7 +123,7 @@ if (import.meta.main) {
       "vitest.convex.config.mts",
       ...args,
     ];
-    if (lanes.bun && lanes.convex) {
+    if (lanes.bun && lanes.convex && shouldRunTestLanesConcurrently()) {
       const [bunStatus, convexResult] = await Promise.all([
         runStreamingAsync("bun", bunArgs, buildBunLaneEnv(process.env)),
         runBufferedAsync("bunx", vitestArgs, process.env),
@@ -124,6 +135,16 @@ if (import.meta.main) {
         process.exitCode = bunStatus;
       } else if (convexResult.status !== 0) {
         process.exitCode = convexResult.status;
+      }
+    } else if (lanes.bun && lanes.convex) {
+      const bunStatus = runSync("bun", bunArgs, buildBunLaneEnv(process.env));
+      if (bunStatus === 0) {
+        const convexStatus = runSync("bunx", vitestArgs);
+        if (convexStatus !== 0) {
+          process.exitCode = convexStatus;
+        }
+      } else {
+        process.exitCode = bunStatus;
       }
     } else if (lanes.bun) {
       const status = runSync("bun", bunArgs, buildBunLaneEnv(process.env));
