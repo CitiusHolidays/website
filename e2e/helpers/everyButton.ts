@@ -51,10 +51,12 @@ const SAVED_BY = {
   "Move to In Operations": "journeys/writes.spec.ts",
   "No response": "journeys/writes.spec.ts",
   Pending: "journeys/writes.spec.ts",
+  "Save draft": "post-tour-report.spec.ts",
   "Send password reset": "journeys/writes.spec.ts",
   "Send to Sales": "workflow/role-semantics.spec.ts",
   "Start pilot": "journeys/writes.spec.ts",
   "Submit for approval": "finance-expense.spec.ts",
+  "Submit report": "post-tour-report.spec.ts",
   "Take out Baku": "journeys/writes.spec.ts",
 } satisfies Record<string, string>;
 
@@ -302,14 +304,30 @@ async function deadLines(page: Page, openMenu: (afresh: boolean) => Promise<void
   return dead;
 }
 
+/** A part's own data can come after its frame, so it is read once its buttons have stopped changing. */
+async function waitUntilWhole(part: Locator) {
+  const deadline = Date.now() + 5000;
+  let last = "";
+  let since = Date.now();
+  while (Date.now() < deadline && Date.now() - since < 300) {
+    const now = (await part.locator("button, a").allInnerTexts()).join("\n");
+    if (now !== last) {
+      last = now;
+      since = Date.now();
+    }
+    await part.page().waitForTimeout(50);
+  }
+}
+
 /** Presses every button of a part, and every line of the menus they open. Returns those that did nothing. */
 async function findDeadButtons({ open, page, skip }: Sweep) {
   let part = await open();
   const address = page.url();
+  await waitUntilWhole(part);
   const links = await linksOf(part);
   // What saves with one press is seen here and pressed elsewhere.
   const seen = [...(await everyKindOf(part)).values()];
-  const kinds = [...(await buttonsOf(part)).keys()].filter((kind) => !skip?.has(kind));
+  const kinds = [...(await buttonsOf(part))].filter(([kind]) => !skip?.has(kind));
   const dead: string[] = [];
   const pressed: string[] = [];
 
@@ -350,12 +368,12 @@ async function findDeadButtons({ open, page, skip }: Sweep) {
     }).toPass({ timeout: 15_000 });
   };
 
-  for (const kind of kinds) {
+  for (const [kind, name] of kinds) {
     const button = await find(kind);
     if (!button) {
       continue;
     }
-    pressed.push(kind);
+    pressed.push(name);
     const opensMenu = (await button.getAttribute("aria-haspopup")) === "menu";
     const answers = (patience?: number) =>
       reacts(
@@ -384,12 +402,12 @@ async function findDeadButtons({ open, page, skip }: Sweep) {
       }
     }
     if (!isAlive) {
-      dead.push(kind);
+      dead.push(name);
     }
     if (isAlive && opensMenu) {
       await expect(menu).toBeVisible();
       const found = await deadLines(page, (afresh) => openMenu(kind, afresh), seen);
-      dead.push(...found.map((line) => `${kind}: ${line}`));
+      dead.push(...found.map((line) => `${name}: ${line}`));
     }
     if (!(await returnTo(part, address))) {
       part = await open();
@@ -434,6 +452,7 @@ export interface Known {
 }
 
 export async function knownOn(part: Locator): Promise<Known> {
+  await waitUntilWhole(part);
   return {
     buttons: await everyKindOf(part),
     links: new Set((await linksOf(part)).map(({ href }) => withoutIds(href))),

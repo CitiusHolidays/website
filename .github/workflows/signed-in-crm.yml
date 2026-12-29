@@ -29,7 +29,7 @@ jobs:
           - group: own-buttons
             label: Buttons of the other roles, and what saves
           - group: phone
-            label: Phone menus and buttons, then budgets
+            label: Phones, tabs, then budgets
           - group: workflows
             label: Saves and handoffs
     steps:
