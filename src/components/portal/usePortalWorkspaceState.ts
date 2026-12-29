@@ -4,7 +4,7 @@ import { api } from "@convex/_generated/api";
 import { useConvexAuth, useMutation } from "convex/react";
 import { usePathname } from "next/navigation";
 import type { FormEvent } from "react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { usePortalServerAccess } from "@/components/portal/PortalAccessContext";
 import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
 import { usePortalToast } from "@/components/portal/PortalToast";
@@ -691,7 +691,7 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     }
   };
 
-  const dismissModal = () => {
+  const dropForm = () =>
     patchState({
       error: "",
       fieldErrors: {},
@@ -702,6 +702,9 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
       pendingProposalFiles: [],
       pendingQueryFiles: [],
     });
+
+  const dismissModal = () => {
+    dropForm();
     clearDeepLinkUrl();
   };
 
@@ -710,6 +713,14 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
       dismissModal();
     }
   };
+
+  // Next keeps a page that was left, hidden, with its state. Its form closes as it goes, or it would
+  // show again over whatever the next link to this page names. A link that names a form opens it anew.
+  const closeFormOnLeave = useEffectEvent(() => {
+    deepLinkHandledRef.current = "";
+    dropForm();
+  });
+  useLayoutEffect(() => () => closeFormOnLeave(), []);
 
   // A successful save stays "pending" until the closed dialog is on screen, so a second click that
   // lands between the save finishing and the dialog leaving cannot send the command again.

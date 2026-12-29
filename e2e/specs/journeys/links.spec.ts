@@ -17,18 +17,9 @@ import {
 } from "../../helpers/workspacePages";
 
 /**
- * Closes a form that a link opened. Left open, it shows again over its page the next time a plain link
- * leads there.
+ * Presses each different link and goes Back after each, as a person working down the page would. A form
+ * that a link opened is left open, so one that comes back over a later link's page fails here.
  */
-async function closeForm(page: Page) {
-  const form = page.getByTestId("portal-entity-modal").filter({ visible: true });
-  if (await form.isVisible()) {
-    await page.keyboard.press("Escape");
-    await expect(form).toHaveCount(0);
-  }
-}
-
-/** Presses each different link and goes Back after each, as a person working down the page would. */
 async function pressEveryLink(page: Page, container: Locator, pages: readonly WorkspacePage[]) {
   await expect(
     container.locator('a[href^="/portal"]').filter({ visible: true }).first()
@@ -38,7 +29,6 @@ async function pressEveryLink(page: Page, container: Locator, pages: readonly Wo
   for (const link of links) {
     await test.step(`${withoutIds(link.href)} opens`, async () => {
       await followLink(container, link, pages);
-      await closeForm(page);
       await page.goBack();
       await expect(page).toHaveURL(start);
     });
@@ -54,6 +44,32 @@ for (const role of E2E_ROLE_PROFILE_KEYS) {
     await pressEveryLink(page, workspaceMain(page), pages);
   });
 }
+
+test("admin: a form left open does not come back, and its own link opens it again", async ({
+  openAs,
+}) => {
+  const page = await openAs("admin", { saveData: true });
+  const main = workspaceMain(page);
+  const form = page.getByTestId("portal-entity-modal").filter({ visible: true });
+  const list = "/portal/accounts/job-cards";
+  await page.goto("/portal");
+  await main.getByRole("link", { name: /needs Job Card creation/ }).click();
+  await expect(form).toBeVisible();
+  await page.goBack();
+  await main.getByRole("link", { name: /Job Cards Pending/i }).click();
+  await expect(page).toHaveURL((url) => url.pathname === list && !url.searchParams.has("open"));
+  await expect(main.getByText("Journey Outfitters").filter({ visible: true })).toBeVisible();
+  await expect(form).toHaveCount(0);
+  await page.goBack();
+  await main.getByRole("link", { name: /needs Job Card creation/ }).click();
+  await expect(form).toBeVisible();
+  await page.goBack();
+  await expect(form).toHaveCount(0);
+  await page.goForward();
+  await expect(form).toBeVisible();
+  await page.reload();
+  await expect(form).toBeVisible();
+});
 
 const JOB_CARD = "/portal/job-cards/…";
 const QUERY = "/portal/queries?open=query&id=…";
