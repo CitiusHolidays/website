@@ -619,8 +619,10 @@ describe("a cut that goes wrong", () => {
       return stops >= 0 ? never(stored) : told(stored);
     });
     // Someone else's upload of the same minute, which is not ours to delete.
-    const theirs = await t.run((ctx) => ctx.storage.store(new Blob(["x"], { type: "image/webp" })));
-    const key = await keyOf(ask(t, "asha", tripOf.asha));
+    const [theirs, key] = await Promise.all([
+      t.run((ctx) => ctx.storage.store(new Blob(["x"], { type: "image/webp" }))),
+      keyOf(ask(t, "asha", tripOf.asha)),
+    ]);
     await pass(1000);
     const [lost] = (await rows(t)).files.filter((file) => file._id !== theirs);
     expect(lost).toBeDefined();

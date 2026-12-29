@@ -56,6 +56,7 @@ const DELETED_WORDS = {
   checklistTasks: "checklist tasks",
   customerParentalConsents: "parental consents",
   customerTripInvites: "app invites",
+  customerTripMaps: "trip maps",
   eventFlows: "event flows",
   expenseEntries: "expenses with their proofs and approvals",
   fieldAnnouncements: "announcements",
