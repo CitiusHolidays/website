@@ -570,6 +570,45 @@ describe("limits", () => {
     );
   }, 60_000);
 
+  test("what someone wants now stays when another account asks for a piece they moved on from", async () => {
+    const { jobCardId, t } = await open();
+    play(
+      t,
+      playWorld(worldFile(), () => new Response(null, { status: 404 }))
+    );
+    const mover = await guest(t, jobCardId, "mover");
+    const other = await guest(t, jobCardId, "other");
+    await mover.ask(junk(1));
+    await cutAll(t);
+    for (const pause of CUT_PAUSES_MS) {
+      await pass(pause);
+      await cutAll(t);
+    }
+    // Given up. A day later the web works again, and the plan is another one.
+    play(t);
+    await pass(DAY + HOUR);
+    const now = await keyOf(mover.ask(junk(2)));
+    await cutAll(t);
+    const people: Guest[] = [];
+    for (let index = 0; index < MAX_MAPS_PER_TRIP - 1; index += 1) {
+      const person = await guest(t, jobCardId, `full-${index}`);
+      people.push(person);
+      expect(await person.ask(junk(100 + index))).not.toBeNull();
+      await cutAll(t);
+      if (index === MAX_MAPS_PER_TRIP / 2) {
+        await pass(DAY + HOUR);
+      }
+    }
+    // Every place is taken; the first of them is only what someone wanted before.
+    await pass(DAY + HOUR);
+    await people[0]?.ask(junk(101));
+    const late = await keyOf(other.ask(junk(1)));
+    await cutAll(t);
+    expect(await other.get(late)).not.toBeNull();
+    expect(await mover.get(now)).not.toBeNull();
+    expect((await rows(t)).maps.map(({ tiles }) => tiles)).not.toContainEqual(junk(100));
+  }, 60_000);
+
   test("somebody who asks once and never again is counted for a week, then forgotten", async () => {
     const { key, t, tripOf } = await withMap();
     await pass(ASKED_LATELY_MS - DAY);

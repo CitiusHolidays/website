@@ -169,11 +169,11 @@ async function noteWant(
   await ctx.scheduler.runAfter(ASKED_LATELY_MS, internal.customerTripMap.forgetWant, { wantId });
 }
 
-/** How much a piece is wanted, seen from one person: the least wanted is the first to go. */
-const WANTED = { byNobody: 0, byOthersBefore: 2, byOthersNow: 3, onlyByThem: 1 } as const;
+/** How much a piece is wanted: the least wanted is the first to go. */
+const WANTED = { before: 1, byNobody: 0, now: 2 } as const;
 
-async function howWanted(ctx: MutationCtx, map: TripMap, person: string | undefined) {
-  // One row a person, so among two there is someone else if anyone else wants it.
+/** By anyone, or by anyone else than `except`: whoever wants it, one row a person. */
+async function howWanted(ctx: MutationCtx, map: TripMap, except?: string) {
   const [now, before] = await Promise.all(
     [true, false].map((newest) =>
       ctx.db
@@ -182,19 +182,14 @@ async function howWanted(ctx: MutationCtx, map: TripMap, person: string | undefi
         .take(2)
     )
   );
-  const byAnother = (wants: Doc<"customerTripMapWants">[] = []) =>
-    wants.some(({ authUserId }) => authUserId !== person);
-  if (byAnother(now)) {
-    return WANTED.byOthersNow;
+  if (now?.some(({ authUserId }) => authUserId !== except)) {
+    return WANTED.now;
   }
-  if (byAnother(before)) {
-    return WANTED.byOthersBefore;
-  }
-  return now?.length || before?.length ? WANTED.onlyByThem : WANTED.byNobody;
+  return before?.some(({ authUserId }) => authUserId !== except) ? WANTED.before : WANTED.byNobody;
 }
 
-function withWanted(ctx: MutationCtx, maps: TripMap[], person: string | undefined) {
-  return Promise.all(maps.map(async (map) => ({ map, wanted: await howWanted(ctx, map, person) })));
+function withWanted(ctx: MutationCtx, maps: TripMap[], except?: string) {
+  return Promise.all(maps.map(async (map) => ({ map, wanted: await howWanted(ctx, map, except) })));
 }
 
 /** Whether this person may have one more piece cut for the trip today; if so it is counted. */
@@ -213,7 +208,7 @@ async function countNewMap(ctx: MutationCtx, jobCardId: Id<"jobCards">, person: 
     person
   );
   // With every place taken by what others want now, a new piece would be cut only to be removed.
-  const taken = places.filter(({ wanted }) => wanted === WANTED.byOthersNow);
+  const taken = places.filter(({ wanted }) => wanted === WANTED.now);
   return (
     today.length < MAX_NEW_MAPS_PER_TRIP_A_DAY &&
     taken.length < MAX_MAPS_PER_TRIP &&
@@ -320,14 +315,10 @@ async function removeSurplus(ctx: MutationCtx, made: TripMap) {
   const surplus = failed.slice(0, Math.max(0, failed.length - MAX_MAPS_PER_TRIP));
   const over = ready.length - MAX_MAPS_PER_TRIP;
   if (over > 0) {
-    const asker = await ctx.db
-      .query("customerTripMapWants")
-      .withIndex("by_mapId_and_newest", (q) => q.eq("mapId", made._id))
-      .first();
-    const places = await withWanted(ctx, ready, asker?.authUserId);
-    // The new one goes only when all others are what someone else wants now.
+    // What anyone wants now is safe, whoever asked for the new one; it goes itself if all are.
+    const places = await withWanted(ctx, ready);
     const rank = ({ map, wanted }: (typeof places)[number]) =>
-      map._id === made._id && wanted !== WANTED.byNobody ? WANTED.byOthersBefore + 0.5 : wanted;
+      map._id === made._id && wanted !== WANTED.byNobody ? WANTED.before + 0.5 : wanted;
     const leastFirst = places.sort((a, b) => rank(a) - rank(b));
     surplus.push(...leastFirst.slice(0, over).map(({ map }) => map));
   }
