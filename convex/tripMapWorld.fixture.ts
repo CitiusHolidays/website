@@ -2,7 +2,7 @@ import { gzip } from "pako";
 
 /**
  * A small world file for tests, built from the PMTiles 3 spec and not from the code under test:
- * a first directory, two leaf directories, and equal squares stored once.
+ * a first directory, leaf directories below it, and equal squares stored once.
  */
 
 export const WORLD = "https://btrfs.openfreemap.com";
@@ -65,9 +65,9 @@ function joined(parts: Uint8Array[]) {
 }
 
 interface WorldOptions {
-  /** Bytes of other places between the squares, so that reads cannot all be joined. */
+  /** Bytes of other places between squares, and between directories, so reads are not joined. */
   gap?: number;
-  /** How many more squares follow, from the first of depth 3 on, each one different. */
+  /** How many more squares follow, from the first of depth 3 on, each in its own directory. */
   more?: number;
   town?: Uint8Array;
 }
@@ -104,20 +104,29 @@ export function worldFile({ gap = 0, more = 0, town = TOWN }: WorldOptions = {})
       { id: 0, run: 1, ...land },
       { id: 1, run: 2, ...sea },
     ]),
-    directory([{ id: 4, run: 1, ...townAt }, { id: 5, run: 1, ...sea }, ...moreAt]),
+    directory([
+      { id: 4, run: 1, ...townAt },
+      { id: 5, run: 1, ...sea },
+    ]),
+    ...moreAt.map((entry) => directory([entry])),
   ];
-  const [low, high] = leaves.map(({ length }) => length);
-  const root = directory([
-    { id: 0, length: low ?? 0, offset: 0, run: 0 },
-    { id: 4, length: high ?? 0, offset: low ?? 0, run: 0 },
-  ]);
+  let leafEnd = 0;
+  const root = directory(
+    [0, 4, ...moreAt.map(({ id }) => id)].map((id, index) => {
+      const offset = leafEnd;
+      const length = leaves[index]?.length ?? 0;
+      leafEnd += length + gap;
+      return { id, length, offset, run: 0 };
+    })
+  );
+  const allLeaves = joined(leaves.flatMap((leaf) => [leaf, between]));
   const head = new Uint8Array(ROOT_BYTES);
   head.set(new TextEncoder().encode("PMTiles"));
   head[7] = 3;
   head[97] = 2;
   head[98] = 2;
   const view = new DataView(head.buffer);
-  const leafBytes = joined(leaves).length;
+  const leafBytes = allLeaves.length;
   for (const [at, value] of [
     [8, 127],
     [16, root.length],
@@ -129,7 +138,7 @@ export function worldFile({ gap = 0, more = 0, town = TOWN }: WorldOptions = {})
     view.setBigUint64(at, BigInt(value), true);
   }
   head.set(root, 127);
-  return joined([head, ...leaves, squares]);
+  return joined([head, allLeaves, squares]);
 }
 
 const listOf = (version: string, parts = ["tiles.pmtiles", "done"]) =>
