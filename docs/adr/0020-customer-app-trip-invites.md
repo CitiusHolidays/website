@@ -163,6 +163,25 @@ characters>.webp`, and never from a storage URL. That is acceptable only because
 staff are told so, and camera data and location are removed on upload. A replaced photo gets a new
 address and its file is deleted; caches may hold a copy for up to a day.
 
+**Trip map.** The app keeps the map of a trip on the phone, for use without a signal. It names the
+squares the trip's places need (`customerTripMap:ask`), and the server cuts them once from
+OpenFreeMap's weekly world file into one file in Convex storage (`convex/lib/tripMaps.ts`,
+`convex/lib/tripMapCut.ts`). Everyone on the trip who needs the same squares shares the piece. The
+limits are named at the top of `tripMaps.ts`; cuts of all trips wait in one queue and run one at a
+time. OpenFreeMap sees the app's name in the User-Agent and nothing of a traveller or a trip.
+
+- *Who.* `ask`, `get` and `GET /customer/trip-map` each check that the trip is open to the caller, as
+  every read of the trip does. The route sends the file itself: a storage address works for anyone
+  who has it, so it never leaves the server.
+- *How long.* A deleted Job Card takes its pieces along (`crm/jobCardDeletion`). A Traveller taken off
+  the trip and a deleted account lose access at once; the piece names nobody and stays for the
+  others. A piece nobody on the trip has asked for in 30 days is deleted, which also covers a trip
+  with nobody left on it and squares from before the places changed. Beyond four pieces a trip, the
+  one asked for longest ago goes. The file always goes in the same transaction as its row.
+- *When a cut fails* it is tried again after 1 minute, 10 minutes, 1 hour and 6 hours, then given up for
+  a day. Five minutes after each cut began, `clearAfterCut` ends it if it was stopped and deletes a
+  file it stored without anyone being told.
+
 **Destination information.** `getMyTrip` returns `destinationInfo` when the Job Card names a page of
 the library and that page is published: the title, the introduction, the sections, the page's own
 `photo` when it has one (the shape of `cover`) and the note written for this trip. The field is absent otherwise, so the app shows no section. All of it is written by

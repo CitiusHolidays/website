@@ -50,6 +50,7 @@ import {
 } from "./lib/teamTravelValidators";
 import { travelerCommentsValidator } from "./lib/travelerFeedbackValidators";
 import { checklistItemValidator } from "./lib/travellerChecklist";
+import { tripMapStateValidator } from "./lib/tripMapValidators";
 
 const bookingStatus = v.union(
   v.literal("pending"),
@@ -3453,6 +3454,38 @@ export default defineSchema({
     shownToTravellers: v.boolean(),
     updatedAt: v.number(),
   }).index("by_jobCardId", ["jobCardId"]),
+
+  /** The one cut of a trip's map under way; no row, no cut. See `lib/tripMaps`. */
+  customerTripMapCuts: defineTable({
+    mapId: v.id("customerTripMaps"),
+    startedAt: v.number(),
+  }),
+
+  /**
+   * A piece of the world map for the customer app: the squares one plan of the trip needs, cut once
+   * for everyone on it (`lib/tripMaps`). It names no traveller. With `storageId` when `ready`.
+   */
+  customerTripMaps: defineTable({
+    /** To the hour: when anyone on the trip last asked for it. */
+    askedAt: v.number(),
+    bytes: v.optional(v.number()),
+    failedCuts: v.number(),
+    jobCardId: v.id("jobCards"),
+    /** SHA-256 of the squares and the file's format. */
+    key: v.string(),
+    /** When `waiting` may be cut, and when `gaveUp` may be asked for again. */
+    nextCutAt: v.number(),
+    state: tripMapStateValidator,
+    storageId: v.optional(v.id("_storage")),
+    /** Sorted "z/x/y". */
+    tiles: v.array(v.string()),
+    /** Of the world file it was cut from. */
+    version: v.optional(v.string()),
+  })
+    .index("by_jobCardId", ["jobCardId"])
+    .index("by_jobCardId_and_key", ["jobCardId", "key"])
+    .index("by_state_and_nextCutAt", ["state", "nextCutAt"])
+    .index("by_storageId", ["storageId"]),
 
   /**
    * A photo staff chose for a trip, one of its Travel Batches, or a destination page. Anyone with

@@ -57,6 +57,7 @@ describe("Storage reference guard", () => {
       "passengerExportOperations",
       "passengerExportSourceChunks",
       "documentPreviewOperations",
+      "customerTripMaps",
     ];
     await Promise.all(
       tables.map((table) => {

@@ -5,6 +5,7 @@ import type { MutationCtx } from "../_generated/server";
 import { internalMutation } from "../_generated/server";
 import { forgetConsentTurns } from "../lib/customerAppConsent";
 import { discardExpensePartUploads } from "../lib/partUploads";
+import { forgetTripMapLimit } from "../lib/tripMaps";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import {
   deleteStorageFile,
@@ -32,6 +33,7 @@ const stageDefinitions = [
   ["tourManagerAssignments", "tourManagerAssignments", "tourManager"],
   ["tripContacts", "tripContacts", "tripContact"],
   ["tripPhotos", "tripPhotos", "tripPhoto"],
+  ["customerTripMaps", "customerTripMaps", "customerTripMap"],
   ["travellerChecklists", "travellerChecklists", "travellerChecklist"],
   ["travellerChecklistStates", "travellerChecklistStates", "travellerChecklistState"],
   ["customerTripInvites", "customerTripInvites", "customerTripInvite"],
@@ -268,7 +270,12 @@ function incrementStageCount(
     : [...stageCounts, { count, stage }];
 }
 
-const PHOTO_STAGES = new Set(["postTourFeedbackPhotos", "travelerFeedbackPhotos", "tripPhotos"]);
+const STORED_FILE_STAGES = new Set([
+  "customerTripMaps",
+  "postTourFeedbackPhotos",
+  "travelerFeedbackPhotos",
+  "tripPhotos",
+]);
 
 export const continueApprovalCleanup = internalMutation({
   args: {
@@ -346,8 +353,8 @@ export const continueJobCardCascade = internalMutation({
       const metricSource = metricSourceForCascadeStage(args.stage);
       await Promise.all(
         rows.map(async (row) => {
-          if (PHOTO_STAGES.has(args.stage) && "storageId" in row) {
-            await deleteStorageFile(ctx, row.storageId, "Job Card photo");
+          if (STORED_FILE_STAGES.has(args.stage) && "storageId" in row) {
+            await deleteStorageFile(ctx, row.storageId, "Job Card file");
             if ("thumbnailStorageId" in row) {
               await deleteStorageFile(ctx, row.thumbnailStorageId, "Job Card photo thumbnail");
             }
@@ -392,6 +399,9 @@ export const continueJobCardCascade = internalMutation({
         })
       );
       await flushDeferredNotificationCleanup(ctx, notifications);
+      if (args.stage === "customerTripMaps" && rows.length > 0) {
+        await forgetTripMapLimit(ctx, jobCardId);
+      }
       if (args.stage === "travellers") {
         // SAFETY: this stage only loads travellers rows.
         const travellerIds = rows.map((row) => row._id as Id<"travellers">);
