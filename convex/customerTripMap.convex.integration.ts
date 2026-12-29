@@ -952,14 +952,18 @@ describe("heights for the hills", () => {
     ["it cannot be reached", () => Promise.reject(new Error("no route"))],
     ["it never answers", () => new Promise<Response>(() => undefined)],
     ["not a picture", () => new Response("<html>")],
-    ["another size", () => png(pictureOf(40, 512))],
+    ["trouble, with a picture", () => new Response(pictureOf(), { status: 500 })],
+    ["another width", () => png(pictureOf(40, [512, 256]))],
+    ["another height", () => png(pictureOf(40, [256, 512]))],
     ["more behind the picture", () => png(Uint8Array.from([...pictureOf(), 1]))],
     ["cut short", () => png(pictureOf().slice(0, -1))],
     ["too long, and it says so", () => png(pictureOf(), { "Content-Length": "999999999" })],
     ["too long, without a word", () => png(pictureOf(MAX_HEIGHT_BYTES))],
   ])("the map is made without the heights, in time: %s", async (_name, answer) => {
     const began = Date.now();
-    const { map } = await fileWith(answer);
+    // So many that waiting for each in turn would take longer than a cut may.
+    const heights = Array.from({ length: 80 }, (_, index) => `9/${index}/0`);
+    const { map } = await fileWith(answer, { heights });
     expect(map.index).not.toHaveProperty("heights");
     expect(Date.now() - began).toBeLessThan(HEIGHTS_MS + 10_000);
   });

@@ -156,7 +156,7 @@ export const WORLD_LIST = [
 export const HEIGHTS = "https://elevation-tiles-prod.s3.amazonaws.com/terrarium/";
 
 /** A picture of heights as PNG says: its size first, then `bytes` of points, then its end. */
-export function pictureOf(bytes = 40, side = 256) {
+export function pictureOf(bytes = 40, [width, height] = [256, 256]) {
   const chunk = (kind: string, data: Uint8Array) => {
     const whole = new Uint8Array(12 + data.length);
     new DataView(whole.buffer).setUint32(0, data.length);
@@ -165,8 +165,8 @@ export function pictureOf(bytes = 40, side = 256) {
     return whole;
   };
   const size = new Uint8Array(13);
-  new DataView(size.buffer).setUint32(0, side);
-  new DataView(size.buffer).setUint32(4, side);
+  new DataView(size.buffer).setUint32(0, width);
+  new DataView(size.buffer).setUint32(4, height);
   size.set([8, 2], 8);
   const parts = [
     Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a),
