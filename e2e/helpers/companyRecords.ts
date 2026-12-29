@@ -43,7 +43,7 @@ const COMPANY_RECORDS = {
   "/portal/external-tour-managers": [{ text: "Journey External Manager" }],
   "/portal/finance": [
     { readOnly: true, text: "Journey Textiles" },
-    { readOnly: true, tab: "Invoices", text: "JOURNEY-INVOICE" },
+    { tab: "Invoices", text: "JOURNEY-INVOICE" },
     { readOnly: true, tab: "Tour-wise P&L", text: "Journey Textiles" },
   ],
   "/portal/flights": [{ tab: "PNRs", text: "JRNY01" }],

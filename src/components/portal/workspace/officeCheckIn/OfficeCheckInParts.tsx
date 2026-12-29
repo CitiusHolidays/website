@@ -209,7 +209,12 @@ export function OfficeDialog({
     }
   };
   const popupRef = useRef<HTMLDivElement>(null);
-  const { allowClose, report } = useUnsavedChangesGuard({ close: onClose, open, popupRef });
+  const { allowClose, report } = useUnsavedChangesGuard({
+    busy: () => busy,
+    close: onClose,
+    open,
+    popupRef,
+  });
   const width = size === "lg" ? "max-w-2xl" : "max-w-lg";
   return (
     <ControlledDialog

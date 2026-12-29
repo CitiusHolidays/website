@@ -156,7 +156,12 @@ test.describe("@workflow Exact role semantics", () => {
     await page.goto("/portal/proposals");
     const row = page.locator("tr").filter({ hasText: "E2E Incomplete Proposal Guard" });
     await expect(row).toBeVisible({ timeout: 15_000 });
-    await row.getByRole("button", { name: "Send to Sales" }).click();
+    await row
+      .getByRole("button", {
+        exact: true,
+        name: "Send to Sales for Q-E2E-INCOMPLETE-HANDOFF",
+      })
+      .click();
     await expect(
       page.getByRole("alert").filter({
         hasText: "Enter selling price and cost price on the proposal before sending it to Sales.",
@@ -170,7 +175,12 @@ test.describe("@workflow Exact role semantics", () => {
     await modalSpinbutton(page, "Land Cost/Pax").fill("1000");
     await modalSpinbutton(page, "Selling Price per Person (pre-tax)").fill("2000");
     await saveEntityModal(page);
-    await row.getByRole("button", { name: "Send to Sales" }).click();
+    await row
+      .getByRole("button", {
+        exact: true,
+        name: "Send to Sales for Q-E2E-INCOMPLETE-HANDOFF",
+      })
+      .click();
     await expect(page.getByText(/Proposal sent to Sales/i)).toBeVisible({ timeout: 15_000 });
     await expect(row.getByText("With Sales", { exact: true })).toBeVisible();
     await context.close();

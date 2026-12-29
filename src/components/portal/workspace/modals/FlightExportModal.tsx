@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { EntityModalFieldSection } from "@/components/portal/entityModal/EntityModalFieldSection";
 import { Select } from "@/components/portal/PortalModalForm";
+import { usePortalToast } from "@/components/portal/PortalToast";
+import { useFormStillOpen } from "@/components/portal/useFormStillOpen";
 import { Button } from "@/components/ui/application-button";
 import type { PortalFlightItineraryGroup, PortalJobCardOption } from "../portalViewTypes";
 import { formatConvexError } from "../portalWorkspaceListHelpers";
@@ -29,6 +31,8 @@ export function FlightExportModal({
 }: FlightExportModalProps) {
   const [jobCardId, setJobCardId] = useState("");
   const [error, setError] = useState("");
+  const toast = usePortalToast();
+  const isWindowOpen = useFormStillOpen(open ? "flightExport" : null);
 
   const selectedJob = jobCards.find((job) => job.id === jobCardId) || null;
   const groups = itinerary.filter((group) => group.jobCardId === jobCardId);
@@ -49,9 +53,16 @@ export function FlightExportModal({
     try {
       const workbook = await buildFlightWorkbook(groups, { defaultSheetName: selectedJob.jobCode });
       await downloadWorkbook(workbook, `${selectedJob.jobCode}-flights.xlsx`);
-      closeAndReset();
+      // Left meanwhile, this window is gone, and closing would close the next one.
+      if (isWindowOpen("flightExport")) {
+        closeAndReset();
+      }
     } catch (err) {
-      setError(formatConvexError(err, "Flight export failed."));
+      const message = formatConvexError(err, "Flight export failed.");
+      setError(message);
+      if (!isWindowOpen("flightExport")) {
+        toast.error(message);
+      }
     }
   };
 

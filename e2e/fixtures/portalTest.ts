@@ -48,6 +48,10 @@ export const test = base.extend<PortalFixtures, { sessions: Map<string, BrowserC
           Object.defineProperty(navigator, "connection", { value: { saveData: true } });
         });
       }
+      // The payment provider is an outside service, so its answer to Check status is made up.
+      await page.route("**/api/portal/payment-links/*/check", (route) =>
+        route.fulfill({ json: { message: "Still waiting for the payment.", status: "active" } })
+      );
       watchForFaults(page, role, faults);
       return page;
     });

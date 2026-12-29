@@ -4,7 +4,7 @@ import { api } from "@convex/_generated/api";
 import { useConvexAuth, useMutation } from "convex/react";
 import { usePathname } from "next/navigation";
 import type { FormEvent } from "react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { usePortalServerAccess } from "@/components/portal/PortalAccessContext";
 import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
 import { usePortalToast } from "@/components/portal/PortalToast";
@@ -461,6 +461,7 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     createQuery,
     createTicket,
     createTourManager,
+    createTravelBatch,
     createTraveller,
     createVisa,
     decideApproval,
@@ -534,6 +535,7 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     updateSeatAllocation,
     updateTicket,
     updateTourManager,
+    updateTravelBatch,
     updateTraveller,
     updateVisaRecord,
     upsertStaff,
@@ -691,7 +693,7 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     }
   };
 
-  const dismissModal = () => {
+  const dropForm = () =>
     patchState({
       error: "",
       fieldErrors: {},
@@ -702,6 +704,9 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
       pendingProposalFiles: [],
       pendingQueryFiles: [],
     });
+
+  const dismissModal = () => {
+    dropForm();
     clearDeepLinkUrl();
   };
 
@@ -710,6 +715,20 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
       dismissModal();
     }
   };
+
+  // Next keeps a page that was left, hidden, with its state. Its form closes as it goes, or it would
+  // show again over whatever the next link to this page names. A link that names a form opens it anew.
+  // One that is still saving stays: closing it would free Save while its own save can still close or
+  // fill the next form. If that save fails, it is there on return with its text, files and message.
+  const linkLeftRef = useRef("");
+  const closeFormOnLeave = useEffectEvent(() => {
+    linkLeftRef.current = deepLinkHandledRef.current;
+    deepLinkHandledRef.current = "";
+    if (!submissionPendingRef.current) {
+      dropForm();
+    }
+  });
+  useLayoutEffect(() => () => closeFormOnLeave(), []);
 
   // A successful save stays "pending" until the closed dialog is on screen, so a second click that
   // lands between the save finishing and the dialog leaving cannot send the command again.
@@ -990,6 +1009,7 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
                 createPnr,
                 createTicket,
                 createTourManager,
+                createTravelBatch,
                 createTraveller,
                 createVisa,
                 saveSeat,
@@ -999,6 +1019,7 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
                 updateSeatAllocation,
                 updateTicket,
                 updateTourManager,
+                updateTravelBatch,
                 updateTraveller,
                 updateVisaRecord,
               },
@@ -1021,6 +1042,10 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
       setError(mapMutationError(failure, "Unable to save."));
       setIsSaving(false);
       submissionPendingRef.current = false;
+      if (!isFormOpen(modal)) {
+        // The link that opened this form must not open it afresh over what was kept.
+        deepLinkHandledRef.current = linkLeftRef.current;
+      }
     }
   };
 

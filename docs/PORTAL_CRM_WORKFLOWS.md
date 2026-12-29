@@ -543,6 +543,8 @@ Every traveller of the list has two separate states. **Passport Scan Status** sa
 
 Use `PortalForm` in place of `<form>`. On save it checks every field, writes under each what it needs, says how many need attention and moves to the first. A message goes when its field is right. The browser's own message bubbles never show. Rules that a field cannot state itself go in `problems`, by field name. Where a form cannot go, `useFormChecks` does the same.
 
+A form of the shared pages closes when its page is left, because Next keeps that page and shows it again later. Only a link that names the form, Forward or a reload opens it again. A form that is still saving stays until the save ends: it closes when the save lands, and is there with its text, files and message when it fails. An import that is running holds its page.
+
 A form with unsaved work asks "Discard changes?" before it closes and before a link, Back, the command palette or a reload takes it away (`useUnsavedChangesGuard`). A part of a page with its own address, such as a part of the Traveller app, sets `LeaveScope`.
 
 ## Notifications

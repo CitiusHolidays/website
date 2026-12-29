@@ -79,7 +79,7 @@ test("finance: makes, copies, checks and cancels a payment link", async ({ openA
     route.fulfill({ json: { message: "Still waiting for the payment.", status: "active" } })
   );
   await page.goto("/portal");
-  // An invoice opens from Due soon: its row in Finance does not open it.
+  // An invoice opens from Due soon too.
   const dueSoon = page.getByRole("complementary", { name: "Sidebar" });
   const invoice = dueSoon.locator('a[href*="open=invoice"]').first();
   const toggle = dueSoon.getByRole("button", { name: /^Due soon/ });

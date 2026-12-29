@@ -819,6 +819,40 @@ test("Every form and drawer that asks before closing is in the list below", () =
   expect(new Set(guardedFiles())).toEqual(new Set(GUARDED.map(({ file }) => file)));
 });
 
+// Before the tests that agree to leave: such a yes lets every move pass for two seconds.
+test.each([
+  ["Save view", () => <parts.SaveViewDialog onClose={closed} onSave={nothing} open saving />],
+  [
+    "an office form",
+    () => (
+      <parts.OfficeDialog busy onClose={closed} open>
+        <OfficeReason onChange={nothing} reason="Typed" />
+      </parts.OfficeDialog>
+    ),
+  ],
+])(
+  "While %s is saving nothing leaves or closes it, so its save cannot close the next one",
+  async (_name, render) => {
+    await show({ show: render });
+    const { moves, ways } = waysToLeave();
+    closes = 0;
+    for (const [, leave] of ways) {
+      // biome-ignore lint/performance/noAwaitInLoops: one page, one way at a time.
+      await act(async () => leave());
+      await settle();
+    }
+    for (const button of document.querySelectorAll('[role="dialog"] button')) {
+      if (["Cancel", "Close"].includes(button.textContent.trim())) {
+        // biome-ignore lint/performance/noAwaitInLoops: one button at a time.
+        await act(async () => button.click());
+      }
+    }
+    expect(question()).toBeNull();
+    expect(moves).toEqual([]);
+    expect(closes).toBe(0);
+  }
+);
+
 test.each(GUARDED.map((entry) => [entry.name ?? entry.file, entry]))(
   "%s asks before a link, Back, the command window or a reload loses typed text, and drops it on Discard",
   async (_file, entry) => {

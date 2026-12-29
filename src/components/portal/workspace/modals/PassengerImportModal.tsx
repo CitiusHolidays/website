@@ -194,6 +194,7 @@ function usePassengerImportModal({
     close();
   };
   const { requestClose } = useUnsavedChangesGuard({
+    busy: () => isSaving,
     close: closeAndReset,
     unsaved: Boolean(fileName) && !(isSaving || reconciliation),
   });

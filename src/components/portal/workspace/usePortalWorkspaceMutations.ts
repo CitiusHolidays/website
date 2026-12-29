@@ -57,6 +57,8 @@ export function usePortalWorkspaceMutations() {
   const sendProposalToSalesMutation = useMutation(api.crm.proposals.sendToSales);
   const createJobCard = useDueSoonMutation(api.crm.jobCards.createFromQuery);
   const updateJobCard = useDueSoonMutation(api.crm.jobCards.update);
+  const createTravelBatch = useDueSoonMutation(api.crm.jobCards.createTravelBatch);
+  const updateTravelBatch = useDueSoonMutation(api.crm.jobCards.updateTravelBatch);
   const updateJobStatus = useDueSoonMutation(api.crm.jobCards.updateStatus);
   const addJobCardCollaborator = useDueSoonMutation(api.crm.jobCards.addCollaborator);
   const removeJobCardCollaborator = useDueSoonMutation(api.crm.jobCards.removeCollaborator);
@@ -298,6 +300,7 @@ export function usePortalWorkspaceMutations() {
     createQuery,
     createTicket,
     createTourManager,
+    createTravelBatch,
     createTraveller,
     createVisa,
     decideApproval,
@@ -371,6 +374,7 @@ export function usePortalWorkspaceMutations() {
     updateSeatAllocation,
     updateTicket,
     updateTourManager,
+    updateTravelBatch,
     updateTraveller,
     updateVisaRecord,
     upsertStaff,

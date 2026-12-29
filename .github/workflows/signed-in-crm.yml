@@ -23,15 +23,15 @@ jobs:
       matrix:
         include:
           - group: journeys
-            label: Every page, form, record and link
+            label: Every form, record and link
           - group: buttons
             label: Every button a Director has
           - group: own-buttons
-            label: Buttons of the other roles, and what saves
+            label: Buttons of the other roles, notices, then what saves
           - group: phone
-            label: Phones, tabs, then budgets
+            label: Sidebar, phones, tabs, then budgets
           - group: workflows
-            label: Saves and handoffs
+            label: Saves, handoffs and the phone menu
     steps:
       - name: Check out exact revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
