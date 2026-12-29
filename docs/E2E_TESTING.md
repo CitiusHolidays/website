@@ -74,7 +74,7 @@ running server. It picks free ports, builds in `.scratch/signed-in-crm` and igno
 | `--group buttons` | Every button and link a Director has: on each page and in a record of each list |
 | `--group own-buttons` | On each page, the buttons and links that each other role has and Directors do not, and every notice, then buttons that save with one press |
 | `--group phone` | Every sidebar button for every role, and every button of each page on a phone and behind its tabs, then performance budgets |
-| `--group workflows` | Saves and handoffs, and the phone's bar and menu for every role, then unread counts |
+| `--group workflows` | Saves and handoffs, and the phone's bar and menu for every role, then the passenger import by itself, then traveller files and unread counts |
 | `--grep <text>`, `--workers <n>` | Passed to Playwright |
 | `--serve` | Starts everything, prints the address and the password file, and waits for Ctrl+C |
 

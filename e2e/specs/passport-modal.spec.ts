@@ -90,7 +90,7 @@ test.describe("@smoke Passport upload modal shell", () => {
     await expect(travellers.travellerRow(travellerName)).toBeVisible({ timeout: 15_000 });
 
     await page.goto("/portal/passport");
-    // Another spec imports passengers meanwhile, and would push this traveller off the first page.
+    // The import spec leaves more passengers than one page holds, and this traveller may not be on it.
     await travellers.search(travellerName);
     const row = page.locator("tr").filter({ hasText: travellerName });
     await row.getByRole("button", { name: /upload passport scan|upload scan/i }).click();

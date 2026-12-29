@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { createPlaywrightConfig } from "../../../playwright.config";
 import { isRuntimeObject } from "../../../src/lib/runtimeValues";
 import { assertPinnedDownload } from "./backend";
 import { createRunEnvironment } from "./environment";
@@ -16,7 +17,9 @@ import {
 
 const ACTION_REFERENCE = /uses:\s+[^@\s]+@(\S+)/g;
 const GROUP_CHOICES = /choices: \[([^\]]+)\],\s+name: "group"/;
+const IMPORT_SPEC = "passenger-import-export-resume.spec.ts";
 const QUOTED = /"([^"]+)"/g;
+const WORKFLOW_PROJECTS = /workflows: \[([^\]]+)\]/;
 const WORKFLOW_GROUP = /- group: (\S+)/g;
 const COMMIT = /^[a-f0-9]{40}$/;
 const ROOT = resolve(import.meta.dir, "../../..");
@@ -96,6 +99,40 @@ describe("Signed-in run", () => {
     clearStoppedRun(record, "development-local");
     expect(existsSync(record)).toBe(false);
     clearStoppedRun(record, "development-local");
+  });
+});
+
+describe("Signed-in schedule", () => {
+  const { projects = [] } = createPlaywrightConfig("signed-in", {
+    BROWSER_SMOKE_BASE_URL: "http://localhost:1",
+    NODE_ENV: "test",
+  });
+
+  /** A project and all it waits for. */
+  function withDependencies(name: string): string[] {
+    const { dependencies = [] } = projects.find((project) => project.name === name) ?? {};
+    return [name, ...dependencies.flatMap(withDependencies)];
+  }
+
+  test("Runs nothing beside the passenger import, whose saves would starve every other", () => {
+    const holders = projects.filter(({ testMatch }) =>
+      [testMatch].flat().join().includes(IMPORT_SPEC)
+    );
+    expect(holders).toHaveLength(1);
+    const [{ name: importer = "", testMatch: specs } = {}] = holders;
+    expect([specs].flat()).toHaveLength(1);
+    const [, started = ""] =
+      readFileSync(join(ROOT, "config/e2e/signed-in/run.ts"), "utf8").match(WORKFLOW_PROJECTS) ??
+      [];
+    const group = new Set(
+      [...started.matchAll(QUOTED)].flatMap(([, name = ""]) => withDependencies(name))
+    );
+    expect(group).toContain(importer);
+    const before = withDependencies(importer);
+    const beside = [...group].filter(
+      (name) => !(before.includes(name) || withDependencies(name).includes(importer))
+    );
+    expect(beside).toEqual([]);
   });
 });
 
