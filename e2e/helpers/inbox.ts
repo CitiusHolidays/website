@@ -13,13 +13,18 @@ export function inbox(page: Page) {
 }
 
 /**
- * The same notice several times in a row is one closed row. Opens each, so every update is in reach.
- * Waits for the notices, or the words that there are none: a count taken while they load finds no row.
+ * The notices are there, or the words that there are none. That the loading sign is gone proves nothing:
+ * as the page starts, the whole list is away for a moment, sign included.
  */
-export async function openRuns(page: Page) {
+async function expectInboxLoaded(page: Page) {
   const notices = inbox(page).locator("li button").first();
   const none = inbox(page).getByText(/^(?:You're all caught up|No notifications yet)$/);
   await expect(notices.or(none)).toBeVisible();
+}
+
+/** The same notice several times in a row is one closed row. Opens each, so every update is in reach. */
+export async function openRuns(page: Page) {
+  await expectInboxLoaded(page);
   const closed = inbox(page).locator('li > button[aria-expanded="false"]');
   while ((await closed.count()) > 0) {
     await closed.first().click();
@@ -28,8 +33,7 @@ export async function openRuns(page: Page) {
 
 export async function openInbox(page: Page) {
   await page.goto("/portal/activity");
-  await expect(inbox(page).getByRole("button", { name: /^Unread(?: · \d+)?$/ })).toBeVisible();
-  await expect(inbox(page).getByRole("status", { name: "Loading notifications" })).toBeHidden();
+  await expectInboxLoaded(page);
   await expect(page.getByText(/^0 authorized records loaded; all available records/)).toHaveCount(
     0
   );
