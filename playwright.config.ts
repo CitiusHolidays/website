@@ -85,6 +85,14 @@ function createSignedInConfig(environment: NodeJS.ProcessEnv): PlaywrightTestCon
     ...shared,
     fullyParallel: true,
     projects: [
+      // First, because its specs take turns: started last, they would run on alone.
+      {
+        ...chromium,
+        fullyParallel: false,
+        name: "one job card",
+        testMatch: ONE_JOB_CARD_SPECS,
+        workers: 1,
+      },
       {
         ...chromium,
         name: "journeys",
@@ -115,13 +123,6 @@ function createSignedInConfig(environment: NodeJS.ProcessEnv): PlaywrightTestCon
         ],
       },
       { ...chromium, name: "phone menu", testMatch: PHONE_MENU_JOURNEY },
-      {
-        ...chromium,
-        fullyParallel: false,
-        name: "one job card",
-        testMatch: ONE_JOB_CARD_SPECS,
-        workers: 1,
-      },
       {
         ...chromium,
         dependencies: ["workflows", "one job card", "phone menu"],
