@@ -68,13 +68,25 @@ export function recordDrawer(page: Page) {
   return page.getByTestId("portal-record-drawer").filter(onScreen);
 }
 
-/** Nothing on screen is still loading, and nothing says that it failed. */
+/** What waits: a part that says so, or a grey stand-in. A list has only the second until its rows come. */
+const WAITING = '[aria-busy="true"], [class*="animate-pulse"]';
+
+/** The part shows something, nothing in it is still loading, and nothing says that it failed. */
 export async function expectLoadedWithoutError(part: Locator) {
-  const busy = part.locator('[aria-busy="true"]').filter(onScreen);
+  const busy = part.locator(WAITING).filter(onScreen);
   await expect(async () => {
     // The photo booth draws its previews only once they are on screen, so a busy part is scrolled to.
     await busy.evaluateAll(([first]) => first?.scrollIntoView({ block: "center" }));
-    await expect(busy).toHaveCount(0, { timeout: 1000 });
+    // Asked in one go: a part that is away for a moment has nothing busy either.
+    const { isBusy, words } = await part.evaluate(
+      (element: HTMLElement, waiting) => ({
+        isBusy: [...element.querySelectorAll(waiting)].some((one) => one.checkVisibility()),
+        words: element.innerText.trim(),
+      }),
+      WAITING
+    );
+    expect(isBusy, "a part is still loading").toBe(false);
+    expect(words, "what the part shows").not.toBe("");
   }).toPass({ intervals: [50], timeout: 15_000 });
   await expect(part).not.toContainText(ERROR_TEXT, { useInnerText: true });
 }

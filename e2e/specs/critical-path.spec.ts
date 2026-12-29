@@ -15,6 +15,7 @@ import {
 import { listCell, openRowMenu, showListColumn } from "../helpers/records";
 import { selectFirstSelectableOption, selectOptionByMatchingLabel } from "../helpers/select";
 import { E2E_SKIP_REASON, hasE2eCredentials } from "../helpers/skip";
+import { expectLoadedWithoutError, workspaceMain } from "../helpers/workspacePages";
 import { portalPages } from "../pages";
 
 const { ProposalsPage, QueriesPage, TravellersPage } = portalPages;
@@ -95,6 +96,11 @@ test.describe
         "ticketing-head"
       );
       await assignedHeadPage.goto("/portal");
+      // Home has its lists, so a line that is not there is not merely late.
+      await expect(
+        workspaceMain(assignedHeadPage).getByRole("heading", { level: 2, name: /^Good / })
+      ).toBeVisible();
+      await expectLoadedWithoutError(workspaceMain(assignedHeadPage));
       await expect(
         assignedHeadPage.getByText(new RegExp(`${e2eChain.queryCode}.*assign Ticketing SPOC`, "i"))
       ).toHaveCount(0);

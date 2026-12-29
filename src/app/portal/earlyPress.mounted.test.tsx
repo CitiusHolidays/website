@@ -313,6 +313,125 @@ describe("When the pressed button is gone", () => {
   });
 });
 
+describe("A link that is drawn again under the finger", () => {
+  const list = (rows: string) =>
+    `<table><tbody>${rows}</tbody></table><a href="#all">All Sales Queries</a>`;
+  const ROWS = `<tr><td>Baku</td><td><a href="#open">Open</a></td></tr><tr><td>Bali</td><td><a href="#open">Open</a></td></tr>`;
+  let followed: string[];
+  let stop: () => void;
+
+  function pointer(type: string, target: Element, init: MouseEventInit = {}) {
+    const { MouseEvent } = dom.window;
+    return target.dispatchEvent(
+      new MouseEvent(type, { bubbles: true, cancelable: true, detail: 1, ...init })
+    );
+  }
+  function drawAgain(html: string) {
+    find("main").innerHTML = html;
+  }
+  /** Presses on `selector`, draws the page again, and lifts the finger off what holds the links. */
+  function tapAcross(selector: string, after: string, down: MouseEventInit = {}, up = down) {
+    pointer("pointerdown", find(selector), down);
+    drawAgain(after);
+    pointer("pointerup", find("main"), up);
+    pointer("click", find("main"), up);
+  }
+
+  beforeEach(() => {
+    openPage(<Page />);
+    drawAgain(list(ROWS));
+    followed = [];
+    container().addEventListener("click", ({ target }) => {
+      const link = target instanceof dom.window.Element ? target.closest("a") : null;
+      if (link) {
+        followed.push(`${link.closest("tr")?.textContent ?? ""} ${link.getAttribute("href")}`);
+      }
+    });
+    stop = replayEarlyPresses();
+  });
+  afterEach(() => stop());
+
+  test("Is followed, once", async () => {
+    tapAcross("main > a", list(ROWS));
+    await aFewTries();
+    await aFewTries();
+    expect(followed).toEqual([" #all"]);
+  });
+
+  test("Is followed when it comes back a little later", async () => {
+    tapAcross("main > a", "<p>Loading</p>");
+    await aFewTries();
+    expect(followed).toEqual([]);
+    drawAgain(list(ROWS));
+    await aFewTries();
+    expect(followed).toEqual([" #all"]);
+  });
+
+  test("Is followed once when the browser's click still reaches it", async () => {
+    pointer("pointerdown", find("main > a"));
+    drawAgain(list(ROWS));
+    pointer("pointerup", find("main > a"));
+    pointer("click", find("main > a"));
+    await aFewTries();
+    expect(followed).toEqual([" #all"]);
+  });
+
+  test("Is the one of its own row", async () => {
+    tapAcross("tr:nth-child(2) a", list(ROWS));
+    await aFewTries();
+    expect(followed).toEqual(["BaliOpen #open"]);
+  });
+
+  test.each([
+    ["another row", ROWS.replace("Bali", "Bern")],
+    ["another address", ROWS.replaceAll("#open", "#other")],
+    ["other words", ROWS.replaceAll("Open", "Remove")],
+  ])("Is not followed with %s", async (_change, rows) => {
+    tapAcross("tr:nth-child(2) a", list(rows));
+    await aFewTries();
+    expect(followed).toEqual([]);
+  });
+
+  test("Gives nothing to another link that took its place", async () => {
+    pointer("pointerdown", find("main > a"));
+    drawAgain('<a href="#other">Other</a>');
+    pointer("pointerup", find("main > a"));
+    expect(pointer("click", find("main > a"))).toBe(false);
+    await aFewTries();
+    expect(followed).toEqual([]);
+  });
+
+  test.each([
+    ["Ctrl", { ctrlKey: true }],
+    ["Cmd", { metaKey: true }],
+    ["Shift", { shiftKey: true }],
+    ["the middle button", { button: 1 }],
+  ])("Is left to the browser with %s", async (_with, init) => {
+    tapAcross("main > a", list(ROWS), init);
+    await aFewTries();
+    expect(followed).toEqual([]);
+  });
+
+  test("Is left alone after a drag, a scroll or a move to another page", async () => {
+    tapAcross("main > a", list(ROWS), { clientX: 10 }, { clientX: 60 });
+    pointer("pointerdown", find("main > a"));
+    pointer("pointercancel", find("main > a"));
+    pointer("pointerup", find("main"));
+    tapAcross("main > a", list(ROWS));
+    dom.window.history.pushState(null, "", "/portal/tickets");
+    await aFewTries();
+    expect(followed).toEqual([]);
+  });
+
+  test("Is left to the browser when it opens another window", async () => {
+    const outside = '<a href="#new" target="_blank">Map</a>';
+    drawAgain(outside);
+    tapAcross("main > a", outside);
+    await aFewTries();
+    expect(followed).toEqual([]);
+  });
+});
+
 test("Links and fields are left to the browser", () => {
   openPage(<Page />);
   const field = find("input");

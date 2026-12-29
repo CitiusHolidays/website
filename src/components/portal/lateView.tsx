@@ -30,13 +30,15 @@ export function lateView<Props extends object>({
 }) {
   function LoadedInBrowser(props: Props) {
     const { code: View, status } = useSyncExternalStore(late.subscribe, late.read, late.read);
+    // Drawn anew by "Try again", it may still read the last failure, which is no answer to this try.
+    const [hasTried, setHasTried] = useState(false);
     useEffect(() => {
-      late.need();
+      late.need().then(() => setHasTried(true));
     }, []);
     if (View) {
       return <View {...props} />;
     }
-    return status === "failed" ? <FromServer {...props} /> : <Loading />;
+    return status === "failed" && hasTried ? <FromServer {...props} /> : <Loading />;
   }
   return function LateView(props: Props) {
     return useCameFromServer() ? <FromServer {...props} /> : <LoadedInBrowser {...props} />;
