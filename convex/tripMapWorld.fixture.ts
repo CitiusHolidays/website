@@ -153,6 +153,42 @@ export const WORLD_LIST = [
   listOf("20270103_080001_pt", ["tiles.pmtiles"]),
 ].join("\n");
 
+export const HEIGHTS = "https://elevation-tiles-prod.s3.amazonaws.com/terrarium/";
+
+/** A picture of heights as PNG says: its size first, then `bytes` of points, then its end. */
+export function pictureOf(bytes = 40, side = 256) {
+  const chunk = (kind: string, data: Uint8Array) => {
+    const whole = new Uint8Array(12 + data.length);
+    new DataView(whole.buffer).setUint32(0, data.length);
+    whole.set(new TextEncoder().encode(kind), 4);
+    whole.set(data, 8);
+    return whole;
+  };
+  const size = new Uint8Array(13);
+  new DataView(size.buffer).setUint32(0, side);
+  new DataView(size.buffer).setUint32(4, side);
+  size.set([8, 2], 8);
+  const parts = [
+    Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a),
+    chunk("IHDR", size),
+    chunk("IDAT", new Uint8Array(bytes).fill(7)),
+    chunk("IEND", new Uint8Array()),
+  ];
+  const picture = new Uint8Array(parts.reduce((sum, { length }) => sum + length, 0));
+  let at = 0;
+  for (const part of parts) {
+    picture.set(part, at);
+    at += part.length;
+  }
+  return picture;
+}
+
+/** For `playWorld`: what the source of the heights answers for a square, or nothing for a 404. */
+export function heightsFrom(answer: (square: string) => Promise<Response> | Response | undefined) {
+  return ({ url }: { url: string }) =>
+    url.startsWith(HEIGHTS) ? answer(url.slice(HEIGHTS.length, -".png".length)) : undefined;
+}
+
 interface Asked {
   headers: Headers;
   url: string;
@@ -172,7 +208,13 @@ export function playWorld(file: Uint8Array = worldFile(), before: Answer = () =>
       // Long enough for others to be asked for meanwhile.
       await new Promise((resolve) => setTimeout(resolve, 1));
       init?.signal?.throwIfAborted();
-      const other = await before(request);
+      // As on the real web, a request that is given up ends, also while nobody answers.
+      const givenUp = new Promise<never>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () =>
+          reject(new Error("The request was given up"))
+        );
+      });
+      const other = await Promise.race([before(request), givenUp]);
       if (other) {
         return other;
       }
@@ -197,14 +239,14 @@ export function playWorld(file: Uint8Array = worldFile(), before: Answer = () =>
 /** Reads a cut file by the contract with the app. */
 export function readTripMap(file: Uint8Array) {
   const length = new DataView(file.buffer, file.byteOffset).getUint32(0, true);
-  const index: { tiles: [string, number, number][]; v: number } = JSON.parse(
+  type Places = [string, number, number][];
+  const index: { heights?: Places; tiles: Places; v: number } = JSON.parse(
     new TextDecoder().decode(file.subarray(4, 4 + length))
   );
   const squares = file.subarray(4 + length);
-  return {
-    index,
-    of: Object.fromEntries(
-      index.tiles.map(([square, offset, size]) => [square, squares.slice(offset, offset + size)])
-    ),
-  };
+  const contentOf = (places: Places = []) =>
+    Object.fromEntries(
+      places.map(([square, offset, size]) => [square, squares.slice(offset, offset + size)])
+    );
+  return { heights: contentOf(index.heights), index, of: contentOf(index.tiles) };
 }

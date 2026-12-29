@@ -8,7 +8,9 @@ import { type Actor, actor, NOW, seed, harness as tripHarness } from "./crm/appT
 import { endTravellerAppAccess } from "./customerTripInvites";
 import { downloadTripMap } from "./customerTripMapHttp";
 import { eraseCustomerAccount } from "./lib/accountErasure";
-import { MAX_DIRECTORY_BYTES, MAX_REQUESTS_AT_ONCE, openTripMapCut } from "./lib/tripMapCut";
+import { MAX_DIRECTORY_BYTES, openTripMapCut } from "./lib/tripMapCut";
+import { HEIGHTS_MS, MAX_HEIGHT_BYTES, MAX_HEIGHTS_BYTES } from "./lib/tripMapHeights";
+import { MAX_REQUESTS_AT_ONCE } from "./lib/tripMapRequests";
 import {
   ASKED_LATELY_MS,
   CUT_AND_UPLOAD_MS,
@@ -18,6 +20,7 @@ import {
   LAST_LOOK_MS,
   MAX_DOWNLOADS_PER_PERSON_A_DAY,
   MAX_MAP_BYTES,
+  MAX_MAP_HEIGHTS,
   MAX_MAP_TILES,
   MAX_MAPS_OF_ONE_PERSON,
   MAX_MAPS_PER_TRIP,
@@ -26,7 +29,10 @@ import {
   TRIP_MAP_CONTENT_TYPE,
 } from "./lib/tripMaps";
 import {
+  HEIGHTS,
+  heightsFrom,
   MORE_SQUARES,
+  pictureOf,
   playWorld,
   readTripMap,
   SEA,
@@ -595,9 +601,10 @@ describe("limits", () => {
 
     const storage = vi.fn(() => Promise.reject(new Error("not to be asked")));
     vi.stubGlobal("fetch", storage);
+    // Not 503, which is for trouble that passes: the phone can rest until tomorrow.
     const refused = await download(t, "ravi", tripOf.ravi, key);
-    expect(refused.status).toBe(503);
-    expect((await download(t, "ravi", other.tripId, otherKey)).status).toBe(503);
+    expect(refused.status).toBe(429);
+    expect((await download(t, "ravi", other.tripId, otherKey)).status).toBe(429);
     expect(storage).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
     play(t);
@@ -845,6 +852,197 @@ describe("a piece goes with its trip", () => {
     expect(await get(t, "ravi", tripOf.ravi, key)).not.toBeNull();
     await pass(KEEP_UNASKED_MS);
     expect(await rows(t)).toEqual({ cuts: [], files: [], maps: [], uses: [], wants: [] });
+  });
+});
+
+describe("heights for the hills", () => {
+  const HILLS = ["11/1/2", "12/3/4", "9/0/1"];
+  const askFor = (t: Harness, who: Actor, tripId: string, heights?: string[], tiles = TILES) =>
+    actor(t, who).mutation(api.customerTripMap.ask, { heights, tiles, tripId });
+  const png = (picture = pictureOf(), headers = {}) => new Response(picture, { headers });
+
+  /** The file made for these heights when their source answers like this. */
+  async function fileWith(
+    answer: Parameters<typeof heightsFrom>[0],
+    { file = worldFile(), heights = HILLS }: { file?: Uint8Array; heights?: string[] } = {}
+  ) {
+    const { t, tripOf } = await open();
+    const world = play(t, playWorld(file, heightsFrom(answer)));
+    const key = await keyOf(askFor(t, "asha", tripOf.asha, heights));
+    await cutAll(t);
+    const response = await download(t, "asha", tripOf.asha, key);
+    expect(response.status).toBe(200);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    expect(await get(t, "asha", tripOf.asha, key)).toEqual({
+      bytes: bytes.length,
+      version: VERSION,
+    });
+    const map = readTripMap(bytes);
+    // Whatever becomes of the heights, the map itself is whole.
+    expect(map.of["1/1/0"]?.length).toBeGreaterThan(0);
+    expect(map.of["1/0/0"]).toEqual(SEA);
+    return { bytes, map, world };
+  }
+
+  test("the heights are in the file as their source sent them, after the squares", async () => {
+    const sizes = new Map([
+      ["11/1/2", 50],
+      ["12/3/4", 60],
+      ["9/0/1", 70],
+    ]);
+    const { map, world } = await fileWith((square) => png(pictureOf(sizes.get(square))));
+    expect(map.index.v).toBe(1);
+    expect(map.index.heights?.map(([square]) => square)).toEqual(HILLS);
+    for (const square of HILLS) {
+      expect(map.heights[square]).toEqual(pictureOf(sizes.get(square)));
+    }
+    const asked = world.asked.filter(({ url }) => !url.startsWith(WORLD));
+    expect(asked.map(({ url }) => url).sort()).toEqual(
+      HILLS.map((square) => `${HEIGHTS}${square}.png`)
+    );
+    for (const { headers } of asked) {
+      expect([...headers]).toEqual([
+        ["user-agent", "CitiusTraveller/1.0 (com.citiusholidays.app)"],
+      ]);
+    }
+  });
+
+  test("the key is made from both lists, and without heights it is the key of before", async () => {
+    const { t, tripOf } = await open();
+    const world = play(t);
+    // Written down from the version that knew no heights.
+    const before = "824cd7a278489e3a058af57b91a313ee35442f5bc58df5596dd19821101e80b6";
+    expect(await keyOf(ask(t, "asha", tripOf.asha))).toBe(before);
+    expect(await keyOf(askFor(t, "asha", tripOf.asha, []))).toBe(before);
+    const hilly = await keyOf(askFor(t, "asha", tripOf.asha, HILLS));
+    expect(hilly).not.toBe(before);
+    expect(await keyOf(askFor(t, "ravi", tripOf.ravi, [...HILLS].reverse()))).toBe(hilly);
+    await cutAll(t);
+    expect(cutsOf(world)).toHaveLength(2);
+    // Counted like any other new piece.
+    expect(await askFor(t, "asha", tripOf.asha, ["1/0/0"])).toBeNull();
+  });
+
+  test.each([
+    ["one more than allowed", Array.from({ length: 401 }, (_, index) => `12/${index}/0`)],
+    ["deeper than 12", ["13/0/0"]],
+    ["outside the world", ["2/4/0"]],
+    ["another address", ["1/0/0", "../../other/1/0/0"]],
+    ["another way to write one", ["01/0/0"]],
+  ])("heights refused, and the whole ask with them: %s", async (_name, heights) => {
+    const { t, tripOf } = await open();
+    const world = play(t);
+    expect(await askFor(t, "asha", tripOf.asha, heights)).toBeNull();
+    await cutAll(t);
+    expect(world.asked).toEqual([]);
+  });
+
+  test("the most heights allowed are taken", async () => {
+    const { t, tripOf } = await open();
+    play(t);
+    const most = Array.from({ length: MAX_MAP_HEIGHTS }, (_, index) => `12/${index}/0`);
+    expect(MAX_MAP_HEIGHTS).toBe(400);
+    expect(await askFor(t, "asha", tripOf.asha, most)).not.toBeNull();
+  });
+
+  test.each<[string, () => Promise<Response> | Response | undefined]>([
+    ["it has none of them", () => undefined],
+    ["it refuses", () => new Response("no", { status: 403 })],
+    ["it is broken", () => new Response("no", { status: 500 })],
+    ["it cannot be reached", () => Promise.reject(new Error("no route"))],
+    ["it never answers", () => new Promise<Response>(() => undefined)],
+    ["not a picture", () => new Response("<html>")],
+    ["another size", () => png(pictureOf(40, 512))],
+    ["more behind the picture", () => png(Uint8Array.from([...pictureOf(), 1]))],
+    ["cut short", () => png(pictureOf().slice(0, -1))],
+    ["too long, and it says so", () => png(pictureOf(), { "Content-Length": "999999999" })],
+    ["too long, without a word", () => png(pictureOf(MAX_HEIGHT_BYTES))],
+  ])("the map is made without the heights, in time: %s", async (_name, answer) => {
+    const began = Date.now();
+    const { map } = await fileWith(answer);
+    expect(map.index).not.toHaveProperty("heights");
+    expect(Date.now() - began).toBeLessThan(HEIGHTS_MS + 10_000);
+  });
+
+  test("an answer without end is cut off at the largest picture accepted", async () => {
+    let sent = 0;
+    const endless = () =>
+      new Response(
+        new ReadableStream(
+          {
+            pull: (stream) => {
+              sent += 65_536;
+              stream.enqueue(new Uint8Array(65_536));
+            },
+          },
+          { highWaterMark: 0 }
+        )
+      );
+    const { map } = await fileWith(endless, { heights: ["1/0/0"] });
+    expect(map.index).not.toHaveProperty("heights");
+    // Twice, as a try that failed is made once more.
+    expect(sent).toBeLessThanOrEqual(2 * (MAX_HEIGHT_BYTES + 65_536));
+  });
+
+  test("the one that is missing is left out, and the others are kept", async () => {
+    const { map } = await fileWith((square) => (square === "12/3/4" ? undefined : png()));
+    expect(map.index.heights?.map(([square]) => square)).toEqual(["11/1/2", "9/0/1"]);
+  });
+
+  test("heights over the size are left out from the highest zoom down, never the map", async () => {
+    const large = pictureOf(200_000);
+    const deep = Array.from({ length: 60 }, (_, index) => `12/${index}/0`);
+    const low = Array.from({ length: 20 }, (_, index) => `8/${index}/0`);
+    const { bytes, map } = await fileWith(() => png(large), { heights: [...deep, ...low] });
+    const kept = map.index.heights?.map(([square]) => square) ?? [];
+    expect(kept).toEqual(expect.arrayContaining(low));
+    expect(kept.length).toBeGreaterThan(low.length);
+    expect(kept.length).toBeLessThan(deep.length);
+    expect(bytes.length).toBeLessThanOrEqual(MAX_HEIGHTS_BYTES + 100_000);
+
+    // Beside a large map there is less room: the whole file keeps to its limit.
+    const town = new Uint8Array(MAX_MAP_BYTES - 1_000_000);
+    town.set([0x1f, 0x8b]);
+    const full = await fileWith(() => png(large), { file: worldFile({ town }), heights: low });
+    expect(full.bytes.length).toBeLessThanOrEqual(MAX_MAP_BYTES);
+    expect(full.map.index.heights).toHaveLength(4);
+  });
+
+  test("with heights there are still at most four requests at once, to both sources together", async () => {
+    const { t, tripOf } = await open();
+    const world = playWorld(
+      worldFile({ gap: 70_000, more: MORE_SQUARES.length }),
+      heightsFrom((square) =>
+        // The first is slow, so it is still under way when the squares are read.
+        square === "9/0/0" ? new Promise(() => undefined) : png()
+      )
+    );
+    play(t, world);
+    const heights = Array.from({ length: 20 }, (_, index) => `9/${index}/0`);
+    const key = await keyOf(askFor(t, "asha", tripOf.asha, heights, MORE_SQUARES));
+    await cutAll(t);
+    expect(await get(t, "asha", tripOf.asha, key)).not.toBeNull();
+    expect(world.state.mostAtOnce).toBe(MAX_REQUESTS_AT_ONCE);
+  });
+
+  test("a height is held at its own size, not at the largest", async () => {
+    const world = playWorld(
+      worldFile(),
+      heightsFrom(() => png())
+    );
+    vi.stubGlobal("fetch", world.answer);
+    const cut = openTripMapCut({ endsAt: Date.now() + DAY, maxBytes: MAX_MAP_BYTES });
+    const reading = (async () => {
+      const held: number[] = [];
+      const { parts } = await cut.plan(["1/0/0"], HILLS);
+      for await (const part of parts()) {
+        held.push(part.buffer.byteLength);
+      }
+      return held;
+    })();
+    await pass(2000, 40);
+    cut.close();
+    expect((await reading).slice(-HILLS.length)).toEqual(HILLS.map(() => pictureOf().length));
   });
 });
 

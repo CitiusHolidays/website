@@ -15,7 +15,7 @@ import { canonicalAuthUserId } from "./lib/authIdentity";
 import { openTripMapCut, TripMapTooLarge } from "./lib/tripMapCut";
 import {
   ASKED_LATELY_MS,
-  acceptedSquares,
+  acceptedLists,
   askForTripMap,
   CUT_AND_UPLOAD_MS,
   CUT_MS,
@@ -42,19 +42,23 @@ async function callerId(ctx: MutationCtx) {
 }
 
 /**
- * Asks for the piece with these squares ("z/x/y"); it is cut unless the trip has it. The same
- * squares always give the same key. Null: refused, or not the caller's trip.
+ * Asks for the piece with these squares ("z/x/y") and, for its hills, these heights; it is cut
+ * unless the trip has it. The same lists always give the same key. Null: refused, or not the caller's trip.
  */
 export const ask = mutation({
-  args: { tiles: v.array(v.string()), tripId: v.string() },
-  handler: async (ctx, { tiles, tripId }) => {
-    const squares = acceptedSquares(tiles);
-    const trip = squares && (await loadOwnTrip(ctx, tripId));
+  args: {
+    heights: v.optional(v.array(v.string())),
+    tiles: v.array(v.string()),
+    tripId: v.string(),
+  },
+  handler: async (ctx, { heights, tiles, tripId }) => {
+    const lists = acceptedLists(tiles, heights ?? []);
+    const trip = lists && (await loadOwnTrip(ctx, tripId));
     const person = trip && (await callerId(ctx));
     if (!person) {
       return null;
     }
-    const key = await askForTripMap(ctx, { jobCardId: trip.job._id, person, squares });
+    const key = await askForTripMap(ctx, { jobCardId: trip.job._id, lists, person });
     return key ? { key } : null;
   },
   returns: v.union(v.null(), v.object({ key: v.string() })),
@@ -212,12 +216,16 @@ async function withinTime<T>(ms: number, start: (signal: AbortSignal) => Promise
 
 /** One cut. It always reports how it ended, unless it is stopped; then `clearAfterCut` does. */
 export const cut = internalAction({
-  args: { cutId: v.id("customerTripMapCuts"), squares: v.array(v.string()) },
-  handler: async (ctx, { cutId, squares }) => {
+  args: {
+    cutId: v.id("customerTripMapCuts"),
+    heights: v.array(v.string()),
+    squares: v.array(v.string()),
+  },
+  handler: async (ctx, { cutId, heights, squares }) => {
     const began = Date.now();
     const world = openTripMapCut({ endsAt: began + CUT_MS, maxBytes: MAX_MAP_BYTES });
     try {
-      const { bytes, parts, version } = await world.plan(squares);
+      const { bytes, parts, version } = await world.plan(squares, heights);
       const storageId = await withinTime(began + CUT_AND_UPLOAD_MS - Date.now(), (signal) =>
         store(ctx, parts(), signal)
       );

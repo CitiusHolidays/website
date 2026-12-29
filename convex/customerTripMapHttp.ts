@@ -40,7 +40,7 @@ export const downloadTripMap = httpAction(async (ctx, request) => {
       tripId: asked.get("trip") ?? "",
     });
     if (map.kind === "tooOften") {
-      return refusal("TRY_AGAIN", 503);
+      return refusal("TOO_MANY_TODAY", 429);
     }
     if (map.kind === "notFound") {
       return refusal("NOT_FOUND", 404);

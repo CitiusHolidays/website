@@ -18,6 +18,10 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 const MAX_ZOOM = 14;
+/** Heights are asked for one zoom deeper than the squares, but the app has no use for deeper ones. */
+const MAX_HEIGHT_ZOOM = 12;
+/** A tour of 21 days needs about 115. */
+export const MAX_MAP_HEIGHTS = 400;
 /** A tour of 21 days needs about 150 before the reference screens are joined. */
 export const MAX_MAP_TILES = 400;
 /** A tour of 21 days needs about 9 MB. */
@@ -56,22 +60,39 @@ export const TRIP_MAP_CONTENT_TYPE = "application/vnd.citius.trip-map";
 
 const SQUARE = /^(\d|1[0-4])\/(0|[1-9]\d{0,4})\/(0|[1-9]\d{0,4})$/;
 
-function isSquare(square: string) {
+/** The deepest squares a list may name, and how many. */
+interface ListLimits {
+  most: number;
+  zoom: number;
+}
+
+function isSquare(square: string, { zoom }: ListLimits) {
   const [, z, x, y] = SQUARE.exec(square) ?? [];
   const across = 2 ** Number(z);
-  return z !== undefined && Number(z) <= MAX_ZOOM && Number(x) < across && Number(y) < across;
+  return z !== undefined && Number(z) <= zoom && Number(x) < across && Number(y) < across;
 }
 
-/** Each square once, sorted, so the same squares are always the same list; null when refused. */
-export function acceptedSquares(tiles: string[]) {
-  if (tiles.length === 0 || tiles.length > MAX_MAP_TILES || !tiles.every(isSquare)) {
-    return null;
-  }
-  return [...new Set(tiles)].sort();
+function accepted(list: string[], limits: ListLimits) {
+  return list.length <= limits.most && list.every((square) => isSquare(square, limits))
+    ? [...new Set(list)].sort()
+    : null;
 }
 
-export async function tripMapKey(squares: string[]) {
-  const text = new TextEncoder().encode([TRIP_MAP_FORMAT, ...squares].join("\n"));
+export interface TripMapLists {
+  heights: string[];
+  squares: string[];
+}
+
+/** Each square once, sorted, so the same lists always make the same key; null when refused. */
+export function acceptedLists(tiles: string[], heights: string[]): TripMapLists | null {
+  const squares = accepted(tiles, { most: MAX_MAP_TILES, zoom: MAX_ZOOM });
+  const hills = accepted(heights, { most: MAX_MAP_HEIGHTS, zoom: MAX_HEIGHT_ZOOM });
+  return squares?.length && hills ? { heights: hills, squares } : null;
+}
+
+export async function tripMapKey({ heights, squares }: TripMapLists) {
+  const hills = heights.length > 0 ? ["heights", ...heights] : [];
+  const text = new TextEncoder().encode([TRIP_MAP_FORMAT, ...squares, ...hills].join("\n"));
   const digest = await crypto.subtle.digest("SHA-256", text);
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
@@ -203,9 +224,9 @@ async function countNewMap(ctx: MutationCtx, jobCardId: Id<"jobCards">, person: 
 /** The key of the trip's piece with these squares, which is cut if need be; null when refused. */
 export async function askForTripMap(
   ctx: MutationCtx,
-  { jobCardId, person, squares }: { jobCardId: Id<"jobCards">; person: string; squares: string[] }
+  { jobCardId, lists, person }: { jobCardId: Id<"jobCards">; lists: TripMapLists; person: string }
 ) {
-  const key = await tripMapKey(squares);
+  const key = await tripMapKey(lists);
   const now = Date.now();
   const known = await ctx.db
     .query("customerTripMaps")
@@ -236,9 +257,10 @@ export async function askForTripMap(
   } else {
     mapId = await insertWithE2eOwnership(ctx, "customerTripMaps", {
       ...fresh,
+      heights: lists.heights,
       jobCardId,
       key,
-      tiles: squares,
+      tiles: lists.squares,
     });
     await ctx.scheduler.runAfter(KEEP_UNASKED_MS, internal.customerTripMap.removeUnasked, {
       mapId,
@@ -339,7 +361,11 @@ export async function startNextCut(ctx: MutationCtx) {
     return;
   }
   const cutId = await ctx.db.insert("customerTripMapCuts", { mapId: map._id, startedAt: now });
-  await ctx.scheduler.runAfter(0, internal.customerTripMap.cut, { cutId, squares: map.tiles });
+  await ctx.scheduler.runAfter(0, internal.customerTripMap.cut, {
+    cutId,
+    heights: map.heights ?? [],
+    squares: map.tiles,
+  });
   await ctx.scheduler.runAfter(CUT_LEASE_MS, internal.customerTripMap.clearAfterCut, {
     cutId,
     startedAt: now,

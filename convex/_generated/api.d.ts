@@ -434,6 +434,8 @@ import type * as lib_tripCover from "../lib/tripCover.js";
 import type * as lib_tripInviteDelivery from "../lib/tripInviteDelivery.js";
 import type * as lib_tripInviteEmail from "../lib/tripInviteEmail.js";
 import type * as lib_tripMapCut from "../lib/tripMapCut.js";
+import type * as lib_tripMapHeights from "../lib/tripMapHeights.js";
+import type * as lib_tripMapRequests from "../lib/tripMapRequests.js";
 import type * as lib_tripMapValidators from "../lib/tripMapValidators.js";
 import type * as lib_tripMaps from "../lib/tripMaps.js";
 import type * as migrationAuth from "../migrationAuth.js";
@@ -887,6 +889,8 @@ declare const fullApi: ApiFromModules<{
   "lib/tripInviteDelivery": typeof lib_tripInviteDelivery;
   "lib/tripInviteEmail": typeof lib_tripInviteEmail;
   "lib/tripMapCut": typeof lib_tripMapCut;
+  "lib/tripMapHeights": typeof lib_tripMapHeights;
+  "lib/tripMapRequests": typeof lib_tripMapRequests;
   "lib/tripMapValidators": typeof lib_tripMapValidators;
   "lib/tripMaps": typeof lib_tripMaps;
   migrationAuth: typeof migrationAuth;

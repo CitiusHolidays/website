@@ -169,6 +169,10 @@ OpenFreeMap's weekly world file into one file in Convex storage (`convex/lib/tri
 `convex/lib/tripMapCut.ts`). Everyone on the trip who needs the same squares shares the piece. The
 limits are named at the top of `tripMaps.ts`; cuts of all trips wait in one queue and run one at a
 time. OpenFreeMap sees the app's name in the User-Agent and nothing of a traveller or a trip.
+The app can also name the heights that make the hills. They come from the open Terrain Tiles on
+Amazon S3 under the same rules (`convex/lib/tripMapHeights.ts`) and lie in the same file. The map
+never fails for them: a height that is slow, missing, broken or too much is left out, the highest
+zoom first. Such a piece stays without them until it is cut again.
 
 - *Who.* `ask`, `get` and `GET /customer/trip-map` each check that the trip is open to the caller, as
   every read of the trip does. The route sends the file itself: a storage address works for anyone
@@ -183,7 +187,8 @@ time. OpenFreeMap sees the app's name in the User-Agent and nothing of a travell
   no place left, the first to go is what nobody wants, then what people wanted before their newest.
   What someone else wants now is never removed, and with every place taken that way a new list is
   refused. A person can start twenty downloads a day over all their trips; after that the route
-  answers 503 before it touches the file. A download our storage failed is not counted.
+  answers 429 before it touches the file. A download our storage failed answers 503 and is not
+  counted.
 - *What it holds about people.* `customerTripMapWants` has the account id, the piece and the time, at
   most two rows for a person on a trip. A row is deleted a week after they asked, and earlier with
   their access to the trip, their account, the piece or the Job Card. `customerTripMapUses` has one

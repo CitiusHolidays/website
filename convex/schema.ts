@@ -3470,8 +3470,10 @@ export default defineSchema({
     askedAt: v.number(),
     bytes: v.optional(v.number()),
     failedCuts: v.number(),
+    /** Sorted "z/x/y", of the pictures that make the hills. */
+    heights: v.optional(v.array(v.string())),
     jobCardId: v.id("jobCards"),
-    /** SHA-256 of the squares and the file's format. */
+    /** SHA-256 of the lists and the file's format. */
     key: v.string(),
     /** When `waiting` may be cut, and when `gaveUp` may be asked for again. */
     nextCutAt: v.number(),

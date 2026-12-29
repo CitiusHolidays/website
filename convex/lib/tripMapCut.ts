@@ -1,4 +1,12 @@
 import { Inflate } from "pako";
+import { fetchHeights, type Height } from "./tripMapHeights";
+import {
+  MAX_REQUESTS_AT_ONCE,
+  openRequests,
+  type Requests,
+  readUpTo,
+  WorldRefused,
+} from "./tripMapRequests";
 
 /**
  * Cuts chosen squares of the world map out of OpenFreeMap's weekly file (PMTiles 3) by byte ranges,
@@ -8,18 +16,13 @@ import { Inflate } from "pako";
  * The file: 4 bytes with the length of the index (unsigned, little-endian); the index as JSON,
  * `{"v":1,"tiles":[["z/x/y",offset,length],...]}`, offsets counted from its end; then the squares,
  * gzipped as in the world file. Equal squares (the sea) share one offset. Length 0: the world file
- * has nothing there.
+ * has nothing there. With heights for the hills (`tripMapHeights`) the index also has
+ * `"heights":[["z/x/y",offset,length],...]`, and their pictures follow the squares.
  */
 
 export const TRIP_MAP_FORMAT = 1;
 
 const WORLD = "https://btrfs.openfreemap.com";
-/** All that OpenFreeMap learns: which app asks. */
-const AGENT = "CitiusTraveller/1.0 (com.citiusholidays.app)";
-/** Requests at once, whatever is asked for. One cut runs at a time, so this is the total. */
-export const MAX_REQUESTS_AT_ONCE = 4;
-const TRIES = 3;
-const PATIENCE_MS = 20_000;
 /** Pieces of the world file closer than this are read in one request. */
 const JOIN_GAP_BYTES = 64 * 1024;
 const MAX_REQUEST_BYTES = 2 * 1024 * 1024;
@@ -35,8 +38,6 @@ const LISTED = /^areas\/planet\/(\d{8}_\d{6}_pt)\/(done|tiles\.pmtiles)$/;
 
 /** The squares together pass the limit, so trying again cannot help. */
 export class TripMapTooLarge extends Error {}
-/** Trying the same request again cannot help. */
-class WorldRefused extends Error {}
 
 interface Entry {
   id: number;
@@ -175,110 +176,9 @@ function joinPieces(pieces: Piece[]) {
   return ranges;
 }
 
-/** The body, up to `most` bytes. The length it names is checked before anything is read. */
-async function readUpTo(answer: Response, most: number) {
-  const tooLong = () => new Error(`An answer is longer than ${most} bytes`);
-  if (Number(answer.headers.get("content-length")) > most) {
-    throw tooLong();
-  }
-  const bytes = new Uint8Array(most);
-  let size = 0;
-  const reader = answer.body?.getReader();
-  try {
-    // biome-ignore lint/performance/noAwaitInLoops: a body is read in order.
-    for (let part = await reader?.read(); part?.value; part = await reader?.read()) {
-      if (size + part.value.length > most) {
-        throw tooLong();
-      }
-      bytes.set(part.value, size);
-      size += part.value.length;
-    }
-  } finally {
-    reader?.releaseLock();
-  }
-  return bytes.subarray(0, size);
-}
-
-/** Every request of one cut goes through here: how many at once, for how long, and how often. */
-function openWorld(endsAt: number) {
-  const running = new Set<AbortController>();
-  const waiting: (() => void)[] = [];
-  let free = MAX_REQUESTS_AT_ONCE;
-  let closed = false;
-
-  async function once<T>(
-    path: string,
-    headers: Record<string, string>,
-    read: (answer: Response) => Promise<T>
-  ) {
-    if (free > 0) {
-      free -= 1;
-    } else {
-      await new Promise<void>((resolve) => waiting.push(resolve));
-    }
-    const stop = new AbortController();
-    const left = endsAt - Date.now();
-    const timer = setTimeout(() => stop.abort(), Math.min(PATIENCE_MS, Math.max(0, left)));
-    running.add(stop);
-    try {
-      if (closed || left <= 0) {
-        throw new WorldRefused("The cut has ended");
-      }
-      const answer = await fetch(`${WORLD}/${path}`, {
-        headers: { ...headers, "User-Agent": AGENT },
-        signal: stop.signal,
-      });
-      try {
-        return await read(answer);
-      } catch (error) {
-        // Left alone, a body that is not wanted would go on arriving.
-        await answer.body?.cancel().catch(() => null);
-        throw error;
-      }
-    } finally {
-      clearTimeout(timer);
-      running.delete(stop);
-      const next = waiting.shift();
-      if (next) {
-        next();
-      } else {
-        free += 1;
-      }
-    }
-  }
-
-  return {
-    async ask<T>(
-      path: string,
-      headers: Record<string, string>,
-      read: (answer: Response) => Promise<T>
-    ) {
-      for (let turn = 1; ; turn += 1) {
-        try {
-          // biome-ignore lint/performance/noAwaitInLoops: a try waits for the one before it.
-          return await once(path, headers, read);
-        } catch (error) {
-          if (error instanceof WorldRefused || closed || turn === TRIES) {
-            throw error;
-          }
-          await new Promise((resolve) => setTimeout(resolve, turn * turn * 1000));
-        }
-      }
-    },
-    /** Ends what is still under way, so nothing runs beside the next cut. */
-    close() {
-      closed = true;
-      for (const stop of running) {
-        stop.abort();
-      }
-    },
-  };
-}
-type World = ReturnType<typeof openWorld>;
-
 /** The newest weekly file that is complete. Old ones are deleted, so it is looked up for each cut. */
-async function newestVersion(world: World) {
-  const list = await world.ask("files.txt", {}, async (answer) => {
+async function newestVersion(world: Requests) {
+  const list = await world.ask(`${WORLD}/files.txt`, {}, async (answer) => {
     if (!answer.ok) {
       throw new Error(`The list of world files answered ${answer.status}`);
     }
@@ -302,12 +202,12 @@ async function newestVersion(world: World) {
 }
 
 /** Reads ranges of one version, and stops if the file is replaced under way. */
-function rangeReader(world: World, version: string) {
+function rangeReader(world: Requests, version: string) {
   let known: string | null = null;
   return (from: number, length: number) =>
     world.ask(
-      `areas/planet/${version}/tiles.pmtiles`,
-      { Range: `bytes=${from}-${from + length - 1}` },
+      `${WORLD}/areas/planet/${version}/tiles.pmtiles`,
+      { headers: { Range: `bytes=${from}-${from + length - 1}` } },
       async (answer) => {
         if (answer.status >= 400 && answer.status < 500 && answer.status !== 429) {
           throw new WorldRefused(`The world file answered ${answer.status}`);
@@ -393,8 +293,8 @@ async function findSquares(read: ReadRange, squares: string[]) {
   return found;
 }
 
-/** The start of the file, and what follows it in the order of the world file, equal squares once. */
-export function layOut(squares: string[], found: Map<string, Piece>) {
+/** Where each square goes: in the order of the world file, equal squares once. */
+function layOut(squares: string[], found: Map<string, Piece>) {
   const pieces = new Map<number, Piece>();
   for (const piece of found.values()) {
     if (piece.length > 0) {
@@ -412,13 +312,25 @@ export function layOut(squares: string[], found: Map<string, Piece>) {
     const piece = found.get(square);
     return [square, (piece && offsets.get(piece.from)) ?? 0, piece?.length ?? 0];
   });
+  return { pieces: ordered, size, tiles };
+}
+type Layout = ReturnType<typeof layOut>;
+
+function writeHead({ size, tiles }: Layout, heights: Height[]) {
+  let end = size;
+  const places = heights.map(({ picture, square }) => {
+    const offset = end;
+    end += picture.length;
+    return [square, offset, picture.length];
+  });
+  const more = places.length > 0 ? `,"heights":${JSON.stringify(places)}` : "";
   const index = new TextEncoder().encode(
-    `{"v":${TRIP_MAP_FORMAT},"tiles":${JSON.stringify(tiles)}}`
+    `{"v":${TRIP_MAP_FORMAT},"tiles":${JSON.stringify(tiles)}${more}}`
   );
   const head = new Uint8Array(4 + index.length);
   new DataView(head.buffer).setUint32(0, index.length, true);
   head.set(index, 4);
-  return { bytes: head.length + size, head, pieces: ordered };
+  return { bytes: head.length + end, head };
 }
 
 /** The squares of one answer, moved to its front over the gaps, so nothing more is held. */
@@ -435,7 +347,10 @@ function squaresOnly(bytes: Uint8Array<ArrayBuffer>, range: Range) {
   return bytes.subarray(0, kept);
 }
 
-async function* fileParts(read: ReadRange, head: Uint8Array<ArrayBuffer>, pieces: Piece[]) {
+async function* fileParts(
+  read: ReadRange,
+  { head, heights, pieces }: { head: Uint8Array<ArrayBuffer>; heights: Height[]; pieces: Piece[] }
+) {
   yield head;
   const ranges = joinPieces(pieces);
   const ahead: Promise<Uint8Array<ArrayBuffer>>[] = [];
@@ -455,24 +370,32 @@ async function* fileParts(read: ReadRange, head: Uint8Array<ArrayBuffer>, pieces
       yield squaresOnly(await answer, range);
     }
   }
+  for (const { picture } of heights) {
+    yield picture;
+  }
 }
 
 /**
- * Finds the squares (sorted "z/x/y") in the newest world file. `parts` then gives the new file in
- * order, `bytes` long. Call `close` when done with it, however that ended.
+ * Finds the squares (sorted "z/x/y") in the newest world file, and the heights that can be had.
+ * `parts` then gives the new file in order, `bytes` long. Call `close` when done with it, however
+ * that ended.
  */
 export function openTripMapCut({ endsAt, maxBytes }: { endsAt: number; maxBytes: number }) {
-  const world = openWorld(endsAt);
+  const world = openRequests(endsAt);
   return {
     close: world.close,
-    async plan(squares: string[]) {
+    async plan(squares: string[], wantedHeights: string[] = []) {
       const version = await newestVersion(world);
       const read = rangeReader(world, version);
-      const { bytes, head, pieces } = layOut(squares, await findSquares(read, squares));
-      if (bytes > maxBytes) {
-        throw new TripMapTooLarge(`${bytes} bytes`);
+      const layout = layOut(squares, await findSquares(read, squares));
+      const flat = writeHead(layout, []);
+      if (flat.bytes > maxBytes) {
+        throw new TripMapTooLarge(`${flat.bytes} bytes`);
       }
-      return { bytes, parts: () => fileParts(read, head, pieces), version };
+      const heights = await fetchHeights(world, wantedHeights, maxBytes - flat.bytes);
+      const { bytes, head } = writeHead(layout, heights);
+      const { pieces } = layout;
+      return { bytes, parts: () => fileParts(read, { head, heights, pieces }), version };
     },
   };
 }
