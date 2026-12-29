@@ -177,15 +177,18 @@ time. OpenFreeMap sees the app's name in the User-Agent and nothing of a travell
   the trip and a deleted account lose access at once; the piece stays for the others. A piece nobody
   on the trip has asked for in 30 days is deleted, which also covers a trip with nobody left on it
   and squares from before the places changed. The file always goes in the same transaction as its row.
-- *How much.* One person can have two new pieces cut a day for a trip, and a trip twenty. A trip keeps
-  twelve. One person's lists never remove a piece someone else asked for in the last week: of what
-  only they want, their last two stay, and with every place in use by others a new list is refused.
-  Asking for a piece that is there is free. A person can start twenty downloads a day over all their
-  trips; after that the route answers 503 before it touches the file.
-- *What it holds about people.* A piece keeps the account ids of the last two who asked
-  (`customerTripMaps.askedBy`); account deletion removes the id and keeps only that someone asked.
-  `customerTripMapUses` has one row for each new piece and each download, with the account id and the
-  time. A row is deleted after a day, or earlier with its Job Card or its account.
+- *How much.* One person can have two new pieces cut a day for a trip, and a trip twenty; a trip keeps
+  twenty. Asking for a piece that is there is free. A person counts for the last two pieces they
+  asked for on a trip, for a week; asking for a newer one lets go of the oldest. When a trip has
+  no place left, the first to go is what nobody wants, then what people wanted before their newest.
+  What someone else wants now is never removed, and with every place taken that way a new list is
+  refused. A person can start twenty downloads a day over all their trips; after that the route
+  answers 503 before it touches the file. A download our storage failed is not counted.
+- *What it holds about people.* `customerTripMapWants` has the account id, the piece and the time, at
+  most two rows for a person on a trip. A row is deleted a week after they asked, and earlier with
+  their access to the trip, their account, the piece or the Job Card. `customerTripMapUses` has one
+  row for each new piece and each download, with the account id and the time, deleted after a day or
+  earlier with the Job Card or the account.
 - *When a cut fails* it is tried again after 1 minute, 10 minutes, 1 hour and 6 hours, then given up for
   a day. A cut with its upload gets two minutes. Five minutes after it began, `clearAfterCut` ends it if
   it was stopped and deletes a file it stored without anyone being told; an hour later that is

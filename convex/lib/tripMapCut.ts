@@ -91,8 +91,7 @@ function unpackDirectory(packed: Uint8Array) {
     parts.push(bytes);
   };
   unpacking.onEnd = () => undefined;
-  unpacking.push(packed, true);
-  if (unpacking.err) {
+  if (!unpacking.push(packed, true)) {
     throw new Error("A directory of the world file cannot be unpacked");
   }
   const whole = new Uint8Array(size);

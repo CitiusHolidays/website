@@ -32,6 +32,7 @@ const stageDefinitions = [
   ["tourManagerAssignments", "tourManagerAssignments", "tourManager"],
   ["tripContacts", "tripContacts", "tripContact"],
   ["tripPhotos", "tripPhotos", "tripPhoto"],
+  ["customerTripMapWants", "customerTripMapWants", "customerTripMapWant"],
   ["customerTripMaps", "customerTripMaps", "customerTripMap"],
   ["customerTripMapUses", "customerTripMapUses", "customerTripMapUse"],
   ["travellerChecklists", "travellerChecklists", "travellerChecklist"],

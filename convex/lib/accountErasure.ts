@@ -469,31 +469,6 @@ async function eraseSignInLinkRows(ctx: MutationCtx, target: AccountErasureTarge
   return rows.map((row) => row.tokenDigest);
 }
 
-/** The trip maps the account asked for stay for the others on the trip, without who asked. */
-async function eraseTripMapTraces(
-  ctx: MutationCtx,
-  target: AccountErasureTarget,
-  entitlements: Doc<"customerJourneyEntitlements">[]
-) {
-  const jobCardIds = await Promise.all(
-    entitlements.map(async ({ jobCardId, queryId }) => {
-      if (jobCardId || !queryId) {
-        return jobCardId;
-      }
-      const job = await ctx.db
-        .query("jobCards")
-        .withIndex("by_queryId", (q) => q.eq("queryId", queryId))
-        .first();
-      return job?._id;
-    })
-  );
-  await forgetTripMapPerson(
-    ctx,
-    target.identityIds,
-    jobCardIds.filter((jobCardId) => jobCardId !== undefined)
-  );
-}
-
 /** Entitlements are revoked and detached (the row is the grant's audit trail), or deleted. */
 async function endEntitlements(ctx: MutationCtx, target: AccountErasureTarget) {
   const rows = bounded(
@@ -509,7 +484,6 @@ async function endEntitlements(ctx: MutationCtx, target: AccountErasureTarget) {
     ).flat()
   );
   await detachTripRecords(ctx, target, rows);
-  await eraseTripMapTraces(ctx, target, rows);
   await Promise.all(
     rows.map((row) =>
       target.entitlements === "delete"
@@ -596,6 +570,7 @@ export async function eraseCustomerAccount(
     eraseSignInLinkRows(ctx, target),
     eraseTripFeedback(ctx, target),
     erasePartUploads(ctx, target),
+    ...target.identityIds.map((authUserId) => forgetTripMapPerson(ctx, authUserId)),
   ]);
   // The Better Auth login goes last, only once every app-owned row is bounded and resolved, so a
   // too-large refusal never starts the component's writes. Sign-in links the app sent hold the

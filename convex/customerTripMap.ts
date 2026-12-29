@@ -14,6 +14,7 @@ import { loadOwnTrip } from "./customerApp";
 import { canonicalAuthUserId } from "./lib/authIdentity";
 import { openTripMapCut, TripMapTooLarge } from "./lib/tripMapCut";
 import {
+  ASKED_LATELY_MS,
   acceptedSquares,
   askForTripMap,
   CUT_AND_UPLOAD_MS,
@@ -95,24 +96,48 @@ export const openFile = internalMutation({
     if (!person) {
       return { kind: "notFound" as const };
     }
-    if (!(await countDownload(ctx, person))) {
-      return { kind: "tooOften" as const };
-    }
-    return { bytes: map.bytes, kind: "file" as const, storageId: map.storageId };
+    const useId = await countDownload(ctx, person);
+    return useId
+      ? { bytes: map.bytes, kind: "file" as const, storageId: map.storageId, useId }
+      : { kind: "tooOften" as const };
   },
   returns: v.union(
-    v.object({ bytes: v.number(), kind: v.literal("file"), storageId: v.id("_storage") }),
+    v.object({
+      bytes: v.number(),
+      kind: v.literal("file"),
+      storageId: v.id("_storage"),
+      useId: v.id("customerTripMapUses"),
+    }),
     v.object({ kind: v.literal("notFound") }),
     v.object({ kind: v.literal("tooOften") })
   ),
 });
 
-/** A use counts for a day, and is kept no longer. */
+/** A use counts for a day, and is kept no longer; nor when our storage failed the download. */
 export const forgetUse = internalMutation({
   args: { useId: v.id("customerTripMapUses") },
   handler: async (ctx, { useId }) => {
     if (await ctx.db.get("customerTripMapUses", useId)) {
       await ctx.db.delete("customerTripMapUses", useId);
+    }
+    return null;
+  },
+  returns: v.null(),
+});
+
+/** Each want has one of these waiting for it, from the day it was new. */
+export const forgetWant = internalMutation({
+  args: { wantId: v.id("customerTripMapWants") },
+  handler: async (ctx, { wantId }) => {
+    const want = await ctx.db.get("customerTripMapWants", wantId);
+    if (!want) {
+      return null;
+    }
+    const until = want.at + ASKED_LATELY_MS;
+    if (until > Date.now()) {
+      await ctx.scheduler.runAt(until, internal.customerTripMap.forgetWant, { wantId });
+    } else {
+      await ctx.db.delete("customerTripMapWants", wantId);
     }
     return null;
   },

@@ -18,6 +18,7 @@ import {
   TRIP_INVITE_TTL_MS,
 } from "./lib/customerTripInvites";
 import { inviteDelivery, inviteDeliveryValidator } from "./lib/tripInviteDelivery";
+import { forgetTripMapWants } from "./lib/tripMaps";
 
 /**
  * Staff side of customer-app trip invites (ADR 0020). Operations create one single-use invite per
@@ -145,15 +146,19 @@ async function endEntitlements(
   now: number
 ) {
   await Promise.all(
-    entitlements.map((entitlement) =>
-      ctx.db.patch(
-        "customerJourneyEntitlements",
-        entitlement._id,
-        entitlement.source === "trip_invite"
-          ? { revokedAt: now, updatedAt: now }
-          : { travellerId: undefined, updatedAt: now }
-      )
-    )
+    entitlements.map(async ({ _id, authUserId, jobCardId, source }) => {
+      if (source !== "trip_invite") {
+        await ctx.db.patch("customerJourneyEntitlements", _id, {
+          travellerId: undefined,
+          updatedAt: now,
+        });
+        return;
+      }
+      await ctx.db.patch("customerJourneyEntitlements", _id, { revokedAt: now, updatedAt: now });
+      if (jobCardId) {
+        await forgetTripMapWants(ctx, authUserId, jobCardId);
+      }
+    })
   );
 }
 

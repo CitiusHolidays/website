@@ -23,14 +23,17 @@ export const MAX_MAP_TILES = 400;
 /** A tour of 21 days needs about 9 MB. */
 export const MAX_MAP_BYTES = 20 * 1000 * 1000;
 /** Large trips have many groups, each with a plan of its own. */
-export const MAX_MAPS_PER_TRIP = 12;
-/** Of the pieces only one person asks for, their last ones stay. */
+export const MAX_MAPS_PER_TRIP = 20;
+/**
+ * Each person counts for the last pieces they asked for on a trip: the newest, and one before it
+ * for a second phone or a plan that changes back. Asking for a newer one lets go of the oldest.
+ */
 export const MAX_MAPS_OF_ONE_PERSON = 2;
 export const MAX_NEW_MAPS_PER_PERSON_A_DAY = 2;
 export const MAX_NEW_MAPS_PER_TRIP_A_DAY = 20;
 /** Over all their trips. Room for a phone that fails half-way, many times. */
 export const MAX_DOWNLOADS_PER_PERSON_A_DAY = 20;
-/** For this long after someone asked for a piece, nobody else's asking can remove it. */
+/** For this long after they asked, a person counts for a piece; then who asked is forgotten. */
 export const ASKED_LATELY_MS = 7 * DAY;
 /** A piece nobody on the trip asked for in this time goes; asking again cuts it again. */
 export const KEEP_UNASKED_MS = 30 * DAY;
@@ -74,32 +77,6 @@ export async function tripMapKey(squares: string[]) {
 }
 
 type TripMap = Doc<"customerTripMaps">;
-type Asked = NonNullable<TripMap["askedBy"]>;
-
-/**
- * Two people are enough: whoever's lists would remove the piece, at least one of the last two who
- * asked is someone else.
- */
-function withAsker(askedBy: Asked, person: string, now: number): Asked {
-  const others = askedBy.filter(({ at, who }) => who !== person && at + ASKED_LATELY_MS > now);
-  return [{ at: now, who: person }, ...others].slice(0, 2);
-}
-
-function noteAsker(map: TripMap, person: string, now: number) {
-  const askedBy = map.askedBy ?? [];
-  const lately = askedBy.filter(({ at }) => at + ASKED_AT_GRAIN_MS > now);
-  return lately.length >= 2 || lately.some(({ who }) => who === person)
-    ? null
-    : { askedAt: now, askedBy: withAsker(askedBy, person, now) };
-}
-
-/** An asker whose account is gone has no `who`, and counts as someone else for everybody. */
-function askedByAnother(map: TripMap, person: string | undefined, now: number) {
-  return (map.askedBy ?? []).some(
-    ({ at, who }) => at + ASKED_LATELY_MS > now && (who === undefined || who !== person)
-  );
-}
-
 function mapsOfTrip(ctx: MutationCtx, jobCardId: Id<"jobCards">) {
   return ctx.db
     .query("customerTripMaps")
@@ -107,7 +84,7 @@ function mapsOfTrip(ctx: MutationCtx, jobCardId: Id<"jobCards">) {
     .collect();
 }
 
-/** Counts one use for a day, unless the person has had `most` of the kind. */
+/** Counts one use for a day; null when the person has had `most` of the kind. */
 async function countUse(
   ctx: MutationCtx,
   person: string,
@@ -125,16 +102,81 @@ async function countUse(
     )
     .take(most);
   if (used.length >= most) {
-    return false;
+    return null;
   }
   const use = { at: now, authUserId: person, jobCardId };
   const useId = await insertWithE2eOwnership(ctx, "customerTripMapUses", use);
   await ctx.scheduler.runAfter(DAY, internal.customerTripMap.forgetUse, { useId });
-  return true;
+  return useId;
 }
 
 export function countDownload(ctx: MutationCtx, person: string) {
   return countUse(ctx, person, MAX_DOWNLOADS_PER_PERSON_A_DAY);
+}
+
+/** Notes that the person now wants this piece, and lets go of all but the one they wanted before. */
+async function noteWant(
+  ctx: MutationCtx,
+  person: string,
+  { jobCardId, mapId }: { jobCardId: Id<"jobCards">; mapId: Id<"customerTripMaps"> }
+) {
+  const now = Date.now();
+  const wants = await ctx.db
+    .query("customerTripMapWants")
+    .withIndex("by_authUserId_and_jobCardId", (q) =>
+      q.eq("authUserId", person).eq("jobCardId", jobCardId)
+    )
+    .collect();
+  const known = wants.find((row) => row.mapId === mapId);
+  if (known?.newest && known.at + ASKED_AT_GRAIN_MS > now) {
+    return;
+  }
+  const before = wants.filter((row) => row !== known).sort((a, b) => b.at - a.at);
+  await Promise.all(
+    before.map(({ _id }, index) =>
+      index < MAX_MAPS_OF_ONE_PERSON - 1
+        ? ctx.db.patch("customerTripMapWants", _id, { newest: false })
+        : ctx.db.delete("customerTripMapWants", _id)
+    )
+  );
+  if (known) {
+    await ctx.db.patch("customerTripMapWants", known._id, { at: now, newest: true });
+    return;
+  }
+  const want = { at: now, authUserId: person, jobCardId, mapId, newest: true };
+  const wantId = await insertWithE2eOwnership(ctx, "customerTripMapWants", want);
+  await ctx.scheduler.runAfter(ASKED_LATELY_MS, internal.customerTripMap.forgetWant, { wantId });
+}
+
+/** How much a piece is wanted, seen from one person: the least wanted is the first to go. */
+const WANTED = { byNobody: 0, byOthersBefore: 2, byOthersNow: 3, onlyByThem: 1 } as const;
+
+async function howWanted(ctx: MutationCtx, map: TripMap, person: string | undefined) {
+  const since = Date.now() - ASKED_LATELY_MS;
+  // One row a person, so among two there is someone else if anyone else wants it.
+  const [now, before] = await Promise.all(
+    [true, false].map((newest) =>
+      ctx.db
+        .query("customerTripMapWants")
+        .withIndex("by_mapId_and_newest_and_at", (q) =>
+          q.eq("mapId", map._id).eq("newest", newest).gt("at", since)
+        )
+        .take(2)
+    )
+  );
+  const byAnother = (wants: Doc<"customerTripMapWants">[] = []) =>
+    wants.some(({ authUserId }) => authUserId !== person);
+  if (byAnother(now)) {
+    return WANTED.byOthersNow;
+  }
+  if (byAnother(before)) {
+    return WANTED.byOthersBefore;
+  }
+  return now?.length || before?.length ? WANTED.onlyByThem : WANTED.byNobody;
+}
+
+function withWanted(ctx: MutationCtx, maps: TripMap[], person: string | undefined) {
+  return Promise.all(maps.map(async (map) => ({ map, wanted: await howWanted(ctx, map, person) })));
 }
 
 /** Whether this person may have one more piece cut for the trip today; if so it is counted. */
@@ -147,14 +189,17 @@ async function countNewMap(ctx: MutationCtx, jobCardId: Id<"jobCards">, person: 
       .take(MAX_NEW_MAPS_PER_TRIP_A_DAY),
     mapsOfTrip(ctx, jobCardId),
   ]);
-  const inUse = maps.filter(
-    (map) => (map.state === "ready" || map.state === "waiting") && askedByAnother(map, person, now)
+  const places = await withWanted(
+    ctx,
+    maps.filter(({ state }) => state === "ready" || state === "waiting"),
+    person
   );
-  // With every place in use by others, a new piece would be cut only to be removed.
+  // With every place taken by what others want now, a new piece would be cut only to be removed.
+  const taken = places.filter(({ wanted }) => wanted === WANTED.byOthersNow);
   return (
     today.length < MAX_NEW_MAPS_PER_TRIP_A_DAY &&
-    inUse.length < MAX_MAPS_PER_TRIP &&
-    (await countUse(ctx, person, MAX_NEW_MAPS_PER_PERSON_A_DAY, jobCardId))
+    taken.length < MAX_MAPS_PER_TRIP &&
+    (await countUse(ctx, person, MAX_NEW_MAPS_PER_PERSON_A_DAY, jobCardId)) !== null
   );
 }
 
@@ -173,10 +218,10 @@ export async function askForTripMap(
     return null;
   }
   if (known && !(known.state === "gaveUp" && known.nextCutAt <= now)) {
-    const noted = noteAsker(known, person, now);
-    if (noted) {
-      await ctx.db.patch("customerTripMaps", known._id, noted);
+    if (known.askedAt + ASKED_AT_GRAIN_MS <= now) {
+      await ctx.db.patch("customerTripMaps", known._id, { askedAt: now });
     }
+    await noteWant(ctx, person, { jobCardId, mapId: known._id });
     return key;
   }
   if (!(await countNewMap(ctx, jobCardId, person))) {
@@ -184,15 +229,15 @@ export async function askForTripMap(
   }
   const fresh = {
     askedAt: now,
-    askedBy: withAsker(known?.askedBy ?? [], person, now),
     failedCuts: 0,
     nextCutAt: now,
     state: "waiting" as const,
   };
-  if (known) {
-    await ctx.db.patch("customerTripMaps", known._id, fresh);
+  let mapId = known?._id;
+  if (mapId) {
+    await ctx.db.patch("customerTripMaps", mapId, fresh);
   } else {
-    const mapId = await insertWithE2eOwnership(ctx, "customerTripMaps", {
+    mapId = await insertWithE2eOwnership(ctx, "customerTripMaps", {
       ...fresh,
       jobCardId,
       key,
@@ -202,75 +247,72 @@ export async function askForTripMap(
       mapId,
     });
   }
+  await noteWant(ctx, person, { jobCardId, mapId });
   await ctx.scheduler.runAfter(0, internal.customerTripMap.startCut, {});
   return key;
 }
 
-/** Row and file go together, in the caller's transaction. */
+/** Row, file and who wanted it go together, in the caller's transaction. */
 export async function removeTripMap(ctx: MutationCtx, map: Doc<"customerTripMaps">) {
+  const wants = await ctx.db
+    .query("customerTripMapWants")
+    .withIndex("by_mapId_and_newest_and_at", (q) => q.eq("mapId", map._id))
+    .collect();
+  await Promise.all(wants.map(({ _id }) => ctx.db.delete("customerTripMapWants", _id)));
   await ctx.db.delete("customerTripMaps", map._id);
   if (map.storageId) {
     await ctx.storage.delete(map.storageId);
   }
 }
 
-/**
- * With the account gone, its counts go, and its pieces forget who asked. That someone did is kept,
- * so the piece stays for the others.
- */
-export async function forgetTripMapPerson(
+/** Someone taken off a trip no longer counts for its pieces. With no trip named: for any. */
+export async function forgetTripMapWants(
   ctx: MutationCtx,
-  identityIds: string[],
-  jobCardIds: Id<"jobCards">[]
+  authUserId: string,
+  jobCardId?: Id<"jobCards">
 ) {
-  const uses = await Promise.all(
-    identityIds.map((authUserId) =>
-      ctx.db
-        .query("customerTripMapUses")
-        .withIndex("by_authUserId_and_jobCardId_and_at", (q) => q.eq("authUserId", authUserId))
-        .collect()
-    )
-  );
-  await Promise.all(uses.flat().map((use) => ctx.db.delete("customerTripMapUses", use._id)));
-  const maps = await Promise.all(
-    [...new Set(jobCardIds)].map((jobCardId) => mapsOfTrip(ctx, jobCardId))
-  );
-  const theirs = ({ who }: Asked[number]) => who !== undefined && identityIds.includes(who);
-  await Promise.all(
-    maps
-      .flat()
-      .filter((map) => map.askedBy?.some(theirs))
-      .map((map) =>
-        ctx.db.patch("customerTripMaps", map._id, {
-          askedBy: map.askedBy?.map((asked) => (theirs(asked) ? { at: asked.at } : asked)),
-        })
-      )
-  );
+  const wants = await ctx.db
+    .query("customerTripMapWants")
+    .withIndex("by_authUserId_and_jobCardId", (q) => {
+      const theirs = q.eq("authUserId", authUserId);
+      return jobCardId ? theirs.eq("jobCardId", jobCardId) : theirs;
+    })
+    .collect();
+  await Promise.all(wants.map(({ _id }) => ctx.db.delete("customerTripMapWants", _id)));
 }
 
-/**
- * Makes room after a cut of `made`: first the older pieces only its asker wants, then the trip's
- * oldest that nobody else asked for lately. When others use every place, the new piece goes.
- */
+/** With the account gone, nothing says what they asked for or how often. */
+export async function forgetTripMapPerson(ctx: MutationCtx, authUserId: string) {
+  const uses = await ctx.db
+    .query("customerTripMapUses")
+    .withIndex("by_authUserId_and_jobCardId_and_at", (q) => q.eq("authUserId", authUserId))
+    .collect();
+  await Promise.all([
+    ...uses.map(({ _id }) => ctx.db.delete("customerTripMapUses", _id)),
+    forgetTripMapWants(ctx, authUserId),
+  ]);
+}
+
+/** Makes room after a cut of `made`: the least wanted goes, and of those the longest unasked. */
 async function removeSurplus(ctx: MutationCtx, made: TripMap) {
-  const now = Date.now();
-  const person = made.askedBy?.[made.askedBy.length - 1]?.who;
-  const latestFirst = (await mapsOfTrip(ctx, made.jobCardId)).sort((a, b) => b.askedAt - a.askedAt);
-  const ready = latestFirst.filter(({ state }) => state === "ready");
-  const spare = ready.filter((map) => !askedByAnother(map, person, now));
-  const own = spare.filter(({ askedBy }) => person && askedBy?.some(({ who }) => who === person));
-  const surplus = new Set(own.slice(MAX_MAPS_OF_ONE_PERSON));
-  const oldestFirst = [
-    ...spare.filter(({ _id }) => _id !== made._id).reverse(),
-    ...ready.filter(({ _id }) => _id === made._id),
-  ].filter((map) => !surplus.has(map));
-  const over = Math.max(0, ready.length - surplus.size - MAX_MAPS_PER_TRIP);
-  const failed = latestFirst.filter(({ state }) => state === "tooLarge" || state === "gaveUp");
-  await Promise.all(
-    [...surplus, ...oldestFirst.slice(0, over), ...failed.slice(MAX_MAPS_PER_TRIP)].map((map) =>
-      removeTripMap(ctx, map)
-    )
-  );
+  const maps = (await mapsOfTrip(ctx, made.jobCardId)).sort((a, b) => a.askedAt - b.askedAt);
+  const ready = maps.filter(({ state }) => state === "ready");
+  const failed = maps.filter(({ state }) => state === "tooLarge" || state === "gaveUp");
+  const surplus = failed.slice(0, Math.max(0, failed.length - MAX_MAPS_PER_TRIP));
+  const over = ready.length - MAX_MAPS_PER_TRIP;
+  if (over > 0) {
+    const asker = await ctx.db
+      .query("customerTripMapWants")
+      .withIndex("by_mapId_and_newest_and_at", (q) => q.eq("mapId", made._id))
+      .first();
+    const places = await withWanted(ctx, ready, asker?.authUserId);
+    // The new one goes only when all others are what someone else wants now.
+    const rank = ({ map, wanted }: (typeof places)[number]) =>
+      map._id === made._id && wanted !== WANTED.byNobody ? WANTED.byOthersBefore + 0.5 : wanted;
+    const leastFirst = places.sort((a, b) => rank(a) - rank(b));
+    surplus.push(...leastFirst.slice(0, over).map(({ map }) => map));
+  }
+  await Promise.all(surplus.map((map) => removeTripMap(ctx, map)));
 }
 
 async function cutUnderWay(ctx: MutationCtx) {

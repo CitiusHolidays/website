@@ -1,5 +1,6 @@
 import { internal } from "./_generated/api";
-import { httpAction } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
+import { type ActionCtx, httpAction } from "./_generated/server";
 
 const HEADERS = {
   "Cache-Control": "private, no-store",
@@ -8,6 +9,18 @@ const HEADERS = {
 
 function refusal(error: string, status: number) {
   return Response.json({ error }, { headers: HEADERS, status });
+}
+
+/** Passed on as it arrives: `storage.get` could hold all of it in this runtime's 64 MB. */
+async function openStored(ctx: ActionCtx, storageId: Id<"_storage">) {
+  const address = await ctx.storage.getUrl(storageId);
+  // Without the error itself: it can name the storage address.
+  const file = address ? await fetch(address).catch(() => null) : null;
+  if (file?.ok && file.body) {
+    return file;
+  }
+  await file?.body?.cancel();
+  return null;
 }
 
 /**
@@ -29,14 +42,13 @@ export const downloadTripMap = httpAction(async (ctx, request) => {
     if (map.kind === "tooOften") {
       return refusal("TRY_AGAIN", 503);
     }
-    const address = map.kind === "file" && (await ctx.storage.getUrl(map.storageId));
-    if (!address) {
+    if (map.kind === "notFound") {
       return refusal("NOT_FOUND", 404);
     }
-    // Passed on as it arrives: `storage.get` could hold all of it in this runtime's 64 MB.
-    const file = await fetch(address);
-    if (!(file.ok && file.body)) {
-      await file.body?.cancel();
+    const file = await openStored(ctx, map.storageId);
+    if (!file) {
+      // Not the traveller's doing, so it does not count toward their day.
+      await ctx.runMutation(internal.customerTripMap.forgetUse, { useId: map.useId });
       return refusal("TRY_AGAIN", 503);
     }
     return new Response(file.body, {

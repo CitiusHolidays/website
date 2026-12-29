@@ -92,6 +92,7 @@ function rows(t: Harness) {
     files: await ctx.db.system.query("_storage").collect(),
     maps: await ctx.db.query("customerTripMaps").collect(),
     uses: await ctx.db.query("customerTripMapUses").collect(),
+    wants: await ctx.db.query("customerTripMapWants").collect(),
   }));
 }
 
@@ -196,7 +197,11 @@ beforeEach(() => {
   vi.useFakeTimers({ now: NOW });
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
-afterEach(() => {
+afterEach(async () => {
+  // What is still under way ends before the next test; what is only planned never starts.
+  await pass(0);
+  vi.clearAllTimers();
+  await pass(0);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.useRealTimers();
@@ -381,9 +386,11 @@ describe("limits", () => {
       await cutAll(t);
     }
     expect(taken).toBeGreaterThanOrEqual(10);
-    // Of what only one person wants, their last ones stay; Asha's and Ravi's, and the shared one.
-    expect((await rows(t)).maps).toHaveLength(2 * MAX_MAPS_OF_ONE_PERSON + 1);
-    expect((await rows(t)).files).toHaveLength(2 * MAX_MAPS_OF_ONE_PERSON + 1);
+    // However many lists there were, each of the two counts for their last ones only.
+    const { files, maps, wants } = await rows(t);
+    expect(wants).toHaveLength(2 * MAX_MAPS_OF_ONE_PERSON);
+    expect(maps.length).toBeLessThanOrEqual(MAX_MAPS_PER_TRIP);
+    expect(files).toHaveLength(maps.length);
   });
 
   test("a trip keeps a piece for each of many groups; then the oldest that nobody else uses goes", async () => {
@@ -412,6 +419,148 @@ describe("limits", () => {
     expect(second).toBeNull();
     expect(others).not.toContain(null);
     expect((await rows(t)).files).toHaveLength(MAX_MAPS_PER_TRIP);
+  });
+
+  type Guest = Awaited<ReturnType<typeof guest>>;
+
+  /** Groups of two people each. */
+  async function groupsOf(t: Harness, jobCardId: Id<"jobCards">, count: number) {
+    const groups: [Guest, Guest][] = [];
+    for (let index = 0; index < count; index += 1) {
+      groups.push([
+        await guest(t, jobCardId, `group-${index}-a`),
+        await guest(t, jobCardId, `group-${index}-b`),
+      ]);
+    }
+    return groups;
+  }
+
+  /** Every group gets a new plan, one group after the other; then who has the piece they need? */
+  async function nextPlan(t: Harness, groups: [Guest, Guest][], plan: number) {
+    const keys: string[] = [];
+    for (const [index, people] of groups.entries()) {
+      for (const person of people) {
+        keys.push((await person.ask(junk(plan * 100 + index)))?.key ?? "refused");
+      }
+      await cutAll(t);
+    }
+    return await Promise.all(
+      groups.flat().map(async (person, index) => (await person.get(keys[index] ?? "")) !== null)
+    );
+  }
+
+  test.each([
+    ["four groups whose plan changes every day (L1)", 4, 5],
+    ["fifteen groups whose plan changes every day", 15, 3],
+  ])(
+    "everybody is served: %s",
+    async (_name, count, plans) => {
+      const { jobCardId, t } = await open();
+      play(t);
+      const groups = await groupsOf(t, jobCardId, count);
+      for (let plan = 0; plan < plans; plan += 1) {
+        const served = await nextPlan(t, groups, plan);
+        expect(served.filter(Boolean)).toHaveLength(2 * count);
+        expect((await rows(t)).files.length).toBeLessThanOrEqual(MAX_MAPS_PER_TRIP);
+        await pass(DAY + HOUR);
+      }
+    },
+    60_000
+  );
+
+  test("two accounts together cannot hold the places of a trip (L2)", async () => {
+    const { jobCardId, t, tripOf } = await open();
+    play(t);
+    const [pair] = await groupsOf(t, jobCardId, 1);
+    const lists: number[] = [];
+    const askAll = async () => {
+      for (const list of lists) {
+        await Promise.all((pair ?? []).map((person) => person.ask(junk(list))));
+      }
+    };
+    // Each new list is then asked for by both, over and over.
+    for (let day = 0; day < 6; day += 1) {
+      for (const [index, person] of [0, 0, 1, 1].entries()) {
+        if (await pair?.[person]?.ask(junk(day * 10 + index))) {
+          lists.push(day * 10 + index);
+        }
+        await cutAll(t);
+      }
+      await askAll();
+      await pass(DAY + HOUR);
+    }
+    expect(lists.length).toBeGreaterThanOrEqual(MAX_MAPS_PER_TRIP);
+    expect((await rows(t)).wants).toHaveLength(2 * MAX_MAPS_OF_ONE_PERSON);
+    const key = await keyOf(ask(t, "ravi", tripOf.ravi));
+    await cutAll(t);
+    await askAll();
+    expect(await get(t, "ravi", tripOf.ravi, key)).not.toBeNull();
+  }, 60_000);
+
+  test("one person on two phones with different app versions keeps both pieces, and cuts nothing twice", async () => {
+    const { jobCardId, t, tripOf } = await open();
+    const world = play(t);
+    const phones = [["1/0/0"], ["1/1/0"]];
+    const keys: string[] = [];
+    for (const tiles of phones) {
+      keys.push(await keyOf(ask(t, "asha", tripOf.asha, tiles)));
+      await cutAll(t);
+    }
+    const others = await groupsOf(t, jobCardId, 6);
+    for (let day = 1; day <= 4; day += 1) {
+      await nextPlan(t, others, day);
+      for (const tiles of [...phones, ...phones]) {
+        await ask(t, "asha", tripOf.asha, tiles);
+      }
+      await pass(DAY);
+      for (const key of keys) {
+        expect(await get(t, "asha", tripOf.asha, key)).not.toBeNull();
+      }
+    }
+    expect(cutsOf(world)).toHaveLength(phones.length + 4 * others.length);
+  }, 60_000);
+
+  test("a plan that changes back finds its piece still there", async () => {
+    const { jobCardId, t } = await open();
+    const world = play(t);
+    const groups = await groupsOf(t, jobCardId, 9);
+    await nextPlan(t, groups, 1);
+    await pass(DAY);
+    await nextPlan(t, groups, 2);
+    await pass(DAY);
+    expect(await nextPlan(t, groups, 1)).not.toContain(false);
+    expect(cutsOf(world)).toHaveLength(2 * groups.length);
+  }, 60_000);
+
+  test("what the most people moved on from goes before what anyone wants now", async () => {
+    const { jobCardId, t, tripOf } = await open();
+    play(t);
+    const groups = await groupsOf(t, jobCardId, MAX_MAPS_PER_TRIP / 2);
+    await nextPlan(t, groups, 1);
+    await pass(DAY);
+    await nextPlan(t, groups, 2);
+    const wanted = async (plan: number) => {
+      const { maps } = await rows(t);
+      return maps.filter(({ tiles }) => Number(tiles[0]?.split("/")[1]) >= plan * 100).length;
+    };
+    expect((await rows(t)).maps).toHaveLength(MAX_MAPS_PER_TRIP);
+    const key = await keyOf(ask(t, "ravi", tripOf.ravi, junk(1)));
+    await cutAll(t);
+    expect(await get(t, "ravi", tripOf.ravi, key)).not.toBeNull();
+    expect((await rows(t)).maps).toHaveLength(MAX_MAPS_PER_TRIP);
+    expect(await wanted(2)).toBe(groups.length);
+  }, 60_000);
+
+  test("somebody who asks once and never again is counted for a week, then forgotten", async () => {
+    const { key, t, tripOf } = await withMap();
+    await pass(ASKED_LATELY_MS - DAY);
+    expect((await rows(t)).wants).toHaveLength(1);
+    await pass(2 * DAY);
+    const { files, wants } = await rows(t);
+    expect(wants).toEqual([]);
+    // Nobody needs the place, so the piece itself may stay.
+    expect(files).toHaveLength(1);
+    expect(await get(t, "asha", tripOf.asha, key)).not.toBeNull();
   });
 
   test("a person's downloads are counted over all their trips before the file is touched", async () => {
@@ -550,8 +699,11 @@ describe("who can learn of a piece, and fetch it", () => {
 
   test("a traveller taken off the trip loses it at once, and the others keep it", async () => {
     const { key, t, travellerOf, tripOf } = await withMap();
+    expect((await rows(t)).wants).toHaveLength(1);
     await t.run((ctx) => endTravellerAppAccess(ctx, travellerOf.asha));
     expect(await answers(t, "asha", tripOf.asha, key)).toEqual(NOTHING);
+    // Nothing says any more what they asked for.
+    expect((await rows(t)).wants).toEqual([]);
     expect((await download(t, "ravi", tripOf.ravi, key)).status).toBe(200);
   });
 
@@ -578,6 +730,8 @@ describe("who can learn of a piece, and fetch it", () => {
     const broken = await download(t, "asha", tripOf.asha, key);
     expect(broken.status).toBe(503);
     expect(await broken.text()).not.toContain(STORAGE);
+    // Neither was the traveller's doing: the whole day's downloads are still theirs.
+    expect((await rows(t)).uses.filter(({ jobCardId }) => jobCardId === undefined)).toEqual([]);
   });
 });
 
@@ -616,7 +770,8 @@ describe("a piece goes with its trip", () => {
     });
     expect((await rows(t)).uses.map((use) => use.jobCardId)).toEqual([jobCardId]);
     await deleteTrip(t, jobCardId);
-    expect((await rows(t)).uses).toEqual([]);
+    const { uses, wants } = await rows(t);
+    expect([...uses, ...wants]).toEqual([]);
   });
 
   test("trip deleted during a cut: the file that still arrives is deleted, and the queue goes on", async () => {
@@ -667,14 +822,6 @@ describe("a piece goes with its trip", () => {
     expect((await download(t, "asha", tripOf.asha, key)).status).toBe(404);
     expect(await get(t, "ravi", tripOf.ravi, key)).not.toBeNull();
     expect(JSON.stringify(await rows(t))).not.toContain("asha");
-    // That someone asked is kept: Ravi asks for it too, and Ravi's own lists do not remove it.
-    await ask(t, "ravi", tripOf.ravi);
-    for (let index = 0; index <= MAX_MAPS_OF_ONE_PERSON; index += 1) {
-      await pass(DAY);
-      expect(await ask(t, "ravi", tripOf.ravi, junk(index))).not.toBeNull();
-      await cutAll(t);
-    }
-    expect(await get(t, "ravi", tripOf.ravi, key)).not.toBeNull();
   });
 
   test("a piece nobody asks for any more goes with its file; one still asked for stays", async () => {
@@ -684,7 +831,7 @@ describe("a piece goes with its trip", () => {
     await pass(2 * DAY);
     expect(await get(t, "ravi", tripOf.ravi, key)).not.toBeNull();
     await pass(KEEP_UNASKED_MS);
-    expect(await rows(t)).toEqual({ cuts: [], files: [], maps: [], uses: [] });
+    expect(await rows(t)).toEqual({ cuts: [], files: [], maps: [], uses: [], wants: [] });
   });
 });
 
@@ -876,6 +1023,16 @@ describe("a cut that goes wrong", () => {
       seen.mockRestore();
       expect(ended).toContain("too large");
       expect(unpacked).toBeLessThanOrEqual(2 * MAX_DIRECTORY_BYTES);
+    });
+
+    test("a directory whose checksum is wrong is refused", async () => {
+      const damaged = worldFile();
+      // The first directory begins at 127; its gzip ends with a checksum and a length, 4 bytes each.
+      const length = Number(new DataView(damaged.buffer).getBigUint64(16, true));
+      const at = 127 + length - 8;
+      damaged[at] = ((damaged[at] ?? 0) + 1) % 256;
+      const world = playWorld(damaged);
+      expect(await afterTries(planWith(world.answer))).toContain("cannot be unpacked");
     });
 
     test("an answer that is not wanted is cancelled, and a too long one is not read", async () => {

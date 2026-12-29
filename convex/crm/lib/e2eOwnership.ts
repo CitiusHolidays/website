@@ -31,6 +31,7 @@ export const E2E_CLEANUP_TABLE_ORDER = {
   customerJourneyEntitlements: 100,
   customerTripMaps: 90,
   customerTripMapUses: 100,
+  customerTripMapWants: 100,
   destinationGuides: 20,
   expenseEntries: 50,
   externalTourManagerProfiles: 30,

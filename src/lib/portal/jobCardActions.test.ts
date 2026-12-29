@@ -58,6 +58,7 @@ const DELETED_WORDS = {
   customerTripInvites: "app invites",
   customerTripMaps: "trip maps",
   customerTripMapUses: "trip maps",
+  customerTripMapWants: "trip maps",
   eventFlows: "event flows",
   expenseEntries: "expenses with their proofs and approvals",
   fieldAnnouncements: "announcements",
