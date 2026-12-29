@@ -16,6 +16,7 @@ provisioning is allowed.
 | `bun run test:flows` | Tier 1 Staff flows on the real screens + real Convex functions in warm multi-worker `happy-dom` pool |
 | `bun run test:flows -- --browser` | Tier 2 Staff flows in `blood-browser` (real layout + PNG screenshots) over a loopback `convex-test` bridge |
 | `bunx vitest run --config vitest.flows.config.mts` | Vitest fallback runner for the same `src/flows/*.flow.tsx` suite |
+| `bun run test:e2e:signed-in` | Everything signed in, on its own throwaway backend and build; CI runs this |
 | `bun run test:e2e` | All Playwright specs in strict mode |
 | `bun run test:e2e:optional` | Skip-friendly discovery; never authenticated proof |
 | `bun run test:e2e:critical` | `@critical` tag only |
@@ -59,6 +60,48 @@ When a step times out waiting for a control, a form closing, or the screen settl
 prints the current screen text and every backend failure recorded behind it (assertion failures
 after steps report through `expect`). Real sign-in, live network transport, and browser/device
 matrix coverage still belong to Playwright. Flows are not a required release check.
+## One command, nothing to set up
+
+`bun run test:e2e:signed-in` starts an empty Convex backend, pushes this checkout's functions, builds
+the app for production, seeds the staff profiles and a small made-up company, signs in as every
+profile, runs the specs and stops only what it started. It needs Node 22 or 24, no secret and no
+running server. It picks free ports, builds in `.scratch/signed-in-crm` and ignores the checkout's
+`.env` files, so a dev server beside it is safe. One run at a time per checkout.
+
+| Option | What it does |
+|---|---|
+| `--group journeys` | Every sidebar button, form, list, record, tab, search command, notice, bell and link, per role |
+| `--group buttons` | Every button and link a Director has: on each page and in a record of each list |
+| `--group own-buttons` | On each page and in its records, the buttons and links that each other role has and Directors do not, then buttons that save with one press |
+| `--group phone` | The phone's bar and menu for every role, and every button of each page on a phone and behind its tabs, then performance budgets |
+| `--group workflows` | Saves and handoffs, then unread counts |
+| `--grep <text>`, `--workers <n>` | Passed to Playwright |
+| `--serve` | Starts everything, prints the address and the password file, and waits for Ctrl+C |
+
+- **The backend program** comes from `CONVEX_LOCAL_BACKEND`, the Convex CLI's own cache, or a download
+  from the official release, checked against a pinned SHA-256 (Linux x64 only so far). On a Mac, run
+  `bunx convex dev` once so the CLI installs it.
+- **In CI** `.github/workflows/signed-in-crm.yml` runs the five groups as five jobs, without retries.
+  `Hosted Quality` calls it, and `Required quality` fails unless all five passed.
+  A failure keeps its traces, screenshots and server logs for seven days.
+- **Any page error, logged error or server error** fails the spec that met it (`e2e/helpers/faults.ts`).
+- **A new button** needs nothing: the button groups find it, press it and fail with its name when
+  nothing happens. They leave out buttons that save with one press, such as Approve (`WRITES` in
+  `e2e/helpers/everyButton.ts`), and fail on one until `SAVED_BY` there names the spec that presses it.
+- **What a role should see** is read from the app's own menu and permission tables, so the journeys
+  prove that buttons work, not that a role has the right ones. The `*permissions*` tests own that.
+- **A new page** fails until it has a record in `config/e2e/signed-in/company.ts` and a line in
+  `e2e/helpers/companyRecords.ts`. A new "New ..." button needs a line in `e2e/helpers/newButtons.ts`,
+  and a new line of a list's More menu one in `e2e/helpers/listMenus.ts`: they say what must open.
+- **After changing `convex/`, `package.json` or `bun.lock`** the command stops at once and prints the
+  fingerprint to write in `convex/e2eDeploymentIdentity.ts`.
+
+Not in this run:
+
+| Spec | Why |
+|---|---|
+| `e2e/public/instant-navigation.spec.ts`, `public-interface-accessibility.spec.ts` | Need no sign-in, and their pilgrimage pages read the live blog, an outside service |
+| `sacred-bharat-guest-merge.spec.ts` | It waits for a banner (`GuestSaveBanner`) that no page shows any more. Retire the spec, or bring the banner back? |
 
 ## Local acceptance does not require a hosted Preview
 
@@ -226,15 +269,10 @@ different configured site or source bundle.
 
 Playwright retains trace, screenshot, and video on failure under `.scratch/playwright-results`. Redact logs before sharing; `scripts/browser-smoke.ts` owns the browser-smoke redaction rules.
 
-## Future hosted authenticated lane
+## Hosted authenticated lane
 
-The current `Hosted Quality` workflow is credential-free and intentionally does not run
-Playwright. A later authorized authenticated lane needs an isolated non-production deployment,
-serialized fixture ownership, `E2E_STAFF_PASSWORD`, `E2E_SEED_SECRET`,
-`E2E_PROVISIONING_TARGET=preview`, `NEXT_PUBLIC_CONVEX_SITE_URL`, and the implemented
-`BROWSER_SMOKE_BASE_URL`. It must preserve strict preflight, never seed Production, and record its
-exact revision/target separately from local and Production evidence. No tracked instruction uses an
-unsupported alternate E2E base-URL variable.
+`Hosted Quality` calls the signed-in workflow above, so an authenticated run is part of every pull
+request. It proves the tested revision on a throwaway backend, not production configuration.
 
 The Preview public adapter is separate from `verify:local`, requires an explicit non-production
 target ID and non-loopback HTTPS URL, runs no seed/auth setup, and records only the

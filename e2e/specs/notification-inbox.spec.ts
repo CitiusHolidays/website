@@ -3,22 +3,11 @@ import { E2E_ROLE_PROFILE_KEYS } from "../fixtures/staffProfiles";
 import { showAreaPages } from "../helpers/areas";
 import { openPortalAs } from "../helpers/auth";
 import { uniqueE2eLabel } from "../helpers/chainState";
+import { inbox, openInbox, openRuns } from "../helpers/inbox";
 import { modalCombobox, modalField, saveEntityModal } from "../helpers/modal";
 import { selectedOptionLabel, selectOptionByMatchingLabel } from "../helpers/select";
 import { E2E_SKIP_REASON, hasE2eCredentials } from "../helpers/skip";
 import { QueriesPage } from "../pages/queriesPage";
-
-function inbox(page: Page) {
-  return page.getByRole("region", { name: "Your notifications" });
-}
-
-/** The same notice several times in a row is one closed row. Opens each, so every update is in reach. */
-async function openRuns(page: Page) {
-  const closed = inbox(page).locator('li > button[aria-expanded="false"]');
-  while ((await closed.count()) > 0) {
-    await closed.first().click();
-  }
-}
 
 /** How many updates the Unread button counts. It names no number when there are none. */
 async function unreadCount(page: Page) {
@@ -109,15 +98,6 @@ async function takeTicketingWork(browser: Browser, code: string, testInfo: TestI
   } finally {
     await context.close();
   }
-}
-
-async function openInbox(page: Page) {
-  await page.goto("/portal/activity");
-  await expect(inbox(page).getByRole("button", { name: /^Unread(?: · \d+)?$/ })).toBeVisible();
-  await expect(inbox(page).getByRole("status", { name: "Loading notifications" })).toBeHidden();
-  await expect(page.getByText(/^0 authorized records loaded; all available records/)).toHaveCount(
-    0
-  );
 }
 
 test.describe("@workflow notification inbox and sidebar activity", () => {

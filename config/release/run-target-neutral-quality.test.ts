@@ -21,7 +21,8 @@ describe("Required target-neutral quality suite", () => {
       "lint-all",
       "app-types",
       "convex-types",
-      "all-tests",
+      "bun-tests",
+      "convex-tests",
       "coverage",
       "flows",
       "deadcode",
@@ -42,13 +43,13 @@ describe("Required target-neutral quality suite", () => {
     const result = runTargetNeutralQuality(
       (gate) => {
         visited.push(gate.id);
-        return gate.id === "all-tests" ? 1 : 0;
+        return gate.id === "bun-tests" ? 1 : 0;
       },
       () => undefined
     );
 
-    expect(result).toEqual({ failedGate: "all-tests", ok: false });
-    expect(visited.at(-1)).toBe("all-tests");
+    expect(result).toEqual({ failedGate: "bun-tests", ok: false });
+    expect(visited.at(-1)).toBe("bun-tests");
     expect(visited).not.toContain("coverage");
   });
 
@@ -78,11 +79,13 @@ describe("Required target-neutral quality suite", () => {
   });
 
   test("partitions fast static/flow gates before heavy test/coverage suites", () => {
-    const waves = partitionQualityGateWaves(TARGET_NEUTRAL_QUALITY_GATES);
-    expect(waves.map((wave) => wave.map((gate) => gate.id))).toEqual([
-      ["lint-all", "app-types", "convex-types", "flows", "deadcode", "doctor"],
-      ["all-tests", "coverage"],
-    ]);
+    const fast = ["lint-all", "app-types", "convex-types", "flows", "deadcode", "doctor"];
+    const wavesOf = (lanesTogether: boolean) =>
+      partitionQualityGateWaves(TARGET_NEUTRAL_QUALITY_GATES, lanesTogether).map((wave) =>
+        wave.map((gate) => gate.id)
+      );
+    expect(wavesOf(true)).toEqual([fast, ["bun-tests", "convex-tests", "coverage"]]);
+    expect(wavesOf(false)).toEqual([fast, ["bun-tests", "coverage"], ["convex-tests"]]);
     expect(
       partitionQualityGateWaves(selectTargetNeutralQualityGates("coverage")).map((wave) =>
         wave.map((gate) => gate.id)

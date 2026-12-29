@@ -70,6 +70,8 @@ test("@workflow internal tour report preserves drafts, submits once, shares with
   browser,
 }, info) => {
   test.skip(!hasE2eCredentials(), E2E_SKIP_REASON);
+  // About 30 seconds on four cores, and over a minute on two.
+  test.setTimeout(120_000);
   const { context, page } = await openPortalAs(browser, "operations");
   let reportUrl = "";
   try {

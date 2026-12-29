@@ -5,7 +5,7 @@ import {
 } from "./config/e2e/vercel-protection";
 import { loadE2eEnv } from "./e2e/loadEnv";
 
-export type PlaywrightProfile = "default" | "preview-public" | "public-instant";
+export type PlaywrightProfile = "default" | "preview-public" | "public-instant" | "signed-in";
 
 function parseWorkers(environment: NodeJS.ProcessEnv) {
   const configuredWorkers = Number.parseInt(environment.PLAYWRIGHT_WORKERS ?? "", 10);
@@ -31,6 +31,8 @@ function createDefaultConfig(environment: NodeJS.ProcessEnv): PlaywrightTestConf
       : [["list"], ["./e2e/reporters/evidenceReporter.ts"]],
     retries: isCi ? 1 : 0,
     testDir: "./e2e",
+    // Journeys read the made-up company, which only the signed-in profile has.
+    testIgnore: "specs/journeys/**",
     testMatch: "**/*.spec.ts",
     timeout: 60_000,
     use: {
@@ -42,6 +44,102 @@ function createDefaultConfig(environment: NodeJS.ProcessEnv): PlaywrightTestConf
       viewport: { height: 1000, width: 1440 },
     },
     workers,
+  };
+}
+
+const JOURNEYS = "**/journeys/*.spec.ts";
+/** The longest three parts, so CI gives each a job of its own. */
+/** Tabs go with the phone: both are short, and one job has room for them. */
+const PHONE_JOURNEYS = ["**/journeys/phone*.spec.ts", "**/journeys/tabButtons.spec.ts"];
+const BUTTON_JOURNEYS = "**/journeys/everyButton.spec.ts";
+const OWN_BUTTON_JOURNEYS = "**/journeys/ownButtons.spec.ts";
+/** Changes records of the made-up company, so it runs once nothing else reads them. */
+const WRITE_JOURNEYS = "**/journeys/writes.spec.ts";
+/**
+ * These add and remove travellers of one seeded Job Card, and the first exports exactly the ones it
+ * imported, so they take turns.
+ */
+const ONE_JOB_CARD_SPECS = [
+  "**/passenger-import-export-resume.spec.ts",
+  "**/passport-modal.spec.ts",
+  "**/workflow-convex-delete.spec.ts",
+];
+/** Counts what Contracting has not read, so nothing else may give that person work beside it. */
+const UNREAD_COUNT_SPEC = "**/notification-inbox.spec.ts";
+/** Measures bytes and times, so nothing else may run beside it. */
+const BUDGET_SPEC = "**/staff-workspace-performance.spec.ts";
+
+/**
+ * `bun run test:e2e:signed-in`: every signed-in spec against a throwaway backend, in five groups that
+ * CI runs as five jobs. It never retries, because a press that works only the second time is a fault.
+ */
+function createSignedInConfig(environment: NodeJS.ProcessEnv): PlaywrightTestConfig {
+  const { projects, ...shared } = createDefaultConfig(environment);
+  const [chromium] = projects ?? [];
+  return {
+    ...shared,
+    fullyParallel: true,
+    projects: [
+      {
+        ...chromium,
+        name: "journeys",
+        testIgnore: [...PHONE_JOURNEYS, BUTTON_JOURNEYS, OWN_BUTTON_JOURNEYS, WRITE_JOURNEYS],
+        testMatch: JOURNEYS,
+      },
+      { ...chromium, name: "buttons", testMatch: BUTTON_JOURNEYS },
+      { ...chromium, name: "phone", testMatch: PHONE_JOURNEYS },
+      { ...chromium, name: "own buttons", testMatch: OWN_BUTTON_JOURNEYS },
+      {
+        ...chromium,
+        name: "workflows",
+        testIgnore: [
+          JOURNEYS,
+          ...ONE_JOB_CARD_SPECS,
+          UNREAD_COUNT_SPEC,
+          BUDGET_SPEC,
+          // Needs no sign-in, and its pilgrimage page reads the live blog.
+          "**/public-interface-accessibility.spec.ts",
+          // No page shows the guest banner it reads any more; docs/E2E_TESTING.md has the question.
+          "**/sacred-bharat-guest-merge.spec.ts",
+        ],
+      },
+      {
+        ...chromium,
+        fullyParallel: false,
+        name: "one job card",
+        testMatch: ONE_JOB_CARD_SPECS,
+        workers: 1,
+      },
+      {
+        ...chromium,
+        dependencies: ["workflows", "one job card"],
+        name: "unread counts",
+        testMatch: UNREAD_COUNT_SPEC,
+      },
+      {
+        ...chromium,
+        dependencies: ["phone"],
+        name: "budgets",
+        testMatch: BUDGET_SPEC,
+        workers: 1,
+      },
+      {
+        ...chromium,
+        dependencies: ["own buttons"],
+        name: "writes",
+        testMatch: WRITE_JOURNEYS,
+      },
+    ],
+    retries: 0,
+    testDir: "./e2e/specs",
+    testIgnore: [],
+    use: {
+      ...shared.use,
+      // Steps, page snapshots and requests. The film strip and the video would slow every spec.
+      trace: { mode: "retain-on-failure", screenshots: false, snapshots: true, sources: false },
+      video: "off",
+    },
+    workers: Number(environment.PLAYWRIGHT_WORKERS) || 4,
   };
 }
 
@@ -116,6 +214,8 @@ export function createPlaywrightConfig(
       return createPreviewPublicConfig(environment);
     case "public-instant":
       return createPublicInstantConfig(environment);
+    case "signed-in":
+      return createSignedInConfig(environment);
     default:
       throw new Error(`Unsupported Playwright profile: ${selectedProfile}`);
   }
@@ -125,7 +225,7 @@ function resolveProfile(value: string | undefined): PlaywrightProfile {
   if (value === undefined || value === "default") {
     return "default";
   }
-  if (value === "preview-public" || value === "public-instant") {
+  if (value === "preview-public" || value === "public-instant" || value === "signed-in") {
     return value;
   }
   throw new Error(`Unknown CITIUS_PLAYWRIGHT_PROFILE: ${value}`);

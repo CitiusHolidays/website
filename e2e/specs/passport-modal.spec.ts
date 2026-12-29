@@ -6,7 +6,7 @@ import { uniqueE2eLabel } from "../helpers/chainState";
 import { expectConfirmDialog, holdToConfirmDelete } from "../helpers/confirm";
 import { expectEntityModalOpen, saveEntityModal } from "../helpers/modal";
 import { openRowMenu } from "../helpers/records";
-import { E2E_SKIP_REASON, hasE2eCredentials } from "../helpers/skip";
+import { E2E_SKIP_REASON, hasE2eCredentials, requirePrecondition } from "../helpers/skip";
 import { portalPages } from "../pages";
 
 const { TravellersPage } = portalPages;
@@ -38,7 +38,10 @@ test.describe("@smoke Passport upload modal shell", () => {
     if ((await uploadRows.count()) === 0) {
       await travellers.open();
       const jobCode = await travellers.firstAvailableJobCardLabel();
-      test.skip(!jobCode, "No Job Card options available for disposable traveller precondition.");
+      requirePrecondition(
+        Boolean(jobCode),
+        "No Job Card options available for disposable traveller precondition."
+      );
 
       travellerName = uniqueE2eLabel("E2E Passport Traveller");
       if (!jobCode) {
@@ -76,7 +79,10 @@ test.describe("@smoke Passport upload modal shell", () => {
     const travellers = new TravellersPage(page);
     await travellers.open();
     const jobCode = await travellers.firstAvailableJobCardLabel();
-    test.skip(!jobCode, "No Job Card options available for disposable traveller precondition.");
+    requirePrecondition(
+      Boolean(jobCode),
+      "No Job Card options available for disposable traveller precondition."
+    );
     const travellerName = uniqueE2eLabel("E2E Passport Scan");
     await travellers.createTraveller(jobCode ?? "", travellerName);
     await expectEntityModalOpen(page);
@@ -84,6 +90,8 @@ test.describe("@smoke Passport upload modal shell", () => {
     await expect(travellers.travellerRow(travellerName)).toBeVisible({ timeout: 15_000 });
 
     await page.goto("/portal/passport");
+    // Another spec imports passengers meanwhile, and would push this traveller off the first page.
+    await travellers.search(travellerName);
     const row = page.locator("tr").filter({ hasText: travellerName });
     await row.getByRole("button", { name: /upload passport scan|upload scan/i }).click();
     await page.locator("#passport-file-input").setInputFiles(MADE_UP_SCAN);
@@ -101,6 +109,7 @@ test.describe("@smoke Passport upload modal shell", () => {
 
     // Run cleanup removes the traveller but does not own passport files, so the scan goes here.
     await page.goto("/portal/passport");
+    await travellers.search(travellerName);
     const menu = await openRowMenu(row, travellerName);
     await menu.getByRole("menuitem", { exact: true, name: "Delete Document" }).click();
     await expectConfirmDialog(page);

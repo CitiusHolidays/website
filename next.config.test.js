@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { getPathMatch } from "next/dist/shared/lib/router/utils/path-match";
-import nextConfig, { resolveBuildRevision, resolveReactInspectionModules } from "./next.config.mjs";
+import nextConfig, {
+  resolveBuildRevision,
+  resolveReactInspectionModules,
+  resolveTestBuildConfig,
+} from "./next.config.mjs";
 import { buildContentSecurityPolicy } from "./src/lib/security/contentSecurityPolicy.mjs";
 
 const REACT_INSPECTION_MODULE = "./src/lib/dev/react-inspection-client.ts";
@@ -63,6 +67,30 @@ describe("Next config cache headers", () => {
       ).toEqual([]);
     }
     expect(nextConfig.instrumentationClientInject).toEqual([]);
+  });
+
+  test("Keeps the type check and the build folder unless a test build asks", () => {
+    expect(resolveTestBuildConfig({})).toEqual({});
+    expect(nextConfig.typescript).toBeUndefined();
+    expect(nextConfig.distDir).toBeUndefined();
+    expect(resolveTestBuildConfig({ CITIUS_TEST_BUILD_DIR: ".scratch/run/next" })).toEqual({
+      distDir: ".scratch/run/next",
+      typescript: {
+        ignoreBuildErrors: true,
+        tsconfigPath: ".scratch/run/next/../tsconfig.json",
+      },
+    });
+  });
+
+  test("Refuses the test build on Vercel", () => {
+    for (const vercelEnv of ["production", "preview", "development"]) {
+      expect(() =>
+        resolveTestBuildConfig({
+          CITIUS_TEST_BUILD_DIR: ".scratch/run/next",
+          VERCEL_ENV: vercelEnv,
+        })
+      ).toThrow("never for a Vercel build");
+    }
   });
 
   test("Allows same-origin geolocation only on Staff Workspace documents", async () => {

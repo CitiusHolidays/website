@@ -9,6 +9,7 @@ export interface E2eSeedResult {
     name: string;
     queryCode: string;
   };
+  profiles: { key: string; staffId: string }[];
   run: {
     runId: string;
     target: "development" | "preview";

@@ -7,6 +7,7 @@ import {
   classifyTargetNeutralTestArgs,
   STAFF_TIME_ZONE,
   shouldRunTestLanesConcurrently,
+  takeLane,
 } from "./run-target-neutral-tests";
 
 describe("Target-neutral test runner selection", () => {
@@ -26,6 +27,16 @@ describe("Target-neutral test runner selection", () => {
     expect(() =>
       classifyTargetNeutralTestArgs(["src/example.test.ts", "convex/example.convex.integration.ts"])
     ).toThrow("either Bun tests or Convex integration tests");
+  });
+
+  test("Runs one whole lane when the release gates name it", () => {
+    expect(takeLane([])).toBeNull();
+    expect(takeLane(["src/example.test.ts"])).toBeNull();
+    expect(takeLane(["--lane", "bun"])).toEqual({ bun: true, convex: false });
+    expect(takeLane(["--lane", "convex"])).toEqual({ bun: false, convex: true });
+    for (const wrong of [["--lane"], ["--lane", "vitest"], ["--lane", "bun", "src/a.test.ts"]]) {
+      expect(() => takeLane(wrong)).toThrow("--lane bun or --lane convex");
+    }
   });
 
   test("Keeps Playwright specs out of the Bun lane", () => {

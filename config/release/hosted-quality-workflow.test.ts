@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { CHILD_TEST_TIMEOUT_MS, runChild } from "../../test-helpers/runChild";
 import { PRERENDER_CHECK_ENV } from "./prerender-check";
 import { TARGET_NEUTRAL_QUALITY_GATES } from "./run-target-neutral-quality";
 
@@ -18,6 +19,7 @@ const BUN_VERSION_PATTERN = /bun-version:\s*(\S+)/g;
 const TRIGGER_BLOCK_PATTERN = /^on:\n((?:[ #].*\n|\n)*)/m;
 const SECRET_NAME_PATTERN = /SECRET|KEY|TOKEN|PASSWORD|DEPLOYMENT/;
 const SHARD_GATES_PATTERN = /^ {12}gates: (\S+)$/gm;
+const REQUIRED_SCRIPT_PATTERN = / {8}run: \|\n((?: {10}.*\n)+)/;
 const DEPLOY_JOB_CONDITION_PATTERN = /^ {2}(\w+):\n(?: {4}.*\n)*? {4}if: >-\n((?: {6}.*\n)+)/gm;
 
 describe("Credential-free hosted quality workflow", () => {
@@ -46,7 +48,7 @@ describe("Credential-free hosted quality workflow", () => {
     expect(workflow).toContain("fetch-depth: 1");
   });
 
-  test("Has no secret, provider, deployment, codegen, or authenticated lane", () => {
+  test("Has no secret, provider, deployment, codegen, or hosted authenticated lane", () => {
     const normalized = workflow.toLowerCase();
     for (const forbidden of [
       "secrets.",
@@ -68,12 +70,13 @@ describe("Credential-free hosted quality workflow", () => {
     expect(workflow).toContain("run: bun run quality:target-neutral");
     expect(workflow).toContain("working-directory: citius-blog");
     expect(workflow).not.toContain("bun run build");
-    expect(sharedQuality.match(/id: "/g)).toHaveLength(8);
+    expect(sharedQuality.match(/id: "/g)).toHaveLength(9);
     for (const required of [
       'args: ["run", "lint:all"]',
       'args: ["run", "typecheck"]',
       'args: ["run", "convex:typecheck"]',
-      'args: ["run", "test"]',
+      'args: ["run", "test", "--lane", "bun"]',
+      'args: ["run", "test", "--lane", "convex"]',
       'args: ["run", "coverage:check"]',
       'args: ["run", "test:flows"]',
       'args: ["run", "deadcode:ratchet"]',
@@ -110,11 +113,41 @@ describe("Credential-free hosted quality workflow", () => {
 
     const required = workflow.slice(workflow.indexOf("  target-neutral:\n"));
     expect(required).toContain("name: Required quality");
-    expect(required).toContain("needs: quality-shard");
-    expect(required).toContain(`if: ${TEMPLATE_DOLLAR}{{ !cancelled() }}`);
+    expect(required).toContain("needs: [quality-shard, signed-in-crm]");
+    expect(required).toContain(`if: ${TEMPLATE_DOLLAR}{{ always() }}`);
     expect(required).toContain(`SHARDS: ${TEMPLATE_DOLLAR}{{ needs.quality-shard.result }}`);
     expect(required).toContain(`test "${TEMPLATE_DOLLAR}{SHARDS}" = "success"`);
   });
+
+  test(
+    "Blocks a release on the signed-in run, whichever way it did not pass",
+    async () => {
+      expect(workflow).toContain(
+        "  signed-in-crm:\n    name: Signed-in CRM\n    uses: ./.github/workflows/signed-in-crm.yml\n"
+      );
+      const required = workflow.slice(workflow.indexOf("  target-neutral:\n"));
+      expect(required).toContain(`SIGNED_IN: ${TEMPLATE_DOLLAR}{{ needs.signed-in-crm.result }}`);
+      const gate = required.match(REQUIRED_SCRIPT_PATTERN)?.[1] ?? "";
+      const outcomes = [
+        ["success", "success", true],
+        ["success", "failure", false],
+        ["success", "cancelled", false],
+        ["success", "skipped", false],
+        ["success", "", false],
+        ["failure", "success", false],
+      ] as const;
+      await Promise.all(
+        outcomes.map(async ([shards, signedIn, passes]) => {
+          // GitHub runs a step with `bash -e`, so its first failing line ends it.
+          const { status } = await runChild("bash", ["-e", "-c", gate], {
+            env: { PATH: process.env.PATH, SHARDS: shards, SIGNED_IN: signedIn },
+          });
+          expect(status === 0, `${shards} and ${signedIn}`).toBe(passes);
+        })
+      );
+    },
+    CHILD_TEST_TIMEOUT_MS
+  );
 
   test("Builds and prerenders every route with public values only", () => {
     expect(workflow).toContain("name: Production build");
@@ -132,7 +165,7 @@ describe("Credential-free hosted quality workflow", () => {
 
   test("Installs the same Bun in every workflow as the package pin", () => {
     const pinned = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8")).engines.bun;
-    for (const name of ["hosted-quality.yml", "vercel-deploy.yml"]) {
+    for (const name of ["hosted-quality.yml", "signed-in-crm.yml", "vercel-deploy.yml"]) {
       const source = readFileSync(resolve(root, ".github/workflows", name), "utf8");
       const versions = [...source.matchAll(BUN_VERSION_PATTERN)].map((match) => match[1]);
       expect(versions.length, name).toBeGreaterThan(0);
