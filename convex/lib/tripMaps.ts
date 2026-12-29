@@ -152,15 +152,12 @@ async function noteWant(
 const WANTED = { byNobody: 0, byOthersBefore: 2, byOthersNow: 3, onlyByThem: 1 } as const;
 
 async function howWanted(ctx: MutationCtx, map: TripMap, person: string | undefined) {
-  const since = Date.now() - ASKED_LATELY_MS;
   // One row a person, so among two there is someone else if anyone else wants it.
   const [now, before] = await Promise.all(
     [true, false].map((newest) =>
       ctx.db
         .query("customerTripMapWants")
-        .withIndex("by_mapId_and_newest_and_at", (q) =>
-          q.eq("mapId", map._id).eq("newest", newest).gt("at", since)
-        )
+        .withIndex("by_mapId_and_newest", (q) => q.eq("mapId", map._id).eq("newest", newest))
         .take(2)
     )
   );
@@ -256,7 +253,7 @@ export async function askForTripMap(
 export async function removeTripMap(ctx: MutationCtx, map: Doc<"customerTripMaps">) {
   const wants = await ctx.db
     .query("customerTripMapWants")
-    .withIndex("by_mapId_and_newest_and_at", (q) => q.eq("mapId", map._id))
+    .withIndex("by_mapId_and_newest", (q) => q.eq("mapId", map._id))
     .collect();
   await Promise.all(wants.map(({ _id }) => ctx.db.delete("customerTripMapWants", _id)));
   await ctx.db.delete("customerTripMaps", map._id);
@@ -303,7 +300,7 @@ async function removeSurplus(ctx: MutationCtx, made: TripMap) {
   if (over > 0) {
     const asker = await ctx.db
       .query("customerTripMapWants")
-      .withIndex("by_mapId_and_newest_and_at", (q) => q.eq("mapId", made._id))
+      .withIndex("by_mapId_and_newest", (q) => q.eq("mapId", made._id))
       .first();
     const places = await withWanted(ctx, ready, asker?.authUserId);
     // The new one goes only when all others are what someone else wants now.

@@ -404,6 +404,8 @@ describe("limits", () => {
     }
     const kept = () => Promise.all(groups.map(({ key, person }) => person.get(key)));
     expect(await kept()).not.toContain(null);
+    // The next day, so that it is not the count of new pieces that refuses.
+    await pass(DAY);
     // Every place is in use by others: refused before anything is cut, and nobody loses a piece.
     expect(await ask(t, "asha", tripOf.asha, junk(500))).toBeNull();
     await cutAll(t);
@@ -506,18 +508,18 @@ describe("limits", () => {
       keys.push(await keyOf(ask(t, "asha", tripOf.asha, tiles)));
       await cutAll(t);
     }
-    const others = await groupsOf(t, jobCardId, 6);
-    for (let day = 1; day <= 4; day += 1) {
-      await nextPlan(t, others, day);
-      for (const tiles of [...phones, ...phones]) {
-        await ask(t, "asha", tripOf.asha, tiles);
-      }
+    // Meanwhile the trip runs out of places, because the others' plan keeps changing.
+    const others = await groupsOf(t, jobCardId, 8);
+    for (let plan = 1; plan <= 3; plan += 1) {
+      await nextPlan(t, others, plan);
       await pass(DAY);
-      for (const key of keys) {
-        expect(await get(t, "asha", tripOf.asha, key)).not.toBeNull();
-      }
     }
-    expect(cutsOf(world)).toHaveLength(phones.length + 4 * others.length);
+    expect((await rows(t)).maps).toHaveLength(MAX_MAPS_PER_TRIP);
+    for (const tiles of [...phones, ...phones]) {
+      expect(keys).toContain(await keyOf(ask(t, "asha", tripOf.asha, tiles)));
+    }
+    await cutAll(t);
+    expect(cutsOf(world)).toHaveLength(phones.length + 3 * others.length);
   }, 60_000);
 
   test("a plan that changes back finds its piece still there", async () => {
@@ -535,6 +537,11 @@ describe("limits", () => {
   test("what the most people moved on from goes before what anyone wants now", async () => {
     const { jobCardId, t, tripOf } = await open();
     play(t);
+    // The first to ask, and still content with it.
+    const content = await guest(t, jobCardId, "content");
+    const oldest = await keyOf(content.ask(junk(1)));
+    await cutAll(t);
+    await pass(HOUR);
     const groups = await groupsOf(t, jobCardId, MAX_MAPS_PER_TRIP / 2);
     await nextPlan(t, groups, 1);
     await pass(DAY);
@@ -544,11 +551,17 @@ describe("limits", () => {
       return maps.filter(({ tiles }) => Number(tiles[0]?.split("/")[1]) >= plan * 100).length;
     };
     expect((await rows(t)).maps).toHaveLength(MAX_MAPS_PER_TRIP);
-    const key = await keyOf(ask(t, "ravi", tripOf.ravi, junk(1)));
+    const key = await keyOf(ask(t, "ravi", tripOf.ravi, junk(2)));
     await cutAll(t);
     expect(await get(t, "ravi", tripOf.ravi, key)).not.toBeNull();
     expect((await rows(t)).maps).toHaveLength(MAX_MAPS_PER_TRIP);
     expect(await wanted(2)).toBe(groups.length);
+    expect(await content.get(oldest)).not.toBeNull();
+    // Nobody is noted for a piece that is gone.
+    const { maps, wants } = await rows(t);
+    expect(maps.map(({ _id }) => _id)).toEqual(
+      expect.arrayContaining(wants.map(({ mapId }) => mapId))
+    );
   }, 60_000);
 
   test("somebody who asks once and never again is counted for a week, then forgotten", async () => {

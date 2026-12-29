@@ -3514,7 +3514,7 @@ export default defineSchema({
   })
     .index("by_authUserId_and_jobCardId", ["authUserId", "jobCardId"])
     .index("by_jobCardId", ["jobCardId"])
-    .index("by_mapId_and_newest_and_at", ["mapId", "newest", "at"]),
+    .index("by_mapId_and_newest", ["mapId", "newest"]),
 
   /**
    * A photo staff chose for a trip, one of its Travel Batches, or a destination page. Anyone with
