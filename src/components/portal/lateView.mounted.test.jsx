@@ -104,3 +104,53 @@ test("A page that came as HTML from the server keeps it", async () => {
   expect(page.errors).toEqual([]);
   expect(page.container.querySelector("p")).toBe(drawn);
 });
+
+test("Try again opens a page whose code failed, also after it failed once more", async () => {
+  const { Component } = await import("react");
+  const { default: dynamic } = await import("next/dynamic");
+  const { lateCode } = await import("@/lib/portal/lateCode");
+  const { lateView } = await import("./lateView");
+  let line = "down";
+  const load = () =>
+    line === "up"
+      ? Promise.resolve(() => <p>{VIEW_TEXT}</p>)
+      : Promise.reject(new Error("The line is down"));
+  const View = lateView({
+    FromServer: dynamic(load),
+    Loading: () => <p>Loading</p>,
+    late: lateCode(load),
+  });
+  // biome-ignore lint/style/useReactFunctionComponents: React catches errors only in a class.
+  class ErrorScreen extends Component {
+    state = { failed: false };
+    static getDerivedStateFromError() {
+      return { failed: true };
+    }
+    render() {
+      return this.state.failed ? (
+        <button onClick={() => this.setState({ failed: false })} type="button">
+          Try again
+        </button>
+      ) : (
+        <View />
+      );
+    }
+  }
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container, { onCaughtError: () => undefined });
+  mounted.push({ container, root });
+  const failed = () => container.textContent === "Try again";
+  const tryAgain = () =>
+    container
+      .querySelector("button")
+      .dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  root.render(<ErrorScreen />);
+  expect(await timeUntil(failed)).toBeLessThan(900);
+  tryAgain();
+  await timeUntil(() => container.textContent === "Loading");
+  expect(await timeUntil(failed)).toBeLessThan(900);
+  line = "up";
+  tryAgain();
+  expect(await timeUntil(() => container.textContent === VIEW_TEXT)).toBeLessThan(900);
+});
