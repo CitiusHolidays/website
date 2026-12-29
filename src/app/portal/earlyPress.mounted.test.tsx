@@ -436,7 +436,10 @@ describe("A link that is drawn again under the finger", () => {
     ["keyboard", true],
     ["screen reader, which sends no key", false],
   ])("Does not cost the next press by %s", async (_how, isKeyboard) => {
-    tapAcross("main > a", list(ROWS));
+    // A browser sends no click at all when the pressed link has gone.
+    pointer("pointerdown", find("main > a"));
+    drawAgain(list(ROWS));
+    pointer("pointerup", find("main"));
     await aFewTries();
     if (isKeyboard) {
       const enter = new dom.window.KeyboardEvent("keydown", { key: "Enter" });
