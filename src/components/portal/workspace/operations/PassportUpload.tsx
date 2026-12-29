@@ -1,14 +1,17 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
+import { useDialogPresence } from "@/components/portal/dialogPresence";
 import { PortalDialogOpenings } from "@/components/portal/PortalDialogPresence";
 import { usePortalToast } from "@/components/portal/PortalToast";
+import { useFormStillOpen } from "@/components/portal/useFormStillOpen";
 import { inferPassportMimeType } from "../portalOperationsHelpers";
 import type { PassportDocumentsViewProps, PortalPassportTravellerRow } from "../portalViewTypes";
 import { formatConvexError } from "../portalWorkspaceListHelpers";
 import { PassportUploadModal } from "./PassportUploadModal";
 
 const EMPTY_PASSPORT_FORM = { dateOfBirth: "", expiryDate: "", nationality: "", number: "" };
+const WINDOW = "passportUpload";
 const MAX_PASSPORT_FILE_BYTES = 15 * 1024 * 1024;
 
 type PassportUploadCalls = Pick<
@@ -85,6 +88,17 @@ function PassportUploadForm({
   const [isUploading, startUpload] = useTransition();
   const [passportForm, setPassportForm] = useState(EMPTY_PASSPORT_FORM);
   const [uploadError, setUploadError] = useState("");
+  const { leaving } = useDialogPresence();
+  const isWindowShown = useFormStillOpen(leaving ? null : WINDOW);
+  /** This window was closed while its scan was on its way. The next one is not its to close. */
+  const closedRef = useRef(false);
+
+  const close = () => {
+    closedRef.current = true;
+    setPassportForm(EMPTY_PASSPORT_FORM);
+    setUploadError("");
+    onClose();
+  };
 
   const handleUpload = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -120,18 +134,16 @@ function PassportUploadForm({
       });
       if (failure) {
         setUploadError(failure);
+        if (!isWindowShown(WINDOW)) {
+          toast.error(`${traveller.fullName}: ${failure}`);
+        }
         return;
       }
-      setPassportForm(EMPTY_PASSPORT_FORM);
-      onClose();
+      if (!closedRef.current) {
+        close();
+      }
       toast.success("Passport scan uploaded and encrypted successfully.");
     });
-  };
-
-  const close = () => {
-    setPassportForm(EMPTY_PASSPORT_FORM);
-    setUploadError("");
-    onClose();
   };
 
   return (

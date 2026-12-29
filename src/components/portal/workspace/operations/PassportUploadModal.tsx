@@ -71,7 +71,6 @@ export function PassportUploadModal({
   const { gone, leaving } = useDialogPresence();
   const open = Boolean(uploadTraveller) && !leaving;
   const { report, requestClose } = useUnsavedChangesGuard({
-    busy: () => isUploading,
     close: onClose,
     open,
     unsaved: !isUploading && Object.values(passportForm).some(Boolean),

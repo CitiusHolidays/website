@@ -830,20 +830,6 @@ test.each([
       </parts.OfficeDialog>
     ),
   ],
-  [
-    "a passport upload",
-    () => (
-      <parts.PassportUploadModal
-        isUploading
-        onClose={closed}
-        onSubmit={nothing}
-        passportForm={{ dateOfBirth: "", expiryDate: "", nationality: "", number: "Z1" }}
-        setPassportForm={nothing}
-        uploadError=""
-        uploadTraveller={{ fullName: "Asha Rao", id: "traveller_1" }}
-      />
-    ),
-  ],
 ])(
   "While %s is saving nothing leaves or closes it, so its save cannot close the next one",
   async (_name, render) => {
