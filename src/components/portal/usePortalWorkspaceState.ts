@@ -716,9 +716,15 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
 
   // Next keeps a page that was left, hidden, with its state. Its form closes as it goes, or it would
   // show again over whatever the next link to this page names. A link that names a form opens it anew.
+  // One that is still saving stays: closing it would free Save while its own save can still close or
+  // fill the next form. If that save fails, it is there on return with its text, files and message.
+  const linkLeftRef = useRef("");
   const closeFormOnLeave = useEffectEvent(() => {
+    linkLeftRef.current = deepLinkHandledRef.current;
     deepLinkHandledRef.current = "";
-    dropForm();
+    if (!submissionPendingRef.current) {
+      dropForm();
+    }
   });
   useLayoutEffect(() => () => closeFormOnLeave(), []);
 
@@ -1032,6 +1038,10 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
       setError(mapMutationError(failure, "Unable to save."));
       setIsSaving(false);
       submissionPendingRef.current = false;
+      if (!isFormOpen(modal)) {
+        // The link that opened this form must not open it afresh over what was kept.
+        deepLinkHandledRef.current = linkLeftRef.current;
+      }
     }
   };
 
