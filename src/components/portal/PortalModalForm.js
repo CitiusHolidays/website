@@ -722,6 +722,7 @@ function FinalizedProposalPdfPanel({
   const { confirm } = usePortalConfirm();
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState("");
+  const isPanelOpen = useFormStillOpen(proposalId || null);
 
   const handleUpload = async (event) => {
     const file = event.target.files?.[0];
@@ -761,6 +762,10 @@ function FinalizedProposalPdfPanel({
       nextUploadError = mapMutationError(err, "Upload failed. Try again.");
     }
     setUploadError(nextUploadError);
+    // The upload goes on when the window is left or closed. Then only a notice can say that the upload failed.
+    if (nextUploadError && !isPanelOpen(proposalId)) {
+      toast.error(nextUploadError);
+    }
     setIsUploading(false);
   };
 

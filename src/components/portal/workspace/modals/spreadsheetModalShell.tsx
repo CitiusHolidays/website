@@ -39,7 +39,7 @@ export function ImportModalShell({
 }: {
   /** Footer buttons after Cancel; the filled one comes last. */
   actions: ReactNode;
-  /** An upload is running. */
+  /** An upload is running, and its page cannot be left. */
   busy?: boolean;
   children: ReactNode;
   close: () => void;
@@ -122,6 +122,7 @@ export function ImportModalShell({
             className="min-w-0 text-[length:var(--portal-meta-size)] text-brand-muted tabular-nums"
           >
             {status}
+            {busy ? <p>Keep this page open until the upload ends.</p> : null}
           </div>
           <div className="flex shrink-0 justify-end gap-2 max-sm:grid max-sm:grid-cols-2 max-sm:[&>:nth-child(3)]:col-span-2 max-sm:[&>button]:leading-tight">
             <Button

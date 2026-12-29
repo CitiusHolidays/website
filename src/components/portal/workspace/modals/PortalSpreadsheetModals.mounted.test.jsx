@@ -1105,18 +1105,22 @@ describe("Mounted spreadsheet modal loading boundary", () => {
       ),
     ],
   ])(
-    "A running %s import holds its page, and a notice says that it failed",
+    "A running %s import holds its page and says so, and its window says once that it failed",
     async (_kind, button, windowFor) => {
       bookedChanges = null;
       const { finish, followed, pressLink, unmount } = await uploadBesideALink(windowFor, button);
       await pressLink();
       expect(followed).toEqual([]);
       expect(questionIsIn()).toBeFalsy();
+      const hold = "Keep this page open until the upload ends.";
+      expect(document.querySelector('[role="dialog"]').textContent).toContain(hold);
       await finish();
-      await until(() => document.querySelector("[data-sonner-toast]"));
-      expect(document.querySelector("[data-sonner-toast]").textContent).toContain(
-        "Sample service unavailable"
-      );
+      const alert = () => document.querySelector('[role="dialog"] [role="alert"]');
+      await until(alert);
+      expect(alert().textContent).toBe("Sample service unavailable");
+      await aMoment();
+      expect(document.querySelector("[data-sonner-toast]")).toBeNull();
+      expect(document.querySelector('[role="dialog"]').textContent).not.toContain(hold);
       // The file is still chosen, so leaving now asks first.
       await pressLink();
       await until(questionIsIn);

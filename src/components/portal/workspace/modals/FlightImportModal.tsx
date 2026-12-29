@@ -269,9 +269,7 @@ export function FlightImportModal({
       );
       closeAndReset();
     } catch (err) {
-      const message = formatConvexError(err, "Flight import failed.");
-      toast.error(message);
-      patchFlightState({ error: message });
+      patchFlightState({ error: formatConvexError(err, "Flight import failed.") });
     }
     patchFlightState({ isSaving: false });
   };

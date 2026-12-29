@@ -312,9 +312,7 @@ function usePassengerImportModal({
         toast.success(message);
       }
     } catch (err) {
-      const message = formatConvexError(err, "Import failed.");
-      toast.error(message);
-      patchImportState({ error: message });
+      patchImportState({ error: formatConvexError(err, "Import failed.") });
     }
     patchImportState({ importProgress: null, isSaving: false });
   };
