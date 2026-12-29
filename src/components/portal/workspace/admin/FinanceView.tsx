@@ -3,6 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { PortalTabs } from "@/components/portal/PortalTabs";
+import { useRecordDrawer } from "@/components/portal/record/recordDrawerContext";
 import { SelectableDataTable } from "@/components/portal/SelectableDataTable";
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
 import { markPortalNavigationFirstContent } from "@/lib/portal/navigationPerformance";
@@ -59,6 +60,7 @@ function InvoicesTable({
   removeInvoice,
   rows,
 }: Omit<FinanceViewProps, "detailsFiltered" | "invoicesFiltered" | "loading" | "overview">) {
+  const { current, openRecord } = useRecordDrawer();
   return (
     <SelectableDataTable<PortalInvoiceListRow>
       {...moreRowsFrom(invoicePagination)}
@@ -70,6 +72,8 @@ function InvoicesTable({
       empty="No invoices yet."
       filtersActive={filtersActive}
       loadingRows={LOADING_ROWS}
+      onOpenRow={(row, options) => openRecord({ id: String(row.id), kind: "invoice" }, options)}
+      openRowId={current?.kind === "invoice" ? current.id : null}
       rowAttention={invoiceAttention}
       rowLabel={(row) => row.invoiceNumber}
       rows={rows}

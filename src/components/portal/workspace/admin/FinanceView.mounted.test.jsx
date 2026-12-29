@@ -12,6 +12,7 @@ const dom = new JSDOM("<!doctype html><html><body></body></html>", {
 
 let FinanceView;
 let PortalToastProvider;
+let RecordDrawerContext;
 
 beforeAll(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -32,8 +33,9 @@ beforeAll(async () => {
   globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
   globalThis.requestAnimationFrame = (callback) => setTimeout(callback, 0);
   globalThis.cancelAnimationFrame = clearTimeout;
-  [{ PortalToastProvider }, { FinanceView }] = await Promise.all([
+  [{ PortalToastProvider }, { RecordDrawerContext }, { FinanceView }] = await Promise.all([
     import("@/components/portal/PortalToast"),
+    import("@/components/portal/record/recordDrawerContext"),
     import("./FinanceView"),
   ]);
 });
@@ -96,6 +98,7 @@ const invoice = {
 
 async function mount({
   address = "",
+  drawer = { current: null, openRecord: noop },
   permissions = [P.VIEW_FINANCE, P.MANAGE_FINANCE],
   ...first
 } = {}) {
@@ -108,17 +111,19 @@ async function mount({
       root.render(
         <SearchParamsContext.Provider value={searchParams}>
           <PortalToastProvider>
-            <FinanceView
-              deleteItem={noop}
-              has={(permission) => permissions.includes(permission)}
-              invoicePagination={{ canLoadMore: true, loadedCount: 50, loadMore: loadInvoices }}
-              openModal={noop}
-              overview={overview}
-              removeInvoice={noop}
-              rows={[invoice]}
-              {...first}
-              {...props}
-            />
+            <RecordDrawerContext value={drawer}>
+              <FinanceView
+                deleteItem={noop}
+                has={(permission) => permissions.includes(permission)}
+                invoicePagination={{ canLoadMore: true, loadedCount: 50, loadMore: loadInvoices }}
+                openModal={noop}
+                overview={overview}
+                removeInvoice={noop}
+                rows={[invoice]}
+                {...first}
+                {...props}
+              />
+            </RecordDrawerContext>
           </PortalToastProvider>
         </SearchParamsContext.Provider>
       )
@@ -243,6 +248,31 @@ describe("Finance", () => {
         receivedAmount: "4000",
       },
     ]);
+  });
+
+  test("an invoice row opens that invoice, and its own button does not", async () => {
+    const openRecord = mock(noop);
+    const openModal = mock(noop);
+    const second = { ...invoice, id: "inv-2", invoiceNumber: "INV-002" };
+    const { choose, table } = await mount({
+      drawer: { current: { id: "inv-2", kind: "invoice" }, openRecord },
+      openModal,
+      rows: [invoice, second],
+    });
+    await choose("Invoices");
+    const [, row] = table().querySelectorAll("tbody tr");
+    // Its mark as the open record, and the real button that the keyboard reaches.
+    expect(row.getAttribute("aria-current")).toBe("true");
+    const opener = row.querySelector('button[aria-label="Open INV-002"]');
+    act(() => row.lastElementChild.previousElementSibling.click());
+    act(() => opener.click());
+    expect(openRecord.mock.calls).toEqual([
+      [{ id: "inv-2", kind: "invoice" }, { order: undefined }],
+      [{ id: "inv-2", kind: "invoice" }, { order: undefined }],
+    ]);
+    act(() => row.querySelector('[aria-label="Edit INV-002"]').click());
+    expect(openModal).toHaveBeenCalledTimes(1);
+    expect(openRecord).toHaveBeenCalledTimes(2);
   });
 
   test("an address opens the invoices, where a total of every invoice leads", async () => {

@@ -149,6 +149,31 @@ for (const role of ["admin", "finance", "operations"] as const) {
   });
 }
 
+for (const phone of [false, true]) {
+  test(`finance: an invoice's row opens the record that Due soon opens, on a ${phone ? "phone" : "computer"}`, async ({
+    openAs,
+  }) => {
+    const page = await openAs("finance", { phone, saveData: true });
+    await page.goto("/portal/finance?tab=invoices");
+    const row = recordRows(page).and(page.locator('[aria-label="Open JOURNEY-INVOICE"]'));
+    await openRow(page, "/portal/finance", row);
+    const { search } = new URL(page.url());
+    expect(search).toMatch(/open=invoice/);
+    await expect(recordDrawer(page)).toContainText("Payment links");
+    await page.goBack();
+    await expect(recordDrawer(page)).toHaveCount(0);
+    await expect(page).toHaveURL("/portal/finance?tab=invoices");
+    for (const key of ["Enter", "Space"]) {
+      await row.press(key);
+      await expect(page).toHaveURL(`/portal/finance${search}`);
+      await expect(recordDrawer(page)).toContainText("JOURNEY-INVOICE");
+      await page.keyboard.press("Escape");
+      await expect(recordDrawer(page)).toHaveCount(0);
+      await expect(row).toBeFocused();
+    }
+  });
+}
+
 /** The ticket overview's figures and shortcuts, and the list that each must lead to. */
 const TICKET_LINKS = [
   { leadsTo: "/portal/tickets?f_ticketStatus=Pending+Issue", words: /^Pending \d/ },
