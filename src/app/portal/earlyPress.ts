@@ -35,9 +35,13 @@ const BUTTONS = '[data-portal-entry] button[type="button"]';
 
 /**
  * Links work without React. One that is drawn again under the finger gets no click, and is followed for
- * the person. What a browser does with another window or a download stays with the browser.
+ * the person. What a browser does with another window, a download or a mail address stays with the
+ * browser, and so does a press after which the person did anything else.
  */
 const LINKS = "[data-portal-entry] a[href]:not([target],[download])";
+
+/** What a person can have opened after the press. Following a link would close it. */
+const OPENED = "[role=dialog],[role=alertdialog],[role=menu],[role=listbox],dialog[open]";
 
 const ROWS = "tr,li,[role=row],[role=listitem]";
 
@@ -55,21 +59,27 @@ export const HOLD_EARLY_PRESSES = `(()=>{
 const p=window.citiusEarlyPress={down:false,held:null,kept:false,replaying:false,start:null};
 const on=(type,run)=>addEventListener(type,run,true);
 const buttonAt=(e)=>e.target.closest?.('${BUTTONS}');
-const linkAt=(e)=>e.ctrlKey||e.metaKey||e.shiftKey||e.altKey?null:e.target.closest?.('${LINKS}');
+const linkAt=(e)=>{
+const link=e.ctrlKey||e.metaKey||e.shiftKey||e.altKey?null:e.target.closest?.('${LINKS}');
+return link&&/^https?:$/.test(link.protocol)?link:null
+};
+const dropLink=()=>{if(p.held?.button.matches("a"))p.held=null};
 const hold=(button)=>({at:Date.now(),button,href:location.href,label:button.textContent+"|"+button.getAttribute("aria-label"),row:button.closest("${ROWS}")?.textContent??null});
-on("pointerdown",(e)=>{const button=e.button?null:buttonAt(e)??linkAt(e);p.kept=false;p.start=button?{held:hold(button),x:e.clientX,y:e.clientY}:null});
+on("pointerdown",(e)=>{const button=e.button?null:buttonAt(e)??linkAt(e);dropLink();p.kept=false;p.start=button?{held:hold(button),x:e.clientX,y:e.clientY}:null});
 on("pointercancel",()=>{p.start=null});
+on("contextmenu",()=>{p.start=null;dropLink()});
+on("wheel",dropLink);
 on("pointerup",(e)=>{
 const s=p.start;p.start=null;
 if(s&&!s.held.button.getClientRects().length&&Math.hypot(e.clientX-s.x,e.clientY-s.y)<${SAME_PLACE_PX}){p.held=s.held;p.held.liftedAt=Date.now();p.kept=true}
 });
 on("mousedown",()=>{p.down=true});
-on("keydown",(e)=>{p.down=false;if(e.key==="Escape")p.held=null});
+on("keydown",(e)=>{p.down=false;p.kept=false;dropLink();if(e.key==="Escape")p.held=null});
 on("input",()=>{p.held=null});
 on("click",(e)=>{
 if(p.replaying)return;
 const button=buttonAt(e);
-const kept=p.kept;p.kept=false;
+const kept=p.kept&&e.detail>0;p.kept=false;
 if(kept&&!e.target.closest?.("button,a,input,select,textarea,label")){e.stopImmediatePropagation();return}
 const next=button?hold(button):null;
 const link=kept&&!button&&e.target.closest?.("a[href]");
@@ -91,6 +101,8 @@ const CLICK_MS = 100;
 /** A page that is drawn again has its buttons back well before this. */
 const GONE_MS = 5000;
 
+const isShown = (element: Element) => element.getClientRects().length > 0;
+
 const labelOf = (button: Element) => `${button.textContent}|${button.getAttribute("aria-label")}`;
 
 const rowOf = (button: Element) => button.closest(ROWS)?.textContent ?? null;
@@ -105,7 +117,7 @@ function currentButton({ button, label, row }: HeldPress) {
       (link) =>
         link.getAttribute("href") === button.getAttribute("href") &&
         labelOf(link) === label &&
-        link.getClientRects().length > 0
+        isShown(link)
     );
     // A row's words change when its figures arrive. Then only a link that has no double is followed.
     return same.find((link) => rowOf(link) === row) ?? (same.length === 1 ? same[0] : null) ?? null;
@@ -132,7 +144,8 @@ export function answerPress() {
 
 export function answerPointerDown() {
   const early = window.citiusEarlyPress;
-  if (early) {
+  // The menu hears a press on a page that has not started. A link that stays needs no help either way.
+  if (early && !early.start?.held.button.matches("a")) {
     early.start = null;
   }
 }
@@ -157,6 +170,22 @@ function pressAgain(early: EarlyPress, { liftedAt = 0 }: HeldPress, button: HTML
   early.replaying = false;
 }
 
+/** The person has moved on, or did something else after they pressed a link. */
+function isOver(held: HeldPress) {
+  const now = Date.now();
+  const isLink = held.button.matches("a");
+  // React can hide a link before it takes it away.
+  if (!held.button.isConnected || (isLink && !isShown(held.button))) {
+    held.goneAt ??= now;
+  }
+  return (
+    now - held.at > HOLD_MS ||
+    now - (held.goneAt ?? now) > GONE_MS ||
+    held.href !== window.location.href ||
+    (isLink && [...document.querySelectorAll(OPENED)].some(isShown))
+  );
+}
+
 /** Gives a held press again until React answers it, or drops it when it no longer fits the page. */
 export function replayEarlyPresses() {
   const replay = () => {
@@ -165,18 +194,11 @@ export function replayEarlyPresses() {
     if (!(early && held)) {
       return;
     }
-    const now = Date.now();
-    if (!held.button.isConnected) {
-      held.goneAt ??= now;
-    }
-    const expired =
-      now - held.at > HOLD_MS ||
-      now - (held.goneAt ?? now) > GONE_MS ||
-      held.href !== window.location.href;
+    const expired = isOver(held);
     const button = expired ? null : currentButton(held);
     if (!button) {
       // A page that is being drawn again has no such button for a moment.
-      if (expired || held.button.isConnected) {
+      if (expired || (held.button.isConnected && !held.button.matches("a"))) {
         early.held = null;
       }
       return;
@@ -185,7 +207,7 @@ export function replayEarlyPresses() {
       early.held = null;
       return;
     }
-    if (button.getClientRects().length > 0) {
+    if (isShown(button)) {
       pressAgain(early, held, button);
     }
   };

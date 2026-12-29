@@ -3,7 +3,7 @@ import { JSDOM } from "jsdom";
 import { act, type ReactNode, Suspense, use, useState } from "react";
 import { hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
-import { replayEarlyPresses } from "./earlyPress";
+import { answerPointerDown, replayEarlyPresses } from "./earlyPress";
 import PortalEntry from "./PortalEntry";
 
 /** Longer than the time between two tries at a held press. */
@@ -428,6 +428,91 @@ describe("A link that is drawn again under the finger", () => {
     pointer("pointerup", find("main"));
     tapAcross("main > a", list(ROWS));
     dom.window.history.pushState(null, "", "/portal/tickets");
+    await aFewTries();
+    expect(followed).toEqual([]);
+  });
+
+  test.each([
+    ["keyboard", true],
+    ["screen reader, which sends no key", false],
+  ])("Does not cost the next press by %s", async (_how, isKeyboard) => {
+    tapAcross("main > a", list(ROWS));
+    await aFewTries();
+    if (isKeyboard) {
+      const enter = new dom.window.KeyboardEvent("keydown", { key: "Enter" });
+      dom.window.document.dispatchEvent(enter);
+    }
+    // Both send a click without a mouse.
+    expect(pointer("click", find("tr:nth-child(1) a"), { detail: 0 })).toBe(true);
+    expect(followed).toEqual([" #all", "BakuOpen #open"]);
+  });
+
+  test.each([
+    [
+      "a key",
+      () =>
+        dom.window.document.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "k" })),
+    ],
+    ["the wheel", () => pointer("wheel", find("main"))],
+    ["another press", () => pointer("pointerdown", find("main"))],
+    ["the browser's own menu", () => pointer("contextmenu", find("main"))],
+    [
+      "a window that has opened",
+      () => container().insertAdjacentHTML("beforeend", '<div role="dialog">Search</div>'),
+    ],
+  ])("Is not followed after %s", async (_what, next) => {
+    tapAcross("main > a", "<p>Loading</p>");
+    next();
+    await aFewTries();
+    drawAgain(list(ROWS));
+    await aFewTries();
+    expect(followed).toEqual([]);
+  });
+
+  describe("And only hidden at first", () => {
+    /** Hides the pressed link as React does before it takes a part away. */
+    function tapWhileHidden() {
+      const link = find("main > a");
+      pointer("pointerdown", link);
+      Object.assign(link, { getClientRects: () => [] });
+      pointer("pointerup", find("main"));
+      pointer("click", find("main"));
+    }
+    afterEach(() => setSystemTime());
+
+    test("Is followed when it is back", async () => {
+      tapWhileHidden();
+      await aFewTries();
+      expect(followed).toEqual([]);
+      drawAgain(list(ROWS));
+      await aFewTries();
+      expect(followed).toEqual([" #all"]);
+    });
+
+    test("Is forgotten after five seconds", async () => {
+      tapWhileHidden();
+      await aFewTries();
+      setSystemTime(new Date(Date.now() + 5500));
+      await aFewTries();
+      drawAgain(list(ROWS));
+      await aFewTries();
+      expect(followed).toEqual([]);
+    });
+  });
+
+  test("Is followed when only the menu around it had started", async () => {
+    pointer("pointerdown", find("main > a"));
+    answerPointerDown();
+    drawAgain(list(ROWS));
+    pointer("pointerup", find("main"));
+    await aFewTries();
+    expect(followed).toEqual([" #all"]);
+  });
+
+  test("Is left to the browser when it writes a mail or calls", async () => {
+    const mail = '<a href="mailto:e2e@citius-e2e.test">Write</a>';
+    drawAgain(mail);
+    tapAcross("main > a", mail);
     await aFewTries();
     expect(followed).toEqual([]);
   });
