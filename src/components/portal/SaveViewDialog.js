@@ -29,6 +29,7 @@ export default function SaveViewDialog({ open, onClose, onSave, saving = false }
     onClose();
   };
   const { allowClose } = useUnsavedChangesGuard({
+    busy: () => saving,
     close: closeAndReset,
     open,
     popupRef,
