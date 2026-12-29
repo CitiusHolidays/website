@@ -667,9 +667,11 @@ describe("a piece goes with its trip", () => {
     expect((await download(t, "asha", tripOf.asha, key)).status).toBe(404);
     expect(await get(t, "ravi", tripOf.ravi, key)).not.toBeNull();
     expect(JSON.stringify(await rows(t))).not.toContain("asha");
-    // That someone asked is kept: Ravi's own lists do not remove it.
-    for (let index = 0; index < MAX_NEW_MAPS_PER_PERSON_A_DAY; index += 1) {
-      await ask(t, "ravi", tripOf.ravi, junk(index));
+    // That someone asked is kept: Ravi asks for it too, and Ravi's own lists do not remove it.
+    await ask(t, "ravi", tripOf.ravi);
+    for (let index = 0; index <= MAX_MAPS_OF_ONE_PERSON; index += 1) {
+      await pass(DAY);
+      expect(await ask(t, "ravi", tripOf.ravi, junk(index))).not.toBeNull();
       await cutAll(t);
     }
     expect(await get(t, "ravi", tripOf.ravi, key)).not.toBeNull();
