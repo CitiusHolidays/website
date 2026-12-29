@@ -16,17 +16,19 @@ for (const target of workspaceOf("admin").pages) {
     expect(pressed.length).toBeGreaterThan(0);
   });
 
-  const record = companyRecordsOn(target.href, "admin").find(({ opens }) => opens);
-  if (record) {
-    test(`admin: every button and link of a record of ${target.label} does something`, async ({
-      openAs,
-    }) => {
-      test.setTimeout(120_000);
-      const page = await openAs("admin", { saveData: true });
-      const pressed = await expectNothingDead(page, "admin", () =>
-        openFirstRecord(page, target, record.tab)
-      );
-      expect(pressed.length).toBeGreaterThan(0);
-    });
+  for (const { opens, tab } of companyRecordsOn(target.href, "admin")) {
+    if (opens) {
+      const list = tab ? `${target.label}, ${tab}` : target.label;
+      test(`admin: every button and link of a record of ${list} does something`, async ({
+        openAs,
+      }) => {
+        test.setTimeout(120_000);
+        const page = await openAs("admin", { saveData: true });
+        const pressed = await expectNothingDead(page, "admin", () =>
+          openFirstRecord(page, target, tab)
+        );
+        expect(pressed.length).toBeGreaterThan(0);
+      });
+    }
   }
 }

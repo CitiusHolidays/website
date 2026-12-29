@@ -48,11 +48,16 @@ function createDefaultConfig(environment: NodeJS.ProcessEnv): PlaywrightTestConf
 }
 
 const JOURNEYS = "**/journeys/*.spec.ts";
-/** The longest three parts, so CI gives each a job of its own. */
-/** Tabs go with the phone: both are short, and one job has room for them. */
-const PHONE_JOURNEYS = ["**/journeys/phone*.spec.ts", "**/journeys/tabButtons.spec.ts"];
+/** The four below are split by how long they take, so that CI's jobs end at about the same time. */
+const PHONE_JOURNEYS = [
+  "**/journeys/phoneButtons.spec.ts",
+  "**/journeys/sidebar.spec.ts",
+  "**/journeys/tabButtons.spec.ts",
+];
 const BUTTON_JOURNEYS = "**/journeys/everyButton.spec.ts";
-const OWN_BUTTON_JOURNEYS = "**/journeys/ownButtons.spec.ts";
+const OWN_BUTTON_JOURNEYS = ["**/journeys/notices.spec.ts", "**/journeys/ownButtons.spec.ts"];
+/** Opens pages and saves nothing, so it needs no made-up company and runs beside the workflows. */
+const PHONE_MENU_JOURNEY = "**/journeys/phoneMenu.spec.ts";
 /** Changes records of the made-up company, so it runs once nothing else reads them. */
 const WRITE_JOURNEYS = "**/journeys/writes.spec.ts";
 /**
@@ -83,7 +88,13 @@ function createSignedInConfig(environment: NodeJS.ProcessEnv): PlaywrightTestCon
       {
         ...chromium,
         name: "journeys",
-        testIgnore: [...PHONE_JOURNEYS, BUTTON_JOURNEYS, OWN_BUTTON_JOURNEYS, WRITE_JOURNEYS],
+        testIgnore: [
+          ...PHONE_JOURNEYS,
+          BUTTON_JOURNEYS,
+          ...OWN_BUTTON_JOURNEYS,
+          PHONE_MENU_JOURNEY,
+          WRITE_JOURNEYS,
+        ],
         testMatch: JOURNEYS,
       },
       { ...chromium, name: "buttons", testMatch: BUTTON_JOURNEYS },
@@ -103,6 +114,7 @@ function createSignedInConfig(environment: NodeJS.ProcessEnv): PlaywrightTestCon
           "**/sacred-bharat-guest-merge.spec.ts",
         ],
       },
+      { ...chromium, name: "phone menu", testMatch: PHONE_MENU_JOURNEY },
       {
         ...chromium,
         fullyParallel: false,
@@ -112,7 +124,7 @@ function createSignedInConfig(environment: NodeJS.ProcessEnv): PlaywrightTestCon
       },
       {
         ...chromium,
-        dependencies: ["workflows", "one job card"],
+        dependencies: ["workflows", "one job card", "phone menu"],
         name: "unread counts",
         testMatch: UNREAD_COUNT_SPEC,
       },

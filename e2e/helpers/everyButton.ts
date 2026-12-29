@@ -1,9 +1,8 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import type { E2eRoleProfileKey } from "../fixtures/staffProfiles";
 import { followEveryLink, linksOf, withoutIds } from "./links";
+import { isPressedElsewhere } from "./savingButtons";
 import {
   hasRecordPages,
   openPage,
@@ -17,7 +16,7 @@ import {
 
 /**
  * Buttons that write to the shared company, by the start of their name. One press here would change
- * what other journeys read, so each is left to the spec that SAVED_BY names for it.
+ * what other journeys read, so each is left to the spec that savingButtons.ts names for it.
  */
 const WRITES =
   /^(?:Approve|Archive|Clear all|Clock|Convert|Disable|Dismiss|Done$|Enable|Finance approve|Mark |Move to|No response$|Pending$|Reset|Restore|Save|Send|Sign out|Start pilot|Stop pilot|Submit|Take out)/i;
@@ -35,30 +34,6 @@ interface Sweep {
   /** Kinds to leave out: already pressed for another role. */
   skip?: ReadonlyMap<string, string>;
 }
-
-/** Which spec presses each button that WRITES leaves out. A name that is missing here fails the sweep. */
-const SAVED_BY = {
-  Approve: "journeys/writes.spec.ts",
-  "Approve (Head)": "journeys/writes.spec.ts",
-  "Approve APR-": "journeys/writes.spec.ts",
-  "Clear all": "journeys/notices.spec.ts",
-  "Clock in": "journeys/newScreens.spec.ts",
-  "Convert to Query": "journeys/writes.spec.ts",
-  "Dismiss lead": "journeys/writes.spec.ts",
-  Done: "journeys/writes.spec.ts",
-  "Enable E2E Accounts": "journeys/writes.spec.ts",
-  "Finance approve": "journeys/writes.spec.ts",
-  "Move to In Operations": "journeys/writes.spec.ts",
-  "No response": "journeys/writes.spec.ts",
-  Pending: "journeys/writes.spec.ts",
-  "Save draft": "post-tour-report.spec.ts",
-  "Send password reset": "journeys/writes.spec.ts",
-  "Send to Sales": "workflow/role-semantics.spec.ts",
-  "Start pilot": "journeys/writes.spec.ts",
-  "Submit for approval": "finance-expense.spec.ts",
-  "Submit report": "post-tour-report.spec.ts",
-  "Take out Baku": "journeys/writes.spec.ts",
-} satisfies Record<string, string>;
 
 /** Its figures, codes and names change, but it is the same button. */
 const kindOf = (name: string) =>
@@ -106,17 +81,6 @@ async function everyKindOf(part: Locator) {
 async function buttonsOf(part: Locator) {
   const kinds = await everyKindOf(part);
   return new Map([...kinds].filter(([kind]) => !WRITES.test(kind)));
-}
-
-/** Whether SAVED_BY names a spec for this button, and that spec names the button. */
-function isPressedElsewhere(name: string) {
-  // The style sheet can write a first letter large, so its size says nothing here.
-  const holds = (text: string, start: string) => text.toLowerCase().includes(start.toLowerCase());
-  return Object.entries(SAVED_BY).some(
-    ([known, spec]) =>
-      name.toLowerCase().startsWith(known.toLowerCase()) &&
-      holds(readFileSync(join(process.cwd(), "e2e/specs", spec), "utf8"), known)
-  );
 }
 
 const layersOf = (page: Page) => page.locator(LAYERS).filter({ visible: true });
@@ -324,7 +288,8 @@ async function findDeadButtons({ open, page, skip }: Sweep) {
   let part = await open();
   const address = page.url();
   await waitUntilWhole(part);
-  const links = await linksOf(part);
+  // links.spec.ts presses every link on Home, for every role.
+  const links = new URL(address).pathname === "/portal" ? [] : await linksOf(part);
   // What saves with one press is seen here and pressed elsewhere.
   const seen = [...(await everyKindOf(part)).values()];
   const kinds = [...(await buttonsOf(part))].filter(([kind]) => !skip?.has(kind));
@@ -441,7 +406,7 @@ export async function expectNothingDead(
   );
   await test.info().attach("pressed", { body: [...pressed, ...followed].join("\n") });
   expect(dead, "buttons that did nothing").toEqual([]);
-  expect(saves, "buttons that save and that SAVED_BY names no spec for").toEqual([]);
+  expect(saves, "buttons that save and that savingButtons.ts names no spec for").toEqual([]);
   return pressed;
 }
 
