@@ -22,17 +22,21 @@ export const downloadTripMap = httpAction(async (ctx, request) => {
       return refusal("UNAUTHORIZED", 401);
     }
     const asked = new URL(request.url).searchParams;
-    const map = await ctx.runQuery(internal.customerTripMap.fileOf, {
+    const map = await ctx.runMutation(internal.customerTripMap.openFile, {
       key: asked.get("key") ?? "",
       tripId: asked.get("trip") ?? "",
     });
-    const address = map && (await ctx.storage.getUrl(map.storageId));
+    if (map.kind === "tooOften") {
+      return refusal("TRY_AGAIN", 503);
+    }
+    const address = map.kind === "file" && (await ctx.storage.getUrl(map.storageId));
     if (!address) {
       return refusal("NOT_FOUND", 404);
     }
     // Passed on as it arrives: `storage.get` could hold all of it in this runtime's 64 MB.
     const file = await fetch(address);
     if (!(file.ok && file.body)) {
+      await file.body?.cancel();
       return refusal("TRY_AGAIN", 503);
     }
     return new Response(file.body, {

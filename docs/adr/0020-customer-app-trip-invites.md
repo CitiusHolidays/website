@@ -174,13 +174,22 @@ time. OpenFreeMap sees the app's name in the User-Agent and nothing of a travell
   every read of the trip does. The route sends the file itself: a storage address works for anyone
   who has it, so it never leaves the server.
 - *How long.* A deleted Job Card takes its pieces along (`crm/jobCardDeletion`). A Traveller taken off
-  the trip and a deleted account lose access at once; the piece names nobody and stays for the
-  others. A piece nobody on the trip has asked for in 30 days is deleted, which also covers a trip
-  with nobody left on it and squares from before the places changed. Beyond four pieces a trip, the
-  one asked for longest ago goes. The file always goes in the same transaction as its row.
+  the trip and a deleted account lose access at once; the piece stays for the others. A piece nobody
+  on the trip has asked for in 30 days is deleted, which also covers a trip with nobody left on it
+  and squares from before the places changed. The file always goes in the same transaction as its row.
+- *How much.* One person can have two new pieces cut a day for a trip, and a trip twenty. A trip keeps
+  twelve. One person's lists never remove a piece someone else asked for in the last week: of what
+  only they want, their last two stay, and with every place in use by others a new list is refused.
+  Asking for a piece that is there is free. A person can start twenty downloads a day over all their
+  trips; after that the route answers 503 before it touches the file.
+- *What it holds about people.* A piece keeps the account ids of the last two who asked
+  (`customerTripMaps.askedBy`); account deletion removes the id and keeps only that someone asked.
+  `customerTripMapUses` has one row for each new piece and each download, with the account id and the
+  time. A row is deleted after a day, or earlier with its Job Card or its account.
 - *When a cut fails* it is tried again after 1 minute, 10 minutes, 1 hour and 6 hours, then given up for
-  a day. Five minutes after each cut began, `clearAfterCut` ends it if it was stopped and deletes a
-  file it stored without anyone being told.
+  a day. A cut with its upload gets two minutes. Five minutes after it began, `clearAfterCut` ends it if
+  it was stopped and deletes a file it stored without anyone being told; an hour later that is
+  looked for once more.
 
 **Destination information.** `getMyTrip` returns `destinationInfo` when the Job Card names a page of
 the library and that page is published: the title, the introduction, the sections, the page's own

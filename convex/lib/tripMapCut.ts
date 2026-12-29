@@ -1,4 +1,4 @@
-import { inflate } from "pako";
+import { Inflate } from "pako";
 
 /**
  * Cuts chosen squares of the world map out of OpenFreeMap's weekly file (PMTiles 3) by byte ranges,
@@ -27,6 +27,9 @@ const MAX_LIST_BYTES = 1024 * 1024;
 /** PMTiles: the header and the first directory lie in the first 16 KB. */
 const ROOT_BYTES = 16 * 1024;
 const MAX_DIRECTORY_DEPTH = 3;
+/** The largest real directories are 48 KB, and 128 KB unpacked. */
+const MAX_PACKED_DIRECTORY_BYTES = 512 * 1024;
+export const MAX_DIRECTORY_BYTES = 1024 * 1024;
 const GZIP = 2;
 const LISTED = /^areas\/planet\/(\d{8}_\d{6}_pt)\/(done|tiles\.pmtiles)$/;
 
@@ -71,6 +74,34 @@ function tileId(square: string) {
     }
   }
   return id;
+}
+
+/** Unpacks a directory, and stops as soon as it is larger than any real one. */
+function unpackDirectory(packed: Uint8Array) {
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  const unpacking = new Inflate();
+  unpacking.onData = (part) => {
+    // SAFETY: without the `to` option pako gives bytes, never text.
+    const bytes = part as Uint8Array;
+    size += bytes.length;
+    if (size > MAX_DIRECTORY_BYTES) {
+      throw new WorldRefused("A directory of the world file is too large");
+    }
+    parts.push(bytes);
+  };
+  unpacking.onEnd = () => undefined;
+  unpacking.push(packed, true);
+  if (unpacking.err) {
+    throw new Error("A directory of the world file cannot be unpacked");
+  }
+  const whole = new Uint8Array(size);
+  let at = 0;
+  for (const part of parts) {
+    whole.set(part, at);
+    at += part.length;
+  }
+  return whole;
 }
 
 /** Plain sums, no shifts: the planet's ids and offsets pass 32 bits. */
@@ -145,6 +176,30 @@ function joinPieces(pieces: Piece[]) {
   return ranges;
 }
 
+/** The body, up to `most` bytes. The length it names is checked before anything is read. */
+async function readUpTo(answer: Response, most: number) {
+  const tooLong = () => new Error(`An answer is longer than ${most} bytes`);
+  if (Number(answer.headers.get("content-length")) > most) {
+    throw tooLong();
+  }
+  const bytes = new Uint8Array(most);
+  let size = 0;
+  const reader = answer.body?.getReader();
+  try {
+    // biome-ignore lint/performance/noAwaitInLoops: a body is read in order.
+    for (let part = await reader?.read(); part?.value; part = await reader?.read()) {
+      if (size + part.value.length > most) {
+        throw tooLong();
+      }
+      bytes.set(part.value, size);
+      size += part.value.length;
+    }
+  } finally {
+    reader?.releaseLock();
+  }
+  return bytes.subarray(0, size);
+}
+
 /** Every request of one cut goes through here: how many at once, for how long, and how often. */
 function openWorld(endsAt: number) {
   const running = new Set<AbortController>();
@@ -170,12 +225,17 @@ function openWorld(endsAt: number) {
       if (closed || left <= 0) {
         throw new WorldRefused("The cut has ended");
       }
-      return await read(
-        await fetch(`${WORLD}/${path}`, {
-          headers: { ...headers, "User-Agent": AGENT },
-          signal: stop.signal,
-        })
-      );
+      const answer = await fetch(`${WORLD}/${path}`, {
+        headers: { ...headers, "User-Agent": AGENT },
+        signal: stop.signal,
+      });
+      try {
+        return await read(answer);
+      } catch (error) {
+        // Left alone, a body that is not wanted would go on arriving.
+        await answer.body?.cancel().catch(() => null);
+        throw error;
+      }
     } finally {
       clearTimeout(timer);
       running.delete(stop);
@@ -220,10 +280,10 @@ type World = ReturnType<typeof openWorld>;
 /** The newest weekly file that is complete. Old ones are deleted, so it is looked up for each cut. */
 async function newestVersion(world: World) {
   const list = await world.ask("files.txt", {}, async (answer) => {
-    if (!answer.ok || Number(answer.headers.get("content-length")) > MAX_LIST_BYTES) {
+    if (!answer.ok) {
       throw new Error(`The list of world files answered ${answer.status}`);
     }
-    return await answer.text();
+    return new TextDecoder().decode(await readUpTo(answer, MAX_LIST_BYTES));
   });
   const parts = new Map<string, Set<string>>();
   for (const line of list.split("\n")) {
@@ -261,7 +321,7 @@ function rangeReader(world: World, version: string) {
         if (etag !== known) {
           throw new WorldRefused("The world file changed during the cut");
         }
-        const bytes = new Uint8Array(await answer.arrayBuffer());
+        const bytes = await readUpTo(answer, length);
         if (bytes.length !== length) {
           throw new Error(`The world file sent ${bytes.length} bytes instead of ${length}`);
         }
@@ -284,7 +344,7 @@ async function readHeader(read: ReadRange) {
   const rootAt = long(8);
   return {
     leavesAt: long(40),
-    root: readDirectory(inflate(head.subarray(rootAt, rootAt + long(16)))),
+    root: readDirectory(unpackDirectory(head.subarray(rootAt, rootAt + long(16)))),
     squaresAt: long(56),
   };
 }
@@ -299,6 +359,9 @@ async function findSquares(read: ReadRange, squares: string[]) {
       const id = tileId(square);
       const entry = entryBefore(entries, id);
       if (entry?.run === 0) {
+        if (entry.length > MAX_PACKED_DIRECTORY_BYTES) {
+          throw new WorldRefused("A directory of the world file is too large");
+        }
         const at = leavesAt + entry.offset;
         const leaf = deeper.get(at) ?? { length: entry.length, wanted: [] };
         leaf.wanted.push(square);
@@ -322,7 +385,7 @@ async function findSquares(read: ReadRange, squares: string[]) {
         const bytes = await read(range.from, range.to - range.from);
         for (const { from, length } of range.pieces) {
           const leaf = bytes.subarray(from - range.from, from - range.from + length);
-          look(readDirectory(inflate(leaf)), now.get(from)?.wanted ?? [], deeper);
+          look(readDirectory(unpackDirectory(leaf)), now.get(from)?.wanted ?? [], deeper);
         }
       })
     );

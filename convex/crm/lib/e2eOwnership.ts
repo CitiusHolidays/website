@@ -30,6 +30,7 @@ export const E2E_CLEANUP_TABLE_ORDER = {
   crmListSearchDirty: 100,
   customerJourneyEntitlements: 100,
   customerTripMaps: 90,
+  customerTripMapUses: 100,
   destinationGuides: 20,
   expenseEntries: 50,
   externalTourManagerProfiles: 30,

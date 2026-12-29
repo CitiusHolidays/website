@@ -5,20 +5,24 @@ import {
   type ActionCtx,
   internalAction,
   internalMutation,
-  internalQuery,
+  type MutationCtx,
   mutation,
   type QueryCtx,
   query,
 } from "./_generated/server";
 import { loadOwnTrip } from "./customerApp";
+import { canonicalAuthUserId } from "./lib/authIdentity";
 import { openTripMapCut, TripMapTooLarge } from "./lib/tripMapCut";
 import {
   acceptedSquares,
   askForTripMap,
+  CUT_AND_UPLOAD_MS,
   CUT_MS,
+  countDownload,
   deleteLostFiles,
   endCut,
   KEEP_UNASKED_MS,
+  LAST_LOOK_MS,
   MAX_MAP_BYTES,
   removeTripMap,
   startNextCut,
@@ -31,6 +35,11 @@ import { tripMapCutResultValidator } from "./lib/tripMapValidators";
  * trip is open to can ask for a piece, learn of it, or fetch it (`customerTripMapHttp`).
  */
 
+async function callerId(ctx: MutationCtx) {
+  const identity = await ctx.auth.getUserIdentity();
+  return identity && canonicalAuthUserId(identity);
+}
+
 /**
  * Asks for the piece with these squares ("z/x/y"); it is cut unless the trip has it. The same
  * squares always give the same key. Null: refused, or not the caller's trip.
@@ -40,16 +49,17 @@ export const ask = mutation({
   handler: async (ctx, { tiles, tripId }) => {
     const squares = acceptedSquares(tiles);
     const trip = squares && (await loadOwnTrip(ctx, tripId));
-    if (!trip) {
+    const person = trip && (await callerId(ctx));
+    if (!person) {
       return null;
     }
-    const key = await askForTripMap(ctx, trip.job._id, squares);
+    const key = await askForTripMap(ctx, { jobCardId: trip.job._id, person, squares });
     return key ? { key } : null;
   },
   returns: v.union(v.null(), v.object({ key: v.string() })),
 });
 
-async function readyMap(ctx: QueryCtx, tripId: string, key: string) {
+async function readyMap(ctx: QueryCtx | MutationCtx, tripId: string, key: string) {
   const trip = await loadOwnTrip(ctx, tripId);
   if (!trip) {
     return null;
@@ -76,14 +86,37 @@ export const get = query({
   returns: v.union(v.null(), v.object({ bytes: v.number(), version: v.string() })),
 });
 
-/** For the download route, with the caller's own identity. */
-export const fileOf = internalQuery({
+/** For the download route, with the caller's own identity. A download that may start is counted. */
+export const openFile = internalMutation({
   args: tripAndKey,
   handler: async (ctx, { key, tripId }) => {
     const map = await readyMap(ctx, tripId, key);
-    return map && { bytes: map.bytes, storageId: map.storageId };
+    const person = map && (await callerId(ctx));
+    if (!person) {
+      return { kind: "notFound" as const };
+    }
+    if (!(await countDownload(ctx, person))) {
+      return { kind: "tooOften" as const };
+    }
+    return { bytes: map.bytes, kind: "file" as const, storageId: map.storageId };
   },
-  returns: v.union(v.null(), v.object({ bytes: v.number(), storageId: v.id("_storage") })),
+  returns: v.union(
+    v.object({ bytes: v.number(), kind: v.literal("file"), storageId: v.id("_storage") }),
+    v.object({ kind: v.literal("notFound") }),
+    v.object({ kind: v.literal("tooOften") })
+  ),
+});
+
+/** A use counts for a day, and is kept no longer. */
+export const forgetUse = internalMutation({
+  args: { useId: v.id("customerTripMapUses") },
+  handler: async (ctx, { useId }) => {
+    if (await ctx.db.get("customerTripMapUses", useId)) {
+      await ctx.db.delete("customerTripMapUses", useId);
+    }
+    return null;
+  },
+  returns: v.null(),
 });
 
 export const startCut = internalMutation({
@@ -96,7 +129,11 @@ export const startCut = internalMutation({
 });
 
 /** Sends the file to storage while it is read from the world file. */
-async function store(ctx: ActionCtx, parts: AsyncGenerator<Uint8Array<ArrayBuffer>>) {
+async function store(
+  ctx: ActionCtx,
+  parts: AsyncGenerator<Uint8Array<ArrayBuffer>>,
+  signal: AbortSignal
+) {
   const body = new ReadableStream<Uint8Array<ArrayBuffer>>(
     {
       async pull(stream) {
@@ -119,9 +156,11 @@ async function store(ctx: ActionCtx, parts: AsyncGenerator<Uint8Array<ArrayBuffe
     duplex: "half",
     headers: { "Content-Type": TRIP_MAP_CONTENT_TYPE },
     method: "POST",
+    signal,
   };
   const answer = await fetch(await ctx.storage.generateUploadUrl(), upload);
   if (!answer.ok) {
+    await answer.body?.cancel();
     throw new Error(`Storage answered ${answer.status}`);
   }
   // SAFETY: this is the documented answer of a Convex upload URL.
@@ -129,14 +168,34 @@ async function store(ctx: ActionCtx, parts: AsyncGenerator<Uint8Array<ArrayBuffe
   return storageId;
 }
 
+/** Ends the wait after `ms` even when the upload does not listen to its signal. */
+async function withinTime<T>(ms: number, start: (signal: AbortSignal) => Promise<T>) {
+  const stop = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const tooLong = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      stop.abort();
+      reject(new Error("The upload took too long"));
+    }, ms);
+  });
+  try {
+    return await Promise.race([start(stop.signal), tooLong]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** One cut. It always reports how it ended, unless it is stopped; then `clearAfterCut` does. */
 export const cut = internalAction({
   args: { cutId: v.id("customerTripMapCuts"), squares: v.array(v.string()) },
   handler: async (ctx, { cutId, squares }) => {
-    const world = openTripMapCut({ endsAt: Date.now() + CUT_MS, maxBytes: MAX_MAP_BYTES });
+    const began = Date.now();
+    const world = openTripMapCut({ endsAt: began + CUT_MS, maxBytes: MAX_MAP_BYTES });
     try {
       const { bytes, parts, version } = await world.plan(squares);
-      const storageId = await store(ctx, parts());
+      const storageId = await withinTime(began + CUT_AND_UPLOAD_MS - Date.now(), (signal) =>
+        store(ctx, parts(), signal)
+      );
       world.close();
       await ctx.runMutation(internal.customerTripMap.finishCut, {
         cutId,
@@ -172,6 +231,19 @@ export const clearAfterCut = internalMutation({
   args: { cutId: v.id("customerTripMapCuts"), startedAt: v.number() },
   handler: async (ctx, { cutId, startedAt }) => {
     await endCut(ctx, cutId, { kind: "failed" });
+    await deleteLostFiles(ctx, startedAt);
+    await ctx.scheduler.runAfter(LAST_LOOK_MS, internal.customerTripMap.lookForLostFiles, {
+      startedAt,
+    });
+    return null;
+  },
+  returns: v.null(),
+});
+
+/** For a file that arrived after `clearAfterCut`. */
+export const lookForLostFiles = internalMutation({
+  args: { startedAt: v.number() },
+  handler: async (ctx, { startedAt }) => {
     await deleteLostFiles(ctx, startedAt);
     return null;
   },

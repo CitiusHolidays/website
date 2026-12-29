@@ -3,6 +3,7 @@ const JOB_CARD_DELETION_STAGE_LABELS = {
   checklistTasks: "Checklist tasks",
   complete: "Complete",
   customerTripMaps: "Trip maps",
+  customerTripMapUses: "Trip map counts",
   eventFlows: "Event flows",
   expenseEntries: "Expenses",
   finishingDescendants: "Finishing cleanup",

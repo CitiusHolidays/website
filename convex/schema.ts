@@ -3463,11 +3463,16 @@ export default defineSchema({
 
   /**
    * A piece of the world map for the customer app: the squares one plan of the trip needs, cut once
-   * for everyone on it (`lib/tripMaps`). It names no traveller. With `storageId` when `ready`.
+   * for everyone on it (`lib/tripMaps`). With `storageId` when `ready`.
    */
   customerTripMaps: defineTable({
     /** To the hour: when anyone on the trip last asked for it. */
     askedAt: v.number(),
+    /** The last two who asked, so that a third person's lists cannot remove what they use. */
+    askedBy: v.optional(
+      // `who` is the account's id, removed with the account.
+      v.array(v.object({ at: v.number(), who: v.optional(v.string()) }))
+    ),
     bytes: v.optional(v.number()),
     failedCuts: v.number(),
     jobCardId: v.id("jobCards"),
@@ -3486,6 +3491,18 @@ export default defineSchema({
     .index("by_jobCardId_and_key", ["jobCardId", "key"])
     .index("by_state_and_nextCutAt", ["state", "nextCutAt"])
     .index("by_storageId", ["storageId"]),
+
+  /**
+   * One new piece asked for (with its trip) or one download (without), to count them for a day.
+   * Each row is deleted after that day, and earlier with its trip or account.
+   */
+  customerTripMapUses: defineTable({
+    at: v.number(),
+    authUserId: v.string(),
+    jobCardId: v.optional(v.id("jobCards")),
+  })
+    .index("by_authUserId_and_jobCardId_and_at", ["authUserId", "jobCardId", "at"])
+    .index("by_jobCardId_and_at", ["jobCardId", "at"]),
 
   /**
    * A photo staff chose for a trip, one of its Travel Batches, or a destination page. Anyone with

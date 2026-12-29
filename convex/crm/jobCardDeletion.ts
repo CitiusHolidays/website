@@ -5,7 +5,6 @@ import type { MutationCtx } from "../_generated/server";
 import { internalMutation } from "../_generated/server";
 import { forgetConsentTurns } from "../lib/customerAppConsent";
 import { discardExpensePartUploads } from "../lib/partUploads";
-import { forgetTripMapLimit } from "../lib/tripMaps";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import {
   deleteStorageFile,
@@ -34,6 +33,7 @@ const stageDefinitions = [
   ["tripContacts", "tripContacts", "tripContact"],
   ["tripPhotos", "tripPhotos", "tripPhoto"],
   ["customerTripMaps", "customerTripMaps", "customerTripMap"],
+  ["customerTripMapUses", "customerTripMapUses", "customerTripMapUse"],
   ["travellerChecklists", "travellerChecklists", "travellerChecklist"],
   ["travellerChecklistStates", "travellerChecklistStates", "travellerChecklistState"],
   ["customerTripInvites", "customerTripInvites", "customerTripInvite"],
@@ -89,6 +89,12 @@ async function nextCascadeRows(
     return await ctx.db
       .query(tableName)
       .withIndex("by_jobCardId_and_createdAt", (q) => q.eq("jobCardId", jobCardId))
+      .take(JOB_CARD_CASCADE_PAGE_SIZE);
+  }
+  if (tableName === "customerTripMapUses") {
+    return await ctx.db
+      .query(tableName)
+      .withIndex("by_jobCardId_and_at", (q) => q.eq("jobCardId", jobCardId))
       .take(JOB_CARD_CASCADE_PAGE_SIZE);
   }
   if (tableName === "passportNameScanApplications") {
@@ -399,9 +405,6 @@ export const continueJobCardCascade = internalMutation({
         })
       );
       await flushDeferredNotificationCleanup(ctx, notifications);
-      if (args.stage === "customerTripMaps" && rows.length > 0) {
-        await forgetTripMapLimit(ctx, jobCardId);
-      }
       if (args.stage === "travellers") {
         // SAFETY: this stage only loads travellers rows.
         const travellerIds = rows.map((row) => row._id as Id<"travellers">);

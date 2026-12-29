@@ -1,10 +1,8 @@
-import { RateLimiter } from "@convex-dev/rate-limiter";
 import type { Infer } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { insertWithE2eOwnership } from "../crm/lib/e2eOwnership";
-import { rateLimiterComponent } from "./rateLimiterComponent";
 import { TRIP_MAP_FORMAT } from "./tripMapCut";
 import type { tripMapCutResultValidator } from "./tripMapValidators";
 
@@ -24,9 +22,16 @@ const MAX_ZOOM = 14;
 export const MAX_MAP_TILES = 400;
 /** A tour of 21 days needs about 9 MB. */
 export const MAX_MAP_BYTES = 20 * 1000 * 1000;
-/** Groups of one trip can have different plans. The one asked for longest ago goes. */
-export const MAX_MAPS_PER_TRIP = 4;
-export const MAX_NEW_MAPS_PER_TRIP_A_DAY = 6;
+/** Large trips have many groups, each with a plan of its own. */
+export const MAX_MAPS_PER_TRIP = 12;
+/** Of the pieces only one person asks for, their last ones stay. */
+export const MAX_MAPS_OF_ONE_PERSON = 2;
+export const MAX_NEW_MAPS_PER_PERSON_A_DAY = 2;
+export const MAX_NEW_MAPS_PER_TRIP_A_DAY = 20;
+/** Over all their trips. Room for a phone that fails half-way, many times. */
+export const MAX_DOWNLOADS_PER_PERSON_A_DAY = 20;
+/** For this long after someone asked for a piece, nobody else's asking can remove it. */
+export const ASKED_LATELY_MS = 7 * DAY;
 /** A piece nobody on the trip asked for in this time goes; asking again cuts it again. */
 export const KEEP_UNASKED_MS = 30 * DAY;
 /** `askedAt` is this exact, so opening a trip seldom writes. */
@@ -34,8 +39,12 @@ const ASKED_AT_GRAIN_MS = HOUR;
 
 /** An upload to storage may last two minutes, and the file is read during its upload. */
 export const CUT_MS = 100 * 1000;
+/** For a whole cut with its upload; storage itself allows an upload two minutes. */
+export const CUT_AND_UPLOAD_MS = 2 * MINUTE;
 /** After this a cut that has not reported is dead: its action was stopped. */
 export const CUT_LEASE_MS = 5 * MINUTE;
+/** When lost files are looked for once more, long after any upload can still arrive. */
+export const LAST_LOOK_MS = HOUR;
 /** The pause after each failed cut. After the last one the piece is given up for a day. */
 export const CUT_PAUSES_MS = [MINUTE, 10 * MINUTE, HOUR, 6 * HOUR];
 
@@ -43,8 +52,6 @@ export const CUT_PAUSES_MS = [MINUTE, 10 * MINUTE, HOUR, 6 * HOUR];
 export const TRIP_MAP_CONTENT_TYPE = "application/vnd.citius.trip-map";
 
 const SQUARE = /^(\d|1[0-4])\/(0|[1-9]\d{0,4})\/(0|[1-9]\d{0,4})$/;
-const NEW_MAP_LIMIT = "customerTripMap:new";
-const rateLimiter = new RateLimiter(rateLimiterComponent);
 
 function isSquare(square: string) {
   const [, z, x, y] = SQUARE.exec(square) ?? [];
@@ -66,11 +73,95 @@ export async function tripMapKey(squares: string[]) {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+type TripMap = Doc<"customerTripMaps">;
+type Asked = NonNullable<TripMap["askedBy"]>;
+
+/**
+ * Two people are enough: whoever's lists would remove the piece, at least one of the last two who
+ * asked is someone else.
+ */
+function withAsker(askedBy: Asked, person: string, now: number): Asked {
+  const others = askedBy.filter(({ at, who }) => who !== person && at + ASKED_LATELY_MS > now);
+  return [{ at: now, who: person }, ...others].slice(0, 2);
+}
+
+function noteAsker(map: TripMap, person: string, now: number) {
+  const askedBy = map.askedBy ?? [];
+  const lately = askedBy.filter(({ at }) => at + ASKED_AT_GRAIN_MS > now);
+  return lately.length >= 2 || lately.some(({ who }) => who === person)
+    ? null
+    : { askedAt: now, askedBy: withAsker(askedBy, person, now) };
+}
+
+/** An asker whose account is gone has no `who`, and counts as someone else for everybody. */
+function askedByAnother(map: TripMap, person: string | undefined, now: number) {
+  return (map.askedBy ?? []).some(
+    ({ at, who }) => at + ASKED_LATELY_MS > now && (who === undefined || who !== person)
+  );
+}
+
+function mapsOfTrip(ctx: MutationCtx, jobCardId: Id<"jobCards">) {
+  return ctx.db
+    .query("customerTripMaps")
+    .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
+    .collect();
+}
+
+/** Counts one use for a day, unless the person has had `most` of the kind. */
+async function countUse(
+  ctx: MutationCtx,
+  person: string,
+  most: number,
+  jobCardId?: Id<"jobCards">
+) {
+  const now = Date.now();
+  const used = await ctx.db
+    .query("customerTripMapUses")
+    .withIndex("by_authUserId_and_jobCardId_and_at", (q) =>
+      q
+        .eq("authUserId", person)
+        .eq("jobCardId", jobCardId)
+        .gt("at", now - DAY)
+    )
+    .take(most);
+  if (used.length >= most) {
+    return false;
+  }
+  const use = { at: now, authUserId: person, jobCardId };
+  const useId = await insertWithE2eOwnership(ctx, "customerTripMapUses", use);
+  await ctx.scheduler.runAfter(DAY, internal.customerTripMap.forgetUse, { useId });
+  return true;
+}
+
+export function countDownload(ctx: MutationCtx, person: string) {
+  return countUse(ctx, person, MAX_DOWNLOADS_PER_PERSON_A_DAY);
+}
+
+/** Whether this person may have one more piece cut for the trip today; if so it is counted. */
+async function countNewMap(ctx: MutationCtx, jobCardId: Id<"jobCards">, person: string) {
+  const now = Date.now();
+  const [today, maps] = await Promise.all([
+    ctx.db
+      .query("customerTripMapUses")
+      .withIndex("by_jobCardId_and_at", (q) => q.eq("jobCardId", jobCardId).gt("at", now - DAY))
+      .take(MAX_NEW_MAPS_PER_TRIP_A_DAY),
+    mapsOfTrip(ctx, jobCardId),
+  ]);
+  const inUse = maps.filter(
+    (map) => (map.state === "ready" || map.state === "waiting") && askedByAnother(map, person, now)
+  );
+  // With every place in use by others, a new piece would be cut only to be removed.
+  return (
+    today.length < MAX_NEW_MAPS_PER_TRIP_A_DAY &&
+    inUse.length < MAX_MAPS_PER_TRIP &&
+    (await countUse(ctx, person, MAX_NEW_MAPS_PER_PERSON_A_DAY, jobCardId))
+  );
+}
+
 /** The key of the trip's piece with these squares, which is cut if need be; null when refused. */
 export async function askForTripMap(
   ctx: MutationCtx,
-  jobCardId: Id<"jobCards">,
-  squares: string[]
+  { jobCardId, person, squares }: { jobCardId: Id<"jobCards">; person: string; squares: string[] }
 ) {
   const key = await tripMapKey(squares);
   const now = Date.now();
@@ -82,19 +173,22 @@ export async function askForTripMap(
     return null;
   }
   if (known && !(known.state === "gaveUp" && known.nextCutAt <= now)) {
-    if (known.askedAt + ASKED_AT_GRAIN_MS <= now) {
-      await ctx.db.patch("customerTripMaps", known._id, { askedAt: now });
+    const noted = noteAsker(known, person, now);
+    if (noted) {
+      await ctx.db.patch("customerTripMaps", known._id, noted);
     }
     return key;
   }
-  const { ok } = await rateLimiter.limit(ctx, NEW_MAP_LIMIT, {
-    config: { kind: "fixed window", period: DAY, rate: MAX_NEW_MAPS_PER_TRIP_A_DAY },
-    key: jobCardId,
-  });
-  if (!ok) {
+  if (!(await countNewMap(ctx, jobCardId, person))) {
     return null;
   }
-  const fresh = { askedAt: now, failedCuts: 0, nextCutAt: now, state: "waiting" as const };
+  const fresh = {
+    askedAt: now,
+    askedBy: withAsker(known?.askedBy ?? [], person, now),
+    failedCuts: 0,
+    nextCutAt: now,
+    state: "waiting" as const,
+  };
   if (known) {
     await ctx.db.patch("customerTripMaps", known._id, fresh);
   } else {
@@ -120,25 +214,63 @@ export async function removeTripMap(ctx: MutationCtx, map: Doc<"customerTripMaps
   }
 }
 
-/** With the trip gone, its count of new pieces goes too. Its pieces are the caller's to remove. */
-export async function forgetTripMapLimit(ctx: MutationCtx, jobCardId: Id<"jobCards">) {
-  await rateLimiter.reset(ctx, NEW_MAP_LIMIT, { key: jobCardId });
+/**
+ * With the account gone, its counts go, and its pieces forget who asked. That someone did is kept,
+ * so the piece stays for the others.
+ */
+export async function forgetTripMapPerson(
+  ctx: MutationCtx,
+  identityIds: string[],
+  jobCardIds: Id<"jobCards">[]
+) {
+  const uses = await Promise.all(
+    identityIds.map((authUserId) =>
+      ctx.db
+        .query("customerTripMapUses")
+        .withIndex("by_authUserId_and_jobCardId_and_at", (q) => q.eq("authUserId", authUserId))
+        .collect()
+    )
+  );
+  await Promise.all(uses.flat().map((use) => ctx.db.delete("customerTripMapUses", use._id)));
+  const maps = await Promise.all(
+    [...new Set(jobCardIds)].map((jobCardId) => mapsOfTrip(ctx, jobCardId))
+  );
+  const theirs = ({ who }: Asked[number]) => who !== undefined && identityIds.includes(who);
+  await Promise.all(
+    maps
+      .flat()
+      .filter((map) => map.askedBy?.some(theirs))
+      .map((map) =>
+        ctx.db.patch("customerTripMaps", map._id, {
+          askedBy: map.askedBy?.map((asked) => (theirs(asked) ? { at: asked.at } : asked)),
+        })
+      )
+  );
 }
 
-/** Of a trip's pieces, and of those that could not be made, the ones asked for last stay. */
-async function removeSurplus(ctx: MutationCtx, jobCardId: Id<"jobCards">) {
-  const maps = await ctx.db
-    .query("customerTripMaps")
-    .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
-    .collect();
-  const latestFirst = maps.sort((a, b) => b.askedAt - a.askedAt);
-  const surplus = [
-    ...latestFirst.filter(({ state }) => state === "ready").slice(MAX_MAPS_PER_TRIP),
-    ...latestFirst
-      .filter(({ state }) => state === "tooLarge" || state === "gaveUp")
-      .slice(MAX_MAPS_PER_TRIP),
-  ];
-  await Promise.all(surplus.map((map) => removeTripMap(ctx, map)));
+/**
+ * Makes room after a cut of `made`: first the older pieces only its asker wants, then the trip's
+ * oldest that nobody else asked for lately. When others use every place, the new piece goes.
+ */
+async function removeSurplus(ctx: MutationCtx, made: TripMap) {
+  const now = Date.now();
+  const person = made.askedBy?.[made.askedBy.length - 1]?.who;
+  const latestFirst = (await mapsOfTrip(ctx, made.jobCardId)).sort((a, b) => b.askedAt - a.askedAt);
+  const ready = latestFirst.filter(({ state }) => state === "ready");
+  const spare = ready.filter((map) => !askedByAnother(map, person, now));
+  const own = spare.filter(({ askedBy }) => person && askedBy?.some(({ who }) => who === person));
+  const surplus = new Set(own.slice(MAX_MAPS_OF_ONE_PERSON));
+  const oldestFirst = [
+    ...spare.filter(({ _id }) => _id !== made._id).reverse(),
+    ...ready.filter(({ _id }) => _id === made._id),
+  ].filter((map) => !surplus.has(map));
+  const over = Math.max(0, ready.length - surplus.size - MAX_MAPS_PER_TRIP);
+  const failed = latestFirst.filter(({ state }) => state === "tooLarge" || state === "gaveUp");
+  await Promise.all(
+    [...surplus, ...oldestFirst.slice(0, over), ...failed.slice(MAX_MAPS_PER_TRIP)].map((map) =>
+      removeTripMap(ctx, map)
+    )
+  );
 }
 
 async function cutUnderWay(ctx: MutationCtx) {
@@ -147,10 +279,19 @@ async function cutUnderWay(ctx: MutationCtx) {
 
 /** Starts the cut that has waited longest, unless one is under way: that one's end starts it. */
 export async function startNextCut(ctx: MutationCtx) {
-  if (await cutUnderWay(ctx)) {
+  const now = Date.now();
+  const underWay = await cutUnderWay(ctx);
+  if (underWay) {
+    const deadAt = underWay.startedAt + CUT_LEASE_MS;
+    if (deadAt <= now) {
+      // Left behind: ending it starts the next.
+      await endCut(ctx, underWay._id, { kind: "failed" });
+    } else {
+      // Its end starts the next. This is for the case that it never ends.
+      await ctx.scheduler.runAt(deadAt, internal.customerTripMap.startCut, {});
+    }
     return;
   }
-  const now = Date.now();
   const map = await ctx.db
     .query("customerTripMaps")
     .withIndex("by_state_and_nextCutAt", (q) => q.eq("state", "waiting").lte("nextCutAt", now))
@@ -189,7 +330,9 @@ export async function endCut(
   result: Infer<typeof tripMapCutResultValidator>
 ) {
   const cut = await ctx.db.get("customerTripMapCuts", cutId);
-  const map = cut && (await ctx.db.get("customerTripMaps", cut.mapId));
+  const named = cut && (await ctx.db.get("customerTripMaps", cut.mapId));
+  // A piece that is ready keeps its file, whatever a cut left behind says.
+  const map = named?.state === "waiting" ? named : null;
   const file =
     result.kind === "stored" ? await ctx.db.system.get("_storage", result.storageId) : null;
   if (map && result.kind === "stored" && file?.size === result.bytes) {
@@ -206,7 +349,7 @@ export async function endCut(
     }
   }
   if (map) {
-    await removeSurplus(ctx, map.jobCardId);
+    await removeSurplus(ctx, map);
   }
   if (cut) {
     await ctx.db.delete("customerTripMapCuts", cutId);
