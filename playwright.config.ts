@@ -117,14 +117,14 @@ function createSignedInConfig(environment: NodeJS.ProcessEnv): PlaywrightTestCon
       },
       {
         ...chromium,
-        dependencies: ["own buttons"],
+        dependencies: ["phone"],
         name: "budgets",
         testMatch: BUDGET_SPEC,
         workers: 1,
       },
       {
         ...chromium,
-        dependencies: ["budgets"],
+        dependencies: ["own buttons"],
         name: "writes",
         testMatch: WRITE_JOURNEYS,
       },

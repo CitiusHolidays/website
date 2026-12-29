@@ -71,9 +71,9 @@ running server. It picks free ports, builds in `.scratch/signed-in-crm` and igno
 | Option | What it does |
 |---|---|
 | `--group journeys` | Every sidebar button, form, list, record, tab, search command, notice, bell and link, per role |
-| `--group buttons` | Every button a Director has: on each page, behind its tabs and in a record of each list |
-| `--group own-buttons` | On each page, the buttons that each other role has and Directors do not, then performance budgets, then buttons that save with one press |
-| `--group phone` | The phone's bar and menu for every role, and every button of each page on a phone |
+| `--group buttons` | Every button and link a Director has: on each page, behind its tabs and in a record of each list |
+| `--group own-buttons` | On each page and in its records, the buttons and links that each other role has and Directors do not, then buttons that save with one press |
+| `--group phone` | The phone's bar and menu for every role, and every button of each page on a phone, then performance budgets |
 | `--group workflows` | Saves and handoffs, then unread counts |
 | `--grep <text>`, `--workers <n>` | Passed to Playwright |
 | `--serve` | Starts everything, prints the address and the password file, and waits for Ctrl+C |
@@ -85,9 +85,9 @@ running server. It picks free ports, builds in `.scratch/signed-in-crm` and igno
   `Hosted Quality` calls it, and `Required quality` fails unless all five passed.
   A failure keeps its traces, screenshots and server logs for seven days.
 - **Any page error, logged error or server error** fails the spec that met it (`e2e/helpers/faults.ts`).
-- **A new button** needs nothing: the two button groups find it, press it and fail with its name when
+- **A new button** needs nothing: the button groups find it, press it and fail with its name when
   nothing happens. They leave out buttons that save with one press, such as Approve (`WRITES` in
-  `e2e/helpers/everyButton.ts`). Those need a line in `writes.spec.ts` or a workflow spec.
+  `e2e/helpers/everyButton.ts`), and fail on one until `SAVED_BY` there names the spec that presses it.
 - **What a role should see** is read from the app's own menu and permission tables, so the journeys
   prove that buttons work, not that a role has the right ones. The `*permissions*` tests own that.
 - **A new page** fails until it has a record in `config/e2e/signed-in/company.ts` and a line in

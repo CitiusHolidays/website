@@ -44,7 +44,7 @@ const PROJECTS = {
   buttons: ["buttons"],
   journeys: ["journeys"],
   "own-buttons": ["writes"],
-  phone: ["phone"],
+  phone: ["budgets"],
   workflows: ["unread counts"],
 } as const;
 const PREFERRED_PORTS = [4310, 4311, 4300, 4312] as const;

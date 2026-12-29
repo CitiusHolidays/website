@@ -184,7 +184,9 @@ export async function expectLinkOpened(page: Page, href: string, pages: readonly
     throw new Error(`${href} is not a page this role can open`);
   }
   const open = searchParams.get("open");
-  if (!open || isRecordKind(open)) {
+  // On a phone the record covers its page, which a search by role then does not find.
+  const isBesideRecord = isRecordKind(open) && (page.viewportSize()?.width ?? 0) >= 1024;
+  if (!open || isBesideRecord) {
     await expectPageOpen(page, target);
   }
   if (!open) {

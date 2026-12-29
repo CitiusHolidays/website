@@ -27,9 +27,9 @@ jobs:
           - group: buttons
             label: Every button a Director has
           - group: own-buttons
-            label: Buttons of the other roles, approvals and budgets
+            label: Buttons of the other roles, and what saves
           - group: phone
-            label: Phone menus and buttons
+            label: Phone menus and buttons, then budgets
           - group: workflows
             label: Saves and handoffs
     steps:

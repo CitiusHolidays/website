@@ -4,7 +4,16 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import type { E2eRoleProfileKey } from "../fixtures/staffProfiles";
 import { followEveryLink, linksOf, withoutIds } from "./links";
-import { openPage, type WorkspacePage, workspaceMain, workspaceOf } from "./workspacePages";
+import {
+  hasRecordPages,
+  openPage,
+  openRow,
+  recordDrawer,
+  recordRows,
+  type WorkspacePage,
+  workspaceMain,
+  workspaceOf,
+} from "./workspacePages";
 
 /**
  * Buttons that write to the shared company, by the start of their name. One press here would change
@@ -59,13 +68,10 @@ const kindOf = (name: string) =>
     .replace(/^(Unread|Read) (?!·).*/, "$1 notice")
     .replace(/\d+|…/g, "0");
 
-/** In a table each row has the same buttons, named after its record. */
-const kindInTable = (name: string) => kindOf(name).replace(/^Open .*/, "Open");
-
 /** Every kind of button in a part that can be pressed now, by the name of the first of that kind. */
 async function everyKindOf(part: Locator) {
   const found = await part.locator("button").evaluateAll((buttons: HTMLElement[]) => {
-    const names = new Map<string, boolean>();
+    const names = new Set<string>();
     // A wide table draws its header twice, and only one copy takes the keyboard and the pointer.
     for (const button of [...buttons].sort((first, second) => second.tabIndex - first.tabIndex)) {
       delete button.dataset.press;
@@ -79,7 +85,7 @@ async function everyKindOf(part: Locator) {
         .replace(/\s+/g, " ")
         .trim();
       if (!(isChosen || isLeftOut || names.has(name))) {
-        names.set(name, button.closest("tbody tr") !== null);
+        names.add(name);
         // Marked, because its place among the buttons changes as the page goes on loading.
         button.dataset.press = name;
       }
@@ -87,8 +93,8 @@ async function everyKindOf(part: Locator) {
     return [...names];
   });
   const kinds = new Map<string, string>();
-  for (const [name, inTable] of found) {
-    const kind = inTable ? kindInTable(name) : kindOf(name);
+  for (const name of found) {
+    const kind = kindOf(name);
     kinds.set(kind, kinds.get(kind) ?? name);
   }
   return kinds;
@@ -439,4 +445,14 @@ export async function openMain(page: Page, target: WorkspacePage) {
   await openPage(page, target);
   await expect(workspaceMain(page).getByText(/^Loading /)).toHaveCount(0);
   return workspaceMain(page);
+}
+
+/** A list's first record as the part to press: its drawer, or its own page. */
+export async function openFirstRecord(page: Page, target: WorkspacePage, tab?: string) {
+  await openPage(page, target);
+  if (tab) {
+    await workspaceMain(page).getByRole("tab", { name: tab }).click();
+  }
+  await openRow(page, target.href, recordRows(page).first());
+  return hasRecordPages(target.href) ? workspaceMain(page) : recordDrawer(page);
 }

@@ -1,16 +1,8 @@
 import { expect } from "@playwright/test";
 import { test } from "../../fixtures/portalTest";
 import { companyRecordsOn, expectCompanyRecord } from "../../helpers/companyRecords";
-import { expectNothingDead, openMain } from "../../helpers/everyButton";
-import {
-  hasRecordPages,
-  openPage,
-  openRow,
-  recordDrawer,
-  recordRows,
-  workspaceMain,
-  workspaceOf,
-} from "../../helpers/workspacePages";
+import { expectNothingDead, openFirstRecord, openMain } from "../../helpers/everyButton";
+import { workspaceOf } from "../../helpers/workspacePages";
 
 /**
  * Presses every button a Director has and expects something to happen. What each opens is for the other
@@ -49,14 +41,9 @@ for (const target of workspaceOf("admin").pages) {
     }) => {
       test.setTimeout(120_000);
       const page = await openAs("admin", { saveData: true });
-      const pressed = await expectNothingDead(page, "admin", async () => {
-        await openPage(page, target);
-        if (record.tab) {
-          await workspaceMain(page).getByRole("tab", { name: record.tab }).click();
-        }
-        await openRow(page, target.href, recordRows(page).first());
-        return hasRecordPages(target.href) ? workspaceMain(page) : recordDrawer(page);
-      });
+      const pressed = await expectNothingDead(page, "admin", () =>
+        openFirstRecord(page, target, record.tab)
+      );
       expect(pressed.length).toBeGreaterThan(0);
     });
   }
