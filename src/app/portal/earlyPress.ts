@@ -105,9 +105,10 @@ function currentButton({ button, label, row }: HeldPress) {
       (link) =>
         link.getAttribute("href") === button.getAttribute("href") &&
         labelOf(link) === label &&
-        rowOf(link) === row
+        link.getClientRects().length > 0
     );
-    return same.find((link) => link.getClientRects().length > 0) ?? null;
+    // A row's words change when its figures arrive. Then only a link that has no double is followed.
+    return same.find((link) => rowOf(link) === row) ?? (same.length === 1 ? same[0] : null) ?? null;
   }
   if (button.isConnected) {
     return labelOf(button) === label && rowOf(button) === row ? button : null;

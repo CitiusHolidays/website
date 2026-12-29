@@ -382,6 +382,15 @@ describe("A link that is drawn again under the finger", () => {
     expect(followed).toEqual(["BaliOpen #open"]);
   });
 
+  test("Is still itself when the figures of its row have arrived", async () => {
+    const figure = (count: string) =>
+      `<ul><li>Attention${count}<a href="#late">Reissue</a></li></ul>`;
+    drawAgain(figure(""));
+    tapAcross("li a", figure("0"));
+    await aFewTries();
+    expect(followed).toEqual([" #late"]);
+  });
+
   test.each([
     ["another row", ROWS.replace("Bali", "Bern")],
     ["another address", ROWS.replaceAll("#open", "#other")],
