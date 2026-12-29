@@ -12,8 +12,14 @@ export function inbox(page: Page) {
   return page.getByRole("region", { name: "Your notifications" });
 }
 
-/** The same notice several times in a row is one closed row. Opens each, so every update is in reach. */
+/**
+ * The same notice several times in a row is one closed row. Opens each, so every update is in reach.
+ * Waits for the notices, or the words that there are none: a count taken while they load finds no row.
+ */
 export async function openRuns(page: Page) {
+  const notices = inbox(page).locator("li button").first();
+  const none = inbox(page).getByText(/^(?:You're all caught up|No notifications yet)$/);
+  await expect(notices.or(none)).toBeVisible();
   const closed = inbox(page).locator('li > button[aria-expanded="false"]');
   while ((await closed.count()) > 0) {
     await closed.first().click();

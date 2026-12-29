@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useRef, useState } from "react";
 import { useDialogPresence } from "@/components/portal/dialogPresence";
 import { PortalDialogOpenings } from "@/components/portal/PortalDialogPresence";
 import { usePortalToast } from "@/components/portal/PortalToast";
@@ -85,7 +85,7 @@ function PassportUploadForm({
   traveller,
 }: PassportUploadProps) {
   const toast = usePortalToast();
-  const [isUploading, startUpload] = useTransition();
+  const [isUploading, setIsUploading] = useState(false);
   const [passportForm, setPassportForm] = useState(EMPTY_PASSPORT_FORM);
   const [uploadError, setUploadError] = useState("");
   const { leaving } = useDialogPresence();
@@ -123,7 +123,8 @@ function PassportUploadForm({
     }
 
     setUploadError("");
-    startUpload(async () => {
+    setIsUploading(true);
+    const upload = async () => {
       const failure = await sendScan({
         encryptAndStorePassport,
         file,
@@ -132,6 +133,7 @@ function PassportUploadForm({
         mimeType,
         travellerId: String(traveller.id),
       });
+      setIsUploading(false);
       if (failure) {
         setUploadError(failure);
         if (!isWindowShown(WINDOW)) {
@@ -143,7 +145,8 @@ function PassportUploadForm({
         close();
       }
       toast.success("Passport scan uploaded and encrypted successfully.");
-    });
+    };
+    upload();
   };
 
   return (

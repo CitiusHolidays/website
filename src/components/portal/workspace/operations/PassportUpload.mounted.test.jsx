@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import { JSDOM } from "jsdom";
-import { Activity, act, useState } from "react";
+import { Activity, act, startTransition, useState } from "react";
 import { until } from "../../portalTestWaits";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
@@ -74,7 +74,7 @@ function Passports() {
   );
 }
 
-async function openPage() {
+async function openPage(page = <Passports />) {
   sent.length = 0;
   const container = document.createElement("div");
   document.body.append(container);
@@ -84,9 +84,7 @@ async function openPage() {
       root.render(
         <parts.PortalToastProvider>
           <parts.PortalConfirmProvider>
-            <Activity mode={mode}>
-              <Passports />
-            </Activity>
+            <Activity mode={mode}>{page}</Activity>
           </parts.PortalConfirmProvider>
         </parts.PortalToastProvider>
       )
@@ -209,4 +207,29 @@ test("A scan that ends while its page is away gives a notice, and its window is 
   await show("visible");
   await until(() => !openWindow());
   expect(openWindow()).toBeNull();
+});
+
+test("A link pressed while a scan is on its way is followed at once", async () => {
+  let go;
+  function Router() {
+    const [page, setPage] = useState("passport");
+    // The app's router moves inside a transition, as here.
+    go = () => startTransition(() => setPage("home"));
+    return (
+      <>
+        <p id="page">{page}</p>
+        <Activity mode={page === "passport" ? "visible" : "hidden"}>
+          <Passports />
+        </Activity>
+      </>
+    );
+  }
+  await openPage(<Router />);
+  await openFor(ASHA);
+  await upload();
+  await act(async () => go());
+  expect(document.querySelector("#page").textContent).toBe("home");
+  await fail();
+  await until(() => notices() !== "");
+  expect(notices()).toContain("Asha Rao: Sample service unavailable");
 });
