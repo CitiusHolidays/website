@@ -8,6 +8,7 @@ import { useFieldMessage } from "@/components/portal/formChecksContext";
 import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
 import { PortalDateInput } from "@/components/portal/PortalDateInput";
 import { usePortalToast } from "@/components/portal/PortalToast";
+import { useFormStillOpen } from "@/components/portal/useFormStillOpen";
 import { Button } from "@/components/ui/application-button";
 import { Checkbox } from "@/components/ui/application-checkbox";
 import { Input as StaffInput, Textarea as StaffTextarea } from "@/components/ui/application-field";
@@ -922,11 +923,12 @@ function QueryAttachmentsPanel({
   const { confirm } = usePortalConfirm();
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState("");
+  const targetId = entityId || queryId;
+  const isPanelOpen = useFormStillOpen(targetId || null);
 
   const handleUpload = async (event) => {
     const picked = Array.from(event.target.files || []);
     event.target.value = "";
-    const targetId = entityId || queryId;
     if (!(picked.length && targetId)) {
       return;
     }
@@ -942,7 +944,12 @@ function QueryAttachmentsPanel({
         idField,
       });
     } catch (err) {
-      setUploadError(mapMutationError(err, "Upload failed. Try again."));
+      const message = mapMutationError(err, "Upload failed. Try again.");
+      setUploadError(message);
+      // The upload goes on when the window is left or closed. Then only a notice can say that it failed.
+      if (!isPanelOpen(targetId)) {
+        toast.error(message);
+      }
     }
     setIsUploading(false);
   };

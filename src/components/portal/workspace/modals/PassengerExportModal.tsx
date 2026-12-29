@@ -3,6 +3,8 @@
 import type { Id } from "@convex/_generated/dataModel";
 
 import { Select } from "@/components/portal/PortalModalForm";
+import { usePortalToast } from "@/components/portal/PortalToast";
+import { useFormStillOpen } from "@/components/portal/useFormStillOpen";
 import { Button } from "@/components/ui/application-button";
 import type { PassengerExportKind } from "@/lib/portal/passengerExportContract";
 import { usePatchReducer } from "@/lib/portal/patchReducer";
@@ -170,6 +172,15 @@ export function PassengerExportModal({
   const [exportState, patchExportState] = usePatchReducer(PASSENGER_EXPORT_INITIAL);
   const { jobCardId, isExporting, error, verifiedPassportsOnly } = exportState;
   const passports = usePassengerExportCounts(exportKind);
+  const toast = usePortalToast();
+  const isWindowOpen = useFormStillOpen(open ? exportKind : null);
+  /** The server makes the file, so this window may be left or closed. Then only a notice can say what failed. */
+  const finish = (failure: string) => {
+    patchExportState({ error: failure, isExporting: false });
+    if (failure && !isWindowOpen(exportKind)) {
+      toast.error(failure);
+    }
+  };
   const hasChoice = hasPassportChoice(exportKind);
   const recentOperation = exportOperations?.find(
     (operation) =>
@@ -213,7 +224,7 @@ export function PassengerExportModal({
       jobCardId: jobCardId as Id<"jobCards">,
       verifiedPassportsOnly: hasChoice ? verifiedPassportsOnly : undefined,
     });
-    patchExportState({ error: nextError, isExporting: false });
+    finish(nextError);
   };
 
   const handleDownload = async () => {
@@ -222,7 +233,7 @@ export function PassengerExportModal({
     }
     patchExportState({ error: "", isExporting: true });
     const nextError = await downloadPassengerExport(getPassengerExportDownload, recentOperation.id);
-    patchExportState({ error: nextError, isExporting: false });
+    finish(nextError);
   };
 
   const statusLabel = exportStatusLabel(recentOperation);

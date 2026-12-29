@@ -1033,4 +1033,95 @@ describe("Mounted spreadsheet modal loading boundary", () => {
     await act(async () => root.unmount());
     container.remove();
   });
+
+  /** Uploads through a window beside a link to another page. `finish` ends the upload as failed. */
+  async function uploadBesideALink(windowFor, button) {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const followed = [];
+    let fail;
+    const commit = () =>
+      new Promise((_resolve, reject) => {
+        fail = reject;
+      });
+    await act(async () =>
+      root.render(
+        <PortalToastProvider>
+          <PortalConfirmProvider>
+            <a
+              href="/portal/queries"
+              onClick={(event) => {
+                event.preventDefault();
+                followed.push("queries");
+              }}
+            >
+              Queries
+            </a>
+            {windowFor(commit)}
+          </PortalConfirmProvider>
+        </PortalToastProvider>
+      )
+    );
+    await until(dialogIsIn);
+    await chooseFile("sheet.xlsx", await flightWorkbook());
+    await until(() => document.querySelector("dl"));
+    await chooseJobCard("JC-0001");
+    await until(() => !buttonNamed(document, button).disabled);
+    await act(async () => buttonNamed(document, button).click());
+    await until(() => fail);
+    return {
+      finish: () => act(async () => fail(new Error("Sample service unavailable"))),
+      followed,
+      pressLink: () => act(async () => container.querySelector("a").click()),
+      unmount: async () => {
+        await act(async () => root.unmount());
+        container.remove();
+      },
+    };
+  }
+
+  const jobCards = [{ id: "jobCards_1", jobCode: "JC-0001" }];
+  test.each([
+    [
+      "passenger",
+      "Upload Passengers",
+      (commit) => (
+        <PassengerImportModal
+          close={doNothing}
+          commitPassengerImport={commit}
+          jobCards={jobCards}
+          open
+          parseWorkbookFile={async () => ({ rows: [{ fullName: "Asha Rao", id: "row-1" }] })}
+          previewPassengerImport={returnEmptyPreview}
+        />
+      ),
+    ],
+    [
+      "flight",
+      "Upload Flights",
+      (commit) => (
+        <FlightImportModal close={doNothing} commitFlightImport={commit} jobCards={jobCards} open />
+      ),
+    ],
+  ])(
+    "A running %s import holds its page, and a notice says that it failed",
+    async (_kind, button, windowFor) => {
+      bookedChanges = null;
+      const { finish, followed, pressLink, unmount } = await uploadBesideALink(windowFor, button);
+      await pressLink();
+      expect(followed).toEqual([]);
+      expect(questionIsIn()).toBeFalsy();
+      await finish();
+      await until(() => document.querySelector("[data-sonner-toast]"));
+      expect(document.querySelector("[data-sonner-toast]").textContent).toContain(
+        "Sample service unavailable"
+      );
+      // The file is still chosen, so leaving now asks first.
+      await pressLink();
+      await until(questionIsIn);
+      expect(followed).toEqual([]);
+      await unmount();
+    }
+  );
 });

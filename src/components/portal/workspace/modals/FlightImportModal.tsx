@@ -230,6 +230,7 @@ export function FlightImportModal({
     close();
   };
   const { requestClose } = useUnsavedChangesGuard({
+    busy: () => isSaving,
     close: closeAndReset,
     unsaved: Boolean(fileName) && !isSaving,
   });
@@ -268,7 +269,9 @@ export function FlightImportModal({
       );
       closeAndReset();
     } catch (err) {
-      patchFlightState({ error: formatConvexError(err, "Flight import failed.") });
+      const message = formatConvexError(err, "Flight import failed.");
+      toast.error(message);
+      patchFlightState({ error: message });
     }
     patchFlightState({ isSaving: false });
   };

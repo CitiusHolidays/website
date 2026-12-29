@@ -194,6 +194,7 @@ function usePassengerImportModal({
     close();
   };
   const { requestClose } = useUnsavedChangesGuard({
+    busy: () => isSaving,
     close: closeAndReset,
     unsaved: Boolean(fileName) && !(isSaving || reconciliation),
   });
@@ -311,7 +312,9 @@ function usePassengerImportModal({
         toast.success(message);
       }
     } catch (err) {
-      patchImportState({ error: formatConvexError(err, "Import failed.") });
+      const message = formatConvexError(err, "Import failed.");
+      toast.error(message);
+      patchImportState({ error: message });
     }
     patchImportState({ importProgress: null, isSaving: false });
   };
