@@ -202,6 +202,7 @@ const cutsOf = (world: World) => world.asked.filter(({ url }) => url === `${WORL
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW });
   vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
 });
 afterEach(async () => {
   // What is still under way ends before the next test; what is only planned never starts.
@@ -992,6 +993,7 @@ describe("heights for the hills", () => {
     ["it never answers", () => new Promise<Response>(() => undefined)],
     ["not a picture", () => new Response("<html>")],
     ["trouble, with a picture", () => new Response(pictureOf(), { status: 500 })],
+    ["it points elsewhere", () => new Response(null, { headers: { Location: "/x" }, status: 302 })],
     ["another width", () => png(pictureOf(40, [512, 256]))],
     ["another height", () => png(pictureOf(40, [256, 512]))],
     ["more behind the picture", () => png(Uint8Array.from([...pictureOf(), 1]))],
@@ -1032,6 +1034,90 @@ describe("heights for the hills", () => {
     expect(map.index.heights?.map(([square]) => square)).toEqual(["11/1/2", "9/0/1"]);
   });
 
+  test("heights that never answer hold up only themselves, and a log line counts them", async () => {
+    const heights = Array.from({ length: 60 }, (_, index) => `9/${index}/0`);
+    const silent = heights.filter((_square, index) => index % 6 === 0).slice(0, 8);
+    const { map } = await fileWith(
+      async (square) => {
+        if (silent.includes(square)) {
+          return await new Promise<Response>(() => undefined);
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        return png();
+      },
+      { heights }
+    );
+    expect(map.index.heights).toHaveLength(heights.length - silent.length);
+    // How many, and nothing about whose.
+    expect(vi.mocked(console.warn).mock.calls).toEqual([
+      ["Heights left out of a trip map: 8 of 60"],
+    ]);
+  });
+
+  test("one that failed is tried once more, and a whole set says nothing in the log", async () => {
+    const failed = new Set<string>();
+    const { map } = await fileWith((square) => {
+      if (failed.has(square)) {
+        return png();
+      }
+      failed.add(square);
+      return new Response(null, { status: 503 });
+    });
+    expect(map.index.heights).toHaveLength(HILLS.length);
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  test("after a failed cut the map is made without heights, so they cannot cost it", async () => {
+    const { t, tripOf } = await open();
+    // Slow enough that the squares and the heights together take longer than a cut may.
+    const world = playWorld(
+      worldFile({ gap: 70_000, more: MORE_SQUARES.length }),
+      async ({ url }) => {
+        if (url.startsWith(HEIGHTS)) {
+          return await new Promise<Response>(() => undefined);
+        }
+        await new Promise((resolve) => setTimeout(resolve, 18_000));
+      }
+    );
+    play(t, world);
+    const key = await keyOf(askFor(t, "asha", tripOf.asha, HILLS, MORE_SQUARES));
+    await pass(2 * CUT_AND_UPLOAD_MS + (CUT_PAUSES_MS[0] ?? 0), 400);
+    expect((await rows(t)).maps.map(({ failedCuts, state }) => [state, failedCuts])).toEqual([
+      ["ready", 1],
+    ]);
+    const response = await download(t, "asha", tripOf.asha, key);
+    const map = readTripMap(new Uint8Array(await response.arrayBuffer()));
+    expect(map.index).not.toHaveProperty("heights");
+    expect(map.index.tiles).toHaveLength(MORE_SQUARES.length);
+    expect(vi.mocked(console.warn).mock.calls).toEqual([
+      ["Heights left out of a trip map: 3 of 3"],
+      ["Heights left out of a trip map: 3 of 3"],
+    ]);
+  });
+
+  test("a redirect is not followed, from neither source", async () => {
+    const { t, tripOf } = await open();
+    const world = play(
+      t,
+      playWorld(
+        worldFile(),
+        heightsFrom(() => png())
+      )
+    );
+    const modes = new Set<RequestRedirect | undefined>();
+    const inner = globalThis.fetch;
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+      if (url.startsWith(WORLD) || url.startsWith(HEIGHTS)) {
+        modes.add(init?.redirect);
+      }
+      return inner(url, init);
+    });
+    await askFor(t, "asha", tripOf.asha, HILLS);
+    await cutAll(t);
+    expect(world.asked.length).toBeGreaterThan(HILLS.length);
+    expect([...modes]).toEqual(["manual"]);
+  });
+
   test("heights over the size are left out from the highest zoom down, never the map", async () => {
     const large = pictureOf(200_000);
     const deep = Array.from({ length: 60 }, (_, index) => `12/${index}/0`);
@@ -1049,6 +1135,23 @@ describe("heights for the hills", () => {
     const full = await fileWith(() => png(large), { file: worldFile({ town }), heights: low });
     expect(full.bytes.length).toBeLessThanOrEqual(MAX_MAP_BYTES);
     expect(full.map.index.heights).toHaveLength(4);
+  });
+
+  test("a low zoom that arrives last still has its place before the highest", async () => {
+    const deep = Array.from({ length: 60 }, (_, index) => `12/${index}/0`);
+    const { bytes, map } = await fileWith(
+      async (square) => {
+        if (square === "8/0/0") {
+          await new Promise((resolve) => setTimeout(resolve, 3000));
+        }
+        return png(pictureOf(200_000));
+      },
+      { heights: ["8/0/0", ...deep] }
+    );
+    const kept = map.index.heights?.map(([square]) => square) ?? [];
+    expect(kept).toContain("8/0/0");
+    expect(kept.length).toBeLessThan(deep.length);
+    expect(bytes.length).toBeLessThanOrEqual(MAX_HEIGHTS_BYTES + 100_000);
   });
 
   test("with heights there are still at most four requests at once, to both sources together", async () => {

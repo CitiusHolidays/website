@@ -16,6 +16,7 @@ export const MAX_HEIGHTS_BYTES = 10 * 1000 * 1000;
 export const HEIGHTS_MS = 20_000;
 const PATIENCE_MS = 6000;
 const TRIES = 2;
+const RETRY_PAUSE_MS = 1000;
 /** The most one entry of the index can take: `["12/4095/4095",20000000,262144],` */
 const INDEX_ENTRY_BYTES = 40;
 
@@ -57,15 +58,21 @@ function isHeightPicture(bytes: Uint8Array) {
   return false;
 }
 
+/** Says nothing of a trip or a traveller. */
+export function logHeightsLeftOut(leftOut: number, wanted: number) {
+  console.warn(`Heights left out of a trip map: ${leftOut} of ${wanted}`);
+}
+
+/** Null when there is none to be had; an error when another try may help. */
 async function fetchHeight(requests: Requests, square: string, until: number) {
-  return await requests.ask(
+  const asked = requests.ask(
     `${SOURCE}/${square}.png`,
-    { patience: PATIENCE_MS, tries: TRIES, until },
+    { patience: PATIENCE_MS, tries: 1, until },
     async (answer) => {
       if (answer.status >= 400 && answer.status < 500 && answer.status !== 429) {
         throw new WorldRefused(`There is no height ${square}`);
       }
-      if (answer.status !== 200 || answer.redirected) {
+      if (answer.status !== 200) {
         throw new Error(`The source of the heights answered ${answer.status}`);
       }
       const bytes = await readUpTo(answer, MAX_HEIGHT_BYTES);
@@ -76,37 +83,80 @@ async function fetchHeight(requests: Requests, square: string, until: number) {
       return bytes.slice();
     }
   );
+  return await asked.catch((error) => {
+    if (error instanceof WorldRefused) {
+      return null;
+    }
+    throw error;
+  });
 }
 
 const zoomOf = (square: string) => Number(square.split("/")[0]);
 
 /**
- * Those of the wanted heights (sorted "z/x/y") that can be had in time and in `room` bytes with
- * their entries in the index. The lowest zooms come first, so what does not fit is of the highest.
+ * Holds the pictures that fit in `room` bytes with their entries in the index. When there are too
+ * many the last in order go, whatever order they arrived in, and no later one is taken any more.
+ */
+function shelf(room: number) {
+  const held = new Map<number, Height>();
+  let left = room;
+  let end = Number.POSITIVE_INFINITY;
+  return {
+    held,
+    put(index: number, height: Height) {
+      if (index >= end) {
+        return;
+      }
+      held.set(index, height);
+      left -= height.picture.length + INDEX_ENTRY_BYTES;
+      while (left < 0) {
+        end = Math.max(...held.keys());
+        left += (held.get(end)?.picture.length ?? 0) + INDEX_ENTRY_BYTES;
+        held.delete(end);
+      }
+    },
+    takes: (index: number) => index < end,
+  };
+}
+
+/**
+ * Those of the wanted heights (sorted "z/x/y") that can be had in time and in `room` bytes. The
+ * lowest zooms come first, so what does not fit is of the highest.
  */
 export async function fetchHeights(requests: Requests, wanted: string[], room: number) {
   const until = Date.now() + HEIGHTS_MS;
-  const lowestFirst = [...wanted].sort((a, b) => zoomOf(a) - zoomOf(b));
-  const heights: Height[] = [];
-  const ahead: Promise<Uint8Array<ArrayBuffer> | null>[] = [];
-  let left = Math.min(room, MAX_HEIGHTS_BYTES);
-  let next = 0;
-  for (const square of lowestFirst) {
-    // Asked for in order and never more than may run at once, so few are held beyond the room.
-    for (const later of lowestFirst.slice(next, next + MAX_REQUESTS_AT_ONCE - ahead.length)) {
-      ahead.push(fetchHeight(requests, later, until).catch(() => null));
-      next += 1;
-    }
-    // biome-ignore lint/performance/noAwaitInLoops: whether one fits depends on those before it.
-    const picture = await ahead.shift();
-    left -= picture ? picture.length + INDEX_ENTRY_BYTES : 0;
-    if (left < 0 || Date.now() >= until) {
-      break;
-    }
-    if (picture) {
-      heights.push({ picture, square });
+  const { held, put, takes } = shelf(Math.min(room, MAX_HEIGHTS_BYTES));
+  const waiting = [...wanted]
+    .sort((a, b) => zoomOf(a) - zoomOf(b))
+    .map((square, index) => ({ index, square, turn: 1 }));
+
+  async function tryOne({ index, square, turn }: (typeof waiting)[number]) {
+    try {
+      if (turn > 1) {
+        await new Promise((resolve) => setTimeout(resolve, RETRY_PAUSE_MS));
+      }
+      const picture = await fetchHeight(requests, square, until);
+      if (picture) {
+        put(index, { picture, square });
+      }
+    } catch {
+      // Behind all others, so one that does not answer holds up only itself.
+      if (turn < TRIES) {
+        waiting.push({ index, square, turn: turn + 1 });
+      }
     }
   }
-  // Those still under way are not waited for by the map, and end by themselves in time.
-  return heights.sort((a, b) => (a.square < b.square ? -1 : 1));
+  async function work() {
+    for (let next = waiting.shift(); next && Date.now() < until; next = waiting.shift()) {
+      if (takes(next.index)) {
+        // biome-ignore lint/performance/noAwaitInLoops: each worker asks for one at a time.
+        await tryOne(next);
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: MAX_REQUESTS_AT_ONCE }, work));
+  if (held.size < wanted.length) {
+    logHeightsLeftOut(wanted.length - held.size, wanted.length);
+  }
+  return [...held.values()].sort((a, b) => (a.square < b.square ? -1 : 1));
 }

@@ -172,7 +172,8 @@ time. OpenFreeMap sees the app's name in the User-Agent and nothing of a travell
 The app can also name the heights that make the hills. They come from the open Terrain Tiles on
 Amazon S3 under the same rules (`convex/lib/tripMapHeights.ts`) and lie in the same file. The map
 never fails for them: a height that is slow, missing, broken or too much is left out, the highest
-zoom first. Such a piece stays without them until it is cut again.
+zoom first, and after a failed cut the next is made without any. Such a piece stays without them until
+it is cut again.
 
 - *Who.* `ask`, `get` and `GET /customer/trip-map` each check that the trip is open to the caller, as
   every read of the trip does. The route sends the file itself: a storage address works for anyone

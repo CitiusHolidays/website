@@ -4,6 +4,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { insertWithE2eOwnership } from "../crm/lib/e2eOwnership";
 import { TRIP_MAP_FORMAT } from "./tripMapCut";
+import { logHeightsLeftOut } from "./tripMapHeights";
 import type { tripMapCutResultValidator } from "./tripMapValidators";
 
 /**
@@ -351,10 +352,16 @@ export async function startNextCut(ctx: MutationCtx) {
   if (!map) {
     return;
   }
+  const wanted = map.heights ?? [];
+  // The heights may be what took the time, so after a failed cut the map comes first, and flat.
+  const heights = map.failedCuts > 0 ? [] : wanted;
+  if (heights.length < wanted.length) {
+    logHeightsLeftOut(wanted.length, wanted.length);
+  }
   const cutId = await ctx.db.insert("customerTripMapCuts", { mapId: map._id, startedAt: now });
   await ctx.scheduler.runAfter(0, internal.customerTripMap.cut, {
     cutId,
-    heights: map.heights ?? [],
+    heights,
     squares: map.tiles,
   });
   await ctx.scheduler.runAfter(CUT_LEASE_MS, internal.customerTripMap.clearAfterCut, {
