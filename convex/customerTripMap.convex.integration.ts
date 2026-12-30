@@ -577,8 +577,10 @@ describe("limits", () => {
       t,
       playWorld(worldFile(), () => new Response(null, { status: 404 }))
     );
-    const mover = await guest(t, jobCardId, "mover");
-    const other = await guest(t, jobCardId, "other");
+    const [mover, other] = await Promise.all([
+      guest(t, jobCardId, "mover"),
+      guest(t, jobCardId, "other"),
+    ]);
     await mover.ask(junk(1));
     await cutAll(t);
     for (const pause of CUT_PAUSES_MS) {
