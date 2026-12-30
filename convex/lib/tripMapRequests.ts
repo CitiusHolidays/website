@@ -70,6 +70,8 @@ export function openRequests(endsAt: number) {
       }
       const answer = await fetch(url, {
         headers: { ...headers, "User-Agent": AGENT },
+        // Both sources answer themselves; no other address is ever asked.
+        redirect: "manual",
         signal: stop.signal,
       });
       try {
