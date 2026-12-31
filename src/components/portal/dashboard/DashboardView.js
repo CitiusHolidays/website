@@ -291,13 +291,14 @@ function HomeRow({ home, ids }) {
  * On these homes a queue that is often empty stands above the rest. Its place is tall while it loads
  * and one line when nothing waits, so what follows is drawn once it has answered and never moves.
  */
-const ANSWERS_FIRST = { finance: ["overdue", "decisions"] };
+const ANSWERS_FIRST = { finance: new Set(["overdue", "decisions"]) };
 
 /** The rows that can stand where they will stay. Once all could, they stay, also while one retries. */
 function useSteadyRows(rows, personaId, isWaiting) {
   const [steadyHome, setSteadyHome] = useState(null);
-  const first = ANSWERS_FIRST[personaId] ?? [];
-  const waitsAt = rows.findIndex((ids) => ids.some((id) => first.includes(id) && isWaiting(id)));
+  const waitsAt = rows.findIndex((ids) =>
+    ids.some((id) => ANSWERS_FIRST[personaId]?.has(id) && isWaiting(id))
+  );
   if (steadyHome !== personaId && waitsAt === -1) {
     setSteadyHome(personaId);
   }
