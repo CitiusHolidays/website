@@ -12,6 +12,8 @@ import {
   toYoutubeEmbedUrl,
 } from "../trails";
 
+const NAMED_SEASON = /\b20(?:26|27)\b/;
+
 const PUBLIC_TRAIL_SLUGS = [
   "kailash-mansarovar-14day",
   "kailash-aerial-3day",
@@ -56,7 +58,7 @@ describe("Public trail catalog", () => {
     }
     const [kailash] = groupTrailsForHub(getTrailsForHub());
     expect(kailash.label).toBe("Kailash Mansarovar, dates TBD");
-    expect(JSON.stringify([TRAILS, kailash.label])).not.toMatch(/\b20(?:26|27)\b/);
+    expect(JSON.stringify([TRAILS, kailash.label])).not.toMatch(NAMED_SEASON);
   });
 
   test("Preserves hub group ordering and URL helper behavior", () => {
