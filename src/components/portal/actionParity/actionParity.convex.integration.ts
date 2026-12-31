@@ -4,6 +4,7 @@ import { ConvexError } from "convex/values";
 import { convexTest } from "convex-test";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { KNOWN_GAPS } from "./knownGaps";
+import { noticeProblems } from "./noticeReaders";
 import { offeredActions } from "./offeredActions";
 import { ACTIONS_WITHOUT_A_SAVE, RECORD_ACTIONS, type RecordActionCheck } from "./recordActions";
 import {
@@ -98,6 +99,7 @@ async function findProblems(kind: RecordKind) {
   const colleagues: Colleagues = await t.run((ctx) => insertColleagues(ctx));
   const found = new Map<string, { cases: string[]; problem: Problem }>();
   const offeredIds = new Set<string>();
+  const lostNotices = new Set<string>();
   const actions = Object.entries<RecordActionCheck>(RECORD_ACTIONS[kind]);
   // One person after the other: they share the database, and a try holds it until it is undone.
   for (const label of PEOPLE) {
@@ -125,6 +127,9 @@ async function findProblems(kind: RecordKind) {
         const refusal = await refusalOf(async (undo) => {
           await actor.mutation(async (ctx) => {
             await save(ctx, id, colleagues);
+            for (const lost of await noticeProblems(ctx)) {
+              lostNotices.add(lost);
+            }
             undo();
           });
         });
@@ -138,7 +143,7 @@ async function findProblems(kind: RecordKind) {
       }
     }
   }
-  return { found, offeredIds };
+  return { found, lostNotices, offeredIds };
 }
 
 function report(found: Awaited<ReturnType<typeof findProblems>>["found"]) {
@@ -167,7 +172,7 @@ describe("What a screen offers is what the server accepts", () => {
   test.each(RECORD_KINDS)(
     "%s",
     async (kind) => {
-      const { found, offeredIds } = await findProblems(kind);
+      const { found, lostNotices, offeredIds } = await findProblems(kind);
       const known = new Set([
         ...Object.keys(RECORD_ACTIONS[kind]),
         ...Object.keys(ACTIONS_WITHOUT_A_SAVE[kind]),
@@ -180,6 +185,7 @@ describe("What a screen offers is what the server accepts", () => {
         Object.keys(RECORD_ACTIONS[kind]).filter((id) => !offeredIds.has(id)),
         `Nobody was offered this ${kind} action, so it was not checked. Add the state that shows it to world.fixture.ts, or remove the action from recordActions.ts.`
       ).toEqual([]);
+      expect([...lostNotices].sort()).toEqual([]);
       expect(report(found).join("\n\n")).toBe("");
     },
     60_000
