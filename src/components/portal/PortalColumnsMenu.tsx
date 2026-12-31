@@ -95,7 +95,7 @@ export function PortalColumnsMenu({
       align="right"
       aria-label="Columns"
       className="rounded-xl"
-      contentClassName="flex max-h-[min(70vh,34rem)] min-w-64 flex-col overflow-y-auto p-1.5"
+      contentClassName="flex max-h-[min(70vh,34rem)] min-w-64 flex-col p-1.5"
       focusFirst
       onOpenChange={setOpen}
       open={open}
@@ -106,7 +106,7 @@ export function PortalColumnsMenu({
         </button>
       )}
     >
-      <ul>
+      <ul className="min-h-24 flex-1 overflow-y-auto">
         {columns.map((column, index) => (
           <ColumnRow
             column={column}

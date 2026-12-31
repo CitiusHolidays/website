@@ -68,10 +68,10 @@ function SavedLayouts({
     }
   };
   return (
-    <div className="mt-1.5 border-brand-border border-t pt-1.5">
+    <div className="mt-1.5 shrink-0 border-brand-border border-t pt-1.5">
       <p className="px-2 py-1 font-semibold text-brand-dark text-sm">Saved layouts</p>
       {layouts?.length ? (
-        <ul>
+        <ul className="max-h-28 overflow-y-auto">
           {layouts.map((layout) => (
             <li className="flex items-center gap-1" key={layout.id}>
               <button
