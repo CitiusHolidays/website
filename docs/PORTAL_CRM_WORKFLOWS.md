@@ -657,6 +657,10 @@ An expense that is rejected, or that Finance sends back with Request Details, is
 
 Expense form labels should use Category with the `Select category...` placeholder. Do not reintroduce Expense Head terminology in portal forms.
 
+## Recovery
+
+**Recovery** (`/portal/recovery`) lists work that stopped before it was done: imports, exports, Job Card clean-up, email, reminders and passport clean-up. There is one choice of kind and one list, with names on the left and the chosen one explained on the right; on a phone it opens under its row. It reads what each workflow already records (`convex/crm/recovery.ts`, failed email in `convex/crm/emailRetry.ts`) and offers only the retry that workflow has. A role sees a kind only when its own pages already open that work, and a test proves it for every role. The list never says that nothing is stuck before the server answered.
+
 ## Portal chrome
 
 Portal z-index values are centralized in `src/lib/portal/zIndex.ts`.

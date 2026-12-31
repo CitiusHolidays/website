@@ -225,6 +225,7 @@ Inventory: `src/lib/portal/constants.js`; visibility: `navItemAllowed` in
 | Notifications (`/portal/activity`) | Me | Every allowed login; `view:emailDeliveryStatus` adds the closed email delivery row |
 | Leave (`/portal/employees-on-leave`), Office check-in, Expenses | Me / Finance | Every internal role (baseline permissions) |
 | Travel schedule (`/portal/travel-schedule`) | Me | Every internal login; not external tour managers |
+| Recovery (`/portal/recovery`, `?kind=`) | Administration | Whoever may already start, read or retry one of its kinds (`convex/crm/recoveryKinds.ts`): every role but Contracting, Contracting Cement, Finance, Sales, Sales Cement and Tour Manager |
 | All Sales Queries (`/portal/queries`) | Enquiries | Admin, Directors, Director Cement, Sales, Sales Head, Sales Cement, Contracting, Contracting Head, Contracting Cement, Accounts Head, Operations Head, Ticketing, Head of Ticketing |
 | Inbound Leads (`/portal/inbound-leads`) | Enquiries | Sidebar: Admin, Directors, Director Cement, Sales, Sales Head (`permissions.js`). Server: same (`convex/crm/inboundQueryIntents.ts`) |
 | Pipeline (`/portal/pipeline`) | Enquiries | `manage:queries` or `view:contracting` (`permissions.js`) |

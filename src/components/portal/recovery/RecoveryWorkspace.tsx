@@ -7,37 +7,41 @@ import { usePortalServerAccess } from "@/components/portal/PortalAccessContext";
 import { PortalPageMessage } from "@/components/portal/PortalPageMessage";
 import { PortalSelectFilter } from "@/components/portal/PortalSelectFilter";
 import { Button } from "@/components/ui/application-button";
-import { RecoveryRows } from "./RecoveryRows";
+import { RecoveryLoadingPanes, RecoveryPanes } from "./RecoveryPanes";
 import { KIND_LABELS, NOTHING_WORDS } from "./recoveryWords";
 import { useRecoveryList, useRetry } from "./useRecovery";
 
 function RecoveryOfKind({ kind }: { kind: RecoveryKind }) {
   const { canLookBack, lookBack, looking, rows } = useRecoveryList(kind);
   const { busyId, press } = useRetry();
-  const nothing = rows?.length === 0;
+  const more =
+    canLookBack || looking ? (
+      <div className="flex justify-center py-3">
+        <Button
+          aria-busy={looking || undefined}
+          className="portal-small-btn"
+          disabled={looking}
+          focusableWhenDisabled
+          onClick={lookBack}
+          type="button"
+        >
+          {looking ? "Looking…" : "Look further back"}
+        </Button>
+      </div>
+    ) : null;
   return (
     <section aria-busy={rows ? undefined : true} aria-label={KIND_LABELS[kind]}>
       <p className="sr-only" role="status">
         {rows ? `${rows.length} stuck` : "Loading"}
       </p>
-      {nothing ? (
-        <p className="py-10 text-center text-brand-muted text-sm">
-          {canLookBack ? "Nothing recent is stuck." : NOTHING_WORDS[kind]}
-        </p>
-      ) : (
-        <RecoveryRows busyId={busyId} onRetry={press} rows={rows} />
-      )}
-      {rows && (canLookBack || looking) ? (
-        <div className="flex justify-center border-brand-border border-t py-3">
-          <Button
-            aria-busy={looking || undefined}
-            className="portal-small-btn"
-            disabled={looking}
-            onClick={lookBack}
-            type="button"
-          >
-            {looking ? "Looking…" : "Look further back"}
-          </Button>
+      {rows ? null : <RecoveryLoadingPanes />}
+      {rows && rows.length > 0 ? (
+        <RecoveryPanes busyId={busyId} more={more} onRetry={press} rows={rows} />
+      ) : null}
+      {rows?.length === 0 ? (
+        <div className="py-10 text-center text-brand-muted text-sm">
+          <p>{canLookBack ? "Nothing recent is stuck." : NOTHING_WORDS[kind]}</p>
+          {more}
         </div>
       ) : null}
     </section>

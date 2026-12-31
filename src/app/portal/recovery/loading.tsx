@@ -1,4 +1,4 @@
-import { RecoveryRowsLoading } from "@/components/portal/recovery/RecoveryRows";
+import { RecoveryLoadingPanes } from "@/components/portal/recovery/RecoveryPanes";
 
 export default function RecoveryLoading() {
   return (
@@ -12,7 +12,7 @@ export default function RecoveryLoading() {
         </div>
         <span aria-hidden className="block h-11 rounded-xl border border-brand-border sm:w-56" />
       </div>
-      <RecoveryRowsLoading />
+      <RecoveryLoadingPanes />
     </div>
   );
 }

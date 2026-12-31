@@ -1,0 +1,192 @@
+import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
+import { getFunctionName } from "convex/server";
+import { JSDOM } from "jsdom";
+import { act } from "react";
+
+const nothing = () => undefined;
+const dom = new JSDOM("<!doctype html><html><body></body></html>", {
+  pretendToBeVisual: true,
+  url: "https://citius.test/portal/recovery",
+});
+const calls = [];
+const loads = [];
+let wide = true;
+let page;
+let kind = "email";
+let access;
+let parts;
+let root;
+
+const email = (id, state = "ready") => ({
+  eventId: id,
+  failures: [{ count: 1, reason: "service_busy" }],
+  href: "/portal/queries",
+  retry: { count: state === "ready" ? 1 : 0, state },
+  title: `Update ${id}`,
+  updatedAt: 1000,
+});
+
+beforeAll(async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, window: dom.window });
+  for (const name of [
+    "document",
+    "Element",
+    "Event",
+    "HTMLElement",
+    "KeyboardEvent",
+    "MouseEvent",
+    "MutationObserver",
+    "Node",
+  ]) {
+    globalThis[name] = dom.window[name];
+  }
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: dom.window.navigator,
+  });
+  dom.window.matchMedia = () => ({
+    addEventListener: nothing,
+    matches: wide,
+    removeEventListener: nothing,
+  });
+  globalThis.matchMedia = dom.window.matchMedia;
+  globalThis.requestAnimationFrame = (callback) => setTimeout(callback, 0);
+  globalThis.cancelAnimationFrame = clearTimeout;
+  mock.module("convex/react", () => ({
+    useAction: () => async () => undefined,
+    useMutation: (reference) => (args) => {
+      calls.push([getFunctionName(reference), args]);
+      return Promise.resolve({ queued: 1 });
+    },
+    usePaginatedQuery: (_reference, args) =>
+      args === "skip"
+        ? { loadMore: nothing, results: [], status: "LoadingFirstPage" }
+        : { loadMore: (count) => loads.push(count), ...page },
+  }));
+  mock.module("next/navigation", () => ({
+    usePathname: () => "/portal/recovery",
+    useRouter: () => ({ replace: nothing }),
+    useSearchParams: () => new URLSearchParams({ kind }),
+  }));
+  mock.module("@/components/portal/PortalAccessContext", () => ({
+    usePortalServerAccess: () => access,
+  }));
+  const loaded = await Promise.all([
+    import("react-dom/client"),
+    import("@/components/portal/PortalToast"),
+    import("./RecoveryWorkspace"),
+  ]);
+  parts = Object.assign({}, ...loaded, { Page: loaded[2].default });
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+  calls.length = 0;
+  loads.length = 0;
+});
+afterAll(() => {
+  mock.restore();
+  dom.window.close();
+});
+
+const draw = () =>
+  act(async () =>
+    root.render(
+      <parts.PortalToastProvider>
+        <parts.Page />
+      </parts.PortalToastProvider>
+    )
+  );
+async function open(next, over = {}) {
+  ({ kind = "email", wide = true } = over);
+  access = over.access ?? { allowed: true, permissions: [], roles: ["Admin"] };
+  page = next;
+  root = parts.createRoot(document.body.appendChild(document.createElement("main")));
+  await draw();
+}
+const text = () => document.querySelector("main").textContent;
+const names = () => [...document.querySelectorAll("[data-recovery-name]")];
+const retryButton = () => document.querySelector('[aria-label^="Send again"]');
+const key = (value) =>
+  act(async () =>
+    document.activeElement.dispatchEvent(
+      new dom.window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: value })
+    )
+  );
+const admin = { allowed: true, permissions: ["view:emailDeliveryStatus"], roles: ["Admin"] };
+
+test("while it loads it never says that nothing is stuck", async () => {
+  await open({ results: [], status: "LoadingFirstPage" }, { access: admin });
+  expect(text()).not.toContain("failed.");
+  expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+  page = { results: [], status: "Exhausted" };
+  await draw();
+  expect(text()).toContain("No email about work you can see failed.");
+});
+
+test("an empty first page looks further by itself, then says only that nothing recent is stuck", async () => {
+  await open({ results: [], status: "CanLoadMore" }, { access: admin });
+  expect(loads).toEqual([50, 50, 50]);
+  expect(text()).toContain("Nothing recent is stuck.");
+  expect(text()).toContain("Look further back");
+});
+
+test("the arrow keys walk the names and the text beside them follows", async () => {
+  await open(
+    { results: ["one", "two", "three"].map((id) => email(id)), status: "Exhausted" },
+    { access: admin }
+  );
+  expect(document.querySelector("h2").textContent).toBe("Update one");
+  names()[0].focus();
+  await key("ArrowDown");
+  expect(document.activeElement).toBe(names()[1]);
+  expect(document.querySelector("h2").textContent).toBe("Update two");
+  await key("End");
+  await key("ArrowDown");
+  expect(document.querySelector("h2").textContent).toBe("Update three");
+  await key("Home");
+  expect(names()[0].getAttribute("aria-current")).toBe("true");
+});
+
+test("when the row that was sent again leaves, the next one opens and has the focus", async () => {
+  await open(
+    { results: ["one", "two"].map((id) => email(id)), status: "Exhausted" },
+    { access: admin }
+  );
+  retryButton().focus();
+  await act(async () => retryButton().click());
+  expect(calls).toEqual([["crm/emailRetry:retry", { eventId: "one" }]]);
+  page = { results: [email("two")], status: "Exhausted" };
+  await draw();
+  expect(document.querySelector("h2").textContent).toBe("Update two");
+  expect(document.activeElement).not.toBe(document.body);
+});
+
+test("on a phone one row opens in place and closes again", async () => {
+  await open(
+    { results: ["one", "two"].map((id) => email(id)), status: "Exhausted" },
+    { access: admin, wide: false }
+  );
+  const [first, second] = names();
+  expect(first.getAttribute("aria-expanded")).toBe("true");
+  await act(async () => second.click());
+  expect(second.closest("li").textContent).toContain("What to do");
+  expect(first.closest("li").textContent).not.toContain("What to do");
+  await act(async () => second.click());
+  expect(text()).not.toContain("What to do");
+});
+
+test("switched off, sent already or on its way: no button, and the reason", async () => {
+  await open({ results: [email("off", "off")], status: "Exhausted" }, { access: admin });
+  expect(retryButton()).toBeNull();
+  expect(text()).toContain("Sending again is switched off.");
+});
+
+test("someone without any of the kinds is told so and nothing is read", async () => {
+  await open(
+    { results: [email("one")], status: "Exhausted" },
+    { access: { allowed: true, permissions: ["view:queries"], roles: ["Sales"] } }
+  );
+  expect(text()).toContain("Recovery is not open to you");
+  expect(text()).not.toContain("Update one");
+});
