@@ -22,13 +22,16 @@ let access;
 let parts;
 let root;
 
-const email = (id, state = "ready") => ({
+const email = (id, state = "ready", { reason = "service_busy", ...over } = {}) => ({
   eventId: id,
-  failures: [{ count: 1, reason: "service_busy" }],
+  failures: [{ count: 1, reason }],
   href: "/portal/queries",
+  recipient: null,
   retry: { count: state === "ready" ? 1 : 0, state },
+  sender: "you",
   title: `Update ${id}`,
   updatedAt: 1000,
+  ...over,
 });
 
 beforeAll(async () => {
@@ -131,6 +134,8 @@ const key = (value) =>
     )
   );
 const admin = { allowed: true, permissions: ["view:emailDeliveryStatus"], roles: ["Admin"] };
+const head = { ...admin, roles: ["Sales Head"] };
+const priya = { name: "Priya Sample", you: false };
 
 test("while it loads it never says that nothing is stuck", async () => {
   await open({ results: [], status: "LoadingFirstPage" }, { access: admin });
@@ -138,7 +143,70 @@ test("while it loads it never says that nothing is stuck", async () => {
   expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
   page = { results: [], status: "Exhausted" };
   await draw();
+  expect(text()).toContain(
+    "No email to one person failed, and none about an update that was also for you."
+  );
+});
+
+test("a head, who reads only about updates for them, is told no more than that", async () => {
+  await open({ results: [], status: "Exhausted" }, { access: head });
   expect(text()).toContain("No email about an update that was also for you failed.");
+});
+
+test("a head's page with nothing stuck names only what it watches for them", async () => {
+  await open(
+    { results: [], status: "Exhausted" },
+    { access: head, counts: [stuck("email", 0)], kind: "" }
+  );
+  expect(text()).toContain("This page watches email about updates that were also for you.");
+});
+
+test.each([
+  ["recipient", "ready", "Only Priya Sample can send it again, on their own Recovery page."],
+  ["recipient", "off", "Only Priya Sample can send it again, on their own Recovery page."],
+  ["nobody", "ready", "Nobody can send it again: only the person it was for may"],
+  ["nobody", "off", "Nobody can send it again: only the person it was for may"],
+])(
+  "an Admin reads whose email it was, and that %s may send it (%s)",
+  async (sender, state, advice) => {
+    await open(
+      { results: [email("one", state, { recipient: priya, sender })], status: "Exhausted" },
+      { access: admin }
+    );
+    expect(names()[0].textContent).toContain("For Priya Sample");
+    expect(text()).toContain("Not sent to Priya Sample: the email service was busy.");
+    expect(text()).toContain(advice);
+    expect(retryButton()).toBeNull();
+  }
+);
+
+test("a deleted person's email never shows an empty name", async () => {
+  await open(
+    {
+      results: [
+        email("one", "nobody", { recipient: { name: null, you: false }, sender: "nobody" }),
+      ],
+      status: "Exhausted",
+    },
+    { access: admin }
+  );
+  expect(text()).toContain("Not sent to someone who was deleted from the team:");
+  expect(text()).not.toContain("null");
+});
+
+test("the person it was for is spoken to, and has the button", async () => {
+  const recipient = { name: "Priya Sample", you: true };
+  await open(
+    {
+      results: [email("one", "ready", { reason: "address_refused", recipient })],
+      status: "Exhausted",
+    },
+    { access: head }
+  );
+  expect(text()).toContain("Not sent to you: the email service refused the address.");
+  expect(text()).toContain("Check your address in the Team Directory first.");
+  expect(text()).toContain("Send again goes once, to you.");
+  expect(retryButton()).not.toBeNull();
 });
 
 test("an empty first page looks further by itself, then says only that nothing recent is stuck", async () => {
@@ -246,7 +314,7 @@ test("a kind in the address opens, also when another one has something stuck", a
     { access: admin, counts: [stuck("imports", 4), stuck("email", 0)], kind: "email" }
   );
   expect(chosen()).toContain("Email (0)");
-  expect(text()).toContain("No email about an update that was also for you failed.");
+  expect(text()).toContain("No email to one person failed");
 });
 
 test("with nothing stuck anywhere it says so once, for every kind, and not before it knows", async () => {
@@ -257,7 +325,7 @@ test("with nothing stuck anywhere it says so once, for every kind, and not befor
   await draw();
   expect(chosen()).toContain("All kinds");
   expect(text()).toContain(
-    "Nothing you can see here is stuck. This page watches your imports, the clean-up of Job Cards you deleted and email about updates that were also for you."
+    "Nothing you can see here is stuck. This page watches your imports, the clean-up of Job Cards you deleted, email to any one person and email about updates that were also for you."
   );
   counts = [stuck("imports", 0, false), stuck("email", 0)];
   await draw();
