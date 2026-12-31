@@ -14,7 +14,17 @@ import {
  * belongs to one person: on a shared computer the next one neither sees it nor sends it.
  */
 
+/**
+ * What this page knew when a change was made: the version the account had given, and its own
+ * changes without an answer. A removal spares whatever was saved later.
+ */
+export interface Seen {
+  changes: string[];
+  version: number;
+}
+
 export type Change =
+  /** Never kept in the browser: a passport is only ever cleared by the page that asked for it. */
   | { kind: "clear" }
   /** `null` clears the date, and leaving it out keeps the one the account has. */
   | { kind: "mark"; templeId: string; visitedOn?: string | null }
@@ -23,7 +33,7 @@ export type Change =
   | { item: PlannedItem; kind: "plan"; planned: boolean }
   | { kind: "unmark"; templeId: string };
 
-export type WaitingChange = Change & { id: string };
+export type WaitingChange = Change & { id: string; seen: Seen };
 
 export const nothing = (): PassportDraft => ({ visits: [], wishlist: [] });
 export const isEmpty = ({ visits, wishlist }: PassportDraft) =>
@@ -89,10 +99,10 @@ function withoutDecided(draft: PassportDraft, later: Change): PassportDraft {
 export const stillToMerge = (draft: PassportDraft, sentAlready: readonly Change[]) =>
   sentAlready.reduce(withoutDecided, draft);
 
-function withoutSent(draft: PassportDraft, sent: PassportDraft): PassportDraft {
-  const plans = sent.wishlist.map((item): Change => ({ item, kind: "plan", planned: false }));
-  const visits = sent.visits.map(({ templeId }): Change => ({ kind: "unmark", templeId }));
-  return stillToMerge(draft, [...plans, ...visits]);
+/** A guest's passport without everything another one holds. */
+export function withoutAll(draft: PassportDraft, gone: PassportDraft): PassportDraft {
+  const visited = gone.visits.reduce((rest, { templeId }) => withoutVisit(rest, templeId), draft);
+  return gone.wishlist.reduce((rest, item) => withPlan(rest, item, false), visited);
 }
 
 /** Whether the later change has decided everything that the older one was about. */
@@ -106,34 +116,44 @@ function isOvertaken(older: Change, later: Change): boolean {
   return "templeId" in older && "templeId" in later && older.templeId === later.templeId;
 }
 
+const isRemoval = (change: Change) =>
+  change.kind === "unmark" || (change.kind === "plan" && !change.planned);
+
+/**
+ * What to send when an account opens, in order. A mark that was undone later is left out: sending
+ * it again could cover a newer mark from another device, which the undo would then take away.
+ */
+export function toSend(list: readonly WaitingChange[]): WaitingChange[] {
+  return list.flatMap((change, index): WaitingChange[] => {
+    const removals = list.slice(index + 1).filter(isRemoval);
+    if (change.kind === "merge") {
+      const draft = stillToMerge(change.draft, removals);
+      return isEmpty(draft) ? [] : [{ ...change, draft }];
+    }
+    return removals.some((later) => isOvertaken(change, later)) ? [] : [change];
+  });
+}
+
 /** The list once the account has said yes to one change. For a merge, `sent` is what it was sent. */
 export function accepted(
   list: readonly WaitingChange[],
   change: WaitingChange,
   sent: PassportDraft
 ): WaitingChange[] {
-  const at = list.findIndex(({ id }) => id === change.id);
-  const entry = list[at];
-  if (!entry) {
-    return [...list];
-  }
-  const [older, newer] = [list.slice(0, at), list.slice(at + 1)];
-  // What the account decided here replaces what it did not take before. An older "clear" is still
-  // to be sent again, and would undo this change, so then this one goes again after it.
-  const stillOlder = older.flatMap((one): WaitingChange[] => {
-    if (one.kind === "merge") {
-      const draft = withoutDecided(one.draft, change);
-      return isEmpty(draft) ? [] : [{ ...one, draft }];
+  // The browser may have had no room for this change itself, so its place in the list is no guide.
+  const older = new Set(change.seen.changes);
+  return list.flatMap((entry): WaitingChange[] => {
+    const isIt = entry.id === change.id;
+    if (!(isIt || older.has(entry.id))) {
+      return [entry];
     }
-    return isOvertaken(one, change) ? [] : [one];
+    if (entry.kind === "merge") {
+      // What the account decided here replaces what an older, refused merge still wanted.
+      const draft = isIt ? withoutAll(entry.draft, sent) : withoutDecided(entry.draft, change);
+      return isEmpty(draft) ? [] : [{ ...entry, draft }];
+    }
+    return isIt || isOvertaken(entry, change) ? [] : [entry];
   });
-  if (stillOlder.some(({ kind }) => kind === "clear")) {
-    return [...stillOlder, entry, ...newer];
-  }
-  const rest = entry.kind === "merge" ? withoutSent(entry.draft, sent) : nothing();
-  return isEmpty(rest)
-    ? [...stillOlder, ...newer]
-    : [...stillOlder, { draft: rest, id: change.id, kind: "merge" }, ...newer];
 }
 
 /** The list once the account has said no. A guest's passport stays, so that nothing is lost. */

@@ -95,12 +95,15 @@ function NextPlace({ next, view }: { next: SacredSite | null; view: PassportView
   );
 }
 
-function heroTitle(isOpen: boolean, placeCount: number) {
+function heroTitle({ isOpen, isUnreachable }: PassportSnapshot, placeCount: number) {
   if (placeCount > 0) {
     const left = number(PLACE_COUNT - placeCount);
     return `${countedInWords(placeCount, "lamp")} lit, ${left} to go`;
   }
-  return isOpen ? "No lamp is lit yet" : "Opening your passport";
+  if (isOpen) {
+    return "No lamp is lit yet";
+  }
+  return isUnreachable ? "Your passport is not open yet" : "Opening your passport";
 }
 
 function Hero({
@@ -138,7 +141,7 @@ function Hero({
           className={`${styles.heroText} ${score.placeCount === 0 ? styles.alone : ""}`}
           data-map-avoid=""
         >
-          <ScreenTitle>{heroTitle(passport.isOpen, score.placeCount)}</ScreenTitle>
+          <ScreenTitle>{heroTitle(passport, score.placeCount)}</ScreenTitle>
           {score.placeCount > 0 ? <Level score={score} /> : null}
           {isEmpty ? (
             <>
@@ -317,10 +320,18 @@ function StartAgain() {
 
 function WhereItIsKept({ passport }: { passport: PassportSnapshot }) {
   if (passport.isAccount) {
-    return <p>Saved to your account.</p>;
+    return passport.isSaved ? (
+      <p>Saved to your account.</p>
+    ) : (
+      <p>Not all of this is saved to your account yet.</p>
+    );
   }
   if (!passport.isGuest) {
-    return <p>Kept on this device until your account opens.</p>;
+    return passport.isMember ? (
+      <p>Kept on this device until your account opens.</p>
+    ) : (
+      <p>Kept on this device.</p>
+    );
   }
   return (
     <p>

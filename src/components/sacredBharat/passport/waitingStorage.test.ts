@@ -14,6 +14,7 @@ afterAll(() => {
   dom.window.close();
 });
 
+const seen = { changes: ["0"], version: 3 };
 const every: WaitingChange[] = [
   {
     draft: {
@@ -22,20 +23,27 @@ const every: WaitingChange[] = [
     },
     id: "1",
     kind: "merge",
+    seen,
   },
-  { id: "2", kind: "mark", templeId: "konark" },
-  { id: "3", kind: "mark", templeId: "konark", visitedOn: null },
-  { id: "4", kind: "mark", templeId: "konark", visitedOn: "2020" },
-  { id: "5", kind: "unmark", templeId: "konark" },
-  { id: "6", item: { itemId: "udupi", itemType: "temple" }, kind: "plan", planned: false },
-  { id: "7", kind: "clear" },
+  { id: "2", kind: "mark", seen, templeId: "konark" },
+  { id: "3", kind: "mark", seen, templeId: "konark", visitedOn: null },
+  { id: "4", kind: "mark", seen, templeId: "konark", visitedOn: "2020" },
+  { id: "5", kind: "unmark", seen: { changes: ["2", "3"], version: 42.5 }, templeId: "konark" },
+  {
+    id: "6",
+    item: { itemId: "udupi", itemType: "temple" },
+    kind: "plan",
+    planned: false,
+    seen: { changes: [], version: 7 },
+  },
 ];
 
 test("Every kind of change comes back as it was, for its own person only", () => {
   writeWaiting("asha", every);
-  writeWaiting("ravi", [{ id: "8", kind: "clear" }]);
+  writeWaiting("ravi", [every[1], { id: "8", kind: "clear", seen: { changes: [], version: 1 } }]);
   expect(readWaiting("asha")).toEqual(every);
-  expect(readWaiting("ravi")).toEqual([{ id: "8", kind: "clear" }]);
+  // "Start again" is never kept for a later visit.
+  expect(readWaiting("ravi")).toEqual([every[1]]);
   expect(readWaiting("meera")).toEqual([]);
 });
 
@@ -50,7 +58,10 @@ test("Damaged storage counts as nothing waiting, and good changes beside it stay
   expect(readWaiting("asha")).toEqual([]);
   dom.window.localStorage.setItem(
     KEY,
-    JSON.stringify({ asha: [null, { id: "1", kind: "fly" }, { kind: "clear" }, every[4]], ravi: 3 })
+    JSON.stringify({
+      asha: [null, { id: "1", kind: "fly" }, { id: "2", kind: "clear" }, every[4]],
+      ravi: 3,
+    })
   );
   expect(readWaiting("asha")).toEqual([every[4]]);
   expect(readWaiting("ravi")).toEqual([]);

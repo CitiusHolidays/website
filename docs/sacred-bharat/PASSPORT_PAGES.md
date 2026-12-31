@@ -28,6 +28,12 @@ was approved by the owner on 2026-12-31.
   A change shows at once and leaves the list when the account answers: a yes means it is saved, a no
   takes it back with a message. Without an answer it stays, and the next visit sends the list again
   in the same order, undos and new dates too.
+- **Two devices:** an undo that arrives late never removes a mark made after it (`seen` in
+  [PASSPORT_FUNCTIONS.md](PASSPORT_FUNCTIONS.md)).
+- **Start again** is never kept for a later visit. Without an answer in five seconds the page drops
+  that line to the server, says it did not go through, and sends only the other changes again.
+- **No room in the browser:** play goes on. The guest's passport leaves the browser as soon as the
+  account has it.
 - **Whose it is:** the lists are in local storage under `citius-sacred-bharat-waiting`, by account
   id. After signing out nothing of that person shows, and the next person never sends it.
 - **Who is signed in:** a check that fails is not "nobody" (`sessionCheck.ts`). The page says that

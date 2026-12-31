@@ -81,7 +81,7 @@ const codeOf = (cause: unknown) => {
   );
 };
 
-export function noticeText({ cause, kind }: PassportNotice) {
+export function noticeText({ cause, count = 1, kind }: PassportNotice) {
   if (kind === "merged") {
     return "Your passport is saved to your account.";
   }
@@ -100,7 +100,20 @@ export function noticeText({ cause, kind }: PassportNotice) {
   if (kind === "account-unreachable") {
     return "We cannot open your account right now. What you mark is kept on this device and added to it later.";
   }
+  if (kind === "session-unknown") {
+    return "We cannot check right now whether you are signed in. What you mark is kept on this device.";
+  }
   const code = codeOf(cause);
+  if (kind === "clear-failed") {
+    return code === "UNAUTHORIZED"
+      ? "You are signed out, so “Start again” did not go through. Sign in again and repeat it."
+      : "“Start again” did not go through. Check your connection, then press it again.";
+  }
+  if (count > 1) {
+    return code === "UNAUTHORIZED"
+      ? "You are signed out, so some of your changes were not saved. Sign in again and repeat them."
+      : "Some of your changes were not saved, so we took them back. Please try again.";
+  }
   if (code === "UNAUTHORIZED") {
     return "You are signed out, so your last change was not saved. Sign in again and repeat it.";
   }

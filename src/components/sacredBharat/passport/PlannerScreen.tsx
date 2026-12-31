@@ -15,6 +15,7 @@ import { forgetCircuit, wishForAll, wouldAdd } from "./moves";
 import { PlaceRow } from "./PlaceRow";
 import { usePassport } from "./passport";
 import styles from "./passport.module.css";
+import type { PassportSnapshot } from "./passportStore";
 import { type PassportView, placesNear, SITES_BY_CIRCUIT, viewOf } from "./places";
 import { SmallMap } from "./SmallMap";
 import { TRAIL_PHOTOS } from "./trailPhotos";
@@ -89,21 +90,24 @@ function PlannedCircuits({ view }: { view: PassportView }) {
   );
 }
 
-function listTitle(isOpen: boolean, wishCount: number) {
+function listTitle({ isOpen, isUnreachable }: PassportSnapshot, wishCount: number) {
   if (wishCount > 0) {
     return `${countedInWords(wishCount, "place")} on your list`;
   }
-  return isOpen ? "Your list is empty" : "Opening your list";
+  if (isOpen) {
+    return "Your list is empty";
+  }
+  return isUnreachable ? "Your list is not open yet" : "Opening your list";
 }
 
-function MyList({ isOpen, view }: { isOpen: boolean; view: PassportView }) {
+function MyList({ passport, view }: { passport: PassportSnapshot; view: PassportView }) {
   const { lastVisited, visitedIds, wishes } = view;
   const near = lastVisited ?? wishes[0] ?? getSite(START_PLACE);
   const suggestions = near ? placesNear(near, view, SUGGESTIONS) : [];
   const [first] = wishes;
   return (
     <div className={styles.listColumn}>
-      <h2>{listTitle(isOpen, wishes.length)}</h2>
+      <h2>{listTitle(passport, wishes.length)}</h2>
       {first ? (
         <>
           <ol className={styles.placeList}>
@@ -302,7 +306,7 @@ function Planner({ circuit }: { circuit: PlannableCircuit | null }) {
           {circuit ? (
             <OneTrail circuit={circuit} view={view} />
           ) : (
-            <MyList isOpen={passport.isOpen} view={view} />
+            <MyList passport={passport} view={view} />
           )}
         </div>
       </section>

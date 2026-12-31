@@ -57,7 +57,9 @@ test("A failed session check says so, and never shows the passport as an empty o
       </GameSession>
     )
   );
-  await until(() => main.textContent?.includes("We cannot open your account right now."));
+  await until(() =>
+    main.textContent?.includes("We cannot check right now whether you are signed in.")
+  );
   expect(main.querySelector("output")?.textContent).toBe("closed, unknown");
 
   // The next check works, and nobody is signed in after all.
@@ -65,5 +67,5 @@ test("A failed session check says so, and never shows the passport as an empty o
   const { authClient } = await import("@/lib/auth-client");
   await act(() => authClient.$store.notify("$sessionSignal"));
   await until(() => main.querySelector("output")?.textContent === "open, guest");
-  expect(main.textContent).not.toContain("We cannot open your account right now.");
+  expect(main.textContent).not.toContain("We cannot check right now whether you are signed in.");
 });

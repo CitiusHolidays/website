@@ -2,11 +2,12 @@ import {
   mergePlanned,
   mergeVisits,
   type PassportDraft,
+  type PassportVisit,
   type PlannedItem,
   plannedKey,
 } from "@/lib/sacredBharat/passportDraft";
 import { createPassportStore, type PassportAccount, type PassportStore } from "./passportStore";
-import type { WaitingChange } from "./waiting";
+import type { Seen, WaitingChange } from "./waiting";
 
 /** A browser and a server that behave like the real ones, for the tests of the passport. */
 
@@ -22,13 +23,13 @@ export const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 const nothing = (): PassportDraft => ({ visits: [], wishlist: [] });
 
-/** The browser's storage, shared by every tab and kept over a reload. */
+/** The browser's storage, shared by every tab and kept over a reload. Full, it can only shrink. */
 export function createShelf() {
   let kept = nothing();
   const waiting = new Map<string, readonly WaitingChange[]>();
   const state = { isFull: false };
-  const checkRoom = () => {
-    if (state.isFull) {
+  const checkRoom = (before: string, after: string) => {
+    if (state.isFull && after.length > before.length) {
       throw new Error("QuotaExceededError");
     }
   };
@@ -44,101 +45,191 @@ export function createShelf() {
     read: () => kept,
     readWaiting: (owner: string) => [...(waiting.get(owner) ?? [])],
     write(draft: PassportDraft) {
-      checkRoom();
-      kept = {
+      const next = {
         visits: mergeVisits(draft.visits, NOW),
         wishlist: mergePlanned(draft.wishlist),
       };
+      checkRoom(JSON.stringify(kept), JSON.stringify(next));
+      kept = next;
     },
     writeWaiting(owner: string, changes: readonly WaitingChange[]) {
-      checkRoom();
-      waiting.set(owner, changes);
+      const next = changes.filter(({ kind }) => kind !== "clear");
+      checkRoom(JSON.stringify(waiting.get(owner) ?? []), JSON.stringify(next));
+      waiting.set(owner, next);
     },
   });
 }
 
+/** One saved thing, with when it was saved and by which change, as the server keeps it. */
+interface Row {
+  savedAt: number;
+  savedBy: string;
+}
+interface Account {
+  plans: (Row & { item: PlannedItem })[];
+  visits: (Row & PassportVisit)[];
+}
+
+function saveIn({ plans, visits }: Account, change: WaitingChange, savedAt: number): Account {
+  const isNewer = isSpared(change.seen);
+  /** A late change does not take over what was saved after it was made. */
+  const stamp = (known?: Row) =>
+    known && isNewer(known) ? rowOf(known) : { savedAt, savedBy: change.id };
+  const others = (id: string) => visits.filter(({ templeId }) => templeId !== id);
+  switch (change.kind) {
+    case "clear":
+      return {
+        plans: plans.filter(isNewer),
+        visits: visits.filter(isNewer),
+      };
+    case "mark": {
+      const { templeId, visitedOn } = change;
+      const known = visits.find((visit) => visit.templeId === templeId);
+      const date = (visitedOn === undefined ? known?.visitedOn : visitedOn) ?? undefined;
+      return {
+        plans,
+        visits: [...others(templeId), { templeId, visitedOn: date, ...stamp(known) }],
+      };
+    }
+    case "merge": {
+      const joined = mergeVisits([...visits, ...change.draft.visits], NOW);
+      const sent = new Set(change.draft.visits.map(({ templeId }) => templeId));
+      const isNew = (item: PlannedItem) =>
+        !plans.some((plan) => plannedKey(plan.item) === plannedKey(item));
+      return {
+        plans: [
+          ...plans,
+          ...mergePlanned(change.draft.wishlist)
+            .filter(isNew)
+            .map((item) => ({ item, ...stamp() })),
+        ],
+        visits: joined.map((visit) => {
+          const known = visits.find(({ templeId }) => templeId === visit.templeId);
+          return {
+            ...visit,
+            ...(known && !sent.has(visit.templeId) ? rowOf(known) : stamp(known)),
+          };
+        }),
+      };
+    }
+    case "plan": {
+      const isIt = ({ item }: { item: PlannedItem }) =>
+        plannedKey(item) === plannedKey(change.item);
+      if (change.planned) {
+        return plans.some(isIt)
+          ? { plans, visits }
+          : { plans: [...plans, { item: change.item, ...stamp() }], visits };
+      }
+      return { plans: plans.filter((plan) => !isIt(plan) || isNewer(plan)), visits };
+    }
+    default: {
+      return {
+        plans,
+        visits: visits.filter((visit) => visit.templeId !== change.templeId || isNewer(visit)),
+      };
+    }
+  }
+}
+const rowOf = ({ savedAt, savedBy }: Row): Row => ({ savedAt, savedBy });
+const isSpared =
+  ({ changes, version }: Seen) =>
+  ({ savedAt, savedBy }: Row) =>
+    savedAt > version && !changes.includes(savedBy);
+
 /** Everybody's accounts. On a slow line it answers when the test says so, in the order it was asked. */
 export function createServer() {
-  const passports = new Map<string, PassportDraft>();
+  const accounts = new Map<string, Account>();
   const server = { isSlow: false, refuses: false };
-  const savedOf = (owner: string) => passports.get(owner) ?? nothing();
-  let tell: () => void = () => undefined;
-  let asked: { answer: () => void; change: () => void }[] = [];
+  let clock = 0;
+  let lines: { hear: () => void; owner: string; store: PassportStore; unanswered: number }[] = [];
+  let asked: { answer: () => void; save: () => void; store: PassportStore }[] = [];
 
-  const accountOf = (owner: string): PassportAccount => {
-    const request = async (change: (from: PassportDraft) => PassportDraft) => {
-      const { refuses } = server;
-      const save = () => {
-        if (!refuses) {
-          passports.set(owner, change(savedOf(owner)));
-        }
-      };
-      if (server.isSlow) {
-        await new Promise<void>((answer) => {
-          asked.push({ answer, change: save });
-        });
-      } else {
-        await Promise.resolve();
-        save();
+  const accountOf = (owner: string) => accounts.get(owner) ?? { plans: [], visits: [] };
+  const savedOf = (owner: string): PassportDraft => ({
+    visits: accountOf(owner).visits.map(({ templeId, visitedOn }) =>
+      visitedOn ? { templeId, visitedOn } : { templeId }
+    ),
+    wishlist: accountOf(owner).plans.map(({ item }) => item),
+  });
+  const versionOf = (owner: string) => {
+    const { plans, visits } = accountOf(owner);
+    return Math.max(0, ...[...plans, ...visits].map(({ savedAt }) => savedAt));
+  };
+  /** Every page of this person hears of a change, except over a line that is still stuck. */
+  const tell = (owner: string) => {
+    for (const line of lines) {
+      if (line.owner === owner && line.unanswered === 0) {
+        line.hear();
       }
-      if (refuses) {
-        throw new Error("refused");
-      }
-      tell();
-    };
-    const without = (from: PassportDraft, id: string) =>
-      from.visits.filter(({ templeId }) => templeId !== id);
-    return {
-      clear: () => request(nothing),
-      mark: (templeId, visitedOn) =>
-        request((from) => {
-          const known = from.visits.find((entry) => entry.templeId === templeId);
-          const date = visitedOn === undefined ? known?.visitedOn : (visitedOn ?? undefined);
-          const visit = date ? { templeId, visitedOn: date } : { templeId };
-          return { ...from, visits: [...without(from, templeId), visit] };
-        }),
-      merge: (draft) =>
-        request((from) => ({
-          visits: mergeVisits([...from.visits, ...draft.visits], NOW),
-          wishlist: mergePlanned([...from.wishlist, ...draft.wishlist]),
-        })),
-      plan: (item, planned) =>
-        request((from) => {
-          const others = from.wishlist.filter((known) => plannedKey(known) !== plannedKey(item));
-          return { ...from, wishlist: planned ? [...others, item] : others };
-        }),
-      unmark: (templeId) => request((from) => ({ ...from, visits: without(from, templeId) })),
-    };
+    }
+  };
+  const hangUp = (store: PassportStore) => {
+    lines = lines.filter((line) => line.store !== store);
   };
 
   return Object.assign(server, {
     /** The page closes. Only the first few of the changes on their way reach the server. */
-    closePage(arrived = 0) {
-      tell = () => undefined;
-      for (const { change } of asked.slice(0, arrived)) {
-        change();
+    closePage(store: PassportStore, arrived = 0) {
+      hangUp(store);
+      const own = asked.filter((entry) => entry.store === store);
+      asked = asked.filter((entry) => entry.store !== store);
+      for (const { save } of own.slice(0, arrived)) {
+        save();
       }
-      asked = [];
     },
     /** The slow line answers everything it still holds. */
     async deliver() {
       const answers = asked;
       asked = [];
-      for (const { answer, change } of answers) {
-        change();
+      for (const { answer, save } of answers) {
+        save();
         answer();
       }
       await settle();
     },
     saved: savedOf,
     signIn(store: PassportStore, owner: string) {
-      const account = accountOf(owner);
+      const line = {
+        hear: () => store.accountArrived(account, { ...savedOf(owner), version: versionOf(owner) }),
+        owner,
+        store,
+        unanswered: 0,
+      };
+      const account: PassportAccount = {
+        async save(change) {
+          const { refuses } = server;
+          const save = () => {
+            if (!refuses) {
+              clock += 1;
+              accounts.set(owner, saveIn(accountOf(owner), change, clock));
+              tell(owner);
+            }
+          };
+          if (server.isSlow) {
+            line.unanswered += 1;
+            await new Promise<void>((answer) => {
+              asked.push({ answer, save, store });
+            });
+            line.unanswered -= 1;
+          } else {
+            await Promise.resolve();
+            save();
+          }
+          if (lines.includes(line)) {
+            line.hear();
+          }
+          if (refuses) {
+            throw new Error("refused");
+          }
+        },
+      };
+      hangUp(store);
+      lines.push(line);
       store.sessionChanged({ isKnown: true, owner });
-      tell = () => store.accountArrived(account, savedOf(owner));
-      tell();
+      line.hear();
     },
     signOut(store: PassportStore) {
-      tell = () => undefined;
+      hangUp(store);
       store.accountLeft();
       store.sessionChanged({ isKnown: true });
     },

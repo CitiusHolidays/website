@@ -1,7 +1,7 @@
 import { isJsonObject, type JsonValue } from "@/lib/jsonValue";
 import { isRuntimeString } from "@/lib/runtimeValues";
 import type { PassportDraft, PassportVisit, PlannedItem } from "@/lib/sacredBharat/passportDraft";
-import type { WaitingChange } from "./waiting";
+import type { Seen, WaitingChange } from "./waiting";
 
 /** Each person's unanswered changes, by their account's id, in this browser. */
 const WAITING_KEY = "citius-sacred-bharat-waiting";
@@ -32,16 +32,23 @@ const savedDraft = (value: JsonValue | undefined): PassportDraft =>
       }
     : { visits: [], wishlist: [] };
 
+/** Without a version, a removal only takes back what this browser sent itself. */
+const savedSeen = (value: JsonValue | undefined): Seen =>
+  isJsonObject(value)
+    ? {
+        changes: listOf(value.changes).filter(isRuntimeString),
+        version: Number.isFinite(value.version) ? Number(value.version) : 0,
+      }
+    : { changes: [], version: 0 };
+
 function savedChange(value: JsonValue): WaitingChange[] {
   if (!(isJsonObject(value) && isRuntimeString(value.id))) {
     return [];
   }
   const { id, kind, templeId, visitedOn } = value;
-  if (kind === "clear") {
-    return [{ id, kind }];
-  }
+  const seen = savedSeen(value.seen);
   if (kind === "merge") {
-    return [{ draft: savedDraft(value.draft), id, kind }];
+    return [{ draft: savedDraft(value.draft), id, kind, seen }];
   }
   if (kind === "plan") {
     return savedItem(value.item).map((item) => ({
@@ -49,19 +56,20 @@ function savedChange(value: JsonValue): WaitingChange[] {
       item,
       kind,
       planned: value.planned === true,
+      seen,
     }));
   }
   if (!isRuntimeString(templeId)) {
     return [];
   }
   if (kind === "unmark") {
-    return [{ id, kind, templeId }];
+    return [{ id, kind, seen, templeId }];
   }
   if (kind !== "mark") {
     return [];
   }
   const isDated = visitedOn === null || isRuntimeString(visitedOn);
-  return [isDated ? { id, kind, templeId, visitedOn } : { id, kind, templeId }];
+  return [isDated ? { id, kind, seen, templeId, visitedOn } : { id, kind, seen, templeId }];
 }
 
 function readAll(): Map<string, JsonValue> {
@@ -80,7 +88,8 @@ export const readWaiting = (owner: string): WaitingChange[] =>
 /** Throws when the browser is full or keeps nothing. */
 export function writeWaiting(owner: string, changes: readonly WaitingChange[]) {
   const others = [...readAll()].filter(([known]) => known !== owner);
-  const next = changes.length > 0 ? [...others, [owner, changes] as const] : others;
+  const kept = changes.filter(({ kind }) => kind !== "clear");
+  const next = kept.length > 0 ? [...others, [owner, kept] as const] : others;
   if (next.length > 0) {
     window.localStorage.setItem(WAITING_KEY, JSON.stringify(Object.fromEntries(next)));
   } else {

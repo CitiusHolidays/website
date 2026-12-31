@@ -12,11 +12,14 @@ import {
   inOrder,
   openPage,
   plansOf,
+  settle,
   temple,
 } from "./testPassport";
 
 const places = SITES.slice(0, 7).map(({ id }) => id);
 const nothing = (): PassportDraft => ({ visits: [], wishlist: [] });
+
+type Move = "clear" | "mark" | "unmark" | "unwish" | "wish";
 
 /** What one person did, for good or still without an answer. A refused change is taken out again. */
 interface Deed {
@@ -25,6 +28,10 @@ interface Deed {
   hasArrived?: boolean;
   isJoining: boolean;
   isWaiting: boolean;
+  /** Takes this away: a place, a plan, or everything. */
+  removes?: string;
+  /** The place or plan it is about. */
+  slot?: string;
 }
 
 const visit = (id: string, date: string | null) => (to: PassportDraft) => ({
@@ -103,10 +110,30 @@ function createHousehold({ chance, int, note, pick }: RandomCase) {
     server.refuses = isRefused;
     server.isSlow = true;
     server.signIn(store, owner);
-    for (const deed of deedsOf(owner).filter(({ isWaiting }) => isWaiting)) {
-      sent.push({ deed, isRefused, owner, turn });
+    const waiting = deedsOf(owner).filter(({ isWaiting }) => isWaiting);
+    for (const [index, deed] of waiting.entries()) {
+      // A mark that was undone later is not sent again.
+      const isUndone = waiting
+        .slice(index + 1)
+        .some(({ removes }) => removes !== undefined && removes === deed.slot);
+      if (!isUndone) {
+        sent.push({ deed, isRefused, owner, turn });
+      }
     }
     check();
+  };
+
+  /** The account said yes, also to leaving out what this deed undid. */
+  const settleDeed = (owner: string, deed: Deed) => {
+    const list = deedsOf(owner);
+    for (const older of list.slice(0, list.indexOf(deed) + 1)) {
+      const isUndone =
+        deed.removes !== undefined && (deed.removes === "all" || deed.removes === older.slot);
+      if (older === deed || isUndone) {
+        older.isWaiting = false;
+        older.hasArrived = false;
+      }
+    }
   };
 
   const hearAnswers = async () => {
@@ -116,8 +143,7 @@ function createHousehold({ chance, int, note, pick }: RandomCase) {
     await server.deliver();
     for (const { deed, isRefused, owner, turn: sentIn } of answers) {
       if (!isRefused) {
-        deed.isWaiting = false;
-        deed.hasArrived = false;
+        settleDeed(owner, deed);
       } else if (deed.isWaiting && !deed.isJoining && person === owner && sentIn === turn) {
         deeds.set(
           owner,
@@ -127,8 +153,22 @@ function createHousehold({ chance, int, note, pick }: RandomCase) {
     }
     check();
   };
-  const signOut = () => {
+  /** A full browser loses what waits when the page closes, and says so. So all is saved first. */
+  const makeRoom = async () => {
+    if (!shelf.isFull) {
+      return;
+    }
+    await retry();
+    note("there is room again");
+    shelf.isFull = false;
+    act("mark", places[0], false);
+  };
+  const signOut = async () => {
     if (person) {
+      await makeRoom();
+      if (sent.some(({ deed }) => deed.removes === "all")) {
+        await hearAnswers();
+      }
       note(`${person} signs out`);
       server.signOut(store);
       person = null;
@@ -141,13 +181,17 @@ function createHousehold({ chance, int, note, pick }: RandomCase) {
       open(owner, isRefused);
     }
   };
-  const reload = () => {
+  const reload = async () => {
+    await makeRoom();
     const arrived = int(0, sent.length);
     const isRefused = chance(3);
     note(`reload, ${arrived} of ${sent.length} arrived${isRefused ? ", then refused" : ""}`);
-    server.closePage(arrived);
+    server.closePage(store, arrived);
     for (const { deed, isRefused: wasRefused } of sent.slice(0, arrived)) {
       deed.hasArrived ||= !wasRefused;
+    }
+    if (person) {
+      forgetClears(person);
     }
     sent = [];
     store = openPage(shelf);
@@ -165,47 +209,79 @@ function createHousehold({ chance, int, note, pick }: RandomCase) {
       const owner = person;
       server.refuses = false;
       store.retryMerge();
-      for (const deed of deedsOf(owner).filter(({ isWaiting }) => isWaiting)) {
+      for (const deed of deedsOf(owner).filter((one) => one.isWaiting && one.isJoining)) {
         sent.push({ deed, isRefused: false, owner, turn });
       }
       check();
     }
   };
 
+  /** "Start again" is not carried over. If it arrived, what still waited is sent after it. */
+  const forgetClears = (owner: string) => {
+    const list = deedsOf(owner);
+    const cleared = list
+      .map(({ hasArrived, removes }) => removes === "all" && hasArrived === true)
+      .lastIndexOf(true);
+    const rest = list.filter(({ isWaiting, removes }) => !(removes === "all" && isWaiting));
+    if (cleared === -1) {
+      deeds.set(owner, rest);
+      return;
+    }
+    // What the account had before is gone, but it still decided those places for an older guest's
+    // passport that waits.
+    const decided = (deed: Deed): Deed[] => {
+      const [what, id] = deed.slot?.split(" ") ?? [];
+      return id ? [{ ...deed, apply: what === "visit" ? noVisit(id) : plan(id, false) }] : [];
+    };
+    const before = new Set(list.slice(0, cleared));
+    deeds.set(
+      owner,
+      rest.flatMap((deed) => (deed.isWaiting || !before.has(deed) ? [deed] : decided(deed)))
+    );
+  };
+
   const change = () => {
-    const id = pick(places);
-    const isRefused = person !== null && chance(3);
-    server.refuses = isRefused;
     const move = pick(["mark", "mark", "mark", "unmark", "wish", "unwish", "clear"] as const);
+    act(move, pick(places), person !== null && chance(3));
+  };
+  const act = (move: Move, id: string, isRefused: boolean) => {
+    server.refuses = isRefused;
     note(`${move} ${id}${isRefused ? ", refused" : ""}`);
-    let apply: Deed["apply"] = nothing;
+    let deed: Pick<Deed, "apply" | "removes" | "slot"> = { apply: nothing, removes: "all" };
+    const [place, wish] = [`visit ${id}`, `plan ${id}`];
     if (move === "mark") {
       const date = pick(["2015", "2019", "2021-03", null]);
-      apply = visit(id, date);
+      deed = { apply: visit(id, date), slot: place };
       store.mark(id, date);
     } else if (move === "unmark") {
-      apply = noVisit(id);
+      deed = { apply: noVisit(id), removes: place, slot: place };
       store.unmark(id);
     } else if (move === "clear") {
       store.clear();
     } else {
-      apply = plan(id, move === "wish");
-      store.plan([temple(id)], move === "wish");
+      const isWished = move === "wish";
+      deed = { apply: plan(id, isWished), slot: wish, ...(!isWished && { removes: wish }) };
+      store.plan([temple(id)], isWished);
     }
     if (person) {
-      const deed: Deed = { apply, isJoining: false, isWaiting: true };
-      deeds.set(person, [...deedsOf(person), deed]);
-      sent.push({ deed, isRefused, owner: person, turn });
+      const done: Deed = { ...deed, isJoining: false, isWaiting: true };
+      deeds.set(person, [...deedsOf(person), done]);
+      sent.push({ deed: done, isRefused, owner: person, turn });
     } else {
-      guest = apply(guest);
+      guest = deed.apply(guest);
     }
     check();
+  };
+  const fill = () => {
+    note("the browser is full");
+    shelf.isFull = true;
   };
 
   /** Whatever went wrong on the way, one visit on a good line brings everything home. */
   const finish = async (owner: string) => {
-    signOut();
-    server.closePage();
+    await signOut();
+    await makeRoom();
+    server.closePage(store);
     sent = [];
     store = openPage(shelf);
     signIn(owner, false);
@@ -215,7 +291,7 @@ function createHousehold({ chance, int, note, pick }: RandomCase) {
     expect(shelf.read()).toEqual(nothing());
   };
 
-  return { change, finish, hearAnswers, reload, retry, signIn, signOut };
+  return { change, fill, finish, hearAnswers, reload, retry, signIn, signOut };
 }
 
 test("Any mix of changes, refusals, failed merges, lost answers and people loses and mixes nothing", async () => {
@@ -227,6 +303,7 @@ test("Any mix of changes, refusals, failed merges, lost answers and people loses
         "change",
         "change",
         "change",
+        "fill",
         "hearAnswers",
         "reload",
         "retry",
@@ -238,5 +315,95 @@ test("Any mix of changes, refusals, failed merges, lost answers and people loses
     }
     await household.finish("asha");
     await household.finish("ravi");
+  });
+});
+
+/** What one browser of a person with two did last to a place. */
+interface Press {
+  isLit: boolean;
+}
+
+/** The same person on a phone with a bad line and on a laptop with a good one. */
+function createTwoBrowsers({ chance, int, note, pick }: RandomCase) {
+  const [phone, server] = [createShelf(), createServer()];
+  let onPhone = openPage(phone);
+  server.signIn(onPhone, "asha");
+  const onLaptop = openPage(createShelf());
+  server.signIn(onLaptop, "asha");
+  /** The last press for each place that nobody refused, on either of the two. */
+  let last = new Map<string, Press>();
+
+  const press = (store: PassportStore, name: string) => {
+    const id = pick(places);
+    const move = pick(["mark", "mark", "mark", "unmark", "clear"] as const);
+    note(`${name}: ${move} ${id}`);
+    if (move === "mark") {
+      store.mark(id, pick(["2015", "2019", null]));
+      last.set(id, { isLit: true });
+    } else if (move === "unmark") {
+      store.unmark(id);
+      last.set(id, { isLit: false });
+    } else {
+      store.clear();
+      last = new Map();
+    }
+  };
+  /** Nothing that was marked after the last removal may be missing. */
+  const check = () => {
+    const lit = server.saved("asha").visits.map(({ templeId }) => templeId);
+    const expected = [...last].filter(([, { isLit }]) => isLit).map(([id]) => id);
+    expect(expected.filter((id) => !lit.includes(id))).toEqual([]);
+    expect(plain({ visits: [...onPhone.snapshot().visits], wishlist: [] })).toEqual(
+      plain({ visits: [...onLaptop.snapshot().visits], wishlist: [] })
+    );
+  };
+  const comeBack = async (arrived: number) => {
+    note(`phone: closes, ${arrived} arrived, and opens on a good line`);
+    server.closePage(onPhone, arrived);
+    server.isSlow = false;
+    onPhone = openPage(phone);
+    server.signIn(onPhone, "asha");
+    await settle();
+    check();
+  };
+
+  return {
+    comeBack: () => comeBack(int(0, 6)),
+    async laptop() {
+      server.isSlow = false;
+      press(onLaptop, "laptop");
+      await settle();
+    },
+    async phone() {
+      server.isSlow = !chance(4);
+      press(onPhone, "phone");
+      await settle();
+    },
+    async phoneHears() {
+      note("phone: the line is back");
+      server.isSlow = false;
+      await server.deliver();
+      check();
+    },
+  };
+}
+
+test("Nothing that was marked last on one browser is taken away by the other", async () => {
+  await forRandomCases(400, async (random) => {
+    const both = createTwoBrowsers(random);
+    for (let step = random.int(5, 40); step > 0; step -= 1) {
+      const move = random.pick([
+        "comeBack",
+        "laptop",
+        "laptop",
+        "phone",
+        "phone",
+        "phone",
+        "phoneHears",
+      ] as const);
+      // biome-ignore lint/performance/noAwaitInLoops: the steps of one person follow each other.
+      await both[move]();
+    }
+    await both.comeBack();
   });
 });

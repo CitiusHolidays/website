@@ -7,7 +7,9 @@ import {
   nothing,
   refused,
   stillToMerge,
+  toSend,
   type WaitingChange,
+  withoutAll,
 } from "./waiting";
 
 /** What this browser keeps. In the browser it is `guestStorage.ts` and `waitingStorage.ts`. */
@@ -23,27 +25,33 @@ export interface PassportShelf {
   writeWaiting: (owner: string, changes: readonly WaitingChange[]) => void;
 }
 
-/** The signed-in person's passport on the server. Each call fails when the server refuses it. */
+/** The signed-in person's passport on the server. */
 export interface PassportAccount {
-  clear: () => Promise<void>;
-  mark: (templeId: string, visitedOn?: string | null) => Promise<void>;
-  merge: (draft: PassportDraft) => Promise<void>;
-  plan: (item: PlannedItem, planned: boolean) => Promise<void>;
-  unmark: (templeId: string) => Promise<void>;
+  /** Sends one change. Fails when the server refuses it. */
+  save: (change: WaitingChange) => Promise<void>;
+}
+
+/** What the account holds, and the version the server gave it. */
+export interface SavedPassport extends PassportDraft {
+  version: number;
 }
 
 export type PassportNoticeKind =
   | "account-unreachable"
+  | "clear-failed"
   | "merge-failed"
   | "merged"
   | "not-kept"
   | "refused"
+  | "session-unknown"
   | "waiting"
   | "waiting-here";
 
 export interface PassportNotice {
   /** What the server said, for the page to put into words. */
   cause?: unknown;
+  /** How many changes were refused together. */
+  count?: number;
   kind: PassportNoticeKind;
 }
 
@@ -52,8 +60,14 @@ export interface PassportSnapshot {
   isAccount: boolean;
   /** We know that nobody is signed in. */
   isGuest: boolean;
+  /** We know who is signed in, even if their account is not open. */
+  isMember: boolean;
   /** False until we know what is in the passport, so that a full one is never shown as empty. */
   isOpen: boolean;
+  /** The account has everything that is shown. */
+  isSaved: boolean;
+  /** We cannot find out right now what is in it. */
+  isUnreachable: boolean;
   notice: PassportNotice | null;
   /** In the order they were planned. */
   planned: readonly PlannedItem[];
@@ -64,7 +78,10 @@ export interface PassportSnapshot {
 export const EMPTY_PASSPORT: PassportSnapshot = {
   isAccount: false,
   isGuest: false,
+  isMember: false,
   isOpen: false,
+  isSaved: false,
+  isUnreachable: false,
   notice: null,
   planned: [],
   visits: [],
@@ -78,32 +95,25 @@ const newId = () => crypto.getRandomValues(new Uint32Array(3)).join("-");
 /** One open line to one account, until it leaves. */
 interface Line {
   account: PassportAccount;
+  /** How many were refused since the last time that everything was answered. */
+  refusedCount: number;
   /** Sent, and not answered. */
   sent: Map<string, Change>;
 }
 
-function request(to: PassportAccount, change: Change): Promise<void> {
-  switch (change.kind) {
-    case "clear":
-      return to.clear();
-    case "mark":
-      return to.mark(change.templeId, change.visitedOn);
-    case "merge":
-      return to.merge(change.draft);
-    case "plan":
-      return to.plan(change.item, change.planned);
-    default:
-      return to.unmark(change.templeId);
-  }
-}
+const REFUSALS = { clear: "clear-failed", merge: "merge-failed" } as const;
 
 /** What the page has to say when the account refuses a change, or null when it takes it. */
-async function refusalOf(by: PassportAccount, change: Change): Promise<PassportNotice | null> {
+async function refusalOf(
+  by: PassportAccount,
+  change: WaitingChange
+): Promise<PassportNotice | null> {
   try {
-    await request(by, change);
+    await by.save(change);
     return null;
   } catch (cause) {
-    return change.kind === "merge" ? { kind: "merge-failed" } : { cause, kind: "refused" };
+    const kind = change.kind === "clear" || change.kind === "merge" ? REFUSALS[change.kind] : null;
+    return { cause, kind: kind ?? "refused" };
   }
 }
 
@@ -124,17 +134,23 @@ export function createPassportStore(shelf: PassportShelf) {
   let owner: string | null = null;
   let waiting: WaitingChange[] = [];
   let line: Line | null = null;
-  let saved = nothing();
+  let saved: SavedPassport = { ...nothing(), version: 0 };
+  /** Guests' passports that joined a list here while the browser had no room to keep that list. */
+  let leftOnShelf = new Map<string, PassportDraft>();
+  let isUnreachable = false;
   let notice: PassportNotice | null = null;
   let patience: ReturnType<typeof setTimeout> | null = null;
 
   const publish = () => {
-    const passport = owner ? waiting.reduce(changed, saved) : draft;
+    const passport = owner ? waiting.reduce<PassportDraft>(changed, saved) : draft;
     const isGuest = isSessionKnown && !owner;
     snapshot = {
       isAccount: line !== null,
       isGuest,
+      isMember: owner !== null,
       isOpen: hasStarted && (line !== null || isGuest || !isEmpty(passport)),
+      isSaved: line !== null && waiting.length === 0,
+      isUnreachable,
       notice,
       planned: passport.wishlist,
       visits: passport.visits,
@@ -163,15 +179,51 @@ export function createPassportStore(shelf: PassportShelf) {
     }
   };
 
+  /** Takes from the guest's shelf what an account has, or what a list in the browser now keeps. */
+  const tidyShelf = () => {
+    for (const [id, left] of leftOnShelf) {
+      const entry = waiting.find((change) => change.id === id);
+      const needed = !isKept && entry?.kind === "merge" ? entry.draft : nothing();
+      const done = withoutAll(left, needed);
+      const still = withoutAll(left, done);
+      try {
+        shelf.forget(done);
+      } catch {
+        // A browser that keeps nothing has nothing to give up.
+      }
+      leftOnShelf.set(id, still);
+    }
+    leftOnShelf = new Map([...leftOnShelf].filter(([, left]) => !isEmpty(left)));
+  };
+
   /** Changes somebody's list, here and in the browser, where other tabs add to it too. */
   const changeWaiting = (
     of: string,
     change: (list: readonly WaitingChange[]) => WaitingChange[]
   ) => {
-    if (of === owner) {
-      waiting = change(waiting);
+    if (of !== owner) {
+      try {
+        shelf.writeWaiting(of, change(shelf.readWaiting(of)));
+      } catch {
+        // Their list stays as it was, and is sent again. It says nothing about what is shown now.
+      }
+      return;
     }
-    keep(() => shelf.writeWaiting(of, change(shelf.readWaiting(of))));
+    waiting = change(waiting);
+    const before = new Set(shelf.readWaiting(of).map(({ id }) => id));
+    const stored = change(shelf.readWaiting(of));
+    const here = new Set(waiting.map(({ id }) => id));
+    const others = stored.filter(({ id }) => !here.has(id));
+    keep(() => shelf.writeWaiting(of, [...others, ...waiting]));
+    if (!isKept && stored.every(({ id }) => before.has(id))) {
+      try {
+        // No room for everything. What the account has answered can still go.
+        shelf.writeWaiting(of, stored);
+      } catch {
+        // Then the browser keeps nothing at all.
+      }
+    }
+    tidyShelf();
   };
 
   const stopWaiting = () => {
@@ -180,6 +232,19 @@ export function createPassportStore(shelf: PassportShelf) {
       patience = null;
     }
     settle("waiting", "waiting-here");
+  };
+
+  const sayAnswer = (over: Line, change: Change, refusal: PassportNotice | null) => {
+    if (refusal) {
+      over.refusedCount += refusal.kind === "refused" ? 1 : 0;
+      say({ ...refusal, count: over.refusedCount });
+    } else if (change.kind === "merge") {
+      say({ kind: "merged" });
+    }
+    if (over.sent.size === 0) {
+      over.refusedCount = 0;
+      stopWaiting();
+    }
   };
 
   /** Sends one change, and settles the list when the account answers. */
@@ -199,20 +264,21 @@ export function createPassportStore(shelf: PassportShelf) {
     }
     // A no after the person has left may only mean that they left. The next visit asks again.
     if (over === line) {
-      if (over.sent.size === 0) {
-        stopWaiting();
-      }
-      if (refusal || change.kind === "merge") {
-        say(refusal ?? { kind: "merged" });
-      }
+      sayAnswer(over, change, refusal);
     }
     publish();
     return refusal === null;
   };
 
+  /** A change with a name of its own, and what this page knew when it was made. */
+  const named = (change: Change): WaitingChange => ({
+    ...change,
+    id: newId(),
+    seen: { changes: waiting.map(({ id }) => id), version: saved.version },
+  });
+
   /** Puts one change on the person's list, and sends it when their account is open. */
-  const add = (of: string, change: Change) => {
-    const entry: WaitingChange = { ...change, id: newId() };
+  const add = (of: string, entry: WaitingChange) => {
     changeWaiting(of, (list) => [...list, entry]);
     return line ? send(line, of, entry) : Promise.resolve(true);
   };
@@ -222,18 +288,18 @@ export function createPassportStore(shelf: PassportShelf) {
     if (!owner || isEmpty(draft)) {
       return;
     }
-    const taken = draft;
+    const change = named({ draft, kind: "merge" });
+    // Without room the shelf may still have an older form of these. It has to go too.
+    const kept = shelf.read();
+    leftOnShelf.set(change.id, withoutAll(kept, withoutAll(kept, draft)));
     draft = nothing();
-    add(owner, { draft: taken, kind: "merge" });
-    if (isKept) {
-      shelf.forget(taken);
-    }
+    add(owner, change);
   };
 
   const makeChanges = (changes: readonly Change[]) => {
     if (owner) {
       const of = owner;
-      const answers = changes.map((each) => add(of, each));
+      const answers = changes.map((each) => add(of, named(each)));
       publish();
       return Promise.all(answers).then((all) => all.every(Boolean));
     }
@@ -241,6 +307,12 @@ export function createPassportStore(shelf: PassportShelf) {
     draft = changes.reduce(changed, isKept ? shelf.read() : draft);
     keep(() => shelf.write(draft));
     if (!isKept) {
+      try {
+        // No room for the whole passport. This change alone may fit, and an undo always does.
+        shelf.write(changes.reduce(changed, shelf.read()));
+      } catch {
+        // Then the shelf stays as it was, and the page says so.
+      }
       say({ kind: "not-kept" });
     }
     publish();
@@ -249,24 +321,37 @@ export function createPassportStore(shelf: PassportShelf) {
 
   const hangUp = () => {
     line = null;
-    saved = nothing();
+    saved = { ...nothing(), version: 0 };
     stopWaiting();
+    if (waiting.some(({ kind }) => kind === "clear")) {
+      waiting = waiting.filter(({ kind }) => kind !== "clear");
+      say({ kind: "clear-failed" });
+    }
+  };
+
+  /** Everything that waits goes to the account that has just opened. */
+  const openLine = (of: string, account: PassportAccount) => {
+    const opened: Line = { account, refusedCount: 0, sent: new Map() };
+    line = opened;
+    isUnreachable = false;
+    settle("account-unreachable", "session-unknown");
+    for (const entry of toSend(waiting)) {
+      send(opened, of, entry);
+    }
   };
 
   return {
     /** The account's passport arrived or changed. The first time, everything that waits is sent. */
-    accountArrived(from: PassportAccount, passport: PassportDraft) {
+    accountArrived(from: PassportAccount, passport: SavedPassport) {
       if (!owner) {
         return;
       }
       saved = passport;
+      if (isEmpty(passport)) {
+        settle("clear-failed");
+      }
       if (line?.account !== from) {
-        const [of, opened]: [string, Line] = [owner, { account: from, sent: new Map() }];
-        line = opened;
-        settle("account-unreachable");
-        for (const entry of waiting) {
-          send(opened, of, entry);
-        }
+        openLine(owner, from);
       }
       publish();
     },
@@ -274,13 +359,29 @@ export function createPassportStore(shelf: PassportShelf) {
       hangUp();
       publish();
     },
+    /** A new line to the same account. Nothing that waited on the old one is answered any more. */
+    accountReplaced(by: PassportAccount) {
+      if (owner && line) {
+        openLine(owner, by);
+        publish();
+      }
+    },
     accountUnreachable() {
       if (!line) {
+        isUnreachable = true;
         say({ kind: "account-unreachable" });
         publish();
       }
     },
-    clear: () => makeChanges([{ kind: "clear" }]),
+    /** Starts again. Only an open account can do it: it is never kept for a later visit. */
+    clear() {
+      if (owner && !line) {
+        say({ kind: "clear-failed" });
+        publish();
+        return Promise.resolve(false);
+      }
+      return makeChanges([{ kind: "clear" }]);
+    },
     dismissNotice() {
       say(null);
       publish();
@@ -304,9 +405,9 @@ export function createPassportStore(shelf: PassportShelf) {
       const sentAlready = [...line.sent.values()];
       for (const entry of waiting) {
         if (entry.kind === "merge" && !line.sent.has(entry.id)) {
-          const toSend = stillToMerge(entry.draft, sentAlready);
-          if (!isEmpty(toSend)) {
-            send(line, owner, { ...entry, draft: toSend });
+          const rest = stillToMerge(entry.draft, sentAlready);
+          if (!isEmpty(rest)) {
+            send(line, owner, { ...entry, draft: rest });
           }
         }
       }
@@ -317,14 +418,25 @@ export function createPassportStore(shelf: PassportShelf) {
       isSessionKnown = next.isKnown;
       const known = next.owner ?? null;
       if (next.isKnown && known !== owner) {
+        waiting = [];
+        leftOnShelf = new Map();
         hangUp();
         owner = known;
         waiting = known ? shelf.readWaiting(known) : [];
+        draft = known ? draft : shelf.read();
         takeDraft();
       }
       if (isSessionKnown && !owner) {
-        settle("account-unreachable");
+        isUnreachable = false;
+        settle("account-unreachable", "session-unknown");
       }
+      publish();
+    },
+    /** We could not find out whether anybody is signed in. */
+    sessionFailed() {
+      isSessionKnown = false;
+      isUnreachable = true;
+      say({ kind: "session-unknown" });
       publish();
     },
     /** Opens the shelf. Another tab that changes it calls this again. */

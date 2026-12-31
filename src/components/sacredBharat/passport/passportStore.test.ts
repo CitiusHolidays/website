@@ -12,6 +12,7 @@ import {
   temple,
 } from "./testPassport";
 
+const REFUSAL = /^(?:refused|clear-failed)$/;
 const EMPTY = { visits: [], wishlist: [] };
 
 describe("A guest's passport", () => {
@@ -98,7 +99,7 @@ describe("An account's passport", () => {
     expect(server.saved("asha").visits).toEqual([]);
 
     server.isSlow = false;
-    server.closePage();
+    server.closePage(store);
     const reloaded = openPage(shelf);
     server.signIn(reloaded, "asha");
     await settle();
@@ -118,7 +119,7 @@ describe("An account's passport", () => {
     expect(shownIn(store)).toEqual({ somnath: "2023" });
 
     server.isSlow = false;
-    server.closePage();
+    server.closePage(store);
     const reloaded = openPage(shelf);
     server.signIn(reloaded, "asha");
     expect(shownIn(reloaded)).toEqual({ somnath: "2023" });
@@ -145,11 +146,12 @@ describe("An account's passport", () => {
   test("Is not mistaken for an empty one when the session check fails", () => {
     const store = openPage(createShelf());
     store.sessionChanged({ isKnown: false });
-    store.accountUnreachable();
+    store.sessionFailed();
     expect(store.snapshot()).toMatchObject({
       isGuest: false,
       isOpen: false,
-      notice: { kind: "account-unreachable" },
+      isUnreachable: true,
+      notice: { kind: "session-unknown" },
     });
     store.sessionChanged({ isKnown: true });
     expect(store.snapshot()).toMatchObject({ isGuest: true, isOpen: true, notice: null });
@@ -209,7 +211,7 @@ describe("What only this device holds, after a merge that failed", () => {
     for (const change of changes) {
       // biome-ignore lint/performance/noAwaitInLoops: each change follows the answer to the last.
       expect(await change()).toBe(false);
-      expect(store.snapshot().notice?.kind).toBe("refused");
+      expect(store.snapshot().notice?.kind).toMatch(REFUSAL);
       expect(store.snapshot().visits.map(({ templeId }) => templeId)).toEqual([
         "somnath",
         "dwarka",
@@ -277,7 +279,7 @@ describe("A computer that people share", () => {
     server.isSlow = true;
     store.mark("jagannath");
     server.signOut(store);
-    server.closePage();
+    server.closePage(store);
     expect(store.snapshot()).toMatchObject({ isGuest: true, visits: [] });
     expect(shelf.read()).toEqual(EMPTY);
 
@@ -331,7 +333,7 @@ describe("A computer that people share", () => {
     expect(datesOf(server.saved("asha"))).toEqual({ jagannath: "" });
   });
 
-  test("Does not let an old clear wipe what the account took after it", async () => {
+  test("Does not ask again to start again, once the person has left", async () => {
     const [shelf, server] = [createShelf(), createServer()];
     const store = openTab(shelf);
     server.signIn(store, "asha");
@@ -347,8 +349,242 @@ describe("A computer that people share", () => {
     server.isSlow = false;
     server.signIn(store, "asha");
     await settle();
-    expect(datesOf(server.saved("asha"))).toEqual({ jagannath: "" });
+    expect(datesOf(server.saved("asha"))).toEqual({ jagannath: "", somnath: "" });
     expect(shelf.readWaiting("asha")).toEqual([]);
+  });
+});
+
+describe("Start again", () => {
+  test("Sent again much later, leaves what another device marked since", async () => {
+    const [phone, server] = [createShelf(), createServer()];
+    const onPhone = openTab(phone);
+    onPhone.mark("konark");
+    server.signIn(onPhone, "asha");
+    await settle();
+    server.isSlow = true;
+    onPhone.clear();
+    // The account takes it, and the phone closes before it hears so.
+    server.closePage(onPhone, 1);
+    server.isSlow = false;
+
+    const onLaptop = openTab(createShelf());
+    server.signIn(onLaptop, "asha");
+    onLaptop.mark("dwarka");
+    onLaptop.mark("badrinath");
+    await settle();
+
+    server.signIn(openPage(phone), "asha");
+    await settle();
+    expect(server.saved("asha").visits).toHaveLength(2);
+  });
+
+  test("Is not carried over to a later visit when it never arrived", async () => {
+    const [shelf, server] = [createShelf(), createServer()];
+    const store = openTab(shelf);
+    server.signIn(store, "asha");
+    await store.mark("konark");
+    server.isSlow = true;
+    store.mark("somnath");
+    store.clear();
+    expect(shownIn(store)).toEqual({});
+    server.closePage(store);
+    server.isSlow = false;
+
+    const reloaded = openPage(shelf);
+    server.signIn(reloaded, "asha");
+    await settle();
+    expect(shownIn(reloaded)).toEqual({ konark: "", somnath: "" });
+  });
+
+  test("Arriving late, spares what another device marked after the press", async () => {
+    const server = createServer();
+    const [onPhone, onLaptop] = [openTab(createShelf()), openTab(createShelf())];
+    server.signIn(onPhone, "asha");
+    await onPhone.mark("konark");
+    server.signIn(onLaptop, "asha");
+    server.isSlow = true;
+    onPhone.mark("somnath");
+    onPhone.clear();
+    onPhone.mark("kedarnath");
+    server.isSlow = false;
+    await onLaptop.mark("dwarka");
+    await server.deliver();
+    expect(datesOf(server.saved("asha"))).toEqual({ dwarka: "", kedarnath: "" });
+    expect(shownIn(onPhone)).toEqual(shownIn(onLaptop));
+  });
+
+  test("Says so and changes nothing when it is refused or the account is not open", async () => {
+    const [shelf, server] = [createShelf(), createServer()];
+    const store = openTab(shelf);
+    server.signIn(store, "asha");
+    await store.mark("konark");
+    server.refuses = true;
+    expect(await store.clear()).toBe(false);
+    expect(store.snapshot().notice?.kind).toBe("clear-failed");
+    expect(shownIn(store)).toEqual({ konark: "" });
+
+    const page = openPage(shelf);
+    page.sessionChanged({ isKnown: true, owner: "asha" });
+    expect(await page.clear()).toBe(false);
+    expect(page.snapshot().notice?.kind).toBe("clear-failed");
+    expect(shelf.readWaiting("asha")).toEqual([]);
+  });
+
+  test("Goes no further on a line that was replaced, while the other changes do", async () => {
+    const [shelf, server] = [createShelf(), createServer()];
+    const store = openTab(shelf);
+    server.signIn(store, "asha");
+    await store.mark("konark");
+    const sent: string[] = [];
+    const wait = () => new Promise<void>(() => undefined);
+    let giveUp: () => void = () => undefined;
+    const stuck = {
+      save: ({ kind }: { kind: string }) =>
+        kind === "clear"
+          ? new Promise<void>((_, no) => {
+              giveUp = () => no(new Error("NO_ANSWER"));
+            })
+          : wait(),
+    };
+    store.accountArrived(stuck, { ...server.saved("asha"), version: 1 });
+    store.mark("somnath");
+    const answer = store.clear();
+    giveUp();
+    expect(await answer).toBe(false);
+    store.accountReplaced({
+      save: ({ kind }) => {
+        sent.push(kind);
+        return wait();
+      },
+    });
+    expect(sent).toEqual(["mark"]);
+    expect(store.snapshot()).toMatchObject({ isAccount: true, notice: { kind: "clear-failed" } });
+    expect(shownIn(store)).toEqual({ konark: "", somnath: "" });
+  });
+});
+
+describe("An undo that was made without a line", () => {
+  test("Spares a mark that another device made after it", async () => {
+    const [phone, server] = [createShelf(), createServer()];
+    const onPhone = openTab(phone);
+    server.signIn(onPhone, "asha");
+    await onPhone.mark("konark");
+    server.isSlow = true;
+    onPhone.mark("konark", "2019");
+    onPhone.unmark("konark");
+    onPhone.plan([temple("udupi")], true);
+    onPhone.plan([temple("udupi")], false);
+    server.closePage(onPhone);
+    server.isSlow = false;
+
+    const onLaptop = openTab(createShelf());
+    server.signIn(onLaptop, "asha");
+    await onLaptop.unmark("konark");
+    await onLaptop.mark("konark", "2022");
+    await onLaptop.plan([temple("udupi")], true);
+
+    const reloaded = openPage(phone);
+    server.signIn(reloaded, "asha");
+    await settle();
+    expect(shownIn(reloaded)).toEqual({ konark: "2022" });
+    expect(plansOf(reloaded.snapshot().planned)).toEqual(["temple:udupi"]);
+    expect(phone.readWaiting("asha")).toEqual([]);
+  });
+});
+
+describe("A browser with no room left", () => {
+  test("Still gives up the guest's passport once the account has it", async () => {
+    const [shelf, server] = [createShelf(), createServer()];
+    const store = openTab(shelf);
+    store.mark("konark");
+    store.mark("somnath");
+    shelf.isFull = true;
+    server.signIn(store, "asha");
+    await settle();
+    shelf.isFull = false;
+    store.unmark("konark");
+    await settle();
+    expect(shownIn(store)).toEqual({ somnath: "" });
+
+    const reloaded = openPage(shelf);
+    server.signIn(reloaded, "asha");
+    await settle();
+    expect(shownIn(reloaded)).toEqual({ somnath: "" });
+    server.signOut(reloaded);
+    expect(shelf.read().visits).toEqual([]);
+  });
+
+  test("Does not bring back what a guest undid", async () => {
+    const [shelf, server] = [createShelf(), createServer()];
+    const store = openTab(shelf);
+    store.mark("konark");
+    shelf.isFull = true;
+    store.mark("somnath");
+    store.mark("dwarka");
+    store.unmark("konark");
+    expect(shownIn(store)).toEqual({ dwarka: "", somnath: "" });
+    server.signIn(store, "asha");
+    await settle();
+    server.signOut(store);
+    expect(shownIn(store)).toEqual({});
+    expect(datesOf(server.saved("asha"))).toEqual({ dwarka: "", somnath: "" });
+  });
+
+  test("Gives up only what the account took, and the rest when there is room again", async () => {
+    const [shelf, server] = [createShelf(), createServer()];
+    const store = openTab(shelf);
+    store.mark("konark");
+    store.mark("somnath");
+    shelf.isFull = true;
+    server.refuses = true;
+    server.signIn(store, "asha");
+    await settle();
+    server.refuses = false;
+    await store.unmark("konark");
+    expect(datesOf(shelf.read())).toEqual({ somnath: "" });
+
+    shelf.isFull = false;
+    server.isSlow = true;
+    store.mark("dwarka");
+    expect(shelf.read()).toEqual(EMPTY);
+    expect(shelf.readWaiting("asha").map(({ kind }) => kind)).toEqual(["merge", "mark"]);
+  });
+});
+
+describe("What the page says", () => {
+  test("Calls the passport saved only when nothing waits or was refused", async () => {
+    const [shelf, server] = [createShelf(), createServer()];
+    const store = openTab(shelf);
+    store.mark("konark");
+    server.refuses = true;
+    server.signIn(store, "asha");
+    await settle();
+    expect(store.snapshot().isSaved).toBe(false);
+    server.refuses = false;
+    store.retryMerge();
+    await settle();
+    expect(store.snapshot().isSaved).toBe(true);
+    server.isSlow = true;
+    store.mark("dwarka");
+    expect(store.snapshot().isSaved).toBe(false);
+  });
+
+  test("Counts the changes that were refused together", async () => {
+    const [shelf, server] = [createShelf(), createServer()];
+    const store = openTab(shelf);
+    server.signIn(store, "asha");
+    server.isSlow = true;
+    store.mark("konark");
+    store.mark("dwarka");
+    server.closePage(store);
+    const reloaded = openPage(shelf);
+    server.refuses = true;
+    server.signIn(reloaded, "asha");
+    await server.deliver();
+    expect(reloaded.snapshot().notice).toMatchObject({ count: 2, kind: "refused" });
+    server.isSlow = false;
+    await reloaded.mark("somnath");
+    expect(reloaded.snapshot().notice).toMatchObject({ count: 1, kind: "refused" });
   });
 });
 

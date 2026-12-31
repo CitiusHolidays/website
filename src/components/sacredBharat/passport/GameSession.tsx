@@ -82,7 +82,7 @@ export default function GameSession({ children }: { children: ReactNode }) {
   useEffect(() => {
     passport.sessionChanged({ isKnown: !(isPending || hasFailed), owner: userId });
     if (hasFailed) {
-      passport.accountUnreachable();
+      passport.sessionFailed();
     }
   }, [hasFailed, isPending, userId]);
 
