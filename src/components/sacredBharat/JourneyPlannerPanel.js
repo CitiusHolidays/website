@@ -4,7 +4,7 @@ import { Loader2, Sparkles, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { SacredBharatContactHandoff } from "@/components/ui/ConciergeContactHandoff";
 import TurnstileWidget from "@/components/ui/TurnstileWidget";
-import { SecurityTokens } from "@/lib/ai/securityTokens";
+import { useSecurityTokens } from "@/components/ui/useSecurityTokens";
 import { getTempleJourneyPlan, suggestNextJourneys } from "@/lib/sacredBharat/journeyPlanner";
 import { streamJourneyPlannerResponse } from "@/lib/sacredBharat/journeyPlannerStream";
 import { cn } from "@/lib/utils";
@@ -151,10 +151,7 @@ export default function JourneyPlannerPanel({ focusTempleIds = [], trailSlug, vi
   const [planMessage, setPlanMessage] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
-  const [turnstileGeneration, setTurnstileGeneration] = useState(0);
-  const [securityTokens] = useState(
-    () => new SecurityTokens(() => setTurnstileGeneration((current) => current + 1))
-  );
+  const { checkKey, checkProps, takeSecurityToken } = useSecurityTokens();
   const abortRef = useRef(null);
 
   const chosen = focusTempleIds
@@ -168,7 +165,7 @@ export default function JourneyPlannerPanel({ focusTempleIds = [], trailSlug, vi
     null;
 
   const writePlan = async (signal) => {
-    const turnstileToken = TURNSTILE_SITE_KEY ? await securityTokens.take(signal) : undefined;
+    const turnstileToken = TURNSTILE_SITE_KEY ? await takeSecurityToken(signal) : undefined;
     if (signal.aborted) {
       return;
     }
@@ -226,8 +223,6 @@ export default function JourneyPlannerPanel({ focusTempleIds = [], trailSlug, vi
     []
   );
 
-  const keepSecurityToken = (token) => securityTokens.put(token);
-
   if (suggestions.length === 0) {
     return null;
   }
@@ -280,9 +275,9 @@ export default function JourneyPlannerPanel({ focusTempleIds = [], trailSlug, vi
       {TURNSTILE_SITE_KEY ? (
         <TurnstileWidget
           appearance="interaction-only"
-          key={turnstileGeneration}
-          onVerify={keepSecurityToken}
+          key={checkKey}
           siteKey={TURNSTILE_SITE_KEY}
+          {...checkProps}
         />
       ) : null}
       <div role="status">

@@ -4,21 +4,42 @@ import { SecurityTokens } from "./securityTokens";
 
 const { signal } = new AbortController();
 
-/** A widget that gives a new token one second after it is asked, while the window is open. */
-function visit() {
+/** What a check does. `hangs` is what Cloudflare's own widget does without a connection. */
+type Check = "fails" | "hangs" | "needs a person" | "works";
+
+/**
+ * A widget that gives a new token one second after it is asked, while the window is open. `checks`
+ * says what the first ones do instead, and `later` what the rest do.
+ */
+function visit(...checks: Check[]) {
   const clock = new PretendClock();
-  const window = { isOpen: true };
+  const window = { checks: 0, isOpen: true, later: "works" as Check };
   let made = 0;
-  const make = () => {
-    clock.wait(1000, signal).then(() => {
-      if (window.isOpen) {
-        made += 1;
-        tokens.put(`token-${made}`);
-      }
-    });
+  const make = async () => {
+    if (!window.isOpen) {
+      return;
+    }
+    window.checks += 1;
+    const mine = window.checks;
+    const check = checks.shift() ?? window.later;
+    tokens.started();
+    await clock.wait(1000, signal);
+    // A check that was replaced says nothing more.
+    if (!window.isOpen || mine !== window.checks) {
+      return;
+    }
+    if (check === "fails") {
+      tokens.failed();
+    } else if (check === "needs a person") {
+      tokens.needsPerson();
+    } else if (check === "works") {
+      made += 1;
+      tokens.put(`token-${made}`);
+    }
   };
   const tokens = new SecurityTokens(make, clock.now, clock.wait);
   make();
+  /** Asks, and says what came of it once the longest wait is over. */
   const take = async () => {
     const askedAt = clock.time;
     let answer: { afterMs: number; token: string } | undefined;
@@ -106,5 +127,99 @@ describe("One-use security tokens", () => {
     await clock.advance(1000);
     expect(await tokens.take(AbortSignal.abort())).toBe("");
     expect(await take()).toEqual({ afterMs: 0, token: "token-1" });
+  });
+
+  test.each(["fails", "hangs"] as const)(
+    "a check that %s while nobody waits is started again by the next question",
+    async (check) => {
+      const { clock, take } = visit("works", check);
+      await clock.advance(1000);
+      expect(await take()).toEqual({ afterMs: 0, token: "token-1" });
+      expect(await take()).toEqual({ afterMs: 1000, token: "token-2" });
+    }
+  );
+
+  test("a check that fails twice while a question waits, then works, still answers it", async () => {
+    const { clock, take } = visit("fails", "fails", "fails");
+    await clock.advance(1000);
+    // Asked at once, again after two seconds and after four, and that one takes a second.
+    expect(await take()).toEqual({ afterMs: 5000, token: "token-1" });
+  });
+
+  test("when the connection is back a lost check is started again before anyone asks", async () => {
+    const { clock, take, tokens } = visit("works", "hangs");
+    await clock.advance(1000);
+    await take();
+    tokens.online();
+    await clock.advance(1000);
+    expect(await take()).toEqual({ afterMs: 0, token: "token-2" });
+  });
+
+  test("a question that waits goes out when the connection comes back", async () => {
+    const { clock, take, tokens } = visit("hangs");
+    clock.wait(3000, signal).then(() => tokens.online());
+    expect(await take()).toEqual({ afterMs: 4000, token: "token-1" });
+  });
+
+  test("a slow renewal is started again when the connection is back, a young token is kept", async () => {
+    const { clock, tokens, window } = visit("works", "hangs");
+    await clock.advance(1000);
+    tokens.online();
+    expect(window.checks).toBe(1);
+    await clock.advance(245_000);
+    expect(window.checks).toBe(2);
+    tokens.online();
+    expect(window.checks).toBe(3);
+  });
+
+  test("a check that a person is ticking is never replaced", async () => {
+    const { clock, take, tokens, window } = visit("needs a person");
+    await clock.advance(20_000);
+    expect((await take())?.token).toBe("");
+    tokens.online();
+    expect((await take())?.token).toBe("");
+    expect(window.checks).toBe(1);
+    tokens.put("ticked");
+    expect(await take()).toEqual({ afterMs: 0, token: "ticked" });
+  });
+
+  test("spending a token leaves the renewal that a person is ticking", async () => {
+    const { clock, take, window } = visit("works", "needs a person");
+    await clock.advance(250_000);
+    expect(await take()).toEqual({ afterMs: 0, token: "token-1" });
+    expect(window.checks).toBe(2);
+  });
+
+  test("a box that fails, or goes away with its window, no longer holds the check", async () => {
+    const failed = visit("needs a person");
+    await failed.clock.advance(1000);
+    failed.tokens.failed();
+    expect(await failed.take()).toEqual({ afterMs: 1000, token: "token-1" });
+    const closed = visit("needs a person", "hangs");
+    await closed.clock.advance(1000);
+    closed.make();
+    await closed.clock.advance(6000);
+    expect(await closed.take()).toEqual({ afterMs: 1000, token: "token-1" });
+  });
+
+  test("asking again and again without a connection stays calm", async () => {
+    const { take, window } = visit("fails");
+    window.later = "fails";
+    for (let question = 1; question <= 5; question += 1) {
+      const before = window.checks;
+      // biome-ignore lint/performance/noAwaitInLoops: One question after another.
+      expect(await take()).toEqual({ afterMs: 12_000, token: "" });
+      expect(window.checks - before).toBeLessThanOrEqual(7);
+    }
+  });
+
+  test("no timer goes on for a token that is gone", async () => {
+    const { clock, tokens, window } = visit();
+    await clock.advance(1000);
+    expect(clock.waiting).toBe(1);
+    tokens.clear();
+    expect(clock.waiting).toBe(0);
+    await clock.advance(600_000);
+    expect(window.checks).toBe(1);
   });
 });

@@ -4,7 +4,6 @@ import { Minus, Trash2 } from "lucide-react";
 import { m, useReducedMotion } from "motion/react";
 import { useRef, useState } from "react";
 import { ControlledDialog, ControlledDialogTitle } from "@/components/ui/application-dialog";
-import { SecurityTokens } from "@/lib/ai/securityTokens";
 import { PUBLIC_EASE_OUT } from "@/lib/publicInteractionMotion";
 import { PlusIcon, useAnimatedIconTrigger, XIcon } from "./AnimatedLucideIcons";
 import { ChatbotComposer } from "./ChatbotComposer";
@@ -18,6 +17,7 @@ import { ConciergeContactHandoff } from "./ConciergeContactHandoff";
 import TurnstileWidget from "./TurnstileWidget";
 import { useChatbotConversation } from "./useChatbotConversation";
 import { useFollowBottom } from "./useFollowBottom";
+import { useSecurityTokens } from "./useSecurityTokens";
 
 const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || "";
 
@@ -95,15 +95,10 @@ function chatPanelHeightClass(isMinimized, avoidsMobileBottomBar) {
 
 export function ChatbotWindow({ avoidsMobileBottomBar = false, isOpen, onClose, openerRef }) {
   const [isMinimized, setIsMinimized] = useState(false);
-  const [turnstileGeneration, setTurnstileGeneration] = useState(0);
   const shouldReduceMotion = !!useReducedMotion();
   const closeButtonRef = useRef(null);
   const announcedTerminalKeys = useRef(new Set());
-  // Drawing the widget again makes a new token, so a question never waits for the check.
-  const [securityTokens] = useState(
-    () => new SecurityTokens(() => setTurnstileGeneration((current) => current + 1))
-  );
-  const keepSecurityToken = (token) => securityTokens.put(token);
+  const { checkKey, checkProps, takeSecurityToken } = useSecurityTokens();
   const {
     answerAgain,
     messages,
@@ -117,7 +112,7 @@ export function ChatbotWindow({ avoidsMobileBottomBar = false, isOpen, onClose, 
     handleSubmit,
     setInput,
   } = useChatbotConversation({
-    takeSecurityToken: TURNSTILE_SITE_KEY ? (signal) => securityTokens.take(signal) : undefined,
+    takeSecurityToken: TURNSTILE_SITE_KEY ? takeSecurityToken : undefined,
     turnstileRequired: Boolean(TURNSTILE_SITE_KEY),
   });
 
@@ -215,9 +210,9 @@ export function ChatbotWindow({ avoidsMobileBottomBar = false, isOpen, onClose, 
             <div className="pointer-events-auto absolute inset-x-2 bottom-20 z-10 flex justify-center">
               <TurnstileWidget
                 appearance="interaction-only"
-                key={turnstileGeneration}
-                onVerify={keepSecurityToken}
+                key={checkKey}
                 siteKey={TURNSTILE_SITE_KEY}
+                {...checkProps}
               />
             </div>
           ) : null}

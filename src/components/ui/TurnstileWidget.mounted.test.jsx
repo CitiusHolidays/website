@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
-import { act } from "react";
+import { act, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import TurnstileWidget from "./TurnstileWidget";
+import { useSecurityTokens } from "./useSecurityTokens";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   url: "https://citiusholidays.com",
@@ -47,6 +48,54 @@ describe("TurnstileWidget", () => {
     expect(container.querySelector("fieldset")?.className).not.toContain("min-h-[65px]");
 
     await act(async () => root.unmount());
+    container.remove();
+  });
+
+  test("opened without a connection, the check runs once it is back, and a question gets its token", async () => {
+    window.turnstile = undefined;
+    const widgets = [];
+    const script = () => document.getElementById("cf-turnstile-script");
+    let takeToken;
+    function Feature() {
+      const { checkKey, checkProps, takeSecurityToken } = useSecurityTokens();
+      useEffect(() => {
+        takeToken = () => takeSecurityToken(new AbortController().signal);
+      });
+      return <TurnstileWidget key={checkKey} siteKey="test-site-key" {...checkProps} />;
+    }
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () => root.render(<Feature />));
+    const lost = script();
+    await act(async () => lost.dispatchEvent(new window.Event("error")));
+    expect(script()).toBeNull();
+
+    await act(async () => window.dispatchEvent(new window.Event("online")));
+    expect(script()).not.toBe(lost);
+    window.turnstile = {
+      remove: noop,
+      render: (_container, options) => {
+        widgets.push(options);
+        return `widget-${widgets.length}`;
+      },
+    };
+    await act(async () => script().dispatchEvent(new window.Event("load")));
+    expect(widgets).toHaveLength(1);
+
+    // Once a box is there to tick, neither the connection nor a question takes it away.
+    widgets[0]["before-interactive-callback"]();
+    await act(async () => window.dispatchEvent(new window.Event("online")));
+    const waiting = takeToken();
+    expect(widgets).toHaveLength(1);
+    await act(async () => widgets[0].callback("token-1"));
+    expect(await waiting).toBe("token-1");
+    // Spent, so the next one is already on its way.
+    expect(widgets).toHaveLength(2);
+
+    await act(async () => root.unmount());
+    window.dispatchEvent(new window.Event("online"));
+    expect(widgets).toHaveLength(2);
     container.remove();
   });
 });

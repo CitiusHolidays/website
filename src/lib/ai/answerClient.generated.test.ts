@@ -81,13 +81,29 @@ function visit(seed: number) {
     await clock.wait(ms, signal);
     over();
   };
-  const isSlowCheck = chance(15);
-  const makeToken = () => {
-    waitBeside(upTo(isSlowCheck ? 20_000 : 1500), never).then(() => {
-      if (isOpen()) {
-        tokens.put(String(clock.time));
-      }
-    });
+  // On a bad line a check may fail, or say nothing at all, until the line is good again.
+  let isLineGood = chance(60);
+  const isBadCheck = !isLineGood;
+  const isSlowCheck = isBadCheck && chance(35);
+  let newestCheck = 0;
+  const makeToken = async () => {
+    if (!isOpen()) {
+      return;
+    }
+    newestCheck += 1;
+    const mine = newestCheck;
+    const comes = isLineGood || chance(40);
+    const says = chance(50);
+    tokens.started();
+    await waitBeside(upTo(isSlowCheck && !isLineGood ? 20_000 : 1500), never);
+    if (!isOpen() || mine !== newestCheck) {
+      return;
+    }
+    if (comes) {
+      tokens.put(String(clock.time));
+    } else if (says) {
+      tokens.failed();
+    }
   };
   const tokens = new SecurityTokens(makeToken, clock.now, (ms, signal) =>
     ms === LOOK_EVERY_MS ? waitBeside(ms, signal) : clock.wait(ms, signal)
@@ -161,8 +177,8 @@ function visit(seed: number) {
       },
     });
 
-  const request = async (signal: AbortSignal) => {
-    const token = await tokens.take(visitor.signal);
+  const requestFor = (asker: AbortController) => async (signal: AbortSignal) => {
+    const token = await tokens.take(asker.signal);
     if (!token) {
       throw new Error("no token");
     }
@@ -190,12 +206,12 @@ function visit(seed: number) {
       waitBeside(opensAt, never).then(makeToken);
     }
   };
-  const ask = () =>
+  const ask = (asker: AbortController, drawn: ClientAiMessage[]) =>
     streamAnswer({
       failureText: "It did not work.",
       id: "answer",
-      onMessage: (message) => seen.push(message),
-      request,
+      onMessage: (message) => drawn.push(message),
+      request: requestFor(asker),
       responseErrorText: () => "Not now.",
       screen: {
         cancelFrame: (id) => frames.get(id)?.abort(),
@@ -205,16 +221,28 @@ function visit(seed: number) {
         wait: clock.wait,
         wantsLessMotion: () => lessMotion,
       },
-      signal: visitor.signal,
+      signal: asker.signal,
     });
   return {
     arrive,
-    ask,
+    ask: () => ask(visitor, seen),
+    /** Later, with the window open and a good line, whatever became of the first question. */
+    askAgain: async () => {
+      isLineGood = true;
+      await clock.advance(40_000);
+      const sentBefore = sentTokens.length;
+      const asker = new AbortController();
+      ask(asker, []).catch(() => undefined);
+      await clock.advance(1500);
+      asker.abort("user-cancelled");
+      await clock.advance(0);
+      return sentTokens.length - sentBefore;
+    },
     clock,
     counts: () => ({ requests: sentTokens.length, seen: seen.length }),
     ending,
     /** With the check working and the window open, a question must always go out. */
-    mustGoOut: !isSlowCheck && closesAt === Number.POSITIVE_INFINITY,
+    mustGoOut: !isBadCheck && closesAt === Number.POSITIVE_INFINITY,
     received: truth.slice(0, until),
     seen,
     stopsAfter: chance(35) ? upTo(12_000) : Number.POSITIVE_INFINITY,
@@ -260,13 +288,16 @@ async function play(seed: number) {
       expect(run.counts()).toEqual({ ...before, seen: before.seen + 1 });
     }
   }
-  return { last, run, wasStopped };
+  const counts = run.counts();
+  // A check that failed or never answered must not be in the way of the next question.
+  expect(await run.askAgain()).toBe(1);
+  return { counts, last, run, wasStopped };
 }
 
 type Played = Awaited<ReturnType<typeof play>>;
 
 /** Every picture on the way, and the last one, against the true answer. */
-function check({ last, run, wasStopped }: Played): ClientAiMessage {
+function check({ counts, last, run, wasStopped }: Played): ClientAiMessage {
   if (!last) {
     throw new Error("It never ended");
   }
@@ -293,7 +324,7 @@ function check({ last, run, wasStopped }: Played): ClientAiMessage {
     expect(around.length < 2 || SPACES.test(around) || run.truth.includes("旅行")).toBe(true);
   }
   // One question is one request, and it goes out unless the check itself does not come.
-  const { requests } = run.counts();
+  const { requests } = counts;
   expect(requests).toBeLessThanOrEqual(1);
   expect(requests === 1 || wasStopped || !run.mustGoOut).toBe(true);
   return last;

@@ -88,6 +88,9 @@ product, privacy, source-freshness, deletion, index, target, and benchmark autho
    one after 4, and keeps the old one until it comes. A token older than 4 minutes 40 seconds, for
    example after the computer slept, is thrown away and a new one is asked for at once; the question
    waits for it, usually about a second.
+   Cloudflare does not always say when a check died with the connection. So a question starts a new
+   check unless one is known to be at work, and the browser's `online` event starts one at once. A
+   box that a person is ticking is left alone.
 
 Stop, a closed tab, and leaving the page stop the request to the model. On Vercel this needs
 `supportsCancellation` for both routes in `vercel.json`. A local server cannot prove that setting:
