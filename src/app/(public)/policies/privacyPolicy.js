@@ -11,7 +11,7 @@ import { getPublicOffices } from "@/data/publicContacts";
 import { policyLink, richText } from "./policyText";
 
 /** Shown at the top of the policy. Set it to the day this version is published. */
-export const PRIVACY_POLICY_DATE = "31 December 2026";
+export const PRIVACY_POLICY_DATE = "1 January 2027";
 
 /** The registered company, as recorded in src/data/yearsInBusiness.mjs. */
 export const COMPANY = {
