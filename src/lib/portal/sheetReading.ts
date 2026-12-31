@@ -502,7 +502,8 @@ export function planTabs(
   const plans = workbook.SheetNames.map((name) =>
     planTab(index, workbook, name, choices?.get(name))
   );
-  const isHidden = ({ name }: TabPlan) => workbook.hiddenSheets?.includes(name) ?? false;
+  const hidden = new Set(workbook.hiddenSheets);
+  const isHidden = ({ name }: TabPlan) => hidden.has(name);
   const isOff = (plan: TabPlan) => isHidden(plan) || isNotGoingTab(plan.name);
   const hasTemplate = (plan: TabPlan) => plan.rows.some(rules.hasTemplateHeadings);
   const rank = (plan: TabPlan) =>
@@ -518,17 +519,18 @@ export function planTabs(
     main && rules.readsTogether(main)
       ? ranked.filter((plan) => isList(index, plan) && rules.readsTogether(plan))
       : ranked.slice(0, 1);
+  const isTogether = new Set(together);
   const read = plans.map((plan): TabPlan => {
-    const isRead = choices?.get(plan.name)?.read ?? together.includes(plan);
+    const isRead = choices?.get(plan.name)?.read ?? isTogether.has(plan);
     return {
       ...plan,
       isRead,
-      isUsual: together.includes(plan),
+      isUsual: isTogether.has(plan),
       why: isRead ? "" : whyNotRead(plan, isList(index, plan), isHidden(plan)),
     };
   });
   // The main tab first, so that a person on two tabs is read from it.
-  const isMain = ({ name }: TabPlan) => together.some((plan) => plan.name === name);
+  const isMain = ({ isUsual }: TabPlan) => isUsual;
   return [...read.filter(isMain), ...read.filter((plan) => !isMain(plan))];
 }
 
