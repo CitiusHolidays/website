@@ -716,6 +716,71 @@ describe("Mounted spreadsheet modal loading boundary", () => {
     container.remove();
   });
 
+  test("Lets staff match headings it does not know, then uploads those people", async () => {
+    const { default: ExcelJS } = await import("exceljs");
+    const { parseTravellerMasterWorkbookFile } = await import("./spreadsheetModalRuntime");
+    const workbook = new ExcelJS.Workbook();
+    workbook.addWorksheet("Guests").addRows([
+      ["Naam", "Jagah"],
+      ["Asha Verma", "Pune"],
+    ]);
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const uploads = [];
+    const upload = (args) => {
+      uploads.push(args);
+      return Promise.resolve({ created: 1, total: 1, updated: 0 });
+    };
+    const preview = ({ rows }) =>
+      Promise.resolve({ rows: rows.map((row) => ({ ...row, action: "create" })) });
+    await act(async () =>
+      root.render(
+        <PortalToastProvider>
+          <PortalConfirmProvider>
+            <PassengerImportModal
+              close={doNothing}
+              commitPassengerImport={upload}
+              jobCards={[{ clientName: "Test Co", id: "job-1", jobCode: "JC-0001" }]}
+              open
+              parseWorkbookFile={parseTravellerMasterWorkbookFile}
+              previewPassengerImport={preview}
+              uploadLabel="Upload Traveller Master"
+            />
+          </PortalConfirmProvider>
+        </PortalToastProvider>
+      )
+    );
+    await until(dialogIsIn);
+    await chooseJobCard("JC-0001");
+    await chooseFile("guests.xlsx", await workbook.xlsx.writeBuffer());
+    await until(() => buttonNamed(document, "Use these columns"));
+    const uploadButton = buttonNamed(document, "Upload Traveller Master");
+    expect(uploadButton.disabled).toBe(true);
+    const reason = document.getElementById(uploadButton.getAttribute("aria-describedby"));
+    expect(reason.textContent).toContain("No column with the person's name was recognised");
+
+    const select = document.querySelector('[role="combobox"][aria-label="Naam"]');
+    await act(async () => {
+      select.focus();
+      select.dispatchEvent(
+        new dom.window.KeyboardEvent("keydown", { bubbles: true, key: "ArrowDown" })
+      );
+      await Promise.resolve();
+    });
+    const option = [...document.querySelectorAll('[role="option"]')].find(
+      (candidate) => candidate.textContent === "Full name"
+    );
+    await act(async () => option.click());
+    await act(async () => buttonNamed(document, "Use these columns").click());
+    await until(() => !uploadButton.disabled);
+    await act(async () => uploadButton.click());
+    await until(() => uploads.length === 1);
+    expect(uploads[0].rows.map(({ fullName }) => fullName)).toEqual(["Asha Verma"]);
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
   test("Says in numbers what a flight upload adds, updates, removes and leaves out", async () => {
     const container = document.createElement("div");
     document.body.append(container);

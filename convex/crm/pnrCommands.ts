@@ -1,6 +1,6 @@
 import { ConvexError } from "convex/values";
 import { internal } from "../_generated/api";
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import type { RuntimeObject } from "../lib/runtimeValues";
 import { chosenFlight } from "./bookingFlights";
@@ -13,9 +13,15 @@ import {
   type PortalAccess,
   requireStaff,
 } from "./lib";
+import {
+  type E2eOwnershipActor,
+  insertWithE2eOwnership,
+  patchWithE2eOwnership,
+} from "./lib/e2eOwnership";
 import { mapInBoundedBatches } from "./paginationPolicy";
 import { assertTotalSeatsAllowed, assertTotalSeatsFit } from "./pnrSeatRules";
 import { assertStillAsSeen, type SeenValues, seenLink, seenNumber, seenText } from "./seenValues";
+import { recountIssuedSeats } from "./ticketStatusPolicy";
 import { assertPnrInGroup, loadWritableJob, requireWritableJob } from "./tourManagerGroupScope";
 
 export async function handleCreatePnr(
@@ -65,6 +71,53 @@ export async function handleCreatePnr(
     message: `${args.pnrCode.trim().toUpperCase()} added to ${job.jobCode}`,
   });
   return { id };
+}
+
+/** Adds the PNR that a passenger sheet names, with a seat for each ticket the sheet makes on it. */
+export async function insertImportedPnr(
+  ctx: MutationCtx,
+  pnr: Pick<Doc<"pnrs">, "airline" | "fareType" | "jobCardId" | "pnrCode" | "route"> & {
+    seats: number;
+  },
+  now: number,
+  actor: E2eOwnershipActor
+) {
+  const { pnrCode, seats, ...details } = pnr;
+  const pnrId = await insertWithE2eOwnership(
+    ctx,
+    "pnrs",
+    {
+      ...details,
+      createdAt: now,
+      createdBy: actor.authUserId ?? "unknown",
+      issuedSeats: 0,
+      pnrCode: pnrCode.trim().toUpperCase(),
+      status: "Active",
+      totalSeats: Math.max(1, seats),
+      updatedAt: now,
+    },
+    actor
+  );
+  await scheduleCrmMetricSync(ctx, "pnrs", String(pnrId), actor);
+  return pnrId;
+}
+
+/** Keeps a PNR's seats true after a sheet brought tickets: Total Seats grows to cover them. */
+export async function syncPnrSeatsAfterImport(
+  ctx: MutationCtx,
+  pnrId: Id<"pnrs">,
+  now: number,
+  actor: E2eOwnershipActor
+) {
+  const pnr = await ctx.db.get("pnrs", pnrId);
+  if (!pnr) {
+    return;
+  }
+  const issued = await recountIssuedSeats(ctx, pnrId, now, actor);
+  if (issued > (pnr.totalSeats ?? 0)) {
+    await patchWithE2eOwnership(ctx, "pnrs", pnrId, { totalSeats: issued }, actor);
+  }
+  await scheduleCrmMetricSync(ctx, "pnrs", String(pnrId), actor);
 }
 
 export async function handleUpdatePnr(

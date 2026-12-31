@@ -54,6 +54,33 @@ Each row is atomic. A later Visa, Passport, PNR, Vendor, Ticket, or metric-sched
 
 Editable sources: [Mermaid](../diagrams/passenger-import-operation.mmd) and [Excalidraw scene](../diagrams/passenger-import-operation.excalidraw).
 
+### Which sheets an import reads
+
+An import needs only a way to tell a person's name: surname and given names, first and last name, or
+one full name. Every other column is optional. `src/lib/portal/sheetFields.ts` lists the headings each
+field is known by, `src/lib/portal/sheetReading.ts` finds the tab, the heading row and the columns,
+and `src/lib/portal/spreadsheetImports.ts` reads the rows. None of them knows the window, which shows
+what they return (`reading`) and hands back what staff choose (`reread`).
+
+- **Tab.** One tab has the list: the one with the usual name, else the one with the CRM's own
+  headings, else the fullest. The window names every other tab with its row count, and staff can add
+  one. A hidden tab, or one named for people who are not going ("Late Dropouts", "Cancelled"), is
+  never read by itself. Ticketing sheets with a WILLING TO GO column and flight sheets are read from
+  all such tabs together. A name that was already read from another tab is skipped, unless the
+  passport number or birth date differs.
+- **Headings.** They can stand under title rows, on two rows, or in merged cells, in any case and
+  punctuation, and with one typing slip. A sheet with the CRM's own headings is read as it always was.
+- **Questions.** "Name" alone can be a person or a dealer, two columns can fit one field, and dates
+  such as 03/25/1988 put the month first. The window asks, and nothing is uploaded before the answer.
+  Staff can change any column. What they choose counts for that upload only.
+- **Left out.** The window lists unused columns with a sample, and cells it does not understand, such
+  as an unknown gender or visa word, with their row or count. "NA" or "Applied" is no passport number.
+- **Not a person.** Totals, repeated headings, one text over a whole row and rows that say "Drop Out"
+  are skipped with that reason.
+- **One full name** stays whole. Nothing guesses the surname, and the window says to check it.
+- **Email** comes only from a traveller master and only for a guest who has none, because guests sign
+  in to the traveller app with it. **Place of issue** is saved with the passport details.
+
 ### Which guest a row changes
 
 A row looks for its guest on the Job Card by passport number, then by import key, then by name. A
@@ -67,13 +94,18 @@ name of the only guest with it, the row can bring that guest a new phone or a co
 when both differ it adds a guest. A row with another passport number than the guest's adds a guest too,
 unless the birth date is the same: then the passport is a new one.
 
-Import refuses two kinds of row, because the wrong guest could lose their passport details. A refused
+Import refuses three kinds of row, because the wrong guest could lose their passport details. A refused
 row changes nobody and adds nobody. The preview and the reconciliation report both give the reason.
 
 | Refused row | What to do |
 | --- | --- |
 | Neither its number nor its import key belongs to a guest, and two or more guests have its name: the same full name, or the same surname and given names in either order | Give the row the passport number saved for the right guest, or change the guest on the Job Card |
 | No guest has its number, the guest it fits has their own saved number on another row of the sheet, and neither birth date nor phone shows that they are two people | Add the person to the Job Card with that number, then import again |
+| Its name is a longer or shorter form of a guest's name, and only the birth date or only the phone says that it is the same person | Give that guest the name on the Job Card, or add the other person there, then import again |
+
+A guest saved under part of a name, such as one without a surname, is found again when the sheet has
+the whole name with the same birth date and phone. When only one of the two is known and agrees, the
+row is refused and staff are asked, because it can be a relative.
 
 A row that finds its guest can also change their full name, surname or given names. If the guest's
 passport was verified, the check then goes back to pending, even when the details stay as they are. The

@@ -32,6 +32,15 @@ export function isGuestEmail(email: string) {
   return email.length <= MAX_EMAIL_LENGTH && EMAIL_PATTERN.test(email);
 }
 
+/**
+ * How a guest's phone is saved, typed or imported: with its country code as "+" and digits, without
+ * one as it stands. A sheet can hold anything there, so text that is no number stays, too.
+ */
+export function savedPhone(phone: string) {
+  const reading = readPhoneNumber(phone.trim());
+  return reading.kind === "international" ? reading.number : phone.trim();
+}
+
 function normalizedContacts(input: GuestContactInput, existing?: GuestContactInput) {
   const patch: GuestContactInput = {};
   if (input.email !== undefined) {
@@ -47,9 +56,7 @@ function normalizedContacts(input: GuestContactInput, existing?: GuestContactInp
     if (phone && (!PHONE_PATTERN.test(phone) || digits.length < 7 || digits.length > 15)) {
       throw new ConvexError("Enter a cell number with 7 to 15 digits and country code");
     }
-    // With its country code a new number is saved as "+" and digits; without one, as typed.
-    const reading = readPhoneNumber(phone);
-    patch.contactNo = reading.kind === "international" ? reading.number : phone;
+    patch.contactNo = savedPhone(phone);
   }
   return patch;
 }

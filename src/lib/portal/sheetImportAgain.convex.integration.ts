@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { decryptPassportDetails } from "../../../convex/lib/encryption";
+import { guestContactPatch, savedPhone } from "../../../convex/lib/guestContacts";
 import {
   installImportEncryptionKey,
   passportsOf,
@@ -109,5 +110,43 @@ describe("What a traveller master adds to a guest", () => {
       number: "Z7654321",
       placeOfIssue: "MUMBAI",
     });
+  });
+});
+
+describe("What an import saves is what the CRM's own forms save", () => {
+  test.each(["+91 98765 00001", "98765 00001", "0091-98765-00001", "ask the dealer"])(
+    "the phone %s",
+    async (phone) => {
+      const f = await setup();
+      await importSheet(
+        f,
+        "traveller",
+        ["SURNAME", "GIVEN NAME", "Contact Number"],
+        ["IYER", "MEERA", phone]
+      );
+      const [added] = await travellersOf(f);
+      expect(added?.contactNo).toBe(savedPhone(phone));
+      const typed = () => guestContactPatch({ contactNo: phone }, "ops", 0).contactNo;
+      if (phone === "ask the dealer") {
+        // A form refuses it. An import keeps the row, with the cell as it stands.
+        expect(typed).toThrow("Enter a cell number");
+      } else {
+        expect(added?.contactNo).toBe(typed());
+      }
+    }
+  );
+
+  test("the seats of a PNR, counted from its tickets", async () => {
+    const f = await setup();
+    const headings = ["SURNAME", "Name As per Govt. ID Proof", "Passport no ", "International PNR"];
+    const guests = ["MEERA", "RAVI", "ISHA"].map((name, at) => ["IYER", name, `P${at}`, "ABC123"]);
+    await importSheet(f, "passenger", headings, ...guests);
+    await importSheet(f, "passenger", headings, ...guests, ["RAO", "ANIL", "P9", "ABC123"]);
+    const [pnrs, tickets] = await f.t.run((ctx) =>
+      Promise.all([ctx.db.query("pnrs").collect(), ctx.db.query("tickets").collect()])
+    );
+    const issued = tickets.filter(({ ticketStatus }) => ticketStatus === "Issued").length;
+    expect(issued).toBe(4);
+    expect(pnrs.map(({ issuedSeats, totalSeats }) => [issuedSeats, totalSeats])).toEqual([[4, 4]]);
   });
 });

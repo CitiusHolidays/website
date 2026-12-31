@@ -2,6 +2,7 @@ import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { endInviteOnPhoneChange } from "../customerTripInvites";
+import { savedPhone } from "../lib/guestContacts";
 import { resolveRoomCategory, resolveTravellerRoomFields } from "../lib/roomTypes";
 import type { RuntimeObject, RuntimeValue } from "../lib/runtimeValues";
 import { propertiesWhen } from "../lib/runtimeValues";
@@ -36,7 +37,8 @@ import {
   planPassportWrite,
   readPassportPayload,
 } from "./passportDetailsWrite";
-import { assertNewSeatsAreFree, countIssuedTickets, seatClaim } from "./pnrSeatRules";
+import { insertImportedPnr, syncPnrSeatsAfterImport } from "./pnrCommands";
+import { assertNewSeatsAreFree, seatClaim } from "./pnrSeatRules";
 import { syncTravellerTicketStatus } from "./ticketStatusPolicy";
 import {
   isPnrInGroup,
@@ -455,27 +457,19 @@ async function upsertTicketingPnr(
     return { leftAsIs: false, pnr: existing };
   }
 
-  const pnrId = await insertWithE2eOwnership(
+  const pnrId = await insertImportedPnr(
     ctx,
-    "pnrs",
     {
       airline: entry.vendor,
-      createdAt: now,
-      createdBy: access.authUserId ?? "unknown",
       fareType,
-      issuedSeats: 0,
       jobCardId,
-      pnrCode: entry.pnrCode.trim().toUpperCase(),
+      pnrCode: entry.pnrCode,
       route: entry.kind,
-      status: "Active",
-      totalSeats: Math.max(1, initialTotalSeats),
-      updatedAt: now,
+      seats: initialTotalSeats,
     },
+    now,
     { authUserId: access.authUserId }
   );
-  await scheduleCrmMetricSync(ctx, "pnrs", String(pnrId), {
-    authUserId: access.authUserId,
-  });
   return { leftAsIs: false, pnr: await ctx.db.get("pnrs", pnrId) };
 }
 
@@ -563,33 +557,6 @@ function ticketOfEntry(
     return !(saved && otherNumbers.has(saved));
   });
   return number ? free.find((ticket) => !ticketNumberKey(ticket.ticketNumber)) : free[0];
-}
-
-async function syncPnrIssuedSeatsFromImport(
-  ctx: MutationCtx,
-  pnrId: Id<"pnrs">,
-  now: number,
-  access: PortalAccess
-) {
-  const pnr = await ctx.db.get("pnrs", pnrId);
-  if (!pnr) {
-    return;
-  }
-  const issued = await countIssuedTickets(ctx, pnr._id);
-  await patchWithE2eOwnership(
-    ctx,
-    "pnrs",
-    pnr._id,
-    {
-      issuedSeats: issued,
-      totalSeats: Math.max(pnr.totalSeats ?? 0, issued),
-      updatedAt: now,
-    },
-    { authUserId: access.authUserId }
-  );
-  await scheduleCrmMetricSync(ctx, "pnrs", String(pnr._id), {
-    authUserId: access.authUserId,
-  });
 }
 
 /** Which PNR each entry of the row means, and how many seats a brand-new PNR starts with. */
@@ -786,7 +753,7 @@ async function upsertTicketingRowsForTraveller(
   }
 
   await Promise.all([
-    ...[...issuedPnrIds].map((pnrId) => syncPnrIssuedSeatsFromImport(ctx, pnrId, now, access)),
+    ...[...issuedPnrIds].map((pnrId) => syncPnrSeatsAfterImport(ctx, pnrId, now, actor)),
     syncTravellerTicketStatus(ctx, [travellerId], now, actor),
   ]);
   return pnrLeftAsIs;
@@ -814,7 +781,7 @@ function addGivenFields(patch: RuntimeObject, given: Record<string, string | und
 
 function addImportSourceFields(patch: RuntimeObject, row: InternalPassengerImportRow) {
   addGivenFields(patch, {
-    contactNo: row.contactNo,
+    contactNo: savedPhone(row.contactNo ?? ""),
     gender: row.gender,
     sourceDealerCode: row.sourceDealerCode,
     sourceDealerName: row.sourceDealerName,
@@ -1071,7 +1038,7 @@ function travellerCreateDefaults(
     biometricAppointmentDate: trimmed(row.biometricAppointmentDate),
     callingStatus: "Pending" as const,
     cancellation: false,
-    contactNo: trimmed(row.contactNo),
+    contactNo: savedPhone(row.contactNo ?? ""),
     createdAt: now,
     createdBy: access.authUserId ?? "unknown",
     domesticTravelRequired: row.domesticTravelRequired ?? false,

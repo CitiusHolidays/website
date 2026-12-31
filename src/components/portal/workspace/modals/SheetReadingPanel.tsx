@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { EntityModalFieldSection } from "@/components/portal/entityModal/EntityModalFieldSection";
 import { Select } from "@/components/portal/PortalModalForm";
 import { Button } from "@/components/ui/application-button";
@@ -38,7 +38,6 @@ interface MatchColumnsProps {
 
 /** The sheet's own headings with a few of its cells, each beside what it holds. */
 function MatchColumns({ fields, onChoose, onDone, tab }: MatchColumnsProps) {
-  const id = useId();
   const [columns, setColumns] = useState(
     () => new Map(tab.columns.map(({ field, index }) => [index, field] as const))
   );
@@ -85,10 +84,7 @@ function MatchColumns({ fields, onChoose, onDone, tab }: MatchColumnsProps) {
             key={column.index}
           >
             <div className="min-w-0">
-              <p
-                className="break-words font-medium text-brand-dark text-sm"
-                id={`${id}-${column.index}`}
-              >
+              <p className="break-words font-medium text-brand-dark text-sm">
                 {columnName(column)}
               </p>
               <p className={`break-words ${META}`}>
@@ -96,7 +92,7 @@ function MatchColumns({ fields, onChoose, onDone, tab }: MatchColumnsProps) {
               </p>
             </div>
             <StaffSelect
-              aria-labelledby={`${id}-${column.index}`}
+              aria-label={columnName(column)}
               className={`${inputVariants({ surface: "staff" })} portal-field`}
               onValueChange={(value: string) => setField(column.index, value)}
               options={options}
@@ -120,7 +116,9 @@ function usedColumns(tab: SheetTab, fields: SheetReading["fields"]) {
     if (!label) {
       return [];
     }
-    return [label.toLowerCase() === heading.toLowerCase() ? label : `${label} from “${heading}”`];
+    const [plainLabel = label] = label.split(" (");
+    const isSame = plainLabel.toLowerCase() === heading.toLowerCase();
+    return [isSame ? plainLabel : `${label} from “${heading}”`];
   });
 }
 
@@ -144,7 +142,8 @@ function ReadTab({
     });
   const close = () => {
     setOpened(false);
-    toggleRef.current?.focus();
+    // The step that had focus is gone, and the button works again only after this change is drawn.
+    requestAnimationFrame(() => toggleRef.current?.focus());
   };
   return (
     <section className="min-w-0">
@@ -158,7 +157,7 @@ function ReadTab({
               : ", no headings"}
           </span>
         </h3>
-        <div className="flex flex-wrap gap-x-2">
+        <div className="flex flex-wrap gap-x-2 max-sm:-ml-[0.6rem]">
           {canLeaveOut ? (
             <Button
               className="portal-quiet-btn mr-0"
@@ -206,13 +205,23 @@ function ReadTab({
   );
 }
 
-function OtherTabs({ onRead, tabs }: { onRead: (name: string) => void; tabs: SheetTab[] }) {
+function OtherTabs({
+  isAnyRead,
+  onRead,
+  tabs,
+}: {
+  isAnyRead: boolean;
+  onRead: (name: string) => void;
+  tabs: SheetTab[];
+}) {
   if (tabs.length === 0) {
     return null;
   }
   return (
     <section className="min-w-0">
-      <h3 className="font-medium text-brand-dark text-sm">Other tabs, not read</h3>
+      <h3 className="font-medium text-brand-dark text-sm">
+        {isAnyRead ? "Other tabs, not read" : "Tabs, not read"}
+      </h3>
       <ul className="mt-1 divide-y divide-brand-border text-sm">
         {tabs.map(({ name, rowCount, why }) => (
           <li className="flex flex-wrap items-center justify-between gap-x-4 py-1" key={name}>
@@ -306,6 +315,7 @@ export function SheetReadingPanel({
         </ul>
       ) : null}
       <OtherTabs
+        isAnyRead={read.length > 0}
         onRead={(name) => chooseTab(name, { ...choices.tabs?.get(name), read: true })}
         tabs={tabs.filter(({ isRead }) => !isRead)}
       />
