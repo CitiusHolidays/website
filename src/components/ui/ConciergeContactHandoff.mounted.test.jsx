@@ -484,7 +484,7 @@ describe("The Concierge form filled in from the talk", () => {
     expect(form.field("travelStartDate").value).toBe("2090-03-12");
     expect(form.field("consent").checked).toBe(false);
     expect(form.field("clientName").value).toBe("");
-    expect(form.words()).toBe("Trip details come from your chat. Change anything you like.");
+    expect(form.words()).toBe("Trip filled in from your chat. Change anything.");
     expect(form.container.querySelector("form [aria-hidden]").textContent).toBe(form.words());
     expect(document.activeElement).toBe(form.toggle);
     expect(form.requests).toEqual([]);

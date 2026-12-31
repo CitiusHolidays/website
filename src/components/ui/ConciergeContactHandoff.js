@@ -233,7 +233,7 @@ async function sendInboundHandoff(payload, submissionKey) {
   }
 }
 
-const FILLED_IN = "Trip details come from your chat. Change anything you like.";
+const FILLED_IN = "Trip filled in from your chat. Change anything.";
 
 function handoffPrivacyCopy(isSacredBharat, contextDescription) {
   if (!isSacredBharat) {
