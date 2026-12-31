@@ -1,4 +1,5 @@
 import { ConvexError, v } from "convex/values";
+import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
@@ -411,11 +412,21 @@ export const takeAway = mutation({
       entityType: "jobCard",
       message: `${job.jobCode}: a customer's access to the trip was taken away`,
     });
+    await syncStampsOf(ctx, found.ended);
     return names;
   },
   /** Everyone whose trip closed, by name. */
   returns: v.array(v.string()),
 });
+
+/** The places of the trip leave their Sacred Bharat passport with it, and come back with it. */
+async function syncStampsOf(ctx: MutationCtx, grants: readonly Entitlement[]) {
+  await Promise.all(
+    [...new Set(grants.map(({ authUserId }) => authUserId))].map((authUserId) =>
+      ctx.scheduler.runAfter(0, internal.sacredBharatTripStamps.syncPersonStamps, { authUserId })
+    )
+  );
+}
 
 /** Whether another account opened the trip as this Traveller since. */
 async function heldBySomeoneElse(ctx: MutationCtx, row: Entitlement, accounts: readonly string[]) {
@@ -492,6 +503,7 @@ export const giveBack = mutation({
         message: `${invited.job.jobCode}: a customer's access to the trip was given back`,
       }),
     ]);
+    await syncStampsOf(ctx, back);
     return { opened: stillHeld.filter((held) => !held).length };
   },
   /** None when their earlier access is gone for good: they need a new invite. */

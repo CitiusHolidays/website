@@ -4,6 +4,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { isTravelling } from "../crm/fieldSync";
 import { indiaCalendarDate } from "../crm/referenceTimePolicy";
+import { isTakenAway } from "./customerTripAccessHolds";
 
 const FULL_DATE_LENGTH = "2027-01-31".length;
 
@@ -55,7 +56,7 @@ export async function stampsOfBooking(
 
 /**
  * The trip staff run that a traveller joined with their invite, by their own group's dates. Null
- * once their access has ended, they have left the trip, or either of them is deleted.
+ * once their access has ended or staff took it away, they have left the trip, or either of them is deleted.
  */
 async function tripOfAccess(
   ctx: QueryCtx | MutationCtx,
@@ -68,7 +69,11 @@ async function tripOfAccess(
     ctx.db.get("jobCards", access.jobCardId),
     ctx.db.get("travellers", access.travellerId),
   ]);
-  if (!(job && traveller && isTravelling(traveller)) || traveller.jobCardId !== job._id) {
+  if (
+    !(job && traveller && isTravelling(traveller)) ||
+    traveller.jobCardId !== job._id ||
+    (await isTakenAway(ctx, access))
+  ) {
     return null;
   }
   const group = traveller.travelBatchId

@@ -245,6 +245,12 @@ export async function heldAmong(
   return (grant: Entitlement) => isHeld(holds, personOf(grant.authUserId, travellerOf(grant)));
 }
 
+/** Whether staff took this trip away, which closes a double or later grant of it too (ADR 0020). */
+export async function isTakenAway(ctx: Ctx, entitlement: Entitlement) {
+  const job = await entitlementJob(ctx, entitlement);
+  return job !== null && (await isGrantHeld(ctx, await openHolds(ctx, job._id), entitlement));
+}
+
 /** Whether Sales may not open the trip of this Query to a login. */
 export async function isKeptFromAccount(
   ctx: Ctx,
