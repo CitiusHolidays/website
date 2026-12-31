@@ -105,6 +105,15 @@ export const seedStaffProfiles = internalMutation({
         updatedAt: Date.now(),
       });
     }
+    // Without a reporting manager nobody but a Director can submit an expense.
+    const financeId = byKey.get("finance");
+    const directorId = byKey.get("admin");
+    if (financeId && directorId) {
+      await ctx.db.patch("staffUsers", financeId, {
+        reportingManagerStaffId: directorId,
+        updatedAt: Date.now(),
+      });
+    }
     return results;
   },
   returns: v.array(upsertResultValidator),

@@ -214,6 +214,24 @@ describe("Expenses list", () => {
     expect(deleteItem.mock.calls[0]).toEqual(["Transport expense", noop, { expenseId: "exp-2" }]);
   });
 
+  test("a draft that cannot be submitted yet says what is missing, in the table and on a phone card", async () => {
+    const submitNeeds = "Ask an Admin or Director to set your reporting manager";
+    const rows = [{ ...draft, canSubmit: false, submitNeeds }];
+    const { table } = await mount({ rows });
+    expect(table.textContent).toContain(submitNeeds);
+    expect(table.textContent).not.toContain("Submit for approval");
+    await unmount();
+    window.matchMedia = (query) => ({
+      addEventListener: noop,
+      matches: query.includes("max-width"),
+      media: query,
+      removeEventListener: noop,
+    });
+    const { container } = await mount({ rows });
+    window.matchMedia = undefined;
+    expect(container.textContent).toContain(submitNeeds);
+  });
+
   test("an approved expense cannot be edited", async () => {
     const { table } = await mount({
       rows: [{ ...waiting, approvalStatus: "Approved", canApproveFinance: false, canEdit: false }],

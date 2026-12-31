@@ -378,24 +378,21 @@ export async function fillCompany(options: CompanyOptions) {
     // SAFETY: the seed returned this id for its own staff record.
     staffId: staffId("sales") as Id<"staffUsers">,
   });
-  // Others need a reporting manager to submit an expense, and the seed gives them none.
-  const addExpense = (category: string, cardAmount: number) =>
+  // A Director submits without a reporting manager, so these go straight to Finance.
+  const addExpense = (category: string, cardAmount: number, tripId?: string) =>
     admin.mutation(api.crm.finance.createExpense, {
       cardAmount,
       category,
       expenseDate: isoDate(),
+      jobCardId: tripId,
       paidBy: "Journey Payer",
     });
   await addExpense("Visa", 300);
-  // Four requests, one for each place that approves one: a row and a record, here and in Expenses.
-  for (const [category, cardAmount] of [
-    ["F&B", 1200],
-    ["F&B", 1300],
-    ["F&B", 1400],
-    ["F&B", 1500],
-  ] as const) {
+  // Four office requests, one for each place that approves one: a row and a record, here and in
+  // Expenses. Then one of the trip: Accounts decides for its Job Cards and sees no office claim.
+  for (const [cardAmount, tripId] of [[1200], [1300], [1400], [1500], [1600, jobCardId]] as const) {
     // biome-ignore lint/performance/noAwaitInLoops: the request codes follow this order
-    const { id: expenseId } = await addExpense(category, cardAmount);
+    const { id: expenseId } = await addExpense("F&B", cardAmount, tripId);
     await admin.mutation(api.crm.finance.submitExpenseForApproval, { expenseId });
   }
   await submitWebsiteEnquiry(options, "Journey Second Enquiry");

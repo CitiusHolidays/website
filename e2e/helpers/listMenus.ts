@@ -66,6 +66,8 @@ export async function pressListMenu(page: Page, { lines }: ListMenu) {
   const items = page.getByRole("menuitem").filter({ visible: true });
   await more.click();
   await expect(items).toHaveCount(Object.keys(lines).length);
+  // The menu takes the keyboard a moment after it is drawn, sooner than a person can press a key.
+  await expect(page.getByRole("menu").filter({ visible: true })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(items).toHaveCount(0);
   for (const [line, heading] of Object.entries(lines)) {

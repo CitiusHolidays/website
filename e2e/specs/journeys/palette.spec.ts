@@ -24,7 +24,7 @@ const ROLES = [
       "New traveller": "Add Traveller",
       "Open Job Card": "Open Job Card",
     },
-    recents: ["jobCards", "proposals", "queries", "tickets"],
+    recents: ["Job Card", "Proposal", "Query", "Ticket"],
     role: "admin",
   },
   {
@@ -33,7 +33,7 @@ const ROLES = [
       "New leave request": "Request Leave",
       "New query": "New Query / Enquiry",
     },
-    recents: ["queries"],
+    recents: ["Query"],
     role: "sales-cement",
   },
 ] as const;
@@ -87,7 +87,9 @@ for (const { create, recents, role } of ROLES) {
     for (const kind of recents) {
       await test.step(`a recent record of ${kind}`, async () => {
         await openPalette(page);
-        const recent = commands(page, "Recent").filter({ hasText: kind }).first();
+        const recent = commands(page, "Recent")
+          .filter({ has: page.getByText(kind, { exact: true }) })
+          .first();
         const codes = recordCodesIn(await recent.innerText());
         await recent.click();
         const jobCard = page

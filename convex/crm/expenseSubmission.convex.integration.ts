@@ -86,7 +86,7 @@ test("a claim says what is missing before it can be submitted, and offers Submit
   const row = () => claimant.actor.query(api.crm.finance.getExpenseListRow, { expenseId });
   const submit = () =>
     claimant.actor.mutation(api.crm.finance.submitExpenseForApproval, { expenseId });
-  const missing = "Reporting manager is not configured for this expense submitter";
+  const missing = "Ask an Admin or Director to set your reporting manager first";
   expect(await row()).toMatchObject({ canSubmit: false, submitNeeds: missing });
   await expect(submit()).rejects.toThrow(missing);
 

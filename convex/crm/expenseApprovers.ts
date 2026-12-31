@@ -57,6 +57,6 @@ export async function firstReviewOf(
     ? { manager: null, missing: null }
     : {
         manager: null,
-        missing: "Reporting manager is not configured for this expense submitter",
+        missing: "Ask an Admin or Director to set your reporting manager first",
       };
 }

@@ -18,6 +18,12 @@ export function ExpenseCell({ row }: { row: PortalExpenseListRow }) {
           {particulars}
         </span>
       ) : null}
+      {/* A phone card has no room for it beside the status, where the table shows it. */}
+      {row.submitNeeds ? (
+        <span className="block font-normal text-[length:var(--portal-meta-size)] text-brand-muted md:hidden">
+          {row.submitNeeds}
+        </span>
+      ) : null}
     </span>
   );
 }
@@ -30,6 +36,11 @@ export function ApprovalCell({ row }: { row: PortalExpenseListRow }) {
       {stage ? (
         <span className="text-[length:var(--portal-meta-size)] text-brand-muted leading-[1.125rem] md:pl-2">
           {stage}
+        </span>
+      ) : null}
+      {row.submitNeeds ? (
+        <span className="block whitespace-normal text-[length:var(--portal-meta-size)] text-brand-muted leading-[1.125rem] max-md:hidden md:w-60 md:pl-2">
+          {row.submitNeeds}
         </span>
       ) : null}
     </span>

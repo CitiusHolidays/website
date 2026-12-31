@@ -63,7 +63,7 @@ export function ApprovalsView({
         })}
         columnsId="approvals"
         compact
-        empty="No approvals in the queue."
+        empty="No approvals waiting for you."
         filtersActive={filtersActive}
         isSavingRow={isSaving}
         loadingRows={LOADING_ROWS}

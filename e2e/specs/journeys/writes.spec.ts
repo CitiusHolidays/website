@@ -50,13 +50,13 @@ test("admin: requests are approved from their rows and records", async ({ openAs
 
   const expenses = await open(page, "/portal/expenses");
   const inRow = expenses.locator('button[title="Finance approve"]').filter({ visible: true });
-  await expect(inRow).toHaveCount(2);
+  await expect(inRow).toHaveCount(3);
   await inRow.first().click();
-  await expect(inRow).toHaveCount(1);
+  await expect(inRow).toHaveCount(2);
   const waiting = expenses
     .locator("tr")
     .filter({ has: page.locator('button[title="Finance approve"]') });
-  await openRow(page, "/portal/expenses", waiting.locator("[data-record-opener]"));
+  await openRow(page, "/portal/expenses", waiting.locator("[data-record-opener]").first());
   const ofExpense = recordDrawer(page).getByRole("button", {
     exact: true,
     name: "Finance approve",
