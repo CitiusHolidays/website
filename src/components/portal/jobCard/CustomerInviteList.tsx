@@ -17,7 +17,8 @@ import {
   type TravellerId,
 } from "./inviteStates";
 import { type AccessChange, TripAccessForm } from "./TripAccessForm";
-import { AccessButton, newAccessButton, TripAccessGroups } from "./TripAccessGroups";
+import { AccessButton, TripAccessGroups } from "./TripAccessGroups";
+import { newAccessButton } from "./tripAccessFocus";
 import type { CustomerInvites } from "./useCustomerInvites";
 import { useInviteLinks } from "./useInviteLinks";
 import type { TripAccessRead } from "./useTripAccess";

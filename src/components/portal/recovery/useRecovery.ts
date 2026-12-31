@@ -3,7 +3,7 @@
 import { api } from "@convex/_generated/api";
 import type { RecoveryKind } from "@convex/crm/recoveryKinds";
 import { useAction, useConvexAuth, useMutation, usePaginatedQuery } from "convex/react";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import { OFFLINE_MESSAGE, useOffline } from "@/components/portal/travellerApp/useOffline";
 import { errorWords } from "@/lib/portal/errorWords";
@@ -23,8 +23,32 @@ export interface RecoveryList {
   rows: RecoveryRow[] | undefined;
 }
 
-/** Both lists, of which one is asked. Once the sign-in has ended it asks nothing and keeps its rows. */
-function useStuckWork(kind: RecoveryKind) {
+interface ListPage<Row> {
+  results: Row[];
+  status: "CanLoadMore" | "Exhausted" | "LoadingFirstPage" | "LoadingMore";
+}
+
+/** The rows on screen. Once the sign-in has ended nothing is asked, and the last ones stay. */
+function useKeptPage<Row>({ results, status }: ListPage<Row>, signedIn: boolean): ListPage<Row> {
+  const [last, setLast] = useState({ results, status });
+  if (signedIn && (last.results !== results || last.status !== status)) {
+    setLast({ results, status });
+  }
+  return signedIn ? { results, status } : last;
+}
+
+/** How many records were looked through so far. */
+function useLookedThrough(status: ListPage<unknown>["status"]) {
+  // Every page asked for shows as "LoadingMore" once, so counting those counts the pages.
+  const [looked, setLooked] = useState({ rows: PAGE_SIZE, status });
+  if (looked.status !== status) {
+    setLooked({ rows: looked.rows + (status === "LoadingMore" ? PAGE_SIZE : 0), status });
+  }
+  return looked.rows;
+}
+
+/** The pages of a kind: email is kept by the outbox, every other kind by `crm/recovery`. */
+function useStuckPages(kind: RecoveryKind) {
   const { isAuthenticated } = useConvexAuth();
   const [referenceNow] = useState(() => Date.now());
   const isEmail = kind === "email";
@@ -38,33 +62,27 @@ function useStuckWork(kind: RecoveryKind) {
     isAuthenticated && !isEmail ? { kind, referenceNow } : "skip",
     { initialNumItems: PAGE_SIZE }
   );
-  const [last, setLast] = useState({ emails, work });
-  // The hook gives a new object on every draw; its rows and status stay the same until they change.
-  const [now, before] = isEmail ? [emails, last.emails] : [work, last.work];
-  if (isAuthenticated && (now.results !== before.results || now.status !== before.status)) {
-    setLast({ emails, work });
-  }
-  return { ...(isAuthenticated ? { emails, work } : last), isEmail };
+  const keptEmails = useKeptPage(emails, isAuthenticated);
+  const keptWork = useKeptPage(work, isAuthenticated);
+  const rows = isEmail
+    ? keptEmails.results.map(emailRow)
+    : keptWork.results.map((item) => stuckRow(kind, item));
+  const { status } = isEmail ? keptEmails : keptWork;
+  const { loadMore } = isEmail ? emails : work;
+  const looked = useLookedThrough(status);
+  const searching = rows.length === 0 && status === "CanLoadMore" && looked < LOOK_BACK;
+  // It asks the server for the next page by itself, up to a limit.
+  const lookFurther = useEffectEvent(() => loadMore(PAGE_SIZE));
+  useEffect(() => {
+    if (searching) {
+      lookFurther();
+    }
+  }, [searching]);
+  return { loadMore, rows, searching, status };
 }
 
 export function useRecoveryList(kind: RecoveryKind): RecoveryList {
-  const { emails, isEmail, work } = useStuckWork(kind);
-  const page = isEmail ? emails : work;
-  const { loadMore, status } = page;
-  const rows = isEmail
-    ? emails.results.map(emailRow)
-    : work.results.map((item) => stuckRow(kind, item));
-  // Every page asked for shows as "LoadingMore" once, so counting those counts the pages.
-  const [looked, setLooked] = useState({ rows: PAGE_SIZE, status });
-  if (looked.status !== status) {
-    setLooked({ rows: looked.rows + (status === "LoadingMore" ? PAGE_SIZE : 0), status });
-  }
-  const searching = rows.length === 0 && status === "CanLoadMore" && looked.rows < LOOK_BACK;
-  useEffect(() => {
-    if (searching) {
-      loadMore(PAGE_SIZE);
-    }
-  }, [loadMore, searching]);
+  const { loadMore, rows, searching, status } = useStuckPages(kind);
   const waiting =
     status === "LoadingFirstPage" || (rows.length === 0 && (searching || status === "LoadingMore"));
   return {

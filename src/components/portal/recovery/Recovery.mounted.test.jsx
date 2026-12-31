@@ -5,6 +5,7 @@ import { act, useState } from "react";
 import { until } from "@/components/portal/portalTestWaits";
 
 const nothing = () => undefined;
+const NO_ROWS = [];
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   pretendToBeVisual: true,
   url: "https://citius.test/portal/recovery",
@@ -67,7 +68,7 @@ beforeAll(async () => {
       // Like Convex, a page asked for is "LoadingMore" before it is there.
       const [asked, setAsked] = useState(false);
       if (args === "skip") {
-        return { loadMore: nothing, results: [], status: "LoadingFirstPage" };
+        return { loadMore: nothing, results: NO_ROWS, status: "LoadingFirstPage" };
       }
       const loadMore = (count) => {
         loads.push(count);
