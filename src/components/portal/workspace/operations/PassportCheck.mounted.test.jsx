@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
-import { act, useState } from "react";
+import { act, Fragment, StrictMode, useState } from "react";
 import { aMoment, dialogIsGone, dialogIsIn, until } from "../../portalTestWaits";
 import { findButton, installPortalDom, typeInto } from "../officeCheckIn/officeCheckInTestHarness";
 
@@ -200,7 +200,7 @@ function CheckList({ travellers = ROWS }) {
     </>
   );
 }
-async function openList(props = {}) {
+async function openList({ Around = Fragment, ...props } = {}) {
   const { domAnimation, LazyMotion, PortalConfirmProvider, PortalToastProvider } = modules;
   const container = document.createElement("div");
   document.body.append(container);
@@ -208,13 +208,15 @@ async function openList(props = {}) {
   const show = (more) =>
     act(async () =>
       root.render(
-        <LazyMotion features={domAnimation}>
-          <PortalToastProvider>
-            <PortalConfirmProvider>
-              <CheckList {...props} {...more} />
-            </PortalConfirmProvider>
-          </PortalToastProvider>
-        </LazyMotion>
+        <Around>
+          <LazyMotion features={domAnimation}>
+            <PortalToastProvider>
+              <PortalConfirmProvider>
+                <CheckList {...props} {...more} />
+              </PortalConfirmProvider>
+            </PortalToastProvider>
+          </LazyMotion>
+        </Around>
       )
     );
   await show();
@@ -271,6 +273,17 @@ async function choose(control, option) {
 }
 
 describe("The check", () => {
+  test("Opens under next dev, where React mounts twice, and still writes one access record", async () => {
+    const { container } = await openList({ Around: StrictMode });
+    await act(async () => opener(container, "Anna Maria Eriksson").click());
+    await until(() => dialog()?.querySelector('[data-testid="viewer"]'));
+    expect(field("Passport number").value).toBe("L898902C3");
+    expect(server.calls.filter(({ name }) => name === OPEN)).toHaveLength(1);
+    // Closing it for good still lets go of the picture.
+    await press("Close");
+    await until(() => addresses.freed.includes("blob:scan-1"));
+  });
+
   test("The scan stands beside every field, each with its label and what to compare", async () => {
     server.answers[OPEN] = {
       ...DETAILS,

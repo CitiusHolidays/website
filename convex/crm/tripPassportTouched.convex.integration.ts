@@ -11,7 +11,7 @@ import {
 } from "../../test-helpers/tripPassportHarness";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { encryptPassportFields, hash } from "../lib/encryption";
+import { encryptPassportFields, keyedHash } from "../lib/encryption";
 import { SCHEDULED_JOBS } from "../operationalScheduledJobs";
 import { OPERATIONAL_CONTROL_CATALOG } from "./lib/operationalControls";
 
@@ -161,7 +161,7 @@ describe("a father and his son with the very same name", () => {
         createdBy: "synthetic",
         encryptedPayload: encryptPassportFields({ dateOfBirth: "1931-01-01", number: son.number }),
         lastFour: son.number.slice(-4),
-        passportNumberHash: hash(son.number),
+        passportNumberHash: keyedHash(son.number),
         status: "Received",
         travellerId: father,
         updatedAt: Date.now(),

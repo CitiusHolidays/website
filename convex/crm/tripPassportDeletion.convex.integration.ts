@@ -744,3 +744,34 @@ describe("nothing goes that came lately, and nothing of somebody else", () => {
     expect(await h.blobs()).toHaveLength(1);
   });
 });
+
+test("the question before a Job Card is deleted hears of a folder only when one goes with it", async () => {
+  const h = await tripHarness();
+  const jobCardId = await h.jobCard({});
+  const asked = (who: "ops-head" | "tm", id = String(jobCardId)) =>
+    h.as(who).query(api.crm.jobCards.hasTripFolder, { jobCardId: id });
+  const folder = (fields: { folderId?: string; server?: string; status: "gone" | "ready" }) =>
+    h.t.run(async (ctx) => {
+      for (const row of await ctx.db.query("tripPassportFolders").collect()) {
+        await ctx.db.delete("tripPassportFolders", row._id);
+      }
+      await ctx.db.insert("tripPassportFolders", {
+        accountEmail: ACCOUNT,
+        attempts: 0,
+        createdAt: 1,
+        jobCardId,
+        updatedAt: 1,
+        ...fields,
+      });
+    });
+  expect(await asked("ops-head")).toBe(false);
+  await folder({ folderId: "folder-1", status: "ready" });
+  expect(await asked("ops-head")).toBe(true);
+  // One a person binned already, and one of another server, do not go with the Job Card.
+  await folder({ folderId: "folder-1", status: "gone" });
+  expect(await asked("ops-head")).toBe(false);
+  await folder({ folderId: "folder-1", server: "https://other.example", status: "ready" });
+  expect(await asked("ops-head")).toBe(false);
+  expect(await asked("ops-head", "no such id")).toBe(false);
+  await expect(asked("tm")).rejects.toThrow("FORBIDDEN");
+});

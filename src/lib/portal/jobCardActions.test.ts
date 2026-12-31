@@ -163,6 +163,12 @@ describe("The step a Job Card asks for", () => {
     expect(message).toEndWith("This cannot be undone.");
   });
 
+  test("The delete question names the folder in Google Drive only when the trip has one", () => {
+    const words = "Google Drive: the trip's folder and the passports in it";
+    expect(jobCardDeleteMessage("JC/AB/096/26-27", true)).toContain(words);
+    expect(jobCardDeleteMessage("JC/AB/096/26-27", false)).not.toContain("Google Drive");
+  });
+
   test("The delete question names everything the deletion removes", () => {
     expect(new Set(deletionStages())).toEqual(new Set(Object.keys(DELETED_WORDS)));
     const message = jobCardDeleteMessage("JC/AB/096/26-27");

@@ -81,7 +81,20 @@ export function usePassportCheck(travellers: readonly PortalPassportTravellerRow
   });
   const lastIdRef = useRef(0);
   const scanWorkRef = useRef<ScanWork | null>(null);
-  useEffect(() => () => endScan(scanWorkRef.current), []);
+  const isShownRef = useRef(false);
+  useEffect(() => {
+    isShownRef.current = true;
+    return () => {
+      isShownRef.current = false;
+      // In development React takes the window away and puts it back at once. The press goes on then: a
+      // second one would write a second access record.
+      queueMicrotask(() => {
+        if (!isShownRef.current) {
+          endScan(scanWorkRef.current);
+        }
+      });
+    };
+  }, []);
 
   const rows: CheckTraveller[] = (travellers ?? []).map((row) => ({
     fullName: row.fullName,

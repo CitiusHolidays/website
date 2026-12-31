@@ -19,6 +19,7 @@ import {
   keyedHash,
   passportNumberFacts,
 } from "../lib/encryption";
+import { SET_BY_STAFF } from "../lib/keyedHashFormat";
 import { decryptText, hashPassportNumber, keyedHashOf } from "../lib/passportPayloadCrypto";
 import { preparePassengerRows, rowsAsBefore } from "./importRows";
 import { fingerprint } from "./importSavedValues";
@@ -110,6 +111,28 @@ const asBefore = (guest: typeof BOB, spelled = guest.number) => ({
 });
 
 describe("rebuilding the plain hashes", () => {
+  test("Leaves the mark of what staff set alone, however often it runs", async () => {
+    const f = await setup(asBefore(BOB), asBefore(ANNA));
+    const [bob, anna] = f.ids;
+    await f.t.run(async (ctx) => {
+      await ctx.db.patch("travellers", bob, {
+        importedValues: { foodPreference: SET_BY_STAFF, roomType: fingerprint("Twin") },
+      });
+      await ctx.db.patch("travellers", anna, { importedValues: { visaStatus: SET_BY_STAFF } });
+    });
+    const values = async () =>
+      (await travellersOf(f)).map(({ _id, importedValues }) => [_id, importedValues] as const);
+    await rebuildAll(f);
+    const after = new Map(await values());
+    expect(after.get(bob)).toEqual({
+      foodPreference: SET_BY_STAFF,
+      roomType: await keyedHashOf(fingerprint("Twin")),
+    });
+    expect(after.get(anna)).toEqual({ visaStatus: SET_BY_STAFF });
+    expect((await rebuildAll(f)).changed).toBe(0);
+    expect(new Map(await values())).toEqual(after);
+  });
+
   test("Finds old guests by number as before, also one stored with a space, and runs twice", async () => {
     // Anna's was hashed with the space staff typed; a guest without a hash is left as they are.
     const spaced = { ...asBefore(ANNA, "Y765 4321"), number: "Y765 4321" };

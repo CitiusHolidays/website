@@ -253,6 +253,15 @@ export const settleFolder = internalMutation({
   returns: v.null(),
 });
 
+/** Whether the trip has a folder in Drive that goes with it (`eraseFolders`). */
+export async function hasOwnFolder(ctx: QueryCtx, jobCardId: Id<"jobCards">) {
+  const rows = await ctx.db
+    .query("tripPassportFolders")
+    .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
+    .collect();
+  return rows.some((row) => row.folderId && row.status !== "gone" && isMadeHere(row));
+}
+
 /** A person binned or deleted the folder: the trip gets another, and this one is never reused. */
 export async function retireFolder(ctx: MutationCtx, id: Id<"tripPassportFolders">) {
   const row = await ctx.db.get("tripPassportFolders", id);

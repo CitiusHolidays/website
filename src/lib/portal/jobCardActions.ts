@@ -105,6 +105,11 @@ const DELETED_WITH_JOB_CARD = [
   "Also: the Job Card's files and notifications",
 ];
 
-export function jobCardDeleteMessage(jobCode: string) {
-  return `Delete ${jobCode}? This will also delete everything linked to it:\n${DELETED_WITH_JOB_CARD.map((group) => `• ${group}`).join("\n")}\nThis cannot be undone.`;
+/** Google lets the CRM delete only what it put there, so the sentence promises no more. */
+const DELETED_IN_DRIVE =
+  "Google Drive: the trip's folder and the passports in it. A file somebody else put there can stay, and then the folder stays too";
+
+export function jobCardDeleteMessage(jobCode: string, hasTripFolder = false) {
+  const groups = [...DELETED_WITH_JOB_CARD, ...(hasTripFolder ? [DELETED_IN_DRIVE] : [])];
+  return `Delete ${jobCode}? This will also delete everything linked to it:\n${groups.map((group) => `• ${group}`).join("\n")}\nThis cannot be undone.`;
 }
