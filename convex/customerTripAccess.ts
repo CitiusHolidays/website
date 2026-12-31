@@ -261,12 +261,13 @@ function travellerOfLogin(
   travellers: readonly Doc<"travellers">[],
   { emails, ended }: Awaited<ReturnType<typeof gatherPerson>>
 ) {
+  const addresses = new Set(emails);
   const joined = new Set(ended.flatMap((row) => (row.travellerId ? [row.travellerId] : [])));
   const known =
     joined.size > 0
       ? [...joined]
       : travellers
-          .filter((row) => emails.includes(normalizeEmail(row.email ?? "")))
+          .filter((row) => addresses.has(normalizeEmail(row.email ?? "")))
           .map((row) => row._id);
   return known.length === 1 ? known[0] : undefined;
 }

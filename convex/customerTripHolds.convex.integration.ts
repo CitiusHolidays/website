@@ -187,8 +187,10 @@ describe("a trip taken away, at its edges", () => {
       email: "meera@example.test",
       fullName: "Meera",
     });
-    const waiting = await link(t, seeded.jobCardId, meera, 7);
-    const { grant } = await salesGrant(t, seeded, "meera", "meera@example.test");
+    const [waiting, { grant }] = await Promise.all([
+      link(t, seeded.jobCardId, meera, 7),
+      salesGrant(t, seeded, "meera", "meera@example.test"),
+    ]);
     const { entitlementId } = await grant();
     await takeAway(t, entitlementId);
     const { recipientCount } = await ops(t).query(api.customerTripInviteEmails.preview, {
@@ -299,9 +301,11 @@ async function everyWayIn(t: Harness) {
     email: "meera@example.test",
     fullName: "Meera",
   });
-  const forOther = await link(t, jobCardId, other, 3);
-  // Her second login signs in with the address on her file.
-  const sales = await salesGrant(t, seeded, "asha-home", file);
+  const [forOther, sales] = await Promise.all([
+    link(t, jobCardId, other, 3),
+    // Her second login signs in with the address on her file.
+    salesGrant(t, seeded, "asha-home", file),
+  ]);
   const open = (key: string, tripId: Id<"customerJourneyEntitlements">) =>
     customer(t, key).query(api.customerApp.getMyTrip, { referenceNow: NOW, tripId }).then(Boolean);
   const claim = (key: string, email: string) =>

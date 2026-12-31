@@ -59,8 +59,8 @@ const emailOf = (row: { email?: string } | null) => normalizeEmail(row?.email ??
 export function holdCovers({ hold, travellerEmail }: OpenHold<HeldPerson>, person: Person) {
   const { accountIds, signInEmails, traveller } = person;
   if (
-    [...accountIds].some((id) => hold.authUserIds.includes(id)) ||
-    [...signInEmails].some((email) => hold.emails.includes(email))
+    hold.authUserIds.some((id) => accountIds.has(id)) ||
+    hold.emails.some((email) => signInEmails.has(email))
   ) {
     return true;
   }
