@@ -1,11 +1,17 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
+import type { FunctionReference } from "convex/server";
 import { PHONE_NUMBER_MESSAGE } from "@/lib/contact/phoneNumber";
 
+interface Details {
+  name?: string;
+  phoneNumber?: string;
+}
+
 const calls: string[] = [];
-const saved: unknown[] = [];
+const saved: Details[] = [];
 
 mock.module("@/lib/auth-server", () => ({
-  fetchAuthMutation: (_mutation: unknown, args: unknown) => {
+  fetchAuthMutation: (_mutation: FunctionReference<"mutation">, args: Details) => {
     calls.push("mutation");
     saved.push(args);
     return { email: "traveller@example.com", id: "user_1", name: "A Traveller" };
@@ -22,7 +28,7 @@ function put(headers: Record<string, string>, phoneNumber = "") {
   return send({ name: "A Traveller", phoneNumber }, headers);
 }
 
-function send(body: Record<string, string>, headers: Record<string, string>) {
+function send(body: Details, headers: Record<string, string>) {
   return PUT(
     new Request("http://localhost/api/profile", {
       body: JSON.stringify(body),
@@ -61,7 +67,7 @@ describe("Profile route", () => {
     }
   );
 
-  test.each([
+  test.each<Details>([
     { phoneNumber: "+91 98765 43210" },
     { phoneNumber: "" },
     { name: "A Traveller" },
