@@ -33,14 +33,18 @@ export interface PassportAccount {
 
 /** What the account holds, and the version the server gave it. */
 export interface SavedPassport extends PassportDraft {
+  /** The month a Citius trip gives a place, for as long as the pilgrim chooses no date. */
+  tripMonths?: ReadonlyMap<string, string>;
   version: number;
 }
 
 export type PassportNoticeKind =
   | "account-unreachable"
   | "clear-failed"
+  | "clear-unknown"
   | "merge-failed"
   | "merged"
+  | "newer-date"
   | "not-kept"
   | "refused"
   | "session-unknown"
@@ -53,6 +57,9 @@ export interface PassportNotice {
   /** How many changes were refused together. */
   count?: number;
   kind: PassportNoticeKind;
+  /** The place whose date stands, chosen later on another device, and that date. */
+  templeId?: string;
+  visitedOn?: string;
 }
 
 export interface PassportSnapshot {
@@ -91,6 +98,12 @@ export const EMPTY_PASSPORT: PassportSnapshot = {
 const PATIENCE_MS = 5000;
 
 const newId = () => crypto.getRandomValues(new Uint32Array(3)).join("-");
+
+const UNSENT = -1;
+const firstSent = (entry: WaitingChange, version: number): WaitingChange =>
+  entry.kind === "merge" && entry.seen.version === UNSENT
+    ? { ...entry, seen: { ...entry.seen, version } }
+    : entry;
 
 /** One open line to one account, until it leaves. */
 interface Line {
@@ -141,8 +154,22 @@ export function createPassportStore(shelf: PassportShelf) {
   let notice: PassportNotice | null = null;
   let patience: ReturnType<typeof setTimeout> | null = null;
 
+  /** What the person chose themselves, without what a trip adds. */
+  const ownPassport = () => (owner ? waiting.reduce<PassportDraft>(changed, saved) : draft);
+
+  /** A trip's month shows only where nobody chose a date, or chose to have none. */
+  const withTripMonth = (visit: PassportVisit): PassportVisit => {
+    const { templeId, visitedOn } = visit;
+    const month = owner && saved.tripMonths?.get(templeId);
+    const isChosen = waiting.some(
+      (change) =>
+        change.kind === "mark" && change.templeId === templeId && change.visitedOn !== undefined
+    );
+    return month && !visitedOn && !isChosen ? { templeId, visitedOn: month } : visit;
+  };
+
   const publish = () => {
-    const passport = owner ? waiting.reduce<PassportDraft>(changed, saved) : draft;
+    const passport = ownPassport();
     const isGuest = isSessionKnown && !owner;
     snapshot = {
       isAccount: line !== null,
@@ -153,7 +180,7 @@ export function createPassportStore(shelf: PassportShelf) {
       isUnreachable,
       notice,
       planned: passport.wishlist,
-      visits: passport.visits,
+      visits: passport.visits.map(withTripMonth),
     };
     for (const listener of listeners) {
       listener();
@@ -232,7 +259,22 @@ export function createPassportStore(shelf: PassportShelf) {
       clearTimeout(patience);
       patience = null;
     }
-    settle("waiting", "waiting-here");
+    settle("clear-unknown", "waiting", "waiting-here");
+  };
+
+  /** Says so when another device chose a later date than the one that was just sent. */
+  const sayNewerDate = (change: Change) => {
+    if (change.kind !== "mark" || change.visitedOn === undefined) {
+      return;
+    }
+    const { templeId } = change;
+    const isDecidedLater = waiting.some(
+      (other) => "templeId" in other && other.templeId === templeId
+    );
+    const visit = saved.visits.find((known) => known.templeId === templeId);
+    if (visit && !isDecidedLater && visit.visitedOn !== (change.visitedOn ?? undefined)) {
+      say({ kind: "newer-date", ...visit });
+    }
   };
 
   const sayAnswer = (over: Line, change: Change, refusal: PassportNotice | null) => {
@@ -241,6 +283,8 @@ export function createPassportStore(shelf: PassportShelf) {
       say({ ...refusal, count: over.refusedCount });
     } else if (change.kind === "merge") {
       say({ kind: "merged" });
+    } else {
+      sayNewerDate(change);
     }
     if (over.sent.size === 0) {
       over.refusedCount = 0;
@@ -253,7 +297,9 @@ export function createPassportStore(shelf: PassportShelf) {
     const sent = change.kind === "merge" ? change.draft : nothing();
     over.sent.set(change.id, change);
     patience ??= setTimeout(() => {
-      say({ kind: isKept ? "waiting" : "waiting-here" });
+      const isClearing = [...over.sent.values()].some(({ kind }) => kind === "clear");
+      const kept = isKept ? "waiting" : "waiting-here";
+      say({ kind: isClearing ? "clear-unknown" : kept });
       publish();
     }, PATIENCE_MS);
     const refusal = await refusalOf(over.account, change);
@@ -289,7 +335,9 @@ export function createPassportStore(shelf: PassportShelf) {
     if (!owner || isEmpty(draft)) {
       return;
     }
-    const change = named({ draft, kind: "merge" });
+    const joining = named({ draft, kind: "merge" });
+    const seen = { ...joining.seen, version: line ? saved.version : UNSENT };
+    const change: WaitingChange = { ...joining, seen };
     // Without room the shelf may still have an older form of these. It has to go too.
     const kept = shelf.read();
     leftOnShelf.set(change.id, withoutAll(kept, withoutAll(kept, draft)));
@@ -334,6 +382,10 @@ export function createPassportStore(shelf: PassportShelf) {
   const openLine = (of: string, account: PassportAccount) => {
     const opened: Line = { account, refusedCount: 0, sent: new Map() };
     line = opened;
+    // A guest's passport was not made on top of any version. It counts from when it is first sent.
+    if (waiting.some(({ kind, seen }) => kind === "merge" && seen.version === UNSENT)) {
+      changeWaiting(of, (list) => list.map((entry) => firstSent(entry, saved.version)));
+    }
     isUnreachable = false;
     settle("account-unreachable", "session-unknown");
     for (const entry of toSend(waiting)) {
@@ -360,13 +412,6 @@ export function createPassportStore(shelf: PassportShelf) {
       hangUp();
       publish();
     },
-    /** A new line to the same account. Nothing that waited on the old one is answered any more. */
-    accountReplaced(by: PassportAccount) {
-      if (owner && line) {
-        openLine(owner, by);
-        publish();
-      }
-    },
     accountUnreachable() {
       if (!line) {
         isUnreachable = true;
@@ -389,7 +434,7 @@ export function createPassportStore(shelf: PassportShelf) {
     },
     /** Marks a place, or changes its date. `null` clears the date and leaving it out keeps it. */
     mark(templeId: string, visitedOn?: string | null) {
-      const known = snapshot.visits.find((visit) => visit.templeId === templeId)?.visitedOn;
+      const known = ownPassport().visits.find((visit) => visit.templeId === templeId)?.visitedOn;
       const date = visitedOn === undefined ? known : visitedOn;
       return makeChanges([
         { kind: "mark", templeId, ...(date !== undefined && { visitedOn: date }) },

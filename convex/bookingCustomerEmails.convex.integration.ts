@@ -786,6 +786,18 @@ describe("GST tax invoice", () => {
   });
 });
 
+test("an address that names no booking is answered as not found, not as a failure", async () => {
+  const t = harness();
+  await seedBooking(t);
+  const owner = t.withIdentity({ subject: OWNER, tokenIdentifier: OWNER });
+  expect(
+    await owner.query(api.bookings.getMyJourneyDetail, {
+      bookingId: "no-such-booking",
+      referenceNow: Date.now(),
+    })
+  ).toBeNull();
+});
+
 describe("hourly pending-invoice job", () => {
   test("stays silent and writes nothing while the company invoice details are missing", async () => {
     const t = harness();
@@ -909,7 +921,7 @@ describe("invoice access", () => {
     expect(detail?.invoice).toEqual({
       downloadPath: `/api/account/journeys/${bookingId}/invoice`,
       invoiceNumber: "WEB/2627/00001",
-      issuedAt: "2026-11-07T04:00:00.001Z",
+      issuedAt: "2026-11-07T04:00:00.002Z",
       status: "issued",
     });
   });

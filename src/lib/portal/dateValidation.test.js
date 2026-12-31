@@ -19,5 +19,7 @@ describe("DateValidation", () => {
   test("IsIsoDate validates YYYY-MM-DD", () => {
     expect(isIsoDate("2026-06-04")).toBe(true);
     expect(isIsoDate("04/06/2026")).toBe(false);
+    expect(isIsoDate("2026-02-31")).toBe(false);
+    expect(isIsoDate("2028-02-29")).toBe(true);
   });
 });

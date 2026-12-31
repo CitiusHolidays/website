@@ -403,6 +403,7 @@ let PortalToastProvider;
 beforeAll(async () => {
   mock.module("convex/react", () => ({
     useAction: () => nothing,
+    useConvex: () => ({ query: () => new Promise(() => undefined) }),
     useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
     useMutation: () => nothing,
     usePaginatedQuery: () => ({
@@ -634,8 +635,9 @@ function editsOf(dialog) {
     typeInto(dom, input, value);
     input.dispatchEvent(new dom.window.FocusEvent("focusout", { bubbles: true }));
   };
+  // A search box finds a choice. It holds nothing that is saved.
   for (const input of reachable(
-    "input:not([type=checkbox], [type=file], [type=hidden]), textarea"
+    "input:not([type=checkbox], [type=file], [type=hidden], [type=search]), textarea"
   )) {
     if (input.type === "date") {
       continue; // The calendar behind a date field, which writes the same value as the field.

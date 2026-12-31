@@ -54,7 +54,7 @@ export async function assertExpenseAccess(
  * theirs to manage.
  */
 export async function assertMayDecideExpense(
-  ctx: MutationCtx,
+  ctx: MutationCtx | QueryCtx,
   access: PortalAccess,
   expense: Pick<Doc<"expenseEntries">, "createdBy" | "jobCardId" | "managerApproverStaffId">
 ) {
@@ -65,6 +65,19 @@ export async function assertMayDecideExpense(
   const writable = await loadWritableJob(ctx, access, expense.jobCardId);
   if (writable) {
     assertInGroup(writable.scope, {});
+  }
+}
+
+/** `assertMayDecideExpense` as an answer, to offer the decision only where it is accepted. */
+export async function mayDecideExpense(...input: Parameters<typeof assertMayDecideExpense>) {
+  try {
+    await assertMayDecideExpense(...input);
+    return true;
+  } catch (error) {
+    if (error instanceof ConvexError) {
+      return false;
+    }
+    throw error;
   }
 }
 

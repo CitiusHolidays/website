@@ -7,6 +7,7 @@ import { tripCover } from "../lib/tripCover";
 import { type AppSurface, requireAppPilotForSurface } from "./appPilot";
 import { loadCommercialChainFilesForEntryPoint } from "./commercialRecordChainReads";
 import { getChecklistTasksWithFallback } from "./jobCardChecklist";
+import { jobCardHolderFlags } from "./jobCardReads";
 import { isExternalTourManagerAccess, PERMISSIONS, publicJobCard, requireStaff } from "./lib";
 import { officeAnnouncementsFor } from "./officeAnnouncementReads";
 import { publicProposalAttachment } from "./proposalAttachments";
@@ -131,6 +132,7 @@ export async function handleGetCommandCenter(
     throw new ConvexError("FORBIDDEN");
   }
   requireAppPilotForSurface(job, args.surface);
+  const flags = await jobCardHolderFlags(ctx, access, job, linkedQuery);
   const linkedProposalId = job.proposalId;
   const [
     proposal,
@@ -208,7 +210,7 @@ export async function handleGetCommandCenter(
       destinationCover: cover,
       hotels: [],
       invoices: [],
-      jobCard: publicJobCard(job),
+      jobCard: { ...publicJobCard(job), ...flags },
       localContacts,
       officeAnnouncements: office?.announcements,
       officeAnnouncementsMore: office?.more || undefined,
@@ -255,7 +257,7 @@ export async function handleGetCommandCenter(
       balanceAmount: invoice.balanceAmount,
       id: invoice._id,
     })),
-    jobCard: publicJobCard(job),
+    jobCard: { ...publicJobCard(job), ...flags },
     localContacts,
     officeAnnouncements: office?.announcements,
     officeAnnouncementsMore: office?.more || undefined,

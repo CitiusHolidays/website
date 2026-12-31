@@ -5,6 +5,7 @@ import { internalMutation, mutation } from "../_generated/server";
 import { hashPassportNumber } from "../lib/passportPayloadCrypto";
 import { createActivity, PERMISSIONS } from "./lib";
 import {
+  assertPassportDatesExist,
   nextPassportCheckRevision,
   type PassportCheckStatus,
   passportCheckDecisionValidator,
@@ -230,6 +231,8 @@ export const recordPassportDecision = internalMutation({
     expiryDate: v.optional(v.string()),
     /** Whether the reviewed set holds any field at all. */
     hasFields: v.boolean(),
+    /** Whether a date in it is no real day. A correction may keep such a date, not bring one in. */
+    hasUnrealDate: v.optional(v.boolean()),
     lastFour: v.optional(v.string()),
     passportNumberHash: v.optional(v.string()),
     reason: v.optional(passportCorrectionReasonValidator),
@@ -254,6 +257,13 @@ export const recordPassportDecision = internalMutation({
     }
     if (!(existing || args.hasFields)) {
       throw new ConvexError(NOTHING_TO_CHECK);
+    }
+    if (args.hasUnrealDate) {
+      const [next, stored] = await Promise.all([
+        readPassportPayload(args.encryptedPayload),
+        existing ? readPassportPayload(existing.encryptedPayload) : {},
+      ]);
+      assertPassportDatesExist(next ?? {}, stored ?? {});
     }
     const verified = args.decision === "verified";
     const duplicate = verified ? await duplicateOnJobCard(ctx, traveller, args) : null;

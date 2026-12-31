@@ -7,7 +7,11 @@ import {
   setup,
   travellersOf,
 } from "../../../test-helpers/passengerImportHarness";
-import { importSheet } from "../../../test-helpers/passengerImportSheets";
+import {
+  importSheet,
+  importSheetChoosing,
+  takeSheet,
+} from "../../../test-helpers/passengerImportSheets";
 
 installImportEncryptionKey();
 
@@ -119,17 +123,19 @@ describe("a sheet that leaves something out", () => {
     });
   });
 
-  test("still updates what the sheet says", async () => {
+  test("still updates what the sheet says when the person uploading takes it", async () => {
     const { f, id } = await guestSetByStaff();
 
-    await importSheet(
+    await importSheetChoosing(
       f,
+      takeSheet,
       "traveller",
       [...FAMILY, "Contact Number", "Meal", "ROOMING Category", "Payment Type"],
       ["SHAH", "RAVI", KNOWN_NUMBER, "9800000002", "Veg", "Twin", "Company Paid"]
     );
-    await importSheet(
+    await importSheetChoosing(
       f,
+      takeSheet,
       "visa",
       [...FAMILY, "Status Of Visa"],
       ["SHAH", "RAVI", KNOWN_NUMBER, "Not Required"]

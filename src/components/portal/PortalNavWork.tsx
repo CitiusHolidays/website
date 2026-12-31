@@ -5,8 +5,10 @@ import type { Id } from "@convex/_generated/dataModel";
 import { useConvexAuth, useMutation } from "convex/react";
 import { usePathname } from "next/navigation";
 import { createContext, type ReactNode, use, useCallback, useLayoutEffect, useRef } from "react";
+import { optionalRead, useOptionalRead } from "@/lib/portal/optionalConvexRead";
 import { subscribePortalDestinationReady } from "@/lib/portal/portalDestinationReady";
-import { useTrackedQuery } from "@/lib/portal/trackedConvexSubscriptions";
+
+const WORK_STATE = optionalRead(api.crm.navShortcuts.workState, {});
 
 interface WorkState {
   complete: boolean;
@@ -37,10 +39,8 @@ export function PortalNavWorkProvider({
 }) {
   const pathname = usePathname() ?? "";
   const { isAuthenticated } = useConvexAuth();
-  const state = useTrackedQuery(
-    api.crm.navShortcuts.workState,
-    isAuthenticated && allowed ? {} : "skip"
-  );
+  // The counts are an extra: when they are slow or fail, the menu shows none and the page stays.
+  const { data: state } = useOptionalRead(WORK_STATE, Boolean(isAuthenticated && allowed));
   const acknowledge = useMutation(api.crm.navShortcuts.acknowledgeActivity);
   const stateRef = useRef(state);
   const visitRef = useRef<Visit>({

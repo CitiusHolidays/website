@@ -6,6 +6,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { PORTAL_PERMISSIONS } from "@/lib/portal/constants";
 import { PORTAL_ROUTES } from "@/lib/portal/portalRouteManifest";
+import { queriesFrom } from "../../../test-helpers/queriesFrom";
 
 const VIEW_MODULE_PATHS = {
   AccountsJobCardView: "@/components/portal/workspace/accounts/AccountsJobCardView",
@@ -75,13 +76,15 @@ beforeAll(async () => {
     usePathname: () => "/portal/elsewhere",
     useRouter: () => ({ prefetch: noop, push: noop }),
   }));
+  const useQuery = (_reference, args) =>
+    args !== "skip" && !("limit" in args) ? { byHref: {}, canManage: true } : undefined;
   mock.module("convex/react", () => ({
     useConvex: () => ({ query: () => new Promise(() => undefined) }),
     useConvexAuth: () => ({ isAuthenticated: true }),
     useMutation: () => async () => undefined,
     usePaginatedQuery: () => ({ results: [], status: "Exhausted" }),
-    useQuery: (_reference, args) =>
-      args !== "skip" && !("limit" in args) ? { byHref: {}, canManage: true } : undefined,
+    useQueries: queriesFrom(useQuery),
+    useQuery,
   }));
   const { default: PortalShell } = await import("./PortalShell");
   container = document.createElement("div");

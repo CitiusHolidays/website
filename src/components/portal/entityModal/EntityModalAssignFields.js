@@ -79,6 +79,7 @@ export function EntityModalAssignFields({
       <AssignJobCardCreatorFields
         accountsTeamOptions={accountsTeamOptions}
         form={form}
+        patchForm={patchForm}
         queries={queries}
         updateForm={updateForm}
       />,

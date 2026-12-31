@@ -256,7 +256,13 @@ export const queryCreateResultValidator = v.object({
   queryCode: v.string(),
 });
 
+const jobCardHolderFlagFields = {
+  canEdit: v.optional(v.boolean()),
+  canMoveOn: v.optional(v.boolean()),
+};
+
 export const jobCardDetailRowValidator = v.object({
+  ...jobCardHolderFlagFields,
   clientName: v.string(),
   collaboratorStaffIds: v.array(v.string()),
   confirmedPax: v.number(),
@@ -291,6 +297,7 @@ export const jobCardDetailRowValidator = v.object({
 });
 
 export const jobCardListRowValidator = v.object({
+  ...jobCardHolderFlagFields,
   clientName: v.string(),
   confirmedPax: v.number(),
   contractingOwnerId: v.string(),

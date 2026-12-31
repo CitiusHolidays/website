@@ -13,6 +13,7 @@ import { syncAuthRecords } from "../lib/authSync";
 import { getBootstrapAuthorityExpiry } from "../lib/bootstrapAuthority";
 import {
   type ALL_ROLES,
+  assertDateExists,
   getPortalAccess,
   isExternalTourManagerStaff,
   isStaffRole,
@@ -558,7 +559,12 @@ export const upsertStaff = mutation({
         normalizedStaffId,
         Object.fromEntries(Object.entries(payload).filter(([field]) => isChanged(field)))
       );
-      if (current.authUserId && current.emailNormalized !== emailNormalized) {
+      const emailChanged = current.emailNormalized !== emailNormalized;
+      if (emailChanged) {
+        await ctx.db.patch("staffUsers", normalizedStaffId, { emailInviteDue: true });
+      }
+      // Without an account yet, `linkAuthUserId` sees to it when the running setup makes one.
+      if (emailChanged && current.authUserId) {
         await ctx.scheduler.runAfter(0, internal.crm.staffAction.inviteAtCorrectedEmail, {
           staffId: normalizedStaffId,
         });
@@ -569,6 +575,8 @@ export const upsertStaff = mutation({
       return { created: false, id: normalizedStaffId };
     }
 
+    assertDateExists("Joining Date", args.joiningDate, existingByEmail?.joiningDate);
+    assertDateExists("Confirmation Date", args.confirmationDate, existingByEmail?.confirmationDate);
     if (existingByEmail) {
       await ctx.db.patch("staffUsers", existingByEmail._id, payload);
       await recordBootstrapProvisioning(
@@ -678,6 +686,16 @@ export const linkAuthUserId = internalMutation({
       authUserId: args.authUserId,
       updatedAt: Date.now(),
     });
+    if (!staff.authUserId && staff.emailInviteDue) {
+      if (normalizeEmail(args.email ?? staff.email) === staff.emailNormalized) {
+        // The setup that links now invites this very address.
+        await ctx.db.patch("staffUsers", args.staffId, { emailInviteDue: false });
+      } else {
+        await ctx.scheduler.runAfter(0, internal.crm.staffAction.inviteAtCorrectedEmail, {
+          staffId: args.staffId,
+        });
+      }
+    }
 
     await syncAuthRecords(ctx, {
       authUserId: args.authUserId,
@@ -698,6 +716,32 @@ export const getStaffForOnboarding = internalQuery({
     if (!staff) {
       return null;
     }
+    return {
+      authUserId: staff.authUserId,
+      email: staff.email,
+      name: staff.name,
+      pendingPasswordSetup: staff.pendingPasswordSetup ?? false,
+      staffId: staff._id,
+    };
+  },
+  returns: staffOnboardingRecordResultValidator,
+});
+
+/**
+ * Takes the one invitation a corrected email has coming, and answers who to invite. Null when it was
+ * taken before, or when there is no account to move yet.
+ */
+export const claimCorrectedInvite = internalMutation({
+  args: {
+    staffId: v.id("staffUsers"),
+  },
+  handler: async (ctx, args) => {
+    const staff = await ctx.db.get("staffUsers", args.staffId);
+    // Undefined: planned by a server from before this field.
+    if (!staff?.authUserId || staff.emailInviteDue === false) {
+      return null;
+    }
+    await ctx.db.patch("staffUsers", args.staffId, { emailInviteDue: false });
     return {
       authUserId: staff.authUserId,
       email: staff.email,

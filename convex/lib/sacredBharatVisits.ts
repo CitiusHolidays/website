@@ -12,7 +12,7 @@ import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "../crm/lib/e2eOwnership";
 import { indiaCalendarDate } from "../crm/referenceTimePolicy";
-import { stampStateOf } from "./sacredBharatTripStampRules";
+import { earnedStamps, hasStampLink, standingMonth } from "./sacredBharatTripStampRules";
 
 type VisitRow = Doc<"sacredBharatVisits">;
 type PlannedRow = Doc<"sacredBharatWishlist">;
@@ -30,14 +30,19 @@ interface VisitGroup {
   merged: Pick<
     VisitRow,
     | "citiusBookingId"
+    | "datedAt"
+    | "datedBy"
     | "note"
     | "removedAt"
     | "savedAt"
     | "savedBy"
     | "source"
+    | "tripAccessId"
     | "visitedAt"
     | "visitedOn"
   >;
+  /** The month of the trip behind it. Never saved with the visit, so it goes when the trip does. */
+  tripMonth: string | null;
 }
 
 /**
@@ -53,6 +58,8 @@ export interface Seen {
 const wasSeen = (seen: Seen | undefined, savedAt: number, savedBy: string | undefined) =>
   !seen || savedAt <= seen.version || (savedBy !== undefined && seen.changes.includes(savedBy));
 
+/** Dates from before this was kept count from when they were saved. */
+const datedAtOf = (row: VisitRow) => row.datedAt ?? (row.visitedOn ? savedAtOf(row) : 0);
 const savedAtOf = (row: VisitRow) => row.savedAt ?? row._creationTime;
 
 export async function visitRowsOf(ctx: QueryCtx | MutationCtx, identityIds: string[]) {
@@ -93,32 +100,26 @@ function joinNotes(notes: (string | undefined)[]) {
 const earlierDate = (old: string | undefined, next: string | undefined) =>
   old && !next?.startsWith(old) ? `Earlier date: ${old}` : undefined;
 
+type SettledRow = VisitRow & { tripMonth: string | null };
+
 /**
- * A stamp whose booking was refunded or cancelled counts as unlinked, without the date the trip
- * gave it, so that it never shows. The row stays as it is until something is saved.
+ * A stamp whose trip no longer stands (refunded, cancelled, access ended) counts as unlinked, so
+ * that it never shows. The row stays as it is until something is saved.
  */
-async function settleStamps(ctx: QueryCtx | MutationCtx, rows: VisitRow[]) {
+async function settleStamps(ctx: QueryCtx | MutationCtx, rows: VisitRow[]): Promise<SettledRow[]> {
   return await Promise.all(
     rows.map(async (row) => {
-      if (row.citiusBookingId === undefined) {
-        return row;
-      }
-      const { month, stands } = await stampStateOf(ctx, row.citiusBookingId, row.templeId);
-      const isTripDate = row.source === "citius_booking" && row.visitedOn === month;
-      return stands
-        ? row
-        : {
-            ...row,
-            citiusBookingId: undefined,
-            visitedOn: isTripDate ? undefined : row.visitedOn,
-          };
+      const tripMonth = hasStampLink(row) ? await standingMonth(ctx, row) : null;
+      return tripMonth
+        ? { ...row, tripMonth }
+        : { ...row, citiusBookingId: undefined, tripAccessId: undefined, tripMonth };
     })
   );
 }
 
 /** A stamp nothing stands behind any more. The pilgrim does not see it. */
 const isFallen = ({ merged }: VisitGroup) =>
-  merged.source === "citius_booking" && merged.citiusBookingId === undefined;
+  merged.source === "citius_booking" && !hasStampLink(merged);
 
 async function loadVisitGroups(
   ctx: QueryCtx | MutationCtx,
@@ -129,8 +130,8 @@ async function loadVisitGroups(
 }
 
 /** Rows whose place is no longer known are left out, and stay in the database untouched. */
-function groupVisitRows(rows: VisitRow[], now: number): Map<string, VisitGroup> {
-  const rowsById = new Map<string, VisitRow[]>();
+function groupVisitRows(rows: SettledRow[], now: number): Map<string, VisitGroup> {
+  const rowsById = new Map<string, SettledRow[]>();
   const ordered = [...rows].sort(
     (left, right) => left.visitedAt - right.visitedAt || (left._id < right._id ? -1 : 1)
   );
@@ -145,6 +146,8 @@ function groupVisitRows(rows: VisitRow[], now: number): Map<string, VisitGroup> 
       const kept = group.filter((row) => row.removedAt === undefined);
       const live = kept.length > 0 ? kept : group;
       const keeper = live.find((row) => row.templeId === id) ?? live[0];
+      const linked = live.find(hasStampLink);
+      const dated = live.reduce((best, row) => (datedAtOf(row) > datedAtOf(best) ? row : best));
       const newest = live.reduce((best, row) => (savedAtOf(row) > savedAtOf(best) ? row : best));
       const dates = live.flatMap((row) => {
         const text = savedDate(row.visitedOn, now) ?? row.visitedOn?.trim();
@@ -161,7 +164,9 @@ function groupVisitRows(rows: VisitRow[], now: number): Map<string, VisitGroup> 
           extras: group.filter((row) => row !== keeper),
           keeper,
           merged: {
-            citiusBookingId: live.find((row) => row.citiusBookingId)?.citiusBookingId,
+            citiusBookingId: linked?.citiusBookingId,
+            datedAt: datedAtOf(dated),
+            datedBy: dated.datedBy,
             note: joinNotes([
               ...live.map((row) => row.note),
               ...dates.map((text) => earlierDate(text, visitedOn)),
@@ -172,9 +177,11 @@ function groupVisitRows(rows: VisitRow[], now: number): Map<string, VisitGroup> 
             source: live.every((row) => row.source === "citius_booking")
               ? "citius_booking"
               : "self",
+            tripAccessId: linked?.tripAccessId,
             visitedAt: live[0].visitedAt,
             visitedOn,
           },
+          tripMonth: linked?.tripMonth ?? null,
         },
       ];
     })
@@ -186,25 +193,30 @@ export async function loadVisits(ctx: QueryCtx | MutationCtx, identityIds: strin
   return (await loadVersionedVisits(ctx, identityIds)).visits;
 }
 
-/** The same, and when the newest of them was saved. */
+/** The same, and when the newest visit or date was saved. */
 export async function loadVersionedVisits(ctx: QueryCtx | MutationCtx, identityIds: string[]) {
   const now = Date.now();
-  const shown = Array.from(await loadVisitGroups(ctx, identityIds, now)).filter(
+  const groups = Array.from(await loadVisitGroups(ctx, identityIds, now));
+  const shown = groups.filter(
     ([, group]) => group.merged.removedAt === undefined && !isFallen(group)
   );
   const visits = shown
-    .map(([templeId, { merged }]) => ({
+    .map(([templeId, { merged, tripMonth }]) => ({
+      // A pilgrim's own date always stands, and so does their choice to have none.
+      isTripDate: tripMonth !== null && !merged.datedAt,
       note: merged.note ?? null,
       source: merged.source ?? ("self" as const),
       templeId,
       visitedAt: merged.visitedAt,
-      visitedOn: parseVisitDate(merged.visitedOn, now),
+      visitedOn: merged.datedAt ? parseVisitDate(merged.visitedOn, now) : tripMonth,
     }))
     .sort(
       (left, right) =>
         right.visitedAt - left.visitedAt || left.templeId.localeCompare(right.templeId)
     );
-  return { version: Math.max(0, ...shown.map(([, { merged }]) => merged.savedAt ?? 0)), visits };
+  // What is hidden counts too: a date chosen after this must not lose to one that nobody sees.
+  const times = groups.flatMap(([, { merged }]) => [merged.savedAt ?? 0, merged.datedAt ?? 0]);
+  return { version: Math.max(0, ...times), visits };
 }
 
 async function writeGroup(
@@ -216,8 +228,11 @@ async function writeGroup(
   const changed =
     keeper.templeId !== templeId ||
     keeper.citiusBookingId !== next.citiusBookingId ||
+    keeper.tripAccessId !== next.tripAccessId ||
     keeper.note !== next.note ||
     keeper.removedAt !== next.removedAt ||
+    datedAtOf(keeper) !== next.datedAt ||
+    keeper.datedBy !== next.datedBy ||
     savedAtOf(keeper) !== next.savedAt ||
     keeper.savedBy !== next.savedBy ||
     (keeper.source ?? "self") !== next.source ||
@@ -231,6 +246,24 @@ async function writeGroup(
   ]);
 }
 
+/** The date that stands after a mark, and who chose it. */
+function datingOf(
+  group: VisitGroup,
+  { change, seen, visitedOn }: { change?: string; seen?: Seen; visitedOn?: string | null },
+  now: number
+) {
+  const { datedAt, datedBy, visitedOn: known } = group.merged;
+  return visitedOn === undefined || hasNewerDate(group, seen)
+    ? { datedAt, datedBy, visitedOn: known }
+    : { datedAt: now, datedBy: change, visitedOn: visitedOn ?? undefined };
+}
+
+const firstDate = (
+  visitedOn: string | null | undefined,
+  change: string | undefined,
+  now: number
+) => (visitedOn === undefined ? { datedAt: 0 } : { datedAt: now, datedBy: change });
+
 const isSpared = ({ merged }: VisitGroup, seen: Seen | undefined) =>
   !wasSeen(seen, merged.savedAt ?? 0, merged.savedBy);
 
@@ -242,6 +275,26 @@ function stampOf(group: VisitGroup, by: { change?: string; seen?: Seen }, now: n
   const { removedAt, savedAt, savedBy } = group.merged;
   const isNewer = removedAt === undefined && !isFallen(group) && isSpared(group, by.seen);
   return isNewer ? { savedAt, savedBy } : { savedAt: now, savedBy: by.change };
+}
+
+/** Somebody chose the date after this page last looked, so an older choice must not replace it. */
+const hasNewerDate = ({ merged }: VisitGroup, seen: Seen | undefined) =>
+  merged.removedAt === undefined && !wasSeen(seen, merged.datedAt ?? 0, merged.datedBy);
+
+/**
+ * What ties a place to a trip again when the pilgrim marks one they had taken off. Without it,
+ * taking it off once more would leave nothing to remember that by.
+ */
+async function linkOf(
+  ctx: MutationCtx,
+  { identityIds }: PassportOwner,
+  templeId: string,
+  { merged }: VisitGroup,
+  now: number
+) {
+  return merged.removedAt === undefined
+    ? null
+    : (await earnedStamps(ctx, identityIds, now)).get(templeId)?.link;
 }
 
 /**
@@ -265,8 +318,8 @@ export async function saveVisit(
     const { merged } = group;
     const isShown = merged.removedAt === undefined && !isFallen(group);
     const isEdit = visit.note !== undefined || visit.visitedOn !== undefined;
-    const visitedOn =
-      visit.visitedOn === undefined ? merged.visitedOn : (visit.visitedOn ?? undefined);
+    const dating = datingOf(group, visit, now);
+    const { visitedOn } = dating;
     const note = visit.note === undefined ? merged.note : visit.note.trim();
     // What the pilgrim could not see here is kept beside what they write now.
     const isReadable = isShown && parseVisitDate(merged.visitedOn, now) !== null;
@@ -279,15 +332,17 @@ export async function saveVisit(
           ? undefined
           : earlierDate(merged.visitedOn, visitedOn),
       ]),
+      ...dating,
       removedAt: undefined,
       ...stampOf(group, visit, now),
+      ...(await linkOf(ctx, owner, visit.templeId, group, now)),
       source: isShown && isEdit ? merged.source : "self",
-      visitedOn,
     });
     return;
   }
   await insertWithE2eOwnership(ctx, "sacredBharatVisits", {
     authUserId: owner.authUserId,
+    ...firstDate(visit.visitedOn, visit.change, now),
     note: visit.note?.trim() || undefined,
     savedAt: now,
     savedBy: visit.change,
@@ -302,12 +357,16 @@ async function removeGroup(ctx: MutationCtx, templeId: string, group: VisitGroup
   if (isFallen(group)) {
     return;
   }
-  if (group.merged.citiusBookingId) {
+  if (hasStampLink(group.merged)) {
     await writeGroup(ctx, templeId, group, {
       ...group.merged,
+      citiusBookingId: undefined,
+      datedAt: 0,
+      datedBy: undefined,
       note: undefined,
       removedAt: now,
       source: "citius_booking",
+      tripAccessId: undefined,
       visitedOn: undefined,
     });
     return;
@@ -317,7 +376,7 @@ async function removeGroup(ctx: MutationCtx, templeId: string, group: VisitGroup
   );
 }
 
-/** Takes a place off the passport. A trip stamp is remembered as removed so it does not come back. */
+/** Takes a place off the passport. A trip stamp is remembered as removed, without its trip, so it does not come back. */
 export async function removeVisit(
   ctx: MutationCtx,
   owner: PassportOwner,
@@ -369,15 +428,19 @@ export async function addVisits(
   const groups = await loadVisitGroups(ctx, owner.identityIds, now);
   const visitById = new Map(visits.map((visit) => [visit.templeId, visit]));
   await Promise.all([
-    ...Array.from(groups, ([templeId, group]) => {
+    ...Array.from(groups, async ([templeId, group]) => {
       const { merged } = group;
       const visit = visitById.get(templeId);
       if (!visit) {
-        return writeGroup(ctx, templeId, group, merged);
+        await writeGroup(ctx, templeId, group, merged);
+        return;
       }
       const known = parseVisitDate(merged.visitedOn, now) ?? undefined;
-      const visitedOn = pickVisitDate(known, visit.visitedOn) ?? merged.visitedOn;
-      return writeGroup(ctx, templeId, group, {
+      // The best of both, unless the account's date was chosen after this passport was first sent.
+      const visitedOn = hasNewerDate(group, seen)
+        ? merged.visitedOn
+        : (pickVisitDate(known, visit.visitedOn) ?? merged.visitedOn);
+      await writeGroup(ctx, templeId, group, {
         ...merged,
         note: joinNotes([
           merged.note,
@@ -385,6 +448,8 @@ export async function addVisits(
         ]),
         removedAt: undefined,
         ...stampOf(group, { change, seen }, now),
+        ...(await linkOf(ctx, owner, templeId, group, now)),
+        ...(visitedOn !== merged.visitedOn && { datedAt: now, datedBy: change }),
         source: "self",
         visitedOn,
       });
@@ -394,6 +459,7 @@ export async function addVisits(
       .map(({ templeId, visitedOn }, index, added) =>
         insertWithE2eOwnership(ctx, "sacredBharatVisits", {
           authUserId: owner.authUserId,
+          ...firstDate(visitedOn, change, now),
           savedAt: now,
           savedBy: change,
           source: "self",

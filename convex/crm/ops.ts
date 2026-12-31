@@ -15,6 +15,7 @@ import {
 } from "./jobCardVisibility";
 import {
   assertBulkDeleteMutationBatch,
+  assertDateExists,
   assertDateRangeOrder,
   createActivity,
   deleteEntityNotifications,
@@ -54,6 +55,7 @@ import {
   seenLink,
   seenText,
 } from "./seenValues";
+import { notifyJobCardTourManagerChange } from "./tourManagerChangeNotice";
 import { assertInGroup, loadWritableJob, requireWritableJob } from "./tourManagerGroupScope";
 
 async function getValidatedTravelBatch(
@@ -199,6 +201,8 @@ export const createHotel = mutation({
       throw new ConvexError("Job Card not found or not assigned to you");
     }
     assertInGroup(writable.scope, args);
+    assertDateExists("Check-in date", args.checkInDate);
+    assertDateExists("Check-out date", args.checkOutDate);
     assertDateRangeOrder(args.checkInDate, args.checkOutDate, "Check-in date", "Check-out date");
     const forTravellers = await travellerHotelFields(ctx, args, jobCardId);
     const now = Date.now();
@@ -696,6 +700,7 @@ export async function createTourManagerForTest(
   args: CreateTourManagerArgs,
   access: PortalAccess
 ) {
+  assertDateExists("Available Date", args.availabilityDate);
   const { email, externalProfileId, name, phone, staffId } = await resolveTourManagerIdentity(
     ctx,
     args
@@ -728,6 +733,7 @@ export async function createTourManagerForTest(
     { authUserId: access.authUserId }
   );
   if (jobCardId) {
+    const before = await ctx.db.get("jobCards", jobCardId);
     await patchWithE2eOwnership(
       ctx,
       "jobCards",
@@ -737,6 +743,7 @@ export async function createTourManagerForTest(
     );
     await syncJobCardTourManagerVisibility(ctx, jobCardId, { authUserId: access.authUserId });
     await scheduleCrmMetricSync(ctx, "jobCards", String(jobCardId));
+    await notifyJobCardTourManagerChange(ctx, access, [before]);
   }
   await notifyTourManagerCreated(ctx, {
     access,
@@ -1128,7 +1135,13 @@ export async function updateTourManagerForTest(
   });
 
   const active = (patch.status ?? tourManager.status) === "Assigned";
+  const jobsBefore = await Promise.all(
+    [...new Set([tourManager.jobCardId, jobCardId])].map((job) =>
+      job ? ctx.db.get("jobCards", job) : null
+    )
+  );
   await syncTourManagerJobLinks(ctx, id, tourManager, { active, jobCardId, name }, now, access);
+  await notifyJobCardTourManagerChange(ctx, access, jobsBefore);
   await notifyTourManagerUpdated(ctx, {
     access,
     args,
@@ -1186,9 +1199,11 @@ async function deleteTourManagerRecord(
     throw new ConvexError("FORBIDDEN");
   }
   if (tourManager.jobCardId) {
+    const before = await ctx.db.get("jobCards", tourManager.jobCardId);
     await releaseJobTourManagerLink(ctx, tourManager.jobCardId, id, Date.now(), {
       authUserId: access.authUserId,
     });
+    await notifyJobCardTourManagerChange(ctx, access, [before]);
   }
   await Promise.all([
     createActivity(ctx, access, {

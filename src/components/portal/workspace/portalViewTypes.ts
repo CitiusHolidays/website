@@ -83,6 +83,10 @@ export interface PortalProposalListRow {
   airfarePerPax?: number;
   attachmentCount?: number;
   attachments?: PortalAttachmentSummary[];
+  /** The linked queries this revision can still be sent to Sales for. */
+  /** The server's answer for this person: a proposal that an order rests on has to stay. */
+  canDelete?: boolean;
+  canEdit?: boolean;
   clientName?: string;
   costPrice?: number;
   createdAt?: string;
@@ -93,6 +97,8 @@ export interface PortalProposalListRow {
   hasCollaborators?: boolean;
   id: Key;
   itinerarySummary?: string;
+  /** The numbers of the Job Cards opened from it. */
+  jobCodes?: string[];
   landCostPerPax?: number;
   lastEditedAt?: string | null;
   lastEditedByName?: string | null;
@@ -102,7 +108,6 @@ export interface PortalProposalListRow {
   pricingEnteredAt?: string | null;
   proposalCode?: string;
   proposalRevision: number;
-  /** The linked queries this revision can still be sent to Sales for. */
   queriesToSend?: Array<{ id: string; queryCode: string }>;
   query?: {
     clientName?: string;
@@ -243,6 +248,9 @@ export interface AccountsJobCardViewProps {
 }
 
 export interface PortalJobCardListRow {
+  /** The server's answers for this person and this Job Card. */
+  canEdit?: boolean;
+  canMoveOn?: boolean;
   clientName?: string;
   confirmedPax?: number;
   contractingOwnerName?: string;
@@ -378,6 +386,8 @@ export interface PortalPaginationSlice {
   isLoadingMore?: boolean;
   loadedCount?: number;
   loadMore?: () => void;
+  /** Set for a list that reads itself to the end: still at it, or stopped at its limit. */
+  wholeList?: "limited" | "loading";
 }
 
 export interface PortalTourManagerListRow {
@@ -780,6 +790,7 @@ export interface PortalExpenseListRow {
   canApproveFinance?: boolean;
   canApproveManager?: boolean;
   canDelete?: boolean;
+  canEdit?: boolean;
   canSubmit?: boolean;
   cardAmount?: number;
   cashAmount?: number;
@@ -803,6 +814,8 @@ export interface PortalExpenseListRow {
   reimbursementStatus?: string;
   /** Why it was rejected; empty for older rejections and for everything else. */
   rejectionReason?: string;
+  /** Why it cannot be submitted yet, for the person who made it. */
+  submitNeeds?: string | null;
   submittedForApprovalAt?: string | null;
   tourManagerName?: string;
 }
@@ -825,6 +838,8 @@ export interface ExpensesViewProps {
 
 export interface PortalApprovalListRow {
   amount?: number;
+  /** The server's answer: this person may give the Finance decision on it. */
+  canDecide?: boolean;
   createdAt?: string;
   currency?: string;
   decidedAt?: string | null;

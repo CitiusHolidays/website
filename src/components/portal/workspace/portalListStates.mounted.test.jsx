@@ -63,7 +63,7 @@ const LISTS = [
   ["flights", "tab=pnrs", "No PNRs yet."],
   ["finance", "", "No invoices yet."],
   ["expenses", "", "No expenses yet."],
-  ["approvals", "", "No approvals in the queue."],
+  ["approvals", "", "No approvals waiting for you."],
   ["employees-on-leave", "", "No leave records yet."],
   ["team", "", "No active staff records."],
   ["settings", "", "No staff records yet."],

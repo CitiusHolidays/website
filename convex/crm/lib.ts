@@ -28,6 +28,7 @@ export {
   flushDeferredNotificationCleanup,
   NOTIFICATION_EMAIL_STAGGER_MS,
   type NotificationEntityIdentity,
+  notifyStaffInApp,
   notifyStaffMember,
   publishWorkflowNotification,
   type WorkflowNotificationPlan,
@@ -103,6 +104,7 @@ export {
   requireStaffSession,
 } from "./lib/staffAccess";
 export {
+  assertDateExists,
   assertDateRangeOrder,
   assertMaxWordCount,
   countWords,

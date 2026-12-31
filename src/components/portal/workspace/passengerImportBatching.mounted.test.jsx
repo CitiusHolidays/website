@@ -203,6 +203,8 @@ describe("The workspace mutation hook's passenger import batching", () => {
         importKinds: ["passport"],
         sourceDigest: expect.stringMatching(DIGEST_PATTERN),
         total: 51,
+        // One press of the button, which every batch of it names.
+        uploadId: expect.any(String),
       },
       {
         batchIndex: 1,
@@ -211,6 +213,8 @@ describe("The workspace mutation hook's passenger import batching", () => {
         importKinds: ["passport"],
         sourceDigest: expect.stringMatching(DIGEST_PATTERN),
         total: 51,
+        // One press of the button, which every batch of it names.
+        uploadId: expect.any(String),
       },
     ]);
     expect(commitCalls[0].args.operation.sourceDigest).toBe(

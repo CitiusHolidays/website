@@ -188,11 +188,17 @@ test.each(["Finance", "Admin", "Directors", "Director Cement"] as const)(
 
 test.each(ACCOUNTS)("%s is listed only the requests whose expense they see", async (role) => {
   const { request, staff, trip } = office();
-  const { actor } = await staff("accounts", role);
-  await request();
-  const { approvalId } = await request({ jobCardId: await trip() });
+  const jobCardId = await trip();
+  const [{ actor }, hidden, { approvalId }] = await Promise.all([
+    staff("accounts", role),
+    request(),
+    request({ jobCardId }),
+  ]);
   const { page } = await actor.query(api.crm.approvals.list, { paginationOpts });
   expect(page.map((row) => row.id)).toEqual([approvalId]);
+  const one = (id: string) => actor.query(api.crm.approvals.getListRow, { approvalId: id });
+  expect(await one(hidden.approvalId)).toBeNull();
+  expect((await one(approvalId))?.id).toBe(approvalId);
 });
 
 // Their Approvals page shows these rows today, HR's without the expense.

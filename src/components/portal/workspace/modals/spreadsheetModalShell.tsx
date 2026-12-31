@@ -34,6 +34,7 @@ export function ImportModalShell({
   open: asked,
   size = "table",
   status,
+  statusId,
   subtitle = "Choose a file, check what will change, then upload. Nothing is saved before you upload.",
   title,
 }: {
@@ -50,6 +51,8 @@ export function ImportModalShell({
   size?: keyof typeof SHEET_WIDTH;
   /** One line beside the buttons: what is still needed, or what the filled button will do. */
   status?: ReactNode;
+  /** For the filled button's `aria-describedby`, so its reason to be off is read with it. */
+  statusId?: string;
   subtitle?: string;
   title: string;
 }) {
@@ -120,6 +123,7 @@ export function ImportModalShell({
           <div
             aria-live="polite"
             className="min-w-0 text-[length:var(--portal-meta-size)] text-brand-muted tabular-nums"
+            id={statusId}
           >
             {status}
             {busy ? <p>Keep this page open until the upload ends.</p> : null}

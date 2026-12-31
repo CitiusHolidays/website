@@ -30,8 +30,10 @@ was approved by the owner on 2026-12-31.
   in the same order, undos and new dates too.
 - **Two devices:** an undo that arrives late never removes a mark made after it (`seen` in
   [PASSPORT_FUNCTIONS.md](PASSPORT_FUNCTIONS.md)).
-- **Start again** is never kept for a later visit. Without an answer in five seconds the page drops
-  that line to the server, says it did not go through, and sends only the other changes again.
+- **Two dates:** the later choice stands, by the server's version. The page says which one it is.
+- **Start again** is never kept for a later visit. It carries a limit of five seconds in the server's
+  own time (`startAgain.ts`), and the server refuses it after that. The page says that it happened,
+  or did not, only once the server has answered.
 - **No room in the browser:** play goes on. The guest's passport leaves the browser as soon as the
   account has it.
 - **Whose it is:** the lists are in local storage under `citius-sacred-bharat-waiting`, by account

@@ -1,4 +1,5 @@
 import { ConvexError } from "convex/values";
+import { internal } from "../_generated/api";
 import type { MutationCtx } from "../_generated/server";
 import type { RuntimeObject } from "../lib/runtimeValues";
 import { scheduleCrmMetricSync, scheduleJobInvoiceMetricSync } from "./financeMetricSync";
@@ -25,8 +26,43 @@ import { patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { buildJobCardListSearchText, markListSearchDirty } from "./listSearch";
 import { assertJobCardHasNoLinkMoney } from "./paymentLinkGuards";
 import { enqueueQueryCommercialProjections } from "./queryCommercialProjection";
+import { notifyJobCardTripChange } from "./queryNotifications";
+import { tripDetailsChange } from "./queryStatusPolicy";
 import { assertStillAsSeen, type SeenValues, seenDate, seenNumber, seenText } from "./seenValues";
 import { assertWholeJobCard } from "./tourManagerGroupScope";
+
+interface JobCardTripDetails {
+  clientName?: string;
+  confirmedPax?: number;
+  destination?: string;
+  roomCount?: number;
+  travelEndDate?: string;
+  travelStartDate?: string;
+}
+
+/** Only the details the office sent, ready to store: one left out keeps what the Job Card has. */
+function enteredTripDetails(args: JobCardTripDetails) {
+  const patch: JobCardTripDetails = {};
+  if (args.clientName !== undefined) {
+    patch.clientName = args.clientName.trim();
+  }
+  if (args.destination !== undefined) {
+    patch.destination = args.destination.trim();
+  }
+  if (args.confirmedPax !== undefined) {
+    patch.confirmedPax = args.confirmedPax;
+  }
+  if (args.roomCount !== undefined) {
+    patch.roomCount = args.roomCount;
+  }
+  if (args.travelStartDate !== undefined) {
+    patch.travelStartDate = args.travelStartDate;
+  }
+  if (args.travelEndDate !== undefined) {
+    patch.travelEndDate = args.travelEndDate;
+  }
+  return patch;
+}
 
 export async function handleJobCardUpdate(
   ctx: MutationCtx,
@@ -79,28 +115,15 @@ export async function handleJobCardUpdate(
     "Travel end date"
   );
 
-  const patch: RuntimeObject = editorPatch(access);
-  if (args.clientName !== undefined) {
-    patch.clientName = args.clientName.trim();
-  }
-  if (args.destination !== undefined) {
-    patch.destination = args.destination.trim();
-  }
-  if (args.confirmedPax !== undefined) {
-    patch.confirmedPax = args.confirmedPax;
-  }
-  if (args.roomCount !== undefined) {
-    patch.roomCount = args.roomCount;
-  }
-  if (args.travelStartDate !== undefined) {
-    patch.travelStartDate = args.travelStartDate;
-  }
-  if (args.travelEndDate !== undefined) {
-    patch.travelEndDate = args.travelEndDate;
-  }
+  const patch: RuntimeObject = { ...editorPatch(access), ...enteredTripDetails(args) };
   patch.listSearchText = buildJobCardListSearchText({ ...job, ...patch });
 
   await patchWithE2eOwnership(ctx, "jobCards", id, patch);
+  if (job.sacredSiteIds && patch.travelEndDate !== undefined) {
+    await ctx.scheduler.runAfter(0, internal.sacredBharatTripStamps.syncJobCardStamps, {
+      jobCardId: id,
+    });
+  }
   await markListSearchDirty(ctx, "jobCards", String(id));
   await scheduleCrmMetricSync(ctx, "jobCards", String(id));
   await createActivity(ctx, access, {
@@ -109,6 +132,9 @@ export async function handleJobCardUpdate(
     entityType: "jobCard",
     message: `${job.jobCode} updated`,
   });
+  if (tripDetailsChange(job, args)) {
+    await notifyJobCardTripChange(ctx, access, job, args);
+  }
   return { id };
 }
 

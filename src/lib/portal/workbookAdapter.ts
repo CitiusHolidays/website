@@ -10,6 +10,14 @@ export type WorkbookCellValue = string | number | boolean | Date | null | undefi
 export type WorkbookRow = WorkbookCellValue[];
 export type WorkbookSheetMap = Record<string, WorkbookRow[]>;
 export interface WorkbookRows {
+  /** Cells of each tab that show an Excel error such as #REF!. They are blank in `Sheets`. */
+  errorCells?: Record<string, { column: number; rowNumber: number; text: string }[]>;
+  /** The numbers of the rows that a filter or a person has hidden. */
+  hiddenRows?: Record<string, number[]>;
+  /** Tabs that Excel does not show. */
+  hiddenSheets?: string[];
+  /** The number Excel shows beside each row of `Sheets`, which leaves blank rows out. */
+  rowNumbers?: Record<string, number[]>;
   SheetNames: string[];
   Sheets: WorkbookSheetMap;
 }
@@ -177,6 +185,31 @@ function normalizeCellValue(value: ExcelJS.CellValue): WorkbookCellValue {
   return "";
 }
 
+const ZERO_PADDED = /^0{2,}$/;
+const WITH_PLUS = /^(?:"\+"|\\?\+)0+$/;
+
+/** A number whose format adds zeros or a plus in front, as it is seen: 01234567, +919800000001. */
+function numberAsShown(cell: ExcelJS.Cell): WorkbookCellValue {
+  const { numFmt = "", value } = cell;
+  if (!(isRuntimeNumber(value) && Number.isSafeInteger(value)) || value < 0) {
+    return;
+  }
+  if (WITH_PLUS.test(numFmt)) {
+    return `+${value}`;
+  }
+  return ZERO_PADDED.test(numFmt) && String(value).length < numFmt.length
+    ? String(value).padStart(numFmt.length, "0")
+    : undefined;
+}
+
+/** The Excel error a cell shows, its own or that of its formula. */
+function errorOf(value: ExcelJS.CellValue): string {
+  if (!isExcelCellObject(value)) {
+    return "";
+  }
+  return value.error ?? errorOf(value.result);
+}
+
 function isBlankRow(rowValues: WorkbookRow): boolean {
   return rowValues.every((value) => {
     if (value === null || value === undefined || value === "") {
@@ -214,23 +247,73 @@ export async function workbookRowsFromArrayBuffer(buffer: ArrayBuffer): Promise<
   await workbook.xlsx.load(buffer);
   const Sheets: WorkbookSheetMap = {};
   const SheetNames: string[] = [];
+  const hiddenSheets: string[] = [];
+  const rowNumbers: Record<string, number[]> = {};
+  const errorCells: NonNullable<WorkbookRows["errorCells"]> = {};
+  const hiddenRows: Record<string, number[]> = {};
   for (const worksheet of workbook.worksheets) {
     const sheetName = worksheet.name;
     SheetNames.push(sheetName);
+    if (worksheet.state !== "visible") {
+      hiddenSheets.push(sheetName);
+    }
     const rows: WorkbookRow[] = [];
-    worksheet.eachRow({ includeEmpty: false }, (row) => {
+    const numbers: number[] = [];
+    const errors: NonNullable<WorkbookRows["errorCells"]>[string] = [];
+    const hidden: number[] = [];
+    worksheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
       const values = rowValuesFromWorksheetRow(row);
+      row.eachCell((cell, column) => {
+        const shown = numberAsShown(cell);
+        if (shown !== undefined) {
+          values[column - 1] = shown;
+        }
+        const text = errorOf(cell.value);
+        if (text) {
+          errors.push({ column: column - 1, rowNumber, text });
+        }
+      });
       if (!isBlankRow(values)) {
         rows.push(values);
+        numbers.push(rowNumber);
+        if (row.hidden) {
+          hidden.push(rowNumber);
+        }
       }
     });
     Sheets[sheetName] = rows;
+    rowNumbers[sheetName] = numbers;
+    errorCells[sheetName] = errors;
+    hiddenRows[sheetName] = hidden;
   }
-  return { SheetNames, Sheets };
+  return { errorCells, hiddenRows, hiddenSheets, rowNumbers, SheetNames, Sheets };
 }
 
 /** The only format the reader opens. Older `.xls` and `.csv` files have to be saved as this first. */
 export const WORKBOOK_ACCEPT = ".xlsx";
+
+/** A larger file stops the browser before it is read. A list of people is far smaller. */
+const MAX_WORKBOOK_MB = 25;
+
+/** The first bytes of an Excel file from before `.xlsx`, and of one that has a password. */
+const OLD_FILE_START = [0xd0, 0xcf, 0x11, 0xe0];
+const PASSWORD_MARK = "EncryptedPackage";
+
+/** Why an `.xlsx` file cannot be opened, when its own bytes say so. */
+function knownFileProblem(fileName: string, buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  if (bytes.length === 0) {
+    return `${fileName} is an empty file. Save it again in Excel and choose it again.`;
+  }
+  if (OLD_FILE_START.some((byte, index) => bytes[index] !== byte)) {
+    return "";
+  }
+  return new TextDecoder("utf-16le")
+    .decode(bytes.subarray(0, bytes.length - (bytes.length % 2)))
+    .includes(PASSWORD_MARK)
+    ? `${fileName} has a password. Open it in Excel, take the password off under File, Info, Protect Workbook, save it, and choose it again.`
+    : `${fileName} is an older Excel file (.xls) with a new name. Open it in Excel, save it as .xlsx, and choose it again.`;
+}
 
 /** Reads a chosen file. A file it cannot open is refused in words that say what to do about it. */
 export async function workbookRowsFromFile(file: File): Promise<WorkbookRows> {
@@ -239,7 +322,16 @@ export async function workbookRowsFromFile(file: File): Promise<WorkbookRows> {
       `${file.name} is not an Excel workbook (.xlsx). Open it in Excel, save it as .xlsx, and choose it again.`
     );
   }
+  if (file.size > MAX_WORKBOOK_MB * 1024 * 1024) {
+    throw new Error(
+      `${file.name} is too big to read (${Math.ceil(file.size / 1024 / 1024)} MB; the most is ${MAX_WORKBOOK_MB} MB). Copy the list without its pictures into a new workbook and choose that.`
+    );
+  }
   const buffer = await file.arrayBuffer();
+  const problem = knownFileProblem(file.name, buffer);
+  if (problem) {
+    throw new Error(problem);
+  }
   try {
     return await workbookRowsFromArrayBuffer(buffer);
   } catch (error) {

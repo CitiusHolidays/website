@@ -2,7 +2,7 @@ import { isCounted } from "./figureLists";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import { type E2eOwnershipActor, patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { publishWorkNotification } from "./lib/notifications";
-import { assertIssuedTicketFits } from "./pnrSeatRules";
+import { assertIssuedTicketFits, countIssuedTickets } from "./pnrSeatRules";
 
 type TicketStatus = Doc<"tickets">["ticketStatus"];
 
@@ -59,6 +59,18 @@ async function adjustPnrIssuedSeats(
     });
     await scheduleCrmMetricSync(ctx, "pnrs", String(pnrId));
   }
+}
+
+/** Counts a PNR's issued tickets again and saves the number, for a sheet that brings several. */
+export async function recountIssuedSeats(
+  ctx: MutationCtx,
+  pnrId: Id<"pnrs">,
+  now: number,
+  actor: E2eOwnershipActor
+) {
+  const issued = await countIssuedTickets(ctx, pnrId);
+  await patchWithE2eOwnership(ctx, "pnrs", pnrId, { issuedSeats: issued, updatedAt: now }, actor);
+  return issued;
 }
 
 /** Frees the seats of tickets deleted together. Each PNR is written once, for all of its tickets. */

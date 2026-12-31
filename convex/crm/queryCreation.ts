@@ -4,6 +4,7 @@ import type { MutationCtx } from "../_generated/server";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import {
   assertCementQueryTypeAllowed,
+  assertDateExists,
   assertDateRangeOrder,
   assertMaxWordCount,
   createActivity,
@@ -15,7 +16,11 @@ import {
 import { insertWithE2eOwnership } from "./lib/e2eOwnership";
 import { buildQueryListSearchText, markListSearchDirty } from "./listSearch";
 import { QUERY_COMMERCIAL_PROJECTION_VERSION } from "./queryCommercialProjection";
-import { notifyQueryAssignmentHeads, notifyTicketingHeadOnQueryIntake } from "./queryNotifications";
+import {
+  notifyQueryAssignmentHeads,
+  notifyTicketingHeadOnQueryIntake,
+  tellTicketingOfBlankScope,
+} from "./queryNotifications";
 import { applyQueryTeamAssignments } from "./queryTeamAssignment";
 import type { QuerySource, QueryType, TravelType } from "./queryValidators";
 
@@ -87,6 +92,8 @@ export async function handleQueryCreate(
     throw new ConvexError("Pax count must be greater than zero");
   }
   assertMaxWordCount(args.notes, MAX_QUERY_NOTES_WORDS, "Notes");
+  assertDateExists("Travel start date", args.travelStartDate);
+  assertDateExists("Travel end date", args.travelEndDate);
   assertDateRangeOrder(
     args.travelStartDate,
     args.travelEndDate,
@@ -195,6 +202,7 @@ export async function handleQueryCreate(
       id
     );
   }
+  await tellTicketingOfBlankScope(ctx, { queryCode, ticketingScope: args.ticketingScope }, id);
 
   return { id, queryCode };
 }

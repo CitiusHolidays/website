@@ -1,5 +1,6 @@
 import type { UserIdentity } from "convex/server";
 import { ConvexError, v } from "convex/values";
+import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
@@ -696,8 +697,9 @@ async function linkTravellerEntitlement(
         : []
     )
   );
-  // A row left by a Traveller deleted since does not count; it is reused for the new one below.
-  if (others.some(Boolean)) {
+  // A row left by a Traveller deleted or cancelled since does not count; it is reused below, so this
+  // account keeps one entry for the trip and stops naming the old Traveller.
+  if (others.some((other) => other && !other.cancellation)) {
     throw new ConvexError(TRIP_INVITE_ERRORS.alreadyOnTrip);
   }
   const [existing] = onTrip;
@@ -766,6 +768,9 @@ export const claimInvite = mutation({
       entitlementId,
       status: "claimed",
       updatedAt: now,
+    });
+    await ctx.scheduler.runAfter(0, internal.sacredBharatTripStamps.syncPersonStamps, {
+      authUserId,
     });
     if (args.consent && args.consent.minorTravellerIds.length > 0) {
       requireConsentVersion(args.consent.textVersion);

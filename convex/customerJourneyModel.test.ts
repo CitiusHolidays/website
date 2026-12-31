@@ -64,6 +64,7 @@ function context({
       const id = maybeId ?? tableOrId;
       return bookings.find((row) => row._id === id) ?? trips.find((row) => row._id === id) ?? null;
     },
+    normalizeId: (_table: string, id: string) => id,
     query: (table: string) => {
       if (table === "customerJourneyEntitlements" || table === "bookingInvoices") {
         const emptyChain = {

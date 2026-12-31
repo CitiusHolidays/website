@@ -43,6 +43,19 @@ describe("BuildContractingSurfaceStatusAction", () => {
     expect(action?.label).not.toBe("Sales Decision");
   });
 
+  test.each([
+    { salesStatus: "Order Confirmed" },
+    { salesStatus: "Order Lost" },
+    { contractingStatus: "Order Confirmed" },
+  ])("A decided order offers no Status: %o", (decided) => {
+    expect(
+      buildContractingSurfaceStatusAction(
+        { ...sampleRow, ...decided },
+        hasPermissions([P.MANAGE_CONTRACTING])
+      )
+    ).toBeNull();
+  });
+
   test("Contracting-only users open query status with contracting fields", () => {
     const action = buildContractingSurfaceStatusAction(
       sampleRow,

@@ -245,6 +245,7 @@ async function seedCustomerData(t: Harness, login: SeededLogin) {
         citiusBookingId: bookingId,
         source: "citius_booking",
         templeId,
+        tripAccessId: legacyEntitlementId,
         visitedAt: now,
       });
     }

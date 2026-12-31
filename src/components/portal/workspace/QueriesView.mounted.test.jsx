@@ -181,7 +181,7 @@ describe("Sales Queries list", () => {
     expect(cells).toContain("Unassigned");
   });
 
-  test("Shows eight columns, one fact each, and keeps the rest in the Columns menu", async () => {
+  test("Shows ten columns, one fact each, and keeps the rest in the Columns menu", async () => {
     const view = await mount({ permissions: [P.MANAGE_QUERIES] });
     expect(view.headers()).toEqual([
       "Query",
@@ -191,6 +191,8 @@ describe("Sales Queries list", () => {
       "Stage",
       "Pax",
       "Sales owner",
+      "Job Card",
+      "Reference itinerary",
       "Action",
     ]);
     const options = await columnOptions(view.container);
@@ -200,8 +202,6 @@ describe("Sales Queries list", () => {
       "Approx. margin",
       "Ticketing scope",
       "Travel in Series",
-      "Job Card",
-      "Reference itinerary",
       "Proposal document",
       "Created",
       "Submitted",
@@ -257,7 +257,7 @@ describe("Sales Queries list", () => {
     const view = await mount({ historyScope: "lost", rows: [lost] });
     expect(view.container.querySelector("[data-attention]")).toBeNull();
     expect(view.headers()).toContain("Lost reason");
-    expect(view.headers()).toHaveLength(8);
+    expect(view.headers()).toHaveLength(9);
     expect(view.row.textContent).toContain("Budget");
   });
 });

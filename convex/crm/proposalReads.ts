@@ -1,9 +1,10 @@
-import type { Doc } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { finalOrderOutcome } from "./contractingPipelinePolicy";
 import {
   canEditProposalRecord,
   canSeeDepartmentRecords,
+  canSeeJobCardRecord,
   canSeeProposalRecord,
   canSeeQueryRecord,
   PERMISSIONS,
@@ -195,12 +196,45 @@ export function projectProposalListRow(
 
 const PROPOSAL_LINK_SCAN_LIMIT = CRM_LIST_MAX_ROWS_READ;
 
-/** The linked Queries this Proposal, as it stands now, can still be sent to Sales for. */
-async function queriesToSend(ctx: QueryCtx, access: PortalAccess, proposal: Doc<"proposals">) {
-  const sentForItsOnlyQuery = proposal.status === "Sent" && proposal.linkedQueryCount === 1;
-  if (sentForItsOnlyQuery || ["Accepted", "Rejected"].includes(proposal.status)) {
-    return [];
-  }
+/** A Job Card opens from the proposal its Confirmed Offer names, so that proposal has to stay. */
+export async function ordersUsingProposal(ctx: QueryCtx, proposalId: Id<"proposals">) {
+  const [offers, jobCard] = await Promise.all([
+    ctx.db
+      .query("confirmedOffers")
+      .withIndex("by_proposalId", (q) => q.eq("proposalId", proposalId))
+      .collect(),
+    ctx.db
+      .query("jobCards")
+      .withIndex("by_proposalId", (q) => q.eq("proposalId", proposalId))
+      .first(),
+  ]);
+  const confirmed = await Promise.all(offers.map((offer) => ctx.db.get("queries", offer.queryId)));
+  return {
+    jobCode: jobCard?.jobCode,
+    queryCodes: compactPageItems(confirmed).map((row) => row.queryCode),
+  };
+}
+
+const JOB_CARDS_NAMED = 5;
+
+/** The numbers of the Job Cards opened from this proposal, of those whose query or trip they see. */
+async function jobCodesOf(ctx: QueryCtx, access: PortalAccess, proposalId: Id<"proposals">) {
+  const jobs = await ctx.db
+    .query("jobCards")
+    .withIndex("by_proposalId", (q) => q.eq("proposalId", proposalId))
+    .take(JOB_CARDS_NAMED);
+  const codes = await Promise.all(
+    jobs.map(async (job) => {
+      const query = job.queryId ? await ctx.db.get("queries", job.queryId) : null;
+      const seen =
+        canSeeJobCardRecord(access, job, query) || (query && canSeeQueryRecord(access, query));
+      return seen ? job.jobCode : null;
+    })
+  );
+  return compactPageItems(codes);
+}
+
+async function linkedQueriesWithLinks(ctx: QueryCtx, proposal: Doc<"proposals">) {
   const links = await ctx.db
     .query("proposalQueryLinks")
     .withIndex("by_proposalId", (query) => query.eq("proposalId", proposal._id))
@@ -216,17 +250,44 @@ async function queriesToSend(ctx: QueryCtx, access: PortalAccess, proposal: Doc<
       linkedQueries.push(primaryQuery);
     }
   }
+  return { linked, linkedQueries };
+}
+
+/**
+ * What this person may do with the Proposal as it stands now, by the rules the commands use: change
+ * it, delete it, and the linked Queries it can still be sent to Sales for.
+ */
+async function proposalPermissions(
+  ctx: QueryCtx,
+  access: PortalAccess,
+  proposal: Doc<"proposals">
+) {
+  const nothing = { canDelete: false, canEdit: false, queriesToSend: [] };
+  const sentForItsOnlyQuery = proposal.status === "Sent" && proposal.linkedQueryCount === 1;
+  const sendable = !(sentForItsOnlyQuery || ["Accepted", "Rejected"].includes(proposal.status));
+  const { linked, linkedQueries } =
+    sendable || !canEditProposalRecord(access, proposal)
+      ? await linkedQueriesWithLinks(ctx, proposal)
+      : { linked: [], linkedQueries: [] };
   if (!canEditProposalRecord(access, proposal, linkedQueries)) {
-    return [];
+    return nothing;
   }
-  return linked.flatMap(({ link, query }) =>
-    query &&
-    link.handedOffRevision !== proposalRevision(proposal) &&
-    canSeeQueryRecord(access, query) &&
-    !finalOrderOutcome(query)
-      ? [{ id: query._id, queryCode: query.queryCode }]
-      : []
-  );
+  const canEdit = access.permissions.includes(PERMISSIONS.MANAGE_PROPOSALS);
+  const orders = canEdit ? await ordersUsingProposal(ctx, proposal._id) : null;
+  return {
+    canDelete: orders !== null && !orders.jobCode && orders.queryCodes.length === 0,
+    canEdit,
+    queriesToSend: sendable
+      ? linked.flatMap(({ link, query }) =>
+          query &&
+          link.handedOffRevision !== proposalRevision(proposal) &&
+          canSeeQueryRecord(access, query) &&
+          !finalOrderOutcome(query)
+            ? [{ id: query._id, queryCode: query.queryCode }]
+            : []
+        )
+      : [],
+  };
 }
 
 /** Read by Query, so the page's Proposal list does not decide which sent Proposals it offers. */
@@ -346,7 +407,8 @@ export async function handleProposalListPage(
         [],
         canSeeEveryLinkedQuery ? proposal.linkedQueryCount : undefined
       ),
-      queriesToSend: await queriesToSend(ctx, access, proposal),
+      jobCodes: await jobCodesOf(ctx, access, proposal._id),
+      ...(await proposalPermissions(ctx, access, proposal)),
     };
   });
   return { ...page, page: compactPageItems(hydrated) };
@@ -368,7 +430,7 @@ export async function handleProposalGetDetail(ctx: QueryCtx, args: { proposalId:
   }
   return {
     ...publicProposal(proposal, [], await proposalAttachments(ctx, proposal)),
-    queriesToSend: await queriesToSend(ctx, access, proposal),
+    ...(await proposalPermissions(ctx, access, proposal)),
   };
 }
 

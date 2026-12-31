@@ -19,6 +19,7 @@ import {
   PORTAL_DUE_SOON_SECTION,
   updatePortalNavPreference,
 } from "@/lib/portal/portalNavPersistence";
+import { queriesFrom } from "../../../test-helpers/queriesFrom";
 import { aMoment, until } from "./portalTestWaits";
 
 const DUE_SOON = "crm/navShortcuts:dueSoon";
@@ -69,6 +70,25 @@ const convex = {
   },
 };
 
+const useQuery = (reference, args) => {
+  if (args === "skip") {
+    return;
+  }
+  const name = getFunctionName(reference);
+  live.add(name);
+  switch (name) {
+    case DUE_SOON:
+      return answerFor("Live row");
+    case "crm/navShortcuts:workState":
+      return { byHref: {}, viewerKey };
+    case "crm/activity:notificationBellState":
+      return { coverage: "complete", notifications: [], unreadCount: 0 };
+    case "crm/navShortcuts:list":
+      return { jobCards: [], proposals: [], queries: [], tickets: [] };
+    default:
+      return { canManage: false, canManageAssignments: false, canParticipateWhenClosed: false };
+  }
+};
 mock.module("convex/react", () => ({
   useAction: () => async () => ({}),
   useConvex: () => convex,
@@ -76,25 +96,8 @@ mock.module("convex/react", () => ({
   useMutation: () => () =>
     refuseSaves ? Promise.reject(new Error("Refused")) : Promise.resolve({}),
   usePaginatedQuery: () => ({ loadMore: noop, results: [], status: "Exhausted" }),
-  useQuery: (reference, args) => {
-    if (args === "skip") {
-      return;
-    }
-    const name = getFunctionName(reference);
-    live.add(name);
-    switch (name) {
-      case DUE_SOON:
-        return answerFor("Live row");
-      case "crm/navShortcuts:workState":
-        return { byHref: {}, viewerKey };
-      case "crm/activity:notificationBellState":
-        return { coverage: "complete", notifications: [], unreadCount: 0 };
-      case "crm/navShortcuts:list":
-        return { jobCards: [], proposals: [], queries: [], tickets: [] };
-      default:
-        return { canManage: false, canManageAssignments: false, canParticipateWhenClosed: false };
-    }
-  },
+  useQueries: queriesFrom(useQuery),
+  useQuery,
 }));
 mock.module("next/navigation", () => ({
   usePathname: () => pathname,

@@ -7,6 +7,8 @@ const levelValidator = v.object({
   title: v.string(),
 });
 const visitValidator = v.object({
+  /** The date is the month of a Citius trip, which the pilgrim has not replaced by their own. */
+  isTripDate: v.boolean(),
   note: v.union(v.string(), v.null()),
   source: v.union(v.literal("self"), v.literal("citius_booking")),
   templeId: v.string(),

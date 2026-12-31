@@ -15,6 +15,12 @@ import {
   listFlightItineraryHandler,
 } from "./flightImports";
 import {
+  importGuestPageValidator,
+  importGuestValidator,
+  listImportGuestsHandler,
+  openImportPassportsHandler,
+} from "./importGuests";
+import {
   flightImportResultValidator,
   flightItineraryListPageResultValidator,
   guardianImportLinkResultValidator,
@@ -70,7 +76,9 @@ import { resolveImportedGuardianLinksHandler } from "./travellerGuardians";
 export const previewPassengerImportRows = internalQuery({
   args: {
     access: portalAccessArgumentValidator,
+    batchId: v.optional(v.string()),
     conflictedRowIds: v.optional(v.array(v.string())),
+    guestPages: v.optional(v.array(v.array(importGuestValidator))),
     jobCardId: v.id("jobCards"),
     operationId: v.optional(v.id("passengerImportOperations")),
     otherPassportNumbers: v.optional(v.array(sheetPassportNumberValidator)),
@@ -80,6 +88,26 @@ export const previewPassengerImportRows = internalQuery({
   },
   handler: previewPassengerImportRowsHandler,
   returns: passengerImportMatchesValidator,
+});
+
+export const listImportGuests = internalQuery({
+  args: {
+    access: portalAccessArgumentValidator,
+    cursor: v.union(v.string(), v.null()),
+    jobCardId: v.id("jobCards"),
+  },
+  handler: listImportGuestsHandler,
+  returns: importGuestPageValidator,
+});
+
+export const openImportPassports = internalQuery({
+  args: {
+    access: portalAccessArgumentValidator,
+    jobCardId: v.id("jobCards"),
+    travellerIds: v.array(v.id("travellers")),
+  },
+  handler: openImportPassportsHandler,
+  returns: v.array(v.union(v.string(), v.null())),
 });
 
 export const commitPassengerImportRow = internalMutation({
@@ -147,6 +175,7 @@ export const getPassengerImportBatchResult = internalQuery({
     jobCardId: v.id("jobCards"),
     operationId: v.id("passengerImportOperations"),
     replay: v.boolean(),
+    uploadId: v.optional(v.string()),
   },
   handler: getPassengerImportBatchResultHandler,
   returns: v.union(v.null(), passengerImportBatchResultValidator),
@@ -191,6 +220,7 @@ export const recordPassengerImportOperationBatch = internalMutation({
     batchIndex: v.number(),
     conflictedRowIds: v.optional(v.array(v.string())),
     created: v.number(),
+    createdBefore: v.optional(v.number()),
     errorSummary: v.object({ retryable: v.number(), terminal: v.number() }),
     failed: v.number(),
     introducedPassports: v.optional(
@@ -202,6 +232,7 @@ export const recordPassengerImportOperationBatch = internalMutation({
     roomSummary: v.record(v.string(), v.number()),
     status: v.union(v.literal("completed"), v.literal("retryable")),
     updated: v.number(),
+    uploadId: v.optional(v.string()),
   },
   handler: recordPassengerImportOperationBatchHandler,
   returns: v.null(),
@@ -219,6 +250,7 @@ export const logPassengerImportActivity = internalMutation({
     importedCount: v.number(),
     importKind: v.string(),
     jobCardId: v.id("jobCards"),
+    operationId: v.optional(v.id("passengerImportOperations")),
   },
   handler: logPassengerImportActivityHandler,
   returns: v.null(),

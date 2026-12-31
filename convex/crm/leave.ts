@@ -9,6 +9,7 @@ import { calendarWeek, LEAVE_LOOKBACK_DAYS, listSet } from "./figureLists";
 import {
   canApproveLeaveAsHead,
   getLeaveApprovalActionsForApprover,
+  notifyLeaveDecided,
   notifyLeaveReadyForFinalAuthority,
   notifyLeaveReadyForHr,
   notifyLeaveRequestSubmitted,
@@ -983,6 +984,9 @@ export async function decideLeaveRequest(ctx: MutationCtx, args: DecideLeaveArgs
     staff,
     stage,
   });
+  if (patch.status === "Approved" || patch.status === "Rejected") {
+    await notifyLeaveDecided(ctx, access, leave, patch.status, note);
+  }
 
   return { id: leaveId };
 }

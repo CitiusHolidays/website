@@ -1,11 +1,26 @@
 import { indiaCalendarDate } from "@convex/crm/referenceTimePolicy";
+import { formatMoney } from "@convex/lib/money";
 import type { PortalGridAttention } from "./portalDataGrid";
 
 const ISO_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-interface InvoiceAttentionInput {
+interface InvoiceAttentionInput extends InvoiceMoney {
   balanceAmount?: number;
   dueDate?: string | null;
+}
+
+interface InvoiceMoney {
+  expectedAmount?: number;
+  receivedAmount?: number;
+}
+
+/**
+ * What came in beyond what the invoice was for, or "" when nothing did. The balance never goes below
+ * 0, so it cannot say so. Whole paise, because sums of rupees can be off by a fraction of one.
+ */
+export function overpaidAmount({ expectedAmount = 0, receivedAmount = 0 }: InvoiceMoney) {
+  const overMinor = Math.round(receivedAmount * 100) - Math.round(expectedAmount * 100);
+  return overMinor > 0 ? formatMoney(overMinor / 100) : "";
 }
 
 interface InvoiceDueDatePresentation {
@@ -30,7 +45,8 @@ export function getInvoiceAttention(
   todayIso = indiaCalendarDate(Date.now())
 ): PortalGridAttention | undefined {
   if (!(Number(invoice.balanceAmount) > 0)) {
-    return;
+    const over = overpaidAmount(invoice);
+    return over ? { label: `Overpaid: ${over}`, tone: "neutral" } : undefined;
   }
   const due = invoiceDueDatePresentation(invoice.dueDate);
   if (due.sortValue && due.sortValue < todayIso) {

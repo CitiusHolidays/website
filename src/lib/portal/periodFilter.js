@@ -1,11 +1,13 @@
-import { getDateRangeError } from "@/lib/portal/dateValidation";
+import { getDateRangeError, isIsoDate } from "@/lib/portal/dateValidation";
+import { REAL_DATE_MESSAGE } from "@/lib/portal/realDate";
 import { isRuntimeNumber } from "../runtimeValues";
 
 /** @typedef {{ from: string | null, to: string | null }} PortalDateRange */
 
 export const EMPTY_DATE_RANGE = { from: null, to: null };
 
-const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
+/** The day a stored date or moment starts with. */
+const LEADING_DAY_RE = /^(\d{4}-\d{2}-\d{2})(?:T|$)/;
 
 export function parseRowDate(value) {
   if (value === null || value === "") {
@@ -15,10 +17,11 @@ export function parseRowDate(value) {
     return value;
   }
   const text = String(value).trim();
-  if (DATE_ONLY_RE.test(text)) {
-    return new Date(`${text}T00:00:00`).getTime();
+  const day = LEADING_DAY_RE.exec(text)?.[1];
+  if (!isIsoDate(day)) {
+    return Number.NaN;
   }
-  return Date.parse(text);
+  return day === text ? new Date(`${text}T00:00:00`).getTime() : Date.parse(text);
 }
 
 export function parseDateOnly(value) {
@@ -26,7 +29,7 @@ export function parseDateOnly(value) {
     return null;
   }
   const text = value.trim();
-  if (!DATE_ONLY_RE.test(text)) {
+  if (!isIsoDate(text)) {
     return null;
   }
   return new Date(`${text}T00:00:00`).getTime();
@@ -51,6 +54,10 @@ export function normalizeDateRange(range) {
 
 export function getFilterDateRangeError(range) {
   const normalized = normalizeDateRange(range);
+  // The date boxes refuse such a day; an address or a saved view can still hold one.
+  if ([normalized.from, normalized.to].some((day) => day && !isIsoDate(day))) {
+    return REAL_DATE_MESSAGE;
+  }
   return getDateRangeError(normalized.from, normalized.to, {
     endLabel: "To",
     startLabel: "From",

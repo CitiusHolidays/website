@@ -15,21 +15,49 @@ export const guardianImportLinkResultValidator = v.object({
   ),
 });
 
+const valueDifferenceValidator = v.object({
+  field: v.string(),
+  label: v.string(),
+  saved: v.string(),
+  seen: v.string(),
+  sheet: v.string(),
+});
+/** The Job Card's own groups, to choose from when the sheet calls them something else. */
+const groupsOnJobCardValidator = v.array(v.object({ code: v.string(), label: v.string() }));
+const groupsNotFoundValidator = v.array(v.object({ guests: v.number(), name: v.string() }));
+
 const importPreviewRowFields = {
   /** `refuse`: the import will not save the row, for the reason in `message`. */
   action: v.union(v.literal("create"), v.literal("refuse"), v.literal("update")),
+  /** Values of the last upload that nobody touched since: the row brings new ones. */
+  changes: v.optional(v.array(valueDifferenceValidator)),
+  /** Saved values the sheet has others for: they stay unless the sheet's are chosen. */
+  differences: v.optional(v.array(valueDifferenceValidator)),
   id: v.string(),
+  /** The guest this row once added was deleted by staff. */
+  isRemoved: v.optional(v.boolean()),
+  /** The guest has all of the row already. */
+  isUnchanged: v.optional(v.boolean()),
   /** Why the row is refused, or what it does to the guest's saved passport details. */
   message: v.optional(v.string()),
+  /** Room, group and hub as they are saved after the upload, while the saved values stay. */
+  saved: v.optional(
+    v.object({ roomType: v.string(), travelBatchCode: v.string(), travelHub: v.string() })
+  ),
   travellerId: v.union(v.id("travellers"), v.null()),
   travellerName: v.string(),
 };
 export const passengerImportPreviewResultValidator = v.object({
+  /** Groups of a traveller master that are not Travel Batches of the Job Card. */
+  groupsNotFound: groupsNotFoundValidator,
+  groupsOnJobCard: groupsOnJobCardValidator,
   roomSummary: v.record(v.string(), v.number()),
   rows: v.array(v.object(importPreviewRowFields)),
 });
 /** The preview as the import itself reads it, with how each row found its guest. */
 export const passengerImportMatchesValidator = v.object({
+  groupsNotFound: v.optional(groupsNotFoundValidator),
+  groupsOnJobCard: v.optional(groupsOnJobCardValidator),
   guestsWithNumberOnSheet: v.array(v.id("travellers")),
   roomSummary: v.record(v.string(), v.number()),
   rows: v.array(
@@ -39,6 +67,8 @@ export const passengerImportMatchesValidator = v.object({
       sameNameTravellerIds: v.array(v.id("travellers")),
     })
   ),
+  /** When set there are no rows yet: open these guests' details first, and ask again. */
+  unopenedGuests: v.optional(v.array(v.id("travellers"))),
 });
 
 const importErrorValidator = v.object({
@@ -47,7 +77,12 @@ const importErrorValidator = v.object({
   message: v.string(),
 });
 const importRowResultValidator = v.object({
-  disposition: v.union(v.literal("created"), v.literal("updated"), v.literal("failed")),
+  disposition: v.union(
+    v.literal("created"),
+    v.literal("updated"),
+    v.literal("failed"),
+    v.literal("leftOut")
+  ),
   fullName: v.string(),
   id: v.string(),
   message: v.optional(v.string()),
@@ -68,6 +103,8 @@ export const passengerImportCommitResultValidator = v.object({
   created: v.number(),
   failed: v.number(),
   guardianLinks: guardianImportLinkResultValidator,
+  /** Rows whose guest staff deleted; no failure. */
+  leftOut: v.number(),
   operationId: v.id("passengerImportOperations"),
   processed: v.number(),
   remaining: v.number(),

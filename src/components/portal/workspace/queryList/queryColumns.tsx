@@ -171,7 +171,9 @@ export function queryColumns({ lost, today, ...input }: QueryColumnsInput): Quer
       sortValue: (row) => Boolean(row.travelInBatches),
     },
     {
-      defaultHidden: true,
+      // A lost query never gets one.
+      defaultHidden: lost,
+      hideable: true,
       id: "job-card",
       label: "Job Card",
       maxWidth: 200,
@@ -179,7 +181,7 @@ export function queryColumns({ lost, today, ...input }: QueryColumnsInput): Quer
       sortValue: (row) => row.jobCardCode,
     },
     {
-      defaultHidden: true,
+      hideable: true,
       id: "itinerary",
       label: "Reference itinerary",
       maxWidth: 220,

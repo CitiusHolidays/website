@@ -30,6 +30,7 @@ import {
   type JobCardActionVisibility,
   jobCardCloseQuestion,
   jobCardDeleteMessage,
+  jobCardHolderActions,
   jobCardOwnerToAssign,
   nextJobCardStatus,
 } from "@/lib/portal/jobCardActions";
@@ -120,6 +121,7 @@ export function JobCardRowActions({
   const { confirm } = usePortalConfirm();
   const jobCardId = String(job.id);
   const { canManage, canManageTravelBatches } = visibility;
+  const may = jobCardHolderActions(job, visibility);
   const assignNow = jobCardOwnerToAssign(job, visibility);
 
   const assign = (kind: JobCardOwnerKind) => openModal(JOB_CARD_ASSIGN[kind].modal, { jobCardId });
@@ -161,7 +163,7 @@ export function JobCardRowActions({
         openModal("commercialFiles", { entityId: jobCardId, entryPoint: "jobCard" })
       ),
       menuButton(Copy, "Copy job card code", copyCode),
-      canManage &&
+      may.edit &&
         menuButton(Pencil, "Edit", () =>
           openModal("jobCard", { entityId: jobCardId, focusedDetailType: "jobCard" })
         ),
@@ -189,7 +191,7 @@ export function JobCardRowActions({
             buildTravelBatchModalInitial({ job: { ...job, id: jobCardId } })
           )
         ),
-      canManage &&
+      may.moveOn &&
         nextStatus &&
         menuButton(CircleCheck, `Move to ${nextStatus}`, () => moveOn(nextStatus), isMoving(job)),
     ],

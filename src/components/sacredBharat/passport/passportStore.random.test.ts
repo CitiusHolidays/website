@@ -320,6 +320,8 @@ test("Any mix of changes, refusals, failed merges, lost answers and people loses
 
 /** What one browser of a person with two did last to a place. */
 interface Press {
+  /** What the laptop chose. It has always seen everything, so its choice is the later one. */
+  date?: string | null;
   isLit: boolean;
 }
 
@@ -338,8 +340,9 @@ function createTwoBrowsers({ chance, int, note, pick }: RandomCase) {
     const move = pick(["mark", "mark", "mark", "unmark", "clear"] as const);
     note(`${name}: ${move} ${id}`);
     if (move === "mark") {
-      store.mark(id, pick(["2015", "2019", null]));
-      last.set(id, { isLit: true });
+      const date = pick(["2015", "2019", null]);
+      store.mark(id, date);
+      last.set(id, { isLit: true, ...(store === onLaptop && { date }) });
     } else if (move === "unmark") {
       store.unmark(id);
       last.set(id, { isLit: false });
@@ -353,6 +356,12 @@ function createTwoBrowsers({ chance, int, note, pick }: RandomCase) {
     const lit = server.saved("asha").visits.map(({ templeId }) => templeId);
     const expected = [...last].filter(([, { isLit }]) => isLit).map(([id]) => id);
     expect(expected.filter((id) => !lit.includes(id))).toEqual([]);
+    const dates = datesOf(server.saved("asha"));
+    for (const [id, { date }] of last) {
+      if (date !== undefined) {
+        expect({ [id]: dates[id] }).toEqual({ [id]: date ?? "" });
+      }
+    }
     expect(plain({ visits: [...onPhone.snapshot().visits], wishlist: [] })).toEqual(
       plain({ visits: [...onLaptop.snapshot().visits], wishlist: [] })
     );

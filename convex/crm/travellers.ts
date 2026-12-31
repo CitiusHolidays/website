@@ -21,6 +21,7 @@ import { scheduleCrmMetricSync } from "./financeMetricSync";
 import { completeJobCardDeletionWorker, failJobCardDeletionOperation } from "./jobCardDeletion";
 import {
   assertBulkDeleteMutationBatch,
+  assertDateExists,
   canSeeAllCementRecords,
   canSeeJobCardRecord,
   createActivity,
@@ -1067,6 +1068,8 @@ export const create = mutation({
     if (!args.fullName.trim()) {
       throw new ConvexError("Traveller name is required");
     }
+    assertDateExists("Travel Date", args.travelDate);
+    assertDateExists("Biometric Date", args.biometricAppointmentDate);
     const { travelBatch, travelBatchId } = await normalizeTravelBatchForJob(
       ctx,
       jobCardId,

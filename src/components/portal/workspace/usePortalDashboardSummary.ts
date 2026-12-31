@@ -14,15 +14,18 @@ export function useDashboardSummary(
   referenceNow: number,
   shouldLoad: boolean
 ) {
-  const open = Boolean(canFetch && allowed && shouldLoad);
+  const signedIn = Boolean(canFetch);
+  const open = Boolean(allowed && shouldLoad);
   const referenceDate = useActiveLocalReferenceDate(open);
   const summary = useHomeRead(
     api.crm.dashboard.getPortalSummary,
-    open ? { dateRange, referenceDate, referenceNow } : "skip"
+    open ? { dateRange, referenceDate, referenceNow } : "skip",
+    signedIn
   );
   const { data: coverage } = useHomeRead(
     api.crm.dashboard.getPortalMetricCoverage,
-    open ? { dateRange, referenceNow } : "skip"
+    open ? { dateRange, referenceNow } : "skip",
+    signedIn
   );
   return {
     ...summary,

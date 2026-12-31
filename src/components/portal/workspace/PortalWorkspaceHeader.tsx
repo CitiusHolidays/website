@@ -431,6 +431,7 @@ function resultProps(workspace: PortalWorkspaceHeaderSlice) {
     resultCount: workspace.viewResultCount,
     resultsPartial: Boolean(pagination?.canLoadMore || pagination?.isLoadingMore),
     resultsUpdating: workspace.rowsUpdating,
+    resultsWholeList: pagination?.wholeList,
   };
 }
 

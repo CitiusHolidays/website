@@ -62,6 +62,7 @@ async function open(start, answers = [], lastDay = "2099-01-05") {
   const button = (label) =>
     [...container.querySelectorAll("button")].find((node) => node.textContent === label);
   return {
+    again: (next) => act(async () => root.render(<Page lastDay={lastDay} start={next} />)),
     asked,
     button,
     close: () => act(async () => root.unmount()),
@@ -147,6 +148,17 @@ describe("Day plan reminders in the Account", () => {
     expect(view.toggle().getAttribute("aria-checked")).toBe("true");
     expect(view.text()).toContain("That did not go through");
     await view.close();
+  });
+
+  // Found by review: the switch stayed on here after a stop under Profile, until a reload.
+  test("A reminder the server switched off is off here without a reload", async () => {
+    const start = { available: true, phone: "+91 •••••• 3210", tripsOn: ["offer_1", "offer_2"] };
+    const page = await open(start);
+    expect(page.toggle().getAttribute("aria-checked")).toBe("true");
+    await page.again({ ...start, tripsOn: ["offer_2"] });
+    expect(page.toggle().getAttribute("aria-checked")).toBe("false");
+    expect(page.toggle(1).getAttribute("aria-checked")).toBe("true");
+    await page.close();
   });
 
   test("Shows nothing while reminders are off for everyone", async () => {

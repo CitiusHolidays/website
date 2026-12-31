@@ -3,6 +3,7 @@
 import { useRecordDrawer } from "@/components/portal/record/recordDrawerContext";
 import { SelectableDataTable } from "@/components/portal/SelectableDataTable";
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
+import { canDecideApprovals } from "@/lib/portal/permissions";
 import { decisionRowAttention } from "../portalAdminUtils";
 import type { ApprovalsViewProps, PortalApprovalListRow } from "../portalViewTypes";
 import { useActiveLocalReferenceDate } from "../usePortalReferenceClock";
@@ -43,8 +44,9 @@ export function ApprovalsView({
     <section aria-label="Approvals" className="outline-none" ref={listRef} tabIndex={-1}>
       <SelectableDataTable<PortalApprovalListRow>
         columns={approvalColumns({
-          actions: has(P.APPROVE_EXPENSES)
+          actions: canDecideApprovals(has)
             ? {
+                canDelete: has(P.APPROVE_EXPENSES),
                 decide,
                 decideApproval,
                 deleteItem,
@@ -61,7 +63,7 @@ export function ApprovalsView({
         })}
         columnsId="approvals"
         compact
-        empty="No approvals in the queue."
+        empty="No approvals waiting for you."
         filtersActive={filtersActive}
         isSavingRow={isSaving}
         loadingRows={LOADING_ROWS}

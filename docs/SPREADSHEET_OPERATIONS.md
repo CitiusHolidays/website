@@ -45,14 +45,49 @@ The durable operation records total, processed, remaining, created, updated, fai
 Batch failures are classified separately:
 
 - Retryable failures are temporary infrastructure outcomes such as timeouts, rate limits, unavailable services, or conflicts. Retry the same operation and batch identity.
-- A receipt answers a request that comes twice without writing again. When a guest that the batch saved has been deleted since, the batch is imported again, so uploading the same sheet brings them back.
-- Terminal failures are invalid or unrecoverable row outcomes. Correct the source content; do not manufacture a new identity merely to bypass the receipt.
+- A receipt answers a request that comes twice without writing again. When the Job Card is no longer as the batch left it, the batch is read again: a guest is gone, a group the sheet names was made since, or the person uploading chose the sheet's values.
+- Terminal failures are only what is known to be final: a refusal in our own words, or an error about what the sheet says. Any other error is retryable, whatever its words. Correct the source content; do not manufacture a new identity merely to bypass the receipt.
+- Each press of the upload button has its own ID. A retry of one press gets that press's own answer. A new press for a finished sheet counts the guests it finds as updated, and tries every row that was never saved, also one that failed for good, because staff may have put right on the Job Card what refused it.
 
 Each row is atomic. A later Visa, Passport, PNR, Vendor, Ticket, or metric-scheduling failure rolls back that row instead of leaving partial dependent data.
 
 ![Passenger import operation](../diagrams/passenger-import-operation.svg)
 
 Editable sources: [Mermaid](../diagrams/passenger-import-operation.mmd) and [Excalidraw scene](../diagrams/passenger-import-operation.excalidraw).
+
+### Which sheets an import reads
+
+An import needs only a way to tell a person's name: surname and given names, first and last name, or
+one full name. Every other column is optional. `src/lib/portal/sheetFields.ts` lists the headings each
+field is known by, `src/lib/portal/sheetReading.ts` finds the tab, the heading row and the columns,
+and `src/lib/portal/spreadsheetImports.ts` reads the rows. None of them knows the window, which shows
+what they return (`reading`) and hands back what staff choose (`reread`).
+
+- **Tab.** One tab has the list: the one with the usual name, else the one with the CRM's own
+  headings, else the fullest. The window names every other tab with its row count, and staff can add
+  one. A hidden tab, or one named for people who are not going ("Late Dropouts", "Cancelled"), is
+  never read by itself. Ticketing sheets with a WILLING TO GO column, flight sheets, and a traveller
+  master whose tabs all have a Dealer Name are read from all such tabs together. A name that was already read from another tab is skipped, unless the
+  passport number or birth date differs.
+- **Headings.** They can stand under title rows, on two rows, or in merged cells, in any case and
+  punctuation, and with one typing slip. A sheet with the CRM's own headings is read as it always was.
+- **Questions.** "Name" alone can be a person or a dealer, two columns can fit one field, and dates
+  such as 03/25/1988 put the month first. The window asks, and nothing is uploaded before the answer.
+  Staff can change any column. What they choose counts for that upload only.
+- **Whose value.** Brackets that name somebody else or an old value, such as "Email (Manager)", are
+  never read as the guest's own. "Issue Date" and "Expiry Date" are the passport's beside its number;
+  elsewhere in a sheet with a visa or another document the window asks. An email that several guests
+  share is saved for none of them. Hidden rows are read and named.
+- **Left out.** The window lists unused columns with a sample, and cells it does not understand, such
+  as an unknown gender or visa word, with their row or count. "NA" or "Applied" is no passport number.
+- **Words.** Meal words are read in one place (`normalizeFoodPreference`): "NV" is Non-Veg, and a word
+  nobody knows is left out and named, never saved as Veg. Visa words outside the CRM's own are the
+  lines of `VISA_WORDS`.
+- **Not a person.** Totals, repeated headings, one text over a whole row and rows that say "Drop Out"
+  are skipped with that reason.
+- **One full name** stays whole. Nothing guesses the surname, and the window says to check it.
+- **Email** comes only from a traveller master and only for a guest who has none, because guests sign
+  in to the traveller app with it. **Place of issue** is saved with the passport details.
 
 ### Which guest a row changes
 
@@ -65,15 +100,31 @@ Two rows with one name are two people. Each saved guest goes to one row at most:
 their birth date and phone best, then the first. The other row adds a guest. Where only one row has the
 name of the only guest with it, the row can bring that guest a new phone or a corrected birth date, but
 when both differ it adds a guest. A row with another passport number than the guest's adds a guest too,
-unless the birth date is the same: then the passport is a new one.
+unless the birth date is the same: then it is the same guest with a new passport. Without a birth date on
+both sides the phone tells, and without that staff are asked. The same words in any order are one name.
 
-Import refuses two kinds of row, because the wrong guest could lose their passport details. A refused
+Import refuses four kinds of row, because the wrong guest could lose their passport details. A refused
 row changes nobody and adds nobody. The preview and the reconciliation report both give the reason.
 
 | Refused row | What to do |
 | --- | --- |
 | Neither its number nor its import key belongs to a guest, and two or more guests have its name: the same full name, or the same surname and given names in either order | Give the row the passport number saved for the right guest, or change the guest on the Job Card |
 | No guest has its number, the guest it fits has their own saved number on another row of the sheet, and neither birth date nor phone shows that they are two people | Add the person to the Job Card with that number, then import again |
+| It has the name of a guest with another passport number, and neither birth date nor phone tells | Change the number on that guest, or add the other person there, then import again |
+| Its name is a longer or shorter form of a guest's name, and only the birth date or only the phone says that it is the same person | Give that guest the name on the Job Card, or add the other person there, then import again |
+
+A Job Card can hold any number of guests. The action reads them a few hundred at a time
+(`convex/crm/importGuests.ts`) and hands the pages to the preview, because one Convex function may make
+about 4,000 reads.
+
+When two staff upload one sheet at the same moment, a row that finds its own guest just added, with
+nothing different, is counted as updated and says "Already there". Only a detail that really differs is
+a conflict.
+
+A guest saved without a surname is found again when the sheet adds it, with the same birth date and
+phone, and the preview says so. Any other longer or shorter name for a guest without a surname is a
+question when the birth date or phone agrees. Two names that both have a surname are two people, also
+with one birth date and phone: they can be twins.
 
 A row that finds its guest can also change their full name, surname or given names. If the guest's
 passport was verified, the check then goes back to pending, even when the details stay as they are. The
@@ -83,15 +134,47 @@ for a guest with no verified passport changes the name without a message.
 The browser sends each 50-row request the passport numbers of the other requests, and the names, birth
 dates and phones of those rows that share a name with a row in it. So these rules cover the whole sheet. The server hashes them on arrival and stores and logs none of them.
 
-### What a row leaves alone
+### Saved values and the sheet's
 
-A column that is missing, or a cell that is blank, changes nothing on a guest who is saved already:
-passport details and status, phone, gender, room, hotel room, guest type, payment type, food, hub,
-special requests, dealer fields, visa status, visa required, visa notes and appointment all stay. A
-value in the sheet still updates them. Only a blank cell in a Travel Batch column does something: it
-takes the guest out of their batch, and a sheet without the column does not. A new guest gets the
-usual values instead (Veg, Client, Company Paid, Twin, visa required, passport `Pending`). The
-passport status becomes `Received` only with a passport number.
+One rule holds for every field of a guest who is saved already (`convex/crm/importSavedValues.ts`). The
+preview and the save both ask it:
+
+- A cell that is blank, or says "NA", "N/A", "-" or "nil", changes nothing, in every column. A blank
+  Travel Batch cell keeps the guest in their group: staff take somebody out by hand.
+- An empty saved value is filled.
+- A value the last upload wrote, and nobody touched since, follows the sheet. The preview shows the old
+  and the new one.
+- Any other value that differs stays. The preview shows the guest, the field, the saved value and the
+  sheet's, with one choice for all guests (**Keep what is saved**, chosen already, or **Take the
+  sheet's**) and the same choice for one guest. The report names what was kept and what was taken.
+- A value that changed between the preview and the upload is kept and named, whatever was chosen. A
+  request without a choice keeps every saved value.
+
+`importedValues` on the guest holds a fingerprint of each value the last upload wrote, and `importedAt`
+on the passport details their `updatedAt`. Guests saved before December 2026 have neither, so for them
+every difference stays and is shown. An email address that is saved never changes from a sheet, because
+the guest signs in to the app with it.
+
+A new guest gets the usual values for what the sheet does not say (Veg, Client, Company Paid, Twin, visa
+required, passport `Pending`). The passport status becomes `Received` only with a passport number.
+
+A traveller master puts a guest in the Travel Batch its Travel Batch, Group or Batch column names. A
+group the Job Card does not have does not fail the guest: the guest is saved without one, and the window
+names those groups with their number of guests. Nobody makes a group for the person uploading. A Job
+Card numbers its groups itself (B01, B02), so once staff have made them the same sheet is uploaded again
+and the person says in the window which group each name is. A sheet that says B01 needs no answer. In the other sheets an unknown Travel Batch still
+fails its row.
+
+### Guests whom staff removed
+
+A sheet does not add a guest again whom staff deleted from the Job Card, because a deletion is a
+decision and the sheet is older than it. The preview names them with the day, and the person uploading
+can add one or all of them again (`convex/crm/importRemovedGuests.ts`). The receipts of earlier imports
+tell: they name the guest each passport number was given to. A deletion erases the guest's details, so it
+leaves no mark of its own. A guest whose row had no passport number is therefore not known again, and a
+sheet adds them: the preview counts them under **Will be added**.
+
+A guest who is cancelled stays cancelled, and the preview and the report say so.
 
 A row that names its guest with the surname and the given names in the other order leaves the saved
 order.

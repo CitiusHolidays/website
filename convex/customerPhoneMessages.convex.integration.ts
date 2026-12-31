@@ -20,6 +20,7 @@ import { forRandomCases } from "../test-helpers/randomCases";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id, TableNames } from "./_generated/dataModel";
 import { actor, addTraveller, NOW, harness as plainHarness, seed } from "./crm/appTrip.fixture";
+import { everyValueOf } from "./crm/importSavedValues";
 import { forgetPhones } from "./lib/customerPhoneConsent";
 import { reachablePhone } from "./lib/customerPhoneOutbox";
 import schema from "./schema";
@@ -208,6 +209,15 @@ async function trip({
   /** A passenger sheet with this number for one traveller. An identical sheet would be a repeat. */
   const bringSheet = async (contactNo: string, givenName = "Meera") => {
     sheets += 1;
+    // The saved number is the last upload's own, so the sheet may change it.
+    await t.run(async (ctx) => {
+      const guests = await ctx.db.query("travellers").collect();
+      await Promise.all(
+        guests.map((guest) =>
+          ctx.db.patch("travellers", guest._id, { importedValues: everyValueOf(guest) })
+        )
+      );
+    });
     const { updated } = await commitRows({ ids: [], jobCardId, ops, t }, [
       { ...sheetRow("Nair", givenName), contactNo, sourceRowNumber: sheets + 1 },
     ]);

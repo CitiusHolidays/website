@@ -5,6 +5,8 @@ import { E2E_ROLE_PROFILE_KEYS, type E2eRoleProfileKey } from "../fixtures/staff
 import { workspaceMain } from "./workspacePages";
 
 interface CompanyRecord {
+  /** What Accounts sees there instead. It decides for its Job Cards and sees no office claim. */
+  accounts?: string;
   /** What a Cement role sees there instead. The company has one Cement query and nothing past it. */
   cement?: string;
   /** Roles that own nothing on this list. */
@@ -32,14 +34,14 @@ const COMPANY_RECORDS = {
     { readOnly: true, tab: "Job Card creators", text: "E2E Accounts" },
     { readOnly: true, tab: "Payment terms reference", text: "MICE Bidding" },
   ],
-  "/portal/approvals": [{ text: "APR-0001" }],
+  "/portal/approvals": [{ accounts: "APR-0005", text: "APR-0001" }],
   "/portal/contracting": [QUERY],
   "/portal/destination-pages": [{ text: "Baku" }],
   "/portal/employees-on-leave": [
     { none: everyoneBut("admin", "sales"), readOnly: true, text: "Journey leave" },
   ],
-  // Only an Admin profile or its own payer sees an expense.
-  "/portal/expenses": [{ none: everyoneBut("admin", "finance"), text: "F&B" }],
+  // Finance and its own payer see an office expense, and who sees the Job Card sees the trip's.
+  "/portal/expenses": [{ none: everyoneBut("accounts", "admin", "finance"), text: "F&B" }],
   "/portal/external-tour-managers": [{ text: "Journey External Manager" }],
   "/portal/finance": [
     { readOnly: true, text: "Journey Textiles" },
@@ -95,10 +97,11 @@ export function companyRecordsOn(href: string, role: E2eRoleProfileKey) {
   }
   return records
     .filter(({ none }) => !none?.includes(role))
-    .map(({ cement, readOnly = false, tab, text }) => ({
+    .map(({ accounts, cement, readOnly = false, tab, text }) => ({
       opens: !readOnly,
       tab,
-      text: cement && CEMENT.some((key) => key === role) ? cement : text,
+      text:
+        (role === "accounts" && accounts) || (CEMENT.some((key) => key === role) && cement) || text,
     }));
 }
 

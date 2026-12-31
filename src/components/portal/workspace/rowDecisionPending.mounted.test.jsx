@@ -172,6 +172,7 @@ function expense(id, jobCode, overrides) {
   return {
     amount: 500,
     approvalStatus: "Pending",
+    canEdit: true,
     category: "Hotel",
     currency: "USD",
     id,

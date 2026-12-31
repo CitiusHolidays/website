@@ -75,6 +75,31 @@ describe("BuildPassengerImportReportRows", () => {
     ]);
   });
 
+  test("Reads unchanged for a guest who had all of the row, also when an earlier upload answers", () => {
+    const preview = [
+      { id: "a", sourceRowNumber: 2, travellerName: "Asha" },
+      { id: "b", sourceRowNumber: 3, travellerName: "Ravi" },
+      { id: "c", sourceRowNumber: 4, travellerName: "Mira" },
+    ];
+    const committed = [
+      { disposition: "updated", fullName: "Ravi", id: "b", message: "Kept.", sourceRowNumber: 3 },
+      {
+        disposition: "leftOut",
+        fullName: "Mira",
+        id: "c",
+        message: "Removed.",
+        sourceRowNumber: 4,
+      },
+    ];
+    expect(buildPassengerImportReportRows(preview, [], committed, [], new Set(["a", "b"]))).toEqual(
+      [
+        { disposition: "unchanged", message: "", rowNumber: 2, travellerName: "Asha" },
+        { disposition: "unchanged", message: "Kept.", rowNumber: 3, travellerName: "Ravi" },
+        { disposition: "left out", message: "Removed.", rowNumber: 4, travellerName: "Mira" },
+      ]
+    );
+  });
+
   test("Merges resumed commit rows onto the full preview without storing replayed source rows", () => {
     const rows = buildPassengerImportReportRows(
       [

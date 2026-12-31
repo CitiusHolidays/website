@@ -111,6 +111,8 @@ export const __convexExportSurface = [
   crm_finance.updateExpenseStatus,
   crm_finance.removeExpense,
   crm_imports.previewPassengerImportRows,
+  crm_imports.listImportGuests,
+  crm_imports.openImportPassports,
   crm_imports.commitPassengerImportRow,
   crm_imports.resolveImportedGuardianLinks,
   crm_imports.claimPassengerImportOperationBatch,

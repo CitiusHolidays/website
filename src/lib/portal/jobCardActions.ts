@@ -32,6 +32,17 @@ export function jobCardActionVisibility(
   };
 }
 
+/**
+ * Edit and the next step follow the server's answer for this Job Card: its Operations SPOC holds it
+ * without managing Job Cards. A server older than the page sends no answer; then the role decides.
+ */
+export function jobCardHolderActions(
+  job: { canEdit?: boolean; canMoveOn?: boolean },
+  { canManage }: Pick<JobCardActionVisibility, "canManage">
+) {
+  return { edit: job.canEdit ?? canManage, moveOn: job.canMoveOn ?? canManage };
+}
+
 export const JOB_CARD_OWNER_KINDS = ["Contracting", "Operations", "Ticketing"] as const;
 
 /** The form that assigns each owner, and who may open it. */

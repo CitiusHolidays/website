@@ -62,6 +62,10 @@ export function canOpenRecordPage(access: PageAccess, page: RecordPage): boolean
   if (page === "inbound-leads" && !access.roles?.some((role) => INBOUND_LEAD_ROLES.has(role))) {
     return false;
   }
+  // Accounts decides there on the requests whose expense it sees.
+  if (page === "approvals" && access.permissions?.includes("manage:finance")) {
+    return true;
+  }
   const permission = PAGE_PERMISSIONS[page];
   return permission === null || Boolean(access.permissions?.includes(permission));
 }

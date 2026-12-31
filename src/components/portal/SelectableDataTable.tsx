@@ -241,13 +241,21 @@ function pageRangeText({
   moreToCome,
   range,
   total,
+  wholeList,
 }: {
   filtersActive: boolean;
   moreToCome: boolean;
   range: { from: number; to: number };
   total: number;
+  wholeList: PortalTableMoreRows["wholeList"];
 }): string {
   const [from, to, all] = [range.from, range.to, total].map((value) => ROW_NUMBER.format(value));
+  if (wholeList === "loading") {
+    return `${from}–${to}, still loading the rest`;
+  }
+  if (wholeList === "limited") {
+    return `${from}–${to} of the first ${all}. There are more: search for a name, or load more on the last page`;
+  }
   const text = `${from}–${to} of ${all}`;
   if (!moreToCome) {
     return text;
@@ -281,7 +289,13 @@ function TablePaginationFooter<Row extends PortalDataRow>({
         className="mr-1 text-[length:var(--portal-meta-size)] text-brand-muted tabular-nums max-sm:mr-0 max-sm:w-full max-sm:text-right"
         role="status"
       >
-        {pageRangeText({ filtersActive, moreToCome, range: table.pageRange, total })}
+        {pageRangeText({
+          filtersActive,
+          moreToCome,
+          range: table.pageRange,
+          total,
+          wholeList: table.wholeList,
+        })}
         {lastLoadAddedNone ? "; the last load added none" : ""}
       </span>
       {totalPages > 1 ? (
@@ -324,6 +338,7 @@ function LoadingPanel({ columnCount, rowCount }: { columnCount: number; rowCount
 
 function BulkActionBar({
   disabled,
+  offPageLabels,
   selectedCount,
   entityLabel,
   onDeleteSelected,
@@ -331,6 +346,8 @@ function BulkActionBar({
 }: {
   disabled: boolean;
   entityLabel: string;
+  /** The ticked rows that the page does not show, by name, so nobody is deleted unseen. */
+  offPageLabels: string[];
   onClear: () => void;
   onDeleteSelected: () => boolean | Promise<boolean | undefined> | undefined;
   selectedCount: number;
@@ -368,6 +385,14 @@ function BulkActionBar({
           Hold to delete selected
         </HoldToDeleteButton>
       </div>
+      {offPageLabels.length > 0 ? (
+        <section
+          aria-label="Selected, not on this page"
+          className="max-h-[40dvh] w-full overflow-y-auto text-[length:var(--portal-meta-size)] text-brand-dark"
+        >
+          {offPageLabels.length} selected, not on this page: {offPageLabels.join(", ")}
+        </section>
+      ) : null}
     </div>
   );
 }
@@ -638,7 +663,15 @@ function shownColumnIds<Row>(
   );
 }
 
-function emptyMessage(empty: string, filtersActive: boolean, moreToLoad: boolean): string {
+function emptyMessage(
+  empty: string,
+  filtersActive: boolean,
+  moreToLoad: boolean,
+  isReadingOn: boolean
+): string {
+  if (isReadingOn) {
+    return "Still loading the rest of the list.";
+  }
   if (!moreToLoad) {
     return filterEmptyMessage({ defaultMessage: empty, filtersActive });
   }
@@ -665,7 +698,12 @@ function NoRows<Row extends PortalDataRow>({
   return (
     <ListEmptyState
       isLoadingMore={table.forwardAction === "loading"}
-      label={emptyMessage(empty, filtersActive, moreToCome ?? moreToLoad)}
+      label={emptyMessage(
+        empty,
+        filtersActive,
+        moreToCome ?? moreToLoad,
+        table.wholeList === "loading"
+      )}
       onClear={filtersActive ? clearAllFilters : undefined}
       onLoadMore={moreToCome ? table.forward : undefined}
     />
@@ -720,9 +758,10 @@ function columnsMenuFor<Row extends PortalDataRow>({
 function selectedRowsBar<Row extends PortalDataRow>({
   entityLabel,
   onBulkDelete,
+  rowLabel,
   rowsUpdating,
   table,
-}: Pick<SelectableDataTableProps<Row>, "onBulkDelete"> & {
+}: Pick<SelectableDataTableProps<Row>, "onBulkDelete" | "rowLabel"> & {
   entityLabel: string;
   rowsUpdating: boolean;
   table: PortalTanStackEquivalenceModel<Row>;
@@ -735,6 +774,7 @@ function selectedRowsBar<Row extends PortalDataRow>({
     <BulkActionBar
       disabled={rowsUpdating}
       entityLabel={entityLabel}
+      offPageLabels={table.selectedOffPage.map((row) => selectionLabelFor(row, rowLabel))}
       onClear={table.clearSelection}
       onDeleteSelected={() =>
         rowsUpdating || !onBulkDelete ? false : table.deleteSelected(onBulkDelete)
@@ -877,7 +917,9 @@ export function SelectableDataTable<Row extends PortalDataRow>({
       {slottedMenu}
       <SelectableDataTableFrame
         bulkBar={
-          selectable ? selectedRowsBar({ entityLabel, onBulkDelete, rowsUpdating, table }) : null
+          selectable
+            ? selectedRowsBar({ entityLabel, onBulkDelete, rowLabel, rowsUpdating, table })
+            : null
         }
         cards={
           layout === "table" ? null : (

@@ -35,7 +35,6 @@ import {
 } from "./operationalSnapshots";
 import { applyCrmCreatedAtIndexRange, mapInBoundedBatches } from "./paginationPolicy";
 import { readJobCardQueue } from "./queryReads";
-import { IST_OFFSET_MS } from "./referenceTimePolicy";
 
 interface SnapshotOptions {
   needsFallbackRows: boolean;
@@ -246,8 +245,8 @@ async function loadOrdersWithoutJobCard(
   }
   const period = resolvePortalDateRange(dateRange);
   return await readJobCardQueue(ctx, access, {
-    createdAtFrom: period && dateRange?.from ? period.sinceMs - IST_OFFSET_MS : undefined,
-    createdAtTo: period && dateRange?.to ? period.untilMs - IST_OFFSET_MS : undefined,
+    createdAtFrom: period && dateRange?.from ? period.sinceMs : undefined,
+    createdAtTo: period && dateRange?.to ? period.untilMs : undefined,
   });
 }
 

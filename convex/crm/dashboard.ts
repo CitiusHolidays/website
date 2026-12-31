@@ -1232,8 +1232,8 @@ export const getPortalSummary = convexQuery({
     const aggregateReceivedPayment = aggregateValue("invoices.received", receivedPayment);
     const aggregateOutstandingAmount = aggregateValue("invoices.outstanding", outstandingAmount);
     const aggregateTicketsIssued = aggregateValue("tickets.issued", ticketsIssued);
-    // Stored totals are kept by UTC day, so the 30-day changes are measured on it too.
-    const storedDay = new Date(referenceNow).toISOString().slice(0, 10);
+    // Stored totals are kept by the day in India, so the 30-day changes are measured on it too.
+    const storedDay = indiaCalendarDate(referenceNow);
     const last30Range = { from: daysFromIso(storedDay, -30), to: storedDay };
     const prior30Range = { from: daysFromIso(storedDay, -60), to: daysFromIso(storedDay, -31) };
     const trendOptions = { publicationState, referenceNow: referenceNow || undefined };

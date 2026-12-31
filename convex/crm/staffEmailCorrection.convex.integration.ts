@@ -1,12 +1,17 @@
 /// <reference types="vite/client" />
+
 import rateLimiterTest from "@convex-dev/rate-limiter/test";
+import { fromAny } from "@total-typescript/shoehorn";
+import { getFunctionAddress } from "convex/server";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { api, components } from "../_generated/api";
+import { api, components, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
+import type { ActionCtx } from "../_generated/server";
 import betterAuthSchema from "../betterAuth/schema";
 import schema from "../schema";
 import { modules } from "../test.setup";
+import { provisionStaffUser } from "./staffAction";
 
 /** The office corrects a mistyped staff email: the person can then sign in, at that address only. */
 
@@ -46,6 +51,14 @@ async function harness() {
   });
   return { admin: t.withIdentity({ issuer: ISSUER, subject: "admin" }), t };
 }
+
+interface Invitation {
+  _handler: (
+    ctx: Pick<ActionCtx, "runMutation" | "runQuery">,
+    args: { email: string; name: string; staffId: Id<"staffUsers"> }
+  ) => Promise<{ ok: boolean }>;
+}
+const firstInvitation = fromAny<Invitation, unknown>(provisionStaffUser);
 
 type Harness = Awaited<ReturnType<typeof harness>>;
 
@@ -192,6 +205,112 @@ describe("Correcting a staff email", { timeout: 60_000 }, () => {
     await finishSetup(h, RIGHT, "priyas-own-password");
     expect(await canSignIn(h, RIGHT, "priyas-own-password")).toBe(true);
   });
+
+  test("invites only the right address when it is corrected before the first invitation", async () => {
+    const h = await harness();
+    const person = { active: true, name: "Priya", roles: ["Sales"] };
+    const { id: staffId } = await h.admin.mutation(api.crm.staff.upsertStaff, {
+      ...person,
+      email: TYPO,
+    });
+    await h.admin.mutation(api.crm.staff.upsertStaff, { ...person, email: RIGHT, staffId });
+    await h.t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(mailedTo).toEqual([RIGHT]);
+    expect(await account(h, TYPO)).toBeNull();
+    expect(await linkedAccount(h, staffId)).toBe(String((await account(h, RIGHT))?._id));
+  });
+
+  /**
+   * The first invitation, with the correction landing just before its `step`th call to the database or
+   * the mail service. `overtakes`: what the correction plans also runs before the invitation goes on.
+   */
+  async function correctedAt(step: number, overtakes: boolean) {
+    const h = await harness();
+    mailedTo = [];
+    vi.useFakeTimers();
+    const person = { active: true, name: "Priya", roles: ["Sales"] };
+    const { id: staffId } = await h.admin.mutation(api.crm.staff.upsertStaff, {
+      ...person,
+      email: TYPO,
+    });
+    // Drops the planned run: it is run here instead, one call at a time.
+    vi.useRealTimers();
+    const seen = { before: "", linked: false, mailed: false };
+    let steps = 0;
+    const reach = async (call: string) => {
+      steps += 1;
+      if (steps !== step) {
+        return;
+      }
+      seen.before = call;
+      seen.linked = Boolean(await linkedAccount(h, staffId));
+      seen.mailed = mailedTo.length > 0;
+      await h.admin.mutation(api.crm.staff.upsertStaff, { ...person, email: RIGHT, staffId });
+      if (overtakes) {
+        await h.t.action(internal.crm.staffAction.inviteAtCorrectedEmail, { staffId });
+      }
+    };
+    const send = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      await reach("mail");
+      return await send(url, init);
+    });
+    await h.t.action(async (ctx) => {
+      const reachCall = (call: Parameters<typeof getFunctionAddress>[0]) =>
+        reach(Object.values(getFunctionAddress(call)).join());
+      const stepped: Pick<ActionCtx, "runMutation" | "runQuery"> = {
+        runMutation: async (mutation, ...args) => {
+          await reachCall(mutation);
+          return await ctx.runMutation(mutation, ...args);
+        },
+        runQuery: async (query, ...args) => {
+          await reachCall(query);
+          return await ctx.runQuery(query, ...args);
+        },
+      };
+      await firstInvitation._handler(
+        { ...ctx, ...stepped },
+        { email: TYPO, name: "Priya", staffId }
+      );
+    });
+    await vi.waitFor(async () => {
+      const planned = await h.t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+      const followUps = planned.filter(({ name }) => name.includes("inviteAtCorrectedEmail"));
+      expect(followUps.every(({ state }) => state.kind === "success")).toBe(true);
+    }, 20_000);
+    vi.stubGlobal("fetch", send);
+    return { h, seen, staffId };
+  }
+
+  test.each([
+    { overtakes: false, when: "after the invitation" },
+    { overtakes: true, when: "in the middle of it" },
+  ])(
+    "corrected at any step of the first invitation, the right address gets exactly one, sent $when",
+    async ({ overtakes }) => {
+      const moments = new Set<string>();
+      for (let step = 1, reached = true; reached; step += 1) {
+        const { h, seen, staffId } = await correctedAt(step, overtakes);
+        reached = seen.before !== "";
+        if (reached) {
+          const right = String((await account(h, RIGHT))?._id);
+          expect({
+            linkedToRight: (await linkedAccount(h, staffId)) === right,
+            step,
+            toRight: mailedTo.filter((to) => to === RIGHT).length,
+            typoAccount: Boolean(await account(h, TYPO)),
+          }).toEqual({ linkedToRight: true, step, toRight: 1, typoAccount: false });
+          moments.add(`linked ${seen.linked}, mailed ${seen.mailed}`);
+        }
+      }
+      expect([...moments]).toEqual([
+        "linked false, mailed false",
+        "linked false, mailed true",
+        "linked true, mailed true",
+      ]);
+    }
+  );
 
   test("the setup button works after the correction", async () => {
     const h = await harness();

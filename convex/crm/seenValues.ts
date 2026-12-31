@@ -1,6 +1,7 @@
 import { ConvexError, type Infer, v } from "convex/values";
 import { formatMoney } from "../lib/money";
 import { isRuntimeBoolean, isRuntimeNumber, isRuntimeString } from "../lib/runtimeValues";
+import { assertDateExists } from "./lib/validators";
 
 /**
  * Two people can edit one record at the same time. A page therefore sends only what its person
@@ -25,6 +26,8 @@ export const seenArgs = { seen: v.optional(v.record(v.string(), seenValueValidat
 export interface SeenField {
   /** An amount nobody entered shows as blank in some forms and as 0 in others. */
   blankIsZero?: boolean;
+  /** A new value has to be a day that exists. */
+  isDate?: boolean;
   label: string;
   value: SeenValue | undefined;
   /** Left out for a link, whose stored value is an id: the message then says only that it changed. */
@@ -41,6 +44,7 @@ export const seenText = (label: string, value: string | undefined): SeenField =>
 });
 
 export const seenDate = (label: string, value: string | undefined): SeenField => ({
+  isDate: true,
   label,
   value: value ?? "",
   words: (value ?? "").replace(ISO_DAY, "$3/$2/$1"),
@@ -131,15 +135,22 @@ function changedMeanwhile(moved: [string, SeenField][]) {
  * what they are saving is no conflict. Call it after the access checks and before the first write.
  * The refusal tells what the record holds, so first be sure this person's own lists show it all: a
  * tour manager may reach a Job Card but only one of its groups (`assertInGroup`).
+ * It also refuses a new date that does not exist, with or without `seen`.
  */
 export function assertStillAsSeen(
   args: { seen?: SeenValues },
   fields: Readonly<Record<string, SeenField>>
 ) {
+  const sent = new Map<string, SeenValue | SeenValues | undefined>(Object.entries(args));
+  for (const [name, { isDate, label, value }] of Object.entries(fields)) {
+    const next = sent.get(name);
+    if (isDate && isRuntimeString(next)) {
+      assertDateExists(label, next, isRuntimeString(value) ? value : undefined);
+    }
+  }
   if (!args.seen) {
     return;
   }
-  const sent = new Map<string, SeenValue | SeenValues | undefined>(Object.entries(args));
   const moved = Object.entries(args.seen).flatMap(([name, seen]): [string, SeenField][] => {
     const field = fields[name];
     if (!field) {

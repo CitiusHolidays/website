@@ -90,13 +90,14 @@ export interface IntroducedPassport {
   travellerId: Id<"travellers">;
 }
 
-export interface RecordPassengerImportBatchArgs extends Record<string, Value> {
+export interface RecordPassengerImportBatchArgs extends Record<string, Value | undefined> {
   accepted: number;
   batchId: string;
   batchIndex: number;
   /** Rows refused as create conflicts, so a retry refuses them again until resolved. */
   conflictedRowIds: string[];
   created: number;
+  createdBefore?: number;
   errorSummary: { retryable: number; terminal: number };
   failed: number;
   /** Passport numbers this operation gave guests, so another name is not matched to them. */
@@ -107,6 +108,7 @@ export interface RecordPassengerImportBatchArgs extends Record<string, Value> {
   roomSummary: Record<string, number>;
   status: "completed" | "retryable";
   updated: number;
+  uploadId?: string;
 }
 
 export function mergeIntroducedPassports(
@@ -208,6 +210,7 @@ export async function recordPassengerImportOperationBatchHandler(
         batchIndex: args.batchIndex,
         conflictedRowIds,
         created: args.created,
+        createdBefore: args.createdBefore,
         errorSummary: args.errorSummary,
         failed: args.failed,
         introducedPassports,
@@ -218,6 +221,7 @@ export async function recordPassengerImportOperationBatchHandler(
         rowCount: args.accepted,
         status: args.status,
         updated: args.updated,
+        uploadId: args.uploadId,
       },
       { authUserId: operation.initiatedBy }
     ),
@@ -304,6 +308,8 @@ export async function logPassengerImportActivityHandler(
     importedCount: number;
     importKind: string;
     jobCardId: Id<"jobCards">;
+    /** The upload whose batches count together; `importedCount` is the last one's. */
+    operationId?: Id<"passengerImportOperations">;
   }
 ) {
   if (!canManagePassengerKinds(args.access, [args.importKind])) {
@@ -317,6 +323,9 @@ export async function logPassengerImportActivityHandler(
   if (!job) {
     throw new ConvexError("FORBIDDEN");
   }
+  const operation =
+    args.operationId && (await ctx.db.get("passengerImportOperations", args.operationId));
+  const count = operation ? operation.created + operation.updated : args.importedCount;
   let importedLabel = `${args.importKind} rows`;
   if (args.importKind === "passenger") {
     importedLabel = "passengers";
@@ -327,7 +336,7 @@ export async function logPassengerImportActivityHandler(
     action: "imported",
     entityId: jobCardId,
     entityType: "traveller",
-    message: `${args.importedCount} ${importedLabel} imported for ${job.jobCode}`,
+    message: `${count} ${importedLabel} imported for ${job.jobCode}`,
   });
   return null;
 }

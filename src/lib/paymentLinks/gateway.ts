@@ -16,7 +16,9 @@ import { isJsonObject, type JsonValue } from "@/lib/jsonValue";
 import { getPaymentMutationSecret } from "@/lib/paymentVerification";
 import { isRuntimeString } from "@/lib/runtimeValues";
 import { type CashfreeCall, cancelLink, lookUpLink, readCashfreeLink } from "./cashfreeLink";
+import { closePage } from "./closePage";
 import {
+  type ClosedLinks,
   PAYMENT_LINK_BODY_LIMIT_BYTES,
   type PaymentLinkFinding,
   type PaymentLinkResponse,
@@ -32,6 +34,7 @@ import {
   type Operation,
   recordFound,
   recordNotCreated,
+  recordOpen,
   refusesAccount,
   save,
 } from "./linkAtCashfree";
@@ -87,7 +90,7 @@ class Stop extends Error {
   }
 }
 
-function respond(body: PaymentLinkResponse, status = 200) {
+function respond(body: ClosedLinks | PaymentLinkResponse, status = 200) {
   return Response.json(body, { headers: { "Cache-Control": "no-store" }, status });
 }
 
@@ -174,6 +177,20 @@ function refusedAfterUnknown(error: CashfreeRequestError) {
       );
 }
 
+/** What became of a link that asked for too much by the time Cashfree had made it. */
+const OUTGROWN = {
+  closed:
+    "What this invoice still owes changed while the link was being made, so the link was closed and cannot be paid. Check the amount, then press the button again.",
+  paid: "What this invoice still owes changed while the link was being made, but the customer had already paid the link. Press Check status on it below.",
+  unknown:
+    "What this invoice still owes changed while the link was being made, and Cashfree did not confirm that the link is closed. The customer may still be able to pay it. Press Cancel link on it below.",
+} as const;
+
+async function closeOutgrown(session: LinkSession, link: KnownLink) {
+  const outcome = await closePage(session, link, { byStaff: true });
+  return new Stop(409, OUTGROWN[outcome], { newRequest: outcome !== "unknown" });
+}
+
 async function create(session: LinkSession, request: Request) {
   const read = await readJsonBodyWithinLimit(request, PAYMENT_LINK_BODY_LIMIT_BYTES);
   const body = read.ok && "value" in read ? parsePaymentLinkRequest(read.value) : null;
@@ -193,6 +210,14 @@ async function create(session: LinkSession, request: Request) {
     });
   }
   if (prepared.status !== "creating") {
+    const { url } = prepared;
+    if (
+      prepared.status === "active" &&
+      url &&
+      (await save("create", link, () => recordOpen(session, link, url))).tooMuch
+    ) {
+      throw await closeOutgrown(session, link);
+    }
     return { id: prepared.id, status: prepared.status, url: prepared.url };
   }
 
@@ -212,6 +237,9 @@ async function create(session: LinkSession, request: Request) {
   );
   switch (made.kind) {
     case "made":
+      if (made.tooMuch) {
+        throw await closeOutgrown(session, link);
+      }
       return { id: prepared.id, status: made.status, url: made.url };
     case "busy":
       throw new Stop(503, MESSAGES.busy);
@@ -272,7 +300,13 @@ async function check(session: LinkSession, id: string): Promise<PaymentLinkRespo
     const message = missingMessage(status);
     return status === "active" ? { finding: "unknown", message, status } : { message, status };
   }
-  const status = await save("check", link, () => recordFound(session, link, lookup.link));
+  const { status, tooMuch } = await save("check", link, () =>
+    recordFound(session, link, lookup.link)
+  );
+  if (tooMuch && link.status === "creating") {
+    // Only now is it known that Cashfree made it: a clean-up before this could not close it.
+    throw await closeOutgrown(session, link);
+  }
   if (status === "active" && lookup.link.paidMinor === 0 && link.expiresAt <= Date.now()) {
     return { message: MESSAGES.stillOpen, status };
   }
@@ -329,7 +363,7 @@ async function cancel(session: LinkSession, id: string) {
       "Cashfree did not confirm it, so the link may still be open. Press Cancel link again."
     );
   }
-  const status = await save("cancel", link, () =>
+  const { status } = await save("cancel", link, () =>
     recordFound(session, link, lookup.link, { byStaff: true })
   );
   if (status === "active") {
@@ -343,11 +377,34 @@ async function cancel(session: LinkSession, id: string) {
   return { status };
 }
 
+/** Ends the links that ask for too much since the caller changed the invoice's sums. */
+async function closeOutdated(session: LinkSession, request: Request): Promise<ClosedLinks> {
+  const read = await readJsonBodyWithinLimit(request, PAYMENT_LINK_BODY_LIMIT_BYTES);
+  const body = read.ok && "value" in read ? read.value : null;
+  if (!(isJsonObject(body) && isRuntimeString(body.invoiceId))) {
+    throw new Stop(400, MESSAGES.invalid);
+  }
+  const { read: query, serverSecret, transport } = session;
+  const links = await query(
+    api.crm.paymentLinks.listOutdated,
+    { invoiceId: body.invoiceId, serverSecret },
+    transport
+  );
+  const outcomes = await Promise.all(
+    links.map((link) =>
+      // One that could not be closed or written down stays open here, where staff see it.
+      closePage(session, link, { byStaff: true }).catch(() => "unknown" as const)
+    )
+  );
+  const count = (wanted: string) => outcomes.filter((outcome) => outcome === wanted).length;
+  return { closed: count("closed"), paid: count("paid"), stillOpen: count("unknown") };
+}
+
 async function answer(
   operation: Operation,
   request: Request,
   deps: PaymentLinkDeps,
-  work: (session: LinkSession) => Promise<PaymentLinkResponse>
+  work: (session: LinkSession) => Promise<ClosedLinks | PaymentLinkResponse>
 ) {
   try {
     return respond(await work(await openSession(request, deps)));
@@ -375,4 +432,18 @@ export async function handleCancelPaymentLink(
   deps: PaymentLinkDeps = {}
 ) {
   return await answer("cancel", request, deps, async (session) => await cancel(session, id));
+}
+
+/** POST { invoiceId }: after staff changed what an invoice asks for or has received. */
+export async function handleCloseOutdatedLinks(request: Request, deps: PaymentLinkDeps = {}) {
+  if (!readCashfreeConfig(deps.env ?? process.env)) {
+    // Every save of an invoice asks this, also on a site that never had payment links.
+    return respond({ closed: 0, paid: 0, stillOpen: 0 });
+  }
+  return await answer(
+    "cancel",
+    request,
+    deps,
+    async (session) => await closeOutdated(session, request)
+  );
 }

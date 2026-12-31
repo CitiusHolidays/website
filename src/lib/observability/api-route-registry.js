@@ -144,6 +144,11 @@ const ROUTE_DEFINITIONS = {
     methods: ["POST"],
     responseMode: "json",
   },
+  "/api/portal/payment-links/outdated": {
+    family: "payments",
+    methods: ["POST"],
+    responseMode: "json",
+  },
   "/api/portal/post-tour/photos": {
     family: "staff-files",
     methods: ["POST"],

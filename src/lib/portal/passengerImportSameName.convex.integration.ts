@@ -7,7 +7,12 @@ import {
   setup,
   travellersOf,
 } from "../../../test-helpers/passengerImportHarness";
-import { importSheet, rowsOfSheet } from "../../../test-helpers/passengerImportSheets";
+import {
+  importSheet,
+  importSheetChoosing,
+  rowsOfSheet,
+  takeSheet,
+} from "../../../test-helpers/passengerImportSheets";
 import { passengerImportBatches } from "./passengerImportClient";
 
 installImportEncryptionKey();
@@ -148,19 +153,19 @@ test("a new passport of the same name and birth date is the same guest", async (
 describe("uploading the same sheet again", () => {
   const rows = [FIRST, ["Shah", "Ravi", "01/02/1975", "9811100003", "P1000003", "VEG"]];
 
-  test("brings back the guests staff deleted since", async () => {
+  test("brings back the guests staff deleted since when the person uploading adds them", async () => {
     const f = await setup();
     await importSheet(f, "traveller", HEADER, ...rows);
     const [amit] = await travellersOf(f);
     await f.ops.mutation(api.crm.travellers.removeMany, { travellerIds: [amit._id] });
-    const one = await importSheet(f, "traveller", HEADER, ...rows);
-    expect(one.previewed).toEqual(["create", "update"]);
+    const one = await importSheetChoosing(f, takeSheet, "traveller", HEADER, ...rows);
+    expect(one.previewed).toEqual(["refuse", "update"]);
     expect(one.result).toMatchObject({ completed: true, created: 1, failed: 0, updated: 1 });
     expect(await travellersOf(f)).toHaveLength(2);
 
     const travellerIds = (await travellersOf(f)).map(({ _id }) => _id);
     await f.ops.mutation(api.crm.travellers.removeMany, { travellerIds });
-    const both = await importSheet(f, "traveller", HEADER, ...rows);
+    const both = await importSheetChoosing(f, takeSheet, "traveller", HEADER, ...rows);
     expect(both.result).toMatchObject({ completed: true, created: 2, failed: 0, updated: 0 });
     expect(await travellersOf(f)).toHaveLength(2);
   });

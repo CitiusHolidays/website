@@ -80,6 +80,21 @@ mixed or decision-incompatible fields before any write or notification. `Order C
 `Order Lost` are terminal. A confirmed Query clears lost-reason fields, and a lost Query cannot have
 a Confirmed Offer.
 
+New travel dates or a new destination typed into the Query itself count as Date/Destination Change
+Required once Contracting or Ticketing has begun: the contracting status has left Query Received, a
+cost is saved or a proposal is linked. The status, the notices and the people told are those of the
+Sales Decision. Before that, and on a confirmed or lost Query, no status changes and the people
+assigned to the Query are told: Contracting SPOC, Ticketing SPOC unless ticketing is not required,
+and Job Card creator. New dates or a new destination on a Job Card tell its Contracting, Ticketing
+and Operations SPOCs. Whoever typed the change is not told, and saving the same values tells nobody.
+All of these are bells in the app only, and so are these: a new head count on a priced query and a new
+price on a sent proposal, the Head of Ticketing while a new or changed query has a blank scope, Operations
+for new dates on a confirmed query, the SPOCs for new dates on Travel in Series and another Tour Manager
+on the Job Card, everybody told of a confirmation that changed the dates, and a decided leave. Emails are
+sent only where they were before, with two exceptions the owner asked for: a second invitation of the
+same colleague to a proposal sends nothing, and a staff address corrected before the first invitation
+gets the only one. `emailsStayTheSame.convex.integration.ts` holds who gets which.
+
 Approx. margin stays empty until Order Confirmed and is entered manually by Sales. It must not be auto-calculated from budget or contracting costs.
 
 Contracting owner labels in portal UI read Contracting SPOC. The database fields remain `contractingOwnerId` and `contractingOwnerName`.
@@ -103,7 +118,7 @@ Head/director assignment can assign or reassign contracting and ticketing:
 
 Assignable contracting staff include `Contracting`, `Contracting Head`, and `Contracting Cement`. Assignable ticketing staff include `Ticketing` and `Head of Ticketing`.
 
-Assignments patch the query, mirror owner fields onto linked job cards, create assignment activity, notify assigned staff, and notify relevant heads. Query-intake handoffs also copy active Directors and Admin as Management. This is an intake audience, not a blanket CC for later or private workflows. If ticketing is assigned or ticketing scope is not `Not required`, Head of Ticketing is included in head notifications.
+Assignments patch the query, mirror owner fields onto linked job cards, create assignment activity, notify assigned staff, and notify relevant heads. Query-intake handoffs also copy active Directors and Admin as Management. This is an intake audience, not a blanket CC for later or private workflows. Unless the ticketing scope is `Not required`, Head of Ticketing is included in head notifications, also while the scope is still blank; the notice then says that it is not set, and setting it later does not ask for a Ticketing SPOC a second time.
 
 A new Contracting SPOC starts the query over at Query Received while the work is still in progress. A query that is With Sales, Order Confirmed or Order Lost keeps its status. A query that is confirmed or lost cannot be submitted to Contracting: the button is not shown, and the server refuses.
 
@@ -117,7 +132,7 @@ Email and bell delivery intentionally differ for query-team assignment:
 
 ## Proposals and sales handoff
 
-Contracting sends costing to Sales through Send to Sales. The query shows as With Sales, Sales receives an in-app notification, and Sales uses Sales Decision for confirm, revision, or lost.
+Contracting sends costing to Sales through Send to Sales. The query shows as With Sales, Sales receives an in-app notification, and Sales uses Sales Decision for confirm, revision, or lost. If the price of a proposal Sales has received changes, the Sales owner is told in the app only.
 
 Send to Sales targets exactly one `{ proposalId, queryId, proposalRevision }` pair. It stores an
 immutable handoff snapshot before the command receipt. Sales can confirm only the current revision
@@ -258,7 +273,7 @@ Each traveller then shows sending, sent, failed with a reason, or using the app 
 
 Changing or removing a traveller's email on the traveller form ends their unused invite, so a link sent to a wrong address stops working. Send a new one. A change of capitals or spaces only, or a first email address, ends nothing.
 
-Phone numbers are read, never guessed (`convex/lib/phoneNumber.ts`): a number typed or edited with its country code is saved as `+` and digits, any other stays as typed, and imported numbers are not touched. The preview notes whose number has no country code. While [phone messages](CUSTOMER_PHONE_MESSAGES.md) are on, a traveller who agreed gets the invite on their phone instead, and changing that number, on the form or with a passenger sheet, ends their unused invite. The server picks the channel from the number's country: WhatsApp for India and every country that mainly uses WhatsApp, RCS for the rest, nothing for a blocked or unknown country (`convex/lib/phoneCountries.ts`).
+Phone numbers are read, never guessed (`convex/lib/phoneNumber.ts`): a number typed or edited with its country code is saved as `+` and digits, any other stays as typed, and an imported number is saved the same way (`savedPhone` in `convex/lib/guestContacts.ts`). The preview notes whose number has no country code. While [phone messages](CUSTOMER_PHONE_MESSAGES.md) are on, a traveller who agreed gets the invite on their phone instead, and changing that number, on the form or with a passenger sheet, ends their unused invite. The server picks the channel from the number's country: WhatsApp for India and every country that mainly uses WhatsApp, RCS for the rest, nothing for a blocked or unknown country (`convex/lib/phoneCountries.ts`).
 
 ## Legacy lead-stage migration
 
@@ -286,7 +301,7 @@ Import behavior:
 
 - A present Travel Batch column maps rows to that batch.
 - An absent Travel Batch column preserves an existing traveller batch.
-- A blank Travel Batch value clears the traveller batch.
+- A blank Travel Batch value, or "NA", preserves it too: staff take somebody out of a batch by hand.
 - Modal unbatch sends `travelBatchId: ""`, not `undefined`.
 
 ## Traveller and passenger data
@@ -372,7 +387,7 @@ one name are two people: see
 
 A row with no passport details leaves the stored ones, their check and the passport status alone. The
 same goes for everything else a sheet leaves out or blank: see
-[what a row leaves alone](SPREADSHEET_OPERATIONS.md#what-a-row-leaves-alone).
+[saved values and the sheet's](SPREADSHEET_OPERATIONS.md#saved-values-and-the-sheets).
 
 A staff check marks a traveller's passport verified or in need of a correction
 ([ADR 0022](adr/0022-passport-details-from-the-scan-and-a-staff-check.md)). It goes back to pending
@@ -380,7 +395,9 @@ when a new scan is uploaded, the scan is deleted, a sheet brings another passpor
 traveller's surname, given names or full name changes, whether by an edit, a sheet or a name applied
 from a Drive scan. A sheet or a save that repeats what is stored leaves it as it is.
 
-A sheet never silently loses saved passport details:
+A sheet never silently loses saved passport details. Those that the last upload did not write, or that
+somebody changed or checked since, stay as they are, the number included, until the person uploading
+takes the sheet's. For the others:
 
 - **Another passport number** is a new passport. Its details replace the saved ones.
 - **The same number, or none, for a verified passport** changes nothing. The row says which fields
@@ -392,7 +409,8 @@ A row that also changes the guest's surname, given names or full name ends a ver
 it does to the details. The row says that staff must check the passport again.
 
 The import window lists these rows under **Saved passport details** before the upload, and the
-reconciliation report repeats them after it. They name fields, never values. Typing only some fields
+reconciliation report repeats them after it. They name fields, never values. Details that stay are
+listed under **Different from what is saved** with the last four characters of both numbers. Typing only some fields
 beside a new scan also keeps the others, unless the typed number is another one.
 
 Any passenger-family sheet may carry Parent/Guardian name and contact columns (a second pair such
@@ -443,9 +461,9 @@ Portal dashboard summary data comes from `convex/crm/dashboard.ts` `getPortalSum
 
 ## Lists
 
-The staff lists share one head, `PortalListToolbar`: the title with how much of the list is loaded, the main action, then one row with search, **Filters** (the period among them), from a tablet up a chip per active filter, **Clear filters** and **Columns**. The browser remembers the chosen columns. The head stays in view from 1024px. An amount is called a total only when the server counted it; otherwise it reads "loaded so far".
+The staff lists share one head, `PortalListToolbar`: the title with how much of the list is loaded, the main action, then one row with search, **Filters** (the period among them), from a tablet up a chip per active filter, **Clear filters** and **Columns**. The browser remembers the chosen columns. The head stays in view from 1024px. An amount is called a total only when the server counted it; otherwise it reads "loaded so far". With one Job Card chosen, Traveller Master, the rooming list and Passport documents read all its travellers by themselves, up to 2,000: the amount says "still loading" until everybody is there, and over 2,000 it says that there are more.
 
-Saved views live in the sidebar, the phone menu and the command palette. **Save view** is in the sidebar once a view exists and while filters or a search are on, and **Save current view** is always in the palette.
+Saved views live in the sidebar, the phone menu and the command palette. **Save view** is in the sidebar while filters or a search are on, also before the first view exists, and **Save current view** is always in the palette.
 
 In a list whose [records have a kind](#the-record-drawer), a row opens its record in the drawer. A Job Card and a Destination page open on a page of their own. A row that needs someone has a mark that says why. A phone shows cards instead of rows.
 

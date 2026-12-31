@@ -155,6 +155,7 @@ export default function PortalListToolbar({
   resultTotal = /** @type {number | null} */ (null),
   resultsPartial = false,
   resultsUpdating = false,
+  resultsWholeList = /** @type {"limited" | "loading" | undefined} */ (undefined),
   summary = /** @type {import('react').ReactNode} */ (null),
   viewSwitch = /** @type {import('react').ReactNode} */ (null),
 }) {
@@ -182,7 +183,12 @@ export default function PortalListToolbar({
     >
       <TitleRow
         actions={actions}
-        amount={listAmount({ count: resultCount, partial: resultsPartial, total: resultTotal })}
+        amount={listAmount({
+          count: resultCount,
+          partial: resultsPartial,
+          total: resultTotal,
+          wholeList: resultsWholeList,
+        })}
         title={title}
         updating={resultsUpdating}
       />

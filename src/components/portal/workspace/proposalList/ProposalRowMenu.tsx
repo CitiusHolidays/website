@@ -7,13 +7,25 @@ import type { PortalProposalListRow, ProposalsViewProps } from "../portalViewTyp
 import { DeleteButton } from "../portalWorkspaceListUi";
 import { proposalActions } from "./proposalActions";
 
-function menuButton(key: string, icon: ReactNode, label: string, onSelect: () => void) {
-  return (
-    <button className="portal-small-btn" key={key} onClick={onSelect} type="button">
+function menuButton(
+  key: string,
+  icon: ReactNode,
+  label: string,
+  onSelect: (() => void) | null,
+  spoken?: string
+) {
+  return onSelect ? (
+    <button
+      aria-label={spoken}
+      className="portal-small-btn"
+      key={key}
+      onClick={onSelect}
+      type="button"
+    >
       {icon}
       <span>{label}</span>
     </button>
-  );
+  ) : null;
 }
 
 /** While a linked query waits, the next step is Sales. Everything else leads with its files. */
@@ -79,17 +91,18 @@ export function ProposalRowMenu({
         menuButton(
           "invite",
           <UserPlus aria-hidden="true" size={14} />,
-          "Invite collaborator",
-          invite
+          "Invite Cont.",
+          invite,
+          "Invite Contracting"
         ),
-        unshare
-          ? menuButton("unshare", <UserMinus aria-hidden="true" size={14} />, "Unshare", unshare)
-          : null,
-        <DeleteButton
-          key="delete"
-          label={row.proposalCode}
-          onClick={() => deleteItem(row.proposalCode ?? "", removeProposal, { proposalId })}
-        />,
+        menuButton("unshare", <UserMinus aria-hidden="true" size={14} />, "Unshare", unshare),
+        row.canDelete ? (
+          <DeleteButton
+            key="delete"
+            label={row.proposalCode}
+            onClick={() => deleteItem(row.proposalCode ?? "", removeProposal, { proposalId })}
+          />
+        ) : null,
       ]}
       primaryAction={handoff ?? files}
     />

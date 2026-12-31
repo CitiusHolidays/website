@@ -7,11 +7,13 @@ import type { Doc, Id, TableNames } from "../_generated/dataModel";
 import { decryptPassportDetails, encryptPassportFields, hash } from "../lib/encryption";
 import schema from "../schema";
 import { modules } from "../test.setup";
+import { everyValueOf } from "./importSavedValues";
 import { BULK_DELETE_MUTATION_BATCH_SIZE } from "./lib/bulkOps";
 import type { PassportCheckDecision, PassportCorrectionReason } from "./lib/passportCheckRules";
 import { knownPassportFields, type PassportFields } from "./lib/passportFields";
 import { mrzCheckDigit } from "./lib/passportNameExtraction";
 import { PORTAL_FILE_DOWNLOAD_LIMIT } from "./lib/portalFileDownloadPolicy";
+import { passportDetailsOf } from "./passportDetailsWrite";
 import { MAX_APPLY_ITEMS } from "./passportNameScans";
 import { PASSPORT_NAME_SCAN_FILE_CAP } from "./passportNameScanValidators";
 
@@ -705,10 +707,22 @@ async function importRow(h: Harness, fields: PassportFields, name = SHEET_NAME) 
   if (!access) {
     throw new Error("expected access");
   }
-  await h.t.run((ctx) => ctx.db.patch("travellers", h.ids.asha, { importKey: "key-asha" }));
-  return await h.t.mutation(internal.crm.imports.commitPassengerImportRow, {
+  // The guest and the details are the last upload's own, so the row may change them.
+  const { jobCardId, marked } = await h.t.run(async (ctx) => {
+    const guest = await ctx.db.get("travellers", h.ids.asha);
+    await ctx.db.patch("travellers", h.ids.asha, {
+      importedValues: guest ? everyValueOf(guest) : undefined,
+      importKey: "key-asha",
+    });
+    const details = await passportDetailsOf(ctx, h.ids.asha);
+    if (details) {
+      await ctx.db.patch("passportDetails", details._id, { importedAt: details.updatedAt });
+    }
+    return { jobCardId: h.ids.jobA, marked: details?.updatedAt ?? null };
+  });
+  const committed = await h.t.mutation(internal.crm.imports.commitPassengerImportRow, {
     access,
-    jobCardId: h.ids.jobA,
+    jobCardId,
     row: {
       encryptedPassportPayload:
         Object.keys(fields).length > 0 ? encryptPassportFields(fields) : undefined,
@@ -729,6 +743,14 @@ async function importRow(h: Harness, fields: PassportFields, name = SHEET_NAME) 
       visaRequired: false,
     },
   });
+  // Takes the mark back from details the row left alone.
+  await h.t.run(async (ctx) => {
+    const details = await passportDetailsOf(ctx, h.ids.asha);
+    if (details && details.importedAt === marked) {
+      await ctx.db.patch("passportDetails", details._id, { importedAt: undefined });
+    }
+  });
+  return committed;
 }
 
 describe("encrypted details leave the scan rows", () => {
@@ -1982,5 +2004,40 @@ describe("no plaintext", () => {
       expect(stored).not.toContain(secret);
       expect(logged).not.toContain(secret);
     }
+  });
+});
+
+describe("31 February on a passport", () => {
+  const UNREAL = { expiryDate: "2031-02-31" };
+  const REFUSED = "Expiry Date: 31/02/2031 is not a real date";
+
+  test("is refused beside an upload, and in a correction", async () => {
+    const { h } = await verified();
+    await expect(upload(h, h.ids.asha, UNREAL)).rejects.toThrow(REFUSED);
+    await expect(
+      decide(h, {
+        decision: "correction_required",
+        fields: { ...UNREAL, number: ROHIT.number },
+        reason: "passport_expired",
+      })
+    ).rejects.toThrow(REFUSED);
+  });
+
+  test("saved before that, it stays in a correction and cannot be verified", async () => {
+    const { h } = await verified();
+    await h.t.run(async (ctx) => {
+      const [record] = await ctx.db.query("passportDetails").collect();
+      await ctx.db.patch("passportDetails", record._id, {
+        encryptedPayload: encryptPassportFields({ ...UNREAL, number: ROHIT.number }),
+      });
+    });
+    const fields = { ...UNREAL, number: ROHIT.number };
+    await expect(decide(h, { fields })).rejects.toThrow();
+    const kept = await decide(h, {
+      decision: "correction_required",
+      fields,
+      reason: "passport_expired",
+    });
+    expect(kept.status).toBe("correction_required");
   });
 });

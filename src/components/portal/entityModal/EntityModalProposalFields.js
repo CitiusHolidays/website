@@ -19,6 +19,7 @@ export function EntityModalProposalFields({
   queries,
   proposals,
   handleProposalQuerySelect,
+  queryFinder,
 }) {
   let selectedQueryIds = [];
   if (Array.isArray(form.queryIds)) {
@@ -49,6 +50,7 @@ export function EntityModalProposalFields({
             <MultiSelect
               disabled={disabled}
               fieldKey="queryIds"
+              finder={queryFinder}
               label="Linked Queries"
               onChange={handleProposalQuerySelect}
               options={linkedQueryOptions.map((q) => ({

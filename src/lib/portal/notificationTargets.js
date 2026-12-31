@@ -1,3 +1,4 @@
+import { approvedLeave } from "./leavePolicy.js";
 import { proposalLinkedQueryIds, proposalPrimaryQuery } from "./proposalLinks.js";
 
 /** Updates the Notifications page loads first; "Show older updates" adds one more page each time. */
@@ -249,6 +250,7 @@ function buildLeaveInitial({ entityId }, collections) {
     return null;
   }
   return {
+    ...approvedLeave(row),
     endDate: row.endDate,
     entityId: row.id,
     leaveType: row.leaveType || "Casual",

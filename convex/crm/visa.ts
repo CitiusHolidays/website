@@ -9,6 +9,7 @@ import { listSet, PENDING_VISA_STATUSES } from "./figureLists";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import {
   assertBulkDeleteMutationBatch,
+  assertDateExists,
   createActivity,
   deleteEntityNotifications,
   flushDeferredNotificationCleanup,
@@ -183,6 +184,7 @@ export const updateStatus = mutation({
     }
     const { scope } = await requireWritableJob(ctx, access, record.jobCardId);
     await assertTravellersInGroup(ctx, scope, record.travellerId);
+    assertDateExists("Appointment Date", args.appointmentDate, record.appointmentDate);
     const now = Date.now();
     const patch: RuntimeObject = {
       appointmentDate: args.appointmentDate || record.appointmentDate || "",

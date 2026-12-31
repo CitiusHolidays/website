@@ -69,6 +69,7 @@ function normalizePassport(passport: PublicPassengerImportRow["passport"], passp
   const issueDate = knownPassportText(passport?.issueDate);
   const expiryDate = knownPassportText(passport?.expiryDate);
   const nationality = knownPassportText(passport?.nationality);
+  const placeOfIssue = knownPassportText(passport?.placeOfIssue);
   const hasPassportDetails = Boolean(
     passportNumber || dateOfBirth || issueDate || expiryDate || nationality
   );
@@ -81,6 +82,7 @@ function normalizePassport(passport: PublicPassengerImportRow["passport"], passp
     issueDate,
     nationality: nationality || UNKNOWN_PASSPORT_VALUE,
     number: passportNumber || UNKNOWN_PASSPORT_VALUE,
+    ...propertiesWhen(placeOfIssue, () => ({ placeOfIssue })),
   };
 }
 

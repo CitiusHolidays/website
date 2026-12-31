@@ -236,7 +236,15 @@ export const provisionStaffUser = internalAction({
     name: v.string(),
     staffId: v.id("staffUsers"),
   },
-  handler: async (ctx, args) => provisionStaffCore(ctx, args),
+  handler: async (
+    ctx,
+    { staffId, ...planned }
+  ): Promise<Infer<typeof provisionResultValidator>> => {
+    // The person as they are now: the office may have corrected the email since this was planned.
+    const staff = await ctx.runQuery(internal.crm.staff.getStaffForOnboarding, { staffId });
+    const { email, name } = staff ?? planned;
+    return await provisionStaffCore(ctx, { email, name, staffId });
+  },
   returns: provisionResultValidator,
 });
 
@@ -397,12 +405,13 @@ async function startOnboarding(
 /**
  * Runs after the office changes a staff email. Someone who never verified the old address has no
  * way in yet, so they are invited at the new one, as if it had been right from the start. Someone
- * already signing in keeps doing so until the office sends the setup email.
+ * already signing in keeps doing so until the office sends the setup email. It can be planned more than
+ * once, by several corrections or by one that crossed the first invitation: only the first run sends.
  */
 export const inviteAtCorrectedEmail = internalAction({
   args: { staffId: v.id("staffUsers") },
   handler: async (ctx, args) => {
-    const staff = await ctx.runQuery(internal.crm.staff.getStaffForOnboarding, args);
+    const staff = await ctx.runMutation(internal.crm.staff.claimCorrectedInvite, args);
     if (!staff?.authUserId) {
       return null;
     }

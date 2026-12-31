@@ -54,6 +54,7 @@ describe("Production Test Lab recipe orchestration", () => {
       "scheduled_job:reconcile_query_commercial",
       "scheduled_job:retire_financial_records",
       "scheduled_job:run_workflow_nudges",
+      "scheduled_job:stamp_finished_trips",
     ]);
   });
 

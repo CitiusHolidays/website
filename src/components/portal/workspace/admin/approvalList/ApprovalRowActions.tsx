@@ -12,6 +12,7 @@ export interface ApprovalRowActionsProps
     ApprovalsViewProps,
     "decideApproval" | "deleteItem" | "openModal" | "removeApproval"
   > {
+  canDelete: boolean;
   decide: RowDecide;
   isSaving: (row: PortalApprovalListRow) => boolean;
   recoverFocus: (rowId: PortalApprovalListRow["id"]) => void;
@@ -23,6 +24,7 @@ export interface ApprovalRowActionsProps
  * Delete after that.
  */
 export function ApprovalRowActions({
+  canDelete,
   decide,
   decideApproval,
   deleteItem,
@@ -35,6 +37,9 @@ export function ApprovalRowActions({
 }: ApprovalRowActionsProps & { row: PortalApprovalListRow }) {
   const approvalId = String(row.id);
   const code = row.requestCode;
+  if (row.status === "Pending" ? row.canDecide === false : !canDelete) {
+    return null;
+  }
   if (row.status !== "Pending") {
     const remove = () => deleteItem(code, removeApproval, { approvalId });
     return (

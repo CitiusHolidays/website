@@ -67,9 +67,13 @@ const placesOf = (progress: { visits: { templeId: string; visitedOn: string | nu
   );
 const plansOf = (progress: { wishlist: { itemId: string; itemType: string }[] } | null) =>
   (progress?.wishlist ?? []).map(({ itemId, itemType }) => `${itemType}:${itemId}`).sort();
-const UNSEEN = { changes: [], version: 0 };
+interface Seen {
+  changes: string[];
+  version: number;
+}
+const UNSEEN: Seen = { changes: [], version: 0 };
 /** What a page of this person knows when they press a button now. */
-const seenBy = async (pilgrim: Pilgrim): Promise<{ changes: string[]; version: number }> => ({
+const seenBy = async (pilgrim: Pilgrim): Promise<Seen> => ({
   changes: [],
   version: (await pilgrim.query(api.sacredBharat.getMyProgress, {}))?.version ?? 0,
 });
@@ -168,6 +172,7 @@ describe("A pilgrim's passport", () => {
     const progress = await mark("2021-03-04");
     expect(progress.visits).toEqual([
       {
+        isTripDate: false,
         note: "With my mother",
         source: "self",
         templeId: "mahakaleshwar",
@@ -947,6 +952,108 @@ describe("Citius trip stamps", () => {
     expect(placesOf(left)).toEqual({ konark: null, somnath: null });
   });
 
+  test("A date chosen later on another device stands against an older one that arrives late", async () => {
+    const t = createHarness();
+    const asha = await signIn(t, "asha");
+    const mark = (visit: {
+      change?: string;
+      seen?: Seen;
+      templeId: string;
+      visitedOn?: string | null;
+    }) => asha.mutation(api.sacredBharat.markTempleVisited, visit);
+    await mark({ templeId: "somnath", visitedOn: "2020" });
+    await mark({ templeId: "dwarka", visitedOn: "2015" });
+    await mark({ templeId: "udupi" });
+    const seen = await seenBy(asha);
+    vi.setSystemTime(NOW + 60_000);
+    // Another device: a new date, a date taken off, and a mark that says nothing about a date.
+    await mark({ templeId: "somnath", visitedOn: "2022" });
+    await mark({ templeId: "dwarka", visitedOn: null });
+    await mark({ templeId: "udupi" });
+    await mark({ templeId: "konark" });
+
+    vi.setSystemTime(NOW + 120_000);
+    // The first device, whose choices are older.
+    await mark({ change: "a", seen, templeId: "somnath", visitedOn: "2018" });
+    await mark({ change: "b", seen, templeId: "dwarka", visitedOn: "2016" });
+    await mark({ change: "c", seen, templeId: "udupi", visitedOn: "2011" });
+    const late = await mark({ change: "d", seen, templeId: "konark", visitedOn: "2012" });
+    expect(placesOf(late)).toEqual({
+      dwarka: null,
+      konark: "2012",
+      somnath: "2022",
+      udupi: "2011",
+    });
+
+    // Two choices of one page follow each other, although it had not seen the first one saved.
+    const own = await mark({
+      seen: { ...seen, changes: ["c"] },
+      templeId: "udupi",
+      visitedOn: "2013",
+    });
+    expect(placesOf(own)).toMatchObject({ udupi: "2013" });
+  });
+
+  test("A guest's passport sent twice does not bring back a date that was changed between", async () => {
+    const t = createHarness();
+    const asha = await signIn(t, "asha");
+    const joined = {
+      change: "joined",
+      seen: await seenBy(asha),
+      visits: [{ templeId: "somnath", visitedOn: "2018" }],
+    };
+    await asha.mutation(api.sacredBharat.mergeGuestProgress, joined);
+    vi.setSystemTime(NOW + 60_000);
+    await asha.mutation(api.sacredBharat.markTempleVisited, {
+      seen: await seenBy(asha),
+      templeId: "somnath",
+      visitedOn: "2022",
+    });
+    vi.setSystemTime(NOW + 120_000);
+    const again = await asha.mutation(api.sacredBharat.mergeGuestProgress, joined);
+    expect(placesOf(again)).toEqual({ somnath: "2022" });
+  });
+
+  test("Starting again after its time is refused and removes nothing", async () => {
+    const t = createHarness();
+    await expect(t.mutation(api.sacredBharat.readServerTime, {})).rejects.toThrow("UNAUTHORIZED");
+    const asha = await signIn(t, "asha");
+    await asha.mutation(api.sacredBharat.markTempleVisited, { templeId: "somnath" });
+    const seen = await seenBy(asha);
+    const until = (await asha.mutation(api.sacredBharat.readServerTime, {})) + 5000;
+    vi.setSystemTime(until + 1);
+    await expect(asha.mutation(api.sacredBharat.clearMyPassport, { seen, until })).rejects.toThrow(
+      "TOO_LATE"
+    );
+    expect(await passport(asha)).toEqual({ somnath: null });
+    vi.setSystemTime(until);
+    const left = await asha.mutation(api.sacredBharat.clearMyPassport, { seen, until });
+    expect(placesOf(left)).toEqual({});
+  });
+
+  test("A change with a name longer than any page gives is refused", async () => {
+    const t = createHarness();
+    const asha = await signIn(t, "asha");
+    const change = "x".repeat(65);
+    const calls = [
+      asha.mutation(api.sacredBharat.markTempleVisited, { change, templeId: "somnath" }),
+      asha.mutation(api.sacredBharat.mergeGuestProgress, { change, visits: [] }),
+      asha.mutation(api.sacredBharat.toggleWishlistItem, {
+        change,
+        itemId: "udupi",
+        itemType: "temple",
+        planned: true,
+      }),
+    ];
+    for (const result of await Promise.allSettled(calls)) {
+      expect(result).toMatchObject({ reason: { data: "INVALID_CHANGE" }, status: "rejected" });
+    }
+    const longest = { change: "x".repeat(64), templeId: "somnath" };
+    expect(placesOf(await asha.mutation(api.sacredBharat.markTempleVisited, longest))).toEqual({
+      somnath: null,
+    });
+  });
+
   test("A removal takes what the same page saved just before it, seen or not", async () => {
     const t = createHarness();
     const asha = await signIn(t, "asha");
@@ -1209,13 +1316,6 @@ describe("Any mix of trips, notes, refunds and old rows", () => {
         }
       }
     }
-    forgetRemovedStamps() {
-      for (const place of [...this.removed]) {
-        if (!this.isStamped(place)) {
-          this.removed.delete(place);
-        }
-      }
-    }
   }
 
   /** What the first tracker may have left, two rows for one place included. */
@@ -1271,7 +1371,6 @@ describe("Any mix of trips, notes, refunds and old rows", () => {
       await sync(t, each.bookingId);
       each.isSynced = true;
     }
-    model.forgetRemovedStamps();
   }
 
   async function takeStep(t: Harness, pilgrim: Pilgrim, model: Model, random: Random) {

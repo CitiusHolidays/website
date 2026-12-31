@@ -2,7 +2,13 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Doc } from "../_generated/dataModel";
 import { internalMutation, type MutationCtx, mutation } from "../_generated/server";
-import { isExternalTourManagerStaff, isStaffRole, normalizeEmail, type StaffRole } from "./lib";
+import {
+  assertDateExists,
+  isExternalTourManagerStaff,
+  isStaffRole,
+  normalizeEmail,
+  type StaffRole,
+} from "./lib";
 import { staffImportResultValidator } from "./staffSettingsReturnContracts";
 
 const assertMigrationSecret = (secret: string) => {
@@ -70,6 +76,23 @@ function externalLoginSkip(
   };
 }
 
+/** Sets the person's sign-in up, unless they have one, are switched off, or the import should not. */
+async function provisionSignIn(
+  ctx: MutationCtx,
+  staff: Pick<Doc<"staffUsers">, "_id" | "active" | "authUserId" | "pendingPasswordSetup">,
+  row: StaffImportRow,
+  provisionAuth: boolean
+) {
+  if (!(provisionAuth && staff.active && staff.pendingPasswordSetup) || staff.authUserId) {
+    return;
+  }
+  await ctx.scheduler.runAfter(0, internal.crm.staffAction.provisionStaffUser, {
+    email: row.email.trim(),
+    name: row.name.trim(),
+    staffId: staff._id,
+  });
+}
+
 async function importStaffRow(
   ctx: MutationCtx,
   row: StaffImportRow,
@@ -95,6 +118,8 @@ async function importStaffRow(
     if (externalLogin) {
       return externalLogin;
     }
+    assertDateExists("Joining Date", row.joiningDate, existing?.joiningDate);
+    assertDateExists("Confirmation Date", row.confirmationDate, existing?.confirmationDate);
     if (options.dryRun) {
       return {
         action: existing ? ("updated" as const) : ("created" as const),
@@ -122,6 +147,8 @@ async function importStaffRow(
     if (existing) {
       // An import refreshes details, never switches a deactivated leaver back on.
       await ctx.db.patch("staffUsers", existing._id, payload);
+      // Convex does not run a cut-off sign-in setup again, so the next import does.
+      await provisionSignIn(ctx, existing, row, options.provisionAuth);
       return { action: "updated" as const, email: row.email, name: row.name, roles };
     }
     const id = await ctx.db.insert("staffUsers", {
@@ -131,13 +158,8 @@ async function importStaffRow(
       invitedBy: "bulk-import",
       pendingPasswordSetup: true,
     });
-    if (options.provisionAuth) {
-      await ctx.scheduler.runAfter(0, internal.crm.staffAction.provisionStaffUser, {
-        email: row.email.trim(),
-        name: row.name.trim(),
-        staffId: id,
-      });
-    }
+    const added = { _id: id, active: true, pendingPasswordSetup: true };
+    await provisionSignIn(ctx, added, row, options.provisionAuth);
     return { action: "created" as const, email: row.email, name: row.name, roles };
   } catch (error) {
     return {

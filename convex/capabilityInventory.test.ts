@@ -18,7 +18,7 @@ interface Capability {
 }
 
 const CONVEX_ROOT = dirname(fileURLToPath(import.meta.url));
-const EXPECTED_CAPABILITY_HASH = "0fcf2447cc68414c6c9b6861c118063162b3cfb3d0afa9a79f12e7dd3aa1e2e9";
+const EXPECTED_CAPABILITY_HASH = "6c9feb959f0507c0a4e24acc5188af8560c0e88e0863e549e9e5f247832f09ac";
 const ALLOWED_REGISTRATION_FACTORIES = new Set(["crm/commercialFiles.ts:mutationWithAccess"]);
 
 const ADMIN_ONLY_CAPABILITIES = new Set(["crm/postTourReports.archive"]);
@@ -187,6 +187,21 @@ describe("Convex capability inventory", () => {
       "crm/passportNameScans.getScanAvailability:query:public-product",
       "crm/passportNameScans.restartScan:mutation:public-product",
       "crm/passportNameScans.startScan:mutation:public-product",
+    ]);
+  });
+
+  test("Classifies trip reminders: the customer's four commands, and private work behind them", () => {
+    expect(
+      discoverCapabilities()
+        .filter(({ module }) => module === "customerTripReminders")
+        .map(({ classification, kind, name }) => `${name}:${kind}:${classification}`)
+    ).toEqual([
+      "announcePlan:internalMutation:internal",
+      "choose:mutation:public-product",
+      "confirmCode:mutation:public-product",
+      "dropCode:internalMutation:internal",
+      "getMine:query:public-product",
+      "requestCode:mutation:public-product",
     ]);
   });
 

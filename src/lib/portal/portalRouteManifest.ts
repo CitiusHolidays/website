@@ -4,6 +4,7 @@ import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
 import {
   canAccessInboundLeads,
   canAccessPipeline,
+  canOpenApprovals,
   isClosedToExternalTourManager,
 } from "@/lib/portal/permissions";
 import type { PortalPermission } from "@/lib/portal/workspaceContract";
@@ -69,6 +70,8 @@ export interface PortalPaginationControl {
   isLoadingMore?: boolean;
   loadedCount?: number;
   loadMore?: () => void;
+  /** Set for a list that reads itself to the end: still at it, or stopped at its limit. */
+  wholeList?: "limited" | "loading";
 }
 
 export interface PortalRouteDefinition {
@@ -397,6 +400,9 @@ export function canAccessPortalRoute({
   }
   if (view === "event-photo-booth") {
     return Boolean(access?.allowed && eventPhotoBooth?.canManage);
+  }
+  if (view === "approvals") {
+    return Boolean(access?.allowed && canOpenApprovals(has));
   }
   if (view === "inbound-leads") {
     // The inbound queue is narrower than its permission: the server also requires a Sales,

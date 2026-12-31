@@ -245,11 +245,7 @@ describe("sharing a proposal", () => {
     expect(await sharedWith()).toEqual([second.id]);
   });
 
-  // Pre-existing bug (convex/crm/proposals.ts:242-261): addCollaborator publishes "Proposal access
-  // shared" even when the staff member is already a collaborator. The notification dedupe key
-  // includes Date.now(), so a repeat add after time advances tells the colleague a second time.
-  // Remove `.fails` once addCollaborator stops notifying an existing collaborator.
-  test.fails("adding the same colleague again later does not tell them twice", async () => {
+  test("adding the same colleague again later does not tell them twice", async () => {
     const { bellOf, proposal, staff } = setup();
     const admin = await staff("admin", ["Admin"]);
     const colleague = await staff("colleague", ["Contracting"]);

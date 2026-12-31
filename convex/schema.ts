@@ -159,7 +159,8 @@ const productionTestRecipeIdValidator = v.union(
   v.literal("scheduled_job:reconcile_proposal_relations"),
   v.literal("scheduled_job:reconcile_query_commercial"),
   v.literal("scheduled_job:retire_financial_records"),
-  v.literal("scheduled_job:run_workflow_nudges")
+  v.literal("scheduled_job:run_workflow_nudges"),
+  v.literal("scheduled_job:stamp_finished_trips")
 );
 
 // biome-ignore assist/source/useSortedKeys: tables stay grouped by product domain and migration history
@@ -973,6 +974,7 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_initiatedBy_updatedAt", ["initiatedBy", "updatedAt"])
+    .index("by_jobCardId", ["jobCardId"])
     .index("by_initiatedBy_jobCardId_sourceDigest", ["initiatedBy", "jobCardId", "sourceDigest"]),
 
   passengerImportOperationBatches: defineTable({
@@ -982,6 +984,8 @@ export default defineSchema({
     conflictedRowIds: v.optional(v.array(v.string())),
     created: v.number(),
     createdAt: v.number(),
+    /** Those of `created` that were there before the upload named by `uploadId`. */
+    createdBefore: v.optional(v.number()),
     errorSummary: v.object({ retryable: v.number(), terminal: v.number() }),
     failed: v.number(),
     introducedPassports: v.optional(
@@ -996,6 +1000,8 @@ export default defineSchema({
       v.union(v.literal("processing"), v.literal("completed"), v.literal("retryable"))
     ),
     updated: v.number(),
+    /** The press of the upload button that last wrote this batch. */
+    uploadId: v.optional(v.string()),
   })
     .index("by_operationId_batchIndex", ["operationId", "batchIndex"])
     .index("by_operationId_batchId", ["operationId", "batchId"])
@@ -1800,6 +1806,8 @@ export default defineSchema({
     queryId: v.optional(v.id("queries")),
     queryType: v.optional(queryTypeValidator),
     roomCount: v.optional(v.number()),
+    // Sacred places passport: the places this trip visits (src/data/sacredBharat/sites.ts).
+    sacredSiteIds: v.optional(v.array(v.string())),
     sellingPricePerPax: v.optional(v.number()),
     status: v.union(
       v.literal("Open"),
@@ -1832,6 +1840,7 @@ export default defineSchema({
     .index("by_status", ["status"])
     .index("by_createdAt", ["createdAt"])
     .index("by_travelStartDate", ["travelStartDate"])
+    .index("by_travelEndDate", ["travelEndDate"])
     .searchIndex("search_list", { searchField: "listSearchText" }),
 
   travelerFeedbackRequests: defineTable({
@@ -2408,6 +2417,8 @@ export default defineSchema({
     encryptedPayload: v.string(),
     expiryDate: v.optional(v.string()),
     fileName: v.optional(v.string()),
+    // The `updatedAt` of the last upload's own write: any later write moves the other one on.
+    importedAt: v.optional(v.number()),
     lastFour: v.optional(v.string()),
     mimeType: v.optional(v.string()),
     passportNumberHash: v.optional(v.string()),
@@ -3103,6 +3114,10 @@ export default defineSchema({
   sacredBharatVisits: defineTable({
     authUserId: v.string(),
     citiusBookingId: v.optional(v.id("bookings")),
+    // When the pilgrim last chose the date, or chose to have none, and with which change. Zero when
+    // they never did.
+    datedAt: v.optional(v.number()),
+    datedBy: v.optional(v.string()),
     note: v.optional(v.string()),
     // Set when the pilgrim took a trip stamp off their passport, so that it does not come back.
     removedAt: v.optional(v.number()),
@@ -3111,11 +3126,14 @@ export default defineSchema({
     savedBy: v.optional(v.string()),
     source: v.optional(v.union(v.literal("self"), v.literal("citius_booking"))),
     templeId: v.string(),
+    // A stamp from a trip staff run: the traveller's own access to it. A stamp has this or a booking.
+    tripAccessId: v.optional(v.id("customerJourneyEntitlements")),
     visitedAt: v.number(),
     visitedOn: v.optional(v.string()),
   })
     .index("by_authUserId", ["authUserId"])
-    .index("by_authUserId_templeId", ["authUserId", "templeId"]),
+    .index("by_authUserId_templeId", ["authUserId", "templeId"])
+    .index("by_tripAccessId", ["tripAccessId"]),
 
   sacredBharatWishlist: defineTable({
     authUserId: v.string(),
@@ -3364,6 +3382,9 @@ export default defineSchema({
     department: v.optional(v.string()),
     email: v.string(),
     emailAlertRoles: v.optional(v.array(staffRoleValidator)),
+    // The office changed the email and the new address has no invitation yet. Whoever clears it sends
+    // the one invitation: the setup that is running, or `inviteAtCorrectedEmail`.
+    emailInviteDue: v.optional(v.boolean()),
     emailNormalized: v.string(),
     employmentStatus: v.optional(v.union(v.literal("Probationer"), v.literal("Confirmed"))),
     // Set only for an external tour manager's login: access narrows to assigned trips and the
@@ -3566,6 +3587,7 @@ export default defineSchema({
   })
     .index("by_jobCardId", ["jobCardId"])
     .index("by_jobCardId_and_batchCode", ["jobCardId", "batchCode"])
+    .index("by_travelEndDate", ["travelEndDate"])
     .index("by_jobCardId_and_createdAt", ["jobCardId", "createdAt"])
     .index("by_batchReference", ["batchReference"])
     .index("by_status", ["status"])
@@ -3606,6 +3628,9 @@ export default defineSchema({
     guestType,
     hasPassportScan: v.optional(v.boolean()),
     hotelAllocation: v.optional(v.string()),
+    // A fingerprint of each value the last upload wrote (importSavedValues.ts). A value that still
+    // has it follows the next sheet; any other stays. Guests from before December 2026 have none.
+    importedValues: v.optional(v.record(v.string(), v.string())),
     importKey: v.optional(v.string()),
     importSource: v.optional(v.string()),
     // Under 18 on the trip's start date; undefined means the age is not recorded.

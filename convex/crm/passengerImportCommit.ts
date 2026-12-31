@@ -9,6 +9,8 @@ import type { ActionCtx } from "../_generated/server";
 import { mergePassportPayloads } from "../lib/encryption";
 import { propertiesWhen } from "../lib/runtimeValues";
 import { passengerImportBatchCount, passengerImportBatchRowCount } from "./importBatchPolicy";
+import { previewImportRows } from "./importPreview";
+import { summarizeRoomTypesFromRows } from "./importProcessor";
 import {
   chunkRows,
   IMPORT_BATCH_SIZE,
@@ -20,12 +22,15 @@ import {
   prepareOtherRows,
   preparePassengerRows,
 } from "./importRows";
+import type { RowChoice } from "./importSavedValues";
 import {
   classifyImportError,
   IMPORT_CONFLICT_MESSAGE,
   type ImportBatchResult,
+  isLeftOut,
   passportHashesOf,
   publicImportErrorMessage,
+  reopenFailedRows,
   resumeImportBatch,
   rowIndexOf,
   SAME_NAME_GUESTS_MESSAGE,
@@ -48,6 +53,7 @@ import type {
 } from "./passengerImportRows";
 
 const SOURCE_DIGEST_PATTERN = /^[0-9a-f]{64}$/i;
+const UPLOAD_ID_PATTERN = /^[\w-]{1,64}$/;
 const ACTIVE_BATCH_RETRY_INTERVAL_MS = 250;
 const ACTIVE_BATCH_RETRY_LIMIT = 80;
 /** A merge is asked for again only when someone changes the same passport in between. */
@@ -90,9 +96,13 @@ interface PassengerImportOperationManifest {
   importKinds: string[];
   sourceDigest: string;
   total: number;
+  /** One press of the upload button; a retry of it sends the same. */
+  uploadId?: string;
 }
 
 export interface PassengerImportCommitArgs {
+  /** What the person uploading chose, by row id. */
+  choices?: Record<string, RowChoice>;
   /** Tickets every row of the sheet makes on each brand-new PNR, so all its batches agree. */
   initialPnrSeats?: Array<{ pnrCode: string; seatCount: number }>;
   jobCardId: Id<"jobCards">;
@@ -164,7 +174,8 @@ function assertOperationManifest(args: PassengerImportCommitArgs, kinds: string[
   if (!args.operation) {
     return;
   }
-  const { batchIndex, batchTotal, complete, importKinds, sourceDigest, total } = args.operation;
+  const { batchIndex, batchTotal, complete, importKinds, sourceDigest, total, uploadId } =
+    args.operation;
   const normalizedKinds = Array.from(new Set(importKinds.map(String))).sort();
   const normalizedKindSet = new Set(normalizedKinds);
   const valid =
@@ -176,6 +187,7 @@ function assertOperationManifest(args: PassengerImportCommitArgs, kinds: string[
     complete === (batchIndex === batchTotal - 1) &&
     args.rows.length === passengerImportBatchRowCount(total, batchIndex) &&
     SOURCE_DIGEST_PATTERN.test(sourceDigest) &&
+    (uploadId === undefined || UPLOAD_ID_PATTERN.test(uploadId)) &&
     kinds.every((kind) => normalizedKindSet.has(kind));
   if (!valid) {
     throw new ConvexError("Invalid passenger import operation manifest");
@@ -319,7 +331,7 @@ function recordSuccessfulRow(
 
 function failedRowResult(row: InternalPassengerImportRow, message: string) {
   return {
-    disposition: "failed" as const,
+    disposition: isLeftOut({ message }) ? ("leftOut" as const) : ("failed" as const),
     fullName: row.fullName.trim(),
     // The report finds the row by the id it was sent with.
     id: row.id,
@@ -420,7 +432,8 @@ async function recordBatchResult(
   operationId: Id<"passengerImportOperations">,
   batchIndex: number,
   batch: InternalPassengerImportRow[],
-  result: ImportBatchResult
+  result: ImportBatchResult,
+  uploadId?: string
 ) {
   // SAFETY: the preceding guard restricts result.status to completed or retryable.
   const status = result.status as "completed" | "retryable";
@@ -451,6 +464,7 @@ async function recordBatchResult(
     batchIndex,
     conflictedRowIds,
     created: result.created,
+    createdBefore: result.createdBefore,
     errorSummary: result.errors.reduce(
       (counts, error) => {
         counts[error.kind] += 1;
@@ -467,6 +481,7 @@ async function recordBatchResult(
     roomSummary: result.roomSummary,
     status,
     updated: result.updated,
+    uploadId,
   });
 }
 
@@ -479,7 +494,8 @@ async function processClaimedBatch(
   batchId: string,
   batch: InternalPassengerImportRow[],
   otherRowsOfSheet: OtherRowsOfSheet,
-  initialPnrSeats: Array<{ pnrCode: string; seatCount: number }>
+  initialPnrSeats: Array<{ pnrCode: string; seatCount: number }>,
+  uploadId?: string
 ) {
   const claimBatch = async (attempt: number): Promise<PassengerImportBatchClaim> => {
     const claim: PassengerImportBatchClaim = await ctx.runMutation(
@@ -509,6 +525,7 @@ async function processClaimedBatch(
           jobCardId,
           operationId,
           replay: claim.mode === "replay",
+          uploadId,
         });
   // No row that failed is taken for a saved one: the report gets those again, too.
   const failedBefore = (errors: ImportBatchResult["errors"]) =>
@@ -524,38 +541,50 @@ async function processClaimedBatch(
     return row ? [row.id] : [];
   });
 
-  const preview: PassengerImportPreview = await ctx.runQuery(
-    internal.crm.imports.previewPassengerImportRows,
-    {
-      access,
-      ...propertiesWhen(receiptConflictedRowIds.length > 0, () => ({
-        conflictedRowIds: receiptConflictedRowIds,
-      })),
-      jobCardId,
-      operationId,
-      ...otherRowsOfSheet,
-      rows: batch,
-    }
-  );
+  const preview = await previewImportRows(ctx, {
+    access,
+    batchId,
+    ...propertiesWhen(receiptConflictedRowIds.length > 0, () => ({
+      conflictedRowIds: receiptConflictedRowIds,
+    })),
+    jobCardId,
+    operationId,
+    ...otherRowsOfSheet,
+    rows: batch,
+  });
+  let resumable: ImportBatchResult | null = claim.mode === "resume" ? earlier : null;
   if (claim.mode === "replay") {
     if (earlier?.status !== "completed") {
       throw new ConvexError("Completed passenger import receipt has no completed batch ledger");
     }
-    // The receipt answers a request that comes twice. Once a guest it saved is gone, staff deleted
-    // them and import the sheet to have them back, as the import window says it will.
+    // The receipt answers a request that comes twice. Once the Job Card is no longer as it was left,
+    // the sheet is read again: a guest is gone, a group was made since, or the person uploading chose
+    // the sheet's values. A row that never got saved is always tried again.
     const failedRows = new Set(earlier.errors.map(({ id }) => rowIndexOf(batchId, id)));
-    const isGuestGone = preview.rows.some(
-      ({ action }, index) => action === "create" && !failedRows.has(index)
+    const hasNews = preview.rows.some(
+      (row, index) =>
+        (row.action === "update" && !("isUnchanged" in row && row.isUnchanged)) ||
+        ((row.action === "create" || row.isRemoved) && !failedRows.has(index))
     );
-    if (!isGuestGone) {
-      return { ...earlier, rowResults: failedBefore(earlier.errors) };
+    if (!hasNews && failedRows.size === 0) {
+      // The rooms are the ones saved now, also where staff changed one since.
+      return { ...earlier, roomSummary: preview.roomSummary };
+    }
+    if (!hasNews) {
+      resumable = reopenFailedRows(earlier);
     }
   }
-  const resumed =
-    claim.mode === "resume" && earlier ? resumeImportBatch(earlier, batch.length) : null;
+  const resumed = resumable ? resumeImportBatch(resumable, batch.length) : null;
   const state = matchStateFrom(batch);
   const previewed: PreviewedRows = new Map(preview.rows.map((row) => [row.id, row]));
   const result = resumed ? resumed.result : emptyBatchResult(batchId, batch.length);
+  if (resumed) {
+    result.roomSummary = summarizeRoomTypesFromRows(
+      preview.rows.flatMap((row, index) =>
+        "saved" in row && !resumed.rowIndexes.has(index) ? [{ roomType: row.saved.roomType }] : []
+      )
+    );
+  }
   result.rowResults = failedBefore(result.errors);
   for (const [rowIndex, row] of batch.entries()) {
     if (resumed && !resumed.rowIndexes.has(rowIndex)) {
@@ -577,8 +606,10 @@ async function processClaimedBatch(
       result
     );
   }
+  // A row left out on purpose is not counted as failed; its reason stays among the errors.
+  result.failed = result.errors.filter((error) => !isLeftOut(error)).length;
   result.status = result.remaining > 0 ? "retryable" : "completed";
-  await recordBatchResult(ctx, jobCardId, operationId, batchIndex, batch, result);
+  await recordBatchResult(ctx, jobCardId, operationId, batchIndex, batch, result, uploadId);
   return result;
 }
 
@@ -619,7 +650,8 @@ async function logCompletedImport(
   access: PortalAccess,
   args: PassengerImportCommitArgs,
   kinds: string[],
-  importedCount: number
+  importedCount: number,
+  operationId: Id<"passengerImportOperations">
 ) {
   if (args.operation && !args.operation.complete) {
     return;
@@ -630,6 +662,7 @@ async function logCompletedImport(
       importedCount,
       importKind: kinds[0] ?? "passenger",
       jobCardId: args.jobCardId,
+      operationId,
     });
   } catch (activityError) {
     console.error("Failed to log completed passenger import:", activityError);
@@ -675,16 +708,28 @@ export async function commitPassengerImportAction(
       operationId,
       batchIndex,
       batchId,
-      batch,
+      // The choices are no part of the sheet, so its batch keeps its name whatever they are.
+      batch.map((row) => {
+        const choice = args.choices?.[row.id];
+        return choice ? { ...row, choice } : row;
+      }),
       otherRowsOfSheet,
-      initialPnrSeats
+      initialPnrSeats,
+      manifest?.uploadId
     );
     batchResults.push(result);
   }
   const summary = summarizeImportBatchResults(batchResults);
   await ctx.runMutation(completePassengerImportOperationRef, { operationId });
   const guardianLinks = await resolveGuardianLinksAfterFinalBatch(ctx, access, args);
-  await logCompletedImport(ctx, access, args, kinds, summary.created + summary.updated);
+  await logCompletedImport(
+    ctx,
+    access,
+    args,
+    kinds,
+    summary.created + summary.updated,
+    operationId
+  );
   return {
     ...summary,
     batches: batchResults.map(({ batchId, errors, status }) => ({

@@ -9,6 +9,7 @@ import {
   jobCardActionVisibility,
   jobCardCloseQuestion,
   jobCardDeleteMessage,
+  jobCardHolderActions,
   jobCardOwnerToAssign,
   nextJobCardStatus,
 } from "@/lib/portal/jobCardActions";
@@ -53,7 +54,8 @@ export function useJobCardActions({
     label: `Assign ${JOB_CARD_ASSIGN[kind].team}`,
     onSelect: () => openForm(JOB_CARD_ASSIGN[kind].modal, { jobCardId }),
   });
-  const status = canManage ? nextJobCardStatus(job.status) : null;
+  const may = jobCardHolderActions(job, visibility);
+  const status = may.moveOn ? nextJobCardStatus(job.status) : null;
   const move = (to: NonNullable<typeof status>) =>
     runMutation({ showToast: toast, successMessage: `${jobCode} moved to ${to}.` }, async () => {
       await updateStatus({ jobCardId, status: to });
@@ -68,7 +70,7 @@ export function useJobCardActions({
     onSelect: status === "Closed" ? askToClose : () => move(status).catch(() => undefined),
     pendingLabel: "Moving…",
   };
-  const edit: RecordAction | null = canManage
+  const edit: RecordAction | null = may.edit
     ? {
         id: "edit",
         label: "Edit",

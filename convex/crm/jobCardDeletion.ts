@@ -174,6 +174,13 @@ async function finalizeIfReady(ctx: MutationCtx, operationId: Id<"jobCardDeletio
     stage: "complete",
     status: "complete",
   });
+  // The trip is gone, so its places leave the passports of the travellers who joined it.
+  const jobCardId = ctx.db.normalizeId("jobCards", operation.jobCardId);
+  if (jobCardId) {
+    await ctx.scheduler.runAfter(0, internal.sacredBharatTripStamps.syncJobCardStamps, {
+      jobCardId,
+    });
+  }
   return true;
 }
 

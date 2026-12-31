@@ -8,6 +8,7 @@ import { AccountProfilePanel } from "@/components/account/AccountProfilePanel";
 import { AccountSettingsPanel } from "@/components/account/AccountSettingsPanel";
 import { AccountHeader } from "@/components/account/AccountSidebar";
 import { AccountHero } from "@/components/account/AccountUi";
+import { LiveJourneysPanel } from "@/components/account/LiveJourneysPanel";
 import { openAccountTab, useAccountAddress } from "@/lib/account/useAccountAddress";
 import { logout } from "@/lib/auth-client";
 
@@ -36,12 +37,15 @@ export default function AccountClient({
   confirmedTripPage = EMPTY_CONFIRMED_TRIP_PAGE,
   hasArrivalPacks = false,
   initialQuery = "",
+  payableJourneyIds,
+  phoneMessages = false,
   portalUnauthorized = false,
   reminders,
 }) {
   const { hasTrip, tab: activeTab } = useAccountAddress(initialQuery);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const groups = splitJourneys(journeys.summaries);
+  const JourneysPanel = reminders ? LiveJourneysPanel : AccountJourneysPanel;
 
   const handleLogout = async () => {
     setIsLoggingOut(true);
@@ -74,7 +78,7 @@ export default function AccountClient({
           {activeTab === "journeys" && !hasTrip && <AccountHero user={user} />}
           <AnimatePresence initial={false} mode="sync">
             {activeTab === "journeys" && (
-              <AccountJourneysPanel
+              <JourneysPanel
                 cancelledBookings={groups.cancelled}
                 confirmedTrips={confirmedTripPage.page}
                 confirmedTripsCursor={confirmedTripPage.continueCursor}
@@ -83,13 +87,14 @@ export default function AccountClient({
                 initialQuery={initialQuery}
                 key="journeys"
                 pastBookings={groups.past}
+                payableJourneyIds={payableJourneyIds}
                 referenceNow={journeys.referenceNow}
                 reminders={reminders}
                 upcomingBookings={groups.upcoming}
               />
             )}
             <div hidden={activeTab !== "profile"} key="profile">
-              <AccountProfilePanel user={user} />
+              <AccountProfilePanel phoneMessages={phoneMessages} user={user} />
             </div>
             {activeTab === "settings" && <AccountSettingsPanel key="settings" onSignOut={logout} />}
           </AnimatePresence>

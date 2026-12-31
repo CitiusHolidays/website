@@ -1,5 +1,6 @@
 "use client";
 
+import { PhoneMessagesSection } from "../../phoneMessages/PhoneMessagesSection";
 import type { PortalTravellerListRow } from "../../workspace/portalViewTypes";
 import { FactsRecord, RecordGate } from "../ListRecord";
 import { RECORD_NAMES } from "../recordNames";
@@ -37,6 +38,13 @@ function TravellerDocument({
       noun={NOUN}
       sections={travellerSections(traveller, workspace)}
       title={traveller.fullName}
-    />
+    >
+      <PhoneMessagesSection
+        fullName={traveller.fullName}
+        id={String(traveller.id)}
+        key={String(traveller.id)}
+        toast={workspace.toast}
+      />
+    </FactsRecord>
   );
 }

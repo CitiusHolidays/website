@@ -97,7 +97,33 @@ function defaultLeaveEntitlement(leaveType, employmentStatus = "Confirmed", star
   return 0;
 }
 
+const yearBalance = (balances, { employmentStatus, leaveType, startDate }) =>
+  Number(balances[leaveType] ?? defaultLeaveEntitlement(leaveType, employmentStatus, startDate));
+
+/**
+ * For the form of an approved leave: what was approved, once its dates are changed.
+ * @param {{ endDate?: string, leaveType?: string, startDate?: string, status?: string }} leave
+ */
+export function approvedLeave({ endDate, leaveType, startDate, status }) {
+  return status === "Approved"
+    ? { _approvedLeave: { endDate, leaveType: leaveType || "Casual", startDate } }
+    : {};
+}
+
+/**
+ * The days this same request already took when it was approved. A change gives them back first, as
+ * the server does, when it stays with the same kind of leave in the same leave year.
+ */
+function daysAlreadyTaken(approved, { leaveType, startDate }) {
+  return approved &&
+    approved.leaveType === leaveType &&
+    fiscalYearForDate(approved.startDate) === fiscalYearForDate(startDate)
+    ? inclusiveLeaveDays(approved.startDate, approved.endDate)
+    : 0;
+}
+
 export function calculateLeaveRequestImpact({
+  approved,
   leaveType,
   startDate,
   endDate,
@@ -117,6 +143,13 @@ export function calculateLeaveRequestImpact({
 
   if (policy.unpaid) {
     return { allowed: true, balanceAfter: 0, days, reason: "" };
+  }
+
+  const taken = daysAlreadyTaken(approved, { leaveType, startDate });
+  const available = yearBalance(balances, { employmentStatus, leaveType, startDate }) + taken;
+  if (days <= taken) {
+    // Approved already: fewer of the same days are not asked for again.
+    return { allowed: true, balanceAfter: available - days, days, reason: "" };
   }
 
   const isProbationer = employmentStatus === "Probationer";
@@ -155,9 +188,6 @@ export function calculateLeaveRequestImpact({
     };
   }
 
-  const available = Number(
-    balances[leaveType] ?? defaultLeaveEntitlement(leaveType, employmentStatus, startDate)
-  );
   if (available < days) {
     return {
       allowed: false,

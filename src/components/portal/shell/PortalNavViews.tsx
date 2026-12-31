@@ -77,7 +77,7 @@ function SavedViewList({
 /**
  * Pinned views, then the person's other saved views. Views exist only while a workspace page is
  * mounted, so stand-alone pages show neither. "Save view" shows while filters or a search are on, in a
- * heading that keeps its height.
+ * heading that keeps its height; before the first view is saved that heading comes with it.
  */
 export function PortalNavViews({
   canSave = true,
@@ -117,10 +117,16 @@ export function PortalNavViews({
   };
 
   const savesHere = canSave && savedViewActions?.saveCurrentView !== undefined;
+  const savesNow = savesHere && Boolean(savedViewActions?.filtersActive);
   const sections = [
     { label: "Pinned views", views: pinned },
     { label: "Saved views", views: saved },
-  ].filter((section) => section.views.length > 0);
+  ].filter(
+    // The first view has to be saved somewhere, so the heading also comes for the button alone.
+    (section) =>
+      section.views.length > 0 ||
+      (savesNow && views.length === 0 && section.label === "Saved views")
+  );
 
   return (
     <>
@@ -130,7 +136,7 @@ export function PortalNavViews({
             className={`flex min-h-8 items-center justify-between px-3 lg:px-2.5 ${savesHere && index === 0 ? "pointer-coarse:min-h-11" : ""}`}
           >
             <span className="font-medium text-brand-muted text-xs">{section.label}</span>
-            {savesHere && index === 0 && savedViewActions?.filtersActive ? (
+            {savesNow && index === 0 ? (
               <Button
                 {...saveViewIntent}
                 className="min-h-8 pointer-coarse:min-h-11 rounded-md px-1.5 font-semibold text-citius-blue text-xs transition-colors hover:text-brand-dark"

@@ -2,20 +2,25 @@ import { ConvexError, type Infer, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { propertiesWhen } from "../lib/runtimeValues";
+import { guestIndexOf, type ImportGuest, readGuestIndex } from "./importGuests";
 import {
-  buildGuestIndex,
   fitsByNameParts,
-  importedPassportMessage,
+  isBatchNamed,
   PassportMergeNeeded,
-  planImportedPassport,
+  previewUpdate,
   processImportRows,
+  rowRepeatsGuest,
+  savedByNewRow,
   summarizeRoomTypesFromRows,
 } from "./importProcessor";
+import { removedRows } from "./importRemovedGuests";
 import type { internalPassengerImportRow } from "./importRowValidators";
 import {
+  ALREADY_THERE_MESSAGE,
   IMPORT_CONFLICT_MESSAGE,
   IMPORT_PROVENANCE_INCOMPLETE_MESSAGE,
   passportHashesOf,
+  removedGuestMessage,
 } from "./importWorkerPolicy";
 import type { PortalAccess } from "./lib";
 import { patchWithE2eOwnership } from "./lib/e2eOwnership";
@@ -51,7 +56,12 @@ export const importErrorResultValidator = v.object({
 });
 
 export const importRowResultValidator = v.object({
-  disposition: v.union(v.literal("created"), v.literal("updated"), v.literal("failed")),
+  disposition: v.union(
+    v.literal("created"),
+    v.literal("updated"),
+    v.literal("failed"),
+    v.literal("leftOut")
+  ),
   fullName: v.string(),
   id: v.string(),
   message: v.optional(v.string()),
@@ -69,6 +79,7 @@ export const passengerImportBatchResultValidator = v.object({
   accepted: v.number(),
   batchId: v.string(),
   created: v.number(),
+  createdBefore: v.optional(v.number()),
   errors: v.array(importErrorResultValidator),
   failed: v.number(),
   processed: v.number(),
@@ -122,6 +133,8 @@ async function previewOperationId(
 
 interface OperationProvenance {
   conflictedRowIds: Set<string>;
+  /** The batches that keep their own refused rows, by their batch ID. */
+  conflictsKept: Set<string>;
   introducedPassports: IntroducedPassport[];
   provenanceIncomplete: boolean;
 }
@@ -136,6 +149,7 @@ async function introducedPassportsOf(
   if (!operationId) {
     return {
       conflictedRowIds: new Set(),
+      conflictsKept: new Set(),
       introducedPassports: [],
       provenanceIncomplete: false,
     };
@@ -148,6 +162,7 @@ async function introducedPassportsOf(
   ) {
     return {
       conflictedRowIds: new Set(),
+      conflictsKept: new Set(),
       introducedPassports: [],
       provenanceIncomplete: false,
     };
@@ -158,6 +173,9 @@ async function introducedPassportsOf(
     .collect();
   return {
     conflictedRowIds: new Set(batches.flatMap((batch) => batch.conflictedRowIds ?? [])),
+    conflictsKept: new Set(
+      batches.flatMap((batch) => (batch.conflictedRowIds ? [batch.batchId] : []))
+    ),
     introducedPassports: batches.flatMap((batch) => batch.introducedPassports ?? []),
     provenanceIncomplete:
       operation.provenanceTracked !== true ||
@@ -165,12 +183,51 @@ async function introducedPassportsOf(
   };
 }
 
+/** The groups that these rows name and the Job Card does not have, with how many guests name each. */
+async function groupsOfSheet(
+  ctx: QueryCtx,
+  jobCardId: Id<"jobCards">,
+  rows: PassengerImportRow[],
+  scope: TravellerGroupScope
+) {
+  const guests = new Map<string, number>();
+  for (const { importKind, travelBatchReference } of rows) {
+    const name = importKind === "traveller" && travelBatchReference?.trim();
+    if (name) {
+      guests.set(name, (guests.get(name) ?? 0) + 1);
+    }
+  }
+  const names = [...guests.keys()];
+  if (names.length === 0) {
+    return { groupsNotFound: [], groupsOnJobCard: [] };
+  }
+  const batches = await ctx.db
+    .query("travelBatches")
+    .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
+    .collect();
+  return {
+    groupsNotFound: names
+      .filter((name) => !batches.some((batch) => isBatchNamed(batch, name)))
+      .map((name) => ({ guests: guests.get(name) ?? 0, name })),
+    groupsOnJobCard: batches
+      .filter(({ _id }) => travellerInGroupScope(scope, { travelBatchId: _id }))
+      .map(({ batchCode, destination, travelStartDate }) => ({
+        code: batchCode,
+        label: [batchCode, destination, travelStartDate].filter(Boolean).join(", "),
+      })),
+  };
+}
+
 export async function previewPassengerImportRowsHandler(
   ctx: QueryCtx,
   args: {
     access: PortalAccess;
-    /** Rows refused as create conflicts before their operation batch recorded them. */
+    /** The batch the receipt of `conflictedRowIds` belongs to. */
+    batchId?: string;
+    /** Refused rows of an earlier receipt, for a batch from before the batches kept their own. */
     conflictedRowIds?: string[];
+    /** The Job Card's guests, page by page (`listImportGuests`). Without them they are read here. */
+    guestPages?: ImportGuest[][];
     jobCardId: Id<"jobCards">;
     /** The operation whose introduced passports stay refused for other names. */
     operationId?: Id<"passengerImportOperations">;
@@ -195,12 +252,16 @@ export async function previewPassengerImportRowsHandler(
   if (!jobCardId) {
     throw new ConvexError("Invalid Job Card id");
   }
-  const { scope } = await requireWritableJob(ctx, args.access, jobCardId);
+  const { job, scope } = await requireWritableJob(ctx, args.access, jobCardId);
   const operationId = await previewOperationId(ctx, args.access, jobCardId, args);
-  const { conflictedRowIds, introducedPassports, provenanceIncomplete } =
+  const { conflictedRowIds, conflictsKept, introducedPassports, provenanceIncomplete } =
     await introducedPassportsOf(ctx, args.access, operationId, jobCardId);
-  const createConflictedRowIds = new Set([...conflictedRowIds, ...(args.conflictedRowIds ?? [])]);
-  const index = await buildGuestIndex(ctx, jobCardId, scope);
+  // A receipt is only written at the end of a run, so the batch knows better which row is still refused.
+  const fromReceipt = conflictsKept.has(args.batchId ?? "") ? [] : (args.conflictedRowIds ?? []);
+  const createConflictedRowIds = new Set([...conflictedRowIds, ...fromReceipt]);
+  const index = args.guestPages
+    ? guestIndexOf(ctx, args.guestPages)
+    : await readGuestIndex(ctx, jobCardId, scope);
   const { guestsWithNumberOnSheet, matches } = await matchSheetRows(index, {
     conflictRowIds: createConflictedRowIds,
     introducedPassports,
@@ -209,12 +270,27 @@ export async function previewPassengerImportRowsHandler(
     provenanceIncomplete,
     rows: args.rows,
   });
+  const unopenedGuests = [...index.unopened];
+  if (unopenedGuests.length > 0) {
+    return { guestsWithNumberOnSheet: [], roomSummary: {}, rows: [], unopenedGuests };
+  }
+  const [removed, groups] = await Promise.all([
+    removedRows(
+      ctx,
+      jobCardId,
+      args.rows.filter((_row, position) => !(matches[position].match || matches[position].refusal))
+    ),
+    groupsOfSheet(ctx, jobCardId, args.rows, scope),
+  ]);
   const results = await Promise.all(
     args.rows.map(async (row, position) => {
-      const { basis, match, refusal, sameNameTravellerIds } = matches[position];
+      const { basis, match, note, refusal, sameNameTravellerIds } = matches[position];
+      const removedAt = removed.get(row.id);
+      const isRemoved = removedAt !== undefined;
       const guest = {
         basis,
         id: row.id,
+        ...propertiesWhen(isRemoved, () => ({ isRemoved })),
         sameNameTravellerIds,
         travellerId: match?._id ?? null,
         travellerName: match?.fullName ?? "",
@@ -222,19 +298,48 @@ export async function previewPassengerImportRowsHandler(
       if (refusal) {
         return { ...guest, action: "refuse" as const, message: refusal };
       }
-      const saved = match ? index.passports.get(match._id) : undefined;
-      const message =
-        saved && importedPassportMessage(row, match, saved, await planImportedPassport(row, saved));
+      if (isRemoved && !row.choice?.addRemoved) {
+        return {
+          ...guest,
+          action: "refuse" as const,
+          message: removedGuestMessage(removedAt),
+          saved: await savedByNewRow(ctx, jobCardId, row),
+        };
+      }
+      const [stored, passport] = match
+        ? await Promise.all([ctx.db.get("travellers", match._id), index.passportOf(match._id)])
+        : [null, null];
+      if (!stored) {
+        return {
+          ...guest,
+          action: "create" as const,
+          saved: await savedByNewRow(ctx, jobCardId, row),
+          ...propertiesWhen(note, () => ({ message: note })),
+        };
+      }
+      const update = await previewUpdate(ctx, row, stored, job, passport);
+      const message = [note, update.message].filter(Boolean).join(" ");
       return {
         ...guest,
-        action: match ? ("update" as const) : ("create" as const),
+        action: "update" as const,
+        ...propertiesWhen(update.changes.length > 0, () => ({ changes: update.changes })),
+        ...propertiesWhen(update.differences.length > 0, () => ({
+          differences: update.differences,
+        })),
+        ...propertiesWhen(!update.isNews, () => ({ isUnchanged: true })),
         ...propertiesWhen(message, () => ({ message })),
+        saved: update.saved,
       };
     })
   );
   return {
+    ...groups,
     guestsWithNumberOnSheet,
-    roomSummary: summarizeRoomTypesFromRows(args.rows),
+    roomSummary: summarizeRoomTypesFromRows(
+      results.flatMap((row) =>
+        "saved" in row && row.action !== "refuse" ? [{ roomType: row.saved.roomType }] : []
+      )
+    ),
     rows: results,
   };
 }
@@ -335,6 +440,7 @@ async function resolveCreateTravellerMatch(
   args: {
     access: PortalAccess;
     introducedPassports: readonly IntroducedPassport[];
+    job: Doc<"jobCards">;
     jobCardId: Id<"jobCards">;
     operationBatch?: PassengerImportOperationBatch;
     provenanceIncomplete: boolean;
@@ -345,6 +451,7 @@ async function resolveCreateTravellerMatch(
   const {
     access,
     introducedPassports,
+    job,
     jobCardId,
     operationBatch,
     provenanceIncomplete,
@@ -363,6 +470,9 @@ async function resolveCreateTravellerMatch(
   }
   if (rawMatch) {
     assertKnownProvenance(provenanceIncomplete, row, rawMatch);
+  }
+  if (await rowRepeatsGuest(ctx, row, holder, job)) {
+    return holder;
   }
   if (operationBatch) {
     await recordConflictedRow(ctx, {
@@ -387,9 +497,9 @@ async function resolveLegacyTravellerMatch(
   }
 ) {
   const { introducedPassports, jobCardId, provenanceIncomplete, row, scope } = args;
-  const index = await buildGuestIndex(ctx, jobCardId, scope);
-  const holders = await guestsByNumber(index, introducedPassports)(row, row);
-  const inScopeMatch = numberMatchOf(holders, row);
+  const index = await readGuestIndex(ctx, jobCardId, scope);
+  const holder = numberMatchOf(await guestsByNumber(index, introducedPassports)(row, row), row);
+  const inScopeMatch = holder && (await ctx.db.get("travellers", holder._id));
   if (inScopeMatch) {
     assertKnownProvenance(provenanceIncomplete, row, inScopeMatch);
     return inScopeMatch;
@@ -409,13 +519,14 @@ async function resolveBoundedTravellerMatch(
   args: {
     access: PortalAccess;
     decision: PassengerImportMatchDecision | null;
+    job: Doc<"jobCards">;
     jobCardId: Id<"jobCards">;
     operationBatch?: PassengerImportOperationBatch;
     row: PassengerImportRow;
     scope: TravellerGroupScope;
   }
 ) {
-  const { access, decision, jobCardId, operationBatch, row, scope } = args;
+  const { access, decision, job, jobCardId, operationBatch, row, scope } = args;
   const { introducedPassports, provenanceIncomplete } = await introducedPassportsOf(
     ctx,
     access,
@@ -440,6 +551,7 @@ async function resolveBoundedTravellerMatch(
     ? await resolveCreateTravellerMatch(ctx, {
         ...matchArgs,
         access,
+        job,
         ...propertiesWhen(operationBatch, () => ({ operationBatch })),
       })
     : await resolveLegacyTravellerMatch(ctx, matchArgs);
@@ -598,6 +710,70 @@ async function recordConflictedRow(
   );
 }
 
+/** Says so when somebody else's upload added this very guest after the preview. */
+function rowResultsOf<Row extends { message?: string }>(
+  rowResults: Row[],
+  decision: PassengerImportMatchDecision | null,
+  match: Doc<"travellers"> | null
+): Row[] {
+  return decision?.action === "create" && match
+    ? rowResults.map((row) => ({ ...row, message: row.message ?? ALREADY_THERE_MESSAGE }))
+    : rowResults;
+}
+
+/**
+ * Lets go of a refusal in the transaction that saves its row. Left to the batch result, a crash
+ * before that would make the retry refuse the row for the guest it has just saved itself.
+ */
+async function forgetConflictedRow(
+  ctx: MutationCtx,
+  args: Parameters<typeof recordConflictedRow>[1]
+) {
+  const { access, jobCardId, operationBatch, rowId } = args;
+  const { batch, operation } = await claimedOperationBatch(ctx, {
+    access,
+    jobCardId,
+    operationBatch,
+  });
+  if (!batch.conflictedRowIds?.includes(rowId)) {
+    return;
+  }
+  await patchWithE2eOwnership(
+    ctx,
+    "passengerImportOperationBatches",
+    batch._id,
+    { conflictedRowIds: batch.conflictedRowIds.filter((id) => id !== rowId) },
+    { authUserId: operation.initiatedBy }
+  );
+}
+
+/** What the save looks its one guest up in: what the preview decided is what is saved. */
+function matchIndexOf(
+  row: PassengerImportRow,
+  match: Doc<"travellers"> | null,
+  decision: PassengerImportMatchDecision | null
+) {
+  const matchIndex = {
+    byImportKey: new Map<string, Doc<"travellers">>(),
+    byNormalizedName: new Map<string, Doc<"travellers">>(),
+    byPassportHash: new Map<string, Doc<"travellers">>(),
+  };
+  if (match) {
+    if (match.importKey) {
+      matchIndex.byImportKey.set(match.importKey, match);
+    }
+    // What the preview decided is what is saved, also for a guest whose name gets another part.
+    if (decision?.action === "update" || fitsByNameParts(row, match)) {
+      matchIndex.byImportKey.set(row.importKey, match);
+    }
+    matchIndex.byNormalizedName.set(fullNameKey(match), match);
+    if (row.passportNumberHash) {
+      matchIndex.byPassportHash.set(row.passportNumberHash, match);
+    }
+  }
+  return matchIndex;
+}
+
 /**
  * Saves one row. When the row changes only some of the guest's saved passport details, nothing is
  * written and the saved payload comes back: the action merges the two and sends the row again with
@@ -632,6 +808,7 @@ export async function commitPassengerImportRowHandler(
   const match = await resolveBoundedTravellerMatch(ctx, {
     access: args.access,
     decision,
+    job,
     jobCardId,
     operationBatch: args.operationBatch,
     row: args.row,
@@ -645,23 +822,7 @@ export async function commitPassengerImportRowHandler(
     operationBatch: args.operationBatch,
     row: args.row,
   });
-  const matchIndex = {
-    byImportKey: new Map<string, Doc<"travellers">>(),
-    byNormalizedName: new Map<string, Doc<"travellers">>(),
-    byPassportHash: new Map<string, Doc<"travellers">>(),
-  };
-  if (match) {
-    if (match.importKey) {
-      matchIndex.byImportKey.set(match.importKey, match);
-    }
-    if (fitsByNameParts(args.row, match)) {
-      matchIndex.byImportKey.set(args.row.importKey, match);
-    }
-    matchIndex.byNormalizedName.set(fullNameKey(match), match);
-    if (args.row.passportNumberHash) {
-      matchIndex.byPassportHash.set(args.row.passportNumberHash, match);
-    }
-  }
+  const matchIndex = matchIndexOf(args.row, match, decision);
   let result: Awaited<ReturnType<typeof processImportRows>>;
   try {
     result = await processImportRows(ctx, {
@@ -686,6 +847,14 @@ export async function commitPassengerImportRowHandler(
   if (!travellerId) {
     throw new ConvexError("Passenger import row did not commit");
   }
+  if (args.operationBatch) {
+    await forgetConflictedRow(ctx, {
+      access: args.access,
+      jobCardId,
+      operationBatch: args.operationBatch,
+      rowId: args.row.id,
+    });
+  }
   if (
     args.operationBatch &&
     args.row.passportNumberHash &&
@@ -700,5 +869,9 @@ export async function commitPassengerImportRowHandler(
     });
   }
   const { committedTravellerIds: _committedTravellerIds, ...publicResult } = result;
-  return { ...publicResult, travellerId };
+  return {
+    ...publicResult,
+    rowResults: rowResultsOf(result.rowResults, decision, match),
+    travellerId,
+  };
 }

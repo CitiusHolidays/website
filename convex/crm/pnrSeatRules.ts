@@ -69,6 +69,13 @@ export async function assertNewSeatsAreFree(
   );
 }
 
+/** The number itself, for a new PNR and for an edited one. */
+export function assertTotalSeatsAllowed(totalSeats: number | undefined) {
+  if (totalSeats !== undefined && totalSeats < 0) {
+    throw new ConvexError("Total seats cannot be negative");
+  }
+}
+
 /** Counted from the tickets: `pnrs.issuedSeats` was left too high by deletes before December 2026. */
 export async function countIssuedTickets(ctx: MutationCtx, pnrId: Id<"pnrs">) {
   const tickets = await ctx.db

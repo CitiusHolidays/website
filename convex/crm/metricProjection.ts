@@ -3,6 +3,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { type FigureId, isCounted } from "./figureLists";
 import { isCementQueryType } from "./lib";
 import type { AggregatePeriodType, MetricSourceType, MetricValues } from "./metricTypes";
+import { indiaCalendarDate } from "./referenceTimePolicy";
 import { resolveSalesPipelineStage } from "./salesPipelinePolicy";
 
 interface MetricSourceRecord {
@@ -38,10 +39,6 @@ interface MetricSourceRecord {
   totalSeats?: number;
   travelHub?: string;
   visaStatus?: string;
-}
-
-function utcDay(timestamp: number) {
-  return new Date(timestamp).toISOString().slice(0, 10);
 }
 
 export function monthKey(day: string) {
@@ -173,7 +170,7 @@ export function buildMetricValues(
     if (counts("outstanding")) {
       addValue(values, "invoices.pending", 1);
     }
-    const referenceDate = context.referenceDate ?? new Date(Date.now()).toISOString().slice(0, 10);
+    const referenceDate = context.referenceDate ?? indiaCalendarDate(Date.now());
     if (
       balanceAmount > 0 &&
       ((source.dueDate && source.dueDate < referenceDate) || source.status === "Overdue")
@@ -324,7 +321,7 @@ async function resolveProjectionContext(
     jobCardId: job?._id ? String(job._id) : undefined,
     jobOpen: Boolean(job && job.status !== "Closed"),
     minAdvancePercent: Number(job?.paymentTerms?.minAdvancePercent ?? 70),
-    referenceDate: new Date(Date.now()).toISOString().slice(0, 10),
+    referenceDate: indiaCalendarDate(Date.now()),
     ticketingOwnerId: job?.ticketingOwnerId ? String(job.ticketingOwnerId) : undefined,
     tourManagerAssigned: Boolean(job?.tourManagerName || job?.tourManagerId),
   };
@@ -357,7 +354,7 @@ export async function syncProjection(
   }
 
   const context = await resolveProjectionContext(ctx, sourceType, source);
-  const day = utcDay(Number(source.createdAt ?? source._creationTime));
+  const day = indiaCalendarDate(Number(source.createdAt ?? source._creationTime));
   const scopes = context.cement ? ["all", "cement"] : ["all"];
   if (
     ["expenseEntries", "invoices", "travellers", "tickets", "pnrs"].includes(sourceType) &&

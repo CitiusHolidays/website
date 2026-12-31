@@ -1,4 +1,5 @@
 import type { SacredSite } from "@/data/sacredBharat/sites";
+import { getSite } from "@/lib/sacredBharat/catalogue";
 import { distanceKm } from "@/lib/sacredBharat/distance";
 import type { PassportNotice } from "./passportStore";
 
@@ -81,7 +82,15 @@ const codeOf = (cause: unknown) => {
   );
 };
 
-export function noticeText({ cause, count = 1, kind }: PassportNotice) {
+function newerDateText({ templeId, visitedOn }: PassportNotice) {
+  const name = (templeId && getSite(templeId)?.name) || "This place";
+  return visitedOn
+    ? `${name} keeps the date ${visitDate(visitedOn)}. It was chosen later on another device.`
+    : `${name} stays without a date. That was chosen later on another device.`;
+}
+
+export function noticeText(notice: PassportNotice) {
+  const { cause, count = 1, kind } = notice;
   if (kind === "merged") {
     return "Your passport is saved to your account.";
   }
@@ -99,6 +108,12 @@ export function noticeText({ cause, count = 1, kind }: PassportNotice) {
   }
   if (kind === "account-unreachable") {
     return "We cannot open your account right now. What you mark is kept on this device and added to it later.";
+  }
+  if (kind === "newer-date") {
+    return newerDateText(notice);
+  }
+  if (kind === "clear-unknown") {
+    return "We do not know yet whether “Start again” went through. This page tells you when the connection is back.";
   }
   if (kind === "session-unknown") {
     return "We cannot check right now whether you are signed in. What you mark is kept on this device.";

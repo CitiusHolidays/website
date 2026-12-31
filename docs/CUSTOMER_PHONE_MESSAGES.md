@@ -32,10 +32,39 @@ when, where and which wording. No agreement means no phone message.
 - **START** as an answer counts only when one traveller alone ever agreed on that number. With several,
   nobody knows who wrote it, so staff ask and record it.
 
-No screen asks for agreement yet. Until one does, only `customerPhoneContacts:recordAgreement` and
-`:recordStop` record it (internal functions, run from the Convex dashboard), and everyone else keeps
-getting the email. `agreedAt` is when the person said yes, in milliseconds. A time in the future is
-refused, and one from before a stop does not end that stop.
+### Where people say yes
+
+While the switch is on, there are these places, all in `convex/customerPhoneAgreements.ts`:
+
+- **The person's own ticks**, under the phone number in their Account profile. They work on the trips
+  they are a traveller on and joined through an invite, where staff hold this same number. Saving
+  works without them. A ticked box names every trip whose yes counts now, and clearing it stops all of
+  them. Trips on this number without a yes, such as one they joined later, stand beside an empty box of
+  their own. Each names the channel of the number's country and how to stop. With another number on the
+  trip, the page says so, offers no tick and changes nothing.
+- **Clearing the tick also ends their day plan reminders** to this number. The words by the tick say so
+  before and after, and that ticking again leaves the reminders off. The switch under Journeys follows
+  without a reload.
+- **Another number saved in the profile**, or none, ends the yes on the old number at once. The page
+  says so before and after saving. The new number needs its own yes.
+- **Staff**, in **Phone messages** in a traveller's side panel, for someone who told them. They read out
+  the question shown there and record who said yes, how, and when, down to the minute. **Withdraw**
+  records a stop. It needs the permission to change travellers.
+
+**A first invite can go by phone only when staff recorded the yes.** A customer is tied to their
+traveller only once they joined the trip in the app, and invites skip people who have. Their own tick
+counts for an invite after their access was ended, and for later kinds of message.
+
+**A choice counts for the exact number it was made for.** The tick and the staff form send that whole
+number with it. If another one is saved by then, also one that ends in the same digits, nothing is
+recorded and the person is told to look again. Staff who may record get the whole number for this,
+which the traveller's record already shows them; others get its last four digits.
+
+Each yes keeps the version of the words shown (`convex/lib/phoneMessageWording.ts`). To change the
+words, raise the version; a yes to words no longer shown is refused. `agreedAt` is when the person said
+yes, in milliseconds. A time in the future is refused, and so is one from before a stop. A minor
+cannot agree. `place` says where: `account_profile`, `phone_reply`, or `staff_phone_call`,
+`staff_in_person`, `staff_message`, `staff_email`.
 
 ## What happens to an invite
 
@@ -158,8 +187,8 @@ Category **Utility**, language English.
 3. Finish verification, connect WhatsApp, and register the RCS agent. Ask Sent whether an Indian company
    may send RCS, and to which countries.
 4. Submit the template for WhatsApp and RCS. Once approved, save its id as `SENT_TRIP_INVITE_TEMPLATE`.
-5. Set `SENT_SANDBOX` to `true`, switch **Customer phone messages** on, record an agreement for a
-   staff member's own number, and send them an invite. The list should say it was not sent, and
+5. Set `SENT_SANDBOX` to `true`, switch **Customer phone messages** on, record a yes for a
+   traveller with a staff member's own number, and send them an invite. The list should say it was not sent, and
    `customerPhoneMessages` should show `sandbox`. Any other code there is Sent's reason.
 6. Remove `SENT_SANDBOX` and send that person another invite. As the last one did not arrive, it goes by
    email if they have an address, so use a traveller without one. Check that it arrives, that the

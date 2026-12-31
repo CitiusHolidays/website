@@ -62,6 +62,7 @@ async function choose(view, row, label) {
   const item = named();
   expect(item).toBeDefined();
   await act(async () => item.click());
+  return item;
 }
 
 test("Proposal overflow retains exact edit, collaborator and guarded-deletion targets", async () => {
@@ -77,6 +78,8 @@ test("Proposal overflow retains exact edit, collaborator and guarded-deletion ta
       removeProposal={noopMutation}
       rows={[
         {
+          canDelete: true,
+          canEdit: true,
           hasCollaborators: true,
           id: "proposal-2",
           proposalCode: "P-0002",
@@ -88,7 +91,8 @@ test("Proposal overflow retains exact edit, collaborator and guarded-deletion ta
     />
   );
   await choose(view, "P-0002", "Edit");
-  await choose(view, "P-0002", "Invite collaborator");
+  const invite = await choose(view, "P-0002", "Invite Cont.");
+  expect(invite.getAttribute("aria-label")).toBe("Invite Contracting");
   await choose(view, "P-0002", "Unshare");
   await choose(view, "P-0002", "Delete");
   expect(opened).toEqual([
@@ -105,6 +109,36 @@ test("Proposal overflow retains exact edit, collaborator and guarded-deletion ta
   expect(deleted).toEqual([{ args: { proposalId: "proposal-2" }, label: "P-0002" }]);
   expect(view.container.querySelector('[aria-label^="Send to Sales"]')).toBeNull();
   await view.unmount();
+});
+
+test("A proposal the server would refuse to change or delete offers neither", async () => {
+  const menuOf = async (permissions) => {
+    const view = await mount(
+      <ProposalsView
+        deleteItem={noopMutation}
+        getFinalizedPdfUrl={noopUrl}
+        getProposalAttachmentUrl={noopUrl}
+        has={(permission) => permission === P.MANAGE_PROPOSALS}
+        openModal={noopMutation}
+        removeProposal={noopMutation}
+        rows={[{ hasCollaborators: true, id: "p-3", proposalCode: "P-0003", ...permissions }]}
+        sendProposalToSales={noopMutation}
+      />
+    );
+    const more = view.container.querySelector('[aria-label="More actions for P-0003"]');
+    await act(async () => more?.click());
+    const labels = [...document.querySelectorAll('[role="menuitem"]')].map((item) =>
+      item.textContent.trim()
+    );
+    await view.unmount();
+    return labels;
+  };
+  expect(await menuOf({ canDelete: false, canEdit: true })).toEqual([
+    "Edit",
+    "Invite Cont.",
+    "Unshare",
+  ]);
+  expect(await menuOf({ canDelete: false, canEdit: false })).toEqual([]);
 });
 
 test("Contracting keeps unassigned-head allocation primary and exact secondary actions", async () => {

@@ -58,13 +58,19 @@ function openRead<Query extends FunctionReference<"query">>(
   };
 }
 
-/** A live read whose failure is a value, so only the blocks it feeds say so. */
+const waiting = () => notAskedYet;
+
+/**
+ * A live read whose failure is a value, so only the blocks it feeds say so. It asks the server only
+ * while `signedIn`: a page left open after the sign-in ended keeps its last answer and asks nothing.
+ */
 export function useHomeRead<Query extends FunctionReference<"query">>(
   query: Query,
-  args: FunctionArgs<Query> | "skip"
+  args: FunctionArgs<Query> | "skip",
+  signedIn: boolean
 ): HomeRead<FunctionReturnType<Query>> {
   const convex = useConvex();
-  useSubscriptionRegistration(query, args);
+  useSubscriptionRegistration(query, signedIn ? args : "skip");
   // `api` makes a new reference at every use, so the name tells whether it is the same read.
   const name = getFunctionName(query);
   const key = args === "skip" ? null : JSON.stringify(args);
@@ -74,7 +80,11 @@ export function useHomeRead<Query extends FunctionReference<"query">>(
     () => (key === null ? CLOSED : openRead<Query>(convex, name, JSON.parse(key), attempt > 0)),
     [attempt, convex, key, name]
   );
-  const answer = useSyncExternalStore(read.subscribe, read.current, notAskedYet);
+  const answer = useSyncExternalStore(
+    signedIn ? read.subscribe : waiting,
+    read.current,
+    notAskedYet
+  );
   return answer === FAILED
     ? { data: undefined, retry: () => setAsked({ attempt: attempt + 1, key }) }
     : { data: answer };

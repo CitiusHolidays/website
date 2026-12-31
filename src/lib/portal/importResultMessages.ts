@@ -15,8 +15,26 @@ export interface PassengerImportMutationResult {
     linked: number;
     warnings: Array<{ fullName: string; message: string; sourceRowNumber?: number }>;
   };
+  /** Rows whose guest staff deleted: left out on purpose, so no failure. */
+  leftOut?: number;
   total: number;
+  /** Those of `updated` whose guest had all of the row already. */
+  unchanged?: number;
   updated: number;
+}
+
+/** What an upload did, in one sentence for the report and the message. */
+export function importCountsText({
+  created = 0,
+  failed = 0,
+  leftOut = 0,
+  unchanged = 0,
+  updated = 0,
+}: Partial<PassengerImportMutationResult>) {
+  const left = leftOut > 0 ? `, left out ${leftOut}` : "";
+  return created + failed === 0 && updated > 0 && unchanged === updated
+    ? `Nothing changed: ${formatCount(updated, "guest")} already saved${left}`
+    : `Created ${created}, updated ${updated}${left}`;
 }
 
 export interface PassengerImportResultMessage {
@@ -41,7 +59,7 @@ export function buildPassengerImportResultMessage(
   roomSummaryText = ""
 ): PassengerImportResultMessage {
   const failed = Number(result.failed || 0);
-  const base = `${successLabel}. Created ${result.created}, updated ${result.updated}, total processed ${result.total}.`;
+  const base = `${successLabel}. ${importCountsText(result)}, total processed ${result.total}.`;
   const room = roomSummaryText ? ` Room summary: ${roomSummaryText}` : "";
   const guardians = guardianLinkText(result.guardianLinks);
   return {

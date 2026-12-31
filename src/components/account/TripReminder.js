@@ -28,10 +28,20 @@ async function send(body) {
   }
 }
 
-/** The proved number and the trips with a reminder, shared by every trip on the page. */
+/**
+ * The proved number and the trips with a reminder, shared by every trip on the page. News from the
+ * server replaces what was chosen here: a stop under Profile switches reminders off as well.
+ */
 export function useTripReminders({ available = false, phone = null, tripsOn = [] }) {
   const [provedPhone, setProvedPhone] = useState(phone);
   const [on, setOn] = useState(() => new Set(tripsOn));
+  const given = JSON.stringify([phone, tripsOn]);
+  const [last, setLast] = useState(given);
+  if (last !== given) {
+    setLast(given);
+    setProvedPhone(phone);
+    setOn(new Set(tripsOn));
+  }
   return {
     available,
     choose: async (confirmedOfferId, wanted) => {

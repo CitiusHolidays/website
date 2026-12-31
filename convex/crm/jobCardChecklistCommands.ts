@@ -2,6 +2,7 @@ import { ConvexError } from "convex/values";
 import type { MutationCtx } from "../_generated/server";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import {
+  assertDateExists,
   canEditContractingRecord,
   canEditOperationsRecord,
   canSeeJobCardRecord,
@@ -101,12 +102,13 @@ export async function handleUpdateChecklistTask(
     throw new ConvexError("Only assigned SPOCs, collaborators, and heads can update this task");
   }
   await assertWholeJobCard(ctx, access, job, linkedQuery);
+  assertDateExists("Due Date", args.dueDate, task.dueDate);
   await ctx.db.patch("checklistTasks", taskId, {
     completed: args.completed,
     completedAt: args.completed ? Date.now() : undefined,
     dueDate: args.dueDate,
     ownerRole: optionalStaffRole(args.ownerRole),
-    ...editorPatch(access),
+    updatedAt: Date.now(),
   });
   return { id: taskId };
 }
@@ -142,6 +144,7 @@ export async function handleCreateChecklistTask(
     throw new ConvexError("Only assigned SPOCs, collaborators, and heads can add tasks");
   }
   await assertWholeJobCard(ctx, access, job, linkedQuery);
+  assertDateExists("Due Date", args.dueDate);
   const now = Date.now();
   const id = await ctx.db.insert("checklistTasks", {
     category: args.category.trim() || "Operations",

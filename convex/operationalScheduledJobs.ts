@@ -30,7 +30,8 @@ export const scheduledJobValidator = v.union(
   v.literal("reconcile_proposal_relations"),
   v.literal("reconcile_query_commercial"),
   v.literal("retire_financial_records"),
-  v.literal("run_workflow_nudges")
+  v.literal("run_workflow_nudges"),
+  v.literal("stamp_finished_trips")
 );
 
 export const SCHEDULED_JOBS = [
@@ -59,6 +60,7 @@ export const SCHEDULED_JOBS = [
   "reconcile_query_commercial",
   "retire_financial_records",
   "run_workflow_nudges",
+  "stamp_finished_trips",
 ] as const;
 
 export type ScheduledJob = (typeof SCHEDULED_JOBS)[number];
@@ -89,6 +91,7 @@ const CONTROL_KEY_BY_JOB = {
   reconcile_query_commercial: "jobs.reconcile_query_commercial",
   retire_financial_records: "jobs.retire_financial_records",
   run_workflow_nudges: "jobs.run_workflow_nudges",
+  stamp_finished_trips: "jobs.stamp_finished_trips",
 } as const satisfies Record<ScheduledJob, OperationalControlKey>;
 
 const MUTATION_BY_JOB = {
@@ -191,6 +194,10 @@ const MUTATION_BY_JOB = {
   run_workflow_nudges: {
     mutation: internal.crm.workflowNudges.runScheduledNudges,
     mutationName: "crm/workflowNudges:runScheduledNudges",
+  },
+  stamp_finished_trips: {
+    mutation: internal.sacredBharatTripStamps.stampFinishedTrips,
+    mutationName: "sacredBharatTripStamps:stampFinishedTrips",
   },
 } as const satisfies Record<
   ScheduledJob,
@@ -407,4 +414,10 @@ export const run = internalAction({
   args: { job: scheduledJobValidator },
   handler: async (ctx, args) => await runControlledScheduledJob(ctx, args.job),
   returns: v.object({ executed: v.boolean() }),
+});
+
+export const stampFinishedTrips = internalAction({
+  args: {},
+  handler: controlledScheduledHandler("stamp_finished_trips"),
+  returns: scheduledJobResult,
 });

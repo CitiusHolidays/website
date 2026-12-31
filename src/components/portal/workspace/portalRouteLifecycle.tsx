@@ -348,6 +348,7 @@ function selectPortalRouteContent(
           has={workspace.has}
           openModal={workspace.openModal}
           setDateRange={workspace.setDateRangeWithUrl}
+          signedIn={Boolean(workspace.canFetch)}
           submitToContracting={workspace.submitToContracting}
           summary={workspace.summary}
         />

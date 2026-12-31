@@ -43,6 +43,7 @@ export const operationalControlKeyValidator = v.union(
   v.literal("jobs.reconcile_query_commercial"),
   v.literal("jobs.retire_financial_records"),
   v.literal("jobs.run_workflow_nudges"),
+  v.literal("jobs.stamp_finished_trips"),
   v.literal("messages.customer_phone"),
   v.literal("messages.trip_reminders"),
   v.literal("notifications.crm_bell"),
@@ -93,6 +94,7 @@ export type OperationalControlKey =
   | "jobs.reconcile_query_commercial"
   | "jobs.retire_financial_records"
   | "jobs.run_workflow_nudges"
+  | "jobs.stamp_finished_trips"
   | "messages.customer_phone"
   | "messages.trip_reminders"
   | "notifications.crm_bell"
@@ -130,6 +132,7 @@ export const LEGACY_OPERATIONAL_CONTROL_REPLACEMENTS = {
     "jobs.reconcile_proposal_relations",
     "jobs.reconcile_query_commercial",
     "jobs.run_workflow_nudges",
+    "jobs.stamp_finished_trips",
   ],
 } as const satisfies Record<LegacyOperationalControlKey, readonly OperationalControlKey[]>;
 
@@ -677,6 +680,17 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     enforcement: "Scheduled-job action gateway",
     key: "jobs.run_workflow_nudges",
     label: "Workflow nudges",
+    standardEnabled: true,
+  },
+  {
+    availability: "available",
+    category: "Infrastructure",
+    dependencies: [],
+    description:
+      "Every night, light the sacred places of trips that ended in the last seven days, and take out those of trips that no longer count. Turning this off stops only the nightly run: choosing places, changing dates and joining a trip still light them.",
+    enforcement: "Scheduled-job action gateway",
+    key: "jobs.stamp_finished_trips",
+    label: "Nightly run for sacred places of trips",
     standardEnabled: true,
   },
   {

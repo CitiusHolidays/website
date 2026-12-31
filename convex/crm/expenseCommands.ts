@@ -19,6 +19,7 @@ import { assertExpenseAccess } from "./expenseScope";
 import { scheduleFinanceMetricSync } from "./financeMetricSync";
 import { getVisibleJob } from "./jobCardVisibility";
 import {
+  assertDateExists,
   createActivity,
   deleteEntityNotifications,
   isExternalTourManagerAccess,
@@ -28,6 +29,7 @@ import {
   requireStaff,
 } from "./lib";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
+import { indiaCalendarDate } from "./referenceTimePolicy";
 import { assertStillAsSeen, type SeenValues, seenDate, seenMoney, seenText } from "./seenValues";
 
 type ExpenseCurrency = "INR" | "USD" | "AED" | "EUR" | "THB" | "SGD";
@@ -227,6 +229,7 @@ export async function handleCreateExpense(
   }
 ) {
   const access = await requireStaff(ctx, PERMISSIONS.CREATE_EXPENSES);
+  assertDateExists("Expense Date", args.expenseDate);
   if (isExternalTourManagerAccess(access) && !args.jobCardId) {
     // External tour managers record trip expenses only, never office expenses.
     throw new ConvexError("Choose the Job Card this expense belongs to");
@@ -266,7 +269,7 @@ export async function handleCreateExpense(
     createdBy: access.authUserId ?? "unknown",
     currency: args.currency ?? "INR",
     epayAmount: args.epayAmount ?? 0,
-    expenseDate: args.expenseDate || new Date(now).toISOString().slice(0, 10),
+    expenseDate: args.expenseDate || indiaCalendarDate(now),
     jobCardId: jobCardId ?? undefined,
     notes: args.notes?.trim() || "",
     paidBy: args.paidBy.trim(),

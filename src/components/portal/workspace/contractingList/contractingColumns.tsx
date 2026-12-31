@@ -185,7 +185,7 @@ export function contractingColumns({
       sortValue: (row) => row.ticketingScope,
     },
     {
-      defaultHidden: true,
+      hideable: true,
       id: "travel-in-series",
       label: "Travel in Series",
       maxWidth: 220,
@@ -212,14 +212,16 @@ export function contractingColumns({
       sortValue: (row) => (isContractingClosed(row) ? null : workState(row)?.label),
     },
     {
-      defaultHidden: true,
+      // A lost query never gets one.
+      defaultHidden: lost,
+      hideable: true,
       id: "job-card",
       label: "Job Card",
       render: (row) => (row.salesStatus === "Order Confirmed" ? <JobCardCell row={row} /> : null),
       sortValue: (row) => row.jobCardCode,
     },
     {
-      defaultHidden: true,
+      hideable: true,
       id: "itinerary",
       label: "Reference itinerary",
       maxWidth: 220,

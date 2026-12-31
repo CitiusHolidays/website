@@ -26,7 +26,11 @@ import {
 } from "@/lib/portal/navigationPerformance";
 import { getDeepLinkQueryId, NOTIFICATION_INBOX_PAGE_SIZE } from "@/lib/portal/notificationTargets";
 import { mergeFocusedRow } from "@/lib/portal/paginatedRows";
-import { canHeadAssignQueryTeams, canUseTeamPicker } from "@/lib/portal/permissions";
+import {
+  canHeadAssignQueryTeams,
+  canOpenApprovals,
+  canUseTeamPicker,
+} from "@/lib/portal/permissions";
 import {
   getDialogDataDependencies,
   getPortalDataDependencies,
@@ -93,6 +97,9 @@ const MAX_AUTOMATIC_CURSOR_LOADS = 2;
 const MAX_AUTOMATIC_SET_LOADS = 8;
 /** While nothing has been found the pages are as long as the server allows, so the end comes sooner. */
 const SEARCHING_PAGE_SIZE = 100;
+/** The people of one Job Card are read to the end by themselves, up to this many. */
+const WHOLE_LIST_LIMIT = 2000;
+const WHOLE_LIST_PAGE_SIZE = 100;
 const PASSENGER_IMPORT_MODALS = [
   "passengerImport",
   "passportImport",
@@ -112,6 +119,14 @@ const PASSENGER_EXPORT_MODALS = [
 
 const TOUR_MANAGER_STATUSES = ["Available", "Assigned", "Inactive"] as const;
 
+/** Whether a list that reads itself to the end is still at it, or has stopped at the limit. */
+function wholeListState(hasMore: boolean, isReadingOn: boolean) {
+  if (!hasMore) {
+    return;
+  }
+  return isReadingOn ? ("loading" as const) : ("limited" as const);
+}
+
 function usePaginationControl(
   result: {
     loadMore: (count: number) => void;
@@ -119,13 +134,20 @@ function usePaginationControl(
     status: CursorPaginationStatus;
   },
   signature: string,
-  maxAutomaticLoads = MAX_AUTOMATIC_CURSOR_LOADS
+  maxAutomaticLoads = MAX_AUTOMATIC_CURSOR_LOADS,
+  readsWholeList = false
 ) {
-  const [cursorTarget, setCursorTarget] = useState({ signature, targetCount: PAGE_SIZE });
+  const firstTarget = readsWholeList ? WHOLE_LIST_LIMIT : PAGE_SIZE;
+  const [cursorTarget, setCursorTarget] = useState({ signature, targetCount: firstTarget });
   const automaticLoadsRef = useRef({ count: 0, signature });
   const { loadMore: loadMorePage, results, status } = result;
   const sameSignature = cursorTarget.signature === signature;
-  const targetCount = sameSignature ? cursorTarget.targetCount : PAGE_SIZE;
+  const targetCount = sameSignature ? cursorTarget.targetCount : firstTarget;
+  const hasMoreOfAll = readsWholeList && (status === "CanLoadMore" || status === "LoadingMore");
+  // A list that ends exactly at its limit cannot say so, so one row past it is read, and kept back.
+  const readTo = readsWholeList ? targetCount + 1 : targetCount;
+  const isReadingOn = hasMoreOfAll && results.length < readTo;
+  const shownCount = hasMoreOfAll ? Math.min(results.length, targetCount) : results.length;
 
   useEffect(() => {
     const automaticLoads =
@@ -134,21 +156,25 @@ function usePaginationControl(
       shouldContinueCursorPage({
         automaticLoads,
         loadedCount: results.length,
-        maxAutomaticLoads,
+        maxAutomaticLoads: readsWholeList ? Number.POSITIVE_INFINITY : maxAutomaticLoads,
         status,
-        targetCount,
+        targetCount: readTo,
       })
     ) {
       automaticLoadsRef.current = { count: automaticLoads + 1, signature };
-      loadMorePage(results.length === 0 ? SEARCHING_PAGE_SIZE : PAGE_SIZE);
+      const pageSize = readsWholeList
+        ? Math.min(WHOLE_LIST_PAGE_SIZE, readTo - results.length)
+        : PAGE_SIZE;
+      loadMorePage(results.length === 0 ? SEARCHING_PAGE_SIZE : pageSize);
     }
-  }, [loadMorePage, maxAutomaticLoads, results.length, signature, status, targetCount]);
+  }, [loadMorePage, maxAutomaticLoads, readsWholeList, results.length, signature, status, readTo]);
 
   const loadMore = () => {
     automaticLoadsRef.current = { count: 0, signature };
     setCursorTarget((current) => ({
       signature,
-      targetCount: (current.signature === signature ? current.targetCount : PAGE_SIZE) + PAGE_SIZE,
+      targetCount:
+        (current.signature === signature ? current.targetCount : firstTarget) + PAGE_SIZE,
     }));
     if (status === "CanLoadMore") {
       loadMorePage(PAGE_SIZE);
@@ -158,11 +184,12 @@ function usePaginationControl(
   return {
     // With no row yet, a list that can load more is about to do so by itself.
     awaitingRows: status === "LoadingFirstPage" || (results.length === 0 && status !== "Exhausted"),
-    canLoadMore: status === "CanLoadMore",
-    isLoadingMore: status === "LoadingMore",
-    loadedCount: results.length,
+    canLoadMore: status === "CanLoadMore" && !isReadingOn,
+    isLoadingMore: status === "LoadingMore" || isReadingOn,
+    loadedCount: shownCount,
     loadMore,
     status,
+    wholeList: wholeListState(hasMoreOfAll, isReadingOn),
   };
 }
 
@@ -788,7 +815,8 @@ function useTravellerWorkspaceData(
   const pagination = usePaginationControl(
     page,
     travellerPaginationSignature(context),
-    automaticLoadsFor(context)
+    automaticLoadsFor(context),
+    context.isTravellerSearchView && Boolean(context.jobCardFilter)
   );
   const focused = useQuery(
     api.crm.travellers.getListRow,
@@ -796,7 +824,7 @@ function useTravellerWorkspaceData(
   );
   const searchedRows = useRowsDuringSearch({
     request: rowsRequestOf(context),
-    rows: loadedResults(page),
+    rows: loadedResults(page)?.slice(0, pagination.loadedCount),
     // Hotels keeps its travellers together with its other lists.
     scope: searchedRowsScope(
       context,
@@ -1105,7 +1133,7 @@ function useFinanceOverviewWorkspaceData(context: WorkspaceQueryContext) {
 function useApprovalReportWorkspaceData(context: WorkspaceQueryContext) {
   const page = usePaginatedQuery(
     api.crm.approvals.list,
-    context.canFetch && context.needs("approvals") && context.has(P.VIEW_APPROVALS)
+    context.canFetch && context.needs("approvals") && canOpenApprovals(context.has)
       ? approvalListArguments(context)
       : "skip",
     { initialNumItems: PAGE_SIZE }
@@ -1585,7 +1613,9 @@ function useKeptPageLists(context: WorkspaceQueryContext, lists: PageLists) {
   const pageLists: KeptList[] = hasOwnKey(KEPT_PAGE_LISTS, context.view)
     ? KEPT_PAGE_LISTS[context.view]
     : [];
-  const names = pageLists.filter(([, permission]) => context.has(permission)).map(([name]) => name);
+  const mayRead = ([name, permission]: KeptList) =>
+    name === "approvals" ? canOpenApprovals(context.has) : context.has(permission);
+  const names = pageLists.filter(mayRead).map(([name]) => name);
   const arrived = names.every((name) => lists[name] !== undefined);
   const empty = names.every((name) => {
     const list = lists[name];

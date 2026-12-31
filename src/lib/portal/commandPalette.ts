@@ -1,5 +1,5 @@
 import type { JsonObject } from "@/lib/jsonValue";
-import { isRuntimeFunction } from "../runtimeValues";
+import { hasOwnKey, isRuntimeFunction } from "../runtimeValues";
 import { getListFilterConfig } from "./listFilterConfig.js";
 import type { PortalDialogId } from "./portalDialogs";
 import { savedViewToUrl } from "./savedViews.js";
@@ -60,6 +60,14 @@ interface RecentShortcutRow {
 interface BuildRecentRecordCommandsInput {
   navShortcuts?: Record<string, RecentShortcutRow[] | undefined>;
 }
+
+/** What each kind of recent record is called on screen. */
+const RECENT_RECORD_NAMES = {
+  jobCards: "Job Card",
+  proposals: "Proposal",
+  queries: "Query",
+  tickets: "Ticket",
+} as const;
 
 type PermissionChecker = (permission: string) => boolean;
 type ModalOpener = (modal: PortalDialogId) => void;
@@ -130,8 +138,9 @@ export function buildNavigationCommands({
 export function buildRecentRecordCommands({
   navShortcuts = {},
 }: BuildRecentRecordCommandsInput = {}): PortalCommand[] {
-  return Object.entries(navShortcuts).flatMap(([type, rows]) =>
-    (rows ?? []).flatMap((row) =>
+  return Object.entries(navShortcuts).flatMap(([type, rows]) => {
+    const name = hasOwnKey(RECENT_RECORD_NAMES, type) ? RECENT_RECORD_NAMES[type] : "Record";
+    return (rows ?? []).flatMap((row) =>
       row.href
         ? [
             {
@@ -139,14 +148,14 @@ export function buildRecentRecordCommands({
               href: row.href,
               icon: "Clock",
               id: `recent:${type}:${row.id ?? row.href}`,
-              keywords: [type, row.code, row.clientName, row.destination],
+              keywords: [name, row.code, row.clientName, row.destination],
               label: row.label ?? row.title ?? row.code ?? row.href,
-              subtitle: row.subtitle ?? type,
+              subtitle: row.subtitle ?? name,
             },
           ]
         : []
-    )
-  );
+    );
+  });
 }
 
 export function buildCreateCommands({

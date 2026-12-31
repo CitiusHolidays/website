@@ -21,12 +21,14 @@ interface PassengerImportBatchResult {
   created: number;
   failed: number;
   guardianLinks?: GuardianImportLinks;
+  /** Rows whose guest staff deleted. */
+  leftOut?: number;
   operationId: string;
   processed: number;
   remaining: number;
   roomSummary: Record<string, number>;
   rowResults: Array<{
-    disposition: "created" | "failed" | "updated";
+    disposition: "created" | "failed" | "leftOut" | "updated";
     fullName: string;
     id: string;
     message?: string;
@@ -119,7 +121,17 @@ interface SheetRow {
   };
 }
 
+/** What the person uploading chose for a row: the server keeps saved values unless it is told. */
+export interface PassengerImportChoice {
+  /** Add the guest again whom staff removed. */
+  addRemoved?: boolean;
+  /** The fields to take from the sheet, each with the `seen` of the difference that was shown. */
+  takeSheet?: Record<string, string>;
+}
+export type PassengerImportChoices = Record<string, PassengerImportChoice>;
+
 interface PassengerImportCommitRequest<JobCardId, Row> {
+  choices?: PassengerImportChoices;
   initialPnrSeats: Array<{ pnrCode: string; seatCount: number }>;
   jobCardId: JobCardId;
   operation: {
@@ -129,6 +141,8 @@ interface PassengerImportCommitRequest<JobCardId, Row> {
     importKinds: string[];
     sourceDigest: string;
     total: number;
+    /** One press of the upload button; a retry of it sends the same. */
+    uploadId?: string;
   };
   otherPassportNumbers: string[];
   otherRows: PassengerImportSheetMate[];
@@ -172,7 +186,12 @@ export async function passengerImportPreviewRequests<
 export async function passengerImportCommitRequests<
   JobCardId extends string,
   Row extends PassportNumberRow & PassengerImportCommitRow,
->(jobCardId: JobCardId, rows: readonly Row[]) {
+>(
+  jobCardId: JobCardId,
+  rows: readonly Row[],
+  uploadId?: string,
+  choices: PassengerImportChoices = {}
+) {
   const batches = passengerImportBatches(rows);
   if (batches.length === 0) {
     throw new Error("Passenger import requires at least one row");
@@ -183,6 +202,9 @@ export async function passengerImportCommitRequests<
   ).sort();
   return batches.map(
     (batch, batchIndex): PassengerImportCommitRequest<JobCardId, Row> => ({
+      choices: Object.fromEntries(
+        batch.rows.flatMap(({ id }) => (choices[id] ? [[id, choices[id]]] : []))
+      ),
       initialPnrSeats: batch.initialPnrSeats,
       jobCardId,
       operation: {
@@ -192,6 +214,7 @@ export async function passengerImportCommitRequests<
         importKinds,
         sourceDigest,
         total: rows.length,
+        uploadId,
       },
       otherPassportNumbers: batch.otherPassportNumbers,
       otherRows: batch.otherRows,
@@ -310,6 +333,7 @@ export function combinePassengerImportBatchResults(
     created: 0,
     failed: 0,
     guardianLinks: { linked: 0, warnings: [] },
+    leftOut: 0,
     operationId: results[0].operationId,
     processed: 0,
     remaining: 0,
@@ -323,6 +347,7 @@ export function combinePassengerImportBatchResults(
     combined.batches.push(...result.batches);
     combined.created += result.created;
     combined.failed += result.failed;
+    combined.leftOut = (combined.leftOut ?? 0) + (result.leftOut ?? 0);
     combined.processed += result.processed;
     combined.remaining += result.remaining;
     combined.rowResults.push(...result.rowResults);
@@ -337,4 +362,34 @@ export function combinePassengerImportBatchResults(
   }
   combined.completed = combined.remaining === 0;
   return combined;
+}
+
+/** The groups a sheet names that the Job Card does not have, over all batches of the preview. */
+export function groupsOfBatches(batches: readonly { guests: number; name: string }[][]) {
+  const guests = new Map<string, number>();
+  for (const group of batches.flat()) {
+    guests.set(group.name, (guests.get(group.name) ?? 0) + group.guests);
+  }
+  return [...guests].map(([name, count]) => ({ guests: count, name }));
+}
+
+const REQUESTS_AT_ONCE = 6;
+
+/** Runs the requests of a sheet a few at a time: a backend answers only so many at once. */
+export async function inTurns<Request, Result>(
+  requests: readonly Request[],
+  run: (request: Request) => Promise<Result>
+) {
+  const results: Result[] = [];
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    const position = next;
+    next += 1;
+    if (position < requests.length) {
+      results[position] = await run(requests[position]);
+      await worker();
+    }
+  };
+  await Promise.all(Array.from({ length: REQUESTS_AT_ONCE }, worker));
+  return results;
 }

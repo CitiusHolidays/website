@@ -36,7 +36,7 @@ clearGuestDraft` and `merge: ` the mutation below. If it fails the draft stays a
 ## Signed in (`api.sacredBharat`)
 
 The passport is `{ visitedTempleIds, visits, wishlist, score, templeCount, level, levelTitle, ... }`.
-A visit is `{ templeId, visitedOn, note, source, visitedAt }`, where `source` is `self` or
+A visit is `{ templeId, visitedOn, isTripDate, note, source, visitedAt }`, where `source` is `self` or
 `citius_booking` (a trip stamp). A date or note added to a stamp leaves it a stamp, which goes if the
 trip is refunded. Marking the place with neither makes it the pilgrim's own visit. A note can hold a
 line "Earlier date: ..." with a date an old visit had.
@@ -48,7 +48,8 @@ A planned item is `{ itemType: "temple" | "trail", itemId }`; a circuit's saved 
 | `getMyProgress` (query) | | The passport, or null when signed out |
 | `markTempleVisited` | `templeId`, `visitedOn?` (null clears it), `note?` (up to 500 characters) | The passport. Also edits a visit |
 | `unmarkTempleVisited` | `templeId` | The passport |
-| `clearMyPassport` | `seen` | The passport. Removes at once every visit and plan the page had seen; a leaderboard name stays |
+| `readServerTime` | | The server's own time, for `until` below |
+| `clearMyPassport` | `seen`, `until?` (after it, refused with `TOO_LATE`) | The passport. Removes at once every visit and plan the page had seen; a leaderboard name stays |
 | `toggleWishlistItem` | `itemType`, `itemId`, `planned?` (say true or false to be safe to repeat) | The passport |
 | `mergeGuestProgress` | `visits?`, `wishlist?` | The passport. Safe to repeat |
 | `joinLeaderboard` | `name` | Their standing. Also changes the name |
@@ -58,9 +59,10 @@ A planned item is `{ itemType: "temple" | "trail", itemId }`; a circuit's saved 
 The passport has a `version`: when the newest thing in it was saved, by the server's clock. Every
 function that changes it takes two more things, so that a late or repeated call is safe:
 
-- `change`: the page's own name for this change, the same each time it is sent.
+- `change`: the page's own name for this change, up to 64 characters, the same each time it is sent.
 - `seen`: `{ version, changes }`, the version the page had when somebody pressed, and the names of its
-  own changes without an answer. A removal spares everything saved after that. Only
+  own changes without an answer. A removal spares everything saved after that, and a date chosen after
+  that stands. Only
   `clearMyPassport` insists on it.
 
 A place can be visited and planned at once, so the page decides whether to grey out a planned place
@@ -80,7 +82,7 @@ places. Say that leaving removes the entry at once.
 ## Errors to word for people
 
 `UNAUTHORIZED`, `INVALID_TEMPLE`, `INVALID_VISIT_DATE`, `NOTE_TOO_LONG`, `INVALID_PLANNED_ITEM`,
-`DRAFT_TOO_LARGE`, and `{ code: "INVALID_NAME", problem }` with a problem from `checkChosenName`.
+`DRAFT_TOO_LARGE`, `INVALID_CHANGE`, `TOO_LATE`, and `{ code: "INVALID_NAME", problem }` with a problem from `checkChosenName`.
 
 ## Settings the owner has not confirmed
 
@@ -89,6 +91,26 @@ places. Say that leaving removes the entry at once.
 | Nobody is on the leaderboard until they join | `LEADERBOARD_POLICY` in `convex/lib/sacredBharatLeaderboardPolicy.ts` |
 | Trips booked on the website stamp the buyer's passport after the trip ends | `stampsOfBooking` in `convex/lib/sacredBharatTripStampRules.ts` |
 
-`internal.sacredBharatTripStamps.syncTripStamps({ bookingId })` makes the stamps match the buyer's
-bookings. Nothing calls it yet. It should run after a booking changes status and the day after a trip
-ends, and each trip needs its places in `trips.sacredSiteIds`.
+## Stamps from trips
+
+A stamp is a visit with `source: "citius_booking"` and a link to what earned it: `citiusBookingId`
+for a website booking, or `tripAccessId` for a trip that staff run (the traveller's own
+`customerJourneyEntitlements` row, made when they claim their invite). The rules are in
+`convex/lib/sacredBharatTripStampRules.ts`, and a stamp shows only while its trip still stands.
+
+- Staff choose a trip's places on its Job Card, under Destination page (`crm/tripSacredPlaces.ts`).
+  Whoever may choose the destination page may do it.
+- Everybody who joined and travels (`isTravelling`) is stamped the day after the trip ends, by their
+  own group's dates. No end date, no stamp.
+- **The month is never saved.** A stamp only names its trip, and the month is read from the trip
+  (`isTripDate`). So a date the pilgrim chose always stands, and the month goes when the trip does.
+- **Taken off is taken off.** The place is remembered without its trip, and no change to a trip
+  lights it again. Only the pilgrim can.
+- The stamps are matched again when places or dates change, when somebody joins, loses access or no
+  longer travels, and when a traveller, a Job Card or a booking changes. Every change to a traveller
+  reaches them through `scheduleCrmMetricSync`. Matching twice changes nothing.
+- A daily job at 00:45 India time lights trips that ended in the last seven days, and finds stamps
+  of any age whose trip no longer stands. `jobs.stamp_finished_trips` in Operational Controls stops
+  only that nightly run: the matching above goes on.
+- When access ends the link goes, also from a stamp the pilgrim wrote on. Nothing is sent to anyone,
+  and a stamp puts nobody on the leaderboard.

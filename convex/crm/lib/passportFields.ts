@@ -146,7 +146,8 @@ export function mergedPassportFields(stored: PassportFields, incoming: PassportF
 /**
  * What details that arrive from a sheet or beside an upload do to the ones already stored.
  * `replace`: another passport number, so another passport. `keep`: a person verified the stored
- * ones. `merge`: the fields that arrive win and every other field stays.
+ * ones, or the saved ones stay unless the uploader chose the sheet's (`keepsSaved`) and one of them
+ * would change. `merge`: the fields that arrive win and every other field stays.
  */
 export type ArrivingPassportDetails =
   | { differs: PassportDetailField[]; kind: "keep" | "merge" }
@@ -154,6 +155,7 @@ export type ArrivingPassportDetails =
 
 export function arrivingPassportDetails(input: {
   incoming: PassportFields;
+  keepsSaved?: boolean;
   stored: PassportFields;
   verified: boolean;
 }): ArrivingPassportDetails {
@@ -161,6 +163,9 @@ export function arrivingPassportDetails(input: {
   const differs = differingPassportFields(stored, incoming);
   if (differs.length === 0) {
     return { kind: "same" };
+  }
+  if (input.keepsSaved && differs.some((field) => stored[field])) {
+    return { differs, kind: "keep" };
   }
   if (stored.number && differs.includes("number")) {
     return { kind: "replace" };

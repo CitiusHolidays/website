@@ -1,19 +1,23 @@
 import { ConvexError } from "convex/values";
+import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import { DEFAULT_CHECKLIST } from "./jobCardConstants";
 import {
+  assertDateExists,
   assertDateRangeOrder,
   canEditContractingRecord,
   canEditOperationsRecord,
   canSeeJobCardRecord,
   createActivity,
   editorPatch,
+  notifyStaffInApp,
   PERMISSIONS,
   type PortalAccess,
   requireAnyPermission,
 } from "./lib";
+import { describeTripDetailsChange, tripDetailsChange } from "./queryStatusPolicy";
 import {
   assertStillAsSeen,
   type SeenValues,
@@ -114,6 +118,8 @@ export async function handleCreateTravelBatch(ctx: MutationCtx, args: CreateTrav
   }
   const travelStartDate = args.travelStartDate ?? job.travelStartDate ?? "";
   const travelEndDate = args.travelEndDate ?? job.travelEndDate ?? "";
+  assertDateExists("Travel start date", args.travelStartDate, job.travelStartDate);
+  assertDateExists("Travel end date", args.travelEndDate, job.travelEndDate);
   assertDateRangeOrder(travelStartDate, travelEndDate, "Travel start date", "Travel end date");
 
   const currentBatchCount = await loadTravelBatchCount(ctx, job);
@@ -231,11 +237,33 @@ export async function handleUpdateTravelBatch(
     ...editorPatch(access),
   };
   await ctx.db.patch("travelBatches", travelBatchId, patch);
+  if (args.travelEndDate !== undefined) {
+    await ctx.scheduler.runAfter(0, internal.sacredBharatTripStamps.syncJobCardStamps, {
+      jobCardId: batch.jobCardId,
+    });
+  }
   await createActivity(ctx, access, {
     action: "travel_batch_updated",
     entityId: batch.jobCardId,
     entityType: "jobCard",
     message: `${batch.batchReference} updated`,
   });
+  if (tripDetailsChange(batch, args)) {
+    await notifyStaffInApp(
+      ctx,
+      access,
+      [
+        batch.contractingOwnerId || job.contractingOwnerId,
+        batch.ticketingOwnerId || job.ticketingOwnerId,
+        batch.operationsOwnerId || job.operationsOwnerId,
+      ],
+      {
+        body: `${batch.batchReference} of ${job.jobCode} was changed by ${access.name}. ${describeTripDetailsChange(batch, args)}`,
+        entityId: job._id,
+        entityType: "jobCard",
+        title: "Travel dates or destination changed",
+      }
+    );
+  }
   return { id: travelBatchId };
 }

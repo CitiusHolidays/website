@@ -197,13 +197,21 @@ export function AssignQueryTeamsFields({
   );
 }
 
-export function AssignJobCardCreatorFields({ form, updateForm, queries, accountsTeamOptions }) {
+export function AssignJobCardCreatorFields({
+  accountsTeamOptions,
+  form,
+  patchForm,
+  queries,
+  updateForm,
+}) {
+  // Anyone in Accounts can open any Job Card, so the person picked stays with another Query.
+  const handleQueryChange = (queryId) => patchForm({ queryId, staffId: form.staffId });
   return (
     <>
       <Select
-        formField="queryId"
+        fieldKey="queryId"
         label="Query"
-        onChange={updateForm}
+        onChange={handleQueryChange}
         options={confirmedQueryOptions(queries)}
         required
         value={form.queryId}

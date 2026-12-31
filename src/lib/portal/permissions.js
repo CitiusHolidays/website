@@ -96,6 +96,22 @@ function hasPermission(access, permission) {
   return Boolean(access?.permissions?.includes(permission));
 }
 
+/**
+ * Who may look at every request, and Accounts, who decides on those whose expense they see.
+ * @param {(permission: string) => boolean} has
+ */
+export function canOpenApprovals(has) {
+  return has(PORTAL_PERMISSIONS.VIEW_APPROVALS) || has(PORTAL_PERMISSIONS.MANAGE_FINANCE);
+}
+
+/**
+ * The server takes the Finance decision from both, and the deletion of a request from the first.
+ * @param {(permission: string) => boolean} has
+ */
+export function canDecideApprovals(has) {
+  return has(PORTAL_PERMISSIONS.APPROVE_EXPENSES) || has(PORTAL_PERMISSIONS.MANAGE_FINANCE);
+}
+
 export function canAccessPipeline(access) {
   return (
     hasPermission(access, PORTAL_PERMISSIONS.MANAGE_QUERIES) ||
@@ -159,6 +175,9 @@ function navItemAllowed(access, item, eventPhotoBooth) {
   if (item.page === "pipeline") {
     return canAccessPipeline(access);
   }
+  if (item.page === "approvals") {
+    return canOpenApprovals((permission) => hasPermission(access, permission));
+  }
   return hasPermission(access, item.permission);
 }
 
@@ -186,6 +205,9 @@ export function canAccessPage(access, page, eventPhotoBooth) {
   }
   if (page === "pipeline") {
     return canAccessPipeline(access);
+  }
+  if (page === "approvals") {
+    return canOpenApprovals((permission) => hasPermission(access, permission));
   }
   return PORTAL_NAV_GROUPS.some((group) =>
     group.items.some((item) => item.page === page && hasPermission(access, item.permission))

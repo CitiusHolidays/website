@@ -49,7 +49,7 @@ panel.
   invoices still add up. The name becomes `Anonymised traveller`. Removed: contact number, email,
   gender, given name and surname, special requests, companions, hotel allocation, biometric
   appointment, the traveller's own guardian links, the minor flag with its "Parental consent
-  received" mark, unresolved guardian names, import key and import names (dealer, RSO, SO,
+  received" mark, unresolved guardian names, import key, the fingerprints of imported values and import names (dealer, RSO, SO,
   description), the marketing consent note, and the copies of the passport expiry and check. Passport details and scans
   still left are deleted, and so are the encrypted details of them in Passport Name Scan rows; meal preference rows are deleted; rooming, seat and visa notes and the
   rooming "sharing with" text are cleared; the traveller's bell rows are deleted.

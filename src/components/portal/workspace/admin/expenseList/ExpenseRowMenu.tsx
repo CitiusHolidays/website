@@ -141,6 +141,10 @@ function deleteOrReason(row: PortalExpenseListRow, menu: ExpenseRowMenuProps): O
       />
     );
   }
+  if (!row.submittedForApprovalAt && row.approvalStatus === "Pending") {
+    // A draft of somebody else: no record yet that has to be kept.
+    return null;
+  }
   // The class puts this where Delete would be, last and apart; the note itself is not red.
   return (
     <button
@@ -160,13 +164,6 @@ function deleteOrReason(row: PortalExpenseListRow, menu: ExpenseRowMenuProps): O
   );
 }
 
-/** Shown while an approved expense, which has no main action, loses its proof. */
-const SAVING = (
-  <button className="portal-primary-btn" disabled type="button">
-    Saving…
-  </button>
-);
-
 /** One main action by where the expense stands: decide, else submit, else edit. The rest under More. */
 export function ExpenseRowMenu({
   menu,
@@ -176,15 +173,14 @@ export function ExpenseRowMenu({
   row: PortalExpenseListRow;
 }) {
   const saving = menu.savingAction(row.id) !== undefined;
-  const editStep: RowStep | null =
-    row.approvalStatus === "Approved"
-      ? null
-      : {
-          icon: <Pencil aria-hidden size={14} />,
-          key: "edit",
-          label: "Edit",
-          run: () => menu.openModal("expense", expenseFormFields(row)),
-        };
+  const editStep: RowStep | null = row.canEdit
+    ? {
+        icon: <Pencil aria-hidden size={14} />,
+        key: "edit",
+        label: "Edit",
+        run: () => menu.openModal("expense", expenseFormFields(row)),
+      }
+    : null;
   const [decision, ...otherDecisions] = expenseDecisions(row, menu).map((step) =>
     rowStep(step, row, menu)
   );
@@ -200,7 +196,7 @@ export function ExpenseRowMenu({
           menuItem(removeProof && rowStep(removeProof, row, menu), saving),
           deleteOrReason(row, menu),
         ]}
-        primaryAction={main ? mainAction(main, saving) : saving && SAVING}
+        primaryAction={main ? mainAction(main, saving) : null}
       />
     </div>
   );

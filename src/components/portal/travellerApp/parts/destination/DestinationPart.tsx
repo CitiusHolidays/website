@@ -19,6 +19,7 @@ import { usePartPlace } from "../../partPlace";
 import { WayLink } from "../hotels-flights/WayLink";
 import { ChooseDialog, useChoose } from "./ChooseDialog";
 import { DestinationScreen } from "./DestinationScreen";
+import { SacredPlaces } from "./SacredPlaces";
 import { TripNoteForm } from "./TripNoteForm";
 import { useLanding } from "./useLanding";
 import { type TripNote, useTripNote } from "./useTripNote";
@@ -213,6 +214,7 @@ function LoadedPart({
           theirs={trip.note}
         />
       ) : null}
+      <SacredPlaces jobCardId={jobCardId} />
       <p className="sr-only" role="status">
         {chosenId ? `${titleOf(trip, chosenId)} is chosen for this trip.` : ""}
       </p>

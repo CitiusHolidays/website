@@ -2,10 +2,11 @@
 
 A customer who organizes a trip can see its invoices and pay what is due, on the website and in the app. The price is the one agreed on the invoice. No amount ever comes from the browser or the app, and nothing here has a list price.
 
-It is off until an Admin switches on **Customers paying invoices** in Live Feature Controls (`payments.customer_invoice_payments`). The pages are not built yet: this is what they are built on.
+It is off until an Admin switches on **Customers paying invoices** in Live Feature Controls (`payments.customer_invoice_payments`). With it off, the Account shows no way in and the page is not there.
 
 | Part | Where |
 | --- | --- |
+| The page and its words | `src/app/(authenticated)/account/payments/`, `src/components/account/payments/` |
 | Who may see and pay, and what is asked for | `convex/customerPayments.ts` |
 | The two routes | `src/app/api/account/invoice-payments/**`, `src/lib/paymentLinks/customerGateway.ts` |
 | Codes and their words | `convex/lib/customerPaymentCodes.ts` |
@@ -24,6 +25,20 @@ Only a person whose Journey Entitlement for the trip says `organizer`. A travell
 5. Ask `GET /api/account/invoice-payments/<paymentId>` what became of it, and show `message`. While `state` is `waiting` or `processing`, ask again every few seconds for a minute, then leave a button. The app asks when its browser closes.
 
 Never show "paid" because the browser came back. Only `state` says so.
+
+## The page
+
+`/account/payments`, from **Invoices and payments** on the trip in the Account.
+
+- `?trip=<key>` is one trip, by the same key as its address in the Account (`src/lib/account/accountAddress.js`), never the journey's id. `?payment=<paymentId>` is the trip of that payment with its invoice on top. Without either it is the only trip, or a choice of them.
+- `customerPayments:listMyJourneys` gives the trips the caller may see invoices of, with `journeyId` for the other calls. It is empty for everyone else and while the switch is off.
+- Anyone but the organizer gets the words and title of an address that does not exist, the same for a real trip or payment and a made-up one. Next.js sends the status before it knows, so it is 200 where a made-up address has 404. That shows that the page exists, which is no secret, and nothing about a trip.
+- Every press asks the server for the page, with the sum on the screen, and the browser leaves only when both agree. The sum on the screen is the one shown when the answer comes, not the one at the press. If the server names another sum, the customer sees it, and the next press asks again. No page is held for later: when the invoice's sums change, during the press or after, the offer goes and one line says that the amount changed and to press again. That line stays away when the change is the customer's own payment coming in.
+- The invoices are always those of the trip in the address, as the server gave them last. Another trip's, or those from before a switch-off, never stand in while an answer is on its way.
+- A page that the browser restores after Back drops its old news and asks what became of the payment.
+- News comes from the status route alone: at once, every four seconds for a minute, then with **Check again**, also when a check never got an answer. Money that comes in on the invoice starts another minute, so a payment that turns up late replaces "Not paid". If the check gets no answer, the page says so and shows neither "paid" nor Pay.
+- After `payment_unconfirmed` the button waits two minutes. `phone_required` asks for the number in place and goes on.
+- With the switch off, the address of an earlier payment still says what became of it, without Pay.
 
 ## Signing in
 
@@ -104,13 +119,20 @@ A page the customer opened stays open for 24 hours. PROVISIONAL: `CUSTOMER_LINK_
 
 ### When staff type in money by hand
 
-A page that is open at that moment does not close by itself. If the open links now ask for more than is due:
+Pages that ask for too much after that are ended at Cashfree, so that nobody can pay the old amount:
 
-- **The customer's own page** is closed at Cashfree the next time we hear from them: when they press Pay, before they are told that nothing is due, or when their screen asks what became of that page. Reading the invoices closes nothing, but no longer shows the page. Pay closes nothing while the switch is off.
-- **If we do not hear from them, the page can be paid until its end, up to 24 hours after they opened it.** Someone who goes back to an old tab with Cashfree's page and pays there pays the old amount.
-- **A link from staff** stays open until staff cancel it or it ends, up to 30 days. It is not handed out in the meantime.
+| When | What ends |
+| --- | --- |
+| **Staff save a new Expected or Received amount** in the workspace | At once, right after the save (`POST /api/portal/payment-links/outdated`): every link that alone asks for more than is due now, from staff too, and the customer's own page when all open links together do |
+| **The customer presses Pay**, or their screen asks what became of a page | The customer's own page, as before. A new page is given only once the old one is closed |
 
-Staff see today's amber line on the invoice, which asks them to click **Cancel link**, and the customer's page in the list as made by "<name> (customer)". So whoever types in a transfer should cancel the open links there and then. That closes the page at once.
+**A change while Cashfree is still making the page** comes before there is anything to end. So the moment a page is written down, Convex says whether the open links ask for too much by now (`crm/paymentLinks:recordCreated`, `tooMuch`). If they do, the route closes the page and gives it to nobody: the customer presses again, and staff read that their link was closed because the invoice changed. The same is asked before a page that was open already is given again. A change after that moment finds the page at Cashfree and ends it as above.
+
+Staff read what happened. A page that was paid first is told as paid, and its notice adds the money. If Cashfree does not confirm, the page **can still be paid**: a customer's own up to 24 hours after they opened it, a link from staff up to 30 days. Staff then read that they have to click **Cancel link**, the amber line on the invoice stays, and the customer's page is tried again the next time we hear from them.
+
+What is left open on purpose: links from staff that fit one by one but not together. Nobody but staff knows which one to keep, so the amber line asks them to cancel one. The customer gets none of them meanwhile.
+
+The save itself does not wait for Cashfree. A change that reaches an invoice in another way than the workspace's form closes nothing by itself; today there is none.
 
 ## What became of it
 
@@ -121,6 +143,7 @@ Staff see today's amber line on the invoice, which asks them to click **Cancel l
   "payment": {
     "paymentId": "…",
     "invoiceId": "…",
+    "journeyId": "…",
     "amountMinor": 15000000,
     "currency": "INR",
     "expiresAt": "2027-01-01T06:00:00.000Z",
@@ -185,14 +208,14 @@ Every refusal is `{ "code": "…", "error": "words for the customer" }`. Branch 
 
 What this cannot rule out:
 
-- a customer pays a page that was already open when staff typed in a transfer for the same money, at any time until that page is closed ([above](#when-staff-type-in-money-by-hand));
+- a customer pays a page in the moments before staff's change has closed it, or later when Cashfree did not confirm the closing ([above](#when-staff-type-in-money-by-hand));
 - a bank completes a payment that was still pending when its page was closed or ran out.
 
-The invoice then shows more received than expected, and staff refund the difference.
+The invoice then shows more received than expected: Finance shows "INR 500 over" as its balance in the list and **Overpaid** with the amount in its side panel. Nothing is stopped or sent, and staff refund the difference.
 
 ## Setting it up
 
-The same settings and Cashfree set-up as [payment links](PAYMENT_LINKS.md#setting-it-up). `bun run env:preflight` names a missing setting. The page at `/account/payments` has to exist before the switch goes on. PROVISIONAL: its path is `RETURN_PATH` in `src/lib/paymentLinks/customerGateway.ts`.
+The same settings and Cashfree set-up as [payment links](PAYMENT_LINKS.md#setting-it-up). `bun run env:preflight` names a missing setting. The path of the page is `RETURN_PATH` in `src/lib/paymentLinks/customerGateway.ts`.
 
 ### Going back
 
@@ -212,4 +235,5 @@ Only Cashfree's test mode can show:
 ## Tests
 
 - `src/lib/paymentLinks/customerGateway.convex.integration.ts` drives the customer, staff and webhook routes over the real Convex functions against a pretend Cashfree that loses, repeats, delays and reorders, also in 240 random orders checked against a separate recount.
+- `src/components/account/payments/*.test.*` keeps "Paid" to what the server says, one id for each press, and words for every code.
 - `src/lib/paymentLinks/customerPaymentCodes.test.ts` keeps this page's list of codes complete.

@@ -69,6 +69,7 @@ const plannedItemValidator = v.object({
 });
 /** The page's own name for one change, the same every time it is sent. */
 const changeValidator = v.optional(v.string());
+const MAX_CHANGE_LENGTH = 64;
 /** See `Seen` in `lib/sacredBharatVisits.ts`. */
 const seenValidator = v.object({ changes: v.array(v.string()), version: v.number() });
 const RESERVED_PASSPORT_SLUGS = new Set(["leaderboard", "trails", "groups", "challenges", "admin"]);
@@ -107,6 +108,13 @@ async function buildProgressPayload(ctx: QueryCtx | MutationCtx, identityIds: st
     visits,
     wishlist: planned.wishlist,
   };
+}
+
+function checkedChange(change: string | undefined) {
+  if ((change?.length ?? 0) > MAX_CHANGE_LENGTH) {
+    throw new ConvexError("INVALID_CHANGE");
+  }
+  return change;
 }
 
 function knownTempleId(id: string) {
@@ -199,7 +207,8 @@ export const markTempleVisited = mutation({
       throw new ConvexError("NOTE_TOO_LONG");
     }
     const visitedOn = checkedVisitDate(args.visitedOn, timestamp);
-    const { change, note, seen } = args;
+    const { note, seen } = args;
+    const change = checkedChange(args.change);
     await saveVisit(ctx, owner, { change, note, seen, templeId, visitedOn }, timestamp);
     await refreshLeaderboardEntry(ctx, owner.authUserId, timestamp);
     return await buildProgressPayload(ctx, owner.identityIds);
@@ -297,16 +306,30 @@ export const unmarkTempleVisited = mutation({
   returns: sacredProgressValidator,
 });
 
+/** The server's own time, for a page that starts again. A mutation, since a query may be a copy. */
+export const readServerTime = mutation({
+  args: {},
+  handler: async (ctx) => {
+    await getIdentityOrThrow(ctx);
+    return now();
+  },
+  returns: v.number(),
+});
+
 /**
  * Starts the passport again: removes every visit and plan the page had seen. What was saved after
- * the press stays, so a late or repeated call is safe. A leaderboard name stays too.
+ * the press stays, so a late or repeated call is safe. A leaderboard name stays too. After `until`,
+ * in the server's own time, it does nothing: by then the person has been told to press again.
  */
 export const clearMyPassport = mutation({
-  args: { seen: seenValidator },
+  args: { seen: seenValidator, until: v.optional(v.number()) },
   handler: async (ctx, args) => {
     const identity = await getIdentityOrThrow(ctx);
     const owner = await mutationIdentity(ctx, identity);
     const timestamp = now();
+    if (args.until !== undefined && timestamp > args.until) {
+      throw new ConvexError("TOO_LATE");
+    }
     await removeEverything(ctx, owner, timestamp, args.seen);
     await refreshLeaderboardEntry(ctx, owner.authUserId, timestamp);
     return await buildProgressPayload(ctx, owner.identityIds);
@@ -332,6 +355,7 @@ export const mergeGuestProgress = mutation({
     const identity = await getIdentityOrThrow(ctx);
     const owner = await mutationIdentity(ctx, identity);
     const timestamp = now();
+    checkedChange(args.change);
     const sent = [args.templeIds, args.visits, args.wishlist];
     if (sent.some((items) => (items?.length ?? 0) > MAX_DRAFT_ITEMS)) {
       throw new ConvexError("DRAFT_TOO_LARGE");
@@ -354,7 +378,8 @@ export const toggleWishlistItem = mutation({
   handler: async (ctx, args) => {
     const identity = await getIdentityOrThrow(ctx);
     const owner = await mutationIdentity(ctx, identity);
-    const { change, itemId, itemType, planned, seen } = args;
+    const { itemId, itemType, planned, seen } = args;
+    const change = checkedChange(args.change);
     const item = resolvePlannedItem({ itemId, itemType });
     if (!item) {
       throw new ConvexError("INVALID_PLANNED_ITEM");

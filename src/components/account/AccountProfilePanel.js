@@ -1,12 +1,14 @@
 "use client";
 
+import { ConvexError } from "convex/values";
 import { m } from "motion/react";
-import { useReducer, useRef } from "react";
+import { useReducer, useRef, useState } from "react";
 import { Button } from "@/components/ui/application-button";
 import { isPhoneNumber, PHONE_NUMBER_MESSAGE } from "@/lib/contact/phoneNumber";
 import { formatDisplayDate } from "@/lib/formatDate";
 import { formatProfileUpdateError, readJsonError } from "@/lib/userFacingErrors";
 import { ACCOUNT_CONTAINER_VARIANTS, ProfileAlert, ProfileField, ProfileInput } from "./AccountUi";
+import { PhoneMessagesChoice } from "./PhoneMessagesChoice";
 
 function createProfileState(user) {
   return {
@@ -58,18 +60,54 @@ async function putProfile(name, phoneNumber) {
       };
     }
     const data = await response.json();
-    return { ok: true, user: data.user };
+    return { ok: true, phoneMessagesEnded: data.phoneMessagesEnded === true, user: data.user };
   } catch {
     return { message: formatProfileUpdateError(), ok: false };
   }
 }
 
-export function AccountProfilePanel({ user }) {
+const ANSWER_NOT_SAVED =
+  "Your details are saved, but your choice about phone messages is not. Edit your details and choose again.";
+const NUMBER_CHANGED =
+  "Your phone number was changed somewhere else, so your choice about phone messages was not saved. Load this page again, check your number and choose again.";
+
+// The choice belongs to the number that was just saved. The profile is saved either way. Returns
+// what to say when the choice is not.
+async function saveMessagesAnswer(answer, phoneNumber) {
+  if (answer?.phone.trim() !== phoneNumber) {
+    return null;
+  }
+  try {
+    await answer.save();
+    return null;
+  } catch (error) {
+    return error instanceof ConvexError && error.data === "PHONE_NUMBER_CHANGED"
+      ? NUMBER_CHANGED
+      : ANSWER_NOT_SAVED;
+  }
+}
+
+function savedAlert({ answer, answerProblem, ended }) {
+  if (answerProblem) {
+    return { message: answerProblem, type: "error" };
+  }
+  let news = "";
+  if (ended) {
+    news = " Messages and day plan reminders to your old number have ended.";
+  } else if (answer === "stop") {
+    news = " Messages and day plan reminders to this number have ended.";
+  }
+  return { message: `Profile updated successfully.${news}`, type: "success" };
+}
+
+/** `phoneMessages`: this person can be asked about messages on their phone. */
+export function AccountProfilePanel({ phoneMessages = false, user }) {
   const [state, dispatch] = useReducer(profileReducer, user, createProfileState);
   const { savedProfileData, profileForm, isEditingProfile, isSavingProfile, profileAlert } = state;
   const profileData = savedProfileData ?? user;
   const formRef = useRef(null);
   const savingRef = useRef(false);
+  const [messagesAnswer, setMessagesAnswer] = useState(null);
 
   const memberSince = profileData?.createdAt
     ? formatDisplayDate(profileData.createdAt)
@@ -85,6 +123,7 @@ export function AccountProfilePanel({ user }) {
     if (savingRef.current) {
       return;
     }
+    setMessagesAnswer(null);
     dispatch({
       patch: {
         isEditingProfile: false,
@@ -151,6 +190,7 @@ export function AccountProfilePanel({ user }) {
     savingRef.current = true;
     dispatch({ patch: { isSavingProfile: true, profileAlert: null }, type: "patch" });
     const result = await putProfile(trimmedName, trimmedPhone);
+    const answerProblem = result.ok ? await saveMessagesAnswer(messagesAnswer, trimmedPhone) : null;
     savingRef.current = false;
 
     if (!result.ok) {
@@ -167,14 +207,16 @@ export function AccountProfilePanel({ user }) {
       return;
     }
 
+    setMessagesAnswer(null);
     dispatch({
       patch: {
         isEditingProfile: false,
         isSavingProfile: false,
-        profileAlert: {
-          message: "Profile updated successfully.",
-          type: "success",
-        },
+        profileAlert: savedAlert({
+          answer: messagesAnswer?.kind,
+          answerProblem,
+          ended: result.phoneMessagesEnded,
+        }),
         profileForm: {
           name: result.user?.name || "",
           phoneNumber: result.user?.phoneNumber || "",
@@ -274,16 +316,27 @@ export function AccountProfilePanel({ user }) {
             value={profileForm.name}
           />
           <ProfileInput disabled label="Email Address" value={profileData.email} />
-          <ProfileInput
-            autoComplete="tel"
-            disabled={isSavingProfile}
-            label="Phone Number"
-            name="phoneNumber"
-            onChange={handlePhoneInput}
-            placeholder="+1 555-123-4567"
-            type="tel"
-            value={profileForm.phoneNumber}
-          />
+          <div>
+            <ProfileInput
+              autoComplete="tel"
+              disabled={isSavingProfile}
+              label="Phone Number"
+              name="phoneNumber"
+              onChange={handlePhoneInput}
+              placeholder="+1 555-123-4567"
+              type="tel"
+              value={profileForm.phoneNumber}
+            />
+            {phoneMessages ? (
+              <PhoneMessagesChoice
+                answer={messagesAnswer}
+                disabled={isSavingProfile}
+                onAnswer={setMessagesAnswer}
+                phone={profileForm.phoneNumber}
+                savedPhone={profileData.phoneNumber || ""}
+              />
+            ) : null}
+          </div>
           <ProfileField label="Member Since" value={memberSince} />
         </div>
       ) : (
