@@ -10,6 +10,7 @@ export const operationalControlKeyValidator = v.union(
   v.literal("email.auth.password_reset"),
   v.literal("email.auth.staff_setup"),
   v.literal("email.auth.verification"),
+  v.literal("email.crm_retry"),
   v.literal("email.crm_workflow"),
   v.literal("email.customer_booking"),
   v.literal("email.customer_trip_invite"),
@@ -61,6 +62,7 @@ export type OperationalControlKey =
   | "email.auth.password_reset"
   | "email.auth.staff_setup"
   | "email.auth.verification"
+  | "email.crm_retry"
   | "email.crm_workflow"
   | "email.customer_booking"
   | "email.customer_trip_invite"
@@ -239,6 +241,17 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     key: "email.crm_workflow",
     label: "CRM workflow email",
     standardEnabled: true,
+  },
+  {
+    availability: "available",
+    category: "CRM",
+    dependencies: ["email.crm_workflow"],
+    description:
+      "Let heads send a failed CRM email once more from Recovery. Off until an Admin switches it on. Nothing is sent again by itself.",
+    enforcement: "Email retry command and outbox claim",
+    key: "email.crm_retry",
+    label: "Send failed CRM email again",
+    standardEnabled: false,
   },
   {
     availability: "available",

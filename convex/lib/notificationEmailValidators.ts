@@ -46,6 +46,8 @@ export const notificationEmailRecipientPurposeValidator = v.union(
 
 export const notificationEmailOutboxFields = {
   attempts: v.number(),
+  /** Attempts made before staff asked for the one retry, which gets its own. */
+  attemptsBeforeRetry: v.optional(v.number()),
   body: v.string(),
 
   controlKeys: v.optional(v.array(operationalControlKeyValidator)),
@@ -65,6 +67,8 @@ export const notificationEmailOutboxFields = {
   recipient: v.optional(v.string()),
   recipientPurposes: v.optional(v.array(notificationEmailRecipientPurposeValidator)),
   recipientStaffId: v.optional(v.id("staffUsers")),
+  /** When staff asked for its one retry. Set once and kept, so nobody can ask twice. */
+  retriedAt: v.optional(v.number()),
   /** Its turn at the provider is taken: `nextAttemptAt` is that turn. */
   slotReserved: v.optional(v.boolean()),
   status: v.union(

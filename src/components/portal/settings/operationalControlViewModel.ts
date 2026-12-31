@@ -12,6 +12,7 @@ export const OPERATIONAL_CONTROL_KEYS = [
   "email.auth.password_reset",
   "email.auth.staff_setup",
   "email.auth.verification",
+  "email.crm_retry",
   "email.crm_workflow",
   "email.customer_booking",
   "email.customer_trip_invite",

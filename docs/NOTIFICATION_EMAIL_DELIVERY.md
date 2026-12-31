@@ -66,6 +66,21 @@ idempotency window.
 `repairStuckEmails` drops late emails and joins doubled summaries; it sends nothing. RELEASE.md has
 the steps.
 
+### One retry by a person
+
+People who may see email delivery find what failed under **Recovery**, only for updates they may read
+(`convex/crm/emailRetry.ts`): the reason in plain words, never an address or a text of the provider.
+They can send a failed email once more. It goes to those it did not reach, who are still active and may
+still see the record; the claim checks that again. `retriedAt` is set in the same transaction, so a second
+press, also from another window, queues nobody, and the retry is never offered twice. Nothing is sent
+again by itself.
+
+- An email that may have arrived goes again only within a day of its first attempt and to the same
+  address: the provider then drops a second copy, because the idempotency key is the same.
+- When the provider refused for certain, a corrected address gets the retry.
+- After seven days it is old news and is not offered.
+- `email.crm_retry` is off until an Admin switches it on. Turning it off also stops a retry that waits.
+
 ### A website enquiry never waits for its emails
 
 `submitIntentInternal` saves the enquiry, then runs its bell and emails in a transaction of their own

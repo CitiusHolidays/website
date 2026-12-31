@@ -28,6 +28,8 @@ export const NOTIFICATION_LEASE_MS = 30_000;
 export const NOTIFICATION_IDEMPOTENCY_WINDOW_MS = 24 * 60 * 60 * 1000;
 /** An email nobody could try to send for this long is old news. It is dropped, never sent late. */
 export const NOTIFICATION_MAX_WAIT_MS = 24 * 60 * 60 * 1000;
+/** Off until an Admin switches it on (Live Feature Controls). */
+export const RETRY_EMAIL_CONTROL = "email.crm_retry" as const;
 const pacing = new RateLimiter(rateLimiterComponent, {
   crmNotificationEmail: {
     capacity: 1,
@@ -107,9 +109,41 @@ async function stopJob(
   await recordJobStatus(ctx, job, status === "skipped" ? "skipped" : "exhausted", reason);
 }
 
-export function waitedTooLong(job: Pick<Job, "createdAt" | "firstAttemptAt">, now: number) {
-  return job.firstAttemptAt === undefined && now >= job.createdAt + NOTIFICATION_MAX_WAIT_MS;
+export function waitedTooLong(
+  job: Pick<Job, "createdAt" | "firstAttemptAt" | "retriedAt">,
+  now: number
+) {
+  const since = job.retriedAt ?? job.createdAt;
+  return job.firstAttemptAt === undefined && now >= since + NOTIFICATION_MAX_WAIT_MS;
 }
+
+/**
+ * Puts a stopped email back in the queue for its one retry. The caller checked that it may go and that
+ * nobody asked before; the claim checks the person again when its turn comes.
+ */
+export async function queueRetry(ctx: MutationCtx, job: Job, recipient: string) {
+  const now = Date.now();
+  await ctx.db.patch("notificationEmailOutbox", job._id, {
+    attemptsBeforeRetry: job.attempts,
+    controlKeys: [RETRY_EMAIL_CONTROL],
+    failureCode: undefined,
+    // An attempt without an answer keeps the time of the first: the provider knows the email that long.
+    firstAttemptAt: job.mayHaveArrived ? job.firstAttemptAt : undefined,
+    leaseExpiresAt: undefined,
+    nextAttemptAt: now,
+    recipient,
+    retriedAt: now,
+    slotReserved: undefined,
+    status: "pending",
+    updatedAt: now,
+  });
+  await ctx.scheduler.runAfter(0, dispatchRef, { jobId: job._id });
+  await ctx.scheduler.runAfter(NOTIFICATION_LEASE_MS, recoverRef, { jobId: job._id });
+}
+
+/** Attempts of this round: a retry starts its own count. */
+const attemptsNow = (job: Pick<Job, "attempts" | "attemptsBeforeRetry">) =>
+  job.attempts - (job.attemptsBeforeRetry ?? 0);
 
 export async function dropLateJob(ctx: MutationCtx, job: Job) {
   await stopJob(ctx, job, "skipped", "waited_too_long");
@@ -333,7 +367,7 @@ export const claimNotificationEmail = internalMutation({
       await stopJob(ctx, job, "uncertain", "idempotency_window_expired");
       return null;
     }
-    if (job.attempts >= RESEND_DELIVERY_MAX_ATTEMPTS) {
+    if (attemptsNow(job) >= RESEND_DELIVERY_MAX_ATTEMPTS) {
       await stopJob(ctx, job, "uncertain", "attempts_exhausted");
       return null;
     }
@@ -482,8 +516,8 @@ export const completeNotificationEmail = internalMutation({
     if (terminal(job) || job.attempts !== args.attempt || job.status !== "sending") {
       return null;
     }
-    if (args.retryable && job.attempts < RESEND_DELIVERY_MAX_ATTEMPTS) {
-      const delayMs = Math.max(RESEND_DELIVERY_MIN_INTERVAL_MS, 2 ** job.attempts * 1000);
+    if (args.retryable && attemptsNow(job) < RESEND_DELIVERY_MAX_ATTEMPTS) {
+      const delayMs = Math.max(RESEND_DELIVERY_MIN_INTERVAL_MS, 2 ** attemptsNow(job) * 1000);
       await ctx.db.patch("notificationEmailOutbox", job._id, {
         failureCode: args.failureCode,
         leaseExpiresAt: undefined,

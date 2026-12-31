@@ -68,6 +68,7 @@ import type * as crm_e2eRunOwnership from "../crm/e2eRunOwnership.js";
 import type * as crm_e2eSeed from "../crm/e2eSeed.js";
 import type * as crm_e2eSeedActions from "../crm/e2eSeedActions.js";
 import type * as crm_e2eStaffProfiles from "../crm/e2eStaffProfiles.js";
+import type * as crm_emailRetry from "../crm/emailRetry.js";
 import type * as crm_expenseApprovalWorkflow from "../crm/expenseApprovalWorkflow.js";
 import type * as crm_expenseAttachmentActions from "../crm/expenseAttachmentActions.js";
 import type * as crm_expenseAttachments from "../crm/expenseAttachments.js";
@@ -546,6 +547,7 @@ declare const fullApi: ApiFromModules<{
   "crm/e2eSeed": typeof crm_e2eSeed;
   "crm/e2eSeedActions": typeof crm_e2eSeedActions;
   "crm/e2eStaffProfiles": typeof crm_e2eStaffProfiles;
+  "crm/emailRetry": typeof crm_emailRetry;
   "crm/expenseApprovalWorkflow": typeof crm_expenseApprovalWorkflow;
   "crm/expenseAttachmentActions": typeof crm_expenseAttachmentActions;
   "crm/expenseAttachments": typeof crm_expenseAttachments;
