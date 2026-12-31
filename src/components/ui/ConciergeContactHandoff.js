@@ -2,6 +2,7 @@
 
 import { AnimatePresence, m, useIsPresent, useReducedMotion } from "motion/react";
 import { useId, useRef, useState } from "react";
+import { tripFromTalk } from "@/lib/concierge/tripFromTalk";
 import { submissionIdentity } from "@/lib/contact/submissionIdentity";
 import {
   describeSacredBharatIntentContext,
@@ -118,7 +119,7 @@ export function buildSacredBharatHandoffPayload(
   });
 }
 
-/** `destination` stays null until someone types in it, so that a changed selection still fills it. */
+/** The trip fields stay null until someone types in them, so only an untouched field is filled in. */
 function initialForm() {
   return {
     clientName: "",
@@ -126,9 +127,17 @@ function initialForm() {
     contactEmail: "",
     contactMobile: "",
     destination: null,
-    paxCount: "",
-    travelStartDate: "",
+    paxCount: null,
+    travelStartDate: null,
   };
+}
+
+const NOTHING_SAID = Object.freeze({ destination: "", paxCount: "", travelStartDate: "" });
+
+/** A calendar date where the visitor is, as "2027-02-09". */
+function localToday() {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 }
 
 function validateHandoffForm(form) {
@@ -223,6 +232,8 @@ async function sendInboundHandoff(payload, submissionKey) {
     return { message: formatContactSubmissionError(), ok: false };
   }
 }
+
+const FILLED_IN = "Trip details come from your chat. Change anything you like.";
 
 function handoffPrivacyCopy(isSacredBharat, contextDescription) {
   if (!isSacredBharat) {
@@ -382,6 +393,7 @@ function InboundHandoffForm({
   form,
   formRef,
   formRegionId,
+  isFilledIn,
   isSacredBharat,
   status,
   submit,
@@ -400,6 +412,11 @@ function InboundHandoffForm({
     >
       <p className="text-brand-muted text-xs leading-5">
         {handoffPrivacyCopy(isSacredBharat, contextDescription)}
+        {isFilledIn ? (
+          <span aria-hidden="true" className="mt-1 block text-public-ink">
+            {FILLED_IN}
+          </span>
+        ) : null}
       </p>
       <div className="grid grid-cols-2 gap-2">
         <HandoffNameField
@@ -444,8 +461,11 @@ function InboundHandoffForm({
   );
 }
 
+/** `readTalk` gives what the visitor said of their trip. It is asked each time the form opens. */
 function InboundContactHandoff({
   destination,
+  hasTalk = false,
+  readTalk,
   sacredBharatContext,
   source,
   successMessage,
@@ -457,7 +477,17 @@ function InboundContactHandoff({
   const [expanded, setExpanded] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
   const [typed, setTyped] = useState(initialForm);
-  const form = { ...typed, destination: typed.destination ?? defaultDestination };
+  const [heard, setHeard] = useState(NOTHING_SAID);
+  const [wasFilledIn, setWasFilledIn] = useState(false);
+  // Clearing the conversation also takes back what the form had from it.
+  const said = hasTalk ? heard : NOTHING_SAID;
+  const isFilledIn = hasTalk && wasFilledIn;
+  const form = {
+    ...typed,
+    destination: typed.destination ?? (said.destination || defaultDestination),
+    paxCount: typed.paxCount ?? said.paxCount,
+    travelStartDate: typed.travelStartDate ?? said.travelStartDate,
+  };
   const [status, setStatus] = useState({ message: "", state: "idle" });
   const [turnstileGeneration, setTurnstileGeneration] = useState(0);
   const shouldReduceMotion = !!useReducedMotion();
@@ -476,6 +506,9 @@ function InboundContactHandoff({
     const nextExpanded = !expanded;
     if (nextExpanded) {
       formLoadedAt.current = Date.now();
+      const trip = readTalk?.() ?? NOTHING_SAID;
+      setHeard(trip);
+      setWasFilledIn(Object.keys(trip).some((name) => trip[name] && typed[name] === null));
     }
     setExpanded(nextExpanded);
   };
@@ -538,6 +571,8 @@ function InboundContactHandoff({
           return;
         }
         setTyped(initialForm());
+        setHeard(NOTHING_SAID);
+        setWasFilledIn(false);
         formLoadedAt.current = Date.now();
         if (isSacredBharat) {
           clearSacredSubmissionKey(sacredBharatContext, activeSubmissionKey);
@@ -621,6 +656,10 @@ function InboundContactHandoff({
           />
         </button>
       )}
+      {/* Always there and empty until the form opens, which is when a screen reader says a change. */}
+      <p aria-live="polite" className="sr-only">
+        {expanded && isFilledIn ? FILLED_IN : ""}
+      </p>
       <AnimatePresence initial={false}>
         {expanded ? (
           <HandoffFormPresence key="contact-form" motion={disclosureMotion}>
@@ -631,6 +670,7 @@ function InboundContactHandoff({
               form={form}
               formRef={formRef}
               formRegionId={formRegionId}
+              isFilledIn={isFilledIn}
               isSacredBharat={isSacredBharat}
               status={status}
               submit={submit}
@@ -645,9 +685,14 @@ function InboundContactHandoff({
   );
 }
 
-export function ConciergeContactHandoff() {
+const NO_TALK = Object.freeze([]);
+
+/** Nothing of the talk is sent: the visitor's own words only fill in the fields, in this browser. */
+export function ConciergeContactHandoff({ messages = NO_TALK }) {
   return (
     <InboundContactHandoff
+      hasTalk={messages.length > 0}
+      readTalk={() => tripFromTalk(messages, localToday())}
       source="Citius Concierge"
       successMessage="Request received. A Citius travel specialist will contact you."
       triggerLabel="Ask Citius to contact me"

@@ -206,7 +206,7 @@ export function ChatbotWindow({ avoidsMobileBottomBar = false, isOpen, onClose, 
             </div>
           </div>
 
-          <ConciergeContactHandoff />
+          <ConciergeContactHandoff messages={messages} />
           {TURNSTILE_SITE_KEY ? (
             <div className="pointer-events-auto absolute inset-x-2 bottom-20 z-10 flex justify-center">
               <TurnstileWidget
