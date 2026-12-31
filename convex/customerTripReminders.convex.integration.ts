@@ -830,6 +830,7 @@ test("a trip staff took away: a waiting reminder is not sent, and no later grant
   expect(await choose(false)).toEqual({ isOn: false });
   expect(await choose(true)).toEqual({ isOn: false });
   await publish();
-  await pass(t);
+  // Ravi's next message waits for six quiet hours, so by its end Asha's would have left too.
+  await pass(t, HOURS_6 + 5000);
   expect(planMessages()).toHaveLength(2);
 });
