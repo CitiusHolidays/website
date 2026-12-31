@@ -23,7 +23,7 @@ const identityToSyncInput = (identity: UserIdentity) => ({
   email: identity.email ?? "",
   image: isRuntimeString(identity.picture) ? identity.picture : undefined,
   legacyAuthUserId: legacyAuthUserId(identity) ?? undefined,
-  name: identity.name ?? undefined,
+  loginName: identity.name ?? undefined,
 });
 
 export const syncFromIdentity = internalMutation({
@@ -34,7 +34,8 @@ export const syncFromIdentity = internalMutation({
     legacyAuthUserId: v.optional(v.string()),
     name: v.optional(v.string()),
   },
-  handler: async (ctx, args) => await syncAuthRecords(ctx, args),
+  handler: async (ctx, { name, ...login }) =>
+    await syncAuthRecords(ctx, { ...login, loginName: name }),
   returns: authSyncResultValidator,
 });
 

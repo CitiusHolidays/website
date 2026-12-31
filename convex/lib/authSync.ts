@@ -10,6 +10,12 @@ export interface AuthSyncInput {
   email: string;
   image?: string;
   legacyAuthUserId?: string;
+  /**
+   * The name on the login. It is only for a profile that has none yet: the person may have typed
+   * another one in their Account since, and every sign-in comes through here.
+   */
+  loginName?: string;
+  /** The name to save, whatever the profile says now. */
   name?: string;
 }
 
@@ -80,10 +86,14 @@ function mergedProfilePatch(
   return {
     image: getIdentityImage(input.image) || canonical.image || firstNonEmpty(ordered, "image"),
     legacyUserId: canonical.legacyUserId || firstNonEmpty(ordered, "legacyUserId") || undefined,
-    name: pickProfileName(input.name, {
-      ...canonical,
-      name: canonical.name === "Traveler" && existingName ? existingName : canonical.name,
-    }),
+    name: pickProfileName(
+      input.name,
+      {
+        ...canonical,
+        name: canonical.name === "Traveler" && existingName ? existingName : canonical.name,
+      },
+      input.loginName
+    ),
     passportDetailsEncrypted:
       canonical.passportDetailsEncrypted || firstNonEmpty(ordered, "passportDetailsEncrypted"),
     phoneNumber: canonical.phoneNumber || firstNonEmpty(ordered, "phoneNumber"),
@@ -140,7 +150,11 @@ async function retireMergedProfiles(
   );
 }
 
-function pickProfileName(preferred: string | undefined, existing: Doc<"userProfiles"> | undefined) {
+function pickProfileName(
+  preferred: string | undefined,
+  existing: Doc<"userProfiles"> | undefined,
+  loginName: string | undefined
+) {
   const trimmed = preferred?.trim();
   if (trimmed) {
     return trimmed;
@@ -148,7 +162,7 @@ function pickProfileName(preferred: string | undefined, existing: Doc<"userProfi
   if (existing?.name && existing.name !== "Traveler") {
     return existing.name;
   }
-  return "Traveler";
+  return loginName?.trim() || "Traveler";
 }
 
 export async function syncAuthRecords(ctx: MutationCtx, input: AuthSyncInput) {
@@ -236,7 +250,7 @@ export async function syncAuthRecords(ctx: MutationCtx, input: AuthSyncInput) {
     email,
     emailNormalized,
     image: getIdentityImage(input.image),
-    name: pickProfileName(input.name, undefined),
+    name: pickProfileName(input.name, undefined, input.loginName),
     passportDetailsEncrypted: "",
     phoneNumber: "",
     updatedAt: now,

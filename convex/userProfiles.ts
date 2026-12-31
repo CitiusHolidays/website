@@ -81,7 +81,7 @@ export const ensureMyProfile = mutation({
       email: identity.email ?? "",
       image: getIdentityImage(identity) || undefined,
       legacyAuthUserId: legacyAuthUserId(identity) ?? undefined,
-      name: identity.name ?? undefined,
+      loginName: identity.name ?? undefined,
     });
 
     const existing = await getProfileByAuthUserId(ctx, authUserId);
