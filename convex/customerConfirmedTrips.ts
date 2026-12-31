@@ -50,7 +50,7 @@ const confirmedTripPacketValidator = v.object({
 });
 
 async function packetForQuery(
-  ctx: QueryCtx,
+  ctx: QueryCtx | MutationCtx,
   queryRow: Doc<"queries">,
   entitlement: Doc<"customerJourneyEntitlements">
 ) {
@@ -151,6 +151,30 @@ export async function loadConfirmedTripPacketPage(
       .filter((packet): packet is NonNullable<typeof packet> => packet !== null)
       .sort((left, right) => right.travelStartDate.localeCompare(left.travelStartDate)),
   };
+}
+
+/**
+ * One confirmed trip as this account may see it now, or null. It is read exactly as the Account's
+ * list reads it, so whatever closes a trip there closes it here.
+ */
+export async function loadOwnConfirmedTrip(
+  ctx: QueryCtx | MutationCtx,
+  authUserId: string,
+  confirmedOfferId: Id<"confirmedOffers">
+) {
+  const grants = await ctx.db
+    .query("customerJourneyEntitlements")
+    .withIndex("by_confirmedOfferId_authUserId", (q) =>
+      q.eq("confirmedOfferId", confirmedOfferId).eq("authUserId", authUserId)
+    )
+    .take(CONFIRMED_TRIP_PAGE_SIZE);
+  const packets = await Promise.all(
+    grants.filter(isConfirmedTripEntitlement).map(async (grant) => {
+      const queryRow = await ctx.db.get("queries", grant.queryId);
+      return queryRow ? await packetForQuery(ctx, queryRow, grant) : null;
+    })
+  );
+  return packets.find((packet) => packet?.confirmedOfferId === confirmedOfferId) ?? null;
 }
 
 export const getMyConfirmedTripPackets = query({

@@ -29,6 +29,7 @@ import {
   getTripDestination,
   getTripNights,
 } from "./accountPresentation";
+import { TripReminder, useTripReminders } from "./TripReminder";
 
 const PAID_BOOKING_STATUSES = new Set(["confirmed", "refunded"]);
 
@@ -212,6 +213,7 @@ function ConfirmedTripPackets({
   onLoadMore,
   packets,
   referenceNow,
+  reminders,
 }) {
   if (!(packets.length || hasMore)) {
     return null;
@@ -291,6 +293,7 @@ function ConfirmedTripPackets({
                 <ArrivalPackButton tripKey={packet.tripKey} />
               </div>
             ) : null}
+            <TripReminder reminders={reminders} trip={packet} />
             <p className="mt-5 text-[var(--account-muted)] text-xs leading-5">
               This packet reflects the confirmed Citius record and cannot change staff, payment,
               passport, or visa records.
@@ -331,6 +334,7 @@ function JourneyOverview({
   onOpenBooking,
   pastBookings,
   referenceNow,
+  reminders,
   upcomingBookings,
 }) {
   const [primaryJourney] = upcomingBookings;
@@ -360,6 +364,7 @@ function JourneyOverview({
         onLoadMore={onLoadMoreConfirmedTrips}
         packets={confirmedTrips}
         referenceNow={referenceNow}
+        reminders={reminders}
       />
       <section aria-labelledby="upcoming-journey-heading">
         <div className="mb-4 flex items-end justify-between gap-4">
@@ -530,6 +535,8 @@ function useTripFocus(tripKey) {
   }, [tripKey]);
 }
 
+const NO_REMINDERS = Object.freeze({ available: false, phone: null, tripsOn: [] });
+
 export function AccountJourneysPanel({
   upcomingBookings,
   pastBookings,
@@ -539,11 +546,13 @@ export function AccountJourneysPanel({
   confirmedTripsDone = true,
   hasArrivalPacks = false,
   initialQuery = "",
+  reminders,
   referenceNow,
   loadJourneyDetail = loadSelectedJourney,
   loadConfirmedTripsPage = loadNextConfirmedTripPage,
 }) {
   const { hasTrip, tripKey } = useAccountAddress(initialQuery);
+  const tripReminders = useTripReminders(reminders ?? NO_REMINDERS);
   const selected = [...upcomingBookings, ...pastBookings, ...cancelledBookings].find(
     (item) => tripKey && item.tripKey === tripKey
   );
@@ -587,6 +596,7 @@ export function AccountJourneysPanel({
       onOpenBooking={openTripFromEvent}
       pastBookings={pastBookings}
       referenceNow={referenceNow}
+      reminders={tripReminders}
       upcomingBookings={upcomingBookings}
     />
   );

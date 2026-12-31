@@ -25,6 +25,19 @@ async function arrivalPacksAreOn() {
   }
 }
 
+/** Without an answer the Account opens and shows no reminders. */
+async function loadReminders(referenceNow, authOptions) {
+  try {
+    return await fetchAuthQuery(
+      anyApi.customerTripReminders.getMine,
+      { referenceNow },
+      authOptions
+    );
+  } catch {
+    return null;
+  }
+}
+
 export default async function AccountPage({ searchParams } = {}) {
   // Account data is identity-scoped. Explicitly wait for a real request so a
   // Cache Components shell can never be reused across customer sessions.
@@ -52,7 +65,7 @@ export default async function AccountPage({ searchParams } = {}) {
   }
   await fetchAuthMutation(anyApi.userProfiles.ensureMyProfile, {}, authOptions);
   const referenceNow = captureRequestReferenceNow();
-  const [journeys, confirmedTripPage, hasArrivalPacks] = await Promise.all([
+  const [journeys, confirmedTripPage, hasArrivalPacks, reminders] = await Promise.all([
     fetchAuthQuery(anyApi.bookings.getMyJourneySummaries, { referenceNow }, authOptions),
     fetchAuthQuery(
       anyApi.customerConfirmedTrips.getMyConfirmedTripPackets,
@@ -60,6 +73,7 @@ export default async function AccountPage({ searchParams } = {}) {
       authOptions
     ),
     arrivalPacksAreOn(),
+    loadReminders(referenceNow, authOptions),
   ]);
 
   return (
@@ -69,6 +83,7 @@ export default async function AccountPage({ searchParams } = {}) {
       initialQuery={initialQuery}
       journeys={withTripKeys(journeys)}
       portalUnauthorized={query.portal === "unauthorized"}
+      reminders={reminders}
       user={user}
     />
   );

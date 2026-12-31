@@ -1,0 +1,555 @@
+import rateLimiterTest from "@convex-dev/rate-limiter/test";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  type FakeSent,
+  fakeSent,
+  SENT_TEST_SECRET,
+  sentContactEvent,
+  sentWebhookRequest,
+} from "../test-helpers/fakeSent";
+import { api, internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+import betterAuthSchema from "./betterAuth/schema";
+import { type Actor, actor, NOW, harness as plainHarness, seed } from "./crm/appTrip.fixture";
+import { eraseCustomerAccount } from "./lib/accountErasure";
+import { phoneCodeFor, phoneCodeHash } from "./lib/customerPhoneCode";
+
+/**
+ * Trip reminders through the real commands, outbox, sender and webhook, against a fake Sent.
+ * Synthetic people and numbers only; nothing leaves the test.
+ */
+
+const PHONE = "+919999900001";
+const OTHER_PHONE = "+919999900002";
+const CODE = /^\d{6}$/;
+const SETTINGS = {
+  BETTER_AUTH_SECRET: "auth-secret-for-tests",
+  SENT_DAY_PLAN_TEMPLATE: "day_plan",
+  SENT_DM_API_KEY: "sent-key-for-tests",
+  SENT_PHONE_CODE_TEMPLATE: "phone_code",
+  SENT_WEBHOOK_SECRET: SENT_TEST_SECRET,
+};
+const betterAuthModules = import.meta.glob(["./betterAuth/**/*.ts", "!./betterAuth/**/*.test.ts"]);
+type Harness = ReturnType<typeof plainHarness>;
+
+let sent: FakeSent;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+  for (const [name, value] of Object.entries(SETTINGS)) {
+    vi.stubEnv(name, value);
+  }
+  sent = fakeSent();
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    const reply = await sent.answer(url, init);
+    if (!reply) {
+      throw new Error("Unexpected request");
+    }
+    return reply;
+  });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+async function pass(t: Harness, ms = 3000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    vi.advanceTimersByTime(Math.min(1000, end - Date.now()));
+    await t.finishInProgressScheduledFunctions();
+  }
+}
+
+async function setSwitch(t: Harness, state: "disabled" | "enabled", keys: readonly string[]) {
+  await t.run(async (ctx) => {
+    if (!(await ctx.db.query("operationalControlPlaneState").first())) {
+      await ctx.db.insert("operationalControlPlaneState", {
+        activatedAt: NOW,
+        activatedBy: "synthetic",
+        activatedByName: "Synthetic",
+        key: "global",
+        reason: "Synthetic activation",
+        revision: 1,
+      });
+    }
+    for (const key of keys) {
+      if (key !== "messages.customer_phone" && key !== "messages.trip_reminders") {
+        throw new Error("Not a switch of this test");
+      }
+      const row = await ctx.db
+        .query("operationalControlStates")
+        .withIndex("by_key", (q) => q.eq("key", key))
+        .first();
+      if (row) {
+        await ctx.db.patch("operationalControlStates", row._id, { state });
+      } else {
+        await ctx.db.insert("operationalControlStates", {
+          key,
+          reason: "Synthetic",
+          revision: 1,
+          state,
+          updatedAt: NOW,
+          updatedBy: "synthetic",
+          updatedByName: "Synthetic",
+        });
+      }
+    }
+  });
+}
+
+/** Asha and Ravi each have the confirmed trip in their Travel Account. */
+async function trip({ switchedOn = true } = {}) {
+  const t = plainHarness();
+  rateLimiterTest.register(t, "rateLimiter");
+  const { jobCardId } = await seed(t);
+  const offerId = await t.run(async (ctx) => {
+    const job = await ctx.db.get("jobCards", jobCardId);
+    if (!job?.proposalId) {
+      throw new Error("The fixture's Job Card has no Proposal");
+    }
+    const queryId = await ctx.db.insert("queries", {
+      clientName: "Synthetic Dealers Meet",
+      contractingStatus: "Order Confirmed",
+      createdAt: NOW,
+      createdBy: "synthetic",
+      destination: "Srinagar",
+      paxCount: 2,
+      queryCode: "Q-REMIND-01",
+      queryType: "MICE",
+      salesStatus: "Order Confirmed",
+      ticketingScope: "Domestic",
+      travelStartDate: "2026-12-09",
+      travelType: "Domestic Travel",
+      updatedAt: NOW,
+    });
+    const confirmedOfferId = await ctx.db.insert("confirmedOffers", {
+      airfarePerPax: 0,
+      confirmedPax: 2,
+      createdAt: NOW,
+      createdBy: "synthetic",
+      destination: "Srinagar",
+      landCostPerPax: 0,
+      profitPerPax: 0,
+      proposalId: job.proposalId,
+      queryId,
+      sellingPricePerPax: 0,
+      travelEndDate: "2026-12-12",
+      travelStartDate: "2026-12-09",
+      updatedAt: NOW,
+      visaCostPerPax: 0,
+    });
+    await ctx.db.patch("queries", queryId, { confirmedOfferId });
+    await ctx.db.patch("jobCards", jobCardId, { queryId });
+    for (const key of ["asha", "ravi"]) {
+      const authUserId = `https://day-plans.test|${key}`;
+      await ctx.db.insert("userProfiles", {
+        authUserId,
+        createdAt: NOW,
+        email: `${key}@day-plans.test`,
+        name: `${key === "asha" ? "Asha" : "Ravi"} Surname`,
+        updatedAt: NOW,
+      });
+      await ctx.db.insert("customerJourneyEntitlements", {
+        authUserId,
+        capabilities: ["view_confirmed_trip"],
+        confirmedOfferId,
+        createdAt: NOW,
+        queryId,
+        role: "traveller",
+        source: "crm_operator_grant",
+        updatedAt: NOW,
+      });
+    }
+    return confirmedOfferId;
+  });
+  if (switchedOn) {
+    await setSwitch(t, "enabled", ["messages.customer_phone", "messages.trip_reminders"]);
+  }
+  const as = (key: Actor) => actor(t, key);
+  const askCode = (phone = PHONE, key: Actor = "asha") =>
+    as(key).mutation(api.customerTripReminders.requestCode, { phone });
+  const enter = (code: string, key: Actor = "asha") =>
+    as(key).mutation(api.customerTripReminders.confirmCode, { code });
+  const lastCode = () => [...sent.messages].pop()?.parameters.code ?? "";
+  const prove = async (phone = PHONE, key: Actor = "asha") => {
+    await askCode(phone, key);
+    await pass(t);
+    expect(await enter(lastCode(), key)).toMatchObject({ status: "verified" });
+  };
+  const choose = (wanted: boolean, key: Actor = "asha") =>
+    as(key).mutation(api.customerTripReminders.choose, { confirmedOfferId: offerId, wanted });
+  const mine = (key: Actor = "asha") =>
+    as(key).query(api.customerTripReminders.getMine, { referenceNow: Date.now() });
+  let revisions = 0;
+  const publish = async (travelBatchId?: Id<"travelBatches">) => {
+    const ops = as("ops-head");
+    revisions += 1;
+    const draft = await ops.mutation(api.crm.dayPlans.saveDraft, {
+      days: [
+        {
+          date: "2026-12-09",
+          stops: [
+            {
+              endTime: null,
+              id: "stop-1",
+              mapPlace: null,
+              meetingPoint: null,
+              note: null,
+              place: `Dal Lake, take ${revisions}`,
+              time: "09:00",
+            },
+          ],
+          title: "Lake",
+        },
+      ],
+      expectedRevision: 0,
+      jobCardId,
+      title: "Plan",
+      travelBatchId,
+    });
+    const { id } = await ops.mutation(api.crm.dayPlans.publish, {
+      changeNote: "The lake moved to the morning",
+      draftId: draft.id,
+      expectedRevision: draft.revision,
+    });
+    return id;
+  };
+  const planMessages = () => sent.messages.filter((message) => !message.parameters.code);
+  const outcomes = () =>
+    t.run(async (ctx) =>
+      (await ctx.db.query("customerPhoneMessages").collect())
+        .filter((row) => row.template === "day_plan")
+        .map((row) => row.failureCode ?? row.status)
+    );
+  return {
+    as,
+    askCode,
+    choose,
+    enter,
+    jobCardId,
+    lastCode,
+    mine,
+    offerId,
+    outcomes,
+    planMessages,
+    prove,
+    publish,
+    t,
+  };
+}
+
+describe("proving a number", () => {
+  test("a six digit code goes to the number, is stored nowhere, and works once", async () => {
+    const { askCode, enter, lastCode, mine, t } = await trip();
+    expect(await askCode("+91 99999 00001")).toEqual({ phone: "•••• 0001", status: "sent" });
+    await pass(t);
+    expect(sent.requests).toHaveLength(1);
+    expect(sent.requests[0]).toMatchObject({ channel: ["whatsapp"], to: [PHONE] });
+    const code = lastCode();
+    expect(code).toMatch(CODE);
+    const stored = await t.run(async (ctx) =>
+      JSON.stringify([
+        await ctx.db.query("customerPhoneCodes").collect(),
+        await ctx.db.query("customerPhoneMessages").collect(),
+      ])
+    );
+    expect(stored).not.toContain(`"${code}"`);
+    expect(stored).not.toContain(PHONE);
+    expect(await enter(` ${code.slice(0, 3)} ${code.slice(3)}`)).toEqual({
+      phone: "•••• 0001",
+      status: "verified",
+    });
+    expect(await enter(code)).toEqual({ status: "ended" });
+    expect(await mine()).toEqual({ available: true, phone: "•••• 0001", tripsOn: [] });
+  });
+
+  test("five wrong tries end a code, also for the right digits", async () => {
+    const { askCode, enter, lastCode, mine, t } = await trip();
+    await askCode();
+    await pass(t);
+    const right = lastCode();
+    const wrong = right === "000000" ? "000001" : "000000";
+    for (const triesLeft of [4, 3, 2, 1]) {
+      expect(await enter(wrong)).toEqual({ status: "wrong", triesLeft });
+    }
+    expect(await enter(wrong)).toEqual({ status: "ended" });
+    expect(await enter(right)).toEqual({ status: "ended" });
+    expect((await mine()).phone).toBeNull();
+  });
+
+  test("a code lasts ten minutes, a newer one ends the older, and nobody else can use it", async () => {
+    const { askCode, enter, lastCode, t } = await trip();
+    await askCode();
+    await pass(t);
+    const first = lastCode();
+    expect(await enter(first, "ravi")).toEqual({ status: "ended" });
+    await askCode();
+    await pass(t);
+    expect(lastCode()).not.toBe(first);
+    expect(await enter(first)).toMatchObject({ status: "wrong" });
+    vi.setSystemTime(Date.now() + 10 * 60 * 1000);
+    expect(await enter(lastCode())).toEqual({ status: "ended" });
+  });
+
+  test("three codes a day for a number and five for an account, whoever asks", async () => {
+    const { askCode, t } = await trip();
+    const tooMany = { reason: "too_many", status: "refused" };
+    for (const key of ["asha", "ravi", "asha"] as const) {
+      expect(await askCode(PHONE, key)).toMatchObject({ status: "sent" });
+    }
+    expect(await askCode(PHONE, "ravi")).toEqual(tooMany);
+    for (const phone of [OTHER_PHONE, "+919999900003", "+919999900004"]) {
+      expect(await askCode(phone)).toMatchObject({ status: "sent" });
+    }
+    expect(await askCode("+919999900005")).toEqual(tooMany);
+    await pass(t);
+    vi.setSystemTime(Date.now() + 24 * 60 * 60 * 1000);
+    expect(await askCode()).toMatchObject({ status: "sent" });
+  });
+
+  test.each([
+    ["99999 00001", "number_unreadable"],
+    ["+53 5 123 4567", "number_not_reachable"],
+  ])("%s is refused as %s", async (phone, reason) => {
+    const { askCode, t } = await trip();
+    expect(await askCode(phone)).toEqual({ reason, status: "refused" });
+    await pass(t);
+    expect(sent.requests).toHaveLength(0);
+  });
+
+  test("a stranger cannot send a code to a number that asked for silence", async () => {
+    const { askCode, t } = await trip();
+    await t.mutation(internal.customerPhoneContacts.recordStop, {
+      phone: PHONE,
+      place: "staff",
+      wording: "2026-12-30",
+    });
+    expect(await askCode()).toEqual({ reason: "number_stopped", status: "refused" });
+    await pass(t);
+    expect(sent.messages).toHaveLength(0);
+  });
+
+  test("a number nobody proved is forgotten a day after its code", async () => {
+    const { askCode, t } = await trip();
+    await askCode();
+    await pass(t);
+    vi.advanceTimersByTime(25 * 60 * 60 * 1000);
+    await pass(t, 5000);
+    const kept = await t.run(async (ctx) => [
+      ...(await ctx.db.query("customerPhoneContacts").collect()),
+      ...(await ctx.db.query("customerPhoneCodes").collect()),
+    ]);
+    expect(kept).toEqual([]);
+  });
+});
+
+describe("the choice for one trip", () => {
+  test("a new day plan is told once to whoever asked, in words without a price or surname", async () => {
+    const { choose, mine, offerId, outcomes, planMessages, prove, publish, t } = await trip();
+    await prove();
+    expect(await choose(true)).toEqual({ isOn: true });
+    expect((await mine()).tripsOn).toEqual([offerId]);
+    expect((await mine("ravi")).tripsOn).toEqual([]);
+    const planId = await publish();
+    await pass(t);
+    expect(planMessages()).toHaveLength(1);
+    expect(planMessages()[0]).toMatchObject({
+      channel: "whatsapp",
+      parameters: { first_name: "Asha", trip: "Srinagar trip" },
+      to: PHONE,
+    });
+    // The job runs again, and again.
+    await t.mutation(internal.customerTripReminders.announcePlan, { planId });
+    await t.mutation(internal.customerTripReminders.announcePlan, { planId });
+    await pass(t);
+    expect(planMessages()).toHaveLength(1);
+    await publish();
+    await pass(t);
+    expect(planMessages()).toHaveLength(2);
+    expect(await outcomes()).toEqual(["accepted", "accepted"]);
+  });
+
+  test("a Travel Batch's own plan is not in the Account, so nobody is told", async () => {
+    const { choose, jobCardId, planMessages, prove, publish, t } = await trip();
+    await prove();
+    await choose(true);
+    const batch = await t.run((ctx) =>
+      ctx.db
+        .query("travelBatches")
+        .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
+        .first()
+    );
+    await publish(batch?._id);
+    await pass(t);
+    expect(planMessages()).toHaveLength(0);
+  });
+
+  test("needs a proved number and one's own trip", async () => {
+    const { as, choose, offerId, prove, t } = await trip();
+    expect(await choose(true)).toEqual({ isOn: false });
+    await prove();
+    await t.run(async (ctx) => {
+      const grants = await ctx.db.query("customerJourneyEntitlements").collect();
+      for (const grant of grants.filter((row) => row.confirmedOfferId === offerId)) {
+        await ctx.db.patch("customerJourneyEntitlements", grant._id, { revokedAt: NOW });
+      }
+    });
+    expect(await choose(true)).toEqual({ isOn: false });
+    expect(
+      await as("asha").mutation(api.customerTripReminders.choose, {
+        confirmedOfferId: "not-an-id",
+        wanted: true,
+      })
+    ).toEqual({ isOn: false });
+  });
+
+  test.each([
+    ["the customer switches it off", "reminder_off", (s: Setup) => s.choose(false)],
+    ["access is taken away", "no_access", (s: Setup) => s.revoke()],
+    ["STOP comes in from the phone", "stopped", (s: Setup) => s.stop()],
+    ["the customer proves another number", "reminder_off", (s: Setup) => s.move()],
+    [
+      "an Admin switches reminders off",
+      "delivery_control_disabled",
+      (s: Setup) => setSwitch(s.t, "disabled", ["messages.trip_reminders"]),
+    ],
+    [
+      "an Admin switches all phone messages off",
+      "delivery_control_disabled",
+      (s: Setup) => setSwitch(s.t, "disabled", ["messages.customer_phone"]),
+    ],
+  ])("a waiting message is dropped when %s", async (_what, reason, change) => {
+    const set = await waiting();
+    await change(set);
+    await pass(set.t, 5000);
+    expect(set.planMessages()).toHaveLength(0);
+    expect(await set.outcomes()).toEqual([reason]);
+  });
+
+  test("off always works: switched off by an Admin, without access, after the trip is gone", async () => {
+    const { as, choose, mine, offerId, prove, t } = await trip();
+    await prove();
+    await choose(true);
+    await setSwitch(t, "disabled", ["messages.customer_phone", "messages.trip_reminders"]);
+    vi.stubEnv("SENT_DM_API_KEY", "");
+    await t.run(async (ctx) => {
+      for (const grant of await ctx.db.query("customerJourneyEntitlements").collect()) {
+        await ctx.db.patch("customerJourneyEntitlements", grant._id, { revokedAt: NOW });
+      }
+    });
+    expect(await mine()).toEqual({ available: false, phone: "•••• 0001", tripsOn: [offerId] });
+    expect(await choose(false)).toEqual({ isOn: false });
+    expect((await mine()).tripsOn).toEqual([]);
+    expect(
+      await as("asha").mutation(api.customerTripReminders.choose, {
+        confirmedOfferId: offerId,
+        wanted: true,
+      })
+    ).toEqual({ isOn: false });
+  });
+
+  test("STOP shows as off, and the customer's own later yes counts again", async () => {
+    const { choose, mine, planMessages, prove, publish, t } = await trip();
+    await prove();
+    await choose(true);
+    await pass(t);
+    await stopFromPhone(t);
+    expect((await mine()).tripsOn).toEqual([]);
+    vi.setSystemTime(Date.now() + 2000);
+    expect(await choose(true)).toEqual({ isOn: true });
+    await pass(t);
+    await publish();
+    await pass(t);
+    expect(planMessages()).toHaveLength(1);
+  });
+
+  test("an unclear answer is never tried again, on this channel or another", async () => {
+    const { choose, outcomes, prove, publish, t } = await trip();
+    await prove();
+    await choose(true);
+    const before = sent.requests.length;
+    sent.answers.push("lost");
+    await publish();
+    await pass(t, 10 * 60 * 1000);
+    expect(sent.requests).toHaveLength(before + 1);
+    expect(await outcomes()).toEqual(["no_answer"]);
+  });
+
+  test("deleting the account drops the number, the choices and the waiting message", async () => {
+    const set = await waiting();
+    set.t.registerComponent("betterAuth", betterAuthSchema, betterAuthModules);
+    await set.t.run(async (ctx) => {
+      await eraseCustomerAccount(ctx, {
+        betterAuthUserIds: [],
+        entitlements: "revoke",
+        identityIds: ["https://day-plans.test|asha", "asha"],
+        loginEmails: ["asha@day-plans.test"],
+        now: Date.now(),
+        tombstone: "deleted-account",
+      });
+    });
+    await pass(set.t, 5000);
+    expect(set.planMessages()).toHaveLength(0);
+    const left = await set.t.run(async (ctx) => [
+      ...(await ctx.db.query("customerPhoneContacts").collect()),
+      ...(await ctx.db.query("customerTripReminders").collect()),
+      ...(await ctx.db.query("customerVerifiedPhones").collect()),
+    ]);
+    expect(left).toEqual([]);
+  });
+});
+
+async function stopFromPhone(t: Harness) {
+  const event = sentContactEvent("opt_out", PHONE, Date.now());
+  expect(
+    (await t.fetch("/sent/webhook", await sentWebhookRequest(event, { id: "stop" }))).status
+  ).toBe(204);
+}
+
+/** A plan was just published and its message is queued, but no worker has picked it up yet. */
+async function waiting() {
+  const set = await trip();
+  await set.prove();
+  await set.choose(true);
+  const planId = await set.publish();
+  await set.t.mutation(internal.customerTripReminders.announcePlan, { planId });
+  return {
+    ...set,
+    move: async () => {
+      const contactId = await set.t.run((ctx) =>
+        ctx.db.insert("customerPhoneContacts", {
+          channel: "whatsapp",
+          createdAt: NOW,
+          phone: OTHER_PHONE,
+          updatedAt: NOW,
+        })
+      );
+      const codeId = await set.t.run((ctx) =>
+        ctx.db.insert("customerPhoneCodes", {
+          authUserId: "https://day-plans.test|asha",
+          codeHash: "",
+          contactId,
+          createdAt: Date.now(),
+          expiresAt: Date.now() + 60_000,
+          wrongTries: 0,
+        })
+      );
+      const code = await phoneCodeFor(SETTINGS.BETTER_AUTH_SECRET, codeId);
+      const codeHash = await phoneCodeHash(SETTINGS.BETTER_AUTH_SECRET, codeId, code);
+      await set.t.run((ctx) => ctx.db.patch("customerPhoneCodes", codeId, { codeHash }));
+      expect(await set.enter(code)).toMatchObject({ phone: "•••• 0002", status: "verified" });
+    },
+    revoke: () =>
+      set.t.run(async (ctx) => {
+        for (const grant of await ctx.db.query("customerJourneyEntitlements").collect()) {
+          await ctx.db.patch("customerJourneyEntitlements", grant._id, { revokedAt: Date.now() });
+        }
+      }),
+    stop: () => stopFromPhone(set.t),
+  };
+}
+type Setup = Awaited<ReturnType<typeof waiting>>;

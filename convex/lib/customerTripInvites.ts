@@ -60,20 +60,27 @@ function padded(key: Uint8Array, pad: number) {
 }
 
 /**
- * The token of an invite the server emails itself: HMAC-SHA256 of the invite id under the auth
- * secret. It is worked out again for each delivery attempt, so the link is never stored, not even
- * while the email waits; only its hash is, as for every other invite. The HMAC (RFC 2104) is
- * written out over `digest`, the one Web Crypto call this backend already makes in mutations.
+ * HMAC-SHA256 of `message` under the auth secret, for one use named by `label`. The HMAC (RFC 2104)
+ * is written out over `digest`, the one Web Crypto call this backend already makes in mutations.
  */
-export async function emailedInviteToken(secret: string, inviteId: string) {
+export async function keyedDigest(label: string, secret: string, message: string) {
   if (!secret) {
     throw new Error("BETTER_AUTH_SECRET is not set");
   }
   const encoder = new TextEncoder();
   const key = new Uint8Array(SHA256_BLOCK_BYTES);
-  key.set(await sha256(encoder.encode(`${EMAILED_TOKEN_LABEL}:${secret}`)));
-  const inner = await sha256(padded(key, HMAC_INNER_PAD), encoder.encode(inviteId));
-  const token = await sha256(padded(key, HMAC_OUTER_PAD), inner);
+  key.set(await sha256(encoder.encode(`${label}:${secret}`)));
+  const inner = await sha256(padded(key, HMAC_INNER_PAD), encoder.encode(message));
+  return await sha256(padded(key, HMAC_OUTER_PAD), inner);
+}
+
+/**
+ * The token of an invite the server emails itself, from the invite's id. It is worked out again for
+ * each delivery attempt, so the link is never stored, not even while the email waits; only its hash
+ * is, as for every other invite.
+ */
+export async function emailedInviteToken(secret: string, inviteId: string) {
+  const token = await keyedDigest(EMAILED_TOKEN_LABEL, secret, inviteId);
   return btoa(String.fromCharCode(...token))
     .replaceAll("+", "-")
     .replaceAll("/", "_")

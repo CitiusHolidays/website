@@ -10,6 +10,7 @@ import {
   dayPlanText,
 } from "../lib/dayPlan";
 import { publishedPlanTitle } from "../lib/dayPlanChanges";
+import { announceDayPlan } from "../lib/dayPlanReminders";
 import { latestPublishedPlan, newestPlanVersion, planInUse } from "../lib/publishedPlan";
 import { isTravelling } from "./fieldSync";
 import { createActivity } from "./lib";
@@ -307,6 +308,9 @@ export const publish = mutation({
       message: `${job.jobCode} day plan published${batch ? ` for ${batch.batchCode}` : ""}, version ${version}`,
       metadata: { changeNote },
     });
+    if (!batch) {
+      await announceDayPlan(ctx, job, draft._id);
+    }
     return { id: draft._id, version };
   },
   returns: v.object({ id: v.id("itineraries"), version: v.number() }),

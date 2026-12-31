@@ -37,6 +37,7 @@ export default function AccountClient({
   hasArrivalPacks = false,
   initialQuery = "",
   portalUnauthorized = false,
+  reminders,
 }) {
   const { hasTrip, tab: activeTab } = useAccountAddress(initialQuery);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -83,6 +84,7 @@ export default function AccountClient({
                 key="journeys"
                 pastBookings={groups.past}
                 referenceNow={journeys.referenceNow}
+                reminders={reminders}
                 upcomingBookings={groups.upcoming}
               />
             )}

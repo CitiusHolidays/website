@@ -44,6 +44,7 @@ export const operationalControlKeyValidator = v.union(
   v.literal("jobs.retire_financial_records"),
   v.literal("jobs.run_workflow_nudges"),
   v.literal("messages.customer_phone"),
+  v.literal("messages.trip_reminders"),
   v.literal("notifications.crm_bell"),
   v.literal("payments.cashfree_new_order"),
   v.literal("payments.cashfree_payment_links"),
@@ -93,6 +94,7 @@ export type OperationalControlKey =
   | "jobs.retire_financial_records"
   | "jobs.run_workflow_nudges"
   | "messages.customer_phone"
+  | "messages.trip_reminders"
   | "notifications.crm_bell"
   | "payments.cashfree_new_order"
   | "payments.cashfree_payment_links"
@@ -401,6 +403,17 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     enforcement: "Invite send command and phone outbox claim",
     key: "messages.customer_phone",
     label: "Customer phone messages",
+    standardEnabled: false,
+  },
+  {
+    availability: "available",
+    category: "CRM",
+    dependencies: ["messages.customer_phone"],
+    description:
+      "Let customers ask, trip by trip in their Account, for a phone message when a day plan is published or changed, and send the code that proves their number. Off until an Admin switches it on. While off, nobody can switch a reminder on, everyone can still switch theirs off, and a message claimed while off is skipped, not sent later.",
+    enforcement: "Travel Account reminder commands and phone outbox claim",
+    key: "messages.trip_reminders",
+    label: "Trip reminders by phone",
     standardEnabled: false,
   },
   {

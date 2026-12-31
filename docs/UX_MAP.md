@@ -162,6 +162,8 @@ Reachable by any session; it carries no staff authority ([context](customer-acco
 | Tabs | `journeys` (default), `profile`, `settings` from `?tab=`; switching does not update the URL (`page.client.js`) | Journeys and `?tab=settings` seen locally |
 | No journeys | "No upcoming trips … will appear here." and "Completed trips appear here." with no next step (`AccountJourneysPanel.js`) | Seen locally |
 | Journey detail | Loading, unavailable and failed states; Back to journeys (`AccountJourneysPanel.js`) | Code-verified only (no seeded journey on this deployment) |
+| Arrival Pack | Behind the switch `customer.arrival_pack`, off by default. A trip that is confirmed, not over and has a day plan gets "Download Arrival Pack": one web page file with the dates, the plan as the Account shows it and the office numbers. Access is looked up at each download; a lost trip says there is no pack any more | Seen locally with made-up trips, also with the network off |
+| Day plan reminders | Behind `messages.trip_reminders`, off by default. On a confirmed trip: a number is proved with a code, then a switch per trip; it can always be switched off ([rules](CUSTOMER_PHONE_MESSAGES.md#trip-reminders-and-the-code)) | Seen locally against a stand-in for Sent |
 | Tax invoice | Plain download link; route errors (401/404/409/503, `src/app/api/account/journeys/[bookingId]/invoice/route.ts`) are not surfaced in the UI | Code-verified only |
 | Account deletion | Loading, staff (contact HR), re-auth (signs out and returns via `returnTo`), ready (type DELETE), deleted (reference + Return to home), unavailable (`AccountDeletionSection.tsx`) | Code-verified only |
 | Sign out | → `/`; a failure only resets the button (`page.client.js`) | Code-verified only |

@@ -148,7 +148,7 @@ async function checkWithPhones(
   }
   const lastTo = new Map<Id<"travellers">, PhoneMessage>();
   for (const message of messages) {
-    if (!lastTo.has(message.travellerId)) {
+    if (message.travellerId && !lastTo.has(message.travellerId)) {
       lastTo.set(message.travellerId, message);
     }
   }
@@ -188,7 +188,7 @@ async function resolveChoice(
     const ids = new Set(chosen.ids);
     travellers = travellers.filter((traveller) => ids.has(traveller._id));
   }
-  const checked = (await phoneMessagesOff(ctx, Date.now()))
+  const checked = (await phoneMessagesOff(ctx, Date.now(), "trip_invite"))
     ? await Promise.all(travellers.map((traveller) => checkByEmail(ctx, traveller)))
     : await checkWithPhones(ctx, jobCardId, travellers);
   return { access, checked, jobCardId };
