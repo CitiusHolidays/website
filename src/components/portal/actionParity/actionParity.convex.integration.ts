@@ -94,12 +94,40 @@ const HELP = {
     "The save went through for a person who cannot read the record. Check in its gate that they see it.",
 } satisfies Record<Problem, string>;
 
+/** Who the server let through, for every action in every state. States with the same answer share a line. */
+class Answers {
+  readonly #accepted = new Map<string, Map<string, string[]>>();
+
+  add(action: string, state: string, person: string, accepted: boolean) {
+    const states = this.#accepted.get(action) ?? new Map<string, string[]>();
+    states.set(state, [...(states.get(state) ?? []), ...(accepted ? [person] : [])]);
+    this.#accepted.set(action, states);
+  }
+
+  text() {
+    return [...this.#accepted]
+      .map(([action, states]) => {
+        const alike = new Map<string, string[]>();
+        for (const [state, people] of states) {
+          const who = people.join(", ") || "nobody";
+          alike.set(who, [...(alike.get(who) ?? []), state]);
+        }
+        const lines = [...alike].map(
+          ([who, same]) => `  ${who}\n${same.map((state) => `    ${state}`).join("\n")}`
+        );
+        return `${action}\n${lines.join("\n")}\n`;
+      })
+      .join("\n");
+  }
+}
+
 async function findProblems(kind: RecordKind) {
   const t = convexTest(schema, modules);
   const colleagues: Colleagues = await t.run((ctx) => insertColleagues(ctx));
   const found = new Map<string, { cases: string[]; problem: Problem }>();
   const offeredIds = new Set<string>();
   const lostNotices = new Set<string>();
+  const answers = new Answers();
   const actions = Object.entries<RecordActionCheck>(RECORD_ACTIONS[kind]);
   // One person after the other: they share the database, and a try holds it until it is undone.
   for (const label of PEOPLE) {
@@ -133,6 +161,7 @@ async function findProblems(kind: RecordKind) {
             undo();
           });
         });
+        answers.add(action, state, label, refusal === null);
         const problem = problemOf(refusal === null, offer, action, flags);
         if (problem) {
           const key = `${kind}.${action}: ${problem}`;
@@ -143,7 +172,7 @@ async function findProblems(kind: RecordKind) {
       }
     }
   }
-  return { found, lostNotices, offeredIds };
+  return { answers: answers.text(), found, lostNotices, offeredIds };
 }
 
 function report(found: Awaited<ReturnType<typeof findProblems>>["found"]) {
@@ -180,7 +209,7 @@ describe("What a screen offers is what the server accepts", () => {
   test.each(RECORD_KINDS)(
     "%s",
     async (kind) => {
-      const { found, lostNotices, offeredIds } = await findProblems(kind);
+      const { answers, found, lostNotices, offeredIds } = await findProblems(kind);
       const known = new Set([
         ...Object.keys(RECORD_ACTIONS[kind]),
         ...Object.keys(ACTIONS_WITHOUT_A_SAVE[kind]),
@@ -199,6 +228,10 @@ describe("What a screen offers is what the server accepts", () => {
         mended(kind, found),
         "Well done. Lower these counts in actionParity/knownGaps.ts, or take the entry out at 0."
       ).toEqual([]);
+      await expect(
+        answers,
+        `The server lets other people do something with a ${kind} than before, or in another state. By mistake? Mend the gate in convex/crm/${kind}Actions.ts. On purpose? Run this test with -u, read the change in actionParity/answers/${kind}.txt line by line, and commit it. See docs/ACTION_FLAGS.md.`
+      ).toMatchFileSnapshot(`./answers/${kind}.txt`);
     },
     60_000
   );

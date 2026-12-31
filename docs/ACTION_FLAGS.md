@@ -35,7 +35,10 @@ save for real. Each save is undone. It fails when
 - an action is **allowed, but hidden**
 - a **flag is wrong**: it says something else than the save does
 - a save is **open to who cannot see** the record
-- a screen offers an action it does not know.
+- a screen offers an action it does not know
+- the server's answer changes: `actionParity/answers/<record>.txt` holds who may do what in which state.
+  A rule taken out of a gate changes the save and the flag alike, and only this shows it. When it was
+  meant, run the test with `-u`, read the changed lines and commit them.
 
 `actionInventory.test.ts` reads the actions and the saves from the code, so a new one is found even
 when no made-up record shows it.
