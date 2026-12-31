@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Id } from "@convex/_generated/dataModel";
 import { fromPartial } from "@total-typescript/shoehorn";
-import { tripsInWords } from "./PhoneMessagesChoice";
+import { tripsInWords } from "./phoneMessageTrips";
 
 const trip = (destination: string, startDate: string, groupName = "Example Textiles") => ({
   destination,

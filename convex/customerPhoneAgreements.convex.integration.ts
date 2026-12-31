@@ -244,13 +244,13 @@ describe("what a tick shows is what counts", () => {
     const first = a.travellerOf.asha;
     await a.choose("asha", true);
     const second = await secondTrip(a);
-    const before = await a.shown("asha");
+    const [before, reachSecond] = await Promise.all([a.shown("asha"), a.reach(second)]);
     expect(idsOf(before?.agreed)).toEqual([first]);
     expect(idsOf(before?.open)).toEqual([second]);
     expect(before?.agreed[0]).toMatchObject({ destination: "Srinagar", startDate: "2026-12-10" });
-    expect(await a.reach(second)).toMatchObject({ failure: "no_agreement" });
+    expect(reachSecond).toMatchObject({ failure: "no_agreement" });
     await a.choose("asha", true, [second]);
-    expect(idsOf((await a.shown("asha"))?.agreed).sort()).toEqual([first, second].sort());
+    expect(new Set(idsOf((await a.shown("asha"))?.agreed))).toEqual(new Set([first, second]));
     await a.choose("asha", false);
     expect(await a.reach(first)).toMatchObject({ failure: "stopped" });
     expect(await a.reach(second)).toMatchObject({ failure: "stopped" });

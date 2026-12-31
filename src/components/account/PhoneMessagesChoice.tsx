@@ -8,10 +8,9 @@ import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { useEffect, useId, useState } from "react";
 import { Checkbox } from "@/components/ui/application-checkbox";
-import { formatAccountDate } from "./accountPresentation";
+import { tripsInWords } from "./phoneMessageTrips";
 
 const TYPING_PAUSE_MS = 400;
-const LIST = new Intl.ListFormat("en-IN", { style: "long", type: "conjunction" });
 
 /** What the person chose for one number. It counts only for that number, and once it is saved. */
 export interface PhoneMessagesAnswer {
@@ -21,28 +20,6 @@ export interface PhoneMessagesAnswer {
 }
 
 type Mine = NonNullable<FunctionReturnType<typeof api.customerPhoneAgreements.getMine>>;
-
-type Trip = Mine["agreed"][number];
-
-const placeAndDay = ({ destination, startDate }: Trip) =>
-  [destination, startDate && formatAccountDate(startDate)].filter(Boolean);
-
-/**
- * "my trip to Baku (14 Feb 2027)", so that a yes always says what it is for. Among `all` the trips on
- * the screen, two to one place on the same day are told apart by their group.
- */
-export function tripsInWords(trips: readonly Trip[], all: readonly Trip[] = trips) {
-  const names = trips.map((trip) => {
-    const key = placeAndDay(trip).join();
-    const alike = all.filter((other) => placeAndDay(other).join() === key).length > 1;
-    const [first, ...rest] = [...placeAndDay(trip), alike ? trip.groupName : ""].filter(Boolean);
-    return first && rest.length > 0 ? `${first} (${rest.join(", ")})` : (first ?? "");
-  });
-  if (names.some((name) => !name)) {
-    return trips.length === 1 ? "my trip" : "my trips";
-  }
-  return `${trips.length === 1 ? "my trip to" : "my trips to"} ${LIST.format(names)}`;
-}
 
 function PhoneMessagesTick({
   channel,
