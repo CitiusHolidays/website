@@ -1,7 +1,7 @@
 import { cn } from "@/lib/utils";
 
 /** A plain readable list with a small accent marker. `tone="night"` is for dark cards. */
-export function TrailList({ items, tone = "paper", className }) {
+export function TrailList({ items, tone = "paper", lead = false, className }) {
   if (!items?.length) {
     return null;
   }
@@ -11,7 +11,8 @@ export function TrailList({ items, tone = "paper", className }) {
       {items.map((item) => (
         <li
           className={cn(
-            "flex items-start gap-3 text-[0.95rem] leading-relaxed",
+            "flex items-start gap-3 leading-relaxed",
+            lead ? "text-[1.0625rem]" : "text-[0.95rem]",
             onNight ? "text-white/80" : "text-public-ink/80"
           )}
           key={item}
@@ -56,17 +57,19 @@ export function TrailFactRows({ rows, tone = "paper" }) {
   );
 }
 
-/** A titled group on paper: the title with its icon, then the content. */
-export function TrailBlock({ title, icon: Icon, children }) {
+/** A titled group on paper. `lead` is for the groups a reader must not miss. */
+export function TrailBlock({ title, lead = false, children }) {
   return (
-    <section className="border-public-ink/12 border-t pt-6">
-      <h3 className="flex items-center gap-2.5 font-heading font-semibold text-lg text-public-night">
-        {Icon ? (
-          <Icon aria-hidden="true" className="size-5 shrink-0 text-public-orange-ink" />
-        ) : null}
+    <section>
+      <h3
+        className={cn(
+          "font-heading font-semibold text-public-night",
+          lead ? "text-2xl tracking-[-0.02em]" : "text-lg tracking-[-0.01em]"
+        )}
+      >
         {title}
       </h3>
-      <div className="mt-4">{children}</div>
+      <div className={lead ? "mt-4" : "mt-3"}>{children}</div>
     </section>
   );
 }

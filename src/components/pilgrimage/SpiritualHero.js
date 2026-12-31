@@ -1,4 +1,4 @@
-import { ArrowRight, MountainSnow, Plane } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import PublicBannerCard, {
   BANNER_CARD_PRIMARY,
@@ -19,7 +19,6 @@ const routes = [
   {
     banner: "/images/pilgrimage/route-yatra.webp",
     href: "/pilgrimage/kailash-mansarovar-14day",
-    icon: MountainSnow,
     id: "yatra",
     includes: [
       "Complete 53km Kora (circumambulation)",
@@ -34,7 +33,6 @@ const routes = [
   {
     banner: "/images/pilgrimage/route-aerial.webp",
     href: "/pilgrimage/kailash-aerial-3day",
-    icon: Plane,
     id: "aerial",
     includes: [
       "Chartered flight with window seat guarantee",
@@ -64,7 +62,6 @@ function RouteCard({ route }) {
         </>
       }
       banner={route.banner}
-      icon={route.icon}
       sizes="(max-width: 767px) 100vw, 640px"
       title={
         <h2 className={BANNER_CARD_TITLE} id={`route-${route.id}`}>

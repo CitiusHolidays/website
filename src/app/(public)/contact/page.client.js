@@ -1,6 +1,6 @@
 "use client";
 
-import { MapPin, Navigation, Phone } from "lucide-react";
+import { Navigation, Phone } from "lucide-react";
 import PublicBannerCard, {
   BANNER_CARD_PRIMARY,
   BANNER_CARD_SECONDARY,
@@ -60,7 +60,6 @@ function OfficeCard({ office }) {
         </>
       }
       banner={OFFICE_BANNERS[office.id]}
-      icon={MapPin}
       title={<h3 className={BANNER_CARD_TITLE}>{office.city}</h3>}
     >
       <address className="mt-2 flex-1 text-pretty text-[0.95rem] text-white/70 not-italic leading-7">

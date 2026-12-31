@@ -61,6 +61,22 @@ function MetaRow({ entries, className }) {
   );
 }
 
+/** The day in a few short lines, ahead of the paragraph that tells it in full. */
+function DayAtAGlance({ items }) {
+  if (!items?.length) {
+    return null;
+  }
+  return (
+    <ul className="mt-4 max-w-[62ch] gap-x-8 text-[0.95rem] text-public-night leading-snug sm:columns-2">
+      {items.map((item) => (
+        <li className="break-inside-avoid text-balance ps-4 pb-1.5 -indent-4" key={item}>
+          {item}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function DayPhoto({ item }) {
   if (!item.image?.src) {
     return null;
@@ -111,21 +127,10 @@ function RouteDay({ item, index, isLast }) {
             [Plane, item.flight],
           ]}
         />
+        <DayAtAGlance items={item.highlights} />
         <p className="mt-4 max-w-[62ch] text-base text-public-ink/80 leading-relaxed">
           {item.desc}
         </p>
-        {item.highlights?.length ? (
-          <ul className="mt-4 flex flex-wrap gap-2">
-            {item.highlights.map((highlight) => (
-              <li
-                className="rounded-full bg-[#102a83]/7 px-3 py-1 text-[#102a83] text-[0.8rem]"
-                key={highlight}
-              >
-                {highlight}
-              </li>
-            ))}
-          </ul>
-        ) : null}
         <MetaRow
           className="mt-5 text-public-muted"
           entries={[

@@ -1,6 +1,5 @@
 "use client";
 
-import { Check } from "lucide-react";
 import Image from "next/image";
 import { useState } from "react";
 import AnimatedSection from "@/components/layout/AnimatedSection";
@@ -23,37 +22,32 @@ import {
 
 /**
  * The five steps as a route: numbered stops joined by a dashed flight path, across the page on wide
- * screens and down the left edge below that. Each stop is a card with the step's outcome.
+ * screens and down the left edge below that. The words stand on the blue itself, and what each step
+ * gives you closes it, on one shared line across the page.
  */
 function ProcessStep({ index, isLast, step }) {
   return (
-    <li className="grid grid-cols-[2.75rem_1fr] gap-x-4 xl:row-span-4 xl:grid-cols-1 xl:grid-rows-subgrid xl:gap-x-0">
-      <div aria-hidden="true" className="flex flex-col items-center xl:mb-5 xl:flex-row">
-        <span className="grid size-11 shrink-0 place-items-center rounded-full bg-citius-orange font-heading font-semibold text-base text-public-night shadow-[0_0_0_6px_#102a83]">
+    <li className="grid grid-cols-[2.75rem_minmax(0,1fr)] gap-x-5 sm:gap-x-7 xl:row-span-4 xl:grid-cols-1 xl:grid-rows-subgrid xl:gap-x-0">
+      <div aria-hidden="true" className="flex flex-col items-center xl:mb-8 xl:flex-row">
+        <span className="grid size-11 shrink-0 place-items-center rounded-full bg-citius-orange font-heading font-semibold text-base text-public-night">
           {index + 1}
         </span>
         {isLast ? null : (
-          <span className="w-0 flex-1 border-white/45 border-l-2 border-dashed xl:-mr-5 xl:h-0 xl:w-auto xl:border-t-2 xl:border-l-0" />
+          <span className="my-2 w-0 flex-1 border-white/45 border-l-2 border-dashed xl:mx-3 xl:my-0 xl:-mr-5 xl:h-0 xl:w-auto xl:border-t-2 xl:border-l-0" />
         )}
       </div>
-      <div className={`${isLast ? "" : "pb-4"} xl:row-span-3 xl:grid xl:grid-rows-subgrid xl:pb-0`}>
-        <article className="flex h-full flex-col rounded-[var(--radius-public-media)] bg-public-surface p-6 text-public-ink shadow-[0_18px_40px_rgb(4_12_48/0.28)] xl:row-span-3 xl:grid xl:grid-rows-subgrid xl:gap-0">
-          <h3 className="font-heading font-semibold text-lg text-public-night leading-snug tracking-[-0.015em]">
-            {step.title}
-          </h3>
-          <p className="mt-2 flex-1 text-pretty text-[0.9375rem] text-public-ink/78 leading-7">
-            {step.body}
-          </p>
-          <p className="mt-5 flex items-start gap-2.5 border-public-ink/10 border-t pt-4 font-medium text-public-night text-sm leading-6">
-            <span
-              aria-hidden="true"
-              className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-citius-green text-public-night"
-            >
-              <Check className="size-3.5" strokeWidth={2.75} />
-            </span>
-            {step.note}
-          </p>
-        </article>
+      <div
+        className={`${isLast ? "" : "pb-12"} pt-2 md:grid md:grid-cols-[13rem_minmax(0,1fr)] md:gap-x-8 xl:row-span-3 xl:grid-cols-1 xl:grid-rows-subgrid xl:pt-0 xl:pb-0`}
+      >
+        <h3 className="text-balance font-heading font-semibold text-white text-xl leading-snug tracking-[-0.02em]">
+          {step.title}
+        </h3>
+        <p className="mt-2.5 max-w-[56ch] text-pretty text-base text-white/80 leading-7 md:mt-0 xl:mt-3 xl:text-[0.9375rem]">
+          {step.body}
+        </p>
+        <p className="mt-4 text-pretty font-semibold text-base text-white leading-6 md:col-start-2 xl:col-start-1 xl:mt-6 xl:border-white/25 xl:border-t xl:pt-4 xl:text-[0.9375rem]">
+          {step.note}
+        </p>
       </div>
     </li>
   );
@@ -80,7 +74,7 @@ function HowItWorks() {
           </p>
         </div>
 
-        <ol className="mt-12 grid lg:mt-16 xl:grid-cols-5 xl:grid-rows-[auto_auto_1fr_auto] xl:gap-x-5 xl:gap-y-0">
+        <ol className="mt-12 grid lg:mt-16 xl:grid-cols-5 xl:grid-rows-[auto_auto_1fr_auto] xl:gap-x-8 xl:gap-y-0">
           {PROCESS_STEPS.map((step, index) => (
             <ProcessStep
               index={index}
