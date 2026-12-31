@@ -1,0 +1,129 @@
+import type { SourceCode } from "@oxlint/plugins";
+import { GUARDS_PAGE, guardRule } from "../shared/allowances.ts";
+import {
+  type AstNode,
+  calleeName,
+  type FunctionNode,
+  isFunction,
+  memberName,
+  resolveVariable,
+  unwrap,
+} from "../shared/ast.ts";
+
+/** Screens stay subscribed to public queries. An internal one answers an action once, on time. */
+const QUERIES = new Set(["convexQuery", "query"]);
+const MAX_DEPTH = 5;
+
+/**
+ * A query that is told the time as `referenceNow` runs again whenever the screen's clock moves, and
+ * may still ask the server's own clock so that a caller cannot stretch a deadline.
+ */
+const IS_TOLD_THE_TIME = /\breferenceNow\b/;
+
+function isLiveQuery(sourceCode: SourceCode, call: AstNode | null | undefined) {
+  return (
+    call?.type === "CallExpression" &&
+    QUERIES.has(calleeName(call) ?? "") &&
+    !IS_TOLD_THE_TIME.test(sourceCode.getText(call))
+  );
+}
+
+function enclosingFunction(node: AstNode): FunctionNode | null {
+  let { parent } = node;
+  while (parent) {
+    if (isFunction(parent)) {
+      return parent;
+    }
+    ({ parent } = parent);
+  }
+  return null;
+}
+
+/** The function is the `handler` of a query, or a function in this file that such a handler runs. */
+function runsInQuery(sourceCode: SourceCode, fn: FunctionNode, seen: Set<AstNode>): boolean {
+  if (seen.has(fn) || seen.size > MAX_DEPTH * MAX_DEPTH) {
+    return false;
+  }
+  seen.add(fn);
+  const { parent } = fn;
+  if (parent?.type === "Property" && parent.key.type === "Identifier") {
+    const call = parent.parent?.parent;
+    if (parent.key.name === "handler" && call?.type === "CallExpression") {
+      return isLiveQuery(sourceCode, call);
+    }
+  }
+  // A callback runs where it is written.
+  if (parent?.type === "CallExpression") {
+    const outer = enclosingFunction(fn);
+    return outer ? runsInQuery(sourceCode, outer, seen) : false;
+  }
+  const holder = parent?.type === "VariableDeclarator" ? parent : fn;
+  const named = sourceCode
+    .getDeclaredVariables(holder)
+    .find(({ defs }) => defs[0]?.type !== "Parameter");
+  return (named?.references ?? []).some(({ identifier, init }) => {
+    if (init) {
+      return false;
+    }
+    const property = identifier.parent;
+    if (
+      property?.type === "Property" &&
+      property.key.type === "Identifier" &&
+      property.key.name === "handler"
+    ) {
+      return isLiveQuery(sourceCode, property.parent?.parent);
+    }
+    const outer = enclosingFunction(identifier);
+    return outer ? runsInQuery(sourceCode, outer, seen) : false;
+  });
+}
+
+export const queryClockRule = guardRule(
+  {
+    docs: { description: "A Convex query is told the time, because it does not run again as it passes." },
+    messages: {
+      clock:
+        "A Convex query does not run again because time passes, so an answer worked out from the clock goes stale on an open screen. Take the time as an argument and check it with assertReferenceNow from convex/crm/referenceTimePolicy.ts, or keep the state in a field that a scheduled mutation changes. See {{page}}, `{{guard}}`.",
+    },
+    type: "problem",
+  },
+  (path) => path.startsWith("convex/"),
+  ({ context, report }) => {
+    function check(node: AstNode) {
+      const fn = enclosingFunction(node);
+      if (fn && runsInQuery(context.sourceCode, fn, new Set())) {
+        report({
+          data: { page: GUARDS_PAGE },
+          guard: "query-clock",
+          messageId: "clock",
+          node,
+        });
+      }
+    }
+    const isDate = (value: AstNode) => {
+      const node = unwrap(value);
+      return (
+        node.type === "Identifier" &&
+        node.name === "Date" &&
+        (resolveVariable(context.sourceCode, node)?.defs.length ?? 0) === 0
+      );
+    };
+    return {
+      CallExpression(node) {
+        const callee = unwrap(node.callee);
+        if (
+          callee.type === "MemberExpression" &&
+          memberName(context.sourceCode, callee) === "now" &&
+          isDate(callee.object)
+        ) {
+          check(node);
+        }
+      },
+      NewExpression(node) {
+        if (node.arguments.length === 0 && isDate(node.callee)) {
+          check(node);
+        }
+      },
+    };
+  }
+);

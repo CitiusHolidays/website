@@ -20,6 +20,17 @@ export const PAST_FAULTS = {
     guard: "booking-money",
     names: "bookings.ts",
   },
+  "a button marked off for screen readers only": {
+    code: `export const Next = ({ atEnd, go }) => <button aria-disabled={atEnd || undefined} onClick={() => go(1)} type="button">Next</button>;`,
+    guard: "dead-look",
+    path: "src/components/portal/Next.tsx",
+  },
+  "a button that looks off and still saves": {
+    code: `export const Save = ({ busy }) => { const save = async () => { await saveTrip({}); }; return <button className={busy ? "btn cursor-not-allowed" : "btn"} onClick={save} type="button">Save</button>; };`,
+    guard: "dead-look",
+    names: "Set `disabled`",
+    path: "src/components/portal/Save.tsx",
+  },
   "a customer sign-in looked up without its linked ids, staffPasswordSetup R370-R2-1": {
     code: `const owns = (ctx, authUserId) => ctx.db.query("bookings").withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId)).first();
 export const check = async (ctx, staff) => await owns(ctx, staff.authUserId);`,
@@ -85,10 +96,22 @@ export const save = async (ctx, id, row) => { const patch = fromRow(row); await 
     names: "travellerTripEndDate",
     path: "convex/crm/passportNameScanRetention.ts",
   },
+  "a run called stuck by the clock in a query, passportNameScans": {
+    code: `import { query } from "../_generated/server";
+export const run = query({ args: {}, handler: async (ctx) => { const row = await ctx.db.query("runs").first(); return { stalled: row.heartbeatAt < new Date().getTime() }; } });`,
+    guard: "query-clock",
+  },
   "a sheet raised Total Seats past the PNR's rules, 364 F1": {
     code: `export const grow = async (ctx, pnr, issued) => { await ctx.db.patch("pnrs", pnr._id, { totalSeats: Math.max(pnr.totalSeats, issued) }); };`,
     guard: "pnr-total-seats",
     names: "handleUpdatePnr",
+  },
+  "a switch's end judged by the clock in a query, customerPayments": {
+    code: `import { query } from "../_generated/server";
+async function isOn(ctx) { return (await controlOf(ctx, { at: Date.now() })).enabled; }
+export const page = query({ args: {}, handler: async (ctx) => await isOn(ctx) });`,
+    guard: "query-clock",
+    names: "assertReferenceNow",
   },
   "a time limit Convex's runtime lacks, msg note on sentApi": {
     code: `import { action } from "../_generated/server";
@@ -135,6 +158,11 @@ export const WORKAROUNDS = {
     code: `export const patchAny = async (ctx, id, patch: Partial<Doc<"invoices">>) => { await ctx.db.patch("invoices", id, patch); };`,
     guard: "invoice-money",
     names: "hides its fields",
+  },
+  "a look switched off through a class helper": {
+    code: `export const Save = ({ busy }) => <button className={cx("btn", busy && "cursor-not-allowed opacity-60")} onClick={() => saveTrip({})} type="button">Save</button>;`,
+    guard: "dead-look",
+    path: "src/components/portal/ClassHelper.tsx",
   },
   "a noop handler": {
     code: "const noop = () => {}; export const go = (id) => { deleteTicket(id).catch(noop); };",
@@ -185,6 +213,13 @@ export const set = async (ctx, id, n) => { await patchWithE2eOwnership(ctx, "pnr
     code: "const read = Date.parse; export const when = (text: string) => read(text);",
     guard: "raw-date-parse",
   },
+  "the clock two helpers down and a handler by name": {
+    code: `import { query as live } from "../_generated/server"; const query = live;
+const now = () => Date.now(); const age = (row) => now() - row.at;
+async function read(ctx) { const rows = await ctx.db.query("rows").take(5); return rows.map((row) => age(row)); }
+export const ages = query({ args: {}, handler: read });`,
+    guard: "query-clock",
+  },
   "the database taken out of ctx": {
     code: `export const pay = async (ctx, id) => { const { db: store } = ctx; await store.patch("paymentLinks", id, { status: "paid" }); };`,
     guard: "payment-link-money",
@@ -210,6 +245,26 @@ export const CORRECT_CODE = {
   },
   "a booking's own note": {
     code: `export const note = async (ctx, id, text) => { await ctx.db.patch("bookings", id, { note: text }); };`,
+  },
+  "a button off by its own attribute": {
+    code: `export const Save = ({ busy, save }) => <button className={busy ? "cursor-not-allowed" : ""} disabled={busy} onClick={() => save()} type="button">Save</button>;`,
+    path: "src/components/portal/OffByAttribute.tsx",
+  },
+  "a button whose press checks first": {
+    code: `export const Save = ({ busy, save }) => { const press = () => { if (busy) { return; } save(); }; return <button aria-disabled={busy || undefined} onClick={press} type="button">Save</button>; };`,
+    path: "src/components/portal/ChecksFirst.tsx",
+  },
+  "a button whose press is handed in": {
+    code: `export const Save = ({ busy, onPress }) => <button aria-disabled={busy || undefined} onClick={onPress} type="button">Save</button>;`,
+    path: "src/components/portal/HandedIn.tsx",
+  },
+  "a button with a class that never looks off": {
+    code: `export const Tab = ({ active, pick }) => <button className={active ? "font-bold" : "font-medium"} onClick={() => pick()} type="button">Tab</button>;`,
+    path: "src/components/portal/Tab.tsx",
+  },
+  "a button with classes for when it is off": {
+    code: `export const Plain = ({ pick }) => <button className="disabled:cursor-not-allowed disabled:opacity-50" onClick={() => pick()} type="button">Go</button>;`,
+    path: "src/components/portal/PlainOff.tsx",
   },
   "a day counted in India": {
     code: `import { indiaCalendarDate, shiftCalendarDate } from "./referenceTimePolicy"; export const nextWeek = (now: number) => shiftCalendarDate(indiaCalendarDate(now), 7);`,
@@ -344,6 +399,19 @@ export const make = mutation({ args: { fileSize: v.number(), kind: v.literal("pd
   "money in the currency of the row, by Intl": {
     code: `export const words = (row) => new Intl.NumberFormat("en-IN", { currency: row.currency, style: "currency" }).format(row.amount);`,
   },
+  "the clock in a helper only a mutation runs": {
+    code: `import { mutation } from "../_generated/server";
+const stamp = () => Date.now(); export const save = mutation({ args: {}, handler: async (ctx) => await ctx.db.insert("rows", { at: stamp() }) });`,
+  },
+  "the clock in a mutation beside a query": {
+    code: `import { mutation, query } from "../_generated/server";
+export const save = mutation({ args: {}, handler: async (ctx) => await ctx.db.insert("rows", { at: Date.now() }) });
+export const list = query({ args: {}, handler: async (ctx) => await ctx.db.query("rows").take(5) });`,
+  },
+  "the clock in an internal query an action asks once": {
+    code: `import { internalQuery } from "../_generated/server";
+export const due = internalQuery({ args: {}, handler: async (ctx) => await ctx.db.query("rows").withIndex("by_at", (q) => q.lte("at", Date.now())).take(5) });`,
+  },
   "the helper that reads the trip's dates": {
     code: "export const tripDates = (job) => [job.travelStartDate, job.travelEndDate];",
     path: "convex/crm/lib/retentionSchedule.ts",
@@ -354,12 +422,24 @@ export const make = mutation({ args: { fileSize: v.number(), kind: v.literal("pd
   "the only allowed Node module": {
     code: `import { AsyncLocalStorage } from "node:async_hooks"; export const store = new AsyncLocalStorage();`,
   },
+  "the server's clock beside the time it is told": {
+    code: `import { query } from "../_generated/server"; import { v } from "convex/values";
+export const link = query({ args: { referenceNow: v.number() }, handler: async (ctx, args) => { const row = await ctx.db.query("links").first(); return row.expiresAt > args.referenceNow && row.expiresAt > Date.now(); } });`,
+  },
+  "the time given to a query": {
+    code: `import { query } from "../_generated/server"; import { v } from "convex/values";
+export const open = query({ args: { now: v.number() }, handler: async (ctx, args) => new Date(args.now).toISOString() });`,
+  },
   "the time now": {
     code: "export const age = (at: number) => Date.now() - at;",
   },
 } satisfies Record<string, Sample>;
 
 export const KNOWN_ESCAPES = {
+  "a button that only fades": {
+    code: `export const Save = ({ busy }) => <button className={busy ? "opacity-50" : ""} onClick={() => saveTrip({})} type="button">Save</button>;`,
+    path: "src/components/portal/Fades.tsx",
+  },
   "a date read by a package": {
     code: `import { parse } from "date-kit"; export const when = (text: string) => parse(text);`,
   },
@@ -380,5 +460,9 @@ export const KNOWN_ESCAPES = {
   "text called something other than a name": {
     code: `import { mutation } from "../_generated/server"; import { v } from "convex/values";
 export const make = mutation({ args: { remark: v.string() }, handler: async (ctx, args) => await ctx.db.insert("notes", { remark: args.remark }) });`,
+  },
+  "the clock read in a helper from another file": {
+    beside: { "convex/lib/isPast.ts": "export const isPast = (at: number) => at < Date.now();\n" },
+    code: `import { query } from "../_generated/server"; import { isPast } from "../lib/isPast"; export const late = query({ args: {}, handler: async (_ctx) => isPast(5) });`,
   },
 } satisfies Record<string, Sample>;

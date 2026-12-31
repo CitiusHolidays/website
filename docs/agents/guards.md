@@ -35,6 +35,8 @@ Code, always on product code only (`src/`, `convex/`), never on tests.
 | `linked-identities` | Looking a person up by one sign-in id when they can have several | `authorizedCustomerIdentityIds` in a request, `linkedIdentities` for a stored id |
 | `row-currency` | Showing an amount in rupees when its row has a currency | `formatMoney(row.amount, row.currency)` |
 | `silent-failure` | A change that fails and tells nobody | Show it, log it, throw it on, or say in a comment why not |
+| `query-clock` | A live Convex query that reads the clock, so its answer goes stale on an open screen | A `referenceNow` argument, or a field a scheduled mutation changes |
+| `dead-look` | A button that looks switched off and still works | `disabled`, or an early return in the press |
 | `convex-runtime` | Node features in a file Convex runs itself, which the tests cannot notice | A `"use node"` action, or a web API |
 | `bounded-text` | A name or file type of any length in a public mutation or action | `boundedText`, `boundedFileName` |
 
