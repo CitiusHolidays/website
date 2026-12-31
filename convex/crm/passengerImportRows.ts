@@ -410,8 +410,7 @@ async function rawPassportMatch(
       !traveller ||
       String(traveller.jobCardId) !== String(jobCardId) ||
       seen.has(traveller._id) ||
-      (row.passportNumberHash !== undefined &&
-        wasIntroducedForName(introducedPassports, traveller, row.passportNumberHash, row))
+      wasIntroducedForName(introducedPassports, traveller, row, row)
     ) {
       continue;
     }

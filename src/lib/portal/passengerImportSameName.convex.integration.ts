@@ -191,16 +191,26 @@ describe("two new guests sharing a passport number in one sheet", () => {
 
   test("never collapse into one guest or rename the first to the second", async () => {
     const f = await setup();
-    const { previewed, result } = await importSheet(f, "passenger", PASSENGER, BOB, ANNA);
+    // The window lists the second as a duplicate, however the number is written.
+    const window = await importSheet(f, "passenger", PASSENGER, BOB, ANNA);
+    expect(window.previewed).toEqual(["create"]);
+    expect((await travellersOf(f)).map(({ fullName }) => fullName)).toEqual(["OTHER BOB"]);
 
-    expect(previewed).toEqual(["create", "create"]);
+    // A window of before sends both.
+    const [bobRow] = rowsOfSheet("passenger", PASSENGER, BOB);
+    const [annaRow] = rowsOfSheet("passenger", PASSENGER, ANNA);
+    const both = await setup();
+    const result = await both.ops.action(api.crm.importActions.commitPassengerImport, {
+      jobCardId: both.jobCardId,
+      rows: [bobRow, { ...annaRow, id: "second", sourceRowNumber: 3 }],
+    });
     expect(result).toMatchObject({ created: 2, failed: 0, updated: 0 });
-    const guests = await travellersOf(f);
+    const guests = await travellersOf(both);
     expect(guests.map(({ fullName }) => fullName).sort()).toEqual(["ERIKSSON ANNA", "OTHER BOB"]);
     const bob = guests.find(({ fullName }) => fullName === "OTHER BOB");
     expect(bob?.passportStatus).toBe("Received");
     expect(
-      (await passportsOf(f)).filter((details) => details.travellerId === bob?._id)
+      (await passportsOf(both)).filter((details) => details.travellerId === bob?._id)
     ).toHaveLength(1);
   });
 

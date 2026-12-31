@@ -100,8 +100,8 @@ test("The rebuild changes nothing while an import runs, and not for good when th
     batches: 1,
   });
   const waiting = { changed: 0, importsRunning: 1, next: { cursor: null, stage: "passports" } };
-  expect(await step(f)).toEqual(waiting);
-  expect(await step(f)).toEqual(waiting);
+  expect(await step(f)).toMatchObject(waiting);
+  expect(await step(f)).toMatchObject(waiting);
   // No other import starts meanwhile, so the wait has an end.
   await expect(send(f, 0)).rejects.toThrow(IMPORT_PAUSED_MESSAGE);
   await f.t.run(async (ctx) => {

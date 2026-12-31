@@ -1,3 +1,4 @@
+import { normalizePassportNumber } from "@convex/crm/lib/passportFields";
 import {
   parseIsoCalendarDate,
   parseNamedCalendarDate,
@@ -1675,7 +1676,8 @@ type PassengerRowParseResult =
   | { kind: "skipped"; value: SpreadsheetSkippedRow };
 
 function duplicatePassengerKey(passportNumber: string, importKey: string): string {
-  return passportNumber ? `passport:${passportNumber.toUpperCase()}` : `row:${importKey}`;
+  const number = normalizePassportNumber(passportNumber);
+  return number ? `passport:${number}` : `row:${importKey}`;
 }
 
 function parsePassengerDataRow({

@@ -16,7 +16,11 @@ import {
   internalPassengerImportRow as internalPassengerImportRowDefinition,
   publicPassengerImportRow as publicPassengerImportRowDefinition,
 } from "./importRowValidators";
-import { normalizePassportNumber, UNKNOWN_PASSPORT_VALUE } from "./lib/passportFields";
+import {
+  normalizePassportNumber,
+  passportNumberWithDashes,
+  UNKNOWN_PASSPORT_VALUE,
+} from "./lib/passportFields";
 import type { publicSheetMateValidator } from "./passengerImportMatching";
 import { normalizePassportExpiryDate } from "./passportExpiry";
 import { normalizeIsoDate } from "./travellerGuardianPolicy";
@@ -127,12 +131,15 @@ const savedImportKey = (row: { fullName: string; importKey: string }) => ({
 function sheetPassportNumber(passportNumber: string, importKey?: string) {
   const { lastFour: passportLastFour, passportNumberHash } = passportNumberFacts(passportNumber);
   const spaced = passportNumber.toUpperCase();
-  const isSpaced = spaced !== normalizePassportNumber(passportNumber);
+  const compared = normalizePassportNumber(passportNumber);
+  const dashed = passportNumberWithDashes(passportNumber);
+  const isSpaced = compared !== "" && spaced !== compared;
   const earlier = {
     ...propertiesWhen(importKey, () => ({ importKey })),
-    ...propertiesWhen(passportNumber, () => ({
-      passportNumberHash: plainHash(normalizePassportNumber(passportNumber)),
+    ...propertiesWhen(compared && dashed !== compared, () => ({
+      passportNumberDashedHash: plainHash(dashed),
     })),
+    ...propertiesWhen(compared, () => ({ passportNumberHash: plainHash(compared) })),
     ...propertiesWhen(isSpaced, () => ({ passportNumberSpacedHash: plainHash(spaced) })),
   };
   return {
@@ -150,11 +157,21 @@ export const rowsAsBefore = (
 ) =>
   prepared.map(({ earlier, importKeyIsName: _isName, ...row }, position) => {
     const passport = rows[position]?.passport;
-    const details = normalizePassport(passport, knownPassportText(passport?.number));
+    const number = knownPassportText(passport?.number);
+    const details = normalizePassport(passport, number);
+    // Its number was hashed and cut with its dashes then.
+    const dashed = passportNumberWithDashes(number);
+    const { passportNumberDashedHash, passportNumberSpacedHash, ...values } = earlier ?? {};
     return {
       ...row,
-      ...earlier,
+      ...values,
+      ...propertiesWhen(passportNumberDashedHash, () => ({
+        passportLastFour: dashed.slice(-4),
+        passportNumberHash: passportNumberDashedHash,
+      })),
       passportContentFingerprint: details ? plainHash(JSON.stringify(details)) : undefined,
+      passportNumberSpacedHash:
+        dashed === number.toUpperCase() ? undefined : passportNumberSpacedHash,
     };
   });
 

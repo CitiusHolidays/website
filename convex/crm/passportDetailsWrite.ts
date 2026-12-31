@@ -15,6 +15,7 @@ import {
   arrivingPassportDetails,
   knownPassportFields,
   mergedPassportFields,
+  normalizePassportNumber,
   PASSPORT_DETAIL_FIELDS,
   type PassportDetailField,
   type PassportFields,
@@ -51,7 +52,7 @@ export async function readPassportPayload(ciphertext: string) {
 /** The hash of the number a stored payload holds, however the number was hashed beside it. */
 export async function payloadNumberHash(ciphertext: string) {
   const number = (await readPassportPayload(ciphertext))?.number;
-  return number ? await hashPassportNumber(number) : undefined;
+  return number && normalizePassportNumber(number) ? await hashPassportNumber(number) : undefined;
 }
 
 /** Patches the traveller's copies of the passport state and keeps the list search in step. */
@@ -97,12 +98,14 @@ export async function storedDetailsOf(
   fields: PassportFields,
   driveFileId: string | undefined
 ): Promise<StoredPassportDetails> {
+  // A dash alone is no number, and nobody shares it.
+  const number = normalizePassportNumber(fields.number ?? "");
   return {
     driveFileId,
     encryptedPayload,
     expiryDate: normalizePassportExpiryDate(fields.expiryDate),
-    lastFour: fields.number && passportLastFour(fields.number),
-    passportNumberHash: fields.number ? await hashPassportNumber(fields.number) : undefined,
+    lastFour: number ? passportLastFour(number) : undefined,
+    passportNumberHash: number ? await hashPassportNumber(number) : undefined,
   };
 }
 

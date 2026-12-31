@@ -13,7 +13,7 @@ import {
 } from "../../test-helpers/passengerImportHarness";
 import { api, internal } from "../_generated/api";
 import type { Doc } from "../_generated/dataModel";
-import { keyedHash, passportNumberFacts } from "../lib/encryption";
+import { decryptPassportDetails, keyedHash, passportNumberFacts } from "../lib/encryption";
 import { hashPassportNumber, keyedHashOf } from "../lib/passportPayloadCrypto";
 import { preparePassengerRows, rowsAsBefore } from "./importRows";
 import { fingerprint } from "./importSavedValues";
@@ -95,7 +95,8 @@ const asBefore = (guest: typeof BOB, spelled = guest.number) => ({
 describe("rebuilding the plain hashes", () => {
   test("Finds old guests by number as before, also one stored with a space, and runs twice", async () => {
     // Anna's was hashed with the space staff typed; a guest without a hash is left as they are.
-    const f = await setup(asBefore(BOB), asBefore(ANNA, "Y765 4321"), {
+    const spaced = { ...asBefore(ANNA, "Y765 4321"), number: "Y765 4321" };
+    const f = await setup(asBefore(BOB), spaced, {
       ...BOB,
       check: { passportNumberHash: undefined },
       fullName: "THIRD GUEST",
@@ -104,7 +105,7 @@ describe("rebuilding the plain hashes", () => {
     expect((await rebuildAll(f)).changed).toBe(2);
     const hashes = async () =>
       (await passportsOf(f)).map(({ passportNumberHash }) => passportNumberHash);
-    const rebuilt = [keyedHash("X0000001"), keyedHash("Y765 4321"), undefined];
+    const rebuilt = [keyedHash("X0000001"), keyedHash("Y7654321"), undefined];
     expect(await hashes()).toEqual(rebuilt);
 
     // The names on the sheet are nobody's, so only the number can find these two.
@@ -118,6 +119,88 @@ describe("rebuilding the plain hashes", () => {
     ]);
     expect((await rebuildAll(f)).changed).toBe(0);
     expect(await hashes()).toEqual(rebuilt);
+  });
+
+  const DASHED = { ...ANNA, number: "Y-7654321" };
+  test.each(["before", "after"])(
+    "A sheet with a dash finds the guest saved without one, and the other way round, %s the rebuild",
+    async (when) => {
+      const dashed = {
+        ...asBefore(DASHED),
+        fullName: "OLD NAME",
+        givenName: "NAME",
+        importKey: "passport:Y-7654321",
+        surname: "OLD",
+      };
+      const f = await setup(asBefore(BOB), dashed);
+      if (when === "after") {
+        await rebuildAll(f);
+        const saved = await passportsOf(f);
+        expect(saved.map(({ passportNumberHash }) => passportNumberHash)).toEqual(
+          ["X0000001", "Y7654321"].map(keyedHash)
+        );
+        expect((await travellersOf(f))[1]?.importKey).toBe(keyedHash("passport:Y-7654321"));
+      }
+      const rows = [
+        sheetRow("NEW", "NAMEA", "X\u20130000001"),
+        { ...sheetRow("NEW", "NAMEB", "Y7654321"), sourceRowNumber: 3 },
+      ];
+      expect(await previewRows(f, rows)).toMatchObject([
+        { action: "update", travellerId: f.ids[0] },
+        { action: "update", travellerId: f.ids[1] },
+      ]);
+      expect(await commitRows(f, rows)).toMatchObject({ created: 0, failed: 0, updated: 2 });
+      // What staff wrote stays as they wrote it.
+      const [, kept] = await passportsOf(f);
+      expect(decryptPassportDetails(kept?.encryptedPayload ?? "")?.number).toBe("Y-7654321");
+    }
+  );
+
+  test("Two guests whose numbers differ by a dash both stay as they are, and are counted", async () => {
+    const f = await setup(
+      asBefore(ANNA),
+      { ...asBefore(DASHED), fullName: "SECOND GUEST", importKey: "passport:Y-7654321" },
+      asBefore(BOB)
+    );
+    const [guests, dryRun] = await Promise.all([
+      travellersOf(f),
+      f.t.action(internal.crm.personalHashRebuild.dryRun, { secret: SECRET }),
+    ]);
+    expect(dryRun).toMatchObject({ numbersNotOpened: 0, numbersWrittenTwice: 1 });
+    const done = await f.t.action(internal.crm.personalHashRebuild.rebuildAll, { secret: SECRET });
+    expect(done).toMatchObject({ isDone: true, numbersWrittenTwice: 1 });
+    const saved = await passportsOf(f);
+    expect(saved.map(({ passportNumberHash }) => passportNumberHash)).toEqual(
+      ["Y7654321", "Y-7654321", "X0000001"].map(keyedHash)
+    );
+    const asStaffSee = ({
+      importKey: _key,
+      importedValues: _values,
+      ...guest
+    }: Doc<"travellers">) => guest;
+    expect((await travellersOf(f)).map(asStaffSee)).toEqual(guests.map(asStaffSee));
+    // A sheet still tells the two apart by their names, and adds neither again.
+    const rows = [
+      sheetRow("ERIKSSON", "ANNA", "Y7654321"),
+      sheetRow("SECOND", "GUEST", "Y-7654321"),
+    ];
+    expect(await commitRows(f, rows.slice(0, 1))).toMatchObject({ created: 0, updated: 1 });
+    expect(await commitRows(f, rows.slice(1))).toMatchObject({ created: 0, updated: 1 });
+    expect(await travellersOf(f)).toHaveLength(3);
+  });
+
+  test("A number that does not open keeps its old hash, keyed, and is counted", async () => {
+    const f = await setup(asBefore(BOB));
+    await f.t.run(async (ctx) => {
+      const [details] = await ctx.db.query("passportDetails").collect();
+      if (details) {
+        await ctx.db.patch("passportDetails", details._id, { encryptedPayload: "not:a:payload" });
+      }
+    });
+    const dryRun = await f.t.action(internal.crm.personalHashRebuild.dryRun, { secret: SECRET });
+    expect(dryRun).toMatchObject({ numbersNotOpened: 1 });
+    await rebuildAll(f);
+    expect((await passportsOf(f))[0]?.passportNumberHash).toBe(keyedHash("X0000001"));
   });
 
   test("Finds an old guest by number before the rebuild has run, too", async () => {
@@ -274,7 +357,13 @@ describe("rebuilding the plain hashes", () => {
       passports: 2,
       receipts: 1,
     };
-    expect(await dryRun()).toEqual({ messagesToRead: 0, unknownIds: 0, wouldChange });
+    const nothingToSay = {
+      messagesToRead: 0,
+      numbersNotOpened: 0,
+      numbersWrittenTwice: 0,
+      unknownIds: 0,
+    };
+    expect(await dryRun()).toEqual({ ...nothingToSay, wouldChange });
     expect(await everything(f)).toEqual(before);
 
     expect((await rebuildAll(f)).changed).toBe(13);
@@ -365,7 +454,14 @@ describe("rebuilding the plain hashes", () => {
     expect(await command).toEqual({
       changed: 10,
       isDone: true,
-      left: { messagesToRead: 0, unknownIds: 0, wouldChange: none },
+      left: {
+        messagesToRead: 0,
+        numbersNotOpened: 0,
+        numbersWrittenTwice: 0,
+        unknownIds: 0,
+        wouldChange: none,
+      },
+      numbersWrittenTwice: 0,
       secondsImportsRefused: expect.any(Number),
       secondsWaited: 1,
     });

@@ -159,11 +159,9 @@ export const keyedHash = (text: string) => keyedHashOfPlain(plainHash(text));
 
 /** What is stored beside a passport's encrypted number: its keyed hash and its last four characters. */
 export function passportNumberFacts(number: string | undefined) {
-  return number
-    ? {
-        lastFour: passportLastFour(number),
-        passportNumberHash: keyedHash(normalizePassportNumber(number)),
-      }
+  const compared = normalizePassportNumber(number ?? "");
+  return compared
+    ? { lastFour: passportLastFour(compared), passportNumberHash: keyedHash(compared) }
     : {};
 }
 

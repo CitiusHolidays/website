@@ -18,6 +18,8 @@ import { patchWithE2eOwnership } from "./lib/e2eOwnership";
  */
 export const earlierRowValuesValidator = v.object({
   importKey: v.optional(v.string()),
+  /** Of the number with its dashes, which are no part of it any more. */
+  passportNumberDashedHash: v.optional(v.string()),
   passportNumberHash: v.optional(v.string()),
   passportNumberSpacedHash: v.optional(v.string()),
 });
@@ -40,6 +42,7 @@ export const passportHashesOf = (row: {
     row.passportNumberSpacedHash,
     row.earlier?.passportNumberHash,
     row.earlier?.passportNumberSpacedHash,
+    row.earlier?.passportNumberDashedHash,
   ]);
 
 /** A stored number hash as it is stored now, for comparing it with a number that was opened. */

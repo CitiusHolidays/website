@@ -309,20 +309,25 @@ describe("two rows of one sheet that share a passport number, one with a space",
     SURNAME: "FILLER",
   });
 
-  const sheet = (...cells: Record<string, string>[]) => {
-    const parsed = parsePassportWorkbook({
-      SheetNames: ["Passport"],
-      Sheets: {
-        Passport: [
-          PASSPORT_EXPORT_HEADERS,
-          ...cells.map((row) => PASSPORT_EXPORT_HEADERS.map((header) => row[header] ?? "")),
-        ],
-      },
+  /**
+   * The rows as the server may get them. The window lists the second row with one number as a
+   * duplicate, however it is written, so each row is read from a sheet of its own, at its own place.
+   */
+  const sheet = (...cells: Record<string, string>[]) =>
+    cells.flatMap((row, index): SheetRow[] => {
+      const parsed = parsePassportWorkbook({
+        SheetNames: ["Passport"],
+        Sheets: {
+          Passport: [
+            PASSPORT_EXPORT_HEADERS,
+            ...Array.from({ length: index }, () => PASSPORT_EXPORT_HEADERS.map(() => "")),
+            PASSPORT_EXPORT_HEADERS.map((header) => row[header] ?? ""),
+          ],
+        },
+      });
+      expect(parsed).toMatchObject({ errors: [], skipped: [] });
+      return parsed.rows.map(toPassengerImportInput);
     });
-    expect(parsed).toMatchObject({ errors: [], skipped: [] });
-    const rows: SheetRow[] = parsed.rows.map(toPassengerImportInput);
-    return rows;
-  };
 
   const twoAnnas = () =>
     setup(

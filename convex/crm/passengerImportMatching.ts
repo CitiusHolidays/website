@@ -77,15 +77,16 @@ export interface SheetMatchingResult {
 export function wasIntroducedForName(
   introducedPassports: readonly IntroducedPassport[],
   holder: Guest,
-  passportNumberHash: string | undefined,
+  number: Pick<SheetPassportNumber, "passportNumberHash" | "passportNumberSpacedHash">,
   names: TravellerIdentity
 ) {
+  // An import of before kept the hash of the number as it was typed.
+  const hashes = [number.passportNumberHash, number.passportNumberSpacedHash];
   return (
-    passportNumberHash !== undefined &&
+    number.passportNumberHash !== undefined &&
     introducedPassports.some(
       (introduced) =>
-        introduced.travellerId === holder._id &&
-        introduced.passportNumberHash === passportNumberHash
+        introduced.travellerId === holder._id && hashes.includes(introduced.passportNumberHash)
     ) &&
     !sameTravellerName(holder, names)
   );
@@ -181,11 +182,9 @@ export function guestsByNumber(
     return possible.filter((_guest, position) => hashes[position] === passportNumberHash);
   };
   return async (number: SheetPassportNumber, names?: TravellerIdentity) => {
-    const { passportNumberHash } = number;
     const known = knownHolders(number);
     const eligible = (holder: Guest) =>
-      names === undefined ||
-      !wasIntroducedForName(introducedPassports, holder, passportNumberHash, names);
+      names === undefined || !wasIntroducedForName(introducedPassports, holder, number, names);
     const eligibleKnown = [...new Map(known.map((holder) => [holder._id, holder])).values()].filter(
       eligible
     );
