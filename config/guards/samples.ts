@@ -1,0 +1,361 @@
+/** Small pieces of code the guards are tried on. Every past fault names where it happened. */
+export interface Sample {
+  /** Other files the piece needs. */
+  beside?: Record<string, string>;
+  code: string;
+  /** The guard that must speak. Left out where silence is right. */
+  guard?: string;
+  /** What the message must say, so that the reader knows the fix. */
+  names?: string;
+  path?: string;
+}
+
+/** The dollar sign of a template inside a piece of code. */
+const D = "$";
+const INVITES = "export const endInviteOnEmailChange = async () => {};";
+
+export const PAST_FAULTS = {
+  "a booking confirmed past its payment rules": {
+    code: `export const confirm = async (ctx, id) => { await ctx.db.patch("bookings", id, { status: "confirmed" }); };`,
+    guard: "booking-money",
+    names: "bookings.ts",
+  },
+  "a customer sign-in looked up without its linked ids, staffPasswordSetup R370-R2-1": {
+    code: `const owns = (ctx, authUserId) => ctx.db.query("bookings").withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId)).first();
+export const check = async (ctx, staff) => await owns(ctx, staff.authUserId);`,
+    guard: "linked-identities",
+    names: "linkedIdentities(ctx, id)",
+  },
+  "a date rolled over, 357 F4": {
+    code: `export const expiry = (day: string) => new Date(\`${D}{day}T00:00:00Z\`).getTime();`,
+    guard: "raw-date-parse",
+    names: "calendarDayMs",
+  },
+  "a file name with no limit, app-points R2 F1": {
+    code: `import { mutation } from "../_generated/server"; import { v } from "convex/values";
+export const start = mutation({ args: { fileName: v.string(), size: v.number() }, handler: async (ctx, args) => { await ctx.db.insert("attachments", { fileName: args.fileName }); } });`,
+    guard: "bounded-text",
+    names: "boundedFileName",
+  },
+  "a file type with no limit, app-points R2 F1": {
+    code: `import { action } from "../_generated/server"; import { v } from "convex/values";
+export const send = action({ args: { mimeType: v.optional(v.string()) }, handler: async (ctx, { mimeType }) => await ctx.runMutation(save, { mimeType }) });`,
+    guard: "bounded-text",
+  },
+  "a foreign expense shown as INR, AUDIT 5": {
+    code: `import { formatMoney } from "@convex/lib/money";
+export const Cell = ({ row }) => <td>{formatMoney(row.amount)}</td>;`,
+    guard: "row-currency",
+    names: "row.currency",
+    path: "src/components/portal/ExpenseCell.tsx",
+  },
+  "a local clock hid the clock-out button, 361 F1": {
+    code: `export const today = (now: Date) => \`${D}{now.getFullYear()}-${D}{now.getMonth() + 1}-${D}{now.getDate()}\`;`,
+    guard: "local-clock",
+    names: "indiaCalendarDate",
+    path: "src/lib/portal/localToday.ts",
+  },
+  "a metric grouped by UTC day, REPORT-crm F10": {
+    code: "export const utcDay = (timestamp: number) => new Date(timestamp).toISOString().slice(0, 10);",
+    guard: "utc-day",
+    names: "indiaCalendarDate",
+  },
+  "a passenger sheet changed a phone and left the invite open, msg F1": {
+    code: `import { patchWithE2eOwnership } from "./lib/e2eOwnership";
+function fromRow(row) { const patch = { updatedAt: 1 }; addGiven(patch, { contactNo: row.contactNo }); return patch; }
+function addGiven(patch, fields) { for (const [field, value] of Object.entries(fields)) { if (value) { patch[field] = value; } } }
+export const save = async (ctx, id, row) => { const patch = fromRow(row); await patchWithE2eOwnership(ctx, "travellers", id, patch); };`,
+    guard: "traveller-contact",
+    names: "convex/crm/travellers.ts",
+  },
+  "a payment failure nobody saw": {
+    code: "export async function pay(link) { try { await recordPayment(link); await submitPayment(link); } catch { return null; } }",
+    guard: "silent-failure",
+    names: "toast.error",
+    path: "src/lib/paymentLinks/pay.ts",
+  },
+  "a pipeline move that failed without a word, AUDIT 2": {
+    code: `export const Card = ({ moveCard, id }) => <button onClick={() => { updateStage({ id }).catch(() => undefined); }} type="button">Move</button>;`,
+    guard: "silent-failure",
+    path: "src/components/portal/Card.tsx",
+  },
+  "a retention job that worked out the trip's end itself, d30af01dc": {
+    code: "export const isOver = (batch, job, cutoff) => (batch.travelEndDate || job.travelEndDate) < cutoff;",
+    guard: "trip-end",
+    names: "travellerTripEndDate",
+    path: "convex/crm/passportNameScanRetention.ts",
+  },
+  "a sheet raised Total Seats past the PNR's rules, 364 F1": {
+    code: `export const grow = async (ctx, pnr, issued) => { await ctx.db.patch("pnrs", pnr._id, { totalSeats: Math.max(pnr.totalSeats, issued) }); };`,
+    guard: "pnr-total-seats",
+    names: "handleUpdatePnr",
+  },
+  "a time limit Convex's runtime lacks, msg note on sentApi": {
+    code: `import { action } from "../_generated/server";
+export const ping = action({ args: {}, handler: async () => { await fetch("https://api.sent.dm", { signal: AbortSignal.timeout(1000) }); } });`,
+    guard: "convex-runtime",
+    names: "use node",
+  },
+  "an approval email in fixed rupees, AUDIT 5": {
+    code: `export const line = (expense) => \`Expense of ₹${D}{expense.amount.toLocaleString()} needs approval\`;`,
+    guard: "row-currency",
+  },
+  "bytes kept with Buffer in the default runtime": {
+    code: `import { mutation } from "../_generated/server";
+export const keep = mutation({ args: {}, handler: async () => Buffer.from("a").toString("base64") });`,
+    guard: "convex-runtime",
+  },
+  "dates cleared on a Job Card, 02a1dd160": {
+    code: `export const postpone = async (ctx, id) => { await ctx.db.patch("jobCards", id, { travelStartDate: "", travelEndDate: "" }); };`,
+    guard: "job-card-dates",
+    names: "jobCardCommands.ts",
+  },
+  "dates typed onto a batch from another form, d30af01dc": {
+    code: `export const move = async (ctx, id, date) => { await ctx.db.patch("travelBatches", id, { travelEndDate: date }); };`,
+    guard: "batch-dates",
+  },
+  "points kept under one sign-in id, game F6": {
+    code: `export const visits = async (ctx, identity) => await ctx.db.query("sacredBharatVisits").withIndex("by_authUserId", (q) => q.eq("authUserId", identity.subject)).collect();`,
+    guard: "linked-identities",
+    names: "authorizedCustomerIdentityIds",
+  },
+  "status changed on a decided order, REPORT-wave F11": {
+    code: `export const setStatus = async (ctx, id, status) => { await ctx.db.patch("queries", id, { contractingStatus: status }); };`,
+    guard: "order-status",
+    names: "queryCommands.ts",
+  },
+} satisfies Record<string, Sample>;
+
+export const WORKAROUNDS = {
+  "a formatter under another name": {
+    code: `import { formatMoney as money } from "../lib/money"; export const words = (row) => { const { amount } = row; return money(amount, "INR"); };`,
+    guard: "row-currency",
+  },
+  "a helper that takes any fields": {
+    code: `export const patchAny = async (ctx, id, patch: Partial<Doc<"invoices">>) => { await ctx.db.patch("invoices", id, patch); };`,
+    guard: "invoice-money",
+    names: "hides its fields",
+  },
+  "a noop handler": {
+    code: "const noop = () => {}; export const go = (id) => { deleteTicket(id).catch(noop); };",
+    guard: "silent-failure",
+    path: "src/lib/portal/noop.ts",
+  },
+  "a patch built step by step": {
+    code: `export const link = async (ctx, id, next) => { const patch: RuntimeObject = {}; patch["authUserId"] = next; await ctx.db.patch("staffUsers", id, patch); };`,
+    guard: "staff-sign-in",
+  },
+  "a patch filled from a list of names": {
+    code: `export const seat = async (ctx, id, seatNumber) => { const patch = {}; for (const [field, value] of Object.entries({ seatNumber })) { patch[field] = value; } await ctx.db.patch("tickets", id, patch); };`,
+    guard: "ticket-seats",
+  },
+  "a sign-in id renamed on the way": {
+    code: `export const mine = async (ctx, identity) => { const me = identity.subject; return await ctx.db.query("bookings").withIndex("by_userId", (q) => q.eq("userId", me)).collect(); };`,
+    guard: "linked-identities",
+  },
+  "a table held in a constant": {
+    code: `const TABLE = "invoices"; export const settle = async (ctx, id) => { await ctx.db.patch(TABLE, id, { receivedAmount: 5 }); };`,
+    guard: "invoice-money",
+  },
+  "a table nobody can name": {
+    code: "export const patchIn = async (ctx, table, id, value) => { await ctx.db.patch(table, id, value); };",
+    guard: "unnamed-table",
+  },
+  "a UTC day through a constant and split": {
+    code: `export const day = (at: number) => { const iso = new Date(at).toISOString(); return iso.split("T")[0]; };`,
+    guard: "utc-day",
+  },
+  "a wrapper spreads the fields in": {
+    code: `import { patchWithE2eOwnership as write } from "./lib/e2eOwnership"; const fields = (n) => ({ issuedSeats: n });
+export const set = async (ctx, id, n) => { await patchWithE2eOwnership(ctx, "pnrs", id, { ...fields(n), updatedAt: 1 }); };`,
+    guard: "pnr-issued-seats",
+  },
+  "a wrapper with a name that does not say it writes": {
+    beside: {
+      "convex/lib/keep.ts": "export const keep = async (_ctx, _table, _id, _value) => {};\n",
+    },
+    code: `import { keep } from "../lib/keep"; export const set = async (ctx, id) => { await keep(ctx, "pnrs", id, { issuedSeats: 3 }); };`,
+    guard: "pnr-issued-seats",
+  },
+  "Date parse taken apart": {
+    code: "const { parse } = Date; export const when = (text: string) => parse(text);",
+    guard: "raw-date-parse",
+  },
+  "Date parse under another name": {
+    code: "const read = Date.parse; export const when = (text: string) => read(text);",
+    guard: "raw-date-parse",
+  },
+  "the database taken out of ctx": {
+    code: `export const pay = async (ctx, id) => { const { db: store } = ctx; await store.patch("paymentLinks", id, { status: "paid" }); };`,
+    guard: "payment-link-money",
+  },
+  "the invoice deleted elsewhere": {
+    code: `export const drop = async (ctx, id) => { await ctx.db.delete("invoices", id); };`,
+    guard: "record-deletes",
+  },
+  "the trip's dates taken apart in a retention job": {
+    code: "export const end = (job) => { const { travelEndDate } = job; return travelEndDate; };",
+    guard: "trip-end",
+    path: "convex/crm/retention/apart.ts",
+  },
+  "the write method kept for later": {
+    code: "export const later = (ctx) => { const write = ctx.db.patch; return write; };",
+    guard: "unnamed-table",
+  },
+} satisfies Record<string, Sample>;
+
+export const CORRECT_CODE = {
+  "a booking read by every linked id": {
+    code: `export const mine = async (ctx, identity) => { const ids = await authorizedCustomerIdentityIds(ctx, identity); return await Promise.all(ids.map((id) => ctx.db.query("bookings").withIndex("by_userId", (q) => q.eq("userId", id)).collect())); };`,
+  },
+  "a booking's own note": {
+    code: `export const note = async (ctx, id, text) => { await ctx.db.patch("bookings", id, { note: text }); };`,
+  },
+  "a day counted in India": {
+    code: `import { indiaCalendarDate, shiftCalendarDate } from "./referenceTimePolicy"; export const nextWeek = (now: number) => shiftCalendarDate(indiaCalendarDate(now), 7);`,
+  },
+  "a day worked out with Date.UTC": {
+    code: "export const lastDay = (year: number, month: number) => new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);",
+  },
+  "a failed close that the code after it reads": {
+    code: `export const close = async (link) => { const reply = await cancelLink(link).catch(() => null); return reply ?? "unknown"; };`,
+    path: "src/lib/paymentLinks/close.ts",
+  },
+  "a failure shown": {
+    code: `export const go = (id) => { deleteTicket(id).catch((error) => toast.error(mapMutationError(error, "Unable to delete."))); };`,
+    path: "src/lib/portal/shown.ts",
+  },
+  "a failure that is right to pass over, with the reason": {
+    code: `export async function warm(id) { try { await saveWarmCopy(id); } catch { // The page makes its own copy when this one is missing.
+} }`,
+    path: "src/lib/portal/reason.ts",
+  },
+  "a failure thrown on": {
+    code: `export async function save(row) { try { await saveRow(row); } catch (error) { throw new Error("Not saved", { cause: error }); } }`,
+    path: "src/lib/portal/thrown.ts",
+  },
+  "a fixed time written out": {
+    code: `export const LAUNCH = Date.parse("2026-12-01T06:00:00Z");`,
+  },
+  "a helper lookup called for each id": {
+    code: `const profileOf = (ctx, authUserId) => ctx.db.query("userProfiles").withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId)).first();
+export const all = async (ctx, identityIds) => await Promise.all(identityIds.map((id) => profileOf(ctx, id)));`,
+  },
+  "a helper only Node actions use": {
+    beside: {
+      "convex/crm/nodeOnlyAction.ts": `"use node";\nimport { bytesOf } from "./nodeOnlyHelper";\nexport const run = bytesOf;\n`,
+    },
+    code: "export const bytesOf = (text: string) => Buffer.from(text);",
+    path: "convex/crm/nodeOnlyHelper.ts",
+  },
+  "a lookup by a fixed test id": {
+    code: `export const seed = (ctx) => ctx.db.query("userProfiles").withIndex("by_authUserId", (q) => q.eq("authUserId", "seed-user")).first();`,
+  },
+  "a loop over every id": {
+    code: `export const erase = async (ctx, ids) => { for (const id of ids) { await ctx.db.query("bookings").withIndex("by_userId", (q) => q.eq("userId", id)).first(); } };`,
+  },
+  "a name limited by a helper here": {
+    code: `import { mutation } from "../_generated/server"; import { v } from "convex/values";
+function cleanName(name: string) { const text = name.trim(); if (text.length > 80) { throw new Error("Too long"); } return text; }
+export const make = mutation({ args: { name: v.string() }, handler: async (ctx, args) => await ctx.db.insert("offices", { name: cleanName(args.name) }) });`,
+  },
+  "a name limited where it is saved": {
+    code: `import { mutation } from "../_generated/server"; import { v } from "convex/values";
+export const make = mutation({ args: { name: v.string() }, handler: async (ctx, args) => { const name = args.name.trim(); if (name.length > 80) { return null; } return await ctx.db.insert("offices", { name }); } });`,
+  },
+  "a name through the shared helper": {
+    code: `import { mutation } from "../_generated/server"; import { v } from "convex/values"; import { boundedText } from "../lib/boundedText";
+export const make = mutation({ args: { name: v.string() }, handler: async (ctx, args) => await ctx.db.insert("offices", { name: boundedText(args.name, "The office name") }) });`,
+  },
+  "a new ticket without a seat": {
+    code: `import { insertWithE2eOwnership } from "./lib/e2eOwnership"; export const add = async (ctx) => await insertWithE2eOwnership(ctx, "tickets", { seatNumber: "", ticketStatus: "Issued" });`,
+  },
+  "a picked parameter without the fields": {
+    code: `export const keep = async (ctx, id, patch: Pick<Doc<"travellers">, "hasPassportScan">) => { await ctx.db.patch("travellers", id, { ...patch, updatedAt: 1 }); };`,
+  },
+  "a rename that only shares a word": {
+    code: "export const patchNotes = (row) => ({ ...row, contactNo: row.contactNo });",
+  },
+  "a retention job that asks for the trip's end": {
+    code: `import { travellerTripEndDate } from "./lib/retentionSchedule"; export const end = (job, batch) => travellerTripEndDate(job, batch);`,
+    path: "convex/crm/retention/scans.ts",
+  },
+  "a rule in the owner's own file": {
+    beside: { "convex/customerTripInvites.ts": INVITES },
+    code: `import { endInviteOnEmailChange } from "../customerTripInvites"; export const edit = async (ctx, id, email) => { await ctx.db.patch("travellers", id, { email }); await endInviteOnEmailChange(); };`,
+    path: "convex/crm/travellers.ts",
+  },
+  "a size and a number are not names": {
+    code: `import { mutation } from "../_generated/server"; import { v } from "convex/values";
+export const make = mutation({ args: { fileSize: v.number(), kind: v.literal("pdf") }, handler: async () => null });`,
+  },
+  "a spread from a helper elsewhere that names none of the fields": {
+    beside: {
+      "convex/crm/editorStamp.ts":
+        "export function editorStamp(access) {\n  return { updatedBy: access.name };\n}\n",
+    },
+    code: `import { editorStamp } from "./editorStamp"; export const tick = async (ctx, id, access) => { await ctx.db.patch("jobCards", id, { done: true, ...editorStamp(access) }); };`,
+  },
+  "a stored time cut to its hour": {
+    code: `export const hour = (at: number) => new Date(at).toISOString().replace("T", " ");`,
+  },
+  "a text helper that cannot fail in silence": {
+    code: "export function readJson(text) { try { return JSON.parse(text); } catch { return null; } }",
+    path: "src/lib/portal/readJson.ts",
+  },
+  "a web API Convex has": {
+    code: `import { action } from "../_generated/server"; export const digest = action({ args: {}, handler: async () => { const bytes = new TextEncoder().encode(process.env.NAME ?? ""); return await crypto.subtle.digest("SHA-256", bytes); } });`,
+  },
+  "a word that is also a Node global": {
+    code: "export const words = (document: { title: string }, window: number) => document.title.repeat(window);",
+  },
+  "an action that says use node": {
+    code: `"use node";\nimport { createHash } from "node:crypto"; export const hash = (text) => createHash("sha256").update(Buffer.from(text)).digest("hex");`,
+  },
+  "an amount in its own currency": {
+    code: `import { formatMoney } from "../lib/money"; export const words = (row) => formatMoney(row.amount, row.currency);`,
+  },
+  "an amount of an invoice": {
+    code: `import { formatMoney } from "../lib/money"; export const words = (row) => formatMoney(row.balanceAmount);`,
+  },
+  "an amount that is a count": {
+    code: `export const words = (row) => \`INR price list, ${D}{row.amount} rows\`;`,
+  },
+  "an invoice total beside its invoices": {
+    code: `import { formatMoney } from "@convex/lib/money"; export const Overdue = ({ data }) => <ul title={formatMoney(data.amount)}>{data.invoices.map((row) => <li key={row.id}>{row.id}</li>)}</ul>;`,
+    path: "src/components/portal/Overdue.tsx",
+  },
+  "money in the currency of the row, by Intl": {
+    code: `export const words = (row) => new Intl.NumberFormat("en-IN", { currency: row.currency, style: "currency" }).format(row.amount);`,
+  },
+  "the only allowed Node module": {
+    code: `import { AsyncLocalStorage } from "node:async_hooks"; export const store = new AsyncLocalStorage();`,
+  },
+  "the time now": {
+    code: "export const age = (at: number) => Date.now() - at;",
+  },
+} satisfies Record<string, Sample>;
+
+export const KNOWN_ESCAPES = {
+  "a date read by a package": {
+    code: `import { parse } from "date-kit"; export const when = (text: string) => parse(text);`,
+  },
+  "a failure kept in a variable nobody reads": {
+    code: "export async function save(row) { let failed; try { await saveRow(row); } catch (error) { failed = error; } }",
+    path: "src/lib/portal/kept.ts",
+  },
+  "a mutation in the owner's file that forgets the rule itself": {
+    code: `export const recount = async (ctx, id) => { await ctx.db.patch("pnrs", id, { issuedSeats: -1 }); };`,
+    path: "convex/crm/ticketStatusPolicy.ts",
+  },
+  "a new wrapper handed the fields in a variable": {
+    code: `import { keep } from "../lib/keep"; export const set = async (ctx, id) => { const next = { issuedSeats: 3 }; await keep(ctx, "pnrs", id, next); };`,
+  },
+  "an amount passed on under a new name": {
+    code: `import { formatMoney } from "../lib/money"; const words = (value) => formatMoney(value); export const line = (row) => words(row.amount);`,
+  },
+  "text called something other than a name": {
+    code: `import { mutation } from "../_generated/server"; import { v } from "convex/values";
+export const make = mutation({ args: { remark: v.string() }, handler: async (ctx, args) => await ctx.db.insert("notes", { remark: args.remark }) });`,
+  },
+} satisfies Record<string, Sample>;

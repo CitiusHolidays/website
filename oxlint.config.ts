@@ -21,7 +21,10 @@ export default defineConfig({
     "tools/oxlint/anti-slop/**",
     "public/photo-booth/vendor/**",
   ],
-  jsPlugins: [{ name: "anti-slop", specifier: "./tools/oxlint/anti-slop/index.ts" }],
+  jsPlugins: [
+    { name: "anti-slop", specifier: "./tools/oxlint/anti-slop/index.ts" },
+    { name: "citius", specifier: "./tools/oxlint/citius/index.ts" },
+  ],
   rules: {
     "anti-slop/no-chained-type-assertions": "error",
     "anti-slop/no-conditional-empty-object-spread": "error",
@@ -38,5 +41,13 @@ export default defineConfig({
     "anti-slop/no-unsafe-dictionary-type": "error",
     "anti-slop/no-widen-then-assert": "error",
     "anti-slop/require-safety-comment-for-type-assertion": "error",
+    "citius/bounded-text": "error",
+    "citius/calendar-dates": "error",
+    "citius/convex-runtime": "error",
+    "citius/linked-identities": "error",
+    "citius/one-owner-writes": "error",
+    "citius/row-currency": "error",
+    "citius/silent-failure": "error",
+    "citius/trip-end": "error",
   },
 });

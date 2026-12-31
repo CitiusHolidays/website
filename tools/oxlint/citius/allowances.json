@@ -1,0 +1,556 @@
+{
+  "booking-money": {
+    "convex/migrations.ts": {
+      "count": 2,
+      "reason": "Brings bookings over from the old site, once."
+    }
+  },
+  "bounded-text": {
+    "convex/crm/dayPlans.ts": {
+      "count": 1,
+      "reason": "Old: the name is stored with no longest length. Staff only."
+    },
+    "convex/crm/expenseAttachments.ts": {
+      "count": 1,
+      "reason": "openPartUpload in convex/lib/partUploads.ts shortens the name with boundedFileName."
+    },
+    "convex/crm/finance.ts": {
+      "count": 2,
+      "reason": "Old: the name is stored with no longest length. Staff only."
+    },
+    "convex/crm/inboundQueryIntents.ts": {
+      "count": 2,
+      "reason": "Old: the name is stored with no longest length. Staff only."
+    },
+    "convex/crm/jobCards.ts": {
+      "count": 11,
+      "reason": "Old: the name is stored with no longest length. Staff only."
+    },
+    "convex/crm/ops.ts": {
+      "count": 4,
+      "reason": "Old: the name is stored with no longest length. Staff only."
+    },
+    "convex/crm/passportActions.ts": {
+      "count": 2,
+      "reason": "Old: the scan's file name and type have no longest length. Staff only."
+    },
+    "convex/crm/proposals.ts": {
+      "count": 2,
+      "reason": "Old: the name is stored with no longest length. Staff only."
+    },
+    "convex/crm/queries.ts": {
+      "count": 4,
+      "reason": "Old: the name is stored with no longest length. Staff only."
+    },
+    "convex/crm/staff.ts": {
+      "count": 2,
+      "reason": "Old: the name is stored with no longest length. Staff only."
+    },
+    "convex/crm/travellers.ts": {
+      "count": 4,
+      "reason": "Old: the name is stored with no longest length. Staff only."
+    },
+    "convex/sacredBharat.ts": {
+      "count": 3,
+      "reason": "KNOWN FAULT: any signed-in customer can store a group or display name of any length. Reported 31 December 2026."
+    },
+    "convex/userProfiles.ts": {
+      "count": 1,
+      "reason": "KNOWN FAULT: any signed-in customer can store a name of any length. Reported 31 December 2026."
+    }
+  },
+  "convex-runtime": {
+    "convex/crm/lib/googleDriveApi.ts": {
+      "count": 1,
+      "reason": "The function that uses it is only called by \"use node\" actions; the default runtime imports constants from this file."
+    }
+  },
+  "invoice-money": {
+    "convex/crm/invoiceOutstandingProjection.ts": {
+      "count": 1,
+      "reason": "Fills in hasOutstandingBalance on old invoices. No amount changes."
+    }
+  },
+  "job-card-dates": {
+    "convex/crm/jobCardCreation.ts": {
+      "count": 1,
+      "reason": "Makes the Job Card, with the dates of the confirmed offer."
+    },
+    "convex/crm/tourManagerLegacyNamesMigration.ts": {
+      "count": 1,
+      "reason": "A migration that writes tour manager names only."
+    },
+    "convex/travelBatchSummaryMigration.ts": {
+      "count": 1,
+      "reason": "A migration that writes batch counts only."
+    }
+  },
+  "linked-identities": {
+    "convex/bookingEmails.ts": {
+      "count": 1,
+      "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
+    },
+    "convex/crm/activity.ts": {
+      "count": 1,
+      "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
+    },
+    "convex/crm/commercialFiles.ts": {
+      "count": 2,
+      "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
+    },
+    "convex/crm/expenseApprovalWorkflow.ts": {
+      "count": 1,
+      "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
+    },
+    "convex/crm/fieldPassports.ts": {
+      "count": 1,
+      "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
+    },
+    "convex/crm/jobCardCreation.ts": {
+      "count": 1,
+      "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
+    },
+    "convex/crm/notificationClearing.ts": {
+      "count": 1,
+      "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
+    },
+    "convex/crm/notificationReads.ts": {
+      "count": 2,
+      "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
+    },
+    "convex/crm/notificationUnreadProjectionMigration.ts": {
+      "count": 1,
+      "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
+    },
+    "convex/crm/rateLimitMaintenance.ts": {
+      "count": 1,
+      "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
+    },
+    "convex/crm/savedViews.ts": {
+      "count": 1,
+      "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
+    },
+    "convex/crm/staff.ts": {
+      "count": 2,
+      "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
+    },
+    "convex/customerApp.ts": {
+      "count": 2,
+      "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
+    },
+    "convex/customerConfirmedTrips.ts": {
+      "count": 1,
+      "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
+    },
+    "convex/lib/authSync.ts": {
+      "count": 1,
+      "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
+    },
+    "convex/lib/partUploads.ts": {
+      "count": 1,
+      "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
+    },
+    "convex/lib/sacredBharatGuestMerge.ts": {
+      "count": 4,
+      "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
+    },
+    "convex/lib/sacredBharatLeaderboard.ts": {
+      "count": 4,
+      "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
+    },
+    "convex/lib/staffAuthRepair.ts": {
+      "count": 3,
+      "reason": "Compares one exact sign-in id with the staff record on purpose, to find broken links."
+    },
+    "convex/migrations.ts": {
+      "count": 1,
+      "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
+    },
+    "convex/sacredBharat.ts": {
+      "count": 2,
+      "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
+    },
+    "convex/sacredBharatGroups.ts": {
+      "count": 5,
+      "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
+    },
+    "convex/sacredBharatLeaderboard.ts": {
+      "count": 3,
+      "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
+    },
+    "convex/userProfiles.ts": {
+      "count": 1,
+      "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
+    }
+  },
+  "local-clock": {
+    "convex/crm/leavePolicy.ts": {
+      "count": 4,
+      "reason": "Leave days read at local noon, the same in both copies of the policy. Change them together."
+    },
+    "convex/lib/formatDate.ts": {
+      "count": 1,
+      "reason": "Makes and shows a day on the same clock, so the zone cancels out."
+    },
+    "src/components/account/accountPresentation.js": {
+      "count": 1,
+      "reason": "Makes and shows a day on the same clock, so the zone cancels out."
+    },
+    "src/components/layout/Footer.js": {
+      "count": 1,
+      "reason": "The year in the copyright line."
+    },
+    "src/components/portal/dashboard/dashboardGreeting.js": {
+      "count": 1,
+      "reason": "Good morning or good evening goes by the reader's own clock on purpose."
+    },
+    "src/components/portal/workspace/usePortalReferenceClock.ts": {
+      "count": 4,
+      "reason": "Old: counts days on the reader's own clock, which is India time for staff. Move to the India-day helper when next edited."
+    },
+    "src/data/yearsInBusiness.mjs": {
+      "count": 3,
+      "reason": "Whole years in business, where one day does not matter."
+    },
+    "src/lib/formatDate.js": {
+      "count": 3,
+      "reason": "Makes and shows a day on the same clock, so the zone cancels out."
+    },
+    "src/lib/portal/dayGroups.ts": {
+      "count": 3,
+      "reason": "Old: counts days on the reader's own clock, which is India time for staff. Move to the India-day helper when next edited."
+    },
+    "src/lib/portal/leavePolicy.js": {
+      "count": 4,
+      "reason": "Leave days read at local noon, the same in both copies of the policy. Change them together."
+    },
+    "src/lib/portal/listFilterConfig.js": {
+      "count": 1,
+      "reason": "Old: counts days on the reader's own clock, which is India time for staff. Move to the India-day helper when next edited."
+    },
+    "src/lib/portal/queryListPresentation.ts": {
+      "count": 2,
+      "reason": "Old: counts days on the reader's own clock, which is India time for staff. Move to the India-day helper when next edited."
+    },
+    "src/lib/portal/workbookAdapter.ts": {
+      "count": 6,
+      "reason": "Excel's own day numbers, made and read on one clock."
+    }
+  },
+  "order-status": {
+    "convex/crm/closedLeadStageMigration.ts": {
+      "count": 1,
+      "reason": "A migration that marks closed leads as lost."
+    },
+    "convex/crm/proposalHandoffCommands.ts": {
+      "count": 1,
+      "reason": "Sending a proposal moves Contracting to Proposal sent, with the same stamps."
+    },
+    "convex/crm/proposalWriteCommands.ts": {
+      "count": 1,
+      "reason": "Starting a proposal moves Contracting to Proposal in progress, with the same stamps."
+    },
+    "convex/crm/queryCreation.ts": {
+      "count": 1,
+      "reason": "Makes the order, with its first statuses."
+    },
+    "convex/crm/queryTeamAssignment.ts": {
+      "count": 1,
+      "reason": "Naming a Contracting SPOC moves the status, with the same stamps."
+    },
+    "convex/crm/salesPipelineCommands.ts": {
+      "count": 1,
+      "reason": "Moving a card on the Pipeline, with the board's own checks and the same stamps."
+    }
+  },
+  "payment-link-money": {
+    "convex/crm/paymentLinks.ts": {
+      "count": 2,
+      "reason": "Makes a link and closes it. Money received goes through the ledger."
+    }
+  },
+  "pnr-issued-seats": {
+    "convex/crm/importProcessor.ts": {
+      "count": 1,
+      "reason": "Second path: the passenger import, which recounts the issued tickets."
+    },
+    "convex/crm/pnrSeatRecount.ts": {
+      "count": 1,
+      "reason": "The recount that repairs old numbers from the tickets themselves."
+    }
+  },
+  "pnr-total-seats": {
+    "convex/crm/importProcessor.ts": {
+      "count": 2,
+      "reason": "Second path: the passenger import, which raises Total Seats to fit the tickets it brings."
+    }
+  },
+  "raw-date-parse": {
+    "convex/crm/bookingFlights.ts": {
+      "count": 1,
+      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    },
+    "convex/crm/dashboard.ts": {
+      "count": 2,
+      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    },
+    "convex/crm/dashboardHomeReads.ts": {
+      "count": 1,
+      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    },
+    "convex/crm/figureLists.ts": {
+      "count": 1,
+      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    },
+    "convex/crm/leavePolicy.ts": {
+      "count": 6,
+      "reason": "Leave days read at local noon, the same in both copies of the policy. Change them together."
+    },
+    "convex/crm/lib/validators.ts": {
+      "count": 1,
+      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    },
+    "convex/crm/metricAggregates.ts": {
+      "count": 1,
+      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    },
+    "convex/crm/passengerImportMatching.ts": {
+      "count": 1,
+      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    },
+    "convex/crm/passportExpiry.ts": {
+      "count": 1,
+      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    },
+    "convex/crm/travellerAppParts.ts": {
+      "count": 1,
+      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    },
+    "convex/lib/bookingEmailContent.ts": {
+      "count": 1,
+      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    },
+    "convex/lib/bootstrapAuthority.ts": {
+      "count": 1,
+      "reason": "Reads an expiry an administrator types into the deployment settings, not a day."
+    },
+    "convex/lib/customerTripDetails.ts": {
+      "count": 1,
+      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    },
+    "convex/lib/formatDate.ts": {
+      "count": 1,
+      "reason": "Shows text it cannot read as it was given, by design."
+    },
+    "convex/lib/postTourReportContent.ts": {
+      "count": 1,
+      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    },
+    "src/components/account/accountPresentation.js": {
+      "count": 1,
+      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    },
+    "src/components/portal/dashboard/HomeTrendChart.js": {
+      "count": 1,
+      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    },
+    "src/components/portal/dashboard/homeFormat.js": {
+      "count": 2,
+      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    },
+    "src/components/portal/paymentLinks/PaymentLinkRow.tsx": {
+      "count": 2,
+      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    },
+    "src/components/portal/paymentLinks/usePaymentLinkActions.ts": {
+      "count": 1,
+      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    },
+    "src/components/portal/travel/schedule/trips.ts": {
+      "count": 1,
+      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    },
+    "src/components/portal/travellerApp/parts/checklist/phoneList.ts": {
+      "count": 1,
+      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    },
+    "src/components/portal/travellerApp/parts/day-plan/planEdits.ts": {
+      "count": 1,
+      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    },
+    "src/components/portal/travellerApp/parts/day-plan/planWords.ts": {
+      "count": 1,
+      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    },
+    "src/components/portal/travellerApp/parts/invites/inviteWords.ts": {
+      "count": 2,
+      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    },
+    "src/components/portal/workspace/admin/leaveViewModel.ts": {
+      "count": 2,
+      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    },
+    "src/lib/formatDate.js": {
+      "count": 2,
+      "reason": "Shows text it cannot read as it was given, by design."
+    },
+    "src/lib/portal/bookingFlights.ts": {
+      "count": 1,
+      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    },
+    "src/lib/portal/contractingListPresentation.ts": {
+      "count": 1,
+      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    },
+    "src/lib/portal/jobCardListPresentation.ts": {
+      "count": 1,
+      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    },
+    "src/lib/portal/leavePolicy.js": {
+      "count": 6,
+      "reason": "Leave days read at local noon, the same in both copies of the policy. Change them together."
+    },
+    "src/lib/portal/passportExpiry.js": {
+      "count": 2,
+      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    },
+    "src/lib/portal/paymentLinkPresentation.ts": {
+      "count": 2,
+      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    },
+    "src/lib/portal/periodFilter.js": {
+      "count": 3,
+      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    },
+    "src/lib/portal/portalNavDueSoon.ts": {
+      "count": 1,
+      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    },
+    "src/lib/portal/proposalListPresentation.ts": {
+      "count": 1,
+      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    },
+    "src/lib/portal/travelCalendar.ts": {
+      "count": 1,
+      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    }
+  },
+  "record-deletes": {
+    "convex/crm/retention/financialRecords.ts": {
+      "count": 2,
+      "reason": "Deletes invoices and links when the keeping time is over, with their facts and notices."
+    }
+  },
+  "row-currency": {
+    "src/components/portal/dashboard/HomeOverdue.js": {
+      "count": 1,
+      "reason": "A total of invoices, which are always in rupees."
+    }
+  },
+  "silent-failure": {
+    "src/components/portal/PortalShell.tsx": {
+      "count": 1,
+      "reason": "A notice that stays unread is still in the list to press again."
+    }
+  },
+  "staff-sign-in": {
+    "convex/crm/externalTourManagerProfiles.ts": {
+      "count": 1,
+      "reason": "Makes the login of an external tour manager, after refusing an email a staff member has."
+    },
+    "convex/crm/staffImport.ts": {
+      "count": 2,
+      "reason": "Second path: the staff import, which matches people by their email."
+    },
+    "convex/crm/staffPasswordSetup.ts": {
+      "count": 1,
+      "reason": "Unlinks the old sign-in after an email correction, once it has checked who else holds it."
+    },
+    "convex/crm/staffWorkbookUpdates.ts": {
+      "count": 2,
+      "reason": "Second path: the staff workbook, which matches people by their email."
+    },
+    "convex/lib/staffAuthRepair.ts": {
+      "count": 1,
+      "reason": "The reviewed repair of broken sign-in links."
+    }
+  },
+  "ticket-seats": {
+    "convex/crm/ticketCommands.ts": {
+      "count": 2,
+      "reason": "Second path: the seat typed on a ticket, checked by assertTicketSeatIsFree."
+    }
+  },
+  "traveller-contact": {
+    "convex/crm/importProcessor.ts": {
+      "count": 2,
+      "reason": "Second path: the passenger import writes a guest's phone. The message branch ends old invites here."
+    },
+    "convex/crm/passportDetailsWrite.ts": {
+      "count": 1,
+      "reason": "Takes any traveller field, and its callers send passport fields and names only."
+    },
+    "convex/crm/retention/travellers.ts": {
+      "count": 1,
+      "reason": "Erases the phone and email when the keeping time is over."
+    }
+  },
+  "utc-day": {
+    "convex/crm/dashboard.ts": {
+      "count": 1,
+      "reason": "Follows the UTC day of metricProjection.ts on purpose. Change both together."
+    },
+    "convex/crm/expenseCommands.ts": {
+      "count": 1,
+      "reason": "KNOWN FAULT: an expense without a date gets the UTC day. Reported 31 December 2026."
+    },
+    "convex/crm/lib/retentionSchedule.ts": {
+      "count": 1,
+      "reason": "Old: day arithmetic on a value that is already a whole day, written in a way the guard cannot follow."
+    },
+    "convex/crm/metricProjection.ts": {
+      "count": 3,
+      "reason": "KNOWN FAULT: figures are grouped by UTC day, so before 05:30 in India they land a day early. Reported 31 December 2026."
+    },
+    "convex/crm/notificationWorkAudience.ts": {
+      "count": 3,
+      "reason": "KNOWN FAULT: alerts use the UTC day before 05:30 in India. Reported 31 December 2026."
+    },
+    "convex/crm/passengerImportMatching.ts": {
+      "count": 1,
+      "reason": "Old: day arithmetic on a value that is already a whole day, written in a way the guard cannot follow."
+    },
+    "convex/crm/travellerGuardianPolicy.ts": {
+      "count": 1,
+      "reason": "Says it uses the UTC day when a trip has no dates. Asked 31 December 2026."
+    },
+    "convex/crm/workflowNudges.ts": {
+      "count": 3,
+      "reason": "KNOWN FAULT: alerts use the UTC day before 05:30 in India. Reported 31 December 2026."
+    },
+    "convex/customerJourneyModel.ts": {
+      "count": 1,
+      "reason": "Old: the UTC day for a customer's journey. Not proven wrong for a customer abroad."
+    },
+    "convex/lib/customerTripDetails.ts": {
+      "count": 1,
+      "reason": "Old: day arithmetic on a value that is already a whole day, written in a way the guard cannot follow."
+    },
+    "src/components/portal/postTour/TravelerFeedbackPanel.tsx": {
+      "count": 1,
+      "reason": "KNOWN FAULT, small: shows the UTC day of a stored time."
+    },
+    "src/components/portal/postTour/reportQuestions.ts": {
+      "count": 1,
+      "reason": "KNOWN FAULT, small: shows the UTC day of a stored time."
+    },
+    "src/components/portal/travellerApp/parts/day-plan/planEdits.ts": {
+      "count": 1,
+      "reason": "Old: day arithmetic on a value that is already a whole day, written in a way the guard cannot follow."
+    },
+    "src/lib/portal/travelCalendar.ts": {
+      "count": 1,
+      "reason": "Old: day arithmetic on a value that is already a whole day, written in a way the guard cannot follow."
+    }
+  }
+}

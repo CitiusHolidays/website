@@ -24,6 +24,7 @@ instead of silently choosing a behavior change.
 | Public website, Concierge, contact, policy, MICE, pilgrimage, or visual-identity work | `CONTEXT.md`, the relevant public design/brand document, and focused behavior or mounted tests |
 | Release, deploy, environment, Vercel, Convex target, E2E, browser proof, or rollback work | `RELEASE.md`, `config/environment.manifest.json`, `docs/LOCAL_DEV.md`, `docs/E2E_TESTING.md`, `docs/BROWSER_SMOKE.md`, and the local `verify-citius` skill for driving a local instance |
 | Issue, ticket, Wayfinder map, or planning-evidence work | `docs/agents/issue-tracker.md` and `docs/PLAN_MAP.md`; GitHub is canonical and `.scratch/` is local evidence |
+| A guard stopped your change, a lint message that names `docs/agents/guards.md`, or whether a second reader is needed | `docs/agents/guards.md` |
 | Repository health, lint, dead code, hooks, or command discovery | `AGENTS.md`, `package.json`, `docs/DEAD_CODE_INVENTORY.md`, and `docs/LOCAL_DEV.md` |
 
 ## Root-rule trace
