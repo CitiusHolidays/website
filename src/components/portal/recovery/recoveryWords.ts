@@ -109,17 +109,22 @@ function exportTitle(subject: string | null) {
   return `${SHEET_LABELS.get(kind) ?? "Spreadsheet"} export for ${jobCode}`;
 }
 
+const IMPORT_AGAIN =
+  "Import the same sheet again where you first did: in Operations, under Sheets on the trip's page, or on the Ticket Dashboard under More, Import Passengers. Saved rows are not saved twice.";
+/** Only the import itself says why it refuses a row, so this leads there and names the usual one. */
+const PUT_RIGHT_FIRST =
+  "Choose the same sheet on the Job Card: it says beside each row why it is refused. Put that right first, or it is refused again. If the guest has another passport number there, change it on the guest. Then import the sheet; saved rows are not saved twice.";
+
 function stuckWords(kind: RecoveryKind, item: StuckWork) {
-  const { count, state, subject, total } = item;
+  const { count, refused = 0, state, subject, total } = item;
   const stopped = state === "stopped" ? "It stopped without finishing. " : "";
   switch (kind) {
     case "imports":
       return {
-        advice:
-          "Import the same sheet again where you first did: in Operations, under Sheets on the trip's page, or on the Ticket Dashboard under More, Import Passengers. Saved rows are not saved twice.",
+        advice: refused > 0 ? PUT_RIGHT_FIRST : IMPORT_AGAIN,
         linkLabel: "Open the Job Card",
         title: `Import for ${subject}`,
-        words: `${stopped}${figure(count)} of ${counted(total ?? count, "row", "rows")} not saved yet.`,
+        words: `${stopped}${figure(count)} of ${counted(total ?? count, "row", "rows")} not saved yet.${refused > 0 ? ` ${counted(refused, "row was", "rows were")} refused.` : ""}`,
       };
     case "exports":
       return {

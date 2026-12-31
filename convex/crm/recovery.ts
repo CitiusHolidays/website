@@ -38,6 +38,8 @@ const itemValidator = v.object({
   count: v.number(),
   href: v.union(v.string(), v.null()),
   id: v.string(),
+  /** Of an import: the rows it refused. The same sheet is refused again until that is put right. */
+  refused: v.optional(v.number()),
   retry: v.union(
     v.null(),
     v.object({
@@ -120,9 +122,12 @@ async function stuckImport(
   const job = await getVisibleJob(ctx, access, operation.jobCardId);
   return job && !(await isSheetIn(ctx, operation))
     ? {
-        count: operation.remaining,
+        // A row refused for good is done with, though it is not saved either.
+        count:
+          operation.remaining + Math.max(0, operation.failed - operation.errorSummary.retryable),
         href: jobHref(operation.jobCardId),
         id: operation._id,
+        refused: operation.failed,
         // The sheet is only on the person's computer: opening it again imports what is left.
         retry: null,
         state: stopped ? "stopped" : "partly_done",
