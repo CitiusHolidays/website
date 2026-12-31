@@ -95,7 +95,6 @@ function chatPanelHeightClass(isMinimized, avoidsMobileBottomBar) {
 
 export function ChatbotWindow({ avoidsMobileBottomBar = false, isOpen, onClose, openerRef }) {
   const [isMinimized, setIsMinimized] = useState(false);
-  const [isFormOpen, setIsFormOpen] = useState(false);
   const shouldReduceMotion = !!useReducedMotion();
   const closeButtonRef = useRef(null);
   const announcedTerminalKeys = useRef(new Set());
@@ -137,11 +136,7 @@ export function ChatbotWindow({ avoidsMobileBottomBar = false, isOpen, onClose, 
       onClose();
     }
   };
-  const toggleMinimized = () => {
-    setIsMinimized((current) => !current);
-    // The form is not kept while the window is folded.
-    setIsFormOpen(false);
-  };
+  const toggleMinimized = () => setIsMinimized((current) => !current);
   const handleClear = () => {
     announcedTerminalKeys.current.clear();
     clearConversation();
@@ -191,11 +186,9 @@ export function ChatbotWindow({ avoidsMobileBottomBar = false, isOpen, onClose, 
 
       {isMinimized ? null : (
         <div className="flex min-h-0 flex-1 flex-col">
-          {/* The open contact form fills this part and lies over the talk, above the box to type in. */}
-          <div className="relative flex min-h-0 flex-1 flex-col">
+          <ConciergeContactHandoff messages={messages}>
             <div
               className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain"
-              inert={isFormOpen}
               onScroll={handleScroll}
               ref={attach}
             >
@@ -213,11 +206,9 @@ export function ChatbotWindow({ avoidsMobileBottomBar = false, isOpen, onClose, 
                 />
               </div>
             </div>
-
-            <ConciergeContactHandoff messages={messages} onOpenChange={setIsFormOpen} />
-          </div>
+          </ConciergeContactHandoff>
           {TURNSTILE_SITE_KEY ? (
-            <div className="pointer-events-auto absolute inset-x-2 bottom-20 z-10 flex justify-center">
+            <div className="pointer-events-auto absolute inset-x-2 bottom-20 z-10 flex justify-center peer-has-[form]:bottom-11">
               <TurnstileWidget
                 appearance="interaction-only"
                 key={checkKey}

@@ -477,6 +477,14 @@ function InboundHandoffForm({
 function useTripFromTalk(hasTalk, readTalk) {
   const [heard, setHeard] = useState(NOTHING_SAID);
   const [wasFilledIn, setWasFilledIn] = useState(false);
+  const forget = () => {
+    setHeard(NOTHING_SAID);
+    setWasFilledIn(false);
+  };
+  // Forgotten for good: the next message must not bring the old trip back.
+  if (!hasTalk && heard !== NOTHING_SAID) {
+    forget();
+  }
   const said = hasTalk ? heard : NOTHING_SAID;
   return {
     fillIn: (typed, defaultDestination) => ({
@@ -485,10 +493,7 @@ function useTripFromTalk(hasTalk, readTalk) {
       paxCount: typed.paxCount ?? said.paxCount,
       travelStartDate: typed.travelStartDate ?? said.travelStartDate,
     }),
-    forget: () => {
-      setHeard(NOTHING_SAID);
-      setWasFilledIn(false);
-    },
+    forget,
     isFilledIn: hasTalk && wasFilledIn,
     listen: (typed) => {
       const trip = readTalk?.() ?? NOTHING_SAID;
@@ -498,14 +503,30 @@ function useTripFromTalk(hasTalk, readTalk) {
   };
 }
 
+/**
+ * The talk with the contact form under it. Open, the form lies over the talk, which is held still. Its
+ * own place stays as high as the closed button: the talk keeps its size, so it is where it was when the
+ * form closes, and an answer that arrives moves nothing.
+ */
+function OverTheTalk({ children, isOpen, talk }) {
+  return (
+    <div className="peer relative flex min-h-0 flex-1 flex-col">
+      <div className="flex min-h-0 flex-1 flex-col" inert={isOpen}>
+        {talk}
+      </div>
+      <div className="h-[2.625rem] shrink-0">{children}</div>
+    </div>
+  );
+}
+
 function InboundContactHandoff({
   destination,
   hasTalk = false,
-  onOpenChange,
   readTalk,
   sacredBharatContext,
   source,
   successMessage,
+  talk,
   triggerLabel,
 }) {
   const contextDescription = describeSacredBharatIntentContext(sacredBharatContext);
@@ -540,7 +561,6 @@ function InboundContactHandoff({
       setIsOverTalk(!isSacredBharat);
     }
     setExpanded(nextExpanded);
-    onOpenChange?.(nextExpanded);
   };
   const stopCoveringTalk = () => setIsOverTalk(false);
   const updateField = (event) => {
@@ -633,7 +653,7 @@ function InboundContactHandoff({
     turnstileToken.current = token;
   };
 
-  return (
+  const handoff = (
     <m.div
       className={
         isSacredBharat
@@ -717,25 +737,31 @@ function InboundContactHandoff({
       </AnimatePresence>
     </m.div>
   );
+  return isSacredBharat ? (
+    handoff
+  ) : (
+    <OverTheTalk isOpen={expanded} talk={talk}>
+      {handoff}
+    </OverTheTalk>
+  );
 }
 
 const NO_TALK = Object.freeze([]);
 
-/** Nothing of the talk is sent: the visitor's own words only fill in the fields, in this browser. */
-export function ConciergeContactHandoff({ messages = NO_TALK, onOpenChange }) {
+/**
+ * Stands under the talk, its `children`. Nothing of the talk is sent: the visitor's own words only fill
+ * in the fields, in this browser.
+ */
+export function ConciergeContactHandoff({ children, messages = NO_TALK }) {
   return (
-    // As high as the closed button, also while the open form lies over the talk: the talk keeps its
-    // size, so it is where it was when the form closes, and an answer that arrives moves nothing.
-    <div className="h-[2.625rem] shrink-0">
-      <InboundContactHandoff
-        hasTalk={messages.length > 0}
-        onOpenChange={onOpenChange}
-        readTalk={() => tripFromTalk(messages, localToday())}
-        source="Citius Concierge"
-        successMessage="Request received. A Citius travel specialist will contact you."
-        triggerLabel="Ask Citius to contact me"
-      />
-    </div>
+    <InboundContactHandoff
+      hasTalk={messages.length > 0}
+      readTalk={() => tripFromTalk(messages, localToday())}
+      source="Citius Concierge"
+      successMessage="Request received. A Citius travel specialist will contact you."
+      talk={children}
+      triggerLabel="Ask Citius to contact me"
+    />
   );
 }
 
