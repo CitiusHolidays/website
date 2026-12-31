@@ -68,6 +68,8 @@ async function anonymiseBooking(ctx: MutationCtx, booking: Doc<"bookings">) {
   const now = Date.now();
   await ctx.db.patch("bookings", booking._id, {
     notes: undefined,
+    // Only on rows of the first payment provider. The order and payment ids stay, under both of
+    // their names (lib/bookingProviderIds): they are the payment record.
     razorpaySignature: undefined,
     retentionAnonymisedAt: entitlements.length < ENTITLEMENT_LIMIT ? now : undefined,
     travelerDetails: undefined,

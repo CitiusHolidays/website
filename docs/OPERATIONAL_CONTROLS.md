@@ -54,8 +54,8 @@ details.
 
 ### The switches of the old payment provider
 
-`payments.razorpay` and `payments.razorpay_new_order` belonged to the provider used before
-Cashfree. They are no longer controls: they do not appear in the catalog, the gateway always
+Two switches belonged to the provider used before Cashfree (`RETIRED_PAYMENT_CONTROL_KEYS` in
+`convex/crm/lib/operationalControls.ts`). They are no longer controls: they do not appear in the catalog, the gateway always
 answers them with off, and their stored state is never handed to a Cashfree control, not even by
 the catalog migration. Their stored rows are left as they are, and past change sets, audit events
 and Test Lab runs that name them stay readable but cannot be undone or run again.

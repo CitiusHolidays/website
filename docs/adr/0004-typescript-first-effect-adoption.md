@@ -27,7 +27,7 @@ Citius Travel is moving toward a broad TypeScript migration across the Next.js, 
   pressures. A shared typed attempt planner and deterministic cleanup tests provide the useful
   simplification without an Effect Stream conversion.
 - `src/app/api/create-order/route.ts`, `src/lib/paymentVerification.ts`, and
-  `src/lib/razorpayWebhook.ts` returned to plain TypeScript. Their prior generic wrapper was
+  the payment webhook module of that time returned to plain TypeScript. Their prior generic wrapper was
   immediately collapsed back into Promise/Exit handling and did not own retry, concurrency,
   rollback, or a shared lifecycle. Module-owned discriminated errors now provide exhaustive safe
   HTTP mapping while retaining original causes only for server diagnostics.

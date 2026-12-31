@@ -1,5 +1,6 @@
 import { type Infer, v } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
+import { bookingPaymentId, paymentIdFields } from "./bookingProviderIds";
 
 const HOLD_REASON_VALIDATORS = [
   // Only on older rows: another payment on the order had been refunded with the booking. Such a
@@ -117,7 +118,7 @@ export function refundsIn(events: MoneyEvent[]) {
 
 /** The ids of the payments of the full amount, and which of them Citius still keeps. */
 function fullPayments(booking: Doc<"bookings">, events: MoneyEvent[]) {
-  const payer = booking.razorpayPaymentId;
+  const payer = bookingPaymentId(booking);
   const full = events.flatMap((event) =>
     paysInFull(booking, event) ? (event.paymentId ?? []) : []
   );
@@ -163,9 +164,13 @@ export function settleBooking(
   added?: PaymentCase
 ): Pick<
   Doc<"bookings">,
-  "paymentCases" | "razorpayPaymentId" | "refundAmount" | "refundReference" | "status"
+  | "paymentCases"
+  | "refundAmount"
+  | "refundReference"
+  | "status"
+  | keyof ReturnType<typeof paymentIdFields>
 > {
-  const payer = booking.razorpayPaymentId;
+  const payer = bookingPaymentId(booking);
   const { full, kept } = fullPayments(booking, events);
   const cases = withPaymentCase(paymentCasesOf(booking), added).map((entry) => ({
     ...entry,
@@ -177,7 +182,7 @@ export function settleBooking(
     return {
       ...shownRefunds(refundsOf(events, paymentId)),
       paymentCases: shownCases(cases.filter((entry) => entry.paymentId !== paymentId)),
-      razorpayPaymentId: paymentId,
+      ...paymentIdFields(paymentId),
       status: "confirmed",
     };
   }
@@ -188,7 +193,7 @@ export function settleBooking(
     const { refundAmount, refundReference } = shownRefunds(refundsOf(events, paymentId));
     return {
       paymentCases: shownCases(cases),
-      razorpayPaymentId: paymentId,
+      ...paymentIdFields(paymentId),
       // Older bookings can hold figures that their events lack.
       refundAmount: refundAmount ?? booking.refundAmount,
       refundReference: refundReference ?? booking.refundReference,
@@ -201,7 +206,7 @@ export function settleBooking(
   return {
     ...shownRefunds(),
     paymentCases: shownCases(cases),
-    razorpayPaymentId: isFailed ? (failedTry.paymentId ?? payer) : payer,
+    ...paymentIdFields(isFailed ? (failedTry.paymentId ?? payer) : payer),
     status: (isFailed && "failed") || (isWaiting && "pending") || booking.status,
   };
 }

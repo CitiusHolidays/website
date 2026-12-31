@@ -14,6 +14,7 @@ provider or production proof.
 - [Verification authority](VERIFICATION.md) - command and evidence vocabulary (reference).
 - [Backend infrastructure](BACKEND_INFRASTRUCTURE.md) - runtime and trust boundaries (reference/explanation).
 - [Payment links](PAYMENT_LINKS.md) and [customer payments](CUSTOMER_PAYMENTS.md) - how an invoice is paid, by a link staff send or from the customer's account; the second is the contract for the website and the app.
+- [Booking provider ids](BOOKING_PROVIDER_IDS.md) - moving the payment id columns to neutral names: backfill, dry run and the later drop.
 - [Product strategy](PRODUCT_STRATEGY.md) - approved portfolio priority (explanation).
 - [Plan and issue handoff map](PLAN_MAP.md) - legacy pointer and authority map (reference).
 

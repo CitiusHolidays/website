@@ -15,6 +15,7 @@ import {
   type BookingInvoiceSnapshot,
   bookingInvoiceSnapshotValidator,
 } from "./lib/bookingInvoiceValidators";
+import { bookingPaymentId } from "./lib/bookingProviderIds";
 import {
   authorizedCustomerIdentityIds,
   findBookingEntitlement,
@@ -105,7 +106,7 @@ async function buildSnapshot(
     booking: {
       endDate,
       paidDate: invoiceDateInIndia(booking.confirmedAt ?? issuedAt),
-      paymentReference: booking.razorpayPaymentId,
+      paymentReference: bookingPaymentId(booking),
       reference: booking._id,
       startDate,
       tripName,
@@ -156,7 +157,7 @@ async function recordNotIssued(
     ...value,
     bookingId: booking._id,
     createdAt: now,
-    paymentId: booking.razorpayPaymentId,
+    paymentId: bookingPaymentId(booking),
     updatedAt: now,
   });
 }
@@ -221,7 +222,7 @@ export async function ensureBookingInvoice(
       ...issued,
       bookingId: booking._id,
       createdAt: issuedAt,
-      paymentId: booking.razorpayPaymentId,
+      paymentId: bookingPaymentId(booking),
     });
   }
   return { invoiceNumber: snapshot.invoiceNumber, status: "issued" };

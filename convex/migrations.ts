@@ -4,6 +4,7 @@ import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { internalMutation, internalQuery } from "./_generated/server";
 import { normalizeEmail } from "./crm/lib/staffAccess";
+import { orderIdFields, paymentIdFields } from "./lib/bookingProviderIds";
 import { boundedMigrationLimit } from "./lib/migrationBatch";
 import { migrationRegistryState, startedMigrationRegistry } from "./lib/migrationRegistry";
 import { isLegacyRoomCode, resolveRoomCategory, resolveTravellerRoomFields } from "./lib/roomTypes";
@@ -416,8 +417,8 @@ function bookingImportPayload(
     currency: migrationString(row.currency) || "INR",
     legacyBookingId,
     notes: migrationString(row.notes),
-    razorpayOrderId: migrationString(row.razorpay_order_id ?? row.razorpayOrderId),
-    razorpayPaymentId: migrationString(row.razorpay_payment_id ?? row.razorpayPaymentId),
+    ...orderIdFields(migrationString(row.razorpay_order_id ?? row.razorpayOrderId)),
+    ...paymentIdFields(migrationString(row.razorpay_payment_id ?? row.razorpayPaymentId)),
     razorpaySignature: migrationString(row.razorpay_signature ?? row.razorpaySignature),
     status: normalizeBookingStatus(row.status),
     totalAmount: Number(row.total_amount ?? row.totalAmount ?? 0),

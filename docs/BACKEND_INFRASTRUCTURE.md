@@ -86,9 +86,9 @@ Production state.
 
 ### `bookings`
 - booking linkage (`userId`, `tripId`)
-- payment linkage (`razorpayOrderId`, `razorpayPaymentId`, `razorpaySignature`). The columns keep
-  the first provider's name so old rows and their indexes keep working without a migration; they
-  hold the order and payment ids of whichever provider took the payment. `paymentProvider:
+- payment linkage (`providerOrderId`, `providerPaymentId`): the order and payment ids of whichever
+  provider took the payment, written under two older names too until those are dropped
+  ([Booking provider ids](BOOKING_PROVIDER_IDS.md)). `paymentProvider:
   "cashfree"` marks new rows. The schema from before Cashfree refuses rows with that field, so
   redeploying an older version fails once one exists; undo with a new commit that keeps the schema
   fields ([Going back](BOOKING_PAYMENT_TRANSITIONS.md#going-back))

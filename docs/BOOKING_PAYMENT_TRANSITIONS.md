@@ -8,7 +8,7 @@ A booking's state follows from everything known about the money on its order, ne
 
 This policy reflects asynchronous provider delivery: a failure notification may arrive before a valid captured-payment callback. Recovery reuses the pending booking order but requires an authenticated server callback and an auditable provider event.
 
-The provider is Cashfree. The columns `razorpayOrderId`, `razorpayPaymentId` and `razorpaySignature` keep their older names and hold the provider's order and payment ids; nothing writes the signature any more. New bookings carry `paymentProvider: "cashfree"`; older rows have no value.
+The provider is Cashfree. A booking holds its order and payment ids in `providerOrderId` and `providerPaymentId`, and for now under two older names too: see [Booking provider ids](BOOKING_PROVIDER_IDS.md). New bookings carry `paymentProvider: "cashfree"`; older rows have no value.
 
 ## The three roads
 
@@ -41,7 +41,7 @@ The webhook checks the signature over the raw body before reading it, then sends
 | Nothing | `pending` |
 
 - Automatic and staff refunds count alike. While the trip has room, the same facts give the same status and open cases, in every order and however often each event comes, and the last email always matches a confirmed or refunded booking. Whether a refunded booking has seats does depend on the order: see [Seats](#seats).
-- With two full payments, one stands behind the booking (`razorpayPaymentId`) and the other is an open `second_payment` case. When the first has gone back in full, the other takes its place and its case closes. The booking, seats and invoice stay, and no email goes out. Which of the two stands behind it while both are kept is the one we heard of first: only this label depends on order.
+- With two full payments, one stands behind the booking (`providerPaymentId`) and the other is an open `second_payment` case. When the first has gone back in full, the other takes its place and its case closes. The booking, seats and invoice stay, and no email goes out. Which of the two stands behind it while both are kept is the one we heard of first: only this label depends on order.
 - **A payment that arrives after the refund.** If payment A is refunded in full before we have heard of payment B, `refunded` is true at that moment, and the customer gets the refund email. When B arrives, the booking is confirmed again and a new confirmation email follows. An unsent refund email is dropped. A booking that never had seats needs free ones for this; without them B is held (`seats_unavailable`) and the booking turns `pending`.
 - A payment asks for seats once, when it is first heard of. A held one does not ask again, but it does take over from a refunded payment on a booking that still has its seats.
 
@@ -124,10 +124,10 @@ Cashfree has to be told where to send booking notifications, because booking ord
 3. In the sandbox, make one payment and refund it, and see the booking turn `confirmed` and then `refunded`. Also make one payment and call `POST /api/verify-payment` for it before any webhook arrives (switch the endpoint off in the dashboard for this): it must answer 200. That call also reads the order's refunds, and Cashfree's documentation does not say what it answers for an order that has none. Any answer other than an empty list gives 503 here, and customers would wait for the webhook.
 4. Then switch on `payments.cashfree_new_order`; see [Switching Cashfree on](OPERATIONAL_CONTROLS.md#switching-cashfree-on).
 
-## Older Razorpay payments
+## Payments of the provider before Cashfree
 
-The address Razorpay used to notify, `/api/webhooks/razorpay`, is gone. A payment or refund made at Razorpay after that never reaches its booking. When staff refund an old Razorpay payment, they have to handle the booking by hand as well: its status, its seats and the message to the customer. No Staff Workspace screen does this.
+The address that provider used to notify is gone. A payment or refund made there after that never reaches its booking. When staff refund such an old payment, they have to handle the booking by hand as well: its status, its seats and the message to the customer. No Staff Workspace screen does this.
 
 ## Going back
 
-Once a row holds `paymentCases`, `refundAmount` or `paymentProvider`, or an event has a `refundId` or no `bookingId`, the older schema no longer accepts the data. Undo this behaviour with a new commit that keeps the schema fields, never by redeploying the older version.
+Once a row holds `paymentCases`, `refundAmount`, `paymentProvider`, `providerOrderId` or `providerPaymentId`, or an event has a `refundId` or no `bookingId`, the older schema no longer accepts the data. Undo this behaviour with a new commit that keeps the schema fields, never by redeploying the older version.

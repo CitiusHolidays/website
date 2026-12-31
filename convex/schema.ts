@@ -418,8 +418,12 @@ export default defineSchema({
     paymentMismatch: v.optional(legacyPaymentMismatchValidator),
     // Absent on bookings taken through the provider before Cashfree.
     paymentProvider: v.optional(v.literal("cashfree")),
-    // The payment provider's order and payment ids, whichever provider it is. The names are from
-    // the first one and stay, so that older rows and indexes keep loading.
+    // The payment provider's order and payment ids, whichever provider it is. Absent on rows that
+    // the backfill has not reached; read them through lib/bookingProviderIds.
+    providerOrderId: v.optional(v.string()),
+    providerPaymentId: v.optional(v.string()),
+    // The same two ids under the names they had first. Written along until they are dropped
+    // (docs/BOOKING_PROVIDER_IDS.md).
     razorpayOrderId: v.string(),
     razorpayPaymentId: v.string(),
     // Only on older rows. Nothing writes it any more.
@@ -442,6 +446,8 @@ export default defineSchema({
     userId: v.string(),
   })
     .index("by_userId_createdAt", ["userId", "createdAt"])
+    .index("by_providerOrderId", ["providerOrderId"])
+    .index("by_providerPaymentId", ["providerPaymentId"])
     .index("by_razorpayOrderId", ["razorpayOrderId"])
     .index("by_razorpayPaymentId", ["razorpayPaymentId"])
     .index("by_legacyBookingId", ["legacyBookingId"])

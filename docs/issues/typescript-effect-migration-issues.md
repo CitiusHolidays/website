@@ -40,7 +40,7 @@ End-to-end typed payment flow: `create-order`, `verify-payment` API routes using
 ### Acceptance criteria
 
 - [ ] Create-order and verify-payment routes are `.ts` with typed request/response handling
-- [ ] Shared verification logic lives in `paymentVerification.ts` (no duplicated Razorpay HMAC/signature code in routes)
+- [ ] Shared verification logic lives in `paymentVerification.ts` (no duplicated HMAC/signature code in routes)
 - [ ] `paymentVerification.test.js` passes
 - [ ] Manual or automated happy-path payment verification documented in PR notes
 
@@ -48,19 +48,19 @@ End-to-end typed payment flow: `create-order`, `verify-payment` API routes using
 
 ---
 
-## Issue 003 — Harden Razorpay webhook error responses
+## Issue 003 — Harden payment webhook error responses
 
 **Blocked by:** Issue 002
 
 ### What to build
 
-Fix webhook route so transient processing failures return 5xx (Razorpay retries) instead of HTTP 200 with `{ received: true }`. Invalid signature stays 400. Processing logic remains in `razorpayWebhook.ts`.
+Fix webhook route so transient processing failures return 5xx (the provider retries) instead of HTTP 200 with `{ received: true }`. Invalid signature stays 400. Processing logic remains in the payment webhook module.
 
 ### Acceptance criteria
 
 - [ ] Invalid/missing signature → 400
 - [ ] Transient processing error → 5xx (not 200)
-- [ ] `razorpayWebhook.test.ts` covers error classification
+- [ ] The payment webhook test covers error classification
 - [ ] CEO review gap closed (historical review pointer is mapped in [`docs/PLAN_MAP.md`](../PLAN_MAP.md))
 - [ ] The current status is recorded in GitHub Issues and local evidence remains in `.scratch/`; see [`docs/PLAN_MAP.md`](../PLAN_MAP.md)
 
