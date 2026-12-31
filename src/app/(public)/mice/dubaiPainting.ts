@@ -28,9 +28,9 @@ void main() {
  * - boat: where the abra's keel is and which way it faces. hull runs 0 to 1 from stern to bow and from
  *   canopy to keel, and clear hides it behind the rocks and shrubs at either end. Its reflection, lamp
  *   streaks and low wake fall only on water and are broken by the same ripples.
- * - plane: where it is and which way it faces. sky is 0 wherever something stands in front of it: leaves
- *   and fronds are the only things up there with almost no blue in them, and spire is the tower's traced
- *   outline at that height. The wing lights are steady, green on its right and red on its left, and the
+ * - plane: where it is and which way it faces. sky is 0 wherever something stands in front of it. By the
+ *   trees that is whatever has almost no blue in it, or far more red (lit bark). spire is the tower's
+ *   traced outline at that height. The wing lights are steady, green on its right and red on its left, and the
  *   white one on the tail swells and fades every 1.8 seconds.
  */
 const FRAGMENT = `#version 300 es
@@ -128,7 +128,7 @@ void main() {
     vec2 fly = p - plane.xy;
     fly = vec2(fly.x * plane.z, fly.y + fly.x * CLIMB);
     if (abs(fly.x) < 52. && abs(fly.y) < 26.) {
-      float sky = p.x < 660. || p.x > 1300. ? smoothstep(.19, .25, paint.b) : 1.;
+      float sky = p.x < 330. || p.x > 1365. ? smoothstep(.19, .25, paint.b) * smoothstep(.6, .75, paint.b / max(paint.r, .01)) : 1.;
       vec2 spire = p.y < 155. ? vec2(847.8, 854.) : p.y < 175. ? vec2(845.8, 855.3) : vec2(844.3, 858.);
       sky *= 1. - smoothstep(-.5, .5, p.x - spire.x) * smoothstep(-.5, .5, spire.y - p.x);
       vec2 craft = fly / vec2(SPAN, SPAN * .277) + vec2(.5, .65);
