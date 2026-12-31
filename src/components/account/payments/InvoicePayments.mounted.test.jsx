@@ -350,6 +350,26 @@ describe("after a press", () => {
   });
 });
 
+// Found by review: a part that was paid was called a changed amount.
+test("the customer's own payment coming in is not a changed amount, staff's change still is", async () => {
+  const open = { ...INVOICE, openPayments: [{ amountMinor: 200_000, madeBy: "citius" }] };
+  const received = { dueMinor: 14_800_000, receivedMinor: 10_200_000 };
+  for (const [now, isSaid] of [
+    [{ ...INVOICE, ...received }, false],
+    [{ ...open, ...received }, true],
+    [{ ...INVOICE, dueMinor: 14_800_000, totalMinor: 24_800_000 }, true],
+  ]) {
+    answers = [refused("payment_processing", { paymentId: "payment_3" })];
+    // biome-ignore lint/performance/noAwaitInLoops: one page after the other.
+    const page = await show({ invoices: [open] });
+    await page.press("Pay");
+    await page.again({ invoices: [now] });
+    expect(page.text().includes("The amount changed")).toBe(isSaid);
+    await act(() => mounted.unmount());
+  }
+  await show();
+});
+
 test("an answer that comes after the minute still counts", async () => {
   const originalInterval = globalThis.setInterval;
   const originalNow = Date.now;

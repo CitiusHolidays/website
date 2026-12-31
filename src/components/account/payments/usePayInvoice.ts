@@ -9,7 +9,19 @@ const UNCONFIRMED_WAIT_MS = 2 * 60_000;
 /** What the invoice asked for on the screen when Pay was pressed. */
 const askedOn = (invoice: InvoiceView) => `${invoice.dueMinor} ${nextPage(invoice).amountMinor}`;
 
+/** The customer's own payment came in: a page that stood open is gone, and just its sum was added. */
+function isOwnPayment(before: InvoiceView, now: InvoiceView) {
+  const paidMinor = now.receivedMinor - before.receivedMinor;
+  const pagesOver = ({ openPayments }: InvoiceView) =>
+    openPayments.filter(({ amountMinor }) => amountMinor === paidMinor).length;
+  return (
+    paidMinor > 0 && now.totalMinor === before.totalMinor && pagesOver(now) < pagesOver(before)
+  );
+}
+
 interface Outcome {
+  /** The invoice at the press. */
+  before: InvoiceView;
   /** The payment page asks for another sum than the button said. Its address is not kept. */
   changedMinor?: number;
   invoiceId: string;
@@ -105,14 +117,14 @@ export function usePayInvoice({
     setBusyId(null);
     const on = askedOn(invoice);
     if (answer.kind === "page") {
-      setOutcome({ changedMinor: answer.page.amountMinor, invoiceId, on });
+      setOutcome({ before: invoice, changedMinor: answer.page.amountMinor, invoiceId, on });
       return;
     }
     const { refusal } = answer;
     if (refusal.code === "request_used" || refusal.code === "already_paid") {
       requestIds.current.delete(invoiceId);
     }
-    setOutcome({ invoiceId, on, refusal });
+    setOutcome({ before: invoice, invoiceId, on, refusal });
     if (refusal.paymentId) {
       onKnownPayment(refusal.paymentId);
     }
@@ -126,8 +138,13 @@ export function usePayInvoice({
     outcomeOf: (invoice: InvoiceView) =>
       outcome?.invoiceId === invoice.id && outcome.on === askedOn(invoice) ? outcome : null,
     pay,
-    /** The sums changed since the last press, so what it brought is gone: it has to be pressed again. */
+    /**
+     * The sums changed since the last press, so what it brought is gone: it has to be pressed again.
+     * Not when the change is their own payment coming in, which they pressed nothing for.
+     */
     sumChanged: (invoice: InvoiceView) =>
-      outcome?.invoiceId === invoice.id && outcome.on !== askedOn(invoice),
+      outcome?.invoiceId === invoice.id &&
+      outcome.on !== askedOn(invoice) &&
+      !isOwnPayment(outcome.before, invoice),
   };
 }
