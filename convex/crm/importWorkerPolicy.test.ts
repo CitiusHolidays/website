@@ -6,9 +6,11 @@ import {
   IMPORT_CONFLICT_MESSAGE,
   IMPORT_PROVENANCE_INCOMPLETE_MESSAGE,
   IMPORT_WORKER_CONCURRENCY,
+  LONGER_NAME_MESSAGE,
   mapWithConcurrency,
   publicImportErrorMessage,
   ROW_OUTSIDE_GROUP_MESSAGE,
+  reopenFailedRows,
   resumeImportBatch,
   SAME_NAME_GUESTS_MESSAGE,
   stableImportBatchId,
@@ -190,6 +192,52 @@ describe("Bounded import worker policy", () => {
     expect(
       classifyImportError(new Error("Travel Batch must belong to the selected Job Card"))
     ).toBe("terminal");
+  });
+
+  test("Calls only known refusals final, so that no lost guest is", () => {
+    const lost = ["fetch failed", "Your request couldn't be completed. Try again later.", ""];
+    for (const words of lost) {
+      expect(classifyImportError(new Error(words))).toBe("retryable");
+    }
+    expect(classifyImportError(new ConvexError("FORBIDDEN"))).toBe("terminal");
+    expect(classifyImportError(new Error("Travel Batch not found for B09"))).toBe("terminal");
+    expect(classifyImportError(new ConvexError(LONGER_NAME_MESSAGE))).toBe("retryable");
+  });
+
+  test("Opens the rows of a finished batch that were never saved, and only those", () => {
+    const finished = {
+      accepted: 3,
+      batchId: "batch",
+      created: 1,
+      errors: [{ id: "batch:row:1", kind: "terminal" as const, message: "FORBIDDEN" }],
+      failed: 1,
+      processed: 3,
+      remaining: 0,
+      roomSummary: {},
+      status: "completed",
+      updated: 1,
+    };
+    const resumed = resumeImportBatch(reopenFailedRows(finished), 3);
+    expect(resumed?.rowIndexes).toEqual(new Set([1]));
+    expect(resumed?.result).toMatchObject({ created: 1, failed: 0, processed: 2, remaining: 1 });
+  });
+
+  test("Adds up the guests that an earlier upload had created", () => {
+    const batch = {
+      accepted: 1,
+      batchId: "batch",
+      created: 1,
+      errors: [],
+      failed: 0,
+      processed: 1,
+      remaining: 0,
+      roomSummary: {},
+      status: "completed",
+      updated: 0,
+    };
+    const repeated = { ...batch, createdBefore: 1 };
+    expect(summarizeImportBatchResults([batch])).not.toHaveProperty("createdBefore");
+    expect(summarizeImportBatchResults([repeated, repeated, batch]).createdBefore).toBe(2);
   });
 
   test("Explains create conflicts and incomplete provenance with current guidance", () => {
