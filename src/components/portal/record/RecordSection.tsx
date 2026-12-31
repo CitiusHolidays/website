@@ -149,7 +149,13 @@ function RecordEditForm({
 
 interface RecordSectionProps extends PlainRecordSectionProps {
   /** With `save`, makes the section editable in place. */
-  edit?: { fields: readonly RecordFieldSpec[]; save: RecordSave; values: RecordValues };
+  edit?: {
+    /** The button's words where "Edit" does not say what it does, for example "Withdraw". */
+    actionLabel?: string;
+    fields: readonly RecordFieldSpec[];
+    save: RecordSave;
+    values: RecordValues;
+  };
 }
 
 /** A section that can also show, in place of its facts, their fields while editing. */
@@ -182,7 +188,7 @@ export function RecordSection({ action, children, edit, facts, help, title }: Re
 
 function EditableSection({
   action,
-  edit: { fields, save, values },
+  edit: { actionLabel, fields, save, values },
   facts,
   headingId,
   help,
@@ -197,7 +203,9 @@ function EditableSection({
 }) {
   const formRef = useRef<HTMLFormElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const edit = useRecordEdit({ formRef, save, triggerRef, values });
+  // Saving an untouched form of its own action has to say what is missing, not close.
+  const saveUnchanged = actionLabel !== undefined;
+  const edit = useRecordEdit({ formRef, save, saveUnchanged, triggerRef, values });
   return (
     <>
       <SectionHeading
@@ -206,13 +214,17 @@ function EditableSection({
             <div className="flex shrink-0 items-center gap-1">
               {action}
               <Button
-                aria-label={`Edit ${title.toLowerCase()}`}
+                aria-label={
+                  actionLabel
+                    ? `${actionLabel}: ${title.toLowerCase()}`
+                    : `Edit ${title.toLowerCase()}`
+                }
                 className="portal-quiet-btn"
                 onClick={edit.begin}
                 ref={triggerRef}
                 type="button"
               >
-                Edit
+                {actionLabel ?? "Edit"}
               </Button>
             </div>
           )
@@ -227,7 +239,7 @@ function EditableSection({
           edit={edit}
           fields={fields}
           formRef={formRef}
-          label={`Edit ${title}`}
+          label={`${actionLabel ?? "Edit"} ${title}`}
         />
       ) : (
         <RecordFacts facts={facts} />
