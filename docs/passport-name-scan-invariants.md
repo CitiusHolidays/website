@@ -392,8 +392,8 @@ Test files:
     refuses shows a plain message in the modal instead of crashing"; "explains an empty Job Card
     list".*
 33. **Retention purges runs, rows and applications 90 days after the trip, by the passport scan
-    rule; temp-doc records are never purged by retention.** An undated trip keeps its scans, a Job
-    Card ends on the latest of its own dates and its batches, and a run whose Job Card is gone is purged. (Changed 31 Dec
+    rule; temp-doc records are never purged by retention.** A trip whose Job Card
+    has no date keeps its scans, a Job Card ends on the latest of its own dates and its batches, and a run whose Job Card is gone is purged. (Changed 31 Dec
     2026 by the owner, from 30 days after the scan last started.) *I: "purges scans once the trip ended
     more than 90 days ago, with their rows, and keeps temp-Doc records"; "follows the trip's dates,
     not the scan's"; "a scan with more rows than a page finishes on a later run, and recent scans are

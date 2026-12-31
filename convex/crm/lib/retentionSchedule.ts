@@ -7,10 +7,9 @@ import { workDateFor } from "../officeCheckInVerification";
  * period when its office date is before `today - period`, so it is kept through the whole last
  * day of the period.
  *
- * Trip end, used by every trip-based rule: the Travel Batch's own dates when the batch records a
- * start date, else the Job Card's (`tripDates`, never a mix); the end date,
- * falling back to the start date. A trip with neither date is undated and nothing is purged for
- * it.
+ * Trip end, used by every trip-based rule: the later of the Job Card's own dates and the Travel
+ * Batch's (`travellerTripEndDate`); the end date, falling back to the start date. A trip whose Job
+ * Card has no date is undated, whatever its batches say, and nothing is purged for it.
  */
 export const RETENTION_PERIODS = {
   activityLogs: { days: 365 },
@@ -113,17 +112,19 @@ export function tripEndDate(dates: {
 /**
  * The end of one traveller's trip: the later of the Job Card's own dates and their Travel Batch's.
  * A batch copies the Job Card's dates once, so a trip moved on the Job Card alone leaves the batch
- * behind; the later date keeps the record. Null when the dates that apply to them are not valid.
+ * behind; the later date keeps the record. Null when the dates that apply to them are not valid, and
+ * when the Job Card has none: staff clear them when a trip is postponed, and the batch keeps the old
+ * ones (owner decision, 31 December 2026).
  */
 export function travellerTripEndDate(job: Doc<"jobCards">, batch: Doc<"travelBatches"> | null) {
   const own = tripEndDate(tripDates(job, batch));
   const card = tripEndDate(job);
-  return own && card ? latestDate([own, card]) : own;
+  return own && card ? latestDate([own, card]) : null;
 }
 
 /**
  * The end of a whole Job Card: the latest end across the Job Card's own dates and every Travel
- * Batch. Null when any batch, or the Job Card without batches, is undated.
+ * Batch. Null when the Job Card or any batch is undated.
  */
 export function jobCardTripEndDate(job: Doc<"jobCards">, batches: Doc<"travelBatches">[]) {
   const ends = (batches.length > 0 ? batches : [null]).map((batch) =>

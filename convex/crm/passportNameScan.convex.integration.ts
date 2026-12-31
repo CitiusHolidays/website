@@ -1460,7 +1460,7 @@ describe("retention", () => {
     const h = await seed();
     const { batchIds } = await addScan(h, "extended", {
       batches: [{ travelEndDate: "2027-01-12", travelStartDate: "2027-01-10" }],
-      job: {},
+      job: { travelEndDate: "2027-01-12", travelStartDate: "2027-01-10" },
     });
     expect(await purge(h)).toEqual({ kept_trip_recent: 1 });
     await h.t.run((ctx) =>
@@ -1568,18 +1568,18 @@ describe("retention", () => {
 
   /**
    * The written rule, counted without the shared code: a batch without a start date takes the Job
-   * Card's dates, the trip is over when the Job Card and every batch are, and one undated part keeps
-   * everything.
+   * Card's dates, the trip is over when the Job Card and every batch are, and one undated part, the
+   * Job Card included, keeps everything.
    */
   function recount(job: Dates, batches: Dates[], today: number) {
     const parts = batches.length > 0 ? batches : [job];
     const ends = parts
       .map((part) => (part.travelStartDate ? part : job))
       .map((part) => part.travelEndDate ?? part.travelStartDate);
+    ends.push(job.travelEndDate ?? job.travelStartDate);
     if (ends.includes(undefined)) {
       return "kept_undated";
     }
-    ends.push(job.travelEndDate ?? job.travelStartDate);
     return ends.some((end) => end && today - dayOf(end) <= 90) ? "kept_trip_recent" : "deleted";
   }
 

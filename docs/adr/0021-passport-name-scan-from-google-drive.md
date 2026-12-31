@@ -84,8 +84,8 @@ name, or dismiss the row, then press "Apply selected names".
 
 **Retention.** Runs, their rows and their application records are deleted 90 days after the trip
 ends, by the same rule and period as passport scans (`RETENTION_PERIODS.passportScansAfterTrip`):
-India office dates, a Job Card ends on the latest of its own dates and its Travel Batches, and an undated trip keeps its
-scans. A run whose Job Card is gone is deleted. *Changed 31 December 2026 (owner decision: "the
+India office dates, a Job Card ends on the latest of its own dates and its Travel Batches, and a trip whose Job
+Card has no date keeps its scans. A run whose Job Card is gone is deleted. *Changed 31 December 2026 (owner decision: "the
 automatic deletion should happen after the trip is done + 90 days"); before, a run was deleted 30
 days after it last started.* The deletion is done by the daily
 `purge_passport_name_scans` job under Live Feature Controls. Its standard state is on. On a target
