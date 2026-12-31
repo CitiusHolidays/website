@@ -114,6 +114,7 @@ const resolveOperationalControlsForGateway = makeFunctionReference<
       | "jobs.cleanup_passenger_exports"
       | "payments.cashfree_new_order"
       | "payments.cashfree_payment_links"
+      | "payments.customer_invoice_payments"
       | "payments.razorpay"
       | "payments.razorpay_new_order"
     >;
