@@ -18,6 +18,7 @@ export interface ChangedFile {
 
 export interface ReviewReason {
   paths: string[];
+  risk: string;
   why: string;
 }
 
@@ -29,60 +30,78 @@ export interface ReviewAnswer {
 
 interface Topic {
   path?: RegExp;
+  /** A few words for the one-line answer. */
+  risk: string;
   /** Words in the changed lines of product code, for a sensitive change in a plain-looking file. */
   text?: RegExp;
   why: string;
 }
 
-/** In reading order: what does the most harm comes first. */
+/** By risk: what does the most harm comes first, in the answer and in the reading list. */
 const TOPICS: readonly Topic[] = [
   {
     path: /payment|cashfree|invoice|refund|expense|booking|money|currency|price|pricing|finance|create-order|receipt/i,
+    risk: "money",
     text: /amount|currency|formatMoney|refund|invoice|price|₹|\bINR\b|\bUSD\b|payment|\bpaid\b|balance/i,
     why: "It touches money.",
   },
   {
     path: /auth|sign-?in|login|session|password|permission|role|access|staffUsers|scope|visibility|proxy\.js|security|secret|identity|encrypt|crypto/i,
+    risk: "sign-in and permissions",
     text: /permission|requireStaff|\brole|authUserId|identity|password|session|\bsecret|token|canSee|canEdit|canDelete|canManage|FORBIDDEN|UNAUTHORIZED|encrypt/i,
     why: "It touches sign-in, roles or what someone may see.",
   },
   {
     path: /retention|erasure|deletion|delete|purge|cleanup|anonymi/i,
+    risk: "deletion and retention",
     text: /db\.delete|storage\.delete|\bremove[A-Z]\w*\(|\bdelete[A-Z]\w*\(|retention|anonymi[sz]|erase|purge/,
     why: "It touches deleting or how long something is kept.",
   },
   {
-    path: /schema\.ts$|migration|backfill|repair|recount|projection/i,
-    text: /defineTable|\.index\(|\bdb\.(?:insert|patch|replace)\(|WithE2eOwnership\(/,
-    why: "It changes stored data, its shape or a migration.",
+    path: /passport|traveller|guest|contact|phone|profile|consent|visa/i,
+    risk: "personal data",
+    text: /passport|phoneNumber|contactNo|\bemail\b|dateOfBirth|birth|homeAddress|marketingConsent/i,
+    why: "It touches what we know about a person.",
   },
   {
     path: /email|message|notif|consent|invite|whats?app|sms|sent(?:Api|Dm)|nudge|announcement|outbox/i,
+    risk: "messages to people",
     text: /consent|sendEmail|resend|notification|opt-?out|unsubscribe|invite|whatsapp/i,
     why: "It touches messages, notices or consent.",
   },
   {
-    path: /import|export|spreadsheet|workbook|passport|ocr|extraction|parser|parse|upload|attachment|file(?:Validation|Policy)/i,
-    text: /passport|FileReader|arrayBuffer|exceljs|\bparse[A-Z]\w*\(/,
-    why: "It reads or writes files, sheets or passports.",
+    path: /schema\.ts$|migration|backfill|repair|recount|projection/i,
+    risk: "stored data and migrations",
+    text: /defineTable|\.index\(|\bdb\.(?:insert|patch|replace)\(|WithE2eOwnership\(/,
+    why: "It changes stored data, its shape or a migration.",
+  },
+  {
+    path: /^tools\/|^config\/|^\.husky\/|^\.claude\/|^test-helpers\/|^AGENTS\.md$|^docs\/agents\/|^docs\/VERIFICATION\.md$|baseline|ratchet|allowance|^(?:biome\.json|oxlint\.config\.ts|knip\.jsonc|doctor\.config\.json|lint-staged\.config\.mjs|tsconfig\.json|playwright\.config\.ts|vitest\.\S+|bunfig\.toml|\.gitignore|\.gitattributes)$|\/(?:tsconfig\.json|bunfig\.toml)$/i,
+    risk: "the checks themselves",
+    text: /eslint-disable|oxlint-disable|biome-ignore|react-doctor-disable|@ts-(?:ignore|expect-error|nocheck)|\bas any\b/,
+    why: "It changes the guards, their lists, the test settings, or switches a check off.",
+  },
+  {
+    path: /import|export|spreadsheet|workbook|ocr|extraction|parser|parse|upload|attachment|file(?:Validation|Policy)/i,
+    risk: "imports and files",
+    text: /FileReader|arrayBuffer|exceljs|\bparse[A-Z]\w*\(/,
+    why: "It reads or writes files or sheets.",
   },
   {
     path: /privacy|terms|policy|policies|legal|faq|pilgrimage|sacred-bharat\/data|src\/data\/|emails\//i,
+    risk: "public promises",
     text: /privacy|terms and conditions|guarantee|insur|licen[cs]e|GST\b|per person|cancellation|liabilit|safe(?:ty|st)\b|certified|accredit/i,
     why: "It changes public promises: legal, price or safety text.",
   },
   {
     path: /^\.github\/|^vercel\.json$|^convex\.json$|^next\.config|^src\/proxy|environment|^RELEASE\.md$|^scripts\/|operationalControl|crons\.ts$/i,
+    risk: "the live site's settings",
     why: "It changes a workflow, a deploy, a schedule or the settings of the live site.",
   },
   {
     path: /^(?:package\.json|bun\.lock|patches\/|vendor\/|citius-blog\/(?:package\.json|bun\.lock))/,
+    risk: "packages",
     why: "It changes the packages the site is built from.",
-  },
-  {
-    path: /^tools\/|^config\/|^\.husky\/|^\.claude\/|^test-helpers\/|^AGENTS\.md$|^docs\/agents\/|^docs\/VERIFICATION\.md$|baseline|ratchet|allowance|^(?:biome\.json|oxlint\.config\.ts|knip\.jsonc|doctor\.config\.json|lint-staged\.config\.mjs|tsconfig\.json|playwright\.config\.ts|vitest\.\S+|bunfig\.toml|\.gitignore|\.gitattributes)$|\/(?:tsconfig\.json|bunfig\.toml)$/i,
-    text: /eslint-disable|oxlint-disable|biome-ignore|react-doctor-disable|@ts-(?:ignore|expect-error|nocheck)|\bas any\b/,
-    why: "It changes the guards, their lists, the test settings, or switches a check off.",
   },
 ];
 
@@ -103,6 +122,10 @@ const MOST_SCREEN_LINES = 80;
 
 /** The words are the site's own. A guard that names `refund` in its text does not touch money. */
 const PRODUCT = /^(?:src|convex|citius-blog)\//;
+
+/** A guard named after currency touches the checks, not money. */
+const TOOLING = /^(?:tools|config|\.husky|\.claude|test-helpers)\//;
+const TOOLING_RISKS = new Set(["packages", "the checks themselves", "the live site's settings"]);
 
 const linesOf = ({ added, removed }: ChangedFile) => [...added, ...removed];
 const pathsOf = ({ path, previousPath }: ChangedFile) =>
@@ -147,7 +170,10 @@ function isNewFingerprint(file: ChangedFile) {
 /** The topics a file belongs to. Outside product code only the path counts, not the words. */
 function topicsOf(file: ChangedFile) {
   const isWords = TEST_FILE.test(file.path) || !PRODUCT.test(file.path);
-  return TOPICS.filter(({ path, text }) => {
+  return TOPICS.filter(({ path, risk, text }) => {
+    if (TOOLING.test(file.path) && !TOOLING_RISKS.has(risk)) {
+      return false;
+    }
     if (path && pathsOf(file).some((name) => path.test(name))) {
       // A test that only gains lines cannot change money or access, whatever it is called.
       return !TEST_FILE.test(file.path) || doubt(file) !== null;
@@ -175,8 +201,9 @@ export function reviewAnswer(files: readonly ChangedFile[]): ReviewAnswer {
     byReason.set("No change was found, so there is nothing to judge.", []);
   }
   const place = (why: string) => order.get(why) ?? TOPICS.length;
+  const riskOf = new Map(TOPICS.map(({ risk, why }) => [why, risk]));
   const reasons = [...byReason]
-    .map(([why, paths]) => ({ paths, why }))
+    .map(([why, paths]) => ({ paths, risk: riskOf.get(why) ?? why, why }))
     .sort((left, right) => place(left.why) - place(right.why));
   const size = new Map(files.map((file) => [file.path, linesOf(file).length]));
   const readFirst = [
@@ -294,20 +321,28 @@ function changeAgainst(base: string, head: string | undefined) {
   return [...files, ...untracked];
 }
 
+const SENTENCE_START = /^It /;
+const SENTENCE_END = /\.$/;
+/** "It adds a test that is skipped." reads as "adds a test that is skipped" in a list. */
+const asPhrase = (risk: string) => risk.replace(SENTENCE_START, "").replace(SENTENCE_END, "");
+
 function printAnswer({ needed, readFirst, reasons }: ReviewAnswer, count: number) {
   console.log(
     needed
       ? "Second reader: NEEDED"
       : `Second reader: not needed. All ${count} files are plain documents, added tests or small changes to how a screen looks.`
   );
-  for (const { paths, why } of reasons) {
-    const others = paths.length > 1 ? ` and ${paths.length - 1} more` : "";
-    console.log(`- ${why}${paths.length > 0 ? ` (${paths[0]}${others})` : ""}`);
+  if (reasons.length > 0) {
+    const counted = reasons.map(({ paths, risk }) =>
+      paths.length > 0 ? `${asPhrase(risk)} (${paths.length})` : risk
+    );
+    console.log(`Why, by risk: ${counted.join(", ")}`);
   }
   if (readFirst.length > 0) {
     console.log("\nRead first:");
     for (const [index, path] of readFirst.slice(0, MOST_LISTED).entries()) {
-      console.log(`${index + 1}. ${path}`);
+      const risk = reasons.find(({ paths }) => paths.includes(path))?.risk ?? "";
+      console.log(`${index + 1}. ${path} (${asPhrase(risk)})`);
     }
     if (readFirst.length > MOST_LISTED) {
       console.log(`   and ${readFirst.length - MOST_LISTED} more`);
@@ -325,7 +360,7 @@ function judge(base: string | undefined, head: string | undefined) {
     return { answer: reviewAnswer(files), count: files.length };
   } catch (error) {
     const why = `The change could not be read: ${error instanceof Error ? error.message : error}`;
-    const answer = { needed: true, readFirst: [], reasons: [{ paths: [], why }] };
+    const answer = { needed: true, readFirst: [], reasons: [{ paths: [], risk: why, why }] };
     return { answer, count: 0 };
   }
 }

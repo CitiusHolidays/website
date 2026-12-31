@@ -85,6 +85,29 @@ test("The most sensitive file is read first, before its test", () => {
   expect(answer.reasons[0]?.why).toContain("money");
 });
 
+test("Reasons and files come by risk, money first and the checks themselves after the data", () => {
+  const { readFirst, reasons } = reviewAnswer([
+    file("config/guards/quick.ts"),
+    file("convex/crm/closedLeadStageMigration.ts"),
+    file("convex/lib/notificationText.ts"),
+    file("convex/lib/guestContacts.ts"),
+    file("convex/crm/activityRetention.ts"),
+    file("convex/auth.ts"),
+    file("convex/crm/invoiceCommands.ts"),
+  ]);
+  expect(reasons.map(({ risk }) => risk)).toEqual([
+    "money",
+    "sign-in and permissions",
+    "deletion and retention",
+    "personal data",
+    "messages to people",
+    "stored data and migrations",
+    "the checks themselves",
+  ]);
+  expect(readFirst[0]).toBe("convex/crm/invoiceCommands.ts");
+  expect(readFirst.at(-1)).toBe("config/guards/quick.ts");
+});
+
 test("Reads a real git diff, with new, moved, deleted and binary files", () => {
   const diff = `diff --git a/src/a b.ts b/src/a b.ts
 index 1..2 100644
