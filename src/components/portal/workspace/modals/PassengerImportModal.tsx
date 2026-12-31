@@ -417,8 +417,9 @@ function usePassengerImportModal({
         successLabel,
         roomSummaryText
       );
+      const placeOf = new Map(rows.map(({ id, sourceRowNumber }) => [String(id), sourceRowNumber]));
       const reportRows = buildPassengerImportReportRows(
-        previewRows,
+        previewRows.map((row) => ({ ...row, sourceRowNumber: placeOf.get(String(row.id)) })),
         result.batches,
         result.rowResults,
         result.guardianLinks?.warnings,

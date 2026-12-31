@@ -32,10 +32,15 @@ export function buildPassengerImportReportRows(
   guardianWarnings,
   unchangedIds = new Set()
 ) {
-  const unchanged = (row, index) =>
-    row.disposition === "updated" && unchangedIds.has(previewRows?.[index]?.id)
-      ? { ...row, disposition: "unchanged" }
-      : row;
+  const unchanged = (row, index) => {
+    const isUnchanged = unchangedIds.has(previewRows?.[index]?.id);
+    if (!(isUnchanged && ["replayed", "updated"].includes(row.disposition))) {
+      return row;
+    }
+    // An earlier upload answered for this row; that is nothing the reader has to know.
+    const message = row.disposition === "replayed" ? "" : row.message;
+    return { ...row, disposition: "unchanged", message };
+  };
   return [
     ...buildCommittedReportRows(previewRows, batches, rowResults).map(unchanged),
     ...(guardianWarnings ?? []).map(guardianWarningRow),
@@ -55,7 +60,7 @@ function buildCommittedReportRows(previewRows, batches, rowResults) {
       return {
         disposition: "replayed",
         message: "Completed before this resume",
-        rowNumber: index + 1,
+        rowNumber: row.sourceRowNumber ?? index + 1,
         travellerName: row.travellerName ?? "",
       };
     });

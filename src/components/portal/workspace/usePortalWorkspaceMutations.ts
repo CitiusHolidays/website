@@ -258,8 +258,8 @@ export function usePortalWorkspaceMutations() {
       }
     }
     return {
-      groupsNotFound: groupsOfBatches(results.map((result) => result.groupsNotFound)),
-      groupsOnJobCard: results.find((result) => result.groupsOnJobCard.length > 0)?.groupsOnJobCard,
+      groupsNotFound: groupsOfBatches(results.map((result) => result.groupsNotFound ?? [])),
+      groupsOnJobCard: results.find((result) => result.groupsOnJobCard?.length)?.groupsOnJobCard,
       roomSummary,
       rows: results.flatMap((result) => result.rows),
     };
