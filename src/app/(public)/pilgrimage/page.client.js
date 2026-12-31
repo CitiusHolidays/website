@@ -75,7 +75,7 @@ function TrustSection() {
         {/* The record as one sentence, as on MICE: the figures carry the ink, the rest recedes. */}
         <div className="mt-8 grid gap-12 lg:mt-10 lg:grid-cols-12 lg:gap-x-10">
           <p className="max-w-[20ch] text-balance font-heading font-semibold text-[clamp(2.25rem,4.4vw,4.1rem)] text-white/60 leading-[1.06] tracking-[-0.035em] lg:col-span-8">
-            We’ve served <span className="text-white">1000+ yatris</span> with a{" "}
+            We’ve served <span className="text-white">1000+ yatris</span> with a{" "}
             <span className="text-citius-orange">100% safety record</span>, and the full yatra takes{" "}
             <span className="text-white">14 days</span>.
           </p>
