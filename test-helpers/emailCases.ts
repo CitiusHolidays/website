@@ -1,3 +1,5 @@
+import { render } from "@react-email/render";
+import { createElement } from "react";
 import {
   notificationEmailSummaryDetails,
   renderNotificationEmail,
@@ -10,8 +12,8 @@ import {
 } from "../convex/lib/authEmailHtml";
 import { type BookingEmailContent, renderBookingEmail } from "../convex/lib/bookingEmailContent";
 import { renderTripInviteEmail, type TripInviteEmailContent } from "../convex/lib/tripInviteEmail";
+import ContactFormEmail from "../src/emails/ContactFormEmail";
 import { contactEmailText } from "../src/lib/contact/contactEmailContent";
-import { renderContactFormEmail } from "../src/lib/contact/renderContactEmail";
 
 /**
  * Every email that uses the shared frame, filled by the product's own builders with made-up people.
@@ -92,15 +94,13 @@ const enquiry =
         "We are 40 people and would like three nights in Jaipur.\n\nCould you send two options?",
       name: "Ishaan Mehta",
       subject: "Dealer meet in Jaipur",
-      ...(phone ? { phone } : {}),
     };
     return {
-      html: await renderContactFormEmail({
-        ...fields,
-        receivedAtMs: new Date(2026, 11, 31, 14, 30).getTime(),
-      }),
+      html: await render(
+        createElement(ContactFormEmail, { ...fields, phone, receivedAt: "31/12/2026, 14:30" })
+      ),
       subject: `Contact Form Submission: ${fields.subject}`,
-      text: contactEmailText(fields),
+      text: contactEmailText({ ...fields, phone }),
     };
   };
 
@@ -209,19 +209,20 @@ const APPROVAL: Row[] = [
 
 const REVISION = buildRevisionNotificationBody(
   {
-    contractingStatus: "Proposal in Progress",
+    contractingStatus: "Proposal in progress",
     destination: "Bali",
     queryCode: "Q-0264",
-    salesStatus: "Proposal Sent",
+    salesStatus: "Proposal in discussion",
     travelEndDate: "2027-02-15",
     travelStartDate: "2027-02-11",
-  } as Parameters<typeof buildRevisionNotificationBody>[0],
+  },
   {
     destination: "Phuket",
+    queryId: "sample",
     salesStatus: "Date/Destination Change Required",
     travelEndDate: "2027-02-22",
     travelStartDate: "2027-02-18",
-  } as Parameters<typeof buildRevisionNotificationBody>[1]
+  }
 );
 
 const NOTICES: [title: string, body: string, details: Row[] | null, entityType?: string][] = [
@@ -433,7 +434,7 @@ export const FOUR_SAMPLES = [
   "Reset password",
 ] as const;
 
-export const EMAIL_CASES: Record<string, EmailCase> = {
+const CASES = {
   "Account deleted": () => prepareAccountDeletedEmailMessage({ contactHref: `${SITE}/contact` }),
   "App sign-in link": () =>
     prepareAppSignInEmailMessage({ ctaHref: `${SITE}/app/sign-in#token=sample` }),
@@ -460,4 +461,7 @@ export const EMAIL_CASES: Record<string, EmailCase> = {
       notice(title, body, details, entityType),
     ])
   ),
-};
+} satisfies Record<string, EmailCase>;
+
+/** Every case by name. */
+export const EMAIL_CASES = new Map<string, EmailCase>(Object.entries(CASES));

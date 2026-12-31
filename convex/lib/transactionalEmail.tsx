@@ -1,18 +1,7 @@
 // Adapted React Email component examples; notice in docs/licenses/react-email-components.txt.
-import {
-  Body,
-  Button,
-  Container,
-  Head,
-  Heading,
-  Html,
-  Img,
-  Link,
-  Preview,
-  Section,
-  Text,
-} from "@react-email/components";
+import { Body, Head, Heading, Html, Img, Link, Preview, Text } from "@react-email/components";
 import { render, toPlainText } from "@react-email/render";
+import type { CSSProperties, ReactNode } from "react";
 
 export interface TransactionalEmailContent {
   action: { href: string; label: string };
@@ -25,16 +14,67 @@ export interface TransactionalEmailContent {
   title: string;
 }
 
+/** The public site's colours (`--color-public-*` in src/app/globals.css) as the hex mail apps need. */
 const colors = {
+  beige: "#F3EEE4",
   blue: "#102A83",
-  details: "#F5F7FB",
-  ink: "#272F3C",
-  muted: "#667080",
-  page: "#F3F5F8",
+  card: "#FFFFFF",
+  ink: "#0F172A",
+  line: "#E2E8F0",
+  muted: "#51607A",
+  night: "#0B1026",
+  orange: "#F7941D",
+  paper: "#FDFBF7",
 };
-export const EMAIL_BRAND_LOGO_URL =
-  "https://www.citiusholidays.com/images/email/citius-logo-v1.jpg";
-const paragraph = { color: colors.ink, fontSize: "15px", lineHeight: "23px", margin: "0 0 12px" };
+const FONT = "Arial, Helvetica, sans-serif";
+
+/**
+ * Emails already sent load their pictures from these addresses, `citius-logo-v1.jpg` among them. Keep
+ * every file in public/images/email, and give a changed picture a new name.
+ */
+const EMAIL_PICTURES = "https://www.citiusholidays.com/images/email";
+export const EMAIL_LOGO_URL = `${EMAIL_PICTURES}/citius-logo-on-blue-v1.png`;
+export const EMAIL_TRAVEL_ART_URL = `${EMAIL_PICTURES}/planes-and-passport-v1.png`;
+
+/**
+ * Apple Mail and phones read this block. Without it an email keeps its light colours and its wide
+ * margins. Gmail and Outlook choose dark colours of their own.
+ */
+const HEAD_CSS = `
+@media (max-width:480px){
+.edge{padding-left:20px!important;padding-right:20px!important}
+.first{padding-left:12px!important}
+.last{padding-right:12px!important}
+.title{font-size:28px!important;line-height:34px!important}
+}
+@media (prefers-color-scheme:dark){
+body,.page{background-color:#0B1026!important}
+.card{background-color:#151B36!important}
+.details{background-color:#1B2243!important;border-color:#2C3558!important}
+.row{border-color:#2C3558!important}
+.ink{color:#F4F1EA!important}
+.muted{color:#B4BDD1!important}
+}`;
+/** Outlook on Windows knows no max-width, so it gets a fixed one. */
+const OUTLOOK_WIDTH = "<!--[if mso]><style>.sheet{width:600px !important}</style><![endif]-->";
+
+const breakAnywhere: CSSProperties = { overflowWrap: "anywhere", wordBreak: "break-word" };
+const paragraph: CSSProperties = {
+  color: colors.ink,
+  fontFamily: FONT,
+  fontSize: "16px",
+  lineHeight: "25px",
+  margin: "0 0 14px",
+  ...breakAnywhere,
+};
+const small: CSSProperties = {
+  color: colors.muted,
+  fontFamily: FONT,
+  fontSize: "13px",
+  lineHeight: "20px",
+  margin: 0,
+  ...breakAnywhere,
+};
 
 const LINE_BREAK = /[\r\n]/;
 
@@ -56,193 +96,389 @@ function emailActionHref(href: string) {
   return href;
 }
 
+/** Outlook reads the attribute and every other mail app the style. */
+function ground(color: string) {
+  return { bgcolor: color, style: { backgroundColor: color } };
+}
+
+function LayoutTable({
+  center = false,
+  children,
+  className,
+  color,
+  style,
+}: {
+  center?: boolean;
+  children: ReactNode;
+  className?: string;
+  color?: string;
+  style?: CSSProperties;
+}) {
+  const fill = color ? ground(color) : { style: {} };
+  return (
+    <table
+      {...fill}
+      align={center ? "center" : undefined}
+      border={0}
+      cellPadding="0"
+      cellSpacing="0"
+      className={className}
+      role="presentation"
+      style={{
+        borderCollapse: "separate",
+        borderSpacing: 0,
+        ...fill.style,
+        ...(center ? { margin: "0 auto" } : { width: "100%" }),
+        ...style,
+      }}
+      width={center ? undefined : "100%"}
+    >
+      <tbody>{children}</tbody>
+    </table>
+  );
+}
+
+const BEFORE_CHANGE = / (?=[A-Z][^:.→]*: [^→]*→ )/;
+const CHANGE = /^([^:.]+: .+? → )(.+?)(\.?)$/;
+
+/**
+ * "Destination: Bali → Phuket." keeps its words, but each change gets a line of its own and the new
+ * value is bold. A mail app that ignores display:block shows the plain sentence.
+ */
+function Sentence({ value }: { value: string }) {
+  if (!value.includes(" → ")) {
+    return value;
+  }
+  const parts = value.split(BEFORE_CHANGE);
+  return parts.map((part, index) => {
+    const space = index < parts.length - 1 ? " " : "";
+    const [, before, now, stop] = CHANGE.exec(part) ?? [];
+    return before ? (
+      <span key={part} style={{ display: "block", paddingTop: "8px" }}>
+        <span className="muted" style={{ color: colors.muted }}>
+          {before}
+        </span>
+        <strong>{now}</strong>
+        {stop}
+        {space}
+      </span>
+    ) : (
+      <span key={part}>
+        {part}
+        {space}
+      </span>
+    );
+  });
+}
+
+function Subheading({ children }: { children: string }) {
+  return (
+    <Heading
+      as="h2"
+      className="ink"
+      style={{
+        color: colors.night,
+        fontFamily: FONT,
+        fontSize: "17px",
+        fontWeight: 700,
+        lineHeight: "24px",
+        margin: 0,
+        ...breakAnywhere,
+      }}
+    >
+      {children}
+    </Heading>
+  );
+}
+
 function EmailDetails({ details }: Pick<TransactionalEmailContent, "details">) {
   const rows = details?.rows.filter((row) => row.value.trim());
   if (!(details && rows?.length)) {
     return null;
   }
+  const cell: CSSProperties = {
+    borderTop: `1px solid ${colors.line}`,
+    fontSize: "15px",
+    lineHeight: "20px",
+    margin: 0,
+    verticalAlign: "top",
+  };
   return (
-    <Section
+    <LayoutTable
+      className="details"
+      color={colors.paper}
+      style={{ border: `1px solid ${colors.line}`, borderRadius: "16px", margin: "22px 0 28px" }}
+    >
+      <tr>
+        <td className="first" style={{ padding: "18px 20px 14px" }}>
+          <Subheading>{details.title}</Subheading>
+        </td>
+      </tr>
+      <tr>
+        <td style={{ padding: "0 0 6px" }}>
+          <table
+            border={0}
+            cellPadding="0"
+            cellSpacing="0"
+            data-text-format="dataTable"
+            role="presentation"
+            style={{
+              borderCollapse: "separate",
+              borderSpacing: 0,
+              tableLayout: "fixed",
+              width: "100%",
+            }}
+            width="100%"
+          >
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.label}>
+                  <td
+                    className="muted row first"
+                    style={{ ...small, ...cell, padding: "10px 12px 10px 20px", width: "34%" }}
+                    width="34%"
+                  >
+                    {row.label}
+                  </td>
+                  <td
+                    className="ink row last"
+                    style={{
+                      ...paragraph,
+                      ...cell,
+                      padding: "10px 20px 10px 0",
+                      whiteSpace: "pre-wrap",
+                    }}
+                  >
+                    {row.value}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </td>
+      </tr>
+    </LayoutTable>
+  );
+}
+
+/** The colour is on the cell and the padding on the link, so all 48 pixels can be pressed. */
+function EmailAction({ href, label }: TransactionalEmailContent["action"]) {
+  const fill = ground(colors.orange);
+  const cellStyle: CSSProperties & { msoPaddingAlt: string } = {
+    ...fill.style,
+    borderRadius: "28px",
+    msoPaddingAlt: "14px 28px",
+    textAlign: "center",
+  };
+  return (
+    <LayoutTable center>
+      <tr>
+        <td {...fill} align="center" style={cellStyle}>
+          <Link
+            href={href}
+            style={{
+              color: colors.night,
+              display: "block",
+              fontFamily: FONT,
+              fontSize: "16px",
+              fontWeight: 700,
+              lineHeight: "20px",
+              padding: "14px 28px",
+              textDecoration: "none",
+            }}
+          >
+            {label}
+          </Link>
+        </td>
+      </tr>
+    </LayoutTable>
+  );
+}
+
+/** The site's blue cover. Planes and a passport join it on what a customer gets about their trip. */
+function EmailCover({ travels, title }: { travels: boolean; title: string }) {
+  const fill = ground(colors.blue);
+  return (
+    <td
+      {...fill}
+      align="center"
       style={{
-        backgroundColor: colors.details,
-        borderRadius: "8px",
-        margin: "20px 0",
-        padding: "16px",
+        ...fill.style,
+        borderRadius: "20px 20px 0 0",
+        padding: travels ? "22px 0 0" : "22px 0 38px",
       }}
     >
-      <Heading
-        as="h2"
-        style={{ ...paragraph, fontSize: "13px", fontWeight: 600, margin: "0 0 8px" }}
-      >
-        {details.title}
-      </Heading>
-      <table
-        cellPadding="0"
-        cellSpacing="0"
-        data-text-format="dataTable"
-        role="presentation"
-        style={{ borderCollapse: "collapse", tableLayout: "fixed", width: "100%" }}
-      >
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.label}>
-              <td
-                style={{
-                  color: colors.muted,
-                  fontSize: "13px",
-                  lineHeight: "20px",
-                  padding: "4px 12px 4px 0",
-                  verticalAlign: "top",
-                  width: "34%",
-                }}
-              >
-                {row.label}
-              </td>
-              <td
-                style={{
-                  color: colors.ink,
-                  fontSize: "14px",
-                  lineHeight: "21px",
-                  overflowWrap: "anywhere",
-                  padding: "4px 0",
-                  verticalAlign: "top",
-                  whiteSpace: "pre-wrap",
-                  wordBreak: "break-word",
-                }}
-              >
-                {row.value}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </Section>
+      <LayoutTable center>
+        <tr>
+          <td>
+            <Img
+              alt="Citius Holidays"
+              data-skip-in-text="true"
+              height="60"
+              src={EMAIL_LOGO_URL}
+              style={{
+                backgroundColor: colors.blue,
+                color: "#FFFFFF",
+                display: "block",
+                fontFamily: FONT,
+                fontSize: "14px",
+                fontWeight: 700,
+                lineHeight: "60px",
+                textAlign: "center",
+              }}
+              width="132"
+            />
+          </td>
+        </tr>
+      </LayoutTable>
+      <LayoutTable>
+        <tr>
+          <td
+            align="center"
+            className="edge"
+            style={{ padding: travels ? "18px 32px 22px" : "14px 32px 0", textAlign: "center" }}
+          >
+            <Heading
+              as="h1"
+              className="title"
+              style={{
+                color: "#FFFFFF",
+                fontFamily: FONT,
+                fontSize: "32px",
+                fontWeight: 700,
+                letterSpacing: "-0.02em",
+                lineHeight: "39px",
+                margin: 0,
+                textAlign: "center",
+                ...breakAnywhere,
+              }}
+            >
+              {title}
+            </Heading>
+          </td>
+        </tr>
+      </LayoutTable>
+      {travels ? (
+        <Img
+          alt=""
+          data-skip-in-text="true"
+          height="176"
+          src={EMAIL_TRAVEL_ART_URL}
+          style={{ display: "block", height: "auto", maxWidth: "600px", width: "100%" }}
+          width="600"
+        />
+      ) : null}
+    </td>
   );
 }
 
 export function CitiusTransactionalEmail(content: TransactionalEmailContent) {
   const href = emailActionHref(content.action.href);
   const isReply = href.startsWith("mailto:");
+  const hasDetails = content.details?.rows.some((row) => row.value.trim());
+  const card = ground(colors.card);
   return (
     <Html lang="en">
       <Head>
-        <meta content="light" name="color-scheme" />
-        <meta content="light" name="supported-color-schemes" />
+        <meta content="light dark" name="color-scheme" />
+        <meta content="light dark" name="supported-color-schemes" />
+        <style>{HEAD_CSS}</style>
       </Head>
       <Preview>{`${content.context}: ${content.title}`}</Preview>
       <Body
         lang="en"
-        style={{
-          backgroundColor: colors.page,
-          fontFamily: "Arial, Helvetica, sans-serif",
-          margin: 0,
-          padding: "24px 12px",
-        }}
+        style={{ backgroundColor: colors.beige, fontFamily: FONT, margin: 0, padding: 0 }}
       >
-        <Container
-          style={{
-            margin: "0 auto",
-            maxWidth: "600px",
-            width: "100%",
-          }}
-        >
-          <Section style={{ backgroundColor: "#FFFFFF", borderRadius: "12px", padding: "24px" }}>
-            <Section style={{ marginBottom: "28px" }}>
-              <Img
-                alt="Citius Holidays"
-                data-skip-in-text="true"
-                height="50"
-                src={EMAIL_BRAND_LOGO_URL}
-                style={{ backgroundColor: "#FFFFFF", color: colors.blue, fontSize: "14px" }}
-                width="140"
-              />
-            </Section>
-            <Section>
-              <Heading
-                as="h1"
-                style={{
-                  color: colors.ink,
-                  fontSize: "23px",
-                  fontWeight: 600,
-                  letterSpacing: "-0.4px",
-                  lineHeight: "29px",
-                  margin: "0 0 16px",
-                  overflowWrap: "anywhere",
-                }}
+        {/* biome-ignore lint/security/noDangerouslySetInnerHtml: a fixed Outlook comment, which JSX cannot write. */}
+        <div dangerouslySetInnerHTML={{ __html: OUTLOOK_WIDTH }} data-skip-in-text="true" />
+        <LayoutTable className="page" color={colors.beige}>
+          <tr>
+            <td align="center" style={{ padding: "24px 12px" }}>
+              <LayoutTable
+                className="sheet"
+                style={{ margin: "0 auto", maxWidth: "600px", textAlign: "left" }}
               >
-                {content.title}
-              </Heading>
-              {content.greeting ? <Text style={paragraph}>Hi {content.greeting},</Text> : null}
-              {content.paragraphs.map((text) => (
-                <Text
-                  key={text}
-                  style={{ ...paragraph, overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}
-                >
-                  {text}
-                </Text>
-              ))}
-              <EmailDetails details={content.details} />
-              {content.message ? (
-                <Section style={{ margin: "20px 0" }}>
-                  <Heading
-                    as="h2"
-                    style={{ ...paragraph, fontSize: "13px", fontWeight: 600, marginBottom: "8px" }}
-                  >
-                    {content.message.label}
-                  </Heading>
-                  <Text
+                <tr>
+                  <EmailCover
+                    // Trip invites and booking emails carry the brand; staff and sign-in emails do not.
+                    title={content.title}
+                    travels={content.context.startsWith("Citius Holidays")}
+                  />
+                </tr>
+                <tr>
+                  <td
+                    {...card}
+                    className="card edge"
                     style={{
-                      ...paragraph,
-                      overflowWrap: "anywhere",
-                      whiteSpace: "pre-wrap",
-                      wordBreak: "break-word",
+                      ...card.style,
+                      borderRadius: "0 0 20px 20px",
+                      padding: "32px 32px 34px",
                     }}
                   >
-                    {content.message.value}
-                  </Text>
-                </Section>
-              ) : null}
-              <Section style={{ marginTop: "22px" }}>
-                <Button
-                  href={href}
-                  style={{
-                    backgroundColor: colors.blue,
-                    borderRadius: "8px",
-                    boxSizing: "border-box",
-                    color: "#FFFFFF",
-                    fontSize: "14px",
-                    fontWeight: 600,
-                    lineHeight: "20px",
-                    padding: "12px",
-                    textAlign: "center",
-                    textDecoration: "none",
-                    width: "100%",
-                  }}
-                >
-                  {content.action.label}
-                </Button>
-              </Section>
-              {isReply ? null : (
-                <Section data-skip-in-text="true" style={{ marginTop: "12px" }}>
-                  <Text
-                    style={{ color: colors.muted, fontSize: "12px", lineHeight: "18px", margin: 0 }}
-                  >
-                    Or{" "}
-                    <Link href={href} style={{ color: colors.muted, textDecoration: "underline" }}>
-                      use the direct link
-                    </Link>
-                    .
-                  </Text>
-                </Section>
-              )}
-            </Section>
-          </Section>
-          <Section style={{ padding: "20px 24px 8px" }}>
-            <Text style={{ color: colors.muted, fontSize: "12px", lineHeight: "18px", margin: 0 }}>
-              {content.footer}
-            </Text>
-          </Section>
-        </Container>
+                    {content.greeting ? (
+                      <Text className="ink" style={paragraph}>
+                        Hi {content.greeting},
+                      </Text>
+                    ) : null}
+                    {content.paragraphs.map((text) => (
+                      <Text
+                        className="ink"
+                        key={text}
+                        style={{ ...paragraph, whiteSpace: "pre-wrap" }}
+                      >
+                        <Sentence value={text} />
+                      </Text>
+                    ))}
+                    <EmailDetails details={content.details} />
+                    {content.message ? (
+                      <>
+                        <Subheading>{content.message.label}</Subheading>
+                        <Text
+                          className="ink"
+                          style={{ ...paragraph, margin: "8px 0 24px", whiteSpace: "pre-wrap" }}
+                        >
+                          {content.message.value}
+                        </Text>
+                      </>
+                    ) : null}
+                    <LayoutTable>
+                      <tr>
+                        <td align="center" style={{ paddingTop: hasDetails ? 0 : "10px" }}>
+                          <EmailAction href={href} label={content.action.label} />
+                        </td>
+                      </tr>
+                    </LayoutTable>
+                    {isReply ? null : (
+                      <div
+                        data-skip-in-text="true"
+                        style={{ paddingTop: "14px", textAlign: "center" }}
+                      >
+                        <Text className="muted" style={small}>
+                          Or{" "}
+                          <Link
+                            className="muted"
+                            href={href}
+                            style={{ color: colors.muted, textDecoration: "underline" }}
+                          >
+                            use the direct link
+                          </Link>
+                          .
+                        </Text>
+                      </div>
+                    )}
+                  </td>
+                </tr>
+                <tr>
+                  <td className="edge" style={{ padding: "22px 32px 12px" }}>
+                    <Text className="muted" style={{ ...small, textAlign: "center" }}>
+                      {content.footer}
+                    </Text>
+                  </td>
+                </tr>
+              </LayoutTable>
+            </td>
+          </tr>
+        </LayoutTable>
       </Body>
     </Html>
   );

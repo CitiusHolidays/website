@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { prepareAuthEmailMessage } from "./authEmailHtml";
 import {
-  EMAIL_BRAND_LOGO_URL,
+  EMAIL_LOGO_URL,
   renderTransactionalEmail,
   type TransactionalEmailContent,
 } from "./transactionalEmail";
@@ -47,11 +47,11 @@ describe("shared transactional email", () => {
     expect(text).toContain("Pax");
     expect(text).not.toContain("Optional");
     const images = [...dom.window.document.querySelectorAll("img")];
-    expect(images.map((image) => image.src)).toEqual([EMAIL_BRAND_LOGO_URL]);
+    expect(images.map((image) => image.src)).toEqual([EMAIL_LOGO_URL]);
     expect(images[0]?.alt).toBe("Citius Holidays");
-    expect(images[0]?.width).toBe(140);
-    expect(images[0]?.height).toBe(50);
-    expect(new URL(EMAIL_BRAND_LOGO_URL).search).toBe("");
+    expect(images[0]?.width).toBe(132);
+    expect(images[0]?.height).toBe(60);
+    expect(new URL(EMAIL_LOGO_URL).search).toBe("");
     expect(html).not.toContain("@font-face");
     dom.window.close();
   });

@@ -143,3 +143,21 @@ Operator checklist:
 3. Remove `RESEND_KEY` from that environment.
 4. Repeat for preview and production before the sunset date.
 5. Remove the fallback constants and tests after the migration is complete.
+
+## How emails look
+
+Every email the site sends itself uses one frame, `convex/lib/transactionalEmail.tsx`: the Services
+page's blue cover, the message, the details and one button. Planes and a passport join the cover on
+trip invites and booking emails, whose `context` starts with "Citius Holidays". Staff and sign-in
+emails have the plain blue top. Payment link emails are Cashfree's, in Cashfree's own design.
+
+- **Pictures** are in `public/images/email` and load from `www.citiusholidays.com`. Emails already in
+  inboxes keep loading them, so never remove or change one. Give a changed picture a new name, and
+  have it live on the website before the frame that asks for it.
+- **Wording** is recorded for every email in `src/emails/emailWording.test.ts`. A change of look must
+  leave it alone. After a wanted change of wording, read the difference and update the snapshot.
+- **Frame** checks (size, button, contrast in light and dark, pictures) are in
+  `src/emails/emailFrame.test.ts`. A new kind of email belongs in `test-helpers/emailCases.ts`, which
+  feeds both.
+- **Samples** for a real inbox: `bun run email-samples --to you@example.com` shows four, and sends
+  them only with `--send` and `RESEND_API_KEY`.

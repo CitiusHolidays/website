@@ -27,7 +27,7 @@ function saidBy({ html, subject, text }: { html: string; subject: string; text: 
 }
 
 describe("the words of every email", () => {
-  for (const [name, build] of Object.entries(EMAIL_CASES)) {
+  for (const [name, build] of EMAIL_CASES) {
     test(name, async () => {
       expect(saidBy(await build())).toMatchSnapshot();
     });
