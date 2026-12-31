@@ -149,7 +149,7 @@ function PaymentReviewList() {
         resultCount={state === "done" ? shown.length : null}
         search={undefined}
         searchInput={searchInput}
-        searchPlaceholder="Search by invoice, trip or Cashfree id"
+        searchPlaceholder="Invoice, trip or Cashfree id"
         setDateRange={undefined}
         setJobCardFilter={undefined}
         setListFilterValue={setFilter}
