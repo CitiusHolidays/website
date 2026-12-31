@@ -136,6 +136,7 @@ const answers = {
   "crm/fieldSync:listLatestHeadcounts": () => null,
   "crm/jobCards:getAppPilot": () => server.pilot,
   "crm/jobCards:getCommandCenter": () => server.payload,
+  "crm/jobCards:hasTripFolder": () => server.hasTripFolder,
   "crm/staff:getMyPortalAccess": () => server.access,
   [SUMMARY_READ]: () => server.summary(),
   "customerTripInvites:listForJobCard": () => {
@@ -172,6 +173,7 @@ for (const method of ["pushState", "replaceState"]) {
 }
 
 mock.module("convex/react", () => ({
+  useConvex: () => ({ query: async (reference) => answers[getFunctionName(reference)]?.() }),
   useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
   useMutation: (reference) => async (args) => {
     server.calls.push({ args, name: getFunctionName(reference) });
@@ -235,6 +237,7 @@ beforeEach(() => {
   reads.clear();
   Object.assign(server, {
     calls: [],
+    hasTripFolder: false,
     onCall: noop,
     payload: PAYLOAD,
     pilot: PILOT,
@@ -382,6 +385,17 @@ describe("The one filled button", () => {
       "Delete this Job Card?"
     );
     expect(question().textContent).toContain(`Delete ${JOB.jobCode}? This will also delete`);
+    expect(question().textContent).not.toContain("Google Drive");
+    expect(server.calls).toEqual([]);
+  });
+
+  test("The question before Delete names the trip's folder in Google Drive where there is one", async () => {
+    server.hasTripFolder = true;
+    const page = await mount(["Directors"]);
+    await press((await moreActions(page)).find((item) => item.textContent.trim() === "Delete"));
+    const question = () => document.querySelector('[role="alertdialog"]');
+    await until(question);
+    expect(question().textContent).toContain("Google Drive: the trip's folder");
     expect(server.calls).toEqual([]);
   });
 
