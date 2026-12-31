@@ -5,6 +5,7 @@ import { useQuery } from "convex/react";
 import { AppAccessPanel } from "../../travel/externalTourManagers/AppAccessPanel";
 import { AssignmentHistory } from "../../travel/externalTourManagers/ProfileAssignments";
 import { ProfileForm } from "../../travel/externalTourManagers/ProfileForm";
+import type { Profile } from "../../travel/externalTourManagers/profileTypes";
 import { useOperations } from "../operationsContext";
 import { useManagers } from "../useManagers";
 import { Facts } from "./LookPanel";
@@ -27,6 +28,22 @@ function StaffManager({ id }: { id: string }) {
     <PanelMessage busy={!managers}>
       {managers ? "This person is not here any more." : "Opening…"}
     </PanelMessage>
+  );
+}
+
+/** The switch is there for whoever may turn it. The server refuses everybody else. */
+function SignInAndTrips({ profile }: { profile: Profile }) {
+  return (
+    <>
+      {profile.canManage ? (
+        <>
+          <h4 className="ops-sub">Can sign in to the app</h4>
+          <AppAccessPanel profile={profile} />
+        </>
+      ) : null}
+      <h4 className="ops-sub">Trips</h4>
+      <AssignmentHistory profile={profile} />
+    </>
   );
 }
 
@@ -64,18 +81,7 @@ function OutsideManager({ id }: { id: string }) {
           ]}
         />
       )}
-      {profile ? (
-        <>
-          {profile.canManage ? (
-            <>
-              <h4 className="ops-sub">Can sign in to the app</h4>
-              <AppAccessPanel profile={profile} />
-            </>
-          ) : null}
-          <h4 className="ops-sub">Trips</h4>
-          <AssignmentHistory profile={profile} />
-        </>
-      ) : null}
+      {profile ? <SignInAndTrips profile={profile} /> : null}
     </PanelBody>
   );
 }
