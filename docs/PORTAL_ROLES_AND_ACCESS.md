@@ -55,13 +55,15 @@ Assignment helpers are intentionally narrower than raw page access:
 | Action | Allowed roles |
 | --- | --- |
 | Assign contracting on a query | Admin, Directors, Director Cement, Contracting Head, Operations Head |
-| Assign ticketing on a query | Admin, Directors, Director Cement, Head of Ticketing |
+| Assign ticketing on a query | Admin, Directors, Director Cement, Contracting Head, Operations Head, Head of Ticketing |
 | Assign operations on a job card | Admin, Directors, Director Cement, Operations Head |
 | Assign ticketing on a job card | Admin, Directors, Director Cement, Head of Ticketing |
 | Assign tour managers | Admin, Directors, Director Cement, Operations Head |
 | Start or stop a Job Card's tour manager app pilot | Admin, Directors, Director Cement, Operations Head, the Job Card's Operations owner |
 | Manage Accounts job-card creator access | Admin, Directors, Director Cement, Accounts Head |
 | Create job cards from Accounts | Accounts, Accounts Head, Admin, Directors, Director Cement |
+
+Assigning ticketing on a query also sets the Ticketing SPOC of the Job Cards linked to it. The Contracting Head and the Operations Head reach a Job Card's Ticketing SPOC only that way: the assignment on the Job Card itself refuses them.
 
 Sales users can use the initial Sales query assignment form but cannot perform head/director assignment actions. That is why `listTeamOptions` exists: users with a team-picker permission can load active staff dropdown options without receiving full Team Directory access.
 

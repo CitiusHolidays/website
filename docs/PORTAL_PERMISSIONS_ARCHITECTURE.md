@@ -94,10 +94,13 @@ Assignment authority is separate from page access.
 | --- | --- |
 | `canAssignContracting` | Admin, Directors, Director Cement, Contracting Head, Operations Head |
 | `canAssignQueryTicketing` | Admin, Directors, Director Cement, Head of Ticketing |
+| `canHeadAssignQueryTeams` | Admin, Directors, Director Cement, Contracting Head, Operations Head, Head of Ticketing |
 | `canAssignOperations` | Admin, Directors, Director Cement, Operations Head |
 | `canAssignTicketing` | Admin, Directors, Director Cement, Head of Ticketing |
 | `canAssignTourManagers` | Admin, Directors, Director Cement, Operations Head |
 | `canManageJobCardCreatorAccess` | Admin, Directors, Director Cement, Accounts Head |
+
+The **Assign teams** form on a query shows its Ticketing SPOC field by `canHeadAssignQueryTeams`, and the server accepts the same roles (`assignQueryTeams` and `assignQueryTicketing`). So the Contracting Head and the Operations Head can assign ticketing on a query, although `canAssignQueryTicketing` alone leaves them out. On a Job Card, `canAssignTicketing` and the server (`assignTicketingOwner`) both leave them out.
 
 Sales, Sales Head, and Sales Cement can use the Sales initial assignment form when they have `manage:queries`, but they are not treated as head/director assigners.
 

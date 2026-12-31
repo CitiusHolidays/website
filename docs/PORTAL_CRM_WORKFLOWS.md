@@ -116,7 +116,7 @@ Sales, Sales Head, and Sales Cement can do the initial Sales assignment when the
 Head/director assignment can assign or reassign contracting and ticketing:
 
 - Contracting assignment: Admin, Directors, Director Cement, Contracting Head, Operations Head.
-- Ticketing assignment: Admin, Directors, Director Cement, Head of Ticketing.
+- Ticketing assignment: Admin, Directors, Director Cement, Contracting Head, Operations Head, Head of Ticketing.
 
 Assignable contracting staff include `Contracting`, `Contracting Head`, and `Contracting Cement`. Assignable ticketing staff include `Ticketing` and `Head of Ticketing`.
 
