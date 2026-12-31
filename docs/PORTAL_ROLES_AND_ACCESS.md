@@ -185,9 +185,11 @@ over by itself. Admin and Directors delete staff, and each of them can hand over
 - **Never blocks:** closed, lost and decided records, ticketing that is not required, and fields that
   only say who made, checked, shared or decided something. Neither do duties somebody else can do
   as well: collaborators, the leave copy to HR, and the Job Card creator named on a confirmed query.
-- **An owner without an id** counts by name, as in record access. A query given to a Sales Rep who
-  has no login yet carries their name and the login of whoever made it, so that name counts too.
-- **Limits:** a kind is counted to 50 and then says "more than". The Sales Rep of a trip, and owners
-  written by name only, are looked for among the newest 200 open Job Cards of each status.
+- **An owner without an id** counts by name, as in record access. A query made for a Sales Rep who
+  has no login yet carries the rep's name and its maker's login, so it is the rep's and not the
+  maker's. A name that nobody on the staff has now is an earlier name, and then the login decides.
+- **Limits:** a kind is counted to 50 and then says "more than". Each list is read up to a limit (800
+  confirmed orders of one person, 200 open records of one status). When one goes on after that, the
+  question and the refusal say that not every record could be looked at, and nobody is deleted.
 - **Switching somebody off** in Edit staff is not refused, and their work stays in their name.
 - **External tour managers** keep their own rule: their login is managed from their profile.

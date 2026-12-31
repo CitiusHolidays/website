@@ -46,6 +46,7 @@ beforeAll(async () => {
 afterAll(() => dom.window.close());
 
 const WORK = {
+  complete: true,
   groups: [
     {
       count: 7,
@@ -128,14 +129,33 @@ describe("the question before a staff member is deleted", () => {
     const view = await ask({ status: "pending" });
     expect(view.dialog().textContent).toContain("Checking for open work…");
     expect(view.hold().disabled).toBe(true);
-    await view.answers({ data: { groups: [], name: "Meera Joshi" }, status: "success" });
+    await view.answers({
+      data: { complete: true, groups: [], name: "Meera Joshi" },
+      status: "success",
+    });
     await act(async () => undefined);
     await view.unmount();
 
-    const settled = await ask({ data: { groups: [], name: "Meera Joshi" }, status: "success" });
+    const settled = await ask({
+      data: { complete: true, groups: [], name: "Meera Joshi" },
+      status: "success",
+    });
     expect(settled.dialog().textContent).not.toContain("open work");
     expect(settled.hold().disabled).toBe(false);
     await settled.unmount();
+  });
+
+  test("says when not every record could be looked at, and keeps Delete off", async () => {
+    const work = { complete: false, groups: [], name: "Meera Joshi" };
+    const view = await ask({ data: work, status: "success" });
+    expect(view.dialog().textContent).toContain("not every record could be looked at");
+    expect(view.dialog().textContent).toContain("Switch them off in Edit staff instead.");
+    expect(view.hold().disabled).toBe(true);
+    await view.unmount();
+    const both = await ask({ data: { ...WORK, complete: false }, status: "success" });
+    expect(both.dialog().textContent).toContain("Operations SPOC of 7 open Job Cards");
+    expect(both.dialog().textContent).toContain("not every record could be looked at");
+    await both.unmount();
   });
 
   test("leaves the decision to the server when the list cannot be read", async () => {

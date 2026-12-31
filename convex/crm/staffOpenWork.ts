@@ -26,13 +26,14 @@ type Duty = "contractingOwnerId" | "operationsOwnerId" | "ticketingOwnerId";
 const COUNT_LIMIT = 50;
 /** How many of a kind are named. */
 const NAMED_LIMIT = 3;
-/** How far the lists that are nobody's own are read, so that one deletion stays a bounded read. */
-const OPEN_JOB_CARD_READ_LIMIT = 800;
-const ORDER_READ_LIMIT = 500;
-const NAMED_OWNER_READ_LIMIT = 300;
-const UNASSIGNED_SERIES_READ_LIMIT = 100;
-const PENDING_LEAVE_READ_LIMIT = 1000;
+/**
+ * How far each list is read, so that one deletion stays a bounded read. A list that goes on after
+ * that makes the answer incomplete, and an incomplete answer refuses the deletion.
+ */
+const OPEN_READ_LIMIT = 200;
+const ORDER_READ_LIMIT = 800;
 const PLACE_READ_LIMIT = 1000;
+const PENDING_LEAVE_READ_LIMIT = 1000;
 
 const OPEN_JOB_CARD = ["Open", "In Operations", "Ready for Departure", "On Tour"] as const;
 const UNDECIDED_QUERY = [
@@ -142,6 +143,8 @@ const WORDS = {
 } satisfies Record<OpenWorkKind, { handOver: string; many: string; one: string }>;
 
 export const staffOpenWorkResultValidator = v.object({
+  /** False when a list went on after its limit, so that open work may be missing here. */
+  complete: v.boolean(),
   groups: v.array(
     v.object({
       count: v.number(),
@@ -169,9 +172,14 @@ const recordHref = (entityType: string, entityId: string, title = "") =>
 const settingsHref = (person: Person) =>
   `/portal/settings?${new URLSearchParams({ q: person.email })}`;
 
+interface Rows<Row> {
+  take: (count: number) => Promise<Row[]>;
+}
+
 /** Collects the records of each kind once, however many routes lead to the same one. */
 function createCollector() {
   const found = new Map<OpenWorkKind, Map<string, OpenWorkItem>>();
+  let complete = true;
   return {
     add(kind: OpenWorkKind, id: string, item: OpenWorkItem) {
       const items = found.get(kind) ?? new Map<string, OpenWorkItem>();
@@ -201,6 +209,13 @@ function createCollector() {
           },
         ];
       });
+    },
+    isComplete: () => complete,
+    /** Reads a list up to its limit, and remembers when there was more. */
+    async read<Row>(rows: Rows<Row>, limit: number) {
+      const batch = await rows.take(limit + 1);
+      complete = complete && batch.length <= limit;
+      return batch.slice(0, limit);
     },
   };
 }
@@ -245,104 +260,99 @@ interface Seller {
   ids: ReadonlySet<string>;
   /** Those of other staff with the same name, whose queries stay theirs. */
   namesakes: ReadonlySet<string>;
+  /** The names of all other staff. */
+  otherNames: ReadonlySet<string>;
   person: Person;
 }
 
 /**
  * A query given to a Sales Rep without a login carries their name and the login of whoever made it
- * (queryCreation.ts), so the name counts beside the id.
+ * (queryCreation.ts), so a name of the staff goes before the id. Any other name is one that the
+ * owner had before, and then the id decides.
  */
-function sells({ ids, namesakes, person }: Seller, query: Doc<"queries">) {
-  const { salesOwnerId, salesOwnerName } = query;
-  return (
-    (salesOwnerId !== undefined && ids.has(salesOwnerId)) ||
-    (personNameKey(salesOwnerName) === personNameKey(person.name) &&
-      !(salesOwnerId && namesakes.has(salesOwnerId)))
-  );
+function sells({ ids, namesakes, otherNames, person }: Seller, query: Doc<"queries">) {
+  const { salesOwnerId } = query;
+  const name = personNameKey(query.salesOwnerName);
+  if (salesOwnerId && ids.has(salesOwnerId)) {
+    return name === personNameKey(person.name) || !otherNames.has(name);
+  }
+  return name === personNameKey(person.name) && !(salesOwnerId && namesakes.has(salesOwnerId));
 }
 
 async function sellerOf(ctx: Ctx, person: Person, staffRows: Person[]): Promise<Seller> {
-  const sameName = staffRows.filter(
-    (row) => row._id !== person._id && personNameKey(row.name) === personNameKey(person.name)
-  );
-  const [ids, ...others] = await mapInBoundedBatches([person, ...sameName], (row) =>
+  const others = staffRows.filter((row) => row._id !== person._id);
+  const sameName = others.filter((row) => personNameKey(row.name) === personNameKey(person.name));
+  const [ids, ...namesakes] = await mapInBoundedBatches([person, ...sameName], (row) =>
     salesOwnerIds(ctx, row)
   );
-  return { ids, namesakes: new Set(others.flatMap((set) => [...set])), person };
+  return {
+    ids,
+    namesakes: new Set(namesakes.flatMap((set) => [...set])),
+    otherNames: new Set(others.map((row) => personNameKey(row.name)).filter(Boolean)),
+    person,
+  };
 }
 
-async function hasJobCard(ctx: Ctx, queryId: Id<"queries">) {
-  return (
-    (await ctx.db
-      .query("jobCards")
-      .withIndex("by_queryId", (q) => q.eq("queryId", queryId))
-      .first()) !== null
-  );
-}
+const QUERY_OUTCOMES = [...UNDECIDED_QUERY, "Order Confirmed"] as const;
 
-/** Until the Job Card is opened, the order's team is still the query's: the Job Card copies it. */
-async function isOpenQuery(ctx: Ctx, query: Doc<"queries">) {
-  const outcome = finalOrderOutcome(query);
-  return outcome === null || (outcome === "Order Confirmed" && !(await hasJobCard(ctx, query._id)));
-}
-
-/** The person's undecided queries by id, those that name an owner without one, and orders without a Job Card. */
-async function candidateQueries(ctx: Ctx, { ids, person }: Seller) {
+/** The person's queries that are not lost, by id and by name, and those that name an owner without an id. */
+async function candidateQueries(ctx: Ctx, { ids, person }: Seller, work: Collector) {
   const queries = () => ctx.db.query("queries");
-  const [byId, named, orders] = await Promise.all([
-    Promise.all(
-      UNDECIDED_QUERY.flatMap((status) => [
+  const batches = await Promise.all(
+    QUERY_OUTCOMES.flatMap((status) => {
+      const limit = status === "Order Confirmed" ? ORDER_READ_LIMIT : OPEN_READ_LIMIT;
+      return [
         ...[...ids].map((id) =>
-          queries()
-            .withIndex("by_salesOwnerId_and_salesStatus", (q) =>
-              q.eq("salesOwnerId", id).eq("salesStatus", status)
-            )
-            .take(COUNT_LIMIT + 1)
+          queries().withIndex("by_salesOwnerId_and_salesStatus_and_name", (q) =>
+            q.eq("salesOwnerId", id).eq("salesStatus", status)
+          )
         ),
-        queries()
-          .withIndex("by_salesOwnerName_and_salesStatus", (q) =>
-            q.eq("salesOwnerName", person.name.trim()).eq("salesStatus", status)
-          )
-          .take(COUNT_LIMIT + 1),
-        queries()
-          .withIndex("by_contractingOwnerId_and_salesStatus", (q) =>
-            q.eq("contractingOwnerId", person._id).eq("salesStatus", status)
-          )
-          .take(COUNT_LIMIT + 1),
-        queries()
-          .withIndex("by_ticketingOwnerId_and_salesStatus", (q) =>
-            q.eq("ticketingOwnerId", person._id).eq("salesStatus", status)
-          )
-          .take(COUNT_LIMIT + 1),
-      ])
-    ),
-    Promise.all([
-      queries()
-        .withIndex("by_salesOwnerId_and_salesOwnerName", (q) =>
-          q.eq("salesOwnerId", undefined).gt("salesOwnerName", "")
-        )
-        .take(NAMED_OWNER_READ_LIMIT),
-      queries()
-        .withIndex("by_contractingOwnerId_and_contractingOwnerName", (q) =>
-          q.eq("contractingOwnerId", undefined).gt("contractingOwnerName", "")
-        )
-        .take(NAMED_OWNER_READ_LIMIT),
-    ]),
-    queries()
-      .withIndex("by_salesStatus_and_jobCardId_and_createdAt", (q) =>
-        q.eq("salesStatus", "Order Confirmed").eq("jobCardPreview.jobCardId", undefined)
-      )
-      .order("desc")
-      .take(ORDER_READ_LIMIT),
-  ]);
-  const rows = [...byId.flat(), ...named.flat(), ...orders];
-  return [...new Map(rows.map((row) => [row._id, row])).values()];
+        queries().withIndex("by_salesOwnerName_and_salesStatus", (q) =>
+          q.eq("salesOwnerName", person.name.trim()).eq("salesStatus", status)
+        ),
+        queries().withIndex("by_salesOwnerId_and_salesStatus_and_name", (q) =>
+          q.eq("salesOwnerId", undefined).eq("salesStatus", status).gt("salesOwnerName", "")
+        ),
+        queries().withIndex("by_contractingOwnerId_and_salesStatus_and_name", (q) =>
+          q.eq("contractingOwnerId", person._id).eq("salesStatus", status)
+        ),
+        queries().withIndex("by_contractingOwnerId_and_salesStatus_and_name", (q) =>
+          q
+            .eq("contractingOwnerId", undefined)
+            .eq("salesStatus", status)
+            .gt("contractingOwnerName", "")
+        ),
+        queries().withIndex("by_ticketingOwnerId_and_salesStatus_and_name", (q) =>
+          q.eq("ticketingOwnerId", person._id).eq("salesStatus", status)
+        ),
+        queries().withIndex("by_ticketingOwnerId_and_salesStatus_and_name", (q) =>
+          q.eq("ticketingOwnerId", undefined).eq("salesStatus", status).gt("ticketingOwnerName", "")
+        ),
+      ].map((rows) => work.read(rows, limit));
+    })
+  );
+  return [...new Map(batches.flat().map((row) => [row._id, row])).values()];
+}
+
+/**
+ * The Job Cards of a query whose order is decided. Only the Sales Rep's part follows a trip to its
+ * end; for the rest of the team it is enough to know that there is one.
+ */
+async function jobCardsOfOrder(ctx: Ctx, query: Doc<"queries">, isSold: boolean) {
+  if (!isSold && query.jobCardPreview) {
+    return { exists: true, open: [] };
+  }
+  const jobs = await ctx.db
+    .query("jobCards")
+    .withIndex("by_queryId", (q) => q.eq("queryId", query._id))
+    .take(5);
+  return { exists: jobs.length > 0, open: jobs.filter((job) => job.status !== "Closed") };
 }
 
 async function collectQueries(ctx: Ctx, seller: Seller, work: Collector) {
   const { person } = seller;
   const own = new Set<string>([person._id]);
-  const candidates = (await candidateQueries(ctx, seller)).flatMap((query) => {
+  const candidates = (await candidateQueries(ctx, seller, work)).flatMap((query) => {
     const duties = {
       contractingQueries: holds(person, own, {
         id: query.contractingOwnerId,
@@ -355,9 +365,24 @@ async function collectQueries(ctx: Ctx, seller: Seller, work: Collector) {
     };
     return Object.values(duties).some(Boolean) ? [{ duties, query }] : [];
   });
-  const open = await mapInBoundedBatches(candidates, ({ query }) => isOpenQuery(ctx, query));
+  const orders = await mapInBoundedBatches(candidates, async ({ duties, query }) =>
+    finalOrderOutcome(query) === "Order Confirmed"
+      ? await jobCardsOfOrder(ctx, query, duties.salesQueries)
+      : null
+  );
   candidates.forEach(({ duties, query }, index) => {
-    if (!open[index]) {
+    const order = orders[index];
+    if (finalOrderOutcome(query) === "Order Lost") {
+      return;
+    }
+    // Until the Job Card is opened, the order's team is still the query's: the Job Card copies it.
+    if (order?.exists) {
+      for (const job of duties.salesQueries ? order.open : []) {
+        work.add("salesJobCards", job._id, {
+          href: recordHref("query", query._id),
+          label: tripLabel(job.jobCode, job),
+        });
+      }
       return;
     }
     const name = tripLabel(query.queryCode, query);
@@ -398,42 +423,91 @@ const DUTY_FIELDS = ["contractingOwnerId", "operationsOwnerId", "ticketingOwnerI
 
 type OpenStatus = (typeof OPEN_JOB_CARD)[number];
 
-function jobCardsOf(ctx: Ctx, duty: Duty, ownerId: Id<"staffUsers">, status: OpenStatus) {
+/** Open rows with this person in one duty, and those that name an owner without an id. */
+function jobCardsOf(ctx: Ctx, duty: Duty, person: Person, status: OpenStatus) {
   const rows = ctx.db.query("jobCards");
   if (duty === "contractingOwnerId") {
-    return rows.withIndex("by_contractingOwnerId_and_status", (q) =>
-      q.eq(duty, ownerId).eq("status", status)
+    const own = rows.withIndex("by_contractingOwnerId_and_status_and_name", (q) =>
+      q.eq(duty, person._id).eq("status", status)
     );
+    const named = ctx.db
+      .query("jobCards")
+      .withIndex("by_contractingOwnerId_and_status_and_name", (q) =>
+        q.eq(duty, undefined).eq("status", status).gt("contractingOwnerName", "")
+      );
+    return [own, named];
   }
   if (duty === "operationsOwnerId") {
-    return rows.withIndex("by_operationsOwnerId_and_status", (q) =>
-      q.eq(duty, ownerId).eq("status", status)
+    const own = rows.withIndex("by_operationsOwnerId_and_status_and_name", (q) =>
+      q.eq(duty, person._id).eq("status", status)
     );
+    const named = ctx.db
+      .query("jobCards")
+      .withIndex("by_operationsOwnerId_and_status_and_name", (q) =>
+        q.eq(duty, undefined).eq("status", status).gt("operationsOwnerName", "")
+      );
+    return [own, named];
   }
-  return rows.withIndex("by_ticketingOwnerId_and_status", (q) =>
-    q.eq(duty, ownerId).eq("status", status)
+  const own = rows.withIndex("by_ticketingOwnerId_and_status_and_name", (q) =>
+    q.eq(duty, person._id).eq("status", status)
   );
+  const named = ctx.db
+    .query("jobCards")
+    .withIndex("by_ticketingOwnerId_and_status_and_name", (q) =>
+      q.eq(duty, undefined).eq("status", status).gt("ticketingOwnerName", "")
+    );
+  return [own, named];
 }
 
-function seriesOf(ctx: Ctx, duty: Duty, ownerId: Id<"staffUsers"> | undefined, status: OpenStatus) {
+function seriesOf(ctx: Ctx, duty: Duty, person: Person, status: OpenStatus) {
   const rows = ctx.db.query("travelBatches");
   if (duty === "contractingOwnerId") {
-    return rows.withIndex("by_contractingOwnerId_and_status", (q) =>
-      q.eq(duty, ownerId).eq("status", status)
+    const own = rows.withIndex("by_contractingOwnerId_and_status_and_name", (q) =>
+      q.eq(duty, person._id).eq("status", status)
     );
+    const named = ctx.db
+      .query("travelBatches")
+      .withIndex("by_contractingOwnerId_and_status_and_name", (q) =>
+        q.eq(duty, undefined).eq("status", status).gt("contractingOwnerName", "")
+      );
+    return [own, named];
   }
   if (duty === "operationsOwnerId") {
-    return rows.withIndex("by_operationsOwnerId_and_status", (q) =>
-      q.eq(duty, ownerId).eq("status", status)
+    const own = rows.withIndex("by_operationsOwnerId_and_status_and_name", (q) =>
+      q.eq(duty, person._id).eq("status", status)
     );
+    const named = ctx.db
+      .query("travelBatches")
+      .withIndex("by_operationsOwnerId_and_status_and_name", (q) =>
+        q.eq(duty, undefined).eq("status", status).gt("operationsOwnerName", "")
+      );
+    return [own, named];
   }
-  return rows.withIndex("by_ticketingOwnerId_and_status", (q) =>
-    q.eq(duty, ownerId).eq("status", status)
+  const own = rows.withIndex("by_ticketingOwnerId_and_status_and_name", (q) =>
+    q.eq(duty, person._id).eq("status", status)
   );
+  const named = ctx.db
+    .query("travelBatches")
+    .withIndex("by_ticketingOwnerId_and_status_and_name", (q) =>
+      q.eq(duty, undefined).eq("status", status).gt("ticketingOwnerName", "")
+    );
+  return [own, named];
 }
 
-const ofEveryOpenStatus = async <Row>(read: (status: OpenStatus) => Promise<Row[]>) =>
-  (await Promise.all(OPEN_JOB_CARD.map(read))).flat();
+/** Every open row that may be this person's, each once. */
+async function openRows<Row extends { _id: string }>(
+  work: Collector,
+  rowsOf: (duty: Duty, status: OpenStatus) => Rows<Row>[]
+) {
+  const batches = await Promise.all(
+    DUTY_FIELDS.flatMap((duty) =>
+      OPEN_JOB_CARD.flatMap((status) =>
+        rowsOf(duty, status).map((rows) => work.read(rows, OPEN_READ_LIMIT))
+      )
+    )
+  );
+  return [...new Map(batches.flat().map((row) => [row._id, row])).values()];
+}
 
 function dutiesOf(person: Person, row: Doc<"jobCards"> | Doc<"travelBatches">) {
   const own = new Set<string>([person._id]);
@@ -442,57 +516,9 @@ function dutiesOf(person: Person, row: Doc<"jobCards"> | Doc<"travelBatches">) {
   );
 }
 
-async function hasSoldAnything(ctx: Ctx, seller: Seller) {
-  const queries = () => ctx.db.query("queries");
-  const [named, unlinked, ...byId] = await Promise.all([
-    queries()
-      .withIndex("by_salesOwnerName_and_salesStatus", (q) =>
-        q.eq("salesOwnerName", seller.person.name.trim())
-      )
-      .first(),
-    queries()
-      .withIndex("by_salesOwnerId_and_salesOwnerName", (q) =>
-        q.eq("salesOwnerId", undefined).gt("salesOwnerName", "")
-      )
-      .take(NAMED_OWNER_READ_LIMIT),
-    ...[...seller.ids].map((id) =>
-      queries()
-        .withIndex("by_salesOwnerId", (q) => q.eq("salesOwnerId", id))
-        .first()
-    ),
-  ]);
-  return (
-    named !== null ||
-    byId.some((query) => query !== null) ||
-    unlinked.some((query) => sells(seller, query))
-  );
-}
-
-/**
- * The person's own duties come from their own index. Two things have none: a duty that names its
- * owner without an id, and the Sales Rep, who is on the trip's query. Those are looked for among the
- * open Job Cards rather than among all the orders somebody ever won.
- */
-async function collectJobCards(ctx: Ctx, seller: Seller, work: Collector) {
-  const { person } = seller;
-  const [byId, openJobs, hasSold] = await Promise.all([
-    Promise.all(
-      DUTY_FIELDS.map((duty) =>
-        ofEveryOpenStatus((status) =>
-          jobCardsOf(ctx, duty, person._id, status).take(COUNT_LIMIT + 1)
-        )
-      )
-    ),
-    ofEveryOpenStatus((status) =>
-      ctx.db
-        .query("jobCards")
-        .withIndex("by_status", (q) => q.eq("status", status))
-        .order("desc")
-        .take(OPEN_JOB_CARD_READ_LIMIT / OPEN_JOB_CARD.length)
-    ),
-    hasSoldAnything(ctx, seller),
-  ]);
-  for (const job of [...byId.flat(), ...openJobs]) {
+async function collectJobCards(ctx: Ctx, person: Person, work: Collector) {
+  const jobs = await openRows(work, (duty, status) => jobCardsOf(ctx, duty, person, status));
+  for (const job of jobs) {
     for (const duty of dutiesOf(person, job)) {
       if (duty !== "ticketingOwnerId" || needsTicketing(job)) {
         work.add(DUTIES[duty].kind, job._id, {
@@ -502,21 +528,6 @@ async function collectJobCards(ctx: Ctx, seller: Seller, work: Collector) {
       }
     }
   }
-  if (!hasSold) {
-    return;
-  }
-  const queries = await mapInBoundedBatches(openJobs, async (job) =>
-    job.queryId ? await ctx.db.get("queries", job.queryId) : null
-  );
-  openJobs.forEach((job, index) => {
-    const query = queries[index];
-    if (query && sells(seller, query)) {
-      work.add("salesJobCards", job._id, {
-        href: recordHref("query", query._id),
-        label: tripLabel(job.jobCode, job),
-      });
-    }
-  });
 }
 
 function needsTicketing(job: Doc<"jobCards">) {
@@ -535,18 +546,9 @@ function openJobCardReader(ctx: Ctx) {
 }
 
 async function collectSeries(ctx: Ctx, person: Person, work: Collector) {
-  const rows = await Promise.all(
-    DUTY_FIELDS.map((duty) =>
-      ofEveryOpenStatus(async (status) => [
-        ...(await seriesOf(ctx, duty, person._id, status).take(COUNT_LIMIT + 1)),
-        ...(await seriesOf(ctx, duty, undefined, status).take(UNASSIGNED_SERIES_READ_LIMIT)),
-      ])
-    )
-  );
+  const rows = await openRows(work, (duty, status) => seriesOf(ctx, duty, person, status));
   const openJob = openJobCardReader(ctx);
-  const own = [...new Map(rows.flat().map((row) => [row._id, row])).values()].filter(
-    (row) => dutiesOf(person, row).length > 0
-  );
+  const own = rows.filter((row) => dutiesOf(person, row).length > 0);
   await mapInBoundedBatches(own, async (series) => {
     const job = await openJob(series.jobCardId);
     if (!job) {
@@ -565,18 +567,20 @@ async function collectSeries(ctx: Ctx, person: Person, work: Collector) {
 }
 
 async function collectTourManagerPlaces(ctx: Ctx, person: Person, work: Collector) {
-  const assigned = (staffId: Id<"staffUsers"> | undefined, limit: number) =>
-    ctx.db
-      .query("tourManagerAssignments")
-      .withIndex("by_staffId_and_status_and_jobCardId", (q) =>
-        q.eq("staffId", staffId).eq("status", "Assigned")
-      )
-      .order("desc")
-      .take(limit);
+  const assigned = (staffId: Id<"staffUsers"> | undefined) =>
+    work.read(
+      ctx.db
+        .query("tourManagerAssignments")
+        .withIndex("by_staffId_and_status_and_jobCardId", (q) =>
+          q.eq("staffId", staffId).eq("status", "Assigned")
+        )
+        .order("desc"),
+      PLACE_READ_LIMIT
+    );
   const [own, unlinked] = await Promise.all([
-    assigned(person._id, PLACE_READ_LIMIT),
+    assigned(person._id),
     // Only the Tour Manager role reaches a trip by name (ownsTourManagerJobCard).
-    person.roles.includes("Tour Manager") ? assigned(undefined, NAMED_OWNER_READ_LIMIT) : [],
+    person.roles.includes("Tour Manager") ? assigned(undefined) : [],
   ]);
   const named = unlinked.filter(
     (place) => !place.externalProfileId && personNameKey(place.name) === personNameKey(person.name)
@@ -629,11 +633,13 @@ async function collectLeaveRequests(
   staffById: ReadonlyMap<Id<"staffUsers">, Person>,
   work: Collector
 ) {
-  const pending = await ctx.db
-    .query("staffLeaveRecords")
-    .withIndex("by_status_and_createdAt", (q) => q.eq("status", "Pending"))
-    .order("desc")
-    .take(PENDING_LEAVE_READ_LIMIT);
+  const pending = await work.read(
+    ctx.db
+      .query("staffLeaveRecords")
+      .withIndex("by_status_and_createdAt", (q) => q.eq("status", "Pending"))
+      .order("desc"),
+    PENDING_LEAVE_READ_LIMIT
+  );
   for (const leave of pending) {
     const requester = staffById.get(leave.staffId);
     const waitsForHead =
@@ -683,18 +689,27 @@ export async function readStaffOpenWork(ctx: Ctx, person: Person): Promise<Staff
   const staffById = new Map(staffRows.map((row) => [row._id, row]));
   await Promise.all([
     collectQueries(ctx, seller, work),
-    collectJobCards(ctx, seller, work),
+    collectJobCards(ctx, person, work),
     collectSeries(ctx, person, work),
     collectTourManagerPlaces(ctx, person, work),
     collectExpenses(ctx, person, work),
     collectLeaveRequests(ctx, person, staffById, work),
   ]);
   collectPeople(person, staffRows, work);
-  return { groups: work.groups(), name: person.name };
+  return { complete: work.isComplete(), groups: work.groups(), name: person.name };
+}
+
+/** Nothing open was found, and nothing went unseen. */
+export function mayBeDeleted({ complete, groups }: StaffOpenWork) {
+  return complete && groups.length === 0;
 }
 
 /** The refusal. The first line stands on its own; each further line is one kind of work. */
-export function openWorkRefusal({ groups, name }: StaffOpenWork) {
+export function openWorkRefusal({ complete, groups, name }: StaffOpenWork) {
+  const unseen = `${name} is on so many records that not every record could be looked at, so open work may be missing here.`;
+  if (groups.length === 0) {
+    return `${name} was not deleted. ${unseen} Switch them off in Edit staff instead.`;
+  }
   return [
     `${name} was not deleted, because they still have open work. Hand it over first.`,
     ...groups.map(({ count, handOver, heading, items, more }) => {
@@ -702,5 +717,6 @@ export function openWorkRefusal({ groups, name }: StaffOpenWork) {
       const rest = more || others > 0 ? ` and ${more ? "more" : `${others} more`}` : "";
       return `${heading}: ${items.map((item) => item.label).join("; ")}${rest}. ${handOver}`;
     }),
+    ...(complete ? [] : [unseen]),
   ].join("\n");
 }

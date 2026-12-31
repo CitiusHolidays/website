@@ -40,7 +40,12 @@ import {
   seenNumber,
   seenText,
 } from "./seenValues";
-import { openWorkRefusal, readStaffOpenWork, staffOpenWorkResultValidator } from "./staffOpenWork";
+import {
+  mayBeDeleted,
+  openWorkRefusal,
+  readStaffOpenWork,
+  staffOpenWorkResultValidator,
+} from "./staffOpenWork";
 import {
   accountsStaffListResultValidator,
   portalAccessResultValidator,
@@ -640,7 +645,7 @@ export const removeStaff = mutation({
       throw new ConvexError("You cannot delete your own staff access");
     }
     const openWork = await readStaffOpenWork(ctx, staff);
-    if (openWork.groups.length > 0) {
+    if (!mayBeDeleted(openWork)) {
       throw new ConvexError(openWorkRefusal(openWork));
     }
     await ctx.db.delete("staffUsers", staffId);

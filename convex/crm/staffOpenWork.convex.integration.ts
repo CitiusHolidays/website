@@ -484,6 +484,77 @@ describe("deleting a staff member who still owns open work", () => {
     expect(await c.remove()).toBe("saved");
   });
 
+  test("a query made for a Sales Rep without a login is the rep's, not its maker's", async () => {
+    const c = await company();
+    const rep = await c.hire("Isha Nair", ["Sales"], { authUserId: undefined });
+    await c.as("meera").mutation(api.crm.queries.create, {
+      clientName: "Harbour Mills",
+      paxCount: 4,
+      queryType: "MICE",
+      salesOwnerStaffId: rep,
+      travelType: "Domestic Travel",
+    });
+    const repsWork = await c.admin.query(api.crm.staff.getOpenWork, { staffId: rep });
+    expect(repsWork?.groups.map(({ kind }) => kind)).toEqual(["salesQueries"]);
+    expect(await c.kinds()).toEqual([]);
+    expect(await c.remove()).toBe("saved");
+  });
+
+  test("a changed name does not lose somebody their queries, nor does a namesake", async () => {
+    const c = await company();
+    await c.query({ salesOwnerId: `${ISSUER}|meera`, salesOwnerName: "Meera Kulkarni" });
+    await c.hire("Other Person", ["Sales"], { name: "Meera Joshi" });
+    await c.query(SOLD);
+    expect(await c.work()).toMatchObject({ groups: [{ count: 2, kind: "salesQueries" }] });
+  });
+
+  test("the Sales Rep of an old open trip is found behind hundreds of newer ones", async () => {
+    const c = await company();
+    const queryId = await c.query({ ...SOLD, ...CONFIRMED });
+    const jobCardId = await c.job({ queryId });
+    await c.t.run(async (ctx) => {
+      for (let trip = 0; trip < 250; trip += 1) {
+        await ctx.db.insert("jobCards", {
+          ...STAMPS,
+          clientName: "Newer",
+          confirmedPax: 2,
+          jobCode: `JN-${trip}`,
+          status: "Open",
+        });
+      }
+    });
+    expect(await c.kinds()).toEqual(["salesJobCards"]);
+    await c.admin.mutation(api.crm.jobCards.assignOperationsOwner, {
+      jobCardId,
+      staffId: c.heir,
+    });
+    await c.admin.mutation(api.crm.queries.update, { queryId, salesOwnerStaffId: c.heir });
+    expect(await c.remove()).toBe("saved");
+  });
+
+  test("more records than can be looked through are said out loud, and nothing is deleted", async () => {
+    const c = await company();
+    const oldJob = await c.job({ status: "Closed" });
+    await c.t.run(async (ctx) => {
+      for (let trip = 0; trip < 801; trip += 1) {
+        await ctx.db.insert("queries", {
+          ...STAMPS,
+          ...CONFIRMED,
+          clientName: "Old",
+          contractingOwnerId: c.leaver,
+          jobCardPreview: { jobCardCode: "JC-0", jobCardId: oldJob },
+          paxCount: 2,
+          queryCode: `QO-${trip}`,
+          queryType: "MICE",
+          travelType: "Domestic Travel",
+        });
+      }
+    });
+    expect(await c.work()).toMatchObject({ complete: false, groups: [] });
+    expect(await c.remove()).toContain("not every record could be looked at");
+    expect(await c.t.run((ctx) => ctx.db.get("staffUsers", c.leaver))).not.toBeNull();
+  }, 60_000);
+
   test("a sales owner stored under an older form of the login id is found", async () => {
     const c = await company();
     await c.query({ salesOwnerId: "meera" });

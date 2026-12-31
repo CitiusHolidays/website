@@ -39,11 +39,20 @@ function OpenWorkGroup({ group }: { group: OpenWork["groups"][number] }) {
 }
 
 function OpenWorkList({ work }: { work: OpenWork }) {
+  const hasWork = work.groups.length > 0;
   return (
     <section aria-label="Open work" className="mt-4 text-sm leading-relaxed">
-      <p className="mb-3 text-pretty text-brand-dark">
-        {work.name} still has open work. Hand it over first. This list gets shorter as you do.
-      </p>
+      {hasWork ? (
+        <p className="mb-3 text-pretty text-brand-dark">
+          {work.name} still has open work. Hand it over first. This list gets shorter as you do.
+        </p>
+      ) : null}
+      {work.complete ? null : (
+        <p className="mb-3 text-pretty text-brand-dark">
+          {work.name} is on so many records that not every record could be looked at, so open work
+          may be missing here.{hasWork ? null : " Switch them off in Edit staff instead."}
+        </p>
+      )}
       <ul>
         {work.groups.map((group) => (
           <OpenWorkGroup group={group} key={group.kind} />
@@ -85,7 +94,7 @@ export function StaffOpenWorkGate({
     });
   }
   const work = answer.status === "success" ? answer.data : null;
-  return work && work.groups.length > 0
+  return work && !(work.complete && work.groups.length === 0)
     ? children({ blocked: true, details: <OpenWorkList work={work} /> })
     : children({ blocked: false, details: null });
 }
