@@ -394,11 +394,11 @@ export async function applyPassport(ctx: MutationCtx, input: ApplyInput): Promis
     travellerId,
     warnings: plan.warnings,
   });
-  const [saved, after] = await Promise.all([
+  const [saved, after, detailsBefore] = await Promise.all([
     passportDetailsOf(ctx, travellerId),
     ctx.db.get("travellers", travellerId),
+    detailsForUndo(ctx, existing),
   ]);
-  const detailsBefore = await detailsForUndo(ctx, existing);
   const isNew = target.kind === "create";
   if (after) {
     await markReadByItself(ctx, input, after);
