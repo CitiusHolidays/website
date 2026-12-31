@@ -3,10 +3,12 @@ import { expect, type Locator, test } from "@playwright/test";
 import { openPortalAs } from "../helpers/auth";
 import { setExtraRoles } from "../helpers/backend";
 import { uniqueE2eLabel } from "../helpers/chainState";
-import { modalCombobox, saveEntityModal } from "../helpers/modal";
 import { openRowMenu } from "../helpers/records";
-import { selectOptionByMatchingLabel } from "../helpers/select";
 import { E2E_SKIP_REASON, hasE2eCredentials } from "../helpers/skip";
+import { recordDrawer } from "../helpers/workspacePages";
+import { portalPages } from "../pages";
+
+const { TravellersPage } = portalPages;
 
 /** Heads Operations, so they can assign the tour manager as well. */
 const TOUR_MANAGER = "leave-head";
@@ -44,11 +46,12 @@ test.describe("@smoke Tour photos", () => {
     // Only a trip's own tour manager writes team notes, and no profile is one from the start.
     await setExtraRoles(TOUR_MANAGER, ["Tour Manager"]);
     const { context, page } = await openPortalAs(browser, TOUR_MANAGER);
-    await page.goto("/portal/tour-managers");
-    await page.getByRole("button", { name: "Add Tour Manager" }).click();
-    await selectOptionByMatchingLabel(modalCombobox(page, "Job Card"), new RegExp(JOB_CARD));
-    await selectOptionByMatchingLabel(modalCombobox(page, "Tour Manager"), /E2E Leave Head/);
-    await saveEntityModal(page);
+    await new TravellersPage(page).openTrip(JOB_CARD);
+    const trip = new URL(page.url()).pathname;
+    await page.goto(`${trip}?thing=tourManager.${trip.split("/").at(-1)}`);
+    const panel = recordDrawer(page);
+    await panel.getByRole("button", { exact: true, name: "Choose E2E Leave Head" }).click();
+    await expect(page.getByText(/^E2E Leave Head leads /)).toBeVisible({ timeout: 15_000 });
 
     await page.goto("/portal/job-cards");
     const menu = await openRowMenu(page.locator("main"), JOB_CARD);

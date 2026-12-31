@@ -23,7 +23,7 @@ const TRIP_VIEWS = ["todo", "trips", "calendar"].map((view) => `${OPERATIONS}/${
 /** What there is to do, or only "Trips" for somebody who may look and not change. */
 const TRIPS_HEADING = /^(?:Trips|Nothing needs you|\d+ things? needs? you)/;
 /** Bookmarks, bells and figures from before the Operations area, and the page each goes on to. */
-const OLD_ADDRESSES = {
+export const OLD_ADDRESSES = {
   "/portal/external-tour-managers": `${OPERATIONS}/managers`,
   "/portal/hotels": `${OPERATIONS}/hotels`,
   "/portal/passport": `${OPERATIONS}/people`,
