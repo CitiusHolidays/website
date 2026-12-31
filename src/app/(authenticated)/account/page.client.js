@@ -36,6 +36,8 @@ export default function AccountClient({
   confirmedTripPage = EMPTY_CONFIRMED_TRIP_PAGE,
   hasArrivalPacks = false,
   initialQuery = "",
+  payableJourneyIds,
+  phoneMessages = false,
   portalUnauthorized = false,
   reminders,
 }) {
@@ -83,13 +85,14 @@ export default function AccountClient({
                 initialQuery={initialQuery}
                 key="journeys"
                 pastBookings={groups.past}
+                payableJourneyIds={payableJourneyIds}
                 referenceNow={journeys.referenceNow}
                 reminders={reminders}
                 upcomingBookings={groups.upcoming}
               />
             )}
             <div hidden={activeTab !== "profile"} key="profile">
-              <AccountProfilePanel user={user} />
+              <AccountProfilePanel phoneMessages={phoneMessages} user={user} />
             </div>
             {activeTab === "settings" && <AccountSettingsPanel key="settings" onSignOut={logout} />}
           </AnimatePresence>

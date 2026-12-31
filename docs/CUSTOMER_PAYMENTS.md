@@ -2,10 +2,11 @@
 
 A customer who organizes a trip can see its invoices and pay what is due, on the website and in the app. The price is the one agreed on the invoice. No amount ever comes from the browser or the app, and nothing here has a list price.
 
-It is off until an Admin switches on **Customers paying invoices** in Live Feature Controls (`payments.customer_invoice_payments`). The pages are not built yet: this is what they are built on.
+It is off until an Admin switches on **Customers paying invoices** in Live Feature Controls (`payments.customer_invoice_payments`). With it off, the Account shows no way in and the page is not there.
 
 | Part | Where |
 | --- | --- |
+| The page and its words | `src/app/(authenticated)/account/payments/`, `src/components/account/payments/` |
 | Who may see and pay, and what is asked for | `convex/customerPayments.ts` |
 | The two routes | `src/app/api/account/invoice-payments/**`, `src/lib/paymentLinks/customerGateway.ts` |
 | Codes and their words | `convex/lib/customerPaymentCodes.ts` |
@@ -24,6 +25,18 @@ Only a person whose Journey Entitlement for the trip says `organizer`. A travell
 5. Ask `GET /api/account/invoice-payments/<paymentId>` what became of it, and show `message`. While `state` is `waiting` or `processing`, ask again every few seconds for a minute, then leave a button. The app asks when its browser closes.
 
 Never show "paid" because the browser came back. Only `state` says so.
+
+## The page
+
+`/account/payments`, from **Invoices and payments** on the trip in the Account.
+
+- `?trip=<journeyId>` is one trip, `?payment=<paymentId>` the trip of that payment with its invoice on top. Without either it is the only trip, or a choice of them.
+- `customerPayments:listMyJourneys` gives the trips the caller may see invoices of, with `journeyId` for the other calls. It is empty for everyone else and while the switch is off.
+- For anyone but the organizer the page answers 404 with the same words and title as an address that does not exist.
+- Pay shows the amount the payment page will ask for. If the server names another amount, the customer sees it and presses again before the page opens.
+- News comes from the status route alone: at once, every four seconds for a minute, then with **Check again**. If the check gets no answer, the page says so and shows neither "paid" nor Pay.
+- After `payment_unconfirmed` the button waits two minutes. `phone_required` asks for the number in place and goes on.
+- With the switch off, the address of an earlier payment still says what became of it, without Pay.
 
 ## Signing in
 
@@ -121,6 +134,7 @@ Staff see today's amber line on the invoice, which asks them to click **Cancel l
   "payment": {
     "paymentId": "…",
     "invoiceId": "…",
+    "journeyId": "…",
     "amountMinor": 15000000,
     "currency": "INR",
     "expiresAt": "2027-01-01T06:00:00.000Z",
@@ -188,11 +202,11 @@ What this cannot rule out:
 - a customer pays a page that was already open when staff typed in a transfer for the same money, at any time until that page is closed ([above](#when-staff-type-in-money-by-hand));
 - a bank completes a payment that was still pending when its page was closed or ran out.
 
-The invoice then shows more received than expected, and staff refund the difference.
+The invoice then shows more received than expected: Finance shows "INR 500 over" as its balance in the list and **Overpaid** in its side panel. Nothing is stopped or sent, and staff refund the difference.
 
 ## Setting it up
 
-The same settings and Cashfree set-up as [payment links](PAYMENT_LINKS.md#setting-it-up). `bun run env:preflight` names a missing setting. The page at `/account/payments` has to exist before the switch goes on. PROVISIONAL: its path is `RETURN_PATH` in `src/lib/paymentLinks/customerGateway.ts`.
+The same settings and Cashfree set-up as [payment links](PAYMENT_LINKS.md#setting-it-up). `bun run env:preflight` names a missing setting. The path of the page is `RETURN_PATH` in `src/lib/paymentLinks/customerGateway.ts`.
 
 ### Going back
 
@@ -212,4 +226,5 @@ Only Cashfree's test mode can show:
 ## Tests
 
 - `src/lib/paymentLinks/customerGateway.convex.integration.ts` drives the customer, staff and webhook routes over the real Convex functions against a pretend Cashfree that loses, repeats, delays and reorders, also in 240 random orders checked against a separate recount.
+- `src/components/account/payments/*.test.*` keeps "Paid" to what the server says, one id for each press, and words for every code.
 - `src/lib/paymentLinks/customerPaymentCodes.test.ts` keeps this page's list of codes complete.

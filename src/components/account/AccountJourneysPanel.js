@@ -2,6 +2,7 @@
 
 import { BedDouble, ChevronLeft, Compass, Plane } from "lucide-react";
 import { AnimatePresence, m, useIsPresent } from "motion/react";
+import Link from "next/link";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Button } from "@/components/ui/application-button";
 import { packForBooking, packForConfirmedTrip } from "../../lib/account/arrivalPack";
@@ -31,6 +32,7 @@ import {
 } from "./accountPresentation";
 import { TripReminder, useTripReminders } from "./TripReminder";
 
+const NO_JOURNEYS = Object.freeze([]);
 const PAID_BOOKING_STATUSES = new Set(["confirmed", "refunded"]);
 
 export function JourneyPaymentCard({ booking, invoice }) {
@@ -212,9 +214,11 @@ function ConfirmedTripPackets({
   loadError,
   onLoadMore,
   packets,
+  payableJourneyIds,
   referenceNow,
   reminders,
 }) {
+  const payable = new Set(payableJourneyIds);
   if (!(packets.length || hasMore)) {
     return null;
   }
@@ -294,6 +298,14 @@ function ConfirmedTripPackets({
               </div>
             ) : null}
             <TripReminder referenceNow={referenceNow} reminders={reminders} trip={packet} />
+            {payable.has(packet.confirmedOfferId) ? (
+              <Link
+                className="account-focus mt-5 inline-flex min-h-11 items-center rounded-full border border-[var(--account-night)] px-4 font-semibold text-[var(--account-night)] text-sm transition-colors hover:bg-[var(--account-night)] hover:text-white"
+                href={`/account/payments?trip=${encodeURIComponent(packet.confirmedOfferId)}`}
+              >
+                Invoices and payments
+              </Link>
+            ) : null}
             <p className="mt-5 text-[var(--account-muted)] text-xs leading-5">
               This packet reflects the confirmed Citius record and cannot change staff, payment,
               passport, or visa records.
@@ -335,6 +347,7 @@ function JourneyOverview({
   pastBookings,
   referenceNow,
   reminders,
+  payableJourneyIds,
   upcomingBookings,
 }) {
   const [primaryJourney] = upcomingBookings;
@@ -365,6 +378,7 @@ function JourneyOverview({
         packets={confirmedTrips}
         referenceNow={referenceNow}
         reminders={reminders}
+        payableJourneyIds={payableJourneyIds}
       />
       <section aria-labelledby="upcoming-journey-heading">
         <div className="mb-4 flex items-end justify-between gap-4">
@@ -546,6 +560,7 @@ export function AccountJourneysPanel({
   hasArrivalPacks = false,
   initialQuery = "",
   reminders,
+  payableJourneyIds = NO_JOURNEYS,
   referenceNow,
   loadJourneyDetail = loadSelectedJourney,
   loadConfirmedTripsPage = loadNextConfirmedTripPage,
@@ -596,6 +611,7 @@ export function AccountJourneysPanel({
       pastBookings={pastBookings}
       referenceNow={referenceNow}
       reminders={tripReminders}
+      payableJourneyIds={payableJourneyIds}
       upcomingBookings={upcomingBookings}
     />
   );

@@ -403,6 +403,27 @@ describe("what is due", () => {
     ]);
   });
 
+  test("the way in is the organizer's alone, and only while switched on", async () => {
+    const a = await agency();
+    const journeys = (person: Person) =>
+      a.as(person).query(api.customerPayments.listMyJourneys, {});
+    expect(await journeys("asha")).toEqual([
+      expect.objectContaining({ journeyId: a.ids.confirmedOfferId }),
+    ]);
+    expect(await journeys("ravi")).toEqual([]);
+    expect(await journeys("stranger")).toEqual([]);
+    const { payment } = await a.pay();
+    const mine = () =>
+      a.as("asha").query(api.customerPayments.getMyPayment, {
+        paymentId: payment?.paymentId ?? "",
+        referenceNow: NOW,
+      });
+    expect(await mine()).toMatchObject({ journeyId: a.ids.confirmedOfferId });
+    await a.switchTo("disabled");
+    expect(await journeys("asha")).toEqual([]);
+    expect(await mine()).toMatchObject({ journeyId: a.ids.confirmedOfferId, state: "waiting" });
+  });
+
   test("a traveller on the trip, another client and someone signed out get what nothing at all gets", async () => {
     const a = await agency();
     await a.pay();

@@ -1,12 +1,13 @@
 "use client";
 
 import { m } from "motion/react";
-import { useReducer, useRef } from "react";
+import { useReducer, useRef, useState } from "react";
 import { Button } from "@/components/ui/application-button";
 import { isPhoneNumber, PHONE_NUMBER_MESSAGE } from "@/lib/contact/phoneNumber";
 import { formatDisplayDate } from "@/lib/formatDate";
 import { formatProfileUpdateError, readJsonError } from "@/lib/userFacingErrors";
 import { ACCOUNT_CONTAINER_VARIANTS, ProfileAlert, ProfileField, ProfileInput } from "./AccountUi";
+import { PhoneMessagesChoice } from "./PhoneMessagesChoice";
 
 function createProfileState(user) {
   return {
@@ -64,12 +65,27 @@ async function putProfile(name, phoneNumber) {
   }
 }
 
-export function AccountProfilePanel({ user }) {
+// The choice belongs to the number that was just saved. The profile is saved either way.
+async function saveMessagesAnswer(answer, phoneNumber) {
+  if (answer?.phone.trim() !== phoneNumber) {
+    return true;
+  }
+  try {
+    await answer.save();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** `phoneMessages`: this person can be asked about messages on their phone. */
+export function AccountProfilePanel({ phoneMessages = false, user }) {
   const [state, dispatch] = useReducer(profileReducer, user, createProfileState);
   const { savedProfileData, profileForm, isEditingProfile, isSavingProfile, profileAlert } = state;
   const profileData = savedProfileData ?? user;
   const formRef = useRef(null);
   const savingRef = useRef(false);
+  const [messagesAnswer, setMessagesAnswer] = useState(null);
 
   const memberSince = profileData?.createdAt
     ? formatDisplayDate(profileData.createdAt)
@@ -85,6 +101,7 @@ export function AccountProfilePanel({ user }) {
     if (savingRef.current) {
       return;
     }
+    setMessagesAnswer(null);
     dispatch({
       patch: {
         isEditingProfile: false,
@@ -151,6 +168,7 @@ export function AccountProfilePanel({ user }) {
     savingRef.current = true;
     dispatch({ patch: { isSavingProfile: true, profileAlert: null }, type: "patch" });
     const result = await putProfile(trimmedName, trimmedPhone);
+    const answerSaved = !result.ok || (await saveMessagesAnswer(messagesAnswer, trimmedPhone));
     savingRef.current = false;
 
     if (!result.ok) {
@@ -167,14 +185,18 @@ export function AccountProfilePanel({ user }) {
       return;
     }
 
+    setMessagesAnswer(null);
     dispatch({
       patch: {
         isEditingProfile: false,
         isSavingProfile: false,
-        profileAlert: {
-          message: "Profile updated successfully.",
-          type: "success",
-        },
+        profileAlert: answerSaved
+          ? { message: "Profile updated successfully.", type: "success" }
+          : {
+              message:
+                "Your details are saved, but your choice about phone messages is not. Edit your details and choose again.",
+              type: "error",
+            },
         profileForm: {
           name: result.user?.name || "",
           phoneNumber: result.user?.phoneNumber || "",
@@ -274,16 +296,26 @@ export function AccountProfilePanel({ user }) {
             value={profileForm.name}
           />
           <ProfileInput disabled label="Email Address" value={profileData.email} />
-          <ProfileInput
-            autoComplete="tel"
-            disabled={isSavingProfile}
-            label="Phone Number"
-            name="phoneNumber"
-            onChange={handlePhoneInput}
-            placeholder="+1 555-123-4567"
-            type="tel"
-            value={profileForm.phoneNumber}
-          />
+          <div>
+            <ProfileInput
+              autoComplete="tel"
+              disabled={isSavingProfile}
+              label="Phone Number"
+              name="phoneNumber"
+              onChange={handlePhoneInput}
+              placeholder="+1 555-123-4567"
+              type="tel"
+              value={profileForm.phoneNumber}
+            />
+            {phoneMessages ? (
+              <PhoneMessagesChoice
+                answer={messagesAnswer}
+                disabled={isSavingProfile}
+                onAnswer={setMessagesAnswer}
+                phone={profileForm.phoneNumber}
+              />
+            ) : null}
+          </div>
           <ProfileField label="Member Since" value={memberSince} />
         </div>
       ) : (

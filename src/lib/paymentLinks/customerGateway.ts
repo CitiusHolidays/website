@@ -43,7 +43,7 @@ const MAX_ROUNDS = 8;
 
 /**
  * Where Cashfree sends the browser after a payment: this path on our own address, with the payment
- * to ask about. The page itself is not built yet. This is the one place to change it.
+ * to ask about (src/app/(authenticated)/account/payments).
  */
 const RETURN_PATH = "/account/payments";
 
