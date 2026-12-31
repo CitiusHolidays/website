@@ -143,6 +143,7 @@ export async function forgetHeldAccount(
   accountIds: readonly string[],
   tombstone: string
 ) {
+  const gone = new Set(accountIds);
   const jobs = await Promise.all(entitlements.map((row) => entitlementJob(ctx, row)));
   const jobIds = new Set(jobs.flatMap((job) => (job ? [job._id] : [])));
   const holds = await Promise.all(
@@ -156,12 +157,10 @@ export async function forgetHeldAccount(
   await Promise.all(
     holds
       .flat()
-      .filter((hold) => hold.authUserIds.some((id) => accountIds.includes(id)))
+      .filter((hold) => hold.authUserIds.some((id) => gone.has(id)))
       .map((hold) =>
         ctx.db.patch("customerTripAccessHolds", hold._id, {
-          authUserIds: [
-            ...new Set(hold.authUserIds.map((id) => (accountIds.includes(id) ? tombstone : id))),
-          ],
+          authUserIds: [...new Set(hold.authUserIds.map((id) => (gone.has(id) ? tombstone : id)))],
         })
       )
   );

@@ -11,6 +11,9 @@ import { Button } from "@/components/ui/application-button";
 import { errorWords } from "@/lib/portal/errorWords";
 import { RecordDrawer } from "./RecordDrawer";
 
+/** Nothing has the focus on the server. */
+const focusedElement = () => globalThis.document?.activeElement ?? null;
+
 /**
  * A short form in the side panel, where records open too. `save` runs once per press; what it
  * refuses shows beside the button and nothing typed is lost.
@@ -42,7 +45,7 @@ export function SidePanelForm({
   const titleId = useId();
   const popupRef = useRef<HTMLDivElement>(null);
   // What had the focus when the panel opened gets it back.
-  const [opener] = useState(() => document.activeElement);
+  const [opener] = useState(focusedElement);
   const working = useRef(false);
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState("");
@@ -71,10 +74,9 @@ export function SidePanelForm({
       onClose();
     } catch (cause) {
       setRefused(errorWords(cause) || "This could not be saved. Try again.");
-    } finally {
-      working.current = false;
-      setBusy(false);
     }
+    working.current = false;
+    setBusy(false);
   };
   const label = busy ? savingLabel : saveLabel;
   return (

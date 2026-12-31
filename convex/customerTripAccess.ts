@@ -271,7 +271,8 @@ async function heldBySomeoneElse(ctx: MutationCtx, row: Entitlement, accounts: r
       q.eq("travellerId", travellerId).eq("revokedAt", undefined)
     )
     .collect();
-  return holders.some((holder) => !accounts.includes(holder.authUserId));
+  const own = new Set(accounts);
+  return holders.some((holder) => !own.has(holder.authUserId));
 }
 
 export const giveBack = mutation({
@@ -297,10 +298,10 @@ export const giveBack = mutation({
     const rows = await Promise.all(
       hold.endedTripIds.map((id) => ctx.db.get("customerJourneyEntitlements", id))
     );
+    const accounts = new Set(hold.authUserIds);
     // Only what this took away: a grant that ended for another reason since stays ended.
     const back = rows.filter(
-      (row): row is Entitlement =>
-        row?.revokedAt === hold.takenAt && hold.authUserIds.includes(row.authUserId)
+      (row): row is Entitlement => row?.revokedAt === hold.takenAt && accounts.has(row.authUserId)
     );
     const clashes = await Promise.all(
       back.map((row) => heldBySomeoneElse(ctx, row, hold.authUserIds))

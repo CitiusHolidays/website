@@ -568,11 +568,11 @@ export const previewInvite = query({
     ) {
       return { status: "expired" as const };
     }
-    const [job, traveller] = await Promise.all([
+    const [job, traveller, holds] = await Promise.all([
       ctx.db.get("jobCards", invite.jobCardId),
       ctx.db.get("travellers", invite.travellerId),
+      openHolds(ctx, invite.jobCardId),
     ]);
-    const holds = await openHolds(ctx, invite.jobCardId);
     if (holdsTraveller(holds, invite.travellerId) || (caller && holdsAccount(holds, caller))) {
       return { status: "expired" as const };
     }

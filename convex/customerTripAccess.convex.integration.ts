@@ -162,8 +162,10 @@ describe("taking a trip away", () => {
     const t = harness();
     const { tripOf } = await seed(t);
     await takeAway(t, tripOf.asha);
-    const late = await anotherGrant(t, tripOf.asha);
-    const other = await anotherGrant(t, tripOf.asha, { authUserId: `${ISSUER}|asha-home` });
+    const [late, other] = await Promise.all([
+      anotherGrant(t, tripOf.asha),
+      anotherGrant(t, tripOf.asha, { authUserId: `${ISSUER}|asha-home` }),
+    ]);
     expect(await tripAs(t, "asha", late)).toBeNull();
     const second = await customer(t, "asha-home").query(api.customerApp.getMyTrip, {
       referenceNow: NOW,
