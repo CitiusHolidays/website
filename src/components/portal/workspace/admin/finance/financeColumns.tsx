@@ -3,6 +3,7 @@ import { QueryRowActions } from "@/components/portal/QueryRowActions";
 import {
   getInvoiceAttention,
   invoiceDueDatePresentation,
+  overpaidText,
 } from "@/lib/portal/invoiceListPresentation";
 import type { PortalGridAttention, PortalGridColumn } from "@/lib/portal/portalDataGrid";
 import type {
@@ -52,9 +53,12 @@ function invoiceStatusColumn<Row extends { status?: string }>(): PortalGridColum
   };
 }
 
-/** A late invoice says so once on a phone card: by its status, or else by the date it was due. */
+/** A phone card says once that an invoice is late, by its status or due date, or that it is overpaid. */
 export function invoiceAttention(row: PortalInvoiceListRow): PortalGridAttention | undefined {
   const attention = getInvoiceAttention(row);
+  if (attention && overpaidText(row)) {
+    return { ...attention, repeats: ["balance"] };
+  }
   return attention && { ...attention, repeats: [row.status === "Overdue" ? "status" : "due-date"] };
 }
 
@@ -188,7 +192,10 @@ export function invoiceColumns(menu?: InvoiceMenuProps): PortalGridColumn<Portal
       ...moneyColumn<PortalInvoiceListRow>("received", "Received", (row) => row.receivedAmount),
       defaultHidden: true,
     },
-    moneyColumn("balance", "Balance", (row) => row.balanceAmount),
+    {
+      ...moneyColumn<PortalInvoiceListRow>("balance", "Balance", (row) => row.balanceAmount),
+      render: (row) => overpaidText(row) || formatMoney(row.balanceAmount),
+    },
     {
       id: "client",
       label: "Client",
