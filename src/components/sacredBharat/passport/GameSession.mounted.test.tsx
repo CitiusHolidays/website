@@ -10,8 +10,8 @@ let answer: () => Promise<Response>;
 let dom: JSDOM;
 let root: Root;
 
-const json = (body: object | null, status = 200) =>
-  Promise.resolve(Response.json(body, { status }));
+const isDown = () => Promise.resolve(Response.json({ message: "down" }, { status: 500 }));
+const nobodyIsSignedIn = () => Promise.resolve(Response.json(null));
 
 beforeEach(() => {
   dom = new JSDOM("<!doctype html><main></main>", { url: "https://citiusholidays.com/" });
@@ -35,7 +35,7 @@ afterEach(async () => {
 });
 
 test("A failed session check says so, and never shows the passport as an empty one", async () => {
-  answer = () => json({ message: "down" }, 500);
+  answer = isDown;
   const [{ createRoot }, { default: GameSession }, { usePassport }] = await Promise.all([
     import("react-dom/client"),
     import("./GameSession"),
@@ -61,7 +61,7 @@ test("A failed session check says so, and never shows the passport as an empty o
   expect(main.querySelector("output")?.textContent).toBe("closed, unknown");
 
   // The next check works, and nobody is signed in after all.
-  answer = () => json(null);
+  answer = nobodyIsSignedIn;
   const { authClient } = await import("@/lib/auth-client");
   await act(() => authClient.$store.notify("$sessionSignal"));
   await until(() => main.querySelector("output")?.textContent === "open, guest");
