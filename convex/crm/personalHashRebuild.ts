@@ -1,6 +1,6 @@
 import { makeFunctionReference } from "convex/server";
-import { type Infer, v } from "convex/values";
-import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { ConvexError, type Infer, v } from "convex/values";
+import type { ActionCtx, MutationCtx, QueryCtx } from "../_generated/server";
 import { internalAction, internalMutation, internalQuery } from "../_generated/server";
 import { isPlainValue, KEYED_HASH_PREFIX } from "../lib/keyedHashFormat";
 import { boundedMigrationLimit } from "../lib/migrationBatch";
@@ -248,36 +248,113 @@ const countsFields = {
   receipts: v.number(),
 };
 
-/**
- * The dry run: how many rows of each kind the rebuild would change. Counts only, never a value.
- * `messagesToRead` counts error messages of earlier imports that may quote a person's details, and
- * `unknownIds` the receipts and batches whose id has no known form: the rebuild changes neither.
- */
+const dryRunFields = {
+  /** Error messages of earlier imports that may quote a person's details. */
+  messagesToRead: v.number(),
+  /** Receipts and batches whose id has no known form. */
+  unknownIds: v.number(),
+  wouldChange: v.object(countsFields),
+};
+interface PageArgs {
+  limit?: number;
+  secret: string;
+}
+
+/** The dry run: how many rows of each kind the rebuild would change. Counts only, never a value. */
+async function countPlain(ctx: ActionCtx, { limit, secret }: PageArgs) {
+  const wouldChange = { batches: 0, guests: 0, imports: 0, passports: 0, receipts: 0 };
+  let messagesToRead = 0;
+  let unknownIds = 0;
+  let at: RebuildPlace | null = START;
+  while (at) {
+    const { stage }: RebuildPlace = at;
+    // biome-ignore lint/performance/noAwaitInLoops: each page goes on where the last one stopped.
+    const page: Preview = await ctx.runQuery(previewPageRef, {
+      at,
+      limit,
+      secret,
+    });
+    wouldChange[stage] += page.wouldChange;
+    messagesToRead += page.toRead;
+    unknownIds += page.unknownIds;
+    at = page.next;
+  }
+  return { messagesToRead, unknownIds, wouldChange };
+}
+
+const manualArgs = { limit: v.optional(v.number()), secret: v.string() };
 export const dryRun = internalAction({
-  args: { limit: v.optional(v.number()), secret: v.string() },
-  handler: async (ctx, { limit, secret }) => {
-    const wouldChange = { batches: 0, guests: 0, imports: 0, passports: 0, receipts: 0 };
-    let messagesToRead = 0;
-    let unknownIds = 0;
-    let at: RebuildPlace | null = START;
-    while (at) {
-      const { stage }: RebuildPlace = at;
-      // biome-ignore lint/performance/noAwaitInLoops: each page goes on where the last one stopped.
-      const page: Preview = await ctx.runQuery(previewPageRef, {
-        at,
-        limit,
-        secret,
-      });
-      wouldChange[stage] += page.wouldChange;
-      messagesToRead += page.toRead;
-      unknownIds += page.unknownIds;
-      at = page.next;
+  args: manualArgs,
+  handler: async (ctx, args) => await countPlain(ctx, args),
+  returns: v.object(dryRunFields),
+});
+
+interface RebuildStep {
+  changed: number;
+  importsRunning: number;
+  next: RebuildPlace | null;
+}
+const rebuildRef = makeFunctionReference<
+  "mutation",
+  { limit?: number; secret: string },
+  RebuildStep
+>("crm/personalHashRebuild:rebuild");
+const MOST_TRIES = 5;
+const WAIT_MS = 1000;
+/** An action may take ten minutes. What is left after eight is for the next run. */
+const LONGEST_RUN_MS = 8 * 60_000;
+const wait = () => new Promise<void>((resolve) => setTimeout(resolve, WAIT_MS));
+
+/** One page, again when it met another save. What it says no to itself it says no to every time. */
+async function rebuildStep(ctx: ActionCtx, args: PageArgs, tries = 1): Promise<RebuildStep> {
+  try {
+    return await ctx.runMutation(rebuildRef, args);
+  } catch (error) {
+    if (error instanceof ConvexError || tries >= MOST_TRIES) {
+      throw error;
     }
-    return { messagesToRead, unknownIds, wouldChange };
+    await wait();
+    return await rebuildStep(ctx, args, tries + 1);
+  }
+}
+
+/**
+ * The whole rebuild in one command, with the dry run after it. It goes on where an earlier run
+ * stopped, waits for an import that still runs, and says counts only. It is done when `isDone` is
+ * true and every count in `left.wouldChange` is 0; otherwise run it again.
+ */
+export const rebuildAll = internalAction({
+  args: manualArgs,
+  handler: async (ctx, args) => {
+    const startedAt = Date.now();
+    let changed = 0;
+    let secondsWaited = 0;
+    let isDone = false;
+    while (!isDone && Date.now() - startedAt < LONGEST_RUN_MS) {
+      // biome-ignore lint/performance/noAwaitInLoops: each page goes on where the last one stopped.
+      const step = await rebuildStep(ctx, args);
+      changed += step.changed;
+      isDone = step.next === null;
+      if (step.importsRunning > 0) {
+        secondsWaited += WAIT_MS / 1000;
+        await wait();
+      }
+    }
+    const secondsImportsRefused = Math.ceil((Date.now() - startedAt) / 1000);
+    return {
+      changed,
+      isDone,
+      left: await countPlain(ctx, args),
+      secondsImportsRefused,
+      secondsWaited,
+    };
   },
   returns: v.object({
-    messagesToRead: v.number(),
-    unknownIds: v.number(),
-    wouldChange: v.object(countsFields),
+    changed: v.number(),
+    isDone: v.boolean(),
+    left: v.object(dryRunFields),
+    /** From the first page to the last, with the wait for an import that still ran. */
+    secondsImportsRefused: v.number(),
+    secondsWaited: v.number(),
   }),
 });

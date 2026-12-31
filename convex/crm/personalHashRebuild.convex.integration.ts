@@ -309,6 +309,32 @@ describe("rebuilding the plain hashes", () => {
     }
   );
 
+  test("One command goes on where a stopped rebuild was, waits for an import, and says counts only", async () => {
+    const { checkValue, f } = await importedBefore();
+    expect((await rebuildAll(f, 3)).isDone).toBe(false);
+    const markId = await f.t.run((ctx) =>
+      ctx.db.insert("travellerImportMarks", { kind: "import", until: Date.now() + 60_000 })
+    );
+    const command = f.t.action(internal.crm.personalHashRebuild.rebuildAll, { secret: SECRET });
+    await new Promise<void>((resolve) => setTimeout(resolve, 100));
+    expect(plainLeft(await everything(f), checkValue)).not.toEqual([]);
+    await f.t.run((ctx) => ctx.db.delete("travellerImportMarks", markId));
+    const none = { batches: 0, guests: 0, imports: 0, passports: 0, receipts: 0 };
+    expect(await command).toEqual({
+      changed: 6,
+      isDone: true,
+      left: { messagesToRead: 0, unknownIds: 0, wouldChange: none },
+      secondsImportsRefused: expect.any(Number),
+      secondsWaited: 1,
+    });
+    expect(plainLeft(await everything(f), checkValue)).toEqual([]);
+    const again = await f.t.action(internal.crm.personalHashRebuild.rebuildAll, { secret: SECRET });
+    expect(again).toMatchObject({ changed: 0, isDone: true, secondsWaited: 0 });
+    await expect(
+      f.t.action(internal.crm.personalHashRebuild.rebuildAll, { secret: "wrong" })
+    ).rejects.toThrow("Invalid migration secret");
+  });
+
   test("The same sheet is answered at every place where the rebuild can stand", async () => {
     let isDone = false;
     for (let calls = 0; !isDone; calls += 1) {
