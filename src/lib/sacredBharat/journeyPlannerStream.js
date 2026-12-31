@@ -18,6 +18,7 @@ export async function journeyPlannerResponseErrorMessage(response) {
  * @param {object} options
  * @param {string} options.focusTempleId
  * @param {string} [options.trailSlug]
+ * @param {string} [options.turnstileToken] The security check, used up by one request.
  * @param {string[]} options.visitedTempleIds
  * @param {string[]} [options.wishlistTrailSlugs]
  * @param {AbortSignal} options.signal
@@ -27,6 +28,7 @@ export async function journeyPlannerResponseErrorMessage(response) {
 export async function streamJourneyPlannerResponse({
   focusTempleId,
   trailSlug,
+  turnstileToken,
   visitedTempleIds,
   wishlistTrailSlugs,
   signal,
@@ -37,6 +39,7 @@ export async function streamJourneyPlannerResponse({
     body: JSON.stringify({
       focusTempleId,
       trailSlug,
+      turnstileToken,
       visitedTempleIds,
       wishlistTrailSlugs,
     }),

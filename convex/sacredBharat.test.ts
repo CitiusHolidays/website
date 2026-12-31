@@ -1,11 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { fromAny } from "@total-typescript/shoehorn";
+import { mergePlanned } from "../src/lib/sacredBharat/passportDraft";
 import type { RuntimeObject, RuntimeValue } from "./lib/runtimeValues";
-import {
-  applyGuestProgressMerge,
-  dedupeWishlistItems,
-  mergeGuestWishlist,
-} from "./lib/sacredBharatGuestMerge";
+import { applyGuestProgressMerge } from "./lib/sacredBharatGuestMerge";
+import { addPlanned } from "./lib/sacredBharatVisits";
 import type { TestIndexQuery } from "./testSupport/runtimeContracts";
 
 interface Row {
@@ -73,10 +71,12 @@ function makeMergeCtx(initialTables: Tables = {}) {
   return { ctx, tables };
 }
 
-describe("DedupeWishlistItems", () => {
+const GUEST = { authUserId: "auth_guest", identityIds: ["auth_guest"] };
+
+describe("MergePlanned", () => {
   test("Removes repeated guest wishlist entries", () => {
     expect(
-      dedupeWishlistItems([
+      mergePlanned([
         { itemId: "badrinath", itemType: "temple" },
         { itemId: "badrinath", itemType: "temple" },
         { itemId: "shiva-trail", itemType: "trail" },
@@ -89,7 +89,7 @@ describe("DedupeWishlistItems", () => {
 
   test("Canonicalizes temple aliases before deduplicating", () => {
     expect(
-      dedupeWishlistItems([
+      mergePlanned([
         { itemId: "rameswaram", itemType: "temple" },
         { itemId: "ramanathaswamy", itemType: "temple" },
       ])
@@ -100,30 +100,30 @@ describe("DedupeWishlistItems", () => {
 describe("ApplyGuestProgressMerge", () => {
   test("Merges guest visits and wishlist for the authenticated user", async () => {
     const { ctx, tables } = makeMergeCtx();
-    const timestamps = { createdAt: 1_700_000_000_001, visitedAt: 1_700_000_000_000 };
+    const now = 1_700_000_000_000;
 
     await applyGuestProgressMerge(
       // SAFETY: This test controls the asserted value at the framework boundary below.
       fromAny<never, unknown>(ctx),
-      "auth_guest",
+      GUEST,
       {
         templeIds: ["kedarnath"],
         wishlist: [{ itemId: "badrinath", itemType: "temple" }],
       },
-      timestamps
+      now
     );
 
     expect(tables.sacredBharatVisits).toEqual([
       expect.objectContaining({
         authUserId: "auth_guest",
         templeId: "kedarnath",
-        visitedAt: timestamps.visitedAt,
+        visitedAt: now,
       }),
     ]);
     expect(tables.sacredBharatWishlist).toEqual([
       expect.objectContaining({
         authUserId: "auth_guest",
-        createdAt: timestamps.createdAt,
+        createdAt: now,
         itemId: "badrinath",
         itemType: "temple",
       }),
@@ -132,24 +132,24 @@ describe("ApplyGuestProgressMerge", () => {
 
   test("Merges wishlist-only guest drafts with no visited temples", async () => {
     const { ctx, tables } = makeMergeCtx();
-    const timestamps = { createdAt: 1_700_000_000_001, visitedAt: 1_700_000_000_000 };
+    const now = 1_700_000_000_000;
 
     await applyGuestProgressMerge(
       // SAFETY: This test controls the asserted value at the framework boundary below.
       fromAny<never, unknown>(ctx),
-      "auth_guest",
+      GUEST,
       {
         templeIds: [],
         wishlist: [{ itemId: "shiva-trail", itemType: "trail" }],
       },
-      timestamps
+      now
     );
 
     expect(tables.sacredBharatVisits ?? []).toEqual([]);
     expect(tables.sacredBharatWishlist).toEqual([
       expect.objectContaining({
         authUserId: "auth_guest",
-        createdAt: timestamps.createdAt,
+        createdAt: now,
         itemId: "shiva-trail",
         itemType: "trail",
       }),
@@ -180,12 +180,12 @@ describe("ApplyGuestProgressMerge", () => {
     await applyGuestProgressMerge(
       // SAFETY: This test controls the asserted value at the framework boundary below.
       fromAny<never, unknown>(ctx),
-      "auth_guest",
+      GUEST,
       {
         templeIds: ["kedarnath"],
         wishlist: [{ itemId: "badrinath", itemType: "temple" }],
       },
-      { createdAt: 4, visitedAt: 3 }
+      3
     );
 
     expect(tables.sacredBharatVisits).toHaveLength(1);
@@ -224,12 +224,12 @@ describe("ApplyGuestProgressMerge", () => {
     await applyGuestProgressMerge(
       // SAFETY: This test controls the asserted value at the framework boundary below.
       fromAny<never, unknown>(ctx),
-      "auth_guest",
+      GUEST,
       {
         templeIds: ["rameswaram"],
         wishlist: [{ itemId: "varanasi", itemType: "temple" }],
       },
-      { createdAt: 4, visitedAt: 3 }
+      3
     );
 
     expect(tables.sacredBharatVisits).toHaveLength(1);
@@ -244,12 +244,12 @@ describe("ApplyGuestProgressMerge", () => {
     await applyGuestProgressMerge(
       // SAFETY: This test controls the asserted value at the framework boundary below.
       fromAny<never, unknown>(ctx),
-      "auth_guest",
+      GUEST,
       {
         templeIds: ["not-a-temple"],
         wishlist: [{ itemId: "badrinath", itemType: "temple" }],
       },
-      { createdAt: 456, visitedAt: 123 }
+      123
     );
 
     expect(tables.sacredBharatVisits ?? []).toEqual([]);
@@ -257,14 +257,14 @@ describe("ApplyGuestProgressMerge", () => {
   });
 });
 
-describe("MergeGuestWishlist", () => {
+describe("AddPlanned", () => {
   test("Deduplicates repeated entries before insert", async () => {
     const { ctx, tables } = makeMergeCtx();
 
-    await mergeGuestWishlist(
+    await addPlanned(
       // SAFETY: This test controls the asserted value at the framework boundary below.
       fromAny<never, unknown>(ctx),
-      "auth_guest",
+      GUEST,
       [
         { itemId: "badrinath", itemType: "temple" },
         { itemId: "badrinath", itemType: "temple" },

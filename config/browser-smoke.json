@@ -47,7 +47,7 @@
       "path": "/sacred-bharat",
       "profile": "public",
       "viewport": "mobile",
-      "expectText": "Sacred Bharat"
+      "expectText": "Start my passport"
     },
     {
       "id": "staff-sign-in",

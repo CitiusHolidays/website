@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { resolveCanonicalTempleId } from "@/data/sacredBharat/templeAliases";
-import { TRAILS as SACRED_BHARAT_TRAILS } from "@/data/sacredBharat/trails";
+import { RETIRED_TRAILS } from "@/data/sacredBharat/savedIds";
+import { resolveSiteId } from "@/lib/sacredBharat/catalogue";
 import { suggestNextJourneys } from "@/lib/sacredBharat/journeyPlanner";
-import { computeProgress } from "@/lib/sacredBharat/scoring";
+import { scorePassport } from "@/lib/sacredBharat/scoring";
 import {
   getTrailBySlug,
   getTrailSlugsForStaticParams,
@@ -77,21 +77,16 @@ describe("Public trail catalog", () => {
 });
 
 describe("Sacred Bharat trails", () => {
-  test("Preserves catalog order, aliases, scoring, and Journey Planner inputs", () => {
-    expect(SACRED_BHARAT_TRAILS.map((trail) => trail.slug)).toEqual(SACRED_BHARAT_TRAIL_SLUGS);
-    expect(resolveCanonicalTempleId("rameswaram")).toBe("ramanathaswamy");
-    expect(resolveCanonicalTempleId("varanasi")).toBe("kashi-vishwanath");
-
-    const progress = computeProgress(["rameswaram", "ramanathaswamy", "varanasi"]);
-    expect(progress.templeCount).toBe(2);
-    expect(progress.score).toBe(
-      progress.templePointsTotal + progress.trailBonusTotal + progress.challengeBonusTotal
-    );
+  test("Preserves saved trails, renamed places, scoring, and Journey Planner inputs", () => {
+    expect(RETIRED_TRAILS.map((trail) => trail.id)).toEqual(SACRED_BHARAT_TRAIL_SLUGS);
+    expect(resolveSiteId("rameswaram")).toBe("ramanathaswamy");
+    expect(resolveSiteId("varanasi")).toBe("kashi-vishwanath");
+    expect(scorePassport(["rameswaram", "ramanathaswamy", "varanasi"]).placeCount).toBe(2);
 
     expect(
       suggestNextJourneys([], { limit: 4, trailSlug: "char-dham-trail" }).map(
         (plan) => plan.temple.id
       )
-    ).toEqual(["badrinath", "jagannath", "ramanathaswamy", "dwarka"]);
+    ).toEqual(["badrinath", "dwarka", "jagannath", "ramanathaswamy"]);
   });
 });

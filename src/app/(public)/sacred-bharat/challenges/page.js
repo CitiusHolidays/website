@@ -1,10 +1,6 @@
 import { redirect } from "next/navigation";
 
-export const metadata = {
-  description: "Sacred Bharat — Sacred Details.",
-  title: "Sacred Bharat",
-};
-
-export default function SacredBharatChallengesPage() {
+// Challenges of the first tracker. Badges took their place, in the passport.
+export default function ChallengesPage() {
   redirect("/sacred-bharat");
 }

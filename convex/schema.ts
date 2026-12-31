@@ -3044,13 +3044,15 @@ export default defineSchema({
     .index("by_authUserId", ["authUserId"])
     .index("by_groupId_authUserId", ["groupId", "authUserId"]),
 
-  // One compact row per participant keeps leaderboard reads proportional to
-  // the number of players rather than every visit event. Rows are refreshed
-  // by the visit/profile mutations and can be backfilled independently.
+  // One row per person who joined the leaderboard, refreshed by every visit change and deleted on
+  // leaving. Rows without `joinedAt` are from the first tracker, which listed everyone.
   sacredBharatLeaderboardSummaries: defineTable({
     authUserId: v.string(),
     completedTrailCount: v.number(),
+    // The name chosen when joining. Older rows hold an account name and are never shown.
     displayName: v.string(),
+    // Set when the person joined the leaderboard. Without it the row is not listed.
+    joinedAt: v.optional(v.number()),
     levelSlug: v.string(),
     levelTitle: v.string(),
     optedOut: v.boolean(),
@@ -3102,6 +3104,11 @@ export default defineSchema({
     authUserId: v.string(),
     citiusBookingId: v.optional(v.id("bookings")),
     note: v.optional(v.string()),
+    // Set when the pilgrim took a trip stamp off their passport, so that it does not come back.
+    removedAt: v.optional(v.number()),
+    // When the pilgrim last saved this, and with which change, so that an old removal spares it.
+    savedAt: v.optional(v.number()),
+    savedBy: v.optional(v.string()),
     source: v.optional(v.union(v.literal("self"), v.literal("citius_booking"))),
     templeId: v.string(),
     visitedAt: v.number(),
@@ -3115,6 +3122,7 @@ export default defineSchema({
     createdAt: v.number(),
     itemId: v.string(),
     itemType: v.union(v.literal("temple"), v.literal("trail")),
+    savedBy: v.optional(v.string()),
   })
     .index("by_authUserId", ["authUserId"])
     .index("by_authUserId_item", ["authUserId", "itemType", "itemId"]),
@@ -3681,6 +3689,8 @@ export default defineSchema({
     name: v.string(),
     priceInr: v.number(),
     priceUsd: v.number(),
+    // Sacred India passport places this trip visits (src/data/sacredBharat/sites.ts).
+    sacredSiteIds: v.optional(v.array(v.string())),
     slug: v.string(),
     startDate: v.string(),
     totalSeats: v.number(),

@@ -153,11 +153,14 @@ export const list = query({
     const page = await applyCrmCursorFilters(source.order("desc"), {
       equals: { type: args.type },
     }).paginate(boundedPaginationOptions(args.paginationOpts));
+    const rows = await mapInBoundedBatches(page.page, (approval) =>
+      publicApproval(ctx, access, approval)
+    );
+    // Without the Approvals page, a person is listed only the requests whose expense they may see.
+    const readsAll = access.permissions.includes(PERMISSIONS.VIEW_APPROVALS);
     return {
       ...page,
-      page: await mapInBoundedBatches(page.page, (approval) =>
-        publicApproval(ctx, access, approval)
-      ),
+      page: readsAll ? rows : rows.filter((row) => row.entityType !== "expense" || row.expense),
     };
   },
   returns: approvalListPageResultValidator,

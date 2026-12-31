@@ -1,20 +1,31 @@
 import { ConvexError, v } from "convex/values";
-import type { Doc } from "./_generated/dataModel";
+import { resolveSiteId } from "../src/lib/sacredBharat/catalogue";
+import { checkChosenName } from "../src/lib/sacredBharat/chosenName";
+import { parseVisitDate, resolvePlannedItem } from "../src/lib/sacredBharat/passportDraft";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
 import {
   authorizedCustomerIdentityIds,
   ensureCanonicalIdentityLink,
 } from "./lib/customerIdentityAccess";
-import { resolveCanonicalTempleId } from "./lib/sacredBharatAliases";
 import { applyGuestProgressMerge } from "./lib/sacredBharatGuestMerge";
-import { refreshSacredBharatLeaderboardSummary } from "./lib/sacredBharatLeaderboard";
 import {
-  computeProgressSummary,
-  computeScore,
-  getLevelForScore,
-  normalizeVisitedSet,
-} from "./lib/sacredBharatScoring";
+  joinLeaderboardAs,
+  leaveLeaderboardNow,
+  passportOwnerOf,
+  publicNameOf,
+  refreshLeaderboardEntry,
+} from "./lib/sacredBharatLeaderboard";
+import { computeProgressSummary, getLevelForScore } from "./lib/sacredBharatScoring";
+import {
+  loadPlanned,
+  loadVersionedVisits,
+  loadVisits,
+  removeEverything,
+  removeVisit,
+  saveVisit,
+  setPlanned,
+} from "./lib/sacredBharatVisits";
 import {
   archiveGroupHandler,
   createGroupHandler,
@@ -29,14 +40,13 @@ import {
   getLeaderboardHandler,
   getLeaderboardWithMeHandler,
   getMyLeaderboardRankHandler,
-  rankedLeaderboardSnapshot,
+  standingOf,
 } from "./sacredBharatLeaderboard";
 import {
   groupCreateResultValidator,
   groupIdResultValidator,
   groupJoinResultValidator,
   groupLeaderboardResultValidator,
-  leaderboardPreferenceResultValidator,
   leaderboardResultValidator,
   leaderboardWithMeResultValidator,
   myGroupsResultValidator,
@@ -49,6 +59,18 @@ import {
 } from "./sacredBharatReturnContracts";
 
 const now = () => Date.now();
+const MAX_NOTE_LENGTH = 500;
+/** Several times the catalogue. A larger draft was not made by our pages. */
+const MAX_DRAFT_ITEMS = 1000;
+/** The saved word for a circuit is "trail". */
+const plannedItemValidator = v.object({
+  itemId: v.string(),
+  itemType: v.union(v.literal("temple"), v.literal("trail")),
+});
+/** The page's own name for one change, the same every time it is sent. */
+const changeValidator = v.optional(v.string());
+/** See `Seen` in `lib/sacredBharatVisits.ts`. */
+const seenValidator = v.object({ changes: v.array(v.string()), version: v.number() });
 const RESERVED_PASSPORT_SLUGS = new Set(["leaderboard", "trails", "groups", "challenges", "admin"]);
 
 const getIdentity = async (ctx: QueryCtx | MutationCtx) => await ctx.auth.getUserIdentity();
@@ -69,89 +91,51 @@ async function mutationIdentity(
   return { authUserId, identityIds: await authorizedCustomerIdentityIds(ctx, identity) };
 }
 
-const getVisitsForUser = async (ctx: QueryCtx | MutationCtx, authUserId: string) =>
-  await ctx.db
-    .query("sacredBharatVisits")
-    .withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId))
-    .collect();
-
-const getWishlistForUser = async (ctx: QueryCtx | MutationCtx, authUserId: string) =>
-  await ctx.db
-    .query("sacredBharatWishlist")
-    .withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId))
-    .collect();
-
-const toVisitApi = (visit: Doc<"sacredBharatVisits">) => ({
-  note: visit.note ?? null,
-  source: visit.source ?? "self",
-  templeId: visit.templeId,
-  visitedAt: visit.visitedAt,
-  visitedOn: visit.visitedOn ?? null,
-});
-
-const toWishlistApi = (item: Doc<"sacredBharatWishlist">) => ({
-  createdAt: item.createdAt,
-  itemId: item.itemId,
-  itemType: item.itemType,
-});
-
-const buildProgressPayload = async (ctx: QueryCtx | MutationCtx, authUserId: string) => {
-  const [visits, wishlist] = await Promise.all([
-    getVisitsForUser(ctx, authUserId),
-    getWishlistForUser(ctx, authUserId),
+/** The signed-in person's whole passport. Points come from the saved places, never from a caller. */
+async function buildProgressPayload(ctx: QueryCtx | MutationCtx, identityIds: string[]) {
+  const [{ version, visits }, planned] = await Promise.all([
+    loadVersionedVisits(ctx, identityIds),
+    loadPlanned(ctx, identityIds),
   ]);
-  const templeIds = visits.map((visit) => visit.templeId);
-  const summary = computeProgressSummary(templeIds);
-
+  const visitedTempleIds = visits.map((visit) => visit.templeId);
+  const summary = computeProgressSummary(visitedTempleIds);
   return {
-    visitedTempleIds: [...normalizeVisitedSet(templeIds)],
-    visits: visits.map(toVisitApi).sort((a, b) => b.visitedAt - a.visitedAt),
-    wishlist: wishlist.map(toWishlistApi),
     ...summary,
-    level: getLevelForScore(computeScore(templeIds)),
-    score: computeScore(templeIds),
+    level: getLevelForScore(summary.score),
+    version: Math.max(version, planned.version),
+    visitedTempleIds,
+    visits,
+    wishlist: planned.wishlist,
   };
-};
+}
 
-const buildProgressPayloadForIdentityIds = async (
-  ctx: QueryCtx | MutationCtx,
-  identityIds: string[]
-) => {
-  const [visitPages, wishlistPages] = await Promise.all([
-    Promise.all(identityIds.map((authUserId) => getVisitsForUser(ctx, authUserId))),
-    Promise.all(identityIds.map((authUserId) => getWishlistForUser(ctx, authUserId))),
-  ]);
-  const visits = [
-    ...new Map(
-      visitPages
-        .flat()
-        .sort((left, right) => right.visitedAt - left.visitedAt)
-        .map((visit) => [resolveCanonicalTempleId(visit.templeId), visit])
-    ).values(),
-  ];
-  const wishlist = [
-    ...new Map(
-      wishlistPages
-        .flat()
-        .map((item) => [
-          `${item.itemType}:${
-            item.itemType === "temple" ? resolveCanonicalTempleId(item.itemId) : item.itemId
-          }`,
-          item,
-        ])
-    ).values(),
-  ];
-  const templeIds = visits.map((visit) => resolveCanonicalTempleId(visit.templeId));
-  const summary = computeProgressSummary(templeIds);
-  return {
-    visitedTempleIds: [...normalizeVisitedSet(templeIds)],
-    visits: visits.map(toVisitApi).sort((left, right) => right.visitedAt - left.visitedAt),
-    wishlist: wishlist.map(toWishlistApi),
-    ...summary,
-    level: getLevelForScore(computeScore(templeIds)),
-    score: computeScore(templeIds),
-  };
-};
+function knownTempleId(id: string) {
+  const templeId = resolveSiteId(id);
+  if (!templeId) {
+    throw new ConvexError("INVALID_TEMPLE");
+  }
+  return templeId;
+}
+
+/** A missing date means no change and `null` clears it. Anything else must be a real past date. */
+function checkedVisitDate(value: string | null | undefined, at: number) {
+  if (value === undefined || value === null) {
+    return value;
+  }
+  const visitedOn = parseVisitDate(value, at);
+  if (!visitedOn) {
+    throw new ConvexError("INVALID_VISIT_DATE");
+  }
+  return visitedOn;
+}
+
+function checkedName(value: string) {
+  const { name, problem } = checkChosenName(value);
+  if (problem) {
+    throw new ConvexError({ code: "INVALID_NAME", problem });
+  }
+  return name;
+}
 
 function normalizePassportSlug(value: string) {
   const slug = value
@@ -192,56 +176,33 @@ export const getMyProgress = query({
     if (!identity) {
       return null;
     }
-    return await buildProgressPayloadForIdentityIds(
-      ctx,
-      await authorizedCustomerIdentityIds(ctx, identity)
-    );
+    return await buildProgressPayload(ctx, await authorizedCustomerIdentityIds(ctx, identity));
   },
   returns: nullableSacredProgressValidator,
 });
 
+/** Marks a place visited, or changes the date or note of a visit. Safe to repeat. */
 export const markTempleVisited = mutation({
   args: {
+    change: changeValidator,
     note: v.optional(v.string()),
+    seen: v.optional(seenValidator),
     templeId: v.string(),
-    visitedOn: v.optional(v.string()),
+    visitedOn: v.optional(v.union(v.string(), v.null())),
   },
   handler: async (ctx, args) => {
     const identity = await getIdentityOrThrow(ctx);
-    const { authUserId, identityIds } = await mutationIdentity(ctx, identity);
-    const templeId = resolveCanonicalTempleId(args.templeId);
-    const visitedSet = normalizeVisitedSet([templeId]);
-    if (visitedSet.size === 0) {
-      throw new ConvexError("INVALID_TEMPLE");
+    const owner = await mutationIdentity(ctx, identity);
+    const timestamp = now();
+    const templeId = knownTempleId(args.templeId);
+    if ((args.note?.length ?? 0) > MAX_NOTE_LENGTH) {
+      throw new ConvexError("NOTE_TOO_LONG");
     }
-
-    const existing = (
-      await Promise.all(
-        identityIds.map((identityId) =>
-          ctx.db
-            .query("sacredBharatVisits")
-            .withIndex("by_authUserId_templeId", (q) =>
-              q.eq("authUserId", identityId).eq("templeId", templeId)
-            )
-            .unique()
-        )
-      )
-    ).find(Boolean);
-
-    if (!existing) {
-      await ctx.db.insert("sacredBharatVisits", {
-        authUserId,
-        note: args.note,
-        source: "self",
-        templeId,
-        visitedAt: now(),
-        visitedOn: args.visitedOn,
-      });
-    }
-
-    await refreshSacredBharatLeaderboardSummary(ctx, authUserId);
-
-    return await buildProgressPayloadForIdentityIds(ctx, identityIds);
+    const visitedOn = checkedVisitDate(args.visitedOn, timestamp);
+    const { change, note, seen } = args;
+    await saveVisit(ctx, owner, { change, note, seen, templeId, visitedOn }, timestamp);
+    await refreshLeaderboardEntry(ctx, owner.authUserId, timestamp);
+    return await buildProgressPayload(ctx, owner.identityIds);
   },
   returns: sacredProgressValidator,
 });
@@ -300,7 +261,7 @@ export const upsertMyPassportProfile = mutation({
     const timestamp = now();
     const patch = {
       bio: args.bio?.trim(),
-      displayName: args.displayName.trim() || "Sacred Yatri",
+      displayName: checkedName(args.displayName),
       homeCity: args.homeCity?.trim(),
       isPublic: args.isPublic,
       shareRecentVisits: args.shareRecentVisits,
@@ -310,7 +271,6 @@ export const upsertMyPassportProfile = mutation({
     };
     if (existing) {
       await ctx.db.patch("sacredBharatProfiles", existing._id, patch);
-      await refreshSacredBharatLeaderboardSummary(ctx, authUserId, timestamp);
       return { id: existing._id, slug };
     }
     const id = await ctx.db.insert("sacredBharatProfiles", {
@@ -318,140 +278,114 @@ export const upsertMyPassportProfile = mutation({
       ...patch,
       createdAt: timestamp,
     });
-    await refreshSacredBharatLeaderboardSummary(ctx, authUserId, timestamp);
     return { id, slug };
   },
   returns: passportProfileIdResultValidator,
 });
 
+/** Takes a visit off. With `seen`, a visit that was saved after the press stays. */
 export const unmarkTempleVisited = mutation({
-  args: { templeId: v.string() },
+  args: { seen: v.optional(seenValidator), templeId: v.string() },
   handler: async (ctx, args) => {
     const identity = await getIdentityOrThrow(ctx);
-    const { authUserId, identityIds } = await mutationIdentity(ctx, identity);
-    const templeId = resolveCanonicalTempleId(args.templeId);
-    const existing = (
-      await Promise.all(
-        identityIds.map((identityId) =>
-          ctx.db
-            .query("sacredBharatVisits")
-            .withIndex("by_authUserId_templeId", (q) =>
-              q.eq("authUserId", identityId).eq("templeId", templeId)
-            )
-            .unique()
-        )
-      )
-    ).filter((row): row is NonNullable<typeof row> => row !== null);
-
-    await Promise.all(existing.map((row) => ctx.db.delete("sacredBharatVisits", row._id)));
-
-    await refreshSacredBharatLeaderboardSummary(ctx, authUserId);
-
-    return await buildProgressPayloadForIdentityIds(ctx, identityIds);
+    const owner = await mutationIdentity(ctx, identity);
+    const timestamp = now();
+    await removeVisit(ctx, owner, knownTempleId(args.templeId), timestamp, args.seen);
+    await refreshLeaderboardEntry(ctx, owner.authUserId, timestamp);
+    return await buildProgressPayload(ctx, owner.identityIds);
   },
   returns: sacredProgressValidator,
 });
 
+/**
+ * Starts the passport again: removes every visit and plan the page had seen. What was saved after
+ * the press stays, so a late or repeated call is safe. A leaderboard name stays too.
+ */
+export const clearMyPassport = mutation({
+  args: { seen: seenValidator },
+  handler: async (ctx, args) => {
+    const identity = await getIdentityOrThrow(ctx);
+    const owner = await mutationIdentity(ctx, identity);
+    const timestamp = now();
+    await removeEverything(ctx, owner, timestamp, args.seen);
+    await refreshLeaderboardEntry(ctx, owner.authUserId, timestamp);
+    return await buildProgressPayload(ctx, owner.identityIds);
+  },
+  returns: sacredProgressValidator,
+});
+
+/**
+ * Joins a guest's passport to the account after sign-in. Running it twice, or from two tabs, gives
+ * the same passport as running it once. It accepts no points: any other field is refused.
+ */
 export const mergeGuestProgress = mutation({
   args: {
-    templeIds: v.array(v.string()),
-    wishlist: v.optional(
-      v.array(
-        v.object({
-          itemId: v.string(),
-          itemType: v.union(v.literal("temple"), v.literal("trail")),
-        })
-      )
+    change: changeValidator,
+    seen: v.optional(seenValidator),
+    templeIds: v.optional(v.array(v.string())),
+    visits: v.optional(
+      v.array(v.object({ templeId: v.string(), visitedOn: v.optional(v.string()) }))
     ),
+    wishlist: v.optional(v.array(plannedItemValidator)),
   },
   handler: async (ctx, args) => {
     const identity = await getIdentityOrThrow(ctx);
-    const { authUserId, identityIds } = await mutationIdentity(ctx, identity);
+    const owner = await mutationIdentity(ctx, identity);
     const timestamp = now();
-    await applyGuestProgressMerge(
-      ctx,
-      authUserId,
-      { templeIds: args.templeIds, wishlist: args.wishlist },
-      { createdAt: timestamp, visitedAt: timestamp }
-    );
-
-    await refreshSacredBharatLeaderboardSummary(ctx, authUserId, timestamp);
-
-    return await buildProgressPayloadForIdentityIds(ctx, identityIds);
+    const sent = [args.templeIds, args.visits, args.wishlist];
+    if (sent.some((items) => (items?.length ?? 0) > MAX_DRAFT_ITEMS)) {
+      throw new ConvexError("DRAFT_TOO_LARGE");
+    }
+    await applyGuestProgressMerge(ctx, owner, args, timestamp);
+    await refreshLeaderboardEntry(ctx, owner.authUserId, timestamp);
+    return await buildProgressPayload(ctx, owner.identityIds);
   },
   returns: sacredProgressValidator,
 });
 
+/** Plans a place or a circuit. Send `planned` to say which way; without it the plan switches. */
 export const toggleWishlistItem = mutation({
   args: {
-    itemId: v.string(),
-    itemType: v.union(v.literal("temple"), v.literal("trail")),
+    ...plannedItemValidator.fields,
+    change: changeValidator,
+    planned: v.optional(v.boolean()),
+    seen: v.optional(seenValidator),
   },
   handler: async (ctx, args) => {
     const identity = await getIdentityOrThrow(ctx);
-    const { authUserId, identityIds } = await mutationIdentity(ctx, identity);
-    const itemId =
-      args.itemType === "temple" ? resolveCanonicalTempleId(args.itemId) : args.itemId.trim();
-    const existing = (
-      await Promise.all(
-        identityIds.map((identityId) =>
-          ctx.db
-            .query("sacredBharatWishlist")
-            .withIndex("by_authUserId_item", (q) =>
-              q.eq("authUserId", identityId).eq("itemType", args.itemType).eq("itemId", itemId)
-            )
-            .unique()
-        )
-      )
-    ).filter((row): row is NonNullable<typeof row> => row !== null);
-
-    if (existing.length > 0) {
-      await Promise.all(existing.map((row) => ctx.db.delete("sacredBharatWishlist", row._id)));
-    } else {
-      await ctx.db.insert("sacredBharatWishlist", {
-        authUserId,
-        createdAt: now(),
-        itemId,
-        itemType: args.itemType,
-      });
+    const owner = await mutationIdentity(ctx, identity);
+    const { change, itemId, itemType, planned, seen } = args;
+    const item = resolvePlannedItem({ itemId, itemType });
+    if (!item) {
+      throw new ConvexError("INVALID_PLANNED_ITEM");
     }
-
-    await refreshSacredBharatLeaderboardSummary(ctx, authUserId);
-
-    return await buildProgressPayloadForIdentityIds(ctx, identityIds);
+    await setPlanned(ctx, owner, item, now(), { change, planned, seen });
+    return await buildProgressPayload(ctx, owner.identityIds);
   },
   returns: sacredProgressValidator,
 });
 
-export const setLeaderboardOptOut = mutation({
-  args: { optOut: v.boolean() },
+/** Puts the signed-in person on the leaderboard under a name they chose, or changes that name. */
+export const joinLeaderboard = mutation({
+  args: { name: v.string() },
   handler: async (ctx, args) => {
     const identity = await getIdentityOrThrow(ctx);
     const { authUserId, identityIds } = await mutationIdentity(ctx, identity);
-    const profiles = await Promise.all(
-      identityIds.map((identityId) =>
-        ctx.db
-          .query("userProfiles")
-          .withIndex("by_authUserId", (q) => q.eq("authUserId", identityId))
-          .unique()
-      )
-    );
-    const profile = profiles.find(Boolean);
-
-    if (!profile) {
-      throw new ConvexError("PROFILE_NOT_FOUND");
-    }
-
-    const updatedAt = now();
-    await ctx.db.patch("userProfiles", profile._id, {
-      sacredBharatLeaderboardOptOut: args.optOut,
-      updatedAt,
-    });
-    await refreshSacredBharatLeaderboardSummary(ctx, authUserId, updatedAt);
-
-    return { optOut: args.optOut };
+    await joinLeaderboardAs(ctx, authUserId, checkedName(args.name), now());
+    return await standingOf(ctx, identityIds);
   },
-  returns: leaderboardPreferenceResultValidator,
+  returns: myLeaderboardRankResultValidator,
+});
+
+/** Takes the person off the leaderboard at once. Their passport stays as it is. */
+export const leaveLeaderboard = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const identity = await getIdentityOrThrow(ctx);
+    await leaveLeaderboardNow(ctx, await mutationIdentity(ctx, identity), now());
+    return null;
+  },
+  returns: v.null(),
 });
 
 export const getLeaderboard = query({
@@ -518,6 +452,7 @@ export const leaveGroup = mutation({
   handler: leaveGroupHandler,
   returns: groupIdResultValidator,
 });
+/** A passport its owner made public. It never says which places, and never an account's name. */
 export const getPublicPassportBySlug = query({
   args: { slug: v.string() },
   handler: async (ctx, args) => {
@@ -529,33 +464,16 @@ export const getPublicPassportBySlug = query({
     if (!passport?.isPublic) {
       return null;
     }
-    const [progress, wishlist, leaderboardSnapshot] = await Promise.all([
-      buildProgressPayload(ctx, passport.authUserId),
-      getWishlistForUser(ctx, passport.authUserId),
-      rankedLeaderboardSnapshot(ctx, 1, [passport.authUserId]),
+    const { identityIds } = await passportOwnerOf(ctx, passport.authUserId);
+    const [visits, displayName, standing] = await Promise.all([
+      loadVisits(ctx, identityIds),
+      publicNameOf(ctx, passport.authUserId),
+      standingOf(ctx, identityIds),
     ]);
-    return {
-      leaderboardRank: leaderboardSnapshot.current
-        ? {
-            rank: leaderboardSnapshot.current.rank,
-            totalPlayers: leaderboardSnapshot.totalPlayers,
-          }
-        : null,
-      profile: {
-        bio: passport.bio ?? "",
-        displayName: passport.displayName,
-        homeCity: passport.homeCity ?? "",
-        isPublic: passport.isPublic,
-        shareRecentVisits: passport.shareRecentVisits,
-        shareWishlist: passport.shareWishlist,
-        slug: passport.slug,
-      },
-      progress: {
-        ...progress,
-        visits: passport.shareRecentVisits ? progress.visits.slice(0, 8) : [],
-        wishlist: passport.shareWishlist ? wishlist.map(toWishlistApi) : [],
-      },
-    };
+    const { levelTitle, score, templeCount } = computeProgressSummary(
+      visits.map((visit) => visit.templeId)
+    );
+    return { displayName, levelTitle, rank: standing?.rank ?? null, score, slug, templeCount };
   },
   returns: publicPassportResultValidator,
 });

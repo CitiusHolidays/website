@@ -1,10 +1,6 @@
 import { redirect } from "next/navigation";
 
-export const metadata = {
-  description: "Sacred Bharat — Sacred Details.",
-  title: "Sacred Bharat",
-};
-
-export default function YatriPassportPage() {
-  redirect("/sacred-bharat");
+// Public passports of the first tracker. The leaderboard is where players show themselves now.
+export default function YatriPage() {
+  redirect("/sacred-bharat/leaderboard");
 }

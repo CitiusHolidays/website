@@ -53,7 +53,9 @@ provider or production proof.
 - [Public design-taste review](PUBLIC_DESIGN_TASTE_REVIEW.md) - dated baseline and follow-up.
 - [Brand visual-world board](BRAND_VISUAL_WORLD_BOARD.md) - composition reference.
 - [Sacred Bharat identity kit](SACRED_BHARAT_IDENTITY_KIT.md) - endorsed identity rules.
-- [Sacred Bharat context](sacred-bharat/CONTEXT.md) - Yatri domain language.
+- [Sacred Bharat context](sacred-bharat/CONTEXT.md) - passport language and content rules.
+- [Sacred India passport for page builders](sacred-bharat/PASSPORT_FUNCTIONS.md) - data and functions.
+- [Sacred India passport pages](sacred-bharat/PASSPORT_PAGES.md) - screens, saving, the 3D map and its pictures.
 - [Customer Travel Account context](customer-account/CONTEXT.md) - Account Holder and Journey Entitlement language.
 - [Trail modules](TRAIL_MODULES.md) - pilgrimage trail boundaries.
 - [Cache Components](CACHE_COMPONENTS.md) - public/request-sensitive caching policy.
@@ -96,13 +98,14 @@ provider or production proof.
 - [Passenger import receipt positions](migrations/passenger-import-receipt-positions.md).
 - [Auth identity ownership migration](migrations/auth-identity-ownership.md).
 - [Sacred Bharat private-group counts](migrations/sacred-bharat-group-counts.md).
-- [Sacred Bharat ordered leaderboard ranks](migrations/sacred-bharat-leaderboard-ranks.md).
+- [Sacred Bharat first leaderboard, names and ranks](migrations/sacred-bharat-leaderboard-ranks.md).
 - [PNR issued-seat recount](migrations/pnr-issued-seat-recount.md).
 - [Import validator migration](IMPORT_VALIDATOR_MIGRATION.md).
 
 ## Architecture decisions
 
-- [ADR 0003: Sacred Bharat weighted scoring](adr/0003-sacred-bharat-weighted-temple-scoring.md).
+- [ADR 0003: Sacred Bharat weighted scoring](adr/0003-sacred-bharat-weighted-temple-scoring.md) (replaced by 0023).
+- [ADR 0023: Sacred India passport catalogue and points](adr/0023-sacred-india-passport-catalogue-and-points.md).
 - [ADR 0004: TypeScript-first Effect adoption](adr/0004-typescript-first-effect-adoption.md).
 - [ADR 0005: Playwright CRM interaction tests](adr/0005-playwright-crm-interaction-tests.md).
 - [ADR 0006: Shared commercial files](adr/0006-share-commercial-files-through-linked-records.md).

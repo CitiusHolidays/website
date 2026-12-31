@@ -156,13 +156,13 @@ describe("Privacy Policy", () => {
         "convex/aiRuntime.ts",
         "TELEMETRY_RETENTION_MS",
         30 * DAY_MS,
-        "AI chat usage records and Sacred Bharat quiz events: 30 days.",
+        "AI chat usage records and records of the earlier Sacred Bharat quiz: 30 days.",
       ],
       [
         "convex/sacredBharatEditionEvents.ts",
         "ATTRIBUTION_WINDOW_MS",
         30 * DAY_MS,
-        "AI chat usage records and Sacred Bharat quiz events: 30 days.",
+        "AI chat usage records and records of the earlier Sacred Bharat quiz: 30 days.",
       ],
       [
         "convex/lib/authEmailDelivery.ts",

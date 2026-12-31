@@ -407,13 +407,14 @@ describe("durable E2E run ownership", () => {
       templeIds: ["kedarnath"],
       wishlist: [{ itemId: "shiva-trail", itemType: "trail" }],
     });
+    await asCustomer.mutation(api.sacredBharat.joinLeaderboard, { name: "Ownership Yatri" });
 
     await t.run(async (ctx) => {
       expect(await ctx.db.query("sacredBharatVisits").collect()).toHaveLength(1);
       expect(await ctx.db.query("sacredBharatWishlist").collect()).toHaveLength(1);
       expect(await ctx.db.query("sacredBharatLeaderboardSummaries").collect()).toHaveLength(1);
       expect(await ctx.db.query("e2eOwnedRecords").collect()).toHaveLength(3);
-      expect(await sacredBharatLeaderboardRanks.count(ctx, { namespace: "eligible" })).toBe(1);
+      expect(await sacredBharatLeaderboardRanks.count(ctx, { namespace: "joined" })).toBe(1);
     });
 
     const result = await t.mutation(cleanupPage, {
@@ -428,7 +429,7 @@ describe("durable E2E run ownership", () => {
       expect(await ctx.db.query("sacredBharatWishlist").collect()).toEqual([]);
       expect(await ctx.db.query("sacredBharatLeaderboardSummaries").collect()).toEqual([]);
       expect(await ctx.db.query("e2eOwnedRecords").collect()).toEqual([]);
-      expect(await sacredBharatLeaderboardRanks.count(ctx, { namespace: "eligible" })).toBe(0);
+      expect(await sacredBharatLeaderboardRanks.count(ctx, { namespace: "joined" })).toBe(0);
     });
   });
 

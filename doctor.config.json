@@ -243,7 +243,10 @@
         "rules": ["react-doctor/no-loading-flag-reset-outside-finally"]
       },
       {
-        "files": ["src/components/portal/PortalWorkspace.tsx"],
+        "files": [
+          "src/components/portal/PortalWorkspace.tsx",
+          "src/components/sacredBharat/passport/StartScreen.tsx"
+        ],
         "rules": ["react-doctor/nextjs-no-client-side-redirect"]
       },
       {

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { PUBLIC_DESTINATIONS } from "../../src/data/publicDestinations";
-import { TEMPLES } from "../../src/data/sacredBharat/temples";
+import { JOURNEY_NOTES } from "../../src/data/sacredBharat/journeyNotes";
+import { SITES } from "../../src/data/sacredBharat/sites";
 import { isoDayFromDisplayDate } from "../../src/lib/formatDate";
 import type { Doc, Id } from "../_generated/dataModel";
 import { flightDate } from "./customerTripDetails";
@@ -406,11 +407,11 @@ describe("a stop that is written but not known", () => {
   test("every place we sell or fly to connects to itself", () => {
     const real = [
       ...PUBLIC_DESTINATIONS.map(({ name }) => name),
-      ...TEMPLES.flatMap(({ city, journey, name, state }) => [
-        city,
+      ...SITES.flatMap(({ id, name, place, state }) => [
+        place,
         name,
         state,
-        journey?.nearestAirport ?? city,
+        JOURNEY_NOTES.get(id)?.nearestAirport ?? place,
       ]),
       // Names that hold, or nearly hold, one of the words.
       "Slater",

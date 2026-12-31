@@ -1,10 +1,6 @@
 import { redirect } from "next/navigation";
 
-export const metadata = {
-  description: "Sacred Bharat — Sacred Details.",
-  title: "Sacred Bharat",
-};
-
-export default function SacredBharatGroupPage() {
+// Private groups of the first tracker have no page any more.
+export default function GroupPage() {
   redirect("/sacred-bharat");
 }

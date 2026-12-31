@@ -19,6 +19,7 @@ interface StoredMagicLink {
 }
 
 import { readBoundedGroupMemberCount } from "./sacredBharatGroups";
+import { deleteLeaderboardRow } from "./sacredBharatLeaderboard";
 
 /** Per-store bound for one deletion transaction. A customer account is far below it. */
 const MAX_ROWS_PER_STORE = 1000;
@@ -261,14 +262,12 @@ async function eraseIdentityLinks(ctx: MutationCtx, target: AccountErasureTarget
 
 type SacredBharatOwnedTable =
   | "sacredBharatInviteAttempts"
-  | "sacredBharatLeaderboardSummaries"
   | "sacredBharatProfiles"
   | "sacredBharatVisits"
   | "sacredBharatWishlist";
 
 const SACRED_BHARAT_OWNED_TABLES: SacredBharatOwnedTable[] = [
   "sacredBharatProfiles",
-  "sacredBharatLeaderboardSummaries",
   "sacredBharatVisits",
   "sacredBharatWishlist",
   "sacredBharatInviteAttempts",
@@ -295,17 +294,34 @@ async function eraseSacredBharatOwnedRows(
   return rows.length;
 }
 
+/** The leaderboard entry goes with its place in the ranking, or the ranking would keep a gap. */
+async function eraseLeaderboardRows(ctx: MutationCtx, identityIds: string[]) {
+  const rows = (
+    await Promise.all(
+      identityIds.map((authUserId) =>
+        ctx.db
+          .query("sacredBharatLeaderboardSummaries")
+          .withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId))
+          .collect()
+      )
+    )
+  ).flat();
+  await Promise.all(rows.map((row) => deleteLeaderboardRow(ctx, row)));
+  return rows.length;
+}
+
 /**
  * The Yatri profile, leaderboard entry, visits, wishlist and invite throttle are deleted. Group
  * memberships end; a group this person owned is archived, renamed and detached, because its other
  * members' memberships are theirs, not this account's.
  */
 async function eraseSacredBharat(ctx: MutationCtx, target: AccountErasureTarget) {
-  const ownedCounts = await Promise.all(
-    SACRED_BHARAT_OWNED_TABLES.map((table) =>
+  const ownedCounts = await Promise.all([
+    eraseLeaderboardRows(ctx, target.identityIds),
+    ...SACRED_BHARAT_OWNED_TABLES.map((table) =>
       eraseSacredBharatOwnedRows(ctx, table, target.identityIds)
-    )
-  );
+    ),
+  ]);
   const memberships = bounded(
     (
       await Promise.all(

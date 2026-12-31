@@ -145,6 +145,19 @@ describe("HeaderMobileMenu", () => {
     await view.unmount();
   });
 
+  test("Lists the sacred places passport under Spiritual Trails, and closes when it is chosen", async () => {
+    const view = await mountMenu({ pathname: "/sacred-bharat" });
+    const passport = view.container.querySelector('details a[href="/sacred-bharat"]');
+    expect(passport.textContent).toBe("Sacred places passport");
+    expect(passport.className).toMatch(TOUCH_TARGET);
+    expect(passport.getAttribute("aria-current")).toBe("page");
+
+    await act(async () => passport.click());
+    expect(view.container.querySelector('[role="dialog"]')).toBeNull();
+
+    await view.unmount();
+  });
+
   test("Shows a pending session status instead of anonymous actions", async () => {
     const view = await mountMenu({ isPending: true, user: null });
     const dialog = view.container.querySelector('[role="dialog"]');

@@ -91,8 +91,8 @@ describe("Performance dependency inputs", () => {
       "config/release/public-runtime-performance-budgets.json",
       "scripts/public-runtime-performance.ts",
       "src/app/globals.css",
-      "src/app/(public)/sacred-bharat/001/page.js",
-      "src/app/(public)/sacred-bharat/page.js",
+      "src/app/(public)/sacred-bharat/page.tsx",
+      "src/components/sacredBharat/map/drawing3d.ts",
       "src/components/home/WindowStage.js",
     ]) {
       expect(publicRuntime).toContain(path);

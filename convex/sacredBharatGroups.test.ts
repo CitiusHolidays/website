@@ -15,6 +15,8 @@ import {
   verifyGroupMemberCounts,
 } from "./sacredBharatGroupMembershipMigration";
 
+const ACCOUNT_DETAILS = /auth_|Account Name/;
+
 interface Row {
   _creationTime?: number;
   _id: string;
@@ -235,34 +237,23 @@ describe("Sacred Bharat private group bounds", () => {
       member("member_b", "group_ranked", "auth_b"),
       member("member_a", "group_ranked", "auth_a"),
     ];
+    const visit = (authUserId: string, templeId: string): Row => ({
+      _id: `${authUserId}_${templeId}`,
+      authUserId,
+      templeId,
+      visitedAt: 1,
+    });
+    tables.sacredBharatVisits = [
+      visit("auth_owner", "udupi"),
+      visit("auth_a", "kedarnath"),
+      visit("auth_a", "udupi"),
+      visit("auth_b", "kedarnath"),
+      visit("auth_b", "udupi"),
+    ];
+    // An entry of the first tracker, with an account name nobody chose to show.
     tables.sacredBharatLeaderboardSummaries = [
-      {
-        _id: "summary_owner",
-        authUserId: "auth_owner",
-        displayName: "Owner",
-        levelTitle: "Seeker",
-        passportSlug: null,
-        score: 10,
-        templeCount: 1,
-      },
-      {
-        _id: "summary_b",
-        authUserId: "auth_b",
-        displayName: "Same",
-        levelTitle: "Seeker",
-        passportSlug: null,
-        score: 20,
-        templeCount: 2,
-      },
-      {
-        _id: "summary_a",
-        authUserId: "auth_a",
-        displayName: "Same",
-        levelTitle: "Seeker",
-        passportSlug: null,
-        score: 20,
-        templeCount: 2,
-      },
+      { _id: "summary_a", authUserId: "auth_a", displayName: "Account Name", score: 1 },
+      { _id: "summary_b", authUserId: "auth_b", displayName: "Chosen", joinedAt: 1, score: 1 },
     ];
     const { ctx } = makeContext(tables);
 
@@ -271,11 +262,20 @@ describe("Sacred Bharat private group bounds", () => {
       groupId: "group_ranked",
     });
     expect(result.group.memberCount).toBe(3);
-    expect(result.entries.map(({ authUserId, rank }: any) => [authUserId, rank])).toEqual([
-      ["auth_a", 1],
-      ["auth_b", 2],
-      ["auth_owner", 3],
+    expect(
+      result.entries.map(({ displayName, memberId, rank, score }: any) => [
+        memberId,
+        rank,
+        score,
+        displayName,
+      ])
+    ).toEqual([
+      ["member_a", 1, 190, "A sacred pilgrim"],
+      ["member_b", 2, 190, "Chosen"],
+      ["member_owner", 3, 70, "A sacred pilgrim"],
     ]);
+    // Neither an account id nor an account name may reach another member.
+    expect(JSON.stringify(result)).not.toMatch(ACCOUNT_DETAILS);
     expect(result.entries[2].isCurrentUser).toBe(true);
   });
 

@@ -1,10 +1,6 @@
 import { redirect } from "next/navigation";
 
-export const metadata = {
-  description: "Sacred Bharat — Sacred Details.",
-  title: "Sacred Bharat",
-};
-
-export default function SacredBharatTrailPage() {
+// Trails of the first tracker. The trip planner has the circuits that replaced them.
+export default function TrailPage() {
   redirect("/sacred-bharat");
 }

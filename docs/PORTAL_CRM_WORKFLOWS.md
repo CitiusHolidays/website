@@ -625,7 +625,7 @@ Unused Casual/Sick leave lapses automatically on 31 March IST through `convex/cr
 
 ## Expenses and files
 
-Every staff user with a portal role can view and create expenses. Tour Managers can manage their own expenses. Finance can approve expenses. A create may carry an optional `clientRef`; a retried create from the same author with the same reference returns the first expense instead of a duplicate.
+Every staff user with a portal role can view and create expenses. Tour Managers can manage their own expenses. Finance can approve expenses. Nobody decides on an expense they may not see: every Finance decision, from Expenses or from Approvals, passes `assertMayDecideExpense`. A create may carry an optional `clientRef`; a retried create from the same author with the same reference returns the first expense instead of a duplicate.
 
 Expense files use Convex storage and authenticated same-origin portal file routes. The same pattern applies to query/proposal files and Proposal Docs. Browser-visible Convex storage URLs should not be exposed for portal documents. The phone app can also send a receipt in parts; see [Receipts in parts](CITIUS_CONNECT_FIELD_API.md#receipts-in-parts).
 

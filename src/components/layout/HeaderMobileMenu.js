@@ -17,6 +17,7 @@ import {
   XIcon,
 } from "../ui/AnimatedLucideIcons";
 import { SignInDropdown } from "./HeaderSignInDropdown";
+import { SACRED_PASSPORT_LINK } from "./sacredPassportLink";
 
 const FOCUS_RING =
   "focus-visible:outline-2 focus-visible:outline-public-orange focus-visible:outline-offset-2";
@@ -295,6 +296,7 @@ export function HeaderMobileMenu({
                     onClose={onClose}
                     pathname={pathname}
                   />
+                  <TrailLink {...SACRED_PASSPORT_LINK} onClose={onClose} pathname={pathname} />
                   {getTrailsForHub().map((trail) => (
                     <TrailLink
                       href={`/pilgrimage/${trail.slug}`}

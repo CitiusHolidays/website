@@ -179,7 +179,7 @@ describe("Durable E2E ownership contract", () => {
   });
 
   test("Owns authenticated Sacred Bharat merge writes and aggregate cleanup", () => {
-    const merge = readFileSync(join(ROOT, "convex/lib/sacredBharatGuestMerge.ts"), "utf8");
+    const merge = readFileSync(join(ROOT, "convex/lib/sacredBharatVisits.ts"), "utf8");
     const leaderboard = readFileSync(join(ROOT, "convex/lib/sacredBharatLeaderboard.ts"), "utf8");
     expect(merge).toContain('insertWithE2eOwnership(ctx, "sacredBharatVisits"');
     expect(merge).toContain('insertWithE2eOwnership(ctx, "sacredBharatWishlist"');

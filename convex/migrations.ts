@@ -1,7 +1,7 @@
 import { paginationOptsValidator } from "convex/server";
 import { ConvexError, v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
-import type { MutationCtx, QueryCtx } from "./_generated/server";
+import type { MutationCtx } from "./_generated/server";
 import { internalMutation, internalQuery } from "./_generated/server";
 import { normalizeEmail } from "./crm/lib/staffAccess";
 import { orderIdFields, paymentIdFields } from "./lib/bookingProviderIds";
@@ -15,11 +15,7 @@ import {
   type RuntimeObject,
   type RuntimeValue,
 } from "./lib/runtimeValues";
-import {
-  refreshExistingSacredBharatLeaderboardSummaries,
-  refreshSacredBharatLeaderboardSummary,
-  SACRED_BHARAT_LEADERBOARD_MIGRATION_KEY,
-} from "./lib/sacredBharatLeaderboard";
+import { refreshExistingSacredBharatLeaderboardSummaries } from "./lib/sacredBharatLeaderboard";
 import { assertMigrationSecret } from "./migrationAuth";
 import {
   migrationImportSummaryValidator,
@@ -49,7 +45,6 @@ const toTimestamp = (value: RuntimeValue, fallback = Date.now()) => {
 
 const ROOM_TYPE_MIGRATION_KEY = "room-type-v2";
 const ROOM_TYPE_MIGRATION_LIMIT = 100;
-const SACRED_BHARAT_LEADERBOARD_MIGRATION_LIMIT = 100;
 
 const migrationStatusValidator = v.union(
   v.literal("pending"),
@@ -83,218 +78,6 @@ const roomTypeMigrationStatusValidator = v.object({
   verified: v.boolean(),
   verifiedAt: v.union(v.number(), v.null()),
 });
-const sacredBharatLeaderboardMigrationResultValidator = v.object({
-  cursor: v.union(v.string(), v.null()),
-  legacyRemaining: v.number(),
-  processed: v.number(),
-  stage: v.union(
-    v.literal("backfill" as const),
-    v.literal("verify" as const),
-    v.literal("complete" as const)
-  ),
-  status: migrationStatusValidator,
-  summariesUpdated: v.number(),
-});
-const sacredBharatLeaderboardMigrationStatusValidator = v.object({
-  cursor: v.union(v.string(), v.null()),
-  key: v.string(),
-  legacyRemaining: v.number(),
-  processed: v.number(),
-  stage: v.union(
-    v.literal("backfill"),
-    v.literal("verify" as const),
-    v.literal("complete" as const)
-  ),
-  status: migrationStatusValidator,
-  updatedAt: v.number(),
-  verified: v.boolean(),
-  verifiedAt: v.union(v.number(), v.null()),
-});
-
-function boundedLeaderboardMigrationLimit(limit?: number) {
-  return Math.min(
-    Math.max(Math.trunc(limit ?? SACRED_BHARAT_LEADERBOARD_MIGRATION_LIMIT), 1),
-    SACRED_BHARAT_LEADERBOARD_MIGRATION_LIMIT
-  );
-}
-
-async function getSacredBharatLeaderboardMigration(ctx: MutationCtx | QueryCtx) {
-  return await ctx.db
-    .query("dataMigrationRegistry")
-    .withIndex("by_key", (q) => q.eq("key", SACRED_BHARAT_LEADERBOARD_MIGRATION_KEY))
-    .unique();
-}
-
-export const backfillSacredBharatLeaderboard = internalMutation({
-  args: {
-    limit: v.optional(v.number()),
-    secret: v.string(),
-  },
-  handler: async (ctx, args) => {
-    assertMigrationSecret(args.secret);
-    const limit = boundedLeaderboardMigrationLimit(args.limit);
-    const timestamp = Date.now();
-    let registry = await getSacredBharatLeaderboardMigration(ctx);
-
-    if (registry?.status === "verified") {
-      return {
-        cursor: null,
-        legacyRemaining: 0,
-        processed: 0,
-        stage: "complete" as const,
-        status: "verified" as const,
-        summariesUpdated: 0,
-      };
-    }
-    if (registry?.stage === "verify" && registry.status === "running") {
-      return {
-        cursor: registry.cursor,
-        legacyRemaining: registry.legacyRemaining,
-        processed: 0,
-        stage: "verify" as const,
-        status: "running" as const,
-        summariesUpdated: 0,
-      };
-    }
-
-    if (!registry) {
-      const id = await ctx.db.insert("dataMigrationRegistry", {
-        key: SACRED_BHARAT_LEADERBOARD_MIGRATION_KEY,
-        ...startedMigrationRegistry("backfill", timestamp),
-      });
-      registry = await ctx.db.get("dataMigrationRegistry", id);
-    } else if (registry.status === "failed") {
-      await ctx.db.patch("dataMigrationRegistry", registry._id, {
-        ...startedMigrationRegistry("backfill", timestamp),
-      });
-      registry = await ctx.db.get("dataMigrationRegistry", registry._id);
-    }
-    if (!registry) {
-      throw new ConvexError("Unable to initialize Sacred Bharat leaderboard migration");
-    }
-
-    const page = await ctx.db
-      .query("sacredBharatVisits")
-      .order("asc")
-      .paginate({ cursor: registry.cursor, numItems: limit });
-    const authUserIds = [...new Set(page.page.map((visit) => visit.authUserId))];
-    await Promise.all(
-      authUserIds.map(async (authUserId) => {
-        await refreshSacredBharatLeaderboardSummary(ctx, authUserId, timestamp);
-      })
-    );
-
-    const stage = page.isDone ? ("verify" as const) : ("backfill" as const);
-    const cursor = page.isDone ? null : page.continueCursor;
-    await ctx.db.patch("dataMigrationRegistry", registry._id, {
-      converted: registry.converted + authUserIds.length,
-      processed: page.isDone ? 0 : registry.processed + page.page.length,
-      ...migrationRegistryState(
-        { cursor, legacyRemaining: 0, stage, status: "running" },
-        timestamp
-      ),
-    });
-    return {
-      cursor,
-      legacyRemaining: 0,
-      processed: page.page.length,
-      stage,
-      status: "running" as const,
-      summariesUpdated: authUserIds.length,
-    };
-  },
-  returns: sacredBharatLeaderboardMigrationResultValidator,
-});
-
-export const verifySacredBharatLeaderboard = internalMutation({
-  args: {
-    limit: v.optional(v.number()),
-    secret: v.string(),
-  },
-  handler: async (ctx, args) => {
-    assertMigrationSecret(args.secret);
-    const limit = boundedLeaderboardMigrationLimit(args.limit);
-    const timestamp = Date.now();
-    const registry = await getSacredBharatLeaderboardMigration(ctx);
-    if (!registry) {
-      throw new ConvexError("Run the Sacred Bharat leaderboard backfill first");
-    }
-    if (registry.status === "verified") {
-      return {
-        cursor: null,
-        legacyRemaining: 0,
-        processed: 0,
-        stage: "complete" as const,
-        status: "verified" as const,
-        summariesUpdated: 0,
-      };
-    }
-    if (registry.stage !== "verify" || registry.status === "failed") {
-      throw new ConvexError("Sacred Bharat leaderboard backfill is not ready for verification");
-    }
-
-    const page = await ctx.db
-      .query("sacredBharatVisits")
-      .order("asc")
-      .paginate({ cursor: registry.cursor, numItems: limit });
-    const authUserIds = [...new Set(page.page.map((visit) => visit.authUserId))];
-    const summaries = await Promise.all(
-      authUserIds.map(
-        async (authUserId) =>
-          await ctx.db
-            .query("sacredBharatLeaderboardSummaries")
-            .withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId))
-            .unique()
-      )
-    );
-    const legacyRemaining =
-      registry.legacyRemaining + summaries.filter((summary) => summary === null).length;
-    let status: "failed" | "running" | "verified" = "running";
-    if (page.isDone) {
-      status = legacyRemaining === 0 ? "verified" : "failed";
-    }
-    const stage = status === "verified" ? ("complete" as const) : ("verify" as const);
-    const cursor = page.isDone ? null : page.continueCursor;
-    await ctx.db.patch("dataMigrationRegistry", registry._id, {
-      processed: registry.processed + page.page.length,
-      ...migrationRegistryState({ cursor, legacyRemaining, stage, status }, timestamp),
-    });
-    return {
-      cursor,
-      legacyRemaining,
-      processed: page.page.length,
-      stage,
-      status,
-      summariesUpdated: 0,
-    };
-  },
-  returns: sacredBharatLeaderboardMigrationResultValidator,
-});
-
-export const getSacredBharatLeaderboardMigrationStatus = internalQuery({
-  args: { secret: v.string() },
-  handler: async (ctx, args) => {
-    assertMigrationSecret(args.secret);
-    const registry = await getSacredBharatLeaderboardMigration(ctx);
-    const status = registry?.status ?? "pending";
-    const stage: "backfill" | "complete" | "verify" =
-      registry?.stage === "verify" || registry?.stage === "complete" ? registry.stage : "backfill";
-    const legacyRemaining = registry?.legacyRemaining ?? 0;
-    return {
-      cursor: registry?.cursor ?? null,
-      key: SACRED_BHARAT_LEADERBOARD_MIGRATION_KEY,
-      legacyRemaining,
-      processed: registry?.processed ?? 0,
-      stage,
-      status,
-      updatedAt: registry?.updatedAt ?? 0,
-      verified: status === "verified" && stage === "complete" && legacyRemaining === 0,
-      verifiedAt: registry?.verifiedAt ?? null,
-    };
-  },
-  returns: sacredBharatLeaderboardMigrationStatusValidator,
-});
-
 export const auditTravelBatchSummaries = internalQuery({
   args: {
     paginationOpts: paginationOptsValidator,

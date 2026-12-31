@@ -4,9 +4,13 @@ const PARSE_BASE = "https://return-path.invalid";
 const MAX_RETURN_PATH_LENGTH = 512;
 const UNSAFE_CHARACTERS = /[\p{C}\s\\]/u;
 
+const isInside = (pathname, area) =>
+  area !== "/" && (pathname === area || pathname.startsWith(`${area}/`));
+
 /**
  * A post-sign-in destination taken from the URL. Only a same-origin path inside the variant's own
- * area (`/account` for guests) is accepted, so the parameter cannot redirect anywhere else.
+ * areas is accepted, so the parameter cannot redirect anywhere else. For guests those are `/account`
+ * and the public passport at `/sacred-bharat`, which joins their account when they come back.
  * Returns the path with its query and hash, or null.
  */
 export function resolveAuthReturnPath(value, variant) {
@@ -25,9 +29,8 @@ export function resolveAuthReturnPath(value, variant) {
   } catch {
     return null;
   }
-  const area = variant.href;
-  const insideArea = url.pathname === area || url.pathname.startsWith(`${area}/`);
-  if (url.origin !== PARSE_BASE || area === "/" || !insideArea) {
+  const areas = [variant.href, ...(variant.returnAreas ?? [])];
+  if (url.origin !== PARSE_BASE || !areas.some((area) => isInside(url.pathname, area))) {
     return null;
   }
   return `${url.pathname}${url.search}${url.hash}`;

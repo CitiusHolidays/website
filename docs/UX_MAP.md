@@ -24,7 +24,7 @@ policy wins when it and this page disagree. Update the rows you touch when you c
 
 | Surface | Routes | Chrome | Gate |
 | --- | --- | --- | --- |
-| Public site | `src/app/(public)/**` | Header, footer, Concierge (`src/components/layout/AppChrome.js`); hidden on `/photo-booth` and `/sacred-bharat/*` (`src/lib/publicRouteChrome.js`) | None |
+| Public site | `src/app/(public)/**` | Header, footer, Concierge (`src/components/layout/AppChrome.js`); all hidden on `/photo-booth`, and the Concierge on `/sacred-bharat/*` (`src/lib/publicRouteChrome.js`) | None |
 | Stand-alone public entry points | `/tour-feedback`, `/app/invite`, `/app/sign-in`, root 404 | Own minimal page, no public chrome | Token in the URL fragment, where used |
 | Authentication | `src/app/(auth)/auth/**` | `AuthShell` scenic layout (`src/components/auth/AuthShell.js`) | Signed-in visitors are redirected away (`src/lib/auth-login-pages.js`) |
 | Customer Travel Account | `/account` | Account rail (`src/components/account/`) | Any session (`src/app/(authenticated)/account/page.js`) |
@@ -91,11 +91,11 @@ Chrome: `src/components/layout/AppChrome.js` and `AppChromeFrame.js`.
 
 | Element | Links | Signed-in difference |
 | --- | --- | --- |
-| Header nav (`Header.js`) | `/`, `/about`, `/services`, `/mice`, Spiritual Trails menu (`/pilgrimage`, `/pilgrimage/{slug}`, `HeaderSpiritualTrailsDropdown.js`), `/gallery`, `/blog`, `/contact`; CTA "Let's Talk" → `/contact` | — |
+| Header nav (`Header.js`) | `/`, `/about`, `/services`, `/mice`, Spiritual Trails menu (`/pilgrimage`, `/sacred-bharat`, `/pilgrimage/{slug}`, `HeaderSpiritualTrailsDropdown.js`), `/gallery`, `/blog`, `/contact`; CTA "Let's Talk" → `/contact` | — |
 | Sign in (`HeaderSignInDropdown.js`) | Citius Connect → `/auth/connect`, Guest Connect → `/auth/guest`; the vendor option is hidden (`auth-sign-in-targets.js`) | Replaced by the user menu |
 | User menu (`HeaderUserMenu.js`) | My Account → `/account`, Sign Out → `/` | Employee Portal → `/portal` only when `getMyPortalAccess.allowed` (`Header.js`) |
 | Mobile sheet (`HeaderMobileMenu.js`) | Same inventory; "Plan your trip" → `/contact`; "Checking your account…" while the session loads | Same as desktop |
-| Footer (`Footer.js`) | `/`, `/about`, `/services`, `/mice`, `/pilgrimage`, `/gallery`, `/blog`, `/contact`, `/policies`, `/policies?view=terms`, `?view=billing` and `?view=privacy` (new tab), social, `tel:` | — |
+| Footer (`Footer.js`) | `/`, `/about`, `/services`, `/mice`, `/pilgrimage`, `/sacred-bharat`, `/gallery`, `/blog`, `/contact`, `/policies`, `/policies?view=terms`, `?view=billing` and `?view=privacy` (new tab), social, `tel:` | — |
 
 Every internal `href` on the public site resolves to a route (code-verified; the header and footer
 inventory was seen locally on `/`, `/about`, `/services`, `/contact` and `/policies`).
@@ -113,8 +113,12 @@ inventory was seen locally on `/`, `/about`, `/services`, `/contact` and `/polic
 | `/pilgrimage/[slug]` | Trail detail; 8 static slugs, 6 marked coming soon | Suspense fallback (`[slug]/page.js`); unknown slug → `notFound()`; coming-soon trails say their dates are not published yet, and their closing call asks the visitor to register interest instead of promising departures (`trailDetail/DepartureCard.js`, `trailDetail/TrailBooking.js`) | `/contact` for every booking option; the closing call → `/contact?intent=pilgrimage-enquiry`; `/blog/{slug}` when a trail has related posts (none do); "All spiritual trails" back link → `/pilgrimage#all-trails` (`TrailHeroSlideshow.js`) | Code-verified only (500 locally, no Sanity); covered by `trailDetail.test.jsx` and `TrailHeroSlideshow.test.jsx` |
 | `/blog`, `/blog/[slug]` | Citius Journal; Sanity | Index empty state "The first story is on its way" (`blog/page.js`); story skeleton (`[slug]/page.js`); unknown slug → `notFound()`; empty body "This story has no text yet." | `/blog/{slug}`, `/pilgrimage/{slug}`, `/contact` | Code-verified only |
 | `/photo-booth` | Event Photo Booth; Convex `getParticipantState`; no chrome, noindex | "Checking", closed notice, no-scenes notice, error boundary; success offers download/share then an enquiry link (`EventPhotoBooth.tsx`) | `/`, `/pilgrimage`, `/policies`, `/contact?intent=event-photo-booth` | Closed/default state seen locally |
-| `/sacred-bharat` | Sacred Bharat edition 001; gated by the runtime control `public.sacred_bharat_001`, fails closed (`sacred-bharat/page.js`) | "Edition under review" when disabled | `/pilgrimage`, `/`, image credits | Open edition seen locally |
-| `/sacred-bharat/001`, `challenges`, `leaderboard`, `groups/[id]`, `trails/[slug]`, `yatris/[slug]` | Legacy URLs | Redirect to `/sacred-bharat` (`001` keeps the query string) | — | `/sacred-bharat/leaderboard` seen locally |
+| `/sacred-bharat` | Sacred places passport: the start page, with one button in (`src/components/sacredBharat/passport/StartScreen.tsx`) | Someone with visits is taken to `/sacred-bharat/passport` | `/sacred-bharat/places` | Seen locally at 1440 and 390 px |
+| `/sacred-bharat/places` | Map of 182 lamps and the same places as a list; `?search=`, `?collection=`, `?state=` | "No place found"; a card for crowded lamps; still map without WebGL | `/sacred-bharat/passport` | Seen locally |
+| `/sacred-bharat/passport` | Lamps, level, collections, badges, circuits, visits, "Start again" (noindex) | "Opening your passport"; "No lamp is lit yet" | Places by collection, `/sacred-bharat/planner?trail=`, `/auth/guest?returnTo=` for a guest | Seen locally, guest and signed in |
+| `/sacred-bharat/planner` | Trip list, or one circuit with `?trail=`; becomes an enquiry through `/api/inbound-intents` | "Your list is empty"; AI route idea with its own errors | Photo credits | Seen locally |
+| `/sacred-bharat/leaderboard` | People who chose to join; live from Convex | Opening, unreachable, "Nobody has joined yet" | `/auth/guest?returnTo=` to join | Seen locally with two accounts |
+| `/sacred-bharat/001`, `challenges`, `groups/[id]`, `trails/[slug]`, `yatris/[slug]` | Old addresses | Redirect to `/sacred-bharat`; `yatris` to the leaderboard | | `trails` covered by `e2e/public/instant-navigation.spec.ts` |
 
 ### Stand-alone public entry points
 
@@ -125,8 +129,8 @@ inventory was seen locally on `/`, `/about`, `/services`, `/contact` and `/polic
 | `/trip-photo/<random id>.webp` | A trip's photo for the phone apps (`src/app/trip-photo/[file]/route.ts`); see [Trip photo](PORTAL_CRM_WORKFLOWS.md#trip-photo) | 404 for an unknown address; caches keep a photo for a day | None | Code-verified only |
 | Root 404 | `src/app/not-found.js` | Static | `/`, `/auth/connect` | Seen locally |
 
-`src/app/sitemap.js` lists public pages only (guarded by `src/app/sitemap.test.js`) and omits
-`/sacred-bharat`.
+`src/app/sitemap.js` lists public pages only (guarded by `src/app/sitemap.test.js`), the passport's
+own page left out.
 `src/app/robots.js` disallows the signed-in, auth, API and personal-link routes.
 
 ## Authentication
@@ -297,7 +301,7 @@ Email links change once the Convex functions are deployed.
 | --- | --- | --- |
 | Auth | `/api/auth/[...all]` | Better Auth |
 | Account | `/api/account/confirmed-trips`, `/api/account/journeys/[bookingId]`, `/invoice`, `/api/account/deletion`, `/api/profile` | Customer Account |
-| Public | `/api/contact`, `/api/inbound-intents`, `/api/chat`, `/api/sacred-bharat/events`, `/api/sacred-bharat/journey-planner`, `/api/event-photo-booth/events`, `/api/tour-feedback/[operation]` | Public pages |
+| Public | `/api/contact`, `/api/inbound-intents`, `/api/chat`, `/api/sacred-bharat/journey-planner`, `/api/event-photo-booth/events`, `/api/tour-feedback/[operation]` | Public pages |
 | Payments | `/api/create-order`, `/api/verify-payment`, `/api/webhooks/cashfree` | Booking flow, Cashfree |
 | Payment links | `/api/portal/payment-links`, `/api/portal/payment-links/[linkId]/cancel`, `/api/portal/payment-links/[linkId]/check` | Staff Workspace |
 | Staff files | `/api/portal/files/*`, `/api/portal/exports/[operationId]`, `/api/portal/post-tour/photos`, `/api/portal/office-check-in` | Staff Workspace |

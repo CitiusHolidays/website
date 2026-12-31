@@ -131,7 +131,7 @@ export const kailashMansarovarTrail = {
   info: {
     bestTime: "June to September (monsoon season in Nepal but dry in Tibet)",
     eligibility: [
-      "Age: 15–70 years (fitness certificate mandatory for 50+)",
+      "Age: 15–70 years. Everyone needs a fitness certificate, travellers over 50 included",
       "Must be physically mobile and able to walk 5–7 km per day",
       "No recent surgery or hospitalization within 6 months",
       "No major heart, lung, kidney, or chronic conditions",

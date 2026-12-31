@@ -1,0 +1,2983 @@
+{
+  "checkedOn": "2026-12-31",
+  "legend": {
+    "confirmed": "An official page was opened and names the place in this state. The tradition agrees with it or with a listed reference.",
+    "found-not-opened": "An official page exists and a search quoted it, but it would not open from here.",
+    "not-confirmed-officially": "No official page says enough. See the note.",
+    "coordinatesFrom": "official-page and reference-page mean the point agrees with that page within 1.6 km. idea-list means only the supplied list gives it, and it lies inside the state."
+  },
+  "sites": [
+    {
+      "id": "badrinath",
+      "ideaListId": "badrinath",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://chamoli.gov.in/tourist-place/badrinath/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "dwarka",
+      "ideaListId": "dwarka",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/gujarat/dwarka/dwarkadhish-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "jagannath",
+      "ideaListId": "puri",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/odisha/puri/sri-jagannath-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "ramanathaswamy",
+      "ideaListId": "rameswaram",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/tamil-nadu/rameswaram/sri-ramanathaswamy-temple",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://ramanathapuram.nic.in/tourist-place/ramanathaswamy-temple/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "kedarnath",
+      "ideaListId": "kedarnath",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/uttarakhand/kedarnath",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "gangotri",
+      "ideaListId": "gangotri",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/uttarakhand/gangotri/gangotri-temple",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://uttarkashi.nic.in/tourist-place/gangotri-dham-uttarkashi/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "yamunotri",
+      "ideaListId": "yamunotri",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://uttarkashi.nic.in/tourist-place/yamunotri-dham/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "ayodhya",
+      "ideaListId": "ayodhya",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/uttar-pradesh/ayodhya",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "mathura",
+      "ideaListId": "mathura",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://mathura.nic.in/tourist-place/shri-krishna-janambhumi/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/uttar-pradesh/mathura",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "haridwar",
+      "ideaListId": "haridwar",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/uttarakhand/haridwar/har-ki-pauri",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://haridwar.nic.in/tourist-place/har-ki-pauri/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "kashi-vishwanath",
+      "ideaListId": "varanasi",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/uttar-pradesh/varanasi/kashi-vishwanath-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "kanchipuram",
+      "ideaListId": "kanchi",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/tamil-nadu/kanchipuram",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "mahakaleshwar",
+      "ideaListId": "ujjain",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/madhya-pradesh/ujjain/mahakaleshwar-temple",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://ujjain.nic.in/en/tourist-place/shri-mahakaleshwar-temple/",
+          "kind": "official"
+        }
+      ],
+      "corrected": [
+        "The idea list used the id ujjain, which our older list used for the city."
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "somnath",
+      "ideaListId": "somnath",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/gujarat/gir-somnath/somnath-temple",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://somnath.org/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "mallikarjuna",
+      "ideaListId": "mallikarjuna",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/andhra-pradesh/kurnool/srisailam-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "omkareshwar",
+      "ideaListId": "omkareshwar",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://khandwa.nic.in/en/tourist-place/omkareshwar/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://www.mptourism.com/destination-omkareshwar.php",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "bhimashankar",
+      "ideaListId": "bhimashankar",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/maharashtra/pune/bhimashankar-temple",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://maharashtratourism.gov.in/temple/bhimashankar/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "trimbakeshwar",
+      "ideaListId": "trimbakeshwar",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/maharashtra/nashik/trimbakeshwar-temple",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://maharashtratourism.gov.in/temple/trimbakeshwar/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "baidyanath",
+      "ideaListId": "baidyanath",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/jharkhand/deoghar/baba-baidyanath-dham",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://deoghar.nic.in/tourist-place/baidyanath-temple/",
+          "kind": "official"
+        }
+      ],
+      "note": "More than one place is named as this Jyotirlinga. Deoghar is counted, as on the national tourism site.",
+      "status": "confirmed"
+    },
+    {
+      "id": "nageshwar",
+      "ideaListId": "nageshwar",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/gujarat/dwarka/nageshwar-jyotirlinga",
+          "kind": "official"
+        }
+      ],
+      "note": "Three places are named as this Jyotirlinga. The one near Dwarka is counted, as on the national tourism site.",
+      "status": "confirmed"
+    },
+    {
+      "id": "grishneshwar",
+      "ideaListId": "grishneshwar",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/maharashtra/chhatrapati-sambhaji-nagar/grishneshwar-temple",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://maharashtratourism.gov.in/temple/ghrishneshwar/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "kamakhya",
+      "ideaListId": "kamakhya",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/assam/guwahati/kamakhya-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "kalighat",
+      "ideaListId": "kalighat",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/west-bengal/kolkata/kalighat-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "jwalamukhi",
+      "ideaListId": "jwala",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://hpkangra.nic.in/tourist-place/shri-jawalamukhi-mata-temple/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://shaktapithas.com/lists/53-shakta-pithas",
+          "kind": "reference"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "naina-devi",
+      "ideaListId": "naina",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/himachal-pradesh/bilaspur/shree-naina-devi-temple",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://hpbilaspur.nic.in/tourist-place/sri-naina-devi-ji/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "chintpurni",
+      "ideaListId": "chintpurni",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/himachal-pradesh/dharamshala/chintpurni",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://hpuna.nic.in/tourist-place/mata-chintpurni/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "brajeshwari",
+      "ideaListId": "brajeshwari",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/himachal-pradesh/kangra/brajeshwari-devi-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "chamunda",
+      "ideaListId": "chamunda",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/himachal-pradesh/dharamshala/chamunda-devi",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "ambaji",
+      "ideaListId": "ambaji",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://banaskantha.nic.in/tourist-place/ambaji-temple/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "harsiddhi",
+      "ideaListId": "harsiddhi",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://ujjain.nic.in/en/tourist-place/harsiddhi/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://www.mptourism.com/harsiddhi-temple-shakti-peetha-in-Ujjain.html",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "vishalakshi",
+      "ideaListId": "vishalakshi",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/uttar-pradesh/varanasi/vishalakshi-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "tripurasundari",
+      "ideaListId": "tripurasundari",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/tripura/agartala/tripura-sundari-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "vimala",
+      "ideaListId": "vimala",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/odisha/puri/vimala-temple",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://shaktapithas.com/lists/53-shakta-pithas",
+          "kind": "reference"
+        }
+      ],
+      "note": "Shares the Jagannath temple's map point, since it stands inside that complex.",
+      "status": "confirmed"
+    },
+    {
+      "id": "biraja",
+      "ideaListId": "biraja",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://jajpur.odisha.gov.in/en/tourism/tourist-places",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://www.niti.gov.in/sites/default/files/2026-04/Divya-Bharat-A-WIndow-to-the-Soul-of-India-Web.pdf",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Biraja_Temple",
+          "kind": "reference"
+        }
+      ],
+      "corrected": ["Map point moved 2 km."],
+      "status": "confirmed"
+    },
+    {
+      "id": "taratarini",
+      "ideaListId": "taratarini",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.niti.gov.in/sites/default/files/2026-04/Divya-Bharat-A-WIndow-to-the-Soul-of-India-Web.pdf",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Taratarini_Temple",
+          "kind": "reference"
+        }
+      ],
+      "corrected": ["Map point moved 1 km."],
+      "status": "confirmed"
+    },
+    {
+      "id": "mahalaxmi",
+      "ideaListId": "mahalaxmi",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/maharashtra/kolhapur/mahalaxmi-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "tuljabhavani",
+      "ideaListId": "tuljabhavani",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://maharashtratourism.gov.in/temple/tuljapur/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "renuka",
+      "ideaListId": "renuka",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://maharashtratourism.gov.in/temple/mahur/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://nanded.gov.in/en/tourist-place/mahur-gadh/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Mahur,_Maharashtra",
+          "kind": "reference"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "saptashrungi",
+      "ideaListId": "saptashrungi",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/maharashtra/nashik/shri-saptashrungi-gad",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://maharashtratourism.gov.in/temple/vani/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://shaktapithas.com/lists/53-shakta-pithas",
+          "kind": "reference"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "jogulamba",
+      "ideaListId": "jogulamba",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://gadwal.telangana.gov.in/tourist-place/jogulamba-devi/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "puruhutika",
+      "ideaListId": "puruhutika",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://kakinada.ap.gov.in/en/tourist-places/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Kukkuteswara_Temple",
+          "kind": "reference"
+        }
+      ],
+      "corrected": ["Map point moved 2 km."],
+      "status": "confirmed"
+    },
+    {
+      "id": "manikyamba",
+      "ideaListId": "manikyamba",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://konaseema.ap.gov.in/?p=27820",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Draksharama",
+          "kind": "reference"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "kanyakumari",
+      "ideaListId": "kanyakumari",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://kanniyakumari.nic.in/tourist-place/temples/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://shaktapithas.com/lists/53-shakta-pithas",
+          "kind": "reference"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "chamundeshwari",
+      "ideaListId": "chamundeshwari",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/karnataka/mysuru/chamundi-hill-temple",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://karnatakatourism.org/en/attractions/chamundeshwari-temple/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "mangalagauri",
+      "ideaListId": "mangalagauri",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/bihar/gaya/mangla-gauri-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "patandevi",
+      "ideaListId": "patandevi",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/bihar/patna/patan-devi-mandir",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://shaktapithas.com/lists/53-shakta-pithas",
+          "kind": "reference"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "nartiang",
+      "ideaListId": "nartiang",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://westjaintiahills.gov.in/tourist-place/nartiang-monoliths/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://shaktapithas.com/lists/53-shakta-pithas",
+          "kind": "reference"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "danteshwari",
+      "ideaListId": "danteshwari",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/chhattisgarh/jagdalpur/danteshwari-temple",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Danteshwari_Temple",
+          "kind": "reference"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "bhadrakali",
+      "ideaListId": "bhadrakali",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/haryana/kurukshetra/bhadrakali-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "devitalab",
+      "ideaListId": "devitalab",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/punjab/jalandhar/devi-talab-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "kankalitala",
+      "ideaListId": "kankalitala",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://pbdindia.gov.in/pages/spiritual",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "bakreswar",
+      "ideaListId": "bakreswar",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://pbdindia.gov.in/pages/spiritual",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "nalateswari",
+      "ideaListId": "nalateswari",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://pbdindia.gov.in/pages/spiritual",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://shaktapithas.com/lists/53-shakta-pithas",
+          "kind": "reference"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "nandikeshwari",
+      "ideaListId": "nandikeshwari",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://pbdindia.gov.in/pages/spiritual",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://birbhum.gov.in/gallery/nandikeshwari-temple/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://shaktapithas.com/lists/53-shakta-pithas",
+          "kind": "reference"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Nandikeshwari_Temple",
+          "kind": "reference"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "fullara",
+      "ideaListId": "fullara",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://pbdindia.gov.in/pages/spiritual",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://shaktapithas.com/lists/53-shakta-pithas",
+          "kind": "reference"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "bahula",
+      "ideaListId": "bahula",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://pbdindia.gov.in/pages/spiritual",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Bahula_Temple",
+          "kind": "reference"
+        }
+      ],
+      "corrected": ["Map point moved 1 km."],
+      "status": "confirmed"
+    },
+    {
+      "id": "bargabhima",
+      "ideaListId": "bargabhima",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://pbdindia.gov.in/pages/spiritual",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://shaktapithas.com/lists/53-shakta-pithas",
+          "kind": "reference"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Bargabhima_Temple",
+          "kind": "reference"
+        }
+      ],
+      "corrected": ["Map point moved 1 km."],
+      "note": "No official page about the temple itself could be opened. A government page only names a film about it.",
+      "status": "not-confirmed-officially"
+    },
+    {
+      "id": "kiriteswari",
+      "ideaListId": "kiriteswari",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://murshidabad.gov.in/tourist-places/page/2/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Kiriteswari_Temple",
+          "kind": "reference"
+        }
+      ],
+      "corrected": ["Map point moved 5 km."],
+      "status": "confirmed"
+    },
+    {
+      "id": "tarapith",
+      "ideaListId": "tarapith",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://birbhum.nic.in/tourist-places/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://www.niti.gov.in/sites/default/files/2026-04/Divya-Bharat-A-WIndow-to-the-Soul-of-India-Web.pdf",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Tarapith",
+          "kind": "reference"
+        }
+      ],
+      "note": "Often visited with the Shakti Peethas of Birbhum. Lists differ, so it is not counted as one.",
+      "status": "confirmed"
+    },
+    {
+      "id": "vaishno-devi",
+      "ideaListId": "vaishno",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/jammu-and-kashmir/jammu/vaishno-devi-temple",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://reasi.nic.in/tourist-place/shri-mata-vaishno-devi-shrine/",
+          "kind": "official"
+        }
+      ],
+      "note": "Not counted as a Shakti Peetha, although some guides call it one. The traditional lists differ.",
+      "status": "confirmed"
+    },
+    {
+      "id": "amarnath",
+      "ideaListId": "amarnath",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/jammu-and-kashmir/anantnag/shri-amarnath-ji",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "tirupati",
+      "ideaListId": "tirupati",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/andhra-pradesh/tirupati/sri-venkateswara-swamy-vaari-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "sabarimala",
+      "ideaListId": "sabarimala",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/kerala/sabriamala",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "shirdi",
+      "ideaListId": "shirdi",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://maharashtratourism.gov.in/temple/shirdi/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "siddhivinayak",
+      "ideaListId": "siddhivinayak",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/maharashtra/mumbai/siddhivinayak-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "pandharpur",
+      "ideaListId": "pandharpur",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://maharashtratourism.gov.in/temple/pandharpur/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://solapur.gov.in/en/tourist-place/pandharpur/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "shani-shingnapur",
+      "ideaListId": "shani",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://maharashtratourism.gov.in/temple/shani-shinganapur/",
+          "kind": "official"
+        }
+      ],
+      "corrected": [
+        "The place is the village. The idea list named the old district, Ahmednagar, now Ahilyanagar."
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "mayureshwar",
+      "ideaListId": "ashtavinayak",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://maharashtratourism.gov.in/ashtavinayak/morgaon/",
+          "kind": "official"
+        }
+      ],
+      "corrected": [
+        "The idea list used the id ashtavinayak, which names all eight temples."
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "dagdusheth",
+      "ideaListId": "dagdusheth",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/maharashtra/pune/dagduseth-halwai-ganapati-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "parli",
+      "ideaListId": "parli",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://maharashtratourism.gov.in/temple/parli-vaijnath/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "aundha",
+      "ideaListId": "aundha",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://maharashtratourism.gov.in/temple/aundha-nagnath/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://hingoli.nic.in/en/tourist-place/aundha-nagnath/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "banke-bihari",
+      "ideaListId": "vrindavan",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://mathura.nic.in/tourist-place/shri-banke-bihari/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "prem-mandir",
+      "ideaListId": "premmandir",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/uttar-pradesh/mathura/prem-mandir",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://mathura.nic.in/tourist-place/prem-mandir/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "govardhan",
+      "ideaListId": "govardhan",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/uttar-pradesh/mathura",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Govardhan_Hill",
+          "kind": "reference"
+        }
+      ],
+      "note": "A hill about 8 km long, so any single point is approximate.",
+      "status": "confirmed"
+    },
+    {
+      "id": "chitrakoot",
+      "ideaListId": "chitrakoot",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/uttar-pradesh/chitrakoot/kamadgiri",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://chitrakoot.nic.in/tourist-place/kamtanath/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "naimish",
+      "ideaListId": "naimish",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://sitapur.nic.in/?p=24888",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://sitapur.nic.in/religious-places/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "vindhyachal",
+      "ideaListId": "vindhyachal",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://mirzapur.nic.in/tourist-place/vindhyachal-dham/",
+          "kind": "official"
+        }
+      ],
+      "note": "State tourism puts it on a Shakti Peeth circuit, but it is not on the traditional list used here, so it is not counted as one.",
+      "status": "confirmed"
+    },
+    {
+      "id": "prayagraj",
+      "ideaListId": "prayagraj",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/uttar-pradesh/prayagraj/triveni-sangam",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://prayagraj.nic.in/tourist-place/sangam/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "gaya",
+      "ideaListId": "gaya",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/bihar/gaya",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Vishnupad_Temple,_Gaya",
+          "kind": "reference"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "siddhpur",
+      "ideaListId": "siddhpur",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://patan.nic.in/tourist-place/bindu-sarovar-matru-tarpan-place-sidhpur/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "pehowa",
+      "ideaListId": "pehowa",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.niti.gov.in/sites/default/files/2026-04/Divya-Bharat-A-WIndow-to-the-Soul-of-India-Web.pdf",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Pehowa",
+          "kind": "reference"
+        }
+      ],
+      "corrected": ["Map point moved 20 km."],
+      "status": "confirmed"
+    },
+    {
+      "id": "kurukshetra",
+      "ideaListId": "kurukshetra",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/haryana/kurukshetra/brahma-sarovar",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "pushkar",
+      "ideaListId": "pushkar",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": false,
+          "url": "https://www.tourism.rajasthan.gov.in/brahma-temple.html",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Brahma_Temple,_Pushkar",
+          "kind": "reference"
+        }
+      ],
+      "status": "found-not-opened"
+    },
+    {
+      "id": "nathdwara",
+      "ideaListId": "nathdwara",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.nathdwaratemple.org/",
+          "kind": "official"
+        },
+        {
+          "opened": false,
+          "url": "https://www.nathdwaratemple.org/history/shrinathjis-arrival-at-nathdwara",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Shrinathji_Temple",
+          "kind": "reference"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "khatushyam",
+      "ideaListId": "khatushyam",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://shrishyammandir.com/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://www.niti.gov.in/sites/default/files/2026-04/Divya-Bharat-A-WIndow-to-the-Soul-of-India-Web.pdf",
+          "kind": "official"
+        },
+        {
+          "opened": false,
+          "url": "https://www.tourism.rajasthan.gov.in/khatu-shyam-temple.html",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Khatushyam_Temple",
+          "kind": "reference"
+        }
+      ],
+      "corrected": ["Khatoo corrected to Khatu, Sikar district."],
+      "status": "confirmed"
+    },
+    {
+      "id": "salasar",
+      "ideaListId": "salasar",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.niti.gov.in/sites/default/files/2026-04/Divya-Bharat-A-WIndow-to-the-Soul-of-India-Web.pdf",
+          "kind": "official"
+        },
+        {
+          "opened": false,
+          "url": "https://www.tourism.rajasthan.gov.in/salasar-balaji-temple.html",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Salasar_Balaji",
+          "kind": "reference"
+        }
+      ],
+      "corrected": ["Map point moved 1 km."],
+      "status": "confirmed"
+    },
+    {
+      "id": "mehndipur",
+      "ideaListId": "mehndipur",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/rajasthan/dausa/mehndipur-balaji",
+          "kind": "official"
+        }
+      ],
+      "corrected": ["Map point moved 1 km."],
+      "status": "confirmed"
+    },
+    {
+      "id": "eklingji",
+      "ideaListId": "ranakpur",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/rajasthan/udaipur",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://www.niti.gov.in/sites/default/files/2026-04/Divya-Bharat-A-WIndow-to-the-Soul-of-India-Web.pdf",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Eklingji",
+          "kind": "reference"
+        }
+      ],
+      "corrected": [
+        "The idea list used the id ranakpur, a different temple.",
+        "Map point moved 1 km."
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "govinddev",
+      "ideaListId": "govinddev",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/rajasthan/jaipur/govind-dev-ji-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "dakshineswar",
+      "ideaListId": "dakshineswar",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/west-bengal/kolkata/dakshineswar-kali-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "belur",
+      "ideaListId": "belur",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/west-bengal/kolkata/belur-math",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "lingaraj",
+      "ideaListId": "lingaraj",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/odisha/bhubaneswar/lingaraj-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "konark",
+      "ideaListId": "konark",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/odisha/puri/konark-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "gupteswar",
+      "ideaListId": "kapileshwar",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/odisha/koraput/gupteswar-temple",
+          "kind": "official"
+        }
+      ],
+      "corrected": [
+        "The idea list used the id kapileshwar, a different temple."
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "mukteshwar",
+      "ideaListId": "mukteshwar",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/odisha/bhubaneswar/mukteswara-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "gokarna",
+      "ideaListId": "mahabaleshwar",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://karnatakatourism.org/en/attractions/mahabaleshwar-temple-gokarna/",
+          "kind": "official"
+        }
+      ],
+      "corrected": [
+        "The idea list used the id mahabaleshwar, which is also a hill town in Maharashtra."
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "udupi",
+      "ideaListId": "udupi",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://karnatakatourism.org/en/attractions/udupi-sri-krishna-temple/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://udupi.nic.in/en/tourist-place/sri-krishna-matt/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "sringeri",
+      "ideaListId": "sringeri",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://karnatakatourism.org/en/attractions/sringeri-sharada-peetham/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://chikkamagaluru.nic.in/en/tourist-place/sri-kshetra-shringeri/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "dharmasthala",
+      "ideaListId": "dharmasthala",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://karnatakatourism.org/en/attractions/sri-manjunatha-temple-dharmasthala/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://dk.nic.in/en/tourist-place/dharmasthala/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "kukke",
+      "ideaListId": "kukke",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://karnatakatourism.org/en/attractions/kukke-subramanya-temple/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://dk.nic.in/en/tourist-place/kukke-subrahmanya/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "kollur",
+      "ideaListId": "kollur",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://udupi.nic.in/en/tourist-place/sri-mookambika-devi-temple/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "murudeshwar",
+      "ideaListId": "murudeshwar",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://karnatakatourism.org/en/attractions/shri-murudeshwara-temple/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "hampi",
+      "ideaListId": "hampi",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/karnataka/hampi/virupaksha-temple",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://karnatakatourism.org/en/attractions/virupaksha-temple/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "sri-rangam",
+      "ideaListId": "srirangam",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/tamil-nadu/tiruchirappalli/sri-ranganathaswamy-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "meenakshi",
+      "ideaListId": "meenakshi",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/tamil-nadu/madurai/meenakshi-amman-temple",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://madurai.nic.in/tourist-place/sri-meenakshi-sundareswarar-temple/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "brihadeeswarar",
+      "ideaListId": "brihadeeswarar",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/tamil-nadu/thanjavur/brihadeeswarar-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "ekambareswarar",
+      "ideaListId": "ekambareswarar",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/tamil-nadu/kanchipuram/ekambareswarar-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "chidambaram",
+      "ideaListId": "chidambaram",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://cuddalore.nic.in/tourist-place/chidamabaram/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "arunachala",
+      "ideaListId": "arunachala",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://tiruvannamalai.nic.in/tourist-place/temple/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "jambukeswarar",
+      "ideaListId": "jambukeswarar",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://tiruchirappalli.nic.in/tourist-place/jambukeswarar-temple/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "srikalahasti",
+      "ideaListId": "srikalahasti",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/andhra-pradesh/tirupati/srikalahasti-temple",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Srikalahasti_Temple",
+          "kind": "reference"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "palani",
+      "ideaListId": "palani",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://dindigul.nic.in/tourist-place/arulmigu-dhandayuthapani-swamy-temple-palani/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "tiruchendur",
+      "ideaListId": "tiruchendur",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://thoothukudi.nic.in/tourist-places/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://thoothukudi.nic.in/tourism/places-of-interest/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Thiruchendur_Murugan_Temple",
+          "kind": "reference"
+        }
+      ],
+      "note": "The district page names the town but not the temple in the part that could be read. The six abodes rest on reference pages.",
+      "status": "not-confirmed-officially"
+    },
+    {
+      "id": "swamimalai",
+      "ideaListId": "swamimalai",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://thanjavur.nic.in/tourist-place/swamimalai/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "tiruttani",
+      "ideaListId": "tiruttani",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://tiruvallur.nic.in/tourist-place/lord-arulmigu-subramaniya-swami-temple-tiruttani/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "pazhamudir",
+      "ideaListId": "pazhamudir",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://madurai.nic.in/tourist-place/azhagar-kovil/",
+          "kind": "official"
+        },
+        {
+          "opened": false,
+          "url": "https://tamilnadutourism.tn.gov.in/destinations/pazhamudhir-solai",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "thiruparankundram",
+      "ideaListId": "thiruparankundram",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://madurai.nic.in/tourist-place/thirupparankundram-temple/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "kapaleeswarar",
+      "ideaListId": "kapaleeswarar",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/tamil-nadu/chennai/kapaleeswarar-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "varadaraja",
+      "ideaListId": "varadaraja",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://kancheepuram.nic.in/tourism/places-of-interest/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Varadharaja_Perumal_Temple,_Kanchipuram",
+          "kind": "reference"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "kumbakonam",
+      "ideaListId": "kumbakonam",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.niti.gov.in/sites/default/files/2026-04/Divya-Bharat-A-WIndow-to-the-Soul-of-India-Web.pdf",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Adi_Kumbeswarar_Temple,_Kumbakonam",
+          "kind": "reference"
+        }
+      ],
+      "note": "The official report names the town. The temple itself is confirmed only by a reference page.",
+      "status": "not-confirmed-officially"
+    },
+    {
+      "id": "mahabalipuram",
+      "ideaListId": "mahabalipuram",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/tamil-nadu/mamallapuram/shore-temple",
+          "kind": "official"
+        }
+      ],
+      "corrected": [
+        "Added to Shiva temples: the temple has Shiva shrines (national tourism site). Worth 85 instead of 70.",
+        "The town is named Mamallapuram, as the official pages spell it."
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "guruvayur",
+      "ideaListId": "guruvayur",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/kerala/thrissur/guruvayur-sri-krishna-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "padmanabha",
+      "ideaListId": "padmanabha",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/kerala/thiruvananthapuram/sree-padmanabhaswamy-temple",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://trivandrum.nic.in/en/tourist-place/sree-padmanabha-swamy-temple/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "attukal",
+      "ideaListId": "attukal",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.attukal.org/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://www.niti.gov.in/sites/default/files/2026-04/Divya-Bharat-A-WIndow-to-the-Soul-of-India-Web.pdf",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Attukal_Temple",
+          "kind": "reference"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "chottanikkara",
+      "ideaListId": "chottanikkara",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/kerala/kochi/chottanikkara-bhagavathy-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "vadakkunnathan",
+      "ideaListId": "vadakkunnathan",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/kerala/thrissur/the-vadakkumnathan-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "thirunelli",
+      "ideaListId": "thirunelli",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://thirunellypanchayat.lsgkerala.gov.in/en/gallery/thirunelly-temple",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Thirunelli_Temple",
+          "kind": "reference"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "mannarasala",
+      "ideaListId": "mannarasala",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://mannarasala.org/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Mannarasala_Temple",
+          "kind": "reference"
+        }
+      ],
+      "corrected": ["Map point moved 2 km."],
+      "status": "confirmed"
+    },
+    {
+      "id": "ahobilam",
+      "ideaListId": "ahobilam",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.niti.gov.in/sites/default/files/2026-04/Divya-Bharat-A-WIndow-to-the-Soul-of-India-Web.pdf",
+          "kind": "official"
+        },
+        {
+          "opened": false,
+          "url": "https://nandyal.ap.gov.in/temple-tourism/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Ahobilam",
+          "kind": "reference"
+        }
+      ],
+      "corrected": ["Map point moved 2 km."],
+      "status": "confirmed"
+    },
+    {
+      "id": "simhachalam",
+      "ideaListId": "simhachalam",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/andhra-pradesh/visakhapatnam/varaha-lakshmi-narasimha-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "kanakadurga",
+      "ideaListId": "kanakadurga",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.niti.gov.in/sites/default/files/2026-04/Divya-Bharat-A-WIndow-to-the-Soul-of-India-Web.pdf",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Kanaka_Durga_Temple",
+          "kind": "reference"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "annavaram",
+      "ideaListId": "annavaram",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": false,
+          "url": "https://eastgodavari.ap.gov.in/lord-sri-veera-venkata-satya-narayana-swamy-vari-devasthanam-annavaram/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Satyanarayana_Temple,_Annavaram",
+          "kind": "reference"
+        }
+      ],
+      "status": "found-not-opened"
+    },
+    {
+      "id": "kanipakam",
+      "ideaListId": "kanipakam",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/andhra-pradesh/chittoor/kanipakam-vinayaka-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "yadadri",
+      "ideaListId": "yadadri",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/telangana/bhongir/sri-lakshmi-narasimha-swamy-temple-yadadri-temple-yadagirigutta-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "bhadrachalam",
+      "ideaListId": "bhadrachalam",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/telangana/khammam/bhadrachalam-hills",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Sita_Ramachandraswamy_Temple,_Bhadrachalam",
+          "kind": "reference"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "vemulawada",
+      "ideaListId": "vemulawada",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://rajannasircilla.telangana.gov.in/tourist-place/vemulawada/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "basara",
+      "ideaListId": "basara",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://nirmal.telangana.gov.in/tourist-place/sri-gnana-saraswathi-devasthanam-basara/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "umananda",
+      "ideaListId": "kamakhya2",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/assam/guwahati/umananda-temple",
+          "kind": "official"
+        }
+      ],
+      "corrected": ["The idea list used the id kamakhya2."],
+      "status": "confirmed"
+    },
+    {
+      "id": "parashuram",
+      "ideaListId": "parashuram",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://lohit.nic.in/tourist-place/parshuram-kund/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Parshuram_Kund",
+          "kind": "reference"
+        }
+      ],
+      "corrected": ["Map point moved 1 km."],
+      "status": "confirmed"
+    },
+    {
+      "id": "sidhbali",
+      "ideaListId": "sidhbali",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.euttaranchal.com/uttarakhand/kotdwar.php",
+          "kind": "reference"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Kotdwar",
+          "kind": "reference"
+        }
+      ],
+      "note": "No official page found. Deity and town come from a private Uttarakhand guide.",
+      "status": "not-confirmed-officially"
+    },
+    {
+      "id": "neelkanth",
+      "ideaListId": "neelkanth",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://pauri.nic.in/tourist-place/neelkanth-mahadev/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Neelkanth_Mahadev_Temple",
+          "kind": "reference"
+        }
+      ],
+      "corrected": ["Map point moved 6 km."],
+      "status": "confirmed"
+    },
+    {
+      "id": "jageshwar",
+      "ideaListId": "jageshwar",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/uttarakhand/almora/jageshwar-dham",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://almora.nic.in/tourist-place/jageshwar-dham-temples-almora/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "tungnath",
+      "ideaListId": "tungnath",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": false,
+          "url": "https://shrikedarnathcharitabletrust.uk.gov.in/Placestovisit/Tungnath",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Tungnath",
+          "kind": "reference"
+        }
+      ],
+      "status": "found-not-opened"
+    },
+    {
+      "id": "kalpeshwar",
+      "ideaListId": "hemkund",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/uttarakhand/chamoli/kalpeshwar-temple",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Kalpeshwar",
+          "kind": "reference"
+        }
+      ],
+      "corrected": [
+        "The idea list used the id hemkund, a different shrine.",
+        "Map point moved 7 km."
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "purnagiri",
+      "ideaListId": "poornagiri",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://champawat.nic.in/tourist-place/purnagiri/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "mangalagiri",
+      "ideaListId": "chintaman",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Lakshmi_Narasimha_Temple,_Mangalagiri",
+          "kind": "reference"
+        }
+      ],
+      "corrected": ["The idea list used the id chintaman, a different temple."],
+      "note": "No official page could be opened. Facts come from a reference page.",
+      "status": "not-confirmed-officially"
+    },
+    {
+      "id": "kailash-mansarovar",
+      "ideaListId": "kailash-mansarovar",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/uttarakhand/pithoragarh/kailash-mansarovar",
+          "kind": "official"
+        }
+      ],
+      "note": "The Ministry of External Affairs site did not open. The place is confirmed by the national tourism site, whose own map point is the Uttarakhand road head.",
+      "status": "confirmed"
+    },
+    {
+      "id": "kal-bhairav",
+      "ideaListId": "kal-bhairav",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.mptourism.com/divine-experiences-in-ujjain.html",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "mamleshwar",
+      "ideaListId": "mamleshwar",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.mptourism.com/destination-omkareshwar.php",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://khandwa.nic.in/en/tourist-place/omkareshwar/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "bhojeshwar",
+      "ideaListId": "bhojeshwar",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://raisen.nic.in/en/tourist-place/bhojeshwar-temple-ancient-shiva-temple-with-largest-shiva-lingam/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/madhya-pradesh/bhopal/bhojeshwar-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "pashupatinath-mandsaur",
+      "ideaListId": "pashupatinath-mandsaur",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/madhya-pradesh/mandsaur/pashupatinath-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "dharmarajeshwar",
+      "ideaListId": "dharmarajeshwar",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://mandsaur.nic.in/en/tourist-place/dharmrajeshwar/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Dharmrajeshwar",
+          "kind": "reference"
+        }
+      ],
+      "corrected": ["Map point moved 19 km."],
+      "note": "The idea list and the reference page place it 18 km apart. The reference page is used.",
+      "status": "confirmed"
+    },
+    {
+      "id": "sankat-mochan-varanasi",
+      "ideaListId": "sankat-mochan-varanasi",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/uttar-pradesh/varanasi/sankat-mochan-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "kaal-bhairav-varanasi",
+      "ideaListId": "kaal-bhairav-varanasi",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/uttar-pradesh/varanasi/kaal-bhairav-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "durga-kund-varanasi",
+      "ideaListId": "durga-kund-varanasi",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/uttar-pradesh/varanasi/durga-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "jain-palitana",
+      "ideaListId": "jain-palitana",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/gujarat/bhavnagar/palitana",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://bhavnagar.nic.in/tourist-place/palitana-temple/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Palitana_temples",
+          "kind": "reference"
+        }
+      ],
+      "corrected": ["Map point moved 3 km."],
+      "status": "confirmed"
+    },
+    {
+      "id": "jain-girnar",
+      "ideaListId": "jain-girnar",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://junagadh.nic.in/tourist-place/girnar/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "jain-shankheshwar",
+      "ideaListId": "jain-shankheshwar",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://patan.nic.in/tourist-place/shri-parsvnath-temple-shankheswar/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Shankheshwar_Jain_Temple",
+          "kind": "reference"
+        }
+      ],
+      "corrected": ["Map point moved 5 km."],
+      "status": "confirmed"
+    },
+    {
+      "id": "jain-taranga",
+      "ideaListId": "jain-taranga",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://gujarattourism.com/north-zone/mehsana/taranga-hill.html",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Taranga_Jain_temple",
+          "kind": "reference"
+        }
+      ],
+      "corrected": ["Map point moved 3 km."],
+      "status": "confirmed"
+    },
+    {
+      "id": "jain-hutheesing",
+      "ideaListId": "jain-hutheesing",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://ahmedabad.nic.in/tourist-place/hathee-singh-temple/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "jain-dilwara",
+      "ideaListId": "jain-dilwara",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/rajasthan/mount-abu/dilwara-jain-temples",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "jain-ranakpur",
+      "ideaListId": "jain-ranakpur",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/rajasthan/udaipur/must-visit-ranakpur-jain-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "jain-mahaveerji",
+      "ideaListId": "jain-mahaveerji",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/festivals-and-events/rajasthan/shree-mahaveer-ji-karauli",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Shri_Mahaveerji_temple",
+          "kind": "reference"
+        }
+      ],
+      "corrected": ["Map point moved 2 km."],
+      "status": "confirmed"
+    },
+    {
+      "id": "jain-osian",
+      "ideaListId": "jain-osian",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/rajasthan/jaisalmer/osian",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Mahavira_Jain_temple,_Osian",
+          "kind": "reference"
+        }
+      ],
+      "corrected": ["Map point moved 1 km."],
+      "status": "confirmed"
+    },
+    {
+      "id": "jain-jaisalmer",
+      "ideaListId": "jain-jaisalmer",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/rajasthan/jaisalmer/jain-temples-of-jaisalmer",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "jain-shikharji",
+      "ideaListId": "jain-shikharji",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://giridih.nic.in/tourist-place/parasnath/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "jain-pawapuri",
+      "ideaListId": "jain-pawapuri",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://tourism.bihar.gov.in/en/destinations/nalanda/jal-mandir-pawapuri",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Jal_Mandir",
+          "kind": "reference"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "jain-kundalpur-bihar",
+      "ideaListId": "jain-kundalpur-bihar",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://tourism.bihar.gov.in/en/destinations/nalanda/jain-mandir-kundalpur",
+          "kind": "official"
+        }
+      ],
+      "note": "Mahavira's birthplace is disputed between traditions. The description says so.",
+      "status": "confirmed"
+    },
+    {
+      "id": "jain-lachhuar",
+      "ideaListId": "jain-lachhuar",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://tourism.bihar.gov.in/en/destinations/jamui/jain-temple-lachuar",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://jamui.nic.in/places-of-interest/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://tourism.bihar.gov.in/en/circuits/jain-circuit",
+          "kind": "official"
+        }
+      ],
+      "note": "The point is the village in two reference gazetteers, and fits the district page's 20 km west of Jamui. Both official pages say the temple is on the way to Kshatriyakund, believed to be Mahavira's birthplace. Other traditions name other places.",
+      "status": "confirmed",
+      "corrected": ["Map point moved 12 km."]
+    },
+    {
+      "id": "jain-kundalpur-mp",
+      "ideaListId": "jain-kundalpur-mp",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://damoh.nic.in/en/tourist-place/kundalpur/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Kundalpur",
+          "kind": "reference"
+        }
+      ],
+      "corrected": ["Map point moved 12 km."],
+      "status": "confirmed"
+    },
+    {
+      "id": "jain-sonagiri",
+      "ideaListId": "jain-sonagiri",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://datia.nic.in/en/tourist-place/sonagiri/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "jain-muktagiri",
+      "ideaListId": "jain-muktagiri",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://betul.nic.in/en/tourist-place/muktagiri/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Muktagiri",
+          "kind": "reference"
+        }
+      ],
+      "corrected": ["Map point moved 10 km."],
+      "note": "It lies on the state border. The Betul district page claims it for Madhya Pradesh; a coarse border map puts the point 300 m into Maharashtra.",
+      "status": "confirmed"
+    },
+    {
+      "id": "jain-shravanabelagola",
+      "ideaListId": "jain-shravanabelagola",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://karnatakatourism.org/en/attractions/shravanabelagola/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://hassan.nic.in/en/tourist-place/shravanabelgola/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "jain-moodbidri",
+      "ideaListId": "jain-moodbidri",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://karnatakatourism.org/en/attractions/thousand-pillars-temple/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "jain-karkala",
+      "ideaListId": "jain-karkala",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://karnatakatourism.org/en/attractions/chaturmukha-basadi/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "jain-venur",
+      "ideaListId": "jain-venur",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Venur",
+          "kind": "reference"
+        }
+      ],
+      "note": "No official page could be opened. Facts come from a reference page, which gives the village, not the statue.",
+      "status": "not-confirmed-officially"
+    },
+    {
+      "id": "jain-mangi-tungi",
+      "ideaListId": "jain-mangi-tungi",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/maharashtra/nashik/mangi-tungi-hills",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Mangi-Tungi",
+          "kind": "reference"
+        }
+      ],
+      "corrected": ["Map point moved 2 km."],
+      "status": "confirmed"
+    },
+    {
+      "id": "jain-kumbhoj",
+      "ideaListId": "jain-kumbhoj",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.kolhapurtourism.org/our-destination/bahubali/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Kumbhoj",
+          "kind": "reference"
+        }
+      ],
+      "corrected": ["Map point moved 10 km."],
+      "note": "The point is the town. The hill is a few kilometres away and its exact point was not confirmed.",
+      "status": "confirmed"
+    },
+    {
+      "id": "jain-hastinapur",
+      "ideaListId": "jain-hastinapur",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://meerut.nic.in/tourist-place/hastinapur-jain-temple/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "jain-deogarh",
+      "ideaListId": "jain-deogarh",
+      "coordinatesFrom": "idea-list",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://lalitpur.nic.in/en/tourist-place/devgarh/",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "akshardham",
+      "coordinatesFrom": "official-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://www.incredibleindia.gov.in/en/delhi/delhi/akshardham-temple",
+          "kind": "official"
+        }
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "nashik-panchavati",
+      "coordinatesFrom": "reference-page",
+      "sources": [
+        {
+          "opened": true,
+          "url": "https://maharashtratourism.gov.in/temple/kalaram/",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://en.wikipedia.org/wiki/Kalaram_Temple",
+          "kind": "reference"
+        }
+      ],
+      "status": "confirmed"
+    }
+  ]
+}

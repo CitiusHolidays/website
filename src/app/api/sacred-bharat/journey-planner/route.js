@@ -22,6 +22,8 @@ import { resolveOperationalControl } from "@/lib/operationalControls/runtimeServ
 export const maxDuration = 60;
 
 const MAX_BODY_BYTES = 16 * 1024;
+// Room for the whole catalogue, so a full passport is not suggested places it already holds.
+const MAX_VISITED_IDS = 250;
 const PLANNER_POLICY = AI_RUNTIME_POLICIES.journeyPlanner;
 
 async function journeyPlannerAvailabilityResponse(resolveControl) {
@@ -153,7 +155,7 @@ export async function handleJourneyPlannerRequest(
 
     const body = bodyResult.value;
     const visitedTempleIds = Array.isArray(body.visitedTempleIds)
-      ? body.visitedTempleIds.slice(0, 40).map(String)
+      ? body.visitedTempleIds.slice(0, MAX_VISITED_IDS).map(String)
       : [];
     const focusTempleId = body.focusTempleId ? String(body.focusTempleId) : undefined;
     const trailSlug = body.trailSlug ? String(body.trailSlug) : undefined;

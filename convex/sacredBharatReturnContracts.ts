@@ -26,6 +26,8 @@ export const sacredProgressValidator = v.object({
   score: v.number(),
   templeCount: v.number(),
   totalTrails: v.number(),
+  /** When the newest thing in it was saved. A removal sends it back, to spare what came later. */
+  version: v.number(),
   visitedTempleIds: v.array(v.string()),
   visits: v.array(visitValidator),
   wishlist: v.array(wishlistValidator),
@@ -47,44 +49,27 @@ export const passportProfileIdResultValidator = v.object({
   id: v.id("sacredBharatProfiles"),
   slug: v.string(),
 });
-export const leaderboardPreferenceResultValidator = v.object({ optOut: v.boolean() });
-
 export const leaderboardEntryValidator = v.object({
-  completedTrailCount: v.number(),
   displayName: v.string(),
   isCurrentUser: v.boolean(),
-  levelSlug: v.string(),
-  levelTitle: v.string(),
-  passportSlug: v.union(v.string(), v.null()),
   rank: v.number(),
   score: v.number(),
   templeCount: v.number(),
 });
 export const leaderboardResultValidator = v.array(leaderboardEntryValidator);
-const personalRankValidator = v.object({
+/** Null until the person joins. The rank is null until they have visited a place. */
+const leaderboardStandingValidator = v.object({
   displayName: v.string(),
-  levelTitle: v.string(),
-  percentile: v.number(),
-  rank: v.number(),
+  rank: v.union(v.number(), v.null()),
   score: v.number(),
+  templeCount: v.number(),
   totalPlayers: v.number(),
 });
 export const leaderboardWithMeResultValidator = v.object({
   entries: v.array(leaderboardEntryValidator),
-  myRank: v.union(personalRankValidator, v.null()),
+  myRank: v.union(leaderboardStandingValidator, v.null()),
 });
-export const myLeaderboardRankResultValidator = v.union(
-  v.null(),
-  v.object({
-    displayName: v.string(),
-    levelTitle: v.string(),
-    passportSlug: v.union(v.string(), v.null()),
-    percentile: v.number(),
-    rank: v.number(),
-    score: v.number(),
-    totalPlayers: v.number(),
-  })
-);
+export const myLeaderboardRankResultValidator = v.union(v.null(), leaderboardStandingValidator);
 
 export const groupCreateResultValidator = v.object({
   id: v.id("sacredBharatGroups"),
@@ -113,14 +98,12 @@ export const myGroupsResultValidator = v.array(
 export const groupLeaderboardResultValidator = v.object({
   entries: v.array(
     v.object({
-      authUserId: v.string(),
-      badges: v.array(v.string()),
       displayName: v.string(),
       isCurrentUser: v.boolean(),
       levelTitle: v.string(),
+      memberId: v.id("sacredBharatGroupMembers"),
       rank: v.number(),
       score: v.number(),
-      slug: v.union(v.string(), v.null()),
       templeCount: v.number(),
     })
   ),
@@ -133,20 +116,15 @@ export const groupLeaderboardResultValidator = v.object({
   }),
 });
 
-const publicPassportProfileValidator = v.object({
-  bio: v.string(),
-  displayName: v.string(),
-  homeCity: v.string(),
-  isPublic: v.boolean(),
-  shareRecentVisits: v.boolean(),
-  shareWishlist: v.boolean(),
-  slug: v.string(),
-});
+/** A shared passport: the chosen name, points and number of places. Never which places. */
 export const publicPassportResultValidator = v.union(
   v.null(),
   v.object({
-    leaderboardRank: v.union(v.null(), v.object({ rank: v.number(), totalPlayers: v.number() })),
-    profile: publicPassportProfileValidator,
-    progress: sacredProgressValidator,
+    displayName: v.string(),
+    levelTitle: v.string(),
+    rank: v.union(v.number(), v.null()),
+    score: v.number(),
+    slug: v.string(),
+    templeCount: v.number(),
   })
 );

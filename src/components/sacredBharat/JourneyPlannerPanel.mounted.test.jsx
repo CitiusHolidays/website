@@ -7,6 +7,7 @@ const dom = new JSDOM("<!doctype html><html><body></body></html>", {
 });
 let createRoot;
 let JourneyPlannerPanel;
+const requests = [];
 
 beforeAll(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -15,14 +16,9 @@ beforeAll(async () => {
   globalThis.HTMLElement = dom.window.HTMLElement;
   globalThis.Node = dom.window.Node;
   globalThis.Event = dom.window.Event;
-  mock.module("./SacredBharatProvider", () => ({
-    useSacredBharatContext: () => ({
-      progress: { wishlist: [] },
-      visitedTempleIds: [],
-    }),
-  }));
   mock.module("@/lib/sacredBharat/journeyPlannerStream", () => ({
-    streamJourneyPlannerResponse: ({ onMessage }) => {
+    streamJourneyPlannerResponse: ({ onMessage, ...request }) => {
+      requests.push(request);
       const message = {
         id: "journey-planner-test",
         parts: [{ id: "status-1", status: "complete", type: "status" }],
@@ -46,11 +42,11 @@ describe("Mounted Sacred Bharat Journey Planner handoff", () => {
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
-    await act(async () => root.render(<JourneyPlannerPanel />));
+    await act(async () => root.render(<JourneyPlannerPanel visitedTempleIds={["kedarnath"]} />));
     expect(container.textContent).not.toContain("Plan this route with Citius");
 
     const plannerButton = [...container.querySelectorAll("button")].find((button) =>
-      button.textContent?.includes("Plan my route with AI")
+      button.textContent?.includes("Suggest a route with AI")
     );
     expect(plannerButton).toBeDefined();
     await act(async () => {
@@ -60,6 +56,8 @@ describe("Mounted Sacred Bharat Journey Planner handoff", () => {
     });
 
     expect(container.textContent).toContain("Journey details prepared");
+    // The page promises that a passport is not sent.
+    expect(requests).toMatchObject([{ focusTempleId: "kailash-mansarovar", visitedTempleIds: [] }]);
     const handoffButton = [...container.querySelectorAll("button")].find((button) =>
       button.textContent?.includes("Plan this route with Citius")
     );
@@ -67,7 +65,7 @@ describe("Mounted Sacred Bharat Journey Planner handoff", () => {
     expect(container.querySelector("form")).toBeNull();
     await act(async () => handoffButton.click());
     expect(container.querySelector('input[name="destination"]')?.value).toBe(
-      "Tirumala Venkateswara, Andhra Pradesh"
+      "Kailash Mansarovar, Tibet Autonomous Region, China"
     );
 
     await act(async () => root.unmount());

@@ -102,7 +102,7 @@ Not in this run:
 | Spec | Why |
 |---|---|
 | `e2e/public/instant-navigation.spec.ts`, `public-interface-accessibility.spec.ts` | Need no sign-in, and their pilgrimage pages read the live blog, an outside service |
-| `sacred-bharat-guest-merge.spec.ts` | It waits for a banner (`GuestSaveBanner`) that no page shows any more. Retire the spec, or bring the banner back? |
+| `sacred-bharat-guest-merge.spec.ts` | It reads the passport page again, so it can join the run: `playwright.config.ts` still leaves it out, and the run does not build the public pages |
 
 ## Local acceptance does not require a hosted Preview
 

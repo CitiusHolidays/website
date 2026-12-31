@@ -18,8 +18,8 @@ new logos before the brand team approves assets.
    sends a confirmation, owns a policy, or receives a contact request.
 2. Use **Citius Connect** for the staff CRM, its sign-in, internal workflows, and operational help
    copy. Do not use Connect as the public booking brand.
-3. Use **Sacred Bharat** for `/sacred-bharat`, the Soul Score, temple check-ins, trails, badges, and
-   Journey Planner. Keep a restrained “by Citius Holidays” endorsement in the footer or about copy
+3. Use **Sacred Bharat** for `/sacred-bharat`, the passport of sacred places, its points, badges, circuits
+   and Trip planner. Keep a restrained “by Citius Holidays” endorsement in the footer or about copy
    when the legal/company relationship matters.
 4. Do not merge Sacred Bharat points, badges, or local-progress language into the Citius Connect
    CRM vocabulary. Sacred Bharat progress is a consumer engagement layer, not a CRM record.
@@ -48,7 +48,7 @@ staff workflows or customer account data surfaces.
   or `Sacred Bharat`) rather than combining three names into one title.
 - Open Graph images use the owning experience's approved image treatment and a stable absolute URL.
 - Public support, privacy, and terms links remain attributable to Citius Holidays.
-- Sacred Bharat claims describe the product experience (check-ins, trails, badges, planning), not a
+- Sacred Bharat claims describe the product experience (visits, circuits, badges, planning), not a
   promise of spiritual outcomes.
 - Product UI and email copy use the same capitalization: **Citius Connect** and **Sacred Bharat**.
 
