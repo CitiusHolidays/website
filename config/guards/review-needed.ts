@@ -1,0 +1,349 @@
+import { spawnSync } from "node:child_process";
+import { resolve } from "node:path";
+import { formatCliHelp, parseCliArguments } from "../commands/cli";
+
+/**
+ * Says whether a change needs a second reader, why, and which files to read first. It names what is
+ * sensitive, and it lets a change go only when every file is of a kind known to be harmless. All
+ * else is needed. It decides nothing about merging: the owner approves every merge.
+ */
+export interface ChangedFile {
+  added: readonly string[];
+  path: string;
+  /** Where a renamed file was before. */
+  previousPath?: string;
+  removed: readonly string[];
+  status: "added" | "changed" | "deleted" | "renamed";
+}
+
+export interface ReviewReason {
+  paths: string[];
+  why: string;
+}
+
+export interface ReviewAnswer {
+  needed: boolean;
+  readFirst: string[];
+  reasons: ReviewReason[];
+}
+
+interface Topic {
+  path?: RegExp;
+  /** Words in the changed lines of product code, for a sensitive change in a plain-looking file. */
+  text?: RegExp;
+  why: string;
+}
+
+/** In reading order: what does the most harm comes first. */
+const TOPICS: readonly Topic[] = [
+  {
+    path: /payment|cashfree|invoice|refund|expense|booking|money|currency|price|pricing|finance|create-order|receipt/i,
+    text: /amount|currency|formatMoney|refund|invoice|price|₹|\bINR\b|\bUSD\b|payment|\bpaid\b|balance/i,
+    why: "It touches money.",
+  },
+  {
+    path: /auth|sign-?in|login|session|password|permission|role|access|staffUsers|scope|visibility|proxy\.js|security|secret|identity|encrypt|crypto/i,
+    text: /permission|requireStaff|\brole|authUserId|identity|password|session|\bsecret|token|canSee|canEdit|canDelete|canManage|FORBIDDEN|UNAUTHORIZED|encrypt/i,
+    why: "It touches sign-in, roles or what someone may see.",
+  },
+  {
+    path: /retention|erasure|deletion|delete|purge|cleanup|anonymi/i,
+    text: /db\.delete|storage\.delete|\bremove[A-Z]\w*\(|\bdelete[A-Z]\w*\(|retention|anonymi[sz]|erase|purge/,
+    why: "It touches deleting or how long something is kept.",
+  },
+  {
+    path: /schema\.ts$|migration|backfill|repair|recount|projection/i,
+    text: /defineTable|\.index\(|\bdb\.(?:insert|patch|replace)\(|WithE2eOwnership\(/,
+    why: "It changes stored data, its shape or a migration.",
+  },
+  {
+    path: /email|message|notif|consent|invite|whats?app|sms|sent(?:Api|Dm)|nudge|announcement|outbox/i,
+    text: /consent|sendEmail|resend|notification|opt-?out|unsubscribe|invite|whatsapp/i,
+    why: "It touches messages, notices or consent.",
+  },
+  {
+    path: /import|export|spreadsheet|workbook|passport|ocr|extraction|parser|parse|upload|attachment|file(?:Validation|Policy)/i,
+    text: /passport|FileReader|arrayBuffer|exceljs|\bparse[A-Z]\w*\(/,
+    why: "It reads or writes files, sheets or passports.",
+  },
+  {
+    path: /privacy|terms|policy|policies|legal|faq|pilgrimage|sacred-bharat\/data|src\/data\/|emails\//i,
+    text: /privacy|terms and conditions|guarantee|insur|licen[cs]e|GST\b|per person|cancellation|liabilit|safe(?:ty|st)\b|certified|accredit/i,
+    why: "It changes public promises: legal, price or safety text.",
+  },
+  {
+    path: /^\.github\/|^vercel\.json$|^convex\.json$|^next\.config|^src\/proxy|environment|^RELEASE\.md$|^scripts\/|operationalControl|crons\.ts$/i,
+    why: "It changes a workflow, a deploy, a schedule or the settings of the live site.",
+  },
+  {
+    path: /^(?:package\.json|bun\.lock|patches\/|vendor\/|citius-blog\/(?:package\.json|bun\.lock))/,
+    why: "It changes the packages the site is built from.",
+  },
+  {
+    path: /^tools\/|^config\/|^\.husky\/|^\.claude\/|^test-helpers\/|^AGENTS\.md$|^docs\/agents\/|^docs\/VERIFICATION\.md$|baseline|ratchet|allowance|^(?:biome\.json|oxlint\.config\.ts|knip\.jsonc|doctor\.config\.json|lint-staged\.config\.mjs|tsconfig\.json|playwright\.config\.ts|vitest\.\S+|bunfig\.toml|\.gitignore|\.gitattributes)$|\/(?:tsconfig\.json|bunfig\.toml)$/i,
+    text: /eslint-disable|oxlint-disable|biome-ignore|react-doctor-disable|@ts-(?:ignore|expect-error|nocheck)|\bas any\b/,
+    why: "It changes the guards, their lists, the test settings, or switches a check off.",
+  },
+];
+
+const TEST_FILE =
+  /\.(?:test|spec|contract)\.|\.convex\.integration\.|\.mounted\.|\.fixture\.|^e2e\//;
+const WEAKER_TEST = /\.(?:skip|todo|fails|failing|only|skipIf|if)\b/;
+const PLAIN_DOCUMENT = /^(?:docs|diagrams)\/.*\.(?:md|svg|png|excalidraw)$/;
+/** Public components are .js files too. In the portal a .js file is as often a calculation. */
+const SCREEN =
+  /^src\/(?:components|app)\/.*\.(?:[jt]sx|css)$|^src\/components\/(?!portal\/|account\/).*\.js$/;
+/** The digest of the backend's source that a test keeps in step. It says nothing by itself. */
+const FINGERPRINT = "convex/e2eDeploymentIdentity.ts";
+const DIGEST_LINE = /[0-9a-f]{64}/;
+/** Work a screen file can do beyond showing something. */
+const SCREEN_ACTS =
+  /use(?:Mutation|Action|Effect|LayoutEffect|Reducer)\b|\bfetch\(|localStorage|dangerouslySetInnerHTML|\bhref=\{|router\.|redirect\(|new Date|Date\.|"use (?:server|cache)"|process\.env|<form|onSubmit/;
+const MOST_SCREEN_LINES = 80;
+
+/** The words are the site's own. A guard that names `refund` in its text does not touch money. */
+const PRODUCT = /^(?:src|convex|citius-blog)\//;
+
+const linesOf = ({ added, removed }: ChangedFile) => [...added, ...removed];
+const pathsOf = ({ path, previousPath }: ChangedFile) =>
+  previousPath ? [path, previousPath] : [path];
+
+/** Null when the file is of a kind that cannot do harm; otherwise what is not known about it. */
+function doubt(file: ChangedFile): string | null {
+  if (TEST_FILE.test(file.path)) {
+    if (file.status === "deleted" || file.removed.some((line) => line.trim())) {
+      return "It takes lines out of a test, so something may no longer be checked.";
+    }
+    return file.added.some((line) => WEAKER_TEST.test(line))
+      ? "It adds a test that is skipped, expected to fail or run only at times."
+      : null;
+  }
+  if (PLAIN_DOCUMENT.test(file.path)) {
+    return null;
+  }
+  if (!SCREEN.test(file.path)) {
+    return "It is not a kind of file known to be harmless.";
+  }
+  if (file.status !== "changed") {
+    return "It adds, moves or removes a screen file.";
+  }
+  const lines = linesOf(file);
+  if (lines.length > MOST_SCREEN_LINES) {
+    return "It changes a lot of one screen.";
+  }
+  return lines.some((line) => SCREEN_ACTS.test(line))
+    ? "It changes what a screen does, not only how it looks."
+    : null;
+}
+
+function isNewFingerprint(file: ChangedFile) {
+  return (
+    file.path === FINGERPRINT &&
+    file.status === "changed" &&
+    linesOf(file).every((line) => DIGEST_LINE.test(line))
+  );
+}
+
+/** The topics a file belongs to. Outside product code only the path counts, not the words. */
+function topicsOf(file: ChangedFile) {
+  const isWords = TEST_FILE.test(file.path) || !PRODUCT.test(file.path);
+  return TOPICS.filter(({ path, text }) => {
+    if (path && pathsOf(file).some((name) => path.test(name))) {
+      // A test that only gains lines cannot change money or access, whatever it is called.
+      return !TEST_FILE.test(file.path) || doubt(file) !== null;
+    }
+    return Boolean(text && !isWords && linesOf(file).some((line) => text.test(line)));
+  });
+}
+
+export function reviewAnswer(files: readonly ChangedFile[]): ReviewAnswer {
+  const byReason = new Map<string, string[]>();
+  const add = (why: string, path: string) =>
+    byReason.set(why, [...(byReason.get(why) ?? []), path]);
+  const order = new Map(TOPICS.map(({ why }, index) => [why, index]));
+  for (const file of files.filter((changed) => !isNewFingerprint(changed))) {
+    const topics = topicsOf(file);
+    for (const { why } of topics) {
+      add(why, file.path);
+    }
+    const unknown = topics.length === 0 ? doubt(file) : null;
+    if (unknown) {
+      add(unknown, file.path);
+    }
+  }
+  if (files.length === 0) {
+    byReason.set("No change was found, so there is nothing to judge.", []);
+  }
+  const place = (why: string) => order.get(why) ?? TOPICS.length;
+  const reasons = [...byReason]
+    .map(([why, paths]) => ({ paths, why }))
+    .sort((left, right) => place(left.why) - place(right.why));
+  const size = new Map(files.map((file) => [file.path, linesOf(file).length]));
+  const readFirst = [
+    ...new Set(
+      reasons.flatMap(({ paths }) =>
+        [...paths].sort(
+          (left, right) =>
+            Number(TEST_FILE.test(left)) - Number(TEST_FILE.test(right)) ||
+            (size.get(right) ?? 0) - (size.get(left) ?? 0)
+        )
+      )
+    ),
+  ];
+  return { needed: reasons.length > 0, readFirst, reasons };
+}
+
+const FILE_START = /^diff --git /m;
+const HUNK_START = /^(?=@@ )/m;
+const BOTH_NAMES = /^a\/(.*?) b\/(.*)$/m;
+const RENAMED_FROM = /^rename from (.*)$/m;
+const RENAMED_TO = /^rename to (.*)$/m;
+const NAME_AFTER = /^\+\+\+ b\/(.*?)\t?$/m;
+const BINARY = /^(?:Binary files|GIT binary patch)/m;
+const NEW_FILE = /^new file mode/m;
+const DELETED_FILE = /^deleted file mode/m;
+
+function changeStatus(head: string, previousPath: string | undefined): ChangedFile["status"] {
+  if (previousPath) {
+    return "renamed";
+  }
+  if (NEW_FILE.test(head)) {
+    return "added";
+  }
+  return DELETED_FILE.test(head) ? "deleted" : "changed";
+}
+
+/** Reads `git diff --unified=0` with names kept whole. */
+export function readDiff(diff: string): ChangedFile[] {
+  return diff
+    .split(FILE_START)
+    .slice(1)
+    .map((block) => {
+      const [head = "", ...hunks] = block.split(HUNK_START);
+      const name = (pattern: RegExp) => pattern.exec(head)?.[1];
+      const [, before = "", after = ""] = BOTH_NAMES.exec(head) ?? [];
+      const previousPath = name(RENAMED_FROM);
+      const lines = hunks.flatMap((hunk) => hunk.split("\n").slice(1));
+      const pick = (sign: string) =>
+        lines.filter((line) => line.startsWith(sign)).map((line) => line.slice(1));
+      return {
+        added: BINARY.test(head) ? ["(binary)"] : pick("+"),
+        path: name(RENAMED_TO) ?? name(NAME_AFTER) ?? (after || before),
+        previousPath,
+        removed: pick("-"),
+        status: changeStatus(head, previousPath),
+      };
+    });
+}
+
+const ROOT = resolve(import.meta.dir, "../..");
+const MOST_LISTED = 12;
+const REVIEW_CLI = {
+  command: "bun run review:needed --",
+  description:
+    "Say whether this change needs a second reader, why, and which files to read first. The owner still approves every merge.",
+  options: [
+    {
+      description: "What to compare with (default: origin/main, else main)",
+      name: "base",
+      type: "string",
+    },
+    {
+      description: "The change to judge (default: what is in this folder now)",
+      name: "head",
+      type: "string",
+    },
+    { description: "Answer as JSON", name: "json", type: "boolean" },
+  ],
+} as const;
+
+function git(args: readonly string[]) {
+  const result = spawnSync("git", args, {
+    cwd: ROOT,
+    encoding: "utf8",
+    maxBuffer: 512 * 1024 * 1024,
+  });
+  if (result.status !== 0) {
+    throw new Error(`git ${args[0]} failed: ${result.stderr.trim()}`);
+  }
+  return result.stdout;
+}
+
+function mainBranch() {
+  const found = ["origin/main", "main"].find((name) => {
+    const args = ["rev-parse", "--verify", "--quiet", `${name}^{commit}`];
+    return spawnSync("git", args, { cwd: ROOT }).status === 0;
+  });
+  if (!found) {
+    throw new Error("There is no main branch here to compare with. Name one with --base.");
+  }
+  return found;
+}
+
+function changeAgainst(base: string, head: string | undefined) {
+  const start = git(["merge-base", base, head ?? "HEAD"]).trim();
+  const range = head ? [start, head] : [start];
+  const settings = ["-c", "core.quotePath=false", "diff", "--unified=0", "--find-renames"];
+  const files = readDiff(git([...settings, "--no-ext-diff", "--no-color", ...range]));
+  const isUntracked = head ? "" : git(["ls-files", "--others", "--exclude-standard"]);
+  const untracked = isUntracked
+    .split("\n")
+    .filter(Boolean)
+    // A file git does not know yet is read as unknown work.
+    .map((path) => ({ added: ["(new file)"], path, removed: [], status: "added" as const }));
+  return [...files, ...untracked];
+}
+
+function printAnswer({ needed, readFirst, reasons }: ReviewAnswer, count: number) {
+  console.log(
+    needed
+      ? "Second reader: NEEDED"
+      : `Second reader: not needed. All ${count} files are plain documents, added tests or small changes to how a screen looks.`
+  );
+  for (const { paths, why } of reasons) {
+    const others = paths.length > 1 ? ` and ${paths.length - 1} more` : "";
+    console.log(`- ${why}${paths.length > 0 ? ` (${paths[0]}${others})` : ""}`);
+  }
+  if (readFirst.length > 0) {
+    console.log("\nRead first:");
+    for (const [index, path] of readFirst.slice(0, MOST_LISTED).entries()) {
+      console.log(`${index + 1}. ${path}`);
+    }
+    if (readFirst.length > MOST_LISTED) {
+      console.log(`   and ${readFirst.length - MOST_LISTED} more`);
+    }
+  }
+  console.log(
+    "\nThis says who should read it, not whether to merge. The owner approves every merge."
+  );
+}
+
+/** A change that cannot be read cannot be called harmless. */
+function judge(base: string | undefined, head: string | undefined) {
+  try {
+    const files = changeAgainst(base ?? mainBranch(), head);
+    return { answer: reviewAnswer(files), count: files.length };
+  } catch (error) {
+    const why = `The change could not be read: ${error instanceof Error ? error.message : error}`;
+    const answer = { needed: true, readFirst: [], reasons: [{ paths: [], why }] };
+    return { answer, count: 0 };
+  }
+}
+
+if (import.meta.main) {
+  const parsed = parseCliArguments(process.argv.slice(2), REVIEW_CLI);
+  if (parsed.help) {
+    console.log(formatCliHelp(REVIEW_CLI));
+  } else {
+    const { base, head, json } = parsed.values;
+    const { answer, count } = judge(
+      base ? String(base) : undefined,
+      head ? String(head) : undefined
+    );
+    if (json) {
+      console.log(JSON.stringify(answer));
+    } else {
+      printAnswer(answer, count);
+    }
+  }
+}
