@@ -44,6 +44,7 @@ export const OPERATIONAL_CONTROL_KEYS = [
   "jobs.reconcile_query_commercial",
   "jobs.retire_financial_records",
   "jobs.run_workflow_nudges",
+  "messages.customer_phone",
   "notifications.crm_bell",
   "payments.cashfree_new_order",
   "payments.cashfree_payment_links",

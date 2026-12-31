@@ -42,6 +42,7 @@ export const operationalControlKeyValidator = v.union(
   v.literal("jobs.reconcile_query_commercial"),
   v.literal("jobs.retire_financial_records"),
   v.literal("jobs.run_workflow_nudges"),
+  v.literal("messages.customer_phone"),
   v.literal("notifications.crm_bell"),
   v.literal("payments.cashfree_new_order"),
   v.literal("payments.cashfree_payment_links"),
@@ -88,6 +89,7 @@ export type OperationalControlKey =
   | "jobs.reconcile_query_commercial"
   | "jobs.retire_financial_records"
   | "jobs.run_workflow_nudges"
+  | "messages.customer_phone"
   | "notifications.crm_bell"
   | "payments.cashfree_new_order"
   | "payments.cashfree_payment_links"
@@ -363,6 +365,17 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     key: "email.customer_trip_invite",
     label: "Customer app invite emails",
     standardEnabled: true,
+  },
+  {
+    availability: "available",
+    category: "CRM",
+    dependencies: [],
+    description:
+      "Send app invites to travellers' phones through Sent.dm: WhatsApp or RCS by country, only to people who agreed. Off until an Admin switches it on; while off, or without the Sent settings, invites go by email. A message claimed while off is skipped, not sent later.",
+    enforcement: "Invite send command and phone outbox claim",
+    key: "messages.customer_phone",
+    label: "Customer phone messages",
+    standardEnabled: false,
   },
   {
     availability: "available",
