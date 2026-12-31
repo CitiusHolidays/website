@@ -612,18 +612,6 @@ export function ProfileField({ label, value }) {
   );
 }
 
-export function SettingRow({ title, description, action }) {
-  return (
-    <div className="flex flex-col items-start justify-between gap-4 p-6 transition-colors hover:bg-[var(--account-paper)] sm:flex-row sm:items-center">
-      <div>
-        <h4 className="font-medium text-[var(--account-ink)]">{title}</h4>
-        <p className="mt-1 text-[var(--account-muted)] text-sm leading-5">{description}</p>
-      </div>
-      <div>{action}</div>
-    </div>
-  );
-}
-
 export function Toggle({ disabled = false, label = "Account notifications" }) {
   const [isOn, setIsOn] = useState(true);
   return (

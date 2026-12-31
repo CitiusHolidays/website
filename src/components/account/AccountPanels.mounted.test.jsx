@@ -164,19 +164,14 @@ describe("AccountProfilePanel", () => {
 });
 
 describe("AccountSettingsPanel", () => {
-  test("Separates planned settings from the self-service deletion action", async () => {
+  test("Shows only settings that do something: today, deleting the account", async () => {
     const view = await mount(<AccountSettingsPanel />);
 
     expect(view.container.textContent).toContain("Account Settings");
     expect(view.container.querySelector('[role="switch"]')).toBeNull();
-    const plannedStatuses = [...view.container.querySelectorAll("span")].filter(
-      (node) => node.textContent === "Planned"
-    );
-    expect(plannedStatuses).toHaveLength(2);
-    expect(plannedStatuses.map((status) => status.getAttribute("aria-label"))).toEqual([
-      "Email notifications. Planned",
-      "Two-step verification. Planned",
-    ]);
+    expect(view.container.textContent).not.toContain("Planned");
+    expect(view.container.textContent).not.toContain("Two-step");
+    expect(view.container.textContent).not.toContain("Email Notifications");
     expect(view.container.querySelector('a[href^="/contact"]')).toBeNull();
     const buttons = [...view.container.querySelectorAll("button")];
     expect(buttons.map((node) => node.textContent)).toEqual(["Delete my account"]);
