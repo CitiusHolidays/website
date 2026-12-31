@@ -210,6 +210,7 @@ export async function handleChatRequest(
           return finalUnavailableResponse;
         }
         return createAiProviderResponse({
+          factTools: true,
           feature: "concierge",
           minimumAttemptMs: CHAT_POLICY.minimumAttemptMs,
           models: providerBoundary.models,

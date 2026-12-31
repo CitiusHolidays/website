@@ -95,7 +95,7 @@ export function PortalColumnsMenu({
       align="right"
       aria-label="Columns"
       className="rounded-xl"
-      contentClassName="flex max-h-[min(70vh,34rem)] min-w-64 flex-col p-1.5"
+      contentClassName="flex max-h-[min(70vh,34rem,var(--available-height))] min-w-64 flex-col p-1.5"
       focusFirst
       onOpenChange={setOpen}
       open={open}

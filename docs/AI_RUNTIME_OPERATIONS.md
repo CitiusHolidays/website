@@ -22,6 +22,11 @@ revision-bound live smoke remain separate release evidence.
 boolean `allowed` plus finite non-negative `remaining` and `retryAfterSec` values. A malformed result
 fails closed; telemetry persistence remains best effort and cannot replace or break a user stream.
 
+An exact Admin reads the last 7 days under **Settings, Health** (`convex/crm/health.ts`): answers,
+failures, time taken and, for Concierge, whether a finished answer looked up the approved facts
+(`usedApprovedFacts`). An answer recorded before that field, and every Journey Planner answer, reads
+"Unknown".
+
 The shared AI bucket is the first compatibility pilot for the exactly pinned
 `@convex-dev/rate-limiter@0.4.3` component. The app-owned `aiRuntime.consumeRateLimit` mutation keeps
 its secret, privacy-safe HMAC key, arguments, and return shape; browsers and Next.js never call the
@@ -78,7 +83,7 @@ Live checks require separate authorization and valid deployment access.
 
 - Open Concierge, submit a non-sensitive travel question, confirm streaming completes, and verify a repeated burst eventually returns the safe rate-limit response.
 - Open Sacred Bharat Journey Planner, request a non-sensitive itinerary, and confirm its separate bucket streams a result.
-- Verify the deployment logs and telemetry contain feature, model, latency, terminal state, and token counts only—no prompt, response, raw client key, capability, or salt.
+- Verify the deployment logs and telemetry contain feature, model, latency, terminal state, use of the approved facts, and token counts only—no prompt, response, raw client key, capability, or salt.
 - Temporarily test an unconfigured preview environment and confirm both routes show the actionable unavailable response without exposing the missing key name or value.
 - Confirm the salt change creates new privacy-safe hashes and that expired buckets remain cleanup-eligible.
 

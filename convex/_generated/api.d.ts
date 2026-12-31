@@ -101,6 +101,7 @@ import type * as crm_googleDriveConnectionActions from "../crm/googleDriveConnec
 import type * as crm_googleDriveMaintenance from "../crm/googleDriveMaintenance.js";
 import type * as crm_googleDriveMaintenanceActions from "../crm/googleDriveMaintenanceActions.js";
 import type * as crm_googleDriveOAuthHttp from "../crm/googleDriveOAuthHttp.js";
+import type * as crm_health from "../crm/health.js";
 import type * as crm_importActions from "../crm/importActions.js";
 import type * as crm_importBatchPolicy from "../crm/importBatchPolicy.js";
 import type * as crm_importProcessor from "../crm/importProcessor.js";
@@ -583,6 +584,7 @@ declare const fullApi: ApiFromModules<{
   "crm/googleDriveMaintenance": typeof crm_googleDriveMaintenance;
   "crm/googleDriveMaintenanceActions": typeof crm_googleDriveMaintenanceActions;
   "crm/googleDriveOAuthHttp": typeof crm_googleDriveOAuthHttp;
+  "crm/health": typeof crm_health;
   "crm/importActions": typeof crm_importActions;
   "crm/importBatchPolicy": typeof crm_importBatchPolicy;
   "crm/importProcessor": typeof crm_importProcessor;

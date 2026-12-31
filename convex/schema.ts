@@ -319,6 +319,8 @@ export default defineSchema({
     outputTokens: v.optional(v.number()),
     retentionUntil: v.number(),
     terminalState: v.union(v.literal("completed"), v.literal("failed"), v.literal("interrupted")),
+    // Whether a finished answer looked up the approved facts. Absent when nothing recorded it.
+    usedApprovedFacts: v.optional(v.boolean()),
   }).index("by_retentionUntil", ["retentionUntil"]),
 
   approvalRequests: defineTable({

@@ -10,6 +10,7 @@ import { QueryRowActions } from "@/components/portal/QueryRowActions";
 import { SelectableDataTable } from "@/components/portal/SelectableDataTable";
 import { SteadyLabel } from "@/components/portal/SteadyLabel";
 import { GoogleDriveConnectionPanel } from "@/components/portal/settings/GoogleDriveConnectionPanel";
+import { HealthPanel } from "@/components/portal/settings/HealthPanel";
 import { OperationalControlsPanel } from "@/components/portal/settings/OperationalControlsPanel";
 import { isExactAdmin } from "@/components/portal/settings/operationalControlViewModel";
 import type { PortalGridColumn } from "@/lib/portal/portalDataGrid";
@@ -43,6 +44,7 @@ const LazyStaffWorkbookImportPanel = dynamic(
 const STAFF_TAB = "staff";
 const LIVE_CONTROLS_TAB = "live-controls";
 const INTEGRATIONS_TAB = "integrations";
+const HEALTH_TAB = "health";
 
 function settingsTabs(isAdmin: boolean, staffCount: number | undefined) {
   const tabs = [
@@ -55,6 +57,7 @@ function settingsTabs(isAdmin: boolean, staffCount: number | undefined) {
         ...tabs,
         { id: LIVE_CONTROLS_TAB, label: "Live controls" },
         { id: INTEGRATIONS_TAB, label: "Integrations" },
+        { id: HEALTH_TAB, label: "Health" },
       ]
     : tabs;
 }
@@ -399,8 +402,7 @@ export function SettingsView({
   // renders its loading state from that, so keep it and leave the tab count off until then.
   const loadedStaff: StaffRow[] | undefined = Array.isArray(staff) ? staff : undefined;
   const tabs = settingsTabs(canUseLiveControls, loadedStaff?.length);
-  // An unknown tab, or Live controls or Integrations for anyone but an exact Admin, falls back to
-  // Staff.
+  // An unknown tab, or one of the last three for anyone but an exact Admin, falls back to Staff.
   const tab = resolveTabId(
     tabs.map((item) => item.id),
     searchParams.get("tab"),
@@ -426,6 +428,7 @@ export function SettingsView({
       {tab === "workbook" ? <WorkbookTab /> : null}
       {tab === LIVE_CONTROLS_TAB && canUseLiveControls ? <OperationalControlsPanel /> : null}
       {tab === INTEGRATIONS_TAB && canUseLiveControls ? <GoogleDriveConnectionPanel /> : null}
+      {tab === HEALTH_TAB && canUseLiveControls ? <HealthPanel /> : null}
     </PortalTabs>
   );
 }

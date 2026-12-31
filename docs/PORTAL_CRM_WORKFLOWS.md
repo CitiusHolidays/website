@@ -25,6 +25,7 @@ This doc records the current Citius Connect behavior implemented across recent p
 | Expenses and finance | `convex/crm/finance.ts`, `convex/crm/expenseAttachments.ts`, `convex/crm/expenseAttachmentActions.ts` |
 | Saved views and command palette | `convex/crm/savedViews.ts`, `src/lib/portal/savedViews.js`, `src/components/portal/PortalCommandPalette.js`, `src/components/portal/PortalShell.tsx` |
 | Saved table layouts | `convex/crm/tableLayouts.ts`, `src/lib/portal/tableLayout.ts`, `src/components/portal/PortalTableLayouts.tsx`, `src/components/portal/OpenTableLayouts.tsx` |
+| Health of sign-in emails and AI answers | `convex/crm/health.ts`, `src/components/portal/settings/HealthPanel.tsx` (Settings, exact Admin only) |
 | Portal chrome and stacking | `src/lib/portal/zIndex.ts` |
 
 ## Consented inbound enquiries

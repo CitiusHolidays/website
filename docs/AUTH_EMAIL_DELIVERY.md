@@ -26,6 +26,11 @@ Statuses are `queued`, `sending`, `retrying`, `sent`, `skipped`, and `exhausted`
 include `provider_not_configured`, `rate_limited`, `provider_unavailable`, `network_error`,
 `provider_rejected`, `provider_error`, and `token_expired`.
 
+An exact Admin sees the last 7 days under **Settings, Health** (`convex/crm/health.ts`): how many were
+sent, how many are on the way, and why the others did not go, with what to do. It shows no address,
+link or correlation digest. A receipt still open after its link ran out counts as not sent. A week
+without receipts reads "Unknown".
+
 Operators may use the internal `authEmailDeliveries:listRecentOutcomes` query on an explicitly
 identified non-production deployment to inspect bounded recent receipts. Correlation digests are
 diagnostic identities, not user identifiers. Never join them to raw request data or copy auth-email
