@@ -223,14 +223,25 @@ async function agency() {
       tokenIdentifier: tokenOf(person),
     });
 
+  /** Awaited before and after every call a route makes, to let something else happen there. */
+  const hooks = { between: () => Promise.resolve() };
+  function hooked<Args extends unknown[], Result>(call: (...args: Args) => Promise<Result>) {
+    return async (...args: Args) => {
+      await hooks.between();
+      const result = await call(...args);
+      await hooks.between();
+      return result;
+    };
+  }
   /** The person's own connection, whichever way the token reached the route. */
   const deps = (person: Person | null) =>
     fromPartial<PaymentLinkDeps>({
-      callCashfree: (_config: CashfreeConfig, input: Parameters<typeof cashfree.call>[0]) =>
-        cashfree.call(input),
+      callCashfree: hooked((_config: CashfreeConfig, input: Parameters<typeof cashfree.call>[0]) =>
+        cashfree.call(input)
+      ),
       env: ENV,
-      read: person ? as(person).query : t.query,
-      send: person ? as(person).mutation : t.mutation,
+      read: hooked(person ? as(person).query : t.query),
+      send: hooked(person ? as(person).mutation : t.mutation),
       tokenFor: () => Promise.resolve(person && `token-of-${person}`),
     });
   const request = (body?: JsonObject, headers: Record<string, string> = { origin: ISSUER }) =>
@@ -251,6 +262,7 @@ async function agency() {
     fail: (): never => {
       throw new Error("The test expected a link");
     },
+    hooks,
     ids,
     onlyLink: async () => {
       const [link, ...more] = await t.run((ctx) => ctx.db.query("paymentLinks").collect());
@@ -1419,6 +1431,295 @@ describe("random orders of staff link, pay, retry, notice, expire, cancel, refun
       "told waiting",
     ]) {
       expect(seen.get(situation) ?? 0, situation).toBeGreaterThan(4);
+    }
+  });
+});
+
+test("independent probe: a price cut during link creation cannot return the old page", async () => {
+  const a = await agency();
+  const entered = Promise.withResolvers<void>();
+  const released = Promise.withResolvers<void>();
+  const call = a.cashfree.call.bind(a.cashfree);
+  vi.spyOn(a.cashfree, "call").mockImplementation(async (input) => {
+    if (input.method === "POST" && input.path === "/links") {
+      entered.resolve();
+      await released.promise;
+    }
+    return await call(input);
+  });
+  const pending = a.pay();
+  await entered.promise;
+  try {
+    await a.staff.edit({ expectedAmount: AGREED - 50_000 });
+    expect(await a.staff.closeOutdated()).toMatchObject({ closed: 0, stillOpen: 1 });
+  } finally {
+    released.resolve();
+  }
+  const reply = await pending;
+  const { invoice } = await a.state();
+  expect(invoice.balanceAmount * 100).toBe(10_000_000);
+  if (reply.payment?.openUrl) {
+    const linkId = linkIdOf(reply);
+    a.cashfree.pay(linkId);
+    await deliver(a, linkId);
+  }
+  const after = (await a.state()).invoice;
+  expect(after.receivedAmount).toBeLessThanOrEqual(after.expectedAmount);
+});
+
+const minorOf = (rupees: number) => Math.round(rupees * 100);
+
+describe("the invoice changes while Cashfree is making the page", () => {
+  const changes = {
+    "a part payment typed in by staff": { receivedAmount: RECEIVED + 50_000 },
+    "a price cut": { expectedAmount: AGREED - 50_000 },
+    "nothing owed any more": { expectedAmount: RECEIVED },
+  };
+  /** The change and the clean-up after it both come before Cashfree has made the page. */
+  const changeDuringCreation = (
+    a: Agency,
+    change: { expectedAmount?: number; receivedAmount?: number }
+  ) => {
+    let done = false;
+    a.cashfree.pause = async () => {
+      if (!done && a.cashfree.requests.at(-1)?.path === "/links") {
+        done = true;
+        await a.staff.edit(change);
+        expect(await a.staff.closeOutdated()).toMatchObject({ closed: 0, stillOpen: 1 });
+      }
+    };
+  };
+
+  test.each(Object.entries(changes))(
+    "%s: the customer gets no page, and none stays",
+    async (_, change) => {
+      const a = await agency();
+      changeDuringCreation(a, change);
+      const reply = await a.pay();
+      expect(reply.payment).toBeUndefined();
+      expect(["nothing_due", "request_used"]).toContain(reply.code);
+      expect(a.cashfree.payable()).toEqual([]);
+      const next = await a.pay({ requestId: SECOND });
+      const { invoice } = await a.state();
+      expect(next.payment?.amountMinor ?? 0).toBe(minorOf(invoice.balanceAmount));
+    }
+  );
+
+  test.each(Object.entries(changes))(
+    "%s: a staff link is closed, and staff read why",
+    async (_, change) => {
+      const a = await agency();
+      changeDuringCreation(a, change);
+      const reply = await a.staff.link(DUE);
+      expect(reply).toMatchObject({ http: 409 });
+      expect(reply.error).toContain("the link was closed and cannot be paid");
+      expect(a.cashfree.payable()).toEqual([]);
+      expect((await a.staff.list()).links).toMatchObject([{ status: "cancelled" }]);
+    }
+  );
+
+  test("a page that Cashfree does not confirm as closed is not handed out, and goes next time", async () => {
+    for (const maker of ["customer", "staff"] as const) {
+      // biome-ignore lint/performance/noAwaitInLoops: two makers.
+      const a = await agency();
+      changeDuringCreation(a, changes["a price cut"]);
+      const cancel = a.cashfree.call.bind(a.cashfree);
+      let down = true;
+      vi.spyOn(a.cashfree, "call").mockImplementation((input) =>
+        down && input.path.endsWith("/cancel") ? Promise.reject(new Error("down")) : cancel(input)
+      );
+      if (maker === "customer") {
+        expect(await a.pay()).toMatchObject({ code: "payment_unconfirmed" });
+        down = false;
+        expect(await a.pay({ requestId: SECOND })).toMatchObject({
+          payment: { amountMinor: 10_000_000 },
+        });
+      } else {
+        expect((await a.staff.link(DUE)).error).toContain("Press Cancel link on it below");
+        down = false;
+        await a.staff.cancel(await a.onlyLink());
+      }
+      const asked = a.cashfree.payable().reduce((sum, { amount }) => sum + amount, 0);
+      expect(asked).toBeLessThanOrEqual(100_000);
+    }
+  });
+
+  test("a page that was open already is asked about the same way", async () => {
+    const a = await agency();
+    const { payment } = await a.pay();
+    let done = false;
+    a.cashfree.pause = async () => {
+      if (!done) {
+        done = true;
+        await a.staff.edit(changes["a price cut"]);
+      }
+    };
+    expect(await a.pay()).toMatchObject({ code: "request_used" });
+    expect(a.cashfree.payable()).toEqual([]);
+    done = false;
+    const later = await a.pay({ requestId: SECOND });
+    a.cashfree.pause = async () => {
+      if (!done) {
+        done = true;
+        await a.staff.edit({ expectedAmount: AGREED - 100_000 });
+      }
+    };
+    done = false;
+    const told = await a.status(later.payment?.paymentId ?? "");
+    expect(told).toMatchObject({ payment: { openUrl: null, state: "failed" } });
+    expect(payment?.paymentId).not.toBe(later.payment?.paymentId);
+  });
+});
+
+/** The invoice changes at one random point of a step, and staff's clean-up runs there or later. */
+function interruptOnce(a: Agency, pick: (sides: number) => number, note: (what: string) => void) {
+  const points = { change: pick(14), cleanUp: pick(20) };
+  let at = 0;
+  let inside = false;
+  let changed = false;
+  let cleaned = false;
+  const change = async () => {
+    changed = true;
+    const { expectedAmount, receivedAmount } = (await a.state()).invoice;
+    const owed = Math.max(0, expectedAmount - receivedAmount);
+    const cut = [0, Math.floor(owed / 2), Math.max(0, owed - 1000), owed + 20_000][pick(4)] ?? 0;
+    await a.staff.edit(
+      pick(2) === 0
+        ? { expectedAmount: receivedAmount + cut }
+        : { receivedAmount: Math.max(0, expectedAmount - cut) }
+    );
+  };
+  const cleanUp = async () => {
+    cleaned = true;
+    await a.staff.closeOutdated();
+  };
+  a.hooks.between = async () => {
+    if (inside) {
+      return;
+    }
+    inside = true;
+    if (!changed && at === points.change) {
+      await change();
+      note("changed in the middle");
+    }
+    if (changed && !cleaned && at >= points.cleanUp) {
+      await cleanUp();
+      note("cleaned up in the middle");
+    }
+    at += 1;
+    inside = false;
+  };
+  /** After the step: whatever has not happened yet happens now. */
+  return async () => {
+    a.hooks.between = () => Promise.resolve();
+    if (!changed) {
+      await change();
+    }
+    if (!cleaned) {
+      await cleanUp();
+    }
+  };
+}
+
+const isCustomers = ({ body }: { body: JsonObject }) =>
+  isJsonObject(body.link_meta) && Boolean(body.link_meta.return_url);
+
+/** Whatever the order was, what can still be paid is owed. Returns those pages. */
+async function expectOnlyWhatIsDue(a: Agency, choice: { isStaffs: boolean }) {
+  const owed = minorOf((await a.state()).invoice.balanceAmount);
+  const payable = a.cashfree.payable();
+  const sumOf = (links: typeof payable) =>
+    links.reduce((sum, { amount }) => sum + minorOf(amount), 0);
+  const staffLinks = payable.filter((link) => !isCustomers(link));
+  // Staff links that fit one by one but not together are left for staff to choose from.
+  choice.isStaffs ||= sumOf(staffLinks) > owed;
+  if (!choice.isStaffs || payable.some(isCustomers)) {
+    expect(sumOf(payable)).toBeLessThanOrEqual(owed);
+  }
+  return payable;
+}
+
+/** One change of the invoice at a random point inside each step, its clean-up there or later. */
+async function changedInTheMiddle(seed: number, seen: Map<string, number>) {
+  const pick = dice(seed);
+  const note = (what: string) => seen.set(what, (seen.get(what) ?? 0) + 1);
+  const a = await agency();
+  const due = async () => minorOf((await a.state()).invoice.balanceAmount);
+  let requests = 0;
+  const newRequest = () => {
+    requests += 1;
+    return `00000000-0000-4000-8000-${String(requests).padStart(12, "0")}`;
+  };
+  const choice = { isStaffs: false };
+
+  for (let step = 0; step < 6; step += 1) {
+    const finish = interruptOnce(a, pick, note);
+    const press = () => a.pay({ requestId: newRequest() });
+    const kind = pick(5);
+    let given: Reply[] = [];
+    if (kind === 0) {
+      // biome-ignore lint/performance/noAwaitInLoops: each step builds on the last.
+      const reply = await a.staff.link(Math.max(1, Math.ceil((await due()) / 100 / (1 + pick(2)))));
+      note(reply.http === 200 ? "staff link" : "staff link refused");
+    } else if (kind === 1) {
+      given = await Promise.all([press(), press()]);
+    } else if (kind === 2) {
+      const { links } = await a.state();
+      const row = links[pick(links.length || 1)];
+      given = row ? [await a.status(row._id)] : [];
+    } else {
+      given = [await press()];
+    }
+    await finish();
+    const payable = await expectOnlyWhatIsDue(a, choice);
+    // The customer pays the page they were given, if it takes money.
+    const page = given.find((reply) => payable.some(({ id }) => id === linkIdOf(reply)));
+    if (page) {
+      note("given a page");
+      expect(page.payment?.amountMinor).toBeLessThanOrEqual(await due());
+      if (pick(2) === 0) {
+        note("paid");
+        a.cashfree.pay(linkIdOf(page));
+        await deliver(a, linkIdOf(page));
+        const { invoice } = await a.state();
+        expect(invoice.receivedAmount).toBeLessThanOrEqual(invoice.expectedAmount);
+      }
+    }
+    note("orders");
+  }
+}
+
+describe("random changes of the invoice in the middle of each step", () => {
+  const seen = new Map<string, number>();
+  test.each([0, 1, 2, 3])(
+    "part %i: nothing that can be paid asks for more than is due",
+    async (part) => {
+      const failures: string[] = [];
+      for (let seed = 1 + part; seed <= 400; seed += 4) {
+        vi.setSystemTime(NOW);
+        try {
+          // biome-ignore lint/performance/noAwaitInLoops: the runs share the clock.
+          await changedInTheMiddle(seed, seen);
+        } catch (error) {
+          failures.push(`seed ${seed}: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+      expect(failures.slice(0, 5)).toEqual([]);
+    },
+    120_000
+  );
+
+  test("2400 orders ran, and reached what they are here for", () => {
+    expect(seen.get("orders")).toBe(2400);
+    for (const what of [
+      "changed in the middle",
+      "cleaned up in the middle",
+      "given a page",
+      "paid",
+      "staff link",
+      "staff link refused",
+    ]) {
+      expect(seen.get(what) ?? 0, what).toBeGreaterThan(50);
     }
   });
 });

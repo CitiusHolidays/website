@@ -563,6 +563,20 @@ async function cancellationIsLogged(ctx: QueryCtx, link: Doc<"paymentLinks">) {
   );
 }
 
+/**
+ * Whether the invoice's open links, this one included, ask for more than is due at this moment. Asked
+ * in the transaction that writes a page down: a change of the invoice either came before, and is seen
+ * here, or comes after, and then its own clean-up finds the page at Cashfree.
+ */
+async function asksTooMuchNow(ctx: QueryCtx, { invoiceId }: Doc<"paymentLinks">) {
+  const [invoice, open] = await Promise.all([
+    ctx.db.get("invoices", invoiceId),
+    openLinksOf(ctx, invoiceId),
+  ]);
+  const asked = open.reduce((sum, { amountMinor }) => sum + amountMinor, 0);
+  return asked > Math.round((invoice?.balanceAmount ?? 0) * 100);
+}
+
 /** Server-only: Cashfree has the link, at this address. */
 export const recordCreated = mutation({
   args: { id: v.id("paymentLinks"), serverSecret: v.string(), url: v.string() },
@@ -573,9 +587,13 @@ export const recordCreated = mutation({
     if (!link.url) {
       await logLink(ctx, link, "created");
     }
-    return { status };
+    const tooMuch = status === "active" && (await asksTooMuchNow(ctx, link));
+    return tooMuch ? { status, tooMuch } : { status };
   },
-  returns: statusResult,
+  returns: statusResult.extend({
+    /** It can be paid, but not for what is due now: nobody may be given it. */
+    tooMuch: v.optional(v.boolean()),
+  }),
 });
 
 /** Why a create request brought no link. Only `busy` leaves the same request to be sent again. */

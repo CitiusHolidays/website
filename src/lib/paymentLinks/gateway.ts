@@ -34,6 +34,7 @@ import {
   type Operation,
   recordFound,
   recordNotCreated,
+  recordOpen,
   refusesAccount,
   save,
 } from "./linkAtCashfree";
@@ -176,6 +177,20 @@ function refusedAfterUnknown(error: CashfreeRequestError) {
       );
 }
 
+/** What became of a link that asked for too much by the time Cashfree had made it. */
+const OUTGROWN = {
+  closed:
+    "What this invoice still owes changed while the link was being made, so the link was closed and cannot be paid. Check the amount, then press the button again.",
+  paid: "What this invoice still owes changed while the link was being made, but the customer had already paid the link. Press Check status on it below.",
+  unknown:
+    "What this invoice still owes changed while the link was being made, and Cashfree did not confirm that the link is closed. The customer may still be able to pay it. Press Cancel link on it below.",
+} as const;
+
+async function closeOutgrown(session: LinkSession, link: KnownLink) {
+  const outcome = await closePage(session, link, { byStaff: true });
+  return new Stop(409, OUTGROWN[outcome], { newRequest: outcome !== "unknown" });
+}
+
 async function create(session: LinkSession, request: Request) {
   const read = await readJsonBodyWithinLimit(request, PAYMENT_LINK_BODY_LIMIT_BYTES);
   const body = read.ok && "value" in read ? parsePaymentLinkRequest(read.value) : null;
@@ -195,6 +210,14 @@ async function create(session: LinkSession, request: Request) {
     });
   }
   if (prepared.status !== "creating") {
+    const { url } = prepared;
+    if (
+      prepared.status === "active" &&
+      url &&
+      (await save("create", link, () => recordOpen(session, link, url))).tooMuch
+    ) {
+      throw await closeOutgrown(session, link);
+    }
     return { id: prepared.id, status: prepared.status, url: prepared.url };
   }
 
@@ -214,6 +237,9 @@ async function create(session: LinkSession, request: Request) {
   );
   switch (made.kind) {
     case "made":
+      if (made.tooMuch) {
+        throw await closeOutgrown(session, link);
+      }
       return { id: prepared.id, status: made.status, url: made.url };
     case "busy":
       throw new Stop(503, MESSAGES.busy);
@@ -274,7 +300,13 @@ async function check(session: LinkSession, id: string): Promise<PaymentLinkRespo
     const message = missingMessage(status);
     return status === "active" ? { finding: "unknown", message, status } : { message, status };
   }
-  const status = await save("check", link, () => recordFound(session, link, lookup.link));
+  const { status, tooMuch } = await save("check", link, () =>
+    recordFound(session, link, lookup.link)
+  );
+  if (tooMuch && link.status === "creating") {
+    // Only now is it known that Cashfree made it: a clean-up before this could not close it.
+    throw await closeOutgrown(session, link);
+  }
   if (status === "active" && lookup.link.paidMinor === 0 && link.expiresAt <= Date.now()) {
     return { message: MESSAGES.stillOpen, status };
   }
@@ -331,7 +363,7 @@ async function cancel(session: LinkSession, id: string) {
       "Cashfree did not confirm it, so the link may still be open. Press Cancel link again."
     );
   }
-  const status = await save("cancel", link, () =>
+  const { status } = await save("cancel", link, () =>
     recordFound(session, link, lookup.link, { byStaff: true })
   );
   if (status === "active") {

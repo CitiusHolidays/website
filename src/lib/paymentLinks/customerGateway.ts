@@ -25,6 +25,7 @@ import {
   notifyUrl,
   recordFound,
   recordNotCreated,
+  recordOpen,
   refusesAccount,
   save,
 } from "./linkAtCashfree";
@@ -142,7 +143,10 @@ async function openSession(request: Request, deps: PaymentLinkDeps): Promise<Lin
 type Step = FunctionReturnType<typeof api.customerPayments.prepareMyPayment>;
 type StepOf<Kind extends Step["kind"]> = Extract<Step, { kind: Kind }>;
 
-/** The page is there already. Null when Cashfree has closed it, which is written down first. */
+/**
+ * The page is there already. Null when Cashfree has closed it, or when the invoice changed while we
+ * asked: the next round then settles it. Either is written down first.
+ */
 async function giveOpenPage(session: LinkSession, { link, madeBy, url }: StepOf<"open">) {
   const lookup = await lookUpLink(session.call, link);
   if (wasPaid(lookup)) {
@@ -157,7 +161,18 @@ async function giveOpenPage(session: LinkSession, { link, madeBy, url }: StepOf<
     return null;
   }
   // Without an answer it is still the same page, and it can be paid once only.
-  return { link, madeBy, url };
+  const { status, tooMuch } = await save("check", link, () => recordOpen(session, link, url));
+  return status === "active" && !tooMuch ? { link, madeBy, url } : null;
+}
+
+/** Closes a page that asks for too much. One that is still open, or was paid, ends the request. */
+async function endPage(session: LinkSession, link: KnownLink) {
+  const outcome = await closePage(session, link);
+  if (outcome !== "closed") {
+    throw outcome === "paid"
+      ? new Refused("payment_processing", link.id)
+      : new Refused("payment_unconfirmed");
+  }
 }
 
 /**
@@ -190,12 +205,7 @@ async function settleEarlierLink(
   if (!link.cancelIfOpen) {
     return true;
   }
-  const outcome = await closePage(session, link);
-  if (outcome !== "closed") {
-    throw outcome === "paid"
-      ? new Refused("payment_processing", link.id)
-      : new Refused("payment_unconfirmed");
-  }
+  await endPage(session, link);
   return false;
 }
 
@@ -223,7 +233,10 @@ async function settleEarlierLinks(session: LinkSession, { links }: StepOf<"settl
   });
 }
 
-/** Asks Cashfree for a new page. Null when it turns out to be closed already. */
+/**
+ * Asks Cashfree for a new page. Null when it is closed already, or closed here because the invoice
+ * changed while Cashfree was making it: staff's own clean-up may have come before the page did.
+ */
 async function openNewPage(session: LinkSession, step: StepOf<"create">) {
   const { customerEmail, customerName, customerPhone, link, purpose } = step;
   const returnUrl = new URL(RETURN_PATH, session.webhookUrl);
@@ -245,6 +258,10 @@ async function openNewPage(session: LinkSession, step: StepOf<"create">) {
   );
   switch (made.kind) {
     case "made":
+      if (made.tooMuch) {
+        await endPage(session, link);
+        return null;
+      }
       return made.status === "active" ? { link, madeBy: "customer" as const, url: made.url } : null;
     case "refused":
       throw new Refused(refusesAccount(made.error) ? "payments_off" : "provider_refused");
@@ -313,21 +330,30 @@ const PAYMENT_MESSAGES = {
 async function lookAtOpenPayment(
   session: LinkSession,
   link: KnownLink,
-  mustClose: boolean
+  {
+    madeBy,
+    mustClose,
+    url,
+  }: { madeBy: "citius" | "customer"; mustClose: boolean; url: string | null }
 ): Promise<{ canPay: boolean; state: "failed" | "processing" | "waiting" }> {
   const lookup = await lookUpLink(session.call, link);
   if (wasPaid(lookup)) {
     return { canPay: false, state: "processing" };
   }
   if (lookup.kind !== "found") {
-    return { canPay: lookup.kind === "no_answer", state: "waiting" };
+    const now =
+      lookup.kind === "no_answer" && url
+        ? await save("check", link, () => recordOpen(session, link, url))
+        : null;
+    return { canPay: now?.status === "active" && !now.tooMuch, state: "waiting" };
   }
-  await save("check", link, () => recordFound(session, link, lookup.link));
+  const { tooMuch } = await save("check", link, () => recordFound(session, link, lookup.link));
   if (lookup.link.status !== "ACTIVE") {
     return { canPay: false, state: "failed" };
   }
-  if (!mustClose) {
-    return { canPay: true, state: "waiting" };
+  // A link from staff that asks for too much is theirs to cancel (customerPayments:mustClose).
+  if (!(mustClose || (tooMuch && madeBy === "customer"))) {
+    return { canPay: !tooMuch, state: "waiting" };
   }
   const outcome = await closePage(session, link);
   const states = { closed: "failed", paid: "processing", unknown: "waiting" } as const;
@@ -371,7 +397,11 @@ async function describePayment(session: LinkSession, paymentId: string) {
     const link = { amountMinor: payment.amountMinor, id: payment.paymentId, linkId };
     const { canPay, state } =
       payment.state === "waiting"
-        ? await lookAtOpenPayment(session, link, mustClose)
+        ? await lookAtOpenPayment(session, link, {
+            madeBy: payment.madeBy,
+            mustClose,
+            url: payment.openUrl,
+          })
         : await lookAtClosedPayment(session, link);
     return {
       payment: {

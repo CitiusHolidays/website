@@ -81,21 +81,30 @@ export function notifyUrl(env: NodeJS.ProcessEnv) {
   return origin.startsWith("https://") ? `${origin}${WEBHOOK_PATH}` : null;
 }
 
+/** Writes down that the page is there, and says whether it asks for too much by now. */
+export async function recordOpen(
+  { send, serverSecret, transport }: LinkSession,
+  link: KnownLink,
+  url: string
+) {
+  return await send(
+    api.crm.paymentLinks.recordCreated,
+    { id: link.id, serverSecret, url },
+    transport
+  );
+}
+
 export async function recordFound(
   session: LinkSession,
   link: KnownLink,
   found: FoundLink,
   /** The staff member asked for the cancelling, so the activity log names them. */
   { byStaff = false } = {}
-): Promise<PaymentLinkStatus> {
+): Promise<{ status: PaymentLinkStatus; tooMuch?: boolean }> {
   const { send, serverSecret, transport } = session;
-  const created = await send(
-    api.crm.paymentLinks.recordCreated,
-    { id: link.id, serverSecret, url: found.url },
-    transport
-  );
+  const created = await recordOpen(session, link, found.url);
   if (found.status !== "CANCELLED" && found.status !== "EXPIRED") {
-    return created.status;
+    return created;
   }
   const closed = await send(
     api.crm.paymentLinks.recordStatus,
@@ -107,7 +116,7 @@ export async function recordFound(
     },
     transport
   );
-  return closed.status;
+  return { status: closed.status };
 }
 
 export async function recordNotCreated(
@@ -137,7 +146,8 @@ const provesRefusal = (error: CashfreeRequestError) =>
 export type MadeLink =
   /** Too busy to read the request. Nothing was made, and the same request can be sent again. */
   | { kind: "busy" }
-  | { kind: "made"; status: PaymentLinkStatus; url: string }
+  /** With `tooMuch` the invoice changed meanwhile: close it, and give it to nobody. */
+  | { kind: "made"; status: PaymentLinkStatus; tooMuch?: boolean; url: string }
   /** It may or may not exist. The same request can be sent again. */
   | { kind: "no_answer" }
   /** The link is `failed` and is never sent again. */
@@ -218,6 +228,6 @@ export async function makeLink(
     found = lookup.link;
   }
   const made = found;
-  const status = await save("create", link, () => recordFound(session, link, made));
-  return { kind: "made", status, url: made.url };
+  const saved = await save("create", link, () => recordFound(session, link, made));
+  return { ...saved, kind: "made", url: made.url };
 }
