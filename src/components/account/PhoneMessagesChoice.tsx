@@ -104,10 +104,11 @@ function Ticks({
   const choose = useMutation(api.customerPhoneAgreements.chooseMine);
   const all = [...agreed, ...open];
   const stopping = answer?.kind === "stop";
-  const stop = () => choose({ choice: { kind: "stop" }, wording: PHONE_MESSAGE_WORDING });
+  const stop = () => choose({ choice: { kind: "stop" }, phone, wording: PHONE_MESSAGE_WORDING });
   const agree = () =>
     choose({
       choice: { channel, kind: "agree", travellerIds: open.map(({ travellerId }) => travellerId) },
+      phone,
       wording: PHONE_MESSAGE_WORDING,
     });
   return (

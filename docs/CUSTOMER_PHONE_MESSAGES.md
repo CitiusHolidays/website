@@ -52,6 +52,11 @@ While the switch is on, there are these places, all in `convex/customerPhoneAgre
 traveller only once they joined the trip in the app, and invites skip people who have. Their own tick
 counts for an invite after their access was ended, and for later kinds of message.
 
+**A choice counts for the exact number it was made for.** The tick and the staff form send that whole
+number with it. If another one is saved by then, also one that ends in the same digits, nothing is
+recorded and the person is told to look again. Staff who may record get the whole number for this,
+which the traveller's record already shows them; others get its last four digits.
+
 Each yes keeps the version of the words shown (`convex/lib/phoneMessageWording.ts`). To change the
 words, raise the version; a yes to words no longer shown is refused. `agreedAt` is when the person said
 yes, in milliseconds. A time in the future is refused, and so is one from before a stop. A minor

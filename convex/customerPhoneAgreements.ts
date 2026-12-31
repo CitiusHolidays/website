@@ -234,8 +234,8 @@ function requireWording(wording: string) {
 }
 
 /**
- * The caller ticks or clears the box. It is for the number saved in their own profile, and only for
- * the Travellers they are themselves. A yes counts for the trips they were shown, so one they joined
+ * The caller ticks or clears the box. It is for the number the box was shown for, which has to be the
+ * one saved in their own profile still, and only for the Travellers they are themselves. A yes counts for the trips they were shown, so one they joined
  * meanwhile still asks. A stop is the number's, and works while phone messages are switched off too.
  */
 export const chooseMine = mutation({
@@ -248,9 +248,11 @@ export const chooseMine = mutation({
       }),
       v.object({ kind: v.literal("stop") })
     ),
+    /** The number the box was shown for. The choice counts for no other one. */
+    phone: v.string(),
     wording: v.string(),
   },
-  handler: async (ctx, { choice, wording }) => {
+  handler: async (ctx, { choice, phone, wording }) => {
     const { identityIds, travellers } = await myTravellers(ctx);
     const profiles = await Promise.all(
       identityIds.map((authUserId) =>
@@ -263,6 +265,10 @@ export const chooseMine = mutation({
     const reach = reachable(profiles.find(Boolean)?.phoneNumber);
     if (reach.problem !== null) {
       throw new ConvexError("PHONE_NOT_REACHABLE");
+    }
+    const shownFor = reachable(phone);
+    if (shownFor.problem !== null || shownFor.number !== reach.number) {
+      throw new ConvexError("PHONE_NUMBER_CHANGED");
     }
     const { agreed, open } = await standingOn(ctx, travellers, reach);
     if (agreed.length + open.length === 0) {
@@ -330,6 +336,7 @@ export const getForTraveller = query({
         ...base,
         channel: null,
         given: null,
+        phone: "",
         phoneEnding: "",
         problem: reach.problem,
         state: "none" as const,
@@ -359,6 +366,7 @@ export const getForTraveller = query({
       ...base,
       channel: reach.channel,
       given: row ? { at: row.at, place: row.place, recordedByName: recorder?.name ?? null } : null,
+      phone: base.canRecord ? reach.number : "",
       phoneEnding: phoneEnding(reach.number),
       problem: null,
       state,
@@ -378,6 +386,11 @@ export const getForTraveller = query({
         })
       ),
       isMinor: v.boolean(),
+      /**
+       * The whole number, for a form to send back with what it was filled in for. Only for those who
+       * may record, who already read it on the traveller's record. "" for others.
+       */
+      phone: v.string(),
       /** The last digits of the number, or "" without one we may message. */
       phoneEnding: v.string(),
       problem: v.union(
@@ -392,7 +405,7 @@ export const getForTraveller = query({
   ),
 });
 
-async function travellerToRecord(ctx: MutationCtx, rawId: string, seenEnding: string) {
+async function travellerToRecord(ctx: MutationCtx, rawId: string, seenPhone: string) {
   const access = await requireStaff(ctx, PERMISSIONS.MANAGE_TRAVELLERS);
   if (!access.staffId) {
     throw new ConvexError("FORBIDDEN");
@@ -402,16 +415,18 @@ async function travellerToRecord(ctx: MutationCtx, rawId: string, seenEnding: st
     throw new ConvexError("Traveller not found");
   }
   const reach = reachable(traveller.contactNo);
-  if (reach.problem !== null || phoneEnding(reach.number) !== seenEnding) {
-    throw new ConvexError("This traveller's number changed. Check it with them and try again");
+  if (reach.problem !== null || reach.number !== seenPhone) {
+    throw new ConvexError(
+      "This traveller's number changed, so nothing was recorded. Close this form, check the number with them and record it again"
+    );
   }
   return { access, reach, staffId: access.staffId, traveller };
 }
 
 const recordArgs = {
   how: howValidator,
-  /** The last digits of the number the screen showed, so that a yes never lands on a newer one. */
-  phoneEnding: v.string(),
+  /** The number the form was opened for, whole: a newer one can end in the same digits. */
+  phone: v.string(),
   travellerId: v.string(),
 };
 
@@ -427,7 +442,7 @@ export const recordForTraveller = mutation({
     const { access, reach, staffId, traveller } = await travellerToRecord(
       ctx,
       args.travellerId,
-      args.phoneEnding
+      args.phone
     );
     requireWording(args.wording);
     if (args.channel !== reach.channel || !(await phoneMessagesAreOn(ctx))) {
@@ -470,7 +485,7 @@ export const withdrawForTraveller = mutation({
     const { access, reach, staffId, traveller } = await travellerToRecord(
       ctx,
       args.travellerId,
-      args.phoneEnding
+      args.phone
     );
     await recordPhoneStop(ctx, {
       at: Date.now(),

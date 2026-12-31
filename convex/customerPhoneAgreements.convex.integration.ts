@@ -56,8 +56,12 @@ async function trip({ switchedOn = true } = {}) {
     });
   });
   const later = () => vi.setSystemTime(Date.now() + 2000);
-  const shown = (who: "asha" | "ravi", phone = PHONE) =>
-    actor(t, who).query(api.customerPhoneAgreements.getMine, { phone });
+  /** The number each screen showed last. What is chosen there is sent with it, as the screens do. */
+  const seen = { asha: PHONE, ravi: PHONE, staff: NUMBER };
+  const shown = (who: "asha" | "ravi", phone = PHONE) => {
+    seen[who] = phone;
+    return actor(t, who).query(api.customerPhoneAgreements.getMine, { phone });
+  };
   /** The same, with only whether any trip counts as agreed. */
   const mine = async (who: "asha" | "ravi", phone = PHONE) => {
     const answer = await shown(who, phone);
@@ -76,6 +80,7 @@ async function trip({ switchedOn = true } = {}) {
     later();
     await actor(t, who).mutation(api.customerPhoneAgreements.chooseMine, {
       choice: agree ? { channel: "whatsapp", kind: "agree", travellerIds } : { kind: "stop" },
+      phone: seen[who],
       wording: WORDING,
     });
   };
@@ -99,14 +104,17 @@ async function trip({ switchedOn = true } = {}) {
       return answer;
     });
   const staff = actor(t, "ops-head");
-  const forTraveller = (travellerId: Id<"travellers">) =>
-    staff.query(api.customerPhoneAgreements.getForTraveller, { travellerId });
+  const forTraveller = async (travellerId: Id<"travellers">) => {
+    const answer = await staff.query(api.customerPhoneAgreements.getForTraveller, { travellerId });
+    seen.staff = answer?.phone || seen.staff;
+    return answer;
+  };
   const record = (travellerId: Id<"travellers">, agreedAt = Date.now()) =>
     staff.mutation(api.customerPhoneAgreements.recordForTraveller, {
       agreedAt,
       channel: "whatsapp",
       how: "phone_call",
-      phoneEnding: "0001",
+      phone: seen.staff,
       travellerId,
       wording: WORDING,
     });
@@ -196,6 +204,7 @@ describe("a customer's own tick", () => {
     await expect(
       t.mutation(api.customerPhoneAgreements.chooseMine, {
         choice: { channel: "whatsapp", kind: "agree", travellerIds: [] },
+        phone: PHONE,
         wording: WORDING,
       })
     ).rejects.toThrow("PHONE_NOT_REACHABLE");
@@ -211,6 +220,7 @@ describe("a customer's own tick", () => {
     await expect(
       actor(t, "asha").mutation(api.customerPhoneAgreements.chooseMine, {
         choice: { channel: "whatsapp", kind: "agree", travellerIds: [] },
+        phone: PHONE,
         wording: "2020-01-01",
       })
     ).rejects.toThrow("PHONE_WORDING_CHANGED");
@@ -318,7 +328,7 @@ describe("a yes that staff record", () => {
     const stoppedAt = Date.now();
     await staff.mutation(api.customerPhoneAgreements.withdrawForTraveller, {
       how: "email",
-      phoneEnding: "0001",
+      phone: NUMBER,
       travellerId: meera,
     });
     expect(await forTraveller(meera)).toMatchObject({ given: null, state: "stopped" });
@@ -338,7 +348,7 @@ describe("a yes that staff record", () => {
         agreedAt: NOW,
         channel: "whatsapp",
         how: "in_person",
-        phoneEnding: "0001",
+        phone: NUMBER,
         travellerId: meera,
         wording: WORDING,
       });
@@ -366,4 +376,136 @@ test("one contact is kept for a number, however it was typed", async () => {
   await record(meera);
   const contacts = await t.run((ctx) => ctx.db.query("customerPhoneContacts").collect());
   expect(contacts.map(({ phone }) => phone)).toEqual([NUMBER]);
+});
+
+test("independent probe: a customer's tick cannot land on a replacement profile number", async () => {
+  const a = await trip();
+  const replacement = "+919999900009";
+  const user = actor(a.t, "asha");
+  const shown = await a.shown("asha");
+  expect(shown?.open).toHaveLength(1);
+  expect(shown?.channel).toBe("whatsapp");
+  // The original tab already saved its profile, but has not sent the tick yet.
+  // Meanwhile the traveller record and the profile in another tab move to the new number.
+  await a.t.run((ctx) =>
+    ctx.db.patch("travellers", a.travellerOf.asha, { contactNo: replacement })
+  );
+  await user.mutation(api.userProfiles.updateMyProfile, { name: "Asha", phoneNumber: replacement });
+  await a
+    .choose(
+      "asha",
+      true,
+      shown?.open.map(({ travellerId }) => travellerId)
+    )
+    .catch(() => null);
+  expect((await a.shown("asha", replacement))?.agreed).toEqual([]);
+});
+
+test("independent probe: staff's open form cannot record a yes for a replacement number", async () => {
+  const a = await trip();
+  expect(await a.forTraveller(a.meera)).toMatchObject({ phoneEnding: "0001", state: "none" });
+  await a.t.run((ctx) => ctx.db.patch("travellers", a.meera, { contactNo: "+919888800001" }));
+  await a.record(a.meera).catch(() => null);
+  expect(await a.forTraveller(a.meera)).toMatchObject({ state: "none" });
+});
+
+describe("a choice counts for the number it was made for", () => {
+  const NEWER = "+919888800001";
+
+  test("a stop from an old form stops nobody on the newer number, and says why", async () => {
+    const a = await trip();
+    await a.forTraveller(a.meera);
+    await a.t.run((ctx) => ctx.db.patch("travellers", a.meera, { contactNo: NEWER }));
+    await expect(a.record(a.meera)).rejects.toThrow("nothing was recorded");
+    await expect(
+      a.staff.mutation(api.customerPhoneAgreements.withdrawForTraveller, {
+        how: "email",
+        phone: NUMBER,
+        travellerId: a.meera,
+      })
+    ).rejects.toThrow("nothing was recorded");
+    await a.t.run(async (ctx) => {
+      const [profile] = await ctx.db.query("userProfiles").collect();
+      if (profile) {
+        await ctx.db.patch("userProfiles", profile._id, { phoneNumber: NEWER });
+      }
+    });
+    await expect(a.choose("asha", true)).rejects.toThrow("PHONE_NUMBER_CHANGED");
+    await expect(a.choose("asha", false)).rejects.toThrow("PHONE_NUMBER_CHANGED");
+    expect(await a.t.run((ctx) => ctx.db.query("customerPhoneConsents").collect())).toEqual([]);
+  });
+
+  test("random orders of showing, changing numbers and choosing put no yes on another number", async () => {
+    const NUMBERS = [NUMBER, NEWER, "+919999900009", "+919777700009"];
+    const kept = { orders: 0, recorded: 0, refused: 0 };
+    for (let run = 1; run <= 300; run += 1) {
+      let state = run;
+      const pick = (sides: number) => {
+        state = (state * 48_271) % 2_147_483_647;
+        return state % sides;
+      };
+      const number = () => NUMBERS[pick(NUMBERS.length)] ?? NUMBER;
+      const a = await trip();
+      const yeses = () =>
+        a.t.run(async (ctx) => {
+          const rows = await ctx.db.query("customerPhoneConsents").collect();
+          const said = rows.filter(({ action }) => action === "agreed");
+          return await Promise.all(
+            said.map(async ({ contactId }) => {
+              const contact = await ctx.db.get("customerPhoneContacts", contactId);
+              return contact?.phone;
+            })
+          );
+        });
+      const change = async () => {
+        const next = number();
+        const who = pick(2) === 0 ? a.travellerOf.asha : a.meera;
+        if (pick(3) > 0) {
+          await a.t.run((ctx) => ctx.db.patch("travellers", who, { contactNo: next }));
+        }
+        if (pick(3) > 0) {
+          await actor(a.t, "asha").mutation(api.userProfiles.updateMyProfile, {
+            name: "Asha",
+            phoneNumber: next,
+          });
+        }
+      };
+      for (let step = 0; step < 8; step += 1) {
+        const before = await yeses();
+        let chosenFor: string | undefined;
+        let sent: Promise<unknown>;
+        if (pick(2) === 0) {
+          chosenFor = number();
+          const open = (await a.shown("asha", chosenFor))?.open ?? [];
+          await change();
+          sent = a.choose(
+            "asha",
+            true,
+            open.map(({ travellerId }) => travellerId)
+          );
+        } else {
+          chosenFor = (await a.forTraveller(a.meera))?.phone;
+          await change();
+          a.later();
+          sent = a.record(a.meera);
+        }
+        const went = await sent.then(
+          () => true,
+          () => false
+        );
+        const added = (await yeses()).slice(before.length);
+        kept.orders += 1;
+        kept.recorded += added.length;
+        kept.refused += went ? 0 : 1;
+        expect(new Set(added).size, `run ${run}`).toBeLessThanOrEqual(1);
+        expect(
+          added.every((phone) => phone === chosenFor),
+          `run ${run}`
+        ).toBe(true);
+      }
+    }
+    expect(kept.orders).toBe(2400);
+    expect(kept.recorded).toBeGreaterThan(100);
+    expect(kept.refused).toBeGreaterThan(100);
+  }, 120_000);
 });

@@ -1,5 +1,6 @@
 "use client";
 
+import { ConvexError } from "convex/values";
 import { m } from "motion/react";
 import { useReducer, useRef, useState } from "react";
 import { Button } from "@/components/ui/application-button";
@@ -65,26 +66,30 @@ async function putProfile(name, phoneNumber) {
   }
 }
 
-// The choice belongs to the number that was just saved. The profile is saved either way.
+const ANSWER_NOT_SAVED =
+  "Your details are saved, but your choice about phone messages is not. Edit your details and choose again.";
+const NUMBER_CHANGED =
+  "Your phone number was changed somewhere else, so your choice about phone messages was not saved. Load this page again, check your number and choose again.";
+
+// The choice belongs to the number that was just saved. The profile is saved either way. Returns
+// what to say when the choice is not.
 async function saveMessagesAnswer(answer, phoneNumber) {
   if (answer?.phone.trim() !== phoneNumber) {
-    return true;
+    return null;
   }
   try {
     await answer.save();
-    return true;
-  } catch {
-    return false;
+    return null;
+  } catch (error) {
+    return error instanceof ConvexError && error.data === "PHONE_NUMBER_CHANGED"
+      ? NUMBER_CHANGED
+      : ANSWER_NOT_SAVED;
   }
 }
 
-function savedAlert({ answerSaved, ended }) {
-  if (!answerSaved) {
-    return {
-      message:
-        "Your details are saved, but your choice about phone messages is not. Edit your details and choose again.",
-      type: "error",
-    };
+function savedAlert({ answerProblem, ended }) {
+  if (answerProblem) {
+    return { message: answerProblem, type: "error" };
   }
   return {
     message: ended
@@ -184,7 +189,7 @@ export function AccountProfilePanel({ phoneMessages = false, user }) {
     savingRef.current = true;
     dispatch({ patch: { isSavingProfile: true, profileAlert: null }, type: "patch" });
     const result = await putProfile(trimmedName, trimmedPhone);
-    const answerSaved = !result.ok || (await saveMessagesAnswer(messagesAnswer, trimmedPhone));
+    const answerProblem = result.ok ? await saveMessagesAnswer(messagesAnswer, trimmedPhone) : null;
     savingRef.current = false;
 
     if (!result.ok) {
@@ -206,7 +211,7 @@ export function AccountProfilePanel({ phoneMessages = false, user }) {
       patch: {
         isEditingProfile: false,
         isSavingProfile: false,
-        profileAlert: savedAlert({ answerSaved, ended: result.phoneMessagesEnded }),
+        profileAlert: savedAlert({ answerProblem, ended: result.phoneMessagesEnded }),
         profileForm: {
           name: result.user?.name || "",
           phoneNumber: result.user?.phoneNumber || "",

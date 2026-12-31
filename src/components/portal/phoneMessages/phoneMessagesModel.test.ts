@@ -14,6 +14,7 @@ const AGREED: Agreement = {
   channel: "whatsapp",
   given: { at: NOW, place: "staff_phone_call", recordedByName: "Asha" },
   isMinor: false,
+  phone: "+919999900001",
   phoneEnding: "0001",
   problem: null,
   state: "agreed",

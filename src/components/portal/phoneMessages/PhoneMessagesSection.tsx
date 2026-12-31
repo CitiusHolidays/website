@@ -7,7 +7,7 @@ import { useEffect, useRef } from "react";
 import { mapMutationError } from "@/lib/portal/runMutation";
 import { useTrackedQuery } from "@/lib/portal/trackedConvexSubscriptions";
 import { RecordSection } from "../record/RecordSection";
-import type { RecordSave } from "../record/recordSave";
+import type { RecordSave, RecordValues } from "../record/recordSave";
 import type { RecordWorkspace } from "../record/recordTypes";
 import {
   type Agreement,
@@ -45,8 +45,8 @@ export function PhoneMessagesSection(props: SectionProps) {
 function Agreed({ agreement, fullName, id, toast }: SectionProps & { agreement: Agreement }) {
   const record = useMutation(api.customerPhoneAgreements.recordForTraveller);
   const withdraw = useMutation(api.customerPhoneAgreements.withdrawForTraveller);
-  const { canRecord, channel, isMinor, phoneEnding, state } = agreement;
-  const reach = canRecord && channel && phoneEnding ? { channel, phoneEnding } : null;
+  const { canRecord, channel, isMinor, phone, state } = agreement;
+  const reach = canRecord && channel && phone ? { channel, phone } : null;
 
   const sectionRef = useRef<HTMLDivElement>(null);
   /** A save of this person's own is changing the state, and with it the form that has the focus. */
@@ -70,13 +70,22 @@ function Agreed({ agreement, fullName, id, toast }: SectionProps & { agreement: 
       return { error: mapMutationError(error, "Unable to save."), ok: false as const };
     }
   };
+  /** The number the form was opened for, not the one that may have replaced it since. */
+  const openedFor = (opened: RecordValues) => opened.phone ?? "";
   const saveYes: RecordSave = async (patch, opened) => {
     const read = readYes({ ...opened, ...patch }, Date.now());
     if ("fieldErrors" in read || !reach) {
       return { fieldErrors: "fieldErrors" in read ? read.fieldErrors : {}, ok: false };
     }
     return await send(
-      () => record({ ...read, ...reach, travellerId: id, wording: PHONE_MESSAGE_WORDING }),
+      () =>
+        record({
+          ...read,
+          channel: reach.channel,
+          phone: openedFor(opened),
+          travellerId: id,
+          wording: PHONE_MESSAGE_WORDING,
+        }),
       "Agreement recorded"
     );
   };
@@ -90,18 +99,18 @@ function Agreed({ agreement, fullName, id, toast }: SectionProps & { agreement: 
       return { fieldErrors, ok: false };
     }
     return await send(
-      () => withdraw({ how, phoneEnding: reach.phoneEnding, travellerId: id }),
+      () => withdraw({ how, phone: openedFor(opened), travellerId: id }),
       "Phone messages stopped"
     );
   };
 
   const yes = { actionLabel: "Record a yes", fields: yesFields(fullName), save: saveYes };
-  const stop = { actionLabel: "Withdraw", fields: stopFields, save: saveStop, values: { how: "" } };
-  let edit: typeof stop | (typeof yes & { values: ReturnType<typeof emptyYes> }) | undefined;
+  const stop = { actionLabel: "Withdraw", fields: stopFields, save: saveStop };
+  let edit: ((typeof stop | typeof yes) & { values: RecordValues }) | undefined;
   if (reach && state === "agreed") {
-    edit = stop;
+    edit = { ...stop, values: { how: "", phone } };
   } else if (reach && !isMinor) {
-    edit = { ...yes, values: emptyYes() };
+    edit = { ...yes, values: { ...emptyYes(), phone } };
   }
   const standing = standingText(agreement);
   return (
