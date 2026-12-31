@@ -407,17 +407,16 @@ exports[`workspace subscriptions: hotels with room counts 1`] = `
   "loaded": {
     "automaticLoads": [
       "crm/jobCards:listPage 50",
-      "crm/travellers:listPage 50",
+      "crm/travellers:listPage 100",
       "crm/ops:listHotels 50",
     ],
     "manualLoads": [
       "crm/ops:listHotels 50",
-      "crm/travellers:listPage 50",
       "crm/ops:listHotels 50",
       "crm/jobCards:listPage 50",
       "crm/travellers:listPage 50",
       "crm/jobCards:listPage 50",
-      "crm/travellers:listPage 50",
+      "crm/travellers:listPage 100",
       "crm/ops:listHotels 50",
     ],
     "returned": "accountsJobCardCreators:undefined activity:undefined approvals:undefined dialogTeam[0] dropdowns:undefined emailDeliverySummaries:undefined expenses:undefined financeOverview:undefined flightItinerary:undefined focusedJobCard:undefined focusedProposal:undefined focusedQuery:undefined hotels[1] invoices:undefined jobCardDeletionOperations:undefined jobCards[1] leaveBalances:undefined leaveHeadApproverCandidates:undefined leaves:undefined notifications:undefined pagination:set passengerExportOperations:undefined passengerImportOperations:undefined pipelineFilters:null pnrs:undefined proposals:undefined queries:undefined queryCalendarFilters:null queryDeepLinkDetail:null reports:undefined roomCountSummary:set rowsRequest:set rowsUpdating:false searchPreparing:false seats:undefined staff:undefined team[0] ticketDashboard:undefined tickets:undefined tourManagers:undefined travellers[1] travellersWithoutVisa:undefined visas:undefined",
@@ -444,17 +443,16 @@ exports[`workspace subscriptions: hotels with room counts 1`] = `
   "searchReady": {
     "automaticLoads": [
       "crm/jobCards:listPage 50",
-      "crm/travellers:listPage 50",
+      "crm/travellers:listPage 100",
       "crm/ops:listHotels 50",
     ],
     "manualLoads": [
       "crm/ops:listHotels 50",
-      "crm/travellers:listPage 50",
       "crm/ops:listHotels 50",
       "crm/jobCards:listPage 50",
       "crm/travellers:listPage 50",
       "crm/jobCards:listPage 50",
-      "crm/travellers:listPage 50",
+      "crm/travellers:listPage 100",
       "crm/ops:listHotels 50",
     ],
     "returned": "accountsJobCardCreators:undefined activity:undefined approvals:undefined dialogTeam[0] dropdowns:undefined emailDeliverySummaries:undefined expenses:undefined financeOverview:undefined flightItinerary:undefined focusedJobCard:undefined focusedProposal:undefined focusedQuery:undefined hotels[1] invoices:undefined jobCardDeletionOperations:undefined jobCards[1] leaveBalances:undefined leaveHeadApproverCandidates:undefined leaves:undefined notifications:undefined pagination:set passengerExportOperations:undefined passengerImportOperations:undefined pipelineFilters:null pnrs:undefined proposals:undefined queries:undefined queryCalendarFilters:null queryDeepLinkDetail:null reports:undefined roomCountSummary:set rowsRequest:set rowsUpdating:false searchPreparing:false seats:undefined staff:undefined team[0] ticketDashboard:undefined tickets:undefined tourManagers:undefined travellers[1] travellersWithoutVisa:undefined visas:undefined",
@@ -772,14 +770,13 @@ exports[`workspace subscriptions: passenger import modal 1`] = `
   "loaded": {
     "automaticLoads": [
       "crm/jobCards:listPage 50",
-      "crm/travellers:listPage 50",
+      "crm/travellers:listPage 100",
     ],
     "manualLoads": [
-      "crm/travellers:listPage 50",
       "crm/jobCards:listPage 50",
       "crm/travellers:listPage 50",
       "crm/jobCards:listPage 50",
-      "crm/travellers:listPage 50",
+      "crm/travellers:listPage 100",
     ],
     "returned": "accountsJobCardCreators:undefined activity:undefined approvals:undefined dialogTeam[0] dropdowns:undefined emailDeliverySummaries:undefined expenses:undefined financeOverview:undefined flightItinerary:undefined focusedJobCard:undefined focusedProposal:undefined focusedQuery:undefined hotels:undefined invoices:undefined jobCardDeletionOperations:undefined jobCards[1] leaveBalances:undefined leaveHeadApproverCandidates:undefined leaves:undefined notifications:undefined pagination:set passengerExportOperations:undefined passengerImportOperations:set pipelineFilters:null pnrs:undefined proposals:undefined queries:undefined queryCalendarFilters:null queryDeepLinkDetail:null reports:undefined roomCountSummary:undefined rowsRequest:set rowsUpdating:false searchPreparing:false seats:undefined staff:undefined team[0] ticketDashboard:undefined tickets:undefined tourManagers:undefined travellers[1] travellersWithoutVisa:undefined visas:undefined",
     "subscriptionCount": 42,
@@ -803,14 +800,13 @@ exports[`workspace subscriptions: passenger import modal 1`] = `
   "searchReady": {
     "automaticLoads": [
       "crm/jobCards:listPage 50",
-      "crm/travellers:listPage 50",
+      "crm/travellers:listPage 100",
     ],
     "manualLoads": [
-      "crm/travellers:listPage 50",
       "crm/jobCards:listPage 50",
       "crm/travellers:listPage 50",
       "crm/jobCards:listPage 50",
-      "crm/travellers:listPage 50",
+      "crm/travellers:listPage 100",
     ],
     "returned": "accountsJobCardCreators:undefined activity:undefined approvals:undefined dialogTeam[0] dropdowns:undefined emailDeliverySummaries:undefined expenses:undefined financeOverview:undefined flightItinerary:undefined focusedJobCard:undefined focusedProposal:undefined focusedQuery:undefined hotels:undefined invoices:undefined jobCardDeletionOperations:undefined jobCards[1] leaveBalances:undefined leaveHeadApproverCandidates:undefined leaves:undefined notifications:undefined pagination:set passengerExportOperations:undefined passengerImportOperations:set pipelineFilters:null pnrs:undefined proposals:undefined queries:undefined queryCalendarFilters:null queryDeepLinkDetail:null reports:undefined roomCountSummary:undefined rowsRequest:set rowsUpdating:false searchPreparing:false seats:undefined staff:undefined team[0] ticketDashboard:undefined tickets:undefined tourManagers:undefined travellers[1] travellersWithoutVisa:undefined visas:undefined",
     "subscriptionCount": 42,
@@ -828,14 +824,13 @@ exports[`workspace subscriptions: passport for a tour manager 1`] = `
   "loaded": {
     "automaticLoads": [
       "crm/jobCards:listPage 50",
-      "crm/travellers:listPage 50",
+      "crm/travellers:listPage 100",
     ],
     "manualLoads": [
-      "crm/travellers:listPage 50",
       "crm/jobCards:listPage 50",
       "crm/travellers:listPage 50",
       "crm/jobCards:listPage 50",
-      "crm/travellers:listPage 50",
+      "crm/travellers:listPage 100",
     ],
     "returned": "accountsJobCardCreators:undefined activity:undefined approvals:undefined dialogTeam[0] dropdowns:undefined emailDeliverySummaries:undefined expenses:undefined financeOverview:undefined flightItinerary:undefined focusedJobCard:undefined focusedProposal:undefined focusedQuery:undefined hotels:undefined invoices:undefined jobCardDeletionOperations:undefined jobCards[1] leaveBalances:undefined leaveHeadApproverCandidates:undefined leaves:undefined notifications:undefined pagination:set passengerExportOperations:undefined passengerImportOperations:undefined pipelineFilters:null pnrs:undefined proposals:undefined queries:undefined queryCalendarFilters:null queryDeepLinkDetail:null reports:undefined roomCountSummary:undefined rowsRequest:set rowsUpdating:false searchPreparing:false seats:undefined staff:undefined team[0] ticketDashboard:undefined tickets:undefined tourManagers:undefined travellers[1] travellersWithoutVisa:undefined visas:undefined",
     "subscriptionCount": 42,
@@ -857,14 +852,13 @@ exports[`workspace subscriptions: passport for a tour manager 1`] = `
   "searchReady": {
     "automaticLoads": [
       "crm/jobCards:listPage 50",
-      "crm/travellers:listPage 50",
+      "crm/travellers:listPage 100",
     ],
     "manualLoads": [
-      "crm/travellers:listPage 50",
       "crm/jobCards:listPage 50",
       "crm/travellers:listPage 50",
       "crm/jobCards:listPage 50",
-      "crm/travellers:listPage 50",
+      "crm/travellers:listPage 100",
     ],
     "returned": "accountsJobCardCreators:undefined activity:undefined approvals:undefined dialogTeam[0] dropdowns:undefined emailDeliverySummaries:undefined expenses:undefined financeOverview:undefined flightItinerary:undefined focusedJobCard:undefined focusedProposal:undefined focusedQuery:undefined hotels:undefined invoices:undefined jobCardDeletionOperations:undefined jobCards[1] leaveBalances:undefined leaveHeadApproverCandidates:undefined leaves:undefined notifications:undefined pagination:set passengerExportOperations:undefined passengerImportOperations:undefined pipelineFilters:null pnrs:undefined proposals:undefined queries:undefined queryCalendarFilters:null queryDeepLinkDetail:null reports:undefined roomCountSummary:undefined rowsRequest:set rowsUpdating:false searchPreparing:false seats:undefined staff:undefined team[0] ticketDashboard:undefined tickets:undefined tourManagers:undefined travellers[1] travellersWithoutVisa:undefined visas:undefined",
     "subscriptionCount": 42,
@@ -881,14 +875,13 @@ exports[`workspace subscriptions: passport for staff 1`] = `
   "loaded": {
     "automaticLoads": [
       "crm/jobCards:listPage 50",
-      "crm/travellers:listPage 50",
+      "crm/travellers:listPage 100",
     ],
     "manualLoads": [
-      "crm/travellers:listPage 50",
       "crm/jobCards:listPage 50",
       "crm/travellers:listPage 50",
       "crm/jobCards:listPage 50",
-      "crm/travellers:listPage 50",
+      "crm/travellers:listPage 100",
     ],
     "returned": "accountsJobCardCreators:undefined activity:undefined approvals:undefined dialogTeam[0] dropdowns:undefined emailDeliverySummaries:undefined expenses:undefined financeOverview:undefined flightItinerary:undefined focusedJobCard:undefined focusedProposal:undefined focusedQuery:undefined hotels:undefined invoices:undefined jobCardDeletionOperations:undefined jobCards[1] leaveBalances:undefined leaveHeadApproverCandidates:undefined leaves:undefined notifications:undefined pagination:set passengerExportOperations:undefined passengerImportOperations:undefined pipelineFilters:null pnrs:undefined proposals:undefined queries:undefined queryCalendarFilters:null queryDeepLinkDetail:null reports:undefined roomCountSummary:undefined rowsRequest:set rowsUpdating:false searchPreparing:false seats:undefined staff:undefined team[0] ticketDashboard:undefined tickets:undefined tourManagers:undefined travellers[1] travellersWithoutVisa:undefined visas:undefined",
     "subscriptionCount": 42,
@@ -910,14 +903,13 @@ exports[`workspace subscriptions: passport for staff 1`] = `
   "searchReady": {
     "automaticLoads": [
       "crm/jobCards:listPage 50",
-      "crm/travellers:listPage 50",
+      "crm/travellers:listPage 100",
     ],
     "manualLoads": [
-      "crm/travellers:listPage 50",
       "crm/jobCards:listPage 50",
       "crm/travellers:listPage 50",
       "crm/jobCards:listPage 50",
-      "crm/travellers:listPage 50",
+      "crm/travellers:listPage 100",
     ],
     "returned": "accountsJobCardCreators:undefined activity:undefined approvals:undefined dialogTeam[0] dropdowns:undefined emailDeliverySummaries:undefined expenses:undefined financeOverview:undefined flightItinerary:undefined focusedJobCard:undefined focusedProposal:undefined focusedQuery:undefined hotels:undefined invoices:undefined jobCardDeletionOperations:undefined jobCards[1] leaveBalances:undefined leaveHeadApproverCandidates:undefined leaves:undefined notifications:undefined pagination:set passengerExportOperations:undefined passengerImportOperations:undefined pipelineFilters:null pnrs:undefined proposals:undefined queries:undefined queryCalendarFilters:null queryDeepLinkDetail:null reports:undefined roomCountSummary:undefined rowsRequest:set rowsUpdating:false searchPreparing:false seats:undefined staff:undefined team[0] ticketDashboard:undefined tickets:undefined tourManagers:undefined travellers[1] travellersWithoutVisa:undefined visas:undefined",
     "subscriptionCount": 42,
@@ -1629,14 +1621,13 @@ exports[`workspace subscriptions: traveller deep link 1`] = `
   "loaded": {
     "automaticLoads": [
       "crm/jobCards:listPage 50",
-      "crm/travellers:listPage 50",
+      "crm/travellers:listPage 100",
     ],
     "manualLoads": [
-      "crm/travellers:listPage 50",
       "crm/jobCards:listPage 50",
       "crm/travellers:listPage 50",
       "crm/jobCards:listPage 50",
-      "crm/travellers:listPage 50",
+      "crm/travellers:listPage 100",
     ],
     "returned": "accountsJobCardCreators:undefined activity:undefined approvals:undefined dialogTeam[0] dropdowns:undefined emailDeliverySummaries:undefined expenses:undefined financeOverview:undefined flightItinerary:undefined focusedJobCard:undefined focusedProposal:undefined focusedQuery:undefined hotels:undefined invoices:undefined jobCardDeletionOperations:undefined jobCards[1] leaveBalances:undefined leaveHeadApproverCandidates:undefined leaves:undefined notifications:undefined pagination:set passengerExportOperations:undefined passengerImportOperations:undefined pipelineFilters:null pnrs:undefined proposals:undefined queries:undefined queryCalendarFilters:null queryDeepLinkDetail:null reports:undefined roomCountSummary:undefined rowsRequest:set rowsUpdating:false searchPreparing:false seats:undefined staff:undefined team[0] ticketDashboard:undefined tickets:undefined tourManagers:undefined travellers[2] travellersWithoutVisa:undefined visas:undefined",
     "subscriptionCount": 42,
@@ -1660,14 +1651,13 @@ exports[`workspace subscriptions: traveller deep link 1`] = `
   "searchReady": {
     "automaticLoads": [
       "crm/jobCards:listPage 50",
-      "crm/travellers:listPage 50",
+      "crm/travellers:listPage 100",
     ],
     "manualLoads": [
-      "crm/travellers:listPage 50",
       "crm/jobCards:listPage 50",
       "crm/travellers:listPage 50",
       "crm/jobCards:listPage 50",
-      "crm/travellers:listPage 50",
+      "crm/travellers:listPage 100",
     ],
     "returned": "accountsJobCardCreators:undefined activity:undefined approvals:undefined dialogTeam[0] dropdowns:undefined emailDeliverySummaries:undefined expenses:undefined financeOverview:undefined flightItinerary:undefined focusedJobCard:undefined focusedProposal:undefined focusedQuery:undefined hotels:undefined invoices:undefined jobCardDeletionOperations:undefined jobCards[1] leaveBalances:undefined leaveHeadApproverCandidates:undefined leaves:undefined notifications:undefined pagination:set passengerExportOperations:undefined passengerImportOperations:undefined pipelineFilters:null pnrs:undefined proposals:undefined queries:undefined queryCalendarFilters:null queryDeepLinkDetail:null reports:undefined roomCountSummary:undefined rowsRequest:set rowsUpdating:false searchPreparing:false seats:undefined staff:undefined team[0] ticketDashboard:undefined tickets:undefined tourManagers:undefined travellers[2] travellersWithoutVisa:undefined visas:undefined",
     "subscriptionCount": 42,
@@ -1710,14 +1700,13 @@ exports[`workspace subscriptions: travellers searching 1`] = `
   "searchReady": {
     "automaticLoads": [
       "crm/jobCards:listPage 50",
-      "crm/travellers:listPage 50",
+      "crm/travellers:listPage 100",
     ],
     "manualLoads": [
-      "crm/travellers:listPage 50",
       "crm/jobCards:listPage 50",
       "crm/travellers:listPage 50",
       "crm/jobCards:listPage 50",
-      "crm/travellers:listPage 50",
+      "crm/travellers:listPage 100",
     ],
     "returned": "accountsJobCardCreators:undefined activity:undefined approvals:undefined dialogTeam[0] dropdowns:undefined emailDeliverySummaries:undefined expenses:undefined financeOverview:undefined flightItinerary:undefined focusedJobCard:undefined focusedProposal:undefined focusedQuery:undefined hotels:undefined invoices:undefined jobCardDeletionOperations:undefined jobCards[1] leaveBalances:undefined leaveHeadApproverCandidates:undefined leaves:undefined notifications:undefined pagination:set passengerExportOperations:undefined passengerImportOperations:undefined pipelineFilters:null pnrs:undefined proposals:undefined queries:undefined queryCalendarFilters:null queryDeepLinkDetail:null reports:undefined roomCountSummary:undefined rowsRequest:set rowsUpdating:false searchPreparing:false seats:undefined staff:undefined team[0] ticketDashboard:undefined tickets:undefined tourManagers:undefined travellers[1] travellersWithoutVisa:undefined visas:undefined",
     "subscriptionCount": 42,

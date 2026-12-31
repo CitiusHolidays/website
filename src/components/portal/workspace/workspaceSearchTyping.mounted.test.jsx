@@ -35,7 +35,10 @@ const server = {
     this.answered = new Map();
     this.listSearches = [];
     this.readiness = true;
+    this.trips = new Map();
   },
+  /** Job Cards whose people come a page at a time, as the real list gives them. */
+  trips: new Map(),
 };
 const LOADING = { loadMore: noop, results: [], status: "LoadingFirstPage" };
 const READY = new Map(
@@ -58,6 +61,41 @@ function answer(args) {
   };
 }
 
+const guestOf = (jobCardId, index) =>
+  traveller(
+    `${jobCardId}-${index + 1}`,
+    `Guest ${jobCardId} ${String(index + 1).padStart(4, "0")}`,
+    {
+      callingStatus: index % 2 === 0 ? "Called" : "Pending",
+      jobCardId,
+    }
+  );
+
+/** One reading of a trip: `loadMore` only asks, and `deliver` lets the page that was asked for arrive. */
+function openTrip(size, { callingStatus, jobCardId, search = "" }) {
+  const people = Array.from({ length: size }, (_, index) => guestOf(jobCardId, index)).filter(
+    (row) =>
+      (!callingStatus || row.callingStatus === callingStatus) &&
+      row.fullName.toLowerCase().includes(search.toLowerCase())
+  );
+  const trip = { asked: 50, loads: [], page: LOADING };
+  const loadMore = (count) => {
+    trip.asked = count;
+    trip.loads.push(count);
+    trip.page = { ...trip.page, status: "LoadingMore" };
+  };
+  trip.deliver = () => {
+    const results = people.slice(0, trip.page.results.length + trip.asked);
+    trip.asked = 0;
+    trip.page = {
+      loadMore,
+      results,
+      status: results.length < people.length ? "CanLoadMore" : "Exhausted",
+    };
+  };
+  return trip;
+}
+
 function useMockPaginatedQuery(reference, args) {
   if (getFunctionName(reference) !== "crm/travellers:listPage" || args === "skip") {
     return LOADING;
@@ -66,7 +104,12 @@ function useMockPaginatedQuery(reference, args) {
   if (server.listSearches.at(-1)?.key !== key) {
     server.listSearches.push({ args, key });
   }
-  return server.answered.get(key) ?? LOADING;
+  const size = server.trips.get(args.jobCardId);
+  if (size !== undefined && !server.answered.has(key)) {
+    server.answered.set(key, openTrip(size, args));
+  }
+  const answered = server.answered.get(key);
+  return answered?.page ?? answered ?? LOADING;
 }
 
 beforeAll(() => {
@@ -171,6 +214,7 @@ async function mountWorkspace(initialUrl = "/portal/travellers") {
     return (
       <PortalFilterActionsProvider
         clearAllFilters={header.clearAllFilters}
+        pagination={model.route.pagination}
         rowsUpdating={header.rowsUpdating}
       >
         <PortalWorkspaceHeader workspace={header} />
@@ -205,6 +249,11 @@ async function mountWorkspace(initialUrl = "/portal/travellers") {
     },
     container,
     defaultAccess,
+    /** The next page of the list on screen arrives. */
+    deliver: () => {
+      server.answered.get(server.listSearches.at(-1).key).deliver();
+      return render();
+    },
     input,
     key: (init) =>
       act(() => {
@@ -677,5 +726,121 @@ describe("The search-preparing notice", () => {
       expect(workspace.text()).toContain(NOTICE);
       expect(workspace.text()).not.toContain("Asha Rao");
       expect(workspace.searches()).toEqual([""]);
+    }));
+});
+
+describe("The travellers of one Job Card", () => {
+  const openTripList = (workspace, jobCardId, size) => {
+    server.trips.set(jobCardId, size);
+    return act(() => workspace.model().chrome.header.setJobCardFilterWithUrl(jobCardId));
+  };
+  const tripOnScreen = () => server.answered.get(server.listSearches.at(-1).key);
+  const deliverAll = async (workspace) => {
+    while (tripOnScreen().asked > 0) {
+      // biome-ignore lint/performance/noAwaitInLoops: one page is asked for once the last is here.
+      await workspace.deliver();
+    }
+  };
+  const press = (workspace, name) =>
+    act(() =>
+      [...workspace.container.querySelectorAll("button")]
+        .find((button) => (button.getAttribute("aria-label") ?? button.textContent.trim()) === name)
+        .click()
+    );
+
+  test("608 people are all read without a press, and the count is never a false total", () =>
+    withWorkspace(async (workspace) => {
+      await openTripList(workspace, "jc-608", 608);
+      await workspace.deliver();
+      expect(workspace.text()).toContain("50 so far, still loading");
+      expect(workspace.text()).toContain("1–25, still loading the rest");
+      expect(workspace.text()).toContain("still loading the rest");
+      expect(workspace.text()).not.toContain("of 50");
+      await deliverAll(workspace);
+      expect(tripOnScreen().loads).toEqual([100, 100, 100, 100, 100, 100]);
+      expect(workspace.text()).toContain("608 records");
+      expect(workspace.text()).toContain("1–25 of 608");
+      expect(workspace.text()).toContain("of 608 travellers");
+      expect(workspace.text()).not.toContain("still loading");
+      expect(workspace.text()).not.toContain("so far");
+    }));
+
+  test("Over 2,000 it stops, says that there are more, and loads them when asked", () =>
+    withWorkspace(async (workspace) => {
+      await openTripList(workspace, "jc-big", 2100);
+      await deliverAll(workspace);
+      expect(tripOnScreen().page.results).toHaveLength(2000);
+      expect(workspace.text()).toContain("First 2,000 loaded, there are more");
+      expect(workspace.text()).toContain("1–25 of the first 2,000. There are more");
+      await act(() => workspace.model().route.pagination.loadMore());
+      await deliverAll(workspace);
+      expect(tripOnScreen().page.results).toHaveLength(2050);
+      expect(workspace.text()).toContain("1–25 of the first 2,050. There are more");
+    }));
+
+  test("Another Job Card chosen while loading shows its own people only", () =>
+    withWorkspace(async (workspace) => {
+      await openTripList(workspace, "jc-one", 608);
+      await workspace.deliver();
+      await workspace.deliver();
+      const first = tripOnScreen();
+      await openTripList(workspace, "jc-two", 130);
+      expect(workspace.model().chrome.header.rowsUpdating).toBe(true);
+      expect(checkboxes(workspace.container).map(isDisabled)).not.toContain(false);
+      // The first trip's page was on its way, and arrives after the choice.
+      first.deliver();
+      await workspace.deliver();
+      await deliverAll(workspace);
+      expect(workspace.text()).toContain("1–25 of 130");
+      expect(workspace.text()).not.toContain("Guest jc-one");
+      expect(first.loads).toHaveLength(2);
+    }));
+
+  test("A filter chosen while loading counts only whom it finds, all of them", () =>
+    withWorkspace(async (workspace) => {
+      await openTripList(workspace, "jc-608", 608);
+      await workspace.deliver();
+      await act(() =>
+        workspace.model().chrome.header.setListFilterValue("callingStatus", "Pending")
+      );
+      await deliverAll(workspace);
+      expect(workspace.text()).toContain("1–25 of 304");
+    }));
+
+  test("Ticking all takes the rows on the page, and stays with them while others load", () =>
+    withWorkspace(async (workspace) => {
+      await openTripList(workspace, "jc-608", 608);
+      await workspace.deliver();
+      await press(workspace, "Next page");
+      expect(workspace.text()).toContain("26–50, still loading");
+      await act(() =>
+        workspace.container.querySelector('[aria-label="Select all visible rows"]').click()
+      );
+      expect(workspace.text()).toContain("25 travellers selected");
+      await deliverAll(workspace);
+      expect(workspace.text()).toContain("26–50 of 608");
+      expect(workspace.text()).toContain("25 travellers selected");
+    }));
+
+  test("A sorted page stays the page it is while the rest arrives", () =>
+    withWorkspace(async (workspace) => {
+      await openTripList(workspace, "jc-608", 608);
+      await workspace.deliver();
+      await press(workspace, "Traveller");
+      await press(workspace, "Traveller");
+      await press(workspace, "Next page");
+      await deliverAll(workspace);
+      expect(workspace.text()).toContain("26–50 of 608");
+    }));
+
+  test("The whole traveller list, without a Job Card, still loads page by page", () =>
+    withWorkspace(async (workspace) => {
+      server.trips.set(undefined, 608);
+      await act(() =>
+        workspace.model().chrome.header.setListFilterValue("callingStatus", "Called")
+      );
+      await deliverAll(workspace);
+      expect(tripOnScreen().loads).toEqual([]);
+      expect(workspace.text()).toContain("1–25 of 50 found so far");
     }));
 });

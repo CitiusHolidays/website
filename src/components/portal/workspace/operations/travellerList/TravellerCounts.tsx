@@ -113,10 +113,21 @@ function JobCardBreakdown({
 }
 
 /** Whom the counts cover: never the loaded part as if it were everyone. */
-function coverage(count: number, moreToLoad: boolean, jobCode: string | undefined) {
+function coverage(
+  count: number,
+  moreToLoad: boolean,
+  jobCode: string | undefined,
+  wholeList: "limited" | "loading" | undefined
+) {
   const amount = count.toLocaleString("en-IN");
   const people = `${amount} ${count === 1 ? "traveller" : "travellers"}`;
   const where = jobCode ? ` on ${jobCode}` : "";
+  if (wholeList === "loading") {
+    return `of the ${people} loaded so far${where}, still loading the rest`;
+  }
+  if (wholeList === "limited") {
+    return `of the first ${people}${where}, there are more`;
+  }
   return moreToLoad ? `of the ${people} loaded so far${where}` : `of ${people}${where}`;
 }
 
@@ -132,7 +143,7 @@ export function TravellerCounts({
 }: TravellerCountsProps) {
   const [open, setOpen] = useState(false);
   const breakdownId = useId();
-  const { moreToLoad = false } = usePortalFilterActions();
+  const { moreToLoad = false, pagination } = usePortalFilterActions();
   if (!loadedRows) {
     // Holds the line's place, so the list does not move when the counts arrive.
     return <div aria-hidden className="min-h-9" />;
@@ -172,7 +183,7 @@ export function TravellerCounts({
         }
         counts={counts}
         label="Passenger count"
-        note={coverage(rows.length, moreToLoad, jobCode)}
+        note={coverage(rows.length, moreToLoad, jobCode, pagination?.wholeList)}
       />
       {showBreakdown ? (
         <div id={breakdownId}>

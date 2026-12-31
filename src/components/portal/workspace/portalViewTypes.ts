@@ -386,6 +386,8 @@ export interface PortalPaginationSlice {
   isLoadingMore?: boolean;
   loadedCount?: number;
   loadMore?: () => void;
+  /** Set for a list that reads itself to the end: still at it, or stopped at its limit. */
+  wholeList?: "limited" | "loading";
 }
 
 export interface PortalTourManagerListRow {

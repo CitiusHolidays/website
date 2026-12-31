@@ -241,13 +241,21 @@ function pageRangeText({
   moreToCome,
   range,
   total,
+  wholeList,
 }: {
   filtersActive: boolean;
   moreToCome: boolean;
   range: { from: number; to: number };
   total: number;
+  wholeList: PortalTableMoreRows["wholeList"];
 }): string {
   const [from, to, all] = [range.from, range.to, total].map((value) => ROW_NUMBER.format(value));
+  if (wholeList === "loading") {
+    return `${from}–${to}, still loading the rest`;
+  }
+  if (wholeList === "limited") {
+    return `${from}–${to} of the first ${all}. There are more: search for a name, or load more on the last page`;
+  }
   const text = `${from}–${to} of ${all}`;
   if (!moreToCome) {
     return text;
@@ -281,7 +289,13 @@ function TablePaginationFooter<Row extends PortalDataRow>({
         className="mr-1 text-[length:var(--portal-meta-size)] text-brand-muted tabular-nums max-sm:mr-0 max-sm:w-full max-sm:text-right"
         role="status"
       >
-        {pageRangeText({ filtersActive, moreToCome, range: table.pageRange, total })}
+        {pageRangeText({
+          filtersActive,
+          moreToCome,
+          range: table.pageRange,
+          total,
+          wholeList: table.wholeList,
+        })}
         {lastLoadAddedNone ? "; the last load added none" : ""}
       </span>
       {totalPages > 1 ? (
@@ -638,7 +652,15 @@ function shownColumnIds<Row>(
   );
 }
 
-function emptyMessage(empty: string, filtersActive: boolean, moreToLoad: boolean): string {
+function emptyMessage(
+  empty: string,
+  filtersActive: boolean,
+  moreToLoad: boolean,
+  isReadingOn: boolean
+): string {
+  if (isReadingOn) {
+    return "Still loading the rest of the list.";
+  }
   if (!moreToLoad) {
     return filterEmptyMessage({ defaultMessage: empty, filtersActive });
   }
@@ -665,7 +687,12 @@ function NoRows<Row extends PortalDataRow>({
   return (
     <ListEmptyState
       isLoadingMore={table.forwardAction === "loading"}
-      label={emptyMessage(empty, filtersActive, moreToCome ?? moreToLoad)}
+      label={emptyMessage(
+        empty,
+        filtersActive,
+        moreToCome ?? moreToLoad,
+        table.wholeList === "loading"
+      )}
       onClear={filtersActive ? clearAllFilters : undefined}
       onLoadMore={moreToCome ? table.forward : undefined}
     />

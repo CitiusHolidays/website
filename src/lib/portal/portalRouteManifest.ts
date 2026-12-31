@@ -70,6 +70,8 @@ export interface PortalPaginationControl {
   isLoadingMore?: boolean;
   loadedCount?: number;
   loadMore?: () => void;
+  /** Set for a list that reads itself to the end: still at it, or stopped at its limit. */
+  wholeList?: "limited" | "loading";
 }
 
 export interface PortalRouteDefinition {
