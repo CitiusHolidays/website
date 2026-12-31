@@ -12,7 +12,7 @@ const root = resolve(import.meta.dir, "../..");
 const OUTSIDE = /\.(?:test|spec)\.|(?:^|\/)portal\//;
 const SOURCES = [...new Glob("src/{app,components}/**/*.{js,jsx,ts,tsx,css}").scanSync(root)]
   .filter((file) => !OUTSIDE.test(file))
-  .toSorted((a, b) => a.localeCompare(b));
+  .sort((a, b) => a.localeCompare(b));
 
 /** One line of source holds a stripe when it matches every pattern of one of these. */
 const STRIPES: { name: string; patterns: RegExp[] }[] = [
