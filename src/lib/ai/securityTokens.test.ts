@@ -7,13 +7,20 @@ const { signal } = new AbortController();
 /** What a check does. `hangs` is what Cloudflare's own widget does without a connection. */
 type Check = "fails" | "hangs" | "needs a person" | "works";
 
+interface CheckWindow {
+  /** How many checks have begun. */
+  checks: number;
+  isOpen: boolean;
+  later: Check;
+}
+
 /**
  * A widget that gives a new token one second after it is asked, while the window is open. `checks`
  * says what the first ones do instead, and `later` what the rest do.
  */
 function visit(...checks: Check[]) {
   const clock = new PretendClock();
-  const window = { checks: 0, isOpen: true, later: "works" as Check };
+  const window: CheckWindow = { checks: 0, isOpen: true, later: "works" };
   let made = 0;
   const make = async () => {
     if (!window.isOpen) {

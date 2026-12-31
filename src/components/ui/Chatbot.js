@@ -4,6 +4,7 @@ import { MessageCircle } from "lucide-react";
 import { m, useReducedMotion } from "motion/react";
 import { usePathname } from "next/navigation";
 import { useRef, useState } from "react";
+import { loadOnce } from "@/lib/loadOnce";
 import { PUBLIC_EASE_OUT } from "@/lib/publicInteractionMotion";
 
 /**
@@ -14,11 +15,9 @@ import { PUBLIC_EASE_OUT } from "@/lib/publicInteractionMotion";
  * than rendered through a lazy boundary: a lazy boundary suspends on first mount, and React holds a
  * suspended reveal back for about 300ms, which delayed the window opening.
  */
-let chatbotWindowRequest = null;
-const loadChatbotWindow = () => {
-  chatbotWindowRequest ??= import("./ChatbotWindow").then((module) => module.ChatbotWindow);
-  return chatbotWindowRequest;
-};
+const loadChatbotWindow = loadOnce(() =>
+  import("./ChatbotWindow").then((module) => module.ChatbotWindow)
+);
 
 export default function Chatbot() {
   const [isOpen, setIsOpen] = useState(false);
@@ -28,7 +27,11 @@ export default function Chatbot() {
   const pathname = usePathname();
   const avoidsMobileBottomBar = pathname === "/pilgrimage";
   const preloadWindow = () => {
-    loadChatbotWindow().then((loadedWindow) => setChatbotWindow(() => loadedWindow));
+    loadChatbotWindow().then(
+      (loadedWindow) => setChatbotWindow(() => loadedWindow),
+      // Without a connection there is no window, so the button comes back to be pressed again.
+      () => setIsOpen(false)
+    );
   };
   const openChat = () => {
     preloadWindow();

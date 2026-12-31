@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { SacredBharatContactHandoff } from "@/components/ui/ConciergeContactHandoff";
 import TurnstileWidget from "@/components/ui/TurnstileWidget";
 import { useSecurityTokens } from "@/components/ui/useSecurityTokens";
+import { loadOnce } from "@/lib/loadOnce";
 import { getTempleJourneyPlan, suggestNextJourneys } from "@/lib/sacredBharat/journeyPlanner";
 import { streamJourneyPlannerResponse } from "@/lib/sacredBharat/journeyPlannerStream";
 import { cn } from "@/lib/utils";
@@ -15,16 +16,10 @@ const SUGGESTION_COUNT = 4;
 // Streamdown plus the optional code/math/mermaid plugins are only useful after a plan has
 // arrived. Keep that renderer out of the Sacred Bharat first paint and fetch it when the
 // response's markdown is first rendered.
-let messageResponseModulePromise;
-
-function loadMessageResponse() {
-  if (!messageResponseModulePromise) {
-    messageResponseModulePromise = import("@/components/ai-elements/message").then(
-      (module) => module.MessageResponse
-    );
-  }
-  return messageResponseModulePromise;
-}
+const loadMessageResponse = loadOnce(() =>
+  import("@/components/ai-elements/message").then((module) => module.MessageResponse)
+);
+const ignoreFailedLoad = () => undefined;
 
 function LazyMessageResponse({ children, className }) {
   const [MessageResponse, setMessageResponse] = useState(null);
@@ -35,7 +30,7 @@ function LazyMessageResponse({ children, className }) {
       if (active) {
         setMessageResponse(() => module);
       }
-    });
+    }, ignoreFailedLoad);
     return () => {
       active = false;
     };
@@ -204,7 +199,7 @@ export default function JourneyPlannerPanel({ focusTempleIds = [], trailSlug, vi
     setErrorMessage("");
     setIsLoading(true);
     // The words come within a second, so what draws them is fetched now.
-    loadMessageResponse();
+    loadMessageResponse().catch(ignoreFailedLoad);
 
     await writePlan(abortController.signal).finally(finish);
   };
