@@ -903,67 +903,70 @@ export function SelectableDataTable<Row extends PortalDataRow>({
   };
 
   return (
-    <div className="space-y-3">
+    <>
+      {/* First in every state of the table: a form that its menu opened stays when the rows go. */}
       {slottedMenu}
-      <SelectableDataTableFrame
-        bulkBar={
-          selectable
-            ? selectedRowsBar({ entityLabel, onBulkDelete, rowLabel, rowsUpdating, table })
-            : null
-        }
-        cards={
-          layout === "table" ? null : (
-            <ResponsiveDataCards
-              appendColumnActions={!mobileCardIncludesActions}
-              columns={visibleGridColumns}
-              isOpen={isOpen}
-              isSaving={isSavingRow}
-              isSelected={(row) => selectedIds.has(String(row.id))}
-              mobileCardRender={mobileCardRender}
-              onOpenRow={opener}
-              rowAttention={attentionFor}
-              rowHref={rowHref}
-              rows={pageRows}
-              rowTitle={(row) => selectionLabelFor(row, rowLabel)}
-              selectionControl={selectable ? renderSelectionControl : undefined}
-            />
-          )
-        }
-        contentKey={`${layout}:${pageRows.length}:${table.visibleColumnIds.join()}`}
-        controls={toolbarSlot ? null : columnsMenu}
-        headCopy={<SelectableTableHead {...headProps} copy />}
-        scrollHints={scrollHints}
-        tableClassName={tableClasses}
-        waiting={rowsUpdating && main}
-      >
-        {layout === "cards" ? null : (
-          <table className={tableClasses}>
-            <SelectableTableHead {...headProps} />
-            <tbody>
-              {pageRows.map((row) => (
-                <SelectableTableRow
-                  columns={visibleGridColumns}
-                  compact={compact}
-                  href={rowHref?.(row)}
-                  key={row.id}
-                  onOpenRow={opener}
-                  onToggleRow={toggleRow}
-                  open={isOpen(row)}
-                  row={row}
-                  rowAttention={rowAttention}
-                  rowTone={rowTone}
-                  saving={isSavingRow?.(row) ?? false}
-                  selectable={selectable}
-                  selected={selectedIds.has(String(row.id))}
-                  selectionDisabled={rowsUpdating}
-                  title={selectionLabelFor(row, rowLabel)}
-                />
-              ))}
-            </tbody>
-          </table>
-        )}
-      </SelectableDataTableFrame>
-      <TablePaginationFooter filtersActive={filtersActive} table={table} total={rows.length} />
-    </div>
+      <div className="space-y-3">
+        <SelectableDataTableFrame
+          bulkBar={
+            selectable
+              ? selectedRowsBar({ entityLabel, onBulkDelete, rowLabel, rowsUpdating, table })
+              : null
+          }
+          cards={
+            layout === "table" ? null : (
+              <ResponsiveDataCards
+                appendColumnActions={!mobileCardIncludesActions}
+                columns={visibleGridColumns}
+                isOpen={isOpen}
+                isSaving={isSavingRow}
+                isSelected={(row) => selectedIds.has(String(row.id))}
+                mobileCardRender={mobileCardRender}
+                onOpenRow={opener}
+                rowAttention={attentionFor}
+                rowHref={rowHref}
+                rows={pageRows}
+                rowTitle={(row) => selectionLabelFor(row, rowLabel)}
+                selectionControl={selectable ? renderSelectionControl : undefined}
+              />
+            )
+          }
+          contentKey={`${layout}:${pageRows.length}:${table.visibleColumnIds.join()}`}
+          controls={toolbarSlot ? null : columnsMenu}
+          headCopy={<SelectableTableHead {...headProps} copy />}
+          scrollHints={scrollHints}
+          tableClassName={tableClasses}
+          waiting={rowsUpdating && main}
+        >
+          {layout === "cards" ? null : (
+            <table className={tableClasses}>
+              <SelectableTableHead {...headProps} />
+              <tbody>
+                {pageRows.map((row) => (
+                  <SelectableTableRow
+                    columns={visibleGridColumns}
+                    compact={compact}
+                    href={rowHref?.(row)}
+                    key={row.id}
+                    onOpenRow={opener}
+                    onToggleRow={toggleRow}
+                    open={isOpen(row)}
+                    row={row}
+                    rowAttention={rowAttention}
+                    rowTone={rowTone}
+                    saving={isSavingRow?.(row) ?? false}
+                    selectable={selectable}
+                    selected={selectedIds.has(String(row.id))}
+                    selectionDisabled={rowsUpdating}
+                    title={selectionLabelFor(row, rowLabel)}
+                  />
+                ))}
+              </tbody>
+            </table>
+          )}
+        </SelectableDataTableFrame>
+        <TablePaginationFooter filtersActive={filtersActive} table={table} total={rows.length} />
+      </div>
+    </>
   );
 }

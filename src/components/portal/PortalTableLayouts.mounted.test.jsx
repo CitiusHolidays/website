@@ -203,6 +203,36 @@ test("Only someone who manages staff is offered a role to save for", async () =>
   expect(document.body.textContent).toContain("Only me");
 });
 
+test("A layout name being typed stays when the list loads again or its reads stop", async () => {
+  const [{ PortalFilterActionsProvider }, { PortalToolbarSlot }] = await Promise.all([
+    import("@/components/portal/PortalFilterActions"),
+    import("@/components/portal/PortalToolbarSlot"),
+  ]);
+  const page = (rows) =>
+    act(async () =>
+      root.render(
+        <PortalAccessProvider access={{ allowed: true, permissions: [], roles: ["Sales"] }}>
+          <PortalConfirmProvider>
+            <PortalFilterActionsProvider value={{}}>
+              <PortalToolbarSlot />
+              <SelectableDataTable columns={COLUMNS} columnsId="typed" empty="None" rows={rows} />
+            </PortalFilterActionsProvider>
+          </PortalConfirmProvider>
+        </PortalAccessProvider>
+      )
+    );
+  await page(ROWS);
+  await press("Columns");
+  await press("Save this layout");
+  const field = document.querySelector('[role="dialog"] input');
+  await page(undefined);
+  expect(field.isConnected).toBe(true);
+  await page([]);
+  expect(field.isConnected).toBe(true);
+  await page(ROWS);
+  expect(field.isConnected).toBe(true);
+});
+
 test("The search window applies a layout to the table on the page", async () => {
   layouts = [LAYOUT];
   let commands = [];
