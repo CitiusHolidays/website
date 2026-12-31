@@ -83,6 +83,7 @@ const NOT_A_LIST = {
   "/portal/activity": "notices.spec.ts",
   "/portal/event-photo-booth": "sidebar.spec.ts opens it",
   "/portal/office-check-in": "newScreens.spec.ts",
+  "/portal/payment-review": "off until an Admin switches it on",
   "/portal/recovery": "sidebar.spec.ts opens it",
 } satisfies Record<string, string>;
 

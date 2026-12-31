@@ -71,6 +71,7 @@ mock.module("@convex/_generated/api", () => ({
         list: "navShortcuts",
         workState: "workState",
       },
+      paymentReview: { isOpen: "paymentReviewIsOpen" },
     },
     eventPhotoBooth: { getMyAccess: "boothAccess" },
   },

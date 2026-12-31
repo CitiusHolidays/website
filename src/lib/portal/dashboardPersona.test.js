@@ -18,7 +18,7 @@ const HOMES = [
   [
     "Finance",
     "finance",
-    ["overdue", "decisions", "counts", "trend", "attention", "queues", "departures"],
+    ["overdue", "payments", "decisions", "counts", "trend", "attention", "queues", "departures"],
   ],
   ["HR", "hr", ["leave", "decisions", "away"]],
   [
@@ -56,6 +56,7 @@ describe("Staff home personas", () => {
     expect(home.id).toBe("finance");
     expect(home.rows.flat()).toEqual([
       "overdue",
+      "payments",
       "counts",
       "trend",
       "attention",

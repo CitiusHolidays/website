@@ -248,6 +248,7 @@ import type * as crm_paymentLinkEvents from "../crm/paymentLinkEvents.js";
 import type * as crm_paymentLinkGuards from "../crm/paymentLinkGuards.js";
 import type * as crm_paymentLinkLedger from "../crm/paymentLinkLedger.js";
 import type * as crm_paymentLinks from "../crm/paymentLinks.js";
+import type * as crm_paymentReview from "../crm/paymentReview.js";
 import type * as crm_peopleWorkflowReturnContracts from "../crm/peopleWorkflowReturnContracts.js";
 import type * as crm_pnrCleanup from "../crm/pnrCleanup.js";
 import type * as crm_pnrCommands from "../crm/pnrCommands.js";
@@ -731,6 +732,7 @@ declare const fullApi: ApiFromModules<{
   "crm/paymentLinkGuards": typeof crm_paymentLinkGuards;
   "crm/paymentLinkLedger": typeof crm_paymentLinkLedger;
   "crm/paymentLinks": typeof crm_paymentLinks;
+  "crm/paymentReview": typeof crm_paymentReview;
   "crm/peopleWorkflowReturnContracts": typeof crm_peopleWorkflowReturnContracts;
   "crm/pnrCleanup": typeof crm_pnrCleanup;
   "crm/pnrCommands": typeof crm_pnrCommands;

@@ -36,7 +36,8 @@ export function SidePanelForm({
   help?: ReactNode;
   onClose: () => void;
   open: boolean;
-  save: () => Promise<void>;
+  /** Left out when there is nothing this person may save: then it only shows, and closes. */
+  save?: () => Promise<void>;
   saveLabel: string;
   savingLabel: string;
   title: string;
@@ -59,7 +60,7 @@ export function SidePanelForm({
     unsaved,
   });
   const submit = async () => {
-    if (working.current) {
+    if (working.current || !save) {
       return;
     }
     if (offline) {
@@ -136,17 +137,19 @@ export function SidePanelForm({
               onClick={guard.requestClose}
               type="button"
             >
-              Cancel
+              {save ? "Cancel" : "Close"}
             </Button>
-            <Button
-              aria-busy={busy || undefined}
-              className={danger ? "portal-danger-btn" : "portal-primary-btn"}
-              disabled={busy}
-              type="submit"
-            >
-              {busy ? <Loader2 aria-hidden className="animate-spin" size={15} /> : null}
-              {label}
-            </Button>
+            {save ? (
+              <Button
+                aria-busy={busy || undefined}
+                className={danger ? "portal-danger-btn" : "portal-primary-btn"}
+                disabled={busy}
+                type="submit"
+              >
+                {busy ? <Loader2 aria-hidden className="animate-spin" size={15} /> : null}
+                {label}
+              </Button>
+            ) : null}
           </div>
         </div>
       </PortalForm>

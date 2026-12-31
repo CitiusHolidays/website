@@ -506,6 +506,13 @@ export const PORTAL_NAV_GROUPS = [
         page: "approvals",
         permission: P.VIEW_APPROVALS,
       },
+      // In the menu only while it is switched on (convex/crm/paymentReview.ts).
+      {
+        href: "/portal/payment-review",
+        label: "Payment review",
+        page: "payment-review",
+        permission: P.VIEW_FINANCE,
+      },
       { href: "/portal/reports", label: "Reports", page: "reports", permission: P.VIEW_REPORTS },
     ],
     label: "Finance",

@@ -1,0 +1,144 @@
+import type { api } from "@convex/_generated/api";
+import type { FunctionReturnType } from "convex/server";
+import { getNotificationHref } from "@/lib/portal/notificationPaths";
+
+export type PaymentRow = FunctionReturnType<typeof api.crm.paymentReview.list>["rows"][number];
+type Kind = PaymentRow["kind"];
+
+/** With its paise when it has any: a payment can differ by one of them. */
+export const money = (minor: number, currency: string) =>
+  `${currency} ${(minor / 100).toLocaleString("en-IN", {
+    maximumFractionDigits: 2,
+    minimumFractionDigits: minor % 100 === 0 ? 0 : 2,
+  })}`;
+
+/** What is wrong, as the list and its filter say it. */
+export const KIND_NAMES = {
+  booking_amount: "Wrong amount paid",
+  booking_no_seat: "Paid, no seat left",
+  booking_paid_twice: "Paid twice",
+  booking_part_refunded: "Refund amount not known",
+  booking_refunded: "Paid again after a refund",
+  booking_trip_missing: "Paid, trip not found",
+  invoice_gone: "Paid on a deleted invoice",
+  invoice_overpaid: "More received than asked",
+  link_not_checked: "Ended link not closed",
+  other_currency: "Not in rupees",
+  refund_not_applied: "Refund not taken off",
+  unknown_payment: "Unknown payment",
+} satisfies Record<Kind, string>;
+
+const IN_CASHFREE = "Refund it in Cashfree";
+
+/** What happened and what to do. Refunds are always made in Cashfree. */
+export function paymentWords(row: PaymentRow) {
+  const amount = row.amountMinor === null ? "A payment" : money(row.amountMinor, row.currency);
+  const expected = row.expectedMinor === null ? "" : money(row.expectedMinor, row.currency);
+  const invoice = row.subject ?? "the invoice";
+  switch (row.kind) {
+    case "booking_amount":
+      return {
+        advice: `${IN_CASHFREE}, or agree the rest with the customer.`,
+        what: `${amount} came in for a booking of ${expected}, so the booking is not confirmed.`,
+      };
+    case "booking_no_seat":
+      return {
+        advice: `${IN_CASHFREE}, or find the customer another date.`,
+        what: `${amount} came in after the last seat was gone. Nothing is booked.`,
+      };
+    case "booking_trip_missing":
+      return {
+        advice: `${IN_CASHFREE}, or find the customer another trip.`,
+        what: `${amount} came in for a trip that is no longer on the website. Nothing is booked.`,
+      };
+    case "booking_paid_twice":
+      return {
+        advice: `${IN_CASHFREE}. The booking stays confirmed.`,
+        what: `${amount} came in although another payment had already confirmed the booking.`,
+      };
+    case "booking_part_refunded":
+      return {
+        advice: "Look in Cashfree at how much went back, and refund the rest.",
+        what: `${amount} came in, and an older refund of it is on record without its amount.`,
+      };
+    case "booking_refunded":
+      return {
+        advice: `${IN_CASHFREE}, or agree a new booking with the customer.`,
+        what: `${amount} came in after the booking had been refunded.`,
+      };
+    case "invoice_gone":
+      return {
+        advice: `${IN_CASHFREE}, or make the invoice again and type the amount in.`,
+        what: `${amount} came in on a payment link whose invoice was deleted.`,
+      };
+    case "invoice_overpaid":
+      return {
+        advice:
+          "Look for a payment that was typed in by hand as well, and correct the received amount. If the customer paid too much, refund the difference in Cashfree.",
+        what: `${invoice} asks for ${expected} and shows ${amount} as received.`,
+      };
+    case "link_not_checked":
+      return {
+        advice: "Open the invoice and click Check status. If the link stays, click Cancel link.",
+        what: `A payment link for ${amount} is past its end and still open. The customer may have paid it just before.`,
+      };
+    case "other_currency":
+      return {
+        advice: `${IN_CASHFREE}, or type its value in rupees into the invoice.`,
+        what: `${amount} came in on a payment link. Invoices are in rupees, so it is on no invoice.`,
+      };
+    case "refund_not_applied":
+      return {
+        advice: "Check the received amount on the invoice, then mark this as checked.",
+        what: `${amount} was refunded and could not be taken off ${invoice}, because its received amount was lower.`,
+      };
+    case "unknown_payment":
+      return {
+        advice:
+          "Look for the id in Cashfree to see whose it is. Then add it to their invoice or refund it.",
+        what: `${amount} came in at Cashfree, and no payment link in the CRM knows it.`,
+      };
+    default:
+      return row.kind satisfies never;
+  }
+}
+
+export const invoiceHref = ({ invoiceId }: PaymentRow) =>
+  invoiceId ? getNotificationHref({ entityId: invoiceId, entityType: "invoice", title: "" }) : null;
+
+/** An empty value is each filter's starting choice, so only a changed one shows as a chip. */
+export const REVIEW_FILTERS = [
+  {
+    field: "status",
+    label: "Status",
+    options: [
+      { label: "To check", value: "" },
+      { label: "Checked", value: "checked" },
+    ],
+  },
+  {
+    field: "kind",
+    label: "What is wrong",
+    options: [
+      { label: "Everything", value: "" },
+      ...Object.entries(KIND_NAMES).map(([value, label]) => ({ label, value })),
+    ],
+  },
+];
+
+export interface ReviewFilters {
+  kind: string;
+  status: string;
+}
+
+export function shownPayments(rows: PaymentRow[], filters: ReviewFilters, search: string) {
+  const wanted = search.trim().toLowerCase();
+  return rows.filter(
+    (row) =>
+      (row.checked !== null) === (filters.status === "checked") &&
+      (!filters.kind || row.kind === filters.kind) &&
+      [row.subject, row.paymentId, KIND_NAMES[row.kind]].some((text) =>
+        text?.toLowerCase().includes(wanted)
+      )
+  );
+}

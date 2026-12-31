@@ -388,7 +388,8 @@ export default defineSchema({
   })
     .index("by_providerEventId", ["providerEventId"])
     .index("by_paymentId", ["paymentId"])
-    .index("by_bookingId_createdAt", ["bookingId", "createdAt"]),
+    .index("by_bookingId_createdAt", ["bookingId", "createdAt"])
+    .index("by_outcome_and_createdAt", ["outcome", "createdAt"]),
 
   // One GST tax invoice per confirmed website booking payment. Issued rows are
   // immutable; pending rows wait for the company's invoice configuration.
@@ -1663,6 +1664,9 @@ export default defineSchema({
     .index("by_invoiceId_and_createdAt", ["invoiceId", "createdAt"])
     .index("by_invoiceId_and_status", ["invoiceId", "status"])
     .index("by_jobCardId_and_status", ["jobCardId", "status"])
+    .index("by_status_and_expiresAt", ["status", "expiresAt"])
+    .index("by_status_and_updatedAt", ["status", "updatedAt"])
+    .index("by_unappliedRefundMinor", ["unappliedRefundMinor"])
     .index("by_createdAt", ["createdAt"]),
 
   // What Cashfree's signed notifications said, one row per payment, link order, refund or link
@@ -1688,7 +1692,23 @@ export default defineSchema({
     .index("by_linkId", ["linkId"])
     .index("by_orderId", ["orderId"])
     .index("by_paymentId", ["paymentId"])
+    .index("by_kind_and_createdAt", ["kind", "createdAt"])
     .index("by_createdAt", ["createdAt"]),
+
+  // Payments of Payment review that somebody marked as checked (crm/paymentReview). It moves no money.
+  paymentReviewChecks: defineTable({
+    checkedAt: v.number(),
+    checkedByName: v.string(),
+    checkedByStaffId: v.id("staffUsers"),
+    reason: v.string(),
+    /** The problem and its amount, so another amount is not covered. */
+    rowId: v.string(),
+    undoneAt: v.optional(v.number()),
+    undoneByName: v.optional(v.string()),
+    undoneByStaffId: v.optional(v.id("staffUsers")),
+  })
+    .index("by_checkedAt", ["checkedAt"])
+    .index("by_rowId_and_undoneAt", ["rowId", "undoneAt"]),
 
   invoiceOutstandingProjectionReadiness: defineTable({
     cursor: v.union(v.string(), v.null()),

@@ -14,6 +14,7 @@ import { HomeAway, HomeLeave } from "./HomeLeave";
 import { HomeAttention, HomeChanges, HomeQueues, HomeWorkload } from "./HomeLists";
 import { HomeNeeds } from "./HomeNeeds";
 import { HomeOverdue } from "./HomeOverdue";
+import { HomePayments } from "./HomePayments";
 import { HomeReadiness, HomeTeam } from "./HomeReadiness";
 import { HomeBlockFailed, HomeBlockSkeleton } from "./HomeSection";
 import { HomeSplit } from "./HomeSplit";
@@ -49,6 +50,7 @@ const BLOCK_LOADING = {
   leave: { height: 266, label: "leave requests", phoneHeight: 466 },
   needs: { height: 243, label: "your queries", phoneHeight: 489 },
   overdue: { height: 266, label: "overdue balances", phoneHeight: 384 },
+  payments: { height: 0, label: "payments to check", phoneHeight: 0 },
   pipeline: { height: 242, label: "pipeline", phoneHeight: 302 },
   queues: { height: 210, label: "follow-up queues", phoneHeight: 210 },
   readiness: { height: 384, label: "operations readiness", phoneHeight: 384 },
@@ -83,6 +85,7 @@ const BLOCK_DATA = {
   leave: ({ data }) => data.leave,
   needs: ({ data }) => data.queries,
   overdue: ({ data }) => data.overdue,
+  payments: ({ data }) => data.payments,
   pipeline: ({ summary }) => summary,
   queues: ({ summary }) => summary,
   readiness: ({ summary }) => summary,
@@ -165,6 +168,7 @@ const BLOCK_VIEWS = {
   leave: (home) => <HomeLeave {...home.actions} data={home.data.leave.pending} />,
   needs: (home) => <HomeNeeds {...home.actions} data={home.data.queries} lane="sales" />,
   overdue: ({ data, today }) => <HomeOverdue data={data.overdue} today={today} />,
+  payments: ({ data }) => <HomePayments data={data.payments} />,
   pipeline: ({ dateRange, summary }) => (
     <HomeSplit
       link={{ href: "/portal/pipeline", label: "Open pipeline" }}
@@ -291,7 +295,7 @@ function HomeRow({ home, ids }) {
  * On these homes a queue that is often empty stands above the rest. Its place is tall while it loads
  * and one line when nothing waits, so what follows is drawn once it has answered and never moves.
  */
-const ANSWERS_FIRST = { finance: new Set(["overdue", "decisions"]) };
+const ANSWERS_FIRST = { finance: new Set(["overdue", "payments", "decisions"]) };
 
 /** The rows that can stand where they will stay. Once all could, they stay, also while one retries. */
 function useSteadyRows(rows, personaId, isWaiting) {

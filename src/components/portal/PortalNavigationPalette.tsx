@@ -18,7 +18,12 @@ import { getAccessibleNavGroups } from "@/lib/portal/permissions";
 export function usePortalPaletteNavGroups(access?: PortalAccessSnapshot) {
   const shellAccess = usePortalServerAccess();
   const staffAccess = access ?? shellAccess;
-  return staffAccess ? getAccessibleNavGroups(staffAccess, shellAccess?.eventPhotoBooth) : [];
+  return staffAccess
+    ? getAccessibleNavGroups(
+        { ...staffAccess, paymentReview: shellAccess?.paymentReview },
+        shellAccess?.eventPhotoBooth
+      )
+    : [];
 }
 
 /**

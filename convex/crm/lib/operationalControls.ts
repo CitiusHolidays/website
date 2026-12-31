@@ -52,6 +52,7 @@ export const operationalControlKeyValidator = v.union(
   v.literal("payments.cashfree_new_order"),
   v.literal("payments.cashfree_payment_links"),
   v.literal("payments.customer_invoice_payments"),
+  v.literal("payments.payment_review"),
   v.literal("public.sacred_bharat_001")
 );
 
@@ -105,6 +106,7 @@ export type OperationalControlKey =
   | "payments.cashfree_new_order"
   | "payments.cashfree_payment_links"
   | "payments.customer_invoice_payments"
+  | "payments.payment_review"
   | "public.sacred_bharat_001";
 
 export const LEGACY_OPERATIONAL_CONTROL_KEYS = [
@@ -377,6 +379,17 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     enforcement: "Payment-link create route and transaction",
     key: "payments.cashfree_payment_links",
     label: "Cashfree payment links",
+    standardEnabled: false,
+  },
+  {
+    availability: "available",
+    category: "Payments",
+    dependencies: [],
+    description:
+      "Show Finance the Cashfree payments that do not match, on a page of their own and as one line on the Finance home. It moves no money and sends nothing. Off until an Admin switches it on.",
+    enforcement: "Payment review page and its commands",
+    key: "payments.payment_review",
+    label: "Payment review",
     standardEnabled: false,
   },
   {

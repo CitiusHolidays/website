@@ -2,7 +2,7 @@ import { PORTAL_PERMISSIONS as P } from "./constants";
 
 /** @typedef {'sales' | 'contracting' | 'operations' | 'ticketing' | 'finance' | 'director' | 'hr'} DashboardPersonaId */
 
-/** @typedef {'attention' | 'away' | 'changes' | 'costing' | 'counts' | 'decisions' | 'departures' | 'leave' | 'needs' | 'overdue' | 'pipeline' | 'queues' | 'readiness' | 'split' | 'team' | 'tickets' | 'trend' | 'workflow' | 'workload'} HomeBlockId */
+/** @typedef {'attention' | 'away' | 'changes' | 'costing' | 'counts' | 'decisions' | 'departures' | 'leave' | 'needs' | 'overdue' | 'payments' | 'pipeline' | 'queues' | 'readiness' | 'split' | 'team' | 'tickets' | 'trend' | 'workflow' | 'workload'} HomeBlockId */
 
 /**
  * What each home shows, most urgent first. A row of two sits side by side on a wide screen and
@@ -23,6 +23,7 @@ const HOME_ROWS = {
   ],
   finance: [
     ["overdue"],
+    ["payments"],
     ["decisions"],
     ["counts"],
     ["trend"],
@@ -47,6 +48,7 @@ const BLOCK_PERMISSIONS = {
   leave: [P.VIEW_LEAVE],
   needs: [P.VIEW_QUERIES],
   overdue: [P.VIEW_FINANCE],
+  payments: [P.MANAGE_FINANCE],
   pipeline: [P.VIEW_QUERIES],
   queues: [],
   readiness: [P.VIEW_TRAVELLERS],

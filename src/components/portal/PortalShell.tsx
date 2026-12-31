@@ -40,7 +40,7 @@ import {
 import { recordHrefFor } from "@/lib/portal/notificationPaths";
 import { optionalRead, useOptionalRead } from "@/lib/portal/optionalConvexRead";
 import { leavePageFor } from "@/lib/portal/pageLeave";
-import { getAccessibleNavGroups } from "@/lib/portal/permissions";
+import { canAccessPage, getAccessibleNavGroups } from "@/lib/portal/permissions";
 import { type PortalNavGroup, usesPlainSidebar } from "@/lib/portal/portalNavAreas";
 import { mayHaveDueSoon } from "@/lib/portal/portalNavDueSoon";
 import { type PortalSidebarForm, rememberPortalSidebar } from "@/lib/portal/portalNavPersistence";
@@ -51,6 +51,7 @@ import { PORTAL_Z } from "@/lib/portal/zIndex";
 const BOOTH_ACCESS = optionalRead(api.eventPhotoBooth.getMyAccess, {});
 const BELL = optionalRead(api.crm.activity.notificationBellState, { limit: 8 });
 const NAV_SHORTCUTS = optionalRead(api.crm.navShortcuts.list, {});
+const PAYMENT_REVIEW = optionalRead(api.crm.paymentReview.isOpen, {});
 
 const ignoreAsyncError = (): void => undefined;
 
@@ -116,6 +117,10 @@ export default function PortalShell({
   const { isAuthenticated } = useConvexAuth();
   const portalQueriesEnabled = Boolean(isAuthenticated && access.allowed);
   const { data: eventPhotoBooth } = useOptionalRead(BOOTH_ACCESS, portalQueriesEnabled);
+  const { data: paymentReview } = useOptionalRead(
+    PAYMENT_REVIEW,
+    portalQueriesEnabled && canAccessPage(access, "payment-review")
+  );
   const { data: notificationBellState, failed: bellFailed } = useOptionalRead(
     BELL,
     portalQueriesEnabled
@@ -126,7 +131,10 @@ export default function PortalShell({
     | undefined;
   const markNotificationRead = useMutation(api.crm.activity.markNotificationRead);
   // SAFETY: getAccessibleNavGroups returns only the portal navigation descriptors consumed by PortalNav.
-  const navGroups = getAccessibleNavGroups(access, eventPhotoBooth) as PortalNavGroup[];
+  const navGroups = getAccessibleNavGroups(
+    { ...access, paymentReview },
+    eventPhotoBooth
+  ) as PortalNavGroup[];
   const form = sidebarForm(navGroups, usePortalPanelCollapsed(rememberedSidebar === "rail"));
   const barItems = getMobileQuickNavigation(navGroups);
   const page = pathname ?? "";
@@ -182,7 +190,7 @@ export default function PortalShell({
   };
 
   return (
-    <PortalAccessProvider access={{ ...access, eventPhotoBooth }}>
+    <PortalAccessProvider access={{ ...access, eventPhotoBooth, paymentReview }}>
       <PortalToastProvider>
         <PortalConfirmProvider>
           <PortalChromeProvider navShortcuts={navShortcuts}>

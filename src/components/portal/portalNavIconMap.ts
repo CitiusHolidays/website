@@ -1,5 +1,6 @@
 import {
   Armchair,
+  BadgeAlert,
   BadgeCheck,
   BedDouble,
   BookOpen,
@@ -49,6 +50,7 @@ export const PORTAL_NAV_ICONS = {
   "/portal/job-cards": ClipboardCheck,
   "/portal/office-check-in": ClockCheck,
   "/portal/passport": BookOpen,
+  "/portal/payment-review": BadgeAlert,
   "/portal/pipeline": Kanban,
   "/portal/post-tour-feedback": ClipboardList,
   "/portal/proposals": FileText,

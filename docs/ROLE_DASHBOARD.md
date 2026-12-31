@@ -8,7 +8,7 @@ The portal home (`/portal`) is one set of parts in a different order for each ki
 | Contracting | queries waiting for costing, totals, pipeline, follow-ups, changes |
 | Operations | departures, queues and follow-ups, totals, changes |
 | Ticketing | departures, queues and follow-ups, changes |
-| Finance | overdue balances, decisions, totals, received against outstanding, follow-ups, departures |
+| Finance | overdue balances, one line while payments do not match ([Payment review](PAYMENT_REVIEW.md)), decisions, totals, received against outstanding, follow-ups, departures |
 | HR | leave requests, decisions, who is away |
 | Director/Admin | decisions, totals, trend and pipeline, departures, follow-ups and queues, operations readiness and ticket attention, department workflow and my team, changes and workload |
 

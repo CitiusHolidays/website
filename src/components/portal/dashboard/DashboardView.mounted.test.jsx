@@ -267,6 +267,7 @@ const FULL = {
   },
   getPortalDashboardActivity: [],
   getPortalDashboardCapacity: { capacity: [], myTeam: [] },
+  waiting: { complete: true, total: 0 },
 };
 const INVOICE_TREND = {
   complete: true,
@@ -374,7 +375,7 @@ describe("Staff home order and reads", () => {
     expect(opened()).toEqual(["getHomeQueries", "getHomeTrend"]);
   });
 
-  test("Finance starts with overdue balances, then decisions, and opens four reads", async () => {
+  test("Finance starts with overdue balances, then decisions, and opens five reads", async () => {
     answerWith({ ...FULL, getHomeTrend: INVOICE_TREND });
     const container = await mountHome("Finance");
     expect(headings(container).slice(0, 4)).toEqual([
@@ -388,6 +389,7 @@ describe("Staff home order and reads", () => {
       "getHomeDepartures",
       "getHomeOverdue",
       "getHomeTrend",
+      "waiting",
     ]);
     expect(container.textContent).toContain("INR 2,50,000");
     expect(
@@ -464,6 +466,18 @@ describe("Staff home states", () => {
     expect(headings(container)).toContain("Totals");
     await answerWith({ getHomeOverdue: undefined });
     expect(headings(container)).toContain("Totals");
+  });
+
+  test("Finance reads one line while payments do not match, and none when all do", async () => {
+    const line = (container) => container.querySelector('a[href="/portal/payment-review"]');
+    answerWith({ ...FULL, waiting: { complete: true, total: 3 } });
+    const container = await mountHome("Finance");
+    expect(line(container).textContent).toBe("3 payments do not match");
+    await answerWith({ waiting: { complete: false, total: 1 } });
+    expect(line(container).textContent).toBe("1+ payment does not match");
+    await answerWith({ waiting: { complete: true, total: 0 } });
+    expect(line(container)).toBeNull();
+    expect((await mountHome("Directors")).textContent).not.toContain("not match");
   });
 
   test("An empty queue is one line without a heading, and the next block follows", async () => {

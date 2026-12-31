@@ -24,6 +24,7 @@ export function useHomeData({ blocks, dateRange, personaId, signedIn, today }) {
     when("overdue", { referenceDate: today }),
     signedIn
   );
+  const payments = useHomeRead(api.crm.paymentReview.waiting, when("payments", {}));
   const departures = useHomeRead(
     api.crm.dashboard.getHomeDepartures,
     when("departures", { referenceDate: today }),
@@ -49,5 +50,5 @@ export function useHomeData({ blocks, dateRange, personaId, signedIn, today }) {
     blocks.has("workload") || blocks.has("team") ? { dateRange } : "skip",
     signedIn
   );
-  return { changes, decisions, departures, leave, overdue, queries, trend, workload };
+  return { changes, decisions, departures, leave, overdue, payments, queries, trend, workload };
 }
