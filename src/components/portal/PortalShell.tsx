@@ -14,6 +14,7 @@ import { PortalNavWorkProvider } from "@/components/portal/PortalNavWork";
 import { PortalSignInLost } from "@/components/portal/PortalSignInLost";
 import { PortalToastProvider } from "@/components/portal/PortalToast";
 import { PortalTooltipGroup } from "@/components/portal/PortalTooltip";
+import { usePaymentReviewOpen } from "@/components/portal/paymentReview/usePaymentReviewOpen";
 import type { PortalNavShortcuts } from "@/components/portal/portalChromeState";
 import {
   type NotificationItem,
@@ -40,7 +41,7 @@ import {
 import { recordHrefFor } from "@/lib/portal/notificationPaths";
 import { optionalRead, useOptionalRead } from "@/lib/portal/optionalConvexRead";
 import { leavePageFor } from "@/lib/portal/pageLeave";
-import { getAccessibleNavGroups } from "@/lib/portal/permissions";
+import { canAccessPage, getAccessibleNavGroups } from "@/lib/portal/permissions";
 import { type PortalNavGroup, usesPlainSidebar } from "@/lib/portal/portalNavAreas";
 import { mayHaveDueSoon } from "@/lib/portal/portalNavDueSoon";
 import { type PortalSidebarForm, rememberPortalSidebar } from "@/lib/portal/portalNavPersistence";
@@ -116,6 +117,9 @@ export default function PortalShell({
   const { isAuthenticated } = useConvexAuth();
   const portalQueriesEnabled = Boolean(isAuthenticated && access.allowed);
   const { data: eventPhotoBooth } = useOptionalRead(BOOTH_ACCESS, portalQueriesEnabled);
+  const paymentReview = usePaymentReviewOpen(
+    portalQueriesEnabled && canAccessPage(access, "payment-review")
+  );
   const { data: notificationBellState, failed: bellFailed } = useOptionalRead(
     BELL,
     portalQueriesEnabled
@@ -126,7 +130,10 @@ export default function PortalShell({
     | undefined;
   const markNotificationRead = useMutation(api.crm.activity.markNotificationRead);
   // SAFETY: getAccessibleNavGroups returns only the portal navigation descriptors consumed by PortalNav.
-  const navGroups = getAccessibleNavGroups(access, eventPhotoBooth) as PortalNavGroup[];
+  const navGroups = getAccessibleNavGroups(
+    { ...access, paymentReview },
+    eventPhotoBooth
+  ) as PortalNavGroup[];
   const form = sidebarForm(navGroups, usePortalPanelCollapsed(rememberedSidebar === "rail"));
   const barItems = getMobileQuickNavigation(navGroups);
   const page = pathname ?? "";
@@ -182,7 +189,7 @@ export default function PortalShell({
   };
 
   return (
-    <PortalAccessProvider access={{ ...access, eventPhotoBooth }}>
+    <PortalAccessProvider access={{ ...access, eventPhotoBooth, paymentReview }}>
       <PortalToastProvider>
         <PortalConfirmProvider>
           <PortalChromeProvider navShortcuts={navShortcuts}>

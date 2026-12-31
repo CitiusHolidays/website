@@ -9,6 +9,7 @@ import { withoutIdentityDocuments } from "./bookingTravellerDocuments";
 import { signInRecipientDigest } from "./customerAppSignIn";
 import { deleteSignInVerifications } from "./customerAppSignInVerification";
 import { contactsOfPhones, leavePhoneContact } from "./customerPhoneConsent";
+import { forgetHeldAccount } from "./customerTripAccessHolds";
 import { discardPartUpload } from "./partUploads";
 import { isRuntimeObject, isRuntimeString } from "./runtimeValues";
 
@@ -417,6 +418,7 @@ async function detachTripRecords(
     ).flat()
   );
   await Promise.all([
+    forgetHeldAccount(ctx, entitlements, target),
     ...invites.map((row) =>
       ctx.db.patch("customerTripInvites", row._id, {
         claimedByAuthUserId: target.tombstone,

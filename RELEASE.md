@@ -390,14 +390,15 @@ the release.
 8. Roll back the **site only**: in Vercel, roll back to the deployment written down in step 1. Leave
    the new Convex running; the old site works with it. Staff then reject expenses from Approvals,
    which asks for a note.
-9. Only if Convex itself is at fault, deploy the old code **with the prepared rollback patch**, which
-   is made for the version that was live before the merge. If the totals are being cleared and rebuilt,
-   let that end first: the old code does not know that command and would count on half-cleared totals.
+9. Go back with the site only: in Vercel, roll back to the deployment that was live before this
+   release, and leave Convex as it is. Do not deploy old Convex code: its schema refuses rows the new
+   version has written, such as concierge answers and imported guests. If Convex itself is at fault,
+   wait for a developer.
 
-   Never revert the merge and deploy that. The first Query created after the release carries
-   `salesStageChangedAt` and `contractingStageChangedAt`. The old schema has neither field, so Convex
-   refuses it and the build fails with the new version still live. The patch is the old code with the
-   new schema and the new rule for which day plan a traveller reads.
+   Never revert the merge and deploy that either. The first Query created after the release carries
+   `salesStageChangedAt` and `contractingStageChangedAt`, and an AI answer has `usedApprovedFacts` in
+   `aiTelemetry`. The old schema has none of these, so Convex refuses it and the build fails with the
+   new version still live. If the totals are being cleared and rebuilt, let that end first.
 
 ### When a stored total is wrong
 
@@ -437,9 +438,12 @@ that is 6,000 steps, 500 for their stored rows, and one for every 200 stored tot
 For the redesigned Staff Workspace, follow its own steps above instead of step 3 below.
 
 1. Stop further promotion and record the failing frontend and Convex deployment identifiers.
-2. Roll the frontend back to the previous known-good Vercel deployment or redeploy that commit.
-3. From the same known-good commit, run the protected Convex-aware command with the production key
-   only after reviewing schema compatibility. Redeploying code does not undo data migrations.
+2. Roll the frontend back to the previous known-good Vercel deployment. Do not redeploy its commit:
+   that build deploys the old Convex code too.
+3. Go back with the site only: in Vercel, roll back to the deployment that was live before this
+   release, and leave Convex as it is. Do not deploy old Convex code: its schema refuses rows the new
+   version has written, such as concierge answers and imported guests. If Convex itself is at fault,
+   wait for a developer. Redeploying code does not undo data migrations.
 4. For bad data, prefer a reviewed forward repair. Restore a backup only with explicit production
    authority and a tested restore plan.
 5. Restore or rotate environment values separately when configuration caused the incident.

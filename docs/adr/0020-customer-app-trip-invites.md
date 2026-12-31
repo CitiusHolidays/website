@@ -230,6 +230,25 @@ registration exist; it will use Better Auth's `phoneNumber` plugin.
   entitlement, not the account. An operator grant that a claim only linked to the Traveller keeps
   its access and loses the Traveller link. The owner's rule that access is never fully removed is kept by
   Operations practice: the control exists for wrong-person claims.
+- Staff take a trip away with `customerTripAccess:takeAway` (owner, 31 Dec 2026). It ends every open
+  grant of that person on the trip, operator grants too, and writes a `customerTripAccessHolds` row
+  with their logins, the addresses those sign in with, their Traveller and the reason. Nothing opens
+  the trip until `giveBack`, which reopens exactly the grants that were ended.
+- Who a hold is about is decided in one place, `holdCovers` in
+  `convex/lib/customerTripAccessHolds.ts`: the login (or one linked to it), the address it signs in
+  with, or the Traveller staff chose. Every read and every way in asks it. An address on a Traveller's
+  row is not enough, because a family or an office can share one: a relative who joined with a login
+  of their own keeps the trip. When only the chosen Traveller has an address, a login that signs in
+  with it is theirs. Until the trip is given back, `mayBeHeld` also stops new ways in on a shared
+  address: a Traveller who has not joined and has the address of a login Sales let in is not invited.
+  The form names everyone who loses the trip before staff press.
+- The row is kept after giving back. Deleting the Traveller takes them and the reasons off it, and
+  anonymising also takes the addresses. Deleting the login takes the login, its address, its grants and
+  the reasons off it, so giving back opens nothing for it and a new invite works. Deleting the Job
+  Card deletes it.
+- Both commands wait behind `crm.customer_trip_access`, off by default. While it is off
+  the Job Card shows none of this. What was taken away stays away until staff give it back. While it is
+  on, only people who may take a trip away read who can open it and from whom it was taken.
 - On a phone with the app, the sign-in and invite links open the app directly (Universal Links on
   iOS, App Links on Android): the website serves `/.well-known/apple-app-site-association` and
   `/.well-known/assetlinks.json` for `/app/sign-in` and `/app/invite`, built from

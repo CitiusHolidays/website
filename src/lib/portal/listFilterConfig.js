@@ -292,7 +292,13 @@ export const LIST_FILTER_CONFIG = {
     },
   ],
   travellers: [
-    showFilter("travellers", ["withoutHotel"]),
+    showFilter("travellers", [
+      "detailsMissing",
+      "visaNotReady",
+      "withoutHotel",
+      "withoutPassport",
+      "withoutTourManager",
+    ]),
     {
       field: "visaStatus",
       label: "Visa status",

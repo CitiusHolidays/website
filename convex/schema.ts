@@ -319,6 +319,8 @@ export default defineSchema({
     outputTokens: v.optional(v.number()),
     retentionUntil: v.number(),
     terminalState: v.union(v.literal("completed"), v.literal("failed"), v.literal("interrupted")),
+    // Whether a finished answer looked up the approved facts. Absent when nothing recorded it.
+    usedApprovedFacts: v.optional(v.boolean()),
   }).index("by_retentionUntil", ["retentionUntil"]),
 
   approvalRequests: defineTable({
@@ -386,7 +388,8 @@ export default defineSchema({
   })
     .index("by_providerEventId", ["providerEventId"])
     .index("by_paymentId", ["paymentId"])
-    .index("by_bookingId_createdAt", ["bookingId", "createdAt"]),
+    .index("by_bookingId_createdAt", ["bookingId", "createdAt"])
+    .index("by_outcome_and_createdAt", ["outcome", "createdAt"]),
 
   // One GST tax invoice per confirmed website booking payment. Issued rows are
   // immutable; pending rows wait for the company's invoice configuration.
@@ -489,6 +492,34 @@ export default defineSchema({
     .index("by_authUserId_and_revokedAt", ["authUserId", "revokedAt"])
     .index("by_jobCardId_and_revokedAt", ["jobCardId", "revokedAt"])
     .index("by_travellerId_and_revokedAt", ["travellerId", "revokedAt"]),
+
+  // Trips staff took away from a customer (ADR 0020), kept after they are given back. While
+  // `givenBackAt` is unset nothing opens the trip to these accounts or, when set, this Traveller.
+  customerTripAccessHolds: defineTable({
+    authUserIds: v.array(v.string()),
+    /** The addresses those logins sign in with: a second login with one is the same person. */
+    emails: v.array(v.string()),
+    /** The grants this ended, which giving back opens again. */
+    endedTripIds: v.array(v.id("customerJourneyEntitlements")),
+    givenBackAt: v.optional(v.number()),
+    givenBackByName: v.optional(v.string()),
+    givenBackByStaffId: v.optional(v.id("staffUsers")),
+    givenBackReason: v.optional(v.string()),
+    jobCardId: v.id("jobCards"),
+    /** Taken from a login that Sales let in; `travellerId` is then who the records say it is. */
+    letInBySales: v.optional(v.boolean()),
+    takenAt: v.number(),
+    takenByName: v.string(),
+    takenByStaffId: v.id("staffUsers"),
+    takenReason: v.string(),
+    travellerId: v.optional(v.id("travellers")),
+    /** Instead of `travellerId`: the wrong account opened this Traveller's invite. */
+    wrongAccountOf: v.optional(v.id("travellers")),
+  })
+    .index("by_jobCardId", ["jobCardId"])
+    .index("by_jobCardId_and_givenBackAt", ["jobCardId", "givenBackAt"])
+    .index("by_travellerId", ["travellerId"])
+    .index("by_wrongAccountOf", ["wrongAccountOf"]),
 
   // Single-use trip invites for the customer app (ADR 0020). Only a SHA-256 hash of the token is
   // stored; the link is shown to staff once. Claiming one creates a traveller entitlement that
@@ -1590,7 +1621,8 @@ export default defineSchema({
     .index("by_status", ["status"])
     .index("by_createdAt", ["createdAt"])
     .index("by_hasOutstandingBalance_and_createdAt", ["hasOutstandingBalance", "createdAt"])
-    .index("by_hasOutstandingBalance_and_dueDate", ["hasOutstandingBalance", "dueDate"]),
+    .index("by_hasOutstandingBalance_and_dueDate", ["hasOutstandingBalance", "dueDate"])
+    .index("by_updatedAt", ["updatedAt"]),
 
   // Cashfree payment links for an invoice, made by staff (crm/paymentLinks) or by the customer who
   // pays it (customerPayments). Amounts are paise. The
@@ -1637,6 +1669,9 @@ export default defineSchema({
     .index("by_invoiceId_and_createdAt", ["invoiceId", "createdAt"])
     .index("by_invoiceId_and_status", ["invoiceId", "status"])
     .index("by_jobCardId_and_status", ["jobCardId", "status"])
+    .index("by_status_and_expiresAt", ["status", "expiresAt"])
+    .index("by_status_and_updatedAt", ["status", "updatedAt"])
+    .index("by_unappliedRefundMinor", ["unappliedRefundMinor"])
     .index("by_createdAt", ["createdAt"]),
 
   // What Cashfree's signed notifications said, one row per payment, link order, refund or link
@@ -1662,7 +1697,44 @@ export default defineSchema({
     .index("by_linkId", ["linkId"])
     .index("by_orderId", ["orderId"])
     .index("by_paymentId", ["paymentId"])
+    .index("by_kind_and_createdAt", ["kind", "createdAt"])
     .index("by_createdAt", ["createdAt"]),
+
+  // Payments of Payment review that somebody marked as checked (crm/paymentReview). It moves no money.
+  paymentReviewChecks: defineTable({
+    checkedAt: v.number(),
+    checkedByName: v.string(),
+    checkedByStaffId: v.id("staffUsers"),
+    reason: v.string(),
+    /** The problem with its payments, refunds and amounts, so nothing newer is covered. */
+    rowId: v.string(),
+    undoneAt: v.optional(v.number()),
+    undoneByName: v.optional(v.string()),
+    undoneByStaffId: v.optional(v.id("staffUsers")),
+  })
+    .index("by_checkedAt", ["checkedAt"])
+    .index("by_rowId_and_undoneAt", ["rowId", "undoneAt"]),
+
+  // Where Payment review found something to check, so it need not read every good payment again
+  // (crm/paymentReviewJob). Ids only: what is wrong is worked out from the live records.
+  paymentReviewFinds: defineTable({
+    lookedAt: v.number(),
+    /** A booking, payment notice, invoice or link, as `booking:<id>`. */
+    source: v.string(),
+  })
+    .index("by_source", ["source"])
+    .index("by_lookedAt", ["lookedAt"]),
+
+  // How far the job of Payment review has looked, for each list it reads. Two rows: `job` moves at
+  // every step, and `page` follows it once a minute, so that an open page is not read again each step.
+  paymentReviewProgress: defineTable({
+    /** The job has more to look at and goes on by itself. */
+    goesOn: v.boolean(),
+    key: v.union(v.literal("job"), v.literal("page")),
+    /** By the list's name: the time and creation time of the last record looked at. */
+    lists: v.record(v.string(), v.object({ at: v.number(), created: v.number() })),
+    ranAt: v.number(),
+  }).index("by_key", ["key"]),
 
   invoiceOutstandingProjectionReadiness: defineTable({
     cursor: v.union(v.string(), v.null()),
@@ -2504,6 +2576,27 @@ export default defineSchema({
     .index("by_sharedRole", ["sharedRole"])
     .index("by_view", ["view"])
     .index("by_createdBy", ["createdBy"]),
+
+  // Columns, order and sorting of a staff table under a name: one person's, or a role's.
+  portalTableLayouts: defineTable({
+    columns: v.array(v.string()),
+    createdAt: v.number(),
+    createdBy: v.string(),
+    hidden: v.array(v.string()),
+    name: v.string(),
+    ownerAuthUserId: v.optional(v.string()),
+    sharedRole: v.optional(staffRoleValidator),
+    sort: v.optional(
+      v.object({
+        columnId: v.string(),
+        direction: v.union(v.literal("asc"), v.literal("desc")),
+      })
+    ),
+    tableId: v.string(),
+    updatedAt: v.number(),
+  })
+    .index("by_ownerAuthUserId_and_tableId", ["ownerAuthUserId", "tableId"])
+    .index("by_sharedRole_and_tableId", ["sharedRole", "tableId"]),
 
   portalFileDownloadRateLimits: defineTable({
     authUserId: v.string(),

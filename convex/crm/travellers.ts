@@ -10,6 +10,7 @@ import {
   endTravellerAppAccess,
 } from "../customerTripInvites";
 import { forgetConsentTurns } from "../lib/customerAppConsent";
+import { forgetHeldTraveller } from "../lib/customerTripAccessHolds";
 import { guestContactArgs, guestContactPatch } from "../lib/guestContacts";
 import { resolveRoomCategory } from "../lib/roomTypes";
 import { roomTypeValidator } from "../lib/roomTypeValidators";
@@ -670,7 +671,15 @@ export const listPage = query({
     passportStatus: v.optional(v.string()),
     roomType: v.optional(roomTypeValidator),
     search: v.optional(v.string()),
-    show: v.optional(v.literal("withoutHotel")),
+    show: v.optional(
+      v.union(
+        v.literal("detailsMissing"),
+        v.literal("visaNotReady"),
+        v.literal("withoutHotel"),
+        v.literal("withoutPassport"),
+        v.literal("withoutTourManager")
+      )
+    ),
     surface: appSurfaceValidator,
     ticketStatus: v.optional(v.string()),
     visaStatus: v.optional(v.string()),
@@ -730,7 +739,7 @@ export const listPage = query({
         },
       });
     const sourcePage = await paginateRanges(
-      args.show && !(search || normalizedJobCardId)
+      args.show === "withoutHotel" && !(search || normalizedJobCardId)
         ? // No hotel is stored as an empty one, or not at all.
           [undefined, ""].map((hotelAllocation) =>
             narrow(
@@ -776,10 +785,23 @@ export const listPage = query({
         )
       )
     );
+    const withVisaRecord = new Set(
+      args.show === "visaNotReady"
+        ? await mapInBoundedBatches(sourcePage.page, async ({ _id }) => {
+            const record = await ctx.db
+              .query("visaRecords")
+              .withIndex("by_travellerId", (q) => q.eq("travellerId", _id))
+              .first();
+            return record?.travellerId;
+          })
+        : []
+    );
     const visibleRows = sourcePage.page.flatMap((traveller) => {
       const job = jobById.get(String(traveller.jobCardId));
       const jobAccess = accessByJobId.get(String(traveller.jobCardId));
-      if (set && !set.holds(traveller, "")) {
+      const tourManagerAssigned = Boolean(job?.tourManagerName || job?.tourManagerId);
+      const hasVisaRecord = withVisaRecord.has(traveller._id);
+      if (set && !set.holds({ ...traveller, hasVisaRecord, tourManagerAssigned }, "")) {
         return [];
       }
       if (!(job && jobAccess && travellerInGroupScope(jobAccess.scope, traveller))) {
@@ -1376,6 +1398,7 @@ export async function deleteTravellerRecord(
     }),
     deleteEntityNotifications(ctx, "traveller", travellerId),
     endTravellerAppAccess(ctx, travellerId),
+    forgetHeldTraveller(ctx, travellerId),
     ctx.db.delete("travellers", travellerId),
     forgetConsentTurns(ctx, traveller.jobCardId, [travellerId]),
     forgetScannedDetails(ctx, { guestLeaves: true, passports, traveller }),

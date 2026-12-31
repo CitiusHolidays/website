@@ -24,6 +24,8 @@ This doc records the current Citius Connect behavior implemented across recent p
 | Leave | `convex/crm/leave.ts`, `convex/crm/leaveApprovers.ts`, `convex/crm/leavePolicy.ts`, `convex/crm/leaveLapse.ts` |
 | Expenses and finance | `convex/crm/finance.ts`, `convex/crm/expenseAttachments.ts`, `convex/crm/expenseAttachmentActions.ts` |
 | Saved views and command palette | `convex/crm/savedViews.ts`, `src/lib/portal/savedViews.js`, `src/components/portal/PortalCommandPalette.js`, `src/components/portal/PortalShell.tsx` |
+| Saved table layouts | `convex/crm/tableLayouts.ts`, `src/lib/portal/tableLayout.ts`, `src/components/portal/PortalTableLayouts.tsx`, `src/components/portal/useLayoutCommands.ts` |
+| Health of sign-in emails and AI answers | `convex/crm/health.ts`, `src/components/portal/settings/HealthPanel.tsx` (Settings, exact Admin only) |
 | Portal chrome and stacking | `src/lib/portal/zIndex.ts` |
 
 ## Consented inbound enquiries
@@ -273,6 +275,8 @@ Each traveller then shows sending, sent, failed with a reason, or using the app 
 
 Changing or removing a traveller's email on the traveller form ends their unused invite, so a link sent to a wrong address stops working. Send a new one. A change of capitals or spaces only, or a first email address, ends nothing.
 
+**Taking a trip away.** Off until an Admin switches on **Take a customer's trip away** (`crm.customer_trip_access`); a trip that was taken away stays away when it is switched off. People who may invite travellers can take the trip away from anyone who opens it, and give it back, each time with a reason (`convex/customerTripAccess.ts`). It closes at the customer's next request, in the app and on the website, for every sign-in that is clearly theirs. Its address in the Account, the Arrival Pack, its invoices and its trip reminders close with it, also a reminder or an invite that already waits to be sent. Older, double and later grants open nothing, a new invite is refused, and Sales cannot open it again, until staff give it back on this list. When somebody else opened a traveller's invite, only that account is shut out and the traveller can be invited again. The reason shows on the list only, not in the Job Card's history.
+
 Phone numbers are read, never guessed (`convex/lib/phoneNumber.ts`): a number typed or edited with its country code is saved as `+` and digits, any other stays as typed, and an imported number is saved the same way (`savedPhone` in `convex/lib/guestContacts.ts`). The preview notes whose number has no country code. While [phone messages](CUSTOMER_PHONE_MESSAGES.md) are on, a traveller who agreed gets the invite on their phone instead, and changing that number, on the form or with a passenger sheet, ends their unused invite. The server picks the channel from the number's country: WhatsApp for India and every country that mainly uses WhatsApp, RCS for the rest, nothing for a blocked or unknown country (`convex/lib/phoneCountries.ts`).
 
 ## Legacy lead-stage migration
@@ -465,6 +469,8 @@ The staff lists share one head, `PortalListToolbar`: the title with how much of 
 
 Saved views live in the sidebar, the phone menu and the command palette. **Save view** is in the sidebar while filters or a search are on, also before the first view exists, and **Save current view** is always in the palette.
 
+**Columns** also moves a column earlier or later and keeps **saved layouts**: the columns, their order and the sorting of that list under a name, up to 20 for each person and list. The name of the record stays first and the buttons of a row stay last. Someone with `manage:staff` can save a layout for a role, and everyone with that role can use it. A layout holds the names of columns and never a filter or a value, and the page passes over a column the reader does not have, so it shows nobody more. When none of its columns is on the list any more it changes nothing, says so and can be deleted. The search window lists the layouts of the table behind it.
+
 In a list whose [records have a kind](#the-record-drawer), a row opens its record in the drawer. A Job Card and a Destination page open on a page of their own. A row that needs someone has a mark that says why. A phone shows cards instead of rows.
 
 A row says less than its record. Travel dates, destinations and staff names in the Queries, Contracting
@@ -654,6 +660,10 @@ Rejecting an expense needs a short reason, from the manager, from Finance and on
 An expense that is rejected, or that Finance sends back with Request Details, is the claimant's again. Any edit, the notes and the date included, makes it ready to submit, and the claimant can also submit a rejected expense as it is. Either way it goes through the manager and Finance from the start. An approved or reimbursed expense cannot be submitted again.
 
 Expense form labels should use Category with the `Select category...` placeholder. Do not reintroduce Expense Head terminology in portal forms.
+
+## Recovery
+
+**Recovery** (`/portal/recovery`) lists work that stopped before it was done: imports, exports, Job Card clean-up, email, reminders and passport clean-up. There is one choice of kind and one list, with names on the left and the chosen one explained on the right; on a phone it opens under its row. It reads what each workflow already records (`convex/crm/recovery.ts`, failed email in `convex/crm/emailRetry.ts`) and offers only the retry that workflow has. A role sees a kind only when its own pages already open that work, and a test proves it for every role. The list never says that nothing is stuck before the server answered.
 
 ## Portal chrome
 

@@ -6,6 +6,7 @@ import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } f
 import { commandPalette, searchIntent } from "@/components/portal/commandWindows";
 import { usePortalChrome } from "@/components/portal/portalChromeState";
 import { lateCodeHelp, useLateCode } from "@/components/portal/useLateCode";
+import { useLayoutCommands } from "@/components/portal/useLayoutCommands";
 import { usePortalOverlayFrame } from "@/components/portal/usePortalOverlayFrame";
 import { Button } from "@/components/ui/application-button";
 import {
@@ -13,7 +14,9 @@ import {
   ControlledDialogClose,
   ControlledDialogTitle,
 } from "@/components/ui/application-dialog";
+import { useOpenTable } from "@/lib/portal/tableLayout";
 
+const NO_LAYOUTS = [];
 const NOTHING_PICKED = { byPointer: false, id: null };
 
 function stopWheelPropagation(event) {
@@ -37,7 +40,7 @@ function CommandsNotLoaded({ help: { label, message, onPress } }) {
  * The text box and its results. The box belongs to the page and stays the same element when the
  * results' code (`late`) arrives, so focus, caret and a word under composition are never handed over.
  */
-function CommandSearch({ late, onClose, onSaveView, workspace }) {
+function CommandSearch({ layouts, late, onClose, onSaveView, workspace }) {
   const { code: results, outdated, status } = late;
   const router = useRouter();
   const inputRef = useRef(null);
@@ -47,7 +50,7 @@ function CommandSearch({ late, onClose, onSaveView, workspace }) {
   // Opened before the results were there, the window keeps the height it waited with until the next letter.
   const [keepsHeight, setKeepsHeight] = useState(!results);
   const enteredEarlyRef = useRef(false);
-  const commands = results?.commandsFor({ onSaveView, term, workspace }) ?? [];
+  const commands = results?.commandsFor({ layouts, onSaveView, term, workspace }) ?? [];
   const active = commands.find((command) => command.id === picked.id) ?? commands[0];
   const optionId = (command) => `${listId}-${command.id}`;
 
@@ -166,12 +169,17 @@ function CommandSearch({ late, onClose, onSaveView, workspace }) {
   );
 }
 
+function TableCommandSearch({ table, ...search }) {
+  return <CommandSearch {...search} layouts={useLayoutCommands(table)} />;
+}
+
 /** Opens at once on ⌘K or the page's search button, also before the results' code is there. */
 export function PortalCommandPaletteRoot({ workspace, onSaveView, children }) {
   const { setCommandSearch } = usePortalChrome();
   const [open, setOpen] = useState(false);
   const [timesOpened, setTimesOpened] = useState(0);
   const originRef = useRef(null);
+  const openTable = useOpenTable();
   const late = useLateCode(commandPalette, open);
   const { backdropStyle, frameStyle, panelStyle } = usePortalOverlayFrame({ open });
 
@@ -211,6 +219,7 @@ export function PortalCommandPaletteRoot({ workspace, onSaveView, children }) {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
+  const search = { late, onClose: closePalette, onSaveView, workspace };
   return (
     <>
       {children}
@@ -227,13 +236,11 @@ export function PortalCommandPaletteRoot({ workspace, onSaveView, children }) {
         viewportStyle={frameStyle}
       >
         <ControlledDialogTitle className="sr-only">Command palette</ControlledDialogTitle>
-        <CommandSearch
-          key={timesOpened}
-          late={late}
-          onClose={closePalette}
-          onSaveView={onSaveView}
-          workspace={workspace}
-        />
+        {openTable ? (
+          <TableCommandSearch key={timesOpened} table={openTable} {...search} />
+        ) : (
+          <CommandSearch key={timesOpened} layouts={NO_LAYOUTS} {...search} />
+        )}
       </ControlledDialog>
     </>
   );

@@ -8,10 +8,12 @@ export const OPERATIONAL_CONTROL_KEYS = [
   "ai.concierge",
   "ai.journey_planner",
   "customer.arrival_pack",
+  "crm.customer_trip_access",
   "email.auth.account_deleted",
   "email.auth.password_reset",
   "email.auth.staff_setup",
   "email.auth.verification",
+  "email.crm_retry",
   "email.crm_workflow",
   "email.customer_booking",
   "email.customer_trip_invite",
@@ -52,6 +54,7 @@ export const OPERATIONAL_CONTROL_KEYS = [
   "payments.cashfree_new_order",
   "payments.cashfree_payment_links",
   "payments.customer_invoice_payments",
+  "payments.payment_review",
   "public.sacred_bharat_001",
 ] as const;
 

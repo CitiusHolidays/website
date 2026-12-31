@@ -3,6 +3,7 @@ import { getFunctionName } from "convex/server";
 import { JSDOM } from "jsdom";
 import { act, useState, useSyncExternalStore } from "react";
 import { canAccessPage, getPermissionsForRoles } from "@/lib/portal/permissions";
+import { queriesFrom } from "../../../../test-helpers/queriesFrom";
 
 /** A real list page with its record drawer, over a made-up server. For the recordLists tests. */
 
@@ -90,6 +91,13 @@ export function openTestBrowser() {
     server.calls.push({ args, name });
     return await server.onCall(name, args);
   };
+  const useQuery = (reference, args) => {
+    if (args === "skip") {
+      return;
+    }
+    const name = getFunctionName(reference);
+    return name === "crm/listSearch:getReadiness" ? READINESS : server.reads[name]?.(args);
+  };
   mock.module("convex/react", () => ({
     useAction: send,
     useConvex: () => undefined,
@@ -105,13 +113,8 @@ export function openTestBrowser() {
       }
       return results ? { ...EMPTY_PAGE, results } : EMPTY_PAGE;
     },
-    useQuery: (reference, args) => {
-      if (args === "skip") {
-        return;
-      }
-      const name = getFunctionName(reference);
-      return name === "crm/listSearch:getReadiness" ? READINESS : server.reads[name]?.(args);
-    },
+    useQueries: queriesFrom(useQuery),
+    useQuery,
   }));
 }
 

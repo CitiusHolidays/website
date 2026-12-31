@@ -161,6 +161,7 @@ function buildTicketRows({ blocks, dateRange, summary }) {
   ];
 }
 
+/** A number with a block of its own on this home is not repeated in the queues. */
 export function buildQueueRows({ blocks, dateRange, has, summary }) {
   const rooming = summary.progress?.rooming;
   return [
@@ -170,25 +171,27 @@ export function buildQueueRows({ blocks, dateRange, has, summary }) {
       partial: isPartial(summary, "jobCardsPending"),
       value: summary.metrics.jobCardsPending ?? 0,
     },
-    has(P.VIEW_CONTRACTING) && {
-      href: buildFigureHref("withContracting", dateRange),
-      label: "Proposal with Contracting",
-      partial: isPartial(summary, "proposalsWithContracting"),
-      value: summary.departmentWorkflow?.find((item) => item.label.startsWith("Contracting"))
-        ?.value,
-    },
+    has(P.VIEW_CONTRACTING) &&
+      !blocks.has("workflow") && {
+        href: buildFigureHref("withContracting", dateRange),
+        label: "Proposal with Contracting",
+        partial: isPartial(summary, "proposalsWithContracting"),
+        value: summary.departmentWorkflow?.find((item) => item.label.startsWith("Contracting"))
+          ?.value,
+      },
     has(P.VIEW_VISA) && {
       href: buildFigureHref("visaPending", dateRange),
       label: "Visa Follow-ups",
       partial: isPartial(summary, "visaPending"),
       value: summary.metrics.visaPending,
     },
-    has(P.VIEW_OPERATIONS) && {
-      href: buildFigureHref("travellersWithoutHotel", dateRange),
-      label: "Rooming Follow-ups",
-      partial: isPartial(summary, "travellers"),
-      value: (rooming?.total ?? 0) - (rooming?.done ?? 0),
-    },
+    has(P.VIEW_OPERATIONS) &&
+      !blocks.has("readiness") && {
+        href: buildFigureHref("travellersWithoutHotel", dateRange),
+        label: "Rooming Follow-ups",
+        partial: isPartial(summary, "travellers"),
+        value: (rooming?.total ?? 0) - (rooming?.done ?? 0),
+      },
     has(P.VIEW_FINANCE) &&
       has(P.VIEW_APPROVALS) &&
       !blocks.has("decisions") && {
@@ -197,7 +200,87 @@ export function buildQueueRows({ blocks, dateRange, has, summary }) {
         partial: isPartial(summary, "pendingApprovals"),
         value: summary.metrics.pendingApprovals,
       },
-    ...(has(P.VIEW_TICKETING) ? buildTicketRows({ blocks, dateRange, summary }) : []),
+    ...(has(P.VIEW_TICKETING) && !blocks.has("tickets")
+      ? buildTicketRows({ blocks, dateRange, summary })
+      : []),
+  ].filter(Boolean);
+}
+
+/**
+ * Tickets that wait for someone. On a home with this block every count of it stands here, also the
+ * one its totals leave out. Groups that leave soon are in the departures of the same home.
+ */
+export const buildTicketAttentionRows = ({ dateRange, summary }) =>
+  buildTicketRows({ blocks: new Set(), dateRange, summary }).filter(Boolean);
+
+/** The one place that says which list stands behind a readiness figure: what is still missing. */
+const READINESS_FIGURES = {
+  guestData: "travellersDetailsMissing",
+  passport: "travellersWithoutPassport",
+  payment: "outstanding",
+  rooming: "travellersWithoutHotel",
+  tourManager: "travellersWithoutTourManager",
+  visas: "travellersVisaNotReady",
+};
+
+const readinessHref = (part, dateRange) => buildFigureHref(READINESS_FIGURES[part], dateRange);
+
+/** How far the travellers and the money are: done, of how many, and the list of what is missing. */
+export function buildReadinessRows({ dateRange, has, summary }) {
+  const travellers = (part, label, permission) =>
+    has(permission) && has(P.VIEW_TRAVELLERS) && { label, part };
+  return [
+    travellers("guestData", "Traveller details", P.VIEW_TRAVELLERS),
+    travellers("passport", "Passports", P.VIEW_TRAVELLERS),
+    travellers("visas", "Visas", P.VIEW_VISA),
+    travellers("rooming", "Rooms", P.VIEW_OPERATIONS),
+    travellers("tourManager", "Tour manager", P.VIEW_JOB_CARDS),
+    has(P.VIEW_FINANCE) && { isMoney: true, label: "Payment received", part: "payment" },
+  ].flatMap((row) => {
+    const progress = row && summary.progress?.[row.part];
+    // Nothing to prepare yet: no traveller, or no invoice.
+    if (!progress?.total) {
+      return [];
+    }
+    const { done, percent, total } = progress;
+    const partial = isPartial(summary, row.isMoney ? "outstandingAmount" : "travellers");
+    const words = row.isMoney ? shortAmount : (count) => formatTotal(count, !partial);
+    return [
+      {
+        href: readinessHref(row.part, dateRange),
+        label: row.label,
+        // Counted in travellers. Money is received in part, so its list counts unpaid invoices.
+        missing: row.isMoney ? null : total - done,
+        partial,
+        percent: Math.min(100, percent),
+        words: `${row.isMoney ? "INR " : ""}${words(done)} of ${words(total)}`,
+      },
+    ];
+  });
+}
+
+/** Where the work stands from Sales to Finance, each number with the list it counts. */
+export function buildWorkflowRows({ dateRange, has, summary }) {
+  const { metrics } = summary;
+  const row = (label, figure, valueKey, permission, value = metrics[valueKey]) =>
+    has(permission) && {
+      href: buildFigureHref(figure, dateRange),
+      label,
+      partial: isPartial(summary, valueKey),
+      value: value ?? 0,
+    };
+  return [
+    row("Sales: open queries", "activeQueries", "activeQueries", P.VIEW_QUERIES),
+    row(
+      "Contracting: in progress",
+      "withContracting",
+      "proposalsWithContracting",
+      P.VIEW_CONTRACTING,
+      summary.departmentWorkflow?.find((item) => item.label.startsWith("Contracting"))?.value
+    ),
+    row("Operations: open Job Cards", "jobCardsOpen", "jobCardsOpen", P.VIEW_JOB_CARDS),
+    row("Ticketing: tickets issued", "ticketsIssued", "ticketsIssued", P.VIEW_TICKETING),
+    row("Finance: unpaid invoices", "outstanding", "paymentPending", P.VIEW_FINANCE),
   ].filter(Boolean);
 }
 
@@ -246,6 +329,11 @@ export function buildSplitTabs({ breakdown, dateRange, summary }) {
         id: "confirmed",
         label: "Confirmed",
         parts: queryTypeParts(summary.confirmedQueriesByType, "confirmed", dateRange),
+      },
+      {
+        id: "lost",
+        label: "Lost",
+        parts: queryTypeParts(summary.closedQueriesByType, "closed", dateRange),
       },
     ];
   }

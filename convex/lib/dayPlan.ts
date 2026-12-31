@@ -165,6 +165,8 @@ function capitalised(text: string) {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+const titleLine = (title: string) => `${capitalised(oneSentence(title))}\n`;
+
 /** `who` stands between the time and the place, so a reader that splits the line at its times keeps it. */
 function stopText({ endTime, meetingPoint, note, place, time }: PlanStop, who = "") {
   const clock = time ? `${time}${endTime ? `–${endTime}` : ""} ` : "";
@@ -256,8 +258,14 @@ function notFor(groups: readonly { code: string }[]) {
  * The plan as the text installed apps read: `Day 3 (2026-12-11): 08:30 Coaches leave Srinagar.`
  * With `groups`, also where their own plans differ from it, matched by date. A day only a group has
  * is counted from the trip's first day, or by the group's own number when it comes before that.
+ * `withTitles` is for the Travel Account, never for the apps: a day's title stands on its own line
+ * before its stops.
  */
-export function dayPlanText(days: readonly DayPlanDay[], groups: readonly GroupDays[] = []) {
+export function dayPlanText(
+  days: readonly DayPlanDay[],
+  groups: readonly GroupDays[] = [],
+  { withTitles = false } = {}
+) {
   const tripDates = new Set(days.map(({ date }) => date));
   const groupsOnly = new Map(
     groups
@@ -276,9 +284,28 @@ export function dayPlanText(days: readonly DayPlanDay[], groups: readonly GroupD
         trip,
         groups.map((group) => ({ ...group, date }))
       );
-      return `Day ${day > 0 ? day : ownNumber}${date ? ` (${date})` : ""}: ${words}`;
+      const title = withTitles && trip?.title && trip.stops.length > 0 ? titleLine(trip.title) : "";
+      return `Day ${day > 0 ? day : ownNumber}${date ? ` (${date})` : ""}: ${title}${words}`;
     })
     .join("\n");
+}
+
+/**
+ * The days as the Arrival Pack sets them, in the order and with the words of the text above. Each stop's
+ * time stands apart, so nobody has to find days or times in the words again.
+ */
+export function dayPlanForPack(days: readonly DayPlanDay[]) {
+  return numberedDays(days)
+    .sort(byDate)
+    .map(({ date, day, stops, title }) => ({
+      date,
+      day,
+      stops: stops.map((stop) => ({
+        text: stopText({ ...stop, endTime: null, time: null }),
+        time: stop.time && `${stop.time}${stop.endTime ? `\u2013${stop.endTime}` : ""}`,
+      })),
+      title: title && capitalised(oneSentence(title)),
+    }));
 }
 
 /** Where the installed apps' reader starts a day: "Day 2:", "Day 4-5 (7 Dec) -", "Day 1 arrival". */

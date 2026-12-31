@@ -14,7 +14,7 @@ It is off until an Admin switches on **Customers paying invoices** in Live Featu
 
 ## Who
 
-Only a person whose Journey Entitlement for the trip says `organizer`. A traveller on the same trip, another client, and a journey, invoice or payment that does not exist all get exactly the same answer. A draft invoice counts as one that does not exist.
+Only a person whose Journey Entitlement for the trip says `organizer`. A traveller on the same trip, another client, and a journey, invoice or payment that does not exist all get exactly the same answer. A draft invoice counts as one that does not exist, and so does every invoice of a trip that staff took away from this person, whichever grant they still hold ([ADR 0020](adr/0020-customer-app-trip-invites.md)). A Cashfree page they opened before stays open until its end or until staff click **Cancel link**.
 
 ## The flow
 

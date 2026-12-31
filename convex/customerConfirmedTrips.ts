@@ -7,6 +7,8 @@ import { mutation, query } from "./_generated/server";
 import { canSeeQueryRecord, PERMISSIONS, requireStaff } from "./crm/lib";
 import { canonicalAuthUserId } from "./lib/authIdentity";
 import { upsertConfirmedJourneyEntitlement } from "./lib/customerIdentityAccess";
+import { isGrantHeld, isKeptFromAccount, openHolds } from "./lib/customerTripAccessHolds";
+import { dayPlanForPack, dayPlanText } from "./lib/dayPlan";
 import { latestPublishedPlan } from "./lib/publishedPlan";
 
 const CONFIRMED_TRIP_PAGE_SIZE = 20;
@@ -32,7 +34,22 @@ const confirmedTripPacketValidator = v.object({
     ),
   }),
   itinerary: v.union(
-    v.object({ content: v.string(), title: v.string(), version: v.number() }),
+    v.object({
+      content: v.string(),
+      /** The same plan by day and stop, for the Arrival Pack. A plan typed as one text has none. */
+      days: v.optional(
+        v.array(
+          v.object({
+            date: v.union(v.string(), v.null()),
+            day: v.number(),
+            stops: v.array(v.object({ text: v.string(), time: v.union(v.string(), v.null()) })),
+            title: v.union(v.string(), v.null()),
+          })
+        )
+      ),
+      title: v.string(),
+      version: v.number(),
+    }),
     v.null()
   ),
   jobCode: v.union(v.string(), v.null()),
@@ -68,7 +85,10 @@ async function packetForQuery(
       .withIndex("by_queryId", (q) => q.eq("queryId", queryRow._id))
       .first(),
   ]);
-  if (!offer) {
+  if (
+    !offer ||
+    (jobCard && (await isGrantHeld(ctx, await openHolds(ctx, jobCard._id), entitlement)))
+  ) {
     return null;
   }
   const itinerary = jobCard ? await latestPublishedPlan(ctx, jobCard._id) : null;
@@ -89,7 +109,14 @@ async function packetForQuery(
     destination: offer.destination ?? queryRow.destination ?? "Destination details to follow",
     entitlement: { role: entitlement.role, source: entitlement.source },
     itinerary: itinerary
-      ? { content: itinerary.content ?? "", title: itinerary.title, version: itinerary.version }
+      ? {
+          content: itinerary.days
+            ? dayPlanText(itinerary.days, [], { withTitles: true })
+            : (itinerary.content ?? ""),
+          days: itinerary.days && dayPlanForPack(itinerary.days),
+          title: itinerary.title,
+          version: itinerary.version,
+        }
       : null,
     jobCode: jobCard?.jobCode ?? null,
     readOnly: true as const,
@@ -230,6 +257,12 @@ export const grantConfirmedTripEntitlement = mutation({
     const accountHolder = await ctx.db.get("userProfiles", args.accountHolderProfileId);
     if (!(accountHolder && !accountHolder.archivedAt && accountHolder.authUserId?.includes("|"))) {
       throw new ConvexError("Account Holder not found");
+    }
+    const { authUserId, email } = accountHolder;
+    if (await isKeptFromAccount(ctx, queryRow._id, { authUserId, email })) {
+      throw new ConvexError(
+        "This person's access was taken away on the Job Card. Operations can give it back there"
+      );
     }
     const entitlementId = await upsertConfirmedJourneyEntitlement(ctx, {
       accountHolderProfileId: accountHolder._id,

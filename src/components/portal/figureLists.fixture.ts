@@ -157,20 +157,26 @@ function approvalRows(): NewRow<"approvalRequests">[] {
 /** No hotel is stored as an empty name, or not at all. */
 function travellerRows(jobCardIds: Id<"jobCards">[]): NewRow<"travellers">[] {
   return numbered(
-    each(jobCardIds, ["Hotel One", "Hotel One", "", undefined, undefined]),
-    ([jobCardId, hotelAllocation]) => ({
+    each(jobCardIds, [
+      { hotelAllocation: "Hotel One", passportStatus: "Received", travelHub: "Delhi" },
+      { hotelAllocation: "Hotel One", visaStatus: "Approved" as const },
+      { hotelAllocation: "", passportStatus: "Pending", travelHub: "" },
+      { passportStatus: "received", travelHub: "Mumbai", visaStatus: "Not Required" as const },
+      {},
+    ]),
+    ([jobCardId, differs]) => ({
       callingStatus: "Pending" as const,
       createdBy: "auth-someone",
       foodPreference: "Veg" as const,
       fullName: "Asha",
       guestType: "Client" as const,
-      hotelAllocation,
       jobCardId,
       paymentType: "Company Paid" as const,
       roomType: "Twin" as const,
       ticketStatus: "Pending Issue" as const,
       visaRequired: true,
       visaStatus: "Not Started" as const,
+      ...differs,
     })
   );
 }
@@ -272,6 +278,19 @@ export async function insertFigureRecords(ctx: MutationCtx, owner: Owner) {
         travellerId: travellerIds[(index * travellerIds.length) / trips.length],
       }))
     )
+  );
+  // Somebody said the visa is there, or is not needed: a traveller without a record is never ready.
+  const known = (await Promise.all(travellerIds.map((id) => ctx.db.get("travellers", id)))).filter(
+    (row) => row !== null && row.visaStatus !== "Not Started"
+  );
+  await insert(
+    "visaRecords",
+    numbered(known, (row) => ({
+      jobCardId: row?.jobCardId ?? trips[0],
+      status: row?.visaStatus ?? ("Approved" as const),
+      travellerId: row?._id ?? travellerIds[0],
+      updatedBy: "auth-one",
+    }))
   );
   return added;
 }

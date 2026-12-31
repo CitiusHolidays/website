@@ -19,7 +19,6 @@ describe("Contact email rendering", () => {
     expect(html).toContain("Citius Holidays website");
     expect(html).toContain("+1 555-123-4567");
     expect(html).not.toMatch(EMOJI_PATTERN);
-    expect(html).not.toContain("class=");
   });
 
   test("Omits the optional phone row for a minimal submission", async () => {
@@ -33,7 +32,9 @@ describe("Contact email rendering", () => {
     const html = await renderContactFormEmail({ ...base, message });
     expect(html).toContain(message.trim());
     expect((html.match(/<img\s/g) || []).length).toBe(1);
-    expect(html).toContain("https://www.citiusholidays.com/images/email/citius-logo-v1.jpg");
+    expect(html).toContain(
+      "https://www.citiusholidays.com/images/email/citius-logo-on-blue-v1.png"
+    );
     expect(html).not.toContain("@font-face");
   });
 

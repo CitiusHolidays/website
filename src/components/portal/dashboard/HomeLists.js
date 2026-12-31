@@ -41,16 +41,21 @@ export function HomeAttention({ complete, items, today }) {
 }
 
 /** Each queue this person can open, with how much is in it. An empty queue is left out. */
-export function HomeQueues({ note, rows }) {
+export function HomeQueues({
+  empty = "Your follow-up queues are clear.",
+  note,
+  rows,
+  title = "Follow-up queues",
+}) {
   const filled = rows.filter((row) => row.value > 0 || row.partial);
   if (!rows.length) {
     return null;
   }
   if (!filled.length) {
-    return <HomeEmptyLine>Your follow-up queues are clear.</HomeEmptyLine>;
+    return <HomeEmptyLine>{empty}</HomeEmptyLine>;
   }
   return (
-    <HomeSection note={note} title="Follow-up queues">
+    <HomeSection note={note} title={title}>
       <ul className="mt-2 divide-y divide-brand-border">
         {filled.map((row) => (
           <li key={row.label}>

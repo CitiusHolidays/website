@@ -287,7 +287,7 @@ describe("Bounded CRM metric aggregates", () => {
           travelHub: "DEL",
           visaStatus: "Approved",
         },
-        { tourManagerAssigned: true }
+        { hasVisaRecord: true, tourManagerAssigned: true }
       )
     ).toMatchObject({
       "travellers.guestDataDone": 1,
@@ -301,6 +301,18 @@ describe("Bounded CRM metric aggregates", () => {
       "travellers.visaApproved": 1,
     });
   });
+
+  test.each(["Approved", "Not Required"])(
+    "A visa that reads %s without a visa record is not counted as ready",
+    (visaStatus) => {
+      const source = { _creationTime: 1, visaStatus };
+      const values = buildMetricValues("travellers", source, {
+        hasVisaRecord: false,
+      });
+      expect(values["travellers.total"]).toBe(1);
+      expect(values["travellers.visaApproved"]).toBeUndefined();
+    }
+  );
 
   test("Refreshes job invoice metrics in bounded cursor pages", async () => {
     const scheduled: Array<{ args: any; delay: number }> = [];

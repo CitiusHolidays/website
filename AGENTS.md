@@ -38,6 +38,10 @@ Before changing behavior, read `CONTEXT-MAP.md` and only the matching rows of
 - Before any push: `bun run quality:target-neutral`, in full.
 - Report local checks, pushes, deploys, migrations and live proof separately.
   `docs/VERIFICATION.md` says what each command proves.
+- A pull request that changes what somebody sees shows it: before and after
+  pictures at 1440 and 390, a GIF for anything that moves. Made-up people only,
+  the repository is public. Keep the files on the `pr-media` branch, not in the
+  product.
 
 ## Design
 

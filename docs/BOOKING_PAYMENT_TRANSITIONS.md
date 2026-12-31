@@ -101,7 +101,7 @@ The list holds 20 entries. A full list drops closed ones first; if all are open,
 - An event that matches no booking is acknowledged, and written to the server log with its provider ids only. A refund is also kept in the event log by payment (outcome `booking_not_found`, no `bookingId`), so a later capture of that payment does not confirm; the row then gets the booking's id. Until then a repeat of it gives the same answer, so a retry still reaches the payment links.
 - A recorded case is answered 2xx (`booking.held`, `booking.amount_mismatch`, `booking.already_refunded`), so Cashfree does not retry it. Anything that throws (Convex unreachable, wrong secret) is answered 500 and is retried.
 - A refund's currency is not compared with the payment's; its amount is taken to be in the same one.
-- No Staff Workspace screen or alert shows `paymentCases` yet. They can be read only in the Convex dashboard, and each capture held or mismatched through the webhook also writes an error line in the server log.
+- [Payment review](PAYMENT_REVIEW.md) shows the open `paymentCases` to Finance once an Admin switches it on. Until then they can be read only in the Convex dashboard. Each capture held or mismatched through the webhook also writes an error line in the server log.
 
 The executable contract lives in `convex/bookings.ts`; the callback ordering and inventory cases live in `convex/bookingsPaymentTransitions.test.ts`, payments and refunds in any order, random and exhaustive, from the webhook's text to the stored booking in `convex/bookingPaymentOrder.convex.integration.ts`, and the email and invoice side effects in `convex/bookingCustomerEmails.convex.integration.ts`.
 

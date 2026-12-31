@@ -16,6 +16,7 @@ import {
 } from "./lib/customerPhoneConsent";
 import { PHONE_MESSAGES_CONTROL } from "./lib/customerPhoneOutbox";
 import { phoneChannelValidator } from "./lib/customerPhoneTables";
+import { isTakenAway } from "./lib/customerTripAccessHolds";
 import type { PhoneChannel } from "./lib/phoneCountries";
 import { PHONE_MESSAGE_WORDING } from "./lib/phoneMessageWording";
 import { phoneRoute, readPhoneNumber } from "./lib/phoneNumber";
@@ -98,7 +99,11 @@ async function myTravellers(ctx: Ctx) {
         .take(MAX_ENTITLEMENTS)
     )
   );
-  const ids = new Set(pages.flat().flatMap(({ travellerId }) => travellerId ?? []));
+  // A trip that staff took away names nothing here either.
+  const grants = pages.flat();
+  const taken = await Promise.all(grants.map((grant) => isTakenAway(ctx, grant)));
+  const open = grants.filter((_, index) => !taken[index]);
+  const ids = new Set(open.flatMap(({ travellerId }) => travellerId ?? []));
   const rows = await Promise.all([...ids].map((id) => ctx.db.get("travellers", id)));
   return {
     identityIds,

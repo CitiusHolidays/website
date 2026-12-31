@@ -1,15 +1,6 @@
 "use client";
 
-import {
-  ArrowRight,
-  CreditCard,
-  FileText,
-  LockKeyhole,
-  Mail,
-  MapPin,
-  Phone,
-  Shield,
-} from "lucide-react";
+import { ArrowRight, CreditCard, FileText, LockKeyhole, Mail, MapPin, Phone } from "lucide-react";
 import { m, useScroll, useTransform } from "motion/react";
 import Link from "next/link";
 import { plainText, policyLink, richText } from "./policyText";
@@ -299,10 +290,10 @@ const Section = ({ data }) => (
       <div className="mb-4 space-y-4">
         {data.subsections.map((sub) => (
           <div
-            className="rounded-lg bg-gray-50 p-4 shadow-[inset_3px_0_0_rgba(234,88,12,0.45)]"
+            className="grid gap-x-8 gap-y-2 border-gray-200 border-t pt-4 sm:grid-cols-[13rem_minmax(0,1fr)]"
             key={sub.title}
           >
-            <h4 className="mb-2 font-semibold text-gray-900">{sub.title}</h4>
+            <h4 className="font-semibold text-gray-900">{sub.title}</h4>
             <ul className="space-y-2">
               {sub.list.map((item) => (
                 <li className="flex items-start gap-2 text-gray-700 text-sm" key={plainText(item)}>
@@ -332,16 +323,15 @@ const Section = ({ data }) => (
     ) : null}
 
     {data.footer ? (
-      <p className="border-gray-300 border-l-2 py-1 pl-4 text-gray-500 text-sm italic">
+      <p className="text-pretty font-content font-medium text-gray-900 leading-relaxed">
         {data.footer}
       </p>
     ) : null}
 
     {data.contact ? (
-      <div className="group relative mt-6 overflow-hidden rounded-xl bg-brand-dark p-6 text-white">
-        <div className="absolute top-0 right-0 -mt-16 -mr-16 size-32 rounded-full bg-citius-orange/20 blur-3xl transition-colors duration-500 group-hover:bg-citius-orange/30" />
-        <h4 className="relative z-10 mb-4 font-semibold text-lg">{data.contact.team}</h4>
-        <div className="relative z-10 space-y-3 text-sm">
+      <div className="mt-6 rounded-xl bg-brand-dark p-6 text-white">
+        <h4 className="mb-4 font-semibold text-lg">{data.contact.team}</h4>
+        <div className="space-y-3 text-sm">
           <div className="flex items-center gap-3">
             <Mail className="size-4 text-public-orange" />
             <a
@@ -383,12 +373,10 @@ function PolicyDocument({ policy }) {
     <div className="space-y-8">
       <div className="mb-8 border-gray-200 border-b pb-8">
         <h2 className="mb-2 font-heading text-3xl text-brand-dark">{policy.title}</h2>
-        <p
-          className={`font-sans text-gray-500 text-sm uppercase tracking-widest ${policy.intro ? "mb-6" : ""}`}
-        >
+        <p className={`text-base text-gray-600 ${policy.intro ? "mb-6" : ""}`}>
           Last Updated: {policy.lastUpdated}
         </p>
-        {policy.intro ? <p className="text-gray-600 italic">{policy.intro}</p> : null}
+        {policy.intro ? <p className="text-gray-700">{policy.intro}</p> : null}
       </div>
       {policy.content.map((section) => (
         <Section data={section} key={section.heading} />
@@ -444,9 +432,7 @@ function PolicyPage({ activeTab }) {
                 <tab.icon
                   className={`hidden size-5 transition-transform duration-300 sm:block ${activeTab === tab.id ? "scale-110" : "fine-hover:group-hover:scale-110"}`}
                 />
-                <span className="font-semibold text-sm uppercase tracking-wide md:text-base">
-                  {tab.label}
-                </span>
+                <span className="font-semibold text-sm md:text-base">{tab.label}</span>
                 {activeTab === tab.id && (
                   <m.div
                     className="absolute right-0 bottom-0 left-0 h-0.5 bg-citius-orange"
@@ -471,7 +457,6 @@ function PolicyPage({ activeTab }) {
       {/* Footer CTA */}
       <section className="mt-12 bg-brand-dark px-6 py-16">
         <div className="mx-auto max-w-4xl text-center">
-          <Shield className="mx-auto mb-6 size-12 text-public-orange" />
           <h2 className="mb-4 font-heading text-2xl text-white md:text-3xl">
             Have questions about our policies?
           </h2>

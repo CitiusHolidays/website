@@ -20,7 +20,7 @@ import type { PortalGridColumn, PortalSortDirection, PortalSortValue } from "./p
 import { preparePortalColumns } from "./portalDataGrid";
 import type { PortalPaginationControl } from "./portalRouteManifest";
 
-interface PortalTanStackRow {
+export interface PortalTanStackRow {
   id: unknown;
 }
 
@@ -139,6 +139,8 @@ export interface PortalTanStackEquivalenceModel<Row extends PortalTanStackRow> {
   /** Ticked rows that are not on the page now: another page was opened, or the rows moved. */
   selectedOffPage: Row[];
   setPage: (page: number) => void;
+  /** Sorts by one column, or by none. For a saved layout. */
+  setSort: (sort: { columnId: string; direction: PortalSortDirection } | null) => void;
   somePageRowsSelected: boolean;
   sort: { columnId: string; direction: PortalSortDirection } | null;
   /** Every loaded row's id in the order the sort puts them. */
@@ -324,6 +326,11 @@ export function usePortalTanStackTableEquivalence<Row extends PortalTanStackRow>
       .rows.filter((row) => row.getIsSelected() && !pageRowIds.has(row.id))
       .map((row) => row.original),
     setPage,
+    setSort: (next) => {
+      advanceRef.current = false;
+      table.firstPage();
+      table.setSorting(next ? [{ desc: next.direction === "desc", id: next.columnId }] : []);
+    },
     somePageRowsSelected: table.getIsSomePageRowsSelected(),
     sort: sorting ? { columnId: sorting.id, direction: sorting.desc ? "desc" : "asc" } : null,
     sortedRowIds: () => table.getSortedRowModel().rows.map((row) => row.id),

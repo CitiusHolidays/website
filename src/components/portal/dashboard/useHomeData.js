@@ -1,6 +1,7 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
+import { usePaymentsWaiting } from "@/components/portal/paymentReview/usePaymentsWaiting";
 import { homeTrendMeasure } from "@/lib/portal/dashboardPersona";
 import { useHomeRead } from "./useHomeRead";
 
@@ -24,6 +25,7 @@ export function useHomeData({ blocks, dateRange, personaId, signedIn, today }) {
     when("overdue", { referenceDate: today }),
     signedIn
   );
+  const payments = usePaymentsWaiting(blocks.has("payments"), signedIn);
   const departures = useHomeRead(
     api.crm.dashboard.getHomeDepartures,
     when("departures", { referenceDate: today }),
@@ -46,8 +48,8 @@ export function useHomeData({ blocks, dateRange, personaId, signedIn, today }) {
   );
   const workload = useHomeRead(
     api.crm.dashboard.getPortalDashboardCapacity,
-    when("workload", { dateRange }),
+    blocks.has("workload") || blocks.has("team") ? { dateRange } : "skip",
     signedIn
   );
-  return { changes, decisions, departures, leave, overdue, queries, trend, workload };
+  return { changes, decisions, departures, leave, overdue, payments, queries, trend, workload };
 }

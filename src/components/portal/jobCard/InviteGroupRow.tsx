@@ -16,6 +16,8 @@ import {
 const META = "text-[length:var(--portal-meta-size)]";
 const FADE = "starting:opacity-0 transition-opacity duration-(--portal-t-state)";
 
+export type RowAction = (one: InviteTraveller) => ReactNode;
+
 export interface InviteChoice {
   /** Something can be done for them: an email, or a link. */
   can: (one: InviteTraveller) => boolean;
@@ -40,12 +42,14 @@ function Traveller({
   choice,
   onSend,
   one,
+  rowAction,
   sendWords,
   ticks,
 }: {
   choice: InviteChoice;
   onSend: ((people: readonly InviteTraveller[]) => void) | null;
   one: InviteTraveller;
+  rowAction?: RowAction;
   sendWords: string | null;
   /** Someone in the group can be ticked, so every name leaves room for the box. */
   ticks: boolean;
@@ -82,6 +86,7 @@ function Traveller({
           {sendWords}
         </button>
       ) : null}
+      {rowAction?.(one)}
     </li>
   );
 }
@@ -91,11 +96,13 @@ function People({
   group,
   id,
   onSend,
+  rowAction,
 }: {
   choice: InviteChoice;
   group: InviteGroup;
   id: string;
   onSend: ((people: readonly InviteTraveller[]) => void) | null;
+  rowAction?: RowAction;
 }) {
   const [all, setAll] = useState(false);
   const listRef = useRef<HTMLUListElement>(null);
@@ -139,6 +146,7 @@ function People({
             key={one.travellerId}
             one={one}
             onSend={onSend}
+            rowAction={rowAction}
             sendWords={group.attention ? SEND_WORDS[group.id] : null}
             ticks={own.length > 0}
           />
@@ -169,6 +177,7 @@ export function InviteGroupRow({
   line,
   onSend,
   defaultOpen,
+  rowAction,
 }: {
   /** The one thing to do for the whole group. */
   action: ReactNode;
@@ -180,6 +189,8 @@ export function InviteGroupRow({
   line?: ReactNode;
   onSend: ((people: readonly InviteTraveller[]) => void) | null;
   defaultOpen: boolean;
+  /** At the end of a person's row, where there is something to do for them alone. */
+  rowAction?: RowAction;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const id = useId();
@@ -215,7 +226,9 @@ export function InviteGroupRow({
           </button>
         </div>
       </div>
-      {open ? <People choice={choice} group={group} id={id} onSend={onSend} /> : null}
+      {open ? (
+        <People choice={choice} group={group} id={id} onSend={onSend} rowAction={rowAction} />
+      ) : null}
     </li>
   );
 }

@@ -65,6 +65,38 @@ describe("Budgeted provider stream", () => {
     ]);
   });
 
+  test("Says whether a finished answer looked up the approved facts, and nothing when it cannot", async () => {
+    const lookup = [
+      { type: "start" },
+      { input: {}, toolCallId: "t-1", toolName: "getCitiusProfile", type: "tool-call" },
+      {
+        input: {},
+        output: {},
+        toolCallId: "t-1",
+        toolName: "getCitiusProfile",
+        type: "tool-result",
+      },
+      ...successParts("Hello").slice(1),
+    ];
+    const recorded = async (parts: unknown[], factTools?: boolean) => {
+      const telemetry: ProviderStreamTelemetry[] = [];
+      await collect(
+        createAiProviderUiStream({
+          factTools,
+          feature: "concierge",
+          models: ["primary:free"],
+          onTelemetry: async (event) => telemetry.push(event),
+          startAttempt: () => ({ stream: fakeStream(parts) }),
+          totalTimeoutMs: 1000,
+        })
+      );
+      return telemetry.map(({ usedApprovedFacts }) => usedApprovedFacts);
+    };
+    expect(await recorded(lookup, true)).toEqual([true]);
+    expect(await recorded(successParts("Hello"), true)).toEqual([false]);
+    expect(await recorded(successParts("Hello"))).toEqual([undefined]);
+  });
+
   test("Falls back only before visible or actionable output", async () => {
     const attempts: string[] = [];
     const telemetry: ProviderStreamTelemetry[] = [];

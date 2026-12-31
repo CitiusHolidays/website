@@ -63,6 +63,10 @@ let refuseSaves = false;
 
 const convex = {
   query: (reference, args) => {
+    // The menu asks this once as well; it is not about Due soon.
+    if (getFunctionName(reference) === "crm/paymentReview:isOpen") {
+      return Promise.resolve(false);
+    }
     expect(getFunctionName(reference)).toBe(DUE_SOON);
     return new Promise((resolve, reject) => {
       reads.push({ args, bring: (name) => resolve(answerFor(name)), fail: reject });

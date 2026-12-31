@@ -203,6 +203,21 @@ export function buildSavedViewCommands({
   });
 }
 
+/** The saved layouts of the table on the page: they change that table and go nowhere. */
+export function buildTableLayoutCommands(
+  layouts: readonly { id: string; name: string; run: () => void; sharedRole: string | null }[] = []
+): PortalCommand[] {
+  return layouts.map(({ id, name, run, sharedRole }) => ({
+    group: "Table layouts",
+    icon: "Columns3",
+    id: `table-layout:${id}`,
+    keywords: ["columns", "layout", sharedRole ?? undefined],
+    label: name,
+    run,
+    subtitle: sharedRole ? `Layout for ${sharedRole}` : "Your layout",
+  }));
+}
+
 export function filterCommands(commands: PortalCommand[], term = ""): PortalCommand[] {
   const normalized = term.trim();
   const filtered = normalized

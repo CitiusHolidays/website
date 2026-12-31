@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { useDueSoonPageShown } from "@/components/portal/shell/useDueSoonPageShown";
 import { useActiveLocalReferenceDate } from "@/components/portal/workspace/usePortalReferenceClock";
 import { resolveDashboardPersona, resolveHomeRows } from "@/lib/portal/dashboardPersona";
@@ -14,6 +14,8 @@ import { HomeAway, HomeLeave } from "./HomeLeave";
 import { HomeAttention, HomeChanges, HomeQueues, HomeWorkload } from "./HomeLists";
 import { HomeNeeds } from "./HomeNeeds";
 import { HomeOverdue } from "./HomeOverdue";
+import { HomePayments } from "./HomePayments";
+import { HomeReadiness, HomeTeam } from "./HomeReadiness";
 import { HomeBlockFailed, HomeBlockSkeleton } from "./HomeSection";
 import { HomeSplit } from "./HomeSplit";
 import { HomeTrend } from "./HomeTrend";
@@ -23,8 +25,11 @@ import {
   buildPipelineParts,
   buildPipelineTotal,
   buildQueueRows,
+  buildReadinessRows,
   buildSplitTabs,
+  buildTicketAttentionRows,
   buildTicketTotal,
+  buildWorkflowRows,
   hasAllAttentionItems,
 } from "./homeModel";
 import { useHomeData } from "./useHomeData";
@@ -45,10 +50,15 @@ const BLOCK_LOADING = {
   leave: { height: 266, label: "leave requests", phoneHeight: 466 },
   needs: { height: 243, label: "your queries", phoneHeight: 489 },
   overdue: { height: 266, label: "overdue balances", phoneHeight: 384 },
+  payments: { height: 0, label: "payments to check", phoneHeight: 0 },
   pipeline: { height: 242, label: "pipeline", phoneHeight: 302 },
   queues: { height: 210, label: "follow-up queues", phoneHeight: 210 },
+  readiness: { height: 384, label: "operations readiness", phoneHeight: 384 },
   split: { height: 294, label: "query totals", phoneHeight: 342 },
+  team: { height: 320, label: "your team", phoneHeight: 420 },
+  tickets: { height: 177, label: "ticket attention", phoneHeight: 177 },
   trend: { height: 281, label: "trend", phoneHeight: 281 },
+  workflow: { height: 266, label: "department workflow", phoneHeight: 266 },
   workload: { height: 408, label: "team workload", phoneHeight: 428 },
 };
 
@@ -75,10 +85,15 @@ const BLOCK_DATA = {
   leave: ({ data }) => data.leave,
   needs: ({ data }) => data.queries,
   overdue: ({ data }) => data.overdue,
+  payments: ({ data }) => data.payments,
   pipeline: ({ summary }) => summary,
   queues: ({ summary }) => summary,
+  readiness: ({ summary }) => summary,
   split: ({ blocks, data, summary }) => (blocks.has("needs") ? data.queries : summary),
+  team: ({ data }) => data.workload,
+  tickets: ({ summary }) => summary,
   trend: ({ data }) => data.trend,
+  workflow: ({ summary }) => summary,
   workload: ({ data }) => data.workload,
 };
 
@@ -153,6 +168,7 @@ const BLOCK_VIEWS = {
   leave: (home) => <HomeLeave {...home.actions} data={home.data.leave.pending} />,
   needs: (home) => <HomeNeeds {...home.actions} data={home.data.queries} lane="sales" />,
   overdue: ({ data, today }) => <HomeOverdue data={data.overdue} today={today} />,
+  payments: ({ data }) => <HomePayments data={data.payments} />,
   pipeline: ({ dateRange, summary }) => (
     <HomeSplit
       link={{ href: "/portal/pipeline", label: "Open pipeline" }}
@@ -167,6 +183,10 @@ const BLOCK_VIEWS = {
       rows={buildQueueRows({ blocks, dateRange, has, summary })}
     />
   ),
+  readiness: ({ dateRange, has, summary }) => {
+    const rows = buildReadinessRows({ dateRange, has, summary });
+    return <HomeReadiness note={totalsNote(summary, dateRange, rows)} rows={rows} />;
+  },
   split: ({ blocks, data, dateRange, summary }) => {
     const own = blocks.has("needs");
     return (
@@ -185,7 +205,27 @@ const BLOCK_VIEWS = {
       />
     );
   },
+  team: ({ data }) => <HomeTeam people={data.workload.myTeam} />,
+  tickets: ({ dateRange, summary }) => (
+    <HomeQueues
+      empty="No ticket needs attention."
+      note={totalsNote(summary, dateRange, [buildTicketTotal(summary)])}
+      rows={buildTicketAttentionRows({ dateRange, summary })}
+      title="Ticket attention"
+    />
+  ),
   trend: ({ data, today }) => (data.trend ? <HomeTrend data={data.trend} today={today} /> : null),
+  workflow: ({ dateRange, has, summary }) => {
+    const rows = buildWorkflowRows({ dateRange, has, summary });
+    return (
+      <HomeQueues
+        empty="No department has open work."
+        note={totalsNote(summary, dateRange, rows)}
+        rows={rows}
+        title="Department workflow"
+      />
+    );
+  },
   workload: ({ data }) => (
     <HomeWorkload fromNewest={data.workload.fromNewest} rows={data.workload.capacity} />
   ),
@@ -251,7 +291,34 @@ function HomeRow({ home, ids }) {
   );
 }
 
-const PERIOD_BLOCKS = ["counts", "queues", "pipeline", "changes", "workload"];
+/**
+ * On these homes a queue that is often empty stands above the rest. Its place is tall while it loads
+ * and one line when nothing waits, so what follows is drawn once it has answered and never moves.
+ */
+const ANSWERS_FIRST = { finance: new Set(["overdue", "payments", "decisions"]) };
+
+/** The rows that can stand where they will stay. Once all could, they stay, also while one retries. */
+function useSteadyRows(rows, personaId, isWaiting) {
+  const [steadyHome, setSteadyHome] = useState(null);
+  const waitsAt = rows.findIndex((ids) =>
+    ids.some((id) => ANSWERS_FIRST[personaId]?.has(id) && isWaiting(id))
+  );
+  if (steadyHome !== personaId && waitsAt === -1) {
+    setSteadyHome(personaId);
+  }
+  return steadyHome === personaId || waitsAt === -1 ? rows : rows.slice(0, waitsAt + 1);
+}
+
+const PERIOD_BLOCKS = [
+  "counts",
+  "queues",
+  "pipeline",
+  "readiness",
+  "tickets",
+  "workflow",
+  "changes",
+  "workload",
+];
 
 export function DashboardView({
   access,
@@ -274,6 +341,7 @@ export function DashboardView({
   const reads = { blocks, data, summary };
   // A block that says it could not be loaded is shown too.
   const isShown = (read) => read.data !== undefined || Boolean(read.retry);
+  const steadyRows = useSteadyRows(rows, personaId, (id) => !isShown(BLOCK_DATA[id](reads)));
   useDueSoonPageShown(
     "/portal",
     [...blocks].every((id) => isShown(BLOCK_DATA[id](reads)))
@@ -316,7 +384,7 @@ export function DashboardView({
         />
         <DashboardCoverageNotice coverage={summary.data?.aggregateCoverage} />
       </div>
-      {rows.map((ids) => (
+      {steadyRows.map((ids) => (
         <HomeRow home={home} ids={ids} key={ids.join("-")} />
       ))}
     </div>

@@ -41,6 +41,8 @@ const REVIEWED_NON_E2E_INSERT_OWNERS = [
   "convex/crm/officeCheckInAdmin.ts",
   "convex/crm/ops.ts",
   "convex/crm/passportNameScans.ts",
+  // A mark on a payment belongs to the person who set it and is no record of a run.
+  "convex/crm/paymentReview.ts",
   "convex/crm/pnrCommands.ts",
   "convex/crm/productionTestLab.ts",
   "convex/crm/proposalAttachments.ts",
@@ -50,7 +52,12 @@ const REVIEWED_NON_E2E_INSERT_OWNERS = [
   "convex/crm/seatCommands.ts",
   "convex/crm/settings.ts",
   "convex/crm/staff.ts",
+  // A layout belongs to a person or a role, like a saved view, and holds no record of a run.
+  "convex/crm/tableLayouts.ts",
   "convex/crm/visa.ts",
+  // Recovery only reads the limits of a reminder run from here; the runs are a scheduled job.
+  "convex/crm/workflowNudgeRun.ts",
+  "convex/crm/workflowNudges.ts",
 ] as const;
 
 function browserMutationRoots() {

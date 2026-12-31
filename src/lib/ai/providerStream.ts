@@ -44,9 +44,13 @@ export interface ProviderStreamTelemetry {
   model: string;
   outputTokens?: number;
   terminalState: "completed" | "failed" | "interrupted";
+  /** Whether a finished answer looked up the approved facts; absent when the feature has no lookup. */
+  usedApprovedFacts?: boolean;
 }
 
 interface ProviderStreamOptions {
+  /** Set when every tool of the feature reads the approved facts, so its use can be recorded. */
+  factTools?: boolean;
   feature: AiFeature;
   generateMessageId?: () => string;
   minimumAttemptMs?: number;
@@ -117,6 +121,7 @@ interface ProviderWriter {
 }
 
 interface ProviderExecutionContext {
+  factTools: boolean;
   feature: AiFeature;
   minimumAttemptMs: number;
   models: readonly string[];
@@ -143,6 +148,7 @@ interface ProviderAttemptState {
   finishReason?: FinishReason;
   selectedModel: string;
   totalUsage?: JsonValue;
+  usedApprovedFacts: boolean;
 }
 
 function writeProviderChunk(
@@ -216,6 +222,9 @@ async function processProviderPart(
   if (part.type === "finish") {
     updateProviderFinish(state, part);
     return false;
+  }
+  if (part.type === "tool-result") {
+    state.usedApprovedFacts = true;
   }
   if (part.type === "start") {
     return false;
@@ -304,6 +313,7 @@ async function runProviderAttempt(
     bufferedChunks: [],
     committed: false,
     selectedModel: configuredModel,
+    usedApprovedFacts: false,
   };
   try {
     const result = await context.startAttempt({
@@ -330,6 +340,7 @@ async function runProviderAttempt(
       model: state.selectedModel,
       outputTokens: usageNumber(state.totalUsage, "outputTokens"),
       terminalState: "completed",
+      usedApprovedFacts: context.factTools ? state.usedApprovedFacts : undefined,
     });
     return true;
   } catch (error) {
@@ -387,6 +398,7 @@ async function runProviderModels(
       bufferedChunks: [],
       committed: false,
       selectedModel: configuredModel,
+      usedApprovedFacts: false,
     };
     await recordInterruptedAttempt(context, attemptState, index > 0);
     return;
@@ -401,6 +413,7 @@ async function runProviderModels(
 
 export function createAiProviderUiStream(options: ProviderStreamOptions) {
   const {
+    factTools = false,
     feature,
     generateMessageId = () => crypto.randomUUID(),
     minimumAttemptMs = 1,
@@ -418,6 +431,7 @@ export function createAiProviderUiStream(options: ProviderStreamOptions) {
   return createUIMessageStream({
     execute: async ({ writer }) => {
       const context: ProviderExecutionContext = {
+        factTools,
         feature,
         minimumAttemptMs,
         models,

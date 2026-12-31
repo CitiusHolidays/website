@@ -16,10 +16,18 @@ export interface ArrivalPack {
   travellers: number | null;
 }
 export interface PackDay {
+  /** The date as the office wrote it beside the day, or "". */
+  date: string;
   day: string;
   details: string[];
+  /** Known stop by stop when the days are stored; otherwise they are found in `text`. */
+  stops?: PackStop[];
   text: string;
   title: string;
+}
+export interface PackStop {
+  text: string;
+  time: string | null;
 }
 interface PackEntry {
   day: string;
@@ -46,11 +54,17 @@ export interface BookedTrip {
     startDate: string;
   };
 }
+interface StoredDay {
+  date: string | null;
+  day: number;
+  stops: PackStop[];
+  title: string | null;
+}
 /** A trip confirmed by the office, as `customerConfirmedTrips:getMyConfirmedTripPackets` returns it. */
 export interface ConfirmedTrip {
   confirmedPax?: number;
   destination: string;
-  itinerary: { content: string; title: string } | null;
+  itinerary: { content: string; days?: StoredDay[]; title: string } | null;
   travelEndDate: string;
   travelStartDate: string;
 }
@@ -59,15 +73,18 @@ export interface ConfirmedTrip {
 export const ITINERARY_FLIGHT = /flight|airport|arrival|departure/i;
 /**
  * Where a day starts, as the installed apps read it (convex/lib/dayPlan.ts): "Day 2:", "Day 4-5 (7 Dec) -",
- * "Day 1 arrival". A dash with spaces round it makes a range only before a mark, so that
- * "Day 1 - 2 nights by the lake" stays one day.
+ * "Day 1 arrival", and "Day 1 & 2:", "Days 1 to 3:". With spaces round it a dash or a word makes a range
+ * only before a mark, so that "Day 1 - 2 nights by the lake" stays one day.
  */
 const DAY_HEADING =
-  /^[-•*·\s]*(day\s*\d{1,3}(?:[-–]\d{1,3}(?!\d|[:.]\d)|\s+[-–]\s+\d{1,3}(?=\s*(?:[:.)([|–-]|$)))?)\s*(?:[([]([^)\]]*)[)\]])?\s*[:.)\-–—|]*\s*(.*)$/i;
+  /^[-•*·\s]*(days?\s*\d{1,3}(?:[-–]\d{1,3}(?!\d|[:.]\d)|\s+(?:[-–&]|and|to)\s+\d{1,3}(?=\s*(?:[:.)([|–-]|$)))?)\s*(?:[([]([^)\]]*)[)\]])?\s*[:.)\-–—|]*\s*(.*)$/i;
 /** A day that starts inside a line: "Day 1: Arrive. Day 2: Fort." */
-const NEXT_DAY = /([.;!?])\s+(?=day\s*\d{1,3}\s*(?:[([]|[:\-–—)]))/gi;
+const NEXT_DAY =
+  /([.;!?])\s+(?=days?\s*\d{1,3}(?:\s*(?:[-–&]|and|to)\s*\d{1,3})?\s*(?:[([]|[:\-–—)]))/gi;
 /** Stops with times, or several of them, are what happens that day and not its name. */
 const SAYS_MORE = /^\d{1,2}[:.]\d{2}|[.!?]\s+\S/;
+/** What fits under the day as its date: "14 February 2027", "9 Feb". Longer notes are details. */
+const SHORT_DATE = /^(?=.*\d).{1,24}$/;
 const LAST_FULL_STOP = /\.$/;
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}/;
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -92,6 +109,28 @@ function dateRange(start: string, end: string) {
   return from && to && from !== to ? `${from} to ${to}` : from || to;
 }
 
+function dayFrom([, day = "", bracketed = "", rest = ""]: RegExpExecArray): PackDay {
+  const note = longDate(bracketed) || bracketed.trim();
+  const date = SHORT_DATE.test(note) ? note : "";
+  const saysMore = SAYS_MORE.test(rest);
+  return {
+    date,
+    day,
+    details: note && !date ? [note] : [],
+    text: saysMore ? rest : "",
+    title: saysMore ? "" : rest.replace(LAST_FULL_STOP, ""),
+  };
+}
+
+const dayFromStore = ({ date, day, stops, title }: StoredDay): PackDay => ({
+  date: longDate(date ?? ""),
+  day: `Day ${day}`,
+  details: [],
+  stops,
+  text: "",
+  title: title ?? "",
+});
+
 /** Splits a plan written as "Day 1: ..." into days. Any other text stays whole. */
 function daysFromText(content: string): PackDay[] {
   const days: PackDay[] = [];
@@ -99,14 +138,7 @@ function daysFromText(content: string): PackDay[] {
     const heading = DAY_HEADING.exec(line);
     const current = days.at(-1);
     if (heading) {
-      const [, day = "", bracketed = "", rest = ""] = heading;
-      const when = longDate(bracketed) || bracketed.trim();
-      const details = when ? [when] : [];
-      days.push(
-        SAYS_MORE.test(rest)
-          ? { day, details: [], text: rest, title: when }
-          : { day, details, text: "", title: rest.replace(LAST_FULL_STOP, "") }
-      );
+      days.push(dayFrom(heading));
     } else if (current) {
       current.text = `${current.text}\n${line}`.trim();
     } else if (line.trim()) {
@@ -140,6 +172,7 @@ export function packForBooking({ booking, category, trip }: BookedTrip): Arrival
   return {
     dates: dateRange(trip.startDate, trip.endDate),
     days: trip.itinerary.map((entry) => ({
+      date: "",
       day: entry.day,
       details: [entry.location, entry.accommodation, entry.meals].filter(Boolean),
       text: entry.desc,
@@ -172,7 +205,7 @@ export function packForConfirmedTrip(trip: ConfirmedTrip, now: number): ArrivalP
   if (!content || isTripOver(trip, now)) {
     return null;
   }
-  const days = daysFromText(content);
+  const days = trip.itinerary?.days?.map(dayFromStore) ?? daysFromText(content);
   return {
     dates: dateRange(trip.travelStartDate, trip.travelEndDate),
     days,

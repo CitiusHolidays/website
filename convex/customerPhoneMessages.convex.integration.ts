@@ -1170,3 +1170,45 @@ test("whatever order things happen in: one send each, none after a stop, never b
     expect(seen).toContain(end);
   }
 }, 60_000);
+
+describe("a trip staff took away", () => {
+  const takeFrom = (t: Harness, jobCardId: Id<"jobCards">, travellerId: Id<"travellers">) =>
+    t.run(async (ctx) => {
+      const staff = await ctx.db.query("staffUsers").first();
+      if (!staff) {
+        throw new Error("The fixture has no staff");
+      }
+      await ctx.db.insert("customerTripAccessHolds", {
+        authUserIds: [],
+        emails: [],
+        endedTripIds: [],
+        jobCardId,
+        takenAt: Date.now(),
+        takenByName: "Synthetic",
+        takenByStaffId: staff._id,
+        takenReason: "Left the company",
+        travellerId,
+      });
+    });
+
+  test.each([
+    ["phone", true],
+    ["email", false],
+  ])("an invite that already waits by %s is not sent", async (_channel, agreed) => {
+    const { jobCardId, meera, press, t } = await trip({ agreed });
+    await press("s1");
+    await takeFrom(t, jobCardId, meera);
+    await pass(t, 5000);
+    expect(sent.requests).toHaveLength(0);
+    expect(emails).toHaveLength(0);
+  });
+
+  test("the preview names the reason while phone messages are on", async () => {
+    const { jobCardId, meera, ops, press, t } = await trip();
+    await takeFrom(t, jobCardId, meera);
+    expect(
+      await ops.query(api.customerTripInviteEmails.preview, { jobCardId, travellerIds: [meera] })
+    ).toMatchObject({ recipientCount: 0, skipped: [{ reason: "access_taken_away" }] });
+    await expect(press("s1")).rejects.toThrow("changed");
+  });
+});

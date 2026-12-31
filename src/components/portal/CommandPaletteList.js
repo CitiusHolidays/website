@@ -1,11 +1,21 @@
 "use client";
 
-import { Bookmark, Clock, CornerDownLeft, FilterX, Navigation, Plus, Star } from "lucide-react";
+import {
+  Bookmark,
+  Clock,
+  Columns3,
+  CornerDownLeft,
+  FilterX,
+  Navigation,
+  Plus,
+  Star,
+} from "lucide-react";
 import { createElement, useEffect, useId, useRef } from "react";
 
 const COMMAND_ICONS = {
   Bookmark,
   Clock,
+  Columns3,
   FilterX,
   Navigation,
   Plus,

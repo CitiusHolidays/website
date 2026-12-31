@@ -99,7 +99,7 @@ const DELETED_WITH_JOB_CARD = [
   "Travellers: all travellers and Travel in Series groups, passport records, passport name scans, visa records, meal preferences and parental consents",
   "Travel: flight groups, flight segments, PNRs, tickets, seats, hotels, rooming entries, vendors and additional services",
   "Tour: tour manager assignments, itineraries and day plans, event flows, checklist tasks, headcounts and announcements",
-  "Traveller app: app invites, trip photos, contacts and the travellers' checklist",
+  "Traveller app: app invites, records of access taken away, trip photos, contacts and the travellers' checklist",
   "After the tour: post-tour report, post-tour feedback, traveller feedback, feedback links and feedback photos",
   "Accounts: invoices, and expenses with their proofs and approvals",
   "Also: the Job Card's files and notifications",

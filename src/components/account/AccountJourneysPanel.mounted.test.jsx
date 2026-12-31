@@ -1,28 +1,12 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { JSDOM } from "jsdom";
+import { afterEach, describe, expect, test } from "bun:test";
 import { act } from "react";
-import { createRoot } from "react-dom/client";
+import { createRoot } from "../../../test-helpers/accountPage";
 import { AccountJourneysPanel } from "./AccountJourneysPanel";
-
-const dom = new JSDOM("<!doctype html><html><body></body></html>", {
-  url: "https://citiusholidays.com/account",
-});
-
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-  globalThis.window = dom.window;
-  globalThis.document = dom.window.document;
-  globalThis.HTMLElement = dom.window.HTMLElement;
-  globalThis.Node = dom.window.Node;
-  globalThis.Event = dom.window.Event;
-});
 
 afterEach(() => {
   document.body.replaceChildren();
-  dom.window.history.replaceState(null, "", "/account");
+  window.history.replaceState(null, "", "/account");
 });
-
-afterAll(() => dom.window.close());
 
 const upcomingJourney = {
   booking: {

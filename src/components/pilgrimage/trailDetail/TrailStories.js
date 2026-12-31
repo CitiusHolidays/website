@@ -23,7 +23,7 @@ function Reviews({ testimonials }) {
           const rating = review.rating || 5;
           return (
             <figure
-              className="flex flex-col rounded-[1.75rem] bg-public-surface p-7 shadow-[0_30px_70px_-46px_rgb(15_23_42/0.45)] ring-1 ring-public-ink/8 sm:p-9"
+              className="flex flex-col rounded-[1.75rem] bg-public-surface p-7 ring-1 ring-public-ink/10 sm:p-9"
               key={review.id}
             >
               <p aria-label={`Rated ${rating} out of 5`} className="flex gap-1" role="img">

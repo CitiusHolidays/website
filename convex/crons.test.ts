@@ -61,6 +61,11 @@ const EXPECTED_CRONS = {
     name: "operationalScheduledJobs:issuePendingBookingInvoices",
     schedule: { hours: 1, type: "interval" },
   },
+  "look for payments that do not match": {
+    args: [{}],
+    name: "crm/paymentReviewJob:run",
+    schedule: { minutes: 10, type: "interval" },
+  },
   "maintain google drive": {
     args: [{}],
     name: "operationalScheduledJobs:maintainGoogleDrive",
@@ -159,7 +164,7 @@ const EXPECTED_CRONS = {
 } satisfies Record<string, SerializedCron>;
 
 describe("Convex cron registry", () => {
-  test("Registers the exact twenty-six internal jobs, arguments, and schedules", () => {
+  test("Registers the exact twenty-seven internal jobs, arguments, and schedules", () => {
     // SAFETY: Convex Crons stores its serializable registry on this runtime-owned field.
     const registry = fromPartial<typeof crons & { crons: Record<string, SerializedCron> }>(
       crons
@@ -167,7 +172,7 @@ describe("Convex cron registry", () => {
 
     expect(Object.keys(registry).sort()).toEqual(Object.keys(EXPECTED_CRONS).sort());
     expect(registry).toEqual(EXPECTED_CRONS);
-    expect(new Set(Object.keys(registry)).size).toBe(26);
+    expect(new Set(Object.keys(registry)).size).toBe(27);
     expect(Object.values(registry).every((job) => !job.name.startsWith("api."))).toBe(true);
   });
 

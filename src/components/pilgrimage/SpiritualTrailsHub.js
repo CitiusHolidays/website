@@ -10,7 +10,7 @@ function TrailCard({ trail }) {
   return (
     <li className="flex">
       <Link
-        className="group flex w-full flex-col rounded-[1.5rem] bg-public-surface p-6 shadow-[0_24px_50px_-32px_rgb(15_23_42/0.35)] ring-1 ring-public-ink/8 transition-[box-shadow,transform] duration-200 fine-hover:hover:-translate-y-0.5 fine-hover:hover:shadow-[0_30px_60px_-30px_rgb(15_23_42/0.45)] focus-visible:outline-2 focus-visible:outline-public-orange-ink focus-visible:outline-offset-4 motion-reduce:transition-none sm:p-7"
+        className="group flex w-full flex-col rounded-[1.5rem] bg-public-surface p-6 ring-1 ring-public-ink/10 transition-[box-shadow,transform] duration-200 fine-hover:hover:-translate-y-0.5 fine-hover:hover:shadow-[0_30px_60px_-30px_rgb(15_23_42/0.45)] focus-visible:outline-2 focus-visible:outline-public-orange-ink focus-visible:outline-offset-4 motion-reduce:transition-none sm:p-7"
         href={`/pilgrimage/${trail.slug}`}
       >
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">

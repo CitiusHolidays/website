@@ -9,6 +9,8 @@ export interface PortalAccessSnapshot {
   eventPhotoBooth?: BoothAccess;
   externalTourManager?: boolean;
   name?: string;
+  /** Payment review is switched on, for somebody who may open invoices. */
+  paymentReview?: boolean;
   permissions?: string[];
   roles?: string[];
 }

@@ -16,6 +16,16 @@ const HOLD_REASON_VALIDATORS = [
   v.literal("trip_missing"),
 ] as const;
 
+/** Every reason a case can have, which is also the outcome of its event. */
+export const PAYMENT_CASE_REASONS = [
+  "amount_mismatch",
+  "booking_refunded",
+  "partly_refunded",
+  "seats_unavailable",
+  "second_payment",
+  "trip_missing",
+] as const satisfies readonly PaymentCase["reason"][];
+
 /** Why Citius holds a captured payment of the right amount that no booking was confirmed for. */
 export const paymentHoldReasonValidator = v.union(...HOLD_REASON_VALIDATORS);
 
@@ -69,6 +79,10 @@ function paymentCasesOf(booking: {
     ? [{ ...old, reason: "amount_mismatch" as const, refundedAmount: 0 }, ...cases]
     : cases;
 }
+
+/** The payments of a booking that staff still have to settle. */
+export const openPaymentCases = (booking: Parameters<typeof paymentCasesOf>[0]) =>
+  paymentCasesOf(booking).filter(isOpen);
 
 /**
  * Adds a case without hiding an earlier one. A full list gives up closed cases first; if all are

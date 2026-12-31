@@ -1,13 +1,9 @@
-import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
-import { JSDOM } from "jsdom";
+import { afterEach, describe, expect, mock, test } from "bun:test";
 import { act } from "react";
+import { createRoot } from "../../../test-helpers/accountPage";
+import { AccountProfilePanel } from "./AccountProfilePanel";
 
-let createRoot;
-let AccountProfilePanel;
 const originalFetch = globalThis.fetch;
-const dom = new JSDOM("<!doctype html><html><body></body></html>", {
-  url: "https://citiusholidays.com/account",
-});
 const user = {
   email: "avery@example.invalid",
   hasPassportDetails: true,
@@ -15,23 +11,10 @@ const user = {
   phoneNumber: "+1 555-123-4567",
 };
 
-beforeAll(async () => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-  globalThis.window = dom.window;
-  globalThis.document = dom.window.document;
-  globalThis.HTMLElement = dom.window.HTMLElement;
-  globalThis.Node = dom.window.Node;
-  globalThis.Event = dom.window.Event;
-  dom.window.HTMLElement.prototype.attachEvent = () => undefined;
-  dom.window.HTMLElement.prototype.detachEvent = () => undefined;
-  ({ createRoot } = await import("react-dom/client"));
-  ({ AccountProfilePanel } = await import("./AccountProfilePanel"));
-});
 afterEach(() => {
   globalThis.fetch = originalFetch;
   document.body.replaceChildren();
 });
-afterAll(() => dom.window.close());
 
 async function mount(initialUser = user) {
   const container = document.createElement("div");
@@ -46,7 +29,7 @@ async function mount(initialUser = user) {
     submit: () =>
       container
         .querySelector("form")
-        .dispatchEvent(new dom.window.Event("submit", { bubbles: true, cancelable: true })),
+        .dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })),
     async unmount() {
       await act(() => root.unmount());
       container.remove();
@@ -55,11 +38,11 @@ async function mount(initialUser = user) {
 }
 
 function edit(input, value) {
-  Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(
+  Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(
     input,
     value
   );
-  input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  input.dispatchEvent(new window.Event("input", { bubbles: true }));
 }
 
 describe("Account profile editing", () => {

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import "../../../test-helpers/accountPage";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PastJourneyCard } from "./AccountUi";
 

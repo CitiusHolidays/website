@@ -21,9 +21,8 @@ import { SACRED_PASSPORT_LINK } from "./sacredPassportLink";
 
 const FOCUS_RING =
   "focus-visible:outline-2 focus-visible:outline-public-orange focus-visible:outline-offset-2";
-// An orange rule at the start edge marks the page the visitor is on.
-const ACTIVE_RULE =
-  "before:absolute before:inset-y-3 before:start-0 before:w-[3px] before:rounded-full before:bg-public-orange";
+// The whole row of the page the visitor is on turns white, as "Let's Talk" is in the header.
+const ACTIVE_FILL = "bg-white text-public-night";
 const OFFICES = getPublicOffices("contact");
 
 function isActiveRoute(pathname, href) {
@@ -49,7 +48,7 @@ function MobileNavLink({ index, link, onClose, pathname, shouldReduceMotion }) {
       <Link
         aria-current={pathname === link.href ? "page" : undefined}
         className={`relative flex min-h-12 w-full items-center rounded-lg ps-4 pe-3 font-heading font-semibold text-[1.375rem] leading-tight tracking-tight transition-colors ${FOCUS_RING} ${
-          active ? `text-white ${ACTIVE_RULE}` : "text-white/75 hover:text-white"
+          active ? ACTIVE_FILL : "text-white/75 hover:text-white"
         }`}
         data-active={active ? "true" : "false"}
         href={link.href}
@@ -279,13 +278,13 @@ export function HeaderMobileMenu({
               <details className="group/trails" data-active={trailsActive ? "true" : "false"}>
                 <summary
                   className={`relative flex min-h-12 cursor-pointer list-none items-center justify-between rounded-lg ps-4 pe-3 font-heading font-semibold text-[1.375rem] leading-tight tracking-tight transition-colors [&::-webkit-details-marker]:hidden ${FOCUS_RING} ${
-                    trailsActive ? `text-white ${ACTIVE_RULE}` : "text-white/75 hover:text-white"
+                    trailsActive ? ACTIVE_FILL : "text-white/75 hover:text-white"
                   }`}
                 >
                   Spiritual Trails
                   <ChevronDownIcon
                     aria-hidden="true"
-                    className="text-white/60 transition-transform duration-200 group-open/trails:rotate-180 motion-reduce:transition-none"
+                    className="text-current opacity-60 transition-transform duration-200 group-open/trails:rotate-180 motion-reduce:transition-none"
                     size={20}
                   />
                 </summary>

@@ -337,8 +337,9 @@ interface PersonOnPhones {
 }
 
 /**
- * Takes one person off a number. Another account that proved the same number keeps it, with its own
- * agreements and messages and any stop; without one, everything held for the number goes.
+ * Takes one person off a number. It stays, with any stop, for another account that proved it and for a
+ * Traveller without an account who said yes on it, and so do their agreements and messages. Without
+ * anyone else, everything held for the number goes.
  */
 export async function leavePhoneContact(
   ctx: MutationCtx,
@@ -359,21 +360,23 @@ export async function leavePhoneContact(
       .withIndex("by_contactId", (q) => q.eq("contactId", contact._id))
       .take(MAX_ROWS),
   ]);
-  if (proved.every((row) => accountIds.has(row.authUserId))) {
-    await forgetPhoneContact(ctx, contact);
-    return;
-  }
   const isTheirs = (
     row: Pick<Doc<"customerPhoneMessages">, "codeId" | "reminderId" | "travellerId">
   ) =>
     (row.codeId !== undefined && codeIds.has(row.codeId)) ||
     (row.reminderId !== undefined && reminderIds.has(row.reminderId)) ||
     (row.travellerId !== undefined && travellerIds.has(row.travellerId));
+  const agreed = consents.filter(
+    (row) => row.action === "agreed" && (row.reminderId || row.travellerId) && !isTheirs(row)
+  );
+  if (agreed.length === 0 && proved.every((row) => accountIds.has(row.authUserId))) {
+    await forgetPhoneContact(ctx, contact);
+    return;
+  }
   await Promise.all([
     ...consents.filter(isTheirs).map((row) => ctx.db.delete("customerPhoneConsents", row._id)),
     ...messages.filter(isTheirs).map((row) => detachMessage(ctx, row)),
   ]);
-  const agreed = consents.filter((row) => row.action === "agreed" && !isTheirs(row));
   await ctx.db.patch("customerPhoneContacts", contact._id, {
     agreedAt: agreed.length > 0 ? Math.max(...agreed.map(({ at }) => at)) : undefined,
     updatedAt: Date.now(),

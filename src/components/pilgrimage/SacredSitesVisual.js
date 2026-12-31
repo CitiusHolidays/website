@@ -1,13 +1,12 @@
 "use client";
 
-import { MapPin } from "lucide-react";
 import Image from "next/image";
 import AnimatedSection from "@/components/layout/AnimatedSection";
 import { PUBLIC_APP_BLUE, PUBLIC_DOODLE_LAYER, PUBLIC_FRAME } from "@/components/ui/publicFrame";
 import { cn } from "@/lib/utils";
 import { sacredSites } from "../../data/trails";
 
-/** One stop as a paper postcard: the photograph, a pin on the seam, then the reason it matters. */
+/** One stop as a paper postcard: the photograph, then where it is and why it matters. */
 function SacredSiteStop({ site }) {
   const img = site.image;
 
@@ -15,7 +14,7 @@ function SacredSiteStop({ site }) {
     <li className="flex">
       <article
         aria-labelledby={`sacred-site-${site.id}`}
-        className="flex w-full flex-col overflow-hidden rounded-[1.75rem] bg-public-surface text-public-ink shadow-[0_36px_70px_-34px_rgb(4_12_48/0.7)]"
+        className="flex w-full flex-col overflow-hidden rounded-[1.75rem] bg-public-surface text-public-ink"
       >
         <div className="relative aspect-[16/10] overflow-hidden bg-public-night">
           {img?.src ? (
@@ -28,13 +27,7 @@ function SacredSiteStop({ site }) {
             />
           ) : null}
         </div>
-        <div className="relative flex flex-1 flex-col px-6 pt-9 pb-7 sm:px-7">
-          <span
-            aria-hidden="true"
-            className="absolute -top-6 left-6 grid size-12 place-items-center rounded-full bg-citius-orange ring-4 ring-public-surface sm:left-7"
-          >
-            <MapPin className="size-5 text-public-night" strokeWidth={2} />
-          </span>
+        <div className="flex flex-1 flex-col px-6 pt-6 pb-7 sm:px-7">
           <h3
             className="font-heading font-semibold text-2xl text-public-night tracking-[-0.025em]"
             id={`sacred-site-${site.id}`}

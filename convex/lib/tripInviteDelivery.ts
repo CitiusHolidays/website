@@ -6,6 +6,7 @@ import { isTravelling } from "../crm/fieldSync";
 import { normalizeEmail } from "../crm/lib/staffAccess";
 import { didNotArrive } from "./customerPhoneOutbox";
 import { phoneChannelValidator } from "./customerPhoneTables";
+import { isTravellerHeld, openHolds } from "./customerTripAccessHolds";
 import {
   emailedInviteToken,
   hashTripInviteToken,
@@ -23,14 +24,16 @@ export async function openInvite(ctx: Ctx, inviteId: Id<"customerTripInvites">) 
   if (!(invite && invite.status === "pending" && invite.expiresAt > Date.now())) {
     return null;
   }
-  const [jobCard, traveller] = await Promise.all([
+  const [jobCard, traveller, holds] = await Promise.all([
     ctx.db.get("jobCards", invite.jobCardId),
     ctx.db.get("travellers", invite.travellerId),
+    openHolds(ctx, invite.jobCardId),
   ]);
   if (
     !(jobCard && isAppPilotOn(jobCard) && traveller && isTravelling(traveller)) ||
     traveller.jobCardId !== jobCard._id ||
-    traveller.isMinor !== false
+    traveller.isMinor !== false ||
+    (await isTravellerHeld(ctx, holds, traveller))
   ) {
     return null;
   }

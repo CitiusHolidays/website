@@ -66,13 +66,16 @@ export function usePortalColumnChoices(columnsId?: string) {
     () => ""
   );
   const choices = parseChoices(key ? stored : local);
-  const choose = (columnId: string, visible: boolean) => {
-    const raw = JSON.stringify({ ...choices, [columnId]: visible });
+  /** Takes the place of every choice, for a saved layout. */
+  const replace = (next: PortalColumnChoices) => {
+    const raw = JSON.stringify(next);
     if (key) {
       writeRaw(key, raw);
     } else {
       setLocal(raw);
     }
   };
-  return { choices, choose };
+  const choose = (columnId: string, visible: boolean) =>
+    replace({ ...choices, [columnId]: visible });
+  return { choices, choose, replace };
 }

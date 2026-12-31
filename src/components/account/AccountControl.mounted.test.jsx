@@ -1,42 +1,16 @@
 // biome-ignore-all lint/performance/noJsxPropsBind: mounted test callbacks are intentionally local to the harness.
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { JSDOM } from "jsdom";
+import { afterEach, describe, expect, test } from "bun:test";
 import { act, useState } from "react";
-import { createRoot } from "react-dom/client";
 import { until } from "@/components/portal/portalTestWaits";
-
-let AccountControl;
-let NavButton;
-
-const dom = new JSDOM("<!doctype html><html><body></body></html>", {
-  url: "https://citiusholidays.com/account",
-});
+import { createRoot } from "../../../test-helpers/accountPage";
+import { AccountControl } from "./AccountSidebar";
+import { NavButton } from "./AccountUi";
 
 const handleLogout = () => undefined;
-
-beforeAll(async () => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-  globalThis.window = dom.window;
-  globalThis.document = dom.window.document;
-  globalThis.HTMLElement = dom.window.HTMLElement;
-  globalThis.Element = dom.window.Element;
-  globalThis.Node = dom.window.Node;
-  globalThis.Event = dom.window.Event;
-  globalThis.MouseEvent = dom.window.MouseEvent;
-  globalThis.PointerEvent = dom.window.PointerEvent;
-  globalThis.KeyboardEvent = dom.window.KeyboardEvent;
-  globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
-  globalThis.requestAnimationFrame = (callback) => setTimeout(callback, 0);
-  globalThis.cancelAnimationFrame = (id) => clearTimeout(id);
-  ({ AccountControl } = await import("./AccountSidebar"));
-  ({ NavButton } = await import("./AccountUi"));
-});
 
 afterEach(() => {
   document.body.replaceChildren();
 });
-
-afterAll(() => dom.window.close());
 
 const menuIsOpen = () => document.querySelector('[role="menuitem"]');
 /** The menu is closed and its trigger has the focus back. */

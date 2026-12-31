@@ -6,10 +6,12 @@ export const operationalControlKeyValidator = v.union(
   v.literal("ai.concierge"),
   v.literal("ai.journey_planner"),
   v.literal("customer.arrival_pack"),
+  v.literal("crm.customer_trip_access"),
   v.literal("email.auth.account_deleted"),
   v.literal("email.auth.password_reset"),
   v.literal("email.auth.staff_setup"),
   v.literal("email.auth.verification"),
+  v.literal("email.crm_retry"),
   v.literal("email.crm_workflow"),
   v.literal("email.customer_booking"),
   v.literal("email.customer_trip_invite"),
@@ -50,6 +52,7 @@ export const operationalControlKeyValidator = v.union(
   v.literal("payments.cashfree_new_order"),
   v.literal("payments.cashfree_payment_links"),
   v.literal("payments.customer_invoice_payments"),
+  v.literal("payments.payment_review"),
   v.literal("public.sacred_bharat_001")
 );
 
@@ -57,10 +60,12 @@ export type OperationalControlKey =
   | "ai.concierge"
   | "ai.journey_planner"
   | "customer.arrival_pack"
+  | "crm.customer_trip_access"
   | "email.auth.account_deleted"
   | "email.auth.password_reset"
   | "email.auth.staff_setup"
   | "email.auth.verification"
+  | "email.crm_retry"
   | "email.crm_workflow"
   | "email.customer_booking"
   | "email.customer_trip_invite"
@@ -101,6 +106,7 @@ export type OperationalControlKey =
   | "payments.cashfree_new_order"
   | "payments.cashfree_payment_links"
   | "payments.customer_invoice_payments"
+  | "payments.payment_review"
   | "public.sacred_bharat_001";
 
 export const LEGACY_OPERATIONAL_CONTROL_KEYS = [
@@ -242,6 +248,28 @@ export const OPERATIONAL_CONTROL_CATALOG = [
   },
   {
     availability: "available",
+    category: "CRM",
+    dependencies: [],
+    description:
+      "Let staff who invite travellers take a customer's trip away and give it back, each with a reason. Off until an Admin switches it on. A trip that was taken away stays away when it is switched off.",
+    enforcement: "Take away and give back commands",
+    key: "crm.customer_trip_access",
+    label: "Take a customer's trip away",
+    standardEnabled: false,
+  },
+  {
+    availability: "available",
+    category: "CRM",
+    dependencies: ["email.crm_workflow"],
+    description:
+      "Let heads send a failed CRM email once more from Recovery. Off until an Admin switches it on. Nothing is sent again by itself.",
+    enforcement: "Email retry command and outbox claim",
+    key: "email.crm_retry",
+    label: "Send failed CRM email again",
+    standardEnabled: false,
+  },
+  {
+    availability: "available",
     category: "Contact",
     dependencies: ["notifications.crm_bell"],
     description: "Create the Sales and Sales Head bell alert for a new inbound enquiry.",
@@ -362,6 +390,17 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     enforcement: "Customer invoice reads and payment transaction",
     key: "payments.customer_invoice_payments",
     label: "Customers paying invoices",
+    standardEnabled: false,
+  },
+  {
+    availability: "available",
+    category: "Payments",
+    dependencies: [],
+    description:
+      "Show Finance the Cashfree payments that do not match, on a page of their own and as one line on the Finance home. It moves no money and sends nothing. Off until an Admin switches it on.",
+    enforcement: "Payment review page and its commands",
+    key: "payments.payment_review",
+    label: "Payment review",
     standardEnabled: false,
   },
   {

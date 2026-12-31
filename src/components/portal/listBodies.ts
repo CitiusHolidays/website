@@ -20,6 +20,7 @@ export const LIST_BODIES = {
   "inbound-leads": { columnCount: 4 },
   "job-cards": { columnCount: 9 },
   passport: { columnCount: 7 },
+  "payment-review": { columnCount: 6 },
   proposals: { columnCount: 7 },
   "seat-allocation": { columnCount: 7 },
   team: { columnCount: 7 },

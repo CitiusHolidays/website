@@ -119,6 +119,7 @@ export const recordTelemetry = mutation({
     outputTokens: v.optional(v.number()),
     secret: v.string(),
     terminalState: terminalStateValidator,
+    usedApprovedFacts: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     assertRuntimeSecret(args.secret);

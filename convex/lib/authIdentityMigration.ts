@@ -86,6 +86,11 @@ export const AUTH_IDENTITY_FIELD_SPECS: readonly AuthIdentityFieldSpec[] = [
     table: "portalSavedViews",
   },
   {
+    fields: ["createdBy", "ownerAuthUserId"],
+    indexes: ["by_ownerAuthUserId_and_tableId"],
+    table: "portalTableLayouts",
+  },
+  {
     fields: ["authUserId"],
     indexes: ["by_authUserId"],
     table: "portalFileDownloadRateLimits",

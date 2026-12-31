@@ -1,6 +1,6 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { type FigureId, isCounted } from "./figureLists";
+import { type FigureId, isCounted, isVisaReady } from "./figureLists";
 import { isCementQueryType } from "./lib";
 import type { AggregatePeriodType, MetricSourceType, MetricValues } from "./metricTypes";
 import { indiaCalendarDate } from "./referenceTimePolicy";
@@ -66,6 +66,7 @@ export function buildMetricValues(
   sourceType: MetricSourceType,
   source: MetricSourceRecord,
   context: {
+    hasVisaRecord?: boolean;
     jobOpen?: boolean;
     minAdvancePercent?: number;
     referenceDate?: string;
@@ -115,7 +116,7 @@ export function buildMetricValues(
     if (source.ticketStatus === "Issued") {
       addValue(values, "travellers.ticketIssued", 1);
     }
-    if (["Approved", "Not Required"].some((status) => status === source.visaStatus)) {
+    if (isVisaReady({ hasVisaRecord: context.hasVisaRecord, visaStatus: source.visaStatus })) {
       addValue(values, "travellers.visaApproved", 1);
     }
     if (source.hotelAllocation) {
@@ -316,8 +317,18 @@ async function resolveProjectionContext(
     query = await ctx.db.get("queries", job.queryId);
   }
 
+  // SAFETY: syncProjection pairs this record with the sourceType used to load it.
+  const traveller = sourceType === "travellers" ? (source as Doc<"travellers">) : null;
+  const visaRecord = traveller
+    ? await ctx.db
+        .query("visaRecords")
+        .withIndex("by_travellerId", (q) => q.eq("travellerId", traveller._id))
+        .first()
+    : null;
+
   return {
     cement: isCementQueryType(query?.queryType ?? job?.queryType),
+    hasVisaRecord: visaRecord !== null,
     jobCardId: job?._id ? String(job._id) : undefined,
     jobOpen: Boolean(job && job.status !== "Closed"),
     minAdvancePercent: Number(job?.paymentTerms?.minAdvancePercent ?? 70),

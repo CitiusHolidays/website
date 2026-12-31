@@ -100,7 +100,8 @@ moment, so they have no reminder.
    record (`customerVerifiedPhones.replacedAt`) until the account is deleted, which removes them all.
 3. **Publishing the trip's own plan** queues one message per reminder and plan, however often the job
    runs. A Travel Batch's own plan is not in the Account, so nobody is told of it. Within six hours of
-   the last message about that trip a new one waits, and then only the newest plan's leaves.
+   the last message about that trip a new one waits, and then only the newest plan's leaves. If the
+   customer switches the reminder on for another number meanwhile, it leaves for that one instead.
 4. Right before it leaves, these are checked again: both switches, the settings, the reminder, the
    proved number, a stop, the customer's access to the trip, that the trip is not over (its last day in
    India), and that no newer plan is out.
@@ -109,8 +110,9 @@ moment, so they have no reminder.
 
 A code cannot go to a number that has a stop, because whoever asks has not shown that it is theirs.
 A number that nobody proved is forgotten a day after its code, and one refused by the day's limit is
-not written down. Two accounts can prove the same number: deleting one takes only its own proof,
-agreements and messages, and the number goes with the last of them. START does not count on a number that
+not written down. Two people can share a number, each with an account or as a traveller who said yes on
+it: deleting an account takes only its own proof, agreements and messages. The number, with any stop,
+goes with the last of them. START does not count on a number that
 an Account agreed for; the reminder is switched on again in the Account.
 
 ## The switches and the settings

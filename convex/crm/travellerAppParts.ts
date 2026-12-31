@@ -5,6 +5,7 @@ import { documentRow, groupDates, tripLastDay } from "../customerApp";
 import { inviteSkipReason } from "../customerTripInviteEmails";
 import { activeTravellerEntitlement } from "../customerTripInvites";
 import { appFeedbackRequest } from "../lib/appTripFeedback";
+import { isTravellerHeld, openHolds } from "../lib/customerTripAccessHolds";
 import { flightLegs, flightsValidator } from "../lib/customerTripDetails";
 import { dayPlanChanges, publishedPlanTitle } from "../lib/dayPlanChanges";
 import { newestPlanVersion, planInUse } from "../lib/publishedPlan";
@@ -222,17 +223,20 @@ async function appFacts(
     return { readyToInvite: null, using: null };
   }
   const readers = [...new Set(travelling.flatMap(appReadersOf))];
-  const [invited, entitlements] = await Promise.all([
+  const [invited, holds, entitlements] = await Promise.all([
     invitedNow(ctx, jobCardId, referenceNow),
+    openHolds(ctx, jobCardId),
     Promise.all(readers.map((travellerId) => activeTravellerEntitlement(ctx, travellerId))),
   ]);
   const inApp = new Set(readers.filter((_, index) => entitlements[index]));
+  const ready = travelling.filter(
+    (traveller) =>
+      !invited.has(traveller._id) && inviteSkipReason(traveller, inApp.has(traveller._id)) === null
+  );
+  // Staff took the trip from these: they are not invited until it is given back.
+  const held = await Promise.all(ready.map((traveller) => isTravellerHeld(ctx, holds, traveller)));
   return {
-    readyToInvite: travelling.filter(
-      (traveller) =>
-        !invited.has(traveller._id) &&
-        inviteSkipReason(traveller, inApp.has(traveller._id)) === null
-    ).length,
+    readyToInvite: held.filter((isHeld) => !isHeld).length,
     using: travelling.filter((traveller) => appReadersOf(traveller).some((id) => inApp.has(id)))
       .length,
   };

@@ -14,7 +14,7 @@ import {
 } from "./dashboardHomeReads";
 import { GROUP_TABLES, type OwnGroups } from "./dashboardOwnRows";
 import { loadDashboardSummarySnapshot } from "./dashboardSummaryRows";
-import { type FigureId, isCounted, TICKET_SET_STATUSES } from "./figureLists";
+import { type FigureId, isCounted, isVisaReady, TICKET_SET_STATUSES } from "./figureLists";
 import {
   CEMENT_QUERY_TYPES,
   canSeeAllPortalRecords,
@@ -874,7 +874,31 @@ interface DashboardProgressInput {
   jobAggregateById: Map<string, MetricAggregate>;
   queriesById: Map<string, Doc<"queries">>;
   travellersByJobCard: Map<Id<"jobCards">, Doc<"travellers">[]>;
+  visaTravellerIds: ReadonlySet<Id<"travellers">>;
 }
+
+/** Which of these travellers have a visa record. Only a ready status needs one behind it. */
+async function withVisaRecord(ctx: QueryCtx, travellers: readonly Doc<"travellers">[]) {
+  const records = await Promise.all(
+    travellers
+      .filter(({ visaStatus }) => isVisaReady({ hasVisaRecord: true, visaStatus }))
+      .map(({ _id }) =>
+        ctx.db
+          .query("visaRecords")
+          .withIndex("by_travellerId", (q) => q.eq("travellerId", _id))
+          .first()
+      )
+  );
+  return new Set(records.flatMap((record) => (record ? [record.travellerId] : [])));
+}
+
+const countVisasReady = (
+  travellers: readonly Doc<"travellers">[],
+  visaTravellerIds: ReadonlySet<Id<"travellers">>
+) =>
+  travellers.filter(({ _id, visaStatus }) =>
+    isVisaReady({ hasVisaRecord: visaTravellerIds.has(_id), visaStatus })
+  ).length;
 
 function buildActiveTourRows({
   activeJobs,
@@ -882,6 +906,7 @@ function buildActiveTourRows({
   jobAggregateById,
   queriesById,
   travellersByJobCard,
+  visaTravellerIds,
 }: DashboardProgressInput) {
   return activeJobs.slice(0, 6).map((job) => {
     const linkedQuery = job.queryId ? queriesById.get(String(job.queryId)) : null;
@@ -902,9 +927,7 @@ function buildActiveTourRows({
       jobAggregateById,
       job._id,
       "travellers.visaApproved",
-      jobTravellers.filter((traveller) =>
-        ["Approved", "Not Required"].includes(traveller.visaStatus)
-      ).length
+      countVisasReady(jobTravellers, visaTravellerIds)
     );
     return {
       clientName: job.clientName,
@@ -937,6 +960,7 @@ function buildUpcomingDepartureRows({
   nowDate,
   queriesById,
   travellersByJobCard,
+  visaTravellerIds,
 }: DashboardProgressInput & { nowDate: string }) {
   return activeJobs
     .filter((job) => job.travelStartDate && job.travelStartDate >= nowDate)
@@ -965,9 +989,7 @@ function buildUpcomingDepartureRows({
           jobAggregateById,
           job._id,
           "travellers.visaApproved",
-          jobTravellers.filter((traveller) =>
-            ["Approved", "Not Required"].includes(traveller.visaStatus)
-          ).length
+          countVisasReady(jobTravellers, visaTravellerIds)
         ),
         jobTravellerTotal
       );
@@ -1170,9 +1192,9 @@ export const getPortalSummary = convexQuery({
     const jobAggregateById = new Map(jobAggregateEntries);
     const queriesById = new Map(queries.map((queryRow) => [String(queryRow._id), queryRow]));
     const ticketsIssued = countRows("ticketsIssued", tickets);
-    const visaApproved = visas.filter((visa) =>
-      ["Approved", "Not Required"].includes(visa.status)
-    ).length;
+    // Travellers, as in the stored total: a traveller can have several visa records, or none.
+    const visaTravellerIds = canViewVisa ? await withVisaRecord(ctx, travellers) : new Set([]);
+    const visaApproved = countVisasReady(travellers, visaTravellerIds);
     const roomingDone = travellers.filter((traveller) => traveller.hotelAllocation).length;
     const guestDataDone = travellers.filter(
       (traveller) => traveller.fullName && traveller.travelHub && traveller.foodPreference
@@ -1285,6 +1307,7 @@ export const getPortalSummary = convexQuery({
         jobAggregateById,
         queriesById,
         travellersByJobCard: progressTravellers,
+        visaTravellerIds,
       }),
       aggregateCoverage: formatAggregateCoverage(aggregate),
       capacity: [],
@@ -1499,6 +1522,7 @@ export const getPortalSummary = convexQuery({
         nowDate,
         queriesById,
         travellersByJobCard: progressTravellers,
+        visaTravellerIds,
       }),
       urgentActions: permittedUrgentActions,
     };

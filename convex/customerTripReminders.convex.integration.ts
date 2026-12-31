@@ -10,7 +10,14 @@ import {
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import betterAuthSchema from "./betterAuth/schema";
-import { type Actor, actor, NOW, harness as plainHarness, seed } from "./crm/appTrip.fixture";
+import {
+  type Actor,
+  actor,
+  addTraveller,
+  NOW,
+  harness as plainHarness,
+  seed,
+} from "./crm/appTrip.fixture";
 import { eraseCustomerAccount } from "./lib/accountErasure";
 import { phoneCodeFor, phoneCodeHash } from "./lib/customerPhoneCode";
 
@@ -79,7 +86,11 @@ async function setSwitch(t: Harness, state: "disabled" | "enabled", keys: readon
       });
     }
     for (const key of keys) {
-      if (key !== "messages.customer_phone" && key !== "messages.trip_reminders") {
+      if (
+        key !== "crm.customer_trip_access" &&
+        key !== "messages.customer_phone" &&
+        key !== "messages.trip_reminders"
+      ) {
         throw new Error("Not a switch of this test");
       }
       const row = await ctx.db
@@ -542,6 +553,25 @@ describe("the choice for one trip", () => {
     expect(planMessages()).toHaveLength(2);
   });
 
+  test("a new number while a plan waits: the old one hears no more, the new one hears of it", async () => {
+    const { choose, planMessages, prove, publish, t } = await trip();
+    await prove();
+    await choose(true);
+    await publish();
+    await pass(t);
+    await publish();
+    await pass(t, 60_000);
+    await prove(OTHER_PHONE);
+    await choose(true);
+    // Switching it off and on again must not queue the plan twice.
+    await choose(false);
+    await choose(true);
+    await pass(t, 60_000);
+    expect(planMessages().map(({ to }) => to)).toEqual([PHONE]);
+    await pass(t, HOURS_6);
+    expect(planMessages().map(({ to }) => to)).toEqual([PHONE, OTHER_PHONE]);
+  });
+
   test("a message Sent refused does not hold back the next plan", async () => {
     const { choose, planMessages, prove, publish, t } = await trip();
     await prove();
@@ -634,6 +664,45 @@ describe("what is left of a number", () => {
     expect(contact?.stoppedAt).toBeDefined();
   });
 
+  test.each([
+    ["a relative without an account", false],
+    ["the account holder's own Traveller", true],
+  ])("a yes and a STOP of %s on the number, when the account goes", async (_who, isTheirs) => {
+    const { choose, jobCardId, prove, t } = await trip();
+    await prove();
+    await choose(true);
+    const relativeId = await addTraveller(t, jobCardId, { fullName: "Relative" });
+    await t.run(async (ctx) => {
+      const [contact, travellers] = await Promise.all([
+        ctx.db.query("customerPhoneContacts").first(),
+        ctx.db.query("travellers").collect(),
+      ]);
+      const holder = travellers.find(({ fullName }) => fullName === "asha");
+      if (!(contact && holder)) {
+        throw new Error("The trip has no contact or no Asha");
+      }
+      await ctx.db.insert("customerPhoneConsents", {
+        action: "agreed",
+        at: NOW,
+        channel: "whatsapp",
+        contactId: contact._id,
+        place: "traveller_form",
+        travellerId: isTheirs ? holder._id : relativeId,
+        wording: "2026-12-30",
+      });
+    });
+    await stopFromPhone(t);
+    await erase(t, "asha");
+    const [contact] = await t.run((ctx) => ctx.db.query("customerPhoneContacts").collect());
+    if (isTheirs) {
+      expect(await kept(t)).toEqual(NOTHING);
+      return;
+    }
+    // Their yes and the number's stop, and no trace of the account.
+    expect(await kept(t)).toEqual({ consents: 2, phones: [PHONE], reminders: 0, verified: 0 });
+    expect(contact).toMatchObject({ agreedAt: NOW, stoppedAt: expect.any(Number) });
+  });
+
   test("a number refused by the day's limit is not kept", async () => {
     const { askCode, t } = await trip();
     for (let n = 0; n < 200; n += 1) {
@@ -719,3 +788,49 @@ async function waiting() {
   };
 }
 type Setup = Awaited<ReturnType<typeof waiting>>;
+
+test("a trip staff took away: a waiting reminder is not sent, and no later grant brings the trip back", async () => {
+  const { as, choose, outcomes, planMessages, prove, publish, t } = await trip();
+  await prove();
+  await prove(OTHER_PHONE, "ravi");
+  expect([await choose(true), await choose(true, "ravi")]).toEqual([
+    { isOn: true },
+    { isOn: true },
+  ]);
+  await publish();
+  // The messages wait. Asha's trip is taken away before their turn.
+  await setSwitch(t, "enabled", ["crm.customer_trip_access"]);
+  const grant = await t.run(async (ctx) =>
+    (await ctx.db.query("customerJourneyEntitlements").collect()).find(
+      (row) => row.confirmedOfferId && row.authUserId.endsWith("|asha")
+    )
+  );
+  if (!grant) {
+    throw new Error("Asha has no trip to take away");
+  }
+  await as("ops-head").mutation(api.customerTripAccess.takeAway, {
+    reason: "Left the company",
+    tripId: grant._id,
+    wrongPerson: false,
+  });
+  // A double grant, as an older one or another desk leaves it.
+  const { _creationTime, _id, ...copy } = grant;
+  await t.run((ctx) => ctx.db.insert("customerJourneyEntitlements", copy));
+  await pass(t);
+  expect((await outcomes()).sort()).toEqual(["accepted", "no_access"]);
+  expect(planMessages()).toHaveLength(1);
+  // What the Account lists is what its trip addresses and the Arrival Pack open.
+  const listed = async (key: Actor) => {
+    const { page } = await as(key).query(api.customerConfirmedTrips.getMyConfirmedTripPackets, {
+      paginationOpts: { cursor: null, numItems: 20 },
+    });
+    return page.length;
+  };
+  expect([await listed("asha"), await listed("ravi")]).toEqual([0, 1]);
+  expect(await choose(false)).toEqual({ isOn: false });
+  expect(await choose(true)).toEqual({ isOn: false });
+  await publish();
+  // Ravi's next message waits for six quiet hours, so by its end Asha's would have left too.
+  await pass(t, HOURS_6 + 5000);
+  expect(planMessages()).toHaveLength(2);
+});

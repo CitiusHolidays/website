@@ -485,6 +485,36 @@ describe("what is due", () => {
     expect(await a.pay()).toMatchObject({ code: "not_found" });
   });
 
+  test("a trip staff took away shows and takes no money, also through a grant that is still open", async () => {
+    const a = await agency();
+    await a.pay();
+    const { links } = await a.state();
+    await a.run(async (ctx) => {
+      const [job, staff, grants] = await Promise.all([
+        ctx.db.query("jobCards").first(),
+        ctx.db.query("staffUsers").first(),
+        ctx.db.query("customerJourneyEntitlements").collect(),
+      ]);
+      const organizer = grants.find(({ role }) => role === "organizer");
+      if (!(job && organizer && staff)) {
+        throw new Error("The fixture has no organizer");
+      }
+      await ctx.db.insert("customerTripAccessHolds", {
+        authUserIds: [organizer.authUserId],
+        emails: [],
+        endedTripIds: [],
+        jobCardId: job._id,
+        takenAt: NOW,
+        takenByName: "Synthetic",
+        takenByStaffId: staff._id,
+        takenReason: "Left the company",
+      });
+    });
+    expect(await list(a, "asha")).toBeNull();
+    expect(await a.pay()).toMatchObject({ code: "not_found" });
+    expect(await a.status(links[0]?._id ?? "")).toMatchObject({ code: "not_found" });
+  });
+
   test("an app trip id names the same journey", async () => {
     const a = await agency();
     const trip = await a.run(async (ctx) =>

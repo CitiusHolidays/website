@@ -66,6 +66,25 @@ idempotency window.
 `repairStuckEmails` drops late emails and joins doubled summaries; it sends nothing. RELEASE.md has
 the steps.
 
+### One retry by a person
+
+**Recovery** opens on the first kind of work that has something stuck, and its picker has the number of
+each kind (`crm/recovery:counts`, from the newest 200 of each). People who may see email delivery find what failed there under **Email**, only for updates they may read
+(`convex/crm/emailRetry.ts`): the reason in plain words, never an address or a text of the provider.
+They can send a failed email once more. It goes to those it did not reach, who are still active and may
+still see the record; the claim checks that again. `retriedAt` is set in the same transaction, so a second
+press, also from another window, queues nobody, and the retry is never offered twice. Nothing is sent
+again by itself.
+
+- An email that may have arrived goes again only within a day of its first attempt and to the same
+  address: the provider then drops a second copy, because the idempotency key is the same.
+- An email goes again only to the address it failed for. When that person's address has changed since,
+  staff read so and nothing is offered: the new mailbox may already have the update.
+- An email whose result the sender before this outbox never recorded
+  (`legacy_attempt_outcome_unknown`) may have arrived and is never sent again.
+- After seven days it is old news and is not offered.
+- `email.crm_retry` is off until an Admin switches it on. Turning it off also stops a retry that waits.
+
 ### A website enquiry never waits for its emails
 
 `submitIntentInternal` saves the enquiry, then runs its bell and emails in a transaction of their own
@@ -124,3 +143,22 @@ Operator checklist:
 3. Remove `RESEND_KEY` from that environment.
 4. Repeat for preview and production before the sunset date.
 5. Remove the fallback constants and tests after the migration is complete.
+
+## How emails look
+
+Every email the site sends itself uses one frame, `convex/lib/transactionalEmail.tsx`: the Services
+page's blue cover, the message, the details and one button. Planes and a passport join the cover on
+trip invites and booking emails, whose `context` starts with "Citius Holidays". Staff and sign-in
+emails have the plain blue top. Payment link emails are Cashfree's, in Cashfree's own design.
+
+- **Pictures** are in `public/images/email` and load from `www.citiusholidays.com`. Emails already in
+  inboxes keep loading them, so never remove or change one. Give a changed picture a new name, and
+  have it live on the website before the frame that asks for it. `next.config.mjs` names each one.
+- **Wording** is recorded in `src/emails/emailWording.test.ts` for every title, and for each sentence
+  a title can carry. Cashfree's payment link emails are not in it. A change of look must leave the
+  record alone. After a wanted change of wording, read the difference and update the snapshot.
+- **Frame** checks (size, button, contrast in light and dark, pictures) are in
+  `src/emails/emailFrame.test.ts`. A new kind of email belongs in `test-helpers/emailCases.ts`, which
+  feeds both.
+- **Samples** for a real inbox: `bun run email-samples --to you@example.com` shows four, and sends
+  them only with `--send` and `RESEND_API_KEY`.

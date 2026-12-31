@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
+import { buildRevisionNotificationBody } from "../crm/queryStatusPolicy";
 import { prepareAuthEmailMessage } from "./authEmailHtml";
 import {
-  EMAIL_BRAND_LOGO_URL,
+  EMAIL_LOGO_URL,
   renderTransactionalEmail,
   type TransactionalEmailContent,
 } from "./transactionalEmail";
@@ -47,11 +48,11 @@ describe("shared transactional email", () => {
     expect(text).toContain("Pax");
     expect(text).not.toContain("Optional");
     const images = [...dom.window.document.querySelectorAll("img")];
-    expect(images.map((image) => image.src)).toEqual([EMAIL_BRAND_LOGO_URL]);
+    expect(images.map((image) => image.src)).toEqual([EMAIL_LOGO_URL]);
     expect(images[0]?.alt).toBe("Citius Holidays");
-    expect(images[0]?.width).toBe(140);
-    expect(images[0]?.height).toBe(50);
-    expect(new URL(EMAIL_BRAND_LOGO_URL).search).toBe("");
+    expect(images[0]?.width).toBe(132);
+    expect(images[0]?.height).toBe(60);
+    expect(new URL(EMAIL_LOGO_URL).search).toBe("");
     expect(html).not.toContain("@font-face");
     dom.window.close();
   });
@@ -142,4 +143,65 @@ describe("shared transactional email", () => {
       dom.window.close();
     }
   );
+
+  describe("changed values", () => {
+    const changed = (from: string, to: string) =>
+      buildRevisionNotificationBody(
+        {
+          contractingStatus: "Proposal in progress",
+          destination: from,
+          queryCode: "Q-0264",
+          salesStatus: "Proposal in discussion",
+          travelStartDate: "2027-02-11",
+        },
+        {
+          destination: to,
+          queryId: "sample",
+          salesStatus: "Date/Destination Change Required",
+          travelEndDate: "2027-02-22",
+          travelStartDate: "2027-02-18",
+        }
+      );
+    const boldWords = async (content: Partial<TransactionalEmailContent>) => {
+      const { html } = await renderTransactionalEmail({ ...base, ...content });
+      const dom = new JSDOM(html);
+      const bold = [...dom.window.document.querySelectorAll("strong")].map(
+        (element) => element.textContent
+      );
+      const spans = dom.window.document.querySelectorAll("span").length;
+      dom.window.close();
+      return { bold, spans };
+    };
+
+    test("our own line of changes shows the new values in bold", async () => {
+      const { bold } = await boldWords({ paragraphs: [changed("Bali", "Phuket")] });
+      expect(bold).toEqual(["Phuket", "18/02/2027 – 22/02/2027"]);
+      const saintLucia = await boldWords({ paragraphs: [changed("", "St. Lucia: north")] });
+      expect(saintLucia.bold).toEqual(["St. Lucia: north", "18/02/2027 – 22/02/2027"]);
+    });
+
+    const typed = "Route: Delhi → Agra. Receipt: missing → send again. Then ask me.";
+    const imitation = changed("Bali", "Phuket");
+    test.each([
+      ["a reason", { paragraphs: [`Transport expense was rejected by Finance. Reason: ${typed}`] }],
+      ["a reason copied from our own line", { paragraphs: [`Rejected. Reason: ${imitation}`] }],
+      ["a reason on a new line", { paragraphs: [`Rejected. Reason: see\n${imitation}`] }],
+      ["words typed after our own line", { paragraphs: [`${imitation} ${typed}`] }],
+      ["an approval note", { paragraphs: [`APR-0031: Visa fee. Note: ${typed}`] }],
+      ["reporting instructions", { paragraphs: [`You were allocated for JC-0091: ${typed}`] }],
+      ["a trip name", { paragraphs: [`Your booking for ${typed} is confirmed.`] }],
+      ["a destination", { paragraphs: [changed("Delhi → Agra", "Bali. Travel dates: any → all")] }],
+      ["a name", { greeting: typed }],
+      ["a detail", { details: { rows: [{ label: typed, value: imitation }], title: typed } }],
+      ["a message", { message: { label: typed, value: imitation } }],
+      ["a title", { title: typed }],
+      ["a closing line", { footer: imitation }],
+      ["a button", { action: { ...base.action, label: typed } }],
+    ] satisfies [string, Partial<TransactionalEmailContent>][])(
+      "arrows typed in %s stay plain running text",
+      async (_field, content) => {
+        expect(await boldWords(content)).toEqual({ bold: [], spans: 0 });
+      }
+    );
+  });
 });

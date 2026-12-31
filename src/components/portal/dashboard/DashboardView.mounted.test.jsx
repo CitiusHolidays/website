@@ -267,6 +267,7 @@ const FULL = {
   },
   getPortalDashboardActivity: [],
   getPortalDashboardCapacity: { capacity: [], myTeam: [] },
+  waiting: { ids: [], next: null },
 };
 const INVOICE_TREND = {
   complete: true,
@@ -374,7 +375,7 @@ describe("Staff home order and reads", () => {
     expect(opened()).toEqual(["getHomeQueries", "getHomeTrend"]);
   });
 
-  test("Finance starts with overdue balances, then decisions, and opens three reads", async () => {
+  test("Finance starts with overdue balances, then decisions, and opens five reads", async () => {
     answerWith({ ...FULL, getHomeTrend: INVOICE_TREND });
     const container = await mountHome("Finance");
     expect(headings(container).slice(0, 4)).toEqual([
@@ -383,7 +384,13 @@ describe("Staff home order and reads", () => {
       "Totals",
       "Received against outstanding, last six months",
     ]);
-    expect(opened()).toEqual(["getHomeDecisions", "getHomeOverdue", "getHomeTrend"]);
+    expect(opened()).toEqual([
+      "getHomeDecisions",
+      "getHomeDepartures",
+      "getHomeOverdue",
+      "getHomeTrend",
+      "waiting",
+    ]);
     expect(container.textContent).toContain("INR 2,50,000");
     expect(
       container.querySelector('a[href="/portal/finance?open=invoice&id=invoice-1"]')?.textContent
@@ -436,6 +443,44 @@ describe("Staff home states", () => {
     for (const block of container.querySelectorAll("[data-home-loading]")) {
       expect(block.textContent).toBe("");
     }
+  });
+
+  test("Finance draws nothing under a queue that may be empty until it has answered, then keeps it", async () => {
+    const blank = {
+      getHomeDecisions: undefined,
+      getHomeOverdue: undefined,
+      getHomeTrend: undefined,
+    };
+    answerWith({ ...FULL, ...blank });
+    const container = await mountHome("Finance");
+    const waiting = () =>
+      [...container.querySelectorAll("[data-home-loading] output")].map((block) =>
+        block.getAttribute("aria-label")
+      );
+    expect(waiting()).toEqual(["Loading overdue balances"]);
+    expect(headings(container)).toEqual([]);
+    await answerWith({ getHomeOverdue: { amount: 0, complete: true, rows: [], total: 0 } });
+    expect(waiting()).toEqual(["Loading decisions"]);
+    await answerWith({ getHomeDecisions: FULL.getHomeDecisions });
+    expect(waiting()).toEqual(["Loading trend"]);
+    expect(headings(container)).toContain("Totals");
+    await answerWith({ getHomeOverdue: undefined });
+    expect(headings(container)).toContain("Totals");
+  });
+
+  test("Finance reads one line while payments do not match, and none when all do", async () => {
+    const line = (home) => home.querySelector('a[href="/portal/payment-review"]');
+    answerWith({ ...FULL, waiting: { ids: ["a", "b", "c"], next: null } });
+    const container = await mountHome("Finance");
+    expect(line(container).textContent).toBe("3 payments do not match");
+    await answerWith({ waiting: { ids: ["a"], next: { at: 1, created: 1, list: "finds" } } });
+    expect(line(container).textContent).toBe("1+ payment does not match");
+    // Nothing found so far is not the same as nothing there.
+    await answerWith({ waiting: { ids: [], next: { at: 1, created: 1, list: "finds" } } });
+    expect(line(container).textContent).toBe("Payments are still being looked at");
+    await answerWith({ waiting: { ids: [], next: null } });
+    expect(line(container)).toBeNull();
+    expect((await mountHome("Directors")).textContent).not.toContain("not match");
   });
 
   test("An empty queue is one line without a heading, and the next block follows", async () => {
@@ -1193,7 +1238,11 @@ const FAILURES = [
   ["getHomeDecisions", "Directors", ["Decisions could not be loaded."]],
   ["getHomeDepartures", "Directors", ["Departures could not be loaded."]],
   ["getPortalDashboardActivity", "Directors", ["Recent changes could not be loaded."]],
-  ["getPortalDashboardCapacity", "Directors", ["Team workload could not be loaded."]],
+  [
+    "getPortalDashboardCapacity",
+    "Directors",
+    ["Your team could not be loaded.", "Team workload could not be loaded."],
+  ],
   ["getHomeOverdue", "Finance", ["Overdue balances could not be loaded."]],
   [
     "getHomeLeave",

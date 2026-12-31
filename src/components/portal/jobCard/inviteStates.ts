@@ -46,6 +46,7 @@ export const travellers = (count: number) =>
   `${figure(count)} ${count === 1 ? "traveller" : "travellers"}`;
 
 const SKIP_WORDS = {
+  access_taken_away: "Access was taken away. Give it back first",
   age_not_recorded: "Age not recorded: mark them adult to invite",
   already_in_app: "Already uses the app",
   cancelled: "Cancelled",
@@ -157,6 +158,7 @@ const GROUPS: readonly Pick<InviteGroup, "attention" | "id" | "title">[] = [
 ];
 
 const COUNTED: readonly [SkipReason, string][] = [
+  ["access_taken_away", "with access taken away"],
   ["no_email", "without an email address"],
   ["email_not_valid", "with a wrong email address"],
   ["minor", "under 18"],

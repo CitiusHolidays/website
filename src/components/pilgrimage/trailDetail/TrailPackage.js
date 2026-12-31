@@ -1,4 +1,4 @@
-import { BedDouble, Check, Minus } from "lucide-react";
+import { Check, Minus } from "lucide-react";
 import PublicBannerCard, { BANNER_CARD_TITLE } from "@/components/ui/PublicBannerCard";
 import {
   PUBLIC_FRAME,
@@ -77,7 +77,6 @@ export default function TrailPackage({ trail, banners }) {
             <PublicBannerCard
               as="article"
               banner={banners.included}
-              icon={Check}
               sizes="(max-width: 1023px) 100vw, 680px"
               title={<h3 className={BANNER_CARD_TITLE}>What&apos;s included</h3>}
             >
@@ -88,7 +87,6 @@ export default function TrailPackage({ trail, banners }) {
             <PublicBannerCard
               as="article"
               banner={banners.excluded}
-              icon={Minus}
               sizes="(max-width: 1023px) 100vw, 680px"
               title={<h3 className={BANNER_CARD_TITLE}>Not included</h3>}
             >
@@ -100,7 +98,6 @@ export default function TrailPackage({ trail, banners }) {
               <PublicBannerCard
                 as="article"
                 banner={banners.stay}
-                icon={BedDouble}
                 sizes="(max-width: 1439px) 100vw, 1360px"
                 title={<h3 className={BANNER_CARD_TITLE}>Stay and support</h3>}
               >

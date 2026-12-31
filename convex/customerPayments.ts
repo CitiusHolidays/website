@@ -10,6 +10,7 @@ import { insertLink, openLinksOf } from "./crm/paymentLinks";
 import { assertReferenceNow } from "./crm/referenceTimePolicy";
 import { authorizedCustomerIdentityIds } from "./lib/customerIdentityAccess";
 import type { CustomerPaymentCode } from "./lib/customerPaymentCodes";
+import { isTakenAway } from "./lib/customerTripAccessHolds";
 import { isGuestEmail } from "./lib/guestContacts";
 import { assertPaymentMutationSecret } from "./lib/paymentMutationAuth";
 import { readPhoneNumber } from "./lib/phoneNumber";
@@ -72,10 +73,11 @@ async function organizedJourneys(ctx: QueryCtx) {
         .take(MAX_ENTITLEMENTS)
     )
   );
-  const journeys = pages
+  const organized = pages
     .flat()
     .filter((row) => row.role === "organizer" && row.capabilities.includes("view_confirmed_trip"));
-  return { identityIds, journeys };
+  const taken = await Promise.all(organized.map((row) => isTakenAway(ctx, row)));
+  return { identityIds, journeys: organized.filter((_row, index) => !taken[index]) };
 }
 
 /** The Job Card of a journey, as the Account and the app find it. */

@@ -1,4 +1,5 @@
 import { cronJobs, makeFunctionReference } from "convex/server";
+import { internal } from "./_generated/api";
 
 const crons = cronJobs();
 const scheduledJob = (name: string) =>
@@ -136,6 +137,15 @@ crons.interval(
   "maintain google drive",
   { minutes: 15 },
   scheduledJob("operationalScheduledJobs:maintainGoogleDrive"),
+  {}
+);
+
+// Payment review: notes where a payment does not match (crm/paymentReviewJob). It stops at once while
+// that page is switched off, and has no switch of its own: the page is right without it, only slower.
+crons.interval(
+  "look for payments that do not match",
+  { minutes: 10 },
+  internal.crm.paymentReviewJob.run,
   {}
 );
 

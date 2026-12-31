@@ -91,7 +91,7 @@ describe("CommandPalette", () => {
   test("Offers every sidebar destination, with the regrouped labels and old URL as keywords", () => {
     const roles = ["Admin"];
     const navGroups = getAccessibleNavGroups(
-      { allowed: true, permissions: getPermissionsForRoles(roles), roles },
+      { allowed: true, paymentReview: true, permissions: getPermissionsForRoles(roles), roles },
       { canManage: true, canManageAssignments: false, canParticipateWhenClosed: false }
     );
     const commands = buildNavigationCommands({ navGroups });
@@ -108,6 +108,6 @@ describe("CommandPalette", () => {
       filterCommands(commands, "administration")
         .map((command) => command.label)
         .sort(byText)
-    ).toEqual(["Event Photo Booth", "Settings", "Team Directory"]);
+    ).toEqual(["Event Photo Booth", "Recovery", "Settings", "Team Directory"]);
   });
 });

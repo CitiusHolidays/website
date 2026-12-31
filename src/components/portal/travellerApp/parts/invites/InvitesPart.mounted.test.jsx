@@ -90,6 +90,8 @@ const preview = () =>
     recipientCount: trip.rows.length - trip.skipped.length,
     skipped: trip.skipped.map(([travellerId, reason]) => ({ fullName: "", reason, travellerId })),
   };
+/** One array for good, as the client gives the same answer until it changes. */
+const LOSE_IT = ["Traveller 0", "Synthetic Organiser"];
 const READS = {
   "crm/jobCards:getAppPilot": () => ({ canManage: true, enabled: false }),
   "crm/jobCards:getCommandCenter": () => ({
@@ -99,6 +101,8 @@ const READS = {
       travelStartDate: "2027-01-14",
     },
   }),
+  "customerTripAccess:listForJobCard": () => trip.access,
+  "customerTripAccess:whoLosesTrip": () => LOSE_IT,
   "customerTripInvites:listForJobCard": () =>
     trip.rows && { canInvite: trip.canInvite, rows: trip.rows },
 };
@@ -145,6 +149,7 @@ beforeAll(async () => {
   });
   globalThis.matchMedia = dom.window.matchMedia;
   mock.module("convex/react", () => ({
+    useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
     useMutation: (reference) => (args) => {
       const [, name] = getFunctionName(reference).split(":");
       calls.push({ name, ...args });
@@ -564,4 +569,91 @@ test("letting go of the links puts the person on the list, asked or not", async 
   } else {
     Reflect.deleteProperty(navigator, "clipboard");
   }
+});
+
+const typeReason = (words) =>
+  settled(() => {
+    const field = dialog().querySelector("textarea");
+    Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, "value").set.call(
+      field,
+      words
+    );
+    field.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  });
+
+test("a trip is taken away and given back in the side panel, each with a reason", async () => {
+  const person = {
+    fromInvite: true,
+    name: "Traveller 0",
+    role: "traveller",
+    since: NOW,
+    travellerId: "t0",
+    tripId: "trip-0",
+  };
+  const rows = many(2).map((row, at) => (at === 0 ? { ...row, appAccess: "joined" } : row));
+  await open({ access: { canChange: true, open: [person], taken: [] }, rows });
+  // Only for someone who can open the trip.
+  expect(named("Take access away: Traveller 1")).toBeUndefined();
+  await ask("Take access away: Traveller 0");
+  expect(dialog().getAttribute("data-testid")).toBe("portal-record-drawer");
+  // Everyone who loses the trip is named before the press.
+  expect(dialog().textContent).toContain("closes at once for Traveller 0 and Synthetic Organiser");
+  await press("Take access away", dialog());
+  expect(calls).toEqual([]);
+  expect(dialog().querySelector("textarea").getAttribute("aria-invalid")).toBe("true");
+
+  await typeReason("Left the company");
+  answer = () => {
+    throw new ConvexError("This person no longer has the trip");
+  };
+  await press("Take access away", dialog());
+  await until(alertText);
+  expect(alertText()).toContain("This person no longer has the trip");
+  expect(dialog().querySelector("textarea").value).toBe("Left the company");
+  const taken = {
+    by: "Ops Head",
+    holdId: "hold-0",
+    name: "Traveller 0",
+    reason: "Left the company",
+    takenAt: NOW,
+    travellerId: "t0",
+    wrongPerson: false,
+  };
+  // As with Convex, the lists are new by the time the change answers.
+  answer = async () => {
+    await change({ access: { canChange: true, open: [], taken: [taken] } });
+    return ["Traveller 0", "Synthetic Organiser"];
+  };
+  await press("Take access away", dialog());
+  await until(dialogIsGone);
+  await until(() => document.activeElement === named("Give back: Traveller 0"));
+  expect(document.activeElement).toBe(named("Give back: Traveller 0"));
+  expect(document.body.textContent).toContain(
+    "Traveller 0 and Synthetic Organiser can no longer open this trip"
+  );
+  expect(calls.at(-1)).toEqual({
+    name: "takeAway",
+    reason: "Left the company",
+    tripId: "trip-0",
+    wrongPerson: false,
+  });
+
+  expect(host.textContent).toContain("Ops Head, 15/12/2026: Left the company");
+  // Listed once: not among those who can be invited.
+  expect(group("open").textContent).not.toContain("Traveller 0");
+  answer = async () => {
+    await change({ access: { canChange: true, open: [person], taken: [] } });
+    return { opened: 1 };
+  };
+  await ask("Give back: Traveller 0");
+  await typeReason("Back on the trip");
+  await press("Give access back", dialog());
+  await until(dialogIsGone);
+  expect(calls.at(-1)).toEqual({
+    holdId: "hold-0",
+    name: "giveBack",
+    reason: "Back on the trip",
+  });
+  await until(() => document.activeElement === named("Take access away: Traveller 0"));
+  expect(document.activeElement).toBe(named("Take access away: Traveller 0"));
 });

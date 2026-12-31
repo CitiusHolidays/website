@@ -171,8 +171,9 @@ function setup() {
       batches.map((batch) =>
         t.run((ctx) =>
           Promise.all(
-            batch.map((index) =>
-              ctx.db.insert("travellers", {
+            batch.map(async (index) => {
+              const facts = { visaStatus: "Not Started" as const, ...fields(index) };
+              const travellerId = await ctx.db.insert("travellers", {
                 callingStatus: "Pending",
                 createdAt: 1000,
                 createdBy: "auth-someone",
@@ -185,10 +186,19 @@ function setup() {
                 ticketStatus: "Pending Issue",
                 updatedAt: 1000,
                 visaRequired: true,
-                visaStatus: "Not Started",
-                ...fields(index),
-              })
-            )
+                ...facts,
+              });
+              // The app adds every traveller with a visa record.
+              await ctx.db.insert("visaRecords", {
+                createdAt: 1000,
+                jobCardId,
+                status: facts.visaStatus,
+                travellerId,
+                updatedAt: 1000,
+                updatedBy: "auth-someone",
+              });
+              return travellerId;
+            })
           )
         )
       )

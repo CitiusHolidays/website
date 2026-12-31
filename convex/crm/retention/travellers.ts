@@ -4,6 +4,7 @@ import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import { internalMutation, internalQuery } from "../../_generated/server";
 import { forgetConsentTurns } from "../../lib/customerAppConsent";
 import { forgetUnusedPhone } from "../../lib/customerPhoneConsent";
+import { forgetHeldTraveller } from "../../lib/customerTripAccessHolds";
 import { invalidateDocumentPreviewSource } from "../documentPreviewLifecycle";
 import { scheduleCrmMetricSync } from "../financeMetricSync";
 import { removeFeedbackName } from "../lib/feedbackResponseDeletion";
@@ -34,7 +35,8 @@ import { NO_MINOR_STATUS } from "../travellerGuardianConsent";
  * deleted, with the encrypted details that rows of a Passport Name Scan hold of them; meal preference rows are deleted; rooming, seat and visa notes are cleared. Customer
  * app records go with the trip records they cover (owner decision, 7 Nov 2026, ADR 0020): the
  * parental consents recorded for a minor and the app invites issued to a traveller are deleted,
- * and so are the traveller's checklist ticks.
+ * and so are the traveller's checklist ticks. A record of their trip being taken away loses the
+ * traveller and the reasons staff wrote; their account stays shut out.
  * Feedback the traveller sent from the app loses their name, email and link; its comments and photos
  * stay until the feedback's own three years are up (`crm/retention/feedback`).
  *
@@ -111,6 +113,7 @@ async function stripDependents(ctx: MutationCtx, traveller: Doc<"travellers">) {
     ...visas.map((visa) => ctx.db.patch("visaRecords", visa._id, { notes: undefined })),
     ...consents.map((consent) => ctx.db.delete("customerParentalConsents", consent._id)),
     forgetConsentTurns(ctx, traveller.jobCardId, [traveller._id]),
+    forgetHeldTraveller(ctx, traveller._id, { emails: true }),
     ...invites.map((invite) => ctx.db.delete("customerTripInvites", invite._id)),
     ...feedback.map((response) => removeFeedbackName(ctx, response)),
     ...ticks.map((tick) => ctx.db.delete("travellerChecklistStates", tick._id)),

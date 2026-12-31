@@ -1,3 +1,4 @@
+import { recoveryKindsFor } from "@convex/crm/recoveryKinds";
 import {
   CEMENT_QUERY_TYPES,
   CEMENT_ROLES,
@@ -169,6 +170,12 @@ function navItemAllowed(access, item, eventPhotoBooth) {
   if (item.page === "event-photo-booth") {
     return Boolean(access?.allowed && eventPhotoBooth?.canManage);
   }
+  if (item.page === "recovery") {
+    return recoveryKindsFor(access).length > 0;
+  }
+  if (item.page === "payment-review") {
+    return Boolean(access?.paymentReview) && hasPermission(access, item.permission);
+  }
   if (item.page === "inbound-leads") {
     return canAccessInboundLeads(access);
   }
@@ -199,6 +206,9 @@ export function canAccessPage(access, page, eventPhotoBooth) {
   }
   if (page === "event-photo-booth") {
     return Boolean(access?.allowed && eventPhotoBooth?.canManage);
+  }
+  if (page === "recovery") {
+    return recoveryKindsFor(access).length > 0;
   }
   if (page === "inbound-leads") {
     return canAccessInboundLeads(access);
