@@ -225,15 +225,15 @@ function emailAdvice({ failures, recipient, retry, sender }: FailedEmail) {
   if (recipient && waits && sender === "nobody") {
     return `Nobody can send it again from here. Tell ${nameOf(recipient.name)} yourself.`;
   }
+  const steps = yours ? YOUR_FIRST_STEPS : FIRST_STEPS;
+  const first = failures.map(({ reason }) => steps[reason]).find(Boolean) ?? "";
   const only =
     recipient && waits && sender === "recipient"
-      ? `${state === "off" ? "Then ask" : "Ask"} ${nameOf(recipient.name)} to send it again: only they can, on their own Recovery page.`
+      ? `${state === "off" || first ? "Then ask" : "Ask"} ${nameOf(recipient.name)} to send it again: only they can, on their own Recovery page.`
       : "";
   if (state !== "ready") {
     return `${(yours ? YOUR_NO_RETRY : NO_RETRY)[state]} ${only}`.trim();
   }
-  const steps = yours ? YOUR_FIRST_STEPS : FIRST_STEPS;
-  const first = failures.map(({ reason }) => steps[reason]).find(Boolean) ?? "";
   const again = yours
     ? "Send again goes once, to you."
     : `Send again goes once, to ${people(count)} who may still get it.`;
