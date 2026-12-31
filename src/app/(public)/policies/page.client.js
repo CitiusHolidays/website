@@ -1,9 +1,22 @@
 "use client";
 
-import { ArrowRight, CreditCard, FileText, Mail, MapPin, Phone, Shield } from "lucide-react";
+import {
+  ArrowRight,
+  CreditCard,
+  FileText,
+  LockKeyhole,
+  Mail,
+  MapPin,
+  Phone,
+  Shield,
+} from "lucide-react";
 import { m, useScroll, useTransform } from "motion/react";
 import Link from "next/link";
+import { plainText, policyLink, richText } from "./policyText";
 import { POLICY_VIEW_HREFS, resolvePolicyView } from "./policyView";
+import { privacyPolicy } from "./privacyPolicy";
+
+const privacyPolicyLink = policyLink(POLICY_VIEW_HREFS.privacy, "Privacy Policy");
 
 const POLICY_TABS = [
   {
@@ -17,6 +30,12 @@ const POLICY_TABS = [
     icon: CreditCard,
     id: "billing",
     label: "Billing Policy",
+  },
+  {
+    href: POLICY_VIEW_HREFS.privacy,
+    icon: LockKeyhole,
+    id: "privacy",
+    label: "Privacy Policy",
   },
 ];
 
@@ -102,7 +121,7 @@ const billingPolicy = {
       list: [
         "All financial transactions are encrypted through PCI-DSS compliant payment gateways.",
         "Citius Holidays does not store card details on its servers.",
-        "Customer personal data is handled as per our Privacy Policy.",
+        richText("Customer personal data is handled as per our ", privacyPolicyLink, "."),
       ],
     },
     {
@@ -226,7 +245,7 @@ const termsPolicy = {
     {
       heading: "13. PRIVACY & DATA SECURITY",
       list: [
-        "Customer data is protected under our Privacy Policy.",
+        richText("Customer data is protected under our ", privacyPolicyLink, "."),
         "Payment details are handled securely via PCI-DSS compliant payment gateways.",
         "Citius does not store card information.",
       ],
@@ -250,6 +269,25 @@ const termsPolicy = {
   title: "Terms & Conditions",
 };
 
+function RichText({ value }) {
+  if (value.kind !== "rich") {
+    return value;
+  }
+  return value.parts.map((part) =>
+    part.kind === "link" ? (
+      <Link
+        className="font-medium text-citius-blue underline underline-offset-4 hover:text-citius-orange"
+        href={part.href}
+        key={part.href}
+      >
+        {part.label}
+      </Link>
+    ) : (
+      part.text
+    )
+  );
+}
+
 const Section = ({ data }) => (
   <div className="mb-10 last:mb-0">
     <h3 className="mb-4 font-heading font-semibold text-citius-blue text-xl">{data.heading}</h3>
@@ -267,9 +305,11 @@ const Section = ({ data }) => (
             <h4 className="mb-2 font-semibold text-gray-900">{sub.title}</h4>
             <ul className="space-y-2">
               {sub.list.map((item) => (
-                <li className="flex items-start gap-2 text-gray-700 text-sm" key={item}>
+                <li className="flex items-start gap-2 text-gray-700 text-sm" key={plainText(item)}>
                   <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-citius-orange" />
-                  <span>{item}</span>
+                  <span>
+                    <RichText value={item} />
+                  </span>
                 </li>
               ))}
             </ul>
@@ -281,10 +321,10 @@ const Section = ({ data }) => (
     {data.list ? (
       <ul className="mb-4 space-y-3">
         {data.list.map((item) => (
-          <li className="group flex items-start gap-3" key={item}>
+          <li className="group flex items-start gap-3" key={plainText(item)}>
             <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-citius-blue transition-colors duration-300 group-hover:bg-citius-orange" />
             <span className="font-content text-gray-700 transition-colors duration-300 group-hover:text-gray-900">
-              {item}
+              <RichText value={item} />
             </span>
           </li>
         ))}
@@ -332,6 +372,31 @@ const Section = ({ data }) => (
   </div>
 );
 
+const POLICY_DOCUMENTS = {
+  billing: billingPolicy,
+  privacy: privacyPolicy,
+  terms: termsPolicy,
+};
+
+function PolicyDocument({ policy }) {
+  return (
+    <div className="space-y-8">
+      <div className="mb-8 border-gray-200 border-b pb-8">
+        <h2 className="mb-2 font-heading text-3xl text-brand-dark">{policy.title}</h2>
+        <p
+          className={`font-sans text-gray-500 text-sm uppercase tracking-widest ${policy.intro ? "mb-6" : ""}`}
+        >
+          Last Updated: {policy.lastUpdated}
+        </p>
+        {policy.intro ? <p className="text-gray-600 italic">{policy.intro}</p> : null}
+      </div>
+      {policy.content.map((section) => (
+        <Section data={section} key={section.heading} />
+      ))}
+    </div>
+  );
+}
+
 function PolicyPage({ activeTab }) {
   const { scrollYProgress } = useScroll();
   const scaleX = useTransform(scrollYProgress, [0, 1], [0, 1]);
@@ -364,7 +429,7 @@ function PolicyPage({ activeTab }) {
         className="material-structural sticky top-20 z-40 border-gray-200 border-b bg-[#FDFBF7]/90 shadow-sm backdrop-blur-md transition-[background-color,box-shadow] duration-300"
       >
         <div className="mx-auto max-w-4xl px-6">
-          <div className="flex justify-center gap-8 md:gap-16">
+          <div className="flex justify-center gap-5 sm:gap-8 md:gap-16">
             {POLICY_TABS.map((tab) => (
               <Link
                 aria-controls="policy-document"
@@ -377,7 +442,7 @@ function PolicyPage({ activeTab }) {
                 scroll={false}
               >
                 <tab.icon
-                  className={`size-5 transition-transform duration-300 ${activeTab === tab.id ? "scale-110" : "fine-hover:group-hover:scale-110"}`}
+                  className={`hidden size-5 transition-transform duration-300 sm:block ${activeTab === tab.id ? "scale-110" : "fine-hover:group-hover:scale-110"}`}
                 />
                 <span className="font-semibold text-sm uppercase tracking-wide md:text-base">
                   {tab.label}
@@ -399,36 +464,7 @@ function PolicyPage({ activeTab }) {
         <div className="font-sans text-lg">
           {/* Remounting per tab replays the CSS entrance; the first paint never waits for hydration. */}
           <div className="public-enter [animation-duration:220ms]" key={activeTab}>
-            {activeTab === "billing" ? (
-              <div className="space-y-8">
-                <div className="mb-8 border-gray-200 border-b pb-8">
-                  <h2 className="mb-2 font-heading text-3xl text-brand-dark">
-                    {billingPolicy.title}
-                  </h2>
-                  <p className="font-sans text-gray-500 text-sm uppercase tracking-widest">
-                    Last Updated: {billingPolicy.lastUpdated}
-                  </p>
-                </div>
-                {billingPolicy.content.map((section) => (
-                  <Section data={section} key={section.heading} />
-                ))}
-              </div>
-            ) : (
-              <div className="space-y-8">
-                <div className="mb-8 border-gray-200 border-b pb-8">
-                  <h2 className="mb-2 font-heading text-3xl text-brand-dark">
-                    {termsPolicy.title}
-                  </h2>
-                  <p className="mb-6 font-sans text-gray-500 text-sm uppercase tracking-widest">
-                    Last Updated: {termsPolicy.lastUpdated}
-                  </p>
-                  <p className="text-gray-600 italic">{termsPolicy.intro}</p>
-                </div>
-                {termsPolicy.content.map((section) => (
-                  <Section data={section} key={section.heading} />
-                ))}
-              </div>
-            )}
+            <PolicyDocument policy={POLICY_DOCUMENTS[activeTab]} />
           </div>
         </div>
       </section>

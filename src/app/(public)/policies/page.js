@@ -3,8 +3,7 @@ import { socialMetadata } from "@/data/socialCards";
 import PolicyContent from "./page.client";
 import { resolvePolicyView } from "./policyView";
 
-const DESCRIPTION =
-  "Billing Policy, Payment Gateway Policy, and Terms & Conditions for Citius Holidays.";
+const DESCRIPTION = "Terms & Conditions, Billing Policy, and Privacy Policy for Citius Holidays.";
 
 export const metadata = {
   description: DESCRIPTION,

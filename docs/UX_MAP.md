@@ -95,7 +95,7 @@ Chrome: `src/components/layout/AppChrome.js` and `AppChromeFrame.js`.
 | Sign in (`HeaderSignInDropdown.js`) | Citius Connect → `/auth/connect`, Guest Connect → `/auth/guest`; the vendor option is hidden (`auth-sign-in-targets.js`) | Replaced by the user menu |
 | User menu (`HeaderUserMenu.js`) | My Account → `/account`, Sign Out → `/` | Employee Portal → `/portal` only when `getMyPortalAccess.allowed` (`Header.js`) |
 | Mobile sheet (`HeaderMobileMenu.js`) | Same inventory; "Plan your trip" → `/contact`; "Checking your account…" while the session loads | Same as desktop |
-| Footer (`Footer.js`) | `/`, `/about`, `/services`, `/mice`, `/pilgrimage`, `/gallery`, `/blog`, `/contact`, `/policies`, `/policies?view=terms` and `?view=billing` (new tab), social, `tel:` | — |
+| Footer (`Footer.js`) | `/`, `/about`, `/services`, `/mice`, `/pilgrimage`, `/gallery`, `/blog`, `/contact`, `/policies`, `/policies?view=terms`, `?view=billing` and `?view=privacy` (new tab), social, `tel:` | — |
 
 Every internal `href` on the public site resolves to a route (code-verified; the header and footer
 inventory was seen locally on `/`, `/about`, `/services`, `/contact` and `/policies`).
@@ -108,7 +108,7 @@ inventory was seen locally on `/`, `/about`, `/services`, `/contact` and `/polic
 | `/mice` | MICE pitch; Sanity images with static fallback (`mice/page.client.js`) | Fallback images when Sanity is empty; a Sanity failure is unhandled | `/contact?intent=mice-proposal`, `/gallery` | Code-verified only (500 locally, no Sanity) |
 | `/gallery` | Photo grid and lightbox; Sanity (`gallery/page.js`) | No empty state (`GalleryGrid.js`); no error state | Chrome only | Code-verified only |
 | `/contact` | Enquiry form → `/api/inbound-intents` (`ModernContactForm.js`); `?intent=` prefills; `?intent=account-deletion` redirects to `/account?tab=settings#delete-account` (`contact/page.js`) | Suspense fallback; inline field and form errors; success replaces the form with "Thank you, your enquiry is with us", moves focus to it, and stays until "Send another enquiry" brings back an empty form; a live region outside the form announces it (`ModernContactForm.js`). Success seen locally with the API response stubbed in the browser | `tel:`, `mailto:` | Default state seen locally |
-| `/policies` | Terms and Billing tabs, `?view=terms|billing` (`policyView.js`) | Suspense fallback | `/contact`, tabs | Seen locally |
+| `/policies` | Terms, Billing and Privacy tabs, `?view=terms|billing|privacy` (`policyView.js`); `/privacy` leads to the Privacy tab | Suspense fallback | `/contact`, tabs | Seen locally |
 | `/pilgrimage` | Spiritual Trails hub; static trails plus Sanity gallery | Gallery heading renders over an empty gallery (`pilgrimage/page.client.js`) | `/pilgrimage/{slug}`, `/contact`, sticky mobile bar with `?intent=pilgrimage-callback|enquiry` | Code-verified only |
 | `/pilgrimage/[slug]` | Trail detail; 8 static slugs, 6 marked coming soon | Suspense fallback (`[slug]/page.js`); unknown slug → `notFound()`; coming-soon trails say their dates are not published yet, and their closing call asks the visitor to register interest instead of promising departures (`trailDetail/DepartureCard.js`, `trailDetail/TrailBooking.js`) | `/contact` for every booking option; the closing call → `/contact?intent=pilgrimage-enquiry`; `/blog/{slug}` when a trail has related posts (none do); "All spiritual trails" back link → `/pilgrimage#all-trails` (`TrailHeroSlideshow.js`) | Code-verified only (500 locally, no Sanity); covered by `trailDetail.test.jsx` and `TrailHeroSlideshow.test.jsx` |
 | `/blog`, `/blog/[slug]` | Citius Journal; Sanity | Index empty state "The first story is on its way" (`blog/page.js`); story skeleton (`[slug]/page.js`); unknown slug → `notFound()`; empty body "This story has no text yet." | `/blog/{slug}`, `/pilgrimage/{slug}`, `/contact` | Code-verified only |
@@ -350,9 +350,3 @@ Fixed after the owner's decisions:
   to the list instead.
 - `global-error`, root and public error boundaries (`src/app/global-error.js`, `src/app/error.js`)
   and `robots.js` listing the real private prefixes landed in the platform follow-ups.
-
-Open, needing an owner or another workstream:
-
-| Gap | Where | Why it is open |
-| --- | --- | --- |
-| No privacy policy page | `/policies` | Legal content; the owner will do it later (draft in PR #308) |
