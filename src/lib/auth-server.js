@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import { resolveAuthOrigin } from "@convex/lib/authOriginPolicy";
 import { convexBetterAuthNextJs } from "@convex-dev/better-auth/nextjs";
 import { fetchAction, fetchMutation, fetchQuery } from "convex/nextjs";
 import { anyApi } from "convex/server";
+import { ConvexError } from "convex/values";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { signInHrefWithReturn } from "@/lib/auth-return-path";
@@ -365,12 +367,35 @@ export async function fetchAuthQuery(query, args, options) {
   });
 }
 
+/** Convex gave up on a mutation because others kept changing what it read. It saved nothing. */
+function isWriteCollision(error) {
+  if (!(error instanceof Error) || error instanceof ConvexError) {
+    return false;
+  }
+  try {
+    return JSON.parse(error.message)?.code === "OptimisticConcurrencyControlFailure";
+  } catch {
+    return false;
+  }
+}
+
+/** Sent once more after a collision, a little later so that the others are done. Never after a refusal. */
 export async function fetchAuthMutation(mutation, args, options) {
   const token = await resolveRequestToken(options);
-  return await fetchMutation(mutation, args, {
-    token: token ?? undefined,
-    url: convexUrl,
-  });
+  const send = () =>
+    fetchMutation(mutation, args, {
+      token: token ?? undefined,
+      url: convexUrl,
+    });
+  try {
+    return await send();
+  } catch (error) {
+    if (!isWriteCollision(error)) {
+      throw error;
+    }
+  }
+  await delay(100 + Math.random() * 200);
+  return await send();
 }
 
 export async function fetchAuthAction(action, args, options) {
