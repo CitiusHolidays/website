@@ -5,19 +5,8 @@ import {
   PUBLIC_COMPANY_STRENGTHS,
 } from "@/data/publicCompanyFacts";
 import { getPublicOffices } from "@/data/publicContacts";
-import {
-  PUBLIC_DESTINATIONS,
-  PUBLIC_DESTINATIONS_VERSION,
-  type PublicDestination,
-  type PublicDestinationRegion,
-} from "@/data/publicDestinations";
-import {
-  PUBLIC_HOME_SERVICES,
-  PUBLIC_SERVICES,
-  PUBLIC_SERVICES_VERSION,
-  type PublicService,
-  type PublicServiceCategory,
-} from "@/data/publicServices";
+import { PUBLIC_DESTINATIONS, PUBLIC_DESTINATIONS_VERSION } from "@/data/publicDestinations";
+import { PUBLIC_SERVICES, PUBLIC_SERVICES_VERSION } from "@/data/publicServices";
 import { getTrailBySlug } from "@/data/trails";
 import { isJsonObject, type JsonObject, type JsonValue } from "@/lib/jsonValue";
 import { isRuntimeString } from "../runtimeValues";
@@ -114,7 +103,7 @@ export function checkCanonicalPublicBoundary(question: string) {
   return {
     kind: "public-facts-only",
     response:
-      "Answer only from the canonical public fact tools. If the requested fact is absent or conflicting, ask the Citius team to confirm it.",
+      "Answer only from the published facts. If the requested fact is absent or conflicting, ask the Citius team to confirm it.",
     source: {
       id: "src/lib/ai/canonicalPublicFacts.ts#boundary-policy",
       version: CANONICAL_PUBLIC_FACTS_VERSION,
@@ -122,139 +111,6 @@ export function checkCanonicalPublicBoundary(question: string) {
     topic: "public-facts",
   };
 }
-
-type CompanyProfileFocus = "contact" | "destinations" | "overview" | "services" | "trust";
-
-interface CompanyTrustResult {
-  positioning: string;
-  promise: string;
-  source: CanonicalPublicSource;
-  stats: typeof PUBLIC_COMPANY_STATS;
-  strengths: typeof PUBLIC_COMPANY_STRENGTHS;
-}
-interface CompanyServicesResult {
-  services: readonly PublicService[];
-  source: CanonicalPublicSource;
-}
-interface CompanyDestinationsResult {
-  destinations: readonly PublicDestination[];
-  source: CanonicalPublicSource;
-}
-type CompanyContactResult = ReturnType<typeof getCanonicalContactOptions>;
-interface CompanyOverviewResult {
-  profile: typeof PUBLIC_COMPANY_PROFILE & {
-    stats: typeof PUBLIC_COMPANY_STATS;
-    strengths: typeof PUBLIC_COMPANY_STRENGTHS;
-  };
-  source: CanonicalPublicSource;
-  topServices: { summary: string; title: string; usefulFor: readonly string[] }[];
-}
-
-export function getCanonicalCompanyProfile(focus: "trust"): CompanyTrustResult;
-export function getCanonicalCompanyProfile(focus: "services"): CompanyServicesResult;
-export function getCanonicalCompanyProfile(focus: "destinations"): CompanyDestinationsResult;
-export function getCanonicalCompanyProfile(focus: "contact"): CompanyContactResult;
-export function getCanonicalCompanyProfile(focus?: "overview"): CompanyOverviewResult;
-export function getCanonicalCompanyProfile(
-  focus: CompanyProfileFocus = "overview"
-):
-  | CompanyContactResult
-  | CompanyDestinationsResult
-  | CompanyOverviewResult
-  | CompanyServicesResult
-  | CompanyTrustResult {
-  if (focus === "services") {
-    return { services: PUBLIC_SERVICES, source: SERVICE_SOURCE };
-  }
-  if (focus === "destinations") {
-    return { destinations: PUBLIC_DESTINATIONS, source: DESTINATION_SOURCE };
-  }
-  if (focus === "contact") {
-    return getCanonicalContactOptions();
-  }
-  if (focus === "trust") {
-    return {
-      positioning: PUBLIC_COMPANY_PROFILE.positioning,
-      promise: PUBLIC_COMPANY_PROFILE.promise,
-      source: COMPANY_SOURCE,
-      stats: PUBLIC_COMPANY_STATS,
-      strengths: PUBLIC_COMPANY_STRENGTHS,
-    };
-  }
-  return {
-    profile: {
-      ...PUBLIC_COMPANY_PROFILE,
-      stats: PUBLIC_COMPANY_STATS,
-      strengths: PUBLIC_COMPANY_STRENGTHS,
-    },
-    source: COMPANY_SOURCE,
-    topServices: PUBLIC_HOME_SERVICES.map((service) => ({
-      summary: service.home.description,
-      title: service.home.title,
-      usefulFor: service.usefulFor,
-    })),
-  };
-}
-
-export function getCanonicalContactOptions(city = "") {
-  const normalizedCity = normalizeText(city);
-  const allOffices = getPublicOffices("contact").map((office) => ({
-    address: office.address.contact,
-    city: office.city,
-    phone: office.displayPhone,
-  }));
-  const offices = normalizedCity
-    ? allOffices.filter((office) => normalizeText(office.city).includes(normalizedCity))
-    : allOffices;
-
-  return {
-    handoffCopy:
-      "For personalized proposals and bookings, share these details through the Contact page or call the nearest Citius Holidays office.",
-    offices: offices.length > 0 ? offices : allOffices,
-    proposalHandoffFields: LEAD_FIELDS,
-    source: CONTACT_SOURCE,
-  };
-}
-
-type OfferingCategory = "all" | PublicDestinationRegion | PublicServiceCategory;
-
-function normalizeText(value: JsonValue): string {
-  return String(value ?? "").toLowerCase();
-}
-
-function matchesQuery(value: PublicDestination | PublicService, query: string): boolean {
-  const normalizedQuery = normalizeText(query);
-  return !normalizedQuery || normalizeText(JSON.stringify(value)).includes(normalizedQuery);
-}
-
-function servicesForCategory(category: OfferingCategory): readonly PublicService[] {
-  return category === "all"
-    ? PUBLIC_SERVICES
-    : PUBLIC_SERVICES.filter((service) => service.category === category);
-}
-
-function destinationsForCategory(category: OfferingCategory): readonly PublicDestination[] {
-  return category === "all"
-    ? PUBLIC_DESTINATIONS
-    : PUBLIC_DESTINATIONS.filter((destination) => destination.region === category);
-}
-
-export function searchCanonicalOfferings(query = "", category: OfferingCategory = "all") {
-  const categoryServices = servicesForCategory(category);
-  const categoryDestinations = destinationsForCategory(category);
-  const services = categoryServices.filter((service) => matchesQuery(service, query));
-  const destinations = categoryDestinations.filter((destination) =>
-    matchesQuery(destination, query)
-  );
-
-  return {
-    destinations: destinations.length > 0 ? destinations : categoryDestinations,
-    services: services.length > 0 ? services : categoryServices,
-    sources: [SERVICE_SOURCE, DESTINATION_SOURCE] as const,
-  };
-}
-
-type PilgrimageProgrammeType = "aerial" | "all" | "overland";
 
 const PILGRIMAGE_PROGRAMMES = [
   { slug: "kailash-mansarovar-14day", type: "overland" },
@@ -276,7 +132,7 @@ function requireString(record: JsonObject, key: string, source: string): string 
   return value;
 }
 
-function adaptPilgrimageProgramme(slug: string, type: Exclude<PilgrimageProgrammeType, "all">) {
+function adaptPilgrimageProgramme(slug: string) {
   const sourceId = `src/data/trails/catalog.js#${slug}`;
   const programme = getTrailBySlug(slug);
   const trail = requireRecord(programme, sourceId);
@@ -286,30 +142,115 @@ function adaptPilgrimageProgramme(slug: string, type: Exclude<PilgrimageProgramm
     departures: programme?.departures?.batches.flatMap(({ dates }) => dates) ?? [],
     difficulty: requireString(quickFacts, "difficulty", `${sourceId}.quickFacts`),
     duration: requireString(quickFacts, "duration", `${sourceId}.quickFacts`),
-    id: requireString(trail, "slug", sourceId),
     maxAltitude: requireString(quickFacts, "maxAltitude", `${sourceId}.quickFacts`),
     route: requireString(quickFacts, "route", `${sourceId}.quickFacts`),
-    season: requireString(trail, "season", sourceId),
     summary: requireString(trail, "subtitle", sourceId),
     title: requireString(trail, "title", sourceId),
-    type,
   };
 }
 
-export function getCanonicalPilgrimagePrograms(programmeType: PilgrimageProgrammeType = "all") {
-  const selected =
-    programmeType === "all"
-      ? PILGRIMAGE_PROGRAMMES
-      : PILGRIMAGE_PROGRAMMES.filter((programme) => programme.type === programmeType);
+export type PublicFactSectionId =
+  | "company"
+  | "destinations"
+  | "offices"
+  | "pilgrimages"
+  | "services";
+
+export interface PublicFactSection {
+  id: PublicFactSectionId;
+  lines: readonly string[];
+  sources: readonly CanonicalPublicSource[];
+  title: string;
+}
+
+function companySection(): PublicFactSection {
+  const { brand, positioning, promise } = PUBLIC_COMPANY_PROFILE;
   return {
-    handoffNote:
-      "The programmes run in the months given, and the coming dates are TBD: say so, and never name a year or a date. Dates, permits, aviation feasibility, health readiness, and final inclusions must be confirmed by the Citius team.",
-    programmes: selected.map((programme) =>
-      adaptPilgrimageProgramme(programme.slug, programme.type)
+    id: "company",
+    lines: [
+      `${brand}: ${positioning} Promise: "${promise}".`,
+      ...PUBLIC_COMPANY_STATS.map(({ label, value }) => `${label}: ${value}`),
+      `Strengths: ${PUBLIC_COMPANY_STRENGTHS.join(", ")}`,
+    ],
+    sources: [COMPANY_SOURCE],
+    title: "The company",
+  };
+}
+
+function servicesSection(): PublicFactSection {
+  return {
+    id: "services",
+    lines: PUBLIC_SERVICES.map(
+      ({ category, description, talkingPoints, title, usefulFor }) =>
+        `${title} (${category}): ${description} Covers ${talkingPoints.join(", ")}. Good for ${usefulFor.join(", ")}.`
     ),
-    sources: selected.map((programme) => ({
-      id: `src/data/trails/catalog.js#${programme.slug}`,
+    sources: [SERVICE_SOURCE],
+    title: "Services",
+  };
+}
+
+function destinationsSection(): PublicFactSection {
+  return {
+    id: "destinations",
+    lines: PUBLIC_DESTINATIONS.map(
+      ({ description, name, region }) => `${name} (${region}): ${description}`
+    ),
+    sources: [DESTINATION_SOURCE],
+    title: "Featured destinations",
+  };
+}
+
+function pilgrimagesSection(): PublicFactSection {
+  return {
+    id: "pilgrimages",
+    lines: [
+      ...PILGRIMAGE_PROGRAMMES.map(({ slug, type }) => {
+        const programme = adaptPilgrimageProgramme(slug);
+        return `${programme.title} (${type}): ${programme.summary}. Duration ${programme.duration}. Route ${programme.route}. Season ${programme.bestTime}. Difficulty ${programme.difficulty}. Highest point ${programme.maxAltitude}. Departures: ${programme.departures.join("; ")}.`;
+      }),
+      "The programmes run in the months given, and the coming dates are TBD: say so, and never name a year or a date. Dates, permits, aviation feasibility, health readiness, and final inclusions must be confirmed by the Citius team.",
+    ],
+    sources: PILGRIMAGE_PROGRAMMES.map(({ slug }) => ({
+      id: `src/data/trails/catalog.js#${slug}`,
       version: PILGRIMAGE_FACTS_VERSION,
     })),
+    title: "Published pilgrimage programmes",
   };
+}
+
+/** Each office as a visitor reads it: the city, the phone number, the address. */
+export function publicOfficeLines(city = ""): readonly string[] {
+  const offices = getPublicOffices("contact");
+  const chosen = offices.filter((office) => office.city === city);
+  return (chosen.length > 0 ? chosen : offices).map(
+    (office) => `${office.city}: ${office.displayPhone}, ${office.address.contact}`
+  );
+}
+
+function officesSection(): PublicFactSection {
+  return {
+    id: "offices",
+    lines: [
+      ...publicOfficeLines(),
+      "For a proposal or a booking, visitors share details on the Contact page, press Ask Citius to contact me in this chat, or call the nearest office.",
+      `What the team needs: ${LEAD_FIELDS.join("; ")}.`,
+    ],
+    sources: [CONTACT_SOURCE],
+    title: "Offices and what the team needs",
+  };
+}
+
+/** Every public fact the Concierge may state, read from the modules the public pages read. */
+export const PUBLIC_FACT_SECTIONS: readonly PublicFactSection[] = [
+  companySection(),
+  servicesSection(),
+  destinationsSection(),
+  pilgrimagesSection(),
+  officesSection(),
+];
+
+export function publicFactSheet(): string {
+  return PUBLIC_FACT_SECTIONS.map(
+    ({ lines, title }) => `## ${title}\n${lines.map((line) => `- ${line}`).join("\n")}`
+  ).join("\n\n");
 }
