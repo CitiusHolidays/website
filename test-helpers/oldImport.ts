@@ -40,15 +40,21 @@ export async function savedByOldImport(f: Harness, which: keyof typeof fixture =
     ]);
     const withNewIds = (text: string) =>
       [...ids].reduce((renamed, [before, now]) => renamed.replaceAll(before, now), text);
-    for (const table of TABLES) {
-      for (const { _id, ...row } of saved[table]) {
-        // SAFETY: the rows are the old import's own; the schema of the test database checks them.
-        const document = JSON.parse(withNewIds(JSON.stringify(row))) as WithoutSystemFields<
-          Doc<typeof table>
-        >;
-        // biome-ignore lint/performance/noAwaitInLoops: a row names the ids of the rows before it.
-        ids.set(_id, await ctx.db.insert(table, document));
-      }
-    }
+    const insertRows = async (table: (typeof TABLES)[number]) => {
+      await Promise.all(
+        saved[table].map(async ({ _id, ...row }) => {
+          // SAFETY: the rows are the old import's own; the schema of the test database checks them.
+          const document = JSON.parse(withNewIds(JSON.stringify(row))) as WithoutSystemFields<
+            Doc<typeof table>
+          >;
+          ids.set(_id, await ctx.db.insert(table, document));
+        })
+      );
+    };
+    // One table after another: a row names the ids of the tables before it.
+    await TABLES.reduce<Promise<void>>(
+      (earlier, table) => earlier.then(() => insertRows(table)),
+      Promise.resolve()
+    );
   });
 }

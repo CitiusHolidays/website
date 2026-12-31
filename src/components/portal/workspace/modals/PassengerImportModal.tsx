@@ -26,7 +26,7 @@ import type { SheetChoices } from "@/lib/portal/sheetReading";
 import type { PortalJobCardOption } from "../portalViewTypes";
 import { formatConvexError, strong } from "../portalWorkspaceListHelpers";
 import { Badge } from "../portalWorkspaceListUi";
-import { ImportChoiceList, isPicked, NO_PICKS } from "./ImportChoiceList";
+import { ImportChoiceList } from "./ImportChoiceList";
 import { ImportReconciliationModal } from "./ImportReconciliationModal";
 import { RoomSummaryPanel } from "./RoomSummaryPanel";
 import { type JobCardGroup, type SheetGroup, SheetGroups } from "./SheetGroups";
@@ -34,7 +34,9 @@ import { SheetReadingPanel } from "./SheetReadingPanel";
 import {
   type ImportPicks,
   type ImportValueDifference,
+  isPicked,
   jobCardSelectOptions,
+  NO_PICKS,
   NO_SHEET_CHOICES,
   PASSENGER_IMPORT_INITIAL,
   type PassengerSheetResult,

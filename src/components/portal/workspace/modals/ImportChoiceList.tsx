@@ -3,7 +3,7 @@
 import { FormNote, Select } from "@/components/portal/PortalModalForm";
 import { Checkbox } from "@/components/ui/application-checkbox";
 import { formatCount } from "@/lib/countMessage";
-import type { ImportPicks } from "./spreadsheetModalRuntime";
+import { type ImportPicks, isPicked } from "./spreadsheetModalRuntime";
 
 /** One guest of the sheet that the person uploading can decide about. */
 export interface ImportChoiceRow {
@@ -17,9 +17,6 @@ export interface ImportChoiceRow {
 const VISIBLE_CHOICES = 8;
 const LEAVE = "leave";
 const PICK = "pick";
-
-export const NO_PICKS: ImportPicks = { all: false, except: [] };
-export const isPicked = ({ all, except }: ImportPicks, id: string) => all !== except.includes(id);
 
 function flipped({ all, except }: ImportPicks, id: string): ImportPicks {
   return {

@@ -191,8 +191,8 @@ describe("A sheet over the guests that the import before this one saved", () => 
     const again = await upload(f);
     expect(new Set(again.preview.map(({ action }) => action))).toEqual(new Set(["update"]));
     expect(counted(again)).toEqual({ created: 0, failed: 0, updated: OLD_ROWS });
-    const second = await travellersOf(f);
-    const [passports, visas, notices] = await Promise.all([
+    const [second, passports, visas, notices] = await Promise.all([
+      travellersOf(f),
       passportsOf(f),
       f.t.run((ctx) => ctx.db.query("visaRecords").collect()),
       f.t.run((ctx) => ctx.db.query("notifications").collect()),
@@ -263,12 +263,15 @@ describe("A sheet over the guests that the import before this one saved", () => 
 
   test("keeps what staff changed by hand, shows both values, and takes the sheet's when told", async () => {
     const f = await withOldRows();
-    const [renamed, guest] = await Promise.all([guestOf(f, 1), guestOf(f, 2)]);
-    const south = await f.t.run(async (ctx) =>
-      (await ctx.db.query("travelBatches").collect()).find(
-        ({ batchReference }) => batchReference === "South"
-      )
-    );
+    const [renamed, guest, south] = await Promise.all([
+      guestOf(f, 1),
+      guestOf(f, 2),
+      f.t.run(async (ctx) =>
+        (await ctx.db.query("travelBatches").collect()).find(
+          ({ batchReference }) => batchReference === "South"
+        )
+      ),
+    ]);
     await change(f, renamed, { fullName: "Asha Byhand", givenName: "Asha", surname: "Byhand" });
     await change(f, guest, {
       contactNo: "9111111111",

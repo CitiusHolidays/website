@@ -708,7 +708,7 @@ async function importRow(h: Harness, fields: PassportFields, name = SHEET_NAME) 
     throw new Error("expected access");
   }
   // The guest and the details are the last upload's own, so the row may change them.
-  const marked = await h.t.run(async (ctx) => {
+  const { jobCardId, marked } = await h.t.run(async (ctx) => {
     const guest = await ctx.db.get("travellers", h.ids.asha);
     await ctx.db.patch("travellers", h.ids.asha, {
       importedValues: guest ? everyValueOf(guest) : undefined,
@@ -718,11 +718,11 @@ async function importRow(h: Harness, fields: PassportFields, name = SHEET_NAME) 
     if (details) {
       await ctx.db.patch("passportDetails", details._id, { importedAt: details.updatedAt });
     }
-    return details?.updatedAt ?? null;
+    return { jobCardId: h.ids.jobA, marked: details?.updatedAt ?? null };
   });
   const committed = await h.t.mutation(internal.crm.imports.commitPassengerImportRow, {
     access,
-    jobCardId: h.ids.jobA,
+    jobCardId,
     row: {
       encryptedPassportPayload:
         Object.keys(fields).length > 0 ? encryptPassportFields(fields) : undefined,

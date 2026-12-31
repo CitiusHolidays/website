@@ -27,6 +27,9 @@ export interface ImportPicks {
   except: readonly string[];
 }
 
+export const NO_PICKS: ImportPicks = { all: false, except: [] };
+export const isPicked = ({ all, except }: ImportPicks, id: string) => all !== except.includes(id);
+
 /** A saved value and the sheet's other one; `seen` tells the server which saved value was shown. */
 export interface ImportValueDifference {
   field: string;
@@ -63,7 +66,7 @@ interface PassengerImportState {
 export const NO_SHEET_CHOICES: SheetChoices = {};
 
 export const PASSENGER_IMPORT_INITIAL: PassengerImportState = {
-  addAgain: { all: false, except: [] },
+  addAgain: NO_PICKS,
   choices: NO_SHEET_CHOICES,
   error: "",
   fileName: "",
@@ -75,7 +78,7 @@ export const PASSENGER_IMPORT_INITIAL: PassengerImportState = {
   jobCardId: "",
   parsed: null,
   preview: null,
-  takeSheet: { all: false, except: [] },
+  takeSheet: NO_PICKS,
 };
 
 interface FlightImportState {
