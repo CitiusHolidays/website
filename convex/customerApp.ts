@@ -1,5 +1,6 @@
 import type { UserIdentity } from "convex/server";
 import { ConvexError, v } from "convex/values";
+import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
@@ -767,6 +768,9 @@ export const claimInvite = mutation({
       entitlementId,
       status: "claimed",
       updatedAt: now,
+    });
+    await ctx.scheduler.runAfter(0, internal.sacredBharatTripStamps.syncPersonStamps, {
+      authUserId,
     });
     if (args.consent && args.consent.minorTravellerIds.length > 0) {
       requireConsentVersion(args.consent.textVersion);

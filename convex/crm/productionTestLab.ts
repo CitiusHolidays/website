@@ -64,7 +64,8 @@ const recipeIdValidator = v.union(
   v.literal("scheduled_job:reconcile_proposal_relations"),
   v.literal("scheduled_job:reconcile_query_commercial"),
   v.literal("scheduled_job:retire_financial_records"),
-  v.literal("scheduled_job:run_workflow_nudges")
+  v.literal("scheduled_job:run_workflow_nudges"),
+  v.literal("scheduled_job:stamp_finished_trips")
 );
 /** Stored runs can still name the recipe of the payment provider used before Cashfree. */
 const recordedRecipeIdValidator = v.union(recipeIdValidator, v.literal("razorpay_new_order"));

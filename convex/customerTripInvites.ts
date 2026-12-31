@@ -1,4 +1,5 @@
 import { ConvexError, v } from "convex/values";
+import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
@@ -154,6 +155,12 @@ async function endEntitlements(
           ? { revokedAt: now, updatedAt: now }
           : { travellerId: undefined, updatedAt: now }
       )
+    )
+  );
+  // The trip's places leave their passport too, and with them the link to the Traveller.
+  await Promise.all(
+    [...new Set(entitlements.map(({ authUserId }) => authUserId))].map((authUserId) =>
+      ctx.scheduler.runAfter(0, internal.sacredBharatTripStamps.syncPersonStamps, { authUserId })
     )
   );
 }

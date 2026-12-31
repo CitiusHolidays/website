@@ -91,6 +91,18 @@ places. Say that leaving removes the entry at once.
 | Nobody is on the leaderboard until they join | `LEADERBOARD_POLICY` in `convex/lib/sacredBharatLeaderboardPolicy.ts` |
 | Trips booked on the website stamp the buyer's passport after the trip ends | `stampsOfBooking` in `convex/lib/sacredBharatTripStampRules.ts` |
 
-`internal.sacredBharatTripStamps.syncTripStamps({ bookingId })` makes the stamps match the buyer's
-bookings. Nothing calls it yet. It should run after a booking changes status and the day after a trip
-ends, and each trip needs its places in `trips.sacredSiteIds`.
+## Stamps from trips
+
+A stamp is a visit with `source: "citius_booking"` and a link to what earned it: `citiusBookingId`
+for a website booking, or `tripAccessId` for a trip that staff run (the traveller's own
+`customerJourneyEntitlements` row, made when they claim their invite). The rules are in
+`convex/lib/sacredBharatTripStampRules.ts`, and a stamp shows only while its trip still stands.
+
+- Staff choose a trip's places on its Job Card, under Destination page (`crm/tripSacredPlaces.ts`).
+  Whoever may choose the destination page may do it.
+- Everybody who joined is stamped the day after the trip ends, by their own group's dates. A daily
+  job at 00:45 India time (`jobs.stamp_finished_trips`) looks back seven days. No end date, no stamp.
+- The stamps are matched again when places or dates change, when somebody joins or loses access, and
+  when a traveller, a Job Card or a booking changes. Matching twice changes nothing.
+- When access ends the link goes, also from a stamp the pilgrim wrote on. Nothing is sent to anyone,
+  and a stamp puts nobody on the leaderboard.

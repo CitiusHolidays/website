@@ -12,7 +12,7 @@ import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "../crm/lib/e2eOwnership";
 import { indiaCalendarDate } from "../crm/referenceTimePolicy";
-import { stampStateOf } from "./sacredBharatTripStampRules";
+import { hasStampLink, stampStateOf } from "./sacredBharatTripStampRules";
 
 type VisitRow = Doc<"sacredBharatVisits">;
 type PlannedRow = Doc<"sacredBharatWishlist">;
@@ -37,6 +37,7 @@ interface VisitGroup {
     | "savedAt"
     | "savedBy"
     | "source"
+    | "tripAccessId"
     | "visitedAt"
     | "visitedOn"
   >;
@@ -99,22 +100,23 @@ const earlierDate = (old: string | undefined, next: string | undefined) =>
   old && !next?.startsWith(old) ? `Earlier date: ${old}` : undefined;
 
 /**
- * A stamp whose booking was refunded or cancelled counts as unlinked, without the date the trip
+ * A stamp whose trip no longer stands (refunded, cancelled, access ended) counts as unlinked, without the date the trip
  * gave it, so that it never shows. The row stays as it is until something is saved.
  */
 async function settleStamps(ctx: QueryCtx | MutationCtx, rows: VisitRow[]) {
   return await Promise.all(
     rows.map(async (row) => {
-      if (row.citiusBookingId === undefined) {
+      if (!hasStampLink(row)) {
         return row;
       }
-      const { month, stands } = await stampStateOf(ctx, row.citiusBookingId, row.templeId);
-      const isTripDate = row.source === "citius_booking" && row.visitedOn === month;
+      const { hasTripDate, stands } = await stampStateOf(ctx, row);
+      const isTripDate = row.source === "citius_booking" && hasTripDate;
       return stands
         ? row
         : {
             ...row,
             citiusBookingId: undefined,
+            tripAccessId: undefined,
             visitedOn: isTripDate ? undefined : row.visitedOn,
           };
     })
@@ -123,7 +125,7 @@ async function settleStamps(ctx: QueryCtx | MutationCtx, rows: VisitRow[]) {
 
 /** A stamp nothing stands behind any more. The pilgrim does not see it. */
 const isFallen = ({ merged }: VisitGroup) =>
-  merged.source === "citius_booking" && merged.citiusBookingId === undefined;
+  merged.source === "citius_booking" && !hasStampLink(merged);
 
 async function loadVisitGroups(
   ctx: QueryCtx | MutationCtx,
@@ -150,6 +152,7 @@ function groupVisitRows(rows: VisitRow[], now: number): Map<string, VisitGroup> 
       const kept = group.filter((row) => row.removedAt === undefined);
       const live = kept.length > 0 ? kept : group;
       const keeper = live.find((row) => row.templeId === id) ?? live[0];
+      const linked = live.find(hasStampLink);
       const dated = live.reduce((best, row) => (datedAtOf(row) > datedAtOf(best) ? row : best));
       const newest = live.reduce((best, row) => (savedAtOf(row) > savedAtOf(best) ? row : best));
       const dates = live.flatMap((row) => {
@@ -167,7 +170,7 @@ function groupVisitRows(rows: VisitRow[], now: number): Map<string, VisitGroup> 
           extras: group.filter((row) => row !== keeper),
           keeper,
           merged: {
-            citiusBookingId: live.find((row) => row.citiusBookingId)?.citiusBookingId,
+            citiusBookingId: linked?.citiusBookingId,
             datedAt: datedAtOf(dated),
             datedBy: dated.datedBy,
             note: joinNotes([
@@ -180,6 +183,7 @@ function groupVisitRows(rows: VisitRow[], now: number): Map<string, VisitGroup> 
             source: live.every((row) => row.source === "citius_booking")
               ? "citius_booking"
               : "self",
+            tripAccessId: linked?.tripAccessId,
             visitedAt: live[0].visitedAt,
             visitedOn,
           },
@@ -224,6 +228,7 @@ async function writeGroup(
   const changed =
     keeper.templeId !== templeId ||
     keeper.citiusBookingId !== next.citiusBookingId ||
+    keeper.tripAccessId !== next.tripAccessId ||
     keeper.note !== next.note ||
     keeper.removedAt !== next.removedAt ||
     datedAtOf(keeper) !== next.datedAt ||
@@ -335,7 +340,7 @@ async function removeGroup(ctx: MutationCtx, templeId: string, group: VisitGroup
   if (isFallen(group)) {
     return;
   }
-  if (group.merged.citiusBookingId) {
+  if (hasStampLink(group.merged)) {
     await writeGroup(ctx, templeId, group, {
       ...group.merged,
       note: undefined,

@@ -11,6 +11,7 @@ const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   url: "https://citius.test/portal/job-cards/job-1?tab=app&part=destination",
 });
 const TRIP = "crm/destinationGuides:forTrip";
+const SACRED = "crm/tripSacredPlaces:forTrip";
 const content = (title, over) => ({
   intro: `About ${title}`,
   matches: [],
@@ -187,6 +188,7 @@ async function open(over) {
       row("g-2", "Kashmir", ["srinagar"]),
     ],
     "crm/jobCards:getCommandCenter": { jobCard: { destination: "Srinagar & Gulmarg" } },
+    [SACRED]: { hasEndDate: true, siteIds: ["kedarnath"] },
     [TRIP]: trip(over),
   };
   stored = { guideId: answers[TRIP].chosenId, note: answers[TRIP].note };
@@ -488,4 +490,41 @@ test("a page someone else has just replaced is not chosen over, and can be once 
   await press("Use this page");
   await until(dialogIsGone);
   expect(stored.guideId).toBe("g-1");
+});
+
+test("the sacred places of a trip are found, chosen and saved over what the page showed", async () => {
+  await open();
+  const places = () => host.querySelector('[aria-label="Sacred places"]').textContent;
+  expect(places()).toContain("Kedarnath");
+  expect(places()).toContain("the day after the trip ends");
+  await press("Change the sacred places");
+  await until(dialogIsIn);
+  expect(named("Save the places").disabled).toBe(true);
+  // What is chosen already comes first.
+  expect(dialog().querySelector("li").textContent).toContain("Kedarnath");
+  const search = dialog().querySelector('input[type="search"]');
+  await settled(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(
+      search,
+      "konark odisha"
+    );
+    search.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  expect(dialog().querySelectorAll("li")).toHaveLength(1);
+  await settled(() => dialog().querySelector('li [role="checkbox"]').click());
+
+  answer = () => {
+    throw new ConvexError("Someone else changed the sacred places. Nothing was saved.");
+  };
+  await press("Save the places");
+  await until(() => dialog().textContent.includes("Someone else changed the sacred places."));
+  answer = ({ siteIds }) => {
+    tell({ [SACRED]: { hasEndDate: false, siteIds } });
+    return null;
+  };
+  await press("Save the places");
+  await until(dialogIsGone);
+  const asked = { jobCardId: "job-1", seen: ["kedarnath"], siteIds: ["kedarnath", "konark"] };
+  expect(calls).toEqual([asked, asked]);
+  expect(places()).toContain("nothing is lit until it has one");
 });

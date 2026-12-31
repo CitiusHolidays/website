@@ -339,6 +339,7 @@ import type * as crm_tripFlightViews from "../crm/tripFlightViews.js";
 import type * as crm_tripPhotoActions from "../crm/tripPhotoActions.js";
 import type * as crm_tripPhotoContracts from "../crm/tripPhotoContracts.js";
 import type * as crm_tripPhotos from "../crm/tripPhotos.js";
+import type * as crm_tripSacredPlaces from "../crm/tripSacredPlaces.js";
 import type * as crm_validateReturnContract from "../crm/validateReturnContract.js";
 import type * as crm_visa from "../crm/visa.js";
 import type * as crm_workflowNudgeRun from "../crm/workflowNudgeRun.js";
@@ -812,6 +813,7 @@ declare const fullApi: ApiFromModules<{
   "crm/tripPhotoActions": typeof crm_tripPhotoActions;
   "crm/tripPhotoContracts": typeof crm_tripPhotoContracts;
   "crm/tripPhotos": typeof crm_tripPhotos;
+  "crm/tripSacredPlaces": typeof crm_tripSacredPlaces;
   "crm/validateReturnContract": typeof crm_validateReturnContract;
   "crm/visa": typeof crm_visa;
   "crm/workflowNudgeRun": typeof crm_workflowNudgeRun;
