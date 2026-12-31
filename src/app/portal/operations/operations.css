@@ -423,11 +423,21 @@ p.ops-notice {
   color: var(--portal-ink-muted);
   white-space: nowrap;
 }
-.ops-cal-words {
+/* The words start at their day. Longer ones start earlier, so that they end on the page. */
+.ops-cal-say {
   position: absolute;
   top: 2.2rem;
-  left: var(--x);
+  right: 0;
+  left: 0;
   display: flex;
+}
+.ops-cal-say::before {
+  flex: 0 1 var(--x);
+  content: "";
+}
+.ops-cal-words {
+  display: flex;
+  flex: none;
   gap: 0.5rem;
   align-items: baseline;
   min-height: 1.5rem;
@@ -951,11 +961,17 @@ p.ops-notice {
   }
   .ops-cal-mark,
   .ops-cal-plane,
-  .ops-cal-words {
+  .ops-cal-say {
     position: static;
   }
-  .ops-cal-words {
+  .ops-cal-say {
     flex-basis: 100%;
+  }
+  .ops-cal-say::before {
+    display: none;
+  }
+  .ops-cal-words {
+    flex: 1;
     flex-wrap: wrap;
     align-items: center;
     min-height: 2.75rem;

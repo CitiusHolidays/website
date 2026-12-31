@@ -127,21 +127,20 @@ function TripLine({ from, trip }: { from: string; trip: Departure }) {
       </Link>
       <div className="ops-cal-track">
         <TripMarks place={place} trip={trip} />
-        {head.thing ? (
-          <button
-            className="ops-cal-words"
-            data-mark={head.mark}
-            onClick={() => open(head.thing)}
-            style={at(headAt)}
-            type="button"
-          >
-            {words}
-          </button>
-        ) : (
-          <span className="ops-cal-words" style={at(headAt)}>
-            {words}
-          </span>
-        )}
+        <div className="ops-cal-say" style={at(headAt)}>
+          {head.thing ? (
+            <button
+              className="ops-cal-words"
+              data-mark={head.mark}
+              onClick={() => open(head.thing)}
+              type="button"
+            >
+              {words}
+            </button>
+          ) : (
+            <span className="ops-cal-words">{words}</span>
+          )}
+        </div>
       </div>
     </li>
   );
