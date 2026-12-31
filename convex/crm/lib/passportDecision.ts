@@ -64,7 +64,10 @@ export function unclearReading(reading: PassportReading): TripPassportReason | n
   if (detailsWarnings.some((warning) => warning.endsWith("_mismatch"))) {
     return "details_differ";
   }
-  if (!(reading.mrzChecksumValid && PROVEN_FIELDS.every((field) => details[field]))) {
+  // Without a number that can be compared, nobody knows whether the passport is on the trip already.
+  const isProven =
+    PROVEN_FIELDS.every((field) => details[field]) && comparedPassportNumber(details.number);
+  if (!(reading.mrzChecksumValid && isProven)) {
     return "check_digits_wrong";
   }
   if (reading.possiblyTruncated) {
@@ -152,12 +155,26 @@ export function namesComeClose(left: Set<string>, right: Set<string>) {
   );
 }
 
-/** The stored fields that have another value than the passport's. */
+/**
+ * Whether both have this very passport number. "TBA" is nobody's number, so two of them are not the same.
+ * That `passportConflicts` finds nothing does not say it: whoever needs one number asks here.
+ */
+export function hasSameNumber(stored: PassportFields, read: PassportFields) {
+  const number = comparedPassportNumber(read.number);
+  return number !== "" && comparedPassportNumber(stored.number) === number;
+}
+
+/**
+ * The stored fields that have another value than the passport's. "TBA" in the place of a stored number
+ * says nothing against the one that was read. A known number is another one than any other text.
+ */
 export function passportConflicts(stored: PassportFields, read: PassportFields) {
-  return differingPassportFields(stored, read).filter((field) =>
-    // "TBA" in the place of a number says nothing against the one that was read.
-    field === "number" ? comparedPassportNumber(stored.number) : stored[field]
+  const others = differingPassportFields(stored, read).filter(
+    (field) => field !== "number" && stored[field]
   );
+  const hasOtherNumber =
+    comparedPassportNumber(stored.number) && read.number && !hasSameNumber(stored, read);
+  return hasOtherNumber ? ["number" as const, ...others] : others;
 }
 
 /**
@@ -204,7 +221,11 @@ function fill<Id>(traveller: TripTraveller<Id>, read: PassportFields): PassportD
   if (differs.length > 0) {
     return wait("details_differ", [traveller], differs);
   }
-  if (hasPicture && differingPassportFields(details, read).length === 0) {
+  if (
+    hasPicture &&
+    hasSameNumber(details, read) &&
+    differingPassportFields(details, read).length === 0
+  ) {
     return { kind: "same", travellerId: id };
   }
   const other = personDiffers(traveller, read);
@@ -268,10 +289,7 @@ export function decidePassport<Id>(
   if (unclear) {
     return wait(unclear, close);
   }
-  const number = comparedPassportNumber(read.number);
-  const holders = travellers.filter(
-    ({ details }) => number && comparedPassportNumber(details?.number) === number
-  );
+  const holders = travellers.filter(({ details }) => details && hasSameNumber(details, read));
   if (holders.length > 0) {
     return byNumber(holders, read, tokens);
   }

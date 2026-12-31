@@ -3,7 +3,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { propertiesWhen } from "../lib/runtimeValues";
 import { deleteStorageFile } from "./lib";
 import { isMadeHere } from "./lib/driveServer";
-import { passportConflicts } from "./lib/passportDecision";
+import { hasSameNumber, passportConflicts } from "./lib/passportDecision";
 import type { PassportFields } from "./lib/passportFields";
 import { nameTokens } from "./lib/passportNameMatching";
 import { recordedSex } from "./lib/recordedSex";
@@ -159,13 +159,15 @@ async function isSurelyTheirs(file: File, guest: Guest, theirPassports: readonly
     return false;
   }
   const read = file.detailsCiphertext ? await readPassportPayload(file.detailsCiphertext) : null;
-  if (!read?.number) {
+  if (!read) {
     return false;
   }
   const [recorded, printed] = [recordedSex(gender), recordedSex(read.sex)];
   return (
     !(recorded && printed && recorded !== printed) &&
-    theirPassports.some((stored) => stored.number && passportConflicts(stored, read).length === 0)
+    theirPassports.some(
+      (stored) => hasSameNumber(stored, read) && passportConflicts(stored, read).length === 0
+    )
   );
 }
 

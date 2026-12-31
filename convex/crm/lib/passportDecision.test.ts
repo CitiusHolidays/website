@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
   decidePassport,
+  hasSameNumber,
   namesComeClose,
   type PassportReading,
+  passportConflicts,
   type TripTraveller,
   unclearReading,
 } from "./passportDecision";
@@ -43,6 +45,35 @@ function outcome(...travellers: TripTraveller<string>[]) {
   return decision.kind === "wait" ? decision.reason : decision.kind;
 }
 
+describe("no conflict is not the same number", () => {
+  test.each([
+    ["Z1234567", "Z1234567", true, ""],
+    ["z-123 4567", "Z1234567", true, ""],
+    ["Z7654321", "Z1234567", false, "number"],
+    // Neither the same number nor another one: nobody's.
+    ["TBA", "Z1234567", false, ""],
+    ["TBA", "TBA", false, ""],
+    ["", "", false, ""],
+    ["", "Z1234567", false, ""],
+    // A known number is another one than a text that is none.
+    ["Z1234567", "ABCDEFGH", false, "number"],
+  ])("saved %p, read %p", (saved, read, isSame, conflicts) => {
+    expect(hasSameNumber({ number: saved }, { number: read })).toBe(isSame);
+    expect(passportConflicts({ number: saved }, { number: read }).join()).toBe(conflicts);
+  });
+
+  test("a word in the place of a number: the listed person gets the passport like one without", () => {
+    expect(outcome(listed({ details: { number: "TBA" } }))).toBe("complete");
+    // It is not the passport they have a picture of, whatever else agrees.
+    expect(outcome(listed({ details: { ...DETAILS, number: "TBA" }, hasPicture: true }))).toBe(
+      "complete"
+    );
+    expect(outcome(listed({ details: { number: "TBA" } }), listed({ id: "other" }))).toBe(
+      "several_same_name"
+    );
+  });
+});
+
 describe("what counts as clear", () => {
   test("whole lines, right check digits and a page that agrees", () => {
     expect(unclearReading(CLEAR)).toBeNull();
@@ -51,6 +82,7 @@ describe("what counts as clear", () => {
   test.each([
     ["a wrong check digit", { mrzChecksumValid: false }, "check_digits_wrong"],
     ["no number", { details: { ...DETAILS, number: undefined } }, "check_digits_wrong"],
+    ["a word for a number", { details: { ...DETAILS, number: "ABCDEFGH" } }, "check_digits_wrong"],
     ["no nationality", { details: { ...DETAILS, nationality: undefined } }, "check_digits_wrong"],
     ["no birth date", { details: { ...DETAILS, dateOfBirth: undefined } }, "check_digits_wrong"],
     ["no expiry date", { details: { ...DETAILS, expiryDate: undefined } }, "check_digits_wrong"],

@@ -11,7 +11,7 @@ import { createActivity, PERMISSIONS, requireStaff } from "./lib";
 import { isMadeHere, thisServer } from "./lib/driveServer";
 import { hotelTextsAmong } from "./lib/hotelText";
 import { travellerPassportCheck } from "./lib/passportCheckRules";
-import { differingPassportFields } from "./lib/passportFields";
+import { passportConflicts } from "./lib/passportDecision";
 import { checkPassportName } from "./lib/passportNameExtraction";
 import { portalFileRateLimitedError } from "./lib/portalFileDownloadLimit";
 import { tripEndLookup } from "./lib/retentionTrips";
@@ -360,9 +360,7 @@ export const settle = internalMutation({
     if (target.kind === "complete" && !args.replaceDiffering) {
       const existing = await passportDetailsOf(ctx, target.traveller._id);
       const stored = existing && (await readPassportPayload(existing.encryptedPayload));
-      const differs = stored
-        ? differingPassportFields(stored, fields).filter((field) => stored[field])
-        : [];
+      const differs = stored ? passportConflicts(stored, fields) : [];
       if (differs.length > 0) {
         return { differs, status: "needs_answer" as const };
       }

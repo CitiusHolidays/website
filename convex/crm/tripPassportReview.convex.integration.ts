@@ -169,6 +169,26 @@ describe("passports that wait", () => {
     expect(await h.waiting(trip)).toMatchObject([{ reason: { code: "undone" } }]);
   });
 
+  test("a word typed over somebody's number asks first, and attaches nothing by itself", async () => {
+    const h = await tripHarness();
+    const trip = await h.jobCard();
+    await h.drop(trip, [passportPage(ASHA)]);
+    const [row] = await h.all("travellers");
+    await h.drop(trip, [smudgedPage({ ...ASHA, number: "Z7100007" })]);
+    const open = await opened(h, trip);
+    const result = await h.as("operations").action(api.crm.tripPassportActions.settlePassport, {
+      fields: { ...open.fields, number: "TO BE SHARED" },
+      fileId: open.id,
+      givenNames: open.givenNames,
+      revision: open.revision,
+      surname: open.surname,
+      target: { kind: "existing", travellerId: row._id },
+    });
+    expect(result).toEqual({ differs: ["number"], status: "needs_answer" });
+    expect(await fieldsOf(h, row._id)).toMatchObject({ number: ASHA.number });
+    expect(await h.waiting(trip)).toHaveLength(1);
+  });
+
   test("not a passport, and back", async () => {
     const h = await tripHarness();
     const trip = await h.jobCard();
