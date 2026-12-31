@@ -35,6 +35,7 @@ async function typed(
     fullName: `${given} ${surname}`,
     givenName: given,
     surname,
+    updatedAt: dates.createdAt,
   });
   await h.t.run((ctx) =>
     ctx.db.insert("passportDetails", {
