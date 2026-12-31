@@ -302,6 +302,7 @@ target-aware codegen refreshes the reviewed surface during an authorized build o
 | `doctor` | Repository-pinned local React Doctor analysis |
 | `precommit:check` | Check staged whitespace and route staged source to check-only formatters |
 | `convex:dev` | Convex dev deployment |
+| `convex:api-modules` | Name the Convex modules `convex/_generated/api.d.ts` lacks or still has; `-- --write` puts it right, without a deployment |
 | `convex:codegen` | Regenerate Convex API types |
 | `convex:typecheck` | Type-check the Convex project independently |
 | `ai:benchmark` | Run the fixed non-sensitive AI runtime benchmark (uses the daily free requests) |

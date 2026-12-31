@@ -16,6 +16,7 @@
     "check": "bun run lint:all && bun run coverage:check && bun run test:convex",
     "check:fast": "bun run test",
     "config:check": "bun run test -- config/release/release-contract.test.ts",
+    "convex:api-modules": "bun config/release/convex-api-modules.ts",
     "convex:codegen": "bunx convex codegen",
     "convex:dev": "bunx convex dev",
     "convex:typecheck": "bun config/release/typecheck.ts --project convex/tsconfig.json",
