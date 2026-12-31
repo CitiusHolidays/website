@@ -1,76 +1,67 @@
-import { drawableEnd } from "./answerPace";
-import { AnswerReveal, type RevealScreen } from "./answerReveal";
+import { RestOfAnswer } from "./answerJoin";
+import { AnswerReveal, browserScreen, type RevealScreen } from "./answerReveal";
+import { RequestAllowance } from "./requestAllowance";
 import {
   type AnswerEnd,
   type ClientAiMessage,
-  clientAiText,
+  clientAiMessage,
   createClientAiMessage,
   readAnswerStream,
-  withPart,
 } from "./uiMessageStream";
 
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
 const RECONNECTING_STATUS = "Reconnecting";
-/** How long a dropped connection may take to come back before the visitor is asked what to do. */
-const RECONNECT_WAIT_MS = 20_000;
-/** Browsers often do not notice a dead line, so the rest is asked for again after each of these. */
-const RECONNECT_PAUSES_MS = [600, 1500, 4000] as const;
-/** Words an answer may repeat when it picks up where it was cut off. */
-const LONGEST_REPEAT = 200;
+const LOST: AnswerEnd = { kind: "lost" };
+
+/** How long a dropped line may take to come back before the visitor is asked what to do. */
+const LONGEST_OUTAGE_MS = 30_000;
+const KNOCK_PATIENCE_MS = 3000;
+const KNOCK_PAUSE_MS = 500;
+/**
+ * A dead line often says nothing at all. These are longer than the server itself ever stays silent
+ * (`runtimePolicy.ts`), with room for the security check before the first word.
+ */
+const LONGEST_QUIET_SECONDS = { beforeWords: 25, goingOn: 6, words: 15 } as const;
+
+export interface AnswerRequest {
+  /** How many models this request may still ask. */
+  requestsLeft: number;
+  signal: AbortSignal;
+  /** The words already shown, when the answer goes on after a loss. */
+  soFar: string;
+}
 
 export interface StreamAnswerOptions {
   /** Whether a cut-off answer can be asked to go on from the text it is given. */
   canContinue?: boolean;
   failureText: string;
   id: string;
+  /** Whether the site can be reached. It must not cost a model request. */
+  knock?: (signal: AbortSignal) => Promise<boolean>;
   onMessage: (message: ClientAiMessage) => void;
-  /** Sends the question. `soFar` holds the words already shown when it goes on after a loss. */
-  request: (soFar: string) => Promise<Response>;
+  request: (request: AnswerRequest) => Promise<Response>;
   responseErrorText: (response: Response) => Promise<string> | string;
   screen?: RevealScreen;
   signal: AbortSignal;
-  waitForNetwork?: (signal: AbortSignal, pauseMs: number) => Promise<boolean>;
 }
 
-/** Waits until the browser says it is online again. False when that takes too long. */
-function waitForNetwork(signal: AbortSignal, pauseMs: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    const settle = (isBack: boolean) => {
-      clearTimeout(timer);
-      window.removeEventListener("online", back);
-      signal.removeEventListener("abort", leave);
-      resolve(isBack);
-    };
-    const back = () => settle(true);
-    const leave = () => settle(false);
-    const isOnline = navigator.onLine !== false;
-    const timer = setTimeout(() => settle(isOnline), isOnline ? pauseMs : RECONNECT_WAIT_MS);
-    window.addEventListener("online", back, { once: true });
-    signal.addEventListener("abort", leave, { once: true });
-  });
-}
-
-const WORD_CHARACTER_PATTERN = /[\p{L}\p{M}\p{N}]/u;
-const NO_SPACE_BEFORE_PATTERN = /^[\s.,;:!?।)]/u;
-
-function isWordEdge(text: string, index: number): boolean {
-  return !(
-    WORD_CHARACTER_PATTERN.test(text.charAt(index - 1)) &&
-    WORD_CHARACTER_PATTERN.test(text.charAt(index))
-  );
-}
-
-/** Joins the rest of an answer to its beginning, without the words it said again. */
-export function joinContinuation(before: string, rest: string): string {
-  const opening = rest.trimStart();
-  for (let size = Math.min(LONGEST_REPEAT, opening.length, before.length); size > 0; size -= 1) {
-    const repeats = before.endsWith(opening.slice(0, size));
-    if (repeats && isWordEdge(before, before.length - size) && isWordEdge(opening, size)) {
-      return before + opening.slice(size);
-    }
+/** Ends with its parent, or on its own before that. */
+function childOf(parent: AbortSignal): AbortController {
+  const child = new AbortController();
+  if (parent.aborted) {
+    child.abort();
   }
-  const needsSpace = rest === opening && !NO_SPACE_BEFORE_PATTERN.test(rest);
-  return `${before}${needsSpace ? " " : ""}${rest}`;
+  parent.addEventListener("abort", () => child.abort(), { signal: child.signal });
+  return child;
+}
+
+async function knockOnTheSite(signal: AbortSignal): Promise<boolean> {
+  try {
+    await fetch("/favicon.ico", { cache: "no-store", method: "HEAD", signal });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function requestReference(response: Response): string {
@@ -81,115 +72,164 @@ function requestReference(response: Response): string {
 /**
  * Asks a question and draws the answer. Every change comes through `onMessage`, at most once a frame,
  * and the last one has a terminal state. Aborting `signal` ends it at once with the words shown.
+ *
+ * An answer that is cut off goes on by itself: it waits until the site can be reached, then asks for
+ * the rest, for as long as the question has model requests left.
  */
 export async function streamAnswer({
   canContinue = false,
   failureText,
   id,
+  knock = knockOnTheSite,
   onMessage,
   request,
   responseErrorText,
-  screen,
+  screen = browserScreen,
   signal,
-  waitForNetwork: networkIsBack = waitForNetwork,
 }: StreamAnswerOptions): Promise<ClientAiMessage> {
+  const allowance = new RequestAllowance();
   let message = createClientAiMessage(id);
-  let received = "";
-  let repliesStarted = 0;
-  const change = (next: ClientAiMessage) => {
+  let status = "";
+  let text = "";
+  const show = (terminalState: ClientAiMessage["terminalState"], error = "") => {
     if (message.terminalState === "generating") {
-      message = next;
+      message = clientAiMessage(id, { error, status, text }, terminalState);
       onMessage(message);
     }
   };
-  const reveal = new AnswerReveal(
-    (text) => change(withPart(withPart(message, "status", ""), "text", text)),
-    screen
-  );
-  const end = (terminalState: ClientAiMessage["terminalState"], errorText = "") => {
+  const reveal = new AnswerReveal((drawn) => {
+    text = drawn;
+    show("generating");
+  }, screen);
+  const end = (terminalState: ClientAiMessage["terminalState"], error?: string) => {
     reveal.stop();
-    change({
-      ...withPart(withPart(message, "status", ""), "error", errorText),
-      terminalState,
-    });
-    return message;
-  };
-  const cancel = () => {
-    end("cancelled");
-  };
-  signal.addEventListener("abort", cancel, { once: true });
-
-  const askOnce = async (soFar: string): Promise<AnswerEnd> => {
-    let response: Response;
-    try {
-      response = await request(soFar);
-    } catch {
-      return { kind: "lost" };
-    }
-    if (!(response.ok && response.body)) {
-      const text = await responseErrorText(response);
-      response.body?.cancel().catch(() => undefined);
-      return { kind: "failed", text: `${text}${requestReference(response)}` };
-    }
-    repliesStarted += 1;
-    let rest = "";
-    const answerEnd = await readAnswerStream(response.body, {
-      onStatus: (text) => {
-        if (!received) {
-          change(withPart(message, "status", text));
-        }
-      },
-      onText: (delta) => {
-        rest += delta;
-        received = soFar ? joinContinuation(soFar, rest) : rest;
-        reveal.receive(received);
-      },
-    });
-    return answerEnd.kind === "failed"
-      ? {
-          kind: "failed",
-          text: `${answerEnd.text || failureText}${requestReference(response)}`,
-        }
-      : answerEnd;
+    status = "";
+    show(terminalState, error);
   };
 
-  /** Tries a few times to get through, but asks a model for the rest only once. */
-  const goOn = async (): Promise<AnswerEnd> => {
-    const repliesBefore = repliesStarted;
-    const soFar = received.slice(0, drawableEnd(received, received.length, false));
-    change(withPart(message, "status", RECONNECTING_STATUS));
-    for (const pauseMs of RECONNECT_PAUSES_MS) {
+  const ask = async (): Promise<AnswerEnd> => {
+    const asking = childOf(signal);
+    const watching = childOf(signal);
+    const soFar = reveal.keepWholeWords();
+    const rest = new RestOfAnswer(soFar);
+    let longestQuiet: number = LONGEST_QUIET_SECONDS.beforeWords;
+    let quiet = 0;
+    const add = (words: string) => {
+      if (words) {
+        status = "";
+        reveal.append(words);
+      }
+    };
+
+    const answer = async (): Promise<AnswerEnd> => {
+      const response = await request({
+        requestsLeft: allowance.giveAll(),
+        signal: asking.signal,
+        soFar,
+      });
+      if (!(response.ok && response.body)) {
+        response.body?.cancel().catch(() => undefined);
+        const reason = await responseErrorText(response);
+        return { kind: "failed", text: `${reason}${requestReference(response)}` };
+      }
+      const answerEnd = await readAnswerStream(response.body, {
+        onRequests: (count) => allowance.used(count),
+        onStatus: (words) => {
+          quiet = 0;
+          if (!soFar) {
+            status = words;
+            show("generating");
+          }
+        },
+        onText: (delta) => {
+          quiet = 0;
+          longestQuiet = LONGEST_QUIET_SECONDS[canContinue ? "goingOn" : "words"];
+          if (!asking.signal.aborted) {
+            add(rest.take(delta));
+          }
+        },
+      });
+      if (answerEnd.kind === "complete") {
+        add(rest.release());
+      }
+      return answerEnd.kind === "failed"
+        ? { kind: "failed", text: `${answerEnd.text || failureText}${requestReference(response)}` }
+        : answerEnd;
+    };
+    // Counted in steps, so a phone that slept does not wake up to a line it calls dead.
+    const goneQuiet = async (): Promise<AnswerEnd> => {
+      while (quiet < longestQuiet) {
+        // biome-ignore lint/performance/noAwaitInLoops: One second after another.
+        await screen.wait(1000, watching.signal);
+        quiet += 1;
+      }
+      return LOST;
+    };
+
+    const answerEnd = await Promise.race([answer().catch(() => LOST), goneQuiet()]);
+    watching.abort();
+    if (answerEnd.kind === "lost") {
+      // Whatever the dead line still brings is not for this answer any more.
+      asking.abort();
+    }
+    return answerEnd;
+  };
+
+  const siteIsBack = async (): Promise<boolean> => {
+    const giveUpAt = screen.now() + LONGEST_OUTAGE_MS;
+    while (screen.now() < giveUpAt) {
+      const knocking = childOf(signal);
       // biome-ignore lint/performance/noAwaitInLoops: Each try waits for the one before it.
-      if (!(await networkIsBack(signal, pauseMs))) {
+      const isBack = await Promise.race([
+        knock(knocking.signal),
+        screen.wait(KNOCK_PATIENCE_MS, knocking.signal).then(() => false),
+      ]);
+      knocking.abort();
+      if (isBack || signal.aborted) {
+        return isBack;
+      }
+      await screen.wait(KNOCK_PAUSE_MS, signal);
+    }
+    return false;
+  };
+
+  const answerWhole = async () => {
+    let answerEnd = await ask();
+    while (canContinue && answerEnd.kind === "lost" && allowance.left > 0 && !signal.aborted) {
+      status = RECONNECTING_STATUS;
+      show("generating");
+      // biome-ignore lint/performance/noAwaitInLoops: The rest is asked for once the line is back.
+      if (!(await siteIsBack()) || signal.aborted) {
         break;
       }
-      const answerEnd = await askOnce(soFar);
-      if (answerEnd.kind !== "lost" || repliesStarted > repliesBefore) {
-        return answerEnd;
-      }
+      answerEnd = await ask();
     }
-    return { kind: "lost" };
+    await reveal.finish();
+    if (answerEnd.kind === "failed") {
+      end("failed", answerEnd.text);
+    } else if (text.trim()) {
+      end(answerEnd.kind === "complete" ? "complete" : "interrupted");
+    } else {
+      end("failed", failureText);
+    }
   };
 
-  try {
-    let answerEnd = await askOnce("");
-    if (answerEnd.kind === "lost" && canContinue && !signal.aborted) {
-      answerEnd = await goOn();
-    }
-    if (signal.aborted) {
-      return message;
-    }
-    if (received) {
-      await reveal.finish();
-    }
-    if (answerEnd.kind === "failed") {
-      return end("failed", answerEnd.text);
-    }
-    if (answerEnd.kind === "complete" && received.trim()) {
-      return end("complete");
-    }
-    return clientAiText(message) ? end("interrupted") : end("failed", failureText);
-  } finally {
-    signal.removeEventListener("abort", cancel);
+  let stop: () => void = () => undefined;
+  const stopped = new Promise<void>((resolve) => {
+    stop = () => {
+      end("cancelled");
+      resolve();
+    };
+  });
+  if (signal.aborted) {
+    stop();
+    return message;
   }
+  signal.addEventListener("abort", stop, { once: true });
+  try {
+    await Promise.race([answerWhole(), stopped]);
+  } finally {
+    signal.removeEventListener("abort", stop);
+  }
+  return message;
 }

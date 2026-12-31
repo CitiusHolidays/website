@@ -1,5 +1,5 @@
 import { isJsonObject, type JsonObject, type JsonValue } from "@/lib/jsonValue";
-import { isRuntimeString } from "../runtimeValues";
+import { isRuntimeNumber, isRuntimeString } from "../runtimeValues";
 
 export type ClientAiTerminalState =
   | "generating"
@@ -26,14 +26,16 @@ export function createClientAiMessage(id: string): ClientAiMessage {
   return { id, parts: [], role: "assistant", terminalState: "generating" };
 }
 
-/** Puts the part in the place of the last one of its type, or takes that away for empty text. */
-export function withPart(
-  message: ClientAiMessage,
-  type: ClientAiPart["type"],
-  text: string
+/** The message with these texts, always in this order. A part without text is left out. */
+export function clientAiMessage(
+  id: string,
+  texts: Record<ClientAiPart["type"], string>,
+  terminalState: ClientAiTerminalState
 ): ClientAiMessage {
-  const others = message.parts.filter((part) => part.type !== type);
-  return { ...message, parts: text ? [...others, { id: type, text, type }] : others };
+  const parts = (["text", "status", "error"] as const).flatMap((type) =>
+    texts[type] ? [{ id: type, text: texts[type], type }] : []
+  );
+  return { id, parts, role: "assistant", terminalState };
 }
 
 export function clientAiText(message: ClientAiMessage): string {
@@ -44,19 +46,23 @@ export function clientAiText(message: ClientAiMessage): string {
 export type AnswerEnd = { kind: "complete" } | { kind: "failed"; text: string } | { kind: "lost" };
 
 interface AnswerEvents {
+  /** How many models were asked for this answer, said just before its first word. */
+  onRequests: (count: number) => void;
   onStatus: (text: string) => void;
   onText: (delta: string) => void;
 }
 
 const EVENT_BOUNDARY_PATTERN = /\r?\n\r?\n/;
+const LINE_PATTERN = /\r?\n/;
 const DATA_PREFIX = "data:";
 
 function parseEvent(eventText: string): JsonObject | null {
-  if (!eventText.startsWith(DATA_PREFIX)) {
-    return null;
-  }
+  const data = eventText
+    .split(LINE_PATTERN)
+    .flatMap((line) => (line.startsWith(DATA_PREFIX) ? [line.slice(DATA_PREFIX.length)] : []))
+    .join("\n");
   try {
-    const event: JsonValue = JSON.parse(eventText.slice(DATA_PREFIX.length));
+    const event: JsonValue = JSON.parse(data);
     return isJsonObject(event) ? event : null;
   } catch {
     return null;
@@ -68,6 +74,11 @@ function readEvent(event: JsonObject, events: AnswerEvents): AnswerEnd | null {
     case "text-delta":
       if (isRuntimeString(event.delta)) {
         events.onText(event.delta);
+      }
+      return null;
+    case "data-requests":
+      if (isJsonObject(event.data) && isRuntimeNumber(event.data.count)) {
+        events.onRequests(event.data.count);
       }
       return null;
     case "data-status":
@@ -102,12 +113,10 @@ export async function readAnswerStream(
     for (;;) {
       // biome-ignore lint/performance/noAwaitInLoops: One stream is read in order.
       const { done, value } = await reader.read();
-      if (done) {
-        return { kind: "lost" };
-      }
-      buffer += decoder.decode(value, { stream: true });
+      buffer += decoder.decode(value, { stream: !done });
       const parts = buffer.split(EVENT_BOUNDARY_PATTERN);
-      buffer = parts.pop() ?? "";
+      // The last event may come without the blank line after it.
+      buffer = done ? "" : (parts.pop() ?? "");
       for (const part of parts) {
         const event = parseEvent(part);
         const end = event && readEvent(event, events);
@@ -115,6 +124,9 @@ export async function readAnswerStream(
           readToTheEnd(reader);
           return end;
         }
+      }
+      if (done) {
+        return { kind: "lost" };
       }
     }
   } catch {

@@ -247,7 +247,7 @@ describe("Mounted AI clients", () => {
       );
     });
     expect(container.querySelector('[role="status"]')?.textContent).toBe(
-      "Citius Concierge response could not be completed."
+      "Citius Concierge could not complete that response. Please try again."
     );
     await act(() => {
       failedRoot.render(
@@ -272,6 +272,34 @@ describe("Mounted AI clients", () => {
     await act(async () => failedRoot.unmount());
   });
 
+  test("A failure is announced with its reason, without the reference", async () => {
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const limited = {
+      id: "assistant-limited",
+      parts: [{ id: "error", text: "Please try again shortly. Reference: req_1", type: "error" }],
+      role: "assistant",
+      terminalState: "failed",
+    };
+    const announce = (message) =>
+      act(() => {
+        root.render(
+          React.createElement(ChatbotAnnouncement, {
+            announcedTerminalKeys: { current: new Set() },
+            errorMessage: "",
+            isActive: true,
+            isLoading: false,
+            messages: [message],
+          })
+        );
+      });
+    await announce(limited);
+    expect(container.textContent).toBe("Please try again shortly.");
+    await announce(assistantMessage("Half", "interrupted"));
+    expect(container.textContent).toBe("Citius Concierge response could not be completed.");
+    await act(async () => root.unmount());
+  });
+
   test("Journey Planner formatted output does not mount unsafe HTML", async () => {
     const container = document.createElement("div");
     const root = createRoot(container);
@@ -288,11 +316,11 @@ describe("Mounted AI clients", () => {
     await act(async () => root.unmount());
   });
 
-  async function mountConversation() {
+  async function mountConversation(options) {
     const root = createRoot(document.createElement("div"));
     const mounted = { conversation: null, root };
     function Harness() {
-      mounted.conversation = useChatbotConversation();
+      mounted.conversation = useChatbotConversation(options);
       return null;
     }
     await act(async () => root.render(React.createElement(Harness)));
@@ -335,6 +363,40 @@ describe("Mounted AI clients", () => {
     expect(lastText(mounted)).toBe("Answer 1");
     await act(async () => pending);
     expect(lastText(mounted)).toBe("Answer 1");
+    await act(async () => mounted.root.unmount());
+  });
+
+  test("A missed bot check gives the question back, but never takes words away", async () => {
+    let requests = 0;
+    let tokens = [];
+    globalThis.fetch = (url) => {
+      if (url !== "/api/chat") {
+        return Promise.resolve(new Response(null));
+      }
+      requests += 1;
+      const half =
+        'data: {"type":"data-requests","data":{"count":1}}\n\n' +
+        'data: {"type":"text-delta","delta":"Half of an answer "}\n\n';
+      return Promise.resolve(new Response(half));
+    };
+    const options = {
+      takeSecurityToken: () => Promise.resolve(tokens.shift() ?? ""),
+      turnstileRequired: true,
+    };
+    const mounted = await mountConversation(options);
+    await startQuestion(mounted, "Kerala?");
+    await until(() => !mounted.conversation.isLoading);
+    expect(requests).toBe(0);
+    expect(mounted.conversation.messages).toHaveLength(1);
+    expect(mounted.conversation.errorMessage).toContain("security check");
+
+    tokens = ["one"];
+    await act(async () => mounted.conversation.answerAgain());
+    await until(() => !mounted.conversation.isLoading);
+    expect(requests).toBe(1);
+    expect(lastText(mounted)).toBe("Half of an answer");
+    expect(mounted.conversation.messages.at(-1).terminalState).toBe("interrupted");
+    expect(mounted.conversation.errorMessage).toBe("");
     await act(async () => mounted.root.unmount());
   });
 

@@ -36,4 +36,24 @@ describe("Journey planner response errors", () => {
     expect(await shownFor(new Response(null, { status: 429 }))).toContain("try again shortly");
     expect(await shownFor(new Response(null, { status: 413 }))).toContain("Shorten it");
   });
+
+  test("Sends the one-time bot check with the question", async () => {
+    let body;
+    globalThis.fetch = (_url, init) => {
+      body = JSON.parse(init.body);
+      return Promise.resolve(new Response(null, { status: 403 }));
+    };
+    await streamJourneyPlannerResponse({
+      focusTempleId: "kailash-mansarovar",
+      onMessage: () => undefined,
+      signal: new AbortController().signal,
+      turnstileToken: "challenge-token",
+      visitedTempleIds: [],
+    });
+    expect(body).toEqual({
+      focusTempleId: "kailash-mansarovar",
+      turnstileToken: "challenge-token",
+      visitedTempleIds: [],
+    });
+  });
 });

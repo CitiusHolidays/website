@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { APICallError } from "ai";
 import { ModelAvailability } from "./modelAvailability";
+import { PretendClock } from "./pretendClock";
 import {
   ALLOWANCE_USED_UP_REASON,
   createAiProviderResponse,
@@ -22,50 +23,12 @@ const POLICY: AiRuntimePolicy = {
   totalTimeoutMs: 45_000,
 };
 
-const settle = async () => {
-  for (let turn = 0; turn < 30; turn += 1) {
-    // biome-ignore lint/performance/noAwaitInLoops: Lets every promise already resolved run its course.
-    await Promise.resolve();
-  }
-  await new Promise((resolve) => setImmediate(resolve));
-};
-
-/** Time that moves only when a test says so. */
-class PretendClock {
-  time = 0;
-  private alarms: { at: number; ring: () => void }[] = [];
-  readonly now = () => this.time;
-  readonly wait = (ms: number, signal: AbortSignal) =>
-    new Promise<void>((resolve) => {
-      const alarm = { at: this.time + ms, ring: resolve };
-      this.alarms.push(alarm);
-      signal.addEventListener("abort", () => {
-        this.alarms = this.alarms.filter((other) => other !== alarm);
-      });
-    });
-
-  async advance(ms: number) {
-    const end = this.time + ms;
-    await settle();
-    for (;;) {
-      const [next] = this.alarms.filter(({ at }) => at <= end).sort((a, b) => a.at - b.at);
-      if (!next) {
-        break;
-      }
-      this.alarms = this.alarms.filter((alarm) => alarm !== next);
-      this.time = Math.max(this.time, next.at);
-      next.ring();
-      // biome-ignore lint/performance/noAwaitInLoops: Alarms ring one after another.
-      await settle();
-    }
-    this.time = end;
-  }
-}
-
 interface Reply {
   after?: number;
   error?: unknown;
   hang?: boolean;
+  /** The model that says it answered. */
+  servedBy?: string;
   text?: readonly string[];
 }
 
@@ -90,11 +53,23 @@ function scenario(
   replies: Record<string, Reply>,
   {
     availability,
+    maxRequests,
     policy = POLICY,
-  }: { availability?: ModelAvailability; policy?: AiRuntimePolicy } = {}
+    hasLeft = false,
+    telemetryFails = false,
+  }: {
+    availability?: ModelAvailability;
+    maxRequests?: number;
+    policy?: AiRuntimePolicy;
+    hasLeft?: boolean;
+    telemetryFails?: boolean;
+  } = {}
 ) {
   const clock = new PretendClock();
   const visitor = new AbortController();
+  if (hasLeft) {
+    visitor.abort();
+  }
   const asked: { at: number; model: string }[] = [];
   const stopped: string[] = [];
   const telemetry: ProviderStreamTelemetry[] = [];
@@ -103,9 +78,13 @@ function scenario(
     allowanceUsedUpAnswer: "Please call the team.",
     availability: availability ?? new ModelAvailability(clock.now),
     feature: "concierge",
+    maxRequests,
     now: clock.now,
     onError: () => "Concierge unavailable.",
-    onTelemetry: async (event) => telemetry.push(event),
+    onTelemetry: (event) => {
+      telemetry.push(event);
+      return telemetryFails ? Promise.reject(new Error("no storage")) : null;
+    },
     policy,
     signal: visitor.signal,
     startModel: ({ model, signal }) => {
@@ -122,6 +101,9 @@ function scenario(
             }
             if (reply.error) {
               controller.enqueue({ error: reply.error, type: "error" });
+            }
+            if (reply.servedBy) {
+              controller.enqueue({ response: { modelId: reply.servedBy }, type: "finish-step" });
             }
             if (!reply.hang) {
               controller.enqueue(finish);
@@ -230,6 +212,104 @@ describe("Asking the models", () => {
     expect(run.text()).toBe("Mine");
     expect(run.stopped).toContain(SECOND);
     expect(run.telemetry.at(-1)).toMatchObject({ fallback: false, model: FIRST });
+  });
+
+  test("a silent model and then a dead one: the third is asked at once", async () => {
+    const run = scenario({
+      [FIRST]: { hang: true },
+      [SECOND]: { after: 80, error: refusal(404, "unavailable for free") },
+      [THIRD]: { after: 700, text: ["Here"] },
+    });
+    await run.clock.advance(2580);
+    await run.done;
+    expect(run.asked).toEqual([
+      { at: 0, model: FIRST },
+      { at: 1800, model: SECOND },
+      { at: 1880, model: THIRD },
+    ]);
+    expect(run.text()).toBe("Here");
+    expect(run.telemetry.at(-1)?.latencyMs).toBe(2580);
+  });
+
+  test("a dead model and then a silent one: the third is asked after the usual wait", async () => {
+    const run = scenario({
+      [FIRST]: { after: 1900, error: new Error("down") },
+      [SECOND]: { hang: true },
+      [THIRD]: { text: ["Here"] },
+    });
+    await run.clock.advance(3600);
+    await run.done;
+    expect(run.asked.map(({ at }) => at)).toEqual([0, 1800, 3600]);
+    expect(run.text()).toBe("Here");
+  });
+
+  test("never asks more models than the request may, however they fail", async () => {
+    const FOUR = { ...POLICY, models: [FIRST, SECOND, THIRD, "fourth:free"] };
+    const replies: Reply[] = [
+      { error: new Error("down") },
+      { error: refusal(429, "Provider returned error") },
+      { hang: true },
+      { text: [" "] },
+    ];
+    for (const maxRequests of [undefined, 1, 2]) {
+      for (const reply of replies) {
+        const run = scenario(
+          { [FIRST]: reply, "fourth:free": { text: ["No"] }, [SECOND]: reply, [THIRD]: reply },
+          { maxRequests, policy: FOUR }
+        );
+        // biome-ignore lint/performance/noAwaitInLoops: Each case has its own clock.
+        await run.clock.advance(45_000);
+        await run.done;
+        expect(run.asked).toHaveLength(maxRequests ?? 3);
+        expect(run.chunks.at(-1)).toMatchObject({ type: "error" });
+      }
+    }
+  });
+
+  test("says how many were asked before the first word, so the browser can count", async () => {
+    const run = scenario({
+      [FIRST]: { error: new Error("down") },
+      [SECOND]: { text: ["Here"] },
+    });
+    await run.clock.advance(0);
+    await run.done;
+    const counted = run.chunks.findIndex(({ type }) => type === "data-requests");
+    expect(run.chunks[counted]).toMatchObject({ data: { count: 2 } });
+    expect(counted).toBeLessThan(run.chunks.findIndex(({ type }) => type === "text-delta"));
+  });
+
+  test("a model that breaks in the middle leaves its words, and the rest is for another", async () => {
+    const availability = new ModelAvailability(() => 0);
+    const run = scenario(
+      { [FIRST]: { error: new Error("broken"), text: ["Half"] } },
+      { availability }
+    );
+    await run.clock.advance(0);
+    await run.done;
+    expect(run.text()).toBe("Half");
+    expect(run.chunks.at(-1)).toEqual({ reason: "timeout", type: "abort" });
+    expect(availability.ready(POLICY.models)).toEqual([SECOND, THIRD]);
+  });
+
+  test("telemetry names the model that really answered, and cannot break the answer", async () => {
+    const run = scenario(
+      { [FIRST]: { servedBy: "first-2026:free", text: ["Hello"] } },
+      { telemetryFails: true }
+    );
+    await run.clock.advance(0);
+    await run.done;
+    expect(run.telemetry.at(-1)).toMatchObject({ fallback: false, model: "first-2026:free" });
+    expect(run.text()).toBe("Hello");
+    expect(run.chunks.at(-1)).toMatchObject({ type: "finish" });
+  });
+
+  test("a visitor who had already left costs no request", async () => {
+    const run = scenario({ [FIRST]: { text: ["Hello"] } }, { hasLeft: true });
+    await run.clock.advance(0);
+    await run.done;
+    expect(run.text()).toBe("");
+    expect(run.telemetry).toEqual([expect.objectContaining({ terminalState: "interrupted" })]);
+    expect(run.asked).toEqual([]);
   });
 
   test("a used-up account is not walked model by model, and the visitor is told how to go on", async () => {

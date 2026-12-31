@@ -91,6 +91,11 @@ function getMessagePartKey(message, part) {
   return `${message.id}-${part.type}-${part.id}`;
 }
 
+/** What the page says went wrong, so a listener also knows whether to wait or to write less. */
+function failureAnnouncement(error) {
+  return splitErrorReference(error).message || "Citius Concierge response could not be completed.";
+}
+
 function getTerminalAnnouncement(message, messages) {
   if (message.terminalState === "complete") {
     const completedResponseCount = messages.filter(
@@ -105,7 +110,7 @@ function getTerminalAnnouncement(message, messages) {
     return "Citius Concierge response was cancelled.";
   }
   if (["failed", "interrupted"].includes(message.terminalState)) {
-    return "Citius Concierge response could not be completed.";
+    return failureAnnouncement(message.parts.find(({ type }) => type === "error")?.text ?? "");
   }
   return "";
 }
@@ -118,7 +123,7 @@ function unseenErrorAnnouncement(lastMessage, errorMessage, announcedTerminalKey
     return "";
   }
   announcedTerminalKeys.current.add(errorKey);
-  return "Citius Concierge response could not be completed.";
+  return failureAnnouncement(errorMessage);
 }
 
 function unseenTerminalAnnouncement(lastMessage, messages, announcedTerminalKeys) {

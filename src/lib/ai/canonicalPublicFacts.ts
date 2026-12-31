@@ -244,9 +244,9 @@ function pilgrimagesSection(): PublicFactSection {
 }
 
 /** Each office as a visitor reads it: the city, the phone number, the address. */
-export function publicOfficeLines(city = ""): readonly string[] {
+export function publicOfficeLines(cities: ReadonlySet<string> = new Set()): readonly string[] {
   const offices = getPublicOffices("contact");
-  const chosen = offices.filter((office) => office.city === city);
+  const chosen = offices.filter((office) => cities.has(office.city));
   return (chosen.length > 0 ? chosen : offices).map(
     (office) => `${office.city}: ${office.displayPhone}, ${office.address.contact}`
   );

@@ -19,6 +19,7 @@ async function read(stream: ReadableStream<Uint8Array>) {
   let text = "";
   const statuses: string[] = [];
   const end = await readAnswerStream(stream, {
+    onRequests: () => undefined,
     onStatus: (status) => statuses.push(status),
     onText: (delta) => {
       text += delta;
@@ -54,6 +55,17 @@ describe("Reading an answer", () => {
       kind: "failed",
       text: "Sorry.",
     });
+  });
+
+  test("reads any well formed event, also the last one without a blank line after it", async () => {
+    const body = [
+      ': a comment\nevent: message\ndata: {"type":"text-delta",\ndata: "delta":"Goa"}',
+      'id: 7\r\ndata:{"type":"text-delta","delta":" is warm"}\r',
+      'data: {"type":"finish"}',
+    ].join("\n\n");
+    const { end, text } = await read(new Response(body).body ?? sse([]));
+    expect(text).toBe("Goa is warm");
+    expect(end).toEqual({ kind: "complete" });
   });
 
   test("is done at the end of the answer, not when the server hangs up", async () => {

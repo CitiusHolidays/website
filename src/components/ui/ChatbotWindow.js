@@ -122,9 +122,12 @@ export function ChatbotWindow({ avoidsMobileBottomBar = false, isOpen, onClose, 
     turnstileRequired: Boolean(TURNSTILE_SITE_KEY),
   });
 
-  const { containerRef, follow, handleScroll } = useFollowBottom(messages);
+  const { attach, follow, handleScroll } = useFollowBottom(messages);
   const submitQuestion = (event) => {
-    follow();
+    // Enter does nothing while an answer is under way, so it must not move someone who is reading.
+    if (input.trim() && !isLoading) {
+      follow();
+    }
     handleSubmit(event);
   };
   const askAgain = () => {
@@ -132,20 +135,14 @@ export function ChatbotWindow({ avoidsMobileBottomBar = false, isOpen, onClose, 
     answerAgain();
   };
 
-  // An answer under way carries on, so it is there when the window is opened again.
-  const handleClose = () => {
-    clearSecurityToken();
-    onClose();
-  };
+  // An answer under way carries on, so it is there when the window is opened again. The security
+  // token stays too: the answer needs it if the line drops, and the check is gone with the window.
   const handleOpenChange = (nextOpen) => {
     if (!nextOpen) {
-      handleClose();
+      onClose();
     }
   };
-  const toggleMinimized = () => {
-    clearSecurityToken();
-    setIsMinimized((current) => !current);
-  };
+  const toggleMinimized = () => setIsMinimized((current) => !current);
   const handleClear = () => {
     announcedTerminalKeys.current.clear();
     clearConversation();
@@ -181,7 +178,7 @@ export function ChatbotWindow({ avoidsMobileBottomBar = false, isOpen, onClose, 
         isMinimized={isMinimized}
         messages={messages}
         onClear={handleClear}
-        onClose={handleClose}
+        onClose={onClose}
         onToggleMinimize={toggleMinimized}
       />
 
@@ -198,7 +195,7 @@ export function ChatbotWindow({ avoidsMobileBottomBar = false, isOpen, onClose, 
           <div
             className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain"
             onScroll={handleScroll}
-            ref={containerRef}
+            ref={attach}
           >
             <div
               className={

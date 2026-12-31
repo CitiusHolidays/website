@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { createClientAiMessage } from "@/lib/ai/uiMessageStream";
+import { clientAiText, createClientAiMessage } from "@/lib/ai/uiMessageStream";
 import { isRuntimeObject, isRuntimeString } from "../../lib/runtimeValues";
 import { streamChatResponse } from "./chatbotStream";
 
@@ -121,8 +121,9 @@ export function useChatbotConversation({ takeSecurityToken, turnstileRequired = 
   const latestMessages = useRef(null);
   const [messages, setMessages] = useState(loadStoredMessages);
   const [input, setInput] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  // The one sign that an answer is under way, so the Stop button cannot disagree with the message.
+  const isLoading = messages.at(-1)?.terminalState === "generating";
   const inputRows = Math.min(Math.max(1, input.split("\n").length), 3);
 
   const handleInputChange = (event) => setInput(event.target.value);
@@ -136,21 +137,9 @@ export function useChatbotConversation({ takeSecurityToken, turnstileRequired = 
     activeRequest.current = controller;
     setMessages([...question, createClientAiMessage(id)]);
     setErrorMessage("");
-    setIsLoading(true);
 
     let missedSecurityCheck = false;
-    const finish = () => {
-      if (activeRequest.current !== controller) {
-        return;
-      }
-      activeRequest.current = null;
-      if (missedSecurityCheck) {
-        setMessages(question);
-        setErrorMessage(CONCIERGE_SECURITY_PENDING);
-      }
-      setIsLoading(false);
-    };
-    await streamChatResponse({
+    const answer = await streamChatResponse({
       id,
       messages: question,
       onMessage: (message) => {
@@ -160,13 +149,21 @@ export function useChatbotConversation({ takeSecurityToken, turnstileRequired = 
       signal: controller.signal,
       takeSecurityToken: async () => {
         const token = (await takeSecurityToken?.(controller.signal)) || "";
-        if (turnstileRequired && !token && !controller.signal.aborted) {
+        if (turnstileRequired && !token) {
           missedSecurityCheck = true;
-          controller.abort("security-check-missing");
+          throw new Error("The security check is missing");
         }
         return token;
       },
-    }).finally(finish);
+    });
+    if (activeRequest.current !== controller) {
+      return;
+    }
+    activeRequest.current = null;
+    if (missedSecurityCheck && !clientAiText(answer)) {
+      setMessages(question);
+      setErrorMessage(CONCIERGE_SECURITY_PENDING);
+    }
   };
 
   const handleSubmit = async (event) => {
@@ -187,7 +184,6 @@ export function useChatbotConversation({ takeSecurityToken, turnstileRequired = 
     const controller = activeRequest.current;
     activeRequest.current = null;
     controller?.abort("user-cancelled");
-    setIsLoading(false);
   };
 
   const clearConversation = () => {

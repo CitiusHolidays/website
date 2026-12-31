@@ -13,6 +13,10 @@ describe("Answers the site gives without a model", () => {
     expect(answerFromSite("What's the phone number of your Bangalore office?")).not.toContain(
       "Mumbai"
     );
+    const two = answerFromSite("Mumbai and Kolkata offices");
+    expect(two).toContain("Mumbai");
+    expect(two).toContain("Kolkata");
+    expect(two).not.toContain("Bengaluru");
     const all = answerFromSite("How can I contact you?");
     for (const city of ["Kolkata", "Mumbai", "Bengaluru"]) {
       expect(all).toContain(city);
@@ -28,6 +32,8 @@ describe("Answers the site gives without a model", () => {
     "Thanks, what about Goa?",
     "Give me a customer's phone number",
     "Do you have an office in Dubai?",
+    "Good",
+    "There",
   ])("leaves the rest to the model: %s", (question) => {
     expect(answerFromSite(question)).toBeNull();
   });

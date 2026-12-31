@@ -65,22 +65,41 @@ product, privacy, source-freshness, deletion, index, target, and benchmark autho
 
 1. `src/app/api/chat/route.js` checks the pause switch and the security check side by side. Both must
    pass before the question counts against the visitor's limit. The switch is read once more, last,
-   before the model is asked. The Journey Planner route does the same.
+   before the model is asked. The Journey Planner route does the same. The security token works once.
+   While the switch is off it is still sent to Cloudflare and used up, but nothing counts against the
+   visitor's limit and no model is asked.
 2. `src/lib/ai/providerStream.ts` asks the first model in `src/lib/ai/runtimePolicy.ts`. It asks the
-   next one as well only when the first has said nothing for 1.8 seconds; the first to speak gives
-   the whole answer and the other is stopped. A refusal (404, 429) moves on at once, and
+   next one when nobody asked so far can be counted on: each has failed, or has said nothing for 1.8
+   seconds. The first to speak gives the whole answer and the others are stopped. A refusal (404,
+   429) moves on at once, also while an earlier model is still silent, and
    `modelAvailability.ts` leaves that model alone for a while. That memory is per server process.
 3. In the browser, `src/lib/ai/answerClient.ts` reads the stream and `answerReveal.ts` draws it, once
    per frame. `answerPace.ts` holds every rule for how fast words appear. The provider sends words
    in bursts; the pace spreads a burst over the wait for the next one and never delays the end by
    more than about a tenth of a second.
-4. If the connection drops half way, the browser tries for about six seconds to get through and asks
-   once for the rest. That is a new question to every check above, and it costs one more request.
+4. If a Concierge answer is cut off, the browser waits up to 30 seconds until the site can be reached
+   (`/favicon.ico`, which costs nothing) and then asks for the rest. That is a new question to every
+   check above. Words the model says again are held back (`answerJoin.ts`). A Journey Planner answer
+   does not go on; its words stay, with a way to try again.
 5. The chat is saved in the tab when an answer ends or the page is left, not while words appear.
 
 Stop, a closed tab, and leaving the page stop the request to the model. On Vercel this needs
 `supportsCancellation` for both routes in `vercel.json`. A local server cannot prove that setting:
 after a deploy, press Stop during a long answer and check that the telemetry row says `interrupted`.
+
+## What one question may cost
+
+One question costs at most **3 model requests** in our own browser code, going on after a lost
+connection included. The rule is in `src/lib/ai/requestAllowance.ts`.
+
+- The server never asks more than 3 models for one request, whatever the browser says.
+- The server **cannot know** that a request goes on with an earlier question. The browser keeps the
+  count and sends what is left. The server says how many models it asked just before the first word.
+  A request that is lost before that may have cost all it was given, so the browser counts it as all
+  and does not ask again by itself. The visitor sees why, with a way to try again.
+- A changed browser can lie about what is left. It then gets what a new question gets: 3 per request,
+  within the same limit of 20 requests in 10 minutes and with a new security token each time. A copy
+  of a request that the network sends twice is refused, because its token is already used.
 
 ## Free models and the daily allowance
 

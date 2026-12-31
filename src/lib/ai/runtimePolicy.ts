@@ -1,4 +1,6 @@
 const AI_ROUTE_BUDGET_MS = 60_000;
+/** For the checks before the model and the telemetry after it. */
+const AI_ROUTE_HEADROOM_MS = 15_000;
 
 /**
  * The first is the owner's choice. The others stand in for it. All of them answered on 2026-12-31
@@ -22,7 +24,7 @@ export interface AiRuntimePolicy {
   gapTimeoutMs: number;
   maxOutputTokens: number;
   models: readonly string[];
-  /** A model still silent after this gets company: the next one is asked as well. */
+  /** A model still silent after this gets company: the next one is asked as well, and so on. */
   secondModelAfterMs: number;
   /** A model with no word by now is given up on. */
   silenceTimeoutMs: number;
@@ -30,7 +32,6 @@ export interface AiRuntimePolicy {
 }
 
 const COMMON_POLICY = {
-  gapTimeoutMs: 4000,
   models: AI_MODELS,
   secondModelAfterMs: 1800,
   silenceTimeoutMs: 12_000,
@@ -38,8 +39,10 @@ const COMMON_POLICY = {
 } as const;
 
 export const AI_RUNTIME_POLICIES = {
-  concierge: { ...COMMON_POLICY, maxOutputTokens: 800 },
-  journeyPlanner: { ...COMMON_POLICY, maxOutputTokens: 900 },
+  // The browser asks for the rest of a Concierge answer, so a stopped model is soon given up.
+  concierge: { ...COMMON_POLICY, gapTimeoutMs: 4000, maxOutputTokens: 800 },
+  // A plan cannot go on after a loss, so its model gets time to start talking again.
+  journeyPlanner: { ...COMMON_POLICY, gapTimeoutMs: 12_000, maxOutputTokens: 900 },
 } as const satisfies Record<AiFeature, AiRuntimePolicy>;
 
 export function assertRuntimePolicy(policy: AiRuntimePolicy): void {
@@ -52,7 +55,7 @@ export function assertRuntimePolicy(policy: AiRuntimePolicy): void {
   if (new Set(policy.models).size !== policy.models.length) {
     throw new Error("AI runtime policy contains duplicate models");
   }
-  if (policy.totalTimeoutMs >= AI_ROUTE_BUDGET_MS) {
+  if (policy.totalTimeoutMs + AI_ROUTE_HEADROOM_MS > AI_ROUTE_BUDGET_MS) {
     throw new Error("AI runtime policy exceeds the route execution budget");
   }
   if (policy.secondModelAfterMs >= policy.silenceTimeoutMs) {

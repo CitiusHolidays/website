@@ -3,6 +3,7 @@ import { convertToModelMessages } from "ai";
 import { conciergeInstructions, withContinuation } from "@/lib/ai/citiusTravelAssistant";
 import { askFreeModel } from "@/lib/ai/freeModel";
 import { createAiProviderResponse, createSiteAnswerResponse } from "@/lib/ai/providerStream";
+import { modelRequestsAllowed } from "@/lib/ai/requestAllowance";
 import { AI_RUNTIME_POLICIES } from "@/lib/ai/runtimePolicy";
 import { consumeSharedAiRateLimit, recordAiTelemetry } from "@/lib/ai/runtimeService";
 import { allowanceUsedUpAnswer, answerFromSite } from "@/lib/ai/siteAnswers";
@@ -53,7 +54,8 @@ function readConversation(messages) {
     return normalized.parts.length > 0 ? [normalized] : [];
   });
   const latest = uiMessages.at(-1);
-  const siteAnswer = latest?.role === "user" ? answerFromSite(latest.parts[0].text) : null;
+  const siteAnswer =
+    latest?.role === "user" ? answerFromSite(latest.parts.map(({ text }) => text).join(" ")) : null;
   return { siteAnswer, uiMessages };
 }
 
@@ -206,6 +208,7 @@ export async function handleChatRequest(
         return createAiProviderResponse({
           allowanceUsedUpAnswer: allowanceUsedUpAnswer("Ask Citius to contact me"),
           feature: "concierge",
+          maxRequests: modelRequestsAllowed(body.value.requestsLeft),
           onError: () => STREAM_ERROR,
           onTelemetry: recordAiTelemetry,
           policy: CHAT_POLICY,

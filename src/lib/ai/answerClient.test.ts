@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { joinContinuation, streamAnswer } from "./answerClient";
+import type { JsonObject } from "@/lib/jsonValue";
+import { streamAnswer } from "./answerClient";
 import type { RevealScreen } from "./answerReveal";
+import { PretendClock } from "./pretendClock";
 import { type ClientAiMessage, clientAiText } from "./uiMessageStream";
 
 /** A screen whose frames come as fast as they can, on a clock that moves 16 ms with each. */
@@ -17,12 +19,15 @@ function pretendScreen(changes: Partial<RevealScreen> = {}): RevealScreen {
           callback();
         }, 0)
       ),
+    // Nothing in these answers has to be waited for, except where a test says so.
+    wait: () => new Promise(() => undefined),
     wantsLessMotion: () => false,
     ...changes,
   };
 }
 
-type Step = "hang" | "lose" | { [key: string]: string; type: string };
+type Step = "hang" | "lose" | JsonObject;
+const asked = (count: number): Step => ({ data: { count }, type: "data-requests" });
 const words = (delta: string): Step => ({ delta, type: "text-delta" });
 const finish: Step = { type: "finish" };
 
@@ -51,25 +56,25 @@ function run(
   options: Partial<Parameters<typeof streamAnswer>[0]> = {}
 ) {
   const seen: ClientAiMessage[] = [];
-  const asked: string[] = [];
+  const questions: { requestsLeft: number; soFar: string }[] = [];
   const controller = new AbortController();
   const answer = streamAnswer({
     canContinue: true,
     failureText: "It did not work.",
     id: "answer-1",
+    knock: () => Promise.resolve(true),
     onMessage: (message) => seen.push(message),
-    request: (soFar) => {
-      const next = replies[asked.length];
-      asked.push(soFar);
+    request: ({ requestsLeft, soFar }) => {
+      const next = replies[questions.length];
+      questions.push({ requestsLeft, soFar });
       return next ? Promise.resolve(next()) : Promise.reject(new TypeError("offline"));
     },
     responseErrorText: ({ status }) => `Status ${status}.`,
     screen: pretendScreen(),
     signal: controller.signal,
-    waitForNetwork: () => Promise.resolve(true),
     ...options,
   });
-  return { answer, asked, controller, seen };
+  return { answer, controller, questions, seen };
 }
 
 const LONG = "Ladakh is best from May to September, when the high passes are open and dry. ";
@@ -114,12 +119,15 @@ describe("An answer in the browser", () => {
   });
 
   test("goes on after a lost connection from the last whole word", async () => {
-    const { answer, asked, seen } = run([
-      () => reply([words("Ladakh is best from May to Sep"), "lose"]),
-      () => reply([words("to September, when"), words(" the passes are open."), finish]),
+    const { answer, questions, seen } = run([
+      () => reply([asked(1), words("Ladakh is best from May to Sep"), "lose"]),
+      () => reply([asked(1), words("to September, when"), words(" the passes are open."), finish]),
     ]);
     const last = await answer;
-    expect(asked).toEqual(["", "Ladakh is best from May to"]);
+    expect(questions).toEqual([
+      { requestsLeft: 3, soFar: "" },
+      { requestsLeft: 2, soFar: "Ladakh is best from May to" },
+    ]);
     expect(clientAiText(last)).toBe(
       "Ladakh is best from May to September, when the passes are open."
     );
@@ -128,35 +136,60 @@ describe("An answer in the browser", () => {
     expect(last.parts).toHaveLength(1);
   });
 
-  test("keeps the words when the network stays away, and leaves Retry to the visitor", async () => {
-    const { answer, asked } = run([() => reply([words(LONG), "lose"])], {
-      waitForNetwork: () => Promise.resolve(false),
-    });
-    const last = await answer;
-    expect(asked).toHaveLength(1);
-    expect(clientAiText(last)).toContain("Ladakh is best");
-    expect(last.terminalState).toBe("interrupted");
-  });
-
-  test("tries again while the line stays dead, but asks for the rest only once", async () => {
-    const dead = (): Response => {
-      throw new TypeError("no network");
-    };
-    const first = () => reply([words("Ladakh is best in "), "lose"]);
-    const back = run([first, dead, dead, () => reply([words("June."), finish])]);
-    expect(clientAiText(await back.answer)).toBe("Ladakh is best in June.");
-    const cutTwice = run([first, () => reply([words("June, when"), "lose"]), first]);
-    expect(await cutTwice.answer).toMatchObject({ terminalState: "interrupted" });
-    expect(cutTwice.asked).toHaveLength(2);
-  });
-
-  test("gives up after three tries, and says so plainly when nothing came at all", async () => {
-    const { answer, asked } = run([]);
+  test("goes on a second time, and ends calmly with its words when nothing is left to spend", async () => {
+    const half = (text: string) => () => reply([asked(1), words(text), "lose"]);
+    const { answer, questions } = run([
+      half("Ladakh is best "),
+      half("in June, when "),
+      half("the passes are "),
+      half("never asked for"),
+    ]);
     expect(await answer).toMatchObject({
+      parts: [{ text: "Ladakh is best in June, when the passes are " }],
+      terminalState: "interrupted",
+    });
+    expect(questions.map(({ requestsLeft }) => requestsLeft)).toEqual([3, 2, 1]);
+  });
+
+  test("does not ask again when it cannot know what the lost request cost", async () => {
+    const refused = run([]);
+    expect(await refused.answer).toMatchObject({
       parts: [{ text: "It did not work.", type: "error" }],
       terminalState: "failed",
     });
-    expect(asked).toHaveLength(4);
+    expect(refused.questions).toHaveLength(1);
+    const cutEarly = run([
+      () => reply([asked(1), words("Ladakh is best "), "lose"]),
+      () => reply(["lose"]),
+      () => reply([asked(1), words("in June."), finish]),
+    ]);
+    expect(await cutEarly.answer).toMatchObject({ terminalState: "interrupted" });
+    expect(cutEarly.questions).toHaveLength(2);
+  });
+
+  test("waits for the line without asking a model, for half a minute at most", async () => {
+    const first = () => reply([asked(1), words("Ladakh is best "), "lose"]);
+    const rest = () => reply([asked(1), words("in June."), finish]);
+    for (const backAfter of [12_000, Number.POSITIVE_INFINITY]) {
+      const clock = new PretendClock();
+      let last: ClientAiMessage | undefined;
+      const { answer, questions } = run([first, rest], {
+        knock: () => Promise.resolve(clock.time >= backAfter),
+        screen: pretendScreen({ now: clock.now, wait: clock.wait }),
+      });
+      answer.then((message) => {
+        last = message;
+      });
+      for (let turn = 0; turn < 100 && !last; turn += 1) {
+        // biome-ignore lint/performance/noAwaitInLoops: Time passes in steps, between real frames.
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        await clock.advance(500);
+      }
+      const isBack = backAfter < 30_000;
+      expect(questions).toHaveLength(isBack ? 2 : 1);
+      expect(last).toMatchObject({ terminalState: isBack ? "complete" : "interrupted" });
+      expect(clock.time).toBeLessThan(40_000);
+    }
   });
 
   test("shows a refusal with its reference, never the server's own words", async () => {
@@ -194,16 +227,5 @@ describe("An answer in the browser", () => {
     for (const message of seen) {
       expect(clientAiText(message)).toEndWith(".");
     }
-  });
-});
-
-describe("Joining the two halves", () => {
-  test.each([
-    ["Goa is warm", "and dry.", "Goa is warm and dry."],
-    ["Goa is warm", ", and dry.", "Goa is warm, and dry."],
-    ["Goa is warm and", "is warm and dry.", "Goa is warm and dry."],
-    ["Goa.", "\n\n- Beaches", "Goa.\n\n- Beaches"],
-  ])("%s + %s", (before, rest, whole) => {
-    expect(joinContinuation(before, rest)).toBe(whole);
   });
 });

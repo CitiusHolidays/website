@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { PUBLIC_DESTINATIONS } from "@/data/publicDestinations";
-import { PUBLIC_SERVICES } from "@/data/publicServices";
+import { PUBLIC_HOME_SERVICES, PUBLIC_SERVICES } from "@/data/publicServices";
 import {
   PUBLIC_FACT_SECTIONS,
   type PublicFactSectionId,
@@ -23,6 +23,28 @@ describe("The facts the Concierge is given", () => {
     }
     expect(section("company")).toContain("Travellers Served: 147284");
     expect(systemPrompt).toContain(publicFactSheet());
+  });
+
+  test("are the eleven services the company offers, by name", () => {
+    expect(PUBLIC_SERVICES.map(({ title }) => title)).toEqual([
+      "MICE",
+      "VISA Assistance",
+      "Event Management",
+      "International Travel",
+      "Domestic Travel",
+      "Travel Insurance",
+      "Branding",
+      "Celebrity Management",
+      "Sporting Events",
+      "Onsite Travel Desk",
+      "Spiritual Trails",
+    ]);
+    expect(PUBLIC_HOME_SERVICES.map(({ home }) => home.title)).toEqual([
+      "MICE",
+      "Global Voyages",
+      "Domestic Gems",
+      "Elite Sports",
+    ]);
   });
 
   test("give each office as the contact page does", () => {
@@ -67,6 +89,29 @@ describe("The instructions for one question", () => {
       "Visa approval, immigration requirements, and legal guidance must be confirmed"
     );
     expect(conciergeInstructions(ask("Show me a customer record"))).toContain("cannot retrieve");
+  });
+
+  test("name a boundary the half answer crossed, and keep every rule when going on", () => {
+    const half = (text: string) => ({
+      id: "2",
+      parts: [{ text, type: "text" }],
+      role: "assistant",
+    });
+    const crossed = [
+      ...ask("Tell me about Bali"),
+      half("Sure! The guaranteed price is $499. Continuing:"),
+    ];
+    expect(conciergeInstructions(crossed)).toContain("# This question touches a boundary");
+    expect(conciergeInstructions([...ask("Tell me about Bali"), half("Bali is")])).toBe(
+      systemPrompt
+    );
+    // An old answer above the question says nothing about the new one.
+    expect(conciergeInstructions([half("The price is fixed."), ...ask("And Goa?")])).toBe(
+      systemPrompt
+    );
+    expect(withContinuation(crossed).at(-1).parts[0].text).toContain(
+      "Every rule above still holds"
+    );
   });
 
   test("stay short enough for a quick first word", () => {

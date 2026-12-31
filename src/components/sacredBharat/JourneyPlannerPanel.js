@@ -51,23 +51,32 @@ function LazyMessageResponse({ children, className }) {
   return <MessageResponse className={className}>{children}</MessageResponse>;
 }
 
+const TERMINAL_COPY = {
+  cancelled: "Journey planning cancelled.",
+  failed: "Journey planning failed before completion.",
+  interrupted: "Journey planning was interrupted; the partial plan is preserved below.",
+};
+
+/** What a screen reader hears. The plan itself is read in the page, not spoken word by word. */
+function planAnnouncement(message, isLoading) {
+  if (isLoading) {
+    return "Preparing route details…";
+  }
+  if (message?.terminalState === "complete") {
+    return "Journey details prepared";
+  }
+  const error = message?.parts.find(({ type }) => type === "error")?.text;
+  return error ?? TERMINAL_COPY[message?.terminalState] ?? "";
+}
+
 export function JourneyPlanResponse({ message }) {
   if (!message) {
     return null;
   }
-  const terminalCopy = {
-    cancelled: "Journey planning cancelled.",
-    failed: "Journey planning failed before completion.",
-    interrupted: "Journey planning was interrupted; the partial plan is preserved below.",
-  }[message.terminalState];
+  const terminalCopy = TERMINAL_COPY[message.terminalState];
 
   return (
     <div className="mt-6 space-y-3 font-sans text-brand-dark">
-      {message.parts.length === 0 && message.terminalState === "generating" ? (
-        <p className="text-brand-muted text-sm" role="status">
-          Preparing route details…
-        </p>
-      ) : null}
       {message.parts.map((part) => {
         const key = `${message.id}-${part.type}-${part.id}`;
         if (part.type === "text") {
@@ -284,7 +293,9 @@ export default function JourneyPlannerPanel({ focusTempleIds = [], trailSlug, vi
           <p className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-red-800 text-sm">
             {errorMessage}
           </p>
-        ) : null}
+        ) : (
+          <p className="sr-only">{planAnnouncement(planMessage, isLoading)}</p>
+        )}
       </div>
 
       <JourneyPlanResponse message={planMessage} />

@@ -5,9 +5,8 @@ import { publicOfficeLines } from "./canonicalPublicFacts";
  * the free allowance is small. A question counts only when every word in it is one of these, so
  * anything with more to it still goes to the model.
  */
-const GREETING_WORDS = new Set(
-  "hi hello hey namaste good morning afternoon evening there".split(" ")
-);
+const GREETING_WORDS = new Set("hi hello hey namaste morning afternoon evening".split(" "));
+const GREETING_FILLER_WORDS = new Set("good there".split(" "));
 const THANKS_WORDS = new Set("thanks thank you so very much a lot ok okay great".split(" "));
 const CONTACT_WORDS = new Set(
   "phone number numbers telephone call contact address addresses office offices reach".split(" ")
@@ -31,8 +30,7 @@ const WORD_PATTERN = /[\p{L}\p{M}\p{N}]+/gu;
 
 function officeAnswer(words: readonly string[]): string {
   const cities = new Set(words.flatMap((word) => CITY_BY_WORD.get(word) ?? []));
-  const [city] = cities;
-  const lines = publicOfficeLines(cities.size === 1 ? city : "").map((line) => {
+  const lines = publicOfficeLines(cities).map((line) => {
     const [name, ...rest] = line.split(": ");
     return `- **${name}**: ${rest.join(": ")}`;
   });
@@ -49,7 +47,10 @@ export function answerFromSite(question: string): string | null {
   if (words.length === 0) {
     return null;
   }
-  if (words.every((word) => GREETING_WORDS.has(word))) {
+  if (
+    words.some((word) => GREETING_WORDS.has(word)) &&
+    words.every((word) => GREETING_WORDS.has(word) || GREETING_FILLER_WORDS.has(word))
+  ) {
     return "Hello, and welcome to Citius. Where are you thinking of going, roughly when, and how many of you are travelling?";
   }
   if (words.includes("thanks") || words.includes("thank")) {

@@ -59,6 +59,15 @@ describe("What a question sends to the server", () => {
     expect(sent.at(-1).id).toBe("half");
   });
 
+  test("Keeps the end of a very long half answer, where the rest goes on", () => {
+    const long = "a".repeat(4000) + "b".repeat(400);
+    const half = { id: "half", parts: [{ text: long, type: "text" }], role: "assistant" };
+    const [, sent] = messagesToSend([...conversation(1), half]);
+    expect(sent.parts[0].text).toBe(long.slice(-4000));
+    const [, older] = messagesToSend([...conversation(1), half, ...conversation(1)]);
+    expect(older.parts[0].text).toBe(long.slice(0, 4000));
+  });
+
   const sentIds = (messages) => messagesToSend(messages).map(({ id }) => id);
 
   test("sends a short conversation whole, as plain text", () => {

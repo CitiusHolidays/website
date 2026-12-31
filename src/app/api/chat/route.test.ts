@@ -153,12 +153,15 @@ describe("Protected Concierge route", () => {
     ).toBe(400);
   });
 
-  test("returns a clear paused state before spending bot or AI capacity", async () => {
+  test("a pause refuses before the visitor's limit or a model, though the bot token is used up", async () => {
     mutableEnv.NODE_ENV = "test";
     mutableEnv.OPENROUTER_API_KEY = "openrouter-test-key";
+    mutableEnv.NEXT_PUBLIC_TURNSTILE_SITE_KEY = "site-key";
+    mutableEnv.TURNSTILE_SECRET_KEY = "secret-key";
     let rateLimitCalls = 0;
+    const tokens: unknown[] = [];
 
-    const response = await handleChatRequest(request(), {
+    const response = await handleChatRequest(request("spent-token"), {
       consumeRateLimit: () => {
         rateLimitCalls += 1;
         return Promise.resolve({ allowed: true, remaining: 1, retryAfterSec: 0 });
@@ -170,11 +173,65 @@ describe("Protected Concierge route", () => {
           key: "ai.concierge",
           reason: "operator_disabled",
         }),
+      turnstileVerifier: (token) => {
+        tokens.push(token);
+        return Promise.resolve({ ok: true } as const);
+      },
     });
 
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({ error: "Citius Concierge is currently paused." });
     expect(rateLimitCalls).toBe(0);
+    // Checked side by side with the switch, which saves every other visitor the wait.
+    expect(tokens).toEqual(["spent-token"]);
+  });
+
+  test("asks at most three models, or fewer when the browser says so", async () => {
+    mutableEnv.NODE_ENV = "test";
+    mutableEnv.OPENROUTER_API_KEY = "openrouter-test-key";
+    const originalFetch = globalThis.fetch;
+    let modelRequests = 0;
+    globalThis.fetch = Object.assign(
+      () => {
+        modelRequests += 1;
+        return Promise.resolve(Response.json({ error: { message: "down" } }, { status: 500 }));
+      },
+      { preconnect: originalFetch.preconnect }
+    );
+    try {
+      for (const [requestsLeft, asked] of [
+        [undefined, 3],
+        [50, 3],
+        [1, 1],
+      ]) {
+        modelRequests = 0;
+        const sent = request();
+        // biome-ignore lint/performance/noAwaitInLoops: One question after another.
+        const body = { ...(await sent.json()), requestsLeft };
+        const response = await handleChatRequest(
+          new Request(sent.url, {
+            body: JSON.stringify(body),
+            headers: { "Content-Type": "application/json", Origin: "http://localhost" },
+            method: "POST",
+          }),
+          {
+            consumeRateLimit: () =>
+              Promise.resolve({ allowed: true, remaining: 1, retryAfterSec: 0 }),
+            resolveControl: () =>
+              Promise.resolve({
+                blockedBy: [],
+                enabled: true,
+                key: "ai.concierge",
+                reason: "standard",
+              }),
+          }
+        );
+        expect(await response.text()).toContain('"type":"error"');
+        expect(modelRequests).toBe(Number(asked));
+      }
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 
   test("rechecks Concierge immediately before the provider boundary", async () => {

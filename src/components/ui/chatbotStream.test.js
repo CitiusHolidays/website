@@ -35,12 +35,33 @@ describe("Asking the Concierge", () => {
     expect(bodies).toEqual([
       {
         messages: [{ id: "q", parts: [{ text: "Goa?", type: "text" }], role: "user" }],
+        requestsLeft: 3,
         turnstileToken: "token-1",
       },
     ]);
   });
 
+  test("a stream that fails half way says why, with the reference to look it up by", async () => {
+    const { answer } = ask([
+      new Response('data: {"type":"error","errorText":"The provider stopped early."}\n\n', {
+        headers: { "x-request-id": "req_stream_123" },
+      }),
+    ]);
+    expect((await answer).parts).toEqual([
+      {
+        id: "error",
+        text: "The provider stopped early. Reference: req_stream_123",
+        type: "error",
+      },
+    ]);
+  });
+
   test.each([
+    [400, "could not read that request"],
+    [401, "could not verify this request"],
+    [403, "could not verify this request"],
+    [500, "temporarily unavailable"],
+    [502, "temporarily unavailable"],
     [429, "try again shortly"],
     [413, "Shorten it"],
     [503, "temporarily unavailable"],
