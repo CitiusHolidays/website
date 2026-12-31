@@ -243,9 +243,7 @@ export const provisionStaffUser = internalAction({
     // The person as they are now: the office may have corrected the email since this was planned.
     const staff = await ctx.runQuery(internal.crm.staff.getStaffForOnboarding, { staffId });
     const { email, name } = staff ?? planned;
-    const result = await provisionStaffCore(ctx, { email, name, staffId });
-    await inviteIfCorrectedSince(ctx, staffId, email);
-    return result;
+    return await provisionStaffCore(ctx, { email, name, staffId });
   },
   returns: provisionResultValidator,
 });
@@ -404,34 +402,23 @@ async function startOnboarding(
   };
 }
 
-async function inviteUnverified(ctx: ActionCtx, staffId: Id<"staffUsers">) {
-  const staff = await ctx.runQuery(internal.crm.staff.getStaffForOnboarding, { staffId });
-  if (!staff?.authUserId) {
-    return;
-  }
-  const account = await authComponent.getAnyUserById(ctx, staff.authUserId);
-  if (account && !account.emailVerified) {
-    await startOnboarding(ctx, staff);
-  }
-}
-
-/** For an email corrected while its first invitation was made, before there was an account to move. */
-async function inviteIfCorrectedSince(ctx: ActionCtx, staffId: Id<"staffUsers">, email: string) {
-  const latest = await ctx.runQuery(internal.crm.staff.getStaffForOnboarding, { staffId });
-  if (latest && latest.email !== email) {
-    await inviteUnverified(ctx, staffId);
-  }
-}
-
 /**
  * Runs after the office changes a staff email. Someone who never verified the old address has no
  * way in yet, so they are invited at the new one, as if it had been right from the start. Someone
- * already signing in keeps doing so until the office sends the setup email.
+ * already signing in keeps doing so until the office sends the setup email. It can be planned more than
+ * once, by several corrections or by one that crossed the first invitation: only the first run sends.
  */
 export const inviteAtCorrectedEmail = internalAction({
   args: { staffId: v.id("staffUsers") },
   handler: async (ctx, args) => {
-    await inviteUnverified(ctx, args.staffId);
+    const staff = await ctx.runMutation(internal.crm.staff.claimCorrectedInvite, args);
+    if (!staff?.authUserId) {
+      return null;
+    }
+    const account = await authComponent.getAnyUserById(ctx, staff.authUserId);
+    if (account && !account.emailVerified) {
+      await startOnboarding(ctx, staff);
+    }
     return null;
   },
   returns: v.null(),

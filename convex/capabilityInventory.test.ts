@@ -18,7 +18,7 @@ interface Capability {
 }
 
 const CONVEX_ROOT = dirname(fileURLToPath(import.meta.url));
-const EXPECTED_CAPABILITY_HASH = "1e14901124266c7b5d6c5c07168c624c5c7f08db7c7cf493cfac4a35afb526db";
+const EXPECTED_CAPABILITY_HASH = "defb33c0cff47c6b9fcbc003c0cd907b1ecff72be993c01de4dd380f395493c2";
 const ALLOWED_REGISTRATION_FACTORIES = new Set(["crm/commercialFiles.ts:mutationWithAccess"]);
 
 const ADMIN_ONLY_CAPABILITIES = new Set(["crm/postTourReports.archive"]);
@@ -187,6 +187,21 @@ describe("Convex capability inventory", () => {
       "crm/passportNameScans.getScanAvailability:query:public-product",
       "crm/passportNameScans.restartScan:mutation:public-product",
       "crm/passportNameScans.startScan:mutation:public-product",
+    ]);
+  });
+
+  test("Classifies trip reminders: the customer's four commands, and private work behind them", () => {
+    expect(
+      discoverCapabilities()
+        .filter(({ module }) => module === "customerTripReminders")
+        .map(({ classification, kind, name }) => `${name}:${kind}:${classification}`)
+    ).toEqual([
+      "announcePlan:internalMutation:internal",
+      "choose:mutation:public-product",
+      "confirmCode:mutation:public-product",
+      "dropCode:internalMutation:internal",
+      "getMine:query:public-product",
+      "requestCode:mutation:public-product",
     ]);
   });
 
@@ -473,6 +488,9 @@ describe("Convex capability inventory", () => {
       ])
     );
     for (const name of [
+      "backfillSacredBharatLeaderboard",
+      "verifySacredBharatLeaderboard",
+      "getSacredBharatLeaderboardMigrationStatus",
       "backfillTravelBatchSummaries",
       "verifyTravelBatchSummaries",
       "getTravelBatchSummaryMigrationStatus",
@@ -725,14 +743,20 @@ describe("Convex capability inventory", () => {
       {
         classification: "internal",
         kind: "internalMutation",
-        module: "sacredBharatLeaderboardRetirement",
-        name: "retireOldLeaderboard",
+        module: "sacredBharatLeaderboardRankMigration",
+        name: "backfillLeaderboardRanks",
       },
       {
         classification: "internal",
         kind: "internalMutation",
-        module: "sacredBharatTripStamps",
-        name: "syncTripStamps",
+        module: "sacredBharatLeaderboardRankMigration",
+        name: "verifyLeaderboardRanks",
+      },
+      {
+        classification: "internal",
+        kind: "internalQuery",
+        module: "sacredBharatLeaderboardRankMigration",
+        name: "getLeaderboardRankMigrationStatus",
       },
     ] satisfies Capability[]) {
       expect(capabilities).toContainEqual(capability);

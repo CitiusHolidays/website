@@ -3375,6 +3375,9 @@ export default defineSchema({
     department: v.optional(v.string()),
     email: v.string(),
     emailAlertRoles: v.optional(v.array(staffRoleValidator)),
+    // The office changed the email and the new address has no invitation yet. Whoever clears it sends
+    // the one invitation: the setup that is running, or `inviteAtCorrectedEmail`.
+    emailInviteDue: v.optional(v.boolean()),
     emailNormalized: v.string(),
     employmentStatus: v.optional(v.union(v.literal("Probationer"), v.literal("Confirmed"))),
     // Set only for an external tour manager's login: access narrows to assigned trips and the
