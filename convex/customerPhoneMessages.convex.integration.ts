@@ -15,6 +15,8 @@ import { forRandomCases } from "../test-helpers/randomCases";
 import { api, internal } from "./_generated/api";
 import type { Id, TableNames } from "./_generated/dataModel";
 import { actor, addTraveller, NOW, harness as plainHarness, seed } from "./crm/appTrip.fixture";
+import { forgetPhones } from "./lib/customerPhoneConsent";
+import { reachablePhone } from "./lib/customerPhoneOutbox";
 import schema from "./schema";
 
 /**
@@ -235,7 +237,6 @@ describe("where an invite goes", () => {
     ["no country code", "99999 00001", "country_code_missing"],
   ])("%s gets no phone message, only the email", async (_where, phone, failure) => {
     const { press, t } = await trip({ agreed: false, phone });
-    const { reachablePhone } = await import("./lib/customerPhoneOutbox");
     expect(await t.run((ctx) => reachablePhone(ctx, phone))).toEqual({ failure });
     expect(await press("s1")).toEqual({ channel: "email", recipientCount: 1 });
     await pass(t, 5000);
@@ -788,7 +789,6 @@ test("whatever order things happen in: one send each, none after a stop, never b
           break;
         case "forget":
           await t.run(async (ctx) => {
-            const { forgetPhones } = await import("./lib/customerPhoneConsent");
             await forgetPhones(ctx, [PHONE]);
           });
           deleted = true;

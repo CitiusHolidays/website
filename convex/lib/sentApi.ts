@@ -49,9 +49,12 @@ async function callSent(
       method: request.method,
       signal: AbortSignal.timeout(SENT_TIMEOUT_MS),
     });
+    const reply = { retryAfter: response.headers.get("Retry-After"), status: response.status };
+    if (response.status === 204) {
+      return { ...reply, payload: null };
+    }
     // An answer cut off half way still has its status.
-    const payload = parseJson(await response.text().catch(() => ""));
-    return { payload, retryAfter: response.headers.get("Retry-After"), status: response.status };
+    return { ...reply, payload: parseJson(await response.text().catch(() => "")) };
   } catch {
     return null;
   }
