@@ -40,20 +40,14 @@ const yearsInBusiness = PUBLIC_COMPANY_STATS.find(
 const trustFacts = [
   {
     desc: `Yatra logistics and route planning from a company that has run group travel for ${yearsInBusiness} years.`,
-    stat: "1000+",
-    statLabel: "Yatris served",
     title: `${yearsInBusiness} years operating`,
   },
   {
     desc: "Emergency protocols, medical support, oxygen cylinders, and trained guides at every altitude.",
-    stat: "100%",
-    statLabel: "Safety record",
     title: "Safety protocols",
   },
   {
     desc: "Rituals performed in traditional form. Sites approached with guidance on local custom.",
-    stat: "14",
-    statLabel: "Days on the full yatra",
     title: "Traditional practice",
   },
 ];
@@ -72,27 +66,30 @@ function TrustSection() {
     >
       <div className={PUBLIC_FRAME}>
         <h2
-          className="text-balance font-heading font-semibold text-[clamp(2rem,3.8vw,3.35rem)] leading-[1.04] tracking-[-0.035em]"
+          className="font-heading font-semibold text-2xl tracking-[-0.02em] md:text-3xl"
           id="trust-title"
         >
           How we run a yatra
         </h2>
 
-        <ul className="mt-12 grid gap-5 md:grid-cols-3 lg:mt-16">
-          {trustFacts.map((item) => (
-            <li
-              className="rounded-[1.75rem] bg-white/[0.04] p-7 ring-1 ring-white/10"
-              key={item.title}
-            >
-              <p className="font-heading font-semibold text-5xl text-citius-orange tabular-nums tracking-[-0.04em] md:text-6xl">
-                {item.stat}
-              </p>
-              <p className="mt-2 text-sm text-white/60">{item.statLabel}</p>
-              <h3 className="mt-6 font-heading font-semibold text-lg text-white">{item.title}</h3>
-              <p className="mt-2 text-pretty text-sm text-white/70 leading-6">{item.desc}</p>
-            </li>
-          ))}
-        </ul>
+        {/* The record as one sentence, as on MICE: the figures carry the ink, the rest recedes. */}
+        <div className="mt-8 grid gap-12 lg:mt-10 lg:grid-cols-12 lg:gap-x-10">
+          <p className="max-w-[20ch] text-balance font-heading font-semibold text-[clamp(2.25rem,4.4vw,4.1rem)] text-white/60 leading-[1.06] tracking-[-0.035em] lg:col-span-8">
+            We’ve served <span className="text-white">1000+ yatris</span> with a{" "}
+            <span className="text-citius-orange">100% safety record</span>, and the full yatra takes{" "}
+            <span className="text-white">14 days</span>.
+          </p>
+          <ul className="grid content-end gap-7 lg:col-span-4">
+            {trustFacts.map((item) => (
+              <li key={item.title}>
+                <h3 className="font-heading font-semibold text-base text-white">{item.title}</h3>
+                <p className="mt-1.5 max-w-[46ch] text-pretty text-sm text-white/70 leading-6">
+                  {item.desc}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </div>
 
         <ul className="mt-14 grid gap-x-10 gap-y-8 border-white/15 border-t pt-10 sm:grid-cols-2 lg:mt-20 lg:grid-cols-4">
           {careCommitments.map((item) => (
