@@ -161,6 +161,14 @@ function report(found: Awaited<ReturnType<typeof findProblems>>["found"]) {
   });
 }
 
+/** Known gaps that got smaller, so that none of them can come back unseen. */
+function mended(kind: RecordKind, found: Awaited<ReturnType<typeof findProblems>>["found"]) {
+  return KNOWN_GAPS.filter(({ gap }) => gap.startsWith(`${kind}.`)).flatMap(({ count, gap }) => {
+    const now = found.get(gap)?.cases.length ?? 0;
+    return now < count ? [`${gap}: ${count} are listed, ${now} are left`] : [];
+  });
+}
+
 describe("What a screen offers is what the server accepts", () => {
   beforeAll(() => {
     vi.useFakeTimers({ now: NOW, toFake: ["Date", "setInterval", "setTimeout"] });
@@ -187,6 +195,10 @@ describe("What a screen offers is what the server accepts", () => {
       ).toEqual([]);
       expect([...lostNotices].sort()).toEqual([]);
       expect(report(found).join("\n\n")).toBe("");
+      expect(
+        mended(kind, found),
+        "Well done. Lower these counts in actionParity/knownGaps.ts, or take the entry out at 0."
+      ).toEqual([]);
     },
     60_000
   );

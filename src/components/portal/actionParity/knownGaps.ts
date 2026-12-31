@@ -1,5 +1,5 @@
 /**
- * Where a screen and the server still differ, looked at one by one. A count may only go down: more
+ * Where a screen and the server still differ, looked at one by one. A count is exact and may only go down: more
  * cases than this and the test fails. Take an entry out once its gap is closed. A flag that is wrong,
  * or a save open to who cannot see the record, never belongs here.
  */
