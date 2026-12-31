@@ -374,7 +374,7 @@ function PolicyDocument({ policy }) {
       <div className="mb-8 border-gray-200 border-b pb-8">
         <h2 className="mb-2 font-heading text-3xl text-brand-dark">{policy.title}</h2>
         <p className={`text-base text-gray-600 ${policy.intro ? "mb-6" : ""}`}>
-          Last updated: {policy.lastUpdated}
+          Last Updated: {policy.lastUpdated}
         </p>
         {policy.intro ? <p className="text-gray-700">{policy.intro}</p> : null}
       </div>
