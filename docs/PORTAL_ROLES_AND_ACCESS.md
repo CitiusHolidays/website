@@ -163,3 +163,31 @@ can archive/restore this new report. Legacy note moderation and traveller
 request/consent permissions are unchanged. Submission alerts use actual Directors,
 Finance Head function and related Sales/Contracting owners, with no automatic
 Admin or team expansion. See [the report contract](POST_TOUR_FEEDBACK.md).
+
+## Deleting a staff member
+
+Settings deletes a staff member only when they own no open work (owner decision, December 2026).
+`removeStaff` refuses on the server, by the same list the question shows before Delete
+(`convex/crm/staffOpenWork.ts`). The list is worked out when it is asked for, and nothing is handed
+over by itself. Admin and Directors delete staff, and each of them can hand over every kind below.
+
+| Blocks while open | Handed over in |
+| --- | --- |
+| Sales Rep, Contracting SPOC or Ticketing SPOC of a query that is undecided, or confirmed without a Job Card yet, because the Job Card copies its team | Edit query, Assign teams |
+| Contracting, Operations or Ticketing SPOC of a Job Card that is not Closed | The Assign forms of the Job Card |
+| Sales Rep of the query behind such a Job Card | Edit query |
+| SPOC of a travel series that is not Closed, on such a Job Card | Travel in Series column, Edit |
+| Tour Manager with an Assigned place on such a Job Card | Edit tour manager |
+| Expenses and leave requests that wait for their approval | An Admin or Director decides them |
+| Reporting manager or Leave head approver of active staff | Edit staff |
+| Leave final authority of active staff | Leave workbook tab: upload the leave matrix with another name |
+
+- **Never blocks:** closed, lost and decided records, ticketing that is not required, and fields that
+  only say who made, checked, shared or decided something. Neither do duties somebody else can do
+  as well: collaborators, the leave copy to HR, and the Job Card creator named on a confirmed query.
+- **An owner without an id** counts by name, as in record access. A query given to a Sales Rep who
+  has no login yet carries their name and the login of whoever made it, so that name counts too.
+- **Limits:** a kind is counted to 50 and then says "more than". The Sales Rep of a trip, and owners
+  written by name only, are looked for among the newest 200 open Job Cards of each status.
+- **Switching somebody off** in Edit staff is not refused, and their work stays in their name.
+- **External tour managers** keep their own rule: their login is managed from their profile.
