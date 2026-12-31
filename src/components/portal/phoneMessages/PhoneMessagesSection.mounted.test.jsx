@@ -36,7 +36,7 @@ mock.module("@/lib/portal/trackedConvexSubscriptions", () => ({
 }));
 mock.module("../record/RecordSection", () => ({
   RecordSection: (props) => {
-    edit = props.edit;
+    ({ edit } = props);
     return null;
   },
 }));

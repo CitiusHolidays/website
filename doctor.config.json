@@ -203,7 +203,8 @@
           "convex/crm/workflowNudges.ts",
           "convex/customerApp.convex.integration.ts",
           "convex/lib/accountErasure.ts",
-          "convex/sacredBharatEditionEvents.ts"
+          "convex/sacredBharatEditionEvents.ts",
+          "src/lib/paymentLinks/customerGateway.convex.integration.ts"
         ],
         "rules": ["react-doctor/server-sequential-independent-await"]
       },

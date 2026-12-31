@@ -347,10 +347,12 @@ async function lookAtOpenPayment(
         : null;
     return { canPay: now?.status === "active" && !now.tooMuch, state: "waiting" };
   }
-  const { tooMuch } = await save("check", link, () => recordFound(session, link, lookup.link));
+  const writeDown = () => save("check", link, () => recordFound(session, link, lookup.link));
   if (lookup.link.status !== "ACTIVE") {
+    await writeDown();
     return { canPay: false, state: "failed" };
   }
+  const { tooMuch } = await writeDown();
   // A link from staff that asks for too much is theirs to cancel (customerPayments:mustClose).
   if (!(mustClose || (tooMuch && madeBy === "customer"))) {
     return { canPay: !tooMuch, state: "waiting" };
