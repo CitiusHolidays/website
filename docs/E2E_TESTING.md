@@ -75,16 +75,17 @@ below is separate and covers every page and role.
 
 Both parts use the staff profiles and the same small made-up company
 (`config/e2e/signed-in/company.ts`). Neither needs a secret or a running server, and neither retries.
-In CI, `.github/workflows/signed-in-crm.yml` runs them as four jobs: two halves of the flows, the real
-browser, and the performance budgets. `Hosted Quality` calls it, and `Required quality` fails unless
-all four passed.
+In CI, `.github/workflows/signed-in-crm.yml` runs them as six jobs: two halves of the flows, the real
+browser, two halves of every page as every role, and the performance budgets. `Hosted Quality` calls
+it, and `Required quality` fails unless all six passed.
 
 ### In memory: `bun run test:crm-flows`
 
 A new spec file in `e2e/specs` runs here without being named anywhere. `src/flows/browser` stands in for
 `@playwright/test`: it mounts the app's own pages and layouts in `happy-dom`, calls the real Convex
 functions through `convex-test` and the app's own `/api` handlers, and keeps the time itself, so waiting
-costs nothing. What is visible is worked out from the compiled Tailwind styles for the window's width.
+costs nothing. That time stands still while the app loads more of its code. What is visible is worked
+out from the compiled Tailwind styles for the window's width.
 
 | Option | What it does |
 |---|---|
@@ -128,9 +129,11 @@ server beside it is safe. One run at a time per checkout.
 
 | Option | What it does |
 |---|---|
-| `--part browser` | The specs below except the budgets |
+| `--part browser` | The specs below except the next two |
+| `--part pages` | `journeys/serverPages.spec.ts` by itself. It loads about 260 addresses, so CI runs it in halves (`--shard 1/2`) |
 | `--part budgets` | `staff-workspace-performance.spec.ts` by itself, because its numbers need the machine alone |
 | `--grep <text>`, `--workers <n>` | Passed to Playwright. `--grep` runs any spec, also those that run in memory |
+| (no `--part`) | `browser` and `pages` together |
 | `--serve` | Starts everything, prints the address and the password file, and waits for Ctrl+C |
 
 `config/e2e/signed-in/realBrowserSpecs.ts` lists the specs and the reason for each:
@@ -140,7 +143,8 @@ server beside it is safe. One run at a time per checkout.
 | `auth-smoke` | Real sign-in for every role, and sign-out |
 | `customer-account-confirmed-trip`, `customer-and-recovery` | A customer's own sign-in and page, and the real reset email |
 | `journeys/earlyTap`, `journeys/newButtons` | A press before React has started the server's page |
-| `journeys/serverPages` | Every page, found from its file, opened by its address as the server drew it |
+| `journeys/serverPages` | Every page and tab, as every role that has it, opened by its address as the server drew it |
+| `sacred-bharat-guest-merge` | What a guest's own browser keeps, and a customer's sign-in |
 | `journeys/bell` | Where a pop-up opens, from the real layout |
 | `live-connection` | One person saves and another's open page changes |
 | `passport-upload`, `tour-photos` | Files to Convex storage, which refuses some that `convex-test` accepts |
@@ -160,11 +164,13 @@ server beside it is safe. One run at a time per checkout.
   nothing happens. They leave out buttons that save with one press, such as Approve (`WRITES` in
   `e2e/helpers/everyButton.ts`), and fail on one until `SAVED_BY` in
   `e2e/helpers/savingButtons.ts` names the spec that presses it.
-- **A spec** that is empty, or whose name does not end in `.spec.ts`, fails the run.
-- **A new page** is opened by its address in the real browser. One with an id in its address needs a line in
-  `serverPages.spec.ts` that says where an id comes from. In memory it is opened and all its buttons pressed at once, and those of its first record. The
-  sidebar spec then fails until the page has a record in `config/e2e/signed-in/company.ts` and a line
-  in `e2e/helpers/companyRecords.ts`.
+- **A spec** that is empty, holds its tests in a comment, or whose name does not end in `.spec.ts`, fails
+  the run.
+- **A new page** is opened by its address in the real browser, as every role with it in its menu, and so
+  is each of its tabs (`data-tab-id`). A page with an id in its address needs a line in
+  `serverPages.spec.ts` that says which list has one. In memory the page is opened and all its buttons
+  pressed, and those of its first record. The sidebar spec then fails until the page has a record in
+  `config/e2e/signed-in/company.ts` and a line in `e2e/helpers/companyRecords.ts`.
 - **A new "New ..." button** needs a line in `e2e/helpers/newButtons.ts`, and a new line of a list's More
   menu one in `e2e/helpers/listMenus.ts`: they say what must open.
 - **What a role should see** is read from the app's own menu and permission tables, so the journeys
@@ -175,7 +181,6 @@ In neither part:
 | Spec | Why |
 |---|---|
 | `e2e/public/instant-navigation.spec.ts`, `public-interface-accessibility.spec.ts` | Need no sign-in, and their pilgrimage pages read the live blog, an outside service |
-| `sacred-bharat-guest-merge.spec.ts` | It reads the passport page again, so it can join the run: `playwright.config.ts` still leaves it out, and the run does not build the public pages |
 
 ## Local acceptance does not require a hosted Preview
 

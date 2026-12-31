@@ -23,6 +23,7 @@ import {
 
 const ACTION_REFERENCE = /uses:\s+[^@\s]+@(\S+)/g;
 const FLOW_PARTS = /^ {8}part: \[([^\]]+)\]/m;
+const PAGE_SHARD = /^ {12}shard: --shard (\S+)$/gm;
 const PART_CHOICES = /choices: \[([^\]]+)\], name: "part"/;
 const QUOTED = /"([^"]+)"/g;
 const WORKFLOW_PART = /^ {12}part: (\S+)$/gm;
@@ -174,6 +175,9 @@ describe("Signed-in CRM workflow", () => {
     const [, shards = ""] = workflow.match(FLOW_PARTS) ?? [];
     const flows = [...shards.matchAll(QUOTED)].map(([, part]) => part);
     expect(flows.length).toBeGreaterThan(0);
+    const pages = [...workflow.matchAll(PAGE_SHARD)].map(([, shard]) => shard);
+    expect(pages).toEqual(pages.map((_, index) => `${index + 1}/${pages.length}`));
+    expect(pages.length).toBe(workflow.split("part: pages\n").length - 1);
     expect(flows).toEqual(flows.map((_, index) => `${index + 1}/${flows.length}`));
     expect(workflow).not.toContain("secrets.");
     expect(workflow).not.toContain("continue-on-error");
