@@ -150,14 +150,14 @@ test("the arrow keys walk the names and the text beside them follows", async () 
     { results: ["one", "two", "three"].map((id) => email(id)), status: "Exhausted" },
     { access: admin }
   );
-  expect(document.querySelector("h2").textContent).toBe("Update one");
+  expect(document.querySelector("section h2").textContent).toBe("Update one");
   names()[0].focus();
   await key("ArrowDown");
   expect(document.activeElement).toBe(names()[1]);
-  expect(document.querySelector("h2").textContent).toBe("Update two");
+  expect(document.querySelector("section h2").textContent).toBe("Update two");
   await key("End");
   await key("ArrowDown");
-  expect(document.querySelector("h2").textContent).toBe("Update three");
+  expect(document.querySelector("section h2").textContent).toBe("Update three");
   await key("Home");
   expect(names()[0].getAttribute("aria-current")).toBe("true");
 });
@@ -172,7 +172,7 @@ test("when the row that was sent again leaves, the next one opens and has the fo
   expect(calls).toEqual([["crm/emailRetry:retry", { eventId: "one" }]]);
   page = { results: [email("two")], status: "Exhausted" };
   await draw();
-  expect(document.querySelector("h2").textContent).toBe("Update two");
+  expect(document.querySelector("section h2").textContent).toBe("Update two");
   expect(document.activeElement).not.toBe(document.body);
 });
 
