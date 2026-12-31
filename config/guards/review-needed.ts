@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { formatCliHelp, parseCliArguments } from "../commands/cli";
-import { type Contents, codeDoubt, testDoubt } from "./harmless";
+import { type Contents, codeDoubt, newTestDoubt, testDoubt } from "./harmless";
 
 /**
  * Says whether a change needs a second reader, why, and which files to read first. It names what is
@@ -111,12 +111,11 @@ const TOPICS: readonly Topic[] = [
 
 const TEST_FILE =
   /\.(?:test|spec|contract)\.|\.convex\.integration\.|\.mounted\.|\.fixture\.|^e2e\//;
-const WEAKER_TEST = /\.(?:skip|todo|fails|failing|only|skipIf|if)\b/;
 const PLAIN_DOCUMENT = /^(?:docs|diagrams)\/.*\.(?:md|svg|png|excalidraw)$/;
 /** The digest of the backend's source that a test keeps in step. It says nothing by itself. */
 const FINGERPRINT = "convex/e2eDeploymentIdentity.ts";
 const DIGEST_LINE = /[0-9a-f]{64}/;
-/** Harmless words still deserve a look when there are this many of them. */
+/** Even comments and layout deserve a look when this many lines change. */
 const MOST_LINES = 80;
 
 /** The words are the site's own. A guard that names `refund` in its text does not touch money. */
@@ -143,8 +142,10 @@ function doubt(file: ChangedFile): string | null {
   }
   const isTest = TEST_FILE.test(file.path);
   if (file.status === "added") {
-    const isWhole = isTest && !file.added.some((line) => WEAKER_TEST.test(line));
-    return isWhole ? null : "It adds a file that is not a plain test.";
+    // Every line of a new file is an added line.
+    return isTest
+      ? newTestDoubt(file.path, file.added.join("\n"))
+      : "It adds a file that is not a plain test.";
   }
   if (!file.contents) {
     return "It is not a kind of change known to be harmless.";
@@ -334,7 +335,7 @@ function printAnswer({ needed, readFirst, reasons }: ReviewAnswer, count: number
   console.log(
     needed
       ? "Second reader: NEEDED"
-      : `Second reader: not needed. All ${count} files are plain documents, added tests, or changes to words, class names or comments only.`
+      : `Second reader: not needed. All ${count} files are plain documents, added tests, or changes to comments or layout only.`
   );
   if (reasons.length > 0) {
     const counted = reasons.map(({ paths, risk }) =>

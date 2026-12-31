@@ -138,6 +138,10 @@ describe("A small screen change that is not proven harmless needs a second reade
     ["a class covers something", 'className="text-lg"', 'className="fixed inset-0 text-lg"'],
     ["a class stops presses", 'className="p-2"', 'className="pointer-events-none p-2"'],
     ["the test of a class changes", "busy && ", "ready && "],
+    ["plain words change", "Choose who shares.", "Pick who shares a room."],
+    ["a space people see goes away", "Choose who shares.", "Choose who shares. "],
+    ["a class for size changes", 'className="text-lg"', 'className="mt-2 text-xl"'],
+    ["a class with a condition changes", '"bg-slate-50"', '"bg-slate-100"'],
     ["a comment that a tool obeys", "// How a room looks.", "// @ts-nocheck"],
     ["code hides in a comment's place", "// How a room looks.", "save(null);"],
     ["the file no longer reads as code", "</section>", ""],
@@ -174,6 +178,24 @@ describe("days", () => {
     expect(needed(edit(path, TESTS, TESTS.replace(from, to)))).toBe(true);
   });
 
+  test.each([
+    ["runs alone", 'test.only("two", () => {});'],
+    ["runs alone by its name in brackets", 'test["only"]("two", () => {});'],
+    ["runs alone by an option", 'test("two", { only: true }, () => {});'],
+    ["is skipped", 'test.skip("two", () => {});'],
+    ["runs only at times", 'test.if(false)("two", () => {});'],
+    ["replaces a module", 'test("two", () => { mock.module("x", () => ({})); });'],
+    ["replaces a module in Vitest", 'vi.mock("x"); test("two", () => {});'],
+  ])("a new test that %s, in an old file and in a new one", (_what, added) => {
+    expect(needed(edit(path, TESTS, `${TESTS}${added}\n`))).toBe(true);
+    expect(needed(file(path, added.split("\n"), { status: "added" }))).toBe(true);
+  });
+
+  test("but one that only has such a word in its name does not", () => {
+    const added = 'test("only staff see it, and none is skipped", () => {});';
+    expect(needed(edit(path, TESTS, `${TESTS}${added}\n`))).toBe(false);
+  });
+
   test("but a new test in the group or beside it does not", () => {
     const inside = TESTS.replace("  });\n});", '  });\n  test("two", () => {});\n});');
     expect(needed(edit(path, TESTS, inside))).toBe(false);
@@ -191,9 +213,11 @@ describe("A second reader is not needed", () => {
   });
 
   test.each([
-    ["plain words", "Choose who shares.", "Pick who shares a room."],
-    ["a class for size, space or color", 'className="text-lg"', 'className="mt-2 text-xl"'],
-    ["a class with a condition that stays", '"bg-slate-50"', '"bg-slate-100"'],
+    [
+      "words on a new line",
+      "<p>Choose who shares.</p>",
+      "<p>\n        Choose who shares.\n      </p>",
+    ],
     ["a comment", "// How a room looks.", "// How one room is shown."],
     ["only the layout", "<td>{row.total}</td>", "<td>\n        {row.total}\n      </td>"],
   ])("for %s", (_what, from, to) => {

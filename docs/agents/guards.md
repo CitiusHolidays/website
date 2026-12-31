@@ -66,5 +66,6 @@ a rule forgotten inside the owner's own file all get past. `KNOWN_ESCAPES` in
   by what else is in the folder. Git runs it together with
   formatting and React Doctor, for every tool alike.
 - `bun run review:needed` compares the change with main and says whether a second reader is needed,
-  why, and what to read first. It lets through only plain documents, added tests, and changes it can
-  prove touch nothing but words, class names or comments (`config/guards/harmless.ts`). The owner approves every merge.
+  why, and what to read first. Only documents, added tests, comments and code layout pass, each
+  proven by `config/guards/harmless.ts`. Words and class names always need a reader. The owner
+  approves every merge.
