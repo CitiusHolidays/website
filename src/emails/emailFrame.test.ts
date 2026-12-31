@@ -77,6 +77,30 @@ function textElements(document: Document) {
     );
 }
 
+/** Outlook on Windows reads what stands in these comments. Every other mail app skips it. */
+function asOutlookReadsIt(html: string) {
+  return html.replace(/<!--\[if mso\]>([\s\S]*?)<!\[endif\]-->/g, "$1");
+}
+
+const TAG = /<(\/?)([a-z][a-z\d]*)\b[^>]*?(\/?)>/gi;
+const NEVER_CLOSED = new Set(["br", "hr", "img", "link", "meta"]);
+
+/** Tags that close out of order or not at all. A browser would mend them in silence. */
+function leftOpen(html: string) {
+  const open: string[] = [];
+  const wrong: string[] = [];
+  for (const [tag, closing, name = "", selfClosing] of html.matchAll(TAG)) {
+    if (closing) {
+      if (open.pop() !== name) {
+        wrong.push(tag);
+      }
+    } else if (!(selfClosing || NEVER_CLOSED.has(name))) {
+      open.push(name);
+    }
+  }
+  return [...wrong, ...open];
+}
+
 const px = (value: string) => Number.parseFloat(value);
 
 describe("the frame of every email", () => {
@@ -101,9 +125,12 @@ describe("the frame of every email", () => {
       }
 
       expect(document.querySelectorAll("h1")).toHaveLength(1);
-      expect(html).toContain(
-        "<!--[if mso]><style>.sheet{width:600px !important}</style><![endif]-->"
-      );
+      const outlook = asOutlookReadsIt(html);
+      expect(leftOpen(outlook)).toEqual([]);
+      const seen = new JSDOM(outlook).window.document;
+      expect(seen.querySelector(".sheet")?.parentElement?.closest("table")?.width).toBe("600");
+      // Everyone else must not see that table: its fixed width would run off a phone.
+      expect(document.querySelectorAll('table[width="600"]')).toHaveLength(0);
       expect(html).not.toContain("@font-face");
       for (const table of document.querySelectorAll("table")) {
         expect(table.getAttribute("role")).toBe("presentation");

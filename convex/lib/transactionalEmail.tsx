@@ -55,8 +55,13 @@ body,.page{background-color:#0B1026!important}
 .ink{color:#F4F1EA!important}
 .muted{color:#B4BDD1!important}
 }`;
-/** Outlook on Windows knows no max-width, so it gets a fixed one. */
-const OUTLOOK_WIDTH = "<!--[if mso]><style>.sheet{width:600px !important}</style><![endif]-->";
+/**
+ * Outlook on Windows knows no max-width, so it gets a table 600 wide around the email. Each half
+ * closes the element that carries the comment and opens it again, so the tags still pair up.
+ */
+const OUTLOOK_TABLE_START =
+  '<!--[if mso]></div><table align="center" border="0" cellpadding="0" cellspacing="0" role="presentation" width="600"><tr><td><div><![endif]-->';
+const OUTLOOK_TABLE_END = "<!--[if mso]></div></td></tr></table><div><![endif]-->";
 
 const breakAnywhere: CSSProperties = { overflowWrap: "anywhere", wordBreak: "break-word" };
 const paragraph: CSSProperties = {
@@ -138,37 +143,37 @@ function LayoutTable({
   );
 }
 
-const BEFORE_CHANGE = / (?=[A-Z][^:.→]*: [^→]*→ )/;
-const CHANGE = /^([^:.]+: .+? → )(.+?)(\.?)$/;
+/** Only the whole line `buildRevisionNotificationBody` writes, so typed words never match. */
+const CHANGES =
+  /^(\S+ needs a revised proposal\.) (Destination: [^→\n]+ → )([^→\n]+)\. (Travel dates: [^→\n]+ → )((?:\d\d\/\d\d\/\d{4}|Not set)(?: – \d\d\/\d\d\/\d{4})?)\.$/;
+
+function Change({ after, before, now }: { after: string; before: string; now: string }) {
+  return (
+    <span style={{ display: "block", paddingTop: "8px" }}>
+      <span className="muted" style={{ color: colors.muted }}>
+        {before}
+      </span>
+      <strong>{now}</strong>
+      {after}
+    </span>
+  );
+}
 
 /**
- * "Destination: Bali → Phuket." keeps its words, but each change gets a line of its own and the new
- * value is bold. A mail app that ignores display:block shows the plain sentence.
+ * The staff notice about a changed trip keeps its words, but each change gets a line of its own and
+ * the new value is bold. A mail app that ignores display:block shows the plain sentence.
  */
 function Sentence({ value }: { value: string }) {
-  if (!value.includes(" → ")) {
+  const [, opening, oldPlace, newPlace, oldDates, newDates] = CHANGES.exec(value) ?? [];
+  if (!(opening && oldPlace && newPlace && oldDates && newDates)) {
     return value;
   }
-  const parts = value.split(BEFORE_CHANGE);
-  return parts.map((part, index) => {
-    const space = index < parts.length - 1 ? " " : "";
-    const [, before, now, stop] = CHANGE.exec(part) ?? [];
-    return before ? (
-      <span key={part} style={{ display: "block", paddingTop: "8px" }}>
-        <span className="muted" style={{ color: colors.muted }}>
-          {before}
-        </span>
-        <strong>{now}</strong>
-        {stop}
-        {space}
-      </span>
-    ) : (
-      <span key={part}>
-        {part}
-        {space}
-      </span>
-    );
-  });
+  return (
+    <>
+      {opening} <Change after=". " before={oldPlace} now={newPlace} />
+      <Change after="." before={oldDates} now={newDates} />
+    </>
+  );
 }
 
 function Subheading({ children }: { children: string }) {
@@ -372,6 +377,11 @@ function EmailCover({ travels, title }: { travels: boolean; title: string }) {
   );
 }
 
+function OutlookOnly({ comment }: { comment: string }) {
+  // biome-ignore lint/security/noDangerouslySetInnerHtml: two fixed comments, which JSX cannot write.
+  return <div dangerouslySetInnerHTML={{ __html: comment }} data-skip-in-text="true" />;
+}
+
 export function CitiusTransactionalEmail(content: TransactionalEmailContent) {
   const href = emailActionHref(content.action.href);
   const isReply = href.startsWith("mailto:");
@@ -389,11 +399,10 @@ export function CitiusTransactionalEmail(content: TransactionalEmailContent) {
         lang="en"
         style={{ backgroundColor: colors.beige, fontFamily: FONT, margin: 0, padding: 0 }}
       >
-        {/* biome-ignore lint/security/noDangerouslySetInnerHtml: a fixed Outlook comment, which JSX cannot write. */}
-        <div dangerouslySetInnerHTML={{ __html: OUTLOOK_WIDTH }} data-skip-in-text="true" />
         <LayoutTable className="page" color={colors.beige}>
           <tr>
             <td align="center" style={{ padding: "24px 12px" }}>
+              <OutlookOnly comment={OUTLOOK_TABLE_START} />
               <LayoutTable
                 className="sheet"
                 style={{ margin: "0 auto", maxWidth: "600px", textAlign: "left" }}
@@ -476,6 +485,7 @@ export function CitiusTransactionalEmail(content: TransactionalEmailContent) {
                   </td>
                 </tr>
               </LayoutTable>
+              <OutlookOnly comment={OUTLOOK_TABLE_END} />
             </td>
           </tr>
         </LayoutTable>

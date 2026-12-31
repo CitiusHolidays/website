@@ -153,9 +153,10 @@ emails have the plain blue top. Payment link emails are Cashfree's, in Cashfree'
 
 - **Pictures** are in `public/images/email` and load from `www.citiusholidays.com`. Emails already in
   inboxes keep loading them, so never remove or change one. Give a changed picture a new name, and
-  have it live on the website before the frame that asks for it.
-- **Wording** is recorded for every email in `src/emails/emailWording.test.ts`. A change of look must
-  leave it alone. After a wanted change of wording, read the difference and update the snapshot.
+  have it live on the website before the frame that asks for it. `next.config.mjs` names each one.
+- **Wording** is recorded in `src/emails/emailWording.test.ts` for every title, and for each sentence
+  a title can carry. Cashfree's payment link emails are not in it. A change of look must leave the
+  record alone. After a wanted change of wording, read the difference and update the snapshot.
 - **Frame** checks (size, button, contrast in light and dark, pictures) are in
   `src/emails/emailFrame.test.ts`. A new kind of email belongs in `test-helpers/emailCases.ts`, which
   feeds both.
