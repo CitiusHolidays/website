@@ -12,6 +12,7 @@ import {
 } from "../lib/travellerImportMarks";
 import { assertMigrationSecret } from "../migrationAuth";
 import { currentIntroductions, EARLIER_IMPORT_ID } from "./earlierImportValues";
+import { keyedImportedValues } from "./importSavedValues";
 import {
   pauseTravellerImports,
   rebuildPlace,
@@ -20,7 +21,8 @@ import {
 
 /**
  * Turns what was stored about passport numbers and sheets before `keyedHash` into keyed hashes:
- * the hash of a number, the keys sheets gave guests, and the check values of earlier imports. An
+ * the hash of a number, the keys sheets gave guests, the check values of earlier imports, and the
+ * fingerprints of what the last upload wrote. An
  * import then finds those guests as before. It needs no passport opened: the new hash is made from
  * the old value, and one that was made with the number's spaces still answers only to those spaces.
  * Every row, count and result stays.
@@ -108,6 +110,25 @@ async function planReceipts(ctx: QueryCtx, options: PageOptions): Promise<PagePl
   };
 }
 
+/** What the last upload wrote on each guest, value by value, as fingerprints. */
+async function planImportedValues(ctx: QueryCtx, options: PageOptions) {
+  const page = await ctx.db.query("travellers").paginate(options);
+  return planOf(
+    page,
+    page.page.flatMap(({ _id, importedValues }) =>
+      importedValues && Object.values(importedValues).some(isPlainValue)
+        ? [
+            async (write: MutationCtx) => {
+              await write.db.patch("travellers", _id, {
+                importedValues: await keyedImportedValues(importedValues),
+              });
+            },
+          ]
+        : []
+    )
+  );
+}
+
 /** What an import remembers of one batch: its check value and the numbers it gave to guests. */
 async function planBatches(ctx: QueryCtx, options: PageOptions) {
   const page = await ctx.db.query("passengerImportOperationBatches").paginate(options);
@@ -171,7 +192,8 @@ interface StagePlan {
 /** How much one page takes, and what comes after the last one. */
 const STAGES = {
   batches: { following: "imports", most: 20, plan: planBatches },
-  guests: { following: null, most: 100, plan: planGuests },
+  guests: { following: "importedValues", most: 100, plan: planGuests },
+  importedValues: { following: null, most: 25, plan: planImportedValues },
   imports: { following: "guests", most: 100, plan: planImports },
   passports: { following: "receipts", most: 100, plan: planPassports },
   receipts: { following: "batches", most: 20, plan: planReceipts },
@@ -243,6 +265,7 @@ const previewPageRef = makeFunctionReference<
 const countsFields = {
   batches: v.number(),
   guests: v.number(),
+  importedValues: v.number(),
   imports: v.number(),
   passports: v.number(),
   receipts: v.number(),
@@ -262,7 +285,14 @@ interface PageArgs {
 
 /** The dry run: how many rows of each kind the rebuild would change. Counts only, never a value. */
 async function countPlain(ctx: ActionCtx, { limit, secret }: PageArgs) {
-  const wouldChange = { batches: 0, guests: 0, imports: 0, passports: 0, receipts: 0 };
+  const wouldChange = {
+    batches: 0,
+    guests: 0,
+    importedValues: 0,
+    imports: 0,
+    passports: 0,
+    receipts: 0,
+  };
   let messagesToRead = 0;
   let unknownIds = 0;
   let at: RebuildPlace | null = START;

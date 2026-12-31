@@ -321,7 +321,7 @@ export async function previewUpdate(
   // The import refuses a row whose Travel Batch is not there; the preview shows the rest of it.
   const travelBatch = await rowTravelBatch(ctx, job._id, row).catch(() => null);
   const context = await rowContextOf(ctx, row, guest, job, travelBatch);
-  const settled = settleRow(row, guest, context, row.choice);
+  const settled = await settleRow(row, guest, context, row.choice);
   const plan = await planImportedPassport(settled.row, passport);
   const ofPassport = passportDifference(row, passport, plan);
   const { changedSince, follows, stays, taken } = settled.differences;
@@ -1555,7 +1555,7 @@ async function rowForGuest(
   // SAFETY: the index of a save holds the stored traveller row itself.
   const guest = match as Doc<"travellers"> | null;
   const context = await rowContextOf(ctx, sheetRow, guest, job, sheetBatch);
-  const settled = guest && settleRow(sheetRow, guest, context, sheetRow.choice);
+  const settled = guest && (await settleRow(sheetRow, guest, context, sheetRow.choice));
   const travelBatch = settled?.keepsBatch ? null : sheetBatch;
   if (!match || travelBatch) {
     assertRowInGroup(scope, { travelBatchId: travelBatch?._id });
@@ -1623,7 +1623,7 @@ async function saveImportedTraveller(
     const after = { ...guest, ...travellerPatch } as Doc<"travellers">;
     const patch = {
       ...travellerPatch,
-      importedValues: valuesAfter(after),
+      importedValues: await valuesAfter(after),
       ...(await endPassportCheckOnRename(ctx, match._id, travellerPatch, {
         authUserId: access.authUserId,
       })),
@@ -1645,7 +1645,7 @@ async function saveImportedTraveller(
       {
         ...newGuest,
         // SAFETY: what is compared later is only what a new guest is saved with.
-        importedValues: valuesAfter(newGuest as Doc<"travellers">),
+        importedValues: await valuesAfter(newGuest as Doc<"travellers">),
         ...propertiesWhen(consent.next, () => ({ parentalConsent: consent.next })),
       },
       { authUserId: access.authUserId }

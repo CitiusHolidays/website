@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { fromAny, fromPartial } from "@total-typescript/shoehorn";
 import type { RuntimeObject, RuntimeValue } from "../lib/runtimeValues";
 import { isRuntimeString } from "../lib/runtimeValues";
@@ -16,6 +16,19 @@ import {
 } from "./imports";
 import { getRolePermissions } from "./lib/rolePolicy";
 import { OPERATION_STALL_THRESHOLD_MS } from "./operationTimePolicy";
+
+// What an import remembers of a guest is keyed.
+const { ENCRYPTION_KEY: keyBefore } = process.env;
+beforeAll(() => {
+  process.env.ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
+});
+afterAll(() => {
+  if (keyBefore === undefined) {
+    delete process.env.ENCRYPTION_KEY;
+  } else {
+    process.env.ENCRYPTION_KEY = keyBefore;
+  }
+});
 
 interface Row {
   _id: string;

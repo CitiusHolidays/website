@@ -712,7 +712,7 @@ async function importRow(h: Harness, fields: PassportFields, name = SHEET_NAME) 
   const { jobCardId, marked } = await h.t.run(async (ctx) => {
     const guest = await ctx.db.get("travellers", h.ids.asha);
     await ctx.db.patch("travellers", h.ids.asha, {
-      importedValues: guest ? everyValueOf(guest) : undefined,
+      importedValues: guest ? await everyValueOf(guest) : undefined,
       importKey: "key-asha",
     });
     const details = await passportDetailsOf(ctx, h.ids.asha);

@@ -98,7 +98,9 @@ export async function setup(...guests: Guest[]) {
       });
       const saved = await ctx.db.get("travellers", travellerId);
       if (saved) {
-        await ctx.db.patch("travellers", travellerId, { importedValues: everyValueOf(saved) });
+        await ctx.db.patch("travellers", travellerId, {
+          importedValues: await everyValueOf(saved),
+        });
       }
       if (number) {
         await ctx.db.insert("passportDetails", {

@@ -6,7 +6,8 @@ export const rebuildStageValidator = v.union(
   v.literal("receipts"),
   v.literal("batches"),
   v.literal("imports"),
-  v.literal("guests")
+  v.literal("guests"),
+  v.literal("importedValues")
 );
 export type RebuildStage = Infer<typeof rebuildStageValidator>;
 export const rebuildPlaceValidator = v.object({

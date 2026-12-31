@@ -1,9 +1,12 @@
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
+import { installImportEncryptionKey } from "../../test-helpers/passengerImportHarness";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
 import { modules } from "../test.setup";
+
+installImportEncryptionKey();
 
 const ISSUER = "https://export-validity.test";
 const NOW = Date.parse("2026-12-26T09:00:00Z");

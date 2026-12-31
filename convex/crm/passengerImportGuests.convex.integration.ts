@@ -218,7 +218,7 @@ describe("guests on one Job Card with the same full name", () => {
         await ctx.db.insert("travellers", {
           ...fields,
           fullName: "ERIKSSON MARIA",
-          importedValues: everyValueOf({ ...stored, fullName: "ERIKSSON MARIA" }),
+          importedValues: await everyValueOf({ ...stored, fullName: "ERIKSSON MARIA" }),
           importKey: hash(second.importKey),
         });
       });

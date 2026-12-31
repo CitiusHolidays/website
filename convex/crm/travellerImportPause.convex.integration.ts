@@ -129,8 +129,13 @@ test("The later rows are not left out without a word when the rebuild takes too 
   await send(f, 0);
   await step(f);
   vi.useFakeTimers({ toFake: ["setTimeout"] });
-  const refused = expect(send(f, 1)).rejects.toThrow(IMPORT_PAUSED_PART_WAY_MESSAGE);
-  for (let seconds = 0; seconds < 70; seconds += 1) {
+  let isRefused = false;
+  const refused = expect(send(f, 1))
+    .rejects.toThrow(IMPORT_PAUSED_PART_WAY_MESSAGE)
+    .finally(() => {
+      isRefused = true;
+    });
+  while (!isRefused) {
     await vi.advanceTimersByTimeAsync(1000);
     await new Promise<void>((resolve) => setImmediate(resolve));
   }

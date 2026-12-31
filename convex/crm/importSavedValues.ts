@@ -1,4 +1,6 @@
 import type { Doc } from "../_generated/dataModel";
+import { isPlainValue } from "../lib/keyedHashFormat";
+import { keyedHashOf } from "../lib/passportPayloadCrypto";
 import { resolveRoomCategory } from "../lib/roomTypes";
 import { propertiesWhen } from "../lib/runtimeValues";
 import type { InternalPassengerImportRow } from "./importRows";
@@ -10,8 +12,9 @@ import { normalizeContact } from "./travellerGuardianPolicy";
  * - an empty one is filled;
  * - one the last upload wrote, and nobody touched since, follows the sheet;
  * - any other that differs stays, unless the person uploading chose the sheet's after seeing both.
- * `importedValues` on the guest holds a fingerprint of what the last upload wrote. Guests from before
- * December 2026 have none, so for them every difference stays and is shown.
+ * `importedValues` on the guest holds a fingerprint of what the last upload wrote, keyed like a
+ * passport number: a copy of the database is enough to try every phone against a plain one. Guests
+ * from before December 2026 have none, so for them every difference stays and is shown.
  */
 
 /** What is known of a row and its guest beside their own fields. */
@@ -244,13 +247,31 @@ function nameDifference(
   };
 }
 
+/** Whether the last upload wrote this value. Before the rebuild a record can still be plain. */
+async function isImportedValue(guest: Doc<"travellers">, field: string, seen: string) {
+  const stored = guest.importedValues?.[field];
+  return stored !== undefined && (stored === seen || stored === (await keyedHashOf(seen)));
+}
+
+/** A record of imported values as it is stored now, whatever of it is still plain. */
+export async function keyedImportedValues(values: Record<string, string>) {
+  return Object.fromEntries(
+    await Promise.all(
+      Object.entries(values).map(
+        async ([field, stored]) =>
+          [field, isPlainValue(stored) ? await keyedHashOf(stored) : stored] as const
+      )
+    )
+  );
+}
+
 /** Whether a difference is the person's choice, the last upload's own value, or stays. */
-function verdictOf(
+async function verdictOf(
   { field, seen }: ValueDifference,
   guest: Doc<"travellers">,
   choice: RowChoice | undefined
 ) {
-  if (guest.importedValues?.[field] === seen) {
+  if (await isImportedValue(guest, field, seen)) {
     return "follows";
   }
   const chosen = choice?.takeSheet?.[field];
@@ -269,7 +290,7 @@ export interface RowDifferences {
 }
 
 /** A row for a guest who is there already, without the values that stay as they are saved. */
-export function settleRow(
+export async function settleRow(
   row: InternalPassengerImportRow,
   guest: Doc<"travellers">,
   context: RowContext,
@@ -292,7 +313,8 @@ export function settleRow(
     }
     if (comparable(field, sheet) !== comparable(field, value)) {
       const difference = { field, label, saved: value, seen: fingerprint(value), sheet };
-      const verdict = verdictOf(difference, guest, choice);
+      // biome-ignore lint/performance/noAwaitInLoops: few fields differ, and the report keeps their order.
+      const verdict = await verdictOf(difference, guest, choice);
       differences[verdict].push(difference);
       if (verdict === "follows" || verdict === "taken") {
         continue;
@@ -310,7 +332,7 @@ export function settleRow(
   let keepsName = false;
   if (news === "other") {
     const difference = nameDifference(row, guest);
-    const verdict = verdictOf(difference, guest, choice);
+    const verdict = await verdictOf(difference, guest, choice);
     differences[verdict].unshift(difference);
     keepsName = verdict === "stays" || verdict === "changedSince";
   }
@@ -339,7 +361,7 @@ export function settleRow(
  * What the last upload wrote, for the next one. A new guest gets the whole record, the usual values
  * included; for a saved one only the values that now are the sheet's change.
  */
-export function importedValuesAfter(
+export async function importedValuesAfter(
   row: InternalPassengerImportRow,
   before: Doc<"travellers"> | null,
   after: Doc<"travellers">,
@@ -352,25 +374,26 @@ export function importedValuesAfter(
     const value = field === "visaNotes" ? said(row, context) : saved(after, context);
     return [field, value] as const;
   });
-  return {
+  return await keyedImportedValues({
     ...before?.importedValues,
     ...Object.fromEntries(
       written.flatMap(([field, value]) => (value ? [[field, fingerprint(value)]] : []))
     ),
     ...propertiesWhen(!held.has(NAME), () => ({ [NAME]: fingerprint(nameText(after)) })),
-  };
+  });
 }
 
 /** The record of a guest whose every value the last upload wrote. */
-export const everyValueOf = (guest: Doc<"travellers">) => ({
-  ...Object.fromEntries(
-    FIELDS.flatMap(([field, { saved }]) => {
-      const value = saved(guest, { travelBatchReference: "", visaNotes: "" });
-      return value ? [[field, fingerprint(value)]] : [];
-    })
-  ),
-  [NAME]: fingerprint(nameText(guest)),
-});
+export const everyValueOf = async (guest: Doc<"travellers">) =>
+  await keyedImportedValues({
+    ...Object.fromEntries(
+      FIELDS.flatMap(([field, { saved }]) => {
+        const value = saved(guest, { travelBatchReference: "", visaNotes: "" });
+        return value ? [[field, fingerprint(value)]] : [];
+      })
+    ),
+    [NAME]: fingerprint(nameText(guest)),
+  });
 
 const labels = (differences: ValueDifference[]) =>
   differences
