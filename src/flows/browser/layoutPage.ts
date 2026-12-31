@@ -29,10 +29,11 @@ export function measureScreen(html: string): LayoutAnswer {
   }
 
   // Where a pop-up opens is worked out live, from measurements that a flow has none of. It stands in the
-  // corner here, and bell.spec.ts opens one in a real browser.
+  // corner here, at once and not by the app's slide, and bell.spec.ts opens one in a real browser.
   for (const popup of document.querySelectorAll<HTMLElement>(
     '[role=presentation][style*="--anchor-width"]'
   )) {
+    popup.style.transition = "none";
     popup.style.transform = "none";
     popup.style.top = "8px";
     popup.style.left = "8px";

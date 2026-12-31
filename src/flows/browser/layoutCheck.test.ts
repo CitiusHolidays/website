@@ -5,7 +5,7 @@ import type { KeptScreen } from "./screens";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const CSS =
-  "body{margin:0}.bar{position:fixed;inset:auto 0 0 0;height:60px;background:#fff}.end{margin-bottom:80px}.hidden{display:none}";
+  "body{margin:0}.bar{position:fixed;inset:auto 0 0 0;height:60px;background:#fff}.end{margin-bottom:80px}.hidden{display:none}.slides{transition:left 1s,top 1s,transform 1s}";
 
 const screen = (name: string, body: string): KeptScreen => ({
   height: 844,
@@ -33,10 +33,20 @@ describe("Layout check", () => {
     const long = '<p style="width:600px">Too long</p>';
     check.take(screen("cut off", shell(long)));
     check.take(screen("scrolls", shell(`<div style="overflow-x:auto">${long}</div>`)));
+    const popup = (width: number) =>
+      `<div role="presentation" class="slides" style="position:fixed;top:0;left:0;transform:translate(120px,48px);--anchor-width:120px"><p style="width:${width}px">Pop-up</p></div>`;
+    check.take(screen("pop-up", shell(popup(300))));
+    check.take(screen("wide pop-up", shell(popup(400))));
     const { faults, screens } = await check.finish();
-    expect(screens).toBe(8);
+    expect(screens).toBe(10);
     const byScreen = Object.fromEntries(faults.map((fault) => [fault.screen, fault.faults]));
-    expect(Object.keys(byScreen).sort()).toEqual(["covered", "cut off", "out of reach", "wide"]);
+    expect(Object.keys(byScreen).sort()).toEqual([
+      "covered",
+      "cut off",
+      "out of reach",
+      "wide",
+      "wide pop-up",
+    ]);
     expect(byScreen.covered).toEqual([expect.stringContaining('"Save" lies under div')]);
     expect(byScreen["cut off"]).toEqual([expect.stringContaining('"Too long"')]);
     expect(byScreen.wide?.[0]).toBe("The page is 110 pixels wider than its window");
