@@ -61,6 +61,11 @@ const EXPECTED_CRONS = {
     name: "operationalScheduledJobs:issuePendingBookingInvoices",
     schedule: { hours: 1, type: "interval" },
   },
+  "look for payments that do not match": {
+    args: [{}],
+    name: "crm/paymentReviewJob:run",
+    schedule: { minutes: 10, type: "interval" },
+  },
   "maintain google drive": {
     args: [{}],
     name: "operationalScheduledJobs:maintainGoogleDrive",

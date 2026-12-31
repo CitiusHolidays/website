@@ -1,230 +1,23 @@
-import rateLimiterTest from "@convex-dev/rate-limiter/test";
-import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import type { Doc } from "../_generated/dataModel";
-import schema from "../schema";
-import { modules } from "../test.setup";
 import { ALL_ROLES, PERMISSIONS, ROLE_PERMISSIONS, type StaffRole } from "./lib/rolePolicy";
+import {
+  company,
+  DUE,
+  HOUR,
+  kinds,
+  NOW,
+  SECRET,
+  setSwitch,
+  setUpPayments,
+  tearDownPayments,
+} from "./paymentReview.fixture";
 
-/**
- * Payments that do not match (F107), recorded through the mutations that Cashfree's signed notices
- * reach. Everything here is made up, and no provider is called.
- */
+/** Payments that do not match (F107). Everything here is made up. */
 
-const NOW = Date.parse("2026-12-31T06:00:00Z");
-const HOUR = 60 * 60 * 1000;
-const SECRET = "synthetic-payment-secret";
-const ISSUER = "https://payment-review.test";
-const DUE = 12_500_000;
-const CONTROL = "payments.payment_review" as const;
-
-function harness() {
-  const t = convexTest({ modules, schema, transactionLimits: true });
-  rateLimiterTest.register(t, "rateLimiter");
-  return t;
-}
-type Harness = ReturnType<typeof harness>;
-
-beforeEach(() => {
-  vi.useFakeTimers();
-  vi.setSystemTime(NOW);
-  vi.stubEnv("PAYMENT_MUTATION_SECRET", SECRET);
-  vi.spyOn(console, "error").mockImplementation(() => undefined);
-});
-afterEach(() => {
-  vi.useRealTimers();
-  vi.unstubAllEnvs();
-  vi.restoreAllMocks();
-});
-
-const at = { createdAt: NOW, updatedAt: NOW };
-
-async function setSwitch(t: Harness, state: "disabled" | "enabled") {
-  await t.run(async (ctx) => {
-    const row = await ctx.db
-      .query("operationalControlStates")
-      .withIndex("by_key", (q) => q.eq("key", CONTROL))
-      .first();
-    if (row) {
-      await ctx.db.patch("operationalControlStates", row._id, { state });
-      return;
-    }
-    await ctx.db.insert("operationalControlPlaneState", {
-      activatedAt: NOW,
-      activatedBy: "synthetic",
-      activatedByName: "Synthetic",
-      key: "global",
-      reason: "Synthetic",
-      revision: 1,
-    });
-    await ctx.db.insert("operationalControlStates", {
-      key: CONTROL,
-      reason: "Synthetic",
-      revision: 1,
-      state,
-      updatedAt: NOW,
-      updatedBy: "synthetic",
-      updatedByName: "Synthetic",
-    });
-  });
-}
-
-/** One person in each role, an MICE and a Cement Job Card with an invoice each, and a booked trip. */
-async function company({ on = true } = {}) {
-  const t = harness();
-  const ids = await t.run(async (ctx) => {
-    await Promise.all(
-      ALL_ROLES.map(async (role) => {
-        const authUserId = `${ISSUER}|${role}`;
-        const email = `${role.replaceAll(" ", "-").toLowerCase()}@example.invalid`;
-        await ctx.db.insert("authIdentityLinks", {
-          ...at,
-          canonicalAuthUserId: authUserId,
-          legacyAuthUserId: role,
-          status: "linked",
-        });
-        await ctx.db.insert("staffUsers", {
-          ...at,
-          active: true,
-          authUserId,
-          email,
-          emailNormalized: email,
-          name: `Made-up ${role}`,
-          roles: [role],
-        });
-      })
-    );
-    const job = async (code: string, queryType: "Cement" | "MICE") => {
-      const queryId = await ctx.db.insert("queries", {
-        ...at,
-        clientName: `Client ${code}`,
-        contractingStatus: "Order Confirmed",
-        createdBy: "someone",
-        paxCount: 2,
-        queryCode: `Q-${code}`,
-        queryType,
-        salesStatus: "Order Confirmed",
-        travelType: "Domestic Travel",
-      });
-      const jobCardId = await ctx.db.insert("jobCards", {
-        ...at,
-        clientName: `Client ${code}`,
-        confirmedPax: 2,
-        createdBy: "someone",
-        jobCode: `JC-${code}`,
-        queryId,
-        status: "Open",
-      });
-      const invoiceId = await ctx.db.insert("invoices", {
-        ...at,
-        balanceAmount: 1000,
-        createdBy: "someone",
-        expectedAmount: 1000,
-        hasOutstandingBalance: true,
-        invoiceNumber: `INV-${code}`,
-        jobCardId,
-        receivedAmount: 0,
-        status: "Generated",
-      });
-      const linkId = `cit_${code}`;
-      const link = await ctx.db.insert("paymentLinks", {
-        ...at,
-        amountMinor: 100_000,
-        clientRequestId: `request-${code}`,
-        createAttempts: 1,
-        createdByName: "Made-up Finance",
-        customerName: "Asha Example",
-        expiresAt: NOW + 24 * HOUR,
-        idempotencyKey: `key-${code}`,
-        invoiceId,
-        jobCardId,
-        lastAttemptAt: NOW,
-        linkId,
-        notifyEmail: false,
-        notifySms: false,
-        phoneEnding: "0001",
-        purpose: "Balance",
-        receivedMinor: 0,
-        refundedMinor: 0,
-        status: "active",
-        url: "https://payments.example/link",
-      });
-      return { invoiceId, link, linkId };
-    };
-    const tripId = await ctx.db.insert("trips", {
-      ...at,
-      availableSeats: 2,
-      endDate: "2027-01-18",
-      isActive: true,
-      name: "Fixture Yatra",
-      priceInr: DUE,
-      priceUsd: 1,
-      slug: "fixture-yatra",
-      startDate: "2027-01-10",
-      totalSeats: 10,
-    });
-    await ctx.db.insert("bookings", {
-      ...at,
-      currency: "INR",
-      razorpayOrderId: "cit_bk_1",
-      razorpayPaymentId: "",
-      status: "pending",
-      totalAmount: DUE,
-      travelers: 2,
-      tripId,
-      userId: "made-up-customer",
-    });
-    return { cement: await job("cement", "Cement"), mice: await job("mice", "MICE") };
-  });
-  if (on) {
-    await setSwitch(t, "enabled");
-  }
-  const as = (role: StaffRole) =>
-    t.withIdentity({
-      email: `${role.replaceAll(" ", "-").toLowerCase()}@example.invalid`,
-      issuer: ISSUER,
-      subject: role,
-      tokenIdentifier: `${ISSUER}|${role}`,
-    });
-  const list = (role: StaffRole = "Finance") => as(role).query(api.crm.paymentReview.list, {});
-  const event = (body: typeof api.crm.paymentLinkEvents.recordCashfreeLinkEvent._args.event) =>
-    t.mutation(api.crm.paymentLinkEvents.recordCashfreeLinkEvent, {
-      event: body,
-      serverSecret: SECRET,
-    });
-  const pay = (linkId: string | undefined, amountMinor: number, id = "p1", currency = "INR") =>
-    event({
-      amountMinor,
-      currency,
-      kind: "payment",
-      linkId,
-      orderId: `order-${id}`,
-      paymentId: id,
-    });
-  const refund = (amountMinor: number, paymentId: string, refundId = `refund-${paymentId}`) =>
-    event({ amountMinor, automatic: false, kind: "refund", paymentId, refundId });
-  const book = (paidAmount: number, paymentId = "b1") =>
-    t.mutation(api.bookings.confirmBookingByOrderId, {
-      orderId: "cit_bk_1",
-      paidAmount,
-      paidCurrency: "INR",
-      paymentId,
-      providerEventId: `event-${paymentId}`,
-      reason: "Payment",
-      serverSecret: SECRET,
-    });
-  const mark = (id: string, role: StaffRole = "Finance", reason = "Settled by phone") =>
-    as(role).mutation(api.crm.paymentReview.markChecked, { id, reason });
-  const undo = (id: string, role: StaffRole = "Finance") =>
-    as(role).mutation(api.crm.paymentReview.undoCheck, { id });
-  const waiting = (role: StaffRole = "Finance") =>
-    as(role).query(api.crm.paymentReview.waiting, {});
-  return { ...ids, as, book, event, list, mark, pay, refund, t, undo, waiting };
-}
-
-const kinds = ({ rows }: { rows: { kind: string }[] }) =>
-  rows.map(({ kind }) => kind).sort((one, other) => one.localeCompare(other));
+beforeEach(setUpPayments);
+afterEach(tearDownPayments);
 
 test("payments that match are not in it", async () => {
   const c = await company();
@@ -472,7 +265,7 @@ test("off until an Admin switches it on: no page, no line, and no mark", async (
   expect((await c.list()).rows).toHaveLength(1);
 });
 
-test("a busy company stays inside what one read may do, and says that there is more", async () => {
+test("a busy company stays inside what one read may do, and every problem is there", async () => {
   const c = await company();
   await c.t.run(async (ctx) => {
     const link = await ctx.db.get("paymentLinks", c.mice.link);
@@ -505,8 +298,11 @@ test("a busy company stays inside what one read may do, and says that there is m
     }
   });
   const { complete, rows } = await c.list();
-  expect(complete).toBe(false);
-  expect(rows.length).toBeGreaterThan(100);
+  expect(complete).toBe(true);
+  // Every link has a refund that did not fit, and every third number a payment nobody knows.
+  expect(rows.filter(({ kind }) => kind === "refund_not_applied")).toHaveLength(120);
+  expect(rows.filter(({ kind }) => kind === "unknown_payment")).toHaveLength(40);
+  expect(await c.waiting()).toEqual({ complete: true, total: rows.length });
 });
 
 test("the ids given out are only Cashfree's own and ours", async () => {

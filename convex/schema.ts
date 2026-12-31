@@ -1621,7 +1621,8 @@ export default defineSchema({
     .index("by_status", ["status"])
     .index("by_createdAt", ["createdAt"])
     .index("by_hasOutstandingBalance_and_createdAt", ["hasOutstandingBalance", "createdAt"])
-    .index("by_hasOutstandingBalance_and_dueDate", ["hasOutstandingBalance", "dueDate"]),
+    .index("by_hasOutstandingBalance_and_dueDate", ["hasOutstandingBalance", "dueDate"])
+    .index("by_updatedAt", ["updatedAt"]),
 
   // Cashfree payment links for an invoice, made by staff (crm/paymentLinks) or by the customer who
   // pays it (customerPayments). Amounts are paise. The
@@ -1705,7 +1706,7 @@ export default defineSchema({
     checkedByName: v.string(),
     checkedByStaffId: v.id("staffUsers"),
     reason: v.string(),
-    /** The problem and its amount, so another amount is not covered. */
+    /** The problem with its payments, refunds and amounts, so nothing newer is covered. */
     rowId: v.string(),
     undoneAt: v.optional(v.number()),
     undoneByName: v.optional(v.string()),
@@ -1713,6 +1714,23 @@ export default defineSchema({
   })
     .index("by_checkedAt", ["checkedAt"])
     .index("by_rowId_and_undoneAt", ["rowId", "undoneAt"]),
+
+  // Where Payment review found something to check, so it need not read every good payment again
+  // (crm/paymentReviewJob). Ids only: what is wrong is worked out from the live records.
+  paymentReviewFinds: defineTable({
+    lookedAt: v.number(),
+    /** A booking, payment notice, invoice or link, as `booking:<id>`. */
+    source: v.string(),
+  })
+    .index("by_source", ["source"])
+    .index("by_lookedAt", ["lookedAt"]),
+
+  // How far the job of Payment review has looked, for each list it reads. One row.
+  paymentReviewProgress: defineTable({
+    /** By the list's name: the time and creation time of the last record looked at. */
+    lists: v.record(v.string(), v.object({ at: v.number(), created: v.number() })),
+    ranAt: v.number(),
+  }),
 
   invoiceOutstandingProjectionReadiness: defineTable({
     cursor: v.union(v.string(), v.null()),
