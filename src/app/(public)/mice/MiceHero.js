@@ -59,7 +59,7 @@ function PlanTimeline() {
 
 function ProposalCard() {
   return (
-    <figure className="public-enter mx-auto w-full max-w-[20rem] rounded-[1.5rem] bg-[#121726]/75 p-4 pb-12 text-left text-[13px] text-white shadow-[0_40px_90px_-30px_rgb(0_0_0/0.8)] ring-1 ring-white/12 backdrop-blur-xl [--public-enter-delay:60ms] [mask-image:linear-gradient(to_bottom,black_90%,transparent)]">
+    <figure className="public-enter mx-auto w-full max-w-[20rem] rounded-[1.5rem] bg-[#121726]/86 p-4 pb-12 text-left text-[13px] text-white shadow-[0_40px_90px_-30px_rgb(0_0_0/0.8)] ring-1 ring-white/12 backdrop-blur-xl [--public-enter-delay:60ms] [mask-image:linear-gradient(to_bottom,black_90%,transparent)]">
       <figcaption className="sr-only">The kind of proposal we send back.</figcaption>
       <div className="flex items-center justify-between gap-3">
         <p className="font-heading font-semibold text-xl leading-tight tracking-[-0.02em]">Dubai</p>
