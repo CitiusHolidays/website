@@ -20,6 +20,8 @@ import {
   passengerImportCommitRequests,
   runPassengerImportBatchSequence,
 } from "./passengerImportClient";
+import { FLIGHT_EXPORT_HEADER, parseFlightWorkbook } from "./spreadsheetImports";
+import { workbookFromSheets } from "./workbookAdapter";
 
 installImportEncryptionKey();
 
@@ -360,6 +362,21 @@ describe("What an import saves is what the CRM's own forms save", () => {
 });
 
 describe("The other imports, cut off and run again", () => {
+  test("a flight that is in the sheet twice is saved once, and one of another day beside it", async () => {
+    const f = await setup();
+    const flight = (day: string) => [day, "Test Air", "TA 101", "10:00", "DEL", "12:00", "GOI"];
+    const [first, nextDay] = [flight("12-Jan-27"), flight("13-Jan-27")];
+    const { groups } = parseFlightWorkbook(
+      workbookFromSheets({ Goa: [[...FLIGHT_EXPORT_HEADER], first, first, nextDay] })
+    );
+    const args = { groups, jobCardId: f.jobCardId };
+    const result = await f.ops.mutation(api.crm.imports.commitFlightImport, args);
+    expect(result).toMatchObject({ createdSegments: 2, totalSegments: 2 });
+    await f.ops.mutation(api.crm.imports.commitFlightImport, args);
+    const saved = await f.t.run((ctx) => ctx.db.query("flightSegments").collect());
+    expect(saved.map(({ dateLabel }) => dateLabel)).toEqual(["12-Jan-27", "13-Jan-27"]);
+  });
+
   test("a flight sheet is saved whole or not at all, and whole the next time", async () => {
     const f = await setup();
     const flight = (at: number) => ({

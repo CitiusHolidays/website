@@ -809,6 +809,57 @@ describe("Flight spreadsheet imports", () => {
     expect(result.groups).toHaveLength(0);
     expect(result.errors[0].message).toContain("Flight No");
   });
+
+  const flightSheet = (...rows) =>
+    parseFlightWorkbook(workbookFromSheets({ Goa: [[...FLIGHT_EXPORT_HEADER], ...rows] }));
+  const DAY_ONE = ["12-Jan-27", "Test Air", "TA 101", "10:00", "DEL", "12:00", "GOI", "2h", ""];
+  const daysOf = ({ groups }) => groups.flatMap(({ segments }) => segments.map((s) => s.dateLabel));
+
+  test("Takes a flight that is in the sheet twice once, and says which row was left out", () => {
+    const typedOtherwise = ["2027-01-12", "TEST AIR", "ta-101", "10:00", "del", "12:00", "goi"];
+    const result = flightSheet(DAY_ONE, DAY_ONE, typedOtherwise);
+    expect(daysOf(result)).toEqual(["12-Jan-27"]);
+    expect(result.errors).toEqual([]);
+    expect(
+      result.repeated.map(({ message, sourceRowNumber }) => [sourceRowNumber, message])
+    ).toEqual(
+      [3, 4].map((row) => [row, "TA 101 on 12-Jan-27 is already in row 2, so it is added once."])
+    );
+  });
+
+  test("Says so when the second row of a flight has another time", () => {
+    const later = DAY_ONE.with(3, "14:00");
+    const { groups, repeated } = flightSheet(DAY_ONE, later);
+    expect(groups[0].segments.map(({ departTime }) => departTime)).toEqual(["10:00"]);
+    expect(repeated[0].message).toBe(
+      "TA 101 on 12-Jan-27 is already in row 2, with another time or airline. Row 2 is used. If this row is right, take the other one out of the file."
+    );
+  });
+
+  test("Keeps two flights of one number: on two days, on two legs, in two groups, or without a day", () => {
+    const [nextDay, nextLeg] = [
+      DAY_ONE.with(0, "13-Jan-27"),
+      DAY_ONE.with(4, "GOI").with(6, "BLR"),
+    ];
+    const undated = [DAY_ONE.with(0, ""), DAY_ONE.with(0, "").with(3, "18:00")];
+    const result = flightSheet(
+      DAY_ONE,
+      nextDay,
+      nextLeg,
+      ...undated,
+      [],
+      [...FLIGHT_EXPORT_HEADER],
+      DAY_ONE
+    );
+    expect(result.repeated).toEqual([]);
+    expect(result.groups.map(({ segments }) => segments.length)).toEqual([5, 1]);
+  });
+
+  test("Keeps every other flight on its saved row, so an import again takes the double one away", () => {
+    const [second, third] = [DAY_ONE.with(0, "13-Jan-27"), DAY_ONE.with(0, "14-Jan-27")];
+    const { groups } = flightSheet(DAY_ONE, DAY_ONE, second, third);
+    expect(groups[0].segments.map(({ segmentIndex }) => segmentIndex)).toEqual([0, 2, 3]);
+  });
 });
 
 describe("Imported spreadsheet dates", () => {

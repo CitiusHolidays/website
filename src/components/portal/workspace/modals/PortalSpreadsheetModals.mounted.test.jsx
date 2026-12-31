@@ -161,13 +161,15 @@ const FLIGHT_ROWS = [
   ["14-Jan-27", "Test Air", "TA 102", "18:00", "BOM", "20:00", "DEL", "2h", ""],
   ["15-Jan-27", "Test Air", "", "18:00", "BOM", "20:00", "DEL", "2h", ""],
 ];
-async function flightWorkbook() {
+/** The first flight once more, typed in another way. */
+const SAME_FLIGHT = ["12 Jan 2027", "TEST AIR", "TA101", "10:00", "Del", "12:00", "Bom", "", ""];
+async function flightWorkbook(more = []) {
   const [{ default: ExcelJS }, { FLIGHT_EXPORT_HEADER }] = await Promise.all([
     import("exceljs"),
     import("@/lib/portal/spreadsheetImports"),
   ]);
   const workbook = new ExcelJS.Workbook();
-  workbook.addWorksheet("Group A").addRows([FLIGHT_EXPORT_HEADER, ...FLIGHT_ROWS]);
+  workbook.addWorksheet("Group A").addRows([FLIGHT_EXPORT_HEADER, ...FLIGHT_ROWS, ...more]);
   return new File([await workbook.xlsx.writeBuffer()], "flights.xlsx");
 }
 
@@ -986,7 +988,7 @@ describe("Mounted spreadsheet modal loading boundary", () => {
     document.body.append(container);
     const root = createRoot(container);
     const uploads = [];
-    const file = await flightWorkbook();
+    const file = await flightWorkbook([SAME_FLIGHT]);
     const { parseFlightWorkbookFile } = await import("@/lib/portal/spreadsheetImports");
     const kept = (await parseFlightWorkbookFile(file)).groups[0].segments[0].importKey;
     savedFlightPage = {
@@ -1052,12 +1054,20 @@ describe("Mounted spreadsheet modal loading boundary", () => {
         "Group A row 4: Flight row is missing Flight No."
       );
       expect(document.body.textContent).toContain(
-        "1 to add, 1 to update, 1 to remove, 1 not uploaded"
+        "Flights that are in the file twice 1 row, not uploadedGroup A row 5: TA 101 on 12-Jan-27 is already in row 2, so it is added once."
+      );
+      expect(document.body.textContent).toContain(
+        "1 to add, 1 to update, 1 to remove, 2 not uploaded"
       );
       expect(uploads).toEqual([]);
 
       await act(async () => buttonNamed(document, "Upload Flights").click());
       expect(uploads).toHaveLength(1);
+      expect(uploads[0].groups[0].segments.map(({ flightNumber }) => flightNumber)).toEqual([
+        "TA 101",
+        "TA 102",
+      ]);
+      await until(() => document.body.textContent.includes("left out 1 repeated row"));
       expect(uploads[0].jobCardId).toBe("jobCards_1");
       expect(uploads[0].groups[0].segments[0].importKey).toBe(kept);
     } finally {

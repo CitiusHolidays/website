@@ -181,11 +181,15 @@ export interface ImportedFlightGroup {
 
 type MutableImportedFlightGroup = ImportedFlightGroup & {
   headerStart: number;
+  /** Flight rows read so far. A repeated one counts, so that the rows after it keep their keys. */
+  rowCount: number;
 };
 
 export interface FlightWorkbookParseResult {
   errors: SpreadsheetImportError[];
   groups: ImportedFlightGroup[];
+  /** Rows that name a flight their group has already. Such a flight is taken once, from its first row. */
+  repeated: SpreadsheetImportError[];
 }
 
 /** A result with what was found in the workbook, for the window to show. */
@@ -2062,10 +2066,14 @@ function flightRows(
 
 /** One flight of a group; its key keeps a repeated import on the same saved flight. */
 function flightSegment(
-  { groupIndex, headerStart: start, segments, sourceSheet }: MutableImportedFlightGroup,
+  {
+    groupIndex,
+    headerStart: start,
+    rowCount: segmentIndex,
+    sourceSheet,
+  }: MutableImportedFlightGroup,
   { cells: row, sourceRowNumber }: Pick<SheetRow, "cells" | "sourceRowNumber">
 ): ImportedFlightSegment {
-  const segmentIndex = segments.length;
   const dateLabel = clean(row[start]);
   const flightNumber = clean(row[start + 2]);
   const origin = clean(row[start + 4]);
@@ -2097,11 +2105,72 @@ function flightSegment(
   };
 }
 
+const flightCode = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
+/** "12-Jun-2031" and "2031-06-12" are one day. A day without a year is compared as it is written. */
+function flightDay(label: string) {
+  const date = normalizeImportedDate(label);
+  return ISO_DATE_RE.test(date) ? date : flightCode(label);
+}
+
+const hasOtherDetails = (left: ImportedFlightSegment, right: ImportedFlightSegment) =>
+  left.departTime !== right.departTime ||
+  left.arriveTime !== right.arriveTime ||
+  flightCode(left.airline) !== flightCode(right.airline);
+
+/**
+ * One flight number on one day between the same two places is one flight, however it is typed. Without
+ * a day, only a row that says all the same is.
+ */
+function isSameFlight(left: ImportedFlightSegment, right: ImportedFlightSegment) {
+  const day = flightDay(left.dateLabel);
+  return (
+    flightCode(left.flightNumber) === flightCode(right.flightNumber) &&
+    day === flightDay(right.dateLabel) &&
+    flightCode(left.origin) === flightCode(right.origin) &&
+    flightCode(left.destination) === flightCode(right.destination) &&
+    (day !== "" || !hasOtherDetails(left, right))
+  );
+}
+
+function repeatedFlight(
+  first: ImportedFlightSegment,
+  again: ImportedFlightSegment
+): SpreadsheetImportError {
+  const { dateLabel, flightNumber } = first;
+  const flight = [flightNumber, dateLabel].filter(Boolean).join(" on ");
+  const same = `${flight} is already in row ${first.sourceRowNumber}`;
+  return {
+    id: again.id,
+    message: hasOtherDetails(first, again)
+      ? `${same}, with another time or airline. Row ${first.sourceRowNumber} is used. If this row is right, take the other one out of the file.`
+      : `${same}, so it is added once.`,
+    sourceRowNumber: again.sourceRowNumber,
+    sourceSheet: again.sourceSheet,
+  };
+}
+
+/** Adds the row's flight to its group, or notes that the group has it already. */
+function addFlight(
+  group: MutableImportedFlightGroup,
+  row: Parameters<typeof flightSegment>[1],
+  repeated: SpreadsheetImportError[]
+) {
+  const segment = flightSegment(group, row);
+  const first = group.segments.find((earlier) => isSameFlight(earlier, segment));
+  group.rowCount += 1;
+  if (first) {
+    repeated.push(repeatedFlight(first, segment));
+  } else {
+    group.segments.push(segment);
+  }
+}
+
 /** The flights of one tab. Each time the headings stand in it, a new group starts. */
 function flightGroupsOf(
   plan: TabPlan,
   unread: UnreadCells,
-  errors: SpreadsheetImportError[]
+  { errors, repeated }: Pick<FlightWorkbookParseResult, "errors" | "repeated">
 ): ImportedFlightGroup[] {
   const sourceSheet = plan.name;
   const groups: MutableImportedFlightGroup[] = [];
@@ -2121,6 +2190,7 @@ function flightGroupsOf(
         headerStart,
         id: `${sourceSheet}:${groupIndex + 1}`,
         name: `${sourceSheet} itinerary ${groupIndex + 1}`,
+        rowCount: 0,
         segments: [],
         sourceSheet,
         travelBatchReference: pendingTravelBatchReference || undefined,
@@ -2132,7 +2202,7 @@ function flightGroupsOf(
     } else if (current) {
       const [date, airline, flightNumber] = row.slice(current.headerStart).map(clean);
       if (flightNumber) {
-        current.segments.push(flightSegment(current, flightRow));
+        addFlight(current, flightRow, repeated);
       } else if (date || airline) {
         errors.push({
           id: `${sourceSheet}:${sourceRowNumber}`,
@@ -2143,7 +2213,7 @@ function flightGroupsOf(
       }
     }
   }
-  return groups.flatMap(({ headerStart: _headerStart, ...group }) =>
+  return groups.flatMap(({ headerStart: _headerStart, rowCount: _rowCount, ...group }) =>
     group.segments.length > 0 ? [group] : []
   );
 }
@@ -2156,9 +2226,12 @@ function readFlightWorkbook(
   const waits = isWaiting(plans);
   const unread = new UnreadCells();
   const errors: SpreadsheetImportError[] = [];
+  const repeated: SpreadsheetImportError[] = [];
   const groups = waits
     ? []
-    : plans.flatMap((plan) => (plan.isRead ? flightGroupsOf(plan, unread, errors) : []));
+    : plans.flatMap((plan) =>
+        plan.isRead ? flightGroupsOf(plan, unread, { errors, repeated }) : []
+      );
   const opened: OpenedWorkbook = {
     oddDates: new UnreadCells(),
     reading: {
@@ -2172,10 +2245,10 @@ function readFlightWorkbook(
     unread,
   };
   const read = { left: errors.length, taken: groups.length };
-  return { errors, groups, reading: finishedReading(opened, FLIGHT_FIELDS, read) };
+  return { errors, groups, reading: finishedReading(opened, FLIGHT_FIELDS, read), repeated };
 }
 
 export function parseFlightWorkbook(workbook: WorkbookRows): FlightWorkbookParseResult {
-  const { errors, groups } = readFlightWorkbook(workbook);
-  return { errors, groups };
+  const { errors, groups, repeated } = readFlightWorkbook(workbook);
+  return { errors, groups, repeated };
 }

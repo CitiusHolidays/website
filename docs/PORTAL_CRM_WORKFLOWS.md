@@ -444,7 +444,7 @@ on that row of the reconciliation report.
 
 Room type labels are canonicalized as Single, Twin, Double, Triple, Child with Bed, and Family Room. Legacy `SGL`, `DBL`, and `TPL` values map into the canonical labels.
 
-Flight import/export uses a flight itinerary workbook grouped by job card and optional Travel Batch. `commitFlightImport` upserts flight groups and segments using import keys so repeated imports update existing rows instead of blindly duplicating them.
+Flight import/export uses a flight itinerary workbook grouped by job card and optional Travel Batch. `commitFlightImport` upserts flight groups and segments using import keys so repeated imports update existing rows instead of blindly duplicating them. A flight that stands twice in one group of the sheet (the same number, day and places) is taken once, from its first row, and the preview names the row left out.
 
 A PNR can name the flight it books (`pnrs.flightGroupId`): one of its Job Card's imported itineraries, chosen in the PNR form and optional (`convex/crm/bookingFlights.ts`). Choosing fills Airline and Route only where they are empty or were filled by an earlier choice. Another Job Card clears the flight. A saved flight that cannot be chosen any more stays selected and named. The ticket and seat forms show the flight of the chosen PNR and do not change it. A ticket moved to another PNR leaves the traveller's seat where it is; the form then names every seat still on the old PNR and links to them. Everyone on the booking sees this flight in their app: see "What travellers read from a Job Card".
 
