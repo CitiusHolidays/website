@@ -85,12 +85,14 @@ function openTrip(size, { callingStatus, jobCardId, search = "" }) {
     trip.page = { ...trip.page, status: "LoadingMore" };
   };
   trip.deliver = () => {
-    const results = people.slice(0, trip.page.results.length + trip.asked);
+    const readTo = trip.page.results.length + trip.asked;
+    const results = people.slice(0, readTo);
     trip.asked = 0;
     trip.page = {
       loadMore,
       results,
-      status: results.length < people.length ? "CanLoadMore" : "Exhausted",
+      // As the real server does: a full page never says that it was the last one.
+      status: readTo <= people.length ? "CanLoadMore" : "Exhausted",
     };
   };
   return trip;
@@ -769,12 +771,12 @@ describe("The travellers of one Job Card", () => {
     withWorkspace(async (workspace) => {
       await openTripList(workspace, "jc-big", 2100);
       await deliverAll(workspace);
-      expect(tripOnScreen().page.results).toHaveLength(2000);
+      expect(workspace.model().route.pagination.loadedCount).toBe(2000);
       expect(workspace.text()).toContain("First 2,000 loaded, there are more");
       expect(workspace.text()).toContain("1–25 of the first 2,000. There are more");
       await act(() => workspace.model().route.pagination.loadMore());
       await deliverAll(workspace);
-      expect(tripOnScreen().page.results).toHaveLength(2050);
+      expect(workspace.model().route.pagination.loadedCount).toBe(2050);
       expect(workspace.text()).toContain("1–25 of the first 2,050. There are more");
     }));
 
@@ -820,6 +822,52 @@ describe("The travellers of one Job Card", () => {
       await deliverAll(workspace);
       expect(workspace.text()).toContain("26–50 of 608");
       expect(workspace.text()).toContain("25 travellers selected");
+    }));
+
+  test("Exactly 2,000 people read 2,000, not that there are more", () =>
+    withWorkspace(async (workspace) => {
+      await openTripList(workspace, "jc-2000", 2000);
+      await deliverAll(workspace);
+      expect(workspace.text()).toContain("2,000 records");
+      expect(workspace.text()).toContain("1–25 of 2,000");
+      expect(workspace.text()).not.toContain("there are more");
+    }));
+
+  test("Whoever is ticked is ticked on the page or named beside Delete, whatever moved the rows", () =>
+    withWorkspace(async (workspace) => {
+      const tickPage = () =>
+        act(() =>
+          workspace.container.querySelector('[aria-label="Select all visible rows"]').click()
+        );
+      const onPage = () =>
+        checkboxes(workspace.container)
+          .filter((box) => box.dataset.rowId && box.getAttribute("aria-checked") === "true")
+          .map((box) => box.getAttribute("aria-label").replace("Select ", ""));
+      const named = () =>
+        workspace.container
+          .querySelector('[aria-label="Selected, not on this page"]')
+          ?.textContent.split(": ")[1]
+          .split(", ") ?? [];
+      await openTripList(workspace, "jc-608", 608);
+      await workspace.deliver();
+      await press(workspace, "Traveller");
+      await press(workspace, "Traveller");
+      await tickPage();
+      const ticked = onPage();
+      expect(ticked).toHaveLength(25);
+      expect(named()).toEqual([]);
+      // The rows that arrive sort before the ticked ones and push them off the page.
+      await deliverAll(workspace);
+      expect(onPage()).toEqual([]);
+      expect(named()).toEqual(ticked);
+      expect(workspace.text()).toContain("25 travellers selected");
+      await press(workspace, "Next page");
+      await tickPage();
+      expect(onPage()).toHaveLength(25);
+      expect(named()).toEqual(ticked);
+      await press(workspace, "Clear");
+      expect(named()).toEqual([]);
+      expect(workspace.text()).not.toContain("selected,");
     }));
 
   test("A sorted page stays the page it is while the rest arrives", () =>

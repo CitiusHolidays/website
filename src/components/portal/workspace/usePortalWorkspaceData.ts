@@ -144,7 +144,10 @@ function usePaginationControl(
   const sameSignature = cursorTarget.signature === signature;
   const targetCount = sameSignature ? cursorTarget.targetCount : firstTarget;
   const hasMoreOfAll = readsWholeList && (status === "CanLoadMore" || status === "LoadingMore");
-  const isReadingOn = hasMoreOfAll && results.length < targetCount;
+  // A list that ends exactly at its limit cannot say so, so one row past it is read, and kept back.
+  const readTo = readsWholeList ? targetCount + 1 : targetCount;
+  const isReadingOn = hasMoreOfAll && results.length < readTo;
+  const shownCount = hasMoreOfAll ? Math.min(results.length, targetCount) : results.length;
 
   useEffect(() => {
     const automaticLoads =
@@ -155,24 +158,16 @@ function usePaginationControl(
         loadedCount: results.length,
         maxAutomaticLoads: readsWholeList ? Number.POSITIVE_INFINITY : maxAutomaticLoads,
         status,
-        targetCount,
+        targetCount: readTo,
       })
     ) {
       automaticLoadsRef.current = { count: automaticLoads + 1, signature };
       const pageSize = readsWholeList
-        ? Math.min(WHOLE_LIST_PAGE_SIZE, targetCount - results.length)
+        ? Math.min(WHOLE_LIST_PAGE_SIZE, readTo - results.length)
         : PAGE_SIZE;
       loadMorePage(results.length === 0 ? SEARCHING_PAGE_SIZE : pageSize);
     }
-  }, [
-    loadMorePage,
-    maxAutomaticLoads,
-    readsWholeList,
-    results.length,
-    signature,
-    status,
-    targetCount,
-  ]);
+  }, [loadMorePage, maxAutomaticLoads, readsWholeList, results.length, signature, status, readTo]);
 
   const loadMore = () => {
     automaticLoadsRef.current = { count: 0, signature };
@@ -191,7 +186,7 @@ function usePaginationControl(
     awaitingRows: status === "LoadingFirstPage" || (results.length === 0 && status !== "Exhausted"),
     canLoadMore: status === "CanLoadMore" && !isReadingOn,
     isLoadingMore: status === "LoadingMore" || isReadingOn,
-    loadedCount: results.length,
+    loadedCount: shownCount,
     loadMore,
     status,
     wholeList: wholeListState(hasMoreOfAll, isReadingOn),
@@ -829,7 +824,7 @@ function useTravellerWorkspaceData(
   );
   const searchedRows = useRowsDuringSearch({
     request: rowsRequestOf(context),
-    rows: loadedResults(page),
+    rows: loadedResults(page)?.slice(0, pagination.loadedCount),
     // Hotels keeps its travellers together with its other lists.
     scope: searchedRowsScope(
       context,

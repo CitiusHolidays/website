@@ -338,6 +338,7 @@ function LoadingPanel({ columnCount, rowCount }: { columnCount: number; rowCount
 
 function BulkActionBar({
   disabled,
+  offPageLabels,
   selectedCount,
   entityLabel,
   onDeleteSelected,
@@ -345,6 +346,8 @@ function BulkActionBar({
 }: {
   disabled: boolean;
   entityLabel: string;
+  /** The ticked rows that the page does not show, by name, so nobody is deleted unseen. */
+  offPageLabels: string[];
   onClear: () => void;
   onDeleteSelected: () => boolean | Promise<boolean | undefined> | undefined;
   selectedCount: number;
@@ -382,6 +385,14 @@ function BulkActionBar({
           Hold to delete selected
         </HoldToDeleteButton>
       </div>
+      {offPageLabels.length > 0 ? (
+        <section
+          aria-label="Selected, not on this page"
+          className="max-h-[40dvh] w-full overflow-y-auto text-[length:var(--portal-meta-size)] text-brand-dark"
+        >
+          {offPageLabels.length} selected, not on this page: {offPageLabels.join(", ")}
+        </section>
+      ) : null}
     </div>
   );
 }
@@ -747,9 +758,10 @@ function columnsMenuFor<Row extends PortalDataRow>({
 function selectedRowsBar<Row extends PortalDataRow>({
   entityLabel,
   onBulkDelete,
+  rowLabel,
   rowsUpdating,
   table,
-}: Pick<SelectableDataTableProps<Row>, "onBulkDelete"> & {
+}: Pick<SelectableDataTableProps<Row>, "onBulkDelete" | "rowLabel"> & {
   entityLabel: string;
   rowsUpdating: boolean;
   table: PortalTanStackEquivalenceModel<Row>;
@@ -762,6 +774,7 @@ function selectedRowsBar<Row extends PortalDataRow>({
     <BulkActionBar
       disabled={rowsUpdating}
       entityLabel={entityLabel}
+      offPageLabels={table.selectedOffPage.map((row) => selectionLabelFor(row, rowLabel))}
       onClear={table.clearSelection}
       onDeleteSelected={() =>
         rowsUpdating || !onBulkDelete ? false : table.deleteSelected(onBulkDelete)
@@ -904,7 +917,9 @@ export function SelectableDataTable<Row extends PortalDataRow>({
       {slottedMenu}
       <SelectableDataTableFrame
         bulkBar={
-          selectable ? selectedRowsBar({ entityLabel, onBulkDelete, rowsUpdating, table }) : null
+          selectable
+            ? selectedRowsBar({ entityLabel, onBulkDelete, rowLabel, rowsUpdating, table })
+            : null
         }
         cards={
           layout === "table" ? null : (

@@ -136,6 +136,8 @@ export interface PortalTanStackEquivalenceModel<Row extends PortalTanStackRow> {
   pageRange: { from: number; to: number };
   pageRows: Row[];
   selectedIds: string[];
+  /** Ticked rows that are not on the page now: another page was opened, or the rows moved. */
+  selectedOffPage: Row[];
   setPage: (page: number) => void;
   somePageRowsSelected: boolean;
   sort: { columnId: string; direction: PortalSortDirection } | null;
@@ -281,6 +283,9 @@ export function usePortalTanStackTableEquivalence<Row extends PortalTanStackRow>
     table.setPageIndex(Math.min(Math.max(Math.trunc(page), 1), totalPages) - 1);
   };
 
+  const pageRows = table.getPaginatedRowModel().rows;
+  const pageRowIds = new Set(pageRows.map((row) => row.id));
+
   return {
     allPageRowsSelected: table.getIsAllPageRowsSelected(),
     clearSelection: () => table.resetRowSelection(true),
@@ -312,8 +317,12 @@ export function usePortalTanStackTableEquivalence<Row extends PortalTanStackRow>
       from: Math.min((currentPage - 1) * PORTAL_PAGE_SIZE + 1, rows.length),
       to: Math.min(currentPage * PORTAL_PAGE_SIZE, rows.length),
     },
-    pageRows: table.getPaginatedRowModel().rows.map((row) => row.original),
+    pageRows: pageRows.map((row) => row.original),
     selectedIds: table.getSelectedRowIds(),
+    selectedOffPage: table
+      .getSortedRowModel()
+      .rows.filter((row) => row.getIsSelected() && !pageRowIds.has(row.id))
+      .map((row) => row.original),
     setPage,
     somePageRowsSelected: table.getIsSomePageRowsSelected(),
     sort: sorting ? { columnId: sorting.id, direction: sorting.desc ? "desc" : "asc" } : null,
