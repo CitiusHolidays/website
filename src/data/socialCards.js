@@ -59,17 +59,11 @@ export const SOCIAL_CARDS = {
     subline: "Kailash Mansarovar Yatra and aerial darshan, planned by Citius Spiritual Trails.",
   },
   "sacred-bharat": {
-    alt: "Five close-up details from sacred places across India",
-    headline: "Sacred Bharat",
-    // A strip of the five places in the current edition, in quiz order.
-    photos: [
-      "public/images/sacred-bharat/001/amritsar.webp",
-      "public/images/sacred-bharat/001/kedarnath.webp",
-      "public/images/sacred-bharat/001/konark.webp",
-      "public/images/sacred-bharat/001/madurai.webp",
-      "public/images/sacred-bharat/001/varanasi.webp",
-    ],
-    subline: "Five sacred places. One detail each. How many do you recognise?",
+    alt: "Clay lamps lit on dark water, set out like a map of India",
+    headline: "A passport for India’s sacred places",
+    photo: "public/images/sacred-bharat/lamps.webp",
+    position: "top",
+    subline: "Mark where you have been. Each temple or tirtha lights a lamp.",
   },
   services: {
     alt: "Whitewashed churches with blue domes above the sea in Santorini",

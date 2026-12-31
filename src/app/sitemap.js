@@ -84,6 +84,30 @@ export default async function sitemap() {
     {
       changeFrequency: "monthly",
       lastModified: new Date(),
+      priority: 0.6,
+      url: `${baseUrl}/sacred-bharat`,
+    },
+    {
+      changeFrequency: "monthly",
+      lastModified: new Date(),
+      priority: 0.5,
+      url: `${baseUrl}/sacred-bharat/places`,
+    },
+    {
+      changeFrequency: "monthly",
+      lastModified: new Date(),
+      priority: 0.5,
+      url: `${baseUrl}/sacred-bharat/planner`,
+    },
+    {
+      changeFrequency: "monthly",
+      lastModified: new Date(),
+      priority: 0.3,
+      url: `${baseUrl}/sacred-bharat/leaderboard`,
+    },
+    {
+      changeFrequency: "monthly",
+      lastModified: new Date(),
       priority: 0.5,
       url: `${baseUrl}/services`,
     },

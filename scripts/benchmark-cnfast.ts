@@ -53,8 +53,8 @@ export const CNFAST_BENCHMARK_FIXTURES: BenchmarkFixture[] = [
       { "text-public-paper": true },
       "focus-visible:outline-2",
     ],
-    name: "Sacred Bharat edition choice",
-    source: "src/components/sacredBharat/edition/SacredBharatEdition.js",
+    name: "Sacred Bharat route choice",
+    source: "src/components/sacredBharat/JourneyPlannerPanel.js",
     surface: "Sacred Bharat",
   },
   {
@@ -66,8 +66,8 @@ export const CNFAST_BENCHMARK_FIXTURES: BenchmarkFixture[] = [
       { "text-public-ink": true },
       "hover:bg-public-lime",
     ],
-    name: "Sacred Bharat edition share action",
-    source: "src/components/sacredBharat/edition/SacredBharatEdition.js",
+    name: "Sacred Bharat route action",
+    source: "src/components/sacredBharat/JourneyPlannerPanel.js",
     surface: "Sacred Bharat",
   },
   {
