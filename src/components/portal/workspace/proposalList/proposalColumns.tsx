@@ -104,6 +104,14 @@ export function proposalColumns({
       sortValue: linkedQueryCount,
     },
     {
+      cellClassName: "tabular-nums",
+      hideable: true,
+      id: "job-card",
+      label: "Job Card",
+      render: (row) => row.jobCodes?.join(", ") || null,
+      sortValue: (row) => row.jobCodes?.[0],
+    },
+    {
       // A paragraph, which the record shows whole.
       defaultHidden: true,
       id: "itinerary",

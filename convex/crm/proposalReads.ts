@@ -4,6 +4,7 @@ import { finalOrderOutcome } from "./contractingPipelinePolicy";
 import {
   canEditProposalRecord,
   canSeeDepartmentRecords,
+  canSeeJobCardRecord,
   canSeeProposalRecord,
   canSeeQueryRecord,
   PERMISSIONS,
@@ -214,6 +215,25 @@ export async function ordersUsingProposal(ctx: QueryCtx, proposalId: Id<"proposa
   };
 }
 
+const JOB_CARDS_NAMED = 5;
+
+/** The numbers of the Job Cards opened from this proposal, of those whose query or trip they see. */
+async function jobCodesOf(ctx: QueryCtx, access: PortalAccess, proposalId: Id<"proposals">) {
+  const jobs = await ctx.db
+    .query("jobCards")
+    .withIndex("by_proposalId", (q) => q.eq("proposalId", proposalId))
+    .take(JOB_CARDS_NAMED);
+  const codes = await Promise.all(
+    jobs.map(async (job) => {
+      const query = job.queryId ? await ctx.db.get("queries", job.queryId) : null;
+      const seen =
+        canSeeJobCardRecord(access, job, query) || (query && canSeeQueryRecord(access, query));
+      return seen ? job.jobCode : null;
+    })
+  );
+  return compactPageItems(codes);
+}
+
 async function linkedQueriesWithLinks(ctx: QueryCtx, proposal: Doc<"proposals">) {
   const links = await ctx.db
     .query("proposalQueryLinks")
@@ -387,6 +407,7 @@ export async function handleProposalListPage(
         [],
         canSeeEveryLinkedQuery ? proposal.linkedQueryCount : undefined
       ),
+      jobCodes: await jobCodesOf(ctx, access, proposal._id),
       ...(await proposalPermissions(ctx, access, proposal)),
     };
   });

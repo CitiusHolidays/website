@@ -119,6 +119,7 @@ export const proposalListOutputValidator = v.object({
   hasCollaborators: v.boolean(),
   id: v.id("proposals"),
   itinerarySummary: v.string(),
+  jobCodes: v.optional(v.array(v.string())),
   landCostPerPax: v.number(),
   lastEditedAt: nullableString,
   lastEditedByName: v.string(),

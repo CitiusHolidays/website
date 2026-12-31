@@ -138,13 +138,14 @@ async function openMenu(row) {
 }
 
 describe("Proposals list", () => {
-  test("Shows seven columns and keeps every other fact behind Columns", async () => {
+  test("Shows eight columns, the Job Card among them, and keeps every other fact behind Columns", async () => {
     const view = await mount();
     expect(view.headers()).toEqual([
       "Proposal",
       "Client",
       "Selling/Pax",
       "Queries",
+      "Job Card",
       "Status",
       "Prepared by",
       "Action",
