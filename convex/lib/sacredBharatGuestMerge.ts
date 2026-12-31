@@ -1,7 +1,6 @@
 import type { MutationCtx } from "../_generated/server";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "../crm/lib/e2eOwnership";
-import { resolveCanonicalTempleId } from "./sacredBharatAliases";
-import { normalizeVisitedSet } from "./sacredBharatScoring";
+import { normalizeVisitedSet, resolveCanonicalTempleId } from "./sacredBharatScoring";
 
 export interface WishlistItemInput {
   itemId: string;

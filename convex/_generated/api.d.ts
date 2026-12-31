@@ -432,7 +432,6 @@ import type * as lib_rateLimiterComponent from "../lib/rateLimiterComponent.js";
 import type * as lib_roomTypeValidators from "../lib/roomTypeValidators.js";
 import type * as lib_roomTypes from "../lib/roomTypes.js";
 import type * as lib_runtimeValues from "../lib/runtimeValues.js";
-import type * as lib_sacredBharatAliases from "../lib/sacredBharatAliases.js";
 import type * as lib_sacredBharatGroups from "../lib/sacredBharatGroups.js";
 import type * as lib_sacredBharatGuestMerge from "../lib/sacredBharatGuestMerge.js";
 import type * as lib_sacredBharatInvites from "../lib/sacredBharatInvites.js";
@@ -902,7 +901,6 @@ declare const fullApi: ApiFromModules<{
   "lib/roomTypeValidators": typeof lib_roomTypeValidators;
   "lib/roomTypes": typeof lib_roomTypes;
   "lib/runtimeValues": typeof lib_runtimeValues;
-  "lib/sacredBharatAliases": typeof lib_sacredBharatAliases;
   "lib/sacredBharatGroups": typeof lib_sacredBharatGroups;
   "lib/sacredBharatGuestMerge": typeof lib_sacredBharatGuestMerge;
   "lib/sacredBharatInvites": typeof lib_sacredBharatInvites;

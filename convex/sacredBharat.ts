@@ -6,7 +6,6 @@ import {
   authorizedCustomerIdentityIds,
   ensureCanonicalIdentityLink,
 } from "./lib/customerIdentityAccess";
-import { resolveCanonicalTempleId } from "./lib/sacredBharatAliases";
 import { applyGuestProgressMerge } from "./lib/sacredBharatGuestMerge";
 import { refreshSacredBharatLeaderboardSummary } from "./lib/sacredBharatLeaderboard";
 import {
@@ -14,6 +13,7 @@ import {
   computeScore,
   getLevelForScore,
   normalizeVisitedSet,
+  resolveCanonicalTempleId,
 } from "./lib/sacredBharatScoring";
 import {
   archiveGroupHandler,

@@ -1,7 +1,7 @@
-import { resolveCanonicalTempleId } from "@/data/sacredBharat/templeAliases";
-import { getTempleById, TEMPLES } from "@/data/sacredBharat/temples";
-import { getTrailBySlug } from "@/data/sacredBharat/trails";
+import { SITES } from "@/data/sacredBharat/sites";
+import { getCircuit, getSite, resolveSiteId, sitePoints } from "@/lib/sacredBharat/catalogue";
 import { getTempleJourneyPlan, suggestNextJourneys } from "@/lib/sacredBharat/journeyPlanner";
+import { visitedSites } from "@/lib/sacredBharat/scoring";
 
 /**
  * @param {{
@@ -12,37 +12,35 @@ import { getTempleJourneyPlan, suggestNextJourneys } from "@/lib/sacredBharat/jo
  * }} input
  */
 export function buildSacredBharatPlannerContext(input) {
-  const visited = [
-    ...new Set((input.visitedTempleIds ?? []).map((id) => resolveCanonicalTempleId(id))),
-  ].filter((id) => getTempleById(id));
+  const visited = [...visitedSites(input.visitedTempleIds ?? [])];
 
   const visitedDetails = visited.map((id) => {
-    const temple = getTempleById(id);
-    return temple ? `${temple.name} (${temple.city}, ${temple.points} pts)` : id;
+    const temple = getSite(id);
+    return temple ? `${temple.name} (${temple.place}, ${sitePoints(temple)} pts)` : id;
   });
 
   const focusId = input.focusTempleId
-    ? resolveCanonicalTempleId(input.focusTempleId)
+    ? resolveSiteId(input.focusTempleId)
     : suggestNextJourneys(visited, { limit: 1, trailSlug: input.trailSlug })[0]?.temple?.id;
 
-  const focusTemple = focusId ? getTempleById(focusId) : null;
+  const focusTemple = focusId ? getSite(focusId) : null;
   const focusPlan = focusId ? getTempleJourneyPlan(focusId, visited) : null;
 
-  const trail = input.trailSlug ? getTrailBySlug(input.trailSlug) : null;
+  const trail = input.trailSlug ? getCircuit(input.trailSlug) : null;
   const visitedSet = new Set(visited);
   const trailRemaining = [];
-  for (const id of trail?.templeIds ?? []) {
+  for (const id of trail?.siteIds ?? []) {
     if (visitedSet.has(id)) {
       continue;
     }
-    const name = getTempleById(id)?.name;
+    const name = getSite(id)?.name;
     if (name) {
       trailRemaining.push(name);
     }
   }
 
   return {
-    catalogSize: TEMPLES.length,
+    catalogSize: SITES.length,
     focusPlan,
     focusTemple,
     trail,
@@ -58,14 +56,14 @@ export function buildSacredBharatPlannerContext(input) {
  */
 export function sacredBharatJourneyPlannerSystemPrompt(context) {
   const focusBlock = context.focusTemple
-    ? `Primary planning focus: ${context.focusTemple.name} (${context.focusTemple.city}, ${context.focusTemple.state}) — ${context.focusTemple.points} Temple Points.
-Best season (catalog): ${context.focusTemple.journey?.bestSeason ?? "Oct–Mar"}
-Nearest airport: ${context.focusTemple.journey?.nearestAirport ?? "See regional hub"}
-Mythology: ${context.focusTemple.journey?.mythology ?? ""}`
+    ? `Primary planning focus: ${context.focusTemple.name} (${context.focusTemple.place}, ${context.focusTemple.state}), worth ${context.focusPlan.pointsAvailable} points.
+Best season (our notes): ${context.focusPlan.bestSeason ?? "not recorded, say it should be checked"}
+Nearest airport: ${context.focusPlan.nearestAirport ?? "not recorded, say it should be checked"}
+Background: ${context.focusPlan.background ?? "not recorded"}`
     : "Suggest the highest-impact next sacred site from their unvisited list.";
 
   const trailBlock = context.trail
-    ? `Active trail: ${context.trail.title}. Remaining sites: ${context.trailRemaining.join(", ") || "complete"}.`
+    ? `Active trail: ${context.trail.name}. Remaining sites: ${context.trailRemaining.join(", ") || "complete"}.`
     : "";
 
   return `You are the Sacred Bharat AI Journey Planner for Citius Holidays — India's gamified spiritual travel companion.
@@ -85,8 +83,8 @@ Respond in markdown with these sections (use ## headings):
 ## Mythology & significance
 ## Suggested itinerary (day-by-day)
 ## Nearby sacred places
-## Soul score opportunity
-Mention Temple Points available and any trail/challenge progress they would unlock.
+## Passport points
+Mention the points available and any circuit they would move forward.
 
 End with one sentence inviting them to contact Citius Holidays for a curated pilgrimage quote. Do not invent live prices or guaranteed darshan slots.`;
 }

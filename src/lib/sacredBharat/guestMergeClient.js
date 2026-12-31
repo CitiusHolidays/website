@@ -1,4 +1,4 @@
-import { resolveCanonicalTempleId } from "../../data/sacredBharat/templeAliases.js";
+import { resolveSiteId } from "./catalogue";
 import { normalizeGuestWishlist } from "./guestStorage";
 
 function hasGuestProgressDraft(draft) {
@@ -21,7 +21,7 @@ export function combineGuestAndServerProgress({
     visitedTempleIds: [
       ...new Set(
         [...serverTempleIds, ...guestTempleIds, ...snapshotTempleIds].flatMap((templeId) => {
-          const canonicalId = resolveCanonicalTempleId(templeId);
+          const canonicalId = resolveSiteId(templeId);
           return canonicalId ? [canonicalId] : [];
         })
       ),

@@ -2,7 +2,10 @@
 
 ## Status
 
-Accepted (2026-07-06)
+Replaced by [ADR 0023](0023-sacred-india-passport-catalogue-and-points.md) on 2026-12-30. The text below is
+kept as the record of the first tracker. None of its points, bonuses or levels apply any more.
+
+Accepted on 2026-07-06.
 
 ## Context
 

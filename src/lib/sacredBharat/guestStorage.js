@@ -1,4 +1,4 @@
-import { resolveCanonicalTempleId } from "../../data/sacredBharat/templeAliases.js";
+import { resolveSiteId } from "./catalogue";
 
 const SACRED_BHARAT_DRAFT_KEY = "citius-sacred-bharat-draft";
 
@@ -6,7 +6,7 @@ function normalizeDraftTempleIds(templeIds) {
   return [
     ...new Set(
       (templeIds ?? []).flatMap((id) => {
-        const resolved = resolveCanonicalTempleId(id);
+        const resolved = resolveSiteId(id);
         return resolved ? [resolved] : [];
       })
     ),
@@ -20,7 +20,7 @@ export function normalizeGuestWishlist(items) {
       return [];
     }
     const itemId = String(item.itemId ?? "").trim();
-    const canonicalItemId = item.itemType === "temple" ? resolveCanonicalTempleId(itemId) : itemId;
+    const canonicalItemId = item.itemType === "temple" ? resolveSiteId(itemId) : itemId;
     if (!canonicalItemId) {
       return [];
     }

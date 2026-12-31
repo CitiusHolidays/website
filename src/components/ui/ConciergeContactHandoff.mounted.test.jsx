@@ -334,7 +334,7 @@ describe("Concierge contact handoff", () => {
       "Your Soul Score, progress, wishlist, and AI journey text are not attached."
     );
     expect(view.container.querySelector('input[name="destination"]').value).toBe(
-      "Kashi Vishwanath & Varanasi, Uttar Pradesh"
+      "Kashi Vishwanath Temple, Uttar Pradesh"
     );
 
     const setValue = (name, value) => {

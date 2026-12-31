@@ -13,8 +13,8 @@ describe("Sacred Bharat inbound intent context", () => {
     });
     expect(context).toEqual({ entryPoint: "journey_planner", templeId: "kashi-vishwanath" });
     expect(describeSacredBharatIntentContext(context)).toEqual({
-      destination: "Kashi Vishwanath & Varanasi, Uttar Pradesh",
-      label: "Journey Planner · Kashi Vishwanath & Varanasi",
+      destination: "Kashi Vishwanath Temple, Uttar Pradesh",
+      label: "Journey Planner · Kashi Vishwanath Temple",
     });
   });
 

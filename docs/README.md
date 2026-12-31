@@ -102,7 +102,8 @@ provider or production proof.
 
 ## Architecture decisions
 
-- [ADR 0003: Sacred Bharat weighted scoring](adr/0003-sacred-bharat-weighted-temple-scoring.md).
+- [ADR 0003: Sacred Bharat weighted scoring](adr/0003-sacred-bharat-weighted-temple-scoring.md) (replaced by 0023).
+- [ADR 0023: Sacred India passport catalogue and points](adr/0023-sacred-india-passport-catalogue-and-points.md).
 - [ADR 0004: TypeScript-first Effect adoption](adr/0004-typescript-first-effect-adoption.md).
 - [ADR 0005: Playwright CRM interaction tests](adr/0005-playwright-crm-interaction-tests.md).
 - [ADR 0006: Shared commercial files](adr/0006-share-commercial-files-through-linked-records.md).

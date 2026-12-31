@@ -1,7 +1,5 @@
-import { resolveCanonicalTempleId } from "@/data/sacredBharat/templeAliases";
-import { getTempleById } from "@/data/sacredBharat/temples";
-import { getTrailBySlug } from "@/data/sacredBharat/trails";
 import { isRuntimeObject, isRuntimeString } from "../runtimeValues";
+import { getCircuit, getSite } from "./catalogue";
 
 export const SACRED_BHARAT_ENTRY_POINTS = Object.freeze({
   JOURNEY_PLANNER: "journey_planner",
@@ -13,18 +11,14 @@ export function normalizeSacredBharatIntentContext(input) {
     return null;
   }
   if (input.entryPoint === SACRED_BHARAT_ENTRY_POINTS.JOURNEY_PLANNER) {
-    const templeId = resolveCanonicalTempleId(
-      isRuntimeString(input.templeId) ? input.templeId.trim() : ""
-    );
-    return getTempleById(templeId)
-      ? { entryPoint: SACRED_BHARAT_ENTRY_POINTS.JOURNEY_PLANNER, templeId }
+    const site = isRuntimeString(input.templeId) ? getSite(input.templeId) : null;
+    return site
+      ? { entryPoint: SACRED_BHARAT_ENTRY_POINTS.JOURNEY_PLANNER, templeId: site.id }
       : null;
   }
   if (input.entryPoint === SACRED_BHARAT_ENTRY_POINTS.TRAIL) {
-    const trailSlug = isRuntimeString(input.trailSlug) ? input.trailSlug.trim() : "";
-    return getTrailBySlug(trailSlug)
-      ? { entryPoint: SACRED_BHARAT_ENTRY_POINTS.TRAIL, trailSlug }
-      : null;
+    const circuit = isRuntimeString(input.trailSlug) ? getCircuit(input.trailSlug) : null;
+    return circuit ? { entryPoint: SACRED_BHARAT_ENTRY_POINTS.TRAIL, trailSlug: circuit.id } : null;
   }
   return null;
 }
@@ -35,7 +29,7 @@ export function describeSacredBharatIntentContext(context) {
     return null;
   }
   if (normalized.entryPoint === SACRED_BHARAT_ENTRY_POINTS.JOURNEY_PLANNER) {
-    const temple = getTempleById(normalized.templeId);
+    const temple = getSite(normalized.templeId);
     return temple
       ? {
           destination: `${temple.name}, ${temple.state}`,
@@ -43,6 +37,6 @@ export function describeSacredBharatIntentContext(context) {
         }
       : null;
   }
-  const trail = getTrailBySlug(normalized.trailSlug);
-  return trail ? { destination: trail.title, label: `Trail · ${trail.title}` } : null;
+  const circuit = getCircuit(normalized.trailSlug);
+  return circuit ? { destination: circuit.name, label: `Trail · ${circuit.name}` } : null;
 }

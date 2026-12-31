@@ -67,7 +67,7 @@ describe("Mounted Sacred Bharat Journey Planner handoff", () => {
     expect(container.querySelector("form")).toBeNull();
     await act(async () => handoffButton.click());
     expect(container.querySelector('input[name="destination"]')?.value).toBe(
-      "Tirumala Venkateswara, Andhra Pradesh"
+      "Kailash Mansarovar, Tibet Autonomous Region, China"
     );
 
     await act(async () => root.unmount());
