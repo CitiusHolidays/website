@@ -92,9 +92,10 @@ credit. Every site and script that uses the same account shares them.
   `fallback: true` on most telemetry rows. `bun run ai:models-check` names the missing model from
   the public catalogue, without a key or a request. Run it before each release and when fallbacks
   rise.
-- **Choosing a replacement.** Try it with the real instructions and `reasoning.effort: "none"`. On
-  2026-12-31 `glm-5.3`, `intellect-4` and `flint-v1.1` refused that setting, and `gemma-4-31b` was
-  too busy to answer.
+- **Choosing a replacement.** Only NVIDIA models: the privacy policy names NVIDIA as the company that
+  receives what visitors type, and a test holds the two together. Another company needs the owner's
+  approval and new policy text first. Try the model with the real instructions and
+  `reasoning.effort: "none"`; some models refuse that setting.
 - **The allowance is used up.** No other model is tried. The visitor gets the office numbers and the
   contact button at once, and telemetry says `finishReason: "free-allowance-used-up"`.
 

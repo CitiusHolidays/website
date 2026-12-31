@@ -13,7 +13,7 @@ const PUBLISHED_DATE = /^\d{1,2} [A-Z][a-z]+ 20\d{2}$/;
 const PRIVACY_LINK_REFERENCE = /privacyPolicyLink, "\."\)/g;
 
 /** The name each OpenRouter model prefix goes by in the policy. */
-const AI_COMPANIES = { google: "Google", nvidia: "NVIDIA", openai: "OpenAI", "z-ai": "Z.ai" };
+const AI_COMPANIES = { nvidia: "NVIDIA" };
 
 function sectionText(section) {
   return [
@@ -215,12 +215,23 @@ describe("Privacy Policy", () => {
       expect(policyText).toContain(company);
     }
     const prefixes = new Set(
-      AI_RUNTIME_POLICIES.concierge.models.map((model) => model.split("/")[0])
+      Object.values(AI_RUNTIME_POLICIES).flatMap(({ models }) =>
+        models.map((model) => model.split("/")[0])
+      )
     );
     expect([...prefixes].toSorted()).toEqual(Object.keys(AI_COMPANIES).toSorted());
     for (const company of Object.values(AI_COMPANIES)) {
       expect(policyText).toContain(company);
     }
+  });
+
+  test("names no AI company that no longer receives anything", () => {
+    expect(policyText).not.toContain("Z.ai");
+    expect(policyText).not.toContain("OpenAI");
+    // Google still provides sign-in and Google Drive, so only the AI chat section is checked for it.
+    const chat = privacyPolicy.content.find(({ heading }) => heading.endsWith("AI chat"));
+    expect(sectionText(chat)).toContain("NVIDIA");
+    expect(sectionText(chat)).not.toContain("Google");
   });
 
   test("is reachable from the footer and from the Terms and Billing references", () => {

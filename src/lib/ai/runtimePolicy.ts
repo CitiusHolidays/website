@@ -2,15 +2,15 @@ const AI_ROUTE_BUDGET_MS = 60_000;
 
 /**
  * The first is the owner's choice. The others stand in for it. All of them answered on 2026-12-31
- * with these instructions and kept to the limits; the first words came after 0.2 s, 0.3 s, 0.9 s and
- * 0.5 s, and the last one pauses for over a second. They come from two makers, so one maker's bad
- * day is not ours. `bun run ai:models-check` says when one is no longer free.
+ * with these instructions and kept to the limits; the first words came after 0.2 s, 0.3 s and 0.5 s,
+ * and the last one pauses for over a second. All are NVIDIA's, because the privacy policy names the
+ * companies that receive what visitors type. `bun run ai:models-check` says when one is no longer
+ * free.
  */
 export const AI_MODELS = [
   "nvidia/nemotron-3.5-super-vl:free",
   "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
   "nvidia/nemotron-3.5-lightning:free",
-  "particle-ai/particle-1:free",
   "nvidia/nemotron-3-ultra-550b-a55b:free",
 ] as const;
 
