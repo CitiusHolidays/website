@@ -95,6 +95,24 @@ const SPACES = /\s+/g;
 /** A passport number as compared, hashed and shortened: in capitals, with no spaces at all. */
 export const normalizePassportNumber = (number: string) => number.replace(SPACES, "").toUpperCase();
 
+const SEPARATORS = /[\s\p{Pd}]/gu;
+const POSSIBLE_NUMBER = /^(?=.*\d)[A-Z0-9]{5,15}$/i;
+/**
+ * Words for "not yet" in the place of a passport number, also with a date or digits beside them. The
+ * short ones count only as a word of their own, because a number can begin with the same letters.
+ */
+const NOT_YET =
+  /(?<![A-Z0-9])(?:N\W?A|NIL|NONE|SAME|TBA|TBC)(?![A-Z0-9])|APPLIED|AWAIT|FOLLOW|PENDING|SHARED/i;
+
+/**
+ * Whether a text can be the number of a passport, of any country: 5 to 15 letters and digits without
+ * the spaces and dashes, at least one of them a digit, and no word for "not yet". "N/A" or "To be
+ * shared" is kept as staff wrote it, and counts as no passport. It decides only what counts, and
+ * refuses nothing.
+ */
+export const canBePassportNumber = (text: string) =>
+  POSSIBLE_NUMBER.test(text.replace(SEPARATORS, "")) && !NOT_YET.test(text);
+
 /** The last four characters of a number, stored in the clear beside its hash. */
 export const passportLastFour = (number: string) => normalizePassportNumber(number).slice(-4);
 
