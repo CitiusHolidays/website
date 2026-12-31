@@ -42,18 +42,25 @@ async function sample(name: string) {
   return { attachments, html, subject: email.subject, text: email.text };
 }
 
+export function readRequest(args: readonly string[]) {
+  const { help, values } = parseCliArguments(args, CLI);
+  const to = String(values.to ?? "");
+  // The parser keeps the last of two, which could be a forgotten address.
+  const addresses = args.filter((arg) => arg === "--to" || arg.startsWith("--to="));
+  if (!(help || (addresses.length === 1 && ONE_ADDRESS.test(to)))) {
+    throw new Error("Give one address: --to you@example.com");
+  }
+  return { help, send: values.send === true, to };
+}
+
 async function main() {
-  const { help, values } = parseCliArguments(process.argv.slice(2), CLI);
+  const { help, send, to } = readRequest(process.argv.slice(2));
   if (help) {
     console.log(formatCliHelp(CLI));
     return;
   }
-  const to = String(values.to ?? "");
-  if (!ONE_ADDRESS.test(to)) {
-    throw new Error("Give one address: --to you@example.com");
-  }
   const samples = await Promise.all(FOUR_SAMPLES.map(sample));
-  if (!values.send) {
+  if (!send) {
     for (const { attachments, html, subject } of samples) {
       console.log(`${subject} (${html.length} characters, ${attachments.length} pictures)`);
     }
