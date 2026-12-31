@@ -125,13 +125,13 @@ export async function forgetHeldTraveller(
       .withIndex("by_wrongAccountOf", (q) => q.eq("wrongAccountOf", travellerId))
       .collect(),
   ]);
+  const forgotten = { travellerId: undefined, wrongAccountOf: undefined };
+  const change = reasons
+    ? { ...forgotten, givenBackReason: undefined, takenReason: "" }
+    : forgotten;
   await Promise.all(
     [...held, ...wrongAccount].map((hold) =>
-      ctx.db.patch("customerTripAccessHolds", hold._id, {
-        travellerId: undefined,
-        wrongAccountOf: undefined,
-        ...(reasons ? { givenBackReason: undefined, takenReason: "" } : {}),
-      })
+      ctx.db.patch("customerTripAccessHolds", hold._id, change)
     )
   );
 }
