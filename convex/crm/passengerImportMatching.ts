@@ -14,7 +14,7 @@ import {
   SAME_NAME_GUESTS_MESSAGE,
 } from "./importWorkerPolicy";
 import { storedLastFours } from "./lib/passportFields";
-import { fullNameKey, sameTravellerName, sharedNameKeys } from "./lib/travellerNames";
+import { fullNameKey, nameWordsKey, sameTravellerName, sharedNameKeys } from "./lib/travellerNames";
 import type { IntroducedPassport } from "./passengerImportOperations";
 import { readPassportPayload } from "./passportDetailsWrite";
 import { normalizeContact, normalizeIsoDate } from "./travellerGuardianPolicy";
@@ -230,7 +230,8 @@ function guestsOfName(index: GuestIndex, person: SheetPerson) {
     guests.length === 1 &&
     (hasFullName(only) ||
       only === keyed ||
-      // Either order of the parts is the name. Another number then still needs the birth date (fitOf).
+      // The same words in any order are the name. Birth date and phone then say whether it is them.
+      nameWordsKey(only) === nameWordsKey(person) ||
       fitsByNameParts({ ...person, passportNumberHash: undefined }, only));
   return { meant: isMeant ? only : null, named: guests };
 }
@@ -287,13 +288,14 @@ const isAnotherPerson = ({ birthDate, phone }: Likeness) =>
 
 /**
  * How well a row fits the guest it has the name of: null when they are two people. Another passport
- * number says so, but the same name and birth date with a new passport are one traveller.
+ * number says so, but the same name and birth date with a new passport are one traveller, and so are the
+ * same name and phone when no birth date tells: the saved number stays until somebody takes the sheet's.
  * The only row for the only guest of a name can correct a birth date or a phone, but not both.
  */
 function fitOf(likeness: Likeness, isOnlyRow: boolean) {
   const { birthDate, hasOtherNumber, phone, sameKey } = likeness;
   const isOther = isOnlyRow ? birthDate === false && phone === false : isAnotherPerson(likeness);
-  return isOther || (hasOtherNumber && !birthDate)
+  return isOther || (hasOtherNumber && !(birthDate || (birthDate === null && phone)))
     ? null
     : [birthDate, phone, sameKey].filter(Boolean).length;
 }
@@ -499,10 +501,10 @@ async function editedNameOf(
     : { match: null, refusal: LONGER_NAME_MESSAGE };
 }
 
-/** Whether the row can be this guest with another number: the phone says so, and no birth date tells. */
+/** Whether the row can be this guest with another number: neither birth date nor phone tells. */
 async function mayHaveNewNumber(index: GuestIndex, row: PassengerImportRow, guest: Guest) {
   const { birthDate, hasOtherNumber, phone } = await likenessOf(index, row, guest);
-  return hasOtherNumber && birthDate === null && phone === true;
+  return hasOtherNumber && birthDate === null && phone === null;
 }
 
 async function matchSheetRow(

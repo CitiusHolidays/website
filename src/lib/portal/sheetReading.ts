@@ -91,6 +91,8 @@ export interface SheetRules {
   preferredTabs: readonly string[];
   /** Whether tabs of this kind belong together, so that all of them are read. */
   readsTogether: (plan: TabPlan) => boolean;
+  /** The field of the one unclear column of a tab, when its cells settle what it holds. */
+  settle?: (cells: WorkbookCellValue[], fields: ReadonlySet<string>) => string;
   /** Headings, as keys, that are never matched without asking. */
   unclear: ReadonlySet<string>;
 }
@@ -143,9 +145,9 @@ function lookupKeys(heading: string): string[] {
   const short = headingKey(heading.replace(LEADING_NUMBER, "").replace(IN_BRACKETS, " "));
   const bare = short.replace(REQUIRED_WORD, "").replace(DATE_PATTERN_WORD, "");
   const asOnId = whole.replace(REQUIRED_WORD, "").replace(AS_PER_ID, "");
-  const keys = [whole, short, bare];
-  // "Name as per passport" can only be the person.
-  keys.push(asOnId === "name" && asOnId !== whole ? "fullname" : asOnId);
+  // "Name (as per passport)" can only be the person, so it goes before the bare "name".
+  const isPersonsName = asOnId === "name" && asOnId !== whole;
+  const keys = isPersonsName ? ["fullname"] : [whole, short, bare, asOnId];
   for (const key of keys.slice()) {
     const ofPerson = key.replace(PERSON_WORD, "");
     keys.push(ofPerson === "name" && ofPerson !== key ? "fullname" : ofPerson);
@@ -438,6 +440,12 @@ function matchColumns(index: FieldIndex, headings: string[], rows: WorkbookRow[]
     }
     return decided;
   });
+  const position = unclear.length === 1 ? headings.indexOf(unclear[0]) : NO_HEADINGS;
+  const settled = rules.settle?.(columnCells(rows, position), new Set(fields));
+  if (settled) {
+    fields[position] = settled;
+    unclear.pop();
+  }
   const questions: string[] = [];
   const doubtful = doubtfulDates(index, headings, fields);
   if (doubtful.length > 0) {

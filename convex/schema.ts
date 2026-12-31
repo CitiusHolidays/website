@@ -1007,16 +1007,6 @@ export default defineSchema({
     .index("by_operationId_batchId", ["operationId", "batchId"])
     .index("by_operationId", ["operationId"]),
 
-  // Guests without a passport number whom staff deleted, so that a sheet does not bring them back.
-  // Only a hash of the row that added them is kept. It goes with the Job Card.
-  removedImportGuests: defineTable({
-    importKeyHash: v.string(),
-    jobCardId: v.id("jobCards"),
-    removedAt: v.number(),
-  })
-    .index("by_jobCardId", ["jobCardId"])
-    .index("by_importKeyHash", ["importKeyHash"]),
-
   passengerExportOperations: defineTable({
     attemptCount: v.number(),
     commandId: v.string(),

@@ -301,7 +301,7 @@ Import behavior:
 
 - A present Travel Batch column maps rows to that batch.
 - An absent Travel Batch column preserves an existing traveller batch.
-- A blank Travel Batch value clears the traveller batch.
+- A blank Travel Batch value, or "NA", preserves it too: staff take somebody out of a batch by hand.
 - Modal unbatch sends `travelBatchId: ""`, not `undefined`.
 
 ## Traveller and passenger data
@@ -387,7 +387,7 @@ one name are two people: see
 
 A row with no passport details leaves the stored ones, their check and the passport status alone. The
 same goes for everything else a sheet leaves out or blank: see
-[what a row leaves alone](SPREADSHEET_OPERATIONS.md#what-a-row-leaves-alone).
+[saved values and the sheet's](SPREADSHEET_OPERATIONS.md#saved-values-and-the-sheets).
 
 A staff check marks a traveller's passport verified or in need of a correction
 ([ADR 0022](adr/0022-passport-details-from-the-scan-and-a-staff-check.md)). It goes back to pending
@@ -395,7 +395,9 @@ when a new scan is uploaded, the scan is deleted, a sheet brings another passpor
 traveller's surname, given names or full name changes, whether by an edit, a sheet or a name applied
 from a Drive scan. A sheet or a save that repeats what is stored leaves it as it is.
 
-A sheet never silently loses saved passport details:
+A sheet never silently loses saved passport details. Those that the last upload did not write, or that
+somebody changed or checked since, stay as they are, the number included, until the person uploading
+takes the sheet's. For the others:
 
 - **Another passport number** is a new passport. Its details replace the saved ones.
 - **The same number, or none, for a verified passport** changes nothing. The row says which fields
@@ -407,7 +409,8 @@ A row that also changes the guest's surname, given names or full name ends a ver
 it does to the details. The row says that staff must check the passport again.
 
 The import window lists these rows under **Saved passport details** before the upload, and the
-reconciliation report repeats them after it. They name fields, never values. Typing only some fields
+reconciliation report repeats them after it. They name fields, never values. Details that stay are
+listed under **Different from what is saved** with the last four characters of both numbers. Typing only some fields
 beside a new scan also keeps the others, unless the typed number is another one.
 
 Any passenger-family sheet may carry Parent/Guardian name and contact columns (a second pair such

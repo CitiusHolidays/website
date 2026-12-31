@@ -356,7 +356,7 @@ export function normalizeRoomType(value: WorkbookCellValue, fallback = "Twin"): 
   if (key.includes("family")) {
     return "Family Room";
   }
-  if (key.includes("twin")) {
+  if (key.includes("twin") || key === "twn") {
     return "Twin";
   }
   return fallback;
@@ -385,6 +385,7 @@ export function normalizePaymentType(value: WorkbookCellValue, fallback = "Compa
  * the latter; Not Required is the nearest, because Citius has nothing to do.
  */
 const VISA_WORDS = new Map([
+  ["done", "Approved"],
   ["issued", "Approved"],
   ["selfvisa", "Not Required"],
   ["validvisa", "Approved"],
@@ -905,6 +906,7 @@ const UNCLEAR_NAMES = new Set([
   "clientname",
   "passenger",
   "passengers",
+  "pax",
   "traveller",
   "traveler",
   "guest",
@@ -922,6 +924,27 @@ const LIKELY_COLUMNS: SheetRules["likely"] = [
   [/\bvisa\b/, "visaStatus"],
   [/\bmeal|\bfood|\bdiet/, "foodPreference"],
 ];
+
+/** Two to five words of letters, as a person's name is written. */
+const PERSON_NAME_RE = /^\p{L}[\p{L}.'’-]*(?: \p{L}[\p{L}.'’-]*){1,4}$/u;
+const COMPANY_WORD_RE =
+  /\b(?:agenc(?:y|ies)|and|associates|brothers|bros|co|company|corporation|dealers?|distributors?|enterprises?|group|hardware|industries|limited|llp|ltd|mart|pvt|sales|shop|stores?|suppliers?|traders?|trading|works)\b/i;
+const MOSTLY = 0.9;
+
+/**
+ * Whether the one column headed "Name", "Guest" or the like holds the people of the sheet: nothing
+ * else in it is a name, a passport number stands beside it, and the cells read as persons and
+ * hardly repeat. A company's or a manager's name fails one of these, and staff are asked.
+ */
+function soleNameField(cells: WorkbookCellValue[], fields: ReadonlySet<string>) {
+  const names = cells.map(cellText).filter(Boolean);
+  const isSole = [...NAME_FIELDS].every((field) => !fields.has(field));
+  const arePeople =
+    names.length === cells.length &&
+    names.every((name) => PERSON_NAME_RE.test(name) && !COMPANY_WORD_RE.test(name)) &&
+    new Set(names.map((name) => name.toLowerCase())).size >= names.length * MOSTLY;
+  return isSole && fields.has("passportNumber") && names.length > 0 && arePeople ? "fullName" : "";
+}
 
 function missingName(fields: ReadonlySet<string>, unclear: readonly string[]) {
   if (fields.has("fullName") || (fields.has("surname") && fields.has("givenName"))) {
@@ -955,6 +978,7 @@ const PEOPLE_RULES = {
     "passportExpiryDate",
     "placeOfIssue",
   ]),
+  settle: soleNameField,
   unclear: UNCLEAR_NAMES,
 };
 

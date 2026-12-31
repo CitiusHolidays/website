@@ -401,19 +401,20 @@ describe("A sheet over the guests that the import before this one saved", () => 
     });
     const again = await upload(f);
     const removed = again.preview.filter(({ isRemoved }) => isRemoved);
-    expect(removed.map(({ action }) => action)).toEqual(["refuse", "refuse"]);
+    // Nothing on record knows a guest without a passport number again.
+    expect(removed.map(({ action }) => action)).toEqual(["refuse"]);
     for (const { message } of removed) {
       expect(message).toMatch(REMOVED_ON_A_DAY);
     }
-    expect(counted(again)).toEqual({ created: 0, failed: 2, updated: OLD_ROWS - 2 });
-    expect(counted(await upload(f))).toEqual({ created: 0, failed: 2, updated: OLD_ROWS - 2 });
-    expect(await travellersOf(f)).toHaveLength(OLD_ROWS - 2);
+    expect(counted(again)).toEqual({ created: 1, failed: 1, updated: OLD_ROWS - 2 });
+    expect(counted(await upload(f))).toEqual({ created: 0, failed: 1, updated: OLD_ROWS - 1 });
+    expect(await travellersOf(f)).toHaveLength(OLD_ROWS - 1);
 
     const added = await upload(f, sheet(), ({ id }) =>
       id === removed[0]?.id ? { addRemoved: true } : undefined
     );
-    expect(counted(added)).toMatchObject({ created: 1, failed: 1 });
-    expect(await travellersOf(f)).toHaveLength(OLD_ROWS - 1);
+    expect(counted(added)).toMatchObject({ created: 1, failed: 0 });
+    expect(await travellersOf(f)).toHaveLength(OLD_ROWS);
   });
 
   test("leaves a cancelled guest cancelled, and says so", async () => {
@@ -506,11 +507,17 @@ describe("A sheet over the guests that the import before this one saved", () => 
     expect(log?.message).toContain("75 travellers imported");
   });
 
-  test("asks about another number for the same name and phone when no birth date tells", async () => {
+  test("another number for one name: the phone tells when no birth date does, and else staff are asked", async () => {
     const f = await setup();
     await savedByOldImport(f, "plain");
     const cells = PLAIN_HEADINGS.map((heading) => oldSheetRow(1)[at(heading)]);
     cells[3] = "T8888888";
+    const sameGuest = await upload(f, rowsOfSheet("traveller", [...PLAIN_HEADINGS], cells));
+    expect(shown(sameGuest)).toEqual([
+      ["FamilyB1 Guest1", "Passport number", "****0001", "****8888"],
+    ]);
+    cells[2] = "";
+    cells[3] = "T6666666";
     const asked = await upload(f, rowsOfSheet("traveller", [...PLAIN_HEADINGS], cells));
     expect(counted(asked)).toEqual({ created: 0, failed: 1, updated: 0 });
     expect(messageFor(asked, 0)).toContain("on the Job Card with another passport number");

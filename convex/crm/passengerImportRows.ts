@@ -5,12 +5,12 @@ import { propertiesWhen } from "../lib/runtimeValues";
 import { guestIndexOf, type ImportGuest, readGuestIndex } from "./importGuests";
 import {
   fitsByNameParts,
+  isBatchNamed,
   PassportMergeNeeded,
   previewUpdate,
   processImportRows,
   rowRepeatsGuest,
   summarizeRoomTypesFromRows,
-  travelBatchNamed,
 } from "./importProcessor";
 import { removedGuestMessage, removedRows } from "./importRemovedGuests";
 import type { internalPassengerImportRow } from "./importRowValidators";
@@ -177,10 +177,11 @@ async function introducedPassportsOf(
 }
 
 /** The groups that these rows name and the Job Card does not have, with how many guests name each. */
-async function groupsNotOnJobCard(
+async function groupsOfSheet(
   ctx: QueryCtx,
   jobCardId: Id<"jobCards">,
-  rows: PassengerImportRow[]
+  rows: PassengerImportRow[],
+  scope: TravellerGroupScope
 ) {
   const guests = new Map<string, number>();
   for (const { importKind, travelBatchReference } of rows) {
@@ -190,10 +191,24 @@ async function groupsNotOnJobCard(
     }
   }
   const names = [...guests.keys()];
-  const batches = await Promise.all(names.map((name) => travelBatchNamed(ctx, jobCardId, name)));
-  return names
-    .filter((_name, position) => !batches[position])
-    .map((name) => ({ guests: guests.get(name) ?? 0, name }));
+  if (names.length === 0) {
+    return { groupsNotFound: [], groupsOnJobCard: [] };
+  }
+  const batches = await ctx.db
+    .query("travelBatches")
+    .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
+    .collect();
+  return {
+    groupsNotFound: names
+      .filter((name) => !batches.some((batch) => isBatchNamed(batch, name)))
+      .map((name) => ({ guests: guests.get(name) ?? 0, name })),
+    groupsOnJobCard: batches
+      .filter(({ _id }) => travellerInGroupScope(scope, { travelBatchId: _id }))
+      .map(({ batchCode, destination, travelStartDate }) => ({
+        code: batchCode,
+        label: [batchCode, destination, travelStartDate].filter(Boolean).join(", "),
+      })),
+  };
 }
 
 export async function previewPassengerImportRowsHandler(
@@ -252,13 +267,13 @@ export async function previewPassengerImportRowsHandler(
   if (unopenedGuests.length > 0) {
     return { guestsWithNumberOnSheet: [], roomSummary: {}, rows: [], unopenedGuests };
   }
-  const [removed, groupsNotFound] = await Promise.all([
+  const [removed, groups] = await Promise.all([
     removedRows(
       ctx,
       jobCardId,
       args.rows.filter((_row, position) => !(matches[position].match || matches[position].refusal))
     ),
-    groupsNotOnJobCard(ctx, jobCardId, args.rows),
+    groupsOfSheet(ctx, jobCardId, args.rows, scope),
   ]);
   const results = await Promise.all(
     args.rows.map(async (row, position) => {
@@ -304,7 +319,7 @@ export async function previewPassengerImportRowsHandler(
     })
   );
   return {
-    groupsNotFound,
+    ...groups,
     guestsWithNumberOnSheet,
     roomSummary: summarizeRoomTypesFromRows(args.rows),
     rows: results,

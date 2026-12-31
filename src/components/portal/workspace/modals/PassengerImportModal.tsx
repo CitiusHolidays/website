@@ -29,6 +29,7 @@ import { Badge } from "../portalWorkspaceListUi";
 import { ImportChoiceList, isPicked, NO_PICKS } from "./ImportChoiceList";
 import { ImportReconciliationModal } from "./ImportReconciliationModal";
 import { RoomSummaryPanel } from "./RoomSummaryPanel";
+import { type JobCardGroup, type SheetGroup, SheetGroups } from "./SheetGroups";
 import { SheetReadingPanel } from "./SheetReadingPanel";
 import {
   type ImportPicks,
@@ -94,7 +95,8 @@ export interface PassengerImportModalProps {
     jobCardId: Id<"jobCards">;
     rows: ReturnType<typeof toPassengerImportInput>[];
   }) => Promise<{
-    groupsNotFound?: { guests: number; name: string }[];
+    groupsNotFound?: SheetGroup[];
+    groupsOnJobCard?: JobCardGroup[];
     roomSummary?: Record<string, number>;
     rows?: SpreadsheetImportPreviewRow[];
   }>;
@@ -112,6 +114,30 @@ const IMPORT_ACTION = {
 } as const;
 
 type ImportAction = keyof typeof IMPORT_ACTION;
+
+/** The rows with the Job Card's own group where the person uploading said which it is. */
+function rowsInGroups(rows: SpreadsheetImportPreviewRow[], groupChoices: Record<string, string>) {
+  return rows.map((row) => {
+    const code = groupChoices[row.travelBatchReference ?? ""];
+    return code ? { ...row, travelBatchReference: code } : row;
+  });
+}
+
+/** The groups to decide about: those not found, and those already decided, which are found now. */
+function sheetGroupsOf(
+  rows: SpreadsheetImportPreviewRow[],
+  groupChoices: Record<string, string>,
+  notFound: SheetGroup[] = []
+): SheetGroup[] {
+  const names = new Set([...Object.keys(groupChoices), ...notFound.map(({ name }) => name)]);
+  const guests = new Map<string, number>();
+  for (const { travelBatchReference: name } of rows) {
+    if (name && names.has(name)) {
+      guests.set(name, (guests.get(name) ?? 0) + 1);
+    }
+  }
+  return [...guests].map(([name, count]) => ({ guests: count, name }));
+}
 
 /** What the picks in the window tell the server, by row; saved values stay for every other row. */
 function choicesOf(
@@ -175,6 +201,7 @@ function usePassengerImportModal({
     choices,
     jobCardId,
     fileName,
+    groupChoices,
     parsed,
     preview,
     isParsing,
@@ -186,11 +213,19 @@ function usePassengerImportModal({
   } = importState;
   // What was picked was picked for the guests of the other Job Card.
   const setJobCardId = (value: string) =>
-    patchImportState({ addAgain: NO_PICKS, jobCardId: value, takeSheet: NO_PICKS });
+    patchImportState({
+      addAgain: NO_PICKS,
+      groupChoices: {},
+      jobCardId: value,
+      takeSheet: NO_PICKS,
+    });
+  const chooseGroup = (name: string, code: string) =>
+    patchImportState({ groupChoices: { ...groupChoices, [name]: code }, takeSheet: NO_PICKS });
   const setAddAgain = (picks: ImportPicks) => patchImportState({ addAgain: picks });
   const setTakeSheet = (picks: ImportPicks) => patchImportState({ takeSheet: picks });
 
-  const rows = parsed?.rows || EMPTY_PASSENGER_IMPORT_ROWS;
+  const sheetRows = parsed?.rows || EMPTY_PASSENGER_IMPORT_ROWS;
+  const rows = rowsInGroups(sheetRows, groupChoices);
   const skipped = parsed?.skipped || [];
   const errors = parsed?.errors || [];
   const previewRows = preview?.rows || EMPTY_PASSENGER_IMPORT_ROWS;
@@ -238,7 +273,7 @@ function usePassengerImportModal({
   useEffect(() => {
     let cancelled = false;
     async function runPreview() {
-      const importRows = (parsed?.rows || []).map(toPassengerImportInput);
+      const importRows = rowsInGroups(parsed?.rows || [], groupChoices).map(toPassengerImportInput);
       if (!(open && jobCardId) || importRows.length === 0) {
         dispatchImport({ patch: { isPreviewing: false, preview: null }, type: "patch" });
         return;
@@ -272,7 +307,7 @@ function usePassengerImportModal({
     return () => {
       cancelled = true;
     };
-  }, [open, jobCardId, parsed, previewPassengerImport, dispatchImport]);
+  }, [open, jobCardId, parsed, groupChoices, previewPassengerImport, dispatchImport]);
 
   const handleFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -284,6 +319,7 @@ function usePassengerImportModal({
       choices: NO_SHEET_CHOICES,
       error: "",
       fileName: file.name,
+      groupChoices: {},
       isParsing: true,
       parsed: null,
       preview: null,
@@ -371,6 +407,7 @@ function usePassengerImportModal({
   return {
     addAgain,
     choices,
+    chooseGroup,
     chooseReading,
     closeReconciliation,
     createCount,
@@ -379,6 +416,7 @@ function usePassengerImportModal({
     errors,
     fileLabel,
     fileName,
+    groupChoices,
     handleCommit,
     handleFile,
     importProgress,
@@ -403,6 +441,7 @@ function usePassengerImportModal({
     setAddAgain,
     setJobCardId,
     setTakeSheet,
+    sheetGroups: sheetGroupsOf(sheetRows, groupChoices, preview?.groupsNotFound),
     showRoomSummary,
     skipped,
     takeSheet,
@@ -671,17 +710,6 @@ function SavedGuests({ view }: { view: PassengerImportView }) {
   );
 }
 
-/** The groups of the sheet that nobody made yet. */
-function GroupsNotFound({ groups = [] }: { groups?: { guests: number; name: string }[] }) {
-  return groups.length > 0 ? (
-    <FormNote>
-      These groups are not on this Job Card yet:{" "}
-      {groups.map(({ guests, name }) => `${name} (${guests})`).join(", ")}. The guests are saved
-      without a group. Make the groups on the Job Card, then upload the sheet again.
-    </FormNote>
-  ) : null;
-}
-
 function PassengerImportPreview({ view }: { view: PassengerImportView }) {
   const { createCount, errors, isPreviewing, preview, refusedCount, rows, skipped, updateCount } =
     view;
@@ -710,7 +738,12 @@ function PassengerImportPreview({ view }: { view: PassengerImportView }) {
       />
       {isKnown ? (
         <>
-          <GroupsNotFound groups={preview?.groupsNotFound} />
+          <SheetGroups
+            chosen={view.groupChoices}
+            groups={view.sheetGroups}
+            onChoose={view.chooseGroup}
+            onJobCard={preview?.groupsOnJobCard ?? []}
+          />
           <SavedGuests view={view} />
         </>
       ) : null}
@@ -723,7 +756,7 @@ function PassengerImportPreview({ view }: { view: PassengerImportView }) {
         emptyLabel={view.emptyLabel}
         isPreviewing={isPreviewing}
         previewById={view.previewById}
-        refusedCount={refusedCount}
+        refusedCount={refusedCount + view.leftOutCount}
         rows={rows}
       />
     </EntityModalFieldSection>

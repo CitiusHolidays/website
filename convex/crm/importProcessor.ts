@@ -135,9 +135,6 @@ export async function getOfficeVisibleJob(
 const NOT_KEY_TEXT = /[^a-z0-9]+/g;
 const keyText = (value: string) => value.toLowerCase().replace(NOT_KEY_TEXT, "");
 
-/** Whether an import key names its row by the passport number. */
-export const isNumberedKey = (importKey: string) => importKey.startsWith("passport:");
-
 /** Whether a row's import key says no more than its name: no number, birth date or contact. */
 export const isNameOnlyKey = ({ fullName, importKey }: { fullName: string; importKey: string }) =>
   keyText(importKey) === keyText(fullName);
@@ -209,18 +206,21 @@ function assertRowInGroup(scope: TravellerGroupScope, row: { travelBatchId?: str
 export const flightGroupImportKey = (sheet: string, groupIndex: number) =>
   `${sheet.trim().toLowerCase()}|${groupIndex}`;
 
+/** Whether staff or a sheet mean this Travel Batch by its reference or its code. */
+export function isBatchNamed(batch: Doc<"travelBatches">, name: string) {
+  const key = name.trim().toLowerCase();
+  return [batch.batchReference, batch.batchCode]
+    .filter(Boolean)
+    .some((value) => String(value).trim().toLowerCase() === key);
+}
+
 /** The Job Card's Travel Batch of this name or code. */
-export async function travelBatchNamed(ctx: QueryCtx, jobCardId: Id<"jobCards">, name: string) {
+async function travelBatchNamed(ctx: QueryCtx, jobCardId: Id<"jobCards">, name: string) {
   const batches = await ctx.db
     .query("travelBatches")
     .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
     .collect();
-  const key = name.trim().toLowerCase();
-  return batches.find((batch) =>
-    [batch.batchReference, batch.batchCode]
-      .filter(Boolean)
-      .some((value) => String(value).trim().toLowerCase() === key)
-  );
+  return batches.find((batch) => isBatchNamed(batch, name));
 }
 
 /**

@@ -80,14 +80,18 @@ describe("a row with no passport number", () => {
   });
 });
 
-test("a row with another number than the guest's adds a guest", async () => {
+test("a row with another number than the guest's is a question when nothing else tells", async () => {
   const f = await setup({
     fullName: "ASHA VERMA",
     givenName: "ASHA",
     number: KNOWN_NUMBER,
     surname: "VERMA",
   });
-  expect(await importOne(f, sheetRow("VERMA", "ASHA", "Y7654321"))).toEqual(CREATED);
+  const row = sheetRow("VERMA", "ASHA", "Y7654321");
+  expect(await importOne(f, row)).toMatchObject({ action: "refuse", created: 0 });
+  // Another phone is another person.
+  await f.t.run((ctx) => ctx.db.patch("travellers", f.ids[0], { contactNo: "9000000001" }));
+  expect(await importOne(f, { ...row, contactNo: "9000000002" })).toEqual(CREATED);
 });
 
 describe("guests on one Job Card with the same full name", () => {

@@ -1,14 +1,13 @@
-import type { Doc, Id } from "../_generated/dataModel";
-import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { sha256Hex } from "../lib/customerAppSignIn";
-import { isNumberedKey } from "./importProcessor";
+import type { Id } from "../_generated/dataModel";
+import type { QueryCtx } from "../_generated/server";
 import type { InternalPassengerImportRow } from "./importRows";
 import { passportHashesOf } from "./importWorkerPolicy";
 
 /**
  * A sheet does not bring back a guest whom staff deleted. The import's own receipts name the guest it
- * gave each passport number to; when that guest is gone, staff removed them. For a guest without a
- * number, the deletion leaves a hash of the row that added them.
+ * gave each passport number to; when that guest is gone, staff removed them. A deletion also erases the
+ * guest's details, so it leaves no mark of its own, and a guest without a passport number is not known
+ * again.
  */
 const REMOVED_ON = new Intl.DateTimeFormat("en-GB", {
   dateStyle: "medium",
@@ -16,23 +15,6 @@ const REMOVED_ON = new Intl.DateTimeFormat("en-GB", {
 });
 export const removedGuestMessage = (removedAt: number | null) =>
   `This guest was removed from this Job Card${removedAt === null ? "" : ` on ${REMOVED_ON.format(removedAt)}`}, so the row is not added.`;
-
-const importKeyHash = (jobCardId: Id<"jobCards">, importKey: string) =>
-  sha256Hex(`removed-guest:${jobCardId}:${importKey}`);
-
-export async function rememberRemovedGuest(
-  ctx: MutationCtx,
-  { importKey, jobCardId }: Doc<"travellers">
-) {
-  if (!importKey || isNumberedKey(importKey)) {
-    return;
-  }
-  await ctx.db.insert("removedImportGuests", {
-    importKeyHash: await importKeyHash(jobCardId, importKey),
-    jobCardId,
-    removedAt: Date.now(),
-  });
-}
 
 /** The guests that imports of this Job Card gave each passport number to, by the number's hash. */
 async function guestsGivenNumbers(ctx: QueryCtx, jobCardId: Id<"jobCards">) {
@@ -82,25 +64,13 @@ export async function removedRows(
   const numbered = await guestsGivenNumbers(ctx, jobCardId);
   await Promise.all(
     rows.map(async (row) => {
-      if (row.passportNumberHash) {
-        const ids = passportHashesOf(row).flatMap((numberHash) => [
-          ...(numbered.get(numberHash) ?? []),
-        ]);
-        const guests = await Promise.all(ids.map((id) => ctx.db.get("travellers", id)));
-        const [last] = ids.slice(-1);
-        if (last && guests.every((guest) => guest === null)) {
-          removed.set(row.id, await deletedAt(ctx, last));
-        }
-        return;
-      }
-      const hash = await importKeyHash(jobCardId, row.importKey);
-      const mark = await ctx.db
-        .query("removedImportGuests")
-        .withIndex("by_importKeyHash", (q) => q.eq("importKeyHash", hash))
-        .order("desc")
-        .first();
-      if (mark) {
-        removed.set(row.id, mark.removedAt);
+      const ids = passportHashesOf(row).flatMap((numberHash) => [
+        ...(numbered.get(numberHash) ?? []),
+      ]);
+      const guests = await Promise.all(ids.map((id) => ctx.db.get("travellers", id)));
+      const [last] = ids.slice(-1);
+      if (last && guests.every((guest) => guest === null)) {
+        removed.set(row.id, await deletedAt(ctx, last));
       }
     })
   );

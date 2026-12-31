@@ -86,11 +86,17 @@ export function storedNameKeys(names: TravellerNames) {
 
 /**
  * The keys under which a name on a sheet can be another one: the full name, and both orders of the
- * parts, because a sheet may print either.
+ * parts, because a sheet may print either, or the same words in any order.
  */
 export function sharedNameKeys(names: TravellerNames) {
-  return storedNameKeys(names).add(withoutSpaces(comparable(names.fullName)));
+  return storedNameKeys(names)
+    .add(withoutSpaces(comparable(names.fullName)))
+    .add(nameWordsKey(names));
 }
+
+/** The words of a full name in one order, so that "Paul Brook" and "BROOK PAUL" are one key. */
+export const nameWordsKey = ({ fullName }: Pick<TravellerNames, "fullName">) =>
+  comparable(fullName).split(" ").sort().join(" ");
 
 /** The keys a sheet row looks a guest up by; none unless it has a surname and given names. */
 export function sheetNameKeys(names: TravellerNames) {

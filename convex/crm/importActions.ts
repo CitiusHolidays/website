@@ -120,7 +120,12 @@ export const previewPassengerImport = action({
     }
 
     return {
-      groupsNotFound: batchResults.flatMap((result) => result.groupsNotFound ?? []),
+      groupsNotFound: batchResults.flatMap((result) =>
+        "groupsNotFound" in result ? result.groupsNotFound : []
+      ),
+      groupsOnJobCard: batchResults.flatMap((result) =>
+        "groupsOnJobCard" in result ? result.groupsOnJobCard : []
+      ),
       roomSummary,
       rows: batchResults.flatMap((result) =>
         result.rows.map(({ basis: _basis, sameNameTravellerIds: _sameName, ...row }) =>

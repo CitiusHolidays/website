@@ -42,6 +42,8 @@ interface PassengerImportState {
   choices: SheetChoices;
   error: string;
   fileName: string;
+  /** The Job Card's group for each group of the sheet that has another name there. */
+  groupChoices: Record<string, string>;
   importProgress: { current: number; label?: string; total: number } | null;
   isParsing: boolean;
   isPreviewing: boolean;
@@ -50,6 +52,7 @@ interface PassengerImportState {
   parsed: PassengerSheetResult | null;
   preview: {
     groupsNotFound?: { guests: number; name: string }[];
+    groupsOnJobCard?: { code: string; label: string }[];
     roomSummary?: Record<string, number>;
     rows?: SpreadsheetImportPreviewRow[];
   } | null;
@@ -64,6 +67,7 @@ export const PASSENGER_IMPORT_INITIAL: PassengerImportState = {
   choices: NO_SHEET_CHOICES,
   error: "",
   fileName: "",
+  groupChoices: {},
   importProgress: null,
   isParsing: false,
   isPreviewing: false,

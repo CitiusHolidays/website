@@ -22,6 +22,8 @@ const valueDifferenceValidator = v.object({
   seen: v.string(),
   sheet: v.string(),
 });
+/** The Job Card's own groups, to choose from when the sheet calls them something else. */
+const groupsOnJobCardValidator = v.array(v.object({ code: v.string(), label: v.string() }));
 const groupsNotFoundValidator = v.array(v.object({ guests: v.number(), name: v.string() }));
 
 const importPreviewRowFields = {
@@ -42,12 +44,14 @@ const importPreviewRowFields = {
 export const passengerImportPreviewResultValidator = v.object({
   /** Groups of a traveller master that are not Travel Batches of the Job Card. */
   groupsNotFound: groupsNotFoundValidator,
+  groupsOnJobCard: groupsOnJobCardValidator,
   roomSummary: v.record(v.string(), v.number()),
   rows: v.array(v.object(importPreviewRowFields)),
 });
 /** The preview as the import itself reads it, with how each row found its guest. */
 export const passengerImportMatchesValidator = v.object({
   groupsNotFound: v.optional(groupsNotFoundValidator),
+  groupsOnJobCard: v.optional(groupsOnJobCardValidator),
   guestsWithNumberOnSheet: v.array(v.id("travellers")),
   roomSummary: v.record(v.string(), v.number()),
   rows: v.array(

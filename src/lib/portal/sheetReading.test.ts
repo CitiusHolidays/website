@@ -372,6 +372,80 @@ describe("Sheets as companies send them", () => {
   });
 });
 
+describe("Headings that need no question", () => {
+  const PEOPLE = [
+    ["Asha Verma", "A1000001"],
+    ["Ravi K. Shah", "A1000002"],
+  ];
+  test.each(["Name (as per passport)", "Name", "Guest", "Passenger", "Traveller", "Pax"])(
+    "%s beside a passport number is the person",
+    async (heading) => {
+      const { reading, rows } = await traveller({
+        Sheet1: [[heading, "Passport No"], ...PEOPLE],
+      });
+      expect(rows.map(nameOf)).toEqual(["Asha Verma", "Ravi K. Shah"]);
+      expect(reading.tabs[0]?.questions).toEqual([]);
+    }
+  );
+
+  test("Still asks when the cells are companies, repeat, or stand beside no passport", async () => {
+    const asked = async (rows: string[][]) =>
+      (await traveller({ Sheet1: rows })).reading.tabs[0]?.questions.length;
+    expect(
+      await asked([
+        ["Name", "Passport No"],
+        ["Verma Traders", "A1"],
+        ["Shah & Sons", "A2"],
+      ])
+    ).toBe(1);
+    expect(
+      await asked([
+        ["Name", "Passport No"],
+        ["Asha Verma", "A1"],
+        ["Asha Verma", "A2"],
+      ])
+    ).toBe(1);
+    expect(
+      await asked([
+        ["Name", "City"],
+        ["Asha Verma", "Pune"],
+        ["Ravi Shah", "Pune"],
+      ])
+    ).toBe(1);
+  });
+
+  test("Group and Batch are the trip's groups; both at once are a question", async () => {
+    const sheet = (...groups: string[]) =>
+      traveller({
+        Sheet1: [
+          ["Full Name", ...groups],
+          ["Asha Verma", ...groups.map((_, at) => `B${at + 1}`)],
+        ],
+      });
+    const read = await Promise.all(["Group", "Group No", "Batch"].map((heading) => sheet(heading)));
+    expect(read.map(({ rows }) => rows[0]?.travelBatchReference)).toEqual(["B1", "B1", "B1"]);
+    expect((await sheet("Group", "Batch")).reading.tabs[0]?.questions.join()).toContain(
+      "could both be"
+    );
+  });
+
+  test("1st Name, Employee Passport, TWN and Done are known", async () => {
+    const { rows } = await traveller({
+      Sheet1: [
+        ["1st Name", "Last Name", "Employee Passport", "Room", "Visa Status"],
+        ["Asha", "Verma", "A1000001", "TWN", "Done"],
+      ],
+    });
+    expect(rows[0]).toMatchObject({
+      givenName: "Asha",
+      roomType: "Twin",
+      surname: "Verma",
+      visaStatus: "Approved",
+    });
+    expect(rows[0]?.passport.number).toBe("A1000001");
+  });
+});
+
 describe("Faults that staff met on the live site", () => {
   const TEMPLATE = ["SURNAME", "GIVEN NAME", "Dealer Name", "Gender", "Passport Number"];
 

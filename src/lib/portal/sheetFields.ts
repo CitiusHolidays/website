@@ -76,6 +76,7 @@ const SURNAME: SheetField = {
 const GIVEN_NAME: SheetField = {
   also: [
     "given",
+    "1stname",
     "first",
     "givennames",
     "firstnames",
@@ -141,6 +142,9 @@ const CONTACT_ALSO = [
 ];
 const PASSPORT_NUMBER_ALSO = [
   "passport",
+  "employeepassport",
+  "employeepassportno",
+  "employeepassportnumber",
   "passportnos",
   "passportnumbers",
   "passportid",
