@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { boundStoredMessages, messagesToSend } from "./useChatbotConversation";
+import { messagesToSend } from "./chatbotStream";
+import { boundStoredMessages } from "./useChatbotConversation";
 
 describe("Chat history persistence bounds", () => {
   test("Keeps only the most recent messages and caps part text", () => {
@@ -50,6 +51,14 @@ describe("What a question sends to the server", () => {
       role: index % 2 === 0 ? "user" : "assistant",
       terminalState: "complete",
     }));
+  test("Keeps the half answer when asking for the rest of it", () => {
+    const half = { id: "half", parts: [{ text: "Goa is", type: "text" }], role: "assistant" };
+    const sent = messagesToSend([...conversation(21), half]);
+    expect(sent.length).toBeLessThanOrEqual(20);
+    expect(sent[0].role).toBe("user");
+    expect(sent.at(-1).id).toBe("half");
+  });
+
   const sentIds = (messages) => messagesToSend(messages).map(({ id }) => id);
 
   test("sends a short conversation whole, as plain text", () => {
