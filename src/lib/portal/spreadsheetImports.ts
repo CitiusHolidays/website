@@ -165,8 +165,16 @@ interface TemplateRowBaseInput {
   sourceRowNumber: number;
 }
 
+// People on a tab like "Late Dropouts" are not travelling, so it is never read by itself. A tab such
+// as "Final excl dropouts" is the list of those who are, so the whole name has to fit.
+const DROPPED_OUT_SHEET =
+  /^(?!(?:after|excl|final|no|non|post|without)\b)(?:[a-z]+[\s_-]+)?(?:drop[\s_-]*(?:ped[\s_-]*)?outs?|cancel(?:led|lations?)|not[\s_-]+travell?ing)(?:[\s_-]+list)?$/i;
+
 interface TemplateWorkbookOptions {
   importKind: Exclude<ImportKind, "passenger">;
+  /** Tabs with this heading are all read. Without one, only the first tab that fits is, so a second
+   * list of the same people is not added. */
+  markerHeader?: string;
   preferredSheetNames: string[];
   requiredHeaders: string[];
 }
@@ -920,8 +928,12 @@ function findRowIndex(rows: WorkbookRow[], predicate: (row: WorkbookRow) => bool
 
 function parseTemplateWorkbook(
   workbook: WorkbookRows,
-  { importKind, preferredSheetNames, requiredHeaders }: TemplateWorkbookOptions
+  { importKind, markerHeader, preferredSheetNames, requiredHeaders }: TemplateWorkbookOptions
 ): TravellerWorkbookParseResult {
+  const hasHeaders = (sheetName: string, extraHeaders: string[]) =>
+    findRowIndex(sheetRows(workbook.Sheets[sheetName] ?? []), (row) =>
+      hasTemplateHeaders(row, [...requiredHeaders, ...extraHeaders])
+    ) >= 0;
   const rows: ImportedTravellerRow[] = [];
   const skipped: SpreadsheetSkippedRow[] = [];
   const errors: SpreadsheetImportError[] = [];
@@ -930,7 +942,17 @@ function parseTemplateWorkbook(
   const matchingSheetNames = workbook.SheetNames.filter((sheetName) =>
     preferred.has(headerKey(sheetName))
   );
-  const sheetNames = matchingSheetNames.length > 0 ? matchingSheetNames : workbook.SheetNames;
+  const candidateSheetNames =
+    matchingSheetNames.length > 0
+      ? matchingSheetNames
+      : workbook.SheetNames.filter((sheetName) => !DROPPED_OUT_SHEET.test(sheetName.trim()));
+  const markedSheetNames = markerHeader
+    ? candidateSheetNames.filter((sheetName) => hasHeaders(sheetName, [markerHeader]))
+    : candidateSheetNames;
+  const sheetNames =
+    markedSheetNames.length > 0
+      ? markedSheetNames
+      : candidateSheetNames.filter((sheetName) => hasHeaders(sheetName, [])).slice(0, 1);
 
   for (const sheetName of sheetNames) {
     const rawRows = sheetRows(workbook.Sheets[sheetName] ?? []);
@@ -989,8 +1011,9 @@ export function parseRoomingWorkbook(workbook: WorkbookRows): TravellerWorkbookP
 export function parseTravellerMasterWorkbook(workbook: WorkbookRows): TravellerWorkbookParseResult {
   return parseTemplateWorkbook(workbook, {
     importKind: "traveller",
+    markerHeader: "Dealer Name",
     preferredSheetNames: ["Master list"],
-    requiredHeaders: ["SURNAME", "GIVEN NAME", "Dealer Name"],
+    requiredHeaders: ["SURNAME", "GIVEN NAME"],
   });
 }
 
