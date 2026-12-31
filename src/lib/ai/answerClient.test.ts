@@ -138,13 +138,25 @@ describe("An answer in the browser", () => {
     expect(last.terminalState).toBe("interrupted");
   });
 
-  test("tries only once more, and says so plainly when nothing came at all", async () => {
+  test("tries again while the line stays dead, but asks for the rest only once", async () => {
+    const dead = (): Response => {
+      throw new TypeError("no network");
+    };
+    const first = () => reply([words("Ladakh is best in "), "lose"]);
+    const back = run([first, dead, dead, () => reply([words("June."), finish])]);
+    expect(clientAiText(await back.answer)).toBe("Ladakh is best in June.");
+    const cutTwice = run([first, () => reply([words("June, when"), "lose"]), first]);
+    expect(await cutTwice.answer).toMatchObject({ terminalState: "interrupted" });
+    expect(cutTwice.asked).toHaveLength(2);
+  });
+
+  test("gives up after three tries, and says so plainly when nothing came at all", async () => {
     const { answer, asked } = run([]);
     expect(await answer).toMatchObject({
       parts: [{ text: "It did not work.", type: "error" }],
       terminalState: "failed",
     });
-    expect(asked).toHaveLength(2);
+    expect(asked).toHaveLength(4);
   });
 
   test("shows a refusal with its reference, never the server's own words", async () => {

@@ -74,8 +74,8 @@ product, privacy, source-freshness, deletion, index, target, and benchmark autho
    per frame. `answerPace.ts` holds every rule for how fast words appear. The provider sends words
    in bursts; the pace spreads a burst over the wait for the next one and never delays the end by
    more than about a tenth of a second.
-4. If the connection drops half way, the browser asks once for the rest. That is a new question to
-   every check above, and it costs one more request.
+4. If the connection drops half way, the browser tries for about six seconds to get through and asks
+   once for the rest. That is a new question to every check above, and it costs one more request.
 5. The chat is saved in the tab when an answer ends or the page is left, not while words appear.
 
 Stop, a closed tab, and leaving the page stop the request to the model. On Vercel this needs

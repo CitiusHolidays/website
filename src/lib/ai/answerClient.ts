@@ -13,7 +13,8 @@ const REQUEST_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
 const RECONNECTING_STATUS = "Reconnecting";
 /** How long a dropped connection may take to come back before the visitor is asked what to do. */
 const RECONNECT_WAIT_MS = 20_000;
-const RECONNECT_PAUSE_MS = 600;
+/** Browsers often do not notice a dead line, so the rest is asked for again after each of these. */
+const RECONNECT_PAUSES_MS = [600, 1500, 4000] as const;
 /** Words an answer may repeat when it picks up where it was cut off. */
 const LONGEST_REPEAT = 200;
 
@@ -28,11 +29,11 @@ export interface StreamAnswerOptions {
   responseErrorText: (response: Response) => Promise<string> | string;
   screen?: RevealScreen;
   signal: AbortSignal;
-  waitForNetwork?: (signal: AbortSignal) => Promise<boolean>;
+  waitForNetwork?: (signal: AbortSignal, pauseMs: number) => Promise<boolean>;
 }
 
 /** Waits until the browser says it is online again. False when that takes too long. */
-function waitForNetwork(signal: AbortSignal): Promise<boolean> {
+function waitForNetwork(signal: AbortSignal, pauseMs: number): Promise<boolean> {
   return new Promise((resolve) => {
     const settle = (isBack: boolean) => {
       clearTimeout(timer);
@@ -43,10 +44,7 @@ function waitForNetwork(signal: AbortSignal): Promise<boolean> {
     const back = () => settle(true);
     const leave = () => settle(false);
     const isOnline = navigator.onLine !== false;
-    const timer = setTimeout(
-      () => settle(isOnline),
-      isOnline ? RECONNECT_PAUSE_MS : RECONNECT_WAIT_MS
-    );
+    const timer = setTimeout(() => settle(isOnline), isOnline ? pauseMs : RECONNECT_WAIT_MS);
     window.addEventListener("online", back, { once: true });
     signal.addEventListener("abort", leave, { once: true });
   });
@@ -97,6 +95,7 @@ export async function streamAnswer({
 }: StreamAnswerOptions): Promise<ClientAiMessage> {
   let message = createClientAiMessage(id);
   let received = "";
+  let repliesStarted = 0;
   const change = (next: ClientAiMessage) => {
     if (message.terminalState === "generating") {
       message = next;
@@ -132,6 +131,7 @@ export async function streamAnswer({
       response.body?.cancel().catch(() => undefined);
       return { kind: "failed", text: `${text}${requestReference(response)}` };
     }
+    repliesStarted += 1;
     let rest = "";
     const answerEnd = await readAnswerStream(response.body, {
       onStatus: (text) => {
@@ -153,13 +153,28 @@ export async function streamAnswer({
       : answerEnd;
   };
 
+  /** Tries a few times to get through, but asks a model for the rest only once. */
+  const goOn = async (): Promise<AnswerEnd> => {
+    const repliesBefore = repliesStarted;
+    const soFar = received.slice(0, drawableEnd(received, received.length, false));
+    change(withPart(message, "status", RECONNECTING_STATUS));
+    for (const pauseMs of RECONNECT_PAUSES_MS) {
+      // biome-ignore lint/performance/noAwaitInLoops: Each try waits for the one before it.
+      if (!(await networkIsBack(signal, pauseMs))) {
+        break;
+      }
+      const answerEnd = await askOnce(soFar);
+      if (answerEnd.kind !== "lost" || repliesStarted > repliesBefore) {
+        return answerEnd;
+      }
+    }
+    return { kind: "lost" };
+  };
+
   try {
     let answerEnd = await askOnce("");
     if (answerEnd.kind === "lost" && canContinue && !signal.aborted) {
-      change(withPart(message, "status", RECONNECTING_STATUS));
-      if (await networkIsBack(signal)) {
-        answerEnd = await askOnce(received.slice(0, drawableEnd(received, received.length, false)));
-      }
+      answerEnd = await goOn();
     }
     if (signal.aborted) {
       return message;
