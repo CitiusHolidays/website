@@ -186,12 +186,14 @@ describe("what is stuck", () => {
         runId,
       });
     });
-    const listed = await list(t, "sales", "passport_clean_up");
-    expect(listed).toMatchObject([{ count: 8, retry: { kind: "passport_file", tempDocId } }]);
-    expect(JSON.stringify(listed)).not.toContain("citius.example");
     const press = (who: Actor) =>
       actor(t, who).mutation(api.crm.recovery.retryPassportFile, { tempDocId });
-    await expect(press("ops-head")).rejects.toThrow("FORBIDDEN");
+    const [listed] = await Promise.all([
+      list(t, "sales", "passport_clean_up"),
+      expect(press("ops-head")).rejects.toThrow("FORBIDDEN"),
+    ]);
+    expect(listed).toMatchObject([{ count: 8, retry: { kind: "passport_file", tempDocId } }]);
+    expect(JSON.stringify(listed)).not.toContain("citius.example");
     await press("sales");
     await press("sales");
     const doc = await t.run((ctx) => ctx.db.get("passportNameScanTempDocs", tempDocId));
@@ -298,7 +300,7 @@ test.each(ALL_ROLES)(
       await ctx.db.insert("jobCardDeletionOperations", {
         ...mine,
         deletedCount: 3,
-        jobCardId: "gone",
+        jobCardId: `${jobCardId}-gone`,
         jobCode: "JC-GONE",
         lastProgressAt: LONG_AGO,
         stage: "tickets",
@@ -382,7 +384,8 @@ test.each(ALL_ROLES)(
         ({ page }) => page.map((row) => row.eventId),
         () => []
       );
-    expect(emails.every((id) => today.email?.includes(id))).toBe(true);
+    const emailsToday = new Set(today.email);
+    expect(emails.every((id) => emailsToday.has(id))).toBe(true);
     // The rows were there to be found, so an empty answer above is a refusal and not a gap.
     const kinds = recoveryKindsFor({
       allowed: true,
@@ -390,7 +393,9 @@ test.each(ALL_ROLES)(
       roles: [role],
     });
     expect(emails).toEqual(kinds.includes("email") ? [eventId] : []);
-    expect(found.includes("reminders")).toBe(kinds.includes("reminders"));
-    expect(found.includes("job_card_clean_up")).toBe(kinds.includes("job_card_clean_up"));
+    const mayOpen = new Set<string>(kinds);
+    const listed = new Set(found);
+    expect(listed.has("reminders")).toBe(mayOpen.has("reminders"));
+    expect(listed.has("job_card_clean_up")).toBe(mayOpen.has("job_card_clean_up"));
   }
 );

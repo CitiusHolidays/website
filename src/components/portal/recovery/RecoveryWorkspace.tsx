@@ -2,7 +2,7 @@
 "use client";
 
 import { type RecoveryKind, recoveryKindsFor } from "@convex/crm/recoveryKinds";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { usePortalServerAccess } from "@/components/portal/PortalAccessContext";
 import { PortalPageMessage } from "@/components/portal/PortalPageMessage";
 import { PortalSelectFilter } from "@/components/portal/PortalSelectFilter";
@@ -53,7 +53,6 @@ export default function RecoveryWorkspace() {
   const access = usePortalServerAccess();
   const kinds = recoveryKindsFor(access);
   const router = useRouter();
-  const pathname = usePathname();
   const asked = useSearchParams().get("kind");
   const kind = kinds.find((one) => one === asked) ?? kinds[0];
   if (!kind) {
@@ -79,7 +78,9 @@ export default function RecoveryWorkspace() {
           id="recovery-kind"
           label="Kind of work"
           onChange={(next: string) =>
-            router.replace(`${pathname}?kind=${encodeURIComponent(next)}`, { scroll: false })
+            router.replace(`${window.location.pathname}?kind=${encodeURIComponent(next)}`, {
+              scroll: false,
+            })
           }
           options={kinds.map((value) => ({ label: KIND_LABELS[value], value }))}
           value={kind}

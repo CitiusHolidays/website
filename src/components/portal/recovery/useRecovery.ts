@@ -38,15 +38,14 @@ export function useRecoveryList(kind: RecoveryKind): RecoveryList {
   const rows = isEmail
     ? emails.results.map(emailRow)
     : work.results.map((item) => stuckRow(kind, item));
-  const [looked, setLooked] = useState(PAGE_SIZE);
-  const searching = rows.length === 0 && status === "CanLoadMore" && looked < LOOK_BACK;
-  const further = () => {
-    setLooked((soFar) => soFar + PAGE_SIZE);
-    loadMore(PAGE_SIZE);
-  };
+  // Every page asked for shows as "LoadingMore" once, so counting those counts the pages.
+  const [looked, setLooked] = useState({ rows: PAGE_SIZE, status });
+  if (looked.status !== status) {
+    setLooked({ rows: looked.rows + (status === "LoadingMore" ? PAGE_SIZE : 0), status });
+  }
+  const searching = rows.length === 0 && status === "CanLoadMore" && looked.rows < LOOK_BACK;
   useEffect(() => {
     if (searching) {
-      setLooked((soFar) => soFar + PAGE_SIZE);
       loadMore(PAGE_SIZE);
     }
   }, [loadMore, searching]);
@@ -54,7 +53,7 @@ export function useRecoveryList(kind: RecoveryKind): RecoveryList {
     status === "LoadingFirstPage" || (rows.length === 0 && (searching || status === "LoadingMore"));
   return {
     canLookBack: status === "CanLoadMore",
-    lookBack: further,
+    lookBack: () => loadMore(PAGE_SIZE),
     looking: status === "LoadingMore",
     rows: waiting ? undefined : rows,
   };
@@ -111,9 +110,8 @@ export function useRetry() {
       toast.success(await run(retry));
     } catch (cause) {
       toast.error(errorWords(cause) || "That did not work. Try again in a moment.");
-    } finally {
-      setBusyId(null);
     }
+    setBusyId(null);
   };
   return { busyId, press };
 }

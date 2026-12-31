@@ -7,6 +7,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
   useEffect,
+  useEffectEvent,
   useId,
   useRef,
   useState,
@@ -147,13 +148,13 @@ export function RecoveryPanes({
     onRetry(row);
   };
   const openId = open?.id;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: another open row is what may drop it.
-  useEffect(() => {
-    if (pressed.current && document.activeElement === document.body) {
+  const keepFocus = useEffectEvent((id: string | undefined) => {
+    if (id && pressed.current && document.activeElement === document.body) {
       nameAt(at)?.focus();
     }
     pressed.current = false;
-  }, [openId]);
+  });
+  useEffect(() => keepFocus(openId), [openId]);
 
   const walk = (event: KeyboardEvent, index: number) => {
     const last = rows.length - 1;

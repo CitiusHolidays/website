@@ -432,6 +432,52 @@ async function addCompanyRecords(
   ]);
 }
 
+/** A failed email to an Admin, and daily reminders that stopped. */
+async function addStuckWork(ctx: MutationCtx) {
+  const eventId = await ctx.db.insert("notifications", {
+    body: "Synthetic",
+    createdAt: NOW,
+    recipientRole: "Admin",
+    title: "Synthetic update",
+  });
+  await Promise.all([
+    ctx.db.insert("notificationEmailOutbox", {
+      attempts: 1,
+      body: "Synthetic",
+      createdAt: NOW,
+      eventId,
+      failureCode: "provider_error",
+      idempotencyKey: `crm-notification/${eventId}/synthetic`,
+      nextAttemptAt: 0,
+      status: "failed",
+      title: "Synthetic update",
+      updatedAt: NOW,
+    }),
+    ctx.db.insert("notificationEmailEventSummaries", {
+      eventId,
+      exhausted: 1,
+      queued: 0,
+      retrying: 0,
+      sending: 0,
+      sent: 0,
+      skipped: 0,
+      total: 1,
+      updatedAt: NOW,
+    }),
+    ctx.db.insert("portalWorkflowNudgeRuns", {
+      checked: 1,
+      cursor: null,
+      key: "scheduled",
+      referenceNow: NOW,
+      sent: 0,
+      stage: "tickets",
+      startedAt: NOW,
+      status: "failed",
+      updatedAt: NOW,
+    }),
+  ]);
+}
+
 async function setup() {
   const t = convexTest({ modules, schema, transactionLimits: true });
   const { people, someone } = await t.run(async (ctx) => ({
@@ -455,6 +501,7 @@ async function setup() {
       throw new Error("The external login has no profile");
     }
     await addCompanyRecords(ctx, someone, external.externalTourManagerProfileId, works[0]);
+    await addStuckWork(ctx);
     return external.externalTourManagerProfileId;
   });
   const actor = (key: PersonKey) =>
@@ -479,6 +526,8 @@ const COMPANY_LISTS = {
   "crm/activity:listActivity": (actor) =>
     actor.query(crm.activity.listActivity, { paginationOpts }),
   "crm/approvals:list": (actor) => actor.query(crm.approvals.list, { paginationOpts }),
+  "crm/emailRetry:listFailed": (actor) =>
+    actor.query(crm.emailRetry.listFailed, { paginationOpts, referenceNow: NOW }),
   "crm/externalTourManagerProfiles:list": (actor) =>
     actor.query(crm.externalTourManagerProfiles.list, { paginationOpts }),
   "crm/externalTourManagerProfiles:listAssignments": (actor, { profileId }) =>
@@ -505,6 +554,8 @@ const COMPANY_LISTS = {
     actor.query(crm.productionTestLab.listRuns, { paginationOpts }),
   "crm/proposals:listPage": (actor) => actor.query(crm.proposals.listPage, { paginationOpts }),
   "crm/queries:listPage": (actor) => actor.query(crm.queries.listPage, { paginationOpts }),
+  "crm/recovery:list": (actor) =>
+    actor.query(crm.recovery.list, { kind: "reminders", paginationOpts, referenceNow: NOW }),
   "crm/settings:listOperationalChangeSets": (actor) =>
     actor.query(crm.settings.listOperationalChangeSets, { paginationOpts }),
   "crm/settings:listOperationalControlAudit": (actor) =>

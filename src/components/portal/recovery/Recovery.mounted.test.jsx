@@ -1,7 +1,8 @@
 import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
 import { getFunctionName } from "convex/server";
 import { JSDOM } from "jsdom";
-import { act } from "react";
+import { act, useState } from "react";
+import { until } from "@/components/portal/portalTestWaits";
 
 const nothing = () => undefined;
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
@@ -10,6 +11,7 @@ const dom = new JSDOM("<!doctype html><html><body></body></html>", {
 });
 const calls = [];
 const loads = [];
+let saidTooEarly = false;
 let wide = true;
 let page;
 let kind = "email";
@@ -58,10 +60,20 @@ beforeAll(async () => {
       calls.push([getFunctionName(reference), args]);
       return Promise.resolve({ queued: 1 });
     },
-    usePaginatedQuery: (_reference, args) =>
-      args === "skip"
-        ? { loadMore: nothing, results: [], status: "LoadingFirstPage" }
-        : { loadMore: (count) => loads.push(count), ...page },
+    usePaginatedQuery: (_reference, args) => {
+      // Like Convex, a page asked for is "LoadingMore" before it is there.
+      const [asked, setAsked] = useState(false);
+      if (args === "skip") {
+        return { loadMore: nothing, results: [], status: "LoadingFirstPage" };
+      }
+      const loadMore = (count) => {
+        loads.push(count);
+        saidTooEarly ||= text().includes("Nothing recent is stuck.");
+        setAsked(true);
+        setTimeout(() => setAsked(false), 0);
+      };
+      return { loadMore, ...page, ...(asked ? { status: "LoadingMore" } : null) };
+    },
   }));
   mock.module("next/navigation", () => ({
     usePathname: () => "/portal/recovery",
@@ -126,6 +138,8 @@ test("while it loads it never says that nothing is stuck", async () => {
 
 test("an empty first page looks further by itself, then says only that nothing recent is stuck", async () => {
   await open({ results: [], status: "CanLoadMore" }, { access: admin });
+  await until(() => text().includes("Nothing recent is stuck."));
+  expect(saidTooEarly).toBe(false);
   expect(loads).toEqual([50, 50, 50]);
   expect(text()).toContain("Nothing recent is stuck.");
   expect(text()).toContain("Look further back");
