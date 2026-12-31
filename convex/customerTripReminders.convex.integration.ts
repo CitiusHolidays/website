@@ -86,7 +86,11 @@ async function setSwitch(t: Harness, state: "disabled" | "enabled", keys: readon
       });
     }
     for (const key of keys) {
-      if (key !== "messages.customer_phone" && key !== "messages.trip_reminders") {
+      if (
+        key !== "crm.customer_trip_access" &&
+        key !== "messages.customer_phone" &&
+        key !== "messages.trip_reminders"
+      ) {
         throw new Error("Not a switch of this test");
       }
       const row = await ctx.db
@@ -784,3 +788,48 @@ async function waiting() {
   };
 }
 type Setup = Awaited<ReturnType<typeof waiting>>;
+
+test("a trip staff took away: a waiting reminder is not sent, and no later grant brings the trip back", async () => {
+  const { as, choose, outcomes, planMessages, prove, publish, t } = await trip();
+  await prove();
+  await prove(OTHER_PHONE, "ravi");
+  expect([await choose(true), await choose(true, "ravi")]).toEqual([
+    { isOn: true },
+    { isOn: true },
+  ]);
+  await publish();
+  // The messages wait. Asha's trip is taken away before their turn.
+  await setSwitch(t, "enabled", ["crm.customer_trip_access"]);
+  const grant = await t.run(async (ctx) =>
+    (await ctx.db.query("customerJourneyEntitlements").collect()).find(
+      (row) => row.confirmedOfferId && row.authUserId.endsWith("|asha")
+    )
+  );
+  if (!grant) {
+    throw new Error("Asha has no trip to take away");
+  }
+  await as("ops-head").mutation(api.customerTripAccess.takeAway, {
+    reason: "Left the company",
+    tripId: grant._id,
+    wrongPerson: false,
+  });
+  // A double grant, as an older one or another desk leaves it.
+  const { _creationTime, _id, ...copy } = grant;
+  await t.run((ctx) => ctx.db.insert("customerJourneyEntitlements", copy));
+  await pass(t);
+  expect((await outcomes()).sort()).toEqual(["accepted", "no_access"]);
+  expect(planMessages()).toHaveLength(1);
+  // What the Account lists is what its trip addresses and the Arrival Pack open.
+  const listed = async (key: Actor) => {
+    const { page } = await as(key).query(api.customerConfirmedTrips.getMyConfirmedTripPackets, {
+      paginationOpts: { cursor: null, numItems: 20 },
+    });
+    return page.length;
+  };
+  expect([await listed("asha"), await listed("ravi")]).toEqual([0, 1]);
+  expect(await choose(false)).toEqual({ isOn: false });
+  expect(await choose(true)).toEqual({ isOn: false });
+  await publish();
+  await pass(t);
+  expect(planMessages()).toHaveLength(2);
+});

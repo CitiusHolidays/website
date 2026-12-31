@@ -10,6 +10,7 @@ import { insertLink, openLinksOf } from "./crm/paymentLinks";
 import { assertReferenceNow } from "./crm/referenceTimePolicy";
 import { authorizedCustomerIdentityIds } from "./lib/customerIdentityAccess";
 import type { CustomerPaymentCode } from "./lib/customerPaymentCodes";
+import { entitlementJob, holdsGrant, openHolds } from "./lib/customerTripAccessHolds";
 import { isGuestEmail } from "./lib/guestContacts";
 import { assertPaymentMutationSecret } from "./lib/paymentMutationAuth";
 import { readPhoneNumber } from "./lib/phoneNumber";
@@ -54,6 +55,12 @@ const minorOf = (rupees: number) => Math.round(rupees * 100);
 
 type Entitlement = Doc<"customerJourneyEntitlements">;
 
+/** Whether staff took this trip away, which closes a double or later grant of it too (ADR 0020). */
+async function isTakenAway(ctx: QueryCtx, entitlement: Entitlement) {
+  const job = await entitlementJob(ctx, entitlement);
+  return job !== null && holdsGrant(await openHolds(ctx, job._id), entitlement);
+}
+
 /** The journeys whose prices the caller may see. Null when nobody is signed in. */
 async function organizedJourneys(ctx: QueryCtx) {
   const identity = await ctx.auth.getUserIdentity();
@@ -72,10 +79,11 @@ async function organizedJourneys(ctx: QueryCtx) {
         .take(MAX_ENTITLEMENTS)
     )
   );
-  const journeys = pages
+  const organized = pages
     .flat()
     .filter((row) => row.role === "organizer" && row.capabilities.includes("view_confirmed_trip"));
-  return { identityIds, journeys };
+  const taken = await Promise.all(organized.map((row) => isTakenAway(ctx, row)));
+  return { identityIds, journeys: organized.filter((_row, index) => !taken[index]) };
 }
 
 /** The Job Card of a journey, as the Account and the app find it. */
