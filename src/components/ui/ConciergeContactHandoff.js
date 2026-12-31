@@ -118,13 +118,14 @@ export function buildSacredBharatHandoffPayload(
   });
 }
 
-function initialForm(destination = "") {
+/** `destination` stays null until someone types in it, so that a changed selection still fills it. */
+function initialForm() {
   return {
     clientName: "",
     consent: false,
     contactEmail: "",
     contactMobile: "",
-    destination,
+    destination: null,
     paxCount: "",
     travelStartDate: "",
   };
@@ -227,7 +228,7 @@ function handoffPrivacyCopy(isSacredBharat, contextDescription) {
   if (!isSacredBharat) {
     return "Citius receives only the fields below. Your Concierge conversation is not attached.";
   }
-  return `Citius receives only the fields below and ${contextDescription?.label ?? "this Sacred Bharat selection"}. Your Soul Score, progress, wishlist, and AI journey text are not attached.`;
+  return `Citius receives only the fields below and ${contextDescription?.label ?? "this Sacred Bharat selection"}. Your visits, points, and AI journey text are not attached.`;
 }
 
 function HandoffNameField({ error, updateField, value }) {
@@ -443,13 +444,20 @@ function InboundHandoffForm({
   );
 }
 
-function InboundContactHandoff({ sacredBharatContext, source, successMessage, triggerLabel }) {
+function InboundContactHandoff({
+  destination,
+  sacredBharatContext,
+  source,
+  successMessage,
+  triggerLabel,
+}) {
   const contextDescription = describeSacredBharatIntentContext(sacredBharatContext);
   const isSacredBharat = source === "Sacred Bharat";
-  const defaultDestination = contextDescription?.destination ?? "";
+  const defaultDestination = destination ?? contextDescription?.destination ?? "";
   const [expanded, setExpanded] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
-  const [form, setForm] = useState(() => initialForm(defaultDestination));
+  const [typed, setTyped] = useState(initialForm);
+  const form = { ...typed, destination: typed.destination ?? defaultDestination };
   const [status, setStatus] = useState({ message: "", state: "idle" });
   const [turnstileGeneration, setTurnstileGeneration] = useState(0);
   const shouldReduceMotion = !!useReducedMotion();
@@ -473,7 +481,7 @@ function InboundContactHandoff({ sacredBharatContext, source, successMessage, tr
   };
   const updateField = (event) => {
     const { checked, name, type, value } = event.target;
-    setForm((current) => ({ ...current, [name]: type === "checkbox" ? checked : value }));
+    setTyped((current) => ({ ...current, [name]: type === "checkbox" ? checked : value }));
     setFieldErrors((current) => ({
       ...current,
       ...propertiesWhen(name === "contactEmail" || name === "contactMobile", () => ({
@@ -529,7 +537,7 @@ function InboundContactHandoff({ sacredBharatContext, source, successMessage, tr
           setStatus({ message: result.message, state: "error" });
           return;
         }
-        setForm(initialForm(defaultDestination));
+        setTyped(initialForm());
         formLoadedAt.current = Date.now();
         if (isSacredBharat) {
           clearSacredSubmissionKey(sacredBharatContext, activeSubmissionKey);
@@ -564,7 +572,7 @@ function InboundContactHandoff({ sacredBharatContext, source, successMessage, tr
     <m.div
       className={
         isSacredBharat
-          ? "shrink-0 rounded-2xl border border-brand-light bg-white p-4 shadow-sm"
+          ? "shrink-0 rounded-[1.75rem] bg-white p-1.5 shadow-[0_0_0_1px_rgb(15_23_42_/_0.1)] [&_form]:px-3 [&_form]:pb-3 [&_input:not([type=checkbox])]:min-h-11 [&_input:not([type=checkbox])]:text-base"
           : `${CONCIERGE_FIELD_CLASSES} max-h-[55dvh] min-h-0 shrink overflow-y-auto overscroll-contain px-3 pt-1 pb-0.5 sm:px-4`
       }
       layout={shouldReduceMotion ? false : "position"}
@@ -574,7 +582,7 @@ function InboundContactHandoff({ sacredBharatContext, source, successMessage, tr
         <button
           aria-controls={formRegionId}
           aria-expanded={expanded}
-          className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-brand-border px-3 text-left font-medium text-citius-blue text-sm hover:bg-slate-50"
+          className="flex min-h-12 w-full items-center justify-between gap-3 rounded-full bg-public-night px-5 text-left font-semibold text-[0.9375rem] text-white transition-transform duration-150 fine-hover:hover:bg-[#1c2547] active:scale-[0.99]"
           onClick={toggleExpanded}
           type="button"
           {...triggerIconMotion}
@@ -647,13 +655,27 @@ export function ConciergeContactHandoff() {
   );
 }
 
-export function SacredBharatContactHandoff({ context, triggerLabel = "Plan with Citius" }) {
+/**
+ * `destination` names more than the context can, such as every stop on a trip list.
+ *
+ * @param {{
+ *   context: { entryPoint: string; templeId?: string; trailSlug?: string };
+ *   destination?: string;
+ *   triggerLabel?: string;
+ * }} props
+ */
+export function SacredBharatContactHandoff({
+  context,
+  destination,
+  triggerLabel = "Plan with Citius",
+}) {
   const normalizedContext = normalizeSacredBharatIntentContext(context);
   if (!normalizedContext) {
     return null;
   }
   return (
     <InboundContactHandoff
+      destination={destination}
       sacredBharatContext={normalizedContext}
       source="Sacred Bharat"
       successMessage="Planning request received. A Citius travel specialist will contact you."

@@ -331,7 +331,7 @@ describe("Concierge contact handoff", () => {
     expect(view.container.textContent).toContain("Plan this journey with Citius");
     await act(async () => view.container.querySelector('button[aria-expanded="false"]').click());
     expect(view.container.textContent).toContain(
-      "Your Soul Score, progress, wishlist, and AI journey text are not attached."
+      "Your visits, points, and AI journey text are not attached."
     );
     expect(view.container.querySelector('input[name="destination"]').value).toBe(
       "Kashi Vishwanath Temple, Uttar Pradesh"
