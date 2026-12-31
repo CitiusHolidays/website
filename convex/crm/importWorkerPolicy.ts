@@ -5,6 +5,9 @@ import { isRuntimeObject, isRuntimeString } from "../lib/runtimeValues";
 export const IMPORT_WORKER_CONCURRENCY = 3;
 const RETRYABLE_IMPORT_ERROR_PATTERN =
   /timeout|timed out|temporar|unavailable|rate.?limit|conflict|network|connection|retry/i;
+/** Errors about what the sheet says, which are not thrown as refusals. */
+const FINAL_IMPORT_ERROR_PATTERN =
+  /^(Travel Batch (must belong|not found)|Invalid Travel Batch id|Unsupported room type)/;
 const WHITESPACE_PATTERN = /\s+/g;
 
 /** Every row refused for its group reads the same, whatever it matched or named. */
@@ -15,9 +18,11 @@ export const ROW_OUTSIDE_GROUP_MESSAGE =
 export const SAME_NAME_GUESTS_MESSAGE =
   "Two or more guests on this Job Card have this name. Give the row the passport number saved for the right guest and import again, or change the guest on the Job Card.";
 
-/** The row brings a new number for a guest whom another row of the sheet has by their own. */
+/** The row can be a guest saved under a part of its name, and too little says so. */
 export const LONGER_NAME_MESSAGE =
   "This row may be a guest who is on the Job Card under a shorter or longer name: the birth date or phone is the same. If so, give that guest this name on the Job Card, then import again. If it is another person, add them on the Job Card.";
+
+/** The row brings a new number for a guest whom another row of the sheet has by their own. */
 export const GUEST_ON_ANOTHER_ROW_MESSAGE =
   "This row has the name of a guest whose own passport number is on another row of this sheet, so it may mean another person. Add that person to the Job Card with this passport number, then import again.";
 
@@ -34,19 +39,26 @@ const RETRYABLE_REFUSALS = new Set([
   GUEST_ON_ANOTHER_ROW_MESSAGE,
   IMPORT_CONFLICT_MESSAGE,
   IMPORT_PROVENANCE_INCOMPLETE_MESSAGE,
+  LONGER_NAME_MESSAGE,
   ROW_OUTSIDE_GROUP_MESSAGE,
   SAME_NAME_GUESTS_MESSAGE,
 ]);
 
 export type ImportFailureKind = "retryable" | "terminal";
 
+/**
+ * Final is only what is known to be: a refusal in our own words, or an error about the sheet. Any other
+ * error, such as a lost connection in words nobody has met yet, is tried again, because a row that is
+ * wrongly called final is a guest who never comes in.
+ */
 export function classifyImportError(cause: unknown): ImportFailureKind {
   const refusal = publicImportErrorMessage(cause);
   if (RETRYABLE_REFUSALS.has(refusal)) {
     return "retryable";
   }
   const message = cause instanceof Error ? cause.message : String(cause ?? "");
-  return RETRYABLE_IMPORT_ERROR_PATTERN.test(message) ? "retryable" : "terminal";
+  const isFinal = cause instanceof ConvexError || FINAL_IMPORT_ERROR_PATTERN.test(message);
+  return isFinal && !RETRYABLE_IMPORT_ERROR_PATTERN.test(message) ? "terminal" : "retryable";
 }
 
 /** The hashes a row's passport number may be stored under, the one written now first. */
@@ -168,6 +180,20 @@ export interface ImportBatchResult {
 /** The place in its batch of the row an error id names; not a number when it names none. */
 export const rowIndexOf = (batchId: string, errorId: string) =>
   Number(errorId.slice(`${batchId}:row:`.length) || Number.NaN);
+
+/**
+ * A finished batch in which rows failed for good, open again for those rows: staff who upload the same
+ * sheet once more may have put right on the Job Card what refused them.
+ */
+export function reopenFailedRows(finished: ImportBatchResult): ImportBatchResult {
+  const reopened = finished.errors.length;
+  return {
+    ...finished,
+    errors: finished.errors.map((error) => ({ ...error, kind: "retryable" })),
+    processed: finished.processed - reopened,
+    remaining: finished.remaining + reopened,
+  };
+}
 
 /**
  * An earlier try of the same batch, ready to go on: what was saved stays counted, and only the rows

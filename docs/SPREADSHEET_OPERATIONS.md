@@ -46,7 +46,8 @@ Batch failures are classified separately:
 
 - Retryable failures are temporary infrastructure outcomes such as timeouts, rate limits, unavailable services, or conflicts. Retry the same operation and batch identity.
 - A receipt answers a request that comes twice without writing again. When a guest that the batch saved has been deleted since, the batch is imported again, so uploading the same sheet brings them back.
-- Terminal failures are invalid or unrecoverable row outcomes. Correct the source content; do not manufacture a new identity merely to bypass the receipt.
+- Terminal failures are only what is known to be final: a refusal in our own words, or an error about what the sheet says. Any other error is retryable, whatever its words. Correct the source content; do not manufacture a new identity merely to bypass the receipt.
+- Uploading the same sheet again tries every row that was never saved, also one that failed for good, because staff may have put right on the Job Card what refused it.
 
 Each row is atomic. A later Visa, Passport, PNR, Vendor, Ticket, or metric-scheduling failure rolls back that row instead of leaving partial dependent data.
 

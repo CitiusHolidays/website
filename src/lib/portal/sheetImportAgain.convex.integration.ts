@@ -1,4 +1,8 @@
+import { getFunctionAddress } from "convex/server";
 import { describe, expect, test } from "vitest";
+import { api } from "../../../convex/_generated/api";
+import type { ActionCtx } from "../../../convex/_generated/server";
+import { commitPassengerImportAction } from "../../../convex/crm/passengerImportCommit";
 import { decryptPassportDetails } from "../../../convex/lib/encryption";
 import { guestContactPatch, savedPhone } from "../../../convex/lib/guestContacts";
 import {
@@ -7,8 +11,11 @@ import {
   setup,
   travellersOf,
 } from "../../../test-helpers/passengerImportHarness";
-import { importSheet } from "../../../test-helpers/passengerImportSheets";
-import { combinePassengerImportBatchResults } from "./passengerImportClient";
+import { importSheet, rowsOfSheet } from "../../../test-helpers/passengerImportSheets";
+import {
+  combinePassengerImportBatchResults,
+  passengerImportCommitRequests,
+} from "./passengerImportClient";
 
 installImportEncryptionKey();
 
@@ -148,5 +155,72 @@ describe("What an import saves is what the CRM's own forms save", () => {
     const issued = tickets.filter(({ ticketStatus }) => ticketStatus === "Issued").length;
     expect(issued).toBe(4);
     expect(pnrs.map(({ issuedSeats, totalSeats }) => [issuedSeats, totalSeats])).toEqual([[4, 4]]);
+  });
+});
+
+describe("A guest whose save was cut off", () => {
+  const people = [row("RAO", "MEERA", "", "", "P1"), row("SHAH", "KIRAN", "", "", "P2")];
+
+  test.each([
+    "fetch failed",
+    "Your request couldn't be completed. Try again later.",
+    "[Request ID: 1] Server Error",
+  ])("comes in with the next upload of the same sheet: %s", async (words) => {
+    const f = await setup();
+    const access = await f.ops.query(api.crm.staff.getMyPortalAccess, {});
+    if (!access) {
+      throw new Error("expected portal access");
+    }
+    const [request] = await passengerImportCommitRequests(
+      f.jobCardId,
+      rowsOfSheet("traveller", HEADINGS, ...people)
+    );
+    if (!request) {
+      throw new Error("expected a request");
+    }
+    const cutOff = await f.ops.action(async (ctx) => {
+      let saves = 0;
+      const lossy: ActionCtx = {
+        ...ctx,
+        runMutation: (reference, ...rest) => {
+          if (getFunctionAddress(reference).name === "crm/imports:commitPassengerImportRow") {
+            saves += 1;
+            if (saves === 2) {
+              return Promise.reject(new Error(words));
+            }
+          }
+          return ctx.runMutation(reference, ...rest);
+        },
+      };
+      return await commitPassengerImportAction(lossy, access, request);
+    });
+    expect(cutOff).toMatchObject({ created: 1, failed: 1, remaining: 1 });
+    await f.ops.action(api.crm.importActions.commitPassengerImport, request);
+    expect((await travellersOf(f)).map(({ fullName }) => fullName).sort()).toEqual([
+      "RAO MEERA",
+      "SHAH KIRAN",
+    ]);
+  });
+
+  test("comes in once staff have put right what refused the row", async () => {
+    const f = await setup();
+    const headings = ["SURNAME", "GIVEN NAME", "Passport Number", "Travel Batch"];
+    const sheet = ["RAO", "MEERA", "P1", "B01"];
+    const refused = await importSheet(f, "traveller", headings, sheet);
+    expect(refused.messages).toEqual(["Travel Batch not found for B01"]);
+    await f.t.run((ctx) =>
+      ctx.db.insert("travelBatches", {
+        batchCode: "B01",
+        batchReference: "B01",
+        confirmedPax: 1,
+        createdAt: 0,
+        createdBy: "synthetic-ops",
+        jobCardId: f.jobCardId,
+        status: "Open",
+        updatedAt: 0,
+      })
+    );
+    await importSheet(f, "traveller", headings, sheet);
+    expect(await travellersOf(f)).toHaveLength(1);
   });
 });

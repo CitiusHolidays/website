@@ -26,6 +26,7 @@ import {
   type ImportBatchResult,
   passportHashesOf,
   publicImportErrorMessage,
+  reopenFailedRows,
   resumeImportBatch,
   rowIndexOf,
   SAME_NAME_GUESTS_MESSAGE,
@@ -538,22 +539,26 @@ async function processClaimedBatch(
       rows: batch,
     }
   );
+  let resumable: ImportBatchResult | null = claim.mode === "resume" ? earlier : null;
   if (claim.mode === "replay") {
     if (earlier?.status !== "completed") {
       throw new ConvexError("Completed passenger import receipt has no completed batch ledger");
     }
     // The receipt answers a request that comes twice. Once a guest it saved is gone, staff deleted
     // them and import the sheet to have them back, as the import window says it will.
+    // A row that never got saved is always tried again.
     const failedRows = new Set(earlier.errors.map(({ id }) => rowIndexOf(batchId, id)));
     const isGuestGone = preview.rows.some(
       ({ action }, index) => action === "create" && !failedRows.has(index)
     );
+    if (!isGuestGone && failedRows.size === 0) {
+      return earlier;
+    }
     if (!isGuestGone) {
-      return { ...earlier, rowResults: failedBefore(earlier.errors) };
+      resumable = reopenFailedRows(earlier);
     }
   }
-  const resumed =
-    claim.mode === "resume" && earlier ? resumeImportBatch(earlier, batch.length) : null;
+  const resumed = resumable ? resumeImportBatch(resumable, batch.length) : null;
   const state = matchStateFrom(batch);
   const previewed: PreviewedRows = new Map(preview.rows.map((row) => [row.id, row]));
   const result = resumed ? resumed.result : emptyBatchResult(batchId, batch.length);

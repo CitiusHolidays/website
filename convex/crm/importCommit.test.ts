@@ -216,13 +216,14 @@ describe("ProcessImportRows failed count", () => {
 
       expect(result.created).toBe(1);
       expect(result.failed).toBe(1);
-      expect(result.processed).toBe(2);
-      expect(result.remaining).toBe(0);
+      // An error nobody knows to be final leaves the row to be tried again.
+      expect(result.processed).toBe(1);
+      expect(result.remaining).toBe(1);
       expect(result.roomSummary).toEqual({ Twin: 1 });
       expect(result.errors).toEqual([
         expect.objectContaining({
           id: "row-2",
-          kind: "terminal",
+          kind: "retryable",
           message: "simulated insert failure",
         }),
       ]);
