@@ -6,7 +6,7 @@ import { LOGO_ON_BLUE, LOGO_ON_WHITE } from "./arrivalPackLogo";
  * opens with no internet and prints on A4.
  */
 export type PackLook = "engraving" | "folder" | "sheet";
-export const PACK_LOOK: PackLook = "engraving";
+const PACK_LOOK: PackLook = "engraving";
 
 const DAY_WORD = /^day\s+/i;
 const ESCAPES = new Map([
@@ -20,13 +20,11 @@ const html = (value: string) => value.replace(/[&<>"']/g, (letter) => ESCAPES.ge
 const when = (part: string | number | null, build: (text: string) => string) =>
   part ? build(html(String(part))) : "";
 
-function madeOn(now: number) {
-  return new Intl.DateTimeFormat("en-GB", {
-    dateStyle: "long",
-    timeStyle: "short",
-    timeZone: "Asia/Kolkata",
-  }).format(now);
-}
+const MADE_ON = new Intl.DateTimeFormat("en-GB", {
+  dateStyle: "long",
+  timeStyle: "short",
+  timeZone: "Asia/Kolkata",
+});
 
 function plan(pack: ArrivalPack, look: PackLook) {
   const label = (day: string) => (look === "sheet" ? day.replace(DAY_WORD, "") : day);
@@ -77,7 +75,7 @@ const waves = Array.from({ length: 13 }, (_, row) => {
 }).join("");
 const WAVES = `<svg class="waves" viewBox="0 0 1200 160" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><g fill="none" stroke="#fdfbf6">${waves}</g></svg>`;
 
-const LOOKS: Record<PackLook, { css: string; head: (pack: ArrivalPack) => string }> = {
+const LOOKS = {
   engraving: {
     css: `body{background:#fdfbf6}header{position:relative;overflow:hidden;background:#102a83;color:#fff;padding:2rem 1.25rem 10rem;text-align:center}
 header img{width:104px;margin-bottom:2.75rem}h1{font-weight:500;font-size:clamp(2.1rem,6vw,3.6rem);max-width:18ch;margin:auto}
@@ -89,7 +87,7 @@ main>section{margin-top:3rem}.days{margin-top:1.25rem;border-top:1px solid #0f17
 .offices{background:#0c112b;color:#fff;border-radius:1.5rem;padding:1.75rem}.offices ul{display:grid;gap:1.25rem;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr))}
 .offices li{border:0;padding:0}.offices a{color:#f7941d;font-weight:600}.offices .small{color:#ffffffb8}
 @media print{header{padding:8mm 6mm 26mm;border-radius:4mm}header img{margin-bottom:6mm}.waves{height:22mm}h1{font-size:26pt}main>section{margin-top:6mm}.days li{padding:2.6mm 0}.offices{padding:5mm}}`,
-    head: (pack) =>
+    head: (pack: ArrivalPack) =>
       `<header><img alt="Citius" src="${LOGO_ON_BLUE}"><h1>${html(pack.title)}</h1><p>${facts(pack)}</p>${WAVES}</header>`,
   },
   folder: {
@@ -104,7 +102,7 @@ header p{font-weight:600}main>section{margin-top:1rem}main>section>h2{padding:1r
 .entries li{display:grid;padding:.7rem 0;border-top:2px dashed #d9cba6}.entries h2{margin-bottom:.8rem;font-size:1.2rem}.entries .day{font-size:.875rem;color:#8a3500}
 .offices{background:#102a83;color:#fff}.offices li{border-color:#ffffff40}.offices .small{color:#ffffffc4}
 @media print{main{padding-top:0}header{padding:6mm}h1{font-size:34pt}.days{grid-template-columns:1fr 1fr;gap:4mm}.days li,.entries{border:1px solid #d9cba6}.made{margin:6mm 0}}`,
-    head: (pack) =>
+    head: (pack: ArrivalPack) =>
       `<header><img alt="Citius" src="${LOGO_ON_WHITE}"><h1>${html(pack.title)}</h1><p>${facts(pack)}</p></header>`,
   },
   sheet: {
@@ -117,10 +115,10 @@ main>section{margin-top:2rem}.days{margin-top:.5rem}
 .entries h2{font-size:1.1rem;border-bottom:2px solid #0f172a;padding-bottom:.35rem}.entries li{display:grid;grid-template-columns:4.2rem 1fr;column-gap:.6rem;padding:.55rem 0;border-bottom:1px solid #0f172a33;font-size:.9375rem}
 .entries .small{grid-column:2}.offices ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));column-gap:2rem}.offices li{display:block}.offices a{display:block}
 @media print{main{padding-top:0}main>section{margin-top:6mm}}`,
-    head: (pack) =>
+    head: (pack: ArrivalPack) =>
       `<header><h1>${html(pack.title)}</h1><img alt="Citius" src="${LOGO_ON_WHITE}"><p>${facts(pack)}</p></header>`,
   },
-};
+} satisfies Record<PackLook, { css: string; head: (pack: ArrivalPack) => string }>;
 
 function facts({ dates, destination, title, travellers }: ArrivalPack) {
   const people = travellers ? `${travellers} traveller${travellers === 1 ? "" : "s"}` : "";
@@ -138,6 +136,6 @@ export function renderArrivalPack(pack: ArrivalPack, now: number, look: PackLook
   const inside = look === "engraving" ? "" : header;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><meta name="robots" content="noindex"><title>${html(pack.title)}, Arrival Pack</title><style>${BASE}${css}</style></head>
-<body>${outside}<main>${inside}<section><h2>Day by day</h2>${plan(pack, look)}</section>${when(pair ? "yes" : "", () => `<section class="pair">${pair}</section>`)}${offices()}<p class="made">Downloaded from your Citius Travel Account on ${html(madeOn(now))}, India time. Plans can change after that, so download it again before you leave.</p></main></body></html>
+<body>${outside}<main>${inside}<section><h2>Day by day</h2>${plan(pack, look)}</section>${when(pair ? "yes" : "", () => `<section class="pair">${pair}</section>`)}${offices()}<p class="made">Downloaded from your Citius Travel Account on ${html(MADE_ON.format(now))}, India time. Plans can change after that, so download it again before you leave.</p></main></body></html>
 `;
 }

@@ -41,9 +41,9 @@ export function openAccountTab(tab) {
   announce();
 }
 
-/** Puts the list back where it was. The browser tries too early, while the trip is still on screen. */
+/** Puts the list back where it was when the trip was opened. */
 export function restoreListScroll() {
-  window.scrollTo(0, window.history.state?.[LIST_SCROLL] ?? 0);
+  window.scrollTo({ behavior: "instant", top: window.history.state?.[LIST_SCROLL] ?? 0 });
 }
 
 export function openAccountTrip(tripKey) {

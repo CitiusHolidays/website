@@ -61,16 +61,16 @@ const DAY_HEADING = /^\s*(day\s+\d+)\s*[:.\-–—|]*\s*(.*)$/i;
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}/;
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
+const LONG_DATE = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "long",
+  timeZone: "UTC",
+  year: "numeric",
+});
+
 function longDate(value: string) {
   const day = DATE_ONLY.exec(value)?.[0];
-  return day
-    ? new Intl.DateTimeFormat("en-GB", {
-        day: "numeric",
-        month: "long",
-        timeZone: "UTC",
-        year: "numeric",
-      }).format(new Date(`${day}T00:00:00Z`))
-    : "";
+  return day ? LONG_DATE.format(new Date(`${day}T00:00:00Z`)) : "";
 }
 
 function dateRange(start: string, end: string) {
@@ -82,7 +82,7 @@ function dateRange(start: string, end: string) {
 }
 
 /** Splits a plan written as "Day 1: ..." into days. Any other text stays whole. */
-export function daysFromText(content: string): PackDay[] {
+function daysFromText(content: string): PackDay[] {
   const days: PackDay[] = [];
   for (const line of content.split("\n")) {
     const heading = DAY_HEADING.exec(line);

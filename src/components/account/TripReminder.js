@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useState, useTransition } from "react";
 import { Button } from "@/components/ui/application-button";
 import { ProfileInput, Toggle } from "./AccountUi";
 
@@ -68,7 +68,7 @@ function ProvePhone({ onCancel, onProved }) {
   const [sentTo, setSentTo] = useState("");
   const [code, setCode] = useState("");
   const [problem, setProblem] = useState("");
-  const [isBusy, setIsBusy] = useState(false);
+  const [isBusy, startWork] = useTransition();
 
   const askForCode = async () => {
     const answer = await send({ action: "request_code", phone });
@@ -82,7 +82,7 @@ function ProvePhone({ onCancel, onProved }) {
   const enterCode = async () => {
     const answer = await send({ action: "confirm_code", code });
     if (answer?.status === "verified") {
-      await onProved(answer.phone);
+      onProved(answer.phone);
       return "";
     }
     if (answer?.status === "ended") {
@@ -93,12 +93,12 @@ function ProvePhone({ onCancel, onProved }) {
       ? `That is not the code. You can try ${answer.triesLeft} more ${answer.triesLeft === 1 ? "time" : "times"}.`
       : FAILED;
   };
-  const handleSubmit = async (event) => {
+  const handleSubmit = (event) => {
     event.preventDefault();
-    setIsBusy(true);
     setProblem("");
-    setProblem(await (sentTo ? enterCode() : askForCode()));
-    setIsBusy(false);
+    startWork(async () => {
+      setProblem(await (sentTo ? enterCode() : askForCode()));
+    });
   };
 
   return (
@@ -151,7 +151,7 @@ function ProvePhone({ onCancel, onProved }) {
 export function TripReminder({ reminders, trip }) {
   const { available, choose, isOn: isOnFor, phone, prove } = reminders;
   const [isProving, setIsProving] = useState(false);
-  const [isBusy, setIsBusy] = useState(false);
+  const [isBusy, startWork] = useTransition();
   const [problem, setProblem] = useState("");
   const noteId = useId();
   const isOn = isOnFor(trip.confirmedOfferId);
@@ -159,24 +159,24 @@ export function TripReminder({ reminders, trip }) {
     return null;
   }
 
-  const save = async (wanted) => {
-    setIsBusy(true);
+  const save = (wanted) => {
     setProblem("");
-    const isSaved = await choose(trip.confirmedOfferId, wanted);
-    setProblem(isSaved ? "" : FAILED);
-    setIsBusy(false);
+    startWork(async () => {
+      const isSaved = await choose(trip.confirmedOfferId, wanted);
+      setProblem(isSaved ? "" : FAILED);
+    });
   };
-  const handleToggle = async (wanted) => {
+  const handleToggle = (wanted) => {
     if (wanted && !phone) {
       setIsProving(true);
       return;
     }
-    await save(wanted);
+    save(wanted);
   };
-  const handleProved = async (nextPhone) => {
+  const handleProved = (nextPhone) => {
     prove(nextPhone);
     setIsProving(false);
-    await save(true);
+    save(true);
   };
   const closeProving = () => setIsProving(false);
   const openProving = () => setIsProving(true);

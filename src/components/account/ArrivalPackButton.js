@@ -1,7 +1,7 @@
 "use client";
 
 import { Download } from "lucide-react";
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/application-button";
 
 const FILE_NAME = /filename="([^"]+)"/;
@@ -27,17 +27,17 @@ async function saveArrivalPack(tripKey) {
 
 /** Fetched by a button and not a plain link, so a refusal is said here and never saved as a file. */
 export function ArrivalPackButton({ tripKey }) {
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, startLoading] = useTransition();
   const [problem, setProblem] = useState("");
   const [isSaved, setIsSaved] = useState(false);
-  const handleClick = async () => {
-    setIsLoading(true);
+  const handleClick = () => {
     setProblem("");
     setIsSaved(false);
-    const failure = await saveArrivalPack(tripKey).catch(() => PROBLEM);
-    setProblem(failure);
-    setIsSaved(!failure);
-    setIsLoading(false);
+    startLoading(async () => {
+      const failure = await saveArrivalPack(tripKey).catch(() => PROBLEM);
+      setProblem(failure);
+      setIsSaved(!failure);
+    });
   };
   return (
     <div>

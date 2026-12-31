@@ -181,10 +181,10 @@ export const requestCode = mutation({
     if (!dayMay) {
       return refused("too_many");
     }
-    for (const code of await openCodes(ctx, authUserId)) {
-      // biome-ignore lint/performance/noAwaitInLoops: at most one is open
-      await ctx.db.patch("customerPhoneCodes", code._id, { endedAt: now });
-    }
+    const replaced = await openCodes(ctx, authUserId);
+    await Promise.all(
+      replaced.map(({ _id }) => ctx.db.patch("customerPhoneCodes", _id, { endedAt: now }))
+    );
     const codeId = await ctx.db.insert("customerPhoneCodes", {
       authUserId,
       codeHash: "",

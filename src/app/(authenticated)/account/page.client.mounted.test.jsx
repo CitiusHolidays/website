@@ -29,8 +29,8 @@ beforeAll(async () => {
   globalThis.getComputedStyle = dom.window.getComputedStyle;
   globalThis.requestAnimationFrame = dom.window.requestAnimationFrame;
   globalThis.cancelAnimationFrame = dom.window.cancelAnimationFrame;
-  dom.window.scrollTo = (_x, y) => {
-    dom.window.scrollY = y;
+  dom.window.scrollTo = ({ top }) => {
+    dom.window.scrollY = top;
   };
   dom.window.matchMedia = () => ({
     addEventListener: () => undefined,
@@ -101,6 +101,7 @@ describe("Account addresses on screen", () => {
     await until(() => !text().includes("Itinerary snapshot"));
     expect(dom.window.location.search).toBe("");
     await until(() => document.activeElement?.dataset.tripKey === KEY);
+    await until(() => dom.window.scrollY === 640);
     expect(dom.window.scrollY).toBe(640);
     await close();
   });

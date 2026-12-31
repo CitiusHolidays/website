@@ -526,11 +526,10 @@ function useTripFocus(tripKey) {
       return;
     }
     if (tripKey) {
-      window.scrollTo(0, 0);
+      window.scrollTo({ behavior: "instant", top: 0 });
       document.getElementById("account-main")?.focus({ preventScroll: true });
       return;
     }
-    restoreListScroll();
     document.querySelector(`[data-trip-key="${previous}"]`)?.focus({ preventScroll: true });
   }, [tripKey]);
 }
@@ -613,8 +612,16 @@ export function AccountJourneysPanel({
     );
   }
 
+  // While a closed trip fades out it still takes up room above the list, so the list finds its place
+  // once the trip is gone.
+  const handleExitComplete = () => {
+    if (!selected) {
+      restoreListScroll();
+    }
+  };
+
   return (
-    <AnimatePresence initial={false} mode="sync">
+    <AnimatePresence initial={false} mode="sync" onExitComplete={handleExitComplete}>
       {content}
     </AnimatePresence>
   );

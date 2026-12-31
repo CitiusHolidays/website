@@ -620,7 +620,7 @@ export function Toggle({ checked, disabled = false, label = "Account notificatio
     <Switch
       aria-label={`${label}: ${isOn ? "On" : "Off"}${disabled && checked === undefined ? ". Planned" : ""}`}
       checked={isOn}
-      className="account-focus relative h-6 w-11 rounded-full bg-[var(--account-border)] transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] before:absolute before:-inset-y-2.5 before:content-[''] data-[disabled]:cursor-not-allowed data-[checked]:bg-[var(--account-night)] data-[disabled]:opacity-60 motion-reduce:transition-none"
+      className="account-focus relative h-6 w-11 shrink-0 rounded-full bg-[var(--account-border)] transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] before:absolute before:-inset-y-2.5 before:content-[''] data-[disabled]:cursor-not-allowed data-[checked]:bg-[var(--account-night)] data-[disabled]:opacity-60 motion-reduce:transition-none"
       disabled={disabled}
       onCheckedChange={onChange ?? setOwnState}
       surface="account"
