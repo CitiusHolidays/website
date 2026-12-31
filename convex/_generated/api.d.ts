@@ -284,6 +284,8 @@ import type * as crm_queryStatusPolicy from "../crm/queryStatusPolicy.js";
 import type * as crm_queryTeamAssignment from "../crm/queryTeamAssignment.js";
 import type * as crm_queryValidators from "../crm/queryValidators.js";
 import type * as crm_rateLimitMaintenance from "../crm/rateLimitMaintenance.js";
+import type * as crm_recovery from "../crm/recovery.js";
+import type * as crm_recoveryKinds from "../crm/recoveryKinds.js";
 import type * as crm_referenceTimePolicy from "../crm/referenceTimePolicy.js";
 import type * as crm_reports from "../crm/reports.js";
 import type * as crm_retention_activityLogs from "../crm/retention/activityLogs.js";
@@ -763,6 +765,8 @@ declare const fullApi: ApiFromModules<{
   "crm/queryTeamAssignment": typeof crm_queryTeamAssignment;
   "crm/queryValidators": typeof crm_queryValidators;
   "crm/rateLimitMaintenance": typeof crm_rateLimitMaintenance;
+  "crm/recovery": typeof crm_recovery;
+  "crm/recoveryKinds": typeof crm_recoveryKinds;
   "crm/referenceTimePolicy": typeof crm_referenceTimePolicy;
   "crm/reports": typeof crm_reports;
   "crm/retention/activityLogs": typeof crm_retention_activityLogs;

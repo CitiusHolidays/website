@@ -519,6 +519,8 @@ export const PORTAL_NAV_GROUPS = [
         page: "event-photo-booth",
         permission: "event-photo-booth",
       },
+      // Open to whoever may already start or retry one of its kinds (convex/crm/recoveryKinds.ts).
+      { href: "/portal/recovery", label: "Recovery", page: "recovery", permission: "recovery" },
       { href: "/portal/settings", label: "Settings", page: "settings", permission: P.MANAGE_STAFF },
     ],
     label: "Administration",

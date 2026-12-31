@@ -147,10 +147,10 @@ beforeEach(() => {
   vi.stubEnv("SITE_URL", "https://citius.test");
   sent = [];
   answer = accepted;
-  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+  vi.stubGlobal("fetch", (_url: string, init: RequestInit) => {
     const { to } = JSON.parse(String(init.body));
     sent.push({ key: new Headers(init.headers).get("Idempotency-Key"), to: String(to) });
-    return answer();
+    return Promise.resolve(answer());
   });
 });
 afterEach(() => {

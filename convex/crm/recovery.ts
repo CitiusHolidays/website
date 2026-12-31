@@ -1,0 +1,290 @@
+import {
+  type PaginationOptions,
+  paginationOptsValidator,
+  paginationResultValidator,
+} from "convex/server";
+import { ConvexError, type Infer, v } from "convex/values";
+import type { Doc } from "../_generated/dataModel";
+import { mutation, type QueryCtx, query } from "../_generated/server";
+import { getOfficeVisibleJob } from "./importProcessor";
+import { getVisibleJob } from "./jobCardVisibility";
+import { createActivity } from "./lib/activity";
+import { type PortalAccess, requireStaff } from "./lib/staffAccess";
+import { isOperationStalled } from "./operationTimePolicy";
+import { boundedPaginationOptions, compactPageItems } from "./paginationPolicy";
+import { exportsVerifiedPassportsOnly } from "./passengerExportPolicy";
+import { canManagePassengerKinds, canViewPassengerKinds } from "./passengerKindPolicy";
+import { type RecoveryKind, recoveryKindsFor } from "./recoveryKinds";
+import { assertReferenceNow } from "./referenceTimePolicy";
+import { isNudgeRunStale, WORKFLOW_NUDGE_MAX_RETRIES } from "./workflowNudgeRun";
+
+/**
+ * Work that got stuck, one kind at a time (F118, F119). It only reads what each workflow records and
+ * offers the retry that workflow already has; failed email is in `emailRetry`. Imports, exports and
+ * deletions are the caller's own, as on the pages they started them from.
+ */
+
+const listedKindValidator = v.union(
+  v.literal("exports"),
+  v.literal("imports"),
+  v.literal("job_card_clean_up"),
+  v.literal("passport_clean_up"),
+  v.literal("reminders")
+);
+
+const itemValidator = v.object({
+  /** How far it came: rows left, rows done, records removed, tries made. */
+  count: v.number(),
+  href: v.union(v.string(), v.null()),
+  id: v.string(),
+  retry: v.union(
+    v.null(),
+    v.object({
+      commandId: v.string(),
+      exportKind: v.string(),
+      jobCardId: v.id("jobCards"),
+      kind: v.literal("export"),
+      verifiedPassportsOnly: v.optional(v.boolean()),
+    }),
+    v.object({ kind: v.literal("passport_file"), tempDocId: v.id("passportNameScanTempDocs") }),
+    v.object({ kind: v.literal("reminders"), runKey: v.string() })
+  ),
+  /** `stopped`: no progress for a while. `used_up`: its retries are spent. */
+  state: v.union(
+    v.literal("failed"),
+    v.literal("partly_done"),
+    v.literal("stopped"),
+    v.literal("used_up")
+  ),
+  /** The Job Card, or the kind of sheet, that it is about. */
+  subject: v.union(v.string(), v.null()),
+  total: v.union(v.number(), v.null()),
+  updatedAt: v.number(),
+});
+type Item = Infer<typeof itemValidator>;
+
+async function requireKind(ctx: QueryCtx, kind: RecoveryKind) {
+  const access = await requireStaff(ctx);
+  if (!recoveryKindsFor(access).includes(kind)) {
+    throw new ConvexError("FORBIDDEN");
+  }
+  return access;
+}
+
+const jobHref = (jobCardId: string) => `/portal/job-cards/${encodeURIComponent(jobCardId)}`;
+const startedBy = (access: PortalAccess) => access.authUserId ?? access.email;
+
+async function stuckImport(
+  ctx: QueryCtx,
+  access: PortalAccess,
+  operation: Doc<"passengerImportOperations">,
+  now: number
+): Promise<Item | null> {
+  const stopped = isOperationStalled(operation.status, operation.updatedAt, now);
+  if (
+    !(
+      (operation.status === "partial" || stopped) &&
+      canManagePassengerKinds(access, operation.importKinds)
+    )
+  ) {
+    return null;
+  }
+  const job = await getVisibleJob(ctx, access, operation.jobCardId);
+  return job
+    ? {
+        count: operation.remaining,
+        href: jobHref(operation.jobCardId),
+        id: operation._id,
+        // The sheet is only on the person's computer: opening it again imports what is left.
+        retry: null,
+        state: stopped ? "stopped" : "partly_done",
+        subject: job.jobCode,
+        total: operation.total,
+        updatedAt: operation.updatedAt,
+      }
+    : null;
+}
+
+async function stuckExport(
+  ctx: QueryCtx,
+  access: PortalAccess,
+  operation: Doc<"passengerExportOperations">,
+  now: number
+): Promise<Item | null> {
+  const stopped = isOperationStalled(operation.status, operation.updatedAt, now);
+  if (
+    !(
+      (operation.status === "failed" || stopped) &&
+      canViewPassengerKinds(access, [operation.exportKind])
+    )
+  ) {
+    return null;
+  }
+  const job = await getOfficeVisibleJob(ctx, access, operation.jobCardId);
+  return job
+    ? {
+        count: operation.rowsProcessed,
+        href: jobHref(operation.jobCardId),
+        id: operation._id,
+        retry: {
+          commandId: operation.commandId,
+          exportKind: operation.exportKind,
+          jobCardId: operation.jobCardId,
+          kind: "export",
+          // The choice about passports made then decides this file too.
+          verifiedPassportsOnly:
+            operation.exportKind === "exceptions"
+              ? undefined
+              : exportsVerifiedPassportsOnly(operation),
+        },
+        state: stopped ? "stopped" : "failed",
+        subject: `${job.jobCode} ${operation.exportKind}`,
+        total: null,
+        updatedAt: operation.updatedAt,
+      }
+    : null;
+}
+
+function stuckDeletion(operation: Doc<"jobCardDeletionOperations">, now: number): Item | null {
+  const stopped = isOperationStalled(operation.status, operation.lastProgressAt, now);
+  return operation.status === "failed" || stopped
+    ? {
+        count: operation.deletedCount,
+        href: "/portal/job-cards",
+        id: operation._id,
+        retry: null,
+        state: stopped ? "stopped" : "failed",
+        subject: operation.jobCode,
+        total: null,
+        updatedAt: operation.lastProgressAt,
+      }
+    : null;
+}
+
+function stuckReminders(run: Doc<"portalWorkflowNudgeRuns">, now: number): Item | null {
+  const stopped = run.status === "stale" || isNudgeRunStale(run, now);
+  if (!(run.status === "failed" || stopped)) {
+    return null;
+  }
+  const usedUp = (run.retryCount ?? 0) >= WORKFLOW_NUDGE_MAX_RETRIES;
+  const state = stopped ? "stopped" : "failed";
+  return {
+    count: run.checked,
+    href: "/portal/settings",
+    id: run._id,
+    retry: usedUp ? null : { kind: "reminders", runKey: run.key },
+    state: usedUp ? "used_up" : state,
+    subject: null,
+    total: null,
+    updatedAt: run.updatedAt,
+  };
+}
+
+function stuckPassportFile(doc: Doc<"passportNameScanTempDocs">): Item | null {
+  return doc.exhausted
+    ? {
+        count: doc.attempts,
+        href: "/portal/settings",
+        id: doc._id,
+        retry: { kind: "passport_file", tempDocId: doc._id },
+        state: "failed",
+        subject: null,
+        total: null,
+        updatedAt: doc.nextAttemptAt,
+      }
+    : null;
+}
+
+async function pageOf(
+  ctx: QueryCtx,
+  access: PortalAccess,
+  kind: Infer<typeof listedKindValidator>,
+  options: PaginationOptions,
+  now: number
+) {
+  const opts = boundedPaginationOptions(options);
+  const mine = startedBy(access);
+  switch (kind) {
+    case "imports": {
+      const page = await ctx.db
+        .query("passengerImportOperations")
+        .withIndex("by_initiatedBy_updatedAt", (q) => q.eq("initiatedBy", mine))
+        .order("desc")
+        .paginate(opts);
+      const items = await Promise.all(page.page.map((row) => stuckImport(ctx, access, row, now)));
+      return { ...page, page: items };
+    }
+    case "exports": {
+      const page = await ctx.db
+        .query("passengerExportOperations")
+        .withIndex("by_initiatedBy_updatedAt", (q) => q.eq("initiatedBy", mine))
+        .order("desc")
+        .paginate(opts);
+      const items = await Promise.all(page.page.map((row) => stuckExport(ctx, access, row, now)));
+      return { ...page, page: items };
+    }
+    case "job_card_clean_up": {
+      const page = await ctx.db
+        .query("jobCardDeletionOperations")
+        .withIndex("by_initiatedBy_startedAt", (q) => q.eq("initiatedBy", mine))
+        .order("desc")
+        .paginate(opts);
+      return { ...page, page: page.page.map((row) => stuckDeletion(row, now)) };
+    }
+    case "reminders": {
+      const page = await ctx.db.query("portalWorkflowNudgeRuns").order("desc").paginate(opts);
+      return { ...page, page: page.page.map((row) => stuckReminders(row, now)) };
+    }
+    case "passport_clean_up": {
+      const page = await ctx.db.query("passportNameScanTempDocs").order("desc").paginate(opts);
+      return { ...page, page: page.page.map(stuckPassportFile) };
+    }
+    default:
+      return kind satisfies never;
+  }
+}
+
+/** Newest first. A page can come back short, since it holds only what is stuck. */
+export const list = query({
+  args: {
+    kind: listedKindValidator,
+    paginationOpts: paginationOptsValidator,
+    referenceNow: v.number(),
+  },
+  handler: async (ctx, args) => {
+    const access = await requireKind(ctx, args.kind);
+    const now = assertReferenceNow(args.referenceNow);
+    const result = await pageOf(ctx, access, args.kind, args.paginationOpts, now);
+    return { ...result, page: compactPageItems(result.page) };
+  },
+  returns: paginationResultValidator(itemValidator),
+});
+
+/**
+ * Lets the daily Google Drive clean-up try a temporary passport file once more, after it gave up. It
+ * deletes nothing here: the job does, with the account that made the file.
+ */
+export const retryPassportFile = mutation({
+  args: { tempDocId: v.id("passportNameScanTempDocs") },
+  handler: async (ctx, { tempDocId }) => {
+    const access = await requireKind(ctx, "passport_clean_up");
+    const doc = await ctx.db.get("passportNameScanTempDocs", tempDocId);
+    if (!doc?.exhausted) {
+      return null;
+    }
+    await ctx.db.patch("passportNameScanTempDocs", tempDocId, {
+      // One failure more ends it again, so a file Drive keeps refusing comes straight back here.
+      attempts: Math.max(0, doc.attempts - 1),
+      exhausted: false,
+      nextAttemptAt: Date.now(),
+    });
+    await createActivity(ctx, access, {
+      action: "passport_file_clean_up_retried",
+      entityId: tempDocId,
+      entityType: "googleDrive",
+      message: "Clean-up of a temporary passport file was asked for again",
+    });
+    return null;
+  },
+  returns: v.null(),
+});

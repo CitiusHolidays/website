@@ -108,6 +108,6 @@ describe("CommandPalette", () => {
       filterCommands(commands, "administration")
         .map((command) => command.label)
         .sort(byText)
-    ).toEqual(["Event Photo Booth", "Settings", "Team Directory"]);
+    ).toEqual(["Event Photo Booth", "Recovery", "Settings", "Team Directory"]);
   });
 });

@@ -191,9 +191,9 @@ async function failedEmail(
     return null;
   }
   const states = await Promise.all(failedJobs.map((job) => retryFor(ctx, job, now)));
-  const ready = states.filter(({ state }) => state === "ready").length;
+  const ready = states.filter((one) => one.state === "ready").length;
   const found = new Set<string>([
-    ...states.map(({ state }) => state),
+    ...states.map((one) => one.state),
     ...(underWay ? ["sending"] : []),
   ]);
   const state = STATE_ORDER.find((one) => found.has(one)) ?? "nobody";

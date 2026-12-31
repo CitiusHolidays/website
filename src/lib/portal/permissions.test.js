@@ -431,12 +431,15 @@ describe("Staff Workspace navigation groups", () => {
   });
 
   test("Administration is last and lists only the destinations a role can open", () => {
-    expect(layoutFor(["Admin"]).at(-1)).toEqual(["Administration", ["Team Directory", "Settings"]]);
+    expect(layoutFor(["Admin"]).at(-1)).toEqual([
+      "Administration",
+      ["Team Directory", "Recovery", "Settings"],
+    ]);
     expect(layoutFor(["Admin"], boothManager).at(-1)).toEqual([
       "Administration",
-      ["Team Directory", "Event Photo Booth", "Settings"],
+      ["Team Directory", "Event Photo Booth", "Recovery", "Settings"],
     ]);
-    expect(layoutFor(["HR"]).at(-1)).toEqual(["Administration", ["Team Directory"]]);
+    expect(layoutFor(["HR"]).at(-1)).toEqual(["Administration", ["Team Directory", "Recovery"]]);
     expect(layoutFor(["Sales"], boothManager).at(-1)).toEqual([
       "Administration",
       ["Event Photo Booth"],

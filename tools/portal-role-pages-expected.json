@@ -20,7 +20,8 @@
       "travellers",
       "settings",
       "team",
-      "external-tour-managers"
+      "external-tour-managers",
+      "recovery"
     ]
   },
   "Sales Head": {
@@ -35,7 +36,8 @@
       "employees-on-leave",
       "activity",
       "travel-schedule",
-      "office-check-in"
+      "office-check-in",
+      "recovery"
     ],
     "denied": [
       "contracting",
@@ -65,7 +67,8 @@
       "finance",
       "settings",
       "team",
-      "external-tour-managers"
+      "external-tour-managers",
+      "recovery"
     ]
   },
   "Contracting Head": {
@@ -82,7 +85,8 @@
       "employees-on-leave",
       "activity",
       "travel-schedule",
-      "office-check-in"
+      "office-check-in",
+      "recovery"
     ],
     "denied": [
       "ticketing",
@@ -105,7 +109,8 @@
       "employees-on-leave",
       "activity",
       "travel-schedule",
-      "office-check-in"
+      "office-check-in",
+      "recovery"
     ],
     "denied": [
       "contracting",
@@ -126,7 +131,8 @@
       "employees-on-leave",
       "travel-schedule",
       "activity",
-      "office-check-in"
+      "office-check-in",
+      "recovery"
     ],
     "denied": [
       "queries",
@@ -155,7 +161,8 @@
       "travel-schedule",
       "external-tour-managers",
       "activity",
-      "office-check-in"
+      "office-check-in",
+      "recovery"
     ],
     "denied": [
       "queries",
@@ -190,7 +197,8 @@
       "activity",
       "travel-schedule",
       "external-tour-managers",
-      "office-check-in"
+      "office-check-in",
+      "recovery"
     ],
     "denied": [
       "settings"
@@ -214,7 +222,8 @@
       "travel-schedule",
       "external-tour-managers",
       "activity",
-      "office-check-in"
+      "office-check-in",
+      "recovery"
     ],
     "denied": [
       "pipeline",
@@ -243,7 +252,8 @@
       "activity",
       "travel-schedule",
       "external-tour-managers",
-      "office-check-in"
+      "office-check-in",
+      "recovery"
     ],
     "denied": [
       "pipeline",
@@ -274,7 +284,8 @@
       "contracting",
       "finance",
       "settings",
-      "team"
+      "team",
+      "recovery"
     ]
   },
   "Finance": {
@@ -297,7 +308,8 @@
       "ticketing",
       "settings",
       "team",
-      "external-tour-managers"
+      "external-tour-managers",
+      "recovery"
     ]
   },
   "Directors": {
@@ -330,7 +342,8 @@
       "activity",
       "travel-schedule",
       "external-tour-managers",
-      "office-check-in"
+      "office-check-in",
+      "recovery"
     ],
     "denied": []
   },
@@ -347,7 +360,8 @@
       "activity",
       "travel-schedule",
       "external-tour-managers",
-      "office-check-in"
+      "office-check-in",
+      "recovery"
     ],
     "denied": []
   },
@@ -361,7 +375,8 @@
       "approvals",
       "activity",
       "travel-schedule",
-      "office-check-in"
+      "office-check-in",
+      "recovery"
     ],
     "denied": [
       "settings",
@@ -391,7 +406,8 @@
       "job-cards",
       "settings",
       "team",
-      "external-tour-managers"
+      "external-tour-managers",
+      "recovery"
     ]
   },
   "Contracting Cement": {
@@ -414,7 +430,8 @@
       "finance",
       "settings",
       "team",
-      "external-tour-managers"
+      "external-tour-managers",
+      "recovery"
     ]
   },
   "Operations Cement": {
@@ -435,7 +452,8 @@
       "travel-schedule",
       "external-tour-managers",
       "activity",
-      "office-check-in"
+      "office-check-in",
+      "recovery"
     ],
     "denied": [
       "queries",
@@ -474,7 +492,8 @@
       "activity",
       "travel-schedule",
       "external-tour-managers",
-      "office-check-in"
+      "office-check-in",
+      "recovery"
     ],
     "denied": [
       "settings"
