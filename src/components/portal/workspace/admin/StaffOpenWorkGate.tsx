@@ -3,25 +3,10 @@
 import { api } from "@convex/_generated/api";
 import { useQuery_experimental } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { ConvexError } from "convex/values";
 import { Loader2 } from "lucide-react";
 import type { ReactNode } from "react";
-import { errorWords } from "@/lib/portal/errorWords";
 
 type OpenWork = NonNullable<FunctionReturnType<typeof api.crm.staff.getOpenWork>>;
-
-/**
- * The server's refusal names every kind of open work. The dialog lists the same work with links, so
- * there its first line is enough.
- */
-export async function refusedInOneLine<Result>(deletion: Promise<Result>) {
-  try {
-    return await deletion;
-  } catch (cause) {
-    const [firstLine] = errorWords(cause)?.split("\n") ?? [];
-    throw firstLine ? new ConvexError(firstLine) : cause;
-  }
-}
 
 function OpenWorkGroup({ group }: { group: OpenWork["groups"][number] }) {
   const others = group.count - group.items.length;

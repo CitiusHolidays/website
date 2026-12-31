@@ -39,7 +39,8 @@ beforeAll(async () => {
   ({ PortalConfirmProvider, usePortalConfirm } = await import(
     "@/components/portal/PortalConfirmDialog"
   ));
-  ({ refusedInOneLine, StaffOpenWorkGate } = await import("./StaffOpenWorkGate"));
+  ({ refusedInOneLine } = await import("./refusedInOneLine"));
+  ({ StaffOpenWorkGate } = await import("./StaffOpenWorkGate"));
 });
 
 afterAll(() => dom.window.close());

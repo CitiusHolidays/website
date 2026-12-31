@@ -60,10 +60,12 @@ async function company() {
       subject: key,
       tokenIdentifier: `${ISSUER}|${key}`,
     });
-  await hire("Asha Admin", ["Admin"]);
-  const leaver = await hire("Meera Joshi", TEAM);
-  const heir = await hire("Kabir Rao", TEAM);
-  const colleague = await hire("Nila Sen", ["Accounts"]);
+  const [leaver, heir, colleague] = await Promise.all([
+    hire("Meera Joshi", TEAM),
+    hire("Kabir Rao", TEAM),
+    hire("Nila Sen", ["Accounts"]),
+    hire("Asha Admin", ["Admin"]),
+  ]);
   const admin = as("asha");
   let made = 0;
   const query = (fields: Partial<Doc<"queries">> = {}) => {
@@ -199,12 +201,15 @@ const SOLD = { salesOwnerId: `${ISSUER}|meera`, salesOwnerName: "Meera Joshi" };
 const CONFIRMED = { contractingStatus: "Order Confirmed", salesStatus: "Order Confirmed" } as const;
 const LOST = { contractingStatus: "Order Lost", salesStatus: "Order Lost" } as const;
 
+type Written = null | string | object | ReturnType<() => void>;
+type HandOver = () => Promise<Written>;
+
 interface Case {
   /** The same ownership on a record nobody has to finish any more. */
-  finished: (c: Company) => Promise<unknown>;
+  finished: (c: Company) => Promise<Written>;
   kind: Kind;
   /** Makes the open work, and answers how it is handed over: the command behind the named form. */
-  open: (c: Company) => Promise<() => Promise<unknown>>;
+  open: (c: Company) => Promise<HandOver>;
   /** What the refusal says about it, up to the way to hand it over. */
   words: string;
 }
@@ -253,7 +258,7 @@ const CASES: Case[] = [
       await c.job({ queryId });
       return () => c.admin.mutation(api.crm.queries.update, { queryId, salesOwnerStaffId: c.heir });
     },
-    words: "Sales Rep of 1 open Job Card: JC-2 Acme, Bali. Open the trip's query",
+    words: "Sales Rep of 1 open Job Card: JC-2 Acme, Bali. The Sales Rep is on the trip's query.",
   },
   {
     finished: (c) => c.job({ contractingOwnerId: c.leaver, status: "Closed" }),
@@ -311,7 +316,8 @@ const CASES: Case[] = [
           travelBatchId,
         });
     },
-    words: "SPOC of 1 open travel series: JC-S2 Acme (Contracting, Operations). Show the series",
+    words:
+      "SPOC of 1 open travel series: JC-S2 Acme (Contracting, Operations). In the Job Cards list",
   },
   {
     finished: async (c) => {
@@ -325,7 +331,7 @@ const CASES: Case[] = [
       return () =>
         c.admin.mutation(api.crm.ops.updateTourManager, { staffId: c.heir, tourManagerId });
     },
-    words: "Tour Manager in 1 place on an open Job Card: JC-1 Acme, Bali. Open the tour manager's",
+    words: "Tour Manager in 1 place on an open Job Card: JC-1 Acme, Bali. Open their place",
   },
   {
     finished: async (c) => {
@@ -354,7 +360,7 @@ const CASES: Case[] = [
       return () => c.admin.mutation(api.crm.leave.decide, { leaveId, status: "Approved" });
     },
     words:
-      "1 leave request waits for their approval: Nila Sen, 2027-01-05 to 2027-01-06. Approve or reject",
+      "1 leave request waits for their approval: Nila Sen, 05/01/2027 to 06/01/2027. Approve or reject",
   },
   {
     finished: (c) => c.change(c.colleague, { active: false, reportingManagerStaffId: c.leaver }),
@@ -400,7 +406,7 @@ const ONCE = new Set<Kind>(["leaveFinalAuthority", "leaveHeadApprover", "reporti
 
 /** Up to eight records in the leaver's name, some open and some finished. Answers the open ones. */
 async function randomWork(c: Company, random: RandomCase) {
-  const left: { handOver: () => Promise<unknown>; kind: Kind }[] = [];
+  const left: { handOver: HandOver; kind: Kind }[] = [];
   const count = random.int(0, 8);
   for (let made = 0; made < count; made += 1) {
     const { finished, kind, open } = random.pick(CASES);
@@ -460,6 +466,24 @@ describe("deleting a staff member who still owns open work", () => {
     expect(await c.kinds()).toEqual(["salesQueries", "operationsJobCards", "tourManager"]);
   });
 
+  test("a query given to a Sales Rep before they had a login is theirs, and a namesake's is not", async () => {
+    const c = await company();
+    await c.change(c.leaver, { authUserId: undefined });
+    await c.hire("Other Person", ["Sales"], { name: "Meera Joshi" });
+    await c.query({ salesOwnerId: `${ISSUER}|other`, salesOwnerName: "Meera Joshi" });
+    expect(await c.kinds()).toEqual([]);
+    const { id: queryId } = await c.admin.mutation(api.crm.queries.create, {
+      clientName: "Harbour Mills",
+      paxCount: 4,
+      queryType: "MICE",
+      salesOwnerStaffId: c.leaver,
+      travelType: "Domestic Travel",
+    });
+    expect(await c.work()).toMatchObject({ groups: [{ count: 1, kind: "salesQueries" }] });
+    await c.admin.mutation(api.crm.queries.update, { queryId, salesOwnerStaffId: c.heir });
+    expect(await c.remove()).toBe("saved");
+  });
+
   test("a sales owner stored under an older form of the login id is found", async () => {
     const c = await company();
     await c.query({ salesOwnerId: "meera" });
@@ -474,8 +498,8 @@ describe("deleting a staff member who still owns open work", () => {
     }
     const [group] = (await c.work())?.groups ?? [];
     expect(group).toMatchObject({ count: 7, heading: "Operations SPOC of 7 open Job Cards" });
-    expect(group?.items).toHaveLength(5);
-    expect(await c.remove()).toContain("; JC-5 Acme, Bali and 2 more. Assign another");
+    expect(group?.items).toHaveLength(3);
+    expect(await c.remove()).toContain("; JC-3 Acme, Bali and 4 more. Assign another");
     for (let trip = 0; trip < 60; trip += 1) {
       await c.job({ operationsOwnerId: c.leaver });
     }

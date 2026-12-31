@@ -20,7 +20,8 @@ import { filterDropdowns, onboardingActionLabel } from "../portalAdminUtils";
 import type { PortalStaffSettingsRow, SettingsViewProps } from "../portalViewTypes";
 import { formatConvexError, strong } from "../portalWorkspaceListHelpers";
 import { Badge, Panel } from "../portalWorkspaceListUi";
-import { refusedInOneLine, StaffOpenWorkGate } from "./StaffOpenWorkGate";
+import { refusedInOneLine } from "./refusedInOneLine";
+import { StaffOpenWorkGate } from "./StaffOpenWorkGate";
 
 type StaffRow = PortalStaffSettingsRow;
 type BadgeTone = "blue" | "gray" | "green" | "red";

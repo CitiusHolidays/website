@@ -3039,6 +3039,7 @@ export default defineSchema({
     .index("by_ticketingOwnerId_and_createdAt", ["ticketingOwnerId", "createdAt"])
     // The undecided queries of one person, however many decided ones they had.
     .index("by_salesOwnerId_and_salesStatus", ["salesOwnerId", "salesStatus"])
+    .index("by_salesOwnerName_and_salesStatus", ["salesOwnerName", "salesStatus"])
     .index("by_contractingOwnerId_and_salesStatus", ["contractingOwnerId", "salesStatus"])
     .index("by_ticketingOwnerId_and_salesStatus", ["ticketingOwnerId", "salesStatus"])
     .index("by_queryType_createdAt", ["queryType", "createdAt"])

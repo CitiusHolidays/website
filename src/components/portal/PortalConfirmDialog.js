@@ -72,12 +72,14 @@ function lastingOrigin(element) {
 const openGate = (contents) => contents({ blocked: false, details: null });
 
 /** The safe choice on the left, focused first; the action at the far end, whatever it does. */
-function ConfirmActions({ blocked, cancelRef, onConfirm, state }) {
+function ConfirmActions({ blocked, cancelRef, onConfirm, state, staysInView }) {
   const { cancelLabel, confirmLabel, danger, error, losesWork, pending } = state;
   const idleLabel = danger ? `Hold to ${confirmLabel.toLowerCase()}` : confirmLabel;
   const label = pending ? `${confirmLabel}…` : idleLabel;
   return (
-    <div className="portal-confirm-actions flex flex-wrap justify-between gap-2 border-brand-border border-t px-6 py-3 max-sm:px-4 max-sm:*:flex-1">
+    <div
+      className={`portal-confirm-actions flex flex-wrap justify-between gap-2 border-brand-border border-t px-6 py-3 max-sm:px-4 max-sm:*:flex-1 ${staysInView ? "sticky bottom-0 bg-white" : ""}`}
+    >
       <ControlledAlertDialogClose
         className="portal-outline-btn"
         data-testid="portal-confirm-cancel"
@@ -279,6 +281,7 @@ export function PortalConfirmProvider({ children }) {
                 cancelRef={cancelRef}
                 onConfirm={handleConfirm}
                 state={state}
+                staysInView={Boolean(details)}
               />
             </>
           ))}

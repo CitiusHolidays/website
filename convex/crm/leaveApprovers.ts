@@ -184,11 +184,7 @@ export async function resolveLeaveFinalAuthorityId(
  * The leave steps of `staff` that name `person`, whether or not `person` is still switched on. A
  * "Directors" entry of the leave matrix names a role, not a person: the next Director takes over.
  */
-export function leaveStepsNaming(
-  staff: StaffRow,
-  person: Id<"staffUsers">,
-  staffRows: StaffRow[]
-): { final: boolean; head: boolean } {
+export function leaveStepsNaming(staff: StaffRow, person: Id<"staffUsers">, staffRows: StaffRow[]) {
   const rows = staffRows.map((row) => (row._id === person ? { ...row, active: true } : row));
   const activeId = (id?: Id<"staffUsers">) =>
     id && rows.some((row) => row._id === id && row.active) ? id : undefined;
