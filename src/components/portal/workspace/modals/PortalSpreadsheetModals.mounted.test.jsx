@@ -607,6 +607,112 @@ describe("Mounted spreadsheet modal loading boundary", () => {
     }
   });
 
+  test("Keeps saved values unless the person uploading takes the sheet's, and asks which group is which", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const sent = [];
+    const place = { sourceSheet: "G", travelBatchReference: "North" };
+    const difference = { field: "contactNo", label: "Phone", saved: "91", seen: "s1", sheet: "92" };
+    const press = async (element) => act(async () => element.click());
+    const pick = async (label, option) => {
+      const select = Array.from(document.querySelectorAll('[role="combobox"]')).find((box) =>
+        document.querySelector(`label[for="${box.id}"]`)?.textContent.startsWith(label)
+      );
+      await act(async () => {
+        select.focus();
+        select.dispatchEvent(
+          new dom.window.KeyboardEvent("keydown", { bubbles: true, key: "ArrowDown" })
+        );
+        await Promise.resolve();
+      });
+      await press(
+        Array.from(document.body.querySelectorAll('[role="option"]')).find((candidate) =>
+          candidate.textContent.includes(option)
+        )
+      );
+    };
+    try {
+      await act(async () =>
+        root.render(
+          <PortalToastProvider>
+            <PortalConfirmProvider>
+              <PassengerImportModal
+                close={doNothing}
+                commitPassengerImport={(args) => {
+                  sent.push(args);
+                  return returnImportResult();
+                }}
+                jobCards={[{ id: "jobCards_1", jobCode: "JC-0001" }]}
+                open
+                parseWorkbookFile={async () => ({
+                  errors: [],
+                  rows: [
+                    { ...place, fullName: "Asha Rao", id: "a", sourceRowNumber: 2 },
+                    { ...place, fullName: "Ravi Kumar", id: "b", sourceRowNumber: 3 },
+                    { ...place, fullName: "Mira Shah", id: "c", sourceRowNumber: 4 },
+                  ],
+                  skipped: [],
+                })}
+                previewPassengerImport={async ({ rows }) => ({
+                  groupsNotFound: rows.some((row) => row.travelBatchReference === "North")
+                    ? [{ guests: 3, name: "North" }]
+                    : [],
+                  groupsOnJobCard: [{ code: "B01", label: "B01, Dubai" }],
+                  rows: [
+                    {
+                      action: "update",
+                      differences: [difference],
+                      id: "a",
+                      travellerName: "Asha Rao",
+                    },
+                    {
+                      action: "update",
+                      differences: [difference],
+                      id: "b",
+                      travellerName: "Ravi Kumar",
+                    },
+                    {
+                      action: "refuse",
+                      id: "c",
+                      isRemoved: true,
+                      message: "Removed on 1 Dec 2026.",
+                    },
+                  ],
+                })}
+              />
+            </PortalConfirmProvider>
+          </PortalToastProvider>
+        )
+      );
+      await until(dialogIsIn);
+      await chooseFile("guests.xlsx");
+      await pick("Job Card", "JC-0001");
+      await until(() => document.body.textContent.includes("Different from what is saved"));
+      expect(document.body.textContent).toContain("Phone: saved 91, in the sheet 92");
+      expect(figures()).toMatchObject({ "Will be added": "0", "Will be updated": "2" });
+      await pick("North (3)", "B01");
+      const box = (name) => document.querySelector(`[role="checkbox"][aria-label="${name}"]`);
+      await until(() => box("Take the sheet's: Ravi Kumar"));
+      await press(box("Take the sheet's: Ravi Kumar"));
+      await press(box("Add again: Mira Shah"));
+      expect(figures()).toMatchObject({ "Will be added": "1" });
+      const button = Array.from(document.querySelectorAll("button")).find(({ textContent }) =>
+        textContent.includes("Upload Passengers")
+      );
+      await press(button);
+      await until(() => sent.length > 0);
+      expect(sent[0].choices).toEqual({
+        b: { takeSheet: { contactNo: "s1" } },
+        c: { addRemoved: true },
+      });
+      expect(sent[0].rows.map((row) => row.travelBatchReference)).toEqual(["B01", "B01", "B01"]);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
   test("Sends every row with the upload and no client refusal strings", async () => {
     const container = document.createElement("div");
     document.body.append(container);

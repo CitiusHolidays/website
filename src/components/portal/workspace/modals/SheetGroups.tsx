@@ -43,8 +43,8 @@ export function SheetGroups({
     <section className="col-span-full min-w-0 space-y-2">
       <h3 className="font-medium text-brand-dark text-sm">Groups of the sheet</h3>
       <FormNote>
-        The Job Card has its own numbers for its groups. Say which one each group of the sheet is.
-        Guests of a group without one are saved without a group.
+        The Job Card has its own numbers for its groups. Say which one each group of the sheet is. A
+        guest of a group you leave out keeps the group they have, or has none.
       </FormNote>
       <div className="grid gap-4 md:grid-cols-2">
         {groups.map(({ guests, name }) => (
@@ -53,7 +53,7 @@ export function SheetGroups({
             label={`${name} (${guests})`}
             onChange={(code: string) => onChoose(name, code)}
             options={[
-              { label: "Not in a group", value: "" },
+              { label: "Leave as it is", value: "" },
               ...onJobCard.map(({ code, label }) => ({ label, value: code })),
             ]}
             value={chosen[name] ?? ""}
