@@ -91,11 +91,11 @@ Chrome: `src/components/layout/AppChrome.js` and `AppChromeFrame.js`.
 
 | Element | Links | Signed-in difference |
 | --- | --- | --- |
-| Header nav (`Header.js`) | `/`, `/about`, `/services`, `/mice`, Spiritual Trails menu (`/pilgrimage`, `/pilgrimage/{slug}`, `HeaderSpiritualTrailsDropdown.js`), `/gallery`, `/blog`, `/contact`; CTA "Let's Talk" → `/contact` | — |
+| Header nav (`Header.js`) | `/`, `/about`, `/services`, `/mice`, Spiritual Trails menu (`/pilgrimage`, `/sacred-bharat`, `/pilgrimage/{slug}`, `HeaderSpiritualTrailsDropdown.js`), `/gallery`, `/blog`, `/contact`; CTA "Let's Talk" → `/contact` | — |
 | Sign in (`HeaderSignInDropdown.js`) | Citius Connect → `/auth/connect`, Guest Connect → `/auth/guest`; the vendor option is hidden (`auth-sign-in-targets.js`) | Replaced by the user menu |
 | User menu (`HeaderUserMenu.js`) | My Account → `/account`, Sign Out → `/` | Employee Portal → `/portal` only when `getMyPortalAccess.allowed` (`Header.js`) |
 | Mobile sheet (`HeaderMobileMenu.js`) | Same inventory; "Plan your trip" → `/contact`; "Checking your account…" while the session loads | Same as desktop |
-| Footer (`Footer.js`) | `/`, `/about`, `/services`, `/mice`, `/pilgrimage`, `/gallery`, `/blog`, `/contact`, `/policies`, `/policies?view=terms`, `?view=billing` and `?view=privacy` (new tab), social, `tel:` | — |
+| Footer (`Footer.js`) | `/`, `/about`, `/services`, `/mice`, `/pilgrimage`, `/sacred-bharat`, `/gallery`, `/blog`, `/contact`, `/policies`, `/policies?view=terms`, `?view=billing` and `?view=privacy` (new tab), social, `tel:` | — |
 
 Every internal `href` on the public site resolves to a route (code-verified; the header and footer
 inventory was seen locally on `/`, `/about`, `/services`, `/contact` and `/policies`).

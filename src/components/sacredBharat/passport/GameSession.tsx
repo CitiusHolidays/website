@@ -1,12 +1,12 @@
 "use client";
 
-import { type ReactNode, useEffect, useLayoutEffect } from "react";
-import { useSession } from "@/lib/auth-client";
+import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect } from "react";
 import { closeStage } from "../map/stage";
 import { Icon } from "./icons";
 import { passport, usePassport } from "./passport";
 import styles from "./passport.module.css";
 import { unsay, useSaid } from "./said";
+import { useSessionCheck } from "./sessionCheck";
 import { noticeText } from "./words";
 
 /** The Convex client comes with it, so it loads only for someone who is signed in. */
@@ -61,19 +61,30 @@ function Voice() {
 
 /** Opens the passport of this browser, and attaches the account of someone who is signed in. */
 export default function GameSession({ children }: { children: ReactNode }) {
-  const { data: session, isPending } = useSession();
-  const userId = session?.user?.id;
+  const { hasFailed, isPending, refetch, userId } = useSessionCheck();
+
+  const followOtherTab = useEffectEvent(({ newValue }: StorageEvent) => {
+    if (newValue === null && passport.snapshot().isGuest) {
+      // A guest's passport leaves the browser when they sign in, perhaps in that other tab.
+      passport.sessionChanged({ isKnown: false });
+      refetch();
+    }
+    passport.shelfChanged();
+  });
 
   useLayoutEffect(() => {
     passport.shelfChanged();
-    const onStorage = () => passport.shelfChanged();
+    const onStorage = (event: StorageEvent) => followOtherTab(event);
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
   }, []);
 
   useEffect(() => {
-    passport.sessionChanged({ isKnown: !isPending, isSignedIn: Boolean(userId) });
-  }, [isPending, userId]);
+    passport.sessionChanged({ isKnown: !(isPending || hasFailed), owner: userId });
+    if (hasFailed) {
+      passport.accountUnreachable();
+    }
+  }, [hasFailed, isPending, userId]);
 
   useEffect(() => {
     if (!userId) {

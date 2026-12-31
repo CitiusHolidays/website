@@ -1,14 +1,18 @@
 import { describe, expect, test } from "bun:test";
-import { createPassportStore, type PassportStore } from "./passportStore";
+import { createPassportStore } from "./passportStore";
 import {
   createServer,
   createShelf,
   datesOf,
+  openPage,
   openTab,
   plansOf,
   settle,
+  shownIn,
   temple,
 } from "./testPassport";
+
+const EMPTY = { visits: [], wishlist: [] };
 
 describe("A guest's passport", () => {
   test("Is not shown as empty before we know whether someone is signed in", () => {
@@ -16,7 +20,7 @@ describe("A guest's passport", () => {
     expect(store.snapshot().isOpen).toBe(false);
     store.shelfChanged();
     expect(store.snapshot().isOpen).toBe(false);
-    store.sessionChanged({ isKnown: true, isSignedIn: false });
+    store.sessionChanged({ isKnown: true });
     expect(store.snapshot().isOpen).toBe(true);
   });
 
@@ -57,68 +61,119 @@ describe("An account's passport", () => {
     store.mark("kedarnath", "2024");
     store.plan([temple("udupi")], true);
     server.refuses = true;
-    server.attach(store);
+    server.signIn(store, "asha");
     await settle();
     expect(store.snapshot().notice?.kind).toBe("merge-failed");
     expect(store.snapshot().visits).toHaveLength(1);
-    expect(shelf.read().visits).toHaveLength(1);
+    expect(shelf.readWaiting("asha")).toHaveLength(1);
 
     server.refuses = false;
     store.retryMerge();
     await settle();
     expect(store.snapshot().notice?.kind).toBe("merged");
-    expect(datesOf(server.saved())).toEqual({ kedarnath: "2024" });
-    expect(shelf.read()).toEqual({ visits: [], wishlist: [] });
+    expect(datesOf(server.saved("asha"))).toEqual({ kedarnath: "2024" });
+    expect(shelf.read()).toEqual(EMPTY);
+    expect(shelf.readWaiting("asha")).toEqual([]);
     expect(store.snapshot().visits).toHaveLength(1);
   });
 
   test("Shows a mark at once and takes it back with a message when it is refused", async () => {
     const [shelf, server] = [createShelf(), createServer()];
     const store = openTab(shelf);
-    server.attach(store);
+    server.signIn(store, "asha");
     server.refuses = true;
     const answer = store.mark("kedarnath");
     expect(store.snapshot().visits).toHaveLength(1);
     expect(await answer).toBe(false);
     expect(store.snapshot()).toMatchObject({ notice: { kind: "refused" }, visits: [] });
-    expect(shelf.read().visits).toEqual([]);
-  });
-
-  test("Sends a mark again when the person signs back in before it was ever answered", async () => {
-    const [shelf, server] = [createShelf(), createServer()];
-    const store = openTab(shelf);
-    server.attach(store);
-    server.isSlow = true;
-    store.mark("kedarnath", "2024");
-    server.signOut(store);
-    server.closePage(false);
-    server.isSlow = false;
-    server.attach(store);
-    await settle();
-    expect(datesOf(server.saved())).toEqual({ kedarnath: "2024" });
-    expect(shelf.read().visits).toEqual([]);
+    expect(shelf.readWaiting("asha")).toEqual([]);
   });
 
   test("Keeps a mark the server never answered for the next visit", async () => {
     const [shelf, server] = [createShelf(), createServer()];
     const store = openTab(shelf);
-    server.attach(store);
+    server.signIn(store, "asha");
     server.isSlow = true;
     store.mark("kedarnath", "2024");
-    expect(server.saved().visits).toEqual([]);
+    expect(server.saved("asha").visits).toEqual([]);
 
     server.isSlow = false;
-    server.closePage(false);
-    const reloaded = openTab(shelf);
-    server.attach(reloaded);
+    server.closePage();
+    const reloaded = openPage(shelf);
+    server.signIn(reloaded, "asha");
     await settle();
-    expect(datesOf(server.saved())).toEqual({ kedarnath: "2024" });
+    expect(datesOf(server.saved("asha"))).toEqual({ kedarnath: "2024" });
     expect(reloaded.snapshot().visits).toHaveLength(1);
+  });
+
+  test("Sends an undo and a new date made offline on the next visit", async () => {
+    const [shelf, server] = [createShelf(), createServer()];
+    const store = openTab(shelf);
+    server.signIn(store, "asha");
+    await store.mark("konark");
+    await store.mark("somnath", "2020");
+    server.isSlow = true;
+    store.unmark("konark");
+    store.mark("somnath", "2023");
+    expect(shownIn(store)).toEqual({ somnath: "2023" });
+
+    server.isSlow = false;
+    server.closePage();
+    const reloaded = openPage(shelf);
+    server.signIn(reloaded, "asha");
+    expect(shownIn(reloaded)).toEqual({ somnath: "2023" });
+    await settle();
+    expect(datesOf(server.saved("asha"))).toEqual({ somnath: "2023" });
+    expect(shelf.readWaiting("asha")).toEqual([]);
+  });
+
+  test("Keeps what is marked before the account opens, for that person", async () => {
+    const [shelf, server] = [createShelf(), createServer()];
+    const store = openPage(shelf);
+    store.sessionChanged({ isKnown: true, owner: "asha" });
+    store.accountUnreachable();
+    await store.mark("kedarnath");
+    expect(shownIn(store)).toEqual({ kedarnath: "" });
+    expect(store.snapshot()).toMatchObject({ isAccount: false, isGuest: false, isOpen: true });
+    expect(shelf.read()).toEqual(EMPTY);
+
+    server.signIn(store, "asha");
+    await settle();
+    expect(datesOf(server.saved("asha"))).toEqual({ kedarnath: "" });
+  });
+
+  test("Is not mistaken for an empty one when the session check fails", () => {
+    const store = openPage(createShelf());
+    store.sessionChanged({ isKnown: false });
+    store.accountUnreachable();
+    expect(store.snapshot()).toMatchObject({
+      isGuest: false,
+      isOpen: false,
+      notice: { kind: "account-unreachable" },
+    });
+    store.sessionChanged({ isKnown: true });
+    expect(store.snapshot()).toMatchObject({ isGuest: true, isOpen: true, notice: null });
+  });
+
+  test("Still saves a change when the browser keeps nothing", async () => {
+    const [shelf, server] = [createShelf(), createServer()];
+    const store = openTab(shelf);
+    server.signIn(store, "asha");
+    server.isSlow = true;
+    shelf.isFull = true;
+    store.mark("kedarnath");
+    expect(shownIn(store)).toEqual({ kedarnath: "" });
+    await server.deliver();
+    expect(shownIn(store)).toEqual({ kedarnath: "" });
+    expect(datesOf(server.saved("asha"))).toEqual({ kedarnath: "" });
   });
 });
 
 describe("What only this device holds, after a merge that failed", () => {
-  const shownOf = (store: PassportStore) => datesOf({ visits: [...store.snapshot().visits] });
+  const before = {
+    dates: { dwarka: "2015", kedarnath: "2019", somnath: "" },
+    plans: ["temple:udupi"],
+  };
 
   async function openWithFailedMerge() {
     const [shelf, server] = [createShelf(), createServer()];
@@ -127,16 +182,22 @@ describe("What only this device holds, after a merge that failed", () => {
     store.mark("dwarka", "2015");
     store.mark("kedarnath", "2019");
     store.plan([temple("udupi")], true);
-    const before = shelf.read();
     server.refuses = true;
-    server.attach(store);
+    server.signIn(store, "asha");
     await settle();
     expect(store.snapshot().notice?.kind).toBe("merge-failed");
-    return { before, server, shelf, store };
+    return { server, shelf, store };
   }
 
-  test("Survives any refused change, in its old place and with its old date", async () => {
-    const { before, shelf, store } = await openWithFailedMerge();
+  /** What the same person finds on a page they open later, before the account answers. */
+  function foundLater(shelf: ReturnType<typeof createShelf>) {
+    const page = openPage(shelf);
+    page.sessionChanged({ isKnown: true, owner: "asha" });
+    return { dates: shownIn(page), plans: plansOf(page.snapshot().planned) };
+  }
+
+  test("Survives a refused date, undo, plan and clear", async () => {
+    const { shelf, store } = await openWithFailedMerge();
     const changes = [
       () => store.mark("dwarka", "2016"),
       () => store.mark("dwarka", null),
@@ -149,155 +210,196 @@ describe("What only this device holds, after a merge that failed", () => {
       // biome-ignore lint/performance/noAwaitInLoops: each change follows the answer to the last.
       expect(await change()).toBe(false);
       expect(store.snapshot().notice?.kind).toBe("refused");
-      expect(shelf.read()).toEqual(before);
-      expect(store.snapshot().visits).toEqual(before.visits);
-      expect(store.snapshot().planned).toEqual(before.wishlist);
+      expect(store.snapshot().visits.map(({ templeId }) => templeId)).toEqual([
+        "somnath",
+        "dwarka",
+        "kedarnath",
+      ]);
+      expect({ dates: shownIn(store), plans: plansOf(store.snapshot().planned) }).toEqual(before);
+      expect(foundLater(shelf)).toEqual(before);
     }
   });
 
   test("Survives several refused changes that were all on their way at once", async () => {
-    const { before, server, shelf, store } = await openWithFailedMerge();
+    const { server, shelf, store } = await openWithFailedMerge();
     server.isSlow = true;
     store.mark("dwarka", "2016");
     store.unmark("dwarka");
     store.mark("dwarka", "2017");
     store.clear();
     store.mark("dwarka", "2018");
-    expect(shownOf(store)).toEqual({ dwarka: "2018" });
+    expect(shownIn(store)).toEqual({ dwarka: "2018" });
     await server.deliver();
-    expect(shelf.read()).toEqual(before);
+    expect(foundLater(shelf)).toEqual(before);
   });
 
-  test("Leaves the shelf once the account has it, whatever is refused later", async () => {
-    const { server, shelf, store } = await openWithFailedMerge();
+  test("Gives way to a change the account took, whatever is refused later", async () => {
+    const { server, store } = await openWithFailedMerge();
     server.isSlow = true;
     server.refuses = false;
     store.mark("dwarka", "2016");
     server.refuses = true;
     store.mark("dwarka", "2017");
     await server.deliver();
-    expect(datesOf(server.saved())).toEqual({ dwarka: "2016" });
-    expect(datesOf(shelf.read())).toEqual({ kedarnath: "2019", somnath: "" });
-    expect(shownOf(store)).toEqual({ dwarka: "2016", kedarnath: "2019", somnath: "" });
-  });
+    expect(datesOf(server.saved("asha"))).toEqual({ dwarka: "2016" });
+    expect(shownIn(store)).toEqual({ ...before.dates, dwarka: "2016" });
 
-  test("Comes back when the refusal arrives after the person has signed out", async () => {
-    const { before, server, shelf, store } = await openWithFailedMerge();
-    server.isSlow = true;
-    store.mark("dwarka", "2016");
-    store.unmark("kedarnath");
-    server.signOut(store);
-    await server.deliver();
-    expect(shelf.read()).toEqual(before);
-    expect(store.snapshot().visits).toEqual(before.visits);
-  });
-
-  test("Is the guest's to change after signing out, whatever the account answers later", async () => {
-    const { server, shelf, store } = await openWithFailedMerge();
-    server.isSlow = true;
-    store.unmark("dwarka");
-    store.mark("kedarnath", "2020");
-    server.signOut(store);
-    store.mark("dwarka", "2021");
-    store.unmark("kedarnath");
-    await server.deliver();
-    expect(datesOf(shelf.read())).toEqual({ dwarka: "2021", somnath: "" });
-  });
-
-  test("Stays as the guest left it, also when that looks like the change still on its way", async () => {
-    const { server, shelf, store } = await openWithFailedMerge();
-    server.isSlow = true;
-    store.unmark("dwarka");
-    server.refuses = false;
-    store.mark("kedarnath", "2020");
-    server.signOut(store);
-    store.mark("dwarka", "2021");
-    store.unmark("dwarka");
-    store.unmark("kedarnath");
-    store.mark("kedarnath", "2020");
-    await server.deliver();
-    expect(datesOf(shelf.read())).toEqual({ kedarnath: "2020", somnath: "" });
-  });
-
-  test("Stays gone when the guest clears everything before an old refusal arrives", async () => {
-    const { server, shelf, store } = await openWithFailedMerge();
-    server.isSlow = true;
-    store.unmark("dwarka");
-    server.signOut(store);
-    store.clear();
-    await server.deliver();
-    expect(shelf.read()).toEqual({ visits: [], wishlist: [] });
-  });
-
-  test("Leaves the shelf when a second try at the merge works while a change is refused", async () => {
-    const { server, shelf, store } = await openWithFailedMerge();
-    server.isSlow = true;
-    server.refuses = false;
-    store.retryMerge();
-    server.refuses = true;
-    store.mark("dwarka", "2016");
-    await server.deliver();
-    expect(datesOf(server.saved())).toEqual({ dwarka: "2015", kedarnath: "2019", somnath: "" });
-    expect(shelf.read()).toEqual({ visits: [], wishlist: [] });
-    expect(shownOf(store).dwarka).toBe("2015");
-  });
-
-  test("Does not carry a change into the account by way of the merge while it waits", async () => {
-    const { server, shelf, store } = await openWithFailedMerge();
-    server.isSlow = true;
-    store.mark("dwarka", "2016");
     server.refuses = false;
     store.retryMerge();
     await server.deliver();
-    expect(datesOf(server.saved())).toEqual({ kedarnath: "2019", somnath: "" });
-    expect(datesOf(shelf.read())).toEqual({ dwarka: "2015" });
+    expect(datesOf(server.saved("asha"))).toEqual({ ...before.dates, dwarka: "2016" });
   });
 
-  test("Gives way to what another tab wrote before the refusal arrived", async () => {
-    const { server, shelf, store } = await openWithFailedMerge();
+  test("Does not come back by way of another try after it was undone", async () => {
+    const { server, store } = await openWithFailedMerge();
     server.isSlow = true;
-    store.mark("dwarka", "2016");
-    openTab(shelf).mark("dwarka", "2022");
+    server.refuses = false;
+    store.unmark("dwarka");
+    store.retryMerge();
     await server.deliver();
-    expect(datesOf(shelf.read()).dwarka).toBe("2022");
+    expect(datesOf(server.saved("asha"))).toEqual({ kedarnath: "2019", somnath: "" });
+    expect(shownIn(store)).toEqual({ kedarnath: "2019", somnath: "" });
   });
 
   test("Keeps its date when the place is marked again without one", async () => {
     const { server, store } = await openWithFailedMerge();
     server.refuses = false;
     await store.mark("dwarka");
-    expect(datesOf(server.saved())).toEqual({ dwarka: "2015" });
+    expect(datesOf(server.saved("asha"))).toEqual({ dwarka: "2015" });
   });
 });
 
-describe("Clearing the passport", () => {
-  test("Keeps what was marked after it, also from another tab", async () => {
+describe("A computer that people share", () => {
+  test("Shows and sends the next person nothing that waits for the last one", async () => {
     const [shelf, server] = [createShelf(), createServer()];
     const store = openTab(shelf);
-    server.attach(store);
+    server.signIn(store, "asha");
+    server.isSlow = true;
+    store.mark("jagannath");
+    server.signOut(store);
+    server.closePage();
+    expect(store.snapshot()).toMatchObject({ isGuest: true, visits: [] });
+    expect(shelf.read()).toEqual(EMPTY);
+
+    server.isSlow = false;
+    server.signIn(store, "ravi");
+    await settle();
+    expect(shownIn(store)).toEqual({});
+    expect(server.saved("ravi").visits).toEqual([]);
+    server.signOut(store);
+
+    server.signIn(store, "asha");
+    await settle();
+    expect(datesOf(server.saved("asha"))).toEqual({ jagannath: "" });
+  });
+
+  test("Keeps a refused guest passport for the person who signed in with it", async () => {
+    const [shelf, server] = [createShelf(), createServer()];
+    const store = openTab(shelf);
+    store.mark("konark");
+    server.refuses = true;
+    server.signIn(store, "asha");
+    await settle();
+    server.signOut(store);
+    expect(shownIn(store)).toEqual({});
+
+    server.refuses = false;
+    server.signIn(store, "ravi");
+    await settle();
+    expect(server.saved("ravi").visits).toEqual([]);
+    server.signOut(store);
+    server.signIn(store, "asha");
+    await settle();
+    expect(datesOf(server.saved("asha"))).toEqual({ konark: "" });
+  });
+
+  test("Asks again for a change that was refused only after the person had left", async () => {
+    const [shelf, server] = [createShelf(), createServer()];
+    const store = openTab(shelf);
+    server.signIn(store, "asha");
+    server.isSlow = true;
+    server.refuses = true;
+    store.mark("jagannath");
+    server.signOut(store);
+    await server.deliver();
+    expect(store.snapshot().notice).toBeNull();
+
+    server.isSlow = false;
+    server.refuses = false;
+    server.signIn(store, "asha");
+    await settle();
+    expect(datesOf(server.saved("asha"))).toEqual({ jagannath: "" });
+  });
+
+  test("Does not let an old clear wipe what the account took after it", async () => {
+    const [shelf, server] = [createShelf(), createServer()];
+    const store = openTab(shelf);
+    server.signIn(store, "asha");
+    await store.mark("somnath");
+    server.isSlow = true;
+    server.refuses = true;
+    store.clear();
+    server.refuses = false;
+    store.mark("jagannath");
+    server.signOut(store);
+    await server.deliver();
+
+    server.isSlow = false;
+    server.signIn(store, "asha");
+    await settle();
+    expect(datesOf(server.saved("asha"))).toEqual({ jagannath: "" });
+    expect(shelf.readWaiting("asha")).toEqual([]);
+  });
+});
+
+describe("Two tabs", () => {
+  test("Take a guest's passport to the account once, and leave none behind", async () => {
+    const [shelf, server] = [createShelf(), createServer()];
+    const [first, second] = [openTab(shelf), openTab(shelf)];
+    first.mark("kedarnath");
+    server.signIn(first, "asha");
+    second.shelfChanged();
+    expect(second.snapshot().visits).toEqual([]);
+    await settle();
+    // The second tab has not heard of the sign-in yet, and marks a place as a guest.
+    second.mark("somnath");
+    first.shelfChanged();
+    await settle();
+    expect(datesOf(server.saved("asha"))).toEqual({ kedarnath: "", somnath: "" });
+    expect(shelf.read()).toEqual(EMPTY);
+  });
+
+  test("Forget a refused passport here once the other tab has saved it", async () => {
+    const [shelf, server] = [createShelf(), createServer()];
+    const first = openTab(shelf);
+    first.mark("dwarka", "2015");
+    server.refuses = true;
+    server.signIn(first, "asha");
+    await settle();
+    server.refuses = false;
+    const second = openPage(shelf);
+    server.signIn(second, "asha");
+    await settle();
+    await second.unmark("dwarka");
+
+    first.shelfChanged();
+    first.retryMerge();
+    await settle();
+    expect(shownIn(first)).toEqual({});
+    expect(server.saved("asha").visits).toEqual([]);
+  });
+
+  test("Keep what one of them marks after the other has cleared the passport", async () => {
+    const [shelf, server] = [createShelf(), createServer()];
+    const store = openTab(shelf);
+    server.signIn(store, "asha");
     await store.mark("kedarnath");
     server.isSlow = true;
     store.clear();
     store.mark("somnath");
     openTab(shelf).mark("dwarka");
     await server.deliver();
-    expect(datesOf(server.saved())).toEqual({ somnath: "" });
+    expect(datesOf(server.saved("asha"))).toEqual({ somnath: "" });
     expect(datesOf(shelf.read())).toEqual({ dwarka: "" });
-  });
-});
-
-describe("A mark made while the guest's passport is still joining the account", () => {
-  test("Stays when the browser keeps nothing", async () => {
-    const [shelf, server] = [createShelf(), createServer()];
-    shelf.isFull = true;
-    const store = openTab(shelf);
-    store.mark("kedarnath");
-    server.isSlow = true;
-    server.attach(store);
-    server.signOut(store);
-    store.mark("somnath");
-    await server.deliver();
-    expect(datesOf(server.saved())).toEqual({ kedarnath: "" });
-    expect(datesOf({ visits: [...store.snapshot().visits] })).toEqual({ somnath: "" });
   });
 });

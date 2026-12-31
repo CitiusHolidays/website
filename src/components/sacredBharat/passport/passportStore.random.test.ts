@@ -10,82 +10,45 @@ import {
   createShelf,
   datesOf,
   inOrder,
-  openTab,
+  openPage,
   plansOf,
-  settle,
   temple,
 } from "./testPassport";
 
 const places = SITES.slice(0, 7).map(({ id }) => id);
+const nothing = (): PassportDraft => ({ visits: [], wishlist: [] });
 
-type Fate = "lost" | "lost, but it arrived" | "refused" | "saved";
-
-/** One change to one place. No `date` means the visit is gone, and so on for a plan. */
-interface Change {
-  date?: string | null;
-  id: string;
-  isRefused: boolean;
-  isWished?: boolean;
+/** What one person did, for good or still without an answer. A refused change is taken out again. */
+interface Deed {
+  apply: (to: PassportDraft) => PassportDraft;
+  /** The account took it, but the page closed before it heard so. */
+  hasArrived?: boolean;
+  isJoining: boolean;
+  isWaiting: boolean;
 }
 
-function apply(to: PassportDraft, { date, id, isWished }: Change): PassportDraft {
-  if (isWished !== undefined) {
-    const others = to.wishlist.filter(({ itemId }) => itemId !== id);
-    return { ...to, wishlist: isWished ? [...others, temple(id)] : others };
-  }
-  const others = to.visits.filter(({ templeId }) => templeId !== id);
-  const visit = date ? { templeId: id, visitedOn: date } : { templeId: id };
-  return { ...to, visits: date === undefined ? others : [...others, visit] };
-}
-
-/** What should be true, in the plainest form: what the account holds, and what only this device does. */
-function createTruth() {
-  const nothing = (): PassportDraft => ({ visits: [], wishlist: [] });
-  let account = nothing();
-  let device = nothing();
-  let waiting: (Change & { isOver?: boolean })[] = [];
-  const isSameThing = (one: Change, other: Change) =>
-    one.id === other.id && (one.isWished === undefined) === (other.isWished === undefined);
-  const both = (): PassportDraft => ({
-    visits: mergeVisits([...account.visits, ...device.visits], Date.now()),
-    wishlist: mergePlanned([...account.wishlist, ...device.wishlist]),
-  });
-  return {
-    account: () => account,
-    /** The account answers everything on its way, or the page closes before it does. */
-    answer(fateOf: (change: Change) => Fate) {
-      for (const change of waiting) {
-        const fate = fateOf(change);
-        if (fate === "saved" || (fate === "lost, but it arrived" && !change.isRefused)) {
-          account = apply(account, change);
-        }
-        if (fate === "saved" && !change.isOver) {
-          const gone = change.isWished === undefined ? { date: undefined } : { isWished: false };
-          device = apply(device, { ...change, ...gone });
-        } else if (fate !== "refused" && !change.isOver) {
-          // Nobody heard the answer, so what the pilgrim asked for waits on the device.
-          device = apply(device, change);
-        }
-      }
-      waiting = [];
-    },
-    both,
-    changeAsGuest(change: Change) {
-      device = apply(device, change);
-      waiting = waiting.map((sent) =>
-        isSameThing(sent, change) ? { ...sent, isOver: true } : sent
-      );
-    },
-    device: () => device,
-    merge() {
-      account = both();
-      device = nothing();
-    },
-    send(change: Change) {
-      waiting.push(change);
-    },
-  };
-}
+const visit = (id: string, date: string | null) => (to: PassportDraft) => ({
+  ...to,
+  visits: [
+    ...to.visits.filter(({ templeId }) => templeId !== id),
+    date ? { templeId: id, visitedOn: date } : { templeId: id },
+  ],
+});
+const noVisit = (id: string) => (to: PassportDraft) => ({
+  ...to,
+  visits: to.visits.filter(({ templeId }) => templeId !== id),
+});
+const plan = (id: string, isWished: boolean) => (to: PassportDraft) => ({
+  ...to,
+  wishlist: [
+    ...to.wishlist.filter(({ itemId }) => itemId !== id),
+    ...(isWished ? [temple(id)] : []),
+  ],
+});
+const join = (draft: PassportDraft) => (to: PassportDraft) => ({
+  visits: mergeVisits([...to.visits, ...draft.visits], Date.now()),
+  wishlist: mergePlanned([...to.wishlist, ...draft.wishlist]),
+});
 
 /** The same thing in a form that does not depend on the order of the places. */
 const plain = ({ visits, wishlist }: PassportDraft) => ({
@@ -104,105 +67,160 @@ function expectAgreement(store: PassportStore, truth: PassportDraft) {
   expect(scorePassport(view.visitedIds).placeCount).toBe(visited.length);
 }
 
-/** One pilgrim, with a browser, an account, and the truth to hold them against. */
-function createPilgrim({ chance, note, pick }: RandomCase) {
-  const [shelf, server, truth] = [createShelf(), createServer(), createTruth()];
-  let store = openTab(shelf);
-  let isSignedIn = false;
+/** One browser that two people and a guest take turns at, and what each of them should find. */
+function createHousehold({ chance, int, note, pick }: RandomCase) {
+  const [shelf, server] = [createShelf(), createServer()];
+  const deeds = new Map<string, Deed[]>([
+    ["asha", []],
+    ["ravi", []],
+  ]);
+  let guest = nothing();
+  let store = openPage(shelf);
+  store.sessionChanged({ isKnown: true });
+  let person: string | null = null;
+  /** What was sent, in order, with the turn at the browser it was sent in. */
+  let sent: { deed: Deed; isRefused: boolean; owner: string; turn: number }[] = [];
+  let turn = 0;
 
-  const check = () => {
-    expect(plain(shelf.read())).toEqual(plain(truth.device()));
-    expect(plain(server.saved())).toEqual(plain(truth.account()));
-    expectAgreement(store, isSignedIn ? truth.both() : truth.device());
+  const deedsOf = (owner: string) => deeds.get(owner) ?? [];
+  const truthOf = (owner: string) =>
+    deedsOf(owner).reduce((passport, { apply }) => apply(passport), nothing());
+  const check = () => expectAgreement(store, person ? truthOf(person) : guest);
+
+  /** Everything still waiting goes out again when a person's account opens. */
+  const open = (owner: string, wantsRefusal: boolean) => {
+    // What the account took before, it takes again.
+    const isRefused = wantsRefusal && !deedsOf(owner).some(({ hasArrived }) => hasArrived);
+    turn += 1;
+    person = owner;
+    if (guest.visits.length + guest.wishlist.length > 0) {
+      deeds.set(owner, [
+        ...deedsOf(owner),
+        { apply: join(guest), isJoining: true, isWaiting: true },
+      ]);
+      guest = nothing();
+    }
+    server.refuses = isRefused;
+    server.isSlow = true;
+    server.signIn(store, owner);
+    for (const deed of deedsOf(owner).filter(({ isWaiting }) => isWaiting)) {
+      sent.push({ deed, isRefused, owner, turn });
+    }
+    check();
   };
+
   const hearAnswers = async () => {
+    note("the answers arrive");
+    const answers = sent;
+    sent = [];
     await server.deliver();
-    truth.answer(({ isRefused }) => (isRefused ? "refused" : "saved"));
-    check();
-  };
-  const attach = async (isMergeRefused: boolean) => {
-    server.refuses = isMergeRefused;
-    server.attach(store);
-    isSignedIn = true;
-    await settle();
-    if (!isMergeRefused) {
-      truth.merge();
+    for (const { deed, isRefused, owner, turn: sentIn } of answers) {
+      if (!isRefused) {
+        deed.isWaiting = false;
+        deed.hasArrived = false;
+      } else if (deed.isWaiting && !deed.isJoining && person === owner && sentIn === turn) {
+        deeds.set(
+          owner,
+          deedsOf(owner).filter((other) => other !== deed)
+        );
+      }
     }
     check();
-  };
-
-  const signIn = async (isMergeRefused = chance(2)) => {
-    if (!isSignedIn) {
-      await hearAnswers();
-      note(isMergeRefused ? "sign in, the merge fails" : "sign in");
-      await attach(isMergeRefused);
-    }
   };
   const signOut = () => {
-    if (isSignedIn) {
-      note("sign out");
+    if (person) {
+      note(`${person} signs out`);
       server.signOut(store);
-      isSignedIn = false;
+      person = null;
+      check();
+    }
+  };
+  const signIn = async (owner = pick(["asha", "asha", "ravi"]), isRefused = chance(3)) => {
+    if (!person) {
+      note(`${owner} signs in${isRefused ? ", everything is refused" : ""}`);
+      open(owner, isRefused);
     }
   };
   const reload = async () => {
-    const hasArrived = chance(2);
-    const isMergeRefused = chance(2);
-    note(`reload, waiting changes ${hasArrived ? "arrived" : "lost"}`);
-    server.isSlow = false;
-    server.closePage(hasArrived);
-    truth.answer(() => (hasArrived ? "lost, but it arrived" : "lost"));
-    store = openTab(shelf);
-    if (isSignedIn) {
-      note(isMergeRefused ? "the merge fails" : "the merge works");
-      await attach(isMergeRefused);
+    const arrived = int(0, sent.length);
+    const isRefused = chance(3);
+    note(`reload, ${arrived} of ${sent.length} arrived${isRefused ? ", then refused" : ""}`);
+    server.closePage(arrived);
+    for (const { deed, isRefused: wasRefused } of sent.slice(0, arrived)) {
+      deed.hasArrived ||= !wasRefused;
+    }
+    sent = [];
+    store = openPage(shelf);
+    if (person) {
+      open(person, isRefused);
+    } else {
+      store.sessionChanged({ isKnown: true });
+      check();
     }
   };
-  const retryMerge = async () => {
-    if (isSignedIn) {
+  const retry = async () => {
+    if (person) {
       await hearAnswers();
-      note("try the merge again");
+      note("try again");
+      const owner = person;
       server.refuses = false;
       store.retryMerge();
-      await settle();
-      truth.merge();
+      for (const deed of deedsOf(owner).filter(({ isWaiting }) => isWaiting)) {
+        sent.push({ deed, isRefused: false, owner, turn });
+      }
       check();
     }
   };
 
   const change = () => {
     const id = pick(places);
-    const isRefused = isSignedIn && chance(3);
+    const isRefused = person !== null && chance(3);
     server.refuses = isRefused;
-    server.isSlow = isSignedIn;
-    const tell = isSignedIn ? truth.send : truth.changeAsGuest;
     const move = pick(["mark", "mark", "mark", "unmark", "wish", "unwish", "clear"] as const);
     note(`${move} ${id}${isRefused ? ", refused" : ""}`);
+    let apply: Deed["apply"] = nothing;
     if (move === "mark") {
       const date = pick(["2015", "2019", "2021-03", null]);
+      apply = visit(id, date);
       store.mark(id, date);
-      tell({ date, id, isRefused });
     } else if (move === "unmark") {
+      apply = noVisit(id);
       store.unmark(id);
-      tell({ id, isRefused });
     } else if (move === "clear") {
       store.clear();
-      for (const each of places) {
-        tell({ id: each, isRefused });
-        tell({ id: each, isRefused, isWished: false });
-      }
     } else {
+      apply = plan(id, move === "wish");
       store.plan([temple(id)], move === "wish");
-      tell({ id, isRefused, isWished: move === "wish" });
     }
+    if (person) {
+      const deed: Deed = { apply, isJoining: false, isWaiting: true };
+      deeds.set(person, [...deedsOf(person), deed]);
+      sent.push({ deed, isRefused, owner: person, turn });
+    } else {
+      guest = apply(guest);
+    }
+    check();
   };
 
-  return { change, hearAnswers, reload, retryMerge, signIn, signOut };
+  /** Whatever went wrong on the way, one visit on a good line brings everything home. */
+  const finish = async (owner: string) => {
+    signOut();
+    server.closePage();
+    sent = [];
+    store = openPage(shelf);
+    await signIn(owner, false);
+    await hearAnswers();
+    expect(plain(server.saved(owner))).toEqual(plain(truthOf(owner)));
+    expect(shelf.readWaiting(owner)).toEqual([]);
+    expect(shelf.read()).toEqual(nothing());
+  };
+
+  return { change, finish, hearAnswers, reload, retry, signIn, signOut };
 }
 
-test("Any mix of changes, refusals, failed merges, lost answers and sign-outs loses nothing", async () => {
+test("Any mix of changes, refusals, failed merges, lost answers and people loses and mixes nothing", async () => {
   await forRandomCases(400, async (random) => {
-    const pilgrim = createPilgrim(random);
+    const household = createHousehold(random);
     for (let step = random.int(5, 50); step > 0; step -= 1) {
       const move = random.pick([
         "change",
@@ -211,15 +229,14 @@ test("Any mix of changes, refusals, failed merges, lost answers and sign-outs lo
         "change",
         "hearAnswers",
         "reload",
-        "retryMerge",
+        "retry",
         "signIn",
         "signOut",
       ] as const);
-      // biome-ignore lint/performance/noAwaitInLoops: the steps of one pilgrim follow each other.
-      await pilgrim[move]();
+      // biome-ignore lint/performance/noAwaitInLoops: the steps at one browser follow each other.
+      await household[move]();
     }
-    // Whatever went wrong on the way, one sign-in that works brings everything together.
-    pilgrim.signOut();
-    await pilgrim.signIn(false);
+    await household.finish("asha");
+    await household.finish("ravi");
   });
 });

@@ -10,7 +10,7 @@ was approved by the owner on 2026-12-31.
 | --- | --- |
 | `passport/*Screen.tsx` | One file per screen |
 | `passport/passportStore.ts` | The passport every screen reads and changes. No React, no browser, no server |
-| `passport/unanswered.ts` | The changes the account has not answered, and what a refusal puts back |
+| `passport/waiting.ts`, `waitingStorage.ts` | The changes an account has not said yes to, for each person |
 | `passport/passport.ts` | That store, on this browser's storage |
 | `passport/passportAccount.ts` | Attaches a signed-in account. Loaded only for someone who is signed in |
 | `passport/moves.ts` | What a player can do, with the words the game answers |
@@ -22,14 +22,16 @@ was approved by the owner on 2026-12-31.
 
 - **Guest:** in local storage, under `citius-sacred-bharat-draft`. Nothing is sent. Tabs follow each
   other. If the browser keeps nothing, the page says so and play goes on.
-- **After sign-in:** the guest's passport joins the account once and then leaves the browser. If that
-  fails it stays, with "Try again".
-- **Account:** a change shows at once and is taken back, with a message, if the server refuses. Until
-  the server has a new mark, a copy waits in local storage, so closing the page too early loses
-  nothing: the next visit sends it.
-- **A refusal** puts back what this browser held before the change, with its date and in its place.
-  That may be a visit no account has yet. `unanswered.ts` keeps count, also for several changes at
-  once and for answers that arrive after signing out.
+- **After sign-in:** the guest's passport moves to that person's list of changes, and joins the
+  account. If the account refuses it, it stays on the list, with "Try again".
+- **Account:** the page shows what the account holds with that person's list on top (`waiting.ts`).
+  A change shows at once and leaves the list when the account answers: a yes means it is saved, a no
+  takes it back with a message. Without an answer it stays, and the next visit sends the list again
+  in the same order, undos and new dates too.
+- **Whose it is:** the lists are in local storage under `citius-sacred-bharat-waiting`, by account
+  id. After signing out nothing of that person shows, and the next person never sends it.
+- **Who is signed in:** a check that fails is not "nobody" (`sessionCheck.ts`). The page says that
+  it cannot open the account, and does not show an empty passport.
 - **The AI planner** gets the place someone picks, never their passport.
 - Marking a planned place keeps the plan, unseen. Undo brings it back.
 

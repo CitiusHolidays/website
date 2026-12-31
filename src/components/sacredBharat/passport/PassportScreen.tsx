@@ -315,6 +315,23 @@ function StartAgain() {
   );
 }
 
+function WhereItIsKept({ passport }: { passport: PassportSnapshot }) {
+  if (passport.isAccount) {
+    return <p>Saved to your account.</p>;
+  }
+  if (!passport.isGuest) {
+    return <p>Kept on this device until your account opens.</p>;
+  }
+  return (
+    <p>
+      Kept on this device only.{" "}
+      <Link className={styles.dateLink} href={SIGN_IN_AND_KEEP}>
+        Sign in to keep it
+      </Link>
+    </p>
+  );
+}
+
 function Visits({ passport }: { passport: PassportSnapshot }) {
   const [showsAll, setShowsAll] = useState(false);
   const newestFirst = [...passport.visits].reverse();
@@ -323,16 +340,7 @@ function Visits({ passport }: { passport: PassportSnapshot }) {
       <div className={styles.inner}>
         <div className={styles.head}>
           <h2>Places you have visited</h2>
-          {passport.isAccount ? (
-            <p>Saved to your account.</p>
-          ) : (
-            <p>
-              Kept on this device only.{" "}
-              <Link className={styles.dateLink} href={SIGN_IN_AND_KEEP}>
-                Sign in to keep it
-              </Link>
-            </p>
-          )}
+          <WhereItIsKept passport={passport} />
         </div>
         <ul className={styles.twoColumns}>
           {newestFirst

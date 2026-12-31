@@ -92,6 +92,9 @@ export function noticeText({ cause, kind }: PassportNotice) {
     return "This browser is not keeping your passport, so it will be gone when you close this page. Private browsing or full storage can cause this.";
   }
   if (kind === "waiting") {
+    return "Your last change is not saved yet. It is kept on this device and sent when the connection is back.";
+  }
+  if (kind === "waiting-here") {
     return "Your last change is not saved yet. Keep this page open, it is sent when the connection is back.";
   }
   if (kind === "account-unreachable") {

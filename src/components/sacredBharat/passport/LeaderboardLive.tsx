@@ -4,7 +4,6 @@ import { api } from "@convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import Link from "next/link";
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
-import { useSession } from "@/lib/auth-client";
 import { type ChosenNameProblem, checkChosenName } from "@/lib/sacredBharat/chosenName";
 import { levelForPoints } from "@/lib/sacredBharat/scoring";
 import { PLACES } from "./GameParts";
@@ -12,6 +11,7 @@ import { usePassport } from "./passport";
 import styles from "./passport.module.css";
 import { holdClient } from "./passportClient";
 import { say } from "./said";
+import { useSessionCheck } from "./sessionCheck";
 import { SIGN_IN_AND_JOIN } from "./signIn";
 import { counted, number } from "./words";
 
@@ -206,9 +206,10 @@ function Joining({
 }
 
 export default function LeaderboardLive() {
-  const { data: session } = useSession();
+  const { hasFailed, userId } = useSessionCheck();
   const { isAccount } = usePassport();
-  const isSignedIn = Boolean(session?.user);
+  // After a failed check the page keeps trying, instead of asking a member to sign in.
+  const isSignedIn = Boolean(userId) || hasFailed;
   const { board, isLate } = useBoard();
   return (
     <>
