@@ -2,6 +2,7 @@ import type { PageAccess } from "@convex/crm/notificationPaths";
 import type { CurrencyAmount } from "@convex/lib/money";
 import type { Key } from "react";
 import type { PortalWorkspaceImplementationState } from "@/components/portal/usePortalWorkspaceState";
+import type { JobCardFlags } from "@/lib/portal/jobCardActions";
 import type { PortalPermission } from "@/lib/portal/workspaceContract";
 
 type PortalWorkspaceState = PortalWorkspaceImplementationState;
@@ -246,10 +247,7 @@ export interface AccountsJobCardViewProps {
   setJobCardCreatorAccess: (args: { enabled: boolean; staffId: string }) => Promise<{ id: string }>;
 }
 
-export interface PortalJobCardListRow {
-  /** The server's answers for this person and this Job Card. */
-  canEdit?: boolean;
-  canMoveOn?: boolean;
+export interface PortalJobCardListRow extends JobCardFlags {
   clientName?: string;
   confirmedPax?: number;
   contractingOwnerName?: string;
@@ -601,6 +599,8 @@ export interface PortalFinanceOverview {
 
 export interface PortalInvoiceListRow {
   balanceAmount?: number;
+  canDelete?: boolean;
+  canEdit?: boolean;
   clientName?: string;
   dueDate?: string;
   expectedAmount?: number;
@@ -685,6 +685,7 @@ export interface PortalApprovalListRow {
   amount?: number;
   /** The server's answer: this person may give the Finance decision on it. */
   canDecide?: boolean;
+  canDelete?: boolean;
   createdAt?: string;
   currency?: string;
   decidedAt?: string | null;
@@ -832,6 +833,8 @@ export interface PortalLeaveListRow {
   canApproveFinal?: boolean;
   canApproveHead?: boolean;
   canApproveHr?: boolean;
+  canDelete?: boolean;
+  canEdit?: boolean;
   canReject?: boolean;
   department?: string;
   endDate?: string;

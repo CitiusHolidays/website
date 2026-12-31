@@ -42,9 +42,12 @@ const noopMutation = async () => undefined;
 const manageLeave = (permission) => permission === P.MANAGE_LEAVE;
 const noPermissions = () => false;
 
+/** As the server sends them to HR, who may edit and delete every request. */
 const ROWS = [
   {
     canApproveHr: true,
+    canDelete: true,
+    canEdit: true,
     canReject: true,
     department: "Ticketing",
     endDate: "2026-11-12",
@@ -61,6 +64,8 @@ const ROWS = [
   },
   {
     canApproveHead: true,
+    canDelete: true,
+    canEdit: true,
     canReject: true,
     department: "Operations",
     endDate: "2026-11-25",
@@ -76,6 +81,8 @@ const ROWS = [
     status: "Pending",
   },
   {
+    canDelete: true,
+    canEdit: true,
     department: "Sales",
     endDate: "2026-11-06",
     headReviewStatus: "Approved",
@@ -89,6 +96,8 @@ const ROWS = [
     status: "Approved",
   },
   {
+    canDelete: true,
+    canEdit: true,
     department: "Sales",
     endDate: "2026-11-10",
     headApproverName: "Bhavesh Mehta",
@@ -230,7 +239,14 @@ describe("LeaveView approver queue", () => {
   test("a waiting request offers in the queue what its table row offered", async () => {
     const edits = [];
     const deletions = [];
-    const own = { ...ROWS[1], canReject: false, staffId: "staff-head", staffName: "Hari Head" };
+    const own = {
+      ...ROWS[1],
+      canDelete: false,
+      canReject: false,
+      staffId: "staff-head",
+      staffName: "Hari Head",
+    };
+    const notTheirs = { ...ROWS[0], canDelete: false, canEdit: false };
     const manager = await mount({
       deleteItem: (...args) => deletions.push(args),
       openModal: (...args) => edits.push(args),
@@ -251,7 +267,7 @@ describe("LeaveView approver queue", () => {
     const head = await mount({
       access: { roles: ["Sales Head"], staffId: "staff-head" },
       has: noPermissions,
-      rows: [ROWS[0], own],
+      rows: [notTheirs, own],
     });
     expect(await openMenu(head, "Gauri Deshpande")).toEqual(["Reject"]);
     await head.unmount();
@@ -508,7 +524,11 @@ describe("LeaveView table", () => {
     const view = await mount({
       access: { roles: ["Sales"], staffId: "staff-ojas" },
       has: noPermissions,
-      rows: ROWS.slice(2),
+      rows: ROWS.slice(2).map((row) => ({
+        ...row,
+        canDelete: false,
+        canEdit: row.staffId === "staff-ojas" && row.status === "Pending",
+      })),
     });
     const rows = [...view.container.querySelectorAll("tbody tr")];
 

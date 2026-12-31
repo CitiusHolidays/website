@@ -43,6 +43,34 @@ export function jobCardHolderActions(
   return { edit: job.canEdit ?? canManage, moveOn: job.canMoveOn ?? canManage };
 }
 
+/** The server's own answers for one Job Card. Left out only by a server older than the page. */
+export interface JobCardFlags {
+  canAssignContracting?: boolean;
+  canAssignOperations?: boolean;
+  canAssignTicketing?: boolean;
+  canDelete?: boolean;
+  canEdit?: boolean;
+  canMoveOn?: boolean;
+  canShare?: boolean;
+  canTravelBatch?: boolean;
+  canUnshare?: boolean;
+}
+
+/** What the role shows, where the server allows it on this Job Card. */
+export function jobCardOffers(job: JobCardFlags, visibility: JobCardActionVisibility) {
+  const { canManage, canManageTravelBatches } = visibility;
+  return {
+    assignContracting: visibility.assignContracting && job.canAssignContracting !== false,
+    assignOps: visibility.assignOps && job.canAssignOperations !== false,
+    assignTicketing: visibility.assignTicketing && job.canAssignTicketing !== false,
+    ...jobCardHolderActions(job, visibility),
+    remove: canManage && job.canDelete !== false,
+    share: canManage && job.canShare !== false,
+    travelBatch: canManageTravelBatches && job.canTravelBatch !== false,
+    unshare: canManage && job.canUnshare !== false,
+  };
+}
+
 export const JOB_CARD_OWNER_KINDS = ["Contracting", "Operations", "Ticketing"] as const;
 
 /** The form that assigns each owner, and who may open it. */
@@ -56,7 +84,7 @@ export const JOB_CARD_ASSIGN = {
   Ticketing: { allowed: "assignTicketing", modal: "assignTicketingOwner", team: "Ticketing" },
 } as const satisfies Record<
   JobCardOwnerKind,
-  { allowed: keyof JobCardActionVisibility; modal: string; team: string }
+  { allowed: "assignContracting" | "assignOps" | "assignTicketing"; modal: string; team: string }
 >;
 
 /** The step after each status. A card never moves back, and nothing follows Closed. */
@@ -84,11 +112,11 @@ export function jobCardCloseQuestion(jobCode: string) {
 /** The owner a Job Card asks for: the first one missing that this person may assign. */
 export function jobCardOwnerToAssign(
   job: JobCardOwnerInput & { status?: string },
-  visibility: JobCardActionVisibility
+  offers: Pick<JobCardActionVisibility, "assignContracting" | "assignOps" | "assignTicketing">
 ) {
   return job.status === "Closed"
     ? undefined
-    : missingJobCardOwners(job).find((kind) => visibility[JOB_CARD_ASSIGN[kind].allowed]);
+    : missingJobCardOwners(job).find((kind) => offers[JOB_CARD_ASSIGN[kind].allowed]);
 }
 
 /**

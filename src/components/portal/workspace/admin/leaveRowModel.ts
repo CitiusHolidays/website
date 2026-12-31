@@ -1,5 +1,4 @@
 import { approvedLeave } from "@/lib/portal/leavePolicy";
-import type { LeaveViewProps } from "../portalViewTypes";
 import { type LeaveListRow, leaveDateRange } from "./leaveViewModel";
 
 /** The list shows one line per request, so the question says which one, and what deleting undoes. */
@@ -27,11 +26,4 @@ export function leaveFormFields(row: LeaveListRow) {
     startDate: row.startDate,
     status: row.status,
   };
-}
-
-export function mayEditLeave(
-  row: LeaveListRow,
-  { access, canManageLeave }: Pick<LeaveViewProps, "access"> & { canManageLeave: boolean }
-) {
-  return canManageLeave || (access.staffId === row.staffId && row.status === "Pending");
 }

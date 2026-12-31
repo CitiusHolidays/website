@@ -6,6 +6,7 @@ import { mutation, query } from "../_generated/server";
 import type { RuntimeObject } from "../lib/runtimeValues";
 import { propertiesWhen } from "../lib/runtimeValues";
 import { calendarWeek, LEAVE_LOOKBACK_DAYS, listSet } from "./figureLists";
+import { assertMayEditLeave, LEAVE_DELETE_PERMISSIONS, leaveActionFlags } from "./leaveActions";
 import {
   canApproveLeaveAsHead,
   getLeaveApprovalActionsForApprover,
@@ -424,6 +425,7 @@ export async function loadVisibleLeaveListRow(
     hrCopyStaffId ? ctx.db.get("staffUsers", hrCopyStaffId) : null,
   ]);
   return {
+    ...(await leaveActionFlags(access, leave)),
     days: inclusiveLeaveDays(leave.startDate, leave.endDate),
     decisionNote: firstLeaveValue(leave.decisionNote),
     department: firstLeaveValue(staff.department, "General"),
@@ -1106,13 +1108,7 @@ async function loadEditableLeave(ctx: MutationCtx, access: PortalAccess, id: str
   if (!leave) {
     throw new ConvexError("Leave record not found");
   }
-  const canManage = isHrReviewer(access);
-  if (!canManage && leave.staffId !== access.staffId) {
-    throw new ConvexError("FORBIDDEN");
-  }
-  if (!canManage && leave.status !== "Pending") {
-    throw new ConvexError("Only pending leave requests can be edited");
-  }
+  assertMayEditLeave(access, leave);
   return leave;
 }
 
@@ -1224,10 +1220,7 @@ export const remove = mutation({
     leaveId: v.string(),
   },
   handler: async (ctx, args) => {
-    const access = await requireAnyPermission(ctx, [
-      PERMISSIONS.MANAGE_LEAVE,
-      PERMISSIONS.MANAGE_STAFF,
-    ]);
+    const access = await requireAnyPermission(ctx, LEAVE_DELETE_PERMISSIONS);
 
     const leaveId = ctx.db.normalizeId("staffLeaveRecords", args.leaveId);
     if (!leaveId) {

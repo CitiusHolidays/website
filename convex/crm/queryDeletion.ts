@@ -3,15 +3,9 @@ import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
-import {
-  canSeeQueryRecord,
-  createActivity,
-  deleteEntityNotifications,
-  isDirectorOrAdmin,
-  PERMISSIONS,
-  requireStaff,
-} from "./lib";
+import { createActivity, deleteEntityNotifications, PERMISSIONS, requireStaff } from "./lib";
 import { markListSearchDirty } from "./listSearch";
+import { assertMayDeleteQuery } from "./queryActions";
 
 export async function handleQueryRemove(
   ctx: MutationCtx,
@@ -20,9 +14,6 @@ export async function handleQueryRemove(
   }
 ) {
   const access = await requireStaff(ctx, PERMISSIONS.MANAGE_QUERIES);
-  if (!isDirectorOrAdmin(access)) {
-    throw new ConvexError("Only Admin or Directors can delete queries");
-  }
   const queryId = ctx.db.normalizeId("queries", args.queryId);
   if (!queryId) {
     throw new ConvexError("Invalid query id");
@@ -31,41 +22,7 @@ export async function handleQueryRemove(
   if (!current) {
     throw new ConvexError("Query not found");
   }
-  if (!canSeeQueryRecord(access, current)) {
-    throw new ConvexError("FORBIDDEN");
-  }
-
-  const [legacyProposals, proposalLinksForQuery, jobCards] = await Promise.all([
-    ctx.db
-      .query("proposals")
-      .withIndex("by_queryId", (q) => q.eq("queryId", queryId))
-      .collect(),
-    ctx.db
-      .query("proposalQueryLinks")
-      .withIndex("by_queryId", (q) => q.eq("queryId", queryId))
-      .collect(),
-    ctx.db
-      .query("jobCards")
-      .withIndex("by_queryId", (q) => q.eq("queryId", queryId))
-      .collect(),
-  ]);
-  const linkedRecordTypes: string[] = [];
-  if (legacyProposals.length > 0 || proposalLinksForQuery.length > 0) {
-    linkedRecordTypes.push("proposals");
-  }
-  if (jobCards.length > 0) {
-    linkedRecordTypes.push("job cards");
-  }
-  if (linkedRecordTypes.length > 0) {
-    const [lastLinkedRecordType] = linkedRecordTypes.slice(-1);
-    const linkedSummary =
-      linkedRecordTypes.length === 1
-        ? linkedRecordTypes[0]
-        : `${linkedRecordTypes.slice(0, -1).join(", ")} and ${lastLinkedRecordType}`;
-    throw new ConvexError(
-      `Cannot delete ${current.queryCode} because it has linked ${linkedSummary}. Delete or unlink those records first.`
-    );
-  }
+  await assertMayDeleteQuery(ctx, access, current);
 
   const assignments = await ctx.db
     .query("contractingAssignments")

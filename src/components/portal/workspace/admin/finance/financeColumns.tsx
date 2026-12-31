@@ -156,20 +156,24 @@ function InvoiceRowMenu({
     <QueryRowActions
       label={row.invoiceNumber}
       overflowActions={[
-        <DeleteButton
-          className="portal-danger-btn"
-          key="delete"
-          label={row.invoiceNumber}
-          onClick={remove}
-          type="button"
-        />,
+        row.canDelete === false ? null : (
+          <DeleteButton
+            className="portal-danger-btn"
+            key="delete"
+            label={row.invoiceNumber}
+            onClick={remove}
+            type="button"
+          />
+        ),
       ]}
       primaryAction={
-        <EditButton
-          aria-label={`Edit ${row.invoiceNumber}`}
-          className="portal-small-btn"
-          onClick={edit}
-        />
+        row.canEdit === false ? null : (
+          <EditButton
+            aria-label={`Edit ${row.invoiceNumber}`}
+            className="portal-small-btn"
+            onClick={edit}
+          />
+        )
       }
     />
   );

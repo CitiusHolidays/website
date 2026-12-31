@@ -4,6 +4,7 @@ import type { MutationCtx } from "../_generated/server";
 import { formatMoney } from "../lib/money";
 import type { RuntimeObject } from "../lib/runtimeValues";
 import { scheduleFinanceMetricSync } from "./financeMetricSync";
+import { assertMayDeleteInvoice, assertMayEditInvoice } from "./invoiceActions";
 import { hasOutstandingInvoiceBalance } from "./invoiceOutstandingPolicy";
 import {
   assertDateExists,
@@ -13,9 +14,8 @@ import {
   type PortalAccess,
   requireStaff,
 } from "./lib";
-import { assertInvoiceHasNoLinkMoney } from "./paymentLinkGuards";
 import { assertStillAsSeen, type SeenValues, seenDate, seenMoney, seenText } from "./seenValues";
-import { assertInGroup, loadWritableJob, requireWritableJob } from "./tourManagerGroupScope";
+import { assertInGroup, loadWritableJob } from "./tourManagerGroupScope";
 
 function invoicePaymentStatus(
   balanceAmount: number,
@@ -111,8 +111,7 @@ export async function handleUpdateInvoice(
   if (!invoice) {
     throw new ConvexError("Invoice not found");
   }
-  const { scope } = await requireWritableJob(ctx, access, invoice.jobCardId);
-  assertInGroup(scope, {});
+  await assertMayEditInvoice(ctx, access, invoice);
   if (args.invoiceNumber !== undefined && !args.invoiceNumber.trim()) {
     throw new ConvexError("Invoice number is required");
   }
@@ -235,9 +234,7 @@ export async function handleRemoveInvoice(ctx: MutationCtx, args: { invoiceId: s
   if (!invoice) {
     throw new ConvexError("Invoice not found");
   }
-  const { scope } = await requireWritableJob(ctx, access, invoice.jobCardId);
-  assertInGroup(scope, {});
-  await assertInvoiceHasNoLinkMoney(ctx, invoiceId);
+  await assertMayDeleteInvoice(ctx, access, invoice);
   await Promise.all([
     createActivity(ctx, access, {
       action: "deleted",

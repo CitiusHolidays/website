@@ -42,8 +42,9 @@ export function invoiceActions(
   row: PortalInvoiceListRow,
   { deleteItem, has, openModal, removeInvoice }: RecordWorkspace
 ) {
-  return editAndDelete(has(P.MANAGE_FINANCE), {
+  return editAndDelete(has(P.MANAGE_FINANCE) && row.canEdit !== false, {
     args: { invoiceId: String(row.id) },
+    canDelete: row.canDelete !== false,
     deleteItem,
     edit: () => openModal("invoice", invoiceFormFields(row)),
     name: row.invoiceNumber,

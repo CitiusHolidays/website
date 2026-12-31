@@ -2,11 +2,11 @@ import { type OptionalAction, QueryRowActions } from "@/components/portal/QueryR
 import type { LeaveViewProps } from "../portalViewTypes";
 import { DeleteButton, EditButton } from "../portalWorkspaceListUi";
 import { type LeaveDecisionState, leaveDecisionButtons } from "./LeaveDecisions";
-import { deleteLeaveMessage, leaveFormFields, mayEditLeave } from "./leaveRowModel";
+import { deleteLeaveMessage, leaveFormFields } from "./leaveRowModel";
 import type { LeaveListRow } from "./leaveViewModel";
 
 export interface LeaveRowActionsInput
-  extends Pick<LeaveViewProps, "access" | "deleteItem" | "openModal" | "removeLeave"> {
+  extends Pick<LeaveViewProps, "deleteItem" | "openModal" | "removeLeave"> {
   canManageLeave: boolean;
   decisions: LeaveDecisionState;
 }
@@ -16,7 +16,6 @@ export interface LeaveRowActionsInput
  * decision stays in the row and the rest is under More.
  */
 export function LeaveRowActions({
-  access,
   canManageLeave,
   decisions,
   deleteItem,
@@ -38,7 +37,7 @@ export function LeaveRowActions({
     approve: [approve, ...laterStages],
     reject,
   } = leaveDecisionButtons({ decisions, row });
-  const editButton: OptionalAction = mayEditLeave(row, { access, canManageLeave }) ? (
+  const editButton: OptionalAction = row.canEdit ? (
     <EditButton aria-label={`Edit ${recordLabel}`} key="edit" onClick={edit} type="button" />
   ) : null;
   // Staff who do not manage leave have one thing to do with their own request, so it needs no menu.
@@ -50,7 +49,7 @@ export function LeaveRowActions({
         ...laterStages,
         editInRow ? null : editButton,
         reject,
-        canManageLeave ? (
+        row.canDelete ? (
           <DeleteButton
             className="portal-danger-btn"
             key="delete"

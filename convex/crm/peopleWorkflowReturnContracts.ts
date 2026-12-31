@@ -1,7 +1,9 @@
 import { paginationResultValidator } from "convex/server";
 import { v } from "convex/values";
+import { approvalActionFlagFields } from "./approvalActions";
 import { expenseOutputValidator } from "./financeTicketingReturnContracts";
 import { expenseCurrencyValidator } from "./financeValidators";
+import { leaveActionFlagFields } from "./leaveActions";
 import { leaveTypeValidator } from "./leavePolicy";
 
 const isoDateTimeValidator = v.string();
@@ -11,8 +13,8 @@ const reviewStatusValidator = v.union(
   v.literal("Rejected")
 );
 const approvalOutputValidator = v.object({
+  ...approvalActionFlagFields,
   amount: v.number(),
-  canDecide: v.optional(v.boolean()),
   createdAt: isoDateTimeValidator,
   // Only for an expense approval whose expense still exists.
   currency: v.optional(expenseCurrencyValidator),
@@ -46,6 +48,7 @@ export const leaveOutputValidator = v.object({
   canApproveHead: v.boolean(),
   canApproveHr: v.boolean(),
   canReject: v.boolean(),
+  ...leaveActionFlagFields,
   createdAt: isoDateTimeValidator,
   days: v.number(),
   decisionNote: v.string(),

@@ -1,0 +1,187 @@
+import schema from "@convex/schema";
+import { modules } from "@convex/test.setup";
+import { ConvexError } from "convex/values";
+import { convexTest } from "convex-test";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { KNOWN_GAPS } from "./knownGaps";
+import { offeredActions } from "./offeredActions";
+import { ACTIONS_WITHOUT_A_SAVE, RECORD_ACTIONS, type RecordActionCheck } from "./recordActions";
+import {
+  type Colleagues,
+  ISSUER,
+  insertColleagues,
+  insertPerson,
+  insertRecords,
+  NOW,
+  PEOPLE,
+  RECORD_KINDS,
+  type RecordKind,
+} from "./world.fixture";
+
+/**
+ * Every action the screens offer, for every role and every state of a record, against the server's
+ * own answer. The save runs for real and is taken back, so a rule is tried, never read.
+ */
+type Test = ReturnType<typeof convexTest>;
+type Problem =
+  | "allowed, but hidden"
+  | "flag is wrong"
+  | "offered, but refused"
+  | "open to who cannot see it";
+
+class TakeBack extends Error {}
+
+/** The words of a refusal, or null when the save went through. The save itself is always undone. */
+async function refusalOf(save: (undo: () => never) => Promise<void>) {
+  try {
+    await save(() => {
+      throw new TakeBack("undone");
+    });
+  } catch (error) {
+    if (error instanceof ConvexError) {
+      return String(error.data);
+    }
+    if (error instanceof Error && error.message === "undone") {
+      return null;
+    }
+    throw error;
+  }
+  throw new Error("A tried save was not undone");
+}
+
+/** The row and its actions, or null for a person the server does not give the row to. */
+async function readOffer(actor: ReturnType<Test["withIdentity"]>, kind: RecordKind, id: string) {
+  const offers: Awaited<ReturnType<typeof offeredActions>>[] = [];
+  try {
+    await actor.mutation(async (ctx) => {
+      offers.push(await offeredActions(ctx, kind, id));
+    });
+  } catch (error) {
+    if (!(error instanceof ConvexError)) {
+      throw error;
+    }
+  }
+  return offers[0] ?? null;
+}
+
+function problemOf(
+  accepted: boolean,
+  offer: Awaited<ReturnType<typeof readOffer>>,
+  action: string,
+  flags: readonly string[]
+): Problem | null {
+  if (!offer) {
+    return accepted ? "open to who cannot see it" : null;
+  }
+  if (flags.some((flag) => offer.allowed.has(flag)) !== accepted) {
+    return "flag is wrong";
+  }
+  if (offer.ids.includes(action) === accepted) {
+    return null;
+  }
+  return accepted ? "allowed, but hidden" : "offered, but refused";
+}
+
+const HELP = {
+  "allowed, but hidden":
+    "The server allows it and says so in the flag. Show it by that flag, or write down in knownGaps.ts why it stays hidden.",
+  "flag is wrong":
+    "The flag and the save disagree. Let both ask the same gate in convex/crm/<record>Actions.ts, never a copy of its conditions.",
+  "offered, but refused":
+    "Offer it only when the flag on the row is true. The flag already knows what the server will say.",
+  "open to who cannot see it":
+    "The save went through for a person who cannot read the record. Check in its gate that they see it.",
+} satisfies Record<Problem, string>;
+
+async function findProblems(kind: RecordKind) {
+  const t = convexTest(schema, modules);
+  const colleagues: Colleagues = await t.run((ctx) => insertColleagues(ctx));
+  const found = new Map<string, { cases: string[]; problem: Problem }>();
+  const offeredIds = new Set<string>();
+  const actions = Object.entries<RecordActionCheck>(RECORD_ACTIONS[kind]);
+  // One person after the other: they share the database, and a try holds it until it is undone.
+  for (const label of PEOPLE) {
+    // biome-ignore lint/performance/noAwaitInLoops: see above.
+    const { made, person } = await t.run(async (ctx) => {
+      const added = await insertPerson(ctx, label);
+      return {
+        made: await insertRecords(kind, { colleagues, ctx, person: added }),
+        person: added,
+      };
+    });
+    const actor = t.withIdentity({
+      issuer: ISSUER,
+      subject: person.subject,
+      tokenIdentifier: person.authUserId,
+    });
+    for (const { id, state } of made) {
+      // biome-ignore lint/performance/noAwaitInLoops: one after the other, as above.
+      const offer = await readOffer(actor, kind, id);
+      for (const offered of offer?.ids ?? []) {
+        offeredIds.add(offered);
+      }
+      for (const [action, { flags, save }] of actions) {
+        // biome-ignore lint/performance/noAwaitInLoops: one after the other, as above.
+        const refusal = await refusalOf(async (undo) => {
+          await actor.mutation(async (ctx) => {
+            await save(ctx, id, colleagues);
+            undo();
+          });
+        });
+        const problem = problemOf(refusal === null, offer, action, flags);
+        if (problem) {
+          const key = `${kind}.${action}: ${problem}`;
+          const entry = found.get(key) ?? { cases: [], problem };
+          entry.cases.push(`${label}, ${state}${refusal ? `. The server: ${refusal}` : ""}`);
+          found.set(key, entry);
+        }
+      }
+    }
+  }
+  return { found, offeredIds };
+}
+
+function report(found: Awaited<ReturnType<typeof findProblems>>["found"]) {
+  const known = new Map(KNOWN_GAPS.map(({ count, gap }) => [gap, count]));
+  return [...found].flatMap(([key, { cases, problem }]) => {
+    const allowed = known.get(key) ?? 0;
+    return cases.length > allowed
+      ? [
+          `${key} in ${cases.length} cases${allowed ? `, and ${allowed} are known` : ""}. ${HELP[problem]} See docs/ACTION_FLAGS.md.\n${cases
+            .slice(0, 6)
+            .map((one) => `    ${one}`)
+            .join("\n")}`,
+        ]
+      : [];
+  });
+}
+
+describe("What a screen offers is what the server accepts", () => {
+  beforeAll(() => {
+    vi.useFakeTimers({ now: NOW, toFake: ["Date", "setInterval", "setTimeout"] });
+  });
+  afterAll(() => {
+    vi.useRealTimers();
+  });
+
+  test.each(RECORD_KINDS)(
+    "%s",
+    async (kind) => {
+      const { found, offeredIds } = await findProblems(kind);
+      const known = new Set([
+        ...Object.keys(RECORD_ACTIONS[kind]),
+        ...Object.keys(ACTIONS_WITHOUT_A_SAVE[kind]),
+      ]);
+      expect(
+        [...offeredIds].filter((id) => !known.has(id)),
+        `The ${kind} screen offers an action this test does not know. Give the save a gate and a flag in convex/crm/${kind}Actions.ts, then add the action to recordActions.ts. See docs/ACTION_FLAGS.md.`
+      ).toEqual([]);
+      expect(
+        Object.keys(RECORD_ACTIONS[kind]).filter((id) => !offeredIds.has(id)),
+        `Nobody was offered this ${kind} action, so it was not checked. Add the state that shows it to world.fixture.ts, or remove the action from recordActions.ts.`
+      ).toEqual([]);
+      expect(report(found).join("\n\n")).toBe("");
+    },
+    60_000
+  );
+});
