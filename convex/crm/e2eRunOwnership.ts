@@ -3,6 +3,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { internalMutation, internalQuery } from "../_generated/server";
 import { discardExpensePartUploads } from "../lib/partUploads";
 import { sacredBharatLeaderboardRanks } from "../lib/sacredBharatLeaderboardRank";
+import { removeTripMap } from "../lib/tripMaps";
 import { assertE2eSecret, assertE2eTargetIdentity } from "./lib/e2eAuth";
 import { E2E_CLEANUP_TABLE_ORDER, type E2eCleanupTableName } from "./lib/e2eOwnership";
 import {
@@ -334,6 +335,9 @@ export const cleanupPage = internalMutation({
             existingDocument as Doc<"sacredBharatLeaderboardSummaries">
           );
           await ctx.db.delete(tableName, summaryId);
+        } else if (tableName === "customerTripMaps") {
+          // SAFETY: the table discriminator correlates existingDocument with customerTripMaps.
+          await removeTripMap(ctx, existingDocument as Doc<"customerTripMaps">);
         } else {
           if (tableName === "expenseEntries") {
             // SAFETY: documentId was normalized against expenseEntries in this branch.

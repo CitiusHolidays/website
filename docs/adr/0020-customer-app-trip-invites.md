@@ -163,6 +163,43 @@ characters>.webp`, and never from a storage URL. That is acceptable only because
 staff are told so, and camera data and location are removed on upload. A replaced photo gets a new
 address and its file is deleted; caches may hold a copy for up to a day.
 
+**Trip map.** The app keeps the map of a trip on the phone, for use without a signal. It names the
+squares the trip's places need (`customerTripMap:ask`), and the server cuts them once from
+OpenFreeMap's weekly world file into one file in Convex storage (`convex/lib/tripMaps.ts`,
+`convex/lib/tripMapCut.ts`). Everyone on the trip who needs the same squares shares the piece. The
+limits are named at the top of `tripMaps.ts`; cuts of all trips wait in one queue and run one at a
+time. OpenFreeMap sees the app's name in the User-Agent and nothing of a traveller or a trip.
+The app can also name the heights that make the hills. They come from the open Terrain Tiles on
+Amazon S3 under the same rules (`convex/lib/tripMapHeights.ts`) and lie in the same file. The map
+never fails for them: a height that is slow, missing, broken or too much is left out, the highest
+zoom first, and after a failed cut the next is made without any. Such a piece stays without them until
+it is cut again.
+
+- *Who.* `ask`, `get` and `GET /customer/trip-map` each check that the trip is open to the caller, as
+  every read of the trip does. The route sends the file itself: a storage address works for anyone
+  who has it, so it never leaves the server.
+- *How long.* A deleted Job Card takes its pieces along (`crm/jobCardDeletion`). A Traveller taken off
+  the trip and a deleted account lose access at once; the piece stays for the others. A piece nobody
+  on the trip has asked for in 30 days is deleted, which also covers a trip with nobody left on it
+  and squares from before the places changed. The file always goes in the same transaction as its row.
+- *How much.* One person can have two new pieces cut a day for a trip, and a trip twenty; a trip keeps
+  twenty. Asking for a piece that is there is free. A person counts for the last two pieces they
+  asked for on a trip, for a week; asking for a newer one lets go of the oldest. When a trip has
+  no place left, the first to go is what nobody wants, then what people wanted before their newest.
+  What someone else wants now is never removed, and with every place taken that way a new list is
+  refused. A person can start twenty downloads a day over all their trips; after that the route
+  answers 429 before it touches the file. A download our storage failed answers 503 and is not
+  counted.
+- *What it holds about people.* `customerTripMapWants` has the account id, the piece and the time, at
+  most two rows for a person on a trip. A row is deleted a week after they asked, and earlier with
+  their access to the trip, their account, the piece or the Job Card. `customerTripMapUses` has one
+  row for each new piece and each download, with the account id and the time, deleted after a day or
+  earlier with the Job Card or the account.
+- *When a cut fails* it is tried again after 1 minute, 10 minutes, 1 hour and 6 hours, then given up for
+  a day. A cut with its upload gets two minutes. Five minutes after it began, `clearAfterCut` ends it if
+  it was stopped and deletes a file it stored without anyone being told; an hour later that is
+  looked for once more.
+
 **Destination information.** `getMyTrip` returns `destinationInfo` when the Job Card names a page of
 the library and that page is published: the title, the introduction, the sections, the page's own
 `photo` when it has one (the shape of `cover`) and the note written for this trip. The field is absent otherwise, so the app shows no section. All of it is written by

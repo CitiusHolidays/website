@@ -583,6 +583,54 @@ describe("durable E2E run ownership", () => {
     expect(await t.run((ctx) => ctx.db.get("travellers", travellerId))).toEqual(fixture);
   });
 
+  test("removes a trip map with the file a worker added to it later", async () => {
+    const t = createHarness();
+    await t.run(seedActorIdentityLink);
+    await t.mutation(beginRun, {
+      authUserIds: [ACTOR],
+      runId: RUN_ID,
+      targetId: "development-integration",
+    });
+    const asCustomer = t.withIdentity({
+      email: "ownership@citius-e2e.test",
+      issuer: "https://auth.citius.test",
+      subject: ACTOR,
+      tokenIdentifier: `https://auth.citius.test|${ACTOR}`,
+    });
+    const mapId = await asCustomer.run(async (ctx) => {
+      const jobCardId = await ctx.db.insert("jobCards", {
+        clientName: "Trip Map Ownership Fixture",
+        confirmedPax: 1,
+        createdAt: 1,
+        createdBy: "fixture",
+        jobCode: "JC-TRIP-MAP-OWNERSHIP",
+        status: "Open",
+        updatedAt: 1,
+      });
+      return await insertWithE2eOwnership(ctx, "customerTripMaps", {
+        askedAt: 1,
+        failedCuts: 0,
+        jobCardId,
+        key: "synthetic",
+        nextCutAt: 1,
+        state: "waiting",
+        tiles: ["0/0/0"],
+      });
+    });
+    await t.run(async (ctx) => {
+      const storageId = await ctx.storage.store(new Blob(["synthetic map"]));
+      await ctx.db.patch("customerTripMaps", mapId, { state: "ready", storageId });
+    });
+    const result = await t.mutation(cleanupPage, {
+      pageSize: 50,
+      runId: RUN_ID,
+      targetId: "development-integration",
+    });
+    expect(result).toMatchObject({ complete: true, residualCount: 0 });
+    expect(await t.run((ctx) => ctx.db.system.query("_storage").collect())).toEqual([]);
+    expect(await t.run((ctx) => ctx.db.query("customerTripMaps").collect())).toEqual([]);
+  });
+
   test("removes office check-in press receipts when cleaning an owned synthetic session", async () => {
     const t = createHarness();
     vi.stubEnv("OFFICE_CHECK_IN_GATEWAY_SECRET", "ownership-office-gateway");

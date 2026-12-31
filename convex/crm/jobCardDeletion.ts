@@ -32,6 +32,9 @@ const stageDefinitions = [
   ["tourManagerAssignments", "tourManagerAssignments", "tourManager"],
   ["tripContacts", "tripContacts", "tripContact"],
   ["tripPhotos", "tripPhotos", "tripPhoto"],
+  ["customerTripMapWants", "customerTripMapWants", "customerTripMapWant"],
+  ["customerTripMaps", "customerTripMaps", "customerTripMap"],
+  ["customerTripMapUses", "customerTripMapUses", "customerTripMapUse"],
   ["travellerChecklists", "travellerChecklists", "travellerChecklist"],
   ["travellerChecklistStates", "travellerChecklistStates", "travellerChecklistState"],
   ["customerTripInvites", "customerTripInvites", "customerTripInvite"],
@@ -87,6 +90,12 @@ async function nextCascadeRows(
     return await ctx.db
       .query(tableName)
       .withIndex("by_jobCardId_and_createdAt", (q) => q.eq("jobCardId", jobCardId))
+      .take(JOB_CARD_CASCADE_PAGE_SIZE);
+  }
+  if (tableName === "customerTripMapUses") {
+    return await ctx.db
+      .query(tableName)
+      .withIndex("by_jobCardId_and_at", (q) => q.eq("jobCardId", jobCardId))
       .take(JOB_CARD_CASCADE_PAGE_SIZE);
   }
   if (tableName === "passportNameScanApplications") {
@@ -268,7 +277,12 @@ function incrementStageCount(
     : [...stageCounts, { count, stage }];
 }
 
-const PHOTO_STAGES = new Set(["postTourFeedbackPhotos", "travelerFeedbackPhotos", "tripPhotos"]);
+const STORED_FILE_STAGES = new Set([
+  "customerTripMaps",
+  "postTourFeedbackPhotos",
+  "travelerFeedbackPhotos",
+  "tripPhotos",
+]);
 
 export const continueApprovalCleanup = internalMutation({
   args: {
@@ -346,8 +360,8 @@ export const continueJobCardCascade = internalMutation({
       const metricSource = metricSourceForCascadeStage(args.stage);
       await Promise.all(
         rows.map(async (row) => {
-          if (PHOTO_STAGES.has(args.stage) && "storageId" in row) {
-            await deleteStorageFile(ctx, row.storageId, "Job Card photo");
+          if (STORED_FILE_STAGES.has(args.stage) && "storageId" in row) {
+            await deleteStorageFile(ctx, row.storageId, "Job Card file");
             if ("thumbnailStorageId" in row) {
               await deleteStorageFile(ctx, row.thumbnailStorageId, "Job Card photo thumbnail");
             }

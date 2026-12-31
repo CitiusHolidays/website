@@ -50,6 +50,7 @@ import {
 } from "./lib/teamTravelValidators";
 import { travelerCommentsValidator } from "./lib/travelerFeedbackValidators";
 import { checklistItemValidator } from "./lib/travellerChecklist";
+import { tripMapStateValidator } from "./lib/tripMapValidators";
 
 const bookingStatus = v.union(
   v.literal("pending"),
@@ -3453,6 +3454,69 @@ export default defineSchema({
     shownToTravellers: v.boolean(),
     updatedAt: v.number(),
   }).index("by_jobCardId", ["jobCardId"]),
+
+  /** The one cut of a trip's map under way; no row, no cut. See `lib/tripMaps`. */
+  customerTripMapCuts: defineTable({
+    mapId: v.id("customerTripMaps"),
+    startedAt: v.number(),
+  }),
+
+  /**
+   * A piece of the world map for the customer app: the squares one plan of the trip needs, cut once
+   * for everyone on it (`lib/tripMaps`). With `storageId` when `ready`.
+   */
+  customerTripMaps: defineTable({
+    /** To the hour: when anyone on the trip last asked for it. */
+    askedAt: v.number(),
+    bytes: v.optional(v.number()),
+    failedCuts: v.number(),
+    /** Sorted "z/x/y", of the pictures that make the hills. */
+    heights: v.optional(v.array(v.string())),
+    jobCardId: v.id("jobCards"),
+    /** SHA-256 of the lists and the file's format. */
+    key: v.string(),
+    /** When `waiting` may be cut, and when `gaveUp` may be asked for again. */
+    nextCutAt: v.number(),
+    state: tripMapStateValidator,
+    storageId: v.optional(v.id("_storage")),
+    /** Sorted "z/x/y". */
+    tiles: v.array(v.string()),
+    /** Of the world file it was cut from. */
+    version: v.optional(v.string()),
+  })
+    .index("by_jobCardId", ["jobCardId"])
+    .index("by_jobCardId_and_key", ["jobCardId", "key"])
+    .index("by_state_and_nextCutAt", ["state", "nextCutAt"])
+    .index("by_storageId", ["storageId"]),
+
+  /**
+   * One new piece asked for (with its trip) or one download (without), to count them for a day.
+   * Each row is deleted after that day, and earlier with its trip or account.
+   */
+  customerTripMapUses: defineTable({
+    at: v.number(),
+    authUserId: v.string(),
+    jobCardId: v.optional(v.id("jobCards")),
+  })
+    .index("by_authUserId_and_jobCardId_and_at", ["authUserId", "jobCardId", "at"])
+    .index("by_jobCardId_and_at", ["jobCardId", "at"]),
+
+  /**
+   * Which pieces a person asked for last on a trip, so that nobody else's lists remove them: at most
+   * two rows each. A row goes a week after they asked, and earlier with their access, account,
+   * piece or trip.
+   */
+  customerTripMapWants: defineTable({
+    at: v.number(),
+    authUserId: v.string(),
+    jobCardId: v.id("jobCards"),
+    mapId: v.id("customerTripMaps"),
+    /** The last one they asked for; the other yields when the trip has no place left. */
+    newest: v.boolean(),
+  })
+    .index("by_authUserId_and_jobCardId", ["authUserId", "jobCardId"])
+    .index("by_jobCardId", ["jobCardId"])
+    .index("by_mapId_and_newest", ["mapId", "newest"]),
 
   /**
    * A photo staff chose for a trip, one of its Travel Batches, or a destination page. Anyone with

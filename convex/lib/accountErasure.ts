@@ -10,6 +10,7 @@ import { signInRecipientDigest } from "./customerAppSignIn";
 import { deleteSignInVerifications } from "./customerAppSignInVerification";
 import { discardPartUpload } from "./partUploads";
 import { isRuntimeObject, isRuntimeString } from "./runtimeValues";
+import { forgetTripMapPerson } from "./tripMaps";
 
 /** Better Auth's stored value for an unused email sign-in link. */
 interface StoredMagicLink {
@@ -569,6 +570,7 @@ export async function eraseCustomerAccount(
     eraseSignInLinkRows(ctx, target),
     eraseTripFeedback(ctx, target),
     erasePartUploads(ctx, target),
+    ...target.identityIds.map((authUserId) => forgetTripMapPerson(ctx, authUserId)),
   ]);
   // The Better Auth login goes last, only once every app-owned row is bounded and resolved, so a
   // too-large refusal never starts the component's writes. Sign-in links the app sent hold the
