@@ -68,6 +68,11 @@ function HeroBody({ trail }) {
       {trail.tagline ? (
         <span className="block font-heading font-medium text-citius-orange">{trail.tagline}</span>
       ) : null}
+      {trail.season ? (
+        <span className="mt-2 mb-1 inline-flex rounded-full border border-white/45 px-3 py-0.5 font-medium text-sm text-white">
+          {trail.season}
+        </span>
+      ) : null}
       {trail.status === "comingSoon" ? (
         <span className="mb-1 inline-flex rounded-full border border-white/45 px-3 py-0.5 font-medium text-sm text-white">
           Coming soon

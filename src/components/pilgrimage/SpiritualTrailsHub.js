@@ -17,6 +17,11 @@ function TrailCard({ trail }) {
           <h4 className="font-heading font-semibold text-public-night text-xl tracking-[-0.02em]">
             {trail.title}
           </h4>
+          {trail.season ? (
+            <span className="rounded-full bg-public-paper px-2.5 py-0.5 font-medium text-public-orange-ink text-sm ring-1 ring-public-orange-ink/25">
+              {trail.season}
+            </span>
+          ) : null}
           {isComingSoon ? (
             <span className="rounded-full bg-public-paper px-2.5 py-0.5 font-medium text-public-orange-ink text-sm ring-1 ring-public-orange-ink/25">
               Coming soon
@@ -59,7 +64,7 @@ export default function SpiritualTrailsHub({ groups }) {
           </h2>
           <p className="max-w-[48ch] text-pretty text-base text-public-ink/78 leading-7 lg:col-span-5 lg:col-start-8">
             Each route has its own page with the itinerary, photos, departure windows, and booking.
-            The two Kailash programmes are open for 2026; the others open soon.
+            The two Kailash programmes are open for enquiries, dates TBD; the others open soon.
           </p>
         </div>
 

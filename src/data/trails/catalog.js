@@ -8,6 +8,7 @@ import { kailashMansarovarTrail } from "./kailashMansarovar.js";
  * @property {string} slug Stable public URL segment.
  * @property {string} title Display title.
  * @property {"published" | "comingSoon"} status Publication state.
+ * @property {string} [season] When the next season runs, shown beside the title.
  * @property {string} group Hub ordering group.
  */
 
@@ -18,7 +19,7 @@ export const TRAIL_BY_SLUG = Object.fromEntries(TRAILS.map((trail) => [trail.slu
 
 /** Hub section order (trails grouped under these ids via `trail.group`). */
 export const TRAIL_GROUPS = [
-  { id: "kailash-mansarovar", label: "Kailash Mansarovar 2026" },
+  { id: "kailash-mansarovar", label: "Kailash Mansarovar, dates TBD" },
   { id: "kora-routes", label: "Kora routes" },
   { id: "special-programs", label: "Special programs" },
 ];

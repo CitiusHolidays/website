@@ -4,7 +4,7 @@ import { cachedSanityFetch } from "@/sanity/cachedFetch";
 import PilgrimagePageClient from "./page.client";
 
 const DESCRIPTION =
-  "2026 Kailash Mansarovar yatra and aerial darshan programmes. Route details, dates, inclusions, and booking from Citius Spiritual Trails.";
+  "Kailash Mansarovar yatra and aerial darshan programmes. Route details, dates, inclusions, and booking from Citius Spiritual Trails.";
 const TITLE = "Spiritual Trails - Kailash Mansarovar Yatra";
 
 export const generateMetadata = () => ({
