@@ -145,16 +145,20 @@ describe("the question before a staff member is deleted", () => {
     await settled.unmount();
   });
 
-  test("says when not every record could be looked at, and keeps Delete off", async () => {
+  test("says when Not every record that may name Meera Joshi could be looked at, and keeps Delete off", async () => {
     const work = { complete: false, groups: [], name: "Meera Joshi" };
     const view = await ask({ data: work, status: "success" });
-    expect(view.dialog().textContent).toContain("not every record could be looked at");
+    expect(view.dialog().textContent).toContain(
+      "Not every record that may name Meera Joshi could be looked at"
+    );
     expect(view.dialog().textContent).toContain("Switch them off in Edit staff instead.");
     expect(view.hold().disabled).toBe(true);
     await view.unmount();
     const both = await ask({ data: { ...WORK, complete: false }, status: "success" });
     expect(both.dialog().textContent).toContain("Operations SPOC of 7 open Job Cards");
-    expect(both.dialog().textContent).toContain("not every record could be looked at");
+    expect(both.dialog().textContent).toContain(
+      "Not every record that may name Meera Joshi could be looked at"
+    );
     await both.unmount();
   });
 

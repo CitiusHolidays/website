@@ -3480,6 +3480,8 @@ export default defineSchema({
     .index("by_staffId", ["staffId"])
     .index("by_status", ["status"])
     .index("by_status_and_createdAt", ["status", "createdAt"])
+    .index("by_headApproverStaffId_and_status", ["headApproverStaffId", "status"])
+    .index("by_finalAuthorityStaffId_and_status", ["finalAuthorityStaffId", "status"])
     .index("by_headReviewStatus", ["headReviewStatus"])
     .index("by_hrReviewStatus", ["hrReviewStatus"])
     .index("by_startDate", ["startDate"])
@@ -3700,7 +3702,8 @@ export default defineSchema({
     ])
     .index("by_status", ["status"])
     .index("by_createdAt", ["createdAt"])
-    .index("by_staffId_and_status_and_jobCardId", ["staffId", "status", "jobCardId"]),
+    .index("by_staffId_and_status_and_jobCardId", ["staffId", "status", "jobCardId"])
+    .index("by_staffId_and_status_and_name", ["staffId", "status", "name"]),
 
   travelBatches: defineTable({
     batchCode: v.string(),

@@ -188,8 +188,9 @@ over by itself. Admin and Directors delete staff, and each of them can hand over
 - **An owner without an id** counts by name, as in record access. A query made for a Sales Rep who
   has no login yet carries the rep's name and its maker's login, so it is the rep's and not the
   maker's. A name that nobody on the staff has now is an earlier name, and then the login decides.
-- **Limits:** a kind is counted to 50 and then says "more than". Each list is read up to a limit (800
-  confirmed orders of one person, 200 open records of one status). When one goes on after that, the
-  question and the refusal say that not every record could be looked at, and nobody is deleted.
+- **Limits:** a kind is counted to 50 and then says "more than". Only records of the person are read,
+  up to 800 confirmed orders, 1000 tour manager places and 200 open records for each duty and status. Past that
+  the question and the refusal say that not every record could be looked at, and nobody is deleted.
+  Records of other people never count, also when they name their owner without an id.
 - **Switching somebody off** in Edit staff is not refused, and their work stays in their name.
 - **External tour managers** keep their own rule: their login is managed from their profile.

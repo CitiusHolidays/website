@@ -551,8 +551,114 @@ describe("deleting a staff member who still owns open work", () => {
       }
     });
     expect(await c.work()).toMatchObject({ complete: false, groups: [] });
-    expect(await c.remove()).toContain("not every record could be looked at");
+    expect(await c.remove()).toContain(
+      "Not every record that may name Meera Joshi could be looked at"
+    );
     expect(await c.t.run((ctx) => ctx.db.get("staffUsers", c.leaver))).not.toBeNull();
+  }, 60_000);
+
+  test("rows that name other owners without an id stop nobody, and one of them is still found", async () => {
+    const c = await company();
+    const others = ["Mohan Das", "Meera Zutshi", "asha old", "Zubin Old", "  Tara  Old"];
+    const team = (name: string) => ({
+      contractingOwnerName: name,
+      operationsOwnerName: name,
+      ticketingOwnerName: name,
+    });
+    const named = async (count: number, nameOf: (row: number) => string) =>
+      await c.t.run(async (ctx) => {
+        for (let row = 0; row < count; row += 1) {
+          const { operationsOwnerName, ...owners } = team(nameOf(row));
+          const order = {
+            ...STAMPS,
+            ...owners,
+            clientName: "Imported",
+            paxCount: 2,
+            queryType: "MICE" as const,
+            salesOwnerName: operationsOwnerName,
+            ticketingScope: "Both" as const,
+            travelType: "Domestic Travel" as const,
+          };
+          for (let part = 0; part < 3; part += 1) {
+            await ctx.db.insert("queries", { ...order, ...CONFIRMED, queryCode: `QC-${row}` });
+          }
+          await ctx.db.insert("queries", {
+            ...order,
+            contractingStatus: "Query Received",
+            queryCode: `QU-${row}`,
+            salesStatus: "Proposal in discussion",
+          });
+          const jobCardId = await ctx.db.insert("jobCards", {
+            ...STAMPS,
+            ...team(nameOf(row)),
+            clientName: "Imported",
+            confirmedPax: 2,
+            jobCode: `JI-${row}`,
+            status: "Open",
+            ticketingRequired: true,
+          });
+          await ctx.db.insert("travelBatches", {
+            ...STAMPS,
+            ...team(nameOf(row)),
+            batchCode: "S1",
+            batchReference: `JI-${row}-S1`,
+            confirmedPax: 2,
+            jobCardId,
+            status: "Open",
+          });
+          await ctx.db.insert("tourManagerAssignments", {
+            ...STAMPS,
+            callingStatus: "Pending",
+            jobCardId,
+            name: nameOf(row),
+            status: "Assigned",
+          });
+        }
+      });
+    await named(300, (row) => others[row % others.length] ?? "");
+    const nobody = await c.work();
+    expect(nobody).toMatchObject({ complete: true, groups: [] });
+    await named(1, () => "  mEERA   joshi ");
+    const work = await c.work();
+    expect(work?.groups.map(({ count, kind }) => `${kind} ${count}`)).toEqual([
+      "salesQueries 4",
+      "contractingQueries 4",
+      "ticketingQueries 4",
+      "contractingJobCards 1",
+      "operationsJobCards 1",
+      "ticketingJobCards 1",
+      "travelSeries 1",
+      "tourManager 1",
+    ]);
+    expect(await c.remove()).toContain(REFUSED);
+    expect(await outcome(c.admin.mutation(api.crm.staff.removeStaff, { staffId: c.heir }))).toBe(
+      "saved"
+    );
+  }, 60_000);
+
+  test("leave and places that wait for other people do not count against anybody", async () => {
+    const c = await company();
+    await c.t.run(async (ctx) => {
+      for (let row = 0; row < 1100; row += 1) {
+        await ctx.db.insert("staffLeaveRecords", {
+          ...STAMPS,
+          endDate: "2027-01-06",
+          headApproverStaffId: c.heir,
+          headReviewStatus: "Pending",
+          reason: "Synthetic",
+          staffId: c.colleague,
+          startDate: "2027-01-05",
+          status: "Pending",
+        });
+        await ctx.db.insert("tourManagerAssignments", {
+          ...STAMPS,
+          callingStatus: "Pending",
+          name: "Mohan Das",
+          status: "Assigned",
+        });
+      }
+    });
+    expect(await c.remove()).toBe("saved");
   }, 60_000);
 
   test("a sales owner stored under an older form of the login id is found", async () => {
