@@ -68,9 +68,9 @@ function ReviewSummary({
   return (
     <div className="-mt-2 grid gap-1 text-pretty text-brand-muted text-sm">
       <p>
-        Cashfree payments that do not match a booking or an invoice. Nothing here moves money. Two
-        kinds show only in Cashfree: a payment it never told this site about, and a website payment
-        without a booking from before this page recorded them.
+        Cashfree payments that do not match a booking or an invoice. Nothing here moves money. Look
+        in Cashfree itself for a payment whose notice never came or could not be read, and for an
+        older website payment without a booking.
       </p>
       {notWhole ? (
         <p className="font-medium text-brand-dark" role="status">
