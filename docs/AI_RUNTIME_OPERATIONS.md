@@ -91,8 +91,8 @@ product, privacy, source-freshness, deletion, index, target, and benchmark autho
    Cloudflare does not always say when a check died with the connection. So a question starts a new
    check unless one began less than 3 seconds ago, and the browser's `online` event starts one at
    once. A check that began before the question and is still silent after its 3 seconds is replaced
-   once; the new one has the rest of the 12 seconds, because on a slow line a check may take that
-   long. A box that a person is ticking is left alone.
+   once; the new one has the full 12 seconds again, because on a slow line a check may take that
+   long. So a question on a dead line fails after 15 seconds at the most. A box that a person is ticking is left alone.
 
 Stop, a closed tab, and leaving the page stop the request to the model. On Vercel this needs
 `supportsCancellation` for both routes in `vercel.json`. A local server cannot prove that setting:

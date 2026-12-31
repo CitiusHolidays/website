@@ -10,7 +10,7 @@ const RENEW_AFTER_MS = 240_000;
 const LOOK_EVERY_MS = 10_000;
 /**
  * A check takes a second or two. One that is silent for this long may be lost, so a question that
- * finds it replaces it, but only once: on a slow line a check may honestly take nine seconds.
+ * finds it replaces it, but only once: on a slow line a check may honestly take eleven seconds.
  */
 const CHECK_TAKES_MS = 3000;
 /** After the tick Cloudflare still has to agree. */
@@ -138,8 +138,10 @@ export class SecurityTokens {
   /** `isEarlier`: the check began before the question, perhaps on a line that has died since. */
   private async waitForCheck(over: AbortSignal, isEarlier: boolean): Promise<void> {
     let mayBeLost = isEarlier;
-    let left = LONGEST_WAIT_MS;
-    while (left > 0) {
+    let longest = LONGEST_WAIT_MS;
+    let waited = 0;
+    while (waited < longest) {
+      const left = longest - waited;
       const untilLost =
         mayBeLost && !this.isTicked ? Math.max(0, this.checkingUntil - this.now()) : left;
       const step = Math.min(TRY_AGAIN_EVERY_MS, untilLost, left);
@@ -148,9 +150,14 @@ export class SecurityTokens {
       if (over.aborted) {
         return;
       }
-      left -= step;
-      const isLost = mayBeLost && !this.isTicked && this.now() >= this.checkingUntil;
-      if (isLost || this.checkingUntil === NOT_CHECKING) {
+      waited += step;
+      const hasFailed = this.checkingUntil === NOT_CHECKING;
+      const isLost = !hasFailed && mayBeLost && !this.isTicked && this.now() >= this.checkingUntil;
+      if (isLost) {
+        // The new check gets the full wait too, or a slow one could not finish.
+        longest = LONGEST_WAIT_MS + Math.min(waited, CHECK_TAKES_MS);
+      }
+      if (isLost || hasFailed) {
         mayBeLost = false;
         this.askForNew();
       }

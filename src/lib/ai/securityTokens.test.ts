@@ -47,13 +47,13 @@ function visit(...checks: Check[]) {
   const tokens = new SecurityTokens(make, clock.now, clock.wait);
   make();
   /** Asks, and says what came of it once the longest wait is over. */
-  const take = async () => {
+  const take = async (limit = 12_000) => {
     const askedAt = clock.time;
     let answer: { afterMs: number; token: string } | undefined;
     tokens.take(signal).then((token) => {
       answer = { afterMs: clock.time - askedAt, token };
     });
-    await clock.advance(12_000);
+    await clock.advance(limit);
     return answer;
   };
   return { clock, make, take, tokens, window };
@@ -67,12 +67,12 @@ describe("One-use security tokens", () => {
     expect(await take()).toEqual({ afterMs: 0, token: "token-2" });
   });
 
-  test("a question asked before the check is done waits for it, for 12 s at most", async () => {
+  test("a question asked before the check is done waits for it, for 15 s at most", async () => {
     const quick = visit();
     expect(await quick.take()).toEqual({ afterMs: 1000, token: "token-1" });
     const closed = visit();
     closed.window.isOpen = false;
-    expect(await closed.take()).toEqual({ afterMs: 12_000, token: "" });
+    expect(await closed.take(30_000)).toEqual({ afterMs: 15_000, token: "" });
   });
 
   test.each([100, 235, 245, 279, 285, 299, 301, 600, 3600])(
@@ -265,7 +265,7 @@ describe("One-use security tokens", () => {
       }
       return answer;
     };
-    return { ask, clock, tokens };
+    return { ask, checks: () => newest, clock, tokens };
   }
 
   const AGES = [0, 250, 1000, 2200, 2999, 3000, 4000, 4999, 5000, 5700, 8000];
@@ -280,23 +280,53 @@ describe("One-use security tokens", () => {
     }
   );
 
-  test.each([6000, 8000, 9000].flatMap((takes) => AGES.map((age) => [takes, age] as const)))(
-    "on a slow line a check of %i ms still answers a question asked after %i ms",
+  const SLOW = [6000, 8000, 9000, 10_000, 11_000].flatMap((takes) =>
+    AGES.map((age) => [takes, age] as const)
+  );
+
+  test.each(SLOW)(
+    "on a slow line a check of %i ms answers the first question, asked after %i ms",
     async (takes, age) => {
-      const { ask, clock } = slowLine(takes);
-      await ask();
+      const { ask, clock, tokens } = slowLine(takes);
+      tokens.clear();
+      tokens.failed();
+      tokens.online();
       await clock.advance(age);
-      const answer = await ask();
-      expect(answer?.token).toStartWith("check-");
-      expect(answer?.afterMs).toBeLessThanOrEqual(12_000);
+      expect((await ask(15_000))?.token).toStartWith("check-");
     }
   );
 
-  test("a check of 11 seconds misses a quick question, and the next one gets it", async () => {
-    const { ask } = slowLine(11_000);
+  test.each(SLOW)(
+    "on a slow line a check of %i ms answers a follow-up question, asked after %i ms",
+    async (takes, age) => {
+      const { ask, clock } = slowLine(takes);
+      expect((await ask())?.token).toBe("first");
+      await clock.advance(age);
+      expect((await ask(15_000))?.token).toStartWith("check-");
+    }
+  );
+
+  test.each(AGES)(
+    "on a dead line a question asked after %i ms replaces one check and ends within 15 seconds",
+    async (age) => {
+      const { ask, checks, clock } = slowLine(1000, Number.POSITIVE_INFINITY);
+      await ask();
+      await clock.advance(age);
+      const answer = await ask(30_000);
+      expect(answer).toEqual({ afterMs: 12_000 + Math.max(0, 3000 - age), token: "" });
+      expect(checks()).toBe(2);
+    }
+  );
+
+  test("a connection that keeps coming back cannot make the wait longer than 15 seconds", async () => {
+    const { ask, clock, tokens } = slowLine(1000, Number.POSITIVE_INFINITY);
     await ask();
-    expect(await ask()).toEqual({ afterMs: 12_000, token: "" });
-    expect((await ask())?.token).toStartWith("check-");
+    for (const after of [2000, 4000, 6000, 8000]) {
+      clock.wait(after, signal).then(() => tokens.online());
+    }
+    const answer = await ask(30_000);
+    expect(answer?.token).toBe("");
+    expect(answer?.afterMs).toBeLessThanOrEqual(15_000);
   });
 
   test("the connection is reported back too early: the next question replaces that check", async () => {
