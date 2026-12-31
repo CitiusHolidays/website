@@ -391,7 +391,12 @@ Test files:
     modal says so in place; an empty Job Card list explains itself. *M: "a Job Card the server
     refuses shows a plain message in the modal instead of crashing"; "explains an empty Job Card
     list".*
-33. **Retention purges runs, rows and applications after 30 days; temp-doc records are never
-    purged by retention.** *I: "purges scans 30 days after they last started, with their rows, and keeps temp-Doc records";
-    C: "the details go with the row 30 days after the scan"; I:
+33. **Retention purges runs, rows and applications 90 days after the trip, by the passport scan
+    rule; temp-doc records are never purged by retention.** An undated trip keeps its scans, a Job
+    Card ends with its latest batch, and a run whose Job Card is gone is purged. (Changed 31 Dec
+    2026 by the owner, from 30 days after the scan last started.) *I: "purges scans once the trip ended
+    more than 90 days ago, with their rows, and keeps temp-Doc records"; "follows the trip's dates,
+    not the scan's"; "a scan with more rows than a page finishes on a later run, and recent scans are
+    never read into"; "matches a plain recount over random trips, batches and dates"; C: "the
+    details go with the row 90 days after the trip"; I:
     "retention and Drive cleanup run once the catalog migration initialises them".*

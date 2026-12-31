@@ -2409,8 +2409,8 @@ export default defineSchema({
     .index("by_storageId", ["storageId"]),
 
   // Passport Name Scan (ADR 0021, ADR 0022): names read from a Drive folder, and the other
-  // passport fields as ciphertext until staff review the row. Purged 30 days after the scan last
-  // started.
+  // passport fields as ciphertext until staff review the row. Purged 90 days after the
+  // trip, as passport scans are.
   passportNameScanApplications: defineTable(passportNameScanTables.passportNameScanApplications)
     .index("by_resultId", ["resultId"])
     .index("by_runId", ["runId"])
@@ -2425,8 +2425,7 @@ export default defineSchema({
   passportNameScanRuns: defineTable(passportNameScanTables.passportNameScanRuns)
     .index("by_jobCardId_and_folderId", ["jobCardId", "folderId"])
     .index("by_jobCardId_and_status", ["jobCardId", "status"])
-    .index("by_jobCardId_and_startedAt", ["jobCardId", "startedAt"])
-    .index("by_startedAt", ["startedAt"]),
+    .index("by_jobCardId_and_startedAt", ["jobCardId", "startedAt"]),
   passportNameScanTempDocs: defineTable(passportNameScanTables.passportNameScanTempDocs)
     .index("by_runId", ["runId"])
     .index("by_accountEmail_and_exhausted_and_nextAttemptAt", [

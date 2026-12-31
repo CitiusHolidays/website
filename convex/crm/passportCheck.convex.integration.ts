@@ -13,10 +13,7 @@ import { knownPassportFields, type PassportFields } from "./lib/passportFields";
 import { mrzCheckDigit } from "./lib/passportNameExtraction";
 import { PORTAL_FILE_DOWNLOAD_LIMIT } from "./lib/portalFileDownloadPolicy";
 import { MAX_APPLY_ITEMS } from "./passportNameScans";
-import {
-  PASSPORT_NAME_SCAN_FILE_CAP,
-  PASSPORT_NAME_SCAN_RETENTION_MS,
-} from "./passportNameScanValidators";
+import { PASSPORT_NAME_SCAN_FILE_CAP } from "./passportNameScanValidators";
 
 // Synthetic data only: made-up names, document numbers and dates; no real passport.
 const ISSUER = "https://passport-check.test";
@@ -385,9 +382,14 @@ describe("reading details into the scan", () => {
     expect(stored.detailsCiphertext).toBeUndefined();
   });
 
-  test("the details go with the row 30 days after the scan", async () => {
+  test("the details go with the row 90 days after the trip", async () => {
     const { h } = await scanned();
-    vi.setSystemTime(Date.now() + PASSPORT_NAME_SCAN_RETENTION_MS + 1000);
+    // The trip ends on 12 January 2027, so 12 April is the last day the details are kept.
+    vi.setSystemTime(Date.parse("2027-04-12T23:59:59+05:30"));
+    await h.t.mutation(internal.crm.passportNameScanRetention.purgeExpired, {});
+    const [stored] = await rowsOf(h, "passportNameScanResults");
+    expect(stored.detailsCiphertext).toBeDefined();
+    vi.setSystemTime(Date.parse("2027-04-13T00:00:00+05:30"));
     await h.t.mutation(internal.crm.passportNameScanRetention.purgeExpired, {});
     expect(await rowsOf(h, "passportNameScanResults")).toEqual([]);
   });
@@ -808,7 +810,7 @@ describe("encrypted details leave the scan rows", () => {
     expect((await heldBy(h, "file-asha")).detailsCiphertext).toBeDefined();
     await act(h, latest);
     expect((await heldBy(h, "file-asha")).detailsCiphertext).toBeUndefined();
-    // Inside the 30 days, so the rescan starts them again for the rows that still wait.
+    // Before the scan is deleted (90 days after the trip): the rows that still wait keep theirs.
     vi.setSystemTime(Date.now() + 29 * DAY);
     await scan(h);
     expect((await heldBy(h, "file-asha")).detailsCiphertext).toBeUndefined();

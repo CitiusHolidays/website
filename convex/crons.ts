@@ -122,7 +122,7 @@ crons.cron(
   {}
 );
 
-// 20:30 UTC is 02:00 IST: Passport Name Scans 30 days after they last started (ADR 0021).
+// 20:30 UTC is 02:00 IST: Passport Name Scans 90 days after the trip (ADR 0021).
 crons.cron(
   "purge passport name scans",
   "30 20 * * *",

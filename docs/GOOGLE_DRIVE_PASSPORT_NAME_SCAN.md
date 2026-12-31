@@ -74,7 +74,7 @@ Deploy the backend that contains ADR 0021 to that deployment through the normal 
 
 ## 5a. Initialise the two new scheduled jobs (target-bound)
 
-The release adds two scheduled jobs: `purge_passport_name_scans` (the 30-day retention purge) and
+The release adds two scheduled jobs: `purge_passport_name_scans` (the retention purge, 90 days after the trip) and
 `maintain_google_drive` (retrying unconfirmed revokes and deleting recorded temporary OCR Docs).
 On a target whose control plane is already active, a control added after activation has no stored
 state and resolves **Paused**. Neither job runs until it is initialised. After the deploy, run the
@@ -87,7 +87,7 @@ bunx convex run crm/settings:migrateOperationalControlCatalog '{"commandId":"<ne
 
 It sets each missing key to Normal Behavior, which runs both jobs. An Admin can instead set them
 in **Settings, Live Feature Controls** ("Passport Name Scan retention" and "Google Drive
-cleanup"). Until one of these happens, scans older than 30 days are kept and leftover temporary
+cleanup"). Until one of these happens, scans of trips that ended more than 90 days ago are kept and leftover temporary
 Docs are not cleaned up.
 
 ## 6. An Admin connects the account

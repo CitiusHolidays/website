@@ -462,7 +462,7 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     category: "Infrastructure",
     dependencies: [],
     description:
-      "Delete Passport Name Scans (names read from a Google Drive folder, held for review) 30 days after each scan last started.",
+      "Delete Passport Name Scans (names read from a Google Drive folder, held for review) 90 days after the trip ends. Scans of a trip without dates are kept.",
     enforcement: "Scheduled-job action gateway",
     key: "jobs.purge_passport_name_scans",
     label: "Passport Name Scan retention",

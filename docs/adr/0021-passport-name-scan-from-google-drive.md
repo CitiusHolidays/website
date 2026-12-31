@@ -76,13 +76,18 @@ sync, activity log). The scan never creates a traveller.
 more. Files are read in background batches of three with subscribable progress. A Job Card has one
 active run; a run with no progress for five minutes counts as stalled (see "Attempts" below).
 Scanning the same folder again reuses its run and rows, reconciles them against the current
-listing, and restarts the retention clock.
+listing, and leaves the retention date alone: it follows the trip.
 
 **Matching.** A traveller is suggested only when exactly one on the Job Card scores at least 0.75.
 Nothing is applied automatically: staff accept the suggestion, pick another traveller, edit the
 name, or dismiss the row, then press "Apply selected names".
 
-**Retention.** Runs and their rows are deleted 30 days after the run last started, by the daily
+**Retention.** Runs, their rows and their application records are deleted 90 days after the trip
+ends, by the same rule and period as passport scans (`RETENTION_PERIODS.passportScansAfterTrip`):
+India office dates, a Job Card ends with its latest Travel Batch, and an undated trip keeps its
+scans. A run whose Job Card is gone is deleted. *Changed 31 December 2026 (owner decision: "the
+automatic deletion should happen after the trip is done + 90 days"); before, a run was deleted 30
+days after it last started.* The deletion is done by the daily
 `purge_passport_name_scans` job under Live Feature Controls. Its standard state is on. On a target
 whose control plane is already active, a new control has no stored state and resolves Paused, so
 the release runs `migrateOperationalControlCatalog`, the path earlier jobs used, which initialises

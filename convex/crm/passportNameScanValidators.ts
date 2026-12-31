@@ -12,7 +12,6 @@ import { PASSPORT_DETAIL_FIELDS, PASSPORT_DETAIL_WARNINGS } from "./lib/passport
 
 export const PASSPORT_NAME_SCAN_FILE_CAP = 300;
 export const PASSPORT_NAME_SCAN_BATCH_SIZE = 3;
-export const PASSPORT_NAME_SCAN_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 /** An active scan with no progress for this long is stalled and may be restarted. */
 export const PASSPORT_NAME_SCAN_STALL_MS = 5 * 60 * 1000;
 
@@ -229,7 +228,7 @@ export const passportNameScanTables = {
     /** Files in the folder that did not fit under the per-scan cap and were not recorded. */
     omittedFiles: v.number(),
     processedFiles: v.number(),
-    /** Start of the latest scan of this folder; retention counts 30 days from here. */
+    /** Start of the latest scan of this folder. Retention counts from the trip's end, not from here. */
     startedAt: v.number(),
     status: scanRunStatusValidator,
     totalFiles: v.number(),

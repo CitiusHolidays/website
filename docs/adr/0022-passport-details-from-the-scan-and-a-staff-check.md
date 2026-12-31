@@ -27,7 +27,9 @@ still never stored.
 
 **A scan row holds the details only while it waits for review.** They leave the row as soon as it is
 applied or dismissed, or its file is gone from the folder, so scanning the folder again never keeps
-them longer. Until then they go with the row, 30 days after the scan last started.
+them longer. Until then they go with the row, 90 days after the trip ends.
+*Changed 31 December 2026 (owner decision): the row used to go 30 days after the scan last started
+([ADR 0021](0021-passport-name-scan-from-google-drive.md), Retention).*
 
 When a passport is deleted, by staff or by retention, its encrypted details leave the Job Card's scan
 rows in the same transaction: the rows applied to that guest, and any row not applied to somebody else
@@ -53,7 +55,7 @@ What follows from this:
 - Drive changes a file's version for a rename or a new sharing setting too. Either makes the scan read
   the file, and store its details, again.
 - A row that nothing ties to the deleted guest (no application, no suggestion, no matching number)
-  keeps its details until its 30 days are up.
+  keeps its details until the scan is deleted, 90 days after the trip.
 - The mark also goes with the row. A new scan after that, or of another folder, reads whatever is still in
   Drive, so a passport that must be gone has to leave the folder too.
 
@@ -227,8 +229,9 @@ measured. This is why nothing a scan reads counts as checked until a person has 
 - A Drive file that is moved to the bin or no longer shared leaves a link that Drive refuses. The CRM
   does not look, and the details stay.
 - Rows a scan read before this change hold no details until the file changes in Drive.
-- The retention periods are unchanged: 30 days for scan rows, 90 days after the trip for a
-  traveller's passport. The details in a scan row now go sooner in most cases, as described above.
+- Scan rows and a traveller's passport share one retention period, 90 days after the trip. *Changed
+  31 December 2026; this decision first left scan rows at 30 days after the scan last started.* The
+  details in a scan row still go sooner in most cases, as described above.
 
 The invariants and their tests are in
 [`docs/passport-name-scan-invariants.md`](../passport-name-scan-invariants.md).
