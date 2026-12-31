@@ -153,7 +153,7 @@ test("a payment opens beside the list with its words, and is marked with a reaso
   expect(panel.textContent).toContain("Refund it in Cashfree");
   expect(panel.textContent).toContain("cf-1");
   const reason = panel.querySelector("textarea");
-  await act(async () => {
+  await act(() => {
     const { set } = Object.getOwnPropertyDescriptor(
       dom.window.HTMLTextAreaElement.prototype,
       "value"

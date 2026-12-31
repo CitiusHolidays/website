@@ -82,6 +82,28 @@ function firstOf<Item>(items: Item[]) {
   return { complete: items.length <= LOOK_AT, items: items.slice(0, LOOK_AT) };
 }
 
+async function casesOfBooking(ctx: Ctx, bookingId: Id<"bookings">): Promise<Found[]> {
+  const booking = await ctx.db.get("bookings", bookingId);
+  const open = booking ? openPaymentCases(booking) : [];
+  if (!booking || open.length === 0) {
+    return [];
+  }
+  const trip = await ctx.db.get("trips", booking.tripId);
+  return open.map((entry) => ({
+    amountMinor: entry.paidAmount ?? null,
+    currency: entry.paidCurrency ?? entry.expectedCurrency,
+    expectedMinor: entry.expectedAmount,
+    id: `booking:${bookingId}:${entry.paymentId ?? entry.providerEventId}`,
+    invoiceId: null,
+    jobCardId: null,
+    kind: CASE_KINDS[entry.reason],
+    paymentId: entry.paymentId ?? null,
+    refundedMinor: entry.refundedAmount,
+    since: entry.detectedAt,
+    subject: trip?.name ?? null,
+  }));
+}
+
 /** Website bookings with a payment that gave no booking, until all of it has gone back. */
 async function bookingCases(ctx: Ctx): Promise<Part> {
   const read = await Promise.all(
@@ -97,27 +119,8 @@ async function bookingCases(ctx: Ctx): Promise<Part> {
   const bookingIds = new Set(
     parts.flatMap(({ items }) => items.flatMap((row) => row.bookingId ?? []))
   );
-  const bookings = await Promise.all([...bookingIds].map((id) => ctx.db.get("bookings", id)));
-  const found = await Promise.all(
-    bookings.flatMap((booking) =>
-      booking
-        ? openPaymentCases(booking).map(async (entry) => ({
-            amountMinor: entry.paidAmount ?? null,
-            currency: entry.paidCurrency ?? entry.expectedCurrency,
-            expectedMinor: entry.expectedAmount,
-            id: `booking:${booking._id}:${entry.paymentId ?? entry.providerEventId}`,
-            invoiceId: null,
-            jobCardId: null,
-            kind: CASE_KINDS[entry.reason],
-            paymentId: entry.paymentId ?? null,
-            refundedMinor: entry.refundedAmount,
-            since: entry.detectedAt,
-            subject: (await ctx.db.get("trips", booking.tripId))?.name ?? null,
-          }))
-        : []
-    )
-  );
-  return { complete: parts.every(({ complete }) => complete), found };
+  const found = await Promise.all([...bookingIds].map((id) => casesOfBooking(ctx, id)));
+  return { complete: parts.every(({ complete }) => complete), found: found.flat() };
 }
 
 /** How much of a payment has gone back, by the payment, or by its order when a refund names only that. */

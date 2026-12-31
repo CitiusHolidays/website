@@ -469,7 +469,7 @@ describe("Staff home states", () => {
   });
 
   test("Finance reads one line while payments do not match, and none when all do", async () => {
-    const line = (container) => container.querySelector('a[href="/portal/payment-review"]');
+    const line = (home) => home.querySelector('a[href="/portal/payment-review"]');
     answerWith({ ...FULL, waiting: { complete: true, total: 3 } });
     const container = await mountHome("Finance");
     expect(line(container).textContent).toBe("3 payments do not match");
