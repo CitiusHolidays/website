@@ -102,7 +102,7 @@ function TripPlan({ isLead, recordId, referenceNow, trip }) {
 }
 
 /** One trip the office confirmed. The lead trip's plan is open; the plan of any other opens by a press. */
-export function ConfirmedTrip({ isLead, isNow, trip, ...record }) {
+export function ConfirmedTrip({ isLarge, isLead, isNow, trip, ...record }) {
   const recordId = useId();
   const { confirmedPax, destination, itinerary, travelEndDate, travelStartDate } = trip;
   const title = itinerary?.title || destination;
@@ -112,7 +112,7 @@ export function ConfirmedTrip({ isLead, isNow, trip, ...record }) {
     confirmedPax === undefined ? "" : formatCount(confirmedPax, "traveller"),
   ].filter(Boolean);
   let size = { long: "text-2xl", short: "text-3xl" };
-  if (isLead || !itinerary) {
+  if (isLarge) {
     size = {
       long: `${isNow ? "text-2xl" : "text-3xl"} sm:text-4xl`,
       short: `${isNow ? "text-3xl" : "text-4xl"} sm:text-5xl lg:text-6xl`,

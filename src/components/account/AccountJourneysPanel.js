@@ -244,6 +244,7 @@ function ConfirmedTripPackets({
           <ConfirmedTrip
             canPay={payable.has(trip.confirmedOfferId)}
             hasArrivalPacks={hasArrivalPacks}
+            isLarge={trip === (lead ?? trips[0])}
             isLead={trip === lead}
             isNow={isNow && trip === lead}
             key={trip.confirmedOfferId}
