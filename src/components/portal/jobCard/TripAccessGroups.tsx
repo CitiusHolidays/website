@@ -103,7 +103,7 @@ export function TripAccessGroups({
               }
               key={person.holdId}
               name={person.wrongPerson ? `Somebody else, as ${person.name}` : person.name}
-              words={`${person.by}, ${formatDisplayDate(person.takenAt)}: ${person.reason}`}
+              words={`${person.by}, ${formatDisplayDate(person.takenAt)}${person.reason ? `: ${person.reason}` : ""}`}
             />
           ))}
         </Group>

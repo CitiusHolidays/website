@@ -17,16 +17,17 @@ export type AccessChange =
   | { kind: "take"; person: OpenAccess };
 
 function takeHelp({ fromInvite, name }: OpenAccess) {
-  return fromInvite
+  const closes = fromInvite
     ? `The trip closes for ${name} at once, in the app and on the website. An unused invite ends too.`
     : `The trip closes for ${name} at once. Sales cannot open it again until it is given back.`;
+  return `${closes} A payment page they have open can still be paid until you cancel the link.`;
 }
 
 function giveHelp({ name, reason, wrongPerson }: TakenAccess) {
-  const taken = `Taken away because: ${reason}`;
+  const taken = reason ? `Taken away because: ${reason}` : "";
   return wrongPerson
-    ? `This lets in the account that opened ${name}'s invite. ${taken}`
-    : `The trip opens for ${name} again. ${taken}`;
+    ? `This lets in the account that opened ${name}'s invite. ${taken}`.trim()
+    : `The trip opens for ${name} again. ${taken}`.trim();
 }
 
 /** Takes a customer's trip away or gives it back, with the reason, in the side panel. */
