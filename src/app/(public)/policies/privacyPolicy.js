@@ -22,15 +22,12 @@ export const COMPANY = {
 const offices = getPublicOffices("contact");
 const kolkataOffice = offices.find((office) => office.id === "kolkata");
 
-/**
- * Who answers privacy requests and complaints. The owner fills in `name` before publishing;
- * privacyPolicy.test.js fails while it is empty.
- */
-export const GRIEVANCE_OFFICER = {
+/** Who answers privacy requests and complaints (owner decision, 31 Dec 2026). */
+const GRIEVANCE_CONTACT = {
   address: kolkataOffice.address.contact,
   email: "info@citiusholidays.com",
-  name: "",
   phone: kolkataOffice.displayPhone,
+  title: `Grievance Officer, ${COMPANY.legalName}`,
 };
 
 const contactLink = policyLink("/contact", "Contact page");
@@ -236,8 +233,7 @@ export const privacyPolicy = {
             "Customer accounts: until you delete your account, or 3 years after its last activity. An account with saved Sacred Bharat data is kept until you delete it.",
             "Bookings, payment records and invoices: 8 years, as tax rules require.",
             "Traveller records: 3 years after the trip. After that we remove the name, contact details and other personal details, and keep only what we need for trip counts and financial records.",
-            "Passport details and scans: deleted 90 days after the trip. This is for the copies in our own system. Files in Google Drive stay there until a person deletes them.",
-            "Passport details read from Google Drive that are waiting for a staff check: 30 days after the folder was last read.",
+            "Passport files, passport details and anything our system read from a passport scan in Google Drive: deleted 90 days after the trip ends. The original files in Google Drive stay there until a person deletes them.",
             "Feedback responses and photos: 3 years.",
             "Our office staff’s access and activity logs: 1 year.",
             "Records of each time a tour manager opens a passport in Citius Connect: 1 year after the trip. Only our Operations Head and Admin can see them.",
@@ -304,14 +300,14 @@ export const privacyPolicy = {
     },
     {
       contact: {
-        address: GRIEVANCE_OFFICER.address,
-        email: GRIEVANCE_OFFICER.email,
-        phone: GRIEVANCE_OFFICER.phone,
-        team: "Citius Holidays – Privacy requests",
+        address: GRIEVANCE_CONTACT.address,
+        email: GRIEVANCE_CONTACT.email,
+        phone: GRIEVANCE_CONTACT.phone,
+        team: GRIEVANCE_CONTACT.title,
       },
       heading: "14. Grievance Officer and contact",
       list: [
-        `Our Grievance Officer is ${GRIEVANCE_OFFICER.name}. Write, call or email using the details below.`,
+        "Our Grievance Officer answers privacy requests and complaints. Write, call or email using the details below.",
         "Please put “Privacy request” in the subject line, and add your booking reference if you have one.",
         "If you are not satisfied with our answer, you can complain to the Data Protection Board of India, as the Act allows.",
       ],

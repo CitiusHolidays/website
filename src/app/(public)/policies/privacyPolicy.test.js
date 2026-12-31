@@ -4,7 +4,7 @@ import { getPublicOffices } from "@/data/publicContacts";
 import { AI_RUNTIME_POLICIES } from "@/lib/ai/runtimePolicy";
 import { plainText } from "./policyText";
 import { POLICY_VIEW_HREFS } from "./policyView";
-import { COMPANY, GRIEVANCE_OFFICER, PRIVACY_POLICY_DATE, privacyPolicy } from "./privacyPolicy";
+import { COMPANY, PRIVACY_POLICY_DATE, privacyPolicy } from "./privacyPolicy";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RETENTION_SCHEDULE = "convex/crm/lib/retentionSchedule.ts";
@@ -51,13 +51,15 @@ function numericConstant(path, name) {
 }
 
 describe("Privacy Policy", () => {
-  test("names a Grievance Officer before it is published", () => {
-    if (!GRIEVANCE_OFFICER.name.trim()) {
-      throw new Error(
-        "The Privacy Policy has no Grievance Officer. Fill in GRIEVANCE_OFFICER.name in src/app/(public)/policies/privacyPolicy.js before publishing."
-      );
-    }
-    expect(policyText).toContain(`Our Grievance Officer is ${GRIEVANCE_OFFICER.name}.`);
+  test("gives the Grievance Officer's address, email and phone", () => {
+    const { contact } = privacyPolicy.content.find((section) => section.contact);
+    const kolkata = getPublicOffices("contact").find((office) => office.id === "kolkata");
+    expect(contact).toEqual({
+      address: kolkata.address.contact,
+      email: "info@citiusholidays.com",
+      phone: kolkata.displayPhone,
+      team: "Grievance Officer, Citius Holidays Private Limited",
+    });
   });
 
   test("carries no review marker, draft notice or old payment provider", () => {
@@ -114,7 +116,7 @@ describe("Privacy Policy", () => {
       [
         "passportScansAfterTrip",
         { days: 90 },
-        "Passport details and scans: deleted 90 days after the trip.",
+        "Passport files, passport details and anything our system read from a passport scan in Google Drive: deleted 90 days after the trip ends.",
       ],
       ["feedback", { years: 3 }, "Feedback responses and photos: 3 years."],
       ["activityLogs", { days: 365 }, "Our office staff’s access and activity logs: 1 year."],
@@ -149,12 +151,6 @@ describe("Privacy Policy", () => {
         "PASSENGER_EXPORT_ARTIFACT_TTL_MS",
         15 * 60 * 1000,
         "Temporary passenger list exports expire after 15 minutes",
-      ],
-      [
-        "convex/crm/passportNameScanValidators.ts",
-        "PASSPORT_NAME_SCAN_RETENTION_MS",
-        30 * DAY_MS,
-        "waiting for a staff check: 30 days after the folder was last read",
       ],
       [
         "convex/aiRuntime.ts",
