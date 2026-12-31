@@ -44,7 +44,8 @@ import { factsOfLink, linkByLinkId, linkIdsTouchedBy } from "../paymentLinkLedge
  * gone follows its Job Card's trip; with no Job Card either, it goes only if no money came in on it.
  * What Cashfree notified about a link (`paymentLinkFacts`: ids and amounts, no personal data) goes
  * with the link, or on its own date when no link here knows it. What staff wrote when they marked a
- * payment as checked (`paymentReviewChecks`) goes on its own date. Run by
+ * payment as checked (`paymentReviewChecks`) goes on its own date, and so does a website payment that
+ * never had a booking (`unbookedPayments`: ids and amounts, no personal data). Run by
  * `jobs.retire_financial_records`, which is off until the owner switches it on.
  */
 export const ANONYMISED_BOOKING_USER_ID = "retention:anonymised";
@@ -56,6 +57,7 @@ const PHASES = [
   "paymentLinks",
   "paymentLinkFacts",
   "paymentReviewChecks",
+  "unbookedPayments",
 ] as const;
 /** More than an invoice may have (crm/paymentLinks); one with more is kept rather than half read. */
 const LINK_LIMIT = 101;
@@ -273,6 +275,19 @@ async function plan(ctx: QueryCtx, asOf: number, cursor: string | null): Promise
         decisions: rows.page.map((row) => ({
           apply: async (writer) => await writer.db.delete("paymentReviewChecks", row._id),
           outcome: "deleted_payment_review_check",
+        })),
+      };
+    }
+    case "unbookedPayments": {
+      const rows = await ctx.db
+        .query("unbookedPayments")
+        .withIndex("by_createdAt", (q) => q.lt("createdAt", cutoff.startMs))
+        .paginate(page);
+      return {
+        continueCursor: nextPhaseCursor(PHASES, phase, rows),
+        decisions: rows.page.map((row) => ({
+          apply: async (writer) => await writer.db.delete("unbookedPayments", row._id),
+          outcome: "deleted_unbooked_payment",
         })),
       };
     }

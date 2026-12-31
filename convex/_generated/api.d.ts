@@ -487,6 +487,7 @@ import type * as sacredBharatTripStamps from "../sacredBharatTripStamps.js";
 import type * as testSupport_runtimeContracts from "../testSupport/runtimeContracts.js";
 import type * as travelBatchSummaryMigration from "../travelBatchSummaryMigration.js";
 import type * as trips from "../trips.js";
+import type * as unbookedPayments from "../unbookedPayments.js";
 import type * as userProfiles from "../userProfiles.js";
 
 import type {
@@ -975,6 +976,7 @@ declare const fullApi: ApiFromModules<{
   "testSupport/runtimeContracts": typeof testSupport_runtimeContracts;
   travelBatchSummaryMigration: typeof travelBatchSummaryMigration;
   trips: typeof trips;
+  unbookedPayments: typeof unbookedPayments;
   userProfiles: typeof userProfiles;
 }>;
 

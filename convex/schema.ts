@@ -1704,6 +1704,23 @@ export default defineSchema({
     .index("by_kind_and_createdAt", ["kind", "createdAt"])
     .index("by_createdAt", ["createdAt"]),
 
+  // Payments Cashfree took for a website order (`cit_bk_`) that no booking here had (unbookedPayments).
+  // One row for each payment, and no personal data. Whether it still needs somebody is worked out when
+  // it is read: a booking may carry it by now, or the money may have gone back.
+  unbookedPayments: defineTable({
+    /** Absent when what came was not an amount. */
+    amountMinor: v.optional(v.number()),
+    /** When this row was written, which is later than `paidAt`. */
+    createdAt: v.number(),
+    currency: v.string(),
+    orderId: v.string(),
+    /** When we first heard of the payment. */
+    paidAt: v.number(),
+    paymentId: v.string(),
+  })
+    .index("by_paymentId", ["paymentId"])
+    .index("by_createdAt", ["createdAt"]),
+
   // Payments of Payment review that somebody marked as checked (crm/paymentReview). It moves no money.
   paymentReviewChecks: defineTable({
     checkedAt: v.number(),
@@ -1723,7 +1740,7 @@ export default defineSchema({
   // (crm/paymentReviewJob). Ids only: what is wrong is worked out from the live records.
   paymentReviewFinds: defineTable({
     lookedAt: v.number(),
-    /** A booking, payment notice, invoice or link, as `booking:<id>`. */
+    /** A booking, payment notice, invoice, link or payment without a booking, as `booking:<id>`. */
     source: v.string(),
   })
     .index("by_source", ["source"])

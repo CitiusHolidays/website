@@ -23,10 +23,12 @@ export const dayAndTime = (time: number) =>
 export const KIND_NAMES = {
   booking_amount: "Wrong amount paid",
   booking_no_seat: "Paid, no seat left",
+  booking_not_saved: "Paid, no booking found",
   booking_paid_twice: "Paid twice",
   booking_part_refunded: "Refund amount not known",
   booking_refunded: "Paid again after a refund",
   booking_trip_missing: "Paid, trip not found",
+  booking_without_payment: "Paid, not on its booking",
   invoice_gone: "Paid on a deleted invoice",
   invoice_overpaid: "More received than asked",
   link_not_checked: "Ended link not closed",
@@ -59,6 +61,17 @@ export function paymentWords(row: PaymentRow) {
       return {
         advice: `${IN_CASHFREE}, or find the customer another trip.`,
         what: `${amount} came in for a trip that is no longer on the website. Nothing is booked.`,
+      };
+    case "booking_not_saved":
+      return {
+        advice:
+          "Look up the order in Cashfree to see who paid. Refund it there, or book the trip with the customer and mark this as checked.",
+        what: `${amount} came in for a website order, and no booking was found for it.`,
+      };
+    case "booking_without_payment":
+      return {
+        advice: `${IN_CASHFREE}, or ask whoever looks after this site to put it on the booking. Nothing does that by itself.`,
+        what: `${amount} came in for a website order. Its booking of ${expected} was saved later and does not show this payment.`,
       };
     case "booking_paid_twice":
       return {
@@ -223,7 +236,7 @@ export function shownPayments(rows: PaymentRow[], filters: ReviewFilters, search
     (row) =>
       (row.checked !== null) === (filters.status === "checked") &&
       (!filters.kind || row.kind === filters.kind) &&
-      [row.subject, row.paymentId, KIND_NAMES[row.kind]].some((text) =>
+      [row.subject, row.paymentId, row.orderId, KIND_NAMES[row.kind]].some((text) =>
         text?.toLowerCase().includes(wanted)
       )
   );

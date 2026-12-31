@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { isBookingOrderId } from "../../../convex/lib/bookingProviderIds";
 import type { JsonValue } from "../jsonValue";
-import { isBookingOrderId, newBookingOrderId, readBookingOrderId } from "./bookingOrderId";
+import { newBookingOrderId, readBookingOrderId } from "./bookingOrderId";
 import { type BookingOrderInput, createBookingOrder, fetchCapturedPayments } from "./bookingOrders";
 import type { CashfreeConfig } from "./client";
 

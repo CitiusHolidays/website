@@ -28,14 +28,15 @@ function Part({ children, title }: { children: ReactNode; title: string }) {
 }
 
 function Facts({ row }: { row: PaymentRow }) {
-  const { currency, expectedMinor, paymentId, refundedMinor, since, subject } = row;
+  const { currency, expectedMinor, orderId, paymentId, refundedMinor, since, subject } = row;
   const facts = [
-    ["Invoice or trip", subject ?? "Unknown"],
+    ["Invoice or trip", subject ?? (row.kind === "booking_not_saved" ? null : "Unknown")],
     ["Amount", row.amountMinor === null ? "Unknown" : money(row.amountMinor, currency)],
     ["Asked for", expectedMinor === null ? null : money(expectedMinor, currency)],
     ["Refunded so far", refundedMinor > 0 ? money(refundedMinor, currency) : null],
     ["Since", dayAndTime(since)],
-    ["Id in Cashfree", paymentId],
+    ["Order in Cashfree", orderId ?? null],
+    [orderId ? "Payment in Cashfree" : "Id in Cashfree", paymentId],
   ].filter(([, value]) => value !== null);
   return (
     <dl className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-4 gap-y-2 border-brand-border border-t pt-4 text-sm">

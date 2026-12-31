@@ -101,6 +101,17 @@ test("who is not shown a payment that could not be worked out does not read that
   expect(words).not.toContain("matches");
 });
 
+test("a payment without a booking is found by its order, and says whether a booking exists", () => {
+  const lost = row({ kind: "booking_not_saved", orderId: "cit_bk_1", paymentId: "cf-9" });
+  expect(shownPayments([lost], { kind: "", status: "" }, "CIT_BK_1")).toEqual([lost]);
+  expect(paymentWords(lost).what).toBe(
+    "INR 50 came in for a website order, and no booking was found for it."
+  );
+  expect(paymentWords(row({ kind: "booking_without_payment" })).what).toContain(
+    "does not show this payment"
+  );
+});
+
 test("a record without a time has no made-up day", () => {
   expect([dayOf(0), dayAndTime(0)]).toEqual(["Unknown", "Unknown"]);
 });

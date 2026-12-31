@@ -85,6 +85,17 @@ export const openPaymentCases = (booking: Parameters<typeof paymentCasesOf>[0]) 
   paymentCasesOf(booking).filter(isOpen);
 
 /**
+ * Whether this payment is on the booking: it was paid with it, or staff see it there as a case. A
+ * booking with the payment's order alone says nothing: it may have been saved after the notice came.
+ */
+export function carriesPayment(booking: Doc<"bookings">, paymentId: string) {
+  return (
+    (isPaidBooking(booking) && bookingPaymentId(booking) === paymentId) ||
+    paymentCasesOf(booking).some((entry) => entry.paymentId === paymentId)
+  );
+}
+
+/**
  * Adds a case without hiding an earlier one. A full list gives up closed cases first; if all are
  * open the new one is left to the payment event log, which holds every case.
  */
