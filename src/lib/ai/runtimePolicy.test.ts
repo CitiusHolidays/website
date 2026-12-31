@@ -53,6 +53,7 @@ describe("AI runtime policy", () => {
 
     expect(AI_RUNTIME_POLICIES.concierge.maxSteps).toBeGreaterThan(1);
     expect(AI_RUNTIME_POLICIES.concierge.models).toEqual([
+      "nvidia/nemotron-3.5-super-vl:free",
       "z-ai/glm-5.2:free",
       "nvidia/nemotron-3-ultra-550b-a55b:free",
       "google/gemma-4-31b-it:free",

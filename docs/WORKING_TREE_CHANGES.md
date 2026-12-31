@@ -64,7 +64,7 @@ the wrong destination fails with both the deleted path and expected successor in
 ### Citius Concierge and Journey Planner
 
 - Both AI routes now use explicit OpenRouter free-model fallback policies with no SDK retries.
-- Concierge uses the configured free-model fallback order `z-ai/glm-5.2:free`, then
+- Concierge uses the configured free-model fallback order `nvidia/nemotron-3.5-super-vl:free`, `z-ai/glm-5.2:free`, then
   `nvidia/nemotron-3-ultra-550b-a55b:free`, `google/gemma-4-31b-it:free`,
   `google/gemma-4-26b-a4b-it:free`, `nvidia/nemotron-3-super-120b-a12b:free`,
   `nvidia/nemotron-3.5-lightning:free`, and `openai/gpt-oss-20b:free`.
