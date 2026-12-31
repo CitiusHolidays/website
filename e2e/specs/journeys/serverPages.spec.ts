@@ -73,20 +73,21 @@ async function addressesOn(page: Page, role: E2eRoleProfileKey, address: string)
   return next;
 }
 
-/** So that two jobs, and the workers of each, get even shares. */
-const GROUP = 6;
 // A page in nobody's menu still opens, for a Director.
 const others = ROUTES.filter((route) => !(route.includes("[") || inAnyMenu.has(route)));
-const groups = E2E_ROLE_PROFILE_KEYS.flatMap((role) => {
-  const addresses = [
-    ...inMenuOf(role),
-    ...(role === "admin" ? [...others, ...GONE.values()] : []),
-  ].sort();
-  return Array.from({ length: Math.ceil(addresses.length / GROUP) }, (_, index) => ({
-    addresses: addresses.slice(index * GROUP, (index + 1) * GROUP),
-    role,
-  }));
-});
+/**
+ * CI gives each half to a job of its own. A half of a role is one test, so that one person loads one
+ * page at a time: each load writes to that person's profile, and Convex lets only one of them win.
+ */
+const halves = [0, 1].flatMap((half) =>
+  E2E_ROLE_PROFILE_KEYS.map((role) => {
+    const addresses = [
+      ...inMenuOf(role),
+      ...(role === "admin" ? [...others, ...GONE.values()] : []),
+    ].sort();
+    return { addresses: addresses.filter((_, index) => index % 2 === half), half, role };
+  })
+);
 
 test("Every page is one that this spec knows how to open", () => {
   const unknown = ROUTES.filter(
@@ -97,11 +98,11 @@ test("Every page is one that this spec knows how to open", () => {
 
 // The server draws a page first, and React takes that over. What only a browser has, such as `window`,
 // fails there, and so does a page that the two draw differently. Roles get other parts of one page.
-for (const { addresses, role } of groups) {
-  test(`${role}: ${addresses.join(", ")} and their tabs open as the server drew them`, async ({
+for (const { addresses, half, role } of halves) {
+  test(`${role}: pages and tabs open as the server drew them (${half + 1}/2)`, async ({
     openAs,
   }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(150_000);
     const page = await openAs(role, { cached: true, saveData: true });
     const line = [...addresses];
     const problems: string[] = [];
