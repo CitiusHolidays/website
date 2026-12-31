@@ -803,7 +803,9 @@ describe("rebuilding the plain hashes", () => {
     // nothing reads: with Operations live these steps are refused.
     const unmarked = after.travellers.map(({ importedValues = {}, ...guest }) => ({
       ...guest,
-      importedValues: Object.values(importedValues).includes(SET_BY_STAFF) ? {} : importedValues,
+      importedValues: Object.values(importedValues).some((mark) => mark === SET_BY_STAFF)
+        ? {}
+        : importedValues,
     }));
     expect(JSON.stringify([after.passports, unmarked])).not.toContain("k1:");
     expect(await keptRows(f)).toEqual([]);
