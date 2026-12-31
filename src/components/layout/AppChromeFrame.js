@@ -3,7 +3,7 @@
 import { usePathname } from "next/navigation";
 import { Suspense } from "react";
 import ReducedMotionProvider from "@/components/providers/ReducedMotionProvider";
-import { isStandalonePublicRoute } from "@/lib/publicRouteChrome";
+import { hasConcierge, isStandalonePublicRoute } from "@/lib/publicRouteChrome";
 
 function RuntimeChromeSlot({ children }) {
   const pathname = usePathname();
@@ -11,6 +11,10 @@ function RuntimeChromeSlot({ children }) {
     return null;
   }
   return children;
+}
+
+function ConciergeSlot({ children }) {
+  return hasConcierge(usePathname()) ? children : null;
 }
 
 function ChromeSlot({ children }) {
@@ -40,7 +44,9 @@ export default function AppChromeFrame({ chatbot, children, footer, header }) {
           {children}
         </main>
         <ChromeSlot>{footer}</ChromeSlot>
-        <ChromeSlot>{chatbot}</ChromeSlot>
+        <Suspense fallback={null}>
+          <ConciergeSlot>{chatbot}</ConciergeSlot>
+        </Suspense>
       </div>
     </ReducedMotionProvider>
   );
