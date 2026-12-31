@@ -180,9 +180,9 @@ describe("Sheets as companies send them", () => {
     const { reading, rows } = await traveller({
       Guests: [["Full Name"], ["Asha Devi Verma"], ["Ravi Shah"]],
     });
-    expect(rows.map(({ fullName, surname }) => [fullName, surname])).toEqual([
-      ["Asha Devi Verma", ""],
-      ["Ravi Shah", ""],
+    expect(rows.map(({ fullName, givenName, surname }) => [fullName, givenName, surname])).toEqual([
+      ["Asha Devi Verma", "Asha Devi Verma", ""],
+      ["Ravi Shah", "Ravi Shah", ""],
     ]);
     expect(reading.notes[0]).toContain("check each name against the passport");
   });

@@ -997,8 +997,10 @@ function nameCells(text: (field: string) => string) {
       ? { fullName, givenName: beside, surname }
       : { fullName: "", givenName: fullName, surname };
   }
+  // As in the CRM's own sheets, a name nobody has split stands whole under the given names too, so
+  // that no export guesses its surname.
   return fullName
-    ? { fullName, givenName: "", surname: "" }
+    ? { fullName, givenName: fullName, surname: "" }
     : { fullName: "", givenName: given, surname };
 }
 
