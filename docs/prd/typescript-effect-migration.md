@@ -15,7 +15,7 @@ useful for the original guardrails and trade-offs; it is not an active implement
 
 ## Problem Statement
 
-Citius Connect portal and payment integration code is mid-migration from JavaScript to TypeScript. A large in-flight branch deletes legacy JS modules (including a 1,300-line workspace state hook) and introduces typed replacements for portal workspace orchestration, Razorpay payment API routes, webhook handling, and Convex notification email delivery with Effect-based retry/throttle for Resend rate limits.
+Citius Connect portal and payment integration code is mid-migration from JavaScript to TypeScript. A large in-flight branch deletes legacy JS modules (including a 1,300-line workspace state hook) and introduces typed replacements for portal workspace orchestration, payment API routes, webhook handling, and Convex notification email delivery with Effect-based retry/throttle for Resend rate limits.
 
 Without a deliberate landing strategy, engineering risks shipping `AnyRecord` escape hatches, spreading Effect beyond integration seams, leaving JS/TS duplicates, and regressing payment or notification behavior that staff depend on daily.
 
@@ -27,8 +27,8 @@ Land the migration using **Approach B — Guardrailed Completion**: commit TS re
 
 ### Migration (in scope)
 
-1. As an engineer, I want payment API routes in TypeScript with shared verification helpers, so that Razorpay logic is not duplicated across create-order, verify-payment, and webhook handlers.
-2. As an engineer, I want the Razorpay webhook to return correct HTTP status on transient failures, so that Razorpay retries and booking payment state stays in sync.
+1. As an engineer, I want payment API routes in TypeScript with shared verification helpers, so that payment provider logic is not duplicated across create-order, verify-payment, and webhook handlers.
+2. As an engineer, I want the payment webhook to return correct HTTP status on transient failures, so that the provider retries and booking payment state stays in sync.
 3. As an engineer, I want notification batch email delivery to retry on Resend 429 with stagger, so that notification emails are not silently dropped under rate limits.
 4. As an engineer, I want `usePortalWorkspaceState` split into data, filters, rows, and mutations modules, so that future portal refactors touch smaller files.
 5. As an engineer, I want workspace contract tests to pass before tightening types, so that list views and filters do not regress during typing work.
@@ -42,7 +42,7 @@ Land the migration using **Approach B — Guardrailed Completion**: commit TS re
 
 11. As a sales user, I want portal list views to paginate large query/proposal/job-card lists, so that the workspace stays responsive as CRM data grows. **Landed in the Staff Workspace scale release.**
 12. As an engineer, I want entity modal linking typed end-to-end, so that autofill of dependent fields (job card, traveller, PNR, query, visa) is compile-time safe.
-13. As an Operations head, I want a payment reconciliation view comparing Razorpay events to Convex booking state, so that webhook gaps are visible without reading logs.
+13. As an Operations head, I want a payment reconciliation view comparing payment provider events to Convex booking state, so that webhook gaps are visible without reading logs.
 14. As an HR user, I want notification delivery status (sent, retried, failed) visible on high-volume alert batches, so that missed emails are actionable. **Landed as the privacy-safe delivery ledger and Activity summary.**
 15. As a Director, I want role-based dashboard KPIs (per `dashboardPersona`) expanded with drill-down links, so that portal home is actionable rather than three duplicate query grids. **Covered by the current role dashboard contract.**
 
@@ -50,15 +50,15 @@ Land the migration using **Approach B — Guardrailed Completion**: commit TS re
 
 - **Approach:** Guardrailed Completion (B). Do not bulk-migrate ~356 remaining `src/**/*.js` files in this release.
 - **Effect boundaries:** `notificationEmailDelivery` retains Effect because it owns retry, pacing,
-  typed failures, and injected delivery in one workflow. Payment routes and `razorpayWebhook` use
+  typed failures, and injected delivery in one workflow. Payment routes and the payment webhook module use
   plain TypeScript domain errors after the executable adoption review found that their shallow
   wrappers did not materially simplify orchestration. Spreadsheet imports may adopt Effect only
   when the same checklist passes. No Effect in React workspace hooks.
 - **TypeScript scope:** Root `tsconfig.json` covers `src/**/*.ts(x)` with `strict: true`, `allowJs: true`. Convex remains on `convex/tsconfig.json` + `bunx convex codegen`.
 - **Workspace decomposition:** `usePortalWorkspaceState.ts` delegates to `usePortalWorkspaceData`, `portalWorkspaceFilters`, `portalWorkspaceRows`, `usePortalWorkspaceMutations`, and `workspaceStateTypes`.
-- **Payment seam:** Shared `paymentVerification.ts` and `razorpayWebhook.ts`; Next.js routes are thin wrappers.
+- **Payment seam:** Shared `paymentVerification.ts` and the payment webhook module; Next.js routes are thin wrappers.
 - **Notification seam:** `notificationEmails.ts` calls `notificationEmailDelivery.ts` for sequential send with retry/throttle.
-- **Webhook error semantics:** Invalid signature → 400. Transient processing failures → 5xx so Razorpay retries. Do not return 200 with `received: true` on unhandled processing errors (CEO review condition).
+- **Webhook error semantics:** Invalid signature → 400. Transient processing failures → 5xx so the provider retries. Do not return 200 with `received: true` on unhandled processing errors (CEO review condition).
 - **Typing phase 1:** Replace `AnyRecord` in workspace row/filter modules with Convex `Doc<>` shapes incrementally after contract tests extend coverage.
 - **Execution map:** The historical `plans/001`–`plans/005` pointers are preserved in
   [`docs/PLAN_MAP.md`](../PLAN_MAP.md). Use the current PRD/ADR documents for durable decisions and
@@ -67,9 +67,9 @@ Land the migration using **Approach B — Guardrailed Completion**: commit TS re
 
 ## Testing Decisions
 
-- **Principle:** Test external behavior, features, and workflows rather than implementation details. Prefer pure functions such as `portalWorkspaceRows` and `razorpayWebhook` for unit tests.
+- **Principle:** Test external behavior, features, and workflows rather than implementation details. Prefer pure functions such as `portalWorkspaceRows` and the payment webhook module for unit tests.
 - **Seams (highest first):**
-  1. **Payment/webhook:** `razorpayWebhook.test.ts` — signature validation, event routing, error classification.
+  1. **Payment/webhook:** The payment webhook test — signature validation, event routing, error classification.
   2. **Notification delivery:** `notificationEmailDelivery.test.ts` — 429 retry, stagger, batch sequential send.
   3. **Workspace rows:** `portalWorkspaceRows.test.js` — query, proposal, job-card, and date filtering behavior.
   4. **Effect seams:** Direct behavior tests cover retry, pacing, cleanup, and typed failure handling where each seam uses them.
