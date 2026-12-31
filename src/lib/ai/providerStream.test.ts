@@ -274,6 +274,8 @@ describe("Asking the models", () => {
     await run.done;
     expect(run.text()).toBe("Half");
     expect(run.chunks.at(-1)).toEqual({ reason: "timeout", type: "abort" });
+    // The model's fault, not a visitor who pressed Stop.
+    expect(run.telemetry).toEqual([expect.objectContaining({ terminalState: "failed" })]);
     expect(availability.ready(POLICY.models)).toEqual([SECOND, THIRD]);
   });
 
@@ -382,6 +384,7 @@ describe("Asking the models", () => {
     await run.done;
     expect(run.chunks.at(-1)).toEqual({ reason: "timeout", type: "abort" });
     expect(run.stopped).toEqual([FIRST]);
+    expect(run.telemetry).toEqual([expect.objectContaining({ terminalState: "interrupted" })]);
   });
 });
 

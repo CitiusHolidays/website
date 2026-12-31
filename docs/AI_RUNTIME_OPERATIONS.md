@@ -25,8 +25,11 @@ fails closed; telemetry persistence remains best effort and cannot replace or br
 An exact Admin reads the last 7 days under **Settings, Health** (`convex/crm/health.ts`): answers,
 failures, answers stopped early and time taken. One question is one record, however many models were
 asked, and its time runs from the start of the first model request to the last word. An answer that
-the browser asks for again after a cut is a second question. The answers the site gives without a
-model (a greeting, thanks, how to reach an office) are not recorded.
+the browser asks for again after a cut is a second question. Failed holds the questions no model
+answered, the ones asked after the day's allowance was used up and the answers a model broke off
+with an error; Stopped early holds the visitor's Stop, a closed tab and answers that ran out of time
+after their first words. The answers the site gives without a model (a greeting, thanks, how to reach
+an office) are not recorded.
 
 The shared AI bucket is the first compatibility pilot for the exactly pinned
 `@convex-dev/rate-limiter@0.4.3` component. The app-owned `aiRuntime.consumeRateLimit` mutation keeps

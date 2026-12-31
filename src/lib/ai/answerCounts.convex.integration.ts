@@ -12,7 +12,14 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 const CONVEX_URL = "https://convex.test";
 const GAP_MS = 150;
 const FIRST = "nvidia/nemotron-3.5-super-vl:free";
-type Reply = "answers" | "day used up" | "fails" | "goes on" | "silent";
+type Reply =
+  | "answers"
+  | "breaks with an error"
+  | "day used up"
+  | "fails"
+  | "goes on"
+  | "line lost"
+  | "silent";
 
 interface Choice {
   delta: { content?: string; role?: string };
@@ -51,6 +58,17 @@ function modelReply(model: string, reply: Reply, signal: AbortSignal | null | un
         return;
       }
       await new Promise((resolve) => setTimeout(resolve, GAP_MS));
+      if (reply === "line lost") {
+        controller.error(new TypeError("terminated"));
+        return;
+      }
+      if (reply === "breaks with an error") {
+        // The status is 200 by now, so OpenRouter reports it inside the stream.
+        const error = { code: 502, message: "Provider disconnected" };
+        controller.enqueue(text.encode(`data: ${JSON.stringify({ error })}\n\n`));
+        controller.close();
+        return;
+      }
       controller.enqueue(text.encode(word(model, "best in June.")));
       controller.enqueue(text.encode(line(model, { delta: {}, finish_reason: "stop" })));
       controller.enqueue(text.encode("data: [DONE]\n\n"));
@@ -181,6 +199,29 @@ describe.each(["concierge", "journeyPlanner"] as const)(
       expect(await (await send(feature)).text()).toContain("The Citius team can.");
       expect(asked).toHaveLength(1);
       expect(await health(feature)).toMatchObject({ failed: 1, finished: 0, stopped: 0 });
+    });
+
+    test.each(["breaks with an error", "line lost"] as const)(
+      "a model that breaks off after its first words is one failed: %s",
+      async (reply) => {
+        otherwise = reply;
+        const seen = await (await send(feature)).text();
+        expect(seen).toContain("Ladakh is");
+        // The visitor keeps the words and is told that the answer was cut off.
+        expect(seen).toContain('{"reason":"timeout","type":"abort"}');
+        expect(asked).toHaveLength(1);
+        expect(await health(feature)).toMatchObject({ failed: 1, finished: 0, stopped: 0 });
+      }
+    );
+
+    test("a model that stalls after its first words is one stopped early", async () => {
+      const { AI_RUNTIME_POLICIES } = await import("@/lib/ai/runtimePolicy");
+      Object.assign(AI_RUNTIME_POLICIES[feature], { gapTimeoutMs: 300 });
+      otherwise = "goes on";
+      const seen = await (await send(feature)).text();
+      expect(seen).toContain("Ladakh is");
+      expect(seen).toContain('{"reason":"timeout","type":"abort"}');
+      expect(await health(feature)).toMatchObject({ failed: 0, finished: 0, stopped: 1 });
     });
 
     test("Stop is one stopped early", async () => {

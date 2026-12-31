@@ -362,7 +362,9 @@ export function createAiProviderUiStream(options: ProviderStreamOptions) {
             availability.learnFrom(answer.attempt.model, new ModelSilentError());
           }
           writer.write({ reason: "timeout", type: "abort" });
-          return { model, terminalState: "interrupted" };
+          // Out of time is stopped early. Anything else is the model breaking off, which is a failure.
+          const isOutOfTime = route.signal.aborted || cause instanceof ModelSilentError;
+          return { model, terminalState: isOutOfTime ? "interrupted" : "failed" };
         }
         writer.write({ errorText: onError(cause), type: "error" });
         return { model, terminalState: "failed" };
