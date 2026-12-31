@@ -13,7 +13,7 @@ import {
 import { createActivity } from "./crm/lib/activity";
 import { normalizeEmail } from "./crm/lib/staffAccess";
 import { resolveTravellerAccess, travellerInGroupScope } from "./crm/tourManagerGroupScope";
-import { holdsTraveller, openHolds } from "./lib/customerTripAccessHolds";
+import { isTravellerHeld, openHolds } from "./lib/customerTripAccessHolds";
 import {
   TRIP_INVITE_BATCH_LIMIT,
   TRIP_INVITE_HASH_PATTERN,
@@ -355,7 +355,7 @@ export const listForJobCard = query({
                   status: inviteStatus(invite, args.referenceNow),
                 }
               : null,
-            inviteBlockedReason: holdsTraveller(holds, traveller._id)
+            inviteBlockedReason: isTravellerHeld(holds, traveller)
               ? ("access_taken_away" as const)
               : inviteBlockedReason(traveller),
             isMinor: traveller.isMinor === true,
@@ -424,7 +424,7 @@ export const createInvites = mutation({
           `Record whether ${traveller.fullName} is an adult before inviting them to the app`
         );
       }
-      if (holdsTraveller(holds, traveller._id)) {
+      if (isTravellerHeld(holds, traveller)) {
         throw new ConvexError(
           `${traveller.fullName}'s access was taken away. Give it back before inviting them`
         );

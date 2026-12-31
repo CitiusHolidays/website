@@ -7,7 +7,7 @@ import { mutation, query } from "./_generated/server";
 import { canSeeQueryRecord, PERMISSIONS, requireStaff } from "./crm/lib";
 import { canonicalAuthUserId } from "./lib/authIdentity";
 import { upsertConfirmedJourneyEntitlement } from "./lib/customerIdentityAccess";
-import { holdsGrant, isKeptFromAccount, openHolds } from "./lib/customerTripAccessHolds";
+import { isGrantHeld, isKeptFromAccount, openHolds } from "./lib/customerTripAccessHolds";
 import { dayPlanForPack, dayPlanText } from "./lib/dayPlan";
 import { latestPublishedPlan } from "./lib/publishedPlan";
 
@@ -85,7 +85,10 @@ async function packetForQuery(
       .withIndex("by_queryId", (q) => q.eq("queryId", queryRow._id))
       .first(),
   ]);
-  if (!offer || (jobCard && holdsGrant(await openHolds(ctx, jobCard._id), entitlement))) {
+  if (
+    !offer ||
+    (jobCard && (await isGrantHeld(ctx, await openHolds(ctx, jobCard._id), entitlement)))
+  ) {
     return null;
   }
   const itinerary = jobCard ? await latestPublishedPlan(ctx, jobCard._id) : null;

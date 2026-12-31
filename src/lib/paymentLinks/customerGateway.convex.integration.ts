@@ -501,6 +501,7 @@ describe("what is due", () => {
       }
       await ctx.db.insert("customerTripAccessHolds", {
         authUserIds: [organizer.authUserId],
+        emails: [],
         endedTripIds: [],
         jobCardId: job._id,
         takenAt: NOW,

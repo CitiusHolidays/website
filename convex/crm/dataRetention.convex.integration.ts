@@ -902,6 +902,7 @@ describe("traveller retention (anonymise 3 years after the trip)", () => {
       // Staff took the trip from each of them; the reason can name the person.
       const hold = {
         authUserIds: ["synthetic-parent-auth"],
+        emails: ["guardian@example.test"],
         endedTripIds: [entitlementId],
         givenBackAt: NOW,
         givenBackReason: "Synthetic Guardian is back",

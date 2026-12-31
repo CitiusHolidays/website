@@ -22,7 +22,7 @@ import {
 } from "./customerTripInvites";
 import { sendCustomerMessage, TRIP_INVITE_EMAIL_CONTROL } from "./lib/customerMessages";
 import { didNotArrive, phoneMessagesOff, reachablePhone } from "./lib/customerPhoneOutbox";
-import { holdsTraveller, openHolds } from "./lib/customerTripAccessHolds";
+import { isTravellerHeld, type OpenHold, openHolds } from "./lib/customerTripAccessHolds";
 import {
   emailedInviteToken,
   firstName,
@@ -80,10 +80,8 @@ export function inviteSkipReason(traveller: Doc<"travellers">, inApp: boolean) {
 }
 
 /** Staff took the trip from this traveller: no invite, by email or by phone. */
-const isTakenAway = (
-  traveller: Doc<"travellers">,
-  holds: readonly Doc<"customerTripAccessHolds">[]
-) => isTravelling(traveller) && holdsTraveller(holds, traveller._id);
+const isTakenAway = (traveller: Doc<"travellers">, holds: readonly OpenHold[]) =>
+  isTravelling(traveller) && isTravellerHeld(holds, traveller);
 
 type PhoneMessage = Doc<"customerPhoneMessages">;
 
@@ -122,7 +120,7 @@ const EMAIL_PROBLEMS = new Set<string | null>(["email_not_valid", "no_email"]);
 async function checkByEmail(
   ctx: QueryCtx | MutationCtx,
   traveller: Doc<"travellers">,
-  holds: readonly Doc<"customerTripAccessHolds">[]
+  holds: readonly OpenHold[]
 ) {
   if (isTakenAway(traveller, holds)) {
     return { phone: null, reason: "access_taken_away" as const, traveller };
@@ -140,7 +138,7 @@ async function checkWithPhones(
   ctx: QueryCtx | MutationCtx,
   jobCardId: Id<"jobCards">,
   travellers: Doc<"travellers">[],
-  holds: readonly Doc<"customerTripAccessHolds">[]
+  holds: readonly OpenHold[]
 ) {
   const [inApp, messages, consents] = await Promise.all([
     travellersInApp(ctx, jobCardId),

@@ -1180,6 +1180,7 @@ describe("a trip staff took away", () => {
       }
       await ctx.db.insert("customerTripAccessHolds", {
         authUserIds: [],
+        emails: [],
         endedTripIds: [],
         jobCardId,
         takenAt: Date.now(),

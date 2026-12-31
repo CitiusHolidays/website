@@ -6,7 +6,7 @@ import { isTravelling } from "../crm/fieldSync";
 import { normalizeEmail } from "../crm/lib/staffAccess";
 import { didNotArrive } from "./customerPhoneOutbox";
 import { phoneChannelValidator } from "./customerPhoneTables";
-import { holdsTraveller, openHolds } from "./customerTripAccessHolds";
+import { isTravellerHeld, openHolds } from "./customerTripAccessHolds";
 import {
   emailedInviteToken,
   hashTripInviteToken,
@@ -30,8 +30,8 @@ export async function openInvite(ctx: Ctx, inviteId: Id<"customerTripInvites">) 
     openHolds(ctx, invite.jobCardId),
   ]);
   if (
-    holdsTraveller(holds, invite.travellerId) ||
     !(jobCard && isAppPilotOn(jobCard) && traveller && isTravelling(traveller)) ||
+    isTravellerHeld(holds, traveller) ||
     traveller.jobCardId !== jobCard._id ||
     traveller.isMinor !== false
   ) {

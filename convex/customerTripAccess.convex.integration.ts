@@ -382,12 +382,13 @@ describe("what stays when the person or trip is deleted", () => {
     await takeAway(t, tripOf.asha);
     await ops(t).mutation(api.crm.travellers.remove, { travellerId: travellerOf.asha });
     const [hold] = await t.run((ctx) => ctx.db.query("customerTripAccessHolds").collect());
-    expect(hold).toMatchObject({ takenReason: TAKEN });
+    // What staff wrote can name the person, so it goes with them.
+    expect(hold.takenReason).toBe("");
     expect(hold.travellerId).toBeUndefined();
     expect(hold.authUserIds).toContain(grant?.authUserId);
   });
 
-  test("deleting the account takes its sign-in off the record, which stays", async () => {
+  test("deleting the account takes its sign-in, its trip and the reason off the record, which stays", async () => {
     const t = harness();
     t.registerComponent("betterAuth", betterAuthSchema, betterAuthModules);
     const { tripOf } = await seed(t);
@@ -406,8 +407,13 @@ describe("what stays when the person or trip is deleted", () => {
       })
     );
     const [hold] = await t.run((ctx) => ctx.db.query("customerTripAccessHolds").collect());
-    expect(hold).toMatchObject({ takenReason: TAKEN });
-    expect(hold.authUserIds).toEqual(["deleted-account"]);
+    expect(hold).toMatchObject({
+      authUserIds: [],
+      emails: [],
+      endedTripIds: [],
+      takenByName: "Synthetic Ops Head",
+      takenReason: "",
+    });
   });
 
   test("deleting the Job Card deletes the record", async () => {

@@ -418,7 +418,7 @@ async function detachTripRecords(
     ).flat()
   );
   await Promise.all([
-    forgetHeldAccount(ctx, entitlements, target.identityIds, target.tombstone),
+    forgetHeldAccount(ctx, entitlements, target),
     ...invites.map((row) =>
       ctx.db.patch("customerTripInvites", row._id, {
         claimedByAuthUserId: target.tombstone,

@@ -232,14 +232,21 @@ registration exist; it will use Better Auth's `phoneNumber` plugin.
   Operations practice: the control exists for wrong-person claims.
 - Staff take a trip away with `customerTripAccess:takeAway` (owner, 31 Dec 2026). It ends every open
   grant of that person on the trip, operator grants too, and writes a `customerTripAccessHolds` row
-  with their accounts, their Traveller and the reason. Every read of a trip and every claim or grant
-  checks the open holds, so nothing opens it until `giveBack`, which reopens exactly the grants that
-  were ended. A person is their linked account ids, every account that holds the same Traveller, and
-  accounts that sign in with the same email address. The row is kept after giving back. Deleting or
-  anonymising the Traveller removes them from it, anonymising also clears the reasons, deleting the
-  login replaces the account, and deleting the Job Card deletes it.
-- Both commands wait behind `crm.customer_trip_access`, off by default. The switch stops new changes only:
-  what was taken away stays away until staff give it back.
+  with their logins, the addresses those sign in with, their Traveller and the reason. Nothing opens
+  the trip until `giveBack`, which reopens exactly the grants that were ended.
+- Who a hold is about is decided in one place, `holdCovers` in
+  `convex/lib/customerTripAccessHolds.ts`, and every way in asks it: reading a trip, its payments,
+  inviting, claiming, Sales, a second login and giving back. It is the same person when the login (or
+  one linked to it), the sign-in address or the Traveller is the same, or when a login signs in with
+  the address on the held Traveller's row. A couple can share an address on file: the other one
+  keeps the trip. When Sales let the person in, the Traveller with that address is held too.
+- The row is kept after giving back. Deleting the Traveller takes them and the reasons off it, and
+  anonymising also takes the addresses. Deleting the login takes the login, its address, its grants and
+  the reasons off it, so giving back opens nothing for it and a new invite works. Deleting the Job
+  Card deletes it.
+- Both commands wait behind `crm.customer_trip_access`, off by default. While it is off
+  the Job Card shows none of this. What was taken away stays away until staff give it back. While it is
+  on, only people who may take a trip away read who can open it and from whom it was taken.
 - On a phone with the app, the sign-in and invite links open the app directly (Universal Links on
   iOS, App Links on Android): the website serves `/.well-known/apple-app-site-association` and
   `/.well-known/assetlinks.json` for `/app/sign-in` and `/app/invite`, built from

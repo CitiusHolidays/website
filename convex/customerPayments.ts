@@ -10,7 +10,7 @@ import { insertLink, openLinksOf } from "./crm/paymentLinks";
 import { assertReferenceNow } from "./crm/referenceTimePolicy";
 import { authorizedCustomerIdentityIds } from "./lib/customerIdentityAccess";
 import type { CustomerPaymentCode } from "./lib/customerPaymentCodes";
-import { entitlementJob, holdsGrant, openHolds } from "./lib/customerTripAccessHolds";
+import { entitlementJob, isGrantHeld, openHolds } from "./lib/customerTripAccessHolds";
 import { isGuestEmail } from "./lib/guestContacts";
 import { assertPaymentMutationSecret } from "./lib/paymentMutationAuth";
 import { readPhoneNumber } from "./lib/phoneNumber";
@@ -58,7 +58,7 @@ type Entitlement = Doc<"customerJourneyEntitlements">;
 /** Whether staff took this trip away, which closes a double or later grant of it too (ADR 0020). */
 async function isTakenAway(ctx: QueryCtx, entitlement: Entitlement) {
   const job = await entitlementJob(ctx, entitlement);
-  return job !== null && holdsGrant(await openHolds(ctx, job._id), entitlement);
+  return job !== null && (await isGrantHeld(ctx, await openHolds(ctx, job._id), entitlement));
 }
 
 /** The journeys whose prices the caller may see. Null when nobody is signed in. */

@@ -497,6 +497,8 @@ export default defineSchema({
   // `givenBackAt` is unset nothing opens the trip to these accounts or, when set, this Traveller.
   customerTripAccessHolds: defineTable({
     authUserIds: v.array(v.string()),
+    /** The addresses those logins sign in with: a second login with one is the same person. */
+    emails: v.array(v.string()),
     /** The grants this ended, which giving back opens again. */
     endedTripIds: v.array(v.id("customerJourneyEntitlements")),
     givenBackAt: v.optional(v.number()),
@@ -504,6 +506,8 @@ export default defineSchema({
     givenBackByStaffId: v.optional(v.id("staffUsers")),
     givenBackReason: v.optional(v.string()),
     jobCardId: v.id("jobCards"),
+    /** Taken from a login that Sales let in; `travellerId` is then who the records say it is. */
+    letInBySales: v.optional(v.boolean()),
     takenAt: v.number(),
     takenByName: v.string(),
     takenByStaffId: v.id("staffUsers"),

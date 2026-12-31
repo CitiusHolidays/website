@@ -113,7 +113,7 @@ async function stripDependents(ctx: MutationCtx, traveller: Doc<"travellers">) {
     ...visas.map((visa) => ctx.db.patch("visaRecords", visa._id, { notes: undefined })),
     ...consents.map((consent) => ctx.db.delete("customerParentalConsents", consent._id)),
     forgetConsentTurns(ctx, traveller.jobCardId, [traveller._id]),
-    forgetHeldTraveller(ctx, traveller._id, { reasons: true }),
+    forgetHeldTraveller(ctx, traveller._id, { emails: true }),
     ...invites.map((invite) => ctx.db.delete("customerTripInvites", invite._id)),
     ...feedback.map((response) => removeFeedbackName(ctx, response)),
     ...ticks.map((tick) => ctx.db.delete("travellerChecklistStates", tick._id)),

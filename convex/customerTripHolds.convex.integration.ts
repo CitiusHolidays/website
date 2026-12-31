@@ -141,12 +141,11 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** Independent review probes (sept-check). A failing one is a finding. */
 const holdsOf = (t: Harness) => t.run((ctx) => ctx.db.query("customerTripAccessHolds").collect());
 const invitesOf = (t: Harness) => t.run((ctx) => ctx.db.query("customerTripInvites").collect());
 
-describe("sept-check: a trip taken away", () => {
-  test("S1 with the switch off, nobody reads a customer that Sales let in and live hides", async () => {
+describe("a trip taken away, at its edges", () => {
+  test("with the switch off, nobody reads a customer that Sales let in and live hides", async () => {
     const t = harness();
     const seeded = await seedTrip(t);
     const { grant } = await salesGrant(t, seeded, "organiser", "organiser@example.test");
@@ -156,7 +155,7 @@ describe("sept-check: a trip taken away", () => {
     expect(open.map(({ name }) => name)).not.toContain("Synthetic Organiser");
   });
 
-  test("S2 given back after the login was deleted, the traveller can join again on a new invite", async () => {
+  test("given back after the login was deleted, the traveller can join again on a new invite", async () => {
     const t = harness();
     t.registerComponent("betterAuth", betterAuthSchema, betterAuthModules);
     const { jobCardId, travellerOf, tripOf } = await seed(t);
@@ -181,7 +180,7 @@ describe("sept-check: a trip taken away", () => {
     expect(tripId).toBeTruthy();
   });
 
-  test("S3 taken from the Sales grant, the same person is not invited as a traveller", async () => {
+  test("taken from the Sales grant, the same person is not invited as a traveller", async () => {
     const t = harness();
     const seeded = await seed(t);
     const meera = await addTraveller(t, seeded.jobCardId, {
@@ -205,7 +204,7 @@ describe("sept-check: a trip taken away", () => {
     expect({ recipientCount, second }).toEqual({ recipientCount: 0, second: "refused" });
   });
 
-  test("S4 Sales cannot let in a second login with the same email", async () => {
+  test("Sales cannot let in a second login with the same email", async () => {
     const t = harness();
     const seeded = await seed(t);
     const { grant } = await salesGrant(t, seeded, "organiser", "organiser@example.test");
@@ -234,7 +233,7 @@ describe("sept-check: a trip taken away", () => {
     ).rejects.toThrow(TAKEN_AWAY);
   });
 
-  test("S5 taken, marked a minor while away, then given back: they stay out", async () => {
+  test("taken, marked a minor while away, then given back: they stay out", async () => {
     const t = harness();
     const { travellerOf, tripOf } = await seed(t);
     await takeAway(t, tripOf.asha);
@@ -243,7 +242,7 @@ describe("sept-check: a trip taken away", () => {
     expect(await tripAs(t, "asha", tripOf.asha)).toBeNull();
   });
 
-  test("S6 two staff take the same trip at once: one record, and one give back opens it", async () => {
+  test("two staff take the same trip at once: one record, and one give back opens it", async () => {
     const t = harness();
     const { tripOf } = await seed(t);
     await Promise.all([takeAway(t, tripOf.asha), takeAway(t, tripOf.asha)]);
@@ -253,7 +252,7 @@ describe("sept-check: a trip taken away", () => {
     expect(await tripAs(t, "asha", tripOf.asha)).not.toBeNull();
   });
 
-  test("S7 the wrong person first, then the traveller: giving one back does not open the other", async () => {
+  test("the wrong person first, then the traveller: giving one back does not open the other", async () => {
     const t = harness();
     const { jobCardId, travellerOf, tripOf } = await seed(t);
     await takeAway(t, tripOf.asha, true);
@@ -274,7 +273,7 @@ describe("sept-check: a trip taken away", () => {
     expect(right).toBeNull();
   });
 
-  test("S8 every write and read of the app is refused once the trip is away", async () => {
+  test("every write and read of the app is refused once the trip is away", async () => {
     const t = harness();
     const { travellerOf, tripOf } = await seed(t);
     await takeAway(t, tripOf.asha);
@@ -287,5 +286,149 @@ describe("sept-check: a trip taken away", () => {
       })
     ).rejects.toThrow();
     expect((await invitesOf(t)).filter(({ status }) => status === "pending")).toEqual([]);
+  });
+});
+
+/** Asha has two logins and an address on file, and Sales can let her in. */
+async function everyWayIn(t: Harness) {
+  const seeded = await seed(t);
+  const { jobCardId, travellerOf, tripOf } = seeded;
+  const file = "asha.home@example.test";
+  await t.run((ctx) => ctx.db.patch("travellers", travellerOf.asha, { email: file }));
+  const other = await addTraveller(t, jobCardId, {
+    email: "meera@example.test",
+    fullName: "Meera",
+  });
+  const forOther = await link(t, jobCardId, other, 3);
+  // Her second login signs in with the address on her file.
+  const sales = await salesGrant(t, seeded, "asha-home", file);
+  const open = (key: string, tripId: Id<"customerJourneyEntitlements">) =>
+    customer(t, key).query(api.customerApp.getMyTrip, { referenceNow: NOW, tripId }).then(Boolean);
+  const claim = (key: string, email: string) =>
+    t
+      .withIdentity({
+        email,
+        issuer: ISSUER,
+        subject: key,
+        tokenIdentifier: `${ISSUER}|${key}`,
+      })
+      .mutation(api.customerApp.claimInvite, { token: forOther });
+  return { claim, file, forOther, open, other, sales, seeded, tripOf };
+}
+
+describe("one rule for every way in", () => {
+  test.each(["invite", "Sales"] as const)(
+    "taken from the %s login, the same person is out by every way",
+    async (from) => {
+      const t = harness();
+      const { claim, file, open, other, sales, seeded, tripOf } = await everyWayIn(t);
+      const { jobCardId, travellerOf } = seeded;
+      const { entitlementId } = await sales.grant();
+      expect(await sales.website()).toBe(1);
+      await takeAway(t, from === "Sales" ? entitlementId : tripOf.asha);
+      // Reading: the app, by the login of the invite, and the website, by the one Sales let in.
+      const [byInvite, website] = await Promise.all([open("asha", tripOf.asha), sales.website()]);
+      expect({ byInvite, website }).toEqual({ byInvite: false, website: 0 });
+      // Inviting, by link and by email.
+      await expect(link(t, jobCardId, travellerOf.asha, 4)).rejects.toThrow(TAKEN_AWAY);
+      const { recipientCount } = await ops(t).query(api.customerTripInviteEmails.preview, {
+        jobCardId,
+        travellerIds: [travellerOf.asha],
+      });
+      expect(recipientCount).toBe(0);
+      // Sales, and claiming someone else's invite with any login that has her address.
+      await expect(sales.grant()).rejects.toThrow(TAKEN_AWAY);
+      await expect(claim("asha-home", "asha-home@example.test")).rejects.toThrow("INVITE_INVALID");
+      await expect(claim("asha-third", file)).rejects.toThrow("INVITE_INVALID");
+      // Meera is somebody else.
+      expect((await claim("meera", "meera@example.test")).tripId).toBeTruthy();
+      expect(other).toBeTruthy();
+      // Giving back opens it again, for her.
+      const [hold] = await holdsOf(t);
+      await giveBack(t, hold._id);
+      expect(await open("asha", tripOf.asha)).toBe(true);
+      expect(await sales.website()).toBe(1);
+    }
+  );
+
+  test("a couple with one address on file: the other one keeps the trip and can be invited", async () => {
+    const t = harness();
+    const { jobCardId, travellerOf, tripOf } = await seed(t);
+    await t.run(async (ctx) => {
+      await ctx.db.patch("travellers", travellerOf.asha, { email: "home@example.test" });
+      await ctx.db.patch("travellers", travellerOf.ravi, { email: "home@example.test" });
+    });
+    const child = await addTraveller(t, jobCardId, {
+      email: "home@example.test",
+      fullName: "Grown child",
+    });
+    // Ravi signs in with the address they share.
+    await t.run(async (ctx) => {
+      const row = await ctx.db.get("customerJourneyEntitlements", tripOf.ravi);
+      await ctx.db.insert("userProfiles", {
+        authUserId: row?.authUserId,
+        createdAt: NOW,
+        email: "home@example.test",
+        emailNormalized: "home@example.test",
+        name: "Ravi",
+        updatedAt: NOW,
+      });
+    });
+    await takeAway(t, tripOf.asha);
+    expect(await tripAs(t, "ravi", tripOf.ravi)).not.toBeNull();
+    const token = await link(t, jobCardId, child, 6);
+    const { tripId } = await customer(t, "child").mutation(api.customerApp.claimInvite, { token });
+    expect(tripId).toBeTruthy();
+  });
+
+  test("a traveller added later with the address Sales let in is not invited", async () => {
+    const t = harness();
+    const seeded = await seed(t);
+    const { grant } = await salesGrant(t, seeded, "organiser", "organiser@example.test");
+    const { entitlementId } = await grant();
+    await takeAway(t, entitlementId);
+    const later = await addTraveller(t, seeded.jobCardId, {
+      email: "Organiser@example.test",
+      fullName: "Organiser",
+    });
+    await expect(link(t, seeded.jobCardId, later, 8)).rejects.toThrow(TAKEN_AWAY);
+  });
+
+  test("the preview of an invite says nothing to a login that is held", async () => {
+    const t = harness();
+    const { forOther, tripOf } = await everyWayIn(t);
+    await takeAway(t, tripOf.asha);
+    const preview = (key: string) =>
+      customer(t, key).query(api.customerApp.previewInvite, { referenceNow: NOW, token: forOther });
+    expect((await preview("asha")).status).toBe("expired");
+    expect((await preview("meera")).status).toBe("valid");
+  });
+
+  test("a record another one still covers gives back a grant that stays closed", async () => {
+    const t = harness();
+    const { tripOf } = await seed(t);
+    await takeAway(t, tripOf.asha);
+    const [first] = await holdsOf(t);
+    await t.run(async (ctx) => {
+      const { _creationTime, _id, ...rest } = first;
+      await ctx.db.insert("customerTripAccessHolds", { ...rest, endedTripIds: [] });
+    });
+    expect(await giveBack(t, first._id)).toEqual({ opened: 0 });
+    expect(await tripAs(t, "asha", tripOf.asha)).toBeNull();
+  });
+
+  test("with it on, only people who may take the trip away read the names", async () => {
+    const t = harness();
+    const seeded = await seed(t);
+    const { grant } = await salesGrant(t, seeded, "organiser", "organiser@example.test");
+    await grant();
+    const names = async (who: "ops-head" | "tm") =>
+      (
+        await actor(t, who).query(api.customerTripAccess.listForJobCard, {
+          jobCardId: seeded.jobCardId,
+        })
+      ).open.map(({ name }) => name);
+    expect(await names("ops-head")).toContain("Synthetic Organiser");
+    expect(await names("tm")).toEqual([]);
   });
 });

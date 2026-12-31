@@ -27,10 +27,9 @@ import {
 } from "./lib/customerIdentityAccess";
 import {
   entitlementJob,
-  holdsAccount,
-  holdsGrant,
-  holdsTraveller,
-  linkedAccountIds,
+  isGrantHeld,
+  isLoginHeld,
+  isTravellerHeld,
   openHolds,
 } from "./lib/customerTripAccessHolds";
 import {
@@ -283,7 +282,10 @@ async function resolveTrip(ctx: Ctx, entitlement: Entitlement): Promise<Resolved
   }
   const job = await entitlementJob(ctx, entitlement);
   // Checked on every read, so a trip that was taken away is closed at the next request.
-  if (!(job && isAppPilotOn(job)) || holdsGrant(await openHolds(ctx, job._id), entitlement)) {
+  if (
+    !(job && isAppPilotOn(job)) ||
+    (await isGrantHeld(ctx, await openHolds(ctx, job._id), entitlement))
+  ) {
     return null;
   }
   const traveller = await entitlementTraveller(ctx, entitlement, job);
@@ -573,12 +575,15 @@ export const previewInvite = query({
       ctx.db.get("travellers", invite.travellerId),
       openHolds(ctx, invite.jobCardId),
     ]);
-    if (holdsTraveller(holds, invite.travellerId) || (caller && holdsAccount(holds, caller))) {
-      return { status: "expired" as const };
-    }
     // Only a Traveller recorded as an adult can hold a login; unset age is not adult (ADR 0018).
     if (!(job && traveller) || traveller.cancellation || traveller.isMinor !== false) {
       return { status: "invalid" as const };
+    }
+    const held = caller
+      ? await isLoginHeld(ctx, holds, { authUserId: caller, email: identity?.email, traveller })
+      : isTravellerHeld(holds, traveller);
+    if (held) {
+      return { status: "expired" as const };
     }
     const [minors, dates] = await Promise.all([
       guardedMinors(ctx, traveller),
@@ -636,7 +641,12 @@ type ClaimLoad =
     };
 
 /** The invite behind a token, if the caller may claim it now. Every refusal is the same error. */
-async function loadClaim(ctx: MutationCtx, token: string, authUserId: string): Promise<ClaimLoad> {
+async function loadClaim(
+  ctx: MutationCtx,
+  token: string,
+  login: { authUserId: string; email?: string }
+): Promise<ClaimLoad> {
+  const { authUserId } = login;
   const invite = await inviteForToken(ctx, token);
   if (
     invite?.status === "claimed" &&
@@ -659,14 +669,7 @@ async function loadClaim(ctx: MutationCtx, token: string, authUserId: string): P
     // A minor, or a Traveller whose age is not recorded: never an adult login (ADR 0018).
     throw new ConvexError(TRIP_INVITE_ERRORS.minor);
   }
-  const [holds, accountIds] = await Promise.all([
-    openHolds(ctx, job._id),
-    linkedAccountIds(ctx, authUserId),
-  ]);
-  if (
-    holdsTraveller(holds, traveller._id) ||
-    [...accountIds].some((id) => holdsAccount(holds, id))
-  ) {
+  if (await isLoginHeld(ctx, await openHolds(ctx, job._id), { ...login, traveller })) {
     throw new ConvexError(TRIP_INVITE_ERRORS.invalid);
   }
   const holders = await activeTravellerEntitlements(ctx, traveller._id);
@@ -758,7 +761,10 @@ export const claimInvite = mutation({
       throw new ConvexError(TRIP_INVITE_ERRORS.unauthorized);
     }
     const authUserId = await ensureCanonicalIdentityLink(ctx, identity);
-    const claim = await loadClaim(ctx, args.token, authUserId);
+    const claim = await loadClaim(ctx, args.token, {
+      authUserId,
+      email: identity.email,
+    });
     if (claim.status === "already_claimed") {
       return { tripId: claim.tripId };
     }
