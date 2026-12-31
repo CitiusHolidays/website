@@ -17,6 +17,7 @@ import {
   TRIP_INVITE_HASH_PATTERN,
   TRIP_INVITE_TTL_MS,
 } from "./lib/customerTripInvites";
+import { readPhoneNumber } from "./lib/phoneNumber";
 import { inviteDelivery, inviteDeliveryValidator } from "./lib/tripInviteDelivery";
 
 /**
@@ -35,13 +36,13 @@ const channelValidator = v.union(
 
 const inviteRowValidator = v.object({
   appAccess: v.union(v.literal("none"), v.literal("invited"), v.literal("joined")),
-  /** The latest invite's email, or null when it was not emailed. `joined` above: they opened it. */
+  /** The latest invite's message, or null when staff sent it. `joined` above: they opened it. */
   delivery: v.optional(v.union(v.null(), inviteDeliveryValidator)),
   fullName: v.string(),
   invite: v.union(
     v.null(),
     v.object({
-      channel: channelValidator,
+      channel: v.union(channelValidator, v.literal("rcs")),
       claimedAt: v.union(v.number(), v.null()),
       createdAt: v.number(),
       createdByName: v.string(),
@@ -123,7 +124,7 @@ export async function activeTravellerEntitlement(
  * Travellers, beside their invite and its email, is more than Convex allows one call. Claiming an
  * invite sets `jobCardId` with `travellerId`, so this finds the same rows.
  */
-async function travellersInApp(ctx: QueryCtx, jobCardId: Id<"jobCards">) {
+export async function travellersInApp(ctx: QueryCtx | MutationCtx, jobCardId: Id<"jobCards">) {
   const rows = await ctx.db
     .query("customerJourneyEntitlements")
     .withIndex("by_jobCardId_and_revokedAt", (q) =>
@@ -213,6 +214,42 @@ export async function endInviteOnEmailChange(
   }
 }
 
+/** The same for a number: a link sent to the phone they had ends when that number changes. */
+export async function endInviteOnPhoneChange(
+  ctx: MutationCtx,
+  access: PortalAccess,
+  {
+    job,
+    nextPhone,
+    traveller,
+  }: {
+    job: Doc<"jobCards">;
+    nextPhone: string | undefined;
+    traveller: Pick<Doc<"travellers">, "_id" | "contactNo">;
+  }
+) {
+  const [current, next] = [traveller.contactNo ?? "", nextPhone ?? ""].map(readPhoneNumber);
+  const same = next.kind === "international" && current.kind === "international";
+  if (nextPhone === undefined || (same && next.number === current.number)) {
+    return;
+  }
+  const invite = await latestInvite(ctx, traveller._id);
+  const message = invite
+    ? await ctx.db
+        .query("customerPhoneMessages")
+        .withIndex("by_inviteId", (q) => q.eq("inviteId", invite._id))
+        .first()
+    : null;
+  if (message && (await endUnusedInvite(ctx, traveller._id, access.name, Date.now()))) {
+    await createActivity(ctx, access, {
+      action: "customer_app_invite_revoked",
+      entityId: job._id,
+      entityType: "jobCard",
+      message: `${job.jobCode}: a customer app invite ended because the traveller's phone number changed`,
+    });
+  }
+}
+
 /** Makes one Traveller's invite, ending their earlier unused one. The caller checked they may. */
 export async function issueInvite(
   ctx: MutationCtx,
@@ -285,7 +322,7 @@ export const listForJobCard = query({
           }
           return {
             appAccess,
-            delivery: invite?.channel === "email" ? await inviteDelivery(ctx, invite._id) : null,
+            delivery: invite ? await inviteDelivery(ctx, invite) : null,
             fullName: traveller.fullName,
             invite: invite
               ? {

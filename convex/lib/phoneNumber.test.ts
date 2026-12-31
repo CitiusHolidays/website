@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { phoneChannel, readPhoneNumber } from "./phoneNumber";
+import { phoneRoute, readPhoneNumber } from "./phoneNumber";
 
 // Numbers reserved for fiction (UK Ofcom, US 555-01xx) and the synthetic Indian ones used here.
 describe("reading a phone number", () => {
@@ -28,10 +28,50 @@ describe("reading a phone number", () => {
   });
 });
 
-test("India is reached by WhatsApp, every other country by RCS", () => {
-  expect(phoneChannel("+919999900001")).toBe("whatsapp");
-  expect(phoneChannel("+442079460018")).toBe("rcs");
-  expect(phoneChannel("+12025550143")).toBe("rcs");
-  // Pakistan is +92 and Sri Lanka +94: only +91 is India.
-  expect(phoneChannel("+94112345678")).toBe("rcs");
+describe("the channel for a number", () => {
+  test.each([
+    ["India", "+919999900001", "IN", "whatsapp"],
+    ["the UK", "+442079460018", "GB", "whatsapp"],
+    ["Sri Lanka, +94 beside India's +91", "+94112345678", "LK", "whatsapp"],
+    ["the US", "+12025550143", "US", "rcs"],
+    ["Canada, by its area code", "+14165550143", "CA", "rcs"],
+    ["Jamaica, by its area code", "+18765550143", "JM", "whatsapp"],
+    ["Kazakhstan, +7 then 7", "+77015550143", "KZ", "whatsapp"],
+    ["Russia, +7 then 9", "+79165550143", "RU", "rcs"],
+  ] as const)("%s", (_why, number, country, channel) => {
+    expect(phoneRoute(number)).toEqual({ channel, country, kind: "channel" });
+  });
+
+  test.each([
+    ["Cuba", "+5351234567", "CU"],
+    ["Iran", "+989121234567", "IR"],
+    ["North Korea", "+8501921234567", "KP"],
+    ["Syria", "+963944567890", "SY"],
+    ["Venezuela", "+584121234567", "VE"],
+    ["Crimea, Ukrainian code", "+380652123456", "crimea"],
+    ["Sevastopol, Ukrainian code", "+380692123456", "crimea"],
+    ["Crimea, Russian code", "+79781234567", "crimea"],
+    ["Donetsk", "+380622123456", "donetsk"],
+    ["Donetsk, Russian code", "+79491234567", "donetsk"],
+    ["Luhansk", "+380642123456", "luhansk"],
+    ["Luhansk, Russian code", "+79591234567", "luhansk"],
+  ])("%s is blocked", (_why, number, place) => {
+    expect(phoneRoute(number)).toEqual({ kind: "blocked", place });
+  });
+
+  test("a Ukrainian mobile cannot say where its owner lives, so it is not blocked", () => {
+    expect(phoneRoute("+380501234567")).toEqual({ channel: "rcs", country: "UA", kind: "channel" });
+  });
+
+  test.each([
+    ["an unassigned dial code", "+9991234567"],
+    ["an area code nobody has", "+12115550143"],
+    ["a toll-free number", "+18005550143"],
+    ["a US number one digit short", "+1202555014"],
+    ["+7 then a digit no country uses", "+75015550143"],
+    ["an Antarctic base", "+672123456"],
+    ["the Vatican's unused code", "+3791234567"],
+  ])("%s gets no channel", (_why, number) => {
+    expect(phoneRoute(number)).toEqual({ kind: "country_unknown" });
+  });
 });

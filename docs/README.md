@@ -32,6 +32,7 @@ provider or production proof.
 - [Office check-in: director guide](office-check-in/DIRECTOR_GUIDE.md) and [configuration](office-check-in/OFFICE_CONFIGURATION.md) - setting up offices and reading results.
 - [Customer app invites and trip view](adr/0020-customer-app-trip-invites.md) - what travellers get in the app, and why.
 - [Notification email delivery](NOTIFICATION_EMAIL_DELIVERY.md) - delivery semantics and ledger.
+- [Customer phone messages](CUSTOMER_PHONE_MESSAGES.md) - WhatsApp and RCS through Sent.dm: channel, agreement, switch and set-up.
 - [Commercial File retention](COMMERCIAL_FILE_RETENTION.md) - bounded purge and retry operations.
 - [Data retention schedule](DATA_RETENTION.md) - the retention jobs (off by default), dry-run reports and how to switch each on.
 - [Google Drive for Passport Name Scan](GOOGLE_DRIVE_PASSPORT_NAME_SCAN.md) - connecting the CRM Google account, consent screen, redirect URI and env vars (ADR 0021, ADR 0022).

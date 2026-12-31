@@ -13,7 +13,7 @@ instead of silently choosing a behavior change.
 | Portal home of a role | `docs/ROLE_DASHBOARD.md` |
 | Sidebar, phone bar, menu sheet, or Due soon | `docs/STAFF_WORKSPACE_DESIGN.md` |
 | A route: who reaches it, its states and links | `docs/UX_MAP.md` |
-| Traveller app tab, day plan, trip photo, checklist, Destination pages, app invites, or app feedback | `docs/PORTAL_CRM_WORKFLOWS.md` and `docs/adr/0020-customer-app-trip-invites.md`; for invite emails also `docs/NOTIFICATION_EMAIL_DELIVERY.md` |
+| Traveller app tab, day plan, trip photo, checklist, Destination pages, app invites, or app feedback | `docs/PORTAL_CRM_WORKFLOWS.md` and `docs/adr/0020-customer-app-trip-invites.md`; for invite emails also `docs/NOTIFICATION_EMAIL_DELIVERY.md`; for WhatsApp, RCS or Sent.dm `docs/CUSTOMER_PHONE_MESSAGES.md` |
 | Post-tour feedback, Travel schedule, external tour managers, or Office check-in | `docs/POST_TOUR_FEEDBACK.md`, `docs/TRAVELER_FEEDBACK.md`, `docs/TEAM_TRAVEL.md`, and `docs/office-check-in/` |
 | Deletion, anonymisation, or how long a record is kept | `docs/DATA_RETENTION.md` and `docs/adr/0019-self-service-customer-account-deletion.md` |
 | Role, permission, picker, assignment, Cement scope, or sensitive-record access | Executable server/client role policy and parity tests first, then `docs/PORTAL_ROLES_AND_ACCESS.md` and `docs/PORTAL_PERMISSIONS_ARCHITECTURE.md` |

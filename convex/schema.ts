@@ -27,6 +27,7 @@ import {
 } from "./crm/queryValidators";
 import { bookingInvoiceFields } from "./lib/bookingInvoiceValidators";
 import { legacyPaymentMismatchValidator, paymentCaseValidator } from "./lib/bookingPaymentHold";
+import { customerPhoneTables } from "./lib/customerPhoneTables";
 import { dayPlanDayValidator } from "./lib/dayPlan";
 import { destinationGuideContentValidator } from "./lib/destinationGuide";
 import { boothAvailability, boothCounts, boothScene } from "./lib/eventPhotoBoothValidators";
@@ -489,6 +490,7 @@ export default defineSchema({
     channel: v.union(
       v.literal("link"),
       v.literal("email"),
+      v.literal("rcs"),
       v.literal("sms"),
       v.literal("whatsapp")
     ),
@@ -545,6 +547,8 @@ export default defineSchema({
     .index("by_deviceDigest_and_requestedAt", ["deviceDigest", "requestedAt"])
     .index("by_requestedAt", ["requestedAt"])
     .index("by_tokenDigest", ["tokenDigest"]),
+
+  ...customerPhoneTables,
 
   customerParentalConsents: defineTable({
     action: v.union(v.literal("granted"), v.literal("withdrawn")),

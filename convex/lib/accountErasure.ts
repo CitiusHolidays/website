@@ -8,6 +8,7 @@ import { ACCOUNT_DELETION_ERRORS } from "./accountDeletionContract";
 import { withoutIdentityDocuments } from "./bookingTravellerDocuments";
 import { signInRecipientDigest } from "./customerAppSignIn";
 import { deleteSignInVerifications } from "./customerAppSignInVerification";
+import { forgetPhoneContact, forgetPhones } from "./customerPhoneConsent";
 import { discardPartUpload } from "./partUploads";
 import { isRuntimeObject, isRuntimeString } from "./runtimeValues";
 
@@ -195,7 +196,8 @@ async function eraseBetterAuthLogins(
   return totals;
 }
 
-async function eraseProfiles(ctx: MutationCtx, target: AccountErasureTarget) {
+/** The account's profiles, with the archived duplicates merged into them. */
+async function accountProfiles(ctx: MutationCtx, target: AccountErasureTarget) {
   const owned = (
     await Promise.all(
       target.identityIds.map((authUserId) =>
@@ -230,7 +232,11 @@ async function eraseProfiles(ctx: MutationCtx, target: AccountErasureTarget) {
           identityIds.has(profile.archivedAuthUserId)) ||
           (profile.mergedIntoProfileId !== undefined && ownedIds.has(profile.mergedIntoProfileId)))
     );
-  const profiles = bounded([...owned, ...archived]);
+  return bounded([...owned, ...archived]);
+}
+
+async function eraseProfiles(ctx: MutationCtx, target: AccountErasureTarget) {
+  const profiles = await accountProfiles(ctx, target);
   await Promise.all(profiles.map((profile) => ctx.db.delete("userProfiles", profile._id)));
   return profiles.length;
 }
@@ -445,6 +451,48 @@ async function erasePartUploads(ctx: MutationCtx, target: AccountErasureTarget) 
   await Promise.all(rows.map((row) => discardPartUpload(ctx, row)));
 }
 
+/**
+ * What we and Sent.dm hold to message this person's phone: the number on their profiles, and the one
+ * of the Traveller they are in the app as. Read before the other steps detach those rows.
+ */
+async function erasePhoneContacts(ctx: MutationCtx, target: AccountErasureTarget) {
+  const [profiles, entitlements] = await Promise.all([
+    accountProfiles(ctx, target),
+    Promise.all(
+      target.identityIds.map((authUserId) =>
+        ctx.db
+          .query("customerJourneyEntitlements")
+          .withIndex("by_authUserId_createdAt", (q) => q.eq("authUserId", authUserId))
+          .take(MAX_ROWS_PER_STORE + 1)
+      )
+    ),
+  ]);
+  const travellerIds = new Set(entitlements.flat().flatMap((row) => row.travellerId ?? []));
+  const travellers = await Promise.all(
+    [...travellerIds].map((travellerId) => ctx.db.get("travellers", travellerId))
+  );
+  await forgetPhones(ctx, [
+    ...profiles.map((profile) => profile.phoneNumber),
+    ...travellers.map((traveller) => traveller?.contactNo),
+  ]);
+  // A number since corrected on the Traveller was still messaged.
+  const messages = await Promise.all(
+    [...travellerIds].map((travellerId) =>
+      ctx.db
+        .query("customerPhoneMessages")
+        .withIndex("by_travellerId", (q) => q.eq("travellerId", travellerId))
+        .take(MAX_ROWS_PER_STORE)
+    )
+  );
+  const contactIds = new Set(messages.flat().flatMap((row) => row.contactId ?? []));
+  const contacts = await Promise.all(
+    [...contactIds].map((contactId) => ctx.db.get("customerPhoneContacts", contactId))
+  );
+  await Promise.all(
+    contacts.flatMap((contact) => (contact ? [forgetPhoneContact(ctx, contact)] : []))
+  );
+}
+
 /** The customer app's sign-in link requests for the account's addresses (digests only). */
 async function eraseSignInLinkRows(ctx: MutationCtx, target: AccountErasureTarget) {
   const digests = await Promise.all(
@@ -551,6 +599,7 @@ export async function eraseCustomerAccount(
   ctx: MutationCtx,
   target: AccountErasureTarget
 ): Promise<AccountErasureCounts> {
+  await erasePhoneContacts(ctx, target);
   // Each step owns its own tables, so they run together inside the one transaction.
   const [
     profiles,

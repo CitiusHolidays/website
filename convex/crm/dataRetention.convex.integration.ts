@@ -828,6 +828,27 @@ describe("traveller retention (anonymise 3 years after the trip)", () => {
     expect(responses[0].travellerId).toBeUndefined();
   });
 
+  test.each([
+    ["not used since", 4 * 365 * DAY, 0],
+    ["used again for a later trip", DAY, 1],
+  ])("a number for phone messages that was %s", async (_why, unusedFor, left) => {
+    const t = harness();
+    const f = await seedTravellers(t);
+    await t.run(async (ctx) => {
+      await ctx.db.patch("travellers", f.guardian, { contactNo: "+91 00000 00001" });
+      await ctx.db.insert("customerPhoneContacts", {
+        channel: "whatsapp",
+        createdAt: NOW - unusedFor,
+        phone: "+910000000001",
+        updatedAt: NOW - unusedFor,
+      });
+    });
+    await t.mutation(internal.crm.retention.travellers.purgeExpired, {});
+    await runScheduled(t);
+    const contacts = await t.run((ctx) => ctx.db.query("customerPhoneContacts").collect());
+    expect(contacts).toHaveLength(left);
+  });
+
   test("deletes the consents, invites and checklist ticks of anonymised travellers; keeps those of later trips", async () => {
     const t = harness();
     const f = await seedTravellers(t);

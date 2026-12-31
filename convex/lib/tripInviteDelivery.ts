@@ -4,6 +4,8 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { isAppPilotOn } from "../crm/appPilot";
 import { isTravelling } from "../crm/fieldSync";
 import { normalizeEmail } from "../crm/lib/staffAccess";
+import { didNotArrive } from "./customerPhoneOutbox";
+import { phoneChannelValidator } from "./customerPhoneTables";
 import {
   emailedInviteToken,
   hashTripInviteToken,
@@ -15,13 +17,9 @@ type Job = Pick<Doc<"notificationEmailOutbox">, "entityId" | "entityType" | "rec
 
 const NO_LONGER_VALID = "invite_no_longer_valid";
 
-/** The invite, trip and traveller behind an invite email, while it may still be sent. */
-export async function openInviteForEmail(ctx: Ctx, job: Job) {
-  const inviteId =
-    job.entityType === "customerTripInvite"
-      ? ctx.db.normalizeId("customerTripInvites", job.entityId ?? "")
-      : null;
-  const invite = inviteId ? await ctx.db.get("customerTripInvites", inviteId) : null;
+/** The invite, its trip and its traveller, while the invite may still be sent. */
+export async function openInvite(ctx: Ctx, inviteId: Id<"customerTripInvites">) {
+  const invite = await ctx.db.get("customerTripInvites", inviteId);
   if (!(invite && invite.status === "pending" && invite.expiresAt > Date.now())) {
     return null;
   }
@@ -32,30 +30,40 @@ export async function openInviteForEmail(ctx: Ctx, job: Job) {
   if (
     !(jobCard && isAppPilotOn(jobCard) && traveller && isTravelling(traveller)) ||
     traveller.jobCardId !== jobCard._id ||
-    traveller.isMinor !== false ||
-    normalizeEmail(traveller.email ?? "") !== job.recipient
+    traveller.isMinor !== false
   ) {
     return null;
   }
   return { invite, jobCard, traveller };
 }
 
+/** The same for an invite email, whose address must still be the traveller's. */
+export async function openInviteForEmail(ctx: Ctx, job: Job) {
+  const inviteId =
+    job.entityType === "customerTripInvite"
+      ? ctx.db.normalizeId("customerTripInvites", job.entityId ?? "")
+      : null;
+  const open = inviteId ? await openInvite(ctx, inviteId) : null;
+  return open && normalizeEmail(open.traveller.email ?? "") === job.recipient ? open : null;
+}
+
+/** False when the auth secret changed since: the link made now would open nothing. */
+export async function serverMadeLinkWorks(invite: Doc<"customerTripInvites">) {
+  const token = await emailedInviteToken(process.env.BETTER_AUTH_SECRET ?? "", invite._id);
+  return (await hashTripInviteToken(token)) === invite.tokenHash;
+}
+
 /** Checked before every attempt: things change between the press and the email's turn. */
 export async function tripInviteEmailFailure(ctx: MutationCtx, job: Job) {
   const open = await openInviteForEmail(ctx, job);
-  if (!open) {
-    return NO_LONGER_VALID;
-  }
-  // A changed auth secret would make a link nobody can use.
-  const token = await emailedInviteToken(process.env.BETTER_AUTH_SECRET ?? "", open.invite._id);
-  return (await hashTripInviteToken(token)) === open.invite.tokenHash ? null : NO_LONGER_VALID;
+  return open && (await serverMadeLinkWorks(open.invite)) ? null : NO_LONGER_VALID;
 }
 
 export const inviteDeliveryValidator = v.object({
-  channel: v.literal("email"),
+  channel: v.union(v.literal("email"), phoneChannelValidator),
   /**
-   * Why it failed, or null. "may_have_arrived": some attempt got no clear answer from the email
-   * service, whatever ended the email later.
+   * Why it failed, or null. "may_have_arrived": some attempt got no clear answer from the service
+   * that sends it, whatever ended the message later.
    */
   failure: v.union(
     v.null(),
@@ -82,8 +90,57 @@ const FAILURES = new Map([
   ["waited_too_long", "waited_too_long"],
 ] as const);
 
-/** What happened to an invite's email, from the delivery ledger; null when it was not emailed. */
-export async function inviteDelivery(ctx: QueryCtx, inviteId: Id<"customerTripInvites">) {
+/** Why a phone message was stopped here. The rest ended because something changed first. */
+const PHONE_SKIPS = new Map([
+  ["delivery_control_disabled", "paused"],
+  ["provider_not_configured", "not_set_up"],
+  ["sandbox", "not_set_up"],
+  ["waited_too_long", "waited_too_long"],
+] as const);
+
+function phoneFailure({ failureCode, status }: Doc<"customerPhoneMessages">) {
+  if (status === "unclear") {
+    return "may_have_arrived" as const;
+  }
+  if (status !== "skipped") {
+    return "not_accepted" as const;
+  }
+  const known = [...PHONE_SKIPS].find(([code]) => code === failureCode);
+  return known?.[1] ?? ("no_longer_valid" as const);
+}
+
+/** What happened to an invite's phone message; null when staff sent the link themselves. */
+async function phoneInviteDelivery(ctx: QueryCtx, inviteId: Id<"customerTripInvites">) {
+  const message = await ctx.db
+    .query("customerPhoneMessages")
+    .withIndex("by_inviteId", (q) => q.eq("inviteId", inviteId))
+    .first();
+  if (!message) {
+    return null;
+  }
+  const base = { channel: message.channel, updatedAt: message.updatedAt };
+  if (didNotArrive(message)) {
+    return { ...base, failure: phoneFailure(message), status: "failed" as const };
+  }
+  const waiting = message.status === "queued" || message.status === "sending";
+  return { ...base, failure: null, status: waiting ? ("sending" as const) : ("sent" as const) };
+}
+
+/** What happened to an invite the server sent; null when it did not send it. */
+export async function inviteDelivery(
+  ctx: QueryCtx,
+  { _id: inviteId, channel }: Pick<Doc<"customerTripInvites">, "_id" | "channel">
+) {
+  if (channel === "email") {
+    return await emailInviteDelivery(ctx, inviteId);
+  }
+  return channel === "rcs" || channel === "whatsapp"
+    ? await phoneInviteDelivery(ctx, inviteId)
+    : null;
+}
+
+/** From the email delivery ledger. */
+async function emailInviteDelivery(ctx: QueryCtx, inviteId: Id<"customerTripInvites">) {
   const row = await ctx.db
     .query("notificationEmailDeliveries")
     .withIndex("by_eventId", (q) => q.eq("eventId", tripInviteEmailEventId(inviteId)))
