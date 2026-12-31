@@ -127,10 +127,15 @@ export const listForJobCard = query({
   handler: async (ctx, args) => {
     const access = await requireStaff(ctx, PERMISSIONS.VIEW_TRAVELLERS);
     const invited = await loadInviteJob(ctx, access, args.jobCardId);
-    const [grants, holds, switchedOn] = await Promise.all([
+    // Names of people Sales let in are for those who may take the trip away, while that is on.
+    if (
+      !(access.permissions.includes(PERMISSIONS.MANAGE_TRAVELLERS) && (await mayChangeNow(ctx)))
+    ) {
+      return { canChange: false, open: [], taken: [] };
+    }
+    const [grants, holds] = await Promise.all([
       openGrants(ctx, invited.job),
       openHolds(ctx, invited.job._id),
-      mayChangeNow(ctx),
     ]);
     const [open, taken] = await Promise.all([
       Promise.all(
@@ -173,7 +178,7 @@ export const listForJobCard = query({
       ),
     ]);
     return {
-      canChange: switchedOn && access.permissions.includes(PERMISSIONS.MANAGE_TRAVELLERS),
+      canChange: true,
       open: open.filter((row) => row !== null).sort(byName),
       taken: taken.filter((row) => row !== null).sort(byName),
     };

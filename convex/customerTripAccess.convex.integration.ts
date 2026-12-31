@@ -424,9 +424,7 @@ describe("the switch", () => {
   test("is off until an Admin switches it on: nobody's trip changes", async () => {
     const t = harness();
     const { jobCardId, tripOf } = await seedTrip(t);
-    const read = await people(t, jobCardId);
-    expect(read.canChange).toBe(false);
-    expect(read.open.length).toBeGreaterThan(0);
+    expect(await people(t, jobCardId)).toEqual({ canChange: false, open: [], taken: [] });
     await expect(takeAway(t, tripOf.asha)).rejects.toThrow("switched off");
     expect(await tripAs(t, "asha", tripOf.asha)).not.toBeNull();
   });
@@ -445,10 +443,9 @@ describe("the switch", () => {
         await ctx.db.patch("operationalControlStates", row._id, { state: "disabled" });
       }
     });
-    const { canChange, taken } = await people(t, jobCardId);
-    expect(canChange).toBe(false);
-    expect(taken).toHaveLength(1);
-    await expect(giveBack(t, taken[0].holdId)).rejects.toThrow("switched off");
+    expect(await people(t, jobCardId)).toEqual({ canChange: false, open: [], taken: [] });
+    const [hold] = await t.run((ctx) => ctx.db.query("customerTripAccessHolds").collect());
+    await expect(giveBack(t, hold._id)).rejects.toThrow("switched off");
     expect(await tripAs(t, "asha", tripOf.asha)).toBeNull();
   });
 });
