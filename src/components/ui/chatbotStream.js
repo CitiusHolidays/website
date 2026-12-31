@@ -2,7 +2,7 @@ import { streamAnswer } from "@/lib/ai/answerClient";
 import { propertiesWhen } from "@/lib/runtimeValues";
 import { formatConciergeResponseError } from "@/lib/userFacingErrors";
 
-export const CONCIERGE_REQUEST_FAILURE =
+const CONCIERGE_REQUEST_FAILURE =
   "Citius Concierge could not complete that response. Please try again.";
 
 /** The half answer goes with the question again, so the model can carry on from it. */

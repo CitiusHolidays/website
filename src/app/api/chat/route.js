@@ -43,6 +43,20 @@ function normalizeChatMessage(msg) {
   };
 }
 
+/** The conversation as sent, cut to size, or null when it is not one. */
+function readConversation(messages) {
+  if (!Array.isArray(messages) || messages.length > MAX_CHAT_MESSAGES) {
+    return null;
+  }
+  const uiMessages = messages.flatMap((msg) => {
+    const normalized = normalizeChatMessage(msg);
+    return normalized.parts.length > 0 ? [normalized] : [];
+  });
+  const latest = uiMessages.at(-1);
+  const siteAnswer = latest?.role === "user" ? answerFromSite(latest.parts[0].text) : null;
+  return { siteAnswer, uiMessages };
+}
+
 const STREAM_ERROR = "Citius Concierge could not complete that response. Please try again.";
 
 async function chatAvailabilityResponse(resolveControl) {
@@ -164,26 +178,19 @@ export async function handleChatRequest(
       );
     }
 
-    const { messages } = body.value;
-    if (!Array.isArray(messages) || messages.length > MAX_CHAT_MESSAGES) {
+    const conversation = readConversation(body.value.messages);
+    if (!conversation) {
       return new Response(JSON.stringify({ error: "Invalid chat request." }), {
         headers: { "Content-Type": "application/json" },
         status: 400,
       });
     }
-
-    const uiMessages = messages.flatMap((msg) => {
-      const normalized = normalizeChatMessage(msg);
-      return normalized.parts.length > 0 ? [normalized] : [];
-    });
-    const asked = withContinuation(uiMessages);
-    const [question] = uiMessages.at(-1)?.role === "user" ? uiMessages.at(-1).parts : [];
-    const siteAnswer = question ? answerFromSite(question.text) : null;
+    const { siteAnswer, uiMessages } = conversation;
     return await executeAiProviderOrchestration(
       {
         capability: "concierge",
         maxOutputTokens: CHAT_POLICY.maxOutputTokens,
-        messages: await convertToModelMessages(asked),
+        messages: await convertToModelMessages(withContinuation(uiMessages)),
         models: CHAT_POLICY.models,
         system: conciergeInstructions(uiMessages),
         totalTimeoutMs: CHAT_POLICY.totalTimeoutMs,

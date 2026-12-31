@@ -148,7 +148,9 @@ describe("Protected Concierge route", () => {
     expect((await send(JSON.stringify({ messages: [], note: "x".repeat(70_000) }))).status).toBe(
       413
     );
-    expect((await send(JSON.stringify({ messages: new Array(21).fill(turn) }))).status).toBe(400);
+    expect(
+      (await send(JSON.stringify({ messages: Array.from({ length: 21 }, () => turn) }))).status
+    ).toBe(400);
   });
 
   test("returns a clear paused state before spending bot or AI capacity", async () => {

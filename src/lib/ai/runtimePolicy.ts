@@ -1,4 +1,4 @@
-export const AI_ROUTE_BUDGET_MS = 60_000;
+const AI_ROUTE_BUDGET_MS = 60_000;
 
 /**
  * The first is the owner's choice. The others stand in for it. All of them answered on 2026-12-31
