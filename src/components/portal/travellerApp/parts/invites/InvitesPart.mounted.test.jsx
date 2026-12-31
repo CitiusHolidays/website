@@ -625,6 +625,8 @@ test("a trip is taken away and given back in the side panel, each with a reason"
   };
   await change({ access: { canChange: true, open: [], taken: [taken] } });
   expect(host.textContent).toContain("Ops Head, 15/12/2026: Left the company");
+  // Listed once: not among those who can be invited.
+  expect(group("open").textContent).not.toContain("Traveller 0");
   answer = () => ({ opened: 1 });
   await ask("Give back: Traveller 0");
   await typeReason("Back on the trip");

@@ -144,7 +144,13 @@ export function CustomerInviteList({
   jobCardId: string;
 }) {
   const skips = emails?.skips ?? null;
-  const people = inviteTravellers(rows, skips);
+  // They have a place of their own below, with who took the trip away and why.
+  const shutOut = new Set(
+    access?.taken.flatMap(({ travellerId, wrongPerson }) => (wrongPerson ? [] : [travellerId]))
+  );
+  const people = inviteTravellers(rows, skips).filter(
+    ({ travellerId }) => !shutOut.has(travellerId)
+  );
   const links = useInviteLinks(jobCardId, rows);
   const choice = useChoice(people, (one) => one.canEmail || (canInvite && one.canLink));
   const makeLinks = async (chosen: readonly InviteTraveller[]) => {
