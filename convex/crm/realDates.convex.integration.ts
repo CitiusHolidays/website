@@ -108,6 +108,19 @@ const ENTRIES: [string, (s: Setup) => Promise<object>][] = [
       }),
   ],
   [
+    "a new hotel",
+    ({ actor, jobCardId }) =>
+      actor.mutation(api.crm.ops.createHotel, { checkInDate: NO_SUCH_DAY, jobCardId, name: "Inn" }),
+  ],
+  [
+    "a new Tour Manager",
+    ({ actor }) =>
+      actor.mutation(api.crm.ops.createTourManager, {
+        availabilityDate: NO_SUCH_DAY,
+        name: "Synthetic guide",
+      }),
+  ],
+  [
     "a new staff member",
     ({ actor }) =>
       actor.mutation(api.crm.staff.upsertStaff, {

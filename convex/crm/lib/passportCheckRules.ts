@@ -8,6 +8,7 @@ import {
   passportFieldNames,
   passportFieldWords,
 } from "./passportFields";
+import { assertDateExists } from "./validators";
 
 /**
  * The staff check on a traveller's passport details. Whatever changes the details, the scan or the
@@ -143,6 +144,28 @@ export function checkedPassportFields(input: PassportFields): PassportFields {
     number: fields.number?.toUpperCase(),
     sex: fields.sex?.toUpperCase(),
   };
+}
+
+const DATE_LABELS = [
+  ["dateOfBirth", "Date of Birth"],
+  ["issueDate", "Issue Date"],
+  ["expiryDate", "Expiry Date"],
+] as const satisfies readonly (readonly [PassportDetailField, string])[];
+
+/** Refuses a day that does not exist, such as 31 February, unless `stored` already holds it. */
+export function assertPassportDatesExist(fields: PassportFields, stored: PassportFields = {}) {
+  for (const [field, label] of DATE_LABELS) {
+    assertDateExists(label, fields[field], stored[field]);
+  }
+}
+
+export function hasUnrealDate(fields: PassportFields) {
+  try {
+    assertPassportDatesExist(fields);
+    return false;
+  } catch {
+    return true;
+  }
 }
 
 /** Nobody was born tomorrow, and no passport was issued then. */

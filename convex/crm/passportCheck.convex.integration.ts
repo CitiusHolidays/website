@@ -1984,3 +1984,38 @@ describe("no plaintext", () => {
     }
   });
 });
+
+describe("31 February on a passport", () => {
+  const UNREAL = { expiryDate: "2031-02-31" };
+  const REFUSED = "Expiry Date: 31/02/2031 is not a real date";
+
+  test("is refused beside an upload, and in a correction", async () => {
+    const { h } = await verified();
+    await expect(upload(h, h.ids.asha, UNREAL)).rejects.toThrow(REFUSED);
+    await expect(
+      decide(h, {
+        decision: "correction_required",
+        fields: { ...UNREAL, number: ROHIT.number },
+        reason: "passport_expired",
+      })
+    ).rejects.toThrow(REFUSED);
+  });
+
+  test("saved before that, it stays in a correction and cannot be verified", async () => {
+    const { h } = await verified();
+    await h.t.run(async (ctx) => {
+      const [record] = await ctx.db.query("passportDetails").collect();
+      await ctx.db.patch("passportDetails", record._id, {
+        encryptedPayload: encryptPassportFields({ ...UNREAL, number: ROHIT.number }),
+      });
+    });
+    const fields = { ...UNREAL, number: ROHIT.number };
+    await expect(decide(h, { fields })).rejects.toThrow();
+    const kept = await decide(h, {
+      decision: "correction_required",
+      fields,
+      reason: "passport_expired",
+    });
+    expect(kept.status).toBe("correction_required");
+  });
+});

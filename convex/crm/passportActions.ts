@@ -23,6 +23,7 @@ import {
   fileOperationSuccessValidator,
   uploadUrlResultValidator,
 } from "./fileReturnContracts";
+import { assertPassportDatesExist } from "./lib/passportCheckRules";
 import { knownPassportFields } from "./lib/passportFields";
 import { enforcePortalFileDownloadLimit } from "./lib/portalFileDownloadLimit";
 import { PERMISSIONS } from "./lib/rolePolicy";
@@ -103,6 +104,7 @@ function typedPassportDetails(args: {
   nationality?: string;
   number?: string;
 }) {
+  assertPassportDatesExist(args);
   const fields = knownPassportFields({
     dateOfBirth: args.dateOfBirth,
     expiryDate: args.expiryDate,

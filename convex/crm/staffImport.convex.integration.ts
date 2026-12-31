@@ -5,6 +5,23 @@ import schema from "../schema";
 import { modules } from "../test.setup";
 
 describe("Staff import", () => {
+  test.each([true, false])(
+    "a row with 31 February is not imported, others are (dry run: %s)",
+    async (dryRun) => {
+      const t = convexTest({ modules, schema });
+      const row = { name: "Synthetic", roles: ["Sales"] };
+      const { results, summary } = await t.mutation(internal.crm.staffImport.bulkImportStaff, {
+        dryRun,
+        employees: [
+          { ...row, email: "bad@example.invalid", joiningDate: "2026-02-31" },
+          { ...row, email: "good@example.invalid", joiningDate: "2026-02-28" },
+        ],
+      });
+      expect(summary).toMatchObject({ created: 1, errors: 1 });
+      expect(results[0]?.message).toContain("31/02/2026 is not a real date");
+    }
+  );
+
   test("keeps a deactivated leaver inactive while new staff rows start active", async () => {
     const t = convexTest({ modules, schema });
     await t.run((ctx) =>

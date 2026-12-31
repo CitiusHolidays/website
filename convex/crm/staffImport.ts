@@ -2,7 +2,13 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Doc } from "../_generated/dataModel";
 import { internalMutation, type MutationCtx, mutation } from "../_generated/server";
-import { isExternalTourManagerStaff, isStaffRole, normalizeEmail, type StaffRole } from "./lib";
+import {
+  assertDateExists,
+  isExternalTourManagerStaff,
+  isStaffRole,
+  normalizeEmail,
+  type StaffRole,
+} from "./lib";
 import { staffImportResultValidator } from "./staffSettingsReturnContracts";
 
 const assertMigrationSecret = (secret: string) => {
@@ -95,6 +101,8 @@ async function importStaffRow(
     if (externalLogin) {
       return externalLogin;
     }
+    assertDateExists("Joining Date", row.joiningDate, existing?.joiningDate);
+    assertDateExists("Confirmation Date", row.confirmationDate, existing?.confirmationDate);
     if (options.dryRun) {
       return {
         action: existing ? ("updated" as const) : ("created" as const),

@@ -6,6 +6,7 @@ import { action } from "../_generated/server";
 import { encryptPassportFields, passportNumberFacts } from "../lib/encryption";
 import {
   checkedPassportFields,
+  hasUnrealDate,
   type PassportCheckDecision,
   passportCheckDecisionValidator,
   passportCorrectionReasonValidator,
@@ -59,6 +60,7 @@ export const decidePassportCheck = action({
         encryptedPayload: encryptPassportFields(fields),
         expiryDate: normalizeIsoDate(fields.expiryDate) ?? undefined,
         hasFields: passportFieldNames(fields).length > 0,
+        hasUnrealDate: hasUnrealDate(fields),
         ...passportNumberFacts(fields.number),
         reason: args.reason,
         revision: args.revision,

@@ -15,6 +15,7 @@ import {
 } from "./jobCardVisibility";
 import {
   assertBulkDeleteMutationBatch,
+  assertDateExists,
   assertDateRangeOrder,
   createActivity,
   deleteEntityNotifications,
@@ -200,6 +201,8 @@ export const createHotel = mutation({
       throw new ConvexError("Job Card not found or not assigned to you");
     }
     assertInGroup(writable.scope, args);
+    assertDateExists("Check-in date", args.checkInDate);
+    assertDateExists("Check-out date", args.checkOutDate);
     assertDateRangeOrder(args.checkInDate, args.checkOutDate, "Check-in date", "Check-out date");
     const forTravellers = await travellerHotelFields(ctx, args, jobCardId);
     const now = Date.now();
@@ -697,6 +700,7 @@ export async function createTourManagerForTest(
   args: CreateTourManagerArgs,
   access: PortalAccess
 ) {
+  assertDateExists("Available Date", args.availabilityDate);
   const { email, externalProfileId, name, phone, staffId } = await resolveTourManagerIdentity(
     ctx,
     args
