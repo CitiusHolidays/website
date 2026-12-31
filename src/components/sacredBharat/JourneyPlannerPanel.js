@@ -158,12 +158,41 @@ export default function JourneyPlannerPanel({ focusTempleIds = [], trailSlug, vi
     suggestions[0]?.temple.id ??
     null;
 
+  const writePlan = async (signal) => {
+    const turnstileToken = TURNSTILE_SITE_KEY ? await securityTokens.take(signal) : undefined;
+    if (signal.aborted) {
+      return;
+    }
+    if (turnstileToken === "") {
+      setErrorMessage("Complete the security check first.");
+      return;
+    }
+    const plan = await streamJourneyPlannerResponse({
+      focusTempleId: activeFocus,
+      onMessage: setPlanMessage,
+      signal,
+      trailSlug,
+      turnstileToken,
+      // A passport stays private. The planner needs the place, not where someone has been.
+      visitedTempleIds: [],
+    });
+    if (plan.terminalState === "complete") {
+      setCompletedPlanTempleId(activeFocus);
+    }
+  };
+
   const generatePlan = async () => {
     if (!activeFocus || isLoading) {
       return;
     }
     const abortController = new AbortController();
     abortRef.current = abortController;
+    const finish = () => {
+      if (abortRef.current === abortController) {
+        abortRef.current = null;
+        setIsLoading(false);
+      }
+    };
     setPlanMessage(null);
     setCompletedPlanTempleId(null);
     setErrorMessage("");
@@ -171,29 +200,7 @@ export default function JourneyPlannerPanel({ focusTempleIds = [], trailSlug, vi
     // The words come within a second, so what draws them is fetched now.
     loadMessageResponse();
 
-    const turnstileToken = TURNSTILE_SITE_KEY
-      ? await securityTokens.take(abortController.signal)
-      : undefined;
-    if (turnstileToken === "" && !abortController.signal.aborted) {
-      setErrorMessage("Complete the security check first.");
-    } else if (!abortController.signal.aborted) {
-      const plan = await streamJourneyPlannerResponse({
-        focusTempleId: activeFocus,
-        onMessage: setPlanMessage,
-        signal: abortController.signal,
-        trailSlug,
-        turnstileToken,
-        // A passport stays private. The planner needs the place, not where someone has been.
-        visitedTempleIds: [],
-      });
-      if (plan.terminalState === "complete") {
-        setCompletedPlanTempleId(activeFocus);
-      }
-    }
-    if (abortRef.current === abortController) {
-      abortRef.current = null;
-      setIsLoading(false);
-    }
+    await writePlan(abortController.signal).finally(finish);
   };
 
   const cancelPlan = () => {

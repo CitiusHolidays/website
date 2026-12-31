@@ -139,6 +139,17 @@ export function useChatbotConversation({ takeSecurityToken, turnstileRequired = 
     setIsLoading(true);
 
     let missedSecurityCheck = false;
+    const finish = () => {
+      if (activeRequest.current !== controller) {
+        return;
+      }
+      activeRequest.current = null;
+      if (missedSecurityCheck) {
+        setMessages(question);
+        setErrorMessage(CONCIERGE_SECURITY_PENDING);
+      }
+      setIsLoading(false);
+    };
     await streamChatResponse({
       id,
       messages: question,
@@ -155,16 +166,7 @@ export function useChatbotConversation({ takeSecurityToken, turnstileRequired = 
         }
         return token;
       },
-    });
-
-    if (missedSecurityCheck) {
-      setMessages(question);
-      setErrorMessage(CONCIERGE_SECURITY_PENDING);
-    }
-    if (activeRequest.current === controller) {
-      activeRequest.current = null;
-      setIsLoading(false);
-    }
+    }).finally(finish);
   };
 
   const handleSubmit = async (event) => {
