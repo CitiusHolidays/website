@@ -47,6 +47,7 @@ async function ContactFormForIntent({ searchParams }) {
   return (
     <ModernContactForm
       initialValues={getContactIntentPrefill(contactIntent, destination)}
+      intent={contactIntent}
       key={`${contactIntent ?? "general"}:${destination}`}
     />
   );
