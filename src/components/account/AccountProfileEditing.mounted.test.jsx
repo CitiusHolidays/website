@@ -141,6 +141,33 @@ describe("Account profile editing", () => {
     await view.unmount();
   });
 
+  // A tab opened earlier shows old details. Another tab or the phone app may have saved newer ones.
+  test.each([
+    ["phoneNumber", "+1 555-999-0000", { phoneNumber: "+1 555-999-0000" }],
+    ["name", "Avery Sen", { name: "Avery Sen" }],
+    ["name", " Avery Rao ", {}],
+  ])("Sends only what was changed in this form: %s to %j", async (field, value, sent) => {
+    const elsewhere = { ...user, name: "Avery Typed Elsewhere", phoneNumber: "+1 555-000-1111" };
+    globalThis.fetch = mock(() =>
+      Promise.resolve(Response.json({ user: { ...elsewhere, ...sent } }))
+    );
+    const view = await mount();
+    await act(() => view.button("Edit Details").click());
+    // Newer details can also reach the page while the form is open, which keeps its draft.
+    await view.rerender(elsewhere);
+    await act(() => edit(view.input(field), value));
+    await act(async () => {
+      view.submit();
+      await Promise.resolve();
+    });
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(globalThis.fetch.mock.calls[0][1].body)).toEqual(sent);
+    const saved = { ...elsewhere, ...sent };
+    expect(view.container.textContent).toContain(saved.name);
+    expect(view.container.textContent).toContain(saved.phoneNumber);
+    await view.unmount();
+  });
+
   test("Unlocks the form after a network failure so the reader can retry", async () => {
     globalThis.fetch = mock(() => Promise.reject(new TypeError("Failed to fetch")));
     const view = await mount();
