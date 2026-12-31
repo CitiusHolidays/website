@@ -69,8 +69,8 @@ const plansOf = (progress: { wishlist: { itemId: string; itemType: string }[] } 
   (progress?.wishlist ?? []).map(({ itemId, itemType }) => `${itemType}:${itemId}`).sort();
 const UNSEEN = { changes: [], version: 0 };
 /** What a page of this person knows when they press a button now. */
-const seenBy = async (pilgrim: Pilgrim) => ({
-  changes: [] as string[],
+const seenBy = async (pilgrim: Pilgrim): Promise<{ changes: string[]; version: number }> => ({
+  changes: [],
   version: (await pilgrim.query(api.sacredBharat.getMyProgress, {}))?.version ?? 0,
 });
 const visitRows = (t: Harness) =>

@@ -181,8 +181,9 @@ export function createPassportStore(shelf: PassportShelf) {
 
   /** Takes from the guest's shelf what an account has, or what a list in the browser now keeps. */
   const tidyShelf = () => {
+    const waitingById = new Map(waiting.map((entry) => [entry.id, entry]));
     for (const [id, left] of leftOnShelf) {
-      const entry = waiting.find((change) => change.id === id);
+      const entry = waitingById.get(id);
       const needed = !isKept && entry?.kind === "merge" ? entry.draft : nothing();
       const done = withoutAll(left, needed);
       const still = withoutAll(left, done);
