@@ -2,6 +2,7 @@ import { makeFunctionReference } from "convex/server";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internalMutation, internalQuery } from "../_generated/server";
 import {
+  type RetentionDecision,
   type RetentionPlan,
   reportRetentionPage,
   retentionContinuationArgs,
@@ -10,15 +11,19 @@ import {
   retentionRunResult,
   runRetentionPage,
 } from "./lib/retentionRun";
-import { PASSPORT_NAME_SCAN_RETENTION_MS } from "./passportNameScanValidators";
+import { RETENTION_PERIODS, retentionCutoff, tripRetentionVerdict } from "./lib/retentionSchedule";
+import { tripEndLookup } from "./lib/retentionTrips";
 
 /**
  * Passport Name Scan runs, their result rows and their application records (ADR 0021, ADR 0022)
  * are working data for one review: the names staff confirm, and the encrypted details saved with
- * them, are written to the traveller. This daily job deletes a scan 30 days after it last started,
- * with its rows (their encrypted details included) and applications, a bounded page at a time.
- * Temporary Doc records are not purged here: each stays until Drive confirms the Doc deleted. A
- * scan with more rows than one page holds keeps its run row until a later page has deleted the rest.
+ * them, are written to the traveller. This daily job deletes a scan once its Job Card's trip ended
+ * more than 90 days ago, by the same rule and period as passport scans, with its rows (their
+ * encrypted details included) and applications, a bounded page at a time. A Job Card ends with its
+ * latest batch; an undated trip keeps its scans. A scan whose Job Card is gone is deleted, since
+ * nobody can review it. Temporary Doc records are not purged here: each stays until Drive confirms
+ * the Doc deleted. A scan with more rows than one page holds keeps its run row until a later daily
+ * job has deleted the rest.
  */
 export const PASSPORT_NAME_SCAN_RETENTION_BATCH_SIZE = 4;
 export const PASSPORT_NAME_SCAN_RESULTS_PER_RUN_PAGE = 500;
@@ -28,12 +33,19 @@ const continuePurgeRef = makeFunctionReference<"mutation", { asOf: number; curso
 );
 
 async function plan(ctx: QueryCtx, asOf: number, cursor: string | null): Promise<RetentionPlan> {
+  const cutoff = retentionCutoff(asOf, RETENTION_PERIODS.passportScansAfterTrip);
+  const trips = tripEndLookup(ctx);
   const page = await ctx.db
     .query("passportNameScanRuns")
-    .withIndex("by_startedAt", (q) => q.lt("startedAt", asOf - PASSPORT_NAME_SCAN_RETENTION_MS))
     .paginate({ cursor, numItems: PASSPORT_NAME_SCAN_RETENTION_BATCH_SIZE });
   const decisions = await Promise.all(
-    page.page.map(async (run) => {
+    page.page.map(async (run): Promise<RetentionDecision> => {
+      const end = await trips.forJobCard(run.jobCardId);
+      const verdict = end === "missing" ? "expired" : tripRetentionVerdict(end, cutoff);
+      if (verdict !== "expired") {
+        // Decided from the trip alone, so a scan that stays costs no read of its rows.
+        return { outcome: verdict };
+      }
       const [rows, applications] = await Promise.all([
         ctx.db
           .query("passportNameScanResults")

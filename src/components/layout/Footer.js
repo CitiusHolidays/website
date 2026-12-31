@@ -202,6 +202,13 @@ export default async function Footer() {
             >
               Billing Policy
             </Link>
+            <Link
+              className="transition-colors hover:text-citius-orange"
+              href="/policies?view=privacy"
+              target="_blank"
+            >
+              Privacy Policy
+            </Link>
           </div>
         </div>
       </div>

@@ -137,7 +137,7 @@ A separate, auditable fact that a parent or guardian consented for a Minor. Toda
 _Avoid_: Inferring consent from a Guardian link, a matching email or Promotional email permission
 
 **Passport Name Scan**:
-A staff-started read of one Job Card's Google Drive folder of passport scans that extracts each Traveller's surname, given names and other passport fields, through the CRM's own connected Google account and Drive's built-in OCR. It suggests a matching Traveller but never changes one: a person confirms each name before it is applied, and the other fields are then saved unchecked where the Traveller has none. It stores the names, and the other fields only encrypted, never OCR text, and is deleted 30 days after it last ran (ADR 0021, ADR 0022).
+A staff-started read of one Job Card's Google Drive folder of passport scans that extracts each Traveller's surname, given names and other passport fields, through the CRM's own connected Google account and Drive's built-in OCR. It suggests a matching Traveller but never changes one: a person confirms each name before it is applied, and the other fields are then saved unchecked where the Traveller has none. It stores the names, and the other fields only encrypted, never OCR text, and is deleted 90 days after the trip ends (ADR 0021, ADR 0022).
 _Avoid_: Passport upload, passport scan storage, auto-applying names, calling a scanned field verified, creating Travellers from a scan
 
 **Passport check**:

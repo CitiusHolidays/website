@@ -6,6 +6,7 @@ import {
   jobCardTripEndDate,
   officeDateBefore,
   retentionCutoff,
+  travellerTripEndDate,
   tripEndDate,
   tripRetentionVerdict,
 } from "./retentionSchedule";
@@ -59,6 +60,18 @@ describe("retention schedule", () => {
     expect(jobCardTripEndDate(job({}), [batch({}), batch({ travelStartDate: "2026-02-20" })])).toBe(
       null
     );
+  });
+
+  test("a trip moved on the Job Card alone ends on the later date, for its guests and as a whole", () => {
+    const moved = job({ travelEndDate: "2027-02-10", travelStartDate: "2027-02-01" });
+    const old = batch({ travelEndDate: "2026-03-01", travelStartDate: "2026-02-20" });
+    expect(travellerTripEndDate(moved, old)).toBe("2027-02-10");
+    expect(jobCardTripEndDate(moved, [old])).toBe("2027-02-10");
+    // The other way round: a batch moved later than its Job Card.
+    expect(travellerTripEndDate(job({ travelEndDate: "2026-01-10" }), old)).toBe("2026-03-01");
+    // A batch whose own dates cannot be read stays undated, whatever the Job Card says.
+    expect(travellerTripEndDate(moved, batch({ travelStartDate: "TBD" }))).toBeNull();
+    expect(travellerTripEndDate(job({}), old)).toBe("2026-03-01");
   });
 
   test("keeps the trip's last kept day and anything undated", () => {

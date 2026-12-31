@@ -16,7 +16,7 @@ anonymised until an Admin has reviewed that job's dry-run report and switched it
 | Traveller feedback | 3 years | `purge_old_feedback`, `jobs.purge_old_feedback` | Deletes the response and its photos in storage |
 | Field passport views (`fieldPassportAccessAudit`) | 1 year after the trip | `purge_field_passport_audit`, `jobs.purge_field_passport_audit` | Deletes the audit row (this job already existed and stays on) |
 | Customer app sign-in requests (`customerAppSignInLinks`) | 1 day | `purge_customer_app_sign_in_links`, `jobs.purge_customer_app_sign_in_links` | Deletes the request (address, device and link digests) and the link's Better Auth verification row, which holds the address; on by default |
-| Passport Name Scans (`passportNameScanRuns`, `passportNameScanResults`, `passportNameScanApplications`) | 30 days after the scan last started | `purge_passport_name_scans`, `jobs.purge_passport_name_scans` | Deletes the scan's result rows (ordinal, Drive file id, the name read, the other passport fields encrypted while the row waits for review, warnings), their application records, and then the run; runs by default once the catalog migration initialises it (ADR 0021, ADR 0022) |
+| Passport Name Scans (`passportNameScanRuns`, `passportNameScanResults`, `passportNameScanApplications`) | 90 days after the trip | `purge_passport_name_scans`, `jobs.purge_passport_name_scans` | Deletes the scan's result rows (ordinal, Drive file id, the name read, the other passport fields encrypted while the row waits for review, warnings), their application records, and then the run; runs by default once the catalog migration initialises it (ADR 0021, ADR 0022) |
 
 Only the Operations Head and Admin read the field passport view log
 (`crm/fieldPassports:listFieldPassportAccess`), shown on the Job Card as the **Passport views**
@@ -28,9 +28,9 @@ panel.
   check-ins and field passports are. A record is past its period when its office date is before
   `today − period`; the last day of the period is still kept. 29 February minus a year is
   28 February. The code is `convex/crm/lib/retentionSchedule.ts`.
-- **Trip end.** The Travel Batch's own dates when the batch records a start date, else the Job
-  Card's (never a mix); the end date, falling back to the start date. A whole Job Card ends with
-  its latest batch. **A trip with no dates is never purged**; it shows in the reports as
+- **Trip end.** The end date, falling back to the start date. A traveller's trip ends on the later
+  of the Job Card's own dates and their Travel Batch's, since a trip can be moved on the Job Card
+  alone. A whole Job Card ends on the latest of its own dates and all its batches. **A trip with no dates is never purged**; it shows in the reports as
   `kept_undated`.
 - **Bounded runs.** Each run reads one page, applies it, and schedules the next page with the
   run's fixed time (`asOf`), following `crm/officeCheckInRetention`. No step scans unbounded.
@@ -124,17 +124,20 @@ panel.
   is gone, scanning the same folder again reads their file's name but stores no details from it
   (`keepsNoDetails`) until Drive says that the file changed. Deleting a Job Card deletes its scans, rows
   and application records at once. Three limits: a row that nothing ties to the deleted guest keeps its
-  details until the 30 days are up; a file that changes in Drive, by a rename too, brings its details
-  back into the row; and a new scan after the 30 days, or of another folder, reads whatever is still in
+  details until the scan is deleted; a file that changes in Drive, by a rename too, brings its details
+  back into the row; and a new scan after that, or of another folder, reads whatever is still in
   Drive. So delete the file there too. Names staff
   apply live on in the traveller row, and the details saved with them, with the Drive file id, in
   `passportDetails`, each under its own rule. Scanning the same folder again
-  reuses the scan and restarts its 30 days, counted as exact time from the start, not office
-  dates. This job's standard state is on, like the sign-in request
+  reuses the scan; it does not move the deletion, which follows the trip by the shared rules above
+  (owner decision, 31 December 2026; before, a scan went 30 days after it last started). So a scan
+  started more than 90 days after the trip is deleted by the next daily run, and an undated trip
+  keeps its scans until it gets dates or the Job Card is deleted. A scan whose Job Card is gone is
+  deleted, because nobody can review it. This job's standard state is on, like the sign-in request
   job, because the data exists only for one review. On a target whose control plane is already
   active it resolves Paused until `migrateOperationalControlCatalog` (or an Admin) initialises it,
   so that migration is a required release step (see the Google Drive runbook). Pausing it keeps
-  scans until it is switched back on. A scan with more than 500 rows keeps its run row until a later page deletes the rest
+  scans until it is switched back on. A scan with more than 500 rows keeps its run row until a later daily run deletes the rest
   (`rows_deleted_run_kept`).
 - **Passport Name Scan temporary copies.** Each temporary Google Doc the scan creates for OCR is
   recorded (`passportNameScanTempDocs`: Drive file id, the account and connection generation that
@@ -176,7 +179,7 @@ pages (default 50, at most 200). If `isDone` is false, run it again with the ret
 | `purge_old_feedback` | `crm/retention/feedback:dryRun` | 50 | `deleted_traveller_feedback` |
 | `purge_field_passport_audit` | `crm/fieldPassportAuditRetention:dryRun` | 100 | `deleted`, `kept_trip_recent`, `kept_undated` |
 | `purge_customer_app_sign_in_links` | `crm/customerAppSignInRetention:dryRun` | 200 | `deleted` |
-| `purge_passport_name_scans` | `crm/passportNameScanRetention:dryRun` | 4 runs (up to 500 rows each) | `deleted`, `rows_deleted_run_kept` |
+| `purge_passport_name_scans` | `crm/passportNameScanRetention:dryRun` | 4 runs (up to 500 rows each) | `deleted`, `rows_deleted_run_kept`, `kept_trip_recent`, `kept_undated` |
 
 Name the exact deployment before running anything against it. A dry run on Development or a
 Preview is not evidence for Production; Production needs its own explicit approval and its own

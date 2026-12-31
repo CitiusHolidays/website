@@ -7,10 +7,8 @@ import schema from "../schema";
 import { modules } from "../test.setup";
 import { MAX_AUTOMATIC_REVOKE_ATTEMPTS } from "./googleDriveConnection";
 import { mrzCheckDigit } from "./lib/passportNameExtraction";
-import {
-  PASSPORT_NAME_SCAN_RETENTION_MS,
-  PASSPORT_NAME_SCAN_STALL_MS,
-} from "./passportNameScanValidators";
+import { PASSPORT_NAME_SCAN_RESULTS_PER_RUN_PAGE } from "./passportNameScanRetention";
+import { PASSPORT_NAME_SCAN_STALL_MS } from "./passportNameScanValidators";
 
 // Synthetic data only: made-up names, document numbers and dates; no real passport.
 const ISSUER = "https://passport-name-scan.test";
@@ -1251,7 +1249,130 @@ describe("apply", () => {
 });
 
 describe("retention", () => {
-  test("purges scans 30 days after they last started, with their rows, and keeps temp-Doc records", async () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const at = (date: string, time = "06:00:00") => Date.parse(`${date}T${time}+05:30`);
+  interface Dates {
+    travelEndDate?: string;
+    travelStartDate?: string;
+  }
+
+  /** A Job Card with these dates and batches, and one finished scan with a row and application. */
+  async function addScan(
+    h: Harness,
+    code: string,
+    trip: { batches?: Dates[]; job: Dates; rows?: number; startedAt?: number }
+  ) {
+    const now = Date.now();
+    const startedAt = trip.startedAt ?? now;
+    return await h.t.run(async (ctx) => {
+      const jobCardId = await ctx.db.insert("jobCards", {
+        clientName: `Synthetic ${code}`,
+        confirmedPax: 2,
+        createdAt: now,
+        createdBy: "synthetic-sales",
+        jobCode: code,
+        status: "Open",
+        updatedAt: now,
+        ...trip.job,
+      });
+      const batchIds: Id<"travelBatches">[] = [];
+      for (const [index, dates] of (trip.batches ?? []).entries()) {
+        batchIds.push(
+          await ctx.db.insert("travelBatches", {
+            batchCode: `B${index}`,
+            batchReference: `${code}-B${index}`,
+            confirmedPax: 1,
+            createdAt: now,
+            createdBy: "synthetic-ops",
+            jobCardId,
+            status: "Open",
+            updatedAt: now,
+            ...dates,
+          })
+        );
+      }
+      const runId = await ctx.db.insert("passportNameScanRuns", {
+        attempt: 1,
+        createdAt: startedAt,
+        createdBy: h.ids.staffIds["ops-head"],
+        failedFiles: 0,
+        folderId: `folder-${code}`,
+        heartbeatAt: startedAt,
+        jobCardId,
+        moreThanCap: false,
+        namedFiles: 0,
+        omittedFiles: 0,
+        processedFiles: 0,
+        startedAt,
+        status: "completed",
+        totalFiles: 0,
+        updatedAt: startedAt,
+      });
+      for (let index = 0; index < (trip.rows ?? 1); index += 1) {
+        const resultId = await ctx.db.insert("passportNameScanResults", {
+          createdAt: startedAt,
+          driveFileId: `${code}-${index}`,
+          jobCardId,
+          ocrStatus: "done",
+          ordinal: index + 1,
+          reviewRevision: 1,
+          reviewStatus: "applied",
+          runId,
+          updatedAt: startedAt,
+          warnings: [],
+        });
+        if (index === 0) {
+          await ctx.db.insert("passportNameScanApplications", {
+            appliedAt: startedAt,
+            appliedBy: h.ids.staffIds["ops-head"],
+            jobCardId,
+            resultId,
+            reviewRevision: 1,
+            runId,
+            travellerId: h.ids.asha,
+          });
+        }
+      }
+      return { batchIds, jobCardId, runId };
+    });
+  }
+
+  /** What the tables hold: runs by folder, and how many rows and applications each run has. */
+  async function held(h: Harness) {
+    return await h.t.run(async (ctx) => {
+      const [runs, rows, applications] = await Promise.all([
+        ctx.db.query("passportNameScanRuns").collect(),
+        ctx.db.query("passportNameScanResults").collect(),
+        ctx.db.query("passportNameScanApplications").collect(),
+      ]);
+      return {
+        applications: applications.length,
+        rows: rows.length,
+        runs: runs.map((run) => run.folderId.replace("folder-", "")).sort(),
+      };
+    });
+  }
+
+  /** The whole job, continuation pages included. */
+  async function purge(h: Harness) {
+    const { counts } = await h.t.mutation(internal.crm.passportNameScanRetention.purgeExpired, {});
+    await h.t.finishAllScheduledFunctions(vi.runAllTimers);
+    return counts;
+  }
+
+  async function report(h: Harness) {
+    vi.stubEnv("MIGRATION_SECRET", "synthetic-retention-secret");
+    const { counts, isDone } = await h.t.action(internal.crm.retention.reports.summarize, {
+      asOf: Date.now(),
+      job: "purge_passport_name_scans",
+      secret: "synthetic-retention-secret",
+    });
+    expect(isDone).toBe(true);
+    return counts;
+  }
+
+  test("purges scans once the trip ended more than 90 days ago, with their rows, and keeps temp-Doc records", async () => {
+    vi.setSystemTime(at("2026-12-31"));
     const h = await seed();
     await connect(h);
     addStandardFolder();
@@ -1282,39 +1403,223 @@ describe("retention", () => {
         runId,
       })
     );
-    vi.setSystemTime(Date.now() + PASSPORT_NAME_SCAN_RETENTION_MS + 1000);
-    const now = Date.now();
+    const before = await held(h);
+    expect(before).toMatchObject({ applications: 1, runs: [FOLDER] });
+    expect(before.rows).toBeGreaterThan(1);
+
+    // The trip ends on 12 January 2027. 12 April is 90 days later, to its last second in India.
+    vi.setSystemTime(at("2027-04-12", "23:59:59"));
+    expect(await purge(h)).toEqual({ kept_trip_recent: 1 });
+    expect(await held(h)).toEqual(before);
+    vi.setSystemTime(at("2027-04-13", "00:00:00"));
+    expect(await report(h)).toEqual({ deleted: 1 });
+    expect(await held(h)).toEqual(before);
+    expect(await purge(h)).toEqual({ deleted: 1 });
+    expect(await held(h)).toEqual({ applications: 0, rows: 0, runs: [] });
+    expect((await tempDocRows(h)).map((row) => row.driveFileId)).toEqual(["temp-doc-unconfirmed"]);
+  });
+
+  test("follows the trip's dates, not the scan's", async () => {
+    vi.setSystemTime(at("2026-12-31"));
+    const h = await seed();
+    const past = { travelEndDate: "2026-09-01", travelStartDate: "2026-08-28" };
+    const ahead = { travelEndDate: "2027-01-30", travelStartDate: "2027-01-25" };
+    await addScan(h, "scanned-60-days-ago", { job: ahead, startedAt: Date.now() - 60 * DAY });
+    await addScan(h, "scanned-today-old-trip", { job: past });
+    await addScan(h, "one-batch-ahead", { batches: [past, ahead], job: past });
+    await addScan(h, "all-batches-past", { batches: [past, past], job: past });
+    // A batch copies the dates once, so a trip moved on its Job Card leaves the batch behind.
+    await addScan(h, "moved-on-job-card", { batches: [past], job: ahead });
+    const undated = await addScan(h, "undated", { job: {}, startedAt: Date.now() - 400 * DAY });
+    await addScan(h, "undated-batch", { batches: [past, {}], job: {} });
+    const gone = await addScan(h, "job-card-gone", { job: ahead });
+    await h.t.run((ctx) => ctx.db.delete("jobCards", gone.jobCardId));
+
+    expect(await report(h)).toEqual({ deleted: 3, kept_trip_recent: 3, kept_undated: 2 });
+    await purge(h);
+    expect(await held(h)).toEqual({
+      applications: 5,
+      rows: 5,
+      runs: [
+        "moved-on-job-card",
+        "one-batch-ahead",
+        "scanned-60-days-ago",
+        "undated",
+        "undated-batch",
+      ],
+    });
+
+    // Dates that arrive later are read by the next run.
+    await h.t.run((ctx) => ctx.db.patch("jobCards", undated.jobCardId, past));
+    await purge(h);
+    expect((await held(h)).runs).not.toContain("undated");
+  });
+
+  test("a trip extended after the first run keeps its scan until 90 days after the new end", async () => {
+    vi.setSystemTime(at("2027-04-12"));
+    const h = await seed();
+    const { batchIds } = await addScan(h, "extended", {
+      batches: [{ travelEndDate: "2027-01-12", travelStartDate: "2027-01-10" }],
+      job: {},
+    });
+    expect(await purge(h)).toEqual({ kept_trip_recent: 1 });
     await h.t.run((ctx) =>
-      ctx.db.insert("passportNameScanRuns", {
-        attempt: 1,
-        createdAt: now,
-        createdBy: h.ids.staffIds["ops-head"],
-        failedFiles: 0,
-        folderId: "folderRECENTRECENT00",
-        heartbeatAt: now,
-        jobCardId: h.ids.jobB,
-        moreThanCap: false,
-        namedFiles: 0,
-        omittedFiles: 0,
-        processedFiles: 0,
-        startedAt: now - PASSPORT_NAME_SCAN_RETENTION_MS + 60_000,
-        status: "completed",
-        totalFiles: 0,
-        updatedAt: now,
-      })
+      ctx.db.patch("travelBatches", batchIds[0], { travelEndDate: "2027-01-20" })
     );
-    const result = await h.t.mutation(internal.crm.passportNameScanRetention.purgeExpired, {});
-    expect(result.counts).toEqual({ deleted: 1 });
-    const remaining = await h.t.run(async (ctx) => ({
-      applications: await ctx.db.query("passportNameScanApplications").collect(),
-      results: await ctx.db.query("passportNameScanResults").collect(),
-      runs: await ctx.db.query("passportNameScanRuns").collect(),
-      tempDocs: await ctx.db.query("passportNameScanTempDocs").collect(),
-    }));
-    expect(remaining.results).toEqual([]);
-    expect(remaining.applications).toEqual([]);
-    expect(remaining.tempDocs.map((row) => row.driveFileId)).toEqual(["temp-doc-unconfirmed"]);
-    expect(remaining.runs.map((run) => run.folderId)).toEqual(["folderRECENTRECENT00"]);
+    vi.setSystemTime(at("2027-04-20"));
+    expect(await purge(h)).toEqual({ kept_trip_recent: 1 });
+    expect((await held(h)).runs).toEqual(["extended"]);
+    vi.setSystemTime(at("2027-04-21"));
+    expect(await purge(h)).toEqual({ deleted: 1 });
+  });
+
+  test("a scan with more rows than a page finishes on a later run, and recent scans are never read into", async () => {
+    vi.setSystemTime(at("2026-12-31"));
+    const h = await seed();
+    const past = { travelEndDate: "2026-09-01", travelStartDate: "2026-08-28" };
+    await addScan(h, "large", { job: past, rows: PASSPORT_NAME_SCAN_RESULTS_PER_RUN_PAGE + 1 });
+    expect(await report(h)).toEqual({ rows_deleted_run_kept: 1 });
+    expect(await purge(h)).toEqual({ rows_deleted_run_kept: 1 });
+    expect(await held(h)).toEqual({ applications: 0, rows: 1, runs: ["large"] });
+    expect(await report(h)).toEqual({ deleted: 1 });
+    expect(await purge(h)).toEqual({ deleted: 1 });
+    expect(await held(h)).toEqual({ applications: 0, rows: 0, runs: [] });
+
+    // Four recent scans whose rows together are past the 16 MiB one transaction may read.
+    const { runId, jobCardId } = await addScan(h, "recent-0", {
+      job: { travelEndDate: "2027-01-30" },
+    });
+    for (let index = 0; index < 20; index += 1) {
+      await h.t.run((ctx) =>
+        ctx.db.insert("passportNameScanResults", {
+          createdAt: Date.now(),
+          detailsCiphertext: "x".repeat(900_000),
+          driveFileId: `heavy-${index}`,
+          jobCardId,
+          ocrStatus: "done",
+          ordinal: index + 2,
+          reviewRevision: 1,
+          reviewStatus: "pending",
+          runId,
+          updatedAt: Date.now(),
+          warnings: [],
+        })
+      );
+    }
+    expect(await purge(h)).toEqual({ kept_trip_recent: 1 });
+  });
+
+  test("deletes nothing while its control is off", async () => {
+    vi.setSystemTime(at("2026-12-31"));
+    const h = await seed();
+    await addScan(h, "expired", { job: { travelEndDate: "2026-01-01" } });
+    await h.t.run(async (ctx) => {
+      await ctx.db.insert("operationalControlPlaneState", {
+        activatedAt: Date.now(),
+        activatedBy: "release-setup",
+        activatedByName: "Release setup",
+        key: "global",
+        reason: "Synthetic activation.",
+        revision: 1,
+      });
+      await ctx.db.insert("operationalControlStates", {
+        key: "jobs.purge_passport_name_scans",
+        reason: "Paused for this test.",
+        revision: 1,
+        state: "disabled",
+        updatedAt: Date.now(),
+        updatedBy: "synthetic-admin",
+        updatedByName: "Synthetic Admin",
+      });
+    });
+    const run = () => h.t.action(internal.operationalScheduledJobs.purgePassportNameScans, {});
+    expect(await run()).toEqual({ executed: false });
+    expect(await held(h)).toEqual({ applications: 1, rows: 1, runs: ["expired"] });
+    await h.t.run(async (ctx) => {
+      const [control] = await ctx.db.query("operationalControlStates").collect();
+      await ctx.db.patch("operationalControlStates", control._id, { state: "enabled" });
+    });
+    expect(await run()).toEqual({ executed: true });
+    expect(await held(h)).toEqual({ applications: 0, rows: 0, runs: [] });
+  });
+
+  // A seeded generator (Park and Miller), so a failing seed can be run again.
+  const randomFrom = (seedNumber: number) => {
+    let state = seedNumber * 7_919_317;
+    return () => {
+      state = (state * 48_271) % 2_147_483_647;
+      return state / 2_147_483_647;
+    };
+  };
+  const dayOf = (date: string) => Date.parse(`${date}T00:00:00Z`) / DAY;
+  const dateOf = (day: number) => new Date(day * DAY).toISOString().slice(0, 10);
+
+  function randomDates(random: () => number, today: number): Dates {
+    // Half of the ends land within three days of the edge.
+    const daysAgo =
+      random() < 0.5 ? 87 + Math.floor(random() * 7) : Math.floor(random() * 300) - 60;
+    const end = today - daysAgo;
+    const start = end - Math.floor(random() * 10);
+    return {
+      travelEndDate: random() < 0.8 ? dateOf(end) : undefined,
+      travelStartDate: random() < 0.8 ? dateOf(start) : undefined,
+    };
+  }
+
+  /**
+   * The written rule, counted without the shared code: a batch without a start date takes the Job
+   * Card's dates, the trip is over when the Job Card and every batch are, and one undated part keeps
+   * everything.
+   */
+  function recount(job: Dates, batches: Dates[], today: number) {
+    const parts = batches.length > 0 ? batches : [job];
+    const ends = parts
+      .map((part) => (part.travelStartDate ? part : job))
+      .map((part) => part.travelEndDate ?? part.travelStartDate);
+    if (ends.includes(undefined)) {
+      return "kept_undated";
+    }
+    ends.push(job.travelEndDate ?? job.travelStartDate);
+    return ends.some((end) => end && today - dayOf(end) <= 90) ? "kept_trip_recent" : "deleted";
+  }
+
+  test("matches a plain recount over random trips, batches and dates", async () => {
+    for (let round = 1; round <= 20; round += 1) {
+      const random = randomFrom(round);
+      const today = Math.floor(dayOf("2026-01-01") + random() * 800);
+      // Any moment of the office day, so the UTC date is often the day before.
+      vi.setSystemTime(at(dateOf(today), "00:00:00") + Math.floor(random() * DAY));
+      const h = await seed();
+      const expected: Record<string, number> = {};
+      const survivors: string[] = [];
+      for (let index = 0; index < 9; index += 1) {
+        const job = randomDates(random, today);
+        const batches = Array.from({ length: Math.floor(random() * 4) }, () =>
+          randomDates(random, today)
+        );
+        const { jobCardId } = await addScan(h, `scan-${index}`, {
+          batches,
+          job,
+          startedAt: Date.now() - Math.floor(random() * 400) * DAY,
+        });
+        const gone = random() < 0.1;
+        if (gone) {
+          await h.t.run((ctx) => ctx.db.delete("jobCards", jobCardId));
+        }
+        const outcome = gone ? "deleted" : recount(job, batches, today);
+        expected[outcome] = (expected[outcome] ?? 0) + 1;
+        if (outcome !== "deleted") {
+          survivors.push(`scan-${index}`);
+        }
+      }
+      expect(await report(h), `seed ${round}`).toEqual(expected);
+      await purge(h);
+      expect(await held(h), `seed ${round}`).toEqual({
+        applications: survivors.length,
+        rows: survivors.length,
+        runs: survivors,
+      });
+    }
   });
 });
 
@@ -1675,7 +1980,8 @@ describe("scheduled jobs on an already-active control plane", () => {
         revision: 1,
       })
     );
-    vi.setSystemTime(Date.now() + PASSPORT_NAME_SCAN_RETENTION_MS + 1000);
+    // The seeded trip ends on 12 January 2027; 13 April is the first day past its 90 days.
+    vi.setSystemTime(Date.parse("2027-04-13T06:00:00+05:30"));
     expect(await h.t.action(internal.operationalScheduledJobs.purgePassportNameScans, {})).toEqual({
       executed: false,
     });
