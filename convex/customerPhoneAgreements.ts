@@ -200,11 +200,13 @@ export const chooseMine = mutation({
     if (channel !== reach.channel || !(await phoneMessagesAreOn(ctx))) {
       throw new ConvexError("PHONE_CHANNEL_CHANGED");
     }
-    for (const [index, traveller] of mine.entries()) {
-      if (states[index]?.state !== "agreed") {
-        // biome-ignore lint/performance/noAwaitInLoops: they share one contact row, which the first may have to make.
-        await recordPhoneAgreement(ctx, traveller, { ...given, channel });
-      }
+    const [first, ...others] = mine.filter((_, index) => states[index]?.state !== "agreed");
+    if (first) {
+      // Alone: it may have to make the contact row that the others then share.
+      await recordPhoneAgreement(ctx, first, { ...given, channel });
+      await Promise.all(
+        others.map((traveller) => recordPhoneAgreement(ctx, traveller, { ...given, channel }))
+      );
     }
     return null;
   },
@@ -243,6 +245,7 @@ export const getForTraveller = query({
         ...base,
         channel: null,
         given: null,
+        phoneEnding: "",
         problem: reach.problem,
         state: "none" as const,
       };
@@ -290,7 +293,8 @@ export const getForTraveller = query({
         })
       ),
       isMinor: v.boolean(),
-      phoneEnding: v.optional(v.string()),
+      /** The last digits of the number, or "" without one we may message. */
+      phoneEnding: v.string(),
       problem: v.union(
         v.null(),
         v.literal("country_code_missing"),

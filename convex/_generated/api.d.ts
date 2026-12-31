@@ -350,6 +350,7 @@ import type * as customerAppAuth from "../customerAppAuth.js";
 import type * as customerAppSignInDelivery from "../customerAppSignInDelivery.js";
 import type * as customerConfirmedTrips from "../customerConfirmedTrips.js";
 import type * as customerJourneyModel from "../customerJourneyModel.js";
+import type * as customerPayments from "../customerPayments.js";
 import type * as customerPhoneAgreements from "../customerPhoneAgreements.js";
 import type * as customerPhoneContactActions from "../customerPhoneContactActions.js";
 import type * as customerPhoneContacts from "../customerPhoneContacts.js";
@@ -825,6 +826,7 @@ declare const fullApi: ApiFromModules<{
   customerAppSignInDelivery: typeof customerAppSignInDelivery;
   customerConfirmedTrips: typeof customerConfirmedTrips;
   customerJourneyModel: typeof customerJourneyModel;
+  customerPayments: typeof customerPayments;
   customerPhoneAgreements: typeof customerPhoneAgreements;
   customerPhoneContactActions: typeof customerPhoneContactActions;
   customerPhoneContacts: typeof customerPhoneContacts;

@@ -14,7 +14,8 @@ import { phoneChannelValidator } from "./lib/customerPhoneTables";
 
 /**
  * The people behind phone messages: their agreement, their stop, and the copy of both in Sent's
- * Contacts. Nothing on a screen calls the two `record` functions yet.
+ * Contacts. The screens go through `customerPhoneAgreements`; the two `record` functions here are for
+ * the Convex dashboard.
  */
 
 const saidFields = {
