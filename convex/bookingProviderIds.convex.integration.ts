@@ -306,7 +306,6 @@ describe("the backfill", () => {
   test("random payments, refunds and pages in any order leave every booking findable and right", async () => {
     const pick = dice(7920);
     for (let run = 0; run < 25; run += 1) {
-      // biome-ignore lint/performance/noAwaitInLoops: one run after the other.
       await randomBookings(pick);
     }
   }, 60_000);
