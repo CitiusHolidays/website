@@ -14,7 +14,7 @@ import type {
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
-import { decryptPassportDetails, EncryptionConfigurationError, hash } from "../lib/encryption";
+import { decryptPassportDetails, EncryptionConfigurationError, keyedHash } from "../lib/encryption";
 import { isRuntimeNumber, isRuntimeObject, isRuntimeString } from "../lib/runtimeValues";
 import { classifyImportError } from "./importWorkerPolicy";
 import type { PortalAccess } from "./lib";
@@ -194,7 +194,7 @@ export function mapPassportExceptionRow(
     contactNo: row.contactNo,
     createdAt: row.createdAt,
     exception: {
-      numberHash: number ? hash(number) : undefined,
+      numberHash: number ? keyedHash(number) : undefined,
       problems: passportProblems(facts, today),
       status: PASSPORT_READINESS_LABELS[passportReadiness(facts)],
     },

@@ -6,6 +6,7 @@ import { savedPhone } from "../lib/guestContacts";
 import { resolveRoomCategory, resolveTravellerRoomFields } from "../lib/roomTypes";
 import type { RuntimeObject, RuntimeValue } from "../lib/runtimeValues";
 import { propertiesWhen } from "../lib/runtimeValues";
+import { importKeysOf, passportHashesOf } from "./earlierImportValues";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import type { InternalPassengerImportRow } from "./importRows";
 import {
@@ -18,7 +19,6 @@ import {
 } from "./importSavedValues";
 import {
   classifyImportError,
-  passportHashesOf,
   publicImportErrorMessage,
   ROW_OUTSIDE_GROUP_MESSAGE,
 } from "./importWorkerPolicy";
@@ -102,7 +102,7 @@ export interface TravellerMatchIndex {
 /** What told a row's guest apart: the passport number, the import key, or only the name. */
 export type TravellerMatchBasis = "importKey" | "name" | "passport";
 
-interface TravellerMatchRow {
+interface TravellerMatchRow extends Pick<InternalPassengerImportRow, "earlier"> {
   fullName: string;
   importKey?: string;
   passportNumberHash?: string;
@@ -136,8 +136,15 @@ const NOT_KEY_TEXT = /[^a-z0-9]+/g;
 const keyText = (value: string) => value.toLowerCase().replace(NOT_KEY_TEXT, "");
 
 /** Whether a row's import key says no more than its name: no number, birth date or contact. */
-export const isNameOnlyKey = ({ fullName, importKey }: { fullName: string; importKey: string }) =>
-  keyText(importKey) === keyText(fullName);
+export const isNameOnlyKey = ({
+  fullName,
+  importKey,
+  importKeyIsName = keyText(importKey) === keyText(fullName),
+}: {
+  fullName: string;
+  importKey: string;
+  importKeyIsName?: boolean;
+}) => importKeyIsName;
 
 /**
  * Whether a row without a passport number means this guest by surname and given names, in either
@@ -164,8 +171,8 @@ export function findTravellerMatchInIndex(
       return byPassport;
     }
   }
-  if (row.importKey) {
-    const byImportKey = index.byImportKey.get(row.importKey);
+  for (const importKey of importKeysOf(row)) {
+    const byImportKey = index.byImportKey.get(importKey);
     if (byImportKey) {
       return byImportKey;
     }

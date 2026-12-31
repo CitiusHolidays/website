@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 import { roomTypeValidator } from "../lib/roomTypeValidators";
+import { earlierRowValuesValidator } from "./earlierImportValues";
 
 const importKindValidator = v.union(
   v.literal("passenger"),
@@ -111,6 +112,8 @@ export const internalPassengerImportRow = v.object({
   choice: v.optional(importRowChoiceValidator),
   contactNo: v.optional(v.string()),
   domesticTravelRequired: v.optional(v.boolean()),
+  /** What a guest saved before may be found by; never stored (`earlierImportValues.ts`). */
+  earlier: v.optional(earlierRowValuesValidator),
   /** Taken from a traveller master only, and only for a guest who has none. */
   email: v.optional(v.string()),
   encryptedPassportPayload: v.optional(v.string()),
@@ -122,6 +125,8 @@ export const internalPassengerImportRow = v.object({
   hotelAllocation: v.optional(v.string()),
   id: v.string(),
   importKey: v.string(),
+  /** The key says no more than the name, which its hash no longer tells. */
+  importKeyIsName: v.optional(v.boolean()),
   importKind: v.optional(importKindValidator),
   passportContentFingerprint: v.optional(v.string()),
   passportExpiryDate: v.optional(v.string()),

@@ -1,6 +1,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { propertiesWhen } from "../lib/runtimeValues";
+import { currentNumberHash } from "./earlierImportValues";
 import { payloadNumberHash } from "./passportDetailsWrite";
 
 /**
@@ -93,11 +94,12 @@ export async function forgetScannedDetails(
   if (rows.length === 0) {
     return;
   }
-  const opened = await Promise.all(
-    passports.map(({ encryptedPayload }) => payloadNumberHash(encryptedPayload))
-  );
-  // An older stored hash can have been made from the number with its spaces, so it only adds.
-  const numbers = new Set([...opened, ...passports.map((passport) => passport.passportNumberHash)]);
+  const [opened, stored] = await Promise.all([
+    Promise.all(passports.map(({ encryptedPayload }) => payloadNumberHash(encryptedPayload))),
+    // An older stored hash can have been made from the number with its spaces, so it only adds.
+    Promise.all(passports.map(({ passportNumberHash }) => currentNumberHash(passportNumberHash))),
+  ]);
+  const numbers = new Set([...opened, ...stored]);
   const allNumbersKnown = !opened.includes(undefined);
   const theirs = rows.filter(({ numberHash, travellerId, wasApplied }) => {
     const hasTheNumber = !wasApplied && numberHash !== undefined && numbers.has(numberHash);

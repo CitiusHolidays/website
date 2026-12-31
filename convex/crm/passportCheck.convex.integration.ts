@@ -1,10 +1,13 @@
-import { createHash } from "node:crypto";
 import { convexTest } from "convex-test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { createFakeGoogleDrive } from "../../test-helpers/fakeGoogleDrive";
 import { api, internal } from "../_generated/api";
 import type { Doc, Id, TableNames } from "../_generated/dataModel";
-import { decryptPassportDetails, encryptPassportFields, hash } from "../lib/encryption";
+import {
+  decryptPassportDetails,
+  encryptPassportFields,
+  keyedHash as hash,
+} from "../lib/encryption";
 import schema from "../schema";
 import { modules } from "../test.setup";
 import { everyValueOf } from "./importSavedValues";
@@ -444,8 +447,6 @@ async function passportOf(h: Harness, travellerId: Id<"travellers">) {
 const travellerOf = async (h: Harness, id: Id<"travellers">) =>
   await h.t.run((ctx) => ctx.db.get("travellers", id));
 
-const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
-
 /** Uploads a made-up scan by hand, with whatever details staff typed. */
 async function upload(
   h: Harness,
@@ -480,7 +481,7 @@ describe("applying a row", () => {
       expiryDate: ASHA.expiry,
       lastFour: "4567",
       // The same hash the spreadsheet import makes, so either finds the other's duplicate.
-      passportNumberHash: sha256(ASHA.number),
+      passportNumberHash: hash(ASHA.number),
       status: "Received",
     });
     expect(passport?.row.checkStatus).toBeUndefined();
@@ -1305,7 +1306,7 @@ describe("deciding a check", () => {
       checkRevision: revision,
       checkStatus: "verified",
       lastFour: "4321",
-      passportNumberHash: sha256("Y7654321"),
+      passportNumberHash: hash("Y7654321"),
     });
     expect(passport?.row.checkWarnings).toBeUndefined();
     expect(await travellerOf(h, h.ids.asha)).toMatchObject({ passportCheckStatus: "verified" });
@@ -1476,7 +1477,7 @@ describe("deciding a check", () => {
         await upload(h, h.ids.rohit, { number });
         expect((await passportOf(h, h.ids.rohit))?.row).toMatchObject({
           lastFour: "4567",
-          passportNumberHash: sha256("Z1234567"),
+          passportNumberHash: hash("Z1234567"),
         });
         await expectFound(h);
       }
@@ -1495,7 +1496,7 @@ describe("deciding a check", () => {
     test("stored with a space and hashed that way, ending in a letter", async () => {
       const h = await seed();
       await upload(h, h.ids.rohit, { number: "ut12 34ab" });
-      await storedAs(h, { lastFour: "34ab", passportNumberHash: sha256("UT12 34AB") });
+      await storedAs(h, { lastFour: "34ab", passportNumberHash: hash("UT12 34AB") });
       await expectFound(h, { ...ASHA_FIELDS, number: "UT1234AB" });
     });
 
@@ -1508,7 +1509,7 @@ describe("deciding a check", () => {
           createdBy: "synthetic",
           encryptedPayload: encryptPassportFields({ number: filler }),
           lastFour: "0000",
-          passportNumberHash: sha256(filler),
+          passportNumberHash: hash(filler),
           travellerId: h.ids.other,
           updatedAt: 1,
         };
@@ -1840,9 +1841,9 @@ describe("the passport number hash", () => {
     await importRow(imported, { number: ASHA.number });
     const { h: checked } = await verified();
     expect(await Promise.all([uploaded, imported, checked].map(hashOf))).toEqual([
-      sha256(ASHA.number),
-      sha256(ASHA.number),
-      sha256(ASHA.number),
+      hash(ASHA.number),
+      hash(ASHA.number),
+      hash(ASHA.number),
     ]);
   });
 });

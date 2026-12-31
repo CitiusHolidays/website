@@ -68,6 +68,7 @@ import type * as crm_e2eRunOwnership from "../crm/e2eRunOwnership.js";
 import type * as crm_e2eSeed from "../crm/e2eSeed.js";
 import type * as crm_e2eSeedActions from "../crm/e2eSeedActions.js";
 import type * as crm_e2eStaffProfiles from "../crm/e2eStaffProfiles.js";
+import type * as crm_earlierImportValues from "../crm/earlierImportValues.js";
 import type * as crm_emailRetry from "../crm/emailRetry.js";
 import type * as crm_expenseApprovalWorkflow from "../crm/expenseApprovalWorkflow.js";
 import type * as crm_expenseAttachmentActions from "../crm/expenseAttachmentActions.js";
@@ -253,6 +254,7 @@ import type * as crm_paymentReviewJob from "../crm/paymentReviewJob.js";
 import type * as crm_paymentReviewProblems from "../crm/paymentReviewProblems.js";
 import type * as crm_paymentReviewWalk from "../crm/paymentReviewWalk.js";
 import type * as crm_peopleWorkflowReturnContracts from "../crm/peopleWorkflowReturnContracts.js";
+import type * as crm_personalHashRebuild from "../crm/personalHashRebuild.js";
 import type * as crm_pnrCleanup from "../crm/pnrCleanup.js";
 import type * as crm_pnrCommands from "../crm/pnrCommands.js";
 import type * as crm_pnrReads from "../crm/pnrReads.js";
@@ -424,6 +426,7 @@ import type * as lib_eventPhotoBoothValidators from "../lib/eventPhotoBoothValid
 import type * as lib_formatDate from "../lib/formatDate.js";
 import type * as lib_guestContacts from "../lib/guestContacts.js";
 import type * as lib_importContractValidators from "../lib/importContractValidators.js";
+import type * as lib_keyedHashFormat from "../lib/keyedHashFormat.js";
 import type * as lib_literalValidators from "../lib/literalValidators.js";
 import type * as lib_migrationBatch from "../lib/migrationBatch.js";
 import type * as lib_migrationRegistry from "../lib/migrationRegistry.js";
@@ -555,6 +558,7 @@ declare const fullApi: ApiFromModules<{
   "crm/e2eSeed": typeof crm_e2eSeed;
   "crm/e2eSeedActions": typeof crm_e2eSeedActions;
   "crm/e2eStaffProfiles": typeof crm_e2eStaffProfiles;
+  "crm/earlierImportValues": typeof crm_earlierImportValues;
   "crm/emailRetry": typeof crm_emailRetry;
   "crm/expenseApprovalWorkflow": typeof crm_expenseApprovalWorkflow;
   "crm/expenseAttachmentActions": typeof crm_expenseAttachmentActions;
@@ -740,6 +744,7 @@ declare const fullApi: ApiFromModules<{
   "crm/paymentReviewProblems": typeof crm_paymentReviewProblems;
   "crm/paymentReviewWalk": typeof crm_paymentReviewWalk;
   "crm/peopleWorkflowReturnContracts": typeof crm_peopleWorkflowReturnContracts;
+  "crm/personalHashRebuild": typeof crm_personalHashRebuild;
   "crm/pnrCleanup": typeof crm_pnrCleanup;
   "crm/pnrCommands": typeof crm_pnrCommands;
   "crm/pnrReads": typeof crm_pnrReads;
@@ -911,6 +916,7 @@ declare const fullApi: ApiFromModules<{
   "lib/formatDate": typeof lib_formatDate;
   "lib/guestContacts": typeof lib_guestContacts;
   "lib/importContractValidators": typeof lib_importContractValidators;
+  "lib/keyedHashFormat": typeof lib_keyedHashFormat;
   "lib/literalValidators": typeof lib_literalValidators;
   "lib/migrationBatch": typeof lib_migrationBatch;
   "lib/migrationRegistry": typeof lib_migrationRegistry;

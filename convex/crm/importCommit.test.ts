@@ -156,7 +156,7 @@ const adminAccess = {
 };
 
 function passengerBatchId(jobCardId: string, batchIndex: number, digest = "0".repeat(16)) {
-  return `passenger:${jobCardId}:${batchIndex}:${digest}`;
+  return `passenger:${jobCardId}:${batchIndex}:k1:${digest}`;
 }
 
 describe("ProcessImportRows failed count", () => {

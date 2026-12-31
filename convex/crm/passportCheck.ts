@@ -3,6 +3,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { internalMutation, mutation } from "../_generated/server";
 import { hashPassportNumber } from "../lib/passportPayloadCrypto";
+import { currentNumberHash } from "./earlierImportValues";
 import { createActivity, PERMISSIONS } from "./lib";
 import {
   assertPassportDatesExist,
@@ -52,7 +53,7 @@ type NumberFacts = Pick<Doc<"passportDetails">, "lastFour" | "passportNumberHash
 
 /** Whether a record holds the number with this hash, however and whenever it was stored. */
 async function holdsNumber(details: Doc<"passportDetails">, passportNumberHash: string) {
-  if (details.passportNumberHash === passportNumberHash) {
+  if ((await currentNumberHash(details.passportNumberHash)) === passportNumberHash) {
     return true;
   }
   const number = (await readPassportPayload(details.encryptedPayload))?.number;
@@ -131,7 +132,10 @@ async function searchableNumber(
   unreadable: boolean
 ): Promise<NumberFacts> {
   if (unreadable) {
-    return details ?? {};
+    return {
+      lastFour: details?.lastFour,
+      passportNumberHash: await currentNumberHash(details?.passportNumberHash),
+    };
   }
   return number && PASSPORT_NUMBER_LIKE.test(normalizePassportNumber(number))
     ? { lastFour: passportLastFour(number), passportNumberHash: await hashPassportNumber(number) }

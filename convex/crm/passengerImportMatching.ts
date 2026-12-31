@@ -1,6 +1,7 @@
 import { type Infer, v } from "convex/values";
 import type { Id } from "../_generated/dataModel";
 import { propertiesWhen } from "../lib/runtimeValues";
+import { earlierRowValuesValidator, importKeysOf, passportHashesOf } from "./earlierImportValues";
 import type { GuestIndex, ImportGuest } from "./importGuests";
 import { fitsByNameParts, isNameOnlyKey } from "./importProcessor";
 import type { internalPassengerImportRow } from "./importRowValidators";
@@ -10,7 +11,6 @@ import {
   IMPORT_PROVENANCE_INCOMPLETE_MESSAGE,
   LONGER_NAME_MESSAGE,
   OTHER_NUMBER_MESSAGE,
-  passportHashesOf,
   SAME_NAME_GUESTS_MESSAGE,
 } from "./importWorkerPolicy";
 import { storedLastFours } from "./lib/passportFields";
@@ -25,6 +25,7 @@ type TravellerIdentity = Pick<Guest, "givenName" | "fullName" | "surname">;
 
 /** A passport number on the sheet: the hashes it may be stored under, and its last four. */
 const sheetPassportNumberFields = {
+  earlier: v.optional(earlierRowValuesValidator),
   passportLastFour: v.optional(v.string()),
   passportNumberHash: v.optional(v.string()),
   passportNumberSpacedHash: v.optional(v.string()),
@@ -51,6 +52,7 @@ export const sheetMateValidator = v.object({
   ...sheetPersonFields,
   ...sheetPassportNumberFields,
   birthDate: v.optional(v.string()),
+  importKeyIsName: v.optional(v.boolean()),
   isEarlier: v.boolean(),
 });
 
@@ -107,9 +109,8 @@ function sheetPassportFacts(numbers: readonly SheetPassportNumber[]) {
     if (!number.passportNumberHash) {
       continue;
     }
-    hashes.add(number.passportNumberHash);
-    if (number.passportNumberSpacedHash) {
-      hashes.add(number.passportNumberSpacedHash);
+    for (const hash of passportHashesOf(number)) {
+      hashes.add(hash);
     }
     for (const lastFour of storedLastFours(number.passportLastFour ?? "")) {
       lastFours.add(lastFour);
@@ -208,6 +209,17 @@ export function numberMatchOf<Holder extends TravellerIdentity>(
   return holders.find((holder) => sameTravellerName(holder, names)) ?? holders[0] ?? null;
 }
 
+/** The guests saved with a row's import key, now or before keys were hashed. */
+function guestsByImportKey(index: GuestIndex, person: Pick<SheetPerson, "earlier" | "importKey">) {
+  return [...new Set(importKeysOf(person).flatMap((key) => index.byImportKey.get(key) ?? []))];
+}
+
+/** The same for a key that says more than the name. Several guests mean nobody: staff must say. */
+const guestsByOwnKey = (index: GuestIndex, person: SheetPerson) =>
+  isNameOnlyKey(person) ? [] : guestsByImportKey(index, person);
+
+const onlyOne = (guests: Guest[]) => (guests.length === 1 ? guests[0] : undefined);
+
 /**
  * The guests a row can mean by its name, and the one it does mean. A name-only import key is no
  * better than the name: it counts only while nobody has the row's full name now.
@@ -220,16 +232,18 @@ function guestsOfName(index: GuestIndex, person: SheetPerson) {
     }
   }
   const hasFullName = (guest: Guest) => fullNameKey(guest) === fullNameKey(person);
-  const keyed = index.byImportKey.get(person.importKey);
-  if (keyed && ![...named.values()].some(hasFullName)) {
-    named.set(keyed._id, keyed);
+  const byKey = guestsByImportKey(index, person);
+  if (![...named.values()].some(hasFullName)) {
+    for (const guest of byKey) {
+      named.set(guest._id, guest);
+    }
   }
   const guests = [...named.values()];
   const [only] = guests;
   const isMeant =
     guests.length === 1 &&
     (hasFullName(only) ||
-      only === keyed ||
+      byKey.includes(only) ||
       // The same words in any order are the name. Birth date and phone then say whether it is them.
       nameWordsKey(only) === nameWordsKey(person) ||
       fitsByNameParts({ ...person, passportNumberHash: undefined }, only));
@@ -278,7 +292,7 @@ async function likenessOf(index: GuestIndex, person: SheetPerson, guest: Guest):
       person.passportNumberHash && (saved?.passportNumberHash || details?.number)
     ),
     phone: agree(normalizeContact(guest.contactNo).phone, normalizeContact(person.contactNo).phone),
-    sameKey: guest.importKey === person.importKey,
+    sameKey: importKeysOf(person).includes(guest.importKey ?? ""),
   };
 }
 
@@ -301,11 +315,12 @@ function fitOf(likeness: Likeness, isOnlyRow: boolean) {
 }
 
 function personPassportNumberFields({
+  earlier,
   passportLastFour,
   passportNumberHash,
   passportNumberSpacedHash,
 }: PassengerImportRow | SheetMate): SheetPassportNumber {
-  return { passportLastFour, passportNumberHash, passportNumberSpacedHash };
+  return { earlier, passportLastFour, passportNumberHash, passportNumberSpacedHash };
 }
 
 interface NamedCandidate {
@@ -341,9 +356,8 @@ async function addWeakCandidates(
       continue;
     }
     const candidates = new Set<Id<"travellers">>();
-    const keyed = isNameOnlyKey(row) ? undefined : index.byImportKey.get(row.importKey);
-    if (keyed) {
-      candidates.add(keyed._id);
+    for (const guest of guestsByOwnKey(index, row)) {
+      candidates.add(guest._id);
     }
     for (const guest of byName[position]?.named ?? []) {
       candidates.add(guest._id);
@@ -536,7 +550,8 @@ async function matchSheetRow(
   const { meant, named } = candidate;
   const namedIds = named.map((guest) => guest._id);
   const numberMatch = numberMatchOf(numberHolders, row);
-  const keyed = isNameOnlyKey(row) ? undefined : index.byImportKey.get(row.importKey);
+  const byKey = guestsByOwnKey(index, row);
+  const keyed = onlyOne(byKey);
   const result = (match: Guest | null, refusal?: string): SheetRowMatch => ({
     basis: basisOf(numberMatch, keyed),
     match: refusal ? null : match,
@@ -551,6 +566,9 @@ async function matchSheetRow(
   }
   if (numberMatch) {
     return result(numberMatch, provenanceRefusal(row, numberMatch, provenanceIncomplete));
+  }
+  if (byKey.length > 1) {
+    return result(null, SAME_NAME_GUESTS_MESSAGE);
   }
   if (keyed) {
     const onAnotherRow = Boolean(row.passportNumberHash) && withNumberOnSheet.has(keyed._id);
@@ -636,12 +654,12 @@ export async function matchSheetRows(
   });
   const found = people.map(
     (person, position) =>
-      numberMatchOf(numberHolders[position] ?? [], person) ??
-      (isNameOnlyKey(person) ? undefined : index.byImportKey.get(person.importKey))
+      numberMatchOf(numberHolders[position] ?? [], person) ?? onlyOne(guestsByOwnKey(index, person))
   );
   const taken = new Set<Id<"travellers">>([
     ...withNumberOnSheet,
     ...found.flatMap((guest) => (guest ? [guest._id] : [])),
+    ...people.flatMap((person) => guestsByOwnKey(index, person).map(({ _id }) => _id)),
   ]);
   const contenders = new Map<Id<"travellers">, number>();
   for (const { meant } of byName) {

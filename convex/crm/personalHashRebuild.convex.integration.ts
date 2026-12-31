@@ -1,0 +1,412 @@
+import { createHash, createHmac } from "node:crypto";
+import type { FunctionReturnType } from "convex/server";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  commitRows,
+  type Harness,
+  passportsOf,
+  previewRows,
+  setup,
+  sheetRow,
+  travellersOf,
+} from "../../test-helpers/passengerImportHarness";
+import { api, internal } from "../_generated/api";
+import { keyedHash, passportNumberFacts } from "../lib/encryption";
+import { hashPassportNumber, keyedHashOf } from "../lib/passportPayloadCrypto";
+import { preparePassengerRows, rowsAsBefore } from "./importRows";
+import { earlierImportBatchId, SAME_NAME_GUESTS_MESSAGE } from "./importWorkerPolicy";
+
+/**
+ * A copy of the database must not be enough to work out a passport number, and a number stored
+ * before that was so must still be found. Every number and person is made up.
+ */
+
+const KEY = Buffer.alloc(32, 7).toString("base64");
+const SECRET = "synthetic-migration-secret";
+const plainHash = (text: string) => createHash("sha256").update(text).digest("hex");
+
+beforeEach(() => {
+  vi.stubEnv("ENCRYPTION_KEY", KEY);
+  vi.stubEnv("MIGRATION_SECRET", SECRET);
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe("the stored hash of a passport number", () => {
+  test("Cannot be made without the key, and both runtimes make the same one", async () => {
+    const key = createHash("sha256").update(`citius-personal-data-hash-v1:${KEY}`).digest();
+    const expected = `k1:${createHmac("sha256", key).update(plainHash("Z1234567")).digest("hex")}`;
+    expect(passportNumberFacts("z12 34567")).toEqual({
+      lastFour: "4567",
+      passportNumberHash: expected,
+    });
+    expect(await hashPassportNumber("z12 34567")).toBe(expected);
+    expect(await keyedHashOf(plainHash("Z1234567"))).toBe(expected);
+    vi.stubEnv("ENCRYPTION_KEY", Buffer.alloc(32, 8).toString("base64"));
+    expect(await hashPassportNumber("Z1234567")).not.toBe(expected);
+  });
+
+  test("Is refused without a key instead of falling back to a plain one", async () => {
+    vi.stubEnv("ENCRYPTION_KEY", "");
+    expect(() => keyedHash("Z1234567")).toThrow("ENCRYPTION_KEY");
+    await expect(hashPassportNumber("Z1234567")).rejects.toThrow("ENCRYPTION_KEY");
+  });
+});
+
+/**
+ * Rebuilds until it says it is done, or for so many calls, at one row a page. Returns how many rows
+ * it changed.
+ */
+async function rebuildAll(f: Harness, calls = Number.POSITIVE_INFINITY) {
+  type Page = FunctionReturnType<typeof internal.crm.personalHashRebuild.rebuild>;
+  let at: Page["next"] | undefined;
+  let changed = 0;
+  for (let pages = 0; at !== null && pages < Math.min(calls, 80); pages += 1) {
+    const page: Page = await f.t.mutation(internal.crm.personalHashRebuild.rebuild, {
+      at,
+      limit: 1,
+      secret: SECRET,
+    });
+    changed += page.changed;
+    at = page.next;
+  }
+  if (calls === Number.POSITIVE_INFINITY) {
+    expect(at).toBeNull();
+  }
+  return { changed, isDone: at === null };
+}
+
+const BOB = { fullName: "OTHER BOB", givenName: "BOB", number: "X0000001", surname: "OTHER" };
+const ANNA = {
+  fullName: "ERIKSSON ANNA",
+  givenName: "ANNA",
+  number: "Y7654321",
+  surname: "ERIKSSON",
+};
+const asBefore = (guest: typeof BOB, spelled = guest.number) => ({
+  ...guest,
+  check: { passportNumberHash: plainHash(spelled) },
+});
+
+describe("rebuilding the plain hashes", () => {
+  test("Finds old guests by number as before, also one stored with a space, and runs twice", async () => {
+    // Anna's was hashed with the space staff typed; a guest without a hash is left as they are.
+    const f = await setup(asBefore(BOB), asBefore(ANNA, "Y765 4321"), {
+      ...BOB,
+      check: { passportNumberHash: undefined },
+      fullName: "THIRD GUEST",
+      number: "W8888888",
+    });
+    expect((await rebuildAll(f)).changed).toBe(2);
+    const hashes = async () =>
+      (await passportsOf(f)).map(({ passportNumberHash }) => passportNumberHash);
+    const rebuilt = [keyedHash("X0000001"), keyedHash("Y765 4321"), undefined];
+    expect(await hashes()).toEqual(rebuilt);
+
+    // The names on the sheet are nobody's, so only the number can find these two.
+    const preview = await previewRows(f, [
+      sheetRow("NEW", "NAME", "x000 0001"),
+      sheetRow("SECOND", "NAME", "Y765 4321"),
+    ]);
+    expect(preview).toMatchObject([
+      { action: "update", travellerId: f.ids[0] },
+      { action: "update", travellerId: f.ids[1] },
+    ]);
+    expect((await rebuildAll(f)).changed).toBe(0);
+    expect(await hashes()).toEqual(rebuilt);
+  });
+
+  test("Finds an old guest by number before the rebuild has run, too", async () => {
+    const f = await setup(asBefore(BOB));
+    const row = sheetRow("NEW", "NAME", "X0000001");
+    expect(await previewRows(f, [row])).toMatchObject([
+      { action: "update", travellerId: f.ids[0] },
+    ]);
+    expect(await commitRows(f, [row])).toMatchObject({ created: 0, failed: 0, updated: 1 });
+  });
+
+  /** Everything stored about imports, and the guests and passports they made. */
+  const everything = (f: Harness) =>
+    f.t.run(async (ctx) => ({
+      batches: await ctx.db.query("passengerImportOperationBatches").collect(),
+      imports: await ctx.db.query("passengerImportOperations").collect(),
+      passports: await ctx.db.query("passportDetails").collect(),
+      receipts: await ctx.db.query("crmImportBatches").collect(),
+      // Which jobs there are; how far each has run depends on the moment.
+      scheduled: (await ctx.db.system.query("_scheduled_functions").collect()).map(
+        ({ _id, name, scheduledTime }) => ({ _id, name, scheduledTime })
+      ),
+      travellers: await ctx.db.query("travellers").collect(),
+    }));
+  const SHEET = [
+    sheetRow("RAO", "MEERA", "Q1112223"),
+    { ...sheetRow("KHAN", "ZOYA", "z76 54321"), importKey: "passport:Z76 54321" },
+    { ...sheetRow("SHAH", "OM"), importKey: "shah-om|1990-01-02" },
+    { ...sheetRow("IYER", "TARA"), importKey: "iyer-tara" },
+  ].map((row, index) => ({ ...row, id: `Passport:${index + 2}`, sourceRowNumber: index + 2 }));
+  const request = (f: Harness) => ({
+    jobCardId: f.jobCardId,
+    operation: {
+      batchIndex: 0,
+      batchTotal: 1,
+      complete: true,
+      importKinds: ["passport"],
+      sourceDigest: plainHash("this sheet"),
+      total: SHEET.length,
+    },
+    rows: SHEET,
+  });
+  const send = (f: Harness) =>
+    f.ops.action(api.crm.importActions.commitPassengerImport, request(f));
+
+  /**
+   * An import as the code of before left it: every keyed value is the plain one again. A row that
+   * failed is tried again whenever its sheet comes back, so only the test of its id has one.
+   */
+  async function importedBefore({ hasFailedRow = false } = {}) {
+    const f = await setup();
+    expect(await send(f)).toMatchObject({ created: 4, failed: 0 });
+    const prepared = preparePassengerRows(SHEET);
+    const { checkValue, place } = earlierImportBatchId(
+      f.jobCardId,
+      0,
+      rowsAsBefore(SHEET, prepared)
+    );
+    const batchId = `${place}${checkValue}`;
+    const { batches, imports, passports, receipts, travellers } = await everything(f);
+    await f.t.run(async (ctx) => {
+      const [run] = imports;
+      const [batch] = batches;
+      const [receipt] = receipts;
+      if (!(run && batch && receipt)) {
+        throw new Error("expected one import");
+      }
+      const plainNumber = (hash = "") =>
+        plainHash(["Q1112223", "Z7654321"].find((number) => keyedHash(number) === hash) ?? "");
+      await ctx.db.patch("passengerImportOperations", run._id, {
+        sourceDigest: plainHash("this sheet"),
+      });
+      await ctx.db.patch("passengerImportOperationBatches", batch._id, {
+        batchId,
+        introducedPassports: batch.introducedPassports?.map(
+          ({ passportNumberHash, travellerId }) => ({
+            passportNumberHash: plainNumber(passportNumberHash),
+            travellerId,
+          })
+        ),
+      });
+      await ctx.db.patch("crmImportBatches", receipt._id, {
+        batchId: `${batchId}:${run._id}`,
+        errors: hasFailedRow
+          ? [{ id: `${batchId}:row:9`, kind: "terminal", message: "Seat 12A is taken" }]
+          : [],
+      });
+      const guests = travellers.filter(({ importKey }) => importKey);
+      for (const [index, { importKey }] of SHEET.entries()) {
+        const guest = guests[index];
+        if (guest) {
+          await ctx.db.patch("travellers", guest._id, { importKey });
+        }
+      }
+      for (const passport of passports.filter(({ passportNumberHash }) => passportNumberHash)) {
+        await ctx.db.patch("passportDetails", passport._id, {
+          passportNumberHash: plainNumber(passport.passportNumberHash),
+        });
+      }
+    });
+    return { checkValue, f };
+  }
+  const plainLeft = <Stored>(state: Stored, oldCheckValue: string) => {
+    const text = JSON.stringify(state);
+    return [
+      oldCheckValue,
+      plainHash("this sheet"),
+      ...["Q1112223", "Z7654321", "z76 54321", "Z76 54321"].flatMap((number) => [
+        number,
+        plainHash(number),
+      ]),
+      "1990-01-02",
+      "shah-om",
+      "iyer-tara",
+    ].filter((value) => new RegExp(value.replace("|", "\\|")).test(text));
+  };
+
+  test("Leaves nothing readable, loses no row or result, and the dry run only counts", async () => {
+    const { checkValue, f } = await importedBefore({ hasFailedRow: true });
+    const before = await everything(f);
+    expect(plainLeft(before, checkValue).length).toBeGreaterThan(5);
+    const dryRun = () => f.t.action(internal.crm.personalHashRebuild.dryRun, { secret: SECRET });
+    const wouldChange = { batches: 1, guests: 4, imports: 1, passports: 2, receipts: 1 };
+    expect(await dryRun()).toEqual({ messagesToRead: 0, unknownIds: 0, wouldChange });
+    expect(await everything(f)).toEqual(before);
+
+    expect((await rebuildAll(f)).changed).toBe(9);
+    const after = await everything(f);
+    expect(plainLeft(after, checkValue)).toEqual([]);
+    const place = `passenger:${f.jobCardId}:0:`;
+    const keyedId = `${place}${await keyedHashOf(checkValue)}`;
+    expect(after.receipts).toEqual([
+      {
+        ...before.receipts[0],
+        batchId: `${keyedId}:${before.imports[0]?._id}`,
+        errors: [{ id: `${keyedId}:row:9`, kind: "terminal", message: "Seat 12A is taken" }],
+      },
+    ]);
+    // Only the values that were readable are other ones: no date, count, state or schedule.
+    const rest = ({
+      batches,
+      imports,
+      passports,
+      receipts,
+      scheduled,
+      travellers,
+    }: typeof after) => ({
+      batches: batches.map(({ batchId: _id, introducedPassports: _numbers, ...row }) => row),
+      imports: imports.map(({ sourceDigest: _digest, ...row }) => row),
+      passports: passports.map(({ passportNumberHash: _hash, ...row }) => row),
+      receipts: receipts.map(({ batchId: _id, errors: _errors, ...row }) => row),
+      scheduled,
+      travellers: travellers.map(({ importKey: _key, ...row }) => row),
+    });
+    expect(rest(after)).toEqual(rest(before));
+    expect((await rebuildAll(f)).changed).toBe(0);
+    expect(await everything(f)).toEqual(after);
+  });
+
+  test.each(["before", "after"])(
+    "The sheet of an old import sent again %s the rebuild changes nothing staff did",
+    async (when) => {
+      const { checkValue, f } = await importedBefore();
+      if (when === "after") {
+        await rebuildAll(f);
+      }
+      const [edited] = await travellersOf(f);
+      if (!edited) {
+        throw new Error("expected the first guest");
+      }
+      await f.t.run((ctx) => ctx.db.patch("travellers", edited._id, { roomType: "Single" }));
+      // The preview only reads.
+      const [{ travellers: guests }, preview] = await Promise.all([
+        everything(f),
+        f.ops.action(api.crm.importActions.previewPassengerImport, {
+          jobCardId: f.jobCardId,
+          rows: SHEET,
+          sourceDigest: plainHash("this sheet"),
+        }),
+      ]);
+      expect(preview.rows.map(({ action }) => action)).toEqual(SHEET.map(() => "update"));
+      expect(await send(f)).toMatchObject({ created: 4, failed: 0, updated: 0 });
+      const after = await everything(f);
+      expect(after.travellers).toEqual(guests);
+      expect([after.imports, after.batches, after.receipts].map(({ length }) => length)).toEqual([
+        1, 1, 1,
+      ]);
+      expect(plainLeft([after.imports, after.batches, after.receipts], checkValue)).toEqual([]);
+      expect(await send(f)).toMatchObject({ created: 4, failed: 0 });
+      expect((await everything(f)).imports).toHaveLength(1);
+    }
+  );
+
+  test("The same sheet is answered at every place where the rebuild can stand", async () => {
+    let isDone = false;
+    for (let calls = 0; !isDone; calls += 1) {
+      const { checkValue, f } = await importedBefore();
+      ({ isDone } = await rebuildAll(f, calls));
+      const { travellers: guests } = await everything(f);
+      const answer = await send(f);
+      expect({ calls, ...answer }).toMatchObject({ calls, created: 4, failed: 0, updated: 0 });
+      // Going on from there leaves nothing readable, and the sheet is still answered.
+      await rebuildAll(f);
+      expect(await send(f)).toMatchObject({ created: 4, failed: 0, updated: 0 });
+      const after = await everything(f);
+      expect(after.travellers.map(({ importKey: _key, ...guest }) => guest)).toEqual(
+        guests.map(({ importKey: _key, ...guest }) => guest)
+      );
+      expect([after.imports, after.batches, after.receipts].map(({ length }) => length)).toEqual([
+        1, 1, 1,
+      ]);
+      expect(plainLeft(after, checkValue)).toEqual([]);
+    }
+  });
+
+  test("Another sheet finds every old guest, and leaves them keyed", async () => {
+    const { checkValue, f } = await importedBefore();
+    const rows = SHEET.map((row) => ({ ...row, contactNo: "9000000001" }));
+    expect(await commitRows(f, rows)).toMatchObject({ created: 0, failed: 0, updated: 4 });
+    const { batches, passports, receipts, travellers } = await everything(f);
+    expect(plainLeft([passports, travellers], checkValue)).toEqual([]);
+    expect(plainLeft([...batches.slice(-1), ...receipts.slice(-1)], checkValue)).toEqual([]);
+    expect(await travellersOf(f)).toHaveLength(4);
+  });
+
+  test("Two guests with one key are nobody's: staff are asked, and nothing throws", async () => {
+    const importKey = "rao-meera|1990-01-02";
+    const f = await setup(
+      { fullName: "RAO MEERA KUMARI", importKey },
+      { fullName: "RAO M", importKey: keyedHash(importKey) }
+    );
+    const row = { ...sheetRow("RAO", "MEERA"), importKey };
+    expect(await previewRows(f, [row])).toMatchObject([
+      { action: "refuse", message: SAME_NAME_GUESTS_MESSAGE },
+    ]);
+    const result = await commitRows(f, [row]);
+    expect(result.rowResults).toMatchObject([
+      { disposition: "failed", message: SAME_NAME_GUESTS_MESSAGE },
+    ]);
+    const access = await f.ops.query(api.crm.staff.getMyPortalAccess, {});
+    const [prepared] = preparePassengerRows([row]);
+    if (!(access && prepared)) {
+      throw new Error("expected access and a row");
+    }
+    await expect(
+      f.t.mutation(internal.crm.imports.commitPassengerImportRow, {
+        access,
+        jobCardId: f.jobCardId,
+        matchDecision: { action: "create" },
+        row: prepared,
+      })
+    ).rejects.toThrow(SAME_NAME_GUESTS_MESSAGE);
+    expect(await travellersOf(f)).toHaveLength(2);
+  });
+
+  test("Counts receipts in a form nobody knows, and messages that may quote a person", async () => {
+    const f = await setup();
+    await send(f);
+    await f.t.run(async (ctx) => {
+      const [receipt] = await ctx.db.query("crmImportBatches").collect();
+      if (!receipt) {
+        throw new Error("expected a receipt");
+      }
+      const { _creationTime, _id, ...row } = receipt;
+      const errors = [
+        { id: "passport:Q1112223", message: "Object: {number: Q1112223}" },
+        { id: "Passport:4", message: "Try again" },
+      ];
+      await ctx.db.insert("crmImportBatches", { ...row, batchId: "old-batch", errors });
+    });
+    const counted = await f.t.action(internal.crm.personalHashRebuild.dryRun, { secret: SECRET });
+    expect(counted).toMatchObject({
+      messagesToRead: 1,
+      unknownIds: 1,
+      wouldChange: { batches: 0, guests: 0, receipts: 1 },
+    });
+    expect((await rebuildAll(f)).changed).toBe(1);
+    const { receipts } = await everything(f);
+    expect(receipts[1]?.errors.map(({ id }) => id)).toEqual([
+      keyedHash("passport:Q1112223"),
+      "Passport:4",
+    ]);
+  });
+
+  test("Is refused without the migration secret", async () => {
+    const f = await setup(asBefore(BOB));
+    await expect(
+      f.t.mutation(internal.crm.personalHashRebuild.rebuild, { secret: "wrong" })
+    ).rejects.toThrow("Invalid migration secret");
+    await expect(
+      f.t.action(internal.crm.personalHashRebuild.dryRun, { secret: "wrong" })
+    ).rejects.toThrow("Invalid migration secret");
+    expect((await passportsOf(f))[0]?.passportNumberHash).toBe(plainHash("X0000001"));
+  });
+});

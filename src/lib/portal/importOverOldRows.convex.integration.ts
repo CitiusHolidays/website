@@ -6,7 +6,7 @@ import type { QueryCtx } from "../../../convex/_generated/server";
 import {
   decryptPassportDetails,
   encryptPassportFields,
-  hash,
+  keyedHash as hash,
 } from "../../../convex/lib/encryption";
 import {
   OLD_ROWS,

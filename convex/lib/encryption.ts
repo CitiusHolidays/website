@@ -9,6 +9,7 @@ import {
   passportLastFour,
   UNKNOWN_PASSPORT_VALUE,
 } from "../crm/lib/passportFields";
+import { KEYED_HASH_LABEL, KEYED_HASH_PREFIX } from "./keyedHashFormat";
 import { isRuntimeObject, isRuntimeString } from "./runtimeValues";
 
 const ALGORITHM = "aes-256-gcm";
@@ -135,16 +136,33 @@ export function decryptBuffer(combinedBuffer: Buffer): Buffer {
   return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
 }
 
-export function hash(data: string): string {
-  return crypto.createHash("sha256").update(data).digest("hex");
+/** The plain hash that was stored before `keyedHash`. Only to find or replace a value of before. */
+export const plainHash = (text: string) => crypto.createHash("sha256").update(text).digest("hex");
+
+/** What the rebuild makes of a plain value of before; `keyedHash` of a text is that of its hash. */
+export function keyedHashOfPlain(plainValue: string): string {
+  const secret = process.env.ENCRYPTION_KEY;
+  if (!secret) {
+    throw new EncryptionConfigurationError();
+  }
+  const key = crypto.createHash("sha256").update(`${KEYED_HASH_LABEL}:${secret}`).digest();
+  const digest = crypto.createHmac("sha256", key).update(plainValue).digest("hex");
+  return `${KEYED_HASH_PREFIX}${digest}`;
 }
 
-/** What is stored in the clear about a passport number: its hash and its last four characters. */
+/**
+ * The hash stored for a value that few others could be, such as a passport number or a birth date.
+ * It is keyed, so a copy of the database is not enough to try every possible value.
+ * `keyedTextHash` in passportPayloadCrypto.ts makes the same one where Node's crypto is missing.
+ */
+export const keyedHash = (text: string) => keyedHashOfPlain(plainHash(text));
+
+/** What is stored beside a passport's encrypted number: its keyed hash and its last four characters. */
 export function passportNumberFacts(number: string | undefined) {
   return number
     ? {
         lastFour: passportLastFour(number),
-        passportNumberHash: hash(normalizePassportNumber(number)),
+        passportNumberHash: keyedHash(normalizePassportNumber(number)),
       }
     : {};
 }

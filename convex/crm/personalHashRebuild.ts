@@ -1,0 +1,279 @@
+import { makeFunctionReference } from "convex/server";
+import { type Infer, v } from "convex/values";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { internalAction, internalMutation, internalQuery } from "../_generated/server";
+import { isPlainValue, KEYED_HASH_PREFIX } from "../lib/keyedHashFormat";
+import { boundedMigrationLimit } from "../lib/migrationBatch";
+import { keyedHashOf, keyedTextHash } from "../lib/passportPayloadCrypto";
+import { assertMigrationSecret } from "../migrationAuth";
+import { currentIntroductions, EARLIER_IMPORT_ID } from "./earlierImportValues";
+
+/**
+ * Turns what was stored about passport numbers and sheets before `keyedHash` into keyed hashes:
+ * the hash of a number, the keys sheets gave guests, and the check values of earlier imports. An
+ * import then finds those guests as before. It needs no passport opened: the new hash is made from
+ * the old value, and one that was made with the number's spaces still answers only to those spaces.
+ * Every row, count and result stays.
+ */
+
+/** What one page would change, and how the rebuild changes it. The dry run only counts. */
+interface PagePlan {
+  isDone: boolean;
+  nextCursor: string;
+  /** Error messages of earlier imports that may quote a person. Nothing changes them. */
+  toRead?: number;
+  /** Ids in no form known here, which therefore stay as they are. */
+  unknownIds?: number;
+  writes: ((ctx: MutationCtx) => Promise<void>)[];
+}
+interface PageOptions {
+  cursor: string | null;
+  numItems: number;
+}
+
+const planOf = <Row>(
+  page: { continueCursor: string; isDone: boolean; page: Row[] },
+  writes: PagePlan["writes"]
+): PagePlan => ({ isDone: page.isDone, nextCursor: page.continueCursor, writes });
+
+/** Plain hashes are bare hex, so they all sort before the letter that keyed ones start with. */
+async function planPassports(ctx: QueryCtx, options: PageOptions) {
+  const page = await ctx.db
+    .query("passportDetails")
+    .withIndex("by_passportNumberHash", (q) =>
+      q.gte("passportNumberHash", "0").lt("passportNumberHash", KEYED_HASH_PREFIX)
+    )
+    .paginate(options);
+  return planOf(
+    page,
+    page.page.map(({ _id, passportNumberHash = "" }) => async (write) => {
+      await write.db.patch("passportDetails", _id, {
+        passportNumberHash: await keyedHashOf(passportNumberHash),
+      });
+    })
+  );
+}
+
+const isUnknownId = ({ batchId }: { batchId: string }) =>
+  isPlainValue(batchId) && !EARLIER_IMPORT_ID.test(batchId);
+
+/** The id of a batch, a receipt or a failed row, with the check value in it keyed. */
+async function keyedImportId(id: string) {
+  const [found, place, checkValue] = EARLIER_IMPORT_ID.exec(id) ?? [];
+  return found ? `${place}${await keyedHashOf(checkValue)}${id.slice(found.length)}` : id;
+}
+
+const MAY_QUOTE_A_PERSON =
+  /@|Object:|passport:|\b[A-Z]{1,2}\d{6,8}\b|\d{4}-\d{2}-\d{2}|\d{2}[-/]\d{2}[-/]\d{4}|\d{10}/i;
+
+/** An import of long ago could name a failed row by the sheet's key for the guest. */
+const A_GUESTS_KEY = /^passport:|\|/;
+const isEarlierId = (id: string) =>
+  EARLIER_IMPORT_ID.test(id) || (isPlainValue(id) && A_GUESTS_KEY.test(id));
+const keyedErrorId = async (id: string) =>
+  isPlainValue(id) && A_GUESTS_KEY.test(id) ? await keyedTextHash(id) : await keyedImportId(id);
+
+/** The receipt of a batch: under the batch's id, and since imports are kept apart, the import's. */
+async function planReceipts(ctx: QueryCtx, options: PageOptions): Promise<PagePlan> {
+  const page = await ctx.db.query("crmImportBatches").paginate(options);
+  const earlier = page.page.filter(
+    ({ batchId, errors }) => isEarlierId(batchId) || errors.some(({ id }) => isEarlierId(id))
+  );
+  return {
+    ...planOf(
+      page,
+      earlier.map(({ _id, batchId, errors }) => async (write) => {
+        await write.db.patch("crmImportBatches", _id, {
+          batchId: await keyedImportId(batchId),
+          errors: await Promise.all(
+            errors.map(async (error) => ({ ...error, id: await keyedErrorId(error.id) }))
+          ),
+        });
+      })
+    ),
+    toRead: page.page
+      .flatMap(({ errors }) => errors)
+      .filter(({ message }) => MAY_QUOTE_A_PERSON.test(message)).length,
+    unknownIds: page.page.filter(isUnknownId).length,
+  };
+}
+
+/** What an import remembers of one batch: its check value and the numbers it gave to guests. */
+async function planBatches(ctx: QueryCtx, options: PageOptions) {
+  const page = await ctx.db.query("passengerImportOperationBatches").paginate(options);
+  const earlier = page.page.filter(
+    ({ batchId, introducedPassports = [] }) =>
+      EARLIER_IMPORT_ID.test(batchId) ||
+      introducedPassports.some(({ passportNumberHash }) => isPlainValue(passportNumberHash))
+  );
+  const plan = planOf(
+    page,
+    earlier.map(({ _id, batchId, introducedPassports }) => async (write) => {
+      await write.db.patch("passengerImportOperationBatches", _id, {
+        batchId: await keyedImportId(batchId),
+        introducedPassports:
+          introducedPassports && (await currentIntroductions(introducedPassports)),
+      });
+    })
+  );
+  return { ...plan, unknownIds: page.page.filter(isUnknownId).length };
+}
+
+/** The digest of an earlier import's sheet. The same sheet still finds it (`sheetDigests`). */
+async function planImports(ctx: QueryCtx, options: PageOptions) {
+  const page = await ctx.db.query("passengerImportOperations").paginate(options);
+  const plain = page.page.filter(({ sourceDigest }) => isPlainValue(sourceDigest));
+  return planOf(
+    page,
+    plain.map(({ _id, sourceDigest }) => async (write) => {
+      await write.db.patch("passengerImportOperations", _id, {
+        sourceDigest: await keyedHashOf(sourceDigest),
+      });
+    })
+  );
+}
+
+/** The keys the sheets gave guests, whatever is in them. */
+async function planGuests(ctx: QueryCtx, options: PageOptions) {
+  const page = await ctx.db.query("travellers").paginate(options);
+  return planOf(
+    page,
+    page.page.flatMap(({ _id, importKey }) =>
+      importKey && isPlainValue(importKey)
+        ? [
+            async (write: MutationCtx) => {
+              await write.db.patch("travellers", _id, {
+                importKey: await keyedTextHash(importKey),
+              });
+            },
+          ]
+        : []
+    )
+  );
+}
+
+const stageValidator = v.union(
+  v.literal("passports"),
+  v.literal("receipts"),
+  v.literal("batches"),
+  v.literal("imports"),
+  v.literal("guests")
+);
+type Stage = Infer<typeof stageValidator>;
+const placeValidator = v.object({
+  cursor: v.union(v.string(), v.null()),
+  stage: stageValidator,
+});
+type Place = Infer<typeof placeValidator>;
+
+const START: Place = { cursor: null, stage: "passports" };
+interface StagePlan {
+  following: Stage | null;
+  most: number;
+  plan: (ctx: QueryCtx, options: PageOptions) => Promise<PagePlan>;
+}
+/** How much one page takes, and what comes after the last one. */
+const STAGES = {
+  batches: { following: "imports", most: 20, plan: planBatches },
+  guests: { following: null, most: 100, plan: planGuests },
+  imports: { following: "guests", most: 100, plan: planImports },
+  passports: { following: "receipts", most: 100, plan: planPassports },
+  receipts: { following: "batches", most: 20, plan: planReceipts },
+} satisfies Record<Stage, StagePlan>;
+
+async function planPage(ctx: QueryCtx, { cursor, stage }: Place, limit: number | undefined) {
+  const { following, most, plan }: StagePlan = STAGES[stage];
+  const page = await plan(ctx, { cursor, numItems: boundedMigrationLimit(limit, most) });
+  const after: Place | null = following && { cursor: null, stage: following };
+  return { ...page, next: page.isDone ? after : { cursor: page.nextCursor, stage } };
+}
+
+const pageArgs = {
+  at: v.optional(placeValidator),
+  limit: v.optional(v.number()),
+  secret: v.string(),
+};
+const nextValidator = v.union(placeValidator, v.null());
+
+/**
+ * One page. Run it by hand, passing the `next` it returns as `at`, until `next` is null. It changes
+ * only what is still plain, so it can stop, go on or run again at any point.
+ */
+export const rebuild = internalMutation({
+  args: pageArgs,
+  handler: async (ctx, args) => {
+    assertMigrationSecret(args.secret);
+    const { next, writes } = await planPage(ctx, args.at ?? START, args.limit);
+    await Promise.all(writes.map((write) => write(ctx)));
+    return { changed: writes.length, next };
+  },
+  returns: v.object({ changed: v.number(), next: nextValidator }),
+});
+
+const previewValidator = v.object({
+  next: nextValidator,
+  toRead: v.number(),
+  unknownIds: v.number(),
+  wouldChange: v.number(),
+});
+type Preview = Infer<typeof previewValidator>;
+
+/** One page of the dry run: the same choice as `rebuild`, in a query, which cannot write. */
+export const previewPage = internalQuery({
+  args: pageArgs,
+  handler: async (ctx, args) => {
+    assertMigrationSecret(args.secret);
+    const page = await planPage(ctx, args.at ?? START, args.limit);
+    const { next, toRead = 0, unknownIds = 0, writes } = page;
+    return { next, toRead, unknownIds, wouldChange: writes.length };
+  },
+  returns: previewValidator,
+});
+
+const previewPageRef = makeFunctionReference<
+  "query",
+  { at: Place; limit?: number; secret: string },
+  Preview
+>("crm/personalHashRebuild:previewPage");
+
+const countsFields = {
+  batches: v.number(),
+  guests: v.number(),
+  imports: v.number(),
+  passports: v.number(),
+  receipts: v.number(),
+};
+
+/**
+ * The dry run: how many rows of each kind the rebuild would change. Counts only, never a value.
+ * `messagesToRead` counts error messages of earlier imports that may quote a person's details, and
+ * `unknownIds` the receipts and batches whose id has no known form: the rebuild changes neither.
+ */
+export const dryRun = internalAction({
+  args: { limit: v.optional(v.number()), secret: v.string() },
+  handler: async (ctx, { limit, secret }) => {
+    const wouldChange = { batches: 0, guests: 0, imports: 0, passports: 0, receipts: 0 };
+    let messagesToRead = 0;
+    let unknownIds = 0;
+    let at: Place | null = START;
+    while (at) {
+      const { stage }: Place = at;
+      // biome-ignore lint/performance/noAwaitInLoops: each page goes on where the last one stopped.
+      const page: Preview = await ctx.runQuery(previewPageRef, {
+        at,
+        limit,
+        secret,
+      });
+      wouldChange[stage] += page.wouldChange;
+      messagesToRead += page.toRead;
+      unknownIds += page.unknownIds;
+      at = page.next;
+    }
+    return { messagesToRead, unknownIds, wouldChange };
+  },
+  returns: v.object({
+    messagesToRead: v.number(),
+    unknownIds: v.number(),
+    wouldChange: v.object(countsFields),
+  }),
+});

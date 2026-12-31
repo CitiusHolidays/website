@@ -37,6 +37,7 @@ import { continuePassengerExportAction } from "./passengerExportWorker";
 import {
   commitPassengerImportAction,
   type PassengerImportCommitResult,
+  sheetDigests,
 } from "./passengerImportCommit";
 import { publicSheetMateValidator } from "./passengerImportMatching";
 import { canManagePassengerKinds, canViewPassengerKinds } from "./passengerKindPolicy";
@@ -97,7 +98,7 @@ export const previewPassengerImport = action({
     const preparedRows = preparePassengerRows(args.rows);
     const batches = chunkRows(preparedRows, IMPORT_BATCH_SIZE);
     const otherRowsOfSheet = prepareOtherRows(args);
-    const { sourceDigest } = args;
+    const { earlierSourceDigests, sourceDigest } = sheetDigests(args.sourceDigest ?? "");
     let roomSummary: Record<string, number> = {};
 
     const batchResults = await mapWithConcurrency(batches, IMPORT_WORKER_CONCURRENCY, (batch) =>
@@ -106,7 +107,7 @@ export const previewPassengerImport = action({
         access,
         jobCardId: args.jobCardId,
         rows: batch,
-        ...propertiesWhen(sourceDigest, () => ({ sourceDigest })),
+        ...propertiesWhen(args.sourceDigest, () => ({ earlierSourceDigests, sourceDigest })),
       })
     );
     for (const result of batchResults) {

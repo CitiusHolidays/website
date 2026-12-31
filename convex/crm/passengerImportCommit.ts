@@ -6,8 +6,9 @@ import { ConvexError } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
-import { mergePassportPayloads } from "../lib/encryption";
+import { keyedHash, keyedHashOfPlain, mergePassportPayloads } from "../lib/encryption";
 import { propertiesWhen } from "../lib/runtimeValues";
+import { type EarlierImport, passportHashesOf } from "./earlierImportValues";
 import { passengerImportBatchCount, passengerImportBatchRowCount } from "./importBatchPolicy";
 import { previewImportRows } from "./importPreview";
 import { summarizeRoomTypesFromRows } from "./importProcessor";
@@ -21,14 +22,15 @@ import {
   type PublicSheetMate,
   prepareOtherRows,
   preparePassengerRows,
+  rowsAsBefore,
 } from "./importRows";
 import type { RowChoice } from "./importSavedValues";
 import {
   classifyImportError,
+  earlierImportBatchId,
   IMPORT_CONFLICT_MESSAGE,
   type ImportBatchResult,
   isLeftOut,
-  passportHashesOf,
   publicImportErrorMessage,
   reopenFailedRows,
   resumeImportBatch,
@@ -71,6 +73,7 @@ const beginPassengerImportOperationRef = makeFunctionReference<
   {
     access: PortalAccess;
     batchTotal: number;
+    earlier: EarlierImport;
     importKinds: string[];
     jobCardId: Id<"jobCards">;
     sourceDigest: string;
@@ -492,6 +495,7 @@ async function processClaimedBatch(
   operationId: Id<"passengerImportOperations">,
   batchIndex: number,
   batchId: string,
+  earlierBatchIds: string[],
   batch: InternalPassengerImportRow[],
   otherRowsOfSheet: OtherRowsOfSheet,
   initialPnrSeats: Array<{ pnrCode: string; seatCount: number }>,
@@ -503,6 +507,7 @@ async function processClaimedBatch(
       {
         batchId,
         batchIndex,
+        earlierBatchIds,
         operationId,
         rowCount: batch.length,
       }
@@ -669,6 +674,35 @@ async function logCompletedImport(
   }
 }
 
+/** A sheet's digest as it is stored now, and as an import of before may still have it. */
+export const sheetDigests = (digest: string) => ({
+  earlierSourceDigests: [digest, keyedHashOfPlain(digest)],
+  sourceDigest: keyedHash(digest),
+});
+
+/** What the same sheet's import of before may be stored under, rebuilt since or not. */
+function earlierImportOf(
+  args: PassengerImportCommitArgs,
+  preparedRows: InternalPassengerImportRow[],
+  firstBatchIndex: number
+): EarlierImport {
+  const before = chunkRows(rowsAsBefore(args.rows, preparedRows), IMPORT_BATCH_SIZE);
+  const batches = before.map((rows, index) => {
+    const batchIndex = firstBatchIndex + index;
+    const { checkValue, place } = earlierImportBatchId(args.jobCardId, batchIndex, rows);
+    return {
+      batchIds: [`${place}${checkValue}`, `${place}${keyedHashOfPlain(checkValue)}`],
+      batchIndex,
+    };
+  });
+  const digest =
+    args.operation?.sourceDigest ??
+    createHash("sha256")
+      .update(`${args.jobCardId}:${batches.map(({ batchIds: [plain] }) => plain).join(":")}`)
+      .digest("hex");
+  return { batches, sourceDigests: sheetDigests(digest).earlierSourceDigests };
+}
+
 export async function commitPassengerImportAction(
   ctx: ActionCtx,
   access: PortalAccess,
@@ -686,12 +720,14 @@ export async function commitPassengerImportAction(
     : createHash("sha256")
         .update(`${args.jobCardId}:${batchIds.join(":")}`)
         .digest("hex");
+  const earlier = earlierImportOf(args, preparedRows, firstBatchIndex);
   const operationId = await ctx.runMutation(beginPassengerImportOperationRef, {
     access,
     batchTotal: manifest ? manifest.batchTotal : batches.length,
+    earlier,
     importKinds: kinds,
     jobCardId: args.jobCardId,
-    sourceDigest,
+    sourceDigest: keyedHash(sourceDigest),
     total: manifest ? manifest.total : preparedRows.length,
   });
   const batchResults: ImportBatchResult[] = [];
@@ -708,6 +744,7 @@ export async function commitPassengerImportAction(
       operationId,
       batchIndex,
       batchId,
+      earlier.batches[index]?.batchIds ?? [],
       // The choices are no part of the sheet, so its batch keeps its name whatever they are.
       batch.map((row) => {
         const choice = args.choices?.[row.id];

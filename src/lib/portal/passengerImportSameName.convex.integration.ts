@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { api } from "../../../convex/_generated/api";
+import { keyedHash } from "../../../convex/lib/encryption";
 import {
   type Harness,
   installImportEncryptionKey,
@@ -234,9 +235,8 @@ describe("two new guests sharing a passport number in one sheet", () => {
       run(numbered, blank),
     ]);
     expect(blankFirst).toEqual(passportFirst);
-    expect(blankFirst.map(({ importKey }) => importKey)).toEqual([
-      "passport:Z1234567",
-      "ravi-shah|1980-06-12|9811100001",
-    ]);
+    expect(new Set(blankFirst.map(({ importKey }) => importKey))).toEqual(
+      new Set(["passport:Z1234567", "ravi-shah|1980-06-12|9811100001"].map(keyedHash))
+    );
   });
 });

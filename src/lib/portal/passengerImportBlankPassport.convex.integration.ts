@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { knownPassportFields } from "../../../convex/crm/lib/passportFields";
-import { decryptPassportDetails, hash } from "../../../convex/lib/encryption";
+import { decryptPassportDetails, keyedHash as hash } from "../../../convex/lib/encryption";
 import {
   commitRows,
   type Harness,

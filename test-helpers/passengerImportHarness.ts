@@ -4,7 +4,7 @@ import { api } from "../convex/_generated/api";
 import type { Doc } from "../convex/_generated/dataModel";
 import { everyValueOf } from "../convex/crm/importSavedValues";
 import type { PassportFields } from "../convex/crm/lib/passportFields";
-import { encryptPassportFields, hash } from "../convex/lib/encryption";
+import { encryptPassportFields, keyedHash as hash } from "../convex/lib/encryption";
 import schema from "../convex/schema";
 import { modules } from "../convex/test.setup";
 

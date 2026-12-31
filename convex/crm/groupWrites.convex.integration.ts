@@ -19,10 +19,14 @@ import type { internalPassengerImportRow } from "./importRowValidators";
 // group a row is in now, and the group it would go to.
 
 beforeEach(() => {
+  vi.stubEnv("ENCRYPTION_KEY", btoa("0".repeat(32)));
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
 
 type Answers = Record<Who, string>;
 const NO = "FORBIDDEN";
