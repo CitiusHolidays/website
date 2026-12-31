@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { FunctionReturnType } from "convex/server";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import {
   type Company,
@@ -551,7 +551,12 @@ describe("what the job has already passed", () => {
       // After a day the two links of the company have ended too.
       const strays = async () =>
         (await c.list()).rows.filter(({ kind }) => kind === "unknown_payment");
-      const refund = { amountMinor: 5000, automatic: false, kind: "refund", refundId: "r" } as const;
+      const refund = {
+        amountMinor: 5000,
+        automatic: false,
+        kind: "refund",
+        refundId: "r",
+      } as const;
       await c.pay("someone-elses-link", 5000);
       if (hours > 1) {
         await passed(c);
@@ -599,9 +604,10 @@ describe("what the job has already passed", () => {
     const counted: Record<string, number> = {};
     let cursor: FunctionReturnType<typeof internal.crm.paymentReviewJob.dryRun>["next"] = null;
     do {
-      const page: FunctionReturnType<typeof internal.crm.paymentReviewJob.dryRun> =
-        // biome-ignore lint/performance/noAwaitInLoops: each page starts where the last one ended.
-        await c.t.query(internal.crm.paymentReviewJob.dryRun, { cursor });
+      const page: FunctionReturnType<typeof internal.crm.paymentReviewJob.dryRun> = await c.t.query(
+        internal.crm.paymentReviewJob.dryRun,
+        { cursor }
+      );
       for (const [kind, count] of Object.entries(page.kinds)) {
         counted[kind] = (counted[kind] ?? 0) + count;
       }
@@ -621,17 +627,18 @@ test("an invoice above its total and a link paid twice are two rows, and a mark 
   await c.pay(c.mice.linkId, 100_000);
   await c.pay(c.mice.linkId, 100_000, "p2");
   const [twice] = (await c.list()).rows;
-  expect(twice).toMatchObject({ amountMinor: 200_000, expectedMinor: 100_000, kind: "link_overpaid" });
+  expect(twice).toMatchObject({
+    amountMinor: 200_000,
+    expectedMinor: 100_000,
+    kind: "link_overpaid",
+  });
   await c.mark(twice.id);
   await c.as("Finance").mutation(api.crm.finance.updateInvoice, {
     expectedAmount: 1999,
     invoiceId: c.mice.invoiceId,
   });
   const rows = (await c.list()).rows.map(({ checked, kind }) => [kind, checked !== null]);
-  expect(rows.sort()).toEqual([
-    ["invoice_overpaid", false],
-    ["link_overpaid", true],
-  ]);
+  expect(Object.fromEntries(rows)).toEqual({ invoice_overpaid: false, link_overpaid: true });
 });
 
 test("the second of two people who mark hears who was first", async () => {

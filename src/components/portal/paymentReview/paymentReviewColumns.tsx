@@ -1,4 +1,4 @@
-import { formatDisplayDate } from "@/lib/formatDate";
+import { indiaDay } from "@/lib/portal/paymentLinkPresentation";
 import type { PortalGridColumn } from "@/lib/portal/portalDataGrid";
 import { KIND_NAMES, money, type PaymentRow } from "./paymentReviewWords";
 
@@ -51,7 +51,7 @@ export const PAYMENT_COLUMNS: PortalGridColumn<PaymentRow>[] = [
   {
     id: "since",
     label: "Since",
-    render: ({ since }) => formatDisplayDate(since),
+    render: ({ since }) => indiaDay(since),
     sortValue: ({ since }) => since,
   },
 ];
@@ -60,6 +60,6 @@ export const PAYMENT_COLUMNS: PortalGridColumn<PaymentRow>[] = [
 export const CHECKED_COLUMN: PortalGridColumn<PaymentRow> = {
   id: "checked",
   label: "Checked by",
-  render: ({ checked }) => (checked ? `${checked.by}, ${formatDisplayDate(checked.at)}` : null),
+  render: ({ checked }) => (checked ? `${checked.by}, ${indiaDay(checked.at)}` : null),
   sortValue: ({ checked }) => checked?.at ?? 0,
 };

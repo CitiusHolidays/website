@@ -7,8 +7,8 @@ import { type ReactNode, useState } from "react";
 import { Textarea } from "@/components/portal/PortalModalForm";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import { SidePanelForm } from "@/components/portal/record/SidePanelForm";
-import { formatDisplayDateTime } from "@/lib/formatDate";
 import {
+  dayAndTime,
   invoiceHref,
   KIND_NAMES,
   money,
@@ -34,7 +34,7 @@ function Facts({ row }: { row: PaymentRow }) {
     ["Amount", row.amountMinor === null ? "Unknown" : money(row.amountMinor, currency)],
     ["Asked for", expectedMinor === null ? null : money(expectedMinor, currency)],
     ["Refunded so far", refundedMinor > 0 ? money(refundedMinor, currency) : null],
-    ["Since", formatDisplayDateTime(since)],
+    ["Since", dayAndTime(since)],
     ["Id in Cashfree", paymentId],
   ].filter(([, value]) => value !== null);
   return (
@@ -68,11 +68,19 @@ export function PaymentPanel({
   const href = invoiceHref(row);
   const save = async () => {
     if (checked) {
-      await undoCheck({ id });
-      toast.success("It is on the list again");
-    } else {
-      await markChecked({ id, reason });
+      const { undone } = await undoCheck({ checkId: checked.checkId, id });
+      if (undone) {
+        toast.success("It is on the list again");
+      } else {
+        toast.info("Somebody else changed this mark. Nothing was changed");
+      }
+      return;
+    }
+    const { alreadyBy } = await markChecked({ id, reason });
+    if (alreadyBy === null) {
       toast.success("Marked as checked");
+    } else {
+      toast.info(`${alreadyBy} had already marked it. Your reason was not saved`);
     }
   };
   return (
@@ -97,7 +105,7 @@ export function PaymentPanel({
         <Part title="Checked">
           <p>{checked.reason}</p>
           <p className="mt-1 text-[length:var(--portal-meta-size)] text-brand-muted">
-            {checked.by}, {formatDisplayDateTime(checked.at)}
+            {checked.by}, {dayAndTime(checked.at)}
           </p>
         </Part>
       ) : null}

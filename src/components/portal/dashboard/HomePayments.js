@@ -3,10 +3,13 @@
 import Link from "next/link";
 import { formatTotal } from "./homeFormat";
 
-/** One line, only while a payment waits to be checked (crm/paymentReview). */
+/**
+ * One line, while a payment waits to be checked or not every payment has been looked at. No line
+ * means that all of them were looked at and match (crm/paymentReview).
+ */
 export function HomePayments({ data }) {
   const { complete, total } = data;
-  if (!total) {
+  if (total === 0 && complete) {
     return null;
   }
   return (
@@ -16,7 +19,9 @@ export function HomePayments({ data }) {
         href="/portal/payment-review"
         prefetch={false}
       >
-        {`${formatTotal(total, complete)} ${total === 1 ? "payment does" : "payments do"} not match`}
+        {total === 0
+          ? "Payments are still being looked at"
+          : `${formatTotal(total, complete)} ${total === 1 ? "payment does" : "payments do"} not match`}
       </Link>
     </p>
   );

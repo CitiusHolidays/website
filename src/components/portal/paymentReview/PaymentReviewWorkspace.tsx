@@ -10,15 +10,17 @@ import { PortalPageMessage } from "@/components/portal/PortalPageMessage";
 import { SelectableDataTable } from "@/components/portal/SelectableDataTable";
 import { canAccessPage } from "@/lib/portal/permissions";
 import { createPortalSearchInput } from "@/lib/portal/searchInput";
-import { useTrackedQuery } from "@/lib/portal/trackedConvexSubscriptions";
 import { PaymentPanel } from "./PaymentPanel";
 import { CHECKED_COLUMN, PAYMENT_COLUMNS, paymentLabel } from "./paymentReviewColumns";
 import {
+  emptyWords,
   type PaymentRow,
   REVIEW_FILTERS,
   type ReviewFilters,
   shownPayments,
+  stateWords,
 } from "./paymentReviewWords";
+import { type LookState, usePaymentPages } from "./usePaymentPages";
 
 const LOADING_ROWS = 25;
 const NO_FILTERS: ReviewFilters = { kind: "", status: "" };
@@ -42,11 +44,54 @@ function useReviewFilters() {
   return { active, clear, filters, search, searchInput, setFilter };
 }
 
+/** What the list is, what cannot be on it, and whether it is all there. */
+function ReviewSummary({ onRetry, state }: { onRetry: () => void; state: LookState }) {
+  const notWhole = stateWords(state);
+  return (
+    <div className="-mt-2 grid gap-1 text-pretty text-brand-muted text-sm">
+      <p>
+        Cashfree payments that do not match a booking or an invoice. Nothing here moves money. A
+        website payment whose booking was never saved is not on record here: it shows only in
+        Cashfree.
+      </p>
+      {notWhole ? (
+        <p className="font-medium text-brand-dark" role="status">
+          {notWhole}
+          {state === "failed" ? (
+            <button
+              className="ml-2 inline-flex items-center text-citius-blue underline max-md:min-h-11"
+              onClick={onRetry}
+              type="button"
+            >
+              Try again
+            </button>
+          ) : null}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** Every page together, newest first. A payment can be on two pages, and is shown once. */
+function useReview() {
+  const { pages, retry, state } = usePaymentPages(api.crm.paymentReview.list, true);
+  const rows = [
+    ...new Map(pages.flatMap((page) => page.rows).map((row) => [row.id, row])).values(),
+  ].sort((one, other) => other.since - one.since);
+  return {
+    on: pages[0]?.on,
+    retry,
+    rows,
+    state,
+    wholeCompany: pages[0]?.wholeCompany === true,
+  };
+}
+
 function PaymentReviewList() {
-  const review = useTrackedQuery(api.crm.paymentReview.list, {});
+  const { on, retry, rows: found, state, wholeCompany } = useReview();
   const { active, clear, filters, search, searchInput, setFilter } = useReviewFilters();
   const [panel, setPanel] = useState<{ open: boolean; row: PaymentRow }>();
-  if (review && !review.on) {
+  if (on === false) {
     return (
       <PortalPageMessage
         body="An Admin can switch it on under Live controls in Settings."
@@ -55,7 +100,9 @@ function PaymentReviewList() {
       />
     );
   }
-  const rows = review && shownPayments(review.rows, filters, search);
+  const shown = shownPayments(found, filters, search);
+  // While it still looks, an empty list is drawn as loading and not as an answer.
+  const rows = state === "looking" && shown.length === 0 ? undefined : shown;
   const checked = filters.status === "checked";
   return (
     <PortalFilterActionsProvider clearAllFilters={clear}>
@@ -69,7 +116,7 @@ function PaymentReviewList() {
         listFilterConfig={REVIEW_FILTERS}
         listFilters={filters}
         onClearAllFilters={clear}
-        resultCount={rows ? rows.length : null}
+        resultCount={state === "done" ? shown.length : null}
         search={undefined}
         searchInput={searchInput}
         searchPlaceholder="Search by invoice, trip or Cashfree id"
@@ -77,20 +124,13 @@ function PaymentReviewList() {
         setJobCardFilter={undefined}
         setListFilterValue={setFilter}
         showPeriodFilter={false}
-        summary={
-          <p className="-mt-2 text-pretty text-brand-muted text-sm">
-            Cashfree payments that do not match a booking or an invoice. Nothing here moves money.
-            {review?.complete === false
-              ? " There are more than fit: only the newest of each kind are shown."
-              : ""}
-          </p>
-        }
+        summary={<ReviewSummary onRetry={retry} state={state} />}
         title="Payment review"
       />
       <SelectableDataTable
         columns={checked ? [...PAYMENT_COLUMNS, CHECKED_COLUMN] : PAYMENT_COLUMNS}
         columnsId="payment-review"
-        empty={checked ? "Nothing is marked as checked." : "Every payment matches."}
+        empty={emptyWords(state, wholeCompany, checked)}
         filtersActive={Boolean(filters.kind || search.trim())}
         loadingRows={LOADING_ROWS}
         onOpenRow={(row) => setPanel({ open: true, row })}

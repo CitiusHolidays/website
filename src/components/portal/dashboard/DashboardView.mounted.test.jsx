@@ -267,7 +267,7 @@ const FULL = {
   },
   getPortalDashboardActivity: [],
   getPortalDashboardCapacity: { capacity: [], myTeam: [] },
-  waiting: { complete: true, total: 0 },
+  waiting: { ids: [], next: null },
 };
 const INVOICE_TREND = {
   complete: true,
@@ -470,12 +470,15 @@ describe("Staff home states", () => {
 
   test("Finance reads one line while payments do not match, and none when all do", async () => {
     const line = (home) => home.querySelector('a[href="/portal/payment-review"]');
-    answerWith({ ...FULL, waiting: { complete: true, total: 3 } });
+    answerWith({ ...FULL, waiting: { ids: ["a", "b", "c"], next: null } });
     const container = await mountHome("Finance");
     expect(line(container).textContent).toBe("3 payments do not match");
-    await answerWith({ waiting: { complete: false, total: 1 } });
+    await answerWith({ waiting: { ids: ["a"], next: { at: 1, created: 1, list: "finds" } } });
     expect(line(container).textContent).toBe("1+ payment does not match");
-    await answerWith({ waiting: { complete: true, total: 0 } });
+    // Nothing found so far is not the same as nothing there.
+    await answerWith({ waiting: { ids: [], next: { at: 1, created: 1, list: "finds" } } });
+    expect(line(container).textContent).toBe("Payments are still being looked at");
+    await answerWith({ waiting: { ids: [], next: null } });
     expect(line(container)).toBeNull();
     expect((await mountHome("Directors")).textContent).not.toContain("not match");
   });

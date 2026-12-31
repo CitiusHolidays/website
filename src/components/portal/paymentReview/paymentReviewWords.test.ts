@@ -1,10 +1,14 @@
 import { expect, test } from "bun:test";
+import type { Id } from "@convex/_generated/dataModel";
 import {
+  dayAndTime,
+  emptyWords,
   KIND_NAMES,
   money,
   type PaymentRow,
   paymentWords,
   shownPayments,
+  stateWords,
 } from "./paymentReviewWords";
 
 const row = (over: Partial<PaymentRow>): PaymentRow => ({
@@ -44,7 +48,9 @@ test("an amount shows its paise only when it has some", () => {
 });
 
 test("the list holds what waits until the filter asks for the checked ones", () => {
-  const checked = row({ checked: { at: 1, by: "Asha", reason: "Done" }, id: "two" });
+  // SAFETY: only shown words are tested, and no database is asked for this id.
+  const checkId = "check" as Id<"paymentReviewChecks">;
+  const checked = row({ checked: { at: 1, by: "Asha", checkId, reason: "Done" }, id: "two" });
   const rows = [row({ subject: "INV-7" }), checked];
   const ids = (filters: { kind: string; status: string }, search = "") =>
     shownPayments(rows, filters, search).map(({ id }) => id);
@@ -53,4 +59,19 @@ test("the list holds what waits until the filter asks for the checked ones", () 
   expect(ids({ kind: "invoice_gone", status: "" })).toEqual([]);
   expect(ids({ kind: "", status: "" }, " inv-7 ")).toEqual(["one"]);
   expect(ids({ kind: "", status: "" }, "CF-1")).toEqual(["one"]);
+});
+
+test("all is well only after everything was looked at, and only as far as this person sees", () => {
+  for (const state of ["failed", "looking", "stopped"] as const) {
+    expect(emptyWords(state, true, false)).not.toContain("matches");
+    expect(stateWords(state)).toContain("not complete");
+  }
+  expect(stateWords("done")).toBeNull();
+  expect(emptyWords("done", true, false)).toBe("Every payment on record matches.");
+  expect(emptyWords("done", false, false)).toContain("on the invoices you can open");
+  expect(emptyWords("done", true, true)).toBe("Nothing is marked as checked.");
+});
+
+test("a date is the day in India, as on Payment links", () => {
+  expect(dayAndTime(Date.parse("2026-12-30T20:00:00Z"))).toContain("31/12/2026");
 });

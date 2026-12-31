@@ -198,7 +198,7 @@ export async function company({ on = true } = {}) {
   const list = async (role: StaffRole = "Finance") => {
     const rows = new Map<string, Page["rows"][number]>();
     let cursor: Page["next"] = null;
-    let on = true;
+    let isOn = true;
     let pages = 0;
     do {
       const page: Page = await as(role).query(api.crm.paymentReview.list, { cursor });
@@ -206,7 +206,7 @@ export async function company({ on = true } = {}) {
         rows.set(row.id, row);
       }
       cursor = page.next;
-      ({ on } = page);
+      isOn = page.on;
       pages += 1;
     } while (cursor && pages < MAX_PAGES);
     for (const { checked, id } of rows.values()) {
@@ -214,12 +214,14 @@ export async function company({ on = true } = {}) {
         seen.set(`${role} ${id}`, checked.checkId);
       }
     }
-    return { complete: cursor === null, on, rows: [...rows.values()] };
+    return { complete: cursor === null, on: isOn, rows: [...rows.values()] };
   };
   /** What the ten-minute job does until it has caught up. */
   const runJob = async () => {
     const places = () =>
-      t.run(async (ctx) => JSON.stringify((await ctx.db.query("paymentReviewProgress").first())?.lists));
+      t.run(async (ctx) =>
+        JSON.stringify((await ctx.db.query("paymentReviewProgress").first())?.lists)
+      );
     let before: string | undefined;
     let after = await places();
     do {
@@ -270,7 +272,7 @@ export async function company({ on = true } = {}) {
       : { undone: false };
   };
   const waiting = async (role: StaffRole = "Finance") => {
-    const ids = new Set<string>();
+    const open = new Set<string>();
     let cursor: Page["next"] = null;
     let pages = 0;
     do {
@@ -279,12 +281,12 @@ export async function company({ on = true } = {}) {
         { cursor }
       );
       for (const id of page.ids) {
-        ids.add(id);
+        open.add(id);
       }
       cursor = page.next;
       pages += 1;
     } while (cursor && pages < MAX_PAGES);
-    return { complete: cursor === null, total: ids.size };
+    return { complete: cursor === null, total: open.size };
   };
   return { ...ids, as, book, event, list, mark, pay, refund, runJob, t, undo, waiting };
 }

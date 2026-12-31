@@ -1,6 +1,8 @@
 import type { api } from "@convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import { getNotificationHref } from "@/lib/portal/notificationPaths";
+import { indiaDay, indiaTime } from "@/lib/portal/paymentLinkPresentation";
+import type { LookState } from "./usePaymentPages";
 
 export type PaymentRow = FunctionReturnType<typeof api.crm.paymentReview.list>["rows"][number];
 type Kind = PaymentRow["kind"];
@@ -11,6 +13,9 @@ export const money = (minor: number, currency: string) =>
     maximumFractionDigits: 2,
     minimumFractionDigits: minor % 100 === 0 ? 0 : 2,
   })}`;
+
+/** Day and time in India, as Payment links shows them, wherever the reader is. */
+export const dayAndTime = (time: number) => `${indiaDay(time)}, ${indiaTime(time)}`;
 
 /** What is wrong, as the list and its filter say it. */
 export const KIND_NAMES = {
@@ -23,6 +28,7 @@ export const KIND_NAMES = {
   invoice_gone: "Paid on a deleted invoice",
   invoice_overpaid: "More received than asked",
   link_not_checked: "Ended link not closed",
+  link_overpaid: "Link paid more than once",
   other_currency: "Not in rupees",
   refund_not_applied: "Refund not taken off",
   unknown_payment: "Unknown payment",
@@ -82,10 +88,15 @@ export function paymentWords(row: PaymentRow) {
         advice: "Open the invoice and click Check status. If the link stays, click Cancel link.",
         what: `A payment link for ${amount} is past its end and still open. The customer may have paid it just before.`,
       };
+    case "link_overpaid":
+      return {
+        advice: `Look in Cashfree for a second payment on this link. ${IN_CASHFREE}, or agree with the customer that it counts for the rest, and mark this as checked.`,
+        what: `${amount} came in on a payment link for ${expected}. All of it is on ${invoice}.`,
+      };
     case "other_currency":
       return {
-        advice: `${IN_CASHFREE}, or type its value in rupees into the invoice.`,
-        what: `${amount} came in on a payment link. Invoices are in rupees, so it is on no invoice.`,
+        advice: `Look at the received amount of ${invoice}: the same number may have been added as rupees. Correct it to the value in rupees, or refund the payment in Cashfree.`,
+        what: `${amount} came in on a payment link, and invoices are in rupees.`,
       };
     case "refund_not_applied":
       return {
@@ -105,6 +116,38 @@ export function paymentWords(row: PaymentRow) {
 
 export const invoiceHref = ({ invoiceId }: PaymentRow) =>
   invoiceId ? getNotificationHref({ entityId: invoiceId, entityType: "invoice", title: "" }) : null;
+
+/** What an empty list means. That all is well is said only when everything was looked at. */
+export function emptyWords(state: LookState, wholeCompany: boolean, checked: boolean) {
+  if (state === "failed") {
+    return "The payments could not be read, so this list says nothing about them.";
+  }
+  if (state !== "done") {
+    return "Nothing found so far. Not every payment has been looked at yet.";
+  }
+  if (checked) {
+    return "Nothing is marked as checked.";
+  }
+  return wholeCompany
+    ? "Every payment on record matches."
+    : "Every payment on the invoices you can open matches.";
+}
+
+/** A line above the list while it is not the whole list. */
+export function stateWords(state: LookState) {
+  switch (state) {
+    case "done":
+      return null;
+    case "failed":
+      return "Some payments could not be read. This list is not complete.";
+    case "looking":
+      return "Still looking through the payments. This list is not complete yet.";
+    case "stopped":
+      return "There is more to look at than fits in one go. This list is not complete. The rest is looked at in the background: open the page again in an hour.";
+    default:
+      return state satisfies never;
+  }
+}
 
 /** An empty value is each filter's starting choice, so only a changed one shows as a chip. */
 export const REVIEW_FILTERS = [

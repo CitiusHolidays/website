@@ -1,6 +1,7 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
+import { usePaymentsWaiting } from "@/components/portal/paymentReview/usePaymentsWaiting";
 import { homeTrendMeasure } from "@/lib/portal/dashboardPersona";
 import { useHomeRead } from "./useHomeRead";
 
@@ -24,7 +25,7 @@ export function useHomeData({ blocks, dateRange, personaId, signedIn, today }) {
     when("overdue", { referenceDate: today }),
     signedIn
   );
-  const payments = useHomeRead(api.crm.paymentReview.waiting, when("payments", {}));
+  const payments = usePaymentsWaiting(blocks.has("payments"));
   const departures = useHomeRead(
     api.crm.dashboard.getHomeDepartures,
     when("departures", { referenceDate: today }),

@@ -114,11 +114,7 @@ async function paidLinks(
   }));
 }
 
-async function endedLinks(
-  ctx: Ctx,
-  status: "active" | "creating",
-  range: Range
-): Promise<Item[]> {
+async function endedLinks(ctx: Ctx, status: "active" | "creating", range: Range): Promise<Item[]> {
   const { after, until } = range;
   const links = () => ctx.db.query("paymentLinks");
   const rows = await inOrder(
@@ -264,6 +260,12 @@ const STEP = 20;
 /** One read may ask the database 4,096 times. A page ends here, well before that. */
 const MAX_ASKED = 1500;
 
+/** Whether a page has looked at enough, or asked the database enough. */
+async function isFull(ctx: Ctx, looked: number) {
+  const { databaseQueries } = await ctx.meta.getTransactionMetrics();
+  return looked >= PAGE || databaseQueries.used > MAX_ASKED;
+}
+
 /** One page, from `cursor` or the beginning. `next` is null only when the end was reached. */
 export async function walk(
   ctx: Ctx,
@@ -292,15 +294,14 @@ export async function walk(
       problems.set(problem.id, problem);
     }
     looked += items.length;
-    const last = items[items.length - 1];
+    const [last] = items.slice(-1);
     if (last && items.length === STEP) {
       after = { at: last.at, created: last.created };
     } else {
       index += 1;
       after = null;
     }
-    const { databaseQueries } = await ctx.meta.getTransactionMetrics();
-    if ((looked >= PAGE || databaseQueries.used > MAX_ASKED) && index < PAGE_LISTS.length) {
+    if (index < PAGE_LISTS.length && (await isFull(ctx, looked))) {
       const { name } = PAGE_LISTS[index];
       const place = after ?? placeIn(reached, name);
       return { looked, next: { ...place, list: name }, problems: [...problems.values()] };

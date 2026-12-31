@@ -245,7 +245,7 @@ async function overpaid(ctx: Ctx, invoice: Doc<"invoices">): Promise<Problem[]> 
     .query("paymentLinks")
     .withIndex("by_invoiceId_and_createdAt", (q) => q.eq("invoiceId", invoice._id))
     .take(MAX_LINKS);
-  if (!links.some(({ receivedMinor }) => receivedMinor > 0)) {
+  if (links.every((link) => link.receivedMinor === 0)) {
     return [];
   }
   const expectedMinor = Math.round(invoice.expectedAmount * 100);
@@ -261,7 +261,9 @@ async function overpaid(ctx: Ctx, invoice: Doc<"invoices">): Promise<Problem[]> 
   if (extraMinor > 0) {
     const withMoney = links.filter((link) => link.receivedMinor + link.refundedMinor > 0);
     const history = await historyOf(ctx, withMoney);
-    const latest = withMoney.reduce((one, other) => (other.updatedAt > one.updatedAt ? other : one));
+    const latest = withMoney.reduce((one, other) =>
+      other.updatedAt > one.updatedAt ? other : one
+    );
     problems.push({
       ...about,
       amountMinor: receivedMinor,

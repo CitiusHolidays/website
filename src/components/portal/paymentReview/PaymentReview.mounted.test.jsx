@@ -12,8 +12,36 @@ const dom = new JSDOM("<!doctype html><html><body></body></html>", {
 const calls = [];
 let access;
 let parts;
+let markAnswer = { alreadyBy: null };
+/** The pages the server gives, by the cursor they are asked with; "first" is the first. */
 let review;
+const listeners = new Set();
 let root;
+
+/** Answers like the Convex client: an error is thrown, and every watch hears of a change. */
+const convex = {
+  watchQuery: (_reference, { cursor: asked }) => ({
+    localQueryResult: () => {
+      const answer = review?.[asked?.list ?? "first"];
+      if (answer instanceof Error) {
+        throw answer;
+      }
+      return answer;
+    },
+    onUpdate: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  }),
+};
+const answerWith = async (answers) => {
+  review = answers;
+  await act(async () => {
+    for (const listener of [...listeners]) {
+      listener();
+    }
+  });
+};
 
 beforeAll(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -46,14 +74,14 @@ beforeAll(async () => {
   globalThis.requestAnimationFrame = (callback) => setTimeout(callback, 0);
   globalThis.cancelAnimationFrame = clearTimeout;
   mock.module("convex/react", () => ({
+    useConvex: () => convex,
     useMutation: (reference) => (args) => {
       calls.push([getFunctionName(reference), args]);
-      return Promise.resolve(null);
+      return Promise.resolve(
+        getFunctionName(reference).endsWith("undoCheck") ? { undone: false } : markAnswer
+      );
     },
     useQuery: () => [],
-  }));
-  mock.module("@/lib/portal/trackedConvexSubscriptions", () => ({
-    useTrackedQuery: () => review,
   }));
   mock.module("@/components/portal/PortalAccessContext", () => ({
     usePortalServerAccess: () => access,
@@ -75,6 +103,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   document.body.replaceChildren();
   calls.length = 0;
+  markAnswer = { alreadyBy: null };
 });
 afterAll(() => {
   mock.restore();
@@ -100,8 +129,11 @@ const text = () => document.body.textContent;
 const button = (name) =>
   [...document.querySelectorAll("button")].find((node) => node.textContent.trim() === name);
 
-async function open(answer, role = "Finance") {
-  review = answer;
+const cursor = (list) => ({ at: 1, created: 1, list });
+const page = (rows, over) => ({ next: null, on: true, rows, wholeCompany: true, ...over });
+
+async function open(answers, role = "Finance") {
+  review = answers;
   access = { allowed: true, permissions: ROLE_PERMISSIONS[role], roles: [role] };
   const container = document.createElement("div");
   document.body.append(container);
@@ -127,24 +159,97 @@ test("while it loads it does not say that every payment matches", async () => {
 });
 
 test("switched off, and not open to a role, each say so", async () => {
-  await open({ complete: true, on: false, rows: [] });
+  await open({ first: page([], { on: false }) });
   expect(text()).toContain("Payment review is switched off");
   await act(async () => root.unmount());
   await open(undefined, "Sales");
   expect(text()).toContain("Payment review is not open to you");
 });
 
-test("nothing to check, and a list that was cut short", async () => {
-  await open({ complete: false, on: true, rows: [] });
-  expect(text()).toContain("Every payment matches.");
-  expect(text()).toContain("only the newest of each kind are shown");
+test("nothing to check, for the whole company and for somebody who sees some invoices", async () => {
+  await open({ first: page([]) });
+  expect(text()).toContain("Every payment on record matches.");
+  expect(text()).toContain("whose booking was never saved is not on record here");
+  await act(async () => root.unmount());
+  await open({ first: page([], { wholeCompany: false }) }, "Operations Head");
+  expect(text()).not.toContain("Every payment on record matches.");
+});
+
+test("a page without problems is not the end: it reads on, and says so until then", async () => {
+  await open({ first: page([], { next: cursor("two") }) });
+  expect(text()).toContain("Still looking through the payments");
+  expect(text()).not.toContain("matches.");
+  await answerWith({ ...review, two: page([payment()]) });
+  expect(text()).not.toContain("Still looking");
+  expect(document.querySelectorAll("tbody tr")).toHaveLength(1);
+});
+
+test("a payment that comes later is there at once, and the pages after it are read again", async () => {
+  await open({ first: page([]) });
+  expect(text()).toContain("Every payment on record matches.");
+  await answerWith({ first: page([], { next: cursor("two") }) });
+  expect(text()).not.toContain("matches.");
+  await answerWith({ ...review, two: page([payment()]) });
+  expect(document.querySelectorAll("tbody tr")).toHaveLength(1);
+  // While the end is asked for again, what was found stays on the screen.
+  await answerWith({ first: page([], { next: cursor("three") }) });
+  expect(document.querySelectorAll("tbody tr")).toHaveLength(1);
+  expect(text()).toContain("Still looking through the payments");
+  await answerWith({ ...review, three: page([]) });
+  expect(text()).toContain("Every payment on record matches.");
+});
+
+test("a page that cannot be read is said, and is asked for again", async () => {
+  await open({ first: page([], { next: cursor("two") }), two: new Error("offline") });
+  expect(text()).toContain("Some payments could not be read");
+  expect(text()).toContain("so this list says nothing about them");
+  expect(text()).not.toContain("matches.");
+  await act(async () => button("Try again").click());
+  // The old error is not taken for the new answer.
+  expect(text()).not.toContain("could not be read");
+  expect(text()).not.toContain("matches.");
+  await answerWith({ ...review, two: page([]) });
+  await answerWith(review);
+  expect(text()).toContain("Every payment on record matches.");
+});
+
+test("a list that never ends is said to be incomplete", async () => {
+  await open({
+    first: page([], { next: cursor("same") }),
+    same: page([], { next: cursor("same") }),
+  });
+  await until(() => text().includes("more to look at"));
+  expect(text()).not.toContain("matches.");
+});
+
+test("somebody who marks second hears who was first", async () => {
+  markAnswer = { alreadyBy: "Asha" };
+  await open({ first: page([payment()]) });
+  await openRow("Wrong amount paid, Made-up Yatra");
+  const reason = document.querySelector("textarea");
+  await act(() => {
+    const { set } = Object.getOwnPropertyDescriptor(
+      dom.window.HTMLTextAreaElement.prototype,
+      "value"
+    );
+    set.call(reason, "Agreed by phone");
+    reason.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () =>
+    document
+      .querySelector('[role="dialog"] form')
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
+  );
+  await until(() => text().includes("Asha had already marked it"));
+  expect(text()).not.toContain("Marked as checked");
 });
 
 test("a payment opens beside the list with its words, and is marked with a reason", async () => {
   await open({
-    complete: true,
-    on: true,
-    rows: [payment(), payment({ checked: { at: 1, by: "Asha", reason: "x" }, id: "booking:2" })],
+    first: page([
+      payment(),
+      payment({ checked: { at: 1, by: "Asha", checkId: "c", reason: "x" }, id: "booking:2" }),
+    ]),
   });
   expect(document.querySelectorAll("tbody tr")).toHaveLength(1);
   await openRow("Wrong amount paid, Made-up Yatra");
@@ -175,11 +280,9 @@ test("a payment opens beside the list with its words, and is marked with a reaso
 
 test("a reader who may not change invoices gets the words and no way to mark", async () => {
   await open({
-    complete: true,
-    on: true,
-    rows: [
+    first: page([
       payment({ canCheck: false, invoiceId: "inv-1", kind: "invoice_overpaid", subject: "INV-1" }),
-    ],
+    ]),
   });
   await openRow("More received than asked, INV-1");
   const panel = document.querySelector('[role="dialog"]');

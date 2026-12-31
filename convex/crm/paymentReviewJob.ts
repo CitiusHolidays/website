@@ -76,7 +76,7 @@ export const run = internalMutation({
       const range = { after: placeIn(lists, name), limit: LOOK_AT, until: now - BEHIND };
       // biome-ignore lint/performance/noAwaitInLoops: one step takes the first list that has something, to stay small.
       const items = await read(ctx, range);
-      const last = items[items.length - 1];
+      const [last] = items.slice(-1);
       if (last) {
         await noteFinds(
           ctx,
