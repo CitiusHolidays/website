@@ -30,8 +30,10 @@ const back = (c: Company, refundAmount: number, paymentId: string, refundId: str
 /** `count` further links, each paid exactly as asked on an invoice of its own that then matches. */
 async function goodPayments(c: Company, count: number) {
   await c.t.run(async (ctx) => {
-    const link = await ctx.db.get("paymentLinks", c.mice.link);
-    const invoice = await ctx.db.get("invoices", c.mice.invoiceId);
+    const [link, invoice] = await Promise.all([
+      ctx.db.get("paymentLinks", c.mice.link),
+      ctx.db.get("invoices", c.mice.invoiceId),
+    ]);
     if (!(link && invoice)) {
       throw new Error("The fixture has no link");
     }
@@ -261,102 +263,109 @@ test.fails("dollars on our link when Cashfree also names the order", async () =>
   expect(invoice?.receivedAmount).toBe(0);
 });
 
-test.each([40, 60, 80, 101])("%i problems of every kind: the page still opens", async (many) => {
-  const c = await company();
-  await c.t.run(async (ctx) => {
-    const link = await ctx.db.get("paymentLinks", c.mice.link);
-    const invoice = await ctx.db.get("invoices", c.mice.invoiceId);
-    const booking = await ctx.db.query("bookings").first();
-    if (!(link && invoice && booking)) {
-      throw new Error("no fixture");
+test.each([40, 60, 80, 101])(
+  "%i problems of every kind: the page still opens",
+  async (many) => {
+    const c = await company();
+    await c.t.run(async (ctx) => {
+      const [link, invoice, booking] = await Promise.all([
+        ctx.db.get("paymentLinks", c.mice.link),
+        ctx.db.get("invoices", c.mice.invoiceId),
+        ctx.db.query("bookings").first(),
+      ]);
+      if (!(link && invoice && booking)) {
+        throw new Error("no fixture");
+      }
+      const { _creationTime: _a, _id: _b, ...linkCopy } = link;
+      const { _creationTime: _c, _id: _d, ...invoiceCopy } = invoice;
+      const { _creationTime: _e, _id: _f, ...bookingCopy } = booking;
+      for (let index = 0; index < many; index += 1) {
+        for (const [status, expiresAt] of [
+          ["paid", NOW],
+          ["part_refunded", NOW],
+          ["active", NOW - 1],
+          ["creating", NOW - 1],
+        ] as const) {
+          const linkId = `cit_${status}_${index}`;
+          const invoiceId = await ctx.db.insert("invoices", {
+            ...invoiceCopy,
+            invoiceNumber: linkId,
+            receivedAmount: 2000,
+          });
+          await ctx.db.insert("paymentLinks", {
+            ...linkCopy,
+            clientRequestId: linkId,
+            expiresAt,
+            idempotencyKey: linkId,
+            invoiceId,
+            linkId,
+            receivedMinor: 200_000,
+            status,
+            unappliedRefundMinor: 1 + index,
+          });
+        }
+        for (const kind of ["payment", "link_order"] as const) {
+          await ctx.db.insert("paymentLinkFacts", {
+            amountMinor: 5000,
+            createdAt: NOW + index,
+            currency: "INR",
+            kind,
+            linkId: `stray-${kind}-${index}`,
+            orderId: `order-${kind}-${index}`,
+            paymentId: kind === "payment" ? `pay-${index}` : undefined,
+            providerKey: `${kind}:${index}`,
+          });
+        }
+        for (const reason of [
+          "amount_mismatch",
+          "booking_refunded",
+          "partly_refunded",
+          "seats_unavailable",
+          "second_payment",
+          "trip_missing",
+        ] as const) {
+          const id = `${reason}_${index}`;
+          const bookingId = await ctx.db.insert("bookings", {
+            ...bookingCopy,
+            paymentCases: [
+              {
+                detectedAt: NOW,
+                expectedAmount: DUE,
+                expectedCurrency: "INR",
+                paidAmount: DUE,
+                paidCurrency: "INR",
+                paymentId: id,
+                providerEventId: id,
+                reason,
+                refundedAmount: 0,
+              },
+            ],
+            razorpayOrderId: id,
+          });
+          await ctx.db.insert("bookingPaymentEvents", {
+            bookingId,
+            createdAt: NOW + index,
+            outcome: reason,
+            paymentId: id,
+            providerEventId: id,
+            reason: "made up",
+            transition: "confirmed",
+          });
+        }
+      }
+    });
+    for (const role of ["Finance", "Admin", "Directors", "Accounts Head"] as const) {
+      const { rows } = await c.list(role);
+      expect([role, rows.length > 6 * many]).toEqual([role, true]);
     }
-    const { _creationTime: _a, _id: _b, ...linkCopy } = link;
-    const { _creationTime: _c, _id: _d, ...invoiceCopy } = invoice;
-    const { _creationTime: _e, _id: _f, ...bookingCopy } = booking;
-    for (let index = 0; index < many; index += 1) {
-      for (const [status, expiresAt] of [
-        ["paid", NOW],
-        ["part_refunded", NOW],
-        ["active", NOW - 1],
-        ["creating", NOW - 1],
-      ] as const) {
-        const linkId = `cit_${status}_${index}`;
-        const invoiceId = await ctx.db.insert("invoices", {
-          ...invoiceCopy,
-          invoiceNumber: linkId,
-          receivedAmount: 2000,
-        });
-        await ctx.db.insert("paymentLinks", {
-          ...linkCopy,
-          clientRequestId: linkId,
-          expiresAt,
-          idempotencyKey: linkId,
-          invoiceId,
-          linkId,
-          receivedMinor: 200_000,
-          status,
-          unappliedRefundMinor: 1 + index,
-        });
-      }
-      for (const kind of ["payment", "link_order"] as const) {
-        await ctx.db.insert("paymentLinkFacts", {
-          amountMinor: 5000,
-          createdAt: NOW + index,
-          currency: "INR",
-          kind,
-          linkId: `stray-${kind}-${index}`,
-          orderId: `order-${kind}-${index}`,
-          paymentId: kind === "payment" ? `pay-${index}` : undefined,
-          providerKey: `${kind}:${index}`,
-        });
-      }
-      for (const reason of [
-        "amount_mismatch",
-        "booking_refunded",
-        "partly_refunded",
-        "seats_unavailable",
-        "second_payment",
-        "trip_missing",
-      ] as const) {
-        const id = `${reason}_${index}`;
-        const bookingId = await ctx.db.insert("bookings", {
-          ...bookingCopy,
-          paymentCases: [
-            {
-              detectedAt: NOW,
-              expectedAmount: DUE,
-              expectedCurrency: "INR",
-              paidAmount: DUE,
-              paidCurrency: "INR",
-              paymentId: id,
-              providerEventId: id,
-              reason,
-              refundedAmount: 0,
-            },
-          ],
-          razorpayOrderId: id,
-        });
-        await ctx.db.insert("bookingPaymentEvents", {
-          bookingId,
-          createdAt: NOW + index,
-          outcome: reason,
-          paymentId: id,
-          providerEventId: id,
-          reason: "made up",
-          transition: "confirmed",
-        });
-      }
-    }
-  });
-  for (const role of ["Finance", "Admin", "Directors", "Accounts Head"] as const) {
-    const { rows } = await c.list(role);
-    expect([role, rows.length > 6 * many]).toEqual([role, true]);
-  }
-  const { rows } = await c.list();
-  await c.mark(rows.find(({ canCheck }) => canCheck)?.id ?? "");
-});
+    const { rows } = await c.list();
+    await c.mark(rows.find(({ canCheck }) => canCheck)?.id ?? "");
+    // Four people read some 1,200 problems: slow in the test database when other suites run beside it.
+  },
+  60_000
+);
 
-type Problems = (c: Company, id: string, index: number) => Promise<unknown>;
+type Problems = (c: Company, id: string, index: number) => Promise<void>;
 
 /** One real problem of a kind. Money on links comes with an invoice of its own. */
 const PROBLEMS = {
@@ -394,8 +403,10 @@ const PROBLEMS = {
     }),
   link: (c, id) =>
     c.t.run(async (ctx) => {
-      const link = await ctx.db.get("paymentLinks", c.mice.link);
-      const invoice = await ctx.db.get("invoices", c.mice.invoiceId);
+      const [link, invoice] = await Promise.all([
+        ctx.db.get("paymentLinks", c.mice.link),
+        ctx.db.get("invoices", c.mice.invoiceId),
+      ]);
       if (!(link && invoice)) {
         throw new Error("no fixture");
       }

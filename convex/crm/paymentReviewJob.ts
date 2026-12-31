@@ -8,6 +8,7 @@ import { lookAt } from "./paymentReviewProblems";
 import {
   cursorValidator,
   JOB_LISTS,
+  PAYMENT_REVIEW_CONTROL,
   type Place,
   placeIn,
   progressOf,
@@ -19,9 +20,6 @@ import {
  * read the good payments again. The first runs go through all older payments. It writes only its own
  * two tables: it changes no payment, booking or invoice, and sends nothing.
  */
-
-/** The switch of Payment review. While it is off nothing runs and nothing is noted. */
-export const PAYMENT_REVIEW_CONTROL = "payments.payment_review";
 
 const MINUTE = 60 * 1000;
 const DAY = 24 * 60 * MINUTE;
@@ -71,21 +69,30 @@ async function dropSettled(ctx: MutationCtx, now: number) {
   return old.length === LOOK_AT;
 }
 
-/** Looks at the next records of the first list that has any, and says whether there were some. */
-async function nextStep(ctx: MutationCtx, lists: Record<string, Place>, now: number) {
-  for (const { name, read } of JOB_LISTS) {
-    const range = { after: placeIn(lists, name), limit: LOOK_AT, until: now - BEHIND };
-    // biome-ignore lint/performance/noAwaitInLoops: one step takes the first list that has something, to stay small.
-    const items = await read(ctx, range);
-    const [last] = items.slice(-1);
-    if (last) {
-      const sources = items.map(({ source }) => source);
-      await noteFinds(ctx, sources, now);
-      lists[name] = { at: last.at, created: last.created };
-      return true;
-    }
+/**
+ * Looks at the next records of the first list that has any, and says whether there were some. One
+ * step takes one list, to stay small.
+ */
+async function nextStep(
+  ctx: MutationCtx,
+  lists: Record<string, Place>,
+  now: number,
+  index = 0
+): Promise<boolean> {
+  if (index >= JOB_LISTS.length) {
+    return false;
   }
-  return false;
+  const { name, read } = JOB_LISTS[index];
+  const range = { after: placeIn(lists, name), limit: LOOK_AT, until: now - BEHIND };
+  const items = await read(ctx, range);
+  const [last] = items.slice(-1);
+  if (!last) {
+    return await nextStep(ctx, lists, now, index + 1);
+  }
+  const sources = items.map(({ source }) => source);
+  await noteFinds(ctx, sources, now);
+  lists[name] = { at: last.at, created: last.created };
+  return true;
 }
 
 async function keepProgress(

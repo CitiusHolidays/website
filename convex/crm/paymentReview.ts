@@ -6,9 +6,8 @@ import { resolveOperationalControl } from "./lib/operationalControls";
 import { shouldApplyCementScope } from "./lib/recordScope";
 import { PERMISSIONS } from "./lib/rolePolicy";
 import { type PortalAccess, requireStaff } from "./lib/staffAccess";
-import { PAYMENT_REVIEW_CONTROL } from "./paymentReviewJob";
 import { lookAt, type Problem, problemFields } from "./paymentReviewProblems";
-import { cursorValidator, walk } from "./paymentReviewWalk";
+import { cursorValidator, PAYMENT_REVIEW_CONTROL, walk } from "./paymentReviewWalk";
 import { loadWritableJob } from "./tourManagerGroupScope";
 
 /**

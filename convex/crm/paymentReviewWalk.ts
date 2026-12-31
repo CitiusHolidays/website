@@ -11,6 +11,9 @@ import { lookAt, type Problem, type Source } from "./paymentReviewProblems";
 
 type Ctx = MutationCtx | QueryCtx;
 
+/** The switch. While it is off the page shows nothing, and the job neither runs nor notes anything. */
+export const PAYMENT_REVIEW_CONTROL = "payments.payment_review";
+
 /** The last record read of a list, by its own time and then by when it was made. */
 export interface Place {
   at: number;

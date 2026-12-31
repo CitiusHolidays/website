@@ -100,7 +100,7 @@ class Story {
       ...this.payments.filter((payment) => payment.order === order).map(({ link }) => link),
       ...this.linkOrders.filter((notice) => notice.order === order).map(({ link }) => link),
     ];
-    return named.find((link) => link && this.ours.includes(link));
+    return named.find((link) => link && this.money.has(link));
   }
 
   /** What each payment of an order still holds, once every refund has come off. */
@@ -140,9 +140,10 @@ class Story {
     const parts = this.ordersOf(link).map((order) => {
       const inRupees = this.held(order).filter(({ credited }) => credited);
       const notices = this.linkOrders.filter((notice) => notice.order === order);
-      const names = this.payments.filter((payment) => payment.order === order).map(({ id }) => id);
+      const own = this.payments.filter((payment) => payment.order === order);
+      const names = new Set(own.map(({ id }) => id));
       const refunds = this.refunds.filter(
-        (refund) => refund.order === order || (refund.payment && names.includes(refund.payment))
+        (refund) => refund.order === order || (refund.payment && names.has(refund.payment))
       );
       if (inRupees.length > 0) {
         return {
