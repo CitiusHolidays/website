@@ -2,13 +2,13 @@
 
 import { useEffect, useRef } from "react";
 import { heroMediaDecision } from "@/lib/publicMediaPolicy";
-import type { AlpinePainting } from "./alpinePainting";
+import type { DubaiPainting } from "./dubaiPainting";
 
 type Connection = EventTarget & { effectiveType?: string; saveData?: boolean };
 
-const loadPainting = () => import("./alpinePainting");
+const loadPainting = () => import("./dubaiPainting");
 
-export default function AlpineScene() {
+export default function DubaiScene() {
   const hostRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -28,7 +28,7 @@ export default function AlpineScene() {
     let visible = false;
     let attempted = false;
     let disposed = false;
-    let painting: AlpinePainting | undefined;
+    let painting: DubaiPainting | undefined;
 
     const media = () =>
       heroMediaDecision({
@@ -52,15 +52,15 @@ export default function AlpineScene() {
               attempted = false;
               return;
             }
-            const { createAlpinePainting } = await loadPainting();
-            const mask = new Image();
-            mask.src = "/images/mice/alpine-motion.png";
-            await mask.decode();
+            const { createDubaiPainting } = await loadPainting();
+            const motion = new Image();
+            motion.src = "/images/mice/dubai-motion.webp";
+            await motion.decode();
             if (disposed || !media().load) {
               attempted = false;
               return;
             }
-            painting = createAlpinePainting(host, poster, mask);
+            painting = createDubaiPainting(host, poster, motion);
             sync();
           })
           .catch(() => {
