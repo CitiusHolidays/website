@@ -2,7 +2,7 @@
 
 import { api } from "@convex/_generated/api";
 import type { RecoveryKind } from "@convex/crm/recoveryKinds";
-import { useAction, useMutation, usePaginatedQuery } from "convex/react";
+import { useAction, useConvexAuth, useMutation, usePaginatedQuery } from "convex/react";
 import { useEffect, useState } from "react";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import { OFFLINE_MESSAGE, useOffline } from "@/components/portal/travellerApp/useOffline";
@@ -22,17 +22,32 @@ export interface RecoveryList {
   rows: RecoveryRow[] | undefined;
 }
 
-export function useRecoveryList(kind: RecoveryKind): RecoveryList {
+/** Both lists, of which one is asked. Once the sign-in has ended it asks nothing and keeps its rows. */
+function useStuckWork(kind: RecoveryKind) {
+  const { isAuthenticated } = useConvexAuth();
   const [referenceNow] = useState(() => Date.now());
   const isEmail = kind === "email";
   const emails = usePaginatedQuery(
     api.crm.emailRetry.listFailed,
-    isEmail ? { referenceNow } : "skip",
+    isAuthenticated && isEmail ? { referenceNow } : "skip",
     { initialNumItems: PAGE_SIZE }
   );
-  const work = usePaginatedQuery(api.crm.recovery.list, isEmail ? "skip" : { kind, referenceNow }, {
-    initialNumItems: PAGE_SIZE,
-  });
+  const work = usePaginatedQuery(
+    api.crm.recovery.list,
+    isAuthenticated && !isEmail ? { kind, referenceNow } : "skip",
+    { initialNumItems: PAGE_SIZE }
+  );
+  const [last, setLast] = useState({ emails, work });
+  // The hook gives a new object on every draw; its rows and status stay the same until they change.
+  const [now, before] = isEmail ? [emails, last.emails] : [work, last.work];
+  if (isAuthenticated && (now.results !== before.results || now.status !== before.status)) {
+    setLast({ emails, work });
+  }
+  return { ...(isAuthenticated ? { emails, work } : last), isEmail };
+}
+
+export function useRecoveryList(kind: RecoveryKind): RecoveryList {
+  const { emails, isEmail, work } = useStuckWork(kind);
   const page = isEmail ? emails : work;
   const { loadMore, status } = page;
   const rows = isEmail

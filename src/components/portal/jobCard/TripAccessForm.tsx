@@ -8,7 +8,7 @@ import { Textarea } from "@/components/portal/PortalModalForm";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import { SidePanelForm } from "@/components/portal/record/SidePanelForm";
 import { Checkbox } from "@/components/ui/application-checkbox";
-import { useTrackedQuery } from "@/lib/portal/trackedConvexSubscriptions";
+import { useSignedInQuery } from "@/lib/portal/signedInQuery";
 import type { OpenAccess, TakenAccess } from "./useTripAccess";
 
 const MAX_REASON = 240;
@@ -57,7 +57,7 @@ export function TripAccessForm({
   const [reason, setReason] = useState("");
   const [wrongPerson, setWrongPerson] = useState(false);
   const { kind, person } = change;
-  const names = useTrackedQuery(
+  const names = useSignedInQuery(
     api.customerTripAccess.whoLosesTrip,
     change.kind === "take" ? { tripId: change.person.tripId, wrongPerson } : "skip"
   );

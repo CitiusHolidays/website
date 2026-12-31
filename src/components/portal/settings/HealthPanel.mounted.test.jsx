@@ -4,8 +4,12 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 
 let health;
+let signedIn = true;
 mock.module("@convex/_generated/api", () => ({ api: { crm: { health: { lastWeek: "health" } } } }));
-mock.module("convex/react", () => ({ useQuery: () => health }));
+mock.module("convex/react", () => ({
+  useConvexAuth: () => ({ isAuthenticated: signedIn, isLoading: false }),
+  useQuery: (_reference, args) => (args === "skip" ? undefined : health),
+}));
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>");
 let HealthPanel;
@@ -80,4 +84,21 @@ test("A failure shows what happened and what to do, and a cut-off count says so"
   expect(text).toContain("Ask the person to request a new password link.");
   expect(text).toContain("1.5 s");
   expect(text.match(/This counts the latest 2,000/gu)).toHaveLength(1);
+});
+
+test("When the sign-in ends, the figures on screen stay", async () => {
+  health = {
+    answers: [answers({ finished: 9, lastAt: 1 })],
+    answersComplete: true,
+    emails: { failures: [], notSent: 0, sent: 41, waiting: 0 },
+    emailsComplete: true,
+  };
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  await act(async () => root.render(<HealthPanel />));
+  signedIn = false;
+  await act(async () => root.render(<HealthPanel />));
+  signedIn = true;
+  expect(container.textContent).toContain("Sent41");
+  await act(async () => root.unmount());
 });

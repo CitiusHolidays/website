@@ -12,6 +12,7 @@ const dom = new JSDOM("<!doctype html><html><body></body></html>", {
 const calls = [];
 const loads = [];
 let saidTooEarly = false;
+let signedIn = true;
 let wide = true;
 let page;
 let kind = "email";
@@ -56,6 +57,7 @@ beforeAll(async () => {
   globalThis.cancelAnimationFrame = clearTimeout;
   mock.module("convex/react", () => ({
     useAction: () => async () => undefined,
+    useConvexAuth: () => ({ isAuthenticated: signedIn, isLoading: false }),
     useMutation: (reference) => (args) => {
       calls.push([getFunctionName(reference), args]);
       return Promise.resolve({ queued: 1 });
@@ -143,6 +145,15 @@ test("an empty first page looks further by itself, then says only that nothing r
   expect(loads).toEqual([50, 50, 50]);
   expect(text()).toContain("Nothing recent is stuck.");
   expect(text()).toContain("Look further back");
+});
+
+test("when the sign-in ends, what was on screen stays and nothing more is asked", async () => {
+  await open({ results: [email("one")], status: "CanLoadMore" }, { access: admin });
+  signedIn = false;
+  await draw();
+  signedIn = true;
+  expect(text()).toContain("Update one");
+  expect(document.querySelector('[aria-busy="true"]')).toBeNull();
 });
 
 test("the arrow keys walk the names and the text beside them follows", async () => {

@@ -90,6 +90,8 @@ const preview = () =>
     recipientCount: trip.rows.length - trip.skipped.length,
     skipped: trip.skipped.map(([travellerId, reason]) => ({ fullName: "", reason, travellerId })),
   };
+/** One array for good, as the client gives the same answer until it changes. */
+const LOSE_IT = ["Traveller 0", "Synthetic Organiser"];
 const READS = {
   "crm/jobCards:getAppPilot": () => ({ canManage: true, enabled: false }),
   "crm/jobCards:getCommandCenter": () => ({
@@ -100,7 +102,7 @@ const READS = {
     },
   }),
   "customerTripAccess:listForJobCard": () => trip.access,
-  "customerTripAccess:whoLosesTrip": () => ["Traveller 0", "Synthetic Organiser"],
+  "customerTripAccess:whoLosesTrip": () => LOSE_IT,
   "customerTripInvites:listForJobCard": () =>
     trip.rows && { canInvite: trip.canInvite, rows: trip.rows },
 };
@@ -147,6 +149,7 @@ beforeAll(async () => {
   });
   globalThis.matchMedia = dom.window.matchMedia;
   mock.module("convex/react", () => ({
+    useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
     useMutation: (reference) => (args) => {
       const [, name] = getFunctionName(reference).split(":");
       calls.push({ name, ...args });

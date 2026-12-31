@@ -19,6 +19,7 @@ mock.module("@/lib/portal/trackedConvexSubscriptions", () => ({
   useTrackedQuery: (reference) => (reference === "access" ? access : data),
 }));
 mock.module("convex/react", () => ({
+  useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
   useMutation: (reference) => (args) => {
     mutationCalls.push({ args, reference });
     return Promise.resolve(

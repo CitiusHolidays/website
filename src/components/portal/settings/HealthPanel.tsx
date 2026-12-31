@@ -1,9 +1,9 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
-import { useQuery } from "convex/react";
 import { useState } from "react";
 import { formatDisplayDateTime } from "@/lib/formatDate";
+import { useSignedInQuery } from "@/lib/portal/signedInQuery";
 import { LoadingPanel } from "../workspace/portalAdminHelpers";
 import { Panel } from "../workspace/portalWorkspaceListUi";
 import {
@@ -102,7 +102,7 @@ function AiAnswers({ answers, complete }: { answers: Health["answers"]; complete
 
 export function HealthPanel() {
   const [at] = useState(() => Date.now());
-  const health = useQuery(api.crm.health.lastWeek, { at });
+  const health = useSignedInQuery(api.crm.health.lastWeek, { at });
   if (!health) {
     return <LoadingPanel />;
   }
