@@ -33,7 +33,7 @@ async function seesRecord(
   if (entityType === "jobCard") {
     const id = ctx.db.normalizeId("jobCards", entityId);
     const job = id && (await ctx.db.get("jobCards", id));
-    const linked = job && job.queryId ? await ctx.db.get("queries", job.queryId) : null;
+    const linked = job?.queryId ? await ctx.db.get("queries", job.queryId) : null;
     return Boolean(job && canSeeJobCardRecord(access, job, linked));
   }
   // The other kinds are read by the approver or the person who asked, with a permission alone.
