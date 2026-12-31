@@ -349,3 +349,108 @@ describe("after a press", () => {
     expect(document.activeElement.getAttribute("role")).toBe("status");
   });
 });
+
+test("an answer that comes after the minute still counts", async () => {
+  const originalInterval = globalThis.setInterval;
+  const originalNow = Date.now;
+  const delayed = Promise.withResolvers();
+  let tick;
+  let now = 1000;
+  Date.now = () => now;
+  globalThis.setInterval = (work, ms, ...args) => {
+    if (ms === 4000) {
+      tick = work;
+      return 0;
+    }
+    return originalInterval(work, ms, ...args);
+  };
+  try {
+    answers = [delayed.promise];
+    const page = await show({ paymentId: "payment_1" });
+    now += 61_000;
+    await act(() => tick());
+    expect(page.text()).toContain("We could not check your payment");
+    await page.press("Check again");
+    expect(requests).toHaveLength(2);
+    await act(async () => delayed.resolve(told({ paidMinor: 15_000_000, state: "paid" })));
+    expect(page.text()).toContain("Paid · ₹1,50,000.00");
+    expect(page.button("Check again")).toBeUndefined();
+  } finally {
+    globalThis.setInterval = originalInterval;
+    Date.now = originalNow;
+  }
+});
+
+test("independent probe: an old reply does not navigate after the live balance changed", async () => {
+  const originalAddress = window.location.href;
+  const delayed = Promise.withResolvers();
+  answers = [delayed.promise];
+  const page = await show();
+  await page.press("Pay");
+  await page.again({ invoices: [{ ...INVOICE, dueMinor: 10_000_000 }] });
+  try {
+    await act(async () =>
+      delayed.resolve(
+        Response.json({
+          payment: {
+            amountMinor: 15_000_000,
+            openUrl: "https://pay.example.test/old",
+            paymentId: "payment_old",
+          },
+        })
+      )
+    );
+    expect(window.location.href).toBe(originalAddress);
+  } finally {
+    window.history.replaceState(null, "", originalAddress);
+  }
+});
+
+test("independent probe: an unanswered status allows Check again after one minute", async () => {
+  const originalInterval = globalThis.setInterval;
+  const originalNow = Date.now;
+  let tick;
+  let now = 1000;
+  Date.now = () => now;
+  globalThis.setInterval = (work, ms, ...args) => {
+    if (ms === 4000) {
+      tick = work;
+      return 0;
+    }
+    return originalInterval(work, ms, ...args);
+  };
+  try {
+    const page = await show({ paymentId: "payment_1" });
+    expect(requests).toHaveLength(1);
+    now += 61_000;
+    await act(() => tick());
+    expect(page.button("Check again")).toBeDefined();
+  } finally {
+    globalThis.setInterval = originalInterval;
+    Date.now = originalNow;
+  }
+});
+
+test("independent probe: a late payment supersedes a closed-unpaid notice", async () => {
+  const originalInterval = globalThis.setInterval;
+  let tick;
+  globalThis.setInterval = (work, ms, ...args) => {
+    if (ms === 4000) {
+      tick = work;
+      return 0;
+    }
+    return originalInterval(work, ms, ...args);
+  };
+  try {
+    answers = [told({ state: "failed" })];
+    const page = await show({ paymentId: "payment_1" });
+    expect(page.text()).toContain("Not paid");
+    answers = [told({ paidMinor: 15_000_000, state: "paid" })];
+    await page.again({ invoices: [{ ...INVOICE, dueMinor: 0, receivedMinor: 25_000_000 }] });
+    await act(() => tick());
+    expect(page.text()).toContain("Nothing due");
+    expect(page.text()).not.toContain("Not paid");
+  } finally {
+    globalThis.setInterval = originalInterval;
+  }
+});

@@ -29,8 +29,12 @@ export function InvoicePayments({
 }) {
   /** Another payment of theirs that the server named when they pressed Pay. */
   const [namedId, setNamedId] = useState<string | null>(null);
-  const { checkAgain, notice, status } = usePaymentStatus(namedId ?? paymentId);
+  const { checkAgain, notice, status } = usePaymentStatus(
+    namedId ?? paymentId,
+    invoices?.map(({ id, receivedMinor }) => `${id} ${receivedMinor}`).join() ?? ""
+  );
   const { busyId, mayRetry, outcomeOf, pay, sumChanged } = usePayInvoice({
+    invoices,
     onKnownPayment: (id) => {
       setNamedId(id);
       checkAgain();

@@ -33,10 +33,10 @@ Never show "paid" because the browser came back. Only `state` says so.
 - `?trip=<key>` is one trip, by the same key as its address in the Account (`src/lib/account/accountAddress.js`), never the journey's id. `?payment=<paymentId>` is the trip of that payment with its invoice on top. Without either it is the only trip, or a choice of them.
 - `customerPayments:listMyJourneys` gives the trips the caller may see invoices of, with `journeyId` for the other calls. It is empty for everyone else and while the switch is off.
 - Anyone but the organizer gets the words and title of an address that does not exist, the same for a real trip or payment and a made-up one. Next.js sends the status before it knows, so it is 200 where a made-up address has 404. That shows that the page exists, which is no secret, and nothing about a trip.
-- Every press asks the server for the page, with the sum on the screen, and the browser leaves only when both agree. If the server names another sum, the customer sees it, and the next press asks again. No page is held for later: when the invoice's sums change, during the press or after, the offer goes and one line says that the amount changed and to press again.
+- Every press asks the server for the page, with the sum on the screen, and the browser leaves only when both agree. The sum on the screen is the one shown when the answer comes, not the one at the press. If the server names another sum, the customer sees it, and the next press asks again. No page is held for later: when the invoice's sums change, during the press or after, the offer goes and one line says that the amount changed and to press again.
 - The invoices are always those of the trip in the address, as the server gave them last. Another trip's, or those from before a switch-off, never stand in while an answer is on its way.
 - A page that the browser restores after Back drops its old news and asks what became of the payment.
-- News comes from the status route alone: at once, every four seconds for a minute, then with **Check again**. If the check gets no answer, the page says so and shows neither "paid" nor Pay.
+- News comes from the status route alone: at once, every four seconds for a minute, then with **Check again**, also when a check never got an answer. Money that comes in on the invoice starts another minute, so a payment that turns up late replaces "Not paid". If the check gets no answer, the page says so and shows neither "paid" nor Pay.
 - After `payment_unconfirmed` the button waits two minutes. `phone_required` asks for the number in place and goes on.
 - With the switch off, the address of an earlier payment still says what became of it, without Pay.
 
@@ -125,6 +125,8 @@ Pages that ask for too much after that are ended at Cashfree, so that nobody can
 | --- | --- |
 | **Staff save a new Expected or Received amount** in the workspace | At once, right after the save (`POST /api/portal/payment-links/outdated`): every link that alone asks for more than is due now, from staff too, and the customer's own page when all open links together do |
 | **The customer presses Pay**, or their screen asks what became of a page | The customer's own page, as before. A new page is given only once the old one is closed |
+
+**A change while Cashfree is still making the page** comes before there is anything to end. So the moment a page is written down, Convex says whether the open links ask for too much by now (`crm/paymentLinks:recordCreated`, `tooMuch`). If they do, the route closes the page and gives it to nobody: the customer presses again, and staff read that their link was closed because the invoice changed. The same is asked before a page that was open already is given again. A change after that moment finds the page at Cashfree and ends it as above.
 
 Staff read what happened. A page that was paid first is told as paid, and its notice adds the money. If Cashfree does not confirm, the page **can still be paid**: a customer's own up to 24 hours after they opened it, a link from staff up to 30 days. Staff then read that they have to click **Cancel link**, the amber line on the invoice stays, and the customer's page is tried again the next time we hear from them.
 

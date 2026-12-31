@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { accountPaymentsHref } from "@/lib/account/accountAddress";
 import { askForPage } from "./paymentRequests";
 import { type InvoiceView, nextPage, type OpenedPage, type Refusal } from "./paymentView";
@@ -20,13 +20,16 @@ interface Outcome {
 
 /**
  * Pay, for one invoice at a time. Every press asks the server for the page, with the sum the person
- * sees, and leaves for it only when both agree. No page is held for later: by then it may be paid,
+ * sees, and leaves for it only when both agree with what the invoice asks for on the screen by then. No page is held for later: by then it may be paid,
  * closed or for an old sum. The id of a press is kept until the server names a page, so a lost
  * answer or a second press gets the same one.
  */
 export function usePayInvoice({
+  invoices,
   onKnownPayment,
 }: {
+  /** The invoices on the screen now. */
+  invoices: readonly InvoiceView[] | null;
   /** A payment of ours to ask about: the server named it, or the browser came back from it. */
   onKnownPayment: (paymentId: string) => void;
 }) {
@@ -37,6 +40,10 @@ export function usePayInvoice({
   const [waited, setWaited] = useState<Outcome | null>(null);
 
   const leftForRef = useRef<string | null>(null);
+  const shownRef = useRef(invoices);
+  useLayoutEffect(() => {
+    shownRef.current = invoices;
+  }, [invoices]);
 
   // Back from Cashfree, a browser can show this page as it was left: its button busy, its news old.
   const comeBack = useEffectEvent((event: PageTransitionEvent) => {
@@ -85,7 +92,10 @@ export function usePayInvoice({
     const answer = await askForPage(invoiceId, requestId);
     if (answer.kind === "page") {
       requestIds.current.delete(invoiceId);
-      if (answer.page.amountMinor === shownMinor) {
+      // The sums can have changed while the answer was on its way.
+      const shown = shownRef.current?.find(({ id }) => id === invoiceId);
+      const isStillAsked = shown !== undefined && askedOn(shown) === askedOn(invoice);
+      if (isStillAsked && answer.page.amountMinor === shownMinor) {
         // It stays busy: the browser is leaving for the payment page.
         leaveFor(answer.page);
         return;
