@@ -4,6 +4,7 @@ import { api } from "@convex/_generated/api";
 import { useState } from "react";
 import { formatDisplayDateTime } from "@/lib/formatDate";
 import { useSignedInQuery } from "@/lib/portal/signedInQuery";
+import { useMainTablePaging } from "../portalFilterActionsState";
 import { LoadingPanel } from "../workspace/portalAdminHelpers";
 import { Panel } from "../workspace/portalWorkspaceListUi";
 import {
@@ -102,6 +103,8 @@ function AiAnswers({ answers, complete }: { answers: Health["answers"]; complete
 
 export function HealthPanel() {
   const [at] = useState(() => Date.now());
+  // The line below a page about loaded records counts the staff list, which is not on this tab.
+  useMainTablePaging(true);
   const health = useSignedInQuery(api.crm.health.lastWeek, { at });
   if (!health) {
     return <LoadingPanel />;
