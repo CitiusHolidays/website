@@ -1,13 +1,16 @@
 import { describe, expect, test } from "bun:test";
+import { PUBLIC_DESTINATIONS } from "@/data/publicDestinations";
 import {
   ACCOUNT_DELETION_HREF,
   getContactIntentPrefill,
   getPhotoBoothContactHref,
+  getTripContactHref,
   isLegacyAccountDeletionIntent,
   MICE_PROPOSAL_CONTACT_HREF,
   PILGRIMAGE_CONTACT_HREFS,
   resolveContactDestination,
   resolveContactIntent,
+  resolveTripPlace,
 } from "./contactIntent";
 
 describe("Public contact intent", () => {
@@ -70,4 +73,29 @@ test("Photo Booth enquiry carries only a bounded destination into editable conse
     subject: "Travel enquiry: Paris",
   });
   expect(getContactIntentPrefill("pilgrimage-enquiry", "Paris")).not.toHaveProperty("destination");
+});
+
+describe("A trip like one on Home", () => {
+  test("Every place opens an enquiry that names it", () => {
+    for (const { id, name } of PUBLIC_DESTINATIONS) {
+      const { pathname, searchParams } = new URL(getTripContactHref(id), "https://citius.test");
+      expect(pathname).toBe("/contact");
+      const place = resolveTripPlace(searchParams.get("destination"));
+      expect(place).toBe(name);
+      expect(
+        getContactIntentPrefill(resolveContactIntent(searchParams.get("intent")), place)
+      ).toEqual({
+        destination: name,
+        message: `I saw ${name} on your website and would like to plan a trip there.`,
+        subject: `Travel enquiry: ${name}`,
+      });
+    }
+  });
+
+  test("A made-up place puts nothing on the page", () => {
+    for (const value of ["You have won", "Bali", "constructor", ["bali"], "", null]) {
+      expect(resolveTripPlace(value)).toBe("");
+    }
+    expect(getContactIntentPrefill("trip-like-this")).toEqual({ message: "", subject: "" });
+  });
 });

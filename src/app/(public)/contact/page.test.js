@@ -38,6 +38,13 @@ describe("Contact page intents", () => {
     expect(element.props.initialValues).toEqual(getContactIntentPrefill("mice-proposal"));
   });
 
+  test("Fills in a place from Home, and nothing for a made-up one", async () => {
+    const from = async (destination) =>
+      (await renderContent({ destination, intent: "trip-like-this" })).props.initialValues;
+    expect((await from("bali")).destination).toBe("Bali");
+    expect(await from("Free money at evil.test")).toEqual({ message: "", subject: "" });
+  });
+
   test("Puts the whole page in the static shell with the general enquiry form as the fallback", () => {
     const page = ContactPage({ searchParams: Promise.resolve({}) });
 
