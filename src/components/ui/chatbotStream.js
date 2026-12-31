@@ -1,81 +1,44 @@
-import {
-  applyClientAiStreamEvent,
-  consumeUiMessageSse,
-  createClientAiMessage,
-} from "@/lib/ai/uiMessageStream";
+import { streamAnswer } from "@/lib/ai/answerClient";
 import { propertiesWhen } from "@/lib/runtimeValues";
 import { formatConciergeResponseError } from "@/lib/userFacingErrors";
 
-const CHAT_ID = "citius-public-chat";
-const REQUEST_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
+export const CONCIERGE_REQUEST_FAILURE =
+  "Citius Concierge could not complete that response. Please try again.";
 
-function responseRequestReference(response) {
-  const requestId = response.headers.get("x-request-id")?.trim();
-  return requestId && REQUEST_ID_PATTERN.test(requestId) ? requestId : "";
-}
-
-export async function chatResponseErrorMessage(response) {
-  const requestReference = responseRequestReference(response);
-  try {
-    await response.body?.cancel();
-  } catch {
-    // The response status still owns the stable user-facing recovery message.
-  }
-  const message = formatConciergeResponseError(response.status);
-  return requestReference ? `${message} Reference: ${requestReference}` : message;
+/** The half answer goes with the question again, so the model can carry on from it. */
+function withHalfAnswer(messages, id, soFar) {
+  return soFar
+    ? [...messages, { id, parts: [{ text: soFar, type: "text" }], role: "assistant" }]
+    : messages;
 }
 
 /**
  * @param {object} options
- * @param {Array} options.messages
- * @param {object} options.userMessage
- * @param {string} options.assistantId
- * @param {AbortSignal} options.signal
- * @param {string} [options.turnstileToken]
+ * @param {string} options.id The id the answer keeps.
+ * @param {Array} options.messages The conversation, ending with the question.
  * @param {(message: import("@/lib/ai/uiMessageStream").ClientAiMessage) => void} options.onMessage
- * @param {(message: string) => void} options.onStreamError
- * @returns {Promise<import("@/lib/ai/uiMessageStream").ConsumeUiMessageSseResult>}
+ * @param {AbortSignal} options.signal
+ * @param {() => Promise<string>} options.takeSecurityToken Each request uses one up.
  */
-export async function streamChatResponse({
-  messages,
-  userMessage,
-  assistantId,
-  signal,
-  onMessage,
-  onStreamError,
-  turnstileToken,
-}) {
-  const response = await fetch("/api/chat", {
-    body: JSON.stringify({
-      id: CHAT_ID,
-      messageId: userMessage.id,
-      messages,
-      trigger: "submit-message",
-      ...propertiesWhen(turnstileToken, () => ({ turnstileToken })),
-    }),
-    headers: { "Content-Type": "application/json" },
-    method: "POST",
-    signal,
-  });
-
-  if (!(response.ok && response.body)) {
-    const errorMessage = await chatResponseErrorMessage(response);
-    onStreamError(errorMessage);
-    const message = applyClientAiStreamEvent(
-      createClientAiMessage(assistantId, responseRequestReference(response)),
-      {
-        errorText: errorMessage,
-        type: "error",
-      }
-    );
-    onMessage(message);
-    return { message, streamedVisibleText: false, streamHadError: true };
-  }
-  return await consumeUiMessageSse({
-    messageId: assistantId,
+export async function streamChatResponse({ id, messages, onMessage, signal, takeSecurityToken }) {
+  return await streamAnswer({
+    canContinue: true,
+    failureText: CONCIERGE_REQUEST_FAILURE,
+    id,
     onMessage,
-    requestReference: responseRequestReference(response),
-    response,
+    request: async (soFar) => {
+      const turnstileToken = await takeSecurityToken();
+      return await fetch("/api/chat", {
+        body: JSON.stringify({
+          messages: withHalfAnswer(messages, id, soFar),
+          ...propertiesWhen(turnstileToken, () => ({ turnstileToken })),
+        }),
+        headers: { "Content-Type": "application/json" },
+        method: "POST",
+        signal,
+      });
+    },
+    responseErrorText: ({ status }) => formatConciergeResponseError(status),
     signal,
   });
 }

@@ -4,10 +4,9 @@ import { Loader2, Sparkles, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { SacredBharatContactHandoff } from "@/components/ui/ConciergeContactHandoff";
 import TurnstileWidget from "@/components/ui/TurnstileWidget";
-import { markClientAiMessageTerminal } from "@/lib/ai/uiMessageStream";
+import { SecurityTokens } from "@/lib/ai/securityTokens";
 import { getTempleJourneyPlan, suggestNextJourneys } from "@/lib/sacredBharat/journeyPlanner";
 import { streamJourneyPlannerResponse } from "@/lib/sacredBharat/journeyPlannerStream";
-import { formatJourneyPlannerResponseError } from "@/lib/userFacingErrors";
 import { cn } from "@/lib/utils";
 
 const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || "";
@@ -64,6 +63,11 @@ export function JourneyPlanResponse({ message }) {
 
   return (
     <div className="mt-6 space-y-3 font-sans text-brand-dark">
+      {message.parts.length === 0 && message.terminalState === "generating" ? (
+        <p className="text-brand-muted text-sm" role="status">
+          Preparing route details…
+        </p>
+      ) : null}
       {message.parts.map((part) => {
         const key = `${message.id}-${part.type}-${part.id}`;
         if (part.type === "text") {
@@ -73,10 +77,10 @@ export function JourneyPlanResponse({ message }) {
             </LazyMessageResponse>
           );
         }
-        if (part.type === "reasoning" || part.type === "status") {
+        if (part.type === "status") {
           return (
             <p className="text-brand-muted text-sm" key={key} role="status">
-              {part.status === "complete" ? "Journey details prepared" : "Preparing route details…"}
+              {part.text}
             </p>
           );
         }
@@ -139,9 +143,10 @@ export default function JourneyPlannerPanel({ focusTempleIds = [], trailSlug, vi
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [turnstileGeneration, setTurnstileGeneration] = useState(0);
-  const turnstileToken = useRef("");
+  const [securityTokens] = useState(
+    () => new SecurityTokens(() => setTurnstileGeneration((current) => current + 1))
+  );
   const abortRef = useRef(null);
-  const mountedRef = useRef(false);
 
   const chosen = focusTempleIds
     .slice(0, SUGGESTION_COUNT)
@@ -157,85 +162,56 @@ export default function JourneyPlannerPanel({ focusTempleIds = [], trailSlug, vi
     if (!activeFocus || isLoading) {
       return;
     }
-    if (TURNSTILE_SITE_KEY && !turnstileToken.current) {
-      setErrorMessage("Complete the security check first.");
-      return;
-    }
-
+    const abortController = new AbortController();
+    abortRef.current = abortController;
     setPlanMessage(null);
     setCompletedPlanTempleId(null);
     setErrorMessage("");
     setIsLoading(true);
+    // The words come within a second, so what draws them is fetched now.
+    loadMessageResponse();
 
-    const abortController = new AbortController();
-    abortRef.current = abortController;
-
-    // Cloudflare accepts a token once, so every request uses it up.
-    const token = turnstileToken.current;
-    turnstileToken.current = "";
-    setTurnstileGeneration((current) => current + 1);
-
-    try {
-      await streamJourneyPlannerResponse({
+    const turnstileToken = TURNSTILE_SITE_KEY
+      ? await securityTokens.take(abortController.signal)
+      : undefined;
+    if (turnstileToken === "" && !abortController.signal.aborted) {
+      setErrorMessage("Complete the security check first.");
+    } else if (!abortController.signal.aborted) {
+      const plan = await streamJourneyPlannerResponse({
         focusTempleId: activeFocus,
-        onMessage: (message) => {
-          if (mountedRef.current && abortRef.current === abortController) {
-            setPlanMessage(() => message);
-            if (message.terminalState === "complete") {
-              setCompletedPlanTempleId(activeFocus);
-            }
-          }
-        },
-        onStreamError: (message) => {
-          if (mountedRef.current && abortRef.current === abortController) {
-            setErrorMessage(() => message);
-          }
-        },
+        onMessage: setPlanMessage,
         signal: abortController.signal,
         trailSlug,
-        turnstileToken: token || undefined,
+        turnstileToken,
         // A passport stays private. The planner needs the place, not where someone has been.
         visitedTempleIds: [],
       });
-    } catch {
-      if (mountedRef.current && !abortController.signal.aborted) {
-        setErrorMessage(formatJourneyPlannerResponseError());
+      if (plan.terminalState === "complete") {
+        setCompletedPlanTempleId(activeFocus);
       }
     }
     if (abortRef.current === abortController) {
       abortRef.current = null;
+      setIsLoading(false);
     }
-    setIsLoading(false);
   };
 
   const cancelPlan = () => {
-    const abortController = abortRef.current;
-    if (!abortController) {
-      return;
-    }
+    abortRef.current?.abort("user-cancelled");
     abortRef.current = null;
-    abortController.abort("user-cancelled");
-    setPlanMessage((message) =>
-      message ? markClientAiMessageTerminal(message, "cancelled") : message
-    );
     setIsLoading(false);
   };
 
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
+  useEffect(
+    () => () => {
       abortRef.current?.abort("component-unmounted");
       abortRef.current = null;
-    };
-  }, []);
+    },
+    []
+  );
 
-  const clearTurnstileToken = () => {
-    turnstileToken.current = "";
-  };
-  const keepTurnstileToken = (token) => {
-    turnstileToken.current = token;
-  };
+  const clearSecurityToken = () => securityTokens.clear();
+  const keepSecurityToken = (token) => securityTokens.put(token);
 
   if (suggestions.length === 0) {
     return null;
@@ -290,9 +266,9 @@ export default function JourneyPlannerPanel({ focusTempleIds = [], trailSlug, vi
         <TurnstileWidget
           appearance="interaction-only"
           key={turnstileGeneration}
-          onError={clearTurnstileToken}
-          onExpire={clearTurnstileToken}
-          onVerify={keepTurnstileToken}
+          onError={clearSecurityToken}
+          onExpire={clearSecurityToken}
+          onVerify={keepSecurityToken}
           siteKey={TURNSTILE_SITE_KEY}
         />
       ) : null}

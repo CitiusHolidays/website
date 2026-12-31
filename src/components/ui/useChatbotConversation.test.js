@@ -26,6 +26,17 @@ describe("Chat history persistence bounds", () => {
     ]);
     expect(longMessage[0]?.parts[0].text).toHaveLength(8000);
   });
+
+  test("Keeps words and errors, and drops the tool and progress parts older chats hold", () => {
+    const parts = ["tool", "status", "reasoning", "text", "error"].map((type) => ({
+      id: type,
+      text: type,
+      type,
+    }));
+    expect(
+      boundStoredMessages([{ id: "old", parts, role: "assistant" }])[0].parts.map(({ id }) => id)
+    ).toEqual(["text", "error"]);
+  });
 });
 
 describe("What a question sends to the server", () => {

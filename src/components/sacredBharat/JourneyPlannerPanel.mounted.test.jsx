@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { act } from "react";
+import { until } from "@/components/portal/portalTestWaits";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   url: "https://citiusholidays.com/sacred-bharat",
@@ -21,11 +22,11 @@ beforeAll(async () => {
       requests.push(request);
       const message = {
         id: "journey-planner-test",
-        parts: [{ id: "status-1", status: "complete", type: "status" }],
+        parts: [{ id: "answer", text: "Day one in Purang", type: "text" }],
         terminalState: "complete",
       };
       onMessage(message);
-      return { message, streamedVisibleText: true, streamHadError: false };
+      return Promise.resolve(message);
     },
   }));
   ({ createRoot } = await import("react-dom/client"));
@@ -55,7 +56,7 @@ describe("Mounted Sacred Bharat Journey Planner handoff", () => {
       await Promise.resolve();
     });
 
-    expect(container.textContent).toContain("Journey details prepared");
+    await until(() => container.textContent.includes("Day one in Purang"));
     // The page promises that a passport is not sent.
     expect(requests).toMatchObject([{ focusTempleId: "kailash-mansarovar", visitedTempleIds: [] }]);
     const handoffButton = [...container.querySelectorAll("button")].find((button) =>

@@ -1,18 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import {
-  applyClientAiStreamEvent,
-  createClientAiMessage,
-  markClientAiMessageTerminal,
-} from "@/lib/ai/uiMessageStream";
-import { isRuntimeFunction, isRuntimeObject, isRuntimeString } from "../../lib/runtimeValues";
+import { createClientAiMessage } from "@/lib/ai/uiMessageStream";
+import { isRuntimeObject, isRuntimeString } from "../../lib/runtimeValues";
 import { streamChatResponse } from "./chatbotStream";
 
-const CONCIERGE_REQUEST_FAILURE =
-  "Citius Concierge could not complete that response. Please try again.";
 const CONCIERGE_SECURITY_PENDING = "Complete the security check before asking Citius Concierge.";
 
+/** The parts worth keeping. Older saved chats also hold tool and progress parts nothing draws now. */
+const KEPT_PART_TYPES = new Set(["error", "text"]);
 const CHAT_HISTORY_KEY = "citius-chat-history:v5";
 const MAX_STORED_MESSAGES = 20;
 const MAX_STORED_PART_CHARS = 8000;
@@ -58,11 +54,15 @@ export function boundStoredMessages(messages) {
     ...message,
     parts: Array.isArray(message.parts)
       ? message.parts.flatMap((part) => {
-          if (!(part && isRuntimeObject(part))) {
+          if (
+            !(
+              part &&
+              isRuntimeObject(part) &&
+              KEPT_PART_TYPES.has(part.type) &&
+              isRuntimeString(part.text)
+            )
+          ) {
             return [];
-          }
-          if (!isRuntimeString(part.text)) {
-            return [part];
           }
           return [{ ...part, text: part.text.slice(0, MAX_STORED_PART_CHARS) }];
         })
@@ -102,7 +102,6 @@ function loadStoredMessages() {
               {
                 ...message,
                 parts,
-                requestId: message.requestId || message.id,
                 terminalState: restoredAssistantTerminalState(message),
               },
             ];
@@ -137,166 +136,76 @@ function createUserMessage(text) {
   };
 }
 
-export function useChatbotConversation({
-  getTurnstileToken,
-  onTurnstileConsumed,
-  turnstileRequired = false,
-} = {}) {
-  const messagesContainerRef = useRef(null);
-  const abortControllerRef = useRef(null);
-  const mountedRef = useRef(false);
+/**
+ * The conversation: what was asked, the answer as it is drawn, and what the visitor can do about it.
+ *
+ * @param {{ takeSecurityToken?: (signal: AbortSignal) => Promise<string>, turnstileRequired?: boolean }} options
+ */
+export function useChatbotConversation({ takeSecurityToken, turnstileRequired = false } = {}) {
+  const activeRequest = useRef(null);
+  const latestMessages = useRef(null);
   const [messages, setMessages] = useState(loadStoredMessages);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  const [inputRows, setInputRows] = useState(1);
   const [errorMessage, setErrorMessage] = useState("");
+  const inputRows = Math.min(Math.max(1, input.split("\n").length), 3);
 
-  const updateMessages = (updater) => {
-    setMessages((previous) => (isRuntimeFunction(updater) ? updater(previous) : updater));
-  };
+  const handleInputChange = (event) => setInput(event.target.value);
 
-  const handleInputChange = (e) => {
-    const { value } = e.target;
-    setInput(value);
-    const lines = value.split("\n").length;
-    setInputRows(Math.min(Math.max(1, lines), 3));
-  };
-
-  const currentTurnstileToken = () => getTurnstileToken?.() || "";
-
-  const runRequest = async (requestMessages, userMessage, providedTurnstileToken) => {
-    if (abortControllerRef.current) {
+  const ask = async (question) => {
+    if (activeRequest.current) {
       return;
     }
-    const turnstileToken = providedTurnstileToken || currentTurnstileToken();
-    if (turnstileRequired && !turnstileToken) {
-      setErrorMessage(CONCIERGE_SECURITY_PENDING);
-      return;
-    }
-    const assistantId = `assistant-${crypto.randomUUID()}`;
-    const assistantMessage = createClientAiMessage(assistantId);
-    setMessages([...requestMessages, assistantMessage]);
+    const controller = new AbortController();
+    const id = `assistant-${crypto.randomUUID()}`;
+    activeRequest.current = controller;
+    setMessages([...question, createClientAiMessage(id)]);
     setErrorMessage("");
     setIsLoading(true);
 
-    const abortController = new AbortController();
-    const activeRequest = { assistantId, controller: abortController };
-    abortControllerRef.current = activeRequest;
-
-    const finishRequest = () => {
-      if (abortControllerRef.current === activeRequest) {
-        abortControllerRef.current = null;
-      }
-      if (mountedRef.current) {
-        setIsLoading(false);
-      }
-    };
-
-    const result = await streamChatResponse({
-      assistantId,
-      messages: messagesToSend(requestMessages),
-      onMessage: (nextAssistantMessage) => {
-        if (!(mountedRef.current && abortControllerRef.current === activeRequest)) {
-          return;
-        }
-        setMessages((currentMessages) => {
-          const existingIndex = currentMessages.findIndex(
-            (message) =>
-              message.requestId === assistantId ||
-              message.id === assistantId ||
-              message.id === nextAssistantMessage.id
-          );
-          if (existingIndex < 0) {
-            return currentMessages;
-          }
-          const nextMessages = [...currentMessages];
-          nextMessages[existingIndex] = nextAssistantMessage;
-          return nextMessages;
-        });
+    let missedSecurityCheck = false;
+    await streamChatResponse({
+      id,
+      messages: messagesToSend(question),
+      onMessage: (message) => {
+        // After Stop the last change still arrives here, with the words that were on screen.
+        setMessages((current) => current.map((entry) => (entry.id === id ? message : entry)));
       },
-      onStreamError: (message) => {
-        if (mountedRef.current && abortControllerRef.current === activeRequest) {
-          setErrorMessage(() => message);
+      signal: controller.signal,
+      takeSecurityToken: async () => {
+        const token = (await takeSecurityToken?.(controller.signal)) || "";
+        if (turnstileRequired && !token && !controller.signal.aborted) {
+          missedSecurityCheck = true;
+          controller.abort("security-check-missing");
         }
+        return token;
       },
-      signal: abortController.signal,
-      turnstileToken,
-      userMessage,
-    }).catch((error) => {
-      if (mountedRef.current && abortControllerRef.current === activeRequest) {
-        const terminalState = abortController.signal.aborted ? "cancelled" : "failed";
-        setMessages((currentMessages) =>
-          currentMessages.map((message) => {
-            if (message.requestId !== assistantId) {
-              return message;
-            }
-            if (terminalState === "cancelled") {
-              return markClientAiMessageTerminal(message, terminalState);
-            }
-            return applyClientAiStreamEvent(message, {
-              errorText: CONCIERGE_REQUEST_FAILURE,
-              type: "error",
-            });
-          })
-        );
-        if (!abortController.signal.aborted) {
-          console.error("Error sending message:", error);
-          setErrorMessage(CONCIERGE_REQUEST_FAILURE);
-        }
-      }
-      return null;
     });
 
-    if (
-      mountedRef.current &&
-      abortControllerRef.current === activeRequest &&
-      result &&
-      !result.streamedVisibleText &&
-      !result.streamHadError &&
-      result.message.terminalState === "complete"
-    ) {
-      setErrorMessage(CONCIERGE_REQUEST_FAILURE);
+    if (missedSecurityCheck) {
+      setMessages(question);
+      setErrorMessage(CONCIERGE_SECURITY_PENDING);
     }
-
-    finishRequest();
-    if (turnstileToken) {
-      onTurnstileConsumed?.();
+    if (activeRequest.current === controller) {
+      activeRequest.current = null;
+      setIsLoading(false);
     }
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleSubmit = async (event) => {
+    event.preventDefault();
     const text = input.trim();
     if (!text || isLoading) {
       return;
     }
-    const turnstileToken = currentTurnstileToken();
-    if (turnstileRequired && !turnstileToken) {
-      setErrorMessage(CONCIERGE_SECURITY_PENDING);
-      return;
-    }
-
-    const userMessage = createUserMessage(text);
-    const requestMessages = [...messages, userMessage];
     setInput("");
-    setInputRows(1);
-    await runRequest(requestMessages, userMessage, turnstileToken);
+    await ask([...messages, createUserMessage(text)]);
   };
 
   const cancelActiveRequest = () => {
-    const activeRequest = abortControllerRef.current;
-    if (!activeRequest) {
-      return;
-    }
-    abortControllerRef.current = null;
-    activeRequest.controller.abort("user-cancelled");
-    setMessages((currentMessages) =>
-      currentMessages.map((message) =>
-        message.requestId === activeRequest.assistantId
-          ? markClientAiMessageTerminal(message, "cancelled")
-          : message
-      )
-    );
+    const controller = activeRequest.current;
+    activeRequest.current = null;
+    controller?.abort("user-cancelled");
     setIsLoading(false);
   };
 
@@ -306,57 +215,34 @@ export function useChatbotConversation({
     setErrorMessage("");
   };
 
-  const rerunLastResponse = async (terminalStates) => {
-    if (isLoading) {
-      return;
+  /** Asks the last question again, in place of its answer. */
+  const answerAgain = async () => {
+    const lastQuestion = messages.findLastIndex(({ role }) => role === "user");
+    if (lastQuestion >= 0 && !isLoading) {
+      await ask(messages.slice(0, lastQuestion + 1));
     }
-    const terminalStateSet = new Set(terminalStates);
-    const assistantIndex = messages.findLastIndex(
-      (message) => message.role === "assistant" && terminalStateSet.has(message.terminalState)
-    );
-    if (assistantIndex !== messages.length - 1) {
-      return;
-    }
-    const userMessage = messages
-      .slice(0, assistantIndex)
-      .findLast((message) => message.role === "user");
-    if (!userMessage) {
-      return;
-    }
-    await runRequest(messages.slice(0, assistantIndex), userMessage);
   };
 
-  const retryLastResponse = async () =>
-    await rerunLastResponse(["cancelled", "failed", "interrupted"]);
-
-  const regenerateLastResponse = async () =>
-    await rerunLastResponse(["complete", "cancelled", "failed", "interrupted"]);
+  // Written when an answer is done and when the page is left, never while words are appearing.
+  useEffect(() => {
+    latestMessages.current = messages;
+    if (!isLoading) {
+      persistMessages(messages);
+    }
+  }, [isLoading, messages]);
 
   useEffect(() => {
-    persistMessages(messages);
-  }, [messages]);
-
-  useEffect(() => {
-    mountedRef.current = true;
+    const keep = () => persistMessages(latestMessages.current ?? []);
+    window.addEventListener("pagehide", keep);
     return () => {
-      mountedRef.current = false;
-      abortControllerRef.current?.controller.abort("component-unmounted");
-      abortControllerRef.current = null;
+      window.removeEventListener("pagehide", keep);
+      activeRequest.current?.abort("component-unmounted");
+      activeRequest.current = null;
     };
   }, []);
 
-  useEffect(() => {
-    if (!messagesContainerRef.current) {
-      return;
-    }
-    requestAnimationFrame(() => {
-      if (messagesContainerRef.current) {
-        messagesContainerRef.current.scrollTop = messagesContainerRef.current.scrollHeight;
-      }
-    });
-  });
-
   return {
+    answerAgain,
     cancelActiveRequest,
     clearConversation,
     errorMessage,
@@ -366,10 +252,6 @@ export function useChatbotConversation({
     inputRows,
     isLoading,
     messages,
-    messagesContainerRef,
-    regenerateLastResponse,
-    retryLastResponse,
     setInput,
-    updateMessages,
   };
 }
