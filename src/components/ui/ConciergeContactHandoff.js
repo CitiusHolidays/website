@@ -19,8 +19,10 @@ const CONCIERGE_HANDOFF_EASE = [0.22, 1, 0.36, 1];
 
 // The Concierge panel restyles the shared handoff fields from its container, so the Sacred Bharat
 // surface keeps its own field treatment.
+// Its gaps are tight because the whole form, with the security box and the button, has to fit in the
+// window of a phone.
 const CONCIERGE_FIELD_CLASSES =
-  "[&_form]:px-2 [&_form]:pb-3 [&_label]:text-public-ink [&_input:not([type=checkbox])]:rounded-xl [&_input:not([type=checkbox])]:border-0 [&_input:not([type=checkbox])]:bg-public-surface [&_input:not([type=checkbox])]:shadow-[0_0_0_1px_color-mix(in_oklch,var(--color-public-ink)_12%,transparent)] [&_input:not([type=checkbox])]:focus-visible:shadow-[0_0_0_2px_color-mix(in_oklch,var(--color-public-blue)_55%,transparent)] [&_input:not([type=checkbox])]:focus-visible:outline-none [&_input[type=checkbox]]:accent-public-blue";
+  "[&_form]:mt-1 [&_form]:px-2 [&_form]:pb-0 [&_form]:space-y-1 [&_form>button]:mt-0.5 [&_form_.grid]:gap-y-0.5 [&_form_label>input:not([type=checkbox])]:mt-0.5 [&_form>p:first-child]:leading-4 [&_form>p:first-child>span]:mt-0 [&_label]:text-public-ink [&_input:not([type=checkbox])]:rounded-xl [&_input:not([type=checkbox])]:border-0 [&_input:not([type=checkbox])]:bg-public-surface [&_input:not([type=checkbox])]:shadow-[0_0_0_1px_color-mix(in_oklch,var(--color-public-ink)_12%,transparent)] [&_input:not([type=checkbox])]:focus-visible:shadow-[0_0_0_2px_color-mix(in_oklch,var(--color-public-blue)_55%,transparent)] [&_input:not([type=checkbox])]:focus-visible:outline-none [&_input[type=checkbox]]:accent-public-blue";
 
 export const CONCIERGE_HANDOFF_LAYOUT_SPRING = {
   damping: 33.161_255_787_892_26,
@@ -492,6 +494,7 @@ function useTripFromTalk(hasTalk, readTalk) {
 function InboundContactHandoff({
   destination,
   hasTalk = false,
+  onOpenChange,
   readTalk,
   sacredBharatContext,
   source,
@@ -502,6 +505,8 @@ function InboundContactHandoff({
   const isSacredBharat = source === "Sacred Bharat";
   const defaultDestination = destination ?? contextDescription?.destination ?? "";
   const [expanded, setExpanded] = useState(false);
+  // From opening until the form has faded out, it lies over the talk.
+  const [isOverTalk, setIsOverTalk] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
   const [typed, setTyped] = useState(initialForm);
   const { fillIn, forget, isFilledIn, listen } = useTripFromTalk(hasTalk, readTalk);
@@ -525,9 +530,12 @@ function InboundContactHandoff({
     if (nextExpanded) {
       formLoadedAt.current = Date.now();
       listen(typed);
+      setIsOverTalk(!isSacredBharat);
     }
     setExpanded(nextExpanded);
+    onOpenChange?.(nextExpanded);
   };
+  const stopCoveringTalk = () => setIsOverTalk(false);
   const updateField = (event) => {
     const { checked, name, type, value } = event.target;
     setTyped((current) => ({ ...current, [name]: type === "checkbox" ? checked : value }));
@@ -623,7 +631,11 @@ function InboundContactHandoff({
       className={
         isSacredBharat
           ? "shrink-0 rounded-[1.75rem] bg-white p-1.5 shadow-[0_0_0_1px_rgb(15_23_42_/_0.1)] [&_form]:px-3 [&_form]:pb-3 [&_input:not([type=checkbox])]:min-h-11 [&_input:not([type=checkbox])]:text-base"
-          : `${CONCIERGE_FIELD_CLASSES} max-h-[55dvh] min-h-0 shrink overflow-y-auto overscroll-contain px-3 pt-1 pb-0.5 sm:px-4`
+          : `${CONCIERGE_FIELD_CLASSES} px-3 pt-1 pb-0.5 sm:px-4 ${
+              isOverTalk
+                ? "absolute inset-0 z-[1] overflow-y-auto overscroll-contain bg-public-paper"
+                : ""
+            }`
       }
       layout={shouldReduceMotion ? false : "position"}
       transition={CONCIERGE_HANDOFF_LAYOUT_SPRING}
@@ -675,7 +687,7 @@ function InboundContactHandoff({
       <p aria-live="polite" className="sr-only">
         {expanded && isFilledIn ? FILLED_IN : ""}
       </p>
-      <AnimatePresence initial={false}>
+      <AnimatePresence initial={false} onExitComplete={stopCoveringTalk}>
         {expanded ? (
           <HandoffFormPresence key="contact-form" motion={disclosureMotion}>
             <InboundHandoffForm
@@ -703,15 +715,20 @@ function InboundContactHandoff({
 const NO_TALK = Object.freeze([]);
 
 /** Nothing of the talk is sent: the visitor's own words only fill in the fields, in this browser. */
-export function ConciergeContactHandoff({ messages = NO_TALK }) {
+export function ConciergeContactHandoff({ messages = NO_TALK, onOpenChange }) {
   return (
-    <InboundContactHandoff
-      hasTalk={messages.length > 0}
-      readTalk={() => tripFromTalk(messages, localToday())}
-      source="Citius Concierge"
-      successMessage="Request received. A Citius travel specialist will contact you."
-      triggerLabel="Ask Citius to contact me"
-    />
+    // As high as the closed button, also while the open form lies over the talk: the talk keeps its
+    // size, so it is where it was when the form closes, and an answer that arrives moves nothing.
+    <div className="h-[2.625rem] shrink-0">
+      <InboundContactHandoff
+        hasTalk={messages.length > 0}
+        onOpenChange={onOpenChange}
+        readTalk={() => tripFromTalk(messages, localToday())}
+        source="Citius Concierge"
+        successMessage="Request received. A Citius travel specialist will contact you."
+        triggerLabel="Ask Citius to contact me"
+      />
+    </div>
   );
 }
 

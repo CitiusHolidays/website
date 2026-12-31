@@ -95,6 +95,7 @@ function chatPanelHeightClass(isMinimized, avoidsMobileBottomBar) {
 
 export function ChatbotWindow({ avoidsMobileBottomBar = false, isOpen, onClose, openerRef }) {
   const [isMinimized, setIsMinimized] = useState(false);
+  const [isFormOpen, setIsFormOpen] = useState(false);
   const shouldReduceMotion = !!useReducedMotion();
   const closeButtonRef = useRef(null);
   const announcedTerminalKeys = useRef(new Set());
@@ -136,7 +137,11 @@ export function ChatbotWindow({ avoidsMobileBottomBar = false, isOpen, onClose, 
       onClose();
     }
   };
-  const toggleMinimized = () => setIsMinimized((current) => !current);
+  const toggleMinimized = () => {
+    setIsMinimized((current) => !current);
+    // The form is not kept while the window is folded.
+    setIsFormOpen(false);
+  };
   const handleClear = () => {
     announcedTerminalKeys.current.clear();
     clearConversation();
@@ -186,27 +191,31 @@ export function ChatbotWindow({ avoidsMobileBottomBar = false, isOpen, onClose, 
 
       {isMinimized ? null : (
         <div className="flex min-h-0 flex-1 flex-col">
-          <div
-            className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain"
-            onScroll={handleScroll}
-            ref={attach}
-          >
+          {/* The open contact form fills this part and lies over the talk, above the box to type in. */}
+          <div className="relative flex min-h-0 flex-1 flex-col">
             <div
-              className={
-                messages.length === 0 ? "flex min-h-full flex-col" : "px-4 pt-2 pb-6 sm:px-5"
-              }
+              className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain"
+              inert={isFormOpen}
+              onScroll={handleScroll}
+              ref={attach}
             >
-              {messages.length === 0 ? <ChatbotSuggestions onSelectPrompt={setInput} /> : null}
-              <ChatbotMessageList
-                errorMessage={errorMessage}
-                isLoading={isLoading}
-                messages={messages}
-                onAnswerAgain={askAgain}
-              />
+              <div
+                className={
+                  messages.length === 0 ? "flex min-h-full flex-col" : "px-4 pt-2 pb-6 sm:px-5"
+                }
+              >
+                {messages.length === 0 ? <ChatbotSuggestions onSelectPrompt={setInput} /> : null}
+                <ChatbotMessageList
+                  errorMessage={errorMessage}
+                  isLoading={isLoading}
+                  messages={messages}
+                  onAnswerAgain={askAgain}
+                />
+              </div>
             </div>
-          </div>
 
-          <ConciergeContactHandoff messages={messages} />
+            <ConciergeContactHandoff messages={messages} onOpenChange={setIsFormOpen} />
+          </div>
           {TURNSTILE_SITE_KEY ? (
             <div className="pointer-events-auto absolute inset-x-2 bottom-20 z-10 flex justify-center">
               <TurnstileWidget

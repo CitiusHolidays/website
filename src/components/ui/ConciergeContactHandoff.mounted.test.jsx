@@ -166,8 +166,12 @@ describe("Concierge contact handoff", () => {
     await act(async () => toggle.click());
     expect(toggle.getAttribute("aria-controls")).toBe(view.container.querySelector("form").id);
     expect(view.container.textContent).toContain("Your Concierge conversation is not attached.");
-    expect(view.container.firstElementChild.className).toContain("overflow-y-auto");
-    expect(view.container.firstElementChild.className).toContain("max-h-[55dvh]");
+    // Open, it lies over the whole talk and scrolls by itself; its place in the window stays as high as
+    // the closed button, so nothing beside it moves.
+    const place = view.container.firstElementChild;
+    expect(place.className).toContain("h-[2.625rem]");
+    expect(place.firstElementChild.className).toContain("absolute inset-0");
+    expect(place.firstElementChild.className).toContain("overflow-y-auto");
 
     const form = view.container.querySelector("form");
     await act(async () =>
@@ -566,5 +570,22 @@ describe("The Concierge form filled in from the talk", () => {
     expect(form.field("destination").value).toBe("");
     expect(form.words()).toBe("");
     await act(async () => form.root.unmount());
+  });
+
+  test("Stays as it is while the talk goes on behind it, and tells the window when it opens and closes", async () => {
+    const opened = [];
+    const first = said("We want to visit Kerala");
+    const render = (messages) => (
+      <ConciergeContactHandoff messages={messages} onOpenChange={(isOpen) => opened.push(isOpen)} />
+    );
+    const view = await mount(render(first));
+    const toggle = view.container.querySelector("button[aria-expanded]");
+    await act(async () => toggle.click());
+    const before = view.container.innerHTML;
+    await act(async () => view.root.render(render([...first, answer("Kerala, or Goa and Bali.")])));
+    expect(view.container.innerHTML).toBe(before);
+    await act(async () => toggle.click());
+    expect(opened).toEqual([true, false]);
+    await act(async () => view.root.unmount());
   });
 });
