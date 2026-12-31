@@ -8,6 +8,9 @@ const META = "text-[length:var(--portal-meta-size)] text-brand-muted";
 
 /** How far the travellers and the money are. Each row opens the list of what is still missing. */
 export function HomeReadiness({ note, rows }) {
+  if (!rows.length) {
+    return <HomeEmptyLine>No travellers to prepare yet.</HomeEmptyLine>;
+  }
   return (
     <HomeSection note={note} title="Operations readiness">
       <ul className="mt-2 divide-y divide-brand-border">

@@ -161,6 +161,7 @@ function buildTicketRows({ blocks, dateRange, summary }) {
   ];
 }
 
+/** A number with a block of its own on this home is not repeated in the queues. */
 export function buildQueueRows({ blocks, dateRange, has, summary }) {
   const rooming = summary.progress?.rooming;
   return [
@@ -170,25 +171,27 @@ export function buildQueueRows({ blocks, dateRange, has, summary }) {
       partial: isPartial(summary, "jobCardsPending"),
       value: summary.metrics.jobCardsPending ?? 0,
     },
-    has(P.VIEW_CONTRACTING) && {
-      href: buildFigureHref("withContracting", dateRange),
-      label: "Proposal with Contracting",
-      partial: isPartial(summary, "proposalsWithContracting"),
-      value: summary.departmentWorkflow?.find((item) => item.label.startsWith("Contracting"))
-        ?.value,
-    },
+    has(P.VIEW_CONTRACTING) &&
+      !blocks.has("workflow") && {
+        href: buildFigureHref("withContracting", dateRange),
+        label: "Proposal with Contracting",
+        partial: isPartial(summary, "proposalsWithContracting"),
+        value: summary.departmentWorkflow?.find((item) => item.label.startsWith("Contracting"))
+          ?.value,
+      },
     has(P.VIEW_VISA) && {
       href: buildFigureHref("visaPending", dateRange),
       label: "Visa Follow-ups",
       partial: isPartial(summary, "visaPending"),
       value: summary.metrics.visaPending,
     },
-    has(P.VIEW_OPERATIONS) && {
-      href: buildFigureHref("travellersWithoutHotel", dateRange),
-      label: "Rooming Follow-ups",
-      partial: isPartial(summary, "travellers"),
-      value: (rooming?.total ?? 0) - (rooming?.done ?? 0),
-    },
+    has(P.VIEW_OPERATIONS) &&
+      !blocks.has("readiness") && {
+        href: buildFigureHref("travellersWithoutHotel", dateRange),
+        label: "Rooming Follow-ups",
+        partial: isPartial(summary, "travellers"),
+        value: (rooming?.total ?? 0) - (rooming?.done ?? 0),
+      },
     has(P.VIEW_FINANCE) &&
       has(P.VIEW_APPROVALS) &&
       !blocks.has("decisions") && {
@@ -236,7 +239,8 @@ export function buildReadinessRows({ dateRange, has, summary }) {
     has(P.VIEW_FINANCE) && { isMoney: true, label: "Payment received", part: "payment" },
   ].flatMap((row) => {
     const progress = row && summary.progress?.[row.part];
-    if (!progress) {
+    // Nothing to prepare yet: no traveller, or no invoice.
+    if (!progress?.total) {
       return [];
     }
     const { done, percent, total } = progress;

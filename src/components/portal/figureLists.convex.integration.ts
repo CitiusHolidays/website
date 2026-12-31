@@ -506,13 +506,12 @@ describe("Every number that is a link opens a list of exactly the records it cou
 /** What an administrator's numbers must hold, written out by hand from the made-up records. */
 const BY_HAND = {
   "Active queries": 126,
+  "Contracting: in progress": 36,
   "Departures in 30 days": 24,
   "Open job cards": 48,
   Outstanding: 12,
   // Of the five travellers of each of the four trips.
   Passports: 16,
-  "Proposal with Contracting": 36,
-  "Rooming Follow-ups": 12,
   Rooms: 12,
   "Ticket Dashboard FIT tickets": 28,
   "Tickets with a refund pending or cancelled": 24,
