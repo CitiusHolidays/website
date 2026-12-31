@@ -4,13 +4,7 @@
  */
 
 import { CIRCUITS } from "../../src/data/sacredBharat/circuits";
-import { resolveSiteId } from "../../src/lib/sacredBharat/catalogue";
 import { levelForPoints, scorePassport, visitedSites } from "../../src/lib/sacredBharat/scoring";
-
-/** Today's id for a saved one. An id that was never ours is left as it was saved. */
-export function resolveCanonicalTempleId(templeId: string): string {
-  return resolveSiteId(templeId) ?? templeId;
-}
 
 export function normalizeVisitedSet(templeIds: string[]): Set<string> {
   return visitedSites(templeIds);

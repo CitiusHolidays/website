@@ -18,7 +18,9 @@ import {
   makeInviteCode,
   normalizeInviteCode,
 } from "./lib/sacredBharatInvites";
+import { publicNameOf } from "./lib/sacredBharatLeaderboard";
 import { computeProgressSummary } from "./lib/sacredBharatScoring";
+import { loadVisits } from "./lib/sacredBharatVisits";
 
 const now = () => Date.now();
 
@@ -35,44 +37,21 @@ async function mutationIdentity(ctx: MutationCtx, identity: UserIdentity) {
   return { authUserId, identityIds: await authorizedCustomerIdentityIds(ctx, identity) };
 }
 
-async function buildGroupMemberSummary(ctx: QueryCtx, authUserId: string) {
-  const materialized = await ctx.db
-    .query("sacredBharatLeaderboardSummaries")
-    .withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId))
-    .unique();
-  if (materialized) {
-    return {
-      authUserId,
-      badges: [],
-      displayName: materialized.displayName,
-      levelTitle: materialized.levelTitle,
-      score: materialized.score,
-      slug: materialized.passportSlug,
-      templeCount: materialized.templeCount,
-    };
-  }
-  const [passport, profile, visits] = await Promise.all([
-    ctx.db
-      .query("sacredBharatProfiles")
-      .withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId))
-      .unique(),
-    ctx.db
-      .query("userProfiles")
-      .withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId))
-      .unique(),
-    ctx.db
-      .query("sacredBharatVisits")
-      .withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId))
-      .collect(),
+async function buildGroupMemberSummary(
+  ctx: QueryCtx,
+  { _id: memberId, authUserId }: Doc<"sacredBharatGroupMembers">
+) {
+  const [displayName, visits] = await Promise.all([
+    publicNameOf(ctx, authUserId),
+    loadVisits(ctx, [authUserId]),
   ]);
   const progress = computeProgressSummary(visits.map((visit) => visit.templeId));
   return {
     authUserId,
-    badges: [],
-    displayName: passport?.displayName || profile?.name || "Sacred Yatri",
+    displayName,
     levelTitle: progress.levelTitle,
+    memberId,
     score: progress.score,
-    slug: passport?.isPublic ? passport.slug : null,
     templeCount: progress.templeCount,
   };
 }
@@ -360,7 +339,7 @@ export async function getGroupLeaderboardHandler(ctx: QueryCtx, args: { groupId:
     throw new ConvexError("GROUP_MEMBER_LIMIT_REPAIR_REQUIRED");
   }
   const summaries = await Promise.all(
-    members.map((member) => buildGroupMemberSummary(ctx, member.authUserId))
+    members.map((member) => buildGroupMemberSummary(ctx, member))
   );
   summaries.sort(
     (left, right) =>
@@ -370,10 +349,10 @@ export async function getGroupLeaderboardHandler(ctx: QueryCtx, args: { groupId:
       left.authUserId.localeCompare(right.authUserId)
   );
   return {
-    entries: summaries.map((summary, index) => ({
-      rank: index + 1,
+    entries: summaries.map(({ authUserId, ...summary }, index) => ({
       ...summary,
-      isCurrentUser: identityIdSet.has(summary.authUserId),
+      isCurrentUser: identityIdSet.has(authUserId),
+      rank: index + 1,
     })),
     group: {
       id: group._id,

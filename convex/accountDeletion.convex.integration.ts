@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import aggregateTest from "@convex-dev/aggregate/test";
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { fakeSent } from "../test-helpers/fakeSent";
@@ -18,6 +19,7 @@ const MINUTE = 60_000;
 function createHarness() {
   const t = convexTest({ modules, schema });
   t.registerComponent("betterAuth", betterAuthSchema, betterAuthModules);
+  aggregateTest.register(t, "sacredBharatLeaderboardRanks");
   return t;
 }
 

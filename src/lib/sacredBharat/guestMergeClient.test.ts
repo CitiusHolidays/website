@@ -4,9 +4,10 @@ import {
   mergeGuestProgressDraft,
   shouldStartGuestMerge,
 } from "./guestMergeClient";
+import type { PassportDraft } from "./passportDraft";
 
-const draft = {
-  templeIds: ["kedarnath"],
+const draft: PassportDraft = {
+  visits: [{ templeId: "kedarnath", visitedOn: "2024" }],
   wishlist: [{ itemId: "shiva-trail", itemType: "trail" }],
 };
 
@@ -39,32 +40,34 @@ describe("Sacred Bharat Guest Merge Client", () => {
   });
 
   test("Combines cross-device server progress with canonical local aliases", () => {
-    expect(
-      combineGuestAndServerProgress({
-        guestTempleIds: ["rameswaram"],
-        guestWishlist: [{ itemId: "varanasi", itemType: "temple" }],
-        serverTempleIds: ["ramanathaswamy", "kedarnath"],
-        serverWishlist: [{ itemId: "kashi-vishwanath", itemType: "temple" }],
-      })
-    ).toEqual({
-      visitedTempleIds: ["ramanathaswamy", "kedarnath"],
+    const server: PassportDraft = {
+      visits: [{ templeId: "ramanathaswamy" }, { templeId: "kedarnath", visitedOn: "2024-05" }],
+      wishlist: [{ itemId: "kashi-vishwanath", itemType: "temple" }],
+    };
+    const guest: PassportDraft = {
+      visits: [{ templeId: "rameswaram", visitedOn: "2019" }, ...draft.visits],
+      wishlist: [{ itemId: "varanasi", itemType: "temple" }],
+    };
+    expect(combineGuestAndServerProgress(server, guest)).toEqual({
+      visits: [
+        { templeId: "ramanathaswamy", visitedOn: "2019" },
+        { templeId: "kedarnath", visitedOn: "2024-05" },
+      ],
       wishlist: [{ itemId: "kashi-vishwanath", itemType: "temple" }],
     });
   });
 
   test("Clears the local draft only after durable success", async () => {
-    let clearCount = 0;
+    const cleared: PassportDraft[] = [];
     const progress = { visitedTempleIds: ["kedarnath"], wishlist: draft.wishlist };
     const result = await mergeGuestProgressDraft({
-      clearDraft: () => {
-        clearCount += 1;
-      },
+      clearDraft: (saved) => cleared.push(saved),
       draft,
       merge: async () => progress,
     });
 
     expect(result).toEqual({ progress, status: "success" });
-    expect(clearCount).toBe(1);
+    expect(cleared).toEqual([draft]);
   });
 
   test("Preserves the local draft after an offline failure", async () => {
@@ -85,9 +88,10 @@ describe("Sacred Bharat Guest Merge Client", () => {
     let mergeCount = 0;
     const result = await mergeGuestProgressDraft({
       clearDraft: () => undefined,
-      draft: { templeIds: [], wishlist: [] },
+      draft: { visits: [], wishlist: [] },
       merge: () => {
         mergeCount += 1;
+        return Promise.resolve();
       },
     });
 

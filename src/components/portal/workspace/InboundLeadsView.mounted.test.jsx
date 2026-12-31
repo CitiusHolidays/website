@@ -113,7 +113,7 @@ describe("the lead in the drawer", () => {
     );
     const page = await openPage();
     expect(drawerText(page)).toContain("Sacred planning context");
-    expect(drawerText(page)).toContain("Journey Planner · Kashi Vishwanath & Varanasi");
+    expect(drawerText(page)).toContain("Journey Planner · Kashi Vishwanath Temple");
     expect(drawerText(page)).not.toContain("Soul Score");
   });
 

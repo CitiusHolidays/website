@@ -53,7 +53,8 @@ provider or production proof.
 - [Public design-taste review](PUBLIC_DESIGN_TASTE_REVIEW.md) - dated baseline and follow-up.
 - [Brand visual-world board](BRAND_VISUAL_WORLD_BOARD.md) - composition reference.
 - [Sacred Bharat identity kit](SACRED_BHARAT_IDENTITY_KIT.md) - endorsed identity rules.
-- [Sacred Bharat context](sacred-bharat/CONTEXT.md) - Yatri domain language.
+- [Sacred Bharat context](sacred-bharat/CONTEXT.md) - passport language and content rules.
+- [Sacred India passport for page builders](sacred-bharat/PASSPORT_FUNCTIONS.md) - data and functions.
 - [Customer Travel Account context](customer-account/CONTEXT.md) - Account Holder and Journey Entitlement language.
 - [Trail modules](TRAIL_MODULES.md) - pilgrimage trail boundaries.
 - [Cache Components](CACHE_COMPONENTS.md) - public/request-sensitive caching policy.
@@ -96,7 +97,7 @@ provider or production proof.
 - [Passenger import receipt positions](migrations/passenger-import-receipt-positions.md).
 - [Auth identity ownership migration](migrations/auth-identity-ownership.md).
 - [Sacred Bharat private-group counts](migrations/sacred-bharat-group-counts.md).
-- [Sacred Bharat ordered leaderboard ranks](migrations/sacred-bharat-leaderboard-ranks.md).
+- [Sacred Bharat first leaderboard, names and ranks](migrations/sacred-bharat-leaderboard-ranks.md).
 - [PNR issued-seat recount](migrations/pnr-issued-seat-recount.md).
 - [Import validator migration](IMPORT_VALIDATOR_MIGRATION.md).
 

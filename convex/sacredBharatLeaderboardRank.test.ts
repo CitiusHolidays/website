@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import {
-  compareLeaderboardRows,
   leaderboardRankKey,
   leaderboardSummaryIsEligible,
 } from "./lib/sacredBharatLeaderboardRank";
@@ -8,7 +7,7 @@ import {
 interface RankRow {
   authUserId: string;
   displayName: string;
-  optedOut: boolean;
+  joinedAt?: number;
   score: number;
   templeCount: number;
 }
@@ -16,7 +15,7 @@ interface RankRow {
 const row = (overrides: Partial<RankRow> = {}): RankRow => ({
   authUserId: "auth_default",
   displayName: "Yatri",
-  optedOut: false,
+  joinedAt: 1,
   score: 100,
   templeCount: 2,
   ...overrides,
@@ -30,9 +29,13 @@ describe("Sacred Bharat ranking", () => {
     const identityFirst = row({ authUserId: "auth_a" });
     const identitySecond = row({ authUserId: "auth_b" });
 
-    const sorted = [identitySecond, nameFirst, moreTemples, identityFirst, highScore].sort(
-      compareLeaderboardRows
-    );
+    // The ranking stores rows in ascending key order, comparing one part after another.
+    const byKey = (left: RankRow, right: RankRow) => {
+      const rightKey = leaderboardRankKey(right);
+      const part = leaderboardRankKey(left).findIndex((value, index) => value !== rightKey[index]);
+      return leaderboardRankKey(left)[part] < rightKey[part] ? -1 : 1;
+    };
+    const sorted = [identitySecond, nameFirst, moreTemples, identityFirst, highScore].sort(byKey);
     expect(sorted.map(({ authUserId }) => authUserId)).toEqual([
       "high",
       "temples",
@@ -43,9 +46,9 @@ describe("Sacred Bharat ranking", () => {
     expect(leaderboardRankKey(highScore)[0]).toBe(-200);
   });
 
-  test("Keeps opted-out and zero-visit summaries outside the eligible namespace", () => {
+  test("Lists only people who joined and have a place", () => {
     expect(leaderboardSummaryIsEligible(row())).toBe(true);
-    expect(leaderboardSummaryIsEligible(row({ optedOut: true }))).toBe(false);
+    expect(leaderboardSummaryIsEligible(row({ joinedAt: undefined }))).toBe(false);
     expect(leaderboardSummaryIsEligible(row({ templeCount: 0 }))).toBe(false);
   });
 });
