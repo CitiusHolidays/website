@@ -30,7 +30,7 @@ export interface AiRuntimePolicy {
 }
 
 const COMMON_POLICY = {
-  gapTimeoutMs: 8000,
+  gapTimeoutMs: 4000,
   models: AI_MODELS,
   secondModelAfterMs: 1800,
   silenceTimeoutMs: 12_000,

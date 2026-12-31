@@ -366,6 +366,10 @@ export function createAiProviderUiStream(options: ProviderStreamOptions) {
           return { finishReason: ALLOWANCE_USED_UP_REASON, model, terminalState: "failed" };
         }
         if (route.signal.aborted || (answer && cause instanceof ModelSilentError)) {
+          // The browser asks for the rest, which should come from a model that is still talking.
+          if (answer) {
+            availability.learnFrom(answer.attempt.model, cause);
+          }
           writer.write({ reason: "timeout", type: "abort" });
           return { model, terminalState: "interrupted" };
         }

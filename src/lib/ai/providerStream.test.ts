@@ -280,9 +280,12 @@ describe("Asking the models", () => {
   });
 
   test("a model that stops half way keeps its words and no other takes over", async () => {
-    const run = scenario({ [FIRST]: { hang: true, text: ["Partial answer"] } });
+    const availability = new ModelAvailability(() => 0);
+    const run = scenario({ [FIRST]: { hang: true, text: ["Partial answer"] } }, { availability });
     await run.clock.advance(8000);
     await run.done;
+    // The browser asks for the rest, and must not get the same stuck model.
+    expect(availability.ready(POLICY.models)).toEqual([SECOND, THIRD]);
     expect(run.text()).toBe("Partial answer");
     expect(run.chunks.at(-1)).toEqual({ reason: "timeout", type: "abort" });
     expect(models(run)).toEqual([FIRST]);
