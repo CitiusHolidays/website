@@ -148,8 +148,9 @@ beforeEach(() => {
   sent = [];
   answer = accepted;
   vi.stubGlobal("fetch", (_url: string, init: RequestInit) => {
-    const { to } = JSON.parse(String(init.body));
-    sent.push({ key: new Headers(init.headers).get("Idempotency-Key"), to: String(to) });
+    // SAFETY: the code under test wrote this body, and a missing one fails the assertion below.
+    const body = JSON.parse(String(init.body)) as { to?: string[] } | null;
+    sent.push({ key: new Headers(init.headers).get("Idempotency-Key"), to: String(body?.to) });
     return Promise.resolve(answer());
   });
 });
