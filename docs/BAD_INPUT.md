@@ -30,3 +30,9 @@ New junk met in real life goes into `test-helpers/nastyText.ts`, and every reade
 
 fast-check prints a seed: `FC_SEED=<seed> bun test <file>`. `FC_RUNS=20000` tries more. The sheet test
 prints a case: `RANDOM_CASES=417-417 bun test <file>`.
+
+## Dates west of UTC
+
+`bun run test:west` runs every test about dates again on New York's clock, in about 6 seconds. India's
+clock and UTC hide a whole kind of fault: a day read as midnight UTC is the day before in America. It
+picks the tests from the code, so a new date test joins by itself.
