@@ -2,17 +2,19 @@ import { ConvexError, type Infer, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { propertiesWhen } from "../lib/runtimeValues";
+import { guestIndexOf, type ImportGuest, readGuestIndex } from "./importGuests";
 import {
-  buildGuestIndex,
   fitsByNameParts,
   importedPassportMessage,
   PassportMergeNeeded,
   planImportedPassport,
   processImportRows,
+  rowRepeatsGuest,
   summarizeRoomTypesFromRows,
 } from "./importProcessor";
 import type { internalPassengerImportRow } from "./importRowValidators";
 import {
+  ALREADY_THERE_MESSAGE,
   IMPORT_CONFLICT_MESSAGE,
   IMPORT_PROVENANCE_INCOMPLETE_MESSAGE,
   passportHashesOf,
@@ -181,6 +183,8 @@ export async function previewPassengerImportRowsHandler(
     batchId?: string;
     /** Refused rows of an earlier receipt, for a batch from before the batches kept their own. */
     conflictedRowIds?: string[];
+    /** The Job Card's guests, page by page (`listImportGuests`). Without them they are read here. */
+    guestPages?: ImportGuest[][];
     jobCardId: Id<"jobCards">;
     /** The operation whose introduced passports stay refused for other names. */
     operationId?: Id<"passengerImportOperations">;
@@ -212,7 +216,9 @@ export async function previewPassengerImportRowsHandler(
   // A receipt is only written at the end of a run, so the batch knows better which row is still refused.
   const fromReceipt = conflictsKept.has(args.batchId ?? "") ? [] : (args.conflictedRowIds ?? []);
   const createConflictedRowIds = new Set([...conflictedRowIds, ...fromReceipt]);
-  const index = await buildGuestIndex(ctx, jobCardId, scope);
+  const index = args.guestPages
+    ? guestIndexOf(ctx, args.guestPages)
+    : await readGuestIndex(ctx, jobCardId, scope);
   const { guestsWithNumberOnSheet, matches } = await matchSheetRows(index, {
     conflictRowIds: createConflictedRowIds,
     introducedPassports,
@@ -221,6 +227,10 @@ export async function previewPassengerImportRowsHandler(
     provenanceIncomplete,
     rows: args.rows,
   });
+  const unopenedGuests = [...index.unopened];
+  if (unopenedGuests.length > 0) {
+    return { guestsWithNumberOnSheet: [], roomSummary: {}, rows: [], unopenedGuests };
+  }
   const results = await Promise.all(
     args.rows.map(async (row, position) => {
       const { basis, match, note, refusal, sameNameTravellerIds } = matches[position];
@@ -234,7 +244,7 @@ export async function previewPassengerImportRowsHandler(
       if (refusal) {
         return { ...guest, action: "refuse" as const, message: refusal };
       }
-      const saved = match ? index.passports.get(match._id) : undefined;
+      const saved = match ? await index.passportOf(match._id) : undefined;
       const passportMessage =
         saved && importedPassportMessage(row, match, saved, await planImportedPassport(row, saved));
       const message = [note, passportMessage].filter(Boolean).join(" ");
@@ -348,6 +358,7 @@ async function resolveCreateTravellerMatch(
   args: {
     access: PortalAccess;
     introducedPassports: readonly IntroducedPassport[];
+    job: Doc<"jobCards">;
     jobCardId: Id<"jobCards">;
     operationBatch?: PassengerImportOperationBatch;
     provenanceIncomplete: boolean;
@@ -358,6 +369,7 @@ async function resolveCreateTravellerMatch(
   const {
     access,
     introducedPassports,
+    job,
     jobCardId,
     operationBatch,
     provenanceIncomplete,
@@ -376,6 +388,9 @@ async function resolveCreateTravellerMatch(
   }
   if (rawMatch) {
     assertKnownProvenance(provenanceIncomplete, row, rawMatch);
+  }
+  if (await rowRepeatsGuest(ctx, row, holder, job)) {
+    return holder;
   }
   if (operationBatch) {
     await recordConflictedRow(ctx, {
@@ -400,9 +415,9 @@ async function resolveLegacyTravellerMatch(
   }
 ) {
   const { introducedPassports, jobCardId, provenanceIncomplete, row, scope } = args;
-  const index = await buildGuestIndex(ctx, jobCardId, scope);
-  const holders = await guestsByNumber(index, introducedPassports)(row, row);
-  const inScopeMatch = numberMatchOf(holders, row);
+  const index = await readGuestIndex(ctx, jobCardId, scope);
+  const holder = numberMatchOf(await guestsByNumber(index, introducedPassports)(row, row), row);
+  const inScopeMatch = holder && (await ctx.db.get("travellers", holder._id));
   if (inScopeMatch) {
     assertKnownProvenance(provenanceIncomplete, row, inScopeMatch);
     return inScopeMatch;
@@ -422,13 +437,14 @@ async function resolveBoundedTravellerMatch(
   args: {
     access: PortalAccess;
     decision: PassengerImportMatchDecision | null;
+    job: Doc<"jobCards">;
     jobCardId: Id<"jobCards">;
     operationBatch?: PassengerImportOperationBatch;
     row: PassengerImportRow;
     scope: TravellerGroupScope;
   }
 ) {
-  const { access, decision, jobCardId, operationBatch, row, scope } = args;
+  const { access, decision, job, jobCardId, operationBatch, row, scope } = args;
   const { introducedPassports, provenanceIncomplete } = await introducedPassportsOf(
     ctx,
     access,
@@ -453,6 +469,7 @@ async function resolveBoundedTravellerMatch(
     ? await resolveCreateTravellerMatch(ctx, {
         ...matchArgs,
         access,
+        job,
         ...propertiesWhen(operationBatch, () => ({ operationBatch })),
       })
     : await resolveLegacyTravellerMatch(ctx, matchArgs);
@@ -611,6 +628,17 @@ async function recordConflictedRow(
   );
 }
 
+/** Says so when somebody else's upload added this very guest after the preview. */
+function rowResultsOf<Row extends { message?: string }>(
+  rowResults: Row[],
+  decision: PassengerImportMatchDecision | null,
+  match: Doc<"travellers"> | null
+): Row[] {
+  return decision?.action === "create" && match
+    ? rowResults.map((row) => ({ ...row, message: row.message ?? ALREADY_THERE_MESSAGE }))
+    : rowResults;
+}
+
 /**
  * Lets go of a refusal in the transaction that saves its row. Left to the batch result, a crash
  * before that would make the retry refuse the row for the guest it has just saved itself.
@@ -671,6 +699,7 @@ export async function commitPassengerImportRowHandler(
   const match = await resolveBoundedTravellerMatch(ctx, {
     access: args.access,
     decision,
+    job,
     jobCardId,
     operationBatch: args.operationBatch,
     row: args.row,
@@ -748,5 +777,9 @@ export async function commitPassengerImportRowHandler(
     });
   }
   const { committedTravellerIds: _committedTravellerIds, ...publicResult } = result;
-  return { ...publicResult, travellerId };
+  return {
+    ...publicResult,
+    rowResults: rowResultsOf(result.rowResults, decision, match),
+    travellerId,
+  };
 }

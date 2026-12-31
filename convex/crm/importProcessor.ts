@@ -10,7 +10,6 @@ import { scheduleCrmMetricSync } from "./financeMetricSync";
 import type { InternalPassengerImportRow } from "./importRows";
 import {
   classifyImportError,
-  mapWithConcurrency,
   passportHashesOf,
   publicImportErrorMessage,
   ROW_OUTSIDE_GROUP_MESSAGE,
@@ -24,7 +23,6 @@ import {
   fullNameKey,
   namesAfterRow,
   sameTravellerName,
-  sharedNameKeys,
   sheetNameKeys,
   storedNameKeys,
   type TravellerNames,
@@ -96,17 +94,6 @@ export interface TravellerMatchIndex {
 /** What told a row's guest apart: the passport number, the import key, or only the name. */
 export type TravellerMatchBasis = "importKey" | "name" | "passport";
 
-/** The Job Card's guests as the preview looks them up. */
-export interface GuestIndex {
-  byId: Map<Id<"travellers">, Doc<"travellers">>;
-  byImportKey: Map<string, Doc<"travellers">>;
-  /** The guests under each of their `sharedNameKeys`; one key may name several. */
-  byName: Map<string, Doc<"travellers">[]>;
-  /** Every guest holding each passport number hash; two guests can hold the same one. */
-  byPassportHash: Map<string, Doc<"travellers">[]>;
-  passports: Map<Id<"travellers">, Doc<"passportDetails">>;
-}
-
 interface TravellerMatchRow {
   fullName: string;
   importKey?: string;
@@ -135,51 +122,6 @@ export async function getOfficeVisibleJob(
     return null;
   }
   return job;
-}
-
-const GUEST_READS_AT_ONCE = 200;
-
-/** Only travellers the importer may see are matched, so a preview names nobody else. */
-export async function buildGuestIndex(
-  ctx: QueryCtx,
-  jobCardId: Id<"jobCards">,
-  scope: TravellerGroupScope
-): Promise<GuestIndex> {
-  const onJob = await ctx.db
-    .query("travellers")
-    .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
-    .collect();
-  const guests = onJob.filter((traveller) => travellerInGroupScope(scope, traveller));
-  // Convex refuses a function that has 1,000 reads open at once, and a Job Card can hold more guests.
-  const records = await mapWithConcurrency(guests, GUEST_READS_AT_ONCE, ({ _id }) =>
-    passportDetailsOf(ctx, _id)
-  );
-  const index: GuestIndex = {
-    byId: new Map(),
-    byImportKey: new Map(),
-    byName: new Map(),
-    byPassportHash: new Map(),
-    passports: new Map(),
-  };
-  for (const [position, guest] of guests.entries()) {
-    index.byId.set(guest._id, guest);
-    if (guest.importKey) {
-      index.byImportKey.set(guest.importKey, guest);
-    }
-    for (const key of sharedNameKeys(guest)) {
-      index.byName.set(key, [...(index.byName.get(key) ?? []), guest]);
-    }
-    const passport = records[position];
-    if (passport) {
-      index.passports.set(guest._id, passport);
-    }
-    if (passport?.passportNumberHash) {
-      const holders = index.byPassportHash.get(passport.passportNumberHash) ?? [];
-      holders.push(guest);
-      index.byPassportHash.set(passport.passportNumberHash, holders);
-    }
-  }
-  return index;
 }
 
 const NOT_KEY_TEXT = /[^a-z0-9]+/g;
@@ -1085,6 +1027,43 @@ function travellerCreateDefaults(
     visaStatus,
     ...guardianFieldsForImport(row, job, now, travelBatch),
   };
+}
+
+/** What a row always writes, which says nothing of the guest. */
+const BOOKKEEPING_FIELDS = new Set([
+  "importKey",
+  "importSource",
+  "jobCardId",
+  "listSearchText",
+  "sourceRowNumber",
+  "sourceSheet",
+  "updatedAt",
+]);
+
+/** Whether a guest who appeared after the preview is this row's own person, with nothing different. */
+export async function rowRepeatsGuest(
+  ctx: MutationCtx,
+  row: InternalPassengerImportRow,
+  guest: Doc<"travellers">,
+  job: Doc<"jobCards">
+) {
+  if (!sameTravellerName(guest, row)) {
+    return false;
+  }
+  const batchId = await resolveImportTravelBatchId(ctx, job._id, row);
+  const batch = batchId ? await ctx.db.get("travelBatches", batchId) : null;
+  const saved: TravellerDoc = guest;
+  const patch = travellerPatchForImport(row, saved, job, Date.now(), batchId, batch);
+  const isSame = Object.entries(patch).every(
+    ([field, value]) =>
+      BOOKKEEPING_FIELDS.has(field) ||
+      JSON.stringify(value || null) === JSON.stringify(saved[field] || null)
+  );
+  if (!isSame) {
+    return false;
+  }
+  const plan = await planImportedPassport(row, await passportDetailsOf(ctx, guest._id));
+  return !plan || (plan.kind === "keep" && !plan.message);
 }
 
 interface ImportedTravellerOutcome {

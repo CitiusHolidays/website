@@ -15,6 +15,12 @@ import {
   listFlightItineraryHandler,
 } from "./flightImports";
 import {
+  importGuestPageValidator,
+  importGuestValidator,
+  listImportGuestsHandler,
+  openImportPassportsHandler,
+} from "./importGuests";
+import {
   flightImportResultValidator,
   flightItineraryListPageResultValidator,
   guardianImportLinkResultValidator,
@@ -72,6 +78,7 @@ export const previewPassengerImportRows = internalQuery({
     access: portalAccessArgumentValidator,
     batchId: v.optional(v.string()),
     conflictedRowIds: v.optional(v.array(v.string())),
+    guestPages: v.optional(v.array(v.array(importGuestValidator))),
     jobCardId: v.id("jobCards"),
     operationId: v.optional(v.id("passengerImportOperations")),
     otherPassportNumbers: v.optional(v.array(sheetPassportNumberValidator)),
@@ -81,6 +88,26 @@ export const previewPassengerImportRows = internalQuery({
   },
   handler: previewPassengerImportRowsHandler,
   returns: passengerImportMatchesValidator,
+});
+
+export const listImportGuests = internalQuery({
+  args: {
+    access: portalAccessArgumentValidator,
+    cursor: v.union(v.string(), v.null()),
+    jobCardId: v.id("jobCards"),
+  },
+  handler: listImportGuestsHandler,
+  returns: importGuestPageValidator,
+});
+
+export const openImportPassports = internalQuery({
+  args: {
+    access: portalAccessArgumentValidator,
+    jobCardId: v.id("jobCards"),
+    travellerIds: v.array(v.id("travellers")),
+  },
+  handler: openImportPassportsHandler,
+  returns: v.array(v.union(v.string(), v.null())),
 });
 
 export const commitPassengerImportRow = internalMutation({

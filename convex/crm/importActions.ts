@@ -1,7 +1,7 @@
 "use node";
 
 import { randomUUID } from "node:crypto";
-import { makeFunctionReference, type PaginationOptions } from "convex/server";
+import type { PaginationOptions } from "convex/server";
 import { ConvexError, type Infer, v } from "convex/values";
 import type { PassengerExportPassportCounts } from "../../src/lib/portal/passengerExportContract";
 import { api, internal } from "../_generated/api";
@@ -9,6 +9,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { type ActionCtx, action, internalAction } from "../_generated/server";
 import { portalAccessArgumentValidator } from "../lib/importContractValidators";
 import { propertiesWhen, type RuntimeValue } from "../lib/runtimeValues";
+import { previewImportRows } from "./importPreview";
 import {
   passengerExportDownloadValidator,
   passengerExportOperationResultValidator,
@@ -21,7 +22,6 @@ import {
   exportKindValidator,
   IMPORT_BATCH_SIZE,
   mergeRoomSummaries,
-  type OtherRowsOfSheet,
   prepareOtherRows,
   preparePassengerRows,
   publicPassengerImportRow,
@@ -38,22 +38,10 @@ import {
   type PassengerImportCommitResult,
 } from "./passengerImportCommit";
 import { publicSheetMateValidator } from "./passengerImportMatching";
-import type { PassengerImportPreview } from "./passengerImportRows";
 import { canManagePassengerKinds, canViewPassengerKinds } from "./passengerKindPolicy";
 
 const COMMAND_ID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const previewPassengerImportRowsRef = makeFunctionReference<
-  "query",
-  {
-    access: PortalAccess;
-    jobCardId: Id<"jobCards">;
-    rows: ReturnType<typeof preparePassengerRows>;
-    sourceDigest?: string;
-  } & OtherRowsOfSheet,
-  PassengerImportPreview
->("crm/imports:previewPassengerImportRows");
-
 async function requireImportAccess(
   ctx: ActionCtx,
   rows: Array<{ importKind?: unknown }>
@@ -112,7 +100,7 @@ export const previewPassengerImport = action({
     let roomSummary: Record<string, number> = {};
 
     const batchResults = await mapWithConcurrency(batches, IMPORT_WORKER_CONCURRENCY, (batch) =>
-      ctx.runQuery(previewPassengerImportRowsRef, {
+      previewImportRows(ctx, {
         ...otherRowsOfSheet,
         access,
         jobCardId: args.jobCardId,

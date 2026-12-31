@@ -1,7 +1,8 @@
 import { type Infer, v } from "convex/values";
-import type { Doc, Id } from "../_generated/dataModel";
+import type { Id } from "../_generated/dataModel";
 import { propertiesWhen } from "../lib/runtimeValues";
-import { fitsByNameParts, type GuestIndex, isNameOnlyKey } from "./importProcessor";
+import type { GuestIndex, ImportGuest } from "./importGuests";
+import { fitsByNameParts, isNameOnlyKey } from "./importProcessor";
 import type { internalPassengerImportRow } from "./importRowValidators";
 import {
   GUEST_ON_ANOTHER_ROW_MESSAGE,
@@ -14,11 +15,11 @@ import {
 import { storedLastFours } from "./lib/passportFields";
 import { fullNameKey, sameTravellerName, sharedNameKeys } from "./lib/travellerNames";
 import type { IntroducedPassport } from "./passengerImportOperations";
-import { payloadNumberHash, readPassportPayload } from "./passportDetailsWrite";
+import { readPassportPayload } from "./passportDetailsWrite";
 import { normalizeContact, normalizeIsoDate } from "./travellerGuardianPolicy";
 
 type PassengerImportRow = Infer<typeof internalPassengerImportRow>;
-type Guest = Doc<"travellers">;
+type Guest = ImportGuest;
 type TravellerIdentity = Pick<Guest, "givenName" | "fullName" | "surname">;
 
 /** A passport number on the sheet: the hashes it may be stored under, and its last four. */
@@ -94,12 +95,8 @@ export function wasIntroducedForName(
  * guest, so staff still have to correct the Job Card for the row to go through. A known holder
  * with the row's name already settles the row, so legacy records stay unopened.
  */
-export interface PassportNumberReader {
-  holdsAnyOf: (
-    saved: Doc<"passportDetails">,
-    numbers: readonly SheetPassportNumber[]
-  ) => Promise<boolean>;
-  openedHash: (saved: Doc<"passportDetails">) => Promise<string | undefined>;
+interface PassportNumberReader {
+  holdsAnyOf: (guest: Guest, numbers: readonly SheetPassportNumber[]) => Promise<boolean>;
 }
 
 function sheetPassportFacts(numbers: readonly SheetPassportNumber[]) {
@@ -120,36 +117,51 @@ function sheetPassportFacts(numbers: readonly SheetPassportNumber[]) {
   return { hashes, lastFours };
 }
 
-export function passportNumberReader(): PassportNumberReader {
-  const opened = new Map<Id<"travellers">, Promise<string | undefined>>();
-  const openedHash = ({ encryptedPayload, travellerId }: Doc<"passportDetails">) => {
-    const hash = opened.get(travellerId) ?? payloadNumberHash(encryptedPayload);
-    opened.set(travellerId, hash);
-    return hash;
-  };
-  const holdsAnyOf = async (
-    saved: Doc<"passportDetails">,
-    numbers: readonly SheetPassportNumber[]
-  ) => {
+/** Whether a saved number can be one with these last fours, though its hash is not theirs. */
+function mayHoldLastFour({ passport }: Guest, lastFours: ReadonlySet<string>) {
+  return (
+    passport !== undefined &&
+    (!(passport.passportNumberHash && passport.lastFour) || lastFours.has(passport.lastFour))
+  );
+}
+
+function passportNumberReader(index: GuestIndex): PassportNumberReader {
+  const holdsAnyOf = async (guest: Guest, numbers: readonly SheetPassportNumber[]) => {
     const { hashes, lastFours } = sheetPassportFacts(numbers);
     if (hashes.size === 0) {
       return false;
     }
-    if (saved.passportNumberHash && hashes.has(saved.passportNumberHash)) {
+    if (guest.passport?.passportNumberHash && hashes.has(guest.passport.passportNumberHash)) {
       return true;
     }
-    const possible = !(saved.passportNumberHash && saved.lastFour) || lastFours.has(saved.lastFour);
-    return possible && hashes.has((await openedHash(saved)) ?? "");
+    return mayHoldLastFour(guest, lastFours) && hashes.has((await index.openedHash(guest)) ?? "");
   };
-  return { holdsAnyOf, openedHash };
+  return { holdsAnyOf };
+}
+
+/** Finds the guests who can hold a number by its last four, without going over all for each number. */
+function guestsByLastFour(index: GuestIndex) {
+  const byLastFour = new Map<string, Guest[]>();
+  const unknown: Guest[] = [];
+  for (const guest of index.byId.values()) {
+    const { lastFour, passportNumberHash } = guest.passport ?? {};
+    if (lastFour && passportNumberHash) {
+      byLastFour.set(lastFour, [...(byLastFour.get(lastFour) ?? []), guest]);
+    } else if (guest.passport) {
+      unknown.push(guest);
+    }
+  }
+  return (lastFours: Iterable<string>) => [
+    ...unknown,
+    ...[...lastFours].flatMap((lastFour) => byLastFour.get(lastFour) ?? []),
+  ];
 }
 
 export function guestsByNumber(
   index: GuestIndex,
-  introducedPassports: readonly IntroducedPassport[],
-  reader: PassportNumberReader = passportNumberReader()
+  introducedPassports: readonly IntroducedPassport[]
 ) {
-  const { openedHash } = reader;
+  const mayHold = guestsByLastFour(index);
   const knownHolders = (number: SheetPassportNumber) => {
     const holders: Guest[] = [];
     for (const passportHash of passportHashesOf(number)) {
@@ -162,15 +174,9 @@ export function guestsByNumber(
     if (!passportNumberHash) {
       return [];
     }
-    const lastFours = new Set(storedLastFours(passportLastFour ?? ""));
-    const possible = [...index.passports.values()].filter(
-      (saved) => !(saved.passportNumberHash && saved.lastFour) || lastFours.has(saved.lastFour)
-    );
-    const hashes = await Promise.all(possible.map(openedHash));
-    return possible.flatMap((saved, position) => {
-      const holder = index.byId.get(saved.travellerId);
-      return hashes[position] === passportNumberHash && holder ? [holder] : [];
-    });
+    const possible = mayHold(new Set(storedLastFours(passportLastFour ?? "")));
+    const hashes = await Promise.all(possible.map(index.openedHash));
+    return possible.filter((_guest, position) => hashes[position] === passportNumberHash);
   };
   return async (number: SheetPassportNumber, names?: TravellerIdentity) => {
     const { passportNumberHash } = number;
@@ -194,7 +200,10 @@ export function guestsByNumber(
 }
 
 /** The guest a row's number means when several guests hold it, preferring the one with its name. */
-export function numberMatchOf(holders: readonly Guest[], names: TravellerIdentity) {
+export function numberMatchOf<Holder extends TravellerIdentity>(
+  holders: readonly Holder[],
+  names: TravellerIdentity
+) {
   return holders.find((holder) => sameTravellerName(holder, names)) ?? holders[0] ?? null;
 }
 
@@ -250,7 +259,7 @@ interface Likeness {
 }
 
 async function likenessOf(index: GuestIndex, person: SheetPerson, guest: Guest): Promise<Likeness> {
-  const saved = index.passports.get(guest._id);
+  const saved = await index.passportOf(guest._id);
   const details = saved && (await readPassportPayload(saved.encryptedPayload));
   return {
     birthDate: agree(
@@ -348,8 +357,8 @@ async function addWeakCandidates(
   ];
   await Promise.all(
     [...weakCandidates].map(async (candidate) => {
-      const saved = index.passports.get(candidate);
-      if (saved && (await reader.holdsAnyOf(saved, sheetNumbers))) {
+      const guest = index.byId.get(candidate);
+      if (guest && (await reader.holdsAnyOf(guest, sheetNumbers))) {
         withNumberOnSheet.add(candidate);
       }
     })
@@ -522,7 +531,9 @@ async function matchSheetRow(
     sameNameTravellerIds: namedIds,
   });
   const wouldBeMatch = numberMatch ?? keyed ?? meant ?? undefined;
-  if (conflictRowIds?.has(row.id) && wouldBeMatch) {
+  // Another person's sheet can have added the very same guest in between: that is no conflict.
+  const isSamePerson = wouldBeMatch && sameTravellerName(wouldBeMatch, row);
+  if (conflictRowIds?.has(row.id) && wouldBeMatch && !isSamePerson) {
     return result(wouldBeMatch, IMPORT_CONFLICT_MESSAGE);
   }
   if (numberMatch) {
@@ -587,8 +598,8 @@ export async function matchSheetRows(
   const earlier = sheet.mates.filter(({ isEarlier }) => isEarlier);
   const later = sheet.mates.filter(({ isEarlier }) => !isEarlier);
   const people: SheetPerson[] = [...earlier, ...sheet.rows, ...later];
-  const reader = passportNumberReader();
-  const guestByNumber = guestsByNumber(index, sheet.introducedPassports, reader);
+  const reader = passportNumberReader(index);
+  const guestByNumber = guestsByNumber(index, sheet.introducedPassports);
   const [numberHolders, otherHolders] = await Promise.all([
     Promise.all(people.map((person) => guestByNumber(person, person))),
     Promise.all(sheet.otherPassportNumbers.map((number) => guestByNumber(number))),

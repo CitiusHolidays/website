@@ -111,6 +111,14 @@ row changes nobody and adds nobody. The preview and the reconciliation report bo
 | No guest has its number, the guest it fits has their own saved number on another row of the sheet, and neither birth date nor phone shows that they are two people | Add the person to the Job Card with that number, then import again |
 | Its name is a longer or shorter form of a guest's name, and only the birth date or only the phone says that it is the same person | Give that guest the name on the Job Card, or add the other person there, then import again |
 
+A Job Card can hold any number of guests. The action reads them a few hundred at a time
+(`convex/crm/importGuests.ts`) and hands the pages to the preview, because one Convex function may make
+about 4,000 reads.
+
+When two staff upload one sheet at the same moment, a row that finds its own guest just added, with
+nothing different, is counted as updated and says "Already there". Only a detail that really differs is
+a conflict.
+
 A guest saved without a surname is found again when the sheet adds it, with the same birth date and
 phone, and the preview says so. Any other longer or shorter name for a guest without a surname is a
 question when the birth date or phone agrees. Two names that both have a surname are two people, also
@@ -130,7 +138,8 @@ A column that is missing, or a cell that is blank, changes nothing on a guest wh
 passport details and status, phone, gender, room, hotel room, guest type, payment type, food, hub,
 special requests, dealer fields, visa status, visa required, visa notes and appointment all stay. A
 value in the sheet still updates them. Only a blank cell in a Travel Batch column does something: it
-takes the guest out of their batch, and a sheet without the column does not. A new guest gets the
+takes the guest out of their batch, and a sheet without the column does not. "NA", "N/A", "-" and "nil" count as not
+given in every column, also in that one. A new guest gets the
 usual values instead (Veg, Client, Company Paid, Twin, visa required, passport `Pending`). The
 passport status becomes `Received` only with a passport number.
 

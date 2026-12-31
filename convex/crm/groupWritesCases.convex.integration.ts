@@ -359,7 +359,8 @@ describe("receipts of an import", () => {
     const { created, updated } = await importSheet(w, sheet);
     await makeOld(w);
     await byHand(w);
-    expect(await importSheet(w, sheet)).toMatchObject({ created, updated });
+    // The receipt answers, and says that these guests were found and not created again.
+    expect(await importSheet(w, sheet)).toMatchObject({ created: 0, updated: created + updated });
     expect(await wish(w)).toBe("By hand");
   });
 

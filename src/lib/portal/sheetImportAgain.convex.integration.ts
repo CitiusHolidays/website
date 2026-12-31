@@ -1,12 +1,13 @@
 import { getFunctionAddress } from "convex/server";
 import { describe, expect, test } from "vitest";
-import { api } from "../../../convex/_generated/api";
+import { api, internal } from "../../../convex/_generated/api";
 import type { ActionCtx } from "../../../convex/_generated/server";
 import { commitFlightImportForTest } from "../../../convex/crm/flightImports";
 import { commitPassengerImportAction } from "../../../convex/crm/passengerImportCommit";
 import { decryptPassportDetails } from "../../../convex/lib/encryption";
 import { guestContactPatch, savedPhone } from "../../../convex/lib/guestContacts";
 import {
+  commitRows,
   type Harness,
   installImportEncryptionKey,
   passportsOf,
@@ -14,7 +15,11 @@ import {
   travellersOf,
 } from "../../../test-helpers/passengerImportHarness";
 import { importSheet, rowsOfSheet } from "../../../test-helpers/passengerImportSheets";
-import { passengerImportCommitRequests } from "./passengerImportClient";
+import {
+  combinePassengerImportBatchResults,
+  passengerImportCommitRequests,
+  runPassengerImportBatchSequence,
+} from "./passengerImportClient";
 
 installImportEncryptionKey();
 
@@ -139,6 +144,144 @@ describe("A sheet that is edited and uploaded again", () => {
     expect(again.previewed).toEqual(["update"]);
     expect(again.result).toMatchObject({ created: 0, updated: 1 });
   });
+});
+
+describe("Two staff and one sheet at the same moment", () => {
+  test("nobody is there twice, and nobody is told of a conflict", async () => {
+    const f = await setup();
+    await f.t.run((ctx) =>
+      ctx.db.insert("staffUsers", {
+        active: true,
+        authUserId: "https://import-guests.test|two",
+        createdAt: 0,
+        email: "two@import-guests.test",
+        emailNormalized: "two@import-guests.test",
+        name: "Synthetic two",
+        roles: ["Operations Head", "Head of Ticketing"],
+        updatedAt: 0,
+      })
+    );
+    const two = f.t.withIdentity({
+      email: "two@import-guests.test",
+      issuer: "https://import-guests.test",
+      subject: "two",
+      tokenIdentifier: "https://import-guests.test|two",
+    });
+    const people = Array.from({ length: 60 }, (_, at) =>
+      row("RAO", `GUEST${at}`, "12-Aug-1990", "9000000001", at % 2 ? `Z${at}` : "")
+    );
+    const rows = rowsOfSheet("traveller", HEADINGS, ...people);
+    const requests = await passengerImportCommitRequests(f.jobCardId, rows);
+    const upload = async (person: typeof two) =>
+      combinePassengerImportBatchResults(
+        await runPassengerImportBatchSequence(requests, (request) =>
+          person.action(api.crm.importActions.commitPassengerImport, request)
+        ),
+        rows.length
+      );
+    const [one, other] = await Promise.all([upload(f.ops), upload(two)]);
+    expect([one.failed, other.failed]).toEqual([0, 0]);
+    expect(one.created + other.created).toBe(60);
+    expect(await travellersOf(f)).toHaveLength(60);
+    expect(await upload(two)).toMatchObject({ created: 0, failed: 0, updated: 60 });
+  });
+
+  test("a detail that differs is still a conflict", async () => {
+    const f = await setup();
+    const sheet = (phone: string) =>
+      rowsOfSheet("traveller", HEADINGS, row("RAO", "MEERA", "12-Aug-1990", phone, "Z1"));
+    const [access, [request]] = await Promise.all([
+      opsAccess(f),
+      passengerImportCommitRequests(f.jobCardId, sheet("9000000001")),
+    ]);
+    if (!request) {
+      throw new Error("expected a request");
+    }
+    const result = await f.ops.action(async (ctx) => {
+      let isFirst = true;
+      const late: ActionCtx = {
+        ...ctx,
+        runMutation: async (reference, ...rest) => {
+          const isSave = getFunctionAddress(reference).name?.endsWith(":commitPassengerImportRow");
+          if (isSave && isFirst) {
+            isFirst = false;
+            // Somebody else saves her with another phone, after this upload was compared.
+            await commitRows(f, sheet("9000000002"));
+          }
+          return await ctx.runMutation(reference, ...rest);
+        },
+      };
+      return await commitPassengerImportAction(late, access, request);
+    });
+    expect(result).toMatchObject({ created: 0, failed: 1 });
+    expect((await travellersOf(f)).map(({ contactNo }) => contactNo)).toEqual(["9000000002"]);
+  });
+});
+
+describe("A Job Card with more guests than one function may read", () => {
+  test("takes a second sheet with new and known guests", async () => {
+    const f = await setup();
+    const GUESTS = 4500;
+    const inserted = Array.from({ length: GUESTS / 500 }, (_, part) => part * 500);
+    for (const from of inserted) {
+      // biome-ignore lint/performance/noAwaitInLoops: a transaction holds a few hundred writes.
+      await f.t.run((ctx) =>
+        Promise.all(
+          Array.from({ length: 500 }, (_, at) =>
+            ctx.db.insert("travellers", {
+              callingStatus: "Pending",
+              createdAt: 0,
+              createdBy: "synthetic-ops",
+              foodPreference: "Veg",
+              fullName: `RAO GUEST${from + at}`,
+              givenName: `GUEST${from + at}`,
+              guestType: "Client",
+              jobCardId: f.jobCardId,
+              passportStatus: "Pending",
+              paymentType: "Company Paid",
+              roomType: "Twin",
+              surname: "RAO",
+              ticketStatus: "Pending Issue",
+              updatedAt: 0,
+              visaRequired: false,
+              visaStatus: "Not Required",
+            })
+          )
+        )
+      );
+    }
+    // Every other one of the hundred is on the Job Card, the last of them beyond the old limit.
+    const known = Array.from({ length: 50 }, (_, at) => GUESTS - 1 - at * 90);
+    const people = known.flatMap((at) => [
+      row("RAO", `GUEST${at}`, "", "9000000001"),
+      row("NEW", `GUEST${at}`, "", "9000000001"),
+    ]);
+    const rows = rowsOfSheet("traveller", HEADINGS, ...people);
+    const requests = await passengerImportCommitRequests(f.jobCardId, rows);
+    const results = await runPassengerImportBatchSequence(requests, (request) =>
+      f.ops.action(api.crm.importActions.commitPassengerImport, request)
+    );
+    expect(combinePassengerImportBatchResults(results, rows.length)).toMatchObject({
+      created: 50,
+      failed: 0,
+      updated: 50,
+    });
+    const access = await opsAccess(f);
+    const pages: number[] = [];
+    let cursor: string | null = null;
+    do {
+      // biome-ignore lint/performance/noAwaitInLoops: each page starts where the last one ended.
+      const page: { cursor: string | null; guests: unknown[] } = await f.t.query(
+        internal.crm.imports.listImportGuests,
+        { access, cursor, jobCardId: f.jobCardId }
+      );
+      pages.push(page.guests.length);
+      ({ cursor } = page);
+    } while (cursor !== null);
+    expect(pages.reduce((sum, count) => sum + count, 0)).toBe(GUESTS + 50);
+    // Each guest takes a read or two, and a function may make 4,096.
+    expect(Math.max(...pages)).toBeLessThanOrEqual(1000);
+  }, 60_000);
 });
 
 describe("What a traveller master adds to a guest", () => {

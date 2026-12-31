@@ -26,6 +26,10 @@ export const LONGER_NAME_MESSAGE =
 export const GUEST_ON_ANOTHER_ROW_MESSAGE =
   "This row has the name of a guest whose own passport number is on another row of this sheet, so it may mean another person. Add that person to the Job Card with this passport number, then import again.";
 
+/** Two staff uploaded one sheet at once, and the other was first with this row. */
+export const ALREADY_THERE_MESSAGE =
+  "Already there: another upload added this guest with the same details a moment ago.";
+
 /** An explicit create met a holder that appeared after the preview instead of writing to them. */
 export const IMPORT_CONFLICT_MESSAGE =
   "Another guest on this Job Card now matches this row by passport number or import identity. Resolve the conflict on the Job Card before retrying, or update the guest directly.";

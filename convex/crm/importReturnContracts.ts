@@ -39,6 +39,8 @@ export const passengerImportMatchesValidator = v.object({
       sameNameTravellerIds: v.array(v.id("travellers")),
     })
   ),
+  /** When set there are no rows yet: open these guests' details first, and ask again. */
+  unopenedGuests: v.optional(v.array(v.id("travellers"))),
 });
 
 const importErrorValidator = v.object({

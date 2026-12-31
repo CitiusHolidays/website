@@ -9,6 +9,7 @@ import type { ActionCtx } from "../_generated/server";
 import { mergePassportPayloads } from "../lib/encryption";
 import { propertiesWhen } from "../lib/runtimeValues";
 import { passengerImportBatchCount, passengerImportBatchRowCount } from "./importBatchPolicy";
+import { previewImportRows } from "./importPreview";
 import {
   chunkRows,
   IMPORT_BATCH_SIZE,
@@ -498,11 +499,13 @@ async function processClaimedBatch(
     if (attempt >= ACTIVE_BATCH_RETRY_LIMIT) {
       throw new ConvexError("Passenger import batch is still processing");
     }
+    hasWaited = true;
     await new Promise<void>((resolve) => setTimeout(resolve, ACTIVE_BATCH_RETRY_INTERVAL_MS));
     return claimBatch(attempt + 1);
   };
+  let hasWaited = false;
   const claim = await claimBatch(1);
-  const earlier: StoredPassengerImportBatch =
+  const stored: StoredPassengerImportBatch =
     claim.mode === "process"
       ? null
       : await ctx.runQuery(internal.crm.imports.getPassengerImportBatchResult, {
@@ -511,6 +514,8 @@ async function processClaimedBatch(
           operationId,
           replay: claim.mode === "replay",
         });
+  // Two requests at one moment are one upload, so the one that waited says what the other did.
+  const earlier = stored && hasWaited ? { ...stored, createdBefore: undefined } : stored;
   // No row that failed is taken for a saved one: the report gets those again, too.
   const failedBefore = (errors: ImportBatchResult["errors"]) =>
     errors.flatMap(({ id, message }) => {
@@ -525,20 +530,17 @@ async function processClaimedBatch(
     return row ? [row.id] : [];
   });
 
-  const preview: PassengerImportPreview = await ctx.runQuery(
-    internal.crm.imports.previewPassengerImportRows,
-    {
-      access,
-      batchId,
-      ...propertiesWhen(receiptConflictedRowIds.length > 0, () => ({
-        conflictedRowIds: receiptConflictedRowIds,
-      })),
-      jobCardId,
-      operationId,
-      ...otherRowsOfSheet,
-      rows: batch,
-    }
-  );
+  const preview = await previewImportRows(ctx, {
+    access,
+    batchId,
+    ...propertiesWhen(receiptConflictedRowIds.length > 0, () => ({
+      conflictedRowIds: receiptConflictedRowIds,
+    })),
+    jobCardId,
+    operationId,
+    ...otherRowsOfSheet,
+    rows: batch,
+  });
   let resumable: ImportBatchResult | null = claim.mode === "resume" ? earlier : null;
   if (claim.mode === "replay") {
     if (earlier?.status !== "completed") {
