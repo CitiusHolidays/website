@@ -91,18 +91,119 @@ describe("The checks themselves cannot be changed without a second reader", () =
   );
 });
 
+/** A change to a whole file, as git gives it: the lines are the ones that differ. */
+function edit(path: string, before: string, after: string): ChangedFile {
+  const [old, next] = [before.split("\n"), after.split("\n")];
+  return file(
+    path,
+    next.filter((line) => !old.includes(line)),
+    { contents: () => ({ after, before }), removed: old.filter((line) => !next.includes(line)) }
+  );
+}
+const CARD = "src/components/portal/workspace/operations/RoomCard.tsx";
+const SCREEN = `import { Panel } from "./Panel";
+// How a room looks.
+export function RoomCard({ busy, isHead, ready, row, save, saveAll }) {
+  return (
+    <section className={cx("p-4", busy && "bg-slate-50")}>
+      <h2 className="text-lg">Rooms for the group</h2>
+      <p>Choose who shares.</p>
+      <p>Rooms close 30 days before.</p>
+      <td>{row.total}</td>
+      {ready && isHead ? <Panel /> : null}
+      <button className="p-2" disabled={busy} onClick={() => save(row)} type="button">
+        Save
+      </button>
+    </section>
+  );
+}
+`;
+const swap = (from: string, to: string) => {
+  expect(SCREEN).toContain(from);
+  return edit(CARD, SCREEN, SCREEN.replace(from, to));
+};
+
+describe("A small screen change that is not proven harmless needs a second reader", () => {
+  test.each([
+    ["a button loses its disabled", " disabled={busy}", ""],
+    ["a press does something else", "save(row)}", "saveAll(row)}"],
+    ["a panel for heads is shown to everybody", "ready && isHead", "ready"],
+    ["a total is divided by 100", "{row.total}", "{row.total / 100}"],
+    ["a condition is turned round", "ready && isHead ?", "ready || isHead ?"],
+    ["a value is read from another field", "row.total", "row.count"],
+    ["an import points elsewhere", "./Panel", "./OtherPanel"],
+    ["the words on a button change", "        Save\n", "        Remove\n"],
+    ["a number people read changes", "30 days", "90 days"],
+    ["a class hides something", 'className="text-lg"', 'className="hidden text-lg"'],
+    ["a class covers something", 'className="text-lg"', 'className="fixed inset-0 text-lg"'],
+    ["a class stops presses", 'className="p-2"', 'className="pointer-events-none p-2"'],
+    ["the test of a class changes", "busy && ", "ready && "],
+    ["a comment that a tool obeys", "// How a room looks.", "// @ts-nocheck"],
+    ["code hides in a comment's place", "// How a room looks.", "save(null);"],
+    ["the file no longer reads as code", "</section>", ""],
+  ])("%s", (_what, from, to) => {
+    expect(reviewAnswer([swap(from, to)]).needed).toBe(true);
+  });
+
+  test("and so does one whose whole file was not read", () => {
+    expect(needed(file(CARD, ["<h2>Rooms</h2>"], { removed: ["<h2>Room</h2>"] }))).toBe(true);
+  });
+});
+
+describe("A test change that is not only a new test needs a second reader", () => {
+  const TESTS = `import { expect, test } from "bun:test";
+const now = 5;
+describe("days", () => {
+  test("one", () => {
+    expect(now).toBe(5);
+  });
+});
+`;
+  const path = "src/lib/portal/dayGroups.test.ts";
+  test.each([
+    ["it returns before it checks", "    expect(now)", "    return;\n    expect(now)"],
+    ["it checks something weaker", "toBe(5)", "toBeDefined()"],
+    [
+      "a mock is put in for everybody",
+      "const now = 5;",
+      'const now = 5;\nmock.module("x", () => ({}));',
+    ],
+    ["something runs before each", "const now = 5;", "const now = 5;\nbeforeEach(() => reset());"],
+    ["it is skipped", 'test("one"', 'test.skip("one"'],
+  ])("%s", (_what, from, to) => {
+    expect(needed(edit(path, TESTS, TESTS.replace(from, to)))).toBe(true);
+  });
+
+  test("but a new test in the group or beside it does not", () => {
+    const inside = TESTS.replace("  });\n});", '  });\n  test("two", () => {});\n});');
+    expect(needed(edit(path, TESTS, inside))).toBe(false);
+    expect(needed(edit(path, TESTS, `${TESTS}test("three", () => {});\n`))).toBe(false);
+  });
+});
+
 describe("A second reader is not needed", () => {
-  test("for plain documents, added tests and small changes to how a screen looks", () => {
+  test("for plain documents and new test files", () => {
     expect(needed(file("docs/UX_MAP.md"))).toBe(false);
-    expect(needed(file("src/lib/portal/dayGroups.test.ts", ["test('x', () => {});"]))).toBe(false);
-    expect(needed(file("src/components/home/Hero.js"))).toBe(false);
-    expect(needed(file("src/components/portal/dashboard/homeModel.js"))).toBe(true);
+    const added = file("src/lib/portal/days.test.ts", ["test('x', () => {});"], {
+      status: "added",
+    });
+    expect(needed(added)).toBe(false);
+  });
+
+  test.each([
+    ["plain words", "Choose who shares.", "Pick who shares a room."],
+    ["a class for size, space or color", 'className="text-lg"', 'className="mt-2 text-xl"'],
+    ["a class with a condition that stays", '"bg-slate-50"', '"bg-slate-100"'],
+    ["a comment", "// How a room looks.", "// How one room is shown."],
+    ["only the layout", "<td>{row.total}</td>", "<td>\n        {row.total}\n      </td>"],
+  ])("for %s", (_what, from, to) => {
+    expect(reviewAnswer([swap(from, to)])).toMatchObject({ needed: false, reasons: [] });
+  });
+
+  test("for a new digest of the backend, and nothing beside it", () => {
     const digest = `export const SOURCE = "${"0a".repeat(32)}";`;
     expect(needed(file("convex/e2eDeploymentIdentity.ts", [digest]))).toBe(false);
     expect(needed(file("convex/e2eDeploymentIdentity.ts", [digest, "allow = true;"]))).toBe(true);
-    expect(needed(file("src/components/home/Hero.jsx", ['<h1 className="text-lg">Hi</h1>']))).toBe(
-      false
-    );
   });
 });
 

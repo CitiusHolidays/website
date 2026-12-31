@@ -1,6 +1,8 @@
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { formatCliHelp, parseCliArguments } from "../commands/cli";
+import { type Contents, codeDoubt, testDoubt } from "./harmless";
 
 /**
  * Says whether a change needs a second reader, why, and which files to read first. It names what is
@@ -9,6 +11,8 @@ import { formatCliHelp, parseCliArguments } from "../commands/cli";
  */
 export interface ChangedFile {
   added: readonly string[];
+  /** The whole file before and after. Without it nothing about a changed file is proven. */
+  contents?: () => Contents;
   path: string;
   /** Where a renamed file was before. */
   previousPath?: string;
@@ -109,16 +113,11 @@ const TEST_FILE =
   /\.(?:test|spec|contract)\.|\.convex\.integration\.|\.mounted\.|\.fixture\.|^e2e\//;
 const WEAKER_TEST = /\.(?:skip|todo|fails|failing|only|skipIf|if)\b/;
 const PLAIN_DOCUMENT = /^(?:docs|diagrams)\/.*\.(?:md|svg|png|excalidraw)$/;
-/** Public components are .js files too. In the portal a .js file is as often a calculation. */
-const SCREEN =
-  /^src\/(?:components|app)\/.*\.(?:[jt]sx|css)$|^src\/components\/(?!portal\/|account\/).*\.js$/;
 /** The digest of the backend's source that a test keeps in step. It says nothing by itself. */
 const FINGERPRINT = "convex/e2eDeploymentIdentity.ts";
 const DIGEST_LINE = /[0-9a-f]{64}/;
-/** Work a screen file can do beyond showing something. */
-const SCREEN_ACTS =
-  /use(?:Mutation|Action|Effect|LayoutEffect|Reducer)\b|\bfetch\(|localStorage|dangerouslySetInnerHTML|\bhref=\{|router\.|redirect\(|new Date|Date\.|"use (?:server|cache)"|process\.env|<form|onSubmit/;
-const MOST_SCREEN_LINES = 80;
+/** Harmless words still deserve a look when there are this many of them. */
+const MOST_LINES = 80;
 
 /** The words are the site's own. A guard that names `refund` in its text does not touch money. */
 const PRODUCT = /^(?:src|convex|citius-blog)\//;
@@ -131,39 +130,31 @@ const linesOf = ({ added, removed }: ChangedFile) => [...added, ...removed];
 const pathsOf = ({ path, previousPath }: ChangedFile) =>
   previousPath ? [path, previousPath] : [path];
 
-/** Null when the file is of a kind that cannot do harm; otherwise what is not known about it. */
+/**
+ * Null when the change is proven to be of a harmless kind (harmless.ts names them); otherwise what
+ * is not known about it. A kind of change nobody thought of has no proof, so it asks for a reader.
+ */
 function doubt(file: ChangedFile): string | null {
-  const { previousPath } = file;
-  const isKept = [TEST_FILE, PLAIN_DOCUMENT].some(
-    (kind) => kind.test(file.path) && kind.test(previousPath ?? file.path)
-  );
-  if (previousPath && !isKept) {
-    return "It moves a file, which can take it out of a check.";
-  }
-  if (TEST_FILE.test(file.path)) {
-    if (file.status === "deleted" || file.removed.some((line) => line.trim())) {
-      return "It takes lines out of a test, so something may no longer be checked.";
-    }
-    return file.added.some((line) => WEAKER_TEST.test(line))
-      ? "It adds a test that is skipped, expected to fail or run only at times."
-      : null;
+  if (file.status === "deleted" || file.status === "renamed") {
+    return "It moves or removes a file.";
   }
   if (PLAIN_DOCUMENT.test(file.path)) {
     return null;
   }
-  if (!SCREEN.test(file.path)) {
-    return "It is not a kind of file known to be harmless.";
+  const isTest = TEST_FILE.test(file.path);
+  if (file.status === "added") {
+    const isWhole = isTest && !file.added.some((line) => WEAKER_TEST.test(line));
+    return isWhole ? null : "It adds a file that is not a plain test.";
   }
-  if (file.status !== "changed") {
-    return "It adds, moves or removes a screen file.";
+  if (!file.contents) {
+    return "It is not a kind of change known to be harmless.";
   }
-  const lines = linesOf(file);
-  if (lines.length > MOST_SCREEN_LINES) {
-    return "It changes a lot of one screen.";
+  if (isTest) {
+    return testDoubt(file.path, file.contents());
   }
-  return lines.some((line) => SCREEN_ACTS.test(line))
-    ? "It changes what a screen does, not only how it looks."
-    : null;
+  return linesOf(file).length > MOST_LINES
+    ? "It changes a lot of one file."
+    : codeDoubt(file.path, file.contents());
 }
 
 function isNewFingerprint(file: ChangedFile) {
@@ -318,7 +309,13 @@ function changeAgainst(base: string, head: string | undefined) {
   const start = git(["merge-base", base, head ?? "HEAD"]).trim();
   const range = head ? [start, head] : [start];
   const settings = ["-c", "core.quotePath=false", "diff", "--unified=0", "--find-renames"];
-  const files = readDiff(git([...settings, "--no-ext-diff", "--no-color", ...range]));
+  const readAt = (path: string) =>
+    head ? git(["show", `${head}:${path}`]) : readFileSync(resolve(ROOT, path), "utf8");
+  const diff = git([...settings, "--no-ext-diff", "--no-color", ...range]);
+  const files = readDiff(diff).map((file) => ({
+    ...file,
+    contents: () => ({ after: readAt(file.path), before: git(["show", `${start}:${file.path}`]) }),
+  }));
   const isUntracked = head ? "" : git(["ls-files", "--others", "--exclude-standard"]);
   const untracked = isUntracked
     .split("\n")
@@ -337,7 +334,7 @@ function printAnswer({ needed, readFirst, reasons }: ReviewAnswer, count: number
   console.log(
     needed
       ? "Second reader: NEEDED"
-      : `Second reader: not needed. All ${count} files are plain documents, added tests or small changes to how a screen looks.`
+      : `Second reader: not needed. All ${count} files are plain documents, added tests, or changes to words, class names or comments only.`
   );
   if (reasons.length > 0) {
     const counted = reasons.map(({ paths, risk }) =>
