@@ -217,6 +217,14 @@ export const CORRECT_CODE = {
   "a day worked out with Date.UTC": {
     code: "export const lastDay = (year: number, month: number) => new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);",
   },
+  "a deletion job that asks about a whole Job Card": {
+    code: `import { jobCardTripEndDate } from "./lib/retentionSchedule"; export const end = (job, batches) => jobCardTripEndDate(job, batches);`,
+    path: "convex/crm/passportScanRetention.ts",
+  },
+  "a deletion job that goes by when a row was made": {
+    code: "export const isOld = (row, cutoff) => row.createdAt < cutoff.startMs;",
+    path: "convex/crm/retention/activity.ts",
+  },
   "a failed close that the code after it reads": {
     code: `export const close = async (link) => { const reply = await cancelLink(link).catch(() => null); return reply ?? "unknown"; };`,
     path: "src/lib/paymentLinks/close.ts",
@@ -253,6 +261,10 @@ export const all = async (ctx, identityIds) => await Promise.all(identityIds.map
   },
   "a loop over every id": {
     code: `export const erase = async (ctx, ids) => { for (const id of ids) { await ctx.db.query("bookings").withIndex("by_userId", (q) => q.eq("userId", id)).first(); } };`,
+  },
+  "a name in a function only the server calls": {
+    code: `import { internalMutation } from "../_generated/server"; import { v } from "convex/values";
+export const keep = internalMutation({ args: { name: v.string() }, handler: async (ctx, args) => await ctx.db.insert("offices", { name: args.name }) });`,
   },
   "a name limited by a helper here": {
     code: `import { mutation } from "../_generated/server"; import { v } from "convex/values";
@@ -303,6 +315,10 @@ export const make = mutation({ args: { fileSize: v.number(), kind: v.literal("pd
     code: "export function readJson(text) { try { return JSON.parse(text); } catch { return null; } }",
     path: "src/lib/portal/readJson.ts",
   },
+  "a trip's dates shown on a screen": {
+    code: "export const Dates = ({ job }) => <p>{job.travelStartDate} {job.travelEndDate}</p>;",
+    path: "src/components/portal/TripDates.tsx",
+  },
   "a web API Convex has": {
     code: `import { action } from "../_generated/server"; export const digest = action({ args: {}, handler: async () => { const bytes = new TextEncoder().encode(process.env.NAME ?? ""); return await crypto.subtle.digest("SHA-256", bytes); } });`,
   },
@@ -322,11 +338,18 @@ export const make = mutation({ args: { fileSize: v.number(), kind: v.literal("pd
     code: `export const words = (row) => \`INR price list, ${D}{row.amount} rows\`;`,
   },
   "an invoice total beside its invoices": {
-    code: `import { formatMoney } from "@convex/lib/money"; export const Overdue = ({ data }) => <ul title={formatMoney(data.amount)}>{data.invoices.map((row) => <li key={row.id}>{row.id}</li>)}</ul>;`,
+    code: `import { formatMoney } from "@convex/lib/money"; export const Overdue = ({ data }) => <ul title={formatMoney(data.amount)}>{data.rows.slice(0, 5).map((invoice) => <li key={invoice.id}>{formatMoney(invoice.balanceAmount)}</li>)}</ul>;`,
     path: "src/components/portal/Overdue.tsx",
   },
   "money in the currency of the row, by Intl": {
     code: `export const words = (row) => new Intl.NumberFormat("en-IN", { currency: row.currency, style: "currency" }).format(row.amount);`,
+  },
+  "the helper that reads the trip's dates": {
+    code: "export const tripDates = (job) => [job.travelStartDate, job.travelEndDate];",
+    path: "convex/crm/lib/retentionSchedule.ts",
+  },
+  "the links of a sign-in id": {
+    code: `export const links = (ctx, id) => ctx.db.query("authIdentityLinks").withIndex("by_legacyAuthUserId", (q) => q.eq("legacyAuthUserId", id)).take(5);`,
   },
   "the only allowed Node module": {
     code: `import { AsyncLocalStorage } from "node:async_hooks"; export const store = new AsyncLocalStorage();`,

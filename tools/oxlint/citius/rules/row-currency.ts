@@ -22,20 +22,27 @@ const ROW_AMOUNTS = new Set([
 const MONEY_FORMATTER = /^(?:format)?(?:Money|Inr|INR|Rupees|Currency|Amount)$|^(?:money|inr|rupees)$/;
 const RUPEE_BEFORE = /(?:₹|\bINR|\bRs\.?)\s*$/;
 
+const INVOICE_AMOUNT = /\.(?:balance|expected|received)Amount\b/;
+
 /**
- * `data.amount` beside `data.invoices` is what those invoices come to. Invoices are always in
- * rupees and carry no currency, so there is none to pass.
+ * `data.amount` beside a list of `data`'s invoices is what those invoices come to. Invoices are
+ * always in rupees and carry no currency, so there is none to pass.
  */
 function isInvoiceTotal(sourceCode: SourceCode, holder: AstNode) {
   const node = unwrap(holder);
   const variable = node.type === "Identifier" ? resolveVariable(sourceCode, node) : null;
   return Boolean(
-    variable?.references.some(
-      ({ identifier }) =>
-        identifier.parent?.type === "MemberExpression" &&
-        identifier.parent.object === identifier &&
-        memberName(sourceCode, identifier.parent) === "invoices"
-    )
+    variable?.references.some(({ identifier }) => {
+      // From `data` in `data.rows.slice(0, 5).map((invoice) => ...)` out to the whole of it.
+      let whole: AstNode = identifier;
+      while (
+        (whole.parent?.type === "MemberExpression" && whole.parent.object === whole) ||
+        (whole.parent?.type === "CallExpression" && whole.parent.callee === whole)
+      ) {
+        whole = whole.parent;
+      }
+      return whole.type === "CallExpression" && INVOICE_AMOUNT.test(sourceCode.getText(whole));
+    })
   );
 }
 
