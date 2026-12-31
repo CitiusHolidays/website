@@ -238,6 +238,8 @@ registration exist; it will use Better Auth's `phoneNumber` plugin.
   accounts that sign in with the same email address. The row is kept after giving back. Deleting or
   anonymising the Traveller removes them from it, anonymising also clears the reasons, deleting the
   login replaces the account, and deleting the Job Card deletes it.
+- Both commands wait behind `crm.customer_trip_access`, off by default. The switch stops new changes only:
+  what was taken away stays away until staff give it back.
 - On a phone with the app, the sign-in and invite links open the app directly (Universal Links on
   iOS, App Links on Android): the website serves `/.well-known/apple-app-site-association` and
   `/.well-known/assetlinks.json` for `/app/sign-in` and `/app/invite`, built from

@@ -1,19 +1,44 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { actor, addTraveller, harness, NOW, seed, tripAs } from "./crm/appTrip.fixture";
+import { actor, addTraveller, harness, NOW, seed as seedTrip, tripAs } from "./crm/appTrip.fixture";
 import { hashTripInviteToken } from "./lib/customerTripInvites";
 
 // Staff take a customer's trip away and give it back (F044). Synthetic data only.
 
 const ISSUER = "https://day-plans.test";
 type Harness = ReturnType<typeof harness>;
-type Seeded = Awaited<ReturnType<typeof seed>>;
+type Seeded = Awaited<ReturnType<typeof seedTrip>>;
+const CONTROL = "crm.customer_trip_access" as const;
 
 const TAKEN = "Left the company";
 const GIVEN = "Back on the trip";
 const TAKEN_AWAY = "access was taken away";
 const ONE_PAGE = { cursor: null, numItems: 20 };
+
+/** The company with the switch for taking trips away on. */
+async function seed(t: Harness) {
+  const seeded = await seedTrip(t);
+  await t.run(async (ctx) => {
+    const by = { updatedAt: NOW, updatedBy: "synthetic", updatedByName: "Synthetic Admin" };
+    await ctx.db.insert("operationalControlPlaneState", {
+      activatedAt: NOW,
+      activatedBy: by.updatedBy,
+      activatedByName: by.updatedByName,
+      key: "global",
+      reason: "Synthetic activation.",
+      revision: 1,
+    });
+    await ctx.db.insert("operationalControlStates", {
+      ...by,
+      key: CONTROL,
+      reason: "Synthetic decision.",
+      revision: 1,
+      state: "enabled",
+    });
+  });
+  return seeded;
+}
 
 const customer = (t: Harness, key: string) =>
   t.withIdentity({
@@ -352,5 +377,38 @@ describe("what stays when the person or trip is deleted", () => {
     await ops(t).mutation(api.crm.jobCards.remove, { jobCardId });
     await t.finishAllScheduledFunctions(() => vi.runAllTimers());
     expect(await t.run((ctx) => ctx.db.query("customerTripAccessHolds").collect())).toEqual([]);
+  });
+});
+
+describe("the switch", () => {
+  test("is off until an Admin switches it on: nobody's trip changes", async () => {
+    const t = harness();
+    const { jobCardId, tripOf } = await seedTrip(t);
+    const read = await people(t, jobCardId);
+    expect(read.canChange).toBe(false);
+    expect(read.open.length).toBeGreaterThan(0);
+    await expect(takeAway(t, tripOf.asha)).rejects.toThrow("switched off");
+    expect(await tripAs(t, "asha", tripOf.asha)).not.toBeNull();
+  });
+
+  test("switched off again, a trip taken away stays away", async () => {
+    const t = harness();
+    const { jobCardId, tripOf } = await seed(t);
+    expect((await people(t, jobCardId)).canChange).toBe(true);
+    await takeAway(t, tripOf.asha);
+    await t.run(async (ctx) => {
+      const row = await ctx.db
+        .query("operationalControlStates")
+        .withIndex("by_key", (q) => q.eq("key", CONTROL))
+        .first();
+      if (row) {
+        await ctx.db.patch("operationalControlStates", row._id, { state: "disabled" });
+      }
+    });
+    const { canChange, taken } = await people(t, jobCardId);
+    expect(canChange).toBe(false);
+    expect(taken).toHaveLength(1);
+    await expect(giveBack(t, taken[0].holdId)).rejects.toThrow("switched off");
+    expect(await tripAs(t, "asha", tripOf.asha)).toBeNull();
   });
 });

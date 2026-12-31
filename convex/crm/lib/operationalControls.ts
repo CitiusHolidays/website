@@ -6,6 +6,7 @@ export const operationalControlKeyValidator = v.union(
   v.literal("ai.concierge"),
   v.literal("ai.journey_planner"),
   v.literal("customer.arrival_pack"),
+  v.literal("crm.customer_trip_access"),
   v.literal("email.auth.account_deleted"),
   v.literal("email.auth.password_reset"),
   v.literal("email.auth.staff_setup"),
@@ -58,6 +59,7 @@ export type OperationalControlKey =
   | "ai.concierge"
   | "ai.journey_planner"
   | "customer.arrival_pack"
+  | "crm.customer_trip_access"
   | "email.auth.account_deleted"
   | "email.auth.password_reset"
   | "email.auth.staff_setup"
@@ -241,6 +243,17 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     key: "email.crm_workflow",
     label: "CRM workflow email",
     standardEnabled: true,
+  },
+  {
+    availability: "available",
+    category: "CRM",
+    dependencies: [],
+    description:
+      "Let staff who invite travellers take a customer's trip away and give it back, each with a reason. Off until an Admin switches it on. A trip that was taken away stays away when it is switched off.",
+    enforcement: "Take away and give back commands",
+    key: "crm.customer_trip_access",
+    label: "Take a customer's trip away",
+    standardEnabled: false,
   },
   {
     availability: "available",

@@ -8,6 +8,7 @@ export const OPERATIONAL_CONTROL_KEYS = [
   "ai.concierge",
   "ai.journey_planner",
   "customer.arrival_pack",
+  "crm.customer_trip_access",
   "email.auth.account_deleted",
   "email.auth.password_reset",
   "email.auth.staff_setup",

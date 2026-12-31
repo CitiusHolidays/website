@@ -4,6 +4,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
 import { PERMISSIONS, requireStaff } from "./crm/lib";
 import { createActivity } from "./crm/lib/activity";
+import { resolveOperationalControl } from "./crm/lib/operationalControls";
 import { normalizeEmail } from "./crm/lib/staffAccess";
 import { endUnusedInvite, loadInviteJob } from "./customerTripInvites";
 import {
@@ -21,6 +22,26 @@ import {
 
 type Entitlement = Doc<"customerJourneyEntitlements">;
 type InviteJob = Awaited<ReturnType<typeof loadInviteJob>>;
+
+/** Off until an Admin switches it on. Off or on, a trip that was taken away stays away. */
+const CHANGE_CONTROL = "crm.customer_trip_access";
+
+async function mayChangeNow(ctx: QueryCtx | MutationCtx) {
+  return (await resolveOperationalControl(ctx, CHANGE_CONTROL, { at: Date.now() })).enabled;
+}
+
+/** The person who may take a trip away or give it back, while that is switched on. */
+async function requireChange(ctx: MutationCtx) {
+  const access = await requireStaff(ctx, PERMISSIONS.MANAGE_TRAVELLERS);
+  const { staffId } = access;
+  if (!staffId) {
+    throw new ConvexError("FORBIDDEN");
+  }
+  if (!(await mayChangeNow(ctx))) {
+    throw new ConvexError("Changing who can open a trip is switched off. Nothing was changed");
+  }
+  return { access, staffId };
+}
 
 const REASON = { max: 240, min: 3 };
 
@@ -106,9 +127,10 @@ export const listForJobCard = query({
   handler: async (ctx, args) => {
     const access = await requireStaff(ctx, PERMISSIONS.VIEW_TRAVELLERS);
     const invited = await loadInviteJob(ctx, access, args.jobCardId);
-    const [grants, holds] = await Promise.all([
+    const [grants, holds, switchedOn] = await Promise.all([
       openGrants(ctx, invited.job),
       openHolds(ctx, invited.job._id),
+      mayChangeNow(ctx),
     ]);
     const [open, taken] = await Promise.all([
       Promise.all(
@@ -151,7 +173,7 @@ export const listForJobCard = query({
       ),
     ]);
     return {
-      canChange: access.permissions.includes(PERMISSIONS.MANAGE_TRAVELLERS),
+      canChange: switchedOn && access.permissions.includes(PERMISSIONS.MANAGE_TRAVELLERS),
       open: open.filter((row) => row !== null).sort(byName),
       taken: taken.filter((row) => row !== null).sort(byName),
     };
@@ -199,10 +221,7 @@ export const takeAway = mutation({
     wrongPerson: v.boolean(),
   },
   handler: async (ctx, args) => {
-    const access = await requireStaff(ctx, PERMISSIONS.MANAGE_TRAVELLERS);
-    if (!access.staffId) {
-      throw new ConvexError("FORBIDDEN");
-    }
+    const { access, staffId } = await requireChange(ctx);
     const takenReason = requiredReason(args.reason);
     const target = await ctx.db.get("customerJourneyEntitlements", args.tripId);
     const targetJob =
@@ -242,7 +261,7 @@ export const takeAway = mutation({
       jobCardId: job._id,
       takenAt: now,
       takenByName: access.name,
-      takenByStaffId: access.staffId,
+      takenByStaffId: staffId,
       takenReason,
       travellerId: onlyAccount ? undefined : traveller?._id,
       wrongAccountOf: onlyAccount ? traveller?._id : undefined,
@@ -278,10 +297,7 @@ async function heldBySomeoneElse(ctx: MutationCtx, row: Entitlement, accounts: r
 export const giveBack = mutation({
   args: { holdId: v.id("customerTripAccessHolds"), reason: v.string() },
   handler: async (ctx, args) => {
-    const access = await requireStaff(ctx, PERMISSIONS.MANAGE_TRAVELLERS);
-    if (!access.staffId) {
-      throw new ConvexError("FORBIDDEN");
-    }
+    const { access, staffId } = await requireChange(ctx);
     const givenBackReason = requiredReason(args.reason);
     const hold = await ctx.db.get("customerTripAccessHolds", args.holdId);
     if (!hold) {
@@ -322,7 +338,7 @@ export const giveBack = mutation({
       ctx.db.patch("customerTripAccessHolds", hold._id, {
         givenBackAt: now,
         givenBackByName: access.name,
-        givenBackByStaffId: access.staffId,
+        givenBackByStaffId: staffId,
         givenBackReason,
       }),
       createActivity(ctx, access, {
