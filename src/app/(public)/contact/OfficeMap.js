@@ -3,6 +3,12 @@ import Image from "next/image";
 import mapLabels from "@/data/officeMapLabels.json";
 import { cn } from "@/lib/utils";
 
+const MAPS = {
+  bengaluru: "/images/contact/map-bengaluru.png",
+  kolkata: "/images/contact/map-kolkata.png",
+  mumbai: "/images/contact/map-mumbai.png",
+};
+
 /** A halo in the map's own ground colour, so its lines never cross a street name. */
 const HALO =
   "[text-shadow:0_0_3px_var(--map-halo),0_0_3px_var(--map-halo),0_0_4px_var(--map-halo),0_0_5px_var(--map-halo),0_0_6px_var(--map-halo)]";
@@ -20,7 +26,7 @@ export default function OfficeMap({ office }) {
         alt={`Map of the streets around the Citius office in ${office.city}, with a pin on the office. ${office.address.contact}`}
         className="object-cover"
         fill
-        src={`/images/contact/map-${office.id}.png`}
+        src={MAPS[office.id]}
         // Four flat colours: recompressing the lines makes the file twice as big and blurs them.
         unoptimized
       />
