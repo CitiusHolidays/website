@@ -23,7 +23,7 @@ function DatesForm({ trip }: { trip: Departure }) {
   const [draft, setDraft] = useState(before);
   useReportUnsavedChanges(JSON.stringify(draft) !== JSON.stringify(before));
   const send = async (form: HTMLFormElement) => {
-    if (!(await isRight(draft.travelEndDate, before.travelEndDate, form))) {
+    if (!(await isRight(draft, before, form))) {
       return;
     }
     if (await save.run(() => update({ ...draft, jobCardId: trip.jobCardId, seen: before }))) {

@@ -23,6 +23,7 @@ import { mapMutationError } from "@/lib/portal/runMutation";
 import {
   addDays,
   allItems,
+  DAYS_AHEAD,
   type Departure,
   hasEnded,
   type TripReader,
@@ -44,8 +45,6 @@ import { useTripDrops } from "./useTripDrops";
 
 /** Groups that left this long ago can still be on tour. */
 const DAYS_BACK = 45;
-/** The server answers for 400 days at most. */
-const DAYS_AHEAD = 350;
 
 const NOT_CONNECTED =
   "Google Drive is not connected. Passports cannot be added until an Admin connects it in Settings. Everything else works.";

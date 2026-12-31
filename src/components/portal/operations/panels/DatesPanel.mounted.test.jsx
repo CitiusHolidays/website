@@ -45,6 +45,7 @@ beforeAll(async () => {
     import("../../PortalToast"),
     import("../operationsContext"),
     import("./DatesPanel"),
+    import("./GroupPanel"),
   ]);
   parts = Object.assign({}, ...loaded);
 });
@@ -58,20 +59,24 @@ afterEach(async () => {
   container.remove();
 });
 
-const open = (startDate, endDate, canSetDates = true) =>
+const show = (panel) =>
   act(async () =>
     root.render(
       <parts.PortalToastProvider>
         <parts.PortalConfirmProvider>
-          <parts.OperationsContext value={{ finish: nothing, today: "2027-01-04" }}>
-            <parts.DatesPanel
-              id=""
-              trip={{ canSetDates, endDate, jobCardId: "jobCards_1", jobCode: "JC-1", startDate }}
-            />
+          <parts.OperationsContext value={{ finish: nothing, today: "2027-01-04", trips: [] }}>
+            {panel}
           </parts.OperationsContext>
         </parts.PortalConfirmProvider>
       </parts.PortalToastProvider>
     )
+  );
+const open = (startDate, endDate, canSetDates = true) =>
+  show(
+    <parts.DatesPanel
+      id=""
+      trip={{ canSetDates, endDate, jobCardId: "jobCards_1", jobCode: "JC-1", startDate }}
+    />
   );
 const field = (key) => container.querySelector(`input[data-field-key="${key}"]`);
 const type = (key, text) =>
@@ -111,6 +116,62 @@ test("An end that is over already is asked about, by its year, before it is save
   await press("Yes, save them");
   await until(() => saved.length > 0);
   expect(saved).toMatchObject([{ travelEndDate: "2026-01-20", travelStartDate: "2026-01-13" }]);
+});
+
+test("A trip that would leave the lists for years is asked about, by its year", async () => {
+  await open("2027-01-10", "2027-01-16");
+  await setDates("10/03/2072", "15/03/2072");
+  await until(question);
+  expect(question().textContent).toContain("This trip leaves on 10 March 2072");
+  expect(question().textContent).toContain("Is the year right?");
+  await press("No, change them");
+  await until(() => !question());
+  expect(saved).toEqual([]);
+  await until(() => document.activeElement === field("travelStartDate"));
+  expect(document.activeElement).toBe(field("travelStartDate"));
+
+  // The last day that the lists still show is no question: 350 days after 4 January 2027.
+  await setDates("20/12/2027", "27/12/2027");
+  await until(() => saved.length > 0);
+  expect(question()).toBeNull();
+  expect(saved).toMatchObject([{ travelStartDate: "2027-12-20" }]);
+});
+
+test("The first day that the lists do not show is asked about", async () => {
+  await open("", "");
+  await setDates("21/12/2027", "27/12/2027");
+  await until(question);
+  await press("Yes, save them");
+  await until(() => saved.length > 0);
+  expect(saved).toMatchObject([{ travelStartDate: "2027-12-21" }]);
+});
+
+test("The form of a group asks the same, and saves nothing on No", async () => {
+  await show(
+    <parts.GroupPanel
+      id="new"
+      trip={{
+        destination: "Baku",
+        endDate: "2027-01-16",
+        jobCardId: "jobCards_1",
+        jobCode: "JC-1",
+        startDate: "2027-01-10",
+      }}
+    />
+  );
+  await type("confirmedPax", "12");
+  await type("travelStartDate", "21/12/2027");
+  await type("travelEndDate", "27/12/2027");
+  await press("Save");
+  await until(question);
+  expect(question().textContent).toContain("This trip leaves on 21 December 2027");
+  await press("No, change them");
+  await until(() => !question());
+  expect(saved).toEqual([]);
+  await type("travelStartDate", "20/12/2027");
+  await press("Save");
+  await until(() => saved.length > 0);
+  expect(saved).toMatchObject([{ confirmedPax: 12, travelStartDate: "2027-12-20" }]);
 });
 
 test("Dates to come, today, and an old end that stays are saved without a question", async () => {

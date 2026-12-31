@@ -28,7 +28,7 @@ function GroupForm({ group, trip }: { group: Departure | null; trip: Departure }
   const set = (name: keyof typeof draft) => (value: string) =>
     setDraft((now) => ({ ...now, [name]: value }));
   const send = async (form: HTMLFormElement) => {
-    if (!(await isRight(draft.travelEndDate, before.travelEndDate, form))) {
+    if (!(await isRight(draft, before, form))) {
       return;
     }
     const fields = {

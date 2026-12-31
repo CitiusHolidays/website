@@ -79,6 +79,9 @@ export const personName = (name: string) =>
     ? name.toLowerCase().replace(WORD_START, (_, before, letter) => before + letter.toUpperCase())
     : name;
 
+/** The lists show a trip from this long before it leaves. The server answers for 400 days at most. */
+export const DAYS_AHEAD = 350;
+
 const toMs = (day: string) => Date.parse(`${day}T00:00:00Z`);
 export const addDays = (day: string, days: number) =>
   new Date(toMs(day) + days * DAY_MS).toISOString().slice(0, 10);
