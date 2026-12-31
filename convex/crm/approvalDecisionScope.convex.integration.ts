@@ -113,8 +113,7 @@ const paginationOpts = { cursor: null, numItems: 10 };
 
 test.each(ACCOUNTS)("%s decides no office expense they may not see, on any path", async (role) => {
   const { request, staff, stored } = office();
-  const { actor } = await staff("accounts", role);
-  const ids = await request();
+  const [{ actor }, ids] = await Promise.all([staff("accounts", role), request()]);
   const { approvalId, expenseId } = ids;
   const before = await stored(ids);
   const decisionNote = "Synthetic";
@@ -161,8 +160,11 @@ test.each(ACCOUNTS)(
 
 test("Accounts Head decides no expense of a trip they may not see", async () => {
   const { request, staff, stored, trip } = office();
-  const { actor } = await staff("accounts", "Accounts Head");
-  const ids = await request({ jobCardId: await trip("nothing") });
+  const jobCardId = await trip("nothing");
+  const [{ actor }, ids] = await Promise.all([
+    staff("accounts", "Accounts Head"),
+    request({ jobCardId }),
+  ]);
   const before = await stored(ids);
   await expect(
     actor.mutation(api.crm.approvals.decide, { approvalId: ids.approvalId, status: "Approved" })
@@ -174,8 +176,7 @@ test.each(["Finance", "Admin", "Directors", "Director Cement"] as const)(
   "%s still decides an office expense",
   async (role) => {
     const { request, staff, stored } = office();
-    const { actor } = await staff("decider", role);
-    const ids = await request();
+    const [{ actor }, ids] = await Promise.all([staff("decider", role), request()]);
     await actor.mutation(api.crm.approvals.decide, {
       approvalId: ids.approvalId,
       status: "Approved",
