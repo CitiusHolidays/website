@@ -10,7 +10,14 @@ import {
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import betterAuthSchema from "./betterAuth/schema";
-import { type Actor, actor, NOW, harness as plainHarness, seed } from "./crm/appTrip.fixture";
+import {
+  type Actor,
+  actor,
+  addTraveller,
+  NOW,
+  harness as plainHarness,
+  seed,
+} from "./crm/appTrip.fixture";
 import { eraseCustomerAccount } from "./lib/accountErasure";
 import { phoneCodeFor, phoneCodeHash } from "./lib/customerPhoneCode";
 
@@ -542,6 +549,25 @@ describe("the choice for one trip", () => {
     expect(planMessages()).toHaveLength(2);
   });
 
+  test("a new number while a plan waits: the old one hears no more, the new one hears of it", async () => {
+    const { choose, planMessages, prove, publish, t } = await trip();
+    await prove();
+    await choose(true);
+    await publish();
+    await pass(t);
+    await publish();
+    await pass(t, 60_000);
+    await prove(OTHER_PHONE);
+    await choose(true);
+    // Switching it off and on again must not queue the plan twice.
+    await choose(false);
+    await choose(true);
+    await pass(t, 60_000);
+    expect(planMessages().map(({ to }) => to)).toEqual([PHONE]);
+    await pass(t, HOURS_6);
+    expect(planMessages().map(({ to }) => to)).toEqual([PHONE, OTHER_PHONE]);
+  });
+
   test("a message Sent refused does not hold back the next plan", async () => {
     const { choose, planMessages, prove, publish, t } = await trip();
     await prove();
@@ -632,6 +658,45 @@ describe("what is left of a number", () => {
     expect((await mine("ravi")).tripsOn).toEqual([]);
     const [contact] = await t.run((ctx) => ctx.db.query("customerPhoneContacts").collect());
     expect(contact?.stoppedAt).toBeDefined();
+  });
+
+  test.each([
+    ["a relative without an account", false],
+    ["the account holder's own Traveller", true],
+  ])("a yes and a STOP of %s on the number, when the account goes", async (_who, isTheirs) => {
+    const { choose, jobCardId, prove, t } = await trip();
+    await prove();
+    await choose(true);
+    const relativeId = await addTraveller(t, jobCardId, { fullName: "Relative" });
+    await t.run(async (ctx) => {
+      const [contact, travellers] = await Promise.all([
+        ctx.db.query("customerPhoneContacts").first(),
+        ctx.db.query("travellers").collect(),
+      ]);
+      const holder = travellers.find(({ fullName }) => fullName === "asha");
+      if (!(contact && holder)) {
+        throw new Error("The trip has no contact or no Asha");
+      }
+      await ctx.db.insert("customerPhoneConsents", {
+        action: "agreed",
+        at: NOW,
+        channel: "whatsapp",
+        contactId: contact._id,
+        place: "traveller_form",
+        travellerId: isTheirs ? holder._id : relativeId,
+        wording: "2026-12-30",
+      });
+    });
+    await stopFromPhone(t);
+    await erase(t, "asha");
+    const [contact] = await t.run((ctx) => ctx.db.query("customerPhoneContacts").collect());
+    if (isTheirs) {
+      expect(await kept(t)).toEqual(NOTHING);
+      return;
+    }
+    // Their yes and the number's stop, and no trace of the account.
+    expect(await kept(t)).toEqual({ consents: 2, phones: [PHONE], reminders: 0, verified: 0 });
+    expect(contact).toMatchObject({ agreedAt: NOW, stoppedAt: expect.any(Number) });
   });
 
   test("a number refused by the day's limit is not kept", async () => {

@@ -304,6 +304,35 @@ export const confirmCode = mutation({
   ),
 });
 
+/** A plan that still waits for the end of the six hours goes to the number the customer changed to. */
+async function moveWaitingPlan(
+  ctx: MutationCtx,
+  reminderId: Id<"customerTripReminders">,
+  { channel, contactId }: Pick<Reminder, "channel" | "contactId">
+) {
+  const messages = await ctx.db
+    .query("customerPhoneMessages")
+    .withIndex("by_reminderId_and_planId", (q) => q.eq("reminderId", reminderId))
+    .take(MAX_MESSAGES);
+  const waiting = messages.filter(
+    (message) => message.status === "queued" && message.contactId !== contactId
+  );
+  await Promise.all(
+    waiting.map(async ({ _id, nextAttemptAt, planId }) => {
+      await ctx.db.patch("customerPhoneMessages", _id, {
+        failureCode: "number_changed",
+        status: "skipped",
+        updatedAt: Date.now(),
+      });
+      await queuePhoneMessage(
+        ctx,
+        { channel, contactId, planId, reminderId, template: "day_plan" },
+        nextAttemptAt
+      );
+    })
+  );
+}
+
 async function switchOn(
   ctx: MutationCtx,
   authUserId: string,
@@ -338,6 +367,7 @@ async function switchOn(
   };
   let reminderId = existing?._id;
   if (reminderId) {
+    await moveWaitingPlan(ctx, reminderId, given);
     await ctx.db.patch("customerTripReminders", reminderId, given);
   } else {
     reminderId = await ctx.db.insert("customerTripReminders", {
