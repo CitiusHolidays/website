@@ -289,8 +289,9 @@ async function planTakeAway(
   if (!(target && job)) {
     return null;
   }
-  const invited = await loadInviteJob(ctx, access, job._id);
-  const [grants, { travellerOf, travellers }, holds] = await Promise.all([
+  // The first one refuses a person who may not open this Job Card, and nothing is returned.
+  const [invited, grants, { travellerOf, travellers }, holds] = await Promise.all([
+    loadInviteJob(ctx, access, job._id),
     openGrants(ctx, job),
     travellersOf(ctx, job._id),
     openHolds(ctx, job._id),

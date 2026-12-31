@@ -208,8 +208,10 @@ describe("a family with one address", () => {
       await addTraveller(t, seeded.jobCardId, { email: FAMILY, fullName: "Mother" }),
       await addTraveller(t, seeded.jobCardId, { email: FAMILY, fullName: "Father" }),
     ];
-    const before = await invitable(t, seeded.jobCardId, ids);
-    const { grant } = await salesGrant(t, seeded, "mother", FAMILY);
+    const [before, { grant }] = await Promise.all([
+      invitable(t, seeded.jobCardId, ids),
+      salesGrant(t, seeded, "mother", FAMILY),
+    ]);
     const { entitlementId } = await grant();
     await takeAway(t, entitlementId);
     const during = await invitable(t, seeded.jobCardId, ids);

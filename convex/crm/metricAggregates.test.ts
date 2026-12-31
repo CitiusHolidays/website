@@ -305,7 +305,8 @@ describe("Bounded CRM metric aggregates", () => {
   test.each(["Approved", "Not Required"])(
     "A visa that reads %s without a visa record is not counted as ready",
     (visaStatus) => {
-      const values = buildMetricValues("travellers", { visaStatus } as never, {
+      const source = { _creationTime: 1, visaStatus };
+      const values = buildMetricValues("travellers", source, {
         hasVisaRecord: false,
       });
       expect(values["travellers.total"]).toBe(1);
