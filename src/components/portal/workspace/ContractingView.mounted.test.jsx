@@ -1,8 +1,12 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
+
+const noLayouts = () => [];
+// The Columns menu asks for the saved layouts of the list, and there are none here.
+mock.module("convex/react", () => ({ useMutation: () => noLayouts, useQuery: noLayouts }));
 
 const noop = () => undefined;
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {

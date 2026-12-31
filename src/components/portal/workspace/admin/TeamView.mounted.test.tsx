@@ -1,8 +1,13 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { act } from "react";
 import { drawBothRowLayouts } from "@/components/portal/rowLayoutTestDom";
 import type { PortalTeamDirectoryRow } from "../portalViewTypes";
+
+const noLayouts = () => [];
+// The Columns menu asks for the saved layouts of the list, and there are none here.
+mock.module("convex/react", () => ({ useMutation: () => noLayouts, useQuery: noLayouts }));
+mock.module("@/components/portal/PortalToast", () => ({ usePortalToast: () => ({}) }));
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   url: "https://citiusholidays.com/portal/team",
