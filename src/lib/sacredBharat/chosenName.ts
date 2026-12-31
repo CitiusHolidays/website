@@ -10,9 +10,27 @@ const LINE_AND_SPACE_RUNS = /\s+/gu;
 const NAME_CHARACTERS = /^(?:[\p{L}\p{M}\p{Nd} .,'’&()_-]|\u200C|\u200D)*$/u;
 const LETTER = /\p{L}/u;
 const DIGITS = /\p{Nd}/gu;
-/** An address or a link, also when spelled out to slip through. */
-const ADDRESS_OR_LINK =
+/** An address or a link with a common ending, also with spaces put in. */
+const COMMON_ADDRESS =
   /@|:\/\/|\bwww\b|\b(?:at|dot)\s*(?:gmail|yahoo|outlook|hotmail|com|in|org|net)\b|[\p{L}\p{Nd}]\s*\.\s*(?:com|in|org|net|co|io|me|app|info|biz|online|site|shop|store|xyz|link|live|club|ai|tv|us|uk|ly|gg)(?![\p{L}\p{Nd}])/iu;
+/** "(at)", "[dot]", "(.)", and "dot" standing between two words. */
+const SPELLED_OUT =
+  /[([{<]\s*(?:at|dot|\.)\s*[)\]}>]|[\p{L}\p{Nd}][\s_-]+dot[\s_-]+[\p{L}\p{Nd}]/iu;
+/** A word, a dot and another word, which is a link whatever its ending. Names abbreviate instead. */
+const DOTTED_WORDS = /([\p{L}\p{M}\p{Nd}_-]+)(\s*)\.(\s*)([\p{L}\p{M}]{2,})/gu;
+const NAME_ABBREVIATION =
+  /^(?:\p{L}\p{M}*|adv|capt|ch|col|dr|er|fr|gen|jr|km|kr|ku|late|lt|maj|md|mohd|mr|mrs|ms|mx|pt|prof|rev|sgt|shree|shri|smt|sr|sri|st|डॉ|पं|प्रो|श्री|श्रीमती)$/iu;
+/** Endings people also write after a space, beyond the common ones. */
+const LINK_ENDING = /^(?:blog|dev|page|photography|tours|travel|website|world)$/iu;
+
+function hasDottedLink(name: string) {
+  return Array.from(name.matchAll(DOTTED_WORDS)).some(([, label, before, after, ending]) => {
+    if (NAME_ABBREVIATION.test(label)) {
+      return false;
+    }
+    return before !== "" || after === "" || LINK_ENDING.test(ending);
+  });
+}
 
 /**
  * The name a pilgrim chose for the leaderboard, tidied, or why it cannot be used. The page and the
@@ -27,7 +45,12 @@ export function checkChosenName(
   if (length > CHOSEN_NAME_MAX_LENGTH) {
     return refuse("too_long");
   }
-  if (ADDRESS_OR_LINK.test(name) || (name.match(DIGITS)?.length ?? 0) > MAX_DIGITS) {
+  if (
+    COMMON_ADDRESS.test(name) ||
+    SPELLED_OUT.test(name) ||
+    hasDottedLink(name) ||
+    (name.match(DIGITS)?.length ?? 0) > MAX_DIGITS
+  ) {
     return refuse("contact_details");
   }
   if (!NAME_CHARACTERS.test(name)) {
