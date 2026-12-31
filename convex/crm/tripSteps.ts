@@ -166,30 +166,39 @@ async function batchesOf(ctx: QueryCtx, job: Doc<"jobCards">) {
         .take(MAX_BATCHES_PER_TRIP);
 }
 
-/** Who leads each group. Without travel batches the Job Card's own link already says. */
+/** Every leader once, as a sentence says them. Blank for nobody. */
+function leaderNames(leaders: readonly Doc<"tourManagerAssignments">[]) {
+  const names = [...new Set(leaders.map(({ name }) => name.trim() || "Somebody"))];
+  const last = names.pop() ?? "";
+  return names.length > 0 ? `${names.join(", ")} and ${last}` : last;
+}
+
+/** Who leads each group: a trip or a group can have more than one. */
 async function tourManagerNameFor(
   ctx: QueryCtx,
   job: Doc<"jobCards">,
   batches: readonly Doc<"travelBatches">[]
 ) {
-  if (batches.length === 0) {
-    const name = job.tourManagerName?.trim() || (job.tourManagerId ? "Somebody" : "");
-    return () => name;
+  const ownName = job.tourManagerName?.trim() || (job.tourManagerId ? "Somebody" : "");
+  // The Job Card's own link names one of them, and is blank when there is nobody.
+  if (batches.length === 0 && !ownName) {
+    return () => "";
   }
   const assignments = await ctx.db
     .query("tourManagerAssignments")
     .withIndex("by_jobCardId", (q) => q.eq("jobCardId", job._id))
     .take(MAX_BATCHES_PER_TRIP * 2);
   const active = assignments.filter(({ status }) => status === "Assigned");
-  return (batch: Doc<"travelBatches"> | null) => {
-    if (assignments.length === 0) {
-      return (batch ?? job).tourManagerName?.trim() ?? "";
-    }
-    const leader = active.find(
-      ({ travelBatchId }) => !travelBatchId || travelBatchId === batch?._id
-    );
-    return leader ? leader.name.trim() || "Somebody" : "";
-  };
+  if (batches.length === 0) {
+    const names = leaderNames(active) || ownName;
+    return () => names;
+  }
+  return (batch: Doc<"travelBatches"> | null) =>
+    assignments.length === 0
+      ? ((batch ?? job).tourManagerName?.trim() ?? "")
+      : leaderNames(
+          active.filter(({ travelBatchId }) => !travelBatchId || travelBatchId === batch?._id)
+        );
 }
 
 /** At most this many are named for one trip; more than that is no longer a list of names. */

@@ -176,10 +176,16 @@ export function ComparePanel({ id, trip }: TripPanelProps) {
       <PanelMessage busy>Opening the passport…</PanelMessage>
     );
   }
+  // Opened again to put a mistake right: then it is about this person, and not the next of a row.
+  const isAgain = shown.passportCheckStatus === "verified";
   const onNext = (message: string) => {
+    if (isAgain) {
+      finish({ message, next: tripThing("person", trip, id) });
+      return;
+    }
     const next = people.find((one) => one.id !== id && isToCompare(one));
     finish({ message, next: next ? tripThing("compare", trip, next.id) : "" });
   };
-  const left = people.filter(isToCompare).length;
+  const left = isAgain ? 0 : people.filter(isToCompare).length;
   return <CompareOne left={left} onNext={onNext} person={shown} />;
 }

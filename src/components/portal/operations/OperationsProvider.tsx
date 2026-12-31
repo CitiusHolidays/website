@@ -16,6 +16,7 @@ import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
 import {
   canAssignTourManagers,
   canScanPassportNamesInWorkspace,
+  canViewPassportExpiryInWorkspace,
   canViewPassportScansInWorkspace,
   hasPermission,
 } from "@/lib/portal/permissions";
@@ -68,6 +69,7 @@ function useReader() {
     canChooseTourManager: canAssignTourManagers(access),
     canEdit: hasPermission(access, P.MANAGE_TRAVELLERS) && canScanPassportNamesInWorkspace(access),
     canTakePassports: passportsOff === "",
+    readsExpiry: canViewPassportExpiryInWorkspace(access),
     readsPassports,
     seesHotels: hasPermission(access, P.VIEW_OPERATIONS),
     seesManagers: hasPermission(access, P.VIEW_TOUR_MANAGERS),

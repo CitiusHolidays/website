@@ -17,6 +17,8 @@ export interface TripReader {
   canEdit: boolean;
   /** Google Drive is connected and the automatic passports are on. */
   canTakePassports: boolean;
+  /** Whether a passport came in and when it runs out, which Ticketing books against. */
+  readsExpiry: boolean;
   readsPassports: boolean;
   /** Hotels, which only some may open. Who sleeps where is on the traveller for everybody. */
   seesHotels: boolean;

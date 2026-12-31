@@ -58,6 +58,7 @@ test("operations: compares a passport with its picture and says that it matches"
   await expect(panel.getByLabel("Passport number")).toHaveValue("Z0000000");
   await expect(panel.getByLabel("Passport scan")).toBeVisible();
   await expect(panel.getByText("could not be drawn")).toHaveCount(0);
+  await expect(panel.getByRole("link", { exact: true, name: "Download" })).toBeVisible();
 
   await panel.getByRole("button", { exact: true, name: "Needs a correction" }).click();
   await expect(panel.getByRole("button", { exact: true, name: "Send back" })).toBeVisible();
@@ -163,8 +164,8 @@ test("leave-head: a trip says who leads it", async ({ openAs }) => {
   const [trip] = new URL(page.url()).pathname.split("/").slice(-1);
   await page.goto(`/portal/operations/trip/${trip}?thing=tourManager.${trip}`);
   const panel = recordDrawer(page);
-  await expect(panel.getByRole("heading", { name: / leads this trip$/ })).toBeVisible();
-  await expect(panel.getByRole("button", { exact: true, name: "Save the note" })).toBeVisible();
+  await expect(panel.getByRole("heading", { name: / lead this trip$/ })).toBeVisible();
+  await expect(panel.getByRole("button", { name: /^Save the note for / })).toHaveCount(2);
 });
 
 test("finance: makes, copies, checks and cancels a payment link", async ({ openAs }) => {

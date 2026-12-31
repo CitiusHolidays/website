@@ -59,6 +59,23 @@ export function canScanPassportNamesInWorkspace(access) {
 }
 
 /**
+ * Passport expiry dates reach visa and ticketing staff (Ticketing books against them) but never
+ * a Tour Manager-only user. Mirrors `holdsPassportExpiryAuthority` in
+ * convex/crm/passportPolicy.ts; the server also requires office scope on the Job Card.
+ */
+export function canViewPassportExpiryInWorkspace(access) {
+  if (isExternalTourManager(access)) {
+    return false;
+  }
+  const roles = (access?.roles ?? []).filter((role) => role !== "Tour Manager");
+  const permissions = getPermissionsForRoles(roles);
+  return (
+    permissions.includes(PORTAL_PERMISSIONS.VIEW_VISA) ||
+    permissions.includes(PORTAL_PERMISSIONS.VIEW_TICKETING)
+  );
+}
+
+/**
  * The passport view log (who opened which passport in the tour manager app) is for the
  * Operations Head and Admin only (director decision, 7 Nov 2026). Mirrors
  * `canReadFieldPassportAccessLog` in convex/crm/passportPolicy.ts; the server also requires office

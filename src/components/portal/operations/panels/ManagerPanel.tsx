@@ -66,8 +66,12 @@ function OutsideManager({ id }: { id: string }) {
       )}
       {profile ? (
         <>
-          <h4 className="ops-sub">Can sign in to the app</h4>
-          <AppAccessPanel profile={profile} />
+          {profile.canManage ? (
+            <>
+              <h4 className="ops-sub">Can sign in to the app</h4>
+              <AppAccessPanel profile={profile} />
+            </>
+          ) : null}
           <h4 className="ops-sub">Trips</h4>
           <AssignmentHistory profile={profile} />
         </>

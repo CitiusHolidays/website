@@ -22,6 +22,8 @@ const PERSON = {
   fullName: "ASHA RAO",
   gender: "",
   givenName: "ASHA",
+  guardianOf: [],
+  guardianSheetReferences: [],
   guardians: [],
   guestCompanions: "",
   guestType: "Client",
@@ -53,8 +55,22 @@ let root;
 let trips = [];
 let visa;
 const opened = [];
-const PanelOf = { look: "LookPanel", manager: "TourManagerPanel", person: "PersonPanel" };
-let assignment;
+const PanelOf = {
+  look: "LookPanel",
+  manager: "TourManagerPanel",
+  outside: "ManagerPanel",
+  person: "PersonPanel",
+};
+let assignments;
+let profile;
+let profiles;
+
+function listed(name) {
+  if (name === "crm/ops:listTourManagers") {
+    return assignments;
+  }
+  return name === "crm/externalTourManagerProfiles:list" ? profiles : [];
+}
 
 mock.module("convex/react", () => ({
   useAction: (reference) => (args) => {
@@ -73,7 +89,7 @@ mock.module("convex/react", () => ({
   },
   usePaginatedQuery: (reference) => ({
     loadMore: nothing,
-    results: getFunctionName(reference) === "crm/ops:listTourManagers" ? [assignment] : [],
+    results: listed(getFunctionName(reference)),
     status: "Exhausted",
   }),
   useQuery: (reference, args) => {
@@ -83,6 +99,9 @@ mock.module("convex/react", () => ({
     }
     if (name === "crm/tripSteps:getTrip") {
       return trips;
+    }
+    if (name === "crm/externalTourManagerProfiles:get") {
+      return profile;
     }
     return name.endsWith(":getListRow") ? person : undefined;
   },
@@ -114,6 +133,7 @@ beforeAll(async () => {
     import("../../PortalToast"),
     import("../operationsContext"),
     import("./LookPanel"),
+    import("./ManagerPanel"),
     import("./PersonPanel"),
     import("./TourManagerPanel"),
   ]);
@@ -125,13 +145,26 @@ beforeEach(() => {
   picture = new Promise(nothing);
   opened.length = 0;
   trips = [];
-  assignment = {
-    id: "tourManagerAssignments_1",
-    jobCardId: "jobCards_1",
+  assignments = [
+    {
+      externalProfileId: "profiles_1",
+      id: "tourManagerAssignments_1",
+      jobCardId: "jobCards_1",
+      name: "Farah Khan",
+      notes: "Speaks Gujarati with the group",
+      reportingInstructions: "Counter 4 at six",
+      travelBatchId: null,
+    },
+  ];
+  profiles = [];
+  profile = {
+    appAccess: { onboarding: "ready", status: "enabled" },
+    canManage: true,
+    destinations: ["Bali"],
+    email: "farah@citius.test",
+    id: "profiles_1",
     name: "Farah Khan",
-    notes: "Speaks Gujarati with the group",
-    reportingInstructions: "Counter 4 at six",
-    travelBatchId: null,
+    phone: "",
   };
   visa = { id: "visaRecords_1", notes: "Bank letter to come" };
   container = document.body.appendChild(document.createElement("div"));
@@ -148,6 +181,8 @@ const open = ({
   permissions = ["manage:visa"],
   readsPassports = true,
   seesVisas = true,
+  thingId = "travellers_1",
+  tripsOnShow = [],
 } = {}) => {
   const Panel = parts[PanelOf[panel]];
   return act(async () =>
@@ -162,15 +197,18 @@ const open = ({
                 reader: { canChooseTourManager, canEdit: true, readsPassports, seesVisas },
                 thing: { key: "person.jobCards_1.travellers_1" },
                 today: "2027-01-04",
-                trips: [],
+                trips: tripsOnShow,
               }}
             >
               <Panel
-                id="travellers_1"
+                id={thingId}
                 trip={{
+                  clientName: "Kapok Traders",
                   destination: "Bali",
+                  endDate: "2027-02-05",
                   jobCardId: "jobCards_1",
                   passportsRunningOut: [],
+                  startDate: "2027-02-01",
                   travelBatchId: null,
                 }}
               />
@@ -322,4 +360,120 @@ test("The notes on a tour manager's trip are read and changed by whoever chooses
   ]);
   await open({ canChooseTourManager: false, panel: "manager" });
   expect(field("notes")).toBeNull();
+});
+
+/** By name. The one without words closes a message that has come up. */
+const buttonNames = () =>
+  [...container.querySelectorAll("button")]
+    .map((one) => one.getAttribute("aria-label") ?? one.textContent.trim())
+    .filter(Boolean);
+
+test("A passport that is compared can be opened again, by whoever may compare", async () => {
+  person = { ...PERSON, passportCheckStatus: "verified" };
+  await open();
+  expect(buttonNames()).toContain("Check again");
+  await pressNamed("Check again");
+  expect(opened).toEqual(["compare.jobCards_1.travellers_1"]);
+  await open({ panel: "look" });
+  expect(buttonNames()).not.toContain("Check again");
+  // Without a passport there is nothing to check.
+  person = { ...PERSON, hasPassportScan: false, passportCheckStatus: "none" };
+  await open();
+  expect(buttonNames()).not.toContain("Check again");
+  expect(buttonNames()).not.toContain("Compare");
+});
+
+const RELIEF = {
+  active: true,
+  destinations: [],
+  email: "",
+  id: "profiles_2",
+  name: "Farah Relief",
+  phone: "",
+};
+const AWAY = {
+  clientName: "Banyan Mills",
+  endDate: "2027-02-08",
+  jobCardId: "jobCards_9",
+  startDate: "2027-02-04",
+  travelBatchId: null,
+};
+const leading = (id, more) => ({ ...assignments[0], id: `tourManagerAssignments_${id}`, ...more });
+
+test("Everybody who leads a trip shows, each with an own Take off", async () => {
+  assignments = [
+    ...assignments,
+    leading(2, { externalProfileId: "profiles_2", name: "Farah Relief" }),
+  ];
+  profiles = [{ ...RELIEF, id: "profiles_1", name: "Farah Khan" }, RELIEF];
+  await open({ panel: "manager" });
+  expect(container.textContent).toContain("Farah Khan and Farah Relief lead this trip");
+  expect(buttonNames()).toEqual([
+    "Save the note for Farah Khan",
+    "Take Farah Khan off",
+    "Save the note for Farah Relief",
+    "Take Farah Relief off",
+  ]);
+  await pressNamed("Take Farah Relief off");
+  await until(question);
+  await act(async () =>
+    [...question().querySelectorAll("button")]
+      .find((one) => one.textContent.trim() === "Take Farah Relief off")
+      .click()
+  );
+  await until(() => sent.length > 0);
+  expect(sent).toEqual([
+    { args: { tourManagerId: "tourManagerAssignments_2" }, name: "crm/ops:removeTourManager" },
+  ]);
+  await open({ canChooseTourManager: false, panel: "manager" });
+  expect(container.textContent).toContain("Farah Khan and Farah Relief lead this trip");
+  expect(buttonNames()).toEqual([]);
+});
+
+test("A second leader can be chosen, also one who leads another trip on those days", async () => {
+  assignments = [
+    ...assignments,
+    leading(9, { externalProfileId: "profiles_2", jobCardId: "jobCards_9", name: "Farah Relief" }),
+  ];
+  profiles = [{ ...RELIEF, id: "profiles_1", name: "Farah Khan" }, RELIEF];
+  await open({ panel: "manager", tripsOnShow: [AWAY] });
+  expect(container.textContent).toContain("With Banyan Mills, 4 to 8 Feb");
+  expect(buttonNames()).not.toContain("Choose Farah Khan");
+  await act(async () =>
+    container.querySelector('button[aria-label="Choose Farah Relief"]').click()
+  );
+  expect(sent).toMatchObject([
+    {
+      args: { externalProfileId: "profiles_2", jobCardId: "jobCards_1", name: "Farah Relief" },
+      name: "crm/ops:createTourManager",
+    },
+  ]);
+  await open({ canChooseTourManager: false, panel: "manager", tripsOnShow: [AWAY] });
+  expect(buttonNames()).not.toContain("Choose Farah Relief");
+});
+
+test("Whether an outside tour manager can sign in shows to whoever may change it", async () => {
+  const outside = { panel: "outside", thingId: "profile.profiles_1" };
+  await open(outside);
+  expect(container.textContent).toContain("Can sign in to the app");
+  profile = { ...profile, canManage: false };
+  await open({ ...outside, canChooseTourManager: false });
+  expect(container.textContent).toContain("Farah Khan");
+  expect(container.textContent).not.toContain("Can sign in to the app");
+});
+
+test("Whoever may only look reads the visa appointment, the sex and who answers for a child", async () => {
+  visa = { ...visa, appointmentDate: "2027-01-20" };
+  person = {
+    ...PERSON,
+    gender: "Female",
+    guardians: [{ fullName: "MEERA RAO", id: "travellers_2" }],
+    isMinor: true,
+  };
+  await open({ panel: "look" });
+  expect(container.textContent).toContain("Visa appointment20 January 2027");
+  expect(container.textContent).toContain("SexFemale");
+  expect(container.textContent).toContain("GuardianMeera Rao");
+  await open({ panel: "look", seesVisas: false });
+  expect(container.textContent).not.toContain("Visa appointment");
 });

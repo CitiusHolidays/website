@@ -1,5 +1,6 @@
 import { PENDING_VISA_STATUSES } from "@convex/crm/figureLists";
 import { useSyncExternalStore } from "react";
+import { getPassportExpiryInfo } from "@/lib/portal/passportExpiry";
 import { type Departure, groupLabel, type TripReader } from "@/lib/portal/tripNeeds";
 import { lookUp } from "../lookUp";
 import { isGoing, type Person } from "../useTrip";
@@ -22,7 +23,7 @@ const START: PeopleView = {
 };
 const COLUMNS_KEY = "citius:operations:columns";
 const FIRST_COLUMNS = ["trip", "group", "passport", "visa", "room", "call"];
-const LOOKING_COLUMNS = ["trip", "ticket", "call", "food", "hub"];
+const LOOKING_COLUMNS = ["trip", "ticket", "received", "exp", "call", "food", "hub"];
 
 const views = new Map<string, PeopleView>();
 const listeners = new Set<() => void>();
@@ -110,10 +111,30 @@ const visaText = ({ person }: PersonLine) =>
     ? visaWord(person.visaStatus)
     : recorded(person, "visaRequired", "No visa needed");
 
+/**
+ * What a column or a filter asks of the reader. "expiry" is wider than "passports": Ticketing books
+ * against the date (owner's decision, 7 November 2026) and sees nothing else of a passport. "received"
+ * is for those alone, because the passport's own state says more to the others.
+ */
+type Need = "expiry" | "passports" | "received";
+type TableReader = Pick<TripReader, "readsExpiry" | "readsPassports">;
+function isMet(need: Need | undefined, { readsExpiry, readsPassports }: TableReader) {
+  switch (need) {
+    case "passports":
+      return readsPassports;
+    case "expiry":
+      return readsExpiry;
+    case "received":
+      return readsExpiry && !readsPassports;
+    default:
+      return true;
+  }
+}
+
 export interface PeopleColumn {
   id: string;
   label: string;
-  needs?: "passports";
+  needs?: Need;
   /** What stands in the cell, and what the column sorts by. */
   text: (line: PersonLine) => string;
   tone?: (text: string) => "act" | "go" | "ok" | "";
@@ -139,6 +160,12 @@ const PEOPLE_COLUMNS: readonly PeopleColumn[] = [
     text: ({ person }) => groupLabel(person.travelBatchCode, person.travelBatchReference),
   },
   { id: "passport", label: "Passport", needs: "passports", text: passportText, tone },
+  {
+    id: "received",
+    label: "Passport",
+    needs: "received",
+    text: ({ person }) => (person.passportStatus === "Received" ? "Received" : "Not received"),
+  },
   { id: "visa", label: "Visa", text: visaText, tone },
   { id: "ticket", label: "Ticket", text: ({ person }) => person.ticketStatus },
   {
@@ -172,17 +199,15 @@ const PEOPLE_COLUMNS: readonly PeopleColumn[] = [
   {
     id: "exp",
     label: "Passport runs out",
-    needs: "passports",
+    needs: "expiry",
     text: ({ person }) => person.passportExpiryDate,
   },
   { id: "note", label: "Special requests", text: ({ person }) => person.specialRequests },
 ];
 
-type TableReader = Pick<TripReader, "readsPassports">;
 export function allowedColumns(reader: TableReader, isOneTrip: boolean) {
   return PEOPLE_COLUMNS.filter(
-    ({ id, needs }) =>
-      !(isOneTrip && id === "trip") && (needs !== "passports" || reader.readsPassports)
+    ({ id, needs }) => !(isOneTrip && id === "trip") && isMet(needs, reader)
   );
 }
 export function shownColumns(
@@ -201,7 +226,7 @@ export interface PeopleFilter {
   fits: (line: PersonLine, value: string) => boolean;
   id: string;
   label: string;
-  needs?: "passports";
+  needs?: Need;
   options: readonly string[];
 }
 /** The office still has something to do for these visas. */
@@ -212,6 +237,23 @@ function fitsVisa(line: PersonLine, value: string) {
     ? line.person.visaRequired && UNSETTLED_VISAS.has(line.person.visaStatus)
     : visaText(line) === value;
 }
+
+/** How long a passport still lasts, by the travel day and six months after it. */
+const EXPIRY_WORDS = {
+  critical: "Cannot travel",
+  expired: "Has run out",
+  ok: "Long enough",
+  unknown: "Not known",
+  warning: "Renew soon",
+} satisfies Record<string, string>;
+const expiryText = ({ person }: PersonLine) =>
+  lookUp(
+    EXPIRY_WORDS,
+    getPassportExpiryInfo({
+      expiryDate: person.passportExpiryDate,
+      travelDate: person.travelStartDate || person.travelDate,
+    }).level
+  );
 
 const PEOPLE_FILTERS: readonly PeopleFilter[] = [
   {
@@ -226,6 +268,19 @@ const PEOPLE_FILTERS: readonly PeopleFilter[] = [
       "To correct",
       "Compared",
       "Runs out too soon",
+    ],
+  },
+  {
+    fits: (line, value) => expiryText(line) === value,
+    id: "expiry",
+    label: "Passport runs out",
+    needs: "expiry",
+    options: [
+      EXPIRY_WORDS.critical,
+      EXPIRY_WORDS.warning,
+      EXPIRY_WORDS.expired,
+      EXPIRY_WORDS.ok,
+      EXPIRY_WORDS.unknown,
     ],
   },
   {
@@ -275,7 +330,7 @@ const PEOPLE_FILTERS: readonly PeopleFilter[] = [
   },
 ];
 export const allowedFilters = (reader: TableReader) =>
-  PEOPLE_FILTERS.filter(({ needs }) => needs !== "passports" || reader.readsPassports);
+  PEOPLE_FILTERS.filter(({ needs }) => isMet(needs, reader));
 
 export const isNarrowed = ({ filters, search }: PeopleView) =>
   search.trim() !== "" || Object.values(filters).some(Boolean);

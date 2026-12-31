@@ -195,9 +195,11 @@ test("admin: the note for a tour manager is saved", async ({ openAs }) => {
     .first();
   const id = ((await trip.getAttribute("href")) ?? "").split("/").at(-1);
   await page.goto(`/portal/operations/trip/${id}?thing=tourManager.${id}`);
-  const note = recordDrawer(page).getByLabel(/^Note for /);
+  const note = recordDrawer(page).getByLabel(/^Note for Journey Relief Manager/);
   await note.fill("Meet at gate 4 at nine.");
-  await recordDrawer(page).getByRole("button", { exact: true, name: "Save the note" }).click();
+  await recordDrawer(page)
+    .getByRole("button", { exact: true, name: "Save the note for Journey Relief Manager" })
+    .click();
   await expect(page.getByText("The note is saved.")).toBeVisible();
   await page.reload();
   await expect(note).toHaveValue("Meet at gate 4 at nine.");

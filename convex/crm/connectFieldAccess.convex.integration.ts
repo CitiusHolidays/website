@@ -987,7 +987,21 @@ describe("review fixes: passport data and exports", () => {
     const row = await f.actor("ticketing").query(api.crm.travellers.getListRow, {
       travellerId: f.ids.a1,
     });
-    expect(row).toMatchObject({ hasPassportScan: false, passportExpiryDate: "2031-01-01" });
+    expect(row).toMatchObject({
+      hasPassportScan: false,
+      passportCheckStatus: "",
+      passportExpiryDate: "2031-01-01",
+      passportPictureMissing: false,
+      passportStatus: "Received",
+    });
+    // Nothing else about the passport is in the answer, whatever it is called.
+    expect(Object.keys(row ?? {}).filter((key) => /passport/i.test(key))).toEqual([
+      "hasPassportScan",
+      "passportCheckStatus",
+      "passportExpiryDate",
+      "passportPictureMissing",
+      "passportStatus",
+    ]);
     const page = await f.actor("ticketing").query(api.crm.travellers.listPage, {
       jobCardId: f.ids.jobCardId,
       paginationOpts: { cursor: null, numItems: 10 },

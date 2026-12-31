@@ -155,6 +155,35 @@ describe("What the three views say beside the steps", () => {
     });
     expect((await groupOf(other, jobCardId))?.isMine).toBe(false);
   });
+
+  test("Everybody who leads a trip or a group is named, and one stays when the other is taken off", async () => {
+    const t = testDb();
+    const head = await staff(t, "Head", ["Operations Head"]);
+    const ticketing = await staff(t, "Ticketing", ["Ticketing"]);
+    const [whole, inGroups] = [await trip(t, "JC-1"), await trip(t, "JC-2")];
+    const [first, second] = [await batch(t, inGroups, "B01"), await batch(t, inGroups, "B02")];
+    const lead = (jobCardId: Id<"jobCards">, name: string, travelBatchId?: Id<"travelBatches">) =>
+      head.as.mutation(api.crm.ops.createTourManager, { jobCardId, name, travelBatchId });
+    const { id: ashaId } = await lead(whole, "Asha Guide");
+    await lead(whole, "Omar Guide");
+    await lead(inGroups, "Lata Guide", first);
+    await lead(inGroups, "Omar Guide", first);
+    await lead(inGroups, "Ravi Guide");
+    const leaders = async (who: Staff, jobCardId: Id<"jobCards">) =>
+      new Map(
+        ((await who.as.query(api.crm.tripSteps.getTrip, { jobCardId, today: TODAY })) ?? []).map(
+          ({ tourManagerName, travelBatchId }) => [travelBatchId, tourManagerName]
+        )
+      );
+    expect((await leaders(head, whole)).get(null)).toBe("Asha Guide and Omar Guide");
+    const groups = await leaders(head, inGroups);
+    expect(groups.get(first)).toBe("Lata Guide, Omar Guide and Ravi Guide");
+    expect(groups.get(second)).toBe("Ravi Guide");
+    // Who may not see the tour managers reads no name.
+    expect([...(await leaders(ticketing, whole)).values()].join("")).toBe("");
+    await head.as.mutation(api.crm.ops.removeTourManager, { tourManagerId: ashaId });
+    expect((await leaders(head, whole)).get(null)).toBe("Omar Guide");
+  });
 });
 
 describe("The to-do list", () => {

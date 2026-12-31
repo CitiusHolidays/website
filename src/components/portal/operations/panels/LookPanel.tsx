@@ -1,7 +1,8 @@
 "use client";
 
-import { personName } from "@/lib/portal/tripNeeds";
+import { fullDay, personName } from "@/lib/portal/tripNeeds";
 import { callWord, recorded, visaWord } from "../people/peopleWords";
+import type { Person } from "../useTrip";
 import { PanelBody, PanelMessage, type TripPanelProps } from "./panelParts";
 import { usePerson, useVisaRecord } from "./usePerson";
 
@@ -16,6 +17,17 @@ export function Facts({ facts }: { facts: readonly (readonly [string, string])[]
       ))}
     </dl>
   );
+}
+
+/** Who answers for a child, and for whom an adult does. Nothing for everybody else. */
+function guardianFacts({ guardianOf, guardianSheetReferences, guardians, isMinor }: Person) {
+  const names = (people: readonly { fullName: string }[]) =>
+    people.map(({ fullName }) => personName(fullName)).join(", ");
+  if (isMinor) {
+    const known = names(guardians) || guardianSheetReferences.join(", ");
+    return [["Guardian", known || "Nobody yet"] as const];
+  }
+  return guardianOf.length > 0 ? [["Guardian of", names(guardianOf)] as const] : [];
 }
 
 /** A person as plain lines, for somebody who may look and not change. No passport words. */
@@ -42,6 +54,14 @@ export function LookPanel({ id }: TripPanelProps) {
               ? visaWord(person.visaStatus)
               : recorded(person, "visaRequired", "Not needed"),
           ],
+          ...(visa
+            ? [
+                [
+                  "Visa appointment",
+                  visa.appointmentDate ? fullDay(visa.appointmentDate) : "No date yet",
+                ] as const,
+              ]
+            : []),
           ...(visa?.notes ? [["Visa notes", visa.notes] as const] : []),
           ["Ticket", person.ticketStatus],
           ["Welcome call", callWord(person.callingStatus)],
@@ -53,6 +73,8 @@ export function LookPanel({ id }: TripPanelProps) {
           ],
           ["Food", recorded(person, "foodPreference", person.foodPreference)],
           ["Leaves from", person.travelHub],
+          ["Sex", person.gender],
+          ...guardianFacts(person),
           ["Phone", person.contactNo],
           ["Email", person.email],
           ["Special requests", person.specialRequests],

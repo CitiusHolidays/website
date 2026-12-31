@@ -22,6 +22,7 @@ const HEAD: TripReader = {
   canChooseTourManager: true,
   canEdit: true,
   canTakePassports: true,
+  readsExpiry: true,
   readsPassports: true,
   seesHotels: true,
   seesManagers: true,

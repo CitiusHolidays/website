@@ -19,6 +19,10 @@ import {
 } from "../useManagers";
 import { PanelBody, PanelMessage, Problem, type TripPanelProps, useSave } from "./panelParts";
 
+/** "Farah Khan", "Farah Khan and Omar Ali" */
+const listOf = (names: readonly string[]) =>
+  names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : (names[0] ?? "");
+
 const isOverlap = (left: Departure, right: Departure) =>
   Boolean(left.startDate && right.startDate) &&
   (left.startDate ?? "") <= (right.endDate ?? right.startDate ?? "") &&
@@ -38,7 +42,13 @@ function useTyped(saved: string) {
   };
 }
 
-function ReportingNote({ assignment }: { assignment: Assignment }) {
+function ReportingNote({
+  assignment,
+  isOneOfMore,
+}: {
+  assignment: Assignment;
+  isOneOfMore: boolean;
+}) {
   const { finish, thing } = useOperations();
   const update = useDueSoonMutation(api.crm.ops.updateTourManager);
   const remove = useDueSoonMutation(api.crm.ops.removeTourManager);
@@ -47,7 +57,8 @@ function ReportingNote({ assignment }: { assignment: Assignment }) {
   const report = useTyped(assignment.reportingInstructions);
   const notes = useTyped(assignment.notes);
   useReportUnsavedChanges(report.isChanged || notes.isChanged);
-  const first = assignment.name.split(" ")[0] || assignment.name;
+  // Two leaders can share a first name, and then only the whole one says who is meant.
+  const first = isOneOfMore ? assignment.name : assignment.name.split(" ")[0] || assignment.name;
   const send = async () => {
     // The note for them tells them, in the bell and by email. The office's own notes tell nobody.
     const isSaved = await save.run(async () => {
@@ -94,7 +105,7 @@ function ReportingNote({ assignment }: { assignment: Assignment }) {
       <Problem>{save.problem}</Problem>
       <div className="ops-do">
         <Button disabled={save.busy} onClick={send} type="button" variant="outline">
-          Save the note
+          {isOneOfMore ? `Save the note for ${first}` : "Save the note"}
         </Button>
         <Button disabled={save.busy} onClick={takeOff} type="button" variant="danger">
           Take {first} off
@@ -118,11 +129,12 @@ export function TourManagerPanel({ trip }: TripPanelProps) {
   if (!(managers && assignments)) {
     return <PanelMessage busy>Seeing who is free…</PanelMessage>;
   }
-  const current = assignments.find(
+  const leaders = assignments.filter(
     (one) =>
       one.jobCardId === trip.jobCardId &&
       (!one.travelBatchId || one.travelBatchId === trip.travelBatchId)
   );
+  const ofThisTrip = new Set(leaders.map((one) => one.id));
   const busyWith = (manager: Manager) => {
     const own = assignments.filter((one) => isAssignedTo(one, manager));
     return trips?.find(
@@ -130,7 +142,7 @@ export function TourManagerPanel({ trip }: TripPanelProps) {
         isOverlap(other, trip) &&
         own.some(
           (one) =>
-            one.id !== current?.id &&
+            !ofThisTrip.has(one.id) &&
             one.jobCardId === other.jobCardId &&
             (!one.travelBatchId || one.travelBatchId === other.travelBatchId)
         )
@@ -166,7 +178,11 @@ export function TourManagerPanel({ trip }: TripPanelProps) {
   const may = reader.canChooseTourManager;
   return (
     <PanelBody
-      title={current ? `${current.name} leads this trip` : "Who leads this trip?"}
+      title={
+        leaders.length > 0
+          ? `${listOf(leaders.map(({ name }) => name))} ${leaders.length > 1 ? "lead" : "leads"} this trip`
+          : "Who leads this trip?"
+      }
       why={
         may
           ? `People who are free ${dayRange(trip.startDate, trip.endDate)} come first.`
@@ -176,12 +192,12 @@ export function TourManagerPanel({ trip }: TripPanelProps) {
       <Problem>{save.problem}</Problem>
       <ul className="ops-names">
         {choices.map(({ busyWith: other, manager }) => {
-          const leads = current ? isAssignedTo(current, manager) : false;
+          const leads = leaders.some((one) => isAssignedTo(one, manager));
           let state = "Free";
           if (leads) {
             state = "Leads it";
           } else if (other) {
-            state = `With ${other.clientName}`;
+            state = `With ${other.clientName}, ${dayRange(other.startDate, other.endDate)}`;
           }
           return (
             <li key={manager.id}>
@@ -201,7 +217,7 @@ export function TourManagerPanel({ trip }: TripPanelProps) {
                 <span className={state === "Free" ? "ops-small ops-free" : "ops-small"}>
                   {state}
                 </span>
-                {may && !other && !current ? (
+                {may && !leads ? (
                   <Button
                     aria-label={`Choose ${manager.name}`}
                     disabled={save.busy}
@@ -220,7 +236,11 @@ export function TourManagerPanel({ trip }: TripPanelProps) {
       {choices.length === 0 ? (
         <p>Nobody leads trips yet. Add someone under Tour managers.</p>
       ) : null}
-      {may && current ? <ReportingNote assignment={current} key={current.id} /> : null}
+      {may
+        ? leaders.map((one) => (
+            <ReportingNote assignment={one} isOneOfMore={leaders.length > 1} key={one.id} />
+          ))
+        : null}
     </PanelBody>
   );
 }

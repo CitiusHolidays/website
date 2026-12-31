@@ -580,13 +580,13 @@ function PersonForm({
   return (
     <PanelForm
       extra={
-        hasPassport && person.passportCheckStatus !== "verified" && !isOff ? (
+        hasPassport && !isOff ? (
           <Button
             onClick={() => open(tripThing("compare", trip, person.id))}
             type="button"
             variant="outline"
           >
-            Compare
+            {person.passportCheckStatus === "verified" ? "Check again" : "Compare"}
           </Button>
         ) : null
       }

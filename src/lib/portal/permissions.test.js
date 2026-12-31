@@ -13,6 +13,7 @@ import {
   canScanPassportNamesInWorkspace,
   canUseTeamPicker,
   canViewFieldPassportAccessLog,
+  canViewPassportExpiryInWorkspace,
   canViewPassportScansInWorkspace,
   getAccessibleNavGroups,
   getPermissionsForRoles,
@@ -328,6 +329,15 @@ describe("Passport scans in the Staff Workspace", () => {
       })
     ).toBe(false);
   });
+
+  test("lets ticketing and visa staff see passport expiry dates, never a Tour Manager alone", () => {
+    expect(canViewPassportExpiryInWorkspace({ roles: ["Ticketing"] })).toBe(true);
+    expect(canViewPassportExpiryInWorkspace({ roles: ["Head of Ticketing"] })).toBe(true);
+    expect(canViewPassportExpiryInWorkspace({ roles: ["Operations Head"] })).toBe(true);
+    expect(canViewPassportExpiryInWorkspace({ roles: ["Tour Manager"] })).toBe(false);
+    expect(canViewPassportExpiryInWorkspace({ roles: ["Sales"] })).toBe(false);
+    expect(canViewPassportExpiryInWorkspace({})).toBe(false);
+  });
 });
 
 describe("Passport view log", () => {
@@ -491,6 +501,7 @@ describe("External tour manager logins", () => {
       expect(canAccessPage(external, page), page).toBe(true);
     }
     expect(canViewPassportScansInWorkspace(external)).toBe(false);
+    expect(canViewPassportExpiryInWorkspace(external)).toBe(false);
     const has = (permission) => external.permissions.includes(permission);
     for (const [view, allowed] of [
       ["ticketing", false],
