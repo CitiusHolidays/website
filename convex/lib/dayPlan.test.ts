@@ -4,6 +4,7 @@ import {
   cleanDays,
   type DayPlanDay,
   type DayPlanStop,
+  dayPlanForPack,
   dayPlanText,
   numberedDays,
   planTextWithGroups,
@@ -72,6 +73,35 @@ test("The Account's text puts a day's title on a line of its own before its stop
   expect(dayPlanText(days)).toBe(
     "Day 1 (2026-12-09): 10:00 Coaches leave.\nDay 2 (2026-12-10): Free day.\nDay 3 (2026-12-11): Dal Lake."
   );
+});
+
+test("The Arrival Pack gets the days as they are stored, each stop's time apart from its words", () => {
+  expect(
+    dayPlanForPack([
+      day("2026-12-10", [], "Free day"),
+      day(
+        "2026-12-12",
+        [
+          stop({ place: "Doors open", time: "09:00" }),
+          stop({ endTime: "13:00", place: "main session", time: "09:30" }),
+          stop({ meetingPoint: "Hotel lobby", place: "Day 2 market tickets" }),
+        ],
+        "conference."
+      ),
+    ])
+  ).toEqual([
+    { date: "2026-12-10", day: 1, stops: [], title: "Free day" },
+    {
+      date: "2026-12-12",
+      day: 3,
+      stops: [
+        { text: "Doors open.", time: "09:00" },
+        { text: "Main session.", time: "09:30\u201313:00" },
+        { text: "Day 2 market tickets: meet at Hotel lobby.", time: null },
+      ],
+      title: "Conference",
+    },
+  ]);
 });
 
 describe("the trip's text beside groups with their own plans", () => {

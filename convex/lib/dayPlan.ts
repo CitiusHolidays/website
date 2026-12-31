@@ -290,6 +290,24 @@ export function dayPlanText(
     .join("\n");
 }
 
+/**
+ * The days as the Arrival Pack sets them, in the order and with the words of the text above. Each stop's
+ * time stands apart, so nobody has to find days or times in the words again.
+ */
+export function dayPlanForPack(days: readonly DayPlanDay[]) {
+  return numberedDays(days)
+    .sort(byDate)
+    .map(({ date, day, stops, title }) => ({
+      date,
+      day,
+      stops: stops.map((stop) => ({
+        text: stopText({ ...stop, endTime: null, time: null }),
+        time: stop.time && `${stop.time}${stop.endTime ? `\u2013${stop.endTime}` : ""}`,
+      })),
+      title: title && capitalised(oneSentence(title)),
+    }));
+}
+
 /** Where the installed apps' reader starts a day: "Day 2:", "Day 4-5 (7 Dec) -", "Day 1 arrival". */
 const DAY_OPENING =
   /^([-•*·\s]*day\s*\d{1,3}(?:\s*[-–]\s*\d{1,3}(?!\d|[:.]\d))?(?:\s*[([][^)\]]*[)\]])?)\s*[:.)\-–—]?\s*/i;

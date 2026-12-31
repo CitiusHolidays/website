@@ -1,4 +1,4 @@
-import { ARRIVAL_PACK_OFFICES, type ArrivalPack, type PackDay } from "./arrivalPack";
+import { ARRIVAL_PACK_OFFICES, type ArrivalPack, type PackDay, type PackStop } from "./arrivalPack";
 import { HEADING_FONT, LOGO } from "./arrivalPackAssets";
 
 /**
@@ -40,7 +40,23 @@ function titleClass(title: string) {
 const NEXT_STOP = /(?<=[.;!?।])\s+(?=\d{1,2}:\d{2}(?:\s|[-–]\d))|\n+/;
 const STOP = /^(\d{1,2}:\d{2}(?:\s*(?:[-–]|to)\s*\d{1,2}:\d{2})?)\s+(\S.*)$/;
 
-function words(text: string) {
+const RANGE = /\s*(?:[-\u2013]|to)\s*/;
+
+function stopsIn(text: string): PackStop[] {
+  return text
+    .split(NEXT_STOP)
+    .filter((line) => line.trim())
+    .map((line) => {
+      const [, time, place] = STOP.exec(line.trim()) ?? [];
+      return time && place
+        ? { text: place, time: time.replace(RANGE, "\u2013") }
+        : { text: line, time: null };
+    });
+}
+
+const stopsOf = ({ stops, text }: PackDay) => stops ?? stopsIn(text);
+
+function words(list: PackStop[]) {
   const lines: string[] = [];
   let stops = "";
   const endStops = () => {
@@ -49,13 +65,12 @@ function words(text: string) {
       stops = "";
     }
   };
-  for (const line of text.split(NEXT_STOP).filter((part) => part.trim())) {
-    const [, time, place] = STOP.exec(line.trim()) ?? [];
-    if (time && place) {
-      stops += `<li><b>${html(time)}</b><span>${html(place)}</span></li>`;
+  for (const { text, time } of list) {
+    if (time) {
+      stops += `<li><b>${html(time)}</b><span>${html(text)}</span></li>`;
     } else {
       endStops();
-      lines.push(`<p>${html(line)}</p>`);
+      lines.push(`<p>${html(text)}</p>`);
     }
   }
   endStops();
@@ -81,18 +96,22 @@ function dayLabel(day: string) {
 
 const quiet = (text: string) => when(text, (shown) => `<p class="quiet">${shown}</p>`);
 
-function dayRow({ date, day, details, text, title }: PackDay) {
+function dayRow(packDay: PackDay) {
+  const { date, day, details, title } = packDay;
   const { name, text: label } = dayLabel(day);
   const tag = title ? "p" : "h3";
   const heading = title && `<h3${titleClass(title)}>${html(title)}</h3>`;
-  return `<li><div class="first"><${tag} class="${name}">${label}</${tag}>${quiet(date)}</div><div class="what">${heading}${words(text)}${quiet(details.join("\u00a0\u00b7 "))}</div></li>`;
+  return `<li><div class="first"><${tag} class="${name}">${label}</${tag}>${quiet(date)}</div><div class="what">${heading}${words(stopsOf(packDay))}${quiet(details.join("\u00a0\u00b7 "))}</div></li>`;
 }
 
-/** On a phone a date or a long day label needs the row's width, and then every day is set that way. */
+/** On a phone a date, a time or a long day label needs the row's width, and then every day has it. */
+const needsWidth = (day: PackDay) =>
+  Boolean(day.date || dayLabel(day.day).isWide || stopsOf(day).some(({ time }) => time));
+
 function plan({ days, planText }: ArrivalPack) {
   const body = planText
     ? `<div class="plan-text">${html(planText)}</div>`
-    : `<ol class="rows${days.some(({ date, day }) => date || dayLabel(day).isWide) ? " stacked" : ""}">${days.map(dayRow).join("")}</ol>`;
+    : `<ol class="rows${days.some(needsWidth) ? " stacked" : ""}">${days.map(dayRow).join("")}</ol>`;
   return `<section class="plan"><h2>Day by day</h2>${body}</section>`;
 }
 
@@ -132,7 +151,7 @@ const LONG_ROWS = 20;
  * `--row` around one, `--col` between columns, `--sec` between sections. Print only changes the steps.
  */
 const STYLE = `@font-face{font-family:Poppins;font-weight:600;src:url(${HEADING_FONT}) format("woff2")}
-:root{color-scheme:light;--night:#0b1026;--ink:#3b4054;--quiet:#5a6074;--line:#0b102633;--blue:#1a4387;--orange:#f7941d;--in:.5rem;--row:1.25rem;--col:1.5rem;--sec:3.5rem;--side:1.5rem;--first:8.5rem;--body:Inter,-apple-system,"Segoe UI",Roboto,"Noto Sans Devanagari","Nirmala UI",sans-serif}
+:root{color-scheme:light;--night:#0b1026;--ink:#3b4054;--quiet:#5a6074;--line:#0b102633;--blue:#1a4387;--orange:#f7941d;--in:.5rem;--row:1.25rem;--col:1.5rem;--sec:3.5rem;--side:1.5rem;--first:8.5rem;--time:6.5rem;--body:Inter,-apple-system,"Segoe UI",Roboto,"Noto Sans Devanagari","Nirmala UI",sans-serif}
 *{box-sizing:border-box;margin:0;padding:0}ul,ol{list-style:none}
 body{background:#fff;color:var(--ink);font:1rem/1.6 var(--body);-webkit-text-size-adjust:100%;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 h1,h2,h3,.num{font-family:Poppins,var(--body);font-weight:600;color:var(--night)}h1,h2,h3{text-wrap:balance}
@@ -144,7 +163,7 @@ h1{margin-top:calc(1.5*var(--row));color:var(--blue);font-size:clamp(2.6rem,8.5v
 .rows>li{display:grid;grid-template-columns:3.75rem minmax(0,1fr);gap:var(--in) var(--col);align-items:first baseline;padding-block:var(--row);border-bottom:1px solid var(--line)}.rows>li:last-child{border:0}.plan .rows>li:last-child{padding-bottom:0}
 .num{color:var(--blue);font-size:2.25rem;line-height:1;letter-spacing:-.05em;font-variant-numeric:tabular-nums}.num.range{white-space:nowrap}.num.name{font-size:1.1rem;line-height:1.3;letter-spacing:-.015em}.first .quiet{margin-top:var(--in)}
 .what{display:grid;gap:var(--in);max-width:42rem;align-content:start}.what h3{font-size:1.35rem;line-height:1.25;letter-spacing:-.025em}.what h3.long{font-size:1.1rem;line-height:1.4;letter-spacing:-.015em}
-.stops{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--in) var(--col)}.stops li{display:contents}.stops b{color:var(--night);font-weight:600;font-variant-numeric:tabular-nums}
+.stops{display:grid;grid-template-columns:var(--time) minmax(0,1fr);gap:var(--in) var(--col)}.stops li{display:contents}.stops b{white-space:nowrap;color:var(--night);font-weight:600;font-variant-numeric:tabular-nums}
 .table h2{padding-bottom:var(--in);border-bottom:2px solid var(--night);font-size:1.1rem;line-height:1.3;letter-spacing:-.015em}.table .rows>li{grid-template-columns:minmax(0,1fr);gap:0;padding-block:calc(var(--row)*.6)}.table .first{color:var(--quiet);font-variant-numeric:tabular-nums}.table .what{gap:0}.entry{color:var(--night);font-weight:500}
 a{display:inline-block;margin-block:-.3rem;padding-block:.3rem;color:var(--blue);font-weight:600;text-decoration-thickness:1px;text-underline-offset:.25em}footer{margin-top:var(--row);max-width:62ch}
 @media screen and (max-width:43.99rem){.stacked.rows>li{grid-template-columns:minmax(0,1fr)}.stacked .first{display:flex;align-items:baseline;gap:var(--col)}.stacked .first .quiet{margin:0}}

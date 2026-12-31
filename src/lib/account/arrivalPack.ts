@@ -20,8 +20,14 @@ export interface PackDay {
   date: string;
   day: string;
   details: string[];
+  /** Known stop by stop when the days are stored; otherwise they are found in `text`. */
+  stops?: PackStop[];
   text: string;
   title: string;
+}
+export interface PackStop {
+  text: string;
+  time: string | null;
 }
 interface PackEntry {
   day: string;
@@ -48,11 +54,17 @@ export interface BookedTrip {
     startDate: string;
   };
 }
+interface StoredDay {
+  date: string | null;
+  day: number;
+  stops: PackStop[];
+  title: string | null;
+}
 /** A trip confirmed by the office, as `customerConfirmedTrips:getMyConfirmedTripPackets` returns it. */
 export interface ConfirmedTrip {
   confirmedPax?: number;
   destination: string;
-  itinerary: { content: string; title: string } | null;
+  itinerary: { content: string; days?: StoredDay[]; title: string } | null;
   travelEndDate: string;
   travelStartDate: string;
 }
@@ -109,6 +121,15 @@ function dayFrom([, day = "", bracketed = "", rest = ""]: RegExpExecArray): Pack
     title: saysMore ? "" : rest.replace(LAST_FULL_STOP, ""),
   };
 }
+
+const dayFromStore = ({ date, day, stops, title }: StoredDay): PackDay => ({
+  date: longDate(date ?? ""),
+  day: `Day ${day}`,
+  details: [],
+  stops,
+  text: "",
+  title: title ?? "",
+});
 
 /** Splits a plan written as "Day 1: ..." into days. Any other text stays whole. */
 function daysFromText(content: string): PackDay[] {
@@ -184,7 +205,7 @@ export function packForConfirmedTrip(trip: ConfirmedTrip, now: number): ArrivalP
   if (!content || isTripOver(trip, now)) {
     return null;
   }
-  const days = daysFromText(content);
+  const days = trip.itinerary?.days?.map(dayFromStore) ?? daysFromText(content);
   return {
     dates: dateRange(trip.travelStartDate, trip.travelEndDate),
     days,

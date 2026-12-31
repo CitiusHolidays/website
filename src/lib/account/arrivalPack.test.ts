@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { type DayPlanDay, dayPlanText } from "../../../convex/lib/dayPlan";
+import { type DayPlanDay, dayPlanForPack, dayPlanText } from "../../../convex/lib/dayPlan";
+import { forRandomCases } from "../../../test-helpers/randomCases";
 import { isTripOver, packForBooking, packForConfirmedTrip } from "./arrivalPack";
 import { renderArrivalPack } from "./arrivalPackDocument";
 
@@ -119,7 +120,7 @@ describe("The Arrival Pack file", () => {
 
   test("Gives each stop with a time its own line, and other words theirs", () => {
     expect(fileOf("Day 1: 09:00 Old city. 14:30 - 16:00 Fort.\nCarry water.")).toContain(
-      '<ul class="stops"><li><b>09:00</b><span>Old city.</span></li><li><b>14:30 - 16:00</b><span>Fort.</span></li></ul><p>Carry water.</p>'
+      '<ul class="stops"><li><b>09:00</b><span>Old city.</span></li><li><b>14:30\u201316:00</b><span>Fort.</span></li></ul><p>Carry water.</p>'
     );
   });
 
@@ -142,6 +143,7 @@ describe("The Arrival Pack file", () => {
 
   test("Lays all days of one trip out alike on a phone, dated or not", () => {
     expect(fileOf("Day 1 (2027-02-09): Leh\nDay 2: Home")).toContain('<ol class="rows stacked">');
+    expect(fileOf("Day 1: Leh\nDay 2: 09:00 Home")).toContain('<ol class="rows stacked">');
     expect(fileOf("Day 1: Leh\nDay 2: Home")).toContain('<ol class="rows">');
   });
 
@@ -197,6 +199,80 @@ describe("The Arrival Pack file", () => {
     expect(file.match(/<p class="num"><span class="aloud">Day /g)).toHaveLength(30);
     expect(file).not.toContain("Hotels");
     expect(file).not.toContain("Flights");
+  });
+});
+
+/** What an office may write at the start of a stop, and the readers of a typed plan take for a day. */
+const LIKE_A_DAY = [
+  "Day 2 market tickets",
+  "Day 2: market",
+  "day 2 - market",
+  "Day 2 (2027-02-10): market",
+  "Day 2 (free): market",
+  "Days 2-3: market",
+  "Day 2 & 3: market",
+  "Day 2 to 4: market",
+  "- Day 2: market",
+  "Day 2",
+  "Walk; Day 2: market",
+  "Walk! Day 2: market",
+  "Walk to 10:30 Day 2: market",
+  "14:30 Day 2 market",
+];
+
+describe("A plan whose days are stored", () => {
+  const storedPack = (days: DayPlanDay[]) =>
+    packForConfirmedTrip(
+      {
+        destination: "Leh",
+        itinerary: {
+          content: dayPlanText(days, [], { withTitles: true }),
+          days: dayPlanForPack(days),
+          title: "Plan",
+        },
+        ...DATES,
+      },
+      NOW
+    );
+
+  test("Keeps every stop in its own day, whatever its words look like", async () => {
+    await forRandomCases(40, ({ chance, int, note, pick }) => {
+      const days = Array.from({ length: int(1, 4) }, (_, n): DayPlanDay => {
+        const stops = Array.from({ length: int(0, 4) }, (_stop, index) => {
+          const place = chance(3) ? "Old city" : pick(LIKE_A_DAY);
+          const time = chance(2) ? `${10 + index}:00` : null;
+          return { ...stop(place, time), endTime: time && chance(2) ? `${10 + index}:30` : null };
+        });
+        const title = stops.length === 0 || chance(2) ? pick(["Leh", ...LIKE_A_DAY]) : null;
+        return { date: `2027-02-${String(9 + n).padStart(2, "0")}`, stops, title };
+      });
+      note(JSON.stringify(days));
+      const pack = storedPack(days);
+      expect(pack?.days.map(({ day }) => day)).toEqual(days.map((_, n) => `Day ${n + 1}`));
+      expect(pack?.days.map(({ stops }) => stops?.length)).toEqual(
+        days.map(({ stops }) => stops.length)
+      );
+      const file = pack ? renderArrivalPack(pack, NOW) : "";
+      const timed = days.flatMap(({ stops }) => stops.filter(({ time }) => time));
+      expect(file.match(/<li><b>/g) ?? []).toHaveLength(timed.length);
+      expect(file.match(/class="num/g)).toHaveLength(days.length);
+    });
+  });
+
+  test("Shows its title, its times and its stops without one", () => {
+    const pack = storedPack([
+      {
+        date: "2027-02-09",
+        stops: [
+          { ...stop("Main session", "09:30"), endTime: "13:00" },
+          stop("Day 2 market tickets", null),
+        ],
+        title: "Leh",
+      },
+    ]);
+    expect(pack && renderArrivalPack(pack, NOW)).toContain(
+      '<h3>Leh</h3><ul class="stops"><li><b>09:30\u201313:00</b><span>Main session.</span></li></ul><p>Day 2 market tickets.</p></div>'
+    );
   });
 });
 

@@ -7,7 +7,7 @@ import { mutation, query } from "./_generated/server";
 import { canSeeQueryRecord, PERMISSIONS, requireStaff } from "./crm/lib";
 import { canonicalAuthUserId } from "./lib/authIdentity";
 import { upsertConfirmedJourneyEntitlement } from "./lib/customerIdentityAccess";
-import { dayPlanText } from "./lib/dayPlan";
+import { dayPlanForPack, dayPlanText } from "./lib/dayPlan";
 import { latestPublishedPlan } from "./lib/publishedPlan";
 
 const CONFIRMED_TRIP_PAGE_SIZE = 20;
@@ -33,7 +33,22 @@ const confirmedTripPacketValidator = v.object({
     ),
   }),
   itinerary: v.union(
-    v.object({ content: v.string(), title: v.string(), version: v.number() }),
+    v.object({
+      content: v.string(),
+      /** The same plan by day and stop, for the Arrival Pack. A plan typed as one text has none. */
+      days: v.optional(
+        v.array(
+          v.object({
+            date: v.union(v.string(), v.null()),
+            day: v.number(),
+            stops: v.array(v.object({ text: v.string(), time: v.union(v.string(), v.null()) })),
+            title: v.union(v.string(), v.null()),
+          })
+        )
+      ),
+      title: v.string(),
+      version: v.number(),
+    }),
     v.null()
   ),
   jobCode: v.union(v.string(), v.null()),
@@ -94,6 +109,7 @@ async function packetForQuery(
           content: itinerary.days
             ? dayPlanText(itinerary.days, [], { withTitles: true })
             : (itinerary.content ?? ""),
+          days: itinerary.days && dayPlanForPack(itinerary.days),
           title: itinerary.title,
           version: itinerary.version,
         }
