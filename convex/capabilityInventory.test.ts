@@ -18,7 +18,7 @@ interface Capability {
 }
 
 const CONVEX_ROOT = dirname(fileURLToPath(import.meta.url));
-const EXPECTED_CAPABILITY_HASH = "4ffafd6234d60d8585430a820bc3f652ebec068165b6914860ae15aaae104d5f";
+const EXPECTED_CAPABILITY_HASH = "5c895e1e0af732fd9a5acab8e3a7004705350fd913155662b10fa67a56f4423c";
 const ALLOWED_REGISTRATION_FACTORIES = new Set(["crm/commercialFiles.ts:mutationWithAccess"]);
 
 const ADMIN_ONLY_CAPABILITIES = new Set(["crm/postTourReports.archive"]);

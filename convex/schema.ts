@@ -3125,7 +3125,8 @@ export default defineSchema({
     visitedOn: v.optional(v.string()),
   })
     .index("by_authUserId", ["authUserId"])
-    .index("by_authUserId_templeId", ["authUserId", "templeId"]),
+    .index("by_authUserId_templeId", ["authUserId", "templeId"])
+    .index("by_tripAccessId", ["tripAccessId"]),
 
   sacredBharatWishlist: defineTable({
     authUserId: v.string(),
