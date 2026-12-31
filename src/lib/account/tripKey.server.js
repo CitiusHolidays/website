@@ -11,6 +11,17 @@ export function tripKeyFor(bookingId) {
     .slice(0, 22);
 }
 
+/** The same for the trips the office confirmed, one page of them at a time. */
+export function withConfirmedTripKeys(page) {
+  return {
+    ...page,
+    page: (page?.page ?? []).map((trip) => ({
+      ...trip,
+      tripKey: tripKeyFor(trip.confirmedOfferId),
+    })),
+  };
+}
+
 export function withTripKeys(journeys) {
   return {
     ...journeys,

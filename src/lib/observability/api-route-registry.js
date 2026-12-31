@@ -29,6 +29,11 @@ const ROUTE_DEFINITIONS = {
     methods: ["GET"],
     responseMode: "binary",
   },
+  "/api/account/trips/[tripKey]/arrival-pack": {
+    family: "account",
+    methods: ["GET"],
+    responseMode: "binary",
+  },
   "/api/auth/[...all]": {
     family: "auth",
     methods: ["GET", "POST"],

@@ -34,6 +34,7 @@ export default function AccountClient({
   user,
   journeys = EMPTY_JOURNEYS,
   confirmedTripPage = EMPTY_CONFIRMED_TRIP_PAGE,
+  hasArrivalPacks = false,
   initialQuery = "",
   portalUnauthorized = false,
 }) {
@@ -77,6 +78,7 @@ export default function AccountClient({
                 confirmedTrips={confirmedTripPage.page}
                 confirmedTripsCursor={confirmedTripPage.continueCursor}
                 confirmedTripsDone={confirmedTripPage.isDone}
+                hasArrivalPacks={hasArrivalPacks}
                 initialQuery={initialQuery}
                 key="journeys"
                 pastBookings={groups.past}

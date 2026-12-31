@@ -6,12 +6,14 @@ import { isRuntimeBoolean, isRuntimeString } from "../runtimeValues";
 export type OperationalControlKey =
   | "ai.concierge"
   | "ai.journey_planner"
+  | "customer.arrival_pack"
   | "payments.cashfree_new_order"
   | "payments.cashfree_payment_links"
   | "public.sacred_bharat_001";
 
 /** Off unless an Admin switched it on, so never on without the gateway either. */
 const STANDARD_OFF_KEYS = new Set<OperationalControlKey>([
+  "customer.arrival_pack",
   "payments.cashfree_new_order",
   "payments.cashfree_payment_links",
 ]);

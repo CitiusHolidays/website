@@ -4,6 +4,7 @@ import { BedDouble, ChevronLeft, Compass, Plane } from "lucide-react";
 import { AnimatePresence, m, useIsPresent } from "motion/react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Button } from "@/components/ui/application-button";
+import { packForBooking, packForConfirmedTrip } from "../../lib/account/arrivalPack";
 import {
   closeAccountTrip,
   openAccountTrip,
@@ -20,6 +21,7 @@ import {
   TravelInfoCard,
   TravelInfoPlaceholder,
 } from "./AccountUi";
+import { ArrivalPackButton } from "./ArrivalPackButton";
 import {
   formatAccountAmount,
   formatAccountDateRange,
@@ -86,7 +88,7 @@ export function JourneyPaymentCard({ booking, invoice }) {
   );
 }
 
-function JourneyDetail({ booking, onBack }) {
+function JourneyDetail({ booking, hasArrivalPacks, onBack, tripKey }) {
   const { trip, booking: bookingData } = booking;
   const nights = getTripNights(trip);
 
@@ -122,6 +124,7 @@ function JourneyDetail({ booking, onBack }) {
         </div>
       </section>
 
+      {hasArrivalPacks && packForBooking(booking) ? <ArrivalPackButton tripKey={tripKey} /> : null}
       <JourneyPaymentCard booking={bookingData} invoice={booking.invoice} />
       <ItinerarySnapshot trip={trip} />
       <div className="grid gap-4 lg:grid-cols-2">
@@ -200,7 +203,15 @@ function JourneyDetailPending({ error, onBack }) {
   );
 }
 
-function ConfirmedTripPackets({ hasMore, isLoadingMore, loadError, onLoadMore, packets }) {
+function ConfirmedTripPackets({
+  hasArrivalPacks,
+  hasMore,
+  isLoadingMore,
+  loadError,
+  onLoadMore,
+  packets,
+  referenceNow,
+}) {
   if (!(packets.length || hasMore)) {
     return null;
   }
@@ -274,6 +285,11 @@ function ConfirmedTripPackets({ hasMore, isLoadingMore, loadError, onLoadMore, p
                 </p>
               </details>
             ) : null}
+            {hasArrivalPacks && packForConfirmedTrip(packet, referenceNow) ? (
+              <div className="mt-5 border-[var(--account-border)] border-t pt-5">
+                <ArrivalPackButton tripKey={packet.tripKey} />
+              </div>
+            ) : null}
             <p className="mt-5 text-[var(--account-muted)] text-xs leading-5">
               This packet reflects the confirmed Citius record and cannot change staff, payment,
               passport, or visa records.
@@ -309,9 +325,11 @@ function JourneyOverview({
   confirmedTripsHasMore,
   confirmedTripsLoadError,
   confirmedTripsLoading,
+  hasArrivalPacks,
   onLoadMoreConfirmedTrips,
   onOpenBooking,
   pastBookings,
+  referenceNow,
   upcomingBookings,
 }) {
   const [primaryJourney] = upcomingBookings;
@@ -334,11 +352,13 @@ function JourneyOverview({
         </p>
       ) : null}
       <ConfirmedTripPackets
+        hasArrivalPacks={hasArrivalPacks}
         hasMore={confirmedTripsHasMore}
         isLoadingMore={confirmedTripsLoading}
         loadError={confirmedTripsLoadError}
         onLoadMore={onLoadMoreConfirmedTrips}
         packets={confirmedTrips}
+        referenceNow={referenceNow}
       />
       <section aria-labelledby="upcoming-journey-heading">
         <div className="mb-4 flex items-end justify-between gap-4">
@@ -455,7 +475,7 @@ function openTripFromEvent(event) {
 }
 
 /** Loads one trip and shows it. The parent keys this by trip, so a late answer has nowhere to go. */
-function SelectedJourney({ bookingId, loadJourneyDetail, referenceNow }) {
+function SelectedJourney({ bookingId, hasArrivalPacks, loadJourneyDetail, referenceNow, tripKey }) {
   const [detail, setDetail] = useState(null);
   const [error, setError] = useState("");
   // A trip that is leaving the screen stays as it was, whatever its answer says.
@@ -479,7 +499,12 @@ function SelectedJourney({ bookingId, loadJourneyDetail, referenceNow }) {
     show();
   }, []);
   return detail ? (
-    <JourneyDetail booking={detail} onBack={closeAccountTrip} />
+    <JourneyDetail
+      booking={detail}
+      hasArrivalPacks={hasArrivalPacks}
+      onBack={closeAccountTrip}
+      tripKey={tripKey}
+    />
   ) : (
     <JourneyDetailPending error={error} onBack={closeAccountTrip} />
   );
@@ -510,6 +535,7 @@ export function AccountJourneysPanel({
   confirmedTrips = [],
   confirmedTripsCursor = "",
   confirmedTripsDone = true,
+  hasArrivalPacks = false,
   initialQuery = "",
   referenceNow,
   loadJourneyDetail = loadSelectedJourney,
@@ -553,10 +579,12 @@ export function AccountJourneysPanel({
       confirmedTripsHasMore={!confirmedTripDone}
       confirmedTripsLoadError={confirmedTripsLoadError}
       confirmedTripsLoading={confirmedTripsLoading}
+      hasArrivalPacks={hasArrivalPacks}
       key="journey-overview"
       onLoadMoreConfirmedTrips={loadMoreConfirmedTrips}
       onOpenBooking={openTripFromEvent}
       pastBookings={pastBookings}
+      referenceNow={referenceNow}
       upcomingBookings={upcomingBookings}
     />
   );
@@ -564,9 +592,11 @@ export function AccountJourneysPanel({
     content = (
       <SelectedJourney
         bookingId={selected.booking.id}
+        hasArrivalPacks={hasArrivalPacks}
         key={tripKey}
         loadJourneyDetail={loadJourneyDetail}
         referenceNow={referenceNow}
+        tripKey={tripKey}
       />
     );
   }

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { tripKeyFor } from "@/lib/account/tripKey.server";
 import type { JsonValue } from "@/lib/jsonValue";
 
 let authToken: string | null = "account-token";
@@ -62,7 +63,10 @@ describe("Customer confirmed-trip pagination route", () => {
         options: { token: "account-token" },
       },
     ]);
-    expect(await response.json()).toEqual(queryResult);
+    expect(await response.json()).toEqual({
+      ...queryResult,
+      page: [{ confirmedOfferId: "confirmedOffers_1", tripKey: tripKeyFor("confirmedOffers_1") }],
+    });
   });
 
   test("Rejects an invalid cursor before the backend read", async () => {

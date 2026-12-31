@@ -5,6 +5,7 @@ import type { MutationCtx, QueryCtx } from "../../_generated/server";
 export const operationalControlKeyValidator = v.union(
   v.literal("ai.concierge"),
   v.literal("ai.journey_planner"),
+  v.literal("customer.arrival_pack"),
   v.literal("email.auth.account_deleted"),
   v.literal("email.auth.password_reset"),
   v.literal("email.auth.staff_setup"),
@@ -53,6 +54,7 @@ export const operationalControlKeyValidator = v.union(
 export type OperationalControlKey =
   | "ai.concierge"
   | "ai.journey_planner"
+  | "customer.arrival_pack"
   | "email.auth.account_deleted"
   | "email.auth.password_reset"
   | "email.auth.staff_setup"
@@ -378,6 +380,17 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     key: "email.customer_trip_invite",
     label: "Customer app invite emails",
     standardEnabled: true,
+  },
+  {
+    availability: "available",
+    category: "Public",
+    dependencies: [],
+    description:
+      "Let customers download an Arrival Pack from their Account: one file with the dates and day plan their trip already shows, for reading without internet. Off until an Admin switches it on. Files already downloaded keep working.",
+    enforcement: "Customer Account page and Arrival Pack download route",
+    key: "customer.arrival_pack",
+    label: "Arrival Pack download",
+    standardEnabled: false,
   },
   {
     availability: "available",

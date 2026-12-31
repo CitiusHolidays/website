@@ -1,0 +1,178 @@
+import { getPublicOffices } from "../../data/publicContacts";
+
+/**
+ * What an Arrival Pack holds: the facts the Account shows for one trip, and nothing else. Each is
+ * picked by name, so a new field on a trip never reaches the file by itself.
+ */
+export interface ArrivalPack {
+  dates: string;
+  days: PackDay[];
+  destination: string;
+  flights: PackEntry[];
+  /** The day plan as the office wrote it, when it is one text and not days. */
+  planText: string;
+  stays: PackEntry[];
+  title: string;
+  travellers: number | null;
+}
+export interface PackDay {
+  day: string;
+  details: string[];
+  text: string;
+  title: string;
+}
+interface PackEntry {
+  day: string;
+  detail: string;
+  name: string;
+}
+
+interface ItineraryEntry {
+  accommodation: string;
+  day: string;
+  desc: string;
+  location: string;
+  meals: string;
+  title: string;
+}
+/** A trip booked on the site, as `bookings:getMyJourneyDetail` returns it. */
+export interface BookedTrip {
+  booking: { status: string; travelers: number };
+  category: "cancelled" | "past" | "upcoming";
+  trip: {
+    endDate: string;
+    itinerary: ItineraryEntry[];
+    name: string;
+    startDate: string;
+  };
+}
+/** A trip confirmed by the office, as `customerConfirmedTrips:getMyConfirmedTripPackets` returns it. */
+export interface ConfirmedTrip {
+  confirmedPax?: number;
+  destination: string;
+  itinerary: { content: string; title: string } | null;
+  travelEndDate: string;
+  travelStartDate: string;
+}
+
+/** How the Account tells a flight in a day plan. The pack and the page must agree. */
+export const ITINERARY_FLIGHT = /flight|airport|arrival|departure/i;
+const DAY_HEADING = /^\s*(day\s+\d+)\s*[:.\-–—|]*\s*(.*)$/i;
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}/;
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+
+function longDate(value: string) {
+  const day = DATE_ONLY.exec(value)?.[0];
+  return day
+    ? new Intl.DateTimeFormat("en-GB", {
+        day: "numeric",
+        month: "long",
+        timeZone: "UTC",
+        year: "numeric",
+      }).format(new Date(`${day}T00:00:00Z`))
+    : "";
+}
+
+function dateRange(start: string, end: string) {
+  const [from, to] = [longDate(start), longDate(end)];
+  if (!(from || to)) {
+    return "Dates to follow";
+  }
+  return from && to && from !== to ? `${from} to ${to}` : from || to;
+}
+
+/** Splits a plan written as "Day 1: ..." into days. Any other text stays whole. */
+export function daysFromText(content: string): PackDay[] {
+  const days: PackDay[] = [];
+  for (const line of content.split("\n")) {
+    const heading = DAY_HEADING.exec(line);
+    const current = days.at(-1);
+    if (heading) {
+      days.push({ day: heading[1] ?? "", details: [], text: "", title: heading[2] ?? "" });
+    } else if (current) {
+      current.text = `${current.text}\n${line}`.trim();
+    } else if (line.trim()) {
+      // Words before the first day would be lost, so the whole text is kept as it is.
+      return [];
+    }
+  }
+  return days;
+}
+
+/** Hotels in order, with the nights in a row at one hotel as one line. */
+function staysOf(itinerary: ItineraryEntry[]) {
+  const stays: (PackEntry & { firstDay: string; lastIndex: number })[] = [];
+  for (const [index, { accommodation, day, location }] of itinerary.entries()) {
+    const last = stays.at(-1);
+    if (accommodation && last?.name === accommodation && last.lastIndex === index - 1) {
+      last.day = `${last.firstDay} to ${day}`;
+      last.lastIndex = index;
+    } else if (accommodation) {
+      stays.push({ day, detail: location, firstDay: day, lastIndex: index, name: accommodation });
+    }
+  }
+  return stays.map(({ day, detail, name }) => ({ day, detail, name }));
+}
+
+/** A pack for a booked trip that is confirmed, still to come and has a day plan. */
+export function packForBooking({ booking, category, trip }: BookedTrip): ArrivalPack | null {
+  if (booking.status !== "confirmed" || category !== "upcoming" || trip.itinerary.length === 0) {
+    return null;
+  }
+  return {
+    dates: dateRange(trip.startDate, trip.endDate),
+    days: trip.itinerary.map((entry) => ({
+      day: entry.day,
+      details: [entry.location, entry.accommodation, entry.meals].filter(Boolean),
+      text: entry.desc,
+      title: entry.title,
+    })),
+    destination: "",
+    flights: trip.itinerary
+      .filter((entry) => ITINERARY_FLIGHT.test(`${entry.title} ${entry.desc}`))
+      .map((entry) => ({ day: entry.day, detail: entry.location, name: entry.title })),
+    planText: "",
+    stays: staysOf(trip.itinerary),
+    title: trip.name,
+    travellers: booking.travelers,
+  };
+}
+
+/** A pack for a trip the office confirmed, until its last day in India, once its plan is out. */
+export function packForConfirmedTrip(trip: ConfirmedTrip, now: number): ArrivalPack | null {
+  const content = trip.itinerary?.content.trim() ?? "";
+  const today = new Date(now + IST_OFFSET_MS).toISOString().slice(0, 10);
+  if (!content || (trip.travelEndDate || trip.travelStartDate) < today) {
+    return null;
+  }
+  const days = daysFromText(content);
+  return {
+    dates: dateRange(trip.travelStartDate, trip.travelEndDate),
+    days,
+    destination: trip.destination,
+    flights: [],
+    planText: days.length > 0 ? "" : content,
+    stays: [],
+    title: trip.itinerary?.title || trip.destination,
+    travellers: trip.confirmedPax ?? null,
+  };
+}
+
+const OFFICES = getPublicOffices("contact").map(({ address, city, dialPhone, displayPhone }) => ({
+  address: address.contact,
+  city,
+  dialPhone,
+  displayPhone,
+}));
+
+const NOT_IN_A_FILE_NAME = /[^a-z0-9]+/g;
+
+export function arrivalPackFileName({ destination, title }: ArrivalPack) {
+  const name = (destination || title)
+    .toLowerCase()
+    .replaceAll(NOT_IN_A_FILE_NAME, "-")
+    .replaceAll(/^-|-$/g, "");
+  return `citius-arrival-pack-${name || "trip"}.html`;
+}
+
+export { OFFICES as ARRIVAL_PACK_OFFICES };

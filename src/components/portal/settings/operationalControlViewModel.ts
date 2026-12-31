@@ -7,6 +7,7 @@ import type {
 export const OPERATIONAL_CONTROL_KEYS = [
   "ai.concierge",
   "ai.journey_planner",
+  "customer.arrival_pack",
   "email.auth.account_deleted",
   "email.auth.password_reset",
   "email.auth.staff_setup",

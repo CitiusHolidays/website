@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/application-button";
 import { Field, Input } from "@/components/ui/application-field";
 import { Status } from "@/components/ui/application-status";
 import { Switch } from "@/components/ui/application-switch";
+import { ITINERARY_FLIGHT } from "@/lib/account/arrivalPack";
 import { formatCount } from "@/lib/countMessage";
 import Logo from "@/static/logos/logo.webp";
 import { isRuntimeObject, isRuntimeString } from "../../lib/runtimeValues";
@@ -48,7 +49,6 @@ export const ACCOUNT_ITEM_VARIANTS = {
 const ACCOUNT_INK = "var(--account-ink)";
 const ACCOUNT_NIGHT = "var(--account-night)";
 const ACCOUNT_GOLD = "var(--account-gold)";
-const ITINERARY_FLIGHT_RE = /flight|airport|arrival|departure/i;
 
 function getEntryLocation(entry) {
   if (isRuntimeString(entry.location)) {
@@ -152,7 +152,7 @@ function getItineraryIcon(entry) {
   if (entry.accommodation) {
     return BedDouble;
   }
-  if (ITINERARY_FLIGHT_RE.test(`${entry.title} ${entry.desc}`)) {
+  if (ITINERARY_FLIGHT.test(`${entry.title} ${entry.desc}`)) {
     return Plane;
   }
   return Compass;
@@ -343,7 +343,7 @@ export function ItinerarySnapshot({ trip }) {
     if (entry.accommodation) {
       return <BedDouble aria-hidden="true" size={15} strokeWidth={1.6} />;
     }
-    if (ITINERARY_FLIGHT_RE.test(`${entry.title} ${entry.desc}`)) {
+    if (ITINERARY_FLIGHT.test(`${entry.title} ${entry.desc}`)) {
       return <Plane aria-hidden="true" size={15} strokeWidth={1.6} />;
     }
     return <Compass aria-hidden="true" size={15} strokeWidth={1.6} />;
@@ -416,7 +416,7 @@ export function TravelInfoPlaceholder({ kind, trip }) {
   const matchingEntries = itinerary
     .filter((entry) =>
       isFlight
-        ? ITINERARY_FLIGHT_RE.test(`${entry.title} ${entry.desc}`)
+        ? ITINERARY_FLIGHT.test(`${entry.title} ${entry.desc}`)
         : Boolean(entry.accommodation)
     )
     .slice(0, 2);
