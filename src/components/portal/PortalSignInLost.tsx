@@ -5,8 +5,8 @@ import { Button } from "@/components/ui/application-button";
 import { PORTAL_Z } from "@/lib/portal/zIndex";
 
 /**
- * The sign-in can end under an open page: signed out in another tab, or a renewal that failed. What is
- * on screen stays and no longer follows the records, so the page says so. Loading it again signs in or
+ * The sign-in can end under an open page: signed out in another tab, or a session that ran out. A lost
+ * network is not that: the renewal waits for it (`patientToken`). What is on screen stays and no longer follows the records, so the page says so. Loading it again signs in or
  * asks for the sign-in; it waits for a press, so nothing half typed is lost.
  */
 export function PortalSignInLost() {
