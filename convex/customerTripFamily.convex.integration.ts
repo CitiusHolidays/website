@@ -215,6 +215,13 @@ describe("a family with one address", () => {
     const { entitlementId } = await grant();
     await takeAway(t, entitlementId);
     const during = await invitable(t, seeded.jobCardId, ids);
+    // The menu beside the invites counts the same people.
+    const { invites } = await ops(t).query(api.crm.travellerAppParts.summary, {
+      jobCardId: seeded.jobCardId,
+      referenceNow: NOW,
+      today: "2026-12-01",
+    });
+    expect(invites.ready).toBe(0);
     await giveBack(t, (await holdsOf(t))[0]._id);
     expect([before > 0, during, await invitable(t, seeded.jobCardId, ids)]).toEqual([
       true,
