@@ -134,10 +134,14 @@ function Registration({ policy }) {
           </ol>
         ) : null}
         {policy.fitnessCertificate ? (
-          <p className="mt-8 border-[#102a83] border-l-2 pl-5 text-base text-public-ink/80 leading-relaxed">
-            <strong className="font-semibold text-public-night">Fitness certificate:</strong>{" "}
-            {policy.fitnessCertificate}
-          </p>
+          <div className="mt-10">
+            <h4 className="font-heading font-semibold text-lg text-public-night tracking-[-0.01em]">
+              Fitness certificate
+            </h4>
+            <p className="mt-2 max-w-[58ch] text-base text-public-ink/80 leading-relaxed">
+              {policy.fitnessCertificate}
+            </p>
+          </div>
         ) : null}
       </div>
 

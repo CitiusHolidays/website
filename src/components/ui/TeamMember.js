@@ -90,10 +90,12 @@ export default function TeamMember({ member }) {
       </p>
 
       {isExpanded && member.quote ? (
-        <blockquote className="public-enter mt-4 border-public-orange-ink border-l-2 pl-4">
-          <p className="text-pretty text-public-ink italic leading-7">&quot;{member.quote}&quot;</p>
+        <blockquote className="public-enter mt-6">
+          <p className="text-pretty font-heading font-medium text-[#102a83] text-lg leading-snug">
+            &ldquo;{member.quote}&rdquo;
+          </p>
           {member.quoteAuthor ? (
-            <p className="mt-1 text-public-muted text-sm">- {member.quoteAuthor}</p>
+            <p className="mt-2 text-public-muted text-sm">{member.quoteAuthor}</p>
           ) : null}
         </blockquote>
       ) : null}

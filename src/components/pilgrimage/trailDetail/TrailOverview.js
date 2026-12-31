@@ -95,7 +95,7 @@ export default function TrailOverview({ trail }) {
             ))}
           </div>
           {overview.privateGroupNote ? (
-            <p className="mt-8 max-w-[62ch] border-[#102a83] border-l-2 pl-5 text-base text-public-ink leading-relaxed">
+            <p className="mt-8 max-w-[52ch] text-pretty font-heading font-medium text-lg text-public-night leading-relaxed">
               {overview.privateGroupNote}
             </p>
           ) : null}

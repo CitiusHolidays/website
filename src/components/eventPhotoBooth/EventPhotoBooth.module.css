@@ -335,8 +335,12 @@
   padding: 1.25rem 1.5rem;
   margin-bottom: 2rem;
   line-height: 1.6;
-  background: var(--color-public-surface);
-  border-left: 3px solid var(--color-public-orange-ink);
+  background: color-mix(
+    in oklab,
+    var(--color-public-orange) 14%,
+    var(--color-public-paper)
+  );
+  border-radius: 0.75rem;
 }
 .notice h2 {
   margin-bottom: 0.5rem;
@@ -364,9 +368,14 @@
   padding: 0.75rem 1rem;
   margin-top: 1rem;
   font-size: 0.875rem;
+  font-weight: 500;
   line-height: 1.6;
-  background: var(--color-public-surface);
-  border-left: 3px solid var(--color-public-orange-ink);
+  background: color-mix(
+    in oklab,
+    var(--color-public-orange) 26%,
+    var(--color-public-paper)
+  );
+  border-radius: 0.75rem;
 }
 .error button {
   margin-top: 0.6rem;

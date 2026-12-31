@@ -248,17 +248,14 @@ function ResponseForm({ token, form }: { token: string; form: PublicFeedbackForm
       <aside className="min-w-0 min-[701px]:sticky min-[701px]:top-[30px] min-[701px]:self-start min-[701px]:pt-3">
         <FeedbackTripPhoto />
         {saved ? null : (
-          <nav
-            aria-label="Feedback sections"
-            className="mt-10 hidden border-[#C6C9CC] border-s min-[701px]:grid"
-          >
+          <nav aria-label="Feedback sections" className="mt-10 hidden gap-0.5 min-[701px]:grid">
             {feedbackGroups.map((group) => (
               <button
                 aria-current={activeSection === group.key ? "location" : undefined}
                 className={cn(
-                  "-ms-px min-h-11 border-transparent border-s-[3px] py-2 ps-5 text-start text-base transition-colors",
+                  "min-h-11 rounded-lg px-4 py-2 text-start text-base transition-colors",
                   activeSection === group.key
-                    ? "border-s-[#F08325] font-semibold text-[#204C94]"
+                    ? "bg-[#204C94] font-semibold text-white"
                     : "text-[#535D6E] hover:text-[#204C94]",
                   focusOutline
                 )}
