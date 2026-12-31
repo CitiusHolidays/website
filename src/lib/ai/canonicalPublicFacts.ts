@@ -23,6 +23,7 @@ import { isJsonObject, type JsonObject, type JsonValue } from "@/lib/jsonValue";
 import { isRuntimeString } from "../runtimeValues";
 
 export const CANONICAL_PUBLIC_FACTS_VERSION = "2026-08-12";
+const PILGRIMAGE_FACTS_VERSION = "2026-12-31";
 
 export interface CanonicalPublicSource {
   id: string;
@@ -277,15 +278,18 @@ function requireString(record: JsonObject, key: string, source: string): string 
 
 function adaptPilgrimageProgramme(slug: string, type: Exclude<PilgrimageProgrammeType, "all">) {
   const sourceId = `src/data/trails/catalog.js#${slug}`;
-  const trail = requireRecord(getTrailBySlug(slug), sourceId);
+  const programme = getTrailBySlug(slug);
+  const trail = requireRecord(programme, sourceId);
   const quickFacts = requireRecord(trail.quickFacts, `${sourceId}.quickFacts`);
   return {
     bestTime: requireString(quickFacts, "bestTime", `${sourceId}.quickFacts`),
+    departures: programme?.departures?.batches.flatMap(({ dates }) => dates) ?? [],
     difficulty: requireString(quickFacts, "difficulty", `${sourceId}.quickFacts`),
     duration: requireString(quickFacts, "duration", `${sourceId}.quickFacts`),
     id: requireString(trail, "slug", sourceId),
     maxAltitude: requireString(quickFacts, "maxAltitude", `${sourceId}.quickFacts`),
     route: requireString(quickFacts, "route", `${sourceId}.quickFacts`),
+    season: requireString(trail, "season", sourceId),
     summary: requireString(trail, "subtitle", sourceId),
     title: requireString(trail, "title", sourceId),
     type,
@@ -299,13 +303,13 @@ export function getCanonicalPilgrimagePrograms(programmeType: PilgrimageProgramm
       : PILGRIMAGE_PROGRAMMES.filter((programme) => programme.type === programmeType);
   return {
     handoffNote:
-      "Dates, permits, aviation feasibility, health readiness, and final inclusions must be confirmed by the Citius team.",
+      "The programmes run in the months given, and the coming dates are TBD: say so, and never name a year or a date. Dates, permits, aviation feasibility, health readiness, and final inclusions must be confirmed by the Citius team.",
     programmes: selected.map((programme) =>
       adaptPilgrimageProgramme(programme.slug, programme.type)
     ),
     sources: selected.map((programme) => ({
       id: `src/data/trails/catalog.js#${programme.slug}`,
-      version: CANONICAL_PUBLIC_FACTS_VERSION,
+      version: PILGRIMAGE_FACTS_VERSION,
     })),
   };
 }
