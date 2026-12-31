@@ -265,13 +265,14 @@ export const reserveDriveFile = internalMutation({
     if (isOurs && file.driveFileId && file.driveAccount === args.accountEmail) {
       return file.driveFileId;
     }
-    if (isOurs && file.driveFileId && file.driveAccount) {
-      // Reserved in an account the CRM has left; the upload may or may not have arrived there.
+    if (file.driveFileId && file.driveAccount) {
+      // Reserved in an account the CRM has left, or by another server; it may or may not be there.
       await queueDriveDeletion(ctx, {
         accountEmail: file.driveAccount,
         driveFileId: file.driveFileId,
         jobCardId: file.jobCardId,
         kind: "file",
+        server: file.driveServer,
       });
     }
     await ctx.db.patch("tripPassportFiles", file._id, {
@@ -330,6 +331,7 @@ export const savedToDrive = internalMutation({
         driveFileId: args.driveFileId,
         jobCardId: args.jobCardId,
         kind: "file",
+        server: thisServer(),
       });
       return false;
     }
@@ -377,6 +379,7 @@ export const lostFolder = internalMutation({
           driveFileId: file.driveFileId,
           jobCardId: file.jobCardId,
           kind: "file",
+          server: file.driveServer,
         });
       }
       await ctx.db.patch("tripPassportFiles", file._id, {

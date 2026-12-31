@@ -8,10 +8,9 @@ import {
   MAX_AUTOMATIC_REVOKE_ATTEMPTS,
   nextRevokeAttemptAt,
 } from "./googleDriveConnection";
-import { isMadeHere } from "./lib/driveServer";
 import { requireOperationalAdmin } from "./lib/operationalAdminAccess";
-import { deletionsByHand, deletionsMadeHere } from "./tripPassportByHand";
-import { clearCopies, eraseFile } from "./tripPassportErase";
+import { deletionsByHand, deletionsMadeHere, deletionsOfOthers } from "./tripPassportByHand";
+import { clearCopies, eraseFile, isFileTouchedSince } from "./tripPassportErase";
 import { queueDriveDeletion } from "./tripPassportState";
 
 /**
@@ -138,7 +137,7 @@ export const settleDeletions = internalMutation({
   returns: v.object({ more: v.boolean() }),
 });
 
-/** Queues every folder the CRM made for a Job Card, and forgets it. */
+/** Queues every folder of a Job Card, or lists it for the Admin when another server made it, and forgets it. */
 export async function eraseFolders(ctx: MutationCtx, jobCardId: Id<"jobCards">) {
   const folders = await ctx.db
     .query("tripPassportFolders")
@@ -146,12 +145,13 @@ export async function eraseFolders(ctx: MutationCtx, jobCardId: Id<"jobCards">) 
     .collect();
   await Promise.all(
     folders.map(async ({ _id, accountEmail, folderId, server }) => {
-      if (accountEmail && folderId && isMadeHere({ server })) {
+      if (accountEmail && folderId) {
         await queueDriveDeletion(ctx, {
           accountEmail,
           driveFileId: folderId,
           jobCardId,
           kind: "folder",
+          server,
         });
       }
       await ctx.db.delete("tripPassportFolders", _id);
@@ -178,28 +178,34 @@ export const clearDismissed = internalMutation({
 
 const FILES_PER_STEP = 200;
 
+/** The trip's next files, and which of them go: `olderThan` leaves what was touched since. */
+export async function nextToErase(ctx: QueryCtx, jobCardId: Id<"jobCards">, olderThan: number) {
+  const files = await ctx.db
+    .query("tripPassportFiles")
+    .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
+    .take(FILES_PER_STEP);
+  const stays = await Promise.all(files.map((file) => isFileTouchedSince(ctx, file, olderThan)));
+  return { files, going: files.filter((_, index) => !stays[index]) };
+}
+
 /**
  * Deletes a trip's passports, a bounded step at a time; false while there is more. The folder goes
- * with the last step. `olderThan` leaves what arrived since, and the folder with it.
+ * with the last step. `olderThan` leaves what was touched since, and the folder with it. A step that
+ * finds nothing to delete ends it, so a trip with more than a step of those that stay waits for them.
  */
 export async function eraseTrip(
   ctx: MutationCtx,
   jobCardId: Id<"jobCards">,
   olderThan = Number.POSITIVE_INFINITY
 ) {
-  // The oldest first, so the ones that stay come last.
-  const files = await ctx.db
-    .query("tripPassportFiles")
-    .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
-    .take(FILES_PER_STEP);
-  const going = files.filter(({ createdAt }) => createdAt < olderThan);
+  const { files, going } = await nextToErase(ctx, jobCardId, olderThan);
   for (const file of going) {
     // biome-ignore lint/performance/noAwaitInLoops: each removal moves the same counts.
     await eraseFile(ctx, file);
   }
   if (going.length < files.length) {
     await ctx.scheduler.runAfter(0, internal.crm.tripPassportActions.cleanDrive, {});
-    return true;
+    return files.length < FILES_PER_STEP || going.length === 0;
   }
   if (files.length === FILES_PER_STEP) {
     return false;
@@ -243,7 +249,12 @@ export const clearDeletedByHand = mutation({
     const connected =
       connection?.status === "connected" && connection.accountEmail === args.accountEmail;
     const seen = new Set(args.driveFileIds);
-    const listed = await deletionsByHand(ctx, args.accountEmail, connected);
+    const listed = (
+      await Promise.all([
+        deletionsByHand(ctx, args.accountEmail, connected),
+        deletionsOfOthers(ctx, args.accountEmail),
+      ])
+    ).flat();
     // What was added since they looked, nobody has deleted yet.
     const rows = listed.filter(({ driveFileId }) => seen.has(driveFileId));
     await Promise.all(rows.map((row) => ctx.db.delete("tripPassportDriveDeletions", row._id)));

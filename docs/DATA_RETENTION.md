@@ -159,7 +159,9 @@ panel.
   The other jobs here do not wait.
 - **A passport that arrived lately** (31 December 2026). The *Passport scans* job deletes nothing that came
   less than 14 days ago, whatever the trip's dates say: a passport, its picture, a sheet's values or
-  another file of it (`kept_passport_new`). The older ones of the same trip go on their day, and the
+  another file of it (`kept_passport_new`). The same 14 days follow after anybody changed that person or that
+  passport, or checked it (`updatedAt`, `checkedAt`): a wrong group or a correction may need putting right too.
+  No timer, count or automatic room moves those times, and a sheet that says nothing new does not either. The older ones of the same trip go on their day, and the
   trip's Drive folder stays while it holds one that is new (`kept_passport_new_trip_files`,
   `kept_passport_new_trip_folders`).
 - **Somebody in no Travel Batch** (31 December 2026). For the *Passport scans* job their trip ends when the

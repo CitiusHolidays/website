@@ -191,6 +191,7 @@ import type * as crm_lib_staffAccess from "../crm/lib/staffAccess.js";
 import type * as crm_lib_textMark from "../crm/lib/textMark.js";
 import type * as crm_lib_travellerCounting from "../crm/lib/travellerCounting.js";
 import type * as crm_lib_tripSteps from "../crm/lib/tripSteps.js";
+import type * as crm_lib_unchangedRow from "../crm/lib/unchangedRow.js";
 import type * as crm_lib_untouchedByStaff from "../crm/lib/untouchedByStaff.js";
 import type * as crm_lib_validators from "../crm/lib/validators.js";
 import type * as crm_listSearch from "../crm/listSearch.js";
@@ -728,6 +729,7 @@ declare const fullApi: ApiFromModules<{
   "crm/lib/textMark": typeof crm_lib_textMark;
   "crm/lib/travellerCounting": typeof crm_lib_travellerCounting;
   "crm/lib/tripSteps": typeof crm_lib_tripSteps;
+  "crm/lib/unchangedRow": typeof crm_lib_unchangedRow;
   "crm/lib/untouchedByStaff": typeof crm_lib_untouchedByStaff;
   "crm/lib/validators": typeof crm_lib_validators;
   "crm/listSearch": typeof crm_listSearch;

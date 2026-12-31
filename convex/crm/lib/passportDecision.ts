@@ -153,7 +153,7 @@ export function namesComeClose(left: Set<string>, right: Set<string>) {
 }
 
 /** The stored fields that have another value than the passport's. */
-function conflicts(stored: PassportFields, read: PassportFields) {
+export function passportConflicts(stored: PassportFields, read: PassportFields) {
   return differingPassportFields(stored, read).filter((field) =>
     // "TBA" in the place of a number says nothing against the one that was read.
     field === "number" ? comparedPassportNumber(stored.number) : stored[field]
@@ -169,7 +169,7 @@ function surelySomebodyElse<Id>(traveller: TripTraveller<Id>, read: PassportFiel
   if (!details || (source === "other" && !verified)) {
     return false;
   }
-  const differs = conflicts(details, read);
+  const differs = passportConflicts(details, read);
   return differs.includes("number") && differs.includes("dateOfBirth");
 }
 
@@ -200,7 +200,7 @@ function fill<Id>(traveller: TripTraveller<Id>, read: PassportFields): PassportD
   if (!details) {
     return wait("details_unreadable", [traveller]);
   }
-  const differs = conflicts(details, read);
+  const differs = passportConflicts(details, read);
   if (differs.length > 0) {
     return wait("details_differ", [traveller], differs);
   }
@@ -234,7 +234,7 @@ function byName<Id>(traveller: TripTraveller<Id>, read: PassportFields): Passpor
   if (!details) {
     return wait("details_unreadable", [traveller]);
   }
-  const differs = conflicts(details, read);
+  const differs = passportConflicts(details, read);
   if (differs.includes("dateOfBirth")) {
     return wait("birth_date_differs", [traveller], differs);
   }

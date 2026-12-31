@@ -4,6 +4,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { propertiesWhen } from "../lib/runtimeValues";
 import type { PortalAccess } from "./lib";
 import { patchWithE2eOwnership } from "./lib/e2eOwnership";
+import { withoutIdleTime } from "./lib/unchangedRow";
 import {
   requireWritableJob,
   type TravellerGroupScope,
@@ -158,12 +159,12 @@ export async function resolveImportedGuardianLinksHandler(
           ctx,
           "travellers",
           traveller._id,
-          {
+          withoutIdleTime(traveller, {
             ...guardianSlotsPatch([...guardians, ...hidden]),
             guardianImportReferences:
               unresolved.length > 0 ? unresolved.map(({ reference }) => reference) : undefined,
             updatedAt: now,
-          },
+          }),
           { authUserId: args.access.authUserId }
         )
       );

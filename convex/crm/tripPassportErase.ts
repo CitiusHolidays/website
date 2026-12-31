@@ -1,10 +1,13 @@
 import type { Doc, Id } from "../_generated/dataModel";
-import type { MutationCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { propertiesWhen } from "../lib/runtimeValues";
 import { deleteStorageFile } from "./lib";
 import { isMadeHere } from "./lib/driveServer";
+import { passportConflicts } from "./lib/passportDecision";
+import type { PassportFields } from "./lib/passportFields";
 import { nameTokens } from "./lib/passportNameMatching";
-import { payloadNumberHash } from "./passportDetailsWrite";
+import { recordedSex } from "./lib/recordedSex";
+import { passportDetailsOf, readPassportPayload } from "./passportDetailsWrite";
 import {
   addFile,
   moveFile,
@@ -23,7 +26,10 @@ import {
  */
 
 type File = Doc<"tripPassportFiles">;
-type Guest = Pick<Doc<"travellers">, "_id" | "fullName" | "givenName" | "jobCardId" | "surname">;
+type Guest = Pick<
+  Doc<"travellers">,
+  "_id" | "fullName" | "gender" | "givenName" | "jobCardId" | "surname"
+>;
 
 /**
  * Deletes a stored picture unless a file or a traveller has it: a write that was sent twice finds the
@@ -62,13 +68,14 @@ const isOurs = (file: File) => file.actorStaffId !== undefined;
  */
 export async function clearCopies(ctx: MutationCtx, file: File) {
   const ours = isOurs(file);
-  if (ours && file.driveFileId && file.driveAccount && isInOurDrive(file)) {
+  if (ours && file.driveFileId && file.driveAccount) {
     await queueDriveDeletion(ctx, {
       accountEmail: file.driveAccount,
       checksum: file.driveChecksum,
       driveFileId: file.driveFileId,
       jobCardId: file.jobCardId,
       kind: "file",
+      server: file.driveServer,
     });
   }
   await deleteStorageFile(ctx, file.storageId, "trip passport");
@@ -106,34 +113,105 @@ export async function takeFileOffTrip(ctx: MutationCtx, file: File, staffId: Id<
 
 /** Deletes one file for good: its row, the CRM's copy, and the file in Drive. */
 export async function eraseFile(ctx: MutationCtx, file: File) {
-  if (file.driveFileId && file.driveAccount && isInOurDrive(file)) {
+  if (file.driveFileId && file.driveAccount) {
     await queueDriveDeletion(ctx, {
       accountEmail: file.driveAccount,
       checksum: file.driveChecksum,
       driveFileId: file.driveFileId,
       jobCardId: file.jobCardId,
       kind: "file",
+      server: file.driveServer,
     });
   }
   await deleteStorageFile(ctx, file.storageId, "trip passport");
   await removeFile(ctx, file);
 }
 
-const NUMBER_OF_ANOTHER = new Set(["number_on_other_name", "number_on_several"]);
+/** Why a file waits, when that says nothing against its being the guest's own. Any other reason does. */
+const NOTHING_AGAINST = new Set<string | undefined>([
+  "already_verified",
+  "birth_year_unclear",
+  "check_digits_wrong",
+  "name_cut_short",
+  "no_machine_readable_lines",
+  "one_name_only",
+  "trip_too_large",
+  "undone",
+  "which_group",
+]);
 
 const isSame = (left: Set<string>, right: Set<string>) =>
   left.size > 0 && left.size === right.size && [...left].every((word) => right.has(word));
 
 /**
- * Whether a waiting file with the guest's number is surely the guest's: it has their whole name too. The
- * number may have been typed on the wrong person, and a mother and her daughter have names that come
- * close. In doubt it stays, for staff to settle.
+ * Whether a waiting file is surely the guest's, so that it goes with them. It has their number and their
+ * whole name, and nothing speaks against it: not the reason it waits for, no detail their passport has
+ * otherwise, and no gender. The number may have been typed on the wrong person, a mother and her daughter
+ * have names that come close, and a father and his son can have the very same one. In doubt it stays, for
+ * staff to settle.
  */
-function isTheirs(file: File, { fullName, givenName, surname }: Guest) {
+async function isSurelyTheirs(file: File, guest: Guest, theirPassports: readonly PassportFields[]) {
+  const { fullName, gender, givenName, surname } = guest;
   const theirs = givenName && surname ? nameTokens(givenName, surname) : nameTokens(fullName);
+  if (
+    !(NOTHING_AGAINST.has(file.reason) && isSame(nameTokens(file.givenNames, file.surname), theirs))
+  ) {
+    return false;
+  }
+  const read = file.detailsCiphertext ? await readPassportPayload(file.detailsCiphertext) : null;
+  if (!read?.number) {
+    return false;
+  }
+  const [recorded, printed] = [recordedSex(gender), recordedSex(read.sex)];
   return (
-    !NUMBER_OF_ANOTHER.has(file.reason ?? "") &&
-    isSame(nameTokens(file.givenNames, file.surname), theirs)
+    !(recorded && printed && recorded !== printed) &&
+    theirPassports.some((stored) => stored.number && passportConflicts(stored, read).length === 0)
+  );
+}
+
+/**
+ * When somebody last changed this person or this passport, or a part of it came: its row, a sheet's values,
+ * the staff check, its picture, or another file of it. No timer, count or automatic room moves these, and
+ * neither does a sheet that says nothing new (`withoutIdleTime`).
+ */
+export async function lastTouched(
+  ctx: QueryCtx,
+  passport: Doc<"passportDetails">,
+  traveller: Doc<"travellers">
+) {
+  const [picture, files] = await Promise.all([
+    passport.storageId ? ctx.db.system.get("_storage", passport.storageId) : null,
+    ctx.db
+      .query("tripPassportFiles")
+      .withIndex("by_travellerId", (q) => q.eq("travellerId", passport.travellerId))
+      .collect(),
+  ]);
+  return Math.max(
+    traveller.updatedAt,
+    passport.createdAt,
+    passport.updatedAt,
+    passport.checkedAt ?? 0,
+    passport.importedAt ?? 0,
+    picture?._creationTime ?? 0,
+    ...files.map(({ updatedAt }) => updatedAt)
+  );
+}
+
+/** Whether a file, or the passport of whoever has it, was touched since `olderThan` and so stays. */
+export async function isFileTouchedSince(ctx: QueryCtx, file: File, olderThan: number) {
+  if (file.updatedAt >= olderThan) {
+    return true;
+  }
+  const { travellerId } = file;
+  if (!travellerId || olderThan === Number.POSITIVE_INFINITY) {
+    return false;
+  }
+  const [traveller, passport] = await Promise.all([
+    ctx.db.get("travellers", travellerId),
+    passportDetailsOf(ctx, travellerId),
+  ]);
+  return Boolean(
+    traveller && passport && (await lastTouched(ctx, passport, traveller)) >= olderThan
   );
 }
 
@@ -150,7 +228,7 @@ export async function forgetTripPassports(
   }
 ) {
   const { olderThan = Number.POSITIVE_INFINITY, passports, traveller } = input;
-  const [theirs, waiting, numbers] = await Promise.all([
+  const [theirs, waiting, stored] = await Promise.all([
     ctx.db
       .query("tripPassportFiles")
       .withIndex("by_travellerId", (q) => q.eq("travellerId", traveller._id))
@@ -161,20 +239,16 @@ export async function forgetTripPassports(
         q.eq("jobCardId", traveller.jobCardId).eq("status", "waiting")
       )
       .collect(),
-    Promise.all(passports.map(({ encryptedPayload }) => payloadNumberHash(encryptedPayload))),
+    Promise.all(passports.map(({ encryptedPayload }) => readPassportPayload(encryptedPayload))),
   ]);
-  const theirNumbers = new Set(numbers);
+  const theirPassports = stored.flatMap((fields) => fields ?? []);
   const held = await Promise.all(
-    waiting.map(async (file) => {
-      if (!isTheirs(file, traveller)) {
-        return null;
-      }
-      const hash = file.detailsCiphertext && (await payloadNumberHash(file.detailsCiphertext));
-      return hash && theirNumbers.has(hash) ? file : null;
-    })
+    waiting.map(async (file) =>
+      (await isSurelyTheirs(file, traveller, theirPassports)) ? file : null
+    )
   );
   const going = [...theirs, ...held.filter((row) => row !== null)].filter(
-    ({ createdAt }) => createdAt < olderThan
+    ({ updatedAt }) => updatedAt < olderThan
   );
   for (const file of going) {
     // biome-ignore lint/performance/noAwaitInLoops: each removal moves the same counts.

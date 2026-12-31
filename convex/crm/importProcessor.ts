@@ -54,6 +54,7 @@ import {
   storedNameKeys,
   type TravellerNames,
 } from "./lib/travellerNames";
+import { withoutIdleTime } from "./lib/unchangedRow";
 import { buildTravellerListSearchText, markListSearchDirty } from "./listSearch";
 import {
   endPassportCheckOnRename,
@@ -1559,11 +1560,12 @@ async function saveImportedPassport(
     "details" in plan
       ? await passportCopies({ ...plan.details, storageId: existing?.storageId })
       : null;
+  const guest = await ctx.db.get("travellers", travellerId);
   await patchWithE2eOwnership(
     ctx,
     "travellers",
     travellerId,
-    {
+    withoutIdleTime(guest ?? {}, {
       ...propertiesWhen(saved, () => ({
         passportCheckStatus: "pending",
         ...copies?.marks,
@@ -1574,7 +1576,7 @@ async function saveImportedPassport(
         passportStatus: "Received",
       })),
       updatedAt: now,
-    },
+    }),
     actor
   );
 }
@@ -1765,7 +1767,7 @@ async function saveImportedTraveller(
       nextPhone: includeText(row.contactNo) ? row.contactNo : undefined,
       traveller: match,
     });
-    await patchWithE2eOwnership(ctx, "travellers", match._id, patch, {
+    await patchWithE2eOwnership(ctx, "travellers", match._id, withoutIdleTime(match, patch), {
       authUserId: access.authUserId,
     });
     travellerId = match._id;

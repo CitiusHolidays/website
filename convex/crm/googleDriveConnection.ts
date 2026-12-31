@@ -4,7 +4,7 @@ import { internal } from "../_generated/api";
 import type { DataModel, Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internalMutation, internalQuery, mutation, query } from "../_generated/server";
-import { ownMarks } from "./lib/driveServer";
+import { ownMarks, serverKind } from "./lib/driveServer";
 import { checkOAuthState, OAUTH_STATE_TTL_MS } from "./lib/googleDriveOAuthState";
 import { requireOperationalAdmin } from "./lib/operationalAdminAccess";
 import { isExternalTourManagerStaff } from "./lib/staffAccess";
@@ -129,18 +129,24 @@ export const tempDocsMadeHere = (
 
 /**
  * One account's temporary Docs an Admin must delete by hand: every Doc of an account the CRM is
- * not connected as, and only those cleanup gave up on for the connected account. Bounded.
+ * not connected as, only those cleanup gave up on for the connected account, and on live also those
+ * with another mark, which are from an address live had before. Bounded.
  */
 function manualTempDocs(ctx: QueryCtx | MutationCtx, accountEmail: string, connected: boolean) {
-  return tempDocsMadeHere(
-    ctx.db
-      .query("passportNameScanTempDocs")
-      .withIndex("by_accountEmail_and_exhausted_and_nextAttemptAt", (q) =>
-        connected
-          ? q.eq("accountEmail", accountEmail).eq("exhausted", true)
-          : q.eq("accountEmail", accountEmail)
-      )
-  ).take(TEMP_DOCS_COUNTED);
+  const isLive = serverKind() === "live";
+  return ctx.db
+    .query("passportNameScanTempDocs")
+    .withIndex("by_accountEmail_and_exhausted_and_nextAttemptAt", (q) =>
+      q.eq("accountEmail", accountEmail)
+    )
+    .filter((q) => {
+      const isOwn = q.or(...ownMarks().map((mark) => q.eq(q.field("server"), mark)));
+      return q.or(
+        q.and(isOwn, q.or(!connected, q.eq(q.field("exhausted"), true))),
+        q.and(isLive, q.not(isOwn))
+      );
+    })
+    .take(TEMP_DOCS_COUNTED);
 }
 
 /** The next account, in index order, with any temporary Doc recorded. */
@@ -233,6 +239,8 @@ export const getConnectionStatus = query({
             kind: v.union(v.literal("file"), v.literal("folder")),
           })
         ),
+        /** Another server made these: its address, or "live". This one never deletes them. */
+        madeBy: v.optional(v.string()),
         /** More are waiting than are listed. */
         more: v.boolean(),
       })

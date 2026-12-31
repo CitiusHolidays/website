@@ -220,10 +220,21 @@ function LeftoverTempDocs({ status }: { status: ConnectionStatus }) {
 
 type LeftoverPassportsRow = ConnectionStatus["leftoverPassports"][number];
 
+/** Why the CRM did not delete these, and what the Admin does about it. */
+function leftoverWords({ accountEmail, connected, madeBy }: LeftoverPassportsRow) {
+  if (madeBy) {
+    const maker = madeBy === "live" ? "the live server" : `the server at ${madeBy}`;
+    return `Passports of deleted trips in ${accountEmail} that ${maker} made, not this one, so nothing deleted them. If that server still runs, leave them in Drive: they may be its own. If it is an old address of this server, delete them in Drive and say so here.`;
+  }
+  return connected
+    ? `Passports the CRM may not delete, because somebody else put them into a trip's folder in ${accountEmail}. Ask whoever added them to delete them, then say so here.`
+    : `Passports left in ${accountEmail}, which is not connected. Connect it again, or delete them in its Drive and say so here.`;
+}
+
 /**
  * Passports of trips the CRM is done with that only a person can delete (ADR 0023): somebody else
  * put them into the trip's folder, so they belong to that person, or the account that has them is no
- * longer connected. A trip's folder stays as long as such a file is in it.
+ * longer connected, or another server made them. A trip's folder stays as long as such a file is in it.
  */
 function LeftoverPassports({ status }: { status: ConnectionStatus }) {
   const clearDeleted = useMutation(api.crm.tripPassportCleanup.clearDeletedByHand);
@@ -249,12 +260,8 @@ function LeftoverPassports({ status }: { status: ConnectionStatus }) {
   return (
     <ul className="space-y-3 rounded-md border border-red-100 bg-red-50 p-3 text-red-700">
       {status.leftoverPassports.map((row) => (
-        <li className="space-y-2" key={row.accountEmail}>
-          <p>
-            {row.connected
-              ? `Passports the CRM may not delete, because somebody else put them into a trip's folder in ${row.accountEmail}. Ask whoever added them to delete them, then say so here.`
-              : `Passports left in ${row.accountEmail}, which is not connected. Connect it again, or delete them in its Drive and say so here.`}
-          </p>
+        <li className="space-y-2" key={`${row.accountEmail} ${row.madeBy ?? ""}`}>
+          <p>{leftoverWords(row)}</p>
           <ul className="list-disc pl-5">
             {row.files.map(({ driveFileId, kind }, index) => (
               <li key={driveFileId}>

@@ -456,7 +456,18 @@ After each step, what can come back:
    WAY_BACK=<folder> bun test config/release/opsCheckRealWayBack.test.ts
    ```
 
-   Good: 2 pass, 0 skipped. Otherwise stop: Convex would refuse the way back. Then merge. That changes no
+   Good: 2 pass, 0 skipped. Otherwise stop: Convex would refuse the way back.
+
+   Then look whether live knows that it is live. This prints names and no value:
+
+   ```bash
+   bunx convex env list --prod | cut -d= -f1
+   ```
+
+   Good: `VERCEL_ENV`, `OPERATIONAL_CONTROL_TARGET_ID` and `OPERATIONAL_CONTROL_SOURCE_REVISION` are there, and
+   `CONVEX_SITE_URL` is not. Without one of the three, live deletes nothing in Drive that has no mark, and
+   Disconnect is refused. With `CONVEX_SITE_URL` set by hand, live would not know its own passports: stop.
+   (`env get CONVEX_SITE_URL` is no test, it always prints the built-in address.) Then merge. That changes no
    row.
 3. Right away, recount. It reads every trip, writes the numbers To do needs, and marks travellers whose
    passport was typed without a picture. It changes nothing else about them and tells nobody.

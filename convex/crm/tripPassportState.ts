@@ -4,7 +4,7 @@ import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { jobCardRecordGrant, PERMISSIONS, type PortalAccess, requireStaff } from "./lib";
-import { thisServer } from "./lib/driveServer";
+import { isMadeHere } from "./lib/driveServer";
 import { resolveOperationalControl } from "./lib/operationalControls";
 import { portalAccessForStaff } from "./lib/staffAccess";
 import {
@@ -307,13 +307,21 @@ export async function wakeLanes(ctx: MutationCtx, delayMs = 0) {
   }
 }
 
-/** Has Drive delete a file or folder this server made and the CRM is done with, however long that takes. */
+/**
+ * Has Drive delete a file or folder the CRM is done with, however long that takes. What another server
+ * made is never deleted: it goes on the Admin's list, because nothing else would know of it any more.
+ */
 export async function queueDriveDeletion(
   ctx: MutationCtx,
   target: Pick<
     Doc<"tripPassportDriveDeletions">,
     "accountEmail" | "checksum" | "driveFileId" | "kind"
-  > & { /** So that the last look knows the trip's own folder. */ jobCardId: Id<"jobCards"> }
+  > & {
+    /** So that the last look knows the trip's own folder. */
+    jobCardId: Id<"jobCards">;
+    /** The mark of the server that made it. */
+    server: string | undefined;
+  }
 ) {
   const queued = await ctx.db
     .query("tripPassportDriveDeletions")
@@ -329,8 +337,7 @@ export async function queueDriveDeletion(
     ...target,
     attempts: 0,
     createdAt: now,
-    exhausted: false,
+    exhausted: !isMadeHere(target),
     nextAttemptAt: now,
-    server: thisServer(),
   });
 }

@@ -30,8 +30,8 @@ import { tripEndLookup } from "../lib/retentionTrips";
 import { forgetScannedDetails } from "../passportScanRowDetails";
 import { forgetKeptOf } from "../personalHashKept";
 import { syncTravellerCounts } from "../tripCounts";
-import { eraseTrip } from "../tripPassportCleanup";
-import { forgetTripPassports } from "../tripPassportErase";
+import { eraseTrip, nextToErase } from "../tripPassportCleanup";
+import { forgetTripPassports, lastTouched } from "../tripPassportErase";
 
 /**
  * Passport scans (director decision, 7 Nov 2026) are deleted 90 days after the trip ends: the scan
@@ -45,7 +45,8 @@ import { forgetTripPassports } from "../tripPassportErase";
  * document preview of the scan is deleted too, and the file is deleted once nothing references it.
  * Encrypted details that a Passport Name Scan's rows still hold of the same passport are cleared.
  *
- * Nothing that arrived in the last 14 days goes, and the trip's folder stays while it holds such a file.
+ * Nothing that arrived in the last 14 days goes, nor the passport of somebody who was changed or checked in
+ * that time: another group or a correction may be a mistake too. The folder stays while it holds such a file.
  * A trip whose end was brought forward in the last 14 days is kept: that may be a typing mistake, and
  * the dates are looked at again in the same transaction as every delete.
  * A traveller whose trip has no dates, whose Job Card is gone, or who no longer exists is kept
@@ -60,24 +61,6 @@ const eraseExpiredTripRef = makeFunctionReference<"mutation", { jobCardId: Id<"j
 const continuePurgeRef = makeFunctionReference<"mutation", { asOf: number; cursor: string }>(
   "crm/retention/passportScans:continuePurge"
 );
-
-/** When the newest part of a passport came: its row, a sheet's values, its picture, or another file of it. */
-async function lastArrival(ctx: QueryCtx, passport: Doc<"passportDetails">) {
-  const [picture, file] = await Promise.all([
-    passport.storageId ? ctx.db.system.get("_storage", passport.storageId) : null,
-    ctx.db
-      .query("tripPassportFiles")
-      .withIndex("by_travellerId", (q) => q.eq("travellerId", passport.travellerId))
-      .order("desc")
-      .first(),
-  ]);
-  return Math.max(
-    passport.createdAt,
-    passport.importedAt ?? 0,
-    picture?._creationTime ?? 0,
-    file?.createdAt ?? 0
-  );
-}
 
 async function deletePassport(
   ctx: MutationCtx,
@@ -156,19 +139,15 @@ async function planTrips(
       if (verdict !== "expired") {
         return { outcome: `${verdict}_trip_${phase}` };
       }
-      const newest = await ctx.db
-        .query("tripPassportFiles")
-        .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
-        .order("desc")
-        .first();
-      const isSomeNew = (newest?.createdAt ?? 0) > noticeCutoff(asOf);
+      const { files, going } = await nextToErase(ctx, jobCardId, noticeCutoff(asOf));
+      const isSomeNew = going.length < files.length;
       return {
         apply: async (writer) => {
           if (!(await eraseTrip(writer, jobCardId, noticeCutoff(asOf)))) {
             await writer.scheduler.runAfter(0, eraseExpiredTripRef, { jobCardId });
           }
         },
-        // The older files go; the folder stays with the ones that came lately.
+        // The older files go; the folder stays with the ones that came or changed lately.
         outcome: isSomeNew ? `kept_passport_new_trip_${phase}` : `deleted_trip_${phase}`,
       };
     })
@@ -211,7 +190,7 @@ async function plan(ctx: QueryCtx, asOf: number, at: string | null): Promise<Ret
       if (await trips.isNewForPassportOf(traveller, asOf)) {
         return { outcome: datesNew };
       }
-      if ((await lastArrival(ctx, passport)) > noticeCutoff(asOf)) {
+      if ((await lastTouched(ctx, passport, traveller)) >= noticeCutoff(asOf)) {
         return { outcome: "kept_passport_new" };
       }
       return {

@@ -318,6 +318,28 @@ describe("GoogleDriveConnectionPanel", () => {
     await view.unmount();
   });
 
+  test("tells an Admin which passports another server made, and to leave them if it still runs", async () => {
+    connectionStatus = {
+      ...NOTHING_PENDING,
+      accountEmail: "crm-drive@citius.example",
+      leftoverPassports: ["live", "old-address.convex.site"].map((madeBy, index) => ({
+        accountEmail: "crm-drive@citius.example",
+        connected: true,
+        files: [{ driveFileId: `made-elsewhere-${index}`, kind: "folder" }],
+        madeBy,
+        more: false,
+      })),
+      state: "connected",
+    };
+    const view = await mountPanel();
+    const text = view.container.textContent;
+    expect(text).toContain("that the live server made, not this one");
+    expect(text).toContain("that the server at old-address.convex.site made, not this one");
+    expect(text).toContain("If that server still runs, leave them in Drive");
+    expect(text).not.toContain("somebody else put them");
+    await view.unmount();
+  });
+
   test("waits while another Google sign-in is finishing", async () => {
     connectionStatus = { ...NOTHING_PENDING, signInInProgress: true, state: "not_connected" };
     const view = await mountPanel();

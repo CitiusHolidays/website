@@ -234,6 +234,7 @@ export const settleFolder = internalMutation({
         driveFileId: args.folderId,
         jobCardId: args.jobCardId,
         kind: "folder",
+        server: thisServer(),
       });
     }
     const job = row ? await ctx.db.get("jobCards", row.jobCardId) : null;

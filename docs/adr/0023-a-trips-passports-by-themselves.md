@@ -121,17 +121,21 @@ in another trip's folder now, stays and is taken in there. A folder goes into Dr
 into again; if a passport arrived meanwhile, it comes back. Drive has no "delete only if unchanged", so a change
 between that look and the delete, one request later, is not seen (a request is given up after 20 seconds).
 The clean up after a trip looks at the dates and at its switch again before every step, and leaves a trip
-alone for 14 days after somebody made it end earlier. Nothing that arrived in the last 14 days goes, and the
-folder stays with it.
+alone for 14 days after somebody made it end earlier. Nothing that arrived in the last 14 days goes, nor the
+passport of somebody who was changed or checked in that time, and the folder stays with it.
 
-When a traveller is deleted, a waiting file goes along only when it is surely theirs: the same number and the
-same whole name. It never does when it waits because the number is on another name or on several people.
+When a traveller is deleted, a waiting file goes along only when it is surely theirs: the same number, the
+same whole name, and nothing that speaks against it. The reason it waits for, a birth date or any other detail
+that differs, or another gender does (`isSurelyTheirs`). Otherwise it stays, for staff to settle.
 
 ### One Google account, several servers
 
 The test server and live use one Google account and one Google client. So each folder, file, temporary
 copy and waiting deletion holds the address of the server that made it, and no server lists, renames or deletes
 what another made, not even with a database copied from there. Rows from before the marks are live's.
+What a server is done with and cannot claim is never forgotten: an Admin sees it in Settings, Integrations,
+with the address that made it. So it is when live's own address changes: live then no longer knows its
+passports of before, deletes none of them, and lists each once its trip is deleted.
 
 Taking a permission back at Google takes it from every server. So only live asks Google for that. Another
 server forgets its own token and says so. One that cannot tell which it is asks nothing, changes nothing, and

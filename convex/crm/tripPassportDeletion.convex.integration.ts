@@ -533,7 +533,8 @@ test("deleting the wrong person leaves the waiting passport of whoever the numbe
   expect(await h.blobs()).toHaveLength(1);
   // Their own, waiting because it is hard to read, still goes with them.
   const own = await typed(arun, arun.number);
-  await h.drop(trip, [passportPage({ ...arun, birth: "1999-09-09" }), page(20)]);
+  const hard = page(20);
+  await h.drop(trip, [hard.slice(0, -1) + String((Number(hard.slice(-1)) + 1) % 10)]);
   const before = (await h.all("tripPassportFiles")).length;
   await h.as("ops-head").mutation(api.crm.travellers.remove, { travellerId: own });
   await h.settle();
