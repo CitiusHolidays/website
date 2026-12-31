@@ -5,14 +5,14 @@ import { api } from "@convex/_generated/api";
 import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { Trash2 } from "lucide-react";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { usePortalServerAccess } from "@/components/portal/PortalAccessContext";
 import { PortalColumnsMenu } from "@/components/portal/PortalColumnsMenu";
+import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
 import { Input, Select } from "@/components/portal/PortalModalForm";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import { SidePanelForm } from "@/components/portal/record/SidePanelForm";
 import { PORTAL_PERMISSIONS as P, ROLE_PERMISSIONS } from "@/lib/portal/constants";
-import { errorWords } from "@/lib/portal/errorWords";
 import type { PortalColumnChoices } from "@/lib/portal/portalColumnChoices";
 import type { PortalGridColumn } from "@/lib/portal/portalDataGrid";
 import type {
@@ -45,34 +45,47 @@ function emptyWords(answered: boolean, missing: boolean) {
 
 function SavedLayouts({
   apply,
-  onApplied,
+  columnsButton,
+  onClose,
   onReset,
   onSave,
   tableId,
 }: {
   apply: (layout: TableLayout) => boolean;
-  onApplied: () => void;
+  /** Takes the focus when a layout is gone. */
+  columnsButton: () => HTMLElement | null;
+  onClose: () => void;
   onReset: () => void;
   onSave: () => void;
   tableId: string;
 }) {
   const { layouts, missing } = useSavedLayouts(tableId);
   const remove = useMutation(api.crm.tableLayouts.remove);
+  const { confirm } = usePortalConfirm();
   const toast = usePortalToast();
   const choose = (layout: SavedLayout) => {
     if (apply(layout)) {
       toast.success(`${layout.name} is on`);
-      onApplied();
+      onClose();
     } else {
       toast.error(LAYOUT_GONE);
     }
   };
-  const drop = async ({ id, name }: SavedLayout) => {
-    try {
-      await remove({ id });
+  const drop = async ({ id, name, sharedRole }: SavedLayout) => {
+    // The question takes the place of the menu.
+    onClose();
+    const deleted = await confirm({
+      confirmLabel: "Delete",
+      danger: true,
+      focusWithoutOrigin: columnsButton,
+      message: sharedRole
+        ? `Everyone with the role ${sharedRole} loses it. Columns on screen now stay as they are.`
+        : "Columns on screen now stay as they are.",
+      onConfirm: () => remove({ id }),
+      title: `Delete the layout ${name}?`,
+    });
+    if (deleted) {
       toast.success(`${name} was deleted`);
-    } catch (cause) {
-      toast.error(errorWords(cause) || "The layout was not deleted. Try again.");
     }
   };
   return (
@@ -125,11 +138,13 @@ function SavedLayouts({
 }
 
 function SaveLayoutForm({
+  focusAfter,
   layout,
   onClose,
   open,
   tableId,
 }: {
+  focusAfter: () => HTMLElement | null;
   layout: TableLayout;
   onClose: () => void;
   open: boolean;
@@ -154,6 +169,7 @@ function SaveLayoutForm({
   };
   return (
     <SidePanelForm
+      focusAfter={focusAfter}
       help="Keeps the columns, their order and the sorting of this list. Search and filters are not part of it."
       onClose={onClose}
       open={open}
@@ -203,6 +219,7 @@ export function TableColumns<Row extends PortalTanStackRow>({
   table: PortalTanStackEquivalenceModel<Row>;
   visibleColumnIds: ReadonlySet<string>;
 }) {
+  const menuRef = useRef<HTMLDivElement>(null);
   const [form, setForm] = useState<{ layout: TableLayout; open: boolean; round: number }>();
   const apply = (layout: TableLayout) => {
     const fit = fitLayout(
@@ -252,14 +269,16 @@ export function TableColumns<Row extends PortalTanStackRow>({
     choose({});
     table.setSort(null);
   };
+  const columnsButton = () => menuRef.current?.querySelector("button") ?? null;
   return (
-    <>
+    <div className="contents" ref={menuRef}>
       <PortalColumnsMenu
         columns={movableColumns(columns)}
         footer={(close) => (
           <SavedLayouts
             apply={apply}
-            onApplied={close}
+            columnsButton={columnsButton}
+            onClose={close}
             onReset={reset}
             onSave={() => {
               close();
@@ -274,6 +293,7 @@ export function TableColumns<Row extends PortalTanStackRow>({
       />
       {form ? (
         <SaveLayoutForm
+          focusAfter={columnsButton}
           key={form.round}
           layout={form.layout}
           onClose={() => setForm((last) => last && { ...last, open: false })}
@@ -281,6 +301,6 @@ export function TableColumns<Row extends PortalTanStackRow>({
           tableId={columnsId}
         />
       ) : null}
-    </>
+    </div>
   );
 }

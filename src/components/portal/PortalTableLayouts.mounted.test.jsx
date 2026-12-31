@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, test } from "
 import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { until } from "@/components/portal/portalTestWaits";
 import { PORTAL_PERMISSIONS } from "@/lib/portal/constants";
 
 let layouts = [];
@@ -62,6 +63,7 @@ beforeAll(async () => {
   });
   globalThis.requestAnimationFrame = (callback) => setTimeout(callback, 0);
   globalThis.cancelAnimationFrame = clearTimeout;
+  Object.defineProperty(navigator, "onLine", { configurable: true, value: true });
   [
     { PortalAccessProvider },
     { PortalConfirmProvider },
@@ -181,7 +183,37 @@ test("A layout of columns that are gone changes nothing, says so, and can be del
   expect(headers()).toEqual(["Query", "client", "owner", "city"]);
   expect(toasts[0][0]).toBe("error");
   await press("Delete the layout By city");
+  // One press only asks. The CRM's own question wants the button held.
+  await until(() => document.querySelector('[data-testid="portal-confirm-hold"]'));
+  expect(document.body.textContent).toContain("Delete the layout By city?");
+  expect(sent).toEqual([]);
+  await act(async () => {
+    document
+      .querySelector('[data-testid="portal-confirm-hold"]')
+      .dispatchEvent(new dom.window.Event("pointerdown", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 2200));
+  });
   expect(sent).toEqual([["remove", { id: "l-1" }]]);
+  await until(() => document.activeElement === button("Columns"));
+  expect(document.activeElement).toBe(button("Columns"));
+});
+
+test("After a layout is saved the focus is back on Columns, where it is now", async () => {
+  await draw("saved");
+  await press("Columns");
+  await press("Save this layout");
+  const field = document.querySelector('[role="dialog"] input');
+  act(() => {
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(
+      field,
+      "By city"
+    );
+    field.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  });
+  await press("Save layout");
+  await until(() => document.activeElement === button("Columns"));
+  expect(document.activeElement).toBe(button("Columns"));
+  expect(sent[0][0]).toBe("save");
 });
 
 test("A layout someone else keeps for the role has no delete button", async () => {
