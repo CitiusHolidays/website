@@ -55,6 +55,7 @@ provider or production proof.
 - [Sacred Bharat identity kit](SACRED_BHARAT_IDENTITY_KIT.md) - endorsed identity rules.
 - [Sacred Bharat context](sacred-bharat/CONTEXT.md) - passport language and content rules.
 - [Sacred India passport for page builders](sacred-bharat/PASSPORT_FUNCTIONS.md) - data and functions.
+- [Sacred India passport pages](sacred-bharat/PASSPORT_PAGES.md) - screens, saving, the 3D map and its pictures.
 - [Customer Travel Account context](customer-account/CONTEXT.md) - Account Holder and Journey Entitlement language.
 - [Trail modules](TRAIL_MODULES.md) - pilgrimage trail boundaries.
 - [Cache Components](CACHE_COMPONENTS.md) - public/request-sensitive caching policy.

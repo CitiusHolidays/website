@@ -146,10 +146,6 @@ the owner run their own servers.
   `public-home-mobile` in one session) reliably drops the page; run the mobile case in a fresh session
   (close the `citius-browser-smoke-public` session first). Warm the session with one `open` of the base
   URL before a multi-case run.
-- `sacred-bharat` fails strict smoke with `POST /api/sacred-bharat/events 503` unless
-  `SACRED_BHARAT_EVENT_GATEWAY_SECRET` is configured. That 503 is the intended unconfigured response;
-  configuring the secret makes browsing write analytics events to the dev deployment. Report the case
-  as failed for that reason; do not configure the secret just to turn it green.
 - `/portal` returns HTTP 200 to curl: the shell streams first and the server's gate
   (`PortalAuthBoundary`) sends the redirect after it. Prove it in a browser: the URL settles on `/auth/connect`.
 - Better Auth runs on the Convex deployment with that deployment's `SITE_URL` (`http://localhost:3000`

@@ -25,9 +25,8 @@ kit keeps the experience recognisable while protecting the parent/sub-brand boun
 Use the public OKLCH tokens rather than new one-off hex values. The contrast pairs and migration
 scope are in [the public visual identity](PUBLIC_VISUAL_IDENTITY.md).
 
-Social Editions may use `--color-sacred-temple` and `--color-sacred-monsoon`; both are compositions
-of the reviewed public OKLCH tokens in `globals.css`, not independent brand colors. Exported Story
-artifacts resolve those same CSS tokens before drawing to canvas.
+The passport's signature is the night map: `src/components/sacredBharat/map/`. Its water and lamp
+colours belong to the scene and are not brand colours for use elsewhere.
 
 ## Type and voice
 

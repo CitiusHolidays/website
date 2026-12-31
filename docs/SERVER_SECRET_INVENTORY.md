@@ -10,6 +10,6 @@
 | Sent.dm webhook signature | `webhook-signature`, an HMAC keyed with `SENT_WEBHOOK_SECRET` | `crypto.subtle.verify` over the raw body in `convex/lib/sentWebhook.ts` | Convex only. Several signatures are accepted, so Sent can rotate it. |
 | AI Next.js-to-Convex runtime | `AI_RUNTIME_SECRET` | Runtime capability contract | Same rotated value in both server stores; keep separate from CMS revalidation. |
 | Operational-control gateway | `OPERATIONAL_CONTROL_GATEWAY_SECRET` | Server-only capability contract | Same rotated value in Next.js and Convex; authorizes control resolution, never Admin mutation. |
-| Sacred Bharat edition events | `SACRED_BHARAT_EVENT_GATEWAY_SECRET` | Server-only capability contract | Same rotated value in Next.js and Convex; browsers can reach only the bounded same-origin gateway. |
+| Sacred Bharat quiz events (retired; only the Convex function still reads it) | `SACRED_BHARAT_EVENT_GATEWAY_SECRET` | Server-only capability contract | Same rotated value in Next.js and Convex; browsers can reach only the bounded same-origin gateway. |
 
 Invalid credentials always receive non-leaking responses. Missing production configuration fails closed. Secret values must not be logged, returned, or embedded in browser code.

@@ -1,11 +1,11 @@
 # Sacred Bharat
 
-Sacred Bharat is becoming the **Sacred India passport**: a pilgrim keeps the sacred places they have
-visited and plan to visit, and it grows as they travel (owner's decision, 2026-12-30). It is an
-endorsed Citius Holidays surface, separate from Citius Connect and from consented CRM lead capture.
+Sacred Bharat is the **Sacred India passport**: a pilgrim keeps the sacred places they have visited
+and plan to visit, and it grows as they travel (owner's decision, 2026-12-30). It is an endorsed
+Citius Holidays surface, separate from Citius Connect and from consented CRM lead capture.
 
-The catalogue and the server rules exist. The pages do not, until the owner picks a look. Until then
-`/sacred-bharat` still shows Social Edition 001, which goes away together with the new pages.
+It is played at `/sacred-bharat`, without signing in. [How the pages work](PASSPORT_PAGES.md) says
+where everything is. The five-question quiz that stood there, Social Edition 001, is gone.
 
 ## Passport language
 
@@ -62,47 +62,12 @@ and returns if they mark the place themselves.
 - Descriptions are our own, plain and respectful. Where traditions disagree, say so and take no side.
 - Map points are approximate and are not directions.
 
-## Social Edition language (until the passport pages replace it)
+## The retired quiz
 
-**Social Edition**:
-A numbered, self-contained release such as **Sacred Bharat / 001 — Sacred Details**. Each edition
-has a small set of visual questions, immediate reveals, a personal result, and Story treatments.
-Guest chrome presents the experience as **Sacred Bharat**; the edition number is not part of the
-public URL or wordmark.
-_Avoid_: Game season, XP campaign, loyalty program
-
-**Edition Participant**:
-An anonymous visitor taking or sharing one Social Edition. No login, profile, or persistent game
-economy is required.
-_Avoid_: Player, user, yatri (unless discussing the retained historical tracker)
-
-**Sacred Detail**:
-The place-specific visual or architectural feature a participant is invited to recognise. The
-interaction may be playful around recognition, but must remain respectful toward sacred subjects.
-_Avoid_: Gotcha, trick question, irreverent caption
-
-**Result Artifact**:
-The personal 9:16 Story card derived from score and recognised details. It is the primary share
-surface and must carry the edition number plus the quiet **by Citius Holidays** endorsement.
-_Avoid_: Badge, achievement, leaderboard card
-
-**Attributed Replay**:
-A new edition start that follows another participant's registered share link. Anonymous event rows
-and hashed participant/share/referrer tokens are retained for no more than 30 days. They never
-create or enrich a CRM lead.
-_Avoid_: Referral lead, customer attribution, identity graph
-
-**Journey Link**:
-The contextual route from a completed result to `/pilgrimage`. It is exploration, not a contact
-submission. Any later CRM handoff must be explicit and consented on its own surface.
-_Avoid_: Automatic handoff, hidden lead capture
-
-## Social Edition content guardrails
-
-- Name specific places and source factual reveals from authoritative cultural or tourism sources.
-- Record image author, license, source, and descriptive alternative text before publication.
-- Use humour around recognition only; do not make deities, rituals, or revered iconography the joke.
-- Do not add editions or features to the quiz. The owner agreed on 2026-12-30 that it can go.
+Social Edition 001 left the site with the passport pages (owner, 2026-12-30: "Yes, the quiz can
+go"). Its table `sacredBharatEditionEvents`, the rows in it, the Convex functions and the
+`public.sacred_bharat_001` switch are still there and nothing on the website uses them. Dropping them
+is a later release, with its own decision about the data.
 
 ## First tracker
 
@@ -113,7 +78,7 @@ profiles and private groups. Its older words mean:
 - **Soul Score**, **Temple Points**, **Spiritual Trail** and **Challenge**: the scoring of ADR 0003,
   replaced on 2026-12-30. A trail saved in a wishlist still opens.
 - **Private Group**: kept in code, with no page and no new work.
-- **AI Journey Planner** and **Sacred Planning Handoff**: kept, with no page.
+- **AI Journey Planner** and **Sacred Planning Handoff**: the Trip planner page uses both.
 
-These rows must survive. They stay separate from Social Edition events and from Citius Connect, and
+These rows must survive. They stay separate from the retired quiz's events and from Citius Connect, and
 deleting or moving them needs its own data-authority decision.

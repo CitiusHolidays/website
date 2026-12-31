@@ -1,6 +1,6 @@
 # Sacred India passport: what the pages can use
 
-Everything here works today and no page calls it yet. Words are in [CONTEXT.md](CONTEXT.md), the
+What the pages in [PASSPORT_PAGES.md](PASSPORT_PAGES.md) are built on. Words are in [CONTEXT.md](CONTEXT.md), the
 scoring decision in [ADR 0023](../adr/0023-sacred-india-passport-catalogue-and-points.md).
 
 ## Content (import it, no request needed)

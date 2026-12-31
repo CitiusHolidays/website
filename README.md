@@ -1,7 +1,7 @@
 # Citius Holidays Website 
 
 A full-stack travel platform for Citius Holidays: public marketing site, staff CRM portal (Citius
-Connect), guest accounts, the Sacred Bharat social-edition series, and Convex-backed operations
+Connect), guest accounts, the Sacred Bharat passport of sacred places, and Convex-backed operations
 workflows.
 
 ## Project overview
@@ -10,8 +10,8 @@ workflows.
 
 - Marketing pages: home, about, services, MICE, gallery, blog, contact, policies
 - Pilgrimage content and spiritual trail pages
-- **Sacred Bharat** (`/sacred-bharat/001`) — a five-detail cultural-recognition edition with
-  immediate reveals, personal 9:16 result artifacts, and anonymous friend-attributed replays
+- **Sacred Bharat** (`/sacred-bharat`): a passport of 182 sacred places on a 3D map of lamps, with
+  points, badges, a trip planner and a leaderboard. Playable without signing in
 - **Citius Concierge** — on-site AI chatbot (OpenRouter)
 - Consented Website enquiries with durable Sales triage, tracked Resend delivery to Sales and
   `info@citius.in`, and Cloudflare Turnstile bot protection
@@ -84,7 +84,7 @@ Cashfree takes the payments. The server creates the order for a trip booking, ch
 | CMS | [Sanity](https://www.sanity.io/) (Studio in `citius-blog/`) |
 | Email | [Resend](https://resend.com/) + [React Email](https://react.email/) |
 | Payments | [Cashfree Payments](https://www.cashfree.com/) |
-| AI | [OpenRouter](https://openrouter.ai/) via Vercel AI SDK (Citius Concierge and retained Sacred Bharat journey-planner backend) |
+| AI | [OpenRouter](https://openrouter.ai/) via Vercel AI SDK (Citius Concierge and the Sacred Bharat trip planner) |
 | Lint / format | [Ultracite](https://www.ultracite.ai/) (Biome presets) |
 | Language | TypeScript migration in progress; JS and TS coexist in `src/` and `convex/` |
 | Orchestration | [Effect](https://effect.website/) only where multiple pressures materially simplify one workflow; payment boundaries use plain TypeScript |
@@ -111,7 +111,7 @@ convex/
   betterAuth/          # Better Auth component (schema, adapter, auth config)
   lib/                 # Shared backend utilities (auth sync, encryption, room types)
   schema.ts            # Database schema
-  sacredBharatEditionEvents.ts # Edition 001 anonymous engagement and attribution
+  sacredBharatEditionEvents.ts # Events of the retired quiz; its rows stay until a later release
   bookings.ts          # Booking and payment mutations
 
 citius-blog/           # Sanity Studio (blog + gallery schemas)
