@@ -1,5 +1,5 @@
 import type { Doc } from "../_generated/dataModel";
-import { isPlainValue, SET_BY_STAFF } from "../lib/keyedHashFormat";
+import { isPlainValue } from "../lib/keyedHashFormat";
 import { keyedHashOf } from "../lib/passportPayloadCrypto";
 import { resolveRoomCategory } from "../lib/roomTypes";
 import { propertiesWhen } from "../lib/runtimeValues";
