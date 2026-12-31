@@ -89,6 +89,8 @@ type ProfileArgs = Parameters<CompanyOffice["runInternal"]>[1];
 type StoredDocuments = AnythingByName;
 interface Database {
   _documents: StoredDocuments;
+  /** What patches/convex-test looks rows up by. It is made anew from the rows when it is empty. */
+  _idsByString: Map<string, object>;
   _lastCreationTime: number;
   _nextDocId: number;
   _storage: Record<string, Blob>;
@@ -155,6 +157,7 @@ function keep(databases: readonly Database[]) {
         Object.assign(db, {
           ...copy,
           _documents: { ...copy._documents },
+          _idsByString: new Map(),
           _storage: { ...copy._storage },
           _tableIds: new Map([...copy._tableIds].map(([table, ids]) => [table, new Set(ids)])),
         });
