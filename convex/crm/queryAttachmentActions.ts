@@ -4,6 +4,7 @@ import { ConvexError, v } from "convex/values";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { action } from "../_generated/server";
+import { boundedFileName } from "../lib/boundedText";
 import {
   cleanupUnreferencedUpload,
   readStoredFileForDownload,
@@ -124,7 +125,7 @@ export const attachFile = action({
     try {
       await ctx.runMutation(internal.crm.queryAttachments.saveAttachment, {
         createdBy: access.authUserId || "unknown",
-        fileName: args.fileName.trim() || "attachment",
+        fileName: boundedFileName(args.fileName) || "attachment",
         fileSize: blob.size,
         mimeType: normalizeMimeType(actualMimeType),
         queryId: normalizedQueryId,

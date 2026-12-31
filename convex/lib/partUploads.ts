@@ -3,6 +3,7 @@ import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { canonicalAuthUserId } from "./authIdentity";
+import { boundedFileName } from "./boundedText";
 import type { partUploadPurposeValidator } from "./partUploadValidators";
 
 /**
@@ -34,10 +35,6 @@ export const PART_UPLOAD_ERRORS = {
   unauthorized: "UNAUTHORIZED",
 } as const;
 
-/** Names are free text and stand outside the byte limit, so their length is bounded here. */
-const MAX_FILE_NAME_CHARACTERS = 255;
-const KEPT_NAME_ENDING = 55;
-
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 type Purpose = Infer<typeof partUploadPurposeValidator>;
@@ -49,17 +46,6 @@ interface PartUploadFile {
   /** The receipt the person agreed to replace. */
   replaces?: Id<"attachments">;
   sha256: string;
-}
-
-/** Shortened in the middle, by whole characters, so that its ending still says what it is. */
-function keptFileName(fileName: string) {
-  const characters = Array.from(fileName);
-  return characters.length <= MAX_FILE_NAME_CHARACTERS
-    ? fileName
-    : [
-        ...characters.slice(0, MAX_FILE_NAME_CHARACTERS - KEPT_NAME_ENDING),
-        ...characters.slice(-KEPT_NAME_ENDING),
-      ].join("");
 }
 
 async function requireOwner(ctx: MutationCtx) {
@@ -140,7 +126,7 @@ export async function openPartUpload(ctx: MutationCtx, purpose: Purpose, file: P
   const uploadId = await ctx.db.insert("partUploads", {
     ...file,
     expiresAt,
-    fileName: keptFileName(file.fileName),
+    fileName: boundedFileName(file.fileName),
     ownerAuthUserId,
     partBytes: UPLOAD_PART_BYTES,
     purpose,

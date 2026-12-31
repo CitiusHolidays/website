@@ -1,3 +1,4 @@
+import { boundedFileName } from "../lib/boundedText";
 import {
   isAllowedAttachmentMimeType,
   isExactAttachmentSize,
@@ -53,5 +54,5 @@ export function checkProofFile(
 }
 
 export function proofFileName(fileName: string) {
-  return fileName.trim() || "expense proof";
+  return boundedFileName(fileName) || "expense proof";
 }

@@ -15,6 +15,7 @@ const NAMED_MONTH_FIRST_DATE_PATTERN = new RegExp(
 );
 const TIME_SUFFIX_PATTERN =
   /^[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(?:Z|([+-])(\d{2}):?(\d{2}))?$/;
+const INSTANT_ZONE_PATTERN = /T.*(?:Z|[+-]\d{2}:?\d{2})$/;
 const MONTH_NAMES = [
   "January",
   "February",
@@ -225,6 +226,13 @@ export function indiaCalendarDate(timestamp: number) {
 /** Midnight UTC of a real YYYY-MM-DD day, for counting days between two; null for anything else. */
 export function calendarDayMs(date: string) {
   return isCalendarDate(date) ? Date.parse(`${date}T00:00:00.000Z`) : null;
+}
+
+/** The instant of a stored ISO time with its zone (`2031-02-28T10:30:00.000Z`), or null. */
+export function instantMs(text: string) {
+  const isWhole = parseIsoCalendarDate(text).date !== null && INSTANT_ZONE_PATTERN.test(text);
+  const value = isWhole ? Date.parse(text) : Number.NaN;
+  return Number.isNaN(value) ? null : value;
 }
 
 /** Moves a valid YYYY-MM-DD day by whole days. */

@@ -14,10 +14,10 @@ import { ConvexError, v } from "convex/values";
 import { components } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internalMutation, type MutationCtx } from "../_generated/server";
+import { linkedIdentities } from "../lib/linkedIdentities";
 import { normalizeEmail } from "./lib";
 
 const BETTER_AUTH_PAGE_SIZE = 100;
-const IDENTITY_LINK_LIMIT = 50;
 
 const paginationOpts = (cursor: string | null) => ({ cursor, numItems: BETTER_AUTH_PAGE_SIZE });
 
@@ -138,31 +138,6 @@ async function deleteAuthAccountAccess(ctx: MutationCtx, authUserId: string) {
   );
 }
 
-/** A canonical id is `issuer|subject`; the Better Auth user id is the subject. */
-function betterAuthUserId(authUserId: string) {
-  return authUserId.includes("|") ? authUserId.slice(authUserId.lastIndexOf("|") + 1) : authUserId;
-}
-
-/** Every identity id the sign-in account answers to, including linked canonical and legacy ids. */
-async function identityIds(ctx: MutationCtx, authUserId: string) {
-  const [asCanonical, asLegacy] = await Promise.all([
-    ctx.db
-      .query("authIdentityLinks")
-      .withIndex("by_canonicalAuthUserId", (q) => q.eq("canonicalAuthUserId", authUserId))
-      .take(IDENTITY_LINK_LIMIT),
-    ctx.db
-      .query("authIdentityLinks")
-      .withIndex("by_legacyAuthUserId", (q) => q.eq("legacyAuthUserId", authUserId))
-      .take(IDENTITY_LINK_LIMIT),
-  ]);
-  const ids = new Set([authUserId, betterAuthUserId(authUserId)]);
-  for (const link of [...asCanonical, ...asLegacy]) {
-    ids.add(link.canonicalAuthUserId);
-    ids.add(link.legacyAuthUserId);
-  }
-  return Array.from(ids);
-}
-
 function hasCustomerSavedDetails(profile: Doc<"userProfiles">) {
   return (
     Boolean(profile.phoneNumber?.trim()) ||
@@ -261,7 +236,7 @@ async function staffRecordOwnsAuthAccount(
   staffId: Id<"staffUsers">,
   authUserId: string
 ) {
-  const ids = await identityIds(ctx, authUserId);
+  const { ids } = await linkedIdentities(ctx, authUserId);
   const holders = await Promise.all(
     ids.map((id) =>
       ctx.db
@@ -281,7 +256,7 @@ async function authAccountBelongsToSomeoneElse(
   accountEmail: string
 ) {
   const emailNormalized = normalizeEmail(accountEmail);
-  const ids = await identityIds(ctx, authUserId);
+  const { ids } = await linkedIdentities(ctx, authUserId);
   const [
     staffByAuthUserId,
     staffByAccountEmail,

@@ -1,6 +1,7 @@
 import { ConvexError, type Infer, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { isCalendarDate } from "../crm/referenceTimePolicy";
 
 /**
  * A trip's checklist for its travellers. Operations publish one list per Job Card, and each
@@ -20,7 +21,6 @@ const MAX_NOTE = 300;
 /** One traveller's stored states on one trip, those of removed items included. */
 const MAX_STATES_PER_TRAVELLER = 200;
 const ITEM_ID = /^[A-Za-z0-9_-]{1,64}$/;
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const WHITESPACE = /\s+/g;
 
 const kindValidator = v.union(v.literal("citius"), v.literal("traveller"));
@@ -91,8 +91,7 @@ function cleanDueDate(raw: string | null) {
   if (!date) {
     return null;
   }
-  const time = ISO_DATE.test(date) ? Date.parse(`${date}T00:00:00Z`) : Number.NaN;
-  if (Number.isNaN(time) || new Date(time).toISOString().slice(0, 10) !== date) {
+  if (!isCalendarDate(date)) {
     throw new ConvexError("Choose a valid due date");
   }
   return date;

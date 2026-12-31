@@ -4,6 +4,7 @@ import type { Doc } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import { internalMutation, internalQuery } from "../../_generated/server";
 import { eraseCustomerAccount } from "../../lib/accountErasure";
+import { betterAuthUserId, linkedIdentities } from "../../lib/linkedIdentities";
 import {
   type RetentionDecision,
   type RetentionPlan,
@@ -45,30 +46,6 @@ const continuePurgeRef = makeFunctionReference<"mutation", { asOf: number; curso
   "crm/retention/customerAccounts:continuePurge"
 );
 
-/** A canonical id is `issuer|subject`; the Better Auth user id is the subject. */
-function betterAuthUserId(authUserId: string) {
-  return authUserId.includes("|") ? authUserId.slice(authUserId.lastIndexOf("|") + 1) : authUserId;
-}
-
-async function identityIds(ctx: QueryCtx, authUserId: string) {
-  const [asCanonical, asLegacy] = await Promise.all([
-    ctx.db
-      .query("authIdentityLinks")
-      .withIndex("by_canonicalAuthUserId", (q) => q.eq("canonicalAuthUserId", authUserId))
-      .take(LINK_LIMIT),
-    ctx.db
-      .query("authIdentityLinks")
-      .withIndex("by_legacyAuthUserId", (q) => q.eq("legacyAuthUserId", authUserId))
-      .take(LINK_LIMIT),
-  ]);
-  const ids = new Set([authUserId, betterAuthUserId(authUserId)]);
-  for (const link of [...asCanonical, ...asLegacy]) {
-    ids.add(link.canonicalAuthUserId);
-    ids.add(link.legacyAuthUserId);
-  }
-  return { ids: Array.from(ids), links: [...asCanonical, ...asLegacy] };
-}
-
 interface AuthTimestamps {
   createdAt?: number;
   updatedAt?: number;
@@ -109,7 +86,7 @@ async function betterAuthActivity(ctx: QueryCtx, subjects: string[]) {
 /** Every identity id of the profile, the identity links, and the Better Auth user ids. */
 async function accountIdentity(ctx: QueryCtx, profile: Doc<"userProfiles">) {
   const linked = profile.authUserId
-    ? await identityIds(ctx, profile.authUserId)
+    ? await linkedIdentities(ctx, profile.authUserId)
     : { ids: [], links: [] };
   // Bookings migrated from the old site may still carry the old user id.
   const ids = Array.from(

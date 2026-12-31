@@ -7,6 +7,8 @@
  * a value.
  */
 
+import { IST_OFFSET_MS, indiaCalendarDate } from "../crm/referenceTimePolicy";
+
 export const BOOKING_INVOICE_CONFIG_KEYS = [
   "CITIUS_INVOICE_LEGAL_NAME",
   "CITIUS_INVOICE_GSTIN",
@@ -65,7 +67,6 @@ const PREFIX_PATTERN = /^[A-Z0-9]{1,4}$/;
 const ADDRESS_SEPARATOR = /\s*(?:\||\\n|\n)\s*/;
 const MAX_GST_RATE_BASIS_POINTS = 4000;
 const MAX_INVOICE_NUMBER_LENGTH = 16;
-const IST_OFFSET_MS = 330 * 60 * 1000;
 
 export interface BookingInvoiceIssuer {
   addressLines: string[];
@@ -158,7 +159,7 @@ export function indianFinancialYear(timestamp: number) {
 
 /** The calendar date (YYYY-MM-DD) in India for a timestamp. */
 export function invoiceDateInIndia(timestamp: number) {
-  return new Date(timestamp + IST_OFFSET_MS).toISOString().slice(0, 10);
+  return indiaCalendarDate(timestamp);
 }
 
 /**

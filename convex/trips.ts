@@ -1,6 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
+import { boundedText } from "./lib/boundedText";
 import { nullablePublicTripValidator, publicTripListValidator } from "./publicReturnContracts";
 
 const toApiTrip = (trip: Doc<"trips">) => ({
@@ -94,7 +95,7 @@ export const createTrip = mutation({
       isActive: args.isActive ?? true,
       itinerary: args.itinerary ?? [],
       legacyTripId: args.legacyTripId,
-      name: args.name,
+      name: boundedText(args.name, "The trip name"),
       priceInr: args.priceInr,
       priceUsd: args.priceUsd,
       slug: args.slug,
