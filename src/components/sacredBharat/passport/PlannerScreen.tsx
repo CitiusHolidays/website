@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useMemo, useState } from "react";
 import { SacredBharatContactHandoff } from "@/components/ui/ConciergeContactHandoff";
 import { CIRCUITS } from "@/data/sacredBharat/circuits";
-import { type SacredSite, SITES } from "@/data/sacredBharat/sites";
+import { SITES } from "@/data/sacredBharat/sites";
 import { getCircuit, getSite, type PlannableCircuit } from "@/lib/sacredBharat/catalogue";
 import JourneyPlannerPanel from "../JourneyPlannerPanel";
 import SacredMap from "../map/SacredMap";
@@ -18,33 +18,16 @@ import styles from "./passport.module.css";
 import { type PassportView, placesNear, SITES_BY_CIRCUIT, viewOf } from "./places";
 import { SmallMap } from "./SmallMap";
 import { TRAIL_PHOTOS } from "./trailPhotos";
-import { counted, countedInWords, number } from "./words";
+import { counted, countedInWords, destinationOf, number } from "./words";
 
 const NOBODY: ReadonlySet<string> = new Set();
 const SUGGESTIONS = 3;
-/** The longest destination an enquiry takes. */
-const DESTINATION_LENGTH = 240;
 /** Those with a photo come first, as in the approved version. */
 const TRAILS = [...CIRCUITS].sort(
   (left, right) => Number(TRAIL_PHOTOS.has(right.id)) - Number(TRAIL_PHOTOS.has(left.id))
 );
 const FIRST_TRAILS = 6;
 const START_PLACE = "kashi-vishwanath";
-
-/** Every stop by name, or as many as fit and how many are left. */
-export function destinationOf(sites: readonly SacredSite[]) {
-  let text = "";
-  for (const [index, { name }] of sites.entries()) {
-    const next = text ? `${text}, ${name}` : name;
-    const left = sites.length - index;
-    const ending = ` and ${left} more`;
-    if (next.length + (left > 1 ? ending.length : 0) > DESTINATION_LENGTH) {
-      return `${text}${ending}`;
-    }
-    text = next;
-  }
-  return text;
-}
 
 function PlannerMap({ route, view }: { route: readonly string[]; view: PassportView }) {
   const state = useMemo(

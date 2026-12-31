@@ -24,5 +24,3 @@ export const LIGHT_CUT: PictureCut = {
   width: 14,
   yaws: [-44, -30, -16],
 };
-
-export const WATER_SIZE = { height: 800, width: 1280 } as const;

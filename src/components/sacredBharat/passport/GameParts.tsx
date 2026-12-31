@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import { Icon, type IconName } from "./icons";
 import litLamp from "./lamp-lit.webp";
 import unlitLamp from "./lamp-unlit.webp";
@@ -22,6 +22,12 @@ const TABS: readonly { href: string; icon: IconName; name: string }[] = [
 ];
 
 export function GameMenu({ current }: { current: string }) {
+  // On a phone the menu is a bar at the bottom, and the site's footer makes room for it.
+  useLayoutEffect(() => {
+    const { body } = document;
+    body.setAttribute("data-passport-menu", "");
+    return () => body.removeAttribute("data-passport-menu");
+  }, []);
   return (
     <nav aria-label="Passport" className={styles.menu} data-map-avoid="">
       <ul>

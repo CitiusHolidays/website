@@ -41,7 +41,7 @@ was approved by the owner on 2026-12-31.
   the game.
 - Nothing is drawn while the map is at rest, out of sight or in a hidden tab. Movement ends about
   five seconds after the last touch. With reduced motion nothing flies, flickers or flows.
-- After changing the lamp, its light or the water, run `bun scripts/bake-sacred-lamp-pictures.ts`.
+- After changing the lamp, its light or the water, run `bun run sacred-lamps:bake`.
   It photographs the scene again for the still version.
 
 ## Distances

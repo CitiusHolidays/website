@@ -56,6 +56,24 @@ export function howFar(from: SacredSite, to: SacredSite) {
     : `About ${number(Math.round(km))} km from ${from.name} in a straight line.`;
 }
 
+/** The longest destination an enquiry takes. */
+const DESTINATION_LENGTH = 240;
+
+/** Every stop by name, or as many as fit and how many are left. */
+export function destinationOf(sites: readonly SacredSite[]) {
+  let text = "";
+  for (const [index, { name }] of sites.entries()) {
+    const next = text ? `${text}, ${name}` : name;
+    const left = sites.length - index;
+    const ending = ` and ${left} more`;
+    if (next.length + (left > 1 ? ending.length : 0) > DESTINATION_LENGTH) {
+      return `${text}${ending}`;
+    }
+    text = next;
+  }
+  return text;
+}
+
 const codeOf = (cause: unknown) => {
   const text = String(cause);
   return ["UNAUTHORIZED", "INVALID_VISIT_DATE", "DRAFT_TOO_LARGE"].find((code) =>

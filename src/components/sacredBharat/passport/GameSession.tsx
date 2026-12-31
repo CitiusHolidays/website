@@ -1,15 +1,16 @@
 "use client";
 
-import { usePathname } from "next/navigation";
 import { type ReactNode, useEffect, useLayoutEffect } from "react";
 import { useSession } from "@/lib/auth-client";
 import { closeStage } from "../map/stage";
-import { START } from "./GameParts";
 import { Icon } from "./icons";
 import { passport, usePassport } from "./passport";
 import styles from "./passport.module.css";
 import { unsay, useSaid } from "./said";
 import { noticeText } from "./words";
+
+/** The Convex client comes with it, so it loads only for someone who is signed in. */
+const loadAccount = () => import("./passportAccount");
 
 /** Notices that say all is well go away by themselves. The others wait to be read. */
 const GOOD_NEWS_MS = 6000;
@@ -60,10 +61,8 @@ function Voice() {
 
 /** Opens the passport of this browser, and attaches the account of someone who is signed in. */
 export default function GameSession({ children }: { children: ReactNode }) {
-  const pathname = usePathname();
   const { data: session, isPending } = useSession();
   const userId = session?.user?.id;
-  const hasMenu = pathname !== START;
 
   useLayoutEffect(() => {
     passport.shelfChanged();
@@ -80,18 +79,14 @@ export default function GameSession({ children }: { children: ReactNode }) {
     if (!userId) {
       return;
     }
-    let detach: (() => void) | null = null;
     let hasLeft = false;
-    const attach = async () => {
-      const { attachAccount } = await import("./passportAccount");
-      if (!hasLeft) {
-        detach = attachAccount(passport);
-      }
-    };
-    attach().catch(passport.accountUnreachable);
+    const attached = loadAccount().then(({ attachAccount }) =>
+      hasLeft ? null : attachAccount(passport)
+    );
+    attached.catch(passport.accountUnreachable);
     return () => {
       hasLeft = true;
-      detach?.();
+      attached.then((detach) => detach?.()).catch(() => undefined);
     };
   }, [userId]);
 
@@ -103,17 +98,6 @@ export default function GameSession({ children }: { children: ReactNode }) {
     },
     []
   );
-
-  // The site's footer and chat button make room for the game's menu at the bottom of a phone.
-  useLayoutEffect(() => {
-    if (!hasMenu) {
-      return;
-    }
-    document.body.dataset.passportMenu = "";
-    return () => {
-      delete document.body.dataset.passportMenu;
-    };
-  }, [hasMenu]);
 
   return (
     <div className={styles.game}>

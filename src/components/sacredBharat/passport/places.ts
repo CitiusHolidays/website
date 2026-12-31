@@ -17,7 +17,7 @@ export const STATES = [...new Set(SITES.map((site) => site.state))].sort((left, 
   left.localeCompare(right)
 );
 /** Best first, as the approved list has it: a place worth more points comes earlier. */
-export const LISTED_SITES = SITES.map((site, index) => ({ index, points: sitePoints(site), site }))
+const LISTED_SITES = SITES.map((site, index) => ({ index, points: sitePoints(site), site }))
   .sort((left, right) => right.points - left.points || left.index - right.index)
   .map(({ site }) => site);
 
@@ -31,6 +31,9 @@ export const SITES_BY_CIRCUIT = new Map<string, readonly SacredSite[]>(
 const SPACES = /\s+/u;
 const MARKS = /\p{M}/gu;
 const fold = (text: string) => text.normalize("NFD").replace(MARKS, "").toLowerCase();
+
+const holdsAll = (text: string, words: readonly string[]) =>
+  words.every((word) => text.includes(word));
 
 const SEARCH_TEXT = new Map(
   SITES.map((site) => [
@@ -65,13 +68,12 @@ export function findPlaces({ collection, search, state }: PlaceFilter): readonly
     (site) =>
       (!collection || site.collections.includes(collection)) &&
       (!state || site.state === state) &&
-      words.every((word) => SEARCH_TEXT.get(site.id)?.includes(word))
+      holdsAll(SEARCH_TEXT.get(site.id) ?? "", words)
   );
   if (words.length === 0) {
     return found;
   }
-  const isNamed = ({ name, place }: SacredSite) =>
-    words.every((word) => fold(`${name} ${place}`).includes(word));
+  const isNamed = ({ name, place }: SacredSite) => holdsAll(fold(`${name} ${place}`), words);
   return [...found.filter(isNamed), ...found.filter((site) => !isNamed(site))];
 }
 

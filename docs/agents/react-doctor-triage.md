@@ -95,6 +95,9 @@ then tries to make one, so the refusal depends on the write before it.
 On 2026-12-27, with React Doctor `0.9.23`, the passenger export download and staff office steps
 integration tests joined the same exception: each seeds staff, proposals, orders and export state
 in a fixed order before asserting on the resulting rows, so the awaits stay ordered.
+On 2026-12-31, with React Doctor `0.9.23`, the start screen of the sacred places passport joined the
+client-side redirect exception: whether someone has started is only known in their browser, so the
+server cannot send them to their passport.
 
 Each exception is a claim to re-check when the scoped code changes. New suppressions require the
 same source inspection and a focused behavior test; React Doctor output alone is a hypothesis, not

@@ -19,6 +19,7 @@ const REPLACED = [
 ];
 const before = new Map<string, unknown>();
 let dom: JSDOM;
+let wantsLessMotion = true;
 let frameCallbacks: FrameRequestCallback[] = [];
 
 class QuietObserver {
@@ -31,6 +32,7 @@ class QuietObserver {
 }
 
 beforeEach(() => {
+  wantsLessMotion = true;
   for (const name of REPLACED) {
     before.set(name, Object.getOwnPropertyDescriptor(globalThis, name)?.value);
   }
@@ -39,7 +41,7 @@ beforeEach(() => {
   dom.window.matchMedia = (media) =>
     Object.assign(new dom.window.EventTarget(), {
       addListener: () => undefined,
-      matches: true,
+      matches: wantsLessMotion,
       media,
       onchange: null,
       removeListener: () => undefined,
@@ -64,7 +66,7 @@ afterEach(() => {
 function letItRest() {
   let time = 1000;
   let frames = 0;
-  while (frameCallbacks.length > 0 && frames < 500) {
+  while (frameCallbacks.length > 0 && frames < 2000) {
     const waiting = frameCallbacks;
     frameCallbacks = [];
     time += 16;
@@ -76,7 +78,7 @@ function letItRest() {
   return frames;
 }
 
-function openMap() {
+function openMap(kind: LampDrawing["kind"] = "still", rise = false) {
   const host = dom.window.document.querySelector<HTMLElement>("#map");
   if (!host) {
     throw new Error("The fixture has no map");
@@ -88,17 +90,16 @@ function openMap() {
     draw: (frame) => {
       frames.push({ ...frame, lamps: frame.lamps.map((lamp) => ({ ...lamp })) });
     },
-    kind: "still",
+    kind,
     resize: () => undefined,
   };
   const map = createLampMap(
     host,
     SITES,
-    { padding: 30, press: { onHover: () => undefined, onPick: () => undefined } },
+    { padding: 30, press: { onHover: () => undefined, onPick: () => undefined }, rise },
     { chosen: "chosen", name: "name" }
   );
-  map.paintWith(drawing);
-  return { frames, map };
+  return { drawing, frames, map };
 }
 
 const stateWith = (change: Partial<LampMapState>): LampMapState => ({
@@ -113,7 +114,8 @@ const stateWith = (change: Partial<LampMapState>): LampMapState => ({
 
 describe("The map of lamps", () => {
   test("Burns exactly the lamps it is told to, whatever came before, and then rests", async () => {
-    const { frames, map } = openMap();
+    const { drawing, frames, map } = openMap();
+    map.paintWith(drawing);
     const ids = SITES.map(({ id }) => id);
     await forRandomCases(40, ({ chance, int, note, pick }) => {
       const lit = new Set(Array.from({ length: int(0, 30) }, () => pick(ids)));
@@ -135,8 +137,40 @@ describe("The map of lamps", () => {
     map.stop();
   });
 
+  test.each([
+    ["the still picture", "still", false],
+    ["the live scene", "3d", false],
+    ["the live scene with reduced motion", "3d", true],
+  ] as const)("Lights every marked place of a passport in %s", (_, kind, lessMotion) => {
+    wantsLessMotion = lessMotion;
+    const visited = ["kedarnath", "somnath", "meenakshi", "udupi", "konark"];
+    // The state comes before the picture, as on a page that was just opened.
+    const { drawing, frames, map } = openMap(kind, true);
+    map.update(stateWith({ labels: visited, lit: new Set(visited) }));
+    map.paintWith(drawing);
+    letItRest();
+    expect(new Set(map.litPlaces())).toEqual(new Set(visited));
+    expect(frames.at(-1)?.lamps.filter(({ glow }) => glow === 1)).toHaveLength(visited.length);
+    expect(map.stats().isDrawing).toBe(false);
+    map.stop();
+  });
+
+  test("Keeps the marked places lit when the live scene takes over from the still picture", () => {
+    wantsLessMotion = false;
+    const visited = new Set(["kedarnath", "somnath", "meenakshi"]);
+    const { drawing, frames, map } = openMap("still", true);
+    map.update(stateWith({ lit: visited }));
+    map.paintWith(drawing);
+    map.paintWith({ ...drawing, kind: "3d" });
+    expect(frames.at(-1)?.lamps.filter(({ glow }) => glow === 1)).toHaveLength(visited.size);
+    letItRest();
+    expect(new Set(map.litPlaces())).toEqual(visited);
+    map.stop();
+  });
+
   test("Takes the arrow keys to every lamp", () => {
-    const { map } = openMap();
+    const { drawing, map } = openMap();
+    map.paintWith(drawing);
     map.update(stateWith({}));
     letItRest();
     const reached = new Set(["kashi-vishwanath"]);

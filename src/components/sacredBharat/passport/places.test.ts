@@ -3,10 +3,9 @@ import { CIRCUITS } from "@/data/sacredBharat/circuits";
 import { SITES } from "@/data/sacredBharat/sites";
 import { getSite } from "@/lib/sacredBharat/catalogue";
 import { addressOf, filterFromAddress } from "./filter";
-import { destinationOf } from "./PlannerScreen";
 import { EMPTY_PASSPORT, type PassportSnapshot } from "./passportStore";
 import { findPlaces, NO_FILTER, nextPlace, viewOf } from "./places";
-import { howFar, visitDate } from "./words";
+import { destinationOf, howFar, visitDate } from "./words";
 
 const AND_MORE = / and (\d+) more$/;
 const site = (id: string) => {

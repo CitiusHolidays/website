@@ -171,7 +171,7 @@ function PlaceCard({
   onCloser: () => void;
   sites: readonly SacredSite[];
 }) {
-  const cardRef = useRef<HTMLDivElement>(null);
+  const cardRef = useRef<HTMLDialogElement>(null);
   const [first] = sites;
   const isCrowd = sites.length > 1;
   const names = sites.map(({ id }) => id).join();
@@ -195,11 +195,11 @@ function PlaceCard({
   }, []);
 
   return (
-    <div
+    <dialog
       aria-label={isCrowd ? "Places here" : first.name}
       className={styles.card}
+      open
       ref={cardRef}
-      role="dialog"
       tabIndex={-1}
     >
       <button aria-label="Close" className={styles.close} onClick={onClose} type="button">
@@ -219,7 +219,7 @@ function PlaceCard({
         ))}
       </ul>
       {isCrowd ? null : <p className={styles.about}>{SITE_DESCRIPTIONS.get(first.id)}</p>}
-    </div>
+    </dialog>
   );
 }
 

@@ -9,12 +9,12 @@ const NEAR_PITCH_ZOOM = 6;
 const FIT_ROUNDS = 9;
 
 export const FIELD_OF_VIEW = 34;
-export const FOCAL = 1 / Math.tan(HALF_FIELD_OF_VIEW);
+const FOCAL = 1 / Math.tan(HALF_FIELD_OF_VIEW);
 
 export const clamp = (low: number, value: number, high: number) =>
   Math.min(high, Math.max(low, value));
 
-export function pitchAt(zoom: number) {
+function pitchAt(zoom: number) {
   const closeness = clamp(0, Math.log(zoom) / Math.log(NEAR_PITCH_ZOOM), 1);
   return (FAR_PITCH - (FAR_PITCH - NEAR_PITCH) * closeness) * RADIANS;
 }

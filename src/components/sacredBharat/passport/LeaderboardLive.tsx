@@ -76,12 +76,12 @@ async function changeBoard(name: string | null) {
 function NameForm({ current, onDone }: { current?: string; onDone?: () => void }) {
   const [name, setName] = useState(current ?? "");
   const [problem, setProblem] = useState<string | null>(null);
-  const [isSending, setIsSending] = useState(false);
+  const isSending = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const problemId = useId();
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (isSending) {
+    if (isSending.current) {
       return;
     }
     const checked = checkChosenName(name);
@@ -91,9 +91,9 @@ function NameForm({ current, onDone }: { current?: string; onDone?: () => void }
       return;
     }
     setProblem(null);
-    setIsSending(true);
+    isSending.current = true;
     const isSaved = await changeBoard(checked.name);
-    setIsSending(false);
+    isSending.current = false;
     if (isSaved) {
       say("You are on the leaderboard", `Others see you as ${checked.name}`);
       onDone?.();

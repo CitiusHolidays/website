@@ -1,6 +1,6 @@
 // Photographs the 3D lamps of the sacred places map for its still version.
 //
-//   bun scripts/bake-sacred-lamp-pictures.ts
+//   bun run sacred-lamps:bake
 //
 // Writes still-water.webp, still-lamps.webp and still-light.webp beside the map's code. Run it again
 // after changing the lamp, its light or the water. The lamp is cut out by drawing it on black and on
@@ -10,8 +10,9 @@ import { join } from "node:path";
 import { chromium } from "@playwright/test";
 import { build, file as fileAt, serve } from "bun";
 import sharp from "sharp";
-import { LAMP_CUT, LIGHT_CUT, WATER_SIZE } from "../src/components/sacredBharat/map/stillCuts";
+import { LAMP_CUT, LIGHT_CUT } from "../src/components/sacredBharat/map/stillCuts";
 
+const WATER_SIZE = { height: 800, width: 1280 };
 const root = join(import.meta.dir, "..");
 const mapFolder = join(root, "src/components/sacredBharat/map");
 const assetFolder = join(mapFolder, "assets");

@@ -55,6 +55,7 @@
     "prerender:check": "bun config/release/prerender-check.ts",
     "quality:target-neutral": "bun config/release/run-target-neutral-quality.ts",
     "release:scope": "bun config/release/summarize-change-range.ts",
+    "sacred-lamps:bake": "bun scripts/bake-sacred-lamp-pictures.ts",
     "smoke:browser": "bun scripts/browser-smoke.ts",
     "smoke:browser:authenticated": "bun scripts/browser-smoke.ts --profiles admin,sales,contracting,operations,ticketing,finance,hr --cases admin-dashboard,admin-team,sales-pipeline,sales-queries-pagination,contracting-proposals,operations-travellers,ticketing-list,finance-approvals,hr-leave --strict",
     "smoke:browser:public": "bun scripts/browser-smoke.ts --profiles public --cases public-home,public-home-mobile,pilgrimage,kailash-trail-mobile,sacred-bharat,staff-sign-in,account-redirect --strict",
