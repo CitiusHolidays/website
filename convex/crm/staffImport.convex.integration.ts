@@ -1,5 +1,5 @@
 import { convexTest } from "convex-test";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { internal } from "../_generated/api";
 import schema from "../schema";
 import { modules } from "../test.setup";
@@ -64,5 +64,46 @@ describe("Staff import", () => {
       name: "New Hire",
       roles: ["Sales"],
     });
+  });
+
+  test("starts a sign-in again that an earlier import never finished", async () => {
+    const t = convexTest({ modules, schema });
+    const employees = ["never.set.up", "signed.in", "left"].map((name) => ({
+      email: `${name}@citius.test`,
+      name,
+      roles: ["Sales"],
+    }));
+    await t.run((ctx) =>
+      Promise.all(
+        employees.map(({ email, name }) =>
+          ctx.db.insert("staffUsers", {
+            active: name !== "left",
+            ...(name === "signed.in"
+              ? { authUserId: "auth|signed-in" }
+              : { pendingPasswordSetup: true }),
+            createdAt: 1,
+            email,
+            emailNormalized: email,
+            name,
+            pendingPasswordSetup: name !== "signed.in",
+            roles: ["Sales"],
+            updatedAt: 1,
+          })
+        )
+      )
+    );
+    // The clock stands still, so what is scheduled stays to be read and nothing leaves the test.
+    vi.useFakeTimers();
+    try {
+      await t.mutation(internal.crm.staffImport.bulkImportStaff, {
+        employees,
+        provisionAuth: true,
+      });
+      const scheduled = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+      expect(scheduled.map(({ args }) => args[0].email)).toEqual(["never.set.up@citius.test"]);
+    } finally {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
   });
 });

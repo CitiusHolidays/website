@@ -2,20 +2,19 @@ import { getFunctionAddress } from "convex/server";
 import { describe, expect, test } from "vitest";
 import { api } from "../../../convex/_generated/api";
 import type { ActionCtx } from "../../../convex/_generated/server";
+import { commitFlightImportForTest } from "../../../convex/crm/flightImports";
 import { commitPassengerImportAction } from "../../../convex/crm/passengerImportCommit";
 import { decryptPassportDetails } from "../../../convex/lib/encryption";
 import { guestContactPatch, savedPhone } from "../../../convex/lib/guestContacts";
 import {
+  type Harness,
   installImportEncryptionKey,
   passportsOf,
   setup,
   travellersOf,
 } from "../../../test-helpers/passengerImportHarness";
 import { importSheet, rowsOfSheet } from "../../../test-helpers/passengerImportSheets";
-import {
-  combinePassengerImportBatchResults,
-  passengerImportCommitRequests,
-} from "./passengerImportClient";
+import { passengerImportCommitRequests } from "./passengerImportClient";
 
 installImportEncryptionKey();
 
@@ -87,10 +86,7 @@ describe("A sheet that is edited and uploaded again", () => {
     expect(first.result).toMatchObject({ created: 1, updated: 0 });
     const again = await importSheet(f, "traveller", HEADINGS, MEERA);
     expect(again.previewed).toEqual(["update"]);
-    expect(combinePassengerImportBatchResults([again.result], 1)).toMatchObject({
-      created: 0,
-      updated: 1,
-    });
+    expect(again.result).toMatchObject({ created: 0, updated: 1 });
   });
 });
 
@@ -158,6 +154,56 @@ describe("What an import saves is what the CRM's own forms save", () => {
   });
 });
 
+describe("The other imports, cut off and run again", () => {
+  test("a flight sheet is saved whole or not at all, and whole the next time", async () => {
+    const f = await setup();
+    const flight = (at: number) => ({
+      airline: "Test Air",
+      dateLabel: `1${at}-Feb-27`,
+      destination: "DXB",
+      flightNumber: `TA ${at}`,
+      id: `Group:1:${at + 1}`,
+      importKey: `group|0|${at}|ta-${at}`,
+      origin: "BOM",
+      segmentIndex: at,
+      sourceGroupIndex: 0,
+      sourceSheet: "Group",
+    });
+    const args = {
+      groups: [
+        {
+          groupIndex: 0,
+          id: "Group:1",
+          name: "Group itinerary 1",
+          segments: [flight(0), flight(1), flight(2)],
+          sourceSheet: "Group",
+        },
+      ],
+      jobCardId: f.jobCardId,
+    };
+    const saved = () => f.t.run((ctx) => ctx.db.query("flightSegments").collect());
+    const cutOff = f.t.run(async (ctx) => {
+      await commitFlightImportForTest(ctx, args, await opsAccess(f));
+      throw new Error("fetch failed");
+    });
+    await expect(cutOff).rejects.toThrow("fetch failed");
+    expect(await saved()).toHaveLength(0);
+    await f.ops.mutation(api.crm.imports.commitFlightImport, args);
+    expect(await saved()).toHaveLength(3);
+    await f.ops.mutation(api.crm.imports.commitFlightImport, args);
+    expect(await saved()).toHaveLength(3);
+  });
+});
+
+/** What the office account of the harness may do. */
+async function opsAccess(f: Harness) {
+  const access = await f.ops.query(api.crm.staff.getMyPortalAccess, {});
+  if (!access) {
+    throw new Error("expected portal access");
+  }
+  return access;
+}
+
 describe("A guest whose save was cut off", () => {
   const people = [row("RAO", "MEERA", "", "", "P1"), row("SHAH", "KIRAN", "", "", "P2")];
 
@@ -167,10 +213,7 @@ describe("A guest whose save was cut off", () => {
     "[Request ID: 1] Server Error",
   ])("comes in with the next upload of the same sheet: %s", async (words) => {
     const f = await setup();
-    const access = await f.ops.query(api.crm.staff.getMyPortalAccess, {});
-    if (!access) {
-      throw new Error("expected portal access");
-    }
+    const access = await opsAccess(f);
     const [request] = await passengerImportCommitRequests(
       f.jobCardId,
       rowsOfSheet("traveller", HEADINGS, ...people)
@@ -200,6 +243,21 @@ describe("A guest whose save was cut off", () => {
       "RAO MEERA",
       "SHAH KIRAN",
     ]);
+  });
+
+  test("counts as created only once, also after an upload in which a row failed", async () => {
+    const f = await setup();
+    const headings = ["SURNAME", "GIVEN NAME", "Passport Number", "Travel Batch"];
+    const sheet = [
+      ["SHAH", "KIRAN", "P2", ""],
+      ["RAO", "MEERA", "P1", "B01"],
+    ];
+    const counted = async () => {
+      const { result } = await importSheet(f, "traveller", headings, ...sheet);
+      return [result.created, result.updated, result.failed];
+    };
+    expect(await counted()).toEqual([1, 0, 1]);
+    expect(await counted()).toEqual([0, 1, 1]);
   });
 
   test("comes in once staff have put right what refused the row", async () => {

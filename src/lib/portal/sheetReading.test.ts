@@ -447,6 +447,48 @@ describe("Faults that staff met on the live site", () => {
     ]);
   });
 
+  test("Every spelling of a meal is read the same under any headings", async () => {
+    const meals: [string, string | undefined][] = [
+      ["NV", "Non-Veg"],
+      ["N.V.", "Non-Veg"],
+      ["n/v", "Non-Veg"],
+      ["N-Veg", "Non-Veg"],
+      ["NON VEG", "Non-Veg"],
+      ["Non Vegetarian", "Non-Veg"],
+      ["Non-Vegeterian", "Non-Veg"],
+      ["V", "Veg"],
+      ["Pure Veg", "Veg"],
+      ["Vegetarian", "Veg"],
+      ["Jain Veg", "Jain"],
+      ["Vegan", "Vegan"],
+      ["Chicken", undefined],
+      ["", undefined],
+    ];
+    const people = meals.map(([word], index) => ["Guest", `G${index}`, "D", `K${index}1`, word]);
+    const own = ["SURNAME", "GIVEN NAME", "Dealer Name", "Passport Number", "Food Preference"];
+    const other = ["Last Name", "First Name", "Dealer", "PP No", "Food"];
+    const ticketing = [
+      "SURNAME",
+      "Name As per Govt. ID Proof",
+      "Code",
+      "Passport no",
+      "Meal Preference",
+    ];
+    const passengerSheet = await sheetFile({ A: [ticketing, ...people] });
+    const read = await Promise.all([
+      traveller({ "Master list": [own, ...people] }),
+      traveller({ "Master list": [other, ...people] }),
+      parsePassengerWorkbookFile(passengerSheet),
+    ]);
+    for (const { reading, rows } of read) {
+      expect(rows.map(({ foodPreference }) => foodPreference)).toEqual(
+        meals.map(([, meal]) => meal)
+      );
+      expect(reading.notes.filter((note) => note.startsWith("Food"))).toHaveLength(1);
+      expect(reading.notes.join(" ")).toContain("“Chicken”");
+    }
+  });
+
   test("An issued visa is an approved one", async () => {
     const { rows } = await traveller({
       Guests: [

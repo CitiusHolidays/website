@@ -175,10 +175,8 @@ export async function getPassengerImportBatchResultHandler(
   }
   // The upload that is answered again after it was finished: its preview finds those guests on the
   // Job Card, so this time they are not new.
-  const operation = args.replay
-    ? await ctx.db.get("passengerImportOperations", args.operationId)
-    : null;
-  const isRepeat = operation?.status === "completed" && batch.created > 0;
+  const operation = await ctx.db.get("passengerImportOperations", args.operationId);
+  const isRepeat = operation !== null && operation.status !== "running" && batch.created > 0;
   return {
     accepted: batch.accepted,
     batchId: args.batchId,

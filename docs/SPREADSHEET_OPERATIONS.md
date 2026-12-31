@@ -47,7 +47,7 @@ Batch failures are classified separately:
 - Retryable failures are temporary infrastructure outcomes such as timeouts, rate limits, unavailable services, or conflicts. Retry the same operation and batch identity.
 - A receipt answers a request that comes twice without writing again. When a guest that the batch saved has been deleted since, the batch is imported again, so uploading the same sheet brings them back.
 - Terminal failures are only what is known to be final: a refusal in our own words, or an error about what the sheet says. Any other error is retryable, whatever its words. Correct the source content; do not manufacture a new identity merely to bypass the receipt.
-- Uploading the same sheet again tries every row that was never saved, also one that failed for good, because staff may have put right on the Job Card what refused it.
+- Uploading the same sheet again counts the guests it finds as updated, and tries every row that was never saved, also one that failed for good, because staff may have put right on the Job Card what refused it.
 
 Each row is atomic. A later Visa, Passport, PNR, Vendor, Ticket, or metric-scheduling failure rolls back that row instead of leaving partial dependent data.
 
@@ -66,8 +66,8 @@ what they return (`reading`) and hands back what staff choose (`reread`).
 - **Tab.** One tab has the list: the one with the usual name, else the one with the CRM's own
   headings, else the fullest. The window names every other tab with its row count, and staff can add
   one. A hidden tab, or one named for people who are not going ("Late Dropouts", "Cancelled"), is
-  never read by itself. Ticketing sheets with a WILLING TO GO column and flight sheets are read from
-  all such tabs together. A name that was already read from another tab is skipped, unless the
+  never read by itself. Ticketing sheets with a WILLING TO GO column, flight sheets, and a traveller
+  master whose tabs all have a Dealer Name are read from all such tabs together. A name that was already read from another tab is skipped, unless the
   passport number or birth date differs.
 - **Headings.** They can stand under title rows, on two rows, or in merged cells, in any case and
   punctuation, and with one typing slip. A sheet with the CRM's own headings is read as it always was.
@@ -76,6 +76,9 @@ what they return (`reading`) and hands back what staff choose (`reread`).
   Staff can change any column. What they choose counts for that upload only.
 - **Left out.** The window lists unused columns with a sample, and cells it does not understand, such
   as an unknown gender or visa word, with their row or count. "NA" or "Applied" is no passport number.
+- **Words.** Meal words are read in one place (`normalizeFoodPreference`): "NV" is Non-Veg, and a word
+  nobody knows is left out and named, never saved as Veg. Visa words outside the CRM's own are the
+  lines of `VISA_WORDS`.
 - **Not a person.** Totals, repeated headings, one text over a whole row and rows that say "Drop Out"
   are skipped with that reason.
 - **One full name** stays whole. Nothing guesses the surname, and the window says to check it.

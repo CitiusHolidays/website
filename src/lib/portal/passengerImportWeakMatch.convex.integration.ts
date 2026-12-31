@@ -585,7 +585,8 @@ describe("two rows of one sheet that share a passport number, one with a space",
     expect(retried.batches[1]?.rowResults?.find((row) => row.id === annaId)).toMatchObject({
       disposition: "updated",
     });
-    expect(retried.combined).toMatchObject({ failed: 0, updated: 1 });
+    // The 50 guests of the first upload were found, not created again.
+    expect(retried.combined).toMatchObject({ created: 0, failed: 0, updated: 51 });
 
     const guests = await travellersOf(f);
     expect(guests.find(({ _id }) => _id === bobBefore?._id)).toEqual(bobBefore);
@@ -616,7 +617,8 @@ describe("two rows of one sheet that share a passport number, one with a space",
     expect(retried.batches[1]?.rowResults?.find((row) => row.id === annaId)).toMatchObject({
       disposition: "updated",
     });
-    expect(retried.combined).toMatchObject({ failed: 0, updated: 1 });
+    // The 50 guests of the first upload were found, not created again.
+    expect(retried.combined).toMatchObject({ created: 0, failed: 0, updated: 51 });
 
     const guests = await travellersOf(f);
     expect(guests.filter(({ fullName }) => fullName === "ERIKSSON ANNA")).toHaveLength(1);
@@ -652,12 +654,12 @@ describe("two rows of one sheet that share a passport number, one with a space",
 
     const retried = await uiCommitBatches(f, rows);
     expect(retried.combined.operationId).toBe(first.combined.operationId);
-    expect(retried.batches[0]).toMatchObject({ failed: 1, updated: 0 });
+    expect(retried.batches[0]).toMatchObject({ created: 0, failed: 1, updated: 49 });
     expect(retried.batches[0]?.rowResults?.find((row) => row.id === annaId)).toMatchObject({
       disposition: "failed",
       message: REASON,
     });
-    expect(retried.batches[1]).toMatchObject({ failed: 0, updated: 0 });
+    expect(retried.batches[1]).toMatchObject({ created: 0, failed: 0, updated: 1 });
     expect(await bobOf(f)).toEqual(bob);
     expect(await detailsOf(f, bob?._id)).toEqual(bobDetailsBefore);
     const guests = await travellersOf(f);
@@ -1003,7 +1005,7 @@ describe("two rows of one sheet that share a passport number, one with a space",
     const before = await everything(f);
     expect(before[0]).toHaveLength(3);
     const unchanged = await commitRows(f, rows);
-    expect(unchanged).toMatchObject({ failed: 1, updated: 0 });
+    expect(unchanged).toMatchObject({ created: 0, failed: 1, updated: 1 });
     expect(unchanged.rowResults?.find((row) => row.id === annaId)).toMatchObject({
       disposition: "failed",
       message: REASON,
@@ -1014,7 +1016,7 @@ describe("two rows of one sheet that share a passport number, one with a space",
       await ctx.db.delete("travellers", duplicateAnna);
     });
     const retried = await commitRows(f, rows);
-    expect(retried).toMatchObject({ failed: 0, updated: 1 });
+    expect(retried).toMatchObject({ created: 0, failed: 0, updated: 2 });
     expect(retried.rowResults?.find((row) => row.id === annaId)).toMatchObject({
       disposition: "updated",
     });

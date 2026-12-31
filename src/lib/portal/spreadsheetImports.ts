@@ -201,6 +201,8 @@ interface TemplateWorkbookOptions {
   /** The field this kind of sheet is for, beside the names. */
   mainField?: string;
   preferredSheetNames: string[];
+  /** Whether all tabs with the CRM's own headings are read, because they are parts of one list. */
+  readsAllTabs?: boolean;
   requiredHeaders: string[];
 }
 
@@ -295,12 +297,28 @@ function formatDateObject(value: Date): string {
   ].join("-");
 }
 
+/** The short spellings of a meal. Longer ones have "nonveg", "jain", "vegan" or "veg" in them. */
+const MEAL_SPELLINGS = new Map([
+  ["nv", "Non-Veg"],
+  ["nveg", "Non-Veg"],
+  ["nonv", "Non-Veg"],
+  ["v", "Veg"],
+]);
+
+/**
+ * The meal a cell means. A blank one is Veg, as it is for a new guest. A word nobody knows is empty,
+ * never Veg: a guest who eats meat would get the wrong food without anybody hearing of it.
+ */
 export function normalizeFoodPreference(value: WorkbookCellValue): string {
   const key = headerKey(value);
   if (!key) {
     return "Veg";
   }
-  if (key.includes("nonveg") || key.includes("nonvegetarian")) {
+  const spelled = MEAL_SPELLINGS.get(key);
+  if (spelled) {
+    return spelled;
+  }
+  if (key.includes("nonveg")) {
     return "Non-Veg";
   }
   if (key.includes("jain")) {
@@ -309,7 +327,7 @@ export function normalizeFoodPreference(value: WorkbookCellValue): string {
   if (key.includes("vegan")) {
     return "Vegan";
   }
-  return "Veg";
+  return key.includes("veg") ? "Veg" : "";
 }
 
 export function normalizeRoomType(value: WorkbookCellValue, fallback = "Twin"): string {
@@ -355,10 +373,24 @@ export function normalizePaymentType(value: WorkbookCellValue, fallback = "Compa
   return fallback;
 }
 
+/**
+ * Whole cells that mean a visa status in other words than the CRM's. "Valid Visa" and "Self Visa" are
+ * left out until the owner says what they mean; then each is one line here, as `validvisa` and
+ * `selfvisa`.
+ */
+const VISA_WORDS = new Map([
+  ["issued", "Approved"],
+  ["visaissued", "Approved"],
+]);
+
 export function normalizeVisaStatus(value: WorkbookCellValue): string {
   const key = headerKey(value);
   if (!key) {
     return "";
+  }
+  const word = VISA_WORDS.get(key);
+  if (word) {
+    return word;
   }
   if (key.includes("notrequired")) {
     return "Not Required";
@@ -381,7 +413,7 @@ export function normalizeVisaStatus(value: WorkbookCellValue): string {
   if (key.includes("awaiting")) {
     return "Awaiting";
   }
-  if (key.includes("approved") || key === "issued" || key === "visaissued") {
+  if (key.includes("approved")) {
     return "Approved";
   }
   if (key.includes("rejected")) {
@@ -622,7 +654,7 @@ function emailFromCell(value: WorkbookCellValue): string {
 
 /** A blank cell says nothing about the food; the normalizer would read it as Veg. */
 function foodPreferenceFromCell(value: WorkbookCellValue): string | undefined {
-  return clean(value) ? normalizeFoodPreference(value) : undefined;
+  return (clean(value) && normalizeFoodPreference(value)) || undefined;
 }
 
 function templateImportKey({
@@ -949,16 +981,6 @@ function dateFromCell(cell: WorkbookCellValue, isBirthDate: boolean, dayOrder?: 
     : date;
 }
 
-function foodFromCell(cell: WorkbookCellValue) {
-  const key = headerKey(cell);
-  if (key === "nv") {
-    return "Non-Veg";
-  }
-  return key === "v" || key.includes("veg") || key.includes("jain")
-    ? normalizeFoodPreference(cell)
-    : "";
-}
-
 /** The value of a matched column as the row readers take it; empty when it cannot be read. */
 function readableCell(field: string, cell: WorkbookCellValue, dayOrder?: DayOrder) {
   if (DATE_FIELDS.has(field)) {
@@ -966,9 +988,6 @@ function readableCell(field: string, cell: WorkbookCellValue, dayOrder?: DayOrde
   }
   if (field === "passportNumber") {
     return HAS_DIGIT_RE.test(cellText(cell)) ? cell : "";
-  }
-  if (field === "foodPreference") {
-    return foodFromCell(cell);
   }
   return field === "willingToGo" && YES_RE.test(cellText(cell)) ? "CONFIRMED" : cell;
 }
@@ -1296,6 +1315,9 @@ function finishedReading(
   return { ...reading, notes: [...reading.notes, ...unread.notes(fields)], problem };
 }
 
+/** What the ticketing sheet has of the fields below. */
+const PASSENGER_CHECKED = new Set(["foodPreference", "gender"]);
+
 /** Cells that a row reader takes but does not understand. */
 function noteUnreadCells(
   { unread }: OpenedWorkbook,
@@ -1305,6 +1327,7 @@ function noteUnreadCells(
 ) {
   const taken = new Map([
     ["email", parsed.email],
+    ["foodPreference", parsed.foodPreference],
     ["gender", parsed.gender],
     ["paymentType", parsed.paymentType],
     ["roomType", parsed.roomType],
@@ -1312,7 +1335,8 @@ function noteUnreadCells(
   ]);
   for (const { field, index } of plan.columns) {
     const text = cellText(raw[index]);
-    const isKnown = !taken.has(field) || (parsed.importKind === "passenger" && field !== "gender");
+    const isKnown =
+      !taken.has(field) || (parsed.importKind === "passenger" && !PASSENGER_CHECKED.has(field));
     if (!(isKnown || taken.get(field)) && text && !PLACEHOLDER_RE.test(text)) {
       unread.add(field, plan.name, sourceRowNumber, raw[index]);
     }
@@ -1357,6 +1381,7 @@ const readTemplateWorkbook =
     importKind,
     mainField,
     preferredSheetNames,
+    readsAllTabs = false,
     requiredHeaders,
   }: TemplateWorkbookOptions) =>
   (
@@ -1376,7 +1401,8 @@ const readTemplateWorkbook =
       rules: {
         hasTemplateHeadings: (row) => hasTemplateHeaders(row, requiredHeaders),
         preferredTabs: preferredSheetNames,
-        readsTogether: () => false,
+        readsTogether: ({ rows: sheetRows }) =>
+          readsAllTabs && sheetRows.some((row) => hasTemplateHeaders(row, requiredHeaders)),
       },
     });
     const takeRow = (sheet: SheetToRead, sheetRow: SheetRow, parsed: ImportedTravellerRow) => {
@@ -1415,6 +1441,8 @@ const TRAVELLER_MASTER: TemplateWorkbookOptions = {
   fields: TRAVELLER_FIELDS,
   importKind: "traveller",
   preferredSheetNames: ["Master list"],
+  // A master with a Dealer Name can have one tab for each region.
+  readsAllTabs: true,
   requiredHeaders: ["SURNAME", "GIVEN NAME", "Dealer Name"],
 };
 const ROOMING: TemplateWorkbookOptions = {

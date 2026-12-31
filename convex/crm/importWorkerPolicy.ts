@@ -221,7 +221,6 @@ interface ImportBatchSummary {
   accepted: number;
   completed: boolean;
   created: number;
-  createdBefore?: number;
   failed: number;
   processed: number;
   remaining: number;
@@ -244,11 +243,10 @@ export function summarizeImportBatchResults(batchResults: ImportBatchResult[]) {
   };
   for (const result of batchResults) {
     summary.accepted += result.accepted;
-    summary.created += result.created;
-    if (result.createdBefore) {
-      summary.createdBefore = (summary.createdBefore ?? 0) + result.createdBefore;
-    }
-    summary.updated += result.updated;
+    // The receipt keeps who the sheet created. This upload found those guests, as its preview said.
+    const createdBefore = result.createdBefore ?? 0;
+    summary.created += result.created - createdBefore;
+    summary.updated += result.updated + createdBefore;
     summary.failed += result.failed;
     summary.processed += result.processed;
     summary.remaining += result.remaining;

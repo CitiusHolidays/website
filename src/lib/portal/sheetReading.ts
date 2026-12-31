@@ -515,10 +515,13 @@ export function planTabs(
     .filter((plan) => plan.rowCount > 0 && !isOff(plan))
     .sort((a, b) => rank(b) - rank(a) || b.rowCount - a.rowCount);
   const [main] = ranked;
-  const together =
-    main && rules.readsTogether(main)
-      ? ranked.filter((plan) => isList(index, plan) && rules.readsTogether(plan))
-      : ranked.slice(0, 1);
+  const isPreferred = ({ name }: TabPlan) => preferred.has(headingKey(name));
+  const isPart = (plan: TabPlan) =>
+    isList(index, plan) &&
+    rules.readsTogether(plan) &&
+    // A tab with the usual name is the whole list.
+    (isPreferred(plan) || !isPreferred(main));
+  const together = main && rules.readsTogether(main) ? ranked.filter(isPart) : ranked.slice(0, 1);
   const isTogether = new Set(together);
   const read = plans.map((plan): TabPlan => {
     const isRead = choices?.get(plan.name)?.read ?? isTogether.has(plan);

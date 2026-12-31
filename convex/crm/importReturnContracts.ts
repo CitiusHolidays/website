@@ -66,8 +66,6 @@ export const passengerImportCommitResultValidator = v.object({
   ),
   completed: v.boolean(),
   created: v.number(),
-  /** Those of `created` that a finished upload of the same sheet had added before this one. */
-  createdBefore: v.optional(v.number()),
   failed: v.number(),
   guardianLinks: guardianImportLinkResultValidator,
   operationId: v.id("passengerImportOperations"),

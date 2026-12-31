@@ -19,7 +19,6 @@ interface PassengerImportBatchResult {
   }>;
   completed: boolean;
   created: number;
-  createdBefore?: number;
   failed: number;
   guardianLinks?: GuardianImportLinks;
   operationId: string;
@@ -322,13 +321,12 @@ export function combinePassengerImportBatchResults(
   for (const result of results) {
     combined.accepted += result.accepted;
     combined.batches.push(...result.batches);
-    const createdBefore = result.createdBefore ?? 0;
-    combined.created += result.created - createdBefore;
+    combined.created += result.created;
     combined.failed += result.failed;
     combined.processed += result.processed;
     combined.remaining += result.remaining;
     combined.rowResults.push(...result.rowResults);
-    combined.updated += result.updated + createdBefore;
+    combined.updated += result.updated;
     if (result.guardianLinks && combined.guardianLinks) {
       combined.guardianLinks.linked += result.guardianLinks.linked;
       combined.guardianLinks.warnings.push(...result.guardianLinks.warnings);

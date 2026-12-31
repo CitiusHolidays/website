@@ -222,7 +222,7 @@ describe("Bounded import worker policy", () => {
     expect(resumed?.result).toMatchObject({ created: 1, failed: 0, processed: 2, remaining: 1 });
   });
 
-  test("Adds up the guests that an earlier upload had created", () => {
+  test("Counts guests that an earlier upload created as updated", () => {
     const batch = {
       accepted: 1,
       batchId: "batch",
@@ -236,8 +236,10 @@ describe("Bounded import worker policy", () => {
       updated: 0,
     };
     const repeated = { ...batch, createdBefore: 1 };
-    expect(summarizeImportBatchResults([batch])).not.toHaveProperty("createdBefore");
-    expect(summarizeImportBatchResults([repeated, repeated, batch]).createdBefore).toBe(2);
+    expect(summarizeImportBatchResults([repeated, repeated, batch])).toMatchObject({
+      created: 1,
+      updated: 2,
+    });
   });
 
   test("Explains create conflicts and incomplete provenance with current guidance", () => {
