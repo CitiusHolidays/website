@@ -8,7 +8,7 @@ import { AccountProfilePanel } from "@/components/account/AccountProfilePanel";
 import { AccountSettingsPanel } from "@/components/account/AccountSettingsPanel";
 import { AccountHeader } from "@/components/account/AccountSidebar";
 import { AccountHero } from "@/components/account/AccountUi";
-import { openAccountTab, useAccountAddress } from "@/lib/account/accountAddress";
+import { openAccountTab, useAccountAddress } from "@/lib/account/useAccountAddress";
 import { logout } from "@/lib/auth-client";
 
 const EMPTY_JOURNEYS = Object.freeze({ referenceNow: 0, summaries: [] });

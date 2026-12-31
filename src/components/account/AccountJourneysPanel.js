@@ -8,7 +8,7 @@ import {
   closeAccountTrip,
   openAccountTrip,
   useAccountAddress,
-} from "../../lib/account/accountAddress";
+} from "../../lib/account/useAccountAddress";
 import { isRuntimeBoolean, isRuntimeObject, isRuntimeString } from "../../lib/runtimeValues";
 import {
   ACCOUNT_CONTAINER_VARIANTS,
