@@ -650,7 +650,12 @@ export function PassengerImportModal(props: PassengerImportModalProps) {
           />
           <RecentImportOperation
             jobCode={view.recentOperationJob?.jobCode}
-            operation={view.recentOperation}
+            // A finished upload says nothing about the file that is chosen now.
+            operation={
+              view.fileName && view.recentOperation?.status !== "running"
+                ? undefined
+                : view.recentOperation
+            }
           />
         </div>
       </fieldset>

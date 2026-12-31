@@ -906,19 +906,23 @@ const NOTED_VALUES = 4;
 
 /** Cells that were left out because they could not be read, by the field they were meant for. */
 class UnreadCells {
-  private readonly byField = new Map<string, Map<string, string[]>>();
+  /** By field, then by the text without its case and spacing: "Valid Visa" and "Valid visa" are one. */
+  private readonly byField = new Map<string, Map<string, { places: string[]; text: string }>>();
 
   add(field: string, sheet: string, sourceRowNumber: number, cell: WorkbookCellValue) {
-    const values = this.byField.get(field) ?? new Map<string, string[]>();
+    const values = this.byField.get(field) ?? new Map<string, { places: string[]; text: string }>();
     const text = cellText(cell);
-    values.set(text, [...(values.get(text) ?? []), `${sheet} row ${sourceRowNumber}`]);
+    const key = text.toLowerCase().replaceAll(" ", "");
+    const value = values.get(key) ?? { places: [], text };
+    value.places.push(`${sheet} row ${sourceRowNumber}`);
+    values.set(key, value);
     this.byField.set(field, values);
   }
 
   notes(fields: readonly SheetField[]) {
     return fields.flatMap(({ id, label }) => {
-      const values = [...(this.byField.get(id) ?? [])].map(
-        ([text, places]) =>
+      const values = [...(this.byField.get(id)?.values() ?? [])].map(
+        ({ places, text }) =>
           `“${text}” (${places.length === 1 ? places[0] : `${places.length} rows`})`
       );
       const more =

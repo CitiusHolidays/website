@@ -113,7 +113,9 @@ describe("The sheet that staff could not import", () => {
       "Sr No",
       "Airlines",
     ]);
-    expect(reading.notes.join(" ")).toContain("Visa status, not understood and left out");
+    expect(reading.notes).toEqual([
+      "Visa status, not understood and left out: “Valid Visa” (34 rows), “Self Visa” (17 rows), “Emcee” (16 rows).",
+    ]);
   });
 
   test("Names the other tabs with their counts and reads neither of them", async () => {

@@ -743,6 +743,19 @@ describe("Mounted spreadsheet modal loading boundary", () => {
               commitPassengerImport={upload}
               jobCards={[{ clientName: "Test Co", id: "job-1", jobCode: "JC-0001" }]}
               open
+              operations={[
+                {
+                  batchTotal: 1,
+                  completedBatches: 1,
+                  failed: 0,
+                  importKinds: ["passenger"],
+                  jobCardId: "job-1",
+                  processed: 2,
+                  stalled: false,
+                  status: "completed",
+                  total: 2,
+                },
+              ]}
               parseWorkbookFile={parseTravellerMasterWorkbookFile}
               previewPassengerImport={preview}
               uploadLabel="Upload Traveller Master"
@@ -753,8 +766,10 @@ describe("Mounted spreadsheet modal loading boundary", () => {
     );
     await until(dialogIsIn);
     await chooseJobCard("JC-0001");
+    expect(document.body.textContent).toContain("JC-0001: completed");
     await chooseFile("guests.xlsx", await workbook.xlsx.writeBuffer());
     await until(() => buttonNamed(document, "Use these columns"));
+    expect(document.body.textContent).not.toContain("JC-0001: completed");
     const uploadButton = buttonNamed(document, "Upload Traveller Master");
     expect(uploadButton.disabled).toBe(true);
     const reason = document.getElementById(uploadButton.getAttribute("aria-describedby"));
