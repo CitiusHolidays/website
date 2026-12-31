@@ -165,8 +165,10 @@ interface TemplateRowBaseInput {
   sourceRowNumber: number;
 }
 
-// People on a tab like "Late Dropouts" are not travelling, so it is never read by itself.
-const DROPPED_OUT_SHEET = /drop[\s_-]*(?:ped[\s_-]*)?outs?|cancel|not\s+travel/i;
+// People on a tab like "Late Dropouts" are not travelling, so it is never read by itself. A tab such
+// as "Final excl dropouts" is the list of those who are, so the whole name has to fit.
+const DROPPED_OUT_SHEET =
+  /^(?!(?:after|excl|final|no|non|post|without)\b)(?:[a-z]+[\s_-]+)?(?:drop[\s_-]*(?:ped[\s_-]*)?outs?|cancel(?:led|lations?)|not[\s_-]+travell?ing)(?:[\s_-]+list)?$/i;
 
 interface TemplateWorkbookOptions {
   importKind: Exclude<ImportKind, "passenger">;
@@ -943,7 +945,7 @@ function parseTemplateWorkbook(
   const candidateSheetNames =
     matchingSheetNames.length > 0
       ? matchingSheetNames
-      : workbook.SheetNames.filter((sheetName) => !DROPPED_OUT_SHEET.test(sheetName));
+      : workbook.SheetNames.filter((sheetName) => !DROPPED_OUT_SHEET.test(sheetName.trim()));
   const markedSheetNames = markerHeader
     ? candidateSheetNames.filter((sheetName) => hasHeaders(sheetName, [markerHeader]))
     : candidateSheetNames;

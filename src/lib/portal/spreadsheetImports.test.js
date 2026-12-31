@@ -422,6 +422,15 @@ describe("Company sheets without a Dealer Name column", () => {
     });
   }
 
+  for (const tab of ["Final excl dropouts", "After cancellation", "Cancelled visas", "Guests"]) {
+    test(`Still reads a tab named "${tab}"`, () => {
+      const result = parsePassportWorkbook(
+        workbookFromSheets({ [tab]: [HEADINGS, person("SHAH", "ASHA", "Z0000001")] })
+      );
+      expect(names(result)).toHaveLength(1);
+    });
+  }
+
   test("Reads one tab when none is called Master list, not every list of the same people", () => {
     const result = parseTravellerMasterWorkbook(
       workbookFromSheets({
