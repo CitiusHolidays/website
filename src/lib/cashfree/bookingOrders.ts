@@ -30,8 +30,10 @@ export interface CapturedPayment {
   amountMinor: number;
   currency: string;
   paymentId: string;
-  /** Paise sent back or on their way back. */
+  /** Paise that Cashfree says have gone back. */
   refundedMinor: number;
+  /** Paise of refunds that were started and have neither gone through nor failed. */
+  refundPendingMinor?: number;
 }
 
 /** Cashfree answered, but not with what was asked for. Names the call, never its content. */
@@ -105,19 +107,30 @@ export async function createBookingOrder(
   return { amountMinor, currency, orderId, paymentSessionId: session };
 }
 
-/** Refunds that will not happen. Every other state, a new one included, may be money going back. */
+/** Refunds that will not happen. */
 const DEAD_REFUNDS = new Set<JsonValue>(["CANCELLED", "REJECTED"]);
 
 function paymentIdOf(value: JsonObject) {
   return String(value.cf_payment_id ?? "").trim();
 }
 
-/** What an order's refunds take from each payment, in paise. Refunds it cannot place are refused. */
-function refundedByPayment(orderId: string, refunds: JsonValue) {
+interface PaymentRefunds {
+  refundedMinor: number;
+  refundPendingMinor: number;
+}
+
+const NO_REFUNDS: PaymentRefunds = { refundedMinor: 0, refundPendingMinor: 0 };
+
+/**
+ * What an order's refunds take from each payment, in paise. Only a refund Cashfree calls
+ * successful has gone back, as in the webhook. Every state between that and a dead one, a new one
+ * included, may be money on its way. Refunds it cannot place are refused.
+ */
+export function refundsByPayment(orderId: string, refunds: JsonValue) {
   if (!Array.isArray(refunds)) {
     throw new CashfreeReplyError("a refund lookup");
   }
-  const totals = new Map<string, number>();
+  const totals = new Map<string, PaymentRefunds>();
   for (const refund of refunds) {
     if (isJsonObject(refund) && DEAD_REFUNDS.has(refund.refund_status)) {
       continue;
@@ -127,7 +140,13 @@ function refundedByPayment(orderId: string, refunds: JsonValue) {
     if (!(isJsonObject(refund) && refund.order_id === orderId && paymentId && amountMinor)) {
       throw new CashfreeReplyError("a refund lookup");
     }
-    totals.set(paymentId, (totals.get(paymentId) ?? 0) + amountMinor);
+    const known = totals.get(paymentId) ?? NO_REFUNDS;
+    totals.set(
+      paymentId,
+      refund.refund_status === "SUCCESS"
+        ? { ...known, refundedMinor: known.refundedMinor + amountMinor }
+        : { ...known, refundPendingMinor: known.refundPendingMinor + amountMinor }
+    );
   }
   return totals;
 }
@@ -182,12 +201,12 @@ export async function fetchCapturedPayments(
   if (captured.length === 0) {
     return [];
   }
-  const refunded = refundedByPayment(
+  const refunds = refundsByPayment(
     orderId,
     await cashfreeRequest({ method: "GET", path: `${path}/refunds` }, options)
   );
   return captured.map((payment) => ({
     ...payment,
-    refundedMinor: refunded.get(payment.paymentId) ?? 0,
+    ...(refunds.get(payment.paymentId) ?? NO_REFUNDS),
   }));
 }
