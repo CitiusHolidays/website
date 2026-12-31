@@ -115,10 +115,17 @@ const NOT_ASKED: Look<never> = { pages: [], state: "looking" };
 const notAsked = () => NOT_ASKED;
 const CLOSED = { current: notAsked, subscribe: () => () => undefined };
 
-/** Reads page after page, live, until the server says that there is nothing left. */
-export function usePaymentPages<Query extends PaymentQuery>(query: Query, asked: boolean) {
+/**
+ * Reads page after page, live, until the server says that there is nothing left. It asks only while
+ * `signedIn`: a page left open after the sign-in ended keeps its last answer.
+ */
+export function usePaymentPages<Query extends PaymentQuery>(
+  query: Query,
+  asked: boolean,
+  signedIn: boolean
+) {
   const convex = useConvex();
-  useSubscriptionRegistration(query, asked ? { cursor: null } : "skip");
+  useSubscriptionRegistration(query, asked && signedIn ? { cursor: null } : "skip");
   const [attempt, setAttempt] = useState(0);
   // `api` makes a new reference at every use, so the name tells whether it is the same read.
   const name = getFunctionName(query);
@@ -126,7 +133,11 @@ export function usePaymentPages<Query extends PaymentQuery>(query: Query, asked:
     () => (asked ? openPages<FunctionReturnType<Query>>(convex, name, attempt > 0) : CLOSED),
     [asked, attempt, convex, name]
   );
-  const look = useSyncExternalStore(pages.subscribe, pages.current, notAsked);
+  const look = useSyncExternalStore(
+    signedIn ? pages.subscribe : CLOSED.subscribe,
+    pages.current,
+    notAsked
+  );
   /** Asks the server again after a failure. */
   const retry = () => setAttempt((count) => count + 1);
   return { ...look, retry };

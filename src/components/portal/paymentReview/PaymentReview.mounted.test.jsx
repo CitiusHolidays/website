@@ -77,6 +77,7 @@ beforeAll(async () => {
   globalThis.cancelAnimationFrame = clearTimeout;
   mock.module("convex/react", () => ({
     useConvex: () => convex,
+    useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
     useMutation: (reference) => (args) => {
       calls.push([getFunctionName(reference), args]);
       return Promise.resolve(

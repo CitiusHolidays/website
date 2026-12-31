@@ -2,6 +2,7 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
+import { useConvexAuth } from "convex/react";
 import { useEffect, useState } from "react";
 import { usePortalServerAccess } from "@/components/portal/PortalAccessContext";
 import { PortalFilterActionsProvider } from "@/components/portal/PortalFilterActions";
@@ -96,7 +97,12 @@ function ReviewSummary({
 
 /** Every page together, newest first. A payment can be on two pages, and is shown once. */
 function useReview() {
-  const { pages, retry, state } = usePaymentPages(api.crm.paymentReview.list, true);
+  const { isAuthenticated } = useConvexAuth();
+  const { pages, retry, state } = usePaymentPages(
+    api.crm.paymentReview.list,
+    true,
+    isAuthenticated
+  );
   const rows = [
     ...new Map(pages.flatMap((page) => page.rows).map((row) => [row.id, row])).values(),
   ].sort((one, other) => other.since - one.since);

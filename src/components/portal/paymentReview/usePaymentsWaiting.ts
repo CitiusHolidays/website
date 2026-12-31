@@ -7,8 +7,8 @@ import { usePaymentPages } from "./usePaymentPages";
  * For the Finance home: how many payments wait to be checked. It answers with the first page, so the
  * home does not wait for the rest, and `complete` says whether everything was looked at.
  */
-export function usePaymentsWaiting(asked: boolean) {
-  const { pages, retry, state } = usePaymentPages(api.crm.paymentReview.waiting, asked);
+export function usePaymentsWaiting(asked: boolean, signedIn: boolean) {
+  const { pages, retry, state } = usePaymentPages(api.crm.paymentReview.waiting, asked, signedIn);
   if (state === "failed") {
     return { data: undefined, retry };
   }
