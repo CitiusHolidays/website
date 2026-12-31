@@ -44,8 +44,6 @@ const answers = (over) => ({
   slowMs: null,
   stopped: 0,
   typicalMs: null,
-  withFacts: 0,
-  withoutFacts: 0,
   ...over,
 });
 
@@ -83,6 +81,7 @@ test("A failure shows what happened and what to do, and a cut-off count says so"
   expect(text).toContain("The email service refused it.");
   expect(text).toContain("Ask the person to request a new password link.");
   expect(text).toContain("1.5 s");
+  expect(text).not.toContain("facts");
   expect(text.match(/This counts the latest 2,000/gu)).toHaveLength(1);
 });
 
