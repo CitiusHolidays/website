@@ -3829,6 +3829,8 @@ export default defineSchema({
     mergeConflictFields: v.optional(v.array(v.string())),
     mergedIntoProfileId: v.optional(v.id("userProfiles")),
     name: v.string(),
+    /** When the person typed `name` in their Account. Without it the name came from their login. */
+    nameTypedAt: v.optional(v.number()),
     passportDetailsEncrypted: v.optional(v.string()),
     phoneNumber: v.optional(v.string()),
     sacredBharatLeaderboardOptOut: v.optional(v.boolean()),

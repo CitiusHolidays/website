@@ -5,7 +5,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
 import { endAgreementOnOldNumber } from "./customerPhoneAgreements";
 import { legacyAuthUserId } from "./lib/authIdentity";
-import { PAGE_LOAD_SYNC, syncAuthRecords } from "./lib/authSync";
+import { PAGE_LOAD_SYNC, syncAuthRecords, typedNamePatch } from "./lib/authSync";
 import {
   authorizedCustomerIdentityIds,
   ensureCanonicalIdentityLink,
@@ -139,12 +139,17 @@ export const updateMyProfile = mutation({
         email: identity.email ?? "",
         image: getIdentityImage(identity) || undefined,
         legacyAuthUserId: legacyAuthUserId(identity) ?? undefined,
-        name: args.name,
+        name: identity.name ?? undefined,
       });
       const created = await getProfileByAuthUserId(ctx, authUserId);
+      const naming = typedNamePatch(
+        created ?? { name: identity.name ?? "Traveler" },
+        args.name,
+        updatedAt
+      );
       if (created) {
         await ctx.db.patch("userProfiles", created._id, {
-          name: args.name,
+          ...naming,
           phoneNumber: args.phoneNumber ?? "",
           updatedAt,
         });
@@ -155,7 +160,7 @@ export const updateMyProfile = mutation({
         hasPassportDetails: false,
         id: await publicAccountId(identity, created?._id),
         image: getIdentityImage(identity) || null,
-        name: args.name,
+        name: naming.name,
         phoneMessagesEnded: false,
         phoneNumber: args.phoneNumber ?? "",
         updatedAt: new Date(updatedAt).toISOString(),
@@ -166,8 +171,9 @@ export const updateMyProfile = mutation({
       from: current.phoneNumber ?? "",
       to: args.phoneNumber ?? "",
     });
+    const naming = typedNamePatch(current, args.name, updatedAt);
     await ctx.db.patch("userProfiles", current._id, {
-      name: args.name,
+      ...naming,
       phoneNumber: args.phoneNumber ?? "",
       updatedAt,
     });
@@ -183,7 +189,7 @@ export const updateMyProfile = mutation({
       hasPassportDetails: Boolean(current.passportDetailsEncrypted),
       id: await publicAccountId(identity, current._id),
       image: current.image ?? null,
-      name: args.name,
+      name: naming.name,
       phoneMessagesEnded,
       phoneNumber: args.phoneNumber ?? "",
       updatedAt: new Date(updatedAt).toISOString(),

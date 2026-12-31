@@ -16,6 +16,7 @@ export interface AuthSyncInput {
   email: string;
   image?: string;
   legacyAuthUserId?: string;
+  /** The name on the login. A name the person typed in their Account counts before it. */
   name?: string;
 }
 
@@ -33,6 +34,9 @@ interface AuthSyncOptions {
  * activity for the deletion of inactive accounts (`crm/retention/customerAccounts`).
  */
 export const PAGE_LOAD_SYNC: AuthSyncOptions = { restampAfterMs: 24 * 60 * 60 * 1000 };
+
+/** Stands in the profile of somebody whose name nobody knows. */
+const NO_NAME = "Traveler";
 
 const getIdentityImage = (image?: string) => (isRuntimeString(image) ? image : "");
 
@@ -90,21 +94,18 @@ function firstPreference(profiles: Doc<"userProfiles">[]) {
     ?.sacredBharatLeaderboardOptOut;
 }
 
-function mergedProfilePatch(
+async function mergedProfilePatch(
+  ctx: MutationCtx,
   canonical: Doc<"userProfiles">,
   profiles: Doc<"userProfiles">[],
   input: AuthSyncInput,
   now: number
-): Partial<Doc<"userProfiles">> {
+): Promise<Partial<Doc<"userProfiles">>> {
   const ordered = [...profiles].sort(compareProfiles);
-  const existingName = ordered.find((profile) => profile.name && profile.name !== "Traveler")?.name;
   return {
     image: getIdentityImage(input.image) || canonical.image || firstNonEmpty(ordered, "image"),
     legacyUserId: canonical.legacyUserId || firstNonEmpty(ordered, "legacyUserId") || undefined,
-    name: pickProfileName(input.name, {
-      ...canonical,
-      name: canonical.name === "Traveler" && existingName ? existingName : canonical.name,
-    }),
+    ...(await pickProfileName(ctx, input, [canonical, ...ordered])),
     passportDetailsEncrypted:
       canonical.passportDetailsEncrypted || firstNonEmpty(ordered, "passportDetailsEncrypted"),
     phoneNumber: canonical.phoneNumber || firstNonEmpty(ordered, "phoneNumber"),
@@ -199,15 +200,60 @@ async function retireMergedProfiles(
   );
 }
 
-function pickProfileName(preferred: string | undefined, existing: Doc<"userProfiles"> | undefined) {
-  const trimmed = preferred?.trim();
-  if (trimmed) {
-    return trimmed;
+/** A name somebody can be called by, or nothing for an empty one and the stand-in. */
+function realName(name: string | undefined) {
+  const trimmed = name?.trim();
+  return trimmed && trimmed !== NO_NAME ? trimmed : undefined;
+}
+
+/**
+ * What a save of the Account form does to a profile's name. The form sends the name with every
+ * save, so it counts as typed only when it is not the one already there.
+ */
+export function typedNamePatch(
+  stored: Pick<Doc<"userProfiles">, "name" | "nameTypedAt">,
+  sent: string,
+  now: number
+) {
+  const typed = realName(sent);
+  return typed && typed !== stored.name
+    ? { name: typed, nameTypedAt: now }
+    : { name: stored.name, nameTypedAt: stored.nameTypedAt };
+}
+
+/** Whether an active staff record belongs to one of these logins. */
+async function isStaffLogin(ctx: MutationCtx, authUserIds: (string | undefined)[]) {
+  const staff = await Promise.all(
+    authUserIds.map((authUserId) =>
+      authUserId
+        ? ctx.db
+            .query("staffUsers")
+            .withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId))
+            .take(2)
+        : []
+    )
+  );
+  return staff.flat().some(({ active }) => active);
+}
+
+/**
+ * The name typed last wins, then the login's, then any name that is there, in the order given.
+ * A profile that belongs to no login is an old import: nobody typed its name in an Account.
+ * Staff keep the login's name, which their staff record gave it.
+ */
+async function pickProfileName(
+  ctx: MutationCtx,
+  login: AuthSyncInput,
+  profiles: Doc<"userProfiles">[]
+) {
+  const [typed] = profiles
+    .filter(({ authUserId, name, nameTypedAt }) => authUserId && nameTypedAt && realName(name))
+    .sort((left, right) => (right.nameTypedAt ?? 0) - (left.nameTypedAt ?? 0));
+  if (typed && !(await isStaffLogin(ctx, [login.authUserId, login.legacyAuthUserId]))) {
+    return { name: typed.name, nameTypedAt: typed.nameTypedAt };
   }
-  if (existing?.name && existing.name !== "Traveler") {
-    return existing.name;
-  }
-  return "Traveler";
+  const stored = profiles.map(({ name }) => realName(name)).find(Boolean);
+  return { name: realName(login.name) ?? stored ?? NO_NAME, nameTypedAt: undefined };
 }
 
 export async function syncAuthRecords(
@@ -250,7 +296,8 @@ export async function syncAuthRecords(
       ...profilesByAuth,
       ...adoptableProfiles,
     ]);
-    const patch: Partial<Doc<"userProfiles">> = mergedProfilePatch(
+    const patch: Partial<Doc<"userProfiles">> = await mergedProfilePatch(
+      ctx,
       profileByAuth,
       mergeCandidates,
       input,
@@ -280,7 +327,7 @@ export async function syncAuthRecords(
 
   if (orphanedProfile) {
     const patch: Partial<Doc<"userProfiles">> = {
-      ...mergedProfilePatch(orphanedProfile, adoptableProfiles, input, now),
+      ...(await mergedProfilePatch(ctx, orphanedProfile, adoptableProfiles, input, now)),
       authUserId,
       email: email || orphanedProfile.email,
       emailNormalized,
@@ -305,7 +352,7 @@ export async function syncAuthRecords(
     email,
     emailNormalized,
     image: getIdentityImage(input.image),
-    name: pickProfileName(input.name, undefined),
+    name: realName(input.name) ?? NO_NAME,
     passportDetailsEncrypted: "",
     phoneNumber: "",
     updatedAt: now,
