@@ -1427,18 +1427,26 @@ describe("retention", () => {
     await addScan(h, "scanned-60-days-ago", { job: ahead, startedAt: Date.now() - 60 * DAY });
     await addScan(h, "scanned-today-old-trip", { job: past });
     await addScan(h, "one-batch-ahead", { batches: [past, ahead], job: past });
-    await addScan(h, "all-batches-past", { batches: [past, past], job: ahead });
+    await addScan(h, "all-batches-past", { batches: [past, past], job: past });
+    // A batch copies the dates once, so a trip moved on its Job Card leaves the batch behind.
+    await addScan(h, "moved-on-job-card", { batches: [past], job: ahead });
     const undated = await addScan(h, "undated", { job: {}, startedAt: Date.now() - 400 * DAY });
     await addScan(h, "undated-batch", { batches: [past, {}], job: {} });
     const gone = await addScan(h, "job-card-gone", { job: ahead });
     await h.t.run((ctx) => ctx.db.delete("jobCards", gone.jobCardId));
 
-    expect(await report(h)).toEqual({ deleted: 3, kept_trip_recent: 2, kept_undated: 2 });
+    expect(await report(h)).toEqual({ deleted: 3, kept_trip_recent: 3, kept_undated: 2 });
     await purge(h);
     expect(await held(h)).toEqual({
-      applications: 4,
-      rows: 4,
-      runs: ["one-batch-ahead", "scanned-60-days-ago", "undated", "undated-batch"],
+      applications: 5,
+      rows: 5,
+      runs: [
+        "moved-on-job-card",
+        "one-batch-ahead",
+        "scanned-60-days-ago",
+        "undated",
+        "undated-batch",
+      ],
     });
 
     // Dates that arrive later are read by the next run.
@@ -1560,7 +1568,8 @@ describe("retention", () => {
 
   /**
    * The written rule, counted without the shared code: a batch without a start date takes the Job
-   * Card's dates, the trip is over when every batch is, and one undated part keeps everything.
+   * Card's dates, the trip is over when the Job Card and every batch are, and one undated part keeps
+   * everything.
    */
   function recount(job: Dates, batches: Dates[], today: number) {
     const parts = batches.length > 0 ? batches : [job];
@@ -1570,6 +1579,7 @@ describe("retention", () => {
     if (ends.includes(undefined)) {
       return "kept_undated";
     }
+    ends.push(job.travelEndDate ?? job.travelStartDate);
     return ends.some((end) => end && today - dayOf(end) <= 90) ? "kept_trip_recent" : "deleted";
   }
 

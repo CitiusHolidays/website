@@ -111,12 +111,23 @@ export function tripEndDate(dates: {
 }
 
 /**
+ * The end of one traveller's trip: the later of the Job Card's own dates and their Travel Batch's.
+ * A batch copies the Job Card's dates once, so a trip moved on the Job Card alone leaves the batch
+ * behind; the later date keeps the record. Null when the dates that apply to them are not valid.
+ */
+export function travellerTripEndDate(job: Doc<"jobCards">, batch: Doc<"travelBatches"> | null) {
+  const own = tripEndDate(tripDates(job, batch));
+  const card = tripEndDate(job);
+  return own && card ? latestDate([own, card]) : own;
+}
+
+/**
  * The end of a whole Job Card: the latest end across the Job Card's own dates and every Travel
  * Batch. Null when any batch, or the Job Card without batches, is undated.
  */
 export function jobCardTripEndDate(job: Doc<"jobCards">, batches: Doc<"travelBatches">[]) {
   const ends = (batches.length > 0 ? batches : [null]).map((batch) =>
-    tripEndDate(tripDates(job, batch))
+    travellerTripEndDate(job, batch)
   );
   if (ends.some((end) => end === null)) {
     return null;

@@ -525,6 +525,26 @@ describe("passport scan retention (90 days after the trip)", () => {
     });
   });
 
+  test("a trip moved on its Job Card alone keeps the passports of its old batch", async () => {
+    const t = harness();
+    const f = await seedTrips(t);
+    await t.run(async (ctx) => {
+      const traveller = await ctx.db.get("travellers", f.ids.ended);
+      if (traveller) {
+        await ctx.db.patch("jobCards", traveller.jobCardId, {
+          travelEndDate: "2027-02-10",
+          travelStartDate: "2027-02-01",
+        });
+      }
+    });
+    await t.mutation(internal.crm.retention.passportScans.purgeExpired, {});
+    await runScheduled(t);
+    const kept = await t.run((ctx) => ctx.db.query("passportDetails").collect());
+    expect(kept.map((row) => row.travellerId).sort()).toEqual(
+      [f.ids.ended, f.ids.fallback, f.ids.recent, f.ids.undated].sort()
+    );
+  });
+
   test("the dry run counts without deleting", async () => {
     const t = harness();
     await seedTrips(t);

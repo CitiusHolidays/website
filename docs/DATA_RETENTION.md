@@ -28,9 +28,9 @@ panel.
   check-ins and field passports are. A record is past its period when its office date is before
   `today − period`; the last day of the period is still kept. 29 February minus a year is
   28 February. The code is `convex/crm/lib/retentionSchedule.ts`.
-- **Trip end.** The Travel Batch's own dates when the batch records a start date, else the Job
-  Card's (never a mix); the end date, falling back to the start date. A whole Job Card ends with
-  its latest batch. **A trip with no dates is never purged**; it shows in the reports as
+- **Trip end.** The end date, falling back to the start date. A traveller's trip ends on the later
+  of the Job Card's own dates and their Travel Batch's, since a trip can be moved on the Job Card
+  alone. A whole Job Card ends on the latest of its own dates and all its batches. **A trip with no dates is never purged**; it shows in the reports as
   `kept_undated`.
 - **Bounded runs.** Each run reads one page, applies it, and schedules the next page with the
   run's fixed time (`asOf`), following `crm/officeCheckInRetention`. No step scans unbounded.

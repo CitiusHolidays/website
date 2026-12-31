@@ -1,6 +1,6 @@
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { QueryCtx } from "../../_generated/server";
-import { jobCardTripEndDate, tripDates, tripEndDate } from "./retentionSchedule";
+import { jobCardTripEndDate, travellerTripEndDate } from "./retentionSchedule";
 
 /** A Job Card with more batches than this is treated as undated rather than read unbounded. */
 const MAX_BATCHES_PER_JOB_CARD = 200;
@@ -38,7 +38,7 @@ export function tripEndLookup(ctx: QueryCtx) {
       return "missing" as const;
     }
     const travelBatch = traveller.travelBatchId ? await batch(traveller.travelBatchId) : null;
-    return tripEndDate(tripDates(jobCard, travelBatch));
+    return travellerTripEndDate(jobCard, travelBatch);
   }
 
   async function loadJobCardEnd(id: Id<"jobCards">) {
