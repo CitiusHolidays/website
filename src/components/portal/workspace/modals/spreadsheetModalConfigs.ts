@@ -15,7 +15,8 @@ export const PASSENGER_IMPORT_MODAL_CONFIGS = [
     uploadLabel: "Upload Ticketing List",
   },
   {
-    emptyLabel: "No traveller master rows found.",
+    emptyLabel:
+      "No travellers found. The sheet needs the headings Surname and Given Name in one row.",
     fileLabel: "Traveller master spreadsheet",
     importKind: "traveller",
     modal: "travellerImport",

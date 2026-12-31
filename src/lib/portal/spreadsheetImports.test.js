@@ -390,6 +390,63 @@ describe("Passenger spreadsheet imports", () => {
   });
 });
 
+describe("Company sheets without a Dealer Name column", () => {
+  const HEADINGS = ["Sr No", "Gender", "Surname", "Given Name", "Passport Number", "HUB"];
+  const person = (surname, givenName, passport) => [1, "FEMALE", surname, givenName, passport, ""];
+  const names = (result) => result.rows.map((row) => row.fullName);
+
+  test("Reads the master list and never the people on a drop-out tab", () => {
+    const sheets = {
+      "Late Dropouts": [HEADINGS, person("GONE", "GITA", "Z0000003")],
+      "Master List": [
+        HEADINGS,
+        person("SHAH", "ASHA", "Z0000001"),
+        person("", "MEERA", "Z0000002"),
+      ],
+    };
+    const travellers = parseTravellerMasterWorkbook(workbookFromSheets(sheets));
+
+    expect(travellers.errors).toEqual([]);
+    expect(travellers.rows.map((row) => row.givenName)).toEqual(["ASHA", "MEERA"]);
+    expect(
+      parsePassportWorkbook(workbookFromSheets(sheets)).rows.map((row) => row.givenName)
+    ).toEqual(["ASHA", "MEERA"]);
+  });
+
+  for (const tab of ["Dropouts", "Drop Out", "dropped-out", "Cancelled", "Not travelling"]) {
+    test(`Leaves out a tab named "${tab}"`, () => {
+      const result = parsePassportWorkbook(
+        workbookFromSheets({ [tab]: [HEADINGS, person("GONE", "GITA", "Z0000003")] })
+      );
+      expect(result.rows).toEqual([]);
+    });
+  }
+
+  test("Reads one tab when none is called Master list, not every list of the same people", () => {
+    const result = parseTravellerMasterWorkbook(
+      workbookFromSheets({
+        Guests: [HEADINGS, person("SHAH", "ASHA", "Z0000001")],
+        Rooming: [
+          ["Surname", "Given Name", "Room"],
+          ["SHAH", "ASHA", "Twin"],
+        ],
+      })
+    );
+    expect(names(result)).toHaveLength(1);
+  });
+
+  test("Still reads every tab that has a Dealer Name", () => {
+    const headings = [...HEADINGS, "Dealer Name"];
+    const result = parseTravellerMasterWorkbook(
+      workbookFromSheets({
+        East: [headings, [...person("SHAH", "ASHA", "Z0000001"), "A"]],
+        West: [headings, [...person("RAO", "MEERA", "Z0000002"), "B"]],
+      })
+    );
+    expect(names(result)).toHaveLength(2);
+  });
+});
+
 describe("Master-list sheet imports", () => {
   test("Parses traveller master rows from the master list sheet", () => {
     const workbook = workbookFromSheets({
