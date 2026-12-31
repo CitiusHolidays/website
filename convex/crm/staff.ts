@@ -40,6 +40,7 @@ import {
   seenNumber,
   seenText,
 } from "./seenValues";
+import { openWorkRefusal, readStaffOpenWork, staffOpenWorkResultValidator } from "./staffOpenWork";
 import {
   accountsStaffListResultValidator,
   portalAccessResultValidator,
@@ -608,6 +609,18 @@ export const upsertStaff = mutation({
   returns: staffUpsertResultValidator,
 });
 
+/** What has to be handed over before `removeStaff` accepts. Null when there is nobody to delete. */
+export const getOpenWork = query({
+  args: { staffId: v.string() },
+  handler: async (ctx, args) => {
+    await requireStaff(ctx, PERMISSIONS.MANAGE_STAFF);
+    const staffId = ctx.db.normalizeId("staffUsers", args.staffId);
+    const staff = staffId ? await ctx.db.get("staffUsers", staffId) : null;
+    return staff && isEmployee(staff) ? await readStaffOpenWork(ctx, staff) : null;
+  },
+  returns: v.union(staffOpenWorkResultValidator, v.null()),
+});
+
 export const removeStaff = mutation({
   args: {
     staffId: v.string(),
@@ -625,6 +638,10 @@ export const removeStaff = mutation({
     assertNotExternalLogin(staff);
     if (staff.emailNormalized === normalizeEmail(access.email)) {
       throw new ConvexError("You cannot delete your own staff access");
+    }
+    const openWork = await readStaffOpenWork(ctx, staff);
+    if (openWork.groups.length > 0) {
+      throw new ConvexError(openWorkRefusal(openWork));
     }
     await ctx.db.delete("staffUsers", staffId);
     return { id: staffId };

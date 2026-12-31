@@ -1292,7 +1292,11 @@ export default defineSchema({
     .index("by_jobCardId", ["jobCardId"])
     .index("by_approvalStatus", ["approvalStatus"])
     .index("by_createdAt", ["createdAt"])
-    .index("by_createdBy_and_clientRef", ["createdBy", "clientRef"]),
+    .index("by_createdBy_and_clientRef", ["createdBy", "clientRef"])
+    .index("by_managerApproverStaffId_and_managerReviewStatus", [
+      "managerApproverStaffId",
+      "managerReviewStatus",
+    ]),
 
   e2eRuns: defineTable({
     completedAt: v.optional(v.number()),
@@ -1910,6 +1914,10 @@ export default defineSchema({
     .index("by_operationsOwnerId", ["operationsOwnerId"])
     .index("by_ticketingOwnerId", ["ticketingOwnerId"])
     .index("by_status", ["status"])
+    // The open Job Cards of one person, however many closed ones they had.
+    .index("by_contractingOwnerId_and_status", ["contractingOwnerId", "status"])
+    .index("by_operationsOwnerId_and_status", ["operationsOwnerId", "status"])
+    .index("by_ticketingOwnerId_and_status", ["ticketingOwnerId", "status"])
     .index("by_createdAt", ["createdAt"])
     .index("by_travelStartDate", ["travelStartDate"])
     .index("by_travelEndDate", ["travelEndDate"])
@@ -3029,6 +3037,10 @@ export default defineSchema({
     ])
     .index("by_ticketingOwnerId", ["ticketingOwnerId"])
     .index("by_ticketingOwnerId_and_createdAt", ["ticketingOwnerId", "createdAt"])
+    // The undecided queries of one person, however many decided ones they had.
+    .index("by_salesOwnerId_and_salesStatus", ["salesOwnerId", "salesStatus"])
+    .index("by_contractingOwnerId_and_salesStatus", ["contractingOwnerId", "salesStatus"])
+    .index("by_ticketingOwnerId_and_salesStatus", ["ticketingOwnerId", "salesStatus"])
     .index("by_queryType_createdAt", ["queryType", "createdAt"])
     .index("by_createdAt", ["createdAt"])
     .index("by_travelStartDate", ["travelStartDate"])
@@ -3683,6 +3695,9 @@ export default defineSchema({
     .index("by_travelEndDate", ["travelEndDate"])
     .index("by_jobCardId_and_createdAt", ["jobCardId", "createdAt"])
     .index("by_batchReference", ["batchReference"])
+    .index("by_contractingOwnerId_and_status", ["contractingOwnerId", "status"])
+    .index("by_operationsOwnerId_and_status", ["operationsOwnerId", "status"])
+    .index("by_ticketingOwnerId_and_status", ["ticketingOwnerId", "status"])
     .index("by_status", ["status"])
     .index("by_createdAt", ["createdAt"])
     .index("by_travelStartDate", ["travelStartDate"]),

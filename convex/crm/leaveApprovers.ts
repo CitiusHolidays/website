@@ -180,6 +180,32 @@ export async function resolveLeaveFinalAuthorityId(
   return null;
 }
 
+/**
+ * The leave steps of `staff` that name `person`, whether or not `person` is still switched on. A
+ * "Directors" entry of the leave matrix names a role, not a person: the next Director takes over.
+ */
+export function leaveStepsNaming(
+  staff: StaffRow,
+  person: Id<"staffUsers">,
+  staffRows: StaffRow[]
+): { final: boolean; head: boolean } {
+  const rows = staffRows.map((row) => (row._id === person ? { ...row, active: true } : row));
+  const activeId = (id?: Id<"staffUsers">) =>
+    id && rows.some((row) => row._id === id && row.active) ? id : undefined;
+  const matrixLabel = matrixAlertForStaffEmail(staff.email);
+  const named =
+    leaveAlertToken(matrixLabel) === LEAVE_ALERT_NAME_TOKENS.directors ? "" : matrixLabel;
+  const head =
+    activeId(staff.leaveHeadApproverId) ??
+    activeId(staff.leaveLevel1ApproverStaffId) ??
+    staffByName(rows, staff.leaveLevel1ApproverName)?._id ??
+    resolveAlertLabelToStaff(rows, named)?._id;
+  const final =
+    activeId(staff.leaveFinalAuthorityStaffId) ??
+    staffByName(rows, staff.leaveFinalAuthorityName)?._id;
+  return { final: final === person, head: head === person };
+}
+
 export async function resolveLeaveHrCopyStaffId(
   ctx: QueryCtx | MutationCtx,
   staff: StaffRow,

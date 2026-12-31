@@ -312,6 +312,7 @@ import type * as crm_settings from "../crm/settings.js";
 import type * as crm_staff from "../crm/staff.js";
 import type * as crm_staffAction from "../crm/staffAction.js";
 import type * as crm_staffImport from "../crm/staffImport.js";
+import type * as crm_staffOpenWork from "../crm/staffOpenWork.js";
 import type * as crm_staffPasswordSetup from "../crm/staffPasswordSetup.js";
 import type * as crm_staffSettingsReturnContracts from "../crm/staffSettingsReturnContracts.js";
 import type * as crm_staffTravel from "../crm/staffTravel.js";
@@ -799,6 +800,7 @@ declare const fullApi: ApiFromModules<{
   "crm/staff": typeof crm_staff;
   "crm/staffAction": typeof crm_staffAction;
   "crm/staffImport": typeof crm_staffImport;
+  "crm/staffOpenWork": typeof crm_staffOpenWork;
   "crm/staffPasswordSetup": typeof crm_staffPasswordSetup;
   "crm/staffSettingsReturnContracts": typeof crm_staffSettingsReturnContracts;
   "crm/staffTravel": typeof crm_staffTravel;
