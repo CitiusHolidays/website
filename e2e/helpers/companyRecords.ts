@@ -83,6 +83,7 @@ const NOT_A_LIST = {
   "/portal/activity": "notices.spec.ts",
   "/portal/event-photo-booth": "sidebar.spec.ts opens it",
   "/portal/office-check-in": "newScreens.spec.ts",
+  "/portal/recovery": "sidebar.spec.ts opens it",
 } satisfies Record<string, string>;
 
 /** The records this role must see on a page. A page nobody has given one fails, so a new list gets it. */

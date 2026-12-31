@@ -51,6 +51,9 @@ const REVIEWED_NON_E2E_INSERT_OWNERS = [
   "convex/crm/settings.ts",
   "convex/crm/staff.ts",
   "convex/crm/visa.ts",
+  // Recovery only reads the limits of a reminder run from here; the runs are a scheduled job.
+  "convex/crm/workflowNudgeRun.ts",
+  "convex/crm/workflowNudges.ts",
 ] as const;
 
 function browserMutationRoots() {

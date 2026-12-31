@@ -347,6 +347,7 @@ describe("Desktop sidebar", () => {
       "Show Job Cards pages",
       "Show Finance pages",
       "Show Me pages",
+      "Show Admin pages",
     ]);
     for (const button of showPages) {
       expect(button.tabIndex).toBe(0);
@@ -372,6 +373,7 @@ describe("Desktop sidebar", () => {
         "/portal/office-check-in",
         "/portal/post-tour-feedback",
         "/portal/proposals",
+        "/portal/recovery",
         "/portal/team",
         "/portal/travel-schedule",
       ])

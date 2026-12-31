@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { type Actor, actor, harness, NOW, seed } from "./appTrip.fixture";
-import { ROLE_PERMISSIONS } from "./lib/rolePolicy";
+import { ALL_ROLES, ROLE_PERMISSIONS } from "./lib/rolePolicy";
 import { recoveryKindsFor } from "./recoveryKinds";
 
 // Work that got stuck, by kind (F118, F119). Synthetic data only.
@@ -282,7 +282,7 @@ async function openToday(t: Harness, who: Actor): Promise<Record<Kind | "email",
   };
 }
 
-test.each(Object.keys(ROLE_PERMISSIONS))(
+test.each(ALL_ROLES)(
   "%s reads nothing in Recovery that its own pages do not already open",
   async (role) => {
     const t = harness();
@@ -293,7 +293,7 @@ test.each(Object.keys(ROLE_PERMISSIONS))(
       if (!person) {
         throw new Error("No person to give the role to");
       }
-      await ctx.db.patch("staffUsers", person._id, { roles: [role as "Admin"] });
+      await ctx.db.patch("staffUsers", person._id, { roles: [role] });
       const mine = { initiatedBy: `${ISSUER}|ops-head`, startedAt: LONG_AGO };
       await ctx.db.insert("jobCardDeletionOperations", {
         ...mine,
@@ -318,7 +318,7 @@ test.each(Object.keys(ROLE_PERMISSIONS))(
       });
       // An update for this role, and one for a role this person does not have.
       const events = await Promise.all(
-        ([role, role === "HR" ? "Sales" : "HR"] as "HR"[]).map(async (recipientRole) => {
+        ([role, role === "HR" ? "Sales" : "HR"] as const).map(async (recipientRole) => {
           const id = await ctx.db.insert("notifications", {
             body: "Synthetic",
             createdAt: LONG_AGO,
@@ -386,7 +386,7 @@ test.each(Object.keys(ROLE_PERMISSIONS))(
     // The rows were there to be found, so an empty answer above is a refusal and not a gap.
     const kinds = recoveryKindsFor({
       allowed: true,
-      permissions: ROLE_PERMISSIONS[role as "Admin"],
+      permissions: ROLE_PERMISSIONS[role],
       roles: [role],
     });
     expect(emails).toEqual(kinds.includes("email") ? [eventId] : []);
