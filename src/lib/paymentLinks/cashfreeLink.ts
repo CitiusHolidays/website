@@ -82,6 +82,8 @@ export interface CashfreeLinkRequest {
   linkId: string;
   notifyUrl: string;
   purpose: string;
+  /** Where Cashfree sends the customer's browser afterwards. Links staff send have none. */
+  returnUrl?: string;
   sendEmail: boolean;
   sendSms: boolean;
 }
@@ -102,7 +104,9 @@ export function cashfreeLinkBody(request: CashfreeLinkRequest): JsonObject {
     link_currency: "INR",
     link_expiry_time: new Date(request.expiresAt).toISOString(),
     link_id: request.linkId,
-    link_meta: { notify_url: request.notifyUrl },
+    link_meta: request.returnUrl
+      ? { notify_url: request.notifyUrl, return_url: request.returnUrl }
+      : { notify_url: request.notifyUrl },
     link_notify: { send_email: request.sendEmail, send_sms: request.sendSms },
     link_partial_payments: false,
     link_purpose: request.purpose,
