@@ -29,7 +29,7 @@ export const kailashTestimonials = [
   {
     id: 4,
     journey: "Aerial Darshan 2024",
-    location: "Bangalore",
+    location: "Bengaluru",
     name: "Priya & Family",
     quote:
       "We took my 72-year-old father on the aerial tour. The look on his face when he saw Kailash from the sky said everything. Pure vegetarian meals, comfortable hotels, and the window seat guarantee — the logistics were handled well throughout.",
