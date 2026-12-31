@@ -127,7 +127,8 @@ const REASON_WORDS = {
 } satisfies Record<FailureReason, string>;
 
 const FIRST_STEPS = {
-  address_refused: "Check their address in the Team Directory first.",
+  address_refused:
+    "Check their address in the Team Directory first. If it is wrong, tell them yourself.",
   could_not_prepare: "Check that the record is still there.",
   may_have_arrived: "Ask them first.",
   not_set_up: "Ask an Admin to set email up first.",
@@ -138,6 +139,7 @@ const FIRST_STEPS = {
 } satisfies Record<FailureReason, string>;
 
 const NO_RETRY = {
+  address_changed: "Their address has changed since, so it is not sent again. Tell them yourself.",
   may_have_arrived:
     "It is not sent again, because it could arrive twice. Ask them if they have it.",
   nobody: "Nobody it was for may get it any more. There is nothing to do.",

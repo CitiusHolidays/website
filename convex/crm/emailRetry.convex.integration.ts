@@ -244,7 +244,7 @@ describe("the one retry", () => {
     expect(sent).toEqual([]);
   });
 
-  test("a corrected address gets it when the first was refused for certain", async () => {
+  test("a corrected address does not get it, and staff read that it changed", async () => {
     const t = harness();
     const { eventId, staff } = await broken(t);
     await allowRetry(t);
@@ -254,9 +254,10 @@ describe("the one retry", () => {
         emailNormalized: "right@example.test",
       })
     );
-    await retry(t, eventId);
+    expect(await failed(t)).toMatchObject([{ retry: { count: 0, state: "address_changed" } }]);
+    expect(await retry(t, eventId)).toEqual({ queued: 0 });
     await settle(t);
-    expect(sent.map(({ to }) => to)).toEqual(["right@example.test"]);
+    expect(sent).toEqual([]);
   });
 
   test("one that may have arrived keeps its key within a day, and is not sent after it", async () => {

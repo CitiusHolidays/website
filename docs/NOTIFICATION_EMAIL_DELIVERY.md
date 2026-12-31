@@ -77,7 +77,10 @@ again by itself.
 
 - An email that may have arrived goes again only within a day of its first attempt and to the same
   address: the provider then drops a second copy, because the idempotency key is the same.
-- When the provider refused for certain, a corrected address gets the retry.
+- An email goes again only to the address it failed for. When that person's address has changed since,
+  staff read so and nothing is offered: the new mailbox may already have the update.
+- An email whose result the sender before this outbox never recorded
+  (`legacy_attempt_outcome_unknown`) may have arrived and is never sent again.
 - After seven days it is old news and is not offered.
 - `email.crm_retry` is off until an Admin switches it on. Turning it off also stops a retry that waits.
 

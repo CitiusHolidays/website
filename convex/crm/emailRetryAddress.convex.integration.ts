@@ -159,15 +159,14 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-/** Independent review probes (sept-check). A failing one is a finding. */
-describe("sept-check: the retry", () => {
+describe("who a retry may reach", () => {
   const move = (
     t: Harness,
     id: Awaited<ReturnType<typeof broken>>["staff"]["one"],
     email: string
   ) => t.run((ctx) => ctx.db.patch("staffUsers", id, { email, emailNormalized: email }));
 
-  test("E1 never goes to an address the update was not sent to", async () => {
+  test("never goes to an address the update was not sent to", async () => {
     const t = harness();
     const { eventId, staff } = await broken(t);
     await allowRetry(t);
@@ -177,7 +176,7 @@ describe("sept-check: the retry", () => {
     expect(sent.map(({ to }) => to)).toEqual([]);
   });
 
-  test("E2 an address that already got the update does not get it again", async () => {
+  test("an address that already got the update does not get it again", async () => {
     const t = harness();
     let turn = 0;
     const { eventId, staff } = await broken(t, ["one", "two"], () => {
@@ -192,7 +191,7 @@ describe("sept-check: the retry", () => {
     expect(sent.map(({ to }) => to)).toEqual([]);
   });
 
-  test("E3 two people moved to one mailbox get one copy", async () => {
+  test("two people moved to one mailbox get one copy", async () => {
     const t = harness();
     const { eventId, staff } = await broken(t, ["one", "two"]);
     await allowRetry(t);
@@ -203,7 +202,7 @@ describe("sept-check: the retry", () => {
     expect(sent.length).toBeLessThanOrEqual(1);
   });
 
-  test("E4 an older email whose result nobody knows is not sent a second time", async () => {
+  test("an older email whose result nobody knows is not sent a second time", async () => {
     const t = harness();
     const { eventId } = await broken(t);
     await t.run(async (ctx) => {
@@ -227,7 +226,7 @@ describe("sept-check: the retry", () => {
     expect(sent.map(({ to }) => to)).toEqual([]);
   });
 
-  test("E5 an answer lost on the retry itself never leads to a second key or another press", async () => {
+  test("an answer lost on the retry itself never leads to a second key or another press", async () => {
     const t = harness();
     const { eventId } = await broken(t);
     await allowRetry(t);
@@ -241,7 +240,7 @@ describe("sept-check: the retry", () => {
     expect(sent).toHaveLength(before);
   });
 
-  test("E6 with the CRM email switch off a waiting retry does not leave", async () => {
+  test("with the CRM email switch off a waiting retry does not leave", async () => {
     const t = harness();
     const { eventId } = await broken(t);
     await allowRetry(t);

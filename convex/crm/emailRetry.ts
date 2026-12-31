@@ -52,7 +52,6 @@ const REASONS = new Map<string, FailureReason>([
   ["attempts_exhausted", "service_error"],
   ["delivery_control_disabled", "switched_off"],
   ["idempotency_window_expired", "service_error"],
-  ["legacy_attempt_outcome_unknown", "may_have_arrived"],
   ["network_error", "service_busy"],
   ["preparation_failed", "could_not_prepare"],
   ["provider_not_configured", "not_set_up"],
@@ -71,11 +70,15 @@ const NOT_FOR_THEM = new Set([
 
 const stopped = (job: Job) => ["failed", "skipped", "uncertain"].includes(job.status);
 
+/** Some attempt got no clear answer, here or from the sender before this one. */
+const mayHaveArrived = (job: Job) =>
+  job.mayHaveArrived === true || job.failureCode === "legacy_attempt_outcome_unknown";
+
 function failureReason(job: Job): FailureReason | null {
   if (!stopped(job) || NOT_FOR_THEM.has(job.failureCode ?? "")) {
     return null;
   }
-  return job.mayHaveArrived
+  return mayHaveArrived(job)
     ? "may_have_arrived"
     : (REASONS.get(job.failureCode ?? "") ?? "service_error");
 }
@@ -90,6 +93,8 @@ const retryStateValidator = v.union(
   /** It had its one retry. */
   v.literal("used"),
   v.literal("may_have_arrived"),
+  /** Their address is another one now, which the update may have reached some other way. */
+  v.literal("address_changed"),
   v.literal("too_old"),
   /** Nobody it failed for may still get it. */
   v.literal("nobody")
@@ -143,26 +148,36 @@ async function retryFor(ctx: QueryCtx | MutationCtx, job: Job, now: number) {
     return { state: "nobody" as const };
   }
   const recipient = normalizeEmail(member.email);
-  if (job.mayHaveArrived) {
+  const sameAddress =
+    job.idempotencyKey === (await notificationEmailIdempotencyKey(job.eventId, recipient));
+  if (mayHaveArrived(job)) {
     // The service knows this email for a day after the first try and then drops a second copy. After
     // that, or at another address, it would arrive twice.
     const known =
+      job.failureCode !== "legacy_attempt_outcome_unknown" &&
       job.firstAttemptAt !== undefined &&
       now < job.firstAttemptAt + NOTIFICATION_IDEMPOTENCY_WINDOW_MS &&
-      (await sameAddress(job, recipient));
+      sameAddress;
     if (!known) {
       return { state: "may_have_arrived" as const };
     }
   }
+  if (!sameAddress) {
+    return { state: "address_changed" as const };
+  }
   return { recipient, state: "ready" as const };
 }
 
-async function sameAddress(job: Job, recipient: string) {
-  return job.idempotencyKey === (await notificationEmailIdempotencyKey(job.eventId, recipient));
-}
-
 /** The most useful word for a whole event: what can be done, or why nothing can. */
-const STATE_ORDER = ["ready", "sending", "may_have_arrived", "used", "too_old", "nobody"] as const;
+const STATE_ORDER = [
+  "ready",
+  "sending",
+  "may_have_arrived",
+  "address_changed",
+  "used",
+  "too_old",
+  "nobody",
+] as const;
 
 async function failedEmail(
   ctx: QueryCtx,
