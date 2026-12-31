@@ -231,6 +231,43 @@ export const listMyInvoices = query({
   returns: v.union(v.array(invoiceValidator), v.null()),
 });
 
+const paymentJourneyValidator = v.object({
+  destination: v.string(),
+  journeyId: v.string(),
+  travelEndDate: v.string(),
+  travelStartDate: v.string(),
+});
+
+async function paymentJourney(ctx: QueryCtx, row: Entitlement) {
+  const offer = row.confirmedOfferId
+    ? await ctx.db.get("confirmedOffers", row.confirmedOfferId)
+    : null;
+  const jobCardId = offer ? null : await journeyJobId(ctx, row);
+  const trip = offer ?? (jobCardId && (await ctx.db.get("jobCards", jobCardId)));
+  return {
+    destination: trip?.destination ?? "",
+    journeyId: String(row.confirmedOfferId ?? row._id),
+    travelEndDate: trip?.travelEndDate ?? "",
+    travelStartDate: trip?.travelStartDate ?? "",
+  };
+}
+
+/**
+ * The journeys whose invoices the caller may see, for the way in from the Account and the heading of
+ * the payment page. Empty for everyone else, and while customer payments are switched off.
+ */
+export const listMyJourneys = query({
+  args: {},
+  handler: async (ctx) => {
+    if (!(await customerPaymentsAreOn(ctx))) {
+      return [];
+    }
+    const caller = await organizedJourneys(ctx);
+    return await Promise.all((caller?.journeys ?? []).map((row) => paymentJourney(ctx, row)));
+  },
+  returns: v.array(paymentJourneyValidator),
+});
+
 /** What the customer is told. Only money that signed notifications recorded counts as paid. */
 const paymentStateValidator = v.union(
   v.literal("failed"),
@@ -259,6 +296,8 @@ const paymentFields = {
   currency: v.literal("INR"),
   expiresAt: v.string(),
   invoiceId: v.id("invoices"),
+  /** The journey it belongs to, as `listMyInvoices` takes it. */
+  journeyId: v.string(),
   madeBy: madeByValidator,
   /** The page to pay on, while it can be paid. */
   openUrl: v.union(v.string(), v.null()),
@@ -273,7 +312,8 @@ async function loadMyPayment(ctx: QueryCtx, rawId: string, now: number) {
   const id = ctx.db.normalizeId("paymentLinks", rawId);
   const link = id ? await ctx.db.get("paymentLinks", id) : null;
   const invoice = link && (await ctx.db.get("invoices", link.invoiceId));
-  if (!(link && invoice && (await organizerOf(ctx, invoice.jobCardId)))) {
+  const organizer = invoice && (await organizerOf(ctx, invoice.jobCardId));
+  if (!(link && invoice && organizer)) {
     return null;
   }
   const dueMinor = minorOf(invoice.balanceAmount);
@@ -284,6 +324,7 @@ async function loadMyPayment(ctx: QueryCtx, rawId: string, now: number) {
     currency: "INR" as const,
     expiresAt: new Date(link.expiresAt).toISOString(),
     invoiceId: link.invoiceId,
+    journeyId: String(organizer.entitlement.confirmedOfferId ?? organizer.entitlement._id),
     madeBy: madeBy(link),
     openUrl: page?.url ?? null,
     paidMinor: link.receivedMinor + link.refundedMinor,
