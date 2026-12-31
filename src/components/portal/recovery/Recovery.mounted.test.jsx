@@ -138,7 +138,7 @@ test("while it loads it never says that nothing is stuck", async () => {
   expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
   page = { results: [], status: "Exhausted" };
   await draw();
-  expect(text()).toContain("No email about work you can see failed.");
+  expect(text()).toContain("No email about an update that was also for you failed.");
 });
 
 test("an empty first page looks further by itself, then says only that nothing recent is stuck", async () => {
@@ -246,7 +246,7 @@ test("a kind in the address opens, also when another one has something stuck", a
     { access: admin, counts: [stuck("imports", 4), stuck("email", 0)], kind: "email" }
   );
   expect(chosen()).toContain("Email (0)");
-  expect(text()).toContain("No email about work you can see failed.");
+  expect(text()).toContain("No email about an update that was also for you failed.");
 });
 
 test("with nothing stuck anywhere it says so once, for every kind, and not before it knows", async () => {
@@ -257,7 +257,7 @@ test("with nothing stuck anywhere it says so once, for every kind, and not befor
   await draw();
   expect(chosen()).toContain("All kinds");
   expect(text()).toContain(
-    "Nothing you can see here is stuck. This page watches your imports, the clean-up of Job Cards you deleted and email about work you can see."
+    "Nothing you can see here is stuck. This page watches your imports, the clean-up of Job Cards you deleted and email about updates that were also for you."
   );
   counts = [stuck("imports", 0, false), stuck("email", 0)];
   await draw();

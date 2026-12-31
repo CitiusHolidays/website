@@ -53,7 +53,7 @@ export function kindLabel(kind: RecoveryKind, counts: readonly StuckCount[] | un
 const kindList = new Intl.ListFormat("en-GB", { type: "conjunction" });
 /** What this person sees of each kind, which for some kinds is only their own work. */
 const WATCHED_WORDS = {
-  email: "email about work you can see",
+  email: "email about updates that were also for you",
   exports: "your exports",
   imports: "your imports",
   job_card_clean_up: "the clean-up of Job Cards you deleted",
@@ -70,7 +70,7 @@ export function allClearWords(counts: readonly StuckCount[]) {
 
 /** Said only when the server looked through everything of the kind. */
 export const NOTHING_WORDS = {
-  email: "No email about work you can see failed.",
+  email: "No email about an update that was also for you failed.",
   exports: "None of your exports is stuck.",
   imports: "None of your imports is stuck.",
   job_card_clean_up: "Every Job Card you deleted is cleaned up.",
