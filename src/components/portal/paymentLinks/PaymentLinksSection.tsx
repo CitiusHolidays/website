@@ -27,7 +27,7 @@ interface LinksAnswer {
 
 const TITLE = "Payment links";
 const ADDED_BY_ITSELF =
-  "Money paid on a link is added to this invoice by itself. Do not type it in too.";
+  "Rupees paid on a link are added to this invoice by themselves. Do not type them in too.";
 const SWITCHED_OFF =
   "New links are switched off. An Admin can turn on “Cashfree payment links” in Settings, under Live feature controls.";
 

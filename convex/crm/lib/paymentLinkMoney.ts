@@ -55,7 +55,9 @@ interface LinkMoney {
 const total = (facts: readonly { amountMinor: number }[]) =>
   facts.reduce((sum, { amountMinor }) => sum + amountMinor, 0);
 
-const inLinkCurrency = ({ currency }: Payment) => currency === LINK_CURRENCY;
+/** Cashfree writes it in capitals. Should it ever not, it is the same money. */
+export const inLinkCurrency = ({ currency }: { currency?: string }) =>
+  currency?.toUpperCase() === LINK_CURRENCY;
 
 /** `byOrder` is what refunds that name only the order take off these payments together. */
 function netPayments(payments: Payment[], refunds: Refund[], byOrder: number): LinkMoney {

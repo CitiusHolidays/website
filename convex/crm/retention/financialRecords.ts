@@ -184,7 +184,7 @@ async function decideLink(
   }
   const end = await trips.forJobCard(link.jobCardId);
   if (end === "missing") {
-    if (link.receivedMinor + link.refundedMinor > 0) {
+    if (link.receivedMinor + link.refundedMinor > 0 || link.paidInOtherCurrency) {
       return { outcome: "kept_payment_link_no_job_card" };
     }
   } else {

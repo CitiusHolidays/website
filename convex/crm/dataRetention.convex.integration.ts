@@ -1299,6 +1299,12 @@ describe("payment link retention (8 years, with the invoice)", () => {
       { invoiceId: gone, jobCardId: goneJob },
       { receivedMinor: 50_000 }
     );
+    await addLink(
+      t,
+      "no-job-dollars",
+      { invoiceId: gone, jobCardId: goneJob },
+      { paidInOtherCurrency: { amountMinor: 9900, currency: "USD", leftMinor: 9900 } }
+    );
     await t.run(async (ctx) => {
       await ctx.db.delete("invoices", gone);
       await ctx.db.delete("jobCards", goneJob);
@@ -1338,7 +1344,7 @@ describe("payment link retention (8 years, with the invoice)", () => {
     await setJobControl(t, "jobs.retire_financial_records", "enabled");
     await t.mutation(internal.crm.retention.financialRecords.purgeExpired, {});
     await runScheduled(t);
-    const kept = ["no-job-paid", "stays-old", "stays-paid-later"];
+    const kept = ["no-job-dollars", "no-job-paid", "stays-old", "stays-paid-later"];
     expect(await left(t)).toEqual({
       facts: [
         ...kept.map((name) => `link_order:${name}`),
@@ -1373,8 +1379,8 @@ describe("payment link retention (8 years, with the invoice)", () => {
       deleted_payment_link: 2,
       deleted_payment_link_fact: 1,
       kept_invoice_payment_link_recent: 1,
-      kept_payment_link_no_job_card: 1,
-      payment_link_fact_follows_link: 12,
+      kept_payment_link_no_job_card: 2,
+      payment_link_fact_follows_link: 14,
       payment_link_follows_invoice: 3,
     });
     expect(await left(t)).toEqual(before);

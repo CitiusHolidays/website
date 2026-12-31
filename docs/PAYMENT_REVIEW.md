@@ -24,7 +24,7 @@ It moves no money and sends nothing. Refunds are made in Cashfree, and only Cash
 | Paid, not on its booking | the same, when a booking with that order was saved after the notice and does not have the payment | the same |
 | Unknown payment | `paymentLinkFacts` that lead to no payment link here | it is refunded, or a later notice names our link |
 | Not in rupees | a payment on one of our links in another currency. None of it is on the invoice | it is refunded |
-| Added as rupees | the same, from before the ledger knew better: the bare number was added to the invoice as rupees | it is refunded, or becomes **Not in rupees** when a further notice corrects the invoice |
+| Added as rupees | the same, from before the ledger knew better: the bare number was added to the invoice as rupees | it is refunded, which also takes the wrong amount off. Part of it refunded: the wrong amount comes off, and the rest is **Not in rupees** |
 | More received than asked | an invoice with a paid link | the invoice is corrected or the difference refunded |
 | Link paid too much | a link that brought more than its own amount, whatever its invoice asks for | the extra is refunded |
 | Refund not taken off | `paymentLinks.unappliedRefundMinor` | somebody marks it |
@@ -33,7 +33,7 @@ It moves no money and sends nothing. Refunds are made in Cashfree, and only Cash
 
 - The extra on a link has no row of its own when the invoice's row already covers all of it.
 - A refund that names only its order comes off that order's payments one after another, by payment id. With two payments of the same amount nobody can say which one went back, so look at the whole order in Cashfree.
-- **Added as rupees** is how staff find invoices that were counted wrongly before the rule in [Payment links](PAYMENT_LINKS.md#a-payment-in-another-currency). Nothing repairs them by itself. Correct the received amount by hand, or refund the payment, whose notice takes the wrong amount off. Do only one of the two.
+- **Added as rupees** is how staff find invoices that were counted wrongly before the rule in [Payment links](PAYMENT_LINKS.md#a-payment-in-another-currency). Nothing repairs them by itself, and a notice that only comes again leaves the invoice and the mark alone. Correct the received amount by hand, or refund the payment, whose notice takes the wrong amount off. Do only one of the two.
 
 ### What is not on it
 

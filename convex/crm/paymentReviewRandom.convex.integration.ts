@@ -178,6 +178,13 @@ class Story {
     };
   }
 
+  /** Whether money in another currency came in on the link and has not all gone back. */
+  holdsOther(link: string) {
+    return this.ordersOf(link).some((order) =>
+      this.held(order).some(({ amount, back, credited }) => !credited && amount > back)
+    );
+  }
+
   /** Runs `change`, and moves each invoice by what that changed on its link. */
   apply(change: () => void) {
     const before = this.ours.map((link) => this.linkMoney(link));
@@ -315,12 +322,18 @@ const HAPPENS = {
     if (!money || money.deleted || left + back > 0) {
       return;
     }
+    const removal = () =>
+      c.as("Finance").mutation(api.crm.finance.removeInvoice, {
+        invoiceId: [c.mice, c.cement][index].invoiceId,
+      });
+    if (story.holdsOther(link)) {
+      await expect(removal()).rejects.toThrow("paid in another currency");
+      return;
+    }
     story.closed.add(link);
     money.deleted = true;
     await c.event({ kind: "link_status", linkId: link, status: "expired" });
-    await c.as("Finance").mutation(api.crm.finance.removeInvoice, {
-      invoiceId: [c.mice, c.cement][index].invoiceId,
-    });
+    await removal();
   },
   edit: async (world: World) => {
     const {

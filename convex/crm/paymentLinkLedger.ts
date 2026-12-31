@@ -2,6 +2,7 @@ import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { applyPaymentLinkMoney } from "./invoiceCommands";
 import {
+  inLinkCurrency,
   netPaymentLink,
   nextLinkStatus,
   type PaymentLinkMoneyFact,
@@ -136,14 +137,45 @@ const isSame = (one: Doc<"paymentLinks">["paidInOtherCurrency"], other: typeof o
   one?.currency === other?.currency &&
   one?.leftMinor === other?.leftMinor;
 
+const isForeign = (fact: Fact) => fact.kind === "payment" && !inLinkCurrency(fact);
+
+/** Whether this news is about a payment in another currency, or about the order or refund of one. */
+function concernsForeign(facts: Fact[], { orderId, paymentId }: Fact) {
+  return facts
+    .filter(isForeign)
+    .some(
+      (payment) =>
+        (orderId !== undefined && payment.orderId === orderId) ||
+        (paymentId !== undefined && payment.paymentId === paymentId)
+    );
+}
+
+/**
+ * The money of a link. One that the code before counted as rupees keeps that wrong amount, because
+ * staff may have put the invoice right by hand. Only news about that very payment takes it off:
+ * not a notice that comes again, and not one about something else.
+ */
+function moneyOf(link: Doc<"paymentLinks">, facts: Fact[], news: Fact | null) {
+  const money = netPaymentLink(facts.flatMap(moneyFact));
+  if (link.paidInOtherCurrency || !money.other || (news && concernsForeign(facts, news))) {
+    return money;
+  }
+  const asCounted = netPaymentLink(facts.filter((fact) => !isForeign(fact)).flatMap(moneyFact));
+  return asCounted.paidMinor > money.paidMinor ? asCounted : money;
+}
+
 /**
  * Works the link's money out again from every fact and moves its invoice by the difference, in
  * this transaction. Running it twice changes nothing the second time. Returns whether it changed
- * anything.
+ * anything. `news` is the fact that was not known before, or null for a notice that came again.
  */
-export async function settleLink(ctx: MutationCtx, link: Doc<"paymentLinks">) {
+export async function settleLink(
+  ctx: MutationCtx,
+  link: Doc<"paymentLinks">,
+  news: Doc<"paymentLinkFacts"> | null
+) {
   const facts = await factsOfLink(ctx, link.linkId);
-  const money = netPaymentLink(facts.flatMap(moneyFact));
+  const money = moneyOf(link, facts, news);
   const refundedMinor = money.paidMinor - money.receivedMinor;
   const known = statusWithoutMoney(
     link,
@@ -153,7 +185,6 @@ export async function settleLink(ctx: MutationCtx, link: Doc<"paymentLinks">) {
   const statusBeforeMoney = status === known ? undefined : known;
   if (
     status === link.status &&
-    statusBeforeMoney === link.statusBeforeMoney &&
     isSame(money.other, link.paidInOtherCurrency) &&
     money.receivedMinor === link.receivedMinor &&
     refundedMinor === link.refundedMinor

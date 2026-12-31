@@ -44,7 +44,7 @@ The list under **Payment links** shows whether it was paid:
 
 Amber means that a person has to do something now. All dates and times are in India time. **Paid, not added yet** and **Not known to Cashfree** show only after a check, until the panel is closed.
 
-- Money paid on a link is added to the invoice by itself. **Do not type it in as received too**, or it counts twice.
+- Rupees paid on a link are added to the invoice by themselves. **Do not type them in as received too**, or they count twice. Only a payment in another currency is typed in, at its value in rupees.
 - If making a link says that no answer came, that Cashfree is busy or that the link could not be saved here, press the button again in the same form. It will not make a second link. Closed the form already? Click **Check status** on the link instead.
 - Noticed a wrong phone number or email after such a message? The first link may already have gone there. If you correct it and press again, the form refuses once and says so. Click **Check status** on the first link, and **Cancel link** if that person should not use it. Then press the button again for a new link.
 - If Cashfree does not accept the phone, the email, the amount or this site's settings, the form says so. If it can also say that no earlier try made a link, correct the details and press the button again. If not, the form asks for **Check status** on the link first.
@@ -129,7 +129,7 @@ Links are asked for in rupees, like the invoice. A payment in another currency i
 - **Not covered:** if the payment's notification never comes, nothing here names the currency, and the link's amount stands as rupees.
 - The link keeps what was paid and what is left of it in `paidInOtherCurrency`. It does not count as open any more, so staff can make a new link. The customer is asked to contact us and not to pay again.
 - Payment review shows it once, as [Not in rupees](PAYMENT_REVIEW.md#what-is-on-it), until it is refunded or marked.
-- Invoices from before this rule are not repaired. Payment review shows them as **Added as rupees**. Any further notification about that payment, such as its refund or a resent one, corrects the invoice by itself. So staff correct it by hand or have the notice sent again, never both.
+- Invoices from before this rule are not repaired. Payment review shows them as **Added as rupees**. Staff correct the received amount by hand and mark the row, or refund the payment in Cashfree, never both: the refund's notification is new and takes the wrong amount off by itself, also after a correction by hand. A notification that only comes again changes nothing, and neither does one about something else, or **Check status**.
 
 ### The invoice
 
@@ -156,7 +156,7 @@ Never type the amount in by hand. The notice may still arrive, and the money wou
 
 ## Deleting and keeping
 
-An invoice, and its Job Card, cannot be deleted while a link is `creating` or `active`, or ever once a payment was recorded on one, even if it was refunded. If an invoice's links were all closed unpaid, it can go. Money that still arrives for such a link stays on the link's row, and the server logs an error.
+An invoice, and its Job Card, cannot be deleted while Citius holds money that was paid on one of its links in another currency. Once all of that is refunded, that link no longer holds it back. They also cannot be deleted while a link is `creating` or `active`, or ever once a payment was recorded on one, even if it was refunded. If an invoice's links were all closed unpaid, it can go. Money that still arrives for such a link stays on the link's row, and the server logs an error.
 
 Links are kept eight years, with their invoice. An invoice stays while any of its links changed within that time. The notifications go with the link. Those for links we do not know go on their own date (`convex/crm/retention/financialRecords.ts`).
 

@@ -105,7 +105,7 @@ async function keepFact(ctx: MutationCtx, fact: NewFact) {
     .unique();
   if (!known) {
     const id = await ctx.db.insert("paymentLinkFacts", { ...fact, createdAt: Date.now() });
-    return { changed: true, id };
+    return { changed: true, id, isNew: true };
   }
   if (known.amountMinor !== fact.amountMinor) {
     console.error(`Cashfree sent a second amount for ${fact.providerKey}; the first one is kept`);
@@ -124,7 +124,7 @@ async function keepFact(ctx: MutationCtx, fact: NewFact) {
   if (changed) {
     await ctx.db.patch("paymentLinkFacts", known._id, added);
   }
-  return { changed, id: known._id };
+  return { changed, id: known._id, isNew: false };
 }
 
 export const recordCashfreeLinkEvent = mutation({
@@ -145,7 +145,7 @@ export const recordCashfreeLinkEvent = mutation({
       const link = await linkByLinkId(ctx, linkId);
       if (link) {
         matched = true;
-        changed = (await settleLink(ctx, link)) || changed;
+        changed = (await settleLink(ctx, link, kept.isNew ? fact : null)) || changed;
       }
     }
     if (!changed) {

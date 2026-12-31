@@ -279,24 +279,155 @@ test("staff who had already taken it off by hand are not asked about a refund", 
   expect(kinds(await c.list())).toEqual(["other_currency"]);
 });
 
-test("an invoice counted wrongly before is a row of its own, and a further notice corrects it", async () => {
+/** As the code before left USD 99 that it had added as INR 99: nothing on the link names the dollars. */
+async function countedBefore(receivedAmount = 99) {
   const c = await company();
   await payment(c, "USD");
   await orderNotice(c);
-  // As the ledger left it before it knew better.
   await c.t.run(async (ctx) => {
     await ctx.db.patch("paymentLinks", c.mice.link, {
       paidInOtherCurrency: undefined,
       receivedMinor: DOLLARS,
       status: "paid",
+      statusBeforeMoney: undefined,
     });
-    await ctx.db.patch("invoices", c.mice.invoiceId, { balanceAmount: 901, receivedAmount: 99 });
+    await ctx.db.patch("invoices", c.mice.invoiceId, {
+      balanceAmount: 1000 - receivedAmount,
+      receivedAmount,
+    });
   });
-  expect(kinds(await c.list())).toEqual(["other_currency_added"]);
-  await payment(c, "USD");
-  expect(await now(c)).toMatchObject({ balance: 1000, link: "active", received: 0 });
-  expect(kinds(await c.list())).toEqual(["other_currency"]);
+  return c;
+}
+
+describe("an invoice that the code before counted wrongly", () => {
+  /** Staff type in 825, what the dollars were worth, and mark the row. */
+  async function putRight() {
+    const c = await countedBefore();
+    expect(kinds(await c.list())).toEqual(["other_currency_added"]);
+    await c.as("Finance").mutation(api.crm.finance.updateInvoice, {
+      invoiceId: c.mice.invoiceId,
+      receivedAmount: 825,
+    });
+    await c.mark((await c.list()).rows[0].id);
+    return c;
+  }
+  const whole = (c: Company) =>
+    c.t.run(async (ctx) => [
+      await ctx.db.get("invoices", c.mice.invoiceId),
+      await ctx.db.get("paymentLinks", c.mice.link),
+      (await ctx.db.query("activityLogs").collect()).length,
+    ]);
+
+  test.each([
+    ["the payment's", (c: Company) => payment(c, "USD")],
+    ["the link's", (c: Company) => orderNotice(c)],
+    [
+      "the payment's, without its link",
+      (c: Company) =>
+        c.event({
+          amountMinor: DOLLARS,
+          currency: "USD",
+          kind: "payment",
+          orderId: ORDER,
+          paymentId: "p1",
+        }),
+    ],
+  ])("put right by hand and marked, %s notice again changes nothing", async (_name, again) => {
+    const c = await putRight();
+    const before = await whole(c);
+    await again(c);
+    await again(c);
+    expect(await whole(c)).toEqual(before);
+    expect((await c.list()).rows).toMatchObject([
+      { checked: { reason: "Settled by phone" }, kind: "other_currency_added" },
+    ]);
+  });
+
+  test("news about the link that is not about this payment leaves it alone too", async () => {
+    const c = await putRight();
+    await c.event({ kind: "link_status", linkId: c.mice.linkId, status: "expired" });
+    expect(await now(c)).toMatchObject({ link: "paid", received: 825 });
+    // Rupees on another order of the link are added, and nothing else moves.
+    await payment(c, "INR", 5000, "p2", "order-2");
+    expect(await now(c)).toMatchObject({ received: 875 });
+    await back(c, 5000, "r2", "p2", "order-2");
+    expect(await now(c)).toMatchObject({ received: 825 });
+    expect((await c.list()).rows).toMatchObject([{ kind: "other_currency_added" }]);
+  });
+
+  test("a check of the link's status leaves it alone", async () => {
+    const c = await putRight();
+    const before = await whole(c);
+    for (const status of ["expired", "cancelled"] as const) {
+      await c.t.mutation(api.crm.paymentLinks.recordStatus, {
+        byStaff: false,
+        id: c.mice.link,
+        serverSecret: SECRET,
+        status,
+      });
+    }
+    await c.runJob();
+    expect(await whole(c)).toEqual(before);
+  });
+
+  test("its refund is new, and takes the wrong amount off", async () => {
+    const c = await countedBefore();
+    await back(c, DOLLARS, "r1", "p1");
+    expect(await now(c)).toMatchObject({
+      balance: 1000,
+      link: "active",
+      other: { leftMinor: 0 },
+      received: 0,
+    });
+    expect((await c.list()).rows).toEqual([]);
+  });
 });
+
+describe("deleting an invoice with a link paid in dollars", () => {
+  const remove = (c: Company) =>
+    c.as("Finance").mutation(api.crm.finance.removeInvoice, { invoiceId: c.mice.invoiceId });
+
+  test.each(["open", "cancelled", "expired"] as const)(
+    "%s: not while Citius holds them, and it goes once they went back",
+    async (state) => {
+      const c = await company();
+      if (state !== "open") {
+        await c.event({ kind: "link_status", linkId: c.mice.linkId, status: state });
+      }
+      await payment(c, "USD");
+      await back(c, 900, "r1", "p1");
+      await expect(remove(c)).rejects.toThrow(
+        "A payment link of this invoice was paid in another currency, and that money has not been refunded. Refund it in Cashfree first, then delete the invoice"
+      );
+      const jobCardId = await c.t.run(
+        async (ctx) => (await ctx.db.get("invoices", c.mice.invoiceId))?.jobCardId
+      );
+      await expect(
+        c.as("Admin").mutation(api.crm.jobCards.remove, { jobCardId: jobCardId ?? "" })
+      ).rejects.toThrow("Refund it in Cashfree first, then delete the Job Card");
+      await back(c, 9000, "r2", "p1");
+      await remove(c);
+      expect((await now(c)).invoice).toBeUndefined();
+    }
+  );
+
+  test("another open link still has to be cancelled first", async () => {
+    const c = await company();
+    await expect(remove(c)).rejects.toThrow("Cancel the link first");
+  });
+});
+
+test.each(["inr", "Inr", "INR"])(
+  "%s is rupees, on the invoice and in Payment review",
+  async (name) => {
+    const c = await company();
+    await payment(c, name, 40_000);
+    await orderNotice(c, 40_000);
+    expect(await now(c)).toMatchObject({ link: "paid", received: 400 });
+    expect((await now(c)).other).toBeUndefined();
+    expect((await c.list()).rows).toEqual([]);
+  }
+);
 
 /** The rule for rupees as it was on 31 December 2026, copied from the code of that day. */
 function asItWas(facts: readonly PaymentLinkMoneyFact[]) {

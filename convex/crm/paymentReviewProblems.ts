@@ -8,7 +8,7 @@ import {
   refundsIn,
 } from "../lib/bookingPaymentHold";
 import { findBookingByOrderId } from "../lib/bookingProviderIds";
-import { OPEN_LINK_STATUSES } from "./lib/paymentLinkMoney";
+import { inLinkCurrency, OPEN_LINK_STATUSES } from "./lib/paymentLinkMoney";
 
 /**
  * What is wrong with one booking, payment, invoice or link right now, worked out from the live
@@ -322,7 +322,7 @@ async function lookAtOrder(ctx: Ctx, order: Fact[]): Promise<Look> {
       );
       const named = amountsOf(same.filter(({ kind }) => kind === "refund"));
       return {
-        credited: link !== null && (payment.currency ?? RUPEES) === RUPEES,
+        credited: link !== null && (payment.currency === undefined || inLinkCurrency(payment)),
         fact: payment,
         link,
         orderIsNamed: notice !== undefined,
@@ -363,7 +363,7 @@ function historyOf(links: Link[], facts: ReadonlyMap<string, readonly Fact[]> | 
     return { key: `at${changedAt}`, paidAt: changedAt, refundedAt: changedAt };
   }
   const own = links.flatMap(({ linkId }) => facts.get(linkId) ?? []);
-  const paid = own.filter(({ currency, kind }) => kind === "payment" && currency === RUPEES);
+  const paid = own.filter((fact) => fact.kind === "payment" && inLinkCurrency(fact));
   // As in the ledger: a payment in any currency replaces the figure of the link's own notice.
   const paidOrders = new Set(
     own.filter(({ kind }) => kind === "payment").map(({ orderId }) => orderId)

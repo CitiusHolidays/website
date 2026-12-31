@@ -186,7 +186,7 @@ test("Finance staff can also copy, check, cancel and make one", async () => {
   const page = await open();
   const names = [...section(page).querySelectorAll("button")].map(({ textContent }) => textContent);
   expect(names).toEqual(["New link", "Copy link", "Check status", "Cancel link"]);
-  expect(words(page)).toContain("Do not type it in too.");
+  expect(words(page)).toContain("Do not type them in too.");
   await click(button(page, "Copy link"));
   expect(copied).toEqual([LINK.url]);
 });
@@ -485,6 +485,10 @@ test("A link paid in dollars does not stop a new one for the rupees that are sti
   list([{ ...LINK, amountMinor: 4_500_000, canCancel: false, paidInOtherCurrency }]);
   const page = await open();
   expect(button(page, "New link")).toBeTruthy();
+  // The line above the links and the advice on the row say the same.
+  expect(section(page).textContent).toContain("Rupees paid on a link are added");
+  expect(section(page).textContent).toContain("type its value in rupees in as received");
+  expect(section(page).textContent).not.toContain("Money paid on a link");
   expect(section(page).textContent).not.toContain("Open links already ask");
 });
 
